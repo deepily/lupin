@@ -45,7 +45,7 @@ def recategorise( session, write=False, dump_path=None ):
 
     Raises:
         - ValueError if write is True and dump_path is None
-        - OSError when the dump cannot be written; no category is then changed
+        - OSError when the dump cannot be written, FileExistsError when dump_path already exists; no category is then changed
     """
     if write and dump_path is None: raise ValueError( "a write run needs a dump_path" )
     classifier            = NotificationCategoryClassifier( whole_word=True )
@@ -67,7 +67,7 @@ def recategorise( session, write=False, dump_path=None ):
         planned.append( ( row, category ) )
     if not write: return counts, moves
     os.makedirs( os.path.dirname( os.path.abspath( dump_path ) ), exist_ok=True )
-    with open( dump_path, "w", encoding="utf-8" ) as out:
+    with open( dump_path, "x", encoding="utf-8" ) as out:   # "x": an earlier dump is the only record of its old categories
         for row, _ in planned: out.write( json.dumps( { "id": row.id, "category": row.category } ) + "\n" )
         out.flush()
         os.fsync( out.fileno() )

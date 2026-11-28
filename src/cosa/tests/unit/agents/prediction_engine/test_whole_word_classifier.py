@@ -145,3 +145,13 @@ def test_main_opens_the_live_database_when_no_factory_is_given( monkeypatch, cap
     monkeypatch.setattr( "cosa.rest.db.database.get_db", get_db )
     assert script.main( [] ) == 0
     assert "mode: report only" in capsys.readouterr().out
+
+
+def test_a_second_write_run_never_overwrites_the_first_dump( tmp_path ):
+    dump = tmp_path / "dump.jsonl"
+    script.recategorise( _Session( _rows() ), write=True, dump_path=str( dump ) )
+    saved = dump.read_text()
+    again = _rows()
+    with pytest.raises( FileExistsError ):
+        script.recategorise( _Session( again ), write=True, dump_path=str( dump ) )
+    assert dump.read_text() == saved and saved and again[ 0 ].category == "workflow"
