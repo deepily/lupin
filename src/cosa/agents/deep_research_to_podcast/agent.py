@@ -98,7 +98,7 @@ class DeepResearchToPodcastAgent( ChainedDeepResearchAgent ):
             # Podcast Generator options
             target_languages: List of ISO language codes (default: ["en"])
             max_segments: Limit TTS to first N segments (cost control)
-            script_type: Script type name (research_critical or status_report); None means research_critical
+            script_type: Script type name (research_critical, status_report or explainer); None means research_critical
             review: Review mode (ask or one_shot); None means the script type's default
 
             # Common options

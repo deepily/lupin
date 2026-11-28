@@ -113,13 +113,22 @@
           ]
         }
       ],
-      "script_type": {
-        "value": "status_report",
-        "triggers": [
-          "status report",
-          "status-report"
-        ]
-      }
+      "script_type": [
+        {
+          "value": "status_report",
+          "triggers": [
+            "status report",
+            "status-report"
+          ]
+        },
+        {
+          "value": "explainer",
+          "triggers": [
+            "explainer podcast",
+            "explainer-style podcast"
+          ]
+        }
+      ]
     }
   },
   "agent router go to research to podcast": {
@@ -205,13 +214,22 @@
           ]
         }
       ],
-      "script_type": {
-        "value": "status_report",
-        "triggers": [
-          "status report",
-          "status-report"
-        ]
-      }
+      "script_type": [
+        {
+          "value": "status_report",
+          "triggers": [
+            "status report",
+            "status-report"
+          ]
+        },
+        {
+          "value": "explainer",
+          "triggers": [
+            "explainer podcast",
+            "explainer-style podcast"
+          ]
+        }
+      ]
     }
   },
   "agent router go to claude code": {

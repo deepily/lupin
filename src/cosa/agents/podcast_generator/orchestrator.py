@@ -33,6 +33,7 @@ from .state import (
     ScriptSegment,
     ContentAnalysis,
     StatusDigest,
+    ExplainerOutline,
     PodcastMetadata,
     create_initial_state,
     validate_prosody_preservation,
@@ -52,8 +53,9 @@ from .prompts import (
     parse_analysis_response,
     get_dynamic_duo_description,
 )
+from .prompts.explainer import get_explainer_analysis_prompt, get_explainer_script_prompt
 from .prompts.status_report import get_status_analysis_prompt, get_status_script_prompt
-from .script_types import ANALYSIS_DIGEST, REVIEW_ONE_SHOT, effective_review, get_profile
+from .script_types import ANALYSIS_DIGEST, ANALYSIS_OUTLINE, REVIEW_ONE_SHOT, effective_review, get_profile
 from .translation_check import spanish_stopword_ratio
 
 logger = logging.getLogger( __name__ )
@@ -1407,7 +1409,9 @@ class PodcastOrchestratorAgent:
         try:
             response = None   # bound before the API call so the except can read stop_reason safely (bug e0bb5a94 B)
             if self.profile.analysis_kind == ANALYSIS_DIGEST:
-                return await self._analyze_status_async( research_content )
+                return await self._analyze_sourced_async( research_content, get_status_analysis_prompt, StatusDigest, "Status digest" )
+            if self.profile.analysis_kind == ANALYSIS_OUTLINE:
+                return await self._analyze_sourced_async( research_content, get_explainer_analysis_prompt, ExplainerOutline, "Explainer outline" )
 
             prompt = get_content_analysis_prompt(
                 research_content = research_content,
@@ -1454,21 +1458,22 @@ class PodcastOrchestratorAgent:
                 f"Podcast generation failed while analyzing the research document: {e}{stop}"
             ) from e
 
-    async def _analyze_status_async( self, research_content: str ) -> StatusDigest:
+    async def _analyze_sourced_async( self, research_content: str, prompt_builder, model, label: str ):
         """
-        Ask for a status digest and parse it with the shared analysis parser.
+        Ask for an analysis whose items quote their source lines, and parse it into model.
 
         Requires:
-            - the profile's analysis kind is the status digest
+            - prompt_builder is the analysis prompt builder of the profile's analysis kind
+            - model is StatusDigest or ExplainerOutline; label names it in the warning
 
         Ensures:
-            - returns a StatusDigest whose items name the source lines they came from
+            - returns a model instance whose items name the source lines they came from
             - items whose source line is not in the document are logged as a warning
 
         Raises:
-            - pydantic.ValidationError when the reply holds no digest, so the caller fails the job
+            - pydantic.ValidationError when the reply does not fit the model, so the caller fails the job
         """
-        prompt = get_status_analysis_prompt(
+        prompt = prompt_builder(
             research_content = research_content,
             audience         = self.config.audience,
             audience_context = self.config.audience_context,
@@ -1480,11 +1485,11 @@ class PodcastOrchestratorAgent:
         )
         self.metrics[ "api_calls" ] += 1
 
-        digest      = StatusDigest.model_validate( parse_analysis_response( response.content ) )
-        unsupported = digest.unsupported_items( research_content )
+        analysis    = model.model_validate( parse_analysis_response( response.content ) )
+        unsupported = analysis.unsupported_items( research_content )
         if unsupported:
-            logger.warning( f"Status digest holds {len( unsupported )} item(s) whose source line is not in the document" )
-        return digest
+            logger.warning( f"{label} holds {len( unsupported )} item(s) whose source line is not in the document" )
+        return analysis
 
     def _one_shot( self ) -> bool:
         """Return True when this run has no review stop and asks nobody anything."""
@@ -1519,7 +1524,10 @@ class PodcastOrchestratorAgent:
             system_prompt = self._script_system_prompt() + "\n\n" + duo_description
 
             # Build user prompt
-            prompt_builder = get_status_script_prompt if self.profile.analysis_kind == ANALYSIS_DIGEST else get_script_generation_prompt
+            prompt_builder = {
+                ANALYSIS_DIGEST  : get_status_script_prompt,
+                ANALYSIS_OUTLINE : get_explainer_script_prompt,
+            }.get( self.profile.analysis_kind, get_script_generation_prompt )
             user_prompt = prompt_builder(
                 content_analysis       = analysis.model_dump(),
                 research_content       = research_content,

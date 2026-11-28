@@ -348,7 +348,7 @@ def card_text( payload ):
     size = human_size( payload[ "size" ] )
     script_type, languages, review = card_options( payload )
     one_shot = ( review or get_profile( script_type ).review_default ) == REVIEW_ONE_SHOT
-    kind     = "a status report podcast" if script_type == "status_report" else "a podcast"
+    kind     = { "status_report": "a status report podcast", "explainer": "an explainer podcast" }.get( script_type, "a podcast" )
     question = f"{payload[ 'asked_by' ]} asks for {kind} of {payload[ 'name' ]}, {size}. Start it?"
     options  = ""
     if script_type not in ( None, DEFAULT_SCRIPT_TYPE ): options += f"- script type: {script_type}\n"

@@ -7,7 +7,7 @@ pins:
   - cosa.rest.podcast_proxy.asker_label@cc8bd9c6ac
   - cosa.rest.podcast_proxy.binding_id@62a7fbe674
   - cosa.rest.podcast_proxy.card_payload@f35de0f77f
-  - cosa.rest.podcast_proxy.card_text@22cff5d95d
+  - cosa.rest.podcast_proxy.card_text@3ac0e8879f
   - cosa.rest.podcast_proxy.card_state@ea4823328c
   - cosa.rest.podcast_proxy.default_yes_due@5b5523c13a
   - cosa.rest.podcast_proxy.answer_word@021aba4556

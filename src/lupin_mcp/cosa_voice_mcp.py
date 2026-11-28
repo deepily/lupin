@@ -4810,7 +4810,8 @@ def podcast_for_rick(
         path: Absolute path to a file in the main checkout of a registered repo. A file inside a
             git worktree is refused: the server cannot see it, so write it to the main checkout's io/tmp.
         card_id: A card from an earlier call, to resume instead of asking again.
-        script_type: "research_critical" (the default when empty) or "status_report", a five minute spoken status report.
+        script_type: "research_critical" (the default when empty); "status_report", a five minute spoken status report;
+            or "explainer", a walkthrough of how a system works from beginning to end, which stops for script review.
             It is recorded on the card Rick answers, so it cannot change after his yes.
         languages: Empty for English only, or a list or comma string of codes such as ["en", "es-MX"].
         review: Empty for the script type's own default, "ask" to stop for script review, or "one_shot" to run without any stop.

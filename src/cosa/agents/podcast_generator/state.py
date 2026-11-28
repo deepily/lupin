@@ -472,6 +472,36 @@ class StatusDigest( BaseModel ):
         return [ item for item in self.all_items() if item.source_line not in source_text ]
 
 
+class ExplainerOutline( BaseModel ):
+    """
+    Outline of how a system works, for the explainer script type.
+
+    It fills the state slot of ContentAnalysis, under the script_type tag.
+    The stages list is required and not empty, so a reply with no path fails validation.
+    """
+
+    script_type : Literal[ "explainer" ] = Field( default="explainer" )
+    main_topic  : str = Field( default="How it works" )
+    purpose     : str = Field( default="" )
+    stages      : list[ DigestItem ] = Field( min_length=1 )
+    hard_parts  : list[ DigestItem ] = Field( default_factory=list )
+    challenges  : list[ DigestItem ] = Field( default_factory=list )
+
+    # Shared with the status digest: the script's topic list, and the rule that an item
+    # is unsupported when its source line is not in the document.
+    key_subtopics     = StatusDigest.key_subtopics
+    unsupported_items = StatusDigest.unsupported_items
+
+    def all_items( self ) -> list[ DigestItem ]:
+        """
+        Return every item across the three lists.
+
+        Ensures:
+            - the list is ordered stages, hard parts, challenges
+        """
+        return self.stages + self.hard_parts + self.challenges
+
+
 class PodcastMetadata( BaseModel ):
     """
     Metadata about the generated podcast.
@@ -510,7 +540,7 @@ class PodcastState( TypedDict ):
     user_id              : str
 
     # Analysis Phase
-    content_analysis     : Optional[ Union[ ContentAnalysis, StatusDigest ] ]
+    content_analysis     : Optional[ Union[ ContentAnalysis, StatusDigest, ExplainerOutline ] ]
     topics_extracted     : bool
     analysis_confidence  : float
 

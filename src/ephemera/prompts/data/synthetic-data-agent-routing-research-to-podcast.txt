@@ -147,3 +147,9 @@ make a status report podcast from the research
 turn the research into a status report podcast
 create a status report podcast from the deep research
 research this and make a status report podcast
+
+# ── Script type: explainer ───────────────────────────────────────────────────
+make an explainer podcast from the research
+turn the research into an explainer podcast
+create an explainer podcast from the deep research
+research this and make an explainer podcast

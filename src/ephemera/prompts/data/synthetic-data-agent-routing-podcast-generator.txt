@@ -177,3 +177,11 @@ generate a status report podcast on RESEARCH_TOPIC
 I want a status report podcast about RESEARCH_TOPIC
 give me a status-report podcast of RESEARCH_TOPIC
 make a five minute status report podcast about RESEARCH_TOPIC
+
+# ── Script type: explainer ───────────────────────────────────────────────────
+make an explainer podcast about RESEARCH_TOPIC
+create an explainer podcast of RESEARCH_TOPIC
+generate an explainer podcast on RESEARCH_TOPIC
+I want an explainer podcast about RESEARCH_TOPIC
+give me an explainer-style podcast of RESEARCH_TOPIC
+make an explainer podcast on how RESEARCH_TOPIC works
