@@ -368,8 +368,9 @@ def test_envs_test_passes_terraform_validate():
         TF_DATA_DIR       -> a tmp dir, so there is NO cached backend to load. No GCS. No
                              ADC. No network. It also stops the test MUTATING `.terraform/`
                              in a working tree that four sessions are editing.
-        TF_PLUGIN_CACHE_DIR -> the already-downloaded providers, so init installs from disk
-                             rather than the registry.
+        TF_CLI_CONFIG_FILE  -> a config naming the downloaded providers as a filesystem
+                             mirror, with no direct source, so init never asks the registry.
+                             A plugin cache alone only saves the download; init still asked.
 
     `validate` never needed state — only schemas. The backend was pure collateral, and it
     was the only genuinely moving part. What remains (the provider cache) is watched by
@@ -393,14 +394,19 @@ def test_envs_test_passes_terraform_validate():
         )
 
     with tempfile.TemporaryDirectory() as tf_data_dir:
+        offline = os.path.join( tf_data_dir, "offline.tfrc" )
+        with open( offline, "w" ) as handle:
+            handle.write( f'provider_installation {{\n  filesystem_mirror {{\n    path = "{PROVIDER_CACHE}"\n  }}\n}}\n' )
+
         env = {
             **os.environ,
-            "TF_DATA_DIR"         : tf_data_dir,     # no cached backend -> no GCS, no ADC
-            "TF_PLUGIN_CACHE_DIR" : PROVIDER_CACHE,  # providers from disk -> no registry
-            "TF_IN_AUTOMATION"    : "1",
+            "TF_DATA_DIR"        : tf_data_dir,  # no cached backend -> no GCS, no ADC
+            "TF_CLI_CONFIG_FILE" : offline,      # providers from disk only -> no registry
+            "TF_IN_AUTOMATION"   : "1",
         }
+        env.pop( "TF_PLUGIN_CACHE_DIR", None )  # terraform refuses one directory as both cache and mirror
         init = subprocess.run(
-            [ "terraform", "init", "-backend=false", "-no-color", "-input=false" ],
+            [ "terraform", "init", "-backend=false", "-no-color", "-input=false", "-lockfile=readonly" ],
             cwd=ENV_TEST, capture_output=True, text=True, env=env,
         )
         assert init.returncode == 0, (
@@ -455,9 +461,9 @@ def test_the_validate_check_never_touches_the_network_or_a_credential():
     ⚠️ THE INVARIANT, PINNED — because the defect above was invisible in the test's own
     source: it was `-backend=false`, which READS LIKE the fix and was in fact the bug.
 
-    The offline guarantee rests on exactly two env vars. Delete either one and the test
+    The offline guarantee rests on two env vars and a mirror block. Delete any one and the test
     silently starts reaching for GCS again (TF_DATA_DIR) or the registry
-    (TF_PLUGIN_CACHE_DIR) — and it will PASS on the developer's machine, where both happen
+    (TF_CLI_CONFIG_FILE) — and it will PASS on the developer's machine, where both happen
     to be reachable, while moving at random in CI. So the mechanism is asserted, not
     trusted.
 
@@ -475,10 +481,11 @@ def test_the_validate_check_never_touches_the_network_or_a_credential():
     bytecode, so reading the file directly is correct in every venue and under any cache.
     """
     source = _source_of( "test_envs_test_passes_terraform_validate" )
-    for var in ( "TF_DATA_DIR", "TF_PLUGIN_CACHE_DIR" ):
+    for var in ( "TF_DATA_DIR", "TF_CLI_CONFIG_FILE", "filesystem_mirror" ):
         assert var in source, (
             f"{var} is gone from the terraform validate test. Without it the test reaches the "
             f"network or the GCS backend, and its result depends on a token nobody is watching. "
             f"That is the loose wire that froze a commit for an evening."
         )
     assert "-backend=false" in source, "the backend must stay disabled — validate needs no state"
+    assert "direct {" not in source, "a direct source would let init reach the registry again"
