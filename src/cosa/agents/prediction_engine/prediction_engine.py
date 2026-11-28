@@ -19,6 +19,7 @@ Architecture:
 """
 
 import hashlib
+import uuid
 import json
 import time
 from threading import Lock
@@ -74,6 +75,8 @@ from cosa.agents.prediction_engine.config import (
     VALID_LEXICAL_CANDIDATES_MODES,
     LEXICAL_POOL_LIMIT,
     DEFAULT_WHOLE_WORD_CLASSIFIER_ENABLED,
+    DEFAULT_HINT_VOTE_JUDGED_FROM_LEDGER_ENABLED,
+    DEFAULT_MISSING_CASE_REPAIR_ENABLED,
     RESPONSE_TYPE_YES_NO,
     RESPONSE_TYPE_MULTIPLE_CHOICE,
     RESPONSE_TYPE_OPEN_ENDED,
@@ -168,6 +171,8 @@ class PredictionEngine:
             self.lexical_candidates_enabled = config_mgr.get( "prediction engine lexical candidates enabled", default=str( DEFAULT_LEXICAL_CANDIDATES_ENABLED ), return_type="boolean" )
             self.lexical_candidates_mode    = config_mgr.get( "prediction engine lexical candidates mode", default=DEFAULT_LEXICAL_CANDIDATES_MODE )
             self.whole_word_classifier_enabled = config_mgr.get( "prediction engine whole word classifier enabled", default=str( DEFAULT_WHOLE_WORD_CLASSIFIER_ENABLED ), return_type="boolean" )
+            self.hint_vote_judged_from_ledger_enabled = config_mgr.get( "prediction engine hint vote judged from ledger enabled", default=str( DEFAULT_HINT_VOTE_JUDGED_FROM_LEDGER_ENABLED ), return_type="boolean" )
+            self.missing_case_repair_enabled          = config_mgr.get( "prediction engine missing case repair enabled", default=str( DEFAULT_MISSING_CASE_REPAIR_ENABLED ), return_type="boolean" )
             self.lancedb_table        = config_mgr.get( "prediction engine lancedb table", default=DEFAULT_LANCEDB_TABLE )
             self._server_port         = config_mgr.get( "prediction engine embedding fallback port", default=str( DEFAULT_EMBEDDING_FALLBACK_PORT ), return_type="int" )
             # Open-ended prediction config
@@ -206,6 +211,8 @@ class PredictionEngine:
             self.lexical_candidates_enabled = DEFAULT_LEXICAL_CANDIDATES_ENABLED
             self.lexical_candidates_mode    = DEFAULT_LEXICAL_CANDIDATES_MODE
             self.whole_word_classifier_enabled = DEFAULT_WHOLE_WORD_CLASSIFIER_ENABLED
+            self.hint_vote_judged_from_ledger_enabled = DEFAULT_HINT_VOTE_JUDGED_FROM_LEDGER_ENABLED
+            self.missing_case_repair_enabled          = DEFAULT_MISSING_CASE_REPAIR_ENABLED
             self.lancedb_table        = DEFAULT_LANCEDB_TABLE
             self._server_port         = DEFAULT_EMBEDDING_FALLBACK_PORT
             # Open-ended prediction defaults
@@ -2220,6 +2227,8 @@ class PredictionEngine:
                 except OutcomeAlreadyRecorded:
                     # A duplicate callback: the first answer stands, and it already wrote its case.
                     if self.debug: print( f"[PredictionEngine] record_outcome: outcome already recorded for {notification_id}" )
+                    if self.missing_case_repair_enabled:
+                        self._repair_missing_case( repo, notification_id, prediction_result, actual_value, db_actual, response_type, answered_by, answer_source )
                     return
 
                 if stored is None:
@@ -2251,6 +2260,54 @@ class PredictionEngine:
 
         except Exception as e:
             if self.debug: print( f"[PredictionEngine] record_outcome error: {e}" )
+
+    def _repair_missing_case( self, repo, notification_id: str, prediction_result: PredictionResult, actual_value: Any,
+                              db_actual: Dict[str, Any], response_type: str, answered_by: Optional[Dict[str, Any]],
+                              answer_source: Optional[str] ) -> None:
+        """
+        Write the case of an answer that was scored but never stored.
+
+        Requires:
+            - repo is the forecast-row repository of the open session
+            - db_actual is the repeated answer in the form update_outcome stores it
+            - the other arguments are those of record_outcome for this repeat
+
+        Ensures:
+            - writes the case, as _store_decision does, only when the row holds this same answer and the store has no
+              case under notification_id
+            - a different answer, a missing row or no store writes nothing: the first answer stands
+            - the row does not keep who answered, so the case carries this repeat's answered_by and answer_source
+        """
+        row = repo.get_by_notification_id( notification_id )
+        if row is None or row.actual_value != db_actual: return
+        store = self._get_embedding_store()
+        if store is None or store.exists( notification_id ): return
+        self._store_decision( notification_id, prediction_result, actual_value, response_type, answered_by, answer_source )
+
+    def _judged_forecast( self, notification_id: str ) -> Optional[tuple]:
+        """
+        Read the forecast a thumbs vote was cast on.
+
+        Requires:
+            - notification_id is the voted notification's id, which a client may send in any form
+
+        Ensures:
+            - returns ( predicted_value, category, response_type ) from the ask's forecast row
+            - returns None when the id is not a UUID, there is no row, or the row holds no predicted value
+
+        Raises:
+            - whatever the database raises, so a vote is never stored against an unread forecast
+        """
+        try:
+            uuid.UUID( str( notification_id ) )
+        except ValueError:
+            return None
+        from cosa.rest.db.database import get_db
+        from cosa.rest.db.repositories.prediction_log_repository import PredictionLogRepository
+        with get_db() as session:
+            row = PredictionLogRepository( session ).get_by_notification_id( str( notification_id ) )
+            if row is None or row.predicted_value is None: return None
+            return ( row.predicted_value, row.category, row.response_type )
 
     def _store_decision( self, notification_id: str, prediction_result: PredictionResult,
                          actual_value: Any, response_type: str,
@@ -2374,6 +2431,8 @@ class PredictionEngine:
             - writes/updates exactly one organic case; returns
               {case_id, ratification_state, updated}
             - a first vote inserts the case through the add_decision path
+            - with the judged-from-ledger switch on, a first vote's value, category and response type come from the
+              ask's forecast row; the client's stand only when _judged_forecast finds none
 
         Raises:
             - ValueError if vote is not "up"/"down"
@@ -2403,6 +2462,8 @@ class PredictionEngine:
                 store.update_ratification_state( case_id, ratification_state )
                 return { "case_id": case_id, "ratification_state": ratification_state, "updated": True }
 
+            judged = self._judged_forecast( notification_id ) if self.hint_vote_judged_from_ledger_enabled else None
+            if judged is not None: predicted_value, category, response_type = judged
             decision_value = self._decision_value_from_predicted( predicted_value )
             embedding      = provider.generate_embedding( question, content_type="prose" )
             store.add_decision(
