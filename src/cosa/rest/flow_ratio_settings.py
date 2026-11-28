@@ -42,6 +42,7 @@ those fallbacks before assuming the same.
 
 import json
 import os
+from functools import partial
 
 from cosa.config.configuration_manager import ConfigurationManager
 from lupin_cli.claude_code.hooks.lib.heartbeat_hold import fleet_data_root
@@ -227,14 +228,14 @@ def _ini_value( key, return_type, fallback ):
         return fallback
 
 
-def _clamp_window( value, fallback ):
-    """Coerce to an in-range int, falling back when the value is not a number at all."""
+def _clamp_window( value, fallback, name="window", low=MIN_WINDOW_HOURS, high=MAX_WINDOW_HOURS ):
+    """Coerce to an int inside [ low, high ], falling back when the value is not a number at all."""
     try:
         value = int( value )
     except ( TypeError, ValueError ):
-        print( f"[flow-ratio] window {value!r} is not an integer — using {fallback}" )
+        print( f"[flow-ratio] {name} {value!r} is not an integer — using {fallback}" )
         return fallback
-    return max( MIN_WINDOW_HOURS, min( MAX_WINDOW_HOURS, value ) )
+    return max( low, min( high, value ) )
 
 
 def _clamp_threshold( value, fallback ):
@@ -245,16 +246,6 @@ def _clamp_threshold( value, fallback ):
         print( f"[flow-ratio] threshold {value!r} is not a number — using {fallback}" )
         return fallback
     return max( MIN_ALLOW_BELOW, min( MAX_ALLOW_BELOW, value ) )
-
-
-def _clamp_free_creates( value, fallback ):
-    """Coerce to an in-range int, falling back when the value is not a number at all."""
-    try:
-        value = int( value )
-    except ( TypeError, ValueError ):
-        print( f"[flow-ratio] free creates {value!r} is not an integer — using {fallback}" )
-        return fallback
-    return max( MIN_FREE_CREATES, min( MAX_FREE_CREATES, value ) )
 
 
 def _stored_or_ini( key, ini_key, kind, fallback, clamp ):
@@ -332,7 +323,8 @@ def get_free_creates():
         - persisted override, else INI, else FALLBACK_FREE_CREATES
         - always an int inside [ MIN_FREE_CREATES, MAX_FREE_CREATES ]; 0 turns the allowance off
     """
-    return _stored_or_ini( "free_creates", INI_KEY_FREE_CREATES, "int", FALLBACK_FREE_CREATES, _clamp_free_creates )
+    clamp = partial( _clamp_window, name="free creates", low=MIN_FREE_CREATES, high=MAX_FREE_CREATES )
+    return _stored_or_ini( "free_creates", INI_KEY_FREE_CREATES, "int", FALLBACK_FREE_CREATES, clamp )
 
 
 def set_overrides( window_hours=None, allow_below=None, enforcement_active=None, free_creates=None ):
