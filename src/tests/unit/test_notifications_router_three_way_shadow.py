@@ -48,8 +48,7 @@ def wired( harness, monkeypatch ):
     monkeypatch.setattr( notif, "_mark_notification_expired_sync", lambda nid: None )
     monkeypatch.setattr( notif, "_voice_persona_for_sender_id", lambda sid: { "name": "P", "icon": "I" } )
     monkeypatch.setattr( notif, "pending_responses", {} )
-    # The INI ships the context forecast switched on, and its background job reads the database. A run can read it
-    # as off only because the harness's stand-in ConfigurationManager stuck in principles_forecast at first import.
+    # The INI ships the context forecast switched on, and its background job reads the database.
     monkeypatch.setattr( "cosa.agents.prediction_engine.context_hint.run_and_publish", AsyncMock() )
 
     class _Engine:

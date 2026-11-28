@@ -59,7 +59,9 @@ if _lupin_root:
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+import cosa.config.configuration_manager as cfg_module
 import cosa.rest.routers.notifications as notif
+from cosa.config.app_timezone import APP_TIMEZONE_KEY
 from cosa.rest.middleware.api_key_auth import require_api_key_or_jwt
 from cosa.rest.middleware.path_identity import require_path_identity_owner
 
@@ -275,35 +277,27 @@ class ConfigStub:
         return self._values.get( key, "UTC" )
 
 
-class _StubConfigurationManager:
+def _pin_app_timezone( monkeypatch, state ):
     """
-    Stands in for a locally-constructed `ConfigurationManager`.
+    Make every ConfigurationManager answer the harness's app timezone, leaving the class in its module.
 
-    Four of the history handlers do NOT read `lupin_app.main.config_mgr` — they build
-    their own ConfigurationManager inside the function and ask it for the app timezone,
-    then serialise every timestamp through it. Left real, that reads the INI off disk
-    and makes assertions depend on whatever timezone the machine is configured for.
+    Four of the history handlers build their own ConfigurationManager and ask it for the app timezone.
+    A replaced class would stay in any module that first imported the name during a test.
+    So only the two read methods are patched, and every other key is answered by the real file.
 
-    The default is UTC so a serialised timestamp is exactly reproducible. Set a
-    non-zero-offset zone when the claim is that a stamp was actually CONVERTED — under
-    UTC a converted and an unconverted stamp are the same string.
+    Requires:
+        - state holds "app_timezone"
+
+    Ensures:
+        - get and get_required answer state[ "app_timezone" ] for the app timezone key, and are unchanged for every other key
+        - monkeypatch undoes both
     """
-
-    timezone_name = "UTC"
-
-    def __init__( self, *_args, **_kwargs ):
-        pass
-
-    def get( self, key, default=None, **_kwargs ):
-        if key == "app timezone":
-            return type( self ).timezone_name
-        return default
-
-    config_block_id = "Lupin:+Harness"
-
-    def get_required( self, key, **_kwargs ):
-        """The zone key, which the code reads with no default."""
-        return type( self ).timezone_name
+    real_class = type( cfg_module.ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" ) )
+    get, get_required = real_class.get, real_class.get_required
+    monkeypatch.setattr( real_class, "get", lambda self, key, *args, **kwargs:
+        state[ "app_timezone" ] if key == APP_TIMEZONE_KEY else get( self, key, *args, **kwargs ) )
+    monkeypatch.setattr( real_class, "get_required", lambda self, key, *args, **kwargs:
+        state[ "app_timezone" ] if key == APP_TIMEZONE_KEY else get_required( self, key, *args, **kwargs ) )
 
 
 class _DbSession:
@@ -354,8 +348,8 @@ class Harness:
 
     # ── config ───────────────────────────────────────────────────────────────────
     def set_app_timezone( self, timezone_name ):
-        """Set the timezone the locally-built ConfigurationManager reports (default UTC)."""
-        _StubConfigurationManager.timezone_name = timezone_name
+        """Set the timezone a locally-built ConfigurationManager reports (default UTC)."""
+        self._state[ "app_timezone" ] = timezone_name
         return self
 
     # ── db ───────────────────────────────────────────────────────────────────────
@@ -401,7 +395,7 @@ def build_harness( monkeypatch, strict_repo=True ):
     Raises:
         - nothing; a misuse surfaces as a failing assertion inside a test
     """
-    state = { "user_id": DEFAULT_USER_ID, "db_error": None }
+    state = { "user_id": DEFAULT_USER_ID, "db_error": None, "app_timezone": "UTC" }
 
     repo   = Spy( "repo",  lenient=not strict_repo )
     queue  = Spy( "queue", lenient=True )
@@ -431,11 +425,7 @@ def build_harness( monkeypatch, strict_repo=True ):
     monkeypatch.setattr( notif, "get_local_timestamp", lambda: FROZEN_TIMESTAMP )
 
     # ── the OTHER config door: a locally-built ConfigurationManager ──────────────
-    # Patched on its DEFINING module, because the handlers import it inside the
-    # function body — patching the router's namespace leaves the real one running.
-    import cosa.config.configuration_manager as cfg_module
-    monkeypatch.setattr( cfg_module, "ConfigurationManager", _StubConfigurationManager )
-    monkeypatch.setattr( _StubConfigurationManager, "timezone_name", "UTC" )
+    _pin_app_timezone( monkeypatch, state )
 
     # ── the db seam ──────────────────────────────────────────────────────────────
     class _Ctx:
