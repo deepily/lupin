@@ -138,7 +138,7 @@ def run( session_scope, annotator, label, ids=None, limit=None, every=PROGRESS_E
     Requires:
         - session_scope, annotator and label are as record_one takes them
         - ids is None for every stored answer, or a list of notification ids; limit is None or a positive integer
-        - gold_labels is gold_store.read_gold's list; slice_counts is None or { class: cards of that class in the held-back slice }
+        - gold_labels is gold_store.read_gold's list; slice_counts is None or { class: cards of that class in the held-back slice }, with "yes_minority" for its dissent or re_frame yes cards
 
     Ensures:
         - returns annotator, answers, written, already, failed, relations and unknowns (counts over the rows written), gold_progress and the stamp
