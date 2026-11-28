@@ -26,6 +26,8 @@ import sys
 from cosa.agents.prediction_engine import answer_judge
 from cosa.repo.doc_lint import harness_report, judge_comparison
 from cosa.repo.duplicate_check.proof import ledger_agreement
+from cosa.repo.labelling import errors as er
+from cosa.repo.labelling.atom_agreement import atom_agreement
 from cosa.utils import jsonl_file
 from cosa.utils.atomic_json import write_json_atomic
 from cosa.utils.file_hash import file_sha256
@@ -37,6 +39,8 @@ STANCES         = ( "yes", "no", "neither" )
 CENSUS_NOTES    = { "open_ended_batch": "census of the eligible pool, replacing the draw of 80 (amendment of Rick, 27 Nov 2026, row d05b85be)" }
 WORKERS         = 4
 IDENTITY_FILE   = "judge-identity.json"
+ATOM_FIELDS     = ( "atom", "span" )
+ATOM_NOTE       = "Both match rules were chosen after seeing the counts, and neither is a pass line."
 EXIT_FAILED     = 1
 EXIT_REFUSED    = 2
 
@@ -572,6 +576,42 @@ def build_report( sample, verdicts, labels, key, recorded, current, floor_unit, 
     }
 
 
+def atom_figures( pair_ids, files ):
+    """
+    Measure how two readers agree on the conditions they named.
+
+    Requires:
+        - files is { reader name: path }; each file has one JSON line per pair: pair_id and conditions, a list
+          of { atom, span }, the atom in the reader's words and the span quoted from the answer
+
+    Ensures:
+        - returns { note, reference, other, atom, span }: the first name in order is the reference, and note is ATOM_NOTE
+        - atom compares the readers' own wording and span the quoted words, each ignoring case, repeated space
+          and punctuation at either end; each holds atom_agreement's counts, precision and recall
+        - no text of a condition is returned, and nothing here is a pass line
+
+    Raises:
+        - ValueError unless there are two readers, each holding every pair id once and no other, with both fields
+        - LabellingError BAD_LABEL as atom_agreement raises it, for a blank atom or span
+    """
+    if len( files ) != 2: raise ValueError( "atom agreement needs two readers' reference files" )
+    names, held = sorted( files ), {}
+    for name in names:
+        rows  = jsonl_file.read_jsonl( pathlib.Path( files[ name ] ) )
+        by_id = { row[ "pair_id" ]: row for row in rows }
+        if len( by_id ) != len( rows ) or set( by_id ) != set( pair_ids ): raise ValueError( f"{files[ name ]}: needs each sampled pair once and no other" )
+        held[ name ] = by_id
+    out = { "note": ATOM_NOTE, "reference": names[ 0 ], "other": names[ 1 ] }
+    for field in ATOM_FIELDS:
+        try:
+            sides = [ { pair_id: [ " ".join( c[ field ].lower().split() ).strip( " .,;:\"'" ) for c in held[ name ][ pair_id ][ "conditions" ] ]
+                        for pair_id in pair_ids } for name in names ]
+        except KeyError as error:
+            raise ValueError( f"a reference row lacks the field {error}" ) from error
+        out[ field ] = { key: value for key, value in atom_agreement( *sides ).items() if key not in ( "only_reference", "only_other" ) }
+    return out
+
+
 def main( argv=None, make_judge=answer_judge.make_judge ):
     """
     Judge a drawn sample ( run ) or report it ( report ) from the command line.
@@ -580,7 +620,9 @@ def main( argv=None, make_judge=answer_judge.make_judge ):
         - run records the identity, judges what is missing, and returns 0
         - report writes the report file with the sha256 of each input, prints it, and returns 0 only when every
           unit named by --adopt is validated, else EXIT_FAILED
-        - a missing --adopt, an unknown unit, a hash mismatch or a missing row returns EXIT_REFUSED and writes no report
+        - the report holds atom_agreement from the two --references files, or None when none is given
+        - a missing --adopt, an unknown unit, a hash mismatch, a bad reference file or a missing row returns
+          EXIT_REFUSED and writes no report
     """
     parser = argparse.ArgumentParser( description="Validate the answer judge." )
     parser.add_argument( "step", choices=( "run", "report" ) )
@@ -591,6 +633,7 @@ def main( argv=None, make_judge=answer_judge.make_judge ):
     parser.add_argument( "--key" )
     parser.add_argument( "--floor-unit", choices=FLOOR_UNITS, help="what the 30-per-class floor counts; report needs it" )
     parser.add_argument( "--adopt", action="append", metavar="TYPE[:STANCE]", help="a unit being adopted, repeatable; report needs it" )
+    parser.add_argument( "--references", action="append", default=[], metavar="NAME=PATH", help="one reader's references.jsonl; give two" )
     args   = parser.parse_args( argv )
     folder = pathlib.Path( args.folder )
     sample = jsonl_file.read_jsonl( folder / "sample.jsonl" )
@@ -604,11 +647,15 @@ def main( argv=None, make_judge=answer_judge.make_judge ):
         if None in ( args.labels, args.key, args.floor_unit, args.adopt ): raise ValueError( "report needs --labels, --key, --floor-unit and --adopt" )
         report = build_report( sample, jsonl_file.read_jsonl( folder / "verdicts.jsonl" ), jsonl_file.read_jsonl( pathlib.Path( args.labels ) ),
                                json.loads( pathlib.Path( args.key ).read_text( encoding="utf-8" ) ), read_identity( folder ), current, args.floor_unit, args.adopt )
-    except ( answer_judge.JudgeHashMismatch, ValueError ) as error:
+        files  = dict( item.split( "=", 1 ) for item in args.references )
+        if len( files ) != len( args.references ): raise ValueError( "a reader is named twice in --references" )
+        report[ "atom_agreement" ] = atom_figures( [ row[ "pair_id" ] for row in sample ], files ) if files else None
+    except ( answer_judge.JudgeHashMismatch, er.LabellingError, ValueError ) as error:
         print( error, file=sys.stderr )
         return EXIT_REFUSED
     report[ "inputs" ] = { name: file_sha256( str( path ) ) for name, path in
                            ( ( "sample", folder / "sample.jsonl" ), ( "verdicts", folder / "verdicts.jsonl" ), ( "labels", args.labels ), ( "key", args.key ) ) }
+    report[ "inputs" ].update( { f"references {name}": file_sha256( path ) for name, path in files.items() } )
     write_json_atomic( str( folder / "report.json" ), report, indent=2, trailing_newline=True, sort_keys=True )
     print( json.dumps( report, indent=2, sort_keys=True ) )
     return 0 if report[ "passes" ] else EXIT_FAILED

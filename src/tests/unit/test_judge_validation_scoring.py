@@ -5,6 +5,7 @@ Figures are written as literals worked from the planted counts.
 """
 
 import json
+import pathlib
 
 import pytest
 
@@ -446,3 +447,68 @@ def test_an_empty_sample_passes_nothing():
         report_of( ( [], [], [], {} ), adopt=[ "open_ended" ] )
     with pytest.raises( ValueError, match="name what is being adopted" ):
         report_of( ( [], [], [], {} ) )
+
+
+def references( path, rows ):
+    """Write one reader's reference file from { pair_id: [ ( atom, span ) ] } and give its path."""
+    path.write_text( "".join( json.dumps( { "pair_id": pair_id, "action": "go", "ambiguity": None,
+                                            "conditions": [ { "atom": a, "span": s } for a, s in held ] } ) + "\n" for pair_id, held in rows.items() ) )
+    return str( path )
+
+
+ONE = { "p1": [ ( "Only today", "only today" ), ( "keep the log", "keep the log" ), ( "no push", "do not push" ) ], "p2": [] }
+TWO = { "p1": [ ( "only  today.", "only today" ), ( "logs stay", "Keep the log" ) ], "p2": [ ( "ask first", "ask first" ) ] }
+
+
+def test_atom_agreement_pins_a_known_figure_for_wording_and_for_quoted_words( tmp_path ):
+    files = { "b": references( tmp_path / "b.jsonl", TWO ), "a": references( tmp_path / "a.jsonl", ONE ) }
+    out   = scoring.atom_figures( [ "p1", "p2" ], files )
+    assert ( out[ "reference" ], out[ "other" ] ) == ( "a", "b" )
+    assert out[ "note" ] == "Both match rules were chosen after seeing the counts, and neither is a pass line."
+    for field, shared in ( ( "atom", 1 ), ( "span", 2 ) ):
+        block = out[ field ]
+        assert ( block[ "reference_atoms" ], block[ "other_atoms" ], block[ "shared_atoms" ] ) == ( 3, 3, shared )
+        assert block[ "precision" ] == pytest.approx( shared / 3 ) and block[ "recall" ] == pytest.approx( shared / 3 )
+        assert "only_other" not in block
+    assert "keep the log" not in json.dumps( out )
+
+
+@pytest.mark.parametrize( "second, words", [
+    ( { "p1": [] }, "each sampled pair once" ), ( { "p1": [], "p2": [], "p3": [] }, "each sampled pair once" ) ] )
+def test_a_reference_file_over_other_pairs_is_refused( tmp_path, second, words ):
+    files = { "a": references( tmp_path / "a.jsonl", ONE ), "b": references( tmp_path / "b.jsonl", second ) }
+    with pytest.raises( ValueError, match=words ):
+        scoring.atom_figures( [ "p1", "p2" ], files )
+
+
+def test_one_reader_a_repeated_pair_or_a_missing_field_is_refused( tmp_path ):
+    good = references( tmp_path / "a.jsonl", ONE )
+    with pytest.raises( ValueError, match="two readers" ):
+        scoring.atom_figures( [ "p1", "p2" ], { "a": good } )
+    twice = tmp_path / "t.jsonl"
+    twice.write_text( pathlib.Path( good ).read_text() * 2 )
+    with pytest.raises( ValueError, match="each sampled pair once" ):
+        scoring.atom_figures( [ "p1", "p2" ], { "a": good, "b": str( twice ) } )
+    bare = tmp_path / "n.jsonl"
+    bare.write_text( "".join( json.dumps( { "pair_id": p, "conditions": [ { "atom": "x" } ] } ) + "\n" for p in ( "p1", "p2" ) ) )
+    with pytest.raises( ValueError, match="lacks the field 'span'" ):
+        scoring.atom_figures( [ "p1", "p2" ], { "a": good, "b": str( bare ) } )
+
+
+def test_the_report_command_carries_atom_agreement_and_its_input_shas( tmp_path, capsys ):
+    parts  = typed( "open_ended", 1, 0, 1, 0 )
+    folder = tmp_path / "v"
+    args   = write_folder( folder, parts )
+    scoring.main( [ "run", "--folder", str( folder ) ], make_judge=lambda model, expected_identity: ( lambda p, a: dict( verdict( True ), identity=expected_identity ) ) )
+    scoring.main( [ "report" ] + args )
+    assert json.loads( ( folder / "report.json" ).read_text() )[ "atom_agreement" ] is None
+    one  = references( tmp_path / "a.jsonl", { "p0": [ ( "x", "x" ) ], "p1": [] } )
+    two  = references( tmp_path / "b.jsonl", { "p0": [ ( "x", "x" ) ], "p1": [] } )
+    scoring.main( [ "report" ] + args + [ "--references", f"one={one}", "--references", f"two={two}" ] )
+    report = json.loads( ( folder / "report.json" ).read_text() )
+    assert report[ "atom_agreement" ][ "atom" ][ "recall" ] == 1.0 and { "references one", "references two" } <= set( report[ "inputs" ] )
+    ( folder / "report.json" ).unlink()
+    blank = references( tmp_path / "c.jsonl", { "p0": [ ( " ", "x" ) ], "p1": [] } )
+    for extra in ( [ f"one={one}", f"two={blank}" ], [ f"one={one}", f"two={two}", f"one={two}" ] ):
+        assert scoring.main( [ "report" ] + args + [ word for item in extra for word in ( "--references", item ) ] ) == scoring.EXIT_REFUSED
+        assert not ( folder / "report.json" ).exists()
