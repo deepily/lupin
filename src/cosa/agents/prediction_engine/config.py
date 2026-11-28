@@ -75,6 +75,12 @@ LEXICAL_POOL_LIMIT                     = 100000
 # Stored cases keep their old category until src/scripts/recategorise_prediction_decisions.py rewrites them.
 DEFAULT_WHOLE_WORD_CLASSIFIER_ENABLED  = False
 
+# Whether a thumbs vote takes the value, category and type it judges from the ask's forecast row, not the client.
+DEFAULT_HINT_VOTE_JUDGED_FROM_LEDGER_ENABLED = False
+
+# Whether a repeat of an answer already scored writes the case that answer failed to write.
+DEFAULT_MISSING_CASE_REPAIR_ENABLED          = False
+
 # Whether a forecast is scored by the complete-action measure (the whole action, not only its stance). False
 # keeps the stance-only comparators exactly as they were.
 DEFAULT_COMPLETE_ACTION_SCORING_ENABLED = False
