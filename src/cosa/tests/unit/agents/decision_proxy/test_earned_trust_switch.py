@@ -237,6 +237,16 @@ def test_on_a_shadow_expediter_stays_at_level_one( monkeypatch, stored ):
     git.create_fix_branch.assert_not_called()
 
 
+@pytest.mark.parametrize( "earned", [ 1, 2, 3, 4, 5 ] )
+def test_on_a_suggest_expediter_stops_at_level_two( monkeypatch, stored, earned ):
+    set_switch( monkeypatch, True )
+    stored.rows = [ trust_row( "testing", SUCCESSES_FOR_LEVEL[ earned ] ) ]
+    git, level  = run_git( monkeypatch, make_expediter( trust_mode="suggest" ) )
+    assert level == min( earned, 2 )
+    git.create_fix_branch.assert_not_called()
+    git.commit_on_branch.assert_awaited_once()
+
+
 def test_on_without_a_selected_fix_the_result_details_are_classified( monkeypatch, stored ):
     set_switch( monkeypatch, True )
     stored.rows  = [ trust_row( "deps", 220 ) ]

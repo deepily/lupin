@@ -77,7 +77,8 @@ level 1. BFE then operates in commit-only mode regardless of the `trust_mode` IN
 With it off, no stored trust is loaded and the level is always 1. With it on, BFE loads the dead job
 owner's stored `swe` trust at start. It then takes the level of the category that the selected fix's
 title and description are classified into. It stays at level 1 in `shadow` trust mode, which is the
-shipped mode, and for a category the circuit breaker refuses.
+shipped mode, and for a category the circuit breaker refuses. In `suggest` mode it stops at level 2,
+so only `active` mode creates a fix branch.
 
 **Commit message format**: `[BFE] Fix: {first 60 chars of fix.details}` (or
 `[BFE] Fix` if details is empty). PR title follows the same convention.

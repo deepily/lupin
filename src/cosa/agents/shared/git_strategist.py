@@ -69,6 +69,7 @@ class GitStrategist:
             - with fix_text, the level is the one held by the category the proxy's classifier gives that text
             - with fix_text, classifying records no confidence in the circuit breaker
             - with fix_text, a proxy in shadow trust mode answers 1
+            - with fix_text, only a proxy in active trust mode answers more than 2
             - with fix_text, a category the circuit breaker refuses answers 1, whatever level its demotion leaves
             - without fix_text, the tracker is asked for "engineering", which is no category, so it answers 1
             - Trust level 1 on any error (conservative default)
@@ -90,7 +91,8 @@ class GitStrategist:
                 if proxy.trust_mode == "shadow": return 1
                 category, _confidence = proxy.classifier.classify( fix_text )
                 if not proxy.circuit_breaker.check( category ): return 1
-                return int( proxy.get_trust_level( category ) )
+                level = int( proxy.get_trust_level( category ) )
+                return level if proxy.trust_mode == "active" else min( level, 2 )
             if hasattr( tracker, "get_level" ):
                 return int( tracker.get_level( "engineering" ) )
             if hasattr( tracker, "level" ):
