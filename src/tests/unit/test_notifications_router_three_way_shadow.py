@@ -7,6 +7,7 @@ With it off, or for any other ask, nothing starts. The card and the forecast row
 Fixture: `tests.helpers.notifications_endpoint_harness`.
 """
 import threading
+from unittest.mock import AsyncMock
 from urllib.parse import urlencode
 
 import pytest
@@ -47,6 +48,8 @@ def wired( harness, monkeypatch ):
     monkeypatch.setattr( notif, "_mark_notification_expired_sync", lambda nid: None )
     monkeypatch.setattr( notif, "_voice_persona_for_sender_id", lambda sid: { "name": "P", "icon": "I" } )
     monkeypatch.setattr( notif, "pending_responses", {} )
+    # An earlier file can leave the context forecast switched on; its background job reads the database.
+    monkeypatch.setattr( "cosa.agents.prediction_engine.context_hint.run_and_publish", AsyncMock() )
 
     class _Engine:
         confidence_threshold = 0.5

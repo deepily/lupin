@@ -25,6 +25,7 @@ Fixture: `tests.helpers.notifications_endpoint_harness`.
 """
 
 import json
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -91,6 +92,8 @@ def wired( harness, monkeypatch ):
     monkeypatch.setattr( notif, "_voice_persona_for_sender_id",
                          lambda sid: { "name": "PERSONA-VALUE", "icon": "ICON-VALUE" } )
     monkeypatch.setattr( notif, "pending_responses", {} )
+    # An earlier file can leave the context forecast switched on; its background job reads the database.
+    monkeypatch.setattr( "cosa.agents.prediction_engine.context_hint.run_and_publish", AsyncMock() )
 
     class _Engine:
         enabled = False
