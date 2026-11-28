@@ -38,7 +38,7 @@ None of the 43 notification ids joins to a row of `notifications`, because the o
 
 ## 11. Components and Switches
 
-Each key below sits under the decision proxy's sections of `lupin-app.ini`. The state column has three values.
+Keys sit under the decision proxy's sections of `lupin-app.ini`. There are three states.
 
 - **Live**: code reads the key and acts on it.
 - **Dormant**: the key is configured and parsed, and nothing acts on its value.
@@ -46,7 +46,7 @@ Each key below sits under the decision proxy's sections of `lupin-app.ini`. The 
 
 `swe team enabled` is **Dormant**. Nothing reads it, and enforcing it would give the SWE team orchestrator new acting behaviour.
 It keeps its name, because a rename would change the INI contract for no gain.
-A test fails when a key under the decision proxy's sections is missing from this table.
+A test fails when a key is missing here.
 
 | Key | Value | State | What reads it |
 |---|---|---|---|
@@ -55,6 +55,7 @@ A test fails when a key under the decision proxy's sections is missing from this
 | `decision proxy shadow forecast recording enabled` | `true` | Live | `shadow_forecast_recording_enabled` in `decision_proxy/config.py`; the swe orchestrator and the responder store the forecast in a shadow row's decision value. |
 | `decision proxy neither forecast shadow enabled` | `true` | Live | `neither_forecast_shadow_enabled` in `decision_proxy/config.py`; the swe orchestrator's `_gated_confirmation` writes the stored lookup three-way forecast and the full-answer arm's forecast, each with its would-be agreement, and the live agreement, on the decision row (`decision_proxy/shadow_stances.py` reads them). Shadow only: no counter moves. |
 | `decision proxy neither means reframe enabled` | `true` | Live | `neither_is_no_ruling_enabled` in `decision_proxy/config.py`; the swe orchestrator's `_gated_confirmation` stores a neither as a neither and counts it as a request to re-frame: the trust counters do not move (the `record_decision` trust update is skipped) and a re-frame line is logged. The decision row is written either way. |
+| `decision proxy earned trust enabled` | `false` | Live | `earned_trust_enabled` in `decision_proxy/config.py`. |
 | `decision proxy enabled` | `false` | Live | `decision_proxy/__main__.py` refuses to start the proxy when false. |
 | `decision proxy active hours start` | `09` | Live | `user_presence.py` reads them and `SmartRouter` routes by them. |
 | `decision proxy active hours end` | `22` | Live | `user_presence.py` reads them and `SmartRouter` routes by them. |
