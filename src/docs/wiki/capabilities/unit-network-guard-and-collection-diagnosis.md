@@ -25,9 +25,10 @@ Two helpers for reading a unit run: one catches a test that dials out, the other
 - `render` prints the block. `main` is the shell entry with `--exit-code`, `--output-file`, `--project-root` and `--where-hint`.
 
 ## Don't
-- Don't expect the guard to act without `LUPIN_UNIT_NETWORK=count` or `block`. The default is `off`, and the mode is read once at import.
+- Don't expect an unset `LUPIN_UNIT_NETWORK` to mean off under a unit-tier path: it blocks there. `off` opts out. The variable is read once at import.
 - Don't read exit code 4 as a conftest failure unless `conftest` is in the output. `diagnose` returns None otherwise.
 - Don't expect `main` to carry the verdict. It always returns 0, even on bad arguments.
 
 ## Invariants
 - In block mode a routed dial raises `RuntimeError` naming the test, address and frames.
+- In block mode a dial to a live fleet server (ports 7999, 8000, 8001) is refused. Any such refusal fails the run, one made while collecting included.

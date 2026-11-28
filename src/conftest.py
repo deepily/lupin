@@ -140,6 +140,7 @@ from cosa.utils.unit_network_guard import (
     caller_frames    as _caller_frames,
     current_test     as _current_test,
     is_loopback      as _is_loopback,
+    live_refusals    as _live_refusals,
     live_summary_lines as _live_summary_lines,
     take_worker_records as _take_worker_records,
     worker_records   as _worker_records,
@@ -567,6 +568,11 @@ def pytest_terminal_summary( terminalreporter, exitstatus, config ):
     if mode not in ( "count", "block" ):
         return
     for line in _live_summary_lines(): terminalreporter.write_line( line )
+    # A refused live-server dial is often swallowed by the caller too, so it fails the run here.
+    if mode == "block" and _live_refusals:
+        terminalreporter.write_line(
+            f"[unit-network:block] FAILING THE RUN: {len( _live_refusals )} refused live-server "
+            f"connection(s). A unit test, or an import, must not dial a running fleet server." )
     if not _outbound_attempts:
         terminalreporter.write_line( f"[unit-network:{mode}] outbound connections: 0" )
         return
@@ -728,13 +734,14 @@ def pytest_sessionfinish( session, exitstatus ):
           is untouched, because a diagnoser that fires on everything makes the state
           meaningless
         - never raises: a broken diagnostic must not be able to change a suite's outcome
-        - in block mode, a run that recorded ANY unexempt outbound dial exits non-zero,
+        - in block mode, a run that recorded ANY unexempt outbound dial, or any refused
+          live-server dial (collection included), exits non-zero,
           even when every test that dialled passed (row 7c84b8b8 — see the terminal-summary
           note: the per-socket raise is swallowed by callers that catch broadly, so the
           verdict has to be set here, where the outcome is actually read)
     """
     mode = _NETWORK_MODE if _NETWORK_MODE_RAW is not None else _run_mode()
-    if mode == "block" and _outbound_attempts:
+    if mode == "block" and ( _outbound_attempts or _live_refusals ):
         session.exitstatus = 1
 
     # An xdist worker's lists die with its process, so hand them to the controller, which reports and decides.

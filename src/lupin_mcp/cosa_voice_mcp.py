@@ -380,8 +380,7 @@ def _validate_repo_account( project: str ) -> None:
     except ( requests.ConnectionError, requests.Timeout ) as e:
         # Catch BOTH ConnectionError (server down) AND Timeout (server up but
         # unresponsive). Without the Timeout case, a slow server propagates
-        # `requests.ReadTimeout` out of module-import scope and breaks every
-        # test that imports cosa_voice_mcp.
+        # `requests.ReadTimeout` out of server startup and kills the server.
         _ACCOUNT_VALIDATED = False
         _send_validation_error(
             f"Cannot reach Lupin server at {SERVER_URL} ({type( e ).__name__}).\n"
@@ -390,7 +389,7 @@ def _validate_repo_account( project: str ) -> None:
         )
         return
     except Exception as e:
-        # Final fallback — never let validation explode at import time.
+        # Final fallback — never let validation explode at server startup.
         _ACCOUNT_VALIDATED = False
         logger.warning( f"Repo account validation aborted: {type( e ).__name__}: {e}" )
         return
@@ -489,27 +488,37 @@ _session_failed   = False               # True if real ID never arrived (fallbac
 # registered launch runs `python .../cosa_voice_mcp.py` in script mode.
 _IS_MCP_SERVER    = False
 
-# Validate repo service account (non-blocking — logs + notifies on failure)
-_validate_repo_account( PROJECT )
+def _validate_and_announce_startup():
+    """
+    Check the repo service account, then log the startup banner.
 
-# ── Startup banner (consolidated status to stderr) ──────────────────────
-_account_status = "validated" if _ACCOUNT_VALIDATED else "FAILED" if _ACCOUNT_VALIDATED is False else "skipped"
-_project_line   = f"  Project : {PROJECT} ({_PROJECT_SOURCE})" if PROJECT == CANONICAL_PROJECT else f"  Project : {PROJECT} ({_PROJECT_SOURCE}) -> {CANONICAL_PROJECT} (config)"
-_banner_lines   = [
-    "",
-    "=" * 42,
-    f"  cosa-voice MCP v{__version__} — Runtime",
-    "=" * 42,
-    _project_line,
-    f"  Session : {SESSION_ID}",
-    f"  Sender  : {SENDER_ID}",
-    f"  Server  : {SERVER_URL}",
-    f"  Account : {_account_status}",
-    "=" * 42,
-    "",
-]
-for _line in _banner_lines:
-    logger.info( _line )
+    Requires:
+        - the module's project, session id, sender id and server URL are set
+
+    Ensures:
+        - runs _validate_repo_account once, which may log in to SERVER_URL and post an alert
+        - logs the banner naming the project, session, sender, server and account status
+        - only the server entry point calls it, so an importing process dials no server
+    """
+    _validate_repo_account( PROJECT )
+
+    account_status = "validated" if _ACCOUNT_VALIDATED else "FAILED" if _ACCOUNT_VALIDATED is False else "skipped"
+    project_line   = f"  Project : {PROJECT} ({_PROJECT_SOURCE})" if PROJECT == CANONICAL_PROJECT else f"  Project : {PROJECT} ({_PROJECT_SOURCE}) -> {CANONICAL_PROJECT} (config)"
+    banner_lines   = [
+        "",
+        "=" * 42,
+        f"  cosa-voice MCP v{__version__} — Runtime",
+        "=" * 42,
+        project_line,
+        f"  Session : {SESSION_ID}",
+        f"  Sender  : {SENDER_ID}",
+        f"  Server  : {SERVER_URL}",
+        f"  Account : {account_status}",
+        "=" * 42,
+        "",
+    ]
+    for line in banner_lines:
+        logger.info( line )
 
 
 def _watch_bridge_for_changes( stop_event=None, poll_interval=2.0, max_iterations=None ):
@@ -5031,6 +5040,8 @@ if __name__ == "__main__":
     # environment check, and for what a future console_scripts entry point owes.
     _IS_MCP_SERVER = True
     install_sigterm_handler()
+    # The account check logs in to the server, so it runs here and never on import (row a268d43a).
+    _validate_and_announce_startup()
     # PHASE 2 STARTS HERE AND NOWHERE ELSE (row `87ae7234`). Importing this module
     # must not start a poll loop that credits coverage to no test.
     _start_bridge_watch()

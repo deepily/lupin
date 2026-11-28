@@ -1454,9 +1454,9 @@ def cv_mcp():
 
     Ensures:
         - returns the imported `lupin_mcp.cosa_voice_mcp` module object
-        - import is side-effect-tolerant: module-level `_validate_repo_account`
-          never raises (it logs + returns) and the session-id watcher is a
-          daemon thread, so it does not block pytest teardown
+        - import dials no server (the account check runs at server startup) and
+          the session-id watcher is a daemon thread, so it does not block pytest
+          teardown
     """
     return importlib.import_module( "lupin_mcp.cosa_voice_mcp" )
 

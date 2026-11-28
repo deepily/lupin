@@ -132,6 +132,25 @@ def test_a_real_run_refuses_the_dial_and_names_the_test( tmp_path, workers ):
     assert "test_dials_the_arbiter.py::test_dials_the_arbiter -> port 8001" in output
 
 
+def test_count_mode_leaves_a_live_server_dial_unfailed( tmp_path ):
+    """Count mode reports the dial and keeps the exit code, so it stays a way to measure."""
+    _install_real_guard( tmp_path )
+    path = tmp_path / "test_counts_the_dial.py"
+    path.write_text(
+        "import socket\n\n"
+        "def test_counts_the_dial():\n"
+        "    with socket.socket() as s:\n"
+        "        s.settimeout( 1 )\n"
+        "        s.connect_ex( ( '127.0.0.1', 8001 ) )\n"
+    )
+
+    code, output = _run_pytest( path, "count" )
+
+    assert code == 0
+    assert "live-server connections seen: 1" in output
+    assert "FAILING THE RUN" not in output
+
+
 @pytest.mark.parametrize( "workers", [ "", "-n 4" ], ids=[ "serial", "four_workers" ] )
 def test_a_swallowed_routed_dial_still_fails_the_run( tmp_path, workers ):
     """The dialer swallows its refusal, so only the end-of-run list can fail the run."""
@@ -204,6 +223,7 @@ def test_the_run_summary_prints_the_live_server_lines( monkeypatch, pytestconfig
     monkeypatch.setitem( hook.__globals__, "_NETWORK_MODE", "block" )
     monkeypatch.setitem( hook.__globals__, "_outbound_attempts", [ ] )
     monkeypatch.setitem( hook.__globals__, "_live_summary_lines", lambda: [ "the live line" ] )
+    monkeypatch.setitem( hook.__globals__, "_live_refusals", [ ] )
 
     hook( types.SimpleNamespace( write_line=written.append ), 0, pytestconfig )
 
@@ -231,8 +251,10 @@ def test_a_real_run_answers_connect_ex_with_a_number( tmp_path ):
 
     code, output = _run_pytest( path, "block" )
 
-    assert code == 0
+    assert "1 passed" in output
+    assert code == 1, "the swallowed refusal must fail the run"
     assert "live-server connections refused: 1" in output
+    assert "FAILING THE RUN: 1 refused live-server" in output
 
 
 @pytest.mark.parametrize( "workers, refusals", [ ( "", 1 ), ( "-n 4", 4 ) ], ids=[ "serial", "four_workers" ] )
@@ -251,7 +273,9 @@ def test_a_dial_made_while_collecting_is_refused( tmp_path, workers, refusals ):
 
     code, output = _run_pytest( path, "block", extra_env={ "PYTEST_ADDOPTS": workers } )
 
-    assert code == 0
+    assert "1 passed" in output
+    assert code == 1, "a refusal while collecting must fail the run"
+    assert f"FAILING THE RUN: {refusals} refused live-server" in output
     assert f"live-server connections refused: {refusals}" in output
     assert "<collection> -> port 7999" in output
 

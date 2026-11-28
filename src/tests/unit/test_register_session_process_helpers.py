@@ -197,6 +197,12 @@ class CheckCosaVoiceStatusTest( unittest.TestCase ):
     registered the voice server on their laptop.
     """
 
+    def setUp( self ):
+        """The banner also probes the server, so every case answers that probe itself."""
+        patcher    = mock.patch.object( rs.urllib.request, "urlopen" )
+        self.probe = patcher.start()
+        self.addCleanup( patcher.stop )
+
     def _run( self, *, settings=None, local_mcp=None, detect_raises=False ):
         """Run the status check against a fabricated home directory and cwd."""
         present = { }
@@ -227,6 +233,8 @@ class CheckCosaVoiceStatusTest( unittest.TestCase ):
         """
         block = self._run( settings={ "mcpServers": { "cosa-voice": { } } } )
         self.assertIn( "registered (user scope)", block )
+        self.assertIn( "Server  : reachable", block )
+        self.probe.assert_called_once()
 
     def test_a_local_registration_is_reported_AND_nudged_toward_the_global_one( self ):
         """

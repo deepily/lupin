@@ -33,6 +33,8 @@ and MUTATES NOTHING: it points the generator at a staging root under tmp_path se
 with the committed files, so the real `src/docs/fastapi/` is never written. It is skipped
 — explicitly and with a reason in the skip message — when no server is up, because a
 docs-freshness check that silently passes without a server is worse than no check.
+It is also skipped where the unit network guard refuses the live server.
+`LUPIN_UNIT_NETWORK=off` opts out.
 """
 
 import json
@@ -183,12 +185,20 @@ def _server_is_up():
     """
     True when :7999 answers /openapi.json.
 
+    Where the unit network guard would refuse that dial, answers False without making it.
+    The skip marks run at collection, and a refused dial fails the run.
+
     Uses urllib rather than curl — CLAUDE.md prohibits curl for API testing and health
     checks. (The generator script itself uses curl internally; that is its business, and
     changing it is not this test's scope.)
     """
     import urllib.error
     import urllib.request
+
+    from cosa.utils import unit_network_guard as guard
+
+    if guard.dial_mode() == "block" and guard.is_live_server( ( "127.0.0.1", 7999 ) ):
+        return False
 
     try:
         with urllib.request.urlopen( "http://localhost:7999/openapi.json", timeout=5 ) as response:
