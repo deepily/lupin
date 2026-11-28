@@ -39,7 +39,7 @@ def outcome_of( summary, code, held_code=2 ):
     return "failed", summary.get( "reason" )
 
 
-def report( folder, job, now, outcome, failure=None, stage=None, mode=None, scan=None, fix=None, work=None, environ=None ):
+def report( folder, job, now, outcome, failure=None, stage=None, mode=None, scan=None, fix=None, work=None, environ=None, evidence=None ):
     """
     Write the record of one run into folder/job-summary.json.
 
@@ -48,9 +48,10 @@ def report( folder, job, now, outcome, failure=None, stage=None, mode=None, scan
     Ensures:
         - returns the record written, or None when the file could not be written (a write failure never fails the job)
         - the trigger is cron unless the environment says hand (Run now sets LUPIN_JOB_TRIGGER)
+        - evidence is the attempt's evidence text, None unless the caller gives one
     """
     attempt = { "started_at": js.iso_now( aware( now ) ), "finished_at": js.iso_now(), "trigger": js.trigger_from_env( "cron", environ ),
-                "outcome": outcome, "stage": stage, "failure": failure, "evidence": None, "mode": mode }
+                "outcome": outcome, "stage": stage, "failure": failure, "evidence": evidence, "mode": mode }
     written = js.write_summary( os.path.join( folder, FILE_NAME ), job, attempt, scan, fix, work )
     hs.refresh_best_effort( environ )                                  # the container cannot read the crontab; this host run leaves a copy for it
     return written

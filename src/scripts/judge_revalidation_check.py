@@ -19,6 +19,7 @@ Run it from the repository root, or through its job-registry entry:
 import argparse
 import contextlib
 import datetime
+import fcntl
 import json
 import os
 import sys
@@ -36,9 +37,13 @@ from cosa.rest.postgres_models import Notification, PredictionArmForecast
 from cosa.utils import hook_link_tick
 from cosa.utils.atomic_json import load_json_dict, write_json_atomic
 from cosa.utils.notification_utils import extract_qualifier_comment
+from lupin_mcp import job_summary_adapters as jsa
 
 CONFIG_PATH   = "/src/conf/judge-revalidation.json"
 STATE_PATH    = "/io/jobs/judge-revalidation/state.json"
+JOB           = "judge-revalidation"
+LOCK_NAME     = "run.lock"
+ROW_PRIORITY  = "P5"      # the store lets a worker file only at P5, and a stamp with no session id reads as a worker
 LIVE_ARM      = context_baseline.ARM
 FULL_ARM      = arm_forecast_pairs.FULL_BASELINE
 ARRIVALS      = ( "no", "neither", "multiple_choice", "open_ended", "open_ended_batch" )
@@ -205,7 +210,7 @@ def row_payload( name, result, report ):
         - name is a class name "<card type>:<class>"; result is class_estimate's; report is the run's report
 
     Ensures:
-        - returns the create payload, keyed KEY_PREFIX and the class name
+        - returns the create payload at ROW_PRIORITY, keyed KEY_PREFIX and the class name
         - the body gives the count, the estimates, the arrivals, the pass line and the floor, and says an estimate is not a label
     """
     kind, which = name.split( ":" )
@@ -218,7 +223,7 @@ def row_payload( name, result, report ):
         f"An estimate is not a label: label the pairs before judging, and if a class is under {scoring.MIN_PER_CLASS} after labelling, report judge not validated.",
         "Constants of the estimate: src/conf/judge-revalidation.json.",
     ] )
-    return { "item_class": "task", "project": "lupin", "accountable_manager": MANAGER, "priority": "P2",
+    return { "item_class": "task", "project": "lupin", "accountable_manager": MANAGER, "priority": ROW_PRIORITY,
              "correlation_key": KEY_PREFIX + name.replace( ":", "-" ).replace( "_", "-" ),
              "title": f"[LUPIN] Answer-signal experiment · Re-run the judge validation for {kind}: {which} reached {scoring.MIN_PER_CLASS} pairs (estimated)",
              "body": body }
@@ -315,8 +320,9 @@ def main( argv=None, sessions=live_sessions, make_store=live_store, environ=None
         - the environment names the configuration and the owner's account is the configured notification recipient
 
     Ensures:
-        - prints the report, files the rows of the firing classes, writes the state file and returns 0
-        - --dry-run prints the report and files and writes nothing
+        - prints the report, files the rows of the firing classes, writes the state file and the job summary, and returns 0
+        - --dry-run prints the report and files and writes nothing, and takes no lock
+        - while another run holds the lock this one says so, does nothing and returns 0
         - returns EXIT_FAILED when no owner account is configured or the store fails, and leaves the state file as it was
     """
     parser = argparse.ArgumentParser( description="Re-validation trigger of the answer judge." )
@@ -330,22 +336,36 @@ def main( argv=None, sessions=live_sessions, make_store=live_store, environ=None
     if not owner:
         out( "judge-revalidation: no owner account is configured, so nothing was counted" )
         return EXIT_FAILED
-    state = load_json_dict( root + STATE_PATH )
-    with sessions() as session:
-        cards     = read_cards( session, config[ "cutoff" ], owner )
-        forecasts = read_forecasts( session, cards )
-    report = build_report( config, cards, eligible_pairs( cards, forecasts ), state, now )
-    out( json.dumps( report, indent=2, sort_keys=True ) )
-    if args.dry_run: return 0
-    try: filed = file_rows( make_store(), report )
-    except RuntimeError as error:
-        out( f"judge-revalidation: {error}" )
-        return EXIT_FAILED
-    os.makedirs( os.path.dirname( root + STATE_PATH ), exist_ok=True )
-    seen = sorted( one for ids in arrival_buckets( cards ).values() for one in ids )
-    write_json_atomic( root + STATE_PATH, { "last_run": report[ "run_at" ], "seen": seen, "report": report, "filed": filed }, indent=2, trailing_newline=True )
-    out( f"judge-revalidation: filed {len( filed )} row(s): {', '.join( filed ) or 'none'}" )
-    return 0
+    folder = os.path.dirname( root + STATE_PATH )
+    if not args.dry_run: os.makedirs( folder, exist_ok=True )
+    # one run at a time from the first read to the state write, so two runs cannot both find no row and both file one
+    with contextlib.nullcontext() if args.dry_run else open( os.path.join( folder, LOCK_NAME ), "a" ) as lock:
+        if lock is not None:
+            try: fcntl.flock( lock, fcntl.LOCK_EX | fcntl.LOCK_NB )
+            except BlockingIOError:
+                out( "judge-revalidation: another run holds the lock, so this one exits" )
+                return 0
+        state = load_json_dict( root + STATE_PATH )
+        with sessions() as session:
+            cards     = read_cards( session, config[ "cutoff" ], owner )
+            forecasts = read_forecasts( session, cards )
+        report = build_report( config, cards, eligible_pairs( cards, forecasts ), state, now )
+        out( json.dumps( report, indent=2, sort_keys=True ) )
+        code = 0
+        if not args.dry_run:
+            try: filed = file_rows( make_store(), report )
+            except RuntimeError as error:
+                out( f"judge-revalidation: {error}" )
+                code = EXIT_FAILED
+            else:
+                seen = sorted( one for ids in arrival_buckets( cards ).values() for one in ids )
+                write_json_atomic( root + STATE_PATH, { "last_run": report[ "run_at" ], "seen": seen, "report": report, "filed": filed }, indent=2, trailing_newline=True )
+                new, weekly = report[ "arrivals" ][ "new" ], report[ "arrivals" ][ "per_week" ]
+                figures     = ", ".join( f"{name} {new[ name ]} ({'no weekly rate yet' if weekly[ name ] is None else f'{weekly[ name ]} a week'})" for name in ARRIVALS )
+                jsa.report( folder, JOB, now, "clean", environ=environ,
+                            evidence=f"new cards since {report[ 'arrivals' ][ 'since' ]}: {figures}; rows filed: {', '.join( filed ) or 'none'}" )
+                out( f"judge-revalidation: filed {len( filed )} row(s): {', '.join( filed ) or 'none'}" )
+    return code
 
 
 if __name__ == "__main__":  # pragma: no cover - entry point

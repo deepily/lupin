@@ -514,6 +514,7 @@
         }
       ],
       "summary_path": "{root}/io/jobs/judge-revalidation/job-summary.json",
+      "own_summary": true,
       "run": {
         "argv": [
           "{python}",

@@ -7,7 +7,9 @@ the draw's filters. Only the task-store client and the database session are repl
 
 import contextlib
 import datetime
+import fcntl
 import json
+import os
 import sys
 import uuid
 
@@ -15,6 +17,7 @@ import pytest
 
 import cosa.utils.util as cu
 from cosa.research.preference_replay.scratch_db import scratch_session
+from cosa.rest import task_priority_firewall, task_store_rules
 from cosa.rest.postgres_models import Notification, PredictionArmForecast
 
 sys.path.insert( 0, cu.get_project_root() + "/src/scripts" )
@@ -196,6 +199,18 @@ def test_a_firing_class_is_filed_once_under_the_checks_own_name():
     for words in ( "An estimate is not a label", "0.90 raw-rate line", "30-pair floor", "fixed before the draw", "Cards new since" ): assert words in row[ "body" ]
 
 
+def test_the_row_as_sent_passes_the_stores_own_create_rules_for_a_job_with_no_session():
+    client = Client()
+    jrc.file_rows( store_of( client ), report_with( [ "yes_no:no" ] ) )
+    ( row, ) = client.created
+    # the arguments the create route passes: the payload's priority and stamp, and no login account for a key caller
+    refusal  = lambda priority: task_priority_firewall.refusal_for_priority_create( requested=priority, actor=row[ "created_by" ], account_email=None )
+    assert refusal( row[ "priority" ] ) is None
+    assert "requires the operator or a manager" in refusal( "P2" )             # the control: the same stamp is refused above the floor
+    assert task_store_rules.validate_create( row[ "item_class" ], "none", row[ "priority" ], row[ "authority" ] ) == []
+    assert task_store_rules.epic_key_advisory( row[ "correlation_key" ] ) is None
+
+
 def test_a_class_that_already_has_a_row_in_any_state_is_not_filed_again():
     client = Client( existing=[ "epic:answer-signal-revalidate-open-ended-right" ] )
     assert jrc.file_rows( store_of( client ), report_with( [ "open_ended:right" ] ) ) == []
@@ -217,6 +232,7 @@ def root( tmp_path, monkeypatch ):
     ( tmp_path / "src/conf" ).mkdir( parents=True )
     ( tmp_path / jrc.CONFIG_PATH.lstrip( "/" ) ).write_text( json.dumps( config ) )
     monkeypatch.setattr( jrc.cu, "get_project_root", lambda: str( tmp_path ) )
+    monkeypatch.setattr( jrc.jsa.hs, "refresh_best_effort", lambda environ=None: None )      # it would read this box's crontab
     return tmp_path
 
 
@@ -244,12 +260,59 @@ def test_a_run_files_the_row_and_the_next_run_reports_nothing_new( session, root
 def test_a_dry_run_files_and_writes_nothing( session, root ):
     client = Client()
     code, _ = run( session, client, argv=[ "--dry-run" ] )
-    assert code == 0 and client.created == [] and not ( root / jrc.STATE_PATH.lstrip( "/" ) ).exists()
+    assert code == 0 and client.created == [] and not ( root / jrc.STATE_PATH.lstrip( "/" ) ).parent.exists()
+
+
+def summary_of( root ):
+    """Read the job summary the run wrote."""
+    return json.loads( ( root / "io/jobs/judge-revalidation/job-summary.json" ).read_text() )
+
+
+def test_the_job_summary_carries_the_arrivals( session, root ):
+    run( session, Client() )
+    record = summary_of( root )
+    assert record[ "job" ] == "judge-revalidation" and record[ "last_attempt" ][ "outcome" ] == "clean"
+    assert record[ "last_attempt" ][ "evidence" ] == ( f"new cards since {CUTOFF.isoformat()}: no 1 (0.5 a week), neither 1 (0.5 a week), multiple_choice 1 (0.5 a week), "
+                                                       "open_ended 1 (0.5 a week), open_ended_batch 1 (0.5 a week); rows filed: yes_no:no" )
+
+
+def test_a_first_day_summary_gives_no_weekly_rate( session, root ):
+    jrc.main( [], sessions=lambda: contextlib.nullcontext( session ), make_store=lambda: store_of( Client( existing=[ "epic:answer-signal-revalidate-yes-no-no" ] ) ),
+              environ={ "LUPIN_DEV_EMAIL": OWNER }, now=CUTOFF + datetime.timedelta( hours=1 ), out=lambda line: None )
+    evidence = summary_of( root )[ "last_attempt" ][ "evidence" ]
+    assert "neither 1 (no weekly rate yet)" in evidence and evidence.endswith( "rows filed: none" )
+
+
+def test_the_registry_names_the_summary_the_check_writes():
+    from cosa.rest import job_registry
+    ( entry, ) = [ job for job in job_registry.load_registry( cu.get_project_root() )[ "jobs" ] if job[ "job" ] == jrc.JOB ]
+    assert entry[ "summary_path" ] == "{root}" + os.path.dirname( jrc.STATE_PATH ) + "/" + jrc.jsa.FILE_NAME and entry[ "own_summary" ] is True
+
+
+def test_a_second_run_files_nothing_while_the_first_holds_the_lock( session, root ):
+    client = Client()
+    folder = ( root / jrc.STATE_PATH.lstrip( "/" ) ).parent
+    inner  = []
+
+    class Overlapping( Client ):
+        """Starts a second run in the middle of the first run's look for an existing row."""
+
+        def query_tasks( self, settings, api_key, params ):
+            if not inner: inner.append( run( session, client ) )
+            return super().query_tasks( settings, api_key, params )
+
+    first = Overlapping()
+    code, _ = run( session, first )
+    assert code == 0 and len( first.created ) == 1
+    ( second_code, lines ), = inner
+    assert second_code == 0 and client.created == [] and lines == [ "judge-revalidation: another run holds the lock, so this one exits" ]
+    with open( folder / jrc.LOCK_NAME, "a" ) as handle: fcntl.flock( handle, fcntl.LOCK_EX | fcntl.LOCK_NB )   # released at the end
 
 
 def test_a_failed_filing_exits_1_and_leaves_no_state( session, root ):
     code, lines = run( session, Client( create_ok=False ) )
     assert code == jrc.EXIT_FAILED and "could not file" in lines[ -1 ] and not ( root / jrc.STATE_PATH.lstrip( "/" ) ).exists()
+    assert not ( root / "io/jobs/judge-revalidation/job-summary.json" ).exists()          # job_run then records the failure
 
 
 def test_without_an_owner_account_nothing_is_counted( session, root, monkeypatch ):
