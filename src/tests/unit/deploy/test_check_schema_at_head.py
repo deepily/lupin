@@ -226,43 +226,40 @@ def test_the_healthy_read_connects_as_the_test_role_not_the_host_role( monkeypat
     assert "lupin_db_test" in seen[ 0 ]
 
 
-@pytest.mark.allows_real_database
-def test_a_healthy_read_returns_a_pair_and_no_reason( monkeypatch ):
+def _stamped_sqlite( tmp_path, revision ):
     """
-    CONTROL for the three failure tests above. Each of them asserts that a reason is
-    PRESENT; if read_revisions always returned a reason — for any unrelated
-    environmental cause — all three would pass while measuring nothing.
+    Make a throwaway SQLite database stamped at one migration revision.
 
-    ⚠️ PINNED TO THE TEST VENUE, NOT THE AMBIENT ONE (row `76acde23`).
-    `read_revisions()` takes no URL and resolves through the app builder, so with
-    `LUPIN_ENV` unset it defaulted to `development` and read **`lupin_db_dev`** —
-    the live dev store (`database.py:74`, `:110`). Measured 2026-07-27: this was
-    the ONLY test in `src/tests/unit/` doing so.
-
-    Rick's standing rule (decision `2b20a6d6`): *"I absolutely do not want any
-    test touching a live dev data store!"*
-
-    The pin follows the pattern `test_metadata_schema_drift.py` already
-    establishes — set the venue explicitly and neutralise the overrides that
-    could retarget it — so the comparison cannot drift with whatever the
-    developer's shell happens to carry. `DATABASE_URL` and `DB_NAME` are cleared
-    for the same reason that file clears them: either one silently wins.
-
-    ⚠️ THE CONTROL IS PRESERVED, NOT TRADED AWAY. This still calls the real
-    `read_revisions()` on its real healthy path; only the venue moves. Making the
-    database unreachable instead would have satisfied a rule that does not apply
-    to `lupin_db_test` while destroying the vacuity guard three siblings depend
-    on — Mr Radio ruled against exactly that (see the module note below).
+    Ensures:
+        - returns its URL; the only table is alembic_version, holding the revision
     """
-    head, _current, reason = _read_as_the_test_venue()
+    import sqlite3
+    db   = tmp_path / f"stamped-{revision}.db"
+    conn = sqlite3.connect( db )
+    conn.execute( "CREATE TABLE alembic_version (version_num varchar(32) NOT NULL)" )
+    conn.execute( "INSERT INTO alembic_version VALUES (?)", ( revision, ) )
+    conn.commit(); conn.close()
+    return f"sqlite:///{db}"
+
+
+def test_a_healthy_read_returns_a_pair_and_no_reason( monkeypatch, tmp_path ):
+    """
+    The control for the failure tests above: on a database that can be read, no reason is given.
+
+    Each of them asserts that a reason is present, so a read that always gave one would pass all three.
+    The database is a stamped SQLite file, so no server is dialled.
+    """
+    monkeypatch.setenv( "DATABASE_URL", _stamped_sqlite( tmp_path, PREV ) )
+    head, current, reason = csah.read_revisions()
     assert reason is None, f"the healthy path is broken here, so the failure tests prove nothing: {reason}"
+    assert current == PREV, "the revision was not read from the database named"
     assert head, "no head revision resolved from this tree"
 
 
 def test_the_healthy_read_does_NOT_target_the_live_dev_store( monkeypatch ):
     """
-    Regression lock for the pin above. Asserts the resolved venue under the
-    test's own environment is the TEST database, not the dev one.
+    Regression lock for the pin in _read_as_the_test_venue. Asserts the resolved venue
+    under that environment is the test database, not the dev one.
 
     CONTROL: the same resolver with `LUPIN_ENV` left at its ambient default must
     name a DIFFERENT database. Without that arm this passes on any builder that
@@ -302,7 +299,7 @@ def test_the_bootstrap_resolves_a_root_with_and_without_LUPIN_ROOT( monkeypatch 
     assert derived and os.path.isdir( os.path.join( derived, "src" ) )
 
 
-def test_the_probe_prints_a_PARSEABLE_record_and_exits_with_the_outcome():
+def test_the_probe_prints_a_PARSEABLE_record_and_exits_with_the_outcome( tmp_path ):
     """
     preflight parses this stdout with `grep`/`cut`. If the field names or the KEY=VALUE
     shape drift, the check goes quiet rather than failing — the worst direction, since
@@ -310,7 +307,8 @@ def test_the_probe_prints_a_PARSEABLE_record_and_exits_with_the_outcome():
     report.
     """
     p = subprocess.run( [ "python", PROBE_PATH ], capture_output=True, text=True, timeout=120,
-                        env={ **os.environ, "LUPIN_ROOT": cu.get_project_root() } )
+                        env={ **os.environ, "LUPIN_ROOT": cu.get_project_root(),
+                              "DATABASE_URL": _stamped_sqlite( tmp_path, PREV ) } )
     assert p.returncode in ( 0, 1, 2 ), p.stderr
     assert "HEAD_IN_TREE=" in p.stdout
     assert "CURRENT_IN_DB=" in p.stdout

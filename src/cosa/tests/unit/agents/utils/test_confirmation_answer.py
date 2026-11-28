@@ -12,9 +12,18 @@ import cosa.agents.utils.agent_notification_dispatcher as mod
 import cosa.rest.task_promotion_gate as gate
 from cosa.agents.utils.agent_notification_dispatcher import AgentNotificationDispatcher, ConfirmationAnswer
 from cosa.agents.test_fix_expediter.state import VoiceGateTimeoutError
+from tests.helpers.fake_database import fake_database
 
 
 STAMP = { "user_id": "u-1", "account_email": "rick@example.com", "method": "jwt" }
+
+
+@pytest.fixture( autouse=True )
+def database( monkeypatch ):
+    """Answer the stored approval overrides from memory for logins other than the operator."""
+    for store in fake_database( monkeypatch ):
+        store.fake( "cosa.rest.db.repositories.approval_setting_repository.ApprovalSettingRepository.get_all", result={} )
+        yield store
 
 
 @pytest.fixture( autouse=True )

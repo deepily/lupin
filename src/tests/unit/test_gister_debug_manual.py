@@ -5,7 +5,30 @@ Manual debug test for Gister XML parsing issue
 
 # Python path configured by src/tests/conftest.py
 
+import pytest
+
 from cosa.memory.gister import Gister
+from tests.helpers.fake_database import fake_database
+
+
+@pytest.fixture( autouse=True )
+def no_server( monkeypatch ):
+    """
+    Keep the test off the database and the model server, under pytest only.
+
+    Ensures:
+        - the gist cache misses and stores nothing
+        - every model client returns one fixed gist response
+    """
+    class CannedClient:
+        def run( self, prompt, **kwargs ): return "<response><gist>a canned gist</gist></response>"
+
+    monkeypatch.setattr( "cosa.agents.llm_client_factory.LlmClientFactory.get_client", lambda self, *args, **kwargs: CannedClient() )
+    for store in fake_database( monkeypatch ):
+        store.fake( "cosa.memory.gist_cache_table.GistCacheTable.get_cached_gist", result=None )
+        store.fake( "cosa.memory.gist_cache_table.GistCacheTable.cache_gist", result=None )
+        yield store
+
 
 def test_gister_manually():
     """Test Gister with the exact strings that were causing errors"""

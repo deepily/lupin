@@ -12,6 +12,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.helpers.fake_database import fake_database
+
 try:
     from cosa.tests.smoke.infrastructure.test_utilities import SmokeTestUtilities
 except ImportError:
@@ -44,6 +46,32 @@ def no_model_server( monkeypatch ):
         def run( self, prompt, **kwargs ): return "<response><gist>a canned gist</gist></response>"
 
     monkeypatch.setattr( "cosa.agents.llm_client_factory.LlmClientFactory.get_client", lambda self, *args, **kwargs: CannedClient() )
+
+
+@pytest.fixture( autouse=True )
+def database( monkeypatch ):
+    """
+    Keep the memory modules' smoke tests off the database, under pytest only.
+
+    Ensures:
+        - both caches miss and store nothing
+        - a stored interaction is held in a list, and the row count is that list's length
+        - a search finds nothing
+    """
+    rows = []
+    for store in fake_database( monkeypatch ):
+        gists      = "cosa.memory.gist_cache_table.GistCacheTable"
+        embeddings = "cosa.memory.embedding_cache_table.EmbeddingCacheTable"
+        io         = "cosa.memory.input_and_output_table.InputAndOutputTable"
+        store.fake( f"{gists}.get_cached_gist",            result=None )
+        store.fake( f"{gists}.cache_gist",                 result=None )
+        store.fake( f"{embeddings}.has_cached_embedding",  result=False )
+        store.fake( f"{embeddings}.get_cached_embedding",  result=None )
+        store.fake( f"{embeddings}.cache_embedding",       result=None )
+        store.fake( f"{io}._store_io_row",                 answer=lambda row: rows.append( row ) )
+        store.fake( f"{io}._row_count",                    answer=lambda: len( rows ) )
+        store.fake( f"{io}.get_knn_by_input",              answer=lambda search_terms, k=10: [] )
+        yield store
 
 
 def test_memory_modules():

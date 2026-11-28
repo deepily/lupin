@@ -130,6 +130,7 @@ class TestRunMigrationsToHead( unittest.TestCase ):
 
     def test_legacy_unstamped_raises_runtimeerror( self ):
         with patch( "cosa.rest.db.auto_migrate._inspect_db_state", return_value=( False, True ) ), \
+             patch( "cosa.rest.db.auto_migrate._read_current_revision", return_value="abc" ), \
              patch( "cosa.rest.db.auto_migrate.command" ) as cmd:
             with self.assertRaises( RuntimeError ):
                 auto_migrate.run_migrations_to_head( database_url=self.URL )
@@ -138,6 +139,7 @@ class TestRunMigrationsToHead( unittest.TestCase ):
 
     def test_normal_db_upgrades_debug_true( self ):
         with patch( "cosa.rest.db.auto_migrate._inspect_db_state", return_value=( True, True ) ), \
+             patch( "cosa.rest.db.auto_migrate._read_current_revision", return_value="abc" ), \
              patch( "cosa.rest.db.auto_migrate.command" ) as cmd:
             auto_migrate.run_migrations_to_head( database_url=self.URL, debug=True )
         cmd.upgrade.assert_called_once()
@@ -145,6 +147,7 @@ class TestRunMigrationsToHead( unittest.TestCase ):
 
     def test_normal_db_upgrades_debug_false( self ):
         with patch( "cosa.rest.db.auto_migrate._inspect_db_state", return_value=( True, False ) ), \
+             patch( "cosa.rest.db.auto_migrate._read_current_revision", return_value="abc" ), \
              patch( "cosa.rest.db.auto_migrate.command" ) as cmd:
             auto_migrate.run_migrations_to_head( database_url=self.URL, debug=False )
         cmd.upgrade.assert_called_once()
