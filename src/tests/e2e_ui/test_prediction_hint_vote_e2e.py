@@ -11,6 +11,8 @@ It covers two bugs:
 
 The render is driven directly, so the test does not wait on a notification that blocks for a response.
 The path under test is render, button wiring, votePrediction, the vote endpoint and the CBR write.
+
+Venue: :8000 (writes a CBR case via the real endpoint).
 """
 
 from .conftest import BASE_URL
