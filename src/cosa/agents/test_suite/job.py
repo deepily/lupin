@@ -718,11 +718,10 @@ class TestSuiteJob( AgenticJobBase ):
             - returns "FAILED"  when at least one test failed or errored (a genuine
               failure dominates, even if some tiers also did not run)
             - returns "FAILED"  when tests ran and coverage_miss is set. The typescript
-              tier can run every test green while c8 prints threshold `ERROR` lines and
-              exits 1, and a counts-only rule would say "PASSED". The counts-only rule
-              stays, because trusting the exit code gave a false positive. So the caller
-              passes the printed threshold miss as its own fact, the same way it passes
-              collection_error
+              tier can run every test green while c8 prints threshold `ERROR` lines.
+              The caller passes that printed miss as its own fact, the same way it
+              passes collection_error. A non-zero exit with only passes reaches here as
+              one error, which _run_suite counts
             - returns "NOT EXECUTED" when nothing failed but at least one tier did
               not run (multi-tier runner: a tier that never ran is not a pass and
               not a failure, and it must not read as green)
@@ -992,8 +991,8 @@ class TestSuiteJob( AgenticJobBase ):
             # dashboard + watchdog the run was scoped so a slice can't masquerade
             # as a full green.
             filtered = ( total_deselected > 0 )
-            # Determine pass/fail from parsed results, not exit code — exit code can be
-            # non-zero for warnings or cleanup even when all tests pass (335/0/0 false positive).
+            # Determine pass/fail from the parsed results. _run_suite has already counted a non-zero exit
+            # with only passes as one error, so the exit code is not read again here.
             # A not-executed tier is neither a pass nor a failure: it blocks "all passed"
             # without inflating the failure count (bug 89bfcc8f).
             # A genuine failure anywhere still dominates the overall verdict — a suite
@@ -1976,17 +1975,18 @@ class TestSuiteJob( AgenticJobBase ):
                 parsed[ "collection_diagnosis" ] = None
                 if self.debug: print( f"[TestSuiteJob] collection diagnosis unavailable: {e!r}" )
 
-            # A run that stopped early can hold only passes, which the verdict would read as green. So count the abort as
-            # one error when nothing else is red. Pytest suites (those with a junit file) finish with 0 or 1; the others
-            # finish with 0. A tier that did not run, or a coverage miss, is already not a pass.
-            finished = ( 0, 1 ) if junit_xml_path is not None else ( 0, )
-            if ( exit_code not in finished
+            # The exit code is part of the verdict: a non-zero exit is never a pass. Counts alone read green when a run stops
+            # early, or when src/conftest.py sets status 1 for a blocked network call or missing local data. So count one
+            # error when nothing else is red. Exit 1 is a failed run, 2 interrupted, 3 internal error, 4 usage error, 5 no
+            # tests, above 128 or negative killed by a signal. A run with no counts, a tier that did not run and a coverage
+            # miss are already not a pass, and keep their own verdict.
+            if ( exit_code != 0
                  and parsed[ "passed" ] + parsed[ "skipped" ] > 0
                  and parsed[ "failed" ] + parsed[ "errors" ] == 0
                  and parsed.get( "not_executed", 0 ) == 0
                  and not parsed[ "coverage_threshold_failures" ] ):
                 parsed[ "errors" ] = 1
-                parsed[ "error" ]  = f"the run did not finish: exit {exit_code}"
+                parsed[ "error" ]  = f"the run did not finish cleanly: exit {exit_code}"
 
             # Capture stdout tail when subprocess crashed with no test output
             total_found = parsed[ "passed" ] + parsed[ "failed" ] + parsed[ "skipped" ] + parsed[ "errors" ]

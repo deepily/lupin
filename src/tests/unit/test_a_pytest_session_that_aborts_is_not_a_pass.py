@@ -1,11 +1,12 @@
 """
 The test suite job reads a run that did not finish as red, whatever it counted.
 
-A collection error, an interrupted session and a killed process each end with an exit code other than
-0 or 1. The junit file can still hold only passes, and a verdict read from counts alone is then green.
-The runner is replaced by a fake process that writes a junit file and exits with a chosen code.
+A collection error, an interrupted session, a killed process and a conftest that fails the run each end
+with a non-zero exit. The junit file can still hold only passes, and a verdict read from counts alone is
+then green. Most tests replace the runner with a fake process; one runs a real pytest session.
 """
 
+import sys
 from unittest.mock import MagicMock
 
 import pytest
@@ -73,10 +74,30 @@ def test_a_session_that_aborts_after_only_skips_is_red( tmp_path, monkeypatch ):
     assert ( result[ "errors" ], verdict ) == ( 1, "FAILED" )
 
 
-@pytest.mark.parametrize( "exit_code", [ 0, 1 ] )
-def test_a_finished_session_with_only_passes_stays_green( tmp_path, monkeypatch, exit_code ):
-    result, verdict = _suite_result( tmp_path, monkeypatch, exit_code=exit_code, passed=5 )
+def test_a_session_that_exits_0_with_only_passes_stays_green( tmp_path, monkeypatch ):
+    result, verdict = _suite_result( tmp_path, monkeypatch, exit_code=0, passed=5 )
     assert ( result[ "errors" ], verdict ) == ( 0, "PASSED" )
+
+
+def test_a_session_that_exits_1_with_only_passes_is_red( tmp_path, monkeypatch ):
+    result, verdict = _suite_result( tmp_path, monkeypatch, exit_code=1, passed=5 )
+    assert ( result[ "errors" ], verdict ) == ( 1, "FAILED" )
+
+
+def test_the_real_pytest_runner_reads_a_conftest_that_fails_the_run( tmp_path ):
+    """Real bash, real pytest: every test passes and the conftest sets exit status 1."""
+    suite = tmp_path / "suite"
+    suite.mkdir()
+    ( suite / "conftest.py" ).write_text( "def pytest_sessionfinish( session, exitstatus ): session.exitstatus = 1\n" )
+    ( suite / "test_passes.py" ).write_text( "def test_one(): pass\ndef test_two(): pass\n" )
+    ( suite / "pytest.ini" ).write_text( "[pytest]\n" )
+    script = tmp_path / job_mod.SUITE_SCRIPTS[ "integration" ]
+    script.parent.mkdir( parents=True, exist_ok=True )
+    script.write_text( f'#!/usr/bin/env bash\nexec "{sys.executable}" -m pytest "{suite}" -c "{suite}/pytest.ini" -p no:cacheprovider "$@"\n' )
+    job    = TestSuiteJob( test_types=[ "integration" ], user_id="u", user_email="t@example.com", session_id="s" )
+    result = job._run_suite( "integration", str( tmp_path ) )
+    verdict = TestSuiteJob._classify_outcome( result[ "passed" ], result[ "failed" ], result[ "errors" ], result[ "skipped" ] )
+    assert ( result[ "passed" ], result[ "failed" ], result[ "exit_code" ], verdict ) == ( 2, 0, 1, "FAILED" )
 
 
 def test_a_failing_session_keeps_its_own_counts( tmp_path, monkeypatch ):
