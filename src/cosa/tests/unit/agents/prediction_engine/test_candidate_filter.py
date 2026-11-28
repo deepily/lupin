@@ -182,3 +182,28 @@ def test_a_cap_below_one_is_refused_when_the_engine_starts( cap ):
     with pytest.raises( ValueError, match="candidate template cap" ):
         PredictionEngine( config_mgr=Cfg() )
     PredictionEngine.reset()
+
+
+def test_with_both_switches_off_the_store_is_asked_for_exactly_the_neighbour_limit( engine ):
+    asked = []
+    class Store:
+        def find_similar( self, **query ):
+            asked.append( query[ "limit" ] )
+            return []
+    engine._embedding_store = Store()
+    _yes_no( engine )
+    assert asked == [ engine.cbr_top_k ]
+
+
+def test_dedupe_alone_applies_no_template_cap( engine ):
+    cases = [ _case( f"c{i}", f"Delete row {i}?", "no", cosine=0.99, minutes=i * 30 ) for i in range( engine.cbr_top_k ) ]
+    _wire( engine, cases )
+    engine.candidate_retry_dedupe_enabled = True
+    engine.candidate_template_cap         = 1
+    assert _yes_no( engine ).similar_case_count == engine.cbr_top_k
+
+
+def test_one_owners_copy_never_swallows_anothers():
+    mine   = _case( "mine", "Run it?", "yes" )
+    theirs = { **_case( "theirs", "Run it?", "yes", minutes=1 ), "owner_user_id": "owner-2" }
+    assert _ids( thin_candidates( _pairs( mine, theirs ), limit=10, dedupe=True ) ) == [ "mine", "theirs" ]
