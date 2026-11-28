@@ -2,8 +2,8 @@
 capability: notification-delivery
 pin_algorithm: py3.13.xaad549/ts5.9.3
 pins:
-  - cosa.rest.routers.notifications.notify_user@986e83d4e3
-  - cosa.rest.routers.notifications.submit_notification_response@9014e30583
+  - cosa.rest.routers.notifications.notify_user@dc71d9fe8b
+  - cosa.rest.routers.notifications.submit_notification_response@5e79dba4cc
   - cosa.rest.notification_fifo_queue.NotificationFifoQueue.push@a403944495
   - cosa.rest.notify_rate_limiter.check_notify_allowed@e189f2ade6
   - cosa.rest.notification_expiry_sweeper.sweep_once@ea08e4dc58
@@ -17,6 +17,7 @@ How a notification is created, queued, answered, expired and pushed to a phone. 
 ## What it does
 - `POST /api/notify` (`notify_user`) checks the per-sender rate limit, finds the target user and stores a row unless `persist` is false. If the user has a live connection it pushes a `NotificationItem` onto the `NotificationFifoQueue`, which emits a WebSocket event. If not, and the request carries a `job_id`, it tries that job's `cc-listener` session. Otherwise it answers `user_not_available` and queues nothing.
 - A notification can ask for a response; `POST /api/notify/response` (`submit_notification_response`) records the answer. It stores a text answer exactly as typed, with no tag stripping. With `notification capture fields enabled` true, it also stores the request body's checked `input_route` beside the value.
+- The same route takes `dismissed: true` with no `response_value`, sent by the ✕. The row is expired with no default, no `responded_at` and a stored `response_value` whose `source` is `dismissed`. A waiting asker gets an error frame whose message is `dismissed`, and `notification_expired` is broadcast with `dismissed: true`. No outcome is recorded and no extractor is queued.
 - `notify_user` writes no forecast row for a review card, the principle learner's own question. With `prediction learner arm forecast ledger enabled` true it also stores the displayed arm's sibling row in the same commit. A card with no registered arm is written without its sibling.
 - After the forecast row is written, `notify_user` can start background tasks on the same loop. Each sits behind its own switch and none adds time to the card. The three-way challenger stores its stance in `prediction_log.three_way_shadow` for a yes/no ask. The context forecast job runs the Haiku baseline and, with its display switch on, sends `prediction_hint_updated`. The principles call and the Opus twins run quietly. All of them skip a review card and a card with a hint override. A failure to start one is printed and never fails the notify.
 - After an answer, `submit_notification_response` records the outcome, passing the answer source. For a review card it records the rulings instead. Then it queues the silent principle extractor behind an INI switch. A queue failure never loses the answer.
@@ -27,7 +28,7 @@ How a notification is created, queued, answered, expired and pushed to a phone. 
 - `/api/fcm/push-pause` (admin) turns wake pushes off in memory, optionally for a set number of minutes.
 
 ## Invariants
-- `/api/notify/response` accepts an answer to a `delivered` row with no deadline, and to an `expired` row only until `notification grace period seconds` (300) after `expires_at`. After that it answers 400, and a row already `responded` answers 400.
+- `/api/notify/response` accepts an answer to a `delivered` row with no deadline, and to an `expired` row only until `notification grace period seconds` (300) after `expires_at`. After that it answers 400, and a row already `responded` answers 400. A dismissed row takes no later answer, and an expired row takes no dismissal; both answer 400.
 - The sweeper waits that same grace key past `expires_at` before it marks a row expired. It reads one key and not a second delay, so the two cannot disagree. It never writes `response_default`, because nobody was waiting for it.
 - A notification with no `user_id` never wakes a device. The wake policy runs in this order: enabled, paused, a live mobile WebSocket, debounce, at least one registered token, send. A push inside the debounce window (60 seconds in the INI) is deferred to one trailing wake and not dropped. A device that reconnected meanwhile is not woken.
 - A pause lives only in memory. Restarting the server restores the boot value of `fcm wake push enabled`.

@@ -34,6 +34,8 @@ Triggers a sound notification on the client (e.g., chime on job completion).
 
 Broadcast when a response-required notification times out without user response. The server applies the `response_default` (if set) and closes the SSE stream.
 
+It is also broadcast when a user closes a card with the ✕. Then `default_used` is `null`, `timeout` is `false` and the payload adds `"dismissed": true`.
+
 **Payload**:
 ```json
 {

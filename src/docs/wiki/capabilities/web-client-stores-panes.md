@@ -6,7 +6,7 @@ pins:
   - src.lupin_app.static.js.multiplexer.stores.ActionRequiredStore.isAwaitingActivation@8af6c07cfb
   - src.lupin_app.static.js.multiplexer.stores.ActionRequiredStore.countLiveActionRequired@eeebfd88b6
   - src.lupin_app.static.js.multiplexer.stores.ActionRequiredStore.toWireResponseValue@666c543412
-  - src.lupin_app.static.js.multiplexer.stores.ActionRequiredStore.ActionRequiredStoreImpl@a5f73a1da3
+  - src.lupin_app.static.js.multiplexer.stores.ActionRequiredStore.ActionRequiredStoreImpl@8a7abd936a
   - src.lupin_app.static.js.multiplexer.stores.ActionRequiredStore.createActionRequiredStore@7cfee635c9
   - src.lupin_app.static.js.multiplexer.stores.AudioStore.AudioStoreImpl@76c9a010b7
   - src.lupin_app.static.js.multiplexer.stores.AudioStore.defaultAudioContextFactory@cda967fc18

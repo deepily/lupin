@@ -9,7 +9,7 @@ pins:
   - cosa.rest.podcast_proxy.card_payload@f35de0f77f
   - cosa.rest.podcast_proxy.card_text@22cff5d95d
   - cosa.rest.podcast_proxy.card_state@ea4823328c
-  - cosa.rest.podcast_proxy.default_yes_due@e34ee086a4
+  - cosa.rest.podcast_proxy.default_yes_due@5b5523c13a
   - cosa.rest.podcast_proxy.answer_word@021aba4556
   - cosa.rest.podcast_proxy.max_age_seconds@21b01c71e6
   - cosa.rest.podcast_proxy.dry_run_enabled@e839d6ab46
@@ -29,7 +29,7 @@ The question the operator answers, and the checks before a job starts. The file 
 - `binding_id( session_id, seat )` is the first 8 characters of the seat's stable id. Without a seat or a stable id it is the given id. A re-spun seat finds its card. It is a courtesy, not a lock.
 - `card_text( payload )` returns the `(question, abstract)` pair. The question holds no path or hash. The abstract lists the chosen options and says whether a Script Review card follows. Silence for a minute is a yes.
 - `card_state( card, now )` is one of `waiting`, `yes`, `wrong_login`, `no`, `default_answer` or `expired`. It is `yes` once the card's own default of yes stands.
-- `default_yes_due( card, now )` is true when the card's default is yes and it timed out unanswered. `answer_word( value )` is the chosen word without a typed comment.
+- `default_yes_due( card, now )` is true when the card's default is yes and it timed out unanswered. A card dismissed with the ✕ never counts. `answer_word( value )` is the chosen word without a typed comment.
 
 ## Start
 - `start_refusal( card, actor_session, now, max_age )` is `None` only when all of these hold. The card exists with this feature's payload. It was asked and answered. Either the card's own default of yes now stands, or a person gave a yes on the operator's own login. A typed comment after the word is allowed. The caller is the asking seat by stable id. The card is no older than `max_age`. Otherwise it returns a `StartRefusal` with status, code and message.

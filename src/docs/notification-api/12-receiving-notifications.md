@@ -117,12 +117,14 @@ Users submit responses via `POST /api/notify/response`.
 }
 ```
 
+**Dismissal** (the ✕): send `{ "notification_id": "...", "dismissed": true }` with no `response_value`; both together answer `422`. The card is settled with no answer and no default. A waiting asker gets an `error` event with message `dismissed`, and `notification_expired` is broadcast with `dismissed: true`. Dismissing an expired card, or answering a dismissed one, answers `400`.
+
 **Who may answer**: only the addressee. The caller's user (the login, or the user owning the API key) must be the notification's `recipient_id`, or the door answers `403`. A proxy answering for someone must therefore be logged in as that someone.
 
 **Processing flow**:
 
-1. **Validation** -- `notification_id` and `response_value` are required. String
-   responses are sanitized (HTML tags stripped) and must be non-empty after stripping whitespace.
+1. **Validation** -- `notification_id` is required, and so is `response_value` unless the request dismisses the card. A string
+   answer is stored exactly as typed and must be non-empty after stripping whitespace.
 2. **PostgreSQL update** -- The notification record is updated via
    `NotificationRepository.update_response()`. The notification must be in
    `delivered` state, or in `expired` state within the grace period.

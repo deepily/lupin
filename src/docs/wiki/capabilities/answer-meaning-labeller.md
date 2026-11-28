@@ -3,7 +3,7 @@ capability: answer-meaning-labeller
 pin_algorithm: py3.13.xaad549/ts5.9.3
 pins:
   - cosa.agents.answer_meaning.rules.card_text_of@ca318cf5b1
-  - cosa.agents.answer_meaning.rules.draft_of@d7480beecb
+  - cosa.agents.answer_meaning.rules.draft_of@eac6024c9c
   - cosa.agents.answer_meaning.rules.entry_of@61c99a8fcd
   - cosa.agents.answer_meaning.rules.pending_keys@fc11215d5c
   - cosa.agents.answer_meaning.labeller.model_id@7a80644f31
@@ -17,7 +17,7 @@ pins:
 Reads what one stored answer meant, field by field: plain code first, a model only for what is left. Rows are stored as [[rest-answer-meaning-record]]; runs are [[answer-meaning-labeller-runs]].
 
 ## Plain code (`rules`)
-- `draft_of` reads one stored answer into a draft: stance, option ids, recommended match, empty selection, timeout or cancel. `card_text_of` joins its title, message and abstract.
+- `draft_of` reads one stored answer into a draft: stance, option ids, recommended match, empty selection, timeout or cancel. A card dismissed with the ✕ reads as cancel, with no field. `card_text_of` joins its title, message and abstract.
 - A field with no relation is left to the model; `pending_keys` lists them. `entry_of` builds the stored entry of a field.
 
 ## The model (`labeller`)
