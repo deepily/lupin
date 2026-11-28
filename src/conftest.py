@@ -565,6 +565,9 @@ def pytest_terminal_summary( terminalreporter, exitstatus, config ):
     terminalreporter.write_line(
         f"[test-env] network={mode_txt} {imports_txt} coverage-file={coverage_txt}" )
 
+    # The database verdict does not depend on the network mode, so it is printed above that return.
+    for line in _unit_db_guard.summary_lines(): terminalreporter.write_line( line )
+
     if mode not in ( "count", "block" ):
         return
     for line in _live_summary_lines(): terminalreporter.write_line( line )
@@ -712,7 +715,7 @@ def pytest_collectreport( report ):
 @pytest.hookimpl( optionalhook=True )
 def pytest_testnodedown( node, error ):
     """
-    Take a finished xdist worker's network records into the controller's lists.
+    Take a finished xdist worker's network and database records into the controller's lists.
 
     Without this the controller's lists stay empty, and a block-mode run under workers neither reports nor fails.
 
@@ -722,6 +725,7 @@ def pytest_testnodedown( node, error ):
     """
     if not hasattr( node, "workeroutput" ): return
     _take_worker_records( node.workeroutput.pop( "lupin_network_records", { } ) )
+    _unit_db_guard.refused.extend( tuple( record ) for record in node.workeroutput.pop( "lupin_database_refusals", [ ] ) )
 
 
 def pytest_sessionfinish( session, exitstatus ):
@@ -739,14 +743,18 @@ def pytest_sessionfinish( session, exitstatus ):
           even when every test that dialled passed (row 7c84b8b8 — see the terminal-summary
           note: the per-socket raise is swallowed by callers that catch broadly, so the
           verdict has to be set here, where the outcome is actually read)
+        - a run that recorded any refused database attempt exits non-zero, for the same reason
     """
     mode = _NETWORK_MODE if _NETWORK_MODE_RAW is not None else _run_mode()
     if mode == "block" and ( _outbound_attempts or _live_refusals ):
+        session.exitstatus = 1
+    if _unit_db_guard.refused:
         session.exitstatus = 1
 
     # An xdist worker's lists die with its process, so hand them to the controller, which reports and decides.
     if hasattr( session.config, "workeroutput" ):
         session.config.workeroutput[ "lupin_network_records" ] = _worker_records()
+        session.config.workeroutput[ "lupin_database_refusals" ] = list( _unit_db_guard.refused )
 
     if _local_data_ledger.should_fail( session.config.getoption( REQUIRE_OPTION ) ):
         session.exitstatus = 1

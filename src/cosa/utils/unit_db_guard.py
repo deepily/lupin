@@ -6,6 +6,9 @@ On a developer host that factory points at the development database, with real c
 One such test rewrote 215 rows. The outbound network guard cannot stop it.
 The server is on loopback, and the driver connects through a C library that no Python socket patch sees.
 
+Any refused attempt fails the whole run, even when the code under test caught the refusal.
+The root conftest does that at the end of the session, from the list kept here.
+
 The tier is told by the path of the test or module in flight, so a bare pytest run is covered with no environment variable.
 A test that needs a real server marks itself allows_real_database, and even then the development and production
 databases are refused. The state lives here, in one importable module, because src/conftest.py is loaded twice.
@@ -180,6 +183,20 @@ def guarded_popen( real ):
             raise RealDatabaseCommandRefused( f"REAL DATABASE COMMAND REFUSED in a unit test: {args}, test {state[ 'test' ]}. {ADVICE}" )
         real( self, args, *rest, **kwargs )
     return start
+
+
+def summary_lines():
+    """
+    Report the refused attempts of a run, the zero case included.
+
+    Ensures:
+        - the first line gives the number of attempts, then one line per test and database or command
+        - a last line says the run is failed, when there was any attempt
+    """
+    lines = [ f"[unit-database] refused attempts: {len( refused )}" ]
+    lines.extend( f"  {test} -> {target}" for test, target in sorted( set( refused ), key=str ) )
+    if refused: lines.append( "[unit-database] FAILING THE RUN: a refusal the code caught would otherwise leave the run green." )
+    return lines
 
 
 def arm():

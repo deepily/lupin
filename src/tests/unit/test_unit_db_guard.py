@@ -6,6 +6,7 @@ The planted test below calls the real session factory, as a test that forgot its
 import os
 import pathlib
 import subprocess
+import types
 
 import psycopg2
 import pytest
@@ -13,11 +14,17 @@ from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 
 from cosa.utils import unit_db_guard as guard
+from tests.unit.test_unit_guard_refuses_live_servers import _root_hooks
+from tests.unit.test_unit_network_guard import _install_real_guard, _run_pytest
 
 
-@pytest.fixture
+@pytest.fixture( autouse=True )
 def context():
-    """Give a test the guard's state to move about, and put it back."""
+    """
+    Give a test the guard's state to move about, and put it back.
+
+    The refusals a test plants are dropped too, or this file would fail every run it is in.
+    """
     before, seen = dict( guard.state ), len( guard.refused )
     yield guard.state
     guard.state.update( before )
@@ -190,3 +197,74 @@ def test_a_first_arm_wraps_the_driver_and_popen( monkeypatch ):
     monkeypatch.setattr( subprocess.Popen, "__init__", lambda self, args, *a, **k: None )
     assert guard.arm() is True
     assert psycopg2.connect.__wrapped__ is fake_connect and subprocess.Popen.__init__.__wrapped__ is not None
+
+
+SWALLOWED = {
+    "connect" : 'psycopg2.connect( dbname="lupin_db_dev", host="127.0.0.1", port=1, password="x" )',
+    "command" : 'subprocess.run( [ "psql", "--version" ] )',
+}
+
+
+@pytest.mark.parametrize( "workers", [ "", "-n 4" ], ids=[ "serial", "four_workers" ] )
+@pytest.mark.parametrize( "kind", sorted( SWALLOWED ) )
+def test_a_swallowed_refusal_still_fails_the_run( tmp_path, kind, workers ):
+    """
+    The planted test catches its refusal and passes, so only the end of the run can fail it.
+
+    The run is given the sandbox directory, not the file, or the conftest above the file is not loaded.
+    """
+    _install_real_guard( tmp_path )
+    path = tmp_path / "src" / "tests" / "unit" / "test_swallows.py"
+    path.parent.mkdir( parents=True )
+    path.write_text(
+        "import subprocess\n\nimport psycopg2\n\n"
+        "def test_swallows_the_refusal():\n"
+        f"    try: {SWALLOWED[ kind ]}\n"
+        "    except Exception: pass\n"
+    )
+
+    code, output = _run_pytest( tmp_path, "block", extra_env={ "PYTEST_ADDOPTS": workers } )
+
+    assert "1 passed" in output
+    assert code == 1
+    assert "[unit-database] refused attempts: 1" in output
+    assert "test_swallows.py::test_swallows_the_refusal -> " in output
+    assert "FAILING THE RUN" in output
+
+
+def test_a_run_with_no_attempt_passes_and_says_so( tmp_path ):
+    _install_real_guard( tmp_path )
+    path = tmp_path / "src" / "tests" / "unit" / "test_quiet.py"
+    path.parent.mkdir( parents=True )
+    path.write_text( "def test_quiet():\n    pass\n" )
+
+    code, output = _run_pytest( tmp_path, "block" )
+
+    assert code == 0
+    assert "[unit-database] refused attempts: 0" in output
+    assert "FAILING THE RUN" not in output
+
+
+def test_the_summary_counts_attempts_and_names_each_once( monkeypatch ):
+    monkeypatch.setattr( guard, "refused", [ ( "t", "lupin_db_dev" ) ] * 2 )
+
+    lines = guard.summary_lines()
+
+    assert lines[ :2 ] == [ "[unit-database] refused attempts: 2", "  t -> lupin_db_dev" ]
+    assert len( lines ) == 3 and "FAILING THE RUN" in lines[ 2 ]
+
+
+def test_a_worker_hands_its_refusals_to_the_controller( monkeypatch, pytestconfig ):
+    monkeypatch.setattr( guard, "refused", [ ( "a", "lupin_db_dev" ) ] )
+    config  = types.SimpleNamespace( workeroutput={ }, getoption=lambda *a, **k: False )
+    session = types.SimpleNamespace( config=config, exitstatus=0 )
+    _root_hooks( pytestconfig, "pytest_sessionfinish" )[ 0 ]( session, 0 )
+    assert session.exitstatus == 1
+    sent = config.workeroutput[ "lupin_database_refusals" ]
+    monkeypatch.setattr( guard, "refused", [ ] )
+
+    node = types.SimpleNamespace( workeroutput={ "lupin_database_refusals": sent } )
+    for hook in _root_hooks( pytestconfig, "pytest_testnodedown" ): hook( node, None )
+    for hook in _root_hooks( pytestconfig, "pytest_testnodedown" ): hook( object(), "crashed" )
+
+    assert guard.refused == [ ( "a", "lupin_db_dev" ) ]
