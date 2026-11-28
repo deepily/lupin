@@ -276,6 +276,13 @@ def test_main_apply_takes_a_backup_folder( monkeypatch, tmp_path ):
     assert ( tmp_path / "mine" / "auth_audit_log.jsonl" ).exists()
 
 
+def test_the_help_gives_the_whole_command( capsys ):
+    with pytest.raises( SystemExit ):
+        cl.main( [ "--help" ] )
+    printed = " ".join( capsys.readouterr().out.split() )
+    assert 'LUPIN_ROOT="$PWD" PYTHONPATH=src python3 src/scripts/cleanup_test_made_rows.py' in printed.replace( "- ", "-" )
+
+
 def test_it_needs_lupin_root( monkeypatch ):
     monkeypatch.delenv( "LUPIN_ROOT" )
     with pytest.raises( RuntimeError, match="LUPIN_ROOT not set" ):

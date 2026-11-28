@@ -23,8 +23,11 @@ A failed check rolls that table back and stops the run. Tables already committed
 Each backup line is `to_jsonb(row)`. To put one row back:
     `INSERT INTO <table> SELECT * FROM jsonb_populate_record( NULL::<table>, '<line>'::jsonb );`
 
-Usage:
-    PYTHONPATH=src python3 src/scripts/cleanup_test_made_rows.py [--apply [--backup-dir <new folder>]]
+A swe dry run or a trust write that a person made from the command line has the same marks and is deleted too.
+The backup is the way back.
+
+Usage, from the repository root:
+    LUPIN_ROOT="$PWD" PYTHONPATH=src python3 src/scripts/cleanup_test_made_rows.py [--apply [--backup-dir <new folder>]]
 
 Exit codes:
     0 means the dry run printed its counts, or every table was cleaned and checked.
@@ -53,6 +56,7 @@ from cosa.utils.jsonl_file import read_jsonl
 from cosa.utils.utc_stamp import utc_compact_stamp
 
 EXPECTED_DATABASE = "lupin_db_dev"
+RUN_FROM_ROOT     = 'from the repository root: LUPIN_ROOT="$PWD" PYTHONPATH=src python3 src/scripts/cleanup_test_made_rows.py'
 
 
 @dataclass( frozen=True )
@@ -281,7 +285,7 @@ def main( argv=None ):
         - without --apply nothing is written
         - returns the exit code of run
     """
-    parser = argparse.ArgumentParser( description="Delete test-made rows from lupin_db_dev. Dry run by default." )
+    parser = argparse.ArgumentParser( description="Delete test-made rows from lupin_db_dev. Dry run by default.", epilog=RUN_FROM_ROOT )
     parser.add_argument( "--apply", action="store_true", help="back up and delete (default: count only)" )
     parser.add_argument( "--backup-dir", help="a new folder for the backups (default: io/db-backups/test-made-rows-<utc>)" )
     args = parser.parse_args( argv )
