@@ -134,6 +134,12 @@ def test_free_creates_shape_the_payload_at_zero_n_minus_one_n_and_n_plus_one( cr
     assert ( result[ "verdict" ], result[ "room_for" ], result[ "close_needed" ] ) == ( verdict, room_for, close_needed )
 
 
+@pytest.mark.parametrize( "created,headroom", [ ( 0, 60 ), ( 59, 1 ), ( 10, 50 ) ] )
+def test_the_payload_headroom_counts_the_free_creates( created, headroom ):
+    """The endpoint's headroom call is given the allowance, not left at its default of none."""
+    assert _call( created=created, closed=0, free_creates=60 )[ "headroom" ] == headroom
+
+
 def test_idle_and_starved_are_different_verdicts_on_one_branch():
     """
     Stated as its own assertion because the pair above is the whole point of the branch.

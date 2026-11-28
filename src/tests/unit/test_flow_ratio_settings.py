@@ -487,3 +487,10 @@ def test_free_creates_reads_its_ini_key( isolated, monkeypatch ):
     monkeypatch.setattr( frs, "_ini_value", _ini )
     assert frs.get_free_creates() == 12
     assert asked == [ ( "task flow ratio free creates", "int", 60 ) ]
+
+
+@pytest.mark.parametrize( "asked,saved", [ ( -5, 0 ), ( 100001, 100000 ) ] )
+def test_free_creates_is_clamped_before_it_is_saved( isolated, asked, saved ):
+    """The file itself holds the clamped number; reading it back would clamp and hide a raw one."""
+    frs.set_overrides( free_creates=asked )
+    assert json.loads( isolated.read_text() )[ "free_creates" ] == saved
