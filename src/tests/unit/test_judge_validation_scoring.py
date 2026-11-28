@@ -41,8 +41,15 @@ def planted( caught=29, missed=1, passed=28, false_alarm=2 ):
     return sample, verdicts, labels, key
 
 
-def report_of( parts, current=None, floor_unit="pairs" ):
-    return scoring.build_report( *parts, IDENTITY, current or IDENTITY, floor_unit )
+def every_unit( sample ):
+    """Name every unit of a sample, so passes reads as "all of them validated"."""
+    kinds = sorted( { row[ "response_type" ] for row in sample } )
+    return [ name for kind in kinds for name in ( [ f"yes_no:{s}" for s in scoring.STANCES ] if kind == "yes_no" else [ kind ] ) ]
+
+
+def report_of( parts, current=None, floor_unit="pairs", adopt=None ):
+    adopt = every_unit( parts[ 0 ] ) if adopt is None else adopt
+    return scoring.build_report( *parts, IDENTITY, current or IDENTITY, floor_unit, adopt )
 
 
 @pytest.mark.parametrize( "keeps, invents_nothing, material", [ ( True, True, False ), ( True, False, True ), ( False, True, True ), ( False, False, True ) ] )
@@ -225,7 +232,7 @@ def write_folder( folder, parts ):
     ( folder / "sample.jsonl" ).write_text( "".join( json.dumps( r ) + "\n" for r in sample ) )
     ( folder / "labels.jsonl" ).write_text( "".join( json.dumps( r ) + "\n" for r in labels ) )
     ( folder / "key.json" ).write_text( json.dumps( key ) )
-    return [ "--folder", str( folder ), "--labels", str( folder / "labels.jsonl" ), "--key", str( folder / "key.json" ), "--floor-unit", "pairs" ]
+    return [ "--folder", str( folder ), "--labels", str( folder / "labels.jsonl" ), "--key", str( folder / "key.json" ), "--floor-unit", "pairs", "--adopt", "yes_no:yes" if sample[ 0 ][ "response_type" ] == "yes_no" else sample[ 0 ][ "response_type" ] ]
 
 
 @pytest.mark.parametrize( "agree, code", [ ( True, 0 ), ( False, scoring.EXIT_FAILED ) ] )
@@ -250,8 +257,9 @@ def test_the_command_refuses_and_writes_no_report( tmp_path, capsys ):
     args   = write_folder( folder, planted() )
     assert scoring.main( [ "report", "--folder", str( folder ) ] ) == scoring.EXIT_REFUSED
     assert "needs --labels" in capsys.readouterr().err
-    assert scoring.main( [ "report" ] + args[ :-2 ] ) == scoring.EXIT_REFUSED
-    assert "--floor-unit" in capsys.readouterr().err
+    for without in ( args[ :-2 ], args[ :-4 ] + args[ -2: ] ):       # no --adopt, then no --floor-unit
+        assert scoring.main( [ "report" ] + without ) == scoring.EXIT_REFUSED
+        assert "--floor-unit and --adopt" in capsys.readouterr().err
     scoring.record_identity( folder, OTHER )
     ( folder / "verdicts.jsonl" ).write_text( "" )
     assert scoring.main( [ "report" ] + args ) == scoring.EXIT_REFUSED
@@ -410,3 +418,31 @@ def test_each_type_has_its_own_best_and_worst_case():
     assert worst[ "open_ended" ][ "verdict" ] == "judge not validated"
     assert ( worst[ "open_ended" ][ "specificity" ][ "successes" ], worst[ "open_ended" ][ "specificity" ][ "trials" ] ) == ( 33, 37 )
     assert best[ "multiple_choice" ] == worst[ "multiple_choice" ] and worst[ "multiple_choice" ][ "verdict" ] == "validated"
+
+
+@pytest.mark.parametrize( "adopt, code", [
+    ( [ "yes_no:yes" ], 0 ), ( [ "yes_no:yes", "open_ended" ], scoring.EXIT_FAILED ), ( [ "yes_no:no" ], scoring.EXIT_FAILED ),
+    ( [ "yes_no" ], scoring.EXIT_REFUSED ), ( [ "yes_no:maybe" ], scoring.EXIT_REFUSED ), ( [], scoring.EXIT_REFUSED ) ] )
+def test_the_command_exits_on_the_adopted_units_alone( tmp_path, capsys, adopt, code ):
+    parts = joined( typed( "yes_no", 30, 0, 30, 0 ), typed( "open_ended", 2, 0, 2, 0, start=100 ) )
+    for row, label in zip( parts[ 0 ], parts[ 2 ] ):
+        row[ "predicted_text" ], row[ "actual_text" ] = "a", "b" if label[ "material_error" ] else "a"
+    folder = tmp_path / "v"
+    args   = write_folder( folder, parts )
+    args   = args[ :args.index( "--adopt" ) ] + [ word for name in adopt for word in ( "--adopt", name ) ]
+    maker  = lambda model, expected_identity: ( lambda p, a: dict( verdict( p == a ), identity=expected_identity ) )
+    scoring.main( [ "run", "--folder", str( folder ) ], make_judge=maker )
+    assert scoring.main( [ "report" ] + args ) == code
+    assert ( folder / "report.json" ).exists() is ( code != scoring.EXIT_REFUSED )
+    if code == scoring.EXIT_REFUSED: return
+    report = json.loads( ( folder / "report.json" ).read_text() )
+    assert report[ "adopt" ] == adopt and report[ "passes" ] is ( code == 0 )
+    assert sorted( report[ "card_types" ] ) == [ "open_ended", "yes_no (neither)", "yes_no (no)", "yes_no (yes)" ]
+    assert sorted( report[ "types" ] ) == sorted( report[ "card_types" ] )
+
+
+def test_an_empty_sample_passes_nothing():
+    with pytest.raises( ValueError, match="cannot adopt" ):
+        report_of( ( [], [], [], {} ), adopt=[ "open_ended" ] )
+    with pytest.raises( ValueError, match="name what is being adopted" ):
+        report_of( ( [], [], [], {} ) )

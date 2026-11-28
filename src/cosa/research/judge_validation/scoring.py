@@ -9,8 +9,8 @@ the unit the caller names, pairs or distinct cards. There is no default.
 
 Adoption is decided for each card type on its own pairs, and yes/no/neither for each stance the
 answer took. A type short of 30 in either class, or under either rate, reads "judge not
-validated". The pooled figures across types are secondary, and the report passes only when every
-type and stance listed is validated.
+validated". The pooled figures across types are secondary. The caller names what is being adopted,
+and the report passes only when each named type or stance is validated.
 
 A pair is material when the human labels say the forecast is wrong in a way that matters. The
 judge calls it material when it does not say both that every restriction is kept and that nothing
@@ -464,7 +464,7 @@ def reader_agreement( pair_ids, labelled ):
     return out
 
 
-def build_report( sample, verdicts, labels, key, recorded, current, floor_unit ):
+def build_report( sample, verdicts, labels, key, recorded, current, floor_unit, adopt ):
     """
     Report the judge against the human labels and the pass line.
 
@@ -474,6 +474,7 @@ def build_report( sample, verdicts, labels, key, recorded, current, floor_unit )
           for unresolved), and may hold readers, a { reader name: True, False or None } map
         - key is { pair_id: { arm, model } }; recorded and current are judge identities
         - floor_unit is "pairs" or "cards", and is recorded in the report
+        - adopt lists what is being adopted, each a card type or "yes_no:<stance>"
 
     Ensures:
         - an unresolved pair is left out of the pass line and counted; unresolved_bounds gives the line again with
@@ -488,15 +489,16 @@ def build_report( sample, verdicts, labels, key, recorded, current, floor_unit )
           inverse-inclusion weighted rate
         - pooled_passes is True only when both classes have a scored stratum and both pooled rates are at least
           PASS_FLOOR; being pooled across types, it is a secondary figure and adopts nothing
-        - passes is True only when every verdict in card_types is "validated"
+        - adopt is recorded; passes is True only when every unit it names reads "validated" in card_types, which
+          still lists every type and stance
         - judge_against_human covers the scored pairs; human_against_human covers each pair of readers on every
           sampled pair both labelled
         - self_reference is self_reference's rows over the sample and every resolved pair
 
     Raises:
         - answer_judge.JudgeHashMismatch when the current judge or any verdict row differs from the recorded one
-        - ValueError when a sampled pair has no verdict, no label line or no key, a label value is not a boolean or None, or the floor unit
-          is unknown
+        - ValueError when a sampled pair has no verdict, no label line or no key, a label value is not a boolean or None, the floor unit is
+          unknown, adopt is empty, or it names a unit the sample does not have
     """
     answer_judge.check_identity( recorded, current )
     for row in verdicts: answer_judge.check_identity( recorded, row[ "identity" ] )
@@ -538,6 +540,10 @@ def build_report( sample, verdicts, labels, key, recorded, current, floor_unit )
     settings = { json.dumps( row[ "request_settings" ], sort_keys=True ) for row in verdicts if row.get( "request_settings" ) is not None }
     sensitivity, specificity, passes = line[ "sensitivity" ], line[ "specificity" ], line[ "passes" ]
     types = type_blocks( sample, rows, floor_unit )
+    if not adopt: raise ValueError( "name what is being adopted: a card type, or yes_no:<stance>" )
+    named   = [ "{} ({})".format( *name.split( ":", 1 ) ) if ":" in name else name for name in adopt ]
+    unknown = [ name for name, unit in zip( adopt, named ) if unit not in types ]
+    if unknown: raise ValueError( f"cannot adopt {unknown}: this sample has {sorted( types )}" )
     return {
         "identity"            : recorded,
         "request_settings"    : [ json.loads( text ) for text in sorted( settings ) ],
@@ -561,7 +567,8 @@ def build_report( sample, verdicts, labels, key, recorded, current, floor_unit )
         "arm_bias"            : arm_bias( scored, key ),
         "self_reference"      : self_reference( sample, rows, key ),
         "pooled_passes"       : passes,
-        "passes"              : all( block[ "verdict" ] == "validated" for block in types.values() ),
+        "adopt"               : list( adopt ),
+        "passes"              : all( types[ unit ][ "verdict" ] == "validated" for unit in named ),
     }
 
 
@@ -572,8 +579,8 @@ def main( argv=None, make_judge=answer_judge.make_judge ):
     Ensures:
         - run records the identity, judges what is missing, and returns 0
         - report writes the report file with the sha256 of each input, prints it, and returns 0 only when every
-          type and stance is validated, else EXIT_FAILED
-        - a hash mismatch or a missing row returns EXIT_REFUSED and writes no report
+          unit named by --adopt is validated, else EXIT_FAILED
+        - a missing --adopt, an unknown unit, a hash mismatch or a missing row returns EXIT_REFUSED and writes no report
     """
     parser = argparse.ArgumentParser( description="Validate the answer judge." )
     parser.add_argument( "step", choices=( "run", "report" ) )
@@ -583,6 +590,7 @@ def main( argv=None, make_judge=answer_judge.make_judge ):
     parser.add_argument( "--labels" )
     parser.add_argument( "--key" )
     parser.add_argument( "--floor-unit", choices=FLOOR_UNITS, help="what the 30-per-class floor counts; report needs it" )
+    parser.add_argument( "--adopt", action="append", metavar="TYPE[:STANCE]", help="a unit being adopted, repeatable; report needs it" )
     args   = parser.parse_args( argv )
     folder = pathlib.Path( args.folder )
     sample = jsonl_file.read_jsonl( folder / "sample.jsonl" )
@@ -593,9 +601,9 @@ def main( argv=None, make_judge=answer_judge.make_judge ):
             judge    = make_judge( args.model, expected_identity=identity )
             print( f"judged {run_judge( sample, judge, identity, folder / 'verdicts.jsonl', args.workers )} pairs" )
             return 0
-        if None in ( args.labels, args.key, args.floor_unit ): raise ValueError( "report needs --labels, --key and --floor-unit" )
+        if None in ( args.labels, args.key, args.floor_unit, args.adopt ): raise ValueError( "report needs --labels, --key, --floor-unit and --adopt" )
         report = build_report( sample, jsonl_file.read_jsonl( folder / "verdicts.jsonl" ), jsonl_file.read_jsonl( pathlib.Path( args.labels ) ),
-                               json.loads( pathlib.Path( args.key ).read_text( encoding="utf-8" ) ), read_identity( folder ), current, args.floor_unit )
+                               json.loads( pathlib.Path( args.key ).read_text( encoding="utf-8" ) ), read_identity( folder ), current, args.floor_unit, args.adopt )
     except ( answer_judge.JudgeHashMismatch, ValueError ) as error:
         print( error, file=sys.stderr )
         return EXIT_REFUSED
