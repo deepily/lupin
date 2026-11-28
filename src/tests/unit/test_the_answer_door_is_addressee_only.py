@@ -72,7 +72,7 @@ class Store:
     def get_by_id( self, notification_id ):
         return self.row
 
-    def update_response( self, notification_id, response_dict ):
+    def update_response( self, notification_id, response_dict, expected_state=None ):
         self.writes.append( response_dict )
         self.row.state          = "responded"
         self.row.response_value = response_dict

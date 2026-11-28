@@ -23,6 +23,7 @@ import sys
 import os
 import uuid
 from datetime import datetime, timedelta, timezone
+from unittest.mock import Mock
 
 import pytest
 
@@ -67,7 +68,7 @@ class _Repo:
     def get_by_id( self, _nid ):
         return self._row
 
-    def update_response( self, nid, response_dict ):
+    def update_response( self, nid, response_dict, expected_state=None ):
         self.updates.append( ( nid, response_dict ) )
         return self._updated
 
@@ -84,7 +85,7 @@ def wire( monkeypatch ):
 
     class _Ctx:
         def __enter__( self ):
-            return object()
+            return Mock()    # the failed-write path refreshes the card on it
         def __exit__( self, *exc ):
             return False
 

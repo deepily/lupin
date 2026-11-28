@@ -117,7 +117,7 @@ class _Row:
 class _Repo:
     def __init__( self ): self.updates = []
     def get_by_id( self, _nid ): return _Row()
-    def update_response( self, nid, response_dict ):
+    def update_response( self, nid, response_dict, expected_state=None ):
         self.updates.append( response_dict )
         return True
 

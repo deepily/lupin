@@ -78,7 +78,7 @@ class Cards:
     def update_state( self, card_id, state ): self.rows[ card_id ].state = state
     def get_by_id( self, card_id ): return self.rows.get( card_id )
 
-    def update_response( self, card_id, response_value ):
+    def update_response( self, card_id, response_value, expected_state=None ):
         card = self.rows[ card_id ]
         card.state, card.responded_at, card.response_value = "responded", CLOCK[ "now" ], response_value
         return card

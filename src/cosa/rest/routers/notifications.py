@@ -827,7 +827,7 @@ def _enqueue_extractor_sync( notification_id, submit_result ):
     return enqueue_after_answer( main_module.jobs_todo_queue, notification_id, str( recipient ), email, submit_result[ "response_options" ] )
 
 
-def _submit_response_sync( notification_id, response_value, answered_by=None, input_route=None, dismissed=False ):
+def _submit_response_sync( notification_id, response_value, answered_by=None, input_route=None, dismissed=False, reread=True ):
     """
     Read, validate and update a notification response synchronously, off the event loop.
 
@@ -838,6 +838,7 @@ def _submit_response_sync( notification_id, response_value, answered_by=None, in
           "user_id" is the authenticated caller: the login's user, or the user that owns
           the API key. None is treated as "no caller" and refused with 403
         - input_route is a checked route (`normalize_input_route`) or None
+        - reread is True for a caller; the worker passes False to its own second pass
 
     Ensures:
         - validates notification exists, is unanswered, and is within the grace
@@ -847,6 +848,8 @@ def _submit_response_sync( notification_id, response_value, answered_by=None, in
         - with dismissed True, response_value is ignored: the card is expired with no default, its response_value is
           { source: "dismissed" } plus any answered_by, and responded_at stays empty
         - a card already dismissed takes no later answer, and an expired card takes no dismissal
+        - an answer is written only onto the state it read. A card that moved is read once more, so an answered or
+          dismissed card refuses it and a timed-out card takes it as a late answer
         - returns a dict with recipient_id, job_id, sender_id, sender_persona and the stored
           response_options (the card's schema, or None), for the broadcast and the outcome hook
 
@@ -858,7 +861,7 @@ def _submit_response_sync( notification_id, response_value, answered_by=None, in
         - HTTPException 403 if the caller is not the notification's addressee
           (`recipient_id`); nothing is written. This runs after the 404 and before the
           state checks, so a stranger learns nothing about the card's state
-        - HTTPException 400 if already responded / grace period exceeded
+        - HTTPException 400 if already responded / grace period exceeded, or the card kept moving under the answer
         - HTTPException 500 if the response update fails. A genuine server failure
           must keep saying so, or "stop returning 500" is satisfied by never returning 500.
 
@@ -977,23 +980,34 @@ def _submit_response_sync( notification_id, response_value, answered_by=None, in
         else:
             # The dict goes to the database as it is; a plain string is wrapped under "value"
             response_dict = _stored_response_dict( response_value, answered_by, input_route )
-            updated = repo.update_response( uuid.UUID( notification_id ), response_dict )
+            seen_state = notification.state
+            updated    = repo.update_response( parsed_id, response_dict, expected_state=seen_state )
 
-        if not updated:
+        if updated:
+            # A dict, not the old 2-tuple (§4.3 step 1) — carries the asking session's
+            # sender_id + sender_persona for the handback routing/catch-up keys.
+            return {
+                "recipient_id"     : recipient_id,
+                "job_id"           : notification_job_id,
+                "sender_id"        : sender_id,
+                "sender_persona"   : sender_persona,
+                "response_options" : response_options,
+            }
+
+        # The held object is stale; only a refresh shows whether another writer moved the card.
+        if not dismissed: session.refresh( notification )
+        if dismissed or notification.state == seen_state:
             raise HTTPException(
                 status_code = 500,
                 detail      = "Failed to update notification response in database"
             )
+        if not reread:
+            raise HTTPException(
+                status_code = 400,
+                detail      = "Notification changed while it was being answered"
+            )
 
-        # A dict, not the old 2-tuple (§4.3 step 1) — carries the asking session's
-        # sender_id + sender_persona for the handback routing/catch-up keys.
-        return {
-            "recipient_id"     : recipient_id,
-            "job_id"           : notification_job_id,
-            "sender_id"        : sender_id,
-            "sender_persona"   : sender_persona,
-            "response_options" : response_options,
-        }
+    return _submit_response_sync( notification_id, response_value, answered_by, input_route, reread=False )
 
 
 def _mark_answer_delivered_sync( notification_id ):

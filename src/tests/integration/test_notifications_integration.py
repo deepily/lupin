@@ -93,7 +93,7 @@ class _FakeNotificationRepository:
     def get_by_id( self, notification_id ):
         return self.notification
 
-    def update_response( self, notification_id, response_dict ):
+    def update_response( self, notification_id, response_dict, expected_state=None ):
         self.updated.append( { "id": notification_id, "response": response_dict } )
         return self.update_response_returns
 

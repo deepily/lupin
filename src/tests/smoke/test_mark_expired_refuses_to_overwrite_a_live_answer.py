@@ -764,3 +764,88 @@ def test_an_unraced_dismissal_still_settles_the_card( race_sessions, recipient_i
 
     state, response_value = _committed_row( race_sessions, nid )
     assert ( status, state, response_value[ "source" ] ) == ( 200, "expired", "dismissed" )
+
+
+# ---------------------------------------------------------------------------
+# ARM F — the answer door (row 289f0e9d), entered at _submit_response_sync.
+# ---------------------------------------------------------------------------
+
+def _answer_racing_at_the_write( monkeypatch, Session, recipient_id, on_read ):
+    """
+    Run the answer worker, firing `on_read` once between its read and its write.
+
+    Requires:
+        - Session is a sessionmaker on the throwaway database
+        - on_read is a one-arg callable taking the notification id
+
+    Ensures:
+        - returns ( notification_id, status_code ), status_code 200 when the worker returned
+    """
+    from contextlib import contextmanager
+    from types import SimpleNamespace
+    from fastapi import HTTPException
+    from cosa.rest.routers import notifications as notif
+    import lupin_app.main as main_module
+
+    nid   = _make_orphaned_ask( Session, recipient_id )
+    fired = []
+
+    @contextmanager
+    def db():
+        with Session() as s:
+            yield s
+            s.commit()
+
+    class _Racing( NotificationRepository ):
+        def update_response( self, *a, **k ):
+            if not fired:
+                fired.append( True )
+                on_read( nid )
+            return super().update_response( *a, **k )
+
+    monkeypatch.setattr( main_module, "config_mgr", SimpleNamespace( get=lambda *_a, **_k: 300 ), raising=False )
+    monkeypatch.setattr( notif, "get_db", db )
+    monkeypatch.setattr( notif, "NotificationRepository", _Racing )
+    try:
+        notif._submit_response_sync( str( nid ), "no", { "user_id": str( recipient_id ) } )
+    except HTTPException as refused:
+        return nid, refused.status_code
+    return nid, 200
+
+
+def _a_human_dismisses( Session, notification_id ):
+    """The ✕, committed in its own session."""
+    with Session() as s:
+        row = NotificationRepository( s ).mark_expired( notification_id, apply_default=False, expected_state="delivered" )
+        row.response_value = { "source": "dismissed" }
+        s.commit()
+
+
+def _the_timeout_fires( Session, notification_id ):
+    """The ask times out, committed in its own session, with the expiry set to now."""
+    with Session() as s:
+        row = NotificationRepository( s ).mark_expired( notification_id, expected_state="delivered" )
+        row.expires_at = datetime.now( timezone.utc )
+        s.commit()
+
+
+@pytest.mark.parametrize( "first, kept", [
+    ( _a_human_dismisses, ( "expired",   { "source": "dismissed" } ) ),
+    ( _a_human_answers,   ( "responded", _THE_ANSWER ) ),
+] )
+def test_an_answer_that_loses_the_race_leaves_the_first_outcome( race_sessions, recipient_id, monkeypatch, first, kept ):
+    """A dismissal or answer committed mid-write stands, and the losing answer gets a 400."""
+    nid, status = _answer_racing_at_the_write(
+        monkeypatch, race_sessions, recipient_id, lambda n: first( race_sessions, n ) )
+
+    assert tuple( _committed_row( race_sessions, nid ) ) == kept
+    assert status == 400
+
+
+def test_an_answer_that_races_the_timeout_is_still_taken_as_a_late_answer( race_sessions, recipient_id, monkeypatch ):
+    """A timeout is not a human outcome, so the grace period still takes the answer."""
+    nid, status = _answer_racing_at_the_write(
+        monkeypatch, race_sessions, recipient_id, lambda n: _the_timeout_fires( race_sessions, n ) )
+
+    state, response_value = _committed_row( race_sessions, nid )
+    assert ( status, state, response_value[ "value" ] ) == ( 200, "responded", "no" )

@@ -146,6 +146,43 @@ def test_a_card_still_in_created_can_be_dismissed( stored ):
     assert ( row.state, row.response_value ) == ( "expired", DISMISSED )
 
 
+@pytest.mark.parametrize( "moved_to, value, status, detail", [
+    ( "expired",   DISMISSED,                           400, "Notification already dismissed" ),
+    ( "responded", { "source": "ui", "value": "no" },   400, "Notification already responded to" ),
+    ( "expired",   { "source": "timeout_default" },     200, None ),
+] )
+def test_an_answer_that_loses_the_race_rereads_the_card_once( stored, monkeypatch, moved_to, value, status, detail ):
+    row, calls = stored( _Row() ), []
+    real       = _Repo.update_response
+
+    def moved_first( self, *args, **kwargs ):
+        if not calls: self.row.state, self.row.response_value = moved_to, dict( value )
+        calls.append( kwargs[ "expected_state" ] )
+        return real( self, *args, **kwargs )
+
+    monkeypatch.setattr( _Repo, "update_response", moved_first )
+    if status == 200:
+        _dismiss( dismissed=False )
+        assert ( calls, row.state, row.response_value[ "value" ] ) == ( [ "delivered", "expired" ], "responded", "yes" )
+        return
+    with pytest.raises( HTTPException ) as refused: _dismiss( dismissed=False )
+    assert ( refused.value.status_code, refused.value.detail ) == ( status, detail )
+    assert ( calls, row.state, row.response_value ) == ( [ "delivered" ], moved_to, value )
+
+
+def test_a_card_that_moves_twice_under_an_answer_is_a_400( stored, monkeypatch ):
+    row    = stored( _Row( state="created" ) )
+    states = iter( [ "delivered", "queued" ] )
+
+    def keeps_moving( self, *args, **kwargs ):
+        self.row.state = next( states )
+
+    monkeypatch.setattr( _Repo, "update_response", keeps_moving )
+    with pytest.raises( HTTPException ) as refused: _dismiss( dismissed=False )
+    assert ( refused.value.status_code, refused.value.detail ) == ( 400, "Notification changed while it was being answered" )
+    assert row.state == "queued"
+
+
 def test_an_answer_the_repository_cannot_write_is_a_500( stored, monkeypatch ):
     stored( _Row() )
     monkeypatch.setattr( _Repo, "update_response", lambda self, *a, **k: None )
