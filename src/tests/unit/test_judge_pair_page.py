@@ -144,6 +144,18 @@ def test_section_a_holds_no_reader_label_and_section_b_holds_both( tmp_path ):
     assert [ ( r[ "name" ], r[ "material_error" ], r[ "note" ] ) for r in items[ 2 ][ "readers" ] ] == [ ( "one", False, "ONE-NOTE" ), ( "two", True, "TWO-NOTE" ) ]
 
 
+def test_the_ruling_shows_beside_a_dispute_once_it_is_open_and_never_in_the_blind_share( tmp_path ):
+    """Items are A:p01 and B:p01: the ruling waits, with the readers, for the blind answer."""
+    pairs, readers = loaded( tmp_path )
+    items          = pp.page_items( pairs, [ "p01" ], [ "p01" ], readers, "A claim about another question is no error." )
+
+    views = drive( tmp_path, [ [ "view" ], [ "go", 1 ], [ "view" ], [ "go", 0 ], [ "choose", "material_error", "no" ], [ "choose", "kind", "none" ],
+                               [ "go", 1 ], [ "view" ] ], items=items )[ "views" ]
+
+    assert [ item[ "ruling" ] for item in items ] == [ "", "A claim about another question is no error." ]
+    assert [ ( v[ "rulingbox" ], v[ "ruling" ] ) for v in views ] == [ ( "none", "" ), ( "none", "" ), ( "block", "A claim about another question is no error." ) ]
+
+
 def test_options_are_written_out_and_an_unknown_shape_is_shown_whole():
     assert pp.options_text( None ) == ""
     assert pp.options_text( SCHEMA ) == "Where: Where to run it?\n- Test: the test server\n- Dev"
@@ -287,6 +299,40 @@ def test_a_label_is_saved_and_exported_only_once_it_has_both_choices( tmp_path )
     assert out[ "key" ].startswith( "rick-pairs:" )
 
 
+@pytest.mark.parametrize( "half", [ [ [ "choose", "material_error", "yes" ] ], [ [ "choose", "kind", "none" ] ], [ [ "note", "thinking" ] ] ] )
+def test_an_export_with_a_half_answered_item_is_refused_and_names_it( tmp_path, half ):
+    """The first entry is complete, the second half done: no export may leave it out unsaid."""
+    steps = label( 0 ) + [ [ "go", 1 ] ] + half + [ [ "download" ], [ "view" ], [ "copy" ], [ "view" ] ]
+
+    downloaded, copied = drive( tmp_path, steps )[ "views" ]
+
+    for view in ( downloaded, copied ):
+        assert view[ "downloads" ] == 0
+        assert view[ "exportstatus" ].startswith( "Export refused: 1 item(s) are half answered" ) and "(item 2)" in view[ "exportstatus" ]
+        assert view[ "exporttext" ] == view[ "exportstatus" ]
+
+
+def test_an_export_downloads_once_every_started_item_is_complete_or_cleared( tmp_path ):
+    steps = [ [ "go", 1 ], [ "note", "x" ], [ "note", "" ] ] + label( 0 ) + [ [ "download" ], [ "view" ] ]
+
+    view = drive( tmp_path, steps )[ "views" ][ 0 ]
+
+    assert view[ "downloads" ] == 1 and [ line[ "pair_id" ] for line in json.loads( view[ "exporttext" ] ) ] == [ "p00" ]
+
+
+def test_the_reader_and_page_hold_for_the_shapes_the_real_files_have( tmp_path ):
+    """Invented rows with the shapes of a real yes/no row and a real multiple-choice row."""
+    folder = cu.get_project_root() + "/src/tests/fixtures/judge_pair_page/invented/"
+
+    pairs = pp.read_pairs( folder + "reader-answers.jsonl", folder + "reader-forecasts.jsonl" )
+    mc, yn = pp.page_items( pairs, sorted( pairs ), [], {} )
+
+    assert "stance" not in pairs[ "inv-yn" ]
+    assert ( yn[ "shared" ], yn[ "actual" ], yn[ "forecast" ] ) == ( "Both answered yes.", "no condition added", "only on a dry day" )
+    assert ( mc[ "shared" ], mc[ "answer" ], mc[ "question" ] ) == ( pp.SAME_CHOICE, "Colour: Green", "Colour" )
+    assert mc[ "options" ] == "Colour: Which colour?\n- Green: invented\n- Blue: invented"
+
+
 def test_the_page_resumes_where_it_was_saved( tmp_path ):
     saved = { "answers": { "A:p01": { "material_error": "no", "kind": "none", "note": "kept", "ts": "2026-11-29T10:00:00Z" } }, "position": 1 }
 
@@ -335,13 +381,14 @@ def test_main_writes_the_page_and_a_receipt_with_the_seed_and_the_drawn_ids( tmp
     paths = inputs( tmp_path )
     out   = tmp_path / "page.html"
 
-    assert pp.main( argv_for( paths, out ) ) == 0
+    assert pp.main( argv_for( paths, out ) + [ "--ruling", "RULED-TEXT" ] ) == 0
 
+    assert "RULED-TEXT" in out.read_text( encoding="utf-8" )
     receipt = json.loads( ( tmp_path / "page.html.receipt.json" ).read_text( encoding="utf-8" ) )
     assert receipt == json.loads( capsys.readouterr().out )
     assert receipt[ "draw" ][ "seed" ] == "s1" and len( receipt[ "draw" ][ "ids" ] ) == 2
     assert receipt[ "draw" ][ "ids_sha256" ] == rp.ids_sha256( receipt[ "draw" ][ "ids" ] )
-    assert receipt[ "disputed_ids" ] == [ "p01", "p02" ] and receipt[ "items" ] == 4
+    assert receipt[ "ruling" ] == "RULED-TEXT" and receipt[ "disputed_ids" ] == [ "p01", "p02" ] and receipt[ "items" ] == 4
     assert set( receipt[ "inputs_sha256" ] ) == { "answers", "forecasts", "one", "two" }
     assert out.read_text( encoding="utf-8" ).startswith( "<!DOCTYPE html>" )
 
