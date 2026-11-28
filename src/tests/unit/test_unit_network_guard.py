@@ -62,7 +62,8 @@ def _install_real_guard( directory ):
 def _run_pytest( target, mode, extra_env=None ):
     """Run a real pytest subprocess with the guard in `mode`; return (exit code, output)."""
     env = dict( os.environ )
-    env[ "LUPIN_UNIT_NETWORK" ] = mode
+    env[ "LUPIN_UNIT_NETWORK" ] = mode or ""
+    if mode is None: del env[ "LUPIN_UNIT_NETWORK" ]
     env[ "PYTHONPATH" ]         = os.path.join( PROJECT_ROOT, "src" ) + os.pathsep + env.get( "PYTHONPATH", "" )
     env[ "LUPIN_ROOT" ]         = PROJECT_ROOT
     if extra_env: env.update( extra_env )

@@ -136,13 +136,22 @@ def test_the_dedupe_switch_counts_a_burst_of_retries_once( engine ):
     ( "multiple_choice", "_predict_multiple_choice" ),
     ( "open_ended",      "_predict_open_ended" ),
 ] )
-def test_the_other_predictors_are_thinned_too( engine, response_type, predict ):
+def test_the_other_predictors_are_thinned_too( engine, response_type, predict, monkeypatch ):
+    # The open-ended path synthesizes with a model; refuse it here, so the engine falls back to the top case.
+    asked = [ ]
+
+    def _no_model():
+        asked.append( True )
+        raise RuntimeError( "no model in a unit test" )
+
+    monkeypatch.setattr( engine, "_get_llm_client", _no_model )
     cases = [ _case( f"c{i}", f"Delete row {i}?", '{"answers": {"A": "x"}}', cosine=0.99, minutes=i * 30, response_type=response_type ) for i in range( 6 ) ]
     _wire( engine, cases )
     engine.candidate_template_cap_enabled = True
     engine.candidate_template_cap         = 1
     result = getattr( engine, predict )( "Delete row 99?", "workflow", _vector( 1.0 ), owner_user_id=OWNER )
     assert result.similar_case_count == 1
+    assert bool( asked ) == ( response_type == "open_ended" )
 
 
 def test_both_switches_are_off_by_default_and_change_the_config_version_only_when_on( engine ):

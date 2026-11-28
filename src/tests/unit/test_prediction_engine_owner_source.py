@@ -24,6 +24,7 @@ def engine():
     built._embedding_store    = MagicMock()
     built._embedding_provider = MagicMock()
     built._embedding_provider.generate_embedding.return_value = [ 0.1 ] * 768
+    built._get_llm_client = MagicMock( side_effect=RuntimeError( "no model in a unit test" ) )   # open-ended routes synthesize
     built._embedding_store.find_similar.return_value = [ ( 99.0, { "decision_value": "yes" } ) ]
     yield built
     PredictionEngine.reset()

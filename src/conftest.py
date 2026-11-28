@@ -140,9 +140,14 @@ from cosa.utils.unit_network_guard import (
     caller_frames    as _caller_frames,
     current_test     as _current_test,
     is_loopback      as _is_loopback,
+    live_summary_lines as _live_summary_lines,
+    take_worker_records as _take_worker_records,
+    worker_records   as _worker_records,
     network_guard    as _network_guard,
     outbound_attempts as _outbound_attempts,
     set_current_test as _set_current_test,
+    set_current_path as _set_current_path,
+    run_mode         as _run_mode,
 )
 
 # Armed at IMPORT, not in a fixture — the dial that started row 7c84b8b8 evaluated at
@@ -326,13 +331,15 @@ def pytest_configure( config ):
 
 def pytest_runtest_setup( item ):
     """Name the test the guard will blame, and honour its opt-out marker (row 7c84b8b8)."""
+    _set_current_path( item.path )
     _set_current_test( item.nodeid,
                        item.get_closest_marker( "allows_outbound_network" ) is not None )
     _unit_db_guard.set_context( item.path, item.nodeid, item.get_closest_marker( "allows_real_database" ) is not None )
 
 
 def pytest_collectstart( collector ):
-    """Put a module's import under the database guard too, with no marker."""
+    """Put an import under both guards by its path; this hook name must stay single."""
+    _set_current_path( collector.path )
     _unit_db_guard.set_context( collector.path, collector.nodeid, False )
 
 
@@ -516,7 +523,9 @@ def pytest_terminal_summary( terminalreporter, exitstatus, config ):
     #
     # A DEFAULTED MODE IS NOT THE SAME CLAIM AS A CHOSEN ONE, so the two are distinguished:
     # "off (defaulted)" says nobody asked for this, where a bare "off" would read as a decision.
-    mode_txt     = _NETWORK_MODE if _NETWORK_MODE_RAW is not None else f"{_NETWORK_MODE} (defaulted)"
+    mode         = _NETWORK_MODE if _NETWORK_MODE_RAW is not None else _run_mode()
+    why          = "defaulted" if mode == _NETWORK_MODE else "unit-path default"
+    mode_txt     = mode if _NETWORK_MODE_RAW is not None else f"{mode} ({why})"
     cov_path, cov_age, cov_unknown = _COVERAGE_FILE_AT_START
     if cov_path is None:
         coverage_txt = "UNSET"
@@ -555,13 +564,14 @@ def pytest_terminal_summary( terminalreporter, exitstatus, config ):
     terminalreporter.write_line(
         f"[test-env] network={mode_txt} {imports_txt} coverage-file={coverage_txt}" )
 
-    if _NETWORK_MODE not in ( "count", "block" ):
+    if mode not in ( "count", "block" ):
         return
+    for line in _live_summary_lines(): terminalreporter.write_line( line )
     if not _outbound_attempts:
-        terminalreporter.write_line( f"[unit-network:{_NETWORK_MODE}] outbound connections: 0" )
+        terminalreporter.write_line( f"[unit-network:{mode}] outbound connections: 0" )
         return
     terminalreporter.write_line(
-        f"[unit-network:{_NETWORK_MODE}] outbound connections: {len( _outbound_attempts )}"
+        f"[unit-network:{mode}] outbound connections: {len( _outbound_attempts )}"
     )
     for test_id, address, frames in _outbound_attempts:
         terminalreporter.write_line( f"  {test_id} -> {address}" )
@@ -578,7 +588,7 @@ def pytest_terminal_summary( terminalreporter, exitstatus, config ):
     # So the verdict rides the SUMMARY, which nothing can swallow: in block mode, a run that
     # recorded any unexempt attempt FAILS here, whatever the individual tests decided. count
     # mode is unchanged — it reports and stays out of the way.
-    if _NETWORK_MODE == "block":
+    if mode == "block":
         terminalreporter.write_line(
             f"[unit-network:block] FAILING THE RUN: {len( _outbound_attempts )} outbound "
             f"connection(s) from tests that did not declare @pytest.mark.allows_outbound_network. "
@@ -693,6 +703,21 @@ def pytest_collectreport( report ):
         _collect_failures.append( getattr( report, "longreprtext", "" ) or str( report.longrepr ) )
 
 
+@pytest.hookimpl( optionalhook=True )
+def pytest_testnodedown( node, error ):
+    """
+    Take a finished xdist worker's network records into the controller's lists.
+
+    Without this the controller's lists stay empty, and a block-mode run under workers neither reports nor fails.
+
+    Ensures:
+        - pops the worker's record, so a second load of this file cannot count it twice
+        - does nothing for a worker that crashed before reporting
+    """
+    if not hasattr( node, "workeroutput" ): return
+    _take_worker_records( node.workeroutput.pop( "lupin_network_records", { } ) )
+
+
 def pytest_sessionfinish( session, exitstatus ):
     """
     Print the diagnosis block for a collection error, in place of leaving a bare
@@ -708,8 +733,13 @@ def pytest_sessionfinish( session, exitstatus ):
           note: the per-socket raise is swallowed by callers that catch broadly, so the
           verdict has to be set here, where the outcome is actually read)
     """
-    if _NETWORK_MODE == "block" and _outbound_attempts:
+    mode = _NETWORK_MODE if _NETWORK_MODE_RAW is not None else _run_mode()
+    if mode == "block" and _outbound_attempts:
         session.exitstatus = 1
+
+    # An xdist worker's lists die with its process, so hand them to the controller, which reports and decides.
+    if hasattr( session.config, "workeroutput" ):
+        session.config.workeroutput[ "lupin_network_records" ] = _worker_records()
 
     if _local_data_ledger.should_fail( session.config.getoption( REQUIRE_OPTION ) ):
         session.exitstatus = 1

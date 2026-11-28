@@ -83,7 +83,7 @@ def test_the_guard_lets_a_marked_test_dial_and_blocks_an_unmarked_one():
         assert dialled == [ ( "192.0.2.1", 3001 ) ], "a MARKED test was not allowed through"
 
         ung.set_current_test( "a_test_that_did_not", False )
-        if ung.NETWORK_MODE == "block":
+        if ung.dial_mode() == "block":
             with pytest.raises( RuntimeError, match="OUTBOUND NETWORK BLOCKED" ):
                 wrapped( None, ( "192.0.2.1", 3001 ) )
         else:
@@ -175,8 +175,8 @@ def test_the_guard_passes_a_loopback_dial_straight_through_without_recording_it(
     saved   = dict( ung.current_test )
     try:
         ung.set_current_test( "an_unmarked_test", False )
-        wrapped( None, ( "127.0.0.1", 8000 ) )
-        assert dialled == [ ( "127.0.0.1", 8000 ) ], "a loopback dial was not passed through"
+        wrapped( None, ( "127.0.0.1", 8765 ) )
+        assert dialled == [ ( "127.0.0.1", 8765 ) ], "a loopback dial was not passed through"
         assert len( ung.outbound_attempts ) == before, "a loopback dial was recorded as outbound"
     finally:
         ung.set_current_test( saved[ "id" ], saved[ "exempt" ] )
@@ -192,6 +192,7 @@ def test_the_guard_is_inert_when_the_mode_is_off( monkeypatch ):
     the wrapper reads at call time, rather than by re-importing under a different environment.
     """
     monkeypatch.setattr( ung, "NETWORK_MODE", "off" )
+    monkeypatch.setattr( ung, "NETWORK_MODE_RAW", "off" )
     dialled = []
     wrapped = ung.network_guard( lambda self, address, *a, **kw: dialled.append( address ) )
     before  = len( ung.outbound_attempts )
@@ -212,6 +213,7 @@ def test_count_mode_records_without_raising( monkeypatch ):
     stops at its first finding is not a census.
     """
     monkeypatch.setattr( ung, "NETWORK_MODE", "count" )
+    monkeypatch.setattr( ung, "NETWORK_MODE_RAW", "count" )
     wrapped = ung.network_guard( lambda self, address, *a, **kw: None )
     saved   = dict( ung.current_test )
     before  = len( ung.outbound_attempts )
