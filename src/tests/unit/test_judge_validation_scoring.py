@@ -85,7 +85,7 @@ def test_an_outage_is_not_recorded_as_a_verdict( tmp_path ):
 
 def test_the_report_gives_rates_intervals_agreement_and_passes():
     report = report_of( planted() )
-    assert report[ "passes" ] is True and report[ "class_counts" ] == { "material": 30, "not_material": 30 }
+    assert report[ "pooled_passes" ] is True and report[ "passes" ] is False and report[ "class_counts" ] == { "material": 30, "not_material": 30 }
     assert ( report[ "sensitivity" ][ "successes" ], report[ "sensitivity" ][ "trials" ] ) == ( 29, 30 )
     assert report[ "sensitivity" ][ "lower" ] == pytest.approx( 0.8278, abs=1e-4 )
     assert report[ "specificity" ][ "rate" ] == pytest.approx( 28 / 30 )
@@ -102,7 +102,7 @@ def test_the_report_gives_rates_intervals_agreement_and_passes():
 
 @pytest.mark.parametrize( "counts", [ dict( caught=26, missed=4 ), dict( passed=26, false_alarm=4 ) ] )
 def test_either_rate_below_the_floor_misses_the_line( counts ):
-    assert report_of( planted( **counts ) )[ "passes" ] is False
+    assert report_of( planted( **counts ) )[ "pooled_passes" ] is False
 
 
 def test_an_unreadable_reply_counts_against_the_judge_on_both_sides():
@@ -126,7 +126,7 @@ def test_a_stratum_under_thirty_pairs_is_listed_and_not_scored():
     small  = report[ "strata" ][ "multiple_choice/error" ]
     assert ( small[ "trials" ], small[ "successes" ], small[ "cards" ], small[ "scored" ] ) == ( 29, 0, 2, False )
     assert report[ "unscored_strata" ] == [ "multiple_choice/correct", "multiple_choice/error", "yes_no/error" ]
-    assert report[ "unresolved" ] == 1 and report[ "sensitivity" ][ "trials" ] == 0 and report[ "passes" ] is False
+    assert report[ "unresolved" ] == 1 and report[ "sensitivity" ][ "trials" ] == 0 and report[ "pooled_passes" ] is False
     assert set( report[ "card_types" ].values() ) == { "judge not validated" }
 
 
@@ -137,12 +137,12 @@ def test_an_unscored_cell_leaves_the_other_types_passing():
     verdicts.append( { "pair_id": "p60", "material": False, "identity": IDENTITY } )
     key[ "p60" ] = { "arm": "B1", "model": "haiku" }
     report = report_of( ( sample, verdicts, labels, key ) )
-    assert report[ "passes" ] is True and report[ "card_types" ][ "open_ended" ] == "judge not validated" and report[ "card_types" ][ "yes_no (yes)" ] == "validated"
+    assert report[ "pooled_passes" ] is True and report[ "passes" ] is False and report[ "card_types" ][ "open_ended" ] == "judge not validated" and report[ "card_types" ][ "yes_no (yes)" ] == "validated"
 
 
 def test_no_scored_stratum_never_passes():
     report = report_of( planted( caught=2, missed=0, passed=2, false_alarm=0 ) )
-    assert report[ "passes" ] is False and report[ "arm_bias" ] == []
+    assert report[ "pooled_passes" ] is False and report[ "arm_bias" ] == []
     assert report[ "sensitivity" ] == { "successes": 0, "trials": 0, "rate": None, "lower": None, "upper": None, "weighted_rate": None }
     assert report[ "judge_against_human" ][ "reason" ] == "no items"
 
@@ -176,7 +176,7 @@ def test_unresolved_pairs_are_bounded_both_ways_and_readers_are_compared_on_ever
     bounds = report[ "unresolved_bounds" ]
     assert ( bounds[ "unresolved_as_error" ][ "sensitivity" ][ "successes" ], bounds[ "unresolved_as_error" ][ "sensitivity" ][ "trials" ] ) == ( 30, 30 )
     assert ( bounds[ "unresolved_as_correct" ][ "specificity" ][ "successes" ], bounds[ "unresolved_as_correct" ][ "specificity" ][ "trials" ] ) == ( 31, 36 )
-    assert bounds[ "unresolved_as_correct" ][ "passes" ] is False
+    assert bounds[ "unresolved_as_correct" ][ "pooled_passes" ] is False
 
 
 def test_the_worst_case_labels_each_unresolved_pair_against_the_judge():
@@ -188,9 +188,9 @@ def test_the_worst_case_labels_each_unresolved_pair_against_the_judge():
         labels.append( { "pair_id": f"p{n}", "material_error": None } )
         key[ f"p{n}" ] = { "arm": "B1", "model": "haiku" }
     bounds = report_of( ( sample, verdicts, labels, key ) )[ "unresolved_bounds" ]
-    assert bounds[ "unresolved_as_error" ][ "passes" ] and bounds[ "unresolved_as_correct" ][ "passes" ]
-    assert bounds[ "worst" ][ "passes" ] is False and bounds[ "worst" ][ "sensitivity" ][ "rate" ] == pytest.approx( 50 / 56 )
-    assert bounds[ "best" ][ "passes" ] is True and bounds[ "best" ][ "sensitivity" ][ "rate" ] == 1.0
+    assert bounds[ "unresolved_as_error" ][ "pooled_passes" ] and bounds[ "unresolved_as_correct" ][ "pooled_passes" ]
+    assert bounds[ "worst" ][ "pooled_passes" ] is False and bounds[ "worst" ][ "sensitivity" ][ "rate" ] == pytest.approx( 50 / 56 )
+    assert bounds[ "best" ][ "pooled_passes" ] is True and bounds[ "best" ][ "sensitivity" ][ "rate" ] == 1.0
     verdicts[ -1 ][ "material" ] = None
     again = report_of( ( sample, verdicts, labels, key ) )[ "unresolved_bounds" ]
     assert again[ "worst" ][ "sensitivity" ][ "successes" ] == 50
@@ -232,6 +232,7 @@ def write_folder( folder, parts ):
 def test_the_command_runs_then_reports( tmp_path, capsys, agree, code ):
     parts = planted( caught=30, missed=0, passed=30, false_alarm=0 )
     for row, label in zip( parts[ 0 ], parts[ 2 ] ):
+        row[ "response_type" ]  = "open_ended"
         row[ "predicted_text" ] = "a"
         row[ "actual_text" ]    = "b" if label[ "material_error" ] == agree else "a"
     folder = tmp_path / "v"
@@ -241,7 +242,7 @@ def test_the_command_runs_then_reports( tmp_path, capsys, agree, code ):
     assert "judged 60 pairs" in capsys.readouterr().out
     assert scoring.main( [ "report" ] + args ) == code
     report = json.loads( ( folder / "report.json" ).read_text() )
-    assert report[ "passes" ] is agree and set( report[ "inputs" ] ) == { "sample", "verdicts", "labels", "key" }
+    assert report[ "passes" ] is agree and report[ "pooled_passes" ] is agree and set( report[ "inputs" ] ) == { "sample", "verdicts", "labels", "key" }
 
 
 def test_the_command_refuses_and_writes_no_report( tmp_path, capsys ):
@@ -303,7 +304,7 @@ def test_each_type_is_decided_on_its_own_pairs_and_pooling_adopts_nothing():
     good, bad = typed( "open_ended", 30, 0, 30, 0 ), typed( "multiple_choice", 26, 4, 30, 0, start=100 )
     big       = typed( "yes_no", 100, 0, 100, 0, start=200 )
     report    = report_of( joined( good, bad, big ) )
-    assert report[ "passes" ] is True and report[ "card_types" ][ "multiple_choice" ] == "judge not validated"
+    assert report[ "pooled_passes" ] is True and report[ "passes" ] is False and report[ "card_types" ][ "multiple_choice" ] == "judge not validated"
     assert report[ "card_types" ][ "open_ended" ] == "validated" and report[ "card_types" ][ "yes_no (yes)" ] == "validated"
 
 
@@ -361,8 +362,8 @@ def test_the_floor_counts_pairs_or_distinct_cards_as_the_caller_says():
     parts = typed( "open_ended_batch", 38, 0, 37, 0, cards=25, inclusion=1.0 )
     pairs, cards = report_of( parts, floor_unit="pairs" ), report_of( parts, floor_unit="cards" )
     assert ( pairs[ "floor_unit" ], cards[ "floor_unit" ] ) == ( "pairs", "cards" )
-    assert pairs[ "passes" ] is True and pairs[ "card_types" ] == { "open_ended_batch": "validated" } and pairs[ "unscored_strata" ] == []
-    assert cards[ "passes" ] is False and cards[ "card_types" ] == { "open_ended_batch": "judge not validated" }
+    assert pairs[ "passes" ] is True and pairs[ "pooled_passes" ] is True and pairs[ "card_types" ] == { "open_ended_batch": "validated" } and pairs[ "unscored_strata" ] == []
+    assert cards[ "passes" ] is False and cards[ "pooled_passes" ] is False and cards[ "card_types" ] == { "open_ended_batch": "judge not validated" }
     assert cards[ "unscored_strata" ] == [ "open_ended_batch/correct", "open_ended_batch/error" ]
     for report in ( pairs, cards ):
         block = report[ "types" ][ "open_ended_batch" ]
@@ -375,3 +376,37 @@ def test_the_floor_counts_pairs_or_distinct_cards_as_the_caller_says():
 def test_an_unknown_floor_unit_is_refused():
     with pytest.raises( ValueError, match="floor unit must be one of" ):
         report_of( planted(), floor_unit="rows" )
+
+
+def test_a_type_weights_each_rate_over_its_own_class():
+    block = report_of( typed( "open_ended", 29, 1, 28, 2 ) )[ "types" ][ "open_ended" ]
+    assert block[ "sensitivity" ][ "weighted_rate" ] == pytest.approx( 29 / 30 )
+    assert block[ "specificity" ][ "weighted_rate" ] == pytest.approx( 28 / 30 )
+
+
+def test_one_pair_with_inclusion_one_does_not_make_a_census_or_earn_the_batch_note():
+    parts = typed( "open_ended_batch", 30, 0, 30, 0 )
+    parts[ 0 ][ 0 ][ "inclusion" ] = 1.0
+    block = report_of( parts )[ "types" ][ "open_ended_batch" ]
+    assert block[ "design" ] == "sample" and "note" not in block
+
+
+def test_the_unresolved_bounds_read_the_floor_in_the_named_unit():
+    parts = typed( "open_ended", 38, 0, 37, 0, cards=25 )
+    parts[ 2 ][ 0 ][ "material_error" ] = None
+    for unit, expected in ( ( "pairs", True ), ( "cards", False ) ):
+        bounds = report_of( parts, floor_unit=unit )[ "unresolved_bounds" ][ "best" ]
+        assert bounds[ "pooled_passes" ] is expected
+        assert ( bounds[ "types" ][ "open_ended" ][ "verdict" ] == "validated" ) is expected
+
+
+def test_each_type_has_its_own_best_and_worst_case():
+    parts = joined( typed( "open_ended", 33, 0, 33, 0 ), typed( "multiple_choice", 33, 0, 33, 0, start=100 ) )
+    for i in range( 4 ): parts[ 2 ][ i ][ "material_error" ] = None       # four open-ended errors still disputed
+    report = report_of( parts )
+    best, worst = report[ "unresolved_bounds" ][ "best" ][ "types" ], report[ "unresolved_bounds" ][ "worst" ][ "types" ]
+    assert report[ "card_types" ] == { "multiple_choice": "validated", "open_ended": "judge not validated" }     # 29 errors resolved
+    assert best[ "open_ended" ][ "verdict" ] == "validated" and best[ "open_ended" ][ "sensitivity" ][ "successes" ] == 33
+    assert worst[ "open_ended" ][ "verdict" ] == "judge not validated"
+    assert ( worst[ "open_ended" ][ "specificity" ][ "successes" ], worst[ "open_ended" ][ "specificity" ][ "trials" ] ) == ( 33, 37 )
+    assert best[ "multiple_choice" ] == worst[ "multiple_choice" ] and worst[ "multiple_choice" ][ "verdict" ] == "validated"

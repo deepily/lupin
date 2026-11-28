@@ -9,7 +9,8 @@ the unit the caller names, pairs or distinct cards. There is no default.
 
 Adoption is decided for each card type on its own pairs, and yes/no/neither for each stance the
 answer took. A type short of 30 in either class, or under either rate, reads "judge not
-validated". The pooled figures across types are secondary.
+validated". The pooled figures across types are secondary, and the report passes only when every
+type and stance listed is validated.
 
 A pair is material when the human labels say the forecast is wrong in a way that matters. The
 judge calls it material when it does not say both that every restriction is kept and that nothing
@@ -478,14 +479,16 @@ def build_report( sample, verdicts, labels, key, recorded, current, floor_unit )
         - an unresolved pair is left out of the pass line and counted; unresolved_bounds gives the line again with
           every unresolved pair counted as an error, as correct, as the opposite of the judge's call (worst) and
           as the judge's call (best). An unreadable reply counts against the judge in the worst case.
+          Each fill gives the pooled figures and pooled_passes, and under types each unit's two rates and verdict
         - strata are card type by true class; each gives the judge's agreement with the label and its interval
         - a stratum under MIN_PER_CLASS in floor_unit is named in unscored_strata and not scored
         - types is type_blocks' answer, and card_types gives each of its verdicts: adoption is read there
         - patterns gives the same agreement by how the two texts differ, over every resolved pair
         - sensitivity and specificity pool the scored strata; each carries its Clopper-Pearson interval and an
           inverse-inclusion weighted rate
-        - passes is True only when both classes have a scored stratum and both pooled rates are at least
+        - pooled_passes is True only when both classes have a scored stratum and both pooled rates are at least
           PASS_FLOOR; being pooled across types, it is a secondary figure and adopts nothing
+        - passes is True only when every verdict in card_types is "validated"
         - judge_against_human covers the scored pairs; human_against_human covers each pair of readers on every
           sampled pair both labelled
         - self_reference is self_reference's rows over the sample and every resolved pair
@@ -522,8 +525,15 @@ def build_report( sample, verdicts, labels, key, recorded, current, floor_unit )
     fills    = ( ( "unresolved_as_error", lambda call: True ), ( "unresolved_as_correct", lambda call: False ),
                  ( "worst", lambda call: call is not True ), ( "best", lambda call: call is True ) )
     for name, fill in fills:
-        filled = pass_line( rows + [ dict( row, human=fill( row[ "judge" ] ) ) for row in open_rows ], planned, floor_unit )
-        bounds[ name ] = { field: filled[ field ] for field in ( "sensitivity", "specificity", "passes" ) }
+        settled = rows + [ dict( row, human=fill( row[ "judge" ] ) ) for row in open_rows ]
+        filled  = pass_line( settled, planned, floor_unit )
+        bounds[ name ] = {
+            "sensitivity"   : filled[ "sensitivity" ],
+            "specificity"   : filled[ "specificity" ],
+            "pooled_passes" : filled[ "passes" ],
+            "types"         : { unit: { field: block[ field ] for field in ( "sensitivity", "specificity", "verdict" ) }
+                                for unit, block in type_blocks( sample, settled, floor_unit ).items() },
+        }
 
     settings = { json.dumps( row[ "request_settings" ], sort_keys=True ) for row in verdicts if row.get( "request_settings" ) is not None }
     sensitivity, specificity, passes = line[ "sensitivity" ], line[ "specificity" ], line[ "passes" ]
@@ -550,7 +560,8 @@ def build_report( sample, verdicts, labels, key, recorded, current, floor_unit )
         "human_against_human" : reader_agreement( [ pair[ "pair_id" ] for pair in sample ], labelled ),
         "arm_bias"            : arm_bias( scored, key ),
         "self_reference"      : self_reference( sample, rows, key ),
-        "passes"              : passes,
+        "pooled_passes"       : passes,
+        "passes"              : all( block[ "verdict" ] == "validated" for block in types.values() ),
     }
 
 
@@ -560,8 +571,8 @@ def main( argv=None, make_judge=answer_judge.make_judge ):
 
     Ensures:
         - run records the identity, judges what is missing, and returns 0
-        - report writes the report file with the sha256 of each input, prints it, and returns 0 on a pass
-          and EXIT_FAILED on a miss
+        - report writes the report file with the sha256 of each input, prints it, and returns 0 only when every
+          type and stance is validated, else EXIT_FAILED
         - a hash mismatch or a missing row returns EXIT_REFUSED and writes no report
     """
     parser = argparse.ArgumentParser( description="Validate the answer judge." )
