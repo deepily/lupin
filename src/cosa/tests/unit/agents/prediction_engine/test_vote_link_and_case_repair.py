@@ -157,6 +157,15 @@ def test_with_no_forecast_to_judge_the_clients_fields_stand( engine, cases, noti
     assert _stored( cases ) == [ ( "no", "client-category", "client_type" ) ]
 
 
+@pytest.mark.parametrize( "judged", [ False, True ] )
+def test_a_vote_stays_out_of_the_next_forecast( engine, cases, judged ):
+    engine.hint_vote_judged_from_ledger_enabled = judged
+    _ask( engine )
+    engine.record_hint_vote( _NID, "Deploy?", "yes", "permission", "yes_no", "up" )
+    assert [ ( row[ "answer_source" ], row[ "owner_user_id" ] ) for row in cases.rows ] == [ ( "hint_vote", None ) ]
+    assert _forecast( engine ).similar_case_count == 0
+
+
 # ---- the switches ------------------------------------------------------------------------
 
 def test_both_switches_are_off_by_default( engine ):
