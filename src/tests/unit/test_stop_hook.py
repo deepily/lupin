@@ -240,7 +240,8 @@ class TestVoiceDrain:
     @patch( "lupin_cli.claude_code.hooks.stop.get_claude_session_id", return_value="fallback1" )
     @patch( "lupin_cli.claude_code.hooks.stop.log_payload" )
     @patch( "lupin_cli.claude_code.hooks.stop.read_hook_input" )
-    def test_session_id_fallback( self, mock_read, mock_log, mock_session,
+    @patch( "lupin_cli.claude_code.hooks.stop.notify_user_async" )
+    def test_session_id_fallback( self, mock_notify, mock_read, mock_log, mock_session,
                                    mock_drain, mock_emit, mock_reset, mock_ask, mock_resolve ):
         """When payload has no session_id, falls back to session bridge."""
         mock_read.return_value = { "stop_hook_active": False }

@@ -38,6 +38,21 @@ from cosa.agents.swe_team.state_files import ProgressLog
 from cosa.agents.swe_team.orchestrator import SweTeamOrchestrator, MAX_VERIFICATION_ITERATIONS
 
 
+
+@pytest.fixture
+def fake_proxy_server():
+    """
+    Fake the two proxy calls a pending decision makes, so nothing reaches a live server.
+
+    Ensures:
+        - requests.get answers a batch id and requests.post records the broadcast
+        - at teardown, requires that the broadcast was posted
+    """
+    with patch( "requests.get" ) as get, patch( "requests.post" ) as post:
+        get.return_value.json.return_value = { "batch_id": "pr-deadbeef-1" }
+        yield post
+    assert post.call_args.args[ 0 ].endswith( "/api/ws/emit" )
+
 # =============================================================================
 # Fixtures
 # =============================================================================
@@ -504,7 +519,7 @@ class TestGatedConfirmation:
         # Trust feedback should be recorded
         mock_proxy.trust_tracker.record_decision.assert_called_once()
 
-    def test_proxy_suggest_appends_to_abstract( self ):
+    def test_proxy_suggest_appends_to_abstract( self, fake_proxy_server ):
         """When proxy returns action='suggest', suggestion appended to abstract."""
         config = SweTeamConfig( trust_mode="disabled" )
         orch = SweTeamOrchestrator(
@@ -930,7 +945,7 @@ class TestTrustFeedbackLoop:
         team_io.ask_confirmation_answer.assert_not_called()
         mock_proxy.trust_tracker.record_decision.assert_not_called()
 
-    def test_suggest_mode_records_agreement( self ):
+    def test_suggest_mode_records_agreement( self, fake_proxy_server ):
         """Suggest: proxy suggests approve, user follows → record success=True."""
         orch, mock_proxy = self._make_orch_with_mock_proxy(
             trust_mode="suggest", proxy_action="suggest", proxy_value="approved", proxy_category="general"
@@ -947,7 +962,7 @@ class TestTrustFeedbackLoop:
         assert result is True
         mock_proxy.trust_tracker.record_decision.assert_called_once_with( "general", success=True )
 
-    def test_suggest_mode_records_disagreement( self ):
+    def test_suggest_mode_records_disagreement( self, fake_proxy_server ):
         """Suggest: proxy suggests approve, user overrides → record success=False."""
         orch, mock_proxy = self._make_orch_with_mock_proxy(
             trust_mode="suggest", proxy_action="suggest", proxy_value="approved", proxy_category="architecture"
@@ -1444,7 +1459,8 @@ class TestBatchIdCallCarriesACredential:
 
         with patch.object( orch_mod, "_service_api_key_headers",
                            return_value={ "X-API-Key": "ck_live_" + "A" * 64 } ), \
-             patch( "requests.get" ) as mock_get:
+             patch( "requests.get" ) as mock_get, \
+             patch( "requests.post" ) as mock_post:
             mock_get.return_value.json.return_value = { "batch_id": "pr-deadbeef-1" }
             orch = SweTeamOrchestrator( task_description="t", config=SweTeamConfig( trust_mode="disabled" ) )
             orch._proxy_pending_count = 1
@@ -1452,6 +1468,7 @@ class TestBatchIdCallCarriesACredential:
                 asyncio.run( self._emit( orch ) )
 
         assert mock_get.call_args.kwargs[ "headers" ] == { "X-API-Key": "ck_live_" + "A" * 64 }
+        assert mock_post.call_args.args[ 0 ].endswith( "/api/ws/emit" )
 
     def test_an_unloadable_key_degrades_rather_than_raising( self ):
         """

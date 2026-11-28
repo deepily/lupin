@@ -155,7 +155,8 @@ class TestTfeExecuteVoiceRouting:
         # Patch the orchestrator class so we can assert on the state when it's called
         with patch( "cosa.agents.test_fix_expediter.orchestrator.TFEOrchestrator" ) as MockOrch, \
              patch( "cosa.agents.test_fix_expediter.snapshot_loader.load_from_path" ) as mock_load, \
-             patch( "cosa.agents.test_fix_expediter.config.TestFixExpediterConfig" ) as MockCfg:
+             patch( "cosa.agents.test_fix_expediter.config.TestFixExpediterConfig" ) as MockCfg, \
+             patch( "cosa.agents.test_fix_expediter.voice_io.notify", new_callable=AsyncMock ):
             mock_load.return_value = MagicMock( user_email="forensics@test.com" )
             MockCfg.from_config.return_value = MagicMock()
             MockCfg.return_value = MagicMock()
