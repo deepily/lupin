@@ -75,6 +75,11 @@ if _src_path not in sys.path:
 
 from cosa.rest.db.auto_migrate import build_alembic_config
 
+import tests.helpers.template_database as td
+
+# A real server, on a throwaway or test database only (cosa/utils/unit_db_guard.py).
+pytestmark = pytest.mark.allows_real_database
+
 
 _REVISION      = "8beada291153"
 _DOWN_REVISION = "9a1c4f27bd30"
@@ -479,10 +484,9 @@ def test_the_predicates_REJECT_what_they_should( predicate_probe, label, state, 
 @pytest.fixture
 def postgres_probe():
     """A rolled-back temp table on the real Postgres, or a loud skip."""
-    from cosa.rest.db.auto_migrate import resolve_database_url
-
+    # the maintenance database: a TEMP table needs no Lupin database, and a unit test may not open the development one
     try:
-        engine     = create_engine( resolve_database_url(), connect_args={ "connect_timeout": 5 } )
+        engine     = create_engine( td.clone_server_url(), connect_args={ "connect_timeout": 5 } )
         connection = engine.connect()
     except Exception as error:                      # pragma: no cover - environment-dependent
         pytest.skip(

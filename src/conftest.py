@@ -150,6 +150,10 @@ from cosa.utils.unit_network_guard import (
 # file does not wrap the guard around itself.
 _arm_network_guard()
 
+# The same shape for the database: a unit-tier test cannot open a real connection (bug 3b455d0e).
+from cosa.utils import unit_db_guard as _unit_db_guard
+_unit_db_guard.arm()
+
 
 # ══════════════════════════════════════════════════════════════════════════════
 # GUARD: a re-import-hostile package was UNLOADED and LOADED AGAIN (row e1da2b5f)
@@ -324,6 +328,12 @@ def pytest_runtest_setup( item ):
     """Name the test the guard will blame, and honour its opt-out marker (row 7c84b8b8)."""
     _set_current_test( item.nodeid,
                        item.get_closest_marker( "allows_outbound_network" ) is not None )
+    _unit_db_guard.set_context( item.path, item.nodeid, item.get_closest_marker( "allows_real_database" ) is not None )
+
+
+def pytest_collectstart( collector ):
+    """Put a module's import under the database guard too, with no marker."""
+    _unit_db_guard.set_context( collector.path, collector.nodeid, False )
 
 
 # ONE IMPLEMENTATION, EVERY CALLER. These used to be defined here, which meant the

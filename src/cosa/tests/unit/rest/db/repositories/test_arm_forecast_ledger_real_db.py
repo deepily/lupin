@@ -26,6 +26,9 @@ from cosa.rest.db.auto_migrate import build_alembic_config
 from cosa.rest.db.repositories.arm_forecast_repository import displayed_arm_hook, notifications_missing_displayed_sibling
 from cosa.rest.postgres_models import Notification, PredictionArmForecast, PredictionLog, User
 
+# A real server, on a throwaway or test database only (cosa/utils/unit_db_guard.py).
+pytestmark = pytest.mark.allows_real_database
+
 _THROWAWAY_DB = f"arm_forecast_ledger_{os.getpid()}"
 ASK           = { "message": "Should it proceed?", "response_type": "yes_no", "sender_id": "claude.code@lupin.deepily.ai#arm" }
 GO_LIVE       = datetime( 2020, 1, 1, tzinfo=timezone.utc )

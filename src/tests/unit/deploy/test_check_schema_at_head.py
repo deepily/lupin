@@ -226,6 +226,7 @@ def test_the_healthy_read_connects_as_the_test_role_not_the_host_role( monkeypat
     assert "lupin_db_test" in seen[ 0 ]
 
 
+@pytest.mark.allows_real_database
 def test_a_healthy_read_returns_a_pair_and_no_reason( monkeypatch ):
     """
     CONTROL for the three failure tests above. Each of them asserts that a reason is

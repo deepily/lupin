@@ -14,6 +14,8 @@ import unittest
 import uuid
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 # check_schema_parity lives under src/scripts (not a package) — import by path.
 _SCRIPTS_DIR = os.path.join(
     os.path.dirname( os.path.dirname( os.path.dirname( os.path.dirname( os.path.dirname( __file__ ) ) ) ) ),
@@ -327,6 +329,7 @@ def disposable_admin_url():
 
 # The skip is decided by the ENVIRONMENT, not by probing a server. It names the
 # variable so the skip is actionable rather than a silent hole in the suite.
+@pytest.mark.allows_real_database
 @unittest.skipUnless(
     disposable_admin_url(),
     f"SKIPPED (not a pass): set {DISPOSABLE_PG_ENV} to a DISPOSABLE Postgres admin URL "

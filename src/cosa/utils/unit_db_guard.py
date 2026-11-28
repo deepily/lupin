@@ -1,0 +1,173 @@
+"""
+Refuse a real database connection, or a database command, from a unit-tier test.
+
+A unit test that forgets its fake reaches the real session factory.
+On a developer host that factory points at the development database, with real credentials.
+One such test rewrote 215 rows. The outbound network guard cannot stop it.
+The server is on loopback, and the driver connects through a C library that no Python socket patch sees.
+
+The tier is told by the path of the test or module in flight, so a bare pytest run is covered with no environment variable.
+A test that needs a real server marks itself allows_real_database, and even then the development and production
+databases are refused. The state lives here, in one importable module, because src/conftest.py is loaded twice.
+
+It does not reach a child process, a command hidden inside a shell string, or a write made through a running server.
+"""
+import contextlib
+import functools
+import os
+import re
+import subprocess
+
+import psycopg2
+import psycopg2.extensions
+
+PROTECTED         = ( "lupin_db_dev", "lupin_db_prod" )
+DATABASE_PROGRAMS = ( "psql", "pg_dump", "pg_restore", "dropdb", "createdb" )
+COSA_TESTS        = re.compile( r"/src/cosa/(?:[^/]+/)*tests/" )
+ADVICE            = "Inject a fake session, or mark a test that truly needs a server with @pytest.mark.allows_real_database."
+
+state   = { "unit": False, "marked": False, "test": "<before collection>", "allowed": 0 }
+refused = []                       # ( test id, database name or command )
+armed   = False
+
+
+class RealDatabaseRefused( psycopg2.OperationalError ):
+    """
+    A refused connection.
+
+    It is the driver's own "cannot connect" error, so code that survives an unreachable server survives this too.
+    """
+
+
+class RealDatabaseCommandRefused( OSError ):
+    """A refused database command, raised where the program would have started."""
+
+
+def is_unit_path( path ):
+    """
+    Say whether a test file or directory belongs to a unit tier.
+
+    Requires:
+        - path is an absolute path, as a string or a path object
+
+    Ensures:
+        - True under src/tests/unit, under any tests directory of src/cosa, and for the one parity-oracle file the unit runner adds
+        - False for the integration, smoke and end-to-end tiers and for source files
+    """
+    text = str( path ).replace( os.sep, "/" ).rstrip( "/" ) + "/"
+    return "/src/tests/unit/" in text or COSA_TESTS.search( text ) is not None or text.endswith( "/src/tests/parity_oracle/test_tier0.py/" )
+
+
+def set_context( path, node_id, marked ):
+    """
+    Record what is in flight.
+
+    Ensures:
+        - mutates the module's own state, so every holder of it sees the change
+    """
+    state.update( unit=is_unit_path( path ), test=node_id, marked=marked )
+
+
+@contextlib.contextmanager
+def allowing():
+    """
+    Opt in for one block, for a fixture that outlives the test that first asked for it.
+
+    Ensures:
+        - connections to databases that are not protected are allowed inside the block, and the opt-in ends with it
+    """
+    state[ "allowed" ] += 1
+    try:
+        yield
+    finally:
+        state[ "allowed" ] -= 1
+
+
+def database_of( dsn, kwargs ):
+    """
+    Name the database a connect call asks for.
+
+    Requires:
+        - dsn is None, a key=value string or a URL; kwargs are the call's keyword arguments
+
+    Ensures:
+        - a keyword wins over the dsn, as the driver has it; PGDATABASE is the fallback
+        - returns None when nothing names a database, and for a dsn that does not parse
+    """
+    try:
+        parts = psycopg2.extensions.parse_dsn( dsn ) if dsn else {}
+    except psycopg2.ProgrammingError:
+        parts = {}
+    parts.update( kwargs )
+    return parts.get( "dbname" ) or parts.get( "database" ) or os.environ.get( "PGDATABASE" )
+
+
+def guarded_connect( real ):
+    """
+    Wrap the driver's connect.
+
+    Ensures:
+        - outside a unit tier and outside an opted-in block, calls the driver unchanged
+        - an opted-in caller reaches a named database that is not protected
+        - every other call is recorded and raises RealDatabaseRefused before the driver is reached
+    """
+    @functools.wraps( real )
+    def connect( dsn=None, connection_factory=None, cursor_factory=None, **kwargs ):
+        if state[ "unit" ] or state[ "allowed" ]:
+            database = database_of( dsn, kwargs )
+            opted    = state[ "marked" ] or state[ "allowed" ]
+            if not opted or database is None or database in PROTECTED:
+                refused.append( ( state[ "test" ], database ) )
+                raise RealDatabaseRefused( f"REAL DATABASE REFUSED in a unit test: database {database!r}, test {state[ 'test' ]}. {ADVICE}" )
+        return real( dsn, connection_factory, cursor_factory, **kwargs )
+    return connect
+
+
+def is_database_command( args ):
+    """
+    Say whether a command starts a database program.
+
+    Requires:
+        - args is a command line string or a sequence of arguments
+
+    Ensures:
+        - True when the program is one of the database programs, or docker running one of them through exec
+        - a program name that is only an argument, as in a search for it, is not a match
+    """
+    tokens = args.split() if isinstance( args, str ) else [ str( a ) for a in args ]
+    if not tokens: return False
+    names = [ os.path.basename( token ) for token in tokens ]
+    return names[ 0 ] in DATABASE_PROGRAMS or ( names[ 0 ] == "docker" and "exec" in names and any( n in DATABASE_PROGRAMS for n in names ) )
+
+
+def guarded_popen( real ):
+    """
+    Wrap the process constructor.
+
+    Ensures:
+        - in a unit tier a database command is recorded and raises RealDatabaseCommandRefused, marked or not
+        - every other command starts unchanged
+    """
+    @functools.wraps( real )
+    def start( self, args, *rest, **kwargs ):
+        if state[ "unit" ] and is_database_command( args ):
+            refused.append( ( state[ "test" ], str( args ) ) )
+            raise RealDatabaseCommandRefused( f"REAL DATABASE COMMAND REFUSED in a unit test: {args}, test {state[ 'test' ]}. {ADVICE}" )
+        real( self, args, *rest, **kwargs )
+    return start
+
+
+def arm():
+    """
+    Install both wrappers, at most once per process.
+
+    Ensures:
+        - returns True when this call armed the guard, False when it was already armed
+        - the wrappers act only while a unit-tier test or module is in flight
+    """
+    global armed
+    if armed: return False
+    psycopg2.connect          = guarded_connect( psycopg2.connect )
+    subprocess.Popen.__init__ = guarded_popen( subprocess.Popen.__init__ )
+    armed = True
+    return True

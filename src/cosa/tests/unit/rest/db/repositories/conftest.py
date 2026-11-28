@@ -28,6 +28,13 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 import tests.helpers.template_database as td
+from cosa.utils import unit_db_guard
+
+
+def pytest_collection_modifyitems( config, items ):
+    """Opt in every test that asks for the throwaway database."""
+    for item in items:
+        if "pg_engine" in item.fixturenames: item.add_marker( pytest.mark.allows_real_database )
 
 
 def _server_url() -> str:
@@ -101,7 +108,8 @@ def pg_engine():
         yield engine
         engine.dispose()
     finally:
-        td.drop_database( server_url, _THROWAWAY_DB )
+        # the session may end under a test that never asked for a database
+        with unit_db_guard.allowing(): td.drop_database( server_url, _THROWAWAY_DB )
 
 
 @pytest.fixture()

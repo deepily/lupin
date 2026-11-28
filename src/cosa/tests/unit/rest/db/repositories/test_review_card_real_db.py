@@ -28,6 +28,9 @@ from cosa.rest.middleware.api_key_auth import authenticated_account_email, requi
 from cosa.rest.postgres_models import Notification, PredictionLog, PreferenceEvidence, PreferencePrinciple, User
 from tests.helpers.notifications_endpoint_harness import ConfigStub, Spy
 
+# A real server, on a throwaway or test database only (cosa/utils/unit_db_guard.py).
+pytestmark = pytest.mark.allows_real_database
+
 _THROWAWAY_DB = f"review_card_{os.getpid()}"
 VERSION       = "ext"
 

@@ -28,6 +28,11 @@ from sqlalchemy import create_engine, text
 
 from cosa.rest.db.auto_migrate import build_alembic_config
 
+import tests.helpers.template_database as td
+
+# A real server, on a throwaway or test database only (cosa/utils/unit_db_guard.py).
+pytestmark = pytest.mark.allows_real_database
+
 
 _REVISION      = "525a4ad4067a"
 _DOWN_REVISION = "8beada291153"
@@ -248,10 +253,9 @@ def test_downgrading_an_unmigrated_table_does_nothing():
 @pytest.fixture
 def postgres_probe():
     """A rolled-back TEMP table on the real Postgres, or a loud skip."""
-    from cosa.rest.db.auto_migrate import resolve_database_url
-
+    # the maintenance database: a TEMP table needs no Lupin database, and a unit test may not open the development one
     try:
-        engine     = create_engine( resolve_database_url(), connect_args={ "connect_timeout": 5 } )
+        engine     = create_engine( td.clone_server_url(), connect_args={ "connect_timeout": 5 } )
         connection = engine.connect()
     except Exception as error:                      # pragma: no cover - environment-dependent
         pytest.skip(
