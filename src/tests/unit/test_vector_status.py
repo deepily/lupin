@@ -10,11 +10,13 @@ import json
 import pathlib
 
 import pytest
+import requests
 
 from cosa.repo.symindex import vector_refresh as vr
 from cosa.repo.symindex import candidate_build as cb
 from cosa.repo.symindex import vector_status as vs
 from cosa.repo.symindex.candidates import freshness as fr
+from cosa.repo.symindex.candidates.errors import CandidateError
 
 import test_candidates_vector_build as tvb
 from test_vector_refresh import ConfigFor, answering_writer, symbol
@@ -264,11 +266,43 @@ def test_an_old_set_whose_engines_changed_files_a_row( built ):
     assert status[ "reasons" ] == [ "the set is 50.0 hours old, over 36.0, and the refresh does not call it fresh: engines: ENGINE_MISMATCH" ]
 
 
-def test_an_old_set_with_an_unreachable_server_is_stale_and_says_it_could_not_ask( built ):
-    class Down:
-        def info( self ): raise RuntimeError( "status 503" )
-    status = run_old( built, Down(), FakeLibrarian() )
-    assert status[ "stale" ] is True and status[ "reasons" ][ 0 ].endswith( "the refresh could not be asked: RuntimeError: status 503" )
+class Answers:
+    """A client whose info read raises the given error, or returns the given body."""
+
+    def __init__( self, body=None, error=None ):
+        self.body  = body
+        self.error = error
+
+    def info( self ):
+        if self.error is not None: raise self.error
+        return self.body
+
+
+@pytest.mark.parametrize( "error, said", [
+    ( RuntimeError( "status 503" ), "RuntimeError: status 503" ),
+    ( requests.exceptions.ConnectionError( "refused" ), "ConnectionError: refused" ),
+    ( ValueError( "not json" ), "ValueError: not json" ),
+] )
+def test_an_old_set_with_an_unreachable_server_is_stale_and_says_it_could_not_ask( built, error, said ):
+    lib    = FakeLibrarian()
+    status = run_old( built, Answers( error=error ), lib )
+    assert status[ "stale" ] is True and len( lib.rows ) == 1
+    assert status[ "reasons" ][ 0 ].endswith( f"the refresh could not be asked: {said}" )
+
+
+@pytest.mark.parametrize( "body, said", [
+    ( {}, "KeyError: 'engines'" ),
+    ( { "engines": { "code": {}, "prose": {} } }, "KeyError: 'revision'" ),
+    ( { "engines": None }, "TypeError: 'NoneType' object is not subscriptable" ),
+] )
+def test_an_old_set_with_an_info_reply_of_the_wrong_shape_is_stale_and_does_not_raise( built, body, said ):
+    status = run_old( built, Answers( body=body ), FakeLibrarian() )
+    assert status[ "stale" ] is True and status[ "reasons" ][ 0 ].endswith( f"the refresh could not be asked: {said}" )
+
+
+def test_an_old_set_whose_info_read_raises_a_candidate_error_names_its_code( built ):
+    status = run_old( built, Answers( error=CandidateError( "ENGINE_NOT_LOADED", "cold" ) ), FakeLibrarian() )
+    assert status[ "reasons" ][ 0 ].endswith( "the refresh does not call it fresh: engines: ENGINE_NOT_LOADED" )
 
 
 def test_an_old_set_with_no_published_index_is_stale( built, monkeypatch ):

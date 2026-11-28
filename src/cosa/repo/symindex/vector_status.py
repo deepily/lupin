@@ -23,7 +23,6 @@ from cosa.repo.symindex import build as sx_build
 from cosa.repo.symindex import librarian_tick as lt
 from cosa.repo.symindex import vector_refresh as vr
 from cosa.repo.symindex.candidates import freshness as fr
-from cosa.repo.symindex.candidates.errors import CandidateError
 from cosa.repo.symindex.candidates import purpose_lines as pl
 from cosa.repo.symindex.candidates import storage_paths as sp
 from cosa.repo.symindex.candidates import vector_build as vb
@@ -91,7 +90,7 @@ def compute( root, now, stale_hours=DEFAULT_STALE_HOURS, config=None, environ=No
         - builds nothing: an index that is not published leaves its fields None and never counts against the set
         - stale is True when the set has no build info or its time cannot be read
         - stale is True when it is older than stale_hours and vector_refresh.check_fresh does not call it fresh, so an unchanged set stays fresh at any age
-        - an old set is stale, with the reason, when no index is published or the refresh cannot be asked; neither raises
+        - an old set is stale, with the reason, when no index is published or the refresh cannot be asked, which includes an info reply of the wrong shape; neither raises
         - stale is True when the index changed since it was built and the daily job is not due
         - the refresh is asked, and client.info() read, only for a set older than stale_hours; client is None for the live embeddings endpoint
         - a set with no build info is stale, never fresh, as read_build_info says
@@ -122,7 +121,7 @@ def compute( root, now, stale_hours=DEFAULT_STALE_HOURS, config=None, environ=No
             try:
                 fresh, why = vr.check_fresh( live, sx_build.read_header( gen ), sx_build.read_searchable( gen ), sp.candidate_dir( "purpose", data, config, environ ) / "purpose.jsonl",
                                              client if client is not None else vb.EndpointClient(), screen )
-            except ( RuntimeError, ValueError, OSError, CandidateError ) as error:
+            except ( RuntimeError, ValueError, OSError, KeyError, TypeError ) as error:
                 why = f"the refresh could not be asked: {type( error ).__name__}: {error}"
         if not fresh: reasons.append( f"the set is {age} hours old, over {stale_hours}, and the refresh does not call it fresh: {why}" )
     if differs and not job_due: reasons.append( "the index changed since the set was built and the daily job has already run today" )
