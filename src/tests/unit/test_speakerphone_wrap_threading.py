@@ -114,6 +114,12 @@ class TestUserPromptSubmitThreading:
     tests mock the heavy collaborators and verify the threading contract.
     """
 
+    @pytest.fixture( autouse=True )
+    def _no_live_inbox( self, monkeypatch ):
+        """Ensures: the hook's inbox catch-up reads a fake, never the live server."""
+        from lupin_cli.claude_code.hooks.lib import dm_inbox_reconcile
+        monkeypatch.setattr( dm_inbox_reconcile, "_fetch_inbox", lambda *a, **k: ( False, [ ], False ) )
+
     def _run_main_with_payload( self, payload_dict, mocks ):
         """Helper: invoke main() with a stdin payload and a stdout capture."""
         # Patch read_hook_input to return our payload directly (avoids stdin)

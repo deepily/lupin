@@ -74,6 +74,8 @@ def _run_session_start( monkeypatch, seam, persona_name="Tiffany" ):
                                    "transcript_path": "/x" } )
     monkeypatch.setattr( module, "emit_json", lambda *a, **k: None )
     monkeypatch.setattr( module, "send_tts",  lambda *a, **k: None )
+    # The banner's reachability probe would ask the live server for /docs.
+    monkeypatch.setattr( module, "_check_cosa_voice_status", lambda: "" )
 
     class _FakeProc:
         # The PID is NOT the liveness signal — poll() is; the pid exists only so

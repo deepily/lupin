@@ -47,6 +47,8 @@ def _drive( monkeypatch, tmp_path, *, persona, chain, role, voice_word, chorus, 
                                    "cwd": "/tmp", "transcript_path": "/x" } )
     monkeypatch.setattr( module, "emit_json", lambda *a, **k: None )
     monkeypatch.setattr( module, "send_tts", lambda *a, **k: None )
+    # The banner's reachability probe would ask the live server for /docs.
+    monkeypatch.setattr( module, "_check_cosa_voice_status", lambda: "" )
     monkeypatch.setattr( module, "_spawn_listener", lambda *a, **k: None )
     monkeypatch.setattr( module, "_allocate_voice_persona_via_http",
                          lambda *a, **k: ( { "name": persona }, None ) )

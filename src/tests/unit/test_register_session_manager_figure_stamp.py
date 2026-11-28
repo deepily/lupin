@@ -50,6 +50,8 @@ def _drive_stamp( monkeypatch, tmp_path, session_id, persona_name, chain, real_l
                                    "transcript_path": "/x" } )
     monkeypatch.setattr( module, "emit_json", lambda *a, **k: None )
     monkeypatch.setattr( module, "send_tts", lambda *a, **k: None )
+    # The banner's reachability probe would ask the live server for /docs.
+    monkeypatch.setattr( module, "_check_cosa_voice_status", lambda: "" )
     if real_listener:
         # Row 6325123c — run the REAL _spawn_listener so _record_listener_pid()
         # actually fires. That call writes the in-memory session_data dict
