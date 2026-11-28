@@ -9,17 +9,24 @@ deleted scans called). The tests that covered them were testing deleted code
 and were DELETED, not skipped.
 
 What remains is the Postgres path, which was already the only one running in
-every INI section: a ctor that builds the normalizer + embedding manager, and
+every INI section: a ctor that builds the normalizer + embedding provider, and
 five methods that open a short-lived get_db() session and delegate to
 CanonicalSynonymRepository — with normalization and embedding generation kept
 here in the memory layer.
 """
 
 import contextlib
+import socket
+import time
 import unittest
+from threading import Lock
 from unittest.mock import Mock, MagicMock, patch
 
+from cosa.memory import canonical_synonyms_table
 from cosa.memory.canonical_synonyms_table import CanonicalSynonymsTable
+from cosa.memory.postgres_solution_manager import PostgresSolutionManager
+from cosa.memory.embedding_manager import EmbeddingManager
+from cosa.memory.embedding_provider import EmbeddingProvider, EmbeddingProviderUnreachable
 
 
 def _make( debug=False, verbose=False ):
@@ -34,7 +41,7 @@ def _make( debug=False, verbose=False ):
     emb.generate_embedding.return_value = [ 0.1 ] * 768
     with patch( "cosa.memory.embedding_provider.ConfigurationManager", return_value=cfg ), \
          patch( "cosa.memory.canonical_synonyms_table.Normalizer", return_value=normalizer ), \
-         patch( "cosa.memory.canonical_synonyms_table.EmbeddingManager", return_value=emb ):
+         patch( "cosa.memory.canonical_synonyms_table.get_embedding_provider", return_value=emb ):
         table = CanonicalSynonymsTable( debug=debug, verbose=verbose )
     return table, normalizer, emb
 
@@ -60,7 +67,7 @@ class TestInit( unittest.TestCase ):
     def test_wires_dependencies( self ):
         table, normalizer, emb = _make( debug=True, verbose=True )
         self.assertIs( table._normalizer, normalizer )
-        self.assertIs( table._embedding_manager, emb )
+        self.assertIs( table._embedding_provider, emb )
         self.assertEqual( table._embedding_dim, 768 )
         self.assertTrue( table.debug )
         self.assertTrue( table.verbose )
@@ -133,6 +140,103 @@ class TestAddSynonym( unittest.TestCase ):
         with ctx, repo_ctx, patch( "cosa.memory.canonical_synonyms_table.du.print_stack_trace" ) as trace:
             self.assertFalse( table.add_synonym( "snap1", "q" ) )
         trace.assert_called_once()
+
+
+class TestTheSavePathAsksTheConfiguredProvider( unittest.TestCase ):
+    """
+    The INI key `embedding provider` chooses who embeds a synonym.
+
+    The table used to build the OpenAI client itself, so a "local" setting did not apply to it.
+    The provider and its routing are real here; only the two ends that would leave the process are replaced.
+    """
+
+    def test_a_local_setting_sends_all_three_texts_to_the_local_route_and_none_to_openai( self ):
+        cfg = Mock()
+        cfg.get.side_effect = lambda key, default=None, **kwargs: {
+            "embedding provider": "local", "embedding dimensions": "768",
+        }.get( key, default )
+        normalizer = Mock()
+        normalizer.normalize.side_effect = lambda q: q.lower()
+        local = Mock( return_value=[ 0.2 ] * 768 )
+        repo, ctx, repo_ctx = _patch_repo()
+        repo.find_exact_verbatim.return_value = None
+
+        with patch.object( EmbeddingProvider, "_instance", None ), \
+             patch.object( EmbeddingProvider, "_is_in_process_engine_owner", False ), \
+             patch.object( EmbeddingProvider, "_generate_embedding_via_http", local ), \
+             patch.object( EmbeddingManager, "__init__", return_value=None ), \
+             patch.object( EmbeddingManager, "generate_embedding", return_value=[ 0.9 ] * 768 ) as openai_call, \
+             patch( "cosa.memory.embedding_provider.ConfigurationManager", return_value=cfg ), \
+             patch( "cosa.memory.canonical_synonyms_table.Normalizer", return_value=normalizer ), \
+             ctx, repo_ctx:
+            self.assertTrue( CanonicalSynonymsTable().add_synonym( "snap1", "How Are You?" ) )
+
+        openai_call.assert_not_called()
+        self.assertEqual( [ call.args[ 0 ] for call in local.call_args_list ], [ "How Are You?", "how are you?", "how are you?" ] )
+        self.assertEqual( repo.add_synonym.call_args.kwargs[ "embedding_verbatim" ], [ 0.2 ] * 768 )
+
+
+class TestADeadEmbeddingServiceCannotHoldTheSaveLock( unittest.TestCase ):
+    """
+    The synonym update runs inside the solution manager's save lock, so its wait is bounded.
+
+    The save, the table, the provider and the HTTP client are real, against a socket on this host.
+    The configured policy here is far slower than the bound, as the shipped one is.
+    """
+
+    BOUND = 0.3
+
+    def _timed_save( self, url ):
+        """The synonym update holds the manager save lock, so its wait is bounded."""
+        cfg = Mock()
+        cfg.get.side_effect = lambda key, default=None, **kwargs: {
+            "embedding provider": "local", "embedding dimensions": "768",
+            "embedding http timeout seconds": "2", "embedding http retries": "2", "embedding http retry backoff seconds": "1",
+        }.get( key, default )
+        normalizer = Mock()
+        normalizer.normalize.side_effect = lambda q: q.lower()
+        repo, ctx, repo_ctx = _patch_repo()
+        repo.find_exact_verbatim.return_value = None
+
+        with patch.object( EmbeddingProvider, "_instance", None ), \
+             patch.object( EmbeddingProvider, "_is_in_process_engine_owner", False ), \
+             patch.object( EmbeddingProvider, "_resolve_http_target", return_value=( url, "not-a-key", "/embeddings" ) ), \
+             patch( "cosa.memory.embedding_provider.ConfigurationManager", return_value=cfg ), \
+             patch( "cosa.memory.canonical_synonyms_table.Normalizer", return_value=normalizer ), \
+             patch( "cosa.memory.canonical_synonyms_table.SYNONYM_EMBEDDING_TIMEOUT_SECONDS", self.BOUND, create=True ), \
+             patch( "cosa.rest.db.repositories.solution_snapshot_repository.SolutionSnapshotRepository" ), \
+             ctx, repo_ctx:
+            manager = PostgresSolutionManager.__new__( PostgresSolutionManager )
+            manager.debug, manager.verbose, manager._initialized = False, False, True
+            manager._save_lock          = Lock()
+            manager._canonical_synonyms = CanonicalSynonymsTable()
+            manager._snapshot_to_record = lambda snapshot: { "id_hash": "snap1" }
+            snapshot = Mock( question="how are you", last_question_asked="How Are You?", id_hash="snap1" )
+            started  = time.monotonic()
+            saved    = manager.save_snapshot( snapshot )
+            seconds  = time.monotonic() - started
+        return saved, seconds, repo.add_synonym.call_args.kwargs, manager
+
+    def _assert_bounded( self, url ):
+        saved, seconds, stored, manager = self._timed_save( url )
+        self.assertTrue( saved )
+        self.assertLess( seconds, self.BOUND + 1.0 )
+        self.assertFalse( manager._save_lock.locked() )
+        self.assertEqual( [ stored[ f"embedding_{k}" ] for k in ( "verbatim", "normalized", "gist" ) ], [ None, None, None ] )
+
+    def test_a_service_that_accepts_and_never_answers( self ):
+        with socket.socket() as server:
+            server.bind( ( "127.0.0.1", 0 ) )
+            server.listen( 16 )
+            self._assert_bounded( f"http://127.0.0.1:{server.getsockname()[ 1 ]}" )
+
+    def test_a_service_that_refuses_the_connection( self ):
+        with socket.socket() as unused:
+            unused.bind( ( "127.0.0.1", 0 ) )                 # bound but not listening, so a connect is refused
+            self._assert_bounded( f"http://127.0.0.1:{unused.getsockname()[ 1 ]}" )
+
+    def test_the_shipped_bound_is_a_few_seconds( self ):
+        self.assertTrue( 0 < canonical_synonyms_table.SYNONYM_EMBEDDING_TIMEOUT_SECONDS <= 5 )
 
 
 class TestDeleteBySnapshotId( unittest.TestCase ):
@@ -284,6 +388,25 @@ class TestAnEmbeddingTheApiCouldNotProduce( unittest.TestCase ):
         self.assertEqual( kw[ "embedding_verbatim" ], self.V_VERBATIM )
         self.assertIsNone( kw[ "embedding_normalized" ] )
         self.assertEqual( kw[ "embedding_gist" ], self.V_GIST )
+
+    def test_a_provider_that_raises_stores_null_for_that_text_only( self ):
+        """The local route raises where OpenAI returned an empty list; the row survives both."""
+        added, kw = self._kwargs_when_embeddings_return( self.V_VERBATIM, RuntimeError( "unreachable" ), self.V_GIST )
+        self.assertTrue( added )
+        self.assertEqual( kw[ "embedding_verbatim" ], self.V_VERBATIM )
+        self.assertIsNone( kw[ "embedding_normalized" ] )
+        self.assertEqual( kw[ "embedding_gist" ], self.V_GIST )
+
+    def test_an_unreachable_service_is_not_asked_for_the_other_texts( self ):
+        """One wait is enough; asking again would triple the time the save lock is held."""
+        table, _, emb = _make()
+        emb.generate_embedding.side_effect = EmbeddingProviderUnreachable( "down" )
+        repo, ctx, repo_ctx = _patch_repo()
+        repo.find_exact_verbatim.return_value = None
+        with ctx, repo_ctx:
+            self.assertTrue( table.add_synonym( "snap1", "How Are You?" ) )
+        self.assertEqual( emb.generate_embedding.call_count, 1 )
+        self.assertIsNone( repo.add_synonym.call_args.kwargs[ "embedding_gist" ] )
 
     def test_every_embedding_we_hand_the_repository_is_one_pgvector_can_store( self ):
         """

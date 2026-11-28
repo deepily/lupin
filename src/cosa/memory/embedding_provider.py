@@ -393,7 +393,7 @@ class EmbeddingProvider:
         backoff = float( self._config_mgr.get( "embedding http retry backoff seconds", default="2.0" ) )
         return ( max( 0, retries ), max( 0.0, backoff ) )
 
-    def _post_with_retry( self, url: str, payload: dict, api_key: str, timeout: float, label: str ):
+    def _post_with_retry( self, url: str, payload: dict, api_key: str, timeout: float, label: str, retries=None ):
         """
         POST to an embedding endpoint, retrying transport failures and 5xx/429.
 
@@ -407,6 +407,7 @@ class EmbeddingProvider:
             - api_key is a non-empty X-API-Key value
             - timeout is the per-ATTEMPT read timeout, not a total budget
             - label names the caller for the raised message
+            - retries, when given, replaces the configured retry count
 
         Ensures:
             - returns the requests.Response on the first attempt that is
@@ -422,7 +423,8 @@ class EmbeddingProvider:
 
         import requests
 
-        retries, backoff = self._http_retry_config()
+        configured, backoff = self._http_retry_config()
+        if retries is None: retries = configured
         attempts         = retries + 1
         last_failure     = None
 
@@ -453,7 +455,7 @@ class EmbeddingProvider:
             f"assuming the service is down (bug 574fd1dc)."
         )
 
-    def _generate_embedding_via_http( self, text: str, content_type: str, role=None, pin_fastapi=False ) -> List[float]:
+    def _generate_embedding_via_http( self, text: str, content_type: str, role=None, pin_fastapi=False, timeout_seconds=None ) -> List[float]:
         """
         Single-text embedding via HTTP fallback to /api/embeddings/generate.
 
@@ -469,6 +471,7 @@ class EmbeddingProvider:
               `LUPIN_MODEL_SERVER_API_KEY_NAME` names another) is readable
 
         Ensures:
+            - with timeout_seconds, makes one attempt with that timeout in place of the configured policy
             - Returns list[float] embedding vector on success
             - Raises RuntimeError with a clear message on any failure
               (no API key, connection refused, non-200, malformed response)
@@ -495,14 +498,16 @@ class EmbeddingProvider:
         url     = f"{base_url}{prefix}/generate"
         # Was a hardcoded `timeout = 10`, which 12 of 12 measured cold starts
         # (31.5-66.0s) defeated. Config-driven now; see bug 574fd1dc.
-        timeout = float( self._config_mgr.get( "embedding http timeout seconds", default="90" ) )
+        bounded = timeout_seconds is not None
+        timeout = timeout_seconds if bounded else float( self._config_mgr.get( "embedding http timeout seconds", default="90" ) )
 
         payload = { "text": text, "content_type": content_type }
         if role is not None: payload[ "role" ] = role
 
         response = self._post_with_retry(
             url, payload,
-            api_key, timeout, "EmbeddingProvider HTTP fallback"
+            api_key, timeout, "EmbeddingProvider HTTP fallback",
+            **( { "retries": 0 } if bounded else {} )
         )
 
         if response.status_code != 200:
@@ -686,7 +691,7 @@ class EmbeddingProvider:
             "libraries"    : libraries
         }
 
-    def generate_embedding( self, text, content_type="prose", normalize_for_cache=True, role=None, pin_fastapi=False ):
+    def generate_embedding( self, text, content_type="prose", normalize_for_cache=True, role=None, pin_fastapi=False, timeout_seconds=None ):
         """
         Embed one text with the configured provider, in-process or over HTTP.
 
@@ -704,6 +709,7 @@ class EmbeddingProvider:
             - Dimensions depend on provider (1536 for openai, 768 for local)
             - Records timing metrics for benchmarking
             - In non-owner contexts, no GPU model is loaded in this process
+            - timeout_seconds bounds the HTTP route to one attempt; the OpenAI and in-process routes ignore it
 
         Args:
             text: Input text to embed
@@ -734,7 +740,7 @@ class EmbeddingProvider:
             embedding = self._encode_local( [ text ], content_type, role )[ 0 ]
         else:
             # Non-owner: HTTP route. No GPU touch in this process.
-            embedding = self._generate_embedding_via_http( text, content_type, role=role, pin_fastapi=pin_fastapi )
+            embedding = self._generate_embedding_via_http( text, content_type, role=role, pin_fastapi=pin_fastapi, timeout_seconds=timeout_seconds )
 
         delta_ms = timer.get_delta_ms()
         self._record_metric( content_type, self._provider, delta_ms, len( embedding ) if embedding else 0 )

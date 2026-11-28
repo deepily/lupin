@@ -34,6 +34,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from cosa.memory.embedding_provider import EmbeddingProvider, embedding_dimensions, get_embedding_provider
+from cosa.memory.embedding_provider import EmbeddingProviderUnreachable
 
 _VEC = [ 0.1 ] * 768
 
@@ -228,6 +229,16 @@ class TestHttpFallbacks( unittest.TestCase ):
             with self.assertRaises( RuntimeError ):
                 self.provider._generate_embedding_via_http( "hi", "prose" )
 
+    def test_a_timeout_on_the_call_makes_one_attempt_with_it( self ):
+        """A caller's timeout replaces both the configured timeout and the configured retries."""
+        import requests
+        with patch.object( self.provider, "_resolve_http_target", return_value=( "http://h", "k", "/api/embeddings" ) ), \
+             patch( "requests.post", side_effect=requests.ConnectTimeout( "slow" ) ) as post:
+            with self.assertRaises( EmbeddingProviderUnreachable ):
+                self.provider.generate_embedding( "hi", timeout_seconds=0.5 )
+        self.assertEqual( post.call_count, 1 )
+        self.assertEqual( post.call_args.kwargs[ "timeout" ], 0.5 )
+
     def test_single_non_200_raises( self ):
         bad = Mock(); bad.status_code = 500; bad.text = "err"
         with patch.object( self.provider, "_resolve_http_target", return_value=( "http://h", "k", "/api/embeddings" ) ), \
@@ -344,14 +355,14 @@ class TestGenerateEmbeddingRouting( unittest.TestCase ):
         with patch.object( provider, "_generate_embedding_via_http", return_value=_VEC ) as mock_http:
             result = provider.generate_embedding( "hello", content_type="prose" )
         self.assertEqual( result, _VEC )
-        mock_http.assert_called_once_with( "hello", "prose", role=None, pin_fastapi=False )
+        mock_http.assert_called_once_with( "hello", "prose", role=None, pin_fastapi=False, timeout_seconds=None )
 
     def test_non_owner_passes_role_and_pin_to_http( self ):
         """A role and the FastAPI pin reach the HTTP call unchanged."""
         provider = _build_provider( provider_value="local", owner=False )
         with patch.object( provider, "_generate_embedding_via_http", return_value=_VEC ) as mock_http:
             provider.generate_embedding( "hello", content_type="code", role="query", pin_fastapi=True )
-        mock_http.assert_called_once_with( "hello", "code", role="query", pin_fastapi=True )
+        mock_http.assert_called_once_with( "hello", "code", role="query", pin_fastapi=True, timeout_seconds=None )
 
     def test_empty_embedding_records_zero_dims( self ):
         """An empty embedding result → metric records 0 dims (falsy-embedding arm)."""

@@ -14,15 +14,18 @@ normalization and embedding generation stay here in the memory layer.
 from typing import Optional, Dict, Any
 import cosa.utils.util as du
 from cosa.memory.normalizer import Normalizer
-from cosa.memory.embedding_manager import EmbeddingManager
-from cosa.memory.embedding_provider import init_embedding_table_config
+from cosa.memory.embedding_provider import EmbeddingProviderUnreachable, get_embedding_provider, init_embedding_table_config
+
+# add_synonym runs inside the solution manager's save lock, so it does not use the slow configured retry policy.
+# Nothing searches these vectors, so a NULL from a slow service costs nothing.
+SYNONYM_EMBEDDING_TIMEOUT_SECONDS = 3.0
 
 
 def _vector_or_none( embedding: Optional[list[float]] ) -> Optional[list[float]]:
     """
     Turn an empty embedding into None, the value the storage layer accepts.
 
-    `EmbeddingManager.generate_embedding` returns an empty list on API errors, and
+    The OpenAI provider returns an empty list on API errors, and
     pgvector raises `ValueError` on `[]`, losing the whole `INSERT`. Storing NULL is
     better than refusing the row, since lookups use the text columns.
 
@@ -35,7 +38,7 @@ def _vector_or_none( embedding: Optional[list[float]] ) -> Optional[list[float]]
         - never returns an empty list
 
     Args:
-        embedding: What the embedding manager returned
+        embedding: What the embedding provider returned
 
     Returns:
         The embedding, or None when there is nothing storable
@@ -63,7 +66,7 @@ class CanonicalSynonymsTable:
             - LUPIN_CONFIG_MGR_CLI_ARGS environment variable is set
 
         Ensures:
-            - Initializes text processors and embedding manager
+            - Initializes text processors and the configured embedding provider
             - Reads the standardized embedding dimension from configuration
             - Opens no connection of its own; storage sessions are per-call
 
@@ -73,7 +76,7 @@ class CanonicalSynonymsTable:
 
         # Initialize text processors
         self._normalizer = Normalizer()
-        self._embedding_manager = EmbeddingManager( debug=debug, verbose=verbose )
+        self._embedding_provider = get_embedding_provider( debug=debug, verbose=verbose )
 
         init_embedding_table_config( self, debug, verbose )
 
@@ -92,9 +95,11 @@ class CanonicalSynonymsTable:
 
         Ensures:
             - Generates normalized and gist versions
-            - Creates embeddings for all three levels (cache-first)
-            - An embedding the API could not produce is stored as NULL rather than
-              costing the whole row — see _vector_or_none
+            - Asks the configured embedding provider for all three levels
+            - An embedding the provider could not produce, empty or a RuntimeError, is
+              stored as NULL rather than costing the whole row
+            - Over HTTP each text gets one attempt of SYNONYM_EMBEDDING_TIMEOUT_SECONDS
+            - After an unreachable service the remaining texts are not tried
             - Adds row if not a duplicate
             - Returns True if added, False if duplicate or on error
 
@@ -119,9 +124,17 @@ class CanonicalSynonymsTable:
             question_normalized = self._normalizer.normalize( question_verbatim )
             question_gist       = question_normalized      # simplified — gist normalizer not wired yet
 
-            embedding_verbatim   = _vector_or_none( self._embedding_manager.generate_embedding( question_verbatim,   normalize_for_cache=False ) )
-            embedding_normalized = _vector_or_none( self._embedding_manager.generate_embedding( question_normalized, normalize_for_cache=False ) )
-            embedding_gist       = _vector_or_none( self._embedding_manager.generate_embedding( question_gist,       normalize_for_cache=False ) )
+            vectors = [ None, None, None ]
+            for i, text in enumerate( ( question_verbatim, question_normalized, question_gist ) ):
+                try:
+                    vectors[ i ] = _vector_or_none( self._embedding_provider.generate_embedding(
+                        text, content_type="prose", normalize_for_cache=False, timeout_seconds=SYNONYM_EMBEDDING_TIMEOUT_SECONDS ) )
+                except EmbeddingProviderUnreachable as e:
+                    print( f"add_synonym(): embedding service unreachable, storing NULL: {e}" )
+                    break
+                except RuntimeError as e:
+                    print( f"add_synonym(): no embedding, storing NULL: {e}" )
+            embedding_verbatim, embedding_normalized, embedding_gist = vectors
 
             synonym_id = f"{snapshot_id}_{du.get_current_datetime( format_str='%Y%m%d_%H%M%S_%f' )}"
             now        = du.get_timestamp_ms()

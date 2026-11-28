@@ -34,5 +34,5 @@ A spoken question is reduced three ways: the verbatim text, a normalized form, a
 - `get_gist` returns an empty string when the LLM reply cannot be parsed.
 - `GistNormalizer` returns an empty string for blank input.
 - `add_synonym` sets the gist to the normalized text. The code says the gist normalizer is not wired in yet.
-- `add_synonym` returns `False` for an existing verbatim question and on any error. An embedding the API could not produce is stored as NULL.
+- `add_synonym` returns `False` for an existing verbatim question and on any error. `add_synonym` embeds through the configured embedding provider with one short attempt per text, because it runs inside the save lock. An embedding it could not produce is stored as NULL.
 - The `Normalizer` is a singleton and loads the spaCy model named by `spacy model name`, default `en_core_web_sm`. It raises `RuntimeError` if that model is not installed.
