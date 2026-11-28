@@ -822,7 +822,8 @@ def _enqueue_extractor_sync( notification_id, submit_result ):
     recipient = uuid.UUID( str( submit_result[ "recipient_id" ] ) )
     with get_db() as session:
         owner = session.get( User, recipient )
-        if owner is None: raise LookupError( f"recipient {recipient} has no user row" )
+        if owner is None:
+            raise LookupError( f"recipient {recipient} has no user row" )
         email = owner.email
     return enqueue_after_answer( main_module.jobs_todo_queue, notification_id, str( recipient ), email, submit_result[ "response_options" ] )
 
