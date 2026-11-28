@@ -1976,6 +1976,18 @@ class TestSuiteJob( AgenticJobBase ):
                 parsed[ "collection_diagnosis" ] = None
                 if self.debug: print( f"[TestSuiteJob] collection diagnosis unavailable: {e!r}" )
 
+            # A run that stopped early can hold only passes, which the verdict would read as green. So count the abort as
+            # one error when nothing else is red. Pytest suites (those with a junit file) finish with 0 or 1; the others
+            # finish with 0. A tier that did not run, or a coverage miss, is already not a pass.
+            finished = ( 0, 1 ) if junit_xml_path is not None else ( 0, )
+            if ( exit_code not in finished
+                 and parsed[ "passed" ] + parsed[ "skipped" ] > 0
+                 and parsed[ "failed" ] + parsed[ "errors" ] == 0
+                 and parsed.get( "not_executed", 0 ) == 0
+                 and not parsed[ "coverage_threshold_failures" ] ):
+                parsed[ "errors" ] = 1
+                parsed[ "error" ]  = f"the run did not finish: exit {exit_code}"
+
             # Capture stdout tail when subprocess crashed with no test output
             total_found = parsed[ "passed" ] + parsed[ "failed" ] + parsed[ "skipped" ] + parsed[ "errors" ]
             if exit_code != 0 and total_found == 0:

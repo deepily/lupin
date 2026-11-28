@@ -1,0 +1,128 @@
+"""
+The test suite job reads a run that did not finish as red, whatever it counted.
+
+A collection error, an interrupted session and a killed process each end with an exit code other than
+0 or 1. The junit file can still hold only passes, and a verdict read from counts alone is then green.
+The runner is replaced by a fake process that writes a junit file and exits with a chosen code.
+"""
+
+from unittest.mock import MagicMock
+
+import pytest
+
+from cosa.agents.test_suite import job as job_mod
+from cosa.agents.test_suite.job import TestSuiteJob
+
+
+@pytest.fixture( autouse=True )
+def _artifacts_under_tmp( tmp_path, monkeypatch ):
+    """Keep the job's logs and junit file out of the real artifact folder."""
+    monkeypatch.setattr( TestSuiteJob, "_ARTIFACT_DIR", str( tmp_path ) )
+    monkeypatch.setattr( TestSuiteJob, "_log_symlink_path", classmethod( lambda cls, suite_type: str( tmp_path / f"{suite_type}-latest.log" ) ) )
+
+
+def _suite_result( tmp_path, monkeypatch, exit_code, passed=0, failed=0, errors=0, skipped=0 ):
+    """Run _run_suite for integration on a fake runner; return the parsed result and verdict."""
+    script = tmp_path / job_mod.SUITE_SCRIPTS[ "integration" ]
+    script.parent.mkdir( parents=True, exist_ok=True )
+    script.write_text( "#!/usr/bin/env bash\n" )
+
+    class NoOutput:
+        def readline( self ): return ""
+        def read( self ): return ""
+
+    class FakeProc:
+        def __init__( self ):
+            self.stdout     = NoOutput()
+            self.returncode = exit_code
+        def poll( self ): return exit_code
+        def wait( self, timeout=None ): return exit_code
+        def terminate( self ): pass
+        def kill( self ): pass
+
+    def fake_popen( cmd, **kwargs ):
+        path  = next( arg.split( "=", 1 )[ 1 ] for arg in cmd if arg.startswith( "--junit-xml=" ) )
+        total = passed + failed + errors + skipped
+        with open( path, "w" ) as handle:
+            handle.write( f'<testsuites><testsuite tests="{total}" failures="{failed}" errors="{errors}" skipped="{skipped}"></testsuite></testsuites>' )
+        return FakeProc()
+
+    monkeypatch.setattr( job_mod.subprocess, "Popen", fake_popen )
+    job    = TestSuiteJob( test_types=[ "integration" ], user_id="u", user_email="t@example.com", session_id="s" )
+    result = job._run_suite( "integration", str( tmp_path ) )
+    verdict = TestSuiteJob._classify_outcome(
+        result[ "passed" ], result[ "failed" ], result[ "errors" ], result[ "skipped" ],
+        collection_error=result[ "collection_diagnosis" ] is not None and result[ "failed" ] + result[ "errors" ] == 0 )
+    return result, verdict
+
+
+def test_a_collection_error_turns_the_gate_red( tmp_path, monkeypatch ):
+    result, verdict = _suite_result( tmp_path, monkeypatch, exit_code=2, errors=3 )
+    assert ( result[ "errors" ], verdict ) == ( 3, "FAILED" )
+
+
+@pytest.mark.parametrize( "exit_code", [ 2, 3, 4, 137, -9 ] )
+def test_a_session_that_aborts_after_some_passes_is_red( tmp_path, monkeypatch, exit_code ):
+    result, verdict = _suite_result( tmp_path, monkeypatch, exit_code=exit_code, passed=5 )
+    assert ( result[ "passed" ], result[ "errors" ], verdict ) == ( 5, 1, "FAILED" )
+    assert f"exit {exit_code}" in result[ "error" ]
+
+
+def test_a_session_that_aborts_after_only_skips_is_red( tmp_path, monkeypatch ):
+    result, verdict = _suite_result( tmp_path, monkeypatch, exit_code=2, skipped=2 )
+    assert ( result[ "errors" ], verdict ) == ( 1, "FAILED" )
+
+
+@pytest.mark.parametrize( "exit_code", [ 0, 1 ] )
+def test_a_finished_session_with_only_passes_stays_green( tmp_path, monkeypatch, exit_code ):
+    result, verdict = _suite_result( tmp_path, monkeypatch, exit_code=exit_code, passed=5 )
+    assert ( result[ "errors" ], verdict ) == ( 0, "PASSED" )
+
+
+def test_a_failing_session_keeps_its_own_counts( tmp_path, monkeypatch ):
+    result, verdict = _suite_result( tmp_path, monkeypatch, exit_code=2, passed=4, failed=1 )
+    assert ( result[ "failed" ], result[ "errors" ], verdict ) == ( 1, 0, "FAILED" )
+
+
+def test_a_run_with_no_counts_at_all_gains_no_error( tmp_path, monkeypatch ):
+    result, verdict = _suite_result( tmp_path, monkeypatch, exit_code=2 )
+    assert result[ "errors" ] == 0 and verdict != "PASSED"
+
+
+def _counted( tmp_path, monkeypatch, suite_type, exit_code, **counts ):
+    """Run one suite's _run_suite with its parsers answering `counts`; return result and verdict."""
+    script = tmp_path / job_mod.SUITE_SCRIPTS[ suite_type ]
+    script.parent.mkdir( parents=True, exist_ok=True )
+    script.write_text( "#!/usr/bin/env bash\n" )
+    answer = dict( { "passed": 0, "failed": 0, "errors": 0, "skipped": 0, "not_executed": 0, "failures": [] }, **counts )
+    junit  = suite_type in job_mod.SUITES_SUPPORTING_JUNIT_XML
+    empty  = dict( answer, passed=0, failed=0, errors=0, skipped=0, not_executed=0 )
+    monkeypatch.setattr( TestSuiteJob, "_parse_junit_xml", staticmethod( lambda path: dict( answer if junit else empty ) ) )
+    monkeypatch.setattr( TestSuiteJob, "_parse_non_pytest_stdout", staticmethod( lambda suite, stdout: dict( answer ) ) )
+    proc = MagicMock( returncode=exit_code )
+    proc.stdout.readline.return_value = ""
+    proc.stdout.read.return_value     = ""
+    proc.poll.return_value            = exit_code
+    proc.wait.return_value            = exit_code
+    monkeypatch.setattr( job_mod.subprocess, "Popen", lambda cmd, **kwargs: proc )
+    job    = TestSuiteJob( test_types=[ suite_type ], user_id="u", user_email="t@example.com", session_id="s" )
+    result = job._run_suite( suite_type, str( tmp_path ) )
+    return result, TestSuiteJob._classify_outcome(
+        result[ "passed" ], result[ "failed" ], result[ "errors" ], result[ "skipped" ], result.get( "not_executed", 0 ),
+        coverage_miss=bool( result.get( "coverage_threshold_failures" ) ) )
+
+
+@pytest.mark.parametrize( "suite_type", sorted( job_mod.SUITE_SCRIPTS ) )
+def test_an_aborted_run_reads_as_failed_in_every_suite( suite_type, tmp_path, monkeypatch ):
+    result, verdict = _counted( tmp_path, monkeypatch, suite_type, exit_code=2, passed=5 )
+    assert ( result[ "errors" ], verdict ) == ( 1, "FAILED" )
+
+
+def test_a_suite_with_no_junit_file_is_red_on_exit_1( tmp_path, monkeypatch ):
+    result, verdict = _counted( tmp_path, monkeypatch, "websocket", exit_code=1, passed=5 )
+    assert ( result[ "errors" ], verdict ) == ( 1, "FAILED" )
+
+
+def test_a_tier_that_did_not_run_keeps_its_own_verdict( tmp_path, monkeypatch ):
+    result, verdict = _counted( tmp_path, monkeypatch, "websocket", exit_code=2, passed=5, not_executed=1 )
+    assert ( result[ "errors" ], verdict ) == ( 0, "NOT EXECUTED" )
