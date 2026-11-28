@@ -1,8 +1,10 @@
 """
 The shared stand-in for the database in unit tests, so a test opens no connection.
 
-The session factory hands out a session that runs no query. A test names each repository method it needs,
-and that method answers from memory and records its call. Any other use of a session is refused.
+database.SessionLocal is replaced, so every get_db, however it was imported, yields a session that runs no query.
+A test names each repository method it needs; that method answers from memory and records its call.
+Any other use of a session, and a call the real method would not accept, is refused.
+A module that uses database.engine itself is not covered.
 Production code often swallows a failed read or write, so a refused use also fails the test at teardown.
 
 Use it from a test file:
@@ -15,7 +17,8 @@ Use it from a test file:
 
 fake_trust_store is the same thing with the two trust-rebuild reads already named.
 """
-import contextlib
+import inspect
+from pkgutil import resolve_name
 from types import SimpleNamespace
 
 DATABASE = "cosa.rest.db.database"
@@ -43,69 +46,82 @@ class FakeDatabase:
 
     def __init__( self, monkeypatch ):
         """
-        Start with nothing faked beyond the session itself.
+        Start with nothing faked.
 
         Ensures:
-            - calls, session_calls and other_uses start empty
+            - calls, session_calls, other_uses and bad_calls start empty
             - answers maps a category to metadata dicts, newest first, and trust_rows is a list; only fake_trust_store reads them
         """
-        self._monkeypatch                                   = monkeypatch
-        self.calls, self.session_calls, self.other_uses     = [], [], []
-        self.answers, self.trust_rows                       = {}, []
+        self._monkeypatch                               = monkeypatch
+        self.calls, self.session_calls                  = [], []
+        self.other_uses, self.bad_calls                 = [], []
+        self.answers, self.trust_rows                   = {}, []
 
-    @contextlib.contextmanager
-    def get_db( self ):
-        """Yield a session with no database behind it."""
-        yield _Session( self )
+    def session( self ):
+        """Return a session with no database behind it; it stands in for database.SessionLocal."""
+        return _Session( self )
 
     def fake( self, target, result=None, answer=None ):
         """
         Replace one repository method or function for this test.
 
         Requires:
-            - target is the dotted path of a method or function
-            - answer, when given, is a callable taking the replaced callable's arguments
+            - target is the dotted path of a function, or of a method, static method or class method
+            - answer, when given, is a callable taking the recorded arguments
 
         Ensures:
+            - the target keeps its kind: a static method stays static and a class method stays a class method
             - each call appends ( name, args, kwargs ) to calls, name being the last part of target
-            - a method's self is left out of args
+            - a method's self and a class method's cls are left out of args
             - returns answer's value when answer is given, else result
+
+        Raises:
+            - TypeError when a call does not fit the replaced signature; it is also recorded in bad_calls
         """
-        name      = target.rsplit( ".", 1 )[ 1 ]
-        is_method = target.rsplit( ".", 2 )[ 1 ][ :1 ].isupper()
+        owner_path, name = target.rsplit( ".", 1 )
+        owner            = resolve_name( owner_path )
+        raw              = inspect.getattr_static( owner, name )
+        kind             = type( raw ) if isinstance( raw, ( staticmethod, classmethod ) ) else None
+        original         = raw.__func__ if kind else raw
+        signature        = inspect.signature( original )
+        bound_first      = kind is classmethod or ( kind is None and inspect.isclass( owner ) )
 
         def replacement( *args, **kwargs ):
-            given = args[ 1: ] if is_method else args
+            try:
+                signature.bind( *args, **kwargs )
+            except TypeError as error:
+                self.bad_calls.append( f"{name}: {error}" )
+                raise
+            given = args[ 1: ] if bound_first else args
             self.calls.append( ( name, given, kwargs ) )
             return result if answer is None else answer( *given, **kwargs )
 
-        self._monkeypatch.setattr( target, replacement )
+        self._monkeypatch.setattr( owner, name, kind( replacement ) if kind else replacement )
 
     def called( self, name ):
         """Return ( args, kwargs ) of every recorded call of this name, in order."""
         return [ ( args, kwargs ) for called, args, kwargs in self.calls if called == name ]
 
 
-def fake_database( monkeypatch, importers=() ):
+def fake_database( monkeypatch ):
     """
     Replace the session factory for one test.
 
     Requires:
         - monkeypatch is the test's pytest monkeypatch
-        - importers names modules that bound get_db at import, such as a router
 
     Ensures:
-        - yields a FakeDatabase whose get_db stands in for cosa.rest.db.database.get_db and for each importer's get_db
+        - yields a FakeDatabase; every get_db yields its session, and the real get_db still commits, rolls back and closes it
 
     Raises:
-        - AssertionError at teardown when a session was used for anything but commit, flush, rollback or close,
+        - AssertionError at teardown when a session was used for anything else, or a faked callable was called wrongly,
           even where the code swallowed the refusal
     """
     store = FakeDatabase( monkeypatch )
-    for module in ( DATABASE, *importers ):
-        monkeypatch.setattr( f"{module}.get_db", store.get_db )
+    monkeypatch.setattr( f"{DATABASE}.SessionLocal", store.session )
     yield store
     assert not store.other_uses, f"the test used the database beyond what it faked: {store.other_uses}"
+    assert not store.bad_calls,  f"a faked callable was called in a way the real one refuses: {store.bad_calls}"
 
 
 def fake_trust_store( monkeypatch ):

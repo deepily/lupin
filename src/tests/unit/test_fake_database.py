@@ -20,10 +20,10 @@ def test_a_named_method_answers_and_records_its_call_without_self( monkeypatch )
     store   = next( running )
     store.fake( LOG, result="row" )
     with database.get_db() as session:
-        assert ProxyDecisionRepository( session ).log_decision( "n-1", domain="swe" ) == "row"
+        assert ProxyDecisionRepository( session ).log_decision( "n-1", "swe", "testing", "q?", action="act" ) == "row"
         session.commit(); session.flush(); session.rollback(); session.close()
-    assert store.called( "log_decision" ) == [ ( ( "n-1", ), { "domain": "swe" } ) ]
-    assert store.session_calls == [ "commit", "flush", "rollback", "close" ]
+    assert store.called( "log_decision" ) == [ ( ( "n-1", "swe", "testing", "q?" ), { "action": "act" } ) ]
+    assert store.session_calls == [ "commit", "flush", "rollback", "close", "commit", "close" ]   # the last two are get_db's own
     _finish( running )
 
 
@@ -36,11 +36,47 @@ def test_a_named_function_keeps_its_first_argument( monkeypatch ):
     _finish( running )
 
 
-def test_an_importer_that_bound_get_db_gets_the_fake_too( monkeypatch ):
-    running = fake_database( monkeypatch, importers=( "cosa.rest.routers.notifications", ) )
+def test_a_module_that_imported_get_db_at_the_top_gets_the_fake_session_too( monkeypatch ):
+    running = fake_database( monkeypatch )
     store   = next( running )
-    assert notifications.get_db == store.get_db
+    with notifications.get_db() as session:
+        assert type( session ).__module__ == "tests.helpers.fake_database"
+    assert store.session_calls == [ "commit", "close" ]
+    with pytest.raises( ValueError ):
+        with notifications.get_db():
+            raise ValueError( "boom" )
+    assert store.session_calls[ 2: ] == [ "rollback", "close" ]
     _finish( running )
+
+
+class Sample:
+    def plain( self, one ): return "real"
+
+    @staticmethod
+    def static( first, second ): return "real"
+
+    @classmethod
+    def of_class( cls, first ): return "real"
+
+
+def test_a_faked_static_or_class_method_keeps_its_first_argument_and_its_kind( monkeypatch ):
+    running = fake_database( monkeypatch )
+    store   = next( running )
+    for name in ( "plain", "static", "of_class" ): store.fake( f"{__name__}.Sample.{name}", result=name )
+    assert [ Sample().plain( "a" ), Sample.static( "b", "c" ), Sample().static( "d", "e" ), Sample.of_class( "f" ) ] == [ "plain", "static", "static", "of_class" ]
+    assert store.calls == [ ( "plain", ( "a", ), {} ), ( "static", ( "b", "c" ), {} ), ( "static", ( "d", "e" ), {} ), ( "of_class", ( "f", ), {} ) ]
+    _finish( running )
+
+
+def test_a_call_the_real_method_refuses_fails_the_test_even_when_swallowed( monkeypatch ):
+    running = fake_database( monkeypatch )
+    store   = next( running )
+    store.fake( f"{__name__}.Sample.plain" )
+    with pytest.raises( TypeError ):
+        Sample().plain( 1, 2, nonsense=True )
+    assert store.calls == [] and store.bad_calls[ 0 ].startswith( "plain: " )
+    with pytest.raises( AssertionError, match="the real one refuses" ):
+        next( running )
 
 
 def test_the_trust_reads_answer_from_memory( monkeypatch ):
