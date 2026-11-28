@@ -6,7 +6,7 @@ pins:
   - cosa.repo.labelling.voice_batches.batch_id@386840ebf5
   - cosa.repo.labelling.voice_batches.voice_batches@2b99a18ddb
   - cosa.repo.labelling.voice_batches.read_answers@4713d4087a
-  - cosa.repo.labelling.voice_batches.main@b5b2ac7660
+  - cosa.repo.labelling.voice_batches.main@cc48ed8996
 ---
 # Voice-card labelling batches
 
@@ -22,4 +22,4 @@ The spoken route for Rick's answer-meaning labels: batches of cards out through 
 ## Answers back
 - `read_answers( batch, answers )` matches the tool's answers to the batch's cards by header. Spoken aliases are accepted for labels whose name is not how a person says it.
 - It returns the labels, the cards left unlabelled with what was said, and the headers that match no card.
-- `main read` writes one gold line per labelled card and prints a summary. An unknown batch, a missing ref or an unreadable file returns 2. A locked or damaged store returns 3, and nothing is written.
+- `main read` writes one gold line per labelled card and prints a summary that includes `gold_progress` ([[answer-meaning-labeller-runs]]). An unknown batch, a missing ref or an unreadable file returns 2. A locked or damaged store returns 3, and nothing is written.
