@@ -169,6 +169,15 @@ def test_a_connection_string_that_names_no_database_is_refused_when_opted_in( na
     with pytest.raises( guard.RealDatabaseRefused, match="None" ): connects()[ 1 ]( dbname=name )
 
 
+@pytest.mark.parametrize( "keyword", [ "dbname", "database" ] )
+def test_a_keyword_set_to_none_does_not_hide_the_dsn_database( keyword, context, monkeypatch ):
+    monkeypatch.setenv( "PGDATABASE", "lupin_db_test" )
+    context.update( unit=True, marked=True )
+    reached, connect = connects()
+    with pytest.raises( guard.RealDatabaseRefused, match="lupin_db_dev" ): connect( "dbname=lupin_db_dev", **{ keyword: None } )
+    assert reached == []
+
+
 def test_arming_twice_wraps_once():
     assert guard.arm() is False
     assert psycopg2.connect.__wrapped__.__module__.startswith( "psycopg2" )

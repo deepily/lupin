@@ -94,12 +94,13 @@ def database_of( dsn, kwargs ):
 
     Ensures:
         - a keyword wins over the dsn, as the driver has it, whether it is spelled dbname or database
+        - a keyword whose value is None is ignored, as the driver ignores it
         - a name that is itself a connection string or URL is read for the database inside it, as the client library expands it
         - PGDATABASE is the fallback when neither the dsn nor a keyword names a database
         - returns None when nothing names a database, and for a connection string that does not parse or names none
     """
     parts = parsed( dsn ) if dsn else {}
-    parts.update( { "dbname" if key == "database" else key: value for key, value in kwargs.items() } )
+    parts.update( { "dbname" if key == "database" else key: value for key, value in kwargs.items() if value is not None } )
     name = parts.get( "dbname" )
     if not name: return os.environ.get( "PGDATABASE" )
     if "=" in str( name ) or "://" in str( name ): return parsed( str( name ) ).get( "dbname" )
