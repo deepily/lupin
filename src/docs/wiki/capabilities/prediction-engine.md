@@ -2,16 +2,16 @@
 capability: prediction-engine
 pin_algorithm: py3.13.xaad549/ts5.9.3
 pins:
-  - cosa.agents.prediction_engine.prediction_engine.PredictionEngine@65a14c7b22
+  - cosa.agents.prediction_engine.prediction_engine.PredictionEngine@055021ea31
   - cosa.agents.prediction_engine.prediction_engine.PredictionEngine.predict@d8d8445bfa
-  - cosa.agents.prediction_engine.prediction_engine.PredictionEngine.record_outcome@13f97dac54
+  - cosa.agents.prediction_engine.prediction_engine.PredictionEngine.record_outcome@2ed05cdee8
   - cosa.agents.prediction_engine.prediction_engine.PredictionEngine.record_hint_vote@6eea5b4fb5
   - cosa.agents.prediction_engine.prediction_engine.PredictionEngine.get_accuracy_summary@6b034cadf8
   - cosa.agents.prediction_engine.prediction_engine.get_prediction_engine@17a1a42f8d
   - cosa.agents.prediction_engine.prediction_result.PredictionResult@a451dc67b0
   - cosa.agents.prediction_engine.prediction_result.PredictionResult.to_hint_dict@258569218c
   - cosa.agents.prediction_engine.notification_category_classifier.NotificationCategoryClassifier@c07615726c
-  - cosa.agents.prediction_engine.accuracy_comparators.get_comparator@a124c310bf
+  - cosa.agents.prediction_engine.accuracy_comparators.get_comparator@440ea4aa9a
   - cosa.agents.prediction_engine.xml_models.OpenEndedSynthesisResponse@b42b81a7b6
 ---
 # Prediction engine

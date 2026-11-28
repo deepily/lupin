@@ -39,7 +39,7 @@ import cosa.utils.util as cu
 import build_answer_card_sample
 import full_answer_arm
 from cosa.agents.prediction_engine import answer_history_forecast, context_baseline, principle_retrieval, principles_forecast
-from cosa.agents.prediction_engine.accuracy_comparators import compare_yes_no, predicted_answers_of
+from cosa.agents.prediction_engine.accuracy_comparators import answered_texts, batch_card_texts, compare_yes_no, predicted_answers_of, with_conditions
 from cosa.agents.prediction_engine.episode_view import fields_of
 from cosa.agents.prediction_engine.history_context_rebuild import answer_known_at_ask
 from cosa.agents.prediction_engine.prediction_engine import PredictionEngine
@@ -298,19 +298,6 @@ def refers_to_earlier( predicted ):
     return bool( predicted and EARLIER_ANSWER.search( predicted ) )
 
 
-def _with_conditions( said, forecast ):
-    """
-    Put a full record's conditions after what it forecast.
-
-    Requires:
-        - said is a non-empty string; forecast is a forecast dict
-
-    Ensures:
-        - returns said, then "; " and the record's qualifier when it has one
-    """
-    return "; ".join( part for part in ( said, forecast.get( "qualifier" ) ) if part )
-
-
 def _choice_predicted( forecast, header ):
     """
     Read what a forecast says for one multiple-choice field.
@@ -324,7 +311,7 @@ def _choice_predicted( forecast, header ):
     """
     given = predicted_answers_of( forecast ).get( header )
     if given is None: return None
-    return _with_conditions( _joined( given ), forecast )
+    return with_conditions( _joined( given ), forecast.get( "qualifier" ) )
 
 
 def texts_of( response_type, forecast, actual_value ):
@@ -350,15 +337,13 @@ def texts_of( response_type, forecast, actual_value ):
         return [ ( "", detail.get( "predicted_qualifier" ), detail.get( "actual_qualifier" ) ) ] if match else []
     if response_type == "open_ended":
         predicted = forecast.get( "gist" )
-        return [ ( "", _with_conditions( predicted, forecast ), actual_value ) ] if predicted else []
-    answered = { header: record[ "text" ] if record[ "text" ] is not None else _joined( record[ "selected" ] ) for header, record in ( parse_field_selections( actual_value ) or {} ).items() }
-    answered = { header: said for header, said in answered.items() if said }
+        return [ ( "", with_conditions( predicted, forecast.get( "qualifier" ) ), actual_value ) ] if predicted else []
+    answered = answered_texts( parse_field_selections( actual_value ) )
     if response_type == "multiple_choice":
         forecast_of = { header: _choice_predicted( forecast, header ) for header in answered }
         return [ ( header, forecast_of[ header ], said ) for header, said in answered.items() if forecast_of[ header ] is not None ]
-    gists = { header: ( ( forecast.get( "fields" ) or {} ).get( header ) or {} ).get( "gist" ) for header in answered }
-    said  = "\n".join( f"{header}: {gist}" for header, gist in gists.items() if gist )
-    return [ ( "", _with_conditions( said, forecast ), "\n".join( f"{header}: {text}" for header, text in answered.items() ) ) ] if said else []
+    predicted, actual, _ = batch_card_texts( answered, forecast )
+    return [ ( "", predicted, actual ) ] if predicted is not None else []
 
 
 def option_mismatch( card, field_key, forecast ):

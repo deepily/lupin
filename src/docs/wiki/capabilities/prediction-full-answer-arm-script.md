@@ -2,7 +2,7 @@
 capability: prediction-full-answer-arm-script
 pin_algorithm: py3.13.xaad549/ts5.9.3
 pins:
-  - scripts.full_answer_arm.add_missing_columns@49ecaa0662
+  - scripts.full_answer_arm.add_missing_columns@2405ac5b68
   - scripts.full_answer_arm.prepare_copy@5155fba8e4
   - scripts.full_answer_arm.RefusalKeeper@fd98b4c025
   - scripts.full_answer_arm.draw_sample@6799997769

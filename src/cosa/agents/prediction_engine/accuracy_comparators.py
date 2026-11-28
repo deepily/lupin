@@ -596,13 +596,109 @@ def compare_complete_action_open_ended( predicted: Optional[Dict], actual: Optio
     return ( passed, detail )
 
 
-def compare_complete_action_open_ended_batch( predicted: Optional[Dict], actual: Optional[Dict], threshold: Optional[float] = None, judge=None ) -> Tuple[Optional[bool], Dict[str, Any]]:
+def with_conditions( said, qualifier ):
+    """
+    Put a forecast's conditions after what it forecast.
+
+    Requires:
+        - said is a non-empty string; qualifier is the conditions text, or None
+
+    Ensures:
+        - returns said, then "; " and the qualifier when there is one
+    """
+    return "; ".join( part for part in ( said, qualifier ) if part )
+
+
+def answered_texts( selections ):
+    """
+    Write each answered field of a card as one string.
+
+    Requires:
+        - selections is parse_field_selections' result, or None
+
+    Ensures:
+        - returns { header: text } in the answer's order: the typed text, or a multi-select's picks joined by "; "
+        - a field with no text, and a None selections, add nothing
+    """
+    texts = { header: record[ "text" ] if record[ "text" ] is not None else "; ".join( record[ "selected" ] ) for header, record in ( selections or {} ).items() }
+    return { header: said for header, said in texts.items() if said }
+
+
+def batch_card_texts( answered, forecast ):
+    """
+    Write the two texts the judge reads for one whole batch card.
+
+    The validation pairs and the whole-card comparator both write their texts here, so they cannot differ.
+
+    Requires:
+        - answered is answered_texts' result
+        - forecast is a forecast dict; "fields" maps a header to { gist }, and "qualifier" holds the card's conditions
+
+    Ensures:
+        - returns ( predicted text, actual text, headers with no gist )
+        - each text is one "header: text" line per answered field, in the answer's order
+        - the card's conditions follow the forecast's last line, once
+        - the predicted text is None when the forecast has a gist for no answered field
+    """
+    gists = { header: ( ( forecast.get( "fields" ) or {} ).get( header ) or {} ).get( "gist" ) for header in answered }
+    said  = "\n".join( f"{header}: {gist}" for header, gist in gists.items() if gist )
+    return ( with_conditions( said, forecast.get( "qualifier" ) ) if said else None,
+             "\n".join( f"{header}: {text}" for header, text in answered.items() ),
+             [ header for header, gist in gists.items() if not gist ] )
+
+
+def _compare_whole_card( predicted, actual, threshold, judge ):
+    """
+    Score an open-ended batch forecast with one judge reading of the whole card.
+
+    Requires:
+        - actual holds a non-empty "answers" map; predicted is a forecast dict or None
+        - threshold and judge are as compare_complete_action_open_ended_batch takes them
+
+    Ensures:
+        - a forecast without "fields" is read from its "answers", each as that field's gist
+        - returns ( None, empty_answers ) when no field was answered, and ( False, abstained ) when the forecast
+          speaks to none of the answered fields
+        - a card with an answered field the forecast has no gist for scores False, with no judge call
+        - equal texts, case and outer space apart, score True with no judge; otherwise the judge is called once
+          with batch_card_texts' two texts, and with no judge the result is ( None, judge_required )
+        - detail has unit "card", fields_total counting answered fields, fields_abstained, plain_code_match,
+          abstained, the similarity verdict, and judge when it was called; it has no fields_passed
+    """
+    answered = answered_texts( parse_field_selections( { "answers": actual[ "answers" ] } ) )
+    if not answered: return ( None, { "reason": "empty_answers" } )
+    if predicted is None: return ( False, _abstained_detail() )
+    forecast = predicted
+    if not predicted.get( "fields" ):
+        gists    = { header: { "gist": "; ".join( map( str, value ) ) if isinstance( value, list ) else str( value ) }
+                     for header, value in ( predicted.get( "answers" ) or {} ).items() }
+        forecast = { "fields": gists, "qualifier": predicted.get( "qualifier" ) }
+    predicted_text, actual_text, missing = batch_card_texts( answered, forecast )
+    if predicted_text is None: return ( False, _abstained_detail() )
+    said                                = { header: ( forecast[ "fields" ][ header ] )[ "gist" ] for header in answered if header not in missing }
+    similarity_match, similarity_detail = compare_open_ended_batch( { "answers": said }, actual, threshold )
+    same   = _same_text( predicted_text, actual_text )
+    detail = { "unit": "card", "fields_total": len( answered ), "fields_abstained": len( missing ), "plain_code_match": same,
+               "similarity": similarity_detail, "similarity_match": similarity_match, "abstained": bool( missing ) }
+    if missing: return ( False, detail )
+    if same: return ( True, detail )
+    if judge is None:
+        detail[ "reason" ] = "judge_required"
+        return ( None, detail )
+    passed, verdict   = _ask_judge( judge, predicted_text, actual_text )
+    detail[ "judge" ] = verdict
+    return ( passed, detail )
+
+
+def compare_complete_action_open_ended_batch( predicted: Optional[Dict], actual: Optional[Dict], threshold: Optional[float] = None, judge=None,
+                                              whole_card: bool = False ) -> Tuple[Optional[bool], Dict[str, Any]]:
     """
     Score an open-ended batch forecast by the whole card: every question's answer must pass.
 
     Requires:
         - predicted and actual are as compare_open_ended_batch reads them, or None
         - judge is None, or a callable as _ask_judge describes
+        - whole_card is True only when the whole-card batch switch is on; the judge then reads the card once
 
     Ensures:
         - returns ( match, detail ); ( None, ... ) when there is no answer to score
@@ -610,8 +706,10 @@ def compare_complete_action_open_ended_batch( predicted: Optional[Dict], actual:
         - an answered question with the same words passes with no judge; different words go to the judge, and if
           any is left undecided with no judge and none has failed, the card is ( None, judge_required )
         - detail holds fields_total, fields_passed, fields_abstained and the similarity verdict beside it
+        - with whole_card True the result is _compare_whole_card's, and the field-by-field rules above do not apply
     """
     if actual is None or not actual.get( "answers" ): return ( None, { "reason": "missing_data" if actual is None else "empty_answers" } )
+    if whole_card: return _compare_whole_card( predicted, actual, threshold, judge )
     if predicted is None or not predicted.get( "answers" ): return ( False, _abstained_detail() )
     similarity_match, similarity_detail = compare_open_ended_batch( predicted, actual, threshold )
     passed = abstained = failed = undecided = 0
@@ -637,7 +735,7 @@ def compare_complete_action_open_ended_batch( predicted: Optional[Dict], actual:
     return ( True, detail )
 
 
-def _complete_action_comparator( response_type, open_ended_threshold, response_options, judge ):
+def _complete_action_comparator( response_type, open_ended_threshold, response_options, judge, whole_card_batch=False ):
     """
     Bind the complete-action comparator of one response type.
 
@@ -647,16 +745,19 @@ def _complete_action_comparator( response_type, open_ended_threshold, response_o
     Ensures:
         - returns a callable( predicted, actual ) -> ( match, detail ) bound to the schema, threshold and judge it takes
         - an unknown type gets the open-ended one, as get_comparator's fallback does
+        - with whole_card_batch True the batch comparator alone is also bound to whole_card
     """
     if response_type == RESPONSE_TYPE_MULTIPLE_CHOICE:
         return partial( compare_complete_action_multiple_choice, response_options={} if response_options is None else response_options, judge=judge )
     if response_type == RESPONSE_TYPE_YES_NO:
         return partial( compare_complete_action_yes_no, judge=judge )
-    comparator = compare_complete_action_open_ended_batch if response_type == RESPONSE_TYPE_OPEN_ENDED_BATCH else compare_complete_action_open_ended
-    return partial( comparator, threshold=open_ended_threshold, judge=judge )
+    if response_type == RESPONSE_TYPE_OPEN_ENDED_BATCH:
+        bound = { "whole_card": True } if whole_card_batch else {}
+        return partial( compare_complete_action_open_ended_batch, threshold=open_ended_threshold, judge=judge, **bound )
+    return partial( compare_complete_action_open_ended, threshold=open_ended_threshold, judge=judge )
 
 
-def get_comparator( response_type: str, open_ended_threshold: Optional[float] = None, response_options: Optional[Dict] = None, per_field: bool = False, complete_action: bool = False, judge=None ):
+def get_comparator( response_type: str, open_ended_threshold: Optional[float] = None, response_options: Optional[Dict] = None, per_field: bool = False, complete_action: bool = False, judge=None, whole_card_batch: bool = False ):
     """
     Return the appropriate comparator function for a given response type.
 
@@ -667,6 +768,7 @@ def get_comparator( response_type: str, open_ended_threshold: Optional[float] = 
         - per_field: True when the per-field multiple-choice switch is on
         - complete_action: True only when the complete-action scoring switch is on
         - judge: None, or the injected free-text judge, bound only when complete_action is True
+        - whole_card_batch: True only when the whole-card batch switch is on; read only when complete_action is True
 
     Ensures:
         - Returns a callable (predicted, actual) -> (match, detail)
@@ -679,7 +781,7 @@ def get_comparator( response_type: str, open_ended_threshold: Optional[float] = 
         - Returns compare_open_ended as fallback for unknown types
     """
     if complete_action:
-        return _complete_action_comparator( response_type, open_ended_threshold, response_options, judge )
+        return _complete_action_comparator( response_type, open_ended_threshold, response_options, judge, whole_card_batch )
 
     if response_type == RESPONSE_TYPE_MULTIPLE_CHOICE:
         bound = { "response_options": {} if response_options is None else response_options }

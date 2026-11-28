@@ -163,6 +163,7 @@ def test_init_with_config_mgr_reads_keys():
                 "prediction engine per field multiple choice enabled" : True,
             "prediction engine lookup neither forecast enabled" : True,
             "prediction engine complete action scoring enabled" : True,
+            "prediction engine complete action whole card batch enabled" : True,
             "prediction engine timeout defaults excluded enabled" : True,
                 "prediction engine candidate retry dedupe enabled"    : True,
                 "prediction engine candidate template cap enabled"    : True,
