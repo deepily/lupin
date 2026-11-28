@@ -44,11 +44,23 @@ from cosa.agents.swe_team.cosa_interface import (
     is_approval,
     is_rejection,
 )
+from tests.helpers.fake_database import fake_trust_store
 
 
 # =============================================================================
 # SweTeamConfig Tests
 # =============================================================================
+
+@pytest.fixture( autouse=True )
+def database( monkeypatch ):
+    """
+    Stand in for the database, so no test here opens a connection.
+
+    Ensures:
+        - the two trust-rebuild reads answer from memory
+    """
+    yield from fake_trust_store( monkeypatch )
+
 
 class TestSweTeamConfig:
     """Tests for SweTeamConfig dataclass."""

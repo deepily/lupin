@@ -37,11 +37,23 @@ from cosa.agents.swe_team.state import (
 )
 from cosa.agents.swe_team.state_files import FeatureList, ProgressLog
 from cosa.agents.swe_team.orchestrator import SweTeamOrchestrator
+from tests.helpers.fake_database import fake_trust_store
 
 
 # =============================================================================
 # TestHooks
 # =============================================================================
+
+@pytest.fixture( autouse=True )
+def database( monkeypatch ):
+    """
+    Stand in for the database, so no test here opens a connection.
+
+    Ensures:
+        - the two trust-rebuild reads answer from memory
+    """
+    yield from fake_trust_store( monkeypatch )
+
 
 class TestHooks:
     """Tests for SDK hook functions."""

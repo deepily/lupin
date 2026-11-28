@@ -39,11 +39,23 @@ from cosa.agents.swe_team.test_runner import (
     run_pytest,
     _parse_pytest_summary,
 )
+from tests.helpers.fake_database import fake_trust_store
 
 
 # =============================================================================
 # TestVerificationResult
 # =============================================================================
+
+@pytest.fixture( autouse=True )
+def database( monkeypatch ):
+    """
+    Stand in for the database, so no test here opens a connection.
+
+    Ensures:
+        - the two trust-rebuild reads answer from memory
+    """
+    yield from fake_trust_store( monkeypatch )
+
 
 class TestVerificationResult:
     """Tests for VerificationResult Pydantic model."""

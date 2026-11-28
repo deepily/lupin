@@ -28,6 +28,19 @@ from cosa.agents.swe_team.orchestrator import SweTeamOrchestrator
 from cosa.agents.swe_team.config import SweTeamConfig
 from cosa.agents.swe_team.state import OrchestratorState, TaskSpec
 from cosa.agents.swe_team.safety_limits import SafetyLimitError
+import pytest
+from tests.helpers.fake_database import fake_trust_store
+
+
+@pytest.fixture( autouse=True )
+def database( monkeypatch ):
+    """
+    Stand in for the database, so no test here opens a connection.
+
+    Ensures:
+        - the two trust-rebuild reads answer from memory
+    """
+    yield from fake_trust_store( monkeypatch )
 
 
 def _run( coro ):
