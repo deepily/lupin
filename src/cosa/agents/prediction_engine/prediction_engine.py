@@ -2306,8 +2306,8 @@ class PredictionEngine:
         from cosa.rest.db.repositories.prediction_log_repository import PredictionLogRepository
         with get_db() as session:
             row = PredictionLogRepository( session ).get_by_notification_id( str( notification_id ) )
-            if row is None or row.predicted_value is None: return None
-            return ( row.predicted_value, row.category, row.response_type )
+            judged = None if row is None or row.predicted_value is None else ( row.predicted_value, row.category, row.response_type )
+        return judged
 
     def _store_decision( self, notification_id: str, prediction_result: PredictionResult,
                          actual_value: Any, response_type: str,
