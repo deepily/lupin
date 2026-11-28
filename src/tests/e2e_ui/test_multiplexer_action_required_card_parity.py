@@ -157,6 +157,46 @@ def _assert_still_answerable( card, why ):
     assert "action-required-widget-interactive" in ( card.get_attribute( "class" ) or "" ), why
 
 
+def _accept_answers( page ):
+    """
+    Answer the response door in the browser, so a made-up card id is accepted.
+
+    The real server refuses a made-up id, and the card is answerable again once the refusal lands. A wait
+    for it to stop being answerable then passes only if it looks before the refusal does.
+
+    Requires:
+        - the page is open and no card has been answered yet
+
+    Ensures:
+        - every POST to /api/notify/response is answered 200 and never reaches the server
+        - returns the list the posted bodies are appended to
+    """
+    posted = []
+
+    def _accept( route ):
+        posted.append( route.request.post_data_json )
+        route.fulfill( status=200, content_type="application/json", body='{"status": "success"}' )
+
+    page.route( "**/api/notify/response", _accept )
+    return posted
+
+
+def _assert_stays_closed( page, nid ):
+    """
+    Wait past the post, then require that the card is not answerable.
+
+    Requires:
+        - a key that answers or dismisses the card was just pressed
+
+    Ensures:
+        - the pause lets a refused post land first, so a refusal fails here on every run
+        - fails, with the card wait report, when the card is answerable after the pause
+    """
+    page.wait_for_timeout( 500 )
+    if page.locator( _interactive_selector( nid ) ).count() != 0:
+        raise AssertionError( _card_wait_report( page, nid ) )
+
+
 class TestActionRequiredCardParity:
     """A-2 #2h–#2m on the served page."""
 
@@ -207,6 +247,7 @@ class TestActionRequiredCardParity:
     def test_Y_answers_and_carries_a_typed_comment( self, logged_in_page ):
         page = logged_in_page
         _open_multiplexer( page )
+        posted = _accept_answers( page )
         _emit( page, { "id_hash": "e2ecard-ky", "response_type": "yes_no" } )
         card = _card( page, "e2ecard-ky" )
 
@@ -216,17 +257,14 @@ class TestActionRequiredCardParity:
         # Focus must leave the input or #2h's own suppression swallows the Y — which is
         # the behaviour the next test pins, and the reason this step is explicit here.
         card.locator( ".yes-no-comment-input" ).blur()
-        # The detach wait below is only evidence if this selector matched to begin with.
+        # The check below is only evidence if this selector matched to begin with.
         assert page.locator( _interactive_selector( "e2ecard-ky" ) ).count() == 1
         page.keyboard.press( "y" )
 
-        # The card leaves the answerable state through the real submit path. The C-press
-        # above already proved this card was interactive, so this detach is not vacuous.
-        page.wait_for_selector(
-            _interactive_selector( "e2ecard-ky" ),
-            state   = "detached",
-            timeout = 10000,
-        )
+        # The card leaves the answerable state through the real submit path.
+        _assert_stays_closed( page, "e2ecard-ky" )
+        assert len( posted ) == 1 and posted[ 0 ][ "notification_id" ] == "e2ecard-ky", posted
+        assert "yes" in posted[ 0 ][ "response_value" ] and "with reservations" in posted[ 0 ][ "response_value" ], posted
 
     def test_every_shortcut_is_inert_while_the_operator_types( self, logged_in_page ):
         page = logged_in_page
@@ -254,6 +292,7 @@ class TestActionRequiredCardParity:
     def test_escape_cancels_and_is_suppressed_inside_an_input( self, logged_in_page ):
         page = logged_in_page
         _open_multiplexer( page )
+        posted = _accept_answers( page )
         _emit( page, { "id_hash": "e2ecard-esc", "response_type": "yes_no" } )
         card = _card( page, "e2ecard-esc" )
 
@@ -269,16 +308,10 @@ class TestActionRequiredCardParity:
 
         card.locator( ".yes-no-comment-input" ).blur()
         assert page.locator( _interactive_selector( "e2ecard-esc" ) ).count() == 1
+        assert posted == [], "Escape inside the input posted something"
         page.keyboard.press( "Escape" )
-        try:
-            page.wait_for_selector(
-                _interactive_selector( "e2ecard-esc" ),
-                state   = "detached",
-                timeout = 10000,
-            )
-        except Exception:
-            print( _card_wait_report( page, "e2ecard-esc" ) )
-            raise
+        _assert_stays_closed( page, "e2ecard-esc" )
+        assert posted == [ { "notification_id": "e2ecard-esc", "dismissed": True } ], posted
 
     def test_escape_that_stops_a_recording_in_other_keeps_the_dialog_open( self, logged_in_page ):
         """Escape that stops a recording in Other leaves the dialog open."""
