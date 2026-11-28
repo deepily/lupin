@@ -69,9 +69,14 @@ new `fix/...` branch, pushes nothing, opens no PR and checks the original branch
 pushed and no pull request was opened". TFE has its own key. Trust levels 1 and 2 never push.
 
 The trust level is read at Phase 5 time via
-`GitStrategist.resolve_trust_level(orchestrator.proxy)`. If the SWE Team Trust
+`GitStrategist.resolve_trust_level(orchestrator.proxy, fix_text)`. If the SWE Team Trust
 Proxy isn't wired up (e.g., local dev without the proxy DB), the resolver returns
 level 1. BFE then operates in commit-only mode regardless of the `trust_mode` INI setting.
+
+**Earned trust is behind a switch.** `decision proxy earned trust enabled` ships `false`.
+With it off, no stored trust is loaded and the level is always 1. With it on, BFE loads the dead job
+owner's stored `swe` trust at start. It then takes the level of the category that the selected fix's
+title and description are classified into. The `trust_mode` setting does not lower that level.
 
 **Commit message format**: `[BFE] Fix: {first 60 chars of fix.details}` (or
 `[BFE] Fix` if details is empty). PR title follows the same convention.

@@ -35,6 +35,40 @@ def stored_answers_for( category ):
         logger.warning( f"Re-frame history rebuild skipped for {category} (non-fatal): {e}" )
 
 
+def load_trust_state( strategy, user_email ):
+    """
+    Load a user's stored swe trust rows into a strategy's tracker, read-only and non-fatal.
+
+    Requires:
+        - strategy is an EngineeringStrategy or None
+        - user_email is the account the trust rows are keyed on, or None
+
+    Ensures:
+        - returns the number of categories restored
+        - returns 0 without touching the database when there is no strategy or no user email
+        - writes nothing to the database
+        - a database failure is logged and returns 0; it never propagates
+    """
+    if strategy is None or user_email is None: return 0
+
+    try:
+        from cosa.rest.db.database import get_db
+        from cosa.rest.db.repositories.proxy_decision_repository import TrustStateRepository
+
+        restored = 0
+        with get_db() as session:
+            for row in TrustStateRepository( session ).get_all_for_user( user_email, domain="swe" ):
+                if strategy.trust_tracker.restore_category(
+                    row.category, row.successful_decisions, row.rejected_decisions, row.updated_at.timestamp(),
+                    trip=row.circuit_breaker_state, history=row.decision_history, blr_state=row.blr_state
+                ):
+                    restored += 1
+        return restored
+    except Exception as e:
+        logger.warning( f"Trust state DB load failed (non-fatal): {e}" )
+        return 0
+
+
 def build_ini_engineering_strategy( trust_mode, debug=False, on_trip_callback=None ):
     """
     Build an EngineeringStrategy with every setting read from the INI.

@@ -23,6 +23,7 @@ from cosa.agents.decision_proxy.config import (
     DEFAULT_SERVER_PORT,
     DEFAULT_TRUST_MODE,
     shadow_forecast_recording_enabled,
+    earned_trust_enabled,
 )
 from cosa.agents.decision_proxy.decision_writer import write_proxy_decision
 from cosa.agents.decision_proxy.smart_router import SmartRouter
@@ -371,6 +372,7 @@ class DecisionResponder( BaseResponder ):
 
         Ensures:
             - Decision logged to proxy_decisions table on success
+            - The row's domain is the strategy's name, or its trust_domain with the earned-trust switch on
             - Embedding written to LanceDB on success (best-effort)
             - Failure logged but never propagates
 
@@ -381,10 +383,12 @@ class DecisionResponder( BaseResponder ):
             requires_ratification: Override for ratification state (None = infer from action)
         """
         try:
+            # With earned trust on, the row goes where the trust counters are read from
+            domain = self.domain_strategy.trust_domain if earned_trust_enabled() else getattr( self.domain_strategy, "name", "unknown" )
             write_proxy_decision(
                 result                = result,
                 notification_id       = notification_id,
-                domain                = getattr( self.domain_strategy, "name", "unknown" ),
+                domain                = domain,
                 question              = question,
                 sender_id             = "",
                 requires_ratification = requires_ratification if requires_ratification is not None else ( result.action == "suggest" ),

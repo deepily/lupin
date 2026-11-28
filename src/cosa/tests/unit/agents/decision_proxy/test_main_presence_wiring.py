@@ -34,7 +34,7 @@ def _drive_main( monkeypatch, fetch ):
     cfg.get.side_effect = lambda key, default=None, return_type=None: INI.get( key, default )
     cfg.get_required.side_effect = lambda key, **kw: INI[ key ]
 
-    def loader( responder, debug=False ):
+    def loader( responder, debug=False, user_email=None ):
         built.append( responder )
         return True
 

@@ -183,12 +183,12 @@ Phase 5 git fields (populated in the next phase).
 ### Phase 5: Trust Proxy + Git Strategy
 
 **Goal**: commit the fix to git according to the earned trust level for the
-Engineering category.
+fix's category.
 
 **Source of trust level**: the SWE Team Trust Proxy — same one documented in the
-[Decision Proxy Admin Guide](../../proxy-admin-guide.md). BFE reads
-`proxy.trust_tracker.get_level("engineering")` to decide between `commit_only`
-(trust levels 1 and 2) and `branch_and_pr` (level 3 and above).
+[Decision Proxy Admin Guide](../../proxy-admin-guide.md). The level decides between `commit_only`
+(trust levels 1 and 2) and `branch_and_pr` (level 3 and above). It is above 1 only with
+`decision proxy earned trust enabled` on; see [Trust-to-Git Mapping](02-ini-trust-enabling-and-observability.md#5-trust-to-git-mapping).
 
 **Git ops**: delegated to `shared.GitStrategist.commit_and_pr_single()` (see
 [Shared Primitives Reference §4](../shared-fix-primitives-reference/01-planwriter-gitstrategist-fixexecutor.md#4-gitstrategist--trust-aware-git-operations)).

@@ -217,6 +217,11 @@ class EngineeringStrategy( BaseDecisionStrategy ):
         return "swe_engineering"
 
     @property
+    def trust_domain( self ):
+        """Domain the trust rows are stored under, shared with the SWE team orchestrator."""
+        return "swe"
+
+    @property
     def available( self ):
         """Strategy is always available once constructed."""
         return True

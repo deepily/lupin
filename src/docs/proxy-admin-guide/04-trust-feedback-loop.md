@@ -45,6 +45,11 @@ The dashboard shows the success rate (`successful_decisions / total_decisions * 
 A high rate alone does not raise a level, because a category needs the volume.
 A category with frequent rejections is held back by the breaker, not by a lower rate threshold.
 
+**Who acts on earned trust.** The SWE team does. The bug fix expediter and the standalone decision proxy
+do only when `decision proxy earned trust enabled` is `true`; it ships `false`. With it on, both load your
+stored `swe` trust when they start, and the standalone proxy writes its decision rows under domain `swe`.
+The proxy loads once, so restart it to pick up later ratifications or breaker trips. It records no outcomes of its own.
+
 ### How Circuit Breakers Protect Against Failures
 
 A category's breaker **trips** in either of two cases. Below, `...` stands for `swe team trust proxy circuit breaker`:

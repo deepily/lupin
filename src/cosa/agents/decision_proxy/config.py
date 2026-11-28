@@ -101,6 +101,25 @@ def neither_is_no_ruling_enabled():
                         lambda e: f"[DECISION-PROXY] neither-is-no-ruling switch unreadable, scoring a neither as a no: {e.__class__.__name__}: {e}" )
 
 
+EARNED_TRUST_KEY     = "decision proxy earned trust enabled"
+DEFAULT_EARNED_TRUST = False
+
+
+def earned_trust_enabled():
+    """
+    Say whether the bug fix expediter and the standalone proxy act on stored, earned trust.
+
+    Requires:
+        - LUPIN_CONFIG_MGR_CLI_ARGS names the config file the way every other reader does
+
+    Ensures:
+        - returns the INI switch's value as a bool, False when the key is absent
+        - returns False and prints one line when the config cannot be read, so both stay at trust level 1
+    """
+    return read_switch( _configuration_manager, EARNED_TRUST_KEY, str( DEFAULT_EARNED_TRUST ),
+                        lambda e: f"[DECISION-PROXY] earned-trust switch unreadable, staying at trust level 1: {e.__class__.__name__}: {e}" )
+
+
 NEITHER_FORECAST_SHADOW_KEY     = "decision proxy neither forecast shadow enabled"
 DEFAULT_NEITHER_FORECAST_SHADOW = False
 

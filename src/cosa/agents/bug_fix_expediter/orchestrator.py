@@ -43,6 +43,7 @@ from cosa.agents.bug_fix_expediter.prompts.fix import (
 )
 from cosa.agents.bug_fix_expediter.plan_writer import PlanWriter
 from cosa.agents.shared.git_strategist import GitStrategist
+from cosa.agents.decision_proxy.config import earned_trust_enabled
 from cosa.agents.shared.resume_guard import resume_covers
 from cosa.agents.shared.fix_executor import FixExecutor
 from cosa.agents.shared.edit_agent_options import build_edit_agent_options
@@ -162,6 +163,7 @@ class BFEOrchestrator:
         # Phase 5: Trust proxy + last-files tracking
         self.last_files_changed: list = []
         self.proxy = None
+        self._earned_trust = earned_trust_enabled()    # Read once, so loading and level lookup agree
 
         # Bug 9 (2026-04-16): worktree isolation state. Populated inside
         # `worktree_scope()` context manager during Phase 3+5; used by
@@ -169,11 +171,12 @@ class BFEOrchestrator:
         # to route git / SDK operations into an isolated sandbox.
         self._worktree_cwd: Optional[ str ] = None
         try:
-            from cosa.agents.swe_team.strategy_builder import build_ini_engineering_strategy
+            from cosa.agents.swe_team.strategy_builder import build_ini_engineering_strategy, load_trust_state
             self.proxy, _ = build_ini_engineering_strategy(
                 trust_mode = self.config.trust_mode,
                 debug      = self.debug,
             )
+            if self._earned_trust: load_trust_state( self.proxy, self.dead_job_context.user_email )
             if self.debug: print( f"[BFEOrchestrator] Trust proxy initialized (mode={self.config.trust_mode})" )
         except InvalidTrustModelError:
             # An unknown trust model is refused at startup, not run on defaults (same rule as the SWE team orchestrator)
@@ -1285,7 +1288,7 @@ class BFEOrchestrator:
         # is active — see worktree_scope() context manager.
         git_ops       = GitOps( cwd=( self._worktree_cwd or cu.get_project_root() ), debug=self.debug )
         strategist    = GitStrategist( debug=self.debug, verbose=self.verbose )
-        trust_level   = GitStrategist.resolve_trust_level( self.proxy )
+        trust_level   = GitStrategist.resolve_trust_level( self.proxy, self._trust_fix_text( fix_result ) )
 
         commit_message = f"[BFE] Fix: {fix_result.details[ :60 ]}" if fix_result.details else "[BFE] Fix"
         pr_title       = f"[BFE] {fix_result.details[ :60 ]}" if fix_result.details else "[BFE] Automated fix"
@@ -1342,6 +1345,22 @@ class BFEOrchestrator:
             - Level 1 on any error (conservative default)
         """
         return GitStrategist.resolve_trust_level( self.proxy )
+
+    def _trust_fix_text( self, fix_result: FixResult ) -> Optional[ str ]:
+        """
+        Return the text whose category decides the git trust level, or None with earned trust off.
+
+        Requires:
+            - fix_result is a FixResult
+
+        Ensures:
+            - None when the earned-trust switch is off
+            - the selected fix's title and description when a fix is selected
+            - otherwise fix_result.details, since a verified fix's details name only the iteration
+        """
+        if not self._earned_trust: return None
+        if self.selected_fix is None: return fix_result.details
+        return f"{self.selected_fix.title}\n{self.selected_fix.description}"
 
     @staticmethod
     def _generate_slug( text: str ) -> str:

@@ -409,24 +409,8 @@ class SweTeamOrchestrator:
             - returns 0 without touching the DB when there is no proxy or no user email
             - a DB failure is logged and returns 0; it never propagates
         """
-        if self.proxy is None or self._user_email is None: return 0
-
-        try:
-            from cosa.rest.db.database import get_db
-            from cosa.rest.db.repositories.proxy_decision_repository import TrustStateRepository
-
-            restored = 0
-            with get_db() as session:
-                for row in TrustStateRepository( session ).get_all_for_user( self._user_email, domain="swe" ):
-                    if self.proxy.trust_tracker.restore_category(
-                        row.category, row.successful_decisions, row.rejected_decisions, row.updated_at.timestamp(),
-                        trip=row.circuit_breaker_state, history=row.decision_history, blr_state=row.blr_state
-                    ):
-                        restored += 1
-            return restored
-        except Exception as e:
-            logger.warning( f"Trust state DB load failed (non-fatal): {e}" )
-            return 0
+        from .strategy_builder import load_trust_state
+        return load_trust_state( self.proxy, self._user_email )
 
     def _shadow_stance( self, notification_id, read ):
         """
