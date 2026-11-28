@@ -7,7 +7,7 @@ then green. Most tests replace the runner with a fake process; one runs a real p
 """
 
 import sys
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -147,3 +147,31 @@ def test_a_suite_with_no_junit_file_is_red_on_exit_1( tmp_path, monkeypatch ):
 def test_a_tier_that_did_not_run_keeps_its_own_verdict( tmp_path, monkeypatch ):
     result, verdict = _counted( tmp_path, monkeypatch, "websocket", exit_code=2, passed=5, not_executed=1 )
     assert ( result[ "errors" ], verdict ) == ( 0, "NOT EXECUTED" )
+
+
+def _whole_job( tmp_path, monkeypatch, second ):
+    """Run a two-suite job whose first suite passes; `second` is the other suite's result."""
+    passing = { "passed": 5, "failed": 0, "skipped": 0, "errors": 0, "exit_code": 0, "log_path": None, "duration": 0.1 }
+    results = { "integration": passing, "e2e": dict( { "passed": 0, "failed": 0, "skipped": 0, "errors": 0, "log_path": None, "duration": 0.1 }, **second ) }
+    monkeypatch.setattr( job_mod.cu, "get_project_root", lambda: str( tmp_path ) )
+    monkeypatch.setattr( TestSuiteJob, "_preflight_assert_exclusive_test_db", lambda self: None )
+    monkeypatch.setattr( TestSuiteJob, "_run_suite", lambda self, suite_type, root: dict( results[ suite_type ] ) )
+    monkeypatch.setattr( TestSuiteJob, "_reset_state_between_suites", lambda self, before, after: None )
+    voice = MagicMock()
+    voice.notify = AsyncMock()
+    monkeypatch.setattr( "cosa.agents.test_suite.voice_io", voice )
+    job = TestSuiteJob( test_types=[ "integration", "e2e" ], user_id="u", user_email="t@example.com", session_id="s" )
+    job.do_all()
+    return job
+
+
+@pytest.mark.parametrize( "exit_code", [ 137, 3, 0 ] )
+def test_a_suite_that_counted_nothing_blocks_all_passed_beside_a_passing_one( exit_code, tmp_path, monkeypatch ):
+    job = _whole_job( tmp_path, monkeypatch, { "exit_code": exit_code } )
+    assert job.cost_summary[ "all_passed" ] is False
+    assert job.suite_results[ "e2e" ][ "not_executed" ] == 1
+
+
+def test_two_suites_that_both_pass_still_read_all_passed( tmp_path, monkeypatch ):
+    job = _whole_job( tmp_path, monkeypatch, { "passed": 2, "exit_code": 0 } )
+    assert job.cost_summary[ "all_passed" ] is True

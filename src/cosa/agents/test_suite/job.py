@@ -956,6 +956,10 @@ class TestSuiteJob( AgenticJobBase ):
                 result     = None
                 try:
                     result = self._run_suite( suite_type, project_root )
+                    # The job's verdict is taken from totals, so a suite that counted nothing would add nothing and block
+                    # nothing beside a passing one. Mark it not executed, whichever path returned it.
+                    if sum( result.get( key, 0 ) for key in ( "passed", "failed", "errors", "skipped", "not_executed" ) ) == 0:
+                        result[ "not_executed" ] = 1
                     self.suite_results[ suite_type ] = result
                 finally:
                     self._attest_tier_run( suite_type, result, started_at )
