@@ -108,6 +108,7 @@ def settings( tmp_path, monkeypatch ):
 def ratio( monkeypatch ):
     """The ratio gate's three dials, stubbed at 1.0 over 24 h. Enforcement is set per arm."""
     monkeypatch.setattr( tasks.frs, "get_allow_below", lambda: 1.0 )
+    monkeypatch.setattr( tasks.frs, "get_free_creates", lambda: 0 )     # judge on the ratio alone
     monkeypatch.setattr( tasks.frs, "get_window_hours", lambda: 24 )
     monkeypatch.setattr( tasks.frs, "get_enforcement_active", lambda: True )
 

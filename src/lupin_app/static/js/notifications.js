@@ -13384,19 +13384,17 @@ class NotificationsUI {
          * DELETING `FULL`. The two are one choice, not two. Read row 307943fb before
          * touching either.
          *
-         * ⚠️ THE IDLE CASE (created 0, closed 0) RENDERS `FULL` ON A COMPLETELY EMPTY
-         * BOARD, and that is a consequence of the same ruling rather than a separate
-         * decision. Row f7c4f537 called it "surprising and probably wrong" while it was
-         * still open; row ca08f05e, which asked it separately, was DROPPED as subsumed
-         * into 307943fb on the ground that the empty board and the at-the-line case are
-         * one vocabulary choice seen from two inputs. Rick's keypress settled both.
-         * Recorded here rather than silently: if it reads wrong on screen, that is a new
-         * decision for Rick, not a bug to patch in this function.
+         * THE IDLE CASE (created 0, closed 0) IS NOT `FULL`. Rick ruled on 2026-11-28
+         * (row 57dd9288) that an empty window must not read as at capacity. It renders
+         * "idle" when the server sends no room number. With free_creates above 1 it sends one.
+         * The one-less ruling stands for every window with anything in it.
          *
          * Ensures:
          *     - the gate already refusing -> "  · CLOSE N". Checked FIRST, because
          *       already-failing must never read as capacity: FULL means AT CAPACITY,
          *       STILL LEGAL, while this means ILLEGAL NOW — same number, different fact
+         *     - created 0, closed 0, close_needed 0 and no room_for above 0 -> "  · idle". A shut
+         *       gate sends no close_needed, so it never reads as idle
          *     - room_for > 0  -> "  · Room for N more". No singular form:
          *       "Room for 1 more" already reads correctly
          *     - room_for === 0 -> "  · FULL", in capitals, exactly as ratified
@@ -13416,6 +13414,12 @@ class NotificationsUI {
 
         if ( Number.isFinite( payload.room_for ) && payload.room_for > 0 ) {
             return `  · Room for ${payload.room_for} more`;
+        }
+
+        // An empty window with an open gate. Asked before FULL, so an older server
+        // still sending room_for 0 here cannot paint it.
+        if ( payload.created === 0 && payload.closed === 0 && payload.close_needed === 0 ) {
+            return "  · idle";
         }
 
         // AT CAPACITY, STILL LEGAL. Not "Room for 0 more" — Rick ratified the word, in
@@ -13526,6 +13530,9 @@ class NotificationsUI {
          * Ensures: true when it would admit; an unmeasurable ratio is not a refusal
          */
         if ( !Number.isFinite( threshold ) ) return true;
+        // A window holding fewer than free_creates creates is open, unless the threshold is 0.
+        if ( threshold > 0 && payload && Number.isFinite( payload.created ) &&
+             Number.isFinite( payload.free_creates ) && payload.created < payload.free_creates ) return true;
         if ( !payload || !Number.isFinite( payload.ratio ) ) {
             // \u221e (created but nothing closed) is a deny; an idle window allows.
             return !( payload && Number.isFinite( payload.created ) && payload.created > 0 );
@@ -13721,6 +13728,7 @@ class NotificationsUI {
             thresholdValue : document.getElementById( "flow-ratio-threshold-value" ),
             window         : document.getElementById( "flow-ratio-window" ),
             windowValue    : document.getElementById( "flow-ratio-window-value" ),
+            freeCreates    : document.getElementById( "flow-ratio-free-creates" ),
             reset          : document.getElementById( "flow-ratio-reset" ),
             managerPull    : document.getElementById( "manager-pull-toggle" ),
             status         : document.getElementById( "flow-ratio-controls-status" )
@@ -13770,9 +13778,11 @@ class NotificationsUI {
         const windowDays          = this._flowRatioWindowDays( settings.window_hours );
         els.window.value          = windowDays;
         els.windowValue.textContent    = `${windowDays}d`;
+        if ( els.freeCreates ) els.freeCreates.value = settings.free_creates ?? "";
 
         const overridden = settings.window_source === "override" ||
-                           settings.threshold_source === "override";
+                           settings.threshold_source === "override" ||
+                           settings.free_creates_source === "override";
         els.status.textContent = overridden ? "saved override" : "from config";
         this._paintFlowRatioVerdict();
         return true;
@@ -13788,7 +13798,7 @@ class NotificationsUI {
         /**
          * PATCH the operator's ratio settings, then repaint from the SERVER's answer.
          *
-         * @param {object} patch - { allow_below } and/or { window_hours }
+         * @param {object} patch - any of { allow_below }, { window_hours }, { free_creates }
          *
          * Ensures:
          *     - Repaints from the RESPONSE, never from `patch`. The server clamps, so
@@ -14048,6 +14058,18 @@ class NotificationsUI {
             // that speaks days, so the API keeps taking the hours it always took.
             this.saveFlowRatioSettings( { window_hours: Number( els.window.value ) * 24 } );
         } );
+
+        // Guarded like the toggle below: a cached page may lack the box.
+        if ( els.freeCreates ) {
+            els.freeCreates.addEventListener( "change", () => {
+                // An emptied box is not 0: Number( "" ) would silently turn the allowance off.
+                if ( els.freeCreates.value === "" ) {
+                    this.fetchFlowRatioSettings().then( s => this._paintFlowRatioSettings( s ) );
+                    return;
+                }
+                this.saveFlowRatioSettings( { free_creates: Number( els.freeCreates.value ) } );
+            } );
+        }
 
         els.reset.addEventListener( "click", () => this.resetFlowRatioSettings() );
 

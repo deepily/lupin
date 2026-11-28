@@ -90,9 +90,13 @@ FALLBACK_ALLOW_BELOW  = 1.0
 # operator turning it ON is an explicit act; the code failing open is the safe default.
 FALLBACK_ENFORCEMENT_ACTIVE = False
 
+# The gate admits every create while the window holds fewer than this many creates (row 57dd9288).
+FALLBACK_FREE_CREATES = 60
+
 INI_KEY_WINDOW_HOURS = "task flow ratio window hours"
 INI_KEY_ALLOW_BELOW  = "task flow ratio allow below"
 INI_KEY_ENFORCEMENT  = "task flow ratio enforcement active"
+INI_KEY_FREE_CREATES = "task flow ratio free creates"
 
 # The mount's leaf directory. The host fallback MUST append it: the container is
 # handed `<fleet_data_root>/flow-ratio` as its whole world, so a fallback that stops
@@ -109,6 +113,8 @@ MIN_WINDOW_HOURS = 1
 MAX_WINDOW_HOURS = 8760
 MIN_ALLOW_BELOW  = 0.0
 MAX_ALLOW_BELOW  = 1000.0
+MIN_FREE_CREATES = 0         # off: the ratio rule applies from the first create
+MAX_FREE_CREATES = 100000    # far above any window's creates, so it reads as unbounded
 
 # mtime-guarded cache of the override file, so a read is a stat rather than a parse.
 _cache       = { "window_hours": None, "allow_below": None }
@@ -161,7 +167,7 @@ def _read_overrides():
 
     Ensures:
         - returns a dict with keys "window_hours" / "allow_below" /
-          "enforcement_active", each a value or None
+          "enforcement_active" / "free_creates", each a value or None
         - a missing file is the ordinary no-override case and returns every value as None
         - a corrupt file is reported on stdout and treated as no-override. It does not
           raise: a bad settings file must not take the board's header down, and silence
@@ -174,7 +180,8 @@ def _read_overrides():
         mtime = os.path.getmtime( path )
     except OSError:
         _cache_mtime = None
-        _cache       = { "window_hours": None, "allow_below": None, "enforcement_active": None }
+        _cache       = { "window_hours": None, "allow_below": None, "enforcement_active": None,
+                         "free_creates": None }
         return _cache
 
     if mtime == _cache_mtime:
@@ -189,11 +196,13 @@ def _read_overrides():
             "window_hours"       : body.get( "window_hours" ),
             "allow_below"        : body.get( "allow_below" ),
             "enforcement_active" : body.get( "enforcement_active" ),
+            "free_creates"       : body.get( "free_creates" ),
         }
         _cache_mtime = mtime
     except Exception as error:
         print( f"[flow-ratio] override file {path} unusable ({error}) — falling back to config" )
-        _cache       = { "window_hours": None, "allow_below": None, "enforcement_active": None }
+        _cache       = { "window_hours": None, "allow_below": None, "enforcement_active": None,
+                         "free_creates": None }
         _cache_mtime = mtime
 
     return _cache
@@ -236,6 +245,16 @@ def _clamp_threshold( value, fallback ):
         print( f"[flow-ratio] threshold {value!r} is not a number — using {fallback}" )
         return fallback
     return max( MIN_ALLOW_BELOW, min( MAX_ALLOW_BELOW, value ) )
+
+
+def _clamp_free_creates( value, fallback ):
+    """Coerce to an in-range int, falling back when the value is not a number at all."""
+    try:
+        value = int( value )
+    except ( TypeError, ValueError ):
+        print( f"[flow-ratio] free creates {value!r} is not an integer — using {fallback}" )
+        return fallback
+    return max( MIN_FREE_CREATES, min( MAX_FREE_CREATES, value ) )
 
 
 def _stored_or_ini( key, ini_key, kind, fallback, clamp ):
@@ -305,14 +324,26 @@ def get_enforcement_active():
     return bool( _ini_value( INI_KEY_ENFORCEMENT, "boolean", FALLBACK_ENFORCEMENT_ACTIVE ) )
 
 
-def set_overrides( window_hours=None, allow_below=None, enforcement_active=None ):
+def get_free_creates():
     """
-    Persist a runtime override for either value, or both.
+    How many creates a window holds before the ratio rule applies.
+
+    Ensures:
+        - persisted override, else INI, else FALLBACK_FREE_CREATES
+        - always an int inside [ MIN_FREE_CREATES, MAX_FREE_CREATES ]; 0 turns the allowance off
+    """
+    return _stored_or_ini( "free_creates", INI_KEY_FREE_CREATES, "int", FALLBACK_FREE_CREATES, _clamp_free_creates )
+
+
+def set_overrides( window_hours=None, allow_below=None, enforcement_active=None, free_creates=None ):
+    """
+    Persist a runtime override for any of the settings.
 
     Requires:
         - window_hours is None (leave unchanged) or coercible to int
         - allow_below is None (leave unchanged) or coercible to float
         - enforcement_active is None (leave unchanged) or a bool
+        - free_creates is None (leave unchanged) or coercible to int
 
     Ensures:
         - a supplied value is validated, clamped into range, and written to
@@ -322,7 +353,7 @@ def set_overrides( window_hours=None, allow_below=None, enforcement_active=None 
           replace, so an operator moving one slider cannot silently reset the other
         - the write is atomic (temp file + os.replace), so a concurrent reader sees the
           old file or the new one, never a half-written one
-        - returns the live pair after the write, so a caller reports what actually took
+        - returns the live settings after the write, so a caller reports what actually took
           effect rather than what it asked for. Those differ when a value clamps, and a
           UI echoing the request would then show a number the gate is not using.
 
@@ -357,6 +388,13 @@ def set_overrides( window_hours=None, allow_below=None, enforcement_active=None 
         if not isinstance( enforcement_active, bool ):
             raise ValueError( f"enforcement_active must be a bool, got {enforcement_active!r}" )
         current[ "enforcement_active" ] = enforcement_active
+
+    if free_creates is not None:
+        try:
+            free_creates = int( free_creates )
+        except ( TypeError, ValueError ):
+            raise ValueError( f"free_creates must be an integer, got {free_creates!r}" )
+        current[ "free_creates" ] = max( MIN_FREE_CREATES, min( MAX_FREE_CREATES, free_creates ) )
 
     _write_overrides( current )
     return current_settings()
@@ -413,8 +451,9 @@ def current_settings():
     The live pair plus its provenance.
 
     Ensures:
-        - returns { window_hours, allow_below, window_source, threshold_source } where
-          each source is "override" or "config"
+        - returns each live value (window_hours, allow_below, enforcement_active,
+          free_creates) with its source (window_source, threshold_source, enforcement_source,
+          free_creates_source), each "override" or "config"
         - the sources are reported because a number alone cannot tell an operator
           whether their INI edit is in force or is being masked by a persisted override
           — the confusion a two-layer scheme otherwise creates
@@ -427,4 +466,6 @@ def current_settings():
         "window_source"      : "override" if stored[ "window_hours" ]       is not None else "config",
         "threshold_source"   : "override" if stored[ "allow_below"  ]       is not None else "config",
         "enforcement_source" : "override" if stored[ "enforcement_active" ] is not None else "config",
+        "free_creates"       : get_free_creates(),
+        "free_creates_source": "override" if stored[ "free_creates" ]       is not None else "config",
     }

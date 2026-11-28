@@ -14,7 +14,7 @@
     <link rel="stylesheet" href="/static/css/notifications.css?v=f5a3a9e1f50c">
     <link rel="stylesheet" href="/static/css/lupin-nav.css">
     <link rel="stylesheet" href="/static/css/broadcast-panel.css?v=1faeb24503c1">
-    <link rel="stylesheet" href="/static/css/task-list.css?v=e130f2059619">
+    <link rel="stylesheet" href="/static/css/task-list.css?v=3e4a2517086b">
     <link rel="stylesheet" href="/static/css/epic-board.css?v=864498666830">
     <link rel="stylesheet" href="/static/css/background-jobs-legacy.css?v=ace323a918be">
 </head>
@@ -1119,6 +1119,14 @@
                                title="Days the ratio is counted over. The SAME board can pass at 1d and fail at 7d." />
                     </span>
 
+                    <span class="flow-ratio-field">
+                        <label for="flow-ratio-free-creates">Free creates</label>
+                        <input type="number" id="flow-ratio-free-creates"
+                               data-testid="flow-ratio-free-creates"
+                               min="0" max="100000" step="1"
+                               title="The gate admits every new ticket until the window holds this many. 0 turns this off. A 0% threshold still shuts the gate." />
+                    </span>
+
                     <!-- RICK'S MANAGER-PULL TOGGLE (P0 458e9947, 2026-09-06).
                          Placed beside the GATE slider — his placement, and he corrected
                          himself mid-sentence to say gate slider and explicitly NOT the
@@ -1632,7 +1640,7 @@
          that is commit 2033c006 from this morning, and 1a958c49 before it, the
          SAME defect twice in one day. Nothing enforces this yet; the stale-bundle
          gate on row 75044ab5 is the fix. Until it lands, this line is the fix. -->
-    <script src="/static/js/notifications.js?v=0606b2ff34bf"></script>
+    <script src="/static/js/notifications.js?v=1331439b5cad"></script>
     <!-- broadcast-panel.js 20260904d → 20260926a: row 319c57a3 (merged 29ae2d0ab) changed
          its bytes — a chip click now inserts exactly `@name`. Bumped by the merger. -->
     <script src="/static/js/broadcast-panel.js?v=02bdb607cf2a"></script>

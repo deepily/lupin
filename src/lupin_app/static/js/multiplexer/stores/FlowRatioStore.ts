@@ -47,10 +47,11 @@ export const MANAGER_PULL_ENDPOINT        = "/api/tasks/manager-pull";
 /** How often the store polls the flow ratio, in milliseconds. */
 export const FLOW_RATIO_POLL_INTERVAL_MS  = 60000;   // legacy's shared 60 s task-list tick
 
-/** A settings write: the threshold as a fraction, the window in hours, or both. */
+/** A settings write: threshold as a fraction, window in hours, free creates, or several. */
 export interface FlowRatioSettingsPatch {
   allow_below?  : number;
   window_hours? : number;
+  free_creates? : number;
 }
 
 /** The flow ratio, its settings and the manager pull state, with the writes that change them. */

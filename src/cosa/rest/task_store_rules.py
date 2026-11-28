@@ -2266,7 +2266,7 @@ RATIO_GATE_ENFORCEMENT_STARTS = "2026-09-08"
 
 
 def ratio_gate_advisory( created, closed, priority=None, correlation_key=None, allow_below=None,
-                         petition=False ):
+                         petition=False, free_creates=0 ):
     """
     Judge one create against the closed-vs-new ratio and return a refusal string or None.
 
@@ -2281,6 +2281,8 @@ def ratio_gate_advisory( created, closed, priority=None, correlation_key=None, a
         - allow_below is the operator's live threshold, or None to read it from
           cosa.rest.flow_ratio_settings (the one impure path)
         - petition is True for a P0 petition minted at P1; the router passes the minted priority
+        - free_creates is a non-negative int; the router passes the live setting. The default 0
+          applies the ratio rule from the first create
 
     Ensures:
         - returns None when the write is allowed or exempt
@@ -2291,7 +2293,9 @@ def ratio_gate_advisory( created, closed, priority=None, correlation_key=None, a
               would be switched off the first time it was wrong
             * the harness mirror's `cc-task:` lane, which writes where no human is
               present to answer a 422, the same carve-out the epic-key guard makes
-        - `closed == 0` with creations refuses, because a window where nothing was
+        - while created < free_creates the create is admitted whatever the ratio
+        - a zero threshold is a deliberate freeze: it refuses everything, free creates included
+        - from free_creates on, `closed == 0` with creations refuses, because a window where nothing was
           finished is what the gate is for, and it is common on a quiet day;
           `0/0` allows, because an idle window is not a failing window
         - a petition refusal never offers the P0 exemption
@@ -2333,6 +2337,9 @@ def ratio_gate_advisory( created, closed, priority=None, correlation_key=None, a
             f"on the board's gate slider. "
             f"{_ratio_refusal_exemption_hint( petition )}"
         )
+
+    # Asked after the zero-threshold freeze above, which the allowance must not open.
+    if created < free_creates: return None
 
     if closed == 0:
         if created == 0: return None
@@ -2406,7 +2413,7 @@ def ratio_gate_advisory( created, closed, priority=None, correlation_key=None, a
     )
 
 
-def ratio_gate_reading( created, closed, allow_below, verdict ):
+def ratio_gate_reading( created, closed, allow_below, verdict, free_creates=0 ):
     """
     Return the log line describing the gate's reading on a path that does not refuse.
 
@@ -2420,15 +2427,18 @@ def ratio_gate_reading( created, closed, allow_below, verdict ):
         - verdict is a short tag for the path taken, e.g. "allow" or "exempt-p0"
 
     Ensures:
+        - when free_creates is above 0 the line names it, since it can permit a ratio over the
+          threshold
         - returns a single line naming the verdict, both counts, the threshold, and the
           ratio, or "n/a" for the ratio when closed is 0, since printing one without a
           denominator would invent a reading
         - never raises
     """
     ratio = f"{created / closed:.2f}" if closed else "n/a (nothing closed)"
+    free = f" free_creates={free_creates}" if free_creates else ""
     return (
         f"[task INFO] ratio gate {verdict}: created={created} closed={closed} "
-        f"ratio={ratio} threshold={allow_below:.2f}"
+        f"ratio={ratio} threshold={allow_below:.2f}{free}"
     )
 # 🔴 HEADROOM IS A PROJECTION OF THE GATE, NEVER A SECOND GATE (Mr. Radio 🦉, 2026-09-05).
 # The gate above ALREADY decides this question. A headroom check that re-derived the
@@ -2445,7 +2455,7 @@ _HEADROOM_PROBE_CEILING = 1 << 20   # a threshold high enough to admit a million
                                     # looping. Returns None, never a large-looking number.
 
 
-def ratio_gate_headroom( created, closed, allow_below ):
+def ratio_gate_headroom( created, closed, allow_below, free_creates=0 ):
     """
     Return how many more ordinary creates the ratio gate would admit right now.
 
@@ -2455,15 +2465,15 @@ def ratio_gate_headroom( created, closed, allow_below ):
 
     Requires:
         - created / closed are non-negative ints for the ruled window
-        - allow_below is the operator's live threshold, read once by the caller and
-          passed in; reading it here could make the projection and the gate disagree
+        - allow_below and free_creates are the operator's live settings, read once by the
+          caller and passed in; reading them here could make projection and gate disagree
 
     Ensures:
         - returns the count of additional ordinary creates the gate would admit, i.e.
           the smallest n >= 0 at which the gate refuses
         - 0 when the gate refuses right now, including a zero threshold, which no closure can open
-        - 1 for an idle window (created 0, closed 0): the gate admits the next create
-          and refuses the one after, because nothing has been closed
+        - for an idle window (created 0, closed 0): free_creates, or 1 when that is 0, because
+          nothing has been closed
         - None when no bound is found below _HEADROOM_PROBE_CEILING, meaning
           effectively unbounded, never a large number a caller might render as a target
         - example: created 10, closed 13, allow_below 1.00 returns 3 (judged at 10/13,
@@ -2475,10 +2485,10 @@ def ratio_gate_headroom( created, closed, allow_below ):
           and lets the write through
         - pure: no clock, no database, no settings read
     """
-    return _walk_the_gate( created, closed, allow_below, direction="create" )
+    return _walk_the_gate( created, closed, allow_below, free_creates, direction="create" )
 
 
-def ratio_gate_close_needed( created, closed, allow_below ):
+def ratio_gate_close_needed( created, closed, allow_below, free_creates=0 ):
     """
     Return how many more closures the gate needs before it would admit an ordinary create.
 
@@ -2494,10 +2504,10 @@ def ratio_gate_close_needed( created, closed, allow_below ):
           to 0, so a number here would name a target that does not exist
         - pure: no clock, no database, no settings read
     """
-    return _walk_the_gate( created, closed, allow_below, direction="close" )
+    return _walk_the_gate( created, closed, allow_below, free_creates, direction="close" )
 
 
-def ratio_loop_headroom( created, closed, allow_below ):
+def ratio_loop_headroom( created, closed, allow_below, free_creates=0 ):
     """
     Return how many more creates leave the ratio under the threshold after they land.
 
@@ -2507,8 +2517,8 @@ def ratio_loop_headroom( created, closed, allow_below ):
 
     Requires:
         - created / closed are non-negative ints for the ruled window
-        - allow_below is the operator's live threshold, read once by the caller and
-          passed in; reading it here could make the number and the gate disagree
+        - allow_below and free_creates are the operator's live settings, read once by the
+          caller and passed in; reading them here could make the number and the gate disagree
 
     Ensures:
         - returns `ratio_gate_headroom( ... ) - 1` when the gate admits at all
@@ -2521,8 +2531,9 @@ def ratio_loop_headroom( created, closed, allow_below ):
           would make a healthy edge and a breach look identical
         - returns None when the gate finds no bound (e.g. a zero threshold no closure
           can open), since a badge naming a target that does not exist is worse than none
-        - idle (created 0, closed 0) returns 0 and renders "FULL" on an empty board;
-          the empty board and the at-the-line case share one vocabulary choice
+        - an empty window (created 0, closed 0) is not at capacity, so it never returns 0 and
+          never renders "FULL". With free_creates N above 1 it returns N - 1; otherwise None,
+          and the board renders that window as "idle"
         - example: created 10, closed 13, allow_below 1.00 returns 2 here and 3 from the gate
         - makes no ratio comparison of its own; it subtracts one from the gate's answer,
           so the display cannot drift from the gate's rules; a function that compared a ratio itself
@@ -2533,12 +2544,13 @@ def ratio_loop_headroom( created, closed, allow_below ):
           `task flow ratio enforcement active` is off
         - pure: no clock, no database, no settings read
     """
-    admitted = ratio_gate_headroom( created, closed, allow_below )
+    admitted = ratio_gate_headroom( created, closed, allow_below, free_creates )
     if admitted is None or admitted == 0: return None
+    if admitted == 1 and created == 0 and closed == 0: return None
     return admitted - 1
 
 
-def _walk_the_gate( created, closed, allow_below, direction ):
+def _walk_the_gate( created, closed, allow_below, free_creates, direction ):
     """
     Walk created or closed upward through ratio_gate_advisory and count the steps.
 
@@ -2549,9 +2561,8 @@ def _walk_the_gate( created, closed, allow_below, direction ):
     """
     def _admits( n ):
         # The ONE decision point in this module's projection. No comparison sits beside it.
-        if direction == "create":
-            return ratio_gate_advisory( created + n, closed, allow_below=allow_below ) is None
-        return ratio_gate_advisory( created, closed + n, allow_below=allow_below ) is None
+        grew = ( created + n, closed ) if direction == "create" else ( created, closed + n )
+        return ratio_gate_advisory( *grew, allow_below=allow_below, free_creates=free_creates ) is None
 
     if direction == "close":
         if _admits( 0 ): return 0

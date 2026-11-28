@@ -661,6 +661,10 @@ tbody.task-group.collapsed .task-row {
     white-space: nowrap;
 }
 
+.flow-ratio-field input[type="number"] {
+    width: 6em;
+}
+
 .flow-ratio-controls label {
     display: inline-flex;
     align-items: baseline;

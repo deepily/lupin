@@ -219,3 +219,28 @@ test( "unmount stops painting; a pane built without the store has no readout and
   assert.ok( bare.q( "multiplexer-flow-ratio" ) === null, "no readout" );
   assert.ok( bare.q( "multiplexer-flow-ratio-controls" ) === null, "no cluster" );
 } );
+
+test( "free creates: the box paints from settings, change saves the number, an emptied box saves nothing", () => {
+  const { els, flow, changed, q } = mount();
+  const box = q( "multiplexer-flow-ratio-free-creates" ) as HTMLInputElement;
+  flow.s = { ...SETTINGS, free_creates: 60 };
+  changed();
+  assert.equal( box.value, "60" );
+
+  box.value = "25";
+  box.dispatchEvent( new Event( "change" ) );
+  assert.deepEqual( flow.saves, [ { free_creates: 25 } ] );
+
+  box.value = "";
+  box.dispatchEvent( new Event( "change" ) );
+  assert.equal( flow.saves.length, 1, "Number( \"\" ) is 0, which would turn the allowance off" );
+  assert.equal( box.value, "60", "repainted from the settings held" );
+  assert.equal( els.controls.hidden, false );
+} );
+
+test( "free creates: a server that sends no value leaves the box empty", () => {
+  const { flow, changed, q } = mount();
+  flow.s = SETTINGS;
+  changed();
+  assert.equal( ( q( "multiplexer-flow-ratio-free-creates" ) as HTMLInputElement ).value, "" );
+} );

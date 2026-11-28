@@ -4088,6 +4088,8 @@ Returns { created, closed, ratio, verdict, room_for, close_needed, headroom, win
 
 **TWO CAPACITY NUMBERS, AND THEY DIFFER BY EXACTLY ONE. RENDER `room_for`.**
 
+- `free_creates`: below this many creates in the window the gate admits any ratio. 0 turns it off. A 0 threshold stays shut.
+- An empty window reads `free_creates` minus 1 as `room_for`, or `null` when that would be 0.
 - `room_for` — **the display number, and the ruled one.** How many more creates leave the ratio still under the threshold AFTER they land (LOOP semantics). `0` means AT CAPACITY BUT STILL LEGAL and is rendered as the word `FULL`. `null` when the gate already refuses — that case is `close_needed`, not zero.
 - `headroom` — **the gate boundary. Diagnostic only, do NOT display.** The exact count the gate would admit, which is ALWAYS EXACTLY ONE MORE than `room_for` wherever there is any room, because the gate judges each create against the counts BEFORE it lands.
 - `close_needed` — closures required before the gate would admit again; `0` when it already admits, `null` when no number of closures opens it (a zero threshold).

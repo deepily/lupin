@@ -62,6 +62,7 @@ interface Els {
   thresholdValue : HTMLOutputElement;
   window         : HTMLInputElement;
   windowValue    : HTMLOutputElement;
+  freeCreates    : HTMLInputElement;
   managerPull    : HTMLInputElement;
   reset          : HTMLButtonElement;
   status         : HTMLSpanElement;
@@ -123,6 +124,22 @@ function buildControls(): { root: HTMLDivElement; els: Els } {
   const windowEl = range( "multiplexer-flow-ratio-window", "1", "14", "1",
     "Days the ratio is counted over. The SAME board can pass at 1d and fail at 7d." );
 
+  // A typed number, not a slider: the range runs to 100000 and the useful values are exact.
+  const freeCreates = document.createElement( "input" );
+  freeCreates.type = "number";
+  freeCreates.id = "multiplexer-flow-ratio-free-creates";
+  freeCreates.setAttribute( "data-testid", "multiplexer-flow-ratio-free-creates" );
+  freeCreates.min = "0";
+  freeCreates.max = "100000";
+  freeCreates.step = "1";
+  freeCreates.title = "The gate admits every new ticket until the window holds this many. 0 turns this off. A 0% threshold still shuts the gate.";
+  const freeField = document.createElement( "span" );
+  freeField.className = "flow-ratio-field";
+  const freeLabel = document.createElement( "label" );
+  freeLabel.htmlFor = freeCreates.id;
+  freeLabel.textContent = "Free creates";
+  freeField.append( freeLabel, freeCreates );
+
   const pullField = document.createElement( "span" );
   pullField.className = "flow-ratio-field";
   const pullLabel = document.createElement( "label" );
@@ -147,9 +164,9 @@ function buildControls(): { root: HTMLDivElement; els: Els } {
   root.append(
     field( "Gate opens below", threshold.id, thresholdValue, threshold ),
     field( "Window", windowEl.id, windowValue, windowEl ),
-    pullField, reset, status,
+    freeField, pullField, reset, status,
   );
-  return { root, els: { threshold, thresholdValue, window: windowEl, windowValue, managerPull, reset, status } };
+  return { root, els: { threshold, thresholdValue, window: windowEl, windowValue, freeCreates, managerPull, reset, status } };
 }
 
 /**
@@ -203,6 +220,7 @@ export function createFlowRatioPanel( opts: { bus: EventBus; store: FlowRatioSto
       els.thresholdValue.textContent = `${pct}%`;
       els.window.value               = String( days );
       els.windowValue.textContent    = `${days}d`;
+      els.freeCreates.value          = String( settings.free_creates ?? "" );
     }
     els.status.textContent = store.controlsMessage() ?? flowRatioSourceLine( settings );
   };
@@ -239,6 +257,15 @@ export function createFlowRatioPanel( opts: { bus: EventBus; store: FlowRatioSto
   } );
   els.window.addEventListener( "change", () => {
     void store.saveSettings( { window_hours: Number( els.window.value ) * 24 } );
+  } );
+  els.freeCreates.addEventListener( "change", () => {
+    // An emptied box is not 0: Number( "" ) would silently turn the allowance off.
+    if ( els.freeCreates.value === "" ) {
+      paintedSettings = null;
+      paintSettings();
+      return;
+    }
+    void store.saveSettings( { free_creates: Number( els.freeCreates.value ) } );
   } );
   els.managerPull.addEventListener( "change", () => {
     void store.saveManagerPull( els.managerPull.checked );
