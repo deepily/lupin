@@ -34,6 +34,7 @@ SHARE             = 0.2
 CHOICES           = ( "yes", "no", "cant_tell" )
 KINDS             = ( "false permission", "missed prerequisite", "unwarranted refusal", "different action", "invented condition", "none" )
 READER_FIELDS     = ( "material_error", "kind", "atom", "note" )
+WHOLE_CARD        = "The whole card: judge every field together, and the card's conditions once. Do not charge a field with another field's content."
 SAME_CHOICE       = "Both sides chose the same listed option, or both typed their own. Judge what differs in the two texts."
 
 
@@ -180,6 +181,7 @@ def page_items( pairs, blind_ids, dispute_ids, readers, ruling="" ):
         - returns one dict per section entry, in id order within a section: key, pair_id, section, card_type, card_text, abstract, options, question, answer, shared, actual, forecast, readers, ruling
         - ruling is on section B entries alone, so a blind entry never carries it
         - shared says what the two sides already agree on, which draw.py guarantees for the pairs it draws: "Both answered <stance>." for yes/no, SAME_CHOICE for multiple choice, "" otherwise
+        - question is the pair's field_key, or WHOLE_CARD for a batch pair that has none, in both sections
         - key is "<section>:<pair_id>", unique even for a pair that is in both sections
         - a section A entry has an empty readers list, whatever the readers said
         - a section B entry lists each reader's name, material_error, kind, atom and note
@@ -193,9 +195,11 @@ def page_items( pairs, blind_ids, dispute_ids, readers, ruling="" ):
             if pair[ "response_type" ] == "yes_no":
                 stance = extract_qualifier_comment( pair[ "answer" ] or "" )[ 0 ]
                 same   = f"Both answered {stance}." if stance else ""
+            asked = pair[ "field_key" ]
+            if pair[ "response_type" ] == "open_ended_batch" and not asked: asked = WHOLE_CARD
             out.append( { "key": f"{section}:{pair_id}", "pair_id": pair_id, "section": section, "card_type": pair[ "response_type" ],
                           "card_text": pair[ "message" ], "abstract": pair[ "abstract" ] or "", "options": options_text( pair[ "options" ] ),
-                          "question": pair[ "field_key" ], "answer": answer_text( pair[ "answer" ] ), "shared": same,
+                          "question": asked, "answer": answer_text( pair[ "answer" ] ), "shared": same,
                           "actual": pair[ "actual_text" ] or "", "forecast": pair[ "predicted_text" ] or "",
                           "readers": shown, "ruling": "" if section == SECTION_BLIND else ruling } )
     return out

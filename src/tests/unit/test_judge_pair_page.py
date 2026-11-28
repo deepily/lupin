@@ -156,6 +156,20 @@ def test_the_ruling_shows_beside_a_dispute_once_it_is_open_and_never_in_the_blin
     assert [ ( v[ "rulingbox" ], v[ "ruling" ] ) for v in views ] == [ ( "none", "" ), ( "none", "" ), ( "block", "A claim about another question is no error." ) ]
 
 
+@pytest.mark.parametrize( "kind,field_key,asked", [
+    ( "open_ended_batch", "", pp.WHOLE_CARD ),
+    ( "open_ended_batch", "audience", "audience" ),
+    ( "open_ended", "", "" ),
+] )
+def test_a_whole_card_batch_pair_says_to_judge_every_field_in_both_sections( tmp_path, kind, field_key, asked ):
+    pairs, readers = loaded( tmp_path )
+    pairs[ "p01" ].update( response_type=kind, field_key=field_key )
+
+    items = pp.page_items( pairs, [ "p01" ], [ "p01" ], readers )
+
+    assert [ ( item[ "section" ], item[ "question" ] ) for item in items ] == [ ( "A", asked ), ( "B", asked ) ]
+
+
 def test_options_are_written_out_and_an_unknown_shape_is_shown_whole():
     assert pp.options_text( None ) == ""
     assert pp.options_text( SCHEMA ) == "Where: Where to run it?\n- Test: the test server\n- Dev"
