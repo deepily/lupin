@@ -28,7 +28,7 @@ def judge_by_text( predicted, actual ):
 
 def sample_row( n, kind="yes_no", card=None, inclusion=0.5, predicted="a", actual="b" ):
     return { "pair_id": f"p{n}", "notification_id": card or f"card{n}", "response_type": kind, "pattern": "differ", "inclusion": inclusion,
-             "predicted_text": predicted, "actual_text": actual, "refers_to_earlier": False }
+             "predicted_text": predicted, "actual_text": actual, "refers_to_earlier": False, "stance": "yes" }
 
 
 def planted( caught=29, missed=1, passed=28, false_alarm=2 ):
@@ -41,8 +41,8 @@ def planted( caught=29, missed=1, passed=28, false_alarm=2 ):
     return sample, verdicts, labels, key
 
 
-def report_of( parts, current=None ):
-    return scoring.build_report( *parts, IDENTITY, current or IDENTITY )
+def report_of( parts, current=None, floor_unit="pairs" ):
+    return scoring.build_report( *parts, IDENTITY, current or IDENTITY, floor_unit )
 
 
 @pytest.mark.parametrize( "keeps, invents_nothing, material", [ ( True, True, False ), ( True, False, True ), ( False, True, True ), ( False, False, True ) ] )
@@ -93,7 +93,7 @@ def test_the_report_gives_rates_intervals_agreement_and_passes():
     assert report[ "judge_against_human" ][ "kappa" ] == pytest.approx( 0.9 )
     assert report[ "human_against_human" ][ "one / two" ][ "kappa" ] == pytest.approx( 1.0 )
     assert report[ "request_settings" ] == [ { "sampling": {} } ] and report[ "unscored_strata" ] == []
-    assert report[ "card_types" ] == { "yes_no": "validated" }
+    assert report[ "card_types" ] == { "yes_no (neither)": "judge not validated", "yes_no (no)": "judge not validated", "yes_no (yes)": "validated" }
     assert report[ "strata" ][ "yes_no/error" ][ "successes" ] == 29 and report[ "patterns" ][ "differ" ][ "trials" ] == 60
     groups = { row[ "group" ]: row for row in report[ "arm_bias" ] }
     assert sum( row[ "n" ] for row in groups.values() ) == 60 and sum( row[ "wrong" ] for row in groups.values() ) == 3
@@ -114,17 +114,17 @@ def test_an_unreadable_reply_counts_against_the_judge_on_both_sides():
     assert report[ "unreadable" ] == 2 and report[ "judge_against_human" ][ "n" ] == 58
 
 
-def test_a_stratum_under_thirty_cards_is_listed_and_not_scored():
+def test_a_stratum_under_thirty_pairs_is_listed_and_not_scored():
     sample, verdicts, labels, key = planted()
-    for n in range( 60, 90 ):
-        sample.append( sample_row( n, kind="multiple_choice", card="one-card" if n < 89 else "other" ) )
+    for n in range( 60, 89 ):
+        sample.append( sample_row( n, kind="multiple_choice", card="one-card" if n < 88 else "other" ) )
         labels.append( { "pair_id": f"p{n}", "material_error": True } )
         verdicts.append( { "pair_id": f"p{n}", "material": False, "identity": IDENTITY } )
         key[ f"p{n}" ] = { "arm": "B1", "model": "haiku" }
     labels[ 0 ][ "material_error" ] = None
     report = report_of( ( sample, verdicts, labels, key ) )
     small  = report[ "strata" ][ "multiple_choice/error" ]
-    assert ( small[ "trials" ], small[ "successes" ], small[ "cards" ], small[ "scored" ] ) == ( 30, 0, 2, False )
+    assert ( small[ "trials" ], small[ "successes" ], small[ "cards" ], small[ "scored" ] ) == ( 29, 0, 2, False )
     assert report[ "unscored_strata" ] == [ "multiple_choice/correct", "multiple_choice/error", "yes_no/error" ]
     assert report[ "unresolved" ] == 1 and report[ "sensitivity" ][ "trials" ] == 0 and report[ "passes" ] is False
     assert set( report[ "card_types" ].values() ) == { "judge not validated" }
@@ -137,7 +137,7 @@ def test_an_unscored_cell_leaves_the_other_types_passing():
     verdicts.append( { "pair_id": "p60", "material": False, "identity": IDENTITY } )
     key[ "p60" ] = { "arm": "B1", "model": "haiku" }
     report = report_of( ( sample, verdicts, labels, key ) )
-    assert report[ "passes" ] is True and report[ "card_types" ] == { "open_ended": "judge not validated", "yes_no": "validated" }
+    assert report[ "passes" ] is True and report[ "card_types" ][ "open_ended" ] == "judge not validated" and report[ "card_types" ][ "yes_no (yes)" ] == "validated"
 
 
 def test_no_scored_stratum_never_passes():
@@ -163,7 +163,7 @@ def test_a_reader_who_could_not_tell_is_left_out_of_that_pair():
 
 def test_a_missed_line_validates_no_card_type():
     report = report_of( planted( caught=26, missed=4 ) )
-    assert report[ "unscored_strata" ] == [] and report[ "card_types" ] == { "yes_no": "judge not validated" }
+    assert report[ "unscored_strata" ] == [] and set( report[ "card_types" ].values() ) == { "judge not validated" }
 
 
 def test_unresolved_pairs_are_bounded_both_ways_and_readers_are_compared_on_every_pair():
@@ -225,7 +225,7 @@ def write_folder( folder, parts ):
     ( folder / "sample.jsonl" ).write_text( "".join( json.dumps( r ) + "\n" for r in sample ) )
     ( folder / "labels.jsonl" ).write_text( "".join( json.dumps( r ) + "\n" for r in labels ) )
     ( folder / "key.json" ).write_text( json.dumps( key ) )
-    return [ "--folder", str( folder ), "--labels", str( folder / "labels.jsonl" ), "--key", str( folder / "key.json" ) ]
+    return [ "--folder", str( folder ), "--labels", str( folder / "labels.jsonl" ), "--key", str( folder / "key.json" ), "--floor-unit", "pairs" ]
 
 
 @pytest.mark.parametrize( "agree, code", [ ( True, 0 ), ( False, scoring.EXIT_FAILED ) ] )
@@ -249,6 +249,8 @@ def test_the_command_refuses_and_writes_no_report( tmp_path, capsys ):
     args   = write_folder( folder, planted() )
     assert scoring.main( [ "report", "--folder", str( folder ) ] ) == scoring.EXIT_REFUSED
     assert "needs --labels" in capsys.readouterr().err
+    assert scoring.main( [ "report" ] + args[ :-2 ] ) == scoring.EXIT_REFUSED
+    assert "--floor-unit" in capsys.readouterr().err
     scoring.record_identity( folder, OTHER )
     ( folder / "verdicts.jsonl" ).write_text( "" )
     assert scoring.main( [ "report" ] + args ) == scoring.EXIT_REFUSED
@@ -276,3 +278,100 @@ def test_agreement_on_self_referring_forecasts_is_split_by_arm_and_card_type():
 def test_a_sampled_pair_without_a_key_stops_the_self_reference_split():
     with pytest.raises( ValueError, match="p1 has no key" ):
         scoring.self_reference( [ sample_row( 1 ) ], [], {} )
+
+
+def typed( kind, caught, missed, passed, false_alarm, start=0, cards=None, inclusion=0.5, stance="yes" ):
+    """Pairs of one card type with a set confusion table; cards cycles that many card ids."""
+    plan = [ ( True, True ) ] * caught + [ ( True, False ) ] * missed + [ ( False, False ) ] * passed + [ ( False, True ) ] * false_alarm
+    parts = ( [], [], [], {} )
+    for i, ( human, call ) in enumerate( plan ):
+        n    = start + i
+        card = f"{kind}-{i % cards}" if cards else f"card{n}"
+        parts[ 0 ].append( dict( sample_row( n, kind=kind, card=card, inclusion=inclusion ), stance=stance ) )
+        parts[ 1 ].append( { "pair_id": f"p{n}", "material": call, "identity": IDENTITY } )
+        parts[ 2 ].append( { "pair_id": f"p{n}", "material_error": human } )
+        parts[ 3 ][ f"p{n}" ] = { "arm": "B1", "model": "haiku" }
+    return parts
+
+
+def joined( *sets ):
+    return ( sum( ( s[ 0 ] for s in sets ), [] ), sum( ( s[ 1 ] for s in sets ), [] ), sum( ( s[ 2 ] for s in sets ), [] ),
+             { pair_id: entry for s in sets for pair_id, entry in s[ 3 ].items() } )
+
+
+def test_each_type_is_decided_on_its_own_pairs_and_pooling_adopts_nothing():
+    good, bad = typed( "open_ended", 30, 0, 30, 0 ), typed( "multiple_choice", 26, 4, 30, 0, start=100 )
+    big       = typed( "yes_no", 100, 0, 100, 0, start=200 )
+    report    = report_of( joined( good, bad, big ) )
+    assert report[ "passes" ] is True and report[ "card_types" ][ "multiple_choice" ] == "judge not validated"
+    assert report[ "card_types" ][ "open_ended" ] == "validated" and report[ "card_types" ][ "yes_no (yes)" ] == "validated"
+
+
+def test_a_type_block_gives_the_confusion_table_rates_intervals_and_cards():
+    parts = typed( "open_ended", 29, 1, 28, 2, cards=7 )
+    parts[ 1 ][ 29 ][ "material" ] = None          # the one missed error becomes unreadable
+    parts[ 2 ][ 59 ][ "material_error" ] = None    # one false alarm becomes unresolved
+    block = report_of( parts )[ "types" ][ "open_ended" ]
+    assert ( block[ "pairs" ], block[ "unresolved" ], block[ "design" ] ) == ( 60, 1, "sample" ) and "note" not in block
+    assert block[ "confusion" ] == { "material": { "material": 29, "not_material": 0, "unreadable": 1 },
+                                     "not_material": { "material": 1, "not_material": 28, "unreadable": 0 } }
+    assert ( block[ "sensitivity" ][ "successes" ], block[ "sensitivity" ][ "trials" ] ) == ( 29, 30 )
+    assert ( block[ "specificity" ][ "successes" ], block[ "specificity" ][ "trials" ] ) == ( 28, 29 )
+    assert block[ "sensitivity" ][ "lower" ] == pytest.approx( 0.8278, abs=1e-4 )
+    assert block[ "specificity" ][ "weighted_rate" ] == pytest.approx( 28 / 29 )
+    assert block[ "class_pairs" ] == { "material": 30, "not_material": 29 } and block[ "cards" ] == { "material": 7, "not_material": 7 }
+    assert block[ "verdict" ] == "judge not validated"       # 29 correct pairs, one under the floor
+
+
+def test_leaving_one_card_out_moves_the_rates_and_names_the_cards_that_change_the_verdict():
+    parts = typed( "open_ended", 38, 4, 40, 0 )
+    for row in parts[ 0 ][ 38:42 ]: row[ "notification_id" ] = "missed-card"     # all four misses on one card
+    for row in parts[ 0 ][ :11 ]:   row[ "notification_id" ] = "caught-card"
+    out = report_of( parts )[ "types" ][ "open_ended" ][ "leave_one_card_out" ]
+    assert out[ "cards" ] == 69
+    assert out[ "sensitivity" ] == { "min": pytest.approx( 27 / 31 ), "max": 1.0 }
+    assert out[ "specificity" ] == { "min": 1.0, "max": 1.0 }
+    assert out[ "verdict_changes" ] == [ "caught-card" ]
+
+
+def test_a_yes_no_result_is_split_by_the_stance_the_answer_took():
+    report = report_of( joined( typed( "yes_no", 30, 0, 30, 0 ), typed( "yes_no", 2, 0, 1, 0, start=100, stance="no" ) ) )
+    assert report[ "card_types" ] == { "yes_no (neither)": "judge not validated", "yes_no (no)": "judge not validated", "yes_no (yes)": "validated" }
+    empty = report[ "types" ][ "yes_no (neither)" ]
+    assert empty[ "pairs" ] == 0 and empty[ "design" ] == "sample" and empty[ "sensitivity" ][ "rate" ] is None
+    assert empty[ "leave_one_card_out" ] == { "cards": 0, "verdict_changes": [], "sensitivity": { "min": None, "max": None },
+                                              "specificity": { "min": None, "max": None } }
+    assert report[ "types" ][ "yes_no (no)" ][ "pairs" ] == 3
+
+
+def test_a_batch_census_is_named_and_counts_the_floor_in_pairs():
+    block = report_of( typed( "open_ended_batch", 36, 2, 35, 2, cards=25, inclusion=1.0 ) )[ "types" ][ "open_ended_batch" ]
+    assert block[ "design" ] == "census" and block[ "note" ].startswith( "75-pair census of the eligible pool" )
+    assert block[ "cards" ] == { "material": 25, "not_material": 25 } and block[ "verdict" ] == "validated"
+    other = report_of( typed( "open_ended", 30, 0, 30, 0, inclusion=1.0 ) )[ "types" ][ "open_ended" ]
+    assert other[ "design" ] == "census" and "note" not in other
+
+
+def test_an_unknown_stance_is_refused():
+    with pytest.raises( ValueError, match="unknown stance 'maybe'" ):
+        report_of( typed( "yes_no", 1, 0, 1, 0, stance="maybe" ) )
+
+
+def test_the_floor_counts_pairs_or_distinct_cards_as_the_caller_says():
+    parts = typed( "open_ended_batch", 38, 0, 37, 0, cards=25, inclusion=1.0 )
+    pairs, cards = report_of( parts, floor_unit="pairs" ), report_of( parts, floor_unit="cards" )
+    assert ( pairs[ "floor_unit" ], cards[ "floor_unit" ] ) == ( "pairs", "cards" )
+    assert pairs[ "passes" ] is True and pairs[ "card_types" ] == { "open_ended_batch": "validated" } and pairs[ "unscored_strata" ] == []
+    assert cards[ "passes" ] is False and cards[ "card_types" ] == { "open_ended_batch": "judge not validated" }
+    assert cards[ "unscored_strata" ] == [ "open_ended_batch/correct", "open_ended_batch/error" ]
+    for report in ( pairs, cards ):
+        block = report[ "types" ][ "open_ended_batch" ]
+        assert block[ "class_pairs" ] == { "material": 38, "not_material": 37 } and block[ "cards" ] == { "material": 25, "not_material": 25 }
+        assert ( report[ "strata" ][ "open_ended_batch/error" ][ "trials" ], report[ "strata" ][ "open_ended_batch/error" ][ "cards" ] ) == ( 38, 25 )
+    enough = report_of( typed( "open_ended", 30, 0, 30, 0, cards=30 ), floor_unit="cards" )
+    assert enough[ "card_types" ] == { "open_ended": "validated" }
+
+
+def test_an_unknown_floor_unit_is_refused():
+    with pytest.raises( ValueError, match="floor unit must be one of" ):
+        report_of( planted(), floor_unit="rows" )

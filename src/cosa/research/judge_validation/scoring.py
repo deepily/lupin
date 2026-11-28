@@ -4,10 +4,12 @@ Run the judge over the validation sample and report it against the pass line.
 The judge's model, rubric and prompt hashes are recorded once, before the first call. Every later
 step refuses to score under any other hash. The pass line is sensitivity to material errors and
 specificity of at least 0.90, each reported with its lower 95% Clopper-Pearson bound. A scored
-stratum is one card type and one true class (error or correct). It needs at least 30 cards.
+stratum is one card type and one true class (error or correct). It needs at least 30, counted in
+the unit the caller names, pairs or distinct cards. There is no default.
 
-A card type with an unscored stratum reads "judge not validated". The judge is not adopted for
-it, and that stratum neither passes nor fails the others.
+Adoption is decided for each card type on its own pairs, and yes/no/neither for each stance the
+answer took. A type short of 30 in either class, or under either rate, reads "judge not
+validated". The pooled figures across types are secondary.
 
 A pair is material when the human labels say the forecast is wrong in a way that matters. The
 judge calls it material when it does not say both that every restriction is kept and that nothing
@@ -28,7 +30,10 @@ from cosa.utils.atomic_json import write_json_atomic
 from cosa.utils.file_hash import file_sha256
 
 PASS_FLOOR      = 0.90
-MIN_CARDS       = 30
+MIN_PER_CLASS   = 30
+FLOOR_UNITS     = ( "pairs", "cards" )
+STANCES         = ( "yes", "no", "neither" )
+CENSUS_NOTES    = { "open_ended_batch": "census of the eligible pool, replacing the draw of 80 (amendment of Rick, 27 Nov 2026, row d05b85be)" }
 WORKERS         = 4
 IDENTITY_FILE   = "judge-identity.json"
 EXIT_FAILED     = 1
@@ -266,17 +271,34 @@ def check_labels( labels ):
                 raise ValueError( f"pair {row[ 'pair_id' ]}: a label must be true, false or null, not {value!r}" )
 
 
-def pass_line( rows, planned ):
+def class_size( rows, floor_unit ):
+    """
+    Count one truth class in the unit the floor is read in.
+
+    Requires:
+        - rows hold notification_id; floor_unit is one of FLOOR_UNITS
+
+    Ensures:
+        - returns the number of rows for "pairs", and of distinct cards for "cards"
+
+    Raises:
+        - ValueError for any other unit
+    """
+    if floor_unit not in FLOOR_UNITS: raise ValueError( f"the floor unit must be one of {FLOOR_UNITS}, not {floor_unit!r}" )
+    return len( rows ) if floor_unit == "pairs" else len( { row[ "notification_id" ] for row in rows } )
+
+
+def pass_line( rows, planned, floor_unit ):
     """
     Work out the strata and the two pooled rates over one set of labelled rows.
 
     Requires:
         - rows hold response_type, notification_id, inclusion, human (bool) and judge (bool or None)
-        - planned lists every stratum, "<card type>/error" and "<card type>/correct"
+        - planned lists every stratum, "<card type>/error" and "<card type>/correct"; floor_unit is as class_size takes it
 
     Ensures:
         - returns { strata, scored, material, fine, sensitivity, specificity, passes }
-        - a stratum with fewer than MIN_CARDS distinct cards is not scored and its rows are not pooled
+        - a stratum whose class_size is under MIN_PER_CLASS is not scored and its rows are not pooled
         - passes is True only when both classes have a scored row and both rates are at least PASS_FLOOR
     """
     named  = [ ( f"{row[ 'response_type' ]}/{'error' if row[ 'human' ] else 'correct'}", row ) for row in rows ]
@@ -285,7 +307,7 @@ def pass_line( rows, planned ):
         held  = [ row for own, row in named if own == name ]
         cards = len( { row[ "notification_id" ] for row in held } )
         right = proportion( sum( 1 for row in held if row[ "judge" ] is row[ "human" ] ), len( held ) )
-        strata[ name ] = dict( right, cards=cards, scored=cards >= MIN_CARDS )
+        strata[ name ] = dict( right, cards=cards, scored=class_size( held, floor_unit ) >= MIN_PER_CLASS )
     scored      = [ row for own, row in named if strata[ own ][ "scored" ] ]
     material    = [ row for row in scored if row[ "human" ] ]
     fine        = [ row for row in scored if not row[ "human" ] ]
@@ -296,6 +318,129 @@ def pass_line( rows, planned ):
     passes      = bool( material and fine ) and sensitivity[ "rate" ] >= PASS_FLOOR and specificity[ "rate" ] >= PASS_FLOOR
     return { "strata": strata, "scored": scored, "material": material, "fine": fine,
              "sensitivity": sensitivity, "specificity": specificity, "passes": passes }
+
+
+def two_rates( rows ):
+    """
+    Give sensitivity and specificity over one set of labelled rows, whatever their number.
+
+    Requires:
+        - rows hold human (bool) and judge (bool or None)
+
+    Ensures:
+        - returns { sensitivity, specificity }, each as proportion gives it
+        - an unreadable reply is a miss on whichever side the label is
+    """
+    out = {}
+    for name, truth in ( ( "sensitivity", True ), ( "specificity", False ) ):
+        side        = [ row for row in rows if row[ "human" ] is truth ]
+        out[ name ] = proportion( sum( 1 for row in side if row[ "judge" ] is truth ), len( side ) )
+    return out
+
+
+def meets_line( rows, floor_unit ):
+    """
+    Say whether one set of labelled rows meets the floor and both rates.
+
+    Requires:
+        - rows are as two_rates reads them and hold notification_id; floor_unit is as class_size takes it
+
+    Ensures:
+        - returns True only when each class has a class_size of at least MIN_PER_CLASS and each rate is at least PASS_FLOOR
+    """
+    sized = all( class_size( [ row for row in rows if row[ "human" ] is truth ], floor_unit ) >= MIN_PER_CLASS for truth in ( True, False ) )
+    return sized and all( side[ "rate" ] >= PASS_FLOOR for side in two_rates( rows ).values() )
+
+
+def leave_one_card_out( rows, floor_unit ):
+    """
+    Recompute both rates with each card left out, as one card's pairs are not independent.
+
+    Requires:
+        - rows hold notification_id, human and judge; floor_unit is as class_size takes it
+
+    Ensures:
+        - returns { cards, sensitivity, specificity, verdict_changes }
+        - each rate is { min, max } over the recomputations that have a pair of that class, None for neither
+        - verdict_changes lists the cards whose removal changes meets_line's answer
+    """
+    full    = meets_line( rows, floor_unit )
+    cards   = sorted( { row[ "notification_id" ] for row in rows } )
+    without = { card: [ row for row in rows if row[ "notification_id" ] != card ] for card in cards }
+    rates   = [ two_rates( held ) for held in without.values() ]
+    out     = { "cards": len( cards ), "verdict_changes": [ card for card, held in without.items() if meets_line( held, floor_unit ) != full ] }
+    for name in ( "sensitivity", "specificity" ):
+        seen        = [ entry[ name ][ "rate" ] for entry in rates if entry[ name ][ "rate" ] is not None ]
+        out[ name ] = { "min": min( seen, default=None ), "max": max( seen, default=None ) }
+    return out
+
+
+def type_block( kind, sampled, rows, floor_unit ):
+    """
+    Report one card type, or one stance of yes/no/neither, on its own pairs.
+
+    Requires:
+        - sampled are its sample rows, holding inclusion; rows are those with a label, also holding human and judge
+        - floor_unit is as class_size takes it
+
+    Ensures:
+        - returns pairs, unresolved, design, confusion, sensitivity, specificity, class_pairs, cards,
+          leave_one_card_out and verdict
+        - confusion counts the judge's call (material, not_material, unreadable) under each true class
+        - each rate carries its interval and an inverse-inclusion weighted rate
+        - class_pairs counts the pairs in each true class and cards the distinct cards, whichever the floor reads
+        - design is "census" when every sampled pair had inclusion 1, else "sample"; a census of a type in
+          CENSUS_NOTES also holds that note
+        - verdict is "validated" only when meets_line holds, else "judge not validated"
+    """
+    classes = { "material": [ row for row in rows if row[ "human" ] ], "not_material": [ row for row in rows if not row[ "human" ] ] }
+    rates   = two_rates( rows )
+    rates[ "sensitivity" ][ "weighted_rate" ] = weighted_rate( classes[ "material" ], lambda row: row[ "judge" ] is True )
+    rates[ "specificity" ][ "weighted_rate" ] = weighted_rate( classes[ "not_material" ], lambda row: row[ "judge" ] is False )
+    census  = bool( sampled ) and all( row[ "inclusion" ] == 1 for row in sampled )
+    calls   = ( ( "material", True ), ( "not_material", False ), ( "unreadable", None ) )
+    block   = {
+        "pairs"              : len( sampled ),
+        "unresolved"         : len( sampled ) - len( rows ),
+        "design"             : "census" if census else "sample",
+        "confusion"          : { truth: { name: sum( 1 for row in held if row[ "judge" ] is call ) for name, call in calls } for truth, held in classes.items() },
+        "class_pairs"        : { truth: len( held ) for truth, held in classes.items() },
+        "cards"              : { truth: len( { row[ "notification_id" ] for row in held } ) for truth, held in classes.items() },
+        "leave_one_card_out" : leave_one_card_out( rows, floor_unit ),
+        "verdict"            : "validated" if meets_line( rows, floor_unit ) else "judge not validated",
+        **rates,
+    }
+    if census and kind in CENSUS_NOTES: block[ "note" ] = f"{len( sampled )}-pair {CENSUS_NOTES[ kind ]}"
+    return block
+
+
+def type_blocks( sample, rows, floor_unit ):
+    """
+    Split the pairs into the units adoption is decided on.
+
+    Requires:
+        - sample rows hold pair_id, response_type and inclusion, and stance when yes/no
+        - rows are the sample rows that have a label, each also holding human and judge
+        - floor_unit is as class_size takes it
+
+    Ensures:
+        - returns { name: type_block }; a name is the card type, and for yes/no/neither "yes_no (<stance>)"
+        - a sample with a yes/no pair lists all three stances, those with no pair included
+
+    Raises:
+        - KeyError when a yes/no pair has no stance
+        - ValueError when a yes/no pair's stance is not yes, no or neither
+    """
+    def unit( pair ):
+        """Name the unit one pair belongs to."""
+        if pair[ "response_type" ] != "yes_no": return ( pair[ "response_type" ], pair[ "response_type" ] )
+        if pair[ "stance" ] not in STANCES: raise ValueError( f"pair {pair[ 'pair_id' ]}: unknown stance {pair[ 'stance' ]!r}" )
+        return ( "yes_no", f"yes_no ({pair[ 'stance' ]})" )
+
+    names = { unit( pair ) for pair in sample }
+    if any( kind == "yes_no" for kind, _ in names ): names |= { ( "yes_no", f"yes_no ({stance})" ) for stance in STANCES }
+    return { name: type_block( kind, [ p for p in sample if unit( p )[ 1 ] == name ], [ r for r in rows if unit( r )[ 1 ] == name ], floor_unit )
+             for kind, name in sorted( names ) }
 
 
 def reader_agreement( pair_ids, labelled ):
@@ -318,7 +463,7 @@ def reader_agreement( pair_ids, labelled ):
     return out
 
 
-def build_report( sample, verdicts, labels, key, recorded, current ):
+def build_report( sample, verdicts, labels, key, recorded, current, floor_unit ):
     """
     Report the judge against the human labels and the pass line.
 
@@ -327,25 +472,28 @@ def build_report( sample, verdicts, labels, key, recorded, current ):
         - verdicts rows come from run_judge; labels rows hold pair_id and material_error (True, False, or None
           for unresolved), and may hold readers, a { reader name: True, False or None } map
         - key is { pair_id: { arm, model } }; recorded and current are judge identities
+        - floor_unit is "pairs" or "cards", and is recorded in the report
 
     Ensures:
         - an unresolved pair is left out of the pass line and counted; unresolved_bounds gives the line again with
           every unresolved pair counted as an error, as correct, as the opposite of the judge's call (worst) and
           as the judge's call (best). An unreadable reply counts against the judge in the worst case.
         - strata are card type by true class; each gives the judge's agreement with the label and its interval
-        - a stratum with fewer than MIN_CARDS distinct cards is named in unscored_strata and not scored
-        - card_types says "validated" for a type only when the line passes and both its strata are scored
+        - a stratum under MIN_PER_CLASS in floor_unit is named in unscored_strata and not scored
+        - types is type_blocks' answer, and card_types gives each of its verdicts: adoption is read there
         - patterns gives the same agreement by how the two texts differ, over every resolved pair
         - sensitivity and specificity pool the scored strata; each carries its Clopper-Pearson interval and an
           inverse-inclusion weighted rate
-        - passes is True only when both classes have a scored stratum and both rates are at least PASS_FLOOR
+        - passes is True only when both classes have a scored stratum and both pooled rates are at least
+          PASS_FLOOR; being pooled across types, it is a secondary figure and adopts nothing
         - judge_against_human covers the scored pairs; human_against_human covers each pair of readers on every
           sampled pair both labelled
         - self_reference is self_reference's rows over the sample and every resolved pair
 
     Raises:
         - answer_judge.JudgeHashMismatch when the current judge or any verdict row differs from the recorded one
-        - ValueError when a sampled pair has no verdict, no label line or no key, or a label value is not a boolean or None
+        - ValueError when a sampled pair has no verdict, no label line or no key, a label value is not a boolean or None, or the floor unit
+          is unknown
     """
     answer_judge.check_identity( recorded, current )
     for row in verdicts: answer_judge.check_identity( recorded, row[ "identity" ] )
@@ -362,7 +510,7 @@ def build_report( sample, verdicts, labels, key, recorded, current ):
         ( open_rows if human is None else rows ).append( row )
 
     planned     = sorted( { f"{pair[ 'response_type' ]}/{truth}" for pair in sample for truth in ( "error", "correct" ) } )
-    line        = pass_line( rows, planned )
+    line        = pass_line( rows, planned, floor_unit )
     strata, scored, material, fine = line[ "strata" ], line[ "scored" ], line[ "material" ], line[ "fine" ]
     patterns = {}
     for name in sorted( { row[ "pattern" ] for row in rows } ):
@@ -374,24 +522,26 @@ def build_report( sample, verdicts, labels, key, recorded, current ):
     fills    = ( ( "unresolved_as_error", lambda call: True ), ( "unresolved_as_correct", lambda call: False ),
                  ( "worst", lambda call: call is not True ), ( "best", lambda call: call is True ) )
     for name, fill in fills:
-        filled = pass_line( rows + [ dict( row, human=fill( row[ "judge" ] ) ) for row in open_rows ], planned )
+        filled = pass_line( rows + [ dict( row, human=fill( row[ "judge" ] ) ) for row in open_rows ], planned, floor_unit )
         bounds[ name ] = { field: filled[ field ] for field in ( "sensitivity", "specificity", "passes" ) }
 
     settings = { json.dumps( row[ "request_settings" ], sort_keys=True ) for row in verdicts if row.get( "request_settings" ) is not None }
     sensitivity, specificity, passes = line[ "sensitivity" ], line[ "specificity" ], line[ "passes" ]
+    types = type_blocks( sample, rows, floor_unit )
     return {
         "identity"            : recorded,
         "request_settings"    : [ json.loads( text ) for text in sorted( settings ) ],
         "pass_floor"          : PASS_FLOOR,
-        "min_cards"           : MIN_CARDS,
+        "min_per_class"       : MIN_PER_CLASS,
+        "floor_unit"          : floor_unit,
         "pairs"               : len( sample ),
         "unresolved"          : len( open_rows ),
         "unresolved_bounds"   : bounds,
         "unreadable"          : sum( 1 for row in rows if row[ "judge" ] is None ),
         "strata"              : strata,
         "unscored_strata"     : [ name for name in planned if not strata[ name ][ "scored" ] ],
-        "card_types"          : { kind: "validated" if passes and all( strata[ f"{kind}/{truth}" ][ "scored" ] for truth in ( "error", "correct" ) )
-                                  else "judge not validated" for kind in sorted( { pair[ "response_type" ] for pair in sample } ) },
+        "card_types"          : { name: block[ "verdict" ] for name, block in types.items() },
+        "types"               : types,
         "patterns"            : patterns,
         "class_counts"        : { "material": len( material ), "not_material": len( fine ) },
         "sensitivity"         : sensitivity,
@@ -421,6 +571,7 @@ def main( argv=None, make_judge=answer_judge.make_judge ):
     parser.add_argument( "--workers", type=int, default=WORKERS )
     parser.add_argument( "--labels" )
     parser.add_argument( "--key" )
+    parser.add_argument( "--floor-unit", choices=FLOOR_UNITS, help="what the 30-per-class floor counts; report needs it" )
     args   = parser.parse_args( argv )
     folder = pathlib.Path( args.folder )
     sample = jsonl_file.read_jsonl( folder / "sample.jsonl" )
@@ -431,9 +582,9 @@ def main( argv=None, make_judge=answer_judge.make_judge ):
             judge    = make_judge( args.model, expected_identity=identity )
             print( f"judged {run_judge( sample, judge, identity, folder / 'verdicts.jsonl', args.workers )} pairs" )
             return 0
-        if args.labels is None or args.key is None: raise ValueError( "report needs --labels and --key" )
+        if None in ( args.labels, args.key, args.floor_unit ): raise ValueError( "report needs --labels, --key and --floor-unit" )
         report = build_report( sample, jsonl_file.read_jsonl( folder / "verdicts.jsonl" ), jsonl_file.read_jsonl( pathlib.Path( args.labels ) ),
-                               json.loads( pathlib.Path( args.key ).read_text( encoding="utf-8" ) ), read_identity( folder ), current )
+                               json.loads( pathlib.Path( args.key ).read_text( encoding="utf-8" ) ), read_identity( folder ), current, args.floor_unit )
     except ( answer_judge.JudgeHashMismatch, ValueError ) as error:
         print( error, file=sys.stderr )
         return EXIT_REFUSED
