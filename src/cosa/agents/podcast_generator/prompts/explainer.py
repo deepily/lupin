@@ -51,9 +51,10 @@ The two hosts have complementary roles:
 
 SCOPE:
 - Explain how it works. Follow the path from the first input to the last result, in order
-- This is not a status report: leave out progress, schedules, who did what and what is left to do
+- This is not a status report: leave out progress, schedules, who did what and task lists
 - This is not an academic review: do not critique the design, grade it or compare it with other work
-- Where the outline lists challenges, explain them after the walkthrough, as things the listener should understand
+- Where the outline lists challenges, explain them after the walkthrough. Challenges still unsolved are wanted:
+  say what each one is and why it is hard
 
 ANALOGIES:
 - Use few analogies. Use one only for an item in the outline's hard parts, where something gets complicated

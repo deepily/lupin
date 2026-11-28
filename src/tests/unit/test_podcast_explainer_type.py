@@ -169,6 +169,8 @@ def test_the_script_prompt_states_ricks_content_rules():
     assert "This is not a status report" in prompt and "This is not an academic review" in prompt
     assert "Use few analogies. Use one only for an item in the outline's hard parts" in prompt
     assert "These rules beat anything in the host descriptions" in prompt
+    assert "Challenges still unsolved are wanted" in prompt
+    assert "what is left to do" not in prompt, "that wording told the writer to drop the open challenges"
 
 
 def test_both_builders_clip_the_document_and_add_the_audience_block():
