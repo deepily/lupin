@@ -467,9 +467,13 @@ class TestNotificationsRouter( unittest.TestCase ):
             mock_notification_queue = self._create_mock_notification_queue()
             mock_ws_manager = self._create_mock_websocket_manager()
 
-            await self._call_notify_user(
-                mock_notification_queue, mock_ws_manager, direction="ai_to_ai"
-            )
+            with patch( 'cosa.rest.user_service.get_user_by_email', return_value={ "id": self.test_user_system_id } ), \
+                 patch( 'cosa.rest.routers.notifications.get_db', side_effect=Exception( "no db in unit test" ) ), \
+                 _patch_fastapi_main( Mock( app_debug=False, app_verbose=False ) ), \
+                 patch( 'builtins.print' ):
+                await self._call_notify_user(
+                    mock_notification_queue, mock_ws_manager, direction="ai_to_ai"
+                )
 
             # push_notification called with direction='ai_to_ai'
             self.assertTrue( mock_notification_queue.push_notification.called )
