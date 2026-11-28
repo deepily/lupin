@@ -71,6 +71,10 @@ VALID_LEXICAL_CANDIDATES_MODES         = ( "fused", "lexical" )
 # The most stored cases the word ranking reads for one ask, above any one account's case count.
 LEXICAL_POOL_LIMIT                     = 100000
 
+# Whether the notification classifier matches a keyword only as a whole word, as the engineering classifier does.
+# Stored cases keep their old category until src/scripts/recategorise_prediction_decisions.py rewrites them.
+DEFAULT_WHOLE_WORD_CLASSIFIER_ENABLED  = False
+
 # Whether a forecast is scored by the complete-action measure (the whole action, not only its stance). False
 # keeps the stance-only comparators exactly as they were.
 DEFAULT_COMPLETE_ACTION_SCORING_ENABLED = False

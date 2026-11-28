@@ -17,7 +17,7 @@ Categories:
 
 from typing import Tuple, Dict, Optional
 
-from cosa.agents.decision_proxy.category_classifier import CategoryClassifier
+from cosa.agents.decision_proxy.category_classifier import CategoryClassifier, keyword_in_text
 
 
 # Category definitions with keywords and metadata
@@ -68,7 +68,7 @@ class NotificationCategoryClassifier( CategoryClassifier ):
         - Confidence scales with match count: 0.5 + (match_count * 0.1), capped at 0.95
     """
 
-    def __init__( self, debug=False ):
+    def __init__( self, debug=False, whole_word=False ):
         """
         Initialize the notification category classifier.
 
@@ -78,8 +78,10 @@ class NotificationCategoryClassifier( CategoryClassifier ):
         Ensures:
             - Classifier is ready to classify messages
             - Category definitions loaded from module-level constant
+            - with whole_word, a keyword matches only as a whole word or phrase; without it, as any substring
         """
         self.debug      = debug
+        self.whole_word = whole_word
         self.categories = NOTIFICATION_CATEGORIES
 
     def classify( self, question: str, sender_id: str = "", context: Optional[dict] = None ) -> Tuple[str, float]:
@@ -110,7 +112,7 @@ class NotificationCategoryClassifier( CategoryClassifier ):
             match_count = 0
 
             for keyword in keywords:
-                if keyword in question_lower:
+                if keyword_in_text( keyword, question_lower ) if self.whole_word else keyword in question_lower:
                     match_count += 1
 
             if match_count > best_match_count:
