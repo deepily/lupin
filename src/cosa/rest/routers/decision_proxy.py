@@ -19,6 +19,7 @@ from ..db.repositories.proxy_decision_repository import (
     ProxyDecisionRepository,
     TrustStateRepository,
 )
+from ...agents.decision_proxy.agreement import ratification_skip_reason
 from ..auth import get_current_user
 from ..middleware.api_key_auth import require_api_key_or_jwt
 from ..middleware.path_identity import require_path_identity_owner, require_query_identity_owner
@@ -237,7 +238,7 @@ async def get_pending_decisions(
         401 : { "description": "Unauthorized — no valid credential" },
         403 : { "description": "Forbidden — the query names a different user" }
     },
-    description = "Approve or reject a pending decision. Updates ratification state and trust counters. Owner-only."
+    description = "Approve or reject a pending decision. Updates the ratification state, and the trust counters unless the row is a practice row or was counted when answered. Owner-only."
 )
 async def ratify_decision(
     decision_id: str,
@@ -257,8 +258,9 @@ async def ratify_decision(
     Ensures:
         - Decision ratification_state updated to "approved" or "rejected"
         - ratified_by and ratified_at set from `audit_identity`, not from `user_email`
-        - Trust state counters updated, keyed on `audit_identity`
-        - Returns updated decision
+        - Trust state counters updated, keyed on `audit_identity`, unless `ratification_skip_reason` names a reason
+        - A practice row, and a row the live gate already counted, change no counter; the ruling is still stored on the row
+        - Returns updated decision, with `trust_counted` and `trust_skip_reason`
 
     Raises:
         - HTTPException with 404 if decision not found
@@ -307,13 +309,15 @@ async def ratify_decision(
                 feedback    = feedback
             )
 
-            # Update trust state
-            trust_repo.update_after_ratification(
-                user_email = audit_identity,
-                domain     = decision.domain,
-                category   = decision.category,
-                approved   = approved
-            )
+            # A practice row, or one whose answer is already in the counters, leaves trust alone
+            skip_reason = ratification_skip_reason( decision.data_origin, decision.metadata_json )
+            if skip_reason is None:
+                trust_repo.update_after_ratification(
+                    user_email = audit_identity,
+                    domain     = decision.domain,
+                    category   = decision.category,
+                    approved   = approved
+                )
 
             action_word = "approved" if approved else "rejected"
             print( f"[DECISION PROXY] Decision {decision_id} {action_word} by {audit_identity}" )
@@ -327,6 +331,8 @@ async def ratify_decision(
                 "feedback"            : feedback,
                 "domain"              : updated.domain,
                 "category"            : updated.category,
+                "trust_counted"       : skip_reason is None,
+                "trust_skip_reason"   : skip_reason,
             }
 
     except HTTPException:

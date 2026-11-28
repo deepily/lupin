@@ -30,6 +30,13 @@ flowchart TD
 
 Your click writes the counters only. It does not change a level directly: the level is worked out from the counters (see the table in part 1).
 
+Two kinds of row change no counter when you rule on them. Your ruling is still stored on the row.
+
+- A row you already answered when it was asked. The SWE team counted it then.
+- A practice row, such as the ones a dry run writes (`data_origin` begins `synthetic`).
+
+The route answers `trust_counted` and `trust_skip_reason`, so you can tell which happened.
+
 ### How Approvals Drive Trust Progression
 
 Levels come from **approved** decisions, each weighted by age (half-life 14 days).

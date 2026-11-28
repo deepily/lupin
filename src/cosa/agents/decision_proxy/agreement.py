@@ -14,6 +14,7 @@ A neither answer is no ruling (Rick, 23 Nov 2026). It is passed as None and scor
 Dependency Rule:
     - Pure functions: no database, no I/O, no configuration.
 """
+from cosa.agents.utils.agent_notification_dispatcher import answer_source_is_human
 
 FORECAST_APPROVED        = "approved"
 FORECAST_REQUIRES_REVIEW = "requires_review"
@@ -22,6 +23,29 @@ THREE_WAY_STANCES = ( "yes", "no", "neither" )
 
 REFRAME_WINDOW    = 20
 REFRAME_BAR       = 0.1
+
+
+def ratification_skip_reason( data_origin, metadata_json ):
+    """
+    Say why ratifying a row must leave the trust counters alone, or None when it should count.
+
+    Requires:
+        - data_origin is the row's provenance tag, or None
+        - metadata_json is the row's stored metadata dict, or None
+
+    Ensures:
+        - returns "practice row" when data_origin begins "synthetic": nobody was really asked
+        - returns "counted when answered" when a person answered the row and the live gate scored it, so counting it again would count one answer twice
+        - the live gate scored it when user_answer is stored, the answer source is "human" or was written before sources were stored, and the outcome is not "qualified_yes"
+        - returns None otherwise
+    """
+    if data_origin is not None and data_origin.startswith( "synthetic" ): return "practice row"
+
+    meta = metadata_json or {}
+    if meta.get( "user_answer" ) is None: return None
+    if not answer_source_is_human( meta.get( "answer_source", "human" ) ): return None
+    if meta.get( "answer_outcome" ) == "qualified_yes": return None
+    return "counted when answered"
 
 
 def forecast_agreement( forecast_value, user_answer ):
