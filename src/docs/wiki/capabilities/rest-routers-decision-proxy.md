@@ -7,7 +7,7 @@ pins:
   - cosa.rest.routers.decision_proxy.acknowledge_proxy_batch@341fe0435b
   - cosa.rest.routers.decision_proxy.get_proxy_batch_id@cde0ccb1ef
   - cosa.rest.routers.decision_proxy.get_pending_decisions@58855cf867
-  - cosa.rest.routers.decision_proxy.ratify_decision@778a4d0210
+  - cosa.rest.routers.decision_proxy.ratify_decision@e132dd0b40
   - cosa.rest.routers.decision_proxy.delete_decision@fd7e1edf39
   - cosa.rest.routers.decision_proxy.get_trust_state@90d45c3fcc
   - cosa.rest.routers.decision_proxy.get_decisions_by_domain_category@3413319e5a
@@ -23,7 +23,7 @@ The `/api/proxy` routes that list, ratify and delete the decisions the proxy mad
 
 ## What it does
 - `get_pending_decisions` (`GET /pending/{user_email}`) lists pending decisions, oldest first, with `domain`, `category` and `limit` filters and a summary. The path user must be the caller, but the query has no user filter, so it lists everyone's.
-- `ratify_decision` (`POST /ratify/{decision_id}`) approves or rejects one pending decision and updates the trust counters. `delete_decision` (`DELETE /decision/{decision_id}`) hard-deletes a pending one. Both take `user_email` in the query, which must be the caller.
+- `ratify_decision` (`POST /ratify/{decision_id}`) approves or rejects one pending decision and updates the trust counters. It leaves the counters alone for a practice row, or for a row already counted when the person answered it (`ratification_skip_reason`, on [[decision-proxy-agreement]]). The reply carries `trust_counted` and `trust_skip_reason`. `delete_decision` (`DELETE /decision/{decision_id}`) hard-deletes a pending one. Both take `user_email` in the query, which must be the caller.
 - Both record `audit_identity`, the caller's account email from their credential, never the typed `user_email`.
 - `get_trust_state` (`GET /trust/{user_email}`) returns a user's trust rows, with an optional `domain` filter. `get_decisions_by_domain_category` (`GET /decisions/{domain}/{category}`) returns history, newest first, for any credentialed caller.
 - `get_current_batch_id` builds `pr-<8 hex>-<N>`. `acknowledge_batch` bumps N and returns `retired_batch` and `new_batch`. `get_proxy_batch_id` (`GET /batch-id`) and `acknowledge_proxy_batch` (`POST /acknowledge`) serve them and need a credential.

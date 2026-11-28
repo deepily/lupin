@@ -11,10 +11,12 @@ pins:
   - cosa.repo.duplicate_check.proof.ledger_agreement.weighted_kappa@7e2fde8656
   - cosa.repo.duplicate_check.proof.ledger_agreement.exact@be677f1aae
   - cosa.repo.duplicate_check.proof.ledger_agreement.statistics@a367bf5b03
-  - cosa.repo.duplicate_check.proof.ledger_agreement.bootstrap@bffb1bfc8d
+  - cosa.repo.duplicate_check.proof.ledger_agreement.bootstrap@35d12a5b59
   - cosa.repo.duplicate_check.proof.ledger_agreement.against_labels@d4c380c8cb
   - cosa.repo.duplicate_check.proof.ledger_agreement.compare@7cc5d070b2
   - cosa.repo.duplicate_check.proof.ledger_agreement.main@23b11c7348
+  - cosa.repo.duplicate_check.proof.ledger_agreement.paired_difference@642aee911f
+  - cosa.repo.duplicate_check.proof.ledger_agreement.contiguous_blocks@49e751f10a
 ---
 # Duplicate checker proof: agreement between two judge ledgers
 
@@ -24,7 +26,7 @@ The proof judges every pair twice with one model. This script compares any two j
 - Run `python -m cosa.repo.duplicate_check.proof.ledger_agreement --first <ledger> --second <ledger>`. Add `--first-model`, `--first-slot`, `--second-model` and `--second-slot` to pick one pass out of a ledger that holds several (`read_ledger`).
 - A ledger line keys on `semdup|<a>|<b>|<prompt version>|<model id>|<pass>`. A pair is the key without model and pass, plus the candidate. `paired` keeps the pairs ruled in both ledgers and counts the rest.
 - A flag is `near_duplicate` or `duplicate`. `flag_table` counts both, first only, second only and neither. `kappa`, `ac1` and `positive_negative` read that table. `weighted_kappa` reads the four levels, and `exact` counts equal verdict words. `statistics` returns all of them.
-- `bootstrap` gives each figure a 95% interval by resampling whole definitions, because about ten pairs share one definition. The interval ends come from `percentile`, and the exact McNemar test from `mcnemar_exact`, both imported from `lupin_mcp` rather than rewritten. A draw where a figure is undefined is left out of that figure.
+- `bootstrap` gives each figure a 95% interval by resampling whole definitions, because about ten pairs share one definition. A caller may pass `group_of` to resample another unit, such as a session or a time block, and `statistic` to measure other figures. `contiguous_blocks( pairs, size )` numbers time-ordered pairs into blocks for `group_of`, and `paired_difference` is the statistic for the gap between two arms' shares right. The interval ends come from `percentile`, and the exact McNemar test from `mcnemar_exact`, both imported from `lupin_mcp` rather than rewritten. A draw where a figure is undefined is left out of that figure.
 - `compare` returns the figures, intervals and flag table. Given `--labels`, `--pair-map` and `--strata`, `against_labels` also scores both ledgers as the proof does. Recall is over the planted and monolith true pairs, and precision is over labelled flags. `--exclude` drops the plant failures. McNemar's test runs on the pairs where the two flags differ.
 - It prints one JSON document. `main` returns 0.
 

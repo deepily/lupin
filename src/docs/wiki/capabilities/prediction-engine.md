@@ -2,15 +2,15 @@
 capability: prediction-engine
 pin_algorithm: py3.13.xaad549/ts5.9.3
 pins:
-  - cosa.agents.prediction_engine.prediction_engine.PredictionEngine@055021ea31
+  - cosa.agents.prediction_engine.prediction_engine.PredictionEngine@7306e61c4b
   - cosa.agents.prediction_engine.prediction_engine.PredictionEngine.predict@d8d8445bfa
-  - cosa.agents.prediction_engine.prediction_engine.PredictionEngine.record_outcome@2ed05cdee8
-  - cosa.agents.prediction_engine.prediction_engine.PredictionEngine.record_hint_vote@6eea5b4fb5
+  - cosa.agents.prediction_engine.prediction_engine.PredictionEngine.record_outcome@1f0da0f9c0
+  - cosa.agents.prediction_engine.prediction_engine.PredictionEngine.record_hint_vote@5a519a56f2
   - cosa.agents.prediction_engine.prediction_engine.PredictionEngine.get_accuracy_summary@6b034cadf8
   - cosa.agents.prediction_engine.prediction_engine.get_prediction_engine@17a1a42f8d
   - cosa.agents.prediction_engine.prediction_result.PredictionResult@a451dc67b0
   - cosa.agents.prediction_engine.prediction_result.PredictionResult.to_hint_dict@258569218c
-  - cosa.agents.prediction_engine.notification_category_classifier.NotificationCategoryClassifier@c07615726c
+  - cosa.agents.prediction_engine.notification_category_classifier.NotificationCategoryClassifier@99433c9390
   - cosa.agents.prediction_engine.accuracy_comparators.get_comparator@440ea4aa9a
   - cosa.agents.prediction_engine.xml_models.OpenEndedSynthesisResponse@b42b81a7b6
 ---
@@ -27,6 +27,7 @@ A process-wide singleton that guesses how the user will answer a notification be
 - `record_forecast` writes the ask-time `prediction_log` row. It takes an optional `pre_commit_hook( session, forecast )`, run before the commit, so what it writes commits with the row. A hook that raises stores neither row. `record_hint_vote` stores a thumbs up or down as a case keyed `hintvote-<notification id>`, so a second vote flips the state in place.
 - `record_outcome` and `record_hint_vote` take an optional `answer_source`, the endpoint's label (`human`, `default`, `not_operator`, `unattributed`). The stored case source follows it: `human` stays `human`, `default` becomes `timeout_default`, and anything else (or none) becomes `unknown`. Only a human answer casts a personal vote.
 - Two more switches, both off in code, are read when the engine is built. `prediction engine lookup neither forecast enabled` makes a `yes_no` forecast a three-way vote (yes, no or neither) over the owner's live cases. By default the cases are read live, as of now. A caller may set `three_way_case_provider`, a function of the owner that returns the ask time and the cases. The vote then uses those and reads no database. The replay sets it, so its vote sees only what was known at each ask. `prediction engine timeout defaults excluded enabled` (off in code and in the shipped INI) is read here too. The replay uses it to leave out asks and cases whose answer was the timeout default. `prediction engine complete action scoring enabled` makes `record_outcome` score with the complete-action comparators. Three switches add per-field multiple-choice forecasts ([[prediction-per-field-multiple-choice]]), named failure reasons ([[prediction-failure-visibility]]) and a shadow yes, no or neither stance ([[prediction-three-way-stance]]). Their code defaults are off; the shipped INI sets per-field and three-way true, failure visibility false.
+ Three more switches are read at build time and ship off. `prediction engine whole word classifier enabled` makes the category classifier match a keyword only as a whole word. `prediction engine hint vote judged from ledger enabled` reads a first thumbs vote's value, category and type from the ask's forecast row. `prediction engine missing case repair enabled` writes a scored but unstored case when a duplicate callback repeats the answer.
 
 ## Invariants
 - Cold start is a result, not an error. It covers a disabled engine, no embedding, no store, no similar case and an unsupported type.
@@ -36,5 +37,4 @@ A process-wide singleton that guesses how the user will answer a notification be
 
 ## How it is used
 - `lupin_app.main` builds the singleton with the config at startup. The notify route calls `predict` off the event loop. Confidence under `prediction engine confidence threshold` gives the below-threshold state.
-- The same route stamps the vote gate and the auto-submit keys into the hint, so the client reads them from the server. Auto-submit and batch prefill are **Dormant**: `expeditor prediction auto submit enabled` is false and a unit test pins it. The keys and the client code stay. The response route calls `record_outcome`. The vote route calls `record_hint_vote`.
-- Thresholds, `top k`, the LanceDB table and the open-ended LLM key are `prediction engine ...` INI keys, with code defaults in `config.py`. A hot reload drops the singleton through `PredictionEngine.reset`.
+- The same route stamps the vote gate and the auto-submit keys into the hint, so the client reads them from the server. Auto-submit and batch prefill are **Dormant**: `expeditor prediction auto submit enabled` is false and a unit test pins it. The keys and the client code stay. The response route calls `record_outcome`. The vote route calls `record_hint_vote`. Thresholds, `top k`, the LanceDB table and the open-ended LLM key are `prediction engine ...` INI keys, with code defaults in `config.py`. A hot reload drops the singleton through `PredictionEngine.reset`.
