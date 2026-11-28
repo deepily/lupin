@@ -499,6 +499,34 @@
       "cron_tag": "test-promotion"
     },
     {
+      "job": "judge-revalidation",
+      "enabled_key": "cron job judge-revalidation enabled",
+      "catalog": "L32",
+      "title": "Judge re-validation trigger",
+      "description": "Each day this counts the answers that have arrived for the card types the answer judge has not been checked on. When a type has about enough, it files a task to run the check again.",
+      "owner": "cheech",
+      "schedule": [
+        {
+          "cron": "7 11 * * *"
+        },
+        {
+          "after_boot_seconds": 420
+        }
+      ],
+      "summary_path": "{root}/io/jobs/judge-revalidation/job-summary.json",
+      "run": {
+        "argv": [
+          "{python}",
+          "{root}/src/scripts/judge_revalidation_check.py"
+        ],
+        "env": {}
+      },
+      "owner_confirmed": false,
+      "cron_tag": "judge-revalidation",
+      "cron_managed": true,
+      "cron_log": "{home}/.lupin/logs/judge-revalidation.log"
+    },
+    {
       "job": "hook-link-tick",
       "enabled_key": "cron job hook-link-tick enabled",
       "catalog": "L9",
