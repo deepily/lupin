@@ -63,8 +63,8 @@ def test_the_switch_is_read_from_the_ini_and_reaches_the_classifier():
 
 # ---- the script ------------------------------------------------------------------
 
-def _row( case_id, question, category, response_type="yes_no" ):
-    return SimpleNamespace( id=case_id, question=question, category=category, response_type=response_type )
+def _row( case_id, question, category, response_type="yes_no", answer_source="human" ):
+    return SimpleNamespace( id=case_id, question=question, category=category, response_type=response_type, answer_source=answer_source )
 
 
 class _Session:
@@ -155,3 +155,16 @@ def test_a_second_write_run_never_overwrites_the_first_dump( tmp_path ):
     with pytest.raises( FileExistsError ):
         script.recategorise( _Session( again ), write=True, dump_path=str( dump ) )
     assert dump.read_text() == saved and saved and again[ 0 ].category == "workflow"
+
+
+@pytest.mark.parametrize( "response_type, answer_source", [ ( "", "proxy" ), ( None, "unknown" ), ( "", "unknown" ), ( "yes_no", "proxy" ) ] )
+def test_a_decision_proxy_row_keeps_its_engineering_category( tmp_path, response_type, answer_source ):
+    row       = _row( "proxy", "Should I deploy to production?", "deployment", response_type, answer_source )
+    counts, _ = script.recategorise( _Session( [ row ] ), write=True, dump_path=str( tmp_path / "dump.jsonl" ) )
+    assert row.category == "deployment"
+    assert ( counts[ "skipped:proxy_row" ], counts[ "changes" ] ) == ( 1, 0 )
+
+
+def test_a_shortened_write_flag_is_refused():
+    with pytest.raises( SystemExit ):
+        script.main( [ "--w" ], session_factory=None )
