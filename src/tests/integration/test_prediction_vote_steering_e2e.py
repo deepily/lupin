@@ -295,7 +295,7 @@ class TestPredictionVoteSteeringE2E:
         self._seed_decision( "Should I archive stale draft documents now?", "permission", "no" )
 
         for question in ( "Should I archive stale draft documents today?", "Should I archive the stale drafts?" ):
-            case_id = self._vote( "up", question, "yes", "permission" )[ "case_id" ]
+            case_id = f"hintvote-{self._vote( 'up', question, 'yes', 'permission' )[ 'notification_id' ]}"
             assert self._stored_case( case_id ) == ( "approved", "hint_vote" )
 
         log = self._predict( "Should I archive the stale draft documents this week?" )
