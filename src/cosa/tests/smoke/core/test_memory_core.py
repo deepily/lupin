@@ -10,6 +10,8 @@ import os
 import sys
 from pathlib import Path
 
+import pytest
+
 try:
     from cosa.tests.smoke.infrastructure.test_utilities import SmokeTestUtilities
 except ImportError:
@@ -26,6 +28,22 @@ except ImportError:
         @staticmethod
         def format_duration(seconds):
             return f"{seconds:.2f}s"
+
+
+@pytest.fixture( autouse=True )
+def no_model_server( monkeypatch ):
+    """
+    Answer every model call with a canned gist, under pytest only.
+
+    The memory modules' own smoke tests ask a model for gists. Running this file as a script still reaches the model.
+
+    Ensures:
+        - every client the factory hands out returns one fixed gist response and sends nothing
+    """
+    class CannedClient:
+        def run( self, prompt, **kwargs ): return "<response><gist>a canned gist</gist></response>"
+
+    monkeypatch.setattr( "cosa.agents.llm_client_factory.LlmClientFactory.get_client", lambda self, *args, **kwargs: CannedClient() )
 
 
 def test_memory_modules():
