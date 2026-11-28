@@ -464,6 +464,7 @@ def test_atom_agreement_pins_a_known_figure_for_wording_and_for_quoted_words( tm
     files = { "b": references( tmp_path / "b.jsonl", TWO ), "a": references( tmp_path / "a.jsonl", ONE ) }
     out   = scoring.atom_figures( [ "p1", "p2" ], files )
     assert ( out[ "reference" ], out[ "other" ] ) == ( "a", "b" )
+    assert out[ "note" ] == "Both match rules were chosen after seeing the counts, and neither is a pass line."
     for field, shared in ( ( "atom", 1 ), ( "span", 2 ) ):
         block = out[ field ]
         assert ( block[ "reference_atoms" ], block[ "other_atoms" ], block[ "shared_atoms" ] ) == ( 3, 3, shared )

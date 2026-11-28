@@ -40,6 +40,7 @@ CENSUS_NOTES    = { "open_ended_batch": "census of the eligible pool, replacing 
 WORKERS         = 4
 IDENTITY_FILE   = "judge-identity.json"
 ATOM_FIELDS     = ( "atom", "span" )
+ATOM_NOTE       = "Both match rules were chosen after seeing the counts, and neither is a pass line."
 EXIT_FAILED     = 1
 EXIT_REFUSED    = 2
 
@@ -584,7 +585,7 @@ def atom_figures( pair_ids, files ):
           of { atom, span }, the atom in the reader's words and the span quoted from the answer
 
     Ensures:
-        - returns { reference, other, atom, span }: the first name in order is the reference
+        - returns { note, reference, other, atom, span }: the first name in order is the reference, and note is ATOM_NOTE
         - atom compares the readers' own wording and span the quoted words, each ignoring case, repeated space
           and punctuation at either end; each holds atom_agreement's counts, precision and recall
         - no text of a condition is returned, and nothing here is a pass line
@@ -600,7 +601,7 @@ def atom_figures( pair_ids, files ):
         by_id = { row[ "pair_id" ]: row for row in rows }
         if len( by_id ) != len( rows ) or set( by_id ) != set( pair_ids ): raise ValueError( f"{files[ name ]}: needs each sampled pair once and no other" )
         held[ name ] = by_id
-    out = { "reference": names[ 0 ], "other": names[ 1 ] }
+    out = { "note": ATOM_NOTE, "reference": names[ 0 ], "other": names[ 1 ] }
     for field in ATOM_FIELDS:
         try:
             sides = [ { pair_id: [ " ".join( c[ field ].lower().split() ).strip( " .,;:\"'" ) for c in held[ name ][ pair_id ][ "conditions" ] ]
