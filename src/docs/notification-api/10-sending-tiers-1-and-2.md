@@ -56,7 +56,7 @@ directly. No bash commands or HTTP calls required.
 |------|----------|---------|
 | `notify()` | No | Delivery status string |
 | `ask_yes_no()` | Yes | `"yes"`, `"no"`, or `"neither"` (the question needs re-framing), optionally suffixed with `[comment: ...]`. A card closed with the ✕ returns `[error: dismissed]`, with no default |
-| `converse()` | Yes | `{"response": "..."}`. A card closed with the ✕ returns `[error: dismissed]`, with no default |
+| `converse()` | Yes | A string: the answer, prefixed `[default used]` when it is a substituted default. A timeout returns `[timeout - using default] ...` or `[timeout - no response received]`, and other failures `[error: <status>]`. A card closed with the ✕ returns `[error: dismissed]`, with no default |
 | `ask_multiple_choice()` | Yes | `{"answers": {"header": "selection"}}`. A card closed with the ✕ returns `{"error": "error: dismissed"}`, with no default |
 | `ask_open_ended_batch()` | Yes | `{"answers": {"header": "value", ...}}`. A card closed with the ✕ returns `{"error": "error: dismissed"}`, with no default |
 
@@ -95,7 +95,7 @@ response = converse(
     priority         = "high",
     response_default = "defer to next session"
 )
-# response: {"response": "Use incremental migration"}
+# response: "Use incremental migration" (a plain string)
 ```
 
 **Multiple-choice selection**:
