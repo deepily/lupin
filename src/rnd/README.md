@@ -171,6 +171,8 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 
 
 
+**Explainer**: [**From online learning to principle learning: how the whole system works (2026-11-28)**](v0.2.4/2026.11.28-online-to-principle-learning-explainer.md) — Rick's broadcast `6f85356d`. One question from ask to forecast to recorded answer, the trust subsystem and how it relates, the principle learner on top, and the challenges met and ahead. Mr. Radio wrote part 1 and Cheech and Sam part 2; Chloé reviewed both parts against the code at `4ca22b82a`.
+
 **Negative result paper**: [**Learned principles did not improve forecasts of one owner's answers (2026-11-21)**](v0.2.4/2026.11.17-principle-learner-research/2026.11.21-principle-learner-negative-result-paper.md) — row `e8a6241a`. Run 2 (1,926 cards) and the four-model sample (400 cards) with Wilson intervals, exact McNemar tests and paired bootstrap intervals, the re-spin misapplication case, the lookup engine's selection effect, and a direct test of the recommended-option hypothesis.
 
 **Code reuse review**: [**The whole-card batch comparator (2026-11-27)**](v0.2.4/2026.11.27-whole-card-batch-comparator-reuse-review.md) — row `e47f63bf`. The card-text builder moved into the comparators, and the whole-card comparison that uses it.
