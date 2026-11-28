@@ -59,6 +59,15 @@ class _Repo( NotificationRepository ):
     def __init__( self, row ):
         self.row     = row
         self.session = Mock()
+        self.session.query.return_value.filter.side_effect = self._matching
+
+    def _matching( self, _by_id, by_state ):
+        """The guarded write: it lands only when the stored state is the expected one."""
+        def update( values, **_kwargs ):
+            if self.row.state != by_state.right.value: return 0
+            self.row.state = values[ "state" ]
+            return 1
+        return SimpleNamespace( update=update )
 
     def get_by_id( self, _nid ):
         return self.row
@@ -117,10 +126,30 @@ def test_an_expiry_after_the_dismissal_applies_no_default():
     assert row.response_value == DISMISSED
 
 
-def test_a_dismissal_the_repository_cannot_write_is_a_500( stored, monkeypatch ):
-    stored( _Row() )
-    monkeypatch.setattr( _Repo, "mark_expired", lambda self, *a, **k: None )
+def test_a_dismissal_that_loses_the_race_leaves_the_answer( stored, monkeypatch ):
+    row  = stored( _Row() )
+    real = _Repo.mark_expired
+
+    def answered_first( self, *args, **kwargs ):
+        self.row.state, self.row.response_value = "responded", { "source": "ui", "value": "no" }
+        return real( self, *args, **kwargs )
+
+    monkeypatch.setattr( _Repo, "mark_expired", answered_first )
     with pytest.raises( HTTPException ) as refused: _dismiss()
+    assert ( refused.value.status_code, refused.value.detail ) == ( 400, "Notification is no longer pending, so there is nothing to dismiss" )
+    assert ( row.state, row.response_value ) == ( "responded", { "source": "ui", "value": "no" } )
+
+
+def test_a_card_still_in_created_can_be_dismissed( stored ):
+    row = stored( _Row( state="created" ) )
+    _dismiss()
+    assert ( row.state, row.response_value ) == ( "expired", DISMISSED )
+
+
+def test_an_answer_the_repository_cannot_write_is_a_500( stored, monkeypatch ):
+    stored( _Row() )
+    monkeypatch.setattr( _Repo, "update_response", lambda self, *a, **k: None )
+    with pytest.raises( HTTPException ) as refused: _dismiss( dismissed=False )
     assert refused.value.status_code == 500
 
 

@@ -703,3 +703,64 @@ def test_the_sweeper_still_sweeps_on_that_same_dirty_session(
     )
     assert state == "expired"
     assert response_value is None
+
+
+# ---------------------------------------------------------------------------
+# ARM E — the dismiss door (row 3e31c73f), entered at _submit_response_sync.
+# ---------------------------------------------------------------------------
+
+def _dismiss_racing_at_the_write( monkeypatch, Session, recipient_id, on_read ):
+    """
+    Run the router's dismiss worker, firing `on_read` after its read and before its write.
+
+    Requires:
+        - Session is a sessionmaker on the throwaway database
+        - on_read is a one-arg callable taking the notification id, or None for no race
+
+    Ensures:
+        - returns ( notification_id, status_code ), status_code 200 when the worker returned
+    """
+    from contextlib import contextmanager
+    from types import SimpleNamespace
+    from fastapi import HTTPException
+    from cosa.rest.routers import notifications as notif
+    import lupin_app.main as main_module
+
+    nid = _make_orphaned_ask( Session, recipient_id )
+
+    @contextmanager
+    def db():
+        with Session() as s:
+            yield s
+            s.commit()
+
+    class _Racing( NotificationRepository ):
+        def mark_expired( self, *a, **k ):
+            if on_read is not None: on_read( nid )
+            return super().mark_expired( *a, **k )
+
+    monkeypatch.setattr( main_module, "config_mgr", SimpleNamespace( get=lambda *_a, **_k: 300 ), raising=False )
+    monkeypatch.setattr( notif, "get_db", db )
+    monkeypatch.setattr( notif, "NotificationRepository", _Racing )
+    try:
+        notif._submit_response_sync( str( nid ), None, { "user_id": str( recipient_id ) }, None, True )
+    except HTTPException as refused:
+        return nid, refused.status_code
+    return nid, 200
+
+
+def test_a_dismissal_that_loses_the_race_leaves_the_answer( race_sessions, recipient_id, monkeypatch ):
+    """An answer committed between the dismiss read and its write survives, and the ✕ gets a 400."""
+    nid, status = _dismiss_racing_at_the_write(
+        monkeypatch, race_sessions, recipient_id, lambda n: _a_human_answers( race_sessions, n ) )
+
+    assert tuple( _committed_row( race_sessions, nid ) ) == ( "responded", _THE_ANSWER )
+    assert status == 400
+
+
+def test_an_unraced_dismissal_still_settles_the_card( race_sessions, recipient_id, monkeypatch ):
+    """The control: with nobody racing, the card is expired and marked dismissed."""
+    nid, status = _dismiss_racing_at_the_write( monkeypatch, race_sessions, recipient_id, None )
+
+    state, response_value = _committed_row( race_sessions, nid )
+    assert ( status, state, response_value[ "source" ] ) == ( 200, "expired", "dismissed" )

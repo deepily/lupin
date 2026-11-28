@@ -966,8 +966,14 @@ def _submit_response_sync( notification_id, response_value, answered_by=None, in
 
         if dismissed:
             # Settled here, not by the client staying silent: a pending card would time out and take its default.
-            updated = repo.mark_expired( parsed_id, apply_default=False )
-            if updated: updated.response_value = { "source": DISMISSED_SOURCE, ANSWERED_BY_KEY: answered_by }
+            # Guarded on the state read above: an answer committed since then keeps the card.
+            updated = repo.mark_expired( parsed_id, apply_default=False, expected_state=notification.state )
+            if not updated:
+                raise HTTPException(
+                    status_code = 400,
+                    detail      = "Notification is no longer pending, so there is nothing to dismiss"
+                )
+            updated.response_value = { "source": DISMISSED_SOURCE, ANSWERED_BY_KEY: answered_by }
         else:
             # The dict goes to the database as it is; a plain string is wrapped under "value"
             response_dict = _stored_response_dict( response_value, answered_by, input_route )

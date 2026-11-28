@@ -384,12 +384,18 @@ def test_the_timeout_mark_actually_passes_the_guard():
         if "repo.mark_expired(" in line
     ]
 
-    assert len( marks ) == 1, (
-        f"expected exactly 1 mark_expired call in the router, found {len( marks )}: {marks}. "
-        "A second caller needs its own ruling on what state it may expire from."
+    assert len( marks ) == 2, (
+        f"expected exactly 2 mark_expired calls in the router, found {len( marks )}: {marks}. "
+        "A new caller needs its own ruling on what state it may expire from."
     )
-    assert 'expected_state="delivered"' in marks[ 0 ], (
-        f"the timeout mark does not pass the state guard: {marks[ 0 ]}. mark_expired defaults "
+    timeout_marks = [ m for m in marks if 'expected_state="delivered"' in m ]
+    dismiss_marks = [ m for m in marks if "expected_state=notification.state" in m ]
+
+    # The dismiss path guards on the state it read: a card made for an offline user is
+    # still "created" and must stay dismissable.
+    assert len( dismiss_marks ) == 1, f"the dismiss mark does not pass the state it read: {marks}"
+    assert len( timeout_marks ) == 1, (
+        f"the timeout mark does not pass the state guard: {marks}. mark_expired defaults "
         "expected_state to None, so this call now writes UNCONDITIONALLY and can stamp 'expired' "
         "over an answer a human gave while the ask was timing out."
     )
