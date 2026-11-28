@@ -229,6 +229,15 @@ def test_an_info_reply_of_the_wrong_shape_is_recorded_as_a_failed_run( world, bo
     assert state[ "last_run_date" ] == "2026-10-15" and state[ "built_at" ] == built_at
 
 
+@pytest.mark.parametrize( "body, named", [ ( {}, "KeyError: 'engines'" ), ( [], "TypeError: " ) ] )
+def test_an_info_reply_of_the_wrong_shape_during_a_rebuild_is_recorded_as_a_failed_run( world, body, named ):
+    code, summary = go( world, client=WrongShapeInfo( body ) )
+    assert any( "refresh needed: the live set has no build info" in line for line in world[ "log" ] )
+    assert code == 1 and summary[ "outcome" ] == "failed" and summary[ "reason" ].startswith( named )
+    assert state_of( world )[ "last_outcome" ] == "failed" and state_of( world )[ "last_error" ] == summary[ "reason" ]
+    assert "last_run_date" not in state_of( world )
+
+
 def test_a_named_candidate_error_is_exit_two_with_its_code_in_the_record( world ):
     def named( ids ): raise CandidateError( STORAGE_KEY_MISSING, "no key" )
 
