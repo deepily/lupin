@@ -8,7 +8,7 @@ pins:
   - cosa.agents.prediction_engine.accuracy_comparators.offered_labels@d54e9908aa
   - cosa.agents.prediction_engine.accuracy_comparators.score_field@646437df13
   - cosa.agents.prediction_engine.accuracy_comparators.compare_multiple_choice@24bdc96e9b
-  - cosa.agents.prediction_engine.accuracy_comparators.get_comparator@a124c310bf
+  - cosa.agents.prediction_engine.accuracy_comparators.get_comparator@440ea4aa9a
 ---
 # Prediction per-field multiple choice
 

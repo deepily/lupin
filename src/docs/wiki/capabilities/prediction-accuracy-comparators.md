@@ -6,7 +6,7 @@ pins:
   - cosa.agents.prediction_engine.accuracy_comparators.score_field@646437df13
   - cosa.agents.prediction_engine.accuracy_comparators.compare_multiple_choice@24bdc96e9b
   - cosa.agents.prediction_engine.accuracy_comparators.confidence_band@18f122aed8
-  - cosa.agents.prediction_engine.accuracy_comparators.get_comparator@a124c310bf
+  - cosa.agents.prediction_engine.accuracy_comparators.get_comparator@440ea4aa9a
   - cosa.agents.prediction_engine.accuracy_comparators.compare_open_ended@dfa4cf30bb
   - cosa.agents.prediction_engine.accuracy_comparators.compare_open_ended_batch@62714ea9e6
   - scripts.rescore_empty_answers_mc.classify@35ecc393c3

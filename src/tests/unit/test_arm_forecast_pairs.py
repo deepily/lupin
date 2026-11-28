@@ -19,6 +19,7 @@ from sqlalchemy import text
 
 import cosa.utils.util as cu
 from cosa.agents.prediction_engine import answer_history_forecast, context_baseline
+from cosa.agents.prediction_engine.accuracy_comparators import compare_complete_action_open_ended_batch
 from cosa.research.preference_replay.scratch_db import scratch_session
 from cosa.rest.postgres_models import Notification, PredictionArmForecast
 
@@ -422,3 +423,16 @@ def test_the_full_stage_records_its_sample_before_the_first_call_and_leaves_the_
     with pytest.raises( ValueError, match="another sample" ):
         afp.record_sample( str( full ), [ uid( 2 ) ], 1 )
     assert afp.arm_models( "h", "o" )[ "B1-full" ] == "h"
+
+
+def test_the_whole_card_comparator_gives_the_judge_the_texts_of_the_batch_pair():
+    """The pair the judge was validated on and the text the re-score judges are the same."""
+    forecast = { "fields": { "who": { "gist": "me" }, "len": { "gist": "short" }, "tags": { "gist": "a" } }, "qualifier": "today" }
+    answers  = { "len": "long", "who": "you", "tags": [ "a", "b" ], "blank": "" }
+    seen     = []
+    def judge( predicted, actual ):
+        seen.append( ( predicted, actual ) )
+        return { "keeps_every_restriction": True, "invents_nothing": True }
+    compare_complete_action_open_ended_batch( forecast, { "answers": answers }, judge=judge, whole_card=True )
+    assert seen == [ ( "len: short\nwho: me\ntags: a; today", "len: long\nwho: you\ntags: a; b" ) ]
+    assert [ ( predicted, actual ) for _, predicted, actual in afp.texts_of( "open_ended_batch", forecast, json.dumps( { "answers": answers } ) ) ] == seen

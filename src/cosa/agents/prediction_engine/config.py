@@ -75,6 +75,10 @@ LEXICAL_POOL_LIMIT                     = 100000
 # keeps the stance-only comparators exactly as they were.
 DEFAULT_COMPLETE_ACTION_SCORING_ENABLED = False
 
+# Whether the complete-action measure reads an open-ended batch card once, as a whole, as the judge's validation
+# pairs do. False keeps the field-by-field comparison.
+DEFAULT_COMPLETE_ACTION_WHOLE_CARD_BATCH_ENABLED = False
+
 # The outcome of a field whose actual pick is not one of the labels the field offered (a typed "Other").
 # It is its own outcome, reported beside matches and misses and never counted as a miss.
 FIELD_OUTCOME_EXACT            = "exact"

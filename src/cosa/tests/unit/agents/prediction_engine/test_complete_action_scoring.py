@@ -6,14 +6,20 @@ The judge's own part is tested with a canned judge. No test calls a model or tou
 """
 
 import json
+import re
 import uuid
 from contextlib import contextmanager
 from functools import partial
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
+import cosa.utils.util as cu
+from cosa.agents.prediction_engine import prediction_engine
 from cosa.agents.prediction_engine.accuracy_comparators import (
+    answered_texts,
+    batch_card_texts,
     compare_complete_action_multiple_choice,
     compare_complete_action_open_ended,
     compare_complete_action_open_ended_batch,
@@ -273,7 +279,7 @@ def engine():
     PredictionEngine.reset()
 
 
-def _record( engine, monkeypatch, predicted_value, actual_value ):
+def _record( engine, monkeypatch, predicted_value, actual_value, response_type="yes_no" ):
     seen = {}
 
     class Repo:
@@ -287,8 +293,8 @@ def _record( engine, monkeypatch, predicted_value, actual_value ):
     monkeypatch.setattr( "cosa.rest.db.database.get_db", fake_db )
     monkeypatch.setattr( "cosa.rest.db.repositories.prediction_log_repository.PredictionLogRepository", Repo )
     monkeypatch.setattr( engine, "_store_decision", lambda *a, **k: None )
-    result = PredictionResult( "yes_no", "c", "cbr_majority_vote", predicted_value=predicted_value, confidence=0.9 )
-    engine.record_outcome( str( uuid.uuid4() ), result, actual_value, "yes_no", None, None )
+    result = PredictionResult( response_type, "c", "cbr_majority_vote", predicted_value=predicted_value, confidence=0.9 )
+    engine.record_outcome( str( uuid.uuid4() ), result, actual_value, response_type, None, None )
     return seen
 
 
@@ -366,3 +372,124 @@ def test_example_6_open_a_neither_forecast_against_a_no_with_a_reason_plain_code
     match, detail = compare_complete_action_yes_no( { "value": "neither", "qualifier": "ask first" }, { "value": "no [comment: too risky]" }, judge=failing_judge )
     assert ( match, detail[ "plain_code_match" ] ) == ( False, False )
     assert detail[ "stance" ][ "predicted_qualifier" ] == "ask first" and detail[ "stance" ][ "actual_qualifier" ] == "too risky"
+
+
+# ---- the whole-card batch comparison --------------------------------------------------------------
+
+CARD_FORECAST = { "fields": { "who": { "gist": "me" }, "len": { "gist": "short" } }, "qualifier": "today" }
+CARD_ANSWER   = { "answers": { "len": "long", "who": "you", "blank": "" } }
+PREDICTED     = "len: short\nwho: me; today"
+ACTUAL        = "len: long\nwho: you"
+
+
+def whole( predicted, actual, judge=failing_judge ):
+    """Score one batch card with the whole-card comparison."""
+    return compare_complete_action_open_ended_batch( predicted, actual, judge=judge, whole_card=True )
+
+
+def test_the_batch_texts_are_one_line_per_answered_field_with_the_conditions_once():
+    """Answer order, blank fields left out, the conditions after the last forecast line only."""
+    answered = answered_texts( { "len": { "text": "long", "selected": [ "long" ] }, "tags": { "text": None, "selected": [ "a", "b" ] }, "no": { "text": "", "selected": [] } } )
+    assert answered == { "len": "long", "tags": "a; b" }
+    assert answered_texts( None ) == {}
+    assert batch_card_texts( { "len": "long", "who": "you" }, CARD_FORECAST ) == ( PREDICTED, ACTUAL, [] )
+    assert batch_card_texts( { "len": "long", "x": "y" }, CARD_FORECAST ) == ( "len: short; today", "len: long\nx: y", [ "x" ] )
+    assert batch_card_texts( { "x": "y" }, { "qualifier": "today" } ) == ( None, "x: y", [ "x" ] )
+
+
+@pytest.mark.parametrize( "keeps, invents, expected", [ ( True, True, True ), ( False, True, False ), ( True, False, False ) ] )
+def test_the_judge_reads_the_whole_card_once( keeps, invents, expected ):
+    """One call, both texts whole, and the card passes only when both booleans hold."""
+    judge         = judge_saying( keeps, invents )
+    match, detail = whole( CARD_FORECAST, CARD_ANSWER, judge )
+    assert judge.calls == [ ( PREDICTED, ACTUAL ) ]
+    assert match is expected
+    assert ( detail[ "unit" ], detail[ "fields_total" ], detail[ "fields_abstained" ], detail[ "plain_code_match" ] ) == ( "card", 2, 0, False )
+    assert detail[ "judge" ] == { "keeps_every_restriction": keeps, "invents_nothing": invents }
+    assert "fields_passed" not in detail
+
+
+def test_the_same_whole_text_passes_without_the_judge():
+    """Case and outer space apart, with no condition, there is nothing to judge."""
+    match, detail = whole( { "answers": { "len": "Long", "tags": [ "a", "b" ] } }, { "answers": { "len": "long", "tags": [ "a", "b" ] } } )
+    assert match is True and detail[ "plain_code_match" ] is True
+    assert detail[ "similarity_match" ] is not None and "judge" not in detail
+
+
+def test_a_condition_keeps_equal_words_from_passing_without_the_judge():
+    """The conditions are part of the forecast's text, so they go to the judge."""
+    match, detail = whole( { "answers": { "len": "long" }, "qualifier": "today" }, { "answers": { "len": "long" } }, judge=None )
+    assert ( match, detail[ "reason" ] ) == ( None, "judge_required" )
+
+
+def test_a_field_with_no_gist_fails_the_card_without_a_judge_call():
+    """An answered field the forecast skipped is an abstention, as in the field-by-field rule."""
+    match, detail = whole( { "fields": { "len": { "gist": "long" } } }, CARD_ANSWER )
+    assert match is False
+    assert ( detail[ "abstained" ], detail[ "fields_abstained" ], detail[ "fields_total" ] ) == ( True, 1, 2 )
+
+
+@pytest.mark.parametrize( "predicted, actual, match, reason", [
+    ( CARD_FORECAST,                   None,                          None,  "missing_data" ),
+    ( CARD_FORECAST,                   { "answers": {} },             None,  "empty_answers" ),
+    ( CARD_FORECAST,                   { "answers": { "len": "" } },  None,  "empty_answers" ),
+    ( None,                            CARD_ANSWER,                   False, "abstained" ),
+    ( {},                              CARD_ANSWER,                   False, "abstained" ),
+    ( { "answers": { "other": "x" } }, CARD_ANSWER,                   False, "abstained" ),
+] )
+def test_whole_card_guards( predicted, actual, match, reason ):
+    """Nothing to score reads None, and a forecast that says nothing is an abstention."""
+    found, detail = whole( predicted, actual )
+    assert found is match
+    assert detail[ "reason" ] == reason
+
+
+def test_with_the_whole_card_switch_off_the_batch_comparison_stays_field_by_field():
+    """The judge is asked once per differing field and the conditions are not read."""
+    judge         = judge_saying( True, True )
+    match, detail = compare_complete_action_open_ended_batch( { "answers": { "len": "short", "who": "me" }, "qualifier": "today" },
+                                                              { "answers": { "len": "long", "who": "you" } }, judge=judge )
+    assert judge.calls == [ ( "short", "long" ), ( "me", "you" ) ]
+    assert match is True and detail[ "fields_passed" ] == 2 and "unit" not in detail
+
+
+def test_the_whole_card_switch_binds_only_the_batch_comparator():
+    """Only the batch type takes it, and only under the complete-action measure."""
+    bound = get_comparator( "open_ended_batch", complete_action=True, whole_card_batch=True )
+    assert bound.keywords[ "whole_card" ] is True
+    assert "whole_card" not in get_comparator( "open_ended_batch", complete_action=True ).keywords
+    for kind in ( "yes_no", "open_ended", "multiple_choice" ):
+        assert "whole_card" not in get_comparator( kind, complete_action=True, whole_card_batch=True ).keywords
+    assert get_comparator( "open_ended_batch", whole_card_batch=True ) is compare_open_ended_batch
+
+
+def test_the_whole_card_switch_ships_off_in_the_code_and_the_ini():
+    """The default and the shipped settings line both say off."""
+    assert cfg.DEFAULT_COMPLETE_ACTION_WHOLE_CARD_BATCH_ENABLED is False
+    ini = ( Path( cu.get_project_root() ) / "src/conf/lupin-app.ini" ).read_text()
+    assert re.findall( r"^prediction engine complete action whole card batch enabled\s*=\s*(\w+)", ini, re.M ) == [ "false" ]
+
+
+@pytest.mark.parametrize( "complete, whole_card, expected", [ ( False, True, {} ), ( True, False, {} ), ( True, True, { "whole_card": True } ) ] )
+def test_record_outcome_passes_the_switch_to_the_batch_comparator( engine, monkeypatch, complete, whole_card, expected ):
+    """The engine asks for the whole card only when both switches are on."""
+    seen = []
+    real = prediction_engine.get_comparator
+    def spy( response_type, **kwargs ):
+        comparator = real( response_type, **kwargs )
+        seen.append( getattr( comparator, "keywords", {} ) )
+        return comparator
+    monkeypatch.setattr( prediction_engine, "get_comparator", spy )
+    engine.complete_action_scoring_enabled          = complete
+    engine.complete_action_whole_card_batch_enabled = whole_card
+    _record( engine, monkeypatch, { "answers": { "len": "short" } }, { "answers": { "len": "long" } }, "open_ended_batch" )
+    assert { key: value for key, value in seen[ 0 ].items() if key == "whole_card" } == expected
+
+
+def test_config_version_moves_with_the_whole_card_switch_and_not_when_off( engine ):
+    """On adds a setting to the version; off leaves every earlier version string as it was."""
+    base = engine.config_version()
+    engine.complete_action_whole_card_batch_enabled = True
+    on   = engine.config_version()
+    engine.complete_action_whole_card_batch_enabled = False
+    assert on != base and engine.config_version() == base

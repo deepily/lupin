@@ -144,8 +144,12 @@ def test_init_defaults_without_config():
     PredictionEngine.reset()
 
 
-def test_init_with_config_mgr_reads_keys():
-    """A config_mgr drives every key via .get(...) and ORs debug."""
+@pytest.mark.parametrize( "scoring, whole_card", [ ( True, False ), ( False, True ) ] )
+def test_init_with_config_mgr_reads_keys( scoring, whole_card ):
+    """A config_mgr drives every key via .get(...) and ORs debug.
+
+    The two complete-action switches take opposite values, so reading one key for the other fails.
+    """
     class FakeConfig:
         def get( self, key, default=None, return_type=None ):
             table = {
@@ -162,7 +166,8 @@ def test_init_with_config_mgr_reads_keys():
             "prediction engine recency half life days"        : 21.0,
                 "prediction engine per field multiple choice enabled" : True,
             "prediction engine lookup neither forecast enabled" : True,
-            "prediction engine complete action scoring enabled" : True,
+            "prediction engine complete action scoring enabled" : scoring,
+            "prediction engine complete action whole card batch enabled" : whole_card,
             "prediction engine timeout defaults excluded enabled" : True,
                 "prediction engine candidate retry dedupe enabled"    : True,
                 "prediction engine candidate template cap enabled"    : True,
@@ -209,7 +214,8 @@ def test_init_with_config_mgr_reads_keys():
     assert eng.three_way_enabled is True
     assert eng.recency_half_life_days == 21.0
     assert eng.calibration_enabled is True
-    assert eng.lookup_neither_forecast_enabled is True and eng.complete_action_scoring_enabled is True
+    assert eng.lookup_neither_forecast_enabled is True
+    assert ( eng.complete_action_scoring_enabled, eng.complete_action_whole_card_batch_enabled ) == ( scoring, whole_card )
     # debug = config(False) OR debug(True) = True
     assert eng.debug is True
     PredictionEngine.reset()

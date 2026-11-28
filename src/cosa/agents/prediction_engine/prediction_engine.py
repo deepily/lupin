@@ -62,6 +62,7 @@ from cosa.agents.prediction_engine.config import (
     PREDICTOR_VERSION,
     DEFAULT_LOOKUP_NEITHER_FORECAST_ENABLED,
     DEFAULT_COMPLETE_ACTION_SCORING_ENABLED,
+    DEFAULT_COMPLETE_ACTION_WHOLE_CARD_BATCH_ENABLED,
     DEFAULT_CANDIDATE_RETRY_DEDUPE_ENABLED,
     DEFAULT_CANDIDATE_TEMPLATE_CAP_ENABLED,
     DEFAULT_CANDIDATE_TEMPLATE_CAP,
@@ -157,6 +158,7 @@ class PredictionEngine:
             self.timeout_defaults_excluded_enabled = config_mgr.get( "prediction engine timeout defaults excluded enabled", default=str( DEFAULT_TIMEOUT_DEFAULTS_EXCLUDED_ENABLED ), return_type="boolean" )
             self.lookup_neither_forecast_enabled = config_mgr.get( "prediction engine lookup neither forecast enabled", default=str( DEFAULT_LOOKUP_NEITHER_FORECAST_ENABLED ), return_type="boolean" )
             self.complete_action_scoring_enabled = config_mgr.get( "prediction engine complete action scoring enabled", default=str( DEFAULT_COMPLETE_ACTION_SCORING_ENABLED ), return_type="boolean" )
+            self.complete_action_whole_card_batch_enabled = config_mgr.get( "prediction engine complete action whole card batch enabled", default=str( DEFAULT_COMPLETE_ACTION_WHOLE_CARD_BATCH_ENABLED ), return_type="boolean" )
             self.candidate_retry_dedupe_enabled = config_mgr.get( "prediction engine candidate retry dedupe enabled", default=str( DEFAULT_CANDIDATE_RETRY_DEDUPE_ENABLED ), return_type="boolean" )
             self.candidate_template_cap_enabled = config_mgr.get( "prediction engine candidate template cap enabled", default=str( DEFAULT_CANDIDATE_TEMPLATE_CAP_ENABLED ), return_type="boolean" )
             self.candidate_template_cap         = int( config_mgr.get( "prediction engine candidate template cap", default=str( DEFAULT_CANDIDATE_TEMPLATE_CAP ), return_type="int" ) )
@@ -193,6 +195,7 @@ class PredictionEngine:
             self.timeout_defaults_excluded_enabled = DEFAULT_TIMEOUT_DEFAULTS_EXCLUDED_ENABLED
             self.lookup_neither_forecast_enabled = DEFAULT_LOOKUP_NEITHER_FORECAST_ENABLED
             self.complete_action_scoring_enabled = DEFAULT_COMPLETE_ACTION_SCORING_ENABLED
+            self.complete_action_whole_card_batch_enabled = DEFAULT_COMPLETE_ACTION_WHOLE_CARD_BATCH_ENABLED
             self.candidate_retry_dedupe_enabled = DEFAULT_CANDIDATE_RETRY_DEDUPE_ENABLED
             self.candidate_template_cap_enabled = DEFAULT_CANDIDATE_TEMPLATE_CAP_ENABLED
             self.candidate_template_cap         = DEFAULT_CANDIDATE_TEMPLATE_CAP
@@ -1800,6 +1803,7 @@ class PredictionEngine:
         if self.per_field_mc_enabled: settings[ "per_field_mc_enabled" ] = True   # absent when off, so every earlier version string is unchanged
         if self.lookup_neither_forecast_enabled: settings[ "lookup_neither_forecast_enabled" ] = True
         if self.complete_action_scoring_enabled: settings[ "complete_action_scoring_enabled" ] = True
+        if self.complete_action_whole_card_batch_enabled: settings[ "complete_action_whole_card_batch_enabled" ] = True
         if self.candidate_retry_dedupe_enabled: settings[ "candidate_retry_dedupe_enabled" ] = True
         if self.candidate_template_cap_enabled: settings[ "candidate_template_cap" ] = self.candidate_template_cap
         if self.category_as_ranking: settings[ "category_rank_boost" ] = self.category_rank_boost
@@ -2186,6 +2190,7 @@ class PredictionEngine:
 
             # Compare prediction against actual (a multiple-choice card is scored by its stored schema)
             scoring    = { "complete_action": True } if self.complete_action_scoring_enabled else {}   # passed only when on, so the switch-off call is exactly as before
+            if self.complete_action_whole_card_batch_enabled: scoring[ "whole_card_batch" ] = True
             comparator = get_comparator( response_type, open_ended_threshold=self.open_ended_match_threshold, response_options=response_options, per_field=self.per_field_mc_enabled, **scoring )
             predicted_dict = prediction_result._wrap_predicted_value()
             accuracy_match, accuracy_detail = comparator( predicted_dict, actual_dict )
