@@ -61,7 +61,7 @@ def load_config( root ):
     Raises:
         - OSError when the file cannot be read, ValueError when it is not JSON or the cutoff has no offset
     """
-    with open( root + CONFIG_PATH, encoding="utf-8" ) as handle: config = json.load( handle )
+    config = cu.get_file_as_json( root + CONFIG_PATH )
     config[ "cutoff" ] = datetime.datetime.fromisoformat( config[ "cutoff" ] )
     if config[ "cutoff" ].tzinfo is None: raise ValueError( "the cutoff needs an offset" )
     return config
