@@ -83,6 +83,7 @@ _SPEAKERPHONE_LIFTABLE_PRIORITIES = frozenset(
     p.value for p in NotificationPriority if p.value not in ( "high", "urgent" )
 )
 from cosa.utils.notification_utils import (
+    DISMISSED_SOURCE,
     format_questions_for_tts,
     convert_questions_for_api,
     format_open_ended_batch_for_tts,
@@ -1975,7 +1976,7 @@ def ask_yes_no(
     """
     Ask a yes/no question and get the user's response as a string. A convenience wrapper for quick binary decisions, with a third "Neither" escape hatch for when the question itself needs re-framing. The user may attach a qualifying comment to any answer via the UI.
 
-    Returns an annotated string: "yes", "no" or "neither", optionally suffixed with "[comment: ...]", and PREFIXED with "[default used] " (the same prefix `converse` uses) when the value is a substituted default rather than something the user chose. On ANY non-answer (timeout, expiry, user offline, transport error, server error, request-validation failure) it returns the default PREFIXED with "[default used] ": this verb has no error shape, and a bare default would be indistinguishable from a keypress. A genuine keypress is returned CLEAN. A prefixed value is NOT a ruling: do not treat it as authorization. On "neither", treat the response as a signal that the question needs re-framing, not as a soft yes or no: read the comment (if present) and ask a clearer follow-up.
+    Returns an annotated string: "yes", "no" or "neither", optionally suffixed with "[comment: ...]". A substituted default, which the user did not choose, starts with "[default used] " (the same prefix `converse` uses). A timeout, expiry, offline user, transport error, server error or invalid request returns the default with that prefix. A bare default would look like a keypress. The one exception is a card the user closes with the ✕. It returns "[error: dismissed]", with no default and no yes or no. A real keypress comes back with no prefix. A prefixed value is not a ruling: do not treat it as authorization. On "neither", the question needs re-framing; it is not a soft yes or no. Read the comment (if present) and ask a clearer follow-up.
 
     Requires:
         - question is a non-empty string
@@ -2038,6 +2039,10 @@ def ask_yes_no(
         if response.default_used:
             return f"{DEFAULT_USED_MARKER}{result}"
         return result
+
+    # The ✕ answers nothing, so no default stands in for it (row dd03b0f9).
+    if response.status == DISMISSED_SOURCE:
+        return f"[error: {response.status}]"
 
     # 🔴 THE CATCH-ALL, and it is why this verb is worse than the one row
     # e5f21fff is titled after. It swallows timeout, expiry, offline-without-a-
