@@ -20,7 +20,15 @@ from tests.helpers.fake_database import fake_no_forecast_row
 
 @pytest.fixture( autouse=True )
 def forecast_database( monkeypatch ):
-    """An answer reads its forecast row; here there is none, and no database is opened."""
+    """
+    An answer reads its forecast row; here there is none, and no database is opened.
+
+    An ask also starts the background context forecast when its switch is on, which another file's settings can
+    leave on. That job reads the database, so it does nothing here; a test of the switch puts its own recorder in.
+    """
+    async def no_context_job( *args, **kwargs ): return None
+
+    monkeypatch.setattr( "cosa.agents.prediction_engine.context_hint.run_and_publish", no_context_job )
     yield from fake_no_forecast_row( monkeypatch )
 
 
