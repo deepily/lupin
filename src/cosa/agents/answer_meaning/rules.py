@@ -16,7 +16,7 @@ import json
 
 from cosa.agents.prediction_engine.episode_view import fields_of
 from cosa.research.preference_replay.cohorts import answer_source_of
-from cosa.utils.notification_utils import extract_qualifier_comment, parse_field_selections
+from cosa.utils.notification_utils import extract_qualifier_comment, is_dismissed, parse_field_selections
 
 SINGLE_KEY     = "answer"
 TIMEOUT_SOURCE = "timeout_default"
@@ -210,6 +210,7 @@ def draft_of( notification ):
         - returns the draft the module docstring describes
         - a response_value without text, or neither a timeout default nor "human" by answer_source_of, adds unreadable_payload and no field,
           so an answer nobody can be shown to have given is never read as a stance
+        - a dismissed card adds cancellation and no field, whatever its type
         - a timeout default or a cancelled card adds cancellation; a yes or no or multiple-choice card then has no field,
           and an open-ended or batch card has no_answer fields
 
@@ -220,6 +221,10 @@ def draft_of( notification ):
     if response_type not in TEXT_TYPES + FIELD_TYPES: raise ValueError( f"unknown response type {response_type!r}" )
     draft  = { "response_type": response_type, "card_text": card_text_of( notification ), "unknowns": [], "fields": {}, "plain": {} }
     stored = notification.response_value
+    if is_dismissed( stored ):
+        # Closed with the ✕: no answer, so no field and nothing read as a stance.
+        draft[ "unknowns" ].append( "cancellation" )
+        return draft
     value  = stored.get( "value" ) if isinstance( stored, dict ) else None
     source = stored.get( "source" ) if isinstance( stored, dict ) else None
     if not isinstance( value, str ) or ( source != TIMEOUT_SOURCE and answer_source_of( stored ) != "human" ):

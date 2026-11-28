@@ -23,7 +23,7 @@ from types import SimpleNamespace
 # Import dependencies and services
 from cosa.config.app_timezone import get_app_timezone, process_config_mgr
 from cosa.config.switch_reader import read_switch
-from cosa.utils.notification_utils import normalize_input_route, sender_session_suffix
+from cosa.utils.notification_utils import DISMISSED_SOURCE, is_dismissed, normalize_input_route, sender_session_suffix
 from ..notification_fifo_queue import NotificationFifoQueue, NOTIFICATION_PRIORITIES
 from ..websocket_manager import WebSocketManager
 from ..middleware.api_key_auth import require_api_key, require_api_key_or_jwt, authenticated_account_email
@@ -128,7 +128,7 @@ jobs_notification_queue = None
 websocket_manager = None
 
 # Global state for pending responses (Phase 2.1 SSE blocking flow)
-# {notification_id: {"event": asyncio.Event(), "response_data": None, "answered_by": None}}
+# {notification_id: {"event": asyncio.Event(), "response_data": None, "answered_by": None, "dismissed": False}}
 pending_responses = {}
 
 # ── Idempotency cache: prevents duplicate notifications from retry loops ──
@@ -349,10 +349,15 @@ def _extract_response_value( response_value ):
 
     The stored value may be dict-wrapped (read from `value`) or bare. A non-string answer is `json.dumps`-ed.
     """
-    if response_value is None:
+    if response_value is None or is_dismissed( response_value ):
         return None
     val = response_value.get( "value" ) if isinstance( response_value, dict ) else response_value
     return val if isinstance( val, str ) else json.dumps( val )
+
+
+# What a waiting asker is told when its card is dismissed. It is an error frame because every asker,
+# including one started before dismissals existed, applies no default on an error.
+DISMISSED_FRAME = f"data: {json.dumps( { 'status': 'error', 'message': DISMISSED_SOURCE } )}\n\n"
 
 
 async def _ask_reattach_generator( notification_id, timeout_seconds ):
@@ -377,6 +382,9 @@ async def _ask_reattach_generator( notification_id, timeout_seconds ):
     while True:
         row = await asyncio.to_thread( _read_notification_state_sync, notification_id )
         if row is not None:
+            if is_dismissed( row[ "response_value" ] ):
+                yield DISMISSED_FRAME
+                return
             if row[ "responded_at" ] is not None:
                 val         = _extract_response_value( row[ "response_value" ] )
                 answered_by = _stored_answered_by( row[ "response_value" ] )
@@ -736,6 +744,7 @@ def _mark_notification_expired_sync( notification_id ):
 
     Ensures:
         - marks the Notification row expired
+        - returns True when the card had been dismissed meanwhile, so the waiter is given no default; otherwise False
 
     Raises:
         - propagates DB errors to the caller
@@ -761,7 +770,11 @@ def _mark_notification_expired_sync( notification_id ):
         # test_the_timeout_guard_value_matches_every_creation_path.py holds
         # that census, so a third path reddens a named test instead of
         # silently making this comment false.
-        repo.mark_expired( uuid.UUID( notification_id ), expected_state="delivered" )
+        if repo.mark_expired( uuid.UUID( notification_id ), expected_state="delivered" ) is not None:
+            return False
+        # Something else settled the card first. A dismissal is the one case the waiter must hear about.
+        row = repo.get_by_id( uuid.UUID( notification_id ) )
+        return row is not None and is_dismissed( row.response_value )
 
 
 def _record_review_ruling_sync( notification_id ):
@@ -814,7 +827,7 @@ def _enqueue_extractor_sync( notification_id, submit_result ):
     return enqueue_after_answer( main_module.jobs_todo_queue, notification_id, str( recipient ), email, submit_result[ "response_options" ] )
 
 
-def _submit_response_sync( notification_id, response_value, answered_by=None, input_route=None ):
+def _submit_response_sync( notification_id, response_value, answered_by=None, input_route=None, dismissed=False ):
     """
     Read, validate and update a notification response synchronously, off the event loop.
 
@@ -831,6 +844,9 @@ def _submit_response_sync( notification_id, response_value, answered_by=None, in
           period when expired
         - persists the response (wrapping plain strings as {value, source}), with the
           server's `answered_by` stamped into it when one is passed
+        - with dismissed True, response_value is ignored: the card is expired with no default, its response_value is
+          { source: "dismissed" } plus any answered_by, and responded_at stays empty
+        - a card already dismissed takes no later answer, and an expired card takes no dismissal
         - returns a dict with recipient_id, job_id, sender_id, sender_persona and the stored
           response_options (the card's schema, or None), for the broadcast and the outcome hook
 
@@ -906,6 +922,18 @@ def _submit_response_sync( notification_id, response_value, answered_by=None, in
                 detail      = "Notification already responded to"
             )
 
+        if is_dismissed( notification.response_value ):
+            raise HTTPException(
+                status_code = 400,
+                detail      = "Notification already dismissed"
+            )
+
+        if dismissed and notification.state == "expired":
+            raise HTTPException(
+                status_code = 400,
+                detail      = "Notification already expired, so there is nothing to dismiss"
+            )
+
         # Grace period check - read from config (supports pause button feature)
         import lupin_app.main as main_module
         config_mgr = main_module.config_mgr
@@ -936,10 +964,14 @@ def _submit_response_sync( notification_id, response_value, answered_by=None, in
         sender_persona      = notification.sender_persona
         response_options    = notification.response_options
 
-        # Update database with response (pass dict, not JSON string); a plain string is wrapped under "value"
-        response_dict = _stored_response_dict( response_value, answered_by, input_route )
-
-        updated = repo.update_response( uuid.UUID( notification_id ), response_dict )
+        if dismissed:
+            # Settled here, not by the client staying silent: a pending card would time out and take its default.
+            updated = repo.mark_expired( parsed_id, apply_default=False )
+            if updated: updated.response_value = { "source": DISMISSED_SOURCE, ANSWERED_BY_KEY: answered_by }
+        else:
+            # The dict goes to the database as it is; a plain string is wrapped under "value"
+            response_dict = _stored_response_dict( response_value, answered_by, input_route )
+            updated = repo.update_response( uuid.UUID( notification_id ), response_dict )
 
         if not updated:
             raise HTTPException(
@@ -1605,7 +1637,8 @@ async def notify_user(
         pending_responses[notification_id] = {
             "event"         : response_event,
             "response_data" : None,
-            "answered_by"   : None
+            "answered_by"   : None,
+            "dismissed"     : False
         }
 
         # DEBUG: Log the response_default value before pushing to queue
@@ -1865,6 +1898,10 @@ async def notify_user(
                     timeout = timeout_seconds
                 )
 
+                if pending_responses[notification_id]["dismissed"]:
+                    yield DISMISSED_FRAME
+                    return
+
                 # Response received!
                 response    = pending_responses[notification_id]["response_data"]
                 answered_by = pending_responses[notification_id][ANSWERED_BY_KEY]
@@ -1904,7 +1941,10 @@ async def notify_user(
                 # Mark as expired in PostgreSQL. Lever B (surgical pass 2):
                 # blocking DB write off the event loop — a fleet of asks expiring
                 # together used to serialize the loop on these writes.
-                await asyncio.to_thread( _mark_notification_expired_sync, notification_id )
+                # A dismissal that landed as the wait ran out is still a dismissal: no default goes to the asker.
+                if await asyncio.to_thread( _mark_notification_expired_sync, notification_id ) is True:
+                    yield DISMISSED_FRAME
+                    return
 
                 # Task 7: Broadcast notification_expired WebSocket event.
                 # Phase C migration (2026-04-27): use the canonical dispatch
@@ -2003,6 +2043,7 @@ async def submit_notification_response(
           stored answer, the in-memory pending entry, and the `responded` frame
         - Signals waiting SSE stream via asyncio.Event
         - Broadcasts notification_responded WebSocket event
+        - request_body.dismissed true dismisses instead: no answer, an error frame, a notification_expired broadcast
         - Accepts responses within the grace period after expiration. The window is
           the `notification grace period seconds` INI key, not a fixed 30s. The key is
           named rather than its value repeated, so re-tuning the window cannot make this
@@ -2028,6 +2069,7 @@ async def submit_notification_response(
         # Extract fields from request body
         notification_id = request_body.get( "notification_id" )
         response_value  = request_body.get( "response_value" )
+        dismissed       = request_body.get( "dismissed" ) is True
 
         if not notification_id:
             raise HTTPException(
@@ -2035,10 +2077,16 @@ async def submit_notification_response(
                 detail      = "notification_id is required in request body"
             )
 
-        if response_value is None:
+        if response_value is None and not dismissed:
             raise HTTPException(
                 status_code = 422,
                 detail      = "response_value is required in request body"
+            )
+
+        if dismissed and response_value is not None:
+            raise HTTPException(
+                status_code = 422,
+                detail      = "a dismissal carries no response_value"
             )
 
         # Phase 2.4: Validate and sanitize response_value for open-ended responses
@@ -2059,10 +2107,28 @@ async def submit_notification_response(
         answered_by         = _answered_by( authenticated_user_id, account_email, x_api_key )
         input_route         = normalize_input_route( request_body.get( "input_route" ) ) if _capture_fields_enabled() else None
         submit_result       = await asyncio.to_thread(
-            _submit_response_sync, notification_id, response_value, answered_by, input_route
+            _submit_response_sync, notification_id, response_value, answered_by, input_route, dismissed
         )
         recipient_id        = submit_result[ "recipient_id" ]
         notification_job_id = submit_result[ "job_id" ]
+
+        if dismissed:
+            # No answer: no outcome, no extractor, no labeller. Wake the asker and clear the card everywhere.
+            if notification_id in pending_responses:
+                pending_responses[notification_id]["dismissed"] = True
+                pending_responses[notification_id]["event"].set()
+            try:
+                ws_manager.emit_to_user_or_listener_sync(
+                    user_id = recipient_id,
+                    job_id  = notification_job_id,
+                    event   = "notification_expired",
+                    data    = { "notification_id": notification_id, "default_used": None, "timeout": False, "dismissed": True,
+                                "timestamp": datetime.now( timezone.utc ).isoformat() }
+                )
+            except Exception as e:
+                print( f"[NOTIFY] ⚠️ Failed to broadcast the dismissal: {e}" )
+            return { "status": "success", "message": f"Notification {notification_id} dismissed", "notification_id": notification_id,
+                     "dismissed": True, "answered_by": answered_by }
         asker_sender_id     = submit_result[ "sender_id" ]
         # The asking session's #hash8 — the listener/durable routing key when the
         # answer must travel by session rather than by job (§4.3 step 2). None when

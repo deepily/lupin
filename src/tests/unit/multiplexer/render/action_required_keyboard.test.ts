@@ -39,6 +39,7 @@ interface Harness {
   root     : HTMLElement;
   sent     : Array<{ idHash: string; response: ActionRequiredResponse }>;
   paused   : string[];
+  dismissed: string[];
   items    : ActionRequiredItem[];
 }
 
@@ -54,10 +55,12 @@ let live: Harness | null = null;
 function mount( items: ActionRequiredItem[], activeContext: string | null = null ): Harness {
   const sent   : Array<{ idHash: string; response: ActionRequiredResponse }> = [];
   const paused : string[] = [];
+  const dismissed : string[] = [];
   const store: ActionRequiredStoreLike = {
     list            : () => items,
     getById         : ( id ) => items.find( ( i ) => i.id_hash === id ),
     respondAndAwait : async ( idHash, response ) => { sent.push( { idHash, response } ); },
+    dismissAndAwait : async ( idHash ) => { dismissed.push( idHash ); },
     togglePause     : ( id ) => { paused.push( id ); return true; },
     recordStep      : () => {},
   };
@@ -74,7 +77,7 @@ function mount( items: ActionRequiredItem[], activeContext: string | null = null
   root.id = "action-required-pane";
   document.body.appendChild( root );
   renderer.mount( root );
-  const h: Harness = { renderer, root, sent, paused, items };
+  const h: Harness = { renderer, root, sent, paused, dismissed, items };
   live = h;
   return h;
 }
@@ -185,16 +188,16 @@ test( "C toggles — a second press closes the row again", () => {
 test( "Escape cancels the active card through the ✕'s own path", () => {
   const h = mount( [ item( { default: "no" } ) ] );
   keydown( "Escape" );
-  assert.equal( h.sent.length, 1 );
-  assert.equal( h.sent[ 0 ]!.idHash, "ar1" );
+  assert.deepEqual( h.dismissed, [ "ar1" ] );
+  assert.equal( h.sent.length, 0, "a dismissal sends no answer" );
 } );
 
 test( "Escape is a keydown, not a keypress — legacy splits them for exactly this", () => {
   const h = mount( [ item() ] );
   press( "Escape" );
-  assert.equal( h.sent.length, 0, "keypress must not cancel" );
+  assert.equal( h.dismissed.length, 0, "keypress must not cancel" );
   keydown( "Escape" );
-  assert.equal( h.sent.length, 1, "keydown must" );
+  assert.equal( h.dismissed.length, 1, "keydown must" );
 } );
 
 // Bug da15c818 — Escape that stops a recording must not also cancel the card. Focus is on
@@ -294,11 +297,11 @@ test( "a keydown that is not Escape leaves the head card alone", () => {
   // Positive control: Escape really does cancel through this same listener, so a
   // quiet Tab below is the guard working rather than no listener being attached.
   keydown( "Escape" );
-  assert.equal( h.sent.length, 1, "control — the keydown listener is attached and Escape acts" );
+  assert.equal( h.dismissed.length, 1, "control — the keydown listener is attached and Escape acts" );
   keydown( "Tab" );
   keydown( "a" );
   keydown( "ArrowDown" );
-  assert.equal( h.sent.length, 1, "no other keydown reached the card" );
+  assert.equal( h.dismissed.length, 1, "no other keydown reached the card" );
 } );
 
 test( "a card that is in the store but has no widget in the slot is not acted on", () => {
@@ -307,12 +310,12 @@ test( "a card that is in the store but has no widget in the slot is not acted on
   // null arm of that lookup — distinct from the no-cards-at-all case above it.
   const h = mount( [ item() ] );
   keydown( "Escape" );
-  assert.equal( h.sent.length, 1, "control — the card is reachable while its widget is mounted" );
+  assert.equal( h.dismissed.length, 1, "control — the card is reachable while its widget is mounted" );
   const slot = h.root.querySelector<HTMLElement>( '[data-testid="multiplexer-action-required-active-slot"]' );
   assert.ok( slot !== null, "the slot exists, so emptying it below means something" );
   slot.replaceChildren();
   press( "p" );
   keydown( "Escape" );
-  assert.equal( h.sent.length, 1, "no further answer once the widget is gone from the slot" );
+  assert.equal( h.dismissed.length, 1, "no further answer once the widget is gone from the slot" );
   assert.deepEqual( h.paused, [], "and no pause either — the lookup returned null before either path" );
 } );
