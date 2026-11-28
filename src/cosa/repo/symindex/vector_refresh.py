@@ -139,6 +139,7 @@ def run_refresh( root, writer, client, state_path, now, force=False, log=print, 
         - a rebuild is attempted up to the module's attempt count, and only a TimeoutError is retried
         - last_run_date is recorded only for a fresh set or a finished build, so a failed day is due again at the next tick
         - a failure records last_outcome "failed" and last_error, and keeps the previous last_run_date and built_at
+        - an info reply of the wrong shape (KeyError or TypeError) is such a failure and returns EXIT_FAILED
         - a held build lock returns EXIT_LOCK_HELD and leaves the state file untouched
     """
     state = lt.read_state( state_path )
@@ -175,7 +176,7 @@ def run_refresh( root, writer, client, state_path, now, force=False, log=print, 
             log( f"refresh skipped: {e}" )
             return EXIT_LOCK_HELD, { "ran": False, "reason": e.code }
         return _fail( state_path, state, now, str( e ), log, EXIT_NAMED )
-    except ( RuntimeError, ValueError, OSError ) as e:
+    except ( RuntimeError, ValueError, OSError, KeyError, TypeError ) as e:
         return _fail( state_path, state, now, f"{type( e ).__name__}: {e}", log, EXIT_FAILED )
     summary = { "ran": True, "outcome": "built", "reason": why, "rows": report[ "rows" ], "manifest_hash": report[ "manifest_hash" ],
                 "purposes_written": report[ "purposes" ][ "written" ], "seconds": report[ "seconds" ], "built_at": report[ "built_at" ],
