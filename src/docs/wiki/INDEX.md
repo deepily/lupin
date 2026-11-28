@@ -224,6 +224,8 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[labelling-run-check]] — the run-check that rules on a model-written work-alike inside a sandbox. `cosa.repo.labelling` (run_check, run_check_child)
 - [[labelling-call-sites]] — where a key symbol is called, shown beside its source in a Set B item. `cosa.repo.labelling` (call_sites)
 - [[labelling-gold-labels]] — the append-only gold-label store for answer-meaning cards, how a card's label is settled, and the Rick-against-reader kappa report. `cosa.repo.labelling` (gold_store, agreement_report)
+- [[answer-meaning-labeller]] — what a stored answer meant: the plain-code rules and the bounded model call. `cosa.agents` (answer_meaning.rules, labeller)
+- [[answer-meaning-labeller-runs]] — running the meaning labeller, the on-store hook and the certification stamp. `cosa.agents` (answer_meaning.runner, on_store), `cosa.repo.labelling` (gold_progress)
 - [[labelling-rick-page]] — Rick's offline labelling page for answer-meaning cards, and reading its export back as gold labels. `cosa.repo.labelling` (rick_page, rick_export)
 - [[labelling-voice-batches]] — answer-meaning cards out to Rick in voice batches, and his spoken answers back as gold labels. `cosa.repo.labelling` (voice_batches)
 - [[answer-card-sample-scripts]] — the seeded sample of answered cards for the gold labels, and each item's card type for the agreement report. `scripts` (build_answer_card_sample, build_item_card_types)

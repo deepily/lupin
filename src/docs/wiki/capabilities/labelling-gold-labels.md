@@ -15,6 +15,7 @@ pins:
   - cosa.repo.labelling.agreement_report.compare@71ef2aeccc
   - cosa.repo.labelling.agreement_report.report@78da2f51eb
   - cosa.repo.labelling.agreement_report.main@9b39a6d81a
+  - cosa.repo.labelling.atom_agreement.atom_agreement@4054a7fec1
 ---
 # Answer-meaning gold labels and their agreement report
 
@@ -36,3 +37,4 @@ The store of gold labels for answer-meaning cards, written by Rick and by two AI
 - `compare( first, second, types )` reports kappa over the items both labelled, overall and for each card type.
 - `report( lines, types )` compares Rick's blind share with each reader, which is the figure the bar applies to. It also compares the two readers with each other, as a check that the reading repeats, not as a human bar.
 - `main` takes `--types`, the item-to-card-type file, and optional `--store` and `--out`. It prints the report as JSON with the types file's sha256. It writes `--out` only when that file does not exist yet. A file it cannot read, or an existing `--out`, returns 2.
+- `atom_agreement` scores one reader's condition atoms against another's as precision and recall; an empty denominator gives None with the reason.
