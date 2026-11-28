@@ -23,8 +23,8 @@ def forecast_database( monkeypatch ):
     """
     An answer reads its forecast row; here there is none, and no database is opened.
 
-    An ask also starts the background context forecast when its switch is on, which another file's settings can
-    leave on. That job reads the database, so it does nothing here; a test of the switch puts its own recorder in.
+    An ask also starts the background context forecast when its switch is on, as the INI ships it. That job reads
+    the database, so it does nothing here; a test of the switch puts its own recorder in.
     """
     async def no_context_job( *args, **kwargs ): return None
 
