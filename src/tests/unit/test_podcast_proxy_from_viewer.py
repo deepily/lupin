@@ -333,3 +333,11 @@ def test_a_different_review_on_the_same_bytes_and_type_is_its_own_job( world ):
 def test_an_unknown_review_in_a_click_is_a_422_and_claims_nothing( world ):
     assert _click_with( world, review="maybe" ).status_code == 422
     assert _spent( world ) == [ ] and world[ "flow" ].calls == [ ]
+
+
+def test_a_clicks_length_reaches_the_queued_job_and_another_length_is_its_own_job( world ):
+    answer = _click_with( world, length="long" )
+    assert answer.status_code == 200, answer.text
+    assert world[ "flow" ].calls[ 0 ][ "args" ][ "length" ] == "long"
+    assert _click_with( world, length="long" ).status_code == 409
+    assert _click_with( world, length="short" ).status_code == 200

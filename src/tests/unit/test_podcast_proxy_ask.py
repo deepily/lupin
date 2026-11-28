@@ -420,3 +420,14 @@ def test_the_card_for_a_one_shot_says_no_script_review_follows_and_for_ask_says_
 def test_an_unknown_review_is_a_422_and_makes_no_card( world ):
     _file( world )
     assert _ask( world, review="maybe" ).status_code == 422 and world[ "cards" ].created == [ ]
+
+
+def test_the_ask_door_writes_the_length_onto_the_card( world ):
+    _file( world )
+    assert _ask( world, length="long" ).status_code == 200
+    assert world[ "cards" ].created[ 0 ].payload[ "length" ] == "long"
+
+
+def test_the_ask_door_refuses_an_unknown_length( world ):
+    _file( world )
+    assert _ask( world, length="huge" ).status_code == 422

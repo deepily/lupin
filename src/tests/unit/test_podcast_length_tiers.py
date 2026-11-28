@@ -53,11 +53,10 @@ def test_the_target_scales_with_the_source_only_for_long( name, source_words, ta
     assert ln.get_tier( name ).target_words( source_words ) == target
 
 
-def test_over_means_too_many_words_or_too_many_turns_and_the_ceiling_itself_fits():
+def test_over_means_too_many_words_and_the_ceiling_itself_fits():
     tier = ln.get_tier( "medium" )
-    assert not tier.is_over( 1650, 30 )
-    assert tier.is_over( 1651, 30 )
-    assert tier.is_over( 1650, 31 )
+    assert not tier.is_over( 1650 )
+    assert tier.is_over( 1651 )
 
 
 def test_pause_tags_annotations_and_bare_punctuation_are_not_words():
@@ -71,7 +70,7 @@ def test_pause_tags_annotations_and_bare_punctuation_are_not_words():
 def test_the_card_line_shows_the_band_beside_what_was_made():
     tier = ln.get_tier( "medium" )
     line = ln.length_card_line( tier, 1500, 22, 588.0 )
-    assert line == "**Length**: medium (9 to 11 min, 1,350 to 1,650 words, at most 30 turns); script 1,500 words, 22 turns; measured audio 9.8 min"
+    assert line == "**Length**: medium (9 to 11 min, 1,350 to 1,650 words); script 1,500 words, 22 turns; measured audio 9.8 min"
     assert "(under the band)" in ln.length_card_line( tier, 1000, 22, 400.0 )
 
 
@@ -173,10 +172,24 @@ def test_still_over_after_the_one_revise_fails_loudly_with_the_counts_and_the_sa
     assert agent._save_script_async.await_args.args[ 0 ].get_total_word_count() == 2000     # saved whole, not trimmed
 
 
-def test_too_many_turns_alone_triggers_the_revise():
-    agent, client = _agent( 1500, turns=31, revised_turns=30 )
-    script, _     = _generate_and_fit( agent )
-    assert client.counts[ "revision" ] == 1 and script.get_segment_count() == 30
+def test_too_many_turns_alone_only_logs_a_warning( caplog ):
+    agent, client = _agent( 1500, turns=31 )
+    script, said  = _generate_and_fit( agent )
+    assert client.counts[ "revision" ] == 0 and script.get_segment_count() == 31 and said == []
+    assert "31 turns, over the medium cap of 30" in caplog.text
+
+
+def test_a_cut_that_still_has_too_many_turns_is_kept():
+    agent, _  = _agent( 3000, revised_words=1500, turns=40, revised_turns=35 )
+    script, _ = _generate_and_fit( agent )
+    assert script.get_total_word_count() == 1500 and script.get_segment_count() == 35
+
+
+def test_a_failed_cut_says_the_cut_failed_not_that_it_revised():
+    agent, client = _agent( 3000 )
+    client.replies[ "revision" ] = "not a script"
+    with pytest.raises( PodcastGenerationError, match="is too long and the cut failed: 3,000 words" ):
+        _generate_and_fit( agent )
 
 
 def test_under_the_floor_is_kept_with_a_warning_and_no_revise():

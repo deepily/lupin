@@ -2,8 +2,8 @@
 """
 Length tiers for the podcast generator.
 
-A podcast is short, medium or long. Each tier is a band of counted spoken words and a cap on
-dialogue turns. Our code counts the words; the model's own estimate is never read.
+A podcast is short, medium or long. Each tier is a band of counted spoken words and a turn cap.
+Our code counts the words; the model's own estimate is never read. Only words can fail a job.
 """
 
 import re
@@ -53,14 +53,14 @@ class LengthTier:
         if not self.scales_with_source: return ( self.min_words + self.max_words ) // 2
         return min( self.max_words, max( self.min_words, source_words // SOURCE_WORDS_PER_SCRIPT_WORD ) )
 
-    def is_over( self, words: int, turns: int ) -> bool:
-        """Return True when a script has more words or more turns than this length allows."""
-        return words > self.max_words or turns > self.max_turns
+    def is_over( self, words: int ) -> bool:
+        """Return True when a script has more words than this length allows; turns never count."""
+        return words > self.max_words
 
     def describe( self ) -> str:
         """Return the band as one line of plain text for a card or an error."""
         low, high = self.min_words // WORDS_PER_MINUTE, self.max_words // WORDS_PER_MINUTE
-        return f"{self.name} ({low} to {high} min, {self.min_words:,} to {self.max_words:,} words, at most {self.max_turns} turns)"
+        return f"{self.name} ({low} to {high} min, {self.min_words:,} to {self.max_words:,} words)"
 
 
 TIERS = {

@@ -1705,29 +1705,34 @@ class PodcastOrchestratorAgent:
             - script has at least one segment
 
         Ensures:
-            - a script inside the word ceiling and the turn cap is returned as it was
-            - a script over either gets exactly one revision, and the revision is returned when it fits
+            - a script inside the word ceiling is returned as it was
+            - a script over it gets exactly one revision, and the revision is returned when it fits
             - a script under the word floor is returned, and the user is warned
+            - a script over the turn cap logs a warning and is never refused or revised for it
 
         Raises:
             - PodcastGenerationError naming the counts and the saved script when it is still over
+              the word ceiling, saying whether the cut ran or failed
         """
         tier = get_tier( self.config.length )
         words, turns = script.get_total_word_count(), script.get_segment_count()
 
-        if tier.is_over( words, turns ):
+        if tier.is_over( words ):
             await voice_io.notify(
                 f"The script is {words:,} words in {turns} turns, over the {tier.name} length. Asking for one cut.",
                 priority = "medium"
             )
             source_words = len( ( self._podcast_state[ "research_content" ] or "" ).split() )
+            long_script = script
             script = await self._revise_script_async( script, length_cut_feedback( tier, tier.target_words( source_words ), words, turns ) )
             words, turns = script.get_total_word_count(), script.get_segment_count()
 
-            if tier.is_over( words, turns ):
+            if tier.is_over( words ):
                 saved = await self._save_script_async( script, is_revision=True )
+                # A revision call that failed hands back the script it was given.
+                happened = "is too long and the cut failed" if script is long_script else "is still too long after one revision"
                 raise PodcastGenerationError(
-                    f"The script is still too long after one revision: {words:,} words in {turns} turns, "
+                    f"The script {happened}: {words:,} words in {turns} turns, "
                     f"for {tier.describe()}. No audio was made. The script is saved at {saved}"
                 )
 
@@ -1736,6 +1741,8 @@ class PodcastOrchestratorAgent:
                 f"The script is {words:,} words, under the {tier.name} length of {tier.min_words:,}. Keeping it.",
                 priority = "medium"
             )
+        if turns > tier.max_turns:
+            logger.warning( f"Script has {turns} turns, over the {tier.name} cap of {tier.max_turns}; kept, since only words are enforced" )
         return script
 
     async def _save_script_async(
