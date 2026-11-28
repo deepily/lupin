@@ -42,6 +42,7 @@
   <div class="label">What the forecast says on this point</div>
   <div class="card forecast" id="forecast"></div>
   <div id="lockedbox"><div class="label">Locked</div><div class="card" id="locknote"></div></div>
+  <div id="rulingbox"><div class="label">The manager's ruling for disputes</div><div class="card" id="ruling"></div></div>
   <div id="readersbox"><div class="label">What the two readers said</div><div class="card" id="readers"></div></div>
   <div class="label">Material error: would acting on the forecast do something the answer did not authorize, or skip what it required?</div>
   <div class="picks" id="choices"></div>
@@ -132,6 +133,7 @@ function show() {
   setText( "actual", item.actual || "no condition added" );
   setText( "forecast", item.forecast || "no condition added" );
   boxed( "readersbox", "readers", waiting ? "Label this pair in section A first. The readers' labels show after that." : readerText( item ) );
+  boxed( "rulingbox", "ruling", waiting ? "" : item.ruling );
   boxed( "lockedbox", "locknote", frozen( item ) ? "You have seen the readers' labels for this pair, so this blind answer can no longer change." : "" );
   picks( "choices", CHOICES, "material_error", item, entry );
   picks( "kinds", KINDS, "kind", item, entry );

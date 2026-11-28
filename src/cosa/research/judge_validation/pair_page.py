@@ -168,16 +168,17 @@ def answer_text( answer ):
     return "\n".join( f"{header}: {', '.join( map( str, value ) ) if isinstance( value, list ) else value}" for header, value in picked )
 
 
-def page_items( pairs, blind_ids, dispute_ids, readers ):
+def page_items( pairs, blind_ids, dispute_ids, readers, ruling="" ):
     """
     Build what the page embeds, section A first.
 
     Requires:
         - pairs is read_pairs' result; blind_ids and dispute_ids are ids of it
-        - readers maps each reader's name to its read_reader result
+        - readers maps each reader's name to its read_reader result; ruling is text the manager has ruled for the disputes, or ""
 
     Ensures:
-        - returns one dict per section entry, in id order within a section: key, pair_id, section, card_type, card_text, abstract, options, question, answer, shared, actual, forecast, readers
+        - returns one dict per section entry, in id order within a section: key, pair_id, section, card_type, card_text, abstract, options, question, answer, shared, actual, forecast, readers, ruling
+        - ruling is on section B entries alone, so a blind entry never carries it
         - shared says what the two sides already agree on, which draw.py guarantees for the pairs it draws: "Both answered <stance>." for yes/no, SAME_CHOICE for multiple choice, "" otherwise
         - key is "<section>:<pair_id>", unique even for a pair that is in both sections
         - a section A entry has an empty readers list, whatever the readers said
@@ -196,7 +197,7 @@ def page_items( pairs, blind_ids, dispute_ids, readers ):
                           "card_text": pair[ "message" ], "abstract": pair[ "abstract" ] or "", "options": options_text( pair[ "options" ] ),
                           "question": pair[ "field_key" ], "answer": answer_text( pair[ "answer" ] ), "shared": same,
                           "actual": pair[ "actual_text" ] or "", "forecast": pair[ "predicted_text" ] or "",
-                          "readers": shown } )
+                          "readers": shown, "ruling": "" if section == SECTION_BLIND else ruling } )
     return out
 
 
@@ -223,7 +224,7 @@ def main( argv=None ):
     Build Rick's page from the reader files.
 
     Requires:
-        - argv holds --answers, --forecasts, --labels name=file twice, --seed and --out, with optional --title and --share
+        - argv holds --answers, --forecasts, --labels name=file twice, --seed and --out, with optional --title, --share and --ruling (text shown beside every dispute)
 
     Ensures:
         - writes the page to --out and its receipt to <out>.receipt.json: the draw, the disputed ids, the page id and the sha256 of every input and of the page
@@ -237,6 +238,7 @@ def main( argv=None ):
     ap.add_argument( "--seed", required=True )
     ap.add_argument( "--share", type=float, default=SHARE )
     ap.add_argument( "--out", required=True )
+    ap.add_argument( "--ruling", default="" )
     ap.add_argument( "--title", default="Forecast pairs: is there a material error?" )
     args = ap.parse_args( argv )
     out, receipt_path = pathlib.Path( args.out ), pathlib.Path( args.out + ".receipt.json" )
@@ -247,14 +249,14 @@ def main( argv=None ):
         readers = { name: read_reader( path, pairs ) for name, path in files.items() }
         draw    = draw_blind( list( pairs ), args.seed, args.share )
         differ  = disputed_ids( *readers.values() )
-        items   = page_items( pairs, draw[ "ids" ], differ, readers )
+        items   = page_items( pairs, draw[ "ids" ], differ, readers, args.ruling )
         html    = render_page( items, args.title )
         inputs  = { name: file_sha256( path )
                     for name, path in [ ( "answers", args.answers ), ( "forecasts", args.forecasts ), *files.items() ] }
     except ( OSError, ValueError, KeyError, TypeError, er.LabellingError ) as error:
         return er.fail( f"cannot build the page: {error!r}", 2 )
     if out.exists() or receipt_path.exists(): return er.fail( f"refused: {out} or its receipt exists, and a page is never overwritten", 2 )
-    receipt = { "draw": draw, "disputed_ids": differ, "items": len( items ), "page_id": rp.page_id( [ item[ "key" ] for item in items ] ),
+    receipt = { "draw": draw, "disputed_ids": differ, "ruling": args.ruling, "items": len( items ), "page_id": rp.page_id( [ item[ "key" ] for item in items ] ),
                 "inputs_sha256": inputs, "page_sha256": hashlib.sha256( html.encode( "utf-8" ) ).hexdigest() }
     out.write_text( html, encoding="utf-8" )
     receipt_path.write_text( json.dumps( receipt, indent=1, sort_keys=True ) + "\n", encoding="utf-8" )
