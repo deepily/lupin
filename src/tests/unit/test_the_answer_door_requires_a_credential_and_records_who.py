@@ -47,6 +47,7 @@ def database( monkeypatch, request ):
         store.fake( "cosa.rest.db.repositories.prediction_log_repository.PredictionLogRepository.get_by_notification_id" )
         store.fake( "cosa.agents.prediction_engine.principles_forecast._has_row", result=True )
         store.fake( "cosa.rest.db.repositories.arm_forecast_repository.displayed_arm_hook", result=None )
+        store.fake( "cosa.agents.prediction_engine.prediction_engine.PredictionEngine._generate_embedding", result=None )
         if request.instance is not None: request.instance.database = store
         yield store
 
