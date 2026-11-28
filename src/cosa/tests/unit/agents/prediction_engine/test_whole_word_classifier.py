@@ -1,7 +1,8 @@
 """
 Unit tests for the shared whole-word matcher, its switch and the re-categorisation script.
 
-No test calls a model or reads a database: the script runs over a fake session.
+No test calls a model or reads a database. The script runs over a fake session. Every test also replaces
+the live get_db, so a call that forgets its fake fails instead of opening a real database.
 """
 
 import json
@@ -33,6 +34,14 @@ def test_a_keyword_inside_a_longer_word_matches_only_with_the_switch_off():
 def test_a_whole_keyword_still_matches_with_the_switch_on():
     off = NotificationCategoryClassifier().classify( "Shall I commit now?" )
     assert NotificationCategoryClassifier( whole_word=True ).classify( "Shall I commit now?" ) == off
+
+
+@pytest.fixture( autouse=True )
+def no_live_database( monkeypatch ):
+    def refused( *args, **kwargs ):
+        raise AssertionError( "this test tried to open the live database" )
+
+    monkeypatch.setattr( "cosa.rest.db.database.get_db", refused )
 
 
 # ---- the engine ----------------------------------------------------------------
@@ -166,5 +175,13 @@ def test_a_decision_proxy_row_keeps_its_engineering_category( tmp_path, response
 
 
 def test_a_shortened_write_flag_is_refused():
+    opened = []
+
+    @contextmanager
+    def factory():
+        opened.append( True )
+        yield _Session( [] )
+
     with pytest.raises( SystemExit ):
-        script.main( [ "--w" ], session_factory=None )
+        script.main( [ "--w" ], session_factory=factory )
+    assert opened == []
