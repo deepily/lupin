@@ -15,6 +15,7 @@ stateDiagram-v2
 
     delivered --> responded : User submits response
     delivered --> expired   : timeout_seconds reached
+    delivered --> expired   : dismissed with the ✕ (no default)
 
     expired --> responded  : Grace period late response (300s)
 
@@ -99,6 +100,8 @@ configurable grace period (default: **300 seconds**, configurable via
 `notification grace period seconds` in `lupin-app.ini`). If a user responds within the
 grace period, the state transitions from `expired` to `responded` and the response is
 stored normally.
+
+**Dismissal**: closing the card with the ✕ sets `state='expired'` with no default and no `responded_at`, and stores `{"source": "dismissed"}` plus who dismissed it. A dismissed row accepts no later answer, grace period or not.
 
 ### 6.4 Offline Path
 

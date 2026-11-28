@@ -3,7 +3,7 @@ capability: cosa-voice-mcp-server
 pin_algorithm: py3.13.xaad549/ts5.9.3
 pins:
   - lupin_mcp.cosa_voice_mcp.converse@e80eac9a7e
-  - lupin_mcp.cosa_voice_mcp.ask_yes_no@9b3e0b6f3e
+  - lupin_mcp.cosa_voice_mcp.ask_yes_no@557c12ffdb
   - lupin_mcp.cosa_voice_mcp.ask_multiple_choice@7035439097
   - lupin_mcp.cosa_voice_mcp.request_persona@e0e76c751e
   - lupin_mcp.cosa_voice_mcp.install_sigterm_handler@0d07116470
@@ -29,7 +29,7 @@ pins:
 - **Spoken length.** `notify` and the four ask verbs call `_enforce_spoken_brevity` first. A spoken field over the configured cap (500 in the INI) raises `ValueError`, unless `override_size_limitation=True` or the enforce flag is off. The code default is on; the shipped INI sets it `False` in `[Lupin: Baseline]`.
 - **Speakerphone on.** `notify` forces `suppress_ding=True`, strips fenced code blocks, and lifts a recognised lower priority to `high`. An unrecognised priority is left alone and returns `[validation error: ...]`.
 - **Delivery failure.** If `notify` cannot send and the outbox is enabled, it spools the request and returns `Queued for durable retry (...)`. Otherwise it returns `Failed: ...`.
-- **`ask_yes_no` returns a string.** A real answer comes back clean. Any non-answer (timeout, offline, error, validation failure) returns `[default used] ` plus the default, so a prefixed value is not a decision.
+- **`ask_yes_no` returns a string.** A real answer comes back clean. Any non-answer (timeout, offline, error, validation failure) returns the default prefixed with `[default used]` and a space, so a prefixed value is not a decision. The one exception is a card closed with the ✕: it returns `[error: dismissed]`, with no default. `converse` returns the same string, and `ask_multiple_choice` and `ask_open_ended_batch` return `{"error": "error: dismissed"}`.
 - **`converse` returns a string.** A substituted default carries the same prefix. A timeout returns `[timeout - using default] ...` or `[timeout - no response received]`, and other failures return `[error: <status>]`.
 - **`ask_multiple_choice` returns a dict.** A non-empty `questions` list is required, and a bad `default` returns `{"error": ...}` before anything is sent. A real answer carries `default_used: False` and `answered: True`; an offline default arrives through the same path stamped `default_used: True, answered: False`. A timeout with `default` returns `{"answers": default, "default_used": True, "answered": False}`; without one it returns `{"error": "timeout - no response received", "timeout": True}`.
 - **`request_persona`.** A seat whose identity was guessed from the working directory returns `status: "error"` with `reason: "borrowed_identity"`, and a blank name returns `status: "error"`. Both return without any HTTP call. HTTP 422 returns `not_in_pool`, 409 returns `occupied`, and there is no bridge-file fallback.

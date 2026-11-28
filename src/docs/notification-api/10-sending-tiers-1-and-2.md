@@ -55,7 +55,7 @@ directly. No bash commands or HTTP calls required.
 | Tool | Blocking | Returns |
 |------|----------|---------|
 | `notify()` | No | Delivery status string |
-| `ask_yes_no()` | Yes | `"yes"`, `"no"`, or `"neither"` (the question needs re-framing), optionally suffixed with `[comment: ...]` |
+| `ask_yes_no()` | Yes | `"yes"`, `"no"`, or `"neither"` (the question needs re-framing), optionally suffixed with `[comment: ...]`. A card closed with the ✕ returns `[error: dismissed]` |
 | `converse()` | Yes | `{"response": "..."}` |
 | `ask_multiple_choice()` | Yes | `{"answers": {"header": "selection"}}` |
 | `ask_open_ended_batch()` | Yes | `{"answers": {"header": "value", ...}}` |

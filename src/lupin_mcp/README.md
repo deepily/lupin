@@ -89,12 +89,13 @@ response = converse(
 ### Ask Yes/No (convenience wrapper)
 
 ```python
-if ask_yes_no( "Delete the old backups?" ):
+# It returns a string, so compare it: "no" and "[error: dismissed]" are both truthy
+if ask_yes_no( "Delete the old backups?" ).startswith( "yes" ):
     # User said yes
     pass
 
 # With abstract context
-if ask_yes_no( "Proceed with migration?", abstract="This will update 47 database records" ):
+if ask_yes_no( "Proceed with migration?", abstract="This will update 47 database records" ).startswith( "yes" ):
     pass
 ```
 
