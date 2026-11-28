@@ -275,6 +275,7 @@ def _build_podcast_generator( command, args_dict, user_id, user_email, session_i
         audience_context   = args_dict.get( "audience_context" ),
         script_type        = args_dict.get( "script_type" ),
         review             = args_dict.get( "review" ),
+        length             = args_dict.get( "length" ),
         debug              = debug,
         verbose            = verbose
     )
@@ -320,6 +321,7 @@ def _build_research_to_podcast( command, args_dict, user_id, user_email, session
         source_document  = args_dict.get( "source_document" ),
         script_type      = args_dict.get( "script_type" ),
         review           = args_dict.get( "review" ),
+        length           = args_dict.get( "length" ),
         debug            = debug,
         verbose          = verbose
     )

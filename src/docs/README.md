@@ -40,6 +40,7 @@ These three features share a common foundation in `src/cosa/agents/shared/`.
 | [agents/shared-fix-primitives-reference.md](agents/shared-fix-primitives-reference.md) | `PlanWriter`, `GitStrategist`, `FixExecutor`, `FIX_PROMPT_BUILDERS` — how to add a new expediter agent | `src/cosa/agents/shared/` |
 | [agents/heartbeat-arbiter-routing-guide.md](agents/heartbeat-arbiter-routing-guide.md) | Heartbeat-arbiter routing & recipients — the 13-case→6-tier model, active-manager resolver + phantom guard, two delivery mechanisms, and the health-loop (Loop A → Rick-only) | `src/cosa/agents/heartbeat_arbiter/`, `src/lupin_arbiter_app/` |
 | [agents/podcast-generator-google-drive.md](agents/podcast-generator-google-drive.md) | Podcast publishing to the user's Google Drive — one-time OAuth setup, the five INI keys, how to switch it off, failure behaviour | `src/cosa/utils/drive_publisher.py`, `src/cosa/agents/podcast_generator/drive_hook.py` |
+| [agents/podcast-generator-length-tiers.md](agents/podcast-generator-length-tiers.md) | Podcast lengths short, medium and long — word bands, turn caps, the one revise pass, the INI keys | `src/cosa/agents/podcast_generator/length.py` |
 
 ## Operations & Configuration
 
@@ -85,3 +86,4 @@ Deep-dive documentation for the JWT authentication system (relocated from `docs/
 | agents/shared-fix-primitives-reference.md | `src/cosa/agents/shared/` (3 modules) |
 | agents/heartbeat-arbiter-routing-guide.md | `arbiter_routing.py` / `arbiter_job.py` / `manager_resolver.py` / `lupin_arbiter_app/{fleet_arbiter_loop,app,arbiter_live_notify,health_watcher}.py` |
 | agents/podcast-generator-google-drive.md | `src/cosa/utils/drive_publisher.py` + `src/cosa/agents/podcast_generator/drive_hook.py` |
+| agents/podcast-generator-length-tiers.md | `src/cosa/agents/podcast_generator/{length,script_types,orchestrator}.py` |

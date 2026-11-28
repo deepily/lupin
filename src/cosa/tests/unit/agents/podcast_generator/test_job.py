@@ -193,6 +193,7 @@ class _ExecGraph:
 
         self.orch_ctor   = MagicMock( return_value=self.orch )
         self.config_obj  = MagicMock()
+        self.config_obj.length = "medium"
         podcast_config   = MagicMock()
         podcast_config.from_config.return_value = self.config_obj
         self.podcast_config = podcast_config
@@ -307,6 +308,17 @@ class TestExecute:
 
         # on-stage order: overlay first, standalone tab second, download last
         assert abstract.index( play_here ) < abstract.index( listen ) < abstract.index( download )
+
+    def test_completion_card_shows_the_length_line_and_keeps_it_on_the_job( self ):
+        line  = "**Length**: medium (9 to 11 min); script 1,500 words, 22 turns; measured audio 9.8 min"
+        job   = _job()
+        graph = _ExecGraph( state={ "final_audio_path": "/proj/io/pod/ep.mp3", "final_script_path": "/proj/io/pod/ep.md", "length_report": line } )
+        with graph.patcher(), \
+             patch( "os.path.exists", return_value=True ), \
+             patch( "cosa.utils.util.get_project_root", return_value="/proj" ):
+            _run( job._execute() )
+        assert line in job.artifacts[ "abstract" ].split( "\n" )
+        assert job.artifacts[ "length" ] == line
 
     def test_completion_abstract_lists_every_language_labelled( self ):
         """

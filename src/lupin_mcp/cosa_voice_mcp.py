@@ -4798,6 +4798,7 @@ def podcast_for_rick(
     script_type : str = "",
     languages   : Union[ list[ str ], str ] = "",
     review      : str = "",
+    length      : str = "",
 ) -> dict:
     """
     Ask Rick about a podcast of one file, wait for his answer, and start it on a yes.
@@ -4816,6 +4817,8 @@ def podcast_for_rick(
         languages: Empty for English only, or a list or comma string of codes such as ["en", "es-MX"].
         review: Empty for the script type's own default, "ask" to stop for script review, or "one_shot" to run without any stop.
             A status report defaults to one_shot. It is recorded on the card, so it cannot change after Rick's yes.
+        length: "short" (about 5 minutes), "medium" (about 10) or "long" (15 to 30); empty for the script type's own default,
+            which is medium, or short for a status report. It is recorded on the card, so it cannot change after Rick's yes.
 
     Returns:
         { status: "started", card_id, job_id, ... } after a yes and a successful start;
@@ -4848,6 +4851,7 @@ def podcast_for_rick(
         script_type  = script_type,
         languages    = languages,
         review       = review,
+        length       = length,
     )
 
 

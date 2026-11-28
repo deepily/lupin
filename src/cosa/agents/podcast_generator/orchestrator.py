@@ -55,6 +55,7 @@ from .prompts import (
 )
 from .prompts.explainer import get_explainer_analysis_prompt, get_explainer_script_prompt
 from .prompts.status_report import get_status_analysis_prompt, get_status_script_prompt
+from .length import WORDS_PER_MINUTE, get_tier, length_card_line, length_cut_feedback, length_prompt_block
 from .script_types import ANALYSIS_DIGEST, ANALYSIS_OUTLINE, REVIEW_ONE_SHOT, effective_review, get_profile
 from .translation_check import spanish_stopword_ratio
 
@@ -183,6 +184,12 @@ def _require_revision_feedback( feedback, script_label="script" ):
             "auto-approving the un-revised draft."
         )
     return feedback
+
+
+def _with_counted_duration( script ):
+    """Set the script's duration from its counted words, never from the model's estimate."""
+    script.estimated_duration_minutes = script.calculated_duration_minutes
+    return script
 
 
 class PodcastOrchestratorAgent:
@@ -498,6 +505,9 @@ class PodcastOrchestratorAgent:
                     "present an empty script for approval. Please try again."
                 )
 
+            script = await self._fit_length_async( script )
+            self._podcast_state[ "draft_script" ] = script
+
             if self._check_stop(): return await self._handle_stop()
 
             # =================================================================
@@ -595,7 +605,7 @@ class PodcastOrchestratorAgent:
                         self.state = OrchestratorState.GENERATING_SCRIPT
                         await voice_io.notify( f"Revising script (revision {self._podcast_state[ 'revision_count' ]})..." )
 
-                        script = await self._revise_script_async( script, feedback )
+                        script = await self._fit_length_async( await self._revise_script_async( script, feedback ) )
                         self._podcast_state[ "draft_script" ] = script
 
                         # Save revision with version suffix (e.g., -v2.md)
@@ -922,6 +932,8 @@ class PodcastOrchestratorAgent:
             auto_notice   = auto_approval_notice( self._podcast_state.get( "script_auto_approved", False ) ) \
                             or one_shot_notice( self._podcast_state.get( "script_one_shot", False ) )
             approval_line = f"\n\n**Approval**: {auto_notice}" if auto_notice else ""
+            length_report = self._podcast_state[ "length_report" ]
+            length_line   = f"{length_report}\n" if length_report else ""
 
             await voice_io.notify(
                 f"All podcasts complete! {lang_summary}, ~{audio_duration_mins:.1f} min each",
@@ -929,6 +941,7 @@ class PodcastOrchestratorAgent:
                 abstract = f"**Languages**: {lang_summary}\n"
                            f"**Segments**: {script.get_segment_count()} per language\n"
                            f"**Duration**: ~{audio_duration_mins:.1f} minutes\n"
+                           f"{length_line}"
                            f"**Script Cost**: ${metadata.estimated_cost_usd:.4f}\n"
                            f"**Audio Cost**: ${audio_cost:.4f} ({total_chars:,} chars)\n"
                            f"**Total Cost**: ${total_cost:.4f}\n\n"
@@ -1265,6 +1278,8 @@ class PodcastOrchestratorAgent:
             ]
             if research_link:
                 abstract_lines.append( f"**Research**: {research_link}" )
+            if self._podcast_state[ "length_report" ]:
+                abstract_lines.append( self._podcast_state[ "length_report" ] )
 
             auto_notice = auto_approval_notice( self._podcast_state.get( "script_auto_approved", False ) ) \
                           or one_shot_notice( self._podcast_state.get( "script_one_shot", False ) )
@@ -1528,18 +1543,20 @@ class PodcastOrchestratorAgent:
                 ANALYSIS_DIGEST  : get_status_script_prompt,
                 ANALYSIS_OUTLINE : get_explainer_script_prompt,
             }.get( self.profile.analysis_kind, get_script_generation_prompt )
-            user_prompt = prompt_builder(
+            tier         = get_tier( self.config.length )
+            target_words = tier.target_words( len( research_content.split() ) )
+            user_prompt  = prompt_builder(
                 content_analysis       = analysis.model_dump(),
                 research_content       = research_content,
                 host_a_personality     = self.config.host_a_personality,
                 host_b_personality     = self.config.host_b_personality,
-                target_duration_minutes = self.config.target_duration_minutes,
-                min_exchanges          = self.config.min_exchanges,
-                max_exchanges          = self.config.max_exchanges,
+                target_duration_minutes = round( target_words / WORDS_PER_MINUTE ),
+                min_exchanges          = tier.min_turns,
+                max_exchanges          = tier.max_turns,
                 audience               = self.config.audience,
                 audience_context       = self.config.audience_context,
                 max_source_chars       = self.config.max_source_chars,
-            )
+            ) + length_prompt_block( tier, target_words )
 
             response = await self.api_client.call_for_script(
                 system_prompt = system_prompt,
@@ -1573,16 +1590,15 @@ class PodcastOrchestratorAgent:
                 for seg in result.get( "segments", [] )
             ]
 
-            return PodcastScript(
+            return _with_counted_duration( PodcastScript(
                 title                      = result.get( "title", f"Podcast: {analysis.main_topic}" ),
                 research_source            = self.research_doc_path,
                 host_a_name                = self.config.get_host_a_name(),
                 host_b_name                = self.config.get_host_b_name(),
                 segments                   = segments,
-                estimated_duration_minutes = result.get( "estimated_duration_minutes", 10.0 ),
                 key_topics                 = result.get( "key_topics", analysis.key_subtopics ),
                 script_type                = self.profile.name,
-            )
+            ) )
 
         except Exception as e:
             logger.error( f"Script generation failed: {e}" )
@@ -1663,14 +1679,12 @@ class PodcastOrchestratorAgent:
                 host_a_name                = current_script.host_a_name,
                 host_b_name                = current_script.host_b_name,
                 segments                   = segments,
-                estimated_duration_minutes = result.get( "estimated_duration_minutes",
-                                                          current_script.estimated_duration_minutes ),
                 key_topics                 = result.get( "key_topics", current_script.key_topics ),
                 revision_count             = current_script.revision_count + 1,
                 script_type                = current_script.script_type,
             )
 
-            return revised
+            return _with_counted_duration( revised )
 
         except Exception as e:
             logger.error( f"Script revision failed: {e}" )
@@ -1682,6 +1696,47 @@ class PodcastOrchestratorAgent:
             )
             # Return original script unchanged
             return current_script
+
+    async def _fit_length_async( self, script: PodcastScript ) -> PodcastScript:
+        """
+        Hold a script to its length before any speech is made, with at most one revise pass.
+
+        Requires:
+            - script has at least one segment
+
+        Ensures:
+            - a script inside the word ceiling and the turn cap is returned as it was
+            - a script over either gets exactly one revision, and the revision is returned when it fits
+            - a script under the word floor is returned, and the user is warned
+
+        Raises:
+            - PodcastGenerationError naming the counts and the saved script when it is still over
+        """
+        tier = get_tier( self.config.length )
+        words, turns = script.get_total_word_count(), script.get_segment_count()
+
+        if tier.is_over( words, turns ):
+            await voice_io.notify(
+                f"The script is {words:,} words in {turns} turns, over the {tier.name} length. Asking for one cut.",
+                priority = "medium"
+            )
+            source_words = len( ( self._podcast_state[ "research_content" ] or "" ).split() )
+            script = await self._revise_script_async( script, length_cut_feedback( tier, tier.target_words( source_words ), words, turns ) )
+            words, turns = script.get_total_word_count(), script.get_segment_count()
+
+            if tier.is_over( words, turns ):
+                saved = await self._save_script_async( script, is_revision=True )
+                raise PodcastGenerationError(
+                    f"The script is still too long after one revision: {words:,} words in {turns} turns, "
+                    f"for {tier.describe()}. No audio was made. The script is saved at {saved}"
+                )
+
+        if words < tier.min_words:
+            await voice_io.notify(
+                f"The script is {words:,} words, under the {tier.name} length of {tier.min_words:,}. Keeping it.",
+                priority = "medium"
+            )
+        return script
 
     async def _save_script_async(
         self,
@@ -2175,7 +2230,25 @@ Generate the {language_name} script in JSON format with the same structure:
         if self.debug:
             print( f"[PodcastOrchestratorAgent] Audio stitched: {result.total_duration_seconds:.1f}s, {result.file_size_bytes / 1024:.1f}KB" )
 
+        self._record_length( script, language, result.total_duration_seconds )
         return result.output_path
+
+    def _record_length( self, script: PodcastScript, language: str, audio_seconds: float ) -> None:
+        """
+        Keep the measured audio length, and build the card line from the first language stitched.
+
+        Requires:
+            - audio_seconds is the stitcher's measured length of this language's file
+
+        Ensures:
+            - the seconds are stored under the language
+            - the card line is set once; English is stitched first when it was asked for
+        """
+        self._podcast_state[ "audio_seconds_by_language" ][ language ] = audio_seconds
+        if self._podcast_state[ "length_report" ] is None:
+            self._podcast_state[ "length_report" ] = length_card_line(
+                get_tier( self.config.length ), script.get_total_word_count(), script.get_segment_count(), audio_seconds
+            )
 
     async def _audio_progress_callback(
         self,

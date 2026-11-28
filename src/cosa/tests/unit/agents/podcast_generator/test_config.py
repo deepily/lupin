@@ -31,10 +31,8 @@ from cosa.agents.podcast_generator.config import (
 
 EXPECTED_PODCAST_KEYS = {
     "script_model"                   : "podcast script model",
-    "target_duration_minutes"        : "podcast target duration minutes",
-    "min_exchanges"                  : "podcast min exchanges",
+    "length"                         : "podcast length",
     "min_spanish_stopword_ratio"     : "podcast translation min spanish stopword ratio",
-    "max_exchanges"                  : "podcast max exchanges",
     "script_max_turns"               : "podcast script max turns",
     "include_intro"                  : "podcast include intro",
     "include_outro"                  : "podcast include outro",
@@ -204,7 +202,7 @@ class TestPodcastConfigBasics:
     def test_defaults_and_host_names( self ):
         cfg = PodcastConfig()
         assert cfg.script_model            == "claude-opus-5"      # read from the INI, not from code
-        assert cfg.target_duration_minutes == 10
+        assert cfg.length                  == "medium"
         assert cfg.audience                == "academic"
         assert cfg.target_languages        == [ "en" ]
         assert cfg.get_host_a_name()       == "Maria"
@@ -288,7 +286,7 @@ class TestPodcastConfigFromConfig:
         cfg = FakeCfg()   # everything defaults
         config = PodcastConfig.from_config( cfg, debug=True )
         assert config.script_model            == "model-for[podcast script model]"   # read with get_required, no default
-        assert config.target_duration_minutes == 10           # "10" -> int
+        assert config.script_max_turns        == 5            # "5" -> int
         assert config.include_intro is True                   # "True" -> boolean
         assert config.target_languages        == [ "en" ]
         assert config.audience_context        is None          # empty -> None
@@ -299,12 +297,12 @@ class TestPodcastConfigFromConfig:
         cfg = FakeCfg( values={
             "podcast target languages"               : "en, es-MX , , fr",
             "podcast generator audience context"     : "ML architects",
-            "podcast target duration minutes"        : "25",
+            "podcast length"                         : "long",
         } )
         config = PodcastConfig.from_config( cfg )
         assert config.target_languages        == [ "en", "es-MX", "fr" ]   # blanks dropped
         assert config.audience_context        == "ML architects"
-        assert config.target_duration_minutes == 25
+        assert config.length                  == "long"
 
     def test_every_default_matches_the_dataclass_default( self ):
         config   = PodcastConfig.from_config( FakeCfg() )
@@ -314,7 +312,7 @@ class TestPodcastConfigFromConfig:
             assert getattr( config, field_name ) == getattr( expected, field_name ), field_name
 
     def test_every_mapped_key_reaches_its_own_field( self ):
-        assert len( PODCAST_INI_KEYS ) == 31
+        assert len( PODCAST_INI_KEYS ) == 29
         values = {}
         for i, ( field_name, ini_key ) in enumerate( PODCAST_INI_KEYS.items() ):
             values[ ini_key ] = f"v{i}"
@@ -335,7 +333,7 @@ class TestPodcastConfigFromConfig:
                 if key in PODCAST_INI_KEYS.values(): seen.append( silent )
                 return super().get_required( key, silent=silent, return_type=return_type )
         PodcastConfig.from_config( SilentSpy() )
-        assert len( seen ) == 31
+        assert len( seen ) == 29
         assert all( seen )
 
 

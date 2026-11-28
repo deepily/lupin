@@ -185,6 +185,8 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 
 **Code reuse review**: [**The config-block lookup in the fleet cap writer (2026-11-21)**](v0.2.4/2026.11.21-fleet-cap-block-reuse-review.md) — row `138c1c8f`. `active_block`, `inherit_chain` and `pick_definition` are each ruled DISTINCT from the configuration manager, which parses the same variable and walks the same `inherits` pointers only on an instantiated manager. The named gap is that the manager also follows an `inherits` naming a file path; none exists, and a test pins that.
 
+**Code reuse review**: [**Podcast length tiers (2026-11-28)**](v0.2.4/2026.11.28-podcast-length-tiers-reuse-review.md) — row `5c296680`. The outcome lines for the length module and the revise, duration and audio-length steps.
+
 **Code reuse review**: [**The explainer podcast script type (2026-11-28)**](v0.2.4/2026.11.28-podcast-explainer-type-reuse-review.md) — row `19355238`. The outcome lines for the outline model, its two prompt builders and the shared analysis method.
 
 **Code reuse review**: [**The trust-subsystem defects (2026-11-28)**](v0.2.4/2026.11.28-trust-subsystem-defects-reuse-review.md) — row `3f92d0e8`. The outcome line for the ratification skip rule.

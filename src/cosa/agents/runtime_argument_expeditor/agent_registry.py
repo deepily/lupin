@@ -118,6 +118,7 @@ JOB_ARG_CONTRACTS = {
             "audience_context" : "audience_context",
             "script_type"      : "script_type",
             "review"           : "review",
+            "length"           : "length",
         },
         "fallback_questions" : {
             "research"         : "Which research document should I use for the podcast? Describe it or say the filename.",
@@ -166,6 +167,7 @@ JOB_ARG_CONTRACTS = {
             "audience"         : "audience",
             "audience_context" : "audience_context",
             "script_type"      : "script_type",
+            "length"           : "length",
             # SEED CONTEXT FOR THE RESEARCH LEG, row 5726e3c5. This command researches a
             # query and THEN builds the artefact, so `source_document` means here exactly
             # what it means on deep research -- the research leg reads it first.

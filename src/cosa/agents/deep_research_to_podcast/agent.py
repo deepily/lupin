@@ -73,6 +73,7 @@ class DeepResearchToPodcastAgent( ChainedDeepResearchAgent ):
         max_segments: Optional[ int ] = None,
         script_type: Optional[ str ] = None,
         review: Optional[ str ] = None,
+        length: Optional[ str ] = None,
         # Common options
         cli_mode: bool = False,
         debug: bool = False,
@@ -100,6 +101,7 @@ class DeepResearchToPodcastAgent( ChainedDeepResearchAgent ):
             max_segments: Limit TTS to first N segments (cost control)
             script_type: Script type name (research_critical, status_report or explainer); None means research_critical
             review: Review mode (ask or one_shot); None means the script type's default
+            length: short, medium or long; None means the script type's default
 
             # Common options
             cli_mode: Force CLI text mode (default: voice-driven)
@@ -117,6 +119,7 @@ class DeepResearchToPodcastAgent( ChainedDeepResearchAgent ):
         self.max_segments     = max_segments
         self.script_type      = script_type
         self.review           = review
+        self.length           = length
     def _stage_voice_io( self ):
         """Return the podcast generator's voice_io module."""
         from cosa.agents.podcast_generator import voice_io
@@ -179,6 +182,7 @@ class DeepResearchToPodcastAgent( ChainedDeepResearchAgent ):
             audience         = self.audience,
             audience_context = self.audience_context,
             debug            = self.debug,
+            length           = self.length,
         )
 
         # Create orchestrator
@@ -224,6 +228,7 @@ class DeepResearchToPodcastAgent( ChainedDeepResearchAgent ):
                 "script_paths_by_language" : state.get( "script_paths_by_language" ),
                 # Languages whose translation failed; the card names them, since they have no links.
                 "failed_translations"      : dict( agent._failed_translations ),
+                "length_report"            : state.get( "length_report" ),
             },
             "cancelled"   : False,
         }

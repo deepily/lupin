@@ -26,6 +26,7 @@ from typing import Optional, List
 import cosa.utils.util as cu
 from cosa.agents.agentic_job_base import AgenticJobBase
 from cosa.agents.deep_research.seed_context import normalize_source_document
+from cosa.agents.podcast_generator.length import validate_length
 from cosa.agents.podcast_generator.script_types import get_profile, validate_review
 from cosa.rest.job_state import JobState
 
@@ -88,6 +89,7 @@ class DeepResearchToPodcastJob( AgenticJobBase ):
         source_document: Optional[ list ] = None,
         script_type: Optional[ str ] = None,
         review: Optional[ str ] = None,
+        length: Optional[ str ] = None,
         debug: bool = False,
         verbose: bool = False
     ) -> None:
@@ -122,14 +124,16 @@ class DeepResearchToPodcastJob( AgenticJobBase ):
                 means no seed documents.
             script_type: Script type name (research_critical, status_report or explainer); None means research_critical
             review: Review mode (ask or one_shot); None means the script type's default
+            length: short, medium or long; None means the script type's default
             debug: Enable debug output
             verbose: Enable verbose output
 
         Raises:
-            - ValueError when script_type or review is unknown
+            - ValueError when script_type, review or length is unknown
         """
         get_profile( script_type )
         validate_review( review )
+        validate_length( length )
         super().__init__(
             user_id    = user_id,
             user_email = user_email,
@@ -149,6 +153,7 @@ class DeepResearchToPodcastJob( AgenticJobBase ):
         self.source_document  = normalize_source_document( source_document )
         self.script_type      = script_type
         self.review           = review
+        self.length           = length
 
         # Results (populated after execution)
         self.research_path = None
@@ -203,6 +208,7 @@ class DeepResearchToPodcastJob( AgenticJobBase ):
             target_languages = self.target_languages,
             script_type      = self.script_type,
             review           = self.review,
+            length           = self.length,
             max_segments     = self.max_segments,
             cli_mode         = False,  # Voice-driven mode for queue
             debug            = self.debug,
@@ -313,6 +319,8 @@ class DeepResearchToPodcastJob( AgenticJobBase ):
         if r_rel:
             lines.append( f"**Research Report**: [📄 View](/app/docs?path={urllib.parse.quote( r_rel )})" )
         lines.extend( per_language_lines )
+        if result.pg_artifacts.get( "length_report" ):
+            lines.append( result.pg_artifacts[ "length_report" ] )
         for lang, reason in ( result.pg_artifacts.get( "failed_translations" ) or {} ).items():
             lines.append( f"**Translation failed (not produced)**: {_LANGUAGE_NAMES.get( lang, lang )}. {reason}" )
         lines.extend( drive[ "extra_lines" ] )

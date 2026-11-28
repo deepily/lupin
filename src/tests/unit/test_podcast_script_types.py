@@ -55,15 +55,32 @@ def _golden():
 
 # --- golden file: research_critical is unchanged -------------------------------------------
 
+# The golden file predates length tiers. They change the script prompt only, in these two places.
+LENGTH_BLOCK = (
+    "\n\nLENGTH LIMIT (this beats any other instruction about length):\n"
+    "- Write about 1,500 spoken words, never more than 1,650\n"
+    "- Use at most 30 dialogue turns\n"
+    "- When the material does not fit, keep the key points and leave the rest out"
+)
+
+
+def _golden_with_medium_length( site ):
+    expected = dict( _golden()[ site ] )
+    if site == "script":
+        assert expected[ "user" ].count( "- Exchanges: 8-20 dialogue turns" ) == 1
+        expected[ "user" ] = expected[ "user" ].replace( "- Exchanges: 8-20 dialogue turns", "- Exchanges: 14-30 dialogue turns" ) + LENGTH_BLOCK
+    return expected
+
+
 @pytest.mark.parametrize( "site", CALL_SITES )
 def test_default_type_matches_golden_at_every_call_site( site ):
-    assert capture_prompts()[ site ] == _golden()[ site ]
+    assert capture_prompts()[ site ] == _golden_with_medium_length( site )
 
 
 @pytest.mark.parametrize( "site", CALL_SITES )
 def test_explicit_research_critical_matches_golden( site ):
     config = PodcastConfig( script_type="research_critical", review="ask" )
-    assert capture_prompts( config=config )[ site ] == _golden()[ site ]
+    assert capture_prompts( config=config )[ site ] == _golden_with_medium_length( site )
 
 
 def test_golden_covers_all_four_sites_with_real_text():
@@ -122,28 +139,28 @@ def test_effective_review_uses_config_then_profile():
 
 def test_ini_keys_exist_in_the_real_ini_with_the_documented_values():
     config = st.resolve_podcast_config( _real_cfg(), script_type="status_report" )
-    assert ( config.target_duration_minutes, config.min_exchanges, config.max_exchanges, config.audience ) == ( 5, 6, 10, "general" )
+    assert ( config.length, config.audience ) == ( "short", "general" )
+    assert st.resolve_podcast_config( _real_cfg() ).length == "medium"
 
 
-def test_default_type_keeps_the_generic_ini_numbers():
+def test_default_type_keeps_the_generic_ini_values():
     ini = PodcastConfig.from_config( _real_cfg() )
     config = st.resolve_podcast_config( _real_cfg() )
     assert config.script_type == "research_critical" and config.review == "ask"
-    assert ( config.target_duration_minutes, config.min_exchanges, config.max_exchanges, config.audience ) == \
-           ( ini.target_duration_minutes, ini.min_exchanges, ini.max_exchanges, ini.audience )
+    assert ( config.length, config.audience ) == ( ini.length, ini.audience )
 
 
 def test_profile_beats_the_generic_ini_keys():
-    cfg    = _Cfg( { "podcast target duration minutes": "30", "podcast generator audience": "expert" } )
+    cfg    = _Cfg( { "podcast length": "long", "podcast generator audience": "expert" } )
     config = st.resolve_podcast_config( cfg, script_type="status_report" )
-    assert ( config.target_duration_minutes, config.audience ) == ( 5, "general" )
+    assert ( config.length, config.audience ) == ( "short", "general" )
+    assert st.resolve_podcast_config( cfg ).length == "long"
 
 
 def test_status_ini_keys_beat_the_profile_fallbacks():
-    cfg = _Cfg( { "podcast status report target duration minutes": "7", "podcast status report min exchanges": "3",
-                  "podcast status report max exchanges": "4", "podcast status report audience": "beginner" } )
+    cfg = _Cfg( { "podcast status report length": "medium", "podcast status report audience": "beginner" } )
     config = st.resolve_podcast_config( cfg, script_type="status_report" )
-    assert ( config.target_duration_minutes, config.min_exchanges, config.max_exchanges, config.audience ) == ( 7, 3, 4, "beginner" )
+    assert ( config.length, config.audience ) == ( "medium", "beginner" )
 
 
 def test_request_beats_profile_for_audience_and_review():

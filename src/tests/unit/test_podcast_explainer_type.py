@@ -82,16 +82,15 @@ def test_the_profile_uses_the_explainer_prompts_and_stops_for_review():
     assert ( profile.analysis_kind, profile.review_default ) == ( st.ANALYSIS_OUTLINE, "ask" )
 
 
-def test_an_ini_without_the_explainer_keys_gets_the_explainer_numbers_not_the_status_ones():
+def test_an_ini_without_the_explainer_keys_gets_the_explainer_values_not_the_status_ones():
     config = st.apply_script_type( PodcastConfig(), _Cfg(), script_type="explainer" )
-    assert ( config.target_duration_minutes, config.min_exchanges, config.max_exchanges, config.audience ) == ( 15, 20, 36, "general" )
+    assert ( config.length, config.audience ) == ( "medium", "general" )
 
 
 def test_the_explainer_ini_keys_beat_the_defaults_and_the_request_beats_both():
-    cfg = _Cfg( { "podcast explainer target duration minutes": "9", "podcast explainer min exchanges": "11",
-                  "podcast explainer max exchanges": "13", "podcast explainer audience": "expert" } )
+    cfg = _Cfg( { "podcast explainer length": "long", "podcast explainer audience": "expert" } )
     config = st.apply_script_type( PodcastConfig(), cfg, script_type="explainer" )
-    assert ( config.target_duration_minutes, config.min_exchanges, config.max_exchanges, config.audience ) == ( 9, 11, 13, "expert" )
+    assert ( config.length, config.audience ) == ( "long", "expert" )
     asked = st.apply_script_type( PodcastConfig(), cfg, script_type="explainer", audience="beginner", review="one_shot" )
     assert ( asked.audience, asked.review ) == ( "beginner", "one_shot" )
 
@@ -99,12 +98,10 @@ def test_the_explainer_ini_keys_beat_the_defaults_and_the_request_beats_both():
 def test_the_shipped_ini_carries_the_explainer_keys():
     from cosa.config.configuration_manager import ConfigurationManager
     cfg = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
-    assert cfg.get( "podcast explainer target duration minutes", default=None, return_type="int" ) == 15
-    assert cfg.get( "podcast explainer min exchanges", default=None, return_type="int" ) == 20
-    assert cfg.get( "podcast explainer max exchanges", default=None, return_type="int" ) == 36
+    assert cfg.get( "podcast explainer length", default=None ) == "medium"
     assert cfg.get( "podcast explainer audience", default=None ) == "general"
     splainer = open( cu.get_project_root() + "/src/conf/lupin-app-splainer.ini", encoding="utf-8" ).read()
-    assert splainer.count( "\npodcast explainer " ) == 4
+    assert splainer.count( "\npodcast explainer " ) == 2
 
 
 # --- routing -------------------------------------------------------------------------------

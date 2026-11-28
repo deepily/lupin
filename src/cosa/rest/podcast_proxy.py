@@ -33,6 +33,7 @@ import uuid
 
 from fastapi import HTTPException
 
+from cosa.agents.podcast_generator.length import validate_length
 from cosa.agents.podcast_generator.script_types import DEFAULT_TYPE, REVIEW_ONE_SHOT, get_profile, validate_review
 from cosa.rest import task_promotion_gate as promotion_gate
 from cosa.utils.notification_utils import is_dismissed
@@ -301,7 +302,7 @@ def asker_label( session_id, persona_name ):
     return f"an unrecognized session ({session_id})"
 
 
-def card_payload( facts, asker, session_id, script_type=None, languages=None, review=None ):
+def card_payload( facts, asker, session_id, script_type=None, languages=None, review=None, length=None ):
     """
     The binding a podcast card carries in its payload, written by the server.
 
@@ -309,10 +310,11 @@ def card_payload( facts, asker, session_id, script_type=None, languages=None, re
         - facts is the dict check_source returned; asker is the label asker_label made
         - session_id is the asking seat's binding id from `binding_id`
         - script_type is None or a script type name; languages is None or a list of codes; review is None, ask or one_shot
+        - length is None, short, medium or long
 
     Ensures:
         - returns { kind, command, scope_path, server_path, name, size, sha256, asked_by, asked_by_session }
-        - script_type, languages and review are added only when given, so a default podcast keeps the original shape
+        - script_type, languages, review and length are added only when given, so a default podcast keeps the original shape
         - every value comes from the server: the file's measured facts, the constant command, and the label
     """
     payload = {
@@ -329,6 +331,7 @@ def card_payload( facts, asker, session_id, script_type=None, languages=None, re
     if script_type is not None: payload[ "script_type" ] = script_type
     if languages is not None:   payload[ "languages" ]   = languages
     if review is not None:      payload[ "review" ]      = validate_review( review )
+    if length is not None:      payload[ "length" ]      = validate_length( length )
     return payload
 
 
@@ -346,7 +349,7 @@ def card_text( payload ):
         - the question carries no path and no hash, which a voice would read as noise
     """
     size = human_size( payload[ "size" ] )
-    script_type, languages, review = card_options( payload )
+    script_type, languages, review, length = card_options( payload )
     one_shot = ( review or get_profile( script_type ).review_default ) == REVIEW_ONE_SHOT
     kind     = { "status_report": "a status report podcast", "explainer": "an explainer podcast" }.get( script_type, "a podcast" )
     question = f"{payload[ 'asked_by' ]} asks for {kind} of {payload[ 'name' ]}, {size}. Start it?"
@@ -354,6 +357,7 @@ def card_text( payload ):
     if script_type not in ( None, DEFAULT_SCRIPT_TYPE ): options += f"- script type: {script_type}\n"
     if languages: options += f"- languages: {', '.join( languages )}\n"
     if review is not None: options += f"- review: {review}\n"
+    if length is not None: options += f"- length: {length}\n"
     flow = ( "the script is written and goes straight to audio; no Script Review card follows, and audio is bought now" if one_shot
              else "the script is written first and a Script Review card follows; audio is bought after that" )
     abstract = (
@@ -407,18 +411,18 @@ def default_yes_due( card, now ):
 
 
 PAYLOAD_KEYS          = frozenset( { "kind", "command", "scope_path", "server_path", "name", "size", "sha256", "asked_by", "asked_by_session" } )
-OPTIONAL_PAYLOAD_KEYS = frozenset( { "script_type", "languages", "review" } )
+OPTIONAL_PAYLOAD_KEYS = frozenset( { "script_type", "languages", "review", "length" } )
 
 
 def payload_shape_ok( payload ):
     """
-    Whether a card payload carries every required key and no key beyond the optional three.
+    Whether a card payload carries every required key and no key beyond the optional four.
 
     Requires:
         - payload is a dict
 
     Ensures:
-        - True when PAYLOAD_KEYS are all present and the rest are within OPTIONAL_PAYLOAD_KEYS (script_type, languages, review)
+        - True when PAYLOAD_KEYS are all present and the rest are within OPTIONAL_PAYLOAD_KEYS (script_type, languages, review, length)
         - an old card, written before the optional keys existed, passes
     """
     keys = set( payload )
@@ -449,16 +453,16 @@ def normalize_languages( value ):
 
 def card_options( payload ):
     """
-    The script type, languages and review mode a stored card carries.
+    The script type, languages, review mode and length a stored card carries.
 
     Requires:
         - payload is a card payload that passed payload_shape_ok
 
     Ensures:
-        - returns ( script_type, languages, review ), each None when the card holds none
-        - an old card gives ( None, None, None ), which the job reads as research_critical, English only, the type's own review
+        - returns ( script_type, languages, review, length ), each None when the card holds none
+        - an old card gives ( None, None, None, None ), which the job reads as research_critical, English only, the type's own review and length
     """
-    return payload.get( "script_type" ), payload.get( "languages" ), payload.get( "review" )
+    return payload.get( "script_type" ), payload.get( "languages" ), payload.get( "review" ), payload.get( "length" )
 
 
 class StartRefusal( Exception ):

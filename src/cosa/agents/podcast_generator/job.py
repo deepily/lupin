@@ -25,6 +25,7 @@ from typing import Optional, List
 
 import cosa.utils.util as cu
 from cosa.agents.agentic_job_base import AgenticJobBase
+from cosa.agents.podcast_generator.length import validate_length
 from cosa.agents.podcast_generator.script_types import apply_script_type, get_profile, validate_review
 from cosa.rest.job_state import JobState
 
@@ -68,6 +69,7 @@ class PodcastGeneratorJob( AgenticJobBase ):
         audience_context: Optional[ str ] = None,
         script_type: Optional[ str ] = None,
         review: Optional[ str ] = None,
+        length: Optional[ str ] = None,
         debug: bool = False,
         verbose: bool = False
     ) -> None:
@@ -96,14 +98,16 @@ class PodcastGeneratorJob( AgenticJobBase ):
             audience_context: Custom audience description
             script_type: Script type name (research_critical, status_report or explainer); None means research_critical
             review: Review mode (ask or one_shot); None means the script type's default
+            length: short, medium or long; None means the script type's default
             debug: Enable debug output
             verbose: Enable verbose output
 
         Raises:
-            - ValueError when script_type or review is unknown
+            - ValueError when script_type, review or length is unknown
         """
         get_profile( script_type )
         validate_review( review )
+        validate_length( length )
         super().__init__(
             user_id    = user_id,
             user_email = user_email,
@@ -122,6 +126,7 @@ class PodcastGeneratorJob( AgenticJobBase ):
         self.audience_context   = audience_context
         self.script_type        = script_type
         self.review             = review
+        self.length             = length
 
         # Results (populated after execution)
         self.audio_path    = None
@@ -266,6 +271,7 @@ class PodcastGeneratorJob( AgenticJobBase ):
                 review           = self.review,
                 audience         = self.audience,
                 audience_context = self.audience_context,
+                length           = self.length,
             )
 
             # Create orchestrator
@@ -385,6 +391,10 @@ class PodcastGeneratorJob( AgenticJobBase ):
             # Rich markdown abstract
             lines = [ "**Podcast Activity Report**", "" ]
             lines.append( f"**Segments**: {n_segments} (~{script_minutes:.1f} min)" )
+            # The band beside the measured audio, so drift shows on the card.
+            if state.get( "length_report" ):
+                lines.append( state[ "length_report" ] )
+                self.artifacts[ "length" ] = state[ "length_report" ]
             lines.append( f"**Languages**: {', '.join( produced_langs )}" )
             for lang, reason in failed_langs.items():
                 lines.append( f"**Translation failed (not produced)**: {LANGUAGE_NAMES.get( lang, lang )}. {reason}" )

@@ -97,7 +97,7 @@ def test_podcast_job_resolves_its_config_from_the_request():
     seen = _run_job_execute( job )
     config = seen[ "config" ]
     assert ( config.script_type, config.review, config.audience, config.audience_context ) == ( "status_report", "one_shot", "expert", "an SRE" )
-    assert config.target_duration_minutes == 5
+    assert config.length == "short"
 
 
 def test_podcast_job_with_no_type_keeps_todays_defaults():
@@ -133,7 +133,7 @@ def test_chained_agent_reads_the_ini_and_applies_the_type():
         out = asyncio.run( agent._run_podcast_generator( "/io/r.md" ) )
     assert out == { "cancelled": True }
     config = seen[ "config" ]
-    assert ( config.script_type, config.review, config.audience, config.min_exchanges ) == ( "status_report", "one_shot", "expert", 6 )
+    assert ( config.script_type, config.review, config.audience, config.length ) == ( "status_report", "one_shot", "expert", "short" )
 
 
 def test_chained_agent_with_no_type_is_research_critical_with_the_ini_numbers():
@@ -163,7 +163,7 @@ def test_chained_agent_with_no_type_is_research_critical_with_the_ini_numbers():
 
 def _cli_args( **over ):
     base = dict( cli_mode=False, languages=None, research="/proj/r.md", user_id="u@t.com", dry_run=False,
-                 audience=None, audience_context=None, script_type=None, review=None, debug=False, verbose=False )
+                 audience=None, audience_context=None, script_type=None, review=None, length=None, debug=False, verbose=False )
     base.update( over )
     return MagicMock( **base )
 

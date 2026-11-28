@@ -23,6 +23,7 @@ import asyncio
 import re
 import sys
 
+from cosa.agents.podcast_generator.length import TIERS
 from cosa.agents.podcast_generator.script_types import PROFILES, REVIEW_MODES
 from cosa.agents.utils.smoke_suite import run_import_smoke_suite
 from cosa.utils.csv_text import split_csv
@@ -159,6 +160,7 @@ async def run_podcast_generation( args ):
         audience         = args.audience,
         audience_context = args.audience_context,
         debug            = args.debug,
+        length           = args.length,
     )
 
     # Create orchestrator with target languages
@@ -503,6 +505,12 @@ Language codes:
         choices = list( REVIEW_MODES ),
         default = None,
         help    = "Review mode: ask stops for script review, one_shot asks nobody (default: the script type's own)"
+    )
+
+    parser.add_argument(
+        "--length",
+        choices = list( TIERS ),
+        help    = "Podcast length: short, medium or long (default: the script type's own)"
     )
 
     parser.add_argument(
