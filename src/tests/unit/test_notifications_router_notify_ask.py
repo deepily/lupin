@@ -418,3 +418,25 @@ class TestAskIdempotency:
         harness.client.post( _url( response_default="D", idempotency_key=a_uuid( "k1" ) ) )
         harness.client.post( _url( response_default="D", idempotency_key=a_uuid( "k2" ) ) )
         assert len( wired[ "persist_calls" ] ) == 2
+
+
+class TestADismissedAskGetsNoAnswerAndNoDefault:
+    """The ✕ settles the card; the waiting asker is told "dismissed" and is given nothing to act on."""
+
+    @pytest.mark.parametrize( "dismissed_while_waiting", [ True, False ] )
+    def test_the_asker_hears_dismissed_whether_or_not_the_wait_had_run_out( self, harness, wired, monkeypatch, dismissed_while_waiting ):
+        notif = wired[ "notif" ]
+
+        class _Waiters( dict ):
+            def __setitem__( self, key, entry ):
+                if dismissed_while_waiting:
+                    entry[ "dismissed" ] = True
+                    entry[ "event" ].set()
+                super().__setitem__( key, entry )
+
+        monkeypatch.setattr( notif, "pending_responses", _Waiters() )
+        # False: the wait runs out, and the expiry write finds that a dismissal settled the card first.
+        monkeypatch.setattr( notif, "_mark_notification_expired_sync", lambda nid: not dismissed_while_waiting )
+        frames = _frames( harness.client.post( _url( response_default="yes" ) ) )
+        assert frames[ -1 ] == { "status": "error", "message": "dismissed" }
+        assert not any( frame.get( "response" ) == "yes" for frame in frames )

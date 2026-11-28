@@ -66,7 +66,7 @@ import {
 import { scrollRevealElement } from "./scrollReveal";
 import { createActionRequiredMic, type ActionRequiredMicHandler, type ActionRequiredRecorderLike } from "./actionRequiredMic";
 import { recordingManager } from "../audio/recordingManager";
-import { cancelResponseFor, countLiveActionRequired, isAwaitingActivation } from "../stores/ActionRequiredStore";
+import { countLiveActionRequired, isAwaitingActivation } from "../stores/ActionRequiredStore";
 import { projectBadge, personaBadge, abstractIndicator, abstractBlock, predictionHintBox } from "./templates/actionRequiredChrome";
 import type { PredictionFoldIntegration } from "./templates/actionRequiredChrome";
 import { draftAtReveal, type DraftAtReveal } from "./templates/actionRequiredDraft";
@@ -89,6 +89,8 @@ export interface ActionRequiredStoreLike {
   list(): ReadonlyArray<ActionRequiredItem>;
   getById(idHash: string): ActionRequiredItem | undefined;
   respondAndAwait(idHash: string, response: ActionRequiredResponse, route?: ActionRequiredRoute): Promise<void>;
+  /** The ✕: settle the card with no answer. */
+  dismissAndAwait(idHash: string): Promise<void>;
   /** A-2 #2f — the ⏸️; returns true when the card is now paused. */
   togglePause(idHash: string): boolean;
   /** A-1c2 — the stepper position lives on the store's item, so a repaint and a reload keep it. */
@@ -109,8 +111,8 @@ export const AR_PAUSE_TITLE    = "Pause timer and audio (P)";
 export const AR_RESUME_TITLE   = "Resume timer and audio (P)";
 /** The message shown under the card header while the card is paused. */
 export const AR_PAUSED_MESSAGE = "\u23F8\uFE0F Paused \u2013 5-minute grace period added";
-/** The title of the ✕ button, which answers the card with its default. */
-export const AR_CANCEL_TITLE   = "Cancel and use default (Esc)";
+/** The title of the ✕ button, which dismisses the card without answering it. */
+export const AR_CANCEL_TITLE   = "Dismiss without answering (Esc)";
 
 /**
  * A-2 #2e — the share of the timeout still left, as legacy's `startCountdownTimer` draws it.
@@ -528,7 +530,7 @@ class ActionRequiredRendererImpl implements ActionRequiredRenderer {
     cancelBtn.className = "action-required-cancel-btn";
     cancelBtn.title = AR_CANCEL_TITLE;
     cancelBtn.textContent = "\u2715";
-    cancelBtn.addEventListener("click", () => { void this.handleSubmit(item.id_hash, cancelResponseFor(item)); });
+    cancelBtn.addEventListener("click", () => { void this.handleDismiss(item.id_hash); });
     header.appendChild(cancelBtn);
     const controls = document.createElement("div");
     controls.className = "action-required-timer-controls";
@@ -654,6 +656,14 @@ class ActionRequiredRendererImpl implements ActionRequiredRenderer {
       // failed visual (re-enabled controls + error stripe). The thrown error
       // is intentionally swallowed here to avoid an unhandled rejection at
       // the click-handler boundary; the user-facing signal lives in the DOM.
+    }
+  }
+
+  private async handleDismiss(idHash: string): Promise<void> {
+    try {
+      await this.stores.actionRequired.dismissAndAwait(idHash);
+    } catch {
+      // As handleSubmit: the store's "failed" event carries the signal to the DOM.
     }
   }
 

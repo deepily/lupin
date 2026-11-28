@@ -27549,7 +27549,7 @@ class NotificationsUI {
 
         card.innerHTML = `
             <div class="action-required-header">
-                <button class="action-required-cancel-btn" data-notification-id="${notification.id}" title="Cancel and use default (Esc)">
+                <button class="action-required-cancel-btn" data-notification-id="${notification.id}" title="Dismiss without answering (Esc)">
                     ✕
                 </button>
                 <div class="action-required-title">${projectBadge}${this.escapeHtml( notification.title || notification.message )}</div>
@@ -29453,6 +29453,14 @@ class NotificationsUI {
             return;
         }
 
+        // A dismissed card took no default, so it is only removed, never shown as timed out.
+        if ( envelope.dismissed ) {
+            state.isResponded = true;
+            this.stopCountdownTimer( notificationId );
+            this.cancelActionRequired( notificationId );
+            return;
+        }
+
         // Server timeout occurred
         this.handleLocalTimeout( notificationId );
     }
@@ -29656,17 +29664,18 @@ class NotificationsUI {
     }
 
     /**
-     * Cancels the active action-required notification by submitting the default value.
+     * Dismisses the active action-required notification without answering it.
      * Triggered by Cancel button click or Escape key.
      *
      * Requires:
      *   - notificationId corresponds to an active action-required notification
      *
      * Ensures:
-     *   - Submits response_default value (or 'no' for yes_no, '' for others)
-     *   - Notification is dismissed same as a normal response
+     *   - Posts `dismissed: true` and no response value, so the server settles the card with no answer and no default
+     *   - On success the card is removed; a failed post leaves it answerable and says so
+     *   - A card already finished is only cleaned up
      */
-    cancelActionRequired( notificationId ) {
+    async cancelActionRequired( notificationId ) {
         this.log( `🔴 cancelActionRequired CALLED at ${Date.now()} for ${notificationId}` );
         const state = this.actionRequiredNotifications.get( notificationId );
         if ( !state ) {
@@ -29704,25 +29713,27 @@ class NotificationsUI {
             return;
         }
 
-        const notification = state.notification;
-        let defaultValue = notification.response_default;
-
-        // Fallback defaults based on response type
-        if ( defaultValue === undefined || defaultValue === null ) {
-            if ( notification.response_type === 'yes_no' ) {
-                defaultValue = 'no';
-            } else if ( notification.response_type === 'multiple_choice' || notification.response_type === 'open_ended_batch' ) {
-                // For multiple choice and batch, return a cancelled/timeout response structure
-                defaultValue = JSON.stringify( { cancelled: true, answers: {} } );
-            } else {
-                defaultValue = '[cancelled]';
-            }
+        state.isResponded = true;
+        if ( this.activeTTSItem?.id === notificationId ) {
+            this.stopTTSAndAdvance();
         }
 
-        this.log( `cancelActionRequired: Cancelling ${notificationId} with default value: "${defaultValue}"` );
+        try {
+            const apiResponse = await this.authedFetch( '/api/notify/response', {
+                method  : 'POST',
+                headers : { 'Content-Type': 'application/json' },
+                body    : JSON.stringify( { notification_id: notificationId, dismissed: true } )
+            } );
+            if ( !apiResponse.ok ) throw new Error( `HTTP ${apiResponse.status}` );
+        } catch ( error ) {
+            this.error( "Failed to dismiss:", error );
+            state.isResponded = false;  // Allow retry
+            alert( `Failed to dismiss: ${error.message}` );
+            return;
+        }
 
-        // Submit the default value
-        this.submitResponse( notificationId, defaultValue );
+        this.stopCountdownTimer( notificationId );
+        await this.cancelActionRequired( notificationId );  // finished now, so this only cleans up
     }
 
     /**

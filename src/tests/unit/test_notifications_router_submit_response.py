@@ -55,6 +55,7 @@ class _Row:
         self.sender_id      = "SENDER-VALUE"
         self.sender_persona = "PERSONA-VALUE"
         self.response_options = { "questions": [ { "header": "OPTIONS-VALUE" } ] }
+        self.response_value   = None
 
 
 class _Repo:

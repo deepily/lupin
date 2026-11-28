@@ -187,7 +187,7 @@ class TestMarkExpired( _NRBase ):
         self.assertIsNone( self.repo.mark_expired( _RID ) )
 
     def test_with_default_applies_value( self ):
-        n = SimpleNamespace( response_default="yes" )
+        n = SimpleNamespace( response_default="yes", response_value=None )
         self.repo.get_by_id = Mock( return_value=n )
         out = self.repo.mark_expired( _RID )
         self.assertEqual( out.state, "expired" )

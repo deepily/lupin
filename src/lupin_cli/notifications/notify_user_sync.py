@@ -31,6 +31,7 @@ from datetime import datetime, timedelta
 from pydantic import ValidationError
 
 # Import Pydantic models
+from cosa.utils.notification_utils import DISMISSED_SOURCE, is_dismissed
 from lupin_cli.notifications.notification_models import (
     NotificationRequest,
     NotificationResponse,
@@ -318,6 +319,12 @@ def _reattach_after_stream_death(
         if row is not None:
             responded_at   = row.get( "responded_at" )
             response_value = row.get( "response_value" )
+            if is_dismissed( response_value ):
+                # Closed with the ✕: terminal, with no answer and no default.
+                return NotificationResponse(
+                    response_value = None, exit_code = 1, status = DISMISSED_SOURCE, notification_id = notification_id,
+                    reattach_state = "reattach_armed"
+                )
             if responded_at is not None:
                 # LANDED — a human answered. Return it; DO NOT ack (ruling b). Row stays
                 # owed so the next-turn catch-up hands it back once and acks then.
@@ -522,7 +529,7 @@ def _send_sync_notification(
                 notification_id = ack_capture.get( "notification_id" ),
                 response_value = None,
                 exit_code      = 1,
-                status         = "error"
+                status         = DISMISSED_SOURCE if event.message == DISMISSED_SOURCE else "error"
             )
 
         else:

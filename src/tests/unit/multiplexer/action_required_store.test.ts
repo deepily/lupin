@@ -864,10 +864,11 @@ test("bcf15f08: the store's surface is UNCHANGED — a new member must be classi
   // the TTS queue: ttsHoldsHead, ttsSlot.
   // Row 4ca5776c (2026-10-09) added, both classified NOT an answer path — neither POSTs, they only
   // add a waiting card to the store: hydrateAwaiting, ingest.
+  // Also here: dismissAndAwait posts a dismissal and no answer. The cancel tests guard its rejection.
   const EXPECTED = [
     "activateHead", "api", "applyContextForecast", "audioControl", "audioPausedByPrompt", "bus", "clearIntervalFn",
     "clearTimeoutFn", "clockOffset",
-    "constructor", "disposeForTesting", "emit", "emitCountdown", "emitWithDetails", "entries",
+    "constructor", "dismissAndAwait", "disposeForTesting", "emit", "emitCountdown", "emitWithDetails", "entries",
     "expireEntry", "freezeAll", "getById", "hydrateAwaiting", "ingest", "list", "nowFn", "onConnectionState",
     "onExpired", "onQueueUpdate", "onResponded", "onSysTimeUpdate", "persist", "recordStep",
     "removeEntry", "respondAndAwait", "restore", "retire", "setIntervalFn", "setTimeoutFn",

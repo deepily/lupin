@@ -275,6 +275,21 @@ def _decode_json_text( value ):
 
 INPUT_ROUTES = ( "click", "typed", "comment", "voice" )
 
+DISMISSED_SOURCE = "dismissed"   # the stored source of a card closed with the ✕: no answer and no default
+
+
+def is_dismissed( stored_response_value ):
+    """
+    Say whether a stored response_value records a dismissal rather than an answer.
+
+    Requires:
+        - stored_response_value is any stored value, or None
+
+    Ensures:
+        - returns True only for a dict whose "source" is DISMISSED_SOURCE
+    """
+    return isinstance( stored_response_value, dict ) and stored_response_value.get( "source" ) == DISMISSED_SOURCE
+
 
 def normalize_input_route( raw ):
     """

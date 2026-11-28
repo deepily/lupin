@@ -1,14 +1,8 @@
-// Guard — parity A-2 #2g (Phase 2 A3 R6): the Action Required card's ✕ cancel.
+// Guard — the Action Required card's ✕.
 //
-// Legacy (notifications.js `cancelActionRequired`, and the `.action-required-cancel-btn` built
-// in `renderActionRequiredNotification`): a ✕ at the head of every card header, titled
-// "Cancel and use default (Esc)", which answers the prompt with its `response_default` through
-// the ordinary submit path. With no default it falls back by type: yes_no → "no";
-// multiple_choice / open_ended_batch → '{"cancelled":true,"answers":{}}'; anything else →
-// "[cancelled]". The Escape key is A-2 #2h.
-//
-// 🔴 AT b00968ee THE CARD HAD NO CANCEL: an operator who wanted the default had to wait out the
-// timer, and the expiry is local-only, so no answer was ever sent from this client.
+// The ✕ dismisses the prompt without answering it, on every card type. It posts `dismissed: true`
+// and no response value, so the server settles the card with no answer and no default.
+// Until 27 Nov 2026 it answered with the card's default, which approved a default-"yes" approval card.
 
 import { test, before } from "node:test";
 import assert from "node:assert/strict";
@@ -16,7 +10,6 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 
 import { createEventBusForTesting } from "../../../../lupin_app/static/js/multiplexer/shared/EventBus";
 import {
-  cancelResponseFor,
   createActionRequiredStore,
 } from "../../../../lupin_app/static/js/multiplexer/stores/ActionRequiredStore";
 import {
@@ -33,23 +26,6 @@ function item( over: Partial<ActionRequiredItem> ): ActionRequiredItem {
   return { id_hash: "a1", prompt: "p", response_type: "open_ended", questions: [], expires_at: 1,
            timeout_seconds: 30, state: "pending", ...over };
 }
-
-// ---------------------------------------------------------------------------
-// The value a cancel sends
-// ---------------------------------------------------------------------------
-
-test( "cancel value: the prompt's own default wins, even an empty one", () => {
-  assert.equal( cancelResponseFor( item( { response_type: "yes_no", default: "yes" } ) ), "yes" );
-  assert.equal( cancelResponseFor( item( { response_type: "open_ended", default: "" } ) ), "",
-    "legacy checks for undefined/null, so an empty default is still THE default" );
-} );
-
-test( "cancel value: with no default, each type falls back as legacy does", () => {
-  assert.equal( cancelResponseFor( item( { response_type: "yes_no" } ) ), "no" );
-  assert.equal( cancelResponseFor( item( { response_type: "multiple_choice" } ) ), '{"cancelled":true,"answers":{}}' );
-  assert.equal( cancelResponseFor( item( { response_type: "open_ended_batch" } ) ), '{"cancelled":true,"answers":{}}' );
-  assert.equal( cancelResponseFor( item( { response_type: "open_ended" } ) ), "[cancelled]" );
-} );
 
 // ---------------------------------------------------------------------------
 // The button, over the real store and a recording api
@@ -76,7 +52,7 @@ function mounted( notification: Record<string, unknown>, reject = false ) {
   bus.emit( { type: "notification_queue_update", source: "test", ts: 0,
               payload: { notification: { id_hash: "a1", message: "Proceed?", response_requested: true,
                                          timeout_seconds: 60, ...notification } } } as never );
-  return { root, store, posts, renderer };
+  return { root, store, posts, renderer, bus };
 }
 
 const flush = (): Promise<void> => new Promise( ( r ) => setTimeout( r, 0 ) );
@@ -97,30 +73,57 @@ test( "🔴 the ✕ leads the card header, titled as legacy's", () => {
   m.renderer.unmount();
 } );
 
-test( "🔴 clicking ✕ answers with the prompt's default through the ordinary answer path", async () => {
-  const m = mounted( { response_type: "yes_no", response_default: "yes" } );
-  cancelButton( m.root ).click();
-  await flush();
-  assert.equal( m.posts.length, 1, "the ✕ sent no answer" );
-  assert.equal( m.posts[ 0 ]!.body.response_value, "yes" );
-  assert.equal( m.store.getById( "a1" )!.state, "responded" );
-  m.renderer.unmount();
-} );
+for ( const type of [ "yes_no", "open_ended", "multiple_choice", "open_ended_batch" ] ) {
+  test( `🔴 clicking ✕ on a ${type} card with a default sends no answer`, async () => {
+    const m = mounted( { response_type: type, response_default: "yes" } );
+    cancelButton( m.root ).click();
+    await flush();
+    assert.equal( m.posts.length, 1 );
+    assert.equal( m.posts[ 0 ]!.path, "/api/notify/response" );
+    assert.deepEqual( m.posts[ 0 ]!.body, { notification_id: "a1", dismissed: true } );
+    assert.equal( m.store.getById( "a1" )!.state, "expired" );
+    assert.equal( m.store.getById( "a1" )!.response, undefined, "a dismissed card shows no default as its answer" );
+    m.renderer.unmount();
+  } );
+}
 
-test( "clicking ✕ on a batch prompt with no default sends legacy's cancelled structure verbatim", async () => {
-  const m = mounted( { response_type: "open_ended_batch" } );
-  cancelButton( m.root ).click();
-  await flush();
-  assert.equal( m.posts[ 0 ]!.body.response_value, '{"cancelled":true,"answers":{}}' );
-  m.renderer.unmount();
-} );
-
-test( "a refused cancel leaves the card retryable, with its ✕ still there", async () => {
+test( "a refused dismissal leaves the card retryable, with its ✕ still there", async () => {
   const m = mounted( { response_type: "open_ended" }, true );
   cancelButton( m.root ).click();
   await flush();
   assert.equal( m.store.getById( "a1" )!.state, "failed" );
   assert.ok( m.root.querySelector( ".action-required-error-stripe" ) );
-  cancelButton( m.root );
+  cancelButton( m.root ).click();
+  await flush();
+  assert.equal( m.posts.length, 2, "a failed card can be dismissed again" );
   m.renderer.unmount();
 } );
+
+test( "dismissing an unknown id, or a card already finishing, is refused and posts nothing", async () => {
+  const m = mounted( { response_type: "yes_no" } );
+  await assert.rejects( () => m.store.dismissAndAwait( "nope" ), /Unknown action_required id/ );
+  await m.store.dismissAndAwait( "a1" );
+  await assert.rejects( () => m.store.dismissAndAwait( "a1" ), /Cannot dismissAndAwait in state expired/ );
+  assert.equal( m.posts.length, 1 );
+  m.renderer.unmount();
+} );
+
+for ( const dismissed of [ true, false ] ) {
+  test( `a server expiry with dismissed=${dismissed} ${dismissed ? "takes no" : "takes the"} default`, () => {
+    const m = mounted( { response_type: "yes_no", response_default: "yes" } );
+    m.bus.emit( { type: "notification_expired", source: "test", ts: 0, payload: { id_hash: "a1", dismissed } } as never );
+    assert.equal( m.store.getById( "a1" )!.response, dismissed ? undefined : "yes" );
+    m.renderer.unmount();
+  } );
+}
+
+for ( const reject of [ false, true ] ) {
+  test( `the server's expiry arriving while the dismissal is ${reject ? "refused" : "posting"} finishes the card once`, async () => {
+    const m = mounted( { response_type: "yes_no", response_default: "yes" }, reject );
+    const pending = m.store.dismissAndAwait( "a1" );
+    m.bus.emit( { type: "notification_expired", source: "test", ts: 0, payload: { id_hash: "a1", dismissed: true } } as never );
+    if ( reject ) await assert.rejects( () => pending, /refused/ ); else await pending;
+    assert.equal( m.store.getById( "a1" )!.state, "expired" );
+    m.renderer.unmount();
+  } );
+}
