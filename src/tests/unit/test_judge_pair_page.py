@@ -299,6 +299,40 @@ def test_a_label_is_saved_and_exported_only_once_it_has_both_choices( tmp_path )
     assert out[ "key" ].startswith( "rick-pairs:" )
 
 
+@pytest.mark.parametrize( "half", [ [ [ "choose", "material_error", "yes" ] ], [ [ "choose", "kind", "none" ] ], [ [ "note", "thinking" ] ] ] )
+def test_an_export_with_a_half_answered_item_is_refused_and_names_it( tmp_path, half ):
+    """The first entry is complete, the second half done: no export may leave it out unsaid."""
+    steps = label( 0 ) + [ [ "go", 1 ] ] + half + [ [ "download" ], [ "view" ], [ "copy" ], [ "view" ] ]
+
+    downloaded, copied = drive( tmp_path, steps )[ "views" ]
+
+    for view in ( downloaded, copied ):
+        assert view[ "downloads" ] == 0
+        assert view[ "exportstatus" ].startswith( "Export refused: 1 item(s) are half answered" ) and "(item 2)" in view[ "exportstatus" ]
+        assert view[ "exporttext" ] == view[ "exportstatus" ]
+
+
+def test_an_export_downloads_once_every_started_item_is_complete_or_cleared( tmp_path ):
+    steps = [ [ "go", 1 ], [ "note", "x" ], [ "note", "" ] ] + label( 0 ) + [ [ "download" ], [ "view" ] ]
+
+    view = drive( tmp_path, steps )[ "views" ][ 0 ]
+
+    assert view[ "downloads" ] == 1 and [ line[ "pair_id" ] for line in json.loads( view[ "exporttext" ] ) ] == [ "p00" ]
+
+
+def test_the_reader_and_page_hold_for_the_shapes_the_real_files_have( tmp_path ):
+    """Invented rows with the shapes of a real yes/no row and a real multiple-choice row."""
+    folder = cu.get_project_root() + "/src/tests/fixtures/judge_pair_page/invented/"
+
+    pairs = pp.read_pairs( folder + "reader-answers.jsonl", folder + "reader-forecasts.jsonl" )
+    mc, yn = pp.page_items( pairs, sorted( pairs ), [], {} )
+
+    assert "stance" not in pairs[ "inv-yn" ]
+    assert ( yn[ "shared" ], yn[ "actual" ], yn[ "forecast" ] ) == ( "Both answered yes.", "no condition added", "only on a dry day" )
+    assert ( mc[ "shared" ], mc[ "answer" ], mc[ "question" ] ) == ( pp.SAME_CHOICE, "Colour: Green", "Colour" )
+    assert mc[ "options" ] == "Colour: Which colour?\n- Green: invented\n- Blue: invented"
+
+
 def test_the_page_resumes_where_it_was_saved( tmp_path ):
     saved = { "answers": { "A:p01": { "material_error": "no", "kind": "none", "note": "kept", "ts": "2026-11-29T10:00:00Z" } }, "position": 1 }
 

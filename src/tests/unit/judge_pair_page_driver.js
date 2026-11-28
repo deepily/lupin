@@ -17,10 +17,11 @@ function make( id ) {
   return el;
 }
 const el = id => els[ id ] || ( els[ id ] = make( id ) );
+let downloads = 0;
 const storage = {};
 let storageKey = null;
 const preset = process.argv[ 4 ] ? fs.readFileSync( process.argv[ 4 ], "utf8" ) : null;
-global.document = { getElementById: el, createElement: () => make( "new" ), body: { appendChild() {}, removeChild() {} } };
+global.document = { getElementById: el, createElement: tag => Object.assign( make( "new" ), tag === "a" ? { click() { downloads++; } } : {} ), body: { appendChild() {}, removeChild() {} } };
 global.window   = { localStorage: { getItem( k ) { return k in storage ? storage[ k ] : preset; }, setItem( k, v ) { storageKey = k; storage[ k ] = v; } }, scrollTo() {} };
 eval( code + "\n;globalThis.page = { go: go, choose: choose, lines: exportLines, restore: restoreText };" );
 const page  = globalThis.page;
@@ -32,7 +33,7 @@ function view() {
                 options: el( "optionsbox" ).style.display, shared: shown( "shared" ), sharedbox: el( "sharedbox" ).style.display, actual: shown( "actual" ),
                 lockedbox: el( "lockedbox" ).style.display, ruling: shown( "ruling" ), rulingbox: el( "rulingbox" ).style.display, readersbox: el( "readersbox" ).style.display, readers: shown( "readers" ),
                 choices: buttons( "choices" ), kinds: buttons( "kinds" ), note: el( "note" ).value, note_disabled: el( "note" ).disabled,
-                restorestatus: shown( "restorestatus" ), exportstatus: shown( "exportstatus" ) } );
+                restorestatus: shown( "restorestatus" ), exportstatus: shown( "exportstatus" ), exporttext: el( "exporttext" ).value, downloads } );
 }
 for ( const [ name, a, b ] of steps ) {
   if ( name === "go" ) page.go( a );

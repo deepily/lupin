@@ -186,9 +186,18 @@ function exportLines() {
     return line;
   } );
 }
-function refreshExport() { document.getElementById( "exporttext" ).value = JSON.stringify( exportLines(), null, 1 ); }
+function halfDone() {   // positions of items with something entered but not both choices: an export would leave them out
+  return ITEMS.map( function ( i, n ) { var e = store.answers[ i.key ]; return e && ( e.material_error || e.kind || e.note ) && !complete( i.key ) ? n + 1 : 0; } ).filter( Boolean );
+}
+function refusal() {
+  var open = halfDone();
+  if ( !open.length ) return "";
+  return "Export refused: " + open.length + " item(s) are half answered and would be left out (item " + open.join( ", " ) + "). Give each both a material error answer and a kind, or clear its note.";
+}
+function refreshExport() { document.getElementById( "exporttext" ).value = refusal() || JSON.stringify( exportLines(), null, 1 ); }
 function download() {
   refreshExport();
+  if ( refusal() ) { setText( "exportstatus", refusal() ); return; }
   var blob = new Blob( [ document.getElementById( "exporttext" ).value ], { type: "application/json" } );
   var a = document.createElement( "a" );
   a.href = URL.createObjectURL( blob );
@@ -242,7 +251,7 @@ function copyText() {
   t.focus();
   t.select();
   t.setSelectionRange( 0, t.value.length );
-  setText( "exportstatus", "Text selected. Use Copy in your browser's menu." );
+  setText( "exportstatus", refusal() || "Text selected. Use Copy in your browser's menu." );
 }
 
 document.getElementById( "prev" ).onclick     = function () { go( position - 1 ); };
