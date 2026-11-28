@@ -67,13 +67,13 @@ def stored( monkeypatch ):
     return state
 
 
-def make_expediter( title="Fix the unit test fixture", description="The pytest fixture mocks the wrong object" ):
+def make_expediter( title="Fix the unit test fixture", description="The pytest fixture mocks the wrong object", trust_mode="active" ):
     """A real expediter orchestrator with a selected fix."""
     context = DeadJobContext(
         id_hash="dr-1", job_type="deep_research", user_id="u1", user_email=OWNER, session_id="s1",
         status="failed", question_text="q", error="boom"
     )
-    orchestrator = BFEOrchestrator( context, "", BugFixExpediterConfig(), "s1", "bfe-1" )
+    orchestrator = BFEOrchestrator( context, "", BugFixExpediterConfig( trust_mode=trust_mode ), "s1", "bfe-1" )
     orchestrator.selected_fix = ProposedFix( title=title, description=description, fix_type="code_patch", confidence=0.9 )
     return orchestrator
 
@@ -215,6 +215,28 @@ def test_on_a_stored_breaker_trip_holds_the_level_down( monkeypatch, stored ):
     git.create_fix_branch.assert_not_called()
 
 
+# 30% rejected, over the 15% limit, with no trip stored. From level 5 a two-level demotion would still leave 3.
+@pytest.mark.parametrize( "successes, rejections", [ ( 210, 90 ), ( 1100, 475 ) ] )
+@pytest.mark.parametrize( "trust_mode", [ "suggest", "active" ] )
+def test_on_a_category_over_the_rejection_limit_gets_no_earned_level( monkeypatch, stored, trust_mode, successes, rejections ):
+    set_switch( monkeypatch, True )
+    stored.rows  = [ trust_row( "testing", successes, rejections=rejections ) ]
+    orchestrator = make_expediter( trust_mode=trust_mode )
+    assert orchestrator.proxy.get_trust_level( "testing" ) >= 3
+    git, level = run_git( monkeypatch, orchestrator )
+    assert level == 1
+    git.create_fix_branch.assert_not_called()
+    assert [ call[ 0 ] for call in stored.repo.method_calls ] == [ "get_all_for_user" ]
+
+
+def test_on_a_shadow_expediter_stays_at_level_one( monkeypatch, stored ):
+    set_switch( monkeypatch, True )
+    stored.rows = [ trust_row( "testing", 1100 ) ]
+    git, level  = run_git( monkeypatch, make_expediter( trust_mode="shadow" ) )
+    assert level == 1
+    git.create_fix_branch.assert_not_called()
+
+
 def test_on_without_a_selected_fix_the_result_details_are_classified( monkeypatch, stored ):
     set_switch( monkeypatch, True )
     stored.rows  = [ trust_row( "deps", 220 ) ]
@@ -225,14 +247,15 @@ def test_on_without_a_selected_fix_the_result_details_are_classified( monkeypatc
 
 
 def test_classifying_a_fix_records_nothing_in_the_circuit_breaker():
-    strategy, _ = build_ini_engineering_strategy( "shadow" )
+    strategy, _ = build_ini_engineering_strategy( "active" )
     strategy.circuit_breaker.record_confidence = MagicMock()
     assert GitStrategist.resolve_trust_level( strategy, "run the unit tests" ) == 1
     strategy.circuit_breaker.record_confidence.assert_not_called()
 
 
 def test_a_proxy_that_cannot_classify_gives_level_one():
-    assert GitStrategist.resolve_trust_level( SimpleNamespace( trust_tracker=MagicMock() ), "run the tests" ) == 1
+    proxy = SimpleNamespace( trust_tracker=MagicMock(), trust_mode="active" )
+    assert GitStrategist.resolve_trust_level( proxy, "run the tests" ) == 1
 
 
 # ----------------------------------------------------------------------------

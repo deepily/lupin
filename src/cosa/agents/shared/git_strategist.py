@@ -62,12 +62,14 @@ class GitStrategist:
 
         Requires:
             - proxy is None or has a `trust_tracker` attribute with `get_level()` or `level`
-            - when fix_text is given, proxy also has `classifier.classify()` and `get_trust_level()`
+            - when fix_text is given, proxy also has `trust_mode`, `classifier`, `circuit_breaker` and `get_trust_level()`
 
         Ensures:
             - Always returns int between 1 and 5
             - with fix_text, the level is the one held by the category the proxy's classifier gives that text
-            - with fix_text, classifying records nothing in the circuit breaker
+            - with fix_text, classifying records no confidence in the circuit breaker
+            - with fix_text, a proxy in shadow trust mode answers 1
+            - with fix_text, a category the circuit breaker refuses answers 1, whatever level its demotion leaves
             - without fix_text, the tracker is asked for "engineering", which is no category, so it answers 1
             - Trust level 1 on any error (conservative default)
 
@@ -85,7 +87,9 @@ class GitStrategist:
             if tracker is None:
                 return 1
             if fix_text is not None:
+                if proxy.trust_mode == "shadow": return 1
                 category, _confidence = proxy.classifier.classify( fix_text )
+                if not proxy.circuit_breaker.check( category ): return 1
                 return int( proxy.get_trust_level( category ) )
             if hasattr( tracker, "get_level" ):
                 return int( tracker.get_level( "engineering" ) )
