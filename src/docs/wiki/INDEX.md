@@ -494,6 +494,8 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[agent-notification-answer-source]] — who gave an agent's answer, as default, human, not operator or unattributed. `cosa.agents` (utils.agent_notification_dispatcher)
 - [[opus-twin-forecasts]] — each learner forecast run again on Opus, one call per ask and never displayed. `cosa.agents` (prediction_engine.opus_twins)
 - [[prediction-context-baseline]] — the Haiku baseline forecast of one card, read from the card: layered prompt, strict parser, settings and the run. `cosa.agents` (prediction_engine.context_baseline)
+- [[prediction-candidate-filter]] — which retrieved cases may vote: retry de-duplication, template cap, category ranking and word matching. `cosa.agents` (prediction_engine.candidate_filter)
+- [[prediction-write-in-outcome]] — the per-field forecast that the person types their own answer on a multiple-choice card. `cosa.agents` (prediction_engine.write_in_outcome)
 - [[prediction-context-hint]] — the baseline forecast as the card shows it: payload, late event, fetch and the settle of an unfinished card. `cosa.agents` (prediction_engine.context_hint)
 - [[prediction-per-field-multiple-choice]] — forecasting and scoring a multiple-choice card one field at a time, with abstentions and typed Other answers. `cosa.agents` (prediction_engine.prediction_engine, accuracy_comparators)
 - [[prediction-failure-visibility]] — named abstention reasons and a log line for a missing embedding, a failed write and a store error. `cosa.agents` (prediction_engine.failure_visibility)
