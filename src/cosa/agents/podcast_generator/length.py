@@ -19,9 +19,9 @@ MEDIUM         = "medium"
 LONG           = "long"
 DEFAULT_LENGTH = MEDIUM
 
-# Pause tags and *[annotation]* markers are instructions to the voice, not words.
-_MARKUP_PATTERN = re.compile( r"<[^<>]*>|\*\[[^\]]+\]\*" )
-_WORD_PATTERN   = re.compile( r"\w" )
+# Pause tags are instructions to the voice, not words.
+_TAG_PATTERN  = re.compile( r"<[^<>]*>" )
+_WORD_PATTERN = re.compile( r"\w" )
 
 
 @dataclass( frozen=True )
@@ -102,13 +102,13 @@ def count_spoken_words( text: str ) -> int:
     Count the words a voice would say in one line of dialogue.
 
     Requires:
-        - text is a string
+        - text is a string with its *[annotation]* markers already stripped (state.strip_prosody_markers)
 
     Ensures:
-        - pause tags and *[annotation]* markers count nothing
+        - pause tags count nothing
         - a token with no letter or digit, such as a dash or an ellipsis, counts nothing
     """
-    return sum( 1 for token in _MARKUP_PATTERN.sub( " ", text ).split() if _WORD_PATTERN.search( token ) )
+    return sum( 1 for token in _TAG_PATTERN.sub( " ", text ).split() if _WORD_PATTERN.search( token ) )
 
 
 def length_prompt_block( tier: LengthTier, target: int ) -> str:

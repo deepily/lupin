@@ -228,7 +228,7 @@ class PodcastScript( BaseModel ):
 
     def get_total_word_count( self ) -> int:
         """Get the spoken word count; pause tags and bare punctuation count nothing."""
-        return sum( count_spoken_words( seg.text ) for seg in self.segments )
+        return sum( count_spoken_words( strip_prosody_markers( seg.text ) ) for seg in self.segments )
 
     @property
     def calculated_duration_minutes( self ) -> float:

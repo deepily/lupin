@@ -61,8 +61,11 @@ def test_over_means_too_many_words_or_too_many_turns_and_the_ceiling_itself_fits
 
 
 def test_pause_tags_annotations_and_bare_punctuation_are_not_words():
-    text = 'So ... - <break time="1.5s"/> the *[pause]* cache, 3 ms. —'
+    text = 'So ... - <break time="1.5s"/> the cache, 3 ms. —'
     assert ln.count_spoken_words( text ) == 5          # So, the, cache, 3, ms
+    marked = PodcastScript( title="T", research_source="s", host_a_name="A", host_b_name="B",
+                            segments=[ ScriptSegment( speaker="A", role="curious", text=text + " *[long pause]*" ) ] )
+    assert marked.get_total_word_count() == 5
 
 
 def test_the_card_line_shows_the_band_beside_what_was_made():

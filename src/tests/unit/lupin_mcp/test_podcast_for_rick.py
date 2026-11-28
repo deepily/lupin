@@ -348,7 +348,7 @@ def test_the_tool_stamps_the_actor_and_passes_the_path_through( stamped, monkeyp
     captured, sentinel = { }, { "status": "started" }
     monkeypatch.setattr( cv, "podcast_for_rick_impl", lambda **kwargs: captured.update( kwargs ) or sentinel )
     assert cv.podcast_for_rick.fn.sync( path="/abs/x.md", card_id="c1" ) is sentinel
-    assert captured == { "api_base_url": "http://stub:7999", "api_key": "ck_live_stub", "actor": "tiffany 641d31ee", "host_path": "/abs/x.md", "card_id": "c1", "script_type": "", "languages": "", "review": "" }
+    assert captured == { "api_base_url": "http://stub:7999", "api_key": "ck_live_stub", "actor": "tiffany 641d31ee", "host_path": "/abs/x.md", "card_id": "c1", "script_type": "", "languages": "", "review": "", "length": "" }
 
 
 def test_the_actor_binds_to_the_stable_session_id_not_the_current_one( stamped, monkeypatch ):
@@ -380,7 +380,7 @@ def test_a_bridge_failure_falls_back_to_the_current_session( stamped, monkeypatc
 
 
 def test_actor_is_not_a_tool_parameter():
-    assert list( inspect.signature( cv.podcast_for_rick.fn ).parameters ) == [ "path", "card_id", "script_type", "languages", "review" ]
+    assert list( inspect.signature( cv.podcast_for_rick.fn ).parameters ) == [ "path", "card_id", "script_type", "languages", "review", "length" ]
 
 
 def test_a_borrowed_identity_is_refused_before_the_impl( stamped, monkeypatch ):
