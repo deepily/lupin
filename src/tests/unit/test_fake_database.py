@@ -68,6 +68,19 @@ def test_a_faked_static_or_class_method_keeps_its_first_argument_and_its_kind( m
     _finish( running )
 
 
+shared = Sample()
+
+
+def test_a_method_faked_on_a_module_level_object_takes_the_same_call_as_the_real_one( monkeypatch ):
+    running = fake_database( monkeypatch )
+    store   = next( running )
+    for name in ( "plain", "static", "of_class" ): store.fake( f"{__name__}.shared.{name}", result=name )
+    assert [ shared.plain( "a" ), shared.static( "b", "c" ), shared.of_class( "d" ) ] == [ "plain", "static", "of_class" ]
+    assert store.calls == [ ( "plain", ( "a", ), {} ), ( "static", ( "b", "c" ), {} ), ( "of_class", ( "d", ), {} ) ]
+    assert Sample().plain( "e" ) == "real"
+    _finish( running )
+
+
 def test_a_call_the_real_method_refuses_fails_the_test_even_when_swallowed( monkeypatch ):
     running = fake_database( monkeypatch )
     store   = next( running )

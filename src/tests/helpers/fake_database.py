@@ -66,7 +66,7 @@ class FakeDatabase:
         Replace one repository method or function for this test.
 
         Requires:
-            - target is the dotted path of a function, or of a method, static method or class method
+            - target is the dotted path of a function, or of a method on a class or on a module-level object
             - answer, when given, is a callable taking the recorded arguments
 
         Ensures:
@@ -80,11 +80,12 @@ class FakeDatabase:
         """
         owner_path, name = target.rsplit( ".", 1 )
         owner            = resolve_name( owner_path )
-        raw              = inspect.getattr_static( owner, name )
+        on_class         = inspect.isclass( owner )
+        raw              = inspect.getattr_static( owner, name ) if on_class else getattr( owner, name )
         kind             = type( raw ) if isinstance( raw, ( staticmethod, classmethod ) ) else None
         original         = raw.__func__ if kind else raw
         signature        = inspect.signature( original )
-        bound_first      = kind is classmethod or ( kind is None and inspect.isclass( owner ) )
+        bound_first      = kind is classmethod or ( kind is None and on_class )
 
         def replacement( *args, **kwargs ):
             try:
