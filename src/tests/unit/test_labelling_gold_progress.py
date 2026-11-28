@@ -97,3 +97,7 @@ def test_with_no_slice_count_the_whole_sets_minority_yes_cards_are_counted():
 
 def test_ten_in_the_slice_still_claims_no_pass():
     assert gp.gold_progress( [], slice_counts={ "yes_minority": 10 } )[ "yes_pass_line" ].startswith( "yes pass line not proven by this report: 10 gold" )
+
+
+def test_a_slice_count_of_zero_is_a_count_not_a_missing_one():
+    assert gp.gold_progress( [], slice_counts={ "yes_minority": 0 } )[ "yes_pass_line" ] == "yes pass line not yet measurable: 0 of 10 gold dissent or re_frame cards"
