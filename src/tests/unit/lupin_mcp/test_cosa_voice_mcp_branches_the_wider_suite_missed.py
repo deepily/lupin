@@ -8,6 +8,7 @@ Venue: :7999-eligible. Module globals are monkeypatched and restored; no server,
 """
 import importlib
 import sys
+import types
 import threading
 
 import pytest
@@ -129,13 +130,16 @@ def test_task_promotion_status_hands_the_ticket_to_its_impl_with_the_server_and_
 
 def test_a_call_log_middleware_that_cannot_be_imported_is_reported_on_stderr_and_the_server_still_loads( monkeypatch, capsys ):
     # red when: the except clause is removed, so a missing middleware takes the whole server down at import
-    monkeypatch.setitem( sys.modules, "lupin_mcp.reuse_call_log_middleware", None )
+    # Both reloads run the account check, so its login and its notice are faked for each.
+    monkeypatch.setattr( "requests.post", lambda *a, **k: types.SimpleNamespace( status_code=200 ) )
+    monkeypatch.setattr( "lupin_cli.notifications.notify_user_async.notify_user_async", lambda *a, **k: None )
     try:
-        importlib.reload( cv )
-        err = capsys.readouterr().err
+        with monkeypatch.context() as missing:
+            missing.setitem( sys.modules, "lupin_mcp.reuse_call_log_middleware", None )
+            importlib.reload( cv )
+            err = capsys.readouterr().err
         assert "reuse call-log middleware not mounted: ModuleNotFoundError" in err
     finally:
-        monkeypatch.undo()
         importlib.reload( cv )
 
 

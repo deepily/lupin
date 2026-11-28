@@ -21,6 +21,19 @@ import os
 import sys
 
 import pytest
+from unittest.mock import MagicMock
+
+
+@pytest.fixture( autouse=True )
+def _no_live_login( monkeypatch ):
+    """
+    Fake the account check that importing the MCP server runs, so none goes out.
+
+    Ensures:
+        - the login answers 200 and no setup notice is sent
+    """
+    monkeypatch.setattr( "requests.post", lambda *a, **k: MagicMock( status_code=200 ) )
+    monkeypatch.setattr( "lupin_cli.notifications.notify_user_async.notify_user_async", lambda *a, **k: None )
 
 # Bootstrap
 _src_path = os.path.join( os.environ.get( "LUPIN_ROOT", os.getcwd() ), "src" )

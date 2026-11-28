@@ -18,6 +18,21 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+import requests
+
+
+@pytest.fixture( autouse=True )
+def _no_live_speakerphone( monkeypatch ):
+    """
+    Fake the server as down, so a flip takes its bridge-file path.
+
+    Ensures:
+        - every post raises a connection error unless a test patches its own
+    """
+    def _down( *a, **k ):
+        raise requests.ConnectionError( "faked: no server" )
+
+    monkeypatch.setattr( "lupin_mcp.cosa_voice_mcp.requests.post", _down )
 
 # Bootstrap
 _src_path = os.path.join( os.environ.get( "LUPIN_ROOT", os.getcwd() ), "src" )

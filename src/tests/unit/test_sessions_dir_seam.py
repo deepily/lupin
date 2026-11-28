@@ -41,6 +41,7 @@ Shared logic lives in `tests.bridge_dir_guard`, unit-tested in
 `test_bridge_dir_guard.py`.
 """
 
+import importlib
 import io
 import json
 import os
@@ -80,6 +81,20 @@ SEAM_MODULE = REPO_ROOT / "src" / "lupin_cli" / "claude_code" / "hooks" / "lib" 
 # "seam-probe", so the substring below matches each. A peer session never carries
 # a probe id, which is precisely why the scoped canary cannot false-accuse.
 _TEST_DRIVEN_SESSION_IDS = frozenset( { "seam-probe" } )
+
+
+@pytest.fixture( autouse=True )
+def _no_live_session_start( monkeypatch ):
+    """
+    Fake the two server calls SessionStart makes, so these tests never reach a live server.
+
+    Ensures:
+        - persona allocation answers as a failed one and the banner probe is empty
+    """
+    module = importlib.import_module( "lupin_cli.claude_code.hooks.register_session" )
+    failure = { "stage": "login", "exception": "ConnectionError", "message": "faked", "attempts": 1, "server_url": "faked" }
+    monkeypatch.setattr( module, "_allocate_voice_persona_via_http", lambda *a, **k: ( None, dict( failure ) ) )
+    monkeypatch.setattr( module, "_check_cosa_voice_status", lambda: "" )
 
 
 @pytest.fixture( autouse=True )
