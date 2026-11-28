@@ -85,6 +85,28 @@ def test_processing_one_answer_again_gives_the_same_case_total( engine, cases ):
     assert len( cases.rows ) == 1
 
 
+_CARD  = { "questions": [ { "header": "Next", "options": [ { "label": "Ship" }, { "label": "Wait" } ] } ] }
+_TYPED = [
+    ( "multiple_choice", { "answers": { "Next": "Ship" } }, _CARD,
+      lambda eng: eng._predict_multiple_choice( "Deploy?", "permission", [ 0.1, 0.2, 0.3 ], _CARD, owner_user_id=OWNER ) ),
+    ( "open_ended", "ship it on Monday", None,
+      lambda eng: eng._predict_open_ended( "Deploy?", "permission", [ 0.1, 0.2, 0.3 ], owner_user_id=OWNER ) ),
+]
+
+
+@pytest.mark.parametrize( "response_type, answer, options, forecast", _TYPED, ids=[ row[ 0 ] for row in _TYPED ] )
+def test_a_late_typed_or_chosen_answer_reaches_the_next_ask( engine, cases, monkeypatch, response_type, answer, options, forecast ):
+    monkeypatch.setattr( engine, "_get_llm_client", lambda: pytest.fail( "no model call expected" ) )
+    engine.record_forecast( _NID, { **_ND, "response_type": response_type },
+                            prediction_result=_result( response_type=response_type, predicted_value=None ) )
+    before = forecast( engine )
+    assert ( before.predicted_value, before.similar_case_count ) == ( None, 0 )
+    assert engine.record_outcome_from_ledger( _NID, answer, answered_by=ANSWERED, response_options=options, answer_source="human" )
+    after = forecast( engine )
+    assert after.similar_case_count == 1
+    assert after.predicted_value == answer
+
+
 # ---- the lost case write ----------------------------------------------------------
 
 def test_with_the_switch_off_a_lost_case_write_stays_lost( engine, cases ):
