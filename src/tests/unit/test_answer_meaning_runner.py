@@ -134,7 +134,8 @@ def test_run_labels_every_stored_answer_counts_and_stamps_and_is_idempotent( db,
     assert first[ "relations" ] == { "no_comment": 1, "support": 1 }
     assert first[ "unknowns" ] == { "cancellation": 1, "no_explicit_stance": 1 }
     assert first[ "annotator" ] == ANNOTATOR and first[ "stamp" ][ 0 ] == STAMP
-    assert first[ "stamp" ][ 1: ] == [ "no certificate: multiple-choice, open-ended and batch relations", "pass line for yes: not yet run (plan step 9)" ]
+    assert first[ "stamp" ][ 1: ] == [ "no certificate: multiple-choice, open-ended and batch relations",
+                                       "yes pass line not yet measurable here: no slice count was given; the whole gold set has 0 dissent or re_frame yes cards, and the slice needs 10" ]
     second = runner.run( scope, ANNOTATOR, Model() )
     assert ( second[ "written" ], second[ "already" ] ) == ( 0, 3 ) and db.query( AnswerMeaning ).count() == 3
 
@@ -334,3 +335,8 @@ def test_main_stops_on_a_damaged_gold_store_before_any_model_call( db, scope, la
     store.write_text( '{"item_id": "torn' )
     with pytest.raises( errors.LabellingError, match="torn" ): runner.main( [ "--gold", str( store ) ], session_scope=scope )
     assert labeller.calls == [] and db.query( AnswerMeaning ).count() == 0
+
+
+def test_the_reports_last_stamp_line_is_the_unproven_yes_sentence( db, scope ):
+    report = runner.run( scope, ANNOTATOR, Model(), slice_counts={ "yes_minority": 1 } )
+    assert report[ "stamp" ][ -1 ] == "yes pass line not yet measurable: 1 of 10 gold dissent or re_frame cards"
