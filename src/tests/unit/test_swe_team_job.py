@@ -15,6 +15,16 @@ from cosa.agents.agentic_job_base import AgenticJobBase
 from cosa.rest.queue_protocol import QueueableJob
 from cosa.rest.agentic_job_factory import create_agentic_job
 from cosa.rest.job_state import JobState
+from tests.helpers.fake_database import fake_database
+
+
+@pytest.fixture( autouse=True )
+def database( monkeypatch, request ):
+    """Ensures: no test here opens a database, and the writes the code makes are recorded."""
+    for store in fake_database( monkeypatch ):
+        store.fake( "cosa.rest.db.repositories.proxy_decision_repository.ProxyDecisionRepository.log_decision" )
+        if request.instance is not None: request.instance.database = store
+        yield store
 
 
 # ---------------------------------------------------------------------------
@@ -183,12 +193,14 @@ class TestDryRun:
         assert result is not None
         assert len( result ) > 0
         assert "Dry run complete" in result
+        assert self.database.called( "log_decision" )
 
     @patch( "cosa.agents.swe_team.voice_io.notify", new_callable=AsyncMock )
     def test_dry_run_sets_completed( self, mock_notify, dry_run_job ):
         """After dry_run do_all(), status should be 'completed'."""
         dry_run_job.do_all()
         assert dry_run_job.state == JobState.COMPLETED
+        assert self.database.called( "log_decision" )
 
     @patch( "cosa.agents.swe_team.voice_io.notify", new_callable=AsyncMock )
     def test_dry_run_sets_cost_summary( self, mock_notify, dry_run_job ):
@@ -198,6 +210,7 @@ class TestDryRun:
         assert dry_run_job.cost_summary[ "total_cost_usd" ] == 0.0
         assert dry_run_job.cost_summary[ "total_input_tokens" ] == 0
         assert dry_run_job.cost_summary[ "total_output_tokens" ] == 0
+        assert self.database.called( "log_decision" )
 
     @patch( "cosa.agents.swe_team.voice_io.notify", new_callable=AsyncMock )
     def test_dry_run_sets_timestamps( self, mock_notify, dry_run_job ):
@@ -205,6 +218,7 @@ class TestDryRun:
         dry_run_job.do_all()
         assert dry_run_job.started_at is not None
         assert dry_run_job.completed_at is not None
+        assert self.database.called( "log_decision" )
 
     @patch( "cosa.agents.swe_team.voice_io.notify", new_callable=AsyncMock )
     def test_dry_run_sends_notifications( self, mock_notify, dry_run_job ):
@@ -212,6 +226,7 @@ class TestDryRun:
         dry_run_job.do_all()
         # 10 phase breadcrumbs + 1 completion = 11 total notify calls
         assert mock_notify.call_count == 11
+        assert self.database.called( "log_decision" )
 
 
 # ===========================================================================

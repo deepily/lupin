@@ -36,6 +36,18 @@ from cosa.agents.swe_team.state import (
 )
 from cosa.agents.swe_team.state_files import ProgressLog
 from cosa.agents.swe_team.orchestrator import SweTeamOrchestrator, MAX_VERIFICATION_ITERATIONS
+from tests.helpers.fake_database import fake_trust_store
+
+
+@pytest.fixture( autouse=True )
+def database( monkeypatch, request ):
+    """Ensures: no test here opens a database, and the writes the code makes are recorded."""
+    for store in fake_trust_store( monkeypatch ):
+        store.fake( "cosa.rest.db.repositories.proxy_decision_repository.TrustStateRepository.update_after_ratification" )
+        store.fake( "cosa.rest.db.repositories.proxy_decision_repository.TrustStateRepository.update_trust_level" )
+        store.fake( "cosa.rest.db.repositories.proxy_decision_repository.TrustStateRepository.update_circuit_breaker_state" )
+        if request.instance is not None: request.instance.database = store
+        yield store
 
 
 
@@ -481,7 +493,7 @@ class TestGatedConfirmation:
         # No human answered, so the auto-approval earns no trust credit (row 0bba595e)
         mock_proxy.trust_tracker.record_decision.assert_not_called()
 
-    def test_proxy_shadow_mode_falls_through( self ):
+    def test_proxy_shadow_mode_falls_through( self, database ):
         """Shadow mode should evaluate but still fall through to ask_confirmation."""
         config = SweTeamConfig( trust_mode="disabled" )
         orch = SweTeamOrchestrator(
@@ -518,8 +530,9 @@ class TestGatedConfirmation:
         mock_proxy.evaluate.assert_called_once()
         # Trust feedback should be recorded
         mock_proxy.trust_tracker.record_decision.assert_called_once()
+        assert database.called( "update_after_ratification" )
 
-    def test_proxy_suggest_appends_to_abstract( self, fake_proxy_server ):
+    def test_proxy_suggest_appends_to_abstract( self, database, fake_proxy_server ):
         """When proxy returns action='suggest', suggestion appended to abstract."""
         config = SweTeamConfig( trust_mode="disabled" )
         orch = SweTeamOrchestrator(
@@ -557,6 +570,7 @@ class TestGatedConfirmation:
         assert "Proxy suggestion" in abstract_arg
         # Trust feedback should be recorded
         mock_proxy.trust_tracker.record_decision.assert_called_once()
+        assert database.called( "update_after_ratification" )
 
     def test_proxy_evaluation_error_falls_through( self ):
         """If proxy.evaluate raises, should fall through to ask_confirmation."""
@@ -891,7 +905,7 @@ class TestTrustFeedbackLoop:
 
         return orch, mock_proxy
 
-    def test_shadow_mode_evaluates_and_records_agreement( self ):
+    def test_shadow_mode_evaluates_and_records_agreement( self, database ):
         """Shadow: proxy would approve, user approves → record success=True."""
         orch, mock_proxy = self._make_orch_with_mock_proxy(
             trust_mode="shadow", proxy_action="shadow", proxy_value="approved", proxy_category="testing"
@@ -908,8 +922,9 @@ class TestTrustFeedbackLoop:
         assert result is True
         mock_proxy.evaluate.assert_called_once()
         mock_proxy.trust_tracker.record_decision.assert_called_once_with( "testing", success=True )
+        assert database.called( "update_after_ratification" )
 
-    def test_shadow_mode_records_disagreement( self ):
+    def test_shadow_mode_records_disagreement( self, database ):
         """Shadow: proxy would approve, user rejects → record success=False."""
         orch, mock_proxy = self._make_orch_with_mock_proxy(
             trust_mode="shadow", proxy_action="shadow", proxy_value="approved", proxy_category="deployment"
@@ -925,6 +940,7 @@ class TestTrustFeedbackLoop:
 
         assert result is False
         mock_proxy.trust_tracker.record_decision.assert_called_once_with( "deployment", success=False )
+        assert database.called( "update_after_ratification" )
 
     def test_active_act_records_nothing( self ):
         """Active mode auto-approve records no trust feedback; ask_confirmation NOT called."""
@@ -945,7 +961,7 @@ class TestTrustFeedbackLoop:
         team_io.ask_confirmation_answer.assert_not_called()
         mock_proxy.trust_tracker.record_decision.assert_not_called()
 
-    def test_suggest_mode_records_agreement( self, fake_proxy_server ):
+    def test_suggest_mode_records_agreement( self, database, fake_proxy_server ):
         """Suggest: proxy suggests approve, user follows → record success=True."""
         orch, mock_proxy = self._make_orch_with_mock_proxy(
             trust_mode="suggest", proxy_action="suggest", proxy_value="approved", proxy_category="general"
@@ -961,8 +977,9 @@ class TestTrustFeedbackLoop:
 
         assert result is True
         mock_proxy.trust_tracker.record_decision.assert_called_once_with( "general", success=True )
+        assert database.called( "update_after_ratification" )
 
-    def test_suggest_mode_records_disagreement( self, fake_proxy_server ):
+    def test_suggest_mode_records_disagreement( self, database, fake_proxy_server ):
         """Suggest: proxy suggests approve, user overrides → record success=False."""
         orch, mock_proxy = self._make_orch_with_mock_proxy(
             trust_mode="suggest", proxy_action="suggest", proxy_value="approved", proxy_category="architecture"
@@ -978,6 +995,7 @@ class TestTrustFeedbackLoop:
 
         assert result is False
         mock_proxy.trust_tracker.record_decision.assert_called_once_with( "architecture", success=False )
+        assert database.called( "update_after_ratification" )
 
     def test_feedback_error_does_not_propagate( self ):
         """trust_tracker.record_decision raising should not break _gated_confirmation."""
@@ -1059,7 +1077,7 @@ class TestUserMessageQueue:
         assert len( first_drain ) == 1
         assert len( second_drain ) == 0
 
-    def test_check_in_drains_messages_when_present( self ):
+    def test_check_in_drains_messages_when_present( self, database ):
         """_check_in_with_user should drain queued messages and call _analyze_user_messages."""
         orch = SweTeamOrchestrator(
             task_description = "test",
@@ -1086,6 +1104,7 @@ class TestUserMessageQueue:
             mock_analyze.assert_called_once()
             # Feedback should be the analysis (user approved incorporation)
             assert feedback == "User wants to use existing auth module"
+        assert database.called( "update_after_ratification" )
 
     def test_check_in_no_messages_proceeds_normally( self ):
         """_check_in_with_user with empty queue proceeds to normal get_feedback."""
@@ -1122,7 +1141,7 @@ class TestUserMessageQueue:
         orch._urgent_interrupt.clear()
         assert not orch._urgent_interrupt.is_set()
 
-    def test_check_in_clears_urgent_interrupt( self ):
+    def test_check_in_clears_urgent_interrupt( self, database ):
         """_check_in_with_user clears the urgent interrupt after processing."""
         orch = SweTeamOrchestrator(
             task_description = "test",
@@ -1147,6 +1166,7 @@ class TestUserMessageQueue:
 
         # Urgent interrupt should be cleared regardless of approval
         assert not orch._urgent_interrupt.is_set()
+        assert database.called( "update_after_ratification" )
 
     def test_enable_user_messages_config_default_true( self ):
         """enable_user_messages defaults to True."""

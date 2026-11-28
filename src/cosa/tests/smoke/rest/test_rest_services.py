@@ -9,6 +9,17 @@ and service utilities with enhanced reporting and v000 dependency scanning.
 import os
 import sys
 from pathlib import Path
+import pytest
+from tests.helpers.fake_database import fake_database
+
+
+@pytest.fixture( autouse=True )
+def database( monkeypatch, request ):
+    """Ensures: no test here opens a database, and the writes the code makes are recorded."""
+    for store in fake_database( monkeypatch ):
+        store.fake( "cosa.rest.db.repositories.input_and_output_repository.InputAndOutputRepository.insert_io_row" )
+        if request.instance is not None: request.instance.database = store
+        yield store
 
 
 try:
@@ -106,6 +117,12 @@ def test_queue_systems():
         })
     
     return results
+
+
+def test_the_queue_smoke_io_rows_reach_the_fake( database ):
+    """Ensures: the queue smoke tests write input and output rows to the fake session."""
+    test_queue_systems()
+    assert database.called( "insert_io_row" )
 
 
 def test_rest_utilities():

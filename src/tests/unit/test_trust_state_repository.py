@@ -12,6 +12,16 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from cosa.rest.db.repositories.proxy_decision_repository import TrustStateRepository
+from tests.helpers.fake_database import fake_database
+
+
+@pytest.fixture( autouse=True )
+def database( monkeypatch, request ):
+    """Ensures: no test here opens a database, and the writes the code makes are recorded."""
+    for store in fake_database( monkeypatch ):
+        store.fake( "cosa.rest.db.repositories.proxy_decision_repository.ProxyDecisionRepository.iter_answered_newest_first", result=() )
+        if request.instance is not None: request.instance.database = store
+        yield store
 
 
 # =============================================================================

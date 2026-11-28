@@ -53,6 +53,18 @@ from cosa.rest.routers.queues import (
 )
 from cosa.rest.job_state import JobState
 from cosa.agents.agentic_job_base import AgenticJobBase
+import pytest
+from tests.helpers.fake_database import fake_database
+
+
+@pytest.fixture( autouse=True )
+def database( monkeypatch, request ):
+    """Ensures: no test here opens a database, and the writes the code makes are recorded."""
+    for store in fake_database( monkeypatch ):
+        store.fake( "cosa.rest.routers.queues.persist_job_cancelled" )
+        store.fake( "cosa.rest.job_persistence.persist_job_paused_state" )
+        if request.instance is not None: request.instance.database = store
+        yield store
 
 
 # ---------------------------------------------------------------------------
@@ -627,6 +639,7 @@ class TestCancelJobReachesQueuedJobs( unittest.IsolatedAsyncioTestCase ):
         self.assertEqual( out[ "status" ], "cancelled" )
         self.assertEqual( out[ "queue" ], "todo" )
         tq.delete_by_id_hash.assert_called_once_with( "ts-3fc47888" )
+        self.assertEqual( self.database.called( "persist_job_cancelled" ), [ ( ( "ts-3fc47888", ), {} ) ] )
 
     async def test_queued_non_agentic_job_is_also_cancelled( self ):
         """The agentic-only restriction is a RUNNING-queue rule, not a queued-job rule."""
@@ -641,6 +654,7 @@ class TestCancelJobReachesQueuedJobs( unittest.IsolatedAsyncioTestCase ):
                                     running_queue=rq, todo_queue=tq )
 
         self.assertEqual( out[ "status" ], "cancelled" )
+        self.assertEqual( self.database.called( "persist_job_cancelled" ), [ ( ( "j", ), {} ) ] )
 
     async def test_cancelling_a_queued_job_emits_job_removed( self ):
         """The UI must learn the card is gone, same as the delete path does."""
@@ -657,6 +671,7 @@ class TestCancelJobReachesQueuedJobs( unittest.IsolatedAsyncioTestCase ):
         args = mock_main.websocket_manager.emit_to_user_and_admins_sync.call_args[ 0 ]
         self.assertEqual( args[ 1 ], "job_removed" )
         self.assertEqual( args[ 2 ][ "queue" ], "todo" )
+        self.assertEqual( self.database.called( "persist_job_cancelled" ), [ ( ( "j", ), {} ) ] )
 
     async def test_websocket_failure_does_not_fail_the_cancel( self ):
         """A broken websocket must not turn a successful cancel into an error."""
@@ -671,6 +686,7 @@ class TestCancelJobReachesQueuedJobs( unittest.IsolatedAsyncioTestCase ):
             out = await cancel_job( job_id="j", current_user=self.user, running_queue=rq, todo_queue=tq )
 
         self.assertEqual( out[ "status" ], "cancelled" )
+        self.assertEqual( self.database.called( "persist_job_cancelled" ), [ ( ( "j", ), {} ) ] )
 
     async def test_queued_job_owned_by_someone_else_is_403( self ):
         """Ownership is checked on the queued path too, not just the running one."""
@@ -693,6 +709,7 @@ class TestCancelJobReachesQueuedJobs( unittest.IsolatedAsyncioTestCase ):
              patch( "builtins.print" ):
             out = await cancel_job( job_id="j", current_user=self.admin, running_queue=rq, todo_queue=tq )
         self.assertEqual( out[ "status" ], "cancelled" )
+        self.assertEqual( self.database.called( "persist_job_cancelled" ), [ ( ( "j", ), {} ) ] )
 
     async def test_running_job_still_wins_over_a_stale_todo_entry( self ):
         """If the job is running, cancel it gracefully — do not delete it from todo."""
@@ -851,6 +868,7 @@ class TestDeleteQueueJob( unittest.IsolatedAsyncioTestCase ):
             out = await delete_queue_job( queue_name="todo", job_id="j", current_user=self.user,
                                           running_queue=Mock(), done_queue=Mock(), dead_queue=Mock(), todo_queue=tq )
         self.assertEqual( out[ "status" ], "deleted" )
+        self.assertEqual( self.database.called( "persist_job_cancelled" ), [ ( ( "j", ), {} ) ] )
 
     async def test_ws_emit_exception_warned( self ):
         job = Mock(); job.user_id = "u1"
@@ -863,6 +881,7 @@ class TestDeleteQueueJob( unittest.IsolatedAsyncioTestCase ):
             out = await delete_queue_job( queue_name="todo", job_id="j", current_user=self.user,
                                           running_queue=Mock(), done_queue=Mock(), dead_queue=Mock(), todo_queue=tq )
         self.assertEqual( out[ "status" ], "deleted" )   # emit failure swallowed
+        self.assertEqual( self.database.called( "persist_job_cancelled" ), [ ( ( "j", ), {} ) ] )
 
 
 class TestJobHistory( unittest.IsolatedAsyncioTestCase ):
@@ -1073,6 +1092,7 @@ class TestPauseResume( unittest.IsolatedAsyncioTestCase ):
         self.assertEqual( out[ "status" ], "paused" )
         self.assertEqual( job.state, JobState.PAUSED )
         mock_main.websocket_manager.emit_to_user_and_admins_sync.assert_called_once()
+        self.assertEqual( self.database.called( "persist_job_paused_state" ), [ ( ( "j", True ), {} ) ] )
 
     async def test_pause_ws_exception_swallowed( self ):
         job = Mock(); job.user_id = "u1"
@@ -1084,6 +1104,7 @@ class TestPauseResume( unittest.IsolatedAsyncioTestCase ):
              patch( "cosa.utils.util.get_current_datetime_iso", return_value="t" ), patch( "builtins.print" ):
             out = await pause_job( job_id="j", current_user=self.user, todo_queue=tq )
         self.assertEqual( out[ "status" ], "paused" )
+        self.assertEqual( self.database.called( "persist_job_paused_state" ), [ ( ( "j", True ), {} ) ] )
 
     async def test_resume_not_found_404( self ):
         tq = Mock(); tq.get_by_id_hash.side_effect = KeyError()
@@ -1111,6 +1132,7 @@ class TestPauseResume( unittest.IsolatedAsyncioTestCase ):
         self.assertEqual( out[ "status" ], "resumed" )
         self.assertEqual( job.state, JobState.QUEUED )
         tq.condition.notify.assert_called_once()
+        self.assertEqual( self.database.called( "persist_job_paused_state" ), [ ( ( "j", False ), {} ) ] )
 
     async def test_resume_ws_exception_swallowed( self ):
         job = Mock(); job.user_id = "u1"
@@ -1122,4 +1144,5 @@ class TestPauseResume( unittest.IsolatedAsyncioTestCase ):
              patch( "cosa.utils.util.get_current_datetime_iso", return_value="t" ), patch( "builtins.print" ):
             out = await resume_job( job_id="j", current_user=self.user, todo_queue=tq )
         self.assertEqual( out[ "status" ], "resumed" )
+        self.assertEqual( self.database.called( "persist_job_paused_state" ), [ ( ( "j", False ), {} ) ] )
 

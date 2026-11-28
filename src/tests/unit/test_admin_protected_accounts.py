@@ -10,6 +10,16 @@ All tests are pure-unit: DB access is mocked so no postgres connection is needed
 import uuid
 import pytest
 from unittest.mock import patch, MagicMock
+from tests.helpers.fake_database import fake_database
+
+
+@pytest.fixture( autouse=True )
+def database( monkeypatch, request ):
+    """Ensures: no test here opens a database, and the writes the code makes are recorded."""
+    for store in fake_database( monkeypatch ):
+        store.fake( "cosa.rest.db.repositories.AuthAuditLogRepository.log_event" )
+        if request.instance is not None: request.instance.database = store
+        yield store
 
 ADMIN_ID  = str( uuid.uuid4() )
 TARGET_ID = str( uuid.uuid4() )
@@ -107,6 +117,7 @@ class TestProtectedAccountGuard:
 
         # Should not have been blocked by the protected-account guard
         assert "system-protected" not in ( msg or "" )
+        assert len( self.database.called( "log_event" ) ) == 1
 
     def test_self_delete_blocked_before_protected_check( self ):
         """
