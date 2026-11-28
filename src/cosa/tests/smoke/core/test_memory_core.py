@@ -9,6 +9,7 @@ and normalization with enhanced reporting and v000 dependency scanning.
 import os
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -35,17 +36,23 @@ except ImportError:
 @pytest.fixture( autouse=True )
 def no_model_server( monkeypatch ):
     """
-    Answer every model call with a canned gist, under pytest only.
+    Answer every model call with a canned gist or vector, under pytest only.
 
-    The memory modules' own smoke tests ask a model for gists. Running this file as a script still reaches the model.
+    The memory modules' own smoke tests ask for gists and embeddings. Running this file as a script still reaches both.
 
     Ensures:
         - every client the factory hands out returns one fixed gist response and sends nothing
+        - every OpenAI client returns one fixed vector of the asked length and sends nothing
     """
     class CannedClient:
         def run( self, prompt, **kwargs ): return "<response><gist>a canned gist</gist></response>"
 
+    class CannedEmbeddings:
+        def __init__( self, *args, **kwargs ): self.embeddings = self
+        def create( self, input, model, dimensions ): return SimpleNamespace( data=[ SimpleNamespace( embedding=[ 0.1 ] * dimensions ) ] )
+
     monkeypatch.setattr( "cosa.agents.llm_client_factory.LlmClientFactory.get_client", lambda self, *args, **kwargs: CannedClient() )
+    monkeypatch.setattr( "openai.OpenAI", CannedEmbeddings )
 
 
 @pytest.fixture( autouse=True )
