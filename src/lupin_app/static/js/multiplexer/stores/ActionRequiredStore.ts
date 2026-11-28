@@ -109,24 +109,6 @@ export function countLiveActionRequired(items: ReadonlyArray<{ readonly state: s
   return items.filter(isActionRequiredLive).length;
 }
 
-/**
- * What the ✕ answers a prompt with — parity A-2 #2g, legacy `cancelActionRequired`.
- *
- * Ensures:
- *   - the prompt's own default when it has one, an empty string included (legacy tests
- *     for undefined/null only)
- *   - otherwise: yes_no → "no"; multiple_choice and open_ended_batch → the string
- *     '{"cancelled":true,"answers":{}}', sent verbatim as legacy sends it; else "[cancelled]"
- */
-export function cancelResponseFor(item: Pick<ActionRequiredItem, "default" | "response_type">): string {
-  if (item.default !== undefined) return item.default;
-  if (item.response_type === "yes_no") return "no";
-  if (item.response_type === "multiple_choice" || item.response_type === "open_ended_batch") {
-    return JSON.stringify({ cancelled: true, answers: {} });
-  }
-  return "[cancelled]";
-}
-
 /** The slice of the API client the store needs: a `post` that returns the body. */
 export interface ActionRequiredApiClient {
   post<T>(path: string, body: unknown): Promise<T>;
@@ -281,6 +263,8 @@ interface RespondedPayload {
 interface ExpiredPayload {
   id_hash         ?: string;
   notification_id ?: string;
+  /** True when the server settled the card as dismissed: no default was applied. */
+  dismissed       ?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -311,6 +295,8 @@ export interface ActionRequiredStore {
    * re-enable the widget for retry.
    */
   respondAndAwait(idHash: string, response: ActionRequiredResponse, route?: ActionRequiredRoute): Promise<void>;
+  // The ✕: dismiss without answering. Throws as `respondAndAwait` does, and leaves the entry "failed".
+  dismissAndAwait(idHash: string): Promise<void>;
   /**
    * The operator's ⏸️ — parity A-2 #2f, legacy `togglePause` / `pauseActionRequired` /
    * `resumeActionRequired`.
@@ -511,6 +497,32 @@ class ActionRequiredStoreImpl implements ActionRequiredStore {
     this.retire(entry, RESPONDED_GRACE_MS);
   }
 
+  async dismissAndAwait(idHash: string): Promise<void> {
+    const entry = this.entries.get(idHash);
+    if (!entry) throw new Error(`Unknown action_required id: ${idHash}`);
+    if (entry.data.state !== "pending" && entry.data.state !== "failed") {
+      throw new Error(`Cannot dismissAndAwait in state ${entry.data.state}: ${idHash}`);
+    }
+
+    entry.data = { ...entry.data, state: "submitting" };
+    this.stopInterval(entry);
+    this.emitWithDetails("responded-pending", idHash, {});
+
+    // The server's own `notification_expired` may arrive first and finish the card.
+    const stillOurs = (): boolean => this.entries.get(idHash) === entry && entry.data.state === "submitting";
+    try {
+      await this.api.post<unknown>("/api/notify/response", { notification_id : idHash, dismissed : true });
+    } catch (err) {
+      if (stillOurs()) {
+        entry.data = { ...entry.data, state: "failed" };
+        this.emitWithDetails("failed", idHash, { error: err });
+      }
+      throw err;
+    }
+    if (!stillOurs()) return;
+    this.expireEntry(entry, false);
+  }
+
   /**
    * Stops all listeners, timers and state machines, then clears the entries.
    */
@@ -699,10 +711,10 @@ class ActionRequiredStoreImpl implements ActionRequiredStore {
   }
 
   /** Local countdown or server event: mark expired with the default read-back, then retire. */
-  private expireEntry(entry: ActorEntry): void {
+  private expireEntry(entry: ActorEntry, applyDefault = true): void {
     this.stopInterval(entry);
     const next: ActionRequiredItem = { ...entry.data, state: "expired" };
-    if (entry.data.default !== undefined) next.response = entry.data.default;
+    if (applyDefault && entry.data.default !== undefined) next.response = entry.data.default;
     entry.data = next;
     entry.actor.send({ type: "EXPIRE" });
     this.emit("expired", entry.data.id_hash);
@@ -718,7 +730,7 @@ class ActionRequiredStoreImpl implements ActionRequiredStore {
     if (!entry) return;
     const s = entry.data.state;
     if (s !== "pending" && s !== "failed" && s !== "submitting") return;   // already finishing
-    this.expireEntry(entry);
+    this.expireEntry(entry, e.payload.dismissed !== true);   // a dismissed card took no default
   }
 
   /**

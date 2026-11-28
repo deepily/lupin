@@ -11,7 +11,7 @@ import os
 
 from cosa.agents.prediction_engine.ask_family import classify_asks
 from cosa.research.phi4_flash_lite_study.freeze_corpus import sha256_of_rows, verify_snapshot, write_snapshot
-from cosa.utils.notification_utils import extract_qualifier_comment, parse_field_selections
+from cosa.utils.notification_utils import extract_qualifier_comment, is_dismissed, parse_field_selections
 
 SCHEMA_VERSION    = 1
 BACKFILL_VERSION  = "opl-history-1"
@@ -30,14 +30,14 @@ def attribution_tier( raw ):
         - raw is a notification row as a dict, with recipient_id and response_value
 
     Ensures:
-        - Returns "none" when the row has no stored answer
+        - Returns "none" when the row has no stored answer, a dismissed card included
         - Returns "timeout_default" when the answer came from the timeout default, not a person
         - Returns "recipient" when the answering user is the recipient
         - Returns "other_account" when a different user answered
         - Returns "unknown_actor" when the answer carries no user, as every answer logged before the actor field
     """
     value = raw.get( "response_value" )
-    if not isinstance( value, dict ): return "none"
+    if not isinstance( value, dict ) or is_dismissed( value ): return "none"
     if value.get( "source" ) == "timeout_default": return "timeout_default"
     user = ( value.get( "answered_by" ) or {} ).get( "user_id" )
     if user is None: return "unknown_actor"
@@ -60,7 +60,7 @@ def derive_answer( raw ):
         - On a failure the answer keeps kind "unread" and the raw text, never a guess
     """
     value = raw.get( "response_value" )
-    if not isinstance( value, dict ): return { "kind": "none" }, None
+    if not isinstance( value, dict ) or is_dismissed( value ): return { "kind": "none" }, None
     text = value.get( "value" )
     kind = raw[ "response_type" ]
     if kind == "yes_no":

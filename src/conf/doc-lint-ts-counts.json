@@ -299,7 +299,6 @@
     "src/tests/unit/multiplexer/render/a_write_the_server_kept_survives_a_failed_read_back.test.ts": 160,
     "src/tests/unit/multiplexer/render/abstract_tooltip.test.ts": 4,
     "src/tests/unit/multiplexer/render/action_required_auto_reveal.test.ts": 3,
-    "src/tests/unit/multiplexer/render/action_required_cancel.test.ts": 7,
     "src/tests/unit/multiplexer/render/action_required_chrome.test.ts": 16,
     "src/tests/unit/multiplexer/render/action_required_failed_submit_keeps_typing.test.ts": 3,
     "src/tests/unit/multiplexer/render/action_required_keyboard.test.ts": 20,

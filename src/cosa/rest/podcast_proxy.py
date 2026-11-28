@@ -35,6 +35,7 @@ from fastapi import HTTPException
 
 from cosa.agents.podcast_generator.script_types import DEFAULT_TYPE, REVIEW_ONE_SHOT, get_profile, validate_review
 from cosa.rest import task_promotion_gate as promotion_gate
+from cosa.utils.notification_utils import is_dismissed
 from cosa.rest.routers._pinned_open import PinnedPathGone, landed_path_of_fd
 from cosa.rest.routers._scope_registry import _prefix_looks_like_credential, landed_relative_path
 from cosa.rest.v2.source_document import ALLOWED_SOURCE_EXTENSIONS
@@ -394,9 +395,11 @@ def default_yes_due( card, now ):
         - False unless the card's response_default is "yes", so a card asked under the old default of no never qualifies
         - True when the card was settled by its timed-out default and that default is yes
         - False when a person answered, whatever they chose
+        - False when the card was dismissed, however long ago it expired
         - otherwise True once the card is expired or its expires_at has passed, whether or not a sweep has stamped it yet
     """
     if answer_word( card.response_default ) != RESPONSE_DEFAULT: return False
+    if is_dismissed( card.response_value ): return False
     answer = card.response_value if isinstance( card.response_value, dict ) else { }
     if answer.get( "source" ) == "timeout_default": return answer_word( answer.get( "value" ) ) == RESPONSE_DEFAULT
     if card.responded_at is not None and card.state == "responded": return False

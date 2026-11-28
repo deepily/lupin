@@ -26,7 +26,7 @@ from lupin_mcp.cosa_voice_mcp import (
     ask_multiple_choice,
     _with_idempotency_key,
 )
-from lupin_cli.notifications.notification_models import NotificationRequest, ResponseType
+from lupin_cli.notifications.notification_models import NotificationRequest, NotificationResponse, ResponseType
 
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -1038,3 +1038,16 @@ class TestTheDocstringDoesNotAdvertiseAfkSafety:
         """
         assert ask_yes_no is not ask_multiple_choice
         assert self._advertised( ask_yes_no ) != self._advertised( ask_multiple_choice )
+
+
+class TestAskYesNoOnADismissedCard:
+    """The ✕ answers nothing, so the tool must hand back neither the default nor a yes or no."""
+
+    @pytest.mark.parametrize( "default", [ "yes", "no" ] )
+    @patch( "lupin_mcp.cosa_voice_mcp._wait_for_sender_id", return_value="claude.code@lupin.deepily.ai#t" )
+    @patch( "lupin_mcp.cosa_voice_mcp.notify_user_sync" )
+    def test_a_dismissal_returns_no_default( self, mock_notify, mock_sender, default ):
+        mock_notify.return_value = NotificationResponse(
+            response_value=None, exit_code=1, status="dismissed", default_used=False, is_timeout=False
+        )
+        assert ask_yes_no.fn.sync( question="Ship it?", default=default ) == "[error: dismissed]"

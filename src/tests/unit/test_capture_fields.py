@@ -103,6 +103,7 @@ class _Row:
     sender_id         = "SENDER"
     sender_persona    = "PERSONA"
     response_options  = { "questions": [ { "header": "DB", "options": [ { "label": "PostgreSQL" } ] } ] }
+    response_value    = None
 
 
 class _Repo:
@@ -177,7 +178,7 @@ def door( harness, monkeypatch ):
     """Stub the worker and everything after it, and record what the worker is handed."""
     calls = []
 
-    def _submit( notification_id, response_value, answered_by=None, input_route=None ):
+    def _submit( notification_id, response_value, answered_by=None, input_route=None, dismissed=False ):
         calls.append( input_route )
         return { "recipient_id": "R", "job_id": None, "sender_id": "claude.code@lupin.deepily.ai#aaaa1111", "response_options": { "questions": [] } }
 

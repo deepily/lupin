@@ -120,6 +120,19 @@ class TestConsumeSSEStream:
         assert event.message == "User not found"
         assert event.response is None
 
+    @patch( 'lupin_cli.notifications.notify_user_sync.requests.post' )
+    def test_a_dismissed_frame_gives_no_answer_and_no_default( self, mock_post, waive_human_ask_containment ):
+        """The ✕: status dismissed, no value, no default, even though the ask carried one."""
+        mock_response = Mock()
+        mock_response.status_code = 200
+        mock_response.iter_lines.return_value = [ b'data: {"status": "error", "message": "dismissed"}' ]
+        mock_post.return_value = mock_response
+
+        response = notify_user_sync( NotificationRequest(
+            message="Approve?", response_type=ResponseType.YES_NO, target_user="test@example.com", response_default="yes" ) )
+
+        assert ( response.status, response.response_value, response.default_used, response.is_timeout, response.exit_code ) == ( "dismissed", None, False, False, 1 )
+
     def test_skip_invalid_json( self ):
         """Test that invalid JSON lines are skipped."""
         mock_response = Mock()

@@ -14,6 +14,7 @@ from sqlalchemy import func, desc, case
 
 from cosa.rest.postgres_models import Notification
 from cosa.rest.db.repositories.base import BaseRepository
+from cosa.utils.notification_utils import is_dismissed
 
 
 class NotificationRepository( BaseRepository[Notification] ):
@@ -826,7 +827,7 @@ class NotificationRepository( BaseRepository[Notification] ):
             notification.state = "expired"
 
         # If default response was configured, apply it
-        if apply_default and notification.response_default:
+        if apply_default and notification.response_default and not is_dismissed( notification.response_value ):
             notification.response_value = {"value": notification.response_default, "source": "timeout_default"}
 
         self.session.flush()
