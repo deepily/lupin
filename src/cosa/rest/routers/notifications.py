@@ -770,7 +770,8 @@ def _mark_notification_expired_sync( notification_id ):
         # test_the_timeout_guard_value_matches_every_creation_path.py holds
         # that census, so a third path reddens a named test instead of
         # silently making this comment false.
-        if repo.mark_expired( uuid.UUID( notification_id ), expected_state="delivered" ) is not None: return False
+        if repo.mark_expired( uuid.UUID( notification_id ), expected_state="delivered" ) is not None:
+            return False
         # Something else settled the card first. A dismissal is the one case the waiter must hear about.
         row = repo.get_by_id( uuid.UUID( notification_id ) )
         return row is not None and is_dismissed( row.response_value )

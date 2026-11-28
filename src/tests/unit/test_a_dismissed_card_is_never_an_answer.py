@@ -216,3 +216,9 @@ def test_history_reads_a_dismissed_card_as_unanswered():
     assert history_derive.attribution_tier( raw ) == "none"
     assert history_derive.derive_answer( raw ) == ( { "kind": "none" }, None )
 
+
+
+def test_the_promotion_gate_refuses_a_dismissed_ask_rather_than_applying_its_default():
+    """The gate raises on a status it does not count as answered, so nothing is approved."""
+    from cosa.rest import task_promotion_gate as gate
+    assert "dismissed" not in gate.THE_NOTIFICATION_SYSTEM_ANSWERED
