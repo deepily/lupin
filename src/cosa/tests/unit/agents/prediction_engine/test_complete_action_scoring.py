@@ -293,6 +293,8 @@ def _record( engine, monkeypatch, predicted_value, actual_value, response_type="
     monkeypatch.setattr( "cosa.rest.db.database.get_db", fake_db )
     monkeypatch.setattr( "cosa.rest.db.repositories.prediction_log_repository.PredictionLogRepository", Repo )
     monkeypatch.setattr( engine, "_store_decision", lambda *a, **k: None )
+    # With an API key on disk the real embedding call dials the dev server, which the unit tier refuses.
+    monkeypatch.setattr( engine, "_generate_embedding", lambda text: None )
     result = PredictionResult( response_type, "c", "cbr_majority_vote", predicted_value=predicted_value, confidence=0.9 )
     engine.record_outcome( str( uuid.uuid4() ), result, actual_value, response_type, None, None )
     return seen
