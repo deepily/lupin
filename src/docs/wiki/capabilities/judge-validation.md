@@ -25,7 +25,7 @@ The answer judge says whether a forecast keeps every restriction of the real ans
 
 ## The report and the pairs (`scoring`, `flips`)
 - `scoring run` judges the sample and resumes if interrupted. `scoring report` needs sensitivity and specificity of at least 0.90, with their lower bounds.
-- A card type needs 30 cards in both its error and correct cells, or it reads "judge not validated".
+- Adoption is per card type, and per stance for yes/no, in `types`; pooled figures are secondary. `report` exits 0 only when each unit named by `--adopt` is validated. `--floor-unit` says whether the floor of 30 counts pairs or distinct cards.
 - The report also splits agreement, per arm and card type, by whether the forecast refers to an earlier answer.
 - `flips` runs 24 minimal pairs, once per judge identity and set. Keep those pairs for that run alone.
 
