@@ -286,3 +286,34 @@ def test_sweep_task_fails_closed_when_the_key_is_absent():
     """A missing key must not arm the sweeper, because it can refuse a human answer."""
     task, created = _start_sweep( FakeConfig() )
     assert task is None and created == []
+
+
+def test_the_fcm_token_lookup_reads_the_asked_user_through_a_session_it_closes( monkeypatch ):
+    """The lookup asks the repository for that user, inside a session that is closed afterwards."""
+    from cosa.rest.db import database
+    from cosa.rest.db.repositories import fcm_token_repository
+    from lupin_app.lifespan_steps import fcm_tokens_for_user
+
+    events = []
+
+    class _Session:
+        def __enter__( self ):
+            events.append( "opened" )
+            return self
+
+        def __exit__( self, *exc ):
+            events.append( "closed" )
+            return False
+
+    class _Repository:
+        def __init__( self, session ): self.session = session
+
+        def get_tokens_for_user( self, user_id ):
+            events.append( ( "read", user_id, type( self.session ) ) )
+            return [ f"token-of-{user_id}" ]
+
+    monkeypatch.setattr( database, "get_db", _Session )
+    monkeypatch.setattr( fcm_token_repository, "FcmTokenRepository", _Repository )
+
+    assert fcm_tokens_for_user( "u-7" ) == [ "token-of-u-7" ]
+    assert events == [ "opened", ( "read", "u-7", _Session ), "closed" ]
