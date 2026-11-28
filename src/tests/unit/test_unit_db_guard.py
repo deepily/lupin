@@ -4,6 +4,7 @@ A unit test cannot open a real database connection (added after a test rewrote r
 The planted test below calls the real session factory, as a test that forgot its fake would.
 """
 import os
+import pathlib
 import subprocess
 
 import psycopg2
@@ -134,6 +135,38 @@ def test_a_command_outside_the_unit_tier_runs( context ):
     reached = []
     guard.guarded_popen( lambda self, args, *a, **k: reached.append( args ) )( object(), [ "psql" ] )
     assert reached == [ [ "psql" ] ]
+
+
+@pytest.mark.parametrize( "command", [
+    pathlib.Path( "/bin/true" ), b"/bin/true", ( a for a in [ "/bin/echo", "hi" ] ), [ pathlib.Path( "/bin/echo" ), b"hi" ] ] )
+def test_every_legal_command_form_still_starts( command ):
+    assert subprocess.run( command, capture_output=True ).returncode == 0
+
+
+@pytest.mark.parametrize( "command", [
+    pathlib.Path( "/nonexistent/psql" ), b"/nonexistent/psql -c x", ( a for a in [ "/nonexistent/psql", "-c", "x" ] ),
+    [ pathlib.Path( "/nonexistent/dropdb" ), b"x" ] ] )
+def test_a_database_command_is_refused_in_every_form( command ):
+    # The programs are named at paths that do not exist, so a guard that misses one starts nothing.
+    with pytest.raises( guard.RealDatabaseCommandRefused ): subprocess.run( command )
+
+
+@pytest.mark.parametrize( "dsn, kwargs", [
+    ( None, { "dbname": "postgresql://u@h/lupin_db_dev" } ), ( None, { "dbname": "postgres://u@h/lupin_db_dev" } ),
+    ( None, { "dbname": "host=h dbname=lupin_db_dev" } ), ( None, { "database": "postgresql://u@h/lupin_db_dev" } ),
+    ( "dbname=lupin_db_test", { "database": "lupin_db_dev" } ) ] )
+def test_the_opt_in_never_reaches_the_development_database_by_another_spelling( dsn, kwargs, context ):
+    context.update( unit=True, marked=True )
+    reached, connect = connects()
+    with pytest.raises( guard.RealDatabaseRefused, match="lupin_db_dev" ): connect( dsn, **kwargs )
+    assert reached == []
+
+
+@pytest.mark.parametrize( "name", [ "host=h user=u", "not a=dsn here" ] )
+def test_a_connection_string_that_names_no_database_is_refused_when_opted_in( name, context, monkeypatch ):
+    monkeypatch.setenv( "PGDATABASE", "lupin_db_test" )
+    context.update( unit=True, marked=True )
+    with pytest.raises( guard.RealDatabaseRefused, match="None" ): connects()[ 1 ]( dbname=name )
 
 
 def test_arming_twice_wraps_once():

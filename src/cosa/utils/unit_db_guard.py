@@ -11,6 +11,8 @@ A test that needs a real server marks itself allows_real_database, and even then
 databases are refused. The state lives here, in one importable module, because src/conftest.py is loaded twice.
 
 It does not reach a child process, a command hidden inside a shell string, or a write made through a running server.
+A database program behind env, sudo or bash -c is not recognised, and pg_dumpall is not listed.
+An opted-in test connected to a database that is not protected, such as postgres, can still send a statement that drops a database.
 """
 import contextlib
 import functools
@@ -91,15 +93,30 @@ def database_of( dsn, kwargs ):
         - dsn is None, a key=value string or a URL; kwargs are the call's keyword arguments
 
     Ensures:
-        - a keyword wins over the dsn, as the driver has it; PGDATABASE is the fallback
-        - returns None when nothing names a database, and for a dsn that does not parse
+        - a keyword wins over the dsn, as the driver has it, whether it is spelled dbname or database
+        - a name that is itself a connection string or URL is read for the database inside it, as the client library expands it
+        - PGDATABASE is the fallback when neither the dsn nor a keyword names a database
+        - returns None when nothing names a database, and for a connection string that does not parse or names none
+    """
+    parts = parsed( dsn ) if dsn else {}
+    parts.update( { "dbname" if key == "database" else key: value for key, value in kwargs.items() } )
+    name = parts.get( "dbname" )
+    if not name: return os.environ.get( "PGDATABASE" )
+    if "=" in str( name ) or "://" in str( name ): return parsed( str( name ) ).get( "dbname" )
+    return name
+
+
+def parsed( dsn ):
+    """
+    Split a connection string into its parts.
+
+    Ensures:
+        - returns an empty dict for a string the driver cannot parse
     """
     try:
-        parts = psycopg2.extensions.parse_dsn( dsn ) if dsn else {}
+        return psycopg2.extensions.parse_dsn( dsn )
     except psycopg2.ProgrammingError:
-        parts = {}
-    parts.update( kwargs )
-    return parts.get( "dbname" ) or parts.get( "database" ) or os.environ.get( "PGDATABASE" )
+        return {}
 
 
 def guarded_connect( real ):
@@ -128,13 +145,18 @@ def is_database_command( args ):
     Say whether a command starts a database program.
 
     Requires:
-        - args is a command line string or a sequence of arguments
+        - args is a command line as str or bytes, one program as a path object, or a list of arguments
 
     Ensures:
         - True when the program is one of the database programs, or docker running one of them through exec
         - a program name that is only an argument, as in a search for it, is not a match
     """
-    tokens = args.split() if isinstance( args, str ) else [ str( a ) for a in args ]
+    if isinstance( args, ( str, bytes ) ):
+        tokens = os.fsdecode( args ).split()
+    elif isinstance( args, os.PathLike ):
+        tokens = [ os.fsdecode( args ) ]
+    else:
+        tokens = [ os.fsdecode( a ) if isinstance( a, ( bytes, os.PathLike ) ) else str( a ) for a in args ]
     if not tokens: return False
     names = [ os.path.basename( token ) for token in tokens ]
     return names[ 0 ] in DATABASE_PROGRAMS or ( names[ 0 ] == "docker" and "exec" in names and any( n in DATABASE_PROGRAMS for n in names ) )
@@ -146,10 +168,12 @@ def guarded_popen( real ):
 
     Ensures:
         - in a unit tier a database command is recorded and raises RealDatabaseCommandRefused, marked or not
-        - every other command starts unchanged
+        - every other command starts with the same arguments
+        - an iterable of arguments is read once into a list, and the list is what starts
     """
     @functools.wraps( real )
     def start( self, args, *rest, **kwargs ):
+        if not isinstance( args, ( str, bytes, os.PathLike ) ): args = list( args )
         if state[ "unit" ] and is_database_command( args ):
             refused.append( ( state[ "test" ], str( args ) ) )
             raise RealDatabaseCommandRefused( f"REAL DATABASE COMMAND REFUSED in a unit test: {args}, test {state[ 'test' ]}. {ADVICE}" )
