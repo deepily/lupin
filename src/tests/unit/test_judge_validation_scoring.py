@@ -509,6 +509,6 @@ def test_the_report_command_carries_atom_agreement_and_its_input_shas( tmp_path,
     assert report[ "atom_agreement" ][ "atom" ][ "recall" ] == 1.0 and { "references one", "references two" } <= set( report[ "inputs" ] )
     ( folder / "report.json" ).unlink()
     blank = references( tmp_path / "c.jsonl", { "p0": [ ( " ", "x" ) ], "p1": [] } )
-    for extra in ( [ f"one={one}", f"two={blank}" ], [ f"one={one}", f"one={two}" ] ):
+    for extra in ( [ f"one={one}", f"two={blank}" ], [ f"one={one}", f"two={two}", f"one={two}" ] ):
         assert scoring.main( [ "report" ] + args + [ word for item in extra for word in ( "--references", item ) ] ) == scoring.EXIT_REFUSED
         assert not ( folder / "report.json" ).exists()
