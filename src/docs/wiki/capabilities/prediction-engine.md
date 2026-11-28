@@ -2,7 +2,7 @@
 capability: prediction-engine
 pin_algorithm: py3.13.xaad549/ts5.9.3
 pins:
-  - cosa.agents.prediction_engine.prediction_engine.PredictionEngine@777c78bde3
+  - cosa.agents.prediction_engine.prediction_engine.PredictionEngine@65a14c7b22
   - cosa.agents.prediction_engine.prediction_engine.PredictionEngine.predict@d8d8445bfa
   - cosa.agents.prediction_engine.prediction_engine.PredictionEngine.record_outcome@13f97dac54
   - cosa.agents.prediction_engine.prediction_engine.PredictionEngine.record_hint_vote@6eea5b4fb5
@@ -22,7 +22,7 @@ A process-wide singleton that guesses how the user will answer a notification be
 - `predict` classifies the message into one of six keyword categories or `uncategorized`, embeds it, and dispatches on the response type. It never raises; any failure returns a cold-start result.
 - `yes_no` and `multiple_choice` retrieve the top similar past cases and take a weighted vote. A blank shadow or deferred case casts no vote. Confidence is the best similarity times the vote's consistency.
 - A `yes_no` vote says `no` only when the no tally beats the yes tally by `prediction engine yes no no margin`. That default is 1.35, the log-odds of the 79% yes prior. Otherwise it says `yes`. With five unit votes, `no` needs a lead of 2 or more. `open_ended` and `open_ended_batch` try an exact question match first, then an LLM synthesis over the similar cases. If synthesis fails they fall back to retrieval.
-- A multiple-choice case's answers are re-keyed onto the new question's own headers before the vote, because a neighbour's headers seldom match. A header with no usable answer is dropped.
+- A multiple-choice case's answers are re-keyed onto the new question's own headers before the vote, because a neighbour's headers seldom match. A header with no usable answer is dropped. Switches that ship off change which cases reach the vote ([[prediction-candidate-filter]]).
 - `record_outcome` decodes a multiple-choice or batch answer sent as a JSON string. It compares the prediction with the real answer and writes the `prediction_log` row. The engine reads `prediction engine open ended match threshold` when it is built. `record_outcome` hands that and the stored `response_options` to `get_comparator` (see [[prediction-accuracy-comparators]]). It also stores the answer as a new case.
 - `record_forecast` writes the ask-time `prediction_log` row. It takes an optional `pre_commit_hook( session, forecast )`, run before the commit, so what it writes commits with the row. A hook that raises stores neither row. `record_hint_vote` stores a thumbs up or down as a case keyed `hintvote-<notification id>`, so a second vote flips the state in place.
 - `record_outcome` and `record_hint_vote` take an optional `answer_source`, the endpoint's label (`human`, `default`, `not_operator`, `unattributed`). The stored case source follows it: `human` stays `human`, `default` becomes `timeout_default`, and anything else (or none) becomes `unknown`. Only a human answer casts a personal vote.

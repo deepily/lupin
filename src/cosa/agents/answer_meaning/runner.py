@@ -31,7 +31,6 @@ PROGRESS_EVERY  = 100
 STAMP = (
     stamp_line(),
     "no certificate: multiple-choice, open-ended and batch relations",
-    "pass line for yes: not yet run (plan step 9)",
 )
 
 
@@ -139,10 +138,11 @@ def run( session_scope, annotator, label, ids=None, limit=None, every=PROGRESS_E
     Requires:
         - session_scope, annotator and label are as record_one takes them
         - ids is None for every stored answer, or a list of notification ids; limit is None or a positive integer
-        - gold_labels is gold_store.read_gold's list; slice_counts is None or { class: cards of that class in the held-back slice }
+        - gold_labels is gold_store.read_gold's list; slice_counts is None or { class: cards of that class in the held-back slice }, with "yes_minority" for its dissent or re_frame yes cards
 
     Ensures:
         - returns annotator, answers, written, already, failed, relations and unknowns (counts over the rows written), gold_progress and the stamp
+        - the stamp's last line says the yes certificate is unproven, from gold_progress
         - the stamp's first line names as certified each class gold_progress lifts; with no label or no slice count none is lifted
         - prints a progress line every `every` answers
         - a second run over the same answers writes only the ones that failed before
@@ -165,7 +165,7 @@ def run( session_scope, annotator, label, ids=None, limit=None, every=PROGRESS_E
         if number % every == 0: print( f"[meaning runner] {number}/{len( ids )}", file=sys.stdout, flush=True )
     return { "annotator": annotator, "answers": len( ids ), "written": statuses[ "written" ], "already": statuses[ "already" ], "failed": statuses[ "failed" ],
              "relations": dict( relations ), "unknowns": dict( unknowns ), "gold_progress": progress,
-             "stamp": [ stamp_line( progress[ "stamp_lifts_for" ] ), *STAMP[ 1: ] ] }
+             "stamp": [ stamp_line( progress[ "stamp_lifts_for" ] ), *STAMP[ 1: ], progress[ "yes_pass_line" ] ] }
 
 
 def main( argv=None, session_scope=None ):

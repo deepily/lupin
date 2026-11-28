@@ -1,20 +1,16 @@
 """
 E2E UI test for the prediction-hint thumbs up/down vote flow.
 
-This is the test Rick asked for so he never again has to wait for a real worker
-question to surface bugs in this path. It renders a hinted notification's vote
-controls via the REAL frontend render function (`buildPredictionHintSection`,
-which also stashes the per-notification vote context), then clicks 👍🏼/👎🏼 in a
-real browser and asserts the vote round-trips to the real server (POST → 200).
+It renders a hinted notification's vote controls with the frontend's own render
+function, `buildPredictionHintSection`, which also stashes the vote context.
+It then clicks the thumbs in a browser and checks that the server answers the POST with 200.
 
-Covers the two production bugs found by hand:
-  - the 404 (button had no capture endpoint / wrong inline-onclick global)
-  - the 422 (empty client question — endpoint now resolves/accepts it)
+It covers two bugs:
+  - a 404: the button had no capture endpoint and the wrong inline onclick global
+  - a 422: the client sent an empty question, which the endpoint now accepts
 
-We drive the render directly (rather than waiting on a WebSocket-delivered,
-response-blocking notification) so the test is deterministic and fast — it still
-exercises the exact integration that broke: render → button wiring → votePrediction
-→ /api/notify/prediction-vote → CBR write.
+The render is driven directly, so the test does not wait on a notification that blocks for a response.
+The path under test is render, button wiring, votePrediction, the vote endpoint and the CBR write.
 
 Venue: :8000 (writes a CBR case via the real endpoint).
 """
@@ -78,10 +74,13 @@ class TestPredictionHintVoteE2E:
         assert "voted" in ( container.get_attribute( "class" ) or "" )
 
     def test_thumbs_down_records_rejected_no_console_error( self, logged_in_page ):
-        """Clicking 👎🏼 records 'rejected' AND logs no 404/422 console error (the two bugs)."""
+        """Clicking 👎🏼 records 'rejected' and logs no 404 or 422 console error."""
         page   = logged_in_page
         errors = []
         page.on( "console", lambda m: errors.append( m.text ) if m.type == "error" else None )
+        # The rendered card also reports itself "seen". This card has no forecast row and its id is not a UUID,
+        # so the server would refuse that report. The test is about the vote, so the report is answered here.
+        page.route( "**/api/notify/prediction-seen/**", lambda route: route.fulfill( status=200, content_type="application/json", body="{}" ) )
 
         page.goto( f"{BASE_URL}/app/notifications?classic=1" )
         page.wait_for_load_state( "networkidle" )

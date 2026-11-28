@@ -4,7 +4,7 @@ pin_algorithm: py3.13.xaad549/ts5.9.3
 pins:
   - cosa.agents.prediction_engine.accuracy_comparators.compare_yes_no@4c818a6d76
   - cosa.agents.prediction_engine.accuracy_comparators.score_field@646437df13
-  - cosa.agents.prediction_engine.accuracy_comparators.compare_multiple_choice@851632a17b
+  - cosa.agents.prediction_engine.accuracy_comparators.compare_multiple_choice@24bdc96e9b
   - cosa.agents.prediction_engine.accuracy_comparators.confidence_band@18f122aed8
   - cosa.agents.prediction_engine.accuracy_comparators.get_comparator@a124c310bf
   - cosa.agents.prediction_engine.accuracy_comparators.compare_open_ended@dfa4cf30bb

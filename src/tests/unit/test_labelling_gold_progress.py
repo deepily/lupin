@@ -24,7 +24,8 @@ def rick( stance, count, start=0 ): return [ line( f"{stance}-{n}", stance ) for
 
 def test_an_empty_store_is_zero_of_twenty_and_nothing_triggers():
     assert gp.gold_progress( [] ) == { "rick": { "no": 0, "neither": 0 }, "settled": { "no": 0, "neither": 0 }, "target": 20,
-                                       "reached": [], "stamp_lifts_for": [], "pass_lines": {} }
+                                       "reached": [], "stamp_lifts_for": [], "pass_lines": {},
+                                       "yes_pass_line": "yes pass line not yet measurable here: no slice count was given; the whole gold set has 0 dissent or re_frame yes cards, and the slice needs 10" }
 
 
 def test_nineteen_of_ricks_own_does_not_trigger():
@@ -82,3 +83,21 @@ def test_a_lifted_class_moves_to_certified_and_the_rest_stay():
 def test_the_runners_report_stamp_is_this_line():
     from cosa.agents.answer_meaning import runner
     assert runner.STAMP[ 0 ] == STAMP
+
+
+def test_the_yes_line_gives_the_slices_dissent_or_re_frame_count():
+    line_ = gp.gold_progress( [], slice_counts={ "yes_minority": 1 } )[ "yes_pass_line" ]
+    assert line_ == "yes pass line not yet measurable: 1 of 10 gold dissent or re_frame cards"
+
+
+def test_with_no_slice_count_the_whole_sets_minority_yes_cards_are_counted():
+    labels = [ line( "a", "yes", relation="dissent" ), line( "b", "yes", relation="re_frame" ), line( "c", "yes" ), line( "d", "no", relation="dissent" ) ]
+    assert "the whole gold set has 2 dissent or re_frame yes cards" in gp.gold_progress( labels )[ "yes_pass_line" ]
+
+
+def test_ten_in_the_slice_still_claims_no_pass():
+    assert gp.gold_progress( [], slice_counts={ "yes_minority": 10 } )[ "yes_pass_line" ].startswith( "yes pass line not proven by this report: 10 gold" )
+
+
+def test_a_slice_count_of_zero_is_a_count_not_a_missing_one():
+    assert gp.gold_progress( [], slice_counts={ "yes_minority": 0 } )[ "yes_pass_line" ] == "yes pass line not yet measurable: 0 of 10 gold dissent or re_frame cards"

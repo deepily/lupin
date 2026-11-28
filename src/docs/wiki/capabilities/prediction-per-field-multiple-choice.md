@@ -2,11 +2,12 @@
 capability: prediction-per-field-multiple-choice
 pin_algorithm: py3.13.xaad549/ts5.9.3
 pins:
+  - cosa.agents.prediction_engine.accuracy_comparators.schema_questions@3f8e0b533b
   - cosa.agents.prediction_engine.prediction_engine.PredictionEngine.predict@d8d8445bfa
   - cosa.agents.prediction_engine.prediction_result.PredictionResult.to_hint_dict@258569218c
   - cosa.agents.prediction_engine.accuracy_comparators.offered_labels@d54e9908aa
   - cosa.agents.prediction_engine.accuracy_comparators.score_field@646437df13
-  - cosa.agents.prediction_engine.accuracy_comparators.compare_multiple_choice@851632a17b
+  - cosa.agents.prediction_engine.accuracy_comparators.compare_multiple_choice@24bdc96e9b
   - cosa.agents.prediction_engine.accuracy_comparators.get_comparator@a124c310bf
 ---
 # Prediction per-field multiple choice
@@ -22,6 +23,7 @@ With `prediction engine per field multiple choice enabled` on, a multiple-choice
 - A neighbour-options lookup error is reported as `prediction_error`.
 
 ## The scoring
+- `schema_questions` reads the field list of a stored schema, and returns `None` for a malformed one.
 - `get_comparator` binds `per_field` to the multiple-choice comparator only when it is true. `offered_labels` returns the stripped labels one stored field offered.
 - With `per_field` true, `score_field` adds an `outcome`: exact, miss, or `other_write_in` when the pick is not an offered label.
 - `compare_multiple_choice` then leaves abstained fields and typed Others out of `total`. It adds `other_write_in`, `abstained` and `field_coverage` to the detail.
