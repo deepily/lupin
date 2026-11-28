@@ -237,7 +237,7 @@ CAPTURED = {
     "open_re_frame"             : ( { "answer": "re_frame" }, [] ),
     "two_header_batch"          : ( { "Notes": "answers", "Date": "declines_or_defers" }, [] ),
     "stance_less"               : ( { "answer": "support" }, [ "no_explicit_stance" ] ),
-    "unsure"                    : ( { "answer": "re_frame" }, [ "uncertain_annotator" ] ),
+    "unsure"                    : ( { "answer": "dissent" }, [ "uncertain_annotator" ] ),
 }
 
 
