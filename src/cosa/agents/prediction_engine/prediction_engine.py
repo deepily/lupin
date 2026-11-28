@@ -73,6 +73,7 @@ from cosa.agents.prediction_engine.config import (
     DEFAULT_LEXICAL_CANDIDATES_MODE,
     VALID_LEXICAL_CANDIDATES_MODES,
     LEXICAL_POOL_LIMIT,
+    DEFAULT_WHOLE_WORD_CLASSIFIER_ENABLED,
     RESPONSE_TYPE_YES_NO,
     RESPONSE_TYPE_MULTIPLE_CHOICE,
     RESPONSE_TYPE_OPEN_ENDED,
@@ -166,6 +167,7 @@ class PredictionEngine:
             self.category_rank_boost = config_mgr.get( "prediction engine category rank boost", default=str( DEFAULT_CATEGORY_RANK_BOOST ), return_type="float" )
             self.lexical_candidates_enabled = config_mgr.get( "prediction engine lexical candidates enabled", default=str( DEFAULT_LEXICAL_CANDIDATES_ENABLED ), return_type="boolean" )
             self.lexical_candidates_mode    = config_mgr.get( "prediction engine lexical candidates mode", default=DEFAULT_LEXICAL_CANDIDATES_MODE )
+            self.whole_word_classifier_enabled = config_mgr.get( "prediction engine whole word classifier enabled", default=str( DEFAULT_WHOLE_WORD_CLASSIFIER_ENABLED ), return_type="boolean" )
             self.lancedb_table        = config_mgr.get( "prediction engine lancedb table", default=DEFAULT_LANCEDB_TABLE )
             self._server_port         = config_mgr.get( "prediction engine embedding fallback port", default=str( DEFAULT_EMBEDDING_FALLBACK_PORT ), return_type="int" )
             # Open-ended prediction config
@@ -203,6 +205,7 @@ class PredictionEngine:
             self.category_rank_boost = DEFAULT_CATEGORY_RANK_BOOST
             self.lexical_candidates_enabled = DEFAULT_LEXICAL_CANDIDATES_ENABLED
             self.lexical_candidates_mode    = DEFAULT_LEXICAL_CANDIDATES_MODE
+            self.whole_word_classifier_enabled = DEFAULT_WHOLE_WORD_CLASSIFIER_ENABLED
             self.lancedb_table        = DEFAULT_LANCEDB_TABLE
             self._server_port         = DEFAULT_EMBEDDING_FALLBACK_PORT
             # Open-ended prediction defaults
@@ -234,7 +237,7 @@ class PredictionEngine:
         self._config_mgr = config_mgr
 
         # Initialize classifier
-        self.classifier = NotificationCategoryClassifier( debug=self.debug )
+        self.classifier = NotificationCategoryClassifier( debug=self.debug, whole_word=self.whole_word_classifier_enabled is True )
 
         # Initialize embedding store (lazy — created on first use)
         self._embedding_store    = None
@@ -1791,8 +1794,8 @@ class PredictionEngine:
 
         Ensures:
             - returns the first 12 hex characters of a sha256 over the retrieval, display, retrieval-metric and calibration settings,
-              and over the per-field multiple-choice, lookup-neither, complete-action, two candidate, category-ranking and
-              lexical switches, each only when it is on; a switch's number or mode counts only with it on
+              and over the per-field multiple-choice, lookup-neither, complete-action, two candidate, category-ranking,
+              lexical and whole-word switches, each only when it is on; a switch's number or mode counts only with it on
             - the same settings give the same string, and a changed setting gives a different one
         """
         settings = { "cbr_top_k": self.cbr_top_k, "similarity_threshold": self.similarity_threshold,
@@ -1808,6 +1811,7 @@ class PredictionEngine:
         if self.candidate_template_cap_enabled: settings[ "candidate_template_cap" ] = self.candidate_template_cap
         if self.category_as_ranking: settings[ "category_rank_boost" ] = self.category_rank_boost
         if self.lexical_candidates_enabled: settings[ "lexical_candidates_mode" ] = self.lexical_candidates_mode
+        if self.whole_word_classifier_enabled: settings[ "whole_word_classifier_enabled" ] = True
         return hashlib.sha256( json.dumps( settings, sort_keys=True ).encode( "utf-8" ) ).hexdigest()[ :12 ]
 
     def three_way_forecast( self, ask: Dict[str, Any], cases: List[Dict[str, Any]] ) -> Optional[Dict[str, Any]]:
