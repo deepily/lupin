@@ -143,3 +143,19 @@ def fake_trust_store( monkeypatch ):
         store.fake( f"{REPOS}.TrustStateRepository.get_all_for_user",
                     answer=lambda user_email, domain=None: list( store.trust_rows ) )
         yield store
+
+
+def fake_no_forecast_row( monkeypatch ):
+    """
+    Fake the database and the forecast-row read an answer makes, which finds no row.
+
+    Requires:
+        - monkeypatch is the test's pytest monkeypatch
+
+    Ensures:
+        - PredictionLogRepository.get_by_notification_id returns None and records its call
+        - teardown is as for fake_database
+    """
+    for store in fake_database( monkeypatch ):
+        store.fake( "cosa.rest.db.repositories.prediction_log_repository.PredictionLogRepository.get_by_notification_id" )
+        yield store

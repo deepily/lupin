@@ -29,6 +29,13 @@ from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 import cosa.rest.routers.notifications as N
+from tests.helpers.fake_database import fake_no_forecast_row
+
+
+@pytest.fixture( autouse=True )
+def forecast_database( monkeypatch ):
+    """An answer reads its forecast row; here there is none, and no database is opened."""
+    yield from fake_no_forecast_row( monkeypatch )
 
 
 ADDRESSEE = "1234abcd-1234-4678-9234-567812abcdef"   # hex letters, so upper-casing it changes the spelling

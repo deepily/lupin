@@ -5,7 +5,7 @@ from cosa.agents.swe_team import strategy_builder
 from cosa.rest.db import database
 from cosa.rest.db.repositories.proxy_decision_repository import TrustStateRepository
 from cosa.rest.routers import notifications
-from tests.helpers.fake_database import fake_database, fake_trust_store
+from tests.helpers.fake_database import fake_database, fake_no_forecast_row, fake_trust_store
 
 LOG = "cosa.rest.db.repositories.proxy_decision_repository.ProxyDecisionRepository.log_decision"
 
@@ -103,6 +103,16 @@ def test_the_trust_reads_answer_from_memory( monkeypatch ):
         assert TrustStateRepository( session ).get_all_for_user( "a@b.com", domain="swe" ) == [ "row" ]
     assert store.called( "iter_answered_newest_first" ) == [ ( ( "swe", "testing" ), {} ), ( ( "swe", "general" ), {} ) ]
     assert store.called( "get_all_for_user" ) == [ ( ( "a@b.com", ), { "domain": "swe" } ) ]
+    _finish( running )
+
+
+def test_an_answer_finds_no_forecast_row( monkeypatch ):
+    from cosa.rest.db.repositories.prediction_log_repository import PredictionLogRepository
+    running = fake_no_forecast_row( monkeypatch )
+    store   = next( running )
+    with database.get_db() as session:
+        assert PredictionLogRepository( session ).get_by_notification_id( "n-1" ) is None
+    assert store.called( "get_by_notification_id" ) == [ ( ( "n-1", ), {} ) ]
     _finish( running )
 
 

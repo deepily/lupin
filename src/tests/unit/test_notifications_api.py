@@ -15,6 +15,14 @@ from datetime import datetime, timedelta
 # Bootstrap imports
 import sys
 import os
+from tests.helpers.fake_database import fake_no_forecast_row
+
+
+@pytest.fixture( autouse=True )
+def forecast_database( monkeypatch ):
+    """An answer reads its forecast row; here there is none, and no database is opened."""
+    yield from fake_no_forecast_row( monkeypatch )
+
 
 # Add src to path for imports
 lupin_root = os.environ.get( 'LUPIN_ROOT' )

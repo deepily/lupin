@@ -15,6 +15,14 @@ from urllib.parse import urlencode
 import pytest
 
 from tests.helpers.notifications_endpoint_harness import a_uuid, make_harness_fixture
+from tests.helpers.fake_database import fake_no_forecast_row
+
+
+@pytest.fixture( autouse=True )
+def forecast_database( monkeypatch ):
+    """An answer reads its forecast row; here there is none, and no database is opened."""
+    yield from fake_no_forecast_row( monkeypatch )
+
 
 harness = make_harness_fixture()
 
