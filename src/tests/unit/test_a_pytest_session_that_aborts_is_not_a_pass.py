@@ -6,7 +6,9 @@ with a non-zero exit. The junit file can still hold only passes, and a verdict r
 then green. Most tests replace the runner with a fake process; one runs a real pytest session.
 """
 
+import shlex
 import sys
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -175,3 +177,72 @@ def test_a_suite_that_counted_nothing_blocks_all_passed_beside_a_passing_one( ex
 def test_two_suites_that_both_pass_still_read_all_passed( tmp_path, monkeypatch ):
     job = _whole_job( tmp_path, monkeypatch, { "passed": 2, "exit_code": 0 } )
     assert job.cost_summary[ "all_passed" ] is True
+
+
+# Each pyramid member's success output: the last lines its real runner prints, or None for a pytest runner,
+# which reports through the junit file the job asks for.
+_SUCCESS_OUTPUT = {
+    "typecheck"    : "Total Tests: 3\nPassed: 3\nFailed: 0",
+    "stylelint"    : "Total Tests: 9\nPassed: 9\nFailed: 0",
+    "doclint"      : "Total Tests: 12\nPassed: 12\nFailed: 0",
+    "reuse"        : "Passed: 2241\nFailed: 0",
+    "unit"         : None,
+    "cosa"         : None,
+    "coverage"     : "COVERAGE GATE PASSED",
+    "typescript"   : "# tests 4\n# pass 4\n# fail 0\n# skipped 0",
+    "smoke"        : None,
+    "docker_smoke" : "Total Tests: 48\nPassed: 48\nFailed: 0\nSkipped: 0",
+    "websocket"    : "Total Tests: 10\nPassed: 10\nFailed: 0",
+    "integration"  : None,
+    "e2e_a"        : None,
+    "e2e_b"        : None,
+}
+
+_JUNIT_RUNNER = """for arg in "$@"; do case "$arg" in --junit-xml=*)
+echo '<testsuites><testsuite tests="2" failures="0" errors="0" skipped="0"></testsuite></testsuites>' > "${arg#*=}";; esac; done
+"""
+
+
+def _runner( root, suite_type, output, exit_code=0 ):
+    """Write a bash runner for a suite that prints `output`, or the junit file when None."""
+    script = root / job_mod.SUITE_SCRIPTS[ suite_type ]
+    script.parent.mkdir( parents=True, exist_ok=True )
+    body = _JUNIT_RUNNER if output is None else f"printf '%s\\n' {shlex.quote( output )}\n"
+    script.write_text( f"#!/usr/bin/env bash\n{body}exit {exit_code}\n" )
+
+
+@pytest.mark.parametrize( "suite_type", job_mod.ALL_SUITE_COMPONENTS )
+def test_every_pyramid_member_counts_something_when_it_succeeds( suite_type, tmp_path ):
+    _runner( tmp_path, suite_type, _SUCCESS_OUTPUT[ suite_type ] )
+    job    = TestSuiteJob( test_types=[ suite_type ], user_id="u", user_email="t@example.com", session_id="s" )
+    result = job._run_suite( suite_type, str( tmp_path ) )
+    assert result[ "passed" ] > 0
+    assert ( result[ "failed" ], result[ "errors" ], result.get( "not_executed", 0 ) ) == ( 0, 0, 0 )
+
+
+@pytest.mark.parametrize( "exit_code, last_line, counts, all_passed", [
+    ( 0, "COVERAGE GATE PASSED",                                ( 1, 0, 0 ), True ),
+    ( 1, "COVERAGE GATE FAILED  (frame_exit=$FRAME_EXIT floor_exit=$FLOOR_EXIT)", ( 0, 1, 0 ), False ),
+    ( 2, "COVERAGE GATE INCONCLUSIVE  (no data)",               ( 0, 0, 1 ), False ),
+    ( 3, "",                                                    ( 0, 0, 1 ), False ),
+    ( 4, "COVERAGE GATE REFUSED - THE TREE MOVED WHILE THIS RUN WAS MEASURING IT.", ( 0, 0, 1 ), False ),
+    ( 6, "",                                                    ( 0, 0, 1 ), False ),
+] )
+def test_the_coverage_gate_is_counted_from_its_exit_code_beside_a_passing_suite( exit_code, last_line, counts, all_passed, tmp_path, monkeypatch ):
+    gate = Path( __file__ ).resolve().parents[ 1 ] / "run-coverage-gate.sh"
+    assert last_line in gate.read_text()
+    _runner( tmp_path, "integration", None )
+    _runner( tmp_path, "coverage", last_line, exit_code )
+    monkeypatch.setattr( job_mod.cu, "get_project_root", lambda: str( tmp_path ) )
+    monkeypatch.setattr( TestSuiteJob, "_preflight_assert_exclusive_test_db", lambda self: None )
+    monkeypatch.setattr( TestSuiteJob, "_reset_state_between_suites", lambda self, before, after: None )
+    monkeypatch.setattr( TestSuiteJob, "_attest_tier_run", lambda self, suite_type, result, started_at: None )
+    voice = MagicMock()
+    voice.notify = AsyncMock()
+    monkeypatch.setattr( "cosa.agents.test_suite.voice_io", voice )
+    job = TestSuiteJob( test_types=[ "integration", "coverage" ], user_id="u", user_email="t@example.com", session_id="s" )
+    job.do_all()
+    result = job.suite_results[ "coverage" ]
+    assert ( result[ "passed" ], result[ "failed" ], result.get( "not_executed", 0 ) ) == counts
+    assert result[ "errors" ] == 0
+    assert job.cost_summary[ "all_passed" ] is all_passed

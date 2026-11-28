@@ -88,8 +88,8 @@ SUITES_SUPPORTING_JUNIT_XML = frozenset( {
 } )
 # NOTE (row e2099400): "coverage" is deliberately NOT here. run-coverage-gate.sh is a
 # report-and-check wrapper, not a pytest run — an injected --junit-xml would reach
-# `coverage report` as an unknown option. It reports through _parse_non_pytest_stdout,
-# the same treatment as websocket and presentation.
+# `coverage report` as an unknown option. It prints no counts either, so _run_suite
+# counts it from the gate's exit code.
 # NOTE (row 7e2125a7 D6): "v2_eval" is deliberately NOT here either. run-v2-eval.sh
 # wraps a plain python script, not pytest — an injected --junit-xml would reach
 # v2_eval.py's argparse as an unknown flag and kill the run at second one. It reports
@@ -1950,6 +1950,11 @@ class TestSuiteJob( AgenticJobBase ):
                 fallback = self._parse_non_pytest_stdout( suite_type, stdout )
                 if fallback is not None:
                     parsed.update( fallback )
+
+            # The coverage gate prints no counts, so its exit code is its result: 0 passed, 1 floor or frame breach. Exits
+            # 2, 3, 4 and 6 produced no trustworthy number, so they keep zero counts and read as not executed.
+            if suite_type == "coverage" and exit_code in ( 0, 1 ):
+                parsed[ "passed" if exit_code == 0 else "failed" ] = 1
 
             # Deselect count is stdout-only (junit-xml counts selected tests
             # only), so a -k/-m slice would otherwise read as a full pass
