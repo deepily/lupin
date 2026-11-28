@@ -14,6 +14,7 @@ Drafted from the symbol index built at lupin `a7f2af593` (7,240 public symbols, 
 - [[util-agreement-stats]] — the exact two-sided McNemar p and the interpolated percentile, shared by the duplicate check proof and the reuse tools. `cosa.utils` (agreement_stats)
 - [[agents-xml-models-field-validators]] — the two shared checks of the xml_models files: None to empty string, and refuse an empty field. `cosa.agents.io_models` (field_validators)
 - [[bounded-claude-code-jobs]] — running a Claude Code task as a bounded or interactive CJ Flow job, and dispatching it. `cosa.agents.claude_code`, `cosa.orchestration.claude_code`
+- [[judge-validation]] — the answer judge and the harness that validates it: the blind sample draw, truth labels, the pass-line report and the minimal pairs. `cosa.agents.prediction_engine`, `cosa.research.judge_validation`
 - [[xml-io-models]] — the XML request and response models agents parse and emit. `cosa.agents.io_models`, `cosa.agents.dm_compression`, `cosa.agents.dm_tutor`, `cosa.crud_for_dataframes` (xml_models)
 - [[json-fenced-response-helpers]] — strip a code fence, parse a fenced JSON reply and pull a few keys with defaults. `cosa.agents.io_models.utils` (json_object_recovery)
 - [[xml-model-mixins]] — the code-lines, comma-list and CDATA mixins of the XML models, and the tag extractor the dispatchers share. `cosa.agents.io_models` (xml_models, utils.util_xml_pydantic)
@@ -302,6 +303,10 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[db-secrets-payload]] — the root-run payload that writes the test login's secret files. `scripts` (lupin_install_db_secrets)
 - [[job-liveness-check]] — a process liveness check that cannot match itself, with a running, dead or unknown verdict. `scripts` (lib)
 - [[login-expiry-and-notify-probe]] — the Claude login expiry check and the installer's notification probe. `scripts` (lib)
+- [[prediction-zero-model-proof]] — the guards that make every model entry point raise, and the replay slice that proves no call is made. `scripts` (zero_model_proof)
+- [[prediction-checkpoint-cohort-and-fixture-scripts]] — the checkpoint cohort without Stop-hook cards and the read-only proxy-decision fixture capture. `scripts` (filter_stop_hook_cards, capture_proxy_decisions_fixture)
+- [[prediction-rerun-phases-script]] — the model-free re-run of four preference-learning comparisons from stored vectors. `scripts` (rerun_phases_7_to_11)
+- [[prediction-full-answer-arm-script]] — the real-model run of the context baseline under the full-answer reply, with scoring and paired comparison. `scripts` (full_answer_arm)
 - [[merge-cc-hooks]] — merging the hooks template into a Claude Code settings file without dropping a hook. `scripts` (lib)
 - [[loc-count-classifier]] — the lines-of-code counter: file buckets, language and the code, comment, docstring and blank split. `scripts` (loc-analysis)
 - [[loc-rollup-and-report]] — the release and monthly added-and-deleted roll-up and the markdown report over the counter's rows. `scripts` (loc-analysis)
@@ -489,6 +494,8 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[agent-notification-answer-source]] — who gave an agent's answer, as default, human, not operator or unattributed. `cosa.agents` (utils.agent_notification_dispatcher)
 - [[opus-twin-forecasts]] — each learner forecast run again on Opus, one call per ask and never displayed. `cosa.agents` (prediction_engine.opus_twins)
 - [[prediction-context-baseline]] — the Haiku baseline forecast of one card, read from the card: layered prompt, strict parser, settings and the run. `cosa.agents` (prediction_engine.context_baseline)
+- [[prediction-candidate-filter]] — which retrieved cases may vote: retry de-duplication, template cap, category ranking and word matching. `cosa.agents` (prediction_engine.candidate_filter)
+- [[prediction-write-in-outcome]] — the per-field forecast that the person types their own answer on a multiple-choice card. `cosa.agents` (prediction_engine.write_in_outcome)
 - [[prediction-context-hint]] — the baseline forecast as the card shows it: payload, late event, fetch and the settle of an unfinished card. `cosa.agents` (prediction_engine.context_hint)
 - [[prediction-per-field-multiple-choice]] — forecasting and scoring a multiple-choice card one field at a time, with abstentions and typed Other answers. `cosa.agents` (prediction_engine.prediction_engine, accuracy_comparators)
 - [[prediction-failure-visibility]] — named abstention reasons and a log line for a missing embedding, a failed write and a store error. `cosa.agents` (prediction_engine.failure_visibility)
