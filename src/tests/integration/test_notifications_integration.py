@@ -68,6 +68,8 @@ class _FakeNotification:
         self.sender_id      = sender_id
         self.sender_persona = sender_persona
         self.recipient_id   = recipient_id or _uuid.UUID( ITEST_USER_ID )
+        self.response_value = None      # an unanswered row; the router reads it to refuse a dismissed card
+        self.response_options = None    # the card's stored options; the router reads them after the answer is accepted
 
 
 class _FakeNotificationRepository:
