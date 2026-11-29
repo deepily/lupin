@@ -388,13 +388,17 @@ def live_parts( root, run_dir, cfg, parallel, prep_wiring=label_prep.live_wiring
     Ensures:
         - returns { run, mono_defs, distractors, wiring }; wiring holds every key judge_all and proof_run read except labels, which live in the spec, and ledger, which proof_ledger makes on a real run
         - the distractors are label_prep's server and client definitions
+        - mono_defs is empty and no monolith is read when root is not a Lupin checkout
+        - the data folder is root's own
         - writes nothing: no folder, no ledger
     """
     run       = load_run( run_dir )
     prep      = prep_wiring( root, pathlib.Path( run_dir ) / VECTORS_DIR )
-    tmp, mono = monolith( root, cfg[ "min_nodes" ] )
-    tmp.cleanup()
-    wiring    = base_wiring( pathlib.Path( run_dir ) / VECTORS_DIR, structural_source( root, rewrite_sources( run_dir, run[ "planted" ] ), cfg, jscpd ), parallel, prep[ "client" ] )
+    mono      = []
+    if sp.is_lupin_tree( root ):                    # the monolith is Lupin's own file; no other repo has that stratum
+        tmp, mono = monolith( root, cfg[ "min_nodes" ] )
+        tmp.cleanup()
+    wiring    = base_wiring( pathlib.Path( run_dir ) / VECTORS_DIR, structural_source( root, rewrite_sources( run_dir, run[ "planted" ] ), cfg, jscpd ), parallel, prep[ "client" ], root )
     return { "run": run, "mono_defs": mono, "distractors": [ *prep[ "server_defs" ], *prep[ "client_defs" ] ], "wiring": wiring }
 
 
@@ -538,6 +542,7 @@ def _main( argv, make_parts, run_proof, out ):
     """Do main's work, printing each JSON record to out."""
     parser = argparse.ArgumentParser( description="Check or run the Phase 2 semantic duplicate proof." )
     parser.add_argument( "--run-dir", required=True )
+    parser.add_argument( "--root", default=None )          # the checkout of the repo to prove; None is the project root
     parser.add_argument( "--labels", action="append", default=[] )
     parser.add_argument( "--rulings", default=None )
     parser.add_argument( "--third-labels", default=None )
@@ -570,7 +575,7 @@ def _main( argv, make_parts, run_proof, out ):
         raise ValueError( "--trial takes one reviewer's labels only, so --rulings and --third-labels do not apply" )
     rulings = json.loads( pathlib.Path( args.rulings ).read_text( encoding="utf-8" ) ) if args.rulings is not None else None
     key     = run_dir / KEY_DIR / KEY_FILE
-    root    = cu.get_project_root()
+    root    = cu.get_project_root() if args.root is None else str( pathlib.Path( args.root ).resolve() )
     supp    = read_supplement( args.supplement_key, args.supplement_labels, args.trial, args.supplement_third )
     prints  = label_load.fingerprints( args.labels, args.rulings, args.third_labels, key, root, supp )
     if foreign: prints = { **prints, "fixtures_planted_under_config": key_sha }

@@ -231,6 +231,7 @@ def monolith_root( tmp_path, monkeypatch, text ):
     """Write a monolith file under a temporary root and pin the module to its blob sha."""
     path = tmp_path / lp.MONOLITH_FILE
     path.parent.mkdir( parents=True )
+    for part in ( "src/cosa", "src/lupin_mcp" ): ( tmp_path / part ).mkdir( parents=True )       # a Lupin layout, which alone has a monolith
     path.write_text( text, encoding="utf-8" )
     monkeypatch.setattr( lp, "MONOLITH_BLOB", mp.blob_sha( path ) )
     return tmp_path

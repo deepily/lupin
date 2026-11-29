@@ -425,7 +425,7 @@ def test_a_run_over_a_pool_with_dart_plants_each_group_by_its_share( tmp_path, m
     monkeypatch.setattr( lp, "plant_all", plant_all )
     monkeypatch.setattr( lp, "rewrite_record", lambda r, original, folder, i, data: written.append( ( original[ "lang" ], i, data ) ) or { "id": f"r{i}" } )
     monkeypatch.setattr( lp, "top_up_alikes", lambda *a, **k: 0 )
-    monkeypatch.setattr( lp, "monolith_candidates", lambda *a: { "pairs": [] } )
+    monkeypatch.setattr( lp, "monolith_candidates", lambda *a: pytest.fail( "only Lupin has a monolith" ) )
     monkeypatch.setattr( lp, "prepare", lambda *a: {} )
     wiring = { "server_defs": [], "client_defs": [], "asks": {}, "shape_of": { "py": "P", "ts": "T", "dart": "D" }, "client": None, "cache_dir": tmp_path }
     lp.run( tmp_path, tmp_path / "out", { "config_sha": "c" }, wiring, count=6, provenance={} )

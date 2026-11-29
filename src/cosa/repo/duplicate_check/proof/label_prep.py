@@ -476,13 +476,14 @@ def top_up_alikes( doc, pools, root, wiring, folder, count=PLANTED_COUNT, thread
     return added
 
 
-def source_provenance( root, spec_fn=sp.spec_for, fresh_fn=sx_build.is_fresh ):
+def source_provenance( root, spec_fn=None, fresh_fn=sx_build.is_fresh ):
     """
     Name the commit and the index generation a run over this tree is cut from.
 
     Requires:
         - root is a git work tree with a published index
-        - spec_fn( root ) gives the index spec and fresh_fn( spec, out_dir ) says whether the live index matches the tree
+        - spec_fn( root ) gives the index spec, None meaning the spec under the repo's `index *` keys
+        - fresh_fn( spec, out_dir ) says whether the live index matches the tree
 
     Ensures:
         - returns { source_commit, index_generation }: the full id of HEAD and the name of the live generation folder
@@ -500,7 +501,7 @@ def source_provenance( root, spec_fn=sp.spec_for, fresh_fn=sx_build.is_fresh ):
     if dirty is None or dirty: raise lb_errors.LabellingError( lb_errors.PROVENANCE_MISSING, f"{where}: tracked files differ from HEAD or could not be read, so HEAD is not the commit the pairs are read from" )
     out = sx_paths.default_out_dir( root )
     gen = sx_build.current_generation( out )
-    if commit and gen is not None and not fresh_fn( spec_fn( root ), out ):
+    if commit and gen is not None and not fresh_fn( spec_fn( root ) if spec_fn else sp.spec_for( root, *sp.repo_keys( root ) ), out ):
         raise lb_errors.LabellingError( lb_errors.PROVENANCE_MISSING, f"{where}: the live index {gen.name} is stale against the tree, so it was not built from this commit" )
     return lb_packets.check_provenance( { "source_commit": commit, "index_generation": gen.name if gen is not None else None }, where )
 
@@ -521,7 +522,7 @@ def _git( root, *args ):
 
 def run( root, out_dir, cfg, wiring, seed=SEED, count=PLANTED_COUNT, reviewers=REVIEWERS, provenance=None ):
     """
-    Plant the pairs, collect the monolith pairs and write the packets and key.
+    Plant the pairs, collect Lupin's monolith pairs and write the packets and key.
 
     Requires:
         - cfg is the verified frozen configuration
@@ -534,6 +535,7 @@ def run( root, out_dir, cfg, wiring, seed=SEED, count=PLANTED_COUNT, reviewers=R
         - the file also records the seed, count and config_sha it was made for; a run that finds a file made for other values, or for none, raises before any model call
         - the packets and key record the provenance given, or source_provenance( root ) when none is given; a tree that cannot name its commit and index generation is refused before any model call
         - returns prepare's result plus planted and failed counts by stratum, so a short count is visible
+        - only a Lupin checkout has monolith pairs; any other repo's samples all come from its own pool, and its key records no monolith blob
 
     Raises:
         - ValueError if <out>/key/planted.json was made for a different seed, count or config_sha, or records none
@@ -558,7 +560,7 @@ def run( root, out_dir, cfg, wiring, seed=SEED, count=PLANTED_COUNT, reviewers=R
                     "failed": [ r for m in made for r in m[ "failed" ] ], "inputs": inputs }
         save_doc( saved, doc )
     top_up_alikes( doc, pools, root, wiring, folder / "rewrites", count, save=lambda: save_doc( saved, doc ) )
-    mono    = monolith_candidates( root, cfg, wiring[ "client" ], wiring[ "cache_dir" ] )
+    mono    = monolith_candidates( root, cfg, wiring[ "client" ], wiring[ "cache_dir" ] ) if sp.is_lupin_tree( root ) else { "defs": [], "pairs": [], "blob": None }
     out     = prepare( doc[ "planted" ], mono, reviewers, seed, out_dir, cfg[ "config_sha" ], provenance )
     return { **out, "planted": { s: sum( 1 for p in doc[ "planted" ] if p[ "stratum" ] == s ) for s in STRATA }, "failed": len( doc[ "failed" ] ),
              "monolith": { src: sum( 1 for p in mono[ "pairs" ] if p[ "source" ] == src ) for src in monolith_pairs.SOURCES } }
@@ -625,10 +627,11 @@ def main( argv=None, make_wiring=live_wiring ):
     Prepare the proof labelling packets and print what was written.
 
     Requires:
-        - argv holds --out, a folder that does not hold an answer key yet, and optionally --claude-cli-path, a binary new enough for the models; make_wiring( root, cache_dir ) gives the wiring
+        - argv holds --out, a folder that does not hold an answer key yet, and optionally --claude-cli-path, a binary new enough for the models
+        - argv may hold --root, the checkout of the repo to prove, else the project root; make_wiring( root, cache_dir ) gives the wiring
 
     Ensures:
-        - checks the frozen configuration against the live one first, then runs run() under the project root and prints the result as JSON
+        - checks the frozen configuration against the live one first, then runs run() under that root and prints the result as JSON
         - returns 0
 
     Raises:
@@ -637,9 +640,10 @@ def main( argv=None, make_wiring=live_wiring ):
     parser = argparse.ArgumentParser( description="Prepare the Phase 2 proof labelling packets." )
     parser.add_argument( "--out", required=True )
     parser.add_argument( "--claude-cli-path", default=None )
+    parser.add_argument( "--root", default=None )
     args   = parser.parse_args( argv )
     model_transport.configure( args.claude_cli_path )
-    root   = cu.get_project_root()
+    root   = cu.get_project_root() if args.root is None else str( pathlib.Path( args.root ).resolve() )
     cfg    = cfg_mod.verify_frozen( frozen.frozen_path(), frozen.live_config() )
     result = run( root, args.out, cfg, make_wiring( root, pathlib.Path( args.out ) / "vectors" ) )
     print( json.dumps( result, indent=2, sort_keys=True ) )

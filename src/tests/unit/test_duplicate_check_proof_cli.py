@@ -339,11 +339,12 @@ def test_live_parts_wires_the_run_folder_the_pools_and_the_ledger_beside_the_pro
     monkeypatch.setattr( pc.model_transport, "cli_version", lambda path: "9.9" )
     prep    = lambda root, vectors: seen.update( vectors=vectors ) or { "client": "C", "server_defs": [ world.toy.o[ "o1" ] ], "client_defs": [ world.toy.d[ "d1" ] ] }
     mono    = lambda root, n: seen.update( n=n ) or ( Tmp(), [ world.toy.m[ "m1" ] ] )
+    for part in ( "src/cosa", "src/lupin_mcp" ): ( tmp_path / part ).mkdir( parents=True )      # a Lupin layout, which alone has a monolith
     parts   = pc.live_parts( tmp_path, world.run_dir, world.toy.cfg, 2, prep_wiring=prep, monolith=mono, jscpd=NO_JSCPD )
     w       = parts[ "wiring" ]
     assert seen[ "cleaned" ] and seen[ "n" ] == world.toy.cfg[ "min_nodes" ] and seen[ "vectors" ] == world.run_dir / "vectors"
     assert [ d[ "name" ] for d in parts[ "distractors" ] ] == [ "o1", "d1" ] and parts[ "mono_defs" ] == [ world.toy.m[ "m1" ] ]
-    assert w[ "client" ] == "C" and w[ "parallel" ] == 2 and w[ "data_dir" ] == str( tmp_path / "data" / "proj" ) and w[ "frozen_path" ] == "frozen.json"
+    assert w[ "client" ] == "C" and w[ "parallel" ] == 2 and w[ "data_dir" ] == str( tmp_path / "data" / tmp_path.name ) and w[ "frozen_path" ] == "frozen.json"
     assert w[ "cache_dir" ] == world.run_dir / "vectors" and w[ "clock" ]() [ 4 ] == "-"
     assert callable( w[ "structural_pairs" ] ) and "ledger" not in w and not ( tmp_path / "proj" ).exists()
 
