@@ -157,7 +157,6 @@ def test_the_duplicate_check_judges_dart_into_the_second_repos_folder( scratch, 
     assert "lib/totals_again.dart" in ( folder / dd.MANIFEST ).read_text( encoding="utf-8" ), "no Dart definition was judged"
 
 
-@turns_green_with( "W1-5" )
 def test_filing_files_the_second_repos_row( scratch, monkeypatch ):
     sr.require_tools( scratch[ "root" ], dart=False )
     run_check( scratch, monkeypatch, new_python() )
@@ -171,7 +170,6 @@ def test_filing_files_the_second_repos_row( scratch, monkeypatch ):
     assert sr.folder_snapshot( scratch[ "lupin" ] ) == scratch[ "before" ]
 
 
-@turns_green_with( "W1-5" )
 def test_the_librarian_files_the_second_repos_rows( scratch, monkeypatch ):
     sr.require_tools( scratch[ "root" ] )
     monkeypatch.setenv( "LUPIN_JOB_NAME", sr.LIBRARIAN_JOB )

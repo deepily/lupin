@@ -117,10 +117,12 @@ def test_the_auditor_builds_its_lookup_context_for_the_target_repo( places, mobi
 def test_the_command_builds_its_live_parts_for_the_root_it_was_given( places, mobile, monkeypatch ):
     seen = []
     class Stop( Exception ): pass
-    def parts( root=None ):
+    def parts( root=None, row=None ):
         seen.append( root )
         raise Stop
     monkeypatch.setattr( dd, "live_parts", parts )
+    monkeypatch.setattr( dd.jr, "load_registry", lambda code: { "jobs": [ mobile_row( mobile ) ] } )
+    monkeypatch.setenv( "LUPIN_JOB_NAME", "dup-mobile" )
     monkeypatch.setattr( dd.model_transport, "configure", lambda path: None )
     with pytest.raises( Stop ): dd.main( [ "--root", str( mobile ), "--cap", "1", "--claude-cli-path", "/bin/claude" ] )
     assert seen == [ str( mobile ) ]

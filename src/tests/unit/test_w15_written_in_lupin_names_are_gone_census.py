@@ -40,6 +40,15 @@ def constant( name ): return lambda source: assigned_text( source, name ) == "lu
 def text( part ): return lambda source: any( part in s for s in code_strings( source ) )
 
 
+def notice_without_repo( source ):
+    """Ensures: returns True when a notice's opening f-string formats no `repo` value."""
+    for node in ast.walk( ast.parse( source ) ):
+        if not isinstance( node, ast.JoinedStr ) or not isinstance( node.values[ 0 ], ast.Constant ): continue
+        if not node.values[ 0 ].value.startswith( ( "The duplicate check ", "The daily duplicate check ", "Duplicate check " ) ): continue
+        if not any( isinstance( v, ast.FormattedValue ) and getattr( v.value, "id", None ) == "repo" for v in node.values ): return True
+    return False
+
+
 def sender_project( source ):
     """Ensures: returns True when a dict literal sends the string "lupin" as sender_project."""
     for node in ast.walk( ast.parse( source ) ):
@@ -61,7 +70,7 @@ GONE = [
     ( "lupin_mcp/duplicate_check_filing.py",    "[LUPIN] in a title",       text( "[LUPIN]" ),            'title = f"[LUPIN] Duplicate check {day}"' ),
     ( "cosa/rest/job_service.py",               "MARK_PROJECT = lupin",     constant( "MARK_PROJECT" ),   'MARK_PROJECT = "lupin"' ),
     ( "lupin_mcp/duplicate_check_status.py",    "REPO = lupin",             constant( "REPO" ),           'REPO = "lupin"' ),
-    ( "lupin_mcp/duplicate_check_daily.py",     "a notice naming no repo",  text( "The duplicate check " ), 'x = f"The duplicate check {mode} run failed"' ),
+    ( "lupin_mcp/duplicate_check_daily.py",     "a notice naming no repo",  notice_without_repo, 'x = f"The duplicate check {mode} run failed"' ),
     ( "lupin_mcp/duplicate_check_daily.py",     "a link with no repo",      text( "/app/duplicate-check)" ), 'link = f"[Open the status page](/app/duplicate-check)\\n\\n"' ),
     ( "lupin_mcp/duplicate_check_daily.py",     "the lupin notice sender",  text( "claude.code@lupin.deepily.ai#duplicate-check-daily" ), 'send( "claude.code@lupin.deepily.ai#duplicate-check-daily" )' ),
     ( "cosa/repo/symindex/librarian_tick.py",   "sender_project lupin",     sender_project,               'post( { "sender_project": "lupin" } )' ),

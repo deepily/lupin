@@ -9,7 +9,6 @@ import pytest
 import cosa.utils.util as cu
 from cosa.config.configuration_manager import ConfigurationManager
 from cosa.repo import code_health_settings as chs
-from lupin_mcp import duplicate_check_filing as filing
 from tests.unit import second_repo_helpers as sr
 from tests.unit.test_duplicate_check_daily import git
 
@@ -44,10 +43,8 @@ def second_context( second, **over ):
 
 
 def test_lupins_values_before_the_repo_context_are_these_literals( ini ):
-    assert ini.get( "duplicate check triage owner" )       == "Cheech"
-    assert ini.get( "wiki librarian owner persona" )       == "cheech"
-    assert ini.get( "wiki librarian accountable manager" ) == "cheech"
-    assert filing.PROJECT == "lupin"
+    assert ini.get( "external repo lupin triage owner" )        == "Cheech"
+    assert ini.get( "external repo lupin accountable manager" ) == "cheech"
     assert chs.repo_settings( ini, "lupin" ) == { "index_languages": [], "index_source_dirs": [], "index_test_dirs": [], "index_exclude": [], "wiki_dir": None, "filed_title_prefix": "[LUPIN]" }
 
 
@@ -90,9 +87,9 @@ def test_the_context_holds_these_fields_and_no_other( ini ):
                                                "settings", "task_project", "title_prefix", "triage_owner" ]
 
 
-def test_the_two_new_lupin_keys_agree_with_the_keys_the_jobs_still_read( ini ):
-    assert ini.get( "external repo lupin triage owner" ) == ini.get( "duplicate check triage owner" )
-    assert ini.get( "external repo lupin accountable manager" ) == ini.get( "wiki librarian accountable manager" )
+def test_the_global_keys_the_two_per_repo_keys_replaced_are_gone( ini ):
+    for key in ( "duplicate check triage owner", "wiki librarian owner persona", "wiki librarian accountable manager" ):
+        assert ini.get( key, default=None ) is None, key
 
 
 def test_an_unregistered_checkout_is_refused_by_name( second, ini ):

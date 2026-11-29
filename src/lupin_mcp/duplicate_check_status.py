@@ -295,18 +295,19 @@ def job_summary( lines, now, rows=None, subdir=chs.DATA_SUBDIR, job=JOB, own_mar
              "recent": [ { "at": l[ "started_at" ], "outcome": OUTCOME.get( l[ "status" ], l[ "status" ] ), "mode": l[ "mode" ] } for l in lines[ -RECENT_ATTEMPTS: ] ] }
 
 
-def write_job_summary( folder, now, rows=None ):
+def write_job_summary( folder, now, rows=None, own_mark=OWN_MARK ):
     """
     Write the summary record beside the ledger, whole, by rename.
 
     Ensures:
         - returns the path of <folder>/job-summary.json, holding job_summary of the folder's history
         - the record's job is LUPIN_JOB_NAME when the run set it, else Lupin's name
+        - own_mark is the correlation_key mark of the rows the run files, Lupin's by default
         - a reader sees the old file or the new one, never half of either
     """
     path = pathlib.Path( folder ) / SUMMARY_FILE
     tmp  = path.with_name( f".{SUMMARY_FILE}.{os.getpid()}.tmp" )
-    record = job_summary( history.read_lines( folder ), now, rows, subdir_of( folder ), job=job_name_from_env( JOB ) )
+    record = job_summary( history.read_lines( folder ), now, rows, subdir_of( folder ), job=job_name_from_env( JOB ), own_mark=own_mark )
     tmp.write_text( json.dumps( record, indent=2, sort_keys=True ), encoding="utf-8" )
     os.replace( tmp, path )
     return path

@@ -303,7 +303,7 @@ class LiveStore( TaskStoreAdapter ):
         return self._merged( correlation_key, ( { "include_terminal": "true", "hide_parked": "false" }, { "status": "not_approved" } ) )
 
 
-def notify_owner( persona, text, environ, post=None, api_key=None, project=chs.DEFAULT_REPO ):
+def notify_owner( persona, text, environ, post=None, api_key=None, project=chs.DEFAULT_REPO, sender=( "wiki-librarian-tick", "wiki librarian tick", "📚" ) ):
     """
     Send one direct message to the persona that owns the librarian rows.
 
@@ -311,6 +311,7 @@ def notify_owner( persona, text, environ, post=None, api_key=None, project=chs.D
         - persona is a non-empty persona name
         - post is a callable ( base, key, path, payload ) returning ( status, text ), or None for the live one
         - project is the repo the rows belong to, sent as the notice's sender project
+        - sender is ( sender id, sender persona, icon ), the librarian's by default
 
     Ensures:
         - returns True when the server answered 201
@@ -321,8 +322,8 @@ def notify_owner( persona, text, environ, post=None, api_key=None, project=chs.D
     base = environ.get( "LUPIN_API_BASE", DEFAULT_API_BASE ).rstrip( "/" )
     try: key = ( api_key or hlt._api_key )()
     except Exception: return False
-    status, _ = post( base, key, "/api/dm/send", { "sender_session_id": "wiki-librarian-tick", "sender_persona": "wiki librarian tick",
-                                                    "sender_icon": "📚", "sender_project": project, "recipient_persona": persona, "body": text } )
+    status, _ = post( base, key, "/api/dm/send", { "sender_session_id": sender[ 0 ], "sender_persona": sender[ 1 ],
+                                                    "sender_icon": sender[ 2 ], "sender_project": project, "recipient_persona": persona, "body": text } )
     return status == 201
 
 

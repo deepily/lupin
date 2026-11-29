@@ -21,6 +21,7 @@ import subprocess
 import sys
 import time
 
+import cosa.utils.util as cu
 from cosa.repo import code_health_settings as chs
 from cosa.repo.doc_lint import model_transport
 from cosa.repo.duplicate_check import cluster, extract, judge, pipeline
@@ -31,10 +32,12 @@ from cosa.repo.symindex import librarian_tick as lt
 from cosa.repo.symindex import spec as symindex_spec
 from cosa.repo.symindex.candidates import vector_build
 from lupin_cli.claude_code.hooks.lib.heartbeat_hold import fleet_data_root
+from cosa.rest import job_registry as jr
 from lupin_mcp import duplicate_check_audit as audit
 from lupin_mcp import duplicate_check_filing as filing
 from lupin_mcp import duplicate_check_history as history
 from lupin_mcp import duplicate_check_status as status_mod
+from lupin_mcp import job_summary as job_summary_mod
 from lupin_mcp import reuse_behaviour as behaviour
 from lupin_mcp import reuse_exit_gate as eg
 from lupin_mcp import reuse_shadow as rs
@@ -81,6 +84,7 @@ BASELINE_OPEN     = "in_progress"
 BOOT_DELAY        = 300               # seconds the host waits after a boot before the reboot line runs
 LOG_NAME          = "daily.log"
 LOCK_OWNER        = "duplicate-check-daily"
+DM_SENDER         = ( "duplicate-check-daily", "duplicate check", "🔁" )     # who a message to another repo's triage owner comes from: sender id, persona, icon
 STALE_DAYS        = 3                 # a pinned branch whose tip is this old, with a newer branch beside it, is refused
 STALE_BRANCH      = "stale_branch"
 MISSING_BRANCH    = "missing_branch"
@@ -405,12 +409,13 @@ def read_baseline( folder ):
     return json.loads( path.read_text( encoding="utf-8" ) ) if path.exists() else None
 
 
-def rising_guard( folder, doc, now, runs, notifier ):
+def rising_guard( folder, doc, now, runs, notifier, repo=chs.DEFAULT_REPO ):
     """
     Tell Rick when the count left to judge has risen on several daily runs in a row.
 
     Requires:
         - doc is the finished result document of a daily run; notifier takes ( spoken, abstract ) and returns whether it was sent, or is None
+        - repo is the repo the run judged, named in the alert and in its status page link
     Ensures:
         - returns None unless this run's left-to-judge count, with the history's, rose on each of the last runs measured daily runs
         - otherwise returns { runs, series, notified }; a notifier that is missing or raises gives notified False
@@ -424,8 +429,8 @@ def rising_guard( folder, doc, now, runs, notifier ):
     shown  = ", ".join( str( n ) for n in rising[ "series" ] )
     sent   = False
     if notifier is not None:
-        try: sent = notifier( f"The daily duplicate check is falling behind: its count left to judge rose on {runs} runs in a row, to {rising[ 'series' ][ -1 ]}.",
-                              f"Definitions left to judge, oldest run first: {shown}. Raise the ceiling or add a slot; the history is `python -m lupin_mcp.duplicate_check_history`." )
+        try: sent = notifier( f"The daily duplicate check on {repo} is falling behind: its count left to judge rose on {runs} runs in a row, to {rising[ 'series' ][ -1 ]}.",
+                              f"Definitions left to judge, oldest run first: {shown}. Raise the ceiling or add a slot; the history is `python -m lupin_mcp.duplicate_check_history`.\n\n[Open the status page](/app/duplicate-check?repo={repo})" )
         except Exception: sent = False       # a broken notifier must not stop the run from advancing
     return { **rising, "notified": sent }
 
@@ -530,10 +535,12 @@ def findings_of( groups, fresh, pool, window, parts, commit_of=None, settled=() 
         - the finding is the cluster's new definition with the lowest id, whichever side the judge ruled from, so a pair of new definitions that repeat each other is one finding
         - others is the rest of the cluster, the other new definitions included
         - without session_of the session is None, so the finding is unresolved to a seat
+        - the correlation keys carry parts' key_prefix, the job row's, or Lupin's when parts has none
     """
+    prefix = parts[ "key_prefix" ] if "key_prefix" in parts else filing.KEY_PREFIX
     by_id  = { d[ "id" ]: d for d in [ *fresh, *pool ] }
     new    = { d[ "id" ] for d in fresh }
-    keyed  = { i: filing.correlation_key( i, by_id[ i ][ "text" ] ) for i in new }
+    keyed  = { i: filing.correlation_key( i, by_id[ i ][ "text" ], prefix ) for i in new }
     return [ { "id": i, "name": by_id[ i ][ "name" ], "file": by_id[ i ][ "file" ], "line": by_id[ i ][ "line" ], "text": by_id[ i ][ "text" ],
                "session_id": parts[ "session_of" ]( by_id[ i ] ) if "session_of" in parts else None, "commit": commit_of[ i ] if commit_of is not None else None, "window": window,
                "others": [ { "id": o, "name": by_id[ o ][ "name" ], "file": by_id[ o ][ "file" ] } for o in g if o != i ] }
@@ -700,7 +707,7 @@ def ceiling_note( config=None, repo=chs.DEFAULT_REPO ):
     return head + f" and is {value} now."
 
 
-def reinstall_command( root, python, cap, cli_path, branch, ceiling=None, with_baseline=False, config=None, repo=chs.DEFAULT_REPO ):
+def reinstall_command( root, python, cap, cli_path, branch, ceiling=None, with_baseline=False, config=None, repo=chs.DEFAULT_REPO, job=status_mod.JOB ):
     """
     Say how to move the check to another branch.
 
@@ -708,28 +715,32 @@ def reinstall_command( root, python, cap, cli_path, branch, ceiling=None, with_b
         - returns the registry edit, the generator command and the ceiling note; the limit, binary and baseline arguments are kept so callers need no change, because the registry now holds them
         - the cron lines read the registry's duplicate-check entry when they run, so the branch edit needs no reinstall; the generator command is for a changed schedule
         - the ceiling is named as the INI key of repo, never printed as a literal flag (see ceiling_note)
+        - job is the name of the registry entry to edit, Lupin's by default
     """
-    return ( f"In {root}/src/conf/job-registry.json, set \"--branch\" to {shlex.quote( branch )} in the duplicate-check entry's run.argv; the cron lines read it at run time.\n"
+    return ( f"In {root}/src/conf/job-registry.json, set \"--branch\" to {shlex.quote( branch )} in the {job} entry's run.argv; the cron lines read it at run time.\n"
              f"If the schedule changed too, run: {lt.install_command( root )}\n"
              f"{ceiling_note( config, repo )}" )
 
 
-def refusal_message( refusal, command ):
+def refusal_message( refusal, command, repo=chs.DEFAULT_REPO, job=status_mod.JOB, root=None ):
     """
     Say what a refusal means and what to run.
 
     Ensures:
-        - returns ( spoken, abstract ): spoken is short and holds no path; abstract names the branch and carries the registry edit, or says no other branch exists
+        - returns ( spoken, abstract ): spoken is short, names the repo and holds no path; abstract names the branch and carries the registry edit, or says no other branch exists
+        - job is the registry entry the abstract says to edit; root is the judged checkout, added to the carry command for a repo other than Lupin
     """
-    name = refusal[ "branch" ]
+    name  = refusal[ "branch" ]
+    where = "" if repo == chs.DEFAULT_REPO else f" --root {shlex.quote( str( root ) )}"
+    link  = f"[Open the status page](/app/duplicate-check?repo={repo})"
     if refusal[ "refusal" ] in CONTINUITY:
         what = f"it last judged `{refusal['previous']}` and now chooses `{name}`" if refusal[ "refusal" ] == BRANCH_CHANGED else f"its last judged commit is not on `{name}`"
-        return ( f"The duplicate check refused to run: {what.replace('`', '')}.",
-                 f"Progress is recorded per branch, and {what}.\n\nTo keep going on the old branch, set `--branch {refusal['previous']}` on the duplicate-check entry in src/conf/job-registry.json. To carry the recorded progress to `{name}` when the content is unchanged, as after a squash merge, run `python -m lupin_mcp.duplicate_check_daily --carry-progress --branch {name} --to-commit <commit>`; it refuses unless that commit's tree equals the last judged commit's tree. To start `{name}` fresh instead, delete last-success.json and baseline.json in the check's folder." )
-    if refusal[ "refusal" ] == STALE_BRANCH: spoken, why = f"The daily duplicate check refused to run: its branch {name} has been idle {refusal[ 'idle_days' ]} days.", f"Pinned branch `{name}` has not moved in {refusal[ 'idle_days' ]} days and `{refusal[ 'newest' ]}` has a newer commit ({refusal[ 'newest_at' ]})."
-    else:                                      spoken, why = f"The daily duplicate check refused to run: its branch {name} no longer exists.", f"Pinned branch `{name}` does not resolve to a commit."
+        return ( f"The duplicate check on {repo} refused to run: {what.replace('`', '')}.",
+                 f"Progress is recorded per branch, and {what}.\n\nTo keep going on the old branch, set `--branch {refusal['previous']}` on the {job} entry in src/conf/job-registry.json. To carry the recorded progress to `{name}` when the content is unchanged, as after a squash merge, run `python -m lupin_mcp.duplicate_check_daily --carry-progress --branch {name} --to-commit <commit>{where}`; it refuses unless that commit's tree equals the last judged commit's tree. To start `{name}` fresh instead, delete last-success.json and baseline.json in the check's folder.\n\n{link}" )
+    if refusal[ "refusal" ] == STALE_BRANCH: spoken, why = f"The daily duplicate check on {repo} refused to run: its branch {name} has been idle {refusal[ 'idle_days' ]} days.", f"Pinned branch `{name}` has not moved in {refusal[ 'idle_days' ]} days and `{refusal[ 'newest' ]}` has a newer commit ({refusal[ 'newest_at' ]})."
+    else:                                      spoken, why = f"The daily duplicate check on {repo} refused to run: its branch {name} no longer exists.", f"Pinned branch `{name}` does not resolve to a commit."
     fix = f"Move the check to the newest branch:\n\n    {command}" if command is not None else "No other local branch exists, so there is nothing to reinstall for; restore the branch or pin another."
-    return spoken, f"{why}\n\n{fix}"
+    return spoken, f"{why}\n\n{fix}\n\n{link}"
 
 
 def baseline_installed( cmd=None ):
@@ -747,7 +758,7 @@ def baseline_installed( cmd=None ):
     return read.returncode == 0 and any( line.rstrip().endswith( CRON_TAG ) and " --baseline" in line for line in read.stdout.splitlines() )
 
 
-def live_notifier( message, abstract, environ=None, query=None, api_key=None, target_of=None, priority="high", kind="alert" ):
+def live_notifier( message, abstract, environ=None, query=None, api_key=None, target_of=None, priority="high", kind="alert", repo=chs.DEFAULT_REPO ):
     """
     Send Rick one notification, a high-priority alert unless told otherwise.
 
@@ -755,13 +766,14 @@ def live_notifier( message, abstract, environ=None, query=None, api_key=None, ta
         - query is a callable ( base, key, path, params ) returning ( status, text ), or None for the live one; api_key and target_of likewise
     Ensures:
         - returns True when the server answered 200
+        - the sender names the repo the run judged, Lupin by default
         - never raises: no key, no recipient or a failed post returns False
     """
     from cosa.utils import hook_link_tick as hlt
     environ = os.environ if environ is None else environ
     try: base, key, target = hlt.notify_route( environ, "LUPIN_API_BASE", lt.DEFAULT_API_BASE, api_key=api_key, target_of=target_of )
     except Exception: return False
-    status, _ = hlt.send_notify( base, key, target, message, abstract, "claude.code@lupin.deepily.ai#duplicate-check-daily", priority=priority, kind=kind, query=query or hlt.post_query )
+    status, _ = hlt.send_notify( base, key, target, message, abstract, f"claude.code@{repo}.deepily.ai#duplicate-check-daily", priority=priority, kind=kind, query=query or hlt.post_query )
     return status == 200
 
 
@@ -773,6 +785,24 @@ def live_urgent( message, abstract, **kwargs ):
 def live_noter( message, abstract, **kwargs ):
     """Ensures: sends the message as a low-priority progress note, with live_notifier's answer."""
     return live_notifier( message, abstract, priority="low", kind="progress", **kwargs )
+
+
+def live_owner_notice( message, abstract, root, repo, priority=None ):
+    """
+    Send another repo's notice to its triage owner, and a failure to Rick too.
+
+    Requires:
+        - root is that repo's checkout; repo is its name; priority is None for the low note, else the priority of Rick's alert
+    Ensures:
+        - the owner gets one direct message, the spoken line then the abstract, from the duplicate check, as the project repo
+        - with a priority, Rick also gets one alert at it, from the repo's sender
+        - returns True when everything asked for was delivered; a failed send to one does not stop the other
+        - never raises: a repo with no readable owner counts as not delivered
+    """
+    rick = priority is None or live_notifier( message, abstract, priority=priority, repo=repo )
+    try: owner = chs.repo_context( root )[ "triage_owner" ]
+    except Exception: return False
+    return lt.notify_owner( owner, f"{message}\n{abstract}", os.environ, project=repo, sender=DM_SENDER ) and rick
 
 
 def settings_of( parts ):
@@ -869,6 +899,8 @@ def run( root, now, trigger, cap, cli_path, parts, branch=BRANCH, parallel=proof
     """
     if trigger not in TRIGGERS: raise ValueError( f"trigger must be one of {TRIGGERS}, got {trigger!r}" )
     started = clock()
+    repo    = parts[ "repo" ] if "repo" in parts else chs.DEFAULT_REPO
+    prefix  = parts[ "key_prefix" ] if "key_prefix" in parts else filing.KEY_PREFIX
     folder  = pathlib.Path( parts[ "data_dir" ] ).joinpath( *FOLDER )
     stem    = f"{now.date().isoformat()}-{now.strftime( '%H%M%S' )}-{trigger}"
     base    = { "date": now.date().isoformat(), "trigger": trigger, "cap": cap, "ceiling": ceiling, "mode": history.MODE_BASELINE if baseline else history.MODE_DAILY, "branch": branch }
@@ -877,13 +909,14 @@ def run( root, now, trigger, cap, cli_path, parts, branch=BRANCH, parallel=proof
     refused = branch_guard( root, branch, now ) or ( continuity_guard( root, branch, marked.get( "branch" ), None ) if marked else continuity_guard( root, branch, last.get( "branch" ), last[ "commit" ] ) if last and not baseline else None )
     if refused is not None:
         again   = baseline or ( "cron_has_baseline" in parts and parts[ "cron_has_baseline" ]() )       # the reinstall replaces every tagged line, so it must name the baseline line
-        command = reinstall_command( root, sys.executable, cap, cli_path, refused[ "newest" ], ceiling, again, repo=fleet_data_root( root ).name ) if refused[ "newest" ] is not None else None
+        job     = parts[ "job" ] if "job" in parts else status_mod.JOB
+        command = reinstall_command( root, sys.executable, cap, cli_path, refused[ "newest" ], ceiling, again, repo=fleet_data_root( root ).name, job=job ) if refused[ "newest" ] is not None else None
         sent    = False
         hook    = "urgent" if refused[ "refusal" ] in CONTINUITY else "notifier"
         before  = ( history.read_lines( folder ) or [ { "failure": None } ] )[ -1 ][ "failure" ]
         repeated = refused[ "refusal" ] in CONTINUITY and before == f"{STAGE_GUARD}: {refused[ 'refusal' ]}"       # the same refusal as the last slot's: Rick was told then
         if hook in parts and not repeated:
-            try: sent = parts[ hook ]( *refusal_message( refused, command ) )
+            try: sent = parts[ hook ]( *refusal_message( refused, command, repo, job, root ) )
             except Exception: sent = False       # a broken notifier must not hide the refusal: the file and the exit code still say it
         doc = { **base, "status": "failed", "stage": STAGE_GUARD, **refused, "reinstall": command, "notified": sent, "repeat": repeated, "judge_calls": 0, "elapsed_seconds": round( clock() - started, 3 ) }
         return record( folder, stem, doc, now )
@@ -949,7 +982,7 @@ def run( root, now, trigger, cap, cli_path, parts, branch=BRANCH, parallel=proof
     except ValueError as e: settled, doc[ "settled_error" ] = set(), str( e )       # a damaged verdicts file must not lose the judged run, so nothing is left out and the record says why
     found = findings_of( groups, fresh[ "defs" ], pool, doc[ "window" ], parts, fresh[ "commit_of" ], settled )
     found = [ { **f, "day": doc[ "date" ], "run_file": f"{stem}.json", **finding_judges( f, out[ "verdicts" ], cfg[ "model_id" ] ) } for f in found ]       # the row names the run's day and the file that lists every finding
-    doc[ "findings" ] = [ filing.for_record( f ) for f in found ]       # kept on every run, filer or not: the weekly page counts them, and duplicate_check_refile files them again after a filing error
+    doc[ "findings" ] = [ filing.for_record( f, prefix ) for f in found ]       # kept on every run, filer or not: the weekly page counts them, and duplicate_check_refile files them again after a filing error
     for hook, key in ( ( "filer", "filing" ), ( "auditor", "audit" ) ):
         if hook not in parts: continue
         try: doc[ key ] = parts[ hook ]( found, folder )
@@ -957,7 +990,7 @@ def run( root, now, trigger, cap, cli_path, parts, branch=BRANCH, parallel=proof
     if baseline: write_json( folder / BASELINE, { "status": BASELINE_OPEN if moved[ "carried" ] else BASELINE_DONE, "end": window[ "end" ], "left_to_judge": len( moved[ "carried" ] ), "at": now.isoformat(), "branch": branch } )
     else:
         write_json( folder / LAST_SUCCESS, { "commit": moved[ "advanced_to" ], "at": now.isoformat(), "branch": branch } )
-        rising = rising_guard( folder, doc, now, rise_limit, parts.get( "notifier" ) )
+        rising = rising_guard( folder, doc, now, rise_limit, parts.get( "notifier" ), repo )
         if rising is not None: doc[ "rising" ] = rising
     doc[ "cap" ] = cap
     return record( folder, stem, doc, now )
@@ -987,20 +1020,22 @@ def announce( parts, folder, docs, now, zero_before ):
         - a run that hit the rate limit, or made twenty calls and judged none, gets an urgent alert; a skipped slot's note says it is backing off and until when
         - a projected zero date that moved later by more than a day gets one urgent alert
         - a run that did something, or left a backlog, gets one low-priority note; a quiet run gets none
+        - every notice names the folder's repo, and every link opens that repo's status page
         - a missing hook sends nothing and a hook that raises is ignored, so a broken notifier never changes a run's outcome
     """
     snap = status_mod.snapshot( folder, now )
     send = lambda hook, spoken, abstract: parts[ hook ]( spoken, abstract ) if hook in parts else None
-    link = f"[Open the status page](/app/duplicate-check)\n\n{snap[ 'backlog' ][ 'total' ]} definitions left; health {snap[ 'health' ]}."
+    repo = snap[ "repo" ]
+    link = f"[Open the status page](/app/duplicate-check?repo={repo})\n\n{snap[ 'backlog' ][ 'total' ]} definitions left; health {snap[ 'health' ]}."
     todo = []
     for doc in docs:
         line = history.line_of( doc, "" )
-        if line[ "failure" ] is not None and "refusal" not in doc: todo.append( ( "urgent", f"The duplicate check {line[ 'mode' ]} run failed: {line[ 'failure' ]}.", link ) )
-        if line[ "rate_limited" ]: todo.append( ( "urgent", f"The duplicate check {line[ 'mode' ]} run hit the rate limit; it is backing off until {datetime.datetime.fromisoformat( line[ 'backoff_until' ] ).strftime( '%H:%M' )}.", link ) )
-        elif ( line[ "judge_calls" ] or 0 ) >= ALL_FAILED_CALLS and not line[ "judged" ]: todo.append( ( "urgent", f"The duplicate check {line[ 'mode' ]} run made {line[ 'judge_calls' ]} calls and judged none.", link ) )
-        note = f"Duplicate check slot skipped: {doc[ 'note' ]}." if line[ "status" ] == SKIPPED else status_mod.note_of( line, snap )
+        if line[ "failure" ] is not None and "refusal" not in doc: todo.append( ( "urgent", f"The duplicate check {line[ 'mode' ]} run on {repo} failed: {line[ 'failure' ]}.", link ) )
+        if line[ "rate_limited" ]: todo.append( ( "urgent", f"The duplicate check {line[ 'mode' ]} run on {repo} hit the rate limit; it is backing off until {datetime.datetime.fromisoformat( line[ 'backoff_until' ] ).strftime( '%H:%M' )}.", link ) )
+        elif ( line[ "judge_calls" ] or 0 ) >= ALL_FAILED_CALLS and not line[ "judged" ]: todo.append( ( "urgent", f"The duplicate check {line[ 'mode' ]} run on {repo} made {line[ 'judge_calls' ]} calls and judged none.", link ) )
+        note = f"Duplicate check on {repo}: slot skipped: {doc[ 'note' ]}." if line[ "status" ] == SKIPPED else status_mod.note_of( line, snap )
         if note is not None: todo.append( ( "noter", note, link ) )
-    if status_mod.slipped( zero_before, snap[ "projected_zero" ] ): todo.append( ( "urgent", f"The duplicate check backlog now reaches zero on {snap[ 'projected_zero' ]}, after {zero_before}.", link ) )
+    if status_mod.slipped( zero_before, snap[ "projected_zero" ] ): todo.append( ( "urgent", f"The duplicate check backlog of {repo} now reaches zero on {snap[ 'projected_zero' ]}, after {zero_before}.", link ) )
     for hook, spoken, abstract in todo:
         try: send( hook, spoken, abstract )
         except Exception: pass       # a broken notifier must not change what the run recorded
@@ -1038,13 +1073,14 @@ def adaptive_run( root, now, trigger, cli_path, parts, branch, parallel, ceiling
     return docs
 
 
-def live_rows_by_mark( settings=None, api_key=None, client=None, max_rows=ROW_SCAN_LIMIT ):
+def live_rows_by_mark( settings=None, api_key=None, client=None, max_rows=ROW_SCAN_LIMIT, project=chs.DEFAULT_REPO, prefix=filing.KEY_PREFIX ):
     """
     Count the rows in the store that carry the job's mark.
 
     Requires:
-        - the mark is a correlation_key starting with the filer's KEY_PREFIX; the creator is "<persona> (duplicate-check-daily)"
+        - the mark is a project and a correlation_key starting with prefix; the creator is "<persona> (duplicate-check-daily)"
     Ensures:
+        - a row of another project is not counted, even when its key starts with prefix
         - returns { found, open }: found counts every row the mark names, held ones included; open those not done, dropped or wont_fix
         - returns None when the store cannot be read in full: any failed read or a board longer than max_rows is no answer, never a short count
     """
@@ -1056,14 +1092,14 @@ def live_rows_by_mark( settings=None, api_key=None, client=None, max_rows=ROW_SC
         board, cut = client.fetch_board( settings, token, max_rows )
         held, offset = [], 0
         while True:
-            ok, status, page = client.query_tasks( settings, token, { "status": "not_approved", "project": filing.PROJECT, "limit": 500, "offset": offset } )
+            ok, status, page = client.query_tasks( settings, token, { "status": "not_approved", "project": project, "limit": 500, "offset": offset } )
             if not ok: return None
             held.extend( page[ "tasks" ] )
             offset += len( page[ "tasks" ] )
             if not page.get( "has_more" ) or not page[ "tasks" ]: break
     except Exception: return None
     if cut: return None
-    mine = { r[ "id" ]: r for r in [ *board, *held ] if ( r[ "correlation_key" ] or "" ).startswith( filing.KEY_PREFIX ) }
+    mine = { r[ "id" ]: r for r in [ *board, *held ] if r[ "project" ] == project and ( r[ "correlation_key" ] or "" ).startswith( prefix ) }
     return { "found": len( mine ), "open": sum( 1 for r in mine.values() if r[ "status" ] not in TERMINAL ) }
 
 
@@ -1077,7 +1113,7 @@ def finish( parts, folder, now ):
     """
     try: rows = parts[ "rows_by_mark" ]() if "rows_by_mark" in parts else None
     except Exception: rows = None
-    try: status_mod.write_job_summary( folder, now, rows )
+    try: status_mod.write_job_summary( folder, now, rows, own_mark=f"prefix:{parts[ 'key_prefix' ] if 'key_prefix' in parts else filing.KEY_PREFIX}" )
     except Exception as exc: print( f"duplicate-check-daily: the job summary was not written: {type( exc ).__name__}: {exc}", file=sys.stderr )
 
 
@@ -1136,44 +1172,71 @@ def install_mode( args, environ, now, out, err, crontab_cmd ):
                            lambda: "\n".join( cron_lines( root, args.python, f"{log_dir}/{LOG_NAME}", args.cap, args.claude_cli_path, carried, args.branch, args.ceiling, args.with_baseline, args.adaptive ) ) )
 
 
-def live_parts( root=None ):
+def live_parts( root=None, row=None ):
     """
     Build the parts a real run uses.
 
     Requires:
         - root is None for the project root, or the checkout the run judges
+        - row is the job registry row of the run, or None for Lupin's names
 
     Ensures:
         - the data root is that checkout's code-health folder, and the auditor reads and writes that checkout's lookup data
         - returns the embedding client, the Claude Code backend, the staged structural source, verify_frozen over the live file, cli_version, the data root and the filer
-        - the filer files the run's one triage row over HTTP; it builds its store client, reads the roster and the configured manager only when it is called
+        - returns the row's repo, job and key_prefix; a Lupin row with no correlation_key keeps the filer's KEY_PREFIX
+        - the filer files the run's one triage row over HTTP; it builds its store client, reads the roster and the repo's settings only when it is called
+        - for a repo other than Lupin the note goes to its triage owner, and each alert to Rick and to that owner
         - the auditor queues known-miss audits in the lookup tool's data folder, reading it only when it is called
         - the notifier sends the branch guard's alert, urgent the failure and slip alerts and noter the note after a run, each only when it is called
         - cron_has_baseline reads the crontab, only when a branch guard refusal needs the reinstall command
         - writes nothing and makes no call
+    Raises:
+        - ValueError for a row of a repo other than Lupin that has no correlation_key, so it cannot file under Lupin's keys
     """
-    base = proof_cli.base_wiring( ".", lambda defs: [], 1, vector_build.EndpointClient(), root=root )
-    return { "client": base[ "client" ], "backend": base[ "backend" ], "data_dir": base[ "data_dir" ], "version_fn": model_transport.cli_version,
-             "verify": lambda: cfg_mod.verify_frozen( base[ "frozen_path" ], base[ "live" ] ),
-             "structural": lambda tree, cfg: proof_cli.structural_source( tree, {}, cfg ), "filer": live_filer, "auditor": live_auditor if root is None else functools.partial( live_auditor, root=root ), "notifier": live_notifier,
-             "urgent": live_urgent, "noter": live_noter, "rows_by_mark": live_rows_by_mark, "cron_has_baseline": baseline_installed }
+    repo   = chs.DEFAULT_REPO if row is None else chs.repo_of( row )
+    prefix = row[ "correlation_key" ] if row is not None and "correlation_key" in row and row[ "correlation_key" ] else None
+    if prefix is None:
+        if repo != chs.DEFAULT_REPO: raise ValueError( f"the job row {row[ 'job' ]!r} names the repo {repo!r} and has no correlation_key" )
+        prefix = filing.KEY_PREFIX
+    base   = proof_cli.base_wiring( ".", lambda defs: [], 1, vector_build.EndpointClient(), root=root )
+    mine   = repo == chs.DEFAULT_REPO and prefix == filing.KEY_PREFIX
+    parts  = { "client": base[ "client" ], "backend": base[ "backend" ], "data_dir": base[ "data_dir" ], "version_fn": model_transport.cli_version,
+               "repo": repo, "job": status_mod.JOB if row is None else row[ "job" ], "key_prefix": prefix,
+               "verify": lambda: cfg_mod.verify_frozen( base[ "frozen_path" ], base[ "live" ] ),
+               "structural": lambda tree, cfg: proof_cli.structural_source( tree, {}, cfg ),
+               "filer": live_filer if root is None and mine else functools.partial( live_filer, root=root, prefix=prefix ),
+               "auditor": live_auditor if root is None else functools.partial( live_auditor, root=root ),
+               "notifier": live_notifier, "urgent": live_urgent, "noter": live_noter,
+               "rows_by_mark": live_rows_by_mark if mine else functools.partial( live_rows_by_mark, project=repo, prefix=prefix ), "cron_has_baseline": baseline_installed }
+    if repo != chs.DEFAULT_REPO:
+        send = functools.partial( live_owner_notice, root=root, repo=repo )
+        parts.update( notifier=functools.partial( send, priority="high" ), urgent=functools.partial( send, priority="urgent" ), noter=send )
+    return parts
 
 
-def live_filer( findings, folder ):
+def live_filer( findings, folder, root=None, prefix=filing.KEY_PREFIX ):
     """
     File the run's one triage row in the live store.
 
     Requires:
-        - the environment holds LUPIN_ROOT, the configuration manager's argument and the project's declared manager roster
+        - the environment holds LUPIN_ROOT, the configuration manager's argument and the checked repo's declared manager roster
+        - root is the checkout that was checked, or None for the project root; prefix is the job row's key prefix
     Ensures:
-        - returns file_findings' answer, made with the HTTP store, the configured triage owner (empty when unset) and the roster
+        - returns file_findings' answer, made with the HTTP store, the repo context's triage owner and roster, and the prefix
+        - the row's project, title prefix and accountable manager are that context's
     Raises:
-        - NoTriageOwner when there are findings and the owner is unset or not on the roster; the findings stay in the run's result file for a refile; run records that as the filer's error
+        - ValueError when no root is given and folder is the check folder of another registered repo, so its findings are never filed as Lupin's
+        - NoTriageOwner when there are findings and the owner is not on the roster; the findings stay in the run's result file for a refile; run records that as the filer's error
+        - CodeHealthSettingError naming the key for a blank triage owner or accountable manager
     """
-    from cosa.rest.voice_persona_helpers import pick_declared_managers_from_env
     from cosa.config.configuration_manager import ConfigurationManager
-    declared = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" ).get( "duplicate check triage owner", default="" ) or ""
-    return filing.file_findings( findings, folder, filing.LiveStore(), declared, pick_declared_managers_from_env( filing.PROJECT ) )
+    config = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
+    if root is None:
+        path = pathlib.Path( folder )
+        if path.name == FOLDER[ 0 ] and len( path.parents ) > 1 and path.parents[ 1 ].name != chs.DEFAULT_REPO and path.parents[ 1 ].name in chs.read_entries( config, "external repos" ):
+            raise ValueError( f"{path} holds the findings of the repo {path.parents[ 1 ].name!r}; file them through that repo's run, with its root and key prefix" )
+    context = chs.repo_context( root or cu.get_project_root(), config )
+    return filing.file_findings( findings, folder, filing.LiveStore(), context[ "triage_owner" ], context[ "manager_roster" ], context=context, prefix=prefix )
 
 
 def is_baseline_finding( finding ):
@@ -1264,6 +1327,7 @@ def main( argv=None, parts=None, now=None, out=print, environ=None, err=None, cr
 
     Requires:
         - argv holds at most one of --cap ( a fixed number of judge calls ) and --ceiling ( the most judge calls an adaptive run may make )
+        - a run's job row is the one LUPIN_JOB_NAME names, or Lupin's duplicate-check row when the name and --root say Lupin
         - with neither, the ceiling is the `duplicate check ceiling` INI key of --root's repo, lupin's without --root, and a blank or missing key refuses the run naming the key
         - config is None for the live ConfigurationManager, or an object with the same get method
         - --adaptive ( with --ceiling ) runs the hourly slot: the day's new definitions, then the baseline with the rest of the chunk, then a note to Rick
@@ -1275,6 +1339,7 @@ def main( argv=None, parts=None, now=None, out=print, environ=None, err=None, cr
         - with --carry-progress prints carry_progress's answer as JSON and returns 0 when the progress moved, else REFUSED_EXIT; it makes no model call
         - prints the result document as JSON (a list of them, daily first, with --adaptive) and returns 0, REFUSED_EXIT (3) when the branch guard refused, or 1 when anything else failed
         - the cron modes never run the check
+        - a run with no job name whose --root is another repo, or a row of another repo with no correlation_key, prints the reason on err, returns 1 and runs nothing; given parts are used as they are
         - after a run the job summary is rewritten beside the ledger, with the count of store rows that carry the job's mark
         - a run takes run_lock first; when another run holds it, prints a skipped document and returns 0 without running anything, so a boot near 10:00 that starts the cron line and the reboot line together runs the check once
     """
@@ -1312,8 +1377,19 @@ def main( argv=None, parts=None, now=None, out=print, environ=None, err=None, cr
         with contextlib.redirect_stdout( sys.stderr ): parts = parts or live_parts( root )
         return carry_mode( root, parts, resolve_branch( root, args.branch ), args.to_commit, now or datetime.datetime.now().astimezone(), args.allow_tree_change, out )
     model_transport.configure( args.claude_cli_path )
+    row = None
+    if parts is None:
+        try:
+            name = ( os.environ if environ is None else environ ).get( job_summary_mod.JOB_NAME_ENV )
+            row  = jr.row_of_run( jr.load_registry( cu.get_project_root() ), status_mod.JOB, name, args.root )
+        except ValueError as error:
+            ( err or ( lambda line: print( line, file=sys.stderr ) ) )( f"duplicate-check-daily: {error}" )
+            return 1
     with contextlib.redirect_stdout( sys.stderr ):
-        parts = parts or live_parts( root )
+        try: parts = parts or live_parts( root, row )
+        except ValueError as error:
+            ( err or ( lambda line: print( line, file=sys.stderr ) ) )( f"duplicate-check-daily: {error}" )
+            return 1
         with run_lock( parts[ "data_dir" ] ) as held:
             if not held:
                 out( json.dumps( { "status": "skipped", "trigger": args.trigger, "note": "another run holds the run lock" }, indent=2, sort_keys=True ) )

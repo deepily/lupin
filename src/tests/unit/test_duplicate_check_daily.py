@@ -316,7 +316,9 @@ def test_git_names_the_command_when_it_fails( tmp_path ):
 
 def test_the_live_parts_are_built_without_a_call():
     parts = dd.live_parts()
-    assert set( parts ) == { "client", "backend", "data_dir", "version_fn", "verify", "structural", "filer", "auditor", "notifier", "urgent", "noter", "rows_by_mark", "cron_has_baseline" } and callable( parts[ "structural" ] )
+    assert set( parts ) == { "client", "backend", "data_dir", "version_fn", "verify", "structural", "filer", "auditor", "notifier", "urgent", "noter", "rows_by_mark", "cron_has_baseline", "repo", "job", "key_prefix" } and callable( parts[ "structural" ] )
+    assert ( parts[ "repo" ], parts[ "job" ], parts[ "key_prefix" ] ) == ( "lupin", "duplicate-check", "epic:dupcheck-" )
+    assert parts[ "filer" ] is dd.live_filer and parts[ "notifier" ] is dd.live_notifier and parts[ "rows_by_mark" ] is dd.live_rows_by_mark
 
 
 def lines_of( **over ):
@@ -494,23 +496,36 @@ def test_a_run_with_no_filer_still_writes_every_finding_with_the_eight_fields_th
         assert f[ "correlation_key" ].startswith( "epic:dupcheck-" ) and "text" not in f
 
 
-def test_the_live_filer_files_with_the_configured_manager_the_roster_and_the_live_store( monkeypatch, tmp_path ):
-    import cosa.config.configuration_manager as cm
-    import cosa.rest.voice_persona_helpers as vh
+def live_filer_calls( monkeypatch ):
+    """Ensures: stands in for the store, context and filing, and returns what was asked."""
     seen = {}
-    class Cfg:
-        def __init__( self, env_var_name ): seen[ "env" ] = env_var_name
-        def get( self, key, default=None ):
-            seen[ "key" ] = key
-            return seen.get( "value" )
-    monkeypatch.setattr( cm, "ConfigurationManager", Cfg )
-    monkeypatch.setattr( vh, "pick_declared_managers_from_env", lambda project: [ "roster-" + project ] )
+    def context( root, config=None ):
+        seen[ "root" ] = root
+        return { "triage_owner": "sam", "manager_roster": [ "Sam" ] }
+    monkeypatch.setattr( dd.chs, "repo_context", context )
     monkeypatch.setattr( dd.filing, "LiveStore", lambda: "store" )
-    monkeypatch.setattr( dd.filing, "file_findings", lambda findings, folder, store, declared, roster: ( findings, folder, store, declared, roster ) )
-    assert dd.live_filer( [ "f" ], tmp_path ) == ( [ "f" ], tmp_path, "store", "", [ "roster-lupin" ] ), "an empty setting is passed on empty, so the filer refuses it rather than guessing"
-    seen[ "value" ] = "real-manager"
-    assert dd.live_filer( [ "f" ], tmp_path )[ 3 ] == "real-manager"
-    assert seen[ "env" ] == "LUPIN_CONFIG_MGR_CLI_ARGS" and seen[ "key" ] == "duplicate check triage owner"
+    monkeypatch.setattr( dd.filing, "file_findings", lambda findings, folder, store, declared, roster, **kw: seen.update( args=( findings, folder, store, declared, roster ), **kw ) or "answer" )
+    return seen
+
+
+def test_the_live_filer_files_with_the_checked_repos_context_and_key_prefix( monkeypatch, tmp_path ):
+    seen = live_filer_calls( monkeypatch )
+    assert dd.live_filer( [ "f" ], tmp_path, root="/checkout", prefix="epic:dupcheck-x-" ) == "answer"
+    assert seen[ "args" ] == ( [ "f" ], tmp_path, "store", "sam", [ "Sam" ] )
+    assert seen[ "root" ] == "/checkout" and seen[ "prefix" ] == "epic:dupcheck-x-" and seen[ "context" ][ "triage_owner" ] == "sam"
+
+
+def test_the_live_filer_with_no_root_reads_the_project_roots_context( monkeypatch, tmp_path ):
+    seen = live_filer_calls( monkeypatch )
+    dd.live_filer( [ "f" ], tmp_path / "lupin" / "code-health" / "duplicate-check-daily" )
+    assert seen[ "root" ] == dd.cu.get_project_root() and seen[ "prefix" ] == "epic:dupcheck-"
+
+
+def test_the_live_filer_with_no_root_refuses_another_registered_repos_folder( monkeypatch, tmp_path ):
+    seen = live_filer_calls( monkeypatch )
+    with pytest.raises( ValueError, match="'lupin-mobile'" ):
+        dd.live_filer( [ "f" ], tmp_path / "lupin-mobile" / "code-health" / "duplicate-check-daily" )
+    assert seen == {}
 
 
 def test_a_filer_that_raises_is_recorded_and_the_run_still_writes_its_file_and_advances_last_success( repo, tmp_path ):
