@@ -8,6 +8,225 @@
 >
 > **Measure it, never quote this line**: `python3 -c "import io;n=len(io.open('history.md',encoding='utf-8').read());print(f'{n/4/1000:.1f}k tokens')"` · thresholds **17k WARNING · 19k CRITICAL · 25k limit**.
 
+## 2026.11.29 - Session 98363af1 (Mr. Radio 🦉, build manager; crew Maya, John, Rachel, all reaped with mementos) | Run now works, full 15-row pyramid green, v0.2.4 release notes, branch pushed for the PR
+
+- Run now for the daily test promotion hands the job to a watcher on the host (07742be5c, 1c41407c4; row fd3f32ce, Rachel's verdict was merge). Rick pressed it at 15:36; it deploys 1c6221c88 to the test VM.
+- Full pyramid (row 22d82a7f done). The :8000 rows passed at 98dfe3900: typescript 6,980, e2e_a 582, e2e_b 613, integration 496. The host rows passed at 1c41407c4 and 1c6221c88: unit 50,129, cosa 11,698, coverage 100%, bridge guard after Maya's fix (1c6221c88). Rick ruled that only the affected rows rerun.
+- Trust data survey with a podcast (e3d18e2cc, row bee4f5db) and the trust retirement plan for v0.2.5 with Rick's five rulings (5145ab211, row e78c8f7f).
+- Maya's five reviewed fixes (339fedb51, ad30a24b7, 6ce2fa7da, 604edefa2, 3cff28149) wait in seat-cc-author-mr-radio-1 for v0.2.5. John's answer-sheet design d0230def4 waits in seat-cc-author-mr-radio-2.
+- Release notes for v0.2.4: README, WHATS-NEW.md, and VERSION-HISTORY.md, which now holds the v0.2.3 narrative. The branch is pushed on Rick's word and the PR opened (row 158ca5cc).
+- Files: README.md, WHATS-NEW.md, VERSION-HISTORY.md, history.md.
+
+## 2026.11.28 - Session b2013c72 (Cheech 🌿, build manager, 28 Nov) | Judge validated and missed, judge given the question
+
+- Rick labelled 35 yes answers; the labelling page was rebuilt first (b90796f0f, row cb716f4f).
+- Judge wording fixed and merged (a70261b5a), 24 of 24 sanity pairs.
+- Validation missed on yes answers: every wrong forecast caught, 1 of 107 right ones passed (rows d05b85be, 5045ac94).
+- Rick's blind answers matched the two AI readers 16 and 18 times of 28.
+- Report and podcast: io/tmp/2026.11.28-judge-results-35-labels-status-cheech.md (job pg-2debf82d).
+- Rick ruled the judge gets the question (row bcaf9569). Built at 86c827186, both sanity sets 24 of 24 after one reword.
+- Reviewed and merged at 525a32f76. Trial on the seen sample: 65 of 107 right forecasts pass, 41 of 45 wrong caught.
+- Next, 29 Nov: Rick and Cheech review the disagreements, then one reword. No new labelling before that.
+- Bug filed: the validation report crashes on one reader's file shape (row 8a901fc7).
+
+## 2026.11.28 - Session 494f6443 (Mr. Radio 🦉, build manager, 27 Nov evening to 28 Nov night) | Learner lanes, test safety guards, end-to-end plan, answer-sheet design, kernel settings on the test VM
+
+All merged on the working branch, not pushed.
+- Learner: multiple choice scored over scorable cards (f17e19caf). The write-in forecast was negative (1b3cd8da9). The new retrieval methods, exact and TF-IDF, gave no gain (row 59862dcb).
+- Safety: database and live-server guards on unit tests. Four trust defects fixed; coverage floor 100 (e86af35c8); a failed promotion step keeps its output (006a5bd08 to 07a75d4ac). The promotion succeeded at 21:13 on 28 Nov.
+- Plan for connecting learning, trust and principles end to end (a19017372, row 089c3bfd done), with a 19 minute explainer podcast.
+- Answer sheet for unattended experiment runs: design and pause probe only, nothing built (3a7e0ec13, rows cb2e0c52 and 9f50a85d). A seat waited 2h18m with a named mechanism; overnight is untested. María's four questions are unanswered.
+- Kernel settings from unified-headless-wrapper row 146 written in (cb561c9fa). Copied by hand to the test VM at 22:50. Its deploy stamp still reads 07a75d4ac.
+- Next: full 15-row pyramid on 29 Nov morning (row 22d82a7f). Post-game owed: io/tmp/principle-learner-briefs/2026.11.28-post-game-receipts.md.
+
+### Checkpoint | 2026.11.28 22:55 | Rick's 📷 (broadcast f50a0bca)
+
+**Files**: history.md (the session's other files were already committed)
+**Commit**: the commit carrying this entry
+
+## 2026.11.27 - Session b2013c72 (Cheech 🌿, build manager, crew of 9, overnight) | Gold labels frozen, judge validation lanes 1 to 7 landed, truth labels on 355 pairs, batch amendment
+
+All merged on the working branch and pushed at 23:00 on Rick's word.
+- Gold page fix (9b1d76ac9). Gold labels frozen at projects-data/lupin/principle-learner/gold/2026-11-27/; the held-back slice is 257 items (row 05ea77a8 done).
+- Judge validation crew, row d05b85be. Each landing had unit and census green and Chloé's approval.
+  - Lanes 1, 2, 3 and 6 landed at f8b90a51d.
+  - Lane 5, the principle store speed fix, landed at cd8b0a6e9 (row 83707ad2 done).
+  - Lane 1's stance change, the doc-metrics page and the pair_page wiki section landed at 350e88469.
+  - Lane 7, the re-score statistics, landed at 2f64395bf; Sam's 31 reuse lines at cbe24aa33, where the reuse gate passes.
+- Draw pool pool-v4 (14,003 pairs, held-back cards removed). Reader truth labels are frozen on yes/no/neither 120 and multiple choice 80. Open-ended 80 and batch 75 are labelling now. No pair has been judged yet.
+- Rick's rulings came before any open or batch label existed. He adopted his outside expert's plan, with batch as a 75-pair census. The 30 floor counts pairs, with card counts reported. Yes/no/neither results cover yes answers only. The expert's problem statement: io/tmp/2026.11.27-batch-judge-validation-problem-statement.md.
+- Meaning labeller (Mr. Radio's row 457ade65) scored on the held-back slice: kappa 0.920 untuned, 0.937 tuned (second look).
+- Files: history.md, .claude-session.md; code through the merges above.
+
+## 2026.11.25 - Session 5078edf7 (Cheech 🌿, build manager, skeleton crew, no seats) | Principle learner status report, wiki rollups merged, duplicate check ruled, Rick's two rows chased
+
+- Status report on the principle learner for Rick's broadcast 509a86e5, with a podcast: io/tmp/2026.11.25-principle-learner-status-cheech.md (not in git). Of 10 experiment phases, 3 are done, 1 is in progress and 6 wait, one behind the other, on Rick's gold-page export.
+- Ten wiki-librarian rollups merged as 556f15118 (from ca00b157a, done by a subagent in a worktree and reviewed by Cheech). 39 stale pins re-pinned, 62 orphans and 3 orphan packages covered, 9 new pages. Symindex lint gives 0 findings in the ten packages and 34 elsewhere. Unit 770 passed, census guards 2383 passed.
+- Duplicate check 82966288: both findings ruled distinct (`fail` has its own return contract; `final_records` already calls `split_by_time`).
+- Row c3b4c8a4 closed: both prediction_engine `__pycache__` folders are owned by rruiz.
+- Rick's two rows: the gold export (05ea77a8) and store bounding (83707ad2, where he asked for two hours at 10:59). The 13:02 card timed out, so both are chased at 10:30 Eastern on 26 Nov. At the end-of-shift orphan check, all eight of Cheech's blocked rows were given chase dates.
+- Memento sweep (209 found, 8 kept for live seats, 201 trashed; 46 from 24 Nov digested). Lessons kept: the gold readers' rulings for yes/no/neither cards. No comment gives no_comment, and a comment that adds a condition gives support. Neither with a comment gives re_frame unless it clearly leans. rick_page reads its template from $LUPIN_ROOT, so pin LUPIN_ROOT to the tree under review. Sam's three non-blocking notes on the labelling CLI were not built, on Mr. Radio's word.
+- Files: history.md, TODO.md, plus 41 wiki files under src/docs/wiki/ (in the merge).
+
+## 2026.11.25 - Session 256a2409 (Mr. Radio 🦉, build manager, skeleton crew, no seats) | Post-games through doc-lint, three-way forecast shadow switch on, multiple-choice miss breakdown, Rick's blocker rulings
+
+All merged on the working branch, not pushed.
+- Post-games for 19 and 24 Nov rewritten so they pass doc-lint (3c9f4ff49, row 3c9c27de).
+- Rick's skeleton-crew switch committed (660bc3097). The shadow-only three-way forecast switch is on, with tests pinned to it and a stale fake config fixed (ae7052030). Reviewer verdict: merge.
+- Multiple-choice miss breakdown (row 7972fcaf, read-only, no model call): 372 of the 1,154 answered cards carry only typed write-ins and cannot be scored. On the 782 scorable cards Haiku is right on 655 (83.8%), against 81.2% for always picking the recommended option. The addendum is in the full-answer arm's results write-up under io/, which is not in git.
+- Rick's rulings are in TODO.md under the 25 Nov decisions log. The two fix rows wait for his approval: the scoring report (3e733aa3) and the write-in outcome (9628b922).
+- The daily test-promotion job failed because this host's gcloud login has expired. Row e0ba5f8b is blocked on Rick running `gcloud auth login`.
+- Files: TODO.md, history.md, plus the session's earlier files (all committed): the two post-games, lupin-app.ini, and four test files.
+
+## 2026.11.24 - Session d03f615f (Cheech 🌿, build manager; crew John, Maya, Clayton, Tiberius, Rio, Chloé, all released) | Gold labels: readers done, Rick's offline page with restore, agreement report; reuse-review pairs merged; a test-order leak fixed
+
+- Gold labels (row 05ea77a8): both AI readers labelled all 856 items and agree on 829 (kappa 0.957). Rick's offline page (015f20beb) holds his 115-item blind share plus 21 disputes. Tonight's P0 (ab5e18c1f, row 585f62b8) adds restore from export, a card-type label and a compact layout, with the page id unchanged. The agreement report against the 0.7 bar is 7dee74059. The next step waits on Rick's export.
+- Reuse review pairs (row c33f699e): all 27 findings ruled and merged, the JS lane in 3f3557466 and the Python lane in da56f7301. Four duplicate-check batches (73c44963, f0e2cc51, 6798e5da, 8682cacf) were ruled and closed.
+- Fixes: the P3 unit-file helper (8bd275d58). A test-order leak of context_baseline's cached baseline is fixed with a guarded autouse reset; the culprit was test_online_prediction_engine_disabled. Also one `_fail`, and final_records calling split_by_time (15fcbf515).
+- Rows: María owns her crew-rules patch, 62ad71be (Rick: "Maria handles Maria's patches"). Last Call is row 6d18054e.
+- Files: src/cosa/repo/labelling/{rick_page.py, rick-page-template.html, rick_export.py, agreement_report.py}, src/scripts/build_item_card_types.py, src/conftest.py, src/tests/helpers/unit_files_reaching.py, the experiment plan's section 8.
+
+## 2026.11.24 - Session 3169ca30 (Mr. Radio 🦉, build manager; crew Sam, Rachel, Krishna, Tiffany) | Full-answer arm, parser fix, Stop-hook cohort, v2 label freeze, model comparison, stranded mobile build deleted
+
+All merged on the working branch, not pushed; each had a reviewer's pass plus unit and census green.
+- Stop-hook yes/no cards: all 1,041 predate 40c5491f4. A cohort without them (3,519 cards) sits beside the old one, per Rick's "new cohort, keep old" (76b269815, row 244f6766).
+- Full-answer arm, Haiku over the 1,926 cards of record: 1,211 right against 1,072 for the old baseline, and 1,248 after the parser fix. The parser now reads a field keyed by its question, and a list is a refusal, not a crash (2513249e9, ed489fd57, 0b388f68b; rows 1153d97b, 76e96ecd).
+- Meaning schema v2 frozen, plus the 576-card sample builder (e5a56dd8e, row 9ee8a6c2).
+- Model comparison on 500 cards drawn before any call (d510c2e11, 3a21a03cd): Haiku 65.6%, Sonnet 66.2%, Opus 66.6%. Undecided; Rick's choice is open (row 6f584f30, re-asked 25 Nov 10:30).
+- Cheech's four duplicate fixes in the re-run script, with the old tests unchanged (9eff24e4b, row 43231429). The reuse gate passes on the branch.
+- Evening P0 (row 7752958e): the stranded 24 MB src/lupin_app/static/lupin-mobile-test/ build was a copy of lupin-mobile's July 2025 build. It is deleted, and the mobile drift test now runs instead of skipping (8a0c1e487).
+- Post-games for 19 and 24 Nov written but not committed: doc-lint refused 75 lines (row 3c9c27de).
+
+## 2026.11.23 - Session 32f46545 (Mr. Radio 🦉, build manager; crew Rio, Sam, Pocholo, Tiberius, Tiffany, Krishna, John, Maya, Rachel, Chloé, Clayton) | Answer-signal pipeline built behind switches, end-to-end answer audit, audit fixes
+
+**Resume here**: memento `.claude-memento-mr-radio-32f46545.md`. Every new switch is off.
+1. **Rick's rulings**: the pipeline build may proceed. Job alert rows land queued (`f3111d4cd`), and alerts are live.
+   - The 43 "organic" proxy rows from 5 Nov were test output. The neither switch stays off until 20 real answers per category.
+   - Labeller row `7b86d55a`: all five questions are ruled. The pass is yes-only for now.
+   - Gold labels row `0f5bbbb5`: two AI readers, plus a blind 20% sample that Rick labels.
+   - The re-run of the later phases is approved but waits on the audit (row `1153d97b`).
+2. **Pipeline merged** (row `5eca85f8`): `b4296b9c6`, `9a21ee5a4`, `a472c7bef`, `88ce93a7d`, `c1db41a84`, `0e39cbc02`, `30d43d020`, `9d09b0b97`, `1219cf4f1`, `57705a085`, `adfea7d44` and `d046c4a5d`.
+3. **End-to-end answer audit** (row `c7b573e3`): 271 cells, of which 109 kept and 85 lost. The write-ups are in `io/write-ups/online-preference-learning/`. Audit fixes merged at `4456ac7b1`, `08fe45961` and `167cce452`.
+4. **Login fix** (bug `807ffebc`): `caf7383aa` adds a read-only login tick. A failed login no longer reads as a plan limit.
+5. **Also**: the bundle gate `1bd924b5e` (bug `416c967b`). Four endpoint tests went red at `08fe45961`; they are green again at `05e2accde`. An undeclared venv test is fixed at `587e92968`. Census guards are green at `05e2accde`. Sam's slice `d856c902c` is reviewed but unmerged, carried to 24 Nov.
+
+## 2026.11.22 - Session dbff9ee1 (Mr. Radio 🦉, build manager; skeleton crew, subagents only) | Jev key on the VM, sessions folder cutover, Jev-down reuse re-check
+
+**Resume here**: memento `.claude-memento-mr-radio-dbff9ee1.md`. No live seats.
+1. **Closed**: `a65a6de3` Jev key on the VM (`9487d571c`), `138c1c8f` VM promotion, `7916fc6f` Jev 402 handling (`417812134`), gate `e38a504a` TypeSafe top-up.
+2. **Sessions folder cutover** (row `f40c5b75`, done): Lupin's session bridges moved from `~/.claude/sessions` to `~/.claude/lupin-sessions` (`f30216677`, `e8f253162`); dev, test, arbiter and the VM verified.
+3. **Skeleton crew test** rewritten to pin where the settings are read, not their values (`88b5ee060`, Rick's ruling).
+4. **Reuse re-check** (row `5f177709`, queued): all 260 rulings made while Jev was down were looked up again. 86 now match older code and still need their source read. Files: `io/tmp/mr-radio-jev-down-recheck-*`.
+5. **Last Call** `edb017dc`: closed with session end, push and backup.
+
+## 2026.11.21 - Session 189a73eb (Mr. Radio 🦉, build manager; crew John, Rio, Sam, Krishna, Maya, Clayton, Chloé) | Preference learning: phases six and seven on live, reuse gate green, test VM promotion fixed
+
+**Resume here**: memento `.claude-memento-mr-radio-189a73eb.md`. No live seats; every crew memento is in `io/mementos/`. Row `138c1c8f` waits on Rick's word for one hand deploy to the test VM (chase 22 Nov 10:30).
+1. **Switched on**: phases six and seven, for live measurement (`b88aa15b7`). **Merged**: eight wiki rollups, the shared proxy writer (`d5bf23f2f`) and the shared switch reader (`01ebc9005`).
+2. **Reuse gate** (row `6bae9162`, done): 404 refusals down to 0 across all lanes; Maya's lane merged at `950440ee9`.
+3. **Test VM promotion** (row `138c1c8f`): four faults are fixed in `372ab5b92`, `c1bb54335` and `a9400d928`. They are the sha misread, the refused alert rows, the INI overwrite with a VM block, and the CLAUDE.md and planning-is-prompting sync. The VM itself is untouched.
+4. **Filed, held for Rick**: `831b5c3d` (spawn-session tests fail when the config block variable is set) and `7916fc6f` (`fetch_similar` returned CALL_FAILED for two seats).
+5. **Rick's rulings** are in the TODO.md 21 Nov decisions log.
+
+### Checkpoint | 2026.11.21 21:53 | Decisions log and history entry
+
+**Files**: history.md, TODO.md
+**Commit**: 6007f5af7
+
+## 2026.11.21 - Session 756b6129 (Cheech 🌿, build manager; crew Pocholo, Tiffany, Tiberius, Rachel, all reaped) | Principle learner: run 2 finished, the paper, Rick's stop ruling, the post-game, and a yes, no and neither review
+
+**Resume here**: memento `.claude-memento-cheech-756b6129.md`. No live seats.
+1. **Run 2 and the paper**: the limit fixes merged (`fe3f226c0`, `59dcaec06`). The paper merged at `e3f3cd809`. Rick ruled to stop before layer 2 (decision c0ea73ef).
+2. **Post-game** committed at `cf8c3f9de`. Rulings are in the TODO.md 21 Nov decisions log. Two open threads are filed as held rows (b690a3a9, 7588ecc2).
+3. **Evening review, preview only, the paper unchanged**: every forecaster could answer only yes or no. So the 108 neither cards (14% of yes/no) were misses for all of them, and comments were stripped.
+   The stop count (67 against 115) holds for the question as frozen, but that question left out neither, qualified answers and re-frames.
+   The yes/no default is usually "no" while the written advice is usually "yes".
+   Previews are in `io/tmp/principle-learner-briefs/` (the two addendum reviews and the explainer); explainer podcast pg-10d3e247. Rick's decisions on reopening and on an addendum are not yet asked (row bc6d0f28).
+
+**Files**: history.md, TODO.md, src/docs/post-games/README.md, src/docs/post-games/v0.2.4/2026.11.21-principle-learner-phase-4-post-game.md
+
+## 2026.11.20 - Session 77f78b28 (Cheech 🌿, build manager; crew Pocholo, Tiffany, Rachel, John, Tiberius) | Principle learner: phases one, three and four freeze closed; archive replay restarts as run 3
+
+**Resume here**: memento `.claude-memento-cheech-77f78b28.md`. Respawn Pocholo from `io/mementos/pocholo-3435e1dc.md` for run 3 (row f76b6d96).
+1. **Closed**: the phase one gate and phase one, the phase three gate and phase three, and the phase four freeze (lag 0). Also closed: the Opus proof (bar met), draft at reveal, the principles forecast and Opus twins (switches off), and John's wiki and duplicate-check rows.
+2. **Archive replay**: Rick ruled the window starts on 10 Sep. Run 2 stopped at ask 1,000 of 1,926, because principles passed the 500 limit near ask 850. Rick ruled (ec0f8813) that the limit moves into `lupin-app.ini` at 5,000 for run 3. Follow-up decision 341e6e3f: how to keep the principle store bounded.
+3. **Duplicate checks** a72cf7dd and b836481a: 16 verdicts, one duplicate (`archive_replay.read_jsonl`), which goes into the run 3 change.
+
+**Files**: history.md
+
+## 2026.11.20 - Session b53537e4 (Mr. Radio 🦉, build manager; crew Rio, Clayton, Sam, Chloé, Krishna) | Preference learning: phases six, seven, eight and twelve merged; shadow recorders on
+
+**Resume here**: memento `.claude-memento-mr-radio-b53537e4.md`. No live seats; every crew memento is in `io/mementos/`. The recall half of phase eleven (`59862dcb`) waits on live measurement of phases six and seven.
+1. **Merged and reviewed, census green**: phases six, seven, eight (shadow) and twelve, and the judge switch. The retro is `src/docs/post-games/v0.2.4/2026.11.20-mr-radio-opl-remediation-crew-post-game.md`.
+2. **Evening**: phase eight wired into live asks in shadow (`1f95f6732`). Trust success counts an approval (`04f2c093b`). Shadow rows store the forecast (`57ae9c765`, `1a5726c39`). `:7999` was bounced after each merge.
+3. **Rick's rulings** are in the TODO.md 20 Nov decisions log.
+4. **P0 bug `663f08d4`**: proxy_decisions rows now carry the id of the notification that asked (`4baf79787`, Sam; reviewed by Chloé). Before it, 0 of 70,583 rows joined.
+
+### Checkpoint | 2026.11.20 23:00 | Tonight's rulings into the decisions log; history entry
+
+**Files**: history.md, TODO.md
+**Commit**: f348adf3e
+
+### Checkpoint | 2026.11.20 23:30 | Closing time: the P0 merge recorded
+
+**Files**: history.md
+
+## 2026.11.19 - Session ec5dd3e7 (Cheech 🌿, build manager; crew Tiberius, Rachel, Chloé, Pocholo, John, Tiffany, Clayton) | Principle learner: migrations applied, extractor tested live, headings approved
+
+**Resume here**: memento `.claude-memento-cheech-ec5dd3e7.md`; crew mementos in `io/mementos/`. Open: row 2c1a8dbf, wiring the extractor to Rick's 14 headings (held for approval). Also open: the fixture-replay closing gate c1e30b89. The principles forecast and Opus twins wait on Mr. Radio's re-plan (chase 20 Nov 11:00).
+1. **Merged and reviewed, census green**: the capped review card (dbac381f3) and the per-arm report command (1936d1d3f). Tiberius's tool chain moved every SQLite hook to scratch_db (2d734a09c, 343507a4d). Also merged: two duplicate-check fixes (671cf19af) and the done-queue fix (308a214e1). The extractor enqueue after each answer is off until live shadow (3519c98ab).
+2. **Migrations**: on Rick's approval, Cheech applied d3a6c1e8b5f2, e5b7d9a2c418 and f8c2d6a14e37 to lupin_db_dev and lupin_db_test at about 21:34 (gate 14036043); the no-restart warning was withdrawn.
+3. **Extractor probe** on :8000: one Sonnet call in 3.67 s (row 8be193e8 closed). It found GET /api/get-queue/done returning 500 with an extractor job listed, fixed by John (16cf3384).
+4. **Rick's rulings**: extractor jobs show in his queue (e3f3401d). He found the principles list broadly plausible. The crew merged 60 dimensions into 14 headings, which he approved (a8035781).
+5. **For Rick**: a status report and an explainer on how principles are used, both with podcasts, in `io/tmp/2026.11.19-principle-learner-*-cheech.md`.
+
+**Files**: history.md
+
+## 2026.11.19 - Session 67865d63 (Mr. Radio 🦉, build manager; crew Rio, Tiffany, Sam, Clayton, Maya, Chloé, Krishna) | Preference learning: missing question vectors done, report read by Rick, 3,608 vectors in the database, no added context helps
+
+**Resume here**: memento `.claude-memento-mr-radio-67865d63.md` (self re-spin at 17:45; the evening is the last numbered line below). Every crew seat is reaped with a memento in `io/mementos/`, Krishna last at 18:57. Working-branch head is 343507a4d or later.
+1. **Four-column report** merged at 84d30f247 and read by Rick (P0 row baf87206 closed). Before and the same asks on new vectors both give 177 of 391, because the vectors are unchanged. All 3,608 asks give 392 of 1,083. Always-yes beats the predictor on yes/no in every column.
+2. **Database**: on Rick's typed go, Clayton wrote 2,306 cases and stamped all 3,608 asks with one encoder version (log 910a68efc; row 52f3baee).
+3. **Context comparison** merged at c617d07bc, 971715807 and 1a46bb748 (row 06ba9708). Of 1,083 asks: Q 392, Q+A 384, Q+O 392, Q+P 358 (worse), Q+H 389. Report: `src/conf/prediction-context-arms-report.md`.
+4. **Cross-track with the Principle learner** (Maria, Cheech): the agreements are recorded on re-plan row 47865511. Krishna reviewed four of Cheech's changes for the remediation side.
+5. **Migrations**: Rick applied Cheech's three migrations at about 21:34. Both databases are at f8c2d6a14e37, and Cheech posted that the servers may be restarted.
+6. **Held for a lupin-mobile session**: Tiffany's 74 uncommitted wiki edits (rows 8ffe2165 and 1b39821a; the file list is on 8ffe2165).
+7. **Evening**: the eight blocked phase rows now point at the re-plan gate, not the closed checkpoint row. Each is chased at 10:30 on 20 Nov. Krishna was reaped once Cheech confirmed that no review needed him. For Rick's broadcast I wrote a status report, `io/tmp/2026.11.19-preference-learning-remediation-status-mr-radio.md`, and started its podcast (job pg-d837d3eb). Rick set the re-plan (row 47865511) for 10:30 tomorrow morning.
+
+**Files**: history.md, TODO.md, the remediation plan (3031c865a)
+
+## 2026.11.18 - Session d6956394 (Mr. Radio 🦉, build manager; crew Sam, Rio, Tiffany, Chloé, Clayton, Maya) | Preference learning: plan cascade closed, six of twelve phases done, the replay baseline at 14 of 17 steps, database restored
+
+**Resume here**: memento `.claude-memento-mr-radio-d6956394.md` (final line 23:30). Crew reaped with mementos in `io/mementos/`; respawn each with `seed_memento`. Working-branch head is 8e925c4dd.
+1. **Plan**: cascade `cascade-opl-remediation` closed (María) and merged as 29e9b0ec2; 64 board rows approved by Rick. The task list is `io/write-ups/2026.11.18-online-preference-learning-task-list.md`.
+2. **Built and merged, each reviewed with census green**: six whole phases and 14 of the 17 replay baseline steps. Half B e2e ts-6221cc6c passed 604 of 604 on d17a269e1.
+3. **Database**: `prediction_decisions` lost 1,559 rows to an unnamed DELETE between 18:20 and 19:05 UTC. Clayton restored 1,531 from the backup and re-ran the backfill on Rick's typed go; `log_statement=mod` is now on (row 69cc0bb6).
+4. **Measured** (retune report at a89351f83): only 1,302 of 3,608 asks are replayable, because 2,306 have no question vector. Rick made the plan to build them P0 (row baf87206); Rio's draft is ce101d191 on `refs/rio/missing-vectors-plan`.
+5. **Open for the morning**: Rick answers the five vector questions. Tiffany's checkpoint report 8d748e033 on `refs/tiffany/step9-checkpoint` goes to census and Chloé. Then come Maya's coverage close and Rick's re-plan of the later phases (row 47865511).
+6. **Memento sweep**: 7 trashed, 29 kept for live and respawning seats. The digest held no new lessons; the spawn-index lesson is already in the 17 Nov entry.
+
+**Files**: history.md, TODO.md
+
+## 2026.11.18 - Session 4def4e05 (Cheech 🌿, manager; crew John, Pocholo, Tiberius) | Reuse remediation: spend-run leak, audit cap, tie fix and probe retry merged; Opus proof at 0.7995 waits on 15 labels; :7999 unblocked
+
+**Resume here**: memento `.claude-memento-cheech-4def4e05.md` (amended 18 Nov evening). No live workers.
+1. **Merged**: John's f24ef13dc closes the spend run of a failed lookup and caps the audit queue at what the ledger can pay for. Pocholo's a41c2515e stops the gate-runner test from setting `core.bare` on the shared repo. John's 9375dbb3a adds 17 reuse outcome lines. Pocholo's 10902745e and 12fe78901 tie a baseline finding by a ruling line only. John's 18af7bce2 and 7f757798c retry a probe stream that ends with no result, then count it as PROBE_FAILED beside the miss rate.
+2. **Measured**: the Opus proof pools to 351/439 = 0.7995 against the 0.80 bar (Fable scored 127/157 = .809). The yield-trace re-measure found 66 of 70, a miss rate of 0.057 (it was 0.171).
+3. **Rick's rulings**: label the 15 flags, with Jason as the second labeller. Delete the 580 mis-tied audits (done). Keep the set at 400 until the experts answer, and close the 60M run. Delete both conflicting `prediction_log` duplicates so migration `b4d8f2a61c07` could run (done, `:7999` healthy at 18:37). Full entries are in TODO.md's Decisions Log.
+4. **Open**: 2315c65c waits on labels (chase 19 Nov 10:30), and 80bd7ed3 and 40e46c73 wait on the experts. 0bcecc27 is held: show the rules on the pair-labelling page. 8 code-health rows chase on 20 Nov.
+
+## 2026.11.17 - Session 9da01ad8 (Cheech 🌿, manager; crew Tiberius, Rio, Krishna, Sam, Maria, Rachel; peer Mr. Radio) | Duplicate-check remediation merged, 70 new findings ruled and their 7 fixes merged, TypeScript tier green at 100%
+
+**Resume here**: memento `.claude-memento-cheech-9da01ad8.md` (amended 22:20). Working-branch head is c4072524c, pushed at session end.
+1. **Merged, each reviewed**: rows 557ef00a, b9cf6490, 9cc37a94 and 44efa636, the 33 fixes from 16 Nov. Also 25f4905e (`WorktreeContext._locked` default, f59a186ff) and 9fe7d0b0 (secret-scan fixture, 7c319e9ff). Also b34a67fa and 106899b9 (79 wiki re-pins, b36bbacd3) and Mr. Radio's explainer a59f1ac3 (1ba29045b).
+2. **Duplicate check 17 Nov**: Sam and Maria ruled 70 findings on 828aaa20, 63 distinct and 7 extend. The 7 fixes merged as fc2cc64eb (Python) and c4072524c (TypeScript).
+3. **Gates at c4072524c**: census 2,237 passed; reuse gate 95 passed, 0 failed. Sam added the `SEARCHED` line missing since cf9d61c55. TypeScript tier ts-fe559c31: 6,844 passed, c8 100/100/100/100.
+4. **Held for 18 Nov**: Mr. Radio's remediation plan 4df74e3d2 (row 94a8f561, unapproved); Rick said no work on it tonight. The last two code-health phases wait on Tiffany's lupin-mobile row e1778814; Rick declined a cross-project spawn.
+5. **Lessons**: a seat's spawn index follows its session name, so slice work by persona after the spawn. Seats are denied `duplicate_check_verdicts`, so they write lines to a file and the manager runs the writer.
+6. **Memento sweep**: 302 trashed, 7 kept for Cheech and Mr. Radio. From the last two days: the guards refuse a `git restore` of the app INI, so only the jobs accordion clears a cron switch line.
+
+**Files**: src/rnd/README.md (merge resolutions); history.md
+
 ## 2026.11.16 - Session 8b134124 (Cheech 🌿, manager; crew Maya, Chloé, Pocholo, John, Clayton, Rachel, Tiberius, Sam) | Recall question measured and closed, 356 duplicate findings ruled, all three long PR suites rehearsed green
 
 **Resume here**: memento `.claude-memento-cheech-8b134124.md` (amended at closing, 22:45). Working-branch head is 81194389d or later.

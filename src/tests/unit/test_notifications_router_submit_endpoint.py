@@ -36,6 +36,14 @@ import pytest
 
 from tests.helpers.notifications_endpoint_harness import (
     a_uuid, assert_no_accidental_500, make_harness_fixture )
+from tests.helpers.fake_database import fake_no_forecast_row
+
+
+@pytest.fixture( autouse=True )
+def forecast_database( monkeypatch ):
+    """An answer reads its forecast row; here there is none, and no database is opened."""
+    yield from fake_no_forecast_row( monkeypatch )
+
 
 harness = make_harness_fixture()
 
@@ -43,6 +51,7 @@ harness = make_harness_fixture()
 _NID    = a_uuid( "submitted-notification" )
 _URL    = "/api/notify/response"
 _SENDER = "claude.code@lupin.deepily.ai#aaaa1111"
+_CARD_SCHEMA = { "questions": [ { "header": "SCHEMA-HEADER", "multi_select": True } ] }
 
 
 @pytest.fixture
@@ -60,15 +69,23 @@ def wired( harness, monkeypatch ):
         "submit_calls"     : [],
         "answered_by_calls": [],
         "delivered_calls"  : [],
-        "submit_result"  : { "recipient_id": "RECIPIENT-VALUE",
-                             "job_id"      : None,
-                             "sender_id"   : _SENDER },
+        "submit_result"  : { "recipient_id"     : "RECIPIENT-VALUE",
+                             "job_id"           : None,
+                             "sender_id"        : _SENDER,
+                             "response_options" : _CARD_SCHEMA },
         "submit_raises"  : None,
+        "ruling_calls"   : [],
+        "ruling_raises"  : None,
+        "enqueue_calls"  : [],
+        "enqueue_raises" : None,
+        "meaning_calls"  : [],
+        "meaning_raises" : None,
+        "meaning_queued" : False,
     }
 
     # `answered_by` joined the worker's signature in row e20e249a (the door now stamps who
     # answered). Recorded apart from `submit_calls` so the id/value assertions stay exact.
-    def _submit( notification_id, response_value, answered_by=None ):
+    def _submit( notification_id, response_value, answered_by=None, input_route=None, dismissed=False ):
         state[ "submit_calls" ].append( ( notification_id, response_value ) )
         state[ "answered_by_calls" ].append( answered_by )
         if state[ "submit_raises" ] is not None:
@@ -80,6 +97,25 @@ def wired( harness, monkeypatch ):
 
     monkeypatch.setattr( notif, "_submit_response_sync",       _submit )
     monkeypatch.setattr( notif, "_mark_answer_delivered_sync", _delivered )
+
+    def _ruling( notification_id ):
+        state[ "ruling_calls" ].append( notification_id )
+        if state[ "ruling_raises" ] is not None: raise state[ "ruling_raises" ]
+        return { "rulings_written": 1, "existing": 0, "rejected": [] }
+    monkeypatch.setattr( notif, "_record_review_ruling_sync", _ruling )
+
+    def _enqueue( notification_id, submit_result ):
+        state[ "enqueue_calls" ].append( ( notification_id, submit_result ) )
+        if state[ "enqueue_raises" ] is not None: raise state[ "enqueue_raises" ]
+        return { "queued": True, "reason": "queued", "job_id": "pe-test" }
+    monkeypatch.setattr( notif, "_enqueue_extractor_sync", _enqueue )
+    import cosa.agents.answer_meaning.on_store as on_store
+
+    def _meaning( notification_id, session_scope ):
+        state[ "meaning_calls" ].append( notification_id )
+        if state[ "meaning_raises" ] is not None: raise state[ "meaning_raises" ]
+        return { "queued": state[ "meaning_queued" ] }
+    monkeypatch.setattr( on_store, "record_after_answer", _meaning )
     monkeypatch.setattr( notif, "get_formatted_time_display",  lambda: "TIME-DISPLAY-VALUE" )
     monkeypatch.setattr( notif, "get_formatted_date_display",  lambda: "DATE-DISPLAY-VALUE" )
     monkeypatch.setattr( notif, "pending_responses", {} )
@@ -153,41 +189,22 @@ class TestTheHappyPath:
         assert wired[ "submit_calls" ][ 0 ][ 1 ] is False
 
 
-class TestTheSanitiser:
+class TestTheAnswerIsStoredAsTyped:
+    """The door keeps what was typed; every render path escapes it on display."""
 
-    def test_html_tags_are_stripped_from_a_string_answer( self, harness, wired ):
-        harness.client.post( _URL, json={ "notification_id": _NID,
-                                          "response_value" : "<b>bold</b> answer" } )
-        assert wired[ "submit_calls" ][ 0 ][ 1 ] == "bold answer"
+    @pytest.mark.parametrize( "typed", [ "<b>bold</b> answer", "<script>steal()</script>ok", "use <T> generics", "a<b and c>d" ] )
+    def test_text_inside_angle_brackets_is_persisted_unchanged( self, harness, wired, typed ):
+        harness.client.post( _URL, json={ "notification_id": _NID, "response_value": typed } )
+        assert wired[ "submit_calls" ][ 0 ][ 1 ] == typed
 
-    def test_a_script_tag_is_stripped_before_it_is_PERSISTED( self, harness, wired ):
-        """
-        🔴 THE ASSERTION IS AT THE PERSISTENCE BOUNDARY, NOT ON THE RESPONSE. A handler
-        that sanitised only what it echoed back would look correct from outside and
-        would still store the script for every later reader of the conversation.
-        """
-        harness.client.post( _URL, json={ "notification_id": _NID,
-                                          "response_value" : "<script>steal()</script>ok" } )
-        persisted = wired[ "submit_calls" ][ 0 ][ 1 ]
-        assert "<" not in persisted and "script" not in persisted
-        assert persisted == "steal()ok"
+    def test_the_response_echoes_what_was_typed( self, harness, wired ):
+        body = harness.client.post( _URL, json={ "notification_id": _NID, "response_value": "<i>x</i>" } ).json()
+        assert body[ "response_value" ] == "<i>x</i>"
 
-    def test_the_sanitised_value_is_what_the_response_echoes( self, harness, wired ):
-        body = harness.client.post( _URL, json={ "notification_id": _NID,
-                                                 "response_value" : "<i>x</i>" } ).json()
-        assert body[ "response_value" ] == "x"
-
-    def test_an_answer_that_is_ONLY_tags_becomes_empty_and_is_a_400( self, harness, wired ):
-        """
-        The two guards are ordered: sanitise, then check empty. An answer that arrives
-        non-empty and is emptied BY the stripping must still be refused — checking
-        emptiness first would let a bare `<b></b>` through as a real answer.
-        """
-        r = harness.client.post( _URL, json={ "notification_id": _NID,
-                                              "response_value" : "<b></b>" } )
-        assert r.status_code == 400
-        assert "empty" in r.json()[ "detail" ].lower()
-        assert wired[ "submit_calls" ] == []
+    def test_an_answer_that_is_only_tags_is_a_real_answer( self, harness, wired ):
+        r = harness.client.post( _URL, json={ "notification_id": _NID, "response_value": "<b></b>" } )
+        assert r.status_code == 200
+        assert wired[ "submit_calls" ][ 0 ][ 1 ] == "<b></b>"
 
     def test_a_whitespace_only_answer_is_a_400( self, harness, wired ):
         r = harness.client.post( _URL, json={ "notification_id": _NID,
@@ -295,11 +312,13 @@ class TestThePredictionHookIsNonFatal:
     class _Prediction:
         response_type = "RESPONSE-TYPE-VALUE"
 
-    def test_an_outcome_is_recorded_when_a_prediction_was_pending( self, harness, wired, monkeypatch ):
+    def test_an_outcome_is_recorded_from_memory_when_the_ledger_has_no_row( self, harness, wired, monkeypatch ):
         import cosa.agents.prediction_engine as pe
         seen = []
 
         class _Engine:
+            def record_outcome_from_ledger( self, *a ):
+                return False
             def record_outcome( self, **kwargs ):
                 seen.append( kwargs )
 
@@ -310,24 +329,85 @@ class TestThePredictionHookIsNonFatal:
         assert len( seen ) == 1
         assert seen[ 0 ][ "actual_value" ]  == "ANSWER-VALUE"
         assert seen[ 0 ][ "response_type" ] == "RESPONSE-TYPE-VALUE"
+        assert seen[ 0 ][ "response_options" ] == _CARD_SCHEMA
 
-    def test_no_pending_prediction_means_no_engine_call( self, harness, wired, monkeypatch ):
+    def test_the_answer_source_label_reaches_the_engine_on_both_routes( self, harness, wired, monkeypatch ):
+        """The door labels a posted answer with the promotion gate's own test."""
         import cosa.agents.prediction_engine as pe
+        seen = []
 
-        def _never():
-            raise AssertionError( "the prediction engine was reached with nothing pending" )
+        class _Engine:
+            def record_outcome_from_ledger( self, *a ):
+                seen.append( ( "ledger", a[ -1 ] ) )
+                return len( seen ) > 1
+            def record_outcome( self, **kwargs ):
+                seen.append( ( "memory", kwargs[ "answer_source" ] ) )
 
-        monkeypatch.setattr( pe, "get_prediction_engine", _never )
+        monkeypatch.setattr( pe, "get_prediction_engine", lambda: _Engine() )
+        _add_waiter( wired, prediction_result=self._Prediction() )
+        headers = { "X-API-Key": "KEY-VALUE" }
+        harness.client.post( _URL, headers=headers, json={ "notification_id": _NID, "response_value": "ANSWER-VALUE" } )
+        _add_waiter( wired, prediction_result=self._Prediction() )
+        harness.client.post( _URL, headers=headers, json={ "notification_id": _NID, "response_value": "ANSWER-VALUE" } )
+        assert seen == [ ( "ledger", "not_operator" ), ( "memory", "not_operator" ), ( "ledger", "not_operator" ) ]
+
+    def test_the_stored_forecast_row_is_used_first_and_memory_is_not_read( self, harness, wired, monkeypatch ):
+        import cosa.agents.prediction_engine as pe
+        ledger_calls, memory_calls = [], []
+
+        class _Engine:
+            def record_outcome_from_ledger( self, *a ):
+                ledger_calls.append( a )
+                return True
+            def record_outcome( self, **kwargs ):
+                memory_calls.append( kwargs )
+
+        monkeypatch.setattr( pe, "get_prediction_engine", lambda: _Engine() )
+        _add_waiter( wired, prediction_result=self._Prediction() )
+        harness.client.post( _URL, json={ "notification_id": _NID, "response_value": "ANSWER-VALUE" } )
+        assert ledger_calls == [ ( _NID, "ANSWER-VALUE", ledger_calls[ 0 ][ 2 ], _CARD_SCHEMA, ledger_calls[ 0 ][ 4 ] ) ]
+        assert memory_calls == []
+
+    def test_a_restart_that_emptied_memory_still_reaches_the_ledger( self, harness, wired, monkeypatch ):
+        """No waiter and no in-memory result: the state a restart leaves. The ledger is still asked."""
+        import cosa.agents.prediction_engine as pe
+        ledger_calls, memory_calls = [], []
+
+        class _Engine:
+            def record_outcome_from_ledger( self, *a ):
+                ledger_calls.append( a )
+                return True
+            def record_outcome( self, **kwargs ):
+                memory_calls.append( kwargs )
+
+        monkeypatch.setattr( pe, "get_prediction_engine", lambda: _Engine() )
+        r = harness.client.post( _URL, json={ "notification_id": _NID, "response_value": "ANSWER-VALUE" } )
+        assert r.status_code == 200
+        assert len( ledger_calls ) == 1 and memory_calls == []
+        assert ledger_calls[ 0 ][ 3 ] == _CARD_SCHEMA
+
+    def test_no_row_and_nothing_in_memory_means_no_record_outcome_call( self, harness, wired, monkeypatch ):
+        import cosa.agents.prediction_engine as pe
+        memory_calls = []
+
+        class _Engine:
+            def record_outcome_from_ledger( self, *a ):
+                return False
+            def record_outcome( self, **kwargs ):
+                memory_calls.append( kwargs )
+
+        monkeypatch.setattr( pe, "get_prediction_engine", lambda: _Engine() )
         _add_waiter( wired )   # a waiter, but no prediction_result on it
         r = harness.client.post( _URL, json={ "notification_id": _NID,
                                               "response_value" : "ANSWER-VALUE" } )
         assert r.status_code == 200
+        assert memory_calls == []
 
     def test_an_exploding_prediction_engine_does_not_lose_the_answer( self, harness, wired, monkeypatch ):
         import cosa.agents.prediction_engine as pe
 
         class _Boom:
-            def record_outcome( self, **_kw ):
+            def record_outcome_from_ledger( self, *_a ):
                 raise RuntimeError( "embedding service down" )
 
         monkeypatch.setattr( pe, "get_prediction_engine", lambda: _Boom() )
@@ -338,6 +418,53 @@ class TestThePredictionHookIsNonFatal:
         assert entry[ "event" ].is_set(), "the waiter was never woken after a hook failure"
         assert entry[ "response_data" ] == "ANSWER-VALUE"
         assert wired[ "submit_calls" ] == [ ( _NID, "ANSWER-VALUE" ) ]
+
+
+class TestAnAnswerToAReviewCardRecordsNoOutcome:
+
+    def test_a_marked_ask_never_reaches_the_prediction_engine( self, harness, wired, monkeypatch ):
+        import cosa.agents.prediction_engine as pe
+        calls = []
+
+        class _Engine:
+            def record_outcome_from_ledger( self, *a ): calls.append( "ledger" ); return True
+            def record_outcome( self, **kw ): calls.append( "memory" )
+
+        monkeypatch.setattr( pe, "get_prediction_engine", lambda: _Engine() )
+        wired[ "submit_result" ] = { **wired[ "submit_result" ], "response_options": { "review_card": True } }
+        _add_waiter( wired, prediction_result=TestThePredictionHookIsNonFatal._Prediction() )
+        r = harness.client.post( _URL, json={ "notification_id": _NID, "response_value": "ANSWER-VALUE" } )
+        assert r.status_code == 200
+        assert calls == [], "a review card has no forecast row and no case to record"
+        assert wired[ "submit_calls" ] == [ ( _NID, "ANSWER-VALUE" ) ], "the answer itself is still stored"
+
+    def test_a_marked_answer_is_turned_into_ruling_rows_and_an_unmarked_one_is_not( self, harness, wired ):
+        wired[ "submit_result" ] = { **wired[ "submit_result" ], "response_options": { "review_card": True } }
+        harness.client.post( _URL, json={ "notification_id": _NID, "response_value": "ANSWER-VALUE" } )
+        assert wired[ "ruling_calls" ] == [ _NID ]
+        wired[ "ruling_calls" ].clear()
+        wired[ "submit_result" ] = { **wired[ "submit_result" ], "response_options": None }
+        harness.client.post( _URL, json={ "notification_id": _NID, "response_value": "ANSWER-VALUE" } )
+        assert wired[ "ruling_calls" ] == []
+
+    def test_a_failed_ruling_write_never_loses_the_answer_or_wakes_the_waiter_late( self, harness, wired ):
+        wired[ "submit_result" ] = { **wired[ "submit_result" ], "response_options": { "review_card": True } }
+        wired[ "ruling_raises" ]  = RuntimeError( "database down" )
+        entry = _add_waiter( wired )
+        r = harness.client.post( _URL, json={ "notification_id": _NID, "response_value": "ANSWER-VALUE" } )
+        assert r.status_code == 200 and entry[ "event" ].is_set() and entry[ "response_data" ] == "ANSWER-VALUE"
+        assert wired[ "submit_calls" ] == [ ( _NID, "ANSWER-VALUE" ) ]
+
+    def test_an_unmarked_ask_still_reaches_the_ledger( self, harness, wired, monkeypatch ):
+        import cosa.agents.prediction_engine as pe
+        calls = []
+
+        class _Engine:
+            def record_outcome_from_ledger( self, *a ): calls.append( "ledger" ); return True
+
+        monkeypatch.setattr( pe, "get_prediction_engine", lambda: _Engine() )
+        harness.client.post( _URL, json={ "notification_id": _NID, "response_value": "ANSWER-VALUE" } )
+        assert calls == [ "ledger" ]
 
 
 class TestTheRefusals:
@@ -375,3 +502,62 @@ class TestTheRefusals:
         wired[ "submit_raises" ] = RuntimeError( "connection reset" )
         r = harness.client.post( _URL, json={ "notification_id": _NID, "response_value": "X" } )
         assert r.status_code == 500
+
+
+class TestTheDoorQueuesTheExtractorOncePerAnswer:
+
+    def test_one_answer_calls_the_enqueue_once_with_the_stored_submit_result( self, harness, wired ):
+        r = harness.client.post( _URL, json={ "notification_id": _NID, "response_value": "ANSWER-VALUE" } )
+        assert r.status_code == 200
+        assert wired[ "enqueue_calls" ] == [ ( _NID, wired[ "submit_result" ] ) ]
+
+    def test_a_failed_enqueue_never_loses_the_answer_or_wakes_the_waiter_late( self, harness, wired ):
+        wired[ "enqueue_raises" ] = RuntimeError( "queue down" )
+        entry = _add_waiter( wired )
+        r = harness.client.post( _URL, json={ "notification_id": _NID, "response_value": "ANSWER-VALUE" } )
+        assert r.status_code == 200
+        assert entry[ "event" ].is_set()
+        assert wired[ "submit_calls" ] == [ ( _NID, "ANSWER-VALUE" ) ]
+
+
+class TestTheContextForecastSettlesAtAnswerTime:
+
+    def test_the_answered_card_is_settled_with_the_apps_sessions( self, harness, wired, monkeypatch, capsys ):
+        import cosa.agents.prediction_engine.context_hint as ch
+        import cosa.rest.routers.notifications as notif
+        seen = []
+        monkeypatch.setattr( ch, "settle_unfinished", lambda factory, nid: seen.append( ( factory, nid ) ) or True )
+        r = harness.client.post( _URL, json={ "notification_id": _NID, "response_value": "ANSWER-VALUE" } )
+        assert r.status_code == 200 and seen == [ ( notif.get_db, _NID ) ]
+        assert "stored a terminal forecast row" in capsys.readouterr().out
+
+    def test_a_card_that_needed_no_settle_prints_nothing( self, harness, wired, monkeypatch, capsys ):
+        import cosa.agents.prediction_engine.context_hint as ch
+        monkeypatch.setattr( ch, "settle_unfinished", lambda factory, nid: False )
+        harness.client.post( _URL, json={ "notification_id": _NID, "response_value": "ANSWER-VALUE" } )
+        assert "stored a terminal forecast row" not in capsys.readouterr().out
+
+    def test_a_settle_failure_does_not_lose_the_answer( self, harness, wired, monkeypatch ):
+        import cosa.agents.prediction_engine.context_hint as ch
+        def boom( factory, nid ): raise RuntimeError( "database down" )
+        monkeypatch.setattr( ch, "settle_unfinished", boom )
+        r = harness.client.post( _URL, json={ "notification_id": _NID, "response_value": "ANSWER-VALUE" } )
+        assert r.status_code == 200 and wired[ "submit_calls" ] == [ ( _NID, "ANSWER-VALUE" ) ]
+
+
+class TestTheMeaningLabellerHook:
+
+    def test_every_answer_is_offered_to_the_labeller_and_a_disabled_one_is_silent( self, harness, wired, capsys ):
+        assert harness.client.post( _URL, json={ "notification_id": _NID, "response_value": "yes" } ).status_code == 200
+        assert wired[ "meaning_calls" ] == [ _NID ]
+        assert "[MEANING]" not in capsys.readouterr().out
+
+    def test_a_queued_labelling_is_named( self, harness, wired, capsys ):
+        wired[ "meaning_queued" ] = True
+        harness.client.post( _URL, json={ "notification_id": _NID, "response_value": "yes" } )
+        assert f"[MEANING] {_NID}: queued" in capsys.readouterr().out
+
+    def test_a_labeller_error_does_not_lose_the_answer( self, harness, wired, capsys ):
+        wired[ "meaning_raises" ] = RuntimeError( "boom" )
+        assert harness.client.post( _URL, json={ "notification_id": _NID, "response_value": "yes" } ).status_code == 200
+        assert "non-fatal): boom" in capsys.readouterr().out

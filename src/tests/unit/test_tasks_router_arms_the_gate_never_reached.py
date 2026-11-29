@@ -108,6 +108,7 @@ def settings( tmp_path, monkeypatch ):
 def ratio( monkeypatch ):
     """The ratio gate's three dials, stubbed at 1.0 over 24 h. Enforcement is set per arm."""
     monkeypatch.setattr( tasks.frs, "get_allow_below", lambda: 1.0 )
+    monkeypatch.setattr( tasks.frs, "get_free_creates", lambda: 0 )     # judge on the ratio alone
     monkeypatch.setattr( tasks.frs, "get_window_hours", lambda: 24 )
     monkeypatch.setattr( tasks.frs, "get_enforcement_active", lambda: True )
 
@@ -240,6 +241,26 @@ def test_a_mirror_lane_row_is_created_without_the_ratio_reading( settings, repo,
     assert r.status_code == 201, r.text
     assert repo.create_item.called
     assert _reading_line( capsys.readouterr().out ) is None, "harness traffic must not drown the permit signal"
+
+
+def test_the_create_door_admits_an_over_ratio_row_under_the_default_allowance( settings, repo, ratio, manager_bridge, monkeypatch, capsys ):
+    """The router hands the gate the live allowance, and its permit line names it."""
+    monkeypatch.setattr( tasks.frs, "get_free_creates", lambda: frs.FALLBACK_FREE_CREATES )
+    r = _create( _client( BYSTANDER_MAIL ) )
+    assert r.status_code == 201, r.text
+    assert repo.create_item.called
+
+
+def test_the_permit_line_names_the_allowance_the_create_was_judged_with( settings, repo, ratio, manager_bridge, monkeypatch, capsys ):
+    """Enforcement is off here, so only the log line can show what the permit call was given."""
+    monkeypatch.setattr( tasks.frs, "get_free_creates", lambda: frs.FALLBACK_FREE_CREATES )
+    monkeypatch.setattr( tasks.frs, "get_enforcement_active", lambda: False )
+    r = _create( _client( BYSTANDER_MAIL ) )
+    assert r.status_code == 201, r.text
+    out = capsys.readouterr().out
+    lines = [ line for line in out.splitlines() if line.startswith( "[task INFO] ratio gate allow:" ) ]
+    assert len( lines ) == 1, out
+    assert lines[ 0 ].endswith( " free_creates=60" ), lines[ 0 ]
 
 
 def _reading_line( out ):

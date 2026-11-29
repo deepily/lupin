@@ -7,6 +7,7 @@ and the MCP server. Handles TTS message formatting, API format conversion,
 and qualifier extraction/formatting for yes/no responses.
 """
 
+import json
 import re
 
 
@@ -209,35 +210,172 @@ def convert_open_ended_batch_for_api( questions: list ) -> dict:
     return { "questions": converted }
 
 
+STANCE_PATTERN = re.compile( r'^(yes|no|neither)\s*(?:\[comment:\s*(?:(.*)\]|([^\]]*)))?$', re.IGNORECASE | re.DOTALL )
+
+
 def extract_qualifier_comment( response_value ):
     """
-    Extract qualifier comment from a yes/no/neither response value.
+    Extract the stance and the qualifier comment from a yes/no/neither response value.
+
+    This is the one parser every stance reader goes through. A string it does not
+    recognise has no stance: it is never read as the stance its first letters spell.
 
     Requires:
         - response_value is a string or None
 
     Ensures:
         - Returns ( answer, qualifier ) tuple
-        - answer is "yes", "no", or "neither" (lowercase), or None if empty
-        - qualifier is the comment text or None
+        - answer is "yes", "no" or "neither" (lowercase), or None when the value is empty
+          or not one of the recognised shapes
+        - qualifier is the comment text, or None when there is no comment or it is blank
+        - A comment may span lines, and an unterminated comment ("yes [comment: text")
+          still gives its stance and the text after the marker
+        - Text after a closing bracket, trailing punctuation and "yes, but later" are
+          not recognised, so they give ( None, None )
 
     Examples:
         "yes [comment: fix the tests]"         -> ( "yes", "fix the tests" )
         "no [comment: not ready]"              -> ( "no", "not ready" )
         "neither [comment: re-frame please]"   -> ( "neither", "re-frame please" )
+        "yes [comment: a\\nb]"                  -> ( "yes", "a\\nb" )
+        "yes [comment: unterminated"           -> ( "yes", "unterminated" )
         "yes"                                  -> ( "yes", None )
-        "no"                                   -> ( "no", None )
-        "neither"                              -> ( "neither", None )
+        "Maybe later"                          -> ( None, None )
     """
     if not response_value:
         return ( None, None )
 
-    match = re.match( r'^(yes|no|neither)\s*(?:\[comment:\s*(.+)\])?$', response_value.strip(), re.IGNORECASE )
-    if match:
-        return ( match.group( 1 ).lower(), match.group( 2 ) )
+    match = STANCE_PATTERN.match( response_value.strip() )
+    if match is None:
+        return ( None, None )
 
-    # Fallback: treat the whole string as the answer
-    return ( response_value.strip().lower(), None )
+    qualifier = ( match.group( 2 ) or match.group( 3 ) or "" ).strip()
+    return ( match.group( 1 ).lower(), qualifier if qualifier else None )
+
+
+def _decode_json_text( value ):
+    """
+    Decode a string as JSON, passing any other value through.
+
+    Requires:
+        - value is any value
+
+    Ensures:
+        - Returns the decoded JSON for a non-blank string that is JSON
+        - Returns None for a blank string or text that is not JSON
+        - Returns any non-string value unchanged
+    """
+    if not isinstance( value, str ):
+        return value
+    try:
+        return json.loads( value ) if value.strip() else None
+    except json.JSONDecodeError:
+        return None
+
+
+INPUT_ROUTES = ( "click", "typed", "comment", "voice" )
+
+DISMISSED_SOURCE = "dismissed"   # the stored source of a card closed with the ✕: no answer and no default
+
+
+def is_dismissed( stored_response_value ):
+    """
+    Say whether a stored response_value records a dismissal rather than an answer.
+
+    Requires:
+        - stored_response_value is any stored value, or None
+
+    Ensures:
+        - returns True only for a dict whose "source" is DISMISSED_SOURCE
+    """
+    return isinstance( stored_response_value, dict ) and stored_response_value.get( "source" ) == DISMISSED_SOURCE
+
+
+def normalize_input_route( raw ):
+    """
+    Check the route a card reports for how an answer was given.
+
+    Requires:
+        - raw is any value taken from a request body
+
+    Ensures:
+        - returns a route string when raw is one of INPUT_ROUTES
+        - returns { header: route } when raw is a non-empty dict whose every key is a string and every value is a route
+        - returns None for anything else, so a malformed route is dropped and never stored
+
+    Raises:
+        - nothing
+    """
+    if isinstance( raw, str ): return raw if raw in INPUT_ROUTES else None
+    if isinstance( raw, dict ) and raw and all( isinstance( k, str ) and v in INPUT_ROUTES for k, v in raw.items() ): return dict( raw )
+    return None
+
+
+def parse_field_selections( response_value ):
+    """
+    Read a multiple-choice or batch answer as one record per field.
+
+    Each field is a question header. A single pick, a write-in and free text arrive as a
+    string. A multi-select arrives as a list, and an empty list is a legal answer.
+
+    Requires:
+        - response_value is a JSON string, a dict or None
+
+    Ensures:
+        - Returns None when the value is not an answers map: empty, not JSON, a JSON value
+          that is not an object, an object without "answers", or an answers value that is
+          not an object. An empty answers map returns {}.
+        - An object with no "answers" and a string "value" is read once more as the JSON
+          that string holds, the form the router stores under "value"
+        - Otherwise returns { header: { "mode", "selected", "text" } } in the order given
+        - mode is "multi" for a list and "single" for a string; any other JSON value is
+          kept as its text under "single"
+        - selected is the list of picks, stripped. A single pick or write-in is a
+          one-item list, and a blank string is an empty list.
+        - text is the string as submitted, or None for a list
+        - A string that is a recognised yes, no or neither stance also carries "stance"
+          and "qualifier" from extract_qualifier_comment; any other string has neither key
+
+    Raises:
+        - nothing
+
+    Examples:
+        '{"answers": {"DB": "PostgreSQL"}}'      -> { "DB": { "mode": "single", "selected": [ "PostgreSQL" ], "text": "PostgreSQL" } }
+        '{"answers": {"Tags": []}}'              -> { "Tags": { "mode": "multi", "selected": [], "text": None } }
+    """
+    response_value = _decode_json_text( response_value )
+    if isinstance( response_value, dict ) and "answers" not in response_value and isinstance( response_value.get( "value" ), str ):
+        response_value = _decode_json_text( response_value[ "value" ] )
+    if not isinstance( response_value, dict ):
+        return None
+
+    answers = response_value.get( "answers" )
+    if not isinstance( answers, dict ):
+        return None
+
+    fields = {}
+    for header, value in answers.items():
+        if isinstance( value, list ):
+            fields[ header ] = {
+                "mode"     : "multi",
+                "selected" : [ v.strip() if isinstance( v, str ) else v for v in value ],
+                "text"     : None
+            }
+            continue
+
+        text   = value if isinstance( value, str ) else str( value )
+        record = {
+            "mode"     : "single",
+            "selected" : [ text.strip() ] if text.strip() else [],
+            "text"     : text
+        }
+        stance, qualifier = extract_qualifier_comment( text )
+        if stance is not None:
+            record[ "stance" ]    = stance
+            record[ "qualifier" ] = qualifier
+        fields[ header ] = record
+
+    return fields
 
 
 def format_qualified_response( answer, qualifier ):
@@ -268,6 +406,23 @@ def format_qualified_response( answer, qualifier ):
         "You MUST act on this comment. It is a direct instruction or question from the user. "
         "Do NOT ignore it. If it is a question, answer it. If it is an instruction, carry it out."
     )
+
+
+def sender_session_suffix( sender_id ):
+    """
+    Name the session part of a sender id.
+
+    Example: 'claude.code@lupin.deepily.ai#<hash>' gives '<hash>'.
+
+    Requires:
+        - sender_id is a string or None
+
+    Ensures:
+        - returns the stripped text after the first '#'
+        - returns None when the id is empty, has no '#', or has nothing after it
+    """
+    if not sender_id or "#" not in sender_id: return None
+    return sender_id.split( "#", 1 )[ 1 ].strip() or None
 
 
 def quick_smoke_test():

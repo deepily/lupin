@@ -25,6 +25,7 @@ from unittest.mock import AsyncMock, MagicMock, patch, call
 import pytest
 
 from cosa.agents.swe_team.config import SweTeamConfig
+from cosa.agents.utils.agent_notification_dispatcher import ConfirmationAnswer
 from cosa.agents.swe_team.safety_limits import SafetyGuard
 from cosa.agents.swe_team.state import (
     OrchestratorState,
@@ -35,7 +36,34 @@ from cosa.agents.swe_team.state import (
 )
 from cosa.agents.swe_team.state_files import ProgressLog
 from cosa.agents.swe_team.orchestrator import SweTeamOrchestrator, MAX_VERIFICATION_ITERATIONS
+from tests.helpers.fake_database import fake_trust_store
 
+
+@pytest.fixture( autouse=True )
+def database( monkeypatch, request ):
+    """Ensures: no test here opens a database, and the writes the code makes are recorded."""
+    for store in fake_trust_store( monkeypatch ):
+        store.fake( "cosa.rest.db.repositories.proxy_decision_repository.TrustStateRepository.update_after_ratification" )
+        store.fake( "cosa.rest.db.repositories.proxy_decision_repository.TrustStateRepository.update_trust_level" )
+        store.fake( "cosa.rest.db.repositories.proxy_decision_repository.TrustStateRepository.update_circuit_breaker_state" )
+        if request.instance is not None: request.instance.database = store
+        yield store
+
+
+
+@pytest.fixture
+def fake_proxy_server():
+    """
+    Fake the two proxy calls a pending decision makes, so nothing reaches a live server.
+
+    Ensures:
+        - requests.get answers a batch id and requests.post records the broadcast
+        - at teardown, requires that the broadcast was posted
+    """
+    with patch( "requests.get" ) as get, patch( "requests.post" ) as post:
+        get.return_value.json.return_value = { "batch_id": "pr-deadbeef-1" }
+        yield post
+    assert post.call_args.args[ 0 ].endswith( "/api/ws/emit" )
 
 # =============================================================================
 # Fixtures
@@ -58,7 +86,7 @@ def mock_team_io():
     """Mock cosa_interface module with all 4 functions."""
     team_io = MagicMock()
     team_io.notify_progress = AsyncMock()
-    team_io.ask_confirmation = AsyncMock( return_value=True )
+    team_io.ask_confirmation_answer = AsyncMock( return_value=ConfirmationAnswer( "yes" if True else "no", None, "yes" if True else "no", source="human" ) )
     team_io.request_decision = AsyncMock( return_value={ "answers": { "Escalation": "Continue to next task" } } )
     team_io.get_feedback = AsyncMock( return_value=None )
     team_io.SESSION_ID = None
@@ -371,6 +399,7 @@ class TestStateChangeCallback:
 
         monkeypatch.setattr( cosa_interface, "notify_progress",  AsyncMock() )
         monkeypatch.setattr( cosa_interface, "ask_confirmation", AsyncMock( return_value=True ) )
+        monkeypatch.setattr( cosa_interface, "ask_confirmation_answer", AsyncMock( return_value=ConfirmationAnswer( "yes", None, "yes", source="human" ) ) )
         monkeypatch.setattr( cosa_interface, "request_decision", AsyncMock( return_value={ "answers": { "Escalation": "Continue to next task" } } ) )
         monkeypatch.setattr( cosa_interface, "get_feedback",     AsyncMock( return_value=None ) )
         monkeypatch.setattr( MockAgentSDKSession, "DELAY_MULTIPLIER", 0.0 )
@@ -406,7 +435,7 @@ class TestGatedConfirmation:
         assert orch.proxy is None
 
         team_io = MagicMock()
-        team_io.ask_confirmation = AsyncMock( return_value=True )
+        team_io.ask_confirmation_answer = AsyncMock( return_value=ConfirmationAnswer( "yes" if True else "no", None, "yes" if True else "no", source="human" ) )
         team_io.notify_progress = AsyncMock()
 
         result = asyncio.run( orch._gated_confirmation(
@@ -419,7 +448,7 @@ class TestGatedConfirmation:
         ) )
 
         assert result is True
-        team_io.ask_confirmation.assert_called_once()
+        team_io.ask_confirmation_answer.assert_called_once()
 
     def test_proxy_act_mode_auto_approves( self ):
         """When proxy returns action='act' and value='approved', should auto-approve."""
@@ -443,7 +472,7 @@ class TestGatedConfirmation:
 
         team_io = MagicMock()
         team_io.notify_progress = AsyncMock()
-        team_io.ask_confirmation = AsyncMock( return_value=False )
+        team_io.ask_confirmation_answer = AsyncMock( return_value=ConfirmationAnswer( "yes" if False else "no", None, "yes" if False else "no", source="human" ) )
 
         result = asyncio.run( orch._gated_confirmation(
             question = "Proceed with deployment?",
@@ -456,7 +485,7 @@ class TestGatedConfirmation:
 
         assert result is True
         # ask_confirmation should NOT be called (auto-approved)
-        team_io.ask_confirmation.assert_not_called()
+        team_io.ask_confirmation_answer.assert_not_called()
         # Auto-approval notification should fire
         team_io.notify_progress.assert_called_once()
         msg = team_io.notify_progress.call_args[ 1 ][ "message" ]
@@ -464,7 +493,7 @@ class TestGatedConfirmation:
         # No human answered, so the auto-approval earns no trust credit (row 0bba595e)
         mock_proxy.trust_tracker.record_decision.assert_not_called()
 
-    def test_proxy_shadow_mode_falls_through( self ):
+    def test_proxy_shadow_mode_falls_through( self, database ):
         """Shadow mode should evaluate but still fall through to ask_confirmation."""
         config = SweTeamConfig( trust_mode="disabled" )
         orch = SweTeamOrchestrator(
@@ -484,7 +513,7 @@ class TestGatedConfirmation:
         orch.proxy = mock_proxy
 
         team_io = MagicMock()
-        team_io.ask_confirmation = AsyncMock( return_value=True )
+        team_io.ask_confirmation_answer = AsyncMock( return_value=ConfirmationAnswer( "yes" if True else "no", None, "yes" if True else "no", source="human" ) )
 
         result = asyncio.run( orch._gated_confirmation(
             question = "Proceed?",
@@ -496,13 +525,14 @@ class TestGatedConfirmation:
         ) )
 
         assert result is True
-        team_io.ask_confirmation.assert_called_once()
+        team_io.ask_confirmation_answer.assert_called_once()
         # Shadow mode now DOES evaluate (for trust feedback recording)
         mock_proxy.evaluate.assert_called_once()
         # Trust feedback should be recorded
         mock_proxy.trust_tracker.record_decision.assert_called_once()
+        assert database.called( "update_after_ratification" )
 
-    def test_proxy_suggest_appends_to_abstract( self ):
+    def test_proxy_suggest_appends_to_abstract( self, database, fake_proxy_server ):
         """When proxy returns action='suggest', suggestion appended to abstract."""
         config = SweTeamConfig( trust_mode="disabled" )
         orch = SweTeamOrchestrator(
@@ -522,7 +552,7 @@ class TestGatedConfirmation:
         orch.proxy = mock_proxy
 
         team_io = MagicMock()
-        team_io.ask_confirmation = AsyncMock( return_value=True )
+        team_io.ask_confirmation_answer = AsyncMock( return_value=ConfirmationAnswer( "yes" if True else "no", None, "yes" if True else "no", source="human" ) )
 
         result = asyncio.run( orch._gated_confirmation(
             question = "Proceed?",
@@ -535,11 +565,12 @@ class TestGatedConfirmation:
 
         assert result is True
         # The abstract passed to ask_confirmation should include suggestion
-        call_args = team_io.ask_confirmation.call_args
+        call_args = team_io.ask_confirmation_answer.call_args
         abstract_arg = call_args[ 0 ][ 4 ] if len( call_args[ 0 ] ) > 4 else call_args[ 1 ].get( "abstract", "" )
         assert "Proxy suggestion" in abstract_arg
         # Trust feedback should be recorded
         mock_proxy.trust_tracker.record_decision.assert_called_once()
+        assert database.called( "update_after_ratification" )
 
     def test_proxy_evaluation_error_falls_through( self ):
         """If proxy.evaluate raises, should fall through to ask_confirmation."""
@@ -555,7 +586,7 @@ class TestGatedConfirmation:
         orch.proxy = mock_proxy
 
         team_io = MagicMock()
-        team_io.ask_confirmation = AsyncMock( return_value=True )
+        team_io.ask_confirmation_answer = AsyncMock( return_value=ConfirmationAnswer( "yes" if True else "no", None, "yes" if True else "no", source="human" ) )
 
         result = asyncio.run( orch._gated_confirmation(
             question = "Proceed?",
@@ -567,7 +598,7 @@ class TestGatedConfirmation:
         ) )
 
         assert result is True
-        team_io.ask_confirmation.assert_called_once()
+        team_io.ask_confirmation_answer.assert_called_once()
 
 
 # =============================================================================
@@ -711,6 +742,7 @@ class TestDryRunRegression:
 
         monkeypatch.setattr( cosa_interface, "notify_progress",  notify_mock )
         monkeypatch.setattr( cosa_interface, "ask_confirmation", ask_mock )
+        monkeypatch.setattr( cosa_interface, "ask_confirmation_answer", AsyncMock( return_value=ConfirmationAnswer( "yes", None, "yes", source="human" ) ) )
         monkeypatch.setattr( cosa_interface, "request_decision", decide_mock )
         monkeypatch.setattr( cosa_interface, "get_feedback",     feed_mock )
         monkeypatch.setattr( MockAgentSDKSession, "DELAY_MULTIPLIER", 0.0 )
@@ -873,14 +905,14 @@ class TestTrustFeedbackLoop:
 
         return orch, mock_proxy
 
-    def test_shadow_mode_evaluates_and_records_agreement( self ):
+    def test_shadow_mode_evaluates_and_records_agreement( self, database ):
         """Shadow: proxy would approve, user approves → record success=True."""
         orch, mock_proxy = self._make_orch_with_mock_proxy(
             trust_mode="shadow", proxy_action="shadow", proxy_value="approved", proxy_category="testing"
         )
 
         team_io = MagicMock()
-        team_io.ask_confirmation = AsyncMock( return_value=True )
+        team_io.ask_confirmation_answer = AsyncMock( return_value=ConfirmationAnswer( "yes" if True else "no", None, "yes" if True else "no", source="human" ) )
 
         result = asyncio.run( orch._gated_confirmation(
             question="Proceed?", role="lead", default="yes",
@@ -890,15 +922,16 @@ class TestTrustFeedbackLoop:
         assert result is True
         mock_proxy.evaluate.assert_called_once()
         mock_proxy.trust_tracker.record_decision.assert_called_once_with( "testing", success=True )
+        assert database.called( "update_after_ratification" )
 
-    def test_shadow_mode_records_disagreement( self ):
+    def test_shadow_mode_records_disagreement( self, database ):
         """Shadow: proxy would approve, user rejects → record success=False."""
         orch, mock_proxy = self._make_orch_with_mock_proxy(
             trust_mode="shadow", proxy_action="shadow", proxy_value="approved", proxy_category="deployment"
         )
 
         team_io = MagicMock()
-        team_io.ask_confirmation = AsyncMock( return_value=False )
+        team_io.ask_confirmation_answer = AsyncMock( return_value=ConfirmationAnswer( "yes" if False else "no", None, "yes" if False else "no", source="human" ) )
 
         result = asyncio.run( orch._gated_confirmation(
             question="Deploy now?", role="lead", default="no",
@@ -907,6 +940,7 @@ class TestTrustFeedbackLoop:
 
         assert result is False
         mock_proxy.trust_tracker.record_decision.assert_called_once_with( "deployment", success=False )
+        assert database.called( "update_after_ratification" )
 
     def test_active_act_records_nothing( self ):
         """Active mode auto-approve records no trust feedback; ask_confirmation NOT called."""
@@ -916,7 +950,7 @@ class TestTrustFeedbackLoop:
 
         team_io = MagicMock()
         team_io.notify_progress = AsyncMock()
-        team_io.ask_confirmation = AsyncMock( return_value=False )
+        team_io.ask_confirmation_answer = AsyncMock( return_value=ConfirmationAnswer( "yes" if False else "no", None, "yes" if False else "no", source="human" ) )
 
         result = asyncio.run( orch._gated_confirmation(
             question="Run tests?", role="lead", default="yes",
@@ -924,17 +958,17 @@ class TestTrustFeedbackLoop:
         ) )
 
         assert result is True
-        team_io.ask_confirmation.assert_not_called()
+        team_io.ask_confirmation_answer.assert_not_called()
         mock_proxy.trust_tracker.record_decision.assert_not_called()
 
-    def test_suggest_mode_records_agreement( self ):
+    def test_suggest_mode_records_agreement( self, database, fake_proxy_server ):
         """Suggest: proxy suggests approve, user follows → record success=True."""
         orch, mock_proxy = self._make_orch_with_mock_proxy(
             trust_mode="suggest", proxy_action="suggest", proxy_value="approved", proxy_category="general"
         )
 
         team_io = MagicMock()
-        team_io.ask_confirmation = AsyncMock( return_value=True )
+        team_io.ask_confirmation_answer = AsyncMock( return_value=ConfirmationAnswer( "yes" if True else "no", None, "yes" if True else "no", source="human" ) )
 
         result = asyncio.run( orch._gated_confirmation(
             question="Continue?", role="lead", default="yes",
@@ -943,15 +977,16 @@ class TestTrustFeedbackLoop:
 
         assert result is True
         mock_proxy.trust_tracker.record_decision.assert_called_once_with( "general", success=True )
+        assert database.called( "update_after_ratification" )
 
-    def test_suggest_mode_records_disagreement( self ):
+    def test_suggest_mode_records_disagreement( self, database, fake_proxy_server ):
         """Suggest: proxy suggests approve, user overrides → record success=False."""
         orch, mock_proxy = self._make_orch_with_mock_proxy(
             trust_mode="suggest", proxy_action="suggest", proxy_value="approved", proxy_category="architecture"
         )
 
         team_io = MagicMock()
-        team_io.ask_confirmation = AsyncMock( return_value=False )
+        team_io.ask_confirmation_answer = AsyncMock( return_value=ConfirmationAnswer( "yes" if False else "no", None, "yes" if False else "no", source="human" ) )
 
         result = asyncio.run( orch._gated_confirmation(
             question="Refactor module?", role="lead", default="no",
@@ -960,6 +995,7 @@ class TestTrustFeedbackLoop:
 
         assert result is False
         mock_proxy.trust_tracker.record_decision.assert_called_once_with( "architecture", success=False )
+        assert database.called( "update_after_ratification" )
 
     def test_feedback_error_does_not_propagate( self ):
         """trust_tracker.record_decision raising should not break _gated_confirmation."""
@@ -969,7 +1005,7 @@ class TestTrustFeedbackLoop:
         mock_proxy.trust_tracker.record_decision.side_effect = RuntimeError( "tracker broke" )
 
         team_io = MagicMock()
-        team_io.ask_confirmation = AsyncMock( return_value=True )
+        team_io.ask_confirmation_answer = AsyncMock( return_value=ConfirmationAnswer( "yes" if True else "no", None, "yes" if True else "no", source="human" ) )
 
         result = asyncio.run( orch._gated_confirmation(
             question="Proceed?", role="lead", default="yes",
@@ -1041,7 +1077,7 @@ class TestUserMessageQueue:
         assert len( first_drain ) == 1
         assert len( second_drain ) == 0
 
-    def test_check_in_drains_messages_when_present( self ):
+    def test_check_in_drains_messages_when_present( self, database ):
         """_check_in_with_user should drain queued messages and call _analyze_user_messages."""
         orch = SweTeamOrchestrator(
             task_description = "test",
@@ -1053,7 +1089,7 @@ class TestUserMessageQueue:
 
         team_io = MagicMock()
         team_io.notify_progress  = AsyncMock()
-        team_io.ask_confirmation = AsyncMock( return_value=True )
+        team_io.ask_confirmation_answer = AsyncMock( return_value=ConfirmationAnswer( "yes" if True else "no", None, "yes" if True else "no", source="human" ) )
         team_io.get_feedback     = AsyncMock( return_value=None )
         team_io.is_approval      = MagicMock( return_value=False )
 
@@ -1068,6 +1104,7 @@ class TestUserMessageQueue:
             mock_analyze.assert_called_once()
             # Feedback should be the analysis (user approved incorporation)
             assert feedback == "User wants to use existing auth module"
+        assert database.called( "update_after_ratification" )
 
     def test_check_in_no_messages_proceeds_normally( self ):
         """_check_in_with_user with empty queue proceeds to normal get_feedback."""
@@ -1078,7 +1115,7 @@ class TestUserMessageQueue:
 
         team_io = MagicMock()
         team_io.notify_progress  = AsyncMock()
-        team_io.ask_confirmation = AsyncMock( return_value=True )
+        team_io.ask_confirmation_answer = AsyncMock( return_value=ConfirmationAnswer( "yes" if True else "no", None, "yes" if True else "no", source="human" ) )
         team_io.get_feedback     = AsyncMock( return_value=None )
 
         feedback = asyncio.run( orch._check_in_with_user(
@@ -1104,7 +1141,7 @@ class TestUserMessageQueue:
         orch._urgent_interrupt.clear()
         assert not orch._urgent_interrupt.is_set()
 
-    def test_check_in_clears_urgent_interrupt( self ):
+    def test_check_in_clears_urgent_interrupt( self, database ):
         """_check_in_with_user clears the urgent interrupt after processing."""
         orch = SweTeamOrchestrator(
             task_description = "test",
@@ -1117,7 +1154,7 @@ class TestUserMessageQueue:
 
         team_io = MagicMock()
         team_io.notify_progress  = AsyncMock()
-        team_io.ask_confirmation = AsyncMock( return_value=False )  # User declines
+        team_io.ask_confirmation_answer = AsyncMock( return_value=ConfirmationAnswer( "yes" if False else "no", None, "yes" if False else "no", source="human" ) )  # User declines
         team_io.get_feedback     = AsyncMock( return_value=None )
 
         with patch.object( orch, '_analyze_user_messages', new_callable=AsyncMock ) as mock_analyze:
@@ -1129,6 +1166,7 @@ class TestUserMessageQueue:
 
         # Urgent interrupt should be cleared regardless of approval
         assert not orch._urgent_interrupt.is_set()
+        assert database.called( "update_after_ratification" )
 
     def test_enable_user_messages_config_default_true( self ):
         """enable_user_messages defaults to True."""
@@ -1243,7 +1281,7 @@ class TestProxyNotificationEmission:
         orch, _ = self._make_orchestrator_with_suggest_proxy()
 
         team_io = MagicMock()
-        team_io.ask_confirmation = AsyncMock( return_value=True )
+        team_io.ask_confirmation_answer = AsyncMock( return_value=ConfirmationAnswer( "yes" if True else "no", None, "yes" if True else "no", source="human" ) )
         team_io.notify_progress = AsyncMock()
 
         with patch.object( orch, "_emit_proxy_summary_notification" ) as mock_emit, \
@@ -1284,7 +1322,7 @@ class TestProxyNotificationEmission:
         orch.proxy = mock_proxy
 
         team_io = MagicMock()
-        team_io.ask_confirmation = AsyncMock( return_value=True )
+        team_io.ask_confirmation_answer = AsyncMock( return_value=ConfirmationAnswer( "yes" if True else "no", None, "yes" if True else "no", source="human" ) )
 
         with patch.object( orch, "_emit_proxy_summary_notification" ) as mock_emit, \
              patch.object( orch, "_persist_trust_feedback" ):
@@ -1341,7 +1379,7 @@ class TestProxyNotificationEmission:
         orch, _ = self._make_orchestrator_with_suggest_proxy()
 
         team_io = MagicMock()
-        team_io.ask_confirmation = AsyncMock( return_value=True )
+        team_io.ask_confirmation_answer = AsyncMock( return_value=ConfirmationAnswer( "yes" if True else "no", None, "yes" if True else "no", source="human" ) )
 
         assert orch._proxy_pending_count == 0
 
@@ -1441,7 +1479,8 @@ class TestBatchIdCallCarriesACredential:
 
         with patch.object( orch_mod, "_service_api_key_headers",
                            return_value={ "X-API-Key": "ck_live_" + "A" * 64 } ), \
-             patch( "requests.get" ) as mock_get:
+             patch( "requests.get" ) as mock_get, \
+             patch( "requests.post" ) as mock_post:
             mock_get.return_value.json.return_value = { "batch_id": "pr-deadbeef-1" }
             orch = SweTeamOrchestrator( task_description="t", config=SweTeamConfig( trust_mode="disabled" ) )
             orch._proxy_pending_count = 1
@@ -1449,6 +1488,7 @@ class TestBatchIdCallCarriesACredential:
                 asyncio.run( self._emit( orch ) )
 
         assert mock_get.call_args.kwargs[ "headers" ] == { "X-API-Key": "ck_live_" + "A" * 64 }
+        assert mock_post.call_args.args[ 0 ].endswith( "/api/ws/emit" )
 
     def test_an_unloadable_key_degrades_rather_than_raising( self ):
         """

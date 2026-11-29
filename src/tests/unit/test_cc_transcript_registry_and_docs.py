@@ -33,6 +33,8 @@ and MUTATES NOTHING: it points the generator at a staging root under tmp_path se
 with the committed files, so the real `src/docs/fastapi/` is never written. It is skipped
 — explicitly and with a reason in the skip message — when no server is up, because a
 docs-freshness check that silently passes without a server is worse than no check.
+It is also skipped where the unit network guard refuses the live server.
+`LUPIN_UNIT_NETWORK=off` opts out.
 """
 
 import json
@@ -80,7 +82,10 @@ TASK_STORE_EVENTS = frozenset( [ "task_store_changed" ] )
 # Row 063fc1a8 (2026-11-13): the scheduled-job switch flip.
 CRON_SWITCH_EVENTS = frozenset( [ "cron_job_switch_changed" ] )
 
-EXPECTED_EVENTS = COMMITTED_EVENTS_BEFORE | CC_TRANSCRIPT_EVENTS | TASK_STORE_EVENTS | CRON_SWITCH_EVENTS
+# Row 3e63f445 (2026-11-20): the late Haiku forecast reaching an open fold.
+PREDICTION_HINT_EVENTS = frozenset( [ "prediction_hint_updated" ] )
+
+EXPECTED_EVENTS = COMMITTED_EVENTS_BEFORE | CC_TRANSCRIPT_EVENTS | TASK_STORE_EVENTS | CRON_SWITCH_EVENTS | PREDICTION_HINT_EVENTS
 
 
 # ── A2.6 ──────────────────────────────────────────────────────────────────────
@@ -170,7 +175,8 @@ def test_the_four_names_are_not_already_among_the_committed_twenty_five():
     )
     assert not ( TASK_STORE_EVENTS & ( COMMITTED_EVENTS_BEFORE | CC_TRANSCRIPT_EVENTS ) )
     assert not ( CRON_SWITCH_EVENTS & ( COMMITTED_EVENTS_BEFORE | CC_TRANSCRIPT_EVENTS | TASK_STORE_EVENTS ) )
-    assert len( EXPECTED_EVENTS ) == 31
+    assert not ( PREDICTION_HINT_EVENTS & ( COMMITTED_EVENTS_BEFORE | CC_TRANSCRIPT_EVENTS | TASK_STORE_EVENTS | CRON_SWITCH_EVENTS ) )
+    assert len( EXPECTED_EVENTS ) == 32
 
 
 # ── A2.7 ──────────────────────────────────────────────────────────────────────
@@ -179,12 +185,20 @@ def _server_is_up():
     """
     True when :7999 answers /openapi.json.
 
+    Where the unit network guard would refuse that dial, answers False without making it.
+    The skip marks run at collection, and a refused dial fails the run.
+
     Uses urllib rather than curl — CLAUDE.md prohibits curl for API testing and health
     checks. (The generator script itself uses curl internally; that is its business, and
     changing it is not this test's scope.)
     """
     import urllib.error
     import urllib.request
+
+    from cosa.utils import unit_network_guard as guard
+
+    if guard.dial_mode() == "block" and guard.is_live_server( ( "127.0.0.1", 7999 ) ):
+        return False
 
     try:
         with urllib.request.urlopen( "http://localhost:7999/openapi.json", timeout=5 ) as response:

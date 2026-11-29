@@ -24,7 +24,7 @@ import pytest
 from cosa.rest.routers import tasks as tasks_router
 
 
-def _call( created, closed, window_hours=24, project=None ):
+def _call( created, closed, window_hours=24, project=None, free_creates=0 ):
     """
     Drive the endpoint function directly with a stubbed repository.
 
@@ -46,7 +46,8 @@ def _call( created, closed, window_hours=24, project=None ):
     ctx = MagicMock()
     ctx.__enter__.return_value = MagicMock()
 
-    with patch.object( tasks_router, "get_db", return_value=ctx ), \
+    with patch.object( tasks_router.frs, "get_free_creates", return_value=free_creates ), \
+         patch.object( tasks_router, "get_db", return_value=ctx ), \
          patch.object( tasks_router, "TaskRepository", return_value=fake_repo ):
         return tasks_router.get_flow_ratio(
             authenticated_user_id = "test-user",
@@ -110,6 +111,33 @@ def test_an_idle_window_allows_rather_than_refusing():
     result = _call( created=0, closed=0 )
     assert result[ "ratio" ]   is None
     assert result[ "verdict" ] == "idle"
+
+
+def test_an_idle_window_zero_zero_sends_no_room_number():
+    """The assembled payload for an empty window: no room number, and an open gate."""
+    result = _call( created=0, closed=0 )
+    assert result[ "room_for" ]     is None
+    assert result[ "close_needed" ] == 0
+    assert result[ "headroom" ]     == 1
+
+
+@pytest.mark.parametrize( "created,verdict,room_for,close_needed", [
+    (  0, "idle",   59,    0 ),
+    ( 59, "allow",   0,    0 ),
+    ( 60, "refuse", None, 61 ),
+    ( 61, "refuse", None, 62 ),
+] )
+def test_free_creates_shape_the_payload_at_zero_n_minus_one_n_and_n_plus_one( created, verdict, room_for, close_needed ):
+    """Check that free creates shape the payload at zero n minus one n and n plus one."""
+    result = _call( created=created, closed=0, free_creates=60 )
+    assert result[ "free_creates" ] == 60
+    assert ( result[ "verdict" ], result[ "room_for" ], result[ "close_needed" ] ) == ( verdict, room_for, close_needed )
+
+
+@pytest.mark.parametrize( "created,headroom", [ ( 0, 60 ), ( 59, 1 ), ( 10, 50 ) ] )
+def test_the_payload_headroom_counts_the_free_creates( created, headroom ):
+    """The endpoint's headroom call is given the allowance, not left at its default of none."""
+    assert _call( created=created, closed=0, free_creates=60 )[ "headroom" ] == headroom
 
 
 def test_idle_and_starved_are_different_verdicts_on_one_branch():

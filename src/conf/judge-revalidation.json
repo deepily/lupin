@@ -1,0 +1,11 @@
+{
+  "source": "Validation of 27 Nov 2026: labelled counts and shares from the frozen reader labels (row d05b85be), pairs per card from pool-v4 after the draw's filters. Ruling on the estimates: Cheech, 28 Nov 2026 (row 26e0c535).",
+  "cutoff": "2026-11-28T03:00:00+00:00",
+  "classes": {
+    "yes_no:no":              { "count": "pairs", "response_type": "yes_no", "stance": "no",      "labelled": { "wrong": 2, "right": 1 }, "share": { "wrong": [ 32, 120 ], "right": [ 82, 120 ] }, "pairs_per_card": null },
+    "yes_no:neither":         { "count": "pairs", "response_type": "yes_no", "stance": "neither", "labelled": { "wrong": 0, "right": 0 }, "share": { "wrong": [ 32, 120 ], "right": [ 82, 120 ] }, "pairs_per_card": null },
+    "multiple_choice:wrong":  { "count": "pairs", "response_type": "multiple_choice",  "stance": null, "labelled": { "wrong": 2 }, "share": { "wrong": [ 2, 80 ] }, "pairs_per_card": null },
+    "open_ended:right":       { "count": "cards", "response_type": "open_ended",       "stance": null, "labelled": { "right": 9 }, "share": { "right": [ 9, 80 ] }, "pairs_per_card": [ 203, 68 ] },
+    "open_ended_batch:right": { "count": "cards", "response_type": "open_ended_batch", "stance": null, "labelled": { "right": 9 }, "share": { "right": [ 9, 75 ] }, "pairs_per_card": [ 75, 25 ] }
+  }
+}

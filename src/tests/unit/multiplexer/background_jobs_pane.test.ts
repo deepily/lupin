@@ -925,6 +925,14 @@ test( "Run now posts to the job's own door, with ?target= for a target, and prin
   assert.equal( runNowPath( { ...find( "worktree-census" ), job : "a b", target : "x/y" } ), "/api/jobs/a%20b/run?target=x%2Fy" );
 } );
 
+test( "a run sent to the host says so, with no pid", async () => {
+  const h = harness( { post : async <T,>(): Promise<T> => ( { job : "x", target : null, status : "sent_to_host", trigger : "hand", started_at : "2026-11-29T12:00:00-05:00" } as unknown as T ) } );
+  await mounted( h );
+  const dup = rowOf( "duplicate-check" );
+  ( dup.querySelector( "[data-testid=jobs-run-now]" ) as HTMLElement ).click(); await flush();
+  assert.equal( ( dup.querySelector( "[data-testid=jobs-run-status]" ) as HTMLElement ).textContent, "Sent to the host at 2026-11-29T12:00:00-05:00." );
+} );
+
 test( "a 422 that carries a detail shows the detail; a body without a usable detail falls back to the plain line", () => {
   const detail = "Not started: this server cannot launch /var/planning-is-prompting/x.sh (No such file or directory).";
   const body = ( o: unknown ) => new ApiError( 422, "/u", JSON.stringify( o ) );

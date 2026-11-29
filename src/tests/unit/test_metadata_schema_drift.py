@@ -127,6 +127,9 @@ from alembic.runtime.migration import MigrationContext
 
 from cosa.rest.postgres_models import Base
 
+# A real server, on a throwaway or test database only (cosa/utils/unit_db_guard.py).
+pytestmark = pytest.mark.allows_real_database
+
 
 # An explicit URL wins over everything, so a caller can point this at any
 # migration-built database (a CI service container, a throwaway) without

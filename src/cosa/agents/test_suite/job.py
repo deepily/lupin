@@ -88,8 +88,8 @@ SUITES_SUPPORTING_JUNIT_XML = frozenset( {
 } )
 # NOTE (row e2099400): "coverage" is deliberately NOT here. run-coverage-gate.sh is a
 # report-and-check wrapper, not a pytest run — an injected --junit-xml would reach
-# `coverage report` as an unknown option. It reports through _parse_non_pytest_stdout,
-# the same treatment as websocket and presentation.
+# `coverage report` as an unknown option. It prints no counts either, so _run_suite
+# counts it from the gate's exit code.
 # NOTE (row 7e2125a7 D6): "v2_eval" is deliberately NOT here either. run-v2-eval.sh
 # wraps a plain python script, not pytest — an injected --junit-xml would reach
 # v2_eval.py's argparse as an unknown flag and kill the run at second one. It reports
@@ -718,11 +718,10 @@ class TestSuiteJob( AgenticJobBase ):
             - returns "FAILED"  when at least one test failed or errored (a genuine
               failure dominates, even if some tiers also did not run)
             - returns "FAILED"  when tests ran and coverage_miss is set. The typescript
-              tier can run every test green while c8 prints threshold `ERROR` lines and
-              exits 1, and a counts-only rule would say "PASSED". The counts-only rule
-              stays, because trusting the exit code gave a false positive. So the caller
-              passes the printed threshold miss as its own fact, the same way it passes
-              collection_error
+              tier can run every test green while c8 prints threshold `ERROR` lines.
+              The caller passes that printed miss as its own fact, the same way it
+              passes collection_error. A non-zero exit with only passes reaches here as
+              one error, which _run_suite counts
             - returns "NOT EXECUTED" when nothing failed but at least one tier did
               not run (multi-tier runner: a tier that never ran is not a pass and
               not a failure, and it must not read as green)
@@ -957,6 +956,10 @@ class TestSuiteJob( AgenticJobBase ):
                 result     = None
                 try:
                     result = self._run_suite( suite_type, project_root )
+                    # The job's verdict is taken from totals, so a suite that counted nothing would add nothing and block
+                    # nothing beside a passing one. Mark it not executed, whichever path returned it.
+                    if sum( result.get( key, 0 ) for key in ( "passed", "failed", "errors", "skipped", "not_executed" ) ) == 0:
+                        result[ "not_executed" ] = 1
                     self.suite_results[ suite_type ] = result
                 finally:
                     self._attest_tier_run( suite_type, result, started_at )
@@ -992,8 +995,8 @@ class TestSuiteJob( AgenticJobBase ):
             # dashboard + watchdog the run was scoped so a slice can't masquerade
             # as a full green.
             filtered = ( total_deselected > 0 )
-            # Determine pass/fail from parsed results, not exit code — exit code can be
-            # non-zero for warnings or cleanup even when all tests pass (335/0/0 false positive).
+            # Determine pass/fail from the parsed results. _run_suite has already counted a non-zero exit
+            # with only passes as one error, so the exit code is not read again here.
             # A not-executed tier is neither a pass nor a failure: it blocks "all passed"
             # without inflating the failure count (bug 89bfcc8f).
             # A genuine failure anywhere still dominates the overall verdict — a suite
@@ -1948,6 +1951,11 @@ class TestSuiteJob( AgenticJobBase ):
                 if fallback is not None:
                     parsed.update( fallback )
 
+            # The coverage gate prints no counts, so its exit code is its result: 0 passed, 1 floor or frame breach. Exits
+            # 2, 3, 4 and 6 produced no trustworthy number, so they keep zero counts and read as not executed.
+            if suite_type == "coverage" and exit_code in ( 0, 1 ):
+                parsed[ "passed" if exit_code == 0 else "failed" ] = 1
+
             # Deselect count is stdout-only (junit-xml counts selected tests
             # only), so a -k/-m slice would otherwise read as a full pass
             # (row f3beb6d5). Kept SEPARATE from not_executed — deselection is
@@ -1975,6 +1983,19 @@ class TestSuiteJob( AgenticJobBase ):
             except Exception as e:
                 parsed[ "collection_diagnosis" ] = None
                 if self.debug: print( f"[TestSuiteJob] collection diagnosis unavailable: {e!r}" )
+
+            # The exit code is part of the verdict: a non-zero exit is never a pass. Counts alone read green when a run stops
+            # early, or when src/conftest.py sets status 1 for a blocked network call or missing local data. So count one
+            # error when nothing else is red. Exit 1 is a failed run, 2 interrupted, 3 internal error, 4 usage error, 5 no
+            # tests, above 128 or negative killed by a signal. A run with no counts, a tier that did not run and a coverage
+            # miss are already not a pass, and keep their own verdict.
+            if ( exit_code != 0
+                 and parsed[ "passed" ] + parsed[ "skipped" ] > 0
+                 and parsed[ "failed" ] + parsed[ "errors" ] == 0
+                 and parsed.get( "not_executed", 0 ) == 0
+                 and not parsed[ "coverage_threshold_failures" ] ):
+                parsed[ "errors" ] = 1
+                parsed[ "error" ]  = f"the run did not finish cleanly: exit {exit_code}"
 
             # Capture stdout tail when subprocess crashed with no test output
             total_found = parsed[ "passed" ] + parsed[ "failed" ] + parsed[ "skipped" ] + parsed[ "errors" ]

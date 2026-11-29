@@ -59,7 +59,7 @@ from lupin_app.lifespan_steps import ( record_clean_shutdown, cancel_background_
                                        print_migration_banner, build_snapshot_manager_config, recover_interrupted_jobs,
                                        restore_jobs_at_boot, print_all_clear_receipt, schedule_all_clear,
                                        start_websocket_maintenance_tasks, start_notification_sweep_task,
-                                       init_commons, load_models )
+                                       init_commons, load_models, fcm_tokens_for_user )
 assert_lupin_root_valid( lupin_root )
 
 # Row abe4188d — arm `kill -USR1 <pid>` to dump every thread's Python stack to stderr.
@@ -716,15 +716,9 @@ async def lifespan( app: FastAPI ):
     # (debounce caps this at ≤1 per user per window).
     from cosa.rest.fcm_wake_service import FcmWakeService
 
-    def _fcm_tokens_for_user( user_id ):
-        from cosa.rest.db.database import get_db
-        from cosa.rest.db.repositories.fcm_token_repository import FcmTokenRepository
-        with get_db() as session:
-            return FcmTokenRepository( session ).get_tokens_for_user( user_id )
-
     fcm_wake_service = FcmWakeService(
         config_mgr,
-        token_lookup    = _fcm_tokens_for_user,
+        token_lookup    = fcm_tokens_for_user,
         mobile_liveness = websocket_manager.has_live_mobile_session,
         debug           = app_debug,
         verbose         = app_verbose

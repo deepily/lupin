@@ -8,7 +8,7 @@ For the complete endpoint reference with request/response schemas, see:
 
 The notification endpoints are in the `notifications` tag group — **24 routed endpoints** (counted from `notifications.router.routes`; it moves, so re-derive rather than quoting this) covering:
 - `POST /api/notify` — Core dispatch (fire-and-forget or SSE blocking)
-- `POST /api/notify/response`. User response submission
+- `POST /api/notify/response`. User response submission, or dismissal
 - `GET/DELETE /api/notifications/*` — CRUD operations
 - `GET /api/notifications/conversation/*` — Conversation threading
 - `GET /api/notifications/senders*`. Sender activity queries

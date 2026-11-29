@@ -864,10 +864,11 @@ test("bcf15f08: the store's surface is UNCHANGED — a new member must be classi
   // the TTS queue: ttsHoldsHead, ttsSlot.
   // Row 4ca5776c (2026-10-09) added, both classified NOT an answer path — neither POSTs, they only
   // add a waiting card to the store: hydrateAwaiting, ingest.
+  // Also here: dismissAndAwait posts a dismissal and no answer. The cancel tests guard its rejection.
   const EXPECTED = [
-    "activateHead", "api", "audioControl", "audioPausedByPrompt", "bus", "clearIntervalFn",
+    "activateHead", "api", "applyContextForecast", "audioControl", "audioPausedByPrompt", "bus", "clearIntervalFn",
     "clearTimeoutFn", "clockOffset",
-    "constructor", "disposeForTesting", "emit", "emitCountdown", "emitWithDetails", "entries",
+    "constructor", "dismissAndAwait", "disposeForTesting", "emit", "emitCountdown", "emitWithDetails", "entries",
     "expireEntry", "freezeAll", "getById", "hydrateAwaiting", "ingest", "list", "nowFn", "onConnectionState",
     "onExpired", "onQueueUpdate", "onResponded", "onSysTimeUpdate", "persist", "recordStep",
     "removeEntry", "respondAndAwait", "restore", "retire", "setIntervalFn", "setTimeoutFn",
@@ -1203,4 +1204,16 @@ test("A-2 #2m: neither key is planted when the server omits it", () => {
   const item = ctx.store.getById("arbare")!;
   assert.ok(!("abstract" in item), "no abstract key on an item the server sent none for");
   assert.ok(!("prediction_hint" in item), "no prediction_hint key either");
+});
+
+test("respondAndAwait sends the input route beside the answer, and nothing when there is none", async () => {
+  const ctx = setup();
+  emitArPrompt(ctx.bus, { id_hash: "ar1", message: "x", response_requested: true, timeout_seconds: 30 });
+  emitArPrompt(ctx.bus, { id_hash: "ar2", message: "y", response_requested: true, timeout_seconds: 30 });
+  await ctx.store.respondAndAwait("ar1", "yes", "click");
+  await ctx.store.respondAndAwait("ar2", "no");
+  assert.deepEqual(ctx.postCalls.map((c) => c.body), [
+    { notification_id: "ar1", response_value: "yes", input_route: "click" },
+    { notification_id: "ar2", response_value: "no" },
+  ]);
 });

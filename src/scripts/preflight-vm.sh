@@ -303,7 +303,7 @@ voice_registration_check "$CLAUDE_JSON" warn user
 voice_registration_check "$PROJECT_MCP_JSON" silent project
 
 # A4/A5 — the CC session-bridge surface (persona-404's two halves).
-SESSIONS_DIR="${LUPIN_HOST_SESSIONS_DIR:-$HOME/.claude/sessions}"
+SESSIONS_DIR="${LUPIN_HOST_SESSIONS_DIR:-$HOME/.claude/lupin-sessions}"
 if [ -d "$SESSIONS_DIR" ]; then
     dmode="$( stat -c '%a' "$SESSIONS_DIR" 2>/dev/null || printf '' )"
     pfv_mode_matches "$dmode" "2770"; rc=$?
@@ -642,6 +642,37 @@ else
     esac
 fi
 
+# B12 — the VM's global ~/.claude/CLAUDE.md is the one in the VM's planning-is-prompting copy (row 138c1c8f, Rick 21 Nov 2026).
+# A deploy pushes planning-is-prompting and then that copy's global/CLAUDE.md to ~/.claude/CLAUDE.md. A VM whose global file
+# differs from the copy, or has none, runs its seats on stale rules. WARN: the app runs either way, but the seats read the rules.
+VM_PIP_GLOBAL="${PLANNING_IS_PROMPTING_ROOT:-/mnt/lupin-data/planning-is-prompting}/global/CLAUDE.md"
+VM_USER_GLOBAL="$HOME/.claude/CLAUDE.md"
+if [ ! -f "$VM_PIP_GLOBAL" ]; then
+    report fail WARN "no $VM_PIP_GLOBAL, so the global CLAUDE.md cannot be checked" \
+                  "lupin-vm.sh deploy   # refreshes planning-is-prompting, then the global CLAUDE.md"
+elif [ ! -f "$VM_USER_GLOBAL" ]; then
+    report fail WARN "no $VM_USER_GLOBAL on the VM, so its seats run with no global rules" \
+                  "lupin-vm.sh deploy   # pushes it from planning-is-prompting"
+elif cmp -s "$VM_PIP_GLOBAL" "$VM_USER_GLOBAL"; then
+    report pass WARN "$VM_USER_GLOBAL matches the planning-is-prompting copy"
+else
+    report fail WARN "$VM_USER_GLOBAL differs from $VM_PIP_GLOBAL, so the VM's seats run on stale global rules" \
+                  "lupin-vm.sh deploy   # pushes it from planning-is-prompting"
+fi
+
+# B13 — an interactive shell on the VM gets the Jev key (row a65a6de3, Rick 22 Nov 2026). cctmx hands a seat the key only
+# when its launching shell holds JEV_API_TOASTER; push-jev-key writes it to an owner-only file that ~/.bashrc sources.
+# WARN: the app runs either way, but every seat's reuse tools answer KEY_UNREADABLE. The value is never read out.
+JEV_FILE="$HOME/.lupin/jev.env"
+jev_status="$( pfv_jev_key_status "$JEV_FILE" "$HOME/.bashrc" )" || true
+case "$jev_status" in
+    OK)      report pass WARN "the Jev key file is in place (mode 600) and ~/.bashrc sources it" ;;
+    MODE:*)  report fail WARN "$JEV_FILE is mode ${jev_status#MODE:}, not 600; it holds a key" \
+                           "chmod 600 $JEV_FILE" ;;
+    *)       report fail WARN "the Jev key is not reachable from a new shell ($jev_status: $JEV_FILE), so seats started with cctmx have no key and the reuse tools answer KEY_UNREADABLE" \
+                           "from the dev box: src/scripts/lupin-vm.sh push-jev-key" ;;
+esac
+
 # B7 — the built esbuild bundles are on the checkout (bug 527fec6e).
 # The compose file bind-mounts this checkout's ./src over the image's, so the bundles baked into the image are
 # hidden, and static/dist/ is gitignored so a code sync does not carry it. A script 404s and the feature it
@@ -794,7 +825,7 @@ PY
     #      host's sessions bind unless both are present. That shadowing was persona-404.
     has_creds=false; has_sessions=false
     grep -qx "/home/rruiz/.claude" <<< "$running_mounts"          && has_creds=true
-    grep -qx "/home/rruiz/.claude/sessions" <<< "$running_mounts" && has_sessions=true
+    grep -qx "/home/rruiz/.claude/lupin-sessions" <<< "$running_mounts" && has_sessions=true
     if [ "$has_creds" = true ] && [ "$has_sessions" = true ]; then
         report pass BLOCK "both CC mounts present (creds volume + sessions bind)"
     else

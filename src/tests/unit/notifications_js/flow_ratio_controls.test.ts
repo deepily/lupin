@@ -84,6 +84,7 @@ function buildClusterDOM(): void {
           <output id="flow-ratio-window-value">&mdash;</output></label>
         <input type="range" id="flow-ratio-window" min="1" max="14" step="1" />
       </span>
+      <input type="number" id="flow-ratio-free-creates" min="0" max="100000" step="1" />
       <button type="button" id="flow-ratio-reset">Reset</button>
       <span id="flow-ratio-controls-status" class="flow-ratio-controls-status"></span>
     </div>`;
@@ -702,4 +703,47 @@ test( "the threshold slider can reach 0, and 0 PATCHES as 0 rather than being dr
   // 0 is falsy. A guard written as `if ( value )` would silently drop it from the
   // body and leave the gate at whatever it was, with the slider showing 0%.
   assert.deepEqual( body, { allow_below: 0 } );
+} );
+
+test( "free creates: painted from settings, saved on change, never saved from an emptied box", async () => {
+  const ui = newUI();
+  const patches: unknown[] = [];
+  const answer = { ...GOOD, free_creates: 60, free_creates_source: "override" };
+  ui.authedFetch = async ( url: string, opts?: unknown ) => {
+    const o = opts as { method?: string; body?: string } | undefined;
+    if ( o?.method === "PATCH" ) patches.push( JSON.parse( o.body! ) );
+    return fakeResponse( 200, true, url === SETTINGS_URL ? answer : {} ) as never;
+  };
+  ui.initFlowRatioControls();
+  await settle();
+  const box = slider( "flow-ratio-free-creates" );
+  assert.equal( box.value, "60" );
+  assert.equal( statusTxt(), "saved override" );
+
+  box.value = "25";
+  box.dispatchEvent( new Event( "change" ) );
+  await settle();
+  assert.deepEqual( patches, [ { free_creates: 25 } ] );
+
+  box.value = "";
+  box.dispatchEvent( new Event( "change" ) );
+  await settle();
+  assert.equal( patches.length, 1 );
+  assert.equal( box.value, "60" );
+} );
+
+test( "free creates: a server that sends no value leaves the box empty", () => {
+  const ui = newUI();
+  slider( "flow-ratio-free-creates" ).value = "9";
+  ui._paintFlowRatioSettings( GOOD );
+  assert.equal( slider( "flow-ratio-free-creates" ).value, "" );
+} );
+
+test( "the colour: open under the allowance, shut at it and at a 0 threshold", () => {
+  const ui = newUI() as unknown as { _flowRatioIsOpen( p: unknown, t: number ): boolean };
+  const at = ( created: number ) => ( { created, closed: 0, ratio: null, free_creates: 60 } );
+  assert.equal( ui._flowRatioIsOpen( at( 59 ), 1.0 ), true );
+  assert.equal( ui._flowRatioIsOpen( at( 60 ), 1.0 ), false );
+  assert.equal( ui._flowRatioIsOpen( at( 61 ), 1.0 ), false );
+  assert.equal( ui._flowRatioIsOpen( at( 5 ), 0 ), false );
 } );

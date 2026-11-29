@@ -474,6 +474,7 @@ class TestCaptureDecisions:
         assert swr.capture_decisions_for_job( "j-1" )[ 0 ][ "created_at" ] is None
 
     def test_a_job_with_no_decisions_returns_an_empty_list( self, _fake_db ):
+        _fake_db( [] )
         assert swr.capture_decisions_for_job( "j-1" ) == []
 
     def test_a_database_failure_warns_and_returns_empty_rather_than_killing_the_run( self, monkeypatch, capsys ):

@@ -74,6 +74,11 @@ class BaseDecisionStrategy( ABC ):
         ...
 
     @property
+    def trust_domain( self ) -> str:
+        """Domain the trust rows are stored under; the strategy's name unless overridden."""
+        return self.name
+
+    @property
     def available( self ) -> bool:
         """Whether this strategy is ready to handle decisions."""
         return True

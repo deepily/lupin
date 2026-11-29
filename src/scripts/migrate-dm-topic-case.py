@@ -52,15 +52,15 @@ _SRC_PATH = os.path.join( _LUPIN_ROOT, "src" )
 if _SRC_PATH not in sys.path:                                          # pragma: no cover
     sys.path.insert( 0, _SRC_PATH )                                    # pragma: no cover
 
+from lupin_mcp.commons_archival import _entries_to_text
 from lupin_mcp.commons_store import (
     ENTRY_SEPARATOR,
-    _format_entry,
-    _frontmatter_block,
     _parse_entry_block,
     _split_frontmatter,
 )
 from lupin_mcp.cosa_voice_mcp import _derive_dm_topic
 from cosa.utils.utc_stamp import utc_compact_stamp
+from scripts.sweep_persona_slug_canonicalization import topic_stem
 
 
 # Short-form aliases that don't auto-derive via `_derive_dm_topic`. Keys are
@@ -86,9 +86,9 @@ def _derive_canonical_stem( filename: str ) -> str:
     Returns the stem only (no `dm-` prefix). Assumes filename starts with
     `dm-` and ends with `.md`; otherwise raises ValueError.
     """
-    if not filename.startswith( "dm-" ) or not filename.endswith( ".md" ):
+    stem = topic_stem( filename )   # "" when the name is not `dm-*.md`
+    if not stem:
         raise ValueError( f"Not a DM topic filename: {filename!r}" )
-    stem = filename[ 3:-3 ]   # strip `dm-` prefix + `.md` suffix
     # Check alias first — alias keys are the LEGACY stem, mapped to canonical
     if stem in ALIAS_MAP:
         return ALIAS_MAP[ stem ]
@@ -160,7 +160,7 @@ def _rebuild_topic_file_text( topic: str, entries: List[ dict ] ) -> str:
     """
     Build the full topic-file text content from frontmatter + entries.
 
-    Uses the same `_format_entry` and `ENTRY_SEPARATOR` the live store uses,
+    Delegates to `commons_archival._entries_to_text`, which uses the same `_format_entry` and `ENTRY_SEPARATOR` the live store uses,
     so post-migration files round-trip through `CommonsStore.read` identically
     to natively-written files.
     """
@@ -168,19 +168,7 @@ def _rebuild_topic_file_text( topic: str, entries: List[ dict ] ) -> str:
         first_ts = entries[ 0 ].get( "ts" ) or datetime.now( timezone.utc ).isoformat( timespec="microseconds" )
     else:
         first_ts = datetime.now( timezone.utc ).isoformat( timespec="microseconds" )
-    parts = [ _frontmatter_block( topic, False, first_ts ) ]
-    for entry in entries:
-        parts.append( ENTRY_SEPARATOR )
-        parts.append( _format_entry(
-            ts            = entry[ "ts" ],
-            session_id    = entry[ "sender_session_id" ],
-            persona_name  = entry[ "persona_name" ],
-            persona_icon  = entry[ "persona_icon" ],
-            persona_color = entry[ "persona_color" ],
-            body          = entry[ "body" ],
-            metadata      = entry[ "metadata" ],
-        ) )
-    return "".join( parts )
+    return _entries_to_text( topic, entries, False, first_ts )
 
 
 def _backup_files( files: List[ Path ], backup_dir: Path ) -> None:

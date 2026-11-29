@@ -22,8 +22,12 @@ from cosa.agents.decision_proxy.config import (
     DEFAULT_SERVER_HOST,
     DEFAULT_SERVER_PORT,
     DEFAULT_TRUST_MODE,
+    shadow_forecast_recording_enabled,
+    earned_trust_enabled,
 )
+from cosa.agents.decision_proxy.decision_writer import write_proxy_decision
 from cosa.agents.decision_proxy.smart_router import SmartRouter
+from cosa.agents.prediction_engine.review_card import is_review_card
 from cosa.agents.decision_proxy.user_presence import user_connected_or_default
 
 
@@ -126,6 +130,7 @@ class DecisionResponder( BaseResponder ):
             "decisions_deferred_to_user" : 0,
             "sender_rejected"      : 0,
             "disabled_skipped"     : 0,
+            "review_cards_skipped" : 0,
         } )
 
     def set_domain_strategy( self, strategy ):
@@ -212,6 +217,13 @@ class DecisionResponder( BaseResponder ):
         if not notification_id:
             self.stats[ "errors" ] += 1
             print( f"{self.LOG_PREFIX} ERROR: No notification_id in event" )
+            return
+
+        # A review card is the learner's own question to the human. The proxy never classifies, records or
+        # answers one, so it leaves no decision row and sends no answer. The marker is read from the ask.
+        if is_review_card( notification.get( "response_options" ) ):
+            self.stats[ "review_cards_skipped" ] += 1
+            if self.debug: print( f"{self.LOG_PREFIX} Review card {notification_id} — proxy skips it" )
             return
 
         # Check sender ID against accepted list — FAIL-CLOSED (960a4ec9 Option C).
@@ -360,6 +372,7 @@ class DecisionResponder( BaseResponder ):
 
         Ensures:
             - Decision logged to proxy_decisions table on success
+            - The row's domain is the strategy's name, or its trust_domain with the earned-trust switch on
             - Embedding written to LanceDB on success (best-effort)
             - Failure logged but never propagates
 
@@ -370,36 +383,18 @@ class DecisionResponder( BaseResponder ):
             requires_ratification: Override for ratification state (None = infer from action)
         """
         try:
-            from cosa.rest.db.database import get_db
-            from cosa.rest.db.repositories.proxy_decision_repository import ProxyDecisionRepository
-
-            with get_db() as session:
-                repo = ProxyDecisionRepository( session )
-
-                if result.action == "shadow":
-                    repo.log_shadow(
-                        notification_id = notification_id,
-                        domain          = getattr( self.domain_strategy, "name", "unknown" ),
-                        category        = result.category,
-                        question        = question[ :500 ],
-                        sender_id       = "",
-                        confidence      = result.confidence,
-                        trust_level     = result.trust_level,
-                        reason          = result.reason or "shadow mode",
-                    )
-                else:
-                    repo.log_decision(
-                        notification_id      = notification_id,
-                        domain               = getattr( self.domain_strategy, "name", "unknown" ),
-                        category             = result.category,
-                        question             = question[ :500 ],
-                        action               = result.action,
-                        decision_value       = result.value,
-                        confidence           = result.confidence,
-                        trust_level          = result.trust_level,
-                        reason               = result.reason or "",
-                        requires_ratification = requires_ratification if requires_ratification is not None else ( result.action == "suggest" ),
-                    )
+            # With earned trust on, the row goes where the trust counters are read from
+            domain = self.domain_strategy.trust_domain if earned_trust_enabled() else getattr( self.domain_strategy, "name", "unknown" )
+            write_proxy_decision(
+                result                = result,
+                notification_id       = notification_id,
+                domain                = domain,
+                question              = question,
+                sender_id             = "",
+                requires_ratification = requires_ratification if requires_ratification is not None else ( result.action == "suggest" ),
+                shadow_reason_default = "shadow mode",
+                shadow_decision_value = result.value if shadow_forecast_recording_enabled() else None,
+            )
 
         except Exception as e:
             if self.debug:
@@ -449,6 +444,8 @@ class DecisionResponder( BaseResponder ):
                 ratification_state  = ratification_state,
                 question_embedding  = embedding,
                 created_at          = datetime.now( timezone.utc ).isoformat(),
+                owner_user_id       = None,
+                answer_source       = "proxy",
             )
 
         except Exception as e:

@@ -575,3 +575,11 @@ def test_a_card_with_review_still_passes_the_shape_check_and_an_unknown_mode_can
     assert pp.payload_shape_ok( dict( required, review="ask", script_type="s", languages=[ "en" ] ) )
     with pytest.raises( ValueError, match="Unknown review" ):
         pp.card_payload( { "scope": "d", "rel": "a.md", "server_path": "/a", "name": "a.md", "size": 1, "sha256": "x" }, "m", "s", review="maybe" )
+
+
+def test_the_cards_length_reaches_the_queued_job( world ):
+    facts = pp.check_source( "demo/io/tmp/summary.md", world[ "registry" ] )
+    card  = _card( world, payload=pp.card_payload( facts, f"Maya ({SESSION_ID})", SESSION_ID, length="long" ) )
+    answer = _start( world, card.id )
+    assert answer.status_code == 200, answer.text
+    assert world[ "flow" ].calls[ 0 ][ "args" ][ "length" ] == "long"

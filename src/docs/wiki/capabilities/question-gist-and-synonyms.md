@@ -6,7 +6,7 @@ pins:
   - cosa.memory.gister.Gister@3d25be9a94
   - cosa.memory.gist_normalizer.GistNormalizer@89a2f4cd02
   - cosa.memory.gist_cache_table.GistCacheTable@da02ff991f
-  - cosa.memory.canonical_synonyms_table.CanonicalSynonymsTable@cc93d09eb8
+  - cosa.memory.canonical_synonyms_table.CanonicalSynonymsTable@c213658bee
   - cosa.rest.db.repositories.gist_cache_repository.GistCacheRepository@d5abda0d75
   - cosa.rest.db.repositories.canonical_synonym_repository.CanonicalSynonymRepository@f97a2a943d
   - cosa.rest.multimodal_munger.MultiModalMunger@8ed16b51bf
@@ -34,5 +34,5 @@ A spoken question is reduced three ways: the verbatim text, a normalized form, a
 - `get_gist` returns an empty string when the LLM reply cannot be parsed.
 - `GistNormalizer` returns an empty string for blank input.
 - `add_synonym` sets the gist to the normalized text. The code says the gist normalizer is not wired in yet.
-- `add_synonym` returns `False` for an existing verbatim question and on any error. An embedding the API could not produce is stored as NULL.
+- `add_synonym` returns `False` for an existing verbatim question and on any error. `add_synonym` embeds through the configured embedding provider with one short attempt per text, because it runs inside the save lock. An embedding it could not produce is stored as NULL.
 - The `Normalizer` is a singleton and loads the spaCy model named by `spacy model name`, default `en_core_web_sm`. It raises `RuntimeError` if that model is not installed.

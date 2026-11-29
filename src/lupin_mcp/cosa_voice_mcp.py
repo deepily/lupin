@@ -83,6 +83,7 @@ _SPEAKERPHONE_LIFTABLE_PRIORITIES = frozenset(
     p.value for p in NotificationPriority if p.value not in ( "high", "urgent" )
 )
 from cosa.utils.notification_utils import (
+    DISMISSED_SOURCE,
     format_questions_for_tts,
     convert_questions_for_api,
     format_open_ended_batch_for_tts,
@@ -379,8 +380,7 @@ def _validate_repo_account( project: str ) -> None:
     except ( requests.ConnectionError, requests.Timeout ) as e:
         # Catch BOTH ConnectionError (server down) AND Timeout (server up but
         # unresponsive). Without the Timeout case, a slow server propagates
-        # `requests.ReadTimeout` out of module-import scope and breaks every
-        # test that imports cosa_voice_mcp.
+        # `requests.ReadTimeout` out of server startup and kills the server.
         _ACCOUNT_VALIDATED = False
         _send_validation_error(
             f"Cannot reach Lupin server at {SERVER_URL} ({type( e ).__name__}).\n"
@@ -389,7 +389,7 @@ def _validate_repo_account( project: str ) -> None:
         )
         return
     except Exception as e:
-        # Final fallback — never let validation explode at import time.
+        # Final fallback — never let validation explode at server startup.
         _ACCOUNT_VALIDATED = False
         logger.warning( f"Repo account validation aborted: {type( e ).__name__}: {e}" )
         return
@@ -488,27 +488,37 @@ _session_failed   = False               # True if real ID never arrived (fallbac
 # registered launch runs `python .../cosa_voice_mcp.py` in script mode.
 _IS_MCP_SERVER    = False
 
-# Validate repo service account (non-blocking — logs + notifies on failure)
-_validate_repo_account( PROJECT )
+def _validate_and_announce_startup():
+    """
+    Check the repo service account, then log the startup banner.
 
-# ── Startup banner (consolidated status to stderr) ──────────────────────
-_account_status = "validated" if _ACCOUNT_VALIDATED else "FAILED" if _ACCOUNT_VALIDATED is False else "skipped"
-_project_line   = f"  Project : {PROJECT} ({_PROJECT_SOURCE})" if PROJECT == CANONICAL_PROJECT else f"  Project : {PROJECT} ({_PROJECT_SOURCE}) -> {CANONICAL_PROJECT} (config)"
-_banner_lines   = [
-    "",
-    "=" * 42,
-    f"  cosa-voice MCP v{__version__} — Runtime",
-    "=" * 42,
-    _project_line,
-    f"  Session : {SESSION_ID}",
-    f"  Sender  : {SENDER_ID}",
-    f"  Server  : {SERVER_URL}",
-    f"  Account : {_account_status}",
-    "=" * 42,
-    "",
-]
-for _line in _banner_lines:
-    logger.info( _line )
+    Requires:
+        - the module's project, session id, sender id and server URL are set
+
+    Ensures:
+        - runs _validate_repo_account once, which may log in to SERVER_URL and post an alert
+        - logs the banner naming the project, session, sender, server and account status
+        - only the server entry point calls it, so an importing process dials no server
+    """
+    _validate_repo_account( PROJECT )
+
+    account_status = "validated" if _ACCOUNT_VALIDATED else "FAILED" if _ACCOUNT_VALIDATED is False else "skipped"
+    project_line   = f"  Project : {PROJECT} ({_PROJECT_SOURCE})" if PROJECT == CANONICAL_PROJECT else f"  Project : {PROJECT} ({_PROJECT_SOURCE}) -> {CANONICAL_PROJECT} (config)"
+    banner_lines   = [
+        "",
+        "=" * 42,
+        f"  cosa-voice MCP v{__version__} — Runtime",
+        "=" * 42,
+        project_line,
+        f"  Session : {SESSION_ID}",
+        f"  Sender  : {SENDER_ID}",
+        f"  Server  : {SERVER_URL}",
+        f"  Account : {account_status}",
+        "=" * 42,
+        "",
+    ]
+    for line in banner_lines:
+        logger.info( line )
 
 
 def _watch_bridge_for_changes( stop_event=None, poll_interval=2.0, max_iterations=None ):
@@ -1975,7 +1985,7 @@ def ask_yes_no(
     """
     Ask a yes/no question and get the user's response as a string. A convenience wrapper for quick binary decisions, with a third "Neither" escape hatch for when the question itself needs re-framing. The user may attach a qualifying comment to any answer via the UI.
 
-    Returns an annotated string: "yes", "no" or "neither", optionally suffixed with "[comment: ...]", and PREFIXED with "[default used] " (the same prefix `converse` uses) when the value is a substituted default rather than something the user chose. On ANY non-answer (timeout, expiry, user offline, transport error, server error, request-validation failure) it returns the default PREFIXED with "[default used] ": this verb has no error shape, and a bare default would be indistinguishable from a keypress. A genuine keypress is returned CLEAN. A prefixed value is NOT a ruling: do not treat it as authorization. On "neither", treat the response as a signal that the question needs re-framing, not as a soft yes or no: read the comment (if present) and ask a clearer follow-up.
+    Returns an annotated string: "yes", "no" or "neither", optionally suffixed with "[comment: ...]". A substituted default, which the user did not choose, starts with "[default used] " (the same prefix `converse` uses). A timeout, expiry, offline user, transport error, server error or invalid request returns the default with that prefix. A bare default would look like a keypress. The one exception is a card the user closes with the ✕. It returns "[error: dismissed]", with no default and no yes or no. A real keypress comes back with no prefix. A prefixed value is not a ruling: do not treat it as authorization. On "neither", the question needs re-framing; it is not a soft yes or no. Read the comment (if present) and ask a clearer follow-up.
 
     Requires:
         - question is a non-empty string
@@ -2038,6 +2048,10 @@ def ask_yes_no(
         if response.default_used:
             return f"{DEFAULT_USED_MARKER}{result}"
         return result
+
+    # The ✕ answers nothing, so no default stands in for it (row dd03b0f9).
+    if response.status == DISMISSED_SOURCE:
+        return f"[error: {response.status}]"
 
     # 🔴 THE CATCH-ALL, and it is why this verb is worse than the one row
     # e5f21fff is titled after. It swallows timeout, expiry, offline-without-a-
@@ -3015,7 +3029,7 @@ def spawn_sessions(
 
     Args:
         count: number of reviewers (1..INI `cc session spawn max reviewers`)
-        task_prompt: brief template; {role} {manager_session_id} {index} and tokens you supply are substituted
+        task_prompt: brief template; {role} {manager_session_id} {batch_index} {index} and tokens you supply are substituted. {batch_index} = this seat's 1-based position in this call (1..count): use it to pick one brief per seat. {index} = the session-name slot (-N), the lowest free number across roles and earlier batches, so it is not the position when the manager already has seats
         role: reviewer | author | observer | manager (fills the brief's {role})
         project: child project (cwd, CLAUDE.md)
         persona_preference: str | list, an ordered chain ("Rio,Krishna,*" or a list) sent to each child as COSA_VOICE_PERSONA_CHAIN. SessionStart takes the first FREE name, then `*` takes anything free; exhausting the chain without `*` is a LOUD failure (persona-less child, never re-allocated); siblings take successive names.
@@ -4784,6 +4798,7 @@ def podcast_for_rick(
     script_type : str = "",
     languages   : Union[ list[ str ], str ] = "",
     review      : str = "",
+    length      : str = "",
 ) -> dict:
     """
     Ask Rick about a podcast of one file, wait for his answer, and start it on a yes.
@@ -4796,11 +4811,14 @@ def podcast_for_rick(
         path: Absolute path to a file in the main checkout of a registered repo. A file inside a
             git worktree is refused: the server cannot see it, so write it to the main checkout's io/tmp.
         card_id: A card from an earlier call, to resume instead of asking again.
-        script_type: "research_critical" (the default when empty) or "status_report", a five minute spoken status report.
+        script_type: "research_critical" (the default when empty); "status_report", a five minute spoken status report;
+            or "explainer", a walkthrough of how a system works from beginning to end, which stops for script review.
             It is recorded on the card Rick answers, so it cannot change after his yes.
         languages: Empty for English only, or a list or comma string of codes such as ["en", "es-MX"].
         review: Empty for the script type's own default, "ask" to stop for script review, or "one_shot" to run without any stop.
             A status report defaults to one_shot. It is recorded on the card, so it cannot change after Rick's yes.
+        length: "short" (about 5 minutes), "medium" (about 10) or "long" (15 to 30); empty for the script type's own default,
+            which is medium, or short for a status report. It is recorded on the card, so it cannot change after Rick's yes.
 
     Returns:
         { status: "started", card_id, job_id, ... } after a yes and a successful start;
@@ -4833,6 +4851,7 @@ def podcast_for_rick(
         script_type  = script_type,
         languages    = languages,
         review       = review,
+        length       = length,
     )
 
 
@@ -5026,6 +5045,8 @@ if __name__ == "__main__":
     # environment check, and for what a future console_scripts entry point owes.
     _IS_MCP_SERVER = True
     install_sigterm_handler()
+    # The account check logs in to the server, so it runs here and never on import (row a268d43a).
+    _validate_and_announce_startup()
     # PHASE 2 STARTS HERE AND NOWHERE ELSE (row `87ae7234`). Importing this module
     # must not start a poll loop that credits coverage to no test.
     _start_bridge_watch()

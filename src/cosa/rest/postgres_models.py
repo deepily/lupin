@@ -18,11 +18,13 @@ from sqlalchemy import (
     Text,
     Index,
     CheckConstraint,
+    UniqueConstraint,
     func,
     text
 )
 from sqlalchemy import JSON
 from sqlalchemy.dialects.postgresql import UUID, JSONB, INET
+from pgvector.sqlalchemy import Vector
 from sqlalchemy.orm import DeclarativeBase, relationship, Mapped, mapped_column
 from datetime import datetime
 from typing import Optional, List
@@ -811,6 +813,9 @@ class ProxyDecision( Base ):
         - created_at defaults to current timestamp
         - ratification_state defaults to "not_required"
         - metadata stored as JSONB for extensibility
+        - rule_agreement is True when the human answer agrees with what `action` implies (act and suggest imply approval),
+          False when it does not, and NULL for a shadow or defer row and for a row nobody answered. It is separate from
+          success, which is the human answer agreeing with `decision_value`. This is Mr. Radio's reading of "rule", for Rick to confirm.
     """
     __tablename__ = "proxy_decisions"
 
@@ -897,13 +902,22 @@ class ProxyDecision( Base ):
         nullable=True
     )
 
-    # Data provenance (organic, synthetic_seed, synthetic_generated)
+    # Data provenance (organic, proxy, uncarded, synthetic_seed, synthetic_generated)
     data_origin: Mapped[str] = mapped_column(
         String( 50 ),
         nullable=False,
         default="organic",
         server_default="organic",
         index=True
+    )
+
+    # Rule agreement, kept apart from "success" (phase 12). This is Mr. Radio's reading, for Rick to confirm:
+    # True when the human answer agrees with what `action` implies (act or suggest imply approval), False when it
+    # does not, NULL for a shadow or defer row and for a row nobody answered. Success is separate: the human
+    # answer agreeing with `decision_value`. The human answer itself stays on notifications.response_value.
+    rule_agreement: Mapped[Optional[bool]] = mapped_column(
+        Boolean,
+        nullable=True
     )
 
     # Timestamps
@@ -1137,14 +1151,308 @@ class PredictionLog( Base ):
         index=True
     )
 
+    # Ask-time forecast ledger (phase 2): nullable, written when the forecast is made
+    asked_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime( timezone=True ),
+        nullable=True
+    )
+    rendered_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime( timezone=True ),
+        nullable=True
+    )
+    fold_opened_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime( timezone=True ),
+        nullable=True
+    )
+    forecast_ready_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime( timezone=True ),
+        nullable=True
+    )
+    forecast_source: Mapped[Optional[str]] = mapped_column(
+        String( 50 ),
+        nullable=True
+    )
+    predictor_version: Mapped[Optional[str]] = mapped_column(
+        String( 100 ),
+        nullable=True
+    )
+    config_version: Mapped[Optional[str]] = mapped_column(
+        String( 100 ),
+        nullable=True
+    )
+    encoder_version: Mapped[Optional[str]] = mapped_column(
+        String( 100 ),
+        nullable=True
+    )
+    context_version: Mapped[Optional[str]] = mapped_column(
+        String( 100 ),
+        nullable=True
+    )
+    owner_email: Mapped[Optional[str]] = mapped_column(
+        String( 255 ),
+        nullable=True
+    )
+    evidence_ids: Mapped[Optional[dict]] = mapped_column(
+        JSONB,
+        nullable=True
+    )
+    evidence_scores: Mapped[Optional[dict]] = mapped_column(
+        JSONB,
+        nullable=True
+    )
+    abstention_reason: Mapped[Optional[str]] = mapped_column(
+        Text,
+        nullable=True
+    )
+    latency_ms: Mapped[Optional[float]] = mapped_column(
+        Float,
+        nullable=True
+    )
+    display_decision: Mapped[Optional[str]] = mapped_column(
+        String( 50 ),
+        nullable=True
+    )
+    original_message: Mapped[Optional[str]] = mapped_column(
+        Text,
+        nullable=True
+    )
+    batch_question_key: Mapped[Optional[str]] = mapped_column(
+        String( 255 ),
+        nullable=True
+    )
+    code_identity: Mapped[Optional[dict]] = mapped_column(
+        JSONB,
+        nullable=True
+    )
+    always_yes_rate: Mapped[Optional[dict]] = mapped_column(
+        JSONB,
+        nullable=True
+    )
+    # Per-header forecast of a multiple-choice card (phase 7): { header: { candidate, confidence, cases } | { reason } }.
+    # NULL = the per-field predictor did not make this forecast.
+    field_forecasts: Mapped[Optional[dict]] = mapped_column(
+        JSONB,
+        nullable=True
+    )
+    # The three-way challenger's stance for a yes/no ask, recorded beside the live forecast and never shown:
+    # { value, qualifier, confidence, probabilities, neighbours } or { status, error_class }. NULL = it did not run.
+    three_way_shadow: Mapped[Optional[dict]] = mapped_column(
+        JSONB,
+        nullable=True
+    )
+    # The answer controls' state at the moment the forecast fold was first opened (written by the seen route,
+    # first write wins). Same JSONB shape as actual_value, so the two compare key for key. NULL = unknown.
+    draft_at_reveal: Mapped[Optional[dict]] = mapped_column(
+        JSONB,
+        nullable=True
+    )
+
     # Indexes
     __table_args__ = (
         Index( 'idx_prediction_log_response_type_category', 'response_type', 'category' ),
         Index( 'idx_prediction_log_predicted_at', 'predicted_at' ),
+        UniqueConstraint( 'notification_id', name='uq_prediction_log_notification_id' ),
     )
 
     def __repr__( self ) -> str:
         return f"<PredictionLog(id={self.id}, type='{self.response_type}', category='{self.category}', match={self.accuracy_match})>"
+
+
+# The vector store module imports Base from here, which is already bound at this point.
+from cosa.rest.db.vector_store_models import EMBEDDING_DIM  # noqa: E402
+
+
+class PreferencePrinciple( Base ):
+    """
+    A short conditional principle the preference learner holds about one owner.
+
+    Requires:
+        - owner_id, kind, dimension, statement, scope and extractor_version are set
+        - kind is "decision" or "ask_form"; scope is "global" or "project:<name>"
+
+    Ensures:
+        - id is an automatically generated UUID
+        - status is never stored; it is derived from preference_evidence
+        - continues_principle_id, when set, names the earlier principle this one continues after a re-extraction;
+          a ruling on that earlier principle then applies here. It is NULL for a principle that continues none
+        - the one writer rule: only the extractor job writes it, and only when the model's relation names a principle
+          of an earlier extractor_version (the lowest id if several). It is never written for a relation within one
+          version, and a supports, contradicts or refines relation is never a reason to write it
+        - embedding is a 768-dimension vector, comparable only within one encoder_version
+    """
+
+    __tablename__ = "preference_principles"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID( as_uuid=True ), primary_key=True, default=uuid.uuid4, server_default=func.gen_random_uuid()
+    )
+    owner_id: Mapped[str]                      = mapped_column( String( 64 ), nullable=False, index=True )
+    kind: Mapped[str]                          = mapped_column( String( 20 ), nullable=False )
+    dimension: Mapped[str]                     = mapped_column( String( 255 ), nullable=False )
+    statement: Mapped[str]                     = mapped_column( Text, nullable=False )
+    rationale: Mapped[Optional[str]]           = mapped_column( Text, nullable=True )
+    scope: Mapped[str]                         = mapped_column( String( 255 ), nullable=False )
+    embedding: Mapped[Optional[list]]          = mapped_column( Vector( EMBEDDING_DIM ), nullable=True )
+    encoder_version: Mapped[Optional[str]]     = mapped_column( String( 100 ), nullable=True )
+    extractor_version: Mapped[str]             = mapped_column( String( 100 ), nullable=False )
+    continues_principle_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID( as_uuid=True ), ForeignKey( "preference_principles.id" ), nullable=True
+    )
+    created_at: Mapped[datetime]               = mapped_column(
+        DateTime( timezone=True ), nullable=False, default=func.now(), server_default=func.now()
+    )
+
+    def __repr__( self ) -> str:
+        return f"<PreferencePrinciple(id={self.id}, kind='{self.kind}', dimension='{self.dimension}')>"
+
+
+class PreferenceEvidence( Base ):
+    """
+    One timed piece of evidence for or against a principle. Append-only.
+
+    Requires:
+        - principle_id references preference_principles
+        - relation is "supports", "contradicts" or "refines"; source is "extractor" or "review_card"
+
+    Ensures:
+        - one row per ( principle_id, notification_id, field_key, extractor_version, source )
+        - usable at an ask only when answered_at and extracted_at are both at or before it
+        - no foreign key to notifications, so pruning notifications never removes evidence
+        - session_key, when set, is the session of the answered notification, stored when the row is written so
+          that status can count sessions after the notification is pruned; NULL when the writer had none
+        - source_key, when set, names the one source behind the row (the same card asked twice, or one instruction restated),
+          so status counts copies of a source once
+        - condition_key, when set, is the writer's canonical form of condition, stored when the row is written so
+          status compares keys and makes no model call
+        - caveat, when set, is the writer's short warning for the forecaster (cut to 200 characters where it is read)
+        - decision_stage, when set, is who_decides or what_to_do_once_asked; antecedent, when set, is the principle's
+          antecedent as the extractor quoted it
+        - standing_quote, when set, is the answer's own words stating a rule beyond its card; NULL means an inferred refusal
+        - all six are NULL on every row written before they existed, and are never backfilled
+    """
+
+    __tablename__ = "preference_evidence"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID( as_uuid=True ), primary_key=True, default=uuid.uuid4, server_default=func.gen_random_uuid()
+    )
+    principle_id: Mapped[uuid.UUID]            = mapped_column(
+        UUID( as_uuid=True ), ForeignKey( "preference_principles.id" ), nullable=False, index=True
+    )
+    notification_id: Mapped[uuid.UUID]         = mapped_column( UUID( as_uuid=True ), nullable=False, index=True )
+    field_key: Mapped[str]                     = mapped_column( String( 255 ), nullable=False )
+    relation: Mapped[str]                      = mapped_column( String( 20 ), nullable=False )
+    condition: Mapped[Optional[str]]           = mapped_column( Text, nullable=True )
+    answered_at: Mapped[datetime]              = mapped_column( DateTime( timezone=True ), nullable=False )
+    extracted_at: Mapped[datetime]             = mapped_column( DateTime( timezone=True ), nullable=False )
+    extractor_version: Mapped[str]             = mapped_column( String( 100 ), nullable=False )
+    retracted_at: Mapped[Optional[datetime]]   = mapped_column( DateTime( timezone=True ), nullable=True )
+    source: Mapped[str]                        = mapped_column( String( 20 ), nullable=False )
+    session_key: Mapped[Optional[str]]         = mapped_column( String( 255 ), nullable=True )
+    source_key: Mapped[Optional[str]]          = mapped_column( String( 255 ), nullable=True )
+    condition_key: Mapped[Optional[str]]       = mapped_column( Text, nullable=True )
+    caveat: Mapped[Optional[str]]              = mapped_column( Text, nullable=True )
+    decision_stage: Mapped[Optional[str]]      = mapped_column( String( 100 ), nullable=True )
+    antecedent: Mapped[Optional[str]]          = mapped_column( Text, nullable=True )
+    standing_quote: Mapped[Optional[str]]      = mapped_column( Text, nullable=True )
+
+    __table_args__ = (
+        UniqueConstraint( 'principle_id', 'notification_id', 'field_key', 'extractor_version', 'source', name='uq_preference_evidence_key' ),
+    )
+
+    def __repr__( self ) -> str:
+        return f"<PreferenceEvidence(principle_id={self.principle_id}, notification_id={self.notification_id}, relation='{self.relation}')>"
+
+
+class AnswerMeaning( Base ):
+    """
+    One versioned reading of a stored answer. Append-only.
+
+    It records what the answer meant, apart from what was literally said.
+
+    Requires:
+        - schema_version names the layout of the JSON columns; annotator names who or what read the answer
+        - source is "labeller" or "human"
+
+    Ensures:
+        - one row per ( notification_id, schema_version, annotator ); a new version is a new row and the old row stays
+        - no foreign key to notifications, so pruning notifications never removes a reading
+        - session_key, when set, is the session of the answered notification, stored when the row is written
+        - native_answer holds, per field key, the selected option ids, an explicit empty selection, write-in text and the
+          options merely referred to; acts, conditions and unknowns are lists; each condition carries modifies_option_id,
+          the option it changes or None when it applies to the whole answer
+    """
+
+    __tablename__ = "answer_meaning"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID( as_uuid=True ), primary_key=True, default=uuid.uuid4, server_default=func.gen_random_uuid()
+    )
+    notification_id: Mapped[uuid.UUID]         = mapped_column( UUID( as_uuid=True ), nullable=False, index=True )
+    schema_version: Mapped[str]                = mapped_column( String( 50 ), nullable=False )
+    annotator: Mapped[str]                     = mapped_column( String( 100 ), nullable=False )
+    source: Mapped[str]                        = mapped_column( String( 20 ), nullable=False )
+    native_answer: Mapped[dict]                = mapped_column( JSONB, nullable=False )
+    acts: Mapped[list]                         = mapped_column( JSONB, nullable=False )
+    conditions: Mapped[list]                   = mapped_column( JSONB, nullable=False )
+    alignment: Mapped[str]                     = mapped_column( String( 30 ), nullable=False )
+    unknowns: Mapped[list]                     = mapped_column( JSONB, nullable=False )
+    supporting_spans: Mapped[Optional[list]]   = mapped_column( JSONB, nullable=True )
+    uncertainty: Mapped[Optional[float]]       = mapped_column( Float, nullable=True )
+    answered_at: Mapped[Optional[datetime]]    = mapped_column( DateTime( timezone=True ), nullable=True )
+    annotated_at: Mapped[datetime]             = mapped_column( DateTime( timezone=True ), nullable=False )
+    session_key: Mapped[Optional[str]]         = mapped_column( String( 255 ), nullable=True )
+
+    __table_args__ = (
+        UniqueConstraint( 'notification_id', 'schema_version', 'annotator', name='uq_answer_meaning_key' ),
+    )
+
+    def __repr__( self ) -> str:
+        return f"<AnswerMeaning(notification_id={self.notification_id}, schema_version='{self.schema_version}', annotator='{self.annotator}')>"
+
+
+class PredictionArmForecast( Base ):
+    """
+    One forecast per notification and arm, the displayed arm included.
+
+    Requires:
+        - notification_id references a valid notifications row
+        - arm is a non-empty arm name
+
+    Ensures:
+        - one row per ( notification_id, arm )
+        - displayed is true for the arm whose forecast the card showed
+        - a late forecast is derived from forecast_ready_at, never stored
+        - evidence_ids holds different ids by arm: the principle ids the forecast was given for the principles forecast,
+          and the neighbour case ids for the case-based arm that showed the card, so a report never mixes the two
+        - applicability, when set, lists { principle_id, rule } for each principle the applicability checks dropped for this card;
+          it is written only with that switch on, so NULL means the checks did not run and [] means they ran and dropped none
+    """
+
+    __tablename__ = "prediction_arm_forecast"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID( as_uuid=True ), primary_key=True, default=uuid.uuid4, server_default=func.gen_random_uuid()
+    )
+    notification_id: Mapped[uuid.UUID]         = mapped_column(
+        UUID( as_uuid=True ), ForeignKey( "notifications.id", ondelete="CASCADE" ), nullable=False, index=True
+    )
+    arm: Mapped[str]                           = mapped_column( String( 50 ), nullable=False )
+    predictor_version: Mapped[Optional[str]]   = mapped_column( String( 100 ), nullable=True )
+    forecast: Mapped[Optional[dict]]           = mapped_column( JSONB, nullable=True )
+    input_cutoff: Mapped[Optional[datetime]]   = mapped_column( DateTime( timezone=True ), nullable=True )
+    evidence_ids: Mapped[Optional[list]]       = mapped_column( JSONB, nullable=True )
+    forecast_ready_at: Mapped[Optional[datetime]] = mapped_column( DateTime( timezone=True ), nullable=True )
+    abstention_reason: Mapped[Optional[str]]   = mapped_column( Text, nullable=True )
+    applicability: Mapped[Optional[list]]      = mapped_column( JSONB, nullable=True )
+    displayed: Mapped[bool]                    = mapped_column( nullable=False, default=False, server_default=text( "false" ) )
+
+    __table_args__ = (
+        UniqueConstraint( 'notification_id', 'arm', name='uq_prediction_arm_forecast_notification_arm' ),
+    )
+
+    def __repr__( self ) -> str:
+        return f"<PredictionArmForecast(notification_id={self.notification_id}, arm='{self.arm}', displayed={self.displayed})>"
 
 
 # ============================================================================

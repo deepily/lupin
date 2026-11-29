@@ -20,6 +20,15 @@ from unittest.mock import Mock, MagicMock, patch
 
 import cosa.rest.routers.notifications as N
 from cosa.rest.routers.notifications import submit_notification_response
+import pytest
+
+from tests.helpers.fake_database import fake_no_forecast_row
+
+
+@pytest.fixture( autouse=True )
+def forecast_database( monkeypatch ):
+    """An answer reads its forecast row; here there is none, and no database is opened."""
+    yield from fake_no_forecast_row( monkeypatch )
 
 
 UID_STR = "12345678-1234-5678-1234-567812345678"

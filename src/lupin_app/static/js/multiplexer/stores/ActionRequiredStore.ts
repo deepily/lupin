@@ -55,9 +55,11 @@ import type {
   ActionRequiredItem,
   ActionRequiredChangeKind,
   ActionRequiredResponse,
+  ActionRequiredRoute,
   ActionRequiredStep,
   ConnectionLifecyclePayload,
   ConnectionStateChangePayload,
+  ContextForecastPayload,
   LupinEvent,
   PredictionHint,
   StoreActionRequiredChangedPayload,
@@ -105,24 +107,6 @@ export function isAwaitingActivation(item: Pick<ActionRequiredItem, "state" | "e
 /** The number of cards in `items` still owed an answer. */
 export function countLiveActionRequired(items: ReadonlyArray<{ readonly state: string }>): number {
   return items.filter(isActionRequiredLive).length;
-}
-
-/**
- * What the ✕ answers a prompt with — parity A-2 #2g, legacy `cancelActionRequired`.
- *
- * Ensures:
- *   - the prompt's own default when it has one, an empty string included (legacy tests
- *     for undefined/null only)
- *   - otherwise: yes_no → "no"; multiple_choice and open_ended_batch → the string
- *     '{"cancelled":true,"answers":{}}', sent verbatim as legacy sends it; else "[cancelled]"
- */
-export function cancelResponseFor(item: Pick<ActionRequiredItem, "default" | "response_type">): string {
-  if (item.default !== undefined) return item.default;
-  if (item.response_type === "yes_no") return "no";
-  if (item.response_type === "multiple_choice" || item.response_type === "open_ended_batch") {
-    return JSON.stringify({ cancelled: true, answers: {} });
-  }
-  return "[cancelled]";
 }
 
 /** The slice of the API client the store needs: a `post` that returns the body. */
@@ -264,6 +248,12 @@ export interface ServerNotificationFields {
   prediction_hint     ?: PredictionHint;
 }
 
+/** The `prediction_hint_updated` frame: the card's id and its current Haiku forecast. */
+interface HintUpdatedPayload {
+  notification_id? : string;
+  context_forecast?: ContextForecastPayload;
+}
+
 interface RespondedPayload {
   id_hash         ?: string;
   notification_id ?: string;
@@ -273,6 +263,8 @@ interface RespondedPayload {
 interface ExpiredPayload {
   id_hash         ?: string;
   notification_id ?: string;
+  /** True when the server settled the card as dismissed: no default was applied. */
+  dismissed       ?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -302,7 +294,9 @@ export interface ActionRequiredStore {
    * re-throws so the caller (renderer) can render an inline error stripe and
    * re-enable the widget for retry.
    */
-  respondAndAwait(idHash: string, response: ActionRequiredResponse): Promise<void>;
+  respondAndAwait(idHash: string, response: ActionRequiredResponse, route?: ActionRequiredRoute): Promise<void>;
+  // The ✕: dismiss without answering. Throws as `respondAndAwait` does, and leaves the entry "failed".
+  dismissAndAwait(idHash: string): Promise<void>;
   /**
    * The operator's ⏸️ — parity A-2 #2f, legacy `togglePause` / `pauseActionRequired` /
    * `resumeActionRequired`.
@@ -319,6 +313,16 @@ export interface ActionRequiredStore {
    *   - returns true when the card is now paused, false otherwise
    */
   togglePause(idHash: string): boolean;
+  /**
+   * Replace a card's background Haiku forecast.
+   *
+   * Requires:
+   *   - idHash names a card the store holds; forecast is the payload of a `prediction_hint_updated` frame or of the fetch route
+   * Ensures:
+   *   - the card's hint carries the new forecast and "context-forecast" is emitted, so the card repaints with the fold as it was
+   *   - an unknown id, or a card that has no hint, is left alone and emits nothing
+   */
+  applyContextForecast(idHash: string, forecast: ContextForecastPayload): void;
   /**
    * Remember a multiple_choice card's stepper position — parity A-1c2.
    *
@@ -457,7 +461,7 @@ class ActionRequiredStoreImpl implements ActionRequiredStore {
   /**
    * Posts the user's answer for a prompt and waits for the server to accept it.
    */
-  async respondAndAwait(idHash: string, response: ActionRequiredResponse): Promise<void> {
+  async respondAndAwait(idHash: string, response: ActionRequiredResponse, route?: ActionRequiredRoute): Promise<void> {
     const entry = this.entries.get(idHash);
     if (!entry) throw new Error(`Unknown action_required id: ${idHash}`);
     if (entry.data.state !== "pending" && entry.data.state !== "failed") {
@@ -476,6 +480,7 @@ class ActionRequiredStoreImpl implements ActionRequiredStore {
       await this.api.post<unknown>("/api/notify/response", {
         notification_id : idHash,
         response_value  : toWireResponseValue(response),
+        ...(route === undefined ? {} : { input_route: route }),
       });
     } catch (err) {
       if (stillOurs()) {
@@ -490,6 +495,32 @@ class ActionRequiredStoreImpl implements ActionRequiredStore {
     entry.actor.send({ type: "RESPOND" });
     this.emitWithDetails("responded", idHash, { response });
     this.retire(entry, RESPONDED_GRACE_MS);
+  }
+
+  async dismissAndAwait(idHash: string): Promise<void> {
+    const entry = this.entries.get(idHash);
+    if (!entry) throw new Error(`Unknown action_required id: ${idHash}`);
+    if (entry.data.state !== "pending" && entry.data.state !== "failed") {
+      throw new Error(`Cannot dismissAndAwait in state ${entry.data.state}: ${idHash}`);
+    }
+
+    entry.data = { ...entry.data, state: "submitting" };
+    this.stopInterval(entry);
+    this.emitWithDetails("responded-pending", idHash, {});
+
+    // The server's own `notification_expired` may arrive first and finish the card.
+    const stillOurs = (): boolean => this.entries.get(idHash) === entry && entry.data.state === "submitting";
+    try {
+      await this.api.post<unknown>("/api/notify/response", { notification_id : idHash, dismissed : true });
+    } catch (err) {
+      if (stillOurs()) {
+        entry.data = { ...entry.data, state: "failed" };
+        this.emitWithDetails("failed", idHash, { error: err });
+      }
+      throw err;
+    }
+    if (!stillOurs()) return;
+    this.expireEntry(entry, false);
   }
 
   /**
@@ -512,6 +543,11 @@ class ActionRequiredStoreImpl implements ActionRequiredStore {
   // -------------------------------------------------------------------------
 
   private subscribe(): void {
+    this.unsubscribers.push(
+      this.bus.on<HintUpdatedPayload>("prediction_hint_updated", (e) => {
+        if (e.payload.notification_id && e.payload.context_forecast) this.applyContextForecast(e.payload.notification_id, e.payload.context_forecast);
+      }),
+    );
     this.unsubscribers.push(
       this.bus.on<QueueUpdatePayload>("notification_queue_update", (e) => this.onQueueUpdate(e)),
     );
@@ -675,10 +711,10 @@ class ActionRequiredStoreImpl implements ActionRequiredStore {
   }
 
   /** Local countdown or server event: mark expired with the default read-back, then retire. */
-  private expireEntry(entry: ActorEntry): void {
+  private expireEntry(entry: ActorEntry, applyDefault = true): void {
     this.stopInterval(entry);
     const next: ActionRequiredItem = { ...entry.data, state: "expired" };
-    if (entry.data.default !== undefined) next.response = entry.data.default;
+    if (applyDefault && entry.data.default !== undefined) next.response = entry.data.default;
     entry.data = next;
     entry.actor.send({ type: "EXPIRE" });
     this.emit("expired", entry.data.id_hash);
@@ -694,7 +730,7 @@ class ActionRequiredStoreImpl implements ActionRequiredStore {
     if (!entry) return;
     const s = entry.data.state;
     if (s !== "pending" && s !== "failed" && s !== "submitting") return;   // already finishing
-    this.expireEntry(entry);
+    this.expireEntry(entry, e.payload.dismissed !== true);   // a dismissed card took no default
   }
 
   /**
@@ -737,6 +773,16 @@ class ActionRequiredStoreImpl implements ActionRequiredStore {
     }
     this.emitCountdown("resumed", entry);
     return false;
+  }
+
+  /**
+   * Puts a new background forecast on a card's hint and repaints the card.
+   */
+  applyContextForecast(idHash: string, forecast: ContextForecastPayload): void {
+    const entry = this.entries.get(idHash);
+    if (entry === undefined || entry.data.prediction_hint === undefined) return;
+    entry.data = { ...entry.data, prediction_hint: { ...entry.data.prediction_hint, context_forecast: forecast } };
+    this.emit("context-forecast", idHash);
   }
 
   /**

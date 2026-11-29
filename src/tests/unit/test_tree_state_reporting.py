@@ -218,7 +218,7 @@ def test_the_live_hook_prints_the_line_before_any_early_return():
     source = open( ROOT_CONFTEST ).read()
     body   = source[ source.index( "def pytest_terminal_summary(" ) : ]
     call   = body.index( "tree_state_line(" )
-    early  = body.index( '_NETWORK_MODE not in ( "count", "block" )' )
+    early  = body.index( 'mode not in ( "count", "block" )' )
     assert call < early, (
         "tree_state_line is called after the network guard's early return — on a default "
         "run the mode is off, so the line would never print"
@@ -436,6 +436,7 @@ def _env_line( monkeypatch, network_raw, coverage_at_start=( None, None, None ) 
     about what the line reports.
     """
     monkeypatch.setattr( root_conftest, "_NETWORK_MODE_RAW", network_raw )
+    monkeypatch.setattr( root_conftest, "_run_mode", lambda: "off" )      # as a run that saw no unit path
     monkeypatch.setattr( root_conftest, "_NETWORK_MODE", ( network_raw or "off" ).strip().lower() )
     monkeypatch.setattr( root_conftest, "_COVERAGE_FILE_AT_START", coverage_at_start )
 
@@ -542,7 +543,7 @@ def test_the_live_hook_prints_the_env_line_before_any_early_return():
     source = open( ROOT_CONFTEST ).read()
     body   = source[ source.index( "def pytest_terminal_summary(" ) : ]
     call   = body.index( "[test-env]" )
-    early  = body.index( '_NETWORK_MODE not in ( "count", "block" )' )
+    early  = body.index( 'mode not in ( "count", "block" )' )
     assert call < early, (
         "the [test-env] line is written after the network guard's early return — on a "
         "default run the mode is off, so it would never print"

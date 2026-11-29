@@ -35,7 +35,7 @@ from contextlib import asynccontextmanager
 from typing import Optional
 
 import cosa.utils.util as cu
-from cosa.agents.shared.worktree_reaper import drain_then_remove
+from cosa.agents.shared.worktree_reaper import drain_then_remove, JOB_LOCK_PREFIX
 from cosa.utils.worktree_venv import provision_worktree_venv
 from cosa.utils.worktree_artifacts import provision_worktree_artifacts
 
@@ -128,6 +128,7 @@ class WorktreeContext:
         self._auto_cleanup         : bool            = True
         self._cleanup_timeout_secs : int             = 30
         self._fallback_used        : bool            = False
+        self._locked               : bool            = False   # true only once __aenter__ has locked the record
 
     # ------------------------------------------------------------------
     # Context manager protocol
@@ -181,6 +182,14 @@ class WorktreeContext:
             )
 
         self.path = target_path
+
+        # Lock the record while the job runs (row 07afc29a). A tree made inside the container records a
+        # gitdir under /var/lupin that a host `git worktree prune` reads as missing; git skips locked records.
+        # Fail open: an unlocked job still runs, and the end-of-job cleanup already copes with a dropped record.
+        lock = await self._run_git_in( project_root, "worktree", "lock", "--reason", f"{JOB_LOCK_PREFIX}{self.job_id}", target_path )
+        self._locked = lock[ "success" ]
+        if not self._locked:
+            logger.warning( f"[WorktreeContext] could not lock {target_path}; a host prune could drop its record: {lock[ 'stderr' ]}" )
 
         # ── Give the new worktree a .venv (row 9b2abfb7) ──────────────────────────
         #
@@ -236,6 +245,11 @@ class WorktreeContext:
         """
         if not self.enabled:
             return False
+
+        if self._locked:
+            # A locked tree cannot be removed. A failure here means the record is already gone, which the cleanup handles.
+            await self._run_git_in( cu.get_project_root(), "worktree", "unlock", self.path )
+            self._locked = False
 
         if not self._auto_cleanup:
             if self.debug: print( f"[WorktreeContext] auto_cleanup=false — preserving {self.path}" )
@@ -348,30 +362,48 @@ class WorktreeContext:
         Returns:
             dict with keys: success (bool), stdout (str), stderr (str), returncode (int)
         """
-        try:
-            proc = await asyncio.create_subprocess_exec(
-                "git", *args,
-                stdout = asyncio.subprocess.PIPE,
-                stderr = asyncio.subprocess.PIPE,
-                cwd    = cwd,
-            )
-            try:
-                stdout_bytes, stderr_bytes = await asyncio.wait_for(
-                    proc.communicate(), timeout=timeout,
-                )
-            except asyncio.TimeoutError:
-                proc.kill()
-                await proc.wait()
-                return { "success": False, "stdout": "", "stderr": f"timeout after {timeout}s", "returncode": -1 }
+        return await run_command_in( cwd, "git", *args, timeout=timeout )
 
-            return {
-                "success"    : proc.returncode == 0,
-                "stdout"     : stdout_bytes.decode( "utf-8", errors="replace" ).strip(),
-                "stderr"     : stderr_bytes.decode( "utf-8", errors="replace" ).strip(),
-                "returncode" : proc.returncode,
-            }
-        except Exception as e:
-            return { "success": False, "stdout": "", "stderr": str( e ), "returncode": -1 }
+
+async def run_command_in( cwd, command: str, *args: str, timeout: int = 60 ) -> dict:
+    """
+    Run `<command> <args>` in a cwd with a timeout, without blocking the event loop.
+
+    Requires:
+        - command is an executable name or path
+        - cwd is None (inherit) or a directory path
+        - timeout is the seconds the command may take
+
+    Ensures:
+        - returns { success, stdout, stderr, returncode }; stdout and stderr are decoded and stripped
+        - a command that outlives the timeout is killed and answers returncode -1 and "timeout after <n>s"
+        - an exception from spawning answers returncode -1 with the exception text
+        - never raises
+    """
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            command, *args,
+            stdout = asyncio.subprocess.PIPE,
+            stderr = asyncio.subprocess.PIPE,
+            cwd    = cwd,
+        )
+        try:
+            stdout_bytes, stderr_bytes = await asyncio.wait_for(
+                proc.communicate(), timeout=timeout,
+            )
+        except asyncio.TimeoutError:
+            proc.kill()
+            await proc.wait()
+            return { "success": False, "stdout": "", "stderr": f"timeout after {timeout}s", "returncode": -1 }
+
+        return {
+            "success"    : proc.returncode == 0,
+            "stdout"     : stdout_bytes.decode( "utf-8", errors="replace" ).strip(),
+            "stderr"     : stderr_bytes.decode( "utf-8", errors="replace" ).strip(),
+            "returncode" : proc.returncode,
+        }
+    except Exception as e:
+        return { "success": False, "stdout": "", "stderr": str( e ), "returncode": -1 }
 
 
 @asynccontextmanager

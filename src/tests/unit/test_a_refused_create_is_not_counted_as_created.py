@@ -84,6 +84,7 @@ def repo( monkeypatch ):
                          lambda actor, account_email=None, manager_fn=None: True )
     monkeypatch.setattr( tasks.frs, "get_enforcement_active", lambda: True )
     monkeypatch.setattr( tasks.frs, "get_allow_below", lambda: 0.9 )
+    monkeypatch.setattr( tasks.frs, "get_free_creates", lambda: 0 )     # judge on the ratio alone
     monkeypatch.setattr( tasks.frs, "get_window_hours", lambda: 24 )
     return fake
 

@@ -104,12 +104,9 @@ class TestPodcastScriptMethods:
     def test_total_word_count( self ):
         assert self._script().get_total_word_count() == 6
 
-    def test_calculated_duration_uses_estimate_when_positive( self ):
-        assert self._script( estimated_duration_minutes=7.5 ).calculated_duration_minutes == 7.5
-
-    def test_calculated_duration_falls_back_to_word_count( self ):
-        # estimate 0.0 => 6 words / 150 = 0.04
-        assert self._script( estimated_duration_minutes=0.0 ).calculated_duration_minutes == pytest.approx( 6 / 150.0 )
+    def test_calculated_duration_ignores_the_models_estimate( self ):
+        # 6 counted words / 150 = 0.04, whatever the estimate claims
+        assert self._script( estimated_duration_minutes=7.5 ).calculated_duration_minutes == pytest.approx( 6 / 150.0 )
 
 
 class TestFromMarkdown:

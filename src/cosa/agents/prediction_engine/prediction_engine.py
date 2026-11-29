@@ -18,8 +18,12 @@ Architecture:
     - Writes outcomes to prediction_log table via PredictionLogRepository
 """
 
+import hashlib
+import uuid
+import json
+import time
 from threading import Lock
-from typing import Optional, Dict, Any, List
+from typing import Any, Callable, Dict, List, Optional
 from datetime import datetime, timezone
 
 import cosa.utils.util as cu
@@ -30,6 +34,14 @@ from cosa.agents.prediction_engine.config import (
     DEFAULT_CBR_TOP_K,
     DEFAULT_CBR_SIMILARITY_THRESHOLD,
     DEFAULT_CONFIDENCE_THRESHOLD,
+    DEFAULT_RETRIEVAL_METRIC,
+    DEFAULT_CALIBRATION_ENABLED,
+    DEFAULT_FAILURE_VISIBILITY_ENABLED,
+    DEFAULT_THREE_WAY_ENABLED,
+    DEFAULT_RECENCY_HALF_LIFE_DAYS,
+    DEFAULT_PER_FIELD_MC_ENABLED,
+    DEFAULT_TIMEOUT_DEFAULTS_EXCLUDED_ENABLED,
+    VALID_RETRIEVAL_METRICS,
     DEFAULT_YES_NO_NO_MARGIN,
     DEFAULT_LANCEDB_TABLE,
     DEFAULT_EMBEDDING_FALLBACK_PORT,
@@ -45,6 +57,26 @@ from cosa.agents.prediction_engine.config import (
     STRATEGY_CBR_RETRIEVAL,
     STRATEGY_LLM_SYNTHESIS,
     STRATEGY_COLD_START,
+    STRATEGY_ERROR,
+    STRATEGY_TEST_OVERRIDE,
+    FORECAST_SOURCE_FOUNDATION,
+    PREDICTOR_VERSION,
+    DEFAULT_LOOKUP_NEITHER_FORECAST_ENABLED,
+    DEFAULT_COMPLETE_ACTION_SCORING_ENABLED,
+    DEFAULT_COMPLETE_ACTION_WHOLE_CARD_BATCH_ENABLED,
+    DEFAULT_CANDIDATE_RETRY_DEDUPE_ENABLED,
+    DEFAULT_CANDIDATE_TEMPLATE_CAP_ENABLED,
+    DEFAULT_CANDIDATE_TEMPLATE_CAP,
+    CANDIDATE_OVERFETCH_FACTOR,
+    DEFAULT_CATEGORY_AS_RANKING,
+    DEFAULT_CATEGORY_RANK_BOOST,
+    DEFAULT_LEXICAL_CANDIDATES_ENABLED,
+    DEFAULT_LEXICAL_CANDIDATES_MODE,
+    VALID_LEXICAL_CANDIDATES_MODES,
+    LEXICAL_POOL_LIMIT,
+    DEFAULT_WHOLE_WORD_CLASSIFIER_ENABLED,
+    DEFAULT_HINT_VOTE_JUDGED_FROM_LEDGER_ENABLED,
+    DEFAULT_MISSING_CASE_REPAIR_ENABLED,
     RESPONSE_TYPE_YES_NO,
     RESPONSE_TYPE_MULTIPLE_CHOICE,
     RESPONSE_TYPE_OPEN_ENDED,
@@ -52,8 +84,21 @@ from cosa.agents.prediction_engine.config import (
 )
 from cosa.agents.decision_proxy.cbr_decision_store import is_blank_case
 from cosa.agents.prediction_engine.prediction_result import PredictionResult
+from cosa.agents.prediction_engine import evidence_recorder
+from cosa.agents.prediction_engine import failure_visibility
+from cosa.agents.prediction_engine.candidate_filter import lexical_candidates, rank_with_category, thin_candidates
+from cosa.rest.code_identity import get_code_identity
+from cosa.rest.db.vector_errors import QueryVectorRefused
+from cosa.repo.symindex.candidates.rank_fusion import fuse
 from cosa.agents.prediction_engine.notification_category_classifier import NotificationCategoryClassifier
-from cosa.agents.prediction_engine.accuracy_comparators import get_comparator, _extract_qualifier
+from cosa.agents.prediction_engine.accuracy_comparators import get_comparator
+from cosa.utils.notification_utils import extract_qualifier_comment
+
+
+REASON_NEITHER_MAJORITY = "neither_majority_abstains_until_phase_8"
+
+# The case store's own source words for the endpoint's answer_source_of labels; anything not listed is stored "unknown"
+CASE_STORE_SOURCE_OF = { "human": "human", "default": "timeout_default" }
 
 
 class PredictionEngine:
@@ -108,6 +153,26 @@ class PredictionEngine:
             self.similarity_threshold = config_mgr.get( "prediction engine cbr similarity threshold", default=str( DEFAULT_CBR_SIMILARITY_THRESHOLD ), return_type="float" )
             self.confidence_threshold = config_mgr.get( "prediction engine confidence threshold", default=str( DEFAULT_CONFIDENCE_THRESHOLD ), return_type="float" )
             self.yes_no_no_margin     = config_mgr.get( "prediction engine yes no no margin", default=str( DEFAULT_YES_NO_NO_MARGIN ), return_type="float" )
+            self.retrieval_metric     = config_mgr.get( "prediction engine retrieval metric", default=DEFAULT_RETRIEVAL_METRIC )
+            self.calibration_enabled  = config_mgr.get( "prediction engine calibration enabled", default=str( DEFAULT_CALIBRATION_ENABLED ), return_type="boolean" )
+            self.failure_visibility_enabled = config_mgr.get( "prediction engine failure visibility enabled", default=str( DEFAULT_FAILURE_VISIBILITY_ENABLED ), return_type="boolean" )
+            self.three_way_enabled          = config_mgr.get( "prediction engine three way enabled", default=str( DEFAULT_THREE_WAY_ENABLED ), return_type="boolean" )
+            self.recency_half_life_days     = config_mgr.get( "prediction engine recency half life days", default=str( DEFAULT_RECENCY_HALF_LIFE_DAYS ), return_type="float" )
+            self.per_field_mc_enabled = config_mgr.get( "prediction engine per field multiple choice enabled", default=str( DEFAULT_PER_FIELD_MC_ENABLED ), return_type="boolean" )
+            self.timeout_defaults_excluded_enabled = config_mgr.get( "prediction engine timeout defaults excluded enabled", default=str( DEFAULT_TIMEOUT_DEFAULTS_EXCLUDED_ENABLED ), return_type="boolean" )
+            self.lookup_neither_forecast_enabled = config_mgr.get( "prediction engine lookup neither forecast enabled", default=str( DEFAULT_LOOKUP_NEITHER_FORECAST_ENABLED ), return_type="boolean" )
+            self.complete_action_scoring_enabled = config_mgr.get( "prediction engine complete action scoring enabled", default=str( DEFAULT_COMPLETE_ACTION_SCORING_ENABLED ), return_type="boolean" )
+            self.complete_action_whole_card_batch_enabled = config_mgr.get( "prediction engine complete action whole card batch enabled", default=str( DEFAULT_COMPLETE_ACTION_WHOLE_CARD_BATCH_ENABLED ), return_type="boolean" )
+            self.candidate_retry_dedupe_enabled = config_mgr.get( "prediction engine candidate retry dedupe enabled", default=str( DEFAULT_CANDIDATE_RETRY_DEDUPE_ENABLED ), return_type="boolean" )
+            self.candidate_template_cap_enabled = config_mgr.get( "prediction engine candidate template cap enabled", default=str( DEFAULT_CANDIDATE_TEMPLATE_CAP_ENABLED ), return_type="boolean" )
+            self.candidate_template_cap         = int( config_mgr.get( "prediction engine candidate template cap", default=str( DEFAULT_CANDIDATE_TEMPLATE_CAP ), return_type="int" ) )
+            self.category_as_ranking = config_mgr.get( "prediction engine category as ranking", default=str( DEFAULT_CATEGORY_AS_RANKING ), return_type="boolean" )
+            self.category_rank_boost = config_mgr.get( "prediction engine category rank boost", default=str( DEFAULT_CATEGORY_RANK_BOOST ), return_type="float" )
+            self.lexical_candidates_enabled = config_mgr.get( "prediction engine lexical candidates enabled", default=str( DEFAULT_LEXICAL_CANDIDATES_ENABLED ), return_type="boolean" )
+            self.lexical_candidates_mode    = config_mgr.get( "prediction engine lexical candidates mode", default=DEFAULT_LEXICAL_CANDIDATES_MODE )
+            self.whole_word_classifier_enabled = config_mgr.get( "prediction engine whole word classifier enabled", default=str( DEFAULT_WHOLE_WORD_CLASSIFIER_ENABLED ), return_type="boolean" )
+            self.hint_vote_judged_from_ledger_enabled = config_mgr.get( "prediction engine hint vote judged from ledger enabled", default=str( DEFAULT_HINT_VOTE_JUDGED_FROM_LEDGER_ENABLED ), return_type="boolean" )
+            self.missing_case_repair_enabled          = config_mgr.get( "prediction engine missing case repair enabled", default=str( DEFAULT_MISSING_CASE_REPAIR_ENABLED ), return_type="boolean" )
             self.lancedb_table        = config_mgr.get( "prediction engine lancedb table", default=DEFAULT_LANCEDB_TABLE )
             self._server_port         = config_mgr.get( "prediction engine embedding fallback port", default=str( DEFAULT_EMBEDDING_FALLBACK_PORT ), return_type="int" )
             # Open-ended prediction config
@@ -128,6 +193,26 @@ class PredictionEngine:
             self.similarity_threshold = DEFAULT_CBR_SIMILARITY_THRESHOLD
             self.confidence_threshold = DEFAULT_CONFIDENCE_THRESHOLD
             self.yes_no_no_margin     = DEFAULT_YES_NO_NO_MARGIN
+            self.retrieval_metric     = DEFAULT_RETRIEVAL_METRIC
+            self.calibration_enabled  = DEFAULT_CALIBRATION_ENABLED
+            self.failure_visibility_enabled = DEFAULT_FAILURE_VISIBILITY_ENABLED
+            self.three_way_enabled          = DEFAULT_THREE_WAY_ENABLED
+            self.recency_half_life_days     = DEFAULT_RECENCY_HALF_LIFE_DAYS
+            self.per_field_mc_enabled = DEFAULT_PER_FIELD_MC_ENABLED
+            self.timeout_defaults_excluded_enabled = DEFAULT_TIMEOUT_DEFAULTS_EXCLUDED_ENABLED
+            self.lookup_neither_forecast_enabled = DEFAULT_LOOKUP_NEITHER_FORECAST_ENABLED
+            self.complete_action_scoring_enabled = DEFAULT_COMPLETE_ACTION_SCORING_ENABLED
+            self.complete_action_whole_card_batch_enabled = DEFAULT_COMPLETE_ACTION_WHOLE_CARD_BATCH_ENABLED
+            self.candidate_retry_dedupe_enabled = DEFAULT_CANDIDATE_RETRY_DEDUPE_ENABLED
+            self.candidate_template_cap_enabled = DEFAULT_CANDIDATE_TEMPLATE_CAP_ENABLED
+            self.candidate_template_cap         = DEFAULT_CANDIDATE_TEMPLATE_CAP
+            self.category_as_ranking = DEFAULT_CATEGORY_AS_RANKING
+            self.category_rank_boost = DEFAULT_CATEGORY_RANK_BOOST
+            self.lexical_candidates_enabled = DEFAULT_LEXICAL_CANDIDATES_ENABLED
+            self.lexical_candidates_mode    = DEFAULT_LEXICAL_CANDIDATES_MODE
+            self.whole_word_classifier_enabled = DEFAULT_WHOLE_WORD_CLASSIFIER_ENABLED
+            self.hint_vote_judged_from_ledger_enabled = DEFAULT_HINT_VOTE_JUDGED_FROM_LEDGER_ENABLED
+            self.missing_case_repair_enabled          = DEFAULT_MISSING_CASE_REPAIR_ENABLED
             self.lancedb_table        = DEFAULT_LANCEDB_TABLE
             self._server_port         = DEFAULT_EMBEDDING_FALLBACK_PORT
             # Open-ended prediction defaults
@@ -141,15 +226,29 @@ class PredictionEngine:
             self.hint_voting_enabled                = DEFAULT_HINT_VOTING_ENABLED
             self.hint_vote_min_confidence_threshold = DEFAULT_HINT_VOTE_MIN_CONFIDENCE_THRESHOLD
 
+        if self.retrieval_metric not in VALID_RETRIEVAL_METRICS:
+            raise ValueError( f"prediction engine retrieval metric must be one of {VALID_RETRIEVAL_METRICS}, got {self.retrieval_metric!r}" )
+
+        # Checked here because a predictor catches the error thin_candidates would raise, and every ask would abstain.
+        if self.candidate_template_cap < 1:
+            raise ValueError( f"prediction engine candidate template cap must be at least 1, got {self.candidate_template_cap!r}" )
+
+        if self.lexical_candidates_mode not in VALID_LEXICAL_CANDIDATES_MODES:
+            raise ValueError( f"prediction engine lexical candidates mode must be one of {VALID_LEXICAL_CANDIDATES_MODES}, got {self.lexical_candidates_mode!r}" )
+        # The word ranking reads every case through find_similar; only the cosine query scans them all (the index is dot-only).
+        if self.lexical_candidates_enabled is True and self.retrieval_metric != "cosine":   # a real bool, as ConfigurationManager types it
+            raise ValueError( f"prediction engine lexical candidates need the cosine retrieval metric, got {self.retrieval_metric!r}" )
+
         # Retained for _get_embedding_store. None is legitimate — the store then
         # resolves its own configuration.
         self._config_mgr = config_mgr
 
         # Initialize classifier
-        self.classifier = NotificationCategoryClassifier( debug=self.debug )
+        self.classifier = NotificationCategoryClassifier( debug=self.debug, whole_word=self.whole_word_classifier_enabled is True )
 
         # Initialize embedding store (lazy — created on first use)
         self._embedding_store    = None
+        self.three_way_case_provider = None
         self._embedding_provider = None
         self._llm_client         = None
 
@@ -180,12 +279,37 @@ class PredictionEngine:
                 if self.debug: print( f"[PredictionEngine] Failed to load embedding store: {e}" )
         return self._embedding_store
 
-    def predict( self, notification_dict: Dict[str, Any] ) -> PredictionResult:
+    def predict( self, notification_dict: Dict[str, Any], query_vector: Optional[list] = None ) -> PredictionResult:
+        """
+        Generate a prediction and stamp what the forecast row stores about how it was made.
+
+        Requires:
+            - notification_dict as _predict_core requires
+            - query_vector is None, or the ask's embedding already computed (the replay passes the stored one)
+
+        Ensures:
+            - returns the PredictionResult _predict_core returns
+            - its metadata gains evidence_ids and evidence_scores (the cases this ask retrieved, in
+              retrieval order, two lists of one length) and latency_ms (wall time of the prediction)
+            - never raises, as _predict_core never raises
+        """
+        evidence_recorder.begin()
+        started = time.monotonic()
+        result  = self._predict_core( notification_dict, query_vector )
+        ids, scores = evidence_recorder.collect()
+        if result.metadata is None: result.metadata = {}
+        result.metadata[ "evidence_ids" ]    = ids
+        result.metadata[ "evidence_scores" ] = scores
+        result.metadata[ "latency_ms" ]      = round( ( time.monotonic() - started ) * 1000.0, 1 )
+        return result
+
+    def _predict_core( self, notification_dict: Dict[str, Any], query_vector: Optional[list] = None ) -> PredictionResult:
         """
         Generate a prediction for a notification response.
 
         Requires:
             - notification_dict contains: message, response_type, sender_id (optional)
+            - query_vector is None, or the ask's embedding; None keeps today's path and embeds the message
 
         Ensures:
             - Returns PredictionResult (cold_start if insufficient data or disabled)
@@ -196,6 +320,7 @@ class PredictionEngine:
         message       = notification_dict.get( "message", "" )
         response_type = notification_dict.get( "response_type", "" )
         sender_id     = notification_dict.get( "sender_id", "" )
+        owner_user_id = notification_dict.get( "recipient_id" )
 
         # Classify the notification
         category, class_confidence = self.classifier.classify( message, sender_id=sender_id )
@@ -221,25 +346,27 @@ class PredictionEngine:
         else:
             retrieval_text = message
 
-        embedding = self._generate_embedding( retrieval_text )
+        embedding = query_vector if query_vector is not None else self._generate_embedding( retrieval_text )
 
         # Dispatch by response type
         try:
             if response_type == RESPONSE_TYPE_YES_NO:
-                return self._predict_yes_no( message, category, embedding )
+                if self.lookup_neither_forecast_enabled:
+                    return self._predict_yes_no( message, category, embedding, owner_user_id=owner_user_id, ask_context=notification_dict )
+                return self._predict_yes_no( message, category, embedding, owner_user_id=owner_user_id )
 
             elif response_type == RESPONSE_TYPE_MULTIPLE_CHOICE:
                 options = notification_dict.get( "response_options" )
-                return self._predict_multiple_choice( message, category, embedding, options )
+                return self._predict_multiple_choice( message, category, embedding, options, owner_user_id=owner_user_id )
 
             elif response_type == RESPONSE_TYPE_OPEN_ENDED:
-                return self._predict_open_ended( message, category, embedding )
+                return self._predict_open_ended( message, category, embedding, owner_user_id=owner_user_id )
 
             elif response_type == RESPONSE_TYPE_OPEN_ENDED_BATCH:
                 # Pass the content key as the match text so exact-match compares
                 # batch content to batch content, and stamp it so _store_decision
                 # keys the stored case on the same content (not the preamble).
-                result = self._predict_open_ended_batch( retrieval_text, category, embedding )
+                result = self._predict_open_ended_batch( retrieval_text, category, embedding, owner_user_id=owner_user_id )
                 if result.metadata is not None:
                     result.metadata[ "batch_question_key" ] = retrieval_text
                 return result
@@ -258,8 +385,65 @@ class PredictionEngine:
                 response_type = response_type,
                 category      = category,
                 strategy      = STRATEGY_COLD_START,
-                metadata      = { "reason": "prediction_error", "error": str( e ) }
+                metadata      = { "reason": "prediction_error", "error": str( e ), "error_class": e.__class__.__name__ }
             )
+
+    @staticmethod
+    def _personal_vote_filter( owner_user_id ) -> dict:
+        """
+        The retrieval filters that make a stored case cast a personal vote.
+
+        Requires:
+            - owner_user_id is the recipient's user id as a string, or None when the caller cannot name one
+
+        Ensures:
+            - always keeps only cases whose answer_source is "human"
+            - always filters on an owner, so another account's answer, a proxy's guess, a timed-out
+              default, a hint vote and an unknown case cast no vote
+            - fails closed: with no recipient named, the owner is "", which no stored case carries,
+              so the caller gets no personal cases rather than everyone's
+        """
+        return { "answer_source": "human", "owner_user_id": "" if owner_user_id is None else str( owner_user_id ) }
+
+    def _find_candidates( self, store, question: str, limit: int, **query ) -> list:
+        """
+        Fetch the neighbours that may vote, under whichever candidate switches are on.
+
+        Requires:
+            - store has find_similar; question is the ask's text; limit is a positive int
+            - query holds find_similar's other arguments, category and threshold among them
+
+        Ensures:
+            - with every candidate switch off, returns store.find_similar( limit=limit, **query ) untouched
+            - with category as ranking on, the category filters nothing; rank_with_category orders the neighbours
+            - with lexical candidates on, cases sharing words with question are ranked from every case the filters allow,
+              below the cosine threshold too; "fused" merges that ranking with the cosine one, "lexical" replaces it
+            - with either thinning switch on, fetches CANDIDATE_OVERFETCH_FACTOR times the limit and returns at most limit
+              pairs after thin_candidates, so a place a thinned copy held goes to the next nearest case
+
+        Raises:
+            - whatever find_similar raises
+        """
+        thinning = self.candidate_retry_dedupe_enabled or self.candidate_template_cap_enabled
+        fetch    = limit * CANDIDATE_OVERFETCH_FACTOR if thinning else limit
+        found    = store.find_similar( limit=fetch, **query )
+        if self.category_as_ranking:
+            every = store.find_similar( limit=fetch, **{ **query, "category": None } )
+            found = rank_with_category( found, every, query[ "category" ], self.category_rank_boost, fetch )
+        if self.lexical_candidates_enabled:
+            category = None if self.category_as_ranking else query[ "category" ]
+            pool     = store.find_similar( limit=LEXICAL_POOL_LIMIT, **{ **query, "category": category, "threshold": 0.0 } )
+            words    = lexical_candidates( pool, question, fetch )
+            if self.lexical_candidates_mode == "lexical":
+                found = words
+            else:
+                by_id = { pair[ 1 ][ "id" ]: pair for pair in words + found }
+                found = [ by_id[ i ] for i in fuse( [ [ r[ "id" ] for _, r in found ], [ r[ "id" ] for _, r in words ] ] )[ :fetch ] ]
+        if not thinning: return found
+        return thin_candidates(
+            found, limit,
+            dedupe       = self.candidate_retry_dedupe_enabled,
+            template_cap = self.candidate_template_cap if self.candidate_template_cap_enabled else None )
 
     def _ratified_weight( self, record ) -> float:
         """
@@ -315,7 +499,7 @@ class PredictionEngine:
         Ratification-aware case selection for the open-ended retrieval tiers.
 
         Requires:
-            - similar_cases: list of ( similarity_pct, record ), descending similarity
+            - similar_cases: list of ( similarity_pct, record ), in the retrieval's rank order
             - message: the current question text
 
         Ensures:
@@ -382,7 +566,8 @@ class PredictionEngine:
             return message
         return " | ".join( parts )
 
-    def _predict_yes_no( self, message: str, category: str, embedding: Optional[list] ) -> PredictionResult:
+    def _predict_yes_no( self, message: str, category: str, embedding: Optional[list],
+                         owner_user_id: Optional[str] = None, ask_context: Optional[Dict[str, Any]] = None ) -> PredictionResult:
         """
         Predict yes/no response using CBR majority vote with qualifier retrieval.
 
@@ -398,7 +583,12 @@ class PredictionEngine:
             - Confidence = max_similarity * consistency
             - Extracts qualifier from highest-similarity winning-side case
             - Returns cold_start if no similar cases found
+            - With the lookup neither switch on, the vote is _predict_yes_no_three_way's and may be a neither;
+              ask_context is then the notification dict, read for title and sender_id. With it off, ask_context is never read
         """
+        if self.lookup_neither_forecast_enabled:
+            return self._predict_yes_no_three_way( message, category, embedding, owner_user_id, {} if ask_context is None else ask_context )
+
         if embedding is None:
             return PredictionResult(
                 response_type = RESPONSE_TYPE_YES_NO,
@@ -417,17 +607,31 @@ class PredictionEngine:
             )
 
         # Find similar past notifications (filtered by response_type)
+        store_error = None
         try:
-            similar_cases = store.find_similar(
+            similar_cases = self._find_candidates(
+                store,
+                message,
                 query_embedding = embedding,
                 category        = category,
                 limit           = self.cbr_top_k,
                 threshold       = self.similarity_threshold,
-                response_type   = RESPONSE_TYPE_YES_NO
+                response_type   = RESPONSE_TYPE_YES_NO,
+                **self._personal_vote_filter( owner_user_id ),
+                metric          = self.retrieval_metric
+            )
+        except QueryVectorRefused as refusal:
+            return PredictionResult(
+                response_type = RESPONSE_TYPE_YES_NO,
+                category      = category,
+                strategy      = STRATEGY_COLD_START,
+                metadata      = { "reason": f"query_vector_refused: {refusal.reason}" }
             )
         except Exception as e:
             if self.debug: print( f"[PredictionEngine] find_similar error: {e}" )
+            store_error   = e.__class__.__name__
             similar_cases = []
+        evidence_recorder.note( similar_cases )
 
         # Blank shadow/deferred rows cast no vote (they would otherwise count as "no")
         similar_cases = [ ( sim, record ) for sim, record in similar_cases if not is_blank_case( record ) ]
@@ -438,7 +642,7 @@ class PredictionEngine:
                 category           = category,
                 strategy           = STRATEGY_COLD_START,
                 similar_case_count = 0,
-                metadata           = { "reason": "no_similar_cases" }
+                metadata           = { "reason": self._empty_retrieval_reason( store_error ) }
             )
 
         # Majority vote — ratification-aware (thumbs up/down training signal):
@@ -449,14 +653,37 @@ class PredictionEngine:
 
         for similarity_pct, record in similar_cases:
             decision_value = record.get( "decision_value", "" )
-            # Extract binary from potential qualified value
-            binary_value = "yes" if decision_value.lower().startswith( "yes" ) else "no"
-            votes[ binary_value ] = votes.get( binary_value, 0.0 ) + self._ratified_weight( record )
+            # The one stance parser: "neither" votes as "neither", and a value it does not
+            # recognise has no stance, so the case casts no vote.
+            stance, _ = extract_qualifier_comment( decision_value )
+            if stance is None: continue
+            votes[ stance ] = votes.get( stance, 0.0 ) + self._ratified_weight( record )
             max_similarity = max( max_similarity, similarity_pct / 100.0 )
+
+        if not votes:
+            return PredictionResult(
+                response_type      = RESPONSE_TYPE_YES_NO,
+                category           = category,
+                strategy           = STRATEGY_COLD_START,
+                similar_case_count = len( similar_cases ),
+                metadata           = { "reason": "no_recognised_stance" }
+            )
 
         # Winner = highest (most positive) tally; consistency bounded to [0,1] via
         # positive-mass normalization so negative (steer-away) votes can't break it.
         winner = max( votes, key=votes.get )
+
+        # A "neither" majority is counted in the vote but gives no hint: the hint card and its
+        # clients know only yes and no. The engine abstains with a named reason until phase 8
+        # (the three-way stance) lifts this; the pinned test in test_prediction_engine_stance_vote.py goes then.
+        if winner == "neither":
+            return PredictionResult(
+                response_type      = RESPONSE_TYPE_YES_NO,
+                category           = category,
+                strategy           = STRATEGY_COLD_START,
+                similar_case_count = len( similar_cases ),
+                metadata           = { "reason": REASON_NEITHER_MAJORITY, "votes": votes }
+            )
 
         # D14 prior: answers are about 79% yes, and a plain majority said "no" far too
         # often (35% right). "no" must beat "yes" by yes_no_no_margin to stand.
@@ -475,11 +702,10 @@ class PredictionEngine:
         qualifier_similarity = 0.0
 
         for similarity_pct, record in similar_cases:
-            decision_value = record.get( "decision_value", "" )
-            binary_value   = "yes" if decision_value.lower().startswith( "yes" ) else "no"
+            decision_value      = record.get( "decision_value", "" )
+            stance, qualifier   = extract_qualifier_comment( decision_value )
 
-            if binary_value == winner:
-                qualifier = _extract_qualifier( decision_value )
+            if stance == winner:
                 if qualifier and similarity_pct > qualifier_similarity:
                     winning_qualifier    = qualifier
                     qualifier_similarity = similarity_pct
@@ -503,17 +729,71 @@ class PredictionEngine:
             }
         )
 
+    def _predict_yes_no_three_way( self, message: str, category: str, embedding: Optional[list],
+                                   owner_user_id: Optional[str], ask_context: Dict[str, Any] ) -> PredictionResult:
+        """
+        Forecast a yes/no ask through the one three-way vote, so a neither can be forecast.
+
+        Requires:
+            - ask_context is a dict that may carry title and sender_id
+            - the lookup neither switch is on; _predict_yes_no dispatches here
+
+        Ensures:
+            - the vote is three_way_stance.three_way_forecast over the owner's answered cases; this method adds none
+            - returns the likeliest of yes, no or neither as predicted_value, its probability as confidence, and the
+              three probabilities and neighbour ids in metadata
+            - no embedding, no owner, or no neighbour gives cold_start with a named reason
+            - with no three_way_case_provider set, the cases are read live from the database as of now
+            - with one set, it is called as provider( owner_user_id ) and returns ( asked_at, cases ); the vote uses that
+              moment and those cases and the database is not read, so a replay is bounded to what was known at each ask
+        """
+        from cosa.agents.prediction_engine import three_way_shadow, three_way_stance
+        from cosa.rest.db.database import get_db
+        if embedding is None:
+            return PredictionResult( response_type=RESPONSE_TYPE_YES_NO, category=category, strategy=STRATEGY_COLD_START, metadata={ "reason": "no_embedding" } )
+        if owner_user_id is None:
+            return PredictionResult( response_type=RESPONSE_TYPE_YES_NO, category=category, strategy=STRATEGY_COLD_START, metadata={ "reason": "no_owner" } )
+        asked_at = datetime.now( timezone.utc )
+        if self.three_way_case_provider is not None: asked_at, cases = self.three_way_case_provider( owner_user_id )
+        ask = { "question_embedding": embedding, "asked_at": asked_at, "owner_user_id": owner_user_id,
+                "response_type": RESPONSE_TYPE_YES_NO, "category": category, "title": ask_context.get( "title", "" ),
+                "message": message, "sender_id": ask_context.get( "sender_id", "" ) }
+        if self.three_way_case_provider is None:
+            with get_db() as session:
+                cases = three_way_shadow.live_cases( session, owner_user_id )
+        forecast = three_way_stance.three_way_forecast( ask, cases, self.recency_half_life_days )
+        if not forecast[ "neighbour_ids" ]:
+            return PredictionResult( response_type=RESPONSE_TYPE_YES_NO, category=category, strategy=STRATEGY_COLD_START, metadata={ "reason": "no_neighbours" } )
+        return PredictionResult(
+            response_type       = RESPONSE_TYPE_YES_NO,
+            category            = category,
+            strategy            = STRATEGY_CBR_MAJORITY,
+            predicted_value     = forecast[ "value" ],
+            confidence          = forecast[ "confidence" ],
+            similar_case_count  = len( forecast[ "neighbour_ids" ] ),
+            predicted_qualifier = forecast[ "qualifier" ],
+            metadata            = { "probabilities": forecast[ "probabilities" ], "neighbour_ids": forecast[ "neighbour_ids" ], "three_way": True },
+        )
+
     @staticmethod
-    def _extract_valid_options( options: Any ) -> Optional[Dict[str, Dict]]:
+    def _extract_valid_options( options: Any, normalise: bool = False ) -> Optional[Dict[str, Dict]]:
         """
         Extract valid option labels and multi_select flag from the options structure.
 
         Requires:
-            - options: The options parameter from notifications, or None
+            - options: The options parameter from notifications (the current card's or a
+              neighbour's own stored row), or None
+            - normalise: True only for the per-field predictor
 
         Ensures:
             - Returns { header: { "labels": set[str], "multi_select": bool } } if parseable
             - Returns None if options is None or unparseable
+            - with normalise True the keys are normalised headers, and each entry also carries
+              "header" (as written), "by_label" ( { normalised label: [labels as written] } ) and
+              "ambiguous", which is True when two headers normalise alike or two labels of the
+              field normalise alike, so no mapping through that field is safe; headers that normalise
+              alike each keep an entry, the first under the shared key and the rest under keys that add a
+              NUL and a number, all of them ambiguous
 
         Expected input format:
             {"questions": [{"question": "...", "header": "...", "multi_select": bool,
@@ -540,7 +820,19 @@ class PredictionEngine:
                 labels       = { opt[ "label" ] for opt in opt_list if isinstance( opt, dict ) and "label" in opt }
 
                 if header and labels:
-                    result[ header ] = { "labels": labels, "multi_select": multi_select }
+                    if not normalise:
+                        result[ header ] = { "labels": labels, "multi_select": multi_select }
+                        continue
+                    by_label = {}
+                    for label in labels: by_label.setdefault( PredictionEngine._normalise_text( label ), [] ).append( label )
+                    key       = PredictionEngine._normalise_text( header )
+                    ambiguous = key in result or any( len( names ) > 1 for names in by_label.values() )
+                    entry     = { "labels": labels, "multi_select": multi_select, "header": header, "by_label": by_label, "ambiguous": ambiguous }
+                    if key in result:
+                        # Both headers stay in the result, so neither goes missing from fields; both are ambiguous
+                        result[ key ][ "ambiguous" ] = True
+                        key = f"{key}\x00{len( result )}"
+                    result[ key ] = entry
 
             return result if result else None
 
@@ -592,9 +884,178 @@ class PredictionEngine:
 
         return remapped
 
+    @staticmethod
+    def _normalise_text( text: Any ) -> str:
+        """
+        Fold a header or an option label to the form used to align fields across cards.
+
+        Requires:
+            - text is any value; it is read as its string form
+
+        Ensures:
+            - returns the text case-folded, with each run of whitespace as one space and
+              leading and trailing spaces, periods, colons, semicolons, exclamation and question marks removed
+            - two texts that differ only in those ways return the same string
+        """
+        return " ".join( str( text ).casefold().split() ).strip( " .:;!?" )
+
+    def _neighbour_options( self, case_ids: list ) -> Dict[str, Optional[Dict[str, Dict]]]:
+        """
+        Read what each neighbouring case's own card offered, in one query.
+
+        Requires:
+            - case_ids are the ids of retrieved cases; a case's id is its notification id
+
+        Ensures:
+            - one query for all ids; reads only
+            - returns { case id: _extract_valid_options( row.response_options, normalise=True ) }
+            - a lookup error is not caught here: it reaches _predict_core, which reports reason prediction_error with the error class
+            - a case with no notification row, an id that is not a UUID, or options that do not parse maps to None:
+              its options are unknown and it casts no option evidence
+        """
+        import uuid
+        parsed = {}
+        for case_id in case_ids:
+            try:
+                parsed[ uuid.UUID( str( case_id ) ) ] = case_id
+            except ( ValueError, AttributeError ):
+                continue
+        found = { case_id: None for case_id in case_ids }
+        if not parsed: return found
+        from cosa.rest.db.database import get_db
+        from cosa.rest.postgres_models import Notification
+        with get_db() as session:
+            rows = session.query( Notification.id, Notification.response_options ).filter( Notification.id.in_( list( parsed ) ) ).all()
+        for row in rows: found[ parsed[ row.id ] ] = self._extract_valid_options( row.response_options, normalise=True )
+        return found
+
+    def _predict_multiple_choice_per_field( self, category: str, similar_cases: list, options: Any ) -> PredictionResult:
+        """
+        Forecast a multiple-choice card one field at a time, abstaining on a field alone.
+
+        Requires:
+            - similar_cases is the non-empty list of ( similarity percent, record ) the retrieval returned
+            - options is the current card's response_options, and parses
+
+        Ensures:
+            - a neighbour speaks to a field only when its own card has a field with the same normalised header,
+              its options are known, and neither card's field is ambiguous
+            - an option collects votes only from neighbours that offered it, and a pick that neighbour's card did
+              not offer is a typed Other, counted apart
+            - a single-select field forecasts its most-voted offered label, or abstains with reason other_likely when
+              typed Other answers outweigh it; a multi-select field forecasts the labels chosen by at least half of
+              the neighbours that offered them (or abstains the same way when half or more of the neighbours typed Other)
+            - fields maps every header of the card to { "candidate", "confidence", "cases" } or { "reason" }, with the
+              reasons ambiguous_labels, no_aligned_neighbours, no_positive_evidence, no_option_evidence and other_likely
+            - predicted_value holds only the answered fields; with none, the result is a cold start with reason
+              no_field_candidates, and fields is still set
+            - confidence is the best retrieved similarity times the mean of the answered fields' confidences
+        """
+        current = self._extract_valid_options( options, normalise=True )
+        ids     = [ record.get( "id" ) for _, record in similar_cases ]
+        offered = self._neighbour_options( ids )
+        fields  = {}
+
+        decoded = []
+        max_similarity = 0.0
+        for similarity_pct, record in similar_cases:
+            parsed = self._parse_mc_decision_value( record.get( "decision_value", "" ) )
+            if parsed is None: continue
+            answers = {}
+            for header, value in parsed.get( "answers", {} ).items():
+                key = self._normalise_text( header )
+                answers[ key ] = None if key in answers else value   # two answers under one normalised header cannot be told apart
+            decoded.append( ( record, offered.get( record.get( "id" ) ), answers ) )
+            max_similarity = max( max_similarity, similarity_pct / 100.0 )
+
+        for key, field_info in current.items():
+            header = field_info[ "header" ]
+            if field_info[ "ambiguous" ]:
+                fields[ header ] = { "reason": "ambiguous_labels" }
+                continue
+
+            votes, offered_mass, mass, other_mass, cases = {}, {}, 0.0, 0.0, 0
+            for record, neighbour, answers in decoded:
+                if neighbour is None or key not in neighbour or neighbour[ key ][ "ambiguous" ]: continue
+                if answers.get( key ) is None: continue
+                neighbour_labels = neighbour[ key ][ "by_label" ]
+                weight   = self._ratified_weight( record )
+                positive = max( weight, 0.0 )
+                picks    = answers[ key ] if isinstance( answers[ key ], list ) else [ answers[ key ] ]
+                typed    = False
+                for pick in picks:
+                    name = self._normalise_text( pick )
+                    if name in neighbour_labels:
+                        if name in field_info[ "by_label" ]: votes[ name ] = votes.get( name, 0.0 ) + weight
+                    else:
+                        typed = True
+                for name in neighbour_labels:
+                    if name in field_info[ "by_label" ]: offered_mass[ name ] = offered_mass.get( name, 0.0 ) + positive
+                if typed: other_mass += positive
+                mass  += positive
+                cases += 1
+
+            if cases == 0:
+                fields[ header ] = { "reason": "no_aligned_neighbours" }
+                continue
+            if mass <= 0:
+                fields[ header ] = { "reason": "no_positive_evidence" }
+                continue
+            positive_votes = { name: weight for name, weight in votes.items() if weight > 0 }
+            if not positive_votes:
+                fields[ header ] = { "reason": "other_likely" if other_mass > 0 else "no_option_evidence" }
+                continue
+
+            if field_info[ "multi_select" ]:
+                if other_mass / mass >= 0.5:
+                    fields[ header ] = { "reason": "other_likely" }
+                    continue
+                chosen = [ name for name, weight in positive_votes.items() if weight / offered_mass[ name ] >= 0.5 ]
+                if not chosen: chosen = [ max( positive_votes, key=lambda name: ( positive_votes[ name ], name ) ) ]
+                confidence = sum( min( positive_votes[ name ] / offered_mass[ name ], 1.0 ) for name in chosen ) / len( chosen )
+                candidate  = sorted( field_info[ "by_label" ][ name ][ 0 ] for name in chosen )
+            else:
+                winner = max( positive_votes, key=lambda name: ( positive_votes[ name ], name ) )
+                if other_mass > positive_votes[ winner ]:
+                    fields[ header ] = { "reason": "other_likely" }
+                    continue
+                confidence = min( positive_votes[ winner ] / mass, 1.0 )
+                candidate  = field_info[ "by_label" ][ winner ][ 0 ]
+
+            fields[ header ] = { "candidate": candidate, "confidence": round( confidence, 3 ), "cases": cases }
+
+        answered = { header: f[ "candidate" ] for header, f in fields.items() if "candidate" in f }
+        if not answered:
+            return PredictionResult(
+                response_type      = RESPONSE_TYPE_MULTIPLE_CHOICE,
+                category           = category,
+                strategy           = STRATEGY_COLD_START,
+                similar_case_count = len( similar_cases ),
+                metadata           = { "reason": "no_field_candidates" },
+                fields             = fields
+            )
+
+        confidence = max_similarity * sum( fields[ header ][ "confidence" ] for header in answered ) / len( answered )
+        return PredictionResult(
+            response_type      = RESPONSE_TYPE_MULTIPLE_CHOICE,
+            category           = category,
+            strategy           = STRATEGY_CBR_MAJORITY,
+            predicted_value    = { "answers": answered },
+            confidence         = confidence,
+            similar_case_count = len( similar_cases ),
+            metadata           = {
+                "per_field"      : True,
+                "abstained"      : sorted( header for header in fields if header not in answered ),
+                "max_similarity" : round( max_similarity, 3 ),
+                "valid_cases"    : len( decoded ),
+            },
+            fields             = fields
+        )
+
     def _predict_multiple_choice( self, message: str, category: str,
                                      embedding: Optional[list],
-                                     options: Any = None ) -> PredictionResult:
+                                     options: Any = None,
+                                     owner_user_id: Optional[str] = None ) -> PredictionResult:
         """
         Predict multiple choice response using CBR majority vote (single or multi-select).
 
@@ -634,17 +1095,31 @@ class PredictionEngine:
         valid_options = self._extract_valid_options( options )
 
         # Find similar past notifications (filtered by response_type)
+        store_error = None
         try:
-            similar_cases = store.find_similar(
+            similar_cases = self._find_candidates(
+                store,
+                message,
                 query_embedding = embedding,
                 category        = category,
                 limit           = self.cbr_top_k,
                 threshold       = self.similarity_threshold,
-                response_type   = RESPONSE_TYPE_MULTIPLE_CHOICE
+                response_type   = RESPONSE_TYPE_MULTIPLE_CHOICE,
+                **self._personal_vote_filter( owner_user_id ),
+                metric          = self.retrieval_metric
+            )
+        except QueryVectorRefused as refusal:
+            return PredictionResult(
+                response_type = RESPONSE_TYPE_MULTIPLE_CHOICE,
+                category      = category,
+                strategy      = STRATEGY_COLD_START,
+                metadata      = { "reason": f"query_vector_refused: {refusal.reason}" }
             )
         except Exception as e:
             if self.debug: print( f"[PredictionEngine] find_similar error (MC): {e}" )
+            store_error   = e.__class__.__name__
             similar_cases = []
+        evidence_recorder.note( similar_cases )
 
         if not similar_cases:
             return PredictionResult(
@@ -652,8 +1127,12 @@ class PredictionEngine:
                 category           = category,
                 strategy           = STRATEGY_COLD_START,
                 similar_case_count = 0,
-                metadata           = { "reason": "no_similar_cases" }
+                metadata           = { "reason": self._empty_retrieval_reason( store_error ) }
             )
+
+        # Per-field predictor (phase 7): each field of the card is judged from its own offered labels
+        if self.per_field_mc_enabled and valid_options:
+            return self._predict_multiple_choice_per_field( category, similar_cases, options )
 
         # Determine multi_select from options structure (fallback to data detection)
         options_multi_select = None
@@ -884,7 +1363,8 @@ class PredictionEngine:
 
         return ( predicted_answers, avg_consistency )
 
-    def _predict_open_ended( self, message: str, category: str, embedding: Optional[list] ) -> PredictionResult:
+    def _predict_open_ended( self, message: str, category: str, embedding: Optional[list],
+                             owner_user_id: Optional[str] = None ) -> PredictionResult:
         """
         Predict open-ended response using two-tier retrieval + LLM synthesis.
 
@@ -899,10 +1379,12 @@ class PredictionEngine:
             - Falls back to cold_start if no embedding, store, or similar cases
             - Falls back to retrieval if LLM call fails
         """
-        return self._predict_two_tier( message, category, embedding, RESPONSE_TYPE_OPEN_ENDED, "OE", lambda value: value )
+        return self._predict_two_tier( message, category, embedding, RESPONSE_TYPE_OPEN_ENDED, "OE", lambda value: value,
+                                       owner_user_id=owner_user_id )
 
     def _predict_two_tier( self, message: str, category: str, embedding: Optional[list],
-                           response_type: str, label: str, convert ) -> PredictionResult:
+                           response_type: str, label: str, convert,
+                           owner_user_id: Optional[str] = None ) -> PredictionResult:
         """
         Two-tier retrieval then LLM synthesis, shared by the open-ended and batch predictors.
 
@@ -937,17 +1419,31 @@ class PredictionEngine:
             )
 
         # Retrieve top K similar cases using open-ended-specific thresholds (filtered by response_type)
+        store_error = None
         try:
-            similar_cases = store.find_similar(
+            similar_cases = self._find_candidates(
+                store,
+                message,
                 query_embedding = embedding,
                 category        = category,
                 limit           = self.open_ended_cbr_top_k,
                 threshold       = self.open_ended_cbr_threshold,
-                response_type   = response_type
+                response_type   = response_type,
+                **self._personal_vote_filter( owner_user_id ),
+                metric          = self.retrieval_metric
+            )
+        except QueryVectorRefused as refusal:
+            return PredictionResult(
+                response_type = response_type,
+                category      = category,
+                strategy      = STRATEGY_COLD_START,
+                metadata      = { "reason": f"query_vector_refused: {refusal.reason}" }
             )
         except Exception as e:
             if self.debug: print( f"[PredictionEngine] find_similar error ({label}): {e}" )
+            store_error   = e.__class__.__name__
             similar_cases = []
+        evidence_recorder.note( similar_cases )
 
         if not similar_cases:
             return PredictionResult(
@@ -955,7 +1451,7 @@ class PredictionEngine:
                 category           = category,
                 strategy           = STRATEGY_COLD_START,
                 similar_case_count = 0,
-                metadata           = { "reason": "no_similar_cases" }
+                metadata           = { "reason": self._empty_retrieval_reason( store_error ) }
             )
 
         # Ratification-aware (Stage 3): rejected (thumbs-downed) cases can never BE the
@@ -972,7 +1468,7 @@ class PredictionEngine:
                 metadata           = { "reason": "all_cases_rejected" }
             )
 
-        max_similarity = candidate_cases[ 0 ][ 0 ] / 100.0
+        max_similarity = max( similarity for similarity, _ in candidate_cases ) / 100.0   # the first need not be the nearest under category ranking
         top_case       = candidate_cases[ 0 ][ 1 ]
         top_question   = top_case.get( "question", "" )
 
@@ -1043,7 +1539,7 @@ class PredictionEngine:
                 category           = category,
                 strategy           = STRATEGY_CBR_RETRIEVAL,
                 predicted_value    = convert( top_case.get( "decision_value", "" ) ),
-                confidence         = max_similarity,
+                confidence         = candidate_cases[ 0 ][ 0 ] / 100.0,   # the answering case's own figure
                 similar_case_count = len( similar_cases ),
                 metadata           = {
                     "max_similarity"    : round( max_similarity, 3 ),
@@ -1106,7 +1602,8 @@ class PredictionEngine:
 
         return prompt
 
-    def _predict_open_ended_batch( self, message: str, category: str, embedding: Optional[list] ) -> PredictionResult:
+    def _predict_open_ended_batch( self, message: str, category: str, embedding: Optional[list],
+                                   owner_user_id: Optional[str] = None ) -> PredictionResult:
         """
         Predict open_ended_batch response using two-tier retrieval + LLM synthesis.
 
@@ -1120,7 +1617,8 @@ class PredictionEngine:
             - Decision values are JSON-parsed to dicts when possible
             - Returns cold_start if insufficient data
         """
-        return self._predict_two_tier( message, category, embedding, RESPONSE_TYPE_OPEN_ENDED_BATCH, "OEB", self._parse_batch_decision_value )
+        return self._predict_two_tier( message, category, embedding, RESPONSE_TYPE_OPEN_ENDED_BATCH, "OEB", self._parse_batch_decision_value,
+                                       owner_user_id=owner_user_id )
 
     @staticmethod
     def _parse_batch_decision_value( decision_value: str ) -> Any:
@@ -1275,19 +1773,409 @@ class PredictionEngine:
         except ( json.JSONDecodeError, TypeError ):
             return None
 
-    def record_outcome( self, notification_id: str, prediction_result: PredictionResult,
-                        actual_value: Any, response_type: str ) -> None:
+    def always_yes_rate( self, recipient_id: str ) -> Optional[Dict[str, Any]]:
         """
-        Record the prediction outcome to the prediction_log table.
+        Compute the always-yes label for a yes/no ask, from the recipient's past answers.
+
+        Requires:
+            - recipient_id: UUID string of the notification's recipient
+
+        Ensures:
+            - returns { yes, n, rate } as PredictionLogRepository.always_yes_counts does, counting answers
+              recorded before now
+            - returns None when there is no answer with a stance, or on any failure; never raises
+        """
+        try:
+            from cosa.rest.db.database import get_db
+            from cosa.rest.db.repositories.prediction_log_repository import PredictionLogRepository
+
+            with get_db() as session:
+                return PredictionLogRepository( session ).always_yes_counts( recipient_id )
+        except Exception as e:
+            if self.debug: print( f"[PredictionEngine] always_yes_rate error: {e}" )
+            return None
+
+    def config_version( self ) -> str:
+        """
+        Name the settings the forecast ran under.
+
+        Ensures:
+            - returns the first 12 hex characters of a sha256 over the retrieval, display, retrieval-metric and calibration settings,
+              and over the per-field multiple-choice, lookup-neither, complete-action, two candidate, category-ranking,
+              lexical and whole-word switches, each only when it is on; a switch's number or mode counts only with it on
+            - the same settings give the same string, and a changed setting gives a different one
+        """
+        settings = { "cbr_top_k": self.cbr_top_k, "similarity_threshold": self.similarity_threshold,
+                     "confidence_threshold": self.confidence_threshold, "yes_no_no_margin": self.yes_no_no_margin,
+                     "open_ended_cbr_top_k": self.open_ended_cbr_top_k,
+                     "open_ended_cbr_threshold": self.open_ended_cbr_threshold,
+                     "retrieval_metric": self.retrieval_metric, "calibration_enabled": self.calibration_enabled }
+        if self.per_field_mc_enabled: settings[ "per_field_mc_enabled" ] = True   # absent when off, so every earlier version string is unchanged
+        if self.lookup_neither_forecast_enabled: settings[ "lookup_neither_forecast_enabled" ] = True
+        if self.complete_action_scoring_enabled: settings[ "complete_action_scoring_enabled" ] = True
+        if self.complete_action_whole_card_batch_enabled: settings[ "complete_action_whole_card_batch_enabled" ] = True
+        if self.candidate_retry_dedupe_enabled: settings[ "candidate_retry_dedupe_enabled" ] = True
+        if self.candidate_template_cap_enabled: settings[ "candidate_template_cap" ] = self.candidate_template_cap
+        if self.category_as_ranking: settings[ "category_rank_boost" ] = self.category_rank_boost
+        if self.lexical_candidates_enabled: settings[ "lexical_candidates_mode" ] = self.lexical_candidates_mode
+        if self.whole_word_classifier_enabled: settings[ "whole_word_classifier_enabled" ] = True
+        return hashlib.sha256( json.dumps( settings, sort_keys=True ).encode( "utf-8" ) ).hexdigest()[ :12 ]
+
+    def three_way_forecast( self, ask: Dict[str, Any], cases: List[Dict[str, Any]] ) -> Optional[Dict[str, Any]]:
+        """
+        Forecast yes, no or neither for a yes/no ask with the three-way challenger, in shadow.
+
+        Requires:
+            - ask has question_embedding, asked_at and owner_user_id
+            - cases are the answered cases visible at the ask, as the replay's visible rows
+
+        Ensures:
+            - with the switch off, returns None and reads nothing
+            - with it on, returns three_way_stance.three_way_forecast for the ask, using this engine's
+              recency half-life
+            - never changes the engine, a stored row or the card; record_three_way_shadow calls it on every live yes/no ask
+        """
+        if not self.three_way_enabled: return None
+        from cosa.agents.prediction_engine import three_way_stance
+        return three_way_stance.three_way_forecast( ask, cases, self.recency_half_life_days )
+
+    def record_three_way_shadow( self, notification_id: str, notification_dict: Dict[str, Any],
+                                 asked_at: Optional[datetime] = None ) -> Optional[Dict[str, Any]]:
+        """
+        Run the three-way challenger on a live yes/no ask and store its stance on the row.
+
+        Requires:
+            - the ask's prediction_log row is written, because the stance is added to it
+            - notification_dict has message, response_type, sender_id, recipient_id and title
+
+        Ensures:
+            - with the switch off, or for an ask that is not yes/no, returns None and reads nothing
+            - otherwise stores { value, qualifier, confidence, probabilities, neighbours } in three_way_shadow and returns it
+            - an ask the engine cannot embed stores { status: no_embedding }, and any failure stores
+              { status: error, error_class }; neither changes the forecast row's other fields
+            - never changes the card, the displayed forecast or any other column
+            - never raises
+        """
+        if not self.three_way_enabled or notification_dict.get( "response_type" ) != RESPONSE_TYPE_YES_NO: return None
+        from cosa.agents.prediction_engine import three_way_shadow
+        try:
+            message   = notification_dict[ "message" ]
+            embedding = self._generate_embedding( message )
+            if embedding is None:
+                stance = three_way_shadow.unavailable( "no_embedding" )
+            else:
+                category, _ = self.classifier.classify( message, sender_id=notification_dict[ "sender_id" ] )
+                ask = { "question_embedding": embedding, "asked_at": asked_at or datetime.now( timezone.utc ),
+                        "owner_user_id": notification_dict[ "recipient_id" ], "response_type": RESPONSE_TYPE_YES_NO,
+                        "category": category, "title": notification_dict[ "title" ], "message": message,
+                        "sender_id": notification_dict[ "sender_id" ] }
+                from cosa.rest.db.database import get_db
+                with get_db() as session:
+                    cases = three_way_shadow.live_cases( session, notification_dict[ "recipient_id" ] )
+                stance = three_way_shadow.stance_of( self.three_way_forecast( ask, cases ) )
+        except Exception as e:
+            if self.debug: print( f"[PredictionEngine] three-way shadow error: {e}" )
+            stance = three_way_shadow.unavailable( "error", e.__class__.__name__ )
+        try:
+            from cosa.rest.db.database import get_db
+            from cosa.rest.db.repositories.prediction_log_repository import PredictionLogRepository
+            with get_db() as session:
+                PredictionLogRepository( session ).set_three_way_shadow( notification_id, stance )
+        except Exception as e:
+            if self.debug: print( f"[PredictionEngine] three-way shadow write error: {e}" )
+        return stance
+
+    def _empty_retrieval_reason( self, store_error: Optional[str] ) -> str:
+        """
+        Name why a retrieval came back empty.
+
+        Requires:
+            - store_error is the class name of an exception find_similar raised and the engine swallowed, or None
+
+        Ensures:
+            - "store_error: <class>" when failure visibility is on and store_error is not None
+            - "no_similar_cases" otherwise, exactly as before
+        """
+        reason = failure_visibility.LEGACY_NO_SIMILAR_CASES
+        if not self.failure_visibility_enabled: return reason
+        return failure_visibility.name_failure( reason, store_error )
+
+    def _name_and_log_failure( self, notification_id: str, reason: Optional[str] ) -> Optional[str]:
+        """
+        Give a stored abstention reason its failure name and log the failure kinds.
+
+        Requires:
+            - reason is the reason record_forecast is about to store, or None
+
+        Ensures:
+            - with failure visibility off, returns reason unchanged and logs nothing
+            - with it on, returns the named reason ("no_embedding" becomes "embedding_missing")
+            - logs one [PREDICTION-FAILURE] line when the named reason is embedding_missing or a store_error
+        """
+        if not self.failure_visibility_enabled: return reason
+        named = failure_visibility.name_failure( reason )
+        # store_write_failed is logged once, with its exception class, by _record_after_write_failure.
+        if failure_visibility.is_failure_reason( named ) and named != failure_visibility.REASON_STORE_WRITE_FAILED:
+            failure_visibility.log_failure( notification_id, named )
+        return named
+
+    def _record_after_write_failure( self, notification_id: str, notification_dict: Dict[str, Any],
+                                     error: Exception, forecast_source: str, display_decision: Optional[str],
+                                     asked_at: Optional[datetime], owner_email: Optional[str],
+                                     always_yes_rate: Optional[Dict[str, Any]] ) -> bool:
+        """
+        After a forecast write failed, log it and try once to store a bare row naming the failure.
+
+        Requires:
+            - error is the exception the first write raised
+            - the other arguments are those record_forecast was given
+
+        Ensures:
+            - with failure visibility off, returns False and does nothing
+            - a duplicate (IntegrityError: the notification already has its row) is not a failure and returns False
+            - otherwise logs one [PREDICTION-FAILURE] line and writes one row: no forecast, strategy error,
+              abstention_reason "store_write_failed", no pre-commit hook; returns whether that write succeeded
+            - never raises
+        """
+        if not self.failure_visibility_enabled: return False
+        from sqlalchemy.exc import IntegrityError
+        if isinstance( error, IntegrityError ): return False
+        failure_visibility.log_failure( notification_id, failure_visibility.REASON_STORE_WRITE_FAILED, error.__class__.__name__ )
+        return self.record_forecast(
+            notification_id, notification_dict, forecast_source=forecast_source, strategy=STRATEGY_ERROR,
+            abstention_reason=failure_visibility.REASON_STORE_WRITE_FAILED, display_decision=display_decision,
+            asked_at=asked_at, owner_email=owner_email, always_yes_rate=always_yes_rate, _after_write_failure=True )
+
+    def record_forecast( self, notification_id: str, notification_dict: Dict[str, Any],
+                         prediction_result: Optional[PredictionResult] = None,
+                         forecast_source: str = FORECAST_SOURCE_FOUNDATION,
+                         strategy: str = STRATEGY_ERROR, abstention_reason: Optional[str] = None,
+                         display_decision: Optional[str] = None, asked_at: Optional[datetime] = None,
+                         owner_email: Optional[str] = None, always_yes_rate: Optional[Dict[str, Any]] = None,
+                         pre_commit_hook: Optional[Callable[[ Any, Dict[str, Any] ], None]] = None,
+                         _after_write_failure: bool = False ) -> bool:
+        """
+        Write the ask-time forecast row for a notification, before the hint is sent.
+
+        Requires:
+            - notification_id: UUID string of the notification
+            - notification_dict: the dict predict() was given (message, response_type, sender_id)
+            - prediction_result: what predict() returned, or None when no forecast was made
+            - strategy, abstention_reason: used only when prediction_result is None
+            - display_decision: the card's state (ready, insufficient_evidence, below_threshold or
+              unavailable), as the caller decided; the row and the payload carry the same value
+            - always_yes_rate: the { yes, n, rate } label shown on a yes/no card, or None
+            - pre_commit_hook: None, or a function( session, forecast ) that writes more rows on the
+              same session; forecast holds notification_id, predictor_version, forecast, input_cutoff,
+              evidence_ids, forecast_ready_at, abstention_reason and forecast_source, as stored
+
+        Ensures:
+            - writes exactly one prediction_log row with the ledger columns filled
+            - with no hook, nothing else runs and the behaviour is exactly as it was
+            - a hook runs after the prediction_log row is added and before the commit, so what it writes
+              is committed with the row; if the hook raises, neither is stored and the result is False
+            - with a result: its strategy, category, value, confidence, case count, evidence and latency
+              are stored, and abstention_reason is the result's metadata reason (None for a forecast)
+            - a result whose reason is prediction_error is stored with strategy error and the reason
+              "predictor_error: <exception class>"
+            - without a result: confidence and case count are 0, predicted_value is None, the strategy
+              and abstention_reason are the arguments, and the category is the classifier's, or "unknown"
+            - the row carries the code identity, config version and predictor version
+            - field_forecasts holds the result's per-field output, or None when it has none
+            - returns True when the row was written, and False on any failure (a hook's included) or when
+              the notification already has a row; never raises
+            - with failure visibility on: "no_embedding" is stored as "embedding_missing", a
+              swallowed store error as "store_error: <class>", each with one [PREDICTION-FAILURE] log line;
+              a failed write is logged and followed by one bare retry row with reason "store_write_failed"
+              (_after_write_failure marks that retry, so a second failure does not retry again)
+        """
+        try:
+            message = notification_dict.get( "message", "" )
+            meta    = ( prediction_result.metadata if prediction_result is not None else None ) or {}
+
+            if prediction_result is not None:
+                response_type = prediction_result.response_type
+                category      = prediction_result.category
+                predicted     = prediction_result._wrap_predicted_value()
+                confidence    = prediction_result.confidence
+                count         = prediction_result.similar_case_count
+                strategy      = prediction_result.strategy
+                reason        = meta.get( "reason" ) if abstention_reason is None else abstention_reason
+                if meta.get( "reason" ) == "prediction_error" and abstention_reason is None:
+                    # predict() never raises; it reports a failure this way, so name the class here.
+                    strategy = STRATEGY_ERROR
+                    reason   = f"predictor_error: {meta.get( 'error_class' )}"
+            else:
+                response_type = notification_dict.get( "response_type", "" )
+                try:
+                    category, _ = self.classifier.classify( message, sender_id=notification_dict.get( "sender_id", "" ) )
+                except Exception:
+                    category = "unknown"
+                predicted  = None
+                confidence = 0.0
+                count      = 0
+                reason     = abstention_reason
+
+            reason = self._name_and_log_failure( notification_id, reason )
+
+            now    = datetime.now( timezone.utc )
+            ledger = {
+                "asked_at"           : asked_at or now,
+                "forecast_ready_at"  : now,
+                "forecast_source"    : forecast_source,
+                "predictor_version"  : PREDICTOR_VERSION,
+                "config_version"     : self.config_version(),
+                "owner_email"        : owner_email,
+                "evidence_ids"       : meta.get( "evidence_ids" ),
+                "evidence_scores"    : meta.get( "evidence_scores" ),
+                "abstention_reason"  : reason,
+                "latency_ms"         : meta.get( "latency_ms" ),
+                "display_decision"   : display_decision,
+                "original_message"   : message,
+                "batch_question_key" : meta.get( "batch_question_key" ),
+                "code_identity"      : get_code_identity(),
+                "always_yes_rate"    : always_yes_rate,
+                "field_forecasts"    : prediction_result.fields if prediction_result is not None else None,
+            }
+
+            from cosa.rest.db.database import get_db
+            from cosa.rest.db.repositories.prediction_log_repository import PredictionLogRepository
+
+            with get_db() as session:
+                PredictionLogRepository( session ).log_prediction(
+                    notification_id       = notification_id,
+                    response_type         = response_type,
+                    category              = category,
+                    predicted_value       = predicted,
+                    prediction_confidence = confidence,
+                    prediction_strategy   = strategy,
+                    similar_case_count    = count,
+                    sender_id             = notification_dict.get( "sender_id" ),
+                    ledger                = ledger,
+                )
+                if pre_commit_hook is not None:
+                    pre_commit_hook( session, {
+                        "notification_id"   : notification_id,
+                        "predictor_version" : ledger[ "predictor_version" ],
+                        "forecast"          : predicted,
+                        "input_cutoff"      : ledger[ "asked_at" ],
+                        "evidence_ids"      : ledger[ "evidence_ids" ],
+                        "forecast_ready_at" : ledger[ "forecast_ready_at" ],
+                        "abstention_reason" : ledger[ "abstention_reason" ],
+                        "forecast_source"   : forecast_source,
+                    } )
+                session.commit()
+            return True
+
+        except Exception as e:
+            if self.debug: print( f"[PredictionEngine] record_forecast error: {e}" )
+            if _after_write_failure: return False
+            return self._record_after_write_failure( notification_id, notification_dict, e, forecast_source,
+                                                     display_decision, asked_at, owner_email, always_yes_rate )
+
+    @staticmethod
+    def _result_from_row( row ) -> PredictionResult:
+        """
+        Rebuild the PredictionResult a forecast row was written from.
+
+        Requires:
+            - row is a prediction_log row written by record_forecast
+
+        Ensures:
+            - strategy, category, response_type, confidence and case count come from their columns
+            - predicted_value and predicted_qualifier are un-wrapped from the stored predicted_value
+              (a { "value": x } wrapper gives x; any other dict is kept; a "qualifier" key becomes the qualifier)
+            - fields is the stored field_forecasts (None for a row the per-field predictor did not write)
+            - metadata carries original_message, batch_question_key, evidence_ids and evidence_scores
+        """
+        stored    = dict( row.predicted_value ) if row.predicted_value is not None else None
+        qualifier = stored.pop( "qualifier", None ) if stored is not None else None
+        if stored is not None and set( stored ) == { "value" }: stored = stored[ "value" ]
+        return PredictionResult(
+            response_type       = row.response_type,
+            category            = row.category,
+            strategy            = row.prediction_strategy,
+            predicted_value     = stored,
+            confidence          = row.prediction_confidence,
+            similar_case_count  = row.similar_case_count,
+            predicted_qualifier = qualifier,
+            fields              = row.field_forecasts,
+            metadata            = {
+                "original_message"   : row.original_message,
+                "batch_question_key" : row.batch_question_key,
+                "evidence_ids"       : row.evidence_ids,
+                "evidence_scores"    : row.evidence_scores,
+            }
+        )
+
+    def record_outcome_from_ledger( self, notification_id: str, actual_value: Any,
+                                    answered_by: Optional[Dict[str, Any]] = None,
+                                    response_options: Optional[Dict[str, Any]] = None,
+                                    answer_source: Optional[str] = None ) -> bool:
+        """
+        Attach an answer to the forecast row stored at ask time, with no help from memory.
+
+        Requires:
+            - notification_id: UUID string of the notification
+            - actual_value, answered_by, response_options, answer_source: as record_outcome takes them
+
+        Ensures:
+            - looks the forecast up with PredictionLogRepository.get_by_notification_id and rebuilds
+              what record_outcome needs from the row, so a restart between ask and answer loses nothing
+            - a forecast row runs record_outcome, which attaches the answer once and stores the case
+            - a test_override row gets the answer attached with no accuracy figure and stores no case,
+              because an injected hint is not a prediction
+            - returns True when a row was found and handled, False when the notification has no row
+            - never raises
+        """
+        try:
+            from cosa.rest.db.database import get_db
+            from cosa.rest.db.repositories.prediction_log_repository import PredictionLogRepository, OutcomeAlreadyRecorded
+
+            override = False
+            with get_db() as session:
+                repo   = PredictionLogRepository( session )
+                row    = repo.get_by_notification_id( notification_id )
+                result = self._result_from_row( row ) if row is not None else None
+                override = result is not None and result.strategy == STRATEGY_TEST_OVERRIDE
+
+                if override:
+                    actual = actual_value if isinstance( actual_value, dict ) else { "value": str( actual_value ) }
+                    try:
+                        repo.update_outcome( notification_id, actual, None, None )
+                        session.commit()
+                    except OutcomeAlreadyRecorded:
+                        pass
+
+            if result is None: return False
+            if not override:
+                self.record_outcome( notification_id, result, actual_value, result.response_type, answered_by, response_options, answer_source )
+            return True
+
+        except Exception as e:
+            if self.debug: print( f"[PredictionEngine] record_outcome_from_ledger error: {e}" )
+            return False
+
+    def record_outcome( self, notification_id: str, prediction_result: PredictionResult,
+                        actual_value: Any, response_type: str, answered_by: Optional[Dict[str, Any]] = None,
+                        response_options: Optional[Dict[str, Any]] = None,
+                        answer_source: Optional[str] = None ) -> None:
+        """
+        Record the prediction outcome on the notification's prediction_log row.
 
         Requires:
             - notification_id: UUID string of the notification
             - prediction_result: The PredictionResult from predict()
             - actual_value: The actual response from the user
             - response_type: The response type string
+            - answered_by: the server's { user_id, account_email, method } for the answer, or None
+            - response_options: the notification's stored schema, or None for a card that has none
+            - answer_source: the endpoint's answer_source_of label ("human", "default", "not_operator" or "unattributed"), or None when the caller cannot say
 
         Ensures:
-            - Writes a complete prediction_log row with prediction + outcome
+            - A multiple-choice answer is scored field by field by that schema
+            - Attaches the outcome to the forecast row written at ask time, once; a second call changes nothing
+            - When the notification has no forecast row, writes the row and the outcome together
             - Stores embedding in LanceDB for future CBR retrieval
             - Accuracy comparison computed and logged
             - Never raises exceptions (graceful degradation)
@@ -1311,8 +2199,10 @@ class PredictionEngine:
             if response_type in ( RESPONSE_TYPE_OPEN_ENDED, RESPONSE_TYPE_OPEN_ENDED_BATCH ):
                 self._enrich_with_embedding_similarity( actual_dict, prediction_result, response_type )
 
-            # Compare prediction against actual (data-driven dispatch for multi-select MC)
-            comparator = get_comparator( response_type, actual_value=actual_dict, open_ended_threshold=self.open_ended_match_threshold )
+            # Compare prediction against actual (a multiple-choice card is scored by its stored schema)
+            scoring    = { "complete_action": True } if self.complete_action_scoring_enabled else {}   # passed only when on, so the switch-off call is exactly as before
+            if self.complete_action_whole_card_batch_enabled: scoring[ "whole_card_batch" ] = True
+            comparator = get_comparator( response_type, open_ended_threshold=self.open_ended_match_threshold, response_options=response_options, per_field=self.per_field_mc_enabled, **scoring )
             predicted_dict = prediction_result._wrap_predicted_value()
             accuracy_match, accuracy_detail = comparator( predicted_dict, actual_dict )
 
@@ -1321,34 +2211,49 @@ class PredictionEngine:
 
             # Write to prediction_log
             from cosa.rest.db.database import get_db
-            from cosa.rest.db.repositories.prediction_log_repository import PredictionLogRepository
+            from cosa.rest.db.repositories.prediction_log_repository import PredictionLogRepository, OutcomeAlreadyRecorded
 
             with get_db() as session:
                 repo = PredictionLogRepository( session )
 
-                repo.log_prediction(
-                    notification_id       = notification_id,
-                    response_type         = prediction_result.response_type,
-                    category              = prediction_result.category,
-                    predicted_value       = predicted_dict,
-                    prediction_confidence = prediction_result.confidence,
-                    prediction_strategy   = prediction_result.strategy,
-                    similar_case_count    = prediction_result.similar_case_count,
-                    sender_id             = None,  # Filled by caller if needed
-                )
+                # The forecast row was written at ask time; attach the answer to it.
+                try:
+                    stored = repo.update_outcome(
+                        notification_id = notification_id,
+                        actual_value    = db_actual,
+                        accuracy_match  = accuracy_match,
+                        accuracy_detail = accuracy_detail
+                    )
+                except OutcomeAlreadyRecorded:
+                    # A duplicate callback: the first answer stands, and it already wrote its case.
+                    if self.debug: print( f"[PredictionEngine] record_outcome: outcome already recorded for {notification_id}" )
+                    if self.missing_case_repair_enabled:
+                        self._repair_missing_case( repo, notification_id, prediction_result, actual_value, db_actual, response_type, answered_by, answer_source )
+                    return
 
-                # Update with outcome
-                repo.update_outcome(
-                    notification_id = notification_id,
-                    actual_value    = db_actual,
-                    accuracy_match  = accuracy_match,
-                    accuracy_detail = accuracy_detail
-                )
+                if stored is None:
+                    # No forecast row: the ask predates the ledger, so write the pair the old way.
+                    repo.log_prediction(
+                        notification_id       = notification_id,
+                        response_type         = prediction_result.response_type,
+                        category              = prediction_result.category,
+                        predicted_value       = predicted_dict,
+                        prediction_confidence = prediction_result.confidence,
+                        prediction_strategy   = prediction_result.strategy,
+                        similar_case_count    = prediction_result.similar_case_count,
+                        sender_id             = None,  # Filled by caller if needed
+                    )
+                    repo.update_outcome(
+                        notification_id = notification_id,
+                        actual_value    = db_actual,
+                        accuracy_match  = accuracy_match,
+                        accuracy_detail = accuracy_detail
+                    )
 
                 session.commit()
 
             # Store in LanceDB for future CBR retrieval
-            self._store_decision( notification_id, prediction_result, actual_value, response_type )
+            self._store_decision( notification_id, prediction_result, actual_value, response_type, answered_by, answer_source )
 
             if self.debug:
                 print( f"[PredictionEngine] Recorded outcome: id={notification_id}, match={accuracy_match}" )
@@ -1356,12 +2261,70 @@ class PredictionEngine:
         except Exception as e:
             if self.debug: print( f"[PredictionEngine] record_outcome error: {e}" )
 
+    def _repair_missing_case( self, repo, notification_id: str, prediction_result: PredictionResult, actual_value: Any,
+                              db_actual: Dict[str, Any], response_type: str, answered_by: Optional[Dict[str, Any]],
+                              answer_source: Optional[str] ) -> None:
+        """
+        Write the case of an answer that was scored but never stored.
+
+        Requires:
+            - repo is the forecast-row repository of the open session
+            - db_actual is the repeated answer in the form update_outcome stores it
+            - the other arguments are those of record_outcome for this repeat
+
+        Ensures:
+            - writes the case, as _store_decision does, only when the row holds this same answer and the store has no
+              case under notification_id
+            - a different answer, a missing row or no store writes nothing: the first answer stands
+            - the row does not keep who answered, so the case carries this repeat's answered_by and answer_source
+        """
+        row = repo.get_by_notification_id( notification_id )
+        if row is None or row.actual_value != db_actual: return
+        store = self._get_embedding_store()
+        if store is None or store.exists( notification_id ): return
+        self._store_decision( notification_id, prediction_result, actual_value, response_type, answered_by, answer_source )
+
+    def _judged_forecast( self, notification_id: str ) -> Optional[tuple]:
+        """
+        Read the forecast a thumbs vote was cast on.
+
+        Requires:
+            - notification_id is the voted notification's id, which a client may send in any form
+
+        Ensures:
+            - returns ( predicted_value, category, response_type ) from the ask's forecast row
+            - returns None when the id is not a UUID, there is no row, or the row holds no predicted value
+
+        Raises:
+            - whatever the database raises, so a vote is never stored against an unread forecast
+        """
+        try:
+            uuid.UUID( str( notification_id ) )
+        except ValueError:
+            return None
+        from cosa.rest.db.database import get_db
+        from cosa.rest.db.repositories.prediction_log_repository import PredictionLogRepository
+        with get_db() as session:
+            row = PredictionLogRepository( session ).get_by_notification_id( str( notification_id ) )
+            judged = None if row is None or row.predicted_value is None else ( row.predicted_value, row.category, row.response_type )
+        return judged
+
     def _store_decision( self, notification_id: str, prediction_result: PredictionResult,
-                         actual_value: Any, response_type: str ) -> None:
+                         actual_value: Any, response_type: str,
+                         answered_by: Optional[Dict[str, Any]] = None,
+                         answer_source: Optional[str] = None ) -> None:
         """
         Store the actual response in LanceDB for future CBR retrieval.
 
+        Requires:
+            - answered_by is the response route's { user_id, ... } dict, or None
+            - answer_source is the endpoint's answer_source_of label, or None when the caller cannot say
+
         Ensures:
+            - owner is answered_by["user_id"]
+            - the stored source follows answer_source, not the presence of an owner: "human" stays "human", "default" is stored
+              as "timeout_default", and "not_operator", "unattributed" and None are stored as "unknown",
+              so an API-key answer, a default or a caller that cannot say who answered casts no personal vote
             - Generates embedding for the original question
             - Stores decision_value as the actual response
             - Uses response_type-specific formatting
@@ -1382,6 +2345,7 @@ class PredictionEngine:
                 return  # Can't store without the original message
 
             embedding = provider.generate_embedding( message, content_type="prose" )
+            owner     = ( answered_by or { } ).get( "user_id" )
 
             # Format decision_value based on response type
             import json
@@ -1421,11 +2385,15 @@ class PredictionEngine:
                 question_embedding = embedding,
                 created_at         = datetime.now( timezone.utc ).isoformat(),
                 data_origin        = "organic",
-                response_type      = response_type
+                response_type      = response_type,
+                owner_user_id      = owner,
+                answer_source      = CASE_STORE_SOURCE_OF.get( answer_source, "unknown" )
             )
 
         except Exception as e:
             if self.debug: print( f"[PredictionEngine] _store_decision error: {e}" )
+            if self.failure_visibility_enabled:
+                failure_visibility.log_failure( notification_id, failure_visibility.REASON_STORE_WRITE_FAILED, e.__class__.__name__ )
 
     @staticmethod
     def _decision_value_from_predicted( predicted_value ) -> str:
@@ -1463,6 +2431,8 @@ class PredictionEngine:
             - writes/updates exactly one organic case; returns
               {case_id, ratification_state, updated}
             - a first vote inserts the case through the add_decision path
+            - with the judged-from-ledger switch on, a first vote's value, category and response type come from the
+              ask's forecast row; the client's stand only when _judged_forecast finds none
 
         Raises:
             - ValueError if vote is not "up"/"down"
@@ -1492,6 +2462,8 @@ class PredictionEngine:
                 store.update_ratification_state( case_id, ratification_state )
                 return { "case_id": case_id, "ratification_state": ratification_state, "updated": True }
 
+            judged = self._judged_forecast( notification_id ) if self.hint_vote_judged_from_ledger_enabled else None
+            if judged is not None: predicted_value, category, response_type = judged
             decision_value = self._decision_value_from_predicted( predicted_value )
             embedding      = provider.generate_embedding( question, content_type="prose" )
             store.add_decision(
@@ -1503,7 +2475,9 @@ class PredictionEngine:
                 question_embedding = embedding,
                 created_at         = datetime.now( timezone.utc ).isoformat(),
                 data_origin        = "organic",
-                response_type      = response_type or ""
+                response_type      = response_type or "",
+                owner_user_id      = None,
+                answer_source      = "hint_vote"
             )
             return { "case_id": case_id, "ratification_state": ratification_state, "updated": False }
 
@@ -1518,6 +2492,7 @@ class PredictionEngine:
         Ensures:
             - Returns dict with accuracy metrics
             - Safe to call even if no predictions exist
+            - A database failure returns accuracy_rate None and status "error", never a zero rate
         """
         try:
             from cosa.rest.db.database import get_db
@@ -1536,7 +2511,8 @@ class PredictionEngine:
                 "window_days"       : window_days,
                 "total_predictions" : 0,
                 "total_responded"   : 0,
-                "accuracy_rate"     : 0.0,
+                "accuracy_rate"     : None,
+                "status"            : "error",
                 "error"             : str( e )
             }
 
@@ -1715,7 +2691,7 @@ def quick_smoke_test():
             similar_case_count  = 3,
             predicted_qualifier = "only the old files"
         )
-        hint = qualified_result.to_hint_dict()
+        hint = qualified_result.to_hint_dict( 0.5, "dot" )
         assert hint[ "predicted_qualifier" ] == "only the old files"
         print( "✓ Qualifier appears in hint_dict" )
 

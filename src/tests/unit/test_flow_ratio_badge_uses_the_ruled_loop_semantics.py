@@ -35,6 +35,7 @@ from cosa.rest.task_store_rules import (
     ratio_gate_headroom,
     ratio_gate_close_needed,
     ratio_loop_headroom,
+    ratio_gate_reading,
 )
 
 
@@ -80,10 +81,14 @@ GRID = [ ( c, cl, ab )
 
 def test_the_shipped_number_equals_the_rows_own_loop_across_the_grid():
     """
-    192 cells, both sides driven against the real advisory. This is the claim.
+    Every busy cell matches the loop walked against the real advisory.
+
+    The idle window is excluded by ruling and has its own test below.
     """
     disagreements = [ ]
-    for created, closed, allow_below in GRID:
+    busy = [ cell for cell in GRID if cell[ :2 ] != ( 0, 0 ) ]
+    assert len( GRID ) - len( busy ) == 4, "exactly the idle cells are excluded"
+    for created, closed, allow_below in busy:
         shipped = ratio_loop_headroom(     created, closed, allow_below )
         walked  = _the_rows_literal_loop(  created, closed, allow_below )
         if shipped != walked:
@@ -101,7 +106,8 @@ def test_the_grid_is_not_vacuous():
     measuring nothing — an empty discovery satisfies every per-item assertion.
     """
     answers = [ ratio_loop_headroom( c, cl, ab ) for c, cl, ab in GRID ]
-    assert sum( a is not None for a in answers ) >= 20, "the grid must exercise real numbers"
+    answers = [ a for a in answers if a is not None ]
+    assert len( answers ) >= 20, "the grid must exercise real numbers"
     assert any( a == 0 for a in answers ),             "the grid must reach the FULL state"
     assert any( a  >  3 for a in answers ),            "the grid must reach ordinary room"
 
@@ -115,7 +121,6 @@ def test_the_grid_is_not_vacuous():
     (  9, 10, 1.0, 0,  1 ),      # FULL — and the gate would still take one
     (  0, 10, 1.0, 9, 10 ),
     (  0, 10, 0.5, 4,  5 ),
-    (  0,  0, 1.0, 0,  1 ),      # idle: FULL on an empty board
 ] )
 def test_the_badge_under_reports_the_gate_by_exactly_one( created, closed, allow_below, loop, gate ):
     """
@@ -125,6 +130,21 @@ def test_the_badge_under_reports_the_gate_by_exactly_one( created, closed, allow
     assert ratio_gate_headroom( created, closed, allow_below ) == gate, "the gate's number"
     assert ratio_loop_headroom( created, closed, allow_below ) == loop, "what the badge renders"
     assert loop == gate - 1, "under-reports by exactly one, which is what he pressed"
+
+
+@pytest.mark.parametrize( "allow_below", [ 0.25, 1.0, 1.3, 2.0 ] )
+def test_an_idle_window_zero_created_zero_closed_has_no_room_number( allow_below ):
+    """An empty window with no allowance has no room number; the gate still admits one create."""
+    assert ratio_loop_headroom(     0, 0, allow_below ) is None, "never 0, which renders FULL"
+    assert ratio_gate_headroom(     0, 0, allow_below ) == 1
+    assert ratio_gate_close_needed( 0, 0, allow_below ) == 0, "the renderer reads this as open"
+    assert ratio_gate_advisory( 1, 0, allow_below=allow_below ) is not None, "one create shuts it"
+
+
+def test_an_idle_window_at_a_zero_threshold_is_shut_not_idle():
+    """A zero threshold sends no close_needed, which is what stops the renderer saying idle."""
+    assert ratio_loop_headroom(     0, 0, 0.0 ) is None
+    assert ratio_gate_close_needed( 0, 0, 0.0 ) is None
 
 
 def test_full_is_reachable_which_is_the_substance_of_the_ruling():
@@ -303,3 +323,79 @@ def test_the_published_worked_example_matches_what_the_code_actually_returns():
 
     assert real_head == real_room + 1, "the direction: headroom is room_for PLUS one"
     assert "`headroom` is always `room_for` + 1" in desc, "and the docs must say so in words too"
+
+
+# ---------------------------------------------------------------------------
+# Free creates: below that many creates the gate admits whatever the ratio.
+# ---------------------------------------------------------------------------
+
+N = 60
+
+
+def test_zero_zero_with_the_default_reads_room_for_59_more():
+    """An empty window under the default allowance has room for 59 more."""
+    assert ratio_loop_headroom(     0, 0, 1.0, N ) == 59
+    assert ratio_gate_headroom(     0, 0, 1.0, N ) == 60
+    assert ratio_gate_close_needed( 0, 0, 1.0, N ) == 0
+
+
+def test_one_below_the_allowance_admits_one_more_whatever_the_ratio():
+    """One below the allowance, one more create is admitted whatever the ratio."""
+    assert ratio_gate_advisory(     N - 1, 0, allow_below=1.0, free_creates=N ) is None
+    assert ratio_gate_headroom(     N - 1, 0, 1.0, N ) == 1
+    assert ratio_loop_headroom(     N - 1, 0, 1.0, N ) == 0, "at capacity and not empty: FULL"
+    assert ratio_gate_close_needed( N - 1, 0, 1.0, N ) == 0
+
+
+@pytest.mark.parametrize( "created", [ N, N + 1 ] )
+def test_from_the_allowance_on_the_ratio_rule_applies_unchanged( created ):
+    """Check that from the allowance on the ratio rule applies unchanged."""
+    refusal = ratio_gate_advisory( created, 10, allow_below=1.0, free_creates=N )
+    assert refusal == ratio_gate_advisory( created, 10, allow_below=1.0 ), "same words as without it"
+    assert refusal is not None
+    assert ratio_loop_headroom( created, 10, 1.0, N ) is None
+    assert ratio_gate_close_needed( created, 10, 1.0, N ) == ratio_gate_close_needed( created, 10, 1.0 )
+    assert ratio_gate_close_needed( created, 10, 1.0, N ) > 0
+
+
+@pytest.mark.parametrize( "created", [ N, N + 1 ] )
+def test_a_passing_ratio_past_the_allowance_still_admits( created ):
+    """Check that a passing ratio past the allowance still admits."""
+    assert ratio_gate_advisory( created, 200, allow_below=1.0, free_creates=N ) is None
+    assert ratio_gate_headroom( created, 200, 1.0, N ) == ratio_gate_headroom( created, 200, 1.0 )
+
+
+def test_a_zero_threshold_is_a_freeze_that_free_creates_do_not_open():
+    """Check that a zero threshold is a freeze that free creates do not open."""
+    assert ratio_gate_advisory( 0, 0, allow_below=0.0, free_creates=N ) is not None
+    assert ratio_gate_headroom(     0, 0, 0.0, N ) == 0
+    assert ratio_loop_headroom(     0, 0, 0.0, N ) is None
+    assert ratio_gate_close_needed( 0, 0, 0.0, N ) is None
+
+
+@pytest.mark.parametrize( "free_creates", [ 1, 2, 5, 60 ] )
+def test_the_shipped_number_equals_the_literal_loop_with_free_creates( free_creates ):
+    """The badge equals the gate walked one create at a time, with an allowance."""
+    for created, closed, allow_below in GRID:
+        if ratio_gate_advisory( created, closed, allow_below=allow_below, free_creates=free_creates ) is not None:
+            expected = None
+        else:
+            expected = 0
+            while ratio_gate_advisory( created + expected + 1, closed, allow_below=allow_below,
+                                       free_creates=free_creates ) is None:
+                expected += 1
+        if expected == 0 and ( created, closed ) == ( 0, 0 ): expected = None
+        assert ratio_loop_headroom( created, closed, allow_below, free_creates ) == expected, (
+            created, closed, allow_below, free_creates )
+
+
+def test_the_largest_allowance_still_yields_a_number():
+    """Check that the largest allowance still yields a number."""
+    from cosa.rest import flow_ratio_settings as frs
+    assert ratio_loop_headroom( 0, 0, 1.0, frs.MAX_FREE_CREATES ) == frs.MAX_FREE_CREATES - 1
+
+
+def test_the_permit_log_line_names_the_allowance_only_when_it_is_on():
+    """Check that the permit log line names the allowance only when it is on."""
+    assert ratio_gate_reading( 9, 0, 1.0, "allow", N ).endswith( "free_creates=60" )
+    assert "free_creates" not in ratio_gate_reading( 9, 0, 1.0, "allow" )

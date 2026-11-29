@@ -44,6 +44,22 @@ from cosa.rest.routers.notifications import (
     get_sender_date_summaries, get_visible_senders, get_active_conversation,
     get_project_sessions, generate_session_gist, get_undelivered_notifications,
 )
+import pytest
+from tests.helpers.fake_database import fake_database
+
+
+@pytest.fixture( autouse=True )
+def database( monkeypatch, request ):
+    """Ensures: no test here opens a database, and the writes the code makes are recorded."""
+    for store in fake_database( monkeypatch ):
+        store.fake( "cosa.rest.db.repositories.prediction_log_repository.PredictionLogRepository.log_prediction" )
+        store.fake( "cosa.rest.db.repositories.prediction_log_repository.PredictionLogRepository.always_yes_counts" )
+        store.fake( "cosa.rest.db.repositories.prediction_log_repository.PredictionLogRepository.get_by_notification_id" )
+        store.fake( "cosa.agents.prediction_engine.principles_forecast._has_row", result=True )
+        store.fake( "cosa.rest.db.repositories.arm_forecast_repository.displayed_arm_hook", result=None )
+        store.fake( "cosa.agents.prediction_engine.prediction_engine.PredictionEngine._generate_embedding", result=None )
+        if request.instance is not None: request.instance.database = store
+        yield store
 
 
 UID_STR  = "12345678-1234-5678-1234-567812345678"
@@ -656,6 +672,7 @@ class TestNotifyUser( unittest.IsolatedAsyncioTestCase ):
             out = await self._call( nq, ws, response_requested=True, response_type="yes_no",
                                     response_default="no", prediction_hint_override='{"hint": 1}' )
         self.assertIsInstance( out, StreamingResponse )
+        self.assertEqual( len( self.database.called( "log_prediction" ) ), 1 )
 
     async def test_online_prediction_engine_enabled( self ):
         nq = Mock(); nq.push_notification.return_value = self._online_item()
@@ -834,6 +851,7 @@ class TestNotifyUser( unittest.IsolatedAsyncioTestCase ):
                 body = await self._drain( resp )
         self.assertIn( "responded", body )
         self.assertNotIn( nid, N.pending_responses )   # finally cleanup
+        self.assertEqual( len( self.database.called( "log_prediction" ) ), 1 )
 
     async def test_sse_timeout_path( self ):
         nq = Mock(); nq.push_notification.return_value = self._online_item()
@@ -848,6 +866,7 @@ class TestNotifyUser( unittest.IsolatedAsyncioTestCase ):
             with patch.object( N.asyncio, "wait_for", _wait_for_stub( exc=asyncio.TimeoutError() ) ):
                 body = await self._drain( resp )
         self.assertIn( "expired", body )
+        self.assertEqual( len( self.database.called( "log_prediction" ) ), 1 )
 
     async def test_sse_timeout_path_ws_emit_failure( self ):
         nq = Mock(); nq.push_notification.return_value = self._online_item()
@@ -863,6 +882,7 @@ class TestNotifyUser( unittest.IsolatedAsyncioTestCase ):
             with patch.object( N.asyncio, "wait_for", _wait_for_stub( exc=asyncio.TimeoutError() ) ):
                 body = await self._drain( resp )
         self.assertIn( "expired", body )
+        self.assertEqual( len( self.database.called( "log_prediction" ) ), 1 )
 
     async def test_sse_finally_entry_already_removed( self ):
         # Delete the pending_responses entry before draining: reading
@@ -881,6 +901,7 @@ class TestNotifyUser( unittest.IsolatedAsyncioTestCase ):
             with patch.object( N.asyncio, "wait_for", _wait_for_stub() ):
                 body = await self._drain( resp )
         self.assertIn( "error", body )
+        self.assertEqual( len( self.database.called( "log_prediction" ) ), 1 )
 
     async def test_sse_generic_error_path( self ):
         nq = Mock(); nq.push_notification.return_value = self._online_item()
@@ -895,6 +916,7 @@ class TestNotifyUser( unittest.IsolatedAsyncioTestCase ):
             with patch.object( N.asyncio, "wait_for", _wait_for_stub( exc=ValueError( "weird" ) ) ):
                 body = await self._drain( resp )
         self.assertIn( "error", body )
+        self.assertEqual( len( self.database.called( "log_prediction" ) ), 1 )
 
 
 # ===========================================================================
@@ -921,7 +943,7 @@ class TestSubmitResponse( unittest.IsolatedAsyncioTestCase ):
         with patch( "builtins.print" ):
             with self.assertRaises( HTTPException ) as ctx:
                 await submit_notification_response( authenticated_user_id=UID_STR,
-                    request_body={ "notification_id": UID_STR, "response_value": "  <b></b> " },
+                    request_body={ "notification_id": UID_STR, "response_value": "   " },
                     ws_manager=_ws_manager() )
         self.assertEqual( ctx.exception.status_code, 400 )
 
@@ -998,7 +1020,7 @@ class TestSubmitResponse( unittest.IsolatedAsyncioTestCase ):
         N.pending_responses[ UID_STR ] = { "event": asyncio.Event(), "response_data": None }
         pred_res = Mock(); pred_res.response_type = "yes_no"
         N.pending_responses[ UID_STR ][ "prediction_result" ] = pred_res
-        engine = Mock()
+        engine = Mock(); engine.record_outcome_from_ledger.return_value = False   # no forecast row: the in-memory fallback runs
         ws = _ws_manager()
         try:
             with patch.object( N, "get_db", _ctx_db( Mock() ) ), \
@@ -1031,6 +1053,7 @@ class TestSubmitResponse( unittest.IsolatedAsyncioTestCase ):
         N.pending_responses[ UID_STR ] = { "event": asyncio.Event(), "response_data": None,
                                            "prediction_result": Mock( response_type="yes_no" ) }
         engine = Mock(); engine.record_outcome.side_effect = _capture_record
+        engine.record_outcome_from_ledger.return_value = False
         try:
             with patch.object( N, "get_db", _ctx_db( Mock() ) ), \
                  patch.object( N, "NotificationRepository", return_value=repo ), \
@@ -1056,6 +1079,7 @@ class TestSubmitResponse( unittest.IsolatedAsyncioTestCase ):
         N.pending_responses[ UID_STR ] = { "event": asyncio.Event(), "response_data": None,
                                            "prediction_result": Mock( response_type="yes_no" ) }
         engine = Mock(); engine.record_outcome.side_effect = Exception( "record down" )
+        engine.record_outcome_from_ledger.return_value = False
         try:
             with patch.object( N, "get_db", _ctx_db( Mock() ) ), \
                  patch.object( N, "NotificationRepository", return_value=repo ), \
@@ -1817,6 +1841,7 @@ class TestResponseRequiredIdempotencyHoist( unittest.IsolatedAsyncioTestCase ):
             out = await self._call_nu( nq, ws, idempotency_key="new-online" )
         self.assertIsInstance( out, StreamingResponse )
         self.assertIsNotNone( N._lookup_ask_idempotency( "new-online" ) )   # recorded
+        self.assertEqual( len( self.database.called( "log_prediction" ) ), 1 )
 
     async def test_offline_ask_records_the_key( self ):
         ws   = _ws_manager( is_connected=False, connection_count=0 )

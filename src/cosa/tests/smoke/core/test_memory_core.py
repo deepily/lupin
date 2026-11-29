@@ -9,6 +9,11 @@ and normalization with enhanced reporting and v000 dependency scanning.
 import os
 import sys
 from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from tests.helpers.fake_database import fake_database
 
 try:
     from cosa.tests.smoke.infrastructure.test_utilities import SmokeTestUtilities
@@ -26,6 +31,54 @@ except ImportError:
         @staticmethod
         def format_duration(seconds):
             return f"{seconds:.2f}s"
+
+
+@pytest.fixture( autouse=True )
+def no_model_server( monkeypatch ):
+    """
+    Answer every model call with a canned gist or vector, under pytest only.
+
+    The memory modules' own smoke tests ask for gists and embeddings. Running this file as a script still reaches both.
+
+    Ensures:
+        - every client the factory hands out returns one fixed gist response and sends nothing
+        - every OpenAI client returns one fixed vector of the asked length and sends nothing
+    """
+    class CannedClient:
+        def run( self, prompt, **kwargs ): return "<response><gist>a canned gist</gist></response>"
+
+    class CannedEmbeddings:
+        def __init__( self, *args, **kwargs ): self.embeddings = self
+        def create( self, input, model, dimensions ): return SimpleNamespace( data=[ SimpleNamespace( embedding=[ 0.1 ] * dimensions ) ] )
+
+    monkeypatch.setattr( "cosa.agents.llm_client_factory.LlmClientFactory.get_client", lambda self, *args, **kwargs: CannedClient() )
+    monkeypatch.setattr( "openai.OpenAI", CannedEmbeddings )
+
+
+@pytest.fixture( autouse=True )
+def database( monkeypatch ):
+    """
+    Keep the memory modules' smoke tests off the database, under pytest only.
+
+    Ensures:
+        - both caches miss and store nothing
+        - a stored interaction is held in a list, and the row count is that list's length
+        - a search finds nothing
+    """
+    rows = []
+    for store in fake_database( monkeypatch ):
+        gists      = "cosa.memory.gist_cache_table.GistCacheTable"
+        embeddings = "cosa.memory.embedding_cache_table.EmbeddingCacheTable"
+        io         = "cosa.memory.input_and_output_table.InputAndOutputTable"
+        store.fake( f"{gists}.get_cached_gist",            result=None )
+        store.fake( f"{gists}.cache_gist",                 result=None )
+        store.fake( f"{embeddings}.has_cached_embedding",  result=False )
+        store.fake( f"{embeddings}.get_cached_embedding",  result=None )
+        store.fake( f"{embeddings}.cache_embedding",       result=None )
+        store.fake( f"{io}._store_io_row",                 answer=lambda row: rows.append( row ) )
+        store.fake( f"{io}._row_count",                    answer=lambda: len( rows ) )
+        store.fake( f"{io}.get_knn_by_input",              answer=lambda search_terms, k=10: [] )
+        yield store
 
 
 def test_memory_modules():

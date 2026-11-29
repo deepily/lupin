@@ -20,6 +20,19 @@ from unittest.mock import patch
 from cosa.agents.decision_proxy import __main__ as dpmain
 from cosa.agents.decision_proxy.responder import DecisionResponder
 from cosa.agents.swe_team.proxy.config import DEFAULT_ACCEPTED_SENDERS
+import pytest
+from tests.helpers.fake_database import fake_trust_store
+
+
+@pytest.fixture( autouse=True )
+def database( monkeypatch ):
+    """
+    Stand in for the database, so no test here opens a connection.
+
+    Ensures:
+        - the two trust-rebuild reads answer from memory
+    """
+    yield from fake_trust_store( monkeypatch )
 
 
 def test_profile_loads_and_sets_the_three_shipped_addresses():

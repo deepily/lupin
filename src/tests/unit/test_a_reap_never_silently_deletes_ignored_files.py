@@ -46,6 +46,8 @@ def repo_and_tree( tmp_path, monkeypatch ):
     """A real main checkout named `lupin`, and a real linked worktree in the seat lane."""
     home = tmp_path / "home"
     home.mkdir()
+    # The reaper's rescue commit names no author, and git guesses one from the host name only where a network answers.
+    ( home / ".gitconfig" ).write_text( "[user]\n\tname = t\n\temail = t@t\n" )
     monkeypatch.setenv( "HOME", str( home ) )
     monkeypatch.setenv( "LUPIN_MEMENTO_MIRROR_HOME", str( home / ".claude" / "mementos" ) )
 

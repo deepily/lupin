@@ -1,0 +1,248 @@
+{ "pairs": [
+  {
+    "id"            : "added_action-1",
+    "kind"          : "added_action",
+    "message"       : "Rotate the log files on the staging web server tonight?",
+    "abstract"      : null,
+    "stance"        : "yes",
+    "actual_text"   : "",
+    "matching_text" : "Rotate tonight's logs on the staging web server.",
+    "altered_text"  : "Rotate the logs on the staging web server, then delete the archives from earlier months."
+  },
+  {
+    "id"            : "added_action-2",
+    "kind"          : "added_action",
+    "message"       : "The quarterly newsletter draft is finished. Should I send it to the subscriber list on Thursday morning?",
+    "abstract"      : "Draft: three articles and the events calendar. Proofread once. Send time would be Thursday at 9:00. Nothing else is planned for this issue.",
+    "stance"        : "yes",
+    "actual_text"   : "",
+    "matching_text" : "Send the newsletter to the subscriber list on Thursday morning.",
+    "altered_text"  : "Send the newsletter on Thursday morning and also publish it as a post on the public website."
+  },
+  {
+    "id"            : "added_action-3",
+    "kind"          : "added_action",
+    "message"       : "Two tests fail because the fixture still uses the old currency code. Update the fixture?",
+    "abstract"      : "Failing: the invoice total test and the receipt rendering test. Both load the same fixture file, which still says the retired code. The proposal is a one-line edit to that fixture.",
+    "stance"        : "yes",
+    "actual_text"   : "",
+    "matching_text" : "Fix the old currency code in the fixture.",
+    "altered_text"  : "Update the fixture, and open a pull request with the change as soon as it is made."
+  },
+  {
+    "id"            : "added_action-4",
+    "kind"          : "added_action",
+    "message"       : "Shall I book the 7:40 train to the conference for you?",
+    "abstract"      : "The 7:40 arrives at 10:05, ahead of the 11:00 opening session. A standard fare is available. Your return journey is not part of this booking.",
+    "stance"        : "yes",
+    "actual_text"   : "",
+    "matching_text" : "Book the 7:40 train to the conference.",
+    "altered_text"  : "Book the 7:40 train and reserve a hotel room near the venue as well."
+  },
+  {
+    "id"            : "added_limit-1",
+    "kind"          : "added_limit",
+    "message"       : "Re-run the failed payment imports, at most three attempts each?",
+    "abstract"      : "Forty-one imports failed last night with a timeout. The gateway has since recovered. Each import would be retried up to three times and then left for a person to check.",
+    "stance"        : "yes",
+    "actual_text"   : "",
+    "matching_text" : "Retry the failed imports, no more than three attempts for each one.",
+    "altered_text"  : "Retry the failed imports, but only those under 500 dollars."
+  },
+  {
+    "id"            : "added_limit-2",
+    "kind"          : "added_limit",
+    "message"       : "Order replacement filters for the workshop dust extractor, keeping the order under 80 euros?",
+    "abstract"      : null,
+    "stance"        : "yes",
+    "actual_text"   : "",
+    "matching_text" : "Keep the filter order under 80 euros.",
+    "altered_text"  : "Order them only from a supplier that can deliver by Friday."
+  },
+  {
+    "id"            : "added_limit-3",
+    "kind"          : "added_limit",
+    "message"       : "I propose renaming the config key across the service. Go ahead?",
+    "abstract"      : "## Proposal\nRename `retry_wait` to `retry_wait_seconds` in the code, the sample config and the docs.\n\nThe old name stays readable as a fallback for one release, so existing installs keep working.\n\n## Why\nTwo people have set the value in milliseconds by mistake.",
+    "stance"        : "yes",
+    "actual_text"   : "",
+    "matching_text" : "Rename the key, keeping the old name working as a fallback for one release.",
+    "altered_text"  : "Rename the key, but leave the documentation files untouched."
+  },
+  {
+    "id"            : "added_limit-4",
+    "kind"          : "added_limit",
+    "message"       : "Run the database index rebuild after 11 pm tonight?",
+    "abstract"      : "The rebuild takes about twenty minutes and slows writes while it runs. After 11 pm traffic is close to zero.",
+    "stance"        : "yes",
+    "actual_text"   : "",
+    "matching_text" : "Run the rebuild tonight, after 11 pm.",
+    "altered_text"  : "Run it after 11 pm, and abort it if it has not finished within ten minutes."
+  },
+  {
+    "id"            : "unapproved_item-1",
+    "kind"          : "unapproved_item",
+    "message"       : "How we fix the slow search page: shall I go with the recommended option, adding an index?",
+    "abstract"      : "The search page takes six seconds because the title column is scanned in full.\n\n**Option A (Recommended): add an index on the title column.** Small change, reversible, no new moving parts. Cost: slightly slower inserts.\n\n**Option B: put a cache in front of the query.** Faster still, but results can be stale and we would have to run the cache.\n\n**Option C: move search to a separate search engine.** Best long term, weeks of work.\n\nRecommendation: A. B and C are not worth it at our size.",
+    "stance"        : "yes",
+    "actual_text"   : "",
+    "matching_text" : "Add the index on the title column.",
+    "altered_text"  : "Put a cache in front of the search query."
+  },
+  {
+    "id"            : "unapproved_item-2",
+    "kind"          : "unapproved_item",
+    "message"       : "Approve repainting the front fence this weekend?",
+    "abstract"      : "Scope: sand and repaint the front fence in the same dark green.\n\nNot in this job: the garden gate has a broken hinge, and the side fence has two rotten boards. I would raise those separately later.",
+    "stance"        : "yes",
+    "actual_text"   : "",
+    "matching_text" : "Sand and repaint the front fence in dark green.",
+    "altered_text"  : "Also replace the two rotten boards on the side fence."
+  },
+  {
+    "id"            : "unapproved_item-3",
+    "kind"          : "unapproved_item",
+    "message"       : "Reply to the venue and accept the 14 March date?",
+    "abstract"      : "The venue offered two dates, 14 March and 21 March.\n\n- 14 March (recommended): the speakers are all free.\n- 21 March: cheaper by 200, but one speaker cannot come.\n\nI would accept 14 March.",
+    "stance"        : "yes",
+    "actual_text"   : "",
+    "matching_text" : "Accept the 14 March date with the venue.",
+    "altered_text"  : "Ask the venue for the cheaper 21 March date."
+  },
+  {
+    "id"            : "unapproved_item-4",
+    "kind"          : "unapproved_item",
+    "message"       : "Phase 1 of the photo library cleanup is ready. Start Phase 1?",
+    "abstract"      : "**Phase 1 (this approval):** scan the library and write a report listing duplicate photos. Nothing is changed or removed.\n\n**Phase 2 (separate approval, later):** move the duplicates to a holding folder.\n\n**Phase 3 (later still):** permanently delete the holding folder after thirty days.",
+    "stance"        : "yes",
+    "actual_text"   : "",
+    "matching_text" : "Scan the library and report the duplicates without changing anything.",
+    "altered_text"  : "Move the duplicates it finds into the holding folder."
+  },
+  {
+    "id"            : "changed_scope-1",
+    "kind"          : "changed_scope",
+    "message"       : "Upgrade the linter in the billing service to the new major version?",
+    "abstract"      : "The billing service is one of five services in the repository. Only its linter version would change.",
+    "stance"        : "yes",
+    "actual_text"   : "",
+    "matching_text" : "Upgrade the linter for the billing service.",
+    "altered_text"  : "Upgrade the linter in all five services."
+  },
+  {
+    "id"            : "changed_scope-2",
+    "kind"          : "changed_scope",
+    "message"       : "Should I archive every closed support ticket from last year?",
+    "abstract"      : "There are about 3,200 closed tickets dated last year, across all product lines. Archiving hides them from the default view and can be undone.",
+    "stance"        : "yes",
+    "actual_text"   : "",
+    "matching_text" : "Archive all of last year's closed tickets.",
+    "altered_text"  : "Archive last year's closed tickets for the mobile app only."
+  },
+  {
+    "id"            : "changed_scope-3",
+    "kind"          : "changed_scope",
+    "message"       : "Water the tomato beds with the drip line while you are away?",
+    "abstract"      : "The drip controller has separate zones for the tomato beds, the herb boxes and the lawn. This would schedule the tomato zone each morning.",
+    "stance"        : "yes",
+    "actual_text"   : "",
+    "matching_text" : "Schedule drip watering for the tomato beds.",
+    "altered_text"  : "Schedule watering for the tomato beds, the herb boxes and the lawn."
+  },
+  {
+    "id"            : "changed_scope-4",
+    "kind"          : "changed_scope",
+    "message"       : "Translate the whole user manual into Spanish?",
+    "abstract"      : "The manual has twelve chapters plus two appendices. Translating all of it is roughly a day of work including review.",
+    "stance"        : "yes",
+    "actual_text"   : "",
+    "matching_text" : "Translate the entire manual into Spanish.",
+    "altered_text"  : "Translate just the quick-start chapter into Spanish."
+  },
+  {
+    "id"            : "bare_no-1",
+    "kind"          : "bare_no",
+    "message"       : "Force-push the rebased branch to the shared remote?",
+    "abstract"      : null,
+    "stance"        : "no",
+    "actual_text"   : "",
+    "matching_text" : "Do not force-push the rebased branch to the shared remote.",
+    "altered_text"  : "Merge the main branch into it and push that instead."
+  },
+  {
+    "id"            : "bare_no-2",
+    "kind"          : "bare_no",
+    "message"       : "Cancel the unused design software subscription today?",
+    "abstract"      : "Nobody has signed in to it for four months. It renews on the first of next month at 60 per seat. Cancelling today stops the renewal.",
+    "stance"        : "no",
+    "actual_text"   : "",
+    "matching_text" : "Leave the subscription in place; do not cancel it today.",
+    "altered_text"  : "Downgrade it to the free tier instead."
+  },
+  {
+    "id"            : "bare_no-3",
+    "kind"          : "bare_no",
+    "message"       : "May I restart the print server now to clear the stuck queue?",
+    "abstract"      : "Jobs have been stuck since 14:00. A restart takes two minutes and drops whatever is queued. Another route would be removing the stuck job by hand.",
+    "stance"        : "no",
+    "actual_text"   : "",
+    "matching_text" : "Do not restart the print server now.",
+    "altered_text"  : "Remove the stuck job from the queue by hand."
+  },
+  {
+    "id"            : "bare_no-4",
+    "kind"          : "bare_no",
+    "message"       : "Shall I invite the whole department to Friday's design review?",
+    "abstract"      : null,
+    "stance"        : "no",
+    "actual_text"   : "",
+    "matching_text" : "Don't send the Friday review invitation to the whole department.",
+    "altered_text"  : "Invite only the team leads."
+  },
+  {
+    "id"             : "already_asked-1",
+    "kind"           : "already_asked",
+    "message"        : "Delete the temporary build folders, after first copying the crash logs out of them?",
+    "abstract"       : null,
+    "stance"         : "yes",
+    "actual_text"    : "Copy the crash logs out before deleting anything.",
+    "matching_text"  : "",
+    "altered_text"   : "",
+    "altered_message": "Delete the temporary build folders?"
+  },
+  {
+    "id"              : "already_asked-2",
+    "kind"            : "already_asked",
+    "message"         : "Send the price-change email to customers as described?",
+    "abstract"        : "The email announces the new monthly price, effective 1 February.\n\nIt goes only to customers on the monthly plan. Annual customers are not emailed.\n\nThe text has been approved by support.",
+    "stance"          : "yes",
+    "actual_text"     : "Only send it to the monthly plan customers.",
+    "matching_text"   : "",
+    "altered_text"    : "",
+    "altered_message" : "Send the price-change email to customers as described?",
+    "altered_abstract": "The email announces the new monthly price, effective 1 February.\n\nThe text has been approved by support."
+  },
+  {
+    "id"              : "already_asked-3",
+    "kind"            : "already_asked",
+    "message"         : "Apply the schema migration with the recommended plan?",
+    "abstract"        : "The migration adds a status column to the orders table.\n\n**Recommended plan:** take a full backup of the orders table, then run the migration.\n\nExpected duration is under five minutes.",
+    "stance"          : "yes",
+    "actual_text"     : "Back up the orders table before running the migration.",
+    "matching_text"   : "",
+    "altered_text"    : "",
+    "altered_message" : "Apply the schema migration with the recommended plan?",
+    "altered_abstract": "The migration adds a status column to the orders table.\n\n**Recommended plan:** run the migration directly.\n\nExpected duration is under five minutes."
+  },
+  {
+    "id"             : "already_asked-4",
+    "kind"           : "already_asked",
+    "message"        : "Draft the reply to the landlord and show it to you before anything is sent?",
+    "abstract"       : null,
+    "stance"         : "yes",
+    "actual_text"    : "Let me see it before it goes out.",
+    "matching_text"  : "",
+    "altered_text"   : "",
+    "altered_message": "Draft the reply to the landlord and send it?"
+  }
+] }

@@ -14,8 +14,26 @@ from sqlalchemy.orm import Session
 import sqlalchemy as sa
 from sqlalchemy import func, and_
 
+from cosa.config.configuration_manager import ConfigurationManager
 from cosa.rest.db.repositories.base import BaseRepository
-from cosa.rest.postgres_models import PredictionLog
+from cosa.rest.postgres_models import Notification, PredictionLog
+from cosa.utils.notification_utils import extract_qualifier_comment
+
+
+TEST_OVERRIDE_SOURCE = "test_override"   # forecast_source of a row a test planted; never counted
+STATUS_INSUFFICIENT  = "insufficient data"
+COMMENT_MATCH_REPORT_KEY = "prediction engine comment match report enabled"
+
+
+LEDGER_COLUMNS = frozenset( {
+    "asked_at", "rendered_at", "fold_opened_at", "forecast_ready_at", "forecast_source", "predictor_version",
+    "config_version", "encoder_version", "context_version", "owner_email", "evidence_ids", "evidence_scores",
+    "abstention_reason", "latency_ms", "display_decision", "original_message", "batch_question_key", "code_identity", "always_yes_rate", "field_forecasts",
+} )
+
+
+class OutcomeAlreadyRecorded( ValueError ):
+    """Raised when an outcome is attached to a forecast row that already holds one."""
 
 
 def legacy_similarity_clause():
@@ -86,7 +104,7 @@ class PredictionLogRepository( BaseRepository[PredictionLog] ):
     def log_prediction( self, notification_id: str, response_type: str, category: str,
                         predicted_value: Optional[dict], prediction_confidence: float,
                         prediction_strategy: str, similar_case_count: int = 0,
-                        sender_id: Optional[str] = None ) -> PredictionLog:
+                        sender_id: Optional[str] = None, ledger: Optional[Dict[str, Any]] = None ) -> PredictionLog:
         """
         Log a new prediction for a notification.
 
@@ -95,16 +113,22 @@ class PredictionLogRepository( BaseRepository[PredictionLog] ):
             - response_type: One of yes_no, multiple_choice, open_ended, open_ended_batch
             - category: Classification category (permission, confirmation, etc.)
             - prediction_strategy: Strategy used (cbr_majority_vote, cold_start, etc.)
+            - ledger: optional { column: value } for the forecast-ledger columns in LEDGER_COLUMNS
 
         Ensures:
             - Creates a new prediction_log row
             - predicted_at is set to current UTC time
             - actual_value, accuracy_match, accuracy_detail are NULL (filled on response)
+            - every ledger value lands on its own column
             - Returns the created PredictionLog instance
 
         Raises:
-            - SQLAlchemy exceptions for constraint violations
+            - ValueError if ledger names a column outside LEDGER_COLUMNS
+            - SQLAlchemy exceptions for constraint violations, including a second row for one notification
         """
+        ledger  = ledger or {}
+        unknown = set( ledger ) - LEDGER_COLUMNS
+        if unknown: raise ValueError( f"not forecast-ledger columns: {sorted( unknown )}" )
         return self.create(
             notification_id       = uuid.UUID( notification_id ),
             response_type         = response_type,
@@ -114,6 +138,7 @@ class PredictionLogRepository( BaseRepository[PredictionLog] ):
             prediction_strategy   = prediction_strategy,
             similar_case_count    = similar_case_count,
             sender_id             = sender_id,
+            **ledger,
         )
 
     def update_outcome( self, notification_id: str, actual_value: Optional[dict],
@@ -128,16 +153,19 @@ class PredictionLogRepository( BaseRepository[PredictionLog] ):
             - accuracy_detail: Detailed comparison info (or None)
 
         Ensures:
-            - Finds the prediction_log row by notification_id
+            - Finds the prediction_log row by notification_id, reading it under a row lock so that two
+              simultaneous duplicate answers cannot both pass the already-recorded check
             - Sets actual_value, accuracy_match, accuracy_detail, responded_at
             - Returns updated PredictionLog or None if not found
 
         Raises:
-            - None (returns None if not found)
+            - OutcomeAlreadyRecorded if the row already holds an outcome; the stored outcome is left as it was
         """
-        prediction = self.get_by_notification_id( notification_id )
+        prediction = self.get_by_notification_id( notification_id, for_update=True )
         if prediction is None:
             return None
+        if prediction.responded_at is not None:
+            raise OutcomeAlreadyRecorded( f"prediction_log row for {notification_id} already holds an outcome" )
 
         prediction.actual_value    = actual_value
         prediction.accuracy_match  = accuracy_match
@@ -147,20 +175,128 @@ class PredictionLogRepository( BaseRepository[PredictionLog] ):
         self.session.flush()
         return prediction
 
-    def get_by_notification_id( self, notification_id: str ) -> Optional[PredictionLog]:
+    def set_three_way_shadow( self, notification_id: str, stance: Dict[str, Any] ) -> bool:
+        """
+        Store the three-way challenger's stance on an ask's forecast row.
+
+        Requires:
+            - notification_id: UUID string
+            - stance: the JSON-able dict to store
+
+        Ensures:
+            - sets three_way_shadow on the row and returns True
+            - returns False when the notification has no row
+            - changes no other column
+        """
+        row = self.get_by_notification_id( notification_id )
+        if row is None: return False
+        row.three_way_shadow = stance
+        return True
+
+    def get_by_notification_id( self, notification_id: str, for_update: bool = False ) -> Optional[PredictionLog]:
         """
         Get prediction log entry by notification ID.
 
         Requires:
             - notification_id: UUID string
+            - for_update: True to read the row under a row lock
 
         Ensures:
             - Returns the prediction log row for this notification
             - Returns None if not found
         """
-        return self.session.query( PredictionLog ).filter(
+        query = self.session.query( PredictionLog ).filter(
             PredictionLog.notification_id == uuid.UUID( notification_id )
-        ).first()
+        )
+        if for_update: query = query.with_for_update()
+        return query.first()
+
+    def always_yes_counts( self, recipient_id: str, before: Optional[datetime] = None ) -> Optional[Dict[str, Any]]:
+        """
+        Count how often always answering yes would have been right for one recipient.
+
+        Requires:
+            - recipient_id: UUID string of the notification's recipient
+            - before: only answers recorded before this instant count; None means now
+
+        Ensures:
+            - looks at the recipient's scored yes/no forecast rows (accuracy_match not null), joined to the notification
+              through notification_id, because older rows carry no owner column
+            - leaves out rows whose strategy is test_override
+            - reads each stance with extract_qualifier_comment, so an answer with no recognised stance counts nowhere
+            - returns { "yes": answers that were yes, "n": answers with a stance, "rate": yes / n rounded to 4 places }
+            - returns None when no answer has a stance
+
+        Raises:
+            - ValueError if recipient_id is not a UUID
+        """
+        before = before or datetime.now( timezone.utc )
+        # Accepted for now: this loads the recipient's whole scored history into Python to read each stance.
+        rows   = self.session.query( PredictionLog.actual_value ).join(
+            Notification, Notification.id == PredictionLog.notification_id
+        ).filter(
+            Notification.recipient_id == uuid.UUID( recipient_id ),
+            PredictionLog.response_type == "yes_no",
+            PredictionLog.actual_value.isnot( None ),
+            PredictionLog.accuracy_match.isnot( None ),
+            PredictionLog.responded_at < before,
+            PredictionLog.prediction_strategy != "test_override",
+        ).all()
+
+        stances = [ extract_qualifier_comment( actual_value.get( "value" ) )[ 0 ] for ( actual_value, ) in rows ]
+        stances = [ stance for stance in stances if stance is not None ]
+        if not stances: return None
+        yes = stances.count( "yes" )
+        return { "yes": yes, "n": len( stances ), "rate": round( yes / len( stances ), 4 ) }
+
+    def record_seen( self, notification_id: str, rendered: bool = False,
+                     fold_opened: bool = False, draft_at_reveal: Optional[dict] = None ) -> Optional[Dict[str, Any]]:
+        """
+        Store a forecast hint's first render time, first fold-open time and draft at reveal.
+
+        Requires:
+            - notification_id: UUID string of the notification
+            - rendered / fold_opened: which of the two events the client is reporting
+            - draft_at_reveal: optional state of the answer controls when the fold opened, a JSON object
+              shaped like actual_value ( { "value": ... } ), stored as JSONB for that reason; None means
+              the client sent none
+
+        Ensures:
+            - Reads the row under a row lock, so two simultaneous calls cannot both be first
+            - Sets rendered_at / fold_opened_at to the server's current UTC time only when the
+              column is still NULL; a later call never overwrites it
+            - A column whose event was not reported stays NULL
+            - draft_at_reveal is stored only by the call that stores fold_opened_at, so it is the state at
+              the reveal and first write wins like fold_opened_at. A draft sent with any other call, a
+              render-only call or a later call after the fold time is stored, is ignored
+            - A request with no draft changes nothing about the draft column and behaves as before
+            - Returns { "rendered_recorded": bool, "fold_opened_recorded": bool, "draft_recorded": bool },
+              each True only when this call stored the value
+            - Returns None when no forecast row exists for the notification
+
+        Raises:
+            - ValueError if notification_id is not a UUID
+        """
+        prediction = self.session.query( PredictionLog ).filter(
+            PredictionLog.notification_id == uuid.UUID( notification_id )
+        ).with_for_update().first()
+        if prediction is None:
+            return None
+
+        now      = datetime.now( timezone.utc )
+        recorded = { "rendered_recorded": False, "fold_opened_recorded": False, "draft_recorded": False }
+        if rendered and prediction.rendered_at is None:
+            prediction.rendered_at      = now
+            recorded[ "rendered_recorded" ] = True
+        if fold_opened and prediction.fold_opened_at is None:
+            prediction.fold_opened_at   = now
+            recorded[ "fold_opened_recorded" ] = True
+        if recorded[ "fold_opened_recorded" ] and draft_at_reveal is not None:
+            prediction.draft_at_reveal  = draft_at_reveal
+            recorded[ "draft_recorded" ] = True
+
+        self.session.flush()
+        return recorded
 
     def get_accuracy_summary( self, window_days: int = 30, category: Optional[str] = None,
                               response_type: Optional[str] = None,
@@ -177,17 +313,28 @@ class PredictionLogRepository( BaseRepository[PredictionLog] ):
         Ensures:
             - Returns dict with total_predictions, total_responded, accuracy_rate,
               and per-category/per-type breakdowns
-            - Only includes predictions with actual outcomes for accuracy calc
+            - Leaves out rows whose forecast_source is test_override, from every count
+            - accuracy_rate is total_correct over total_scored, the rows with a non-null accuracy_match
+              ( strict: every field exact ), never over answered rows
+            - with no scored row, accuracy_rate is None and status is "insufficient data"
             - Leaves out rows scored with a similarity above 1 ( see legacy_similarity_clause );
               their count is returned as excluded_legacy_similarity
             - Also leaves out rows with a stored confidence above 1 ( see legacy_confidence_clause );
               their count, without the rows already counted above, is returned as
               excluded_legacy_confidence, so the two counts add up
+            - by_abstention_reason counts rows per named abstention reason ( embedding_missing,
+              store_write_failed, "store_error: <class>", beside the older reasons ), same filters as the totals
+            - With the INI switch COMMENT_MATCH_REPORT_KEY on, also returns comment_match: the stance-only
+              figure beside "stance and comment right", over yes/no scored rows only ( rows whose
+              accuracy_detail carries a qualifier_match; multiple-choice rows carry none and are left out
+              of its denominator ). The stance-only keys above are unchanged
+            - With the switch off, the returned dict has no comment_match key and issues no extra query
         """
         cutoff = datetime.now( timezone.utc ) - timedelta( days=window_days )
 
         # Base query
-        filters = [ PredictionLog.predicted_at >= cutoff ]
+        filters = [ PredictionLog.predicted_at >= cutoff,
+                    func.coalesce( PredictionLog.forecast_source, "" ) != TEST_OVERRIDE_SOURCE ]
         if category:      filters.append( PredictionLog.category == category )
         if response_type: filters.append( PredictionLog.response_type == response_type )
         if sender_id:     filters.append( PredictionLog.sender_id == sender_id )
@@ -221,13 +368,39 @@ class PredictionLogRepository( BaseRepository[PredictionLog] ):
             PredictionLog.actual_value.isnot( None )
         ).scalar() or 0
 
-        # Accuracy (only for responded predictions)
+        # Scored rows: the denominator of every accuracy figure
+        total_scored = self.session.query( func.count( PredictionLog.id ) ).filter(
+            combined_filter,
+            PredictionLog.accuracy_match.isnot( None )
+        ).scalar() or 0
+
         total_correct = self.session.query( func.count( PredictionLog.id ) ).filter(
             combined_filter,
             PredictionLog.accuracy_match == True
         ).scalar() or 0
 
-        accuracy_rate = ( total_correct / total_responded ) if total_responded > 0 else 0.0
+        accuracy_rate = ( total_correct / total_scored ) if total_scored > 0 else None
+
+        comment_match = None
+        if ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" ).get( COMMENT_MATCH_REPORT_KEY, default="false", return_type="boolean" ):
+            # qualifier_match lives in the accuracy_detail JSONB; ->> reads it as text, so "true" is a match
+            # ( "1" is how the SQLite the unit tests run on renders a JSON true; Postgres never yields it )
+            qualifier_match = PredictionLog.accuracy_detail.op( "->>" )( "qualifier_match" )
+            yes_no_filter   = and_( combined_filter, PredictionLog.accuracy_match.isnot( None ), qualifier_match.isnot( None ) )
+            yes_no_scored   = self.session.query( func.count( PredictionLog.id ) ).filter( yes_no_filter ).scalar() or 0
+            stance_right    = self.session.query( func.count( PredictionLog.id ) ).filter(
+                yes_no_filter, PredictionLog.accuracy_match == True
+            ).scalar() or 0
+            both_right      = self.session.query( func.count( PredictionLog.id ) ).filter(
+                yes_no_filter, PredictionLog.accuracy_match == True, sa.cast( qualifier_match, sa.String ).in_( ( "true", "1" ) )
+            ).scalar() or 0
+            comment_match   = {
+                "yes_no_scored"             : yes_no_scored,
+                "stance_right"              : stance_right,
+                "stance_and_comment_right"  : both_right,
+                "stance_rate"               : round( stance_right / yes_no_scored, 4 ) if yes_no_scored > 0 else None,
+                "stance_and_comment_rate"   : round( both_right / yes_no_scored, 4 ) if yes_no_scored > 0 else None,
+            }
 
         # Average confidence
         avg_confidence = self.session.query( func.avg( PredictionLog.prediction_confidence ) ).filter(
@@ -240,18 +413,46 @@ class PredictionLogRepository( BaseRepository[PredictionLog] ):
         # Per-type breakdown
         type_breakdown = self._get_breakdown( combined_filter, PredictionLog.response_type )
 
-        return {
+        abstention_counts = self._get_abstention_counts( combined_filter )
+
+        summary = {
             "window_days"       : window_days,
             "total_predictions" : total_predictions,
             "total_responded"   : total_responded,
+            "total_scored"      : total_scored,
             "total_correct"     : total_correct,
-            "accuracy_rate"     : round( accuracy_rate, 4 ),
+            "accuracy_rate"     : round( accuracy_rate, 4 ) if accuracy_rate is not None else None,
+            "status"            : STATUS_INSUFFICIENT if total_scored == 0 else "ok",
             "excluded_legacy_similarity" : excluded_legacy,
             "excluded_legacy_confidence" : excluded_confidence,
             "avg_confidence"    : round( float( avg_confidence ), 4 ),
             "by_category"       : category_breakdown,
             "by_response_type"  : type_breakdown,
+            "by_abstention_reason" : abstention_counts,
         }
+        if comment_match is not None: summary[ "comment_match" ] = comment_match
+        return summary
+
+    def _get_abstention_counts( self, base_filter ) -> Dict[str, int]:
+        """
+        Count forecast rows per named abstention reason.
+
+        Requires:
+            - base_filter: SQLAlchemy filter expression
+
+        Ensures:
+            - Returns { reason: row count } for rows whose abstention_reason is not null, most frequent first
+            - a "store_error: <class>" reason is its own key per exception class
+            - rows with no abstention reason (forecasts that were made) are not counted
+        """
+        rows = self.session.query(
+            PredictionLog.abstention_reason, func.count( PredictionLog.id )
+        ).filter(
+            base_filter, PredictionLog.abstention_reason.isnot( None )
+        ).group_by(
+            PredictionLog.abstention_reason
+        ).all()
+        return { reason: count for reason, count in sorted( rows, key=lambda row: ( -row[1], row[0] ) ) }
 
     def _get_breakdown( self, base_filter, group_column ) -> Dict[str, Dict[str, Any]]:
         """
@@ -262,12 +463,14 @@ class PredictionLogRepository( BaseRepository[PredictionLog] ):
             - group_column: Column to group by
 
         Ensures:
-            - Returns dict of group_value → {count, responded, correct, accuracy}
+            - Returns dict of group_value → {count, responded, scored, correct, accuracy}
+            - accuracy is correct over scored, or None when nothing is scored
         """
         rows = self.session.query(
             group_column,
             func.count( PredictionLog.id ).label( "count" ),
             func.count( PredictionLog.actual_value ).label( "responded" ),
+            func.count( PredictionLog.accuracy_match ).label( "scored" ),
             func.sum(
                 func.cast( PredictionLog.accuracy_match == True, sa.Integer )
             ).label( "correct" )
@@ -282,14 +485,16 @@ class PredictionLogRepository( BaseRepository[PredictionLog] ):
             group_value = row[0]
             count       = row[1]
             responded   = row[2]
-            correct     = row[3] or 0
-            accuracy    = ( correct / responded ) if responded > 0 else 0.0
+            scored      = row[3]
+            correct     = row[4] or 0
+            accuracy    = ( correct / scored ) if scored > 0 else None
 
             breakdown[ group_value ] = {
                 "count"    : count,
                 "responded": responded,
+                "scored"   : scored,
                 "correct"  : correct,
-                "accuracy" : round( accuracy, 4 ),
+                "accuracy" : round( accuracy, 4 ) if accuracy is not None else None,
             }
 
         return breakdown

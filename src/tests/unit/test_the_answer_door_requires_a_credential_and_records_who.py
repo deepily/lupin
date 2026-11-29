@@ -35,6 +35,21 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import cosa.rest.routers.notifications as N
+from tests.helpers.fake_database import fake_database
+
+
+@pytest.fixture( autouse=True )
+def database( monkeypatch, request ):
+    """Ensures: no test here opens a database, and the writes the code makes are recorded."""
+    for store in fake_database( monkeypatch ):
+        store.fake( "cosa.rest.db.repositories.prediction_log_repository.PredictionLogRepository.log_prediction" )
+        store.fake( "cosa.rest.db.repositories.prediction_log_repository.PredictionLogRepository.always_yes_counts" )
+        store.fake( "cosa.rest.db.repositories.prediction_log_repository.PredictionLogRepository.get_by_notification_id" )
+        store.fake( "cosa.agents.prediction_engine.principles_forecast._has_row", result=True )
+        store.fake( "cosa.rest.db.repositories.arm_forecast_repository.displayed_arm_hook", result=None )
+        store.fake( "cosa.agents.prediction_engine.prediction_engine.PredictionEngine._generate_embedding", result=None )
+        if request.instance is not None: request.instance.database = store
+        yield store
 
 
 UID_STR        = "12345678-1234-5678-1234-567812345678"
@@ -287,7 +302,7 @@ def test_the_waiting_ask_is_handed_who_answered_in_memory( client, store, valida
 # 5. BOTH RESPONDED FRAMES HAND THE ASKER WHO ANSWERED
 # ---------------------------------------------------------------------------
 
-def test_the_live_responded_frame_hands_the_asker_who_answered():
+def test_the_live_responded_frame_hands_the_asker_who_answered( database ):
     """
     Drives the REAL `notify_user` generator: the ack frame, then the parked wait, then the
     `responded` frame, exactly as uvicorn advances it.
@@ -338,6 +353,7 @@ def test_the_live_responded_frame_hands_the_asker_who_answered():
     assert frame[ "status" ] == "responded"
     assert frame[ "response" ] == "yes"
     assert frame[ "answered_by" ] == BY_LOGIN
+    assert len( database.called( "log_prediction" ) ) == 1
 
 
 @pytest.mark.parametrize( "stored, expected", [

@@ -23,6 +23,7 @@ import sys
 import os
 import uuid
 from datetime import datetime, timedelta, timezone
+from unittest.mock import Mock
 
 import pytest
 
@@ -54,6 +55,8 @@ class _Row:
         self.job_id         = "JOB-VALUE"
         self.sender_id      = "SENDER-VALUE"
         self.sender_persona = "PERSONA-VALUE"
+        self.response_options = { "questions": [ { "header": "OPTIONS-VALUE" } ] }
+        self.response_value   = None
 
 
 class _Repo:
@@ -65,7 +68,7 @@ class _Repo:
     def get_by_id( self, _nid ):
         return self._row
 
-    def update_response( self, nid, response_dict ):
+    def update_response( self, nid, response_dict, expected_state=None ):
         self.updates.append( ( nid, response_dict ) )
         return self._updated
 
@@ -82,7 +85,7 @@ def wire( monkeypatch ):
 
     class _Ctx:
         def __enter__( self ):
-            return object()
+            return Mock()    # the failed-write path refreshes the card on it
         def __exit__( self, *exc ):
             return False
 
@@ -249,15 +252,16 @@ class TestTheResponseWrapping:
 
 class TestTheHandback:
 
-    def test_all_four_fields_come_back_under_their_own_keys( self, wire ):
-        # 🔴 four DIFFERENT values, so a dict built from the wrong attribute is visible.
+    def test_all_five_fields_come_back_under_their_own_keys( self, wire ):
+        # 🔴 five DIFFERENT values, so a dict built from the wrong attribute is visible.
         wire( _Row() )
         out = notif._submit_response_sync( _NID, "yes", _BY )
         assert out == {
-            "recipient_id"   : _RECIPIENT,
-            "job_id"         : "JOB-VALUE",
-            "sender_id"      : "SENDER-VALUE",
-            "sender_persona" : "PERSONA-VALUE",
+            "recipient_id"     : _RECIPIENT,
+            "job_id"           : "JOB-VALUE",
+            "sender_id"        : "SENDER-VALUE",
+            "sender_persona"   : "PERSONA-VALUE",
+            "response_options" : { "questions": [ { "header": "OPTIONS-VALUE" } ] },
         }
 
     def test_the_recipient_id_is_stringified( self, wire ):

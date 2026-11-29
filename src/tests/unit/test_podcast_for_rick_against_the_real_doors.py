@@ -30,6 +30,14 @@ from cosa.rest.routers._scope_registry import ScopeConfig
 from cosa.rest import task_promotion_gate as gate
 from lupin_mcp import podcast_for_rick as pfr
 from lupin_mcp import task_store_tools as tst
+from tests.helpers.fake_database import fake_no_forecast_row
+
+
+@pytest.fixture( autouse=True )
+def forecast_database( monkeypatch ):
+    """An answer reads its forecast row; here there is none, and no database is opened."""
+    yield from fake_no_forecast_row( monkeypatch )
+
 
 NOW         = datetime( 2026, 10, 8, 21, 0, tzinfo=timezone.utc )
 OPERATOR_ID = uuid.UUID( "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" )
@@ -70,7 +78,7 @@ class Cards:
     def update_state( self, card_id, state ): self.rows[ card_id ].state = state
     def get_by_id( self, card_id ): return self.rows.get( card_id )
 
-    def update_response( self, card_id, response_value ):
+    def update_response( self, card_id, response_value, expected_state=None ):
         card = self.rows[ card_id ]
         card.state, card.responded_at, card.response_value = "responded", CLOCK[ "now" ], response_value
         return card

@@ -393,7 +393,15 @@ omit   = [
 #    set 95 where we set 96, and 97 where we set 98), and one instance is not enough to
 #    replace a rule three decisions rest on. Recorded so whoever has the instances has a
 #    starting point. DO NOT read this paragraph as a rule change; the rule is unchanged.
-fail_under = 97
+#
+# -- RAISED 97 -> 100 on 2026-11-28 (row 22d82a7f; ordered by Mr. Radio) --
+#    The ramp is finished and the paragraphs above are history, the "NOT the 100% target"
+#    note included. The mandate is 100% lines and branches, and a floor of 97 passed a run
+#    that missed 73 lines. Measured at sha 4ca22b82a, unit + cosa tiers plus the :8000
+#    server's main.py data: 122,714 statements and 35,930 branches, none missed, 100.00%.
+#    coverage fails any total short of complete at a floor of 100, whatever the precision.
+#    Pinned by src/tests/unit/test_coverage_floor_pin.py.
+fail_under = 100
 # exclude_also APPENDS to defaults (keeps `# pragma: no cover` working)
 exclude_also = [
     # ⚠️ EXCLUDED BY POLICY, NOT BECAUSE IT IS UNREACHABLE (row 3c0d3d1c, 2026-07-25).

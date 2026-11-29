@@ -17,6 +17,16 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from cosa.rest.routers import auth as auth_router
+from tests.helpers.fake_database import fake_database
+
+
+@pytest.fixture( autouse=True )
+def database( monkeypatch, request ):
+    """Ensures: no test here opens a database, and the writes the code makes are recorded."""
+    for store in fake_database( monkeypatch ):
+        store.fake( "cosa.rest.db.repositories.AuthAuditLogRepository.log_event" )
+        if request.instance is not None: request.instance.database = store
+        yield store
 
 
 @pytest.fixture
@@ -33,11 +43,12 @@ def _post( client, **body ):
 
 
 @pytest.mark.parametrize( "roles", [ [ "admin" ], [ "user", "admin" ], [ "ADMIN" ], [ "service_account" ] ] )
-def test_an_anonymous_caller_cannot_ask_for_a_role( client, roles ):
+def test_an_anonymous_caller_cannot_ask_for_a_role( database, client, roles ):
     with patch( "cosa.rest.routers.auth.create_user" ) as create:
         r = _post( client, roles=roles )
     assert r.status_code == 403, r.text
     create.assert_not_called()
+    assert [ kwargs[ "success" ] for _, kwargs in database.called( "log_event" ) ] == [ False ]
 
 
 @pytest.mark.parametrize( "extra", [ {}, { "roles": [ "user" ] }, { "roles": None } ] )

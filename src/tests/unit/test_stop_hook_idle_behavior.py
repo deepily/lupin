@@ -24,6 +24,18 @@ from lupin_cli.claude_code.hooks.stop import (
 from lupin_cli.notifications.notification_models import NotificationPriority
 
 
+@pytest.fixture( autouse=True )
+def _no_live_task_store( monkeypatch ):
+    """
+    Give the owed count no connection, so it never reads the live server.
+
+    Ensures:
+        - every owed count answers as an unreachable store does
+    """
+    monkeypatch.setattr( "lupin_cli.claude_code.hooks.lib.task_store_client._open_owed_connection",
+                         lambda *a, **k: None )
+
+
 def _bundle( owed=False, owed_unknown=False, total_owed=0 ):
     """
     A minimal _resolve_owed_state return (bug aa403e03) for driving the owed-aware

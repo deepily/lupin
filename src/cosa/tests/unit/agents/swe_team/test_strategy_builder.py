@@ -13,6 +13,18 @@ import pytest
 
 from cosa.agents.decision_proxy.errors import InvalidTrustModelError
 from cosa.agents.swe_team.strategy_builder import build_ini_engineering_strategy
+from tests.helpers.fake_database import fake_trust_store
+
+
+@pytest.fixture( autouse=True )
+def database( monkeypatch ):
+    """
+    Stand in for the database, so no test here opens a connection.
+
+    Ensures:
+        - the two trust-rebuild reads answer from memory
+    """
+    yield from fake_trust_store( monkeypatch )
 
 
 def ini_patches( proxy_cfg, swe_cfg ):

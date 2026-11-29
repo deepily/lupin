@@ -64,6 +64,10 @@ def test_the_plan_limit_text_a_live_call_returned_raises_the_rate_limited_error(
     with pytest.raises( mt.ModelRateLimited, match="reached your Fable limit" ): call( result( None, None, error=True, text=REAL_PLAN_LIMIT ) )
 
 
+def test_the_plan_limit_text_for_opus_raises_the_rate_limited_error_too():
+    with pytest.raises( mt.ModelRateLimited, match="reached your Opus limit" ): call( result( None, None, error=True, text="You've reached your Opus limit." ) )
+
+
 def test_any_other_error_result_stays_a_plain_model_call_error():
     with pytest.raises( mt.ModelCallError ) as caught: call( result( None, None, error=True, text="boom" ) )
     assert not isinstance( caught.value, mt.ModelRateLimited )
@@ -97,3 +101,21 @@ def test_a_connection_reset_and_an_api_failure_are_not_read_as_a_limit( text, su
 
 def test_an_api_429_under_subtype_success_is_still_a_limit_by_its_marker():
     with pytest.raises( mt.ModelRateLimited ): call( result( None, None, error=True, text="API Error: 429 too many requests", subtype="success" ) )
+
+
+DEAD_REFRESH = "Failed to authenticate: OAuth session expired and could not be refreshed"   # the container's log line of 23 Nov 2026, under subtype success
+
+
+def test_a_failed_login_raises_its_own_error_with_the_login_sentence_and_not_the_rate_limit_error():
+    with pytest.raises( mt.ModelLoginExpired, match="docker exec -it lupin-rest-dev claude /login" ) as caught: call( result( None, None, error=True, text=DEAD_REFRESH, subtype="success" ) )
+    assert isinstance( caught.value, mt.ModelCallError ) and not isinstance( caught.value, mt.ModelRateLimited )
+
+
+def test_a_401_also_raises_the_login_error_and_a_plan_limit_still_raises_the_rate_limit_error():
+    with pytest.raises( mt.ModelLoginExpired ): call( result( None, None, error=True, text="API Error: 401 token expired", subtype="success" ) )
+    with pytest.raises( mt.ModelRateLimited ): call( result( None, None, error=True, text=REAL_PLAN_LIMIT, subtype="success" ) )
+
+
+def test_the_failure_markers_hold_authenticate_so_a_failed_login_is_never_read_as_a_plan_limit():
+    detail = f"success: {DEAD_REFRESH}"
+    assert mt.limit_reply( result( None, None, error=True, text=DEAD_REFRESH, subtype="success" ), detail ) is False

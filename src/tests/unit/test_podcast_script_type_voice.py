@@ -48,17 +48,22 @@ def test_the_test_auto_answer_profiles_are_english_unless_they_are_the_spanish_o
     assert [ name for name, profile in TEST_PROFILES.items() if "es-MX" in profile.get( "languages", "" ) ] == [ "research_to_podcast_spanish" ]
 
 
+@pytest.mark.parametrize( "script_type, phrase", [ ( "status_report", "status report" ), ( "explainer", "explainer podcast" ) ] )
 @pytest.mark.parametrize( "command", [ PG, RP ] )
-def test_the_training_json_teaches_status_report_to_emit_script_type( command ):
+def test_the_training_json_teaches_each_named_type_to_emit_script_type( command, script_type, phrase ):
     with open( TRAINING_JSON, encoding="utf-8" ) as f:
         entry = json.load( f )[ command ]
-    rule = entry[ "conditional_args" ][ "script_type" ]
-    assert rule[ "value" ] == "status_report" and "status report" in rule[ "triggers" ]
+    rules = { rule[ "value" ]: rule[ "triggers" ] for rule in entry[ "conditional_args" ][ "script_type" ] }
+    triggers = rules[ script_type ]
+    assert phrase in triggers
     with open( cu.get_project_root() + entry[ "template_file" ], encoding="utf-8" ) as f:
-        lines = [ line.strip() for line in f if line.strip() and not line.startswith( "#" ) ]
-    status_lines = [ line for line in lines if "status report" in line.lower() or "status-report" in line.lower() ]
-    assert len( status_lines ) >= 4
-    assert all( any( trigger in line.lower() for trigger in rule[ "triggers" ] ) for line in status_lines )
+        lines = [ line.strip().lower() for line in f if line.strip() and not line.startswith( "#" ) ]
+    heading_words = script_type.replace( "_", " " ).split()[ 0 ]
+    typed_lines   = [ line for line in lines if heading_words in line ]
+    assert len( typed_lines ) >= 4
+    assert all( any( trigger in line for trigger in triggers ) for line in typed_lines )
+    others = [ trigger for value, found in rules.items() if value != script_type for trigger in found ]
+    assert not [ line for line in typed_lines if any( trigger in line for trigger in others ) ]
 
 
 def test_a_routers_status_report_answer_reaches_script_type_on_the_job():
@@ -78,3 +83,11 @@ def test_a_routers_list_literal_language_answer_becomes_a_language_list():
     from cosa.rest.agentic_job_factory import _podcast_languages
     assert _podcast_languages( { "target_languages": "['es-MX']" } ) == [ "es-MX" ]
     assert _podcast_languages( { "target_languages": "['en', 'es-MX']" } ) == [ "en", "es-MX" ]
+
+
+@pytest.mark.parametrize( "command, key", [ ( PG, "research" ), ( RP, "query" ) ] )
+def test_a_routers_explainer_answer_reaches_script_type_on_the_job( command, key ):
+    lora = RuntimeArgumentExpeditor.__new__( RuntimeArgumentExpeditor )._parse_lora_args( 'script_type="explainer"' )
+    spec = _spec( command )
+    args = { key: "io/r.md", "script_type": lora[ spec.arg_mapping[ "script_type" ] ] }
+    assert create_agentic_job( command, args, "u", "u@t.com", "s" ).script_type == "explainer"

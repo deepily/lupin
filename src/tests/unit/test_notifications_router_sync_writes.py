@@ -153,11 +153,27 @@ class TestUpdateNotificationStateSync:
 
 class TestMarkNotificationExpiredSync:
 
-    def test_it_marks_expired_on_the_right_row_and_nothing_else( self, repo_spy ):
+    def test_it_marks_expired_on_the_right_row_and_writes_nothing_else( self, repo_spy ):
+        """The fake matches no row, so the helper reads it once to see who settled it."""
         nid = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
-        notif._mark_notification_expired_sync( nid )
-        _name, args, _kwargs = _only_call( repo_spy, "mark_expired" )
-        assert args == ( uuid.UUID( nid ), )
+        assert notif._mark_notification_expired_sync( nid ) is False
+        repo = repo_spy[ "repo" ]
+        assert repo.names() == [ "mark_expired", "get_by_id" ]
+        assert repo.calls[ 0 ][ 1 ] == ( uuid.UUID( nid ), ) and repo.calls[ 1 ][ 1 ] == ( uuid.UUID( nid ), )
+
+    @pytest.mark.parametrize( "stored, matched, expected", [
+        ( { "source": "dismissed" }, None, True ),
+        ( { "source": "ui", "value": "yes" }, None, False ),
+        ( { "source": "dismissed" }, object(), False ),
+    ] )
+    def test_it_reports_a_dismissal_only_when_something_else_settled_the_card( self, monkeypatch, repo_spy, stored, matched, expected ):
+        class _Settled:
+            def mark_expired( self, *_a, **_k ): return matched
+            def get_by_id( self, _nid ):
+                from types import SimpleNamespace
+                return SimpleNamespace( response_value=stored )
+        monkeypatch.setattr( notif, "NotificationRepository", lambda _s: _Settled() )
+        assert notif._mark_notification_expired_sync( "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" ) is expected
 
     def test_a_repo_error_propagates( self, repo_spy, monkeypatch ):
         class _Boom:

@@ -9,6 +9,7 @@ import os
 import time
 from datetime import datetime, timezone
 
+from cosa.utils.notification_utils import extract_qualifier_comment
 from lupin_mcp.memento_repo_root import _default_run, _git_answer, repo_root_owning
 from lupin_mcp.task_store_tools import task_store_request
 
@@ -19,7 +20,6 @@ CARD_FACTS_PATH       = "/api/podcast-proxy/card/{card_id}"
 DRY_RUN_STATUS        = "dry run"   # the start door's own word when its dry-run switch is on; the tool must not call that started
 POLL_INTERVAL_SECONDS = 3.0
 POLL_FAILURE_LIMIT    = 5
-COMMENT_MARKER        = "[comment:"   # the answer card appends a typed comment to the chosen word: "yes [comment: …]"
 WORKTREE_ADVICE       = "write it to the main checkout's io/tmp"
 CLAIMED_NO_JOB_HINT   = "A start of this card is under way, or one did not finish. Do not start it again: read the card, and if it stays so, ask afresh with the path for a new card."
 
@@ -111,7 +111,7 @@ def _verdict( answer ):
     value = value if isinstance( value, dict ) else { }
     if value.get( "source" ) == "timeout_default": return "default"
     word  = value.get( "value" )
-    word  = word.split( COMMENT_MARKER, 1 )[ 0 ].strip().lower() if isinstance( word, str ) else ""
+    word  = ( extract_qualifier_comment( word )[ 0 ] or "" ) if isinstance( word, str ) else ""
     return "yes" if word == "yes" else "no"
 
 
@@ -152,6 +152,7 @@ def podcast_for_rick_impl(
     script_type = "",
     languages  = None,
     review     = "",
+    length     = "",
     request_fn = task_store_request,
     sleep_fn   = time.sleep,
     now_fn     = lambda: datetime.now( timezone.utc ),
@@ -168,12 +169,13 @@ def podcast_for_rick_impl(
         - card_id is a card this seat was given earlier, or empty to ask afresh
         - script_type is "", or a script type name the server knows; languages is None, a list of codes or a comma string
         - review is "", ask or one_shot
+        - length is "", short, medium or long
 
     Ensures:
         - returns { status: "started", card_id, ... } after a person's yes (a typed comment allowed), or after the card's
           own default of yes stood, and a successful start
         - returns { status: "dry run", card_id, job_id } when the server's dry-run switch is on: the yes was spent and nothing was queued
-        - script_type, languages and review go into the ask body only when given, so the card records what Rick approved
+        - script_type, languages, review and length go into the ask body only when given, so the card records what Rick approved
         - returns { status: "declined", card_id } for a no or a neither, and never calls start
         - a timed-out default or an expiry with no answer calls start once, and the server judges it by the card's own default
         - returns { status: "default_used", card_id } when the server refuses a timed-out default of no
@@ -208,6 +210,7 @@ def podcast_for_rick_impl(
         if script_type: body[ "script_type" ] = script_type
         if languages:   body[ "languages" ]   = languages
         if review:      body[ "review" ]      = review
+        if length:      body[ "length" ]      = length
         asked = request_fn( "POST", PODCAST_ASK_PATH, api_base_url, api_key, json_body=body )
         if asked.get( "status" ) == "error":
             # A 409 here means a card for this very file already waits on Rick; asking again would be noise.

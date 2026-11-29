@@ -2097,6 +2097,16 @@
                         }
                     },
                     {
+                        "name": "clear_pending",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "boolean",
+                            "default": false,
+                            "title": "Clear Pending"
+                        }
+                    },
+                    {
                         "name": "x-api-key",
                         "in": "header",
                         "required": false,
@@ -2140,6 +2150,128 @@
                     },
                     "401": {
                         "description": "Unauthorized \u2014 no valid API key or bearer token"
+                    },
+                    "422": {
+                        "description": "Validation Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/HTTPValidationError"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/prediction-engine/accuracy": {
+            "get": {
+                "tags": [
+                    "system"
+                ],
+                "summary": "Prediction engine accuracy summary",
+                "description": "Accuracy of the prediction log over a window: strict whole-card correctness over scored rows, with per-category and per-type breakdowns. Admin only, because it reports across users.",
+                "operationId": "prediction_engine_accuracy_api_prediction_engine_accuracy_get",
+                "parameters": [
+                    {
+                        "name": "window_days",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "integer",
+                            "maximum": 3650,
+                            "minimum": 1,
+                            "description": "Days to look back",
+                            "default": 30,
+                            "title": "Window Days"
+                        },
+                        "description": "Days to look back"
+                    },
+                    {
+                        "name": "category",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "anyOf": [
+                                {
+                                    "type": "string"
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ],
+                            "description": "Only this category",
+                            "title": "Category"
+                        },
+                        "description": "Only this category"
+                    },
+                    {
+                        "name": "response_type",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "anyOf": [
+                                {
+                                    "type": "string"
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ],
+                            "description": "Only this response type",
+                            "title": "Response Type"
+                        },
+                        "description": "Only this response type"
+                    },
+                    {
+                        "name": "sender_id",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "anyOf": [
+                                {
+                                    "type": "string"
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ],
+                            "description": "Only this sender",
+                            "title": "Sender Id"
+                        },
+                        "description": "Only this sender"
+                    },
+                    {
+                        "name": "authorization",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "anyOf": [
+                                {
+                                    "type": "string"
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ],
+                            "title": "Authorization"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Successful Response",
+                        "content": {
+                            "application/json": {
+                                "schema": {}
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized \u2014 no bearer token"
+                    },
+                    "403": {
+                        "description": "Forbidden \u2014 the admin role is required"
                     },
                     "422": {
                         "description": "Validation Error",
@@ -3469,6 +3601,162 @@
                         }
                     }
                 },
+                "responses": {
+                    "200": {
+                        "description": "Successful Response",
+                        "content": {
+                            "application/json": {
+                                "schema": {}
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "Validation Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/HTTPValidationError"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/notify/prediction-seen/{notification_id}": {
+            "post": {
+                "tags": [
+                    "notifications"
+                ],
+                "summary": "Record that a prediction hint was rendered and/or its fold opened",
+                "description": "Stores the first rendered time, the first fold-open time and the optional draft answer at reveal on the notification's forecast row. A later call never overwrites a stored value; a value never reported stays null.",
+                "operationId": "record_prediction_seen_api_notify_prediction_seen__notification_id__post",
+                "parameters": [
+                    {
+                        "name": "notification_id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "title": "Notification Id"
+                        }
+                    },
+                    {
+                        "name": "x-api-key",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "anyOf": [
+                                {
+                                    "type": "string"
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ],
+                            "title": "X-Api-Key"
+                        }
+                    },
+                    {
+                        "name": "authorization",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "anyOf": [
+                                {
+                                    "type": "string"
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ],
+                            "title": "Authorization"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PredictionSeenRequest"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Successful Response",
+                        "content": {
+                            "application/json": {
+                                "schema": {}
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "Validation Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/HTTPValidationError"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/notify/prediction-hint/{notification_id}": {
+            "get": {
+                "tags": [
+                    "notifications"
+                ],
+                "summary": "Read the card's current context forecast payload",
+                "description": "The late-forecast fetch: a fold opened after the prediction_hint_updated event reads the card's current payload here. States are forecasting, ready, unavailable and forecast_timed_out. With the display switch off the payload is null.",
+                "operationId": "get_prediction_hint_api_notify_prediction_hint__notification_id__get",
+                "parameters": [
+                    {
+                        "name": "notification_id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "title": "Notification Id"
+                        }
+                    },
+                    {
+                        "name": "x-api-key",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "anyOf": [
+                                {
+                                    "type": "string"
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ],
+                            "title": "X-Api-Key"
+                        }
+                    },
+                    {
+                        "name": "authorization",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "anyOf": [
+                                {
+                                    "type": "string"
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ],
+                            "title": "Authorization"
+                        }
+                    }
+                ],
                 "responses": {
                     "200": {
                         "description": "Successful Response",
@@ -11615,7 +11903,7 @@
                     "tasks"
                 ],
                 "summary": "Closed-vs-new ratio over a rolling window",
-                "description": "Returns { created, closed, ratio, verdict, room_for, close_needed, headroom, window_hours, allow_below, window_start, project } counted in SQL. The board's header and the creation gate are both thin consumers of this ONE payload, which is what stops them disagreeing with each other.\n\n**TWO CAPACITY NUMBERS, AND THEY DIFFER BY EXACTLY ONE. RENDER `room_for`.**\n\n- `room_for` \u2014 **the display number, and the ruled one.** How many more creates leave the ratio still under the threshold AFTER they land (LOOP semantics). `0` means AT CAPACITY BUT STILL LEGAL and is rendered as the word `FULL`. `null` when the gate already refuses \u2014 that case is `close_needed`, not zero.\n- `headroom` \u2014 **the gate boundary. Diagnostic only, do NOT display.** The exact count the gate would admit, which is ALWAYS EXACTLY ONE MORE than `room_for` wherever there is any room, because the gate judges each create against the counts BEFORE it lands.\n- `close_needed` \u2014 closures required before the gate would admit again; `0` when it already admits, `null` when no number of closures opens it (a zero threshold).\n\n**Worked example \u2014 created 10, closed 13, allow_below 1.00:**\n\n| field | value | meaning |\n|---|---|---|\n| `room_for` | **2** | render this: `\u00b7 Room for 2 more` |\n| `headroom` | **3** | the gate really would admit 3 |\n\nThe gate takes 3 because it judges create #3 at 12/13 = 0.92 BEFORE that row lands; only create #4, judged at 13/13 = 1.00, is refused. The display says 2 because after 3 creates the ratio is no longer under the threshold. **`headroom` is always `room_for` + 1 wherever there is any room** \u2014 they agree only when both are 0.\nThe one-lower display is Rick's ruling of 2026-09-05 13:11:13 EDT, by keypress, on the option labelled \"Keep your three states - badge under-reports by one\" (receipt: notifications row `819dc891`, `state = responded`, `source = ui`, and the time above is **`responded_at`** \u2014 that table also carries `created_at` (when the question went out) and `expires_at`, and reading either as the answer time is how this stamp got mis-stated twice). It is deliberate: the display errs toward saying there is no room while the gate would still accept one, which is the safer error for a moratorium. A consumer that renders `headroom` to \"fix\" the off-by-one also destroys the `FULL` state, which he ratified separately \u2014 the number and the word are one choice, not two.\n\nAuth: X-API-Key or Bearer JWT (same guard as /api/tasks).",
+                "description": "Returns { created, closed, ratio, verdict, room_for, close_needed, headroom, window_hours, allow_below, window_start, project } counted in SQL. The board's header and the creation gate are both thin consumers of this ONE payload, which is what stops them disagreeing with each other.\n\n**TWO CAPACITY NUMBERS, AND THEY DIFFER BY EXACTLY ONE. RENDER `room_for`.**\n\n- `room_for` \u2014 **the display number, and the ruled one.** How many more creates leave the ratio still under the threshold AFTER they land (LOOP semantics). `0` means AT CAPACITY BUT STILL LEGAL and is rendered as the word `FULL`. `null` when the gate already refuses \u2014 that case is `close_needed`, not zero. Also `null` for an idle window (0 created, 0 closed), which the board renders as `idle`, never `FULL`.\n- `headroom` \u2014 **the gate boundary. Diagnostic only, do NOT display.** The exact count the gate would admit, which is ALWAYS EXACTLY ONE MORE than `room_for` wherever there is any room, because the gate judges each create against the counts BEFORE it lands.\n- `close_needed` \u2014 closures required before the gate would admit again; `0` when it already admits, `null` when no number of closures opens it (a zero threshold).\n\n**Worked example \u2014 created 10, closed 13, allow_below 1.00:**\n\n| field | value | meaning |\n|---|---|---|\n| `room_for` | **2** | render this: `\u00b7 Room for 2 more` |\n| `headroom` | **3** | the gate really would admit 3 |\n\nThe gate takes 3 because it judges create #3 at 12/13 = 0.92 BEFORE that row lands; only create #4, judged at 13/13 = 1.00, is refused. The display says 2 because after 3 creates the ratio is no longer under the threshold. **`headroom` is always `room_for` + 1 wherever `room_for` is a number.** An idle window is the exception: `headroom` is 1 and `room_for` is `null`.\nThe one-lower display is Rick's ruling of 2026-09-05 13:11:13 EDT, by keypress, on the option labelled \"Keep your three states - badge under-reports by one\" (receipt: notifications row `819dc891`, `state = responded`, `source = ui`, and the time above is **`responded_at`** \u2014 that table also carries `created_at` (when the question went out) and `expires_at`, and reading either as the answer time is how this stamp got mis-stated twice). It is deliberate: the display errs toward saying there is no room while the gate would still accept one, which is the safer error for a moratorium. A consumer that renders `headroom` to \"fix\" the off-by-one also destroys the `FULL` state, which he ratified separately \u2014 the number and the word are one choice, not two.\n\nAuth: X-API-Key or Bearer JWT (same guard as /api/tasks).",
                 "operationId": "get_flow_ratio_api_tasks_flow_ratio_get",
                 "parameters": [
                     {
@@ -13150,7 +13438,7 @@
                     "v2-ask"
                 ],
                 "summary": "V2 Ask",
-                "description": "Route one question through CJ Flow v2 and return the terminal result.\n\nRequires:\n    - an authenticated user (get_current_user) carrying uid + email.\n    - request.question is a non-empty string \u2264 4000 chars (Field-validated).\n\nEnsures:\n    - returns AskResponse; never 500 for an agent/replay/router/extract\n      failure \u2014 AskFlow degrades each to the receptionist.\n    - user_id / user_email come from the token, never the client body.",
+                "description": "Route one question through CJ Flow v2 and return the terminal result.\n\nRequires:\n    - an authenticated user (get_current_user) carrying uid + email.\n    - request.question is a non-empty string \u2264 4000 chars (Field-validated).\n\nEnsures:\n    - returns AskResponse; never 500 for an agent/replay/router/extract\n      failure \u2014 AskFlow degrades each to the receptionist.\n    - user_id / user_email come from the token, never the client body.\n    - answers 503 with Retry-After when the shared embedding service is\n      unreachable after its retries: the caller may retry, and nothing\n      was asked.",
                 "operationId": "v2_ask_api_v2_ask_post",
                 "security": [
                     {
@@ -16131,6 +16419,35 @@
                     "muted"
                 ],
                 "title": "PokeMuteRequest"
+            },
+            "PredictionSeenRequest": {
+                "properties": {
+                    "rendered": {
+                        "type": "boolean",
+                        "title": "Rendered",
+                        "default": false
+                    },
+                    "fold_opened": {
+                        "type": "boolean",
+                        "title": "Fold Opened",
+                        "default": false
+                    },
+                    "draft_at_reveal": {
+                        "anyOf": [
+                            {
+                                "additionalProperties": true,
+                                "type": "object"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Draft At Reveal"
+                    }
+                },
+                "type": "object",
+                "title": "PredictionSeenRequest",
+                "description": "Body for POST /api/notify/prediction-seen/{notification_id}.\n\nEach flag reports one client event. The server stamps the time, never the client.\n\ndraft_at_reveal is optional. It holds the answer controls' state when the fold opened, shaped like a\nstored answer ( { \"value\": ... } ). Absent, the call behaves as it did before."
             },
             "PredictionVoteRequest": {
                 "properties": {

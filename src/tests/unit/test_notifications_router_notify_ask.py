@@ -25,6 +25,7 @@ Fixture: `tests.helpers.notifications_endpoint_harness`.
 """
 
 import json
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -91,10 +92,14 @@ def wired( harness, monkeypatch ):
     monkeypatch.setattr( notif, "_voice_persona_for_sender_id",
                          lambda sid: { "name": "PERSONA-VALUE", "icon": "ICON-VALUE" } )
     monkeypatch.setattr( notif, "pending_responses", {} )
+    # The INI ships the context forecast switched on, and its background job reads the database.
+    monkeypatch.setattr( "cosa.agents.prediction_engine.context_hint.run_and_publish", AsyncMock() )
 
     class _Engine:
         enabled = False
         hint_voting_enabled = False
+        retrieval_metric    = "dot"
+        def record_forecast( self, *a, **k ): return True
 
     monkeypatch.setattr( pe, "get_prediction_engine", lambda: _Engine() )
 
@@ -262,13 +267,17 @@ class TestTheAskItself:
         assert hint == { "predicted_value": "yes" }
         assert "auto-submit gate stamp error" in capsys.readouterr().out.lower().replace( "⚠️ ", "" )
 
-    def test_no_override_and_a_disabled_engine_leaves_the_card_hintless( self, harness, wired ):
+    def test_no_override_and_a_disabled_engine_sends_an_unavailable_payload_with_no_value_and_no_stamps( self, harness, wired ):
         """
-        The other side: with the engine off and nothing supplied there is no hint at
-        all, and the auto-submit stamping must not manufacture one out of None.
+        The other side: with the engine off and nothing supplied the card still gets a payload,
+        in the state unavailable. It carries no forecast, and no vote or auto-submit gate is stamped
+        onto it, because there is nothing to vote on or submit.
         """
         harness.client.post( _url( response_default="D" ) )
-        assert harness.queue.call_to( "push_notification" ).kwargs[ "prediction_hint" ] is None
+        hint = harness.queue.call_to( "push_notification" ).kwargs[ "prediction_hint" ]
+        assert hint[ "state" ] == "unavailable" and hint[ "retrieval_metric" ] == "dot"
+        assert "predicted_value" not in hint and "confidence" not in hint
+        assert not any( key.startswith( "auto_submit" ) or key.startswith( "vote_" ) for key in hint )
 
 
 class TestTheOfflineAsk:
@@ -412,3 +421,25 @@ class TestAskIdempotency:
         harness.client.post( _url( response_default="D", idempotency_key=a_uuid( "k1" ) ) )
         harness.client.post( _url( response_default="D", idempotency_key=a_uuid( "k2" ) ) )
         assert len( wired[ "persist_calls" ] ) == 2
+
+
+class TestADismissedAskGetsNoAnswerAndNoDefault:
+    """The ✕ settles the card; the waiting asker is told "dismissed" and is given nothing to act on."""
+
+    @pytest.mark.parametrize( "dismissed_while_waiting", [ True, False ] )
+    def test_the_asker_hears_dismissed_whether_or_not_the_wait_had_run_out( self, harness, wired, monkeypatch, dismissed_while_waiting ):
+        notif = wired[ "notif" ]
+
+        class _Waiters( dict ):
+            def __setitem__( self, key, entry ):
+                if dismissed_while_waiting:
+                    entry[ "dismissed" ] = True
+                    entry[ "event" ].set()
+                super().__setitem__( key, entry )
+
+        monkeypatch.setattr( notif, "pending_responses", _Waiters() )
+        # False: the wait runs out, and the expiry write finds that a dismissal settled the card first.
+        monkeypatch.setattr( notif, "_mark_notification_expired_sync", lambda nid: not dismissed_while_waiting )
+        frames = _frames( harness.client.post( _url( response_default="yes" ) ) )
+        assert frames[ -1 ] == { "status": "error", "message": "dismissed" }
+        assert not any( frame.get( "response" ) == "yes" for frame in frames )

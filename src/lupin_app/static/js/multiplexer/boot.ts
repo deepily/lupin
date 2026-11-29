@@ -32,12 +32,13 @@ import { createPokeMuteSwitch } from "./render/pokeMuteSwitch";
 import { createApiClient } from "./api/ApiClient";
 import { createTransports } from "./transport";
 import { createStores } from "./stores";
-import type { SchedulableAudioContext } from "./stores";
+import { attachLifecycleEvents, emitLifecycleEvent } from "./shared/lifecycleEvents";
 import { createStripReconnectRehydrator } from "./stores/StripReconnectRehydrator";
 import { createSessionTranscriptStore } from "./stores/SessionTranscriptStore";
 import { createSessionTranscriptRoster } from "./stores/SessionTranscriptRoster";
 import { createColdHistoryHydration } from "./stores/coldHistoryHydration";
 import { createAwaitingResponseHydration } from "./stores/awaitingResponseHydration";
+import { createContextForecastFetcher } from "./stores/contextForecastFetch";
 import { effectiveHoursForQuery } from "./stores/historyWindow";
 import { wireNotificationTtsIntent } from "./wireTtsIntent";
 import { PodcastAutoplay, wirePodcastAutoplay } from "./wirePodcastAutoplay";
@@ -99,7 +100,7 @@ import { createQaPaneRenderer } from "./render/QaPaneRenderer";
 import { createSubmitJobsPaneRenderer } from "./render/SubmitJobsPaneRenderer";
 import { createActionRequiredMic } from "./render/actionRequiredMic";
 import { taskReaderFor } from "./render/approveLink";
-import type { BootCompletePayload, LifecyclePayload, SenderSortComparator } from "./shared/types";
+import type { BootCompletePayload, SenderSortComparator } from "./shared/types";
 
 /**
  * Orders senders with conversation mode active first, then by most recent activity.
@@ -153,39 +154,15 @@ function buildWebSocketBaseUrl(): string {
 }
 
 /**
- * Emits a page or network lifecycle event on the event bus with the current time.
- */
-function emitLifecycle(type: "page_hidden" | "page_visible" | "network_online" | "network_offline", extra?: { bfcache?: true }): void {
-  const ts = Date.now();
-  const payload: LifecyclePayload = { ts };
-  if (extra?.bfcache) payload.bfcache = true;
-  eventBus.emit<LifecyclePayload>({
-    type,
-    payload,
-    source : "boot",
-    ts,
-  });
-}
-
-/**
  * Turns visibility, online, offline and page restore events into lifecycle events.
  */
 function attachLifecycleListeners(): void {
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") {
-      emitLifecycle("page_hidden");
-    } else {
-      emitLifecycle("page_visible");
-    }
-  });
-
-  window.addEventListener("online", () => emitLifecycle("network_online"));
-  window.addEventListener("offline", () => emitLifecycle("network_offline"));
+  attachLifecycleEvents(eventBus, document, window, "boot");
 
   // bfcache restore — see implementation deviation note in this file's
   // header comment.
   window.addEventListener("pageshow", (e) => {
-    if (e.persisted) emitLifecycle("page_visible", { bfcache: true });
+    if (e.persisted) emitLifecycleEvent(eventBus, "page_visible", "boot", { bfcache: true });
   });
 }
 
@@ -313,18 +290,6 @@ function bootMultiplexer(): void {
     // B-3 F3 — the admin gate on the view-mode switch. Read per-call, not captured:
     // the token (and so the roles claim) can be refreshed after the stores are built.
     isAdmin             : () => authManager.isCurrentUserAdmin(),
-    audioContextFactory : (): SchedulableAudioContext => {
-      // Production AudioContext factory. Browser autoplay policy may throw
-      // if no user gesture preceded — AudioStore catches and emits
-      // store_audio_state_change { state: "error", reason: "audiocontext-blocked" }.
-      // Chrome-only mux (Rick 2026-06-27) — no `webkitAudioContext` vendor
-      // prefix (Krishna-C2: the vestigial fallback was dead under Chrome-only).
-      const Ctor = (window as unknown as {
-        AudioContext ?: { new (opts?: { sampleRate?: number }): SchedulableAudioContext };
-      }).AudioContext;
-      if (!Ctor) throw new Error("AudioContext is not available");
-      return new Ctor({ sampleRate: 24000 });
-    },
   });
 
   // F0-d — wire the TTS producer seam. NotificationStore emits
@@ -628,6 +593,8 @@ function bootMultiplexer(): void {
     // Row ed6db05a — the thumbs on a card's prediction hint POST through the same store the
     // notification cards use. Without it the controls are not mounted at all (row 2650df28).
     predictionVoteStore : stores.predictionVote,
+    // Phase 6 — a fold opened after the Haiku forecast finished reads it from the server.
+    contextForecastFetch : createContextForecastFetcher(apiClient, stores.actionRequired),
     revealSection : () => sectionToolbarRenderer.showSection("action-required-section"),
     // A-2 #2j/#2k/#2l — the card 🎤s upload with the operator's token, as every other mic does.
     getAuthToken  : () => cachedAccessToken,

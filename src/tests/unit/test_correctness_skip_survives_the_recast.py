@@ -177,3 +177,17 @@ def test_no_verdict_given_means_the_snapshots_own_stamp_decides( harness ):
 
     assert asks == []
     assert snap.answer_is_correct is True
+
+
+@pytest.mark.parametrize( "status, saves", [ ( "dismissed", 0 ), ( "expired", 1 ) ] )
+def test_a_dismissed_correctness_card_records_no_verdict_where_a_timeout_records_yes( harness, monkeypatch, status, saves ):
+    """Closed with the ✕, nothing is written; the timed-out arm is the control."""
+    queue, _asks, saved = harness
+    monkeypatch.setattr( rfq, "notify_user_sync", lambda request, **kw: SimpleNamespace( status=status, response_value=None ) )
+    snapshot = SimpleNamespace( user_email="e@x.y", answer_is_correct=None )
+    queue._emit_answer_verified = MagicMock()
+
+    queue._confirm_correctness( snapshot, "q", "a", suite_lineage=False )
+
+    assert len( saved ) == saves and queue._emit_answer_verified.call_count == saves
+    assert snapshot.answer_is_correct is ( True if saves else None )

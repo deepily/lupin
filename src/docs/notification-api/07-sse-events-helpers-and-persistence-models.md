@@ -51,7 +51,7 @@ class ErrorEvent( SSEEventBase ):
     response : Optional[str] = None
 ```
 
-Emitted on unexpected server errors during SSE stream processing.
+Emitted on unexpected server errors during SSE stream processing. It is also what a waiting asker gets when the user closes the card with the ✕: `message` is `"dismissed"` and no default is applied. `notify_user_sync` reports that as `status="dismissed"`, `exit_code=1`, `response_value=None`.
 
 **Union type**:
 

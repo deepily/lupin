@@ -22,6 +22,10 @@ from typing import Optional
 import cosa.utils.util as cu
 
 from .config import SweTeamConfig
+from cosa.agents.decision_proxy.agreement import forecast_agreement, rule_agreement, three_way_agreement, REFRAME_WINDOW
+from cosa.agents.decision_proxy.config import shadow_forecast_recording_enabled, neither_is_no_ruling_enabled, neither_forecast_shadow_enabled
+from cosa.agents.decision_proxy.decision_writer import write_proxy_decision
+from cosa.agents.decision_proxy import shadow_stances
 from .state import (
     OrchestratorState,
     SweTeamState,
@@ -46,6 +50,7 @@ from .hooks import build_can_use_tool, post_tool_hook, notification_hook, wrap_p
 from .state_files import FeatureList, ProgressLog
 from cosa.agents.shared.sdk_error_result import raise_error_result
 from cosa.agents.utils.voice_io import read_gate_answer
+from cosa.agents.utils.agent_notification_dispatcher import take_last_ask_notification_id, answer_source_is_human
 
 # Transport budget for out-of-process HTTP calls to `:7999` (row 204911ca).
 # ~30s = 1.60x the observed maximum reload window of 18.76s — a multiplier with
@@ -281,7 +286,11 @@ class SweTeamOrchestrator:
             - Returns bool (True if approved, False otherwise)
             - Proxy evaluate() called for all non-disabled modes
             - An "act" answer auto-approves only when the ask-before-act switch is off
-            - Trust feedback recorded after every user decision
+            - Trust feedback recorded after every human decision; a default, API-key or unattributed answer leaves the trust counters unchanged (its decision row is still written, under its answer source)
+            - With the neither switch on, a neither answer is no ruling: the trust counters are unchanged, record_decision is skipped, a re-frame line is logged, and the decision row is written with no user answer and the stance "neither"
+            - With the neither switch on, a qualified yes is its own outcome: the trust counters are unchanged, record_decision is skipped, the comment is logged, and the decision row carries answer_outcome "qualified_yes" with the comment and the user answer True
+            - With the neither switch off, a qualified yes is scored as a yes, as before
+            - With the neither switch off, a neither is scored exactly as before (as a no), yet the decision row still carries the stance, the comment and the raw text
             - Falls through to ask_confirmation when proxy is None
 
         Args:
@@ -315,7 +324,7 @@ class SweTeamOrchestrator:
                 )
                 # No trust feedback here: no human has answered, and an auto-approval that scored
                 # itself a success would let the proxy grade its own work (row 0bba595e).
-                self._persist_proxy_decision( role, question, proxy_result, None )
+                self._persist_proxy_decision( role, question, proxy_result, None, source="proxy" )
                 return proxy_result.value == "approved"
 
             if proxy_result.action == "suggest" and proxy_result.value:
@@ -323,26 +332,51 @@ class SweTeamOrchestrator:
                 abstract = ( abstract or "" ) + suggestion_note
 
         # Step 3: Fall through to user confirmation
-        user_answer = await team_io.ask_confirmation( question, role, default, timeout, abstract )
+        take_last_ask_notification_id()  # forget any id left by an earlier ask in this task
+        # Recording is not behaviour: the whole answer is always asked for and stored; the switch gates only the scoring of a neither
+        answer          = await team_io.ask_confirmation_answer( question, role, default, timeout, abstract )
+        user_answer     = answer.approved
+        notification_id = take_last_ask_notification_id()
+        by_human        = answer_source_is_human( answer.source )
+        no_ruling       = neither_is_no_ruling_enabled() and by_human and answer.stance == "neither"
+        qualified_yes   = neither_is_no_ruling_enabled() and by_human and answer.stance == "yes" and bool( answer.comment )
 
         # Step 4: Record trust feedback (shadow observes, suggest tracks follow-through)
         if proxy_result and self.proxy:
+            agreement = None
             try:
                 proxy_would_approve = ( proxy_result.value == "approved" )
-                agreement           = ( proxy_would_approve == user_answer )
-                if self.proxy.trust_tracker.trust_model == "blr":
-                    # Row cfc7dd01: the BLR model learns only from decisions that carry features
-                    self.proxy.trust_tracker.record_decision_with_features( proxy_result.category, agreement, question )
-                else:
-                    self.proxy.trust_tracker.record_decision( proxy_result.category, success=agreement )
-                if self.debug:
-                    print( f"[Proxy Feedback] mode={self.proxy.trust_mode}, cat={proxy_result.category}, proxy={'approve' if proxy_would_approve else 'review'}, user={'yes' if user_answer else 'no'}, agree={agreement}" )
+                if neither_is_no_ruling_enabled() and by_human: self.proxy.note_stance( proxy_result.category, answer.stance )
 
-                # Persist trust state to DB (non-fatal)
-                self._persist_trust_feedback( proxy_result.category, agreement )
+                if no_ruling:
+                    # Rick's ruling V14: a neither is no ruling, a request to re-frame the question. The counters stay as they are.
+                    logger.info( f"[PROXY-REFRAME] neither answer, no ruling recorded: cat={proxy_result.category}, comment={answer.comment!r}, question={question[ :80 ]!r}" )
+                    if self.proxy.reframe_blocked( proxy_result.category ):
+                        logger.info( f"[PROXY-REFRAME] re-frame rate is above the bar over the last {REFRAME_WINDOW} asks: cat={proxy_result.category} promotion blocked" )
+                elif not by_human:
+                    # Row 1b3202de (F2): a default, API-key or unattributed answer is not Rick's; the counters stay as they are
+                    logger.info( f"[PROXY-NOT-HUMAN] answer source {answer.source!r} is not a human answer, trust counters unchanged: cat={proxy_result.category}, question={question[ :80 ]!r}" )
+                elif qualified_yes:
+                    # Row 1b3202de (F4): "yes, but ..." is not a clean yes; its comment is kept and the counters stay as they are
+                    logger.info( f"[PROXY-QUALIFIED-YES] cat={proxy_result.category}, comment={answer.comment!r}, trust counters unchanged, question={question[ :80 ]!r}" )
+                else:
+                    agreement = forecast_agreement( proxy_result.value, user_answer )
+                    if self.proxy.trust_tracker.trust_model == "blr":
+                        # Row cfc7dd01: the BLR model learns only from decisions that carry features
+                        self.proxy.trust_tracker.record_decision_with_features( proxy_result.category, agreement, question )
+                    else:
+                        self.proxy.trust_tracker.record_decision( proxy_result.category, success=agreement )
+                    if self.debug:
+                        print( f"[Proxy Feedback] mode={self.proxy.trust_mode}, cat={proxy_result.category}, proxy={'approve' if proxy_would_approve else 'review'}, user={'yes' if user_answer else 'no'}, agree={agreement}" )
+
+                    # Persist trust state to DB (non-fatal)
+                    self._persist_trust_feedback( proxy_result.category, agreement )
+
+                # Row 69f665ba: shadow only, the three-way forecast and its would-be agreement go on the row and nowhere else
+                three_way = self._three_way_shadow_fields( notification_id, answer, by_human, agreement ) if neither_forecast_shadow_enabled() else None
 
                 # Row 5ac3d5d7: the ratify page reads proxy_decisions, and this path wrote none
-                self._persist_proxy_decision( role, question, proxy_result, user_answer )
+                self._persist_proxy_decision( role, question, proxy_result, None if no_ruling else user_answer, notification_id, answer, outcome="qualified_yes" if qualified_yes else None, three_way=three_way )
 
                 # Phase 7: Emit proxy summary notification for pending ratification decisions
                 # "suggest" and "defer" actions produce pending ratification decisions;
@@ -375,67 +409,112 @@ class SweTeamOrchestrator:
             - returns 0 without touching the DB when there is no proxy or no user email
             - a DB failure is logged and returns 0; it never propagates
         """
-        if self.proxy is None or self._user_email is None: return 0
+        from .strategy_builder import load_trust_state
+        return load_trust_state( self.proxy, self._user_email )
 
+    def _shadow_stance( self, notification_id, read ):
+        """
+        Run one shadow reader against the database for one ask, never raising.
+
+        Requires:
+            - notification_id is the asking notification's id, or None when it was not captured
+            - read is a shadow_stances reader taking ( session, notification_id )
+
+        Ensures:
+            - returns the reader's dict, { status: no_notification } for no id, or { status: error, error_class } when the read fails
+            - a failure is logged and never propagates
+        """
+        if notification_id is None: return { "status": "no_notification" }
         try:
             from cosa.rest.db.database import get_db
-            from cosa.rest.db.repositories.proxy_decision_repository import TrustStateRepository
-
-            restored = 0
             with get_db() as session:
-                for row in TrustStateRepository( session ).get_all_for_user( self._user_email, domain="swe" ):
-                    if self.proxy.trust_tracker.restore_category(
-                        row.category, row.successful_decisions, row.rejected_decisions, row.updated_at.timestamp(),
-                        trip=row.circuit_breaker_state, history=row.decision_history, blr_state=row.blr_state
-                    ):
-                        restored += 1
-            return restored
+                return read( session, notification_id )
         except Exception as e:
-            logger.warning( f"Trust state DB load failed (non-fatal): {e}" )
-            return 0
+            logger.warning( f"Shadow stance read failed (non-fatal): {e}" )
+            return { "status": "error", "error_class": e.__class__.__name__ }
 
-    def _persist_proxy_decision( self, role, question, proxy_result, user_answer ):
+    def _three_way_shadow_fields( self, notification_id, answer, by_human, live_agreement ):
         """
-        Write one organic proxy_decisions row for a gated confirmation (non-fatal best-effort).
+        Build a decision row's shadow fields from the two stored forecasts.
+
+        Requires:
+            - notification_id is the asking notification's id, or None when it was not captured
+            - answer is the ConfirmationAnswer; by_human is True when a person gave it
+            - live_agreement is what the live counters scored for this answer, or None when no counter moved
+
+        Ensures:
+            - returns { three_way_forecast, three_way_agreement, full_answer_forecast, full_answer_agreement, live_agreement }
+            - each forecast is a stance dict or a { status } naming why there is none; a malformed stored value gives a status, never an exception
+            - each agreement is three_way_agreement of that forecast's value and the answer's stance, None for a non-human answer or a forecast with no value
+            - never raises, and changes no counter
+        """
+        three_way = self._shadow_stance( notification_id, shadow_stances.stored_three_way_stance )
+        full      = self._shadow_stance( notification_id, shadow_stances.full_answer_stance )
+        stance    = answer.stance if by_human else None
+        return {
+            "three_way_forecast"    : three_way,
+            "three_way_agreement"   : three_way_agreement( three_way.get( "value" ), stance ),
+            "full_answer_forecast"  : full,
+            "full_answer_agreement" : three_way_agreement( full.get( "value" ), stance ),
+            "live_agreement"        : live_agreement,
+        }
+
+    def _persist_proxy_decision( self, role, question, proxy_result, user_answer, notification_id=None, answer=None, source=None, outcome=None, three_way=None ):
+        """
+        Write one proxy_decisions row for a gated confirmation (non-fatal best-effort).
 
         Requires:
             - role is a string; question is a string
             - proxy_result has action, value, category, confidence, trust_level, reason
             - user_answer is the user's bool answer, or None when the proxy auto-approved
+            - notification_id is the id of the notification that carried the question, or None when none was asked
+            - answer is the ConfirmationAnswer the ask returned, or None when the proxy auto-approved
+            - source names who answered when there is no answer object: "proxy" for an auto-approval
+            - outcome is "qualified_yes" for a yes that carries a comment, or None
+            - three_way is the shadow fields from _three_way_shadow_fields, or None with the shadow switch off
 
         Ensures:
             - a shadow result is logged as a shadow row; suggest and defer rows wait for ratification
-            - the row carries data_origin "organic"
+            - the row's notification_id is the carrying notification's id; a fresh uuid only when no notification carried the question (auto-approval, or the id was not captured)
+            - the row carries data_origin "organic" only when a notification id says a real card was asked; an auto-approval is tagged "proxy" and an answer with no card id "uncarded", so a mocked run is never counted as the operator's
+            - the row carries its rule_agreement, which is separate from the trust success
+            - with an answer, metadata_json carries answer_source (human, default or unattributed) whatever the neither switch says; answer_stance, answer_comment, answer_raw and the answerer's id and method are stored only when a person answered, and a default's or a test double's text goes under answer_unowned_raw, so "Rick deferred the decision" (a neither) stays distinct from "the model deferred to Rick" (action defer)
+            - without an answer, the row has no answer fields, and an auto-approval carries answer_source "proxy"
+            - a qualified yes also carries answer_outcome "qualified_yes" beside its stored comment
+            - with three_way given, metadata_json also carries its five shadow keys (the two forecasts, their two agreements and live_agreement); without it, none of them
             - failure is logged and never propagates
         """
         try:
-            from cosa.rest.db.database import get_db
-            from cosa.rest.db.repositories.proxy_decision_repository import ProxyDecisionRepository
-
-            common = {
-                "notification_id" : str( uuid.uuid4() ),
-                "domain"          : "swe",
-                "category"        : proxy_result.category,
-                "question"        : question[ :500 ],
-                "sender_id"       : get_sender_id( role, self.session_id ),
-                "confidence"      : proxy_result.confidence,
-                "trust_level"     : proxy_result.trust_level,
-                "reason"          : proxy_result.reason or "",
-                "metadata_json"   : { "job_id": self.job_id, "user_answer": user_answer },
-                "data_origin"     : "organic",
-            }
-            with get_db() as session:
-                repo = ProxyDecisionRepository( session )
-                if proxy_result.action == "shadow":
-                    repo.log_shadow( **common )
-                else:
-                    repo.log_decision(
-                        action                = proxy_result.action,
-                        decision_value        = proxy_result.value,
-                        requires_ratification = proxy_result.action in ( "suggest", "defer" ),
-                        **common
-                    )
-                session.commit()
+            metadata = { "job_id": self.job_id, "user_answer": user_answer }
+            if outcome is not None: metadata[ "answer_outcome" ] = outcome
+            if three_way is not None: metadata.update( three_way )
+            if answer is None:
+                if source is not None: metadata[ "answer_source" ] = source
+            elif answer_source_is_human( answer.source ):
+                stamp = answer.answered_by
+                metadata.update( {
+                    "answer_source" : "human", "answer_stance" : answer.stance, "answer_comment" : answer.comment, "answer_raw" : answer.raw,
+                    "answered_by_user_id" : stamp.get( "user_id" ), "answered_by_method" : stamp.get( "method" ),
+                } )
+            else:
+                metadata.update( { "answer_source" : answer.source, "answer_unowned_raw" : answer.raw } )
+            data_origin = "organic" if notification_id else ( "proxy" if source == "proxy" else "uncarded" )
+            write_proxy_decision(
+                result                = proxy_result,
+                notification_id       = notification_id or str( uuid.uuid4() ),
+                domain                = "swe",
+                question              = question,
+                sender_id             = get_sender_id( role, self.session_id ),
+                requires_ratification = proxy_result.action in ( "suggest", "defer" ),
+                shadow_reason_default = "",
+                shadow_decision_value = proxy_result.value if shadow_forecast_recording_enabled() else None,
+                extra                 = {
+                    "metadata_json"  : metadata,
+                    "data_origin"    : data_origin,
+                    "rule_agreement" : rule_agreement( proxy_result.action, user_answer ),
+                },
+                commit                = True,
+            )
         except Exception as e:
             logger.warning( f"Proxy decision DB persistence failed (non-fatal): {e}" )
 

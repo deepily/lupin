@@ -30,6 +30,13 @@ flowchart TD
 
 Your click writes the counters only. It does not change a level directly: the level is worked out from the counters (see the table in part 1).
 
+Two kinds of row change no counter when you rule on them. Your ruling is still stored on the row.
+
+- A row you already answered when it was asked. The SWE team counted it then.
+- A practice row, such as the ones a dry run writes (`data_origin` begins `synthetic`).
+
+The route answers `trust_counted` and `trust_skip_reason`, so you can tell which happened.
+
 ### How Approvals Drive Trust Progression
 
 Levels come from **approved** decisions, each weighted by age (half-life 14 days).
@@ -37,6 +44,11 @@ The thresholds are 50, 200, 500 and 1000 for Levels 2 to 5.
 The dashboard shows the success rate (`successful_decisions / total_decisions * 100`).
 A high rate alone does not raise a level, because a category needs the volume.
 A category with frequent rejections is held back by the breaker, not by a lower rate threshold.
+
+**Who acts on earned trust.** The SWE team does. The bug fix expediter and the standalone decision proxy
+do only when `decision proxy earned trust enabled` is `true`; it ships `false`. With it on, both load your
+stored `swe` trust when they start, and the standalone proxy writes its decision rows under domain `swe`.
+The proxy loads once, so restart it to pick up later ratifications or breaker trips. It records no outcomes of its own.
 
 ### How Circuit Breakers Protect Against Failures
 

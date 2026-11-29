@@ -14,6 +14,7 @@ from sqlalchemy import func, desc, case
 
 from cosa.rest.postgres_models import Notification
 from cosa.rest.db.repositories.base import BaseRepository
+from cosa.utils.notification_utils import is_dismissed
 
 
 class NotificationRepository( BaseRepository[Notification] ):
@@ -466,21 +467,23 @@ class NotificationRepository( BaseRepository[Notification] ):
         self.session.flush()
         return notification
 
-    def update_response( self, notification_id: uuid.UUID, response_value: dict ) -> Optional[Notification]:
+    def update_response( self, notification_id: uuid.UUID, response_value: dict, expected_state: Optional[str] = None ) -> Optional[Notification]:
         """
         Record user response to notification.
 
         Requires:
             - notification_id: Valid notification UUID
             - response_value: Response data (flexible JSONB storage)
+            - expected_state: the state the committed row must still be in, or None to write unconditionally
 
         Ensures:
             - response_value stored
             - responded_at timestamp set
             - state updated to 'responded'
+            - when expected_state is given and the committed row has left it, nothing is written
 
         Returns:
-            Updated Notification instance or None if not found
+            Updated Notification instance, or None if not found or the row had moved on
 
         Example:
             repo.update_response(
@@ -488,6 +491,15 @@ class NotificationRepository( BaseRepository[Notification] ):
                 response_value  = {"value": "yes", "source": "ui_button"}
             )
         """
+        if expected_state is not None:
+            # In the query filter, as in mark_expired: only the committed row can refuse the write.
+            matched = self.session.query( Notification ).filter(
+                Notification.id    == notification_id,
+                Notification.state == expected_state
+            ).update( { "state": "responded" }, synchronize_session="fetch" )
+            if matched == 0:
+                return None
+
         notification = self.get_by_id( notification_id )
         if not notification:
             return None
@@ -826,7 +838,7 @@ class NotificationRepository( BaseRepository[Notification] ):
             notification.state = "expired"
 
         # If default response was configured, apply it
-        if apply_default and notification.response_default:
+        if apply_default and notification.response_default and not is_dismissed( notification.response_value ):
             notification.response_value = {"value": notification.response_default, "source": "timeout_default"}
 
         self.session.flush()

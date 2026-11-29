@@ -557,6 +557,26 @@ async def cancel_background_task( task, tag, cancelling, cancelled, failed ):
         print( f"[{tag}] Error during {failed} shutdown: {e}" )
 
 
+def fcm_tokens_for_user( user_id ):
+    """
+    Return the registered FCM device tokens for a user, in a database session of its own.
+
+    Requires:
+        - user_id identifies a user
+
+    Ensures:
+        - opens one session, reads through it, and closes it before returning
+        - returns what the token repository answers for user_id
+
+    Raises:
+        - whatever the database or the repository raises; the wake service logs it
+    """
+    from cosa.rest.db.database import get_db
+    from cosa.rest.db.repositories.fcm_token_repository import FcmTokenRepository
+    with get_db() as session:
+        return FcmTokenRepository( session ).get_tokens_for_user( user_id )
+
+
 def shutdown_fcm_wake( service ):
     """
     Cancel the pending trailing wakes of the FCM wake service, when there is one.

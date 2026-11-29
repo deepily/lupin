@@ -48,12 +48,25 @@ from pathlib import Path
 import pytest
 
 from lupin_cli.claude_code.hooks.lib.session_bridge import atomic_write_json
-from tests.bridge_dir_guard import real_dir_fingerprint, dir_delta, contact_detail
+from tests.bridge_dir_guard import REAL_SESSIONS_DIR, real_dir_fingerprint, dir_delta, contact_detail
+import importlib
+
+
+@pytest.fixture( autouse=True )
+def _no_live_session_start( monkeypatch ):
+    """
+    Fake the two server calls SessionStart makes, so these tests never reach a live server.
+
+    Ensures:
+        - persona allocation answers as a failed one and the banner probe is empty
+    """
+    module = importlib.import_module( "lupin_cli.claude_code.hooks.register_session" )
+    failure = { "stage": "login", "exception": "ConnectionError", "message": "faked", "attempts": 1, "server_url": "faked" }
+    monkeypatch.setattr( module, "_allocate_voice_persona_via_http", lambda *a, **k: ( None, dict( failure ) ) )
+    monkeypatch.setattr( module, "_check_cosa_voice_status", lambda: "" )
 
 
 HOOK_MODULE = "lupin_cli.claude_code.hooks.register_session"
-
-REAL_SESSIONS_DIR = Path( os.path.expanduser( "~/.claude/sessions" ) )
 
 # Every session id this file drives through the real `main()` carries "probe";
 # a peer session never does, which is why the scoped canary cannot false-accuse.

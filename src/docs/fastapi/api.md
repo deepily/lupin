@@ -766,6 +766,7 @@ Destroy and re-create the PredictionEngine singleton with current config. Used b
 | Name | Type | Required | Description |
 |------|------|----------|-------------|
 | drop_table | boolean | False |  |
+| clear_pending | boolean | False |  |
 | x-api-key |  | False |  |
 | authorization |  | False |  |
 
@@ -776,6 +777,33 @@ Destroy and re-create the PredictionEngine singleton with current config. Used b
 |-------------|-------------|-----------|
 | 200 | Successful Response | ... |
 | 401 | Unauthorized — no valid API key or bearer token |  |
+| 422 | Validation Error | [HTTPValidationError](#httpvalidationerror) |
+## GET `/api/prediction-engine/accuracy`
+
+> **Prediction engine accuracy summary**
+
+Accuracy of the prediction log over a window: strict whole-card correctness over scored rows, with per-category and per-type breakdowns. Admin only, because it reports across users.
+
+
+
+### 🔗 Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| window_days | integer | False | Days to look back |
+| category |  | False | Only this category |
+| response_type |  | False | Only this response type |
+| sender_id |  | False | Only this sender |
+| authorization |  | False |  |
+
+
+### ✅ Responses
+
+| Status Code | Description | Component |
+|-------------|-------------|-----------|
+| 200 | Successful Response | ... |
+| 401 | Unauthorized — no bearer token |  |
+| 403 | Forbidden — the admin role is required |  |
 | 422 | Validation Error | [HTTPValidationError](#httpvalidationerror) |
 ## GET `/api/get-session-id`
 
@@ -1168,6 +1196,56 @@ Record the user's 👍/👎 on a prediction hint. up→approved (reinforce in fu
 ### 📦 Request Body 
 
 [PredictionVoteRequest](#predictionvoterequest)
+
+### ✅ Responses
+
+| Status Code | Description | Component |
+|-------------|-------------|-----------|
+| 200 | Successful Response | ... |
+| 422 | Validation Error | [HTTPValidationError](#httpvalidationerror) |
+## POST `/api/notify/prediction-seen/{notification_id}`
+
+> **Record that a prediction hint was rendered and/or its fold opened**
+
+Stores the first rendered time, the first fold-open time and the optional draft answer at reveal on the notification's forecast row. A later call never overwrites a stored value; a value never reported stays null.
+
+
+
+### 🔗 Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| notification_id | string | True |  |
+| x-api-key |  | False |  |
+| authorization |  | False |  |
+
+
+### 📦 Request Body 
+
+[PredictionSeenRequest](#predictionseenrequest)
+
+### ✅ Responses
+
+| Status Code | Description | Component |
+|-------------|-------------|-----------|
+| 200 | Successful Response | ... |
+| 422 | Validation Error | [HTTPValidationError](#httpvalidationerror) |
+## GET `/api/notify/prediction-hint/{notification_id}`
+
+> **Read the card's current context forecast payload**
+
+The late-forecast fetch: a fold opened after the prediction_hint_updated event reads the card's current payload here. States are forecasting, ready, unavailable and forecast_timed_out. With the display switch off the payload is null.
+
+
+
+### 🔗 Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| notification_id | string | True |  |
+| x-api-key |  | False |  |
+| authorization |  | False |  |
+
 
 ### ✅ Responses
 
@@ -4010,6 +4088,8 @@ Returns { created, closed, ratio, verdict, room_for, close_needed, headroom, win
 
 **TWO CAPACITY NUMBERS, AND THEY DIFFER BY EXACTLY ONE. RENDER `room_for`.**
 
+- `free_creates`: below this many creates in the window the gate admits any ratio. 0 turns it off. A 0 threshold stays shut.
+- An empty window reads `free_creates` minus 1 as `room_for`, or `null` when that would be 0.
 - `room_for` — **the display number, and the ruled one.** How many more creates leave the ratio still under the threshold AFTER they land (LOOP semantics). `0` means AT CAPACITY BUT STILL LEGAL and is rendered as the word `FULL`. `null` when the gate already refuses — that case is `close_needed`, not zero.
 - `headroom` — **the gate boundary. Diagnostic only, do NOT display.** The exact count the gate would admit, which is ALWAYS EXACTLY ONE MORE than `room_for` wherever there is any room, because the gate judges each create against the counts BEFORE it lands.
 - `close_needed` — closures required before the gate would admit again; `0` when it already admits, `null` when no number of closures opens it (a zero threshold).
@@ -4578,6 +4658,9 @@ Ensures:
     - returns AskResponse; never 500 for an agent/replay/router/extract
       failure — AskFlow degrades each to the receptionist.
     - user_id / user_email come from the token, never the client body.
+    - answers 503 with Retry-After when the shared embedding service is
+      unreachable after its retries: the caller may retry, and nothing
+      was asked.
 
 
 
@@ -5815,6 +5898,24 @@ One-shot peer queue snapshot.
 | Field | Type | Description |
 |-------|------|-------------|
 | muted | boolean |  |
+
+
+## PredictionSeenRequest
+
+
+Body for POST /api/notify/prediction-seen/{notification_id}.
+
+Each flag reports one client event. The server stamps the time, never the client.
+
+draft_at_reveal is optional. It holds the answer controls' state when the fold opened, shaped like a
+stored answer ( { "value": ... } ). Absent, the call behaves as it did before.
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| rendered | boolean |  |
+| fold_opened | boolean |  |
+| draft_at_reveal |  |  |
 
 
 ## PredictionVoteRequest

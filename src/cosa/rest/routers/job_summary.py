@@ -81,7 +81,7 @@ def run_job_now(
 
     Ensures:
         - 403 for any other caller, before the registry is read
-        - otherwise the status and body of job_service.run_now: 200 started, 404 unknown job, 409 lock held, 422 not runnable
+        - otherwise the status and body of job_service.run_now: 200 started or sent_to_host, 404 unknown job, 409 lock held, 422 not runnable
     """
     if not caller_is_operator( account_email ): raise HTTPException( status_code=403, detail="Run now is for the operator login only." )
     root, data, deps = live_deps()

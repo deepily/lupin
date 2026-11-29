@@ -53,7 +53,7 @@ class ProxyDecisionRepository( BaseRepository[ProxyDecision] ):
 
     def log_shadow( self, notification_id, domain, category, question,
                     sender_id="", confidence=0.0, trust_level=1, reason="",
-                    metadata_json=None, data_origin="organic" ):
+                    metadata_json=None, data_origin="organic", rule_agreement=None, decision_value=None ):
         """
         Log a shadow decision (trust level 1: observe only, no action taken).
 
@@ -78,32 +78,34 @@ class ProxyDecisionRepository( BaseRepository[ProxyDecision] ):
             trust_level: Trust level at decision time
             reason: Human-readable reason
             metadata_json: Optional JSONB metadata
-            data_origin: Provenance tag (organic, synthetic_seed, synthetic_generated)
+            data_origin: Provenance tag (organic, proxy, uncarded, synthetic_seed, synthetic_generated)
+            rule_agreement: True, False or None, as agreement.rule_agreement answers it
+            decision_value: the proxy's forecast, or None to leave the column empty as before
 
         Returns:
             Created ProxyDecision instance
         """
-        return self.create(
-            notification_id      = notification_id,
-            domain               = domain,
-            category             = category,
-            question             = question,
-            sender_id            = sender_id,
-            action               = "shadow",
-            decision_value       = None,
-            confidence           = confidence,
-            trust_level          = trust_level,
-            reason               = reason or "L1 shadow mode — log only",
-            ratification_state   = "not_required",
-            metadata_json        = metadata_json,
-            data_origin          = data_origin,
+        return self.log_decision(
+            notification_id = notification_id,
+            domain          = domain,
+            category        = category,
+            question        = question,
+            action          = "shadow",
+            decision_value  = decision_value,
+            sender_id       = sender_id,
+            confidence      = confidence,
+            trust_level     = trust_level,
+            reason          = reason or "L1 shadow mode — log only",
+            metadata_json   = metadata_json,
+            data_origin     = data_origin,
+            rule_agreement  = rule_agreement,
         )
 
     def log_decision( self, notification_id, domain, category, question,
                       action, decision_value=None, sender_id="",
                       confidence=0.0, trust_level=1, reason="",
                       requires_ratification=False, metadata_json=None,
-                      data_origin="organic" ):
+                      data_origin="organic", rule_agreement=None ):
         """
         Log a decision with specified action (suggest, act, defer).
 
@@ -132,7 +134,8 @@ class ProxyDecisionRepository( BaseRepository[ProxyDecision] ):
             reason: Human-readable reason
             requires_ratification: Whether decision needs human approval
             metadata_json: Optional JSONB metadata
-            data_origin: Provenance tag (organic, synthetic_seed, synthetic_generated)
+            data_origin: Provenance tag (organic, proxy, uncarded, synthetic_seed, synthetic_generated)
+            rule_agreement: True, False or None, as agreement.rule_agreement answers it
 
         Returns:
             Created ProxyDecision instance
@@ -153,6 +156,7 @@ class ProxyDecisionRepository( BaseRepository[ProxyDecision] ):
             ratification_state   = ratification_state,
             metadata_json        = metadata_json,
             data_origin          = data_origin,
+            rule_agreement       = rule_agreement,
         )
 
     def get_pending( self, domain=None, category=None, limit=100 ):
@@ -287,6 +291,28 @@ class ProxyDecisionRepository( BaseRepository[ProxyDecision] ):
         ).order_by(
             desc( ProxyDecision.created_at )
         ).limit( limit ).all()
+
+    def iter_answered_newest_first( self, domain, category ):
+        """
+        Stream the answered decisions of a domain and category, newest first.
+
+        Requires:
+            - domain: Domain identifier
+            - category: Decision category
+
+        Ensures:
+            - yields each ProxyDecision whose metadata records an answer source, ordered by created_at descending with the row id breaking a tie
+            - rows are fetched in small batches as the caller pulls them, so a caller that stops early does not read the rest
+
+        Returns:
+            Generator of ProxyDecision instances
+        """
+        query = self.session.query( ProxyDecision ).filter(
+            ProxyDecision.domain == domain,
+            ProxyDecision.category == category,
+            ProxyDecision.metadata_json[ "answer_source" ].as_string().isnot( None ),
+        ).order_by( desc( ProxyDecision.created_at ), desc( ProxyDecision.id ) )
+        yield from query.yield_per( 20 )
 
     def find_similar( self, question, domain, category, limit=5 ):
         """

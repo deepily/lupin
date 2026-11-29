@@ -62,7 +62,7 @@ def isolated( tmp_path, monkeypatch ):
     """Redirect the override file into tmp_path and reset the module's mtime cache."""
     target = tmp_path / "flow-ratio-settings.json"
     monkeypatch.setattr( frs, "override_path", lambda: str( target ) )
-    monkeypatch.setattr( frs, "_cache", { "window_hours": None, "allow_below": None } )
+    monkeypatch.setattr( frs, "_cache", { "window_hours": None, "allow_below": None, "enforcement_active": None, "free_creates": None } )
     monkeypatch.setattr( frs, "_cache_mtime", None )
     return target
 
@@ -115,6 +115,7 @@ def test_get_reports_the_live_pair_and_its_provenance( client, isolated ):
     assert set( body ) == {
         "window_hours", "allow_below", "enforcement_active",
         "window_source", "threshold_source", "enforcement_source",
+        "free_creates", "free_creates_source",      # row 57dd9288
     }
     assert body[ "window_source" ]    == "config"
     assert body[ "threshold_source" ] == "config"
@@ -129,6 +130,20 @@ def test_patch_persists_and_the_read_agrees( client, isolated ):
     read = client.get( SETTINGS_PATH ).json()
     assert read[ "allow_below" ]       == 1.4
     assert read[ "threshold_source" ]  == "override"
+
+
+def test_free_creates_round_trips_through_patch_get_and_delete( client, isolated ):
+    written = client.patch( SETTINGS_PATH, json={ "free_creates": 7 } )
+    assert written.status_code == 200
+    assert written.json()[ "free_creates" ] == 7
+    read = client.get( SETTINGS_PATH ).json()
+    assert ( read[ "free_creates" ], read[ "free_creates_source" ] ) == ( 7, "override" )
+    assert client.delete( SETTINGS_PATH ).json()[ "free_creates_source" ] == "config"
+
+
+@pytest.mark.parametrize( "value", [ -1, 100001, "banana" ] )
+def test_free_creates_outside_its_range_is_refused_at_the_door( client, isolated, value ):
+    assert client.patch( SETTINGS_PATH, json={ "free_creates": value } ).status_code == 422
 
 
 def test_patch_is_a_partial_update_not_a_replace( client, isolated ):
@@ -194,6 +209,7 @@ def test_the_threshold_reaches_the_ratio_endpoints_verdict( client, isolated, mo
     The repository is stubbed so the counts are fixed and the THRESHOLD is the only
     variable; a live count would let a passing test hide a frozen threshold.
     """
+    monkeypatch.setattr( frs, "get_free_creates", lambda: 0 )     # judge on the ratio alone
     class _Repo:
         def __init__( self, session ): pass
         def count_created_and_closed( self, since, project=None ):

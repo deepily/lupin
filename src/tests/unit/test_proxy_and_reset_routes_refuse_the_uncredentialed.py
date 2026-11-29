@@ -482,7 +482,8 @@ def test_ratify_records_the_credential_s_email_not_the_typed_string( typed ):
     """
     client, decision_repo, trust_repo, stack = _owner_client_and_repos()
     decision_repo.get_by_id.return_value = MagicMock( ratification_state="pending",
-                                                      domain="swe", category="testing" )
+                                                      domain="swe", category="testing",
+                                                      data_origin="organic", metadata_json=None )
     decision_repo.ratify.return_value = MagicMock( ratification_state="approved",
                                                    ratified_at=None, domain="swe",
                                                    category="testing" )

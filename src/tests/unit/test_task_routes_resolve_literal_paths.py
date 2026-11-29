@@ -25,6 +25,9 @@ IDENTICALLY. Rick found it by looking at the page and asking twice.
 ⇒ This test asks the ROUTE TABLE, which is the only thing that knows the answer.
 """
 
+from contextlib import nullcontext
+from unittest.mock import MagicMock
+
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -105,8 +108,19 @@ def _swallowed( response ):
     return any( sig in response.text for sig in _SWALLOW_SIGNATURE )
 
 
+@pytest.fixture
+def no_database( monkeypatch ):
+    """
+    Hand every handler a session that answers anything and holds nothing.
+
+    Some handlers query the session directly, and the paths are read off the router, so no list of
+    repository methods to fake could be complete. Only the routing is under test.
+    """
+    monkeypatch.setattr( tasks_router, "get_db", lambda: nullcontext( MagicMock() ) )
+
+
 @pytest.mark.parametrize( "path", LITERAL_TASK_PATHS )
-def test_a_literal_task_path_reaches_its_own_route( client, path ):
+def test_a_literal_task_path_reaches_its_own_route( client, path, no_database ):
     """
     Authenticated (overridden), so the request gets far enough for ROUTING to be
     the thing under test. A response carrying the id-parser's words proves the

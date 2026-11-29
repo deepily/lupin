@@ -44,11 +44,23 @@ from cosa.agents.swe_team.cosa_interface import (
     is_approval,
     is_rejection,
 )
+from tests.helpers.fake_database import fake_trust_store
 
 
 # =============================================================================
 # SweTeamConfig Tests
 # =============================================================================
+
+@pytest.fixture( autouse=True )
+def database( monkeypatch ):
+    """
+    Stand in for the database, so no test here opens a connection.
+
+    Ensures:
+        - the two trust-rebuild reads answer from memory
+    """
+    yield from fake_trust_store( monkeypatch )
+
 
 class TestSweTeamConfig:
     """Tests for SweTeamConfig dataclass."""
@@ -363,10 +375,17 @@ class TestOrchestrator:
         assert state[ "dry_run" ] is True
         assert "guard_status" in state
 
-    def test_dry_run_completes( self ):
+    def test_dry_run_completes( self, monkeypatch ):
+        from unittest.mock import AsyncMock
+        from cosa.agents.swe_team import cosa_interface
+
+        # The phase notices go to a fake, never to a live server.
+        notify = AsyncMock()
+        monkeypatch.setattr( cosa_interface, "notify_progress", notify )
         config = SweTeamConfig( dry_run=True )
         orch = SweTeamOrchestrator( "Test task", config=config )
         result = asyncio.run( orch.run() )
+        assert notify.await_count > 0
         assert result is not None
         assert "Dry-run complete" in result
         assert orch.current_state == OrchestratorState.COMPLETED

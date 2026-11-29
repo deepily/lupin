@@ -46,6 +46,7 @@ import type { EventBus } from "../shared/EventBus";
 import type {
   ActionRequiredItem,
   ActionRequiredResponse,
+  ActionRequiredRoute,
   LupinEvent,
   StoreActionRequiredChangedPayload,
 } from "../shared/types";
@@ -65,10 +66,12 @@ import {
 import { scrollRevealElement } from "./scrollReveal";
 import { createActionRequiredMic, type ActionRequiredMicHandler, type ActionRequiredRecorderLike } from "./actionRequiredMic";
 import { recordingManager } from "../audio/recordingManager";
-import { cancelResponseFor, countLiveActionRequired, isAwaitingActivation } from "../stores/ActionRequiredStore";
+import { countLiveActionRequired, isAwaitingActivation } from "../stores/ActionRequiredStore";
 import { projectBadge, personaBadge, abstractIndicator, abstractBlock, predictionHintBox } from "./templates/actionRequiredChrome";
+import type { PredictionFoldIntegration } from "./templates/actionRequiredChrome";
+import { draftAtReveal, type DraftAtReveal } from "./templates/actionRequiredDraft";
 import type { PredictionVoteIntegration } from "./templates/predictionVoteControls";
-import type { PredictionVoteStore } from "../stores/PredictionVoteStore";
+import { castPredictionVote as castVote, type PredictionVoteStore } from "../stores/PredictionVoteStore";
 import type { PredictionVoteDir } from "../shared/types";
 import { cssEscape } from "./dom";
 
@@ -85,7 +88,9 @@ export interface ActionRequiredStoreLike {
   /** Arrival order: the first item is the active card, the rest are queued. */
   list(): ReadonlyArray<ActionRequiredItem>;
   getById(idHash: string): ActionRequiredItem | undefined;
-  respondAndAwait(idHash: string, response: ActionRequiredResponse): Promise<void>;
+  respondAndAwait(idHash: string, response: ActionRequiredResponse, route?: ActionRequiredRoute): Promise<void>;
+  /** The ✕: settle the card with no answer. */
+  dismissAndAwait(idHash: string): Promise<void>;
   /** A-2 #2f — the ⏸️; returns true when the card is now paused. */
   togglePause(idHash: string): boolean;
   /** A-1c2 — the stepper position lives on the store's item, so a repaint and a reload keep it. */
@@ -106,8 +111,8 @@ export const AR_PAUSE_TITLE    = "Pause timer and audio (P)";
 export const AR_RESUME_TITLE   = "Resume timer and audio (P)";
 /** The message shown under the card header while the card is paused. */
 export const AR_PAUSED_MESSAGE = "\u23F8\uFE0F Paused \u2013 5-minute grace period added";
-/** The title of the ✕ button, which answers the card with its default. */
-export const AR_CANCEL_TITLE   = "Cancel and use default (Esc)";
+/** The title of the ✕ button, which dismisses the card without answering it. */
+export const AR_CANCEL_TITLE   = "Dismiss without answering (Esc)";
 
 /**
  * A-2 #2e — the share of the timeout still left, as legacy's `startCountdownTimer` draws it.
@@ -171,7 +176,10 @@ export interface ActionRequiredRendererOptions {
   // `predictionVote`, the renderer builds the bridge itself (stash the hint context, POST
   // through the store, repaint the card on a refused or thrown cast), as the notifications
   // list renderer does for its cards. `predictionVote` wins when both are given.
-  predictionVoteStore? : Pick<PredictionVoteStore, "getVote" | "setContext" | "vote">;
+  predictionVoteStore? : Pick<PredictionVoteStore, "getVote" | "setContext" | "vote" | "isFoldOpen" | "reportSeen">;
+  // Phase 6 — refreshes a card's background Haiku forecast when its fold opens. Boot passes
+  // the fetcher; a harness that omits it opens the fold with the forecast it already has.
+  contextForecastFetch? : ( idHash: string ) => Promise<void>;
 }
 
 // ---------------------------------------------------------------------------
@@ -209,6 +217,9 @@ class ActionRequiredRendererImpl implements ActionRequiredRenderer {
   private slot    : HTMLElement | null = null;
   private queue   : HTMLElement | null = null;
   private readonly predictionVote : PredictionVoteIntegration | undefined;
+  // The forecast fold: which cards had it opened, and the report of the open. Built from the vote store, which holds both.
+  private readonly predictionFold : PredictionFoldIntegration | undefined;
+  private readonly predictionSeen : Pick<PredictionVoteStore, "reportSeen"> | undefined;
   // A-2 #2h — the detach for the document-level Y/N/C/P/Esc shortcuts, or null when
   // they are not attached. Doubles as legacy's `keyboardListenerActive` latch.
   private keyboardOff : (() => void) | null = null;
@@ -227,6 +238,14 @@ class ActionRequiredRendererImpl implements ActionRequiredRenderer {
       getVote : (id) => voteStore.getVote(id),
       onVote  : (id, dir) => this.castPredictionVote(voteStore, id, dir),
     });
+    this.predictionSeen = voteStore;
+    this.predictionFold = voteStore === undefined ? undefined : {
+      isOpen : (id) => voteStore.isFoldOpen(id),
+      onOpen : (id) => {
+        void voteStore.reportSeen(id, "fold_opened", this.draftOf(id));
+        if (opts.contextForecastFetch !== undefined) void opts.contextForecastFetch(id);
+      },
+    };
     /* c8 ignore next */ // production-default fallback: the recordingManager singleton; tests inject a recorder double.
     this.recorder = opts.recorder ?? recordingManager;
     this.onMic = createActionRequiredMic(
@@ -352,14 +371,12 @@ class ActionRequiredRendererImpl implements ActionRequiredRenderer {
     /* c8 ignore next */ // defensive: the control is painted only for a card in the list that carries a hint.
     if (item === undefined || item.prediction_hint == null) return;
     const hint = item.prediction_hint;
-    store.setContext(id, {
+    castVote(store, id, dir, {
       question        : item.prompt,
       predicted_value : hint.predicted_value,
       category        : hint.category,
       response_type   : item.response_type,
-    });
-    const revert = (): void => { this.renderAll(); };
-    void store.vote(id, dir).then((ok) => { if (!ok) revert(); }).catch(revert);
+    }, () => { this.renderAll(); });
   }
 
   // -------------------------------------------------------------------------
@@ -432,6 +449,24 @@ class ActionRequiredRendererImpl implements ActionRequiredRenderer {
     if (this.header !== null) this.header.setCount(n);
   }
 
+  /**
+   * Read what the controls of a card hold, for the report that its forecast fold opened.
+   *
+   * Ensures:
+   *   - returns null for a card that is not on screen as an interactive widget, and for a yes/no card or an empty answer
+   *   - returns null when reading the controls throws, so the report that the fold opened is never held back
+   */
+  private draftOf(idHash: string): DraftAtReveal | null {
+    try {
+      const item   = this.stores.actionRequired.getById(idHash);
+      const widget = this.root?.querySelector<HTMLElement>(`.action-required-widget-interactive[data-id-hash="${idHash}"]`) ?? null;
+      if (item === undefined || widget === null) return null;
+      return draftAtReveal(item, widget);
+    } catch (_err) {
+      return null;
+    }
+  }
+
   private buildWidgetFor(item: ActionRequiredItem): HTMLElement {
     switch (item.state) {
       case "pending":
@@ -479,7 +514,7 @@ class ActionRequiredRendererImpl implements ActionRequiredRenderer {
 
   private buildInteractiveWidget(item: ActionRequiredItem): HTMLElement {
     const widget = renderActionRequiredInteractive(item, {
-      onSubmit : (response) => { void this.handleSubmit(item.id_hash, response); },
+      onSubmit : (response, route) => { void this.handleSubmit(item.id_hash, response, route); },
       onStep   : (step) => { this.stores.actionRequired.recordStep(item.id_hash, step); },
       onMic    : this.onMic,
     }, item.step);
@@ -495,7 +530,7 @@ class ActionRequiredRendererImpl implements ActionRequiredRenderer {
     cancelBtn.className = "action-required-cancel-btn";
     cancelBtn.title = AR_CANCEL_TITLE;
     cancelBtn.textContent = "\u2715";
-    cancelBtn.addEventListener("click", () => { void this.handleSubmit(item.id_hash, cancelResponseFor(item)); });
+    cancelBtn.addEventListener("click", () => { void this.handleDismiss(item.id_hash); });
     header.appendChild(cancelBtn);
     const controls = document.createElement("div");
     controls.className = "action-required-timer-controls";
@@ -540,7 +575,9 @@ class ActionRequiredRendererImpl implements ActionRequiredRenderer {
     // answer controls (A-2 #2e).
     const absBlock = abstractBlock(item.abstract);
     if (absBlock !== null) promptEl.after(absBlock);
-    (absBlock ?? promptEl).after(predictionHintBox(item, this.predictionVote));
+    (absBlock ?? promptEl).after(predictionHintBox(item, this.predictionVote, this.predictionFold));
+    // Phase 5: the card painted its forecast, so say so once; the store drops a repeat.
+    if (item.prediction_hint != null) void this.predictionSeen?.reportSeen(item.id_hash, "rendered");
     promptEl.after(bar);
     paintProgress(bar, Math.max(0, expiresAt - asOf));
     applyPausedUi(widget, pausedAt !== null);
@@ -550,75 +587,42 @@ class ActionRequiredRendererImpl implements ActionRequiredRenderer {
     return widget;
   }
 
-  private buildSubmittingWidget(item: ActionRequiredItem): HTMLElement {
+  // The four closed states (submitting, responded, expired, cancelled) differ only in their
+  // state name, the message's class suffix and the message text.
+  private buildStateWidget(item: ActionRequiredItem, state: string, msgClass: string, text: string): HTMLElement {
     const widget = document.createElement("div");
-    widget.className = "action-required-widget action-required-widget-submitting";
+    widget.className = `action-required-widget action-required-widget-${state}`;
     widget.setAttribute("data-id-hash", item.id_hash);
-    widget.setAttribute("data-state", "submitting");
+    widget.setAttribute("data-state", state);
     widget.setAttribute("data-testid", "multiplexer-action-required");
     const prompt = document.createElement("div");
     prompt.className = "action-required-prompt";
     prompt.textContent = item.prompt;
     widget.appendChild(prompt);
     const msg = document.createElement("div");
-    msg.className = "action-required-submitting-msg";
-    msg.textContent = "Submitting...";
+    msg.className = `action-required-${msgClass}-msg`;
+    msg.textContent = text;
     widget.appendChild(msg);
     return widget;
+  }
+
+  private buildSubmittingWidget(item: ActionRequiredItem): HTMLElement {
+    return this.buildStateWidget(item, "submitting", "submitting", "Submitting...");
   }
 
   private buildRespondedWidget(item: ActionRequiredItem): HTMLElement {
-    const widget = document.createElement("div");
-    widget.className = "action-required-widget action-required-widget-responded";
-    widget.setAttribute("data-id-hash", item.id_hash);
-    widget.setAttribute("data-state", "responded");
-    widget.setAttribute("data-testid", "multiplexer-action-required");
-    const prompt = document.createElement("div");
-    prompt.className = "action-required-prompt";
-    prompt.textContent = item.prompt;
-    widget.appendChild(prompt);
-    const msg = document.createElement("div");
-    msg.className = "action-required-responded-msg";
-    msg.textContent = `Responded: ${formatResponse(item.response)}`;
-    widget.appendChild(msg);
-    return widget;
+    return this.buildStateWidget(item, "responded", "responded", `Responded: ${formatResponse(item.response)}`);
   }
 
   private buildExpiredWidget(item: ActionRequiredItem): HTMLElement {
-    const widget = document.createElement("div");
-    widget.className = "action-required-widget action-required-widget-expired";
-    widget.setAttribute("data-id-hash", item.id_hash);
-    widget.setAttribute("data-state", "expired");
-    widget.setAttribute("data-testid", "multiplexer-action-required");
-    const prompt = document.createElement("div");
-    prompt.className = "action-required-prompt";
-    prompt.textContent = item.prompt;
-    widget.appendChild(prompt);
-    const msg = document.createElement("div");
-    msg.className = "action-required-expired-msg";
-    msg.textContent = "Expired — default applied";
-    widget.appendChild(msg);
-    return widget;
+    return this.buildStateWidget(item, "expired", "expired", "Expired — default applied");
   }
 
+  // 360de81b: answered in another session — shown for the store's 1.5 s grace period, then the
+  // store removes the item (legacy handleNotificationResponded :24519-24560). Legacy appends the
+  // other session's answer; this card does not (named in the parity doc).
   private buildCancelledWidget(item: ActionRequiredItem): HTMLElement {
-    // 360de81b: answered in another session — shown for the store's 1.5 s grace period, then the
-    // store removes the item (legacy handleNotificationResponded :24519-24560). Legacy appends the
-    // other session's answer; this card does not (named in the parity doc).
-    const widget = document.createElement("div");
-    widget.className = "action-required-widget action-required-widget-cancelled";
-    widget.setAttribute("data-id-hash", item.id_hash);
-    widget.setAttribute("data-state", "cancelled");
-    widget.setAttribute("data-testid", "multiplexer-action-required");
-    const prompt = document.createElement("div");
-    prompt.className = "action-required-prompt";
-    prompt.textContent = item.prompt;
-    widget.appendChild(prompt);
-    const msg = document.createElement("div");
-    msg.className = "action-required-cancelled-msg";
-    msg.textContent = "✓ Responded in another session";
-    widget.appendChild(msg);
-    return widget;
+    return this.buildStateWidget(item, "cancelled", "cancelled", "✓ Responded in another session");
   }
 
   // `asOf` is now for a running card and the pause instant for a paused one, whose time is frozen.
@@ -643,15 +647,23 @@ class ActionRequiredRendererImpl implements ActionRequiredRenderer {
   // Submit handler — Pass 2 A1: respondAndAwait, NOT optimistic respond
   // -------------------------------------------------------------------------
 
-  private async handleSubmit(idHash: string, response: ActionRequiredResponse): Promise<void> {
+  private async handleSubmit(idHash: string, response: ActionRequiredResponse, route?: ActionRequiredRoute): Promise<void> {
     try {
-      await this.stores.actionRequired.respondAndAwait(idHash, response);
+      await this.stores.actionRequired.respondAndAwait(idHash, response, route);
       // Success: store fires "responded" event → onChange() rebuilds the widget.
     } catch {
       // Failure: store fires "failed" event → onChange() rebuilds with the
       // failed visual (re-enabled controls + error stripe). The thrown error
       // is intentionally swallowed here to avoid an unhandled rejection at
       // the click-handler boundary; the user-facing signal lives in the DOM.
+    }
+  }
+
+  private async handleDismiss(idHash: string): Promise<void> {
+    try {
+      await this.stores.actionRequired.dismissAndAwait(idHash);
+    } catch {
+      // As handleSubmit: the store's "failed" event carries the signal to the DOM.
     }
   }
 

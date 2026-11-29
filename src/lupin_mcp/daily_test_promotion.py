@@ -14,6 +14,9 @@ job holds no credential, passes none on a command line and sends none over the n
 A row is filed only when a person must decide. The cases are a failed promotion, a rollback that also failed and a VM that cannot be reached.
 Another is a VM that stayed behind the branch for STALE_DAYS days. Deferrals count toward those days.
 
+Every wrapper call that fails writes its two output streams to a new file under FAILURE_DIR. The result line,
+the job summary and the filed row name that file.
+
 Usage:  python -m lupin_mcp.daily_test_promotion [--branch auto] [--trigger cron|reboot|hand] [--check]
 Exit codes: 0 for promoted, up to date, deferred or skipped; 1 for any failure.
 """
@@ -23,17 +26,21 @@ import fcntl
 import json
 import os
 import pathlib
-import subprocess
+import re
+import shlex
 import sys
-import zoneinfo
 
 import cosa.utils.util as cu
 from cosa.config import app_timezone
 from cosa.rest import job_cron
+from cosa.rest import job_registry as jr
+from cosa.utils import secret_redaction
 from cosa.utils.atomic_json import load_json_dict, write_json_atomic
 from lupin_mcp import duplicate_check_daily as dcd
 from lupin_mcp import duplicate_check_filing as filing
 from lupin_mcp import job_summary as js
+from lupin_mcp.persona_normalization import canonical_persona_key
+from lupin_mcp.reuse_harness import commands
 from cosa.rest.task_store_rules import filer_created_by
 
 JOB            = "test-promotion"
@@ -44,14 +51,19 @@ VM_SCRIPT      = "src/scripts/lupin-vm.sh"
 VM_DEPLOYED    = "/mnt/lupin-data/lupin/.deployed-ref"      # first field: the sha the last completed deploy left on the VM
 REF_PREFIX     = "promote/test-"
 KEY_PREFIX     = "epic:daily-test-promotion-"
+FAILURE_DIR    = f"io/jobs/{JOB}/failures"      # one new file for each failed step; nothing here is rewritten or pruned
+STEP_NAMES     = { "preflight": "post-preflight", "idle": "idle-read" }      # other kinds are their own step name
+SECRET_ENV     = ( "JEV_API_TOASTER", )         # deploy handles this key and its name does not read as a credential
+ROW_PRIORITY   = "P5"      # the store lets a worker file only at P5, and a stamp with no session id reads as a worker; a manager raises the row
 RUNNING        = "RUNNING"
+SHA_LINE       = re.compile( r"^([0-9a-f]{40})(?:\s|$)" )      # the stamp's first field: a full sha, never the wrapper's own "[lupin-vm] + ..." log line
 TRIGGER_NAMES  = { "cron": "cron", "reboot": "boot", "hand": "hand" }
 TIMEOUTS       = { "status": 120, "start": 900, "suspend": 300, "stop": 300, "sha": 300, "idle": 300, "deploy": 3600, "preflight": 900 }
 
 PROMOTED       = "promoted"
 UP_TO_DATE     = "up-to-date"
 DEFERRED       = "deferred"
-CAUGHT_UP      = "already-run-this-slot"      # printed only: a boot that finds the slot served writes no record, so the last real result stays on the page
+CAUGHT_UP      = "already-run-this-slot"      # a boot that finds the slot served records a skipped attempt (mode caught-up), so the silence rule sees the boot ran; a failed last_attempt stays as it was, so the job still reads failing; state.json stays as it was
 ROLLED_BACK    = "rolled-back"
 ROLLBACK_FAIL  = "rollback-failed"
 VM_FAILED      = "vm-unreachable"
@@ -66,21 +78,18 @@ def run_command( argv, timeout ):
         - argv is a non-empty list of strings; timeout is in seconds
 
     Ensures:
-        - returns ( exit code, stdout )
-        - returns ( 127, the error text ) when the command cannot start or runs past the timeout
+        - returns ( exit code, stdout, stderr )
+        - returns exit code 127, with the error text on stderr, when the command cannot start or runs past the timeout, as reuse_harness.commands.run_command with split
     """
-    try:
-        done = subprocess.run( argv, capture_output=True, text=True, timeout=timeout )
-    except ( OSError, subprocess.TimeoutExpired ) as error:
-        return 127, f"{type( error ).__name__}: {error}"
-    return done.returncode, done.stdout
+    return commands.run_command( argv, timeout=timeout, split=True )
 
 
 class Vm:
     """
     The cloud test VM, reached only through lupin-vm.sh.
 
-    Every method makes one wrapper call through the runner and returns what it said.
+    Every method makes one wrapper call through the runner and returns what it said. A call that fails is
+    written to a file, and `saved` lists those files.
     """
 
     def __init__( self, root, runner=run_command ):
@@ -89,21 +98,66 @@ class Vm:
 
         Requires:
             - root is the checkout that holds src/scripts/lupin-vm.sh
-            - runner takes ( argv, timeout ) and returns ( exit code, stdout )
+            - runner takes ( argv, timeout ) and returns ( exit code, stdout, stderr )
 
         Ensures:
             - nothing is called until a method is used
+            - sha is None and phase is empty until a run sets them; they label a failure file
         """
-        self.script = str( pathlib.Path( root ) / VM_SCRIPT )
+        self.root   = pathlib.Path( root )
+        self.script = str( self.root / VM_SCRIPT )
         self.runner = runner
+        self.sha    = None
+        self.phase  = ""
+        self.saved  = []
 
-    def call( self, kind, *args ):
-        """Ensures: returns ( exit code, stdout ) of one wrapper call under its kind's timeout."""
-        return self.runner( [ self.script, *args ], TIMEOUTS[ kind ] )
+    def call( self, kind, *args, good=None ):
+        """
+        Make one wrapper call and keep its output when it failed.
+
+        Requires:
+            - good is None, or takes ( exit code, stdout ) and says whether the call succeeded
+
+        Ensures:
+            - returns ( exit code, stdout ) of the call under its kind's timeout
+            - records the call when good says it failed, or with no good when the exit code is not 0
+        """
+        argv           = [ self.script, *args ]
+        code, out, err = self.runner( argv, TIMEOUTS[ kind ] )
+        if not ( code == 0 if good is None else good( code, out ) ): self.record( kind, argv, code, out, err )
+        return code, out
+
+    def record( self, kind, argv, code, out, err ):
+        """
+        Write one failed call to a new file.
+
+        Requires:
+            - kind is a TIMEOUTS key; out and err are the call's two streams
+
+        Ensures:
+            - writes the time, step, sha, exit code, command and both streams to a file under FAILURE_DIR whose name holds the time to the microsecond
+            - opens it for exclusive creation, so an earlier file is never overwritten
+            - replaces, before writing, what secret_redaction.redact_output covers: this host's credential and SECRET_ENV values,
+              values under credential names, and URL passwords
+            - appends the file's path, relative to the root, to saved; a write that fails appends the reason instead and raises nothing, so the rollback goes on
+        """
+        step   = f"{self.phase}{STEP_NAMES.get( kind, kind )}"
+        now    = datetime.datetime.now().astimezone()
+        name   = f"{FAILURE_DIR}/{now:%Y%m%dT%H%M%S%f}-{step}-{( self.sha or 'no-sha' )[ :12 ]}.log"
+        text   = ( f"time: {now.isoformat()}\nstep: {step}\nsha: {self.sha}\nexit code: {code}\ncommand: {shlex.join( argv )}\n"
+                   f"----- stdout -----\n{out}\n----- stderr -----\n{err}\n" )
+        values = secret_redaction.credential_env_values() + [ os.environ[ key ] for key in SECRET_ENV if os.environ.get( key ) ]
+        text   = secret_redaction.redact_output( text, values, SECRET_ENV )
+        try:
+            ( self.root / FAILURE_DIR ).mkdir( parents=True, exist_ok=True )
+            with open( self.root / name, "x", encoding="utf-8" ) as handle: handle.write( text )
+        except OSError as error:
+            name = f"{step} output not saved ({error})"
+        self.saved.append( name )
 
     def power( self ):
         """Ensures: returns the upper-case instance state word, or None when it cannot be read."""
-        code, out = self.call( "status", "vm-status" )
+        code, out = self.call( "status", "vm-status", good=lambda code, out: code == 0 and bool( out.split() ) )
         words = out.split()
         return words[ -1 ].upper() if code == 0 and words else None
 
@@ -128,14 +182,25 @@ class Vm:
         return True
 
     def deployed_sha( self ):
-        """Ensures: returns the sha the VM's last deploy stamped, or None when it could not be read."""
-        code, out = self.call( "sha", "run", f"cat {VM_DEPLOYED}" )
-        words = out.split()
-        return words[ 0 ] if code == 0 and words else None
+        """
+        Read the sha the VM's last deploy stamped.
+
+        Ensures:
+            - returns the first field of the first output line that starts with a 40-digit hex sha
+            - skips the wrapper's own "[lupin-vm] + ..." echo, which comes first on stdout
+            - returns None when the call failed or no line carries a sha
+        """
+        code, out = self.call( "sha", "run", f"cat {VM_DEPLOYED}",
+                               good=lambda code, out: code == 0 and any( SHA_LINE.match( line.strip() ) for line in out.splitlines() ) )
+        if code != 0: return None
+        for line in out.splitlines():
+            found = SHA_LINE.match( line.strip() )
+            if found: return found.group( 1 )
+        return None
 
     def idle( self ):
         """Ensures: returns venue_idle's exit code there: 0 idle, 1 busy, 2 unknown, 127 not reached."""
-        return self.call( "idle", "test-server", "idle" )[ 0 ]
+        return self.call( "idle", "test-server", "idle", good=lambda code, out: code in ( 0, 1 ) )[ 0 ]
 
     def deploy( self, ref ):
         """Ensures: returns True when `deploy <ref>` exited 0."""
@@ -171,7 +236,7 @@ def app_zone( config=None ):
     if config is None:
         from cosa.config.configuration_manager import ConfigurationManager
         config = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS", silent=True, mute_splainer=True )
-    return zoneinfo.ZoneInfo( app_timezone.get_app_timezone( config ) )
+    return app_timezone.get_app_zone( config )
 
 
 def due( trigger, state, now, zone ):
@@ -199,12 +264,12 @@ def row_payload( kind, sha, detail, owner, extra_key=None ):
         - kind is failed, rollback-failed, vm-unreachable or stale; sha is the picked sha; owner is a persona
 
     Ensures:
-        - returns a payload whose correlation key names the kind and the sha (or extra_key), so a repeat of the same fault is one row
+        - returns a payload at ROW_PRIORITY whose correlation key names the kind and the sha (or extra_key), so a repeat of the same fault is one row
     """
     titles = { "failed": "the daily promotion failed and was rolled back", "rollback-failed": "URGENT, the daily promotion failed and its rollback failed too",
                "vm-unreachable": "the daily promotion could not reach the test VM", "stale": f"the test VM has been behind the branch for {STALE_DAYS} days" }
     return { "item_class": "task", "title": f"[LUPIN] Daily test promotion: {titles[ kind ]} ({sha[ :12 ]})", "project": "lupin", "body": detail, "owner_persona": owner,
-             "accountable_manager": owner, "priority": "P2", "created_by": filer_created_by( owner, JOB ),
+             "accountable_manager": owner, "priority": ROW_PRIORITY, "created_by": filer_created_by( owner, JOB ),
              "correlation_key": f"{KEY_PREFIX}{kind}-{extra_key or sha[ :12 ]}" }
 
 
@@ -294,12 +359,18 @@ def promote( root, vm, sha, previous ):
         - returns ( result, stage, detail ) where result is promoted, rolled-back or rollback-failed
         - a failure rolls back to previous and smokes again; with no previous or a previous this checkout does not hold, the rollback fails and says why
         - every temporary branch is deleted
+        - labels the VM's failure files with the sha being deployed, and the rollback's with a rollback- step
     """
+    vm.sha = sha
     failed = with_ref( root, sha, deploy_and_smoke( vm ) )
     if failed is None: return PROMOTED, None, f"the VM now runs {sha[ :12 ]}"
     if previous is None or not holds_commit( root, previous ):
         return ROLLBACK_FAIL, failed, f"{failed} failed on {sha[ :12 ]}; the sha the VM ran before ({previous}) is unknown here, so no rollback was possible"
-    again = with_ref( root, previous, deploy_and_smoke( vm ) )
+    vm.sha, vm.phase = previous, "rollback-"
+    try:
+        again = with_ref( root, previous, deploy_and_smoke( vm ) )
+    finally:
+        vm.sha, vm.phase = sha, ""
     if again is None: return ROLLED_BACK, failed, f"{failed} failed on {sha[ :12 ]}; the VM was rolled back to {previous[ :12 ]} and passed its smoke"
     return ROLLBACK_FAIL, failed, f"{failed} failed on {sha[ :12 ]}; the rollback to {previous[ :12 ]} also failed at {again}"
 
@@ -341,7 +412,8 @@ def decide( root, vm, sha, state ):
         - the VM's power state is restored before returning, in every case that started it
     """
     if state.get( "last_promoted_sha" ) == sha: return UP_TO_DATE, None, f"the VM already runs {sha[ :12 ]} (stored)"
-    found = vm.power()
+    vm.sha = sha
+    found  = vm.power()
     if found is None: return VM_FAILED, "vm-status", "the instance state could not be read"
     try:
         return settle( root, vm, sha, state, found )
@@ -354,11 +426,12 @@ def conclude( parts, now, trigger, result, stage, detail, started, state ):
     Write the run's record and the state, and file the row the result calls for.
 
     Requires:
-        - parts holds root, store, owner and the picked sha
+        - parts holds root, store, owner, the picked sha and saved, the failure files of this run
 
     Ensures:
         - writes the job summary and the state file
         - files at most one row: the failure row, else the stale row; a row that cannot be sent is named in the evidence
+        - names every failure file in the row's body, the evidence and the printed line
         - returns the exit code, 0 unless the result is a failure
     """
     root, store, owner, sha = parts[ "root" ], parts[ "store" ], parts[ "owner" ], parts[ "sha" ]
@@ -368,6 +441,7 @@ def conclude( parts, now, trigger, result, stage, detail, started, state ):
     kind  = { ROLLED_BACK: "failed", ROLLBACK_FAIL: "rollback-failed", VM_FAILED: "vm-unreachable" }.get( result )
     since = None if kind else stale_due( state, now )
     if since is not None: kind = "stale"
+    if parts[ "saved" ]: detail = f"{detail}; output: {', '.join( parts[ 'saved' ] )}"
     note = detail
     if kind is not None:
         sent = filing.send_row( row_payload( kind, sha, detail, owner, since[ :10 ] if since else None ), store )
@@ -410,12 +484,31 @@ def run( root, now, trigger, branch, vm, store, owner, zone, check=False ):
         except OSError:
             print( "test-promotion: another run holds the lock, so this one exits" )
             return 0
-        parts = { "root": root, "store": store, "owner": owner, "sha": sha, "summary": str( folder / "job-summary.json" ), "state_path": state_path }
+        parts = { "root": root, "store": store, "owner": owner, "sha": sha, "summary": str( folder / "job-summary.json" ), "state_path": state_path, "saved": vm.saved }
         if not due( trigger, state, now, zone ):
-            print( f"test-promotion: {CAUGHT_UP}: an attempt is already recorded since the {SLOT_HOUR}:00 slot" )
+            note    = f"an attempt is already recorded since the {SLOT_HOUR}:00 slot"
+            attempt = { "started_at": started, "finished_at": js.iso_now(), "trigger": trigger, "outcome": "skipped", "stage": None, "failure": None, "evidence": note, "mode": "caught-up" }
+            js.write_summary( parts[ "summary" ], JOB, attempt, now=now, keep_failed=True )
+            print( f"test-promotion: {CAUGHT_UP}: {note}" )
             return 0
         result, stage, detail = decide( root, vm, sha, state )
         return conclude( parts, now, trigger, result, stage, detail, started, state )
+
+
+def registry_owner( root ):
+    """
+    Read this job's owner from the job registry.
+
+    Requires:
+        - the registry under root lists test-promotion
+    Ensures:
+        - returns the owner of the registry's test-promotion entry as the store's persona key (the registry's "mr-radio" is "mr radio"), so a failure row and the jobs page name one owner
+    Raises:
+        - ValueError when the registry has no entry for this job, or is invalid
+    """
+    owners = [ j[ "owner" ] for j in jr.load_registry( root )[ "jobs" ] if j[ "job" ] == JOB ]
+    if not owners: raise ValueError( f"the job registry has no {JOB} entry, so the failure rows have no owner" )
+    return canonical_persona_key( owners[ 0 ] )
 
 
 def main( argv=None, environ=None, runner=run_command, store=None, now=None, config=None ):
@@ -433,13 +526,14 @@ def main( argv=None, environ=None, runner=run_command, store=None, now=None, con
     parser  = argparse.ArgumentParser( description="Promote the newest merged build to the cloud test VM, then smoke it." )
     parser.add_argument( "--branch", default=dcd.BRANCH_AUTO )
     parser.add_argument( "--trigger", default="cron", choices=sorted( TRIGGER_NAMES ) )
-    parser.add_argument( "--owner", default="mr radio", help="the persona the failure rows are filed for" )
+    parser.add_argument( "--owner", default=None, help="the persona the failure rows are filed for; default is this job's owner in the job registry" )
     parser.add_argument( "--check", action="store_true", help="print what would happen and change nothing" )
     args    = parser.parse_args( argv )
     root    = environ.get( "LUPIN_ROOT" ) or cu.get_project_root()
     now     = now or datetime.datetime.now().astimezone()
     trigger = TRIGGER_NAMES[ args.trigger ]
-    return run( root, now, trigger, args.branch, Vm( root, runner ), store or ( None if args.check else filing.LiveStore() ), args.owner, app_zone( config ), args.check )
+    owner   = args.owner or ( None if args.check else registry_owner( root ) )      # a check files no row, so it needs no owner
+    return run( root, now, trigger, args.branch, Vm( root, runner ), store or ( None if args.check else filing.LiveStore() ), owner, app_zone( config ), args.check )
 
 
 if __name__ == "__main__":  # pragma: no cover - process entry point

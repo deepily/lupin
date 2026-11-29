@@ -20,6 +20,13 @@ from cosa.agents.bug_fix_expediter.state import (
 from cosa.agents.bug_fix_expediter.config import BugFixExpediterConfig
 from cosa.agents.bug_fix_expediter.orchestrator import BFEOrchestrator
 from cosa.agents.bug_fix_expediter.plan_writer import PlanWriter
+from tests.helpers.fake_database import fake_trust_store
+
+
+@pytest.fixture( autouse=True )
+def trust_store( monkeypatch ):
+    """The orchestrator reads stored trust answers when it is built; answer from memory."""
+    yield from fake_trust_store( monkeypatch )
 
 
 # =============================================================================

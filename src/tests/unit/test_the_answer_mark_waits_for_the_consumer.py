@@ -48,6 +48,22 @@ from fastapi.responses import StreamingResponse
 
 import cosa.rest.routers.notifications as N
 from cosa.rest.routers.notifications import notify_user, submit_notification_response
+import pytest
+from tests.helpers.fake_database import fake_database
+
+
+@pytest.fixture( autouse=True )
+def database( monkeypatch, request ):
+    """Ensures: no test here opens a database, and the writes the code makes are recorded."""
+    for store in fake_database( monkeypatch ):
+        store.fake( "cosa.rest.db.repositories.prediction_log_repository.PredictionLogRepository.log_prediction" )
+        store.fake( "cosa.rest.db.repositories.prediction_log_repository.PredictionLogRepository.always_yes_counts" )
+        store.fake( "cosa.rest.db.repositories.prediction_log_repository.PredictionLogRepository.get_by_notification_id" )
+        store.fake( "cosa.agents.prediction_engine.principles_forecast._has_row", result=True )
+        store.fake( "cosa.rest.db.repositories.arm_forecast_repository.displayed_arm_hook", result=None )
+        store.fake( "cosa.agents.prediction_engine.prediction_engine.PredictionEngine._generate_embedding", result=None )
+        if request.instance is not None: request.instance.database = store
+        yield store
 
 
 UID_STR = "12345678-1234-5678-1234-567812345678"
@@ -150,6 +166,7 @@ class TestTheAnswerMarkWaitsForTheConsumer( unittest.IsolatedAsyncioTestCase ):
                 N.pending_responses.pop( nid, None )
 
         repo.mark_answer_delivered.assert_called_once()
+        self.assertEqual( len( self.database.called( "log_prediction" ) ), 1 )
 
     async def test_a_consumer_that_walks_away_leaves_the_answer_owed( self ):
         # 🔴 THE ARM THAT DECIDES THE LOCATION. Put the stamp in the generator's
@@ -167,6 +184,7 @@ class TestTheAnswerMarkWaitsForTheConsumer( unittest.IsolatedAsyncioTestCase ):
                 N.pending_responses.pop( nid, None )
 
         repo.mark_answer_delivered.assert_not_called()
+        self.assertEqual( len( self.database.called( "log_prediction" ) ), 1 )
 
     # ---- the responder's half ----------------------------------------------
 

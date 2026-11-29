@@ -365,7 +365,7 @@ def test_an_ask_with_no_choice_writes_the_original_payload_shape( world ):
     _ask( world )
     payload = world[ "cards" ].created[ 0 ].payload
     assert set( payload ) == pp.PAYLOAD_KEYS
-    assert pp.card_options( payload ) == ( None, None, None )
+    assert pp.card_options( payload ) == ( None, None, None, None )
 
 
 def test_the_card_text_names_a_status_report_and_the_languages( world ):
@@ -402,7 +402,7 @@ def test_the_exact_body_the_viewer_page_sends_is_accepted_by_the_ask_door( world
     assert answer.status_code == 200, answer.text
     payload = world[ "cards" ].created[ 0 ].payload
     assert payload[ "review" ] == "one_shot" and payload[ "script_type" ] == "status_report" and pp.payload_shape_ok( payload )
-    assert pp.card_options( payload ) == ( "status_report", [ "en", "es-MX" ], "one_shot" )
+    assert pp.card_options( payload ) == ( "status_report", [ "en", "es-MX" ], "one_shot", None )
 
 
 def test_the_card_for_a_one_shot_says_no_script_review_follows_and_for_ask_says_one_does( world ):
@@ -420,3 +420,14 @@ def test_the_card_for_a_one_shot_says_no_script_review_follows_and_for_ask_says_
 def test_an_unknown_review_is_a_422_and_makes_no_card( world ):
     _file( world )
     assert _ask( world, review="maybe" ).status_code == 422 and world[ "cards" ].created == [ ]
+
+
+def test_the_ask_door_writes_the_length_onto_the_card( world ):
+    _file( world )
+    assert _ask( world, length="long" ).status_code == 200
+    assert world[ "cards" ].created[ 0 ].payload[ "length" ] == "long"
+
+
+def test_the_ask_door_refuses_an_unknown_length( world ):
+    _file( world )
+    assert _ask( world, length="huge" ).status_code == 422

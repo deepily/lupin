@@ -63,6 +63,14 @@ _ASSIGNED_SECRET = re.compile(
     re.I | re.X,
 )
 
+# redact_output's two patterns, for command output rather than tracebacks. A name is read as a whole word from its first
+# character only, and the value is matched only after a credential name, so a long unbroken run is read once.
+_NAME_SEPARATOR = re.compile( r"""(?<![\w-])(?P<name>[\w-]+)['"]?[ \t]*[:=][ \t]*""" )
+_OUTPUT_VALUE   = re.compile(
+    r"""(?P<scheme>(?:bearer|basic|token|apikey)[ \t]+)?(?:[bruf]{0,2}(?P<quote>['"])(?P<inner>(?:\\.|(?!(?P=quote))[^\\\n])*)(?P=quote)|(?P<bare>['"]?[^\s'"]+))""",
+    re.I,
+)
+
 
 def credential_env_values( environ=None ):
     """
@@ -125,6 +133,48 @@ def redact_text( text, values=None ):
         return f"{match.group( 'head' )}{match.group( 'quote' )}{REDACTED}{match.group( 'quote' )}"
 
     return _ASSIGNED_SECRET.sub( _mask, text )
+
+
+def redact_output( text, values, names=() ):
+    """
+    Replace credentials in the output of a command.
+
+    Requires:
+        - text is a string; values is a list of secrets to replace wherever they appear
+        - names is a collection of variable names to treat as credentials although their spelling does not say so
+
+    Ensures:
+        - every value in `values` is replaced by REDACTED
+        - after a credential-looking name, or one of `names`, and `=` or `:`, the value is replaced: quoted, unquoted or a header's,
+          with a Bearer, Basic, Token or ApiKey word and a b, r, u or f string prefix kept
+        - the password of a URL's user part is replaced up to the last at-sign before white space, so one that holds a slash or an at-sign goes whole
+        - a secret with no such name around it and not in `values` is left as it is
+        - runs in time proportional to the length of text, apart from the pass over `values`
+
+    Raises:
+        - nothing
+    """
+    for value in values:
+        text = text.replace( value, REDACTED )
+    pieces, done = [], 0
+    for found in _NAME_SEPARATOR.finditer( text ):
+        name = found.group( "name" )
+        if found.start() < done or not ( name in names or _CREDENTIAL_ENV_NAME.search( name ) ): continue
+        value = _OUTPUT_VALUE.match( text, found.end() )
+        if value is None: continue
+        group = "bare" if value.group( "bare" ) is not None else "inner"
+        if value.group( group ) in ( "", REDACTED ): continue
+        pieces += [ text[ done:value.start( group ) ], REDACTED ]
+        done    = value.end( group )
+    chunks = re.split( r"(\s+)", "".join( pieces ) + text[ done: ] )
+    for i, chunk in enumerate( chunks ):
+        parts = chunk.split( "://" )
+        for j in range( 1, len( parts ) ):
+            colon, at = parts[ j ].find( ":" ), parts[ j ].rfind( "@" )
+            user      = parts[ j ][ :colon ]
+            if 0 <= colon < at and "/" not in user and "@" not in user: parts[ j ] = f"{user}:{REDACTED}{parts[ j ][ at: ]}"
+        chunks[ i ] = "://".join( parts )
+    return "".join( chunks )
 
 
 def _redact_lines( holder, values ):

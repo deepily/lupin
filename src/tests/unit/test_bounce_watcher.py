@@ -76,6 +76,12 @@ class TestBounceWatcher( unittest.TestCase ):
         env[ "LUPIN_ROOT" ]                 = self.root
         env[ "BOUNCE_WATCHER_POLL_SECS" ]   = str( POLL_SECS )
         env[ "BOUNCE_WATCHER_SWITCH_SECS" ] = "1"
+        # Stub the job entry script: it records its arguments. Detach "none" keeps systemd out of the test.
+        runner = os.path.join( scripts, "cron-job.sh" )
+        self.jobs_marker = os.path.join( self.root, "jobs-ran" )
+        with open( runner, "w" ) as f: f.write( f'#!/usr/bin/env bash\necho "$@" >> {self.jobs_marker}\necho output-of "$1"\n' )
+        os.chmod( runner, 0o755 )
+        env[ "BOUNCE_WATCHER_DETACH" ] = "none"
         self.log_handle = open( self.log_file, "w" )
         self.proc = subprocess.Popen(
             [ "bash", WATCHER ], env=env,
@@ -137,6 +143,49 @@ class TestBounceWatcher( unittest.TestCase ):
         # Exactly once — a single trigger must not re-run the bounce.
         time.sleep( POLL_SECS * 2 )
         self.assertEqual( self._run_count(), 1, "bounce ran more than once for one trigger" )
+
+    def _request( self, name ):
+        with open( os.path.join( self.bounce_dir, name ), "w" ) as f: f.write( "2026-11-29T12:00:00" )
+
+    def _jobs_ran( self ):
+        if not os.path.exists( self.jobs_marker ): return []
+        with open( self.jobs_marker ) as f: return f.read().splitlines()
+
+    def test_a_run_now_request_is_claimed_and_starts_that_job_once_as_a_hand_run( self ):
+        self.assertTrue( _wait_for( lambda: os.path.exists( self.heartbeat ) ) )
+        self._request( "run-now.test-promotion.request" )
+        self.assertTrue( _wait_for( lambda: self._jobs_ran() == [ "test-promotion hand" ] ), self._log() )
+        time.sleep( POLL_SECS * 2 )
+        self.assertEqual( self._jobs_ran(), [ "test-promotion hand" ], "one request ran the job more than once" )
+        self.assertFalse( os.path.exists( os.path.join( self.bounce_dir, "run-now.test-promotion.request" ) ) )
+        output = os.path.join( self.root, "io", "jobs", "run-now.log" )
+        self.assertTrue( _wait_for( lambda: os.path.exists( output ) and "output-of test-promotion" in open( output ).read() ) )
+        self.assertEqual( self._run_count(), 0, "a run-now request bounced the server" )
+
+    def test_a_request_whose_name_is_not_a_plain_job_name_is_deleted_and_runs_nothing( self ):
+        self.assertTrue( _wait_for( lambda: os.path.exists( self.heartbeat ) ) )
+        bad = "run-now.a b;reboot.request"
+        self._request( bad )
+        self.assertTrue( _wait_for( lambda: "bad job name" in self._log() ), self._log() )
+        self.assertFalse( os.path.exists( os.path.join( self.bounce_dir, bad ) ) )
+        self.assertEqual( self._jobs_ran(), [] )
+
+    def test_a_request_older_than_the_limit_is_deleted_and_runs_nothing( self ):
+        self.assertTrue( _wait_for( lambda: os.path.exists( self.heartbeat ) ) )
+        staged = os.path.join( self.bounce_dir, "staged" )
+        with open( staged, "w" ) as f: f.write( "old" )
+        os.utime( staged, ( time.time() - 301, time.time() - 301 ) )
+        os.replace( staged, os.path.join( self.bounce_dir, "run-now.test-promotion.request" ) )
+        self.assertTrue( _wait_for( lambda: "discarded a stale run-now request" in self._log() ), self._log() )
+        self.assertEqual( self._jobs_ran(), [] )
+
+    def test_a_request_seen_while_the_switch_is_off_is_discarded( self ):
+        self.assertTrue( _wait_for( lambda: os.path.exists( self.heartbeat ) ) )
+        self._set_switch( "false" )
+        self.assertTrue( _wait_for( lambda: "is false" in self._log(), timeout=6.0 ), self._log() )
+        self._request( "run-now.test-promotion.request" )
+        self.assertTrue( _wait_for( lambda: "discarded a run-now request" in self._log() ), self._log() )
+        self.assertEqual( self._jobs_ran(), [] )
 
     def _assert_idle_while( self, value ):
         """With the switch at value: no heartbeat, a dropped trigger is discarded and no bounce runs."""
@@ -202,6 +251,39 @@ def _read_int( path ):
     except ( FileNotFoundError, ValueError ):
         return -1
 
+
+
+class TestBounceWatcherStartsAJobThroughSystemd( unittest.TestCase ):
+
+    def test_the_job_is_started_as_its_own_transient_unit( self ):
+        """A fake systemd-run on the search path records the request; nothing real is started."""
+        root = tempfile.mkdtemp( prefix="watcher-test-systemd-" )
+        try:
+            scripts, bin_dir, bounce_dir = ( os.path.join( root, *parts ) for parts in ( ( "src", "scripts" ), ( "bin", ), ( "io", "bounce" ) ) )
+            for folder in ( scripts, bin_dir, bounce_dir, os.path.join( root, "src", "conf" ) ): os.makedirs( folder )
+            for package in ( "lupin_mcp", "cosa" ): os.symlink( os.path.join( REPO_ROOT, "src", package ), os.path.join( root, "src", package ) )
+            with open( os.path.join( root, "src", "conf", CONFIG_NAME ), "w" ) as f: f.write( f"[Lupin: Development]\n{SWITCH_KEY} = true\n" )
+            asked = os.path.join( root, "asked" )
+            fake  = os.path.join( bin_dir, "systemd-run" )
+            with open( fake, "w" ) as f: f.write( f'#!/usr/bin/env bash\nprintf "%s\\n" "$@" > {asked}\n' )
+            os.chmod( fake, 0o755 )
+            env = dict( os.environ, LUPIN_ROOT=root, BOUNCE_WATCHER_POLL_SECS="1", BOUNCE_WATCHER_SWITCH_SECS="1", PATH=bin_dir + os.pathsep + os.environ[ "PATH" ] )
+            env.pop( "BOUNCE_WATCHER_DETACH", None )
+            env.pop( "BOUNCE_WATCHER_RUNNER", None )
+            with open( os.path.join( bounce_dir, "run-now.test-promotion.request" ), "w" ) as f: f.write( "now" )
+            proc = subprocess.Popen( [ "bash", WATCHER ], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL )
+            try:
+                self.assertTrue( _wait_for( lambda: os.path.exists( asked ) and "hand" in open( asked ).read().split() ) )
+            finally:
+                proc.terminate()
+                proc.wait( timeout=5 )
+            with open( asked ) as f: words = f.read().splitlines()
+            self.assertEqual( words[ -3: ], [ os.path.join( scripts, "cron-job.sh" ), "test-promotion", "hand" ] )
+            self.assertIn( "--user", words )
+            self.assertIn( "--collect", words )
+            self.assertTrue( any( w.startswith( "--unit=lupin-run-now-test-promotion-" ) for w in words ), words )
+        finally:
+            shutil.rmtree( root, ignore_errors=True )
 
 if __name__ == "__main__":
     unittest.main()

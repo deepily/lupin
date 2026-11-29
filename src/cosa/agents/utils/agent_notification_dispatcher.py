@@ -22,7 +22,7 @@ import asyncio
 import json
 import logging
 from contextvars import ContextVar
-from typing import Optional
+from typing import NamedTuple, Optional
 
 from lupin_cli.notifications.notification_models import (
     NotificationRequest,
@@ -34,8 +34,9 @@ from lupin_cli.notifications.notification_models import (
 )
 from lupin_cli.notifications.notify_user_sync import notify_user_sync as _notify_user_sync
 from lupin_cli.notifications.notify_user_async import notify_user_async as _notify_user_async
-from cosa.utils.notification_utils import format_questions_for_tts, convert_questions_for_api
+from cosa.utils.notification_utils import format_questions_for_tts, convert_questions_for_api, extract_qualifier_comment
 from cosa.agents.utils.sender_id import build_sender_id
+from cosa.rest.task_promotion_gate import answer_posted_by_the_operator
 
 logger = logging.getLogger( __name__ )
 
@@ -135,6 +136,114 @@ def reset_dispatch_context( tokens: dict ) -> None:
         ctx_session_name.reset( tokens[ "session_name" ] )
     if "session_id" in tokens:
         ctx_session_id.reset( tokens[ "session_id" ] )
+
+
+def answer_source_of( response ):
+    """
+    Say who gave the answer a response carries.
+
+    The operator test is the promotion gate's own, `answer_posted_by_the_operator`.
+    So a stored answer counts as a person's only when the gate would count it as the operator's.
+    The result is "default", "human", "not_operator" or "unattributed".
+
+    Requires:
+        - response has default_used and answered_by, as a NotificationResponse does
+
+    Ensures:
+        - "default" when the server applied the question's default, whatever else the response carries
+        - "human" iff the promotion gate's predicate accepts the response's stamp
+        - "not_operator" when a stamp is present and the gate's predicate refuses it, such as an API-key answer
+        - "unattributed" when there is no stamp
+    """
+    if response.default_used: return "default"
+    if not response.answered_by: return "unattributed"
+    return "human" if answer_posted_by_the_operator( response.answered_by ) else "not_operator"
+
+
+class ConfirmationAnswer( NamedTuple ):
+    """
+    One answer to a yes/no card, kept whole.
+
+    The stance is "yes", "no" or "neither". It is None when the text is not one of those shapes.
+    The comment is the qualifier typed with the answer, or None.
+    The raw text is the response value exactly as the card returned it.
+    The source says who gave it.
+    It is "human" when the server stamped a person who posted the answer.
+    It is "default" when the server applied the question's default, as it does for an offline user.
+    It is "not_operator" when a stamp is present but the promotion gate would not count it as the operator's, such as an API-key answer.
+    It is "unattributed" when nobody was stamped, as with a test double or a server that predates the stamp.
+    The answered_by dict is the server's stamp, or None.
+    """
+
+    stance      : Optional[ str ]
+    comment     : Optional[ str ]
+    raw         : str
+    source      : str = "unattributed"
+    answered_by : Optional[ dict ] = None
+
+    @property
+    def approved( self ):
+        """Say whether the raw text starts with "yes", the bool ask_confirmation has always returned."""
+        return self.raw.lower().strip().startswith( "yes" )
+
+
+def answer_source_is_human( source ):
+    """
+    Say whether an answer's source counts as a person's answer.
+
+    Requires:
+        - source is the string a ConfirmationAnswer carries, or the answer_source a decision row stores
+
+    Ensures:
+        - returns True exactly when the source is "human"
+        - the rule itself lives in answer_source_of, which decides the label once, at the moment of the answer
+        - this function only reads that label back, for the live scoring, the stored row and the restart rebuild
+    """
+    return source == "human"
+
+
+# Row 663f08d4: ask_confirmation returns a bool, so the id of the notification that carried the
+# question travels beside it. A ContextVar is per task, so concurrent jobs sharing one dispatcher
+# never read each other's id.
+_last_ask_notification_id = ContextVar( "last_ask_notification_id", default=None )
+
+
+def take_last_ask_notification_id():
+    """
+    Return and forget the id of the notification that carried the latest confirmation.
+
+    Requires:
+        - called from the task that awaited ask_confirmation
+
+    Ensures:
+        - returns the notifications row id string, or None when no ask has answered in this task
+        - a second call returns None
+    """
+    notification_id = _last_ask_notification_id.get()
+    _last_ask_notification_id.set( None )
+    return notification_id
+
+
+# Row 1b3202de (F9): get_feedback returns a string and present_choices a dict, so who gave the answer
+# travels beside them the same way, per task.
+_last_ask_answer_source = ContextVar( "last_ask_answer_source", default=None )
+
+
+def take_last_ask_answer_source():
+    """
+    Return and forget who gave the latest open-ended or multiple-choice answer.
+
+    Requires:
+        - called from the task that awaited get_feedback or present_choices
+
+    Ensures:
+        - returns "human", "default", "not_operator" or "unattributed", as answer_source_of decided it for that answer
+        - returns None when no such ask has answered in this task, or when the ask raised: a timeout, an empty selection or an unreachable gate leaves no label
+        - a second call returns None
+    """
+    source = _last_ask_answer_source.get()
+    _last_ask_answer_source.set( None )
+    return source
 
 
 def _prepend_operator_routing( abstract: Optional[ str ], original_target: str ) -> str:
@@ -370,6 +479,15 @@ class AgentNotificationDispatcher:
         """
         Ask a yes/no question and return boolean result.
 
+        A thin wrapper over ask_confirmation_answer, so the stance and comment are available to callers that want them.
+
+        Requires:
+            - the arguments of ask_confirmation_answer
+
+        Ensures:
+            - returns the answer's approved value: True exactly when the raw answer, lowercased and stripped, starts with "yes"
+            - raises whatever ask_confirmation_answer raises
+
         Args:
             question: The yes/no question to ask
             default: Default answer if timeout ("yes" or "no")
@@ -381,6 +499,36 @@ class AgentNotificationDispatcher:
 
         Returns:
             bool: True if user said yes, False otherwise
+        """
+        answer = await self.ask_confirmation_answer(
+            question, default=default, timeout=timeout, abstract=abstract, job_id=job_id, role=role, priority=priority
+        )
+        return answer.approved
+
+    async def ask_confirmation_answer(
+        self,
+        question: str,
+        default: str = "no",
+        timeout: int = 60,
+        abstract: Optional[ str ] = None,
+        job_id: Optional[ str ] = None,
+        role: str = None,
+        priority: str = None
+    ) -> ConfirmationAnswer:
+        """
+        Ask a yes/no question and return the whole answer: stance, comment and raw text.
+
+        Args:
+            question: The yes/no question to ask
+            default: Default answer if timeout ("yes" or "no")
+            timeout: Seconds to wait for response
+            abstract: Optional supplementary context
+            job_id: Optional job ID for routing
+            role: Optional agent role (for role-aware dispatchers)
+            priority: "low"/"medium"/"high"/"urgent" (default: "high" for blocking calls)
+
+        Returns:
+            ConfirmationAnswer: stance and comment parsed by extract_qualifier_comment, the raw text, and who gave it (source, answered_by)
 
         Raises:
             VoiceGateTimeoutError: when the question was asked and no answer was received
@@ -403,10 +551,14 @@ class AgentNotificationDispatcher:
                 job_id            = job_id,
             )
 
+            _last_ask_notification_id.set( None )
             response: NotificationResponse = await asyncio.to_thread( _notify_user_sync, request )
+            _last_ask_notification_id.set( response.notification_id )
 
             if response.exit_code == 0 and response.response_value:
-                return response.response_value.lower().strip().startswith( "yes" )
+                stance, comment = extract_qualifier_comment( response.response_value )
+                source          = answer_source_of( response )
+                return ConfirmationAnswer( stance=stance, comment=comment, raw=response.response_value, source=source, answered_by=response.answered_by )
 
             # exit_code == 2 is the MCP server's explicit "user-unavailable timeout"
             # signal. Raise VoiceGateTimeoutError so checkpoint-resume can trigger
@@ -499,9 +651,11 @@ class AgentNotificationDispatcher:
                 job_id            = job_id,
             )
 
+            _last_ask_answer_source.set( None )
             response: NotificationResponse = await asyncio.to_thread( _notify_user_sync, request )
 
             if response.exit_code == 0:
+                _last_ask_answer_source.set( answer_source_of( response ) )
                 return response.response_value
 
             # exit_code == 2 is the MCP server's explicit "user-unavailable
@@ -554,7 +708,8 @@ class AgentNotificationDispatcher:
         job_id: Optional[ str ] = None,
         role: str = None,
         priority: str = None,
-        response_default: Optional[ str ] = None
+        response_default: Optional[ str ] = None,
+        response_options_extra: Optional[ dict ] = None
     ) -> dict:
         """
         Present multiple-choice questions and get user's selection.
@@ -572,6 +727,8 @@ class AgentNotificationDispatcher:
                               (empty JSON) for the clean-stall path — dispatcher
                               interprets empty answers as timeout via Bug 7
                               normalization → VoiceGateTimeoutError.
+            response_options_extra: Optional keys merged into the ask's response_options beside
+                              "questions" (the review card sets "review_card" here). None adds nothing.
 
         Returns:
             dict: {"answers": {...}} with selections keyed by header
@@ -590,7 +747,7 @@ class AgentNotificationDispatcher:
                 priority          = NotificationPriority( priority or self.default_priority or "high" ),
                 timeout_seconds   = timeout,
                 response_default  = response_default,
-                response_options  = convert_questions_for_api( questions ),
+                response_options  = { **convert_questions_for_api( questions ), **( response_options_extra or {} ) },
                 sender_id         = self._resolve_sender_id( role ),
                 target_user       = effective_target,
                 abstract          = abstract,
@@ -598,12 +755,14 @@ class AgentNotificationDispatcher:
                 job_id            = job_id,
             )
 
+            _last_ask_answer_source.set( None )
             response: NotificationResponse = await asyncio.to_thread( _notify_user_sync, request )
 
             if response.exit_code == 0 and response.response_value:
                 try:
                     parsed = json.loads( response.response_value )
                 except json.JSONDecodeError:
+                    _last_ask_answer_source.set( answer_source_of( response ) )
                     return { "answers": { "response": response.response_value } }
 
                 # Defensive normalization (Session 2026-04-15): treat an empty
@@ -624,6 +783,7 @@ class AgentNotificationDispatcher:
                         ),
                         delivered = True,   # exit_code 0 came back → the ask reached a human, who did not answer (row 38a0b373)
                     )
+                _last_ask_answer_source.set( answer_source_of( response ) )
                 return parsed
 
             # exit_code == 2 is the MCP server's explicit timeout signal.
@@ -775,7 +935,7 @@ def make_interface_functions( namespace, notify_extras=(), ask_extras=(), feedba
 
 def make_role_interface_functions( namespace ):
     """
-    Build the four async wrappers of a role-aware agent's cosa_interface module.
+    Build the five async wrappers of a role-aware agent's cosa_interface module.
 
     The SWE team sends each notification under a role of its own, so its module has no SENDER_ID and takes role as its second parameter.
     Each wrapper copies the module's session id and target user onto the module's dispatcher, then awaits one dispatcher method with the role.
@@ -785,7 +945,8 @@ def make_role_interface_functions( namespace ):
         - namespace is the calling module's globals(), holding _dispatcher, SESSION_ID, SESSION_NAME and TARGET_USER
 
     Ensures:
-        - Returns ( notify_progress, ask_confirmation, request_decision, get_feedback ), all coroutine functions
+        - Returns ( notify_progress, ask_confirmation, request_decision, get_feedback, ask_confirmation_answer ), all coroutine functions
+        - ask_confirmation_answer takes the arguments of ask_confirmation and returns the dispatcher's ConfirmationAnswer
         - Each takes its text first and role second, so a positional call such as ask_confirmation( question, role, default, timeout, abstract ) keeps working
         - Only notify_progress copies SESSION_NAME onto the dispatcher
         - request_decision awaits the dispatcher's present_choices
@@ -831,6 +992,21 @@ def make_role_interface_functions( namespace ):
             abstract=abstract, role=role
         )
 
+    async def ask_confirmation_answer(
+        question: str,
+        role: str = "lead",
+        default: str = "no",
+        timeout: int = 120,
+        abstract: Optional[ str ] = None,
+    ) -> ConfirmationAnswer:
+        """Ask a yes/no question from one agent role and return the whole answer."""
+        dispatcher = namespace[ "_dispatcher" ]
+        push_identity( dispatcher )
+        return await dispatcher.ask_confirmation_answer(
+            question, default=default, timeout=timeout,
+            abstract=abstract, role=role
+        )
+
     async def request_decision(
         question: str,
         options: list,
@@ -855,7 +1031,7 @@ def make_role_interface_functions( namespace ):
         push_identity( dispatcher )
         return await dispatcher.get_feedback( prompt, timeout=timeout, role=role )
 
-    wrappers = ( notify_progress, ask_confirmation, request_decision, get_feedback )
+    wrappers = ( notify_progress, ask_confirmation, request_decision, get_feedback, ask_confirmation_answer )
     for wrapper in wrappers:
         wrapper.__module__ = namespace[ "__name__" ]
     return wrappers

@@ -118,6 +118,7 @@ JOB_ARG_CONTRACTS = {
             "audience_context" : "audience_context",
             "script_type"      : "script_type",
             "review"           : "review",
+            "length"           : "length",
         },
         "fallback_questions" : {
             "research"         : "Which research document should I use for the podcast? Describe it or say the filename.",
@@ -166,6 +167,7 @@ JOB_ARG_CONTRACTS = {
             "audience"         : "audience",
             "audience_context" : "audience_context",
             "script_type"      : "script_type",
+            "length"           : "length",
             # SEED CONTEXT FOR THE RESEARCH LEG, row 5726e3c5. This command researches a
             # query and THEN builds the artefact, so `source_document` means here exactly
             # what it means on deep research -- the research leg reads it first.
@@ -506,6 +508,26 @@ JOB_ARG_CONTRACTS = {
             "description"         : "description",
             "voice_command"       : "voice_command",
             "force_failure_mode"  : "force_failure_mode",
+        },
+        "fallback_questions" : {},
+        "fallback_defaults"  : {},
+    },
+
+    # Server-enqueued, not an agent a person asks for (principle learner, phase 1 step 5). The
+    # extractor runs after an attributed human answer and the server enqueues it. This command
+    # exists so the :8000 test run can submit the model-door probe through /api/v2/submit
+    # (`probe` true), and so one answered notification can be extracted by hand. Not speakable,
+    # not user-initiable, not in the router prompt or corpus (see INITIAL_DETECTION_EXEMPTIONS).
+    "agent router go to principle extractor" : {
+        "job_prefix"         : "pe",
+        "cli_module"         : None,
+        "job_class_path"     : "cosa.agents.principle_learner.extractor_job.PrincipleExtractorJob",
+        "display_name"       : "Principle Extractor",
+        "required_user_args" : [],
+        "system_provided"    : [ "user_id", "user_email", "session_id" ],
+        "arg_mapping"        : {
+            "notification_id" : "notification_id",
+            "probe"           : "probe",
         },
         "fallback_questions" : {},
         "fallback_defaults"  : {},

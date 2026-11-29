@@ -13,6 +13,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.helpers.fake_database import fake_database
+
 # Row 7c84b8b8: these smoke tests run the real v010 agents, so they reach the model server
 # at 192.168.1.21:3001 AND the public internet (16 outbound connections in the 2026-08-17
 # census). That is what they are FOR — they are not a defect and there is nothing here to
@@ -38,6 +40,14 @@ except ImportError:
         @staticmethod
         def format_duration(seconds):
             return f"{seconds:.2f}s"
+
+
+@pytest.fixture( autouse=True )
+def database( monkeypatch ):
+    """Give the receptionist an empty memory under pytest, so building it opens no database."""
+    for store in fake_database( monkeypatch ):
+        store.fake( "cosa.memory.input_and_output_table.InputAndOutputTable.get_all_qnr", result=[] )
+        yield store
 
 
 def test_v010_agent_modules():

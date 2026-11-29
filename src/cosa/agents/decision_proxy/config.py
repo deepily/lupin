@@ -11,6 +11,7 @@ Dependency Rule:
 """
 
 from cosa.config.app_timezone import get_decision_proxy_timezone
+from cosa.config.switch_reader import read_switch
 from cosa.agents.decision_proxy.errors import InvalidTrustModelError
 from cosa.agents.utils.proxy_agents.base_config import (   # noqa: F401
     DEFAULT_SERVER_HOST,
@@ -45,6 +46,98 @@ SUBSCRIBED_EVENTS = [
 
 TRUST_MODE_CHOICES = [ "shadow", "suggest", "active" ]
 DEFAULT_TRUST_MODE = "shadow"
+
+
+def _configuration_manager( env_var_name ):
+    """
+    Build the configuration manager the INI switch readers below hand to read_switch.
+
+    Requires:
+        - env_var_name is the name of the environment variable that holds the config arguments
+
+    Ensures:
+        - returns a new ConfigurationManager for that variable
+        - imports ConfigurationManager only when called, so a test that patches it is honoured
+    """
+    from cosa.config.configuration_manager import ConfigurationManager
+    return ConfigurationManager( env_var_name=env_var_name )
+
+
+SHADOW_FORECAST_RECORDING_KEY     = "decision proxy shadow forecast recording enabled"
+DEFAULT_SHADOW_FORECAST_RECORDING = False
+
+
+def shadow_forecast_recording_enabled():
+    """
+    Say whether a shadow row stores the proxy's forecast in its decision value.
+
+    Requires:
+        - LUPIN_CONFIG_MGR_CLI_ARGS names the config file the way every other reader does
+
+    Ensures:
+        - returns the INI switch's value as a bool, False when the key is absent
+        - returns False and prints one line when the config cannot be read, so the caller's row is still written
+    """
+    return read_switch( _configuration_manager, SHADOW_FORECAST_RECORDING_KEY, str( DEFAULT_SHADOW_FORECAST_RECORDING ),
+                        lambda e: f"[DECISION-PROXY] shadow forecast switch unreadable, recording no forecast: {e.__class__.__name__}: {e}" )
+
+
+NEITHER_IS_NO_RULING_KEY     = "decision proxy neither means reframe enabled"
+DEFAULT_NEITHER_IS_NO_RULING = False
+
+
+def neither_is_no_ruling_enabled():
+    """
+    Say whether the trust gate reads a neither answer as no ruling instead of a no.
+
+    Requires:
+        - LUPIN_CONFIG_MGR_CLI_ARGS names the config file the way every other reader does
+
+    Ensures:
+        - returns the INI switch's value as a bool, False when the key is absent
+        - returns False and prints one line when the config cannot be read, so today's scoring holds
+    """
+    return read_switch( _configuration_manager, NEITHER_IS_NO_RULING_KEY, str( DEFAULT_NEITHER_IS_NO_RULING ),
+                        lambda e: f"[DECISION-PROXY] neither-is-no-ruling switch unreadable, scoring a neither as a no: {e.__class__.__name__}: {e}" )
+
+
+EARNED_TRUST_KEY     = "decision proxy earned trust enabled"
+DEFAULT_EARNED_TRUST = False
+
+
+def earned_trust_enabled():
+    """
+    Say whether the bug fix expediter and the standalone proxy act on stored, earned trust.
+
+    Requires:
+        - LUPIN_CONFIG_MGR_CLI_ARGS names the config file the way every other reader does
+
+    Ensures:
+        - returns the INI switch's value as a bool, False when the key is absent
+        - returns False and prints one line when the config cannot be read, so both stay at trust level 1
+    """
+    return read_switch( _configuration_manager, EARNED_TRUST_KEY, str( DEFAULT_EARNED_TRUST ),
+                        lambda e: f"[DECISION-PROXY] earned-trust switch unreadable, staying at trust level 1: {e.__class__.__name__}: {e}" )
+
+
+NEITHER_FORECAST_SHADOW_KEY     = "decision proxy neither forecast shadow enabled"
+DEFAULT_NEITHER_FORECAST_SHADOW = False
+
+
+def neither_forecast_shadow_enabled():
+    """
+    Say whether a decision row records the three-way forecast and its would-be agreement.
+
+    Requires:
+        - LUPIN_CONFIG_MGR_CLI_ARGS names the config file the way every other reader does
+
+    Ensures:
+        - returns the INI switch's value as a bool, False when the key is absent
+        - returns False and prints one line when the config cannot be read, so no shadow field is written
+        - the switch is shadow only: it never changes a trust counter
+    """
+    return read_switch( _configuration_manager, NEITHER_FORECAST_SHADOW_KEY, str( DEFAULT_NEITHER_FORECAST_SHADOW ),
+                        lambda e: f"[DECISION-PROXY] neither-forecast shadow switch unreadable, recording no three-way forecast: {e.__class__.__name__}: {e}" )
 
 
 # ============================================================================

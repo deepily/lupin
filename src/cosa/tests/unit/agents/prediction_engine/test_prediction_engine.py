@@ -144,8 +144,12 @@ def test_init_defaults_without_config():
     PredictionEngine.reset()
 
 
-def test_init_with_config_mgr_reads_keys():
-    """A config_mgr drives every key via .get(...) and ORs debug."""
+@pytest.mark.parametrize( "scoring, whole_card", [ ( True, False ), ( False, True ) ] )
+def test_init_with_config_mgr_reads_keys( scoring, whole_card ):
+    """A config_mgr drives every key via .get(...) and ORs debug.
+
+    The two complete-action switches take opposite values, so reading one key for the other fails.
+    """
     class FakeConfig:
         def get( self, key, default=None, return_type=None ):
             table = {
@@ -155,6 +159,26 @@ def test_init_with_config_mgr_reads_keys():
                 "prediction engine cbr similarity threshold"      : 0.8,
                 "prediction engine confidence threshold"          : 0.65,
                 "prediction engine yes no no margin"              : 2.5,
+                "prediction engine retrieval metric"              : "cosine",
+                "prediction engine calibration enabled"           : True,
+            "prediction engine failure visibility enabled"    : True,
+            "prediction engine three way enabled"             : True,
+            "prediction engine recency half life days"        : 21.0,
+                "prediction engine per field multiple choice enabled" : True,
+            "prediction engine lookup neither forecast enabled" : True,
+            "prediction engine complete action scoring enabled" : scoring,
+            "prediction engine complete action whole card batch enabled" : whole_card,
+            "prediction engine timeout defaults excluded enabled" : True,
+                "prediction engine candidate retry dedupe enabled"    : True,
+                "prediction engine candidate template cap enabled"    : True,
+                "prediction engine candidate template cap"            : 4,
+                "prediction engine category as ranking"               : True,
+                "prediction engine category rank boost"               : 0.1,
+                "prediction engine lexical candidates enabled"        : True,
+                "prediction engine lexical candidates mode"           : "lexical",
+                "prediction engine whole word classifier enabled"     : True,
+                "prediction engine hint vote judged from ledger enabled" : True,
+                "prediction engine missing case repair enabled"          : True,
                 "prediction engine lancedb table"                 : "tbl_x",
                 "prediction engine embedding fallback port"       : 1234,
                 "prediction engine open ended cbr top k"          : 7,
@@ -175,6 +199,7 @@ def test_init_with_config_mgr_reads_keys():
     assert eng.cbr_top_k == 9
     assert eng.similarity_threshold == 0.8
     assert eng.lancedb_table == "tbl_x"
+    assert eng.timeout_defaults_excluded_enabled is True
     assert eng._server_port == 1234
     assert eng.open_ended_cbr_threshold == 0.9
     assert eng.open_ended_match_threshold == 0.66
@@ -184,6 +209,18 @@ def test_init_with_config_mgr_reads_keys():
     assert eng.hint_voting_enabled is True
     assert eng.hint_vote_min_confidence_threshold == 0.5
     assert eng.yes_no_no_margin == 2.5
+    assert ( eng.candidate_retry_dedupe_enabled, eng.candidate_template_cap_enabled, eng.candidate_template_cap ) == ( True, True, 4 )
+    assert ( eng.category_as_ranking, eng.category_rank_boost ) == ( True, 0.1 )
+    assert ( eng.lexical_candidates_enabled, eng.lexical_candidates_mode ) == ( True, "lexical" )
+    assert eng.classifier.whole_word is True
+    assert ( eng.hint_vote_judged_from_ledger_enabled, eng.missing_case_repair_enabled ) == ( True, True )
+    assert eng.retrieval_metric == "cosine"
+    assert eng.failure_visibility_enabled is True
+    assert eng.three_way_enabled is True
+    assert eng.recency_half_life_days == 21.0
+    assert eng.calibration_enabled is True
+    assert eng.lookup_neither_forecast_enabled is True
+    assert ( eng.complete_action_scoring_enabled, eng.complete_action_whole_card_batch_enabled ) == ( scoring, whole_card )
     # debug = config(False) OR debug(True) = True
     assert eng.debug is True
     PredictionEngine.reset()
@@ -274,9 +311,9 @@ def test_predict_unknown_type_is_cold_start( wired_engine, monkeypatch ):
 def test_predict_dispatches_to_each_type( wired_engine, monkeypatch ):
     """Each known response_type routes to its handler (handlers stubbed to identify)."""
     monkeypatch.setattr( wired_engine, "_generate_embedding", lambda text: [ 0.1 ] )
-    monkeypatch.setattr( wired_engine, "_predict_yes_no", lambda *a: "YN" )
+    monkeypatch.setattr( wired_engine, "_predict_yes_no", lambda *a, **k: "YN" )
     monkeypatch.setattr( wired_engine, "_predict_multiple_choice", lambda *a, **k: "MC" )
-    monkeypatch.setattr( wired_engine, "_predict_open_ended", lambda *a: "OE" )
+    monkeypatch.setattr( wired_engine, "_predict_open_ended", lambda *a, **k: "OE" )
     # The batch handler's result gets a batch_question_key stamped onto its metadata,
     # so it must be a PredictionResult (not a bare sentinel string).
     oeb_result = PredictionResult(
@@ -285,17 +322,40 @@ def test_predict_dispatches_to_each_type( wired_engine, monkeypatch ):
         strategy      = cfg.STRATEGY_COLD_START,
         metadata      = {},
     )
-    monkeypatch.setattr( wired_engine, "_predict_open_ended_batch", lambda *a: oeb_result )
-    assert wired_engine.predict( { "message": "m", "response_type": "yes_no" } ) == "YN"
-    assert wired_engine.predict( { "message": "m", "response_type": "multiple_choice" } ) == "MC"
-    assert wired_engine.predict( { "message": "m", "response_type": "open_ended" } ) == "OE"
-    assert wired_engine.predict( { "message": "m", "response_type": "open_ended_batch" } ) is oeb_result
+    monkeypatch.setattr( wired_engine, "_predict_open_ended_batch", lambda *a, **k: oeb_result )
+    assert wired_engine._predict_core( { "message": "m", "response_type": "yes_no" } ) == "YN"
+    assert wired_engine._predict_core( { "message": "m", "response_type": "multiple_choice" } ) == "MC"
+    assert wired_engine._predict_core( { "message": "m", "response_type": "open_ended" } ) == "OE"
+    assert wired_engine._predict_core( { "message": "m", "response_type": "open_ended_batch" } ) is oeb_result
     assert "batch_question_key" in oeb_result.metadata
+
+
+def _cold_result():
+    """A minimal result for a stubbed handler, since predict() stamps metadata onto it."""
+    return PredictionResult( response_type=cfg.RESPONSE_TYPE_YES_NO, category="c", strategy=cfg.STRATEGY_COLD_START, metadata={} )
+
+
+def test_predict_uses_the_given_query_vector_and_never_embeds( wired_engine, monkeypatch ):
+    """A replay passes the stored vector, so the engine hands it on and embeds nothing."""
+    seen = []
+    monkeypatch.setattr( wired_engine, "_generate_embedding", lambda text: pytest.fail( "embedded although a vector was given" ) )
+    monkeypatch.setattr( wired_engine, "_predict_yes_no", lambda message, category, embedding, **k: seen.append( embedding ) or _cold_result() )
+    wired_engine.predict( { "message": "m", "response_type": "yes_no" }, query_vector=[ 0.9, 0.1 ] )
+    assert seen == [ [ 0.9, 0.1 ] ]
+
+
+def test_predict_without_a_query_vector_still_embeds_the_message( wired_engine, monkeypatch ):
+    """The default keeps today's path: the engine embeds the message itself."""
+    seen = []
+    monkeypatch.setattr( wired_engine, "_generate_embedding", lambda text: [ 0.3, 0.3 ] )
+    monkeypatch.setattr( wired_engine, "_predict_yes_no", lambda message, category, embedding, **k: seen.append( embedding ) or _cold_result() )
+    wired_engine.predict( { "message": "m", "response_type": "yes_no" } )
+    assert seen == [ [ 0.3, 0.3 ] ]
 
 
 def test_predict_handler_exception_is_cold_start( wired_engine, monkeypatch ):
     monkeypatch.setattr( wired_engine, "_generate_embedding", lambda text: [ 0.1 ] )
-    def boom( *a ):
+    def boom( *a, **k ):
         raise RuntimeError( "handler-fail" )
     monkeypatch.setattr( wired_engine, "_predict_yes_no", boom )
     wired_engine.debug = True
@@ -782,7 +842,7 @@ def test_predict_batch_embeds_and_matches_on_content_key( wired_engine, monkeypa
     captured = {}
     monkeypatch.setattr( wired_engine, "_generate_embedding",
                          lambda text: captured.__setitem__( "emb", text ) or [ 0.1 ] )
-    def fake_oeb( message, category, embedding ):
+    def fake_oeb( message, category, embedding, **kwargs ):
         captured[ "msg" ] = message
         return PredictionResult(
             response_type = cfg.RESPONSE_TYPE_OPEN_ENDED_BATCH,
@@ -815,10 +875,10 @@ def test_predict_batch_metadata_none_skips_stamp( wired_engine, monkeypatch ):
         strategy      = cfg.STRATEGY_COLD_START,
         metadata      = None,
     )
-    monkeypatch.setattr( wired_engine, "_predict_open_ended_batch", lambda *a: no_meta )
+    monkeypatch.setattr( wired_engine, "_predict_open_ended_batch", lambda *a, **k: no_meta )
     monkeypatch.setattr( wired_engine.classifier, "classify",
                          lambda m, sender_id=None: ( "uncategorized", 1.0 ) )
-    result = wired_engine.predict( {
+    result = wired_engine._predict_core( {
         "message"          : _BATCH_PREAMBLE,
         "response_type"    : cfg.RESPONSE_TYPE_OPEN_ENDED_BATCH,
         "response_options" : _PODCAST_OPTS,
@@ -1086,6 +1146,7 @@ class _FakeRepo:
         self.logged = kwargs
     def update_outcome( self, **kwargs ):
         self.outcome = kwargs
+        return object()
     def get_accuracy_summary( self, **kwargs ):
         return { "total_predictions": 3, "accuracy_rate": 0.66, "kwargs": kwargs }
 
@@ -1115,9 +1176,52 @@ def test_record_outcome_happy_path_writes_and_stores( wired_engine, monkeypatch 
     wired_engine.debug = True
     wired_engine.record_outcome( "notif-1", pr, "yes", "yes_no" )
     assert session.committed is True
-    assert repos[ 0 ].logged[ "notification_id" ] == "notif-1"
+    assert repos[ 0 ].logged is None, "the forecast row already exists, so no second row is written"
+    assert repos[ 0 ].outcome[ "notification_id" ] == "notif-1"
     assert repos[ 0 ].outcome[ "accuracy_match" ] is True
     assert stored                                   # _store_decision invoked
+
+
+_MIXED_CARD = { "questions": [ { "header": "DB", "multi_select": False }, { "header": "Features", "multi_select": True } ] }
+
+
+def _record_mixed_card( engine, monkeypatch, response_options ):
+    """Record a half-right mixed card and return what the engine wrote."""
+    session = _FakeSession()
+    repos   = []
+    _patch_db( monkeypatch, session, repos )
+    monkeypatch.setattr( engine, "_store_decision", lambda *a: None )
+    pr = PredictionResult(
+        response_type="multiple_choice", category="c", strategy="cbr_majority_vote",
+        predicted_value={ "answers": { "DB": "PG", "Features": [ "A", "B" ] } },
+    )
+    answer = json.dumps( { "answers": { "DB": "PG", "Features": [ "A", "C" ] } } )
+    engine.record_outcome( "n-mixed", pr, answer, cfg.RESPONSE_TYPE_MULTIPLE_CHOICE, None, response_options )
+    return repos[ 0 ].outcome
+
+
+def test_record_outcome_scores_a_half_right_mixed_card_by_the_stored_schema( wired_engine, monkeypatch ):
+    outcome = _record_mixed_card( wired_engine, monkeypatch, _MIXED_CARD )
+    assert outcome[ "accuracy_match" ] is False
+    assert ( outcome[ "accuracy_detail" ][ "matches" ], outcome[ "accuracy_detail" ][ "total" ] ) == ( 1, 2 )
+    by_header = { f[ "header" ]: f for f in outcome[ "accuracy_detail" ][ "fields" ] }
+    assert ( by_header[ "DB" ][ "mode" ], by_header[ "Features" ][ "mode" ], by_header[ "Features" ][ "jaccard" ] ) == ( "single", "multi", 0.333 )
+
+
+@pytest.mark.parametrize( "schema", [ { "questions": "not a list" }, [ { "header": "DB" } ], { "questions": [ { "multi_select": True } ] } ] )
+def test_record_outcome_with_a_malformed_stored_schema_still_records_and_scores_the_outcome( wired_engine, monkeypatch, schema ):
+    outcome = _record_mixed_card( wired_engine, monkeypatch, schema )
+    assert outcome[ "notification_id" ] == "n-mixed"
+    assert outcome[ "accuracy_match" ] is False
+    assert ( outcome[ "accuracy_detail" ][ "matches" ], outcome[ "accuracy_detail" ][ "total" ] ) == ( 1, 2 )
+    assert outcome[ "accuracy_detail" ][ "schema_reason" ] == "malformed_schema"
+
+
+def test_record_outcome_with_no_stored_schema_scores_every_field_as_a_single_select( wired_engine, monkeypatch ):
+    outcome = _record_mixed_card( wired_engine, monkeypatch, None )
+    assert outcome[ "accuracy_match" ] is False
+    assert ( outcome[ "accuracy_detail" ][ "matches" ], outcome[ "accuracy_detail" ][ "total" ] ) == ( 1, 2 )
+    assert { f[ "mode" ] for f in outcome[ "accuracy_detail" ][ "fields" ] } == { "single" }
 
 
 def test_record_outcome_open_ended_enriches( wired_engine, monkeypatch ):
@@ -1138,7 +1242,7 @@ def test_record_outcome_open_ended_enriches( wired_engine, monkeypatch ):
 def test_record_outcome_scores_open_ended_at_the_engine_match_threshold( wired_engine, monkeypatch ):
     """record_outcome hands the engine's own match threshold to get_comparator."""
     seen = {}
-    def fake_get_comparator( response_type, actual_value=None, open_ended_threshold=None ):
+    def fake_get_comparator( response_type, open_ended_threshold=None, response_options=None, per_field=False ):
         seen[ "threshold" ] = open_ended_threshold
         return lambda predicted, actual: ( True, {} )
     session = _FakeSession()
@@ -1309,7 +1413,7 @@ def test_get_accuracy_summary_exception_returns_error_dict( wired_engine, monkey
     wired_engine.debug = True
     out = wired_engine.get_accuracy_summary( window_days=14 )
     assert out[ "total_predictions" ] == 0
-    assert out[ "accuracy_rate" ] == 0.0
+    assert out[ "accuracy_rate" ] is None and out[ "status" ] == "error"
     assert "db-down" in out[ "error" ]
 
 

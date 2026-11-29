@@ -2,7 +2,7 @@
 """
 Script-type profiles for the podcast generator.
 
-Each type is a frozen profile: prompts, length, analysis kind and review default.
+Each type is a frozen profile: prompts, default length, analysis kind and review default.
 Precedence for any value is request, then profile, then INI.
 """
 
@@ -10,11 +10,14 @@ from dataclasses import dataclass
 from typing import Optional
 
 from .config import PodcastConfig
+from .length import MEDIUM, SHORT, get_tier, validate_length
+from .prompts.explainer import EXPLAINER_OUTLINE_SYSTEM_PROMPT, EXPLAINER_SYSTEM_PROMPT
 from .prompts.script_generation import CONTENT_ANALYSIS_SYSTEM_PROMPT, SCRIPT_GENERATION_SYSTEM_PROMPT
 from .prompts.status_report import STATUS_DIGEST_SYSTEM_PROMPT, STATUS_REPORT_SYSTEM_PROMPT
 
 RESEARCH_CRITICAL = "research_critical"
 STATUS_REPORT     = "status_report"
+EXPLAINER         = "explainer"
 DEFAULT_TYPE      = RESEARCH_CRITICAL
 
 REVIEW_ASK      = "ask"
@@ -23,12 +26,14 @@ REVIEW_MODES    = ( REVIEW_ASK, REVIEW_ONE_SHOT )
 
 ANALYSIS_RESEARCH = "research"
 ANALYSIS_DIGEST   = "status_digest"
+ANALYSIS_OUTLINE  = "explainer_outline"
 
-# Fallbacks used when the INI key is absent; they match lupin-app.ini.
-STATUS_DEFAULT_DURATION  = 5
-STATUS_DEFAULT_MIN       = 6
-STATUS_DEFAULT_MAX       = 10
-STATUS_DEFAULT_AUDIENCE  = "general"
+# Fallbacks used when the INI key is absent; they match lupin-app.ini. A status report is
+# sold as five minutes, so it is short; every other type takes the default length.
+STATUS_DEFAULT_LENGTH      = SHORT
+STATUS_DEFAULT_AUDIENCE    = "general"
+EXPLAINER_DEFAULT_LENGTH   = MEDIUM
+EXPLAINER_DEFAULT_AUDIENCE = "general"
 
 
 @dataclass( frozen=True )
@@ -36,8 +41,9 @@ class ScriptTypeProfile:
     """
     One script type: what it writes, how it analyses and whether it stops for review.
 
-    The ini_* fields name the INI keys that hold the type's numbers. None means the
+    The ini_* fields name the INI keys that hold the type's own values. None means the
     type uses the generic podcast keys that PodcastConfig.from_config already read.
+    The default_* fields are what a type with its own keys gets when a key is absent.
     """
 
     name                   : str
@@ -45,10 +51,10 @@ class ScriptTypeProfile:
     analysis_kind          : str
     system_prompt          : str
     analysis_system_prompt : str
-    ini_duration_key       : Optional[ str ] = None
-    ini_min_key            : Optional[ str ] = None
-    ini_max_key            : Optional[ str ] = None
+    ini_length_key         : Optional[ str ] = None
     ini_audience_key       : Optional[ str ] = None
+    default_length         : Optional[ str ] = None
+    default_audience       : Optional[ str ] = None
 
 
 PROFILES = {
@@ -65,10 +71,21 @@ PROFILES = {
         analysis_kind          = ANALYSIS_DIGEST,
         system_prompt          = STATUS_REPORT_SYSTEM_PROMPT,
         analysis_system_prompt = STATUS_DIGEST_SYSTEM_PROMPT,
-        ini_duration_key       = "podcast status report target duration minutes",
-        ini_min_key            = "podcast status report min exchanges",
-        ini_max_key            = "podcast status report max exchanges",
+        ini_length_key         = "podcast status report length",
         ini_audience_key       = "podcast status report audience",
+        default_length         = STATUS_DEFAULT_LENGTH,
+        default_audience       = STATUS_DEFAULT_AUDIENCE,
+    ),
+    EXPLAINER : ScriptTypeProfile(
+        name                   = EXPLAINER,
+        review_default         = REVIEW_ASK,
+        analysis_kind          = ANALYSIS_OUTLINE,
+        system_prompt          = EXPLAINER_SYSTEM_PROMPT,
+        analysis_system_prompt = EXPLAINER_OUTLINE_SYSTEM_PROMPT,
+        ini_length_key         = "podcast explainer length",
+        ini_audience_key       = "podcast explainer audience",
+        default_length         = EXPLAINER_DEFAULT_LENGTH,
+        default_audience       = EXPLAINER_DEFAULT_AUDIENCE,
     ),
 }
 
@@ -119,6 +136,7 @@ def apply_script_type(
     review           : Optional[ str ] = None,
     audience         : Optional[ str ] = None,
     audience_context : Optional[ str ] = None,
+    length           : Optional[ str ] = None,
 ) -> PodcastConfig:
     """
     Apply a script type and a request's choices onto a config built from the INI.
@@ -128,25 +146,26 @@ def apply_script_type(
 
     Ensures:
         - request values beat profile values, and profile values beat the INI
-        - config is changed in place and returned, with the resolved script_type and a concrete review mode
+        - config is changed in place and returned, with the resolved script_type, a concrete review mode and a known length
 
     Raises:
-        - ValueError when script_type or review is unknown
+        - ValueError when script_type, review or length is unknown, including a length the INI holds
     """
     profile = get_profile( script_type )
     review  = validate_review( review )
+    validate_length( length )
 
     def _read( key, default, rtype ):
         return config_mgr.get( key, default=str( default ), silent=True, return_type=rtype )
 
-    if profile.ini_duration_key is not None:
-        config.target_duration_minutes = _read( profile.ini_duration_key, STATUS_DEFAULT_DURATION, "int" )
-        config.min_exchanges           = _read( profile.ini_min_key,      STATUS_DEFAULT_MIN,      "int" )
-        config.max_exchanges           = _read( profile.ini_max_key,      STATUS_DEFAULT_MAX,      "int" )
-        config.audience                = _read( profile.ini_audience_key, STATUS_DEFAULT_AUDIENCE, "string" )
+    if profile.ini_length_key is not None:
+        config.length   = _read( profile.ini_length_key,   profile.default_length,   "string" )
+        config.audience = _read( profile.ini_audience_key, profile.default_audience, "string" )
 
     if audience:         config.audience         = audience
     if audience_context: config.audience_context = audience_context
+    if length:           config.length           = length
+    get_tier( config.length )
 
     config.script_type = profile.name
     config.review      = review if review is not None else profile.review_default
@@ -160,6 +179,7 @@ def resolve_podcast_config(
     audience         : Optional[ str ] = None,
     audience_context : Optional[ str ] = None,
     debug            : bool = False,
+    length           : Optional[ str ] = None,
 ) -> PodcastConfig:
     """
     Build a PodcastConfig from the INI, then apply the script type and the request.
@@ -171,9 +191,10 @@ def resolve_podcast_config(
         - returns what apply_script_type returns for a config from PodcastConfig.from_config
 
     Raises:
-        - ValueError when script_type or review is unknown
+        - ValueError when script_type, review or length is unknown
     """
     get_profile( script_type )
     validate_review( review )
+    validate_length( length )
     return apply_script_type( PodcastConfig.from_config( config_mgr, debug=debug ), config_mgr,
-                              script_type=script_type, review=review, audience=audience, audience_context=audience_context )
+                              script_type=script_type, review=review, audience=audience, audience_context=audience_context, length=length )

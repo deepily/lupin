@@ -174,17 +174,47 @@ def test_the_door_argument_reaches_the_text():
 
 # ── 4. the shipped file ──────────────────────────────────────────────────────
 
-def test_the_shipped_ini_defines_the_key_once_in_baseline_as_a_boolean():
-    # The value is Rick's operator switch, flipped from the UI and always committed
-    # (CLAUDE.md, lupin-app.ini rule), so the test checks its shape, never which way it is set.
+def test_the_shipped_ini_defines_the_key_in_baseline_with_one_vm_override_as_booleans():
+    # The Baseline value is Rick's operator switch, flipped from the UI and always committed
+    # (CLAUDE.md, lupin-app.ini rule), so the test checks shape, never which way it is set.
+    # The one override is the test VM's own switch in its block (Rick, 21 Nov 2026, row 138c1c8f).
     root = os.environ.get( "LUPIN_ROOT", os.getcwd() )
     path = os.path.join( root, "src", "conf", "lupin-app.ini" )
     with open( path, encoding="utf-8" ) as handle:
         lines = handle.read().split( "\n" )
     found = io.find_definitions( lines, sc.SKELETON_CREW_KEY )
-    assert len( found ) == 1
-    assert found[ 0 ].section == "Lupin: Baseline"
+    assert sorted( d.section for d in found ) == [ "Lupin: Baseline", "Lupin: Testing-GCS" ]
+    assert all( d.line.split( "=", 1 )[ 1 ].strip() in ( "true", "false" ) for d in found )
     assert io.read_value_from_disk( path, sc.SKELETON_CREW_KEY ) in ( "true", "false" )
+
+
+def _value_in( lines, key, section ):
+    """
+    Return the value one section of the shipped INI gives a key.
+
+    Requires:
+        - lines is the INI split on newlines; key is an INI key as written
+
+    Ensures:
+        - returns the stripped value of the key's definition in that section
+        - fails the calling test when the section does not define the key
+    """
+    found = [ d for d in io.find_definitions( lines, key ) if d.section == section ]
+    assert len( found ) == 1, f"[{section}] should define {key!r} once, found {len( found )}"
+    return found[ 0 ].line.split( "=", 1 )[ 1 ].strip()
+
+
+def test_the_vm_block_reads_its_own_cap_and_switch_and_dev_reads_the_base_whatever_their_values( monkeypatch ):
+    # Rick, 22 Nov 2026: tests adapt to a system whose settings change while it runs. The cap slider and the
+    # skeleton-crew switch rewrite these values at any time, so this pins where each block reads them, never the values.
+    root  = os.environ.get( "LUPIN_ROOT", os.getcwd() )
+    path  = os.path.join( root, "src", "conf", "lupin-app.ini" )
+    cap   = "cc session fleet size cap"
+    lines = open( path, encoding="utf-8" ).read().split( "\n" )
+    for block, section in ( ( "Lupin:+Testing-GCS", "Lupin: Testing-GCS" ), ( "Lupin:+Development", "Lupin: Baseline" ) ):
+        monkeypatch.setenv( "LUPIN_CONFIG_MGR_CLI_ARGS", f"config_block_id={block}" )
+        assert io.read_int_from_disk( path, cap ) == int( _value_in( lines, cap, section ) ), block
+        assert sc.read_state_from_disk( path, quiet=True ) is ( _value_in( lines, sc.SKELETON_CREW_KEY, section ).lower() == "true" ), block
 
 
 def test_the_splainer_explains_the_key():
@@ -205,3 +235,9 @@ def test_without_an_override_the_record_lives_in_the_lock_folder( tmp_path, monk
     monkeypatch.delenv( sc.INI_OVERRIDE_ENV, raising=False )
     monkeypatch.setenv( sc.config_write_lock.LOCK_DIR_ENV, str( tmp_path / "locks" ) )
     assert sc.state_path() == str( tmp_path / "locks" / sc.STATE_FILENAME )
+
+
+@pytest.fixture( autouse=True )
+def _pinned_config_block( monkeypatch ):
+    """Pin the loaded block to Development, so the shell's own block never decides a result."""
+    monkeypatch.setenv( "LUPIN_CONFIG_MGR_CLI_ARGS", "config_block_id=Lupin:+Development" )

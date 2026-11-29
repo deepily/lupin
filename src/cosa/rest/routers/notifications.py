@@ -9,7 +9,7 @@ and managing notification lifecycle (played/deleted status).
 from fastapi import APIRouter, Query, HTTPException, Depends, Body, Header
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.concurrency import run_in_threadpool
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from datetime import datetime, timedelta, timezone
 from typing import Dict, Any, Optional, Annotated, Literal
 import zoneinfo
@@ -18,15 +18,20 @@ import json
 import math
 import uuid
 import re
+from types import SimpleNamespace
 
 # Import dependencies and services
 from cosa.config.app_timezone import get_app_timezone, process_config_mgr
+from cosa.config.switch_reader import read_switch
+from cosa.utils.notification_utils import DISMISSED_SOURCE, is_dismissed, normalize_input_route, sender_session_suffix
 from ..notification_fifo_queue import NotificationFifoQueue, NOTIFICATION_PRIORITIES
 from ..websocket_manager import WebSocketManager
 from ..middleware.api_key_auth import require_api_key, require_api_key_or_jwt, authenticated_account_email
 from ..middleware.path_identity import require_path_identity_owner
 from ..db.database import get_db
 from ..db.repositories.notification_repository import NotificationRepository
+from cosa.agents.prediction_engine.prediction_result import PredictionResult
+from cosa.agents.prediction_engine.review_card import is_review_card
 
 # Per-session voice persona lookup (see Phase 7 of voice persona R&D)
 # Bridge file is canonical state; lookup is best-effort and fail-soft.
@@ -115,12 +120,15 @@ def _manager_persona_for_sender_id( resolved_sender_id ):
 
 router = APIRouter(prefix="/api", tags=["notifications"])
 
+# Strong references to the running context-forecast tasks, so the loop cannot drop one mid-call.
+_CONTEXT_FORECAST_TASKS = set()
+
 # Global variables that will be injected via dependencies (temporary)
 jobs_notification_queue = None
 websocket_manager = None
 
 # Global state for pending responses (Phase 2.1 SSE blocking flow)
-# {notification_id: {"event": asyncio.Event(), "response_data": None, "answered_by": None}}
+# {notification_id: {"event": asyncio.Event(), "response_data": None, "answered_by": None, "dismissed": False}}
 pending_responses = {}
 
 # ── Idempotency cache: prevents duplicate notifications from retry loops ──
@@ -287,18 +295,21 @@ def _stored_answered_by( stored_response_value ):
     return stored_response_value.get( ANSWERED_BY_KEY )
 
 
-def _stored_response_dict( response_value, answered_by=None ):
+def _stored_response_dict( response_value, answered_by=None, input_route=None ):
     """
     Build what `/api/notify/response` stores as a request's response_value.
 
     Requires:
         - response_value is a non-empty str, a dict, or another JSON value
         - answered_by is the server's `_answered_by(...)` dict, or None
+        - input_route is a checked route (`normalize_input_route`) or None
 
     Ensures:
         - with answered_by None: a str becomes { "value": response_value, "source": "ui" }
           and anything else is returned unchanged (the same object), with nothing stamped on it before storage
         - with answered_by given: the shapes below, and the caller's dict is never mutated
+        - with input_route given: the stored dict also carries it under "input_route", beside "value";
+          with None the stored dict is exactly what it was before this key existed
 
     Every reader takes the answer out with `.get( "value" )` (`_extract_response_value`,
     `notify_user_sync`), so a plain string answer is wrapped under "value". A dict is stored
@@ -321,6 +332,9 @@ def _stored_response_dict( response_value, answered_by=None ):
     else:
         stored = response_value
 
+    if input_route is not None:
+        stored = { **stored, "input_route": input_route } if isinstance( stored, dict ) else { "value": stored, "source": "ui", "input_route": input_route }
+
     if answered_by is None: return stored
 
     # OVERWRITE, DON'T JUST APPROVE. A caller-sent "answered_by" inside a dict answer must
@@ -335,10 +349,15 @@ def _extract_response_value( response_value ):
 
     The stored value may be dict-wrapped (read from `value`) or bare. A non-string answer is `json.dumps`-ed.
     """
-    if response_value is None:
+    if response_value is None or is_dismissed( response_value ):
         return None
     val = response_value.get( "value" ) if isinstance( response_value, dict ) else response_value
     return val if isinstance( val, str ) else json.dumps( val )
+
+
+# What a waiting asker is told when its card is dismissed. It is an error frame because every asker,
+# including one started before dismissals existed, applies no default on an error.
+DISMISSED_FRAME = f"data: {json.dumps( { 'status': 'error', 'message': DISMISSED_SOURCE } )}\n\n"
 
 
 async def _ask_reattach_generator( notification_id, timeout_seconds ):
@@ -363,6 +382,9 @@ async def _ask_reattach_generator( notification_id, timeout_seconds ):
     while True:
         row = await asyncio.to_thread( _read_notification_state_sync, notification_id )
         if row is not None:
+            if is_dismissed( row[ "response_value" ] ):
+                yield DISMISSED_FRAME
+                return
             if row[ "responded_at" ] is not None:
                 val         = _extract_response_value( row[ "response_value" ] )
                 answered_by = _stored_answered_by( row[ "response_value" ] )
@@ -613,6 +635,46 @@ def _update_notification_state_sync( notification_id, state ):
         repo.update_state( uuid.UUID( notification_id ), state )
 
 
+_shadow_tasks = set()   # holds each running three-way shadow task, so the loop does not drop it
+
+
+def _capture_fields_enabled() -> bool:
+    """
+    Say whether an answer's input route is stored beside its value.
+
+    Requires:
+        - nothing; an unreadable setting reads as off
+
+    Ensures:
+        - returns True only when "notification capture fields enabled" is true in the INI file
+        - never raises, so a settings failure cannot stop an answer being stored
+    """
+    try:
+        import lupin_app.main as main_module
+        return main_module.config_mgr.get( "notification capture fields enabled", default=False, return_type="boolean" )
+    except Exception as config_error:
+        print( f"[NOTIFY] ⚠️ Capture fields switch unreadable, treated as off: {config_error}" )
+        return False
+
+
+def _arm_forecast_ledger_enabled() -> bool:
+    """
+    Say whether the displayed arm's sibling row is written with each ask-time forecast row.
+
+    Requires:
+        - nothing; an unreadable setting reads as off
+
+    Ensures:
+        - returns True only when "prediction learner arm forecast ledger enabled" is true in the INI file
+        - never raises, so a settings failure cannot stop the forecast row being written
+    """
+    def process_manager( env_var_name ):
+        import lupin_app.main as main_module
+        return main_module.config_mgr
+    return read_switch( process_manager, "prediction learner arm forecast ledger enabled", False,
+                        lambda config_error: f"[PREDICTION] ⚠️ Arm forecast ledger switch unreadable, treated as off: {config_error}" )
+
+
 def _persist_response_required_sync(
     resolved_sender_id, target_system_id, message, type, priority, title,
     abstract, response_type, response_default, parsed_response_options,
@@ -682,6 +744,7 @@ def _mark_notification_expired_sync( notification_id ):
 
     Ensures:
         - marks the Notification row expired
+        - returns True when the card had been dismissed meanwhile, so the waiter is given no default; otherwise False
 
     Raises:
         - propagates DB errors to the caller
@@ -707,10 +770,65 @@ def _mark_notification_expired_sync( notification_id ):
         # test_the_timeout_guard_value_matches_every_creation_path.py holds
         # that census, so a third path reddens a named test instead of
         # silently making this comment false.
-        repo.mark_expired( uuid.UUID( notification_id ), expected_state="delivered" )
+        if repo.mark_expired( uuid.UUID( notification_id ), expected_state="delivered" ) is not None:
+            return False
+        # Something else settled the card first. A dismissal is the one case the waiter must hear about.
+        row = repo.get_by_id( uuid.UUID( notification_id ) )
+        return row is not None and is_dismissed( row.response_value )
 
 
-def _submit_response_sync( notification_id, response_value, answered_by=None ):
+def _record_review_ruling_sync( notification_id ):
+    """
+    Turn the answer to a review card into ruling rows, off the event loop.
+
+    Requires:
+        - notification_id is the UUID string of a review card that has just been answered
+
+    Ensures:
+        - writes and commits one ruling row per answered principle, through record_card_answer
+        - returns that function's report
+
+    Raises:
+        - whatever the database raises; the caller treats it as non-fatal, so the answer itself is never lost
+    """
+    from cosa.agents.principle_learner.review_cards import record_card_answer
+    from cosa.rest.db.database import get_db
+    from cosa.utils.iso_timestamp import aware_moment
+    import cosa.utils.util as cu
+    with get_db() as session:
+        return record_card_answer( session, notification_id, aware_moment( cu.get_current_datetime_iso() ) )
+
+
+def _enqueue_extractor_sync( notification_id, submit_result ):
+    """
+    Queue the silent principle extractor, and the sweep behind it, for one answered ask.
+
+    Requires:
+        - submit_result is the dict _submit_response_sync returned, with recipient_id and response_options
+        - the lupin_app main module holds the todo queue
+
+    Ensures:
+        - returns enqueue_after_answer's report, or reason disabled with nothing touched when the enable key is false
+        - the owner's email is read from the user row of the recipient
+
+    Raises:
+        - LookupError if the recipient has no user row
+        - whatever the queue or the database raises; the caller treats it as non-fatal
+    """
+    from cosa.agents.principle_learner.enqueue_after_answer import enqueue_after_answer, is_enabled
+    if not is_enabled(): return { "queued": False, "reason": "disabled", "job_id": None }
+    from cosa.rest.postgres_models import User
+    import lupin_app.main as main_module
+    recipient = uuid.UUID( str( submit_result[ "recipient_id" ] ) )
+    with get_db() as session:
+        owner = session.get( User, recipient )
+        if owner is None:
+            raise LookupError( f"recipient {recipient} has no user row" )
+        email = owner.email
+    return enqueue_after_answer( main_module.jobs_todo_queue, notification_id, str( recipient ), email, submit_result[ "response_options" ] )
+
+
+def _submit_response_sync( notification_id, response_value, answered_by=None, input_route=None, dismissed=False, reread=True ):
     """
     Read, validate and update a notification response synchronously, off the event loop.
 
@@ -720,13 +838,21 @@ def _submit_response_sync( notification_id, response_value, answered_by=None ):
         - answered_by is the server-built dict from `_answered_by`, or None. Its
           "user_id" is the authenticated caller: the login's user, or the user that owns
           the API key. None is treated as "no caller" and refused with 403
+        - input_route is a checked route (`normalize_input_route`) or None
+        - reread is True for a caller; the worker passes False to its own second pass
 
     Ensures:
         - validates notification exists, is unanswered, and is within the grace
           period when expired
         - persists the response (wrapping plain strings as {value, source}), with the
           server's `answered_by` stamped into it when one is passed
-        - returns ( recipient_id, job_id ) for the WebSocket broadcast
+        - with dismissed True, response_value is ignored: the card is expired with no default, its response_value is
+          { source: "dismissed" } plus any answered_by, and responded_at stays empty
+        - a card already dismissed takes no later answer, and an expired card takes no dismissal
+        - an answer is written only onto the state it read. A card that moved is read once more, so an answered or
+          dismissed card refuses it and a timed-out card takes it as a late answer
+        - returns a dict with recipient_id, job_id, sender_id, sender_persona and the stored
+          response_options (the card's schema, or None), for the broadcast and the outcome hook
 
     Raises:
         - HTTPException 422 if notification_id is not a well-formed UUID. This
@@ -736,7 +862,7 @@ def _submit_response_sync( notification_id, response_value, answered_by=None ):
         - HTTPException 403 if the caller is not the notification's addressee
           (`recipient_id`); nothing is written. This runs after the 404 and before the
           state checks, so a stranger learns nothing about the card's state
-        - HTTPException 400 if already responded / grace period exceeded
+        - HTTPException 400 if already responded / grace period exceeded, or the card kept moving under the answer
         - HTTPException 500 if the response update fails. A genuine server failure
           must keep saying so, or "stop returning 500" is satisfied by never returning 500.
 
@@ -800,6 +926,18 @@ def _submit_response_sync( notification_id, response_value, answered_by=None ):
                 detail      = "Notification already responded to"
             )
 
+        if is_dismissed( notification.response_value ):
+            raise HTTPException(
+                status_code = 400,
+                detail      = "Notification already dismissed"
+            )
+
+        if dismissed and notification.state == "expired":
+            raise HTTPException(
+                status_code = 400,
+                detail      = "Notification already expired, so there is nothing to dismiss"
+            )
+
         # Grace period check - read from config (supports pause button feature)
         import lupin_app.main as main_module
         config_mgr = main_module.config_mgr
@@ -828,26 +966,49 @@ def _submit_response_sync( notification_id, response_value, answered_by=None ):
         notification_job_id = notification.job_id
         sender_id           = notification.sender_id
         sender_persona      = notification.sender_persona
+        response_options    = notification.response_options
 
-        # Update database with response (pass dict, not JSON string); a plain string is wrapped under "value"
-        response_dict = _stored_response_dict( response_value, answered_by )
+        if dismissed:
+            # Settled here, not by the client staying silent: a pending card would time out and take its default.
+            # Guarded on the state read above: an answer committed since then keeps the card.
+            updated = repo.mark_expired( parsed_id, apply_default=False, expected_state=notification.state )
+            if not updated:
+                raise HTTPException(
+                    status_code = 400,
+                    detail      = "Notification is no longer pending, so there is nothing to dismiss"
+                )
+            updated.response_value = { "source": DISMISSED_SOURCE, ANSWERED_BY_KEY: answered_by }
+        else:
+            # The dict goes to the database as it is; a plain string is wrapped under "value"
+            response_dict = _stored_response_dict( response_value, answered_by, input_route )
+            seen_state = notification.state
+            updated    = repo.update_response( parsed_id, response_dict, expected_state=seen_state )
 
-        updated = repo.update_response( uuid.UUID( notification_id ), response_dict )
+        if updated:
+            # A dict, not the old 2-tuple (§4.3 step 1) — carries the asking session's
+            # sender_id + sender_persona for the handback routing/catch-up keys.
+            return {
+                "recipient_id"     : recipient_id,
+                "job_id"           : notification_job_id,
+                "sender_id"        : sender_id,
+                "sender_persona"   : sender_persona,
+                "response_options" : response_options,
+            }
 
-        if not updated:
+        # The held object is stale; only a refresh shows whether another writer moved the card.
+        if not dismissed: session.refresh( notification )
+        if dismissed or notification.state == seen_state:
             raise HTTPException(
                 status_code = 500,
                 detail      = "Failed to update notification response in database"
             )
+        if not reread:
+            raise HTTPException(
+                status_code = 400,
+                detail      = "Notification changed while it was being answered"
+            )
 
-        # A dict, not the old 2-tuple (§4.3 step 1) — carries the asking session's
-        # sender_id + sender_persona for the handback routing/catch-up keys.
-        return {
-            "recipient_id"   : recipient_id,
-            "job_id"         : notification_job_id,
-            "sender_id"      : sender_id,
-            "sender_persona" : sender_persona,
-        }
+    return _submit_response_sync( notification_id, response_value, answered_by, input_route, reread=False )
 
 
 def _mark_answer_delivered_sync( notification_id ):
@@ -1497,7 +1658,8 @@ async def notify_user(
         pending_responses[notification_id] = {
             "event"         : response_event,
             "response_data" : None,
-            "answered_by"   : None
+            "answered_by"   : None,
+            "dismissed"     : False
         }
 
         # DEBUG: Log the response_default value before pushing to queue
@@ -1506,14 +1668,22 @@ async def notify_user(
 
         # ---- Prediction Engine Hook: Generate prediction BEFORE WebSocket push ----
         # Override takes priority (testing/debug), then PredictionEngine, then None (cold start)
-        prediction_hint = None
-        if parsed_prediction_hint_override is not None:
+        prediction_hint   = None
+        forecast_result   = None    # what predict() returned, when it ran
+        forecast_failure  = None    # the exception class name, when predict() or its hook raised
+        forecast_engine   = None    # the engine that writes the forecast row
+        forecast_always_yes = None  # the always-yes label shown on a yes/no card
+        review_card = is_review_card( parsed_response_options )    # the learner's own question: no forecast, no row
+        if review_card:
+            print( f"[PREDICTION] Review card {notification_id}: no forecast, no ledger row" )
+        elif parsed_prediction_hint_override is not None:
             prediction_hint = parsed_prediction_hint_override
             print( f"[PREDICTION] Using override hint for {notification_id}: {prediction_hint}" )
         else:
             try:
                 from cosa.agents.prediction_engine import get_prediction_engine
                 prediction_engine = get_prediction_engine()
+                forecast_engine   = prediction_engine
                 if prediction_engine.enabled:
                     # FM-7 event-loop offload: predict() runs GPU embedding +
                     # LanceDB search synchronously; run it OFF the event loop via
@@ -1523,27 +1693,102 @@ async def notify_user(
                         "message"          : message.strip(),
                         "response_type"    : response_type,
                         "sender_id"        : resolved_sender_id,
+                        "recipient_id"     : str( target_system_id ),
                         "response_options" : parsed_response_options,
                     } )
+                    forecast_result = prediction_result
                     # Store prediction result for later outcome recording
                     pending_responses[ notification_id ][ "prediction_result" ] = prediction_result
                     # Store original message in metadata for LanceDB storage
                     if prediction_result.metadata is not None:
                         prediction_result.metadata[ "original_message" ] = message.strip()
-                    # Only show hint if confidence exceeds threshold
-                    if prediction_result.confidence >= prediction_engine.confidence_threshold:
-                        prediction_hint = prediction_result.to_hint_dict()
+                    # The card always gets a payload; its state says whether a value is in it.
+                    if response_type == "yes_no":
+                        forecast_always_yes = await asyncio.to_thread( prediction_engine.always_yes_rate, str( target_system_id ) )
+                    prediction_hint = prediction_result.to_hint_dict(
+                        prediction_engine.confidence_threshold, prediction_engine.retrieval_metric, forecast_always_yes )
                     print( f"[PREDICTION] Generated prediction for {notification_id}: "
                            f"type={response_type}, category={prediction_result.category}, "
-                           f"conf={prediction_result.confidence:.3f}, hint={'yes' if prediction_hint else 'no'}" )
+                           f"conf={prediction_result.confidence:.3f}, state={prediction_hint[ 'state' ]}" )
             except Exception as pred_error:
+                forecast_failure = pred_error.__class__.__name__
                 print( f"[PREDICTION] ⚠️ Prediction hook error (non-fatal): {pred_error}" )
+
+        # No result to build a payload from: the engine is off or the hook failed. The card still gets one.
+        if prediction_hint is None:
+            from cosa.agents.prediction_engine.config import STRATEGY_COLD_START, STRATEGY_ERROR, DEFAULT_RETRIEVAL_METRIC
+            stand_in = PredictionResult(
+                response_type = response_type,
+                category      = "unknown",
+                strategy      = STRATEGY_ERROR if forecast_failure is not None else STRATEGY_COLD_START,
+                metadata      = { "reason": "review_card" if review_card else "prediction_error" if forecast_failure is not None else "engine_disabled" }
+            )
+            prediction_hint = stand_in.to_hint_dict(
+                0.0, forecast_engine.retrieval_metric if forecast_engine is not None else DEFAULT_RETRIEVAL_METRIC )
+
+        # ---- Forecast ledger: one row per ask, written before the hint is sent ----
+        # Every path writes: a forecast, a cold start, a disabled engine, a predictor error and a
+        # test override. Only the ones with a result carry a predicted value. A review card writes none.
+        if not review_card:
+            try:
+                if forecast_engine is None:
+                    from cosa.agents.prediction_engine import get_prediction_engine
+                    forecast_engine = get_prediction_engine()
+                from cosa.agents.prediction_engine.config import (
+                    STRATEGY_COLD_START, STRATEGY_ERROR, STRATEGY_TEST_OVERRIDE, FORECAST_SOURCE_FOUNDATION, FORECAST_SOURCE_TEST_OVERRIDE )
+                forecast_kwargs = {
+                    "display_decision" : prediction_hint[ "state" ] if parsed_prediction_hint_override is None else "ready",
+                    "owner_email"      : target_user,
+                    "always_yes_rate"  : forecast_always_yes,
+                }
+                if parsed_prediction_hint_override is not None:
+                    # An injected hint names no state of its own, so the card it draws is stored as ready, explicitly.
+                    forecast_kwargs.update( forecast_source=FORECAST_SOURCE_TEST_OVERRIDE, strategy=STRATEGY_TEST_OVERRIDE,
+                                            abstention_reason="test_override" )
+                elif forecast_result is not None:
+                    forecast_kwargs.update( prediction_result=forecast_result )
+                elif forecast_failure is not None:
+                    forecast_kwargs.update( strategy=STRATEGY_ERROR, abstention_reason=f"predictor_error: {forecast_failure}" )
+                else:
+                    forecast_kwargs.update( strategy=STRATEGY_COLD_START, abstention_reason="engine_disabled" )
+                if _arm_forecast_ledger_enabled():
+                    from cosa.rest.db.repositories.arm_forecast_repository import displayed_arm_for, displayed_arm_hook
+                    ledger_source = forecast_kwargs.get( "forecast_source", FORECAST_SOURCE_FOUNDATION )
+                    try: forecast_kwargs[ "pre_commit_hook" ] = displayed_arm_hook( displayed_arm_for( ledger_source ) )
+                    except KeyError: print( f"[PREDICTION] ⚠️ No arm registered for forecast source {ledger_source!r}; the forecast row is written without its sibling" )
+                await asyncio.to_thread(
+                    forecast_engine.record_forecast, notification_id,
+                    {
+                        "message"       : message.strip(),
+                        "response_type" : response_type,
+                        "sender_id"     : resolved_sender_id,
+                    },
+                    **forecast_kwargs
+                )
+            except Exception as ledger_error:
+                print( f"[PREDICTION] ⚠️ Forecast ledger error (non-fatal): {ledger_error}" )
+
+        # ---- Three-way challenger, in shadow: its stance is stored beside the forecast and never shown ----
+        # A task on this loop that starts after the ledger row is written, so it adds no time to the card.
+        try:
+            if not review_card and parsed_prediction_hint_override is None and response_type == "yes_no" and forecast_engine is not None and forecast_engine.three_way_enabled:
+                shadow_task = asyncio.create_task( asyncio.to_thread( forecast_engine.record_three_way_shadow, notification_id, {
+                    "message"       : message.strip(),
+                    "response_type" : response_type,
+                    "sender_id"     : resolved_sender_id,
+                    "recipient_id"  : str( target_system_id ),
+                    "title"         : title,
+                } ) )
+                _shadow_tasks.add( shadow_task )
+                shadow_task.add_done_callback( _shadow_tasks.discard )
+        except Exception as shadow_error:
+            print( f"[PREDICTION] ⚠️ Three-way shadow error (non-fatal): {shadow_error}" )
 
         # Stage 3 (Krishna's drift-fix): the client gates its 👍🏼/👎🏼 vote controls on the
         # INI vote gate — carry it IN the hint payload so notifications.js cannot drift
         # from the server config. Voting disabled → gate not stamped → no controls offered.
         # An override hint may pre-set the key (to e2e-test both sides of the gate).
-        if prediction_hint is not None and "vote_min_confidence_threshold" not in prediction_hint:
+        if prediction_hint.get( "state", "ready" ) == "ready" and "vote_min_confidence_threshold" not in prediction_hint:
             try:
                 from cosa.agents.prediction_engine import get_prediction_engine
                 vote_engine = get_prediction_engine()
@@ -1556,8 +1801,8 @@ async def notify_user(
         # IN the hint payload — SAME drift-proofing as the vote gate above — so the
         # client cannot diverge from server config. The client uses these to decide
         # whether a high-confidence prediction may prefill the batch (Option D) and
-        # auto-submit after a grace window (Option C). Stamped only when a hint exists.
-        if prediction_hint is not None and "auto_submit_min_confidence_threshold" not in prediction_hint:
+        # auto-submit after a grace window (Option C). Stamped only on a ready hint.
+        if prediction_hint.get( "state", "ready" ) == "ready" and "auto_submit_min_confidence_threshold" not in prediction_hint:
             try:
                 import lupin_app.main as main_module
                 cfg = main_module.config_mgr
@@ -1573,6 +1818,53 @@ async def notify_user(
             except Exception as auto_error:
                 print( f"[PREDICTION] ⚠️ Auto-submit gate stamp error (non-fatal): {auto_error}" )
         # ---- End Prediction Engine Hook ----
+
+        # ---- Context forecast: the Haiku baseline starts now, behind its own switch ----
+        # A task on this loop, not a FastAPI BackgroundTask: those run after the response ends, and this response
+        # stays open until the answer. The job stores its row and, with display on, sends prediction_hint_updated.
+        try:
+            from cosa.agents.prediction_engine import context_baseline, context_hint
+            if context_hint.should_forecast( response_type, review_card, parsed_prediction_hint_override is not None ) and context_baseline.context_forecast_enabled():
+                if context_baseline.context_display_enabled():
+                    prediction_hint[ context_hint.PAYLOAD_KEY ] = { "state": context_hint.STATE_FORECASTING }
+                emit_hint_update = lambda event, data: ws_manager.emit_to_user_or_listener_sync( user_id=target_system_id, job_id=job_id, event=event, data=data )
+                forecast_task    = asyncio.create_task( context_hint.run_and_publish( notification_id, emit_hint_update, prediction_hint[ "retrieval_metric" ] ) )
+                _CONTEXT_FORECAST_TASKS.add( forecast_task )
+                forecast_task.add_done_callback( _CONTEXT_FORECAST_TASKS.discard )
+        except Exception as context_error:
+            print( f"[CONTEXT-FORECAST] ⚠️ Could not start the baseline job (non-fatal): {context_error}" )
+        # ---- End Context forecast ----
+
+        # ---- Principles forecast: the learner's second call per ask, behind its own switch ----
+        # Same card rules and the same task set as the baseline job above. Its row goes to the sibling table and is never shown.
+        try:
+            from cosa.agents.prediction_engine import context_hint, principles_forecast
+            if context_hint.should_forecast( response_type, review_card, parsed_prediction_hint_override is not None ) and principles_forecast.principles_forecast_enabled():
+                from cosa.agents.principle_learner import principles_call
+                principles_task = asyncio.create_task( principles_call.run_quietly( notification_id ) )
+                _CONTEXT_FORECAST_TASKS.add( principles_task )
+                principles_task.add_done_callback( _CONTEXT_FORECAST_TASKS.discard )
+        except Exception as principles_error:
+            print( f"[PRINCIPLES] ⚠️ Could not start the principles call (non-fatal): {principles_error}" )
+        # ---- End Principles forecast ----
+
+        # ---- Opus twins: each Haiku forecast again on Opus, never shown, each behind its own switch ----
+        # Same card rules and task set. Each twin has its own switch, gate and arm, so one can run without the other or its Haiku twin.
+        try:
+            from cosa.agents.prediction_engine import context_hint, opus_twins, principles_forecast
+            if context_hint.should_forecast( response_type, review_card, parsed_prediction_hint_override is not None ):
+                baseline_twin_on   = principles_forecast.switch_enabled( opus_twins.BASELINE_SWITCH_KEY )
+                principles_twin_on = principles_forecast.switch_enabled( opus_twins.PRINCIPLES_SWITCH_KEY )
+                if baseline_twin_on or principles_twin_on:
+                    from cosa.agents.principle_learner import opus_call, principles_call
+                    for on, twin_run in ( ( baseline_twin_on, opus_call.run_baseline_twin ), ( principles_twin_on, opus_call.run_principles_twin ) ):
+                        if not on: continue
+                        twin_task = asyncio.create_task( principles_call.run_quietly( notification_id, run=twin_run ) )
+                        _CONTEXT_FORECAST_TASKS.add( twin_task )
+                        twin_task.add_done_callback( _CONTEXT_FORECAST_TASKS.discard )
+        except Exception as twin_error:
+            print( f"[PRINCIPLES] ⚠️ Could not start the Opus twins (non-fatal): {twin_error}" )
+        # ---- End Opus twins ----
 
         # Push notification to WebSocket for UI rendering (Phase 2.2 with full fields).
         # voice_persona_payload was resolved ONCE above the offline branch (§4.2) —
@@ -1627,6 +1919,10 @@ async def notify_user(
                     timeout = timeout_seconds
                 )
 
+                if pending_responses[notification_id]["dismissed"]:
+                    yield DISMISSED_FRAME
+                    return
+
                 # Response received!
                 response    = pending_responses[notification_id]["response_data"]
                 answered_by = pending_responses[notification_id][ANSWERED_BY_KEY]
@@ -1666,7 +1962,10 @@ async def notify_user(
                 # Mark as expired in PostgreSQL. Lever B (surgical pass 2):
                 # blocking DB write off the event loop — a fleet of asks expiring
                 # together used to serialize the loop on these writes.
-                await asyncio.to_thread( _mark_notification_expired_sync, notification_id )
+                # A dismissal that landed as the wait ran out is still a dismissal: no default goes to the asker.
+                if await asyncio.to_thread( _mark_notification_expired_sync, notification_id ) is True:
+                    yield DISMISSED_FRAME
+                    return
 
                 # Task 7: Broadcast notification_expired WebSocket event.
                 # Phase C migration (2026-04-27): use the canonical dispatch
@@ -1765,6 +2064,7 @@ async def submit_notification_response(
           stored answer, the in-memory pending entry, and the `responded` frame
         - Signals waiting SSE stream via asyncio.Event
         - Broadcasts notification_responded WebSocket event
+        - request_body.dismissed true dismisses instead: no answer, an error frame, a notification_expired broadcast
         - Accepts responses within the grace period after expiration. The window is
           the `notification grace period seconds` INI key, not a fixed 30s. The key is
           named rather than its value repeated, so re-tuning the window cannot make this
@@ -1790,6 +2090,7 @@ async def submit_notification_response(
         # Extract fields from request body
         notification_id = request_body.get( "notification_id" )
         response_value  = request_body.get( "response_value" )
+        dismissed       = request_body.get( "dismissed" ) is True
 
         if not notification_id:
             raise HTTPException(
@@ -1797,18 +2098,22 @@ async def submit_notification_response(
                 detail      = "notification_id is required in request body"
             )
 
-        if response_value is None:
+        if response_value is None and not dismissed:
             raise HTTPException(
                 status_code = 422,
                 detail      = "response_value is required in request body"
             )
 
+        if dismissed and response_value is not None:
+            raise HTTPException(
+                status_code = 422,
+                detail      = "a dismissal carries no response_value"
+            )
+
         # Phase 2.4: Validate and sanitize response_value for open-ended responses
         if isinstance( response_value, str ):
-            # Sanitize: Remove HTML/script tags to prevent XSS
-            import re
-            response_value = re.sub( r'<[^>]+>', '', response_value )
-
+            # The answer is stored exactly as typed. Escaping happens where it is shown: every browser
+            # render path runs it through DOMPurify or escapeHtml, and no server code builds HTML from it.
             # Empty check (after stripping whitespace)
             if len( response_value.strip() ) == 0:
                 raise HTTPException(
@@ -1821,11 +2126,30 @@ async def submit_notification_response(
         # Get notification from PostgreSQL + persist the response. Lever B
         # (surgical pass 2): blocking DB read/validate/update off the event loop.
         answered_by         = _answered_by( authenticated_user_id, account_email, x_api_key )
+        input_route         = normalize_input_route( request_body.get( "input_route" ) ) if _capture_fields_enabled() else None
         submit_result       = await asyncio.to_thread(
-            _submit_response_sync, notification_id, response_value, answered_by
+            _submit_response_sync, notification_id, response_value, answered_by, input_route, dismissed
         )
         recipient_id        = submit_result[ "recipient_id" ]
         notification_job_id = submit_result[ "job_id" ]
+
+        if dismissed:
+            # No answer: no outcome, no extractor, no labeller. Wake the asker and clear the card everywhere.
+            if notification_id in pending_responses:
+                pending_responses[notification_id]["dismissed"] = True
+                pending_responses[notification_id]["event"].set()
+            try:
+                ws_manager.emit_to_user_or_listener_sync(
+                    user_id = recipient_id,
+                    job_id  = notification_job_id,
+                    event   = "notification_expired",
+                    data    = { "notification_id": notification_id, "default_used": None, "timeout": False, "dismissed": True,
+                                "timestamp": datetime.now( timezone.utc ).isoformat() }
+                )
+            except Exception as e:
+                print( f"[NOTIFY] ⚠️ Failed to broadcast the dismissal: {e}" )
+            return { "status": "success", "message": f"Notification {notification_id} dismissed", "notification_id": notification_id,
+                     "dismissed": True, "answered_by": answered_by }
         asker_sender_id     = submit_result[ "sender_id" ]
         # The asking session's #hash8 — the listener/durable routing key when the
         # answer must travel by session rather than by job (§4.3 step 2). None when
@@ -1835,29 +2159,66 @@ async def submit_notification_response(
         print(f"[NOTIFY] ✓ Updated database with response for {notification_id}")
 
         # ---- Prediction Engine Hook 2: Record outcome on response ----
+        # The forecast row written at ask time is the source, so a restart between ask and answer
+        # loses nothing. The in-memory result is read only for an ask that predates the ledger.
+        # A review card has no forecast row, so there is no outcome to record.
         try:
-            if notification_id in pending_responses and "prediction_result" in pending_responses[notification_id]:
+            if is_review_card( submit_result[ "response_options" ] ):
+                print( f"[PREDICTION] Review card {notification_id}: no outcome to record" )
+                ruling_report = await asyncio.to_thread( _record_review_ruling_sync, notification_id )
+                print( f"[PREDICTION] Review card {notification_id}: {ruling_report[ 'rulings_written' ]} ruling(s) recorded, rejected: {ruling_report[ 'rejected' ]}" )
+            else:
                 from cosa.agents.prediction_engine import get_prediction_engine
+                from cosa.agents.utils.agent_notification_dispatcher import answer_source_of
                 prediction_engine = get_prediction_engine()
-                prediction_result = pending_responses[notification_id]["prediction_result"]
-
-                # Determine response type from the prediction result
-                resp_type = prediction_result.response_type
+                # Row 1b3202de (F7): the label is the promotion gate's operator test, the same one the proxy reads; a posted answer is never a default
+                answer_source     = answer_source_of( SimpleNamespace( default_used=False, answered_by=answered_by ) )
 
                 # FM-7 event-loop offload: record_outcome() does 3-5 GPU
-                # embeddings + a LanceDB write; run it OFF the event loop so the
+                # embeddings + a LanceDB write; run it away from the event loop so the
                 # response path (and /health) can't stall under embedding latency.
-                await asyncio.to_thread(
-                    prediction_engine.record_outcome,
-                    notification_id   = notification_id,
-                    prediction_result = prediction_result,
-                    actual_value      = response_value,
-                    response_type     = resp_type
+                from_ledger = await asyncio.to_thread(
+                    prediction_engine.record_outcome_from_ledger, notification_id, response_value, answered_by, submit_result[ "response_options" ], answer_source
                 )
-                print( f"[PREDICTION] ✓ Recorded outcome for {notification_id}" )
+                if not from_ledger and notification_id in pending_responses and "prediction_result" in pending_responses[notification_id]:
+                    prediction_result = pending_responses[notification_id]["prediction_result"]
+                    await asyncio.to_thread(
+                        prediction_engine.record_outcome,
+                        notification_id   = notification_id,
+                        prediction_result = prediction_result,
+                        actual_value      = response_value,
+                        response_type     = prediction_result.response_type,
+                        answered_by       = answered_by,
+                        response_options  = submit_result[ "response_options" ],
+                        answer_source     = answer_source
+                    )
+                if from_ledger or notification_id in pending_responses: print( f"[PREDICTION] ✓ Recorded outcome for {notification_id}" )
         except Exception as pred_error:
             print( f"[PREDICTION] ⚠️ Outcome recording error (non-fatal): {pred_error}" )
         # ---- End Prediction Engine Hook 2 ----
+
+        # ---- Context forecast: a card answered with no baseline row gets its terminal state ----
+        try:
+            from cosa.agents.prediction_engine import context_hint
+            if await asyncio.to_thread( context_hint.settle_unfinished, get_db, notification_id ):
+                print( f"[CONTEXT-FORECAST] {notification_id}: answered with no baseline row, stored a terminal forecast row (the reason is in its abstention_reason)" )
+        except Exception as settle_error:
+            print( f"[CONTEXT-FORECAST] ⚠️ Settle error (non-fatal): {settle_error}" )
+
+        # ---- Principle learner: queue the silent extractor, then the sweep, for this answer ----
+        try:
+            queued = await asyncio.to_thread( _enqueue_extractor_sync, notification_id, submit_result )
+            print( f"[PRINCIPLE-LEARNER] {notification_id}: {queued[ 'reason' ]}" )
+        except Exception as enqueue_error:
+            print( f"[PRINCIPLE-LEARNER] ⚠️ Extractor enqueue error (non-fatal): {enqueue_error}" )
+
+        # ---- Meaning labeller: label this answer on its own thread, silent while its switch is off ----
+        try:
+            from cosa.agents.answer_meaning.on_store import record_after_answer
+            if ( await asyncio.to_thread( record_after_answer, notification_id, get_db ) )[ "queued" ]:
+                print( f"[MEANING] {notification_id}: queued" )
+        except Exception as meaning_error:
+            print( f"[MEANING] ⚠️ Labelling enqueue error (non-fatal): {meaning_error}" )
 
         # Task 2: Signal waiting SSE stream (if it exists)
         if notification_id in pending_responses:
@@ -2512,6 +2873,142 @@ async def vote_on_prediction_hint(
     except Exception as e:
         print( f"[NOTIFY] Prediction-hint vote error for {notification_id}: {str( e )}" )
         raise HTTPException( status_code=500, detail=f"Failed to record prediction vote: {str( e )}" )
+
+
+class PredictionSeenRequest( BaseModel ):
+    """
+    Body for POST /api/notify/prediction-seen/{notification_id}.
+
+    Each flag reports one client event. The server stamps the time, never the client.
+
+    draft_at_reveal is optional. It holds the answer controls' state when the fold opened, shaped like a
+    stored answer ( { "value": ... } ). Absent, the call behaves as it did before.
+
+    """
+
+    rendered        : bool = False
+    fold_opened     : bool = False
+    draft_at_reveal : Optional[dict] = None
+
+    @field_validator( "draft_at_reveal" )
+    @classmethod
+    def _draft_has_a_value_and_is_small( cls, draft ):
+        """
+        Refuse a draft that is not shaped like a stored answer.
+
+        Requires:
+            - draft is None or a JSON object
+
+        Ensures:
+            - returns draft unchanged when it is None, or holds a "value" key and is at most 4096 characters as JSON
+            - otherwise raises ValueError, which the route answers as 422
+
+        Raises:
+            - ValueError if the object has no "value" key or is over 4096 characters as JSON
+        """
+        if draft is None: return draft
+        if "value" not in draft: raise ValueError( "draft_at_reveal needs a \"value\" key" )
+        if len( json.dumps( draft ) ) > 4096: raise ValueError( "draft_at_reveal is over 4096 characters" )
+        return draft
+
+
+@router.post(
+    "/notify/prediction-seen/{notification_id}",
+    summary     = "Record that a prediction hint was rendered and/or its fold opened",
+    description = "Stores the first rendered time, the first fold-open time and the optional draft answer at reveal on the notification's forecast row. A later call never overwrites a stored value; a value never reported stays null."
+)
+async def record_prediction_seen(
+    notification_id: str,
+    body: PredictionSeenRequest,
+    authenticated_user_id: Annotated[str, Depends(require_api_key_or_jwt)]
+):
+    """
+    Record the first rendered and first fold-open times of a prediction hint.
+
+    Requires:
+        - a valid API key or Bearer JWT
+        - notification_id is a UUID
+
+    Ensures:
+        - stores each reported time, and the draft answer if sent, once, on the first call that reports it
+        - shape: { status, notification_id, rendered_recorded, fold_opened_recorded, draft_recorded, timestamp }
+
+    Raises:
+        - HTTPException 422 if notification_id is not a UUID
+        - HTTPException 404 if no forecast row exists for the notification
+        - HTTPException 500 on record failure
+    """
+    try:
+        uuid.UUID( notification_id )
+    except ValueError:
+        raise HTTPException( status_code=422, detail=f"notification_id is not a UUID: {notification_id}" )
+
+    from ..db.repositories.prediction_log_repository import PredictionLogRepository
+    try:
+        with get_db() as session:
+            recorded = PredictionLogRepository( session ).record_seen(
+                notification_id, rendered=body.rendered, fold_opened=body.fold_opened,
+                draft_at_reveal=body.draft_at_reveal )
+    except Exception as e:
+        print( f"[NOTIFY] Prediction-seen error for {notification_id}: {str( e )}" )
+        raise HTTPException( status_code=500, detail=f"Failed to record prediction seen: {str( e )}" )
+
+    if recorded is None:
+        raise HTTPException( status_code=404, detail=f"no forecast row for notification {notification_id}" )
+
+    return {
+        "status"               : "success",
+        "notification_id"      : notification_id,
+        "rendered_recorded"    : recorded[ "rendered_recorded" ],
+        "fold_opened_recorded" : recorded[ "fold_opened_recorded" ],
+        "draft_recorded"       : recorded[ "draft_recorded" ],
+        "timestamp"            : get_local_timestamp()
+    }
+
+
+@router.get(
+    "/notify/prediction-hint/{notification_id}",
+    summary     = "Read the card's current context forecast payload",
+    description = "The late-forecast fetch: a fold opened after the prediction_hint_updated event reads the card's current payload here. States are forecasting, ready, unavailable and forecast_timed_out. With the display switch off the payload is null."
+)
+async def get_prediction_hint(
+    notification_id: str,
+    authenticated_user_id: Annotated[str, Depends(require_api_key_or_jwt)]
+):
+    """
+    Read the card's context forecast payload.
+
+    Requires:
+        - a valid API key or Bearer JWT
+        - notification_id is a UUID
+
+    Ensures:
+        - returns { status, notification_id, context_forecast, timestamp }
+        - context_forecast is context_hint.payload_for's answer for the card, or None while the display switch is off
+        - a card with no baseline row reads forecasting, and forecast_timed_out once 30 seconds have passed since the ask
+
+    Raises:
+        - HTTPException 422 if notification_id is not a UUID
+        - HTTPException 404 if the notification does not exist
+        - HTTPException 500 on read failure
+    """
+    try:
+        uuid.UUID( notification_id )
+    except ValueError:
+        raise HTTPException( status_code=422, detail=f"notification_id is not a UUID: {notification_id}" )
+
+    from cosa.agents.prediction_engine import context_baseline, context_hint, get_prediction_engine
+    if not context_baseline.context_display_enabled():
+        return { "status": "success", "notification_id": notification_id, context_hint.PAYLOAD_KEY: None, "timestamp": get_local_timestamp() }
+    try:
+        payload = await asyncio.to_thread( context_hint.read_payload, get_db, notification_id, datetime.now( timezone.utc ),
+                                           get_prediction_engine().retrieval_metric )
+    except Exception as e:
+        print( f"[NOTIFY] Prediction-hint error for {notification_id}: {str( e )}" )
+        raise HTTPException( status_code=500, detail=f"Failed to read prediction hint: {str( e )}" )
+    if payload is None:
+        raise HTTPException( status_code=404, detail=f"Notification {notification_id} not found" )
+    return { "status": "success", "notification_id": notification_id, context_hint.PAYLOAD_KEY: payload, "timestamp": get_local_timestamp() }
 
 
 def _project_broadcast_ack( n ) -> dict:
@@ -3614,20 +4111,6 @@ async def get_visible_senders(
     return await run_in_threadpool( _visible_senders_sync, user_email, hours, include_hidden, exclude_own_jobs )
 
 
-def _sender_session_suffix( resolved_sender_id ):
-    """
-    The session part of a sender id: 'claude.code@lupin.deepily.ai#<hash>' gives '<hash>'.
-
-    Ensures:
-        - returns the stripped text after the first '#'
-        - returns None when the id is empty, has no '#', or has nothing after it
-
-    """
-    if not resolved_sender_id or "#" not in resolved_sender_id:
-        return None
-    return resolved_sender_id.split( "#", 1 )[ 1 ].strip() or None
-
-
 def _stamp_sender_personas( activities ):
     """
     Stamp voice_persona and manager_persona on every activity from one bridge scan.
@@ -3654,7 +4137,7 @@ def _stamp_sender_personas( activities ):
     index       = _build_live_bridge_index() if ( activities and index_ready ) else []
 
     for activity in activities:
-        sid_suffix = _sender_session_suffix( activity.get( "sender_id" ) )
+        sid_suffix = sender_session_suffix( activity.get( "sender_id" ) )
         entry      = _find_in_bridge_index( index, sid_suffix ) if ( sid_suffix and index_ready ) else None
         activity["voice_persona"]   = _voice_persona_from_bridge( entry )
         activity["manager_persona"] = _manager_persona_from_bridge( index, entry )

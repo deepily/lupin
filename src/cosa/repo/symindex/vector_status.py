@@ -2,7 +2,8 @@
 Say whether the stored vector set is stale, and file a store row when it is.
 
 The check reads four things and builds nothing. They are the set's build info, the index generation
-published now, the stored purpose lines and the daily job's state file. It writes one status file
+published now, the stored purpose lines and the daily job's state file. A set past the age limit is
+stale only if the refresh job's own freshness check would rebuild it. It writes one status file
 in the job's folder. When the answer is stale it asks the librarian for one store row, so a missed
 day is owed and not silent. The daily librarian tick runs it and carries the verdict on its report.
 The command line here runs it alone and files nothing.
@@ -24,6 +25,7 @@ from cosa.repo.symindex import vector_refresh as vr
 from cosa.repo.symindex.candidates import freshness as fr
 from cosa.repo.symindex.candidates import purpose_lines as pl
 from cosa.repo.symindex.candidates import storage_paths as sp
+from cosa.repo.symindex.candidates import vector_build as vb
 from cosa.repo.symindex.paths import data_dir, default_out_dir
 
 STALE_HOURS_KEY     = "reuse vector stale hours"
@@ -74,7 +76,7 @@ def age_hours( built_at, now ):
     return round( ( now.astimezone( datetime.timezone.utc ) - built.astimezone( datetime.timezone.utc ) ).total_seconds() / 3600, 2 )
 
 
-def compute( root, now, stale_hours=DEFAULT_STALE_HOURS, config=None, environ=None, screen=None ):
+def compute( root, now, stale_hours=DEFAULT_STALE_HOURS, config=None, environ=None, screen=None, client=None ):
     """
     Read the freshness facts and decide.
 
@@ -86,8 +88,11 @@ def compute( root, now, stale_hours=DEFAULT_STALE_HOURS, config=None, environ=No
         - returns a dict with stale, reasons, built_at, age_hours, set_index_manifest, current_index_manifest,
           index_differs, missing_purpose_lines, job_due and the last_* fields of the job's state file
         - builds nothing: an index that is not published leaves its fields None and never counts against the set
-        - stale is True when the set has no build info, its time cannot be read, it is older than stale_hours,
-          or the index changed since it was built and the daily job is not due
+        - stale is True when the set has no build info or its time cannot be read
+        - stale is True when it is older than stale_hours and vector_refresh.check_fresh does not call it fresh, so an unchanged set stays fresh at any age
+        - an old set is stale, with the reason, when no index is published or the refresh cannot be asked, which includes an info reply of the wrong shape; neither raises
+        - stale is True when the index changed since it was built and the daily job is not due
+        - the refresh is asked, and client.info() read, only for a set older than stale_hours; client is None for the live embeddings endpoint
         - a set with no build info is stale, never fresh, as read_build_info says
         - reasons names every condition that held, in that order
     """
@@ -109,7 +114,16 @@ def compute( root, now, stale_hours=DEFAULT_STALE_HOURS, config=None, environ=No
     reasons   = []
     if info is None: reasons.append( "the set has no build info" )
     elif age is None: reasons.append( f"the set's build time cannot be read: {built_at}" )
-    elif age > stale_hours: reasons.append( f"the set is {age} hours old, over {stale_hours}" )
+    elif age > stale_hours:
+        fresh, why = False, "no index is published, so the refresh could not be asked"
+        if gen is not None:
+            # The refresh job's own rule decides, so this check and the job cannot disagree about one set.
+            try:
+                fresh, why = vr.check_fresh( live, sx_build.read_header( gen ), sx_build.read_searchable( gen ), sp.candidate_dir( "purpose", data, config, environ ) / "purpose.jsonl",
+                                             client if client is not None else vb.EndpointClient(), screen )
+            except ( RuntimeError, ValueError, OSError, KeyError, TypeError ) as error:
+                why = f"the refresh could not be asked: {type( error ).__name__}: {error}"
+        if not fresh: reasons.append( f"the set is {age} hours old, over {stale_hours}, and the refresh does not call it fresh: {why}" )
     if differs and not job_due: reasons.append( "the index changed since the set was built and the daily job has already run today" )
     return { "checked_at": now.isoformat( timespec="seconds" ), "stale": bool( reasons ), "reasons": reasons, "stale_after_hours": stale_hours,
              "built_at": built_at, "age_hours": age, "set_index_manifest": info[ "index_manifest" ] if info is not None else None,
@@ -139,7 +153,7 @@ def stale_row( status ):
     return STALE_TITLE, "\n".join( lines )
 
 
-def check( root, now, librarian=None, stale_hours=None, config=None, environ=None, screen=None, log=print ):
+def check( root, now, librarian=None, stale_hours=None, config=None, environ=None, screen=None, log=print, client=None ):
     """
     Run the check, write the status file and file the row when stale.
 
@@ -153,7 +167,7 @@ def check( root, now, librarian=None, stale_hours=None, config=None, environ=Non
         - a fresh set files nothing and leaves any open row for a person to close
     """
     hours  = stale_hours if stale_hours is not None else read_stale_hours()
-    status = compute( root, now, hours, config, environ, screen )
+    status = compute( root, now, hours, config, environ, screen, client )
     if status[ "stale" ] and librarian is not None:
         title, body = stale_row( status )
         try:

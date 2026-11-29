@@ -1,3 +1,4 @@
+from cosa.utils.notification_utils import DISMISSED_SOURCE
 from cosa.agents.receptionist_agent import ReceptionistAgent
 from cosa.agents.weather_agent import WeatherAgent
 from cosa.crud_for_dataframes.agent import CrudForDataFramesAgent
@@ -1804,6 +1805,10 @@ class RunningFifoQueue( FifoQueue ):
             if response.status == "responded":
                 snapshot.answer_is_correct = ( response.response_value == "yes" )
                 if self.debug: print( f"[CORRECTNESS] Recorded answer_is_correct={snapshot.answer_is_correct} for [{truncated_question}]" )
+            elif response.status == DISMISSED_SOURCE:
+                # Closed with the ✕: no verdict, and no default written in its place.
+                print( f"[CORRECTNESS] Dismissed for [{truncated_question}] — nothing recorded" )
+                return
             else:
                 # THE PATH THAT USED TO WRITE NOTHING. Writing the default here is the whole
                 # fix: it stops a row being stranded at None by one missed 60-second window.

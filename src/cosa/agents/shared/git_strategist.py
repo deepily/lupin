@@ -56,19 +56,27 @@ class GitStrategist:
     # ───── static helpers (pure — no state dependencies) ─────
 
     @staticmethod
-    def resolve_trust_level( proxy ) -> int:
+    def resolve_trust_level( proxy, fix_text: Optional[ str ] = None ) -> int:
         """
         Return trust level 1-5 from the proxy, falling back to level 1 on failure.
 
         Requires:
             - proxy is None or has a `trust_tracker` attribute with `get_level()` or `level`
+            - when fix_text is given, proxy also has `trust_mode`, `classifier`, `circuit_breaker` and `get_trust_level()`
 
         Ensures:
             - Always returns int between 1 and 5
+            - with fix_text, the level is the one held by the category the proxy's classifier gives that text
+            - with fix_text, classifying records no confidence in the circuit breaker
+            - with fix_text, a proxy in shadow trust mode answers 1
+            - with fix_text, only a proxy in active trust mode answers more than 2
+            - with fix_text, a category the circuit breaker refuses answers 1, whatever level its demotion leaves
+            - without fix_text, the tracker is asked for "engineering", which is no category, so it answers 1
             - Trust level 1 on any error (conservative default)
 
         Args:
             proxy: Optional decision proxy (SWE EngineeringStrategy or equivalent)
+            fix_text: What the fix does; None keeps the category-less lookup
 
         Returns:
             int: Trust level (1=shadow, 2=suggest, 3+=active)
@@ -79,6 +87,12 @@ class GitStrategist:
             tracker = getattr( proxy, "trust_tracker", None )
             if tracker is None:
                 return 1
+            if fix_text is not None:
+                if proxy.trust_mode == "shadow": return 1
+                category, _confidence = proxy.classifier.classify( fix_text )
+                if not proxy.circuit_breaker.check( category ): return 1
+                level = int( proxy.get_trust_level( category ) )
+                return level if proxy.trust_mode == "active" else min( level, 2 )
             if hasattr( tracker, "get_level" ):
                 return int( tracker.get_level( "engineering" ) )
             if hasattr( tracker, "level" ):

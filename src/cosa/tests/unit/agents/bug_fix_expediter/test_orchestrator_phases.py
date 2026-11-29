@@ -48,6 +48,15 @@ from cosa.agents.test_fix_expediter.state import (
 )
 
 from claude_agent_sdk import AssistantMessage, TextBlock, ToolUseBlock
+import pytest
+
+from tests.helpers.fake_database import fake_trust_store
+
+
+@pytest.fixture( autouse=True )
+def trust_store( monkeypatch ):
+    """The orchestrator reads stored trust answers when it is built; answer from memory."""
+    yield from fake_trust_store( monkeypatch )
 
 
 def _run( coro ):

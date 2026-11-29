@@ -64,6 +64,43 @@ test( "the room clause reads CLOSE first, then Room for, then FULL, else nothing
   assert.equal( flowRatioRoomText( {} ), "" );
 } );
 
+test( "0 created / 0 closed reads idle, never FULL, even from a server still sending room_for 0", () => {
+  const idle = { created: 0, closed: 0, ratio: null, close_needed: 0, window_hours: 336 };
+  assert.equal( flowRatioRoomText( idle ), "  · idle" );
+  assert.equal( flowRatioRoomText( { ...idle, room_for: 0 } ), "  · idle" );
+  assert.equal( formatFlowRatio( idle ), "0 created / 0 closed  over 14d = —  · idle" );
+} );
+
+test( "idle needs all of 0 created, 0 closed and an open gate", () => {
+  assert.equal( flowRatioRoomText( { created: 0, closed: 0 } ), "", "a shut gate sends no close_needed" );
+  assert.equal( flowRatioRoomText( { created: 0, closed: 10, close_needed: 0, room_for: 9 } ), "  · Room for 9 more" );
+  assert.equal( flowRatioRoomText( { created: 9, closed: 0, close_needed: 0, room_for: 0 } ), "  · FULL" );
+  assert.equal( flowRatioRoomText( { created: 0, closed: 0, close_needed: 2 } ), "  · CLOSE 2", "CLOSE wins" );
+} );
+
+test( "free creates: 0/0 shows the room number; N-1 reads FULL; N and N+1 read the payload", () => {
+  const base = { closed: 0, close_needed: 0, free_creates: 60 };
+  assert.equal( flowRatioRoomText( { ...base, created: 0, room_for: 59 } ), "  · Room for 59 more" );
+  assert.equal( flowRatioRoomText( { ...base, created: 59, room_for: 0 } ), "  · FULL" );
+  assert.equal( flowRatioRoomText( { ...base, created: 60, close_needed: 61 } ), "  · CLOSE 61" );
+  assert.equal( flowRatioRoomText( { ...base, created: 61, close_needed: 62 } ), "  · CLOSE 62" );
+} );
+
+test( "the colour: open under the allowance, the ratio rule from N on, shut at a 0 threshold", () => {
+  const at = ( created: number ) => ( { created, closed: 0, ratio: null, free_creates: 60 } );
+  assert.equal( flowRatioIsOpen( at( 59 ), 1.0 ), true );
+  assert.equal( flowRatioIsOpen( at( 60 ), 1.0 ), false );
+  assert.equal( flowRatioIsOpen( at( 61 ), 1.0 ), false );
+  assert.equal( flowRatioIsOpen( { created: 30, closed: 10, ratio: 3, free_creates: 60 }, 1.0 ), true );
+  assert.equal( flowRatioIsOpen( at( 5 ), 0 ), false, "the allowance does not open a frozen gate" );
+  assert.equal( flowRatioIsOpen( { ratio: 3, free_creates: 60 }, 1.0 ), false, "no count, no allowance" );
+} );
+
+test( "a saved free-creates override names itself in the source line", () => {
+  assert.equal( flowRatioSourceLine( { free_creates_source: "override" } ), "saved override" );
+  assert.equal( flowRatioSourceLine( { free_creates_source: "config" } ), "from config" );
+} );
+
 test( "the clause: counts, window, percent and room; counts omitted when either is missing", () => {
   assert.equal( formatFlowRatio( RATIO ), "12 created / 10 closed  over 1d = 120%  · CLOSE 2" );
   assert.equal( formatFlowRatio( { ratio: 0.5, window_hours: 48 } ), "2d = 50%" );

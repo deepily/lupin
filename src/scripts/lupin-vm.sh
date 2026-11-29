@@ -32,6 +32,8 @@ set -euo pipefail
 VM_NAME="${LUPIN_VM_NAME:-lupin-host-test}"
 VM_ZONE="${LUPIN_VM_ZONE:-us-central1-a}"
 VM_ROOT="/mnt/lupin-data/lupin"                 # UID-1001-owned on-VM checkout
+VM_DISCARD_DIR="/mnt/lupin-data/deploy-discards"  # where a reset deploy saves the VM's uncommitted edits as a patch before discarding them (row 41b836a5)
+DISCARD_VM_CHANGES=0                              # --discard-vm-changes on `deploy` sets it; without it a dirty VM tree refuses the reset
 VM_PIP_ROOT="/mnt/lupin-data/planning-is-prompting"  # sibling PIP checkout on the VM (push-env exports PLANNING_IS_PROMPTING_ROOT)
 VM_DEEPILY_PROJECTS_DIR="/mnt/lupin-data"       # parent of the on-VM checkouts; push-env exports DEEPILY_PROJECTS_DIR (referenced by the shipped alias library)
 # Per-machine state deliberately kept OUT of every repo (Rick 2026-08-04). On dev this is a
@@ -191,7 +193,8 @@ Update lupin ON the VM (refresh its bundle 'remote' from THIS dev checkout):
                          Code-sync ONLY — does NOT restart the servers.
 
 Full deploy (bundle -> checkout -> restart BOTH servers -> verify) — RUN FROM THE DEV BOX:
-  deploy [branch]        one-shot: push-bundle --checkout, then force-recreate :$APP_PORT $REST_SERVICE
+  deploy [branch] [--discard-vm-changes]
+                         one-shot: push-bundle --checkout, then force-recreate :$APP_PORT $REST_SERVICE
                          (compose) + restart :$ARBITER_PORT arbiter (systemd --user), then probe
                          /health on both. Neither server hot-reloads on the VM, so both are bounced.
                          The restart migrates the database to head at startup; the post arm then checks
@@ -248,7 +251,13 @@ Dev-box CLI parity (make the VM host feel like your dev box) — RUN FROM THE DE
                           on stdin: they are never in a command line, a log or this verb's output. It says
                           only set / replaced / unchanged. The refresh cron line names this
                           file in REUSE_VECTOR_REFRESH_ENV.
-  push-dist               ship the built static/dist bundles (multiplexer, console, doc-podcast) from this
+  push-jev-key            put the Jev key the reuse tools need on the VM (row a65a6de3). Reads JEV_API_TOASTER
+                          from your shell, writes it to the owner-only (mode 600) file ~/.lupin/jev.env on the
+                          VM, and adds one line to the VM's ~/.bashrc that sources that file. Without it, cctmx
+                          on the VM starts every seat without the key and the reuse tools answer KEY_UNREADABLE.
+                          The value travels on stdin: it is never in a command line, a log or this verb's output.
+                          It says only set / replaced / unchanged. deploy runs it after the code sync.
+  push-dist             ship the built static/dist bundles (multiplexer, console, doc-podcast) from this
                           checkout to the VM checkout, which git cannot carry. Prints each bundle's build time beside the newest
                           source time, warning only. Refuses, sending nothing, naming
                           any bundle not built here (npm run build). deploy runs it after the code sync.
@@ -419,7 +428,7 @@ do_push_bundle() {
     local move_desc=""
     case "$mode" in
         checkout) move_desc="; sudo git checkout -B $branch FETCH_HEAD; purge __pycache__ + *.pyc; chown 1001 tree; stamp $VM_ROOT/.deployed-ref = '<vm HEAD sha> <utc ts> push-bundle-checkout'" ;;
-        reset)    move_desc="; sudo git reset --hard FETCH_HEAD; sudo git checkout -B $branch FETCH_HEAD; purge __pycache__ + *.pyc; chown 1001 tree; stamp $VM_ROOT/.deployed-ref = '<vm HEAD sha> <utc ts> push-bundle-reset'" ;;
+        reset)    move_desc="; refuse if the VM tree has uncommitted tracked edits (unless --discard-vm-changes: save patch under $VM_DISCARD_DIR); sudo git reset --hard FETCH_HEAD; sudo git checkout -B $branch FETCH_HEAD; purge __pycache__ + *.pyc; chown 1001 tree; stamp $VM_ROOT/.deployed-ref = '<vm HEAD sha> <utc ts> push-bundle-reset'" ;;
     esac
     if [ "$DRY_RUN" -eq 1 ]; then
         log "(dry-run) git bundle create <tmp> $branch; scp -> VM:/tmp; cp -> $vm_bundle; sudo git fetch origin $branch; chown 1001 .git$move_desc"
@@ -469,6 +478,17 @@ do_push_bundle() {
     # answer this row exists to remove. Readers that want the SHA are unaffected: every one of
     # them takes field 1 — today that is preflight check B6 (pfv_deployed_ref_status).
     local stamp_ref="echo \$( git $safe rev-parse HEAD ) \$( date -u +%FT%TZ ) push-bundle-$mode | sudo tee $VM_ROOT/.deployed-ref >/dev/null && sudo chown 1001:1001 $VM_ROOT/.deployed-ref && echo REF_STAMPED && cat $VM_ROOT/.deployed-ref"
+    # DIRTY-TREE GUARD for `reset` (row 41b836a5, 2026-11-17). `git reset --hard` discards every
+    # uncommitted edit to a tracked file with no warning: on 2026-11-16 a deploy wiped a doc-viewer
+    # scope diff a VM session had applied live, and the repo dropped out of the viewer for 40 minutes.
+    # Runs ON THE VM before the reset. Clean tree: no output, the chain goes on. Dirty tree:
+    # names each file; WITHOUT --discard-vm-changes it exits non-zero (the &&-chain stops before
+    # the reset, nothing is touched); WITH it, it saves `git diff HEAD` (staged + unstaged tracked
+    # edits) under $VM_DISCARD_DIR/<utc ts>.diff, names that path, and lets the reset go on.
+    # Untracked files are not listed: reset does not remove them, and the VM keeps data/env/keys there.
+    # The two INI config files are exempt (Rick, 21 Nov 2026, row 138c1c8f): a deploy always overwrites them with
+    # dev's copy. A VM-only setting belongs in the [Lupin: Testing] block of the dev file, never in a hand edit.
+    local dirty_guard="dirty=\"\$( sudo git $safe status --porcelain --untracked-files=no -- . ':(exclude)src/conf/lupin-app.ini' ':(exclude)src/conf/lupin-app-splainer.ini' )\"; if [ -n \"\$dirty\" ]; then echo \"VM_DIRTY_TREE: uncommitted changes in $VM_ROOT that a reset would discard:\"; echo \"\$dirty\"; if [ \"$DISCARD_VM_CHANGES\" = 1 ]; then ts=\"\$( date -u +%Y%m%dT%H%M%SZ )\" && sudo mkdir -p $VM_DISCARD_DIR && sudo git $safe diff HEAD | sudo tee $VM_DISCARD_DIR/\$ts.diff >/dev/null && echo \"VM_DIRTY_SAVED: patch at $VM_DISCARD_DIR/\$ts.diff; discarding because --discard-vm-changes was given\"; else echo \"VM_DIRTY_REFUSED: deploy stopped before the reset; commit them, or re-run with --discard-vm-changes to save a patch and discard\"; false; fi; fi"
     local rcmd="cp /tmp/lupin-wip.bundle $vm_bundle && rm -f /tmp/lupin-wip.bundle && cd $VM_ROOT && sudo git $safe fetch origin $branch && sudo chown -R 1001:1001 .git && echo FETCHED && git $safe log --oneline -1 FETCH_HEAD"
     case "$mode" in
         checkout)
@@ -478,12 +498,25 @@ do_push_bundle() {
             # tracked edits, overwrites colliding untracked), then checkout -B relabels HEAD onto
             # the branch (now clean, so it can't abort). No `git clean` — untracked non-colliding
             # files (data/env/keys) survive.
-            rcmd="$rcmd && sudo git $safe reset --hard FETCH_HEAD && sudo git $safe checkout -B $branch FETCH_HEAD && $purge_pyc && sudo chown -R 1001:1001 . && $stamp_ref && echo RESET_CHECKED_OUT && git $safe rev-parse --abbrev-ref HEAD" ;;
+            rcmd="$rcmd && $dirty_guard && sudo git $safe reset --hard FETCH_HEAD && sudo git $safe checkout -B $branch FETCH_HEAD && $purge_pyc && sudo chown -R 1001:1001 . && $stamp_ref && echo RESET_CHECKED_OUT && git $safe rev-parse --abbrev-ref HEAD" ;;
     esac
     log "refreshing bundle + fetch on VM$( [ -n "$mode" ] && echo " (+$mode)" )"
     gcloud compute ssh "$VM_NAME" \
         --zone="$VM_ZONE" --project="$LUPIN_GCP_PROJECT_ID" --tunnel-through-iap \
         --command "$rcmd"
+}
+
+# ---- resolve_pip_root ----------------------------------------------------
+# Cron's environment is bare, so a cron deploy has no PLANNING_IS_PROMPTING_ROOT (row 138c1c8f, 21 Nov 2026).
+# Prints the variable when it is set. Otherwise prints the planning-is-prompting checkout that sits beside the MAIN lupin
+# checkout (git's common dir, so a worktree finds it too), and prints nothing when there is none. Never fails.
+resolve_pip_root() {
+    if [ -n "${PLANNING_IS_PROMPTING_ROOT:-}" ]; then printf '%s' "$PLANNING_IS_PROMPTING_ROOT"; return 0; fi
+    local common beside
+    common="$( git -C "${1:-.}" rev-parse --path-format=absolute --git-common-dir 2>/dev/null )" || return 0
+    beside="$( dirname "$( dirname "$common" )" )/planning-is-prompting"
+    if [ -d "$beside/.git" ]; then printf '%s' "$beside"; fi
+    return 0
 }
 
 # ---- dispatch ------------------------------------------------------------
@@ -875,9 +908,16 @@ case "$SUBCMD" in
         #   3. restart :8001 arbiter (host `systemd --user` unit — reload=False by design),
         #   4. verify: print the checked-out HEAD and probe /health on :7999 and :8001.
         #
-        #   deploy [branch]        branch defaults to this repo's current branch
+        #   deploy [branch] [--discard-vm-changes]   branch defaults to this repo's current branch
         require_project
-        DEPLOY_BRANCH="${1:-}"
+        DEPLOY_BRANCH=""
+        for a in "$@"; do
+            case "$a" in
+                --discard-vm-changes) DISCARD_VM_CHANGES=1 ;;
+                --*)                  die "deploy: unknown flag $a" ;;
+                *)                    DEPLOY_BRANCH="$a" ;;
+            esac
+        done
         # 0. PRE-flight (Rick's ruling 2026-07-26 — run BOTH arms). Answers "is this VM fit
         #    to deploy onto?" BEFORE anything is touched. Skips B-parity (HEAD is about to
         #    change) and D (the server is about to restart). A blocking failure here aborts
@@ -929,6 +969,7 @@ case "$SUBCMD" in
         #     (workflow/scripts/crontab_lock.py) arrived in it after the first snapshot. Refresh it from the
         #     local checkout at its HEAD. A failure is a loud warning, not a stop: the app deploy is unaffected.
         #     LUPIN_SKIP_PIP_SYNC=1 skips it.
+        PLANNING_IS_PROMPTING_ROOT="$( resolve_pip_root "$( cd "$( dirname "${BASH_SOURCE[0]}" )/../.." && pwd )" )"
         if [ "${LUPIN_SKIP_PIP_SYNC:-0}" = "1" ]; then
             log "planning-is-prompting sync SKIPPED (LUPIN_SKIP_PIP_SYNC=1)"
         elif [ -z "${PLANNING_IS_PROMPTING_ROOT:-}" ] || [ ! -d "$PLANNING_IS_PROMPTING_ROOT/.git" ]; then
@@ -939,6 +980,29 @@ case "$SUBCMD" in
             [ "$DRY_RUN" -eq 1 ] && PIP_SYNC_ARGS=( --dry-run "${PIP_SYNC_ARGS[@]}" )
             bash "${BASH_SOURCE[0]}" "${PIP_SYNC_ARGS[@]}" || log "WARN: the planning-is-prompting refresh FAILED; the VM copy may be stale (the refresh cron needs its crontab_lock.py)"
         fi
+        # 1b2. The VM's seats read ~/.claude/CLAUDE.md, so it must be the global CLAUDE.md of the planning-is-prompting
+        #      checkout this deploy just refreshed (Rick, 21 Nov 2026, row 138c1c8f). Same loud-warning rule as 1b.
+        #      The preflight's global CLAUDE.md check (B12) asserts it afterwards.
+        if [ "${LUPIN_SKIP_PIP_SYNC:-0}" = "1" ]; then
+            log "global CLAUDE.md sync SKIPPED (LUPIN_SKIP_PIP_SYNC=1)"
+        elif [ -z "${PLANNING_IS_PROMPTING_ROOT:-}" ] || [ ! -f "$PLANNING_IS_PROMPTING_ROOT/global/CLAUDE.md" ]; then
+            log "WARN: no global/CLAUDE.md under PLANNING_IS_PROMPTING_ROOT, so the VM's ~/.claude/CLAUDE.md was NOT refreshed"
+        else
+            log "pushing $PLANNING_IS_PROMPTING_ROOT/global/CLAUDE.md to the VM's ~/.claude/CLAUDE.md"
+            if [ "$DRY_RUN" -eq 1 ]; then
+                log "(dry-run) on VM: mkdir -p ~/.claude; then push-file global/CLAUDE.md '~/.claude/CLAUDE.md'"
+            else
+                { bash "${BASH_SOURCE[0]}" run "mkdir -p ~/.claude" \
+                    && bash "${BASH_SOURCE[0]}" push-file "$PLANNING_IS_PROMPTING_ROOT/global/CLAUDE.md" '~/.claude/CLAUDE.md'; } \
+                    || log "WARN: the global CLAUDE.md push FAILED; the VM's seats may run on stale global rules"
+            fi
+        fi
+        # 1b3. The VM's seats need the Jev key, which git cannot carry (row a65a6de3). Same loud-warning rule as 1b: the app
+        #      deploy is unaffected, the reuse tools are not. The preflight's Jev key check (B13) asserts it afterwards.
+        JK_ARGS=( push-jev-key )
+        [ "$DRY_RUN" -eq 1 ] && JK_ARGS=( --dry-run push-jev-key )
+        bash "${BASH_SOURCE[0]}" "${JK_ARGS[@]}" \
+            || log "WARN: push-jev-key FAILED; seats started on the VM will have no Jev key and the reuse tools will answer KEY_UNREADABLE"
         # 1c. The pages load gitignored bundles from static/dist/, and the VM's bind mount hides the image's copy,
         #     so ship them from the local build. A failure is a loud warning: the app deploy is unaffected, the pages are not.
         DIST_SYNC_ARGS=( push-dist )
@@ -1627,6 +1691,58 @@ $RCMD_TM"
             unset tm_email tm_password
             log "done. Install the cron lines on that host with: src/scripts/lupin-vm.sh install-refresh-cron (a person runs it)."
         fi
+        ;;
+
+    push-jev-key)
+        # Row a65a6de3 (P0, Rick 22 Nov 2026). start-cc-with-tmux.sh (cctmx) gives a seat the Jev key only when the
+        # launching shell or the tmux global environment holds JEV_API_TOASTER. On the dev box it is an export in
+        # ~/.bashrc; nothing ever put it on the VM, so every VM seat started without it and the reuse tools answered
+        # KEY_UNREADABLE. The value comes from the caller's shell and rides on stdin; the writer below holds no secret.
+        require_project
+        JK_REL=".lupin/jev.env"
+        JK_SOURCE_LINE='[ -r ~/.lupin/jev.env ] && . ~/.lupin/jev.env'   # PFV_JEV_SOURCE_LINE in preflight-vm-lib.sh checks this exact line
+        read -r -d '' RCMD_JK <<'JKEOF' || true
+set -e
+umask 077
+d="$HOME/${rel%/*}"; f="$HOME/$rel"
+IFS= read -r key
+[ -n "$key" ] || { echo "no value arrived on stdin" >&2; exit 4; }
+mkdir -p "$d"
+new=$(mktemp "$d/.tmp-jev.XXXXXX")
+trap 'rm -f "$new"' EXIT
+printf "export JEV_API_TOASTER='%s'\n" "$key" > "$new"
+chmod 600 "$new"
+state=unchanged
+if ! { cmp -s "$new" "$f" && [ "$(stat -c '%a' "$f")" = 600 ]; }; then
+    state=set; [ -e "$f" ] && state=replaced
+    mv -f "$new" "$f"
+fi
+echo "$f: $state"
+touch "$HOME/.bashrc"
+if grep -qxF "$src_line" "$HOME/.bashrc"; then echo "~/.bashrc already sources it"
+else
+    [ -z "$(tail -c1 "$HOME/.bashrc")" ] || echo >> "$HOME/.bashrc"     # a last line with no newline would swallow ours
+    printf '%s\n' "$src_line" >> "$HOME/.bashrc"; echo "~/.bashrc now sources it"
+fi
+JKEOF
+        RCMD_JK="rel='$JK_REL'
+src_line='$JK_SOURCE_LINE'
+$RCMD_JK"
+        jk_key="${JEV_API_TOASTER:-}"
+        [ -n "$jk_key" ] || die "JEV_API_TOASTER is not set in this shell, so there is nothing to send. Run from an interactive shell that has it (~/.bashrc)."
+        # The same character set start-cc-with-tmux.sh passes through tmux. Outside it, the VM's launcher would refuse the
+        # key anyway, and a quote would end the string the env file wraps it in. The value is not printed.
+        [[ "$jk_key" =~ ^[A-Za-z0-9._~+/=:-]+$ ]] || die "JEV_API_TOASTER holds characters the VM's launcher will not pass through tmux (value not shown); nothing was sent"
+        if [ "$DRY_RUN" -eq 1 ]; then
+            log "(dry-run) would send JEV_API_TOASTER from this shell on stdin and write ~/$JK_REL on $VM_NAME (mode 600). The command, which holds no secret:"
+            printf '%s\n' "$RCMD_JK" | sed 's/^/    /'
+        else
+            printf '%s\n' "$jk_key" | gcloud compute ssh "$VM_NAME" \
+                --zone="$VM_ZONE" --project="$LUPIN_GCP_PROJECT_ID" --tunnel-through-iap \
+                $SSH_KEEPALIVE --command "$RCMD_JK"
+            log "done. A new interactive shell on the VM has the key; cctmx started from it hands the key to the seat."
+        fi
+        unset jk_key
         ;;
 
     push-dist)

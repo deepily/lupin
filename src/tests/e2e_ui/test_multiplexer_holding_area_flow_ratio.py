@@ -58,13 +58,14 @@ def _json( route, status, body ):
     route.fulfill( status=status, content_type="application/json", body=json.dumps( body ) )
 
 
-def _route_gate( page, settings_gets=( 200, ), patch_status=200, patch_body=None, holding_body=None ):
+def _route_gate( page, settings_gets=( 200, ), patch_status=200, patch_body=None, holding_body=None, ratio_body=None ):
     """
     Route the three flow-ratio endpoints and `/api/tasks`.
 
     Requires:
         - settings_gets lists the status of each settings GET in order; the last one repeats
         - holding_body is the holding-area query's answer, or None for no rows
+        - ratio_body is every ratio GET's answer, or None for the refusing default
 
     Ensures:
         - returns a dict collecting "patches" (parsed PATCH bodies), "ratio_gets" and "settings_gets"
@@ -86,7 +87,7 @@ def _route_gate( page, settings_gets=( 200, ), patch_status=200, patch_body=None
 
     def _ratio( route ):
         seen[ "ratio_gets" ] += 1
-        _json( route, 200, RATIO )
+        _json( route, 200, RATIO if ratio_body is None else ratio_body )
 
     page.route( TASKS_ROUTE, tasks_route_handler( EMPTY_TASKS, holding_body=holding_body ) )
     page.route( RATIO_ROUTE, _ratio )
@@ -119,6 +120,17 @@ def drive_readout_and_cluster( page ):
     expect( page.locator( THRESHOLD ) ).to_have_value( "110" )
     expect( page.locator( THRESHOLD_VALUE ) ).to_have_text( "110%" )
     expect( page.locator( STATUS ) ).to_have_text( "from config" )
+
+
+def drive_idle_window_reads_idle_not_full( page ):
+    idle = { "created": 0, "closed": 0, "ratio": None, "allow_below": 1.1, "window_hours": 336,
+             "close_needed": 0, "room_for": None, "verdict": "idle" }
+    _route_gate( page, ratio_body=idle )
+    _open_multiplexer( page )
+    readout = page.locator( READOUT )
+    expect( readout ).to_contain_text( "0 created / 0 closed", timeout=PAINT_MS )
+    expect( readout ).to_contain_text( "idle" )
+    expect( readout ).not_to_contain_text( "FULL" )
 
 
 def drive_readout_is_red_before_the_settings_load( page ):
@@ -175,6 +187,10 @@ def drive_truncation_banner( page ):
 
 def test_holding_area_flow_ratio_readout_and_cluster( logged_in_page ):
     drive_readout_and_cluster( logged_in_page )
+
+
+def test_holding_area_flow_ratio_idle_window_reads_idle_not_full( logged_in_page ):
+    drive_idle_window_reads_idle_not_full( logged_in_page )
 
 
 def test_holding_area_flow_ratio_readout_is_red_before_the_settings_load( logged_in_page ):

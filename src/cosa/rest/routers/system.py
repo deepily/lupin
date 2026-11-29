@@ -9,7 +9,7 @@ and WebSocket session management with cleanup functionality.
 import os
 import time
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
@@ -396,7 +396,7 @@ async def init( config_block_id: Optional[ str ] = None, admin_user: Dict = Depe
         401 : { "description": "Unauthorized — no valid API key or bearer token" }
     }
 )
-async def reset_prediction_engine( drop_table: bool = False ):
+async def reset_prediction_engine( drop_table: bool = False, clear_pending: bool = False ):
     """
     Lightweight endpoint to reset the PredictionEngine singleton.
 
@@ -407,6 +407,11 @@ async def reset_prediction_engine( drop_table: bool = False ):
         - No config reinit, DB swap, or snapshot reload (use /api/init for those)
         - drop_table=True with a failed clear still resets the singleton, but answers status "error"
           with table_dropped false and the cause in message, so a caller never reads it as success
+        - drop_table=True and clear_pending=True are each refused unless the server runs a [Lupin: Testing]
+          config block: the answer is status "error" and nothing is reset or cleared
+        - clear_pending=True (test-only) empties the notification router's in-memory pending_responses map,
+          which is the state a server restart loses, and reports how many entries it dropped as pending_cleared;
+          the default leaves the map alone
     """
     try:
         from cosa.agents.prediction_engine.prediction_engine import PredictionEngine, get_prediction_engine
@@ -414,6 +419,16 @@ async def reset_prediction_engine( drop_table: bool = False ):
 
         config_mgr  = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
         table_name  = config_mgr.get( "prediction engine lancedb table", default="prediction_decisions" )
+
+        # clear_pending empties the map the live SSE waits read, and drop_table empties the decision rows,
+        # so only a test server may be asked to do either.
+        asked = [ name for name, flag in ( ( "drop_table", drop_table ), ( "clear_pending", clear_pending ) ) if flag ]
+        if asked and not str( config_mgr.config_block_id ).startswith( "Lupin: Testing" ):
+            return {
+                "status"    : "error",
+                "message"   : f"{' and '.join( asked )} {'is' if len( asked ) == 1 else 'are'} honoured only under a [Lupin: Testing] config block, not {config_mgr.config_block_id!r}; nothing was reset",
+                "timestamp" : du.get_current_datetime_iso()
+            }
         table_dropped = False
         clear_error   = None
 
@@ -433,12 +448,19 @@ async def reset_prediction_engine( drop_table: bool = False ):
         PredictionEngine.reset()
         engine = get_prediction_engine( config_mgr=config_mgr )
 
+        pending_cleared = 0
+        if clear_pending:
+            from cosa.rest.routers import notifications
+            pending_cleared = len( notifications.pending_responses )
+            notifications.pending_responses.clear()
+
         if clear_error is not None:
             return {
                 "status"           : "error",
                 "message"          : f"PredictionEngine reset ran, but the decision store was not cleared: {clear_error}",
                 "prediction_table" : engine.lancedb_table,
                 "table_dropped"    : False,
+                "pending_cleared"  : pending_cleared,
                 "timestamp"        : du.get_current_datetime_iso()
             }
 
@@ -446,6 +468,7 @@ async def reset_prediction_engine( drop_table: bool = False ):
             "status"           : "success",
             "prediction_table" : engine.lancedb_table,
             "table_dropped"    : table_dropped,
+            "pending_cleared"  : pending_cleared,
             "timestamp"        : du.get_current_datetime_iso()
         }
     except Exception as e:
@@ -454,6 +477,49 @@ async def reset_prediction_engine( drop_table: bool = False ):
             "message" : f"PredictionEngine reset failed: {str( e )}",
             "timestamp": du.get_current_datetime_iso()
         }
+
+
+@router.get(
+    "/api/prediction-engine/accuracy",
+    response_class = JSONResponse,
+    summary        = "Prediction engine accuracy summary",
+    description    = "Accuracy of the prediction log over a window: strict whole-card correctness over scored rows, with per-category and per-type breakdowns. Admin only, because it reports across users.",
+    # Declared so the gate shows in /docs; require_admin adds no 401/403 to the schema by itself.
+    responses      = {
+        401 : { "description": "Unauthorized — no bearer token" },
+        403 : { "description": "Forbidden — the admin role is required" }
+    }
+)
+async def prediction_engine_accuracy(
+    window_days   : int           = Query( 30, ge=1, le=3650, description="Days to look back" ),
+    category      : Optional[str] = Query( None, description="Only this category" ),
+    response_type : Optional[str] = Query( None, description="Only this response type" ),
+    sender_id     : Optional[str] = Query( None, description="Only this sender" ),
+    admin_user    : Dict          = Depends( require_admin )
+):
+    """
+    Report prediction accuracy across all users.
+
+    Requires:
+        - caller holds a JWT carrying the "admin" role (401 without a token, 403 without the role)
+
+    Ensures:
+        - returns PredictionLogRepository.get_accuracy_summary for the window and filters
+        - accuracy_rate is correct over scored rows; with none scored it is None and status
+          is "insufficient data"
+        - rows whose forecast_source is test_override are left out of every count
+        - a database failure answers 500 and never a zero that reads as an accuracy
+    """
+    from cosa.rest.db.database import get_db
+    from cosa.rest.db.repositories.prediction_log_repository import PredictionLogRepository
+
+    with get_db() as session:
+        return PredictionLogRepository( session ).get_accuracy_summary(
+            window_days   = window_days,
+            category      = category,
+            response_type = response_type,
+            sender_id     = sender_id
+        )
 
 
 @router.get(

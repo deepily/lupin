@@ -88,6 +88,7 @@ def armed_gate( monkeypatch ):
     """The ratio gate ENFORCING at 1.0 — read from these stubs, never the operator's live file."""
     monkeypatch.setattr( tasks.frs, "get_enforcement_active", lambda: True )
     monkeypatch.setattr( tasks.frs, "get_allow_below", lambda: 1.0 )
+    monkeypatch.setattr( tasks.frs, "get_free_creates", lambda: 0 )     # judge on the ratio alone
     monkeypatch.setattr( tasks.frs, "get_window_hours", lambda: 24 )
 
 
@@ -231,6 +232,7 @@ def test_a_non_operator_on_the_allow_path_still_prints_the_reading_not_an_exempt
     # The permissive-path reading (row aba30387) must survive this change for everyone else.
     monkeypatch.setattr( tasks.frs, "get_enforcement_active", lambda: True )
     monkeypatch.setattr( tasks.frs, "get_allow_below", lambda: 1.0 )
+    monkeypatch.setattr( tasks.frs, "get_free_creates", lambda: 0 )     # judge on the ratio alone
     monkeypatch.setattr( tasks.frs, "get_window_hours", lambda: 24 )
     repo.count_created_and_closed.return_value = { "created": 1, "closed": 10 }
     r = _create( _client( BYSTANDER_MAIL ), status=None )

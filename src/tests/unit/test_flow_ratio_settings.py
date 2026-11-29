@@ -35,7 +35,7 @@ def isolated( tmp_path, monkeypatch ):
     """
     target = tmp_path / "flow-ratio-settings.json"
     monkeypatch.setattr( frs, "override_path", lambda: str( target ) )
-    monkeypatch.setattr( frs, "_cache", { "window_hours": None, "allow_below": None } )
+    monkeypatch.setattr( frs, "_cache", { "window_hours": None, "allow_below": None, "enforcement_active": None, "free_creates": None } )
     monkeypatch.setattr( frs, "_cache_mtime", None )
     return target
 
@@ -110,7 +110,7 @@ def test_the_override_survives_a_fresh_read( isolated, monkeypatch ):
     """
     frs.set_overrides( allow_below=1.75 )
 
-    monkeypatch.setattr( frs, "_cache", { "window_hours": None, "allow_below": None } )
+    monkeypatch.setattr( frs, "_cache", { "window_hours": None, "allow_below": None, "enforcement_active": None, "free_creates": None } )
     monkeypatch.setattr( frs, "_cache_mtime", None )
 
     assert frs.get_allow_below() == 1.75
@@ -391,7 +391,7 @@ def test_an_unavailable_config_yields_the_LITERAL_defaults_not_merely_the_consta
     def _explode( *args, **kwargs ):
         raise RuntimeError( "config is unavailable" )
     monkeypatch.setattr( frs, "ConfigurationManager", _explode )
-    monkeypatch.setattr( frs, "_cache", { "window_hours": None, "allow_below": None } )
+    monkeypatch.setattr( frs, "_cache", { "window_hours": None, "allow_below": None, "enforcement_active": None, "free_creates": None } )
     monkeypatch.setattr( frs, "_cache_mtime", None )
 
     assert frs.get_window_hours() == 24
@@ -439,3 +439,58 @@ def test_stored_or_ini_prefers_the_stored_value_and_clamps_both_arms( isolated, 
     calls.clear()
     assert frs._stored_or_ini( "allow_below", "k", "float", 1.0, clamp ) == ( "clamped", ( "ini", "k", "float", 1.0 ) )
     assert calls == [ ( ( "ini", "k", "float", 1.0 ), 1.0 ) ]
+
+
+# ---------------------------------------------------------------------------
+# free_creates (row 57dd9288)
+# ---------------------------------------------------------------------------
+
+def test_free_creates_override_round_trips_and_clearing_returns_to_config( isolated ):
+    configured = frs.current_settings()
+    assert configured[ "free_creates_source" ] == "config"
+
+    written = frs.set_overrides( free_creates=7 )
+    assert ( written[ "free_creates" ], written[ "free_creates_source" ] ) == ( 7, "override" )
+    assert frs.get_free_creates() == 7
+    assert json.loads( isolated.read_text() )[ "free_creates" ] == 7
+
+    frs.set_overrides( allow_below=1.5 )
+    assert frs.get_free_creates() == 7, "a PATCH of another setting leaves it alone"
+
+    cleared = frs.clear_overrides()
+    assert cleared[ "free_creates" ] == configured[ "free_creates" ]
+    assert cleared[ "free_creates_source" ] == "config"
+
+
+@pytest.mark.parametrize( "asked,kept", [ ( -5, 0 ), ( 0, 0 ), ( 100000, 100000 ), ( 100001, 100000 ) ] )
+def test_free_creates_is_clamped_on_write_and_on_read( isolated, asked, kept ):
+    assert ( frs.MIN_FREE_CREATES, frs.MAX_FREE_CREATES ) == ( 0, 100000 )
+    assert frs.set_overrides( free_creates=asked )[ "free_creates" ] == kept
+    isolated.write_text( json.dumps( { "free_creates": asked } ) )
+    frs._cache_mtime = None
+    assert frs.get_free_creates() == kept
+
+
+def test_free_creates_refuses_a_non_number_write_and_survives_a_bad_stored_one( isolated ):
+    with pytest.raises( ValueError, match="free_creates" ):
+        frs.set_overrides( free_creates="banana" )
+    isolated.write_text( json.dumps( { "free_creates": "banana" } ) )
+    frs._cache_mtime = None
+    assert frs.get_free_creates() == frs.FALLBACK_FREE_CREATES == 60
+
+
+def test_free_creates_reads_its_ini_key( isolated, monkeypatch ):
+    asked = [ ]
+    def _ini( key, return_type, fallback ):
+        asked.append( ( key, return_type, fallback ) )
+        return 12
+    monkeypatch.setattr( frs, "_ini_value", _ini )
+    assert frs.get_free_creates() == 12
+    assert asked == [ ( "task flow ratio free creates", "int", 60 ) ]
+
+
+@pytest.mark.parametrize( "asked,saved", [ ( -5, 0 ), ( 100001, 100000 ) ] )
+def test_free_creates_is_clamped_before_it_is_saved( isolated, asked, saved ):
+    """The file itself holds the clamped number; reading it back would clamp and hide a raw one."""
+    frs.set_overrides( free_creates=asked )
+    assert json.loads( isolated.read_text() )[ "free_creates" ] == saved

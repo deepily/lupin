@@ -46,6 +46,10 @@ src/tests/e2e_ui/test_multiplexer_phase6c_section_a_visual.py
 src/tests/e2e_ui/test_multiplexer_phase6c_section_c_visual.py
 src/tests/e2e_ui/test_multiplexer_phase6c_section_d_visual.py
 src/tests/e2e_ui/test_multiplexer_prediction_vote.py
+src/tests/e2e_ui/test_context_forecast_late_delivery_legacy.py
+src/tests/e2e_ui/test_context_forecast_late_delivery_multiplexer.py
+src/tests/e2e_ui/test_prediction_forecast_fold_e2e.py
+src/tests/e2e_ui/test_prediction_draft_at_reveal_e2e.py
 src/tests/e2e_ui/test_multiplexer_section_toolbar.py
 src/tests/e2e_ui/test_multiplexer_spinup_symmetry.py
 src/tests/e2e_ui/test_multiplexer_task_editing.py
@@ -87,3 +91,4 @@ src/tests/e2e_ui/test_doc_viewer_relative_link_resolves.py
 src/tests/e2e_ui/test_podcast_script_type_choices.py
 src/tests/e2e_ui/test_cached_login.py
 src/tests/e2e_ui/test_multiplexer_quiet_worker.py
+src/tests/e2e_ui/test_doc_browser_open_in_new_tab_link.py

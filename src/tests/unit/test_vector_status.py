@@ -10,12 +10,16 @@ import json
 import pathlib
 
 import pytest
+import requests
 
 from cosa.repo.symindex import vector_refresh as vr
+from cosa.repo.symindex import candidate_build as cb
 from cosa.repo.symindex import vector_status as vs
 from cosa.repo.symindex.candidates import freshness as fr
+from cosa.repo.symindex.candidates.errors import CandidateError
 
-from test_vector_refresh import ConfigFor, symbol
+import test_candidates_vector_build as tvb
+from test_vector_refresh import ConfigFor, answering_writer, symbol
 
 NOON     = datetime.datetime( 2026, 10, 15, 12, 0, 0 )
 EARLY    = datetime.datetime( 2026, 10, 15, 3, 0, 0 )
@@ -71,8 +75,8 @@ def put_lines( world, *pins ):
     store.write_text( "".join( json.dumps( { "pin": p, "purpose": "x", "prompt_hash": "h", "writer_version": "w" } ) + "\n" for p in pins ) )
 
 
-def compute( world, now=NOON, hours=36.0 ):
-    return vs.compute( world[ "root" ], now, hours, config=ConfigFor(), environ={} )
+def compute( world, now=NOON, hours=36.0, client=None ):
+    return vs.compute( world[ "root" ], now, hours, config=ConfigFor(), environ={}, client=client if client is not None else tvb.FakeClient() )
 
 
 # ── the hours key ───────────────────────────────────────────────────────────
@@ -124,7 +128,8 @@ def test_the_age_limit_is_strict_so_exactly_the_limit_is_fresh_and_a_little_over
     assert compute( world )[ "stale" ] is False
     put_set( world, utc( 36.5 ) )
     status = compute( world )
-    assert status[ "stale" ] is True and status[ "reasons" ] == [ "the set is 36.5 hours old, over 36.0" ]
+    assert status[ "stale" ] is True
+    assert status[ "reasons" ] == [ "the set is 36.5 hours old, over 36.0, and the refresh does not call it fresh: the live set's manifest cannot be read" ]
 
 
 def test_the_limit_is_the_one_passed_in( world ):
@@ -217,6 +222,108 @@ def test_a_job_that_failed_shows_its_error_and_outcome( world ):
     assert status[ "last_outcome" ] == "failed" and status[ "last_error" ] == "TimeoutError: slow"
 
 
+# ── an old set: the refresh is asked ────────────────────────────────────────
+
+
+@pytest.fixture
+def built( world, monkeypatch ):
+    """A set the real refresh built, then aged to 50 hours, with its content left as it was."""
+    monkeypatch.setattr( vs.sx_build, "ensure", lambda root: "gen" )
+    monkeypatch.setattr( cb, "data_dir", lambda root: world[ "data" ] )
+    code, summary = vr.run_refresh( world[ "root" ], answering_writer( [] ), tvb.FakeClient(), str( pathlib.Path( vr.refresh_dir( world[ "root" ] ) ) / vr.STATE_NAME ),
+                                    NOON, log=lambda line: None, config=ConfigFor(), environ={} )
+    assert code == 0 and summary[ "outcome" ] == "built"
+    info = world[ "live" ] / "build-info.json"
+    info.write_text( json.dumps( { **json.loads( info.read_text() ), "built_at": utc( 50 ) } ) )
+    return world
+
+
+def run_old( built, client, librarian ):
+    return vs.check( built[ "root" ], NOON, librarian=librarian, stale_hours=36.0, config=ConfigFor(), environ={}, log=built[ "log" ].append, client=client )
+
+
+def test_a_content_unchanged_set_older_than_36_hours_files_no_row( built ):
+    lib    = FakeLibrarian()
+    status = run_old( built, tvb.FakeClient(), lib )
+    assert status[ "age_hours" ] == 50.0 and status[ "stale" ] is False and status[ "reasons" ] == []
+    assert lib.rows == [] and "row" not in status
+
+
+@pytest.mark.parametrize( "spoil, why", [
+    ( lambda b: b[ "head" ].update( header=NEW_HEAD ), "the index changed since the set was built" ),
+    ( lambda b: ( b[ "data" ] / "pl" / "purpose.jsonl" ).write_text( "" ), "2 pins have no purpose line" ),
+] )
+def test_an_old_set_the_refresh_would_rebuild_still_files_a_row_naming_why( built, spoil, why ):
+    spoil( built )
+    lib    = FakeLibrarian()
+    status = run_old( built, tvb.FakeClient(), lib )
+    assert status[ "stale" ] is True and len( lib.rows ) == 1
+    assert status[ "reasons" ][ 0 ] == f"the set is 50.0 hours old, over 36.0, and the refresh does not call it fresh: {why}"
+
+
+def test_an_old_set_whose_engines_changed_files_a_row( built ):
+    status = run_old( built, tvb.FakeClient( revision="rev2" ), FakeLibrarian() )
+    assert status[ "reasons" ] == [ "the set is 50.0 hours old, over 36.0, and the refresh does not call it fresh: engines: ENGINE_MISMATCH" ]
+
+
+class Answers:
+    """A client whose info read raises the given error, or returns the given body."""
+
+    def __init__( self, body=None, error=None ):
+        self.body  = body
+        self.error = error
+
+    def info( self ):
+        if self.error is not None: raise self.error
+        return self.body
+
+
+@pytest.mark.parametrize( "error, said", [
+    ( RuntimeError( "status 503" ), "RuntimeError: status 503" ),
+    ( requests.exceptions.ConnectionError( "refused" ), "ConnectionError: refused" ),
+    ( ValueError( "not json" ), "ValueError: not json" ),
+] )
+def test_an_old_set_with_an_unreachable_server_is_stale_and_says_it_could_not_ask( built, error, said ):
+    lib    = FakeLibrarian()
+    status = run_old( built, Answers( error=error ), lib )
+    assert status[ "stale" ] is True and len( lib.rows ) == 1
+    assert status[ "reasons" ][ 0 ].endswith( f"the refresh could not be asked: {said}" )
+
+
+@pytest.mark.parametrize( "body, said", [
+    ( {}, "KeyError: 'engines'" ),
+    ( { "engines": { "code": {}, "prose": {} } }, "KeyError: 'revision'" ),
+    ( { "engines": None }, "TypeError: 'NoneType' object is not subscriptable" ),
+] )
+def test_an_old_set_with_an_info_reply_of_the_wrong_shape_is_stale_and_does_not_raise( built, body, said ):
+    status = run_old( built, Answers( body=body ), FakeLibrarian() )
+    assert status[ "stale" ] is True and status[ "reasons" ][ 0 ].endswith( f"the refresh could not be asked: {said}" )
+
+
+def test_an_old_set_whose_info_read_raises_a_candidate_error_names_its_code( built ):
+    status = run_old( built, Answers( error=CandidateError( "ENGINE_NOT_LOADED", "cold" ) ), FakeLibrarian() )
+    assert status[ "reasons" ][ 0 ].endswith( "the refresh does not call it fresh: engines: ENGINE_NOT_LOADED" )
+
+
+def test_an_old_set_with_no_published_index_is_stale( built, monkeypatch ):
+    monkeypatch.setattr( vs.sx_build, "current_generation", lambda out: None )
+    status = run_old( built, tvb.FakeClient(), FakeLibrarian() )
+    assert status[ "reasons" ] == [ "the set is 50.0 hours old, over 36.0, and the refresh does not call it fresh: no index is published, so the refresh could not be asked" ]
+
+
+def test_with_no_client_given_the_live_endpoint_client_is_asked( built, monkeypatch ):
+    asked = []
+    monkeypatch.setattr( vs.vb, "EndpointClient", lambda: asked.append( True ) or tvb.FakeClient() )
+    assert run_old( built, None, FakeLibrarian() )[ "stale" ] is False and asked == [ True ]
+
+
+def test_a_young_set_never_asks_the_server( world ):
+    class Never:
+        def info( self ): raise AssertionError( "asked for a young set" )
+    put_set( world, utc( 5 ) )
+    assert compute( world, client=Never() )[ "stale" ] is False
+
+
 # ── the row ─────────────────────────────────────────────────────────────────
 
 
@@ -225,7 +332,7 @@ def test_the_stale_row_has_a_fixed_title_and_a_body_that_names_every_reason_and_
     put_state( world, last_outcome="failed", last_error="boom", last_attempt_at="2026-10-15T10:47:00" )
     title, body = vs.stale_row( compute( world ) )
     assert title == vs.STALE_TITLE == "[LUPIN] reuse vector set is stale"
-    assert "- the set is 50.0 hours old, over 36.0" in body
+    assert "- the set is 50.0 hours old, over 36.0, and the refresh does not call it fresh: the live set's manifest cannot be read" in body
     assert "last_error: boom" in body and "pins_without_purpose_line: 2" in body and f"built_at: {utc( 50 )}" in body
     assert "python -m cosa.repo.symindex.vector_refresh --force" in body
 

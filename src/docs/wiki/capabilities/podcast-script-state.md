@@ -6,7 +6,7 @@ pins:
   - cosa.agents.podcast_generator.state.ContentAnalysis@866c21b049
   - cosa.agents.podcast_generator.state.OrchestratorState@9364843404
   - cosa.agents.podcast_generator.state.PodcastMetadata@3be7d368cd
-  - cosa.agents.podcast_generator.state.PodcastState@023d8ca4b9
+  - cosa.agents.podcast_generator.state.PodcastState@6e8d65ea8b
   - cosa.agents.podcast_generator.state.ProsodyAnnotation@0071593b5b
   - cosa.agents.podcast_generator.state.ScriptSegment@9b17585b17
   - cosa.agents.podcast_generator.state.create_initial_state@7777631492

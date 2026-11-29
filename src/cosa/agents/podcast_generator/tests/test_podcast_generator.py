@@ -46,9 +46,7 @@ class TestPodcastConfig:
         """Test default config values."""
         config = PodcastConfig()
         assert config.script_model.startswith( "claude-" )
-        assert config.target_duration_minutes == 10
-        assert config.min_exchanges == 8
-        assert config.max_exchanges == 20
+        assert config.length == "medium"
         # Shared `agent source content max chars` base key (also read by presentation).
         assert config.max_source_chars == 200000
 

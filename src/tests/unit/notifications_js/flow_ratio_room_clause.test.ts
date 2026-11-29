@@ -184,14 +184,19 @@ test( "FULL is distinct from CLOSE — at capacity is not the same fact as illeg
     "collapsing these makes a healthy edge and a breach look identical" );
 } );
 
-test( "an idle board renders FULL — a consequence of the ruling, recorded not accidental", () => {
+test( "0 created / 0 closed reads idle, never FULL", () => {
   const ui = newUI();
-  // created 0 / closed 0: the gate admits exactly one create, so the loop yields 0.
-  // Row f7c4f537 called this "surprising and probably wrong" while the question was
-  // open; row ca08f05e was dropped as subsumed and Rick's keypress settled both. If
-  // this ever reads wrong on screen it is a NEW decision, not a bug — which is why it
-  // is pinned here rather than left to emerge.
-  assert.equal( ui._flowRatioRoomText( { created: 0, closed: 0, ratio: null, room_for: 0 } ),
+  const idle = { created: 0, closed: 0, ratio: null, close_needed: 0 };
+  assert.equal( ui._flowRatioRoomText( { ...idle, room_for: null } ), `  ${DOT} idle` );
+  assert.equal( ui._flowRatioRoomText( { ...idle, room_for: 0 } ), `  ${DOT} idle` );
+} );
+
+test( "idle needs all of 0 created, 0 closed and an open gate", () => {
+  const ui = newUI();
+  assert.equal( ui._flowRatioRoomText( { created: 0, closed: 0, close_needed: null } ), "" );
+  assert.equal( ui._flowRatioRoomText( { created: 0, closed: 4, close_needed: 0, room_for: 3 } ),
+                `  ${DOT} Room for 3 more` );
+  assert.equal( ui._flowRatioRoomText( { created: 4, closed: 0, close_needed: 0, room_for: 0 } ),
                 `  ${DOT} FULL` );
 } );
 
@@ -237,4 +242,13 @@ test( "a DRAGGING window slider withholds the clause with everything else", () =
                                       room_for: 3, window_hours: 24 }, 3 );
   assert.ok( !text.includes( "Room for" ),
     "a provisional window must not quote a room_for measured over a different one" );
+} );
+
+test( "free creates: 0/0 shows the room number; N-1 reads FULL; N and N+1 read CLOSE", () => {
+  const ui = newUI();
+  const base = { closed: 0, close_needed: 0, free_creates: 60 };
+  assert.equal( ui._flowRatioRoomText( { ...base, created: 0, room_for: 59 } ), `  ${DOT} Room for 59 more` );
+  assert.equal( ui._flowRatioRoomText( { ...base, created: 59, room_for: 0 } ), `  ${DOT} FULL` );
+  assert.equal( ui._flowRatioRoomText( { ...base, created: 60, close_needed: 61 } ), `  ${DOT} CLOSE 61` );
+  assert.equal( ui._flowRatioRoomText( { ...base, created: 61, close_needed: 62 } ), `  ${DOT} CLOSE 62` );
 } );

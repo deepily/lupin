@@ -22,6 +22,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from cosa.agents.swe_team.config import SweTeamConfig
+from cosa.agents.utils.agent_notification_dispatcher import ConfirmationAnswer
 from cosa.agents.swe_team.safety_limits import SafetyGuard, SafetyLimitError
 from cosa.agents.swe_team.state import (
     OrchestratorState,
@@ -38,11 +39,23 @@ from cosa.agents.swe_team.test_runner import (
     run_pytest,
     _parse_pytest_summary,
 )
+from tests.helpers.fake_database import fake_trust_store
 
 
 # =============================================================================
 # TestVerificationResult
 # =============================================================================
+
+@pytest.fixture( autouse=True )
+def database( monkeypatch ):
+    """
+    Stand in for the database, so no test here opens a connection.
+
+    Ensures:
+        - the two trust-rebuild reads answer from memory
+    """
+    yield from fake_trust_store( monkeypatch )
+
 
 class TestVerificationResult:
     """Tests for VerificationResult Pydantic model."""
@@ -576,6 +589,7 @@ class TestCoderTesterLoop:
             team_io = MagicMock()
             team_io.notify_progress  = AsyncMock()
             team_io.ask_confirmation = AsyncMock( return_value=True )
+            team_io.ask_confirmation_answer = AsyncMock( return_value=ConfirmationAnswer( "yes", None, "yes" ) )
             team_io.get_feedback     = AsyncMock( return_value=None )
 
             result = asyncio.run( orch._execute_live( team_io ) )
@@ -629,6 +643,7 @@ class TestCoderTesterLoop:
             team_io = MagicMock()
             team_io.notify_progress  = AsyncMock()
             team_io.ask_confirmation = AsyncMock( return_value=True )
+            team_io.ask_confirmation_answer = AsyncMock( return_value=ConfirmationAnswer( "yes", None, "yes" ) )
             team_io.get_feedback     = AsyncMock( return_value=None )
 
             result = asyncio.run( orch._execute_live( team_io ) )
@@ -679,6 +694,7 @@ class TestCoderTesterLoop:
             team_io = MagicMock()
             team_io.notify_progress  = AsyncMock()
             team_io.ask_confirmation = AsyncMock( return_value=True )
+            team_io.ask_confirmation_answer = AsyncMock( return_value=ConfirmationAnswer( "yes", None, "yes" ) )
             team_io.get_feedback     = AsyncMock( return_value=None )
 
             result = asyncio.run( orch._execute_live( team_io ) )
@@ -721,6 +737,7 @@ class TestCoderTesterLoop:
             team_io = MagicMock()
             team_io.notify_progress  = AsyncMock()
             team_io.ask_confirmation = AsyncMock( return_value=True )
+            team_io.ask_confirmation_answer = AsyncMock( return_value=ConfirmationAnswer( "yes", None, "yes" ) )
             team_io.get_feedback     = AsyncMock( return_value=None )
 
             result = asyncio.run( orch._execute_live( team_io ) )
@@ -766,6 +783,7 @@ class TestCoderTesterLoop:
             team_io = MagicMock()
             team_io.notify_progress  = AsyncMock()
             team_io.ask_confirmation = AsyncMock( return_value=True )
+            team_io.ask_confirmation_answer = AsyncMock( return_value=ConfirmationAnswer( "yes", None, "yes" ) )
             team_io.get_feedback     = AsyncMock( return_value=None )
 
             asyncio.run( orch._execute_live( team_io ) )
@@ -812,6 +830,7 @@ class TestCoderTesterLoop:
             team_io = MagicMock()
             team_io.notify_progress  = AsyncMock()
             team_io.ask_confirmation = AsyncMock( return_value=True )
+            team_io.ask_confirmation_answer = AsyncMock( return_value=ConfirmationAnswer( "yes", None, "yes" ) )
             team_io.get_feedback     = AsyncMock( return_value=None )
 
             asyncio.run( orch._execute_live( team_io ) )

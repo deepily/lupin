@@ -4,7 +4,7 @@ pin_algorithm: py3.13.xaad549/ts5.9.3
 pins:
   - cosa.rest.job_service.boot_time_from@b61bf5f184
   - cosa.rest.job_service.store_counts_from_rows@1c587a2e2f
-  - cosa.rest.job_service.LiveDeps@d3145e67da
+  - cosa.rest.job_service.LiveDeps@8c2f723f81
   - cosa.rest.job_service.assess_read@4bbc6599e7
   - cosa.rest.job_service.assess_target@996e91dc41
   - cosa.rest.job_service.worst@7295d96237
@@ -20,6 +20,7 @@ The service behind `GET /api/jobs/summary`. The registry is in [[rest-job-regist
 - `store_counts_from_rows` counts a job's own rows. These are open now, opened in the window, closed in the window, and open at the window start. A row is closed when its status is one of `task_store_rules.TERMINAL_STATUSES` (done, dropped or wont_fix), as in the store.
 - `LiveDeps` is the real input set. It reads boot time from `/proc/stat` and the installed crontab. It asks systemd for a unit state, then the host snapshot, then the service health address. The crontab and unit answers can come from the snapshot a host job writes when this process cannot ask.
 - It names the host zone when the crontab came from the snapshot. It probes whether a run lock is held with a shared non-blocking lock, released at once. It counts store rows by the key prefix of the job, and answers `None`, never zero, when the store cannot be reached.
+- It also says whether the server is in a container, and whether the host watcher is alive, for [[rest-job-service-run-now]].
 
 ## Assessing
 - `assess_read` probes the lock only for a job that has reported, and the store only for a job with a mark that has reported. It then calls `job_health.assess`.

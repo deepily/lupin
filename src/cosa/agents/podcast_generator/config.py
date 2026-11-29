@@ -266,10 +266,8 @@ def read_owner_email( config_mgr ) -> str:
 # podcast-prefixed), the identical key the presentation config reads.
 PODCAST_INI_KEYS = {
     "script_model"                   : "podcast script model",
-    "target_duration_minutes"        : "podcast target duration minutes",
-    "min_exchanges"                  : "podcast min exchanges",
+    "length"                         : "podcast length",
     "min_spanish_stopword_ratio"     : "podcast translation min spanish stopword ratio",
-    "max_exchanges"                  : "podcast max exchanges",
     "script_max_turns"               : "podcast script max turns",
     "include_intro"                  : "podcast include intro",
     "include_outro"                  : "podcast include outro",
@@ -321,9 +319,8 @@ class PodcastConfig:
     host_b_voice       : VoiceProfile    = field( default_factory=lambda: DEFAULT_VOICE_EXPERT )
 
     # === Script Generation ===
-    target_duration_minutes    : int   = 10
-    min_exchanges              : int   = 8
-    max_exchanges              : int   = 20
+    # short, medium or long: the word band and turn cap in length.py.
+    length                     : str   = "medium"
     # Bounded-CC (in-process sdk_query) turn cap for script-phase calls.
     # Script generation is effectively single-shot (1 synthesis turn, maybe a
     # revision turn); 5 gives generous headroom. The bounded path REQUIRES an

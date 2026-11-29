@@ -216,6 +216,19 @@ def test_with_trigger_names_cron_or_reboot_in_a_command_that_has_the_flag():
     assert jrun.with_trigger( [ "p", "--x" ], "cron" ) == [ "p", "--x" ] and jrun.with_trigger( [ "p", "--trigger" ], "cron" ) == [ "p", "--trigger" ]
 
 
+def test_from_registry_takes_a_hand_run_which_is_how_the_host_watcher_starts_run_now( tree, monkeypatch ):
+    seen = {}
+
+    def fake( command, **kw ):
+        seen.update( command=command, env=kw[ "env" ] )
+        return type( "R", (), { "returncode": 0, "stdout": "", "stderr": "" } )()
+
+    monkeypatch.setattr( jrun.hs, "refresh_best_effort", lambda environ=None: None )
+    assert jrun.main( [ "--job", "alpha", "--from-registry", "--trigger", "hand" ], { "LUPIN_ROOT": str( tree ) }, fake, config=ON ) == 0
+    assert seen[ "command" ][ -2: ] == [ "--trigger", "hand" ] and seen[ "env" ][ "LUPIN_JOB_TRIGGER" ] == "hand"
+    assert json.loads( ( tree / "io" / "jobs" / "alpha" / "job-summary.json" ).read_text() )[ "last_attempt" ][ "trigger" ] == "hand"
+
+
 def test_from_registry_runs_the_registry_command_with_the_registry_environment_and_writes_the_record( tree, monkeypatch ):
     seen = {}
 
@@ -361,9 +374,9 @@ def test_main_passes_own_summary_through_as_no_record_written( tree, monkeypatch
     assert code == 0 and not ( tree / "io" / "jobs" / "alpha" / "job-summary.json" ).exists()
 
 
-def test_the_five_jobs_that_write_their_own_record_are_marked_so_in_the_shipped_registry():
+def test_the_six_jobs_that_write_their_own_record_are_marked_so_in_the_shipped_registry():
     own = { j[ "job" ] for j in jr.load_registry( REAL_ROOT )[ "jobs" ] if j.get( "own_summary" ) }
-    assert own == { "duplicate-check", "wiki-librarian", "vector-refresh", "reuse-behaviour", "test-promotion" }
+    assert own == { "duplicate-check", "wiki-librarian", "vector-refresh", "reuse-behaviour", "test-promotion", "judge-revalidation" }
 
 
 def test_exit_codes_a_job_lists_as_clean_are_recorded_clean_and_the_rest_failed( tmp_path, monkeypatch ):

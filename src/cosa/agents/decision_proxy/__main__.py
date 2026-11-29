@@ -28,6 +28,7 @@ from cosa.agents.decision_proxy.config import (
     TRUST_MODE_CHOICES,
     TRUST_LEVELS,
     get_credentials,
+    earned_trust_enabled,
 )
 from cosa.agents.decision_proxy.listener import DecisionListener
 from cosa.agents.decision_proxy.responder import DecisionResponder
@@ -44,7 +45,7 @@ AVAILABLE_PROFILES = {
 }
 
 
-def _load_swe_team_profile( responder, debug=False ):
+def _load_swe_team_profile( responder, debug=False, user_email=None ):
     """
     Load the SWE team engineering strategy into the responder.
 
@@ -54,6 +55,8 @@ def _load_swe_team_profile( responder, debug=False ):
     Ensures:
         - Sets domain_strategy on the responder
         - Registers SWE categories with the responder
+        - With the earned-trust switch on, restores user_email's stored trust, read-only and once at load
+        - With the switch off, every category starts at trust level 1
         - Returns True on success, False on import failure
     """
     # BOTH imports below were previously wrong names that config/engineering_strategy
@@ -64,12 +67,15 @@ def _load_swe_team_profile( responder, debug=False ):
     # factory whose `accepted_senders` (INI-overridable, defaulting to the three
     # swe.* addresses) is the allowlist.
     try:
-        from cosa.agents.swe_team.strategy_builder import build_ini_engineering_strategy
+        from cosa.agents.swe_team.strategy_builder import build_ini_engineering_strategy, load_trust_state
 
         strategy, swe_cfg = build_ini_engineering_strategy(
             trust_mode = responder.trust_mode,
             debug      = debug,
         )
+        if earned_trust_enabled():
+            restored = load_trust_state( strategy, user_email )
+            print( f"[DecisionProxy] Earned trust on: restored {restored} categories" )
         responder.set_domain_strategy( strategy )
         responder.accepted_senders = swe_cfg[ "accepted_senders" ]
 
@@ -207,7 +213,7 @@ async def main():
     if not loader_func:
         print( f"[DecisionProxy] No loader for profile '{args.profile}' — refusing to start." )
         sys.exit( 1 )
-    if not loader_func( responder, debug=args.debug ):
+    if not loader_func( responder, debug=args.debug, user_email=email ):
         print( f"[DecisionProxy] Profile '{args.profile}' failed to load — refusing to start "
                f"(a dead profile must not masquerade as a healthy one)." )
         sys.exit( 1 )

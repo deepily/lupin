@@ -13,6 +13,7 @@ prompt version, so a row made under another profile can never be replayed.
 
 import asyncio
 import atexit
+import concurrent.futures
 import contextlib
 import contextvars
 import datetime
@@ -24,15 +25,18 @@ import os
 import re
 import secrets
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
 import threading
 import time
+import uuid
 
 from claude_agent_sdk import ClaudeAgentOptions, AssistantMessage, ResultMessage, TextBlock, query as sdk_query
 
 import cosa.utils.util as cu
+from cosa.agents.shared.sdk_error_result import LOGIN_MARKERS, login_hint
 from cosa.orchestration.agy import runtime as agy_runtime
 
 # With tools=[] there is nothing to permit. "plan" would put the model in plan mode and change
@@ -41,6 +45,9 @@ PERMISSION_MODE = "default"
 MAX_TURNS       = 1
 NO_TOOLS        = []
 TIMEOUT_SECONDS = 600
+
+# Every Claude Code call carries this variable with a random value, so a timed-out call's child process is found by what it carries.
+CALL_TAG_ENV = "LUPIN_MODEL_CALL_TAG"
 
 
 CLI_PATH = None
@@ -150,7 +157,7 @@ CLAUDE_USAGE_FIELDS = ( "input_tokens", "output_tokens", "cache_creation_input_t
 CLAUDE_USAGE        = dict( { field: 0 for field in CLAUDE_USAGE_FIELDS }, calls=0, cost_usd=0.0 )      # what finished Claude Code calls reported, since the process began
 _CLAUDE_USAGE_LOCK  = threading.Lock()
 RESET_SHAPE         = re.compile( r"\bresets?\s+(?:at\s+|on\s+|in\s+)?(?:\d|(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?|tomorrow|today|midnight|noon)\b)", re.IGNORECASE )     # a plan-limit reply names when it lifts ("resets Nov 16, 10am"); "Connection reset by peer" and "resets monitoring state" do not match
-FAILURE_MARKERS     = ( "api error", "invalid api key", "/login", "unauthorized", "authentication" )     # a reply the CLI sends when the call failed (a 401, a broken login); a plan limit carries none of them, so a failure is never backed off as a limit
+FAILURE_MARKERS     = ( "api error", "invalid api key", "/login", "unauthorized", "authentication", "authenticate" )     # a reply the CLI sends when the call failed (a 401, a broken login); a plan limit carries none of them, so a failure is never backed off as a limit
 RATE_LIMIT_MARKERS  = ( "rate limit", "rate_limit", "usage limit", "429", "too many requests", "overloaded", "reached your" )     # "reached your" is the plan limit: "You've reached your Fable limit."
 _AGY_USAGE_LOCK   = threading.Lock()
 _AGY_SCRATCH_LOCK = threading.Lock()
@@ -205,12 +212,20 @@ class ModelCallError( Exception ):
     """A model call returned nothing usable or raised."""
 
 
+class ModelCallTimeout( ModelCallError ):
+    """The call ran past its time limit and its Claude Code process was ended."""
+
+
 class ModelRateLimited( ModelCallError ):
     """
     The service refused the call for a rate or usage limit.
 
     A caller that sees it should stop calling for a while.
     """
+
+
+class ModelLoginExpired( ModelCallError ):
+    """The Claude login behind the call has expired; only a person's /login fixes it."""
 
 
 class ModelUnavailableError( ModelCallError ):
@@ -345,6 +360,31 @@ def _charge( model ):
     if not allowed: raise CallBudgetExceeded( f"{model} has used {used} of its {cap} calls; no model was contacted" )
 
 
+def kill_tagged_processes( tag ):
+    """
+    End every process carrying this call's tag, so a timed-out call leaves no child.
+
+    Requires:
+        - tag is the random string complete() put in CALL_TAG_ENV for one call
+
+    Ensures:
+        - sends SIGKILL to each process of this user, other than this one, whose environment holds CALL_TAG_ENV set to tag
+        - a process that cannot be read or has already gone is skipped, so a peer's process and a finished child are untouched
+        - returns the sorted pids it signalled
+    """
+    needle = f"{CALL_TAG_ENV}={tag}".encode( "utf-8" )
+    killed = []
+    for name in os.listdir( "/proc" ):
+        if not name.isdigit() or int( name ) == os.getpid(): continue
+        try:
+            with open( f"/proc/{name}/environ", "rb" ) as f: carries = needle in f.read().split( b"\0" )
+            if carries:
+                os.kill( int( name ), signal.SIGKILL )
+                killed.append( int( name ) )
+        except OSError: continue
+    return sorted( killed )
+
+
 def configure( cli_path=None, cwd=None ):
     """
     Choose the Claude Code binary and working directory that every later call uses.
@@ -461,6 +501,11 @@ def claude_usage_summary():
         - the result is a copy, so a caller cannot change the tally
     """
     with _CLAUDE_USAGE_LOCK: return dict( CLAUDE_USAGE )
+
+
+def login_reply( detail ):
+    """Ensures: true when the error text carries a LOGIN_MARKERS entry."""
+    return any( marker in detail for marker in LOGIN_MARKERS )
 
 
 def limit_reply( message, detail ):
@@ -761,6 +806,22 @@ def wrap( label, suffix, body ):
     return f"<{label}_{suffix}>\n{body}\n</{label}_{suffix}>"
 
 
+def blocking_ask( model, call=None, **options ):
+    """
+    Build ask( system, user ), which sends one prompt to a model and blocks for its text.
+
+    Requires:
+        - model is a model id
+        - call is None for complete, or a stand-in with complete's ( model, system, user ) signature
+        - options are passed to call as keywords, for example query_fn
+
+    Ensures:
+        - returns ask( system, user ) that runs one call to the end on its own event loop
+        - it must not be called from a running event loop
+    """
+    return lambda system, user: asyncio.run( ( complete if call is None else call )( model, system, user, **options ) )
+
+
 async def complete( model, system_prompt, user_prompt, query_fn=None, timeout_seconds=TIMEOUT_SECONDS, thinking="default" ):
     """
     Send one prompt to a model and return its text, through Claude Code or agy.
@@ -783,6 +844,7 @@ async def complete( model, system_prompt, user_prompt, query_fn=None, timeout_se
         - under agy the system prompt and the user prompt are joined by AGY_PROMPT_JOIN and sent as one
           prompt, query_fn is not used, and the call runs in a worker thread so calls can overlap
         - under agy the reasoning level is part of the model id, so thinking must resolve to "default"
+        - a Claude Code call's environment carries CALL_TAG_ENV set to a random tag, which a timeout or a failure uses to end the call's child processes
 
     Raises:
         - ValueError if model is empty, thinking is not one of THINKING_SETTINGS, or thinking resolves
@@ -792,7 +854,8 @@ async def complete( model, system_prompt, user_prompt, query_fn=None, timeout_se
           seen before the call costs nothing against a cap; one that happens while the call runs is
           found after the charge
         - CallBudgetExceeded if the model has used its cap; nothing is contacted
-        - ModelCallError if the call raises, times out, ends in an error result, or returns no text
+        - ModelCallTimeout, a ModelCallError, if the Claude Code call runs past timeout_seconds; every process carrying the call's tag is killed first
+        - ModelCallError if the call raises, times out, ends in an error result, or returns no text; a call that raised or ended in an error result has its tagged processes killed too
     """
     if not model: raise ValueError( "model id is required: the harness has no default model" )
     if thinking not in THINKING_SETTINGS: raise ValueError( f"thinking must be one of {THINKING_SETTINGS}, got {thinking!r}" )
@@ -811,6 +874,7 @@ async def complete( model, system_prompt, user_prompt, query_fn=None, timeout_se
         return text
     _charge( model )
     query_fn = sdk_query if query_fn is None else query_fn
+    tag      = uuid.uuid4().hex[ :16 ]
     extra    = { "thinking": { "type": "disabled" } } if thinking == "off" else {}
     options  = ClaudeAgentOptions(
         model           = model,
@@ -822,6 +886,7 @@ async def complete( model, system_prompt, user_prompt, query_fn=None, timeout_se
         cwd             = CWD if CWD is not None else cu.get_project_root(),
         setting_sources = list( SETTING_SOURCES ),
         extra_args      = dict( ISOLATION_ARGS ),
+        env             = { CALL_TAG_ENV: tag },
         **extra,
     )
     parts = []
@@ -835,18 +900,40 @@ async def complete( model, system_prompt, user_prompt, query_fn=None, timeout_se
                 _note_claude_usage( message )
                 if message.is_error:
                     detail = f"{message.subtype}: {str( message.result )[ :300 ]}"
+                    if login_reply( detail ): raise ModelLoginExpired( login_hint( f"model call to {model} ended in an error result: {detail}" ) )
                     limited = limit_reply( message, detail )
                     raise ( ModelRateLimited if limited else ModelCallError )( f"model call to {model} ended in an error result: {detail}" )
 
     try:
         await asyncio.wait_for( collect(), timeout_seconds )
     except ModelCallError:
+        kill_tagged_processes( tag )
         raise
     except asyncio.TimeoutError as e:
-        raise ModelCallError( f"model call to {model} timed out after {timeout_seconds}s" ) from e
+        kill_tagged_processes( tag )
+        raise ModelCallTimeout( f"model call to {model} timed out after {timeout_seconds}s" ) from e
     except Exception as e:
+        kill_tagged_processes( tag )
         raise ModelCallError( f"model call to {model} failed: {e}" ) from e
     text = "".join( parts ).strip()
     if not text: raise ModelCallError( f"model call to {model} returned no text" )
     if scope is not None: scope.calls.append( ( stage, time.monotonic() - started ) )
     return text
+
+
+def complete_sync( model, system_prompt, user_prompt, **options ):
+    """
+    Send one prompt to a model from synchronous code that may sit inside a running event loop.
+
+    Requires:
+        - the arguments are those of complete: options holds query_fn, timeout_seconds or thinking, all optional
+
+    Ensures:
+        - the call runs on a worker thread with an event loop of its own, so it never meets the caller's loop
+        - returns the reply text of complete, never empty
+
+    Raises:
+        - whatever complete raises
+    """
+    with concurrent.futures.ThreadPoolExecutor( max_workers=1 ) as pool:
+        return pool.submit( lambda: asyncio.run( complete( model, system_prompt, user_prompt, **options ) ) ).result()

@@ -38,7 +38,8 @@
 | GET | `/health` | Public | Simplified health check (2 fields only, by choice — backs a 30s docker healthcheck) |
 | GET | `/api/code-identity` | Public | Which code the running process holds — captured at module import, never re-read |
 | GET | `/api/init` | Admin | Hot-reload config; `?config_block_id=` also swaps the running DB connection. Admin-only — it was `Public` before, which is what made it a P1 |
-| POST | `/api/prediction-engine/reset` | Auth | Reset the PredictionEngine singleton; `?drop_table=true` clears the decision rows. If the clear fails the singleton is still reset but the answer is `status: error` with `table_dropped: false`. Was an **unauthenticated GET whose `drop_table` defaulted to true** — hardened to POST + credential + default false |
+| POST | `/api/prediction-engine/reset` | Auth | Reset the PredictionEngine singleton; `?drop_table=true` clears the decision rows (and only on a test database: the repository refuses any database whose name has no `test` word) and `?clear_pending=true` empties the pending map, and each is honoured only under a `[Lupin: Testing]` config block (otherwise status `error` and nothing is reset); `clear_pending` empties the notification router's in-memory pending map, the state a restart loses, and answers `pending_cleared`. If the clear fails the singleton is still reset but the answer is `status: error` with `table_dropped: false`. Was an **unauthenticated GET whose `drop_table` defaulted to true** — hardened to POST + credential + default false |
+| GET | `/api/prediction-engine/accuracy` | Admin | Accuracy of the prediction log over `window_days` (30 by default), with `category`, `response_type` and `sender_id` filters. `accuracy_rate` is strict whole-card correctness over scored rows (`accuracy_match` present); with none scored it is `null` and `status` is `insufficient data`. Rows whose `forecast_source` is `test_override` are never counted. Admin only, because it reports across users |
 | GET | `/api/get-session-id` | Public | Generate new session ID. Warning: Not read-only: it grows `TwoWordIdGenerator.generated_ids`, a process-lifetime set that is never pruned |
 | GET | `/api/auth-test` | JWT | Verify token validity |
 | GET | `/api/config/client` | JWT | Get client configuration values |
@@ -86,6 +87,7 @@ That is why the population was re-derived rather than patched.
 | POST | `/api/notify` | API Key or JWT | Send notification to user |
 | POST | `/api/notify/response` | JWT | Submit response to notification |
 | POST | `/api/notify/prediction-vote/{notification_id}` | Credential | Vote on a prediction-engine suggestion |
+| POST | `/api/notify/prediction-seen/{notification_id}` | Credential | Record that the forecast hint was rendered (`rendered`) and/or its fold opened (`fold_opened`), and an optional `draft_at_reveal`. The server stores the first of each and ignores later calls; an unreported event stays null. 404 when no forecast row exists, 422 on a non-UUID id |
 | GET | `/api/notifications/{user_id}` | Owner | Get user notifications (with filters) |
 | GET | `/api/notifications/{user_id}/next` | Owner | Get next unplayed notification |
 | POST | `/api/notifications/{notification_id}/played` | Credential | Mark notification as played |

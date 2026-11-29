@@ -29,6 +29,13 @@ from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 import cosa.rest.routers.notifications as N
+from tests.helpers.fake_database import fake_no_forecast_row
+
+
+@pytest.fixture( autouse=True )
+def forecast_database( monkeypatch ):
+    """An answer reads its forecast row; here there is none, and no database is opened."""
+    yield from fake_no_forecast_row( monkeypatch )
 
 
 ADDRESSEE = "1234abcd-1234-4678-9234-567812abcdef"   # hex letters, so upper-casing it changes the spelling
@@ -45,13 +52,14 @@ class Row:
     """A notification row; only `update_response` changes it, the way the real repository does."""
 
     def __init__( self, state="delivered", expires_at=None, recipient_id=ADDRESSEE ):
-        self.state          = state
-        self.expires_at     = expires_at
-        self.recipient_id   = recipient_id
-        self.job_id         = None
-        self.sender_id      = "claude.code@x#abcd1234"
-        self.sender_persona = "tiberius"
-        self.response_value = None
+        self.state            = state
+        self.expires_at       = expires_at
+        self.recipient_id     = recipient_id
+        self.job_id           = None
+        self.sender_id        = "claude.code@x#abcd1234"
+        self.sender_persona   = "tiberius"
+        self.response_options = None
+        self.response_value   = None
 
 
 class Store:
@@ -64,7 +72,7 @@ class Store:
     def get_by_id( self, notification_id ):
         return self.row
 
-    def update_response( self, notification_id, response_dict ):
+    def update_response( self, notification_id, response_dict, expected_state=None ):
         self.writes.append( response_dict )
         self.row.state          = "responded"
         self.row.response_value = response_dict

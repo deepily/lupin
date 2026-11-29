@@ -3410,6 +3410,8 @@ class NotificationsUI {
                 "task_store_changed",
                 // Row 063fc1a8: an administrator flipped a scheduled job's switch. Queue socket only.
                 "cron_job_switch_changed",
+                // Phase 6: the late Haiku forecast of a card. Queue socket only.
+                "prediction_hint_updated",
                 "auth_success",
                 "auth_error",
                 "connect",
@@ -3745,6 +3747,11 @@ class NotificationsUI {
                 case "cron_job_switch_changed":
                     // Row 063fc1a8: cron-jobs.js owns the section; this only hands it the row.
                     if ( window.cronJobs ) window.cronJobs.applyEvent( envelope );
+                    break;
+
+                case "prediction_hint_updated":
+                    // Phase 6: the background Haiku forecast of a card finished.
+                    this.handlePredictionHintUpdated( envelope );
                     break;
 
                 case "notification_responded":
@@ -13377,19 +13384,17 @@ class NotificationsUI {
          * DELETING `FULL`. The two are one choice, not two. Read row 307943fb before
          * touching either.
          *
-         * ⚠️ THE IDLE CASE (created 0, closed 0) RENDERS `FULL` ON A COMPLETELY EMPTY
-         * BOARD, and that is a consequence of the same ruling rather than a separate
-         * decision. Row f7c4f537 called it "surprising and probably wrong" while it was
-         * still open; row ca08f05e, which asked it separately, was DROPPED as subsumed
-         * into 307943fb on the ground that the empty board and the at-the-line case are
-         * one vocabulary choice seen from two inputs. Rick's keypress settled both.
-         * Recorded here rather than silently: if it reads wrong on screen, that is a new
-         * decision for Rick, not a bug to patch in this function.
+         * THE IDLE CASE (created 0, closed 0) IS NOT `FULL`. Rick ruled on 2026-11-28
+         * (row 57dd9288) that an empty window must not read as at capacity. It renders
+         * "idle" when the server sends no room number. With free_creates above 1 it sends one.
+         * The one-less ruling stands for every window with anything in it.
          *
          * Ensures:
          *     - the gate already refusing -> "  · CLOSE N". Checked FIRST, because
          *       already-failing must never read as capacity: FULL means AT CAPACITY,
          *       STILL LEGAL, while this means ILLEGAL NOW — same number, different fact
+         *     - created 0, closed 0, close_needed 0 and no room_for above 0 -> "  · idle". A shut
+         *       gate sends no close_needed, so it never reads as idle
          *     - room_for > 0  -> "  · Room for N more". No singular form:
          *       "Room for 1 more" already reads correctly
          *     - room_for === 0 -> "  · FULL", in capitals, exactly as ratified
@@ -13409,6 +13414,12 @@ class NotificationsUI {
 
         if ( Number.isFinite( payload.room_for ) && payload.room_for > 0 ) {
             return `  · Room for ${payload.room_for} more`;
+        }
+
+        // An empty window with an open gate. Asked before FULL, so an older server
+        // still sending room_for 0 here cannot paint it.
+        if ( payload.created === 0 && payload.closed === 0 && payload.close_needed === 0 ) {
+            return "  · idle";
         }
 
         // AT CAPACITY, STILL LEGAL. Not "Room for 0 more" — Rick ratified the word, in
@@ -13519,6 +13530,9 @@ class NotificationsUI {
          * Ensures: true when it would admit; an unmeasurable ratio is not a refusal
          */
         if ( !Number.isFinite( threshold ) ) return true;
+        // A window holding fewer than free_creates creates is open, unless the threshold is 0.
+        if ( threshold > 0 && payload && Number.isFinite( payload.created ) &&
+             Number.isFinite( payload.free_creates ) && payload.created < payload.free_creates ) return true;
         if ( !payload || !Number.isFinite( payload.ratio ) ) {
             // \u221e (created but nothing closed) is a deny; an idle window allows.
             return !( payload && Number.isFinite( payload.created ) && payload.created > 0 );
@@ -13714,6 +13728,7 @@ class NotificationsUI {
             thresholdValue : document.getElementById( "flow-ratio-threshold-value" ),
             window         : document.getElementById( "flow-ratio-window" ),
             windowValue    : document.getElementById( "flow-ratio-window-value" ),
+            freeCreates    : document.getElementById( "flow-ratio-free-creates" ),
             reset          : document.getElementById( "flow-ratio-reset" ),
             managerPull    : document.getElementById( "manager-pull-toggle" ),
             status         : document.getElementById( "flow-ratio-controls-status" )
@@ -13763,9 +13778,11 @@ class NotificationsUI {
         const windowDays          = this._flowRatioWindowDays( settings.window_hours );
         els.window.value          = windowDays;
         els.windowValue.textContent    = `${windowDays}d`;
+        if ( els.freeCreates ) els.freeCreates.value = settings.free_creates ?? "";
 
         const overridden = settings.window_source === "override" ||
-                           settings.threshold_source === "override";
+                           settings.threshold_source === "override" ||
+                           settings.free_creates_source === "override";
         els.status.textContent = overridden ? "saved override" : "from config";
         this._paintFlowRatioVerdict();
         return true;
@@ -13781,7 +13798,7 @@ class NotificationsUI {
         /**
          * PATCH the operator's ratio settings, then repaint from the SERVER's answer.
          *
-         * @param {object} patch - { allow_below } and/or { window_hours }
+         * @param {object} patch - any of { allow_below }, { window_hours }, { free_creates }
          *
          * Ensures:
          *     - Repaints from the RESPONSE, never from `patch`. The server clamps, so
@@ -14041,6 +14058,18 @@ class NotificationsUI {
             // that speaks days, so the API keeps taking the hours it always took.
             this.saveFlowRatioSettings( { window_hours: Number( els.window.value ) * 24 } );
         } );
+
+        // Guarded like the toggle below: a cached page may lack the box.
+        if ( els.freeCreates ) {
+            els.freeCreates.addEventListener( "change", () => {
+                // An emptied box is not 0: Number( "" ) would silently turn the allowance off.
+                if ( els.freeCreates.value === "" ) {
+                    this.fetchFlowRatioSettings().then( s => this._paintFlowRatioSettings( s ) );
+                    return;
+                }
+                this.saveFlowRatioSettings( { free_creates: Number( els.freeCreates.value ) } );
+            } );
+        }
 
         els.reset.addEventListener( "click", () => this.resetFlowRatioSettings() );
 
@@ -21635,6 +21664,9 @@ class NotificationsUI {
             idoc.addEventListener( "click", ( ev ) => {
                 const a = ev.target && ev.target.closest ? ev.target.closest( "a[href]" ) : null;
                 if ( !a ) return;
+                // The folder listing's ↗ link opens its own tab through its target="_blank"; claiming it
+                // would render it in the pane. The marker is NEW_TAB_ATTR in shared/doc-new-tab-link.js.
+                if ( a.hasAttribute( "data-doc-new-tab" ) ) return;
                 const norm = this._normalizeDocLinkHref( a.getAttribute( "href" ) );
                 if ( !norm ) return;
                 if ( norm.startsWith( "/app/docs?path=" ) ) {
@@ -27539,7 +27571,7 @@ class NotificationsUI {
 
         card.innerHTML = `
             <div class="action-required-header">
-                <button class="action-required-cancel-btn" data-notification-id="${notification.id}" title="Cancel and use default (Esc)">
+                <button class="action-required-cancel-btn" data-notification-id="${notification.id}" title="Dismiss without answering (Esc)">
                     ✕
                 </button>
                 <div class="action-required-title">${projectBadge}${this.escapeHtml( notification.title || notification.message )}</div>
@@ -27799,13 +27831,20 @@ class NotificationsUI {
      *   - Displays predicted value, confidence percentage, and strategy label
      */
     buildPredictionHintSection( notification ) {
-        const hint = notification.prediction_hint;
-        if ( !hint ) {
-            return `
-                <div class="prediction-hint prediction-hint-cold">
-                    <div class="prediction-hint-label">Learning, no prediction yet</div>
-                </div>
-            `;
+        const hint  = notification.prediction_hint;
+        const state = hint ? ( hint.state || 'ready' ) : 'insufficient_evidence';
+        if ( state !== 'ready' ) {
+            // Every card gets a fold, whatever the state; only a ready forecast has a value to show.
+            const stateText = {
+                insufficient_evidence : 'Learning, no prediction yet',
+                below_threshold       : 'Forecast too uncertain to show',
+                unavailable           : 'Forecast unavailable'
+            };
+            const cold = state === 'insufficient_evidence' ? ' prediction-hint-cold' : '';
+            return this._wrapPredictionFold( notification, state, `
+                <div class="prediction-hint-label">${this.escapeHtml( stateText[ state ] || stateText.unavailable )}</div>
+                ${this._buildAlwaysYesLine( hint )}
+            `, cold );
         }
 
         const confidence   = Math.round( hint.confidence * 100 );
@@ -27865,13 +27904,194 @@ class NotificationsUI {
 
         const voteControls = this._buildPredictionVoteControls( notification, confidence, hint );
 
-        return `
-            <div class="prediction-hint">
+        return this._wrapPredictionFold( notification, 'ready', `
                 <div class="prediction-hint-label">${this.escapeHtml( predictedText )}</div>
+                <div class="prediction-hint-confidence">Confidence ${confidence}% (${this.escapeHtml( String( hint.retrieval_metric ) )} similarity)</div>
                 <div class="prediction-hint-strategy">${strategy}</div>
+                ${this._buildAlwaysYesLine( hint )}
                 ${voteControls}
-            </div>
+        `, '' );
+    }
+
+    /**
+     * Wraps a forecast's inner HTML in a native details fold that starts closed.
+     *
+     * An id that was opened earlier stays open on a re-render. The first paint of an id reports "rendered".
+     */
+    _wrapPredictionFold( notification, state, innerHtml, extraClass ) {
+        const id   = notification.id;
+        const open = id && this._predictionFoldOpen && this._predictionFoldOpen.has( id ) ? ' open' : '';
+        if ( id ) this._reportPredictionSeen( id, 'rendered' );
+        return `
+            <details class="prediction-hint prediction-hint-fold${extraClass}" data-testid="prediction-hint-fold"
+                     data-notification-id="${this.escapeHtml( String( id ) )}" data-hint-state="${state}"
+                     data-response-type="${this.escapeHtml( String( notification.response_type ) )}"${open}>
+                <summary class="prediction-hint-summary">Forecast</summary>
+                ${innerHtml}
+                ${this._buildContextForecastLine( notification )}
+            </details>
         `;
+    }
+
+    /**
+     * Words the card's background Haiku forecast for its fold.
+     *
+     * Ensures:
+     *   - forecasting, unavailable and forecast_timed_out each read their own text
+     *   - a ready forecast reads "Haiku forecast: <value> (<confidence>%)", a yes/no value capitalised and a multiple-choice value as header: choice pairs
+     */
+    _contextForecastText( responseType, forecast ) {
+        if ( forecast.state !== 'ready' ) {
+            const text = {
+                forecasting        : 'Haiku forecast: still forecasting',
+                unavailable        : 'Haiku forecast unavailable',
+                forecast_timed_out : 'Haiku forecast timed out'
+            };
+            return text[ forecast.state ] || text.unavailable;
+        }
+        const value   = forecast.predicted_value;
+        const answers = value && value.answers;
+        let shown;
+        if ( responseType === 'yes_no' && typeof value === 'string' ) shown = value.charAt( 0 ).toUpperCase() + value.slice( 1 );
+        else if ( answers ) shown = Object.entries( answers ).map( ( [ header, val ] ) => Array.isArray( val ) ? `${header}: [${val.join( ', ' )}]` : `${header}: ${val}` ).join( '; ' );
+        else shown = typeof value === 'string' ? value : JSON.stringify( value );
+        return `Haiku forecast: ${shown} (${Math.round( Number( forecast.confidence ) * 100 )}%)`;
+    }
+
+    /**
+     * Builds the fold's line for the card's background Haiku forecast, or an empty string.
+     *
+     * The forecast comes from the last prediction_hint_updated frame for the card, or else from the hint the card arrived with.
+     */
+    _buildContextForecastLine( notification ) {
+        const id       = notification.id;
+        const hint     = notification.prediction_hint;
+        const forecast = ( id && this._contextForecasts && this._contextForecasts[ id ] ) || ( hint && hint.context_forecast );
+        if ( !forecast ) return '';
+        return `<div class="prediction-hint-context" data-testid="prediction-hint-context" data-context-state="${this.escapeHtml( String( forecast.state ) )}">${this.escapeHtml( this._contextForecastText( notification.response_type, forecast ) )}</div>`;
+    }
+
+    /**
+     * Puts a card's new background Haiku forecast into every fold of that card on the page.
+     *
+     * Requires:
+     *   - envelope is a prediction_hint_updated frame, or carries the same two fields: notification_id and context_forecast
+     */
+    handlePredictionHintUpdated( envelope ) {
+        const id       = envelope.notification_id;
+        const forecast = envelope.context_forecast;
+        if ( !id || !forecast ) return;
+        this._contextForecasts = this._contextForecasts || {};
+        this._contextForecasts[ id ] = forecast;
+        document.querySelectorAll( 'details.prediction-hint-fold' ).forEach( ( fold ) => {
+            if ( fold.dataset.notificationId !== id ) return;
+            let line = fold.querySelector( '.prediction-hint-context' );
+            if ( !line ) {
+                line = document.createElement( 'div' );
+                line.className = 'prediction-hint-context';
+                line.setAttribute( 'data-testid', 'prediction-hint-context' );
+                fold.appendChild( line );
+            }
+            line.setAttribute( 'data-context-state', forecast.state );
+            line.textContent = this._contextForecastText( fold.dataset.responseType, forecast );
+        } );
+    }
+
+    /**
+     * Reads a card's current Haiku forecast when its fold opens mid-forecast.
+     *
+     * A failed call changes nothing; the next open asks again.
+     */
+    async _refreshContextForecast( fold ) {
+        if ( !fold.querySelector( '[data-context-state="forecasting"]' ) ) return;
+        const id = fold.dataset.notificationId;
+        try {
+            const response = await this.authedFetch( `/api/notify/prediction-hint/${encodeURIComponent( id )}` );
+            if ( !response.ok ) return;
+            const body = await response.json();
+            this.handlePredictionHintUpdated( { notification_id: id, context_forecast: body.context_forecast } );
+        } catch ( err ) {
+            this.log( 'Context forecast refresh failed:', err );
+        }
+    }
+
+    /**
+     * Builds the always-yes line, or an empty string.
+     *
+     * Example: "Always yes would be right 52 of 59 times".
+     */
+    _buildAlwaysYesLine( hint ) {
+        const rate = hint ? hint.always_yes_rate : null;
+        if ( !rate ) return '';
+        return `<div class="prediction-hint-always-yes">Always yes would be right ${Number( rate.yes )} of ${Number( rate.n )} times</div>`;
+    }
+
+    /**
+     * Says what a card's answer would be if submitted now, as the seen route stores it.
+     *
+     * Requires:
+     *   - id is a notification id
+     *
+     * Ensures:
+     *   - returns { value } holding the string the submit button would send, or null
+     *   - a yes/no card returns null, because choosing is submitting
+     *   - an open-ended card gives its trimmed text; a multiple-choice card gives the saved answers plus the question on screen,
+     *     and a batch card its non-empty fields, as the JSON text of { answers: { header: pick or [picks] } }
+     *   - an empty answer, a card with no controls on screen, or a draft over 4096 characters as the route counts it returns null
+     *   - a throw while reading the controls returns null, so the report that the fold opened is never held back
+     *   - reads only: no field is marked invalid and no state changes
+     */
+    _draftAtReveal( id ) {
+        try {
+            return this._readDraftAtReveal( id );
+        } catch ( err ) {
+            this.log( '_draftAtReveal: reading the controls failed, no draft sent:', err );
+            return null;
+        }
+    }
+
+    /**
+     * Reads the draft from the controls; _draftAtReveal guards the call.
+     */
+    _readDraftAtReveal( id ) {
+        const state = this.actionRequiredNotifications.get( id );
+        const card  = document.getElementById( `action-required-${id}` );
+        if ( !state || !card ) return null;
+        const type  = state.notification.response_type;
+        const text  = type === 'open_ended' ? card.querySelector( '.response-text-input' ).value : '';
+        const batch = Array.from( card.querySelectorAll( '.batch-text-input' ), ( input ) => [ input.dataset.header, input.value ] );
+        const shown = type === 'multiple_choice' ? this._peekCurrentQuestionAnswer( id ) : null;
+        // Without the shared module this throws, and _draftAtReveal then sends no draft.
+        return window.LUPIN_DRAFT_AT_REVEAL.buildDraft( type, { text, batch, saved: state.collectedAnswers, shown } );
+    }
+
+    /**
+     * Tells the server a forecast was rendered or its fold opened.
+     *
+     * Each event goes once per id. A failure is forgotten, so a later call retries.
+     * A fold-open carries draft_at_reveal when a draft is given; a render never does, and a null draft sends the call as it was.
+     */
+    async _reportPredictionSeen( notificationId, event, draft = null ) {
+        this._predictionSeenSent = this._predictionSeenSent || new Set();
+        // The draft of the first fold-open is kept for a retry, so a failed call never resends a draft read after the forecast was shown.
+        this._predictionFirstDraft = this._predictionFirstDraft || new Map();
+        if ( event === 'fold_opened' ) {
+            if ( !this._predictionFirstDraft.has( notificationId ) ) this._predictionFirstDraft.set( notificationId, draft );
+            draft = this._predictionFirstDraft.get( notificationId );
+        }
+        const key = `${notificationId}|${event}`;
+        if ( this._predictionSeenSent.has( key ) ) return;
+        this._predictionSeenSent.add( key );
+        try {
+            const response = await this.authedFetch(
+                `/api/notify/prediction-seen/${encodeURIComponent( notificationId )}`,
+                { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify( event === 'rendered' ? { rendered: true } : ( draft ? { fold_opened: true, draft_at_reveal: draft } : { fold_opened: true } ) ) }
+            );
+            if ( !response.ok ) this._predictionSeenSent.delete( key );
+        } catch ( err ) {
+            this._predictionSeenSent.delete( key );
+        }
     }
 
     /**
@@ -27899,6 +28119,16 @@ class NotificationsUI {
      * Attach one document click listener that sends prediction votes.
      */
     _setupPredictionVoteDelegation() {
+        // A toggle event does not bubble, so listen in the capture phase. Only an open is remembered and reported.
+        document.addEventListener( 'toggle', ( e ) => {
+            const fold = e.target && e.target.matches && e.target.matches( 'details.prediction-hint-fold' ) ? e.target : null;
+            if ( !fold || !fold.open ) return;
+            const id = fold.dataset.notificationId;
+            this._predictionFoldOpen = this._predictionFoldOpen || new Set();
+            this._predictionFoldOpen.add( id );
+            this._reportPredictionSeen( id, 'fold_opened', this._draftAtReveal( id ) );
+            this._refreshContextForecast( fold );
+        }, true );
         document.addEventListener( 'click', ( e ) => {
             const voteBtn = e.target.closest( '.prediction-vote-btn' );
             if ( !voteBtn ) return;
@@ -28253,23 +28483,40 @@ class NotificationsUI {
      *   - Returns null and shows validation error if no selection
      */
     getCurrentQuestionAnswer( notificationId ) {
+        const answer = this._peekCurrentQuestionAnswer( notificationId );
+        if ( answer === null ) {
+            document.getElementById( `action-required-${notificationId}` )?.querySelector( '.response-multiple-choice' )?.classList.add( 'invalid' );
+        }
+        return answer || null;
+    }
+
+    /**
+     * Reads the current question's answer from the UI and changes nothing.
+     *
+     * Requires:
+     *   - notificationId corresponds to an active multiple_choice notification
+     *
+     * Ensures:
+     *   - Returns { header, value } for the current question
+     *   - Returns null when nothing usable is chosen (a ticked Other with no text counts as nothing)
+     *   - Returns undefined when the card, its state or its question cannot be found
+     *   - Marks nothing invalid
+     */
+    _peekCurrentQuestionAnswer( notificationId ) {
         const card      = document.getElementById( `action-required-${notificationId}` );
         const container = card?.querySelector( '.response-multiple-choice' );
-        if ( !container ) return null;
+        if ( !container ) return undefined;
 
         const state = this.actionRequiredNotifications.get( notificationId );
-        if ( !state ) return null;
+        if ( !state ) return undefined;
 
         const questionIndex = state.currentQuestionIndex || 0;
         const questions     = state.notification.response_options?.questions || [];
         const question      = questions[ questionIndex ];
-        if ( !question ) return null;
+        if ( !question ) return undefined;
 
         const checked = container.querySelectorAll( '.mc-input:checked' );
-        if ( checked.length === 0 ) {
-            container.classList.add( 'invalid' );
-            return null;
-        }
+        if ( checked.length === 0 ) return null;
 
         const answers = [];
         checked.forEach( input => {
@@ -28282,10 +28529,7 @@ class NotificationsUI {
         } );
 
         // Handle case where "Other" was selected but no text entered
-        if ( answers.length === 0 ) {
-            container.classList.add( 'invalid' );
-            return null;
-        }
+        if ( answers.length === 0 ) return null;
 
         return {
             header: question.header,
@@ -29231,6 +29475,14 @@ class NotificationsUI {
             return;
         }
 
+        // A dismissed card took no default, so it is only removed, never shown as timed out.
+        if ( envelope.dismissed ) {
+            state.isResponded = true;
+            this.stopCountdownTimer( notificationId );
+            this.cancelActionRequired( notificationId );
+            return;
+        }
+
         // Server timeout occurred
         this.handleLocalTimeout( notificationId );
     }
@@ -29434,17 +29686,18 @@ class NotificationsUI {
     }
 
     /**
-     * Cancels the active action-required notification by submitting the default value.
+     * Dismisses the active action-required notification without answering it.
      * Triggered by Cancel button click or Escape key.
      *
      * Requires:
      *   - notificationId corresponds to an active action-required notification
      *
      * Ensures:
-     *   - Submits response_default value (or 'no' for yes_no, '' for others)
-     *   - Notification is dismissed same as a normal response
+     *   - Posts `dismissed: true` and no response value, so the server settles the card with no answer and no default
+     *   - On success the card is removed; a failed post leaves it answerable and says so
+     *   - A card already finished is only cleaned up
      */
-    cancelActionRequired( notificationId ) {
+    async cancelActionRequired( notificationId ) {
         this.log( `🔴 cancelActionRequired CALLED at ${Date.now()} for ${notificationId}` );
         const state = this.actionRequiredNotifications.get( notificationId );
         if ( !state ) {
@@ -29482,25 +29735,27 @@ class NotificationsUI {
             return;
         }
 
-        const notification = state.notification;
-        let defaultValue = notification.response_default;
-
-        // Fallback defaults based on response type
-        if ( defaultValue === undefined || defaultValue === null ) {
-            if ( notification.response_type === 'yes_no' ) {
-                defaultValue = 'no';
-            } else if ( notification.response_type === 'multiple_choice' || notification.response_type === 'open_ended_batch' ) {
-                // For multiple choice and batch, return a cancelled/timeout response structure
-                defaultValue = JSON.stringify( { cancelled: true, answers: {} } );
-            } else {
-                defaultValue = '[cancelled]';
-            }
+        state.isResponded = true;
+        if ( this.activeTTSItem?.id === notificationId ) {
+            this.stopTTSAndAdvance();
         }
 
-        this.log( `cancelActionRequired: Cancelling ${notificationId} with default value: "${defaultValue}"` );
+        try {
+            const apiResponse = await this.authedFetch( '/api/notify/response', {
+                method  : 'POST',
+                headers : { 'Content-Type': 'application/json' },
+                body    : JSON.stringify( { notification_id: notificationId, dismissed: true } )
+            } );
+            if ( !apiResponse.ok ) throw new Error( `HTTP ${apiResponse.status}` );
+        } catch ( error ) {
+            this.error( "Failed to dismiss:", error );
+            state.isResponded = false;  // Allow retry
+            alert( `Failed to dismiss: ${error.message}` );
+            return;
+        }
 
-        // Submit the default value
-        this.submitResponse( notificationId, defaultValue );
+        this.stopCountdownTimer( notificationId );
+        await this.cancelActionRequired( notificationId );  // finished now, so this only cleans up
     }
 
     /**

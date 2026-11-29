@@ -38,6 +38,12 @@ export const PREDICTION_VOTE_MIN_PCT = 50;
 /** The path prefix of the prediction vote endpoint. */
 export const PREDICTION_VOTE_ENDPOINT_PREFIX = "/api/notify/prediction-vote/";
 
+/** The path prefix of the endpoint that records a hint was rendered or its fold opened. */
+export const PREDICTION_SEEN_ENDPOINT_PREFIX = "/api/notify/prediction-seen/";
+
+/** The two client events the seen route records. */
+export type PredictionSeenEvent = "rendered" | "fold_opened";
+
 /** The hint context of each notification and the vote cast on it, and the call that votes. */
 export interface PredictionVoteStore {
   /** Stash the hint context for a notification id (renderer paint-time call). */
@@ -50,6 +56,20 @@ export interface PredictionVoteStore {
    * the caller, which swallows it — the control stays unhighlighted for retry).
    */
   vote( notificationId: string, dir: PredictionVoteDir ): Promise<boolean>;
+  /** True when the fold of this notification's hint was opened. */
+  isFoldOpen( notificationId: string ): boolean;
+  /**
+   * Report a render or a fold-open of a hint.
+   *
+   * Each event is sent once per notification and a repeat is dropped. A fold-open is also
+   * remembered for `isFoldOpen`. A failed call is forgotten, so the next report retries, and
+   * it never throws.
+   *
+   * A fold-open carries `draft_at_reveal` when a draft is given, and a render never does. No draft, or null,
+   * sends the call as it was, so an empty answer is never sent as an empty value.
+   * The first fold-open's draft is the one kept. A retry sends it again, never a draft read after the forecast showed.
+   */
+  reportSeen( notificationId: string, event: PredictionSeenEvent, draft?: { value: string } | null ): Promise<void>;
   /** Test/cleanup helper. */
   disposeForTesting(): void;
 }
@@ -71,6 +91,12 @@ class PredictionVoteStoreImpl implements PredictionVoteStore {
 
   private readonly contexts = new Map<string, PredictionVoteContext>();
   private readonly votes    = new Map<string, PredictionVoteDir>();
+  // Which seen events were sent, keyed "<id>|<event>". A fold-open is kept even when the
+  // call fails, because the reader did open it and the card must stay open on a repaint.
+  private readonly seenSent  = new Set<string>();
+  private readonly foldOpens = new Set<string>();
+  // The draft taken at each card's first fold-open, kept so a retry after a failed call sends it and not a later one.
+  private readonly firstDrafts = new Map<string, { value: string } | null>();
 
   /**
    * Stores the bus and API client and the clock, which defaults to the current time.
@@ -131,12 +157,45 @@ class PredictionVoteStoreImpl implements PredictionVoteStore {
   }
 
   /**
+   * Returns true when the fold of the notification's hint was opened.
+   */
+  isFoldOpen( notificationId: string ): boolean {
+    return this.foldOpens.has( notificationId );
+  }
+
+  /**
+   * Sends one seen event per notification and forgets it when the call fails.
+   */
+  async reportSeen( notificationId: string, event: PredictionSeenEvent, draft?: { value: string } | null ): Promise<void> {
+    if ( !notificationId ) return;
+    if ( event === "fold_opened" ) {
+      this.foldOpens.add( notificationId );
+      if ( !this.firstDrafts.has( notificationId ) ) this.firstDrafts.set( notificationId, draft ?? null );
+      draft = this.firstDrafts.get( notificationId );
+    }
+    const key = `${ notificationId }|${ event }`;
+    if ( this.seenSent.has( key ) ) return;
+    this.seenSent.add( key );
+    try {
+      await this.api.post<unknown>(
+        PREDICTION_SEEN_ENDPOINT_PREFIX + encodeURIComponent( notificationId ),
+        event === "rendered" ? { rendered: true } : draft ? { fold_opened: true, draft_at_reveal: draft } : { fold_opened: true },
+      );
+    } catch ( _err ) {
+      this.seenSent.delete( key );
+    }
+  }
+
+  /**
    * Clears all saved contexts and votes; used by tests.
    */
   /* c8 ignore start */ // Test-only cleanup helper; not exercised in production wiring.
   disposeForTesting(): void {
     this.contexts.clear();
     this.votes.clear();
+    this.seenSent.clear();
+    this.foldOpens.clear();
+    this.firstDrafts.clear();
   }
   /* c8 ignore stop */
 }
@@ -147,4 +206,28 @@ export function createPredictionVoteStore(
   opts: PredictionVoteStoreOptions,
 ): PredictionVoteStore {
   return new PredictionVoteStoreImpl( opts );
+}
+
+/**
+ * Stash a card's hint context, cast the vote, and call `revert` when it is not recorded.
+ *
+ * Shared by the notification list and the Action Required card.
+ *
+ * Requires:
+ *   - store is a PredictionVoteStore, or a test double of its setContext and vote
+ *
+ * Ensures:
+ *   - the context is set before the vote is sent
+ *   - `revert` runs once when the vote is refused or the call throws
+ */
+/* c8 ignore next */ // tsx phantom-branch artifact on function declaration line.
+export function castPredictionVote(
+  store  : Pick<PredictionVoteStore, "setContext" | "vote">,
+  id     : string,
+  dir    : PredictionVoteDir,
+  ctx    : PredictionVoteContext,
+  revert : () => void,
+): void {
+  store.setContext( id, ctx );
+  void store.vote( id, dir ).then( ( ok ) => { if ( !ok ) revert(); } ).catch( revert );
 }

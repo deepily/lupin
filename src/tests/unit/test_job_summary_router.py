@@ -22,6 +22,7 @@ class Deps:
     def crontab_text( self ): return None
     def host_zone( self ): return None
     def lock_held( self, path ): return False
+    def in_container( self ): return False
     def store_counts( self, key, now, days ): return None
 
 

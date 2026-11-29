@@ -1216,6 +1216,7 @@ def create_task(
             priority        = effective_priority,
             correlation_key = payload.correlation_key,
             allow_below     = frs.get_allow_below(),
+            free_creates    = frs.get_free_creates(),
             # The VERDICT still reads `effective_priority` above; this only stops the
             # refusal telling a petitioner "A P0 is exempt" (row d2b1b59a, Finding 4).
             petition        = petition_pending,
@@ -1267,10 +1268,11 @@ def create_task(
             # a few lines up, and it is the one path whose volume would drown the signal
             # this line exists to create. Every other permit reports.
             print( rules.ratio_gate_reading(
-                created     = ratio_counts[ "created" ],
-                closed      = ratio_counts[ "closed" ],
-                allow_below = frs.get_allow_below(),
-                verdict     = "allow",
+                created      = ratio_counts[ "created" ],
+                closed       = ratio_counts[ "closed" ],
+                allow_below  = frs.get_allow_below(),
+                verdict      = "allow",
+                free_creates = frs.get_free_creates(),
             ) )
 
         # A blocked MINT can be born stranded exactly like a transition (row 00a6bde2).
@@ -3783,7 +3785,7 @@ RATIO_DEFAULT_WINDOW_HOURS = frs.FALLBACK_WINDOW_HOURS   # retained for existing
     summary     = "Closed-vs-new ratio over a rolling window",
     description = (
         "Returns { created, closed, ratio, verdict, room_for, close_needed, headroom, "
-        "window_hours, allow_below, window_start, project } counted in SQL. The board's "
+        "window_hours, allow_below, free_creates, window_start, project } counted in SQL. The board's "
         "header and the creation gate are both thin consumers of this ONE payload, which "
         "is what stops them disagreeing with each other."
         "\n\n"
@@ -3792,7 +3794,11 @@ RATIO_DEFAULT_WINDOW_HOURS = frs.FALLBACK_WINDOW_HOURS   # retained for existing
         "- `room_for` — **the display number, and the ruled one.** How many more creates "
         "leave the ratio still under the threshold AFTER they land (LOOP semantics). "
         "`0` means AT CAPACITY BUT STILL LEGAL and is rendered as the word `FULL`. "
-        "`null` when the gate already refuses — that case is `close_needed`, not zero.\n"
+        "`null` when the gate already refuses — that case is `close_needed`, not zero. "
+        "An idle window (0 created, 0 closed) is never `0`: with `free_creates` N above 1 it is "
+        "N − 1, otherwise `null`, which the board renders as `idle`.\n"
+        "- `free_creates` — while the window holds fewer creates than this, the gate admits "
+        "whatever the ratio; `0` turns it off. A threshold of 0 stays shut regardless.\n"
         "- `headroom` — **the gate boundary. Diagnostic only, do NOT display.** The exact "
         "count the gate would admit, which is ALWAYS EXACTLY ONE MORE than `room_for` "
         "wherever there is any room, because the gate judges each create against the "
@@ -3809,8 +3815,8 @@ RATIO_DEFAULT_WINDOW_HOURS = frs.FALLBACK_WINDOW_HOURS   # retained for existing
         "The gate takes 3 because it judges create #3 at 12/13 = 0.92 BEFORE that row "
         "lands; only create #4, judged at 13/13 = 1.00, is refused. The display says 2 "
         "because after 3 creates the ratio is no longer under the threshold. "
-        "**`headroom` is always `room_for` + 1 wherever there is any room** \u2014 they "
-        "agree only when both are 0."
+        "**`headroom` is always `room_for` + 1 wherever `room_for` is a number.** An idle "
+        "window with no free creates is the exception: `headroom` is 1 and `room_for` is `null`."
         "\n"
         "The one-lower display is Rick's ruling of 2026-09-05 13:11:13 EDT, by keypress, on "
         "the option labelled \"Keep your three states - badge under-reports by one\" "
@@ -3872,13 +3878,14 @@ def get_flow_ratio(
           otherwise "refuse"
         - counts come from SQL `COUNT`, never a page length (TaskRepository.count_created_and_closed)
 
-    The window can flip the verdict, so it is echoed back: one live board gave 0.77 (allow) at 24h
-    and 1.10 (refuse) at 168h. `dropped` is not a closure, so deleting evidence cannot defeat the gate.
+    The window can flip the verdict, so it is echoed back (0.77 allow at 24h, 1.10 refuse at 168h).
+    Closed is done-only; a row now `wont_fix` or `dropped` also leaves the created count.
     """
     # Resolved per-request so an operator move takes effect without a bounce. An
     # explicit ?window_hours= still wins — the caller asked a specific question.
     if window_hours is None: window_hours = frs.get_window_hours()
-    allow_below = frs.get_allow_below()
+    allow_below  = frs.get_allow_below()
+    free_creates = frs.get_free_creates()
 
     since = datetime.now( timezone.utc ) - timedelta( hours=window_hours )
 
@@ -3891,21 +3898,22 @@ def get_flow_ratio(
     created = counts[ "created" ]
     closed  = counts[ "closed" ]
 
-    if closed == 0:
-        ratio   = None
-        verdict = "idle" if created == 0 else "refuse"
+    ratio = None if closed == 0 else round( created / closed, 2 )
+    if closed == 0 and created == 0:
+        verdict = "idle"
     else:
-        ratio   = round( created / closed, 2 )
-        verdict = "allow" if ratio < allow_below else "refuse"
+        # Asked of the gate, so free creates and the threshold are decided in one place.
+        refusal = rules.ratio_gate_advisory( created, closed, allow_below=allow_below, free_creates=free_creates )
+        verdict = "allow" if refusal is None else "refuse"
 
     # 🔴 A PROJECTION OF THE GATE, NEVER A SECOND GATE (Mr. Radio 🦉, 2026-09-05). Fed the
     # counts and the threshold THIS handler already read — not re-read, not re-counted —
     # and it asks `ratio_gate_advisory` itself rather than re-deriving the comparison.
     # Computing this in the browser, or from a second settings read, is what would let the
     # displayed number and the gate's behaviour drift apart.
-    headroom     = rules.ratio_gate_headroom( created, closed, allow_below )
-    close_needed = rules.ratio_gate_close_needed( created, closed, allow_below )
-    room_for     = rules.ratio_loop_headroom( created, closed, allow_below )
+    headroom     = rules.ratio_gate_headroom( created, closed, allow_below, free_creates )
+    close_needed = rules.ratio_gate_close_needed( created, closed, allow_below, free_creates )
+    room_for     = rules.ratio_loop_headroom( created, closed, allow_below, free_creates )
 
     return {
         "created"      : created,
@@ -3917,6 +3925,7 @@ def get_flow_ratio(
                                           # number of closures opens it (a zero threshold
                                           # is shut for everything, so naming a target
                                           # would name one that does not exist)
+        "free_creates" : free_creates,    # creates a window holds before the ratio applies
         "room_for"     : room_for,        # THE BADGE RENDERS THIS ONE, and it is the
                                           # gate's number MINUS ONE by Rick's keypress
                                           # 2026-09-05 13:11:13 EDT ("Keep your three
@@ -3982,12 +3991,16 @@ class FlowRatioSettingsRequest( BaseModel ):
         default=None, ge=frs.MIN_ALLOW_BELOW, le=frs.MAX_ALLOW_BELOW,
         description="The gate opens on a ratio STRICTLY BELOW this number."
     )
+    free_creates : Optional[ int ]   = Field(
+        default=None, ge=frs.MIN_FREE_CREATES, le=frs.MAX_FREE_CREATES,
+        description="The ratio rule applies only once a window holds this many creates; 0 turns it off."
+    )
 
 
 @router.get(
     "/tasks/flow-ratio/settings",
     summary     = "Read the operator's live ratio window + threshold",
-    description = "Returns the live { window_hours, allow_below } and, for each, whether it "
+    description = "Returns the live { window_hours, allow_below, free_creates } and, for each, whether it "
                   "comes from an operator override or from config. Same auth as /api/tasks."
 )
 def get_flow_ratio_settings(
@@ -3997,7 +4010,7 @@ def get_flow_ratio_settings(
     Serve the live ratio controls and their provenance.
 
     Ensures:
-        - returns { window_hours, allow_below, window_source, threshold_source }
+        - returns frs.current_settings(): each live value with its source
         - the source fields are included because a number alone cannot tell an
           operator whether the INI is in force or is being masked by a saved override,
           which is the one confusion a two-layer scheme reliably creates
@@ -4008,7 +4021,7 @@ def get_flow_ratio_settings(
 @router.patch(
     "/tasks/flow-ratio/settings",
     summary     = "Set the operator's ratio window + threshold",
-    description = "Persists an override for either value. ADMIN ONLY — this moves the "
+    description = "Persists an override for any of window_hours, allow_below and free_creates. ADMIN ONLY — this moves the "
                   "threshold the CREATE gate refuses on, fleet-wide, so it is a policy "
                   "change and not a display preference."
 )
@@ -4021,7 +4034,7 @@ def patch_flow_ratio_settings(
 
     Requires:
         - an authenticated admin
-        - at least one of window_hours / allow_below
+        - at least one of window_hours / allow_below / free_creates
 
     Ensures:
         - a supplied value is persisted so it survives a bounce and is visible to every
@@ -4045,11 +4058,12 @@ def patch_flow_ratio_settings(
     this answers 403, loudly, and granting the role fixes it. The alternative failure, a quietly
     open door onto the fleet's gate, is the one you cannot see.
     """
-    if request_body.window_hours is None and request_body.allow_below is None:
+    if all( value is None for value in
+            ( request_body.window_hours, request_body.allow_below, request_body.free_creates ) ):
         raise HTTPException(
             status_code = 422,
-            detail      = "supply window_hours, allow_below, or both — a body naming "
-                          "neither would change nothing, and reporting success for that "
+            detail      = "supply window_hours, allow_below, free_creates, or several — a body naming "
+                          "none would change nothing, and reporting success for that "
                           "is how a slider appears to work while doing nothing."
         )
 
@@ -4057,6 +4071,7 @@ def patch_flow_ratio_settings(
         settings = frs.set_overrides(
             window_hours = request_body.window_hours,
             allow_below  = request_body.allow_below,
+            free_creates = request_body.free_creates,
         )
     except ValueError as error:
         raise HTTPException( status_code=422, detail=str( error ) )
@@ -4069,7 +4084,8 @@ def patch_flow_ratio_settings(
 
     print(
         f"[task] flow-ratio settings set by {admin_user.get( 'email', admin_user )}: "
-        f"window={settings[ 'window_hours' ]}h allow_below={settings[ 'allow_below' ]}"
+        f"window={settings[ 'window_hours' ]}h allow_below={settings[ 'allow_below' ]} "
+        f"free_creates={settings[ 'free_creates' ]}"
     )
     return settings
 

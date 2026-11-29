@@ -20,9 +20,11 @@ import uuid
 from unittest.mock import MagicMock, patch
 
 from sqlalchemy.engine import make_url
+import pytest
 
 import tests.helpers.template_database as td
 from cosa.rest.db import auto_migrate
+from cosa.utils import unit_db_guard
 
 
 # ---------------------------------------------------------------------------
@@ -128,6 +130,7 @@ class TestRunMigrationsToHead( unittest.TestCase ):
 
     def test_legacy_unstamped_raises_runtimeerror( self ):
         with patch( "cosa.rest.db.auto_migrate._inspect_db_state", return_value=( False, True ) ), \
+             patch( "cosa.rest.db.auto_migrate._read_current_revision", return_value="abc" ), \
              patch( "cosa.rest.db.auto_migrate.command" ) as cmd:
             with self.assertRaises( RuntimeError ):
                 auto_migrate.run_migrations_to_head( database_url=self.URL )
@@ -136,6 +139,7 @@ class TestRunMigrationsToHead( unittest.TestCase ):
 
     def test_normal_db_upgrades_debug_true( self ):
         with patch( "cosa.rest.db.auto_migrate._inspect_db_state", return_value=( True, True ) ), \
+             patch( "cosa.rest.db.auto_migrate._read_current_revision", return_value="abc" ), \
              patch( "cosa.rest.db.auto_migrate.command" ) as cmd:
             auto_migrate.run_migrations_to_head( database_url=self.URL, debug=True )
         cmd.upgrade.assert_called_once()
@@ -143,6 +147,7 @@ class TestRunMigrationsToHead( unittest.TestCase ):
 
     def test_normal_db_upgrades_debug_false( self ):
         with patch( "cosa.rest.db.auto_migrate._inspect_db_state", return_value=( True, False ) ), \
+             patch( "cosa.rest.db.auto_migrate._read_current_revision", return_value="abc" ), \
              patch( "cosa.rest.db.auto_migrate.command" ) as cmd:
             auto_migrate.run_migrations_to_head( database_url=self.URL, debug=False )
         cmd.upgrade.assert_called_once()
@@ -176,7 +181,7 @@ def _pg_reachable():
     if not _PG[ "password" ]: return False
     import psycopg2
     try:
-        conn = psycopg2.connect( dbname="postgres", connect_timeout=2, **_PG )
+        with unit_db_guard.allowing(): conn = psycopg2.connect( dbname="postgres", connect_timeout=2, **_PG )   # runs at import, before any marker
         conn.close()
         return True
     except psycopg2.OperationalError as error:
@@ -247,7 +252,7 @@ def _pgvector_available():
     """
     try:
         import psycopg2
-        conn = psycopg2.connect( dbname="postgres", connect_timeout=2, **_PG )
+        with unit_db_guard.allowing(): conn = psycopg2.connect( dbname="postgres", connect_timeout=2, **_PG )   # runs at import, before any marker
         try:
             with conn.cursor() as cur:
                 cur.execute( "SELECT 1 FROM pg_available_extensions WHERE name = 'vector'" )
@@ -274,6 +279,7 @@ def _resolve_alembic_head():
     return ScriptDirectory.from_config( auto_migrate.build_alembic_config() ).get_current_head()
 
 
+@pytest.mark.allows_real_database
 @unittest.skipUnless(
     _pg_reachable() and _pgvector_available(),
     "local Postgres not reachable OR lacks pgvector (GATED on image swap → "

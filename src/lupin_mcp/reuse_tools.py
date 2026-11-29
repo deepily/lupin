@@ -73,7 +73,9 @@ EXCLUDED_SENSITIVE_CONTENT = "EXCLUDED_SENSITIVE_CONTENT"   # sendable() dropped
 EXCLUDED_PREFIX            = "EXCLUDED_PREFIX"              # sendable() dropped the entry: its id is under an excluded prefix
 INDEX_REFRESH_SLOW         = "INDEX_REFRESH_SLOW"           # note: from the call's start to the end of its lookup took longer than INDEX_REFRESH_BOUND_SECONDS
 INDEX_REFRESH_BOUND_SECONDS = 30                            # 30 s proposed by the plan; measured 25 Oct 2026 on dual-rtx-4090s: the index rebuild after one edited file takes 13.2 s (symbol layer only)
-PURPOSE_LINE_TORN          = "PURPOSE_LINE_TORN"            # note: the purpose file ends in a line that is still being written, so it was skipped
+JEV_PAYMENT_REQUIRED       = "JEV_PAYMENT_REQUIRED"         # note: Jev answered 402, so the account needs paying; the cause stays CALL_FAILED
+PAYMENT_NOTE               = { "note": JEV_PAYMENT_REQUIRED, "detail": "Jev answered 402 Payment Required during this call: the TypeSafe account needs paying, and every lookup fails until it is" }
+PURPOSE_LINE_TORN          = "PURPOSE_LINE_TORN"         # note: the purpose file ends in a line that is still being written, so it was skipped
 DROPPED_IDS_SHOWN          = 10                             # ids of each dropped reason a result and a receipt name
 SYMBOL_FIELDS = ( "id", "sig", "doc", "file", "lang" )
 
@@ -475,8 +477,8 @@ class LiveJevTransport:
 
     Ensures:
         - the key is read from the environment on each post and is never stored on this object
-        - once Jev refuses the key (JevConfigError with no status, 401 or 403), later posts raise at once without
-          any HTTP, so a bad key costs one refusal per in-flight call and not one per index entry
+        - once Jev refuses the key or the account (JevConfigError with no status, 401, 402 or 403), later posts raise at
+          once without any HTTP, so a bad key or an unpaid account costs one refusal per in-flight call and not one per index entry
         - a 422 refuses only the request that drew it; the next post is sent
         - with a budget (a jev_transport.CallBudget), every HTTP attempt takes one from it, retries included
         - transient is the retry policy send_with_meta takes: the packed and first-trial paths set it, the default path does not
@@ -492,7 +494,8 @@ class LiveJevTransport:
 
     def post_with_meta( self, body ):
         """Ensures: returns ( parsed response, meta ) as send_with_meta reports; raises as post does."""
-        if self.refusal is not None: raise self.refusal
+        # A repeat refusal made no HTTP, so it carries an empty attempt log: the first refusal's log, re-raised, was counted once per post
+        if self.refusal is not None: raise type( self.refusal )( str( self.refusal ), self.refusal.status, [] )
         try:
             text, meta = jev_transport.send_with_meta( json.dumps( body ).encode( "utf-8" ), self.post_fn, self.sleep_fn, self.environ,
                                                        self.budget, self.random_fn, self.clock_fn, self.transient )
@@ -1355,6 +1358,7 @@ def run_question( ctx, tool, query, need, exclude_id=None, write=True, prepared=
 
     Ensures:
         - everything _run_question ensures
+        - when any attempt of this call drew a 402, the returned receipt's notes end with PAYMENT_NOTE; the note is never stored
         - a single-use context closes its run in the ledger when the question ends, however it ends
         - sweep_only turns the candidate stage off for a check_exists question, so every entry is asked
     """
@@ -1365,10 +1369,8 @@ def run_question( ctx, tool, query, need, exclude_id=None, write=True, prepared=
 
 
 def _finish( ctx ):
-    """Ensures: a single-use context with a token budget closes its ledger run."""
-    if not ctx.single_use or not isinstance( ctx.transport, LiveJevTransport ): return
-    from lupin_mcp import reuse_ceiling                                        # imported here: it imports this module
-    if isinstance( ctx.transport.budget, reuse_ceiling.TokenBudget ): ctx.transport.budget.end()
+    """Ensures: a single-use context closes its ledger run once, and leaves a closed run alone."""
+    if ctx.single_use: close_run( ctx )
 
 
 def close_run( ctx ):
@@ -1636,6 +1638,7 @@ def _run_question( ctx, tool, query, need, exclude_id, write, prepared, sweep_on
     if redactions: rec[ "need_redactions" ], rec[ "routes_source" ], rec[ "need_sent" ] = redactions, routes_source, need     # only when the redactor changed the need, so an untouched need keeps its pinned receipt bytes
     unscreened = unscreened_path_count( entries, routes )
     dropped = dropped_view( ctx.dropped )
+    unpaid = any( a[ "status" ] == 402 for sweep_ in routed[ "sweeps" ] for log in sweep_[ "attempt_logs" ] for a in log )
     if ctx.notes: rec[ "notes" ] = list( ctx.notes )                             # written only when there is one, so a clean call keeps its pinned receipt bytes
     if dropped: rec[ "dropped" ] = dropped                                       # written only when something was dropped, so a clean call keeps its pinned receipt bytes
     if unscreened: rec[ "unscreened_entry_paths" ] = unscreened                  # the plan's K14 count; written only when nonzero, so a clean index keeps its pinned receipt bytes
@@ -1652,7 +1655,12 @@ def _run_question( ctx, tool, query, need, exclude_id, write, prepared, sweep_on
     if pair:
         rec[ "question" ]          = question
         rec[ "stats" ][ "oversize" ] = sw[ "oversize" ] if "oversize" in sw else []                  # the empty sweep of a hard flag has no such key
-    return store_receipt( ctx, rec ) if write else rec
+    if not write: return rec
+    stored = store_receipt( ctx, rec )
+    # The payment note describes this call, not the receipt: it is never written, because a stored receipt is reused by a later
+    # call with the same id, which may have been answered or have failed for another reason
+    if unpaid: stored = dict( stored, notes=( stored[ "notes" ] if "notes" in stored else [] ) + [ PAYMENT_NOTE ] )
+    return stored
 
 
 def _public( receipt, extra=None ):
@@ -1711,10 +1719,12 @@ def _queue_shadow_audit( ctx, receipt ):
     Ensures:
         - nothing happens while the INI key `reuse shadow audit enabled` is not true
         - a queue failure is printed to stderr and never changes or fails the lookup's answer
+        - the queue holds no more audits than the ledger's headroom pays for at the mean sweep (reuse_shadow.pending_cap)
     """
     from lupin_mcp import reuse_shadow                                          # imported here: the audit reads the INI file, and a lookup with the audit off needs none of it
     try:
-        reuse_shadow.queue_lookup( ctx.data, receipt, datetime.date.today().isoformat() )
+        cap = reuse_shadow.pending_cap_for( ctx )
+        reuse_shadow.queue_lookup( ctx.data, receipt, datetime.date.today().isoformat(), max_pending=cap )
     except ( CandidateError, OSError ) as e:
         print( f"shadow audit queue failed: {e}", file=sys.stderr )
 
@@ -1765,6 +1775,8 @@ def _need_impl( need, exclude_id, ctx, question, sweep_only, write=True, *, lang
         return _public( run_question( ctx, "check_exists", need.strip(), need.strip(), exclude_id=exclude_id, prepared=prepared, sweep_only=sweep_only, question=question, write=write, language=language ) )
     except ReuseError as e:
         return { "status": "error", "error": e.name, "detail": e.detail }
+    finally:
+        _finish( ctx )                                                         # prepare opens the run, so every exit before run_question ends it too
 
 
 def fetch_similar_impl( entry, ctx, language=None, include_tests=False ):
@@ -1784,9 +1796,16 @@ def fetch_similar_impl( entry, ctx, language=None, include_tests=False ):
         - a definition that sendable() would not send answers { status: error, error, entry, detail }
           with error EXCLUDED_PREFIX or EXCLUDED_SENSITIVE_CONTENT, and no receipt
         - an id that is in no healthy index returns { status: error, error: UNKNOWN_ENTRY } and no receipt
+        - a single-use context closes its ledger run on every exit, an early error return and an exception included
     """
     bad = language_error( language )
     if bad is not None: return bad
+    try: return _fetch_similar( entry, ctx, language, include_tests )
+    finally: _finish( ctx )                                                    # prepare opens the run, so every exit before run_question ends it too
+
+
+def _fetch_similar( entry, ctx, language, include_tests ):
+    """Ensures: returns fetch_similar_impl's answer for a checked language; closes no run."""
     prepared = prepare( ctx, include_tests )
     flags, gen = prepared[ 0 ], prepared[ 3 ]
     known    = ( sx_build.read_symbols( gen, all_symbols=True ) + ( sx_build.read_symbols( ctx.tests_gen, all_symbols=True ) if ctx.tests_gen is not None else [] ) ) if gen else []

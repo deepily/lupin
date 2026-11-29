@@ -16,6 +16,155 @@ Written 2026-09-30 for Rick's PR broadcast `0375db54`. At the time of writing, `
 **Timers from the 09-30 skeleton crew** (these clean themselves up; nothing to fold in): `stop-poke-restore-20260930` (dev and test, 17:00 EDT) and `ratio-gate-reenable-20260930` (test, 12:46 EDT).
 **Not mine and uncommitted in the main tree** (left alone): the phase6b `action_required` PNG baseline (dirty since 09-22) and María's three `src/rnd/v0.2.1/` docs (kill-switch design, console-tee plan, cascade handoff).
 
+## 📚 Decisions log 2026-11-28 (Mr. Radio 🦉 `494f6443`, build manager; times Eastern)
+
+- 2026-11-28 — **Kernel settings to the test VM** → **copy the two settings files over SSH, now** (Rick, by voice, about 22:50). Done with `lupin-vm.sh push-file`; the VM's deploy stamp still reads `07a75d4ac`.
+- 2026-11-28 — **History archive at 18.9k tokens** → **next session** (card timed out, about 23:28; the recommended default, not Rick's ruling).
+- **Open questions for Rick** (row `9f50a85d`). How many arms and runs per night? Who starts a night? Freeze the answer sheet for measured runs? Keep the recommended option there?
+- **Owed next session**: archive `history.md` first. Then run the memento sweep, which writes into history. Then archive this file's old entries.
+- **Owed next session**: the post-game for 27 and 28 November. Receipts are in `io/tmp/principle-learner-briefs/2026.11.28-post-game-receipts.md`.
+
+## 📚 Decisions log 2026-11-28 (Cheech 🌿 `b2013c72`, answer-signal experiment, judge validation; times Eastern)
+
+- 2026-11-28 — **Judge passed 22 of 24 sanity pairs** → **fix the rubric wording** (card, about 21:00). Line unchanged at 24; result 24 of 24, merged a70261b5a.
+- 2026-11-28 — **Judge validation missed on yes answers** (sensitivity 45/45, specificity 1/107, line 0.90) → **give the judge the question**. It is then tested on a fresh sample (card, about 22:12). Rick did not take the recommended review of the disagreements first. Row `bcaf9569`.
+- 2026-11-28 — **New judge flipped 23 of 24 old pairs** → **measure first, then reword and retry** (card, about 22:34). The miss was chance (16 of 16 on repeats); after one reword both sets 24 of 24 (86c827186, not merged).
+- 2026-11-28 — **Trial on the used sample: 65 of 107 good forecasts pass, line 90%** → **review the disagreements together**. Then reword again, tomorrow (card, about 23:02). No fresh draw or labelling before that.
+- 2026-11-28 — **Open, Rick's to decide**: whether one miss in a single run should stop the work (asked by Rick, answered, not ruled). Before any new labelling: the two AI readers matched his blind answers only 16 and 18 times of 28.
+- 2026-11-28 — **What counts as wrong** → **an added condition counts only if it changes what Claude does** (card, about 19:30). The readers' rule; the judge's rubric said the opposite and is changed before its first run. Recorded on row `d05b85be`.
+- 2026-11-28 — **Yes top-up and labelling** → **add the 40 pairs; Rick labels yes-answer items only** (card, about 18:45). The label page is rebuilt first because the old one was "almost impenetrable" (row `cb716f4f`), and Rick reviews it with Cheech before labelling.
+- 2026-11-28 — **Open-ended improvement lane** → **close** (card, about 18:47). Best format 14.9% on clean cards against a 15% line; `8990f263` done as a reported shortfall.
+- 2026-11-28 — **Daily re-check trigger** → **install** (card, about 18:46). Crontab: 11:07 daily plus after boot; `26e0c535` done.
+- 2026-11-28 — **Judge scope (decision `82735f42`, done)** → **Yes answers only, provided two follow-ups are filed** (Rick, card in the guided walkthrough, about 13:40). The judge is validated, and adopted if it passes, on yes answers only (30 wrong and 82 right pairs). No, neither, multiple choice, open-ended and batch are reported "judge not validated". The 0.90 line and the 30-pair floor are unchanged. Two follow-ups were filed and held for approval. One is the open-ended forecast-improvement lane `8990f263` (target 15% right). The other is the re-validation trigger `26e0c535` (fires when any class reaches 30 pairs). Why: it is the only option that measures something now without changing a frozen rule. Before ruling, Rick asked what an 80% line would do. Answer: no new type becomes testable. A judge that just passes could truly be as low as 61%. About 1.8 times the cards are needed. Recorded on row `d05b85be`.
+
+## 📚 Decisions log 2026-11-25 (Mr. Radio 🦉 `256a2409`, build manager for preference learning, skeleton crew, no seats; times Eastern)
+
+The evidence is the addendum "where the multiple-choice forecast goes wrong (row 7972fcaf)" in `io/write-ups/online-preference-learning/2026.11.24-full-answer-arm/RESULTS.md` (local, not in git).
+
+- 2026-11-25 — **The read-only breakdown of the multiple-choice misses** → **Approved** (Rick, voice, about 15:10; row `7972fcaf`, done). Finding: 372 of the 1,154 answered cards have only typed write-ins, so nothing can be scored, and the old figure counts them as misses. On the 782 scorable cards Haiku is right on 655 (83.8%).
+- 2026-11-25 — **The multiple-choice fix** → **"Both, scoring first"** (Rick, card, about 18:45). First the scoring report (row `3e733aa3`): accuracy over the scorable cards, shown beside the unscored count and the write-in rate. Then the forecast change (row `9628b922`): a per-field "Rick writes his own answer" outcome. It ships as a new predictor version behind an INI switch, off by default. Both rows wait for his approval.
+- 2026-11-25 — **The remediation step that needs gold labels (row `59862dcb`)** → **"Wait for gold labels"** (Rick, card, about 18:45). It is blocked on Cheech's row `05ea77a8`, which waits on Rick's export.
+- 2026-11-25 — **Push the branch** → **"Yes, push now"** (Rick, card, about 18:45). The auto-mode classifier refused my push, so Rick runs it, or Cheech does with his push and backup.
+- 2026-11-25 — **The mobile row `cd94755a`** → **Hold until skeleton crew is off** (Rick, card, about 18:45).
+- 2026-11-25 — **Ticket for the raw-reply gap in the results write-up** → **None filed. That fix already exists and is closed** (Rick, voice, about 18:43). Bug row `76e96ecd` (closed), commits `29ea03af2` and `b8e0b151e`.
+
+## 📚 Decisions log 2026-11-25 (Cheech 🌿 `5078edf7`, principle learner, skeleton crew, no seats; times Eastern)
+
+- 2026-11-25 — **Store bounding (row `83707ad2`)** → **"Give me a couple hours before we return to this topic"** (Rick, card, about 10:59). He was coming to it cold and asked for the doc link. The 13:02 return card timed out, which is not a ruling. Chase 26 Nov 10:30. Recommended first build: the behaviour-preserving speed fix.
+- 2026-11-26 — **Archive history.md and TODO.md** → **"Next session" for both** (Rick, card, about 00:20). Mr. Radio was checkpointing into the same files. Projected history size 17.7k against the 17k warning line; TODO.md is 1,034 lines.
+- 2026-11-26 — **Session end** → **"Give me a push and a backup"** (Rick, broadcast `09b72212`, about 00:15).
+
+**Backlog, next session**: archive history.md (`/plan-history-management`) and archive TODO.md to its horizon (`/plan-todo archive`). Check first that Mr. Radio is not writing either file.
+
+## 📚 Decisions log 2026-11-23 (Cheech 🌿 `64d0ef05`, lost answer signal and the principle learner; crew Pocholo, John, Rachel reaped, Tiberius live; times Eastern)
+
+The plans are [the pipeline plan](src/rnd/v0.2.4/2026.11.17-online-preference-learning-upgrades/2026.11.23-answer-signal-pipeline-plan.md) and [the experiment plan](src/rnd/v0.2.4/2026.11.17-principle-learner-research/2026.11.23-answer-signal-experiment-plan.md), both drafts for María's cascade. They rest on [the expert's response](src/rnd/v0.2.4/2026.11.17-principle-learner-research/2026.11.21-request-for-expertise-information-loss-in-answer-forecasting-response.md) and [the audit](src/rnd/v0.2.4/2026.11.17-online-preference-learning-upgrades/2026.11.23-discarded-answer-signal-audit.md).
+
+- 2026-11-23 — **The R&D folder** → **Two folders** (Rick, voice and card, about 11:30; row `b357e6b4`, commit `94e1f5b98`). Pipeline repairs stay in the upgrades folder. Principle learner research moves to `2026.11.17-principle-learner-research/`.
+- 2026-11-23 — **Growing the reuse known-answer set** → **Approved as drafted, a target of 512** (Rick, card, about 11:27; decision `40e46c73`, build row `c8acc49a`).
+- 2026-11-23 — **The live repairs (the proxy's neither fix, the capture fields, the comment-match report)** → **Wait for the cascade** (Rick, card, about 11:55). Why: one coherent design first. The capture fields lose data every day they wait, and Rick accepted that cost.
+- 2026-11-23 — **The names of the four experiment arms** → **Mechanical rulesets, no answer history, answer history, learned principles** (Rick, card, about 12:35). Why: Rick, about 11:57: code letters for arms or tracks "obfuscate what we're talking about". This repeats the 21 Nov plain-names ruling, which the first draft broke.
+- 2026-11-23 — **The deciding test** → **Learned principles against answer history** (Rick, card, about 12:35). Why: it is the claim the principle learner makes, and the first experiment lacked the answer history arm.
+- 2026-11-23 — **The smallest worthwhile gain** → **Set at the freeze** (Rick, card, about 12:40). Its floor is computed after the data fixes and the re-score. Why: the floor must be recalibrated once the answer handling is fixed.
+- 2026-11-23 — **Boundary with the 18 Nov remediation plan** → **Replace its answer handling only** (Rick, card, about 12:42). The plan's own switches, checkpoint and frozen baseline stay with Mr. Radio.
+- 2026-11-23 — **The rubric bar** → **Kappa 0.7 on the action** (Rick, card, about 12:47). Two human readers must reach it. The material-error bar waits for baselines measured under the new handling. Why: four of the six yes/no answer types were never forecast, so nobody knows today's rates.
+- 2026-11-23 — **The owner-anchoring test** → **After the shadow window** (Rick, card, about 12:50).
+- 2026-11-23 — **One plan or two** → **Two: a pipeline plan and an experiment plan** (Rick, card, about 12:55).
+- 2026-11-23 — **Seeding the learned principles arm** → **"Seed from a fresh extraction"** (Rick, voice card, about 13:57). The revised extractor runs over the same answers the answer history arm can see; neither run 2's principles nor an empty store.
+- 2026-11-23 — **Which checkpoint the harness enforces** → **"Keep the 18 Nov checkpoint, add a second one"** (Rick, voice card, about 13:57). The 18 Nov plan's phases six to twelve stay on its checkpoint. Phases six to eleven are re-scored once as an added column, with no new model calls. A ruling made on them stands unless its paired difference reverses sign. A harness check names which checkpoint each run is scored against. The new baseline is a second checkpoint.
+- 2026-11-23 — **The cohort of record** → **"The 1,926-card window, larger cohort as a second column"** (Rick, voice card, about 13:57).
+- 2026-11-23 — **A neither answer and the proxy's trust counters** → **"No ruling, counted as a re-frame"** (Rick, voice card, about 13:57). The counters stay unchanged. The 43-row replay reports the neither count, changed agreements and re-frame rate per category. A matched neither is a correct deferral. A re-frame rate above 1 in 10 over the last 20 asks blocks that category's promotion. The 1 in 10 is a placeholder.
+- 2026-11-23 — **The shadow window's length** → **"About ten weeks, 1,926 cards, then re-plan"** (Rick, voice card, about 13:57).
+- 2026-11-23 — **Consent for the owner-anchoring test** → **"One opt-in you can withdraw"** (Rick, voice card, about 13:57).
+- 2026-11-23 — **Re-size the reuse diagnostic set (row `80bd7ed3`)** → **Yes, to the 512 known answers** (Rick, by voice, about 13:55). Applying it is row `10fd334b`.
+- 2026-11-23 — **Snooze Cheech's nine expired parked rows** → **Yes** (Rick, by voice, about 13:58). Only his login can move them, so he does it from the board.
+
+## 📚 Decisions log 2026-11-21 (Cheech 🌿 `756b6129`, Principle learner build; crew Pocholo, Tiffany, Tiberius, Rachel, all reaped; times Eastern)
+
+The retro is [the 21 Nov post-game](src/docs/post-games/v0.2.4/2026.11.21-principle-learner-phase-4-post-game.md).
+
+- 2026-11-21 — **Keeping the principle store small** → **Hand it to Rick's external job** (Rick, card, about 13:33; decision `341e6e3f`). The package is in `io/tmp/principle-store-handoff/`.
+- 2026-11-21 — **How to name the forecasters to Rick** → **Plain names, never code letters** (Rick, 18:15). Why: the letter codes meant nothing to him as a reader.
+- 2026-11-21 — **Reuse lines** → **Each project fixes its own, routed through Mr. Radio** (Rick, about 18:15).
+- 2026-11-21 — **A four-model sample, then a negative-result paper with a research podcast** → **Both** (Rick; rows `56fdcdc7` and `e8a6241a`, merged at `e3f3cd809`).
+- 2026-11-21 — **Build layer 2** → **Stop before layer 2** (Rick, about 19:20; decision `c0ea73ef`). Phase four closes, and the 17 rows for layers 2 and 3 are dropped. Why: the principles forecast did not beat plain Haiku, and the fixed rules beat both.
+- 2026-11-21 — **The Monday store-growth row** → **Drop it** (Rick, card, about 20:40; row `83707ad2`). Why: the store no longer grows once the learner stops.
+- 2026-11-21 — **The three duplicate-code rows** → **Leave them held** (Rick, card, about 20:40; rows `c33f699e`, `348623b2`, `81ec2c6b`).
+
+## 📚 Decisions log 2026-11-21 (Mr. Radio 🦉 `189a73eb`, build manager for preference learning; crew John, Rio, Sam, Krishna, Maya, Clayton, Chloé, all reaped; times Eastern)
+
+- 2026-11-21 — **Phases six and seven** → **Switches on for live measurement; the context forecast display stays off** (Rick, card, about 12:35; `b88aa15b7`). Measurement row `1bcd71c3` chases 24 Nov.
+- 2026-11-21 — **The reuse gate's refusals** → **Each lane fixes its own: Cheech the principle learner lines, Mr. Radio the rest** (Rick, card, about 18:15). The gate passes at `950440ee9` (row `6bae9162`, done).
+- 2026-11-21 — **The global CLAUDE.md and planning-is-prompting on the test VM** → **Kept in sync with dev on every push** (Rick, voice, about 18:55). Merged at `372ab5b92` and `a9400d928`.
+- 2026-11-21 — **The test VM's configuration** → **Dev's INI always overwrites the VM's** (Rick, card, about 19:08). VM-only settings live in the block the VM already uses (Rick, card, about 19:22). The VM keeps fleet cap 1 and skeleton crew on in `[Lupin: Testing-GCS]` (`a9400d928`).
+- 2026-11-21 — **A test that contradicts how the system really runs** → **Rewrite it or throw it out** (Rick, card, about 19:22). Never bend the design to fit a test. Four single-definition tests were rewritten in `a9400d928`.
+- 2026-11-21 — **The one hand deploy to the test VM** → **Not yet answered** (the ask timed out at about 20:20). Row `138c1c8f` is blocked on Rick, chase 22 Nov 10:30.
+
+## 📚 Decisions log 2026-11-20 (Mr. Radio 🦉 `b53537e4`, build manager for preference learning; crew Rio, Clayton, Sam, Chloé, Krishna, all reaped; times Eastern)
+
+The retro is [the 20 Nov post-game](src/docs/post-games/v0.2.4/2026.11.20-mr-radio-opl-remediation-crew-post-game.md). The re-plan rulings are amended on gate `47865511`.
+
+- 2026-11-20 — **Build order after the checkpoint** → **Phase seven, then a shrunk phase six, then eight. Then the failure half of eleven, and twelve last. Phase ten is deferred (chase 11 Dec). The recall half of eleven waits until seven and six are measured** (Rick, morning re-plan walkthrough).
+- 2026-11-20 — **Skeleton crew** → **Off, with a fleet cap of 12** (Rick, broadcast at about 11:00).
+- 2026-11-20 — **The Opus judge's accuracy proof** → **Label the 15 disputed flags first and hold the inter-rater study** (Rick, card, about 11:12). Then **the pooled 0.80 bar decides** (Rick, about 11:33).
+- 2026-11-20 — **The Fable-to-Opus inter-rater study** → **Dropped; switch the judge to Opus when Jason's labels land** (Rick, card, about 11:36). The switch merged at `ca95a43d8`; Rick restores the crontab himself.
+- 2026-11-20 — **A fallback for phase seven's low coverage** → **None; merge as built** (Rick, about 12:40). Why: header and label overlap between cards is near zero, so a fallback adds nothing (Rio's probes).
+- 2026-11-20 — **Trust "success" scoring in phase twelve** → **Leave as is, pinned as an expected failure, and file it for Rick** (Mr. Radio, 13:47). Why: changing it changes trust counts, which is Rick's call (decision `ae3fb0a0`).
+- 2026-11-20 — **Bouncing `:7999` or `:8000`** → **Neither until migrations `7a3e9c5d1b28` and `c4d8e1a6b392` are applied** (Mr. Radio and Cheech, 13:34). Why: merged phase seven code cannot read a database without the column (gate `73548e6e`).
+- 2026-11-20 — **Phase eight's challenger** → **Wire it into live yes/no asks in shadow, then merge it** (Rick, cards about 18:30 and 19:06). Merged at `1f95f6732`; the card is unchanged.
+- 2026-11-20 — **Trust success and a human approval of a requires_review forecast** → **Count the approval as success** (Rick, about 18:31; decision `ae3fb0a0`). Merged at `04f2c093b`; the expected-failure pin came off.
+- 2026-11-20 — **What rule_agreement means as built** → **Confirmed as built** (Rick, about 19:03; decision `0389a9e1`).
+- 2026-11-20 — **Shadow rows with no forecast value** → **Record the forecast behind a switch** (Rick, about 19:03; decision `2f2b295c`). Merged at `57ae9c765` and `1a5726c39` (row `8c935b96`). Readers of `proxy_decisions` must now key on `action`, not on a blank value (Chloé's review note).
+- 2026-11-20 — **Both shadow recorders** → **Turn each on as it lands** (Rick, about 19:10). Both switches ship true in `lupin-app.ini`.
+- 2026-11-20 — **Proxy decision rows that never link to their notification** → **Fix it at P0** (Rick, about 22:50; row `663f08d4`). Sam builds and Chloé reviews.
+
+## 📚 Decisions log 2026-11-20 evening (Cheech 🌿 `77f78b28`, Principle learner build; crew Pocholo, Tiffany, Rachel, John; times Eastern)
+
+- 2026-11-20 — **Apply migrations `7a3e9c5d1b28` and `c4d8e1a6b392` to the dev and test databases** → **Apply both** (Rick, card, about 17:22). Alembic run from the host was refused, because the host login does not own the tables. The servers' own startup migration applied them, and `lupin_db_test` reads `c4d8e1a6b392`.
+- 2026-11-20 — **Stop the first half B browser run** → **Stop it** (Rick, card, about 17:32). Why: both client bundles were stale at `9c692f48f`, so it tested client code from before phase six.
+- 2026-11-20 — **The archive replay's evaluation window** → **Restart from 10 Sep 2026** (Rick, card, about 18:45). Why: no answers are attributed to the owner before 10 Sep, so the principles forecast could not differ from the baseline Haiku forecast there. The window is 1,926 asks, set before any of them was replayed, with every other frozen value unchanged (row `f76b6d96`, merged at `d25569c00`).
+- 2026-11-20 — **The 13 unit tests that failed under -n 4** → **Not a test defect** (Cheech, row `c73c66f8`). Why: they were out-of-memory kills from a bare pytest inside a seat's 8 GiB limit. The tier is green through `src/tests/run-unit-tests.sh`, which runs inside the 16 GiB scope.
+
+## 📚 Decisions log 2026-11-19 (Mr. Radio 🦉 `67865d63`, build manager for preference learning, missing question vectors; times Eastern)
+
+The full table of today's rulings is in the [missing-vectors plan](src/rnd/v0.2.4/2026.11.17-online-preference-learning-upgrades/2026.11.18-missing-question-vectors-plan.md). The cross-track agreements are on re-plan row `47865511`.
+
+- 2026-11-19 — **Which vectors are regenerated?** → **All, from one model, recorded on each** (Rick, 09:10). Why: one model keeps columns comparable.
+- 2026-11-19 — **How is the effect shown?** → **A four-column before-and-after report.** Each column carries a McNemar test against always-yes. The control must give 177. Why: it separates the new vectors, the added asks and the window.
+- 2026-11-19 — **Side file or database first?** → **Side file first; the database on Rick's typed go** (Rick, 09:20). Applied at 15:48 on his typed go, after he read the report.
+- 2026-11-19 — **The apply input** → **A derived file holding only the 3,608 frozen ids** (Mr. Radio). Why: every run cites the unchanged side file's sha.
+- 2026-11-19 — **Which inputs help the forecast?** → **Compare five context arms on side files** (Rick). Result: none beats the question alone, and the Q+P arm is worse.
+- 2026-11-19 — **The discordant floor for the context comparison** → **10 pairs, the remediation plan's rule** (Mr. Radio, after the run). Why: one rule across reports; no verdict changed.
+- 2026-11-19 — **Who commits Tiffany's 74 lupin-mobile wiki edits?** → **A lupin-mobile session** (Rick, card). Why: Lupin seats run no git in that repository.
+- 2026-11-19 — **The model forecaster in the remediation's sixth phase** → **Disabled behind its switch, never dropped** (Rick, about 15:44, via Maria). Its background call keeps running as the learner's control arm (plan 3031c865a).
+- 2026-11-19 — **record_forecast and the learner** → **An optional pre-commit hook** (Rick). Maria's crew builds it, and Krishna reviews it.
+- 2026-11-19 — **Review cards in the cohort** → **Excluded on `response_options.review_card` alone, the ask-time field** (Mr. Radio and Cheech).
+- 2026-11-19 — **When does Rick re-plan the later phases?** → **Tomorrow morning, about 10:30, in one sitting** (Rick, about 21:38, card). Why: the numbers are humbling and deserve a fresh read, and no crew waits on it overnight.
+- 2026-11-19 — **Reap Krishna?** → **Yes, at 18:57** (Mr. Radio, after Cheech confirmed). Why: both reviews he was waiting for were already done and merged, and Cheech's crew takes the cohort re-read.
+
+## 📚 Decisions log 2026-11-19 (Cheech 🌿 `ec5dd3e7`, Principle learner walkthrough, cascade row `8e53fc1b`; times Eastern)
+
+Rick's replies are recorded word for word in the [rulings record](src/rnd/v0.2.4/2026.11.17-principle-learner-research/2026.11.19-principle-learner-rulings-verbatim.md).
+
+- 2026-11-19 — **Does the learner join the remediation re-plan?** → **No: a separate track.** Why: the baseline must stay an independent comparison.
+- 2026-11-19 — **Who owns any trained ranker?** → **The learner.** Why: the baseline keeps only its untrained parts.
+- 2026-11-19 — **Who builds the control arm?** → **The remediation's Haiku context job.** Why: the learner's arm is that job plus one prompt block.
+- 2026-11-19 — **Which models?** → **Haiku for both forecast arms, Sonnet for the extractor.** Why: a shared model keeps the comparison clean.
+- 2026-11-19 — **The draft answer at reveal?** → **An optional field on the fold-open call.** Why: it adds detail and blocks nothing.
+- 2026-11-19 — **What does the context adapter build on?** → **`rebuild_context`; the 50-target export stays a fixture.** Why: it already does as-of joins.
+- 2026-11-19 — **Where are contested principles resolved?** → **A capped, batched card, about three a day.** Why: it reuses the ask path.
+- 2026-11-19 — **Ask-form principles?** → **Record only, for now.** Why: showing them to askers would change the questions and break comparison.
+- 2026-11-19 — **Where do the hidden arms store forecasts?** → **A sibling table keyed by card and arm** (Rick, about 14:30, card). Why: outcome and reveal stay once per card.
+- 2026-11-19 — **Which arms go in the sibling table?** → **Every arm, the displayed one flagged.** Why: the harness reads every forecast from one place.
+
+## 📚 Decisions log 2026-11-18 (Mr. Radio 🦉 `d6956394`, build manager for preference learning; crew Sam, Rio, Tiffany, Chloé, Clayton, Maya, all reaped; times Eastern)
+
+- **Rick, morning**: ruled the plan's six decisions, recorded on row 94a8f561. They are the expert's order with a checkpoint, folded hints, and auto-submit disabled with the code kept. The others are bounded Claude Code on Haiku, the trust gate only in the last phase, and his three uploaded files.
+- **Rick, 12:52**: Mr. Radio manages the whole build with a crew, manage not build. Rick also allowed a one-time `RND_GUARD_ALLOW=1` override to commit the companion files (9f550c02a).
+- **Rick, ~17:25**: after the `prediction_decisions` deletion, turn on statement logging first, then restore from the backup. Database writes need Rick's typed go in the executing seat's pane; a relayed approval does not count.
+- **Mr. Radio**: asks with no stored vector are excluded and counted, never re-embedded inside the replay (row 8bde13fb). The freeze stays at the grid corner and the extra figures are report-only.
+- **Rick, 23:20**: a plan to build the 2,306 missing question vectors is P0 for the morning, before Rick re-plans the later phases (row baf87206). Rick answers its five questions himself.
+
 ## 📚 Decisions log 2026-11-14 (Cheech 🌿 `8b134124`, crew John, Sam, Maya, Pocholo, working overnight; times Eastern)
 
 - **Full pyramid is for the PR only** (Rick by voice, about 22:40): e2e and integration run only before a PR to main. A merge to the working branch needs green unit and census checks plus review. Why: Cheech froze merges from about 21:00 to 22:40 behind all 15 rows (row d2a18b64). It could not finish before 23:00, and Rick called it "an absolute productivity killer". Row e986fbbc (Maya) audits the workflow wording and goes to Rick before it lands.
@@ -608,6 +757,18 @@ last -x reboot | head -20      # then read the morning boot times yourself
 
 > ⚠️ **Re-seeded 2026-08-26.** This section was carried out of the live file by TODO archival and never re-created — **67 entries, newest 2026-07-07, now live only in `todo-history/2026-04-15-to-2026-06-16-todo.md`**. Every ruling between then and today went unlogged here. Look there for anything older than this heading.
 
+- 2026-11-29 — **Code health in a second repo, six questions (row `0e4cc1c1`)** → **Six rulings** (Rick, about 13:00 to 13:10, cards and voice). The mobile app goes first, with Dart built first. Two waves, both specified before wave 1 is built. Findings are advisory only. A day is green on one successful run that checked something. The duplicate check gets an accuracy bar before a third repo. A full cascaded review, with María as steward. Detail: `src/rnd/v0.2.4/2026.11.29-code-health/2026.11.29-code-health-second-repo-plan.md`.
+
+- 2026-11-18 — **Migration `b4d8f2a61c07` refused a duplicate `prediction_log` row (`373d8012`)** → **Delete both rows** (Rick, about 18:35, terminal card). Why: the two rows were from 3 Aug, 1 ms apart, with no sender. They disagreed, "no" against "yes", so neither label could be trusted. Cheech deleted `a1ca4f91` and `15667709`, and the table went from 5,005 to 5,003 rows. The migration then reached head `c9e3a7b1d542` with `uq_prediction_log_notification_id`, and `:7999` was healthy at 18:37. Backup: `projects-data/lupin/db-row-backups/2026.11.18-prediction-log-dup-373d8012.jsonl`.
+- 2026-11-18 — **The 580 queued known-miss audits the heuristic tied to the wrong lookups (row `1ecd020f`)?** → **Delete them** (Rick, about 14:55, card). Why: 0 of 116 sampled ties were real. The cause was fixed first in `10902745e`: a baseline finding is now tied by a ruling line only. Rick ran the delete script himself, and 580 were deleted with 2 random-sample items left.
+- 2026-11-18 — **Opus proof at 0.7995 against 0.80 (row `2315c65c`)** → **Label the 15 unlabelled flags** (Rick, about 14:10, card). Jason is the second labeller (about 14:50). Why: the 15 flags decide which side of the bar the result lands on, and another Opus run would not. The packets are `packet-rick-opus15.jsonl` and `packet-jason-opus15.jsonl`. They were not yet labelled at 17:24; the next chase is 19 Nov 10:30.
+- 2026-11-18 — **Known-answer set size after the re-measure (miss 0.057, 4 of 70; row `80bd7ed3`)?** → **Wait for the experts** (Rick, about 14:50, card). The set stays at 400 until the in-house experts answer the 512 proposal (`40e46c73`).
+- 2026-11-18 — **The 60M spend-ledger run left open since 15 Nov?** → **Close it** (Rick, card).
+- 2026-11-18 — **Widen the shadow audits at the two-week checkpoint (row `ae792f74`)?** → **Not yet, fix first** (Rick, about 13:31, card). Why: no random audit has been conclusive, and orphaned ledger runs blocked the drain. Cheech closed 64 of them at 13:29, leaving 74.8M free. First fix the open-run leak (`7127dae5`) and cap the known-miss queue, then re-ask.
+- 2026-11-18 — **Judge and implementer are both Opus now** → **Let the Opus proof decide** (Rick, relayed by María). So the plan's independence assumption no longer holds. Row `2315c65c` reports the Opus-written look-alike slice separately. It flags the slice if the judge does worse there.
+- 2026-11-18 — **Reuse lookup close-out (rows `a9ec6241`, `40e46c73`)?** → **Drop the code idea; send only the set size to the experts** (Rick, about 12:25, card). Embedding function bodies measured no gain: 99/122 against 101/122 of 124. So `a9ec6241` is closed. John's 512-case proposal (`40e46c73`) goes to the in-house experts.
+- 2026-11-18 — **Reuse lookup: embedding text and model (row `a9ec6241`)?** → **Measure first** (Rick, about 11:10, card). Replay the 124 known answers with function bodies or a summary of each embedded, then take the numbers to the in-house experts. Why: a change as big as the docstring-stripping result (10 to 1 of 17) shows up clearly even on 124 answers.
+- 2026-11-18 — **Reuse lookup: grow the 124-answer known set (row `40e46c73`)?** → **Draft the size and the labelling plan** (Rick, about 11:11, card). Cheech drafts a target size, where new examples come from and who labels them, for the experts to approve. Why: the experts review a concrete proposal instead of starting from nothing.
 - 2026-10-15 — **Push the working branch, which holds the whole fleet's commits (row `b1a56152`)?** → **Push the whole branch** (Rick, about 12:20 EDT, card). Pushed `d300a0c33..958bca47e`.
 - 2026-10-15 — **How is the strong cut-off set (row `4dc2c93e`)?** → **A precision rule, with the confidence bar near 0.7** (Rick, about 12:22 EDT, card). Refit row `25e5e51a`.
 - 2026-10-15 — **The twins?** → **Refactor them under a P1** (Rick, about 12:22 EDT, card). His words: "Create a P1, pick it for me". Row `83fd572c` is mine.

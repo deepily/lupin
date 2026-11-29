@@ -1198,6 +1198,19 @@ class TestPresentationModelYaml:
 class TestSerializeAsync:
     """Tests for _serialize_async orchestrator method."""
 
+    @pytest.fixture( autouse=True )
+    def sent( self, monkeypatch ):
+        """Ensures: the notice goes to a fake, never to a live server; returns the messages sent."""
+        from cosa.agents.presentation_generator import orchestrator as orch_mod
+
+        messages = []
+
+        async def _fake_notify( message, **kwargs ):
+            messages.append( message )
+
+        monkeypatch.setattr( orch_mod.voice_io, "notify", _fake_notify )
+        return messages
+
     @pytest.fixture
     def orchestrator( self, tmp_path ):
         source = tmp_path / "test.md"
@@ -1231,9 +1244,10 @@ class TestSerializeAsync:
         ]
 
     @pytest.mark.asyncio
-    async def test_returns_presentation_model( self, orchestrator, sample_slides ):
+    async def test_returns_presentation_model( self, orchestrator, sample_slides, sent ):
         result = await orchestrator._serialize_async( sample_slides )
         assert isinstance( result, PresentationModel )
+        assert len( sent ) == 1 and "2 slides" in sent[ 0 ], sent
 
     @pytest.mark.asyncio
     async def test_sets_yaml_path_in_state( self, orchestrator, sample_slides ):

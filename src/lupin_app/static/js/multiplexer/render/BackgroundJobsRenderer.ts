@@ -199,6 +199,7 @@ class BackgroundJobsRendererImpl implements BackgroundJobsRenderer {
       runNow: async ( job ) => {
         try {
           const started = await this.api.post<JobRunStarted>( runNowPath( job ), undefined );
+          if ( started.status === "sent_to_host" ) return `Sent to the host at ${ started.started_at }.`;
           return `Started at ${ started.started_at } (pid ${ started.pid }).`;
         } catch ( err ) {
           return runNowFailureText( err );

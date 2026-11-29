@@ -30,6 +30,18 @@ from lupin_mcp import fleet_cap_ini_io as io
 from lupin_mcp import skeleton_crew as sc
 
 
+@pytest.fixture( autouse=True )
+def _no_live_task_store( monkeypatch ):
+    """
+    Give the owed count no connection, so it never reads the live server.
+
+    Ensures:
+        - every owed count answers as an unreachable store does
+    """
+    monkeypatch.setattr( "lupin_cli.claude_code.hooks.lib.task_store_client._open_owed_connection",
+                         lambda *a, **k: None )
+
+
 STAFFING = [ "must manage", "never build", "delegate", "spawn", "staff up", "workers" ]
 
 

@@ -14,6 +14,7 @@ import os
 import pathlib
 import sys
 
+from lupin_mcp import reuse_e2e as e2e
 from lupin_mcp import reuse_ledger as rl
 from lupin_mcp import reuse_stage1 as s1
 from lupin_mcp import reuse_stage1_analysis as an
@@ -33,6 +34,11 @@ PACK_ARMS       = ( "single1", "single2", "pack10", "pack50", "pack200" )
 
 class RunnerRefused( Exception ):
     """The runner would not start a step, and opened nothing."""
+
+
+# The nine refusals a live run command answers with one line and exit code 2; a run command with more of its own adds them to this tuple.
+RUN_REFUSALS = ( RunnerRefused, s1.DriverRefused, s1.KeyMissing, s1.CanaryNotApproved, s1.CanaryTripped, s1.StageRefused,
+                 e2e.FrozenInputRefused, rl.AccountLimitReached, rl.LedgerUnreadable )
 
 
 class StandIn:
@@ -117,9 +123,12 @@ def check_paths( root, data, ledger, live ):
     return data, ledger
 
 
-def open_env( root, data, ledger, live, entries_in_index ):
+def open_env( root, data, ledger, live, entries_in_index, build=None ):
     """
     Build the driver environment, or refuse before anything is created.
+
+    Requires:
+        - build is None, or takes ( root, data, ledger, transport_factory ) and returns the environment, for a runner whose environment is not a Stage1Env
 
     Ensures:
         - refuses as check_paths does
@@ -134,6 +143,7 @@ def open_env( root, data, ledger, live, entries_in_index ):
         data.mkdir( parents=True, exist_ok=True )
         ( data / STAND_IN_MARKER ).write_text( "written by a stand-in run; never read by a live one\n", encoding="utf-8" )
         factory = StandIn
+    if build is not None: return build( root, data, rl.AccountLedger( ledger ), factory )
     return s1.Stage1Env( root, data, rl.AccountLedger( ledger ), transport_factory=factory, entries_in_index=entries_in_index )
 
 

@@ -13,11 +13,23 @@ All tests are self-contained — no live database or WebSocket required.
 
 import pytest
 from unittest.mock import MagicMock, patch
+from tests.helpers.fake_database import fake_trust_store
 
 
 # ===========================================================================
 # Engineering Categories Tests
 # ===========================================================================
+
+@pytest.fixture( autouse=True )
+def database( monkeypatch ):
+    """
+    Stand in for the database, so no test here opens a connection.
+
+    Ensures:
+        - the two trust-rebuild reads answer from memory
+    """
+    yield from fake_trust_store( monkeypatch )
+
 
 class TestEngineeringCategories:
     """Tests for engineering category definitions."""

@@ -15,6 +15,7 @@ export interface FlowRatioPayload {
   room_for?     : number;
   window_hours? : number;
   allow_below?  : number;
+  free_creates? : number;
   verdict?      : string;
 }
 
@@ -22,8 +23,10 @@ export interface FlowRatioPayload {
 export interface FlowRatioSettings {
   window_hours?     : number;
   allow_below?      : number;
+  free_creates?     : number;
   window_source?    : string;
   threshold_source? : string;
+  free_creates_source? : string;
 }
 
 /** The body of GET/PATCH /api/tasks/manager-pull. `disabled` true = the pull is FROZEN. */
@@ -54,10 +57,14 @@ export function flowRatioPercentText( payload: FlowRatioPayload ): string {
  *
  * ⚠️ `room_for`, NOT `headroom`. Being one lower than headroom is Rick's ruling,
  * and it is what makes FULL reachable.
+ *
+ * An empty window with an open gate and no room number reads "idle".
+ * Closures still needed are checked first. A shut gate with none to offer renders nothing.
  */
 export function flowRatioRoomText( payload: FlowRatioPayload ): string {
   if ( isNum( payload.close_needed ) && payload.close_needed > 0 ) return `  · CLOSE ${payload.close_needed}`;
   if ( isNum( payload.room_for ) && payload.room_for > 0 ) return `  · Room for ${payload.room_for} more`;
+  if ( payload.created === 0 && payload.closed === 0 && payload.close_needed === 0 ) return "  · idle";
   if ( payload.room_for === 0 ) return "  · FULL";
   return "";
 }
@@ -95,9 +102,15 @@ export function flowRatioLongForm( payload: FlowRatioPayload | null ): string {
     : "";
 }
 
-/** Whether the gate is open. Exactly at the threshold reads CLOSED (strict `<`). */
+/**
+ * Whether the gate is open. Exactly at the threshold reads CLOSED (strict `<`).
+ *
+ * Under a threshold above 0, a window holding fewer than `free_creates` creates is open.
+ */
 export function flowRatioIsOpen( payload: FlowRatioPayload | null, threshold: number ): boolean {
   if ( !isNum( threshold ) ) return true;
+  if ( threshold > 0 && payload !== null && isNum( payload.created ) && isNum( payload.free_creates )
+    && payload.created < payload.free_creates ) return true;
   if ( payload === null || !isNum( payload.ratio ) ) {
     return !( payload !== null && isNum( payload.created ) && payload.created > 0 );
   }
@@ -127,6 +140,6 @@ export function flowRatioThreshold( settings: FlowRatioSettings | null, payload:
 /** The controls' status line when no action has spoken: where the numbers came from. */
 /* c8 ignore next */ // tsx phantom-branch artifact on function declaration line: the never-run CJS export annotation `0&&(module.exports=…)` maps onto the last function.
 export function flowRatioSourceLine( settings: FlowRatioSettings ): string {
-  return settings.window_source === "override" || settings.threshold_source === "override"
+  return [ settings.window_source, settings.threshold_source, settings.free_creates_source ].includes( "override" )
     ? "saved override" : "from config";
 }

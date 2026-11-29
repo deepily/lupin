@@ -39,7 +39,7 @@ from lupin_mcp import worker_voice_mode
 from cosa.agents.shared import seat_teardown
 from lupin_cli.claude_code.hooks.lib.sessions_dir import sessions_dir
 from cosa.agents.utils.sender_id import detect_project
-from cosa.utils.main_checkout import main_checkout_of
+from cosa.utils.main_checkout import main_checkout_of, run_git
 from cosa.utils.worktree_venv import provision_worktree_venv
 from cosa.utils.worktree_artifacts import provision_worktree_artifacts
 from cosa.utils.seat_worktree  import provision_seat_worktree, drift_disclosure
@@ -128,10 +128,7 @@ def default_runner( argv: List[ str ], env: Optional[ Dict[ str, str ] ] = None 
     Returns:
         subprocess.CompletedProcess
     """
-    return subprocess.run(
-        argv, capture_output=True, text=True, timeout=30,
-        env=( { **os.environ, **env } if env else None )
-    )
+    return run_git( argv, timeout=30, env=env )
 
 
 # ── Prompt rendering ──────────────────────────────────────────────────────────
@@ -801,7 +798,13 @@ def spawn_sessions(
         - Raises ValueError when count < 1 or count > spawn_cap (predictable cap,
           no silent truncation)
         - Renders the task prompt once per child with per-child tokens merged in
-          ({role}, {manager_session_id}, {index} always provided)
+          ({role}, {manager_session_id}, {index}, {batch_index} always provided).
+          {batch_index} is the seat's 1-based position in this call (1..count, in
+          launch order, distinct per seat) — use it to pick one brief per seat.
+          {index} is the session-name slot (the "-N" in cc-<role>-<mgr>-N): the
+          lowest free number across roles and earlier batches, so it starts above 1
+          whenever the manager already has seats, and skips slots held by occupied
+          trees. It is distinct per seat but not the position in this spawn
         - Spawns each child via runner(build_spawn_argv(...)); a child whose
           runner returns non-zero is recorded with status "failed" (others still
           proceed — partial success is reported, not raised)
@@ -1134,7 +1137,7 @@ def spawn_sessions(
                            else { "provisioned": False, "status": "dry_run", "exit_code": None,
                                   "target": seat_work_dir, "detail": "dry run - nothing borrowed",
                                   "artifacts": {} } )
-        merged       = { "role": role, "manager_session_id": manager_session_id, "index": n }
+        merged       = { "role": role, "manager_session_id": manager_session_id, "index": n, "batch_index": _k + 1 }
         merged.update( tokens or {} )
         rendered     = render_task_prompt( task_prompt, merged, seed_memento )
 
@@ -1335,8 +1338,7 @@ def _default_emit_reap( identity: Dict[ str, Any ], reason: str = "" ) -> None:
         target  = os.getenv( "LUPIN_DEV_EMAIL" ) or cfg.get( "global_notification_recipient" )
         if not target:
             return                          # can't route → skip (best-effort)
-        persona = identity.get( "persona" ) if isinstance( identity.get( "persona" ), dict ) else { }
-        name    = ( persona or { } ).get( "name" ) or "A worker"
+        name    = reap_memento.identity_bits( identity )[ 0 ] or "A worker"
         # 🔴 DELIBERATELY LEFT SHORT — excluded from the ~30s reload-window bump
         # (row 204911ca, 2026-07-20). Every other out-of-process `:7999` client
         # was raised to _SERVER_TRANSPORT_TIMEOUT_SECONDS (30) so it can outlast
@@ -1380,8 +1382,7 @@ def _default_emit_reaped_tombstone( identity: Dict[ str, Any ] ) -> None:
     session_id = identity.get( "session_id" )
     if not session_id:
         return                              # no id → fall back to the ~60-min age-out
-    persona = identity.get( "persona" )
-    name    = persona.get( "name" ) if isinstance( persona, dict ) else persona
+    name = reap_memento.identity_bits( identity )[ 0 ]
     try:
         from lupin_cli.claude_code.hooks.lib.heartbeat_events import emit_reaped
         emit_reaped( session_id, persona=name )
@@ -1419,18 +1420,6 @@ def _default_clear_hold( identity: Dict[ str, Any ] ) -> bool:
         return True
     except Exception:
         return False
-
-
-def _identity_persona_name( identity ):
-    """
-    Extract the persona NAME from a captured reap identity. `voice_persona` may be
-    a dict ({name, ...}) or a bare string; returns the name string, or None when
-    absent. Mirrors the dict-or-string handling in `_default_emit_reaped_tombstone`.
-    """
-    persona = identity.get( "persona" ) if identity else None
-    if isinstance( persona, dict ):
-        return persona.get( "name" )
-    return persona
 
 
 def _resolve_session_persona_name( session_dir, session_id ):
@@ -1578,7 +1567,7 @@ def _default_reconcile_store_items( identity, dead_owner_slugs, reaping_manager,
         - never raises
     """
     summary    = { "closed": [], "reassigned": [], "unclassifiable": [], "skipped_other_session": [] }
-    owner_name = _identity_persona_name( identity )
+    owner_name = reap_memento.identity_bits( identity )[ 0 ]
     if not owner_name:
         return summary                          # no owner key → nothing to query
     owner_key  = persona_slug( owner_name )
@@ -1965,7 +1954,7 @@ def dismiss_sessions(
     dead_owner_slugs = set()
     if reconcile_items_fn is not None:
         for name in reaped_names:
-            name_persona = _identity_persona_name( identities.get( name ) )
+            name_persona = reap_memento.identity_bits( identities.get( name ) )[ 0 ]
             if name_persona:
                 dead_owner_slugs.add( persona_slug( name_persona ) )
 
@@ -2002,7 +1991,7 @@ def dismiss_sessions(
     respin_slugs     = { persona_slug( p ) for p in ( respin_personas or [] ) if p and persona_slug( p ) }
     retained_slugs   = []
     for name in reaped_names:
-        name_persona = _identity_persona_name( identities.get( name ) )
+        name_persona = reap_memento.identity_bits( identities.get( name ) )[ 0 ]
         if name_persona and persona_slug( name_persona ) in respin_slugs:
             retained_slugs.append( persona_slug( name_persona ) )
     retained_unmatched = sorted( respin_slugs - set( retained_slugs ) )
@@ -2016,7 +2005,7 @@ def dismiss_sessions(
     for entry in dismissed:
         if entry[ "status" ] != "killed":
             continue
-        killed_persona = _identity_persona_name( identities.get( entry[ "session_name" ] ) )
+        killed_persona = reap_memento.identity_bits( identities.get( entry[ "session_name" ] ) )[ 0 ]
         if killed_persona and persona_slug( killed_persona ) in respin_slugs:
             killed_slugs.add( persona_slug( killed_persona ) )
     respin_credits_minted = []
@@ -2061,7 +2050,7 @@ def dismiss_sessions(
         # Reap-reconcile (d647b531): reconcile this worker's non-terminal store
         # items, aggregating the summary. Fail-safe — a raising reconciler NEVER
         # breaks the reap (same posture as the bridge unlink / emit / hold-clear).
-        if reconcile_items_fn is not None and persona_slug( _identity_persona_name( ident ) or "" ) not in respin_slugs:
+        if reconcile_items_fn is not None and persona_slug( reap_memento.identity_bits( ident )[ 0 ] or "" ) not in respin_slugs:
             try:
                 summary = reconcile_items_fn( ident, dead_owner_slugs, reaping_manager, reason )
                 if isinstance( summary, dict ):
@@ -2701,7 +2690,7 @@ def quick_smoke_test():
         # tmux session name on sep="-" ("cc-author-mr-radio-1") — the two MUST NOT
         # share a separator (one-name mandate 2026-06-22).
         mw = spawn_sessions( 1, "t", "mgr-mw", script_path="x", manager_persona="Mr. Radio",
-                             role="author", runner=runner, session_dir=sd )
+                             role="author", runner=runner, session_dir=sd, **smoke_fleet )
         assert mw[ "collection_topic" ] == "dm-mr_radio", mw[ "collection_topic" ]
         assert mw[ "spawned" ][ 0 ][ "session_name" ] == "cc-author-mr-radio-1"
         listed = list_spawned_sessions( "mgr-abc", runner=runner, session_dir=sd )
@@ -2720,13 +2709,13 @@ def quick_smoke_test():
         print( "  ✓ dismiss (explicit + all) reaps + clears manifest" )
 
         # dry-run does NOT persist
-        dr = spawn_sessions( 2, "t", "mgr-dry", script_path="x", dry_run=True, runner=runner, session_dir=sd )
+        dr = spawn_sessions( 2, "t", "mgr-dry", script_path="x", dry_run=True, runner=runner, session_dir=sd, **smoke_fleet )
         assert dr[ "dry_run" ] and not _manifest_path( "mgr-dry", sd ).exists()
         print( "  ✓ dry-run leaves no manifest" )
 
         # idle-TTL auto-reap: predicate flags one of two as stale
         spawn_sessions( 2, "t", "mgr-reap", script_path="x", manager_persona="Rio",
-                        runner=runner, session_dir=sd )
+                        runner=runner, session_dir=sd, **smoke_fleet )
         none_stale = reap_stale_spawned( "mgr-reap", is_stale=lambda n: False, runner=runner, session_dir=sd )
         assert none_stale[ "reaped" ] == [] and len( none_stale[ "remaining" ] ) == 2
         one_stale  = reap_stale_spawned( "mgr-reap", is_stale=lambda n: n.endswith( "-1" ),
@@ -2737,7 +2726,7 @@ def quick_smoke_test():
 
         # role in the name + lowest-free index across roles AND batches
         author = spawn_sessions( 1, "t", "mgr-roles", script_path="x", manager_persona="Rio",
-                                 role="author", runner=runner, session_dir=sd )
+                                 role="author", runner=runner, session_dir=sd, **smoke_fleet )
         assert author[ "spawned" ][ 0 ][ "session_name" ] == "cc-author-rio-1"
         spawn_sessions( 3, "t", "mgr-batch", script_path="x", manager_persona="Rio", runner=runner,
                         session_dir=sd, **smoke_fleet )

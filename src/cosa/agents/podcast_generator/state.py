@@ -12,6 +12,8 @@ from typing import TypedDict, Literal, Any, Optional, Union
 from pydantic import BaseModel, Field
 from datetime import datetime
 
+from .length import WORDS_PER_MINUTE, count_spoken_words
+
 
 class OrchestratorState( Enum ):
     """
@@ -225,25 +227,20 @@ class PodcastScript( BaseModel ):
         return counts
 
     def get_total_word_count( self ) -> int:
-        """Get total word count across all segments."""
-        return sum( len( seg.text.split() ) for seg in self.segments )
+        """Get the spoken word count; pause tags and bare punctuation count nothing."""
+        return sum( count_spoken_words( strip_prosody_markers( seg.text ) ) for seg in self.segments )
 
     @property
     def calculated_duration_minutes( self ) -> float:
         """
-        Calculate duration from word count (~150 words/minute speaking rate).
+        Calculate duration from the counted spoken words.
 
-        Uses estimated_duration_minutes if > 0, otherwise calculates from
-        total word count. This provides a fallback when the LLM-provided
-        estimate is missing or invalid.
+        The model's own estimated_duration_minutes is never read.
 
         Returns:
-            float: Duration in minutes (estimated or calculated)
+            float: Duration in minutes
         """
-        if self.estimated_duration_minutes > 0:
-            return self.estimated_duration_minutes
-        total_words = self.get_total_word_count()
-        return total_words / 150.0
+        return self.get_total_word_count() / WORDS_PER_MINUTE
 
     @classmethod
     def from_markdown( cls, markdown_content: str ) -> "PodcastScript":
@@ -472,6 +469,36 @@ class StatusDigest( BaseModel ):
         return [ item for item in self.all_items() if item.source_line not in source_text ]
 
 
+class ExplainerOutline( BaseModel ):
+    """
+    Outline of how a system works, for the explainer script type.
+
+    It fills the state slot of ContentAnalysis, under the script_type tag.
+    The stages list is required and not empty, so a reply with no path fails validation.
+    """
+
+    script_type : Literal[ "explainer" ] = Field( default="explainer" )
+    main_topic  : str = Field( default="How it works" )
+    purpose     : str = Field( default="" )
+    stages      : list[ DigestItem ] = Field( min_length=1 )
+    hard_parts  : list[ DigestItem ] = Field( default_factory=list )
+    challenges  : list[ DigestItem ] = Field( default_factory=list )
+
+    # Shared with the status digest: the script's topic list, and the rule that an item
+    # is unsupported when its source line is not in the document.
+    key_subtopics     = StatusDigest.key_subtopics
+    unsupported_items = StatusDigest.unsupported_items
+
+    def all_items( self ) -> list[ DigestItem ]:
+        """
+        Return every item across the three lists.
+
+        Ensures:
+            - the list is ordered stages, hard parts, challenges
+        """
+        return self.stages + self.hard_parts + self.challenges
+
+
 class PodcastMetadata( BaseModel ):
     """
     Metadata about the generated podcast.
@@ -510,7 +537,7 @@ class PodcastState( TypedDict ):
     user_id              : str
 
     # Analysis Phase
-    content_analysis     : Optional[ Union[ ContentAnalysis, StatusDigest ] ]
+    content_analysis     : Optional[ Union[ ContentAnalysis, StatusDigest, ExplainerOutline ] ]
     topics_extracted     : bool
     analysis_confidence  : float
 
@@ -527,6 +554,8 @@ class PodcastState( TypedDict ):
     # Final Output
     final_script_path    : Optional[ str ]
     final_audio_path     : Optional[ str ]
+    audio_seconds_by_language : dict[ str, float ]  # Measured length of each stitched file
+    length_report        : Optional[ str ]          # The card line: band beside what was made
     metadata             : Optional[ PodcastMetadata ]
 
     # Control
@@ -632,6 +661,8 @@ def create_initial_state(
         audio_generation_progress = 0.0,
         final_script_path   = None,
         final_audio_path    = None,
+        audio_seconds_by_language = {},
+        length_report       = None,
         metadata            = None,
         current_state       = OrchestratorState.LOADING_RESEARCH.value,
         error_message       = None,

@@ -97,7 +97,7 @@ def test_podcast_job_resolves_its_config_from_the_request():
     seen = _run_job_execute( job )
     config = seen[ "config" ]
     assert ( config.script_type, config.review, config.audience, config.audience_context ) == ( "status_report", "one_shot", "expert", "an SRE" )
-    assert config.target_duration_minutes == 5
+    assert config.length == "short"
 
 
 def test_podcast_job_with_no_type_keeps_todays_defaults():
@@ -133,7 +133,7 @@ def test_chained_agent_reads_the_ini_and_applies_the_type():
         out = asyncio.run( agent._run_podcast_generator( "/io/r.md" ) )
     assert out == { "cancelled": True }
     config = seen[ "config" ]
-    assert ( config.script_type, config.review, config.audience, config.min_exchanges ) == ( "status_report", "one_shot", "expert", 6 )
+    assert ( config.script_type, config.review, config.audience, config.length ) == ( "status_report", "one_shot", "expert", "short" )
 
 
 def test_chained_agent_with_no_type_is_research_critical_with_the_ini_numbers():
@@ -163,7 +163,7 @@ def test_chained_agent_with_no_type_is_research_critical_with_the_ini_numbers():
 
 def _cli_args( **over ):
     base = dict( cli_mode=False, languages=None, research="/proj/r.md", user_id="u@t.com", dry_run=False,
-                 audience=None, audience_context=None, script_type=None, review=None, debug=False, verbose=False )
+                 audience=None, audience_context=None, script_type=None, review=None, length=None, debug=False, verbose=False )
     base.update( over )
     return MagicMock( **base )
 
@@ -294,3 +294,39 @@ def test_review_only_on_a_status_script_revises_with_the_status_prompt( tmp_path
     from cosa.agents.podcast_generator.script_types import get_profile
     assert agent._api_client.calls[ "revision" ][ "system" ] == get_profile( "status_report" ).system_prompt
     assert revised.script_type == "status_report"
+
+
+# --- length reaches the far end of every wire ------------------------------------------------
+
+def test_the_queued_podcast_job_puts_its_length_into_the_config():
+    assert _run_job_execute( _job( PG, length="long" ) )[ "config" ].length == "long"
+
+
+def test_the_cli_puts_its_length_into_the_config():
+    assert _run_cli_generation( length="long" )[ 1 ].length == "long"
+
+
+def test_the_chained_agent_puts_its_length_into_the_config_and_returns_the_length_line():
+    from types import SimpleNamespace
+    from cosa.agents.deep_research_to_podcast.agent import DeepResearchToPodcastAgent
+    agent = DeepResearchToPodcastAgent( query="q", user_email="u@t.com", length="long" )
+    seen  = {}
+
+    class _Orch:
+        podcast_id = "pg-x"
+        _api_client = None
+        _failed_translations = {}
+
+        def __init__( self, **kw ):
+            seen.update( kw )
+            self._podcast_state = { "length_report": "**Length**: long" }
+
+        async def do_all_async( self ):
+            return SimpleNamespace( title="T", get_segment_count=lambda: 1, estimated_duration_minutes=20.0 )
+
+    with patch( "cosa.agents.podcast_generator.orchestrator.PodcastOrchestratorAgent", _Orch ), \
+         patch( "os.path.exists", return_value=True ), \
+         patch( "cosa.agents.podcast_generator.voice_io.reconfigure" ):
+        out = asyncio.run( agent._run_podcast_generator( "/io/r.md" ) )
+    assert seen[ "config" ].length == "long"
+    assert out[ "artifacts" ][ "length_report" ] == "**Length**: long"

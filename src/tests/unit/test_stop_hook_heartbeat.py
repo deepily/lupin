@@ -1898,6 +1898,20 @@ from lupin_cli.claude_code.hooks.stop import (
     _backlog_count_from_store, _resolve_proactive_manager_config,
 )
 
+
+@pytest.fixture( autouse=True )
+def _no_live_task_store( monkeypatch ):
+    """
+    Cut both task-store readers off, so the hook never reads the live server.
+
+    Ensures:
+        - the owed count and the blocked-row query answer as an unreachable store does
+    """
+    monkeypatch.setattr( "lupin_cli.claude_code.hooks.lib.task_store_client._open_owed_connection",
+                         lambda *a, **k: None )
+    monkeypatch.setattr( "lupin_cli.claude_code.hooks.lib.task_store_client._request",
+                         lambda *a, **k: ( False, None, None ) )
+
 _STOP = "lupin_cli.claude_code.hooks.stop"
 
 

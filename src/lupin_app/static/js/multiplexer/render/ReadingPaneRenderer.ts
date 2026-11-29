@@ -35,8 +35,10 @@ import { renderMarkdown } from "./markdown";
 import { countLiveActionRequired } from "../stores/ActionRequiredStore";
 import { normalizeDocLinkHref, isDocLinkHref, isPaneResidentAnchor, DOC_LINK_PREFIX } from "./docLink";
 import { handleApproveLinkClick, handleApprovePriorityLinkClick, handleBatchApproveLinkClick, handleBatchViewLinkClick, handleViewLinkClick, observeApproveLinks, type ApproveSender, type TaskReader } from "./approveLink";
+import { isNewTabAnchor } from "../../shared/doc-new-tab-link.js";
 import { buildConsolePageHref } from "../console/consolePageUrl";
 import { bindPodcastLinks } from "./podcastLinks";
+import { scrollByDelta } from "./keepPlace";
 
 /**
  * The slice of the reading pane store the renderer drives.
@@ -685,6 +687,8 @@ class ReadingPaneRendererImpl implements ReadingPaneRenderer {
     const target = ev.target as Element | null;
     const a = target !== null ? target.closest("a[href]") : null;
     if (a === null) return;
+    // The folder listing's ↗ link opens its own tab through its target="_blank"; claiming it would render it in the pane.
+    if (isNewTabAnchor(a)) return;
     const norm = this.normalizeDocLinkHref(a.getAttribute("href"));
     if (norm === null) return;
     if (norm.startsWith(DOC_LINK_PREFIX)) {
@@ -800,12 +804,7 @@ class ReadingPaneRendererImpl implements ReadingPaneRenderer {
     /* c8 ignore next */ // defensive: capture + restore run in the same synchronous applyState() pass, so the anchored card is always still connected at restore time.
     if (!anchor.el.isConnected) return;
     const delta    = anchor.el.getBoundingClientRect().top - anchor.top;
-    const paneOpen = this.shell.classList.contains("pane-open");
-    if (paneOpen) {
-      this.leftColumn.scrollTop += delta;
-    } else {
-      ( globalThis as unknown as { scrollBy( x: number, y: number ): void } ).scrollBy(0, delta);
-    }
+    scrollByDelta(this.shell.classList.contains("pane-open"), this.leftColumn, globalThis as unknown as { scrollY: number; scrollBy( x: number, y: number ): void }, delta);
   }
 
   // -------------------------------------------------------------------------
