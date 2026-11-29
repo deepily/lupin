@@ -13,6 +13,7 @@ import pytest
 import cosa.utils.util as cu
 from cosa.repo import code_health_settings as chs
 from cosa.repo.symindex import librarian_tick as lt
+from cosa.rest import job_registry as jr
 from cosa.rest import job_service
 from cosa.rest.routers import duplicate_check_status as router_mod
 from lupin_mcp import duplicate_check_daily as dd
@@ -80,6 +81,8 @@ def test_the_status_page_with_no_repo_reads_lupins_folder( lupin_env, tmp_path )
 
 def test_lupins_librarian_rows_carry_its_key_prefix_owner_and_manager( monkeypatch, tmp_path ):
     monkeypatch.setattr( lt, "_live_store", lambda: "store" )
-    librarian = lt._live_librarian( {}, str( tmp_path / "pending.jsonl" ), lambda line: None )
+    context   = chs.repo_context( cu.get_project_root(), environ={} )
+    row       = jr.row_of_run( jr.load_registry( cu.get_project_root() ), "wiki-librarian", None, None )
+    librarian = lt._live_librarian( {}, str( tmp_path / "pending.jsonl" ), lambda line: None, context, row )
     assert ( librarian.project, librarian.owner, librarian.manager ) == ( "lupin", "cheech", "cheech" )
     assert ( librarian.correlation_key, librarian.rollup_prefix ) == ( "epic:wiki-librarian", "[LUPIN] wiki-librarian rollup: " )

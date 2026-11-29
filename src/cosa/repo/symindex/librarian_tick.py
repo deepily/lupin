@@ -13,7 +13,12 @@ one line and exits before it builds anything or reads the store.
 Installing the cron lines goes through the shared crontab lock and nothing else. Without that
 lock module the installer refuses and writes nothing.
 
-The tick also lints a second corpus, the lupin-mobile wiki, once its repo root is set in the
+A run belongs to a job row, named by LUPIN_JOB_NAME. A run with no name is Lupin's row, and one
+with no name against another repo is refused. The project, owner, manager and wiki folder come from the
+repo context, and the correlation key and title prefix from the row. Another repo's run exports no
+misses, checks no vectors and reads no second corpus.
+
+Lupin's own run also lints a second corpus, the lupin-mobile wiki, once its repo root is set in the
 configuration (`wiki librarian mobile repo root`). It freshens that repo's Dart index and lints
 `src/docs/wiki` against it. Its rollup rows go under their own correlation key, owned by the
 mobile wiki's owner persona. The mobile repo is only read: nothing is committed, staged or written
@@ -36,20 +41,24 @@ import pathlib
 import subprocess
 import sys
 
+from cosa.repo import code_health_settings as chs
 from cosa.repo.symindex import build as build_mod
 from cosa.repo.symindex import paths
-from cosa.repo.symindex.librarian_queue import CORRELATION_KEY, MOBILE_CORRELATION_KEY, MOBILE_ROLLUP_PREFIX, Librarian
+from cosa.repo.symindex.librarian_queue import CORRELATION_KEY, MOBILE_CORRELATION_KEY, MOBILE_ROLLUP_PREFIX, ROLLUP_PREFIX, Librarian
 from cosa.repo.symindex.task_store_adapter import TaskStoreAdapter
 from cosa.repo.symindex.wiki_lint import queue
+from cosa.rest import job_registry as jr
 from cosa.utils.atomic_json import load_json_dict
 from cosa.utils.flag_text import is_flag_on
 from lupin_mcp import job_summary as js
 from lupin_mcp import job_summary_adapters as jsa
+from lupin_mcp.persona_normalization import canonical_persona_key
 
 CRON_TAG         = "# wiki-librarian-tick"
 CRON_SCHEDULE    = "17 10 * * *"
 FIRST_HOUR       = 10
 ACTOR            = "wiki-librarian tick"
+JOB_NAME         = "wiki-librarian"                     # Lupin's row in the job registry
 STATE_NAME       = "tick-state.json"
 PENDING_NAME     = "pending.jsonl"
 LOG_NAME         = "librarian.log"
@@ -57,10 +66,7 @@ DEFAULT_API_BASE = "http://localhost:7999"
 CAP_KEY          = "wiki librarian max creates per tick"
 CAP_ENV          = "WIKI_LIBRARIAN_MAX_CREATES"
 ENABLED_KEY      = "wiki librarian tick enabled"
-OWNER_KEY        = "wiki librarian owner persona"
-MANAGER_KEY      = "wiki librarian accountable manager"
 DEFAULT_CAP      = 10
-DEFAULT_PERSONA  = "cheech"
 WIKI_SUBPATH     = os.path.join( "src", "docs", "wiki" )
 
 MOBILE_ROOT_KEY     = "wiki librarian mobile repo root"
@@ -148,7 +154,7 @@ def read_enabled( reader=None, errors=None, key=ENABLED_KEY ):
     return is_flag_on( read_value( key, reader, errors ) )
 
 
-def read_persona( key, reader=None, default=DEFAULT_PERSONA ):
+def read_persona( key, default, reader=None ):
     """
     Read a persona name from the configuration file.
 
@@ -180,10 +186,10 @@ def read_mobile_corpus( reader=None, lupin_root=None ):
         import cosa.utils.util as cu
         root = os.path.join( os.path.dirname( os.path.abspath( lupin_root or cu.get_project_root() ) ), MOBILE_REPO_NAME )
         if not os.path.isdir( root ): return None
-    owner = read_persona( MOBILE_OWNER_KEY, reader, MOBILE_PERSONA )
+    owner = read_persona( MOBILE_OWNER_KEY, MOBILE_PERSONA, reader )
     return { "root": root, "wiki_dir": os.path.join( root, WIKI_SUBPATH ), "owner": owner,
              "index_dir": ( read_value( MOBILE_INDEX_KEY, reader ) or "" ).strip() or None,
-             "manager": read_persona( MOBILE_MANAGER_KEY, reader, owner ) }
+             "manager": read_persona( MOBILE_MANAGER_KEY, owner, reader ) }
 
 
 def due( now, state ):
@@ -297,13 +303,14 @@ class LiveStore( TaskStoreAdapter ):
         return self._merged( correlation_key, ( { "include_terminal": "true", "hide_parked": "false" }, { "status": "not_approved" } ) )
 
 
-def notify_owner( persona, text, environ, post=None, api_key=None ):
+def notify_owner( persona, text, environ, post=None, api_key=None, project=chs.DEFAULT_REPO ):
     """
     Send one direct message to the persona that owns the librarian rows.
 
     Requires:
         - persona is a non-empty persona name
         - post is a callable ( base, key, path, payload ) returning ( status, text ), or None for the live one
+        - project is the repo the rows belong to, sent as the notice's sender project
 
     Ensures:
         - returns True when the server answered 201
@@ -315,7 +322,7 @@ def notify_owner( persona, text, environ, post=None, api_key=None ):
     try: key = ( api_key or hlt._api_key )()
     except Exception: return False
     status, _ = post( base, key, "/api/dm/send", { "sender_session_id": "wiki-librarian-tick", "sender_persona": "wiki librarian tick",
-                                                    "sender_icon": "📚", "sender_project": "lupin", "recipient_persona": persona, "body": text } )
+                                                    "sender_icon": "📚", "sender_project": project, "recipient_persona": persona, "body": text } )
     return status == 201
 
 
@@ -357,17 +364,17 @@ def run_tick( root, wiki_dir, out_dir, librarian, export_fn, misses_path, state_
 
     Requires:
         - librarian is a Librarian
-        - export_fn is a callable ( rows, path ) returning an object with written and skipped, as miss_record.export_report does
+        - export_fn is a callable ( rows, path ) returning an object with written and skipped, as miss_record.export_report does, or None to export nothing
         - now is a datetime in local time
         - vector_check is a callable () returning the vector status dict, or None to skip the check
         - mobile is a callable () returning ( ok, summary ) as run_mobile does, or None when there is no second corpus
 
     Ensures:
-        - returns ( exit_code, summary dict )
+        - returns ( exit_code, summary dict ); a run that finished counts the capability pages it linted under pages
         - nothing is done and 0 is returned when the run is not due and force is False
         - a wiki folder with no capability page, or an index with no symbols, returns 1 before the sync and leaves the store and state untouched
         - the index sha from the index header goes to the librarian for its clear notices
-        - the export reads every row, done and dropped included
+        - the export reads every row of the librarian's own correlation key, done and dropped included
         - the state file records today's date only when the sync finished
         - a store that could not be read returns 1 and leaves the state and pending file as they were
         - a miss export that raises ValueError or OSError returns 1 and leaves the state as it was
@@ -380,7 +387,8 @@ def run_tick( root, wiki_dir, out_dir, librarian, export_fn, misses_path, state_
     """
     state = read_state( state_path )
     if not force and not due( now, state ): return 0, { "ran": False, "reason": "not due" }
-    if not list( ( pathlib.Path( wiki_dir ) / "capabilities" ).glob( "*.md" ) ):
+    pages = list( ( pathlib.Path( wiki_dir ) / "capabilities" ).glob( "*.md" ) )
+    if not pages:
         log( f"tick refused: no capability page under {wiki_dir}; an empty lint read would clear every open rollup" )
         return 1, { "ran": False, "reason": "no capability page" }
     gen    = build_mod.ensure( root, out_dir )
@@ -391,27 +399,29 @@ def run_tick( root, wiki_dir, out_dir, librarian, export_fn, misses_path, state_
     findings = queue( pathlib.Path( wiki_dir ), gen )
     try:
         counts = librarian.sync( findings, header[ "symbols_sha" ] )
-        ok, status, body = librarian.store.query_all( CORRELATION_KEY )
+        if export_fn is not None: ok, status, body = librarian.store.query_all( librarian.correlation_key )
     except RuntimeError as error:
         log( f"tick could not finish: {error}" )
         return 1, { "ran": False, "reason": str( error ) }
-    if not ok:
-        log( f"tick could not read rows to export: status {status}" )
-        return 1, { "ran": False, "reason": f"export query failed: {status}" }
-    try:
-        os.makedirs( os.path.dirname( os.path.abspath( misses_path ) ), exist_ok=True )
-        report = export_fn( body.get( "tasks", [] ), misses_path )
-    except ( ValueError, OSError ) as error:
-        log( f"tick could not write the misses file: {error}; if the empty export is right, move {misses_path} aside and run again" )
-        return 1, { "ran": False, "reason": str( error ) }
-    for item in report.skipped: log( f"miss block skipped: {item[ 'title' ]}: {item[ 'reason' ]}" )
-    exported = report.written
+    exported = 0
+    if export_fn is not None:
+        if not ok:
+            log( f"tick could not read rows to export: status {status}" )
+            return 1, { "ran": False, "reason": f"export query failed: {status}" }
+        try:
+            os.makedirs( os.path.dirname( os.path.abspath( misses_path ) ), exist_ok=True )
+            report = export_fn( body.get( "tasks", [] ), misses_path )
+        except ( ValueError, OSError ) as error:
+            log( f"tick could not write the misses file: {error}; if the empty export is right, move {misses_path} aside and run again" )
+            return 1, { "ran": False, "reason": str( error ) }
+        for item in report.skipped: log( f"miss block skipped: {item[ 'title' ]}: {item[ 'reason' ]}" )
+        exported = report.written
     mobile_summary = None
     if mobile is not None:
         mobile_ok, mobile_summary = mobile()
         if not mobile_ok: return 1, { "ran": False, "reason": f"lupin-mobile: {mobile_summary[ 'reason' ]}" }
     write_state( state_path, { "last_run_date": now.date().isoformat(), "findings": len( findings ), **counts, "misses": exported } )
-    summary = { "ran": True, "findings": len( findings ), "misses": exported, **counts }
+    summary = { "ran": True, "pages": len( pages ), "findings": len( findings ), "misses": exported, **counts }
     if mobile_summary is not None: summary[ "lupin_mobile" ] = mobile_summary
     if vector_check is not None:
         try:
@@ -637,12 +647,28 @@ def _live_store():
     return LiveStore( load_task_store_settings(), client.read_api_key(), client )
 
 
-def _live_librarian( environ, pending_path, log ):
-    """Build the Librarian with the live store and the owner notice."""
-    owner   = read_persona( OWNER_KEY )
-    manager = read_persona( MANAGER_KEY )
-    return Librarian( _live_store(), pending_path, log, notify=lambda text: notify_owner( manager, text, environ ), owner=owner, manager=manager,
-                      max_creates=read_create_cap( environ ) )
+def _live_librarian( environ, pending_path, log, context, row ):
+    """
+    Build the Librarian of one repo's run with the live store and the owner notice.
+
+    Requires:
+        - context is code_health_settings.repo_context's answer; row is the run's job registry row
+
+    Ensures:
+        - rows carry the context's task project, and its triage owner and accountable manager as persona keys
+        - the correlation key and title prefix are the row's, or Lupin's defaults for a Lupin row without them
+        - the notice goes to the accountable manager from the repo's project
+
+    Raises:
+        - ValueError for another repo's row that lacks correlation_key or rollup_prefix, which would take Lupin's
+    """
+    key, prefix = row.get( "correlation_key" ), row.get( "rollup_prefix" )
+    if context[ "name" ] != chs.DEFAULT_REPO and not ( key and prefix ):
+        raise ValueError( f"the job row {row[ 'job' ]!r} needs correlation_key and rollup_prefix; without them its run would take Lupin's rows" )
+    manager = canonical_persona_key( context[ "accountable_manager" ] )
+    return Librarian( _live_store(), pending_path, log, notify=lambda text: notify_owner( manager, text, environ, project=context[ "name" ] ),
+                      project=context[ "task_project" ], owner=canonical_persona_key( context[ "triage_owner" ] ), manager=manager,
+                      max_creates=read_create_cap( environ ), correlation_key=key or CORRELATION_KEY, rollup_prefix=prefix or ROLLUP_PREFIX )
 
 
 def _live_mobile_librarian( corpus, environ, pending_path, log ):
@@ -653,12 +679,12 @@ def _live_mobile_librarian( corpus, environ, pending_path, log ):
         - corpus is the dict read_mobile_corpus returned
 
     Ensures:
-        - its rows carry the owner and manager of the corpus, the mobile correlation key and the mobile title prefix
+        - its rows carry project lupin-mobile, the owner and manager of the corpus, the mobile correlation key and the mobile title prefix
         - its pending file is separate from lupin's, set by the caller
     """
     manager = corpus[ "manager" ]
-    return Librarian( _live_store(), pending_path, log, notify=lambda text: notify_owner( manager, text, environ ), owner=corpus[ "owner" ],
-                      manager=manager, max_creates=read_create_cap( environ ), correlation_key=MOBILE_CORRELATION_KEY,
+    return Librarian( _live_store(), pending_path, log, notify=lambda text: notify_owner( manager, text, environ, project=MOBILE_REPO_NAME ), owner=corpus[ "owner" ],
+                      project=MOBILE_REPO_NAME, manager=manager, max_creates=read_create_cap( environ ), correlation_key=MOBILE_CORRELATION_KEY,
                       rollup_prefix=MOBILE_ROLLUP_PREFIX )
 
 
@@ -680,8 +706,10 @@ def main( argv=None, environ=None, now=None, out=sys.stdout, err=sys.stderr, cro
         - with no mode flag, runs one tick and returns its exit code
         - a tick started by hand (--force, or LUPIN_JOB_TRIGGER "hand" as Run now sets it) skips the not-due check
         - a tick that is switched off logs one line and returns EXIT_DISABLED before anything is built or read
-        - a configured lupin-mobile corpus is run in the same tick; an unset one is logged and skipped
-        - the vector status check runs in every tick, whether or not the vector refresh switch is on, because a refresh that is off is when the set goes stale
+        - the run's job row is the one LUPIN_JOB_NAME names, else Lupin's; a refused row or repo prints one line to err and returns 1
+        - Lupin's run also runs a configured lupin-mobile corpus; an unset one is logged and skipped
+        - another repo's run reads no second corpus, exports no misses and checks no vectors
+        - the vector status check runs in every Lupin tick, whether or not the vector refresh switch is on, because a refresh that is off is when the set goes stale
         - --print-install prints the cron lines and changes nothing
         - --install, --uninstall and --status go through edit_crontab or read the crontab
         - an InstallRefused or a RuntimeError prints one line to err and returns 1
@@ -726,18 +754,29 @@ def main( argv=None, environ=None, now=None, out=sys.stdout, err=sys.stderr, cro
         jsa.record_librarian( folder, { "ran": False, "reason": "switched off" }, EXIT_DISABLED, now, environ )
         return EXIT_DISABLED
     pending   = os.path.join( folder, PENDING_NAME )
-    wiki_dir  = os.path.join( root, "src", "docs", "wiki" )
-    librarian = ( make_librarian or _live_librarian )( environ, pending, log )
-    from cosa.repo.symindex import vector_status
-    check     = lambda: vector_status.check( root, now, librarian=librarian, environ=environ, log=log )
-    corpus    = ( mobile_corpus_fn or ( lambda: read_mobile_corpus( lupin_root=root ) ) )()
-    mobile    = None
-    if corpus is None: log( f"lupin-mobile corpus skipped: {MOBILE_ROOT_KEY} is not set and no {MOBILE_REPO_NAME} folder sits beside {root}" )
-    else:
-        mobile_librarian = ( make_mobile_librarian or _live_mobile_librarian )( corpus, environ, os.path.join( folder, MOBILE_PENDING_NAME ), log )
-        mobile           = lambda: run_mobile( corpus, mobile_librarian, log )
     try:
-        code, summary = run_tick( root, wiki_dir, None, librarian, export_fn or _live_export(), args.misses_out or os.path.join( folder, MISSES_NAME ),
+        import cosa.utils.util as cu
+        row       = jr.row_of_run( jr.load_registry( cu.get_project_root() ), JOB_NAME, environ.get( "LUPIN_JOB_NAME" ), args.root )
+        context   = chs.repo_context( root )
+        librarian = make_librarian( environ, pending, log ) if make_librarian else _live_librarian( environ, pending, log, context, row )
+    except ValueError as error:
+        log( f"tick refused: {error}" )
+        print( f"wiki-librarian-tick: {error}", file=err )
+        jsa.record_librarian( folder, { "ran": False, "reason": str( error ) }, 1, now, environ )
+        return 1
+    wiki_dir = os.path.join( root, context[ "settings" ][ "wiki_dir" ] or WIKI_SUBPATH )
+    check, mobile, export = None, None, None
+    if context[ "name" ] == chs.DEFAULT_REPO:
+        from cosa.repo.symindex import vector_status
+        export = export_fn or _live_export()
+        check  = lambda: vector_status.check( root, now, librarian=librarian, environ=environ, log=log )
+        corpus = ( mobile_corpus_fn or ( lambda: read_mobile_corpus( lupin_root=root ) ) )()
+        if corpus is None: log( f"lupin-mobile corpus skipped: {MOBILE_ROOT_KEY} is not set and no {MOBILE_REPO_NAME} folder sits beside {root}" )
+        else:
+            mobile_librarian = ( make_mobile_librarian or _live_mobile_librarian )( corpus, environ, os.path.join( folder, MOBILE_PENDING_NAME ), log )
+            mobile           = lambda: run_mobile( corpus, mobile_librarian, log )
+    try:
+        code, summary = run_tick( root, wiki_dir, None, librarian, export, args.misses_out or os.path.join( folder, MISSES_NAME ),
                                   os.path.join( folder, STATE_NAME ), now, force=args.force or js.trigger_from_env( "cron", environ ) == "hand", log=log,
                                   vector_check=check, mobile=mobile )
     except Exception as error:                                         # the job's own record says it failed; the exception still ends the run

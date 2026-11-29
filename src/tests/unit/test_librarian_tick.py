@@ -200,6 +200,7 @@ class FakeLibrarian:
         self.error  = error
         self.store  = type( "S", (), { "query_all": lambda s, key: query } )()
         self.seen   = None
+        self.correlation_key = lq.CORRELATION_KEY
 
     def hold_or_create( self, title, body ):
         return "created"
@@ -213,7 +214,7 @@ class FakeLibrarian:
 
 @pytest.fixture
 def pipeline( monkeypatch, tmp_path ):
-    for wiki in ( tmp_path, tmp_path / "repo" / "src" / "docs" / "wiki" ):
+    for wiki in ( tmp_path, tmp_path / "lupin" / "src" / "docs" / "wiki" ):
         ( wiki / "capabilities" ).mkdir( parents=True, exist_ok=True )
         ( wiki / "capabilities" / "a.md" ).write_text( "# a\n" )
     monkeypatch.setattr( lt.build_mod, "ensure", lambda root, out: "gen-dir" )
@@ -348,11 +349,16 @@ def test_status_text_names_none_one_and_two_lines():
     assert lt.status_text( two ) == "installed: 2 lines"
 
 
+def context( name="lupin", **over ):
+    """Ensures: returns the fields of a repo context the librarian reads, Lupin's by default."""
+    return { "name": name, "task_project": name, "triage_owner": "Cheech", "accountable_manager": "cheech", "settings": { "wiki_dir": None }, **over }
+
+
 def run_main( args, cron, tmp_path, monkeypatch, **seams ):
     monkeypatch.setenv( "DEEPILY_DATA_DIR", str( tmp_path / "data" ) )
     seams.setdefault( "mobile_corpus_fn", lambda: None )                      # hermetic: never read the live INI for the mobile corpus
     out, err = io.StringIO(), io.StringIO()
-    code = lt.main( [ *args, "--root", str( tmp_path / "repo" ), "--python", "/py" ], environ=cron[ "env" ], now=NOON, out=out, err=err,
+    code = lt.main( [ *args, "--root", str( tmp_path / "lupin" ), "--python", "/py" ], environ=cron[ "env" ], now=NOON, out=out, err=err,
                     crontab_cmd=cron[ "cmd" ], **seams )
     return code, out.getvalue(), err.getvalue()
 
@@ -396,15 +402,15 @@ def test_live_builders_wire_the_client_the_store_the_settings_and_the_exporter( 
     from lupin_cli.claude_code.hooks.lib import task_store_client, task_store_settings
     monkeypatch.setattr( task_store_settings, "load_task_store_settings", lambda: { "api_base_url": "http://x", "timeout_seconds": 1.0 } )
     monkeypatch.setattr( task_store_client, "read_api_key", lambda: "k" )
-    values = { lt.OWNER_KEY: "tiffany", lt.MANAGER_KEY: "rio", lt.CAP_KEY: "4" }
+    values = { lt.CAP_KEY: "4" }
     monkeypatch.setattr( lt, "read_value", lambda key, reader=None: values.get( key ) )
-    lib = lt._live_librarian( {}, str( tmp_path / "p.jsonl" ), lambda line: None )
+    lib = lt._live_librarian( {}, str( tmp_path / "p.jsonl" ), lambda line: None, context( triage_owner="Tiffany", accountable_manager="Rio" ), { "job": "wiki-librarian" } )
     assert isinstance( lib, lq.Librarian ) and lib.owner == "tiffany" and lib.manager == "rio" and lib.max_creates == 4
     assert isinstance( lib.store, lt.LiveStore )
     sent = []
-    monkeypatch.setattr( lt, "notify_owner", lambda persona, text, environ: sent.append( ( persona, text ) ) or True )
+    monkeypatch.setattr( lt, "notify_owner", lambda persona, text, environ, project: sent.append( ( persona, text, project ) ) or True )
     lib.notify( "held" )
-    assert sent == [ ( "rio", "held" ) ]
+    assert sent == [ ( "rio", "held", "lupin" ) ]
 
 
 def test_the_live_exporter_is_the_real_export_report_not_a_stand_in():
@@ -439,9 +445,9 @@ def test_read_enabled_is_true_only_for_a_true_word_and_false_otherwise():
 
 
 def test_read_persona_strips_and_falls_back_to_the_default():
-    assert lt.read_persona( lt.OWNER_KEY, reader=lambda k: " tiffany " ) == "tiffany"
-    assert lt.read_persona( lt.OWNER_KEY, reader=lambda k: "  " ) == lt.DEFAULT_PERSONA
-    assert lt.read_persona( lt.OWNER_KEY, reader=lambda k: None ) == lt.DEFAULT_PERSONA
+    assert lt.read_persona( "k", "d", reader=lambda k: " tiffany " ) == "tiffany"
+    assert lt.read_persona( "k", "d", reader=lambda k: "  " ) == "d"
+    assert lt.read_persona( "k", "d", reader=lambda k: None ) == "d"
 
 
 def test_a_reader_that_raises_reads_as_absent():
@@ -453,11 +459,11 @@ def test_a_reader_that_raises_reads_as_absent():
 def test_the_live_disk_reader_reads_the_configuration_file_fresh( tmp_path, monkeypatch ):
     from lupin_mcp import fleet_size_cap
     ini = tmp_path / "lupin-app.ini"
-    ini.write_text( "[Lupin: Development]\nwiki librarian tick enabled = true\nwiki librarian owner persona = rio\n" )
+    ini.write_text( "[Lupin: Development]\nwiki librarian tick enabled = true\nwiki librarian mobile owner persona = rio\n" )
     monkeypatch.setattr( fleet_size_cap, "config_file_path", lambda: str( ini ) )
-    assert lt.read_enabled() is True and lt.read_persona( lt.OWNER_KEY ) == "rio"
+    assert lt.read_enabled() is True and lt.read_persona( lt.MOBILE_OWNER_KEY, "d" ) == "rio"
     ini.write_text( "[Lupin: Development]\nwiki librarian tick enabled = false\n" )
-    assert lt.read_enabled() is False and lt.read_persona( lt.OWNER_KEY ) == lt.DEFAULT_PERSONA
+    assert lt.read_enabled() is False and lt.read_persona( lt.MOBILE_OWNER_KEY, "d" ) == "d"
 
 
 def test_a_switched_off_tick_builds_nothing_reads_nothing_and_returns_its_own_code( cron, tmp_path, monkeypatch ):
@@ -465,8 +471,8 @@ def test_a_switched_off_tick_builds_nothing_reads_nothing_and_returns_its_own_co
     monkeypatch.setattr( lt.build_mod, "ensure", must_not_run )
     code, out, _ = run_main( [ "--force" ], cron, tmp_path, monkeypatch, make_librarian=must_not_run, export_fn=must_not_run, enabled_fn=lambda: False )
     assert code == lt.EXIT_DISABLED == 3 and json.loads( out ) == { "ran": False, "reason": "switched off" }
-    assert not ( tmp_path / "data" / "repo" / "reuse-review" / "librarian" / lt.STATE_NAME ).exists()
-    log = ( tmp_path / "data" / "repo" / "reuse-review" / "librarian" / lt.LOG_NAME ).read_text()
+    assert not ( tmp_path / "data" / "lupin" / "reuse-review" / "librarian" / lt.STATE_NAME ).exists()
+    log = ( tmp_path / "data" / "lupin" / "reuse-review" / "librarian" / lt.LOG_NAME ).read_text()
     assert "switched off" in log
 
 
@@ -545,7 +551,7 @@ def test_an_unreadable_configuration_file_is_logged_as_a_read_failure_not_as_a_f
     monkeypatch.setattr( fleet_cap_ini_io, "read_value_from_disk", denied )
     code, _, _ = run_main( [ "--force" ], cron, tmp_path, monkeypatch )
     assert code == lt.EXIT_DISABLED
-    log = ( tmp_path / "data" / "repo" / "reuse-review" / "librarian" / lt.LOG_NAME ).read_text()
+    log = ( tmp_path / "data" / "lupin" / "reuse-review" / "librarian" / lt.LOG_NAME ).read_text()
     assert "could not read" in log and "permission denied" in log and "is not true" not in log
     def denied_key( key ): raise OSError( "permission denied" )
     errors = []
@@ -773,15 +779,15 @@ def test_live_mobile_librarian_routes_rows_to_the_mobile_owner_key_and_title_pre
     monkeypatch.setattr( task_store_client, "read_api_key", lambda: "k" )
     monkeypatch.setattr( lt, "read_value", lambda key, reader=None: { lt.CAP_KEY: "4" }.get( key ) )
     sent = []
-    monkeypatch.setattr( lt, "notify_owner", lambda persona, text, environ: sent.append( ( persona, text ) ) or True )
+    monkeypatch.setattr( lt, "notify_owner", lambda persona, text, environ, project: sent.append( ( persona, text, project ) ) or True )
     lib = lt._live_mobile_librarian( mobile_corpus( owner="tiffany", manager="rio" ), {}, str( tmp_path / "p.jsonl" ), lambda line: None )
     assert lib.owner == "tiffany" and lib.manager == "rio" and lib.max_creates == 4
     assert lib.correlation_key == lq.MOBILE_CORRELATION_KEY and lib.rollup_prefix == lq.MOBILE_ROLLUP_PREFIX
     assert isinstance( lib.store, lt.LiveStore )
     lib.notify( "held" )
-    assert sent == [ ( "rio", "held" ) ]
-    lupin = lt._live_librarian( {}, str( tmp_path / "q.jsonl" ), lambda line: None )
-    assert lupin.owner == lt.DEFAULT_PERSONA and lupin.correlation_key == lq.CORRELATION_KEY and lupin.rollup_prefix == lq.ROLLUP_PREFIX
+    assert sent == [ ( "rio", "held", "lupin-mobile" ) ] and lib.project == "lupin-mobile"
+    lupin = lt._live_librarian( {}, str( tmp_path / "q.jsonl" ), lambda line: None, context(), { "job": "wiki-librarian" } )
+    assert lupin.owner == "cheech" and lupin.correlation_key == lq.CORRELATION_KEY and lupin.rollup_prefix == lq.ROLLUP_PREFIX
 
 
 def test_main_runs_the_mobile_corpus_with_its_own_pending_file_and_reports_it( cron, tmp_path, monkeypatch, pipeline ):
@@ -802,8 +808,8 @@ def test_main_logs_that_the_mobile_corpus_is_skipped_when_its_root_is_not_set( c
     code, out, _ = run_main( [ "--force" ], cron, tmp_path, monkeypatch, make_librarian=lambda env, p, log: FakeLibrarian(),
                              export_fn=lambda rows, path: report(), enabled_fn=lambda: True, mobile_corpus_fn=None )
     assert code == 0 and "lupin_mobile" not in json.loads( out )
-    log = ( tmp_path / "data" / "repo" / "reuse-review" / "librarian" / lt.LOG_NAME ).read_text()
-    assert f"lupin-mobile corpus skipped: {lt.MOBILE_ROOT_KEY} is not set and no lupin-mobile folder sits beside {tmp_path / 'repo'}" in log
+    log = ( tmp_path / "data" / "lupin" / "reuse-review" / "librarian" / lt.LOG_NAME ).read_text()
+    assert f"lupin-mobile corpus skipped: {lt.MOBILE_ROOT_KEY} is not set and no lupin-mobile folder sits beside {tmp_path / 'lupin'}" in log
 
 
 def test_main_runs_the_sibling_lupin_mobile_when_the_root_key_is_blank( cron, tmp_path, monkeypatch, pipeline ):
@@ -813,7 +819,7 @@ def test_main_runs_the_sibling_lupin_mobile_when_the_root_key_is_blank( cron, tm
     monkeypatch.setenv( "DEEPILY_DATA_DIR", str( tmp_path / "data" ) )
     seen = []
     out, err = io.StringIO(), io.StringIO()
-    code = lt.main( [ "--force", "--root", str( tmp_path / "repo" ), "--python", "/py" ], environ=cron[ "env" ], now=NOON, out=out, err=err,
+    code = lt.main( [ "--force", "--root", str( tmp_path / "lupin" ), "--python", "/py" ], environ=cron[ "env" ], now=NOON, out=out, err=err,
                     crontab_cmd=cron[ "cmd" ], make_librarian=lambda env, p, log: FakeLibrarian(), export_fn=lambda r, p: report(),
                     enabled_fn=lambda: True,
                     make_mobile_librarian=lambda corpus, env, p, log: seen.append( corpus[ "root" ] ) or FakeLibrarian() )
@@ -879,3 +885,72 @@ def test_a_run_now_press_forces_the_tick_and_a_scheduled_run_does_not( cron, tmp
     if trigger is not None: monkeypatch.setitem( cron[ "env" ], "LUPIN_JOB_TRIGGER", trigger )
     run_main( [], cron, tmp_path, monkeypatch, make_librarian=lambda env, pending, log: FakeLibrarian(), export_fn=lambda rows, path: report(), enabled_fn=lambda: True )
     assert seen == [ forced ]
+
+
+# ---- a second repo's own run ----
+
+SCRATCH_ROW = { "job": "wiki-librarian-scratch-app", "repo": "scratch-app", "correlation_key": lq.MOBILE_CORRELATION_KEY, "rollup_prefix": lq.MOBILE_ROLLUP_PREFIX }
+NAMED       = { "LUPIN_JOB_NAME": SCRATCH_ROW[ "job" ] }
+
+
+def finding_of( package ): return { "kind": "orphan", "symbol": f"{package}.f", "package": package }
+
+
+@pytest.fixture
+def second_repo( cron, tmp_path, monkeypatch, pipeline ):
+    """
+    Run a real tick and librarian on a registered second repo, with a store holding old rows.
+
+    Ensures:
+        - the store holds one rollup under the old mobile title and key, and one of Lupin's rollups
+        - the vector check and the miss export fail the test if the tick calls them
+    """
+    from cosa.repo.symindex import vector_status
+    from test_librarian_queue import FakeStore
+    root = tmp_path / "scratch-app"
+    ( root / "docs" / "wiki" / "capabilities" ).mkdir( parents=True )
+    ( root / "docs" / "wiki" / "capabilities" / "a.md" ).write_text( "# a\n" )
+    ( root / "docs" / "wiki" / "capabilities" / "b.md" ).write_text( "# b\n" )
+    monkeypatch.setenv( "DEEPILY_DATA_DIR", str( tmp_path / "data" ) )
+    monkeypatch.setattr( lt.chs, "repo_context", lambda given: context( "scratch-app", triage_owner="Sam", accountable_manager="Sam", settings={ "wiki_dir": "docs/wiki" } ) )
+    monkeypatch.setattr( lt.jr, "load_registry", lambda given: { "jobs": [ SCRATCH_ROW ] } )
+    monkeypatch.setattr( lt, "queue", lambda wiki, gen: seen.update( wiki=str( wiki ) ) or [ finding_of( "old.pkg" ), finding_of( "new.pkg" ) ] )
+    def must_not_run( *a, **k ): raise AssertionError( "another repo's run does not do this" )
+    monkeypatch.setattr( vector_status, "check", must_not_run )
+    old_title, old_body = lq.render_rollup( "old.pkg", [ finding_of( "old.pkg" ) ], lq.MOBILE_ROLLUP_PREFIX )
+    lupin_title, lupin_body = lq.render_rollup( "cosa.gone", [ finding_of( "cosa.gone" ) ] )
+    seen  = {}
+    store = FakeStore( rows=[ { "id": "old", "title": old_title, "body": old_body }, { "id": "lupin", "title": lupin_title, "body": lupin_body } ] )
+    store.query_all = must_not_run
+    monkeypatch.setattr( lt, "_live_store", lambda: store )
+    out, err = io.StringIO(), io.StringIO()
+    def tick( environ=NAMED, argv=( "--force", ) ):
+        return lt.main( [ *argv, "--root", str( root ) ], environ={ **cron[ "env" ], **environ }, now=NOON, out=out, err=err, crontab_cmd=cron[ "cmd" ],
+                        export_fn=must_not_run, enabled_fn=lambda: True, mobile_corpus_fn=must_not_run )
+    return types.SimpleNamespace( root=root, store=store, tick=tick, out=out, err=err, seen=seen, folder=tmp_path / "data" / "scratch-app" / "reuse-review" / "librarian" )
+
+
+def test_a_second_repos_tick_files_under_its_own_project_owner_wiki_and_key( second_repo ):
+    assert second_repo.tick() == 0
+    summary = json.loads( second_repo.out.getvalue() )
+    assert ( summary[ "pages" ], summary[ "misses" ], "vector_status" in summary, "lupin_mobile" in summary ) == ( 2, 0, False, False )
+    assert second_repo.seen[ "wiki" ] == str( second_repo.root / "docs" / "wiki" ) and second_repo.store.queried == lq.MOBILE_CORRELATION_KEY
+    assert [ ( r[ "project" ], r[ "owner_persona" ], r[ "accountable_manager" ], r[ "correlation_key" ] ) for r in second_repo.store.created ] == [ ( "scratch-app", "sam", "sam", lq.MOBILE_CORRELATION_KEY ) ]
+
+
+def test_an_old_row_under_the_same_title_and_key_gets_no_second_row_and_lupins_rows_are_untouched( second_repo ):
+    second_repo.tick()
+    assert [ r[ "title" ] for r in second_repo.store.created ] == [ lq.MOBILE_ROLLUP_PREFIX + "new.pkg" ], "old.pkg already has its row"
+    assert [ item for item, _ in second_repo.store.amended ] == [], "Lupin's rollup is neither amended nor marked cleared"
+
+
+def test_a_typed_run_on_another_repo_with_no_job_name_is_refused_before_the_store_is_read( second_repo ):
+    assert second_repo.tick( environ={} ) == 1
+    assert "no LUPIN_JOB_NAME" in second_repo.err.getvalue() and not hasattr( second_repo.store, "queried" ) and second_repo.store.created == []
+    assert "no LUPIN_JOB_NAME" in ( second_repo.folder / lt.LOG_NAME ).read_text()
+
+
+@pytest.mark.parametrize( "missing", [ "correlation_key", "rollup_prefix" ] )
+def test_another_repos_row_without_its_own_key_or_prefix_is_refused( second_repo, monkeypatch, missing ):
+    monkeypatch.setattr( lt.jr, "load_registry", lambda given: { "jobs": [ { k: v for k, v in SCRATCH_ROW.items() if k != missing } ] } )
+    assert second_repo.tick() == 1 and "needs correlation_key and rollup_prefix" in second_repo.err.getvalue() and second_repo.store.created == []

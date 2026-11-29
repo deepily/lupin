@@ -14,7 +14,6 @@ import cosa.repo.symindex.spec as spec
 import cosa.utils.hook_link_tick as hlt
 from lupin_cli.claude_code.hooks.lib import heartbeat_hold
 from lupin_mcp import duplicate_check_daily as dcd
-from lupin_mcp import duplicate_check_filing as dcf
 
 REAL_ROOT = pathlib.Path( __file__ ).resolve().parents[ 3 ]
 
@@ -60,8 +59,7 @@ def test_the_duplicate_check_judge_model_is_read_from_its_ini_key_and_has_no_cod
 
 
 def test_task_store_adapter_callers_stamp_lupin_as_the_project():
-    """TaskStoreAdapter: the filing project and the librarian sender_project."""
-    assert dcf.PROJECT == "lupin"
+    """TaskStoreAdapter: the librarian's default sender_project."""
     seen = { }
     def post( base, key, path, payload ):
         seen.update( base=base, path=path, payload=payload )
