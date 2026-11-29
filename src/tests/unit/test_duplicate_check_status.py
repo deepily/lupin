@@ -1,5 +1,6 @@
 """The duplicate check status: backlog by kind, rates, projected zero, health and the page."""
 import datetime
+import json
 import pathlib
 
 import pytest
@@ -289,3 +290,13 @@ def test_real_schema_2_history_lines_give_the_snapshot_and_the_summary_their_cou
     assert [ r[ "backlog_total" ] for r in snap[ "runs" ] ] == [ 283, 12347, 487 ]
     assert "left to judge" in st.note_of( hist.read_lines( tmp_path )[ -1 ], snap )
     assert snap[ "summary" ][ "scan_debt" ][ "count" ] == 0 and snap[ "summary" ][ "scan_debt" ][ "never_checked" ] == 6935
+
+
+def test_the_summary_carries_the_job_name_the_run_set_and_lupins_without_one( tmp_path, monkeypatch ):
+    import datetime as dt
+    now = dt.datetime( 2026, 11, 8, 12, 0, tzinfo=dt.timezone.utc )
+    assert st.job_summary( [], now )[ "job" ] == "duplicate-check" and st.job_summary( [], now, job="x" )[ "job" ] == "x"
+    monkeypatch.delenv( "LUPIN_JOB_NAME", raising=False )
+    assert json.loads( st.write_job_summary( tmp_path, now ).read_text() )[ "job" ] == "duplicate-check"
+    monkeypatch.setenv( "LUPIN_JOB_NAME", "duplicate-check-scratch-app" )
+    assert json.loads( st.write_job_summary( tmp_path, now ).read_text() )[ "job" ] == "duplicate-check-scratch-app"

@@ -244,12 +244,13 @@ def _points( key, finished ):
     return [ { "at": at, key: value } for at, value in finished if value is not None ][ -POINTS: ]
 
 
-def job_summary( lines, now, rows=None, subdir=chs.DATA_SUBDIR ):
+def job_summary( lines, now, rows=None, subdir=chs.DATA_SUBDIR, job=JOB ):
     """
     Build the job's summary record in the fleet's job-summary/1 format.
 
     Requires:
         - lines are history lines in time order; now is a timezone-aware datetime; subdir names the code-health folder the evidence lines cite
+        - job is the job registry name the record carries; the default is Lupin's
     Ensures:
         - returns the record of section 1.1 of the reporting format, with None for what the ledger cannot give, never an omitted key and never a made-up zero
         - last_attempt is the newest line; outcome maps ok to clean; stage and failure are the two halves of the failure text before and after its first ": "; a boot trigger is named boot
@@ -274,7 +275,7 @@ def job_summary( lines, now, rows=None, subdir=chs.DATA_SUBDIR ):
     for _, l in finished:
         opened += l.get( "filed" ) or 0
         fix_pts.append( ( l[ "started_at" ], opened ) )
-    return { "schema": SUMMARY_SCHEMA, "job": JOB, "target": None, "written_at": now.isoformat(),
+    return { "schema": SUMMARY_SCHEMA, "job": job, "target": None, "written_at": now.isoformat(),
              "last_attempt": None if last is None else { "started_at": last[ "started_at" ], "finished_at": ended( last ), "trigger": SHAPE_TRIGGER.get( last[ "trigger" ], last[ "trigger" ] ),
                                                          "outcome": OUTCOME.get( last[ "status" ], last[ "status" ] ), "stage": stage or None, "failure": failure or None,
                                                          "evidence": _evidence( lines, len( lines ) - 1, subdir ), "mode": last[ "mode" ] },
@@ -296,11 +297,13 @@ def write_job_summary( folder, now, rows=None ):
 
     Ensures:
         - returns the path of <folder>/job-summary.json, holding job_summary of the folder's history
+        - the record's job is LUPIN_JOB_NAME when the run set it, else Lupin's name
         - a reader sees the old file or the new one, never half of either
     """
     path = pathlib.Path( folder ) / SUMMARY_FILE
     tmp  = path.with_name( f".{SUMMARY_FILE}.{os.getpid()}.tmp" )
-    tmp.write_text( json.dumps( job_summary( history.read_lines( folder ), now, rows, subdir_of( folder ) ), indent=2, sort_keys=True ), encoding="utf-8" )
+    record = job_summary( history.read_lines( folder ), now, rows, subdir_of( folder ), job=os.environ.get( "LUPIN_JOB_NAME" ) or JOB )
+    tmp.write_text( json.dumps( record, indent=2, sort_keys=True ), encoding="utf-8" )
     os.replace( tmp, path )
     return path
 
