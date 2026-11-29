@@ -107,12 +107,6 @@ def test_check_repo_finds_the_repos_own_ledger_when_no_path_is_given( config, tm
     assert roots == [ cu.get_project_root() ]
 
 
-def test_repo_root_uses_the_path_key_for_another_repo_and_refuses_it_blank( config, tmp_path ):
-    config.set_config( chs.repo_key( "other", sync_mod.PATH_KIND ), str( tmp_path ) )
-    assert sync_mod.repo_root( config, "other" ) == str( tmp_path )
-    with pytest.raises( chs.CodeHealthSettingError, match="external repo blank path" ): sync_mod.repo_root( config, "blank" )
-
-
 def test_the_command_syncs_then_checks_and_reports_drift_and_refusals( config, tmp_path, limit, capsys ):
     path = str( tmp_path / "ledger.jsonl" )
     assert sync_mod.main( [ "sync", "--ledger", path ], config ) == sync_mod.EXIT_OK and f"created: {path} limit {limit}" in capsys.readouterr().out

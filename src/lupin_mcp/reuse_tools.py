@@ -368,27 +368,36 @@ def _packed_settings( top ):
         raise ReuseError( "BAD_SPEND_LIMIT", f"a packed live run needs {CEILING_VARIABLE} (a positive whole number of tokens)" )
     run  = os.environ.get( RUN_NAME_VARIABLE ) or reuse_ledger.make_run_name( LOOKUP_RUN_PREFIX )
     path = os.environ.get( LEDGER_VARIABLE ) or reuse_ledger.ledger_path( top )
-    _refuse_drifted_ledger( path )
+    _refuse_drifted_ledger( path, top )
     return { "pack_size": size, "sweeper": reuse_pack.packed_sweeper( size, shape=reuse_pack.SHAPE_WHOLE ), "request_shape": reuse_pack.SHAPE_WHOLE, "token_ceiling": ceiling,
              "run_name": run, "ledger": reuse_ledger.AccountLedger( path ), "single_use": True, "candidate_stage": _candidate_stage( top ) }
 
 
-def _refuse_drifted_ledger( path ):
+def _refuse_drifted_ledger( path, top ):
     """
-    Refuse a run whose ledger limit differs from the INI key.
+    Refuse a run whose ledger limit differs from its repo's INI key.
+
+    Requires:
+        - top is the repository root the run is about
 
     Ensures:
+        - the key is Lupin's for a Lupin tree, else the one of the repo whose data folder top belongs to
         - returns None when the key and the ledger agree; runs before the run asks the ledger to admit it, so nothing is spent
         - returns None for a ledger that does not exist, so begin_run refuses it with LedgerUnreadable as before
     Raises:
         - ReuseError LEDGER_DRIFT naming the key and both numbers when they differ
+        - ReuseError BAD_SPEND_LIMIT naming the key when it is blank or not a positive whole number
     """
     if not os.path.exists( path ): return
     from cosa.config.configuration_manager import ConfigurationManager
     from cosa.repo import code_health_settings as chs
     from lupin_mcp import reuse_ledger_sync
-    try: reuse_ledger_sync.check_repo( ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" ), chs.DEFAULT_REPO, path )
+    from cosa.repo.symindex.spec import is_lupin_tree
+    from lupin_cli.claude_code.hooks.lib.heartbeat_hold import fleet_data_root
+    name = chs.DEFAULT_REPO if is_lupin_tree( top ) else fleet_data_root( top ).name
+    try: reuse_ledger_sync.check_repo( ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" ), name, path )
     except reuse_ledger_sync.LedgerDrift as e: raise ReuseError( "LEDGER_DRIFT", str( e ) ) from e
+    except chs.CodeHealthSettingError as e: raise ReuseError( "BAD_SPEND_LIMIT", str( e ) ) from e
 
 
 def _candidate_stage( top ):

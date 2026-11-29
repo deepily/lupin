@@ -19,10 +19,12 @@ def keys( text ):
 
 
 def test_the_ini_holds_thirteen_per_repo_keys_for_lupin_and_one_global_key():
-    """The literal count comes from the INI text, not from the table."""
-    found = keys( read( "/src/conf/lupin-app.ini" ) )
-    assert len( found ) == 14
-    assert sorted( found[ :-1 ] ) == sorted( chs.repo_key( "lupin", k ) for k in chs.PER_REPO_KINDS )
+    """The literal counts come from the INI text, not from the table."""
+    second = [ "external repo lupin-mobile jev token limit" ]      # the keys a second repo sets so far; each onboarding step adds its own
+    found  = keys( read( "/src/conf/lupin-app.ini" ) )
+    assert len( found ) == 14 + len( second )
+    assert [ k for k in found[ :-1 ] if not k.startswith( "external repo lupin " ) ] == second
+    assert [ k for k in found[ :-1 ] if k.startswith( "external repo lupin " ) ] == sorted( chs.repo_key( "lupin", k ) for k in chs.PER_REPO_KINDS )
     assert found[ -1 ] == chs.DATA_SUBDIR_KEY
 
 
