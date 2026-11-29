@@ -478,6 +478,7 @@
         }
       ],
       "summary_path": "{root}/io/jobs/test-promotion/job-summary.json",
+      "lock_path": "{root}/io/jobs/test-promotion/run.lock",
       "fix_debt": true,
       "fix_debt_key": "prefix:epic:daily-test-promotion-",
       "own_summary": true,

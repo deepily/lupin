@@ -27,7 +27,8 @@
 #   A server in a container cannot run a host job: it has no host interpreter, no gcloud and no
 #   host checkout. So it drops run-now.<job>.request here, and this watcher runs
 #   `cron-job.sh <job> hand`, the same entry the crontab uses. The run is started as its own
-#   transient systemd unit, so restarting this watcher does not kill it.
+#   transient systemd unit, so restarting this watcher does not kill it. A request older than
+#   RUN_NOW_MAX_AGE_SECS is deleted unrun: a press must not start a deploy after the next boot.
 # USAGE (run on the HOST, not in a container):
 #   Sanctioned (survives reboot + respawns): install the systemd USER service ONCE
 #       LUPIN_ROOT=/path/to/lupin ./src/scripts/install-bounce-watcher.sh
@@ -52,6 +53,7 @@ POLL_INTERVAL="${BOUNCE_WATCHER_POLL_SECS:-2}"
 JOB_RUNNER="${BOUNCE_WATCHER_RUNNER:-${LUPIN_ROOT}/src/scripts/cron-job.sh}"
 JOB_DETACH="${BOUNCE_WATCHER_DETACH:-systemd}"
 RUN_NOW_LOG="${LUPIN_ROOT}/io/jobs/run-now.log"
+RUN_NOW_MAX_AGE_SECS=300        # longer than a bounce, which holds the loop for up to 90 s
 
 # THE SWITCH (row c38a49bd). `cron job side-services enabled` in the main configuration file is read
 # fresh, at most once every SWITCH_RECHECK_SECS, through lupin_mcp.cron_switch_read.read_switch, the
@@ -104,12 +106,14 @@ refresh_switch() {
 # Start every requested job and delete its request. The file name is the only input: it must be a
 # plain job name, and cron-job.sh refuses a name the job registry does not hold.
 run_requests() {
-    local request job
+    local request job age
     for request in "${BOUNCE_DIR}"/run-now.*.request; do
         [ -e "${request}" ] || continue
         job="${request##*/run-now.}"
         job="${job%.request}"
+        age=$(( $( date +%s ) - $( stat -c %Y "${request}" ) ))
         rm -f "${request}"
+        if [ "${age}" -gt "${RUN_NOW_MAX_AGE_SECS}" ]; then log "discarded a stale run-now request (${age}s old): ${job}"; continue; fi
         if [[ ! "${job}" =~ ^[a-z0-9][a-z0-9-]*$ ]]; then log "refused a run-now request with a bad job name"; continue; fi
         mkdir -p "$( dirname "${RUN_NOW_LOG}" )"
         log "run now: starting ${job} (output in ${RUN_NOW_LOG})"

@@ -577,3 +577,16 @@ def test_a_missing_or_garbled_stamp_is_not_a_live_watcher( tmp_path ):
 def test_in_container_asks_the_one_container_check( tmp_path, monkeypatch, answer ):
     monkeypatch.setattr( svc, "running_in_container", lambda: answer )
     assert svc.LiveDeps( tmp_path, tmp_path ).in_container() is answer
+
+
+def test_run_now_in_the_testing_server_starts_no_host_job( tmp_path, monkeypatch ):
+    monkeypatch.setattr( svc, "in_testing_server", lambda: True )
+    root = _runnable_root( tmp_path )
+    status, body = svc.run_now( root, tmp_path, "r", None, HostDeps(), NOW, Spawner() )
+    assert status == 422 and "test server does not start host jobs" in body[ "detail" ]
+    assert not ( pathlib.Path( root ) / svc.HOST_DIR ).exists()
+
+
+def test_the_test_promotion_job_names_its_lock_so_run_now_refuses_during_a_live_run():
+    entry = next( j for j in jr.load_registry( REAL_ROOT )[ "jobs" ] if j[ "job" ] == "test-promotion" )
+    assert entry[ "lock_path" ] == "{root}/io/jobs/test-promotion/run.lock"

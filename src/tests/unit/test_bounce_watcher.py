@@ -170,6 +170,15 @@ class TestBounceWatcher( unittest.TestCase ):
         self.assertFalse( os.path.exists( os.path.join( self.bounce_dir, bad ) ) )
         self.assertEqual( self._jobs_ran(), [] )
 
+    def test_a_request_older_than_the_limit_is_deleted_and_runs_nothing( self ):
+        self.assertTrue( _wait_for( lambda: os.path.exists( self.heartbeat ) ) )
+        staged = os.path.join( self.bounce_dir, "staged" )
+        with open( staged, "w" ) as f: f.write( "old" )
+        os.utime( staged, ( time.time() - 301, time.time() - 301 ) )
+        os.replace( staged, os.path.join( self.bounce_dir, "run-now.test-promotion.request" ) )
+        self.assertTrue( _wait_for( lambda: "discarded a stale run-now request" in self._log() ), self._log() )
+        self.assertEqual( self._jobs_ran(), [] )
+
     def test_a_request_seen_while_the_switch_is_off_is_discarded( self ):
         self.assertTrue( _wait_for( lambda: os.path.exists( self.heartbeat ) ) )
         self._set_switch( "false" )

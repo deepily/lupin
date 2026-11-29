@@ -15,6 +15,7 @@ import threading
 
 from cosa.repo import code_health_settings as chs
 from cosa.utils.container_env import running_in_container
+from cosa.utils.testing_server import in_testing_server
 import cosa.rest.job_health as jh
 import cosa.rest.job_registry as jr
 from cosa.rest.task_store_rules import TERMINAL_STATUSES
@@ -361,12 +362,14 @@ def send_to_host( root, job, target, deps, now ):
     Requires:
         - job is a registry job with a run command
     Ensures:
+        - 422 { status: refused, reason: launch_failed, detail } in the testing server, which shares the folder but must not start host jobs
         - 422 { status: refused, reason: launch_failed, detail } when no host watcher is alive; detail names the command to run by hand
         - otherwise writes io/bounce/run-now.<job>.request in one rename and returns 200 { job, target, status: sent_to_host, trigger: hand, started_at }
         - a second press before the watcher claims the file replaces it, so the job runs once
         - a request file that cannot be written is 422 launch_failed, naming the cause
     """
     by_hand = f"Run it on the host: src/scripts/cron-job.sh {job} hand"
+    if in_testing_server(): return 422, { "status": "refused", "reason": LAUNCH_FAILED, "detail": "Not started: the test server does not start host jobs. Press Run now on the dev server." }
     if not deps.host_runner_alive( now ): return 422, { "status": "refused", "reason": LAUNCH_FAILED, "detail": f"Not started: the host watcher (lupin-bounce-watcher) is not running. {by_hand}" }
     folder = pathlib.Path( root ) / HOST_DIR
     try:
