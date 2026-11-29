@@ -24,6 +24,7 @@ from cosa.repo import code_health_settings as chs
 from cosa.repo.duplicate_check import pipeline
 from cosa.repo.duplicate_check.judge import FLAG_VERDICTS
 from cosa.repo.duplicate_check.proof import ledger_agreement, proof_cli
+from lupin_cli.claude_code.hooks.lib.heartbeat_hold import fleet_data_root
 from cosa.utils import jsonl_file
 from cosa.utils.agreement_stats import mcnemar_exact
 from lupin_mcp import duplicate_check_daily as daily
@@ -175,6 +176,7 @@ def rejudge_run( root, doc, ids, parts, cli_path, cap, parallel, first_model=Non
     Ensures:
         - rebuilds the run's window from its start and end commits, and for a baseline run takes every definition of the tree as the baseline did, then checks out its end commit in a worktree of its own, and removes the worktree afterwards, even on an error
         - replays slot 0 from the ledger under first_model with no call allowed, and judges second_slot under second_model with up to cap calls
+        - both passes apply the checked repo's `duplicate check same language only` key, as the daily check does
         - returns ( first rows, second rows, missing ids, calls made ): missing are the sampled ids the window no longer yields as new definitions, or that a pass left unjudged
     """
     window   = { "start": doc[ "window" ][ "start" ], "end": doc[ "window" ][ "end" ] }
@@ -191,7 +193,8 @@ def rejudge_run( root, doc, ids, parts, cli_path, cap, parallel, first_model=Non
         pool   = daily.pool_without_earlier_versions( tree, fresh[ "defs" ] )
         folder = pathlib.Path( parts[ "data_dir" ] ).joinpath( *daily.FOLDER )
         ledger = proof_cli.daily_ledger( parts[ "data_dir" ], cli_path, parts[ "backend" ], daily.FOLDER )
-        wiring = { **proof_cli.base_wiring( folder / daily.VECTORS_DIR, parts[ "structural" ]( tree, cfg ), parallel, parts[ "client" ] ), "backend": count, "ledger": ledger, "redact_tools": True }
+        wiring = { **proof_cli.base_wiring( folder / daily.VECTORS_DIR, parts[ "structural" ]( tree, cfg ), parallel, parts[ "client" ] ), "backend": count, "ledger": ledger, "redact_tools": True,
+                   "same_language_only": chs.duplicate_check_same_language_only( daily.settings_of( parts ), fleet_data_root( root ).name ) }
         first  = pipeline.judge_all( wanted, [ *fresh[ "defs" ], *pool ], { **cfg, **( { "model_id": first_model } if first_model else {} ) }, wiring, FIRST_SLOT, max_calls=0, skip_breaching=True )
         second = pipeline.judge_all( wanted, [ *fresh[ "defs" ], *pool ], { **cfg, **( { "model_id": second_model } if second_model else {} ) }, wiring, second_slot, max_calls=cap, skip_breaching=True )
     finally:
