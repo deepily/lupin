@@ -4,7 +4,7 @@ pin_algorithm: py3.13.xaad549/ts5.9.3
 pins:
   - lupin_mcp.reuse_outcome.parse_outcomes@9acf747324
   - lupin_mcp.reuse_outcome.unparsed_outcome_lines@1dc0069006
-  - lupin_mcp.reuse_outcome.is_indexed@7fb4ef6444
+  - lupin_mcp.reuse_outcome.is_indexed@5b5512076a
   - lupin_mcp.reuse_outcome.token_refusals@535df456bd
   - lupin_mcp.reuse_outcome.log_refusals@e0a61bbd82
   - lupin_mcp.reuse_outcome.pairing_refusals@fddd31904e
@@ -24,7 +24,7 @@ pins:
 
 ## Checking (each returns `[ { line, reason } ]`)
 - `token_refusals` refuses an `excluded` line unless the log holds an `EXCLUDED_` refusal for its first word. It refuses an `unindexed` line unless both slots say `unindexed` and the symbol index does not hold the file.
-- `is_indexed( path, root )` says whether the index holds a file, using the indexer's own roots, suffixes and skip rule.
+- `is_indexed( path, root )` says whether the index holds a file, using the indexer's own roots, suffixes and skip rule. The tree's `external repo <name> index *` settings apply.
 - `log_refusals` refuses a receipt that is not a clean `check_exists` or `fetch_similar` call in the log. It also refuses a search that is not a `record_search` on that receipt. The reason says "not in the log". It warns that a failed log write looks the same.
 - `pairing_refusals` requires the outcome kind to pair with a ruling on the same receipt: `DUPLICATE` with `REUSED`, `EXTEND` with `EXTENDED`, `DISTINCT` with `WROTE_NEW`. A receipt no ruling cites is refused.
 - `missing_outcome_refusals( added, outcomes, rulings )` returns `{ symbol, reason }` for each new definition with no outcome line. A definition counts as covered through a ruling that cites a receipt an outcome line cites. An `excluded` line covers the symbol it names.

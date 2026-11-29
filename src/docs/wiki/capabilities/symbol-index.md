@@ -11,7 +11,7 @@ pins:
   - cosa.repo.symindex.spec.spec_for@92552901ca
   - cosa.repo.symindex.paths.default_out_dir@f298ce42ab
   - cosa.repo.symindex.wiki_lint.queue@89c508ab1c
-  - lupin_mcp.reuse_tools.prepare@793f35c0eb
+  - lupin_mcp.reuse_tools.prepare@db0ea1a9ef
 ---
 # Symbol index
 

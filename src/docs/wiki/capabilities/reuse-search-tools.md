@@ -6,7 +6,7 @@ pins:
   - lupin_mcp.cosa_voice_mcp.fetch_similar@265391e1a7
   - lupin_mcp.cosa_voice_mcp.read_capability@0ab23a5e6c
   - lupin_mcp.cosa_voice_mcp.replay@42a3299a59
-  - lupin_mcp.reuse_tools.prepare@793f35c0eb
+  - lupin_mcp.reuse_tools.prepare@db0ea1a9ef
   - lupin_mcp.reuse_tools.sendable@42a71ac125
   - lupin_mcp.reuse_tools.sweep@c2bfa0a1f4
   - lupin_mcp.reuse_tools.LiveJevTransport.post@05ba74d3cf

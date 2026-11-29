@@ -5,7 +5,7 @@ pins:
   - lupin_mcp.job_run.last_int@eaae30df87
   - lupin_mcp.job_run.stream_run@bdc5517dbe
   - lupin_mcp.job_run.recorded_since@780f57c2a5
-  - lupin_mcp.job_run.run_and_report@f90c309b7d
+  - lupin_mcp.job_run.run_and_report@f73f7c0cdb
   - lupin_mcp.job_run.with_trigger@3bf3b60abf
   - lupin_mcp.job_run.switched_on@289b08f82b
   - lupin_mcp.job_run.main@bcdd067dbe
@@ -18,7 +18,7 @@ Runs a shell job and leaves it a job-summary record; the record format is in [[j
 - Use it as `python -m lupin_mcp.job_run --job <id> -- <command>`. It runs the command, passes its output through and writes one record from the exit code.
 - `stream_run` copies stdout and stderr line by line, flushed, while the command runs, so a log holds the run up to a crash. It returns the exit code and the kept text.
 - `run_and_report` returns the command's exit code. A code in `clean_codes` (default only 0) is clean; any other code is failed, with the failure "exit <code>".
-- A command that cannot start is failed with exit 127.
+- A command that cannot start is failed with exit 127. A run with no trigger named is recorded as hand.
 - `last_int` reads the last integer the first group of a pattern captures, commas removed, or None. `--count-re` gives the scan debt; `--drained-re` gives what the run drained.
 - `with_trigger` swaps the value after a `--trigger` flag in the command: cron stays cron, hand stays hand, boot becomes `reboot`.
 - With `--from-registry`, a `--root <checkout>` flag is appended to the registry command, so a job of another repo runs against that repo's checkout.
@@ -27,7 +27,7 @@ Runs a shell job and leaves it a job-summary record; the record format is in [[j
 ## Jobs that write their own record
 - With `own_summary` set in the registry, the wrapper writes nothing when the command was clean or the job wrote its record during this run.
 - `recorded_since` tells that: true when the file holds a record whose last attempt finished at or after the start, to the second.
-- A failing exit before the job wrote its record still gets a failed record, so a crash never leaves the old one standing.
+- A failing exit before the job wrote its record still gets a failed record, so a crash never leaves the old one standing. A row with a `green_rule` also gets a run line.
 
 ## The run-time switch
 - Each cron-managed registry job names an INI key in `enabled_key`, `cron job <job> enabled`. `switched_on` reads the key's text and gives it to `parse_switch`, the one rule every switch reader shares, with no default in code. A missing or blank key stops the run, and so does a word that is neither true nor false, such as yes or 1.

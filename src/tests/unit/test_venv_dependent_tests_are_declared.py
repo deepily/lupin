@@ -241,10 +241,6 @@ DETECTED_BUT_DOES_NOT_BREAK = {
         "does spawn PROJECT_ROOT/.venv/bin/python, but skips first when the pinned baseline "
         "worktree is absent — which it is. Reaching the spawn again in an unprovisioned tree "
         "WOULD break it, so this entry is a live hazard, not a permanent exemption.",
-    "test_code_home_apart_from_target.py":
-        "the `.venv/bin/python` strings are expected argv literals under a `{code}` root; "
-        "nothing opens or runs them. Measured both ways on 29 November: the file passes in a "
-        "tree with a `.venv` and in a detached worktree without one.",
     "test_w16_lupin_pins.py":
         "the `.venv/bin/python` strings are pinned argv literals compared with what "
         "run_command builds; nothing opens or runs them. Measured both ways on 29 November: "

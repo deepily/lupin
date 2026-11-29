@@ -5,7 +5,7 @@ pins:
   - lupin_mcp.duplicate_check_history.failure_of@43157d9e67
   - lupin_mcp.duplicate_check_history.counts_of@7147132f71
   - lupin_mcp.duplicate_check_history.started_from_name@a7bba8bc4c
-  - lupin_mcp.duplicate_check_history.line_of@b451e259d0
+  - lupin_mcp.duplicate_check_history.line_of@4d5425fbc9
   - lupin_mcp.duplicate_check_history.append_line@deba898e1d
   - lupin_mcp.duplicate_check_history.read_lines@bd01db055b
   - lupin_mcp.duplicate_check_history.backfill@0454cced16
@@ -23,6 +23,7 @@ pins:
 - `line_of( doc, run_file )` flattens a result file to one line with `schema_version` 3. The keys are the same for every run. A number the run could not measure is `None`, never zero.
 - A line holds `started_at`, `elapsed_seconds`, `trigger`, `mode` (`daily` or `baseline`), `status` and `failure`. It holds the window (`window_start`, `window_end`, `commits`) and `left_to_judge` (how many new definitions the run did not reach), `judged`, `cap`, `ceiling` and `judge_calls`.
 - It also holds `findings`, `groups`, `group_sizes`, `findings_by_commit`, the four filing counts, `unreadable` and `backfilled`.
+- `changed_files` and `changed_file_count` are the window's changed files, `None` when the run did not record them; an empty list is a recorded one.
 - Further keys are copied when the run measured them, else `None`. They are `branch`, `judge_model`, `backlog_total` (every new definition the run was given) and `rate_limited`. They also hold `backoff_until`, the token counts and notional cost of the judge calls, and `calls_per_hour`. The last is the calls scaled to an hour (`None` with no call).
 - `failure_of( doc )` gives `<stage or prerequisite>: <error, refusal or detail>` for a failed run, else `None`.
 - `counts_of( filing )` turns the filer's lists into counts. A run with no filer, or a filer that raised, has `None` counts.
