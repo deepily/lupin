@@ -8,6 +8,8 @@ A leg that stops for anything but an assertion, such as a missing tool, fails.
 
 Venue: :7999-eligible. Every file is written under the test's temporary folder.
 """
+import json
+
 import pytest
 
 import cosa.rest.job_registry as jr
@@ -76,7 +78,7 @@ def scratch( repo, tmp_path, monkeypatch ):   # noqa: F811
     monkeypatch.setattr( lt, "read_value", lambda key, reader=None, errors=None: settings.get( key ) )
     monkeypatch.setattr( lt, "read_mobile_corpus", lambda *a, **k: None )
     monkeypatch.setattr( dd, "live_notifier", lambda *a, **k: True )
-    monkeypatch.setattr( dd, "live_auditor", lambda findings, folder: {} )
+    monkeypatch.setattr( dd, "live_auditor", lambda findings, folder, root=None: {} )
     monkeypatch.setattr( dd, "live_rows_by_mark", lambda: None )
     monkeypatch.setattr( dd.cfg_mod, "verify_frozen", lambda *a, **k: cfg )
     monkeypatch.setattr( dd.model_transport, "configure", lambda path: None )
@@ -110,12 +112,15 @@ def assert_check_files( scratch, folder ):
     Ensures:
         - the lock, run history, progress mark, judge ledger, rulings and summary sit under the second repo
         - the summary carries the second repo's job name
+        - the run's audit step ran without an error
         - Lupin's data folder is unchanged
     """
     assert scratch[ "data" ] in folder.parents
     for name in ( dd.RUN_LOCK, "runs.jsonl", dd.LAST_SUCCESS, "judge-ledger.jsonl", dd.MANIFEST, "job-summary.json" ):
         assert ( folder / name ).exists(), f"{name} is not under the scratch folder"
     assert js.read_summary( folder / "job-summary.json" )[ "job" ] == sr.CHECK_JOB
+    results = [ json.loads( p.read_text( encoding="utf-8" ) ) for p in folder.glob( "*-hand.json" ) ]
+    assert len( results ) == 1 and results[ 0 ][ "audit" ] == {}, "the audit step failed"
     assert sr.folder_snapshot( scratch[ "lupin" ] ) == scratch[ "before" ]
 
 

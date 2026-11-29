@@ -17,6 +17,7 @@ from cosa.repo import code_health_settings as chs
 from cosa.rest import job_cron
 from cosa.rest import job_registry
 from lupin_mcp import duplicate_check_history as history
+from lupin_mcp.job_summary import job_name_from_env
 
 JOB             = "duplicate-check"
 REPO            = "lupin"
@@ -302,7 +303,7 @@ def write_job_summary( folder, now, rows=None ):
     """
     path = pathlib.Path( folder ) / SUMMARY_FILE
     tmp  = path.with_name( f".{SUMMARY_FILE}.{os.getpid()}.tmp" )
-    record = job_summary( history.read_lines( folder ), now, rows, subdir_of( folder ), job=os.environ.get( "LUPIN_JOB_NAME" ) or JOB )
+    record = job_summary( history.read_lines( folder ), now, rows, subdir_of( folder ), job=job_name_from_env( JOB ) )
     tmp.write_text( json.dumps( record, indent=2, sort_keys=True ), encoding="utf-8" )
     os.replace( tmp, path )
     return path

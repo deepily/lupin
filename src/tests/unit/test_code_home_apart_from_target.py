@@ -126,6 +126,18 @@ def test_the_command_builds_its_live_parts_for_the_root_it_was_given( places, mo
     assert seen == [ str( mobile ) ]
 
 
+def test_carrying_progress_builds_its_live_parts_for_the_root_it_was_given( places, mobile, monkeypatch ):
+    seen = []
+    class Stop( Exception ): pass
+    def parts( root=None ):
+        seen.append( root )
+        raise Stop
+    monkeypatch.setattr( dd, "live_parts", parts )
+    monkeypatch.setattr( dd, "resolve_branch", lambda root, branch: "main" )
+    with pytest.raises( Stop ): dd.main( [ "--root", str( mobile ), "--carry-progress", "--to-commit", "abc" ] )
+    assert seen == [ str( mobile ) ]
+
+
 # ---- row 3: placeholders ------------------------------------------------------------------------------------------
 
 def mobile_row( mobile, **over ):
@@ -154,6 +166,7 @@ def test_only_data_and_code_health_follow_the_target_and_the_tools_stay_lupins( 
     assert argv == [ f"{code}/.venv/bin/python", f"{code}/tool", "/HOME/h", f"{mobile_data( places )}/reuse-review/d", f"{mobile_data( places )}/code-health/c" ]
     assert env[ "OUT" ] == f"{mobile_data( places )}/code-health/e"
     assert env[ "LUPIN_ROOT" ] == code and env[ "PYTHONPATH" ] == f"{code}/src"
+    assert env[ js.JOB_NAME_ENV ] == "dup-mobile", "Run now names the row to the command it starts"
 
 
 def test_a_named_target_wins_over_the_row_even_for_a_lupin_row( tmp_path, places, mobile ):
@@ -211,6 +224,16 @@ def test_a_switched_off_second_repo_job_records_that_under_its_repo( tmp_path, p
     assert js.read_summary( summary )[ "last_attempt" ][ "outcome" ] == "disabled" and not ( places / "code" ).exists()
 
 
+def test_a_switched_off_job_given_a_root_records_that_under_the_roots_repo( tmp_path, places, mobile, no_snapshot, capsys ):
+    plain = { "job": "dup-mobile", "title": "t", "description": "Does a small thing.", "owner": "cheech", "enabled_key": "k",
+              "summary_path": "{code_health}/duplicate-check-daily/job-summary.json", "run": { "argv": [ "{code_health}/c" ] } }
+    code, config = code_tree( tmp_path, plain ), types.SimpleNamespace( get_required=lambda key: "false" )
+    argv = [ "--job", "dup-mobile", "--from-registry", "--root", str( mobile ) ]
+    assert job_run.main( argv, environ={ "LUPIN_ROOT": code }, config=config ) == 0
+    summary = mobile_data( places ) / "code-health" / "duplicate-check-daily" / "job-summary.json"
+    assert js.read_summary( summary )[ "last_attempt" ][ "outcome" ] == "disabled" and not ( places / "code" ).exists()
+
+
 def test_the_jobs_page_and_run_now_read_a_second_repos_summary_and_lock_under_that_repo( tmp_path, places, mobile ):
     row  = mobile_row( mobile )
     code = code_tree( tmp_path, row )
@@ -225,6 +248,36 @@ def test_the_jobs_page_and_run_now_read_a_second_repos_summary_and_lock_under_th
     assert ( "lock", lock ) in deps.calls
     status, body = job_service.run_now( code, data, "dup-mobile", None, Deps( locks=[ lock ] ), now )
     assert ( status, body[ "reason" ] ) == ( 409, job_service.LOCK_HELD )
+
+
+def test_the_jobs_page_and_run_now_probe_a_code_health_lock_under_the_second_repo( tmp_path, places, mobile ):
+    code    = code_tree( tmp_path, mobile_row( mobile, lock_path="{code_health}/duplicate-check-daily/run.lock" ) )
+    data    = places / "code" / "reuse-review"
+    folder  = mobile_data( places ) / "code-health" / "duplicate-check-daily"
+    lock    = str( folder / "run.lock" )
+    now     = datetime.datetime.now().astimezone()
+    js.write_summary( folder / "job-summary.json", "dup-mobile", { "started_at": js.iso_now(), "finished_at": js.iso_now(), "trigger": "hand", "outcome": "clean", "stage": None, "failure": None, "evidence": None, "mode": None } )
+    deps = Deps( locks=[ lock ] )
+    job_service.build_response( code, data, now, deps )
+    assert [ call for call in deps.calls if call[ 0 ] == "lock" ] == [ ( "lock", lock ) ]
+    status, body = job_service.run_now( code, data, "dup-mobile", None, Deps( locks=[ lock ] ), now )
+    assert ( status, body[ "reason" ] ) == ( 409, job_service.LOCK_HELD )
+
+
+def test_the_store_counts_are_read_in_the_project_they_are_asked_for( tmp_path, monkeypatch ):
+    import contextlib
+    import cosa.rest.db.database as database
+    import cosa.rest.db.repositories.task_repository as repository
+    asked = []
+    class Rows:
+        def __init__( self, session ): pass
+        def query_tasks( self, **keys ):
+            asked.append( keys[ "project" ] )
+            return []
+    monkeypatch.setattr( database, "get_db", lambda: contextlib.nullcontext( "session" ) )
+    monkeypatch.setattr( repository, "TaskRepository", Rows )
+    job_service.LiveDeps( tmp_path, tmp_path ).store_counts( "prefix:x", NOW, 7, project=MOBILE )
+    assert asked == [ MOBILE ]
 
 
 # ---- row 4: one shared budget, one cap per repo, one back-off -----------------------------------------------------
@@ -288,6 +341,21 @@ def test_a_backoff_set_by_lupin_holds_the_second_repo_and_writes_only_its_own_hi
     doc     = dd.run( repo, NOW, "hand", 10, "/bin/claude", parts )
     assert doc[ "status" ] == "skipped" and until in doc[ "note" ] and doc[ "judge_calls" ] == 0
     assert ( lupin / "runs.jsonl" ).read_text() == before and ( data / "duplicate-check-daily" / "runs.jsonl" ).is_file()
+
+
+def test_of_two_repos_backoffs_the_later_one_holds_the_run( repo, tmp_path ):
+    history( repo )
+    data   = tmp_path / "fleet" / MOBILE / "code-health"
+    lupin  = tmp_path / "fleet" / "lupin" / "code-health" / "duplicate-check-daily"
+    sooner = ( NOW + datetime.timedelta( hours=1 ) ).isoformat()
+    later  = ( NOW + datetime.timedelta( hours=3 ) ).isoformat()
+    parts  = parts_of( tmp_path, data_dir=str( data ) )
+    parts[ "config" ] = KeyConfig( { **parts[ "config" ].values, "external repos": f"lupin, {MOBILE}" } )
+    for own, other in ( ( sooner, later ), ( later, sooner ) ):
+        spent( data / "duplicate-check-daily", 1, backoff_until=own )
+        spent( lupin, 1, backoff_until=other )
+        doc = dd.run( repo, NOW, "hand", 10, "/bin/claude", parts )
+        assert doc[ "status" ] == "skipped" and later in doc[ "note" ] and sooner not in doc[ "note" ]
 
 
 def test_a_run_near_the_cap_cannot_overshoot_it( repo, tmp_path ):

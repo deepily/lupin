@@ -136,6 +136,11 @@ BREAKS_WITHOUT_VENV = {
 # Detected, but measured GREEN without a venv. Each entry states why it survives, so the next
 # reader can refute the classification instead of re-deriving it.
 DETECTED_BUT_DOES_NOT_BREAK = {
+    "test_code_home_apart_from_target.py":
+        "the `.venv/bin/python` strings are EXPECTED VALUES: the argv the job service is asserted to build "
+        "for Lupin's rows and for a second repo's row. Nothing starts that interpreter. Measured both ways at "
+        "67af13cba plus this change, the `.venv` symlink moved aside and restored between the runs, the "
+        "interpreter pinned to the main checkout: 38 passed with, 38 passed without, 38 passed with again.",
     "test_preflight_bundle_probe.py":
         "the `.venv/bin` path is BUILT inside a tmp_path tree the test plants itself (a "
         "mkdir plus a symlink to the system python3), so the file never walks this tree's "
