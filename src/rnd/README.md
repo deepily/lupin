@@ -175,7 +175,7 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 
 **Explainer**: [**Code health: where we are, and what it takes to use it every day in other repos (2026-11-29)**](v0.2.4/2026.11.29-code-health/2026.11.29-code-health-status-and-path-to-other-repos.md) — row `2ab51be1`, Rick's voice request. The five services' state in Lupin, how good their answers are, where the four-stage plan to share them stands, the gaps a second repo would hit and the order of work. Cheech; not yet reviewed.
 
-**Plan**: [**Code health in a second repo: the plan to close the gaps (2026-11-29, draft)**](v0.2.4/2026.11.29-code-health/2026.11.29-code-health-second-repo-plan.md) — row `0e4cc1c1`, Rick's voice request. Eight steps from today to first use in a second repo, three findings the explainer missed or got wrong, and six questions for Rick. Cheech; not reviewed, nothing approved.
+**Plan**: [**Code health in a second repo: both waves specified (2026-11-29)**](v0.2.4/2026.11.29-code-health/2026.11.29-code-health-second-repo-plan.md) — row `0e4cc1c1`, Rick's voice request. Rick's six rulings, wave 1 (duplicate check with Dart, and the librarian, on the mobile app) and wave 2 (reuse lookup), with acceptance tests, open questions and the review intake. Cheech; awaiting cascaded review, nothing built.
 
 **Plan**: [**Retiring the trust system: impact report and plan (2026-11-29)**](v0.2.4/2026.11.29-trust-system-retirement-plan.md) — row `e78c8f7f`, Rick's voice request. What goes, what must stay, the order of work and Rick's five rulings. Obsolete as of v0.2.4, removed on a v0.2.5 branch after the PR. Mr. Radio; checked by Cheech.
 
