@@ -3,7 +3,7 @@ capability: daily-test-promotion
 pin_algorithm: py3.13.xaad549/ts5.9.3
 pins:
   - lupin_mcp.daily_test_promotion.run_command@9e705ec3f1
-  - lupin_mcp.daily_test_promotion.Vm@6cf50b4d9d
+  - lupin_mcp.daily_test_promotion.Vm@a78d805c2e
   - lupin_mcp.daily_test_promotion.app_zone@e031c76b17
   - lupin_mcp.daily_test_promotion.due@3f37e475b2
   - lupin_mcp.daily_test_promotion.row_payload@3e2f5b0afd
@@ -13,7 +13,7 @@ pins:
   - lupin_mcp.daily_test_promotion.deploy_and_smoke@b7375d926e
   - lupin_mcp.daily_test_promotion.behind_state@7a0a16ad66
   - lupin_mcp.daily_test_promotion.stale_due@5a11d4c356
-  - lupin_mcp.daily_test_promotion.promote@9405ef412b
+  - lupin_mcp.daily_test_promotion.promote@9d255d5923
   - lupin_mcp.daily_test_promotion.settle@6dba8aa66b
   - lupin_mcp.daily_test_promotion.decide@fabf6d4cd7
   - lupin_mcp.daily_test_promotion.conclude@1ff4feaba1
@@ -33,7 +33,7 @@ pins:
 ## Deploy and rollback
 - `promote` puts a temporary branch `promote/test-<sha>` at the pick, runs `lupin-vm.sh deploy` on it, then smokes. `with_ref` deletes the branch whether the action returns or raises.
 - The smoke is the VM's own post preflight plus a venue-idle read. The tester login is checked on the VM from its own secret files, so this job holds no credential.
-- A failed deploy or smoke redeploys the sha the VM ran before the deploy, then smokes again. A previous sha this checkout lacks makes the rollback fail, and the row says so. `Vm.record` writes each failed wrapper call to a new file in `io/jobs/test-promotion/failures/`. Time, step and sha name it. It holds the exit code, command and both output streams. A rollback's steps carry a `rollback-` prefix. An unknown test server is a failed read and a busy one is not. Nothing rewrites or prunes the folder. A file that cannot be written is named in the result, and the rollback goes on. Credential values, the Jev key and URL passwords are replaced first. A `git` step that raises writes no file.
+- A failed deploy or smoke redeploys the sha the VM ran before the deploy, then smokes again. A previous sha this checkout lacks makes the rollback fail, and the row says so. `Vm.record` writes each failed wrapper call to a new file in `io/jobs/test-promotion/failures/`. Time, step and sha name it. It holds the exit code, command and both output streams. A rollback's steps carry a `rollback-` prefix. An unknown test server is a failed read and a busy one is not. Nothing rewrites or prunes the folder. A file that cannot be written is named in the result, and the rollback goes on. First, `redact_output` replaces this host's credential values and Jev key, values under credential names, and URL passwords. A bare unnamed secret from the VM stays. A `git` step that raises writes no file.
 
 ## Rows
 - `main` gets the failure-row owner from `registry_owner`, the registry's `test-promotion` owner as a store persona key, unless `--owner` is given. A registry with no such entry raises `ValueError`. A `--check` run files no row and needs no owner.

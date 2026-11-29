@@ -54,7 +54,6 @@ KEY_PREFIX     = "epic:daily-test-promotion-"
 FAILURE_DIR    = f"io/jobs/{JOB}/failures"      # one new file for each failed step; nothing here is rewritten or pruned
 STEP_NAMES     = { "preflight": "post-preflight", "idle": "idle-read" }      # other kinds are their own step name
 SECRET_ENV     = ( "JEV_API_TOASTER", )         # deploy handles this key and its name does not read as a credential
-URL_PASSWORD   = re.compile( r"(://[^/\s:@]+:)[^/\s@]+(?=@)" )
 ROW_PRIORITY   = "P5"      # the store lets a worker file only at P5, and a stamp with no session id reads as a worker; a manager raises the row
 RUNNING        = "RUNNING"
 SHA_LINE       = re.compile( r"^([0-9a-f]{40})(?:\s|$)" )      # the stamp's first field: a full sha, never the wrapper's own "[lupin-vm] + ..." log line
@@ -138,7 +137,8 @@ class Vm:
         Ensures:
             - writes the time, step, sha, exit code, command and both streams to a file under FAILURE_DIR whose name holds the time to the microsecond
             - opens it for exclusive creation, so an earlier file is never overwritten
-            - replaces credential values, the SECRET_ENV values and URL passwords before writing
+            - replaces, before writing, what secret_redaction.redact_output covers: this host's credential and SECRET_ENV values,
+              values under credential names, and URL passwords
             - appends the file's path, relative to the root, to saved; a write that fails appends the reason instead and raises nothing, so the rollback goes on
         """
         step   = f"{self.phase}{STEP_NAMES.get( kind, kind )}"
@@ -147,7 +147,7 @@ class Vm:
         text   = ( f"time: {now.isoformat()}\nstep: {step}\nsha: {self.sha}\nexit code: {code}\ncommand: {shlex.join( argv )}\n"
                    f"----- stdout -----\n{out}\n----- stderr -----\n{err}\n" )
         values = secret_redaction.credential_env_values() + [ os.environ[ key ] for key in SECRET_ENV if os.environ.get( key ) ]
-        text   = URL_PASSWORD.sub( rf"\g<1>{secret_redaction.REDACTED}", secret_redaction.redact_text( text, values ) )
+        text   = secret_redaction.redact_output( text, values, SECRET_ENV )
         try:
             ( self.root / FAILURE_DIR ).mkdir( parents=True, exist_ok=True )
             with open( self.root / name, "x", encoding="utf-8" ) as handle: handle.write( text )
@@ -367,8 +367,10 @@ def promote( root, vm, sha, previous ):
     if previous is None or not holds_commit( root, previous ):
         return ROLLBACK_FAIL, failed, f"{failed} failed on {sha[ :12 ]}; the sha the VM ran before ({previous}) is unknown here, so no rollback was possible"
     vm.sha, vm.phase = previous, "rollback-"
-    again = with_ref( root, previous, deploy_and_smoke( vm ) )
-    vm.sha, vm.phase = sha, ""
+    try:
+        again = with_ref( root, previous, deploy_and_smoke( vm ) )
+    finally:
+        vm.sha, vm.phase = sha, ""
     if again is None: return ROLLED_BACK, failed, f"{failed} failed on {sha[ :12 ]}; the VM was rolled back to {previous[ :12 ]} and passed its smoke"
     return ROLLBACK_FAIL, failed, f"{failed} failed on {sha[ :12 ]}; the rollback to {previous[ :12 ]} also failed at {again}"
 

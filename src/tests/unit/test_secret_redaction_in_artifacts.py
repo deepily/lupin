@@ -27,11 +27,12 @@ import os
 import subprocess
 import sys
 import textwrap
+import time
 
 import pytest
 
 import cosa.utils.util as cu
-from cosa.utils.secret_redaction import REDACTED, credential_env_values, redact_text
+from cosa.utils.secret_redaction import REDACTED, credential_env_values, redact_output, redact_text
 
 
 PROJECT_ROOT = cu.get_project_root()
@@ -489,3 +490,49 @@ class TestRedactReport:
         bare = Bare()
 
         assert redact_longrepr( bare, [] ) is bare
+
+
+# ── redact_output: the output of a command ───────────────────────────────
+
+@pytest.mark.parametrize( "before, after", [
+    ( "DB_PASSWORD=Zz9secretvalue",                  "DB_PASSWORD=***REDACTED***" ),
+    ( "password=Zz9&more;stuff next",                "password=***REDACTED*** next" ),
+    ( "X-API-Key: ck_live_abc123",                   "X-API-Key: ***REDACTED***" ),
+    ( "Authorization: Bearer abc.def.ghi",           "Authorization: Bearer ***REDACTED***" ),
+    ( "export JEV_API_TOASTER='from-the-vm'",        "export JEV_API_TOASTER='***REDACTED***'" ),
+    ( '{"password": "a b \\" c"}',                    '{"password": "***REDACTED***"}' ),
+    ( "password='cut off",                           "password=***REDACTED*** off" ),
+    ( "token: secret=inner",                         "token: ***REDACTED***" ),
+    ( "postgresql://u:pa/ss@db/x",                   "postgresql://u:***REDACTED***@db/x" ),
+    ( "redis://:onlypassword@h:6379",                "redis://:***REDACTED***@h:6379" ),
+    ( "postgresql://u:pa@ss@db/x",                   "postgresql://u:***REDACTED***@db/x" ),
+    ( "http://a.example/x,redis://:pw@h",            "http://a.example/x,redis://:***REDACTED***@h" ),
+] )
+def test_redact_output_replaces_each_measured_shape( before, after ):
+    assert redact_output( before, [], ( "JEV_API_TOASTER", ) ) == after
+
+
+@pytest.mark.parametrize( "text", [
+    "[FAIL]  app /health returned '000'",
+    "http://localhost:7999/health -> 200",
+    "ssh://admin@host/path and mail a@b.example",
+    "password=''",
+    f"password={REDACTED}",      # built from the constant: the commit scanner reads the typed-out marker as a value
+    "password:",
+    "JEV_API_TOASTER=unnamed-here",
+    "[FAIL]  test login secret /etc/lupin/secrets/db_test_password is missing",
+] )
+def test_redact_output_leaves_a_line_with_no_secret_as_it_is( text ):
+    assert redact_output( text, [] ) == text
+
+
+def test_redact_output_replaces_a_known_value_wherever_it_is():
+    assert redact_output( "x hunter2 y", [ "hunter2" ] ) == "x ***REDACTED*** y"
+
+
+@pytest.mark.parametrize( "unit", [ "a", "token", "password=", "a://", "x://u:", "-", "password='\\" ] )
+def test_redact_output_stays_fast_on_a_long_unbroken_run( unit ):
+    text    = unit * ( 400_000 // len( unit ) )
+    started = time.monotonic()
+    redact_output( text, [] )
+    assert time.monotonic() - started < 3.0

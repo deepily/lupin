@@ -12,6 +12,7 @@ import os
 import pathlib
 import subprocess
 import sys
+import types
 import zoneinfo
 
 import pytest
@@ -645,3 +646,27 @@ def test_a_file_that_cannot_be_written_is_named_and_the_rollback_still_runs( rep
     vm     = vm_of( runner, root=repo )
     assert dtp.promote( str( repo ), vm, repo.new, repo.old )[ 0 ] == dtp.ROLLED_BACK
     assert len( vm.saved ) == 1 and vm.saved[ 0 ].startswith( "deploy output not saved (" )
+
+
+def test_two_failures_at_one_instant_never_overwrite_the_first( repo, monkeypatch ):
+    instant = datetime.datetime( 2026, 11, 28, 19, 40, 0, 123456, tzinfo=UTC )
+    monkeypatch.setattr( dtp, "datetime", types.SimpleNamespace( datetime=types.SimpleNamespace( now=lambda: instant ) ) )
+    vm = vm_of( Runner( **{ "vm-start": [ ( 1, "first" ), ( 1, "second" ) ] } ), root=repo )
+    vm.start()
+    vm.start()
+    [ ( name, text ) ] = _failures( repo )
+    assert "first" in text and "second" not in text
+    assert vm.saved[ 0 ] == name and vm.saved[ 1 ].startswith( "start output not saved (" )
+
+
+def test_a_rollback_that_raises_leaves_no_rollback_label_behind( repo ):
+    def runner( argv, timeout ):
+        """The first deploy fails and the rollback's deploy raises."""
+        calls.append( argv[ 1 ] )
+        if len( calls ) > 1: raise RuntimeError( "git broke" )
+        return 5, "", ""
+    calls = []
+    vm    = vm_of( runner, root=repo )
+    with pytest.raises( RuntimeError, match="git broke" ):
+        dtp.promote( str( repo ), vm, repo.new, repo.old )
+    assert ( vm.sha, vm.phase ) == ( repo.new, "" )
