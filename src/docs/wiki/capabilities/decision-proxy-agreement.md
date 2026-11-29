@@ -12,6 +12,7 @@ pins:
   - cosa.agents.decision_proxy.agreement.three_way_agreement@eee180a59b
   - cosa.agents.decision_proxy.shadow_stances.stored_three_way_stance@4b60e59295
   - cosa.agents.decision_proxy.shadow_stances.full_answer_stance@306c7d0243
+  - cosa.agents.decision_proxy.agreement.ratification_skip_reason@35d3ffcb41
 ---
 # Decision proxy agreement
 
@@ -19,6 +20,7 @@ The two agreements the trust gate records for a proxy decision, kept apart, and 
 
 ## What it does
 - `forecast_agreement( forecast_value, user_answer )` says whether the human's answer agreed with the proxy's forecast. A human approval scores True only when the forecast was `approved`, and a refusal scores True when the forecast was anything else. A `requires_review` forecast scores True whatever the human answered, because the human looked, which is what it asked for. A human approval with any other forecast, or none, scores False.
+- `ratification_skip_reason( data_origin, metadata_json )` says why ratifying a row must not move the trust counters. It returns `practice row` for a synthetic origin. It returns `counted when answered` when the live gate already scored the answer, else None.
 - `rule_agreement( action, user_answer )` says whether the answer agreed with the policy disposition. An `act` or `suggest` row implies approval: True when the human approved, False when not. It is None for a `shadow` or `defer` row and for a row nobody answered. It is stored in its own nullable `rule_agreement` column on `proxy_decisions`.
 - "Rule" is one manager's reading, which the plan does not define more exactly.
 - `shadow_forecast_recording_enabled` reads `decision proxy shadow forecast recording enabled`: True stores the proxy's forecast in a shadow row's decision value. The code default is false and the shipped INI sets it true. An absent key reads false, and an unreadable config prints one line and reads false (through the shared `read_switch`), so the row is still written.

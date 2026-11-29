@@ -6,7 +6,7 @@ pins:
   - cosa.memory.gister.Gister@3d25be9a94
   - cosa.memory.gist_normalizer.GistNormalizer@89a2f4cd02
   - cosa.memory.gist_cache_table.GistCacheTable@da02ff991f
-  - cosa.memory.canonical_synonyms_table.CanonicalSynonymsTable@cc93d09eb8
+  - cosa.memory.canonical_synonyms_table.CanonicalSynonymsTable@c213658bee
   - cosa.rest.db.repositories.gist_cache_repository.GistCacheRepository@d5abda0d75
   - cosa.rest.db.repositories.canonical_synonym_repository.CanonicalSynonymRepository@f97a2a943d
   - cosa.rest.multimodal_munger.MultiModalMunger@8ed16b51bf

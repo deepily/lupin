@@ -2,7 +2,7 @@
 capability: rest-data-repos-notifications
 pin_algorithm: py3.13.xaad549/ts5.9.3
 pins:
-  - cosa.rest.db.repositories.notification_repository.NotificationRepository@4ab39e50ee
+  - cosa.rest.db.repositories.notification_repository.NotificationRepository@7178f8e077
   - cosa.rest.db.repositories.fcm_token_repository.FcmTokenRepository@396b382c23
   - cosa.rest.db.repositories.podcast_proxy_spent_repository.PodcastProxySpentRepository@85541c6c22
 ---
@@ -14,7 +14,7 @@ Three repositories hold what a notification needs after it is sent: the notifica
 - `NotificationRepository.create_notification` writes a row in state `created`. Reads cover a recipient's list, the peer-DM inbox and one DM thread, pending asks, and conversation windows by sender or by date.
 - The "missed while away" family is `get_undelivered_for_recipient` (state `created` or `queued`, oldest first, not hidden), `count_undelivered_for_recipient` and `dismiss_undelivered_for_recipient`. Dismiss sets `is_hidden` and leaves the state alone.
 - `get_answers_owed_for_persona` returns answered asks not yet handed back, oldest answer first. `mark_answer_delivered` stamps the hand-back.
-- `update_state`, `update_response` and `mark_expired` change one row. `mark_expired` never writes the default over a dismissed row. `get_expired_notifications` lists delivered rows past their expiry.
+- `update_state`, `update_response` and `mark_expired` change one row. `update_response` takes `expected_state`: when the committed row has left that state it writes nothing and returns `None`. `mark_expired` never writes the default over a dismissed row. `get_expired_notifications` lists delivered rows past their expiry.
 - `find_live_unpark_card` and `find_live_podcast_card` find the newest card still waiting for an answer.
 - `FcmTokenRepository.upsert_token` is one `INSERT .. ON CONFLICT (token) DO UPDATE`, so a re-registration refreshes the row. `get_tokens_for_user` returns every token string of a user, and `delete_token` returns whether a row went.
 - `PodcastProxySpentRepository.claim` adds a row for a card id and returns `False` when one exists. `release` takes it back. `record_job` sets the job id on the row, `is_spent` and `get` read it.

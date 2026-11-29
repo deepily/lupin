@@ -2,8 +2,8 @@
 capability: embedding-pipeline
 pin_algorithm: py3.13.xaad549/ts5.9.3
 pins:
-  - cosa.memory.embedding_provider.EmbeddingProvider@37be6ca656
-  - cosa.memory.embedding_provider.EmbeddingProvider.generate_embedding@76920cfb37
+  - cosa.memory.embedding_provider.EmbeddingProvider@7dde559138
+  - cosa.memory.embedding_provider.EmbeddingProvider.generate_embedding@0b32f677e5
   - cosa.memory.embedding_provider.EmbeddingProvider.declare_in_process_engine_owner@a4cbc76f67
   - cosa.memory.embedding_provider.EmbeddingProvider.read_info@dd673dcea6
   - cosa.memory.embedding_provider.EmbeddingProviderUnreachable@eba06d26f9
@@ -19,7 +19,7 @@ This capability turns text into vectors, caches them, and searches them in Postg
 
 ## What it does
 - `EmbeddingProvider` routes on the INI key `embedding provider`: `openai` uses `EmbeddingManager`, and `local` uses the Prose or Code engine. The caller picks `content_type` of `prose` or `code`, and may pass `role` of `query` or `document` to pick the engine's prefix.
-- With a non-openai provider, a process that does not own the GPU engines sends the same call over HTTP. The target is `LUPIN_MODEL_SERVER_URL`, then the `model server url` key, else `/api/embeddings` on the app server. `pin_fastapi=True` skips the model-server lookup and sends the FastAPI key. `EmbeddingProvider.read_info` returns the service's info body, and raises `RuntimeError` for no key or a non-200 answer.
+- With a non-openai provider, a process that does not own the GPU engines sends the same call over HTTP. The target is `LUPIN_MODEL_SERVER_URL`, then the `model server url` key, else `/api/embeddings` on the app server. `pin_fastapi=True` skips the model-server lookup and sends the FastAPI key. `generate_embedding` takes `timeout_seconds`, which makes the HTTP route try once with that timeout. The OpenAI and in-process routes ignore it. `EmbeddingProvider.read_info` returns the service's info body, and raises `RuntimeError` for no key or a non-200 answer.
 - `ProseEmbeddingEngine` and `CodeEmbeddingEngine` are lazy singletons that load their models on first use. Each engine's `describe` reports its model, dtype, device and prefixes without loading it. The dtype is the INI value before load, then the loaded one. Only `lupin_app/main.py` calls `declare_in_process_engine_owner`.
 - It skips that call when `speech to text provider` is `model-server`. Then every non-openai embedding call goes over HTTP.
 - `BoundedEmbeddingPool.submit` runs background embedding work on a capped pool. It never blocks the caller.

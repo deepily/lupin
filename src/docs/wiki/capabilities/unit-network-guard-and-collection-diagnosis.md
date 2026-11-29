@@ -2,10 +2,10 @@
 capability: unit-network-guard-and-collection-diagnosis
 pin_algorithm: py3.13.xaad549/ts5.9.3
 pins:
-  - cosa.utils.unit_network_guard.arm@0e3323395a
+  - cosa.utils.unit_network_guard.arm@f1cff19eb9
   - cosa.utils.unit_network_guard.caller_frames@3ab6212010
   - cosa.utils.unit_network_guard.is_loopback@f0375e8f1b
-  - cosa.utils.unit_network_guard.network_guard@99a07f7768
+  - cosa.utils.unit_network_guard.network_guard@589d338779
   - cosa.utils.unit_network_guard.set_current_test@519e6308db
   - cosa.utils.pytest_collection_diagnosis.diagnose@b6bbbdf393
   - cosa.utils.pytest_collection_diagnosis.main@41c131061e
@@ -19,6 +19,7 @@ Two helpers for reading a unit run: one catches a test that dials out, the other
 - `unit_network_guard` holds the outbound-dial guard state in one module.
 - `arm()` patches `socket.connect` and `connect_ex` once. It returns True only when it did.
 - `set_current_test( node_id, exempt )` records the running test. `network_guard( real )` wraps one socket method.
+- The refusal of live-server dials, and the run-level report, are [[unit-network-guard-live-servers]].
 - `is_loopback` treats non-tuple addresses, `127.*`, `::1`, `localhost`, `0.0.0.0` and `""` as local. That is correct on Linux, where a connect to the wildcard address reaches this host.
 - `caller_frames` names up to six non-library frames.
 - `diagnose( exit_code, output, project_root=None, where_hint=None )` returns a dict or None. The dict has `state`, `where`, `cause_class`, `detail`, `remedy` and `uncommitted_suspects`.
