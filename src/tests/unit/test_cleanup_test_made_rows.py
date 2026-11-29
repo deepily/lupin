@@ -313,12 +313,13 @@ def test_the_job_id_rule_leaves_out_every_queued_job():
 
 
 def test_the_conditions_name_what_the_writers_write():
-    assert 'reason                = f"Dry-run classifier: ' in source( "cosa/agents/swe_team/job.py" )
     smoke = source( "cosa/rest/notification_fifo_queue.py" )
     for message in ( "[LUPIN] Normal priority test message", "High priority urgent message", "[COSA] Another normal message" ):
         assert f'message="{message}"' in smoke and f"'{message}'" in RULE[ "input_and_output" ].where
-    orchestrator = source( "cosa/agents/swe_team/orchestrator.py" )
-    assert 'f"st-{uuid.uuid4().hex[ :8 ]}"' in orchestrator and 'f"{self.session_id}@swe.deepily.ai"' in orchestrator
+
+
+def test_the_trust_state_pattern_picks_out_a_made_up_address():
+    # the writer is gone with the trust system; the rule still has to match the rows it left
     assert re.search( pattern( "trust_states" ), "st-dc964aad@swe.deepily.ai" )
     assert not re.search( pattern( "trust_states" ), "swe-7e2cb6f8::50c73ba7@swe.deepily.ai" )
 

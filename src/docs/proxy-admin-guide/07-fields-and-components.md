@@ -51,7 +51,6 @@ A test fails when a key is missing here.
 | Key | Value | State | What reads it |
 |---|---|---|---|
 | `swe team enabled` | `false` | Dormant | Nothing reads it, so it gates nothing. Enforcing it is Rick's decision. |
-| `swe team trust mode` | `shadow` | Live | `strategy_builder.py` builds the strategy in this mode: shadow, suggest or active. |
 | `decision proxy shadow forecast recording enabled` | `true` | Live | `shadow_forecast_recording_enabled` in `decision_proxy/config.py`; the swe orchestrator and the responder store the forecast in a shadow row's decision value. |
 | `decision proxy neither forecast shadow enabled` | `true` | Live | `neither_forecast_shadow_enabled` in `decision_proxy/config.py`; the swe orchestrator's `_gated_confirmation` writes the stored lookup three-way forecast and the full-answer arm's forecast, each with its would-be agreement, and the live agreement, on the decision row (`decision_proxy/shadow_stances.py` reads them). Shadow only: no counter moves. |
 | `decision proxy neither means reframe enabled` | `true` | Live | `neither_is_no_ruling_enabled` in `decision_proxy/config.py`; the swe orchestrator's `_gated_confirmation` stores a neither as a neither and counts it as a request to re-frame: the trust counters do not move (the `record_decision` trust update is skipped) and a re-frame line is logged. The decision row is written either way. |
