@@ -3,6 +3,8 @@ Which registry row a scheduled run belongs to.
 
 Venue: :7999-eligible. Every file is written under the test's temporary folder.
 """
+import subprocess
+
 import pytest
 
 from cosa.rest import job_registry as jr
@@ -36,3 +38,16 @@ def test_a_nameless_run_against_another_repo_is_refused_and_names_it( roots ):
 def test_an_unknown_name_and_a_missing_default_row_are_refused( roots ):
     with pytest.raises( ValueError, match="'nope'" ): jr.row_of_run( REGISTRY, "wiki-librarian", "nope", None )
     with pytest.raises( ValueError, match="'duplicate-check'" ): jr.row_of_run( REGISTRY, "duplicate-check", None, None )
+
+
+@pytest.mark.parametrize( "main_name, refused", [ ( "lupin", None ), ( "scratch-app", "'scratch-app'" ) ] )
+def test_a_worktree_counts_as_its_main_checkout( roots, tmp_path, main_name, refused ):
+    main = tmp_path / main_name
+    run  = lambda *args, cwd: subprocess.run( [ "git", "-c", "user.name=t", "-c", "user.email=t@t", *args ], cwd=cwd, check=True, capture_output=True )
+    run( "init", "-q", "-b", "main", cwd=main )
+    run( "commit", "-q", "--allow-empty", "-m", "base", cwd=main )
+    seat = tmp_path / "seat-x"
+    run( "worktree", "add", "-q", "--detach", str( seat ), cwd=main )
+    if refused is None: assert jr.row_of_run( REGISTRY, "wiki-librarian", None, seat ) == { "job": "wiki-librarian" }
+    else:
+        with pytest.raises( ValueError, match=refused ): jr.row_of_run( REGISTRY, "wiki-librarian", None, seat )

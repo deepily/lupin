@@ -588,3 +588,8 @@ def test_a_finding_kept_in_a_result_file_carries_the_rows_key_prefix():
 def test_a_refused_owner_names_the_repos_own_roster_and_key():
     with pytest.raises( ff.NoTriageOwner, match="scratch-app manager roster.*'external repo scratch-app triage owner'" ):
         ff.triage_owner( "cheech", [ "Sam" ], "scratch-app" )
+
+
+def test_the_accountable_manager_is_the_contexts_and_not_the_triage_owner():
+    row = ff.triage_payload( [ finding() ], { "owner": "sam", "note": "n" }, DAY, { **CONTEXT, "accountable_manager": "Robin" } )
+    assert ( row[ "owner_persona" ], row[ "accountable_manager" ] ) == ( "sam", "robin" )

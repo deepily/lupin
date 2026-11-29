@@ -1433,3 +1433,11 @@ def test_with_no_config_part_the_budget_comes_from_the_live_ini( repo, tmp_path,
     parts[ "verify" ] = lambda: { **real, "model_id": "claude-opus-5-5" }
     doc = dd.run( repo, NOW, "cron", 10, "/bin/claude", parts )
     assert doc[ "judge_model" ] == "claude-opus-5-5" and doc[ "status" ] == "ok", "the real INI lists claude-opus-5-5"
+
+
+def test_the_result_file_carries_the_job_rows_key_prefix_and_not_lupins( repo, tmp_path ):
+    history( repo )
+    doc = dd.run( repo, NOW, "hand", 10, "/bin/claude", parts_of( tmp_path, key_prefix="epic:dupcheck-app-" ) )
+    saved = json.loads( results( tmp_path )[ 0 ].read_text() )
+    assert saved[ "findings" ] == doc[ "findings" ] and len( saved[ "findings" ] ) == 1
+    assert saved[ "findings" ][ 0 ][ "correlation_key" ].startswith( "epic:dupcheck-app-" )
