@@ -217,6 +217,7 @@ def test_the_second_repos_settings_sit_over_lupins_own( scratch ):
     assert settings.get( f"external repo {sr.NAME} wiki dir" ) == sr.WIKI_DIR
     assert settings.get( chs.DATA_SUBDIR_KEY, default="" ) == "code-health", "a key the scratch values lack comes from Lupin's INI"
     assert sr.NAME in settings.get( "external repos" ) and "lupin" in settings.get( "external repos" )
+    assert settings.get( "external repos", return_type="list-string" )[ -1 ] == sr.NAME
 
 
 def test_the_snapshot_sees_a_changed_and_an_added_file_in_lupins_folder( scratch ):

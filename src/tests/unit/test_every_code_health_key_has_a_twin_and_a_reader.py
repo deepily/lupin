@@ -18,10 +18,10 @@ def keys( text ):
     return sorted( f"external repo {m.group( 1 )} {m.group( 2 )}" for m in KEY_LINE.finditer( text ) ) + [ chs.DATA_SUBDIR_KEY ] * len( GLOBAL.findall( text ) )
 
 
-def test_the_ini_holds_eight_per_repo_keys_for_lupin_and_one_global_key():
+def test_the_ini_holds_ten_per_repo_keys_for_lupin_and_one_global_key():
     """The literal count comes from the INI text, not from the table."""
     found = keys( read( "/src/conf/lupin-app.ini" ) )
-    assert len( found ) == 9
+    assert len( found ) == 11
     assert sorted( found[ :-1 ] ) == sorted( chs.repo_key( "lupin", k ) for k in chs.PER_REPO_KINDS )
     assert found[ -1 ] == chs.DATA_SUBDIR_KEY
 
@@ -53,4 +53,4 @@ def test_every_code_health_key_read_in_code_is_in_the_table():
         if re.search( r"^DATA_SUBDIR_KEY\s*=", text, re.MULTILINE ): readers.append( rel )
     assert seen and seen <= known, f"unlisted kind: {seen - known}"
     assert readers == [ "src/cosa/repo/code_health_settings.py" ]
-    assert len( re.findall( r'^[A-Z_]+_KIND\s*= "', read( "/" + readers[ 0 ] ), re.MULTILINE ) ) == 8
+    assert len( re.findall( r'^[A-Z_]+_KIND\s*= "', read( "/" + readers[ 0 ] ), re.MULTILINE ) ) == 10

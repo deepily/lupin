@@ -3,6 +3,8 @@ Per-repo code-health settings, read from Lupin's INI through ConfigurationManage
 
 Each setting is a key named on the pattern `external repo <name> <kind>`, plus one global key for the data subdirectory.
 A blank detection key means detect. The ceiling and the Jev token limit have no code default and are refused when blank.
+The triage owner and the accountable manager are refused when blank too.
+repo_context joins everything a service needs to know about one checkout.
 Every bad value raises CodeHealthSettingError, and the message names the key.
 
 Usage:
@@ -23,7 +25,9 @@ WIKI_DIR_KIND    = "wiki dir"
 TITLE_KIND       = "filed title prefix"
 CEILING_KIND     = "duplicate check ceiling"
 JEV_LIMIT_KIND   = "jev token limit"
-PER_REPO_KINDS   = ( LANGUAGES_KIND, SOURCE_DIRS_KIND, TEST_DIRS_KIND, EXCLUDE_KIND, WIKI_DIR_KIND, TITLE_KIND, CEILING_KIND, JEV_LIMIT_KIND )
+OWNER_KIND       = "triage owner"
+MANAGER_KIND     = "accountable manager"
+PER_REPO_KINDS   = ( LANGUAGES_KIND, SOURCE_DIRS_KIND, TEST_DIRS_KIND, EXCLUDE_KIND, WIKI_DIR_KIND, TITLE_KIND, CEILING_KIND, JEV_LIMIT_KIND, OWNER_KIND, MANAGER_KIND )
 CHECKOUT_PATH_WORD = "path"
 DATA_SUBDIR_KEY  = "code health data subdir"
 DATA_SUBDIR      = "code-health"
@@ -82,6 +86,21 @@ def read_entries( config, key ):
         - a blank or absent key returns an empty list
     """
     return split_csv( read_text( config, key ) )
+
+
+def read_required_text( config, key ):
+    """
+    Read one key that has no default, as stripped text.
+
+    Ensures:
+        - returns the stripped value
+
+    Raises:
+        - CodeHealthSettingError naming the key when the value is blank or absent
+    """
+    text = read_text( config, key )
+    if not text: raise CodeHealthSettingError( f"{key}: no value is set; this key has no default" )
+    return text
 
 
 def read_positive_int( config, key ):
@@ -323,6 +342,46 @@ def repo_settings( config, name ):
     return { "index_languages": index_languages( config, name ), "index_source_dirs": relative_paths( config, name, SOURCE_DIRS_KIND ),
              "index_test_dirs": relative_paths( config, name, TEST_DIRS_KIND ), "index_exclude": index_exclude( config, name ),
              "wiki_dir": wiki_dir( config, name ), "filed_title_prefix": filed_title_prefix( config, name ) }
+
+
+def repo_context( root, config=None, environ=None ):
+    """
+    Answer "which repo is this" for one checkout on the host.
+
+    Requires:
+        - root is a repo checkout or one of its worktrees
+        - config has a ConfigurationManager `get` method, or is None to build the process's own
+        - environ is a mapping that may hold the manager roster variable, or None for os.environ
+
+    Ensures:
+        - returns a dict of name, registered, settings, code_health_dir, reuse_review_dir, task_project, title_prefix, triage_owner, accountable_manager and manager_roster
+        - name is the checkout's fleet data folder name, so a worktree answers with its main repo's name and keys
+        - task_project is the name, and registered is True because an unregistered checkout is refused
+        - manager_roster is the list of names in `COSA_VOICE_MANAGERS__<NAME>`, empty when unset
+        - code_health_dir follows config, and reuse_review_dir follows the process's own data subdir setting
+
+    Raises:
+        - CodeHealthSettingError naming the repo and the checkout when the name is not in `external repos`
+        - CodeHealthSettingError naming the key for a blank triage owner or accountable manager, or any bad setting
+    """
+    from cosa.repo.symindex import paths                                          # imported here: symindex imports this module
+    from cosa.rest.voice_persona_helpers import pick_declared_managers_from_env
+    if config is None:
+        from cosa.config.configuration_manager import ConfigurationManager
+        config = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
+    name = fleet_data_root( root ).name
+    if name not in paths.registered_repo_names( config ): raise CodeHealthSettingError( f"{name}: the checkout {root} is not registered; add {name!r} to `external repos`" )
+    settings = repo_settings( config, name )
+    return { "name"                : name,
+             "registered"          : True,
+             "settings"            : settings,
+             "code_health_dir"     : data_dir( root, config ),
+             "reuse_review_dir"    : paths.data_dir( root ),
+             "task_project"        : name,
+             "title_prefix"        : settings[ "filed_title_prefix" ],
+             "triage_owner"        : read_required_text( config, repo_key( name, OWNER_KIND ) ),
+             "accountable_manager" : read_required_text( config, repo_key( name, MANAGER_KIND ) ),
+             "manager_roster"      : pick_declared_managers_from_env( name, environ ) }
 
 
 def repo_of( job ):

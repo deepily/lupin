@@ -10,6 +10,7 @@ import pathlib
 import shutil
 
 from cosa.repo.duplicate_check import structural
+from cosa.utils.csv_text import split_csv
 from cosa.repo.symindex import dart_extractor
 from tests.unit.symindex_helpers import make_repo
 from tests.unit.test_duplicate_check_daily import commit
@@ -83,9 +84,10 @@ class LayeredSettings:
         Read one key.
 
         Ensures:
-            - returns the scratch value when the key has one, else the answer of the base configuration
+            - returns the scratch value when the key has one, split into a list for return_type list-string
+            - else returns the answer of the base configuration
         """
-        if key in self.over: return self.over[ key ]
+        if key in self.over: return split_csv( self.over[ key ] ) if return_type == "list-string" else self.over[ key ]
         return self.base.get( key, default=default, silent=silent, return_type=return_type )
 
     def get_required( self, key, silent=False, return_type="string" ):
