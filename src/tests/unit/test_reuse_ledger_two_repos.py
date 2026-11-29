@@ -4,6 +4,7 @@ Each repo's Jev spend ledger: where Lupin's is written, and a second repo's.
 Lupin's path is a literal, written before the sync read a job row. Data folders are temporary.
 """
 import json
+import subprocess
 
 import pytest
 
@@ -32,7 +33,9 @@ def test_lupins_ledger_is_written_in_lupins_data_folder( config, limit, tmp_path
     assert rl.AccountLedger( tmp_path / "lupin" / "jev-spend-ledger.jsonl" ).limit_tokens() == limit
 
 
-MOBILE = "lupin-mobile"
+MOBILE       = "lupin-mobile"
+MOBILE_KEY   = f"external repo {MOBILE} jev token limit"
+OTHER_LIMIT  = 1000000000                                   # a mobile limit that is not Lupin's, so reading the wrong key or ledger shows
 
 
 def job_row( job, repo_root, repo=MOBILE ):
@@ -111,7 +114,9 @@ def run_one_lookup( checkout, monkeypatch ):
 def test_one_mobile_lookup_adds_one_run_to_the_mobile_ledger_and_none_to_lupins( config, home, monkeypatch ):
     checkout, _, data = home
     mobile, lupin = data / MOBILE / "jev-spend-ledger.jsonl", data / "lupin" / "jev-spend-ledger.jsonl"
-    for path in ( mobile, lupin ): rl.AccountLedger.create( path, 1428571428, "t", "stand-in" )
+    config.set_config( MOBILE_KEY, OTHER_LIMIT )
+    rl.AccountLedger.create( mobile, OTHER_LIMIT, "t", "stand-in" )
+    rl.AccountLedger.create( lupin, 1428571428, "t", "stand-in" )
     before = lupin.read_bytes()
     answer = run_one_lookup( checkout, monkeypatch )
     assert answer[ "status" ] == "ok", answer
@@ -126,6 +131,37 @@ def test_a_mobile_ledger_is_checked_against_the_mobile_key( config, home, monkey
     with pytest.raises( rt.ReuseError, match=f"LEDGER_DRIFT.*external repo {MOBILE} jev token limit" ):
         run_one_lookup( checkout, monkeypatch )
     assert kinds_of( mobile ) == [ "limit" ]
+
+
+def test_a_check_with_no_ledger_named_reads_the_second_repos_own_ledger( config, home ):
+    checkout, rows, data = home
+    rows( job_row( "check-mobile", checkout ) )
+    config.set_config( MOBILE_KEY, OTHER_LIMIT )
+    rl.AccountLedger.create( data / "lupin" / "jev-spend-ledger.jsonl", OTHER_LIMIT, "t", "agrees with the mobile key" )
+    mobile = rl.AccountLedger.create( data / MOBILE / "jev-spend-ledger.jsonl", 1000, "t", "drifted" )
+    assert sync_mod.main( [ "check", "--repo", MOBILE ], config ) == sync_mod.EXIT_DRIFT
+    mobile.set_limit( OTHER_LIMIT, "t", "agree" )
+    assert sync_mod.main( [ "check", "--repo", MOBILE ], config ) == sync_mod.EXIT_OK
+
+
+def git( folder, *args ):
+    """Run git in a throwaway test repo."""
+    subprocess.run( [ "git", "-C", str( folder ), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args ], check=True, capture_output=True )
+
+
+def test_a_lookup_from_a_worktree_of_the_mobile_repo_uses_the_mobile_key_and_ledger( config, home, monkeypatch ):
+    checkout, _, data = home
+    git( checkout, "init", "-q" )
+    git( checkout, "add", "app" )
+    git( checkout, "commit", "-q", "-m", "app" )
+    worktree = checkout.parent / "a-seat-tree"
+    git( checkout, "worktree", "add", "-q", "--detach", str( worktree ) )
+    mobile = data / MOBILE / "jev-spend-ledger.jsonl"
+    config.set_config( MOBILE_KEY, OTHER_LIMIT )
+    rl.AccountLedger.create( mobile, OTHER_LIMIT, "t", "stand-in" )
+    answer = run_one_lookup( worktree, monkeypatch )
+    assert answer[ "status" ] == "ok", answer
+    assert kinds_of( mobile ) == [ "limit", "begin", "spend", "end" ]
 
 
 def test_a_repo_with_a_ledger_and_no_limit_key_is_refused_by_name( config, home, monkeypatch ):
