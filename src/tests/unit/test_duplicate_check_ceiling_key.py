@@ -9,6 +9,7 @@ from tests.unit.test_duplicate_check_daily import KeyConfig, NOW, git, history, 
 from tests.unit.test_librarian_tick import cron   # noqa: F401  (fixture: the fake crontab and the fake lock)
 
 KEY  = "external repo lupin duplicate check ceiling"
+ROOT_KEY = "external repo repo duplicate check ceiling"          # the key of the repo --root names, the test checkout `repo`
 ARGS = ( "config_path=/src/conf/lupin-app.ini splainer_path=/src/conf/lupin-app-splainer.ini "
          "config_block_id=Lupin:+Development" )
 
@@ -32,7 +33,7 @@ def seen_by_adaptive_run( repo, tmp_path, monkeypatch, argv, config ):
 
 
 def test_with_no_ceiling_flag_the_adaptive_run_receives_the_value_the_key_holds( repo, tmp_path, monkeypatch, live_config ):
-    live_config.set_config( KEY, "1234" )
+    live_config.set_config( ROOT_KEY, "1234" )
     assert seen_by_adaptive_run( repo, tmp_path, monkeypatch, [], live_config ) == ( 0, [ 1234 ] )
 
 
@@ -40,11 +41,11 @@ def test_a_hand_run_ceiling_wins_over_the_key( repo, tmp_path, monkeypatch, live
     assert seen_by_adaptive_run( repo, tmp_path, monkeypatch, [ "--ceiling", "7" ], live_config ) == ( 0, [ 7 ] )
 
 
-@pytest.mark.parametrize( "values", [ { }, { KEY: "" }, { KEY: "0" }, { KEY: "many" } ] )
+@pytest.mark.parametrize( "values", [ { }, { ROOT_KEY: "" }, { ROOT_KEY: "0" }, { ROOT_KEY: "many" } ] )
 def test_a_missing_or_bad_key_refuses_the_run_naming_the_key( repo, tmp_path, monkeypatch, capsys, values ):
     with pytest.raises( SystemExit ):
         seen_by_adaptive_run( repo, tmp_path, monkeypatch, [], KeyConfig( values ) )
-    assert KEY in capsys.readouterr().err
+    assert ROOT_KEY in capsys.readouterr().err
 
 
 def test_a_cap_alone_leaves_the_ceiling_unset_and_adaptive_still_refuses( capsys ):

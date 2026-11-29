@@ -23,11 +23,12 @@ from cosa.repo.symindex import build
 from cosa.repo.symindex import paths
 from cosa.repo.symindex import spec as sp
 from cosa.repo.symindex.candidates.errors import CandidateError
+from lupin_mcp import duplicate_check_daily as dd
 from lupin_mcp import reuse_merge_gate, reuse_outcome, reuse_search, reuse_tools
 from lupin_mcp.reuse_needset import smoke
 from tests.unit import second_repo_helpers as sr
 from tests.unit.symindex_helpers import make_lupin_repo, make_repo
-from tests.unit.test_duplicate_check_daily import commit, git
+from tests.unit.test_duplicate_check_daily import NOW, commit, git, history, parts_of, repo   # noqa: F401  (repo is a fixture)
 
 
 def real_config():
@@ -214,3 +215,48 @@ def test_the_pipeline_passes_the_repos_one_language_setting_to_the_candidates( m
     base = { "scrub": [], "client": None, "cache_dir": None, "structural_pairs": lambda all_defs: [], "backend": None, "ledger": None, "parallel": 1 }
     pipeline.judge_all( [ defs[ 0 ] ], defs, cfg, { **base, **wiring }, 0 )
     assert seen == { "a": offered }
+
+
+def test_the_ceiling_and_its_text_are_the_target_repos( settings ):
+    settings( "scratch", { chs.CEILING_KIND: "77" } )
+    settings( "lupin", { chs.CEILING_KIND: "800" } )
+    config = sp.repo_keys( "." )[ 0 ]
+    assert ( dd.resolve_ceiling( None, None, config, "scratch" ), dd.resolve_ceiling( None, None, config ) ) == ( 77, 800 )
+    key  = "external repo scratch duplicate check ceiling"
+    text = dd.reinstall_command( "/m", "/py", None, "/c", "b", config=config, repo="scratch" )
+    assert key in text and text.endswith( "and is 77 now." )
+
+
+def test_the_command_reads_the_ceiling_of_the_root_it_was_given( tmp_path, settings, monkeypatch ):
+    settings( "scratch", { chs.CEILING_KIND: "77" } )
+    root, seen = tmp_path / "scratch", []
+    root.mkdir()
+    class Stop( Exception ): pass
+    def resolve( ceiling, cap, config=None, repo="lupin" ):
+        seen.append( repo )
+        raise Stop
+    monkeypatch.setattr( dd, "resolve_ceiling", resolve )
+    for argv in ( [ "--root", str( root ) ], [] ):
+        with pytest.raises( Stop ): dd.main( argv )
+    assert seen == [ "scratch", "lupin" ]
+
+
+@pytest.mark.parametrize( "word, passed", [ ( "", False ), ( "true", True ) ] )
+def test_the_daily_check_hands_the_one_language_setting_to_the_pipeline( repo, tmp_path, monkeypatch, word, passed ):
+    history( repo )
+    parts, seen = parts_of( tmp_path ), []
+    parts[ "config" ].values[ chs.repo_key( "repo", chs.SAME_LANGUAGE_KIND ) ] = word
+    def judge_all( judged, all_defs, cfg, wiring, slot, **kwargs ):
+        seen.append( wiring[ "same_language_only" ] )
+        return { "verdicts": [], "unjudged": [], "dropped": { "count": 0, "ids": [] } }
+    monkeypatch.setattr( dd.pipeline, "judge_all", judge_all )
+    dd.run( repo, NOW, "hand", 10, "/bin/claude", parts )
+    assert seen == [ passed ]
+
+
+def test_a_bad_one_language_word_fails_the_run_at_setup_naming_the_key( repo, tmp_path ):
+    history( repo )
+    parts = parts_of( tmp_path )
+    parts[ "config" ].values[ chs.repo_key( "repo", chs.SAME_LANGUAGE_KIND ) ] = "yes"
+    doc = dd.run( repo, NOW, "hand", 10, "/bin/claude", parts )
+    assert doc[ "status" ] == "failed" and doc[ "stage" ] == dd.STAGE_SETUP and "same language only" in doc[ "error" ]

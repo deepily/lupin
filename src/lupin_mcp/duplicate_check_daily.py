@@ -30,6 +30,7 @@ from cosa.repo.duplicate_check.proof import label_prep, proof_cli
 from cosa.repo.symindex import librarian_tick as lt
 from cosa.repo.symindex import spec as symindex_spec
 from cosa.repo.symindex.candidates import vector_build
+from lupin_cli.claude_code.hooks.lib.heartbeat_hold import fleet_data_root
 from lupin_mcp import duplicate_check_audit as audit
 from lupin_mcp import duplicate_check_filing as filing
 from lupin_mcp import duplicate_check_history as history
@@ -679,37 +680,38 @@ def limit_flag( cap, ceiling ):
     return f"--ceiling {ceiling}" if ceiling is not None else f"--cap {cap}"
 
 
-def ceiling_note( config=None ):
+def ceiling_note( config=None, repo=chs.DEFAULT_REPO ):
     """
     Say where the duplicate check's judge-call ceiling comes from.
 
     Requires:
         - config is None, or an object with the ConfigurationManager get method
+        - repo is the target repo's name, the one whose ceiling a run reads
 
     Ensures:
         - returns one sentence naming the INI key; the registry holds no ceiling
         - with a config, the sentence also says the key's current value, or that it is blank or invalid and a run with no --ceiling refuses
         - without a config, no value is printed, so the text can never go stale
     """
-    head = f"The judge-call ceiling is not in the registry: it is the INI key `{chs.repo_key( chs.DEFAULT_REPO, chs.CEILING_KIND )}` in src/conf/lupin-app.ini"
+    head = f"The judge-call ceiling is not in the registry: it is the INI key `{chs.repo_key( repo, chs.CEILING_KIND )}` in src/conf/lupin-app.ini"
     if config is None: return head + "."
-    try: value = chs.duplicate_check_ceiling( config, chs.DEFAULT_REPO )
+    try: value = chs.duplicate_check_ceiling( config, repo )
     except chs.CodeHealthSettingError: return head + ", which is blank or invalid now, so a run with no --ceiling refuses until it is set."
     return head + f" and is {value} now."
 
 
-def reinstall_command( root, python, cap, cli_path, branch, ceiling=None, with_baseline=False, config=None ):
+def reinstall_command( root, python, cap, cli_path, branch, ceiling=None, with_baseline=False, config=None, repo=chs.DEFAULT_REPO ):
     """
     Say how to move the check to another branch.
 
     Ensures:
         - returns the registry edit, the generator command and the ceiling note; the limit, binary and baseline arguments are kept so callers need no change, because the registry now holds them
         - the cron lines read the registry's duplicate-check entry when they run, so the branch edit needs no reinstall; the generator command is for a changed schedule
-        - the ceiling is named as an INI key, never printed as a literal flag (see ceiling_note)
+        - the ceiling is named as the INI key of repo, never printed as a literal flag (see ceiling_note)
     """
     return ( f"In {root}/src/conf/job-registry.json, set \"--branch\" to {shlex.quote( branch )} in the duplicate-check entry's run.argv; the cron lines read it at run time.\n"
              f"If the schedule changed too, run: {lt.install_command( root )}\n"
-             f"{ceiling_note( config )}" )
+             f"{ceiling_note( config, repo )}" )
 
 
 def refusal_message( refusal, command ):
@@ -848,6 +850,7 @@ def run( root, now, trigger, cap, cli_path, parts, branch=BRANCH, parallel=proof
         - then branch_guard runs: a pinned branch that is stale or gone writes that file with status failed, stage branch_guard, the refusal, the reinstall command and notified (the notifier hook's answer, False without one); nothing else changes and last-success does not move
         - a failed prerequisite writes that file with status failed, the prerequisite named, and changes nothing else
         - a rate limit recorded by any registered repo's history holds this run back, and the result file is written in this repo's folder only
+        - the target repo's `duplicate check same language only` key goes to the judging pipeline; a bad word fails the run at stage setup naming the key
         - after the frozen configuration is verified and before any pool, embedding or worktree work, calls_left checks the judge model's daily call budget and the repo's daily cap: a spent budget writes that file with status skipped, a note, judge_calls 0 and judge_model, and nothing else changes; a missing or malformed budget fails the run at stage setup naming the key; otherwise the run's cap is lowered to the calls left
         - an exception while building the pool, embedding or judging writes that file with status failed, stage judging and the error, and last-success does not move
         - an exception while reading the frozen configuration, choosing the window or making the worktree writes that file with status failed, stage setup and the error, removes a worktree it began, and moves nothing
@@ -874,7 +877,7 @@ def run( root, now, trigger, cap, cli_path, parts, branch=BRANCH, parallel=proof
     refused = branch_guard( root, branch, now ) or ( continuity_guard( root, branch, marked.get( "branch" ), None ) if marked else continuity_guard( root, branch, last.get( "branch" ), last[ "commit" ] ) if last and not baseline else None )
     if refused is not None:
         again   = baseline or ( "cron_has_baseline" in parts and parts[ "cron_has_baseline" ]() )       # the reinstall replaces every tagged line, so it must name the baseline line
-        command = reinstall_command( root, sys.executable, cap, cli_path, refused[ "newest" ], ceiling, again ) if refused[ "newest" ] is not None else None
+        command = reinstall_command( root, sys.executable, cap, cli_path, refused[ "newest" ], ceiling, again, repo=fleet_data_root( root ).name ) if refused[ "newest" ] is not None else None
         sent    = False
         hook    = "urgent" if refused[ "refusal" ] in CONTINUITY else "notifier"
         before  = ( history.read_lines( folder ) or [ { "failure": None } ] )[ -1 ][ "failure" ]
@@ -898,6 +901,7 @@ def run( root, now, trigger, cap, cli_path, parts, branch=BRANCH, parallel=proof
     try:
         cfg    = parts[ "verify" ]()
         budget_left = calls_left( folder, parts, cfg[ "model_id" ], now )
+        same_only   = chs.duplicate_check_same_language_only( settings_of( parts ), fleet_data_root( root ).name )
         window = baseline_window( root, branch ) if baseline else window_of( root, last, now, branch )
         doc    = { **base, "judge_model": cfg[ "model_id" ], "window": { "start": window[ "start" ], "end": window[ "end" ], "commits": len( window[ "commits" ] ) } }
         target = pathlib.Path( root ) / source_at.WORKTREES / f"{WORKTREE_PREFIX}{window[ 'end' ][ :9 ]}"
@@ -923,7 +927,7 @@ def run( root, now, trigger, cap, cli_path, parts, branch=BRANCH, parallel=proof
         out   = { "verdicts": [], "unjudged": [], "dropped": { "count": 0, "ids": [] } }
         if fresh[ "defs" ]:
             ledger = proof_cli.daily_ledger( parts[ "data_dir" ], cli_path, parts[ "backend" ], FOLDER )
-            wiring = { **proof_cli.base_wiring( folder / VECTORS_DIR, parts[ "structural" ]( tree, cfg ), parallel, parts[ "client" ] ), "backend": count, "ledger": ledger, "redact_tools": True }
+            wiring = { **proof_cli.base_wiring( folder / VECTORS_DIR, parts[ "structural" ]( tree, cfg ), parallel, parts[ "client" ] ), "backend": count, "ledger": ledger, "redact_tools": True, "same_language_only": same_only }
             out    = pipeline.judge_all( fresh[ "defs" ], [ *fresh[ "defs" ], *pool ], cfg, wiring, 0, max_calls=cap, skip_breaching=True )
     except Exception as exc:               # the pool build, the embeddings or the judge failed: leave a record and change nothing else
         doc.update( status="failed", stage=STAGE_JUDGING, error=f"{type( exc ).__name__}: {exc}", judge_calls=count.calls, usage=usage_since( used0, spend(), count.calls ), rate_limited=count.limited, elapsed_seconds=round( clock() - started, 3 ) )
@@ -1232,16 +1236,17 @@ def run_lock( data_dir ):
         finally: fcntl.flock( handle, fcntl.LOCK_UN )
 
 
-def resolve_ceiling( ceiling, cap, config=None ):
+def resolve_ceiling( ceiling, cap, config=None, repo=chs.DEFAULT_REPO ):
     """
     Give the run its judge-call ceiling when the command line named no limit.
 
     Requires:
         - config is None for the live ConfigurationManager, or an object with the same get method
+        - repo is the target repo's name
 
     Ensures:
         - returns ceiling unchanged when a ceiling or a cap was given, so a hand-run flag wins over the key
-        - otherwise returns the lupin repo's `duplicate check ceiling` key as a positive int
+        - otherwise returns that repo's `duplicate check ceiling` key as a positive int
 
     Raises:
         - CodeHealthSettingError naming the key when the key is blank, missing or not a positive whole number
@@ -1250,7 +1255,7 @@ def resolve_ceiling( ceiling, cap, config=None ):
     if config is None:
         from cosa.config.configuration_manager import ConfigurationManager
         config = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
-    return chs.duplicate_check_ceiling( config, chs.DEFAULT_REPO )
+    return chs.duplicate_check_ceiling( config, repo )
 
 
 def main( argv=None, parts=None, now=None, out=print, environ=None, err=None, crontab_cmd=None, config=None ):
@@ -1259,7 +1264,7 @@ def main( argv=None, parts=None, now=None, out=print, environ=None, err=None, cr
 
     Requires:
         - argv holds at most one of --cap ( a fixed number of judge calls ) and --ceiling ( the most judge calls an adaptive run may make )
-        - with neither, the ceiling is the lupin `duplicate check ceiling` INI key, and a blank or missing key refuses the run naming the key
+        - with neither, the ceiling is the `duplicate check ceiling` INI key of --root's repo, lupin's without --root, and a blank or missing key refuses the run naming the key
         - config is None for the live ConfigurationManager, or an object with the same get method
         - --adaptive ( with --ceiling ) runs the hourly slot: the day's new definitions, then the baseline with the rest of the chunk, then a note to Rick
         - --branch auto judges the newest local wip-* branch
@@ -1297,7 +1302,8 @@ def main( argv=None, parts=None, now=None, out=print, environ=None, err=None, cr
     if args.carry_progress and ( cron or args.adaptive or args.baseline or args.to_commit is None ): ap.error( "--carry-progress needs --to-commit and cannot be combined with a cron mode, --adaptive or --baseline" )
     if ( args.to_commit is not None or args.allow_tree_change ) and not args.carry_progress: ap.error( "--to-commit and --allow-tree-change belong to --carry-progress" )
     if not ( args.uninstall or args.status or args.carry_progress ):
-        try: args.ceiling = resolve_ceiling( args.ceiling, args.cap, config )
+        target = fleet_data_root( args.root ).name if args.root else chs.DEFAULT_REPO       # a worktree answers with its main repo's name
+        try: args.ceiling = resolve_ceiling( args.ceiling, args.cap, config, target )
         except chs.CodeHealthSettingError as error: ap.error( str( error ) )
     if args.adaptive and ( args.ceiling is None or args.baseline ) and not ( args.uninstall or args.status ): ap.error( "--adaptive needs --ceiling and cannot be combined with --baseline: the slot drains the baseline itself" )
     if cron: return install_mode( args, os.environ if environ is None else environ, now or datetime.datetime.now(), out, err or ( lambda line: print( line, file=sys.stderr ) ), crontab_cmd )
