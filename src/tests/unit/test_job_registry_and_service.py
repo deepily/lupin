@@ -52,7 +52,7 @@ class Deps:
         self.calls.append( ( "lock", str( path ) ) )
         return str( path ) in self.locks
 
-    def store_counts( self, key, now, days ):
+    def store_counts( self, key, now, days, project=None ):
         self.calls.append( ( "store", key, days ) )
         return self.store
 
@@ -605,3 +605,21 @@ def test_a_held_lock_is_seen_through_a_file_the_probe_cannot_open_for_writing( t
         lock.chmod( 0o444 )
         assert live.lock_held( lock ) is True
     assert live.lock_held( lock ) is False
+
+
+@pytest.mark.parametrize( "repo, project", [ ( None, "lupin" ), ( "scratch-app", "scratch-app" ) ] )
+def test_the_jobs_page_counts_a_jobs_marked_rows_under_the_job_rows_repo( tmp_path, repo, project ):
+    asked = []
+    class Deps:
+        """Ensures: records the project the store is asked for and answers nothing else."""
+        def store_counts( self, key, now, days, project ): asked.append( project )
+        def boot_time( self ): return NOW
+        def lock_held( self, path ): return False
+    entry = { "job": "x", "title": "X", "fix_debt": True, "fix_debt_key": "prefix:epic:x-", "summary_path": str( tmp_path / "s.json" ), **( { "repo": repo, "repo_root": str( tmp_path ) } if repo else {} ) }
+    ( tmp_path / "s.json" ).write_text( "{}" )
+    seen = {}
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr( svc.js, "read_summary", lambda path: { "last_attempt": None } )
+        patch.setattr( svc.jh, "assess", lambda *a, **k: seen )
+        svc.assess_target( entry, None, { "window_days": 7 }, { "root": tmp_path, "data": tmp_path, "now": NOW, "deps": Deps() } )
+    assert asked == [ project ]

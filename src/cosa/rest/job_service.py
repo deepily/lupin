@@ -25,7 +25,6 @@ from lupin_mcp.reuse_needset.stage_c_score import lowest
 
 SCHEMA          = "jobs-summary/1"
 MARK_PREFIX     = "prefix:"
-MARK_PROJECT    = "lupin"
 RUN_NOW_LOG     = "io/jobs/run-now.log"
 NOT_RUNNABLE    = "not_runnable"
 LOCK_HELD       = "lock_held"
@@ -168,7 +167,7 @@ class LiveDeps:
             if stamp is not None and now.timestamp() - stamp <= limit: return True
         return False
 
-    def store_counts( self, key, now, days ):
+    def store_counts( self, key, now, days, project=chs.DEFAULT_REPO ):
         """
         Count the rows that carry a job's own mark.
 
@@ -176,7 +175,7 @@ class LiveDeps:
             - key is "prefix:<text>": every row the job files has a correlation_key starting with <text> (the key is per finding or per run, so only its start names the job)
 
         Ensures:
-            - reads only rows in project lupin whose correlation_key starts with <text>
+            - reads only rows in the given project, the job row's repo, whose correlation_key starts with <text>
             - returns the store_counts_from_rows dict, terminal rows included
             - returns None when the store cannot be reached: the page then says "open rows: not reported", never zero
         """
@@ -184,7 +183,7 @@ class LiveDeps:
             from cosa.rest.db.database import get_db
             from cosa.rest.db.repositories.task_repository import TaskRepository
             with get_db() as session:
-                rows = TaskRepository( session ).query_tasks( project=MARK_PROJECT, correlation_key_prefix=key.split( MARK_PREFIX, 1 )[ 1 ], include_terminal=True, limit=500 )
+                rows = TaskRepository( session ).query_tasks( project=project, correlation_key_prefix=key.split( MARK_PREFIX, 1 )[ 1 ], include_terminal=True, limit=500 )
                 return store_counts_from_rows( rows, now, days )
         except Exception:                                              # the store is an outside service; any failure is "not reported"
             return None
@@ -268,7 +267,7 @@ def assess_read( merged, target, summary, defaults, ctx ):
     lock = None
     if merged.get( "lock_path" ) and summary is not None and deps.lock_held( jr.resolve_path( merged[ "lock_path" ], root, data, checkout ) ):
         lock = ( now - jh.parse_time( summary[ "last_attempt" ][ "started_at" ] ) ).total_seconds()
-    store = deps.store_counts( merged[ "fix_debt_key" ], now, defaults[ "window_days" ] ) if merged.get( "fix_debt" ) and merged.get( "fix_debt_key" ) and summary is not None else None
+    store = deps.store_counts( merged[ "fix_debt_key" ], now, defaults[ "window_days" ], project=chs.repo_of( merged ) ) if merged.get( "fix_debt" ) and merged.get( "fix_debt_key" ) and summary is not None else None
     return jh.assess( merged, summary, now, deps.boot_time(), defaults, store=store, lock_age=lock,
                       unit_state=deps.unit_state( live[ "unit" ], live.get( "health_url" ) ) if live else None, target=target[ "target" ] if target else None )
 

@@ -49,7 +49,7 @@ class Deps:
 
     def lock_held( self, path ): return False
 
-    def store_counts( self, key, now, days ): return None
+    def store_counts( self, key, now, days, project=None ): return None
 
 
 class Store:
