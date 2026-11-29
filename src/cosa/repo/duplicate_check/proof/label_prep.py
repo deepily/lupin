@@ -573,10 +573,11 @@ def tree_definitions( root ):
 
     Ensures:
         - server_defs are those of every Python file of the spec; client_defs those of the tracked client script files except the monolith
+        - CLIENT_DIR is Lupin's own folder, so a tree that is not a Lupin checkout has no client_defs from it
         - returns { server_defs, client_defs }, each extract_tree's definitions with origin "server"
     """
     py_files = [ f for f in sp.all_files( sp.spec_for( root ) ) if str( f ).endswith( ".py" ) ]
-    tracked  = subprocess.run( [ "git", "ls-files", "--", CLIENT_DIR ], cwd=root, capture_output=True, text=True, check=True ).stdout.split()
+    tracked  = subprocess.run( [ "git", "ls-files", "--", CLIENT_DIR ], cwd=root, capture_output=True, text=True, check=True ).stdout.split() if sp.is_lupin_tree( root ) else []
     js_files = [ pathlib.Path( root ) / f for f in tracked if f.endswith( extract.SCRIPT_SUFFIXES ) and not f.endswith( ( ".d.ts", ".min.js" ) ) and f != MONOLITH_FILE ]
     return { "server_defs": extract.extract_tree( root, py_files, "server" )[ "definitions" ], "client_defs": extract.extract_tree( root, js_files, "server" )[ "definitions" ] }
 
