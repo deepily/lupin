@@ -670,3 +670,11 @@ def test_a_rollback_that_raises_leaves_no_rollback_label_behind( repo ):
     with pytest.raises( RuntimeError, match="git broke" ):
         dtp.promote( str( repo ), vm, repo.new, repo.old )
     assert ( vm.sha, vm.phase ) == ( repo.new, "" )
+
+
+def test_the_jev_key_line_is_hidden_even_when_this_host_does_not_hold_the_key( repo, monkeypatch ):
+    monkeypatch.delenv( "JEV_API_TOASTER", raising=False )
+    vm = vm_of( Runner( deploy=( 1, "export JEV_API_TOASTER='from-the-vm'" ) ), root=repo )
+    vm.deploy( "b" )
+    [ ( _, text ) ] = _failures( repo )
+    assert "from-the-vm" not in text and "export JEV_API_TOASTER=" in text

@@ -67,7 +67,7 @@ _ASSIGNED_SECRET = re.compile(
 # character only, and the value is matched only after a credential name, so a long unbroken run is read once.
 _NAME_SEPARATOR = re.compile( r"""(?<![\w-])(?P<name>[\w-]+)['"]?[ \t]*[:=][ \t]*""" )
 _OUTPUT_VALUE   = re.compile(
-    r"""(?P<scheme>(?:bearer|basic|token|apikey)[ \t]+)?(?:(?P<quote>['"])(?P<inner>(?:\\.|(?!(?P=quote))[^\\\n])*)(?P=quote)|(?P<bare>['"]?[^\s'"]+))""",
+    r"""(?P<scheme>(?:bearer|basic|token|apikey)[ \t]+)?(?:[bruf]{0,2}(?P<quote>['"])(?P<inner>(?:\\.|(?!(?P=quote))[^\\\n])*)(?P=quote)|(?P<bare>['"]?[^\s'"]+))""",
     re.I,
 )
 
@@ -146,7 +146,7 @@ def redact_output( text, values, names=() ):
     Ensures:
         - every value in `values` is replaced by REDACTED
         - after a credential-looking name, or one of `names`, and `=` or `:`, the value is replaced: quoted, unquoted or a header's,
-          with a Bearer, Basic, Token or ApiKey word kept
+          with a Bearer, Basic, Token or ApiKey word and a b, r, u or f string prefix kept
         - the password of a URL's user part is replaced up to the last at-sign before white space, so one that holds a slash or an at-sign goes whole
         - a secret with no such name around it and not in `values` is left as it is
         - runs in time proportional to the length of text, apart from the pass over `values`

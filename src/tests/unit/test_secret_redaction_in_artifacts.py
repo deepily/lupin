@@ -526,6 +526,17 @@ def test_redact_output_leaves_a_line_with_no_secret_as_it_is( text ):
     assert redact_output( text, [] ) == text
 
 
+@pytest.mark.parametrize( "head, quote", [
+    ( "password=b", "'" ),
+    ( "password=u", "'" ),
+    ( "password=Rb", '"' ),
+    ( "{'password': b", "'" ),
+    ( "SECRET_KEY = f", '"' ),
+] )
+def test_redact_output_hides_a_prefixed_string_literal_and_keeps_the_prefix( head, quote ):
+    assert redact_output( f"{head}{quote}Zz9-made-up{quote}", [] ) == f"{head}{quote}{REDACTED}{quote}"
+
+
 def test_redact_output_replaces_a_known_value_wherever_it_is():
     assert redact_output( "x hunter2 y", [ "hunter2" ] ) == "x ***REDACTED*** y"
 
