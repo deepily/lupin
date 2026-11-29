@@ -435,7 +435,8 @@ PERSONA_ENV_FLAGS+=(
 # COSA_VOICE_PERSONA_CHAIN carries a manager's spawn persona_preference;
 # it must cross the tmux boundary here or the spawner's injection is lost
 # (the original transport bug, one layer down — 2026-06-11).
-for _v in COSA_VOICE_SPAWNED_BY COSA_VOICE_HEADLESS COSA_VOICE_ROLE COSA_VOICE_PERSONA_CHAIN; do
+for _v in COSA_VOICE_SPAWNED_BY COSA_VOICE_SPAWNED_BY_PERSONA COSA_VOICE_HEADLESS COSA_VOICE_ROLE \
+          COSA_VOICE_PERSONA_CHAIN COSA_VOICE_WORKER_VOICE_MODE; do
     if [[ -n "${!_v:-}" ]]; then
         PERSONA_ENV_FLAGS+=( -e "$_v=${!_v}" )
     fi

@@ -359,10 +359,10 @@ class TestSpawnSessions:
         res = spawn_sessions( 1, "t", "Mgr-XYZ", script_path="x",
                               runner=runner, session_dir=tmp_path )
         assert res[ "collection_topic" ] == "dm-mgr-xyz"
-        # no manager_persona resolved → NO snapshot env (resolver falls back to
+        # no manager_persona resolved → BLANK snapshot env (resolver falls back to
         # re-derivation, the legacy behavior — the omitted-snapshot branch).
         _argv, env = runner.calls[ 0 ]
-        assert "COSA_VOICE_SPAWNED_BY_PERSONA" not in env
+        assert env[ "COSA_VOICE_SPAWNED_BY_PERSONA" ] == ""
 
     def test_persona_path_canonicalizes_accent_FLIP( self, tmp_path ):
         """Phase 3 FLIP: a PERSONA-derived topic/session name now routes through

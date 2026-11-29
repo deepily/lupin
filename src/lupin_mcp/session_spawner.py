@@ -1158,11 +1158,11 @@ def spawn_sessions(
         # IS NOW (spawn time) so the child can stamp it onto its bridge. The
         # arbiter then resolves a finished/dead worker's manager from this frozen
         # SNAPSHOT, never re-deriving the manager session's CURRENT persona (which
-        # drifts as personas recycle). Only set when known (managers may spawn
-        # without a resolved persona — then the child has no snapshot and the
-        # resolver falls back to re-derivation, the legacy behavior).
-        if manager_persona:
-            env[ "COSA_VOICE_SPAWNED_BY_PERSONA" ] = manager_persona
+        # drifts as personas recycle). A manager may spawn without a resolved
+        # persona: the value is then blank, which the launcher does not forward and
+        # the child's hook ignores. Blank rather than absent, because this env is laid
+        # over the manager's own, which holds its parent's persona when it was spawned.
+        env[ "COSA_VOICE_SPAWNED_BY_PERSONA" ] = manager_persona or ""
         # Transport the persona chain to the child — THE missing link that
         # made spawn_sessions(persona_preference=...) a silent no-op for a
         # month (Rio→Krishna repros, root-caused 2026-06-11). The child's
