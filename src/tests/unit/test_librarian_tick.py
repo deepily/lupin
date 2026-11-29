@@ -914,6 +914,9 @@ def second_repo( cron, tmp_path, monkeypatch, pipeline ):
     monkeypatch.setenv( "DEEPILY_DATA_DIR", str( tmp_path / "data" ) )
     monkeypatch.setattr( lt.chs, "repo_context", lambda given: context( "scratch-app", triage_owner="Sam", accountable_manager="Sam", settings={ "wiki_dir": "docs/wiki" } ) )
     monkeypatch.setattr( lt.jr, "load_registry", lambda given: { "jobs": [ SCRATCH_ROW ] } )
+    from cosa.repo.symindex.candidates import storage_paths
+    wiki_key = lt.chs.repo_key( "scratch-app", lt.chs.WIKI_DIR_KIND )
+    monkeypatch.setattr( storage_paths, "build_config", lambda: types.SimpleNamespace( get=lambda key, default=None, **k: "docs/wiki" if key == wiki_key else default ) )
     monkeypatch.setattr( lt, "queue", lambda wiki, gen: seen.update( wiki=str( wiki ) ) or [ finding_of( "old.pkg" ), finding_of( "new.pkg" ) ] )
     def must_not_run( *a, **k ): raise AssertionError( "another repo's run does not do this" )
     monkeypatch.setattr( vector_status, "check", must_not_run )
@@ -924,8 +927,8 @@ def second_repo( cron, tmp_path, monkeypatch, pipeline ):
     store.query_all = must_not_run
     monkeypatch.setattr( lt, "_live_store", lambda: store )
     out, err = io.StringIO(), io.StringIO()
-    def tick( environ=NAMED, argv=( "--force", ) ):
-        return lt.main( [ *argv, "--root", str( root ) ], environ={ **cron[ "env" ], **environ }, now=NOON, out=out, err=err, crontab_cmd=cron[ "cmd" ],
+    def tick( environ=None, argv=( "--force", ) ):
+        return lt.main( [ *argv, "--root", str( root ) ], environ={ **cron[ "env" ], **( NAMED if environ is None else environ ) }, now=NOON, out=out, err=err, crontab_cmd=cron[ "cmd" ],
                         export_fn=must_not_run, enabled_fn=lambda: True, mobile_corpus_fn=must_not_run )
     return types.SimpleNamespace( root=root, store=store, tick=tick, out=out, err=err, seen=seen, folder=tmp_path / "data" / "scratch-app" / "reuse-review" / "librarian" )
 

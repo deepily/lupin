@@ -63,7 +63,7 @@ READER_OF = {
     chs.TEST_DIRS_KIND       : ( '[ "index_test_dirs" ]', ),
     chs.EXCLUDE_KIND         : ( '[ "index_exclude" ]', ),
     chs.WIKI_DIR_KIND        : ( "chs.wiki_dir(", ),
-    chs.TITLE_KIND           : ( "repo_context(", '[ "title_prefix" ]' ),
+    chs.TITLE_KIND           : ( "def triage_payload(", '[ "title_prefix" ]' ),
     chs.CEILING_KIND         : ( "chs.duplicate_check_ceiling(", ),
     chs.JEV_LIMIT_KIND       : ( "chs.jev_token_limit(", ),
     chs.OWNER_KIND           : ( "repo_context(", '[ "triage_owner" ]' ),
@@ -73,7 +73,7 @@ READER_OF = {
     chs.SAME_LANGUAGE_KIND   : ( "chs.duplicate_check_same_language_only(", ),
 }
 # Settings whose production reader lands with another step of the plan. A kind leaves this set when its reader merges.
-PENDING = { chs.TITLE_KIND, chs.OWNER_KIND, chs.MANAGER_KIND, chs.CHECK_LANGUAGES_KIND }
+PENDING = { chs.CHECK_LANGUAGES_KIND }
 
 
 def kinds_with_a_reader( sources ):

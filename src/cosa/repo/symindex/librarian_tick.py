@@ -765,7 +765,7 @@ def main( argv=None, environ=None, now=None, out=sys.stdout, err=sys.stderr, cro
         print( f"wiki-librarian-tick: {error}", file=err )
         jsa.record_librarian( folder, { "ran": False, "reason": str( error ) }, 1, now, environ )
         return 1
-    wiki_dir = os.path.join( root, context[ "settings" ][ "wiki_dir" ] or WIKI_SUBPATH )
+    wiki_dir = str( paths.wiki_root( root ) )
     check, mobile, export = None, None, None
     if context[ "name" ] == chs.DEFAULT_REPO:
         from cosa.repo.symindex import vector_status

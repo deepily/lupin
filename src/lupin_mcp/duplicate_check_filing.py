@@ -125,13 +125,14 @@ def triage_payload( findings, owner, day, context, prefix=KEY_PREFIX ):
               + ( f"; and {len( f[ 'others' ] ) - OTHERS_LIMIT} more" if len( f[ "others" ] ) > OTHERS_LIMIT else "" ) for f in findings[ :LIST_LIMIT ] ]
     if count > LIST_LIMIT: lines.append( f"- and {count - LIST_LIMIT} more in {findings[ 0 ].get( 'run_file', 'the result file' )}" )
     key   = run_key( keys, prefix )
+    lead  = context[ "title_prefix" ]
     judge = "".join( f"judge: {m}\n" for m in sorted( { f[ "judge_model" ] for f in findings if "judge_model" in f } ) )
     body  = ( f"Why this row exists: the daily duplicate check found {count} new function(s) that repeat code the tree already has.\n"
               f"What to do: for each function below, rule duplicate (reuse the existing one), extend (change the existing one) or distinct (keep both). "
               f"Write one DUPCHECK-VERDICT line per function with lupin_mcp.duplicate_check_verdicts; it amends this row.\n"
               f"Window: {findings[ 0 ][ 'window' ][ 'start' ]}..{findings[ 0 ][ 'window' ][ 'end' ]}. Owner: {owner[ 'owner' ]} ({owner[ 'note' ]}).\n"
               f"Correlation: one row per batch of findings, key {key}; a function already on an earlier row is not listed again.\n{judge}\n" + "\n".join( lines ) )
-    return { "item_class": ITEM_CLASS, "title": f"{context[ 'title_prefix' ]} Duplicate check {day.day} {day.strftime( '%b' )}: decide whether {count} new function(s) should reuse existing ones",
+    return { "item_class": ITEM_CLASS, "title": f"{lead} Duplicate check {day.day} {day.strftime( '%b' )}: decide whether {count} new function(s) should reuse existing ones",
              "project": context[ "task_project" ], "created_by": filer_created_by( owner[ "owner" ], CREATED_BY ), "body": body, "owner_persona": owner[ "owner" ], "accountable_manager": canonical_persona_key( context[ "accountable_manager" ] ),
              "priority": PRIORITY, "correlation_key": key, "finding_keys": keys }
 
