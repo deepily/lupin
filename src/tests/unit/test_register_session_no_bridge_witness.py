@@ -153,6 +153,8 @@ def _run_main_with_payload( monkeypatch, payload ):
 
     monkeypatch.setattr( module, "read_hook_input", lambda: payload )
     monkeypatch.setattr( module, "emit_json", lambda *a, **k: None )
+    # The closing banner sends a HEAD request to the dev server, which a unit test must not dial.
+    monkeypatch.setattr( module, "_check_cosa_voice_status", lambda: "" )
 
     swallowed_exceptions.clear()
     buffer = io.StringIO()
