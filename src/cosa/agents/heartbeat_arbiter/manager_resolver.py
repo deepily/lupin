@@ -106,6 +106,32 @@ def find_manager_session_id( tmux_session: str, session_dir: Path = SESSION_DIR 
     return None
 
 
+def find_spawned_ts( tmux_session: str, session_dir: Path = SESSION_DIR ) -> Optional[ float ]:
+    """
+    Read when the seat in `tmux_session` was spawned, from the spawn manifests.
+
+    Requires:
+        - tmux_session is the seat's tmux session name (the manifest's session_name)
+
+    Ensures:
+        - returns the record's spawned_ts (epoch seconds) iff exactly one record across all manifests holds that session_name
+        - returns None on no record, more than one, a record without a numeric spawned_ts, an empty name or OSError
+        - never raises
+    """
+    if not tmux_session:
+        return None
+    try:
+        manifests = sorted( session_dir.glob( f"{_MANIFEST_PREFIX}*{_MANIFEST_SUFFIX}" ) )
+    except OSError:
+        return None
+    records = [ r for path in manifests for r in _read_manifest( path )
+                if isinstance( r, dict ) and r.get( "session_name" ) == tmux_session ]
+    if len( records ) != 1:
+        return None
+    spawned = records[ 0 ].get( "spawned_ts" )
+    return spawned if isinstance( spawned, ( int, float ) ) else None
+
+
 def _id_matches( a, b ):
     """Prefix-tolerant session-id match (short 8-char event ids vs full uuids)."""
     if not a or not b:

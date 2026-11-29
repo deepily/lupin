@@ -1666,6 +1666,31 @@ class PodcastProxySpentCard( Base ):
     job_id     = Column( String( 64 ), nullable=True )
 
 
+class SeatReport( Base ):
+    """
+    The latest report one seat published about itself, for the fleet map.
+
+    Requires:
+        - stable_session_id is the seat's id that survives a clear, which is the id the fleet state lists
+
+    Ensures:
+        - one row per seat: the primary key is stable_session_id, so a publish replaces the last one
+        - session_id is the id at publish time and is for display only
+        - report is the validated answer form; as_of is the server's time of the publish
+        - identity_verified is True only when the fleet state confirmed the persona at publish time
+    """
+
+    __tablename__ = "seat_reports"
+
+    stable_session_id = Column( String( 64 ), primary_key=True )
+    session_id        = Column( String( 64 ), nullable=False, index=True )
+    persona           = Column( String( 64 ), nullable=False )
+    project           = Column( String( 64 ), nullable=False )
+    report            = Column( JSON().with_variant( JSONB(), "postgresql" ), nullable=False )
+    identity_verified = Column( Boolean, nullable=False, default=False )
+    as_of             = Column( DateTime( timezone=True ), nullable=False, server_default=func.now() )
+
+
 class TaskItem( Base ):
     """
     Task-store item: one row per obligation in the unified task store.
