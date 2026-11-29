@@ -1441,3 +1441,12 @@ def test_the_result_file_carries_the_job_rows_key_prefix_and_not_lupins( repo, t
     saved = json.loads( results( tmp_path )[ 0 ].read_text() )
     assert saved[ "findings" ] == doc[ "findings" ] and len( saved[ "findings" ] ) == 1
     assert saved[ "findings" ][ 0 ][ "correlation_key" ].startswith( "epic:dupcheck-app-" )
+
+
+def test_the_job_summary_a_run_writes_carries_the_job_rows_mark_and_not_lupins( repo, tmp_path, monkeypatch ):
+    monkeypatch.setattr( dd.model_transport, "configure", lambda path: None )
+    history( repo )
+    parts = parts_of( tmp_path, key_prefix="epic:dupcheck-app-" )
+    assert dd.main( [ "--cap", "10", "--root", str( repo ), "--claude-cli-path", "/bin/claude" ], parts=parts, now=NOW, out=lambda text: None ) == 0
+    summary = json.loads( ( tmp_path / "io" / "duplicate-check-daily" / "job-summary.json" ).read_text() )
+    assert summary[ "fix_debt" ][ "own_mark" ] == "prefix:epic:dupcheck-app-"
