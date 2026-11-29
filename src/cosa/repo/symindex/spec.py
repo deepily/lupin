@@ -4,10 +4,12 @@ Index specification: which directories of a repository are indexed, and which ar
 The skip rules match directory names in the path relative to the index root.
 A fixture repository under a `tests/` directory is therefore still indexed when it is the root.
 """
+import contextlib
 import hashlib
 import os
 import pathlib
 import subprocess
+import sys
 
 from cosa.repo import code_health_settings as chs
 
@@ -172,6 +174,28 @@ def override_spec( detected, settings, name ):
     spec   = IndexSpec( detected.root, detected.name, roots[ "py" ], roots[ "ts" ], roots[ "dart" ], detected.module_base, skip, scopes=detected.scopes )
     check_module_base( spec, name )
     return spec
+
+
+def repo_keys( root, config=None ):
+    """
+    Give the configuration and repo name that spec_for and tests_spec take for a checkout.
+
+    Requires:
+        - root is a repository checkout or one of its worktrees
+        - config has a ConfigurationManager `get` method, or is None to build the process's own
+
+    Ensures:
+        - returns ( config, name ), where name is the checkout's fleet data folder name, so a worktree reads its main repo's keys
+        - building the process's own manager writes its banner to stderr, never stdout, which the callers print results on
+
+    Raises:
+        - CandidateError DEPENDENCY_MISSING when no manager can be built, so a repo with keys is never silently detected
+    """
+    from lupin_cli.claude_code.hooks.lib.heartbeat_hold import fleet_data_root
+    if config is None:
+        from cosa.repo.symindex.candidates import storage_paths
+        with contextlib.redirect_stdout( sys.stderr ): config = storage_paths.build_config()
+    return config, fleet_data_root( pathlib.Path( root ).resolve() ).name
 
 
 def spec_for( root, config=None, name=None ):

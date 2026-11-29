@@ -18,10 +18,10 @@ def keys( text ):
     return sorted( f"external repo {m.group( 1 )} {m.group( 2 )}" for m in KEY_LINE.finditer( text ) ) + [ chs.DATA_SUBDIR_KEY ] * len( GLOBAL.findall( text ) )
 
 
-def test_the_ini_holds_eleven_per_repo_keys_for_lupin_and_one_global_key():
+def test_the_ini_holds_thirteen_per_repo_keys_for_lupin_and_one_global_key():
     """The literal count comes from the INI text, not from the table."""
     found = keys( read( "/src/conf/lupin-app.ini" ) )
-    assert len( found ) == 12
+    assert len( found ) == 14
     assert sorted( found[ :-1 ] ) == sorted( chs.repo_key( "lupin", k ) for k in chs.PER_REPO_KINDS )
     assert found[ -1 ] == chs.DATA_SUBDIR_KEY
 
@@ -53,4 +53,41 @@ def test_every_code_health_key_read_in_code_is_in_the_table():
         if re.search( r"^DATA_SUBDIR_KEY\s*=", text, re.MULTILINE ): readers.append( rel )
     assert seen and seen <= known, f"unlisted kind: {seen - known}"
     assert readers == [ "src/cosa/repo/code_health_settings.py" ]
-    assert len( re.findall( r'^[A-Z_]+_KIND\s*= "', read( "/" + readers[ 0 ] ), re.MULTILINE ) ) == 11
+    assert len( re.findall( r'^[A-Z_]+_KIND\s*= "', read( "/" + readers[ 0 ] ), re.MULTILINE ) ) == 13
+
+
+# kind -> the texts one production module holds when it acts on the setting. Matched outside code_health_settings.py.
+READER_OF = {
+    chs.LANGUAGES_KIND       : ( '[ "index_languages" ]', ),
+    chs.SOURCE_DIRS_KIND     : ( '[ "index_source_dirs" ]', ),
+    chs.TEST_DIRS_KIND       : ( '[ "index_test_dirs" ]', ),
+    chs.EXCLUDE_KIND         : ( '[ "index_exclude" ]', ),
+    chs.WIKI_DIR_KIND        : ( "chs.wiki_dir(", ),
+    chs.TITLE_KIND           : ( "repo_context(", '[ "title_prefix" ]' ),
+    chs.CEILING_KIND         : ( "chs.duplicate_check_ceiling(", ),
+    chs.JEV_LIMIT_KIND       : ( "chs.jev_token_limit(", ),
+    chs.OWNER_KIND           : ( "repo_context(", '[ "triage_owner" ]' ),
+    chs.MANAGER_KIND         : ( "repo_context(", '[ "accountable_manager" ]' ),
+    chs.DAILY_CAP_KIND       : ( "chs.duplicate_check_daily_cap(", ),
+    chs.CHECK_LANGUAGES_KIND : ( "chs.duplicate_check_languages(", ),
+    chs.SAME_LANGUAGE_KIND   : ( "chs.duplicate_check_same_language_only(", ),
+}
+# Settings whose production reader lands with another step of the plan. A kind leaves this set when its reader merges.
+PENDING = { chs.TITLE_KIND, chs.OWNER_KIND, chs.MANAGER_KIND, chs.DAILY_CAP_KIND, chs.CHECK_LANGUAGES_KIND, chs.SAME_LANGUAGE_KIND }
+
+
+def kinds_with_a_reader( sources ):
+    """Ensures: returns the kinds with all reader texts in one other source."""
+    return { kind for kind, tokens in READER_OF.items() if any( all( token in text for token in tokens ) for rel, text in sources.items() if rel != "src/cosa/repo/code_health_settings.py" ) }
+
+
+def test_every_per_repo_kind_has_a_production_reader():
+    """A pending kind that gains its reader turns this red, so the set cannot go stale."""
+    sources = { rel: read( "/" + rel ) for rel in tracked_code() }
+    assert set( READER_OF ) == set( chs.PER_REPO_KINDS )
+    assert kinds_with_a_reader( sources ) == set( chs.PER_REPO_KINDS ) - PENDING
+
+
+def test_the_reader_census_ignores_the_settings_module_and_finds_a_planted_reader():
+    assert kinds_with_a_reader( { "src/cosa/repo/code_health_settings.py": "chs.jev_token_limit(" } ) == set()
+    assert kinds_with_a_reader( { "src/x.py": "n = chs.jev_token_limit( config, name )" } ) == { chs.JEV_LIMIT_KIND }

@@ -22,7 +22,7 @@ from cosa.repo.symindex.extractor_contract import validate_record
 from cosa.repo.symindex.js_index import extract_js, find_node, find_typescript, typescript_version
 from cosa.repo.symindex.paths import default_out_dir
 from cosa.repo.symindex.py_index import extract_python
-from cosa.repo.symindex.spec import SCRIPT_SUFFIXES, is_lupin_tree, is_test_path, iter_files, manifest, spec_for
+from cosa.repo.symindex.spec import SCRIPT_SUFFIXES, is_lupin_tree, is_test_path, iter_files, manifest, repo_keys, spec_for
 
 KEEP_GENERATIONS = 3
 SEARCH_SCOPES    = ( "public", "private" )          # the scopes a search may ask about; `test` only on request, `nested` never
@@ -276,7 +276,7 @@ def build( root=None, out_dir=None, spec=None ):
 
     Requires:
         - root is a repository root (default: the git toplevel of the current directory)
-        - spec is None for the repository's own index spec, or an IndexSpec such as spec.tests_spec( root ) with its own out_dir
+        - spec is None for the repository's own index spec, with its configured index keys, or an IndexSpec such as spec.tests_spec( root ) with its own out_dir
     Ensures:
         - out_dir/current points at a complete generation for the tree as it is now
         - a generation that already exists for the same manifest, pin algorithm and missing-tool list is kept
@@ -286,7 +286,9 @@ def build( root=None, out_dir=None, spec=None ):
         - returns { "gen_dir": Path, "header": dict }
     """
     from cosa.repo.symindex.spec import git_toplevel
-    if spec is None: spec = spec_for( git_toplevel() if root is None else root )
+    if spec is None:
+        top  = git_toplevel() if root is None else root
+        spec = spec_for( top, *repo_keys( top ) )
     out  = pathlib.Path( out_dir ) if out_dir is not None else default_out_dir( spec.root )
     out.mkdir( parents=True, exist_ok=True )
     with open( out / ".build.lock", "w" ) as lock:
@@ -416,7 +418,9 @@ def ensure( root=None, out_dir=None, spec=None ):
         - returns the live generation Path, building it first when the index is missing or stale
     """
     from cosa.repo.symindex.spec import git_toplevel
-    if spec is None: spec = spec_for( git_toplevel() if root is None else root )
+    if spec is None:
+        top  = git_toplevel() if root is None else root
+        spec = spec_for( top, *repo_keys( top ) )
     out  = pathlib.Path( out_dir ) if out_dir is not None else default_out_dir( spec.root )
     if not is_fresh( spec, out ): return build( spec.root, out, spec )[ "gen_dir" ]
     return current_generation( out )

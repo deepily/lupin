@@ -295,3 +295,24 @@ def test_a_repos_daily_cap_is_read_and_blank_or_absent_means_no_cap( config ):
 def test_a_bad_daily_cap_is_refused_naming_the_key( config, value ):
     config.set_config( CAP, value )
     with pytest.raises( chs.CodeHealthSettingError, match = CAP ): chs.duplicate_check_daily_cap( config, "t" )
+
+
+def test_the_check_languages_default_to_python_and_script_and_follow_the_key( config ):
+    assert chs.duplicate_check_languages( config, "none-such" ) == [ "py", "ts" ]
+    assert chs.duplicate_check_languages( config, "lupin" ) == [ "py", "ts" ]
+    put( config, chs.CHECK_LANGUAGES_KIND, " py , dart " )
+    assert chs.duplicate_check_languages( config, "t" ) == [ "py", "dart" ]
+    put( config, chs.CHECK_LANGUAGES_KIND, "py,script" )
+    with pytest.raises( chs.CodeHealthSettingError, match = "external repo t duplicate check languages" ): chs.duplicate_check_languages( config, "t" )
+
+
+@pytest.mark.parametrize( "value, answer", [ ( "", False ), ( "false", False ), ( "FALSE", False ), ( "true", True ), ( " True ", True ) ] )
+def test_same_language_only_reads_true_and_false_and_blank_is_false( config, value, answer ):
+    assert chs.duplicate_check_same_language_only( config, "none-such" ) is False
+    put( config, chs.SAME_LANGUAGE_KIND, value )
+    assert chs.duplicate_check_same_language_only( config, "t" ) is answer
+
+
+def test_another_word_for_same_language_only_is_refused_naming_the_key( config ):
+    put( config, chs.SAME_LANGUAGE_KIND, "yes" )
+    with pytest.raises( chs.CodeHealthSettingError, match = "external repo t duplicate check same language only" ): chs.duplicate_check_same_language_only( config, "t" )

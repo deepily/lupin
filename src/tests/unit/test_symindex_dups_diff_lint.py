@@ -332,7 +332,7 @@ def test_cli_lint_defaults_to_the_repo_wiki_and_a_clean_wiki_exits_0( tmp_path, 
 
 def test_cli_uses_the_cwd_git_toplevel_by_default( tmp_path, monkeypatch, capsys ):
     monkeypatch.chdir( pathlib.Path( __file__ ).resolve().parent ); monkeypatch.setenv( "LUPIN_ROOT", str( REPO_ROOT ) )
-    monkeypatch.setattr( cli, "spec_for", lambda root: ( _ for _ in () ).throw( StopIteration( str( root ) ) ) )
+    monkeypatch.setattr( cli, "spec_for", lambda root, *keys: ( _ for _ in () ).throw( StopIteration( str( root ) ) ) )
     with pytest.raises( StopIteration ) as e: cli.main( [ "fresh" ] )
     assert pathlib.Path( str( e.value ) ) == REPO_ROOT
 

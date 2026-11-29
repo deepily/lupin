@@ -6,9 +6,28 @@ so Lupin's spec must be the detected one whether or not the configuration is rea
 
 Venue: :7999-eligible. Every file is written under the test's temporary folder.
 """
+import json
+import os
+import subprocess
+import sys
+import types
+
+import pytest
+
 import cosa.utils.util as cu
 from cosa.config.configuration_manager import ConfigurationManager
+from cosa.repo import code_health_settings as chs
+from cosa.repo.duplicate_check import candidates, pipeline
+from cosa.repo.symindex import __main__ as symindex_main
+from cosa.repo.symindex import build
+from cosa.repo.symindex import paths
 from cosa.repo.symindex import spec as sp
+from cosa.repo.symindex.candidates.errors import CandidateError
+from lupin_mcp import reuse_merge_gate, reuse_outcome, reuse_search, reuse_tools
+from lupin_mcp.reuse_needset import smoke
+from tests.unit import second_repo_helpers as sr
+from tests.unit.symindex_helpers import make_lupin_repo, make_repo
+from tests.unit.test_duplicate_check_daily import commit, git
 
 
 def real_config():
@@ -22,3 +41,176 @@ def test_lupins_spec_built_with_its_configuration_equals_the_spec_built_without_
     assert bare.py_roots and bare.js_roots and not bare.dart_roots
     assert vars( sp.spec_for( root, real_config(), "lupin" ) ) == vars( bare )
     assert vars( sp.tests_spec( root, real_config(), "lupin" ) ) == vars( sp.tests_spec( root ) )
+
+
+@pytest.fixture
+def settings( monkeypatch ):
+    """
+    Put values a test sets over the real INI, for every manager built afterwards.
+
+    Ensures:
+        - returns a function taking a repo name and { kind: value } that registers those keys
+    """
+    over    = {}
+    layered = sr.LayeredSettings( over, real_config() )
+    monkeypatch.setattr( "cosa.config.configuration_manager.ConfigurationManager", lambda *a, **k: layered )
+    def put( name, values ): over.update( { chs.repo_key( name, kind ): value for kind, value in values.items() } )
+    return put
+
+
+def records_of( gen ):
+    """Ensures: returns the files the index generation holds records for."""
+    return { r[ "file" ] for r in build.read_symbols( gen, all_symbols=True ) }
+
+
+def web_free( settings, name="repo" ):
+    """Ensures: sets the exclude key of a repo so its `web` folder is skipped."""
+    settings( name, { chs.EXCLUDE_KIND: "web,tests,node_modules" } )
+
+
+def test_the_repo_name_of_a_worktree_is_its_main_checkouts( tmp_path ):
+    root = make_repo( tmp_path, "main-repo" )
+    git( root, "init", "-q", "-b", "main" )
+    commit( root, { "a.txt": "x" }, "base", 48 )
+    subprocess.run( [ "git", "-C", str( root ), "worktree", "add", "-q", "--detach", str( tmp_path / "seat" ) ], check=True )
+    assert sp.repo_keys( tmp_path / "seat" )[ 1 ] == "main-repo"
+
+
+def test_a_passed_configuration_is_the_one_returned( tmp_path ):
+    config = object()
+    assert sp.repo_keys( tmp_path, config ) == ( config, tmp_path.name )
+
+
+def test_build_and_ensure_apply_the_repos_exclude_key( tmp_path, settings ):
+    root = make_repo( tmp_path )
+    assert "web/app.ts" in records_of( build.ensure( root, tmp_path / "before" ) )
+    web_free( settings )
+    for gen in ( build.ensure( root, tmp_path / "ensured" ), build.build( root, tmp_path / "built" )[ "gen_dir" ] ):
+        found = records_of( gen )
+        assert "pkg/util.py" in found and "web/app.ts" not in found
+
+
+def test_the_index_command_line_applies_the_repos_exclude_key( tmp_path, settings, capsys ):
+    root = make_repo( tmp_path )
+    web_free( settings )
+    symindex_main.main( [ "build", "--root", str( root ), "--out", str( tmp_path / "out" ) ] )
+    found = records_of( build.current_generation( tmp_path / "out" ) )
+    assert "pkg/util.py" in found and "web/app.ts" not in found
+    capsys.readouterr()
+    assert symindex_main.main( [ "fresh", "--root", str( root ), "--out", str( tmp_path / "out" ) ] ) == 0, "the freshness check reads the same keys"
+
+
+def test_the_outcome_check_calls_an_excluded_file_not_indexed( tmp_path, settings ):
+    root = make_repo( tmp_path )
+    assert reuse_outcome.is_indexed( "web/app.ts", root )
+    web_free( settings )
+    assert not reuse_outcome.is_indexed( "web/app.ts", root ) and reuse_outcome.is_indexed( "pkg/util.py", root )
+
+
+def test_the_merge_gate_lists_no_definition_in_an_excluded_folder( tmp_path, settings ):
+    root = make_repo( tmp_path )
+    git( root, "init", "-q", "-b", "main" )
+    commit( root, { ".gitignore": ".claude/\n" }, "base", 48 )
+    base = subprocess.run( [ "git", "-C", str( root ), "rev-parse", "HEAD" ], capture_output=True, text=True, check=True ).stdout.strip()
+    commit( root, { "pkg/added.py": "def added_here():\n    return 1\n", "web/more.ts": "export function addedThere() { return 1 }\n" }, "new", 2 )
+    assert len( reuse_merge_gate.added_definition_ids( root, base ) ) == 2
+    web_free( settings )
+    ids = reuse_merge_gate.added_definition_ids( root, base )
+    assert len( ids ) == 1 and ids[ 0 ].endswith( "added_here" )
+
+
+def test_the_need_set_smoke_run_reads_the_repos_keys( tmp_path, settings, monkeypatch ):
+    root, seen = make_lupin_repo( tmp_path ), []
+    monkeypatch.setattr( smoke.dups, "find_duplicates", lambda spec, files, js_files: seen.append( spec ) or { "exact": [], "near": [] } )
+    monkeypatch.setattr( smoke.pool, "measure", lambda root, records: {} )
+    monkeypatch.setattr( smoke.pool, "eligible", lambda records, measures: ( [], [] ) )
+    monkeypatch.setattr( smoke.pool, "twin_map", lambda found: {} )
+    monkeypatch.setattr( smoke.strip, "bodies_for", lambda kept, root: {} )
+    settings( "lupin", { chs.EXCLUDE_KIND: "mathy" } )
+    smoke.index_parts( root, tmp_path / "idx" )
+    assert seen[ 0 ].skip_parts == frozenset( { "mathy" } )
+
+
+def test_the_search_freshness_check_reads_the_repos_keys( tmp_path, settings ):
+    root, seen = make_repo( tmp_path ), []
+    web_free( settings )
+    reuse_search.run_search( types.SimpleNamespace( root=root, out_dir=tmp_path / "out" ), [], [], fresh=lambda spec, out: seen.append( spec ) or True )
+    assert "web" in seen[ 0 ].skip_parts
+
+
+def test_a_lookup_builds_the_configured_test_dirs( tmp_path, settings, monkeypatch ):
+    root, seen = make_lupin_repo( tmp_path ), []
+    ( root / "checks" ).mkdir()
+    settings( "lupin", { chs.TEST_DIRS_KIND: "checks" } )
+    def ensure( root, out_dir, spec=None ):
+        """Ensures: records the tests spec, then stops the call as a stale index."""
+        if spec is None: return out_dir
+        seen.append( spec )
+        raise RuntimeError( "stop here" )
+    monkeypatch.setattr( reuse_tools.sx_build, "ensure", ensure )
+    reuse_tools.prepare( reuse_tools.ReuseContext( root, tmp_path / "data" ), include_tests=True )
+    assert seen[ 0 ].py_roots == ( root.resolve() / "checks", )
+
+
+def test_the_wiki_folder_follows_the_repos_key( tmp_path, settings, monkeypatch ):
+    root = make_repo( tmp_path )
+    assert paths.wiki_root( root ) == root / "src" / "docs" / "wiki"
+    settings( "repo", { chs.WIKI_DIR_KIND: "docs/wiki" } )
+    assert paths.wiki_root( root ) == root / "docs" / "wiki"
+    assert reuse_tools.ReuseContext( root, tmp_path / "data" ).wiki_dir == root / "docs" / "wiki"
+    seen = []
+    monkeypatch.setattr( symindex_main, "queue", lambda wiki, gen: seen.append( wiki ) or [] )
+    symindex_main.main( [ "lint", "--root", str( root ), "--out", str( tmp_path / "out" ) ] )
+    assert seen == [ root / "docs" / "wiki" ]
+
+
+def test_a_process_with_no_loadable_configuration_refuses_instead_of_detecting( tmp_path, monkeypatch ):
+    root = make_repo( tmp_path )
+    def no_manager( *args, **kwargs ): raise ValueError( "[LUPIN_CONFIG_MGR_CLI_ARGS] is NOT set" )
+    monkeypatch.setattr( "cosa.config.configuration_manager.ConfigurationManager", no_manager )
+    with pytest.raises( CandidateError, match="no ConfigurationManager" ): build.ensure( root, tmp_path / "out" )
+    assert not ( tmp_path / "out" ).exists()
+    assert sp.spec_for( root ).py_roots, "a caller that asks for detection still gets it"
+
+
+def test_a_process_started_in_another_folder_loads_lupins_configuration( tmp_path ):
+    other = tmp_path / "lupin"
+    other.mkdir()
+    code = ( "import json; from cosa.repo.symindex import spec as sp; from cosa.repo import code_health_settings as chs; "
+             "config, name = sp.repo_keys( '.' ); print( json.dumps( [ name, chs.duplicate_check_ceiling( config, name ), chs.filed_title_prefix( config, name ) ] ) )" )
+    env  = { **os.environ, "PYTHONPATH": cu.get_project_root() + "/src", "LUPIN_ROOT": cu.get_project_root() }
+    done = subprocess.run( [ sys.executable, "-c", code ], cwd=other, env=env, capture_output=True, text=True, check=True )
+    assert json.loads( done.stdout ) == [ "lupin", chs.duplicate_check_ceiling( real_config(), "lupin" ), "[LUPIN]" ], "stdout holds only the answer"
+
+
+def two_language_pool():
+    """Ensures: returns a pool with a Python and a Dart neighbour, and partners."""
+    defs = [ { "id": i, "file": f"{i}.x", "name": i, "sig": "total( items )", "text": "total of the marked items", "lang": lang, "origin": origin }
+             for i, lang, origin in ( ( "a", "py", "new" ), ( "b", "dart", "server" ), ( "c", "py", "server" ) ) ]
+    pool = candidates.build_pool( defs, { "a": [ 1.0, 0.0 ], "b": [ 1.0, 0.0 ], "c": [ 0.9, 0.1 ] } )
+    return defs, pool, candidates.partner_map( [ { "ids": ( "a", "b" ) }, { "ids": ( "a", "c" ) } ] )
+
+
+def test_a_pair_in_two_languages_is_a_candidate_unless_the_repo_asks_for_one_language():
+    defs, pool, partners = two_language_pool()
+    d, index = defs[ 0 ], candidates.word_index( pool )
+    for lists in ( lambda same: candidates.embedding_list( d, pool, 5, same ), lambda same: candidates.word_list( d, pool, index, 5, same ),
+                   lambda same: candidates.structural_list( d, pool, partners, 5, same ) ):
+        assert sorted( lists( False ) ) == [ "b", "c" ]
+        assert lists( True ) == [ "c" ]
+
+
+@pytest.mark.parametrize( "wiring, offered", [ ( {}, [ "b", "c" ] ), ( { "same_language_only": False }, [ "b", "c" ] ), ( { "same_language_only": True }, [ "c" ] ) ] )
+def test_the_pipeline_passes_the_repos_one_language_setting_to_the_candidates( monkeypatch, wiring, offered ):
+    defs, pool, partners = two_language_pool()
+    seen = {}
+    async def judge_run( judged, cands, *rest ):
+        seen.update( { i: sorted( c[ "id" ] for c in rows ) for i, rows in cands.items() } )
+        return { "verdicts": [], "unjudged": [] }
+    monkeypatch.setattr( pipeline.judge, "judge_run", judge_run )
+    monkeypatch.setattr( pipeline.blind, "breaching_ids", lambda *a: [] )
+    monkeypatch.setattr( pipeline.body_vectors, "ensure_vectors", lambda *a: { "vectors": { "a": [ 1.0, 0.0 ], "b": [ 1.0, 0.0 ], "c": [ 0.9, 0.1 ] } } )
+    cfg  = { "body_chars": 100, "list_depth": 5, "max_candidates": 5, "min_candidates": 1, "fusion_head": 1 }
+    base = { "scrub": [], "client": None, "cache_dir": None, "structural_pairs": lambda all_defs: [], "backend": None, "ledger": None, "parallel": 1 }
+    pipeline.judge_all( [ defs[ 0 ] ], defs, cfg, { **base, **wiring }, 0 )
+    assert seen == { "a": offered }

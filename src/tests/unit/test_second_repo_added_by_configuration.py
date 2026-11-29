@@ -124,7 +124,6 @@ def new_python():
     return { "pkg/a1.py": function( "a1", [ "MARKA" ], 2 ), "pkg/a2.py": function( "a2", [ "MARKA" ], 4 ) }
 
 
-@turns_green_with( "W1-4" )
 def test_indexing_reads_the_second_repos_own_settings( scratch ):
     sr.require_tools( scratch[ "root" ] )
     symindex_main.main( [ "build", "--root", str( scratch[ "root" ] ) ] )

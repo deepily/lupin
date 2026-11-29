@@ -16,7 +16,7 @@ Nothing here sends anything or runs a model.
 import pathlib
 import re
 
-from cosa.repo.symindex.spec import SCRIPT_SUFFIXES, skipped, spec_for
+from cosa.repo.symindex.spec import SCRIPT_SUFFIXES, repo_keys, skipped, spec_for
 from lupin_mcp.reuse_exit_gate import EXCLUDED_PREFIX, EXCLUDED_TOKEN, unparsed_ruling_lines
 
 UNINDEXED_TOKEN  = "unindexed"                                      # the receipt and search token for a file outside the index
@@ -82,7 +82,7 @@ def is_indexed( path, root ):
         - a path outside the tree is not indexed; the path need not exist
         - reads only the paths, not the tests scope, which the index builds separately
     """
-    spec  = spec_for( root )
+    spec  = spec_for( root, *repo_keys( root ) )
     where = ( spec.root / path ).resolve()
     if not where.is_relative_to( spec.root.resolve() ): return False
     if skipped( where.relative_to( spec.root.resolve() ).as_posix(), spec.skip_parts ): return False

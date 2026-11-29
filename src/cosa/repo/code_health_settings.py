@@ -28,7 +28,9 @@ JEV_LIMIT_KIND   = "jev token limit"
 OWNER_KIND       = "triage owner"
 MANAGER_KIND     = "accountable manager"
 DAILY_CAP_KIND   = "duplicate check daily cap"
-PER_REPO_KINDS   = ( LANGUAGES_KIND, SOURCE_DIRS_KIND, TEST_DIRS_KIND, EXCLUDE_KIND, WIKI_DIR_KIND, TITLE_KIND, CEILING_KIND, JEV_LIMIT_KIND, OWNER_KIND, MANAGER_KIND, DAILY_CAP_KIND )
+CHECK_LANGUAGES_KIND = "duplicate check languages"
+SAME_LANGUAGE_KIND   = "duplicate check same language only"
+PER_REPO_KINDS   = ( LANGUAGES_KIND, SOURCE_DIRS_KIND, TEST_DIRS_KIND, EXCLUDE_KIND, WIKI_DIR_KIND, TITLE_KIND, CEILING_KIND, JEV_LIMIT_KIND, OWNER_KIND, MANAGER_KIND, DAILY_CAP_KIND, CHECK_LANGUAGES_KIND, SAME_LANGUAGE_KIND )
 CHECKOUT_PATH_WORD = "path"
 DATA_SUBDIR_KEY  = "code health data subdir"
 DATA_SUBDIR      = "code-health"
@@ -136,6 +138,22 @@ def check_relative( key, entry ):
     return entry
 
 
+def read_languages( config, key ):
+    """
+    Read one key as a list of language tokens.
+
+    Ensures:
+        - returns the entries, each one of py, ts and dart, or an empty list for a blank or absent key
+
+    Raises:
+        - CodeHealthSettingError naming the key for an entry outside py, ts and dart
+    """
+    entries = read_entries( config, key )
+    for entry in entries:
+        if entry not in LANGUAGES: raise CodeHealthSettingError( f"{key}: {entry!r} is not one of {', '.join( LANGUAGES )}" )
+    return entries
+
+
 def index_languages( config, name ):
     """
     Read the languages the index covers.
@@ -146,11 +164,7 @@ def index_languages( config, name ):
     Raises:
         - CodeHealthSettingError naming the key for an entry outside py, ts and dart
     """
-    key     = repo_key( name, LANGUAGES_KIND )
-    entries = read_entries( config, key )
-    for entry in entries:
-        if entry not in LANGUAGES: raise CodeHealthSettingError( f"{key}: {entry!r} is not one of {', '.join( LANGUAGES )}" )
-    return entries
+    return read_languages( config, repo_key( name, LANGUAGES_KIND ) )
 
 
 def relative_paths( config, name, kind ):
@@ -235,6 +249,35 @@ def duplicate_check_daily_cap( config, name ):
     """
     key = repo_key( name, DAILY_CAP_KIND )
     return read_positive_int( config, key ) if read_text( config, key ) else None
+
+
+def duplicate_check_languages( config, name ):
+    """
+    Read the languages the duplicate check judges for one repo; `ts` means any script file.
+
+    Ensures:
+        - returns a list of entries from py, ts and dart; a blank or absent key returns py and ts, which is Python and script
+
+    Raises:
+        - CodeHealthSettingError naming the key for an entry outside py, ts and dart
+    """
+    return read_languages( config, repo_key( name, CHECK_LANGUAGES_KIND ) ) or [ "py", "ts" ]
+
+
+def duplicate_check_same_language_only( config, name ):
+    """
+    Say whether the duplicate check compares definitions only within one language.
+
+    Ensures:
+        - returns True for `true`, in any case, and False for `false` or a blank or absent key
+
+    Raises:
+        - CodeHealthSettingError naming the key for any other word
+    """
+    key  = repo_key( name, SAME_LANGUAGE_KIND )
+    text = read_text( config, key ).lower()
+    if text not in ( "", "true", "false" ): raise CodeHealthSettingError( f"{key}: {text!r} is not true or false" )
+    return text == "true"
 
 
 def jev_token_limit( config, name ):

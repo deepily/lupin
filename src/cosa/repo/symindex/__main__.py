@@ -15,8 +15,8 @@ import sys
 from cosa.repo.symindex import build as build_mod
 from cosa.repo.symindex.diff import diff_generations
 from cosa.repo.symindex.dups import DEFAULT_MIN_NODE, DEFAULT_THRESH, find_duplicates
-from cosa.repo.symindex.paths import default_out_dir
-from cosa.repo.symindex.spec import SCRIPT_SUFFIXES, git_toplevel, iter_files, spec_for
+from cosa.repo.symindex.paths import default_out_dir, wiki_root
+from cosa.repo.symindex.spec import SCRIPT_SUFFIXES, git_toplevel, iter_files, repo_keys, spec_for
 from cosa.repo.symindex.wiki_lint import queue
 
 
@@ -49,7 +49,7 @@ def main( argv=None ):
     if a.cmd == "diff":
         print( json.dumps( diff_generations( a.old, a.new, a.all ), indent=2 ) ); return 0
     root = pathlib.Path( a.root ) if a.root else git_toplevel()
-    spec = spec_for( root )
+    spec = spec_for( root, *repo_keys( root ) )
     if a.cmd == "build":
         res = build_mod.build( root, a.out ); h = res[ "header" ]
         print( f"symindex: {h[ 'counts' ][ 'symbols' ]} symbols, {h[ 'counts' ][ 'routes' ]} routes -> {res[ 'gen_dir' ]}" )
@@ -71,7 +71,7 @@ def main( argv=None ):
     out   = pathlib.Path( a.out ) if a.out else default_out_dir( root )
     if a.cmd == "fresh": return 0 if build_mod.is_fresh( spec, out ) else 1
     gen   = build_mod.ensure( root, out )
-    wiki  = pathlib.Path( a.wiki ) if a.wiki else root / "src" / "docs" / "wiki"
+    wiki  = pathlib.Path( a.wiki ) if a.wiki else wiki_root( root )
     items = queue( wiki, gen )
     for item in items: print( json.dumps( item ) )
     return 1 if items else 0

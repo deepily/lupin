@@ -208,7 +208,7 @@ def added_definition_ids( root, base_sha ):
         scripts = [ pathlib.Path( tree ) / f for f in files if f.endswith( sp.SCRIPT_SUFFIXES ) ]
         in_index = { ( d[ "file" ], d[ "name" ] ) for d in js_index.extract_js( tree, scripts ) }
     finally: daily.release( root, tree )
-    spec    = sp.spec_for( root )
+    spec    = sp.spec_for( root, *sp.repo_keys( root ) )
     records = [ { "lang": d[ "lang" ], "file": d[ "file" ], "name": d[ "name" ], "line": d[ "line" ],
                   "module": py_index.module_name( spec, spec.root / d[ "file" ] ) if d[ "lang" ] == "py" else "" }
                 for d in found if ( d[ "file" ], d[ "name" ] ) not in held and LOCALS_MARK not in d[ "name" ] and ( d[ "lang" ] == "py" or ( d[ "file" ], d[ "name" ] ) in in_index ) ]

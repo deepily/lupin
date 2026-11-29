@@ -11,7 +11,7 @@ import subprocess
 from cosa.repo.symindex import build as sx_build
 from cosa.repo.symindex.candidates.identifier_split import split_identifier
 from cosa.repo.symindex.paths import index_readable
-from cosa.repo.symindex.spec import spec_for
+from cosa.repo.symindex.spec import repo_keys, spec_for
 from lupin_mcp import reuse_tools as rt
 
 MIN_TERMS  = 3                                                  # a search needs at least this many terms in all
@@ -125,7 +125,7 @@ def run_search( ctx, terms, paths, grep=git_grep, fresh=sx_build.is_fresh ):
         - SearchError INDEX_STALE when the index is no longer fresh after the last grep, so the spans may not match the hits
     """
     hits = [ ( path, line, term ) for term in terms for path, line in grep( ctx.root, term, paths ) ] if paths else []
-    if not fresh( spec_for( ctx.root ), ctx.out_dir ): raise SearchError( "INDEX_STALE", "a file changed while the search ran" )
+    if not fresh( spec_for( ctx.root, *repo_keys( ctx.root ) ), ctx.out_dir ): raise SearchError( "INDEX_STALE", "a file changed while the search ran" )
     return hits
 
 

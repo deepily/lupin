@@ -38,8 +38,8 @@ from cosa.repo.symindex import build as sx_build
 from cosa.repo.symindex import verdict as vd
 from cosa.repo.symindex import wiki_lint as wl
 from cosa.repo.symindex.paths import data_dir, default_out_dir
-from cosa.repo.symindex.paths import index_readable
-from cosa.repo.symindex.spec import NotARepo, git_toplevel, spec_for, tests_spec
+from cosa.repo.symindex.paths import index_readable, wiki_root
+from cosa.repo.symindex.spec import NotARepo, git_toplevel, repo_keys, spec_for, tests_spec
 from cosa.repo.symindex.candidates import freshness as fr
 from lupin_mcp.reuse_needset import errors as ne
 from cosa.repo.symindex.candidates.errors import CandidateError
@@ -266,7 +266,7 @@ class ReuseContext:
         self.root             = pathlib.Path( root )
         self.data             = pathlib.Path( data )
         self.out_dir          = pathlib.Path( out_dir ) if out_dir is not None else default_out_dir( self.root )
-        self.wiki_dir         = pathlib.Path( wiki_dir ) if wiki_dir is not None else self.root / "src" / "docs" / "wiki"
+        self.wiki_dir         = pathlib.Path( wiki_dir ) if wiki_dir is not None else wiki_root( self.root )
         self.transport        = transport
         self.exclude_prefixes = tuple( exclude_prefixes )
         self.template         = template if template is not None else PROMPT_TEMPLATE
@@ -1276,10 +1276,10 @@ def prepare( ctx, include_tests=False ):
     ctx.notes     = []
     ctx.started   = ctx.clock()
     if not index_readable( ctx.root ): return { "NOT_LUPIN_TREE" }, [], "none", None
-    spec = spec_for( ctx.root )
+    spec = spec_for( ctx.root, *repo_keys( ctx.root ) )
     try:
         gen = sx_build.ensure( ctx.root, ctx.out_dir )
-        if include_tests: ctx.tests_gen = sx_build.ensure( ctx.root, ctx.out_dir / "tests", tests_spec( ctx.root ) )
+        if include_tests: ctx.tests_gen = sx_build.ensure( ctx.root, ctx.out_dir / "tests", tests_spec( ctx.root, *repo_keys( ctx.root ) ) )
     except Exception:                                                        # a build that cannot finish leaves the index stale
         return { "INDEX_STALE" }, [], "none", None
     header    = sx_build.read_header( gen )

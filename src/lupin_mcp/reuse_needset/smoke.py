@@ -135,7 +135,7 @@ def index_parts( root, index_dir ):
     records, _reader = pool.read_pool_symbols( built[ "gen_dir" ] )
     measures = pool.measure( root, records )
     kept, _dropped = pool.eligible( records, measures )
-    spec    = sp.spec_for( root )
+    spec    = sp.spec_for( root, *sp.repo_keys( root ) )
     found   = dups.find_duplicates( spec, sp.iter_files( spec, spec.py_roots, { ".py" } ), js_files=sp.iter_files( spec, spec.js_roots, set( sp.SCRIPT_SUFFIXES ) ) )
     twins   = pool.twin_map( found )
     return { r[ "id" ]: r for r in records }, kept, measures, twins, strip.bodies_for( kept, root )
