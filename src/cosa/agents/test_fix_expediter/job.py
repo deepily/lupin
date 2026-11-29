@@ -254,6 +254,10 @@ class TestFixExpediterJob( AgenticJobBase ):
             if self.debug: print( f"[TestFixExpediterJob] from_config failed, using defaults: {e}" )
             config = TestFixExpediterConfig()
 
+        # Outside the fallback above: an unknown strategy fails the job, it is never replaced by the default
+        from cosa.agents.shared.git_strategist import require_git_strategy
+        require_git_strategy( config.git_strategy, "test fix expediter git strategy" )
+
         # Per-invocation model overrides (e.g. E2E --cheap runs)
         if self.lead_model_override:
             if self.debug: print( f"[TFE] lead_model overridden: {config.lead_model} -> {self.lead_model_override}" )

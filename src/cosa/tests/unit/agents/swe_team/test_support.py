@@ -48,7 +48,6 @@ class TestSweTeamConfigDefaults( unittest.TestCase ):
         self.assertTrue( c.require_test_pass )
         self.assertFalse( c.enabled )
         self.assertFalse( c.dry_run )
-        self.assertEqual( c.trust_mode, "shadow" )
 
     def test_custom_values( self ):
         c = swe_config.SweTeamConfig( lead_model="x", budget_usd=10.0, dry_run=True )

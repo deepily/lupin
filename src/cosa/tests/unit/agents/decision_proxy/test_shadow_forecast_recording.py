@@ -66,11 +66,6 @@ def _orchestrator_call( switch ):
     return repo.log_shadow.call_args.kwargs
 
 
-def test_the_orchestrator_passes_the_forecast_only_with_the_switch_on():
-    assert _orchestrator_call( True )[ "decision_value" ] == "requires_review"
-    assert _orchestrator_call( False )[ "decision_value" ] is None
-
-
 def _responder_call( switch ):
     responder = DecisionResponder.__new__( DecisionResponder )
     responder.domain_strategy = SimpleNamespace( name="swe" )
@@ -127,18 +122,6 @@ def test_a_failed_switch_read_blanks_the_value_and_the_shadow_row_still_lands( f
         value = "approved" if proxy_config.shadow_forecast_recording_enabled() else None
     row = _shadow_row( factory, decision_value=value )
     assert row.action == "shadow" and row.decision_value is None and row.category == "deployment"
-
-
-def test_the_orchestrator_row_is_still_logged_with_no_value_when_the_config_is_unreadable():
-    repo = MagicMock()
-    orch = SweTeamOrchestrator( task_description="Build X", config=SweTeamConfig( dry_run=True, trust_mode="disabled" ), job_id="swe-1" )
-    with patch( "cosa.config.configuration_manager.ConfigurationManager", side_effect=RuntimeError( "no config" ) ), \
-         patch( "cosa.rest.db.database.get_db" ) as get_db, \
-         patch( "cosa.rest.db.repositories.proxy_decision_repository.ProxyDecisionRepository", return_value=repo ):
-        get_db.return_value.__enter__.return_value = MagicMock()
-        orch._persist_proxy_decision( "lead", "deploy?", _result( "requires_review" ), True )
-    repo.log_shadow.assert_called_once()
-    assert repo.log_shadow.call_args.kwargs[ "decision_value" ] is None
 
 
 def test_the_responder_row_is_still_logged_with_no_value_when_the_config_is_unreadable():

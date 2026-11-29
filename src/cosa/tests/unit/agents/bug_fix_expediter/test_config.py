@@ -41,7 +41,7 @@ class TestDefaults( unittest.TestCase ):
         self.assertTrue( c.narrate_progress )
         self.assertFalse( c.auto_retry_on_fix )
         self.assertTrue( c.require_user_confirm )
-        self.assertEqual( c.trust_mode,               "shadow" )
+        self.assertEqual( c.git_strategy,             "commit" )
         self.assertFalse( c.enabled )
 
     def test_custom_values( self ):
@@ -93,7 +93,7 @@ class TestFromConfig( unittest.TestCase ):
         self.assertEqual( seen[ "bug fix expediter max diagnosis iterations" ], "int" )
         self.assertEqual( seen[ "bug fix expediter min diagnosis confidence" ], "float" )
         self.assertEqual( seen[ "bug fix expediter budget usd" ],           "float" )
-        self.assertEqual( seen[ "bug fix expediter trust mode" ],           "string" )
+        self.assertEqual( seen[ "bug fix expediter git strategy" ],         "string" )
         self.assertEqual( seen[ "bug fix expediter push fix branch enabled" ], "boolean" )
         self.assertFalse( c.push_fix_branch_enabled )
 

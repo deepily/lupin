@@ -22,10 +22,6 @@ from typing import Optional
 import cosa.utils.util as cu
 
 from .config import SweTeamConfig
-from cosa.agents.decision_proxy.agreement import forecast_agreement, rule_agreement, three_way_agreement, REFRAME_WINDOW
-from cosa.agents.decision_proxy.config import shadow_forecast_recording_enabled, neither_is_no_ruling_enabled, neither_forecast_shadow_enabled
-from cosa.agents.decision_proxy.decision_writer import write_proxy_decision
-from cosa.agents.decision_proxy import shadow_stances
 from .state import (
     OrchestratorState,
     SweTeamState,
@@ -39,7 +35,6 @@ from .agent_definitions import (
     get_agent_roles,
     get_active_roles,
     get_model_for_role,
-    get_sender_id,
     LEAD_SYSTEM_PROMPT,
     CODER_SYSTEM_PROMPT,
     TESTER_SYSTEM_PROMPT,
@@ -50,45 +45,6 @@ from .hooks import build_can_use_tool, post_tool_hook, notification_hook, wrap_p
 from .state_files import FeatureList, ProgressLog
 from cosa.agents.shared.sdk_error_result import raise_error_result
 from cosa.agents.utils.voice_io import read_gate_answer
-from cosa.agents.utils.agent_notification_dispatcher import take_last_ask_notification_id, answer_source_is_human
-
-# Transport budget for out-of-process HTTP calls to `:7999` (row 204911ca).
-# ~30s = 1.60x the observed maximum reload window of 18.76s — a multiplier with
-# explicit headroom, NOT a coverage guarantee. `:7999` runs `uvicorn --reload`
-# and the reloader parent holds the listening socket across a restart, so the
-# kernel ACCEPTS a request nothing is there to answer and the caller hangs
-# instead of getting a fast ConnectionRefused. The prior 5s failed every reload
-# it landed in (measured n=143: min 6.59s, median 6.91s, max 18.76s).
-#
-# 🔴 WHY THIS MODULE IS EXPOSED — an earlier pass excluded it, twice. Reached
-# via `create_agentic_job` in agentic_job_factory.py -> `SweTeamJob` it runs in the CJ Flow
-# agentic pool INSIDE `:7999`, where a reload tears the caller down alongside
-# the callee and a bigger budget buys nothing. That exclusion was verified by
-# asking which OTHER package imports this module — the one question that cannot
-# see this package's own entry point. `swe_team/__main__.py` imports
-# SweTeamOrchestrator directly and runs it under `python -m cosa.agents.swe_team`,
-# in a SEPARATE OS process. Exposure is a property of the INVOCATION, not of the
-# call site; any package with a `__main__.py` is dual-mode by construction and
-# must be classified per entry point.
-#
-# Full derivation: the dev-server-reload-availability doc, section 9(a), removed from the tree; see 8420e8b0a^.
-#
-# 🔴 DRIFT CONTROL — TWO SEARCHES, AND IT TOOK BOTH.
-# `grep -rn _SERVER_TRANSPORT_TIMEOUT_SECONDS` returns every DIRECT call site.
-# It does NOT return members whose budget is carried in a Pydantic FIELD rather
-# than passed at the call — `AsyncNotificationRequest( timeout=… )`, consumed at
-# inside `notify_user_async()`'s retry loop as a bare `requests.post( timeout=request.timeout )`.
-# (Cited by symbol, not by line: this used to cite a line range in notify_user_async.py and a
-#  seven-line fix above it silently repointed every copy at an unrelated comment block.)
-# Two such members were missed on the first pass for exactly this reason.
-# The second search is: `grep -rn "AsyncNotificationRequest(" -A14 | grep timeout`.
-# Run BOTH, or the set you get back is the set the first grep can see.
-#
-# TRADE: a hung server now stalls these best-effort notifications ~30s instead
-# of ~5s. All three sites are already wrapped in broad excepts and are non-fatal,
-# so the cost lands as latency, never as a failed run. Not free.
-_SERVER_TRANSPORT_TIMEOUT_SECONDS = 30
-
 
 # SDK imports — graceful fallback
 try:
@@ -107,40 +63,6 @@ except ImportError:  # pragma: no cover - optional-dep import guard; claude_agen
     SDK_AVAILABLE = False
 
 logger = logging.getLogger( __name__ )
-
-
-def _service_api_key_headers():
-    """
-    The X-API-Key header for this orchestrator's own calls back into `:7999`, or no header.
-
-    Requires:
-        - nothing; every failure is absorbed
-
-    Ensures:
-        - returns { "X-API-Key": <key> } when the configured key file is readable
-        - returns {} otherwise, logging at warning level
-
-    Notes:
-        - It returns an empty dict rather than raising, which is a trade, not a free choice.
-        - The caller is a fire-and-forget notification path whose contract is "never raise",
-          so a missing key must not take a SWE run down.
-        - The cost is that a misconfigured box gets a 401 that the outer handler swallows.
-        - The warning names the endpoint, which is the only thing that makes that state
-          findable in a log.
-
-    Same loader as `cosa.agents.utils.sync_notify`: `get_api_config` honours LUPIN_API_KEY /
-    LUPIN_API_KEY_FILE before falling back to ~/.lupin/config.
-    """
-    try:
-        from cosa.utils.config_loader import get_api_config, load_api_key
-        config = get_api_config( os.getenv( "LUPIN_ENV", "local" ) )
-        return { "X-API-Key": load_api_key( config[ "api_key_file" ] ) }
-    except Exception as e:
-        logger.warning(
-            f"No API key for /api/proxy/batch-id; the call will be refused 401 and the proxy "
-            f"summary will lose its progress group: {e}"
-        )
-        return {}
 
 
 MAX_VERIFICATION_ITERATIONS = 3
@@ -174,7 +96,6 @@ class SweTeamOrchestrator:
         config            : SweTeamConfig = None,
         session_id        : str = None,
         job_id            : str = None,
-        user_email        : str = None,
         on_state_change   = None,
         debug             : bool = False,
         verbose           : bool = False,
@@ -202,28 +123,6 @@ class SweTeamOrchestrator:
             max_failures   = self.config.max_consecutive_failures,
             timeout_secs   = self.config.wall_clock_timeout_secs,
         )
-
-        # Proxy notification state (Phase 7)
-        self._proxy_pending_count = 0
-        self._user_email          = user_email    # The job's user; keys the persisted trust rows
-
-        # Decision proxy (Phase 4 + Phase 5 INI integration)
-        self.proxy          = None
-        self._ask_before_act = False
-        if self.config.trust_mode != "disabled":
-            try:
-                from .strategy_builder import build_ini_engineering_strategy
-
-                self.proxy, swe_cfg  = build_ini_engineering_strategy(
-                    trust_mode       = self.config.trust_mode,
-                    debug            = self.debug,
-                    on_trip_callback = self._on_circuit_breaker_trip,
-                )
-                self._ask_before_act = swe_cfg.get( "ask_before_act", False )
-            except ImportError:
-                logger.warning( "Decision proxy requested but proxy module unavailable" )
-
-        self._load_trust_state()
 
         # Metrics
         self.start_time   = None
@@ -272,26 +171,15 @@ class SweTeamOrchestrator:
 
     async def _gated_confirmation( self, question, role, default, timeout, abstract, team_io ):
         """
-        Route confirmation through decision proxy with trust feedback recording.
-
-        Always evaluates the proxy (shadow, suggest, active modes) to build trust data.
-        Active mode may auto-approve, suggest mode appends suggestions, shadow mode only observes.
-        After the user answers, agreement or disagreement is recorded in the trust tracker.
+        Ask the user a yes/no question and say whether they approved.
 
         Requires:
             - question is a non-empty string
             - team_io is the cosa_interface module
 
         Ensures:
-            - Returns bool (True if approved, False otherwise)
-            - Proxy evaluate() called for all non-disabled modes
-            - An "act" answer auto-approves only when the ask-before-act switch is off
-            - Trust feedback recorded after every human decision; a default, API-key or unattributed answer leaves the trust counters unchanged (its decision row is still written, under its answer source)
-            - With the neither switch on, a neither answer is no ruling: the trust counters are unchanged, record_decision is skipped, a re-frame line is logged, and the decision row is written with no user answer and the stance "neither"
-            - With the neither switch on, a qualified yes is its own outcome: the trust counters are unchanged, record_decision is skipped, the comment is logged, and the decision row carries answer_outcome "qualified_yes" with the comment and the user answer True
-            - With the neither switch off, a qualified yes is scored as a yes, as before
-            - With the neither switch off, a neither is scored exactly as before (as a no), yet the decision row still carries the stance, the comment and the raw text
-            - Falls through to ask_confirmation when proxy is None
+            - returns True when the answer text starts with "yes", False otherwise
+            - raises whatever the ask raises
 
         Args:
             question: The yes/no question to ask
@@ -304,420 +192,8 @@ class SweTeamOrchestrator:
         Returns:
             bool: True if approved, False otherwise
         """
-        proxy_result = None
-
-        # Step 1: Always evaluate if proxy exists (shadow, suggest, active all classify)
-        if self.proxy:
-            try:
-                proxy_result = self.proxy.evaluate( question, get_sender_id( role, self.session_id ) )
-            except Exception as e:
-                logger.warning( f"Decision proxy evaluation failed: {e}" )
-
-        # Step 2: Act autonomously in active mode at sufficient trust
-        if proxy_result and self.proxy.trust_mode not in ( "shadow", "disabled" ):
-
-            if proxy_result.action == "act" and not self._ask_before_act:
-                await self._notify( team_io,
-                    message  = f"[Auto-approved by proxy] {question[ :80 ]}",
-                    role     = role,
-                    priority = "low",
-                )
-                # No trust feedback here: no human has answered, and an auto-approval that scored
-                # itself a success would let the proxy grade its own work (row 0bba595e).
-                self._persist_proxy_decision( role, question, proxy_result, None, source="proxy" )
-                return proxy_result.value == "approved"
-
-            if proxy_result.action == "suggest" and proxy_result.value:
-                suggestion_note = f"\n\n**Proxy suggestion**: {proxy_result.value} (confidence: {proxy_result.confidence:.0%})"
-                abstract = ( abstract or "" ) + suggestion_note
-
-        # Step 3: Fall through to user confirmation
-        take_last_ask_notification_id()  # forget any id left by an earlier ask in this task
-        # Recording is not behaviour: the whole answer is always asked for and stored; the switch gates only the scoring of a neither
-        answer          = await team_io.ask_confirmation_answer( question, role, default, timeout, abstract )
-        user_answer     = answer.approved
-        notification_id = take_last_ask_notification_id()
-        by_human        = answer_source_is_human( answer.source )
-        no_ruling       = neither_is_no_ruling_enabled() and by_human and answer.stance == "neither"
-        qualified_yes   = neither_is_no_ruling_enabled() and by_human and answer.stance == "yes" and bool( answer.comment )
-
-        # Step 4: Record trust feedback (shadow observes, suggest tracks follow-through)
-        if proxy_result and self.proxy:
-            agreement = None
-            try:
-                proxy_would_approve = ( proxy_result.value == "approved" )
-                if neither_is_no_ruling_enabled() and by_human: self.proxy.note_stance( proxy_result.category, answer.stance )
-
-                if no_ruling:
-                    # Rick's ruling V14: a neither is no ruling, a request to re-frame the question. The counters stay as they are.
-                    logger.info( f"[PROXY-REFRAME] neither answer, no ruling recorded: cat={proxy_result.category}, comment={answer.comment!r}, question={question[ :80 ]!r}" )
-                    if self.proxy.reframe_blocked( proxy_result.category ):
-                        logger.info( f"[PROXY-REFRAME] re-frame rate is above the bar over the last {REFRAME_WINDOW} asks: cat={proxy_result.category} promotion blocked" )
-                elif not by_human:
-                    # Row 1b3202de (F2): a default, API-key or unattributed answer is not Rick's; the counters stay as they are
-                    logger.info( f"[PROXY-NOT-HUMAN] answer source {answer.source!r} is not a human answer, trust counters unchanged: cat={proxy_result.category}, question={question[ :80 ]!r}" )
-                elif qualified_yes:
-                    # Row 1b3202de (F4): "yes, but ..." is not a clean yes; its comment is kept and the counters stay as they are
-                    logger.info( f"[PROXY-QUALIFIED-YES] cat={proxy_result.category}, comment={answer.comment!r}, trust counters unchanged, question={question[ :80 ]!r}" )
-                else:
-                    agreement = forecast_agreement( proxy_result.value, user_answer )
-                    if self.proxy.trust_tracker.trust_model == "blr":
-                        # Row cfc7dd01: the BLR model learns only from decisions that carry features
-                        self.proxy.trust_tracker.record_decision_with_features( proxy_result.category, agreement, question )
-                    else:
-                        self.proxy.trust_tracker.record_decision( proxy_result.category, success=agreement )
-                    if self.debug:
-                        print( f"[Proxy Feedback] mode={self.proxy.trust_mode}, cat={proxy_result.category}, proxy={'approve' if proxy_would_approve else 'review'}, user={'yes' if user_answer else 'no'}, agree={agreement}" )
-
-                    # Persist trust state to DB (non-fatal)
-                    self._persist_trust_feedback( proxy_result.category, agreement )
-
-                # Row 69f665ba: shadow only, the three-way forecast and its would-be agreement go on the row and nowhere else
-                three_way = self._three_way_shadow_fields( notification_id, answer, by_human, agreement ) if neither_forecast_shadow_enabled() else None
-
-                # Row 5ac3d5d7: the ratify page reads proxy_decisions, and this path wrote none
-                self._persist_proxy_decision( role, question, proxy_result, None if no_ruling else user_answer, notification_id, answer, outcome="qualified_yes" if qualified_yes else None, three_way=three_way )
-
-                # Phase 7: Emit proxy summary notification for pending ratification decisions
-                # "suggest" and "defer" actions produce pending ratification decisions;
-                # "shadow" (not_required) and "act" (auto-approved) do NOT.
-                if proxy_result.action in ( "suggest", "defer" ):
-                    self._proxy_pending_count += 1
-                    self._emit_proxy_summary_notification(
-                        category    = proxy_result.category,
-                        action      = proxy_result.action,
-                        trust_level = proxy_result.trust_level,
-                        confidence  = proxy_result.confidence,
-                        question    = question,
-                        team_io     = team_io,
-                    )
-
-            except Exception as e:
-                logger.warning( f"Trust feedback recording failed: {e}" )
-
-        return user_answer
-
-    def _load_trust_state( self ):
-        """
-        Load the user's persisted trust rows into the in-memory tracker (non-fatal).
-
-        Requires:
-            - self.proxy is an EngineeringStrategy or None
-
-        Ensures:
-            - returns the number of categories restored
-            - returns 0 without touching the DB when there is no proxy or no user email
-            - a DB failure is logged and returns 0; it never propagates
-        """
-        from .strategy_builder import load_trust_state
-        return load_trust_state( self.proxy, self._user_email )
-
-    def _shadow_stance( self, notification_id, read ):
-        """
-        Run one shadow reader against the database for one ask, never raising.
-
-        Requires:
-            - notification_id is the asking notification's id, or None when it was not captured
-            - read is a shadow_stances reader taking ( session, notification_id )
-
-        Ensures:
-            - returns the reader's dict, { status: no_notification } for no id, or { status: error, error_class } when the read fails
-            - a failure is logged and never propagates
-        """
-        if notification_id is None: return { "status": "no_notification" }
-        try:
-            from cosa.rest.db.database import get_db
-            with get_db() as session:
-                return read( session, notification_id )
-        except Exception as e:
-            logger.warning( f"Shadow stance read failed (non-fatal): {e}" )
-            return { "status": "error", "error_class": e.__class__.__name__ }
-
-    def _three_way_shadow_fields( self, notification_id, answer, by_human, live_agreement ):
-        """
-        Build a decision row's shadow fields from the two stored forecasts.
-
-        Requires:
-            - notification_id is the asking notification's id, or None when it was not captured
-            - answer is the ConfirmationAnswer; by_human is True when a person gave it
-            - live_agreement is what the live counters scored for this answer, or None when no counter moved
-
-        Ensures:
-            - returns { three_way_forecast, three_way_agreement, full_answer_forecast, full_answer_agreement, live_agreement }
-            - each forecast is a stance dict or a { status } naming why there is none; a malformed stored value gives a status, never an exception
-            - each agreement is three_way_agreement of that forecast's value and the answer's stance, None for a non-human answer or a forecast with no value
-            - never raises, and changes no counter
-        """
-        three_way = self._shadow_stance( notification_id, shadow_stances.stored_three_way_stance )
-        full      = self._shadow_stance( notification_id, shadow_stances.full_answer_stance )
-        stance    = answer.stance if by_human else None
-        return {
-            "three_way_forecast"    : three_way,
-            "three_way_agreement"   : three_way_agreement( three_way.get( "value" ), stance ),
-            "full_answer_forecast"  : full,
-            "full_answer_agreement" : three_way_agreement( full.get( "value" ), stance ),
-            "live_agreement"        : live_agreement,
-        }
-
-    def _persist_proxy_decision( self, role, question, proxy_result, user_answer, notification_id=None, answer=None, source=None, outcome=None, three_way=None ):
-        """
-        Write one proxy_decisions row for a gated confirmation (non-fatal best-effort).
-
-        Requires:
-            - role is a string; question is a string
-            - proxy_result has action, value, category, confidence, trust_level, reason
-            - user_answer is the user's bool answer, or None when the proxy auto-approved
-            - notification_id is the id of the notification that carried the question, or None when none was asked
-            - answer is the ConfirmationAnswer the ask returned, or None when the proxy auto-approved
-            - source names who answered when there is no answer object: "proxy" for an auto-approval
-            - outcome is "qualified_yes" for a yes that carries a comment, or None
-            - three_way is the shadow fields from _three_way_shadow_fields, or None with the shadow switch off
-
-        Ensures:
-            - a shadow result is logged as a shadow row; suggest and defer rows wait for ratification
-            - the row's notification_id is the carrying notification's id; a fresh uuid only when no notification carried the question (auto-approval, or the id was not captured)
-            - the row carries data_origin "organic" only when a notification id says a real card was asked; an auto-approval is tagged "proxy" and an answer with no card id "uncarded", so a mocked run is never counted as the operator's
-            - the row carries its rule_agreement, which is separate from the trust success
-            - with an answer, metadata_json carries answer_source (human, default or unattributed) whatever the neither switch says; answer_stance, answer_comment, answer_raw and the answerer's id and method are stored only when a person answered, and a default's or a test double's text goes under answer_unowned_raw, so "Rick deferred the decision" (a neither) stays distinct from "the model deferred to Rick" (action defer)
-            - without an answer, the row has no answer fields, and an auto-approval carries answer_source "proxy"
-            - a qualified yes also carries answer_outcome "qualified_yes" beside its stored comment
-            - with three_way given, metadata_json also carries its five shadow keys (the two forecasts, their two agreements and live_agreement); without it, none of them
-            - failure is logged and never propagates
-        """
-        try:
-            metadata = { "job_id": self.job_id, "user_answer": user_answer }
-            if outcome is not None: metadata[ "answer_outcome" ] = outcome
-            if three_way is not None: metadata.update( three_way )
-            if answer is None:
-                if source is not None: metadata[ "answer_source" ] = source
-            elif answer_source_is_human( answer.source ):
-                stamp = answer.answered_by
-                metadata.update( {
-                    "answer_source" : "human", "answer_stance" : answer.stance, "answer_comment" : answer.comment, "answer_raw" : answer.raw,
-                    "answered_by_user_id" : stamp.get( "user_id" ), "answered_by_method" : stamp.get( "method" ),
-                } )
-            else:
-                metadata.update( { "answer_source" : answer.source, "answer_unowned_raw" : answer.raw } )
-            data_origin = "organic" if notification_id else ( "proxy" if source == "proxy" else "uncarded" )
-            write_proxy_decision(
-                result                = proxy_result,
-                notification_id       = notification_id or str( uuid.uuid4() ),
-                domain                = "swe",
-                question              = question,
-                sender_id             = get_sender_id( role, self.session_id ),
-                requires_ratification = proxy_result.action in ( "suggest", "defer" ),
-                shadow_reason_default = "",
-                shadow_decision_value = proxy_result.value if shadow_forecast_recording_enabled() else None,
-                extra                 = {
-                    "metadata_json"  : metadata,
-                    "data_origin"    : data_origin,
-                    "rule_agreement" : rule_agreement( proxy_result.action, user_answer ),
-                },
-                commit                = True,
-            )
-        except Exception as e:
-            logger.warning( f"Proxy decision DB persistence failed (non-fatal): {e}" )
-
-    def _persist_trust_feedback( self, category, approved ):
-        """
-        Persist trust feedback to the database (non-fatal best-effort).
-
-        In-memory TrustTracker is source of truth. DB is the persistence
-        layer for cross-session trust survival.
-
-        Requires:
-            - category is a string (decision category)
-            - approved is a bool (True if user agreed with proxy)
-
-        Ensures:
-            - Counters updated in DB on success; the stored level follows in a separate transaction
-            - with the "blr" trust model the category's BLR state is stored in the same write
-            - Failure logged but never propagates
-        """
-        try:
-            from cosa.rest.db.database import get_db
-            from cosa.rest.db.repositories.proxy_decision_repository import TrustStateRepository
-
-            # Use job user_email if available, fallback to session_id
-            user_email = getattr( self, '_user_email', None ) or f"{self.session_id}@swe.deepily.ai"
-
-            # Row 5bb93a7b: the BLR posterior is stored with the counters; other models keep the stored value
-            extra = {}
-            if self.proxy is not None and self.proxy.trust_tracker.trust_model == "blr":
-                extra[ "blr_state" ] = self.proxy.trust_tracker.blr_state_for( category )
-
-            with get_db() as session:
-                repo = TrustStateRepository( session )
-                repo.update_after_ratification(
-                    user_email = user_email,
-                    domain     = "swe",
-                    category   = category,
-                    approved   = approved,
-                    **extra,
-                )
-        except Exception as e:
-            logger.warning( f"Trust state DB persistence failed (non-fatal): {e}" )
-
-        # The level goes in its own transaction, so a failure here cannot roll back the counters.
-        self._persist_trust_level( category )
-
-    def _persist_trust_level( self, category ):
-        """
-        Store the tracker's current level for a category (non-fatal best-effort).
-
-        Nothing else writes the level, so the dashboard showed the lowest level for every row.
-        The circuit breaker demotes the tracker without any feedback, so its trip callback calls this too.
-
-        Requires:
-            - category is a string (decision category)
-
-        Ensures:
-            - the stored level equals self.proxy.trust_tracker.get_level( category ) on success
-            - the stored circuit_breaker_state is the active trip, or None once it is earned back
-            - does nothing when there is no proxy
-            - a DB failure is logged and never propagates
-        """
-        if self.proxy is None: return
-
-        try:
-            from cosa.rest.db.database import get_db
-            from cosa.rest.db.repositories.proxy_decision_repository import TrustStateRepository
-
-            user_email = self._user_email or f"{self.session_id}@swe.deepily.ai"
-
-            tracker = self.proxy.trust_tracker
-            with get_db() as session:
-                repo = TrustStateRepository( session )
-                repo.update_trust_level( user_email, "swe", category, tracker.get_level( category ) )
-                cat = tracker.categories.get( category )
-                if cat is not None:
-                    # A trip is stored while it caps the level and cleared once the level is earned back.
-                    repo.update_circuit_breaker_state( user_email, "swe", category, cat.trip_state() )
-        except Exception as e:
-            logger.warning( f"Trust level DB persistence failed (non-fatal): {e}" )
-
-    def _on_circuit_breaker_trip( self, category, reason ):
-        """
-        Callback fired when the circuit breaker trips for a category.
-
-        Emits a high-priority alert notification (one-time, no progress group).
-
-        Requires:
-            - category is a string identifying the decision category
-            - reason is a human-readable string
-
-        Ensures:
-            - Records the trip and stores the demoted level, because the demotion happens in memory with no feedback to carry it
-            - Sends one alert notification with high priority
-            - Non-fatal: logs warning on failure, never raises
-        """
-        if self.proxy is not None: self.proxy.trust_tracker.record_trip( category )
-        self._persist_trust_level( category )
-
-        try:
-            import requests as http_requests
-
-            base_url = f"http://localhost:{os.environ.get( 'LUPIN_PORT', '7999' )}"
-            message  = f"Circuit breaker TRIPPED for {category} — trust demoted to L1"
-            abstract = (
-                f"**Circuit Breaker Alert**\n"
-                f"- **Category**: {category}\n"
-                f"- **Reason**: {reason}\n"
-                f"- **Action**: Trust level demoted, proxy paused for cooldown"
-            )
-
-            # Use direct HTTP POST to notification API (synchronous callback context)
-            http_requests.post( f"{base_url}/api/notify", json={
-                "message"           : message,
-                "notification_type" : "alert",
-                "priority"          : "high",
-                "abstract"          : abstract,
-                "sender_id"         : f"claude.code@swe-team#{self.job_id}" if self.job_id else "claude.code@swe-team",
-                "target_user"       : self._user_email,
-            }, timeout=_SERVER_TRANSPORT_TIMEOUT_SECONDS )
-
-        except Exception as e:
-            logger.warning( f"Circuit breaker alert notification failed (non-fatal): {e}" )
-
-    def _emit_proxy_summary_notification( self, category, action, trust_level, confidence, question, team_io ):
-        """
-        Emit a progress notification summarizing pending proxy decisions.
-
-        Uses progress_group_id with proxy batch format (pr-{hex}-{N}) for
-        in-place DOM updates. Each new decision updates the same notification
-        element with an incremented count.
-
-        Requires:
-            - self._proxy_pending_count is a positive integer
-            - team_io is the cosa_interface module
-
-        Ensures:
-            - Fetches current batch ID from the proxy batch-id endpoint
-            - Sends progress notification with proxy summary message
-            - Non-fatal: logs warning on failure, never raises
-        """
-        try:
-            import requests as http_requests
-
-            # Fetch current batch ID from the proxy batch-id endpoint.
-            #
-            # 🔴 IT NEEDS A CREDENTIAL AS OF 2026-09-26 (row 44d8e89c). This call site is the
-            # reason /api/proxy/batch-id was left ungated by row 2d6f2221: it was the route's one
-            # server-to-server caller and it sent nothing. Gating the route without fixing this
-            # would answer 401 here, `batch_id` would be None, and the whole proxy-summary
-            # notification would lose its progress_group_id — which the outer `except` swallows
-            # into a warning, so the symptom would be a notification that silently stops updating
-            # in place rather than an error anybody reads.
-            base_url = f"http://localhost:{os.environ.get( 'LUPIN_PORT', '7999' )}"
-            batch_resp = http_requests.get(
-                f"{base_url}/api/proxy/batch-id",
-                headers = _service_api_key_headers(),
-                timeout = _SERVER_TRANSPORT_TIMEOUT_SECONDS
-            )
-            batch_data = batch_resp.json()
-            batch_id   = batch_data.get( "batch_id", None )
-
-            count = self._proxy_pending_count
-            plural = "s" if count != 1 else ""
-            message = f"🛡️ {count} proxy decision{plural} pending ratification"
-
-            abstract = (
-                f"**Latest Decision**\n"
-                f"- **Category**: {category}\n"
-                f"- **Action**: {action}\n"
-                f"- **Trust Level**: L{trust_level}\n"
-                f"- **Confidence**: {confidence:.0%}\n"
-                f"- **Question**: {question[ :100 ]}"
-            )
-
-            import asyncio
-            asyncio.ensure_future( self._notify(
-                team_io,
-                message           = message,
-                role              = "lead",
-                priority          = "medium",
-                abstract          = abstract,
-                progress_group_id = batch_id,
-            ) )
-
-            # Also broadcast WebSocket event for ratify page real-time updates
-            try:
-                http_requests.post( f"{base_url}/api/ws/emit", json={
-                    "event" : "proxy_decision_new",
-                    "data"  : {
-                        "category"      : category,
-                        "action"        : action,
-                        "trust_level"   : trust_level,
-                        "confidence"    : confidence,
-                        "question"      : question[ :100 ],
-                        "pending_count" : count,
-                    }
-                }, timeout=_SERVER_TRANSPORT_TIMEOUT_SECONDS )
-            except Exception:
-                pass  # WebSocket broadcast is best-effort
-
-        except Exception as e:
-            logger.warning( f"Proxy summary notification failed (non-fatal): {e}" )
+        answer = await team_io.ask_confirmation_answer( question, role, default, timeout, abstract )
+        return answer.approved
 
     async def _check_in_with_user( self, team_io, prompt, timeout=None ):
         """
@@ -1986,7 +1462,7 @@ INSTRUCTIONS:
         Get current orchestrator state for external monitoring.
 
         Returns:
-            dict: Current state, progress, guard status, and proxy status
+            dict: Current state, progress and guard status
         """
         state = {
             "orchestrator_state" : self.current_state.value,
@@ -1996,18 +1472,6 @@ INSTRUCTIONS:
             "tokens_used"        : self.tokens_used,
             "dry_run"            : self.config.dry_run,
         }
-
-        # Decision proxy fields (Phase 4 light-up)
-        if self.proxy is not None:
-            state[ "proxy_trust_mode" ]     = self.proxy.trust_mode
-            state[ "proxy_trust_levels" ]   = self.proxy.trust_tracker.get_all_levels()
-            state[ "proxy_trust_stats" ]    = self.proxy.trust_tracker.get_stats()
-            state[ "proxy_circuit_breaker" ] = self.proxy.circuit_breaker.get_status()
-        else:
-            state[ "proxy_trust_mode" ]     = "disabled"
-            state[ "proxy_trust_levels" ]   = {}
-            state[ "proxy_trust_stats" ]    = {}
-            state[ "proxy_circuit_breaker" ] = {}
 
         return state
 

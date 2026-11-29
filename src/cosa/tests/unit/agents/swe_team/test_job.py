@@ -58,11 +58,10 @@ def _mk_job( **overrides ):
 class TestInitAndDisplay( unittest.TestCase ):
 
     def test_init_stores_attrs_and_id_prefix( self ):
-        j = _mk_job( dry_run=True, lead_model="opus", budget=3.0, trust_mode="active" )
+        j = _mk_job( dry_run=True, lead_model="opus", budget=3.0 )
         self.assertEqual( j.task, "Add a health check endpoint" )
         self.assertTrue( j.dry_run )
         self.assertEqual( j.lead_model, "opus" )
-        self.assertEqual( j._trust_mode_override, "active" )
         self.assertIsNone( j._orchestrator )
         self.assertIsNone( j.cost_summary )
         self.assertTrue( j.id_hash.startswith( "swe-" ) )
@@ -169,7 +168,7 @@ class TestExecuteLive( unittest.TestCase ):
         return mods, vio, config, orch, orch_cls
 
     def test_live_with_overrides_and_user_messages( self ):
-        j = _mk_job( debug=True, dry_run=False, trust_mode="active",
+        j = _mk_job( debug=True, dry_run=False,
                      lead_model="opus", worker_model="sonnet", budget=9.0, timeout=600 )
         mods, vio, config, orch, orch_cls = self._live_patches()
         client = MagicMock()
@@ -178,13 +177,10 @@ class TestExecuteLive( unittest.TestCase ):
             out = _run( j._execute() )
         self.assertEqual( out, "LIVE RESULT" )
         # Per-job overrides applied to config.
-        self.assertEqual( config.trust_mode, "active" )
         self.assertEqual( config.lead_model, "opus" )
         self.assertEqual( config.worker_model, "sonnet" )
         self.assertEqual( config.budget_usd, 9.0 )
         self.assertEqual( config.wall_clock_timeout_secs, 600 )
-        # D2 (row 251f26fb): the job's user keys the persisted trust rows, so it must reach the orchestrator.
-        self.assertEqual( orch_cls.call_args.kwargs[ "user_email" ], "u@x.ai" )
         snc.assert_called_once()
         client.stop_sync.assert_called_once()   # finally cleanup
         vio.clear_job_id.assert_called_once()
@@ -256,23 +252,6 @@ class TestExecuteDryRun( unittest.TestCase ):
             "cosa.rest.db.database"                                  : db_mod,
             "cosa.rest.db.repositories.proxy_decision_repository"    : repo_mod,
         }, db_session, repo_instance
-
-    def test_dry_run_full_path_logs_decisions( self ):
-        j = _mk_job( dry_run=True, debug=True )
-        vio = MagicMock()
-        vio.notify = AsyncMock()
-        mods, db_session, repo = self._patch_db()
-        with patch.dict( sys.modules, mods ), \
-             patch.object( job_mod.asyncio, "sleep", AsyncMock() ):
-            out = _run( j._execute_dry_run( vio ) )
-        self.assertIn( "Dry run complete", out )
-        self.assertEqual( j.cost_summary[ "total_cost_usd" ], 0.0 )
-        self.assertIn( "abstract", j.artifacts )
-        # 10 phases, 3 None-question phases (0,1,8) → 7 logged decisions.
-        self.assertEqual( repo.log_decision.call_count, 7 )
-        db_session.commit.assert_called_once()
-        # Two notify calls: per-phase loop (10) + completion (1).
-        self.assertEqual( vio.notify.await_count, 11 )
 
     def test_dry_run_fewer_phases( self ):
         # dry_run_phases=2 → only phases 0,1 (both None-question) → 0 decisions.

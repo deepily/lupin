@@ -9,7 +9,7 @@ Agent packages import from here, not the other way around.
 
 Modules:
     `plan_writer`: structured markdown plan document writer (agent-agnostic).
-    `git_strategist`: trust-level to git action mapping (the git phase of BFE/TFE).
+    `git_strategist`: the configured git strategy, commit or branch and PR (the git phase of BFE/TFE).
     `fix_executor`: coder+tester loop with polymorphic prompt registry (the fix phase of BFE/TFE).
 
 Future modules (pending extraction):

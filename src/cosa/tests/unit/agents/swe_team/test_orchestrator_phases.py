@@ -57,8 +57,8 @@ def _assistant( *blocks ):
     return orch_mod.AssistantMessage( content=list( blocks ), model="claude" )
 
 
-def _mk_orch( dry_run=False, trust_mode="disabled", debug=False, **cfg_over ):
-    cfg = SweTeamConfig( dry_run=dry_run, trust_mode=trust_mode, **cfg_over )
+def _mk_orch( dry_run=False, debug=False, **cfg_over ):
+    cfg = SweTeamConfig( dry_run=dry_run, **cfg_over )
     return SweTeamOrchestrator( task_description="Build X", config=cfg, job_id="swe-1", debug=debug )
 
 

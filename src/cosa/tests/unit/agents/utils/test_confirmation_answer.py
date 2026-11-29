@@ -84,17 +84,6 @@ def test_bool_wrapper_returns_exactly_todays_value_for_every_shape( raw, stance,
         assert _run( d.ask_confirmation( "Proceed?" ) ) is approved
 
 
-def test_answer_records_the_carrying_notification_id():
-    d = AgentNotificationDispatcher( agent_type="test.agent" )
-
-    async def go():
-        with patch.object( mod, "_notify_user_sync", return_value=_resp( 0, "no" ) ):
-            await d.ask_confirmation_answer( "Proceed?" )
-        return mod.take_last_ask_notification_id()
-
-    assert _run( go() ) == "n-1"
-
-
 def test_answer_with_no_response_raises_the_same_timeout_as_the_bool_wrapper():
     d = AgentNotificationDispatcher( agent_type="test.agent" )
     with patch.object( mod, "_notify_user_sync", return_value=_resp( 2, None ) ):

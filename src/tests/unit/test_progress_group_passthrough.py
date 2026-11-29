@@ -347,7 +347,7 @@ class TestSweTeamDelegationLoopGroupIds:
 
         orch = SweTeamOrchestrator(
             task_description = "Build X",
-            config           = SweTeamConfig( trust_mode="disabled", enable_checkins=False ),
+            config           = SweTeamConfig( enable_checkins=False ),
             job_id           = "swe-pg",
         )
         notify = AsyncMock()
@@ -432,7 +432,7 @@ def _run_stream( method_name, call_args, result_message_count=3 ):
 
     orch = SweTeamOrchestrator(
         task_description = "Build X",
-        config           = SweTeamConfig( trust_mode="disabled" ),
+        config           = SweTeamConfig(),
         job_id           = "swe-pg",
     )
     hook = AsyncMock()

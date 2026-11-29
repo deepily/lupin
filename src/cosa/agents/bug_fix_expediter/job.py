@@ -250,10 +250,12 @@ class BugFixExpediterJob( AgenticJobBase ):
             # Phase 1: Diagnose (Lead agent analyzes failure)
             from cosa.agents.bug_fix_expediter.orchestrator import BFEOrchestrator
             from cosa.agents.bug_fix_expediter.config import BugFixExpediterConfig
+            from cosa.agents.shared.git_strategist import require_git_strategy
             from cosa.config.configuration_manager import ConfigurationManager
 
             config_mgr = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
             config     = BugFixExpediterConfig.from_config( config_mgr, debug=self.debug )
+            require_git_strategy( config.git_strategy, "bug fix expediter git strategy" )
 
             # Per-invocation model overrides (e.g. E2E --cheap runs)
             if self.lead_model_override:
@@ -312,7 +314,7 @@ class BugFixExpediterJob( AgenticJobBase ):
                     orchestrator.fix_result = fix_result
                     self.artifacts[ "fix_result" ] = fix_result.model_dump()
 
-                    # Phase 5: Git strategy (commit / branch / PR based on trust proxy)
+                    # Phase 5: Git strategy (commit, or branch and PR, as configured)
                     if fix_result.success and orchestrator.last_files_changed:  # pragma: no branch - false-arc unrepresentable: trailing if inside async-with; both outcomes covered (test_job: git-run + git-skipped)
                         fix_result = await orchestrator.run_git_strategy(
                             fix_result, orchestrator.last_files_changed, plan_path

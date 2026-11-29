@@ -158,8 +158,8 @@ class TestTfeExecuteVoiceRouting:
              patch( "cosa.agents.test_fix_expediter.config.TestFixExpediterConfig" ) as MockCfg, \
              patch( "cosa.agents.test_fix_expediter.voice_io.notify", new_callable=AsyncMock ):
             mock_load.return_value = MagicMock( user_email="forensics@test.com" )
-            MockCfg.from_config.return_value = MagicMock()
-            MockCfg.return_value = MagicMock()
+            MockCfg.from_config.return_value = MagicMock( git_strategy="commit" )
+            MockCfg.return_value = MagicMock( git_strategy="commit" )
             orch_instance = MagicMock()
             orch_instance.last_plan_path      = None
             orch_instance.proposed_fixes      = []
@@ -195,8 +195,8 @@ class TestTfeExecuteVoiceRouting:
              patch( "cosa.agents.test_fix_expediter.snapshot_loader.load_from_path" ) as mock_load, \
              patch( "cosa.agents.test_fix_expediter.config.TestFixExpediterConfig" ) as MockCfg:
             mock_load.return_value = MagicMock()
-            MockCfg.from_config.return_value = MagicMock()
-            MockCfg.return_value = MagicMock()
+            MockCfg.from_config.return_value = MagicMock( git_strategy="commit" )
+            MockCfg.return_value = MagicMock( git_strategy="commit" )
             orch_instance = MagicMock()
             orch_instance.last_plan_path = None
             orch_instance.run_phase0_cluster = AsyncMock( side_effect=RuntimeError( "phase0-fail-marker" ) )
@@ -275,8 +275,8 @@ class TestTfeExecuteStoresPlanPath:
              patch( "cosa.agents.test_fix_expediter.config.TestFixExpediterConfig" ) as MockCfg, \
              patch( "cosa.agents.test_fix_expediter.voice_io.notify", new_callable=AsyncMock ):
             mock_load.return_value = MagicMock()
-            MockCfg.from_config.return_value = MagicMock()
-            MockCfg.return_value = MagicMock()
+            MockCfg.from_config.return_value = MagicMock( git_strategy="commit" )
+            MockCfg.return_value = MagicMock( git_strategy="commit" )
             orch_instance = MagicMock()
             orch_instance.last_plan_path = mock_plan_path
             orch_instance.run_phase0_cluster = AsyncMock( return_value=[] )
@@ -448,8 +448,8 @@ class TestTfeCompletionReport:
              patch( "cosa.agents.test_fix_expediter.snapshot_loader.load_from_path" ) as mock_load, \
              patch( "cosa.agents.test_fix_expediter.config.TestFixExpediterConfig" ) as MockCfg:
             mock_load.return_value = MagicMock( failures=[ {"name": "test_a"}, {"name": "test_b"} ] )
-            MockCfg.from_config.return_value = MagicMock()
-            MockCfg.return_value = MagicMock()
+            MockCfg.from_config.return_value = MagicMock( git_strategy="commit" )
+            MockCfg.return_value = MagicMock( git_strategy="commit" )
             orch_instance = MagicMock()
             orch_instance.last_plan_path      = "/var/lupin/io/swe-team/plans/test/plan.md"
             orch_instance.proposed_fixes      = [ MagicMock() ]
@@ -506,8 +506,8 @@ class TestTfeCompletionReport:
              patch( "cosa.agents.test_fix_expediter.snapshot_loader.load_from_path" ) as mock_load, \
              patch( "cosa.agents.test_fix_expediter.config.TestFixExpediterConfig" ) as MockCfg:
             mock_load.return_value = MagicMock( failures=[] )
-            MockCfg.from_config.return_value = MagicMock()
-            MockCfg.return_value = MagicMock()
+            MockCfg.from_config.return_value = MagicMock( git_strategy="commit" )
+            MockCfg.return_value = MagicMock( git_strategy="commit" )
             orch_instance = MagicMock()
             orch_instance.last_plan_path      = None
             orch_instance.proposed_fixes      = []
@@ -571,8 +571,8 @@ class TestTfeNotificationSenderId:
              patch( "cosa.agents.utils.agent_notification_dispatcher._notify_user_async",
                     side_effect=lambda request: captured.append( request ) ):
             mock_load.return_value = MagicMock( user_email="forensics@test.com" )
-            MockCfg.from_config.return_value = MagicMock()
-            MockCfg.return_value = MagicMock()
+            MockCfg.from_config.return_value = MagicMock( git_strategy="commit" )
+            MockCfg.return_value = MagicMock( git_strategy="commit" )
             orch_instance = MagicMock()
             orch_instance.last_plan_path      = None
             orch_instance.proposed_fixes      = []

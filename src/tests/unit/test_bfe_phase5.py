@@ -1,7 +1,7 @@
 """
-Unit tests for Bug Fix Expediter Phase 5: Trust Proxy + Git Strategy.
+Unit tests for Bug Fix Expediter Phase 5: git strategy.
 
-Tests orchestrator proxy initialization, run_git_strategy branching,
+Tests run_git_strategy branching,
 slug generation, plan writer git references update, and FixResult git fields.
 """
 
@@ -20,13 +20,6 @@ from cosa.agents.bug_fix_expediter.state import (
 from cosa.agents.bug_fix_expediter.config import BugFixExpediterConfig
 from cosa.agents.bug_fix_expediter.orchestrator import BFEOrchestrator
 from cosa.agents.bug_fix_expediter.plan_writer import PlanWriter
-from tests.helpers.fake_database import fake_trust_store
-
-
-@pytest.fixture( autouse=True )
-def trust_store( monkeypatch ):
-    """The orchestrator reads stored trust answers when it is built; answer from memory."""
-    yield from fake_trust_store( monkeypatch )
 
 
 # =============================================================================
@@ -51,7 +44,7 @@ def orchestrator( dead_job_context ):
     return BFEOrchestrator(
         dead_job_context = dead_job_context,
         extra_context    = "",
-        config           = BugFixExpediterConfig(),   # trust_mode defaults to "shadow"
+        config           = BugFixExpediterConfig(),
         session_id       = "wise-penguin",
         job_id           = "bfe-test123",
         debug            = False,
@@ -71,76 +64,6 @@ def failed_fix_result():
 # =============================================================================
 # Proxy initialization
 # =============================================================================
-
-def test_proxy_init_shadow_mode_default( orchestrator ):
-    """Default trust_mode=shadow should either init proxy or fall back to None."""
-    # Either import succeeds and proxy is set, or it fails gracefully
-    # In either case: last_files_changed must be an empty list
-    assert orchestrator.last_files_changed == []
-    # If proxy was initialized, it should be in shadow mode
-    if orchestrator.proxy is not None:
-        assert orchestrator.proxy.trust_mode == "shadow"
-
-
-def test_proxy_init_exception_falls_back_to_none( dead_job_context ):
-    """If EngineeringStrategy constructor raises, proxy should be None (safe default)."""
-    import cosa.agents.swe_team.proxy as proxy_pkg
-    with patch.object( proxy_pkg, "EngineeringStrategy", side_effect=Exception( "boom" ) ):
-        orch = BFEOrchestrator(
-            dead_job_context = dead_job_context,
-            extra_context    = "",
-            config           = BugFixExpediterConfig(),
-            session_id       = "s1",
-            job_id           = "j1",
-            debug            = False,
-        )
-    assert orch.proxy is None
-    assert orch.last_files_changed == []
-    # Trust level resolution still works (returns L1)
-    assert orch._resolve_trust_level() == 1
-
-
-def _build_bfe( dead_job_context ):
-    """
-    Build a BFEOrchestrator on the default config.
-
-    Requires:
-        - dead_job_context is a DeadJobContext
-
-    Ensures:
-        - returns the constructed orchestrator
-    """
-    return BFEOrchestrator(
-        dead_job_context = dead_job_context,
-        extra_context    = "",
-        config           = BugFixExpediterConfig(),
-        session_id       = "s1",
-        job_id           = "j1",
-        debug            = False,
-    )
-
-
-def test_proxy_carries_the_ini_caps_and_audit_rate( dead_job_context ):
-    """The INI category caps and audit rate reach the BFE trust proxy."""
-    with patch( "cosa.config.configuration_manager.ConfigurationManager", MagicMock() ), \
-         patch( "cosa.agents.decision_proxy.config.trust_proxy_config_from_config_mgr",
-                return_value={ "l4_audit_sample_rate": 0.37 } ), \
-         patch( "cosa.agents.swe_team.proxy.config.swe_proxy_config_from_config_mgr",
-                return_value={ "accepted_senders": [ "a@x" ], "deployment_cap_level": 2 } ):
-        orch = _build_bfe( dead_job_context )
-    assert orch.proxy.l4_audit_rate == 0.37
-    assert orch.proxy.trust_tracker.categories[ "deployment" ].cap_level == 2
-
-
-def test_unknown_trust_model_is_refused_not_defaulted_to_l1( dead_job_context ):
-    """An unknown trust model stops BFE start instead of leaving the proxy unset."""
-    from cosa.agents.decision_proxy.errors import InvalidTrustModelError
-    with patch( "cosa.config.configuration_manager.ConfigurationManager", MagicMock() ), \
-         patch( "cosa.agents.decision_proxy.config.trust_proxy_config_from_config_mgr",
-                side_effect=InvalidTrustModelError( "trust model must be one of" ) ):
-        with pytest.raises( InvalidTrustModelError ):
-            _build_bfe( dead_job_context )
-
 
 # =============================================================================
 # run_git_strategy guards
@@ -170,29 +93,6 @@ def test_run_git_strategy_skips_when_no_files( orchestrator, successful_fix_resu
 # =============================================================================
 # Trust level resolution
 # =============================================================================
-
-def test_resolve_trust_level_no_proxy_returns_l1( orchestrator ):
-    """Without a proxy, trust level defaults to L1 (conservative)."""
-    orchestrator.proxy = None
-    assert orchestrator._resolve_trust_level() == 1
-
-
-def test_resolve_trust_level_proxy_without_tracker_returns_l1( orchestrator ):
-    """Proxy missing trust_tracker attr → L1 fallback."""
-    mock_proxy = MagicMock( spec=[] )   # no trust_tracker attr
-    orchestrator.proxy = mock_proxy
-    assert orchestrator._resolve_trust_level() == 1
-
-
-def test_resolve_trust_level_reads_get_level_method( orchestrator ):
-    """If tracker exposes get_level(category), use its return value."""
-    mock_tracker = MagicMock()
-    mock_tracker.get_level.return_value = 3
-    mock_proxy = MagicMock( trust_tracker=mock_tracker )
-    orchestrator.proxy = mock_proxy
-    assert orchestrator._resolve_trust_level() == 3
-    mock_tracker.get_level.assert_called_with( "engineering" )
-
 
 # =============================================================================
 # Slug generation

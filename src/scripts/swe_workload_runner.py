@@ -21,7 +21,6 @@ Usage:
     python src/scripts/swe_workload_runner.py --category testing # Single category
     python src/scripts/swe_workload_runner.py --limit 3          # First 3 tasks
     python src/scripts/swe_workload_runner.py --live             # Live mode (not dry-run)
-    python src/scripts/swe_workload_runner.py --trust-mode shadow  # Set trust mode
 
 Output:
     io/decision-proxies/workload-manifest-swe-team-catalog-{category|all}-{dry-run|live}-{timestamp}.jsonl
@@ -131,7 +130,7 @@ def get_websocket_session_id( headers ):
 # Submit + Poll
 # ---------------------------------------------------------------------------
 
-def submit_task( task, headers, ws_id, dry_run=True, trust_mode=None ):
+def submit_task( task, headers, ws_id, dry_run=True ):
     """
     Submit a single SWE team task.
 
@@ -147,8 +146,6 @@ def submit_task( task, headers, ws_id, dry_run=True, trust_mode=None ):
         "task"    : task[ "task" ],
         "dry_run" : dry_run,
     }
-    if trust_mode:
-        args[ "trust_mode" ] = trust_mode
 
     # ONE DOOR NOW. The dedicated endpoint this used to post to is retired and answers
     # 410 naming /api/v2/submit, which takes the routing command as a string and the
@@ -285,7 +282,7 @@ def capture_decisions_for_job( job_id ):
 # Main Runner
 # ---------------------------------------------------------------------------
 
-def run_workload( tasks, dry_run=True, trust_mode=None, manifest_path=None, category=None ):
+def run_workload( tasks, dry_run=True, manifest_path=None, category=None ):
     """
     Run the full workload: authenticate, submit tasks, capture decisions.
 
@@ -301,7 +298,7 @@ def run_workload( tasks, dry_run=True, trust_mode=None, manifest_path=None, cate
     print( f"\n{'='*70}" )
     print( f"SWE Workload Runner" )
     print( f"{'='*70}" )
-    print( f"Tasks: {len( tasks )}, dry_run={dry_run}, trust_mode={trust_mode or 'default'}" )
+    print( f"Tasks: {len( tasks )}, dry_run={dry_run}" )
     print()
 
     # Authenticate
@@ -330,7 +327,7 @@ def run_workload( tasks, dry_run=True, trust_mode=None, manifest_path=None, cate
         print( f"\n[{i + 1}/{len( tasks )}] {task_id}: {task[ 'task' ][ :60 ]}..." )
 
         # Submit
-        job_id, error = submit_task( task, headers, ws_id, dry_run=dry_run, trust_mode=trust_mode )
+        job_id, error = submit_task( task, headers, ws_id, dry_run=dry_run )
         if error:
             print( f"  FAILED: {error}" )
             results.append( {
@@ -413,7 +410,6 @@ def main():
     parser.add_argument( "--category", type=str, default=None, help="Filter catalog by category" )
     parser.add_argument( "--limit", type=int, default=None, help="Limit number of tasks" )
     parser.add_argument( "--live", action="store_true", help="Run in live mode (not dry-run)" )
-    parser.add_argument( "--trust-mode", type=str, default=None, help="Trust mode: shadow, suggest, active" )
     parser.add_argument( "--manifest", type=str, default=None, help="Output manifest path" )
     args = parser.parse_args()
 
@@ -431,7 +427,6 @@ def main():
     results, manifest_path = run_workload(
         tasks,
         dry_run=dry_run,
-        trust_mode=args.trust_mode,
         manifest_path=args.manifest,
         category=args.category,
     )

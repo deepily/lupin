@@ -3,7 +3,6 @@ Unit tests for cosa.agents.bug_fix_expediter.orchestrator.BFEOrchestrator —
 NON-phase surface (helpers, parsing, checkpoint, options, state/notify/cancel).
 
 Covers:
-  - __init__               : proxy init success / ImportError / generic-Exception
   - save_checkpoint        : populated vs empty state; with/without dead_job_context/plan_path
   - load_checkpoint        : populated vs all-None snapshot
   - set_resume_phase
@@ -14,7 +13,7 @@ Covers:
   - _fallback_diagnosis / _fallback_proposal / _auto_select_fix
   - _build_diagnosis_abstract / _build_proposal_abstract  (evidence/components/selected variants)
   - render_worktree_artifacts_abstract : empty / strategy+branch+commit variants
-  - _generate_slug / _resolve_trust_level (delegate to GitStrategist)
+  - _generate_slug (delegates to GitStrategist)
   - _build_{lead,proposal,coder,tester}_options
   - _notify (narrate-gate / success / raise-swallow) · _emit_state (callback ok/raise/none)
   - _is_cancelled / _drain_user_messages / queue_user_message
@@ -30,7 +29,6 @@ Created 2026-05-31 by Mr. Radio 🦉 (CoSA coverage campaign, agents Tier-2, exp
 
 import asyncio
 import queue
-import sys
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -55,20 +53,17 @@ def _ctx():
 
 
 def _orch( *, config=None, debug=False, **over ):
-    # Proxy init builds EngineeringStrategy through the shared builder; patch it to a harmless mock by default.
-    with patch( "cosa.agents.swe_team.proxy.EngineeringStrategy",
-                MagicMock() ):
-        return BFEOrchestrator(
-            dead_job_context = over.get( "ctx", _ctx() ),
-            extra_context    = over.get( "extra_context", "" ),
-            config           = config or BugFixExpediterConfig(),
-            session_id       = "s1",
-            job_id           = "bfe-job::u1",
-            on_state_change  = over.get( "on_state_change", None ),
-            cancel_check     = over.get( "cancel_check", None ),
-            debug            = debug,
-            verbose          = over.get( "verbose", False ),
-        )
+    return BFEOrchestrator(
+        dead_job_context = over.get( "ctx", _ctx() ),
+        extra_context    = over.get( "extra_context", "" ),
+        config           = config or BugFixExpediterConfig(),
+        session_id       = "s1",
+        job_id           = "bfe-job::u1",
+        on_state_change  = over.get( "on_state_change", None ),
+        cancel_check     = over.get( "cancel_check", None ),
+        debug            = debug,
+        verbose          = over.get( "verbose", False ),
+    )
 
 
 def _diag( **over ):
@@ -81,51 +76,6 @@ def _fix( **over ):
     kw = dict( title="T", description="d", fix_type="config_change", confidence=0.9 )
     kw.update( over )
     return ProposedFix( **kw )
-
-
-# ===========================================================================
-# __init__ proxy branches
-# ===========================================================================
-class TestInit( unittest.TestCase ):
-
-    def test_proxy_init_success_debug( self ):
-        with patch( "cosa.agents.swe_team.proxy.EngineeringStrategy",
-                    MagicMock( return_value="PROXY" ) ):
-            orch = BFEOrchestrator(
-                dead_job_context=_ctx(), extra_context="", config=BugFixExpediterConfig(),
-                session_id="s", job_id="bfe-1", debug=True,
-            )
-        self.assertEqual( orch.proxy, "PROXY" )
-        self.assertEqual( orch.current_phase, BFEPhase.PACKAGING )
-
-    def test_proxy_import_error_defaults_none( self ):
-        # Setting the module to None makes `from ... import EngineeringStrategy` raise ImportError.
-        with patch.dict( sys.modules,
-                         { "cosa.agents.swe_team.strategy_builder": None } ):
-            orch = BFEOrchestrator(
-                dead_job_context=_ctx(), extra_context="", config=BugFixExpediterConfig(),
-                session_id="s", job_id="bfe-1", debug=True,
-            )
-        self.assertIsNone( orch.proxy )
-
-    def test_proxy_unknown_trust_model_is_refused_not_defaulted( self ):
-        from cosa.agents.decision_proxy.errors import InvalidTrustModelError
-        with patch( "cosa.agents.swe_team.strategy_builder.build_ini_engineering_strategy",
-                    MagicMock( side_effect=InvalidTrustModelError( "gaussian" ) ) ):
-            with self.assertRaisesRegex( InvalidTrustModelError, "gaussian" ):
-                BFEOrchestrator(
-                    dead_job_context=_ctx(), extra_context="", config=BugFixExpediterConfig(),
-                    session_id="s", job_id="bfe-1",
-                )
-
-    def test_proxy_generic_exception_defaults_none( self ):
-        with patch( "cosa.agents.swe_team.proxy.EngineeringStrategy",
-                    MagicMock( side_effect=ValueError( "boom" ) ) ):
-            orch = BFEOrchestrator(
-                dead_job_context=_ctx(), extra_context="", config=BugFixExpediterConfig(),
-                session_id="s", job_id="bfe-1", debug=True,
-            )
-        self.assertIsNone( orch.proxy )
 
 
 # ===========================================================================
@@ -381,13 +331,6 @@ class TestStaticHelpers( unittest.TestCase ):
         with patch.object( orch_mod.GitStrategist, "generate_slug", return_value="fix/2026-x" ) as g:
             self.assertEqual( BFEOrchestrator._generate_slug( "some text" ), "fix/2026-x" )
             g.assert_called_once_with( "some text" )
-
-    def test_resolve_trust_level_delegates( self ):
-        orch = _orch()
-        with patch.object( orch_mod.GitStrategist, "resolve_trust_level", return_value=4 ) as r:
-            self.assertEqual( orch._resolve_trust_level(), 4 )
-            r.assert_called_once_with( orch.proxy )
-
 
 # ===========================================================================
 # option builders

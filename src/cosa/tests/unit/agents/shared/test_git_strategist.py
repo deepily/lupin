@@ -40,40 +40,6 @@ def make_git_ops( with_push_branch=True, **overrides ):
 
 
 # ===========================================================================
-# resolve_trust_level, static
-# ===========================================================================
-class TestResolveTrustLevel( unittest.TestCase ):
-
-    def test_none_proxy( self ):
-        self.assertEqual( GitStrategist.resolve_trust_level( None ), 1 )
-
-    def test_tracker_none( self ):
-        self.assertEqual( GitStrategist.resolve_trust_level( SimpleNamespace( trust_tracker=None ) ), 1 )
-
-    def test_get_level( self ):
-        tracker = SimpleNamespace( get_level=lambda role: 3 )
-        self.assertEqual( GitStrategist.resolve_trust_level( SimpleNamespace( trust_tracker=tracker ) ), 3 )
-
-    def test_level_callable( self ):
-        tracker = SimpleNamespace( level=lambda: 4 )
-        self.assertEqual( GitStrategist.resolve_trust_level( SimpleNamespace( trust_tracker=tracker ) ), 4 )
-
-    def test_level_attribute( self ):
-        tracker = SimpleNamespace( level=5 )
-        self.assertEqual( GitStrategist.resolve_trust_level( SimpleNamespace( trust_tracker=tracker ) ), 5 )
-
-    def test_tracker_without_level_or_get_level( self ):
-        # tracker present but neither attr → falls through to return 1.
-        self.assertEqual(
-            GitStrategist.resolve_trust_level( SimpleNamespace( trust_tracker=object() ) ), 1
-        )
-
-    def test_exception_defaults_to_one( self ):
-        tracker = SimpleNamespace( get_level=MagicMock( side_effect=RuntimeError( "boom" ) ) )
-        self.assertEqual( GitStrategist.resolve_trust_level( SimpleNamespace( trust_tracker=tracker ) ), 1 )
-
-
-# ===========================================================================
 # generate_slug, static
 # ===========================================================================
 class TestGenerateSlug( unittest.TestCase ):
@@ -95,31 +61,31 @@ class TestGenerateSlug( unittest.TestCase ):
 # ===========================================================================
 class TestCommitAndPrSingle( unittest.IsolatedAsyncioTestCase ):
 
-    async def _run( self, git_ops, trust, notify=None ):
+    async def _run( self, git_ops, strategy, notify=None ):
         gs = GitStrategist( debug=True )
         notify = notify or AsyncMock()
         return await gs.commit_and_pr_single(
             git_ops=git_ops, files_changed=[ "a.py" ], commit_message="msg",
-            pr_title="t", pr_body="b", trust_level=trust, notify_fn=notify,
+            pr_title="t", pr_body="b", git_strategy=strategy, notify_fn=notify,
             push_enabled=True,   # these tests exercise the push path; the flag is off by default
         ), notify
 
     async def test_l1_commit_only_success( self ):
-        result, _ = await self._run( make_git_ops(), trust=1 )
+        result, _ = await self._run( make_git_ops(), strategy="commit" )
         self.assertEqual( result[ "git_strategy" ], "commit_only" )
         self.assertEqual( result[ "commit_hash" ], "abcdef1234" )
 
     async def test_l1_commit_fail( self ):
         ops = make_git_ops()
         ops.commit_on_branch = AsyncMock( return_value={ "success": False, "error": "dirty tree" } )
-        result, _ = await self._run( ops, trust=2 )
+        result, _ = await self._run( ops, strategy="commit" )
         self.assertIsNone( result[ "git_strategy" ] )
         self.assertEqual( result[ "error" ], "dirty tree" )
 
     async def test_l3_branch_create_fail( self ):
         ops = make_git_ops()
         ops.create_fix_branch = AsyncMock( return_value={ "success": False, "error": "no branch" } )
-        result, _ = await self._run( ops, trust=3 )
+        result, _ = await self._run( ops, strategy="branch_and_pr" )
         self.assertEqual( result[ "error" ], "no branch" )
         self.assertIsNone( result[ "git_strategy" ] )
 
@@ -128,7 +94,7 @@ class TestCommitAndPrSingle( unittest.IsolatedAsyncioTestCase ):
         gs  = GitStrategist( debug=True )
         result = await gs.commit_and_pr_single(
             git_ops=ops, files_changed=[ "a.py" ], commit_message="msg",
-            pr_title="t", pr_body="b", trust_level=3, notify_fn=AsyncMock(),
+            pr_title="t", pr_body="b", git_strategy="branch_and_pr", notify_fn=AsyncMock(),
             push_enabled=False,
         )
         self.assertEqual( result[ "git_strategy" ], "commit_only" )
@@ -139,7 +105,7 @@ class TestCommitAndPrSingle( unittest.IsolatedAsyncioTestCase ):
     async def test_l3_push_fail_checks_out_original( self ):
         ops = make_git_ops()
         ops.commit_and_push = AsyncMock( return_value={ "success": False, "error": "push denied" } )
-        result, _ = await self._run( ops, trust=3 )
+        result, _ = await self._run( ops, strategy="branch_and_pr" )
         self.assertEqual( result[ "error" ], "push denied" )
         ops.checkout_branch.assert_awaited_once_with( "main" )
 
@@ -148,12 +114,12 @@ class TestCommitAndPrSingle( unittest.IsolatedAsyncioTestCase ):
         ops = make_git_ops()
         ops.get_current_branch = AsyncMock( return_value="" )
         ops.commit_and_push = AsyncMock( return_value={ "success": False, "error": "push denied" } )
-        result, _ = await self._run( ops, trust=3 )
+        result, _ = await self._run( ops, strategy="branch_and_pr" )
         ops.checkout_branch.assert_not_awaited()
 
     async def test_l3_full_success_pr( self ):
         ops = make_git_ops()
-        result, _ = await self._run( ops, trust=4 )
+        result, _ = await self._run( ops, strategy="branch_and_pr" )
         self.assertEqual( result[ "git_strategy" ], "branch_and_pr" )
         self.assertEqual( result[ "pr_url" ], "http://pr/1" )
         ops.checkout_branch.assert_awaited_once_with( "main" )
@@ -163,7 +129,7 @@ class TestCommitAndPrSingle( unittest.IsolatedAsyncioTestCase ):
         ops = make_git_ops()
         ops.get_current_branch = AsyncMock( return_value="" )
         ops.create_pr = AsyncMock( return_value={ "success": False, "error": "gh missing" } )
-        result, _ = await self._run( ops, trust=5 )
+        result, _ = await self._run( ops, strategy="branch_and_pr" )
         self.assertEqual( result[ "git_strategy" ], "branch_only" )
         self.assertEqual( result[ "error" ], "gh missing" )
         ops.checkout_branch.assert_not_awaited()
@@ -171,7 +137,7 @@ class TestCommitAndPrSingle( unittest.IsolatedAsyncioTestCase ):
     async def test_exception_path_notify_ok( self ):
         ops = make_git_ops()
         ops.commit_on_branch = AsyncMock( side_effect=RuntimeError( "git exploded" ) )
-        result, notify = await self._run( ops, trust=1 )
+        result, notify = await self._run( ops, strategy="commit" )
         self.assertEqual( result[ "error" ], "git exploded" )
         notify.assert_awaited()
 
@@ -180,7 +146,7 @@ class TestCommitAndPrSingle( unittest.IsolatedAsyncioTestCase ):
         ops = make_git_ops()
         ops.commit_on_branch = AsyncMock( side_effect=RuntimeError( "git exploded" ) )
         notify = AsyncMock( side_effect=RuntimeError( "voice down" ) )
-        result, _ = await self._run( ops, trust=1, notify=notify )
+        result, _ = await self._run( ops, strategy="commit", notify=notify )
         self.assertEqual( result[ "error" ], "git exploded" )
 
 
@@ -189,17 +155,17 @@ class TestCommitAndPrSingle( unittest.IsolatedAsyncioTestCase ):
 # ===========================================================================
 class TestCommitAndPrMulti( unittest.IsolatedAsyncioTestCase ):
 
-    async def _run( self, git_ops, clusters, trust, notify=None, hint=None ):
+    async def _run( self, git_ops, clusters, strategy, notify=None, hint=None ):
         gs = GitStrategist( debug=False )
         notify = notify or AsyncMock()
         return await gs.commit_and_pr_multi(
-            git_ops=git_ops, clusters=clusters, trust_level=trust,
+            git_ops=git_ops, clusters=clusters, git_strategy=strategy,
             notify_fn=notify, pr_title="t", pr_body="b", branch_slug_hint=hint,
             push_enabled=True,   # these tests exercise the push path; the flag is off by default
         ), notify
 
     async def test_empty_clusters_errors( self ):
-        result, _ = await self._run( make_git_ops(), clusters=[ ], trust=1 )
+        result, _ = await self._run( make_git_ops(), clusters=[ ], strategy="commit" )
         self.assertIn( "empty clusters", result[ "error" ] )
 
     async def test_l1_commit_only_with_skip_and_fail( self ):
@@ -214,27 +180,27 @@ class TestCommitAndPrMulti( unittest.IsolatedAsyncioTestCase ):
             ( "c2", "t2", [ "b.py" ], "m2" ),
             ( "c3", "t3", [ ], "m3" ),          # no files → skip
         ]
-        result, _ = await self._run( ops, clusters, trust=1 )
+        result, _ = await self._run( ops, clusters, strategy="commit" )
         self.assertEqual( result[ "git_strategy" ], "commit_only" )
         self.assertEqual( result[ "commit_hashes" ], [ "hash1aaaa" ] )
         self.assertEqual( result[ "error" ], "conflict" )
 
     async def test_l1_all_skipped_no_strategy( self ):
         # single no-files cluster → nothing committed → git_strategy stays None.
-        result, _ = await self._run( make_git_ops(), [ ( "c1", "t", [ ], "m" ) ], trust=1 )
+        result, _ = await self._run( make_git_ops(), [ ( "c1", "t", [ ], "m" ) ], strategy="commit" )
         self.assertIsNone( result[ "git_strategy" ] )
         self.assertEqual( result[ "commit_hashes" ], [ ] )
 
     async def test_l3_branch_create_fail( self ):
         ops = make_git_ops()
         ops.create_fix_branch = AsyncMock( return_value={ "success": False, "error": "no branch" } )
-        result, _ = await self._run( ops, [ ( "c1", "t", [ "a.py" ], "m" ) ], trust=3 )
+        result, _ = await self._run( ops, [ ( "c1", "t", [ "a.py" ], "m" ) ], strategy="branch_and_pr" )
         self.assertEqual( result[ "error" ], "no branch" )
 
     async def test_l3_full_success_with_push_branch( self ):
         ops = make_git_ops( with_push_branch=True )
         clusters = [ ( "c1", "t1", [ "a.py" ], "m1" ), ( "c2", "t2", [ "b.py" ], "m2" ) ]
-        result, _ = await self._run( ops, clusters, trust=3, hint="my-fix" )
+        result, _ = await self._run( ops, clusters, strategy="branch_and_pr", hint="my-fix" )
         self.assertEqual( result[ "git_strategy" ], "branch_and_pr" )
         self.assertEqual( len( result[ "commit_hashes" ] ), 2 )
         self.assertEqual( result[ "pr_url" ], "http://pr/1" )
@@ -244,7 +210,7 @@ class TestCommitAndPrMulti( unittest.IsolatedAsyncioTestCase ):
         # The real GitOps has no push_branch. Nothing was pushed, so no "Pushed" message and no PR
         # (row c07aef9f); the commits stay local and the original branch is restored.
         ops = make_git_ops( with_push_branch=False )
-        result, notify = await self._run( ops, [ ( "c1", "t", [ "a.py" ], "m" ) ], trust=3 )
+        result, notify = await self._run( ops, [ ( "c1", "t", [ "a.py" ], "m" ) ], strategy="branch_and_pr" )
         self.assertEqual( result[ "git_strategy" ], "commit_only" )
         self.assertIn( "push_branch", result[ "error" ] )
         self.assertIsNone( result[ "pr_url" ] )
@@ -256,28 +222,28 @@ class TestCommitAndPrMulti( unittest.IsolatedAsyncioTestCase ):
 
     async def test_l3_says_pushed_only_after_a_successful_push( self ):
         ops = make_git_ops( with_push_branch=True )
-        result, notify = await self._run( ops, [ ( "c1", "t", [ "a.py" ], "m" ) ], trust=3, hint="my-fix" )
+        result, notify = await self._run( ops, [ ( "c1", "t", [ "a.py" ], "m" ) ], strategy="branch_and_pr", hint="my-fix" )
         messages = [ c.args[ 0 ] for c in notify.await_args_list ]
         self.assertTrue( any( m.startswith( "Pushed 1 commit(s)" ) for m in messages ) )
 
     async def test_l3_no_commits_rolls_back( self ):
         # all clusters no-files in L3 → no commit_hashes → checkout original + return.
         ops = make_git_ops()
-        result, _ = await self._run( ops, [ ( "c1", "t", [ ], "m" ) ], trust=3 )
+        result, _ = await self._run( ops, [ ( "c1", "t", [ ], "m" ) ], strategy="branch_and_pr" )
         self.assertEqual( result[ "commit_hashes" ], [ ] )
         ops.checkout_branch.assert_awaited_once_with( "main" )
 
     async def test_l3_commit_fail_in_loop( self ):
         ops = make_git_ops()
         ops.commit_on_branch = AsyncMock( return_value={ "success": False, "error": "conflict" } )
-        result, _ = await self._run( ops, [ ( "c1", "t", [ "a.py" ], "m" ) ], trust=3 )
+        result, _ = await self._run( ops, [ ( "c1", "t", [ "a.py" ], "m" ) ], strategy="branch_and_pr" )
         # no successful commits → rolled back
         self.assertEqual( result[ "commit_hashes" ], [ ] )
 
     async def test_l3_push_fail_restores_branch( self ):
         ops = make_git_ops( with_push_branch=True )
         ops.push_branch = AsyncMock( return_value={ "success": False, "error": "push denied" } )
-        result, _ = await self._run( ops, [ ( "c1", "t", [ "a.py" ], "m" ) ], trust=3 )
+        result, _ = await self._run( ops, [ ( "c1", "t", [ "a.py" ], "m" ) ], strategy="branch_and_pr" )
         self.assertEqual( result[ "git_strategy" ], "commit_only" )   # effectively local-only
         self.assertEqual( result[ "error" ], "push denied" )
         ops.checkout_branch.assert_awaited_once_with( "main" )
@@ -285,7 +251,7 @@ class TestCommitAndPrMulti( unittest.IsolatedAsyncioTestCase ):
     async def test_l3_pr_fail_degrades_branch_only( self ):
         ops = make_git_ops( with_push_branch=True )
         ops.create_pr = AsyncMock( return_value={ "success": False, "error": "gh missing" } )
-        result, _ = await self._run( ops, [ ( "c1", "t", [ "a.py" ], "m" ) ], trust=3 )
+        result, _ = await self._run( ops, [ ( "c1", "t", [ "a.py" ], "m" ) ], strategy="branch_and_pr" )
         self.assertEqual( result[ "git_strategy" ], "branch_only" )
         self.assertEqual( result[ "error" ], "gh missing" )
 
@@ -293,7 +259,7 @@ class TestCommitAndPrMulti( unittest.IsolatedAsyncioTestCase ):
         # original_branch "" → 370->372 `if original_branch:` false (skip checkout).
         ops = make_git_ops()
         ops.get_current_branch = AsyncMock( return_value="" )
-        result, _ = await self._run( ops, [ ( "c1", "t", [ ], "m" ) ], trust=3 )
+        result, _ = await self._run( ops, [ ( "c1", "t", [ ], "m" ) ], strategy="branch_and_pr" )
         self.assertEqual( result[ "commit_hashes" ], [ ] )
         ops.checkout_branch.assert_not_awaited()
 
@@ -302,7 +268,7 @@ class TestCommitAndPrMulti( unittest.IsolatedAsyncioTestCase ):
         ops = make_git_ops( with_push_branch=True )
         ops.get_current_branch = AsyncMock( return_value="" )
         ops.push_branch = AsyncMock( return_value={ "success": False, "error": "push denied" } )
-        result, _ = await self._run( ops, [ ( "c1", "t", [ "a.py" ], "m" ) ], trust=3 )
+        result, _ = await self._run( ops, [ ( "c1", "t", [ "a.py" ], "m" ) ], strategy="branch_and_pr" )
         self.assertEqual( result[ "git_strategy" ], "commit_only" )
         ops.checkout_branch.assert_not_awaited()
 
@@ -310,14 +276,14 @@ class TestCommitAndPrMulti( unittest.IsolatedAsyncioTestCase ):
         # original_branch "" → 417->428 `if original_branch:` false at end.
         ops = make_git_ops( with_push_branch=True )
         ops.get_current_branch = AsyncMock( return_value="" )
-        result, _ = await self._run( ops, [ ( "c1", "t", [ "a.py" ], "m" ) ], trust=3 )
+        result, _ = await self._run( ops, [ ( "c1", "t", [ "a.py" ], "m" ) ], strategy="branch_and_pr" )
         self.assertEqual( result[ "git_strategy" ], "branch_and_pr" )
         ops.checkout_branch.assert_not_awaited()
 
     async def test_exception_path_notify_ok( self ):
         ops = make_git_ops()
         ops.get_current_branch = AsyncMock( side_effect=RuntimeError( "git exploded" ) )
-        result, notify = await self._run( ops, [ ( "c1", "t", [ "a.py" ], "m" ) ], trust=3 )
+        result, notify = await self._run( ops, [ ( "c1", "t", [ "a.py" ], "m" ) ], strategy="branch_and_pr" )
         self.assertEqual( result[ "error" ], "git exploded" )
         notify.assert_awaited()
 
@@ -325,7 +291,7 @@ class TestCommitAndPrMulti( unittest.IsolatedAsyncioTestCase ):
         ops = make_git_ops()
         ops.get_current_branch = AsyncMock( side_effect=RuntimeError( "git exploded" ) )
         notify = AsyncMock( side_effect=RuntimeError( "voice down" ) )
-        result, _ = await self._run( ops, [ ( "c1", "t", [ "a.py" ], "m" ) ], trust=3, notify=notify )
+        result, _ = await self._run( ops, [ ( "c1", "t", [ "a.py" ], "m" ) ], strategy="branch_and_pr", notify=notify )
         self.assertEqual( result[ "error" ], "git exploded" )
 
 

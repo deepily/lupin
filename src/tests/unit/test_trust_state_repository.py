@@ -108,55 +108,6 @@ class TestUpdateAfterRatification:
 # Orchestrator._persist_trust_feedback() Integration
 # =============================================================================
 
-class TestOrchestratorPersistTrustFeedback:
-    """Tests for orchestrator's trust feedback DB persistence."""
-
-    def test_persist_trust_feedback_calls_update_after_ratification( self ):
-        """_persist_trust_feedback() calls TrustStateRepository.update_after_ratification()."""
-        from cosa.agents.swe_team.orchestrator import SweTeamOrchestrator
-        from cosa.agents.swe_team.config import SweTeamConfig
-
-        config = SweTeamConfig( trust_mode="shadow" )
-        orch = SweTeamOrchestrator(
-            task_description = "Test persist",
-            config           = config,
-            session_id       = "test-persist",
-        )
-
-        mock_repo = MagicMock()
-        mock_session = MagicMock()
-
-        with patch( "cosa.rest.db.database.get_db" ) as mock_get_db:
-            mock_get_db.return_value.__enter__ = MagicMock( return_value=mock_session )
-            mock_get_db.return_value.__exit__  = MagicMock( return_value=False )
-
-            with patch( "cosa.rest.db.repositories.proxy_decision_repository.TrustStateRepository", return_value=mock_repo ) as mock_cls:
-                orch._persist_trust_feedback( "testing", True )
-
-            mock_repo.update_after_ratification.assert_called_once_with(
-                user_email = "test-persist@swe.deepily.ai",
-                domain     = "swe",
-                category   = "testing",
-                approved   = True,
-            )
-
-    def test_persist_trust_feedback_failure_is_non_fatal( self ):
-        """_persist_trust_feedback() swallows exceptions without propagating."""
-        from cosa.agents.swe_team.orchestrator import SweTeamOrchestrator
-        from cosa.agents.swe_team.config import SweTeamConfig
-
-        config = SweTeamConfig( trust_mode="shadow" )
-        orch = SweTeamOrchestrator(
-            task_description = "Test error handling",
-            config           = config,
-            session_id       = "test-error",
-        )
-
-        with patch( "cosa.rest.db.database.get_db", side_effect=Exception( "DB connection failed" ) ):
-            # Should NOT raise
-            orch._persist_trust_feedback( "deployment", False )
-
-
 # =============================================================================
 # per-day decision history (row da64aaab)
 # =============================================================================

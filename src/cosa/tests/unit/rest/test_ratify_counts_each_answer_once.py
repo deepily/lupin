@@ -68,34 +68,6 @@ def _ratify( data_origin, metadata_json, approved=True ):
     return response, trust, repo
 
 
-@pytest.mark.parametrize( "raw, neither_switch", [
-    ( "yes", True ), ( "no", True ), ( "yes [comment: but x]", False ), ( "neither", False ),
-] )
-def test_an_answer_counted_live_is_not_counted_again_at_ratification( raw, neither_switch ):
-    row, live_counts = _gated_row( raw, neither_switch=neither_switch )
-    assert live_counts == 1, "the live gate must have counted this one, or the case proves nothing"
-
-    response, trust, repo = _ratify( row[ "data_origin" ], row[ "metadata_json" ] )
-
-    trust.update_after_ratification.assert_not_called()
-    repo.ratify.assert_called_once()                       # the ruling itself is still recorded on the row
-    assert response[ "trust_counted" ] is False
-    assert response[ "trust_skip_reason" ] == "counted when answered"
-
-
-@pytest.mark.parametrize( "raw, source, neither_switch", [
-    ( "yes", "default", True ), ( "neither", "human", True ), ( "yes [comment: but x]", "human", True ),
-] )
-def test_an_answer_the_live_gate_did_not_count_still_counts_at_ratification( raw, source, neither_switch ):
-    row, live_counts = _gated_row( raw, source=source, neither_switch=neither_switch )
-    assert live_counts == 0
-
-    response, trust, _ = _ratify( row[ "data_origin" ], row[ "metadata_json" ] )
-
-    trust.update_after_ratification.assert_called_once()
-    assert response[ "trust_counted" ] is True and response[ "trust_skip_reason" ] is None
-
-
 @pytest.mark.parametrize( "origin", [ "synthetic_generated", "synthetic_seed" ] )
 @pytest.mark.parametrize( "approved", [ True, False ] )
 def test_a_practice_row_never_moves_the_trust_counters( origin, approved ):

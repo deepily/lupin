@@ -23,7 +23,6 @@ Tester verification loop (current):
 - test_runner.py: Orchestrator-level pytest validation helper
 - VerificationResult model (state.py) and the coder-tester retry cycle (orchestrator.py)
 
-Decision proxy (current): proxy/ holds EngineeringStrategy, built by the orchestrator unless trust mode is "disabled".
 Queue job (current): job.py has SweTeamJob, which runs the orchestrator as a CJ Flow agentic job.
 
 Usage:

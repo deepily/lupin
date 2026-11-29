@@ -236,15 +236,6 @@ class TestSubmitTask:
         assert "websocket_id" not in seen[ "json" ][ "args" ]
         assert seen[ "headers" ] == { "Authorization": "Bearer t" }
 
-    def test_trust_mode_when_given_rides_in_args_and_is_absent_otherwise( self, monkeypatch ):
-        seen = self._capture( monkeypatch, _Resp( payload={ "job_id": "j" } ) )
-
-        swr.submit_task( _task(), {}, "ws", dry_run=False, trust_mode="shadow" )
-        assert seen[ "json" ][ "args" ] == { "task": "do the thing", "dry_run": False, "trust_mode": "shadow" }
-
-        swr.submit_task( _task(), {}, "ws", trust_mode=None )
-        assert "trust_mode" not in seen[ "json" ][ "args" ]
-
     def test_a_timeout_is_named_as_a_timeout_not_folded_into_the_generic_error( self, monkeypatch ):
         """
         `requests.exceptions.Timeout` has its own except arm ahead of the bare one.
@@ -514,8 +505,8 @@ def _wired( monkeypatch ):
     monkeypatch.setattr( swr, "login", lambda: ( "tok", { "Authorization": "Bearer tok" } ) )
     monkeypatch.setattr( swr, "get_websocket_session_id", lambda headers: "ws-1" )
 
-    def _submit( task, headers, ws_id, dry_run=True, trust_mode=None ):
-        state[ "submits" ].append( { "task": task, "dry_run": dry_run, "trust_mode": trust_mode, "ws_id": ws_id } )
+    def _submit( task, headers, ws_id, dry_run=True ):
+        state[ "submits" ].append( { "task": task, "dry_run": dry_run, "ws_id": ws_id } )
         return state[ "submit_returns" ].pop( 0 )
     def _poll( job_id, headers, timeout=swr.DEFAULT_TIMEOUT ):
         state[ "polls" ].append( job_id )
@@ -633,16 +624,15 @@ class TestRunWorkload:
 
         assert "workload-manifest-swe-team-catalog-all-dry-run-" in path
 
-    def test_dry_run_and_trust_mode_reach_submit_task_unchanged( self, _wired, tmp_path ):
+    def test_dry_run_reaches_submit_task_unchanged( self, _wired, tmp_path ):
         _wired[ "submit_returns" ]  = [ ( "j", None ) ]
         _wired[ "poll_returns" ]    = [ ( { "status": "done" }, None ) ]
         _wired[ "capture_returns" ] = [ [] ]
 
-        swr.run_workload( [ _task() ], dry_run=False, trust_mode="active",
+        swr.run_workload( [ _task() ], dry_run=False,
                           manifest_path=str( tmp_path / "m.jsonl" ) )
 
         assert _wired[ "submits" ][ 0 ][ "dry_run" ]    is False
-        assert _wired[ "submits" ][ 0 ][ "trust_mode" ] == "active"
         assert _wired[ "submits" ][ 0 ][ "ws_id" ]      == "ws-1"
 
     def test_a_job_whose_metadata_omits_status_still_prints_rather_than_raising( self, _wired, tmp_path, capsys ):
@@ -664,8 +654,8 @@ class TestMain:
         self.seen = {}
         monkeypatch.setattr( swr, "get_tasks_by_category",
                              lambda cat: self.catalog_returns( cat ) )
-        def _run( tasks, dry_run=True, trust_mode=None, manifest_path=None, category=None ):
-            self.seen.update( { "tasks": tasks, "dry_run": dry_run, "trust_mode": trust_mode,
+        def _run( tasks, dry_run=True, manifest_path=None, category=None ):
+            self.seen.update( { "tasks": tasks, "dry_run": dry_run,
                                 "manifest_path": manifest_path, "category": category } )
             return self.run_returns, "/tmp/m.jsonl"
         monkeypatch.setattr( swr, "run_workload", _run )
@@ -684,7 +674,6 @@ class TestMain:
         assert excinfo.value.code == 0
         assert self.seen[ "dry_run" ]    is True
         assert self.seen[ "category" ]   is None
-        assert self.seen[ "trust_mode" ] is None
         assert len( self.seen[ "tasks" ] ) == 3
 
     def test_the_live_flag_inverts_dry_run( self, monkeypatch ):
@@ -719,11 +708,10 @@ class TestMain:
             swr.main()
         assert len( self.seen[ "tasks" ] ) == 3
 
-    def test_trust_mode_and_manifest_reach_the_runner( self, monkeypatch ):
-        self._argv( monkeypatch, "--trust-mode", "shadow", "--manifest", "/tmp/out.jsonl" )
+    def test_the_manifest_reaches_the_runner( self, monkeypatch ):
+        self._argv( monkeypatch, "--manifest", "/tmp/out.jsonl" )
         with pytest.raises( SystemExit ):
             swr.main()
-        assert self.seen[ "trust_mode" ]    == "shadow"
         assert self.seen[ "manifest_path" ] == "/tmp/out.jsonl"
 
     def test_an_empty_selection_exits_one_before_authenticating( self, monkeypatch, capsys ):

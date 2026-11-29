@@ -202,30 +202,9 @@ def answer_source_is_human( source ):
     return source == "human"
 
 
-# Row 663f08d4: ask_confirmation returns a bool, so the id of the notification that carried the
-# question travels beside it. A ContextVar is per task, so concurrent jobs sharing one dispatcher
-# never read each other's id.
-_last_ask_notification_id = ContextVar( "last_ask_notification_id", default=None )
-
-
-def take_last_ask_notification_id():
-    """
-    Return and forget the id of the notification that carried the latest confirmation.
-
-    Requires:
-        - called from the task that awaited ask_confirmation
-
-    Ensures:
-        - returns the notifications row id string, or None when no ask has answered in this task
-        - a second call returns None
-    """
-    notification_id = _last_ask_notification_id.get()
-    _last_ask_notification_id.set( None )
-    return notification_id
-
-
 # Row 1b3202de (F9): get_feedback returns a string and present_choices a dict, so who gave the answer
-# travels beside them the same way, per task.
+# travels beside them in a ContextVar. A ContextVar is per task, so concurrent jobs sharing one
+# dispatcher never read each other's answer source.
 _last_ask_answer_source = ContextVar( "last_ask_answer_source", default=None )
 
 
@@ -551,9 +530,7 @@ class AgentNotificationDispatcher:
                 job_id            = job_id,
             )
 
-            _last_ask_notification_id.set( None )
             response: NotificationResponse = await asyncio.to_thread( _notify_user_sync, request )
-            _last_ask_notification_id.set( response.notification_id )
 
             if response.exit_code == 0 and response.response_value:
                 stance, comment = extract_qualifier_comment( response.response_value )

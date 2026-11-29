@@ -93,8 +93,8 @@ def _make_job( **over ):
 @contextmanager
 def _exec_patches( orch, from_config_raises=False ):
     """Patch every call-time collaborator inside job._execute."""
-    fake_cfg         = SimpleNamespace( lead_model="opus", worker_model="worker", thinking_effort=None )
-    fake_cfg_default = SimpleNamespace( lead_model="opus", worker_model="worker", thinking_effort=None )
+    fake_cfg         = SimpleNamespace( lead_model="opus", worker_model="worker", thinking_effort=None, git_strategy="commit" )
+    fake_cfg_default = SimpleNamespace( lead_model="opus", worker_model="worker", thinking_effort=None, git_strategy="commit" )
 
     cfg_cls = MagicMock()
     if from_config_raises:
