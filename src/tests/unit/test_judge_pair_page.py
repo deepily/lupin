@@ -626,3 +626,39 @@ def test_the_answers_can_be_selected_as_text_when_a_download_fails( tmp_path ):
     view = drive( tmp_path, [ START, [ "choose", "no" ], [ "click", "copy" ], VIEW ] )[ "views" ][ 0 ]
 
     assert view[ "restorestatus" ].startswith( "Text selected" ) and json.loads( view[ "exporttext" ] )[ 0 ][ "pair_id" ] == "p00"
+
+
+@pytest.mark.parametrize( "steps", [
+    [ START, [ "button", 1 ], [ "again", 1 ] ],
+    [ START, [ "again", 1 ] ],
+] )
+def test_a_double_click_answers_no_second_question( tmp_path, steps ):
+    """The second click lands on the screen the first one opened: after a choice, or after Start."""
+    out  = drive( tmp_path, steps + [ VIEW ] )
+    view = out[ "views" ][ 0 ]
+
+    assert len( out[ "export" ] ) == len( steps ) - 2 and view[ "part" ].endswith( f"{len( steps ) - 1} of 2" )
+    assert not any( b[ "chosen" ] for b in view[ "choices" ] )
+
+
+def test_a_click_after_the_pause_answers_the_next_question( tmp_path ):
+    out = drive( tmp_path, [ START, [ "button", 1 ], [ "button", 0 ] ] )
+
+    assert [ l[ "material_error" ] for l in out[ "export" ] ] == [ "no", "yes" ]
+
+
+def test_a_double_click_does_not_pass_the_part_two_warning( tmp_path ):
+    out = drive( tmp_path, [ START, [ "choose", "no" ], [ "button", 1 ], [ "again", "part2go" ], VIEW ] )
+
+    assert out[ "views" ][ 0 ][ "screens" ] == [ "part2screen" ] and out[ "saved" ][ "seen" ] == {}
+
+
+def test_the_page_names_every_kind_of_error_the_readers_were_given( tmp_path ):
+    pairs, readers = loaded( tmp_path )
+    html           = pp.render_page( pp.page_items( pairs, [ "p00" ], [], readers ), "t" )
+    means          = re.search( r'<div id="means"[\s\S]*?</div>', html ).group( 0 )
+
+    for words in ( "did not allow", "skipped something you required", "held back or put off", "something different", "condition or limit you never gave" ):
+        assert words in means, words
+    locked = drive( tmp_path, [ [ "go", 2 ], VIEW, [ "go", 0 ], VIEW ] )[ "views" ]
+    assert [ v[ "means_shown" ] for v in locked ] == [ False, True ]

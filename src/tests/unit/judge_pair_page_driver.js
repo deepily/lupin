@@ -2,6 +2,8 @@
 
 /* Usage: node judge_pair_page_driver.js <page.html> <steps.json> [<saved-state.json>]
    Each step is [ name, argument... ]: go <index>, choose <value>, note <text>, click <element id>,
+   button <n> (the n-th choice button), again <element id or n> (a second click at once; click and button
+   wait a second first, on the page's own clock),
    key <key> [<tag name of the focused element>] [<modifier>], restore <text>, restorefile <text or null>, or view.
    A view appends what the page shows. The line holds views, export (the export lines), saved (the stored
    state) and key (the storage key). The saved state "THROWS" makes the browser's storage throw. */
@@ -19,7 +21,8 @@ function make( id ) {
   return el;
 }
 const el = id => els[ id ] || ( els[ id ] = make( id ) );
-let downloads = 0, downloadName = "", onKey = null;
+let downloads = 0, downloadName = "", onKey = null, clock = 1000000;
+Date.now = () => clock;
 const storage = {};
 let storageKey = null;
 const raw    = process.argv[ 4 ] ? fs.readFileSync( process.argv[ 4 ], "utf8" ) : null;
@@ -40,7 +43,7 @@ function view() {
   const out   = { screens: [ "startscreen", "itemscreen", "part2screen", "donescreen" ].filter( shown ), downloads, downloadName };
   for ( const id of [ "start", "length", "part", "done", "saved", "question", "said", "saidpred", "comment", "actual", "forecast", "answer", "options", "readers", "ruling", "locknote",
                       "donetitle", "missing", "exportstatus", "restorestatus" ] ) out[ id ] = text( id );
-  for ( const id of [ "allyes", "tools", "questionbox", "optionsbox", "readersbox", "rulingbox", "lockedbox", "goblind", "ask", "missingbox" ] ) out[ id + "_shown" ] = shown( id );
+  for ( const id of [ "allyes", "means", "tools", "questionbox", "optionsbox", "readersbox", "rulingbox", "lockedbox", "goblind", "ask", "missingbox" ] ) out[ id + "_shown" ] = shown( id );
   out.card      = el( "card" ).innerHTML;
   out.abstract  = el( "abstract" ).innerHTML;
   out.choices   = el( "choices" ).children.map( b => ( { text: b.textContent, chosen: b.className === "chosen", disabled: b.disabled } ) );
@@ -55,9 +58,10 @@ function view() {
 for ( const [ name, a, b, c ] of steps ) {
   if ( name === "go" ) page.go( a );
   else if ( name === "choose" ) page.choose( a );
-  else if ( name === "button" ) el( "choices" ).children[ a ].onclick();
+  else if ( name === "button" ) { clock += 1000; el( "choices" ).children[ a ].onclick(); }
+  else if ( name === "again" ) ( typeof a === "number" ? el( "choices" ).children[ a ] : el( a ) ).onclick();
   else if ( name === "note" ) { el( "note" ).value = a; el( "note" ).oninput(); }
-  else if ( name === "click" ) el( a ).onclick();
+  else if ( name === "click" ) { clock += 1000; el( a ).onclick(); }
   else if ( name === "key" ) { const event = { key: a, target: b ? { tagName: b } : null, repeat: c === "repeat" }; if ( c && c !== "repeat" ) event[ c ] = true; onKey( event ); }
   else if ( name === "restore" ) page.restore( a );
   else if ( name === "paste" ) { el( "restoretext" ).value = a; el( "restore" ).onclick(); }
