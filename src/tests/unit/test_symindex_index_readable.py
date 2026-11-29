@@ -11,9 +11,6 @@ from cosa.repo.symindex import build as sx_build
 from cosa.repo.symindex import paths
 from cosa.repo.symindex import wiki_lint
 from lupin_mcp import reuse_tools as rt
-from cosa.config.configuration_manager import ConfigurationManager
-from cosa.repo import code_health_settings as chs
-from tests.unit import second_repo_helpers
 from tests.unit.symindex_helpers import make_lupin_repo, make_repo
 
 REGISTERED = [ "lupin", "lupin-mobile" ]
@@ -27,10 +24,6 @@ def data( monkeypatch, tmp_path ):
     """
     monkeypatch.setattr( paths, "data_dir", lambda root: tmp_path / "data" )
     monkeypatch.setattr( paths, "registered_repo_names", lambda config=None: REGISTERED )
-    real    = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
-    blank   = { chs.repo_key( "lupin-mobile", kind ): "" for kind in chs.PER_REPO_KINDS }      # the fixture repo is not shaped like the mobile app
-    layered = second_repo_helpers.LayeredSettings( blank, real )
-    monkeypatch.setattr( "cosa.config.configuration_manager.ConfigurationManager", lambda *a, **k: layered )
     return tmp_path / "data"
 
 

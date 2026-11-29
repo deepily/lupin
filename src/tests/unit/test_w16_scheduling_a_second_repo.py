@@ -83,27 +83,25 @@ def test_the_mobile_rows_generate_these_cron_lines( registry ):
     ]
 
 
-def test_the_committed_settings_of_the_mobile_app():
+def test_the_mobile_settings_wait_for_onboarding():
+    """No mobile code-health value ships before onboarding, and both mobile jobs ship off."""
     config = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
-    wanted = { "index languages": "py,dart", "index source dirs": "lib, tool, src/scripts",
-               "index exclude": "tests, test, test_driver, integration_test, generated, build, .dart_tool, migrations, .venv, vendor, node_modules, rnd, __pycache__, .git",
-               "duplicate check languages": "py,dart", "duplicate check same language only": "true", "duplicate check ceiling": "800",
-               "duplicate check daily cap": "800", "triage owner": "Tiffany", "accountable manager": "tiffany" }
-    assert { kind: config.get( f"external repo lupin-mobile {kind}", return_type="string" ).strip() for kind in wanted } == wanted
-    assert chs.duplicate_check_daily_cap( config, "lupin-mobile" ) == 800 and chs.duplicate_check_ceiling( config, "lupin-mobile" ) == 800
-    assert chs.duplicate_check_same_language_only( config, "lupin-mobile" ) is True
+    keys   = [ chs.repo_key( "lupin-mobile", kind ) for kind in chs.PER_REPO_KINDS ]
+    assert len( keys ) > 11 and [ key for key in keys if ( config.get( key, default="", return_type="string" ) or "" ).strip() ] == []
     for key in ( "cron job duplicate-check-lupin-mobile enabled", "cron job wiki-librarian-lupin-mobile enabled" ):
         assert config.get( key, return_type="string" ).strip() == "false", "off until the mobile app is onboarded"
 
 
-def test_the_committed_index_keys_apply_to_a_tree_shaped_like_the_mobile_app( tmp_path ):
+def test_lupins_tick_indexes_the_mobile_corpus_as_before( tmp_path ):
+    """With the committed INI, a mobile-shaped tree gets the detected index spec."""
     root = tmp_path / "lupin-mobile"
     for folder in ( "lib", "tool", "src/scripts" ): ( root / folder ).mkdir( parents=True )
     ( root / "pubspec.yaml" ).write_text( "name: x\n" )
-    spec = sp.spec_for( root, ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" ), "lupin-mobile" )
-    folders = tuple( root.resolve() / f for f in ( "lib", "tool", "src/scripts" ) )
-    assert spec.py_roots == folders and spec.dart_roots == folders and spec.js_roots == ()
-    assert { "test", "generated", "build" } <= spec.skip_parts
+    spec     = sp.spec_for( root, ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" ), "lupin-mobile" )
+    detected = sp.detected_spec( root.resolve() )
+    for field in ( "py_roots", "js_roots", "dart_roots", "skip_parts" ):
+        assert getattr( spec, field ) == getattr( detected, field ), field
+    assert root.resolve() / "tool" not in spec.py_roots
 
 
 class Spawner:
