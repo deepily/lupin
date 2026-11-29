@@ -273,16 +273,18 @@ def main( argv=None, out=print ):
     Print the run history or backfill it, from the command line.
 
     Requires:
-        - argv holds at most one of --backfill and --table ( the default ), and optionally --folder
+        - argv holds at most one of --backfill and --table ( the default ), and optionally one of --folder and --root, the checkout of the repo whose history is meant
     Ensures:
         - --table prints the series, then the numbers of any unreadable lines it skipped; --backfill adds the missing lines and prints the file names it added
         - returns 0
     """
     ap = argparse.ArgumentParser( description="The run history of the daily duplicate check." )
-    ap.add_argument( "--folder", default=None )
+    where = ap.add_mutually_exclusive_group()
+    where.add_argument( "--folder", default=None )
+    where.add_argument( "--root", default=None )
     ap.add_argument( "--backfill", action="store_true" )
     args   = ap.parse_args( argv )
-    folder = args.folder or f"{chs.data_dir( cu.get_project_root() )}/{FOLDER}"
+    folder = args.folder or f"{chs.data_dir( args.root or cu.get_project_root() )}/{FOLDER}"
     if args.backfill:
         done = backfill( folder )
         out( f"added {len( done[ 'added' ] )}, skipped {len( done[ 'skipped' ] )}" )

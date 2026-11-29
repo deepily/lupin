@@ -261,6 +261,7 @@ def main( argv=None, out=None, config=None ):
     Requires:
         - --baseline-model names the model whose backlog rate is the reference; it has no default, because the id belongs to the INI file or the caller
         - --model defaults to the `duplicate check judge model` INI key, read through config or the process's own manager
+        - --root names the checkout of the repo to report on; the default is the project root, and --check-dir with --root is refused
 
     Ensures:
         - prints the report and returns 0
@@ -271,12 +272,14 @@ def main( argv=None, out=None, config=None ):
     ap.add_argument( "--baseline-model", required=True, help="the model whose rate on the backlog before --before is the reference" )
     ap.add_argument( "--model", default=None, help="the model under watch; default is the INI judge model" )
     ap.add_argument( "--before", default="2026-11-11", help="the day the backlog rate stops, as YYYY-MM-DD" )
-    ap.add_argument( "--check-dir", default=None, help="the daily duplicate check's result folder" )
+    where = ap.add_mutually_exclusive_group()
+    where.add_argument( "--check-dir", default=None, help="the daily duplicate check's result folder" )
+    where.add_argument( "--root", default=None, help="the checkout of the repo to report on; the default is the project root" )
     a   = ap.parse_args( argv )
     out = out if out is not None else sys.stdout
     try:
         model  = a.model or chs.model_id( chs.JUDGE_MODEL_KEY, config )
-        folder = pathlib.Path( a.check_dir ) if a.check_dir else dcs.folder_of( cu.get_project_root() )
+        folder = pathlib.Path( a.check_dir ) if a.check_dir else dcs.folder_of( a.root or cu.get_project_root() )
         text   = report( folder, model, a.baseline_model, a.before )
     except ( OSError, ValueError, chs.CodeHealthSettingError ) as e:
         print( f"REFUSING: {type( e ).__name__}: {e}. Nothing was made.", file=out )

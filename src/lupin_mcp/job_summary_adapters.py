@@ -64,13 +64,14 @@ def record_librarian( folder, summary, code, now, environ=None ):
     Requires:
         - summary and code are what librarian_tick.run_tick returned
     Ensures:
+        - the record's job is the row's name (LUPIN_JOB_NAME), else wiki-librarian
         - scan debt is the open findings; fix debt is the rows the tick created, with the rows it deferred as unfiled
         - a failed tick carries the old debts forward (the writer keeps them)
     """
     outcome, failure = outcome_of( summary, code )
     scan = { "unit": "findings", "count": summary.get( "findings" ), "drained_last_run": summary.get( "cleared" ) } if summary.get( "ran" ) else None
     fix  = { "unit": "rows", "own_mark": None, "unfiled": summary.get( "deferred" ), "opened_in_run": summary.get( "created" ) } if summary.get( "ran" ) else None
-    return report( folder, "wiki-librarian", now, outcome, failure, None if outcome != "failed" else "tick", None, scan, fix, summary.get( "findings" ), environ )
+    return report( folder, js.job_name_from_env( "wiki-librarian", environ ), now, outcome, failure, None if outcome != "failed" else "tick", None, scan, fix, summary.get( "findings" ), environ )
 
 
 def record_refresh( folder, summary, code, state, now, environ=None ):
@@ -80,13 +81,14 @@ def record_refresh( folder, summary, code, state, now, environ=None ):
     Requires:
         - summary and code are what vector_refresh.run_refresh returned; state is the refresh state file as it stands after the run
     Ensures:
+        - the record's job is the row's name (LUPIN_JOB_NAME), else vector-refresh
         - the debt is staleness: built_at from the run when it built, else from the state file, with the 36 hour limit; the age is computed by the reader
         - a failed run carries the old figures forward
     """
     outcome, failure = outcome_of( summary, code, held_code=None )
     built = summary.get( "built_at" ) or state.get( "built_at" )
     scan  = { "unit": "hours", "count": None, "freshness": { "built_at": built, "stale_after_hours": STALE_AFTER_HOURS } } if summary.get( "ran" ) else None
-    return report( folder, "vector-refresh", now, outcome, failure, None if outcome != "failed" else "refresh", None, scan, None, summary.get( "rows" ), environ )
+    return report( folder, js.job_name_from_env( "vector-refresh", environ ), now, outcome, failure, None if outcome != "failed" else "refresh", None, scan, None, summary.get( "rows" ), environ )
 
 
 def record_behaviour( folder, outcome, now, failure=None, environ=None ):

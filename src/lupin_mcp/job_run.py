@@ -164,6 +164,8 @@ def main( argv=None, environ=None, runner=stream_run, config=None ):
         - a job whose registry entry has no enabled_key has no switch and runs as before
         - config is the ConfigurationManager the switch is read from; None builds one from LUPIN_CONFIG_MGR_CLI_ARGS
         - with --from-registry and --root, the registry command gets --root <value> appended, so a job of another repo runs against that repo's checkout
+        - the summary path, {data} and {code_health} follow --root, else the row's repo_root; {root}, {python} and {home} stay the Lupin root's
+        - the command's environment names the job in LUPIN_JOB_NAME
     """
     environ = os.environ if environ is None else environ
     parser  = argparse.ArgumentParser( description="Run a command and write its job-summary/1 record." )
@@ -183,7 +185,7 @@ def main( argv=None, environ=None, runner=stream_run, config=None ):
     if entry is None or not ( command or ( args.from_registry and entry.get( "run" ) ) ):
         print( f"job_run: {'no job ' + args.job + ' in the registry' if entry is None else 'no command given'}", file=sys.stderr )
         return EXIT_NO_JOB
-    from cosa.rest.job_service import bootstrap_env, run_command
+    from cosa.rest.job_service import bootstrap_env, run_command, target_folders
     from cosa.repo.symindex.paths import data_dir
     if config is None:
         from cosa.config.configuration_manager import ConfigurationManager
@@ -194,16 +196,19 @@ def main( argv=None, environ=None, runner=stream_run, config=None ):
         now     = js.iso_now()
         attempt = { "started_at": now, "finished_at": now, "trigger": js.trigger_from_env( args.trigger, environ ), "outcome": "disabled", "stage": None, "failure": None,
                     "evidence": f"INI key '{entry[ 'enabled_key' ]}' is false", "mode": args.mode }
-        js.write_summary( jr.resolve_path( entry[ "summary_path" ], root, data_dir( root ) ), args.job, attempt )      # a disabled run is a run: the job reads as off, never overdue
+        checkout, target_data = target_folders( entry, root, data_dir( root ), args.root )
+        js.write_summary( jr.resolve_path( entry[ "summary_path" ], root, target_data, checkout ), args.job, attempt )      # a disabled run is a run: the job reads as off, never overdue
         print( f"job_run: job {args.job} is switched off: INI key '{entry[ 'enabled_key' ]}' is false, so nothing ran" )
         return 0
     if args.from_registry and not command: environ.update( bootstrap_env( registry, root ) )    # data_dir reads the configuration manager's settings, so they come first
     data = data_dir( root )
+    checkout, target_data = target_folders( entry, root, data, args.root )
     if args.from_registry and not command:
-        command, environ = run_command( registry, entry, root, data, args.trigger, environ )
+        command, environ = run_command( registry, entry, root, data, args.trigger, environ, args.root )
         command = with_trigger( command, args.trigger )
         if args.root is not None: command = [ *command, "--root", args.root ]
-    path = jr.resolve_path( entry[ "summary_path" ], root, data )
+    path    = jr.resolve_path( entry[ "summary_path" ], root, target_data, checkout )
+    environ = { **environ, js.JOB_NAME_ENV: args.job }      # a copy: a command given after -- learns its row too, and this process's environment stays as it was
     return run_and_report( path, args.job, command, args.mode, args.count_re, args.drained_re, environ, runner, write_record=not entry.get( "own_summary" ), clean_codes=tuple( entry.get( "clean_exit_codes", [ 0 ] ) ) )
 
 

@@ -348,21 +348,22 @@ def read_supplement( key, labels, trial=False, third=None ):
     return { "key": key, "labels": list( labels ), **( { "third": third } if third is not None else {} ) }
 
 
-def base_wiring( cache_dir, structural_pairs, parallel, client ):
+def base_wiring( cache_dir, structural_pairs, parallel, client, root=None ):
     """
     Build the wiring the proof and the daily check share, short of the ledger.
 
     Requires:
         - cache_dir is the vectors folder; structural_pairs is the callable judge_all takes; parallel is an int of 1 or more; client embeds bodies
+        - root is None for the project root, or the checkout of the repo being judged
 
     Ensures:
         - returns { client, cache_dir, scrub, structural_pairs, backend, parallel, frozen_path, live, data_dir, clock }
-        - the backend is the Claude Code one, the scrub list is the frozen arm labels' own, and the data root is the code-health data folder under the fleet data root
+        - the backend is the Claude Code one, the scrub list is the frozen arm labels' own, and the data root is root's code-health data folder under the fleet data root
         - writes nothing
     """
     return { "client": client, "cache_dir": pathlib.Path( cache_dir ), "scrub": blind.scrub_tokens( frozen.ARM_LABELS ), "structural_pairs": structural_pairs,
              "backend": judge.MaxPlanBackend(), "parallel": parallel, "frozen_path": frozen.frozen_path(), "live": frozen.live_config(),
-             "data_dir": str( chs.data_dir( cu.get_project_root() ) ), "clock": lambda: time.strftime( "%Y-%m-%dT%H:%M:%S%z" ) }
+             "data_dir": str( chs.data_dir( cu.get_project_root() if root is None else root ) ), "clock": lambda: time.strftime( "%Y-%m-%dT%H:%M:%S%z" ) }
 
 
 def live_parts( root, run_dir, cfg, parallel, prep_wiring=label_prep.live_wiring, monolith=label_prep.monolith_definitions, jscpd=structural.run_jscpd ):

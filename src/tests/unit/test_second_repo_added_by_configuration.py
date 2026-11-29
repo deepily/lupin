@@ -138,7 +138,6 @@ def test_indexing_reads_the_second_repos_own_settings( scratch ):
     assert sr.folder_snapshot( scratch[ "lupin" ] ) == scratch[ "before" ]
 
 
-@turns_green_with( "W1-3" )
 def test_the_duplicate_check_judges_python_into_the_second_repos_folder( scratch, monkeypatch ):
     sr.require_tools( scratch[ "root" ], dart=False )
     folder = run_check( scratch, monkeypatch, new_python() )

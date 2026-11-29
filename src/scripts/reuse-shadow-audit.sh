@@ -14,6 +14,9 @@
 #   --uninstall      remove only the lines this tool wrote
 #   --status         say whether the lines are present
 #
+# The tools come from CODE_ROOT (LUPIN_ROOT, else this script's tree). The repo they look at is TARGET_ROOT,
+# which REUSE_SHADOW_AUDIT_ROOT names; unset, it is CODE_ROOT.
+#
 # A Claude seat never installs. A person installs from the main checkout, so the cron lines name that
 # checkout and not a worktree. Set LUPIN_REUSE_JEV_PACK_SIZE to the live server's value before installing.
 #
@@ -25,11 +28,12 @@ export PATH="${REUSE_SHADOW_AUDIT_PATH:-/usr/local/bin:/usr/bin:/bin:${PATH:-}}"
 
 SELF="$( readlink -f "${BASH_SOURCE[0]}" )"
 SELF_ROOT="$( cd "$( dirname "$SELF" )/../.." && pwd )"
-ROOT="${LUPIN_ROOT:-$SELF_ROOT}"
-export PYTHONPATH="$ROOT/src${PYTHONPATH:+:$PYTHONPATH}"
+CODE_ROOT="${LUPIN_ROOT:-$SELF_ROOT}"
+TARGET_ROOT="${REUSE_SHADOW_AUDIT_ROOT:-$CODE_ROOT}"
+export PYTHONPATH="$CODE_ROOT/src${PYTHONPATH:+:$PYTHONPATH}"
 
 PYTHON=""
-for CANDIDATE in "${REUSE_SHADOW_AUDIT_PYTHON:-}" "$ROOT/.venv/bin/python" "${HOME:-}/.venv-lupin-mcp/bin/python" "$( command -v python3 || true )"; do
+for CANDIDATE in "${REUSE_SHADOW_AUDIT_PYTHON:-}" "$CODE_ROOT/.venv/bin/python" "${HOME:-}/.venv-lupin-mcp/bin/python" "$( command -v python3 || true )"; do
     [ -n "$CANDIDATE" ] && [ -x "$CANDIDATE" ] || continue
     if "$CANDIDATE" -c "import lupin_mcp.reuse_shadow" >/dev/null 2>&1; then PYTHON="$CANDIDATE"; break; fi
     echo "reuse-shadow-audit: $CANDIDATE cannot import lupin_mcp.reuse_shadow; trying the next Python" >&2
@@ -39,6 +43,6 @@ if [ -z "$PYTHON" ]; then
     exit 1
 fi
 
-export LUPIN_ROOT="$ROOT"
+export LUPIN_ROOT="$CODE_ROOT"
 export LUPIN_CONFIG_MGR_CLI_ARGS="${LUPIN_CONFIG_MGR_CLI_ARGS:-config_path=/src/conf/lupin-app.ini splainer_path=/src/conf/lupin-app-splainer.ini config_block_id=Lupin:+Development}"
-exec "$PYTHON" -m lupin_mcp.reuse_shadow --root "$ROOT" --python "$PYTHON" "$@"
+exec "$PYTHON" -m lupin_mcp.reuse_shadow --root "$TARGET_ROOT" --python "$PYTHON" "$@"

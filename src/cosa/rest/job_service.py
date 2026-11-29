@@ -190,20 +190,47 @@ class LiveDeps:
             return None
 
 
-def expand( value, root, data, home, pip, deepily_data ):
+def target_folders( ent, root, data, target=None ):
+    """
+    Say which checkout a job works on, and where that checkout's reuse-review data is.
+
+    The tools always run from the Lupin root; this is the other half, the repo they look at.
+
+    Requires:
+        - ent is a registry job; root is the Lupin root; data is the Lupin reuse-review data folder
+        - target is None, or a checkout named on the command line, which wins over the row
+
+    Ensures:
+        - with no target, a Lupin job returns ( root, data ) unchanged
+        - another repo's job returns its row's repo_root and that checkout's data folder
+        - a target returns ( target, its data folder )
+
+    Raises:
+        - ValueError naming the job when it names another repo and has no repo_root
+    """
+    if target is None:
+        if chs.repo_of( ent ) == chs.DEFAULT_REPO: return root, data
+        target = ent.get( "repo_root" )
+        if not target: raise ValueError( f"job {ent[ 'job' ]} names repo {chs.repo_of( ent )} but has no repo_root" )
+    from cosa.repo.symindex.paths import data_dir
+    return target, data_dir( target )
+
+
+def expand( value, root, data, home, pip, deepily_data, target=None ):
     """
     Fill the placeholders of a run command.
 
     Ensures:
         - returns value with {root}, {data}, {home}, {pip}, {deepily_data}, {code_health} and {python} replaced, inside lists and dicts too
+        - {code_health} is the target checkout's folder when target is given, else root's; {root} and {python} are always root's
     """
     if isinstance( value, str ):
-        if "{code_health}" in value: value = value.replace( "{code_health}", str( chs.data_dir( root ) ) )
+        if "{code_health}" in value: value = value.replace( "{code_health}", str( chs.data_dir( root if target is None else target ) ) )
         for name, real in ( ( "root", root ), ( "data", data ), ( "home", home ), ( "pip", pip ), ( "deepily_data", deepily_data ), ( "python", f"{root}/.venv/bin/python" ) ):
             value = value.replace( "{" + name + "}", str( real ) )
         return value
-    if isinstance( value, list ): return [ expand( v, root, data, home, pip, deepily_data ) for v in value ]
-    if isinstance( value, dict ): return { k: expand( v, root, data, home, pip, deepily_data ) for k, v in value.items() }
+    if isinstance( value, list ): return [ expand( v, root, data, home, pip, deepily_data, target ) for v in value ]
+    if isinstance( value, dict ): return { k: expand( v, root, data, home, pip, deepily_data, target ) for k, v in value.items() }
     return value
 
 
@@ -235,10 +262,11 @@ def assess_read( merged, target, summary, defaults, ctx ):
     Raises:
         - KeyError, TypeError, ValueError or AttributeError when the record is missing a field or holds a wrong type
     """
-    root, data, now, deps = ctx[ "root" ], ctx[ "data" ], ctx[ "now" ], ctx[ "deps" ]
+    root, now, deps = ctx[ "root" ], ctx[ "now" ], ctx[ "deps" ]
+    checkout, data  = target_folders( merged, root, ctx[ "data" ] )
     live = merged.get( "liveness" )
     lock = None
-    if merged.get( "lock_path" ) and summary is not None and deps.lock_held( jr.resolve_path( merged[ "lock_path" ], root, data ) ):
+    if merged.get( "lock_path" ) and summary is not None and deps.lock_held( jr.resolve_path( merged[ "lock_path" ], root, data, checkout ) ):
         lock = ( now - jh.parse_time( summary[ "last_attempt" ][ "started_at" ] ) ).total_seconds()
     store = deps.store_counts( merged[ "fix_debt_key" ], now, defaults[ "window_days" ] ) if merged.get( "fix_debt" ) and merged.get( "fix_debt_key" ) and summary is not None else None
     return jh.assess( merged, summary, now, deps.boot_time(), defaults, store=store, lock_age=lock,
@@ -254,12 +282,14 @@ def assess_target( ent, target, defaults, ctx ):
         - ctx is { root, data, now, deps }
     Ensures:
         - returns the JobEntry dict from job_health.assess
+        - the summary and the lock are read under the checkout the job works on (target_folders)
         - a target without its own summary_path reads <job summary folder>/<target>/job-summary.json
         - an unreadable or foreign-schema summary file reads as unknown, with its own reason
     """
-    root, data = ctx[ "root" ], ctx[ "data" ]
+    root   = ctx[ "root" ]
     merged = { **ent, **( { k: v for k, v in target.items() if k != "target" } if target else {} ) }
-    path   = jr.resolve_path( merged[ "summary_path" ], root, data )
+    checkout, data = target_folders( merged, root, ctx[ "data" ] )
+    path   = jr.resolve_path( merged[ "summary_path" ], root, data, checkout )
     if target and "summary_path" not in target: path = path.parent / target[ "target" ] / path.name
     summary = js.read_summary( path )
     try:
@@ -327,18 +357,23 @@ def build_response( root, data, now, deps ):
     return { "schema": SCHEMA, "generated_at": now.isoformat(), "jobs": jobs, "reporting_off": off, "reporting_off_line": line }
 
 
-def run_command( registry, ent, root, data, trigger, base_env=None ):
+def run_command( registry, ent, root, data, trigger, base_env=None, target=None ):
     """
     Build the argv and the environment of one run of a registry job.
 
     Requires:
         - ent is a registry job with a run block; trigger is cron, boot or hand
+        - target is None, or a checkout named on the command line, which wins over the row
     Ensures:
-        - returns ( argv, env ): argv is run.argv expanded; env is base_env (default os.environ), then the registry's run_env, then the job's run.env, then LUPIN_JOB_TRIGGER set to trigger
+        - returns ( argv, env ): argv is run.argv expanded; env is base_env (default os.environ), then the registry's run_env, then the job's run.env, then LUPIN_JOB_TRIGGER set to trigger and LUPIN_JOB_NAME to the row's job
+        - {data} and {code_health} are the target repo's folders (target_folders); {root}, {python} and {home} stay Lupin's
         - this is the one place Run now and the cron entry script both read a job's command from
     """
-    values = paths_of( root, data )
-    env    = { **( os.environ if base_env is None else base_env ), **expand( registry[ "defaults" ][ "run_env" ], *values ), **expand( ent[ "run" ].get( "env", {} ), *values ), js.TRIGGER_ENV: trigger }
+    checkout, target_data = target_folders( ent, root, data, target )
+    _root, _data, home, pip, deepily = paths_of( root, data )
+    values = ( root, target_data, home, pip, deepily, checkout )
+    env    = { **( os.environ if base_env is None else base_env ), **expand( registry[ "defaults" ][ "run_env" ], *values ), **expand( ent[ "run" ].get( "env", {} ), *values ),
+               js.TRIGGER_ENV: trigger, js.JOB_NAME_ENV: ent[ "job" ] }
     return expand( ent[ "run" ][ "argv" ], *values ), env
 
 
@@ -404,7 +439,8 @@ def run_now( root, data, job, target, deps, now, spawn=subprocess.Popen ):
     ent = next( ( j for j in registry[ "jobs" ] if j[ "job" ] == job ), None )
     if ent is None: return 404, { "status": "refused", "reason": UNKNOWN_JOB }
     if not ent.get( "run" ): return 422, { "status": "refused", "reason": NOT_RUNNABLE }
-    if ent.get( "lock_path" ) and deps.lock_held( jr.resolve_path( ent[ "lock_path" ], root, data ) ): return 409, { "status": "refused", "reason": LOCK_HELD }
+    checkout, target_data = target_folders( ent, root, data )
+    if ent.get( "lock_path" ) and deps.lock_held( jr.resolve_path( ent[ "lock_path" ], root, target_data, checkout ) ): return 409, { "status": "refused", "reason": LOCK_HELD }
     if deps.in_container(): return send_to_host( root, job, target, deps, now )
     argv, env = run_command( registry, ent, root, data, "hand" )
     log    = pathlib.Path( root ) / RUN_NOW_LOG

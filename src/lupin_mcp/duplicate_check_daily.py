@@ -11,6 +11,7 @@ import argparse
 import contextlib
 import datetime
 import fcntl
+import functools
 import json
 import math
 import os
@@ -247,11 +248,13 @@ def is_test_code( file, name ):
     Ensures:
         - returns True where symindex.spec.is_test_path is: a directory of the path is named tests (src/tests/, src/cosa/tests/, agents/x/tests/)
         - returns True for a file named conftest.py, *.test.ts or *.test.js
+        - for a .dart file only, returns True for *_test.dart and for a file under a directory named test or integration_test
         - returns True for any definition inside a quick_smoke_test (the function and its locals) in any module
         - a file name beginning test_ is not matched on its own, so production files such as test_runner.py are judged
         - returns False for everything else
     """
-    if symindex_spec.is_test_path( file ) or file.endswith( ( "/conftest.py", ".test.ts", ".test.js" ) ) or file == "conftest.py": return True
+    if symindex_spec.is_test_path( file ) or file.endswith( ( "/conftest.py", ".test.ts", ".test.js", "_test.dart" ) ) or file == "conftest.py": return True
+    if file.endswith( ".dart" ) and { "test", "integration_test" } & set( file.split( "/" )[ :-1 ] ): return True
     return "quick_smoke_test" in name.split( "." )
 
 
@@ -770,29 +773,62 @@ def live_noter( message, abstract, **kwargs ):
     return live_notifier( message, abstract, priority="low", kind="progress", **kwargs )
 
 
-def calls_left( folder, parts, model, now ):
+def settings_of( parts ):
+    """Ensures: returns parts' config, else the process's own, its banner on stderr."""
+    if parts.get( "config" ) is not None: return parts[ "config" ]
+    from cosa.config.configuration_manager import ConfigurationManager
+    with contextlib.redirect_stdout( sys.stderr ): return ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
+
+
+def history_folders( folder, config ):
     """
-    Say how many judge calls the day's budget leaves for one model.
+    List the run-history folders of every registered repo, this run's own first.
+
+    One model account serves every repo, so the day's budget and the rate-limit back-off are read across all of them.
+    Each repo still writes only its own folder.
 
     Requires:
-        - folder is the job's data folder; model is the judge model id; now is the run's start time
-        - parts may hold config, an object with the ConfigurationManager get method; without it the process's own manager is built
+        - folder is this repo's check folder, <fleet data>/<repo>/<code-health subdir>/duplicate-check-daily
+        - config has a ConfigurationManager `get` method
+
     Ensures:
-        - returns the model's `duplicate check daily call budget` minus the calls the history shows started today on it, at least 1
+        - returns [ folder ], then for each other name in `external repos` the folder of the same shape beside it; one that does not exist reads as no history
+    """
+    folder = pathlib.Path( folder )
+    repo   = folder.parent.parent
+    others = [ n for n in chs.read_entries( config, "external repos" ) if n != repo.name ]
+    return [ folder, *( repo.parent / n / folder.parent.name / folder.name for n in others ) ]
+
+
+def calls_left( folder, parts, model, now ):
+    """
+    Say how many judge calls the day's budget and the repo's cap leave for one model.
+
+    Requires:
+        - folder is this repo's check folder; model is the judge model id; now is the run's start time
+        - parts may hold config, an object with the ConfigurationManager get method; without it the process's own manager is built
+
+    Ensures:
+        - the shared budget is the model's `duplicate check daily call budget` minus the calls started today on it in every registered repo's history
+        - the repo's cap is its `external repo <name> duplicate check daily cap` minus every call its own history shows started today; a blank key is no cap
+        - returns the smaller of the two, at least 1
         - the history counts every call started, failed or not, and a line that names no model counts against every model
 
     Raises:
-        - SpendRefused naming the model, the calls used and the budget when the day's budget is spent
-        - CodeHealthSettingError naming the key when the key is blank or malformed, or lists no budget for the model
+        - SpendRefused naming the model, the calls used and the budget when the day's budget is spent, or naming the repo, its calls and the cap key when the cap is spent
+        - CodeHealthSettingError naming the key when the budget key is blank or malformed or lists no budget for the model, or the cap key is not a positive whole number
     """
-    config = parts.get( "config" )
-    if config is None:
-        from cosa.config.configuration_manager import ConfigurationManager
-        with contextlib.redirect_stdout( sys.stderr ): config = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
+    config = settings_of( parts )
+    day    = now.date().isoformat()
     budget = chs.daily_call_budget( config, model )
-    used   = history.calls_on( history.read_lines( folder ), now.date().isoformat(), model )
+    used   = sum( history.calls_on( history.read_lines( f ), day, model ) for f in history_folders( folder, config ) )
     if used >= budget: raise SpendRefused( f"the daily call budget for {model} is spent: {used} calls started today of {budget}; the key `{chs.DAILY_BUDGET_KEY}` sets it, and the count restarts at midnight" )
-    return budget - used
+    repo   = pathlib.Path( folder ).parent.parent.name
+    cap    = chs.duplicate_check_daily_cap( config, repo )
+    if cap is None: return budget - used
+    own    = sum( line[ "judge_calls" ] or 0 for line in history.read_lines( folder ) if line[ "started_at" ][ :10 ] == day )
+    if own >= cap: raise SpendRefused( f"the daily cap for {repo} is spent: {own} calls started today of {cap}; the key `{chs.repo_key( repo, chs.DAILY_CAP_KIND )}` sets it, and the count restarts at midnight" )
+    return min( budget - used, cap - own )
 
 
 def run( root, now, trigger, cap, cli_path, parts, branch=BRANCH, parallel=proof_cli.DEFAULT_PARALLEL, clock=time.monotonic, ceiling=None, baseline=False, rise_limit=RISE_LIMIT ):
@@ -811,7 +847,8 @@ def run( root, now, trigger, cap, cli_path, parts, branch=BRANCH, parallel=proof
         - a continuity refusal that repeats the previous run's is recorded with repeat true and sends no second alert, until a run ends differently
         - then branch_guard runs: a pinned branch that is stale or gone writes that file with status failed, stage branch_guard, the refusal, the reinstall command and notified (the notifier hook's answer, False without one); nothing else changes and last-success does not move
         - a failed prerequisite writes that file with status failed, the prerequisite named, and changes nothing else
-        - after the frozen configuration is verified and before any pool, embedding or worktree work, calls_left checks the judge model's daily call budget: a spent budget writes that file with status skipped, a note, judge_calls 0 and judge_model, and nothing else changes; a missing or malformed budget fails the run at stage setup naming the key; otherwise the run's cap is lowered to the calls left
+        - a rate limit recorded by any registered repo's history holds this run back, and the result file is written in this repo's folder only
+        - after the frozen configuration is verified and before any pool, embedding or worktree work, calls_left checks the judge model's daily call budget and the repo's daily cap: a spent budget writes that file with status skipped, a note, judge_calls 0 and judge_model, and nothing else changes; a missing or malformed budget fails the run at stage setup naming the key; otherwise the run's cap is lowered to the calls left
         - an exception while building the pool, embedding or judging writes that file with status failed, stage judging and the error, and last-success does not move
         - an exception while reading the frozen configuration, choosing the window or making the worktree writes that file with status failed, stage setup and the error, removes a worktree it began, and moves nothing
         - the result holds backlog_total, the new definitions the run was given, and left_to_judge, the ids of those it did not reach (a result file before schema 3 called them owed and carried)
@@ -849,7 +886,8 @@ def run( root, now, trigger, cap, cli_path, parts, branch=BRANCH, parallel=proof
         return record( folder, stem, doc, now )
     if baseline and ( read_baseline( folder ) or { } ).get( "status" ) == BASELINE_DONE:
         return record( folder, stem, { **base, "status": "ok", "note": "baseline complete", "judged": 0, "judge_calls": 0, "left_to_judge": [], "elapsed_seconds": round( clock() - started, 3 ) }, now )
-    until    = backoff_until( folder, now )
+    held     = [ backoff_until( f, now ) for f in history_folders( folder, settings_of( parts ) ) ]       # one account: a limit any repo hit holds every repo
+    until    = max( ( h for h in held if h is not None ), key=datetime.datetime.fromisoformat, default=None )
     if until is not None:
         return record( folder, stem, { **base, "status": SKIPPED, "note": f"backing off after a rate limit until {until}", "judge_calls": 0, "elapsed_seconds": round( clock() - started, 3 ) }, now )
     miss    = failed_prerequisite( parts[ "client" ], cli_path, parts[ "verify" ], parts[ "version_fn" ] )
@@ -1094,11 +1132,15 @@ def install_mode( args, environ, now, out, err, crontab_cmd ):
                            lambda: "\n".join( cron_lines( root, args.python, f"{log_dir}/{LOG_NAME}", args.cap, args.claude_cli_path, carried, args.branch, args.ceiling, args.with_baseline, args.adaptive ) ) )
 
 
-def live_parts():
+def live_parts( root=None ):
     """
     Build the parts a real run uses.
 
+    Requires:
+        - root is None for the project root, or the checkout the run judges
+
     Ensures:
+        - the data root is that checkout's code-health folder, and the auditor reads and writes that checkout's lookup data
         - returns the embedding client, the Claude Code backend, the staged structural source, verify_frozen over the live file, cli_version, the data root and the filer
         - the filer files the run's one triage row over HTTP; it builds its store client, reads the roster and the configured manager only when it is called
         - the auditor queues known-miss audits in the lookup tool's data folder, reading it only when it is called
@@ -1106,10 +1148,10 @@ def live_parts():
         - cron_has_baseline reads the crontab, only when a branch guard refusal needs the reinstall command
         - writes nothing and makes no call
     """
-    base = proof_cli.base_wiring( ".", lambda defs: [], 1, vector_build.EndpointClient() )
+    base = proof_cli.base_wiring( ".", lambda defs: [], 1, vector_build.EndpointClient(), root=root )
     return { "client": base[ "client" ], "backend": base[ "backend" ], "data_dir": base[ "data_dir" ], "version_fn": model_transport.cli_version,
              "verify": lambda: cfg_mod.verify_frozen( base[ "frozen_path" ], base[ "live" ] ),
-             "structural": lambda tree, cfg: proof_cli.structural_source( tree, {}, cfg ), "filer": live_filer, "auditor": live_auditor, "notifier": live_notifier,
+             "structural": lambda tree, cfg: proof_cli.structural_source( tree, {}, cfg ), "filer": live_filer, "auditor": live_auditor if root is None else functools.partial( live_auditor, root=root ), "notifier": live_notifier,
              "urgent": live_urgent, "noter": live_noter, "rows_by_mark": live_rows_by_mark, "cron_has_baseline": baseline_installed }
 
 
@@ -1142,12 +1184,13 @@ def is_baseline_finding( finding ):
     return finding[ "window" ][ "commits" ] == 0
 
 
-def live_auditor( findings, folder ):
+def live_auditor( findings, folder, root=None ):
     """
     Queue a known-miss audit for each finding that ties to a lookup receipt.
 
     Requires:
         - the environment is the lookup tool's: its data folder holds the receipts, the call log and refusals.jsonl
+        - root is None for the working directory's checkout, or the checkout the run judged
     Ensures:
         - returns queue_audits' answer, made with find_tie over the refusal pairs and the merged call logs
         - a baseline finding is tied by a ruling line only: its commit is the sweep's end, not the one that added the definition, so the heuristic would tie every one of them to one lookup
@@ -1155,7 +1198,7 @@ def live_auditor( findings, folder ):
         - the audit queue and the receipts are read from and written to the lookup tool's own data folder
         - makes no model call
     """
-    ctx = rt.context_from_environment()
+    ctx = rt.context_from_environment( root )
     entries = rt.prepare( ctx )[ 1 ]
     records, _bad = eg.merge_call_logs( ctx.data / "call-log" )
     rows = behaviour.read_refusals( ctx.data )
@@ -1260,11 +1303,11 @@ def main( argv=None, parts=None, now=None, out=print, environ=None, err=None, cr
     if cron: return install_mode( args, os.environ if environ is None else environ, now or datetime.datetime.now(), out, err or ( lambda line: print( line, file=sys.stderr ) ), crontab_cmd )
     root = args.root or git( ".", "rev-parse", "--show-toplevel" )
     if args.carry_progress:
-        with contextlib.redirect_stdout( sys.stderr ): parts = parts or live_parts()
+        with contextlib.redirect_stdout( sys.stderr ): parts = parts or live_parts( root )
         return carry_mode( root, parts, resolve_branch( root, args.branch ), args.to_commit, now or datetime.datetime.now().astimezone(), args.allow_tree_change, out )
     model_transport.configure( args.claude_cli_path )
     with contextlib.redirect_stdout( sys.stderr ):
-        parts = parts or live_parts()
+        parts = parts or live_parts( root )
         with run_lock( parts[ "data_dir" ] ) as held:
             if not held:
                 out( json.dumps( { "status": "skipped", "trigger": args.trigger, "note": "another run holds the run lock" }, indent=2, sort_keys=True ) )

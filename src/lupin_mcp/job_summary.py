@@ -23,6 +23,7 @@ TRIGGERS        = ( "cron", "boot", "hand" )
 ATTEMPT_KEYS    = ( "started_at", "finished_at", "trigger", "outcome", "stage", "failure", "evidence", "mode" )
 MAX_RECENT      = 7
 TRIGGER_ENV     = "LUPIN_JOB_TRIGGER"                                 # set to "hand" by the Run now endpoint
+JOB_NAME_ENV    = "LUPIN_JOB_NAME"                                    # the registry row's job name, set by job_service.run_command and job_run
 SCAN_KEYS       = ( "unit", "count", "never_checked", "drained_last_run", "arrived_last_interval", "freshness" )
 FIX_KEYS        = ( "unit", "own_mark", "unfiled", "opened_in_run", "kind", "open_reported" )
 
@@ -84,6 +85,18 @@ def trigger_from_env( default, environ=None ):
     """
     value = ( os.environ if environ is None else environ ).get( TRIGGER_ENV )
     return value if value in TRIGGERS else default
+
+
+def job_name_from_env( default, environ=None ):
+    """
+    Say which registry row this run belongs to.
+
+    Requires:
+        - default is the job name a run without a runner is recorded under
+    Ensures:
+        - returns the value of LUPIN_JOB_NAME when it is set and not empty, else default
+    """
+    return ( os.environ if environ is None else environ ).get( JOB_NAME_ENV ) or default
 
 
 def trimmed( points ):

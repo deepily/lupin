@@ -22,7 +22,7 @@ import cosa.rest.job_registry as jr
 from cosa.repo import code_health_settings as chs
 from lupin_mcp import host_snapshot as hs
 from cosa.repo.symindex import librarian_tick as lt
-from cosa.rest.job_service import expand, paths_of
+from cosa.rest.job_service import expand, paths_of, target_folders
 
 ENTRY_SCRIPT = "src/scripts/cron-job.sh"
 CONFIG_ENV   = "LUPIN_CONFIG_MGR_CLI_ARGS"
@@ -67,10 +67,9 @@ def repo_parts( job, root, data, defaults ):
         - another repo's job returns its own repo_root, that checkout's data folder, the config its row names (run.env, else the registry default), and --root with the repo_root
     """
     if chs.repo_of( job ) == chs.DEFAULT_REPO: return root, data, "", ""
-    from cosa.repo.symindex.paths import data_dir
-    base   = job[ "repo_root" ]
+    base, base_data = target_folders( job, root, data )
     config = job.get( "run", {} ).get( "env", {} ).get( CONFIG_ENV ) or defaults[ "run_env" ][ CONFIG_ENV ]
-    return base, data_dir( base ), f"{CONFIG_ENV}={shlex.quote( config )} ", f" --root {shlex.quote( base )}"
+    return base, base_data, f"{CONFIG_ENV}={shlex.quote( config )} ", f" --root {shlex.quote( base )}"
 
 
 def lines_for_job( job, root, data, environ, defaults=None ):

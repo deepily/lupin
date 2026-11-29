@@ -146,16 +146,18 @@ def with_installed_schedule( job, crontab_text ):
     return { **job, "schedule": installed, "schedule_unverified": False } if installed else { **job, "schedule_unverified": True }
 
 
-def resolve_path( template, root, data ):
+def resolve_path( template, root, data, target=None ):
     """
     Turn a registry path into a real one.
 
     Requires:
         - template may start with {root} (the Lupin root), {data} (the reuse-review data folder) or {code_health} (the code-health data folder under the fleet data root)
+        - target is None, or the checkout of the repo the job works on; data is then that repo's reuse-review data folder
     Ensures:
         - returns a pathlib.Path; a template with none of the three prefixes is taken as relative to root
+        - {code_health} is the target's folder when a target is given, else root's; {root} and a relative template stay under root
     """
-    if template.startswith( "{code_health}" ): return chs.data_dir( root ) / template[ 14: ]
+    if template.startswith( "{code_health}" ): return chs.data_dir( root if target is None else target ) / template[ 14: ]
     if template.startswith( "{data}" ): return pathlib.Path( data ) / template[ 7: ]
     if template.startswith( "{root}" ): return pathlib.Path( root ) / template[ 7: ]
     return pathlib.Path( root ) / template

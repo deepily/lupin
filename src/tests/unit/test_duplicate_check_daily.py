@@ -562,7 +562,7 @@ def test_a_run_with_an_auditor_records_its_answer_and_a_raising_auditor_is_recor
 def test_the_live_auditor_ties_each_finding_with_the_lookup_tools_logs_and_queues_in_its_data_folder( tmp_path, monkeypatch ):
     class Ctx: root, data, ledger = tmp_path / "root", tmp_path / "data", type( "L", ( ), { "path": tmp_path / "no-ledger.jsonl" } )()
     seen = {}
-    monkeypatch.setattr( dd.rt, "context_from_environment", lambda: Ctx )
+    monkeypatch.setattr( dd.rt, "context_from_environment", lambda root=None: Ctx )
     monkeypatch.setattr( dd.eg, "merge_call_logs", lambda folder: ( seen.setdefault( "logs", folder ) and [ "rec" ], [] ) )
     monkeypatch.setattr( dd.behaviour, "read_refusals", lambda data: [ "row" ] )
     monkeypatch.setattr( dd.tie_mod, "find_tie", lambda sid, rows, records, root, sha, heuristic: ( sid, rows, records, root, sha, heuristic ) )
@@ -582,7 +582,7 @@ def test_the_live_auditor_ties_each_finding_with_the_lookup_tools_logs_and_queue
 def test_a_baseline_finding_is_tied_without_the_heuristic_and_a_daily_one_with_it( tmp_path, monkeypatch ):
     class Ctx: root, data, ledger = tmp_path / "root", tmp_path / "data", type( "L", ( ), { "path": tmp_path / "no-ledger.jsonl" } )()
     asked = []
-    monkeypatch.setattr( dd.rt, "context_from_environment", lambda: Ctx )
+    monkeypatch.setattr( dd.rt, "context_from_environment", lambda root=None: Ctx )
     monkeypatch.setattr( dd.eg, "merge_call_logs", lambda folder: ( [], [] ) )
     monkeypatch.setattr( dd.behaviour, "read_refusals", lambda data: [] )
     monkeypatch.setattr( dd.rt, "prepare", lambda ctx: ( set(), [], "sha", "gen" ) )
