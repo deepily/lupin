@@ -13,6 +13,7 @@ import re
 from cosa.agents.dm_tutor.sentences import count_sentences
 from cosa.repo import code_health_settings as chs
 from cosa.utils.atomic_json import load_json_dict
+from lupin_cli.claude_code.hooks.lib.heartbeat_hold import fleet_data_root
 
 REGISTRY_SCHEMA  = "job-registry/1"
 REGISTRY_FILE    = "src/conf/job-registry.json"
@@ -161,3 +162,29 @@ def resolve_path( template, root, data, target=None ):
     if template.startswith( "{data}" ): return pathlib.Path( data ) / template[ 7: ]
     if template.startswith( "{root}" ): return pathlib.Path( root ) / template[ 7: ]
     return pathlib.Path( root ) / template
+
+
+def row_of_run( registry, default_job, name, root ):
+    """
+    Find the registry row one scheduled run belongs to.
+
+    Requires:
+        - registry is the dict load_registry returns; default_job is the job's own Lupin row name
+        - name is the value of LUPIN_JOB_NAME, or None or blank when the run was not told its row
+        - root is the run's --root value, or None when it was given none
+    Ensures:
+        - returns the row named by name, when there is one
+        - with no name, returns Lupin's row (default_job) when root is None or a Lupin checkout, and a worktree counts as its main checkout
+    Raises:
+        - ValueError for a name no row carries
+        - ValueError for a run with no name whose root is another repo, so it cannot take Lupin's key and mark Lupin's rows cleared
+        - ValueError when the registry has no row for default_job
+    """
+    wanted = name or default_job
+    if not name and root is not None:
+        repo = fleet_data_root( root ).name
+        if repo != chs.DEFAULT_REPO:
+            raise ValueError( f"this run has no LUPIN_JOB_NAME and its --root is the repo {repo!r}; run it through its job row so it takes that repo's settings" )
+    row = next( ( j for j in registry[ "jobs" ] if j[ "job" ] == wanted ), None )
+    if row is None: raise ValueError( f"the job registry has no row named {wanted!r}" )
+    return row
