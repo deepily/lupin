@@ -659,6 +659,14 @@ test("respondAndAwait() rejection: emits responded-pending then failed; final st
   assert.equal(ctx.timers.pending(), 0, "interval not restarted after failure");
 });
 
+test("respondAndAwait() with an answer that cannot be turned into JSON marks the card failed and posts nothing", async () => {
+  const ctx = setup();
+  emitArPrompt(ctx.bus, { id_hash: "ar1", message: "q", response_requested: true, timeout_seconds: 30 });
+  await assert.rejects(() => ctx.store.respondAndAwait("ar1", { answers: 1n } as unknown as string), TypeError);
+  assert.equal(ctx.store.getById("ar1")!.state, "failed");
+  assert.equal(ctx.postCalls.length, 0);
+});
+
 test("respondAndAwait() unknown idHash throws Error", async () => {
   const ctx = setup();
   let thrown: unknown = null;
@@ -865,6 +873,8 @@ test("bcf15f08: the store's surface is UNCHANGED — a new member must be classi
   // Row 4ca5776c (2026-10-09) added, both classified NOT an answer path — neither POSTs, they only
   // add a waiting card to the store: hydrateAwaiting, ingest.
   // Also here: dismissAndAwait posts a dismissal and no answer. The cancel tests guard its rejection.
+  // submitAndAwait is the one POST behind respondAndAwait and dismissAndAwait. It is the answer
+  // path and it keeps their guard: a rejection marks the card failed and re-throws.
   const EXPECTED = [
     "activateHead", "api", "applyContextForecast", "audioControl", "audioPausedByPrompt", "bus", "clearIntervalFn",
     "clearTimeoutFn", "clockOffset",
@@ -872,7 +882,7 @@ test("bcf15f08: the store's surface is UNCHANGED — a new member must be classi
     "expireEntry", "freezeAll", "getById", "hydrateAwaiting", "ingest", "list", "nowFn", "onConnectionState",
     "onExpired", "onQueueUpdate", "onResponded", "onSysTimeUpdate", "persist", "recordStep",
     "removeEntry", "respondAndAwait", "restore", "retire", "setIntervalFn", "setTimeoutFn",
-    "startInterval", "stopInterval", "storage", "subscribe", "thawAll", "tick", "togglePause",
+    "startInterval", "stopInterval", "storage", "submitAndAwait", "subscribe", "thawAll", "tick", "togglePause",
     "ttsHoldsHead", "ttsSlot", "unsubscribers",
   ].sort();
 

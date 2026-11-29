@@ -207,6 +207,8 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 
 **Code reuse review**: [**The trust-subsystem defects (2026-11-28)**](v0.2.4/2026.11.28-trust-subsystem-defects-reuse-review.md) — row `3f92d0e8`. The outcome line for the ratification skip rule.
 
+**Code reuse review**: [**One submit core for answering and dismissing a prompt (2026-11-29)**](v0.2.4/2026.11.29-prompt-submit-core-reuse-review.md) — row `45f99859`. The outcome line for the one new method.
+
 **Code reuse review**: [**Run now hands the job to the host (2026-11-29)**](v0.2.4/2026.11.29-run-now-host-handoff-reuse-review.md) — row `fd3f32ce`. The outcome lines for the three new definitions.
 
 **Code reuse review**: [**The test-made rows clean-up script (2026-11-28)**](v0.2.4/2026.11.28-test-made-rows-cleanup-reuse-review.md) — row `6c0cb734`. The outcome lines for the eleven new definitions.
