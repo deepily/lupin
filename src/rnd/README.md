@@ -177,6 +177,8 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 
 **Code reuse review**: [**The whole-card batch comparator (2026-11-27)**](v0.2.4/2026.11.27-whole-card-batch-comparator-reuse-review.md) — row `e47f63bf`. The card-text builder moved into the comparators, and the whole-card comparison that uses it.
 
+**Code reuse review**: [**The redone labelling page (2026-11-28)**](v0.2.4/2026.11.28-rick-labelling-page-reuse-review.md) — row `cb716f4f`. The six functions the page redo adds to `pair_page`.
+
 **Code reuse review**: [**The principle store speed fix (2026-11-27)**](v0.2.4/2026.11.27-principle-store-speed-reuse-review.md) — row `83707ad2`. The outcome lines for the linear, on-demand status derivation and its old-against-new check script.
 
 **Code reuse review**: [**The shared proxy decision writer (2026-11-21)**](v0.2.4/2026.11.17-online-preference-learning-upgrades/2026.11.21-proxy-decision-writer-reuse-review.md) — row `dd1c4169`. One definition, `write_proxy_decision`, ruled DISTINCT: the responder and the SWE orchestrator now share its shadow-or-log branch. The document holds the search lines and the REUSE-OUTCOME line.

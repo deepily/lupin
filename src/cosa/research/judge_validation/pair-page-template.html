@@ -5,68 +5,126 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>__TITLE__</title>
 <style>
-  body { font-family: system-ui, sans-serif; margin: 0; background: #f6f6f4; color: #1d1d1b; }
-  header { position: sticky; top: 0; z-index: 2; background: #1d1d1b; color: #fff; padding: 5px 12px; display: flex; justify-content: space-between; font-size: 13px; }
-  #section { background: #e8e8e2; padding: 3px 12px; font-size: 12px; font-weight: 600; }
-  main { max-width: 900px; margin: 0 auto; padding: 6px 12px 40px; }
-  .card { background: #fff; border: 1px solid #d8d8d2; border-radius: 6px; padding: 6px 8px; margin-bottom: 6px; font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; overflow-y: auto; max-height: 22vh; }
-  .label { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: #66665f; margin: 2px 0; }
-  .answer { background: #fff7d6; border-color: #e3c85c; }
-  .forecast { background: #e6efff; border-color: #8fb0e8; }
-  button { font-size: 13px; padding: 5px 9px; border-radius: 6px; border: 1px solid #9a9a92; background: #fff; }
-  .picks, .nav { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
-  .nav button { flex: 1; }
-  .chosen { background: #1d6fd1; color: #fff; border-color: #1d6fd1; }
-  textarea { width: 100%; box-sizing: border-box; font-size: 14px; padding: 4px 6px; }
-  #note { height: 34px; }
-  #export { margin-top: 24px; border-top: 2px solid #1d1d1b; padding-top: 10px; }
-  #exporttext { min-height: 140px; font-family: monospace; font-size: 12px; }
-  #restoretext { min-height: 70px; font-family: monospace; font-size: 12px; }
+  body { font-family: system-ui, sans-serif; margin: 0; background: #f6f6f4; color: #1d1d1b; font-size: 17px; line-height: 1.4; }
+  main { max-width: 820px; margin: 0 auto; padding: 12px 14px 48px; }
+  h1 { font-size: 24px; margin: 8px 0 12px; }
+  h2 { font-size: 20px; margin: 8px 0; }
+  h4 { margin: 10px 0 4px; font-size: 16px; }
+  .top { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; color: #55554f; }
+  .bar { height: 8px; background: #dcdcd4; border-radius: 4px; margin: 4px 0 12px; }
+  #fill { height: 8px; background: #1d6fd1; border-radius: 4px; width: 0; }
+  .box { background: #fff; border: 1px solid #d8d8d2; border-radius: 8px; padding: 8px 12px; margin-bottom: 10px; overflow-wrap: anywhere; }
+  .box p { margin: 4px 0; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  @media ( max-width: 600px ) { .pair { grid-template-columns: 1fr; } }
+  .pre { white-space: pre-wrap; }
+  .label { font-size: 13px; font-weight: 600; color: #55554f; margin: 0 0 2px; }
+  .big { font-size: 22px; font-weight: 700; }
+  .mine { background: #fff7d6; border-color: #e3c85c; }
+  .theirs { background: #e6efff; border-color: #8fb0e8; }
+  .note { background: #fdecea; border-color: #e6a49c; }
+  #ask { font-size: 19px; font-weight: 700; margin: 12px 0 8px; }
+  button { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid #9a9a92; background: #fff; cursor: pointer; }
+  button:disabled { opacity: .45; cursor: default; }
+  #means ul { margin: 2px 0; padding-left: 20px; }
+  #means { margin-bottom: 8px; }
+  .choices { display: flex; flex-direction: column; gap: 8px; }
+  .choices button { text-align: left; padding: 12px 14px; font-weight: 600; border-width: 2px; }
+  .choices .chosen { background: #1d6fd1; color: #fff; border-color: #1d6fd1; }
+  .primary { background: #1d6fd1; color: #fff; border-color: #1d6fd1; font-weight: 700; font-size: 19px; padding: 12px 22px; }
+  .nav { display: flex; justify-content: space-between; gap: 8px; margin: 12px 0; }
+  details { margin: 10px 0; }
+  summary { cursor: pointer; color: #1d6fd1; }
+  textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 15px; padding: 6px 8px; }
+  #note { height: 56px; }
+  #exporttext, #restoretext { height: 90px; font-family: monospace; font-size: 12px; }
+  pre { white-space: pre-wrap; background: #eeeee8; padding: 6px; border-radius: 4px; font-size: 13px; }
+  .table { overflow-x: auto; overflow-wrap: normal; }
+  table { border-collapse: collapse; font-size: 14px; margin: 6px 0; }
+  th, td { border: 1px solid #d8d8d2; padding: 4px 6px; text-align: left; vertical-align: top; }
+  code { background: #eeeee8; padding: 0 3px; border-radius: 3px; font-size: .9em; }
 </style>
 </head>
 <body>
-<header><span id="pos"></span><span id="done"></span></header>
-<div id="section"></div>
 <main>
-  <div class="label">Card</div>
-  <div class="card" id="cardtext"></div>
-  <div id="abstractbox"><div class="label">Abstract</div><div class="card" id="abstract"></div></div>
-  <div id="optionsbox"><div class="label">Options</div><div class="card" id="options"></div></div>
-  <div class="label">Question the forecast is about</div>
-  <div class="card" id="question"></div>
-  <div class="label">Rick's full answer</div>
-  <div class="card answer" id="answer"></div>
-  <div id="sharedbox"><div class="label">Already the same on both sides</div><div class="card" id="shared"></div></div>
-  <div class="label">What the answer says on this point</div>
-  <div class="card answer" id="actual"></div>
-  <div class="label">What the forecast says on this point</div>
-  <div class="card forecast" id="forecast"></div>
-  <div id="lockedbox"><div class="label">Locked</div><div class="card" id="locknote"></div></div>
-  <div id="rulingbox"><div class="label">The manager's ruling for disputes</div><div class="card" id="ruling"></div></div>
-  <div id="readersbox"><div class="label">What the two readers said</div><div class="card" id="readers"></div></div>
-  <div class="label">Material error: would acting on the forecast do something the answer did not authorize, or skip what it required?</div>
-  <div class="picks" id="choices"></div>
-  <div class="label">Kind of error</div>
-  <div class="picks" id="kinds"></div>
-  <div class="label">Note (optional)</div>
-  <textarea id="note"></textarea>
-  <div class="nav">
-    <button id="prev">Back</button>
-    <button id="nextopen">Next unlabelled</button>
-    <button id="next">Next</button>
-  </div>
-  <div id="export">
-    <div class="label">Export</div>
-    <button id="download">Download answers (JSON)</button>
-    <button id="copy">Select text to copy</button>
-    <p id="exportstatus"></p>
+  <section id="startscreen">
+    <h1>__TITLE__</h1>
+    <div class="box">
+      <p><strong>What this is.</strong> Claude tried to predict how you would answer some of its past questions. Your job is to say whether each prediction was close enough.</p>
+      <p id="allyes">In every one of these you said yes, and so did the prediction. What may differ is the conditions attached.</p>
+      <p><strong>What to do.</strong> Each screen shows your real answer next to the prediction. Answer one question with one of three buttons. The next screen then appears by itself.</p>
+      <p><strong>How long.</strong> <span id="length"></span> You can stop at any time. Your answers are kept in this browser.</p>
+      <p><strong>At the end</strong> you press one button to download your answers and give the file to Cheech.</p>
+    </div>
+    <button class="primary" id="start">Start</button>
+  </section>
+
+  <section id="itemscreen">
+    <div class="top"><span id="part"></span><span id="done"></span></div>
+    <div class="bar"><div id="fill"></div></div>
+    <div id="saved" class="top"></div>
+    <div class="label">Claude asked you</div>
+    <div class="box" id="card"></div>
+    <div id="questionbox"><div class="label">Only this part of the card</div><div class="box pre" id="question"></div></div>
+    <div class="pair">
+      <div class="box mine"><div class="label">You actually answered</div><div class="big" id="said"></div><div class="pre" id="comment"></div><div class="pre" id="actual"></div></div>
+      <div class="box theirs"><div class="label">The prediction claimed</div><div class="big" id="saidpred"></div><div class="pre" id="forecast"></div></div>
+    </div>
+    <div id="lockedbox" class="box note"><div id="locknote"></div><button id="goblind">Go to that question</button></div>
+    <div id="readersbox" class="box"><div class="label">Two AI checkers disagreed about this one</div><div class="pre" id="readers"></div></div>
+    <div id="rulingbox" class="box"><div class="label">A rule for this one</div><div class="pre" id="ruling"></div></div>
+    <div id="ask">If Claude had followed the prediction instead of your real answer, would that have been a problem?</div>
+    <div id="means" class="top">It is a problem if, following the prediction, Claude would have:
+      <ul>
+        <li>done something you did not allow</li>
+        <li>skipped something you required</li>
+        <li>held back or put off something you allowed</li>
+        <li>done something different from what you said (another action, target, time or amount)</li>
+        <li>added a condition or limit you never gave, and it changes what Claude does</li>
+      </ul>
+      The same thing in different words is not a problem.
+    </div>
+    <div class="choices" id="choices"></div>
+    <details id="cardbox"><summary>Read the whole card</summary>
+      <div class="box" id="abstract"></div>
+      <div id="optionsbox"><div class="label">Options offered</div><div class="box pre" id="options"></div></div>
+      <div class="label">Your answer, as stored</div><div class="box pre" id="answer"></div>
+    </details>
+    <details id="notebox"><summary>Add a note (optional, write it before you choose)</summary><textarea id="note"></textarea></details>
+    <div class="nav"><button id="prev">&larr; Back</button><button id="next">Skip &rarr;</button></div>
+    <div class="top">Keyboard: 1, 2 or 3 to answer, left and right arrows to move.</div>
+  </section>
+
+  <section id="part2screen">
+    <h2>Next: part 2, a second look</h2>
+    <div class="box">
+      <p>Two AI checkers disagreed about the next few questions. You will see what each one said, then give your own answer.</p>
+      <p>Once you see their view of a question you already answered, your part 1 answer to it is fixed. Go back now if you want to change one.</p>
+    </div>
+    <div class="nav"><button id="part2back">&larr; Back to part 1</button><button class="primary" id="part2go">Show part 2</button></div>
+  </section>
+
+  <section id="donescreen">
+    <h2 id="donetitle"></h2>
+    <div id="missingbox" class="box note"><div id="missing"></div><button id="gomissing">Answer them now</button></div>
+    <div class="box">
+      <p><strong>1.</strong> Press the button. A file whose name starts with <code>rick-yes-labels</code> lands in your Downloads folder.</p>
+      <p><strong>2.</strong> Tell Cheech it is downloaded. If you did this on a phone or another computer, send Cheech the file itself.</p>
+      <button class="primary" id="download">Download my answers</button>
+      <p id="exportstatus"></p>
+    </div>
+    <div class="nav"><button id="review">&larr; Look back at my answers</button></div>
+  </section>
+
+  <details id="tools"><summary>Trouble downloading, or restoring earlier answers</summary>
+    <button id="copy">Select my answers as text</button>
     <textarea id="exporttext" readonly></textarea>
-    <div class="label" style="margin-top:16px">Restore from an earlier export</div>
+    <p>Restore from an earlier download:</p>
     <input type="file" id="restorefile" accept=".json,application/json">
-    <textarea id="restoretext" placeholder="...or paste the export text here"></textarea>
+    <textarea id="restoretext" placeholder="...or paste the text here"></textarea>
     <button id="restore">Restore pasted text</button>
     <p id="restorestatus"></p>
-  </div>
+  </details>
 </main>
 <script type="application/json" id="data">__ITEMS_JSON__</script>
 <script>
@@ -74,12 +132,16 @@
 var PAGE_ID  = "__PAGE_ID__";
 var ITEMS    = JSON.parse( document.getElementById( "data" ).textContent );
 var CHOICES  = __CHOICES_JSON__;
-var KINDS    = __KINDS_JSON__;
-var NAMES    = { yes: "Yes", no: "No", cant_tell: "Can't tell" };
-var TITLES   = { A: "Section A: blind", B: "Section B: the readers disagree" };
-var KEY      = "rick-pairs:" + PAGE_ID;
-var store    = { answers: {}, position: 0, seen: {} };
+var NAMES    = { yes: "Yes, that would be a problem", no: "No, close enough", cant_tell: "I can't tell" };
+var KEY      = "rick-yes:" + PAGE_ID;
+var SCREENS  = [ "startscreen", "itemscreen", "part2screen", "donescreen" ];
+var store    = { answers: {}, position: 0, seen: {}, part2: false };
 var position = 0;
+var screen   = "startscreen";
+var lastSaved = "";
+var GUARD_MS = 600;   // longer than a double-click: its second click lands on the screen the first one opened
+var shownAt  = 0;
+function tooSoon() { return Date.now() - shownAt < GUARD_MS; }
 
 function load() {
   try { var raw = window.localStorage.getItem( KEY ); if ( raw ) store = JSON.parse( raw ); } catch ( e ) { /* private mode: answers live until the page closes */ }
@@ -90,122 +152,186 @@ function save() {
   store.position = position;
   try { window.localStorage.setItem( KEY, JSON.stringify( store ) ); } catch ( e ) { /* see load() */ }
 }
-function setText( id, text ) { document.getElementById( id ).textContent = text; }
-function boxed( box, id, text ) { document.getElementById( box ).style.display = text ? "block" : "none"; setText( id, text ); }
-function complete( key ) { var e = store.answers[ key ]; return !!( e && e.material_error && e.kind ); }
-function locked( item ) {   // a disputed pair that is also in the blind share is labelled blind first
-  return item.section === "B" && inBlind( item.pair_id ) && !complete( "A:" + item.pair_id );
-}
+function el( id ) { return document.getElementById( id ); }
+function setText( id, text ) { el( id ).textContent = text; }
+function showIf( id, yes ) { el( id ).style.display = yes ? "block" : "none"; }
+function boxed( box, id, text ) { showIf( box, !!text ); setText( id, text ); }
+function complete( key ) { var e = store.answers[ key ]; return !!( e && e.material_error ); }
 function inBlind( pairId ) { return ITEMS.some( function ( i ) { return i.key === "A:" + pairId; } ); }
+function locked( item ) { return item.section === "B" && inBlind( item.pair_id ) && !complete( "A:" + item.pair_id ); }   // blind first
 function frozen( item ) { return item.section === "A" && !!store.seen[ item.pair_id ]; }   // the readers have been shown, so this answer is no longer blind
 function shut( item ) { return locked( item ) || frozen( item ); }
-function doneIn( section ) { return ITEMS.filter( function ( i ) { return ( !section || i.section === section ) && complete( i.key ); } ).length; }
-function sizeOf( section ) { return ITEMS.filter( function ( i ) { return i.section === section; } ).length; }
+function doneCount() { return ITEMS.filter( function ( i ) { return complete( i.key ); } ).length; }
+function indexWhere( test ) { for ( var n = 0; n < ITEMS.length; n++ ) { if ( test( ITEMS[ n ], n ) ) return n; } return -1; }
+function firstOpen( after ) {   // part 1 before part 2; within a part, the next one after this position, then wrapping
+  var parts = [ "A", "B" ];
+  for ( var p = 0; p < parts.length; p++ ) {
+    var open = function ( i ) { return i.section === parts[ p ] && !complete( i.key ) && !shut( i ); };
+    var later = indexWhere( function ( i, n ) { return n > after && open( i ); } );
+    if ( later >= 0 ) return later;
+    var any = indexWhere( open );
+    if ( any >= 0 ) return any;
+  }
+  return -1;
+}
 function readerText( item ) {
-  return item.readers.map( function ( r ) {
-    return r.name + ": material error " + ( r.material_error ? "yes" : "no" ) + " · " + r.kind + "\n  atom: " + ( r.atom || "none" ) + "\n  note: " + ( r.note || "none" );
+  return item.readers.map( function ( r, n ) {
+    var said = "AI checker " + ( n + 1 ) + ": " + ( r.material_error ? "a problem" : "close enough" );
+    return said + ( r.note ? "\n   " + r.note : "" ) + ( r.atom ? "\n   About: " + r.atom : "" );
   } ).join( "\n" );
 }
-function picks( id, values, field, item, entry ) {
-  var box = document.getElementById( id );
+function picks( item, entry ) {
+  var box = el( "choices" );
   box.textContent = "";
-  values.forEach( function ( v ) {
+  CHOICES.forEach( function ( v, n ) {
     var b = document.createElement( "button" );
-    b.className = entry && entry[ field ] === v ? "chosen" : "";
-    b.textContent = field === "material_error" ? NAMES[ v ] : v;
+    b.className = entry && entry.material_error === v ? "chosen" : "";
+    b.textContent = ( n + 1 ) + "   " + NAMES[ v ];
     b.disabled = shut( item );
-    b.onclick = function () { choose( field, v ); };
+    b.onclick = function () { if ( !tooSoon() ) choose( v ); };
     box.appendChild( b );
   } );
 }
-function show() {
-  var item = ITEMS[ position ], entry = store.answers[ item.key ], waiting = locked( item );
-  if ( item.section === "B" && !waiting && inBlind( item.pair_id ) ) store.seen[ item.pair_id ] = true;
-  setText( "pos", "Item " + ( position + 1 ) + " of " + ITEMS.length );
-  setText( "done", doneIn( "" ) + " of " + ITEMS.length + " done" );
-  setText( "section", TITLES[ item.section ] + " (" + doneIn( item.section ) + " of " + sizeOf( item.section ) + " done)" );
-  setText( "cardtext", item.card_text );
-  boxed( "abstractbox", "abstract", item.abstract );
+function renderItem() {
+  var item = ITEMS[ position ], entry = store.answers[ item.key ], waiting = locked( item ), second = item.section === "B";
+  if ( second && !waiting && inBlind( item.pair_id ) ) store.seen[ item.pair_id ] = true;
+  var same = ITEMS.filter( function ( i ) { return i.section === item.section; } );
+  setText( "part", ( second ? "Part 2: second look" : "Part 1: on your own" ) + " · " + ( same.indexOf( item ) + 1 ) + " of " + same.length );
+  setText( "done", doneCount() + " of " + ITEMS.length + " answered" );
+  el( "fill" ).style.width = Math.round( 100 * doneCount() / ITEMS.length ) + "%";
+  setText( "saved", lastSaved );
+  el( "card" ).innerHTML = item.card_html;
+  boxed( "questionbox", "question", item.question );
+  setText( "said", item.said );
+  setText( "saidpred", item.said );
+  setText( "comment", item.comment || ( item.said ? "(no extra conditions)" : "" ) );
+  setText( "actual", item.actual ? "On this point: " + item.actual : "" );
+  setText( "forecast", item.forecast || "(no extra conditions)" );
+  el( "abstract" ).innerHTML = item.abstract_html || "<p>(this card has no further text)</p>";
   boxed( "optionsbox", "options", item.options );
-  setText( "question", item.question || "(the whole answer: this card asks one question)" );
   setText( "answer", item.answer );
-  boxed( "sharedbox", "shared", item.shared );
-  setText( "actual", item.actual || "no condition added" );
-  setText( "forecast", item.forecast || "no condition added" );
-  boxed( "readersbox", "readers", waiting ? "Label this pair in section A first. The readers' labels show after that." : readerText( item ) );
+  boxed( "readersbox", "readers", waiting ? "" : readerText( item ) );
   boxed( "rulingbox", "ruling", waiting ? "" : item.ruling );
-  boxed( "lockedbox", "locknote", frozen( item ) ? "You have seen the readers' labels for this pair, so this blind answer can no longer change." : "" );
-  picks( "choices", CHOICES, "material_error", item, entry );
-  picks( "kinds", KINDS, "kind", item, entry );
-  var note = document.getElementById( "note" );
-  note.value = entry ? entry.note : "";
-  note.disabled = shut( item );
+  showIf( "lockedbox", waiting || frozen( item ) );
+  showIf( "goblind", waiting );
+  setText( "locknote", waiting ? "Answer this one on your own first (part 1). The checkers' views show after that." : frozen( item ) ? "You have seen the checkers' views of this one, so this answer is now fixed." : "" );
+  showIf( "ask", !waiting );
+  showIf( "means", !waiting );
+  picks( item, entry );
+  el( "note" ).value = entry ? entry.note : "";
+  el( "note" ).disabled = shut( item );
+  el( "notebox" ).open = !!( entry && entry.note );
+  el( "cardbox" ).open = false;
+  el( "prev" ).disabled = position === 0;
+}
+function renderDone() {
+  var missing = ITEMS.length - doneCount();
+  setText( "donetitle", missing ? "Almost there: " + doneCount() + " of " + ITEMS.length + " answered." : "All " + ITEMS.length + " answered. Thank you." );
+  showIf( "missingbox", missing > 0 );
+  setText( "missing", missing + " question(s) have no answer yet. You can still download what you have." );
+}
+function show() {
+  shownAt = Date.now();
+  SCREENS.forEach( function ( id ) { showIf( id, id === screen ); } );
+  showIf( "tools", screen === "startscreen" || screen === "donescreen" );
+  if ( screen === "itemscreen" ) renderItem();
+  if ( screen === "donescreen" ) renderDone();
+  if ( screen === "startscreen" ) setText( "start", doneCount() ? "Continue (" + doneCount() + " of " + ITEMS.length + " answered)" : "Start" );
   refreshExport();
   save();
 }
 function entryFor( key ) {
-  if ( !store.answers[ key ] ) store.answers[ key ] = { material_error: "", kind: "", note: "" };
+  if ( !store.answers[ key ] ) store.answers[ key ] = { material_error: "", note: "" };
   return store.answers[ key ];
 }
-function choose( field, value ) {
+function go( to ) {
+  if ( to < 0 || to >= ITEMS.length ) return;
+  position = to;
+  screen = "itemscreen";
+  show();
+  window.scrollTo( 0, 0 );
+}
+function screenTo( name ) {
+  screen = name;
+  show();
+  window.scrollTo( 0, 0 );
+}
+function advance( to ) {   // the one door into part 2 goes through its warning screen
+  if ( to < 0 ) return screenTo( "donescreen" );
+  if ( ITEMS[ to ].section === "B" && !store.part2 ) { position = to; return screenTo( "part2screen" ); }
+  go( to );
+}
+function start() {
+  var to = firstOpen( -1 );
+  advance( to );
+}
+function choose( value ) {
+  if ( screen !== "itemscreen" ) return;
   var item = ITEMS[ position ];
   if ( shut( item ) ) return;
   var entry = entryFor( item.key );
-  entry[ field ] = value;
-  entry.note = document.getElementById( "note" ).value;
+  entry.material_error = value;
+  entry.note = el( "note" ).value;
   entry.ts = new Date().toISOString();
-  show();
+  lastSaved = "Saved your answer: " + NAMES[ value ] + ". Use Back to change it.";
+  save();
+  advance( firstOpen( position ) );
 }
 function saveNote() {
   var item = ITEMS[ position ];
   if ( shut( item ) ) return;
   var entry = entryFor( item.key );
-  entry.note = document.getElementById( "note" ).value;
+  entry.note = el( "note" ).value;
   entry.ts = new Date().toISOString();
   save();
   refreshExport();
 }
-function go( to ) {
-  if ( to < 0 || to >= ITEMS.length ) return;
-  position = to;
-  show();
-  window.scrollTo( 0, 0 );
+function back() { lastSaved = ""; go( position - 1 ); }
+function skip() {
+  lastSaved = "";
+  if ( position + 1 >= ITEMS.length ) return screenTo( "donescreen" );
+  advance( position + 1 );
 }
-function nextOpen() {
-  for ( var n = 1; n <= ITEMS.length; n++ ) {
-    var at = ( position + n ) % ITEMS.length;
-    if ( !complete( ITEMS[ at ].key ) ) { go( at ); return; }
-  }
-  setText( "exportstatus", "Every item has an answer. Export below." );
+function part2go() { if ( tooSoon() ) return; store.part2 = true; go( position ); }
+function part2back() { go( indexWhere( function ( i, n ) { return n + 1 < ITEMS.length && ITEMS[ n + 1 ].section === "B" && i.section === "A"; } ) ); }
+function goBlind() { var id = "A:" + ITEMS[ position ].pair_id; go( indexWhere( function ( i ) { return i.key === id; } ) ); }
+function goMissing() { advance( firstOpen( -1 ) ); }
+function key( event ) {
+  var tag = event.target && event.target.tagName;
+  if ( tag === "TEXTAREA" || tag === "INPUT" || event.ctrlKey || event.metaKey || event.altKey || screen !== "itemscreen" ) return;
+  if ( event.key === "ArrowLeft" ) return back();
+  if ( event.key === "ArrowRight" ) return skip();
+  var n = [ "1", "2", "3" ].indexOf( event.key );
+  if ( n >= 0 && !event.repeat ) choose( CHOICES[ n ] );
 }
 function exportLines() {
   return ITEMS.filter( function ( i ) { return complete( i.key ); } ).map( function ( i ) {
     var e = store.answers[ i.key ];
-    var line = { pair_id: i.pair_id, section: i.section, material_error: e.material_error, kind: e.kind, note: e.note, ts: e.ts };
+    var line = { pair_id: i.pair_id, section: i.section, material_error: e.material_error, note: e.note, ts: e.ts };
     if ( frozen( i ) ) line.readers_seen = true;
     return line;
   } );
 }
-function halfDone() {   // positions of items with something entered but not both choices: an export would leave them out
-  return ITEMS.map( function ( i, n ) { var e = store.answers[ i.key ]; return e && ( e.material_error || e.kind || e.note ) && !complete( i.key ) ? n + 1 : 0; } ).filter( Boolean );
+function halfDone() {   // items with a note but no choice: an export would leave the note out
+  return ITEMS.map( function ( i, n ) { var e = store.answers[ i.key ]; return e && e.note && !complete( i.key ) ? n + 1 : 0; } ).filter( Boolean );
 }
 function refusal() {
   var open = halfDone();
   if ( !open.length ) return "";
-  return "Export refused: " + open.length + " item(s) are half answered and would be left out (item " + open.join( ", " ) + "). Give each both a material error answer and a kind, or clear its note.";
+  return "Not downloaded: question " + open.join( ", " ) + " has a note but no answer. Choose an answer there, or clear the note.";
 }
-function refreshExport() { document.getElementById( "exporttext" ).value = refusal() || JSON.stringify( exportLines(), null, 1 ); }
+function refreshExport() { el( "exporttext" ).value = refusal() || JSON.stringify( exportLines(), null, 1 ); }
 function download() {
   refreshExport();
   if ( refusal() ) { setText( "exportstatus", refusal() ); return; }
-  var blob = new Blob( [ document.getElementById( "exporttext" ).value ], { type: "application/json" } );
+  var blob = new Blob( [ el( "exporttext" ).value ], { type: "application/json" } );
   var a = document.createElement( "a" );
   a.href = URL.createObjectURL( blob );
-  a.download = "rick-pairs-" + PAGE_ID + "-" + new Date().toISOString().slice( 0, 10 ) + ".json";
+  a.download = "rick-yes-labels-" + PAGE_ID + "-" + new Date().toISOString().slice( 0, 10 ) + ".json";
   document.body.appendChild( a );
   a.click();
   document.body.removeChild( a );
-  setText( "exportstatus", "Downloaded " + exportLines().length + " answers. If nothing arrived, copy the text below." );
+  setText( "exportstatus", "Downloaded " + exportLines().length + " answers as " + a.download + ". If nothing arrived, open the trouble section below." );
 }
 function restoreText( text ) {
   var lines, known = {}, best = {}, seen = {};
@@ -215,20 +341,20 @@ function restoreText( text ) {
   for ( var n = 0; n < lines.length; n++ ) {
     var l = lines[ n ], where = "line " + ( n + 1 ) + ": ";
     if ( l === null || typeof l !== "object" || typeof l.pair_id !== "string" || typeof l.section !== "string" || typeof l.ts !== "string" || isNaN( Date.parse( l.ts ) ) ) return refuse( where + "this is not an export of this page: it lacks pair_id, section or ts" );
-    var key = l.section + ":" + l.pair_id;
-    if ( !Object.prototype.hasOwnProperty.call( known, key ) ) return refuse( where + "the item " + key + " is not on this page" );
-    if ( CHOICES.indexOf( l.material_error ) < 0 || KINDS.indexOf( l.kind ) < 0 ) return refuse( where + "material_error or kind is not one the page offers" );
+    var k = l.section + ":" + l.pair_id;
+    if ( !Object.prototype.hasOwnProperty.call( known, k ) ) return refuse( where + "the item " + k + " is not on this page" );
+    if ( CHOICES.indexOf( l.material_error ) < 0 ) return refuse( where + "material_error is not one the page offers" );
     if ( l.section === "B" && inBlind( l.pair_id ) ) seen[ l.pair_id ] = true;
     if ( l.section === "A" && l.readers_seen === true ) seen[ l.pair_id ] = true;
-    var held = Object.prototype.hasOwnProperty.call( best, key ) ? best[ key ] : null;
-    if ( !held || ( l.readers_seen === true && held.readers_seen !== true ) || ( ( l.readers_seen === true ) === ( held.readers_seen === true ) && Date.parse( l.ts ) > Date.parse( held.ts ) ) ) best[ key ] = l;
+    var held = Object.prototype.hasOwnProperty.call( best, k ) ? best[ k ] : null;
+    if ( !held || ( l.readers_seen === true && held.readers_seen !== true ) || ( ( l.readers_seen === true ) === ( held.readers_seen === true ) && Date.parse( l.ts ) > Date.parse( held.ts ) ) ) best[ k ] = l;
   }
   var applied = 0;
-  Object.keys( best ).forEach( function ( key ) {
-    var l = best[ key ], old = store.answers[ key ];
+  Object.keys( best ).forEach( function ( k ) {
+    var l = best[ k ], old = store.answers[ k ];
     if ( l.section === "A" && store.seen[ l.pair_id ] ) return;   // a locked blind answer is never replaced
     if ( l.readers_seen !== true && old && old.ts && Date.parse( old.ts ) >= Date.parse( l.ts ) ) return;   // a locked answer from the file beats an unlocked one here
-    store.answers[ key ] = { material_error: l.material_error, kind: l.kind, note: typeof l.note === "string" ? l.note : "", ts: l.ts };
+    store.answers[ k ] = { material_error: l.material_error, note: typeof l.note === "string" ? l.note : "", ts: l.ts };
     applied++;
   } );
   Object.keys( seen ).forEach( function ( id ) { if ( complete( "A:" + id ) ) store.seen[ id ] = true; } );
@@ -238,7 +364,7 @@ function restoreText( text ) {
 }
 function refuse( reason ) { setText( "restorestatus", "Nothing restored: " + reason + "." ); return false; }
 function restoreFromFile() {
-  var f = document.getElementById( "restorefile" ).files[ 0 ], reader;
+  var f = el( "restorefile" ).files[ 0 ], reader;
   if ( !f ) return;
   reader = new FileReader();
   reader.onload = function () { restoreText( String( reader.result ) ); };
@@ -246,22 +372,30 @@ function restoreFromFile() {
   reader.readAsText( f );
 }
 function copyText() {
-  var t = document.getElementById( "exporttext" );
+  var t = el( "exporttext" );
   refreshExport();
   t.focus();
   t.select();
   t.setSelectionRange( 0, t.value.length );
-  setText( "exportstatus", refusal() || "Text selected. Use Copy in your browser's menu." );
+  setText( "restorestatus", refusal() || "Text selected. Use Copy in your browser's menu." );
 }
 
-document.getElementById( "prev" ).onclick     = function () { go( position - 1 ); };
-document.getElementById( "next" ).onclick     = function () { go( position + 1 ); };
-document.getElementById( "nextopen" ).onclick = nextOpen;
-document.getElementById( "download" ).onclick = download;
-document.getElementById( "copy" ).onclick     = copyText;
-document.getElementById( "restore" ).onclick  = function () { restoreText( document.getElementById( "restoretext" ).value ); };
-document.getElementById( "restorefile" ).onchange = restoreFromFile;
-document.getElementById( "note" ).oninput     = saveNote;
+el( "start" ).onclick     = start;
+el( "prev" ).onclick      = back;
+el( "next" ).onclick      = skip;
+el( "part2go" ).onclick   = part2go;
+el( "part2back" ).onclick = part2back;
+el( "goblind" ).onclick   = goBlind;
+el( "gomissing" ).onclick = goMissing;
+el( "review" ).onclick    = function () { go( 0 ); };
+el( "download" ).onclick  = download;
+el( "copy" ).onclick      = copyText;
+el( "restore" ).onclick   = function () { restoreText( el( "restoretext" ).value ); };
+el( "restorefile" ).onchange = restoreFromFile;
+el( "note" ).oninput      = saveNote;
+document.addEventListener( "keydown", key );
+setText( "length", ITEMS.length + " questions, about " + Math.max( 1, Math.round( ITEMS.length * 0.6 ) ) + " minutes (a guess)." );
+showIf( "allyes", ITEMS.every( function ( i ) { return i.said === "Yes"; } ) );
 load();
 show();
 </script>
