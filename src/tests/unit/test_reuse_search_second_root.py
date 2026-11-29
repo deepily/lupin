@@ -112,6 +112,11 @@ def test_a_relative_extra_root_is_refused_by_name_and_answers_403( served, monke
     assert ( answer.status_code, answer.json()[ "error" ] ) == ( 403, ce.PATH_REFUSED )
 
 
+def test_a_relative_second_extra_root_is_refused_after_an_absolute_first():
+    with pytest.raises( CandidateError ) as refused: rc.extra_roots( { rc.EXTRA_ROOTS_VARIABLE: os.pathsep.join( ( "/a/one", "relative/two" ) ) } )
+    assert refused.value.code == ce.PATH_REFUSED and "relative/two" in refused.value.detail
+
+
 def test_with_an_extra_root_the_jobs_page_and_the_host_snapshot_read_the_first_root( tmp_path, monkeypatch ):
     import cosa.rest.job_registry as jr
     first, second = tmp_path / "first", tmp_path / "second"
