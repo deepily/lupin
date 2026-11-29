@@ -4,6 +4,7 @@ The service behind /api/jobs.
 `build_response` is pure given a `Deps` object, so every path is testable with a fake clock and fake inputs. `LiveDeps` is the
 real thing: boot time from /proc/stat, a systemd unit's state, a non-blocking flock probe, and the task store's row counts.
 `run_now` starts one run of a job outside its schedule. It is the only management action Rick allowed.
+A server in a container cannot run a host job, so there it asks the host watcher, bounce-watcher.sh, to run it.
 """
 import datetime
 import fcntl
@@ -13,6 +14,7 @@ import subprocess
 import threading
 
 from cosa.repo import code_health_settings as chs
+from cosa.utils.container_env import running_in_container
 import cosa.rest.job_health as jh
 import cosa.rest.job_registry as jr
 from cosa.rest.task_store_rules import TERMINAL_STATUSES
@@ -28,6 +30,8 @@ NOT_RUNNABLE    = "not_runnable"
 LOCK_HELD       = "lock_held"
 UNKNOWN_JOB     = "unknown_job"
 LAUNCH_FAILED   = "launch_failed"
+SENT_TO_HOST    = "sent_to_host"
+HOST_DIR        = "io/bounce"                       # the folder bounce-watcher.sh reads; ./io is mounted into the server
 
 
 def boot_time_from( stat_text ):
@@ -142,6 +146,25 @@ class LiveDeps:
                 return False
         except OSError:
             return False
+
+    def in_container( self ):
+        """Ensures: returns True when this server is in a container and cannot run a host job."""
+        return running_in_container()
+
+    def host_runner_alive( self, now ):
+        """
+        Say whether the host watcher will pick up a Run now request.
+
+        Ensures:
+            - uses the bounce button's own stamp reader and limits, so the two buttons never disagree about the watcher
+            - returns True when the heartbeat, or the stamp of a bounce the watcher is running, is within its limit
+            - returns False when both stamps are missing, not a number, or too old
+        """
+        from cosa.rest.routers.system import _BOUNCE_HEARTBEAT_STALE_SECS, _BOUNCE_INPROGRESS_MAX_SECS, _read_epoch
+        for name, limit in ( ( "watcher-heartbeat", _BOUNCE_HEARTBEAT_STALE_SECS ), ( "bounce.inprogress", _BOUNCE_INPROGRESS_MAX_SECS ) ):
+            stamp = _read_epoch( self.root / HOST_DIR / name )
+            if stamp is not None and now.timestamp() - stamp <= limit: return True
+        return False
 
     def store_counts( self, key, now, days ):
         """
@@ -331,6 +354,31 @@ def bootstrap_env( registry, root ):
     return { name: expand( value, root, "", home, pip, "" ) for name, value in registry[ "defaults" ][ "run_env" ].items() if "{data}" not in value and "{deepily_data}" not in value }
 
 
+def send_to_host( root, job, target, deps, now ):
+    """
+    Ask the host watcher to run one job.
+
+    Requires:
+        - job is a registry job with a run command
+    Ensures:
+        - 422 { status: refused, reason: launch_failed, detail } when no host watcher is alive; detail names the command to run by hand
+        - otherwise writes io/bounce/run-now.<job>.request in one rename and returns 200 { job, target, status: sent_to_host, trigger: hand, started_at }
+        - a second press before the watcher claims the file replaces it, so the job runs once
+        - a request file that cannot be written is 422 launch_failed, naming the cause
+    """
+    by_hand = f"Run it on the host: src/scripts/cron-job.sh {job} hand"
+    if not deps.host_runner_alive( now ): return 422, { "status": "refused", "reason": LAUNCH_FAILED, "detail": f"Not started: the host watcher (lupin-bounce-watcher) is not running. {by_hand}" }
+    folder = pathlib.Path( root ) / HOST_DIR
+    try:
+        folder.mkdir( parents=True, exist_ok=True )
+        staged = folder / f".run-now.{job}.tmp"
+        staged.write_text( now.isoformat() )
+        os.replace( staged, folder / f"run-now.{job}.request" )
+    except OSError as error:
+        return 422, { "status": "refused", "reason": LAUNCH_FAILED, "detail": f"Not started: the request could not be written ({error.strerror or error}). {by_hand}" }
+    return 200, { "job": job, "target": target, "status": SENT_TO_HOST, "trigger": "hand", "started_at": now.isoformat() }
+
+
 def run_now( root, data, job, target, deps, now, spawn=subprocess.Popen ):
     """
     Start one run of a job outside its schedule.
@@ -344,6 +392,7 @@ def run_now( root, data, job, target, deps, now, spawn=subprocess.Popen ):
         - 422 { reason: not_runnable } when the job has no run command
         - 409 { status: refused, reason: lock_held } when its run lock is held: Run now never queues behind or jumps a live run
         - 422 { status: refused, reason: launch_failed, detail } when the command cannot be started (for example its script is not on this machine); detail names the path the operating system could not open, and nothing is left running
+        - inside a container, returns what send_to_host answers and starts nothing here
         - 200 { job, target, status: started, trigger: hand, pid, started_at } otherwise; the run's output is appended to RUN_NOW_LOG
         - the child starts with LUPIN_JOB_TRIGGER=hand, so its summary records trigger hand
     """
@@ -352,6 +401,7 @@ def run_now( root, data, job, target, deps, now, spawn=subprocess.Popen ):
     if ent is None: return 404, { "status": "refused", "reason": UNKNOWN_JOB }
     if not ent.get( "run" ): return 422, { "status": "refused", "reason": NOT_RUNNABLE }
     if ent.get( "lock_path" ) and deps.lock_held( jr.resolve_path( ent[ "lock_path" ], root, data ) ): return 409, { "status": "refused", "reason": LOCK_HELD }
+    if deps.in_container(): return send_to_host( root, job, target, deps, now )
     argv, env = run_command( registry, ent, root, data, "hand" )
     log    = pathlib.Path( root ) / RUN_NOW_LOG
     log.parent.mkdir( parents=True, exist_ok=True )

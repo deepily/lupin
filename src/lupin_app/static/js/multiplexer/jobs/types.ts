@@ -129,9 +129,10 @@ export interface JobLiveness {
 export interface JobRunStarted {
   job        : string;
   target     : string | null;
-  status     : "started";
+  /** "sent_to_host" when the host watcher starts the run; there is no pid then. */
+  status     : "started" | "sent_to_host";
   trigger    : "hand";
-  pid        : number;
+  pid?       : number;
   started_at : string;
 }
 

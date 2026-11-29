@@ -216,6 +216,19 @@ def test_with_trigger_names_cron_or_reboot_in_a_command_that_has_the_flag():
     assert jrun.with_trigger( [ "p", "--x" ], "cron" ) == [ "p", "--x" ] and jrun.with_trigger( [ "p", "--trigger" ], "cron" ) == [ "p", "--trigger" ]
 
 
+def test_from_registry_takes_a_hand_run_which_is_how_the_host_watcher_starts_run_now( tree, monkeypatch ):
+    seen = {}
+
+    def fake( command, **kw ):
+        seen.update( command=command, env=kw[ "env" ] )
+        return type( "R", (), { "returncode": 0, "stdout": "", "stderr": "" } )()
+
+    monkeypatch.setattr( jrun.hs, "refresh_best_effort", lambda environ=None: None )
+    assert jrun.main( [ "--job", "alpha", "--from-registry", "--trigger", "hand" ], { "LUPIN_ROOT": str( tree ) }, fake, config=ON ) == 0
+    assert seen[ "command" ][ -2: ] == [ "--trigger", "hand" ] and seen[ "env" ][ "LUPIN_JOB_TRIGGER" ] == "hand"
+    assert json.loads( ( tree / "io" / "jobs" / "alpha" / "job-summary.json" ).read_text() )[ "last_attempt" ][ "trigger" ] == "hand"
+
+
 def test_from_registry_runs_the_registry_command_with_the_registry_environment_and_writes_the_record( tree, monkeypatch ):
     seen = {}
 

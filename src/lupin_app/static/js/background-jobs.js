@@ -585,6 +585,7 @@
                 return runNowFailureText( resp.status, refused === null ? null : refused.detail );
             }
             const started = await resp.json();
+            if ( started.status === "sent_to_host" ) return "Sent to the host at " + started.started_at + ".";
             return "Started at " + started.started_at + " (pid " + started.pid + ").";
         } catch ( err ) {
             return "Run now failed: " + String( err );

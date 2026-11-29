@@ -192,6 +192,15 @@ test( "Run now posts to the job's own door and prints the outcome beside the but
   assert.equal( btn.disabled, false );
 } );
 
+test( "a run sent to the host says so, with no pid", async () => {
+  await load();
+  const dup = byId( "background-jobs-container" ).querySelector( "[data-job=duplicate-check]" ) as HTMLElement;
+  net.reply = () => ( { ok : true, status : 200, json : async () => ( { status : "sent_to_host", started_at : "2026-11-29T12:00:00-05:00" } ) } );
+  ( dup.querySelector( "[data-testid=jobs-run-now]" ) as HTMLButtonElement ).click();
+  await flush();
+  assert.equal( ( dup.querySelector( "[data-testid=jobs-run-status]" ) as HTMLElement ).textContent, "Sent to the host at 2026-11-29T12:00:00-05:00." );
+} );
+
 test( "a 422 with a detail shows the detail on the button's status line; one without falls back", async () => {
   const api = await load();
   assert.equal( api.runNowFailureText( 422, "Not started: cannot launch /x.sh" ), "Not started: cannot launch /x.sh" );

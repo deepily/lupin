@@ -46,6 +46,8 @@ class Deps:
 
     def host_zone( self ): return self.zone
 
+    def in_container( self ): return False
+
     def lock_held( self, path ):
         self.calls.append( ( "lock", str( path ) ) )
         return str( path ) in self.locks
@@ -503,3 +505,75 @@ def test_the_unread_key_sweep_would_catch_the_removed_key():
     reader_text = "\n".join( ( REAL_ROOT / path ).read_text() for path in READER_FILES )
     unread = [ k for k in _registry_keys( reg ) if not _is_read( k, reader_text ) and k not in NOTE_KEYS ]
     assert unread == [ "summary_every_seconds" ]
+
+
+class HostDeps( Deps ):
+    """A server inside a container, with a host watcher that is alive or not."""
+
+    def __init__( self, alive=True, **kw ):
+        super().__init__( **kw )
+        self.alive = alive
+
+    def in_container( self ): return True
+
+    def host_runner_alive( self, now ): return self.alive
+
+
+def _runnable_root( tmp_path ):
+    return write_registry( tmp_path, [ job( "r", run={ "argv": [ "{python}", "-m", "x" ], "env": {} }, lock_path="{root}/r.lock" ) ] )
+
+
+def test_run_now_in_a_container_writes_a_request_for_the_host_and_launches_nothing( tmp_path ):
+    root, spawn = _runnable_root( tmp_path ), Spawner()
+    got = svc.run_now( root, tmp_path, "r", None, HostDeps(), NOW, spawn )
+    assert got == ( 200, { "job": "r", "target": None, "status": "sent_to_host", "trigger": "hand", "started_at": NOW.isoformat() } )
+    folder = pathlib.Path( root ) / svc.HOST_DIR
+    assert spawn.calls == [] and [ p.name for p in folder.iterdir() ] == [ "run-now.r.request" ]
+    assert ( folder / "run-now.r.request" ).read_text() == NOW.isoformat()
+
+
+def test_run_now_in_a_container_refuses_with_the_command_to_type_when_no_watcher_is_alive( tmp_path ):
+    root, spawn = _runnable_root( tmp_path ), Spawner()
+    status, body = svc.run_now( root, tmp_path, "r", None, HostDeps( alive=False ), NOW, spawn )
+    assert status == 422 and body[ "reason" ] == "launch_failed" and "src/scripts/cron-job.sh r hand" in body[ "detail" ]
+    assert spawn.calls == [] and not ( pathlib.Path( root ) / svc.HOST_DIR ).exists()
+
+
+def test_run_now_in_a_container_names_the_cause_when_the_request_cannot_be_written( tmp_path ):
+    root = _runnable_root( tmp_path )
+    ( pathlib.Path( root ) / "io" ).write_text( "a file where the folder must go" )
+    status, body = svc.run_now( root, tmp_path, "r", None, HostDeps(), NOW, Spawner() )
+    assert status == 422 and "could not be written" in body[ "detail" ] and "cron-job.sh r hand" in body[ "detail" ]
+
+
+def test_run_now_in_a_container_still_refuses_a_held_lock_first( tmp_path ):
+    root = _runnable_root( tmp_path )
+    deps = HostDeps( locks=[ str( pathlib.Path( root ) / "r.lock" ) ] )
+    assert svc.run_now( root, tmp_path, "r", None, deps, NOW, Spawner() )[ 0 ] == 409
+    assert not ( pathlib.Path( root ) / svc.HOST_DIR ).exists()
+
+
+@pytest.mark.parametrize( "name, age, alive", [
+    ( "watcher-heartbeat", 0, True ), ( "watcher-heartbeat", 30, True ), ( "watcher-heartbeat", 31, False ),
+    ( "bounce.inprogress", 90, True ), ( "bounce.inprogress", 91, False ),
+] )
+def test_the_host_watcher_is_alive_only_while_a_stamp_is_young_enough( tmp_path, name, age, alive ):
+    folder = tmp_path / svc.HOST_DIR
+    folder.mkdir( parents=True )
+    ( folder / name ).write_text( f"{int( NOW.timestamp() ) - age}\n" )
+    assert svc.LiveDeps( tmp_path, tmp_path ).host_runner_alive( NOW ) is alive
+
+
+def test_a_missing_or_garbled_stamp_is_not_a_live_watcher( tmp_path ):
+    deps = svc.LiveDeps( tmp_path, tmp_path )
+    assert deps.host_runner_alive( NOW ) is False
+    folder = tmp_path / svc.HOST_DIR
+    folder.mkdir( parents=True )
+    ( folder / "watcher-heartbeat" ).write_text( "soon" )
+    assert deps.host_runner_alive( NOW ) is False
+
+
+@pytest.mark.parametrize( "answer", [ True, False ] )
+def test_in_container_asks_the_one_container_check( tmp_path, monkeypatch, answer ):
+    monkeypatch.setattr( svc, "running_in_container", lambda: answer )
+    assert svc.LiveDeps( tmp_path, tmp_path ).in_container() is answer

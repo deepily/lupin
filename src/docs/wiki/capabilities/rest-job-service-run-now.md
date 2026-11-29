@@ -7,7 +7,8 @@ pins:
   - cosa.rest.job_service.paths_of@6a2f351cb1
   - cosa.rest.job_service.run_command@c6fb608f03
   - cosa.rest.job_service.bootstrap_env@af5e0ff32e
-  - cosa.rest.job_service.run_now@dd6f2038fd
+  - cosa.rest.job_service.run_now@3fc1edfc2b
+  - cosa.rest.job_service.send_to_host@9e65098deb
 ---
 # Jobs service: Run now and run commands
 
@@ -22,5 +23,8 @@ Starts a registry job outside its schedule. It is the only management action the
 
 ## Starting a run
 - `run_now` returns a status and body. Unknown job is 404, a job with no run command is 422, and a held run lock is 409. Run now never queues behind a live run.
-- Otherwise it starts the child in its own session with trigger `hand` and appends the output to the Run now log. It returns 200 with the process id and start time.
+- A server in a container cannot run a host job, so there `run_now` calls `send_to_host` and starts nothing itself.
+- `send_to_host` writes `io/bounce/run-now.<job>.request`. The host watcher `src/scripts/bounce-watcher.sh` claims it and runs `cron-job.sh <job> hand` as a transient systemd unit. The reply is 200 with status `sent_to_host`.
+- With no live watcher, or a request that cannot be written, it answers 422 and names the command to type on the host.
+- Outside a container it starts the child in its own session with trigger `hand` and appends the output to the Run now log. It returns 200 with the process id and start time.
 - A thread waits on the child so no zombie is left. The caller must already have proved the login is the operator's.

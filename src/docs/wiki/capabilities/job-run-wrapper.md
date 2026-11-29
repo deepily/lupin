@@ -20,7 +20,7 @@ Runs a shell job and leaves it a job-summary record; the record format is in [[j
 - `run_and_report` returns the command's exit code. A code in `clean_codes` (default only 0) is clean; any other code is failed, with the failure "exit <code>".
 - A command that cannot start is failed with exit 127.
 - `last_int` reads the last integer the first group of a pattern captures, commas removed, or None. `--count-re` gives the scan debt; `--drained-re` gives what the run drained.
-- `with_trigger` swaps the value after a `--trigger` flag in the command: cron stays cron, boot becomes `reboot`.
+- `with_trigger` swaps the value after a `--trigger` flag in the command: cron stays cron, hand stays hand, boot becomes `reboot`.
 - With `--from-registry`, a `--root <checkout>` flag is appended to the registry command, so a job of another repo runs against that repo's checkout.
 - After the record, it asks [[job-host-snapshot]] for a fresh crontab copy.
 
