@@ -71,7 +71,8 @@ class Runner:
         self.calls.append( key )
         if key == "deploy": self.refs.append( argv[ 2 ] )
         queue = self.replies.get( key, [ ( 0, "" ) ] )
-        return queue.pop( 0 ) if len( queue ) > 1 else queue[ 0 ]
+        reply = queue.pop( 0 ) if len( queue ) > 1 else queue[ 0 ]
+        return reply if len( reply ) == 3 else ( *reply, "" )      # ( code, stdout ) stands for an empty stderr
 
 
 class Store:
@@ -101,21 +102,28 @@ class Config:
         return self.zone
 
 
-def vm_of( runner, root="/r" ):
+@pytest.fixture( autouse=True )
+def vm_root( tmp_path, monkeypatch ):
+    """The folder a Vm built with no root writes its failure files under."""
+    monkeypatch.setitem( vm_of.__kwdefaults__, "root", tmp_path / "vm-root" )
+    return tmp_path / "vm-root"
+
+
+def vm_of( runner, *, root=None ):
     return dtp.Vm( root, runner )
 
 
 # ── the wrapper ──────────────────────────────────────────────────────────
 
 def test_run_command_returns_the_code_and_stdout():
-    assert dtp.run_command( [ "sh", "-c", "echo hi; exit 3" ], 5 ) == ( 3, "hi\n" )
+    assert dtp.run_command( [ "sh", "-c", "echo hi; echo no >&2; exit 3" ], 5 ) == ( 3, "hi\n", "no\n" )
 
 
 def test_run_command_turns_a_missing_program_and_a_timeout_into_127():
-    code, text = dtp.run_command( [ "/no/such/program" ], 5 )
-    assert code == 127 and "FileNotFoundError" in text
-    code, text = dtp.run_command( [ "sleep", "5" ], 0.1 )
-    assert code == 127 and "TimeoutExpired" in text
+    code, out, err = dtp.run_command( [ "/no/such/program" ], 5 )
+    assert ( code, out ) == ( 127, "" ) and "FileNotFoundError" in err
+    code, out, err = dtp.run_command( [ "sh", "-c", "echo seen; echo oops >&2; sleep 5" ], 0.5 )
+    assert ( code, out ) == ( 127, "seen\n" ) and err.startswith( "TimeoutExpired:" ) and err.endswith( "oops\n" )
 
 
 def test_the_power_state_is_the_last_word_upper_cased():
@@ -349,7 +357,7 @@ def test_no_call_carries_a_credential_word( repo ):
 # ── run: records, rows, lock, check ──────────────────────────────────────
 
 def _run( repo, runner, store, now=NOW, trigger="cron", check=False ):
-    return dtp.run( str( repo ), now, trigger, "auto", vm_of( runner, repo ), store, "mr radio", ZONE, check )
+    return dtp.run( str( repo ), now, trigger, "auto", vm_of( runner, root=repo ), store, "mr radio", ZONE, check )
 
 
 def _folder( repo ):
@@ -546,3 +554,94 @@ def test_with_no_config_the_zone_is_read_through_the_configuration_manager( monk
     monkeypatch.setattr( manager, "ConfigurationManager", FakeManager )
     assert dtp.app_zone().key == "Europe/Berlin"
     assert seen == { "env_var_name": "LUPIN_CONFIG_MGR_CLI_ARGS", "silent": True, "mute_splainer": True }
+
+
+# ── the output of a failed step ──────────────────────────────────────────
+
+def _failures( root ):
+    """The failure files under root, oldest first, as ( relative name, text )."""
+    return [ ( str( path.relative_to( root ) ), path.read_text() ) for path in sorted( ( pathlib.Path( root ) / dtp.FAILURE_DIR ).glob( "*.log" ) ) ]
+
+
+def test_a_failed_post_preflight_writes_both_streams_and_the_line_the_summary_and_the_row_name_the_file( repo, capsys ):
+    runner = Runner( **{ "vm-status": ( 0, "RUNNING" ), "run": ( 0, repo.old ), "preflight post": [ ( 1, "[FAIL]  app /health", "ssh warning" ), ( 0, "" ) ] } )
+    store  = Store()
+    assert _run( repo, runner, store ) == 1
+    [ ( name, text ) ] = _failures( repo )
+    assert name.endswith( f"-post-preflight-{repo.new[ :12 ]}.log" )
+    for part in ( "time: 2", "step: post-preflight\n", f"sha: {repo.new}\n", "exit code: 1\n", "lupin-vm.sh preflight post\n",
+                  "----- stdout -----\n[FAIL]  app /health\n", "----- stderr -----\nssh warning\n" ):
+        assert part in text
+    [ row ] = store.rows.values()
+    summary = load_json_dict( _folder( repo ) / "job-summary.json" )
+    assert name in row[ "body" ] and name in summary[ "last_attempt" ][ "evidence" ] and name in capsys.readouterr().out
+
+
+def test_every_failure_of_a_deploy_and_of_its_rollback_has_its_own_file( repo ):
+    runner = Runner( **{ "deploy": ( 5, "d" ), "preflight post": ( 0, "" ) } )
+    vm     = vm_of( runner, root=repo )
+    result, _, _ = dtp.promote( str( repo ), vm, repo.new, repo.old )
+    assert result == dtp.ROLLBACK_FAIL
+    assert [ name for name, _ in _failures( repo ) ] == vm.saved
+    assert vm.saved[ 0 ].endswith( f"-deploy-{repo.new[ :12 ]}.log" ) and vm.saved[ 1 ].endswith( f"-rollback-deploy-{repo.old[ :12 ]}.log" ) and len( vm.saved ) == 2
+    assert ( vm.sha, vm.phase ) == ( repo.new, "" )
+
+
+def test_a_rollback_whose_smoke_fails_records_the_preflight_and_the_idle_read( repo ):
+    runner = Runner( **{ "preflight post": [ ( 1, "" ), ( 0, "" ) ], "test-server idle": ( 2, "unknown" ) } )
+    vm     = vm_of( runner, root=repo )
+    assert dtp.promote( str( repo ), vm, repo.new, repo.old )[ 0 ] == dtp.ROLLBACK_FAIL
+    assert [ "rollback-idle-read" in name for name in vm.saved ] == [ False, True ]
+
+
+def test_a_later_run_leaves_the_earlier_evidence_as_it_was( repo ):
+    vm = vm_of( Runner( **{ "vm-start": [ ( 1, "first" ), ( 1, "second" ) ] } ), root=repo )
+    vm.start()
+    before = _failures( repo )
+    vm.start()
+    after  = _failures( repo )
+    assert len( after ) == 2 and after[ 0 ] == before[ 0 ] and "second" in after[ 1 ][ 1 ] and "sha: None\n" in after[ 1 ][ 1 ] and "-start-no-sha.log" in after[ 1 ][ 0 ]
+
+
+@pytest.mark.parametrize( "replies, step", [
+    ( { "vm-status": ( 0, "" ) }, "status" ),
+    ( { "vm-status": ( 0, "RUNNING" ), "run": ( 0, "no stamp here" ) }, "sha" ),
+    ( { "vm-status": ( 0, "RUNNING" ), "run": "OLD", "test-server idle": ( 127, "" ) }, "idle-read" ),
+    ( { "vm-status": ( 0, "SUSPENDED" ), "run": "NEW", "vm-suspend": ( 1, "" ) }, "suspend" ),
+] )
+def test_each_other_failing_read_is_kept_too( repo, replies, step ):
+    if replies.get( "run" ) in ( "OLD", "NEW" ): replies = { **replies, "run": ( 0, repo.old if replies[ "run" ] == "OLD" else repo.new ) }
+    vm = vm_of( Runner( **replies ), root=repo )
+    dtp.decide( str( repo ), vm, repo.new, { } )
+    assert len( vm.saved ) == 1 and vm.saved[ 0 ].endswith( f"-{step}-{repo.new[ :12 ]}.log" )
+
+
+def test_a_clean_promotion_and_a_busy_server_write_no_failure_file( repo ):
+    for idle in ( 0, 1 ):
+        vm = vm_of( Runner( **{ "vm-status": ( 0, "RUNNING" ), "run": ( 0, repo.old ), "test-server idle": ( idle, "" ) } ), root=repo )
+        dtp.decide( str( repo ), vm, repo.new, { } )
+        assert vm.saved == []
+    assert not ( repo / dtp.FAILURE_DIR ).exists()
+
+
+def test_the_file_never_holds_a_credential_value_the_jev_key_or_a_url_password( repo, monkeypatch ):
+    monkeypatch.setenv( "SOME_PASSWORD", "hunter2-value" )
+    monkeypatch.setenv( "JEV_API_TOASTER", "jev-key-value" )
+    out = "pw hunter2-value\nkey jev-key-value\ndsn postgresql://lupin:s3cr3t-in-url@db:5432/x\nGH_TOKEN='quoted-token-value'"
+    vm  = vm_of( Runner( deploy=( 1, out, out ) ), root=repo )
+    vm.deploy( "b" )
+    [ ( _, text ) ] = _failures( repo )
+    for secret in ( "hunter2-value", "jev-key-value", "s3cr3t-in-url", "quoted-token-value" ):
+        assert secret not in text
+    assert "postgresql://lupin:***REDACTED***@db:5432/x" in text
+    monkeypatch.delenv( "JEV_API_TOASTER" )
+    vm.deploy( "b" )
+    assert "jev-key-value" in _failures( repo )[ -1 ][ 1 ]
+
+
+def test_a_file_that_cannot_be_written_is_named_and_the_rollback_still_runs( repo ):
+    ( repo / "io" ).write_text( "a file where the folder would go" )
+    runner = Runner( deploy=[ ( 5, "" ), ( 0, "" ) ] )
+    vm     = vm_of( runner, root=repo )
+    assert dtp.promote( str( repo ), vm, repo.new, repo.old )[ 0 ] == dtp.ROLLED_BACK
+    assert len( vm.saved ) == 1 and vm.saved[ 0 ].startswith( "deploy output not saved (" )

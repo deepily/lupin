@@ -51,3 +51,14 @@ def test_stdout_only_returns_standard_output_exactly_and_drops_the_error_stream(
     assert commands.run_command( [ "sh", "-c", "echo out; echo err >&2" ] ) == ( 0, "out\nerr" )
     code, text = commands.run_command( [ "sh", "-c", "echo seen; echo oops >&2; sleep 5" ], timeout=0.5, stdout_only=True )
     assert code == 127 and "TimeoutExpired" in text and text.endswith( "\nseen" )
+
+
+def test_split_returns_the_two_streams_apart():
+    assert commands.run_command( [ "sh", "-c", "echo out; echo err >&2; exit 3" ], split=True ) == ( 3, "out\n", "err\n" )
+
+
+def test_split_puts_the_error_line_on_standard_error_for_a_timeout_and_a_missing_program():
+    code, out, err = commands.run_command( [ "sh", "-c", "echo seen; echo oops >&2; sleep 5" ], timeout=0.5, split=True )
+    assert ( code, out ) == ( 127, "seen\n" ) and err.startswith( "TimeoutExpired:" ) and err.endswith( "\noops\n" )
+    code, out, err = commands.run_command( [ "/no/such/binary" ], split=True )
+    assert ( code, out ) == ( 127, "" ) and "FileNotFoundError" in err
