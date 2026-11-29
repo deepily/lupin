@@ -18,8 +18,6 @@ from sqlalchemy.pool import StaticPool
 import cosa.research.preference_replay.scratch_db   # noqa: F401  importing it registers the SQLite type hooks, JSONB included
 from cosa.agents.decision_proxy import config as proxy_config
 from cosa.agents.decision_proxy.responder import DecisionResponder
-from cosa.agents.swe_team.config import SweTeamConfig
-from cosa.agents.swe_team.orchestrator import SweTeamOrchestrator
 from cosa.rest.db.repositories.proxy_decision_repository import ProxyDecisionRepository
 from cosa.rest.postgres_models import ProxyDecision
 
@@ -53,17 +51,6 @@ def test_log_shadow_with_no_forecast_leaves_the_column_empty_as_before( factory 
 
 def _result( value="approved" ):
     return SimpleNamespace( action="shadow", value=value, category="deployment", confidence=0.8, trust_level=1, reason="r" )
-
-
-def _orchestrator_call( switch ):
-    repo = MagicMock()
-    orch = SweTeamOrchestrator( task_description="Build X", config=SweTeamConfig( dry_run=True, trust_mode="disabled" ), job_id="swe-1" )
-    with patch( "cosa.agents.swe_team.orchestrator.shadow_forecast_recording_enabled", return_value=switch ), \
-         patch( "cosa.rest.db.database.get_db" ) as get_db, \
-         patch( "cosa.rest.db.repositories.proxy_decision_repository.ProxyDecisionRepository", return_value=repo ):
-        get_db.return_value.__enter__.return_value = MagicMock()
-        orch._persist_proxy_decision( "lead", "deploy?", _result( "requires_review" ), True )
-    return repo.log_shadow.call_args.kwargs
 
 
 def _responder_call( switch ):
