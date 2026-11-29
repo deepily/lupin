@@ -6,6 +6,7 @@ The error may be a store that is down, a missing key file or a broken client.
 This command reads the file and files the findings.
 The run's one triage row lists the findings; its store key is made of the findings' keys, with no date.
 So a finding already on a triage row is not listed again, and a finding already in the spool is not spooled twice.
+A result file of a repo other than Lupin needs --root with that repo's checkout.
 It asks the store before the create, as the daily check does.
 Each run adds a record of its answer to the result file under "refilings".
 
@@ -15,10 +16,12 @@ It also means the rows were filed and the record could not be written; the answe
 """
 import argparse
 import datetime
+import functools
 import json
 import pathlib
 import sys
 
+from cosa.repo import code_health_settings as chs
 from lupin_mcp import duplicate_check_daily as daily
 from lupin_mcp import duplicate_check_filing as filing
 from lupin_mcp import reuse_behaviour as behaviour
@@ -89,26 +92,34 @@ def regroup( findings, clusters, settled ):
     return [ *out, *[ f for f in findings if f[ "id" ] not in placed and f[ "correlation_key" ] not in settled ] ]
 
 
-def refile( path, filer=None, now=None ):
+def refile( path, filer=None, now=None, root=None ):
     """
     File the findings of a result file and record the answer in it.
 
     Requires:
         - filer takes ( findings, folder ) like the daily check's filer; None means daily.live_filer
         - now is a timezone-aware time, or None for the present
+        - root is None for Lupin, or the checkout of the repo whose run wrote the file
     Ensures:
         - the filer is given the file's findings and the folder the file lives in, which is where the spool is
         - the findings are regrouped first: one per cluster, the lowest id, and none for a cluster with a verdict line, as the daily check files them now; a file written before that is refiled the same way
         - each finding carries day, the date of the run that made the file, so the row's title names that day and not the day of the refile
         - each finding carries run_file, the file's name, so a row that lists only part of them says where the rest are
         - the file gains one entry in "refilings", { at, answer }, written only after the filer has returned
+        - with a root, the live filer gets that root and the key prefix the file's findings carry, so the rows are filed under that repo's settings and keys
         - returns the filer's answer
     Raises:
+        - RefileError, before anything is filed, when a root is given and the file is not in that repo's check folder
         - what read_result raises, and ValueError from settled_keys for a damaged verdicts file, before anything is filed
         - FilingFailed when the filer raises, naming what it raised; the file is left as it was
         - RecordNotWritten when the filing returned and the file could not be rewritten; it carries the answer
     """
+    if root is not None and pathlib.Path( path ).resolve().parent != ( chs.data_dir( root ) / daily.FOLDER[ 0 ] ).resolve():
+        raise RefileError( f"{path} is not in the check folder of the checkout {root}, so it would be filed under another repo's settings" )
     doc = read_result( path )
+    if filer is None and root is not None:
+        prefix = doc[ "findings" ][ 0 ][ "correlation_key" ][ :-filing.KEY_HEX ] if doc[ "findings" ] else filing.KEY_PREFIX
+        filer  = functools.partial( daily.live_filer, root=root, prefix=prefix )
     kept  = regroup( doc[ "findings" ], doc.get( "clusters" ), behaviour.settled_keys( pathlib.Path( path ).parent ) )
     dated = [ { **f, "day": f[ "day" ] if "day" in f else doc[ "date" ], "run_file": f[ "run_file" ] if "run_file" in f else pathlib.Path( path ).name } for f in kept ]
     try: answer = ( filer if filer is not None else daily.live_filer )( dated, pathlib.Path( path ).parent )
@@ -122,7 +133,7 @@ def refile( path, filer=None, now=None ):
 
 def main( argv=None, out=None, filer=None, now=None ):
     """
-    Command line: a result file path.
+    Command line: a result file path, and --root for another repo's checkout.
 
     Ensures:
         - prints the filing's answer as JSON
@@ -130,9 +141,10 @@ def main( argv=None, out=None, filer=None, now=None ):
     """
     ap = argparse.ArgumentParser( description="File again the findings of a saved daily-check result file." )
     ap.add_argument( "result", help="a result file under <data dir>/duplicate-check-daily/" )
+    ap.add_argument( "--root", default=None, help="the checkout of the repo whose run wrote the file; leave out for Lupin" )
     args = ap.parse_args( argv )
     out  = out if out is not None else sys.stdout
-    try: answer = refile( args.result, filer, now )
+    try: answer = refile( args.result, filer, now, args.root )
     except RecordNotWritten as e:
         print( json.dumps( e.answer, indent=2, sort_keys=True ), file=out )
         print( f"WARNING: {e}.", file=out )
