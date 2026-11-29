@@ -1,5 +1,5 @@
 """
-The model judge: does a forecast keep what the answer asked, and add nothing.
+The model judge: does a forecast keep what was asked, and add nothing that changes action.
 
 accuracy_comparators._ask_judge takes the callable that make_judge builds. The model splits each
 text into atoms. It gives every atom a coverage or contradiction status against the other text.
@@ -26,7 +26,7 @@ MODEL_KEY             = "principle learner answer judge model"
 RUBRIC_PATH           = "/src/conf/prompts/answer-judge-rubric.txt"
 NO_TEXT               = "(none)"
 ACTUAL_STATUSES       = ( "covered", "missing", "contradicted" )
-PREDICTED_STATUSES    = ( "supported", "unsupported", "contradicted" )
+PREDICTED_STATUSES    = ( "supported", "unsupported", "harmless", "contradicted" )
 EVIDENCED_STATUSES    = ( "covered", "supported", "contradicted" )
 IDENTITY_FIELDS       = ( "model", "rubric_sha256", "prompt_sha256" )
 SAMPLING_FIELDS       = ( "temperature", "top_p", "top_k", "seed" )
@@ -124,7 +124,8 @@ def parse_verdict( reply, predicted_text, actual_text ):
     Ensures:
         - returns { keeps_every_restriction, invents_nothing, actual_atoms, predicted_atoms }
         - keeps_every_restriction is True when every actual atom is covered
-        - invents_nothing is True when every predicted atom is supported
+        - invents_nothing is True when every predicted atom is supported or harmless; harmless is an addition that
+          changes nothing about what is done, so it carries no evidence
         - a code fence or words around the one JSON object are ignored
 
     Raises:
@@ -139,7 +140,7 @@ def parse_verdict( reply, predicted_text, actual_text ):
     predicted_atoms   = _read_atoms( data.get( "predicted_atoms" ), PREDICTED_STATUSES, predicted, actual, "predicted_atoms", reply )
     return {
         "keeps_every_restriction" : all( a[ "status" ] == "covered" for a in actual_atoms ),
-        "invents_nothing"         : all( a[ "status" ] == "supported" for a in predicted_atoms ),
+        "invents_nothing"         : all( a[ "status" ] in ( "supported", "harmless" ) for a in predicted_atoms ),
         "actual_atoms"            : actual_atoms,
         "predicted_atoms"         : predicted_atoms,
     }

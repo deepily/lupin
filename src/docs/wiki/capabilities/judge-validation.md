@@ -2,7 +2,7 @@
 capability: judge-validation
 pin_algorithm: py3.13.xaad549/ts5.9.3
 pins: [
-  cosa.agents.prediction_engine.answer_judge.JudgeReplyError@4c74edf80c, cosa.agents.prediction_engine.answer_judge.JudgeHashMismatch@c7bc5334df, cosa.agents.prediction_engine.answer_judge.build_user_prompt@afa783b4d9, cosa.agents.prediction_engine.answer_judge.parse_verdict@a1a8dad5a4, cosa.agents.prediction_engine.answer_judge.judge_model@ed2af9866f, cosa.agents.prediction_engine.answer_judge.judge_identity@b6c628e117, cosa.agents.prediction_engine.answer_judge.check_identity@0d8c6223bc, cosa.agents.prediction_engine.answer_judge.request_settings@04e170010f, cosa.agents.prediction_engine.answer_judge.make_judge@b1ab099588,
+  cosa.agents.prediction_engine.answer_judge.JudgeReplyError@4c74edf80c, cosa.agents.prediction_engine.answer_judge.JudgeHashMismatch@c7bc5334df, cosa.agents.prediction_engine.answer_judge.build_user_prompt@afa783b4d9, cosa.agents.prediction_engine.answer_judge.parse_verdict@30fb093fa6, cosa.agents.prediction_engine.answer_judge.judge_model@ed2af9866f, cosa.agents.prediction_engine.answer_judge.judge_identity@b6c628e117, cosa.agents.prediction_engine.answer_judge.check_identity@0d8c6223bc, cosa.agents.prediction_engine.answer_judge.request_settings@04e170010f, cosa.agents.prediction_engine.answer_judge.make_judge@b1ab099588,
   cosa.research.judge_validation.capture.load_cases@7fb6af89d7, cosa.research.judge_validation.capture.capture_case@99f935164a, cosa.research.judge_validation.capture.replay_complete@0290fca8bb, cosa.research.judge_validation.capture.main@41d7711570,
   cosa.research.judge_validation.draw.pattern_of@d126f42d4e, cosa.research.judge_validation.draw.exclusion_of@248f0046cd, cosa.research.judge_validation.draw.eligible@6e15482d97, cosa.research.judge_validation.draw.draw_sample@799062a4e2, cosa.research.judge_validation.draw.card_rows@351e02eec0, cosa.research.judge_validation.draw.reader_files@baf3301be0, cosa.research.judge_validation.draw.write_sample@48ac1c4d2f, cosa.research.judge_validation.draw.main@36f0f21e0f,
   cosa.research.judge_validation.flips.read_pairs@ebe81789d3, cosa.research.judge_validation.flips.run_pair@677c3d7452, cosa.research.judge_validation.flips.result_path@b23d8f2d19, cosa.research.judge_validation.flips.run_set@ed6ad75b13, cosa.research.judge_validation.flips.main@35135918b0,
@@ -12,10 +12,10 @@ pins: [
 ]
 ---
 # The answer judge and its validation
-The answer judge says whether a forecast keeps every restriction of the real answer and invents nothing. `cosa.research.judge_validation` checks it against human labels before it scores anything.
+The answer judge says whether a forecast keeps every restriction of the real answer and adds nothing that changes what is done. `cosa.research.judge_validation` checks it against human labels before it scores anything.
 
 ## The judge (`answer_judge`)
-- `make_judge` returns `judge( predicted_text, actual_text )`. The model splits both texts into atoms; `parse_verdict` computes the two booleans from them.
+- `make_judge` returns `judge( predicted_text, actual_text )`. The model splits both texts into atoms; `parse_verdict` computes the two booleans from them. A `harmless` predicted atom, such as a remark or a reason, is not an invention; an added condition, limit, permission or different action is.
 - It calls bounded Claude Code. The model id is the INI key `principle learner answer judge model`.
 - `judge_identity` hashes the model, the rubric `src/conf/prompts/answer-judge-rubric.txt` and the reader. Any difference raises `JudgeHashMismatch`.
 
