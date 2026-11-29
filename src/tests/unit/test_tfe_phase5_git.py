@@ -421,3 +421,24 @@ class TestPhase5GitOrchestrator:
         assert result[ "git_strategy" ] == "commit_only"
         assert len( result[ "commit_hashes" ] ) == 2
         assert orch.commit_hashes == result[ "commit_hashes" ]
+
+
+class TestTheConfiguredGitStrategyReachesTheStrategist:
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize( "strategy", [ "commit", "branch_and_pr" ] )
+    async def test_phase_5_hands_over_the_configured_value( self, strategy ):
+        orch = _make_orchestrator( dry_run=False, git_strategy=strategy )
+        _setup_phase5_state( orch, k=1 )
+        multi = AsyncMock( return_value={ "git_strategy": None, "branch_name": None, "commit_hashes": [], "pr_url": None, "error": None } )
+        with patch( "cosa.agents.shared.git_strategist.GitStrategist.commit_and_pr_multi", multi ), \
+             patch( "cosa.agents.bug_fix_expediter.git_ops.GitOps" ):
+            await orch.run_phase5_git()
+        assert multi.await_args.kwargs[ "git_strategy" ] == strategy
+
+    def test_from_config_reads_the_git_strategy_key( self ):
+        values     = { "test fix expediter git strategy": "branch_and_pr" }
+        config_mgr = MagicMock()
+        config_mgr.get.side_effect          = lambda key, default=None, **kw: values.get( key, default )
+        config_mgr.get_required.side_effect = lambda key, **kw: "claude-test-model"
+        assert TestFixExpediterConfig.from_config( config_mgr ).git_strategy == "branch_and_pr"
