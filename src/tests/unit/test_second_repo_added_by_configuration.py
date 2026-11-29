@@ -228,10 +228,23 @@ def test_the_snapshot_sees_a_changed_and_an_added_file_in_lupins_folder( scratch
     assert sr.folder_snapshot( scratch[ "lupin" ] / "missing" ) == {}
 
 
-def test_a_missing_tool_is_not_the_expected_failure( scratch, monkeypatch ):
+def test_a_missing_dart_sdk_or_node_is_not_the_expected_failure( scratch, monkeypatch ):
     assert sr.require_tools( scratch[ "root" ] ) is None
     monkeypatch.setattr( sr.dart_extractor, "find_dart", lambda root: None )
     assert sr.require_tools( scratch[ "root" ], dart=False ) is None
-    with pytest.raises( RuntimeError, match="Dart SDK is missing" ): sr.require_tools( scratch[ "root" ] )
+    with pytest.raises( sr.dart_extractor.DependencyMissing ) as caught: sr.require_tools( scratch[ "root" ] )
+    assert caught.value.what == "dart" and not isinstance( caught.value, AssertionError )
     monkeypatch.setattr( sr.shutil, "which", lambda name: None )
     with pytest.raises( RuntimeError, match="node is missing" ): sr.require_tools( scratch[ "root" ] )
+
+
+def test_a_missing_analyzer_package_is_not_the_expected_failure( scratch, monkeypatch, tmp_path ):
+    monkeypatch.setenv( "PUB_CACHE", str( tmp_path / "empty-pub-cache" ) )
+    assert sr.require_tools( scratch[ "root" ], dart=False ) is None
+    with pytest.raises( sr.dart_extractor.DependencyMissing ) as caught: sr.require_tools( scratch[ "root" ] )
+    assert caught.value.what == "analyzer" and not isinstance( caught.value, AssertionError )
+
+
+def test_a_missing_jscpd_is_not_the_expected_failure( scratch, monkeypatch, tmp_path ):
+    monkeypatch.setattr( sr.structural.cu, "get_project_root", lambda: str( tmp_path / "no-node-modules" ) )
+    with pytest.raises( sr.structural.err.DuplicateCheckError, match="jscpd is missing" ): sr.require_tools( scratch[ "root" ], dart=False )

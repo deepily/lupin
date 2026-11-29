@@ -5,7 +5,6 @@ It makes the repo's files, settings and job rows. The repo is added by configura
 The settings sit over Lupin's real INI values, and the job rows sit in a scratch registry.
 """
 import hashlib
-import json
 import pathlib
 import shutil
 
@@ -14,6 +13,7 @@ from cosa.utils.csv_text import split_csv
 from cosa.repo.symindex import dart_extractor
 from tests.unit.symindex_helpers import make_repo
 from tests.unit.test_duplicate_check_daily import commit
+from tests.unit.test_job_registry_and_service import write_registry
 
 NAME             = "scratch-app"
 TITLE_PREFIX     = "[SCRATCH]"
@@ -124,10 +124,7 @@ def scratch_job_registry( home, root ):
                  "run": { "argv": [ "{python}", "-m", module ], "env": { "COSA_VOICE_MANAGERS__SCRATCH_APP": OWNER } } }
     jobs = [ row( CHECK_JOB, "lupin_mcp.duplicate_check_daily", CHECK_KEY, "{code_health}/duplicate-check-daily/job-summary.json", "{code_health}/duplicate-check-daily/daily.log" ),
              row( LIBRARIAN_JOB, "cosa.repo.symindex.librarian_tick", LIBRARIAN_KEY, "{data}/librarian/job-summary.json", "{data}/librarian/cron.log" ) ]
-    path = pathlib.Path( home ) / "src" / "conf" / "job-registry.json"
-    path.parent.mkdir( parents=True, exist_ok=True )
-    path.write_text( json.dumps( { "schema": "job-registry/1", "defaults": { "run_env": { "LUPIN_ROOT": "{root}" } }, "jobs": jobs } ), encoding="utf-8" )
-    return home
+    return write_registry( home, jobs, { "run_env": { "LUPIN_ROOT": "{root}" } } )
 
 
 def folder_snapshot( folder ):
@@ -149,12 +146,13 @@ def require_tools( root, dart=True ):
         - root is the second repo's checkout
 
     Ensures:
-        - returns None when node, the installed jscpd and, with dart, the Dart SDK are all found
+        - returns None when node, the installed jscpd and, with dart, the Dart SDK and its pinned analyzer package are all found
 
     Raises:
-        - RuntimeError naming node or the Dart SDK when it is missing
+        - RuntimeError naming node when it is missing
         - DuplicateCheckError DEPENDENCY_MISSING when jscpd is missing
+        - DependencyMissing, with what "dart" or "analyzer", when dart is asked for and either is missing
     """
     if shutil.which( "node" ) is None: raise RuntimeError( "node is missing; this leg fails, it is not skipped" )
     structural._jscpd_script()
-    if dart and dart_extractor.find_dart( root ) is None: raise RuntimeError( "the Dart SDK is missing; this leg fails, it is not skipped" )
+    if dart: dart_extractor.check_dependencies( root )
