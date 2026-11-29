@@ -171,6 +171,8 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 
 
 
+**Plan**: [**Connecting online learning, trust and principles end to end: what it takes (2026-11-28)**](v0.2.4/2026.11.28-learning-loop-end-to-end-plan.md) — row `089c3bfd`. The missing and switched-off links, the work for each, how many weeks of answers each card type needs to be judged against taking the default, and a staged path to a first loop. Costed; orders no build. Sam, on Mr. Radio's crew.
+
 **Explainer**: [**From online learning to principle learning: how the whole system works (2026-11-28)**](v0.2.4/2026.11.28-online-to-principle-learning-explainer.md) — Rick's broadcast `6f85356d`. One question from ask to forecast to recorded answer, the trust subsystem and how it relates, the principle learner on top, and the challenges met and ahead. Mr. Radio wrote part 1 and Cheech and Sam part 2; Chloé reviewed both parts against the code at `4ca22b82a`.
 
 **Negative result paper**: [**Learned principles did not improve forecasts of one owner's answers (2026-11-21)**](v0.2.4/2026.11.17-principle-learner-research/2026.11.21-principle-learner-negative-result-paper.md) — row `e8a6241a`. Run 2 (1,926 cards) and the four-model sample (400 cards) with Wilson intervals, exact McNemar tests and paired bootstrap intervals, the re-spin misapplication case, the lookup engine's selection effect, and a direct test of the recommended-option hypothesis.
