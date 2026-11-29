@@ -16,6 +16,14 @@ Written 2026-09-30 for Rick's PR broadcast `0375db54`. At the time of writing, `
 **Timers from the 09-30 skeleton crew** (these clean themselves up; nothing to fold in): `stop-poke-restore-20260930` (dev and test, 17:00 EDT) and `ratio-gate-reenable-20260930` (test, 12:46 EDT).
 **Not mine and uncommitted in the main tree** (left alone): the phase6b `action_required` PNG baseline (dirty since 09-22) and María's three `src/rnd/v0.2.1/` docs (kill-switch design, console-tee plan, cascade handoff).
 
+## 📚 Decisions log 2026-11-28 (Mr. Radio 🦉 `494f6443`, build manager; times Eastern)
+
+- 2026-11-28 — **Kernel settings to the test VM** → **copy the two settings files over SSH, now** (Rick, by voice, about 22:50). Done with `lupin-vm.sh push-file`; the VM's deploy stamp still reads `07a75d4ac`.
+- 2026-11-28 — **History archive at 18.9k tokens** → **next session** (card timed out, about 23:28; the recommended default, not Rick's ruling).
+- **Open questions for Rick** (row `9f50a85d`). How many arms and runs per night? Who starts a night? Freeze the answer sheet for measured runs? Keep the recommended option there?
+- **Owed next session**: archive `history.md` first. Then run the memento sweep, which writes into history. Then archive this file's old entries.
+- **Owed next session**: the post-game for 27 and 28 November. Receipts are in `io/tmp/principle-learner-briefs/2026.11.28-post-game-receipts.md`.
+
 ## 📚 Decisions log 2026-11-28 (Cheech 🌿 `b2013c72`, answer-signal experiment, judge validation; times Eastern)
 
 - 2026-11-28 — **Judge passed 22 of 24 sanity pairs** → **fix the rubric wording** (card, about 21:00). Line unchanged at 24; result 24 of 24, merged a70261b5a.
