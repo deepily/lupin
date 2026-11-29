@@ -7,6 +7,7 @@ import datetime
 import json
 import pathlib
 import types
+import zoneinfo
 
 import pytest
 
@@ -140,6 +141,24 @@ def test_a_typed_run_of_a_mobile_row_takes_its_root_once_and_records_hand( extra
     assert job_run.main( [ "--job", LIBRARIAN, "--from-registry", *extra ], env, runner, config=ON ) == 1
     assert seen[ "command" ].count( "--root" ) == 1 and seen[ "command" ][ -2: ] == [ "--root", root ]
     assert seen[ "env" ][ "LUPIN_JOB_NAME" ] == LIBRARIAN and seen[ "env" ][ "LUPIN_JOB_TRIGGER" ] == "hand"
+
+
+@pytest.mark.parametrize( "name", [ DUPLICATES, LIBRARIAN ] )
+def test_a_mobile_row_whose_switch_is_false_records_a_disabled_run( name, tmp_path, monkeypatch ):
+    """With the committed registry and INI, a scheduled run of a mobile row starts nothing."""
+    monkeypatch.setenv( "DEEPILY_DATA_DIR", str( tmp_path / "fleet" ) )
+    config, ran = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" ), []
+    env         = { "LUPIN_ROOT": cu.get_project_root() }
+    assert job_run.main( [ "--job", name, "--trigger", "cron", "--from-registry" ], env, lambda command, **kw: ran.append( command ), config=config ) == 0
+    record, = ( tmp_path / "fleet" ).rglob( "job-summary.json" )
+    last    = js.read_summary( record )[ "last_attempt" ]
+    assert ran == [] and ( last[ "outcome" ], last[ "trigger" ] ) == ( "disabled", "cron" )
+
+
+def test_the_day_comes_from_the_configured_zone_when_none_is_named( monkeypatch ):
+    lines = [ wiki( started_at="2026-11-30T04:59:00+00:00" ), wiki( started_at="2026-11-30T05:01:00+00:00" ) ]
+    monkeypatch.setattr( "cosa.config.app_timezone.get_app_zone", lambda config: zoneinfo.ZoneInfo( "UTC" ) )
+    assert js.green_days( lines, "librarian" )[ "green" ] == 1
 
 
 def registry_tree( tmp_path, monkeypatch, **entry ):

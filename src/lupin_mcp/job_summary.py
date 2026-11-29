@@ -34,7 +34,6 @@ FIX_KEYS        = ( "unit", "own_mark", "unfiled", "opened_in_run", "kind", "ope
 RUNS_FILE       = "runs.jsonl"
 GREEN_RULES     = ( "duplicate_check", "librarian", "vector_refresh" )   # a registry row's green_rule
 SCHEDULED       = ( "cron", "boot", "reboot" )                          # the duplicate check's ledger calls a boot run reboot
-HOST_ZONE       = "America/New_York"                                    # a green day is the host's local calendar day
 
 
 def iso_now( now=None ):
@@ -292,13 +291,15 @@ def unproved( line, rule ):
     return failed
 
 
-def green_days( lines, rule, zone=HOST_ZONE ):
+def green_days( lines, rule, zone=None ):
     """
     Count the days on which a job proved its own work.
 
     Requires:
         - lines are run lines, each with an ISO-8601 started_at; rule is one of GREEN_RULES
+        - when zone is None, LUPIN_CONFIG_MGR_CLI_ARGS names a loadable configuration
     Ensures:
+        - a day is a calendar day in zone, or in the configured `app timezone` when zone is None
         - returns { green, judged_green, not_green }
         - green counts each calendar day in zone with at least one run unproved passes; two such runs count once
         - days need not be consecutive, and no gap restarts the count
@@ -308,7 +309,12 @@ def green_days( lines, rule, zone=HOST_ZONE ):
         - ValueError for a rule that is not one of GREEN_RULES
     """
     if rule not in GREEN_RULES: raise ValueError( f"green rule must be one of {GREEN_RULES}, got {rule!r}" )
-    where = zoneinfo.ZoneInfo( zone )
+    if zone is None:
+        from cosa.config.app_timezone import get_app_zone
+        from cosa.config.configuration_manager import ConfigurationManager
+        where = get_app_zone( ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" ) )
+    else:
+        where = zoneinfo.ZoneInfo( zone )
     days  = {}
     for line in lines:
         day = datetime.datetime.fromisoformat( line[ "started_at" ] ).astimezone( where ).date().isoformat()
