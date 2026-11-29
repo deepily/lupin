@@ -32,7 +32,7 @@ OPENERS          = { "function": "A function that ", "method": "A method that ",
 BARE_WORD        = re.compile( r"[a-z]+" )
 PLACEHOLDER      = re.compile( r"\b(NAME|CLASS|MODULE|ARG\d+|ATTR\d+)\b" )
 SENTENCE_BREAK   = re.compile( r"[.?!]\s+\S" )
-LANG_NAMES       = { "py": "Python", "ts": "TypeScript" }
+LANG_NAMES       = { "py": "Python", "ts": "TypeScript", "dart": "Dart" }
 SYSTEM_TEMPLATE  = (
     "You describe what a piece of {language} code does, for someone who will search a code base for "
     "something that does the same job. You never name or guess names. You answer with one sentence "

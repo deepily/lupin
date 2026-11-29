@@ -314,7 +314,7 @@ def test_a_script_file_gets_the_file_stem_id( repo, data, tmp_path, monkeypatch 
     commit_code( repo, "static/js/a.ts", "export function foo() {}\n" )
     def fake( root, files, origin ):
         return { "definitions": [] if root.name.endswith( "-base" ) else [ { "lang": "ts", "file": "static/js/a.ts", "name": "foo", "line": 1 } ],
-                 "skipped_python": [], "skipped_script": [], "script_accounts": [], "repeated_ids": [] }
+                 "skipped_python": [], "skipped_script": [], "skipped_dart": [], "dart_accounts": [], "script_accounts": [], "repeated_ids": [] }
     monkeypatch.setattr( mg.extract, "extract_tree", fake )
     code, text = run( repo, data, tmp_path )
     assert code == 1 and "MISSING repo:static.js.a.foo is new in the diff" in text
@@ -337,7 +337,7 @@ def test_a_window_git_cannot_build_could_not_be_checked( repo, data, tmp_path, m
 def test_a_script_extraction_that_does_not_close_could_not_be_checked( repo, data, tmp_path, monkeypatch ):
     commit_code( repo, "static/js/a.ts", "export function foo() {}\n" )
     account = { "file": "static/js/a.ts", "reported": 1, "anonymous_walked": 0, "function_like_total": 2 }
-    monkeypatch.setattr( mg.extract, "extract_tree", lambda root, files, origin: { "definitions": [], "skipped_python": [], "skipped_script": [], "script_accounts": [ account ], "repeated_ids": [] } )
+    monkeypatch.setattr( mg.extract, "extract_tree", lambda root, files, origin: { "definitions": [], "skipped_python": [], "skipped_script": [], "skipped_dart": [], "dart_accounts": [], "script_accounts": [ account ], "repeated_ids": [] } )
     code, text = run( repo, data, tmp_path )
     assert code == 3 and "DuplicateCheckError" in text and "1 reported + 0 anonymous != 2 function-like nodes" in text
 

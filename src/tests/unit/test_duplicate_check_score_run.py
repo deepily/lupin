@@ -234,7 +234,7 @@ def assert_unscorable( report, cause ):
 
 def test_an_extraction_that_does_not_close_is_unscorable_with_the_files_named(tmp_path, monkeypatch):
     run, w = build( tmp_path, new=[ ( "a1", [ "MARKA" ] ) ] )
-    partial = { "definitions": [], "skipped_python": [], "skipped_script": [ "client/bad.ts" ],
+    partial = { "definitions": [], "skipped_python": [], "skipped_script": [ "client/bad.ts" ], "skipped_dart": [], "dart_accounts": [],
                 "script_accounts": [ { "file": "client/odd.ts", "reported": 1, "anonymous_walked": 1, "function_like_total": 3 },
                                      { "file": "client/ok.ts", "reported": 2, "anonymous_walked": 1, "function_like_total": 3 } ], "repeated_ids": [] }
     monkeypatch.setattr( sr.extract, "extract_tree", lambda root, files, origin: partial )

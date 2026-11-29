@@ -220,7 +220,7 @@ def test_a_script_file_that_does_not_parse_makes_the_extraction_incomplete_and_a
 
 
 def test_an_account_one_short_is_refused_and_names_the_file():
-    report = { "skipped_script": [], "script_accounts": [ { "file": "ok.ts", "function_like_total": 2, "anonymous_walked": 1, "reported": 1 },
+    report = { "skipped_script": [], "skipped_dart": [], "dart_accounts": [], "script_accounts": [ { "file": "ok.ts", "function_like_total": 2, "anonymous_walked": 1, "reported": 1 },
                                                        { "file": "short.ts", "function_like_total": 5, "anonymous_walked": 1, "reported": 3 } ] }
     with pytest.raises( err.DuplicateCheckError ) as caught:
         ex.completeness( report )
@@ -228,7 +228,7 @@ def test_an_account_one_short_is_refused_and_names_the_file():
 
 
 def test_completeness_passes_a_closed_account_and_ignores_skipped_python():
-    ex.completeness( { "skipped_script": [], "skipped_python": [ "x.py" ], "script_accounts": [ { "file": "a.ts", "function_like_total": 3, "anonymous_walked": 1, "reported": 2 } ] } )
+    ex.completeness( { "skipped_script": [], "skipped_dart": [], "dart_accounts": [], "skipped_python": [ "x.py" ], "script_accounts": [ { "file": "a.ts", "function_like_total": 3, "anonymous_walked": 1, "reported": 2 } ] } )
 
 
 def test_a_missing_compiler_is_reported_by_its_named_code(tmp_path, monkeypatch):

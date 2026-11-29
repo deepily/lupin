@@ -1,4 +1,4 @@
-"""Structural clone pairs from jscpd (script) and dups (Python), mapped to definitions."""
+"""Structural clone pairs from jscpd and dups, mapped to definitions."""
 import collections
 import json
 import pathlib
@@ -13,6 +13,7 @@ from cosa.repo.symindex.py_index import module_name
 
 JSCPD_TIMEOUT = 600
 JSCPD_FORMATS = "typescript,javascript"
+JSCPD_DART    = JSCPD_FORMATS + ",dart"          # for a run whose files include Dart
 
 
 def _jscpd_script():
@@ -33,12 +34,13 @@ def _jscpd_script():
         raise err.DuplicateCheckError( err.DEPENDENCY_MISSING, str( exc ) ) from exc
 
 
-def run_jscpd( root, dirs, cfg ):
+def run_jscpd( root, dirs, cfg, formats=JSCPD_FORMATS ):
     """
     Run the installed jscpd over directories of a root and return its parsed JSON report.
 
     Requires:
         - root is a directory; dirs are folder names under it, relative to it, without a leading "./"
+        - formats is the jscpd --format list; the frozen configuration does not hold it
         - cfg is a frozen configuration whose jscpd block names the version, min_tokens, min_lines and max_size (jscpd skips any larger file without a word)
 
     Ensures:
@@ -56,7 +58,7 @@ def run_jscpd( root, dirs, cfg ):
     if got != f"jscpd {want}": raise err.DuplicateCheckError( err.DEPENDENCY_MISSING, f"the frozen jscpd version is {want}, the installed one says {got!r}" )
     with tempfile.TemporaryDirectory() as out:
         cmd = [ node, str( launcher ), "--min-tokens", str( cfg[ "jscpd" ][ "min_tokens" ] ), "--min-lines", str( cfg[ "jscpd" ][ "min_lines" ] ), "--max-size", cfg[ "jscpd" ][ "max_size" ],
-                "--format", JSCPD_FORMATS, "--reporters", "json", "--output", out, "." ]
+                "--format", formats, "--reporters", "json", "--output", out, "." ]
         res = subprocess.run( cmd, cwd=str( root ), capture_output=True, text=True, timeout=JSCPD_TIMEOUT )
         report = pathlib.Path( out ) / "jscpd-report.json"
         if res.returncode != 0 or not report.is_file():
@@ -244,6 +246,27 @@ def script_clones( spec, files, defs, min_nodes, threshold=dups.DEFAULT_THRESH, 
         - ValueError if dups names a definition this package does not have
     """
     found = dups.find_duplicates( spec, [], min_nodes=min_nodes, threshold=threshold, js_files=[ pathlib.Path( f ) for f in files ] )
+    return _map_pairs( found, _script_keys( defs, repeated ), defs, "dups" )
+
+
+def dart_clones( spec, files, defs, data_root, min_nodes, threshold=dups.DEFAULT_THRESH, repeated=() ):
+    """
+    Map the exact and near pairs dups finds among Dart files onto their definitions.
+
+    Requires:
+        - spec is the IndexSpec of the root the files lie under; files are the Dart files in the order extract_tree read them
+        - defs are the Dart definitions extract_tree returned for those files, in its order
+        - data_root is the repo's data folder, as extract_dart takes it
+        - min_nodes is the frozen minimum; threshold is the near-pair Jaccard cut, the dups default unless given
+
+    Ensures:
+        - returns the pairs _map_pairs gives, with source "dups"
+        - Dart definitions are paired with Dart definitions only, as dups does
+
+    Raises:
+        - ValueError if dups names a definition this package does not have
+    """
+    found = dups.find_duplicates( spec, [], min_nodes=min_nodes, threshold=threshold, dart_files=[ pathlib.Path( f ) for f in files ], data_root=data_root )
     return _map_pairs( found, _script_keys( defs, repeated ), defs, "dups" )
 
 

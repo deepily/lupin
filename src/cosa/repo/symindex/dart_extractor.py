@@ -145,9 +145,9 @@ def prepare_scratch( dart, data_root, runner=subprocess.run ):
     raise DependencyMissing( f"analyzer {ANALYZER_VERSION} for dart", res.stderr.strip()[ :200 ] )
 
 
-def extract_dart( root, files, data_root, runner=subprocess.run, warnings=None, unparsed=None ):
+def extract_dart( root, files, data_root, runner=subprocess.run, warnings=None, unparsed=None, bodies=False ):
     """
-    Return one record per Dart declaration in files.
+    Return Dart declaration records, or the judged definitions with their bodies.
 
     Requires:
         - root is the index root; nothing under it is written
@@ -164,20 +164,27 @@ def extract_dart( root, files, data_root, runner=subprocess.run, warnings=None, 
         - each such file's root-relative path is also appended to unparsed, so the index header can
           list it and a reader of the header sees what was skipped, not only a reader of stderr
         - typedefs, top-level variables and constants are not indexed; the contract has no kind for them
+        - with bodies the return is { "defs", "scanned", "skipped" } instead, and without it the return is what it always was
+        - defs holds the functions, methods, constructors, getters, setters and operators that have a block or expression body, each a record
+          with end_line, text, calls, declared, kinds and nodes, which is the length of kinds; containers, bodiless, abstract and redirecting
+          members, closures and local functions are not in it
+        - scanned holds { file, function_like_total, anonymous_walked } for each file read, and skipped the files not read or with parse errors
 
     Raises:
         - DependencyMissing when dart or the analyzer package is not available
         - RuntimeError carrying the analyzer script's stderr when the script fails
     """
-    if not files: return []
+    if not files: return { "defs": [], "scanned": [], "skipped": [] } if bodies else []
     dart = find_dart( root )
     if dart is None: raise DependencyMissing( "dart", "no flutter/bin/dart under the index root, no LUPIN_DART, none on the search path" )
     scratch = prepare_scratch( dart, data_root, runner )
-    payload = json.dumps( { "root": str( root ), "files": [ str( f ) for f in files ] } ) + "\n"
+    request = { "root": str( root ), "files": [ str( f ) for f in files ] }
+    if bodies: request[ "bodies" ] = True
+    payload = json.dumps( request ) + "\n"
     res = runner( [ dart, "run", "bin/dart_extract.dart" ], cwd=scratch, input=payload, capture_output=True, text=True, encoding="utf-8", timeout=RUN_TIMEOUT )
     if res.returncode != 0: raise RuntimeError( f"dart_extract.dart failed (exit {res.returncode}): {res.stderr.strip()[ :500 ]}" )
     parsed  = json.loads( res.stdout )
-    records = parsed[ "records" ]
+    records = parsed[ "defs" if bodies else "records" ]
     for name, count in sorted( parsed[ "parse_errors" ].items() ):
         message = f"{name}: {count} parse errors, file skipped"
         if unparsed is not None: unparsed.append( name )
@@ -185,5 +192,7 @@ def extract_dart( root, files, data_root, runner=subprocess.run, warnings=None, 
         else: warnings.append( message )
     for rec in records:
         rec[ "lang" ] = "dart"
+        if bodies: rec[ "nodes" ] = len( rec[ "kinds" ] )
         validate_record( rec )
+    if bodies: return { "defs": records, "scanned": parsed[ "scanned" ], "skipped": parsed[ "skipped" ] }
     return records

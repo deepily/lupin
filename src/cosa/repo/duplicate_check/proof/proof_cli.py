@@ -21,6 +21,7 @@ from cosa.repo.duplicate_check import blind, extract, frozen, judge, structural
 from cosa.repo import code_health_settings as chs
 from cosa.repo.duplicate_check import config as cfg_mod
 from cosa.repo.duplicate_check.proof import label_load, label_prep, proof_run
+from cosa.repo.symindex import paths as sx_paths
 from cosa.repo.symindex import spec as sp
 
 KEY_DIR          = "key"
@@ -213,6 +214,8 @@ def staged_pairs( root, defs, rewrites, cfg, jscpd=structural.run_jscpd ):
 
     Ensures:
         - runs jscpd over the staged script files, and dups over the staged Python and script files, once each, and merges them with clone_pairs
+        - with Dart in the pool, jscpd also reads the dart format, dups also runs over the staged Dart files, and the analyzer's scratch
+          project is under the data folder of root, never under the staged tree
         - dups gets every staged definition, not only those of min_nodes nodes or more, because it numbers a repeated name ~2 before its own cut
         - returns those pairs with each id mapped back to its pool id; a pair touching a staged definition the pool does not hold is left out
 
@@ -224,7 +227,9 @@ def staged_pairs( root, defs, rewrites, cfg, jscpd=structural.run_jscpd ):
         base   = pathlib.Path( tmp.name )
         files  = sorted( { rel for rel, _, _ in where } )
         paths  = [ base / f for f in files ]
-        report = extract.extract_tree( tmp.name, paths, "server" )
+        dart_at = [ p for p in paths if p.name.endswith( extract.DART_SUFFIXES ) ]
+        data    = sx_paths.data_dir( root ) if dart_at else None
+        report  = extract.extract_tree( tmp.name, paths, "server", data )
         every  = report[ "definitions" ]
         staged = [ d for d in every if d[ "nodes" ] >= cfg[ "min_nodes" ] ]
         found  = { ( d[ "file" ], d[ "line" ], d[ "end_line" ] ) for d in staged }
@@ -235,9 +240,15 @@ def staged_pairs( root, defs, rewrites, cfg, jscpd=structural.run_jscpd ):
         js_all = [ d for d in every if d[ "file" ].endswith( extract.SCRIPT_SUFFIXES ) ]
         py_at  = [ p for p in paths if p.name.endswith( ".py" ) ]
         js_at  = [ p for p in paths if p.name.endswith( extract.SCRIPT_SUFFIXES ) ]
-        merged = structural.clone_pairs( structural.parse_jscpd( jscpd( tmp.name, [ TREE_PREFIX, NEW_PREFIX ], cfg ), js, cfg[ "clone_cover" ] ),
-                                         structural.python_clones( spec, py_at, py, cfg[ "min_nodes" ], repeated=report[ "repeated_ids" ] ),
-                                         structural.script_clones( spec, js_at, js_all, cfg[ "min_nodes" ], repeated=report[ "repeated_ids" ] ) )
+        dart   = [ d for d in staged if d[ "file" ].endswith( extract.DART_SUFFIXES ) ]
+        formats = { "formats": structural.JSCPD_DART } if dart_at else {}
+        found_by = [ structural.parse_jscpd( jscpd( tmp.name, [ TREE_PREFIX, NEW_PREFIX ], cfg, **formats ), js + dart, cfg[ "clone_cover" ] ),
+                     structural.python_clones( spec, py_at, py, cfg[ "min_nodes" ], repeated=report[ "repeated_ids" ] ),
+                     structural.script_clones( spec, js_at, js_all, cfg[ "min_nodes" ], repeated=report[ "repeated_ids" ] ) ]
+        if dart_at:
+            dart_all = [ d for d in every if d[ "file" ].endswith( extract.DART_SUFFIXES ) ]
+            found_by.append( structural.dart_clones( spec, dart_at, dart_all, data, cfg[ "min_nodes" ], repeated=report[ "repeated_ids" ] ) )
+        merged = structural.clone_pairs( *found_by )
     to_pool = { d[ "id" ]: where.get( ( d[ "file" ], d[ "line" ], d[ "end_line" ] ) ) for d in every }
     out     = []
     for p in merged:
