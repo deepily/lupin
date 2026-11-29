@@ -330,6 +330,7 @@ def check_bundle( root, script_path, esbuild ):
                 f"references it — refusing rather than assuming nobody does"
             )
         elif loaders:
+            result[ "missing" ] = True      # building it answers this refusal
             result[ "reason" ] = (
                 f"{spec['outdir']} has never been built, but {len( loaders )} file(s) "
                 f"reference it — that is a live 404: {', '.join( loaders[ :3 ] )}"
@@ -465,6 +466,7 @@ def check_harness_bundle( root, bundle, esbuild ):
         if loaders is None:
             result[ "reason" ] = f"{bundle['outfile']} has never been built and git could not be asked who references it — refusing rather than assuming nobody does"
         elif loaders:
+            result[ "missing" ] = True      # building it answers this refusal
             result[ "reason" ] = f"{bundle['outfile']} has never been built, but {len( loaders )} file(s) reference it — that is a live 404: {', '.join( loaders[ :3 ] )}"
         else:
             result[ "status" ] = NOT_BUILT
@@ -617,8 +619,8 @@ def main( argv=None ):
 
     Ensures:
         - returns EXIT_FRESH only when at least one bundle was judged and all were `FRESH`
-        - with --stale-drivers, prints in place of the report the build script of each `STALE` bundle, each script once;
-          the exit code is the same as without it
+        - with --stale-drivers, prints in place of the report the build script of each `STALE` bundle, and of each never-built
+          bundle that something loads, each script once; the exit code is the same as without it
         - returns EXIT_STALE when any judged bundle was `STALE`, even if another could not be judged
         - returns EXIT_REFUSED when a bundle could not be judged and none was stale, and when none were found
         - returns EXIT_CRASHED, with a traceback on stderr, when the checker itself raises
@@ -639,7 +641,7 @@ def main( argv=None ):
         description="Would a rebuild change the delivered bundle bytes? ($LUPIN_ROOT is NOT consulted.)"
     )
     parser.add_argument( "--quiet", action="store_true", help="print only the verdict lines" )
-    parser.add_argument( "--stale-drivers", action="store_true", help="print only the build script of each STALE bundle, one per line" )
+    parser.add_argument( "--stale-drivers", action="store_true", help="print only the build script of each bundle a build would repair (STALE, or missing and loaded), one per line" )
     args = parser.parse_args( argv )
 
     try:
@@ -661,7 +663,7 @@ def main( argv=None ):
         if args.quiet:
             lines = [ line for line in lines if line.strip() ]
         if args.stale_drivers:
-            lines = list( dict.fromkeys( f"src/scripts/{entry[ 'script' ]}" for entry in results if entry[ "status" ] == STALE ) )
+            lines = list( dict.fromkeys( f"src/scripts/{entry[ 'script' ]}" for entry in results if entry[ "status" ] == STALE or entry.get( "missing" ) ) )
         if lines: print( "\n".join( lines ) )
 
         if any( entry[ "status" ] == STALE   for entry in results ): return EXIT_STALE

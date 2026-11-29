@@ -1057,3 +1057,23 @@ def test_stale_drivers_prints_only_each_stale_bundles_build_script_once( tmp_pat
     monkeypatch.setattr( mod, "check_harness_bundle", lambda root, bundle, esbuild: bundle )
     assert mod.main( [ "--stale-drivers" ] ) == mod.EXIT_STALE
     assert capsys.readouterr().out.splitlines() == [ "src/scripts/build-nav.sh", "src/scripts/build-parity-harness.sh" ]
+
+
+def test_stale_drivers_names_the_build_script_of_a_missing_bundle_that_something_loads( tmp_path, monkeypatch, capsys ):
+    tree = _make_tree( tmp_path )
+    ( tree / "src" / "scripts" / "build-side.sh" ).write_text(
+        BUILD_SCRIPT.split( "cat > " )[ 0 ].replace( "dist/probe", "dist/side" ), encoding="utf-8" )
+    monkeypatch.setattr( mod, "PROJECT_ROOT", tree )
+    monkeypatch.setattr( mod, "consumers_of", lambda root, outdir: [ "page.html" ] )
+    monkeypatch.setattr( mod.os, "access", lambda path, mode: True )      # nothing is built, so esbuild never runs
+    assert mod.main( [ "--stale-drivers" ] ) == mod.EXIT_REFUSED
+    assert capsys.readouterr().out.splitlines() == [ "src/scripts/build-probe.sh", "src/scripts/build-side.sh" ]
+
+
+def test_stale_drivers_names_nothing_for_a_bundle_refused_for_another_reason( tmp_path, monkeypatch, capsys ):
+    tree = _make_tree( tmp_path )
+    monkeypatch.setattr( mod, "PROJECT_ROOT", tree )
+    monkeypatch.setattr( mod, "consumers_of", lambda root, outdir: None )      # git cannot say who loads it
+    monkeypatch.setattr( mod.os, "access", lambda path, mode: True )
+    assert mod.main( [ "--stale-drivers" ] ) == mod.EXIT_REFUSED
+    assert capsys.readouterr().out == ""

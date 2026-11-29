@@ -1766,31 +1766,44 @@ $RCMD_JK"
             log "bundle $PD_B: built ${PD_BUILT:-unknown}, newest source $PD_SRC_TIME$PD_NOTE"
         done
         # Judge the bundles by bytes, not by file times (row 8d67e474): check_bundle_freshness.py rebuilds into a temp
-        # directory and compares. STALE (exit 1) -> npm run build, then the drivers still stale. Anything but FRESH after that
+        # directory and compares. STALE (exit 1) -> npm run build, then the drivers still stale or missing. Anything but FRESH after that
         # refuses, because a stale bundle shipped to the VM serves old code over new source (measured 16 Nov 2026).
         PD_ROOT="$( dirname "$PD_LOCAL" )/../../.."
         PD_ROOT="$( cd "$PD_ROOT" && pwd )"
         PD_FRESH=( python3 "$PD_ROOT/src/scripts/check_bundle_freshness.py" --quiet )
         PD_RC=0; "${PD_FRESH[@]}" || PD_RC=$?
-        if [ "$PD_RC" -eq 1 ]; then
+        # 1 is STALE. 2 is REFUSED, which a build repairs only when the check names a driver (a missing harness file).
+        PD_WOULD=0      # a dry run that would have built something does not refuse
+        if [ "$PD_RC" -eq 1 ] || [ "$PD_RC" -eq 2 ]; then
             if [ "$DRY_RUN" -eq 1 ]; then
-                log "(dry-run) bundles are STALE; would run: npm run build, then judge them again"
-            else
-                log "bundles are STALE against the source; running npm run build"
-                ( cd "$PD_ROOT" && npm run build ) || die "push-dist: npm run build failed. Nothing was sent."
-                PD_RC=0; "${PD_FRESH[@]}" || PD_RC=$?
-                # `npm run build` does not run every driver the check judges (the harness drivers, for one), so
-                # whatever is still STALE is rebuilt by the drivers the check itself names, then judged once more.
                 if [ "$PD_RC" -eq 1 ]; then
+                    log "(dry-run) bundles are STALE; would run: npm run build, then judge them again"
+                    PD_WOULD=1
+                else
+                    PD_DRIVERS="$( "${PD_FRESH[@]}" --stale-drivers || true )"
+                    if [ -n "$PD_DRIVERS" ]; then
+                        log "(dry-run) bundles are missing; would run: $( echo $PD_DRIVERS ), then judge them again"
+                        PD_WOULD=1
+                    fi
+                fi
+            else
+                if [ "$PD_RC" -eq 1 ]; then
+                    log "bundles are STALE against the source; running npm run build"
+                    ( cd "$PD_ROOT" && npm run build ) || die "push-dist: npm run build failed. Nothing was sent."
+                    PD_RC=0; "${PD_FRESH[@]}" || PD_RC=$?
+                fi
+                # `npm run build` does not run every driver the check judges (the harness drivers, for one), so
+                # what is still STALE or missing is built by the drivers the check itself names, then judged once more.
+                if [ "$PD_RC" -eq 1 ] || [ "$PD_RC" -eq 2 ]; then
                     for PD_DRIVER in $( "${PD_FRESH[@]}" --stale-drivers || true ); do
-                        log "still STALE; running $PD_DRIVER"
+                        log "still not FRESH; running $PD_DRIVER"
                         bash "$PD_ROOT/$PD_DRIVER" || die "push-dist: $PD_DRIVER failed. Nothing was sent."
                     done
                     PD_RC=0; "${PD_FRESH[@]}" || PD_RC=$?
                 fi
             fi
         fi
-        if [ "$DRY_RUN" -ne 1 ] || [ "$PD_RC" -ne 1 ]; then
+        if [ "$PD_WOULD" -eq 0 ]; then
             [ "$PD_RC" -eq 0 ] || die "push-dist: the bundles are not FRESH against the source (check_bundle_freshness.py exit $PD_RC). Nothing was sent."
         fi
         # The stamp says which commit the bundles were judged FRESH at; the VM preflight compares it to the VM's HEAD.
