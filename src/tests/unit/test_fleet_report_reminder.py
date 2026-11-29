@@ -127,6 +127,25 @@ class TestPublishing:
         assert call( PUBLISH, STORED ) == ""
 
 
+class TestParsing:
+
+    TOO_DEEP = "[" * 100000
+
+    def test_another_tools_result_is_never_parsed( self, bridge ):
+        write_row()
+        with patch.object( reminder, "_result_object", side_effect=AssertionError( "parsed" ) ):
+            assert call( "mcp__x__y", self.TOO_DEEP ) == reminder.REMINDER
+
+    def test_a_write_with_a_result_nested_too_deep_still_arms( self, bridge ):
+        write_row( response=self.TOO_DEEP )
+        assert call( "Read" ) == reminder.REMINDER
+
+    def test_a_publish_with_a_result_nested_too_deep_does_not_clear( self, bridge ):
+        write_row()
+        assert call( PUBLISH, self.TOO_DEEP ) == ""
+        assert call( "Read" ) == reminder.REMINDER
+
+
 class TestWhoIsReminded:
 
     @pytest.mark.parametrize( "flag", [ None, False, "true" ] )

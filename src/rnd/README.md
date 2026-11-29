@@ -211,6 +211,8 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 
 **Code reuse review**: [**Run now hands the job to the host (2026-11-29)**](v0.2.4/2026.11.29-run-now-host-handoff-reuse-review.md) — row `fd3f32ce`. The outcome lines for the three new definitions.
 
+**Code reuse review**: [**Fleet map report reminder hook (2026-11-29)**](v0.2.4/2026.11.29-fleet-map-reminder-hook-reuse-review.md) — row `e6b902ca`. The outcome lines for the two new definitions.
+
 **Code reuse review**: [**The test-made rows clean-up script (2026-11-28)**](v0.2.4/2026.11.28-test-made-rows-cleanup-reuse-review.md) — row `6c0cb734`. The outcome lines for the eleven new definitions.
 
 **Code reuse review**: [**The ratio gate's free creates (2026-11-28)**](v0.2.4/2026.11.28-ratio-gate-free-creates-reuse-review.md) — row `57dd9288`. The outcome line for the new setting's getter.

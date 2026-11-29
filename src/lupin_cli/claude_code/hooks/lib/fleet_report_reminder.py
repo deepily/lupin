@@ -43,7 +43,7 @@ def _result_object( tool_response ):
 
     Ensures:
         - returns the dict itself, or the dict parsed from the string or from the first block's text
-        - returns None for anything that does not hold a JSON object
+        - returns None for anything that does not hold a JSON object, text nested too deep to parse included
     """
     if isinstance( tool_response, list ):
         first         = tool_response[ 0 ] if tool_response else None
@@ -51,7 +51,7 @@ def _result_object( tool_response ):
     if isinstance( tool_response, str ):
         try:
             tool_response = json.loads( tool_response )
-        except json.JSONDecodeError:
+        except ( json.JSONDecodeError, RecursionError ):
             return None
     return tool_response if isinstance( tool_response, dict ) else None
 
@@ -75,16 +75,17 @@ def reminder_for( payload, session_id ):
 
     tool   = payload.get( "tool_name" )
     marker = MARKER_DIR / f"claude-hook-fleet-report-{session_id}"
-    result = _result_object( payload.get( "tool_response" ) )
 
     try:
         if tool in TASK_WRITE_TOOLS:
+            result  = _result_object( payload.get( "tool_response" ) )
             refused = result is not None and result.get( "status" ) == "error"
             if not refused and ( find_session_by_id( session_id ) or {} ).get( "fleet_report_tool" ) is True:
                 marker.touch()
             return ""
 
         if tool == PUBLISH_TOOL:
+            result = _result_object( payload.get( "tool_response" ) )
             if result is not None and "as_of" in result and result.get( "status" ) != "error":
                 marker.unlink( missing_ok=True )
             return ""
