@@ -25,6 +25,7 @@ from cosa.repo.symindex.candidates import vector_build as vb
 from cosa.repo.symindex.candidates import vector_store as vs
 from cosa.repo.symindex.candidates.errors import CandidateError, DEPENDENCY_MISSING
 from cosa.repo.symindex.paths import data_dir, default_out_dir
+from cosa.utils import util as du
 
 WRITER_VERSION = "bounded-cc-1"
 JOB_TIMEOUT    = 1800
@@ -39,7 +40,8 @@ class BoundedJobWriter:
     response file, which this writer reads. The job is covered by the Max plan.
     """
 
-    def __init__( self, work_dir, submit, to_container=None, index_path=None, timeout=JOB_TIMEOUT, poll=POLL_SECONDS, sleep=time.sleep, clock=time.monotonic ):
+    def __init__( self, work_dir, submit, to_container=None, index_path=None, timeout=JOB_TIMEOUT, poll=POLL_SECONDS, sleep=time.sleep, clock=time.monotonic,
+                  checkout=None ):
         """
         Hold the hand-off folder and the transport.
 
@@ -48,11 +50,13 @@ class BoundedJobWriter:
             - submit is a callable taking the /api/v2/submit payload
             - to_container turns a host path into the path the job sees, or is None for the same path
             - index_path is the container path of the index's symbols file, or None to name none
+            - checkout is the container folder of the repo the index names files in, or None for the job's own checkout
         """
         self.work_dir     = pathlib.Path( work_dir )
         self.submit       = submit
         self.to_container = to_container if to_container is not None else str
         self.index_path   = index_path
+        self.checkout     = checkout
         self.timeout      = timeout
         self.poll         = poll
         self.sleep        = sleep
@@ -80,6 +84,7 @@ class BoundedJobWriter:
         self.work_dir.mkdir( parents=True, exist_ok=True )
         request.write_text( json.dumps( { "ids": ids } ), encoding="utf-8" )
         where  = f" Each id is the id field of one line of {self.index_path}, which names its file and line." if self.index_path else ""
+        if self.checkout: where += f" The files it names are under {self.checkout}."
         prompt = ( f"{pl.PROMPT_TEXT} The ids are in {self.to_container( request )}.{where} "
                    f"Write the JSON list to {self.to_container( response )}, then reply with the word done." )
         attempt = 0
@@ -231,14 +236,16 @@ def make_job_writer( root, base_url, environ, index=None, out_dir=None ):
     Build the bounded-job writer the live runs use.
 
     Requires:
-        - root is the main checkout, never a worktree: the job reads the index of the main checkout,
-          unless index and out_dir name a tree-local build
+        - root is the main checkout of the repo the lines are about, never a worktree: the job reads the
+          index of that checkout, unless index and out_dir name a tree-local build
         - environ holds LUPIN_TEST_INTERACTIVE_MOCK_JOBS_EMAIL and _PASSWORD
 
     Ensures:
         - returns a BoundedJobWriter whose submit logs in to base_url and posts to /api/v2/submit
         - the hand-off folder and the index path are the ones the container sees
         - with index and out_dir, the index path is the named file and the hand-off folder is out_dir/handoff
+        - for a registered second repo and no index, the hand-off folder is a subfolder named for the repo in
+          the hand-off folder of Lupin's checkout, and the prompt names the repo's container checkout
 
     Raises:
         - ValueError naming the main checkout when root is a worktree
@@ -254,8 +261,13 @@ def make_job_writer( root, base_url, environ, index=None, out_dir=None ):
     submit = lambda payload: harness_schedule.submit( payload, base_url, email, password )
     to_c   = lambda path: sp.container_path( path, root, environ=environ )
     if index is None:
-        return BoundedJobWriter( sp.handoff_dir( root, environ=environ ), submit, to_container=to_c,
-                                 index_path=to_c( default_out_dir( main_tree ) / "current" / "symbols.jsonl" ) )
+        symbols  = to_c( default_out_dir( main_tree ) / "current" / "symbols.jsonl" )
+        checkout = sp.registered_checkout( root )
+        if checkout is None:
+            return BoundedJobWriter( sp.handoff_dir( root, environ=environ ), submit, to_container=to_c, index_path=symbols )
+        home = sp.main_checkout( du.get_project_root() )                              # the job may write only under Lupin's checkout
+        return BoundedJobWriter( sp.handoff_dir( home, environ=environ ) / pathlib.Path( main_tree ).name, submit,
+                                 to_container=lambda path: sp.container_path( path, home, environ=environ ), index_path=symbols, checkout=checkout )
     return BoundedJobWriter( pathlib.Path( out_dir ) / "handoff", submit, to_container=to_c, index_path=to_c( index ) )
 
 
