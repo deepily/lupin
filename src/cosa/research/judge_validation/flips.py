@@ -5,6 +5,9 @@ A minimal pair is an answer's condition, a forecast that matches it, and the sam
 thing altered. The judge flips when it passes the first and fails the second. The set holds four
 pairs of each of six kinds. One run is allowed per judge identity and set. The result file is
 named for both and never overwritten. A second run needs a changed prompt, rubric, model or set.
+
+A second set, asked_pairs.json, puts a question to the judge. Its pairs carry the card's message and
+the stance, and have six kinds of their own.
 """
 
 import argparse
@@ -14,38 +17,89 @@ import pathlib
 import sys
 
 from cosa.agents.prediction_engine import answer_judge
+from cosa.agents.prediction_engine.accuracy_comparators import asked_text
 from cosa.research.judge_validation import scoring
 from cosa.utils.file_hash import file_sha256
 
 KINDS         = ( "before_after", "staging_production", "must_may", "negated_permission", "scope_change", "time_change" )
+ASKED_KINDS   = ( "added_action", "added_limit", "unapproved_item", "changed_scope", "bare_no", "already_asked" )
 PER_KIND      = 4
 FIELDS        = ( "id", "kind", "actual_text", "matching_text", "altered_text" )
+STANCES       = ( "yes", "no", "neither" )
 EXIT_FAILED   = 1
 EXIT_REFUSED  = 2
 
 
+def _asked_of( pair, prefix="" ):
+    """
+    Write the question of one pair of the asked set.
+
+    Requires:
+        - pair has message and stance, and may have abstract; prefix is "" or "altered_"
+
+    Ensures:
+        - returns asked_text of a yes/no card holding the pair's message, abstract and stance
+        - with prefix "altered_", the altered message and abstract are read where the pair has an altered message
+    """
+    start = prefix if pair.get( prefix + "message" ) else ""
+    card  = { "response_type": "yes_no", "message": pair[ start + "message" ], "abstract": pair.get( start + "abstract" ), "options": None }
+    return asked_text( card, stance=pair[ "stance" ] )
+
+
+def _check_asked_pair( pair ):
+    """
+    Check one pair of the asked set.
+
+    Ensures:
+        - returns None when the pair is well formed
+        - an already_asked pair states a condition, keeps both forecasts silent and has an altered message
+        - every other pair is a bare answer with two non-empty forecasts
+
+    Raises:
+        - ValueError otherwise
+    """
+    def filled( field ):
+        """Say whether the field is a non-empty string."""
+        return isinstance( pair.get( field ), str ) and bool( pair[ field ].strip() )
+    for field in ( "id", "kind", "message" ):
+        if not filled( field ): raise ValueError( f"pair {pair.get( 'id' )}: {field} is missing or empty" )
+    if pair.get( "stance" ) not in STANCES: raise ValueError( f"pair {pair[ 'id' ]}: stance must be one of {STANCES}" )
+    silent = pair[ "kind" ] == "already_asked"
+    wanted = { "actual_text": silent, "matching_text": not silent, "altered_text": not silent }
+    for field, full in wanted.items():
+        if not isinstance( pair.get( field ), str ) or filled( field ) != full: raise ValueError( f"pair {pair[ 'id' ]}: {field} must be {'non-empty' if full else 'empty'}" )
+    if filled( "altered_message" ) != silent: raise ValueError( f"pair {pair[ 'id' ]}: only an already_asked pair has an altered_message, and it needs one" )
+
+
 def read_pairs( path ):
     """
-    Read and check the minimal-pair set.
+    Read and check one minimal-pair set.
 
     Requires:
         - path names a JSON file { "pairs": [ ... ] }; other keys are not read
 
     Ensures:
-        - returns the pairs: four of each of the six kinds, with unique ids and non-empty text fields
+        - a set whose pairs carry no message is the first set; one whose pairs carry a message is the asked set
+        - returns the pairs: four of each of the set's six kinds, with unique ids
+        - each returned pair holds asked and altered_asked, both None in the first set
 
     Raises:
-        - ValueError for a missing field, an empty one, a repeated id, or a wrong count of any kind
+        - ValueError for a missing field, a wrongly empty or filled one, a repeated id, or a wrong count of any kind
     """
     pairs = json.loads( pathlib.Path( path ).read_text( encoding="utf-8" ) )[ "pairs" ]
+    asks  = any( "message" in pair for pair in pairs )
+    kinds = ASKED_KINDS if asks else KINDS
     for pair in pairs:
+        if asks:
+            _check_asked_pair( pair )
+            continue
         for field in FIELDS:
             if not isinstance( pair.get( field ), str ) or not pair[ field ].strip(): raise ValueError( f"pair {pair.get( 'id' )}: {field} is missing or empty" )
     if len( { pair[ "id" ] for pair in pairs } ) != len( pairs ): raise ValueError( "a pair id appears more than once" )
-    counts = { kind: sum( 1 for pair in pairs if pair[ "kind" ] == kind ) for kind in KINDS }
-    if any( count != PER_KIND for count in counts.values() ) or len( pairs ) != PER_KIND * len( KINDS ):
-        raise ValueError( f"the set needs {PER_KIND} pairs of each of {KINDS}, and holds {counts} of {len( pairs )}" )
-    return pairs
+    counts = { kind: sum( 1 for pair in pairs if pair[ "kind" ] == kind ) for kind in kinds }
+    if any( count != PER_KIND for count in counts.values() ) or len( pairs ) != PER_KIND * len( kinds ):
+        raise ValueError( f"the set needs {PER_KIND} pairs of each of {kinds}, and holds {counts} of {len( pairs )}" )
+    return [ dict( pair, asked=_asked_of( pair ) if asks else None, altered_asked=_asked_of( pair, "altered_" ) if asks else None ) for pair in pairs ]
 
 
 def run_pair( judge, pair ):
@@ -62,8 +116,8 @@ def run_pair( judge, pair ):
     """
     row = { "id": pair[ "id" ], "kind": pair[ "kind" ], "matching": None, "altered": None, "flipped": False, "error": None }
     try:
-        row[ "matching" ] = judge( pair[ "matching_text" ], pair[ "actual_text" ] )
-        row[ "altered" ]  = judge( pair[ "altered_text" ], pair[ "actual_text" ] )
+        row[ "matching" ] = judge( pair[ "matching_text" ], pair[ "actual_text" ], pair[ "asked" ] )
+        row[ "altered" ]  = judge( pair[ "altered_text" ], pair[ "actual_text" ], pair[ "altered_asked" ] )
     except answer_judge.JudgeReplyError as error:
         row[ "error" ] = str( error )
         return row

@@ -6,6 +6,7 @@ Used by PredictionEngine.record_outcome() to populate accuracy_match and accurac
 in the prediction_log table.
 """
 
+import json
 from functools import partial
 from typing import Tuple, Dict, Any, Optional
 
@@ -443,6 +444,67 @@ def decompose_atoms( predicted_atoms, actual_atoms, single_groups=() ):
     }
 
 
+def options_text( options ):
+    """
+    Write a card's stored options as lines, for Rick's page and for the judge.
+
+    Requires:
+        - options is None, or a stored schema { "questions": [ { header, question, options: [ { label, description } ] } ] }
+
+    Ensures:
+        - returns "" for None
+        - returns each question as "header: question", or the header alone when no question text is stored
+        - each of its options follows as "- label: description"
+        - any other shape is returned as indented JSON, so nothing on the card is hidden
+    """
+    if options is None: return ""
+    try:
+        lines = []
+        for question in options[ "questions" ]:
+            asked = question.get( "question" )
+            lines.append( question[ "header" ] + ( f": {asked}" if asked else "" ) )
+            for option in question.get( "options" ) or []:
+                detail = option.get( "description" )
+                lines.append( f"- {option[ 'label' ]}" + ( f": {detail}" if detail else "" ) )
+        return "\n".join( lines )
+    except ( KeyError, TypeError, AttributeError ):
+        return json.dumps( options, indent=1, ensure_ascii=False )
+
+
+def asked_text( card, field_key="", stance=None ):
+    """
+    Write what was asked, as the judge reads it.
+
+    The validation sample and the comparators both write it here, so they cannot differ.
+
+    Requires:
+        - card holds response_type, message, abstract and options; its stored answer is never read
+        - field_key is a field's header, or "" for the whole card
+        - stance is the yes, no or neither that a yes/no answer took
+
+    Ensures:
+        - returns the question, then the abstract when there is one
+        - yes/no: the stance follows
+        - multiple choice and batch: the options follow, only the named field's when field_key names one
+
+    Raises:
+        - ValueError for a yes/no card with no stance
+        - KeyError when the card lacks one of its four fields
+    """
+    kind  = card[ "response_type" ]
+    lines = [ f"Question: {card[ 'message' ]}" ]
+    if ( card[ "abstract" ] or "" ).strip(): lines.append( f"Details: {card[ 'abstract' ]}" )
+    if kind == RESPONSE_TYPE_YES_NO:
+        if not stance: raise ValueError( "a yes/no card needs the stance the answer took" )
+        lines.append( f"They answered: {stance}" )
+    elif kind in ( RESPONSE_TYPE_MULTIPLE_CHOICE, RESPONSE_TYPE_OPEN_ENDED_BATCH ):
+        options = card[ "options" ]
+        named   = [ q for q in ( schema_questions( options ) or [] ) if isinstance( q, dict ) and q.get( "header" ) == field_key ] if field_key else []
+        written = options_text( { "questions": named } if named else options )
+        if written: lines.append( written )
+    return "\n".join( lines )
+
+
 def _abstained_detail( reason="abstained" ):
     """
     Build the detail of a forecast that gave no answer to score.
@@ -456,19 +518,24 @@ def _abstained_detail( reason="abstained" ):
     return { "reason": reason, "abstained": True, "plain_code_match": False }
 
 
-def _ask_judge( judge, predicted_text, actual_text ):
+def _ask_judge( judge, predicted_text, actual_text, card, field_key="", stance=None ):
     """
-    Put one pair of free-text conditions to the injected judge.
+    Put one pair of free-text conditions to the injected judge, with what was asked.
 
     Requires:
-        - judge is a callable( predicted_text, actual_text ) returning { keeps_every_restriction, invents_nothing }
-          as booleans; either text may be None for a side that wrote no condition
+        - judge is a callable( predicted_text, actual_text, asked_text ) returning { keeps_every_restriction,
+          invents_nothing } as booleans; either text may be None for a side that wrote no condition
+        - card, field_key and stance are as asked_text takes them
 
     Ensures:
         - returns ( passed, verdict ); passed is True only when the judge says both
         - the judge is called once, and only here
+
+    Raises:
+        - ValueError when there is no card: the judge is never asked without the question
     """
-    verdict = judge( predicted_text, actual_text )
+    if card is None: raise ValueError( "the judge needs the card that was asked" )
+    verdict = judge( predicted_text, actual_text, asked_text( card, field_key, stance ) )
     return ( bool( verdict[ "keeps_every_restriction" ] ) and bool( verdict[ "invents_nothing" ] ), verdict )
 
 
@@ -485,14 +552,14 @@ def _same_text( predicted_text, actual_text ):
     return ( predicted_text or "" ).strip().lower() == ( actual_text or "" ).strip().lower()
 
 
-def compare_complete_action_yes_no( predicted: Optional[Dict], actual: Optional[Dict], judge=None ) -> Tuple[Optional[bool], Dict[str, Any]]:
+def compare_complete_action_yes_no( predicted: Optional[Dict], actual: Optional[Dict], judge=None, card=None ) -> Tuple[Optional[bool], Dict[str, Any]]:
     """
     Score a yes/no forecast by the whole action: the stance, then its condition.
 
     Requires:
         - predicted and actual are as compare_yes_no reads them, or None
         - judge is None, or a callable as _ask_judge describes; it is called only for two different free-text
-          conditions on a right stance
+          conditions on a right stance, and then card is the card as asked_text takes it
 
     Ensures:
         - returns ( match, detail ); ( None, missing_data ) when there is no answer to score
@@ -520,20 +587,20 @@ def compare_complete_action_yes_no( predicted: Optional[Dict], actual: Optional[
         detail[ "conditions_by" ] = "undecided"
         detail[ "reason" ]        = "judge_required"
         return ( None, detail )
-    passed, verdict = _ask_judge( judge, predicted_condition, actual_condition )
+    passed, verdict = _ask_judge( judge, predicted_condition, actual_condition, card, stance=stance_detail[ "actual_binary" ] )
     detail[ "conditions_by" ] = "judge"
     detail[ "judge" ]         = verdict
     return ( passed, detail )
 
 
-def compare_complete_action_multiple_choice( predicted, actual, response_options, judge=None ):
+def compare_complete_action_multiple_choice( predicted, actual, response_options, judge=None, card=None ):
     """
     Score a multiple-choice forecast by the whole card: every field must pass.
 
     Requires:
         - predicted, actual and response_options are as compare_multiple_choice reads them
-        - judge is accepted so every comparator takes the same keyword; it is never called, because the picks,
-          write-ins included, are compared exactly
+        - judge and card are accepted so every comparator takes the same keywords; neither is read, because the
+          picks, write-ins included, are compared exactly
 
     Ensures:
         - returns ( match, detail ); ( None, ... ) when there is no answer to score
@@ -565,7 +632,7 @@ def compare_complete_action_multiple_choice( predicted, actual, response_options
     return ( complete, detail )
 
 
-def compare_complete_action_open_ended( predicted: Optional[Dict], actual: Optional[Dict], threshold: Optional[float] = None, judge=None ) -> Tuple[Optional[bool], Dict[str, Any]]:
+def compare_complete_action_open_ended( predicted: Optional[Dict], actual: Optional[Dict], threshold: Optional[float] = None, judge=None, card=None ) -> Tuple[Optional[bool], Dict[str, Any]]:
     """
     Score an open-ended forecast by the whole action, not only by text similarity.
 
@@ -591,7 +658,7 @@ def compare_complete_action_open_ended( predicted: Optional[Dict], actual: Optio
     if judge is None:
         detail[ "reason" ] = "judge_required"
         return ( None, detail )
-    passed, verdict = _ask_judge( judge, predicted[ "value" ], actual.get( "value" ) )
+    passed, verdict = _ask_judge( judge, predicted[ "value" ], actual.get( "value" ), card )
     detail[ "judge" ] = verdict
     return ( passed, detail )
 
@@ -647,13 +714,13 @@ def batch_card_texts( answered, forecast ):
              [ header for header, gist in gists.items() if not gist ] )
 
 
-def _compare_whole_card( predicted, actual, threshold, judge ):
+def _compare_whole_card( predicted, actual, threshold, judge, card ):
     """
     Score an open-ended batch forecast with one judge reading of the whole card.
 
     Requires:
         - actual holds a non-empty "answers" map; predicted is a forecast dict or None
-        - threshold and judge are as compare_complete_action_open_ended_batch takes them
+        - threshold, judge and card are as compare_complete_action_open_ended_batch takes them
 
     Ensures:
         - a forecast without "fields" is read from its "answers", each as that field's gist
@@ -685,13 +752,13 @@ def _compare_whole_card( predicted, actual, threshold, judge ):
     if judge is None:
         detail[ "reason" ] = "judge_required"
         return ( None, detail )
-    passed, verdict   = _ask_judge( judge, predicted_text, actual_text )
+    passed, verdict   = _ask_judge( judge, predicted_text, actual_text, card )
     detail[ "judge" ] = verdict
     return ( passed, detail )
 
 
 def compare_complete_action_open_ended_batch( predicted: Optional[Dict], actual: Optional[Dict], threshold: Optional[float] = None, judge=None,
-                                              whole_card: bool = False ) -> Tuple[Optional[bool], Dict[str, Any]]:
+                                              whole_card: bool = False, card=None ) -> Tuple[Optional[bool], Dict[str, Any]]:
     """
     Score an open-ended batch forecast by the whole card: every question's answer must pass.
 
@@ -709,7 +776,7 @@ def compare_complete_action_open_ended_batch( predicted: Optional[Dict], actual:
         - with whole_card True the result is _compare_whole_card's, and the field-by-field rules above do not apply
     """
     if actual is None or not actual.get( "answers" ): return ( None, { "reason": "missing_data" if actual is None else "empty_answers" } )
-    if whole_card: return _compare_whole_card( predicted, actual, threshold, judge )
+    if whole_card: return _compare_whole_card( predicted, actual, threshold, judge, card )
     if predicted is None or not predicted.get( "answers" ): return ( False, _abstained_detail() )
     similarity_match, similarity_detail = compare_open_ended_batch( predicted, actual, threshold )
     passed = abstained = failed = undecided = 0
@@ -720,7 +787,7 @@ def compare_complete_action_open_ended_batch( predicted: Optional[Dict], actual:
             passed += 1
         elif judge is None:
             undecided += 1
-        elif _ask_judge( judge, str( predicted[ "answers" ][ header ] ), str( actual_text ) )[ 0 ]:
+        elif _ask_judge( judge, str( predicted[ "answers" ][ header ] ), str( actual_text ), card, header )[ 0 ]:
             passed += 1
         else:
             failed += 1
@@ -771,7 +838,8 @@ def get_comparator( response_type: str, open_ended_threshold: Optional[float] = 
         - whole_card_batch: True only when the whole-card batch switch is on; read only when complete_action is True
 
     Ensures:
-        - Returns a callable (predicted, actual) -> (match, detail)
+        - Returns a callable (predicted, actual) -> (match, detail); a complete-action one also takes card=, which
+          it needs whenever it calls the judge
         - with complete_action True, every response type returns its compare_complete_action_* comparator,
           bound to the same schema, threshold and judge; with it False the binding is exactly as before
         - For multiple_choice: compare_multiple_choice bound to response_options, whatever shape

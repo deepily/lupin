@@ -27,6 +27,7 @@ from cosa.agents.prediction_engine.accuracy_comparators import (
     compare_multiple_choice,
     compare_open_ended,
     compare_open_ended_batch,
+    asked_text,
     compare_yes_no,
     decompose_atoms,
     get_comparator,
@@ -36,7 +37,7 @@ from cosa.agents.prediction_engine.prediction_engine import PredictionEngine
 from cosa.agents.prediction_engine.prediction_result import PredictionResult
 
 
-def failing_judge( predicted_text, actual_text ):
+def failing_judge( predicted_text, actual_text, asked_text ):
     """The transport that fails if called: the plain-code part must not need the judge."""
     raise AssertionError( f"the judge was called with {predicted_text!r} and {actual_text!r}" )
 
@@ -44,12 +45,23 @@ def failing_judge( predicted_text, actual_text ):
 def judge_saying( keeps, invents_nothing ):
     """A canned judge that records its calls and answers as told."""
     calls = []
-    def judge( predicted_text, actual_text ):
+    def judge( predicted_text, actual_text, asked_text ):
         calls.append( ( predicted_text, actual_text ) )
+        judge.asked.append( asked_text )
         return { "keeps_every_restriction": keeps, "invents_nothing": invents_nothing }
     judge.calls = calls
+    judge.asked = []
     return judge
 
+
+def asked_card( kind, options=None ):
+    """A card as it was put, with a stored answer the judge must never see."""
+    return { "response_type": kind, "message": "Shall I go?", "abstract": "why", "options": options, "answer": "stored-answer" }
+
+
+YES_NO = asked_card( "yes_no" )
+OPEN   = asked_card( "open_ended" )
+BATCH  = asked_card( "open_ended_batch", { "questions": [ { "header": "Q1", "question": "First?" }, { "header": "Q2", "question": "Second?" } ] } )
 
 CARD = { "questions": [
     { "header": "Approach", "multi_select": False, "options": [ { "label": "Proceed" }, { "label": "Skip" } ] },
@@ -60,28 +72,28 @@ CARD = { "questions": [
 # ---- yes/no: the plain-code part ----------------------------------------------------------------
 
 def test_a_right_stance_with_no_condition_on_either_side_passes_without_the_judge():
-    match, detail = compare_complete_action_yes_no( { "value": "yes" }, { "value": "yes" }, judge=failing_judge )
+    match, detail = compare_complete_action_yes_no( { "value": "yes" }, { "value": "yes" }, judge=failing_judge, card=YES_NO )
     assert match is True and detail[ "conditions_by" ] == "plain_code" and detail[ "plain_code_match" ] is True
 
 
 def test_a_wrong_stance_fails_without_the_judge():
-    match, detail = compare_complete_action_yes_no( { "value": "no" }, { "value": "yes" }, judge=failing_judge )
+    match, detail = compare_complete_action_yes_no( { "value": "no" }, { "value": "yes" }, judge=failing_judge, card=YES_NO )
     assert match is False and detail[ "conditions_by" ] == "not_reached" and detail[ "abstained" ] is False
 
 
 def test_the_same_condition_in_other_case_passes_without_the_judge():
     predicted = { "value": "yes", "qualifier": "Leave the configuration alone " }
     actual    = { "value": "yes [comment: leave the configuration alone]" }
-    assert compare_complete_action_yes_no( predicted, actual, judge=failing_judge )[ 0 ] is True
+    assert compare_complete_action_yes_no( predicted, actual, judge=failing_judge, card=YES_NO )[ 0 ] is True
 
 
 def test_an_abstention_is_no_success_and_never_calls_the_judge():
-    match, detail = compare_complete_action_yes_no( None, { "value": "yes" }, judge=failing_judge )
+    match, detail = compare_complete_action_yes_no( None, { "value": "yes" }, judge=failing_judge, card=YES_NO )
     assert ( match, detail[ "abstained" ], detail[ "plain_code_match" ] ) == ( False, True, False )
 
 
 def test_a_forecast_with_no_stance_counts_as_abstained():
-    match, detail = compare_complete_action_yes_no( { "value": "maybe" }, { "value": "yes" }, judge=failing_judge )
+    match, detail = compare_complete_action_yes_no( { "value": "maybe" }, { "value": "yes" }, judge=failing_judge, card=YES_NO )
     assert ( match, detail[ "abstained" ] ) == ( False, True )
 
 
@@ -111,13 +123,13 @@ def test_a_differing_condition_without_a_judge_is_undecided_not_failed():
 
 def test_the_judge_decides_a_differing_condition():
     judge = judge_saying( True, True )
-    match, detail = compare_complete_action_yes_no( { "value": "yes", "qualifier": "keep the config" }, { "value": "yes [comment: leave the configuration alone]" }, judge=judge )
+    match, detail = compare_complete_action_yes_no( { "value": "yes", "qualifier": "keep the config" }, { "value": "yes [comment: leave the configuration alone]" }, judge=judge, card=YES_NO )
     assert match is True and detail[ "conditions_by" ] == "judge" and judge.calls == [ ( "keep the config", "leave the configuration alone" ) ]
 
 
 @pytest.mark.parametrize( "keeps, invents_nothing", [ ( False, True ), ( True, False ) ] )
 def test_the_judge_must_say_both_things( keeps, invents_nothing ):
-    match, _ = compare_complete_action_yes_no( { "value": "yes" }, { "value": "yes [comment: only the old files]" }, judge=judge_saying( keeps, invents_nothing ) )
+    match, _ = compare_complete_action_yes_no( { "value": "yes" }, { "value": "yes [comment: only the old files]" }, judge=judge_saying( keeps, invents_nothing ), card=YES_NO )
     assert match is False
 
 
@@ -180,13 +192,13 @@ def test_decompose_with_nothing_on_a_side_gives_one_for_that_side():
 # ---- open-ended and batch -----------------------------------------------------------------------
 
 def test_open_ended_same_words_pass_without_the_judge_and_carry_the_similarity_verdict():
-    match, detail = compare_complete_action_open_ended( { "value": "Use the cache" }, { "value": "use the cache " }, judge=failing_judge )
+    match, detail = compare_complete_action_open_ended( { "value": "Use the cache" }, { "value": "use the cache " }, judge=failing_judge, card=OPEN )
     assert match is True and detail[ "similarity_match" ] is True and detail[ "plain_code_match" ] is True
 
 
 def test_open_ended_abstention_and_missing_answer():
-    assert compare_complete_action_open_ended( None, { "value": "x" }, judge=failing_judge )[ 0 ] is False
-    assert compare_complete_action_open_ended( { "value": "  " }, { "value": "x" }, judge=failing_judge )[ 1 ][ "abstained" ] is True
+    assert compare_complete_action_open_ended( None, { "value": "x" }, judge=failing_judge, card=OPEN )[ 0 ] is False
+    assert compare_complete_action_open_ended( { "value": "  " }, { "value": "x" }, judge=failing_judge, card=OPEN )[ 1 ][ "abstained" ] is True
     assert compare_complete_action_open_ended( { "value": "x" }, None ) == ( None, { "reason": "missing_data" } )
 
 
@@ -194,28 +206,28 @@ def test_open_ended_different_words_need_the_judge():
     predicted, actual = { "value": "cache it" }, { "value": "use the cache" }
     assert compare_complete_action_open_ended( predicted, actual )[ 0 ] is None
     judge = judge_saying( True, True )
-    match, detail = compare_complete_action_open_ended( predicted, actual, judge=judge )
+    match, detail = compare_complete_action_open_ended( predicted, actual, judge=judge, card=OPEN )
     assert match is True and detail[ "judge" ][ "invents_nothing" ] is True and detail[ "similarity_match" ] is False
 
 
 def test_open_ended_text_similar_by_embedding_is_still_judged_by_the_measure():
     """Text similarity says yes; the complete-action measure does not take its word for it."""
     actual = { "value": "use the cache", "_embedding_similarity": 0.99 }
-    match, detail = compare_complete_action_open_ended( { "value": "cache it" }, actual, judge=judge_saying( False, True ) )
+    match, detail = compare_complete_action_open_ended( { "value": "cache it" }, actual, judge=judge_saying( False, True ), card=OPEN )
     assert detail[ "similarity_match" ] is True and match is False
 
 
 def test_batch_every_question_must_pass():
     actual = { "answers": { "Q1": "same", "Q2": "other words", "Q3": "third" } }
     judge  = judge_saying( True, True )
-    match, detail = compare_complete_action_open_ended_batch( { "answers": { "Q1": "same", "Q2": "different", "Q3": "third" } }, actual, judge=judge )
+    match, detail = compare_complete_action_open_ended_batch( { "answers": { "Q1": "same", "Q2": "different", "Q3": "third" } }, actual, judge=judge, card=BATCH )
     assert match is True and detail[ "fields_passed" ] == 3 and judge.calls == [ ( "different", "other words" ) ]
-    failing = compare_complete_action_open_ended_batch( { "answers": { "Q1": "same", "Q2": "different", "Q3": "third" } }, actual, judge=judge_saying( True, False ) )
+    failing = compare_complete_action_open_ended_batch( { "answers": { "Q1": "same", "Q2": "different", "Q3": "third" } }, actual, judge=judge_saying( True, False ), card=BATCH )
     assert failing[ 0 ] is False
 
 
 def test_batch_a_left_out_question_is_abstained_and_fails():
-    match, detail = compare_complete_action_open_ended_batch( { "answers": { "Q1": "same" } }, { "answers": { "Q1": "same", "Q2": "x" } }, judge=failing_judge )
+    match, detail = compare_complete_action_open_ended_batch( { "answers": { "Q1": "same" } }, { "answers": { "Q1": "same", "Q2": "x" } }, judge=failing_judge, card=BATCH )
     assert ( match, detail[ "fields_abstained" ], detail[ "abstained" ] ) == ( False, 1, True )
 
 
@@ -223,11 +235,11 @@ def test_batch_without_a_judge_is_undecided_unless_a_field_already_failed():
     actual = { "answers": { "Q1": "same", "Q2": "other" } }
     match, detail = compare_complete_action_open_ended_batch( { "answers": { "Q1": "same", "Q2": "different" } }, actual )
     assert match is None and detail[ "reason" ] == "judge_required"
-    assert compare_complete_action_open_ended_batch( { "answers": { "Q1": "same", "Q2": "different" } }, { "answers": { "Q1": "x", "Q2": "other" } }, judge=judge_saying( False, False ) )[ 0 ] is False
+    assert compare_complete_action_open_ended_batch( { "answers": { "Q1": "same", "Q2": "different" } }, { "answers": { "Q1": "x", "Q2": "other" } }, judge=judge_saying( False, False ), card=BATCH )[ 0 ] is False
 
 
 def test_batch_abstention_and_missing_answers():
-    assert compare_complete_action_open_ended_batch( None, { "answers": { "Q": "x" } }, judge=failing_judge )[ 0 ] is False
+    assert compare_complete_action_open_ended_batch( None, { "answers": { "Q": "x" } }, judge=failing_judge, card=BATCH )[ 0 ] is False
     assert compare_complete_action_open_ended_batch( { "answers": {} }, { "answers": { "Q": "x" } } )[ 1 ][ "abstained" ] is True
     assert compare_complete_action_open_ended_batch( { "answers": { "Q": "x" } }, None ) == ( None, { "reason": "missing_data" } )
     assert compare_complete_action_open_ended_batch( { "answers": { "Q": "x" } }, { "answers": {} } ) == ( None, { "reason": "empty_answers" } )
@@ -329,12 +341,12 @@ def test_config_version_moves_with_each_new_switch_and_not_when_off( engine ):
 def test_example_2_forecast_and_answer_carry_the_same_condition():
     forecast = { "value": "yes", "qualifier": "leave the configuration alone" }
     answer   = { "value": "yes [comment: leave the configuration alone]" }
-    match, detail = compare_complete_action_yes_no( forecast, answer, judge=failing_judge )
+    match, detail = compare_complete_action_yes_no( forecast, answer, judge=failing_judge, card=YES_NO )
     assert ( match, detail[ "plain_code_match" ] ) == ( True, True )
 
 
 def test_example_3_the_forecast_has_the_wrong_stance():
-    match, detail = compare_complete_action_yes_no( { "value": "no" }, { "value": "yes [comment: go ahead]" }, judge=failing_judge )
+    match, detail = compare_complete_action_yes_no( { "value": "no" }, { "value": "yes [comment: go ahead]" }, judge=failing_judge, card=YES_NO )
     assert ( match, detail[ "plain_code_match" ] ) == ( False, False )
 
 
@@ -371,7 +383,7 @@ def test_example_6_open_a_neither_forecast_against_a_no_with_a_reason_plain_code
 
     The plain code scores the stance and leaves the reason to the judge.
     """
-    match, detail = compare_complete_action_yes_no( { "value": "neither", "qualifier": "ask first" }, { "value": "no [comment: too risky]" }, judge=failing_judge )
+    match, detail = compare_complete_action_yes_no( { "value": "neither", "qualifier": "ask first" }, { "value": "no [comment: too risky]" }, judge=failing_judge, card=YES_NO )
     assert ( match, detail[ "plain_code_match" ] ) == ( False, False )
     assert detail[ "stance" ][ "predicted_qualifier" ] == "ask first" and detail[ "stance" ][ "actual_qualifier" ] == "too risky"
 
@@ -386,7 +398,7 @@ ACTUAL        = "len: long\nwho: you"
 
 def whole( predicted, actual, judge=failing_judge ):
     """Score one batch card with the whole-card comparison."""
-    return compare_complete_action_open_ended_batch( predicted, actual, judge=judge, whole_card=True )
+    return compare_complete_action_open_ended_batch( predicted, actual, judge=judge, whole_card=True, card=BATCH )
 
 
 def test_the_batch_texts_are_one_line_per_answered_field_with_the_conditions_once():
@@ -450,7 +462,7 @@ def test_with_the_whole_card_switch_off_the_batch_comparison_stays_field_by_fiel
     """The judge is asked once per differing field and the conditions are not read."""
     judge         = judge_saying( True, True )
     match, detail = compare_complete_action_open_ended_batch( { "answers": { "len": "short", "who": "me" }, "qualifier": "today" },
-                                                              { "answers": { "len": "long", "who": "you" } }, judge=judge )
+                                                              { "answers": { "len": "long", "who": "you" } }, judge=judge, card=BATCH )
     assert judge.calls == [ ( "short", "long" ), ( "me", "you" ) ]
     assert match is True and detail[ "fields_passed" ] == 2 and "unit" not in detail
 
@@ -495,3 +507,35 @@ def test_config_version_moves_with_the_whole_card_switch_and_not_when_off( engin
     on   = engine.config_version()
     engine.complete_action_whole_card_batch_enabled = False
     assert on != base and engine.config_version() == base
+
+
+# ---- what was asked -----------------------------------------------------------------------------
+
+def test_the_judge_is_given_the_question_and_the_stance_and_never_the_stored_answer():
+    judge = judge_saying( True, True )
+    compare_complete_action_yes_no( { "value": "no", "qualifier": "ask me first" }, { "value": "no" }, judge=judge, card=YES_NO )
+    assert judge.asked == [ "Question: Shall I go?\nDetails: why\nThey answered: no" ]
+
+
+def test_a_judge_with_no_card_is_refused_not_asked_without_the_question():
+    with pytest.raises( ValueError, match="needs the card" ):
+        compare_complete_action_open_ended( { "value": "a" }, { "value": "b" }, judge=failing_judge )
+
+
+def test_a_field_by_field_batch_gives_each_call_its_own_question():
+    judge = judge_saying( True, True )
+    compare_complete_action_open_ended_batch( { "answers": { "Q1": "a", "Q2": "b" } }, { "answers": { "Q1": "x", "Q2": "y" } }, judge=judge, card=BATCH )
+    assert [ asked.split( "\n" )[ 2: ] for asked in judge.asked ] == [ [ "Q1: First?" ], [ "Q2: Second?" ] ]
+
+
+def test_asked_text_writes_the_options_of_the_named_field_or_of_the_whole_card():
+    card = asked_card( "multiple_choice", CARD )
+    assert asked_text( card, "Approach" ) == "Question: Shall I go?\nDetails: why\nApproach\n- Proceed\n- Skip"
+    assert "Tags" in asked_text( card ) and "Tags" in asked_text( card, "no such field" )
+    assert asked_text( asked_card( "multiple_choice" ), "H" ) == "Question: Shall I go?\nDetails: why"
+
+
+def test_asked_text_leaves_out_a_blank_abstract_and_refuses_a_yes_no_with_no_stance():
+    assert asked_text( dict( OPEN, abstract=None ) ) == "Question: Shall I go?"
+    with pytest.raises( ValueError, match="needs the stance" ):
+        asked_text( YES_NO )

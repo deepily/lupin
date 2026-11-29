@@ -21,7 +21,7 @@ def verdict( ok ):
     return { "keeps_every_restriction": ok, "invents_nothing": True, "request_settings": { "model": "m", "sampling": {} } }
 
 
-def judge_by_text( predicted, actual ):
+def judge_by_text( predicted, actual, asked ):
     """Pass when the texts agree; 'garble' is an unreadable reply."""
     if predicted == "garble": raise aj.JudgeReplyError( "unreadable", "???" )
     return verdict( predicted == actual )
@@ -29,7 +29,8 @@ def judge_by_text( predicted, actual ):
 
 def sample_row( n, kind="yes_no", card=None, inclusion=0.5, predicted="a", actual="b" ):
     return { "pair_id": f"p{n}", "notification_id": card or f"card{n}", "response_type": kind, "pattern": "differ", "inclusion": inclusion,
-             "predicted_text": predicted, "actual_text": actual, "refers_to_earlier": False, "stance": "yes" }
+             "predicted_text": predicted, "actual_text": actual, "refers_to_earlier": False, "stance": "yes",
+             "field_key": "", "asked": "Question: Go?" }
 
 
 def planted( caught=29, missed=1, passed=28, false_alarm=2 ):
@@ -245,7 +246,7 @@ def test_the_command_runs_then_reports( tmp_path, capsys, agree, code ):
         row[ "actual_text" ]    = "b" if label[ "material_error" ] == agree else "a"
     folder = tmp_path / "v"
     args   = write_folder( folder, parts )
-    maker  = lambda model, expected_identity: ( lambda p, a: dict( verdict( p == a ), identity=expected_identity ) )
+    maker  = lambda model, expected_identity: ( lambda p, a, q: dict( verdict( p == a ), identity=expected_identity ) )
     assert scoring.main( [ "run", "--folder", str( folder ) ], make_judge=maker ) == 0
     assert "judged 60 pairs" in capsys.readouterr().out
     assert scoring.main( [ "report" ] + args ) == code
@@ -431,7 +432,7 @@ def test_the_command_exits_on_the_adopted_units_alone( tmp_path, capsys, adopt, 
     folder = tmp_path / "v"
     args   = write_folder( folder, parts )
     args   = args[ :args.index( "--adopt" ) ] + [ word for name in adopt for word in ( "--adopt", name ) ]
-    maker  = lambda model, expected_identity: ( lambda p, a: dict( verdict( p == a ), identity=expected_identity ) )
+    maker  = lambda model, expected_identity: ( lambda p, a, q: dict( verdict( p == a ), identity=expected_identity ) )
     scoring.main( [ "run", "--folder", str( folder ) ], make_judge=maker )
     assert scoring.main( [ "report" ] + args ) == code
     assert ( folder / "report.json" ).exists() is ( code != scoring.EXIT_REFUSED )
@@ -499,7 +500,7 @@ def test_the_report_command_carries_atom_agreement_and_its_input_shas( tmp_path,
     parts  = typed( "open_ended", 1, 0, 1, 0 )
     folder = tmp_path / "v"
     args   = write_folder( folder, parts )
-    scoring.main( [ "run", "--folder", str( folder ) ], make_judge=lambda model, expected_identity: ( lambda p, a: dict( verdict( True ), identity=expected_identity ) ) )
+    scoring.main( [ "run", "--folder", str( folder ) ], make_judge=lambda model, expected_identity: ( lambda p, a, q: dict( verdict( True ), identity=expected_identity ) ) )
     scoring.main( [ "report" ] + args )
     assert json.loads( ( folder / "report.json" ).read_text() )[ "atom_agreement" ] is None
     one  = references( tmp_path / "a.jsonl", { "p0": [ ( "x", "x" ) ], "p1": [] } )
@@ -512,3 +513,17 @@ def test_the_report_command_carries_atom_agreement_and_its_input_shas( tmp_path,
     for extra in ( [ f"one={one}", f"two={blank}" ], [ f"one={one}", f"two={two}", f"one={two}" ] ):
         assert scoring.main( [ "report" ] + args + [ word for item in extra for word in ( "--references", item ) ] ) == scoring.EXIT_REFUSED
         assert not ( folder / "report.json" ).exists()
+
+
+def test_a_run_given_the_cards_writes_the_question_into_a_sample_drawn_without_it( tmp_path, capsys ):
+    sample = [ { key: value for key, value in sample_row( n ).items() if key != "asked" } for n in range( 2 ) ]
+    folder = tmp_path / "v"
+    folder.mkdir()
+    ( folder / "sample.jsonl" ).write_text( "".join( json.dumps( r ) + "\n" for r in sample ) )
+    cards = tmp_path / "cards.jsonl"
+    cards.write_text( "".join( json.dumps( { "notification_id": r[ "notification_id" ], "response_type": "yes_no", "message": "Go?", "abstract": None,
+                                             "options": None, "answer": "stored-answer" } ) + "\n" for r in sample ) )
+    seen  = []
+    maker = lambda model, expected_identity: ( lambda p, a, q: seen.append( q ) or dict( verdict( True ), identity=expected_identity ) )
+    assert scoring.main( [ "run", "--folder", str( folder ), "--cards", str( cards ), "--workers", "1" ], make_judge=maker ) == 0
+    assert seen == [ "Question: Go?\nThey answered: yes" ] * 2

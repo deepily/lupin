@@ -430,9 +430,10 @@ def test_the_whole_card_comparator_gives_the_judge_the_texts_of_the_batch_pair()
     forecast = { "fields": { "who": { "gist": "me" }, "len": { "gist": "short" }, "tags": { "gist": "a" } }, "qualifier": "today" }
     answers  = { "len": "long", "who": "you", "tags": [ "a", "b" ], "blank": "" }
     seen     = []
-    def judge( predicted, actual ):
+    def judge( predicted, actual, asked ):
         seen.append( ( predicted, actual ) )
         return { "keeps_every_restriction": True, "invents_nothing": True }
-    compare_complete_action_open_ended_batch( forecast, { "answers": answers }, judge=judge, whole_card=True )
+    card = { "response_type": "open_ended_batch", "message": "Well?", "abstract": None, "options": None }
+    compare_complete_action_open_ended_batch( forecast, { "answers": answers }, judge=judge, whole_card=True, card=card )
     assert seen == [ ( "len: short\nwho: me\ntags: a; today", "len: long\nwho: you\ntags: a; b" ) ]
     assert [ ( predicted, actual ) for _, predicted, actual in afp.texts_of( "open_ended_batch", forecast, json.dumps( { "answers": answers } ) ) ] == seen

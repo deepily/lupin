@@ -35,6 +35,30 @@ def echo_query( seen ):
     return query
 
 
+def test_a_restatement_and_an_already_asked_condition_pass_on_a_quote_from_the_question():
+    asked = "Question: Rotate the logs on the test box tonight?"
+    reply = reply_of( actual=[ ( "tonight", "already_asked", "logs on the test box TONIGHT" ) ], predicted=[ ( "rotate", "restates", "Rotate the logs" ) ] )
+    out   = aj.parse_verdict( reply, "rotate them", "tonight", asked )
+    assert out[ "keeps_every_restriction" ] is True and out[ "invents_nothing" ] is True
+    assert out[ "predicted_atoms" ][ 0 ][ "evidence" ] == "Rotate the logs"
+
+
+@pytest.mark.parametrize( "side, status", [ ( "predicted", "restates" ), ( "actual", "already_asked" ) ] )
+@pytest.mark.parametrize( "asked, evidence", [ ( None, "anything" ), ( "Go?", "not asked" ), ( "Go?", None ), ( "Go?", "x y" ) ] )
+def test_an_asked_status_without_a_quote_from_the_question_is_refused( side, status, asked, evidence ):
+    rows = { "actual": [ ( "a", "missing", None ) ], "predicted": [ ( "p", "unsupported", None ) ] }
+    rows[ side ] = [ ( "a", status, evidence ) ]
+    with pytest.raises( aj.JudgeReplyError, match="does not quote the question" ):
+        aj.parse_verdict( reply_of( **rows ), "x y", "x y", asked )
+
+
+def test_the_judge_sends_the_question_and_its_tags_are_not_forgeable_by_it( monkeypatch ):
+    seen, given = [], []
+    monkeypatch.setattr( aj.model_transport, "new_suffix", lambda *texts: given.extend( texts ) or "ab12" )
+    aj.make_judge( "model-x", query_fn=echo_query( seen ) )( "p", "a", "Question: Go?" )
+    assert given == [ "p", "a", "Question: Go?" ] and "<asked_ab12>\nQuestion: Go?\n</asked_ab12>" in seen[ 0 ][ 0 ]
+
+
 def test_booleans_come_from_every_atom_status():
     reply = reply_of( actual=[ ( "a", "covered", "x" ), ( "b", "missing", "ignored" ) ], predicted=[ ( "c", "supported", "A  B" ) ] )
     out   = aj.parse_verdict( reply, "x y", "a b" )
@@ -88,15 +112,15 @@ def test_an_unreadable_reply_is_refused_and_kept( reply, predicted, actual, word
 
 
 def test_the_prompt_shows_a_missing_text_as_none_inside_unforgeable_tags():
-    prompt = aj.build_user_prompt( "  ", "only staging", "ab12" )
-    assert prompt.index( "<actual_ab12>" ) < prompt.index( "<predicted_ab12>" )
+    prompt = aj.build_user_prompt( "  ", "only staging", "Go?", "ab12" )
+    assert prompt.index( "<asked_ab12>\nGo?\n" ) < prompt.index( "<actual_ab12>" ) < prompt.index( "<predicted_ab12>" )
     assert aj.NO_TEXT in prompt and "only staging" in prompt
 
 
 def test_the_judge_sends_the_rubric_and_reads_the_request_it_sent():
     seen    = []
     judge   = aj.make_judge( "model-x", query_fn=echo_query( seen ) )
-    verdict = judge( "only staging", "only staging" )
+    verdict = judge( "only staging", "only staging", None )
     assert verdict[ "keeps_every_restriction" ] and verdict[ "invents_nothing" ]
     prompt, options = seen[ 0 ]
     assert options.system_prompt == cu.get_file_as_string( cu.get_project_root() + aj.RUBRIC_PATH )
@@ -118,18 +142,19 @@ def test_the_model_is_read_from_the_ini_file():
 
 def test_two_empty_texts_pass_without_a_model_call():
     def never( *args, **kwargs ): raise AssertionError( "called" )
-    verdict = aj.make_judge( complete=never )( None, "  " )
+    verdict = aj.make_judge( complete=never )( None, "  ", "Go?" )
     assert verdict[ "keeps_every_restriction" ] and verdict[ "invents_nothing" ] and verdict[ "raw_reply" ] is None
 
 
 def test_a_complete_that_sends_no_request_leaves_the_settings_empty():
     judge = aj.make_judge( complete=lambda model, system, user, query_fn=None: reply_of( predicted=[ ( "x", "unsupported", None ) ] ) )
-    assert judge( "x", None )[ "request_settings" ] is None
+    assert judge( "x", None, None )[ "request_settings" ] is None
 
 
 def test_the_comparator_takes_the_judge_for_two_different_conditions():
     judge         = aj.make_judge( query_fn=echo_query( [] ) )
-    match, detail = accuracy_comparators.compare_complete_action_open_ended( { "value": "on staging" }, { "value": "on production" }, judge=judge )
+    match, detail = accuracy_comparators.compare_complete_action_open_ended( { "value": "on staging" }, { "value": "on production" }, judge=judge,
+                                                                       card={ "response_type": "open_ended", "message": "Where?", "abstract": None, "options": None } )
     assert match is False and detail[ "judge" ][ "keeps_every_restriction" ] is False
 
 
@@ -146,6 +171,7 @@ def test_changing_one_character_of_the_rubric_is_refused( tmp_path ):
 @pytest.mark.parametrize( "owner, name", [
     ( aj, "build_user_prompt" ), ( aj, "_plain" ), ( aj, "_read_atoms" ), ( aj, "parse_verdict" ), ( aj.model_transport, "wrap" ),
     ( aj, "NO_TEXT" ), ( aj, "ACTUAL_STATUSES" ), ( aj, "PREDICTED_STATUSES" ), ( aj, "EVIDENCED_STATUSES" ),
+    ( aj, "ASKED_STATUSES" ), ( aj, "asked_text" ), ( aj, "options_text" ),
     ( aj.model_transport, "CALL_PROFILE" ) ] )
 def test_changing_anything_that_shapes_a_verdict_changes_the_identity( monkeypatch, owner, name ):
     recorded = aj.judge_identity( "m" )
