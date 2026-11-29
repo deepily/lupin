@@ -23,7 +23,7 @@ The daily job that lints the wiki, queues the findings and exports the reuse mis
 - Exit 0: nothing due, or the run finished and nothing is held. Exit 1: the run could not finish. Exit 2: it finished and some rows, lupin or lupin-mobile, sit in a pending file. Exit 3: switched off.
 
 ## What `run_tick` does
-- It is due when the local hour is 10 or later and the last finished run was on another day (`due`). `--force` skips that check.
+- It is due when the local hour is 10 or later and the last finished run was on another day (`due`). `--force` skips that check, and so does a run started by hand (`LUPIN_JOB_TRIGGER` is `hand`, as Run now sets it).
 - It refuses with exit 1 when the wiki has no capability page or the index holds no symbols. An empty lint read would clear every open rollup.
 - Otherwise it ensures the index, lints, calls `librarian.sync` with the index header's `symbols_sha`, reads every row including done and dropped, and writes the misses file. The state file gets today's date only after the sync and the miss export both finished.
 - A `mobile` callable, if given, runs after the lupin export. If it fails, the tick exits 1 and leaves the state as it was, so the next tick runs both corpora again.

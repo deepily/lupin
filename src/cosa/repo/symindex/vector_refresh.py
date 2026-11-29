@@ -34,6 +34,7 @@ from cosa.repo.symindex.candidates import storage_paths as sp
 from cosa.repo.symindex.candidates import vector_store as vs
 from cosa.repo.symindex.candidates.errors import CandidateError, BUILD_LOCK_HELD
 from cosa.repo.symindex.paths import data_dir
+from lupin_mcp import job_summary as js
 from lupin_mcp import job_summary_adapters as jsa
 
 CRON_TAG       = "# reuse-vector-refresh"
@@ -276,6 +277,7 @@ def main( argv=None, environ=None, now=None, out=sys.stdout, err=sys.stderr, cro
 
     Ensures:
         - with no mode flag, runs one refresh and returns its exit code
+        - a run started by hand (--force, or LUPIN_JOB_TRIGGER "hand" as Run now sets it) skips the not-due check
         - a job that is switched off logs one line and returns EXIT_DISABLED before the index is built
         - --print-install prints the cron lines and changes nothing
         - --install is retired: it prints the cron_generate command and returns 1
@@ -341,7 +343,7 @@ def main( argv=None, environ=None, now=None, out=sys.stdout, err=sys.stderr, cro
         return EXIT_NAMED
     try:
         code, summary = run_refresh( root, writer, client if client is not None else cb.vb.EndpointClient(),
-                                     os.path.join( folder, STATE_NAME ), now, force=args.force, log=log, environ=environ )
+                                     os.path.join( folder, STATE_NAME ), now, force=args.force or js.trigger_from_env( "cron", environ ) == "hand", log=log, environ=environ )
     except Exception as error:                                         # the job's own record says it failed; the exception still ends the run
         jsa.record_refresh( folder, { "ran": False, "reason": f"{type( error ).__name__}: {error}" }, EXIT_FAILED, lt.read_state( os.path.join( folder, STATE_NAME ) ), now, environ )
         write_status( root, now, environ, log )

@@ -870,3 +870,12 @@ def test_manage_cron_runs_the_four_verbs_for_any_job( monkeypatch ):
     def refuse( *a, **k ): raise lt.InstallRefused( "no lock" )
     monkeypatch.setattr( lt, "edit_crontab", refuse )
     assert run( verbs( uninstall=True ), shell ) == 1 and said[ -1 ] == "job-x: no lock"
+
+
+@pytest.mark.parametrize( "trigger, forced", [ ( "hand", True ), ( "cron", False ), ( "boot", False ), ( None, False ) ] )
+def test_a_run_now_press_forces_the_tick_and_a_scheduled_run_does_not( cron, tmp_path, monkeypatch, pipeline, trigger, forced ):
+    seen = []
+    monkeypatch.setattr( lt, "run_tick", lambda *a, **k: seen.append( k[ "force" ] ) or ( 0, { "ran": False, "reason": "not due" } ) )
+    if trigger is not None: monkeypatch.setitem( cron[ "env" ], "LUPIN_JOB_TRIGGER", trigger )
+    run_main( [], cron, tmp_path, monkeypatch, make_librarian=lambda env, pending, log: FakeLibrarian(), export_fn=lambda rows, path: report(), enabled_fn=lambda: True )
+    assert seen == [ forced ]

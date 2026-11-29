@@ -138,9 +138,10 @@ class LiveDeps:
         Ensures:
             - returns True when a shared lock cannot be taken at once; the probe releases at once, so it never blocks the job
             - returns False when the file is missing, unreadable or free
+            - opens for reading only, so a lock in a folder mounted read-only is still seen, and a missing file is not created
         """
         try:
-            with open( path, "a" ) as handle:
+            with open( path, "rb" ) as handle:
                 try: fcntl.flock( handle, fcntl.LOCK_SH | fcntl.LOCK_NB )
                 except BlockingIOError: return True
                 fcntl.flock( handle, fcntl.LOCK_UN )

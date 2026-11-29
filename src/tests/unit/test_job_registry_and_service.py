@@ -217,7 +217,9 @@ def test_live_deps_unit_state_lock_probe_and_boot_time(tmp_path, monkeypatch):
     monkeypatch.setattr( svc.subprocess, "run", boom ); assert live.unit_state( "u" ) is None
     import fcntl
     lock = tmp_path / "x.lock"
-    assert live.lock_held( lock ) is False and lock.exists()                                       # free: the probe creates and releases it
+    assert live.lock_held( lock ) is False and not lock.exists()                                   # no file is free, and the probe makes none
+    lock.touch()
+    assert live.lock_held( lock ) is False
     with open( lock, "a" ) as held:
         fcntl.flock( held, fcntl.LOCK_EX )
         assert live.lock_held( lock ) is True
@@ -590,3 +592,16 @@ def test_run_now_in_the_testing_server_starts_no_host_job( tmp_path, monkeypatch
 def test_the_test_promotion_job_names_its_lock_so_run_now_refuses_during_a_live_run():
     entry = next( j for j in jr.load_registry( REAL_ROOT )[ "jobs" ] if j[ "job" ] == "test-promotion" )
     assert entry[ "lock_path" ] == "{root}/io/jobs/test-promotion/run.lock"
+
+
+def test_a_held_lock_is_seen_through_a_file_the_probe_cannot_open_for_writing( tmp_path ):
+    # The dev server mounts the lock's folder read-only; a file without write permission refuses the same open.
+    import fcntl
+    lock = tmp_path / "vector-build.lock"
+    lock.touch()
+    live = svc.LiveDeps( tmp_path, tmp_path )
+    with open( lock, "a" ) as held:
+        fcntl.flock( held, fcntl.LOCK_EX )
+        lock.chmod( 0o444 )
+        assert live.lock_held( lock ) is True
+    assert live.lock_held( lock ) is False

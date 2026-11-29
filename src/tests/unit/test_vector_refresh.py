@@ -628,3 +628,12 @@ def test_no_script_calls_the_retired_install_verb_and_lupin_vm_sh_runs_cron_gene
     named = subprocess.run( [ "git", "-C", str( root ), "grep", "-lF", "reuse-vector-refresh.sh --install", "--", "src/scripts" ], capture_output=True, text=True ).stdout.split()
     assert "src/scripts/lupin-vm.sh" not in named and named == [], "nothing under src/scripts runs the retired verb"
     assert "cron_generate --only vector-refresh --install" in ( root / "src/scripts/lupin-vm.sh" ).read_text()
+
+
+@pytest.mark.parametrize( "trigger, forced", [ ( "hand", True ), ( "cron", False ), ( "boot", False ), ( None, False ) ] )
+def test_a_run_now_press_forces_the_refresh_and_a_scheduled_run_does_not( world, monkeypatch, trigger, forced ):
+    seen = []
+    monkeypatch.setattr( vr, "run_refresh", lambda *a, **k: seen.append( k[ "force" ] ) or ( 0, { "ran": False, "reason": "not due" } ) )
+    environ = {} if trigger is None else { "LUPIN_JOB_TRIGGER": trigger }
+    run_main( world, [], environ=environ, enabled_fn=lambda: True, writer_factory=lambda a: answering_writer( [] ), client=tvb.FakeClient() )
+    assert seen == [ forced ]

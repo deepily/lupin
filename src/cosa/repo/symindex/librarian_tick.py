@@ -43,6 +43,7 @@ from cosa.repo.symindex.task_store_adapter import TaskStoreAdapter
 from cosa.repo.symindex.wiki_lint import queue
 from cosa.utils.atomic_json import load_json_dict
 from cosa.utils.flag_text import is_flag_on
+from lupin_mcp import job_summary as js
 from lupin_mcp import job_summary_adapters as jsa
 
 CRON_TAG         = "# wiki-librarian-tick"
@@ -677,6 +678,7 @@ def main( argv=None, environ=None, now=None, out=sys.stdout, err=sys.stderr, cro
 
     Ensures:
         - with no mode flag, runs one tick and returns its exit code
+        - a tick started by hand (--force, or LUPIN_JOB_TRIGGER "hand" as Run now sets it) skips the not-due check
         - a tick that is switched off logs one line and returns EXIT_DISABLED before anything is built or read
         - a configured lupin-mobile corpus is run in the same tick; an unset one is logged and skipped
         - the vector status check runs in every tick, whether or not the vector refresh switch is on, because a refresh that is off is when the set goes stale
@@ -736,7 +738,8 @@ def main( argv=None, environ=None, now=None, out=sys.stdout, err=sys.stderr, cro
         mobile           = lambda: run_mobile( corpus, mobile_librarian, log )
     try:
         code, summary = run_tick( root, wiki_dir, None, librarian, export_fn or _live_export(), args.misses_out or os.path.join( folder, MISSES_NAME ),
-                                  os.path.join( folder, STATE_NAME ), now, force=args.force, log=log, vector_check=check, mobile=mobile )
+                                  os.path.join( folder, STATE_NAME ), now, force=args.force or js.trigger_from_env( "cron", environ ) == "hand", log=log,
+                                  vector_check=check, mobile=mobile )
     except Exception as error:                                         # the job's own record says it failed; the exception still ends the run
         jsa.record_librarian( folder, { "ran": False, "reason": f"{type( error ).__name__}: {error}" }, 1, now, environ )
         raise
