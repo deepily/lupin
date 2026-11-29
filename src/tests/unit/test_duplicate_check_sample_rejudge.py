@@ -227,7 +227,7 @@ def test_main_with_go_judges_the_sample_and_prints_the_estimate(tmp_path):
 
 def test_main_builds_the_live_parts_only_when_it_has_to(tmp_path, monkeypatch):
     folder = seeded_folder( tmp_path )
-    monkeypatch.setattr( daily, "live_parts", lambda: { "built": True } )
+    monkeypatch.setattr( daily, "live_parts", lambda root=None: { "built": True } )
     got = []
     run_main( base( folder, "--go", "--claude-cli-path", "c" ), run=lambda root, fold, model, groups, parts, *r: got.append( parts ) or ( [], [], [], 0 ) )
     assert got == [ { "built": True } ]
@@ -252,3 +252,12 @@ def test_main_refuses_when_nothing_can_be_sampled_the_folder_is_missing_or_the_b
     def spent( *a ): raise daily.SpendRefused( "the daily call budget is spent" )
     code, text = run_main( base( folder, "--go", "--claude-cli-path", "c" ), run=spent, parts={} )
     assert code == sr.EXIT_NOT_MADE and "SpendRefused" in text
+
+
+def test_main_with_another_repos_root_keeps_the_ledger_and_lock_under_that_repo( tmp_path, monkeypatch ):
+    monkeypatch.setenv( "DEEPILY_DATA_DIR", str( tmp_path / "data" ) )
+    folder, root = seeded_folder( tmp_path ), tmp_path / "scratch-mobile"
+    root.mkdir()
+    got = []
+    run_main( base( folder, "--go", "--claude-cli-path", "c", "--root", str( root ) ), run=lambda root, fold, model, groups, parts, *r: got.append( parts[ "data_dir" ] ) or ( [], [], [], 0 ) )
+    assert got == [ str( tmp_path / "data" / "scratch-mobile" / "code-health" ) ]

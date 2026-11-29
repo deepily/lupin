@@ -178,6 +178,7 @@ def main( argv=None, out=None, parts=None, now=None, run=None ):
 
     Ensures:
         - without --go, prints the plan and returns 0 with no model call and nothing written
+        - with --go and --root, the ledger, the lock and the day's calls are that checkout's, under its code-health folder
         - with --go, prints the estimate and returns 0
         - prints a refusal line with the reason and returns 3 when the slot is below MIN_SLOT, the size is below 1, the folder or a file cannot be read, nothing can be sampled, the lock is held or the day's budget is spent
     """
@@ -208,7 +209,7 @@ def main( argv=None, out=None, parts=None, now=None, run=None ):
         groups = sc.runs_of( folder, a.ruled_by, ids )
         if not a.go: text = render( a.ruled_by, a.rejudge_with, a.size, seed, a.slot, pop, groups )
         else:
-            first, second, missing, calls = ( run or sc.live_run )( root, folder, a.ruled_by, groups, parts or daily.live_parts(), a.claude_cli_path, a.parallel, when, a.rejudge_with, a.slot )
+            first, second, missing, calls = ( run or sc.live_run )( root, folder, a.ruled_by, groups, parts or daily.live_parts( a.root ), a.claude_cli_path, a.parallel, when, a.rejudge_with, a.slot )
             by, unmatched = matched_pairs( first, second )
             text = render( a.ruled_by, a.rejudge_with, a.size, seed, a.slot, pop, groups, estimate( pop[ 0 ], pop[ 1 ], by ), missing, calls, unmatched )
     except ( OSError, ValueError, RuntimeError, chs.CodeHealthSettingError, daily.SpendRefused ) as e:

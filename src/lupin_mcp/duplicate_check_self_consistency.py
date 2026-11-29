@@ -261,6 +261,7 @@ def main( argv=None, out=None, config=None, parts=None, now=None, run=None ):
 
     Ensures:
         - without --go, prints the plan and returns 0 with no model call and nothing written
+        - with --go and --root, the ledger, the lock and the day's calls are that checkout's, under its code-health folder
         - with --go, prints the comparison and returns 0
         - prints a refusal line with the reason and returns 3 when the model key, the folder, the sample, the lock or the day's budget refuses it
     """
@@ -285,7 +286,7 @@ def main( argv=None, out=None, config=None, parts=None, now=None, run=None ):
         ids    = sample_ids( folder, model, a.size, seed )
         if not ids: raise ValueError( f"the manifest names no definition that {model} judged itself" )
         groups = runs_of( folder, model, ids )
-        result = ( run or live_run )( root, folder, model, groups, parts or daily.live_parts(), a.claude_cli_path, a.parallel, when ) if a.go else None
+        result = ( run or live_run )( root, folder, model, groups, parts or daily.live_parts( a.root ), a.claude_cli_path, a.parallel, when ) if a.go else None
         text   = render( model, a.size, seed, groups, result )
     except ( OSError, ValueError, RuntimeError, chs.CodeHealthSettingError, daily.SpendRefused ) as e:
         print( f"REFUSING: {type( e ).__name__}: {e}. Nothing was made.", file=out )
