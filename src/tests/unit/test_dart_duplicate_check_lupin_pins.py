@@ -12,6 +12,7 @@ import pytest
 
 import cosa.utils.util as cu
 from cosa.repo.duplicate_check import extract, frozen, structural
+from cosa.repo.duplicate_check.proof import label_prep
 from cosa.repo.symindex import dart_extractor as de
 from cosa.repo.symindex import spec as sp
 from lupin_mcp import duplicate_check_daily as daily
@@ -89,3 +90,18 @@ def test_a_window_that_touches_a_dart_file_yields_no_dart_and_needs_no_dart_sdk(
     _git( root, "commit", "-q", "-m", "add" )
     window = { "start": start, "end": _git( root, "rev-parse", "HEAD" ), "commits": [ _git( root, "rev-parse", "HEAD" ) ] }
     assert daily.changed_files( root, window ) == [ "m.py" ]
+
+
+def test_lupins_pool_is_its_package_python_and_its_client_folder_and_nothing_else( tmp_path ):
+    root  = tmp_path / "repo"
+    files = { "src/cosa/a.py": PY_SOURCE, "src/lupin_mcp/b.py": PY_SOURCE.replace( "Box", "Crate" ), "other/c.py": PY_SOURCE,
+              f"{label_prep.CLIENT_DIR}/widget.js": TS_SOURCE, "src/scripts/tool.js": TS_SOURCE, "src/cosa/repo/symindex/x.dart": FIXTURE }
+    for rel, text in files.items():
+        path = root / rel
+        path.parent.mkdir( parents=True, exist_ok=True )
+        path.write_text( text, encoding="utf-8" )
+    _git( root, "init", "-q" )
+    _git( root, "add", "-A" )
+    got = label_prep.tree_definitions( root )
+    assert sorted( { d[ "file" ] for d in got[ "server_defs" ] } ) == [ "src/cosa/a.py", "src/lupin_mcp/b.py" ]
+    assert sorted( { d[ "file" ] for d in got[ "client_defs" ] } ) == [ f"{label_prep.CLIENT_DIR}/widget.js" ]
