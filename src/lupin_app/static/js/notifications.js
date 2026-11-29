@@ -3412,6 +3412,8 @@ class NotificationsUI {
                 "cron_job_switch_changed",
                 // Phase 6: the late Haiku forecast of a card. Queue socket only.
                 "prediction_hint_updated",
+                // Fleet map: one seat's card as its answer arrives. Queue socket only.
+                "fleet_report_update",
                 "auth_success",
                 "auth_error",
                 "connect",
@@ -3752,6 +3754,11 @@ class NotificationsUI {
                 case "prediction_hint_updated":
                     // Phase 6: the background Haiku forecast of a card finished.
                     this.handlePredictionHintUpdated( envelope );
+                    break;
+
+                case "fleet_report_update":
+                    // Only an overlay that has been opened takes it; opening reads the snapshot again.
+                    if ( this._fleetMapInstance ) this._fleetMapInstance.handleEvent( envelope );
                     break;
 
                 case "notification_responded":
@@ -21035,6 +21042,8 @@ class NotificationsUI {
         document.addEventListener( "click", ( ev ) => this._handleBatchApproveLinkClick( ev ) );
         document.addEventListener( "click", ( ev ) => this._handleBatchViewLinkClick( ev ) );
         this._observeApproveLinks( document.body );
+        // The fleet map's globe button on the focus bar.
+        document.addEventListener( "click", ( ev ) => this._handleFleetMapGlobeClick( ev ) );
 
         // Doc-link click interception — EVERY layout mode (row 47759aa3; this
         // line read "horizontal mode only" until the gate below was removed, and
@@ -21195,6 +21204,46 @@ class NotificationsUI {
     _handleBatchViewLinkClick( ev ) {
         const lib = this._approveLinkLib();
         return lib ? lib.handleBatchViewLinkClick( ev, ev.target, this._approveLinkReader(), this._approveLinkShower() ) : false;
+    }
+
+    /**
+     * The shared fleet map overlay, built on first use with this client's own calls.
+     *
+     * Ensures: returns null, with one console error, when the module did not load.
+     */
+    _fleetMap() {
+        if ( this._fleetMapInstance ) return this._fleetMapInstance;
+        const lib = window.LUPIN_FLEET_MAP;
+        if ( !lib ) {
+            console.error( "shared/fleet-map.js did not load: window.LUPIN_FLEET_MAP is missing" );
+            return null;
+        }
+        this._fleetMapInstance = lib.createFleetMap( {
+            doc          : document,
+            request      : ( method, path ) => this._fleetMapRequest( method, path ),
+            approveLinks : () => this._approveLinkLib(),
+            sender       : this._approveLinkSender(),
+            reader       : this._approveLinkReader()
+        } );
+        return this._fleetMapInstance;
+    }
+
+    /**
+     * One fleet map read or refresh.
+     *
+     * Ensures: resolves with the decoded body on a 2xx answer, and rejects otherwise.
+     */
+    async _fleetMapRequest( method, path ) {
+        const response = await this.authedFetch( path, { method } );
+        if ( !response.ok ) throw new Error( `HTTP ${response.status}` );
+        return response.json();
+    }
+
+    /** Opens the fleet map when the click landed on the globe button. */
+    _handleFleetMapGlobeClick( ev ) {
+        if ( !ev.target.closest( "#fleet-map-globe-btn" ) ) return;
+        const map = this._fleetMap();
+        if ( map ) map.open();
     }
 
     /**

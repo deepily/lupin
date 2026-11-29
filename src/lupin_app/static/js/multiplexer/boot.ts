@@ -99,7 +99,8 @@ import { recordingManager } from "./audio/recordingManager";
 import { createQaPaneRenderer } from "./render/QaPaneRenderer";
 import { createSubmitJobsPaneRenderer } from "./render/SubmitJobsPaneRenderer";
 import { createActionRequiredMic } from "./render/actionRequiredMic";
-import { taskReaderFor } from "./render/approveLink";
+import { handleApproveLinkClick, handleViewLinkClick, taskReaderFor } from "./render/approveLink";
+import { mountFleetMap } from "./render/fleetMapLauncher";
 import type { BootCompletePayload, SenderSortComparator } from "./shared/types";
 
 /**
@@ -1079,6 +1080,16 @@ function bootMultiplexer(): void {
   const sectionToolbarMountEl = document.getElementById("section-toolbar-mount");
   if (sectionToolbarMountEl === null) throw new Error("multiplexer: #section-toolbar-mount not found");
   sectionToolbarRenderer.mount(sectionToolbarMountEl);
+
+  // Fleet map: the globe on the focus bar opens the overlay shared with the legacy client.
+  mountFleetMap({
+    doc          : document,
+    api          : apiClient,
+    eventBus,
+    sender       : stores.holdingArea,
+    reader       : taskReaderFor(apiClient),
+    approveLinks : { handleApproveLinkClick, handleViewLinkClick },
+  });
 
   // Lane E WP14 / F8 — prediction-hint vote: the PredictionVoteStore is wired
   // into createStores() AND injected into the NotificationsListRenderer above

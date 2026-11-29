@@ -494,6 +494,8 @@ const QUEUE_SUBSCRIBED_EVENTS: ReadonlyArray<string> = [
   "cron_job_switch_changed",
   // Phase 6: the late Haiku forecast of a card. Queue socket only.
   "prediction_hint_updated",
+  // Fleet map: one seat's card as its answer arrives. Queue socket only.
+  "fleet_report_update",
   "auth_success",
   "auth_error",
   "connect",

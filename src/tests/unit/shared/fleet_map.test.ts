@@ -1,0 +1,402 @@
+// The shared fleet map overlay, driven against a fixture in the server's card shape.
+//
+// shared/*.js is not in the c8 denominator of run-typescript-tests.sh, so measure it directly:
+//   npx c8 --all=false --include=src/lupin_app/static/js/shared/fleet-map.js npx tsx --test src/tests/unit/shared/fleet_map.test.ts
+
+import { test, before, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+
+import {
+  FLEET_MAP_PATH,
+  FLEET_MAP_REFRESH_PATH,
+  applySeatUpdate,
+  createFleetMap,
+  headerState,
+  orderSeats,
+  publishOnWindow,
+} from "../../../lupin_app/static/js/shared/fleet-map.js";
+import * as approveLinks from "../../../lupin_app/static/js/shared/approve-link.js";
+
+const FIXTURE = JSON.parse( readFileSync( new URL( "./fixtures/fleet_map_snapshot.json", import.meta.url ), "utf8" ) );
+const CHEECH   = "11111111-1111-4111-8111-111111111111";
+const TIBERIUS = "22222222-2222-4222-8222-222222222222";
+const POCHOLO  = "33333333-3333-4333-8333-333333333333";
+
+before( () => {
+  if ( typeof globalThis.document === "undefined" ) GlobalRegistrator.register();
+} );
+beforeEach( () => document.body.replaceChildren() );
+
+const snapshot = (): any => structuredClone( FIXTURE );
+const settle   = (): Promise<void> => new Promise( ( resolve ) => setImmediate( resolve ) );
+const $        = ( testid: string ): HTMLElement => document.querySelector<HTMLElement>( `[data-testid="${testid}"]` )!;
+const all      = ( testid: string ): HTMLElement[] => [ ...document.querySelectorAll<HTMLElement>( `[data-testid="${testid}"]` ) ];
+const cardOf   = ( id: string ): HTMLElement => document.querySelector<HTMLElement>( `.fleet-map-card[data-session-id="${id}"]` )!;
+const clip     = ( id: string ): HTMLElement => cardOf( id ).querySelector<HTMLElement>( '[data-testid="fleet-map-clipboard-btn"]' )!;
+const escape   = (): void => { document.dispatchEvent( new KeyboardEvent( "keydown", { key : "Escape" } ) ); };
+
+interface Harness {
+  map      : ReturnType<typeof createFleetMap>;
+  calls    : string[];
+  answers  : Array<unknown>;
+  timers   : Array<{ fn: () => void; ms: number; cancelled: boolean }>;
+  sent     : Array<[ string, string ]>;
+}
+
+// `answers` is consumed one per request: a value resolves, an Error rejects, a promise is awaited.
+function harness( answers: Array<unknown>, lib: any = approveLinks ): Harness {
+  const h = { calls : [] as string[], answers, timers : [] as Harness[ "timers" ], sent : [] as Harness[ "sent" ] } as Harness;
+  h.map = createFleetMap( {
+    doc     : document,
+    request : async ( method, path ) => {
+      h.calls.push( `${method} ${path}` );
+      const next = await h.answers.shift();
+      if ( next instanceof Error ) throw next;
+      return next;
+    },
+    approveLinks : () => lib,
+    sender  : { transitionTask : async ( id, toStatus ) => { h.sent.push( [ id, toStatus ] ); return { ok : true }; } },
+    reader  : async ( id ) => ( { title : `Row ${id.slice( 0, 4 )}`, status : "queued", body : "the body" } ),
+    setTimeout   : ( fn, ms ) => { const t = { fn, ms, cancelled : false }; h.timers.push( t ); return t; },
+    clearTimeout : ( t ) => { ( t as { cancelled: boolean } ).cancelled = true; },
+  } );
+  return h;
+}
+
+async function opened( first: unknown = snapshot(), ...rest: unknown[] ): Promise<Harness> {
+  const h = harness( [ first, ...rest ] );
+  h.map.open();
+  await settle();
+  return h;
+}
+
+// ── Pure functions ─────────────────────────────────────────────────────────
+
+test( "seats are listed each root first with its reports under it", () => {
+  const order = orderSeats( [
+    { session_id : "w", manager_session_id : "m" },
+    { session_id : "m", manager_session_id : null },
+    { session_id : "x", manager_session_id : "gone" },
+    { session_id : "s", manager_session_id : "s" },
+  ] ).map( ( r ) => `${r.seat.session_id}:${r.depth}` );
+  assert.deepEqual( order, [ "m:0", "w:1", "x:0", "s:0" ] );
+} );
+
+test( "seats that report to each other in a ring are still listed once each", () => {
+  const order = orderSeats( [ { session_id : "a", manager_session_id : "b" }, { session_id : "b", manager_session_id : "a" } ] );
+  assert.deepEqual( order.map( ( r ) => `${r.seat.session_id}:${r.depth}` ), [ "a:0", "b:1" ] );
+  assert.deepEqual( orderSeats( undefined ), [] );
+} );
+
+test( "a pushed seat replaces its card, a new one is added, and the old snapshot is untouched", () => {
+  const before_ = { seats : [ { session_id : "a", n : 1 } ], refresh : { asked : 1 } };
+  const replaced = applySeatUpdate( before_, { seat : { session_id : "a", n : 2 }, refresh : { asked : 2 } } );
+  assert.deepEqual( replaced, { seats : [ { session_id : "a", n : 2 } ], refresh : { asked : 2 } } );
+  assert.equal( before_.seats[ 0 ]!.n, 1 );
+  assert.equal( applySeatUpdate( before_, { seat : { session_id : "b" } } ).seats.length, 2 );
+  assert.deepEqual( applySeatUpdate( before_, null ), before_ );
+  assert.deepEqual( applySeatUpdate( {}, { seat : {} } ).seats, [] );
+} );
+
+test( "the header counts answers while a refresh runs and says so when stopped", () => {
+  const running = { refresh : { in_progress : true, asked : 11, answered : 7 }, seats : [ { waiting_on_user : true }, {} ] };
+  assert.deepEqual( headerState( running, false ), { refreshing : true, text : "Refreshing… 7 of 11 seats answered", waiting : 1 } );
+  assert.deepEqual( headerState( running, true ), { refreshing : false, text : "Stopped. 7 of 11 seats answered", waiting : 1 } );
+  assert.equal( headerState( { refresh : { in_progress : false, asked : 2 } }, false ).text, "0 of 2 seats answered" );
+  assert.deepEqual( headerState( null, false ), { refreshing : false, text : "", waiting : 0 } );
+} );
+
+test( "the module publishes its factory on a window object", () => {
+  const win: any = {};
+  publishOnWindow( win );
+  assert.equal( win.LUPIN_FLEET_MAP.createFleetMap, createFleetMap );
+  assert.equal( win.LUPIN_FLEET_MAP.FLEET_MAP_EVENT, "fleet_report_update" );
+} );
+
+// ── Opening and closing ────────────────────────────────────────────────────
+
+test( "open mounts the overlay on the body, reads the snapshot once and draws the cards in tree order", async () => {
+  const h = harness( [ snapshot() ] );
+  h.map.open();
+  assert.equal( $( "fleet-map-overlay" ).parentElement, document.body );
+  assert.match( $( "fleet-map-overlay" ).textContent!, /Loading/ );
+  assert.equal( ( $( "fleet-map-refresh-btn" ) as HTMLButtonElement ).disabled, true );
+  h.map.open();
+  await settle();
+  assert.deepEqual( h.calls, [ `GET ${FLEET_MAP_PATH}` ] );
+  assert.equal( all( "fleet-map-overlay" ).length, 1 );
+  assert.deepEqual( all( "fleet-map-card" ).map( ( c ) => c.dataset[ "sessionId" ] ), [ CHEECH, TIBERIUS, POCHOLO ] );
+  assert.equal( $( "fleet-map-snapshot-age" ).textContent, "Last snapshot: 4 min ago" );
+  assert.equal( $( "fleet-map-waiting-count" ).getAttribute( "data-count" ), "1" );
+  assert.equal( ( $( "fleet-map-refresh-btn" ) as HTMLButtonElement ).disabled, false );
+  assert.equal( $( "fleet-map-stop-btn" ).hidden, true );
+  assert.equal( h.map.isOpen(), true );
+} );
+
+test( "a card shows its refresh state, work state, labelled claim and flags", async () => {
+  await opened();
+  const worker = cardOf( TIBERIUS );
+  assert.equal( worker.getAttribute( "data-waiting-on-user" ), "true" );
+  assert.equal( worker.getAttribute( "data-work-state" ), "waiting_on_user" );
+  assert.equal( worker.style.getPropertyValue( "--fleet-depth" ), "1" );
+  assert.equal( worker.querySelector( '[data-testid="fleet-map-card-refresh"]' )!.textContent, "⟳ asking…" );
+  assert.equal( worker.querySelector( '[data-testid="fleet-map-card-headline"]' )!.textContent, "self-reported Writing tests for 1.6. (22 min old)" );
+  assert.equal( worker.querySelector( '[data-testid="fleet-map-card-flag"]' )!.getAttribute( "data-flag-code" ), "blocked_on_finished_work" );
+  const silent = cardOf( POCHOLO );
+  assert.equal( silent.querySelector( '[data-testid="fleet-map-card-refresh"]' )!.textContent, "✗ no reply" );
+  assert.equal( silent.querySelector( '[data-testid="fleet-map-card-headline"]' )!.textContent, "no report: needs a restart" );
+  assert.match( silent.textContent!, /○ no report/ );
+  assert.equal( silent.getAttribute( "data-work-state" ), "none" );
+} );
+
+test( "an unrecorded wait still says waiting on you, and bare states fall back to plain words", async () => {
+  const data = snapshot();
+  Object.assign( data.seats[ 0 ], { waiting_on_user : true, refresh_state : "answered", report_age : null, icon : null } );
+  Object.assign( data.seats[ 2 ], { no_report_text : null, refresh_text : null, refresh_state : "answered" } );
+  Object.assign( data.seats[ 1 ], { refresh_state : "no_reply" } );
+  await opened( data );
+  assert.match( cardOf( CHEECH ).textContent!, /🙋 waiting on you/ );
+  assert.match( cardOf( CHEECH ).textContent!, /✓ answered/ );
+  assert.match( cardOf( POCHOLO ).textContent!, /✓ answered.*no report/ );
+  assert.match( cardOf( TIBERIUS ).textContent!, /✗ no reply/ );
+} );
+
+test( "an empty fleet says so", async () => {
+  await opened( { seats : [] } );
+  assert.match( $( "fleet-map-overlay" ).textContent!, /No live seats\./ );
+  assert.equal( $( "fleet-map-snapshot-age" ).textContent, "" );
+} );
+
+test( "a failed or malformed read shows an error and leaves refresh off", async () => {
+  for ( const answer of [ new Error( "down" ), { nope : true } ] ) {
+    document.body.replaceChildren();
+    await opened( answer );
+    assert.equal( $( "fleet-map-error" ).hidden, false );
+    assert.equal( $( "fleet-map-error" ).textContent, "The fleet map could not be read." );
+    assert.equal( ( $( "fleet-map-refresh-btn" ) as HTMLButtonElement ).disabled, true );
+  }
+} );
+
+test( "the close button, the backdrop and Escape each close it; the panel does not", async () => {
+  const h = await opened( snapshot(), snapshot(), snapshot() );
+  $( "fleet-map-overlay" ).querySelector<HTMLElement>( ".fleet-map-panel" )!.click();
+  assert.equal( h.map.isOpen(), true );
+  $( "fleet-map-close-btn" ).click();
+  assert.equal( h.map.isOpen(), false );
+  assert.equal( all( "fleet-map-overlay" ).length, 0 );
+  h.map.open();
+  await settle();
+  $( "fleet-map-overlay" ).click();
+  assert.equal( h.map.isOpen(), false );
+  h.map.open();
+  await settle();
+  document.dispatchEvent( new KeyboardEvent( "keydown", { key : "a" } ) );
+  assert.equal( h.map.isOpen(), true );
+  escape();
+  assert.equal( h.map.isOpen(), false );
+  h.map.close();
+} );
+
+test( "an answer that arrives after close is ignored", async () => {
+  let release!: ( v: unknown ) => void;
+  const h = harness( [ new Promise( ( r ) => { release = r; } ) ] );
+  h.map.open();
+  h.map.close();
+  release( snapshot() );
+  await settle();
+  assert.equal( all( "fleet-map-card" ).length, 0 );
+} );
+
+// ── Drawer ─────────────────────────────────────────────────────────────────
+
+test( "the clipboard opens the drawer on a click and not on hover", async () => {
+  await opened();
+  clip( TIBERIUS ).dispatchEvent( new MouseEvent( "mouseover", { bubbles : true } ) );
+  assert.equal( $( "fleet-map-drawer" ).hidden, true );
+  clip( TIBERIUS ).click();
+  const drawer = $( "fleet-map-drawer" );
+  assert.equal( drawer.hidden, false );
+  assert.equal( drawer.getAttribute( "data-session-id" ), TIBERIUS );
+  const text = drawer.textContent!;
+  for ( const words of [ "reports to cheech", "spawned 2 h ago", "liveness: live", "project: lupin", "report 22 min old",
+    "Unit tests for section 1.6 (40 min · about 40 min left, medium confidence)", "Schema drafted (10 min ago)", "Ready file",
+    "needs 1.2", "persona rio: waiting for the route", "shares the schema", "Approve the migration row?",
+    "expired question: Which port?", "⚠ says blocked on 1.2, but 1.2 is done", "changed by cheech since this report" ] ) {
+    assert.ok( text.includes( words ), words );
+  }
+  const hrefs = [ ...drawer.querySelectorAll( "a" ) ].map( ( a ) => a.getAttribute( "href" ) );
+  assert.deepEqual( hrefs, [
+    "/app/tasks/approve?row=dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+    "/app/tasks/view?row=dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+    "/app/tasks/view?row=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    "/app/tasks/view?row=bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    "/app/tasks/view?row=cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+  ] );
+} );
+
+test( "the timeline lane sizes segments by the server's minutes and lists them in words", async () => {
+  const data = snapshot();
+  data.seats[ 1 ].timeline.push( { label : "gap", minutes : 0, text : "under a minute", kind : "done" } );
+  await opened( data );
+  clip( TIBERIUS ).click();
+  const bars = [ ...$( "fleet-map-timeline" ).children ] as HTMLElement[];
+  assert.deepEqual( bars.map( ( b ) => b.dataset[ "kind" ] ), [ "done", "current", "estimate", "done" ] );
+  assert.deepEqual( bars.map( ( b ) => b.style.flexGrow ), [ "35", "22", "40", "1" ] );
+  assert.match( $( "fleet-map-drawer" ).textContent!, /Writing tests: 22 min so far/ );
+} );
+
+test( "a seat with no report and no manager draws only its facts", async () => {
+  const data = snapshot();
+  data.seats = [ { session_id : "z", persona : "zed" } ];
+  await opened( data );
+  clip( "z" ).click();
+  const text = $( "fleet-map-drawer" ).textContent!;
+  assert.match( text, /reports to no one on record.*spawn time unknown.*no report/ );
+  assert.doesNotMatch( text, /liveness|Waiting on you|Timeline/ );
+} );
+
+test( "the drawer closes by its button, and Escape closes the drawer before the overlay", async () => {
+  const h = await opened();
+  clip( TIBERIUS ).click();
+  $( "fleet-map-drawer-close-btn" ).click();
+  assert.equal( $( "fleet-map-drawer" ).hidden, true );
+  assert.equal( $( "fleet-map-drawer" ).hasAttribute( "data-session-id" ), false );
+  clip( CHEECH ).click();
+  escape();
+  assert.equal( $( "fleet-map-drawer" ).hidden, true );
+  assert.equal( h.map.isOpen(), true );
+} );
+
+test( "a row link shows the row's text in the drawer and does not reach a page-wide listener", async () => {
+  await opened();
+  let reachedDocument = 0;
+  const listener = (): void => { reachedDocument += 1; };
+  document.addEventListener( "click", listener );
+  clip( TIBERIUS ).click();
+  reachedDocument = 0;
+  $( "fleet-map-drawer" ).querySelector<HTMLElement>( 'a[href^="/app/tasks/view"]' )!.click();
+  await settle();
+  assert.match( $( "fleet-map-drawer" ).querySelector( ".fleet-map-row-text" )!.textContent!, /the body/ );
+  assert.equal( reachedDocument, 0 );
+  document.removeEventListener( "click", listener );
+} );
+
+test( "the approve link sends the approve move through the page's sender", async () => {
+  const h = await opened();
+  clip( TIBERIUS ).click();
+  $( "fleet-map-drawer" ).querySelector<HTMLElement>( 'a[href^="/app/tasks/approve"]' )!.click();
+  await settle();
+  assert.deepEqual( h.sent, [ [ "dddddddd-dddd-4ddd-8ddd-dddddddddddd", "queued" ] ] );
+} );
+
+test( "without the approve-link module the overlay still works and links are left alone", async () => {
+  const h = harness( [ snapshot() ], null );
+  h.map.open();
+  await settle();
+  clip( TIBERIUS ).click();
+  assert.equal( $( "fleet-map-drawer" ).hidden, false );
+} );
+
+// ── Refresh, stop, cooldown, push ──────────────────────────────────────────
+
+test( "refresh posts, shows the running count, and stop ends it on screen only", async () => {
+  const running = snapshot();
+  running.refresh = { in_progress : true, asked : 1, answered : 0, cooldown_remaining_s : 0 };
+  const h = await opened( snapshot(), running );
+  $( "fleet-map-refresh-btn" ).click();
+  await settle();
+  assert.deepEqual( h.calls, [ `GET ${FLEET_MAP_PATH}`, `POST ${FLEET_MAP_REFRESH_PATH}` ] );
+  assert.equal( $( "fleet-map-refresh-summary" ).textContent, "Refreshing… 0 of 1 seats answered" );
+  assert.equal( ( $( "fleet-map-refresh-btn" ) as HTMLButtonElement ).disabled, true );
+  assert.equal( $( "fleet-map-stop-btn" ).hidden, false );
+  $( "fleet-map-stop-btn" ).click();
+  assert.equal( $( "fleet-map-refresh-summary" ).textContent, "Stopped. 0 of 1 seats answered" );
+  assert.equal( $( "fleet-map-stop-btn" ).hidden, true );
+  assert.equal( cardOf( TIBERIUS ).querySelector( '[data-testid="fleet-map-card-refresh"]' )!.textContent, "" );
+  assert.equal( h.calls.length, 2 );
+} );
+
+test( "a failed refresh says so and keeps the last cards", async () => {
+  await opened( snapshot(), new Error( "down" ) );
+  $( "fleet-map-refresh-btn" ).click();
+  await settle();
+  assert.match( $( "fleet-map-error" ).textContent!, /did not go through/ );
+  assert.equal( all( "fleet-map-card" ).length, 3 );
+} );
+
+test( "the server's cooldown disables refresh until it runs out", async () => {
+  const cooling = snapshot();
+  cooling.refresh = { cooldown_remaining_s : 180, cooldown_text : "Refresh again in 3 min" };
+  const h = await opened( cooling );
+  const button = $( "fleet-map-refresh-btn" ) as HTMLButtonElement;
+  assert.equal( button.disabled, true );
+  assert.equal( button.title, "Refresh again in 3 min" );
+  assert.equal( h.timers[ 0 ]!.ms, 180_000 );
+  h.timers[ 0 ]!.fn();
+  assert.equal( button.disabled, false );
+  assert.equal( button.title, "Ask the seats whose report is old" );
+} );
+
+test( "a new answer or a close cancels the running cooldown timer", async () => {
+  const cooling = (): any => ( { ...snapshot(), refresh : { cooldown_remaining_s : 60 } } );
+  const h = await opened( cooling(), cooling() );
+  assert.equal( ( $( "fleet-map-refresh-btn" ) as HTMLButtonElement ).title, "Ask the seats whose report is old" );
+  h.map.close();
+  assert.equal( h.timers[ 0 ]!.cancelled, true );
+  h.timers[ 0 ]!.fn();
+  const second = harness( [ cooling(), cooling() ] );
+  second.map.open();
+  await settle();
+  const button = $( "fleet-map-refresh-btn" ) as HTMLButtonElement;
+  button.disabled = false;
+  button.click();
+  await settle();
+  assert.equal( second.timers[ 0 ]!.cancelled, true );
+  assert.equal( second.timers.length, 2 );
+} );
+
+test( "a pushed answer repaints that card, the counts and an open drawer", async () => {
+  const h = await opened();
+  clip( POCHOLO ).click();
+  const seat = { ...snapshot().seats[ 2 ], refresh_state : "answered", refresh_text : "answered 3 s ago", waiting_on_user : true, headline : "Back now." };
+  h.map.handleEvent( { seat, refresh : { in_progress : true, asked : 2, answered : 1 } } );
+  assert.match( cardOf( POCHOLO ).textContent!, /✓ answered 3 s ago.*Back now\./ );
+  assert.equal( $( "fleet-map-waiting-count" ).getAttribute( "data-count" ), "2" );
+  assert.equal( $( "fleet-map-refresh-summary" ).textContent, "Refreshing… 1 of 2 seats answered" );
+  assert.match( $( "fleet-map-drawer" ).textContent!, /Back now\./ );
+} );
+
+test( "an answer pushed while the refresh request is in flight is not overwritten by its reply", async () => {
+  let release!: ( v: unknown ) => void;
+  const h = await opened( snapshot(), new Promise( ( r ) => { release = r; } ) );
+  $( "fleet-map-refresh-btn" ).click();
+  h.map.handleEvent( { seat : { ...snapshot().seats[ 2 ], headline : "Early answer." } } );
+  release( snapshot() );
+  await settle();
+  assert.match( cardOf( POCHOLO ).textContent!, /Early answer\./ );
+} );
+
+test( "an update pushed during the first read is applied after it; a closed overlay ignores updates", async () => {
+  let release!: ( v: unknown ) => void;
+  const h = harness( [ new Promise( ( r ) => { release = r; } ) ] );
+  h.map.handleEvent( { seat : { session_id : "ghost", persona : "ghost" } } );
+  h.map.open();
+  h.map.handleEvent( { seat : { session_id : "late", persona : "late" } } );
+  release( snapshot() );
+  await settle();
+  assert.deepEqual( all( "fleet-map-card" ).map( ( c ) => c.dataset[ "sessionId" ] ), [ CHEECH, TIBERIUS, POCHOLO, "late" ] );
+} );
+
+test( "the default timers are the page's own", async () => {
+  const map = createFleetMap( {
+    doc : document, approveLinks : () => null,
+    request : async () => ( { seats : [], refresh : { cooldown_remaining_s : 600 } } ),
+    sender : { transitionTask : async () => ( { ok : true } ) }, reader : async () => null,
+  } );
+  map.open();
+  await settle();
+  assert.equal( ( $( "fleet-map-refresh-btn" ) as HTMLButtonElement ).disabled, true );
+  map.close();
+} );

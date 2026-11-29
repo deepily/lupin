@@ -29,13 +29,13 @@ test("the switch is on the strip's toggles row, in the notification history pane
   assert.ok(toggle!.closest("#notifications-pane") !== null);
 });
 
-test("the toggles row follows the persona badges and holds Focus, All and Keep place in that order", () => {
+test("the toggles row follows the persona badges and holds Focus, All, Keep place and the fleet map globe in that order", () => {
   const doc  = page();
   const row  = doc.getElementById("cc-strip-toggles")!;
   const icons = doc.getElementById("cc-strip-icons")!;
   assert.ok( icons.nextElementSibling === row, "the row sits directly under the badges" );
   assert.ok( icons.querySelector(".cc-strip-toggle") === null, "the badge row holds no toggle" );
-  assert.deepEqual(Array.from(row.children).map(c => c.id), [ "cc-strip-toggle", "cc-hide-inactive-toggle", "cc-keep-place-toggle" ]);
+  assert.deepEqual(Array.from(row.children).map(c => c.id), [ "cc-strip-toggle", "cc-hide-inactive-toggle", "cc-keep-place-toggle", "fleet-map-globe-btn" ]);
   assert.ok( doc.getElementById("sender-cards-container")!.previousElementSibling === doc.getElementById("cc-session-strip"), "the cards container sits directly under the session strip" );
 });
 

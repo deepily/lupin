@@ -1,0 +1,55 @@
+// Type declaration for the shared fleet map overlay.
+//
+// The implementation is plain JS because it must also load as a browser module on the classic-script
+// notifications page, which has no build step. The multiplexer imports the same file.
+
+import type { ApproveSender, TaskReader } from "./approve-link.js";
+
+/** Reads the last known snapshot. */
+export declare const FLEET_MAP_PATH: string;
+/** Asks the seats whose report is old, and answers with the snapshot at once. */
+export declare const FLEET_MAP_REFRESH_PATH: string;
+/** The websocket event carrying one seat's card as its answer arrives. */
+export declare const FLEET_MAP_EVENT: "fleet_report_update";
+
+/** The two click handlers the overlay takes from the approve-link module. */
+export interface FleetMapApproveLinks {
+    handleApproveLinkClick( ev: Event, target: Element, sender: ApproveSender ): boolean;
+    handleViewLinkClick( ev: Event, target: Element, reader: TaskReader, show: ( anchor: Element, text: string, title: string ) => void ): boolean;
+}
+
+/** What one page passes in. `request` resolves with the body and rejects on failure. */
+export interface FleetMapOptions {
+    doc            : Document;
+    request        : ( method: "GET" | "POST", path: string ) => Promise<unknown>;
+    approveLinks   : () => FleetMapApproveLinks | null;
+    sender         : ApproveSender;
+    reader         : TaskReader;
+    setTimeout?    : ( fn: () => void, ms: number ) => unknown;
+    clearTimeout?  : ( handle: unknown ) => void;
+}
+
+/** The overlay controller of one page. */
+export interface FleetMap {
+    open(): void;
+    close(): void;
+    handleEvent( update: unknown ): void;
+    isOpen(): boolean;
+}
+
+/** The seats in tree order: each root followed by everyone who reports to it. */
+export declare function orderSeats( seats: unknown ): Array<{ seat: any; depth: number }>;
+/** The snapshot with one pushed update folded in; the given snapshot is not changed. */
+export declare function applySeatUpdate( snapshot: any, update: any ): any;
+/** The header's refresh line and the count of seats waiting on the operator. */
+export declare function headerState( snapshot: any, stopped: boolean ): { refreshing: boolean; text: string; waiting: number };
+/** Builds the overlay controller. Nothing is drawn until `open`. */
+export declare function createFleetMap( opts: FleetMapOptions ): FleetMap;
+/** Puts the factory on a window object as `LUPIN_FLEET_MAP`. */
+export declare function publishOnWindow( win: object ): void;
+
+declare global {
+    interface Window {
+        LUPIN_FLEET_MAP?: { createFleetMap: typeof createFleetMap; FLEET_MAP_EVENT: string };
+    }
+}

@@ -17,6 +17,7 @@
     <link rel="stylesheet" href="/static/css/task-list.css?v=3e4a2517086b">
     <link rel="stylesheet" href="/static/css/epic-board.css?v=864498666830">
     <link rel="stylesheet" href="/static/css/background-jobs-legacy.css?v=ace323a918be">
+    <link rel="stylesheet" href="/static/css/shared/fleet-map.css?v=71bfb2c55f39">
 </head>
 <body>
     <!-- Master-detail two-pane shell (2026-05-21 — see
@@ -720,6 +721,12 @@
                                 title="Keep place: stop new cards from scrolling the list back to the top while you read">
                             📌 Keep place
                         </button>
+                        <button type="button"
+                                class="fleet-map-globe"
+                                id="fleet-map-globe-btn"
+                                data-testid="fleet-map-globe-btn"
+                                aria-label="Open the fleet map"
+                                title="Fleet map: who is doing what, and what waits on you">🌐</button>
                     </div>
                 </div>
 
@@ -1612,6 +1619,9 @@
     <script type="module" src="/static/js/shared/task-create.js?v=675efde3d576"></script>
     <script type="module" src="/static/js/shared/agent-select.js?v=a3e0634d210d"></script>
     <script type="module" src="/static/js/shared/arg-interview.js?v=a49bb916b20f"></script>
+    <!-- The fleet map overlay, shared with the multiplexer. Publishes window.LUPIN_FLEET_MAP,
+         read by notifications.js when the globe is clicked. -->
+    <script type="module" src="/static/js/shared/fleet-map.js?v=46aa71d9bf6b"></script>
     <!-- 🔴 CACHE TOKENS PICKED BY THE MERGER, BY HAND, 2026-09-04 (john) — per the
          standing ruling in 0da963f4: this value belongs to whoever merges, not to
          either author, because two authors both bumping it is what produced that
@@ -1640,7 +1650,7 @@
          that is commit 2033c006 from this morning, and 1a958c49 before it, the
          SAME defect twice in one day. Nothing enforces this yet; the stale-bundle
          gate on row 75044ab5 is the fix. Until it lands, this line is the fix. -->
-    <script src="/static/js/notifications.js?v=7d8afa323c1b"></script>
+    <script src="/static/js/notifications.js?v=2e354c50eba1"></script>
     <!-- broadcast-panel.js 20260904d → 20260926a: row 319c57a3 (merged 29ae2d0ab) changed
          its bytes — a chip click now inserts exactly `@name`. Bumped by the merger. -->
     <script src="/static/js/broadcast-panel.js?v=02bdb607cf2a"></script>
