@@ -4,7 +4,7 @@ The resident search: stages and vector sets held between lookups.
 A search process that starts for every lookup pays for the BM25 build and the matrix load each time.
 This holds both, keyed by what they were built from, so a lookup costs one cosine pass per matrix.
 It reads no index folder: the caller uploads the entries once per index and searches by key.
-It reads a vectors folder only under the root it was given, and names the manifest hash it served.
+It reads a vectors folder only under a root it was given, and names the manifest hash it served.
 """
 import os
 import pathlib
@@ -42,7 +42,7 @@ class ResidentSearch:
     Held stages and vector sets, and the one search that uses them.
 
     Requires:
-        - allowed_root is the folder every vectors folder must sit under
+        - a vectors folder must sit under allowed_root or one of extra_roots
         - load_vectors takes a folder and returns an object with ids, matrices and manifest_hash
 
     Ensures:
@@ -51,15 +51,17 @@ class ResidentSearch:
         - one call is one search; no state of one search reaches another
     """
 
-    def __init__( self, allowed_root, load_vectors=search.default_loader, max_stages=MAX_STAGES, max_vector_sets=MAX_VECTOR_SETS, list_head=LIST_HEAD ):
+    def __init__( self, allowed_root, load_vectors=search.default_loader, max_stages=MAX_STAGES, max_vector_sets=MAX_VECTOR_SETS, list_head=LIST_HEAD,
+                  extra_roots=() ):
         """
-        Hold the root, the loader, the limits and the list cut, with nothing loaded.
+        Hold the roots, the loader, the limits and the list cut, with nothing loaded.
 
         Requires:
             - list_head is a positive integer, or None to keep every list whole
+            - extra_roots is a sequence of folders, empty for one root
         """
         self._head     = list_head
-        self._root     = os.path.realpath( allowed_root )
+        self._roots    = tuple( os.path.realpath( root ) for root in ( allowed_root, *extra_roots ) )
         self._load     = load_vectors
         self._max_s    = max_stages
         self._max_v    = max_vector_sets
@@ -100,17 +102,17 @@ class ResidentSearch:
 
     def _confined( self, folder ):
         """
-        Resolve a vectors folder and refuse one outside the root.
+        Resolve a vectors folder and refuse one outside every root.
 
         Ensures:
-            - returns the resolved folder as a string when it is the root or sits under it
+            - returns the resolved folder as a string when it is a root or sits under one
 
         Raises:
             - CandidateError PATH_REFUSED otherwise
         """
         resolved = os.path.realpath( folder )
-        if resolved != self._root and not resolved.startswith( self._root + os.sep ):
-            raise CandidateError( PATH_REFUSED, f"{folder} is not under the allowed root" )
+        if not any( resolved == root or resolved.startswith( root + os.sep ) for root in self._roots ):
+            raise CandidateError( PATH_REFUSED, f"{folder} is not under an allowed root" )
         return resolved
 
     def _vectors_for( self, folder ):
@@ -152,7 +154,7 @@ class ResidentSearch:
         Raises:
             - CandidateError BAD_SEARCH_REQUEST for a malformed request
             - CandidateError STAGE_UNKNOWN when no stage is held under stage_key
-            - CandidateError PATH_REFUSED for a vectors folder outside the allowed root
+            - CandidateError PATH_REFUSED for a vectors folder outside every allowed root
             - CandidateError VECTOR_SET_REPLACED when the set on disk is not the one the caller expected
             - everything search.answer_for_stage raises
         """
