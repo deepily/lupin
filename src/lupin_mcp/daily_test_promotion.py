@@ -56,6 +56,7 @@ STEP_NAMES     = { "preflight": "post-preflight", "idle": "idle-read" }      # o
 SECRET_ENV     = ( "JEV_API_TOASTER", )         # deploy handles this key and its name does not read as a credential
 ROW_PRIORITY   = "P5"      # the store lets a worker file only at P5, and a stamp with no session id reads as a worker; a manager raises the row
 RUNNING        = "RUNNING"
+PUSH_DIST_WARNING = "WARN: push-dist FAILED"      # lupin-vm.sh deploy warns with this on stdout and still exits 0
 SHA_LINE       = re.compile( r"^([0-9a-f]{40})(?:\s|$)" )      # the stamp's first field: a full sha, never the wrapper's own "[lupin-vm] + ..." log line
 TRIGGER_NAMES  = { "cron": "cron", "reboot": "boot", "hand": "hand" }
 TIMEOUTS       = { "status": 120, "start": 900, "suspend": 300, "stop": 300, "sha": 300, "idle": 300, "deploy": 3600, "preflight": 900 }
@@ -203,8 +204,15 @@ class Vm:
         return self.call( "idle", "test-server", "idle", good=lambda code, out: code in ( 0, 1 ) )[ 0 ]
 
     def deploy( self, ref ):
-        """Ensures: returns True when `deploy <ref>` exited 0."""
-        return self.call( "deploy", "deploy", ref )[ 0 ] == 0
+        """
+        Deploy one ref.
+
+        Ensures:
+            - returns True when `deploy <ref>` exited 0
+            - keeps the call's output also when it exited 0 after warning that push-dist failed, since the post
+              preflight then fails and only the deploy's own output says why the bundles were not sent
+        """
+        return self.call( "deploy", "deploy", ref, good=lambda code, out: code == 0 and PUSH_DIST_WARNING not in out )[ 0 ] == 0
 
     def smoke( self ):
         """

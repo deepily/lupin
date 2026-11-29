@@ -1766,7 +1766,7 @@ $RCMD_JK"
             log "bundle $PD_B: built ${PD_BUILT:-unknown}, newest source $PD_SRC_TIME$PD_NOTE"
         done
         # Judge the bundles by bytes, not by file times (row 8d67e474): check_bundle_freshness.py rebuilds into a temp
-        # directory and compares. STALE (exit 1) -> npm run build, then judge again. Anything but FRESH after that
+        # directory and compares. STALE (exit 1) -> npm run build, then the drivers still stale. Anything but FRESH after that
         # refuses, because a stale bundle shipped to the VM serves old code over new source (measured 16 Nov 2026).
         PD_ROOT="$( dirname "$PD_LOCAL" )/../../.."
         PD_ROOT="$( cd "$PD_ROOT" && pwd )"
@@ -1779,6 +1779,15 @@ $RCMD_JK"
                 log "bundles are STALE against the source; running npm run build"
                 ( cd "$PD_ROOT" && npm run build ) || die "push-dist: npm run build failed. Nothing was sent."
                 PD_RC=0; "${PD_FRESH[@]}" || PD_RC=$?
+                # `npm run build` does not run every driver the check judges (the harness drivers, for one), so
+                # whatever is still STALE is rebuilt by the drivers the check itself names, then judged once more.
+                if [ "$PD_RC" -eq 1 ]; then
+                    for PD_DRIVER in $( "${PD_FRESH[@]}" --stale-drivers || true ); do
+                        log "still STALE; running $PD_DRIVER"
+                        bash "$PD_ROOT/$PD_DRIVER" || die "push-dist: $PD_DRIVER failed. Nothing was sent."
+                    done
+                    PD_RC=0; "${PD_FRESH[@]}" || PD_RC=$?
+                fi
             fi
         fi
         if [ "$DRY_RUN" -ne 1 ] || [ "$PD_RC" -ne 1 ]; then

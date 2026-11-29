@@ -617,6 +617,8 @@ def main( argv=None ):
 
     Ensures:
         - returns EXIT_FRESH only when at least one bundle was judged and all were `FRESH`
+        - with --stale-drivers, prints in place of the report the build script of each `STALE` bundle, each script once;
+          the exit code is the same as without it
         - returns EXIT_STALE when any judged bundle was `STALE`, even if another could not be judged
         - returns EXIT_REFUSED when a bundle could not be judged and none was stale, and when none were found
         - returns EXIT_CRASHED, with a traceback on stderr, when the checker itself raises
@@ -637,6 +639,7 @@ def main( argv=None ):
         description="Would a rebuild change the delivered bundle bytes? ($LUPIN_ROOT is NOT consulted.)"
     )
     parser.add_argument( "--quiet", action="store_true", help="print only the verdict lines" )
+    parser.add_argument( "--stale-drivers", action="store_true", help="print only the build script of each STALE bundle, one per line" )
     args = parser.parse_args( argv )
 
     try:
@@ -657,7 +660,9 @@ def main( argv=None ):
         lines = format_report( root, results, current_sha( root ) )
         if args.quiet:
             lines = [ line for line in lines if line.strip() ]
-        print( "\n".join( lines ) )
+        if args.stale_drivers:
+            lines = list( dict.fromkeys( f"src/scripts/{entry[ 'script' ]}" for entry in results if entry[ "status" ] == STALE ) )
+        if lines: print( "\n".join( lines ) )
 
         if any( entry[ "status" ] == STALE   for entry in results ): return EXIT_STALE
         if any( entry[ "status" ] == REFUSED for entry in results ): return EXIT_REFUSED

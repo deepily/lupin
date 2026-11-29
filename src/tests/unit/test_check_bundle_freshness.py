@@ -1043,3 +1043,17 @@ def test_remedy_names_the_driver_stem_when_it_differs_from_the_bundle_name( tmp_
 
     assert mod.remedy( tmp_path, "accordion-harness", "parity-harness" ) == "Run: npm run build (or bash src/scripts/build-parity-harness.sh)"
     assert mod.remedy( tmp_path, "accordion-harness" ) == "Run: bash src/scripts/build-accordion-harness.sh (`npm run build` does not build it)"
+
+
+def test_stale_drivers_prints_only_each_stale_bundles_build_script_once( tmp_path, monkeypatch, capsys ):
+    def row( name, status, script=None ):
+        return { **_row( status ), "name": name, "script": f"build-{script or name}.sh" }
+    bundles = { "build-a": row( "a", "FRESH" ), "build-nav": row( "nav", "STALE" ) }
+    harnesses = [ row( "one-harness", "STALE", "parity-harness" ), row( "two-harness", "STALE", "parity-harness" ), row( "old", "DORMANT", "other" ) ]
+    monkeypatch.setattr( mod, "PROJECT_ROOT", tmp_path )
+    monkeypatch.setattr( mod, "discover_bundles", lambda root: list( bundles ) )
+    monkeypatch.setattr( mod, "discover_harness_bundles", lambda root: harnesses )
+    monkeypatch.setattr( mod, "check_bundle", lambda root, script, esbuild: bundles[ script ] )
+    monkeypatch.setattr( mod, "check_harness_bundle", lambda root, bundle, esbuild: bundle )
+    assert mod.main( [ "--stale-drivers" ] ) == mod.EXIT_STALE
+    assert capsys.readouterr().out.splitlines() == [ "src/scripts/build-nav.sh", "src/scripts/build-parity-harness.sh" ]

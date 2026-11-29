@@ -640,6 +640,14 @@ def test_the_file_never_holds_a_credential_value_the_jev_key_or_a_url_password( 
     assert "jev-key-value" in _failures( repo )[ -1 ][ 1 ]
 
 
+def test_a_deploy_that_exits_zero_after_a_refused_push_dist_keeps_its_output( repo ):
+    out = "[lupin-vm] WARN: push-dist FAILED; pages may be missing\n"
+    vm  = vm_of( Runner( deploy=( 0, out, "[lupin-vm] FATAL: push-dist: the bundles are not FRESH" ) ), root=repo )
+    assert vm.deploy( "b" ) is True
+    [ ( name, text ) ] = _failures( repo )
+    assert vm.saved == [ name ] and "-deploy-" in name and "exit code: 0" in text and "not FRESH" in text
+
+
 def test_a_file_that_cannot_be_written_is_named_and_the_rollback_still_runs( repo ):
     ( repo / "io" ).write_text( "a file where the folder would go" )
     runner = Runner( deploy=[ ( 5, "" ), ( 0, "" ) ] )

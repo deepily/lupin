@@ -221,3 +221,31 @@ def test_a_dry_run_of_stale_bundles_says_it_would_build_and_builds_nothing( tmp_
 def test_a_real_push_dist_puts_the_stamp_in_the_archive( tmp_path ):
     script = scratch_checkout( tmp_path, declared_bundles() )
     assert "tar -czf \"$PD_TAR\" -C \"$PD_LOCAL\" $DIST_BUNDLES .dist-stamp" in script.read_text()
+
+
+def harness_checkout( tmp_path, driver_rc=0 ):
+    """A checkout whose one stale bundle is built by a driver that `npm run build` does not run."""
+    script = scratch_checkout( tmp_path, declared_bundles() )
+    ran = tmp_path / "harness.ran"
+    ( tmp_path / "src" / "scripts" / "build-harness.sh" ).write_text( f'#!/bin/bash\n[ {driver_rc} -eq 0 ] && touch "{ran}"\nexit {driver_rc}\n' )
+    ( tmp_path / "src" / "scripts" / "check_bundle_freshness.py" ).write_text(
+        "import os, sys\n"
+        f"stale = not os.path.exists( {str( ran )!r} )\n"
+        "if '--stale-drivers' in sys.argv and stale: print( 'src/scripts/build-harness.sh' )\n"
+        "sys.exit( 1 if stale else 0 )\n" )
+    return script, ran
+
+
+def test_push_dist_runs_the_driver_of_a_bundle_npm_run_build_leaves_stale_then_ships( tmp_path ):
+    script, ran = harness_checkout( tmp_path )
+    done = push_dist( script, "--dry-run" )
+    assert done.returncode == 0 and not ran.exists()      # a dry run builds nothing
+    done = push_dist( script )
+    assert ran.exists(), done.stdout + done.stderr
+    assert "not FRESH" not in done.stderr and "running src/scripts/build-harness.sh" in done.stdout
+
+
+def test_push_dist_refuses_when_a_stale_bundles_own_driver_fails( tmp_path ):
+    script, _ = harness_checkout( tmp_path, driver_rc=1 )
+    done = push_dist( script )
+    assert done.returncode == 1 and "src/scripts/build-harness.sh failed" in done.stderr and "Nothing was sent" in done.stderr
