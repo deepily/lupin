@@ -658,7 +658,8 @@ def test_the_page_names_every_kind_of_error_the_readers_were_given( tmp_path ):
     html           = pp.render_page( pp.page_items( pairs, [ "p00" ], [], readers ), "t" )
     means          = re.search( r'<div id="means"[\s\S]*?</div>', html ).group( 0 )
 
-    for words in ( "did not allow", "skipped something you required", "held back or put off", "something different", "condition or limit you never gave" ):
+    for words in ( "did not allow", "skipped something you required", "held back or put off", "something different",
+                   "condition or limit you never gave, and it changes what Claude does" ):
         assert words in means, words
     locked = drive( tmp_path, [ [ "go", 2 ], VIEW, [ "go", 0 ], VIEW ] )[ "views" ]
     assert [ v[ "means_shown" ] for v in locked ] == [ False, True ]
