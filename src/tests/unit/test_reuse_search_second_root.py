@@ -5,6 +5,7 @@ The router is mounted on a small app and makes its own resident search from the 
 A folder that passes confinement holds no vector set here, so it answers 503 and a refused one 403.
 """
 import json
+import os
 
 import pytest
 from fastapi.testclient import TestClient
@@ -123,3 +124,32 @@ def test_with_an_extra_root_the_jobs_page_and_the_host_snapshot_read_the_first_r
     environ = { "LUPIN_ROOT": str( tmp_path ), rc.ROOT_VARIABLE: str( first ), rc.EXTRA_ROOTS_VARIABLE: str( second ) }
     assert hs.main( [], environ, NOW, runner() ) == 0
     assert ( first / hs.SNAPSHOT_FILE ).exists() and not second.exists()
+
+
+def refused( answer ): return ( answer.status_code, answer.json()[ "error" ] ) == ( 403, ce.PATH_REFUSED )
+
+
+def passed_confinement( answer ): return ( answer.status_code, answer.json()[ "error" ] ) == ( 503, ce.VECTOR_SET_UNAVAILABLE )
+
+
+def test_every_extra_root_is_read_not_only_the_first( served, monkeypatch ):
+    client, tmp_path = served
+    ( tmp_path / "third" / "vectors" ).mkdir( parents=True )
+    monkeypatch.setenv( rc.EXTRA_ROOTS_VARIABLE, os.pathsep.join( str( tmp_path / n ) for n in ( "second", "third" ) ) )
+    upload( client, "k0" )
+    for inside in ( "first", "second", "third" ):
+        assert passed_confinement( ask( client, tmp_path / inside / "vectors" ) ), inside
+    assert refused( ask( client, tmp_path / "outside" / "vectors" ) )
+
+
+def test_an_extra_root_that_is_a_link_allows_what_it_resolves_to_and_nothing_a_link_leads_out_to( served, monkeypatch ):
+    client, tmp_path = served
+    ( tmp_path / "linked" ).symlink_to( tmp_path / "second" )
+    ( tmp_path / "second" / "escape" ).symlink_to( tmp_path / "outside" )
+    monkeypatch.setenv( rc.EXTRA_ROOTS_VARIABLE, str( tmp_path / "linked" ) )
+    upload( client, "k0" )
+    for inside in ( tmp_path / "linked" / "vectors", tmp_path / "second" / "vectors" ):
+        assert passed_confinement( ask( client, inside ) ), inside
+    for outside in ( tmp_path / "linked" / "escape" / "vectors", tmp_path / "second" / "escape" / "vectors", tmp_path / "outside" / "vectors",
+                     tmp_path / "linked" / ".." / "outside" / "vectors" ):
+        assert refused( ask( client, outside ) ), outside
