@@ -16,6 +16,19 @@ Written 2026-09-30 for Rick's PR broadcast `0375db54`. At the time of writing, `
 **Timers from the 09-30 skeleton crew** (these clean themselves up; nothing to fold in): `stop-poke-restore-20260930` (dev and test, 17:00 EDT) and `ratio-gate-reenable-20260930` (test, 12:46 EDT).
 **Not mine and uncommitted in the main tree** (left alone): the phase6b `action_required` PNG baseline (dirty since 09-22) and María's three `src/rnd/v0.2.1/` docs (kill-switch design, console-tee plan, cascade handoff).
 
+## 📚 Decisions log 2026-11-28 (Cheech 🌿 `b2013c72`, answer-signal experiment, judge validation; times Eastern)
+
+- 2026-11-28 — **Judge passed 22 of 24 sanity pairs** → **fix the rubric wording** (card, about 21:00). Line unchanged at 24; result 24 of 24, merged a70261b5a.
+- 2026-11-28 — **Judge validation missed on yes answers** (sensitivity 45/45, specificity 1/107, line 0.90) → **give the judge the question**. It is then tested on a fresh sample (card, about 22:12). Rick did not take the recommended review of the disagreements first. Row `bcaf9569`.
+- 2026-11-28 — **New judge flipped 23 of 24 old pairs** → **measure first, then reword and retry** (card, about 22:34). The miss was chance (16 of 16 on repeats); after one reword both sets 24 of 24 (86c827186, not merged).
+- 2026-11-28 — **Trial on the used sample: 65 of 107 good forecasts pass, line 90%** → **review the disagreements together**. Then reword again, tomorrow (card, about 23:02). No fresh draw or labelling before that.
+- 2026-11-28 — **Open, Rick's to decide**: whether one miss in a single run should stop the work (asked by Rick, answered, not ruled). Before any new labelling: the two AI readers matched his blind answers only 16 and 18 times of 28.
+- 2026-11-28 — **What counts as wrong** → **an added condition counts only if it changes what Claude does** (card, about 19:30). The readers' rule; the judge's rubric said the opposite and is changed before its first run. Recorded on row `d05b85be`.
+- 2026-11-28 — **Yes top-up and labelling** → **add the 40 pairs; Rick labels yes-answer items only** (card, about 18:45). The label page is rebuilt first because the old one was "almost impenetrable" (row `cb716f4f`), and Rick reviews it with Cheech before labelling.
+- 2026-11-28 — **Open-ended improvement lane** → **close** (card, about 18:47). Best format 14.9% on clean cards against a 15% line; `8990f263` done as a reported shortfall.
+- 2026-11-28 — **Daily re-check trigger** → **install** (card, about 18:46). Crontab: 11:07 daily plus after boot; `26e0c535` done.
+- 2026-11-28 — **Judge scope (decision `82735f42`, done)** → **Yes answers only, provided two follow-ups are filed** (Rick, card in the guided walkthrough, about 13:40). The judge is validated, and adopted if it passes, on yes answers only (30 wrong and 82 right pairs). No, neither, multiple choice, open-ended and batch are reported "judge not validated". The 0.90 line and the 30-pair floor are unchanged. Two follow-ups were filed and held for approval. One is the open-ended forecast-improvement lane `8990f263` (target 15% right). The other is the re-validation trigger `26e0c535` (fires when any class reaches 30 pairs). Why: it is the only option that measures something now without changing a frozen rule. Before ruling, Rick asked what an 80% line would do. Answer: no new type becomes testable. A judge that just passes could truly be as low as 61%. About 1.8 times the cards are needed. Recorded on row `d05b85be`.
+
 ## 📚 Decisions log 2026-11-25 (Mr. Radio 🦉 `256a2409`, build manager for preference learning, skeleton crew, no seats; times Eastern)
 
 The evidence is the addendum "where the multiple-choice forecast goes wrong (row 7972fcaf)" in `io/write-ups/online-preference-learning/2026.11.24-full-answer-arm/RESULTS.md` (local, not in git).

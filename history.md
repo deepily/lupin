@@ -8,6 +8,18 @@
 >
 > **Measure it, never quote this line**: `python3 -c "import io;n=len(io.open('history.md',encoding='utf-8').read());print(f'{n/4/1000:.1f}k tokens')"` · thresholds **17k WARNING · 19k CRITICAL · 25k limit**.
 
+## 2026.11.28 - Session b2013c72 (Cheech 🌿, build manager, 28 Nov) | Judge validated and missed, judge given the question
+
+- Rick labelled 35 yes answers; the labelling page was rebuilt first (b90796f0f, row cb716f4f).
+- Judge wording fixed and merged (a70261b5a), 24 of 24 sanity pairs.
+- Validation missed on yes answers: every wrong forecast caught, 1 of 107 right ones passed (rows d05b85be, 5045ac94).
+- Rick's blind answers matched the two AI readers 16 and 18 times of 28.
+- Report and podcast: io/tmp/2026.11.28-judge-results-35-labels-status-cheech.md (job pg-2debf82d).
+- Rick ruled the judge gets the question (row bcaf9569). Built at 86c827186, both sanity sets 24 of 24 after one reword.
+- Reviewed and merged at 525a32f76. Trial on the seen sample: 65 of 107 right forecasts pass, 41 of 45 wrong caught.
+- Next, 29 Nov: Rick and Cheech review the disagreements, then one reword. No new labelling before that.
+- Bug filed: the validation report crashes on one reader's file shape (row 8a901fc7).
+
 ## 2026.11.28 - Session 494f6443 (Mr. Radio 🦉, build manager, 27 Nov evening to 28 Nov night) | Learner lanes, test safety guards, end-to-end plan, answer-sheet design, kernel settings on the test VM
 
 All merged on the working branch, not pushed.
