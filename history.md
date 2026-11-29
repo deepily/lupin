@@ -8,6 +8,21 @@
 >
 > **Measure it, never quote this line**: `python3 -c "import io;n=len(io.open('history.md',encoding='utf-8').read());print(f'{n/4/1000:.1f}k tokens')"` · thresholds **17k WARNING · 19k CRITICAL · 25k limit**.
 
+## 2026.11.28 - Session 494f6443 (Mr. Radio 🦉, build manager, 27 Nov evening to 28 Nov night) | Learner lanes, test safety guards, end-to-end plan, answer-sheet design, kernel settings on the test VM
+
+All merged on the working branch, not pushed.
+- Learner: multiple choice scored over scorable cards (f17e19caf). The write-in forecast was negative (1b3cd8da9). The new retrieval methods, exact and TF-IDF, gave no gain (row 59862dcb).
+- Safety: database and live-server guards on unit tests. Four trust defects fixed; coverage floor 100 (e86af35c8); a failed promotion step keeps its output (006a5bd08 to 07a75d4ac). The promotion succeeded at 21:13 on 28 Nov.
+- Plan for connecting learning, trust and principles end to end (a19017372, row 089c3bfd done), with a 19 minute explainer podcast.
+- Answer sheet for unattended experiment runs: design and pause probe only, nothing built (3a7e0ec13, rows cb2e0c52 and 9f50a85d). A seat waited 2h18m with a named mechanism; overnight is untested. María's four questions are unanswered.
+- Kernel settings from unified-headless-wrapper row 146 written in (cb561c9fa). Copied by hand to the test VM at 22:50. Its deploy stamp still reads 07a75d4ac.
+- Next: full 15-row pyramid on 29 Nov morning (row 22d82a7f). Post-game owed: io/tmp/principle-learner-briefs/2026.11.28-post-game-receipts.md.
+
+### Checkpoint | 2026.11.28 22:55 | Rick's 📷 (broadcast f50a0bca)
+
+**Files**: history.md (the session's other files were already committed)
+**Commit**: the commit carrying this entry
+
 ## 2026.11.27 - Session b2013c72 (Cheech 🌿, build manager, crew of 9, overnight) | Gold labels frozen, judge validation lanes 1 to 7 landed, truth labels on 355 pairs, batch amendment
 
 All merged on the working branch and pushed at 23:00 on Rick's word.
