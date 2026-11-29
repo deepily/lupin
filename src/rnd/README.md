@@ -189,6 +189,8 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 
 **Code reuse review**: [**The explainer podcast script type (2026-11-28)**](v0.2.4/2026.11.28-podcast-explainer-type-reuse-review.md) — row `19355238`. The outcome lines for the outline model, its two prompt builders and the shared analysis method.
 
+**Design (draft, not reviewed)**: [**A frozen answer sheet for unattended experiment runs (2026-11-28)**](v0.2.4/2026.11.28-frozen-answer-sheet-design.md) — broadcast `2af5ba7d`. How the cascaded review experiments could repeat overnight without Rick, with the open questions.
+
 **Code reuse review**: [**The trust-subsystem defects (2026-11-28)**](v0.2.4/2026.11.28-trust-subsystem-defects-reuse-review.md) — row `3f92d0e8`. The outcome line for the ratification skip rule.
 
 **Code reuse review**: [**The test-made rows clean-up script (2026-11-28)**](v0.2.4/2026.11.28-test-made-rows-cleanup-reuse-review.md) — row `6c0cb734`. The outcome lines for the eleven new definitions.
