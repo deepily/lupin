@@ -275,6 +275,11 @@ services:
       # ./io to projects-data/<repo>/code-health (Q2, step 11): read-write, because :7999 and :8000 run the
       # check's Run-now button and the job-summary writer. Same host path inside, so fleet_data_root resolves to it.
       - /mnt/DATA01/include/www.deepily.ai/projects-data/lupin/code-health:/mnt/DATA01/include/www.deepily.ai/projects-data/lupin/code-health
+      # The mobile app's code-health and reuse-review data, read-only at the host's own paths (R16 of the
+      # second-repo plan): the servers read them, and every write is a host job's. Create both host folders
+      # as the host user before a recreate, or Docker makes them owned by root and no host run can write.
+      - /mnt/DATA01/include/www.deepily.ai/projects-data/lupin-mobile/code-health:/mnt/DATA01/include/www.deepily.ai/projects-data/lupin-mobile/code-health:ro
+      - /mnt/DATA01/include/www.deepily.ai/projects-data/lupin-mobile/reuse-review:/mnt/DATA01/include/www.deepily.ai/projects-data/lupin-mobile/reuse-review:ro
       - ./pytest.ini:/var/lupin/pytest.ini:ro
       # Repo-root deploy artifacts the unit suite ASSERTS ABOUT (bug b5b6d252).
       # Without these, 19 unit tests fail in-container with FileNotFoundError
@@ -582,6 +587,11 @@ services:
       # ./io to projects-data/<repo>/code-health (Q2, step 11): read-write, because :7999 and :8000 run the
       # check's Run-now button and the job-summary writer. Same host path inside, so fleet_data_root resolves to it.
       - /mnt/DATA01/include/www.deepily.ai/projects-data/lupin/code-health:/mnt/DATA01/include/www.deepily.ai/projects-data/lupin/code-health
+      # The mobile app's code-health and reuse-review data, read-only at the host's own paths (R16 of the
+      # second-repo plan): the servers read them, and every write is a host job's. Create both host folders
+      # as the host user before a recreate, or Docker makes them owned by root and no host run can write.
+      - /mnt/DATA01/include/www.deepily.ai/projects-data/lupin-mobile/code-health:/mnt/DATA01/include/www.deepily.ai/projects-data/lupin-mobile/code-health:ro
+      - /mnt/DATA01/include/www.deepily.ai/projects-data/lupin-mobile/reuse-review:/mnt/DATA01/include/www.deepily.ai/projects-data/lupin-mobile/reuse-review:ro
       - ./pytest.ini:/var/lupin/pytest.ini:ro
       # Repo-root deploy artifacts the unit suite ASSERTS ABOUT (bug b5b6d252).
       # Without these, 19 unit tests fail in-container with FileNotFoundError

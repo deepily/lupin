@@ -257,6 +257,15 @@ KNOWN_DIVERGENT_MOUNTS = {
         "cloud-gpu" : "2026-11-13 — the duplicate check runs on the dev host and :7999/:8000; the VM "
                       "has no Run-now caller and no job-summary writer (row 6fd6fc0c, found by row d2a18b64).",
     },
+    # ── the mobile app's code-health data (row 2d8cf252) ─────────────────────
+    # Both are written by host jobs on the dev host and only read by :7999 and :8000. The VM runs no
+    # job for the mobile app, so it mounts neither.
+    "/mnt/DATA01/include/www.deepily.ai/projects-data/lupin-mobile/code-health": {
+        "cloud-gpu" : "2026-11-29 — the mobile app's check runs on the dev host; the VM has no job for it (row 2d8cf252).",
+    },
+    "/mnt/DATA01/include/www.deepily.ai/projects-data/lupin-mobile/reuse-review": {
+        "cloud-gpu" : "2026-11-29 — the mobile app's vectors and librarian files live on the dev host (row 2d8cf252).",
+    },
 }
 
 # ── KNOWN_DIVERGENT_ENV ───────────────────────────────────────────────────
