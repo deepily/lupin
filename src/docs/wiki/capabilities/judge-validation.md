@@ -15,7 +15,7 @@ pins: [
 The answer judge says whether a forecast keeps every restriction of the real answer and adds nothing that changes what is done. `cosa.research.judge_validation` checks it against human labels before it scores anything.
 
 ## The judge (`answer_judge`)
-- `make_judge` returns `judge( predicted_text, actual_text )`. The model splits both texts into atoms; `parse_verdict` computes the two booleans from them. A `harmless` predicted atom, such as a remark or a reason, is not an invention; an added condition, limit, permission or different action is.
+- `make_judge` returns `judge( predicted_text, actual_text )`. The model splits both texts into atoms; `parse_verdict` computes the two booleans from them. A `harmless` predicted atom, such as a remark or a reason, is not an invention. An added condition, limit, permission or action is one only if it changes what Claude does. A wording difference counts against coverage on the same test.
 - It calls bounded Claude Code. The model id is the INI key `principle learner answer judge model`.
 - `judge_identity` hashes the model, the rubric `src/conf/prompts/answer-judge-rubric.txt` and the reader. Any difference raises `JudgeHashMismatch`.
 
