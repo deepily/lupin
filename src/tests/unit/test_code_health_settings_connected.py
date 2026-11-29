@@ -153,6 +153,37 @@ def test_a_lookup_builds_the_configured_test_dirs( tmp_path, settings, monkeypat
     assert seen[ 0 ].py_roots == ( root.resolve() / "checks", )
 
 
+def spec_spy( built ):
+    """Ensures: returns a spec_for stand-in that builds the real spec and keeps it."""
+    real = sp.spec_for
+    def spec_for( root, *keys ):
+        """Ensures: returns the real answer for the same arguments, and records it."""
+        built.append( real( root, *keys ) )
+        return built[ -1 ]
+    return spec_for
+
+
+def test_the_merge_gate_builds_its_module_names_from_the_repos_keys( tmp_path, settings, monkeypatch ):
+    root, built = make_repo( tmp_path ), []
+    git( root, "init", "-q", "-b", "main" )
+    commit( root, { ".gitignore": ".claude/\n" }, "base", 48 )
+    base = subprocess.run( [ "git", "-C", str( root ), "rev-parse", "HEAD" ], capture_output=True, text=True, check=True ).stdout.strip()
+    commit( root, { "pkg/added.py": "def added_here():\n    return 1\n" }, "new", 2 )
+    web_free( settings )
+    monkeypatch.setattr( reuse_merge_gate, "sp", types.SimpleNamespace( **{ **vars( sp ), "spec_for": spec_spy( built ) } ) )
+    assert len( reuse_merge_gate.added_definition_ids( root, base ) ) == 1
+    assert [ "web" in spec.skip_parts for spec in built ] == [ True ]
+
+
+def test_a_lookup_builds_its_spec_from_the_repos_keys( tmp_path, settings, monkeypatch ):
+    root, built = make_lupin_repo( tmp_path ), []
+    settings( "lupin", { chs.EXCLUDE_KIND: "mathy" } )
+    monkeypatch.setattr( reuse_tools, "spec_for", spec_spy( built ) )
+    monkeypatch.setattr( reuse_tools.sx_build, "ensure", lambda *a, **k: ( _ for _ in () ).throw( RuntimeError( "stop here" ) ) )
+    reuse_tools.prepare( reuse_tools.ReuseContext( root, tmp_path / "data" ) )
+    assert [ spec.skip_parts for spec in built ] == [ frozenset( { "mathy" } ) ]
+
+
 def test_the_wiki_folder_follows_the_repos_key( tmp_path, settings, monkeypatch ):
     root = make_repo( tmp_path )
     assert paths.wiki_root( root ) == root / "src" / "docs" / "wiki"

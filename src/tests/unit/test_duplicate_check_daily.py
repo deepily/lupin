@@ -698,6 +698,7 @@ def test_a_pinned_branch_idle_three_days_with_a_newer_branch_beside_it_is_refuse
     assert len( results( tmp_path ) ) == 1 and json.loads( results( tmp_path )[ 0 ].read_text() )[ "refusal" ] == dd.STALE_BRANCH
     assert not ( tmp_path / "io" / "duplicate-check-daily" / dd.LAST_SUCCESS ).exists(), "a refusal never moves last-success"
     assert len( worktrees( repo ) ) == 1, "nothing was judged, so no worktree was made"
+    assert "external repo repo duplicate check ceiling" in doc[ "reinstall" ], "the text names the key of the repo the run was on"
 
 
 def test_the_guard_runs_before_the_prerequisites_so_a_dead_endpoint_does_not_hide_a_stale_branch( repo, tmp_path ):
