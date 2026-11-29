@@ -55,6 +55,7 @@ def source_of( repo ):
         - own_mark is left at its default for a row with no correlation_key
     Raises:
         - HTTPException 404 for a name that is not registered or has no duplicate-check job row
+        - CodeHealthSettingError when the repo's job rows give no one checkout, as reuse_ledger_sync.repo_root does
     """
     if repo is None: return runs_folder(), {}
     config = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
@@ -65,7 +66,7 @@ def source_of( repo ):
     row    = rows[ 0 ]
     values = { "job": row[ "job" ], "cron_tag": row[ "cron_tag" ] }
     if "correlation_key" in row: values[ "own_mark" ] = f"prefix:{row[ 'correlation_key' ]}"
-    return status.folder_of( reuse_ledger_sync.repo_root( config, repo ) ), values
+    return status.folder_of( reuse_ledger_sync.repo_root( repo ) ), values
 
 
 def snapshot_now( repo=None ):

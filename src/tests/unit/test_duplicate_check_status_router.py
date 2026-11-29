@@ -89,11 +89,13 @@ def repos( tmp_path, monkeypatch ):
 
     Ensures:
         - each name but `unregistered` is registered, and the scratch repo has one finished run
+        - the real reuse_ledger_sync.repo_root reads each row's checkout, which is not on disk, as in a server container
     """
     monkeypatch.setenv( "DEEPILY_DATA_DIR", str( tmp_path / "data" ) )
-    monkeypatch.setattr( dcs.job_registry, "load_registry", lambda root: { "jobs": ROWS + [ { **ROWS[ 1 ], "job": "x", "repo": "unregistered" } ] } )
+    rows = [ { **r, "repo_root": str( tmp_path / "checkouts" / r[ "repo" ] ) } if "repo" in r else r
+             for r in ROWS + [ { **ROWS[ 1 ], "job": "x", "repo": "unregistered" } ] ]
+    monkeypatch.setattr( dcs.job_registry, "load_registry", lambda root: { "jobs": rows } )
     monkeypatch.setattr( dcs.paths, "registered_repo_names", lambda config: [ "lupin", SCRATCH, "rowless-app" ] )
-    monkeypatch.setattr( dcs.reuse_ledger_sync, "repo_root", lambda config, name: str( tmp_path / name ) )
     monkeypatch.setattr( dcs, "installed_crontab", lambda: ( f"30 11 * * * run # duplicate-check-daily-{SCRATCH}\n", None ) )
     monkeypatch.setattr( dcs.job_summary, "clock", lambda: NOW )
     hist.append_line( tmp_path / "data" / SCRATCH / "code-health" / "duplicate-check-daily",
