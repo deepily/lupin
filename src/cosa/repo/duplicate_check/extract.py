@@ -128,6 +128,7 @@ def extract_python( root, path, origin ):
     Ensures:
         - classes are left out; the name, signature, line and public flag are those symindex.py_index.extract_python returns, so there is one
           signature builder in the tree
+        - the spec reads the repo's `index *` keys; a configured source dir that does not exist counts as empty, since root may be an older commit
         - each record adds end_line, text (the source of the definition, without its own indentation), calls, nodes (ast nodes, counted as dups counts) and declared
 
     Raises:
@@ -136,7 +137,7 @@ def extract_python( root, path, origin ):
         - UnicodeDecodeError if the file is not readable text
     """
     _check_origin( origin )
-    spec    = sp.spec_for( root )
+    spec    = sp.spec_for( root, *sp.repo_keys( root ), missing_ok=True )
     source  = pathlib.Path( path ).read_text( encoding="utf-8" )
     lines   = source.split( "\n" )
     records = []

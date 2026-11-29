@@ -75,7 +75,7 @@ READER_OF = {
     chs.SAME_LANGUAGE_KIND   : ( "chs.duplicate_check_same_language_only(", ),
 }
 # Settings whose production reader lands with another step of the plan. A kind leaves this set when its reader merges.
-PENDING = { chs.CHECK_LANGUAGES_KIND }
+PENDING = set()
 
 
 def kinds_with_a_reader( sources ):

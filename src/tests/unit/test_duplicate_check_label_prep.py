@@ -768,13 +768,15 @@ def test_run_takes_the_provenance_from_the_tree_when_none_is_given_and_refuses_b
     assert e.value.code == lb_errors.PROVENANCE_MISSING and not ( tmp_path / "out" ).exists()
 
 
-@pytest.mark.parametrize( "lupin, expected", [ ( True, [ "widget" ] ), ( False, [] ) ] )
-def test_lupins_client_folder_is_read_only_in_a_lupin_checkout( tmp_path, lupin, expected ):
+@pytest.mark.parametrize( "lupin, expected", [ ( True, [ "widget" ] ), ( False, [ "widget", "helper" ] ) ] )
+def test_lupins_client_folder_is_the_only_script_read_in_a_lupin_checkout( tmp_path, lupin, expected ):
     root = tmp_path / "repo"
     ( root / lp.CLIENT_DIR ).mkdir( parents=True )
     if lupin:
         for part in ( "src/cosa", "src/lupin_mcp" ): ( root / part ).mkdir( parents=True )
     ( root / lp.CLIENT_DIR / "widget.js" ).write_text( js_function( "widget", [ "alpha" ] ), encoding="utf-8" )
+    ( root / "tools" ).mkdir()
+    ( root / "tools" / "helper.js" ).write_text( js_function( "helper", [ "beta" ] ), encoding="utf-8" )
     subprocess.run( [ "git", "init", "-q" ], cwd=root, check=True )
     subprocess.run( [ "git", "add", "-A" ], cwd=root, check=True )
     assert [ d[ "name" ] for d in lp.tree_definitions( root )[ "client_defs" ] ] == expected

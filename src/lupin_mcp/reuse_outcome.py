@@ -69,12 +69,13 @@ def unparsed_outcome_lines( text ):
     return unparsed_ruling_lines( text, OUTCOME_LEAD_RE, ( TEMPLATE_RE, OUTCOME_RE ) )
 
 
-def is_indexed( path, root ):
+def is_indexed( path, root, config=None, name=None ):
     """
     Say whether the symbol index holds a file, by the indexer's own rule.
 
     Requires:
         - root is a repository root; path is a file path, relative to root or absolute
+        - config and name are both None, which reads the process's own manager for root, or both given
     Ensures:
         - returns True when the path lies under a Python root with a .py suffix, a script root with a script suffix, or a Dart root with a .dart suffix
         - and the indexer's skip rule (a skipped directory name or a skipped suffix) does not drop it
@@ -82,7 +83,8 @@ def is_indexed( path, root ):
         - a path outside the tree is not indexed; the path need not exist
         - reads only the paths, not the tests scope, which the index builds separately
     """
-    spec  = spec_for( root, *repo_keys( root ) )
+    if config is None: config, name = repo_keys( root )
+    spec  = spec_for( root, config, name )
     where = ( spec.root / path ).resolve()
     if not where.is_relative_to( spec.root.resolve() ): return False
     if skipped( where.relative_to( spec.root.resolve() ).as_posix(), spec.skip_parts ): return False

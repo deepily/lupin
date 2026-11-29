@@ -564,22 +564,38 @@ def run( root, out_dir, cfg, wiring, seed=SEED, count=PLANTED_COUNT, reviewers=R
              "monolith": { src: sum( 1 for p in mono[ "pairs" ] if p[ "source" ] == src ) for src in monolith_pairs.SOURCES } }
 
 
-def tree_definitions( root ):
+def tree_definitions( root, config=None ):
     """
     Extract the server and client definitions of a tree.
 
     Requires:
         - root is a repository root or a worktree of one, with git
+        - config has a ConfigurationManager `get` method, or is None to build the process's own
 
     Ensures:
-        - server_defs are those of every Python file of the spec; client_defs those of the tracked client script files except the monolith
-        - CLIENT_DIR is Lupin's own folder, so a tree that is not a Lupin checkout has no client_defs from it
+        - only files of the repo's `duplicate check languages` are read, under its spec's source dirs and exclude
+        - server_defs are those of the Python files of the spec
+        - in a Lupin checkout client_defs are those of the tracked script files of CLIENT_DIR except the monolith
+        - in any other tree client_defs are those of the spec's script and Dart files
         - returns { server_defs, client_defs }, each extract_tree's definitions with origin "server"
+
+    Raises:
+        - DuplicateCheckError EXTRACT_INCOMPLETE naming a Dart file that did not parse or whose account does not close
     """
-    py_files = [ f for f in sp.all_files( sp.spec_for( root ) ) if str( f ).endswith( ".py" ) ]
-    tracked  = subprocess.run( [ "git", "ls-files", "--", CLIENT_DIR ], cwd=root, capture_output=True, text=True, check=True ).stdout.split() if sp.is_lupin_tree( root ) else []
-    js_files = [ pathlib.Path( root ) / f for f in tracked if f.endswith( extract.SCRIPT_SUFFIXES ) and not f.endswith( ( ".d.ts", ".min.js" ) ) and f != MONOLITH_FILE ]
-    return { "server_defs": extract.extract_tree( root, py_files, "server" )[ "definitions" ], "client_defs": extract.extract_tree( root, js_files, "server" )[ "definitions" ] }
+    config, name = sp.repo_keys( root, config )
+    judged       = chs.duplicate_check_languages( config, name )
+    suffixes     = tuple( suffix for suffix, lang in sp.SUFFIX_LANG.items() if lang in judged )
+    held         = [ f for f in sp.all_files( sp.spec_for( root, config, name ) ) if str( f ).endswith( suffixes ) ]
+    py_files     = [ f for f in held if str( f ).endswith( ".py" ) ]
+    if sp.is_lupin_tree( root ):
+        tracked = subprocess.run( [ "git", "ls-files", "--", CLIENT_DIR ], cwd=root, capture_output=True, text=True, check=True ).stdout.split()
+        clients = [ pathlib.Path( root ) / f for f in tracked if f.endswith( suffixes ) and f.endswith( extract.SCRIPT_SUFFIXES ) and not f.endswith( ( ".d.ts", ".min.js" ) ) and f != MONOLITH_FILE ]
+    else:
+        clients = [ f for f in held if not str( f ).endswith( ".py" ) ]
+    server = extract.extract_tree( root, py_files, "server" )
+    client = extract.extract_tree( root, clients, "server", sx_paths.data_dir( root ) )
+    extract.completeness( { **client, "skipped_script": [], "script_accounts": [] } )          # Dart only: script keeps its lenient reading
+    return { "server_defs": server[ "definitions" ], "client_defs": client[ "definitions" ] }
 
 
 def live_wiring( root, cache_dir, complete=model_transport.complete, client=None ):
@@ -590,7 +606,7 @@ def live_wiring( root, cache_dir, complete=model_transport.complete, client=None
         - root is the repository root; cache_dir is the vectors folder; complete is the async model call; client embeds bodies, or None for the FastAPI endpoints
 
     Ensures:
-        - returns the dict run takes: server-origin definitions of every Python file of the spec and of the tracked client script files except the monolith,
+        - returns the dict run takes: the server_defs and client_defs of tree_definitions( root ),
           three asks (the `duplicate check proof rewrite model` INI key for rewrites, read when called; the `symindex need writer model` key for sentences;
           the `duplicate check proof alike model` key for work-alikes, each read when called) and the shape readers
         - the dart reader works out the data folder of root only when it is called

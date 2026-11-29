@@ -13,10 +13,11 @@ import cosa.utils.util as cu
 
 SPEC_MODULE = "cosa.repo.symindex.spec"
 NAMES       = ( "spec_for", "tests_spec" )
-# Detection on purpose: the proof and labelling tools run over scratch copies, and extract.py waits for the Dart work.
-ALLOWED     = { "src/cosa/repo/duplicate_check/extract.py": 1, "src/cosa/repo/duplicate_check/proof/label_prep.py": 2,
+# Detection on purpose: the proof and labelling tools run over scratch copies.
+ALLOWED     = { "src/cosa/repo/duplicate_check/proof/label_prep.py": 1,
                 "src/cosa/repo/duplicate_check/proof/plant.py": 1, "src/cosa/repo/duplicate_check/proof/proof_cli.py": 1 }
-PASSING     = { "src/cosa/repo/symindex/__main__.py": 1, "src/cosa/repo/symindex/build.py": 2, "src/lupin_mcp/reuse_merge_gate.py": 1,
+PASSING     = { "src/cosa/repo/duplicate_check/extract.py": 1, "src/cosa/repo/duplicate_check/proof/label_prep.py": 1,
+                "src/cosa/repo/symindex/__main__.py": 1, "src/cosa/repo/symindex/build.py": 2, "src/lupin_mcp/reuse_merge_gate.py": 1,
                 "src/lupin_mcp/reuse_needset/smoke.py": 1, "src/lupin_mcp/reuse_outcome.py": 1, "src/lupin_mcp/reuse_search.py": 1,
                 "src/lupin_mcp/reuse_tools.py": 2 }
 

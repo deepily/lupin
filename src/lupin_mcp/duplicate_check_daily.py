@@ -29,6 +29,7 @@ from cosa.repo.duplicate_check import config as cfg_mod
 from cosa.repo.duplicate_check import errors as err
 from cosa.repo.duplicate_check.proof import label_prep, proof_cli
 from cosa.repo.symindex import librarian_tick as lt
+from cosa.repo.symindex import paths as sx_paths
 from cosa.repo.symindex import spec as symindex_spec
 from cosa.repo.symindex.candidates import vector_build
 from lupin_cli.claude_code.hooks.lib.heartbeat_hold import fleet_data_root
@@ -41,6 +42,7 @@ from lupin_mcp import duplicate_check_status as status_mod
 from lupin_mcp import job_summary as job_summary_mod
 from lupin_mcp import reuse_behaviour as behaviour
 from lupin_mcp import reuse_exit_gate as eg
+from lupin_mcp import reuse_outcome
 from lupin_mcp import reuse_shadow as rs
 from lupin_mcp import reuse_tie as tie_mod
 from lupin_mcp import reuse_tools as rt
@@ -271,14 +273,23 @@ def without_test_code( defs ):
     return kept, len( defs ) - len( kept )
 
 
-def changed_files( root, window ):
+def changed_files( root, window, config=None ):
     """
-    List the Python and script files the window added, changed or renamed.
+    List the files of the repo's judged languages that the window added, changed or renamed.
+
+    Requires:
+        - config has a ConfigurationManager `get` method, or is None to build the process's own
 
     Ensures:
-        - returns the sorted new paths
+        - returns the sorted new paths; blank `duplicate check languages` keeps Python and script
+        - with `index source dirs` or `index exclude` set, keeps only the files the symbol index holds; blank keys keep all
     """
-    return sorted( new for old, new in changes( root, window ) if new.endswith( extract.PY_SUFFIXES + extract.SCRIPT_SUFFIXES ) )
+    config, name = symindex_spec.repo_keys( root, config )
+    judged       = chs.duplicate_check_languages( config, name )
+    suffixes     = tuple( suffix for suffix, lang in symindex_spec.SUFFIX_LANG.items() if lang in judged )
+    files        = sorted( new for old, new in changes( root, window ) if new.endswith( suffixes ) )
+    if not ( chs.relative_paths( config, name, chs.SOURCE_DIRS_KIND ) or chs.index_exclude( config, name ) ): return files
+    return [ f for f in files if reuse_outcome.is_indexed( f, root, config, name ) ]
 
 
 def old_paths( root, window ):
@@ -308,11 +319,11 @@ def definitions_held_at_start( root, window, files, start_sha, path, key ):
     was  = old_paths( root, window )
     back = { was.get( f, f ): f for f in files }
     old  = source_at.ensure_worktree( root, start_sha, path )
-    try: return { key( back[ d[ "file" ] ], d ) for d in extract.extract_tree( old, [ pathlib.Path( old ) / o for o in back if ( pathlib.Path( old ) / o ).exists() ], "new" )[ "definitions" ] }
+    try: return { key( back[ d[ "file" ] ], d ) for d in extract.extract_tree( old, [ pathlib.Path( old ) / o for o in back if ( pathlib.Path( old ) / o ).exists() ], "new", sx_paths.data_dir( root ) )[ "definitions" ] }
     finally: release( root, old )
 
 
-def new_definitions( tree, root, window ):
+def new_definitions( tree, root, window, config=None ):
     """
     List the definitions the window added or changed, oldest commit first.
 
@@ -324,9 +335,14 @@ def new_definitions( tree, root, window ):
         - a definition whose file, name and text the window's start already held is left out, so only a function that changed or is new is judged
         - a renamed file is compared with the path it had at the start, so a rename alone leaves its functions out
         - test code (is_test_code) is left out, and test_dropped counts the definitions it removed
+
+    Raises:
+        - DuplicateCheckError EXTRACT_INCOMPLETE naming a changed Dart file that did not parse or whose account does not close
     """
-    files = changed_files( root, window )
-    found = extract.extract_tree( tree, [ pathlib.Path( tree ) / f for f in files ], "new" )[ "definitions" ] if files else []
+    files  = changed_files( root, window, config )
+    report = extract.extract_tree( tree, [ pathlib.Path( tree ) / f for f in files ], "new", sx_paths.data_dir( root ) ) if files else None
+    if report: extract.completeness( { **report, "skipped_script": [], "script_accounts": [] } )          # Dart only: script keeps its lenient daily reading
+    found  = report[ "definitions" ] if report else []
     held  = definitions_held_at_start( root, window, files, window[ "start" ], pathlib.Path( tree ).parent / f"{pathlib.Path( tree ).name}-start", lambda f, d: ( f, d[ "name" ], d[ "text" ] ) ) if files else set()
     rank  = { c: i for i, c in enumerate( window[ "commits" ] ) }
     touch = { f: git( root, "log", "-1", "--first-parent", "--format=%H", f"{window[ 'start' ]}..{window[ 'end' ]}", "--", f ) for f in files }
@@ -341,7 +357,7 @@ def release( root, tree ):
     subprocess.run( [ "git", "-C", str( root ), "worktree", "remove", "--force", str( tree ) ], capture_output=True, text=True )
 
 
-def pool_without_earlier_versions( tree, fresh, dropped=None ):
+def pool_without_earlier_versions( tree, fresh, dropped=None, config=None ):
     """
     Build the server pool of a tree without the earlier versions of the new definitions.
 
@@ -350,7 +366,7 @@ def pool_without_earlier_versions( tree, fresh, dropped=None ):
         - so no new definition can be paired with its own earlier version
         - test code (is_test_code) is left out, so a definition is never paired with a test fake; when dropped is a list, the number left out is appended to it
     """
-    parts = label_prep.tree_definitions( tree )
+    parts = label_prep.tree_definitions( tree, config )
     taken = { ( d[ "file" ], d[ "name" ] ) for d in fresh }
     kept, left = without_test_code( [ *parts[ "server_defs" ], *parts[ "client_defs" ] ] )
     if dropped is not None: dropped.append( left )
@@ -387,7 +403,7 @@ def baseline_window( root, branch=BRANCH ):
     return { "start": git( root, "rev-list", "--max-parents=0", branch ).split()[ -1 ], "end": git( root, "rev-parse", branch ), "commits": [] }
 
 
-def baseline_definitions( tree, window ):
+def baseline_definitions( tree, window, config=None ):
     """
     List every definition of the files the pool is built from.
 
@@ -398,9 +414,9 @@ def baseline_definitions( tree, window ):
         - the files are those label_prep.tree_definitions reads for the pool, so a file the pool cannot read is not asked for
         - test code (is_test_code) is left out, and test_dropped counts the definitions it removed
     """
-    parts = label_prep.tree_definitions( tree )
+    parts = label_prep.tree_definitions( tree, config )
     files = sorted( { d[ "file" ] for d in [ *parts[ "server_defs" ], *parts[ "client_defs" ] ] } )
-    found, dropped = without_test_code( extract.extract_tree( tree, [ pathlib.Path( tree ) / f for f in files ], "new" )[ "definitions" ] if files else [] )
+    found, dropped = without_test_code( extract.extract_tree( tree, [ pathlib.Path( tree ) / f for f in files ], "new", sx_paths.data_dir( tree ) )[ "definitions" ] if files else [] )
     found.sort( key=lambda d: ( d[ "file" ], d[ "line" ] ) )
     return { "defs": found, "commit_of": { d[ "id" ]: window[ "end" ] for d in found }, "test_dropped": dropped }
 
@@ -952,11 +968,12 @@ def run( root, now, trigger, cap, cli_path, parts, branch=BRANCH, parallel=proof
     spend = parts.get( "usage", model_transport.claude_usage_summary )
     used0 = spend()
     try:
-        if not baseline: doc[ "changed_files" ] = changed_files( root, window )       # an empty list proves a quiet window; the history line carries it
-        fresh = baseline_definitions( tree, window ) if baseline else new_definitions( tree, root, window )
+        config = settings_of( parts )
+        if not baseline: doc[ "changed_files" ] = changed_files( root, window, config )       # an empty list proves a quiet window; the history line carries it
+        fresh  = baseline_definitions( tree, window, config ) if baseline else new_definitions( tree, root, window, config )
         doc[ "backlog_total" ] = len( fresh[ "defs" ] )
         left  = []
-        pool  = pool_without_earlier_versions( tree, fresh[ "defs" ], left )
+        pool  = pool_without_earlier_versions( tree, fresh[ "defs" ], left, config )
         doc[ "test_code_dropped" ] = { "backlog": fresh[ "test_dropped" ], "pool": left[ 0 ] }
         if ceiling is not None: cap = min( ceiling, len( fresh[ "defs" ] ) )
         cap = min( cap, budget_left )        # the day's budget bounds the run, not only the start of it

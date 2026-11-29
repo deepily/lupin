@@ -201,7 +201,7 @@ def added_definition_ids( root, base_sha ):
     tree   = source_at.ensure_worktree( root, window[ "end" ], stem )
     try:
         held = daily.definitions_held_at_start( root, window, files, base_sha, stem.with_name( f"{stem.name}-base" ), lambda f, d: ( f, d[ "name" ] ) )
-        report = extract.extract_tree( tree, [ pathlib.Path( tree ) / f for f in files ], "new" )
+        report = extract.extract_tree( tree, [ pathlib.Path( tree ) / f for f in files ], "new", sym_paths.data_dir( root ) )
         if report[ "skipped_python" ]: raise ValueError( f"{', '.join( report[ 'skipped_python' ] )} did not parse, so its definitions cannot be listed" )
         extract.completeness( report )
         found = report[ "definitions" ]
@@ -211,7 +211,7 @@ def added_definition_ids( root, base_sha ):
     spec    = sp.spec_for( root, *sp.repo_keys( root ) )
     records = [ { "lang": d[ "lang" ], "file": d[ "file" ], "name": d[ "name" ], "line": d[ "line" ],
                   "module": py_index.module_name( spec, spec.root / d[ "file" ] ) if d[ "lang" ] == "py" else "" }
-                for d in found if ( d[ "file" ], d[ "name" ] ) not in held and LOCALS_MARK not in d[ "name" ] and ( d[ "lang" ] == "py" or ( d[ "file" ], d[ "name" ] ) in in_index ) ]
+                for d in found if ( d[ "file" ], d[ "name" ] ) not in held and LOCALS_MARK not in d[ "name" ] and ( d[ "lang" ] != "ts" or ( d[ "file" ], d[ "name" ] ) in in_index ) ]
     records.sort( key=lambda r: ( r[ "file" ], r[ "line" ] ) )
     build._assign_ids( spec, records )
     return sorted( r[ "id" ] for r in records )

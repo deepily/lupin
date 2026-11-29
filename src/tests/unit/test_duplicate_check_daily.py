@@ -156,7 +156,7 @@ def test_a_new_definition_is_never_paired_with_its_own_earlier_version( repo, tm
     commit( repo, { "client/a1.py": function( "a1", [ "MARKA", "MARKD" ], 3 ) }, "change a1", 2 )
     dropped = []
     real    = dd.pool_without_earlier_versions
-    monkeypatch.setattr( dd, "pool_without_earlier_versions", lambda tree, fresh, left=None: dropped.append( [ d[ "name" ] for d in fresh ] ) or real( tree, fresh, left ) )
+    monkeypatch.setattr( dd, "pool_without_earlier_versions", lambda tree, fresh, left=None, config=None: dropped.append( [ d[ "name" ] for d in fresh ] ) or real( tree, fresh, left, config ) )
     ledgers = []
     real_led = proof_cli.proof_ledger
     monkeypatch.setattr( dd.proof_cli, "proof_ledger", lambda *a, **k: ledgers.append( real_led( *a, **k ) ) or ledgers[ -1 ] )
@@ -1054,7 +1054,7 @@ def test_a_branch_guard_refusal_appends_a_failed_history_line_and_the_file_holds
 
 def test_a_failure_while_judging_appends_a_failed_history_line_naming_the_stage_and_the_error_and_keeps_the_window( repo, tmp_path, monkeypatch ):
     history( repo )
-    monkeypatch.setattr( dd, "pool_without_earlier_versions", lambda tree, fresh, left=None: ( _ for _ in () ).throw( RuntimeError( "pool broke" ) ) )
+    monkeypatch.setattr( dd, "pool_without_earlier_versions", lambda tree, fresh, left=None, config=None: ( _ for _ in () ).throw( RuntimeError( "pool broke" ) ) )
     doc  = dd.run( repo, NOW, "cron", 10, "/bin/claude", parts_of( tmp_path ) )
     line = failed_line( tmp_path )
     assert line[ "failure" ] == "judging: RuntimeError: pool broke" and line[ "window_end" ] == doc[ "window" ][ "end" ] and line[ "left_to_judge" ] is None

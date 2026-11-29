@@ -107,7 +107,7 @@ def detected_spec( root ):
     return IndexSpec( root, root.name, [ root ], [ root ], [], root, skip )
 
 
-def configured_dirs( root, key, entries ):
+def configured_dirs( root, key, entries, missing_ok=False ):
     """
     Resolve the repo-relative directories a key lists.
 
@@ -116,11 +116,13 @@ def configured_dirs( root, key, entries ):
 
     Ensures:
         - returns absolute directories under root, in the key's order
+        - with missing_ok, an entry that is not a directory is left out, as a folder with nothing in it
 
     Raises:
-        - CodeHealthSettingError naming the key for an entry that is not an existing directory
+        - CodeHealthSettingError naming the key for an entry that is not an existing directory, unless missing_ok
     """
     dirs = [ root / entry for entry in entries ]
+    if missing_ok: return [ path for path in dirs if path.is_dir() ]
     for entry, path in zip( entries, dirs ):
         if not path.is_dir(): raise chs.CodeHealthSettingError( f"{key}: {entry!r} is not a directory under {root}" )
     return dirs
@@ -147,7 +149,7 @@ def check_module_base( spec, name ):
         raise chs.CodeHealthSettingError( f"{chs.repo_key( name, chs.SOURCE_DIRS_KIND )}: every Python dir is under src/, so module names would start with `src`; module_base is the repo root outside a lupin tree" )
 
 
-def override_spec( detected, settings, name ):
+def override_spec( detected, settings, name, missing_ok=False ):
     """
     Apply a repo's INI settings to a detected IndexSpec, field by field.
 
@@ -158,6 +160,7 @@ def override_spec( detected, settings, name ):
         - a blank `index languages` keeps the languages whose detected roots are not empty
         - a language not listed gets no roots; a listed language keeps its detected roots
         - a non-blank `index source dirs` replaces the roots of every listed language: py goes to py_roots, ts to js_roots, dart to dart_roots
+        - with missing_ok, a source dir that does not exist adds no root; when none exists the listed languages have no roots
         - a non-blank `index exclude` replaces skip_parts; a blank one keeps the detected set
         - root, name, module_base and scopes are the detected ones
 
@@ -166,8 +169,8 @@ def override_spec( detected, settings, name ):
     """
     found  = { "py": detected.py_roots, "ts": detected.js_roots, "dart": detected.dart_roots }
     listed = settings[ "index_languages" ] or [ lang for lang, roots in found.items() if roots ]
-    dirs   = configured_dirs( detected.root, chs.repo_key( name, chs.SOURCE_DIRS_KIND ), settings[ "index_source_dirs" ] )
-    roots  = { lang: ( dirs or found[ lang ] ) if lang in listed else () for lang in found }
+    dirs   = configured_dirs( detected.root, chs.repo_key( name, chs.SOURCE_DIRS_KIND ), settings[ "index_source_dirs" ], missing_ok )
+    roots  = { lang: ( dirs if settings[ "index_source_dirs" ] else found[ lang ] ) if lang in listed else () for lang in found }
     skip   = frozenset( settings[ "index_exclude" ] ) or detected.skip_parts
     spec   = IndexSpec( detected.root, detected.name, roots[ "py" ], roots[ "ts" ], roots[ "dart" ], detected.module_base, skip, scopes=detected.scopes )
     check_module_base( spec, name )
@@ -198,12 +201,13 @@ def repo_keys( root, config=None ):
     return config, fleet_data_root( pathlib.Path( root ).resolve() ).name
 
 
-def spec_for( root, config=None, name=None ):
+def spec_for( root, config=None, name=None, missing_ok=False ):
     """
     Build the IndexSpec for a repository root.
 
     Requires:
         - config is None, or a ConfigurationManager
+        - missing_ok is True only for a tree read at an older commit, where a configured source dir may not exist yet
 
     Ensures:
         - with no config the result is detected_spec( root )
@@ -215,7 +219,7 @@ def spec_for( root, config=None, name=None ):
     detected = detected_spec( root )
     if config is None: return detected
     name = detected.name if name is None else name
-    return override_spec( detected, chs.repo_settings( config, name ), name )
+    return override_spec( detected, chs.repo_settings( config, name ), name, missing_ok )
 
 
 def tests_spec( root, config=None, name=None ):
