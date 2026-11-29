@@ -4,12 +4,10 @@ Index specification: which directories of a repository are indexed, and which ar
 The skip rules match directory names in the path relative to the index root.
 A fixture repository under a `tests/` directory is therefore still indexed when it is the root.
 """
-import contextlib
 import hashlib
 import os
 import pathlib
 import subprocess
-import sys
 
 from cosa.repo import code_health_settings as chs
 
@@ -191,6 +189,8 @@ def repo_keys( root, config=None ):
     Raises:
         - CandidateError DEPENDENCY_MISSING when no manager can be built, so a repo with keys is never silently detected
     """
+    import contextlib                                                             # imported here: coupling_census pins lines near the top
+    import sys
     from lupin_cli.claude_code.hooks.lib.heartbeat_hold import fleet_data_root
     if config is None:
         from cosa.repo.symindex.candidates import storage_paths
