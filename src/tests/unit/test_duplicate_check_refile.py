@@ -19,11 +19,14 @@ from tests.unit.test_duplicate_check_filing import Store
 LATER = NOW + datetime.timedelta( hours=3 )
 
 
+# Lupin's repo context, the three fields the filing reads.
+CONTEXT = { "task_project": "lupin", "title_prefix": "[LUPIN]", "accountable_manager": "cheech" }
+
 def working_filer( store, folder_seen=None ):
     """Ensures: returns a filer that files with the real file_findings against this store."""
     def filer( findings, folder ):
         if folder_seen is not None: folder_seen.append( folder )
-        return ff.file_findings( findings, folder, store, "Cheech", [ "Cheech", "Tiberius" ] )
+        return ff.file_findings( findings, folder, store, "Cheech", [ "Cheech", "Tiberius" ], context=CONTEXT )
     return filer
 
 
@@ -178,7 +181,7 @@ def test_a_finding_with_a_key_and_no_text_makes_the_same_row_as_one_with_its_tex
     found  = { "id": "d-1", "name": "a1", "file": "client/a1.py", "line": 3, "text": "def a1(): pass", "window": { "start": "a", "end": "b", "commits": 1 }, "others": [ { "id": "d-9", "name": "twin", "file": "s/t.py" } ] }
     owner = { "owner": "cheech", "note": "n" }
     day   = datetime.date( 2026, 11, 7 )
-    assert ff.triage_payload( [ ff.for_record( found ) ], owner, day ) == ff.triage_payload( [ found ], owner, day )
+    assert ff.triage_payload( [ ff.for_record( found ) ], owner, day, CONTEXT ) == ff.triage_payload( [ found ], owner, day, CONTEXT )
     assert "text" in found and "text" not in ff.for_record( found ) and ff.for_record( found )[ "correlation_key" ] == ff.correlation_key( "d-1", "def a1(): pass" )
 
 

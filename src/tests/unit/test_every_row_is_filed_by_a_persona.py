@@ -30,6 +30,9 @@ ROSTER = { "cheech", "mr radio", "krishna" }
 # 1. The stamp
 # ---------------------------------------------------------------------------
 
+# Lupin's repo context, the three fields the filing reads.
+CONTEXT = { "task_project": "lupin", "title_prefix": "[LUPIN]", "accountable_manager": "cheech" }
+
 @pytest.mark.parametrize( "persona, tool, expected", [
     ( "Cheech",   "wiki-librarian tick",                "cheech (wiki-librarian tick)" ),
     ( "Mr Radio", " heartbeat-arbiter@lupin.deepily.ai ", "mr radio (heartbeat-arbiter@lupin.deepily.ai)" ),
@@ -130,7 +133,7 @@ def test_the_librarian_refuses_to_file_a_row_that_names_no_persona( ):
 def test_the_duplicate_check_files_as_its_triage_owner( ):
     f   = { "id": "d-1", "name": "a1", "file": "a.py", "line": 3, "text": "def a1(): pass",
             "others": [ ], "window": { "start": "aaa", "end": "bbb" } }
-    row = ff.triage_payload( [ f ], { "owner": "cheech", "note": "n" }, __import__( "datetime" ).date( 2026, 11, 9 ) )
+    row = ff.triage_payload( [ f ], { "owner": "cheech", "note": "n" }, __import__( "datetime" ).date( 2026, 11, 9 ), CONTEXT )
     assert row[ "created_by" ] == "cheech (duplicate-check-daily)"
 
 

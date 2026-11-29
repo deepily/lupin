@@ -14,6 +14,9 @@ from tests.unit.test_duplicate_check_score_run import FakeBackend
 from tests.unit.test_librarian_tick import cron   # noqa: F401  (fixture: the fake crontab and the fake lock)
 
 
+# Lupin's repo context, the three fields the filing reads.
+CONTEXT = { "task_project": "lupin", "title_prefix": "[LUPIN]", "accountable_manager": "cheech" }
+
 class LimitedBackend( FakeBackend ):
     """A backend whose service refuses every call for its rate limit."""
 

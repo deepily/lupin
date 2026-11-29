@@ -11,6 +11,9 @@ from cosa.rest import task_store_rules as rules
 from cosa.utils import secret_drift
 from lupin_mcp import duplicate_check_filing as ff
 
+# Lupin's repo context, the three fields the filing reads.
+CONTEXT = { "task_project": "lupin", "title_prefix": "[LUPIN]", "accountable_manager": "cheech" }
+
 WINDOW = { "start": "aaa", "end": "bbb", "commits": 1 }
 
 
@@ -45,7 +48,7 @@ DAY = datetime.date( 2026, 11, 7 )
 
 def run_once( tmp_path, findings, store, declared="Cheech", roster=( "Cheech", "Tiberius" ) ):
     """Ensures: files the findings in the folder and returns the summary."""
-    return ff.file_findings( findings, tmp_path, store, declared, list( roster ), DAY )
+    return ff.file_findings( findings, tmp_path, store, declared, list( roster ), DAY, context=CONTEXT )
 
 
 
@@ -57,12 +60,12 @@ def test_the_key_is_the_definition_id_and_text_hash_never_the_day_and_matches_th
 
 
 def test_the_owner_is_the_roster_persona_that_matches_the_configured_manager_whatever_the_case_or_accent():
-    got = ff.triage_owner( "María", [ "Tiberius", "maria" ] )
+    got = ff.triage_owner( "María", [ "Tiberius", "maria" ], "lupin" )
     assert got[ "owner" ] == "maria" and "is on the roster" in got[ "note" ]
 
 
 def test_a_role_label_that_is_not_on_the_roster_is_refused_and_never_falls_to_the_first_roster_persona():
-    with pytest.raises( ff.NoTriageOwner, match="not a persona on the lupin manager roster" ): ff.triage_owner( "manager-on-duty", [ "Tiberius", "Cheech" ] )
+    with pytest.raises( ff.NoTriageOwner, match="not a persona on the lupin manager roster" ): ff.triage_owner( "manager-on-duty", [ "Tiberius", "Cheech" ], "lupin" )
 
 
 def test_a_run_whose_owner_is_not_on_the_roster_sends_nothing_so_no_row_lands_on_a_seat_of_another_project( tmp_path ):
@@ -72,8 +75,8 @@ def test_a_run_whose_owner_is_not_on_the_roster_sends_nothing_so_no_row_lands_on
 
 
 def test_an_empty_roster_fails_loudly_and_a_blank_entry_is_not_a_persona():
-    with pytest.raises( ff.NoTriageOwner, match="no manager on the roster" ): ff.triage_owner( "manager-on-duty", [] )
-    with pytest.raises( ff.NoTriageOwner ): ff.triage_owner( "Cheech", [ "", None ] )
+    with pytest.raises( ff.NoTriageOwner, match="no manager on the roster" ): ff.triage_owner( "manager-on-duty", [], "lupin" )
+    with pytest.raises( ff.NoTriageOwner ): ff.triage_owner( "Cheech", [ "", None ], "lupin" )
 
 
 def test_the_run_key_is_the_sorted_finding_keys_hashed_so_the_same_set_has_the_same_row_key():
@@ -84,7 +87,7 @@ def test_the_run_key_is_the_sorted_finding_keys_hashed_so_the_same_set_has_the_s
 
 def test_the_row_is_p5_with_no_status_filed_by_the_owner_persona_with_no_session_and_the_persona_as_owner_and_accountable():
     f   = finding()
-    row = ff.triage_payload( [ f ], { "owner": "cheech", "note": "n" }, DAY )
+    row = ff.triage_payload( [ f ], { "owner": "cheech", "note": "n" }, DAY, CONTEXT )
     assert row[ "priority" ] == "P5" and "status" not in row and row[ "created_by" ] == "cheech (duplicate-check-daily)" and row[ "item_class" ] == "task"
     assert not re.search( r"[0-9a-f]{8}-[0-9a-f]{4}", row[ "created_by" ] ), "no session id: the store must read the caller as a worker"
     assert row[ "owner_persona" ] == row[ "accountable_manager" ] == "cheech" and row[ "finding_keys" ] == [ ff.correlation_key( "d-1", f[ "text" ] ) ]
@@ -92,7 +95,7 @@ def test_the_row_is_p5_with_no_status_filed_by_the_owner_persona_with_no_session
 
 
 def test_the_title_starts_with_lupin_and_says_the_job_the_day_and_the_question_and_the_body_says_why_and_what_to_do():
-    row = ff.triage_payload( [ finding(), finding( "d-2", "b2", "def b2(): pass" ) ], { "owner": "cheech", "note": "n" }, DAY )
+    row = ff.triage_payload( [ finding(), finding( "d-2", "b2", "def b2(): pass" ) ], { "owner": "cheech", "note": "n" }, DAY, CONTEXT )
     assert row[ "title" ] == "[LUPIN] Duplicate check 7 Nov: decide whether 2 new function(s) should reuse existing ones" and len( row[ "title" ] ) <= 120
     assert "Why this row exists" in row[ "body" ] and "What to do" in row[ "body" ] and "DUPCHECK-VERDICT" in row[ "body" ] and "Owner: cheech (n)" in row[ "body" ]
     assert "a1 (client/a1.py:3, d-1) repeats: twin in server/twin.py" in row[ "body" ] and "b2 (client/b2.py:3, d-2)" in row[ "body" ] and "aaa..bbb" in row[ "body"]
@@ -100,7 +103,7 @@ def test_the_title_starts_with_lupin_and_says_the_job_the_day_and_the_question_a
 
 def test_a_finding_from_a_result_file_carries_its_key_and_needs_no_text():
     f = ff.for_record( finding() )
-    assert ff.triage_payload( [ f ], { "owner": "cheech", "note": "n" }, DAY )[ "finding_keys" ] == [ f[ "correlation_key" ] ]
+    assert ff.triage_payload( [ f ], { "owner": "cheech", "note": "n" }, DAY, CONTEXT )[ "finding_keys" ] == [ f[ "correlation_key" ] ]
 
 
 
@@ -118,7 +121,7 @@ def test_a_run_with_many_findings_files_one_row_and_a_second_run_and_the_next_da
 
 
 def test_a_run_with_no_findings_files_no_row_and_asks_for_no_owner( tmp_path ):
-    got = ff.file_findings( [], tmp_path, Store(), "x", [], DAY )
+    got = ff.file_findings( [], tmp_path, Store(), "x", [], DAY, context=CONTEXT )
     assert got == { "filed": [], "already_filed": [], "queued_for_retry": [], "refused": [], "retired_shape": [], "oversize_body": [] } and not ( tmp_path / ff.TRIAGED_FILE ).exists()
 
 
@@ -130,16 +133,16 @@ def test_a_run_with_findings_and_an_empty_roster_raises_before_anything_is_sent(
 
 def test_the_day_comes_from_the_findings_when_none_is_given_and_a_given_day_wins( tmp_path ):
     store = Store()
-    ff.file_findings( [ { **finding(), "day": "2026-09-30" } ], tmp_path, store, "Cheech", [ "Cheech" ] )
+    ff.file_findings( [ { **finding(), "day": "2026-09-30" } ], tmp_path, store, "Cheech", [ "Cheech" ], context=CONTEXT )
     assert store.created[ 0 ][ "title" ].startswith( "[LUPIN] Duplicate check 30 Sep:" )
     other = Store()
-    ff.file_findings( [ { **finding( "d-2", "b2", "def b2(): pass" ), "day": "2026-09-30" } ], tmp_path, other, "Cheech", [ "Cheech" ], datetime.date( 2026, 1, 2 ) )
+    ff.file_findings( [ { **finding( "d-2", "b2", "def b2(): pass" ), "day": "2026-09-30" } ], tmp_path, other, "Cheech", [ "Cheech" ], datetime.date( 2026, 1, 2 ), context=CONTEXT )
     assert other.created[ 0 ][ "title" ].startswith( "[LUPIN] Duplicate check 2 Jan:" )
 
 
 def test_the_default_day_is_today_and_the_row_is_owned_by_the_roster_persona( tmp_path ):
     store = Store()
-    ff.file_findings( [ finding() ], tmp_path, store, "Cheech", [ "Cheech" ] )
+    ff.file_findings( [ finding() ], tmp_path, store, "Cheech", [ "Cheech" ], context=CONTEXT )
     row = store.created[ 0 ]
     assert row[ "owner_persona" ] == "cheech" and f"{datetime.date.today().day} {datetime.date.today().strftime( '%b' )}" in row[ "title" ]
 
@@ -381,7 +384,7 @@ def many_findings( n ):
 
 def test_a_row_names_the_first_two_hundred_findings_counts_the_rest_and_keeps_every_key():
     found = [ { **f, "run_file": "2026-11-06-190659-hand.json" } for f in many_findings( ff.LIST_LIMIT + 7 ) ]
-    row   = ff.triage_payload( found, { "owner": "cheech", "note": "n" }, DAY )
+    row   = ff.triage_payload( found, { "owner": "cheech", "note": "n" }, DAY, CONTEXT )
     listed = [ l for l in row[ "body" ].splitlines() if l.startswith( "- f" ) ]
     assert len( listed ) == ff.LIST_LIMIT and listed[ -1 ].startswith( f"- f{ff.LIST_LIMIT - 1} (" ) and f"f{ff.LIST_LIMIT} (" not in row[ "body" ]
     assert row[ "body" ].splitlines()[ -1 ] == "- and 7 more in 2026-11-06-190659-hand.json" and f"decide whether {ff.LIST_LIMIT + 7} new function(s)" in row[ "title" ]
@@ -389,9 +392,9 @@ def test_a_row_names_the_first_two_hundred_findings_counts_the_rest_and_keeps_ev
 
 
 def test_exactly_the_limit_lists_every_finding_and_names_no_more_and_a_missing_file_name_reads_the_result_file():
-    exact = ff.triage_payload( many_findings( ff.LIST_LIMIT ), { "owner": "cheech", "note": "n" }, DAY )
+    exact = ff.triage_payload( many_findings( ff.LIST_LIMIT ), { "owner": "cheech", "note": "n" }, DAY, CONTEXT )
     assert "more in" not in exact[ "body" ] and len( [ l for l in exact[ "body" ].splitlines() if l.startswith( "- f" ) ] ) == ff.LIST_LIMIT
-    over = ff.triage_payload( many_findings( ff.LIST_LIMIT + 1 ), { "owner": "cheech", "note": "n" }, DAY )
+    over = ff.triage_payload( many_findings( ff.LIST_LIMIT + 1 ), { "owner": "cheech", "note": "n" }, DAY, CONTEXT )
     assert over[ "body" ].splitlines()[ -1 ] == "- and 1 more in the result file"
 
 
@@ -405,7 +408,7 @@ def test_every_key_of_a_long_row_is_triaged_once_it_is_filed_so_the_unlisted_one
 
 def test_one_finding_past_the_limit_lists_the_limit_and_counts_exactly_one_more():
     found = [ { **f, "run_file": "r.json" } for f in many_findings( ff.LIST_LIMIT + 1 ) ]
-    row   = ff.triage_payload( found, { "owner": "cheech", "note": "n" }, DAY )
+    row   = ff.triage_payload( found, { "owner": "cheech", "note": "n" }, DAY, CONTEXT )
     listed = [ l for l in row[ "body" ].splitlines() if l.startswith( "- f" ) ]
     assert len( listed ) == 200 and ff.LIST_LIMIT == 200 and row[ "body" ].splitlines()[ -1 ] == "- and 1 more in r.json" and f"f{ff.LIST_LIMIT} (" not in row[ "body" ]
     assert len( row[ "finding_keys" ] ) == 201
@@ -438,7 +441,7 @@ def test_a_body_with_no_line_break_in_the_room_is_cut_by_characters():
 def test_a_row_listing_two_hundred_findings_with_forty_twins_each_fits_the_limit_and_keeps_every_key():
     twins = [ { "id": f"d-t{i}", "name": f"twin_{i}", "file": f"server/area/twin_{i}.py" } for i in range( 40 ) ]
     found = [ finding( f"d-{i}", f"f{i}", f"def f{i}(): pass", others=twins ) for i in range( 936 ) ]
-    row   = ff.triage_payload( found, { "owner": "cheech", "note": "n" }, DAY )
+    row   = ff.triage_payload( found, { "owner": "cheech", "note": "n" }, DAY, CONTEXT )
     line  = [ l for l in row[ "body" ].splitlines() if l.startswith( "- f0 (" ) ][ 0 ]
     assert line.count( " in server/" ) == ff.OTHERS_LIMIT and line.endswith( f"; and {40 - ff.OTHERS_LIMIT} more" )
     sent  = ff.fit_body( row[ "body" ] )
@@ -491,7 +494,7 @@ def test_a_row_the_gate_refused_leaves_its_findings_unmarked_and_in_the_spool_wh
     got   = run_once( tmp_path, found, store )
     first = ff.correlation_key( found[ 0 ][ "id" ], found[ 0 ][ "text" ] )
     last  = ff.correlation_key( found[ -1 ][ "id" ], found[ -1 ][ "text" ] )
-    rows  = len( ff.triage_payloads( found, { "owner": "cheech", "note": "n" }, DAY ) )
+    rows  = len( ff.triage_payloads( found, { "owner": "cheech", "note": "n" }, DAY, CONTEXT ) )
     assert rows > 1 and len( got[ ff.FILED ] ) == 1 and len( got[ ff.QUEUED ] ) == rows - 1 and len( ff.read_pending( tmp_path ) ) == rows - 1
     spooled = ff.read_pending( tmp_path )
     kept    = ff.read_triaged( tmp_path )
@@ -508,9 +511,9 @@ def test_one_finding_whose_line_alone_passes_the_cap_has_its_own_row_and_is_cut_
 
 
 def test_a_single_row_has_no_part_suffix_and_the_split_keeps_the_findings_order():
-    rows = ff.triage_payloads( wide_findings( 3 ), { "owner": "cheech", "note": "n" }, DAY )
+    rows = ff.triage_payloads( wide_findings( 3 ), { "owner": "cheech", "note": "n" }, DAY, CONTEXT )
     assert len( rows ) == 1 and "(part" not in rows[ 0 ][ "title" ]
-    many = ff.triage_payloads( wide_findings( 320 ), { "owner": "cheech", "note": "n" }, DAY )
+    many = ff.triage_payloads( wide_findings( 320 ), { "owner": "cheech", "note": "n" }, DAY, CONTEXT )
     keys = [ k for r in many for k in r[ "finding_keys" ] ]
     assert keys == [ ff.correlation_key( f[ "id" ], f[ "text" ] ) for f in wide_findings( 320 ) ]
 
@@ -547,18 +550,41 @@ def test_the_configured_triage_owner_is_on_the_rosters_the_cron_jobs_and_the_ser
     root = pathlib.Path( __file__ ).resolve().parents[ 3 ]
     ini  = configparser.RawConfigParser( inline_comment_prefixes=None )
     ini.read( root / "src/conf/lupin-app.ini", encoding="utf-8" )
-    owners = [ v for s in ini.sections() for k, v in ini.items( s ) if k == "duplicate check triage owner" ]
-    assert len( owners ) == 1 and owners[ 0 ].strip(), "the INI names exactly one triage owner"
+    owners = [ v for s in ini.sections() for k, v in ini.items( s ) if k == "external repo lupin triage owner" ]
+    assert len( owners ) == 1 and owners[ 0 ].strip(), "the INI names exactly one triage owner for Lupin"
     registry = json.loads( ( root / "src/conf/job-registry.json" ).read_text( encoding="utf-8" ) )[ "defaults" ][ "run_env" ][ "COSA_VOICE_MANAGERS__LUPIN" ]
     roster   = [ n.strip() for n in registry.split( "," ) ]
-    assert ff.triage_owner( owners[ 0 ].strip(), roster )[ "owner" ] == "cheech", f"the registry roster {roster!r} must hold the INI's triage owner or every cron run refuses"
+    assert ff.triage_owner( owners[ 0 ].strip(), roster, "lupin" )[ "owner" ] == "cheech", f"the registry roster {roster!r} must hold the INI's triage owner or every cron run refuses"
     assert "Tiberius" not in roster, "Tiberius is a lupin-mobile seat, not a lupin manager"
 
 
 def test_a_row_carries_one_judge_line_for_each_model_that_ruled_on_its_findings_and_none_when_no_finding_names_one():
     owner = { "owner": "cheech", "note": "n" }
-    one   = ff.triage_payload( [ { **finding(), "judge_model": "claude-opus-5-5" }, { **finding( "d-2", "b2", "def b2(): pass" ), "judge_model": "claude-opus-5-5" } ], owner, DAY )[ "body" ]
+    one   = ff.triage_payload( [ { **finding(), "judge_model": "claude-opus-5-5" }, { **finding( "d-2", "b2", "def b2(): pass" ), "judge_model": "claude-opus-5-5" } ], owner, DAY, CONTEXT )[ "body" ]
     assert one.count( "judge: claude-opus-5-5\n" ) == 1 and one.index( "judge: claude-opus-5-5" ) < one.index( "- a1 (" ) and one.index( "judge:" ) > one.index( "Correlation:" )
-    mixed = ff.triage_payload( [ { **finding(), "judge_model": "claude-opus-5-5" }, { **finding( "d-2", "b2", "def b2(): pass" ), "judge_model": "claude-fable-5-1" } ], owner, DAY )[ "body" ]
+    mixed = ff.triage_payload( [ { **finding(), "judge_model": "claude-opus-5-5" }, { **finding( "d-2", "b2", "def b2(): pass" ), "judge_model": "claude-fable-5-1" } ], owner, DAY, CONTEXT )[ "body" ]
     assert mixed.index( "judge: claude-fable-5-1" ) < mixed.index( "judge: claude-opus-5-5" )
-    assert "judge:" not in ff.triage_payload( [ finding() ], owner, DAY )[ "body" ]
+    assert "judge:" not in ff.triage_payload( [ finding() ], owner, DAY, CONTEXT )[ "body" ]
+
+
+SCRATCH = { "task_project": "scratch-app", "title_prefix": "[SCRATCH]", "accountable_manager": "Sam" }
+
+
+def test_another_repos_row_takes_its_project_title_manager_and_key_prefix_from_the_context( tmp_path ):
+    store = Store()
+    out   = ff.file_findings( [ finding() ], tmp_path, store, "Sam", [ "Sam" ], DAY, context=SCRATCH, prefix="epic:dupcheck-scratch-app-" )
+    row   = store.created[ 0 ]
+    assert ( row[ "project" ], row[ "owner_persona" ], row[ "accountable_manager" ] ) == ( "scratch-app", "sam", "sam" )
+    assert row[ "title" ].startswith( "[SCRATCH] Duplicate check 7 Nov:" )
+    assert row[ "correlation_key" ].startswith( "epic:dupcheck-scratch-app-run-" ) and out[ ff.FILED ][ 0 ][ "key" ] == row[ "correlation_key" ]
+    assert ff.read_triaged( tmp_path ) == { ff.correlation_key( "d-1", "def a1(): pass", "epic:dupcheck-scratch-app-" ) }
+
+
+def test_a_finding_kept_in_a_result_file_carries_the_rows_key_prefix():
+    assert ff.for_record( finding(), "epic:dupcheck-x-" )[ "correlation_key" ].startswith( "epic:dupcheck-x-" )
+    assert ff.for_record( finding() )[ "correlation_key" ].startswith( ff.KEY_PREFIX )
+
+
+def test_a_refused_owner_names_the_repos_own_roster_and_key():
+    with pytest.raises( ff.NoTriageOwner, match="scratch-app manager roster.*'external repo scratch-app triage owner'" ):
+        ff.triage_owner( "cheech", [ "Sam" ], "scratch-app" )

@@ -10,6 +10,8 @@ import datetime
 
 import pytest
 
+import cosa.utils.util as cu
+from cosa.repo import code_health_settings as chs
 from cosa.repo.symindex import librarian_tick as lt
 from cosa.rest import job_service
 from cosa.rest.routers import duplicate_check_status as router_mod
@@ -26,8 +28,9 @@ def lupin_env( monkeypatch, tmp_path ):
 
 
 def test_lupins_filed_row_has_this_project_title_and_key_prefix( tmp_path ):
-    store = Store()
-    filing.file_findings( [ finding() ], tmp_path, store, "Cheech", [ "Cheech" ], DAY )
+    store   = Store()
+    context = chs.repo_context( cu.get_project_root(), environ={} )          # Lupin's own settings, from the shipped INI
+    filing.file_findings( [ finding() ], tmp_path, store, "Cheech", [ "Cheech" ], DAY, context=context )
     row = store.created[ 0 ]
     assert row[ "project" ] == "lupin"
     assert row[ "title" ] == "[LUPIN] Duplicate check 7 Nov: decide whether 1 new function(s) should reuse existing ones"
