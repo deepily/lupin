@@ -6,6 +6,8 @@ as before, which the Lupin pins hold.
 
 Venue: :7999-eligible. Every file is written under the test's temporary folder.
 """
+import json
+
 import pytest
 
 from cosa.repo import code_health_settings as chs
@@ -19,6 +21,7 @@ from tests.unit.symindex_helpers import make_repo
 from tests.unit.test_code_health_settings_connected import settings                    # noqa: F401 - fixture
 from tests.unit.test_dart_extractor import dart                                       # noqa: F401 - fixture
 from tests.unit.test_duplicate_check_daily import NOW, commit, git, parts_of, repo         # noqa: F401 - fixture
+from tests.unit.test_duplicate_check_score_run import function
 
 PY   = "def totalled( items ):\n    total = 0\n    for item in items:\n        total += item * 3\n    return total\n"
 JS   = "export function summed( items ) { let total = 0; for ( const i of items ) { total += i * 3; } return total; }\n"
@@ -148,3 +151,22 @@ def test_a_new_dart_function_that_repeats_an_old_untouched_one_is_filed( repo, t
     doc = dd.run( repo, NOW, "hand", 10, "/bin/claude", parts )
     assert doc[ "status" ] == "ok" and doc[ "judged" ] == 1, doc
     assert [ len( group ) for group in doc[ "clusters" ] ] == [ 2 ] and len( doc[ "findings" ] ) == 1
+
+
+@pytest.mark.parametrize( "held_in_this_repo, groups", [ ( False, [] ), ( True, [ 2 ] ) ] )
+def test_a_pair_never_crosses_repos( repo, tmp_path, held_in_this_repo, groups ):
+    other = tmp_path / "other"
+    other.mkdir()
+    git( other, "init", "-q", "-b", "main" )
+    commit( other, { "pkg/twin.py": function( "twin", [ "MARKA" ], 3 ) }, "the twin in another repo", 48 )
+    git( repo, "init", "-q", "-b", "main" )
+    old = { "pkg/old.py": function( "old", [ "MARKA" ], 4 ) } if held_in_this_repo else { "pkg/old.py": function( "old", [ "MARKB" ], 4 ) }
+    commit( repo, old, "old", 48 )
+    commit( repo, { "pkg/new.py": function( "new", [ "MARKA" ], 5 ) }, "new", 2 )
+    parts = parts_of( tmp_path )
+    parts[ "config" ].values[ "external repos" ]             = "repo, other"
+    parts[ "config" ].values[ "external repo other path" ]   = str( other )
+    doc = dd.run( repo, NOW, "hand", 10, "/bin/claude", parts )
+    assert doc[ "status" ] == "ok" and doc[ "judged" ] == 1, doc
+    assert [ len( group ) for group in doc[ "clusters" ] ] == groups
+    assert "twin" not in json.dumps( doc[ "findings" ] ) and "other/" not in json.dumps( doc[ "findings" ] )
