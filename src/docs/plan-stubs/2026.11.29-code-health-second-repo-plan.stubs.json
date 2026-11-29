@@ -1,0 +1,44 @@
+{
+    "plan_ref": "src/rnd/v0.2.4/2026.11.29-code-health/2026.11.29-code-health-second-repo-plan.md",
+    "project": "lupin",
+    "prefix": "LUPIN",
+    "plan_name": "Code health second repo",
+    "correlation_key": "epic:lupin-v0.2.4-code-health-second-repo",
+    "owner_persona": "cheech",
+    "phases": [
+        {
+            "phase": 1,
+            "label": "W-1",
+            "name": "Duplicate check and librarian",
+            "steps": [
+                { "key": "w1-1", "name": "Scratch repo test", "item_class": "task", "priority": "P2", "owner_role": "implementer", "depends_on": [], "acceptance": "Each leg proves it produced output under the scratch repo, carries its name, leaves Lupin's data unchanged, and is red before its step lands" },
+                { "key": "w1-2", "name": "One repo context", "item_class": "task", "priority": "P2", "owner_role": "implementer", "depends_on": [ "w1-1" ], "acceptance": "One test per field; Lupin returns today's literals; unregistered checkout and missing owner refused; a worktree resolves to its main repo" },
+                { "key": "w1-3", "name": "Tool home apart from target repo", "item_class": "task", "priority": "P2", "owner_role": "implementer", "depends_on": [ "w1-2" ], "acceptance": "One test per row of the W1-3 table; nothing written under Lupin's data folder; shared budget and per-repo daily cap hold" },
+                { "key": "w1-4", "name": "Connect the per-repo settings", "item_class": "task", "priority": "P2", "owner_role": "implementer", "depends_on": [ "w1-2" ], "acceptance": "Every done-when bullet of plan step W1-4 passes, including the caller census" },
+                { "key": "w1-5", "name": "Remove Lupin names and mount the data", "item_class": "task", "priority": "P2", "owner_role": "implementer", "depends_on": [ "w1-2" ], "acceptance": "Every done-when bullet of plan step W1-5 passes, including the seeded-file read in each server" },
+                { "key": "w1-6", "name": "Scheduling for a second repo", "item_class": "task", "priority": "P2", "owner_role": "implementer", "depends_on": [ "w1-3", "w1-4", "w1-5" ], "acceptance": "Every done-when bullet of plan step W1-6 passes" },
+                { "key": "w1-7", "name": "Dart in the duplicate check", "item_class": "task", "priority": "P2", "owner_role": "implementer", "depends_on": [ "w1-2", "w1-4" ], "acceptance": "Every done-when bullet of plan step W1-7 passes; Lupin's frozen configuration hash unchanged" },
+                { "key": "w1-8", "name": "Onboard the mobile app up to the install", "item_class": "task", "priority": "P2", "owner_role": "implementer", "depends_on": [ "w1-6", "w1-7" ], "acceptance": "W1-8 steps 1 to 4 and 5(a) pass their done-whens, with a test for each key state" },
+                { "key": "w1-8-install", "name": "Rick installs the wave 1 cron lines, then switches the keys on", "item_class": "gate", "priority": "P2", "owner_role": "operator", "depends_on": [ "w1-8" ], "acceptance": "Lines installed and both keys switched on from the jobs page (W1-8 step 5b)" },
+                { "key": "w1-8-verify", "name": "Verify the mobile runs and count 14 green days", "item_class": "task", "priority": "P2", "owner_role": "implementer", "depends_on": [ "w1-8-install" ], "acceptance": "A cron-triggered line appears for each job, old rows moved and old mobile lint removed, the green-day command reports 14 for both jobs, and W1-1 has no expected-failure mark left" }
+            ]
+        },
+        {
+            "phase": 2,
+            "label": "W-2",
+            "name": "Reuse lookup",
+            "steps": [
+                { "key": "w2-1", "name": "Search holds more than one repo", "item_class": "task", "priority": "P2", "owner_role": "implementer", "depends_on": [ "w1-3" ], "acceptance": "Every done-when bullet of plan step W2-1 passes" },
+                { "key": "w2-2", "name": "The search variable", "item_class": "task", "priority": "P2", "owner_role": "implementer", "depends_on": [ "w2-1" ], "acceptance": "The mobile reuse-review folder is readable at the same path in each server and the variable is set in each" },
+                { "key": "w2-3", "name": "Mobile vectors, purpose lines, librarian outputs", "item_class": "task", "priority": "P2", "owner_role": "implementer", "depends_on": [ "w1-3", "w1-6", "w2-2" ], "acceptance": "The vector-refresh job row exists and every done-when of plan step W2-3 that needs no cron run passes" },
+                { "key": "w2-3-install", "name": "Rick installs the vector-refresh cron line, then switches its key on", "item_class": "gate", "priority": "P2", "owner_role": "operator", "depends_on": [ "w2-3" ], "acceptance": "Line installed and its key switched on from the jobs page" },
+                { "key": "w2-3-verify", "name": "Verify the vector refresh runs from cron", "item_class": "task", "priority": "P2", "owner_role": "implementer", "depends_on": [ "w2-3-install" ], "acceptance": "A cron-triggered vector-refresh run line appears with an outcome other than disabled" },
+                { "key": "w2-4", "name": "Mobile token ledger", "item_class": "task", "priority": "P2", "owner_role": "implementer", "depends_on": [ "w1-2", "w1-6" ], "acceptance": "One mobile lookup adds one entry to the mobile ledger and none to Lupin's" },
+                { "key": "w2-5", "name": "Tools in a mobile seat", "item_class": "task", "priority": "P2", "owner_role": "implementer", "depends_on": [ "w2-2", "w2-3", "w2-4" ], "acceptance": "Every done-when bullet of plan step W2-5 passes from a session living in the mobile repo" },
+                { "key": "w2-6", "name": "Measure and build the shadow audit", "item_class": "task", "priority": "P2", "owner_role": "implementer", "depends_on": [ "w2-5", "w1-6", "w1-8-verify" ], "acceptance": "Measured figures written into the plan and the mobile shadow-audit job row exists" },
+                { "key": "w2-6-install", "name": "Rick installs the mobile shadow-audit line, then switches its key on", "item_class": "gate", "priority": "P2", "owner_role": "operator", "depends_on": [ "w2-6", "w1-8-verify" ], "acceptance": "Line installed and its key switched on from the jobs page" },
+                { "key": "w2-6-verify", "name": "Verify the audit and the vector refresh days", "item_class": "task", "priority": "P2", "owner_role": "implementer", "depends_on": [ "w2-6-install", "w2-3-verify" ], "acceptance": "A cron-triggered mobile audit run line appears against the mobile ledger and the vector refresh has 14 green days" }
+            ]
+        }
+    ]
+}

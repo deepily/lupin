@@ -177,6 +177,8 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 
 **Plan**: [**Code health in a second repo: both waves specified (2026-11-29)**](v0.2.4/2026.11.29-code-health/2026.11.29-code-health-second-repo-plan.md) — row `0e4cc1c1`, Rick's voice request. Rick's six rulings, wave 1 (duplicate check with Dart, and the librarian, on the mobile app) and wave 2 (reuse lookup), with acceptance tests, open questions and the review intake. Cheech; awaiting cascaded review, nothing built.
 
+**Review**: [**Code health in a second repo: cascade revision handoff (2026-11-29)**](v0.2.4/2026.11.29-code-health/2026.11.29-code-health-second-repo-cascade-revision-handoff.md) — row `0e4cc1c1`. What the cascaded review of the plan above changed, Rick's rulings, and the task-stub manifest. Clayton.
+
 **Plan**: [**Retiring the trust system: impact report and plan (2026-11-29)**](v0.2.4/2026.11.29-trust-system-retirement-plan.md) — row `e78c8f7f`, Rick's voice request. What goes, what must stay, the order of work and Rick's five rulings. Obsolete as of v0.2.4, removed on a v0.2.5 branch after the PR. Mr. Radio; checked by Cheech.
 
 **Explainer**: [**The trust data, and your options for fewer prompts (2026-11-29)**](v0.2.4/2026.11.29-trust-data-survey-and-automation-options.md) — row `bee4f5db`, Rick's voice request. What the trust tables hold and which of it is dead, why all six trust categories lack data, which of Rick's repeating cards could stop asking, and five options. Mr. Radio; not yet reviewed.
