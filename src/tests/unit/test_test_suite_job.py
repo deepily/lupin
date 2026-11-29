@@ -1157,6 +1157,38 @@ class TestSweepResetsBetweenSuites:
         spy_reset.assert_not_called()
 
 
+class TestCancelBetweenSuites:
+    """A suite that never started because of a cancel must not read as passed."""
+
+    @_stub_preflight
+    @patch( "cosa.agents.test_suite.job.cu.get_project_root" )
+    @patch( "cosa.agents.test_suite.voice_io" )
+    def test_a_cancel_between_two_suites_counts_the_unstarted_one_as_not_executed( self, mock_voice_io, mock_root, job, tmp_path ):
+        """The first suite passes and the cancel stops the sweep before the second starts."""
+        mock_root.return_value     = str( tmp_path )
+        mock_voice_io.reconfigure  = MagicMock()
+        mock_voice_io.set_job_id   = MagicMock()
+        mock_voice_io.clear_job_id = MagicMock()
+        mock_voice_io.notify       = AsyncMock()
+
+        def _run( suite_type, project_root ):
+            """Ensures: asks for the cancel while the first suite runs, then returns its passing result."""
+            job._cancel_requested = True
+            return dict( TestSweepResetsBetweenSuites._CANNED )
+
+        with patch.object( TestSuiteJob, "_run_suite", side_effect=_run ), \
+             patch.object( TestSuiteJob, "_reset_state_between_suites", create=True ):
+            asyncio.run( job._execute() )
+
+        assert list( job.suite_results ) == [ "integration" ]
+        assert job.cost_summary[ "all_passed" ] is False
+        assert job.overall_status == "NOT EXECUTED"
+        assert job.cost_summary[ "suites_run" ] == 1
+        assert job.cost_summary[ "total_not_executed" ] == 1
+        assert job.cost_summary[ "suites_not_run" ] == { "e2e": "cancelled before it started" }
+        assert "e2e: cancelled before it started" in job.artifacts[ "abstract" ]
+
+
 class TestResetStateBetweenSuitesBody:
     """The reset body (bug 8bd20375): truncates residue ONLY on lupin_db_test,
     NO-OPs off the test DB (dev-data safety), and never raises."""

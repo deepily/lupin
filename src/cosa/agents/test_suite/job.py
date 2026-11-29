@@ -988,6 +988,11 @@ class TestSuiteJob( AgenticJobBase ):
             total_skipped      = sum( r[ "skipped" ]                    for r in self.suite_results.values() )
             total_errors       = sum( r[ "errors" ]                     for r in self.suite_results.values() )
             total_not_executed = sum( r.get( "not_executed", 0 )        for r in self.suite_results.values() )
+            # A cancel between suites leaves later ones with no entry at all, so the totals above cannot see them and
+            # the run would read as a full pass. Each counts as not executed and is named with the reason.
+            unstarted = [ s for s in suites_to_run if s not in self.suite_results ] if self._cancel_requested else []
+            total_not_executed += len( unstarted )
+            self.suites_not_run.update( { s: "cancelled before it started" for s in unstarted } )
             total_deselected   = sum( r.get( "deselected", 0 )          for r in self.suite_results.values() )
             # A filtered run (any deselected test) is a SLICE, not a full-suite
             # gate (row f3beb6d5). This does NOT touch _classify_outcome —
