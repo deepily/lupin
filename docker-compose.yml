@@ -380,6 +380,9 @@ services:
       # every search answered 403 PATH_REFUSED. ⚠️ Env + mounts resolve at container CREATE: picking this
       # up needs `docker compose up -d --force-recreate`, never a plain restart.
       LUPIN_REUSE_REVIEW_DATA_ROOT: /mnt/DATA01/include/www.deepily.ai/projects-data/lupin/reuse-review
+      # Further folders the candidate search may read vectors from, separated by ":": the mobile app's, mounted
+      # read-only above. Only the search reads it. ⚠️ Picking this up needs `docker compose up -d --force-recreate`.
+      LUPIN_REUSE_REVIEW_EXTRA_ROOTS: /mnt/DATA01/include/www.deepily.ai/projects-data/lupin-mobile/reuse-review
       # The base the fleet data root derives from. WITHOUT THIS fleet_data_root() inside the container resolves to
       # /projects-data/lupin, which is not mounted, and the jobs page and the duplicate-check page read nothing.
       # ⚠️ Env + mounts resolve at container CREATE: picking this up needs `docker compose up -d --force-recreate`.
@@ -699,6 +702,9 @@ services:
       # every search answered 403 PATH_REFUSED. ⚠️ Env + mounts resolve at container CREATE: picking this
       # up needs `docker compose up -d --force-recreate`, never a plain restart.
       LUPIN_REUSE_REVIEW_DATA_ROOT: /mnt/DATA01/include/www.deepily.ai/projects-data/lupin/reuse-review
+      # Further folders the candidate search may read vectors from, separated by ":": the mobile app's, mounted
+      # read-only above. Only the search reads it. ⚠️ Picking this up needs `docker compose up -d --force-recreate`.
+      LUPIN_REUSE_REVIEW_EXTRA_ROOTS: /mnt/DATA01/include/www.deepily.ai/projects-data/lupin-mobile/reuse-review
       # The base the fleet data root derives from. WITHOUT THIS fleet_data_root() inside the container resolves to
       # /projects-data/lupin, which is not mounted, and the jobs page and the duplicate-check page read nothing.
       # ⚠️ Env + mounts resolve at container CREATE: picking this up needs `docker compose up -d --force-recreate`.

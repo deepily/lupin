@@ -306,6 +306,9 @@ KNOWN_DIVERGENT_ENV = {
     "LUPIN_REUSE_REVIEW_DATA_ROOT": {
         "cloud-gpu" : "2026-10-15 — the partner of the reuse-review mount, which the VM does not take (row d3f71441).",
     },
+    "LUPIN_REUSE_REVIEW_EXTRA_ROOTS": {
+        "cloud-gpu" : "2026-11-29 — the partner of the mobile reuse-review mount, which the VM does not take (row cd346217).",
+    },
     "DEEPILY_DATA_DIR": {
         "cloud-gpu" : "2026-11-13 — the partner of the code-health mount, which the VM does not take "
                       "(row 6fd6fc0c, found by row d2a18b64).",

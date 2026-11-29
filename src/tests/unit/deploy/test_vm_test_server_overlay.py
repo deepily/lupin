@@ -387,6 +387,7 @@ OVERLAY_ENV_EXEMPT = {
     "LUPIN_DM_CORPUS_DIR"                    : "2026-11-16 — the dev and test servers share one corpus folder on the dev host; the VM has none.",
     "LUPIN_MODEL_SERVER_API_KEY_FILE"        : "2026-11-16 — the overlay names the Cloud Run key through LUPIN_MODEL_SERVER_API_KEY_NAME instead.",
     "LUPIN_REUSE_REVIEW_DATA_ROOT"           : "2026-11-16 — a dev-host path the VM does not mount.",
+    "LUPIN_REUSE_REVIEW_EXTRA_ROOTS"         : "2026-11-29 — the mobile app's dev-host folder, which the VM does not mount.",
     "LUPIN_SERVER_COVERAGE"                  : "2026-11-16 — optional coverage switch, empty by default; not used on the VM.",
     "LUPIN_TEST_ADMIN_EMAIL"                 : "2026-11-16 — optional admin sign-in for smoke helpers, empty by default.",
     "LUPIN_TEST_ADMIN_PASSWORD"              : "2026-11-16 — optional, empty by default, like the admin email above it.",
