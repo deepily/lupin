@@ -24,7 +24,8 @@ Two small routers over the job service in [[rest-job-service-assessment]] and [[
 
 ## Duplicate check
 - The three routes read only the run history of the daily check, which holds counts, so they need no sign-in.
-- `runs_folder` is the history folder under the project root. The aware local time comes from the jobs router's `clock`, so a test replaces one function for both routers.
+- Each of the three routes takes `?repo=<name>`. `source_of` accepts a registered repo with a duplicate-check job row and reads that repo's folder, cron tag, job name and mark. Any other name is a 404, and no name means Lupin.
+- `runs_folder` is Lupin's history folder under the project root. The aware local time comes from the jobs router's `clock`, so a test replaces one function for both routers.
 - `installed_crontab` gets the crontab text and its zone through the jobs router's live inputs. It returns nothing for both when neither source answers, and the page then says its schedule is unknown.
 - `snapshot_now` builds the status snapshot with that schedule, with the time shifted into the crontab's zone.
 - `get_status` serves `/api/duplicate-check/status`, `get_job_summary` serves `/api/duplicate-check/job-summary` as a job-summary/1 record, and `get_page` serves `/app/duplicate-check` as HTML that browsers revalidate on each load.

@@ -23,10 +23,10 @@ pins:
 `lupin_mcp.duplicate_check_filing` files the triage rows for each run of the daily check, listing the duplicates it found. To file a saved result again, see [[duplicate-check-refile]].
 
 ## What it does
-- `correlation_key( id, text )` is `epic:dupcheck-` and 16 hex digits of the sha256 of the id and the sha256 of the definition's text. It holds no date. `for_record( finding )` drops the text and adds the key, so a result file can be refiled with no source to hand.
-- `triage_owner( declared, roster )` returns the lowercase persona key of the roster entry that matches the configured manager, whatever the case or accent. It never guesses. An empty roster raises `NoTriageOwner`, and so does a configured name that is blank, a role label or not on the roster. A row never lands on a role label or on a seat of another project.
-- `run_key( keys )` is `epic:dupcheck-run-` and 16 hex digits of the sha256 of the sorted finding keys. The same findings give the same row key.
-- `triage_payload( findings, owner, day )` builds one P5 task with no status, so the store's holding default applies. The title starts with `[LUPIN] Duplicate check <day>:` and asks whether the new functions should reuse existing ones.
+- `correlation_key( id, text, prefix )` is the job row's prefix and 16 hex digits of a sha256 over the id and the text's hash. It holds no date. `for_record( finding )` drops the text and adds the key, so a result file can be refiled with no source to hand.
+- `triage_owner( declared, roster, project )` returns the lowercase persona key of the roster entry that matches the configured manager, whatever the case or accent. It never guesses. An empty roster raises `NoTriageOwner`, and so does a configured name that is blank, a role label or not on the roster. A row never lands on a role label or on a seat of another project.
+- `run_key( keys, prefix )` is the prefix, `run-` and 16 hex digits of the sha256 of the sorted finding keys. The same findings give the same row key.
+- `triage_payload( findings, owner, day, context, prefix )` builds one P5 task with no status, so the store's holding default applies. The repo context gives the project, the accountable manager and the title prefix. The title reads `[LUPIN] Duplicate check <day>:` for Lupin and asks whether the new functions should reuse existing ones.
 - The body holds one `judge: <model id>` line for each model that ruled, so an Opus row says `judge: claude-opus-5-5`.
 - The body says why the row exists and what to do: a `DUPCHECK-VERDICT` line per function, see [[duplicate-check-verdict-lines]]. It names the owner. It lists up to 200 findings, each with up to 5 of the definitions it repeats and a count of the rest. `created_by` is "<owner> (duplicate-check-daily)" with no session id.
 - The payload also carries `finding_keys`, every finding's key, so the filer can mark them triaged. The key is removed before the create.

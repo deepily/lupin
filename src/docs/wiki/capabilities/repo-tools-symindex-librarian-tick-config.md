@@ -26,7 +26,7 @@ How the tick ([[repo-tools-symindex-librarian-tick-run]]) reads its settings and
 - `read_value( key, reader=None, errors=None )` reads one key from the configuration file fresh. It returns None for an absent or unreadable key, appends a read failure's message to `errors` and never raises.
 - `read_enabled` is true only for `true`, `1`, `yes` or `on` in any case. Anything else, including an unreadable file, is false.
 - `read_create_cap` takes `WIKI_LIBRARIAN_MAX_CREATES` from the environment when it is a positive integer, then the key `wiki librarian max creates per tick`, then 10.
-- `read_persona( key, reader, default )` returns the stripped value or the default, `cheech` unless given. The keys are `wiki librarian owner persona` and `wiki librarian accountable manager`.
+- `read_persona( key, default, reader )` returns the stripped value or the default. Only the lupin-mobile corpus keys are read this way. Lupin's owner and manager come from the repo context (`external repo lupin triage owner` and `accountable manager`).
 - `read_mobile_corpus` reads the lupin-mobile settings. A blank `wiki librarian mobile repo root` defaults to the `lupin-mobile` folder beside the checkout, and a missing folder returns None. The owner defaults to `tiffany`.
 
 ## Cron lines
