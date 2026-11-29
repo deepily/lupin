@@ -33,6 +33,7 @@ from cosa.repo.symindex import spec as symindex_spec
 from cosa.repo.symindex.candidates import vector_build
 from lupin_cli.claude_code.hooks.lib.heartbeat_hold import fleet_data_root
 from cosa.rest import job_registry as jr
+from cosa.utils.polling import wait_for_server
 from lupin_mcp import duplicate_check_audit as audit
 from lupin_mcp import duplicate_check_filing as filing
 from lupin_mcp import duplicate_check_history as history
@@ -100,6 +101,7 @@ CARRY_RUNNING     = "run_in_flight"              # another run holds the run loc
 STAGE_GUARD       = "branch_guard"
 STAGE_BASELINE    = "baseline"        # the stage named in a result file when the baseline part of an hourly slot raised after the daily part had finished
 STAGE_SETUP       = "setup"           # the stage named in a result file when the configuration, the window or the worktree failed
+STAGE_SERVER      = "server_wait"     # the stage named in a result file when the server never answered, so nothing ran
 REFUSED_EXIT      = 3                 # distinct from 0 ok, 1 failed and argparse's 2
 UNREACHED         = ( "window", "judged", "left_to_judge", "advanced_to", "clusters", "findings", "unreadable", "backlog_total", "usage", "rate_limited", "backoff_until", "pairs" )     # keys a run that stopped early never measured; filing and audit stay absent without a hook
 CARRIED           = behaviour.CARRIED     # names copied into the cron lines from the installer's environment
@@ -950,6 +952,7 @@ def run( root, now, trigger, cap, cli_path, parts, branch=BRANCH, parallel=proof
     spend = parts.get( "usage", model_transport.claude_usage_summary )
     used0 = spend()
     try:
+        if not baseline: doc[ "changed_files" ] = changed_files( root, window )       # an empty list proves a quiet window; the history line carries it
         fresh = baseline_definitions( tree, window ) if baseline else new_definitions( tree, root, window )
         doc[ "backlog_total" ] = len( fresh[ "defs" ] )
         left  = []
@@ -1187,6 +1190,7 @@ def live_parts( root=None, row=None ):
         - the filer files the run's one triage row over HTTP; it builds its store client, reads the roster and the repo's settings only when it is called
         - for a repo other than Lupin the note goes to its triage owner, and each alert to Rick and to that owner
         - the auditor queues known-miss audits in the lookup tool's data folder, reading it only when it is called
+        - server_wait waits for the server the filer and the notices call
         - the notifier sends the branch guard's alert, urgent the failure and slip alerts and noter the note after a run, each only when it is called
         - cron_has_baseline reads the crontab, only when a branch guard refusal needs the reinstall command
         - writes nothing and makes no call
@@ -1206,7 +1210,7 @@ def live_parts( root=None, row=None ):
                "structural": lambda tree, cfg: proof_cli.structural_source( tree, {}, cfg ),
                "filer": live_filer if root is None and mine else functools.partial( live_filer, root=root, prefix=prefix ),
                "auditor": live_auditor if root is None else functools.partial( live_auditor, root=root ),
-               "notifier": live_notifier, "urgent": live_urgent, "noter": live_noter,
+               "notifier": live_notifier, "urgent": live_urgent, "noter": live_noter, "server_wait": wait_for_server,
                "rows_by_mark": live_rows_by_mark if mine else functools.partial( live_rows_by_mark, project=repo, prefix=prefix ), "cron_has_baseline": baseline_installed }
     if repo != chs.DEFAULT_REPO:
         send = functools.partial( live_owner_notice, root=root, repo=repo )
@@ -1341,6 +1345,7 @@ def main( argv=None, parts=None, now=None, out=print, environ=None, err=None, cr
         - the cron modes never run the check
         - a run with no job name whose --root is another repo, or a row of another repo with no correlation_key, prints the reason on err, returns 1 and runs nothing; given parts are used as they are
         - after a run the job summary is rewritten beside the ledger, with the count of store rows that carry the job's mark
+        - before the lock, a run waits for the server when parts has server_wait ( live parts do ); a server that never answers writes a failed result and history line naming the seconds waited, and returns 1 with nothing judged
         - a run takes run_lock first; when another run holds it, prints a skipped document and returns 0 without running anything, so a boot near 10:00 that starts the cron line and the reboot line together runs the check once
     """
     ap = argparse.ArgumentParser( description="Judge the day's new definitions for duplicates." )
@@ -1390,6 +1395,16 @@ def main( argv=None, parts=None, now=None, out=print, environ=None, err=None, cr
         except ValueError as error:
             ( err or ( lambda line: print( line, file=sys.stderr ) ) )( f"duplicate-check-daily: {error}" )
             return 1
+        answered, waited = parts[ "server_wait" ]() if "server_wait" in parts else ( True, 0 )
+        if not answered:
+            when   = now or datetime.datetime.now().astimezone()
+            folder = pathlib.Path( parts[ "data_dir" ] ).joinpath( *FOLDER )
+            doc    = { "date": when.date().isoformat(), "trigger": args.trigger, "cap": args.cap, "ceiling": args.ceiling, "mode": history.MODE_BASELINE if args.baseline else history.MODE_DAILY, "branch": args.branch,
+                       "status": "failed", "stage": STAGE_SERVER, "error": f"the server did not answer: waited {waited} seconds", "judge_calls": 0, "elapsed_seconds": waited }
+            docs   = [ record( folder, f"{when.date().isoformat()}-{when.strftime( '%H%M%S' )}-{args.trigger}", doc, when ) ]
+            finish( parts, folder, when )
+            out( json.dumps( docs if args.adaptive else docs[ 0 ], indent=2, sort_keys=True ) )
+            return exit_code( docs )
         with run_lock( parts[ "data_dir" ] ) as held:
             if not held:
                 out( json.dumps( { "status": "skipped", "trigger": args.trigger, "note": "another run holds the run lock" }, indent=2, sort_keys=True ) )

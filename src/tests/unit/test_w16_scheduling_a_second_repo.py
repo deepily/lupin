@@ -3,7 +3,10 @@ The job rows, run lines and green days that let code health run on a second repo
 
 Venue: :7999-eligible. Every file is written under the test's temporary folder.
 """
+import contextlib
 import datetime
+import functools
+import io
 import json
 import pathlib
 import types
@@ -15,9 +18,12 @@ import cosa.rest.job_registry as jr
 import cosa.utils.util as cu
 from cosa.config.configuration_manager import ConfigurationManager
 from cosa.repo import code_health_settings as chs
+from cosa.repo.symindex import librarian_tick as lt
 from cosa.repo.symindex import spec as sp
 from cosa.repo.symindex import vector_refresh as vr
 from cosa.rest import job_service as svc
+from cosa.utils import polling
+from lupin_mcp import duplicate_check_daily as dd
 from lupin_mcp import cron_generate as cg
 from lupin_mcp import duplicate_check_history as history
 from lupin_mcp import job_run
@@ -386,3 +392,93 @@ def test_the_command_refuses_a_job_it_cannot_count( job, why, tmp_path, monkeypa
     root, _ = counting_tree( tmp_path, monkeypatch, None )
     out = []
     assert js.main( [ "--job", job, "--root", root ], out.append ) == 1 and why in out[ 0 ]
+
+
+def waiting( events, answers ):
+    """Ensures: returns the server wait on a fake clock, recording each probe."""
+    ticks = [ 0 ]
+    def probe( url ):
+        """Ensures: records the probe and gives the next answer, or the last one again."""
+        events.append( "probe" )
+        return answers.pop( 0 ) if len( answers ) > 1 else answers[ 0 ]
+    def sleep( seconds ): ticks[ 0 ] += seconds
+    return functools.partial( polling.wait_for_server, probe=probe, sleep=sleep, clock=lambda: ticks[ 0 ] )
+
+
+def check_run( tmp_path, monkeypatch, answers ):
+    """Ensures: runs the check, recording lock and run; ( code, events, folder, printed )."""
+    events, out = [], []
+    @contextlib.contextmanager
+    def lock( data_dir ):
+        """Ensures: records that the run lock was taken."""
+        events.append( "lock" )
+        yield True
+    monkeypatch.setattr( dd, "run_lock", lock )
+    monkeypatch.setattr( dd, "run", lambda *a, **k: events.append( "run" ) or { "status": "ok" } )
+    monkeypatch.setattr( dd, "resolve_branch", lambda root, branch: branch )
+    monkeypatch.setattr( dd, "finish", lambda parts, folder, now: None )
+    monkeypatch.setattr( dd.model_transport, "configure", lambda path=None: None )
+    parts = { "data_dir": str( tmp_path / "data" ), "server_wait": waiting( events, answers ) }
+    code  = dd.main( [ "--root", str( tmp_path ), "--cap", "5", "--trigger", "cron" ], parts=parts, now=NOW, out=out.append )
+    return code, events, pathlib.Path( parts[ "data_dir" ] ).joinpath( *dd.FOLDER ), out
+
+
+def tick_run( tmp_path, monkeypatch, answers ):
+    """Ensures: runs the tick, recording its steps; ( code, events, folder, printed )."""
+    events, out = [], io.StringIO()
+    monkeypatch.setenv( "DEEPILY_DATA_DIR", str( tmp_path / "data" ) )
+    monkeypatch.setattr( lt, "run_tick", lambda *a, **k: events.append( "run" ) or ( 0, { "ran": True, "pages": 1 } ) )
+    code = lt.main( [ "--force", "--root", str( tmp_path / "lupin" ) ], environ={ "LUPIN_JOB_TRIGGER": "cron" }, now=NOW, out=out, enabled_fn=lambda: True,
+                    make_librarian=lambda env, pending, log: events.append( "librarian" ), export_fn=lambda rows, path: None,
+                    mobile_corpus_fn=lambda: None, wait_fn=waiting( events, answers ) )
+    return code, events, tmp_path / "data" / "lupin" / "reuse-review" / "librarian", out.getvalue()
+
+
+def test_a_duplicate_check_whose_server_answers_at_once_runs( tmp_path, monkeypatch ):
+    code, events, _, _ = check_run( tmp_path, monkeypatch, [ True ] )
+    assert code == 0 and events == [ "probe", "lock", "run" ]
+
+
+def test_a_duplicate_check_takes_no_lock_before_the_server_answers( tmp_path, monkeypatch ):
+    code, events, _, _ = check_run( tmp_path, monkeypatch, [ False, False, True ] )
+    assert code == 0 and events == [ "probe", "probe", "probe", "lock", "run" ]
+
+
+def test_a_duplicate_check_that_waited_in_vain_leaves_a_line_and_runs_nothing( tmp_path, monkeypatch ):
+    code, events, folder, out = check_run( tmp_path, monkeypatch, [ False ] )
+    assert code == 1 and set( events ) == { "probe" } and len( events ) == 31
+    line, = history.read_lines( folder )
+    assert ( line[ "status" ], line[ "failure" ], line[ "trigger" ], line[ "judge_calls" ] ) == ( "failed", "server_wait: the server did not answer: waited 300 seconds", "cron", 0 )
+    assert "waited 300 seconds" in out[ 0 ]
+
+
+def test_the_live_parts_of_the_duplicate_check_wait_for_the_server( monkeypatch ):
+    monkeypatch.setattr( dd, "wait_for_server", "the wait" )
+    monkeypatch.setattr( dd.proof_cli, "base_wiring", lambda *a, **k: { "client": None, "backend": None, "data_dir": "d", "frozen_path": "f", "live": {} } )
+    assert dd.live_parts()[ "server_wait" ] == "the wait"
+
+
+def test_a_librarian_tick_whose_server_answers_at_once_runs( tmp_path, monkeypatch ):
+    code, events, _, _ = tick_run( tmp_path, monkeypatch, [ True ] )
+    assert code == 0 and events == [ "probe", "librarian", "run" ]
+
+
+def test_a_librarian_tick_touches_nothing_before_the_server_answers( tmp_path, monkeypatch ):
+    code, events, _, _ = tick_run( tmp_path, monkeypatch, [ False, False, True ] )
+    assert code == 0 and events == [ "probe", "probe", "probe", "librarian", "run" ]
+
+
+def test_a_librarian_tick_that_waited_in_vain_leaves_a_line_and_runs_nothing( tmp_path, monkeypatch ):
+    code, events, folder, out = tick_run( tmp_path, monkeypatch, [ False ] )
+    assert code == 1 and set( events ) == { "probe" }
+    line, = history.read_lines( folder )
+    assert ( line[ "outcome" ], line[ "trigger" ], line[ "reason" ] ) == ( "failed", "cron", "the server did not answer: waited 300 seconds" )
+    assert "waited 300 seconds" in out
+
+
+def test_a_librarian_tick_with_no_wait_given_uses_the_server_wait( tmp_path, monkeypatch ):
+    monkeypatch.setenv( "DEEPILY_DATA_DIR", str( tmp_path / "data" ) )
+    monkeypatch.setattr( lt, "wait_for_server", lambda: ( False, 7 ) )
+    out = io.StringIO()
+    assert lt.main( [ "--force", "--root", str( tmp_path / "lupin" ) ], environ={}, now=NOW, out=out, enabled_fn=lambda: True ) == 1
+    assert "waited 7 seconds" in out.getvalue()

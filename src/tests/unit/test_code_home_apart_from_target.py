@@ -165,7 +165,7 @@ def test_only_data_and_code_health_follow_the_target_and_the_tools_stay_lupins( 
     code, data = code_tree( tmp_path ), places / "code" / "reuse-review"
     registry   = { "defaults": { "run_env": { "LUPIN_ROOT": "{root}", "PYTHONPATH": "{root}/src" } }, "jobs": [] }
     argv, env  = job_service.run_command( registry, mobile_row( mobile ), code, data, "cron", base_env={} )
-    assert argv == [ f"{code}/.venv/bin/python", f"{code}/tool", "/HOME/h", f"{mobile_data( places )}/reuse-review/d", f"{mobile_data( places )}/code-health/c" ]
+    assert argv == [ f"{code}/.venv/bin/python", f"{code}/tool", "/HOME/h", f"{mobile_data( places )}/reuse-review/d", f"{mobile_data( places )}/code-health/c", "--root", str( mobile ) ]      # a row with repo_root passes it on
     assert env[ "OUT" ] == f"{mobile_data( places )}/code-health/e"
     assert env[ "LUPIN_ROOT" ] == code and env[ "PYTHONPATH" ] == f"{code}/src"
     assert env[ js.JOB_NAME_ENV ] == "dup-mobile", "Run now names the row to the command it starts"
@@ -175,7 +175,7 @@ def test_a_named_target_wins_over_the_row_even_for_a_lupin_row( tmp_path, places
     code, data = code_tree( tmp_path ), places / "code" / "reuse-review"
     ent        = { "job": "l", "run": { "argv": [ "{code_health}", "{data}", "{root}" ] } }
     argv, _env = job_service.run_command( { "defaults": { "run_env": {} } }, ent, code, data, "cron", base_env={}, target=str( mobile ) )
-    assert argv == [ f"{mobile_data( places )}/code-health", f"{mobile_data( places )}/reuse-review", code ]
+    assert argv == [ f"{mobile_data( places )}/code-health", f"{mobile_data( places )}/reuse-review", code, "--root", str( mobile ) ]
     assert job_service.target_folders( ent, code, data ) == ( code, data )
 
 

@@ -282,7 +282,9 @@ def test_main_runs_with_the_given_parts_prints_the_json_and_returns_one_on_a_fai
     monkeypatch.setattr( dd.model_transport, "configure", lambda path=None: configured.append( path ) )
     out = []
     rc  = dd.main( [ "--cap", "10", "--root", str( repo ), "--trigger", "cron", "--claude-cli-path", "/bin/claude" ], parts=parts_of( tmp_path ), now=NOW, out=out.append )
-    assert rc == 0 and json.loads( out[ 0 ] )[ "trigger" ] == "cron"
+    first = json.loads( out[ 0 ] )
+    assert rc == 0 and first[ "trigger" ] == "cron"
+    assert first[ "changed_files" ] == dd.changed_files( str( repo ), { "start": first[ "window" ][ "start" ], "end": first[ "window" ][ "end" ] } ) != []
     bad = dd.main( [ "--cap", "10", "--root", str( repo ) ], parts=parts_of( tmp_path ), now=NOW + datetime.timedelta( hours=1 ), out=out.append )
     assert bad == 1 and json.loads( out[ 1 ] )[ "prerequisite" ] == "claude_binary" and configured == [ "/bin/claude", None ]
 
@@ -316,7 +318,7 @@ def test_git_names_the_command_when_it_fails( tmp_path ):
 
 def test_the_live_parts_are_built_without_a_call():
     parts = dd.live_parts()
-    assert set( parts ) == { "client", "backend", "data_dir", "version_fn", "verify", "structural", "filer", "auditor", "notifier", "urgent", "noter", "rows_by_mark", "cron_has_baseline", "repo", "job", "key_prefix" } and callable( parts[ "structural" ] )
+    assert set( parts ) == { "client", "backend", "data_dir", "version_fn", "verify", "structural", "filer", "auditor", "notifier", "urgent", "noter", "rows_by_mark", "cron_has_baseline", "repo", "job", "key_prefix", "server_wait" } and callable( parts[ "structural" ] )
     assert ( parts[ "repo" ], parts[ "job" ], parts[ "key_prefix" ] ) == ( "lupin", "duplicate-check", "epic:dupcheck-" )
     assert parts[ "filer" ] is dd.live_filer and parts[ "notifier" ] is dd.live_notifier and parts[ "rows_by_mark" ] is dd.live_rows_by_mark
 

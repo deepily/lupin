@@ -50,6 +50,7 @@ from cosa.repo.symindex.wiki_lint import queue
 from cosa.rest import job_registry as jr
 from cosa.utils.atomic_json import load_json_dict
 from cosa.utils.flag_text import is_flag_on
+from cosa.utils.polling import wait_for_server
 from lupin_mcp import job_summary as js
 from lupin_mcp import job_summary_adapters as jsa
 from lupin_mcp.persona_normalization import canonical_persona_key
@@ -696,7 +697,7 @@ def _live_export():
 
 
 def main( argv=None, environ=None, now=None, out=sys.stdout, err=sys.stderr, crontab_cmd=None, make_librarian=None, export_fn=None, enabled_fn=None,
-          make_mobile_librarian=None, mobile_corpus_fn=None ):
+          make_mobile_librarian=None, mobile_corpus_fn=None, wait_fn=None ):
     """
     Run the command line.
 
@@ -707,6 +708,8 @@ def main( argv=None, environ=None, now=None, out=sys.stdout, err=sys.stderr, cro
         - with no mode flag, runs one tick and returns its exit code
         - a tick started by hand (--force, or LUPIN_JOB_TRIGGER "hand" as Run now sets it) skips the not-due check
         - a tick that is switched off logs one line and returns EXIT_DISABLED before anything is built or read
+        - a switched-on tick waits for the server ( wait_fn, or polling.wait_for_server ) before it builds the librarian or reads the store
+        - a server that never answers logs and records the seconds waited and returns 1
         - the run's job row is the one LUPIN_JOB_NAME names, else Lupin's; a refused row or repo prints one line to err and returns 1
         - Lupin's run also runs a configured lupin-mobile corpus; an unset one is logged and skipped
         - another repo's run reads no second corpus, exports no misses and checks no vectors
@@ -755,6 +758,13 @@ def main( argv=None, environ=None, now=None, out=sys.stdout, err=sys.stderr, cro
         jsa.record_librarian( folder, { "ran": False, "reason": "switched off" }, EXIT_DISABLED, now, environ )
         return EXIT_DISABLED
     pending   = os.path.join( folder, PENDING_NAME )
+    answered, waited = ( wait_fn or wait_for_server )()
+    if not answered:
+        reason = f"the server did not answer: waited {waited} seconds"
+        log( f"tick could not start: {reason}" )
+        print( json.dumps( { "ran": False, "reason": reason }, sort_keys=True ), file=out )
+        jsa.record_librarian( folder, { "ran": False, "reason": reason }, 1, now, environ )
+        return 1
     try:
         import cosa.utils.util as cu
         row       = jr.row_of_run( jr.load_registry( cu.get_project_root() ), JOB_NAME, environ.get( "LUPIN_JOB_NAME" ), args.root )

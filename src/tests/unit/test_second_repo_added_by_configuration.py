@@ -100,6 +100,7 @@ def run_check( scratch, monkeypatch, files ):
         - returns the check's data folder under the second repo
     """
     commit( scratch[ "root" ], files, "new work", 2 )
+    monkeypatch.setattr( dd, "wait_for_server", lambda: ( True, 0 ) )       # no server to poll in a unit test
     monkeypatch.setenv( "LUPIN_JOB_NAME", sr.CHECK_JOB )
     dd.main( [ "--root", str( scratch[ "root" ] ), "--cap", "20", "--claude-cli-path", "/bin/claude", "--trigger", "hand" ], now=NOW, out=lambda text: None )
     return chs.data_dir( scratch[ "root" ] ) / dd.FOLDER[ 0 ]
@@ -173,7 +174,7 @@ def test_filing_files_the_second_repos_row( scratch, monkeypatch ):
 def test_the_librarian_files_the_second_repos_rows( scratch, monkeypatch ):
     sr.require_tools( scratch[ "root" ] )
     monkeypatch.setenv( "LUPIN_JOB_NAME", sr.LIBRARIAN_JOB )
-    lt.main( [ "--root", str( scratch[ "root" ] ), "--force" ], enabled_fn=lambda: True )
+    lt.main( [ "--root", str( scratch[ "root" ] ), "--force" ], enabled_fn=lambda: True, wait_fn=lambda: ( True, 0 ) )
     rows = scratch[ "store" ].created
     assert rows, "the librarian filed no row"
     folder = chs.data_dir( scratch[ "root" ] ).parent / "reuse-review" / "librarian"

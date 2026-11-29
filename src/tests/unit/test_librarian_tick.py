@@ -357,6 +357,7 @@ def context( name="lupin", **over ):
 def run_main( args, cron, tmp_path, monkeypatch, **seams ):
     monkeypatch.setenv( "DEEPILY_DATA_DIR", str( tmp_path / "data" ) )
     seams.setdefault( "mobile_corpus_fn", lambda: None )                      # hermetic: never read the live INI for the mobile corpus
+    seams.setdefault( "wait_fn", lambda: ( True, 0 ) )                          # hermetic: never poll the live server
     out, err = io.StringIO(), io.StringIO()
     code = lt.main( [ *args, "--root", str( tmp_path / "lupin" ), "--python", "/py" ], environ=cron[ "env" ], now=NOON, out=out, err=err,
                     crontab_cmd=cron[ "cmd" ], **seams )
@@ -821,7 +822,7 @@ def test_main_runs_the_sibling_lupin_mobile_when_the_root_key_is_blank( cron, tm
     out, err = io.StringIO(), io.StringIO()
     code = lt.main( [ "--force", "--root", str( tmp_path / "lupin" ), "--python", "/py" ], environ=cron[ "env" ], now=NOON, out=out, err=err,
                     crontab_cmd=cron[ "cmd" ], make_librarian=lambda env, p, log: FakeLibrarian(), export_fn=lambda r, p: report(),
-                    enabled_fn=lambda: True,
+                    enabled_fn=lambda: True, wait_fn=lambda: ( True, 0 ),
                     make_mobile_librarian=lambda corpus, env, p, log: seen.append( corpus[ "root" ] ) or FakeLibrarian() )
     assert code == 0 and seen == [ str( tmp_path / "lupin-mobile" ) ] and "lupin_mobile" in json.loads( out.getvalue() )
 
@@ -929,7 +930,7 @@ def second_repo( cron, tmp_path, monkeypatch, pipeline ):
     out, err = io.StringIO(), io.StringIO()
     def tick( environ=None, argv=( "--force", ) ):
         return lt.main( [ *argv, "--root", str( root ) ], environ={ **cron[ "env" ], **( NAMED if environ is None else environ ) }, now=NOON, out=out, err=err, crontab_cmd=cron[ "cmd" ],
-                        export_fn=must_not_run, enabled_fn=lambda: True, mobile_corpus_fn=must_not_run )
+                        export_fn=must_not_run, enabled_fn=lambda: True, mobile_corpus_fn=must_not_run, wait_fn=lambda: ( True, 0 ) )
     return types.SimpleNamespace( root=root, store=store, tick=tick, out=out, err=err, seen=seen, folder=tmp_path / "data" / "scratch-app" / "reuse-review" / "librarian" )
 
 
