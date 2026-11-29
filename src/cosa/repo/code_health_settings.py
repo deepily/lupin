@@ -27,7 +27,8 @@ CEILING_KIND     = "duplicate check ceiling"
 JEV_LIMIT_KIND   = "jev token limit"
 OWNER_KIND       = "triage owner"
 MANAGER_KIND     = "accountable manager"
-PER_REPO_KINDS   = ( LANGUAGES_KIND, SOURCE_DIRS_KIND, TEST_DIRS_KIND, EXCLUDE_KIND, WIKI_DIR_KIND, TITLE_KIND, CEILING_KIND, JEV_LIMIT_KIND, OWNER_KIND, MANAGER_KIND )
+DAILY_CAP_KIND   = "duplicate check daily cap"
+PER_REPO_KINDS   = ( LANGUAGES_KIND, SOURCE_DIRS_KIND, TEST_DIRS_KIND, EXCLUDE_KIND, WIKI_DIR_KIND, TITLE_KIND, CEILING_KIND, JEV_LIMIT_KIND, OWNER_KIND, MANAGER_KIND, DAILY_CAP_KIND )
 CHECKOUT_PATH_WORD = "path"
 DATA_SUBDIR_KEY  = "code health data subdir"
 DATA_SUBDIR      = "code-health"
@@ -55,7 +56,7 @@ def repo_key( name, kind ):
 
     Requires:
         - name is a repo name from `external repos`
-        - kind is one of the eight per-repo kinds
+        - kind is one of PER_REPO_KINDS
 
     Ensures:
         - returns `external repo <name> <kind>`
@@ -222,6 +223,20 @@ def duplicate_check_ceiling( config, name ):
     return read_positive_int( config, repo_key( name, CEILING_KIND ) )
 
 
+def duplicate_check_daily_cap( config, name ):
+    """
+    Read the most judge calls the duplicate check may make for one repo in one calendar day.
+
+    Ensures:
+        - returns a positive int, or None when the key is blank or absent, which means the repo has no cap of its own
+
+    Raises:
+        - CodeHealthSettingError naming the key for a value that is not a positive whole number
+    """
+    key = repo_key( name, DAILY_CAP_KIND )
+    return read_positive_int( config, key ) if read_text( config, key ) else None
+
+
 def jev_token_limit( config, name ):
     """
     Read the repo's Jev token limit.
@@ -334,7 +349,7 @@ def repo_settings( config, name ):
 
     Ensures:
         - returns a dict with one entry per detection or text kind, under the kind's name with spaces as underscores
-        - the ceiling and the Jev limit are not read here, because a repo may run without either
+        - the ceiling, the daily cap and the Jev limit are not read here, because a repo may run without them
 
     Raises:
         - CodeHealthSettingError naming the key for the first bad value

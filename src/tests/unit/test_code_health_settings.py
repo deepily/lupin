@@ -277,3 +277,21 @@ def test_a_blank_malformed_repeated_or_unlisted_budget_is_refused_naming_the_key
     config.set_config( BUDGET, value )
     with pytest.raises( chs.CodeHealthSettingError, match = BUDGET ) as caught: chs.daily_call_budget( config, "claude-opus-5-5" )
     assert why in str( caught.value )
+
+
+CAP = "external repo t duplicate check daily cap"
+
+
+def test_a_repos_daily_cap_is_read_and_blank_or_absent_means_no_cap( config ):
+    assert chs.duplicate_check_daily_cap( config, "none-such" ) is None
+    assert chs.duplicate_check_daily_cap( config, "lupin" ) is None
+    config.set_config( CAP, "  " )
+    assert chs.duplicate_check_daily_cap( config, "t" ) is None
+    config.set_config( CAP, " 800 " )
+    assert chs.duplicate_check_daily_cap( config, "t" ) == 800
+
+
+@pytest.mark.parametrize( "value", [ "0", "-1", "many", "8.5" ] )
+def test_a_bad_daily_cap_is_refused_naming_the_key( config, value ):
+    config.set_config( CAP, value )
+    with pytest.raises( chs.CodeHealthSettingError, match = CAP ): chs.duplicate_check_daily_cap( config, "t" )
