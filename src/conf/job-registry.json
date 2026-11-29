@@ -82,7 +82,69 @@
       "cron_managed": true,
       "cron_log": "{code_health}/duplicate-check-daily/daily.log",
       "own_summary": true,
-      "owner_confirmed": true
+      "owner_confirmed": true,
+      "green_rule": "duplicate_check"
+    },
+    {
+      "job": "duplicate-check-lupin-mobile",
+      "enabled_key": "cron job duplicate-check-lupin-mobile enabled",
+      "catalog": "L5",
+      "title": "Duplicate check (mobile app)",
+      "description": "Several times a day this looks at the new functions and classes added to the mobile app and asks a model whether the same thing already exists elsewhere in it. It keeps a count of how many are still waiting to be judged and files a task when it finds a real duplicate.",
+      "owner": "tiffany",
+      "schedule": [
+        {
+          "cron": "30 10-22 * * *"
+        },
+        {
+          "after_boot_seconds": 600
+        }
+      ],
+      "summary_path": "{code_health}/duplicate-check-daily/job-summary.json",
+      "scan_debt": true,
+      "fix_debt": true,
+      "fix_debt_key": "prefix:epic:dupcheck-lupin-mobile-",
+      "detail_link": "/app/duplicate-check?repo=lupin-mobile",
+      "lock_path": "{code_health}/duplicate-check-daily/run.lock",
+      "rows": [],
+      "evidence": [
+        {
+          "label": "Run ledger",
+          "path": "code-health/duplicate-check-daily/runs.jsonl",
+          "href": null
+        },
+        {
+          "label": "Daily log",
+          "path": "code-health/duplicate-check-daily/daily.log",
+          "href": null
+        }
+      ],
+      "run": {
+        "argv": [
+          "{python}",
+          "-m",
+          "lupin_mcp.duplicate_check_daily",
+          "--adaptive",
+          "--branch",
+          "auto",
+          "--claude-cli-path",
+          "{home}/.local/bin/claude",
+          "--trigger",
+          "hand"
+        ],
+        "env": {
+          "COSA_VOICE_MANAGERS__LUPIN_MOBILE": "tiffany"
+        }
+      },
+      "cron_tag": "duplicate-check-daily-lupin-mobile",
+      "cron_managed": true,
+      "cron_log": "{code_health}/duplicate-check-daily/daily.log",
+      "own_summary": true,
+      "owner_confirmed": false,
+      "green_rule": "duplicate_check",
+      "repo": "lupin-mobile",
+      "repo_root": "/mnt/DATA01/include/www.deepily.ai/projects/lupin-mobile",
+      "correlation_key": "epic:dupcheck-lupin-mobile-"
     },
     {
       "job": "wiki-librarian",
@@ -133,7 +195,60 @@
       "cron_managed": true,
       "cron_log": "{data}/librarian/librarian.log",
       "own_summary": true,
-      "owner_confirmed": true
+      "owner_confirmed": true,
+      "green_rule": "librarian"
+    },
+    {
+      "job": "wiki-librarian-lupin-mobile",
+      "enabled_key": "cron job wiki-librarian-lupin-mobile enabled",
+      "catalog": "L1",
+      "title": "Wiki librarian (mobile app)",
+      "description": "Each morning this checks the mobile app's documentation pages against its code and flags pages that have fallen out of step. It turns what it finds into tasks.",
+      "owner": "tiffany",
+      "schedule": [
+        {
+          "cron": "47 10 * * *"
+        },
+        {
+          "after_boot_seconds": 240
+        }
+      ],
+      "summary_path": "{data}/librarian/job-summary.json",
+      "scan_debt": true,
+      "fix_debt": true,
+      "rows": [],
+      "evidence": [
+        {
+          "label": "Log",
+          "path": "librarian/librarian.log",
+          "href": null
+        },
+        {
+          "label": "Tick state",
+          "path": "librarian/tick-state.json",
+          "href": null
+        }
+      ],
+      "run": {
+        "argv": [
+          "{python}",
+          "-m",
+          "cosa.repo.symindex.librarian_tick"
+        ],
+        "env": {
+          "COSA_VOICE_MANAGERS__LUPIN_MOBILE": "tiffany"
+        }
+      },
+      "cron_tag": "wiki-librarian-tick-lupin-mobile",
+      "cron_managed": true,
+      "cron_log": "{data}/librarian/librarian.log",
+      "own_summary": true,
+      "owner_confirmed": false,
+      "green_rule": "librarian",
+      "repo": "lupin-mobile",
+      "repo_root": "/mnt/DATA01/include/www.deepily.ai/projects/lupin-mobile",
+      "correlation_key": "epic:wiki-librarian-lupin-mobile",
+      "rollup_prefix": "[LUPIN] wiki-librarian rollup (lupin-mobile): "
     },
     {
       "job": "reuse-behaviour",
@@ -224,7 +339,8 @@
       "cron_tag": "reuse-vector-refresh",
       "cron_managed": true,
       "cron_log": "{data}/refresh/refresh.log",
-      "own_summary": true
+      "own_summary": true,
+      "green_rule": "vector_refresh"
     },
     {
       "job": "shadow-audit",

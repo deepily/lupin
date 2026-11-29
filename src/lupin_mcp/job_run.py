@@ -85,7 +85,7 @@ def recorded_since( summary_path, started ):
     except ( KeyError, TypeError, ValueError ): return False
 
 
-def run_and_report( summary_path, job, command, mode=None, count_re=None, drained_re=None, environ=None, runner=stream_run, write_record=True, clean_codes=( 0, ) ):
+def run_and_report( summary_path, job, command, mode=None, count_re=None, drained_re=None, environ=None, runner=stream_run, write_record=True, clean_codes=( 0, ), trigger="cron", lines=None ):
     """
     Run a command and write the record of the run.
 
@@ -97,6 +97,8 @@ def run_and_report( summary_path, job, command, mode=None, count_re=None, draine
         - the scan debt and drained figures come from the patterns, when they match
         - with write_record false (a job that writes its own record) nothing is written when the command was clean or the job wrote its own record during the run
         - a job that writes its own record and exits with a failing code before writing it still gets a failed record, so a crash never leaves the old record standing
+        - such a crash also gets a run line when lines names the job's green rule: a history line for the duplicate check, a job_summary line for the others
+        - trigger is recorded when the environment names none
     """
     started = datetime.datetime.now().astimezone()
     try:
@@ -105,13 +107,35 @@ def run_and_report( summary_path, job, command, mode=None, count_re=None, draine
     except OSError as error:
         code, out, err = 127, "", f"job_run: could not start {command[ 0 ]}: {error}\n"
     if runner is not stream_run: sys.stdout.write( out ); sys.stderr.write( err )      # stream_run has already passed the output through
-    attempt = { "started_at": js.iso_now( started ), "finished_at": js.iso_now(), "trigger": js.trigger_from_env( "cron", environ ), "outcome": "clean" if code in clean_codes else "failed",
+    attempt = { "started_at": js.iso_now( started ), "finished_at": js.iso_now(), "trigger": js.trigger_from_env( trigger, environ ), "outcome": "clean" if code in clean_codes else "failed",
                 "stage": None if code in clean_codes else "command", "failure": None if code in clean_codes else f"exit {code}", "evidence": None, "mode": mode }
     count, drained = last_int( count_re, out + err ), last_int( drained_re, out + err )
     scan = { "unit": "items", "count": count, "drained_last_run": drained } if count is not None else None
-    if write_record or ( code not in clean_codes and not recorded_since( summary_path, started ) ): js.write_summary( summary_path, job, attempt, scan, None, count )
+    crashed = not write_record and code not in clean_codes and not recorded_since( summary_path, started )
+    if write_record or crashed: js.write_summary( summary_path, job, attempt, scan, None, count )
+    if crashed and lines is not None: add_run_line( pathlib.Path( summary_path ).parent, job, lines, attempt )
     hs.refresh_best_effort( environ )                                  # leave the container a fresh copy of the crontab
     return code
+
+
+def add_run_line( folder, job, rule, attempt ):
+    """
+    Write the run line of a job that ended before it could write its own.
+
+    Requires:
+        - folder holds the job's run lines; rule is the row's green rule; attempt is a failed attempt
+    Ensures:
+        - the duplicate check gets a line in its history's shape, so its readers stay whole
+        - any other job gets a job_summary run line whose reason is the failure
+        - a line that cannot be written is dropped, and the run's exit code stands
+    """
+    if rule != "duplicate_check":
+        js.append_run( folder / js.RUNS_FILE, attempt, { "job": job, "reason": attempt[ "failure" ] } )
+        return
+    from lupin_mcp import duplicate_check_history as history
+    doc = { "status": "failed", "trigger": attempt[ "trigger" ], "started_at": attempt[ "started_at" ], "stage": attempt[ "stage" ], "error": attempt[ "failure" ] }
+    try: history.append_line( folder, history.line_of( doc, None ) )
+    except OSError: return
 
 
 def with_trigger( argv, trigger ):
@@ -163,7 +187,8 @@ def main( argv=None, environ=None, runner=stream_run, config=None ):
         - returns 0 after one line naming the INI key when the job's switch is false: it writes one record with outcome disabled, never starts the command; cron, boot and manual runs all pass here
         - a job whose registry entry has no enabled_key has no switch and runs as before
         - config is the ConfigurationManager the switch is read from; None builds one from LUPIN_CONFIG_MGR_CLI_ARGS
-        - with --from-registry and --root, the registry command gets --root <value> appended, so a job of another repo runs against that repo's checkout
+        - with --from-registry, the command ends with --root for --root's value, else for the row's repo_root (run_command)
+        - a run with no --trigger is recorded as hand
         - the summary path, {data} and {code_health} follow --root, else the row's repo_root; {root}, {python} and {home} stay the Lupin root's
         - the command's environment names the job in LUPIN_JOB_NAME
     """
@@ -174,8 +199,8 @@ def main( argv=None, environ=None, runner=stream_run, config=None ):
     parser.add_argument( "--count-re", default=None )
     parser.add_argument( "--drained-re", default=None )
     parser.add_argument( "--from-registry", action="store_true", help="take the command and its environment from the job's registry entry, as Run now does" )
-    parser.add_argument( "--trigger", default="cron", choices=sorted( TRIGGER_WORDS ), help="with --from-registry: how this run was started" )
-    parser.add_argument( "--root", default=None, help="with --from-registry: the checkout of the repo this row belongs to, passed to the command as --root" )
+    parser.add_argument( "--trigger", default="hand", choices=sorted( TRIGGER_WORDS ), help="how this run was started; the cron entry script always passes its word" )
+    parser.add_argument( "--root", default=None, help="with --from-registry: the checkout to work on, in place of the row's repo_root; it reaches the command as --root" )
     parser.add_argument( "command", nargs=argparse.REMAINDER )
     args    = parser.parse_args( argv )
     command = args.command[ 1: ] if args.command[ :1 ] == [ "--" ] else args.command
@@ -206,10 +231,10 @@ def main( argv=None, environ=None, runner=stream_run, config=None ):
     if args.from_registry and not command:
         command, environ = run_command( registry, entry, root, data, args.trigger, environ, args.root )
         command = with_trigger( command, args.trigger )
-        if args.root is not None: command = [ *command, "--root", args.root ]
     path    = jr.resolve_path( entry[ "summary_path" ], root, target_data, checkout )
     environ = { **environ, js.JOB_NAME_ENV: args.job }      # a copy: a command given after -- learns its row too, and this process's environment stays as it was
-    return run_and_report( path, args.job, command, args.mode, args.count_re, args.drained_re, environ, runner, write_record=not entry.get( "own_summary" ), clean_codes=tuple( entry.get( "clean_exit_codes", [ 0 ] ) ) )
+    return run_and_report( path, args.job, command, args.mode, args.count_re, args.drained_re, environ, runner, write_record=not entry.get( "own_summary" ), clean_codes=tuple( entry.get( "clean_exit_codes", [ 0 ] ) ),
+                           trigger=args.trigger, lines=entry.get( "green_rule" ) )
 
 
 if __name__ == "__main__":  # pragma: no cover - process entry point

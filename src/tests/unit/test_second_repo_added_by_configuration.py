@@ -187,7 +187,6 @@ def test_the_librarian_files_the_second_repos_rows( scratch, monkeypatch ):
     assert sr.folder_snapshot( scratch[ "lupin" ] ) == scratch[ "before" ]
 
 
-@turns_green_with( "W1-6" )
 def test_the_scheduled_command_of_each_scratch_row_names_its_repo_and_its_row( scratch ):
     code     = cu.get_project_root()
     registry = jr.load_registry( code )

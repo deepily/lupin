@@ -39,7 +39,7 @@ def test_lupins_generated_lines_are_the_ones_captured_before_the_repo_key_existe
     """Compare the real registry's lines with a golden file the unchanged generator wrote."""
     golden = GOLDEN.read_text().splitlines()
     assert len( golden ) == 24, "the header and Lupin's 23 job lines"
-    assert normalised_lines() == golden
+    assert [ line for line in normalised_lines() if "-lupin-mobile" not in line ] == golden
 
 
 def second_repo_tree( tmp_path, monkeypatch, **extra ):

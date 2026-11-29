@@ -6,12 +6,17 @@ One small file per job, rewritten whole by rename, so a reader never sees half a
 It carries no health field. The reader computes health from the registry, this record and the clock,
 because a dead job cannot write "I am dead". Null means "not reported", never zero. Design: planning-is-prompting
 src/rnd/2026.11.07-background-job-reporting-format.md section 1.
+
+`green_days` reads a job's run lines and counts the days on which a scheduled run proved its own work.
+From the command line, `python -m lupin_mcp.job_summary --job <registry name>` prints that count.
 """
+import argparse
 import datetime
 import json
 import os
 import pathlib
 import sys
+import zoneinfo
 
 from cosa.utils.atomic_json import write_json_atomic
 
@@ -26,6 +31,10 @@ TRIGGER_ENV     = "LUPIN_JOB_TRIGGER"                                 # set to "
 JOB_NAME_ENV    = "LUPIN_JOB_NAME"                                    # the registry row's job name, set by job_service.run_command and job_run
 SCAN_KEYS       = ( "unit", "count", "never_checked", "drained_last_run", "arrived_last_interval", "freshness" )
 FIX_KEYS        = ( "unit", "own_mark", "unfiled", "opened_in_run", "kind", "open_reported" )
+RUNS_FILE       = "runs.jsonl"
+GREEN_RULES     = ( "duplicate_check", "librarian", "vector_refresh" )   # a registry row's green_rule
+SCHEDULED       = ( "cron", "boot", "reboot" )                          # the duplicate check's ledger calls a boot run reboot
+HOST_ZONE       = "America/New_York"                                    # a green day is the host's local calendar day
 
 
 def iso_now( now=None ):
@@ -248,3 +257,126 @@ def append_run( runs_path, attempt, extra=None ):
         return True
     except OSError:
         return False
+
+
+def unproved( line, rule ):
+    """
+    Say why one run line does not prove work.
+
+    Requires:
+        - line is a dict from a job's runs.jsonl; rule is one of GREEN_RULES
+    Ensures:
+        - returns [] for a cron or boot run, not backfilled, that meets the rule
+        - otherwise returns the conditions it failed, in words; a hand, backfilled or not-due run names only that
+        - duplicate_check: status ok, no failure, and either a definition judged or a recorded empty list of changed files
+        - librarian: outcome clean or carried, and a page linted
+        - vector_refresh: outcome clean, and vector rows above zero and equal to index rows
+    """
+    if line.get( "backfilled" ): return [ "backfilled line" ]
+    if line.get( "trigger" ) not in SCHEDULED: return [ f"{line.get( 'trigger' )} run" ]
+    if line.get( "reason" ) == "not due": return [ "not due" ]
+    failed = []
+    if rule == "duplicate_check":
+        if line.get( "status" ) != "ok": failed.append( f"status {line.get( 'status' )}" )
+        if line.get( "failure" ): failed.append( f"failure: {line[ 'failure' ]}" )
+        if not line.get( "judged" ) and line.get( "changed_files" ) != []: failed.append( "judged nothing, and no empty changed-file list" )
+        return failed
+    wanted = ( "clean", "carried" ) if rule == "librarian" else ( "clean", )
+    if line.get( "outcome" ) not in wanted: failed.append( f"outcome {line.get( 'outcome' )}" )
+    if rule == "librarian":
+        if not line.get( "pages_linted" ): failed.append( "no page linted" )
+        return failed
+    vectors, index = line.get( "vector_rows" ), line.get( "index_rows" )
+    if not vectors: failed.append( f"vector rows {vectors}" )
+    elif vectors != index: failed.append( f"vector rows {vectors}, index rows {index}" )
+    return failed
+
+
+def green_days( lines, rule, zone=HOST_ZONE ):
+    """
+    Count the days on which a job proved its own work.
+
+    Requires:
+        - lines are run lines, each with an ISO-8601 started_at; rule is one of GREEN_RULES
+    Ensures:
+        - returns { green, judged_green, not_green }
+        - green counts each calendar day in zone with at least one run unproved passes; two such runs count once
+        - days need not be consecutive, and no gap restarts the count
+        - judged_green counts the green days on which a passing run judged a definition, and is None for the other rules
+        - not_green maps each day that had runs and was not green to the failed conditions, from its scheduled runs when it had any
+    Raises:
+        - ValueError for a rule that is not one of GREEN_RULES
+    """
+    if rule not in GREEN_RULES: raise ValueError( f"green rule must be one of {GREEN_RULES}, got {rule!r}" )
+    where = zoneinfo.ZoneInfo( zone )
+    days  = {}
+    for line in lines:
+        day = datetime.datetime.fromisoformat( line[ "started_at" ] ).astimezone( where ).date().isoformat()
+        days.setdefault( day, [] ).append( line )
+    green, judged, not_green = 0, 0, {}
+    for day, found in sorted( days.items() ):
+        passed = [ line for line in found if not unproved( line, rule ) ]
+        if passed:
+            green  += 1
+            judged += any( line.get( "judged" ) for line in passed )
+            continue
+        scheduled = [ line for line in found if line.get( "trigger" ) in SCHEDULED and not line.get( "backfilled" ) ]
+        not_green[ day ] = list( dict.fromkeys( why for line in scheduled or found for why in unproved( line, rule ) ) )
+    return { "green": green, "judged_green": judged if rule == "duplicate_check" else None, "not_green": not_green }
+
+
+def runs_folder( job, root ):
+    """
+    Find the folder that holds a registry job's run lines, and its green rule.
+
+    Requires:
+        - root is the Lupin root
+    Ensures:
+        - returns ( folder, rule ): the folder of the row's summary_path under the repo the row works on, and its green_rule
+    Raises:
+        - ValueError when the registry has no such job, or its row has no green_rule
+    """
+    import cosa.rest.job_registry as jr
+    from cosa.rest.job_service import bootstrap_env, target_folders
+    from cosa.repo.symindex.paths import data_dir
+    registry = jr.load_registry( root )
+    entry    = next( ( j for j in registry[ "jobs" ] if j[ "job" ] == job ), None )
+    if entry is None: raise ValueError( f"no job {job} in the registry" )
+    if not entry.get( "green_rule" ): raise ValueError( f"job {job} has no green_rule, so no day of it can be counted" )
+    for name, value in bootstrap_env( registry, root ).items(): os.environ.setdefault( name, value )
+    checkout, data = target_folders( entry, root, data_dir( root ) )
+    return jr.resolve_path( entry[ "summary_path" ], root, data, checkout ).parent, entry[ "green_rule" ]
+
+
+def main( argv=None, out=print ):
+    """
+    Print how many days of one job were green.
+
+    Requires:
+        - argv holds --job with a registry job name
+    Ensures:
+        - prints the count of green days, for the duplicate check how many of them judged a definition, then each day with runs that was not green and why
+        - prints the numbers of any unreadable run lines
+        - returns 0, or 1 with the reason for a job that cannot be counted
+    """
+    parser = argparse.ArgumentParser( description="Count a job's green days from its run lines." )
+    parser.add_argument( "--job", required=True )
+    parser.add_argument( "--root", default=None, help="the Lupin checkout; the default is LUPIN_ROOT" )
+    args = parser.parse_args( argv )
+    from lupin_mcp.duplicate_check_history import read_history
+    import cosa.utils.util as cu
+    try: folder, rule = runs_folder( args.job, args.root or cu.get_project_root() )
+    except ValueError as error:
+        out( f"job-summary: {error}" )
+        return 1
+    read = read_history( folder )
+    got  = green_days( read[ "lines" ], rule )
+    out( f"{args.job}: {got[ 'green' ]} green days, from {folder / RUNS_FILE}" )
+    if got[ "judged_green" ] is not None: out( f"green days that judged at least one definition: {got[ 'judged_green' ]}" )
+    for day, why in got[ "not_green" ].items(): out( f"not green {day}: {'; '.join( why )}" )
+    if read[ "bad" ]: out( f"skipped unreadable line(s): {', '.join( str( n ) for n in read[ 'bad' ] )}" )
+    return 0
+
+
+if __name__ == "__main__":  # pragma: no cover - process entry point
+    sys.exit( main() )

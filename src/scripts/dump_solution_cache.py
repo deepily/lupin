@@ -45,6 +45,7 @@ if lupin_root is None:  # pragma: no cover — unreachable in-process: importing
 src_path = os.path.join( lupin_root, "src" )
 if src_path not in sys.path: sys.path.insert( 0, src_path )
 import cosa.utils.util as cu
+from cosa.utils.polling import poll_until
 
 PG_CONTAINER     = "lupin-postgres"
 PG_USER          = "lupin_dev"
@@ -373,27 +374,6 @@ def snapshot_ids( db, runner=subprocess.run ):
     """
     out = run_argv( psql_argv( db, f"SELECT id_hash FROM {SNAPSHOT_TABLE};" ), runner=runner )
     return { l.strip() for l in out.splitlines() if l.strip() }
-
-
-def poll_until( probe, timeout_s, interval_s, sleep=time.sleep, clock=time.monotonic ):
-    """
-    Call probe() until it answers truthy or the budget runs out.
-
-    Requires:
-        - probe is a zero-argument callable; timeout_s / interval_s are seconds
-        - sleep / clock are injection seams (tests pass a fake clock; nothing sleeps)
-
-    Ensures:
-        - probe() is called at least once, even with timeout_s == 0
-        - returns the first truthy result, or None when the budget expired
-        - never sleeps after the last attempt
-    """
-    deadline = clock() + timeout_s
-    while True:
-        result = probe()
-        if result: return result
-        if clock() >= deadline: return None
-        sleep( interval_s )
 
 
 def login( base_url, email, password, http ):

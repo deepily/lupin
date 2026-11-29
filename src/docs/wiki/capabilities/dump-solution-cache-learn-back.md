@@ -6,7 +6,6 @@ pins:
   - scripts.dump_solution_cache.queue_jobs@d6ac9b7465
   - scripts.dump_solution_cache.probe_job_terminal@c1b930bc28
   - scripts.dump_solution_cache.snapshot_ids@adbee4b869
-  - scripts.dump_solution_cache.poll_until@40ba3c0807
   - scripts.dump_solution_cache.login@2155ace636
   - scripts.dump_solution_cache.ask_v2@35f68ab1ff
   - scripts.dump_solution_cache.settle_first_ask@7e724bbf30
@@ -19,7 +18,7 @@ After the delete, the tool asks the server one question and checks that the empt
 - `login` logs in and returns the bearer token, and raises `RuntimeError` on a non-200. `ask_v2` posts one question to `/api/v2/ask`.
 - `snapshot_ids` lists every `id_hash` now in the snapshot table, so a new row can be proven fresh.
 - `queue_jobs` reads one queue's job metadata list. `probe_job_terminal` looks once for a job in the done or dead queue.
-- `poll_until` calls a probe until it answers truthy or the time runs out. It calls it at least once, and sleep and clock can be replaced in tests.
+- The waits use `cosa.utils.polling.poll_until`, which calls a probe until it answers truthy or the time runs out.
 - `settle_first_ask` waits for the first ask to finish and names the snapshot row it wrote.
 - `latest_snapshot_row` fetches the id, user, routing command and correctness columns of one snapshot row.
 - `verify_learn_back` returns receipts that show the emptied cache still learns.

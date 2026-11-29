@@ -366,6 +366,7 @@ def run_command( registry, ent, root, data, trigger, base_env=None, target=None 
     Ensures:
         - returns ( argv, env ): argv is run.argv expanded; env is base_env (default os.environ), then the registry's run_env, then the job's run.env, then LUPIN_JOB_TRIGGER set to trigger and LUPIN_JOB_NAME to the row's job
         - {data} and {code_health} are the target repo's folders (target_folders); {root}, {python} and {home} stay Lupin's
+        - argv ends with --root and the checkout for a named target, else for a row that has a repo_root; a Lupin row has none, so its argv is unchanged
         - this is the one place Run now and the cron entry script both read a job's command from
     """
     checkout, target_data = target_folders( ent, root, data, target )
@@ -373,7 +374,9 @@ def run_command( registry, ent, root, data, trigger, base_env=None, target=None 
     values = ( root, target_data, home, pip, deepily, checkout )
     env    = { **( os.environ if base_env is None else base_env ), **expand( registry[ "defaults" ][ "run_env" ], *values ), **expand( ent[ "run" ].get( "env", {} ), *values ),
                js.TRIGGER_ENV: trigger, js.JOB_NAME_ENV: ent[ "job" ] }
-    return expand( ent[ "run" ][ "argv" ], *values ), env
+    flag = target if target is not None else ent.get( "repo_root" )
+    argv = expand( ent[ "run" ][ "argv" ], *values )
+    return argv if flag is None else [ *argv, "--root", flag ], env
 
 
 def bootstrap_env( registry, root ):
