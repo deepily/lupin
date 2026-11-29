@@ -73,3 +73,52 @@ def test_installed_crontab_asks_the_job_cards_live_inputs_for_the_text_and_the_z
 def test_the_page_carries_the_installed_schedule_so_a_snapshot_without_it_reddens( client ):
     page = client.get( "/app/duplicate-check" ).text
     assert "Schedule read from the crontab: 0 10 * * *." in page and "lateness is not judged" not in page
+
+
+SCRATCH = "scratch-app"
+ROWS    = [ { "job": "duplicate-check", "cron_tag": "duplicate-check-daily", "run": { "argv": [ "p", "-m", dcs.DAILY_MODULE ] } },
+            { "job": f"duplicate-check-{SCRATCH}", "repo": SCRATCH, "cron_tag": f"duplicate-check-daily-{SCRATCH}", "correlation_key": f"epic:dupcheck-{SCRATCH}-",
+              "run": { "argv": [ "p", "-m", dcs.DAILY_MODULE ] } },
+            { "job": "wiki-librarian-rowless-app", "repo": "rowless-app", "run": { "argv": [ "p", "-m", "cosa.repo.symindex.librarian_tick" ] } } ]
+
+
+@pytest.fixture
+def repos( tmp_path, monkeypatch ):
+    """
+    Serve Lupin's row, the scratch repo's row and a repo with no duplicate-check row.
+
+    Ensures:
+        - each name but `unregistered` is registered, and the scratch repo has one finished run
+    """
+    monkeypatch.setenv( "DEEPILY_DATA_DIR", str( tmp_path / "data" ) )
+    monkeypatch.setattr( dcs.job_registry, "load_registry", lambda root: { "jobs": ROWS + [ { **ROWS[ 1 ], "job": "x", "repo": "unregistered" } ] } )
+    monkeypatch.setattr( dcs.paths, "registered_repo_names", lambda config: [ "lupin", SCRATCH, "rowless-app" ] )
+    monkeypatch.setattr( dcs.reuse_ledger_sync, "repo_root", lambda config, name: str( tmp_path / name ) )
+    monkeypatch.setattr( dcs, "installed_crontab", lambda: ( f"30 11 * * * run # duplicate-check-daily-{SCRATCH}\n", None ) )
+    monkeypatch.setattr( dcs.job_summary, "clock", lambda: NOW )
+    hist.append_line( tmp_path / "data" / SCRATCH / "code-health" / "duplicate-check-daily",
+                      hist.line_of( { "status": "ok", "trigger": "cron", "started_at": "2026-11-08T11:30:00-05:00", "carried": [], "owed": 0, "judged": 4, "judge_calls": 4,
+                                      "elapsed_seconds": 2.0, "branch": "wip-scratch" }, "r.json" ) )
+    app = FastAPI()
+    app.include_router( dcs.router )
+    return TestClient( app )
+
+
+def test_a_registered_repo_with_a_row_answers_with_its_name_folder_and_job( repos ):
+    body = repos.get( f"/api/duplicate-check/status?repo={SCRATCH}" ).json()
+    assert ( body[ "repo" ], body[ "job" ], body[ "runs" ][ 0 ][ "branch" ] ) == ( SCRATCH, f"duplicate-check-{SCRATCH}", "wip-scratch" )
+    assert body[ "schedule" ][ "cron" ] == [ "30 11 * * *" ]
+    record = repos.get( f"/api/duplicate-check/job-summary?repo={SCRATCH}" ).json()
+    assert ( record[ "job" ], record[ "fix_debt" ][ "own_mark" ] ) == ( f"duplicate-check-{SCRATCH}", f"prefix:epic:dupcheck-{SCRATCH}-" )
+    assert f"Duplicate check: {SCRATCH} " in repos.get( f"/app/duplicate-check?repo={SCRATCH}" ).text
+
+
+def test_lupin_by_name_answers_from_lupins_row_with_the_default_mark( repos ):
+    body = repos.get( "/api/duplicate-check/status?repo=lupin" ).json()
+    assert ( body[ "repo" ], body[ "job" ], body[ "summary" ][ "fix_debt" ][ "own_mark" ] ) == ( "lupin", "duplicate-check", "prefix:epic:dupcheck-" )
+
+
+@pytest.mark.parametrize( "name", [ "lupin-mobile", "rowless-app", "unregistered", "../lupin", "" ] )
+@pytest.mark.parametrize( "path", [ "/api/duplicate-check/status", "/api/duplicate-check/job-summary", "/app/duplicate-check" ] )
+def test_a_repo_without_a_registered_duplicate_check_row_is_404_on_every_route( repos, path, name ):
+    assert repos.get( path, params={ "repo": name } ).status_code == 404

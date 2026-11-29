@@ -184,7 +184,7 @@ def test_an_empty_history_gives_a_snapshot_of_nothing_known( tmp_path ):
 def test_the_note_says_what_a_run_did_and_is_none_for_a_quiet_one( tmp_path ):
     snap = snapshot_of( tmp_path )
     busy = row( 8, 11, calls=300, judged=290 )
-    assert st.note_of( busy, snap ) == "Duplicate check daily run: 290 judged in 300 calls; 700 left to judge; zero by 2026-11-09."
+    assert st.note_of( busy, snap ) == "Duplicate check daily run on lupin: 290 judged in 300 calls; 700 left to judge; zero by 2026-11-09."
     assert st.note_of( row( 8, 12 ), { **snap, "backlog": { **snap[ "backlog" ], "total": 0 } } ) is None, "no calls and nothing left"
     quiet_but_owing = st.note_of( row( 8, 12 ), snap )
     assert quiet_but_owing is not None and "0 judged in 0 calls" in quiet_but_owing
@@ -300,3 +300,20 @@ def test_the_summary_carries_the_job_name_the_run_set_and_lupins_without_one( tm
     assert json.loads( st.write_job_summary( tmp_path, now ).read_text() )[ "job" ] == "duplicate-check"
     monkeypatch.setenv( "LUPIN_JOB_NAME", "duplicate-check-scratch-app" )
     assert json.loads( st.write_job_summary( tmp_path, now ).read_text() )[ "job" ] == "duplicate-check-scratch-app"
+
+
+def test_a_note_and_a_page_name_the_repo_of_the_folder_they_were_read_from( tmp_path ):
+    folder = tmp_path / "scratch-app" / "code-health" / "duplicate-check-daily"
+    hist.append_line( folder, hist.read_lines( folder_with( tmp_path / "seed", row( 8, 11, judged=3, calls=3 ) ) )[ 0 ] )
+    snap = st.snapshot( folder, NOW )
+    assert snap[ "repo" ] == "scratch-app"
+    assert st.note_of( hist.read_lines( folder )[ -1 ], snap ).startswith( "Duplicate check daily run on scratch-app: " )
+    assert "Duplicate check: scratch-app " in st.render_html( snap )
+    assert st.snapshot( tmp_path / "elsewhere", NOW )[ "repo" ] == "lupin"
+
+
+def test_a_job_rows_own_tag_name_and_mark_reach_the_snapshot( tmp_path ):
+    tab  = "0 10 * * * run # duplicate-check-daily\n30 11 * * * run # duplicate-check-daily-scratch-app\n"
+    snap = st.snapshot( tmp_path, NOW, tab, cron_tag="duplicate-check-daily-scratch-app", job="duplicate-check-scratch-app", own_mark="prefix:epic:dupcheck-scratch-app-" )
+    assert snap[ "schedule" ][ "cron" ] == [ "30 11 * * *" ] and snap[ "job" ] == "duplicate-check-scratch-app"
+    assert ( snap[ "summary" ][ "job" ], snap[ "summary" ][ "fix_debt" ][ "own_mark" ] ) == ( "duplicate-check-scratch-app", "prefix:epic:dupcheck-scratch-app-" )
