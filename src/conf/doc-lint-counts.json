@@ -49,7 +49,6 @@
     "src/cosa/tests/unit/agents/decision_proxy/test_conformal_wrapper.py": 1,
     "src/cosa/tests/unit/agents/decision_proxy/test_listener.py": 1,
     "src/cosa/tests/unit/agents/decision_proxy/test_main_profile_loading.py": 5,
-    "src/cosa/tests/unit/agents/decision_proxy/test_proxy_decision_embeddings.py": 8,
     "src/cosa/tests/unit/agents/decision_proxy/test_responder.py": 2,
     "src/cosa/tests/unit/agents/decision_proxy/test_smart_router.py": 3,
     "src/cosa/tests/unit/agents/decision_proxy/test_trust_tracker.py": 3,

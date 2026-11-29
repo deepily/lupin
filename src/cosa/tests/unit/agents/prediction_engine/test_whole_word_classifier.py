@@ -12,7 +12,7 @@ from types import SimpleNamespace
 import pytest
 
 import scripts.recategorise_prediction_decisions as script
-from cosa.agents.decision_proxy import category_classifier
+from cosa.agents.prediction_engine import category_classifier
 from cosa.agents.prediction_engine import config as cfg
 from cosa.agents.prediction_engine.notification_category_classifier import NotificationCategoryClassifier
 from cosa.agents.prediction_engine.prediction_engine import PredictionEngine

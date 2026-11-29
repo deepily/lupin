@@ -82,7 +82,7 @@ from cosa.agents.prediction_engine.config import (
     RESPONSE_TYPE_OPEN_ENDED,
     RESPONSE_TYPE_OPEN_ENDED_BATCH,
 )
-from cosa.agents.decision_proxy.cbr_decision_store import is_blank_case
+from cosa.agents.prediction_engine.blank_case import is_blank_case
 from cosa.agents.prediction_engine.prediction_result import PredictionResult
 from cosa.agents.prediction_engine import evidence_recorder
 from cosa.agents.prediction_engine import failure_visibility
@@ -268,7 +268,7 @@ class PredictionEngine:
         """Lazy-load the decision embedding store."""
         if self._embedding_store is None:
             try:
-                from cosa.agents.decision_proxy.proxy_decision_embeddings import ProxyDecisionEmbeddings
+                from cosa.agents.prediction_engine.proxy_decision_embeddings import ProxyDecisionEmbeddings
 
                 self._embedding_store = ProxyDecisionEmbeddings(
                     table_name    = self.lancedb_table,

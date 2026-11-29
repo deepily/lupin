@@ -1,18 +1,12 @@
 #!/usr/bin/env python3
 """
-Unit tests for cosa.agents.decision_proxy.proxy_decision_embeddings.
+Unit tests for cosa.agents.prediction_engine.proxy_decision_embeddings.
 
-REWRITTEN 2026-08-17 by Pocholo 📣 (LanceDB total-removal sweep, Lane A —
-the seventh module the spec's count missed, rows 5ff7b8f5 / 8098838f). The
-LanceDB path is gone, and with it db_path, nprobes, _get_schema, _ensure_table
-and the whole `.search().metric().nprobes()` chain. The tests that covered them
-were testing deleted code and were DELETED, not skipped.
+The store has one storage path, Postgres. Each method opens a short-lived
+get_db() session and delegates to PredictionDecisionRepository. Each is best
+effort: a failure is logged under debug and does not propagate.
 
-What remains is the Postgres path, which was already the only one running in
-every INI section: five methods that open a short-lived get_db() session and
-delegate to PredictionDecisionRepository, every one of them best-effort — a
-failure is logged under debug and never propagates. NO real index is ever
-opened, NO embedding API is ever called. Zero spend.
+No real index is opened and no embedding API is called.
 """
 
 import contextlib
@@ -20,7 +14,7 @@ import contextlib
 import pytest
 from unittest.mock import patch, MagicMock
 
-from cosa.agents.decision_proxy.proxy_decision_embeddings import ProxyDecisionEmbeddings
+from cosa.agents.prediction_engine.proxy_decision_embeddings import ProxyDecisionEmbeddings
 from cosa.rest.db.vector_errors import QueryVectorRefused
 
 
@@ -230,7 +224,7 @@ def test_add_decision_success_quiet( capsys ):
 # ===========================================================================
 
 def test_module_does_not_import_lancedb():
-    from cosa.agents.decision_proxy import proxy_decision_embeddings as mod
+    from cosa.agents.prediction_engine import proxy_decision_embeddings as mod
     assert not hasattr( mod, "lancedb" )
     assert not hasattr( mod, "pa" )
 

@@ -13,7 +13,7 @@ Dependency Rule:
     This module never imports from notification_proxy.
 """
 
-from cosa.agents.decision_proxy.category_classifier import CategoryClassifier, keyword_in_text
+from cosa.agents.prediction_engine.category_classifier import CategoryClassifier, keyword_in_text
 from cosa.agents.swe_team.proxy.engineering_categories import ENGINEERING_CATEGORIES
 
 

@@ -11,7 +11,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from cosa.agents.decision_proxy.cbr_decision_store import CBRDecisionStore, is_blank_case
+from cosa.agents.decision_proxy.cbr_decision_store import CBRDecisionStore
+from cosa.agents.prediction_engine.blank_case import is_blank_case
 from cosa.agents.prediction_engine.prediction_engine import PredictionEngine
 
 

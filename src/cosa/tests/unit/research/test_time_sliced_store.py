@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from cosa.agents.decision_proxy.proxy_decision_embeddings import ProxyDecisionEmbeddings
+from cosa.agents.prediction_engine.proxy_decision_embeddings import ProxyDecisionEmbeddings
 from cosa.research.preference_replay.time_sliced_store import RECORD_FIELDS, TimeSlicedDecisionStore
 from cosa.rest.db.vector_store_models import EMBEDDING_DIM
 

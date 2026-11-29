@@ -338,7 +338,7 @@ class DecisionResponder( BaseResponder ):
             return None
 
         try:
-            from cosa.agents.decision_proxy.proxy_decision_embeddings import ProxyDecisionEmbeddings
+            from cosa.agents.prediction_engine.proxy_decision_embeddings import ProxyDecisionEmbeddings
             from cosa.agents.decision_proxy.config import DEFAULT_PROXY_DECISIONS_TABLE
 
             from cosa.config.configuration_manager import ConfigurationManager

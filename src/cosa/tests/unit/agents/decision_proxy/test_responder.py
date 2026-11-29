@@ -337,7 +337,7 @@ def test_get_embedding_store_initializes_on_success():
     fake_cfg.ConfigurationManager.return_value = cm
 
     with patch.dict( sys.modules, {
-            "cosa.agents.decision_proxy.proxy_decision_embeddings": fake_pde,
+            "cosa.agents.prediction_engine.proxy_decision_embeddings": fake_pde,
             "cosa.config.configuration_manager": fake_cfg } ):
         store = r._get_embedding_store()
     assert store is sentinel_store
@@ -351,7 +351,7 @@ def test_get_embedding_store_initializes_on_success():
 
 def test_get_embedding_store_swallows_init_failure( capsys ):
     r = _responder( embedding_provider=MagicMock(), debug=True )
-    with patch.dict( sys.modules, { "cosa.agents.decision_proxy.proxy_decision_embeddings": None } ):
+    with patch.dict( sys.modules, { "cosa.agents.prediction_engine.proxy_decision_embeddings": None } ):
         store = r._get_embedding_store()
     assert store is None
     assert "Embedding store init failed" in capsys.readouterr().out

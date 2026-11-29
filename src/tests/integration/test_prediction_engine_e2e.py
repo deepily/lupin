@@ -647,7 +647,7 @@ class TestPredictionEngineWarm:
         Ensures:
             - Decision record added to test LanceDB table
         """
-        from cosa.agents.decision_proxy.proxy_decision_embeddings import ProxyDecisionEmbeddings
+        from cosa.agents.prediction_engine.proxy_decision_embeddings import ProxyDecisionEmbeddings
         from datetime import datetime, timezone
 
         embedding = self._generate_embedding_http( question )

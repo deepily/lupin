@@ -31,7 +31,7 @@ from cosa.agents.decision_proxy.config import (
 )
 from cosa.agents.decision_proxy.cosa_interface import SENDER_ID
 from cosa.agents.decision_proxy.base_decision_strategy import BaseDecisionStrategy
-from cosa.agents.decision_proxy.category_classifier import CategoryClassifier
+from cosa.agents.prediction_engine.category_classifier import CategoryClassifier
 from cosa.agents.decision_proxy.smart_router import SmartRouter
 
 __all__ = [

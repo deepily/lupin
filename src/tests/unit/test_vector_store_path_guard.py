@@ -66,7 +66,7 @@ def _store_classes():
     Ensures:
         - returns [(label, class)] for every store that routes on the backend flag
     """
-    from cosa.agents.decision_proxy.proxy_decision_embeddings import ProxyDecisionEmbeddings
+    from cosa.agents.prediction_engine.proxy_decision_embeddings import ProxyDecisionEmbeddings
     from cosa.memory.canonical_synonyms_table import CanonicalSynonymsTable
     from cosa.memory.embedding_cache_table import EmbeddingCacheTable
     from cosa.memory.gist_cache_table import GistCacheTable
@@ -182,7 +182,7 @@ class TestPostgresPathStaysConstructible:
         assert mgr is not None
 
     def test_proxy_decision_embeddings_builds_without_a_path( self ):
-        from cosa.agents.decision_proxy.proxy_decision_embeddings import ProxyDecisionEmbeddings
+        from cosa.agents.prediction_engine.proxy_decision_embeddings import ProxyDecisionEmbeddings
 
         store = ProxyDecisionEmbeddings( table_name="proxy_decisions" )
 

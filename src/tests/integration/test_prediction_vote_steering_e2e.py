@@ -128,7 +128,7 @@ class TestPredictionVoteSteeringE2E:
 
     def _seed_decision( self, question, category, decision_value, response_type="yes_no", ratification_state="not_required" ):
         """Seed one of the recipient's own human answers, the only kind of case that casts a vote."""
-        from cosa.agents.decision_proxy.proxy_decision_embeddings import ProxyDecisionEmbeddings
+        from cosa.agents.prediction_engine.proxy_decision_embeddings import ProxyDecisionEmbeddings
         from datetime import datetime, timezone
 
         embedding    = self._generate_embedding_http( question )

@@ -27,7 +27,7 @@ from unittest.mock import patch
 import pytest
 from sqlalchemy import event
 
-from cosa.agents.decision_proxy.proxy_decision_embeddings import ProxyDecisionEmbeddings
+from cosa.agents.prediction_engine.proxy_decision_embeddings import ProxyDecisionEmbeddings
 from cosa.rest.db.repositories.prediction_decision_repository import PredictionDecisionRepository
 from cosa.rest.db.vector_store_models import EMBEDDING_DIM
 

@@ -261,12 +261,12 @@ class TestCategoryClassifier:
     """Tests for the CategoryClassifier abstract interface."""
 
     def test_cannot_instantiate_abstract( self ):
-        from cosa.agents.decision_proxy.category_classifier import CategoryClassifier
+        from cosa.agents.prediction_engine.category_classifier import CategoryClassifier
         with pytest.raises( TypeError ):
             CategoryClassifier()
 
     def test_concrete_implementation( self ):
-        from cosa.agents.decision_proxy.category_classifier import CategoryClassifier
+        from cosa.agents.prediction_engine.category_classifier import CategoryClassifier
 
         class TestClassifier( CategoryClassifier ):
             def classify( self, question, sender_id="", context=None ):

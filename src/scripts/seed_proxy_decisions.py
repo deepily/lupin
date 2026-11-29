@@ -56,7 +56,7 @@ import cosa.utils.util as cu
 from cosa.config.configuration_manager import ConfigurationManager
 from cosa.rest.db.database import get_db
 from cosa.rest.db.repositories.proxy_decision_repository import ProxyDecisionRepository
-from cosa.agents.decision_proxy.proxy_decision_embeddings import ProxyDecisionEmbeddings
+from cosa.agents.prediction_engine.proxy_decision_embeddings import ProxyDecisionEmbeddings
 from cosa.agents.decision_proxy.cbr_decision_store import CBRDecisionStore
 
 # ---------------------------------------------------------------------------

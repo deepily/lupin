@@ -12,7 +12,7 @@ TRIMMED 2026-08-17 by Pocholo (LanceDB total-removal sweep, Lane A, rows
 through a real LanceDB store in a tmpdir, pinned to the lancedb backend by an
 autouse fixture. That store and that backend are gone; the same behaviour is
 covered against the repository in
-src/cosa/tests/unit/agents/decision_proxy/test_proxy_decision_embeddings.py.
+src/cosa/tests/unit/agents/prediction_engine/test_proxy_decision_embeddings.py.
 Deleted, not skipped — and the pin went with it.
 """
 

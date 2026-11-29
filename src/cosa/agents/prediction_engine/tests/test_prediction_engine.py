@@ -175,7 +175,7 @@ def test_get_embedding_provider_failure_returns_none():
 def test_get_embedding_store_success_and_cache():
     eng = _engine()
     fake_store = object()
-    with patch( "cosa.agents.decision_proxy.proxy_decision_embeddings.ProxyDecisionEmbeddings", return_value=fake_store ) as P, \
+    with patch( "cosa.agents.prediction_engine.proxy_decision_embeddings.ProxyDecisionEmbeddings", return_value=fake_store ) as P, \
          patch( "cosa.utils.util.get_project_root", return_value="/tmp/root" ):
         assert eng._get_embedding_store() is fake_store
         assert eng._get_embedding_store() is fake_store
@@ -184,7 +184,7 @@ def test_get_embedding_store_success_and_cache():
 
 def test_get_embedding_store_failure_returns_none():
     eng = _engine( debug=True )
-    with patch( "cosa.agents.decision_proxy.proxy_decision_embeddings.ProxyDecisionEmbeddings", side_effect=RuntimeError( "lancedb down" ) ), \
+    with patch( "cosa.agents.prediction_engine.proxy_decision_embeddings.ProxyDecisionEmbeddings", side_effect=RuntimeError( "lancedb down" ) ), \
          patch( "cosa.utils.util.get_project_root", return_value="/tmp/root" ):
         assert eng._get_embedding_store() is None
 

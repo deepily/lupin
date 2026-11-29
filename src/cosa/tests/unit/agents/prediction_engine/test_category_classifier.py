@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Unit tests for cosa.agents.decision_proxy.category_classifier.
+Unit tests for cosa.agents.prediction_engine.category_classifier.
 
 CategoryClassifier is an abstract interface. Tests verify the ABC contract
 (cannot instantiate directly; subclasses must implement both abstract
@@ -9,7 +9,7 @@ methods) and that a conforming concrete subclass works as specified.
 
 import pytest
 
-from cosa.agents.decision_proxy.category_classifier import CategoryClassifier
+from cosa.agents.prediction_engine.category_classifier import CategoryClassifier
 
 
 def test_cannot_instantiate_abstract_base():
