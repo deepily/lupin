@@ -489,6 +489,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[principle-retrieval]] — fetching the principles that apply to one ask as of its moment, and the prompt block and card features. `cosa.agents` (prediction_engine.principle_retrieval, principle_features)
 - [[principle-applicability-and-caveats]] — the switched-off checks that drop a principle unfit for the card, the card's decision stage, and the caveat a principle carries. `cosa.agents.prediction_engine` (principle_retrieval, card_stage)
 - [[principle-status-derivation]] — the status of a principle at one ask, derived from its evidence and rulings. `cosa.agents` (prediction_engine.principle_status)
+- [[principle-store-check-script]] — the replay that compares an earlier commit's principle retrieval and statuses with this tree's on an archive run. `scripts` (check_principle_store_speed)
 - [[principles-forecast-arm]] — the baseline forecast plus a block of applicable principles, with its switch and cap. `cosa.agents` (prediction_engine.principles_forecast)
 - [[answer-history-arm]] — the baseline forecast plus the owner's earlier answers shown whole, within a token budget. `cosa.agents` (prediction_engine.answer_history_forecast)
 - [[forecast-pairs-run-script]] — the three-stage script that builds blinded forecast-and-answer pairs from every arm for judge validation. `scripts` (arm_forecast_pairs)
