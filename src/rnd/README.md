@@ -173,6 +173,8 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 
 **Plan**: [**Connecting online learning, trust and principles end to end: what it takes (2026-11-28)**](v0.2.4/2026.11.28-learning-loop-end-to-end-plan.md) — row `089c3bfd`. The missing and switched-off links, the work for each, how many weeks of answers each card type needs to be judged against taking the default, and a staged path to a first loop. Costed; orders no build. Sam, on Mr. Radio's crew.
 
+**Explainer**: [**Code health: where we are, and what it takes to use it every day in other repos (2026-11-29)**](v0.2.4/2026.11.29-code-health/2026.11.29-code-health-status-and-path-to-other-repos.md) — row `2ab51be1`, Rick's voice request. The five services' state in Lupin, how good their answers are, where the four-stage plan to share them stands, the gaps a second repo would hit and the order of work. Cheech; not yet reviewed.
+
 **Explainer**: [**The trust data, and your options for fewer prompts (2026-11-29)**](v0.2.4/2026.11.29-trust-data-survey-and-automation-options.md) — row `bee4f5db`, Rick's voice request. What the trust tables hold and which of it is dead, why all six trust categories lack data, which of Rick's repeating cards could stop asking, and five options. Mr. Radio; not yet reviewed.
 
 **Explainer**: [**From online learning to principle learning: how the whole system works (2026-11-28)**](v0.2.4/2026.11.28-online-to-principle-learning-explainer.md) — Rick's broadcast `6f85356d`. One question from ask to forecast to recorded answer, the trust subsystem and how it relates, the principle learner on top, and the challenges met and ahead. Mr. Radio wrote part 1 and Cheech and Sam part 2; Chloé reviewed both parts against the code at `4ca22b82a`.
