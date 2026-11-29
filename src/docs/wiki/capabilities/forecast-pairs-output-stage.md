@@ -24,7 +24,8 @@ The `pairs` stage of [[forecast-pairs-run-script]] turns the stored forecasts in
 ## What it does
 - `run_pairs` reads `human_cards`, `stored_forecasts` and `full_stage_forecasts`.
 - `make_pairs` builds the pairs with `texts_of`, `option_mismatch`, `refers_to_earlier` and `pair_id_of`. A pair never names its arm or model.
-- `count_table`, `history_rows` and `arm_models` fill the receipt.
+- `count_table` fills the receipt's counts. `history_rows` runs in the forecast stage, and its result reaches this receipt inside `forecast_run`.
+- `main` builds the model ids with `arm_models`; `run_pairs` passes them to `make_pairs`, which puts them in the sealed key.
 - `write_outputs` writes the pairs, key, receipt, the cards from `card_rows`, and a sha256 manifest.
 
 ## Don't
