@@ -21,6 +21,7 @@ from lupin_mcp import duplicate_check_daily as daily
 from lupin_mcp import duplicate_check_sample_rejudge as sr
 from lupin_mcp import duplicate_check_self_consistency as sc
 from lupin_mcp import duplicate_check_status as dcs
+from tests.unit.test_duplicate_check_self_consistency import DOC, one_language_run
 
 OPUS, FABLE = "model-a", "model-b"
 NOW         = datetime.datetime( 2026, 12, 14, 12, 0, tzinfo=datetime.timezone.utc )
@@ -261,3 +262,15 @@ def test_main_with_another_repos_root_keeps_the_ledger_and_lock_under_that_repo(
     got = []
     run_main( base( folder, "--go", "--claude-cli-path", "c", "--root", str( root ) ), run=lambda root, fold, model, groups, parts, *r: got.append( parts[ "data_dir" ] ) or ( [], [], [], 0 ) )
     assert got == [ str( tmp_path / "data" / "scratch-mobile" / "code-health" ) ]
+
+
+@pytest.mark.parametrize( "word, passed", [ ( "", False ), ( "true", True ) ] )
+def test_the_sample_rejudge_applies_the_repos_one_language_setting( tmp_path, monkeypatch, word, passed ):
+    root, folder, parts, seen = one_language_run( tmp_path, monkeypatch, word )
+    write_run( folder, "2026-11-16-100000-cron.json", { OPUS: { "rows": 10, "flagged": 1 } } )
+    doc = json.loads( ( folder / "2026-11-16-100000-cron.json" ).read_text( encoding="utf-8" ) )
+    ( folder / "2026-11-16-100000-cron.json" ).write_text( json.dumps( { **doc, **DOC } ), encoding="utf-8" )
+    manifest( folder, [ line( 1, "2026-11-16-100000-cron.json" ) ] )
+    code, text = run_main( [ "--ruled-by", OPUS, "--rejudge-with", FABLE, "--size", "1", "--seed", "3", "--root", str( root ), "--go", "--claude-cli-path", "c" ], parts=parts )
+    assert code == 0, text
+    assert seen == [ passed, passed ]
