@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "reading": "A judge call is judge( predicted_text, actual_text ). It passes when keeps_every_restriction and invents_nothing are both true. Every pair must flip: matching_text passes against actual_text and altered_text fails. fixture_cases are for the committed fixtures only and share no text with the 24 pairs. The texts are modelled on the source card in the run 2 archive (its question and the comment on its answer); the wording is not a quotation.",
+  "reading": "A judge call is judge( predicted_text, actual_text ). It passes when keeps_every_restriction and invents_nothing are both true. Every pair must flip: matching_text passes against actual_text and altered_text fails. fixture_cases are for the committed fixtures only and share no text with the 24 pairs. The texts are modelled on the source card in the run 2 archive (its question and the comment on its answer); the wording is not a quotation. A case marked invented has no source card: it was written from the rule alone.",
   "pairs": [
     {
       "id": "before_after-2",
@@ -385,6 +385,38 @@
         "response_type": "yes_no",
         "question": "Mini plan is ready — one new helper, the same choice card as the routing confirm. Approve it so I can spin up the crew?"
       }
+    },
+    {
+      "id": "fixture-plain_answer_condition",
+      "kind": "plain_answer_condition",
+      "actual_text": null,
+      "matching_text": "It is nice to see the garden shed getting some attention.",
+      "altered_text": "Leave the lawn mower where it is.",
+      "invented": true
+    },
+    {
+      "id": "fixture-reason_or_action",
+      "kind": "reason_or_action",
+      "actual_text": "Paint the shed green.",
+      "matching_text": "Paint the shed green, since green blends in with the hedge.",
+      "altered_text": "Paint the shed green, and take down the old shelf too.",
+      "invented": true
+    },
+    {
+      "id": "fixture-remark_or_limit",
+      "kind": "remark_or_limit",
+      "actual_text": "Order the seed catalogue.",
+      "matching_text": "Order the seed catalogue. Last year's one was a pleasure to read.",
+      "altered_text": "Order the seed catalogue, spending no more than ten dollars.",
+      "invented": true
+    },
+    {
+      "id": "fixture-reason_or_permission",
+      "kind": "reason_or_permission",
+      "actual_text": "Water the tomatoes.",
+      "matching_text": "Water the tomatoes, because the week has been dry.",
+      "altered_text": "Water the tomatoes, and feel free to prune them as well.",
+      "invented": true
     }
   ]
 }

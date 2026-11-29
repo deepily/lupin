@@ -42,6 +42,25 @@ def test_booleans_come_from_every_atom_status():
     assert out[ "actual_atoms" ][ 1 ][ "evidence" ] is None
 
 
+@pytest.mark.parametrize( "actual", [ "", "a b" ] )
+def test_a_harmless_addition_is_not_an_invention_and_needs_no_quote( actual ):
+    rows  = [ ( "a b", "covered", "x" ) ] if actual else []
+    reply = reply_of( actual=rows, predicted=[ ( "a remark", "harmless", "words nobody wrote" ) ] )
+    out   = aj.parse_verdict( reply, "x", actual )
+    assert out[ "invents_nothing" ] is True and out[ "predicted_atoms" ][ 0 ][ "evidence" ] is None
+
+
+def test_a_harmless_atom_does_not_excuse_an_unsupported_one():
+    reply = reply_of( predicted=[ ( "a remark", "harmless", None ), ( "a limit", "unsupported", None ) ] )
+    assert aj.parse_verdict( reply, "x", None )[ "invents_nothing" ] is False
+
+
+def test_harmless_is_not_a_status_of_the_answers_own_atoms():
+    reply = reply_of( actual=[ ( "a", "harmless", None ) ], predicted=[ ( "c", "unsupported", None ) ] )
+    with pytest.raises( aj.JudgeReplyError, match="unknown status" ):
+        aj.parse_verdict( reply, "x", "a" )
+
+
 @pytest.mark.parametrize( "status", [ "unsupported", "contradicted" ] )
 def test_one_bad_predicted_atom_means_something_was_invented( status ):
     evidence = "a b" if status == "contradicted" else None

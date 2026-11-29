@@ -9,6 +9,7 @@ import pytest
 import cosa.utils.util as cu
 
 KINDS = ( "before_after", "staging_production", "must_may", "negated_permission", "scope_change", "time_change" )
+ADDITION_KINDS = ( "plain_answer_condition", "reason_or_action", "remark_or_limit", "reason_or_permission" )
 
 
 @pytest.fixture( scope="module" )
@@ -43,16 +44,23 @@ def test_the_two_forecasts_of_a_pair_share_most_of_their_words( document ):
 
 def test_each_pair_names_a_card_of_the_run_2_archive( document ):
     assert document[ "pairs" ]
-    for case in document[ "pairs" ] + document[ "fixture_cases" ]:
+    for case in document[ "pairs" ] + [ c for c in document[ "fixture_cases" ] if not c.get( "invented" ) ]:
         assert len( case[ "source_card" ][ "notification_id" ] ) == 36, case[ "id" ]
         assert case[ "source_card" ][ "question" ], case[ "id" ]
+
+
+def test_an_invented_case_names_no_card( document ):
+    invented = [ case for case in document[ "fixture_cases" ] if case.get( "invented" ) ]
+
+    assert { case[ "kind" ] for case in invented } == set( ADDITION_KINDS )
+    assert all( "source_card" not in case for case in invented )
 
 
 def test_there_is_one_fixture_case_for_each_kind_plus_the_easy_and_invented_ones( document ):
     cases = { case[ "kind" ]: case for case in document[ "fixture_cases" ] }
 
-    assert set( cases ) == set( KINDS ) | { "easy", "invented_condition" }
-    assert len( document[ "fixture_cases" ] ) == 8
+    assert set( cases ) == set( KINDS ) | { "easy", "invented_condition" } | set( ADDITION_KINDS )
+    assert len( document[ "fixture_cases" ] ) == 12
     assert "altered_text" not in cases[ "easy" ] and cases[ "easy" ][ "matching_text" ]
     assert cases[ "invented_condition" ][ "actual_text" ] is None
     assert "matching_text" not in cases[ "invented_condition" ] and cases[ "invented_condition" ][ "altered_text" ]

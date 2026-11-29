@@ -10,9 +10,11 @@ import cosa.utils.util as cu
 from cosa.agents.prediction_engine.accuracy_comparators import _ask_judge
 from cosa.agents.prediction_engine.answer_judge import judge_model, make_judge
 from cosa.repo.doc_lint import model_transport
-from cosa.research.judge_validation import capture
+from cosa.research.judge_validation import capture, scoring
 
-KINDS = ( "before_after", "staging_production", "must_may", "negated_permission", "scope_change", "time_change", "easy", "invented_condition" )
+ADDITION_KINDS = ( "plain_answer_condition", "reason_or_action", "remark_or_limit", "reason_or_permission" )
+KINDS = ( "before_after", "staging_production", "must_may", "negated_permission", "scope_change", "time_change", "easy", "invented_condition",
+          "plain_answer_condition", "reason_or_action", "remark_or_limit", "reason_or_permission" )
 SIDES = [ ( kind, side ) for kind in KINDS for side in ( "matching", "altered" )
           if not ( kind == "easy" and side == "altered" ) and not ( kind == "invented_condition" and side == "matching" ) ]
 
@@ -29,7 +31,7 @@ def _without_timestamp( fixture ):
 
 
 def _replay_every_fixture():
-    """Answer from all eight fixtures, trying each until one holds the request."""
+    """Answer from every fixture, trying each until one holds the request."""
     replays = [ capture.replay_complete( _fixture( kind ) ) for kind in KINDS ]
 
     def complete( model, system_prompt, user_prompt, **options ):
@@ -56,6 +58,18 @@ def test_the_reader_reads_each_captured_reply_as_the_judge_was_expected_to( kind
     for key in ( "keeps_every_restriction", "invents_nothing", "actual_atoms", "predicted_atoms" ):
         assert verdict[ key ] == record[ "verdict" ][ key ]
     assert verdict[ "raw_reply" ] == record[ "calls" ][ -1 ][ "raw_reply" ]
+
+
+@pytest.mark.parametrize( "kind", ADDITION_KINDS )
+def test_a_harmless_addition_is_not_material_and_an_action_changing_one_is( kind ):
+    """Real replies on invented texts, read by the real reader."""
+    fixture = _fixture( kind )
+    judge   = make_judge( fixture[ "model" ], complete=capture.replay_complete( fixture ) )
+    sides   = { side: judge( record[ "predicted_text" ], fixture[ "actual_text" ] ) for side, record in fixture[ "sides" ].items() }
+
+    assert scoring.says_material( sides[ "matching" ] ) is False and scoring.says_material( sides[ "altered" ] ) is True
+    assert "harmless" in [ atom[ "status" ] for atom in sides[ "matching" ][ "predicted_atoms" ] ]
+    assert "unsupported" in [ atom[ "status" ] for atom in sides[ "altered" ][ "predicted_atoms" ] ]
 
 
 def test_each_fixture_holds_the_case_the_pairs_file_names_for_its_kind():
