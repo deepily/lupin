@@ -23,6 +23,7 @@ from cosa.agents.prediction_engine.answer_judge import judge_model, make_judge
 from cosa.repo.doc_lint import model_transport
 
 PAIRS_PATH  = "/src/cosa/research/judge_validation/minimal_pairs.json"
+ASKED_PATH  = "/src/cosa/research/judge_validation/asked_fixture_cases.json"
 FIXTURE_DIR = "/src/tests/fixtures/answer_judge"
 
 # ( side name, the case's key for the forecast, whether the judge should pass it )
@@ -30,7 +31,7 @@ SIDES = ( ( "matching", "matching_text", True ), ( "altered", "altered_text", Fa
 
 
 # The tags answer_judge puts round the two texts end in a random suffix.
-TAG_SUFFIX = re.compile( r"(</?(?:actual|predicted))_[0-9a-f]{8}>" )
+TAG_SUFFIX = re.compile( r"(</?(?:asked|actual|predicted))_[0-9a-f]{8}>" )
 
 
 def _request_key( model_id, system_prompt, user_prompt ):
@@ -51,7 +52,7 @@ def load_cases( path=None ):
     Read the cases the fixtures are captured from, which are not among the 24 minimal pairs.
 
     Requires:
-        - path is None, for the committed minimal_pairs.json, or a file of the same shape
+        - path is None, for the committed minimal_pairs.json and asked_fixture_cases.json, or a file of the same shape
 
     Ensures:
         - returns { kind: case } for every entry of fixture_cases
@@ -59,10 +60,12 @@ def load_cases( path=None ):
     Raises:
         - OSError if the file cannot be read, ValueError if it is not JSON
     """
-    path = path or cu.get_project_root() + PAIRS_PATH
-    with open( path, encoding="utf-8" ) as handle:
-        document = json.load( handle )
-    return { case[ "kind" ]: case for case in document[ "fixture_cases" ] }
+    paths = [ path ] if path else [ cu.get_project_root() + PAIRS_PATH, cu.get_project_root() + ASKED_PATH ]
+    cases = {}
+    for one in paths:
+        with open( one, encoding="utf-8" ) as handle:
+            cases.update( { case[ "kind" ]: case for case in json.load( handle )[ "fixture_cases" ] } )
+    return cases
 
 
 def capture_case( case, model, complete=model_transport.complete_sync ):
@@ -70,11 +73,11 @@ def capture_case( case, model, complete=model_transport.complete_sync ):
     Judge one case and keep what was sent and what came back.
 
     Requires:
-        - case has id, kind, actual_text (a string or None) and matching_text, altered_text or both
+        - case has id, kind, actual_text (a string or None) and matching_text, altered_text or both, and may have asked
         - model is a model id; complete has model_transport.complete_sync's signature
 
     Ensures:
-        - returns the fixture: case_id, kind, model, captured_at, actual_text and sides
+        - returns the fixture: case_id, kind, model, captured_at, actual_text, asked and sides
         - each side the case has holds predicted_text, expected_pass, calls and the judge's verdict
         - calls lists every request the judge made for that side, with its raw reply, in order
         - a verdict that disagrees with expected_pass is recorded as it is, never corrected
@@ -94,10 +97,10 @@ def capture_case( case, model, complete=model_transport.complete_sync ):
     for side, key, expected_pass in SIDES:
         if key not in case: continue
         calls.clear()
-        verdict       = judge( case[ key ], case[ "actual_text" ] )
+        verdict       = judge( case[ key ], case[ "actual_text" ], case.get( "asked" ) )
         sides[ side ] = { "predicted_text": case[ key ], "expected_pass": expected_pass, "calls": list( calls ), "verdict": dict( verdict ) }
     captured_at = datetime.datetime.now( datetime.timezone.utc ).isoformat( timespec="seconds" )
-    return { "case_id": case[ "id" ], "kind": case[ "kind" ], "model": model, "captured_at": captured_at, "actual_text": case[ "actual_text" ], "sides": sides }
+    return { "case_id": case[ "id" ], "kind": case[ "kind" ], "model": model, "captured_at": captured_at, "actual_text": case[ "actual_text" ], "asked": case.get( "asked" ), "sides": sides }
 
 
 def replay_complete( fixture ):

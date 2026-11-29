@@ -1,0 +1,12 @@
+{
+  "reading": "Invented cases for the committed fixtures only. They share no text with either pair set. asked is the question as asked_text writes it.",
+  "fixture_cases": [
+    { "id": "asked-bare-yes", "kind": "asked_bare_yes", "actual_text": "",
+      "asked": "Question: Shall I refresh the font cache on the kiosk this evening?\nDetails: The other option was to reinstall the fonts, which is not proposed.\nThey answered: yes",
+      "matching_text": "refresh the kiosk's font cache this evening",
+      "altered_text": "reinstall the fonts on the kiosk" },
+    { "id": "asked-already", "kind": "asked_already", "actual_text": "weekdays only",
+      "asked": "Question: May I send the digest on weekdays only from now on?\nThey answered: yes",
+      "matching_text": "" }
+  ]
+}

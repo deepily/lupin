@@ -18,6 +18,7 @@ import pathlib
 import random
 import sys
 
+from cosa.agents.prediction_engine.accuracy_comparators import asked_text
 from cosa.utils import jsonl_file
 from cosa.utils.atomic_json import write_json_atomic
 from cosa.utils.file_hash import file_sha256
@@ -173,6 +174,45 @@ def card_rows( cards_path, notification_ids ):
     return { given: { field: held[ given ][ field ] for field in CARD_FIELDS } for given in notification_ids }
 
 
+def with_asked( rows, cards ):
+    """
+    Add to each row what its card asked, as the judge reads it.
+
+    Requires:
+        - rows hold notification_id and field_key, and stance when the card is yes/no
+        - cards is card_rows' answer for every card of the rows
+
+    Ensures:
+        - returns new rows, each with asked; the card's stored answer is not read
+
+    Raises:
+        - ValueError or KeyError as asked_text raises them
+    """
+    return [ dict( row, asked=asked_text( cards[ row[ "notification_id" ] ], row[ "field_key" ], row.get( "stance" ) ) ) for row in rows ]
+
+
+def excluded_ids( paths ):
+    """
+    Read the cards a draw must leave out.
+
+    Requires:
+        - each path names a JSON Lines file whose rows hold notification_id
+
+    Ensures:
+        - returns the set of those ids
+
+    Raises:
+        - ValueError for a file with no row, or a row with no notification_id: a list that excludes nothing is refused
+        - FileNotFoundError for a missing file
+    """
+    ids = set()
+    for path in paths:
+        rows = jsonl_file.read_jsonl( pathlib.Path( path ) )
+        if not rows or not all( row.get( "notification_id" ) for row in rows ): raise ValueError( f"{path}: every row of an exclude file needs a notification_id, and it needs a row" )
+        ids.update( row[ "notification_id" ] for row in rows )
+    return ids
+
+
 def reader_files( sample, cards, seed ):
     """
     Build the two files the truth readers get, both keyed by pair id.
@@ -201,7 +241,7 @@ def reader_files( sample, cards, seed ):
     return answers, forecasts
 
 
-def write_sample( pairs_path, key_path, cards_path, out_dir, seed, per_type=PER_TYPE ):
+def write_sample( pairs_path, key_path, cards_path, out_dir, seed, per_type=PER_TYPE, exclude=() ):
     """
     Draw from a pairs file and write the sample, the two reader files and the receipt, once.
 
@@ -210,12 +250,15 @@ def write_sample( pairs_path, key_path, cards_path, out_dir, seed, per_type=PER_
 
     Ensures:
         - writes SAMPLE_FILE, ANSWERS_FILE, FORECASTS_FILE and DRAW_FILE under out_dir, making the folder
+        - no pair of a card listed in an exclude file is drawn; DRAW_FILE holds each such file's sha256 and
+          dropped[ "excluded" ] counts the pairs left out
+        - each sample row holds asked, as with_asked writes it
         - DRAW_FILE also records what was left out and the sha256 of the pairs, key, cards and the three files written
         - returns the receipt
 
     Raises:
         - FileExistsError when any of the four is already there, and writes nothing
-        - ValueError as eligible, draw_sample and card_rows raise it, and writes nothing
+        - ValueError as eligible, draw_sample, card_rows and excluded_ids raise it, and writes nothing
     """
     out   = pathlib.Path( out_dir )
     names = ( SAMPLE_FILE, ANSWERS_FILE, FORECASTS_FILE )
@@ -223,14 +266,18 @@ def write_sample( pairs_path, key_path, cards_path, out_dir, seed, per_type=PER_
         if ( out / name ).exists(): raise FileExistsError( f"{out / name} exists: a sample is drawn once" )
     pairs              = jsonl_file.read_jsonl( pathlib.Path( pairs_path ) )
     cards              = card_rows( cards_path, sorted( { pair[ "notification_id" ] for pair in pairs } ) )
-    kept, dropped      = eligible( pairs, json.loads( pathlib.Path( key_path ).read_text( encoding="utf-8" ) ), cards )
+    left_out           = excluded_ids( exclude )
+    open_pairs         = [ pair for pair in pairs if pair[ "notification_id" ] not in left_out ]
+    kept, dropped      = eligible( open_pairs, json.loads( pathlib.Path( key_path ).read_text( encoding="utf-8" ) ), cards )
+    dropped[ "excluded" ] = len( pairs ) - len( open_pairs )
     sample, receipt    = draw_sample( kept, seed, per_type )
+    sample             = with_asked( sample, cards )
     answers, forecasts = reader_files( sample, cards, seed )
     out.mkdir( parents=True, exist_ok=True )
     for name, rows in zip( names, ( sample, answers, forecasts ) ):
         with open( out / name, "x", encoding="utf-8" ) as handle:
             handle.writelines( json.dumps( row, sort_keys=True ) + "\n" for row in rows )
-    receipt.update( dropped=dropped, pairs_sha256=file_sha256( str( pairs_path ) ), key_sha256=file_sha256( str( key_path ) ), cards_sha256=file_sha256( str( cards_path ) ), files={ name: file_sha256( str( out / name ) ) for name in names } )
+    receipt.update( excluded_files={ str( path ): file_sha256( str( path ) ) for path in exclude }, dropped=dropped, pairs_sha256=file_sha256( str( pairs_path ) ), key_sha256=file_sha256( str( key_path ) ), cards_sha256=file_sha256( str( cards_path ) ), files={ name: file_sha256( str( out / name ) ) for name in names } )
     write_json_atomic( str( out / DRAW_FILE ), receipt, indent=2, trailing_newline=True, sort_keys=True )
     return receipt
 
@@ -249,9 +296,10 @@ def main( argv=None ):
     parser.add_argument( "--out-dir", required=True )
     parser.add_argument( "--seed", type=int, required=True )
     parser.add_argument( "--per-type", type=int, default=PER_TYPE, help="the size recorded on the row" )
+    parser.add_argument( "--exclude", action="append", default=[], help="JSON Lines of notification_id to leave out; repeatable" )
     args = parser.parse_args( argv )
     try:
-        receipt = write_sample( args.pairs, args.key, args.cards, args.out_dir, args.seed, args.per_type )
+        receipt = write_sample( args.pairs, args.key, args.cards, args.out_dir, args.seed, args.per_type, args.exclude )
     except ( ValueError, FileExistsError ) as error:
         print( error, file=sys.stderr )
         return EXIT_REFUSED

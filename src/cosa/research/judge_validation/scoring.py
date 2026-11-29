@@ -28,6 +28,7 @@ from cosa.repo.doc_lint import harness_report, judge_comparison
 from cosa.repo.duplicate_check.proof import ledger_agreement
 from cosa.repo.labelling import errors as er
 from cosa.repo.labelling.atom_agreement import atom_agreement
+from cosa.research.judge_validation import draw
 from cosa.utils import jsonl_file
 from cosa.utils.atomic_json import write_json_atomic
 from cosa.utils.file_hash import file_sha256
@@ -99,7 +100,7 @@ def judge_row( judge, pair ):
     Judge one sampled pair and shape the row the verdict file keeps.
 
     Requires:
-        - judge is as answer_judge.make_judge builds it; pair has pair_id, predicted_text and actual_text
+        - judge is as answer_judge.make_judge builds it; pair has pair_id, predicted_text, actual_text and asked
 
     Ensures:
         - returns the verdict with pair_id and material
@@ -109,7 +110,7 @@ def judge_row( judge, pair ):
         - whatever the model call raises: an outage is not a verdict, so nothing is recorded for it
     """
     try:
-        verdict = judge( pair[ "predicted_text" ], pair[ "actual_text" ] )
+        verdict = judge( pair[ "predicted_text" ], pair[ "actual_text" ], pair[ "asked" ] )
     except answer_judge.JudgeReplyError as error:
         return { "pair_id": pair[ "pair_id" ], "material": None, "error": str( error ), "raw_reply": error.raw_reply }
     return dict( verdict, pair_id=pair[ "pair_id" ], material=says_material( verdict ) )
@@ -629,6 +630,7 @@ def main( argv=None, make_judge=answer_judge.make_judge ):
     parser.add_argument( "--folder", required=True, help="holds sample.jsonl, the identity, the verdicts and the report" )
     parser.add_argument( "--model", help="default: the configured judge model" )
     parser.add_argument( "--workers", type=int, default=WORKERS )
+    parser.add_argument( "--cards", help="run only: cards.jsonl, to write asked into a sample drawn without it" )
     parser.add_argument( "--labels" )
     parser.add_argument( "--key" )
     parser.add_argument( "--floor-unit", choices=FLOOR_UNITS, help="what the 30-per-class floor counts; report needs it" )
@@ -640,6 +642,7 @@ def main( argv=None, make_judge=answer_judge.make_judge ):
     try:
         current = answer_judge.judge_identity( args.model )
         if args.step == "run":
+            if args.cards: sample = draw.with_asked( sample, draw.card_rows( args.cards, sorted( { row[ "notification_id" ] for row in sample } ) ) )
             identity = record_identity( folder, current )
             judge    = make_judge( args.model, expected_identity=identity )
             print( f"judged {run_judge( sample, judge, identity, folder / 'verdicts.jsonl', args.workers )} pairs" )

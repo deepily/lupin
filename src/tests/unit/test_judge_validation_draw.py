@@ -152,3 +152,44 @@ def test_a_pair_missing_a_new_field_is_refused( field ):
     del row[ field ]
     with pytest.raises( ValueError, match=field ):
         draw.draw_sample( [ row ], seed=1 )
+
+
+def test_each_sample_row_holds_what_its_card_asked_and_never_the_answer( tmp_path ):
+    _, args = written( tmp_path )
+    assert draw.main( args ) == 0
+    rows = [ json.loads( l ) for l in ( tmp_path / "out" / draw.SAMPLE_FILE ).read_text().splitlines() ]
+    yes  = next( r for r in rows if r[ "stratum" ] == "yes_no" )
+    assert yes[ "asked" ] == "Question: Go?\nDetails: why\nThey answered: yes"
+    assert all( r[ "asked" ].startswith( "Question: Go?" ) and "private@example.com" not in r[ "asked" ] for r in rows )
+
+
+def exclude_file( path, ids ):
+    path.write_text( "".join( json.dumps( { "notification_id": i, "other": "x" } ) + "\n" for i in ids ) )
+    return str( path )
+
+
+def test_no_pair_of_an_excluded_card_is_drawn_and_the_receipt_says_so( tmp_path ):
+    _, args = written( tmp_path )
+    one     = exclude_file( tmp_path / "one.jsonl", [ f"c-{n}" for n in range( 50 ) ] )
+    two     = exclude_file( tmp_path / "two.jsonl", [ "c-100", "c-999" ] )
+    assert draw.main( args + [ "--exclude", one, "--exclude", two ] ) == 0
+    receipt = json.loads( ( tmp_path / "out" / draw.DRAW_FILE ).read_text() )
+    rows    = [ json.loads( l ) for l in ( tmp_path / "out" / draw.SAMPLE_FILE ).read_text().splitlines() ]
+    assert receipt[ "dropped" ][ "excluded" ] == 51 and receipt[ "excluded_files" ] == { one: file_sha256( one ), two: file_sha256( two ) }
+    assert receipt[ "strata" ][ "yes_no" ][ "population" ] == 50 and receipt[ "strata" ][ "multiple_choice" ][ "population" ] == 4
+    assert not { r[ "notification_id" ] for r in rows } & ( { f"c-{n}" for n in range( 50 ) } | { "c-100" } )
+
+
+@pytest.mark.parametrize( "body", [ "", '{"pair_id": "p1"}\n', '{"notification_id": ""}\n' ] )
+def test_an_exclude_file_that_would_exclude_nothing_is_refused( tmp_path, capsys, body ):
+    _, args = written( tmp_path )
+    ( tmp_path / "bad.jsonl" ).write_text( body )
+    assert draw.main( args + [ "--exclude", str( tmp_path / "bad.jsonl" ) ] ) == draw.EXIT_REFUSED
+    assert "needs a notification_id" in capsys.readouterr().err and not ( tmp_path / "out" ).exists()
+
+
+def test_a_missing_exclude_file_writes_nothing( tmp_path ):
+    _, args = written( tmp_path )
+    with pytest.raises( FileNotFoundError ):
+        draw.main( args + [ "--exclude", str( tmp_path / "absent.jsonl" ) ] )
+    assert not ( tmp_path / "out" ).exists()

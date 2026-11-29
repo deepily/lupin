@@ -26,6 +26,7 @@ import pathlib
 import re
 import sys
 
+from cosa.agents.prediction_engine.accuracy_comparators import options_text
 from cosa.repo.labelling import adjudicate as adj
 from cosa.repo.labelling import confirm as cf
 from cosa.repo.labelling import errors as er
@@ -128,33 +129,6 @@ def disputed_ids( first, second ):
     """
     as_choices = lambda labels: [ { "item_id": i, "choice": str( row[ "material_error" ] ), "symbols": [] } for i, row in labels.items() ]
     return adj.disputes( as_choices( first ), as_choices( second ) )
-
-
-def options_text( options ):
-    """
-    Write a card's stored options as the lines the page shows.
-
-    Requires:
-        - options is None, or a stored schema { "questions": [ { header, question, options: [ { label, description } ] } ] }
-
-    Ensures:
-        - returns "" for None
-        - returns each question as "header: question", or the header alone when no question text is stored
-        - each of its options follows as "- label: description"
-        - any other shape is returned as indented JSON, so nothing on the card is hidden
-    """
-    if options is None: return ""
-    try:
-        lines = []
-        for question in options[ "questions" ]:
-            asked = question.get( "question" )
-            lines.append( question[ "header" ] + ( f": {asked}" if asked else "" ) )
-            for option in question.get( "options" ) or []:
-                detail = option.get( "description" )
-                lines.append( f"- {option[ 'label' ]}" + ( f": {detail}" if detail else "" ) )
-        return "\n".join( lines )
-    except ( KeyError, TypeError, AttributeError ):
-        return json.dumps( options, indent=1, ensure_ascii=False )
 
 
 def answer_text( answer ):
