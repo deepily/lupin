@@ -177,6 +177,8 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 
 **Plan**: [**Code health in a second repo: the plan to close the gaps (2026-11-29, draft)**](v0.2.4/2026.11.29-code-health/2026.11.29-code-health-second-repo-plan.md) — row `0e4cc1c1`, Rick's voice request. Eight steps from today to first use in a second repo, three findings the explainer missed or got wrong, and six questions for Rick. Cheech; not reviewed, nothing approved.
 
+**Plan**: [**Retiring the trust system: impact report and plan (2026-11-29)**](v0.2.4/2026.11.29-trust-system-retirement-plan.md) — row `e78c8f7f`, Rick's voice request. What goes, what must stay, the order of work and Rick's five rulings. Obsolete as of v0.2.4, removed on a v0.2.5 branch after the PR. Mr. Radio; checked by Cheech.
+
 **Explainer**: [**The trust data, and your options for fewer prompts (2026-11-29)**](v0.2.4/2026.11.29-trust-data-survey-and-automation-options.md) — row `bee4f5db`, Rick's voice request. What the trust tables hold and which of it is dead, why all six trust categories lack data, which of Rick's repeating cards could stop asking, and five options. Mr. Radio; not yet reviewed.
 
 **Explainer**: [**From online learning to principle learning: how the whole system works (2026-11-28)**](v0.2.4/2026.11.28-online-to-principle-learning-explainer.md) — Rick's broadcast `6f85356d`. One question from ask to forecast to recorded answer, the trust subsystem and how it relates, the principle learner on top, and the challenges met and ahead. Mr. Radio wrote part 1 and Cheech and Sam part 2; Chloé reviewed both parts against the code at `4ca22b82a`.
