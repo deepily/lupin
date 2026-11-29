@@ -8,6 +8,15 @@
 >
 > **Measure it, never quote this line**: `python3 -c "import io;n=len(io.open('history.md',encoding='utf-8').read());print(f'{n/4/1000:.1f}k tokens')"` · thresholds **17k WARNING · 19k CRITICAL · 25k limit**.
 
+## 2026.11.29 - Session 98363af1 (Mr. Radio 🦉, build manager; crew Maya, John, Rachel, all reaped with mementos) | Run now works, full 15-row pyramid green, v0.2.4 release notes, branch pushed for the PR
+
+- Run now for the daily test promotion hands the job to a watcher on the host (07742be5c, 1c41407c4; row fd3f32ce, Rachel's verdict was merge). Rick pressed it at 15:36; it deploys 1c6221c88 to the test VM.
+- Full pyramid (row 22d82a7f done). The :8000 rows passed at 98dfe3900: typescript 6,980, e2e_a 582, e2e_b 613, integration 496. The host rows passed at 1c41407c4 and 1c6221c88: unit 50,129, cosa 11,698, coverage 100%, bridge guard after Maya's fix (1c6221c88). Rick ruled that only the affected rows rerun.
+- Trust data survey with a podcast (e3d18e2cc, row bee4f5db) and the trust retirement plan for v0.2.5 with Rick's five rulings (5145ab211, row e78c8f7f).
+- Maya's five reviewed fixes (339fedb51, ad30a24b7, 6ce2fa7da, 604edefa2, 3cff28149) wait in seat-cc-author-mr-radio-1 for v0.2.5. John's answer-sheet design d0230def4 waits in seat-cc-author-mr-radio-2.
+- Release notes for v0.2.4: README, WHATS-NEW.md, and VERSION-HISTORY.md, which now holds the v0.2.3 narrative. The branch is pushed on Rick's word and the PR opened (row 158ca5cc).
+- Files: README.md, WHATS-NEW.md, VERSION-HISTORY.md, history.md.
+
 ## 2026.11.28 - Session b2013c72 (Cheech 🌿, build manager, 28 Nov) | Judge validated and missed, judge given the question
 
 - Rick labelled 35 yes answers; the labelling page was rebuilt first (b90796f0f, row cb716f4f).

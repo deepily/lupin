@@ -14,7 +14,7 @@
 
 `FastAPI` | `Voice I/O` | `PEFT/LoRA` | `PostgreSQL + pgvector` | `Claude Agent SDK` | `MCP Protocol`
 
-Current version: **v0.2.3** (dev) | License: Apache 2.0 (the `LICENSE` file)
+Current version: **v0.2.4** (dev) | License: Apache 2.0 (the `LICENSE` file)
 
 ---
 
@@ -109,9 +109,9 @@ Voice flows end-to-end: browser microphone through agent execution into Claude C
 
 ---
 
-## What's new in v0.2.3
+## What's New in v0.2.4
 
-v0.2.3 ran from 4 to 17 November 2026. It finished three things v0.2.2 left open. The decision proxy's 18 known defects were fixed. Its trust model became a setting, though plain counting stays the default. The reuse backlog was judged: saved rulings were rescued, Opus judges the rest under a daily budget, and seats triaged 356 duplicate-check findings. All 24 background jobs got a switch the running job honours, and both web clients show one merged jobs list. The backup shrank from 22.3 GB to 5.3 GB.
+v0.2.4 ran from 17 to 29 November 2026. It measured whether the decision proxy can forecast Rick's answers well enough to act on them. Most added context did not help, and on yes/no questions always answering yes still beats the predictor. Haiku forecasts whole answers better than the old baseline. A principle learner was built, with frozen gold labels and a judge that scores forecasts by meaning. Those results are the case for retiring the trust system in v0.2.5. The test VM can now be promoted from the jobs page with Run now. All 15 rows of the merge pyramid passed on 29 November.
 
 Full highlights: [WHATS-NEW.md](WHATS-NEW.md) · per-version summaries: [VERSION-HISTORY.md](VERSION-HISTORY.md) · per-feature detail: [CHANGELOG.md](CHANGELOG.md)
 
@@ -324,7 +324,7 @@ Bug Fix Expediter (dead-job auto-recovery), Test Fix Expediter (test-failure aut
 
 ## Project status
 
-Lupin is an active research platform at v0.2.3 (dev). Developed by a solo engineer, it combines voice-first agent orchestration and PEFT fine-tuning into a production-grade stack. The stack is backed by 62,368 automated tests across seven tiers (Python unit, TypeScript unit, WebSocket, smoke, integration, Playwright E2E, parity oracle). It has full CI discipline and a FastAPI + PostgreSQL + pgvector architecture. Lupin has evolved from single-user PoC sketches into a multi-user platform running on GCP. The refactorings were ambitious and were made possible by Claude Code and the [Planning is Prompting](https://github.com/deepily/planning-is-prompting) methodology.
+Lupin is an active research platform at v0.2.4 (dev). Developed by a solo engineer, it combines voice-first agent orchestration and PEFT fine-tuning into a production-grade stack. The stack is backed by 62,368 automated tests across seven tiers (Python unit, TypeScript unit, WebSocket, smoke, integration, Playwright E2E, parity oracle). It has full CI discipline and a FastAPI + PostgreSQL + pgvector architecture. Lupin has evolved from single-user PoC sketches into a multi-user platform running on GCP. The refactorings were ambitious and were made possible by Claude Code and the [Planning is Prompting](https://github.com/deepily/planning-is-prompting) methodology.
 
 ---
 
