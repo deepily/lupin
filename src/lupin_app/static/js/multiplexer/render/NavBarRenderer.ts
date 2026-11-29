@@ -14,9 +14,8 @@
 // AuthManager.getCurrentUserEmail() (null-guarded, F-K-D2); logout ← the
 // exported authGuard.logout() (clears the PERSISTED tokens + redirects, F-K-D1).
 //
-// TODO(post-MVP): the legacy lupin-nav.js NAV_ITEMS also carries 6 ADMIN items
-// (Admin /app/admin, Users /app/admin/users, Snapshots /app/admin/snapshots,
-// Ratification /app/admin/proxy-ratify, Trust /app/admin/proxy-dashboard, Dev
+// TODO(post-MVP): the legacy lupin-nav.js NAV_ITEMS also carries 4 ADMIN items
+// (Admin /app/admin, Users /app/admin/users, Snapshots /app/admin/snapshots, Dev
 // Tools /app/admin/dev-tools) gated on the user role. They are DEFERRED from
 // this MVP: the mux has no `user_data` blob, so admin status must come from the
 // JWT `roles` claim — and that roles-claim shape is UNVERIFIED against the

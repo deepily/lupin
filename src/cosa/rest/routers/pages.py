@@ -32,8 +32,6 @@ _ROUTE_TABLE = {
     "/app/admin"                 : "html/admin/dashboard.html",
     "/app/admin/users"           : "html/auth/admin/users.html",
     "/app/admin/snapshots"       : "html/admin/snapshots.html",
-    "/app/admin/proxy-ratify"    : "html/auth/admin/proxy-ratify.html",
-    "/app/admin/proxy-dashboard" : "html/auth/admin/proxy-dashboard.html",
     "/app/admin/dev-tools"       : "html/dev-tools.html",
     "/app/admin/peer-queue-watch": "html/admin/peer-queue-watch.html",
     "/app/docs"                  : "html/document-viewer.html",
@@ -134,14 +132,6 @@ async def page_admin_users():
 @router.get( "/app/admin/snapshots", include_in_schema=False )
 async def page_admin_snapshots():
     return _serve_file( _ROUTE_TABLE[ "/app/admin/snapshots" ] )
-
-@router.get( "/app/admin/proxy-ratify", include_in_schema=False )
-async def page_admin_proxy_ratify():
-    return _serve_file( _ROUTE_TABLE[ "/app/admin/proxy-ratify" ] )
-
-@router.get( "/app/admin/proxy-dashboard", include_in_schema=False )
-async def page_admin_proxy_dashboard():
-    return _serve_file( _ROUTE_TABLE[ "/app/admin/proxy-dashboard" ] )
 
 @router.get( "/app/admin/dev-tools", include_in_schema=False )
 async def page_admin_dev_tools():

@@ -1,6 +1,5 @@
 // Multiplexer B4 (01-D, v0.1.9 CC-session parity) — NotificationsListRenderer
-// per-message active-TTS controls: the delegated click branches (pause/stop/
-// ratify) + the dual-subscription active-TTS class driver.
+// per-message active-TTS controls: the delegated click branches (pause/stop) + the dual-subscription active-TTS class driver.
 //
 // Companion to notifications_list_renderer.test.ts + notifications_list_accordion_collapse.test.ts;
 // run ALL THREE under one c8 process for the 100% gate on NotificationsListRenderer.ts.
@@ -62,18 +61,6 @@ function makeFakeAudio(initial: AudioPlaybackState = "playing"): FakeAudio {
   };
 }
 
-interface FakeRatifier { acknowledgeProxy(): Promise<unknown>; calls: number; }
-function makeFakeRatifier(reject = false): FakeRatifier {
-  const r: FakeRatifier = {
-    calls : 0,
-    acknowledgeProxy() {
-      r.calls += 1;
-      return reject ? Promise.reject(new Error("boom")) : Promise.resolve({ status: "success" });
-    },
-  };
-  return r;
-}
-
 interface Setup {
   bus       : ReturnType<typeof createEventBusForTesting>;
   notifList : Notification[];
@@ -82,24 +69,17 @@ interface Setup {
   renderer  : NotificationsListRenderer;
   tts       : FakeTts;
   audio     : FakeAudio;
-  ratifier  : FakeRatifier;
-  openerCalls: string[][];
 }
 
 interface SetupOpts {
   withAudio?    : boolean;   // default true
   withTts?      : boolean;   // default true
-  withRatifier? : boolean;   // default true
-  withOpener?   : boolean;   // default true
-  ratifierRejects? : boolean;
 }
 
 function setup(notifs: Notification[], senders: SenderRecord[], o: SetupOpts = {}): Setup {
   const bus = createEventBusForTesting();
   const tts = makeFakeTts();
   const audio = makeFakeAudio();
-  const ratifier = makeFakeRatifier(o.ratifierRejects ?? false);
-  const openerCalls: string[][] = [];
 
   const renderer = createNotificationsListRenderer({
     eventBus : bus,
@@ -110,8 +90,6 @@ function setup(notifs: Notification[], senders: SenderRecord[], o: SetupOpts = {
       ...((o.withTts ?? true)   ? { ttsQueue: tts } : {}),
     },
     appTimezone : "UTC",
-    ...((o.withRatifier ?? true) ? { proxyRatifier: ratifier } : {}),
-    ...((o.withOpener ?? true)   ? { proxyRatifyOpener: (...a: string[]) => { openerCalls.push(a); } } : {}),
   });
 
   const root = document.createElement("section");
@@ -123,7 +101,7 @@ function setup(notifs: Notification[], senders: SenderRecord[], o: SetupOpts = {
   root.appendChild(sCards);
   renderer.mount(root);
 
-  return { bus, notifList: notifs, senderList: senders, sCards, renderer, tts, audio, ratifier, openerCalls };
+  return { bus, notifList: notifs, senderList: senders, sCards, renderer, tts, audio };
 }
 
 function makeNotification(over: Partial<Notification> = {}): Notification {
@@ -267,7 +245,7 @@ test("driver: active bubble is OUTGOING (no pause btn) → setPauseGlyph null-gu
 });
 
 // ===========================================================================
-// Delegated click branches — pause / stop / ratify (ride the existing handler)
+// Delegated click branches — pause / stop (ride the existing handler)
 // ===========================================================================
 
 test("click pause (playing) → AudioStore.pause()", () => {
@@ -300,28 +278,3 @@ test("click pause/stop with NO audio injected → no throw (optional)", () => {
   s.renderer.unmount();
 });
 
-test("click ratify-link → acknowledgeProxy() + opener(page) + default prevented", () => {
-  const s = setup([makeNotification({ progress_group_id: "pr-1a2b3c4d-7" })], [makeSender()]);
-  const link = bubble(s, "n1")!.querySelector(".proxy-ratify-link") as HTMLAnchorElement;
-  const ev = new Event("click", { bubbles: true, cancelable: true });
-  link.dispatchEvent(ev);
-  assert.equal(s.ratifier.calls, 1);
-  assert.equal(s.openerCalls.length, 1);
-  assert.equal(ev.defaultPrevented, true);
-  s.renderer.unmount();
-});
-
-test("click ratify-link with NO ratifier/opener injected → no throw", () => {
-  const s = setup([makeNotification({ progress_group_id: "pr-9" })], [makeSender()], { withRatifier: false, withOpener: false });
-  (bubble(s, "n1")!.querySelector(".proxy-ratify-link") as HTMLElement).click();
-  assert.equal(s.ratifier.calls, 0);
-  s.renderer.unmount();
-});
-
-test("click ratify-link whose acknowledgeProxy REJECTS → swallowed (fire-and-forget), no unhandled", async () => {
-  const s = setup([makeNotification({ progress_group_id: "pr-x" })], [makeSender()], { ratifierRejects: true });
-  (bubble(s, "n1")!.querySelector(".proxy-ratify-link") as HTMLElement).click();
-  await Promise.resolve();   // let the rejected microtask settle through .catch
-  assert.equal(s.ratifier.calls, 1);
-  s.renderer.unmount();
-});

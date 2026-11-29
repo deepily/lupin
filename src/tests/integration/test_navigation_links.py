@@ -31,8 +31,6 @@ BASE_URL = os.environ.get( "LUPIN_TEST_BASE_URL", "http://localhost:8000" )
     "/app/admin",
     "/app/admin/users",
     "/app/admin/snapshots",
-    "/app/admin/proxy-ratify",
-    "/app/admin/proxy-dashboard",
     "/app/admin/dev-tools",
 ] )
 def test_clean_url_returns_200( path ):
@@ -65,8 +63,6 @@ def test_clean_url_returns_200( path ):
     "/static/html/admin/dashboard.html",
     "/static/html/admin/snapshots.html",
     "/static/html/auth/admin/users.html",
-    "/static/html/auth/admin/proxy-ratify.html",
-    "/static/html/auth/admin/proxy-dashboard.html",
 ] )
 def test_legacy_url_returns_200( path ):
     """

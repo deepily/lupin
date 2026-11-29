@@ -79,15 +79,6 @@ NORMALIZE_SPECS = (
     { "sel": "#queue-ws-status", "text": "Connected",      "pages": ( "notifications", ) },
     { "sel": "#audio-ws-status", "text": "Connected",      "pages": ( "notifications", ) },
     { "sel": "#auth-status",     "text": "Authenticated",  "pages": ( "notifications", ) },
-    # 🔴 #stat-oldest (admin-ratify) WAS PINNED HERE TO "12h ago" AND IS NOT ANY MORE
-    # (row f0e00f01, 2026-09-16, Maya 🌻). Same cause as the decision-table specs below:
-    # clean_test_db truncates proxy_decisions, so summary.oldest_pending is null and
-    # proxy-ratify.js writes "—", which is already deterministic. The pin wrote a
-    # value the page never shows, and it was the WHOLE admin-ratify diff in
-    # ts-0b573b67: 1,060 px, bbox x986-1091 y275-301, the Oldest Pending card only.
-    # test_no_admin_decision_table_spec_while_the_fixture_empties_the_table guards
-    # both facts together.
-
     # 🔴 THE V1 SELF-INCONSISTENCY (row e453a854). notifications.js addDebugMessage()
     # stamps every entry with `new Date().toLocaleTimeString()`, prepends it and caps
     # the list at 20, so all 20 lines carry a wall clock that moves every load.
@@ -130,55 +121,11 @@ NORMALIZE_SPECS = (
 #
 # admin-users   Created / Last Login render via formatDate() as relative times
 #               ("Just now", "3 hours ago") that drift every run.
-# admin-ratify  proxy-ratify.js, column 7 — formatRelativeTime( created_at ).
-# admin-trust   proxy-dashboard.js, column 0 — the SAME function, a
-#               byte-identical second copy later in proxy-dashboard.js.
-#
-# MEASURED at :7999 on 2026-09-15, read-only, no capture. admin-trust:
-#   50 of 50 column-0 cells drifting — "52m ago" x28, "53m ago" x7, "1h ago" x15
-# normalized by nothing. ⚠️ A FIGURE OF FIVE APPEARED HERE EARLIER AND WAS WRONG:
-# it was this author's own `.slice(0,5)` in the probe, an instrument limit reported
-# as a property of the page. Tiffany caught it against the 50-row count relayed in
-# the same breath. Re-measured with no slice — the answer is 50 of 50.
-#
-# The three distinct values matter more than the count: the cells DISAGREE inside a
-# single capture, straddling the 59m->1h boundary. So the snapshot is a function of
-# wall-clock at capture even within one run, not merely between runs.
-#
-# Drift shown across THREE readings of the same unchanged page: "6m ago" 21:09,
-# "11m ago" 21:16, "52m/53m/1h" 21:57.
-#
-# admin-ratify's #stat-oldest read "2/26/2026" — stable ONLY because its data is
-# >7 days old, where that same function falls through to toLocaleDateString().
-# Latent, not safe.
-#
-# Both admin tables use id="decisions-tbody", so the id CANNOT discriminate them.
-# Keyed on their data-testid instead, which differs per page.
-
 NORMALIZE_TABLE_SPECS = (
     { "sel": "#users-tbody tr",
       "columns": { 5: "1/1/2026", 6: "Never" },
       "pages"  : ( "admin-users", ) },
 )
-
-# 🔴 THE TWO ADMIN DECISION-TABLE SPECS WERE REMOVED 2026-09-16 (row b2fb103c follow-up,
-# John 🏄🏽). They claimed admin-ratify ('[data-testid="ratify-decisions-table"] tr',
-# column 7) and admin-trust ('[data-testid="trust-decisions-table"] tr', column 0), and
-# on :8000 both matched ZERO rows — runs ts-9e14aaea at ff3098ab AND the 19:01 run at
-# ac15085e, which predates the re-normalize change, so it was not caused by it.
-#
-# The cause is the FIXTURE, the second of the assertion's two causes: `clean_test_db`
-# TRUNCATEs proxy_decisions (conftest.py, the TRUNCATE in clean_test_db), so both pages
-# take their `decisions.length === 0` branch (proxy-ratify.js renderTable,
-# proxy-dashboard.js renderRecentDecisions), leave the tbody empty and hide the table.
-# No row means no drifting cell, so there is nothing to normalize in the venue.
-# The 50-of-50 drift measured below was read on :7999, against dev data this suite
-# never sees. And before 21bdd95d both pages crashed before normalizing, so neither
-# spec had ever run to completion on :8000.
-#
-# If a fixture ever seeds decisions for these pages, put the specs back — the guard
-# test_no_admin_decision_table_spec_while_the_fixture_empties_the_table fails at that
-# moment and says so.
 
 _NORMALIZE_JS = """
 ( specs ) => {
@@ -1033,9 +980,6 @@ def test_table_spec_selectors_exist_in_the_app_source():
     specs: does this match NOTHING anywhere. Whether it matches on the page the
     spec claims is E2E's to answer.
 
-    ⚠️ Both admin decision tables carry id="decisions-tbody", so the id cannot tell
-    them apart — these specs key on data-testid, and this guard checks that testid.
-
     Ensures:
         - every table spec's anchor appears in at least one served source file
         - the failure names the selector and the literal searched for
@@ -1079,69 +1023,6 @@ def test_normalize_table_columns_skips_a_page_no_table_spec_claims():
 
     assert report == {}
     assert page.seen_specs is None, "evaluated on a page no table spec claims"
-
-
-def test_no_table_spec_anchors_on_the_shared_decisions_tbody_id():
-    """
-    No table spec may key on #decisions-tbody, which both admin decision pages carry.
-
-    Kept after the two admin specs were removed: whoever restores them meets this
-    first. A spec on the shared id resolves on BOTH pages and would normalize the
-    wrong column on one of them; key on each page's data-testid instead.
-
-    Ensures:
-        - the shared id is still present on 2+ templates (else this proves nothing)
-        - no table spec's selector contains it
-    """
-    shared = _pages_whose_template_contains( _selector_source_token( "#decisions-tbody" ) )
-    assert len( shared ) >= 2, f"decisions-tbody is no longer shared: {sorted( shared )}"
-
-    offenders = [ s[ "sel" ] for s in NORMALIZE_TABLE_SPECS if "#decisions-tbody" in s[ "sel" ] ]
-    assert not offenders, f"table specs anchored on the shared id: {offenders}"
-
-
-def test_no_admin_decision_table_spec_while_the_fixture_empties_the_table():
-    """
-    The admin decision-table specs stay out exactly while clean_test_db empties their data.
-
-    These two facts must move together. If the fixture keeps truncating
-    proxy_decisions, a spec on those tables matches zero rows and fails the visual
-    test. If a fixture stops truncating (or seeds decisions), the tables render
-    rows whose relative times drift, and the specs must come back.
-
-    Ensures:
-        - the fixture source is found and really truncates proxy_decisions
-        - while it does, no table spec claims admin-ratify or admin-trust, and no text
-          spec pins #stat-oldest (whose true value on an empty table is "—")
-    """
-    import inspect
-    from . import conftest
-
-    fixture_source = inspect.getsource( conftest.clean_test_db )
-    truncates      = re.search( r"TRUNCATE TABLE[^\"]*\"?[^)]*proxy_decisions", fixture_source ) is not None
-    claimed        = sorted( { page for spec in NORMALIZE_TABLE_SPECS for page in spec[ "pages" ]
-                               if page in ( "admin-ratify", "admin-trust" ) } )
-    oldest_pinned  = any( spec[ "sel" ] == "#stat-oldest" for spec in NORMALIZE_SPECS )
-
-    if truncates:
-        assert not claimed, (
-            f"table specs claim {claimed}, but clean_test_db truncates proxy_decisions, so "
-            f"those tables render no rows on :8000 and the visual test fails on ZERO rows"
-        )
-        assert not oldest_pinned, (
-            "#stat-oldest is pinned, but clean_test_db truncates proxy_decisions, so the page "
-            "renders a deterministic '—' and the pin paints a value it never shows"
-        )
-    else:
-        assert claimed == [ "admin-ratify", "admin-trust" ], (
-            "clean_test_db no longer truncates proxy_decisions, so the admin decision tables "
-            "can render rows with drifting relative times. Restore their column specs "
-            "(see the note under NORMALIZE_TABLE_SPECS)"
-        )
-        assert oldest_pinned, (
-            "clean_test_db no longer truncates proxy_decisions, so #stat-oldest renders a "
-            "drifting relative time. Restore its NORMALIZE_SPECS entry"
-        )
 
 
 # ---------------------------------------------------------------------------
@@ -1263,10 +1144,6 @@ def test_every_table_spec_anchor_is_in_the_template_its_page_serves():
     """
     Same per-page question for the column-indexed table specs.
 
-    ⚠️ The two admin decision tables share id="decisions-tbody", so this checks the
-    data-testid anchor — which is the thing that differs between them and the only
-    reason the right column gets normalized on the right page.
-
     Ensures:
         - at least one pair was checked
         - every claimed page's template contains the anchor's literal
@@ -1325,9 +1202,9 @@ def test_the_template_guard_refuses_an_empty_spec_list():
 # applies specs claiming the page under test, so an element matching the same
 # selector on an UNCLAIMED page is captured live, every run, guarded by nothing.
 #
-# The concrete case is already in this file. id="decisions-tbody" resolves on BOTH
-# admin decision pages; a spec written against it would normalize admin-ratify and
-# leave admin-trust drifting, while every present-where-claimed guard stayed green.
+# A concrete case: id="email" resolves on BOTH login and register. A spec anchored on
+# it while claiming one page would normalize that page and leave the other drifting,
+# while every present-where-claimed guard stayed green.
 #
 # Measured 2026-09-15: zero over-broad selectors today. A guard whose green is
 # structural rather than earned is worth nothing, so
@@ -1417,11 +1294,11 @@ def test_the_over_broad_guard_can_actually_fail():
     Drives `_assert_not_over_broad` itself, not a re-implementation of it, so
     deleting its assertion or inverting its set subtraction reddens HERE.
 
-    The specimen is id="decisions-tbody", which both admin decision templates carry.
-    A spec anchored on it while claiming one page is the exact defect: admin-ratify
-    normalized, admin-trust drifting, every other guard green.
+    The specimen is id="email", which the login and register templates both carry.
+    A spec anchored on it while claiming one page is the exact defect: one page
+    normalized, the other drifting, every other guard green.
 
-    ⚠️ If this fails because decisions-tbody is no longer shared, the guard has lost
+    ⚠️ If this fails because the id is no longer shared, the guard has lost
     its only specimen. Do not delete this test — find another shared anchor, or
     record in the row that none exists.
 
@@ -1430,15 +1307,15 @@ def test_the_over_broad_guard_can_actually_fail():
         - the real checker RAISES on a spec claiming only one of them
         - the message names the surplus page, not merely a count
     """
-    shared = _pages_whose_template_contains( _selector_source_token( "#decisions-tbody" ) )
+    shared = _pages_whose_template_contains( _selector_source_token( "#email" ) )
 
     assert len( shared ) >= 2, (
-        f"the shared-id specimen is gone: decisions-tbody resolves on {sorted( shared )}. "
+        f"the shared-id specimen is gone: email resolves on {sorted( shared )}. "
         f"The over-broad guard has nothing left to prove itself against."
     )
 
     claimed, surplus = sorted( shared )[ 0 ], sorted( shared )[ 1 ]
-    synthetic = [ { "sel": "#decisions-tbody tr", "pages": ( claimed, ) } ]
+    synthetic = [ { "sel": "#email", "pages": ( claimed, ) } ]
 
     with pytest.raises( AssertionError ) as exc:
         _assert_not_over_broad( synthetic )

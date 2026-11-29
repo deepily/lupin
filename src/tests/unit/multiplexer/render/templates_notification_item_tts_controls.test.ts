@@ -100,25 +100,3 @@ test("corner controls: outgoing (response) bubble renders NEITHER corner button"
   assert.ok( el.querySelector(".notification-corner-pause-btn") === null );
   assert.ok( el.querySelector(".notification-corner-stop-btn") === null );
 });
-
-// --- Proxy-ratify-link gate (progress_group_id startsWith 'pr-') -----------
-
-test("ratify-link: proxy bubble (pr- group) renders the ratify link with data-batch-id + label", () => {
-  const el = renderNotificationItem(makeNotification({ progress_group_id: "pr-1a2b3c4d-7" }), { appTimezone: "UTC" });
-  const link = el.querySelector(".proxy-ratify-link") as HTMLAnchorElement | null;
-  assert.notEqual(link, null);
-  assert.equal(link!.tagName, "A");
-  assert.equal(link!.textContent, "Open Ratification →");
-  assert.equal(link!.dataset.batchId, "pr-1a2b3c4d-7");
-  assert.equal(link!.getAttribute("href"), "#");
-});
-
-test("ratify-link: non-proxy progress-group (grp- prefix) renders NO ratify link", () => {
-  const el = renderNotificationItem(makeNotification({ progress_group_id: "grp-7" }), { appTimezone: "UTC" });
-  assert.ok( el.querySelector(".proxy-ratify-link") === null );
-});
-
-test("ratify-link: non-progress-group bubble renders NO ratify link", () => {
-  const el = renderNotificationItem(makeNotification(), { appTimezone: "UTC" });
-  assert.ok( el.querySelector(".proxy-ratify-link") === null );
-});

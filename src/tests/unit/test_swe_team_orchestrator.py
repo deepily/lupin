@@ -834,18 +834,6 @@ class TestUserMessageQueue:
 
 
 # =============================================================================
-# get_state() — Proxy Fields (Phase 4 Light-Up)
-# =============================================================================
-
-# =============================================================================
-# Phase 7: Proxy Notification Emission
-# =============================================================================
-
-# =============================================================================
-# Row 44d8e89c: /api/proxy/batch-id now demands a credential, so this caller sends one
-# =============================================================================
-
-# =============================================================================
 # Phase 8: Trust Mode Hot-Reload
 # =============================================================================
 
@@ -931,54 +919,3 @@ class TestTrustModeHotReload:
         assert strategy.gate( "testing", trust_level=2, confidence=0.9 ) == "suggest"
         assert strategy.gate( "testing", trust_level=3, confidence=0.9 ) == "act"
         assert strategy.gate( "testing", trust_level=5, confidence=0.9 ) == "act"
-
-    def test_find_running_swe_job_returns_none_when_no_jobs( self ):
-        """_find_running_swe_job returns None when no SWE jobs are running."""
-        from cosa.rest.routers.decision_proxy import _find_running_swe_job
-
-        mock_queue = MagicMock()
-        mock_queue.get_all_jobs.return_value = []
-
-        result = _find_running_swe_job( mock_queue )
-        assert result is None
-
-    def test_find_running_swe_job_returns_job_with_orchestrator( self ):
-        """_find_running_swe_job returns SweTeamJob that has a live _orchestrator."""
-        from cosa.rest.routers.decision_proxy import _find_running_swe_job
-        from cosa.agents.swe_team.job import SweTeamJob
-
-        job = SweTeamJob(
-            task       = "test",
-            user_id    = "u1",
-            user_email = "t@t.com",
-            session_id = "s1",
-            dry_run    = True,
-        )
-        # Simulate _execute() setting the orchestrator
-        job._orchestrator = MagicMock()
-
-        mock_queue = MagicMock()
-        mock_queue.get_all_jobs.return_value = [ job ]
-
-        result = _find_running_swe_job( mock_queue )
-        assert result is job
-
-    def test_find_running_swe_job_skips_jobs_without_orchestrator( self ):
-        """_find_running_swe_job skips SweTeamJob with _orchestrator=None."""
-        from cosa.rest.routers.decision_proxy import _find_running_swe_job
-        from cosa.agents.swe_team.job import SweTeamJob
-
-        job = SweTeamJob(
-            task       = "test",
-            user_id    = "u1",
-            user_email = "t@t.com",
-            session_id = "s1",
-            dry_run    = True,
-        )
-        # _orchestrator is None (default)
-
-        mock_queue = MagicMock()
-        mock_queue.get_all_jobs.return_value = [ job ]
-
-        result = _find_running_swe_job( mock_queue )
-        assert result is None

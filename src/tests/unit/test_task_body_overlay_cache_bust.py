@@ -511,6 +511,7 @@ def test_exactly_the_expected_pages_carry_cache_bust_tokens():
 #                  no @import at all. A comment describing an implementation that does
 #                  not exist, which is the same trap `strip_js_comments` was written
 #                  for one file over.
+#                  (proxy-ratify.css was deleted on 2026-11-29 with the trust pages.)
 #   built tokens   0, across the 86 client .js/.css/.html files we author (the
 #                  vendored flutter and canvaskit bundles excluded — they carry
 #                  `flutter_service_worker.js?v=${i}`, which is theirs, not ours).

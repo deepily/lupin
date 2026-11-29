@@ -5,7 +5,6 @@ Unit tests for the Decision Store (Phase 4d).
 Tests for:
     - ProxyDecisionRepository (shadow logging, decision logging, pending, ratification, similar)
     - TrustStateRepository (get_or_create, update_after_ratification, trust levels)
-    - Decision proxy router endpoints (GET pending, POST ratify, GET trust)
     - Migration SQL syntax validation
 
 All tests use mocked database sessions — no live database required.
@@ -474,54 +473,6 @@ class TestRepositoryExports:
         """TrustStateRepository is exported from repositories package."""
         from cosa.rest.db.repositories import TrustStateRepository
         assert TrustStateRepository is not None
-
-
-# ===========================================================================
-# Router Import Tests
-# ===========================================================================
-
-class TestDecisionProxyRouter:
-    """Tests for decision proxy router module imports and structure."""
-
-    def test_router_import( self ):
-        """Decision proxy router module can be imported."""
-        from cosa.rest.routers import decision_proxy
-        assert decision_proxy is not None
-
-    def test_router_has_router_object( self ):
-        """Router module exports an APIRouter instance."""
-        from cosa.rest.routers.decision_proxy import router
-        from fastapi import APIRouter
-        assert isinstance( router, APIRouter )
-
-    def test_router_prefix( self ):
-        """Router has correct prefix."""
-        from cosa.rest.routers.decision_proxy import router
-        assert router.prefix == "/api/proxy"
-
-    def test_router_has_pending_endpoint( self ):
-        """Router has GET /pending/{user_email} endpoint."""
-        from cosa.rest.routers.decision_proxy import router
-        paths = [ route.path for route in router.routes ]
-        assert "/api/proxy/pending/{user_email}" in paths
-
-    def test_router_has_ratify_endpoint( self ):
-        """Router has POST /ratify/{decision_id} endpoint."""
-        from cosa.rest.routers.decision_proxy import router
-        paths = [ route.path for route in router.routes ]
-        assert "/api/proxy/ratify/{decision_id}" in paths
-
-    def test_router_has_trust_endpoint( self ):
-        """Router has GET /trust/{user_email} endpoint."""
-        from cosa.rest.routers.decision_proxy import router
-        paths = [ route.path for route in router.routes ]
-        assert "/api/proxy/trust/{user_email}" in paths
-
-    def test_router_has_decisions_endpoint( self ):
-        """Router has GET /decisions/{domain}/{category} endpoint."""
-        from cosa.rest.routers.decision_proxy import router
-        paths = [ route.path for route in router.routes ]
-        assert "/api/proxy/decisions/{domain}/{category}" in paths
 
 
 # ===========================================================================

@@ -20,8 +20,6 @@ src/tests/e2e_ui/test_action_required.py
 src/tests/e2e_ui/test_action_required_in_pane.py
 src/tests/e2e_ui/test_action_required_self_content_pane.py
 src/tests/e2e_ui/test_admin_dashboard.py
-src/tests/e2e_ui/test_admin_proxy_dashboard.py
-src/tests/e2e_ui/test_admin_proxy_ratify.py
 src/tests/e2e_ui/test_admin_users.py
 src/tests/e2e_ui/test_change_password.py
 src/tests/e2e_ui/test_cj_flow_pause_schedule.py

@@ -152,7 +152,7 @@ test( "every page that uses LupinAppZone loads app-zone.js first", () => {
     assert.ok( loadAt >= 0, `${page} uses LupinAppZone but does not load app-zone.js` );
     if ( usesAt >= 0 ) assert.ok( loadAt < usesAt, `${page} loads app-zone.js after a script that uses it` );
   }
-  assert.ok( users >= 8, `only ${users} pages were found using LupinAppZone` );
+  assert.ok( users >= 6, `only ${users} pages were found using LupinAppZone` );
 } );
 
 test( "the scan reaches a real population of formatting calls", () => {

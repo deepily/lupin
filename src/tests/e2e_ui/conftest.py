@@ -770,8 +770,6 @@ PAGE_URLS = {
     "admin-dashboard" : "/app/admin",
     "admin-snapshots" : "/app/admin/snapshots",
     "admin-users"     : "/app/admin/users",
-    "admin-ratify"    : "/app/admin/proxy-ratify",
-    "admin-trust"     : "/app/admin/proxy-dashboard",
     "dev-tools"       : "/app/admin/dev-tools",
 }
 
@@ -785,7 +783,7 @@ AUTH_PAGES = [ "change-password", "profile", "notifications" ]
 HYBRID_PAGES = [ "landing" ]
 
 # Pages requiring admin role
-ADMIN_PAGES = [ "admin-dashboard", "admin-snapshots", "admin-users", "admin-ratify", "admin-trust", "dev-tools" ]
+ADMIN_PAGES = [ "admin-dashboard", "admin-snapshots", "admin-users", "dev-tools" ]
 
 
 # ---------------------------------------------------------------------------

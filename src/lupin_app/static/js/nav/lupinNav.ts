@@ -98,8 +98,6 @@ export const NAV_ITEMS: readonly NavItem[] = [
     { label : "Admin",         url : "/app/admin",                 icon : "shield", auth : true,  admin : true,  testid : "nav-admin-link"          },
     { label : "Users",         url : "/app/admin/users",           icon : "users",  auth : true,  admin : true,  testid : "nav-admin-users-link"    },
     { label : "Snapshots",     url : "/app/admin/snapshots",       icon : "camera", auth : true,  admin : true,  testid : "nav-admin-snapshots-link"},
-    { label : "Ratification",  url : "/app/admin/proxy-ratify",    icon : "check",  auth : true,  admin : true,  testid : "nav-admin-ratify-link"   },
-    { label : "Trust",         url : "/app/admin/proxy-dashboard", icon : "chart",  auth : true,  admin : true,  testid : "nav-admin-trust-link"    },
     { label : "Dev Tools",     url : "/app/admin/dev-tools",       icon : "wrench", auth : true,  admin : true,  testid : "nav-admin-devtools-link" },
 ];
 
