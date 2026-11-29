@@ -150,7 +150,6 @@ def test_the_duplicate_check_judges_python_into_the_second_repos_folder( scratch
     assert ".py" in ( folder / dd.MANIFEST ).read_text( encoding="utf-8" )
 
 
-@turns_green_with( "W1-7" )
 def test_the_duplicate_check_judges_dart_into_the_second_repos_folder( scratch, monkeypatch ):
     sr.require_tools( scratch[ "root" ] )
     folder = run_check( scratch, monkeypatch, { "lib/totals_again.dart": sr.DART_FILE.replace( "totalMarked", "totalAgain" ) } )
