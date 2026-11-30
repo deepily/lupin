@@ -12,6 +12,7 @@ pins:
   - cosa.rest.routers.duplicate_check_status.get_status@f28fbf7f76
   - cosa.rest.routers.duplicate_check_status.get_job_summary@7adc59ab3e
   - cosa.rest.routers.duplicate_check_status.get_page@536b7bfbfc
+  - cosa.rest.routers.duplicate_check_status.source_of@1e9d97b811
 ---
 # Jobs and duplicate-check status endpoints
 
@@ -29,3 +30,4 @@ Two small routers over the job service in [[rest-job-service-assessment]] and [[
 - `installed_crontab` gets the crontab text and its zone through the jobs router's live inputs. It returns nothing for both when neither source answers, and the page then says its schedule is unknown.
 - `snapshot_now` builds the status snapshot with that schedule, with the time shifted into the crontab's zone.
 - `get_status` serves `/api/duplicate-check/status`, `get_job_summary` serves `/api/duplicate-check/job-summary` as a job-summary/1 record, and `get_page` serves `/app/duplicate-check` as HTML that browsers revalidate on each load.
+- `source_of( repo )` picks the runs folder and job values a request reads; an unregistered repo, or one with no duplicate-check row, is 404.

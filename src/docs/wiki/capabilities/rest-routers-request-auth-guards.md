@@ -21,7 +21,7 @@ The FastAPI dependencies in `cosa.rest.middleware` that decide who a caller is, 
 
 ## Don't
 - Don't use `authenticated_account_email` alone as a gate. `None` also means an API-key caller.
-- Don't expect an admin bypass in the identity guards. The owner rule is the only rule.
+- Don't expect an admin bypass in the identity guard. The owner rule is the only rule.
 
 ## Invariants
 - The identity match is exact on the user id, or the account email ignoring case.

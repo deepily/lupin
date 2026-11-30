@@ -11,13 +11,15 @@ pins:
   - cosa.rest.postgres_models.TaskItem@65a21ee90e
   - cosa.rest.postgres_models.TaskEvent@db2b5a9cc5
   - cosa.rest.postgres_models.TaskPromotionTicket@cb0bf5b83e
+  - cosa.rest.postgres_models.SeatReport@e3296cf304
 ---
 # Notification, job and task-store tables
 
-The models in `cosa.rest.postgres_models` behind notifications, CJ Flow persistence and the unified task store. Read [[task-store]] for the rules that sit on top of `TaskItem`. The decision proxy's two tables were dropped in v0.2.5.
+The models in `cosa.rest.postgres_models` behind notifications, CJ Flow persistence, seat reports and the unified task store. Read [[task-store]] for the rules that sit on top of `TaskItem`. The decision proxy's two tables were dropped in v0.2.5.
 
 ## What it does
 - `Notification` is sender-aware: `sender_id`, `recipient_id` (a user UUID), `message`, and a `state` that defaults to `created`. Deleting the recipient cascades.
+- `SeatReport` is the latest report one seat published about itself, one row per stable session id ([[fleet-report-routes]]).
 - `PredictionLog` pairs one prediction with the human's later answer. `accuracy_match` stays null until the outcome is recorded. `draft_at_reveal` holds the answer controls' state when the fold first opened, or NULL. `field_forecasts` holds the per-header forecast of a multiple-choice card, or NULL when the per-field predictor made none. `three_way_shadow` holds the three-way challenger's stance for a yes/no ask, recorded beside the live forecast and never shown, or NULL when it did not run.
 - `JobHistory` is the CJ Flow job record. Its primary key is the scoped `id_hash` string, not a UUID, and `user_id` is a string with no foreign key.
 - `ServerLifecycle` is one row, key `singleton`. The heartbeat stamps `last_available_at`; startup reads it to catch up scheduled jobs inside the downtime.

@@ -9,6 +9,7 @@ pins:
   - cosa.rest.job_service.bootstrap_env@af5e0ff32e
   - cosa.rest.job_service.run_now@3fc1edfc2b
   - cosa.rest.job_service.send_to_host@2775171871
+  - cosa.rest.job_service.target_folders@dada6c55d5
 ---
 # Jobs service: Run now and run commands
 
@@ -30,3 +31,4 @@ Starts a registry job outside its schedule. It is the only management action the
 - With no live watcher, or a request that cannot be written, it answers 422 and names the command to type on the host.
 - Outside a container it starts the child in its own session with trigger `hand` and appends the output to the Run now log. It returns 200 with the process id and start time.
 - A thread waits on the child so no zombie is left. The caller must already have proved the login is the operator's.
+- `target_folders` says which checkout a job works on and where its reuse-review data is. A named target wins; another repo's job with no `repo_root` raises.

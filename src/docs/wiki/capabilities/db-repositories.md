@@ -25,7 +25,7 @@ Most Postgres tables have one repository class, all built on one generic base. F
 | `TaskRepository` | [[task-store]] |
 | `ApprovalSettingRepository` | [[task-promotion-gate]] |
 | `NotificationRepository`, `FcmTokenRepository` | [[notification-delivery]] |
-| `PredictionDecisionRepository` | [[prediction-engine]] |
+| `PredictionDecisionRepository` | [[rest-data-repos-proxy-predictions]] |
 | `SolutionSnapshotRepository`, `QuestionEmbeddingRepository`, `EmbeddingCacheRepository`, `CanonicalSynonymRepository`, `GistCacheRepository` | [[solution-memory]], [[question-gist-and-synonyms]] |
 | `InputAndOutputRepository`, `QueryLogRepository`, `PredictionLogRepository` | the `cosa.memory` tables of those names and the prediction engine |
 
