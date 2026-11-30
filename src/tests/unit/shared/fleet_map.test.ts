@@ -900,6 +900,30 @@ test( "a push repaints without losing the focused card button or drawer link", a
   isOn( links()[ at ]! );
 } );
 
+test( "a push that reorders the cards keeps focus on the same seat's button", async () => {
+  const h = await opened();
+  const order = (): string[] => all( "fleet-map-card" ).map( ( c ) => c.dataset[ "sessionId" ]! );
+  const before_ = order();
+  clip( TIBERIUS ).focus();
+  h.map.handleEvent( { seat : { ...snapshot().seats[ 1 ], manager_session_id : POCHOLO } } );
+  assert.notDeepEqual( order(), before_ );
+  assert.ok( order().indexOf( TIBERIUS ) !== before_.indexOf( TIBERIUS ), "the card did not move" );
+  isOn( clip( TIBERIUS ) );
+} );
+
+test( "with two links to one row, a push keeps focus on the one that had it", async () => {
+  const row  = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+  const data = snapshot();
+  data.seats[ 1 ].depends_on = [ { row, why : "first reason" }, { row, why : "second reason" } ];
+  const h = await opened( data );
+  openDrawerOf( TIBERIUS );
+  const twins = (): HTMLElement[] => [ ...$( "fleet-map-drawer" ).querySelectorAll<HTMLElement>( `a[href$="${row}"]` ) ];
+  assert.equal( twins().length, 2 );
+  twins()[ 1 ]!.focus();
+  h.map.handleEvent( { seat : data.seats[ 1 ] } );
+  isOn( twins()[ 1 ]! );
+} );
+
 test( "a push leaves focus alone when it is not in the dialog", async () => {
   const h = await opened();
   ( focused() as HTMLElement ).blur();
