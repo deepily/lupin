@@ -1077,3 +1077,45 @@ def test_stale_drivers_names_nothing_for_a_bundle_refused_for_another_reason( tm
     monkeypatch.setattr( mod.os, "access", lambda path, mode: True )
     assert mod.main( [ "--stale-drivers" ] ) == mod.EXIT_REFUSED
     assert capsys.readouterr().out == ""
+
+
+# ── the two shared steps: each caller hands them its own output ─────────────────
+@needs_esbuild
+@pytest.mark.parametrize( "kind", [ "manifest", "harness" ] )
+def test_each_check_asks_who_loads_its_own_output_when_never_built_and_when_drifted( tmp_path, monkeypatch, kind ):
+    """A manifest bundle is loaded by its dist directory, a harness bundle by its shipped file."""
+    asked = []
+    monkeypatch.setattr( mod, "consumers_of", lambda root, target: asked.append( target ) or [] )
+    if kind == "manifest":
+        tree   = _make_tree( tmp_path )
+        build  = _build
+        target = "src/lupin_app/static/dist/probe"
+        check  = lambda: mod.check_bundle( tree, tree / "src" / "scripts" / "build-probe.sh", str( ESBUILD ) )
+    else:
+        tree   = _make_harness_tree( tmp_path )
+        build  = _build_harness
+        bundle = mod.discover_harness_bundles( tree )[ 0 ]
+        target = bundle[ "outfile" ]
+        check  = lambda: mod.check_harness_bundle( tree, bundle, str( ESBUILD ) )
+
+    never = check()
+    build( tree )
+    _mutate_emitted_string( tree )
+    drifted = check()
+
+    assert ( never[ "status" ], drifted[ "status" ], asked ) == ( mod.NOT_BUILT, mod.DORMANT, [ target, target ] )
+    assert never[ "reason" ].startswith( f"{target} has never been built" )
+    assert drifted[ "reason" ].startswith( f"{target} has drifted" )
+
+
+@needs_esbuild
+def test_a_harness_rebuild_with_no_metafile_is_judged_with_an_unknown_source_count( tmp_path, monkeypatch ):
+    """The harness check shares the manifest check's guard, so a missing metafile is not a crash."""
+    tree = _make_harness_tree( tmp_path )
+    _build_harness( tree )
+    real_isfile = mod.os.path.isfile
+    monkeypatch.setattr( mod.os.path, "isfile", lambda p: False if str( p ).endswith( "meta.json" ) else real_isfile( p ) )
+
+    result = mod.check_harness_bundle( tree, mod.discover_harness_bundles( tree )[ 0 ], str( ESBUILD ) )
+
+    assert ( result[ "status" ], result[ "sources" ] ) == ( mod.FRESH, None )
