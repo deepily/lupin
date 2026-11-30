@@ -517,7 +517,7 @@ Pagination uses `currentPage`, `pageLimit`, and `updatePagination()`.
 
 ### Filter Bars
 
-Selects with event listeners that trigger `applyFilters()`:
+Selects with `change` listeners that call `loadUsers( 1 )`:
 
 ```html
 <div class="filter-bar">
