@@ -11,6 +11,7 @@ Venue: :7999 (read-only against lupin_db_dev, seconds).
 import os
 import signal
 import subprocess
+import sys
 
 import pytest
 from sqlalchemy import text
@@ -30,15 +31,20 @@ def only_on_the_development_database():
         pytest.skip( f"the run lock is taken only on {growth.EXPECTED_DATABASE}; connected to {name}" )
 
 
+def _key():
+    """Return a lock key of this test run's own, as the environment holds it."""
+    return str( 1_000_000 + os.getpid() )
+
+
 @pytest.fixture
 def start():
     """Start shells that take the run lock as a runner does and stay; end them all afterwards."""
     started = [ ]
     env     = { k: v for k, v in os.environ.items() if k != growth.RUN_ENV }
-    env[ growth.LOCK_KEY_ENV ] = str( 1_000_000 + os.getpid() )
+    env[ growth.LOCK_KEY_ENV ] = _key()
 
-    def _start( wait_s ):
-        script = f'source "{_LIBRARY}"\n_row_growth_lock\necho LOCKED\nsleep 60'
+    def _start( wait_s, after_lock=":" ):
+        script = f'source "{_LIBRARY}"\n_row_growth_lock\necho LOCKED\n{after_lock}\nsleep 60'
         runner = subprocess.Popen( [ "bash", "-c", script ], env={ **env, growth.LOCK_WAIT_ENV: str( wait_s ) },
                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True )
         started.append( runner )
@@ -60,6 +66,24 @@ def _read_until_locked( runner ):
         lines.append( line.strip() )
         if lines[ -1 ] == "LOCKED": break
     return lines
+
+
+def test_a_run_whose_holder_backend_was_ended_is_warned_and_one_that_kept_it_is_not( start, tmp_path ):
+    runner = start( 0, after_lock='echo "BACKEND $ROW_GROWTH_BACKEND"' )
+    assert _read_until_locked( runner )[ -1 ] == "LOCKED"
+    backend = int( runner.stdout.readline().split()[ 1 ] )
+    env     = { **os.environ, growth.LOCK_KEY_ENV: _key(), "PYTHONPATH": os.path.join( cu.get_project_root(), "src" ) }
+    snap    = str( tmp_path / "snap.json" )
+
+    def run( *argv ):
+        script = os.path.join( cu.get_project_root(), "src/scripts/test_row_growth.py" )
+        return subprocess.run( [ sys.executable, script, *argv ], env=env, capture_output=True, text=True, timeout=60 ).stdout
+
+    run( "snapshot", snap )
+    assert "run lock was lost" not in run( "check", snap, "--lock-backend", str( backend ) )
+    with get_db() as session:
+        assert session.execute( text( "SELECT pg_terminate_backend( :pid, 5000 )" ), { "pid" : backend } ).scalar()
+    assert "run lock was lost" in run( "check", snap, "--lock-backend", str( backend ) )
 
 
 def test_a_second_run_is_refused_with_code_four_naming_the_holder( start ):

@@ -24,11 +24,8 @@ _row_growth() {
 _row_growth_end() {
     local run_rc=$?
     local check_rc=0
-    if ! kill -0 "$ROW_GROWTH_HOLDER" 2>/dev/null; then
-        echo "[row-growth] WARNING: the process holding the run lock ended during the run. Another run may have" >&2
-        echo "[row-growth] WARNING: used the database at the same time, so the result below may count its rows." >&2
-    fi
-    _row_growth check "$LUPIN_ROW_GROWTH_FILE" --purge-tokens || check_rc=$?
+    # the check also warns when the holder's database backend no longer has the lock
+    _row_growth check "$LUPIN_ROW_GROWTH_FILE" --purge-tokens ${ROW_GROWTH_BACKEND:+--lock-backend "$ROW_GROWTH_BACKEND"} || check_rc=$?
     rm -f "$LUPIN_ROW_GROWTH_FILE"
     _row_growth_release
     # the tests' own failure wins; otherwise the check decides
@@ -56,6 +53,8 @@ _row_growth_lock() {
         [ "$rc" -ne 0 ] || rc=3
         exit "$rc"
     fi
+    # "held <backend pid>", or "skipped" with no pid on another database
+    read -r _ ROW_GROWTH_BACKEND < "$ready" || true
     rm -f "$ready"
 }
 

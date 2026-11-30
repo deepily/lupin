@@ -199,10 +199,12 @@ _STUB = """#!/bin/bash
 if [ "$2" = hold ]; then
     echo "hold" >> "$STUB_LOG"
     [ "${HOLD_RC:-0}" = 0 ] || exit "$HOLD_RC"
-    echo held > "$3"
+    echo "${READY_LINE:-held}" > "$3"
     exec sleep 30
 fi
-echo "$2 ${4:-}" >> "$STUB_LOG"
+line="$2 ${4:-}"
+[ "$#" -gt 4 ] && line="$line ${*:5}"
+echo "$line" >> "$STUB_LOG"
 [ "$2" = snapshot ] && exit "${SNAP_RC:-0}"
 exit "${CHECK_RC:-0}"
 """
@@ -257,13 +259,10 @@ def test_both_dev_database_runners_begin_the_check( runner ):
     assert lines.count( "row_growth_begin" ) == 1 and any( l.startswith( "source" ) and "test-row-growth.sh" in l for l in lines )
 
 
-@pytest.mark.parametrize( "break_it, warned", [ ( 'kill "$ROW_GROWTH_HOLDER"\nwait "$ROW_GROWTH_HOLDER" || true', True ), ( ":", False ) ] )
-def test_the_end_of_a_run_says_when_the_lock_holder_is_gone( tmp_path, break_it, warned ):
-    err  = tmp_path / "err"
-    body = f'row_growth_begin\n{break_it}\nexec 2>"{err}"\nexit 0'
-    rc, calls = _runner( tmp_path, body )
-    assert rc == 0 and calls[ -1 ] == "check --purge-tokens"
-    assert ( "holding the run lock ended during the run" in err.read_text() ) is warned
+@pytest.mark.parametrize( "ready, expected", [ ( "held 4242", "--lock-backend 4242" ), ( "skipped", "" ) ] )
+def test_the_end_of_a_run_passes_the_holders_backend_to_the_check( tmp_path, ready, expected ):
+    rc, calls = _runner( tmp_path, "row_growth_begin\nexit 0", READY_LINE=ready )
+    assert rc == 0 and calls[ -1 ] == f"check --purge-tokens {expected}".rstrip()
 
 
 # ── a test file removing what it made ─────────────────────────────────────────
@@ -364,13 +363,15 @@ class _LockServer:
         server, label = self, [ ]
 
         class _Connection:
-            def execute( self, statement, params ):
+            def execute( self, statement, params=None ):
                 sql = str( statement )
                 if "set_config" in sql:
                     label.append( params[ "label" ] )
                     return None
                 if "pg_try_advisory_lock" in sql:
                     return _Result( server.holders.setdefault( params[ "key" ], ( self, label[ 0 ] ) )[ 0 ] is self )
+                if "pg_backend_pid" in sql:
+                    return _Result( 4242 )
                 if "pg_advisory_unlock" in sql:
                     assert server.holders.pop( params[ "key" ] )[ 0 ] is self
                     return None
@@ -460,7 +461,7 @@ def test_hold_keeps_the_lock_while_its_owner_runs( db, tmp_path ):
     server, answers, seen = _LockServer(), [ True, True, False ], [ ]
     def sleep( seconds ): seen.append( ( ( tmp_path / "ready" ).read_text(), list( server.holders ) ) )
     rc, _, _ = _hold( db, tmp_path, server, alive=lambda pid: answers.pop( 0 ), sleep=sleep )
-    assert rc == 0 and seen == [ ( "held\n", [ growth.LOCK_KEY ] ) ] * 2 and server.holders == { }
+    assert rc == 0 and seen == [ ( "held 4242\n", [ growth.LOCK_KEY ] ) ] * 2 and server.holders == { }
 
 
 def test_hold_returns_four_and_writes_no_ready_file_when_another_run_holds_it( db, tmp_path, monkeypatch ):
@@ -491,6 +492,21 @@ def test_a_wait_that_ends_in_the_lock_runs_the_block_with_no_second_message():
         if len( waits ) == 3: server.holders.clear()
     with growth.run_lock( server.connect, out=said.append, wait_s=60, sleep=sleep, clock=lambda: 0 ): pass
     assert len( waits ) == 3 and len( said ) == 1
+
+
+@pytest.mark.parametrize( "row, warned", [
+    ( ( "advisory", 1, 0, growth.LOCK_KEY, 1, 4242 ), False ),
+    ( ( "advisory", 1, 0, growth.LOCK_KEY, 1, 9999 ), True ),
+    ( ( "advisory", 0, 0, growth.LOCK_KEY, 1, 4242 ), True ),
+    ( ( "advisory", 1, 0, 7, 1, 4242 ), True ),
+    ( None, True ) ] )
+def test_the_check_warns_unless_the_holders_backend_still_has_the_lock( db, tmp_path, row, warned ):
+    db[ 1 ]( "CREATE TABLE pg_locks ( locktype, granted, classid, objid, objsubid, pid )" )
+    if row: db[ 1 ]( "INSERT INTO pg_locks VALUES ( :a, :b, :c, :d, :e, :f )", **dict( zip( "abcdef", row ) ) )
+    snap = str( tmp_path / "s.json" )
+    _main( db, [ "snapshot", snap ] )
+    rc, said = _main( db, [ "check", snap, "--lock-backend", "4242" ] )
+    assert rc == 0 and ( "run lock was lost" in said ) is warned
 
 
 def test_alive_is_true_for_a_running_process_and_false_once_it_ends_collected_or_not():

@@ -18,6 +18,7 @@ Usage, from the repository root:
 
 `--purge-tokens` first deletes the refresh tokens the run's test logins created. It is the only write.
 The snapshot holds a hash of each row id, never the id.
+`check --lock-backend <pid>` also warns when that database backend no longer holds the lock.
 `hold` takes the lock, writes the ready file, and keeps the lock until it is killed or the owner process ends.
 LUPIN_ROW_GROWTH_LOCK_WAIT_S is how long a second run waits, 600 seconds unless set.
 
@@ -119,6 +120,7 @@ def run_lock( connect=None, out=print, wait_s=None, poll_seconds=2, sleep=time.s
 
     Ensures:
         - the block runs only while this session holds the advisory lock, and the lock is released after it
+        - yields the id of the Postgres backend that holds the lock
         - a held lock is asked for again every poll_seconds, and the holder is named once while waiting
 
     Raises:
@@ -147,7 +149,7 @@ def run_lock( connect=None, out=print, wait_s=None, poll_seconds=2, sleep=time.s
         if not poll_until( taken, wait_s, poll_seconds, sleep=sleep, clock=clock ):
             raise RunLockHeld( f"another test run still holds the lock after {wait_s:g}s: {holder()}" )
         try:
-            yield
+            yield connection.execute( text( "SELECT pg_backend_pid()" ) ).scalar()
         finally:
             connection.execute( text( "SELECT pg_advisory_unlock( :key )" ), key )
 
@@ -292,8 +294,9 @@ def main( argv, open_session, database_name, out=print, connect=None, alive=_ali
 
     Ensures:
         - on any database but lupin_db_dev, says so, changes nothing in the database and returns 0
-        - hold writes the ready file once the lock is held, returns 0 when the owner has ended, and returns 4,
-          naming the holder, when the lock could not be had
+        - hold writes the ready file, naming the backend that holds the lock, once the lock is held, returns 0 when
+          the owner has ended, and returns 4, naming the holder, when the lock could not be had
+        - check with --lock-backend warns when that backend no longer holds the lock; the exit code is unchanged
         - snapshot writes the id hashes to the file and returns 0
         - check returns 1 and names each table with its count when new rows are left, else 0
         - --purge-tokens deletes only refresh tokens that are new and owned by a test account
@@ -304,6 +307,7 @@ def main( argv, open_session, database_name, out=print, connect=None, alive=_ali
     parser.add_argument( "file" )
     parser.add_argument( "--purge-tokens", action="store_true" )
     parser.add_argument( "--owner-pid", type=int )
+    parser.add_argument( "--lock-backend", type=int )
     args  = parser.parse_args( argv )
     if args.action == "hold" and args.owner_pid is None: parser.error( "hold needs --owner-pid" )
     login = os.environ.get( LOGIN_ENV )
@@ -316,8 +320,8 @@ def main( argv, open_session, database_name, out=print, connect=None, alive=_ali
                     with open( args.file, "w", encoding="utf-8" ) as handle: handle.write( "skipped\n" )
                 return 0
         if args.action == "hold":
-            with run_lock( connect, out=out ):
-                with open( args.file, "w", encoding="utf-8" ) as handle: handle.write( "held\n" )
+            with run_lock( connect, out=out ) as backend:
+                with open( args.file, "w", encoding="utf-8" ) as handle: handle.write( f"held {backend}\n" )
                 while alive( args.owner_pid ): sleep( 1 )
             return 0
         with open_session() as session:
@@ -327,6 +331,11 @@ def main( argv, open_session, database_name, out=print, connect=None, alive=_ali
                 out( f"[row-growth] snapshot of {sum( len( ids ) for ids in now.values() )} test-account rows; {UNCOVERED}" )
                 return 0
             with open( args.file, encoding="utf-8" ) as handle: before = json.load( handle )
+            if args.lock_backend is not None and not session.execute( text(
+                    "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND granted AND classid = 0 AND objid = :key AND objsubid = 1 AND pid = :pid" ),
+                    { "key" : int( os.environ.get( LOCK_KEY_ENV, LOCK_KEY ) ), "pid" : args.lock_backend } ).scalar():
+                out( "[row-growth] WARNING: the run lock was lost during the run (a database restart, or its holder ended)." )
+                out( "[row-growth] WARNING: another run may have used the database at the same time, so the result may count its rows." )
             added = new_rows( before, now )
             if args.purge_tokens and "refresh_tokens" in added:
                 tokens    = added.pop( "refresh_tokens" )
