@@ -4,8 +4,10 @@ Unit tests for the manual build driver: the job writer, the run and the command 
 The index, the job transport and the embeddings client are fakes. The run is checked end to end
 against a real sealed set in a temporary folder.
 """
+import hashlib
 import json
 import re
+import time
 
 import pytest
 
@@ -718,3 +720,38 @@ def test_an_unreadable_log_or_a_time_in_the_future_holds_nothing_back( tmp_path,
 
 def test_the_shipped_cap_is_ten_jobs_an_hour():
     assert cb.JOBS_PER_HOUR == 10 and cb.BoundedJobWriter( "w", None ).jobs_per_hour == 10
+
+
+def test_the_second_ask_after_an_unreadable_reply_waits_for_its_own_slot( tmp_path, monkeypatch ):
+    monkeypatch.setattr( cb.jor, "save_raw_response", lambda text, label: "/dump/1.txt" )
+    monkeypatch.setattr( cb.sp, "purpose_label", lambda: "configured-purpose" )
+    wall, submitted = WallClock(), []
+
+    def submit( payload ):
+        submitted.append( wall.now )
+        name = re.search( r"response-[0-9a-f]+\.json", payload[ "args" ][ "prompt" ] ).group( 0 )
+        ( tmp_path / "work" / name ).write_text( BAD_QUOTES if len( submitted ) == 1 else "[]", encoding="utf-8" )
+
+    cb.BoundedJobWriter( tmp_path / "work", submit, sleep=wall.sleep, wall=wall, jobs_per_hour=1 )( [ "m.a" ] )
+    assert wall.slept == [ 3600.0 ] and submitted == [ 1000.0, 4600.0 ]
+
+
+def test_a_job_that_waited_for_its_slot_still_gets_its_whole_timeout( tmp_path ):
+    wall, polls = WallClock(), []                 # one clock for both: the hour's wait also passes on the timeout's clock
+    work = tmp_path / "work"
+    work.mkdir()
+    ( work / cb.SUBMIT_LOG ).write_text( json.dumps( [ wall.now ] ), encoding="utf-8" )
+    response = work / f"response-{hashlib.sha256( b'm.a' ).hexdigest()[ :12 ]}.json"
+
+    def sleep( seconds ):
+        wall.sleep( seconds )
+        if seconds == 10:
+            polls.append( seconds )
+            if len( polls ) == 2: pathlib_write( response, [] )
+
+    writer = cb.BoundedJobWriter( work, lambda payload: None, sleep=sleep, wall=wall, clock=wall, jobs_per_hour=1, timeout=100, poll=10 )
+    assert writer( [ "m.a" ] ) == {} and wall.slept == [ 3600.0, 10, 10 ]
+
+
+def test_the_hourly_cap_counts_by_the_wall_clock_because_its_times_are_read_by_other_processes():
+    assert cb.BoundedJobWriter( "w", None ).wall is time.time
