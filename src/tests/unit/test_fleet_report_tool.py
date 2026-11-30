@@ -97,6 +97,7 @@ def bridge( tmp_path, monkeypatch ):
 def test_the_flag_is_a_boolean_beside_what_the_bridge_already_holds( bridge ):
     assert tools.mark_fleet_report_tool( CURRENT ) is True
     assert json.loads( bridge.read_text() ) == { "session_id": CURRENT, "keep": 1, "fleet_report_tool": True }
+    assert json.loads( bridge.read_text() )[ "fleet_report_tool" ] is True    # the readers test `is True`, and 1 == True
 
 
 def test_a_marked_bridge_is_not_written_again( bridge, monkeypatch ):
