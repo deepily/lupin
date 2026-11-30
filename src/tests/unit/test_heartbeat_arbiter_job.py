@@ -290,6 +290,24 @@ def test_poll_once_puts_each_seats_project_from_the_project_reader_on_its_row( t
     assert snapshots[ -1 ][ "sessions" ][ 0 ][ "project" ] == "lupin"
 
 
+def test_poll_once_puts_each_seats_spawn_time_on_its_row( tmp_path ):
+    """The job hands its spawn-time reader to the snapshot builder, with a default."""
+    import datetime
+    from cosa.agents.heartbeat_arbiter import arbiter_job
+    now_epoch = datetime.datetime.fromisoformat( NOW_ISO ).timestamp()
+    snapshots = [ ]
+    job = _make_job(
+        tmp_path, gateway=FakeGateway( who_rows=[ ] ),
+        bridge_discovery_fn = lambda: { "ghost-sid": "Ghost" },
+        bridge_mtime_fn     = lambda sid: now_epoch - 5,
+        spawned_at_fn       = lambda sid: 0 if sid == "ghost-sid" else None,
+        snapshot_sink       = snapshots.append,
+    )
+    job._poll_once()
+    assert snapshots[ -1 ][ "sessions" ][ 0 ][ "spawned_at" ] == "1970-01-01T00:00:00+00:00"
+    assert _make_job( tmp_path, gateway=FakeGateway( who_rows=[ ] ) )._spawned_at_fn is arbiter_job._default_spawned_at_fn
+
+
 def test_poll_once_inference_idle_with_shipped_defaults( tmp_path ):
     """F3 end-to-end: an alive+quiet session lands on the roster as inference
     under the SHIPPED defaults (quiet 300 < alive 600) — the hybrid's inference

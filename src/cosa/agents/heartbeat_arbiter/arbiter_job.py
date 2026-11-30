@@ -81,6 +81,7 @@ from cosa.agents.heartbeat_arbiter.manager_resolver import (
     resolve_manager as _default_resolve_manager,
     resolve_active_managers as _default_resolve_active_managers,
     list_manager_session_ids as _default_list_manager_session_ids,
+    find_spawned_ts as _find_spawned_ts,
 )
 # 2b-2 recipient routing — the ratified Part-6 tier model (pure leaf). CASE_TIERS
 # is the RUNTIME contract: _route(case, …) dispatches by tier_for(case).
@@ -490,6 +491,25 @@ def _default_project_fn( session_id ):
         return None
 
 
+def _default_spawned_at_fn( session_id ):
+    """
+    Read when a seat was spawned: its bridge's tmux session, joined to its manager's manifest.
+
+    Requires:
+        - session_id is a fleet session id (full uuid or 8-char prefix)
+
+    Ensures:
+        - returns epoch seconds from find_spawned_ts, given the bridge's tmux_session and spawned_by
+        - returns None for a root seat, a seat with no bridge or tmux session, or an ambiguous name
+        - never raises
+    """
+    try:
+        data = _find_session_by_id( session_id )
+        return _find_spawned_ts( data.get( "tmux_session" ), data.get( "spawned_by" ) ) if isinstance( data, dict ) else None
+    except Exception:
+        return None
+
+
 # Item A (2026.06.11 receipts design §2.3): the F1 default log seam now delegates
 # to arbiter_journal.make_log_fn — the ONE owner of the line shape (ts + ts_local).
 # In-pool arbiter events keep the historical "heartbeat-arbiter" service tag; the
@@ -675,6 +695,7 @@ class ArbiterConsumerJob( AgenticJobBase ):
         bridge_mtime_fn          : Optional[ Callable ] = None,
         hold_mtime_fn            : Optional[ Callable ] = None,   # task 70be69f2: per-session hold-file mtime reader (None → real reader; hold-as-liveness)
         project_fn               : Optional[ Callable ] = None,   # per-session project reader (None → the seat's bridge cwd); feeds the roster's `project`
+        spawned_at_fn            : Optional[ Callable ] = None,   # per-session spawn-time reader (None → bridge tmux session joined to the spawn manifests); feeds the roster's `spawned_at`
         transcript_mtime_fn      : Optional[ Callable ] = None,   # bug fb332fcd: per-session transcript-file mtime reader (None → real reader; transcript-as-liveness, 7th signal)
         owed_work_fn             : Optional[ Callable ] = None,   # L1: per-poll store read (None → inert; classify UNKNOWN → fail-safe)
         known_owners_fn          : Optional[ Callable ] = None,   # 262c59f6 (A): fleet-wide known-owner-persona read () -> [canonical keys] (None → inert; DONE→UNKNOWN fail-safe never fires)
@@ -861,6 +882,7 @@ class ArbiterConsumerJob( AgenticJobBase ):
         # to None, so unit/in-pool construction stays clean without injection.
         self._hold_mtime_fn   = hold_mtime_fn if hold_mtime_fn is not None else _default_hold_mtime_fn
         self._project_fn      = project_fn if project_fn is not None else _default_project_fn
+        self._spawned_at_fn   = spawned_at_fn if spawned_at_fn is not None else _default_spawned_at_fn
         self._transcript_mtime_fn = transcript_mtime_fn if transcript_mtime_fn is not None else _default_transcript_mtime_fn
         # bug 26dd3afb MANAGER-STALE bridge-mtime veto seam: () -> {canonical_persona_key:
         # freshest bridge-file mtime}. UNLIKE the mtime readers above this defaults to
@@ -1525,6 +1547,7 @@ class ArbiterConsumerJob( AgenticJobBase ):
             hold_mtimes          = hold_mtimes, # task 70be69f2 hold-as-liveness (unconditional fail-safe signal)
             transcript_mtimes    = transcript_mtimes, # bug fb332fcd transcript-as-liveness (7th unconditional fail-safe signal)
             project_fn           = self._project_fn,
+            spawned_at_fn        = self._spawned_at_fn,
             alive_threshold_seconds = self.alive_threshold_seconds,  # bug 65d1247f: same threshold the peer-EDGE gate uses (:1029-30) → display agrees with edge logic
         )
         # Fleet-Status offline-lineage carry (2026-06-10): a reaped worker loses both

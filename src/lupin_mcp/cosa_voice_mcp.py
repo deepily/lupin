@@ -60,6 +60,7 @@ from pydantic import ValidationError
 from fastmcp import FastMCP
 
 from lupin_mcp.persona_normalization import dm_topic_for as _derive_dm_topic
+from lupin_mcp.fleet_report_tools import mark_fleet_report_tool, publish_fleet_report_impl
 from lupin_mcp import validation_alert_throttle
 
 # Import from lupin_cli.notifications (the notification library)
@@ -586,6 +587,11 @@ def _watch_bridge_for_changes( stop_event=None, poll_interval=2.0, max_iteration
             file_id = _read_session_file( bridge_path )
             if not file_id:
                 continue
+
+            # The fleet map's reminder and refresh ask only a seat whose bridge says it has the
+            # report tool. A guessed bridge is a colleague's, so it is never marked.
+            if resolution_source != SOURCE_CWD_FALLBACK:
+                mark_fleet_report_tool( file_id )
 
             new_suffix = file_id[:8]
             if new_suffix != last_session_id:
@@ -5027,6 +5033,64 @@ def replay( receipt_id: str, root: Optional[ str ] = None ) -> dict:
         root: repository root; default is the git root of the working directory
     """
     return _reuse_call( "replay_impl", root, receipt_id )
+
+
+@mcp.tool
+@_offloaded_tool
+def publish_fleet_report(
+    headline      : str,
+    work_state    : str,
+    now           : Optional[ dict ] = None,
+    just_finished : Optional[ list ] = None,
+    up_next       : Optional[ list ] = None,
+    blocked_on    : Optional[ list ] = None,
+    depends_on    : Optional[ list ] = None,
+) -> dict:
+    """
+    **[SELF-DISCLOSURE]** Report what you are doing, for the fleet map.
+
+    Call it after every task-store write you make, and whenever asked for a report.
+
+    Your report replaces your last one. Your session, persona and project are read from your session bridge, so you do not give them. Row ids are the full 36 characters. An unknown field is refused.
+
+    Args:
+        headline: One sentence, at most 15 words
+        work_state: working | waiting_on_user | waiting_on_peer | blocked_on_task | idle
+        now: {summary (required), row, started, estimate_remaining_min, confidence: low | medium | high}
+        just_finished: At most 3 of {summary, row, finished}
+        up_next: At most 3 of {summary, row}
+        blocked_on: At most 5 of {kind: item | persona | user, id, why}
+        depends_on: At most 5 of {row, why}
+
+    Returns:
+        The stored record, or { status: "error", ... } carrying the server's refusal verbatim.
+
+    Example:
+        publish_fleet_report(headline="Writing the join tests.", work_state="working", now={"summary": "Join unit tests", "estimate_remaining_min": 40})
+    """
+    refusal = _refuse_borrowed_identity( "publish_fleet_report" )
+    if refusal is not None: return refusal
+
+    meta    = _get_cc_metadata()
+    persona = ( meta.get( "voice_persona" ) or { } ).get( "name" )
+
+    return publish_fleet_report_impl(
+        api_base_url      = _get_server_url(),
+        api_key           = _mcp_outbound_api_key(),
+        session_id        = meta[ "session_id" ],
+        # The CLAUDE_SESSION_ID tier of the metadata has no stable id, and no persona either,
+        # so the implementation refuses that seat before the missing id is sent.
+        stable_session_id = meta.get( "stable_session_id" ),
+        persona           = persona,
+        project           = CANONICAL_PROJECT,
+        headline          = headline,
+        work_state        = work_state,
+        now               = now,
+        just_finished     = just_finished,
+        up_next           = up_next,
+        blocked_on        = blocked_on,
+        depends_on        = depends_on,
+    )
 
 
 # The server-side call log is a second FastMCP middleware beside BridgeLivenessMiddleware. A failure
