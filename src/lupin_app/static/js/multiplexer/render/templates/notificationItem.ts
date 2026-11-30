@@ -170,6 +170,7 @@ function cornerPauseButton(idHash: string): HTMLButtonElement {
 /**
  * Builds a notification's corner stop button, carrying its ID.
  */
+/* c8 ignore next */ // tsx phantom-branch artifact on the declaration line of the file's last function; every line of the body runs.
 function cornerStopButton(idHash: string): HTMLButtonElement {
   const btn = document.createElement("button");
   btn.type                     = "button";
