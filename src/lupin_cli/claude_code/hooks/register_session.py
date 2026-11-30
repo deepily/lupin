@@ -807,13 +807,13 @@ def _allocate_voice_persona_via_http(
           (the global default voice). Never raises exceptions
         - Retries transport failures on the _ALLOCATE_TIMEOUT_LADDER_SECONDS budget
           (5s, 10s, 15s per rung). Each attempt makes two calls, login then /allocate, both
-          on the rung's timeout, so the worst case is 60s. A wrong or empty answer is not retried
+          on the rung's timeout, so the worst case is 60s. A 5xx is retried
+        - A wrong or empty answer is not retried, nor is a 4xx from /allocate (stage "refused")
         - When previous_persona_name is non-empty, sends it as a query param so the
           server announces the re-assignment after the assigned broadcast
         - When persona_chain is non-empty, sends it as a query param so the server
           walks the chain strictly: the first free element wins, `*` means take anything free,
-          and exhaustion without `*` is a 409 that the fail-soft except path turns into None (persona-less).
-          The chain is mutually exclusive with the strict swap endpoint
+          and exhaustion without `*` is a 409 (persona-less). It excludes the strict swap endpoint
         - When declared_managers is a non-empty list, sends it as a CSV query param on every
           allocate call, with or without a chain, so the server reserves those names out of random and
           `*` draws; named elements still claim them
@@ -900,8 +900,15 @@ def _allocate_voice_persona_via_http(
                     "Authorization" : f"Bearer {access_token}"
                 }
             )
-            with urllib.request.urlopen( alloc_req, timeout=timeout_seconds ) as resp:
-                alloc_data = json.loads( resp.read().decode() )
+            try:
+                with urllib.request.urlopen( alloc_req, timeout=timeout_seconds ) as resp:
+                    alloc_data = json.loads( resp.read().decode() )
+            except urllib.error.HTTPError as e:
+                # A 4xx is the server's answer, not a transport fault. Asking again repeats
+                # its conflict notice and cannot change it. A 5xx falls through to the retry.
+                if 400 <= e.code < 500:
+                    return _fail( "refused", type( e ).__name__, e, attempt )
+                raise
             persona = alloc_data.get( "voice_persona" )
             if persona is None:
                 # Mr Radio enumerated every 200-return site on /allocate

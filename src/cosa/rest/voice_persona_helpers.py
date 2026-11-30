@@ -25,6 +25,7 @@ import hashlib
 import json
 import os
 import random
+import re
 from datetime  import datetime, timezone
 from typing    import List, Optional, Set, Dict, Any
 
@@ -481,11 +482,7 @@ def allocate_persona_for_session(
 
     # Green-rule-compliant palette for Extra-N overflow identities (cycled by index).
     # Empty/missing → Extras inherit the overflow persona's color.
-    extra_colors = [
-        c.strip()
-        for c in config_mgr.get( "cc session voice persona extra colors", default="", silent=True ).split( "," )
-        if c.strip()
-    ]
+    extra_colors = split_csv( config_mgr.get( "cc session voice persona extra colors", default="", silent=True ) )
 
     # Resolve roster names → pool-key names with the SAME matcher the strict
     # requested path uses ("Mr. Radio" / "mr radio" / "MR. RADIO" all land on
@@ -621,6 +618,38 @@ def pick_requested_persona(
     }
 
 
+def _overflow_persona_named( config_mgr, requested_name: str ) -> Optional[ PoolPersona ]:
+    """
+    Build the overflow persona that a requested name asks for, if it asks for one.
+
+    The overflow persona and the "Extra N" names are not pool members, so the pool lookup
+    cannot see them. A re-spun seat still asks for its own name.
+
+    Requires:
+        - config_mgr is an initialized ConfigurationManager
+        - requested_name is a string
+
+    Ensures:
+        - returns the configured overflow persona when the name matches its key or display name
+        - returns the "Extra N" persona, coloured as the random path colours it, for "extra N" with N >= 1
+        - returns None for any other name, and for every name when the overflow is not configured
+        - names are compared by canonical_persona_key, so case and separators do not matter
+    """
+    overflow = load_overflow_persona_from_config( config_mgr )
+    if overflow is None:
+        return None
+
+    needle = canonical_persona_key( requested_name )
+    if needle in ( canonical_persona_key( overflow[ "name" ] ), canonical_persona_key( overflow[ "display_name" ] ) ):
+        return dict( overflow, borrowed=False )
+
+    numbered = re.fullmatch( r"extra ([1-9][0-9]*)", needle )
+    if numbered is None:
+        return None
+    extra_colors = split_csv( config_mgr.get( "cc session voice persona extra colors", default="", silent=True ) )
+    return _make_extra_persona( overflow, int( numbered.group( 1 ) ), extra_colors )
+
+
 def allocate_requested_persona_for_session(
     config_mgr,
     stable_session_id: str,
@@ -645,6 +674,8 @@ def allocate_requested_persona_for_session(
           scan so a swap works correctly: when the session holds Arnold and asks for
           María, counting Arnold as occupied would falsely report every persona in use
         - Never raises on bridge-scan failures
+        - a name outside the pool that names the overflow persona or an "Extra N" is allocated
+          or reported occupied like a pool name; `available` still lists pool names only
 
     Args:
         config_mgr: ConfigurationManager
@@ -681,6 +712,21 @@ def allocate_requested_persona_for_session(
             occupied_to_session_id[ name ] = sid
 
     result = pick_requested_persona( pool, occupied_to_session_id, requested_name )
+
+    if result[ "status" ] == "not_in_pool":
+        overflow = _overflow_persona_named( config_mgr, requested_name )
+        if overflow is not None:
+            holder = occupied_to_session_id.get( overflow[ "name" ] )
+            if holder is None:
+                result = { "status": "ok", "persona": overflow, "available": result[ "available" ] }
+            else:
+                result = {
+                    "status"               : "occupied",
+                    "persona"              : None,
+                    "holding_session_id"   : holder,
+                    "holding_persona_name" : overflow[ "name" ],
+                    "available"            : result[ "available" ]
+                }
 
     if result[ "status" ] == "ok":
         result[ "persona" ][ "assigned_at" ] = datetime.now( timezone.utc ).isoformat( timespec="seconds" )
