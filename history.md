@@ -8,6 +8,16 @@
 >
 > **Measure it, never quote this line**: `python3 -c "import io;n=len(io.open('history.md',encoding='utf-8').read());print(f'{n/4/1000:.1f}k tokens')"` · thresholds **17k WARNING · 19k CRITICAL · 25k limit**.
 
+## 2026.11.29 evening - Session 98363af1 (Mr. Radio 🦉, build manager; crew Sam, Arnold, Krishna; working through the night on Rick's broadcast 54e2011b) | Hands-off test VM promotion, doc viewer header buttons, trust retirement continues
+
+All on wip-v0.2.5, not pushed (María and Cheech push at the 23:30 checkpoint).
+- The test VM now promotes itself after each merge (row 459a500d done): c68b42991, f70a54a3a, f8532c1aa. A merge-started promotion of 1e73324a8 was clean at 22:17 with nobody pressing anything; later landings promoted the same way. Follow-ups are in held row 9163c10b.
+- Doc viewer and file browser buttons moved into the fixed black header (row e6496dd8): 1e73324a8 plus a narrow-width test 2485a8a6e; :8000 browser tests 30 passed. Rick's approval of the look is still owed.
+- Wiki librarian refuses a second run while one is going (67820ca0d, row fd87ba33 done). Flaky timing test 7594cd1f closed as a duplicate of fdf7bebfc.
+- Trust retirement: the admin dashboard visual baseline was redone without the trust cards (e80fd9fcb). Arnold rebased the plan's table-removal steps (four and five) as c88fdb211, now in Krishna's review. Sam's docs cleanup (row 502381a7) is in Rachel's review.
+- Answered Rick: each deploy also pushes the planning-is-prompting checkout and its global CLAUDE.md to the test VM.
+- Files: history.md, TODO.md, the admin-dashboard baseline PNG; the rest arrived by cherry-pick.
+
 ## 2026.11.29 - Session 98363af1 (Mr. Radio 🦉, build manager; crew Maya, John, Rachel, all reaped with mementos) | Run now works, full 15-row pyramid green, v0.2.4 release notes, branch pushed for the PR
 
 - Run now for the daily test promotion hands the job to a watcher on the host (07742be5c, 1c41407c4; row fd3f32ce, Rachel's verdict was merge). Rick pressed it at 15:36; it deploys 1c6221c88 to the test VM.

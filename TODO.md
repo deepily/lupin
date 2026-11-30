@@ -16,6 +16,16 @@ Written 2026-09-30 for Rick's PR broadcast `0375db54`. At the time of writing, `
 **Timers from the 09-30 skeleton crew** (these clean themselves up; nothing to fold in): `stop-poke-restore-20260930` (dev and test, 17:00 EDT) and `ratio-gate-reenable-20260930` (test, 12:46 EDT).
 **Not mine and uncommitted in the main tree** (left alone): the phase6b `action_required` PNG baseline (dirty since 09-22) and María's three `src/rnd/v0.2.1/` docs (kill-switch design, console-tee plan, cascade handoff).
 
+## 📚 Decisions log 2026-11-29 evening (Mr. Radio 🦉 `98363af1`, build manager; crew Sam, Arnold, Krishna; times Eastern)
+
+- 2026-11-29 — **Work through the night** (Rick's broadcast `54e2011b`, 22:26). 📷 checkpoint at 23:30. María and Cheech push and back up; Mr. Radio does not.
+- 2026-11-29 — **Hands-off promotion closed** (row `459a500d`) on a merge-started clean promotion, 22:13 to 22:17. Mr. Radio, on the row's own done-criteria.
+- 2026-11-29 — **Doc viewer header buttons landed before Rick approved the look** (row `e6496dd8`). Mr. Radio, after a timed-out ask: it does what Rick asked and can be undone. The row stays open; re-ask 30 Nov 10:30.
+- 2026-11-29 — **Trust docs cleanup started on approved row `e78c8f7f`**, though its own row `502381a7` is held. Rick's "docs say it is obsolete" covers it; the approve link was sent.
+- 2026-11-29 — **Sam builds held row `9163c10b` in his own tree**, with nothing landing until Rick approves. Rick asked for the tokens to be used tonight.
+- **Open for Rick**: approve `502381a7`, `9163c10b`, `41adfffe` (one-click link sent 23:13). The look of `e6496dd8`. Mobile scheduled-jobs gate `e8e21514` (re-ask 30 Nov 10:30). v0.2.4 tag and release (row `5fff72a7`).
+- **Owed**: the post-game for 27 and 28 November (receipts in `io/tmp/principle-learner-briefs/2026.11.28-post-game-receipts.md`), and the TODO.md archive.
+
 ## 📚 Decisions log 2026-11-28 (Mr. Radio 🦉 `494f6443`, build manager; times Eastern)
 
 - 2026-11-28 — **Kernel settings to the test VM** → **copy the two settings files over SSH, now** (Rick, by voice, about 22:50). Done with `lupin-vm.sh push-file`; the VM's deploy stamp still reads `07a75d4ac`.
