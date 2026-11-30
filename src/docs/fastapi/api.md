@@ -4982,10 +4982,15 @@ object
 
 > **Get Status**
 
-Ensures: returns status.snapshot of the run history as of now.
+Ensures: returns the repo's status.snapshot as of now, or 404 as source_of says.
 
 
 
+### 🔗 Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| repo |  | False |  |
 
 
 ### ✅ Responses
@@ -4993,14 +4998,20 @@ Ensures: returns status.snapshot of the run history as of now.
 | Status Code | Description | Component |
 |-------------|-------------|-----------|
 | 200 | Successful Response | ... |
+| 422 | Validation Error | [HTTPValidationError](#httpvalidationerror) |
 ## GET `/api/duplicate-check/job-summary`
 
 > **Get Job Summary**
 
-Ensures: returns the job-summary/1 record of the run history as of now.
+Ensures: returns the repo's job-summary/1 record, or 404 as source_of says.
 
 
 
+### 🔗 Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| repo |  | False |  |
 
 
 ### ✅ Responses
@@ -5008,6 +5019,7 @@ Ensures: returns the job-summary/1 record of the run history as of now.
 | Status Code | Description | Component |
 |-------------|-------------|-----------|
 | 200 | Successful Response | ... |
+| 422 | Validation Error | [HTTPValidationError](#httpvalidationerror) |
 ## GET `/api/pair-labelling/state`
 
 > **Progress of one reviewer**

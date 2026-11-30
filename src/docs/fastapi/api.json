@@ -14123,14 +14123,42 @@
                     "duplicate-check"
                 ],
                 "summary": "Get Status",
-                "description": "Ensures: returns status.snapshot of the run history as of now.",
+                "description": "Ensures: returns the repo's status.snapshot as of now, or 404 as source_of says.",
                 "operationId": "get_status_api_duplicate_check_status_get",
+                "parameters": [
+                    {
+                        "name": "repo",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "anyOf": [
+                                {
+                                    "type": "string"
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ],
+                            "title": "Repo"
+                        }
+                    }
+                ],
                 "responses": {
                     "200": {
                         "description": "Successful Response",
                         "content": {
                             "application/json": {
                                 "schema": {}
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "Validation Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/HTTPValidationError"
+                                }
                             }
                         }
                     }
@@ -14143,14 +14171,42 @@
                     "duplicate-check"
                 ],
                 "summary": "Get Job Summary",
-                "description": "Ensures: returns the job-summary/1 record of the run history as of now.",
+                "description": "Ensures: returns the repo's job-summary/1 record, or 404 as source_of says.",
                 "operationId": "get_job_summary_api_duplicate_check_job_summary_get",
+                "parameters": [
+                    {
+                        "name": "repo",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "anyOf": [
+                                {
+                                    "type": "string"
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ],
+                            "title": "Repo"
+                        }
+                    }
+                ],
                 "responses": {
                     "200": {
                         "description": "Successful Response",
                         "content": {
                             "application/json": {
                                 "schema": {}
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "Validation Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/HTTPValidationError"
+                                }
                             }
                         }
                     }
