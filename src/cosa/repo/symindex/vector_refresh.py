@@ -99,7 +99,7 @@ def check_fresh( live, header, entries, purpose_store, client, screen ):
     Ensures:
         - returns ( True, "fresh" ) only when the set records an index manifest equal to the index's,
           its manifest is readable, its engines match what the server reports, and every sendable pin
-          has a stored purpose line or is listed in the set's unwritten_pins for this index
+          has a stored purpose line or is listed in the set's settled_pins for this index
         - otherwise returns ( False, reason ) with the first reason found
         - an engine mismatch or an engine that is not loaded is a reason, not an error
     """
@@ -112,7 +112,7 @@ def check_fresh( live, header, entries, purpose_store, client, screen ):
         vs.check_engines( manifest, client.info() )
     except CandidateError as e:
         return False, f"engines: {e.code}"
-    missing = missing_purpose_lines( entries, purpose_store, screen, info.get( "unwritten_pins", [] ) )
+    missing = missing_purpose_lines( entries, purpose_store, screen, info.get( "settled_pins", [] ) )
     if missing: return False, f"{missing} pins have no purpose line"
     return True, "fresh"
 

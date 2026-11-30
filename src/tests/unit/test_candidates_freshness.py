@@ -28,7 +28,7 @@ def test_utc_now_is_an_iso_string_in_utc_to_the_second():
 def test_build_info_round_trips_and_names_the_manifest_the_symbols_and_the_time( tmp_path ):
     written = fr.write_build_info( tmp_path, HEADER, "2026-10-15T14:00:00+00:00" )
     assert written == { "index_manifest": fr.index_manifest( HEADER ), "symbols_sha": "abc123", "built_at": "2026-10-15T14:00:00+00:00",
-                        "unwritten_pins": [] }
+                        "unwritten_pins": [], "settled_pins": [] }
     assert fr.read_build_info( tmp_path ) == written
 
 

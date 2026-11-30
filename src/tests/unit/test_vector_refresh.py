@@ -473,11 +473,11 @@ def test_a_new_pin_after_a_settled_one_still_forces_a_rebuild( world ):
     assert summary[ "outcome" ] == "built" and summary[ "reason" ] == "1 pins have no purpose line"
 
 
-def test_a_set_whose_build_info_lacks_unwritten_pins_counts_every_missing_pin( world ):
+def test_a_set_whose_build_info_lacks_settled_pins_counts_every_missing_pin( world ):
     go( world, writer=omitting( { "m.b" } ) )
     path = world[ "data" ] / "vec" / fr.BUILD_INFO_FILE
     info = json.loads( path.read_text() )
-    del info[ "unwritten_pins" ]
+    del info[ "settled_pins" ]
     path.write_text( json.dumps( info ) )
     assert go( world, writer=answering_writer( [] ), now=TOMORROW )[ 1 ][ "reason" ] == "1 pins have no purpose line"
 
@@ -637,3 +637,26 @@ def test_a_run_now_press_forces_the_refresh_and_a_scheduled_run_does_not( world,
     environ = {} if trigger is None else { "LUPIN_JOB_TRIGGER": trigger }
     run_main( world, [], environ=environ, enabled_fn=lambda: True, writer_factory=lambda a: answering_writer( [] ), client=tvb.FakeClient() )
     assert seen == [ forced ]
+
+
+def test_a_set_built_without_asking_settles_no_pin_so_the_daily_job_writes_its_lines( world ):
+    # The run-time refresh and a first onboarding build use purposes="skip": nothing was asked, so nothing is settled.
+    cb.run( world[ "root" ], None, tvb.FakeClient(), config=ConfigFor(), environ={}, purposes="skip" )
+    info = fr.read_build_info( world[ "data" ] / "vec" )
+    assert sorted( info[ "unwritten_pins" ] ) == [ "pa", "pb" ] and info[ "settled_pins" ] == []
+    calls = []
+    summary = go( world, writer=answering_writer( calls ) )[ 1 ]
+    assert ( summary[ "outcome" ], summary[ "reason" ] ) == ( "built", "2 pins have no purpose line" )
+    assert [ sorted( batch ) for batch in calls ] == [ [ "m.a", "m.b" ] ]
+
+
+def test_a_lookup_refresh_after_a_code_change_leaves_the_new_pin_for_the_daily_job( world ):
+    # Lupin's path: the job has built once, code changes, a seat's lookup rebuilds the vectors with no purpose lines.
+    go( world )
+    world[ "symbols" ].append( symbol( "c", "pc" ) )
+    world[ "header" ][ "manifest" ] = { "m.py": [ 7, 7 ] }
+    report = cb.run( world[ "root" ], None, tvb.FakeClient(), config=ConfigFor(), environ={}, skip_if_current=True, purposes="skip" )
+    assert report[ "unwritten_pins" ] == [ "pc" ]
+    calls = []
+    summary = go( world, writer=answering_writer( calls ), now=TOMORROW )[ 1 ]
+    assert ( summary[ "outcome" ], calls ) == ( "built", [ [ "m.c" ] ] )

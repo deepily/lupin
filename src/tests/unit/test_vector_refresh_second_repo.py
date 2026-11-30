@@ -11,6 +11,7 @@ import json
 import pytest
 
 from cosa.repo.symindex import build as sx_build
+from cosa.repo.symindex import candidate_build as cb
 from cosa.repo.symindex import vector_refresh as vr
 from cosa.repo.symindex.candidates import purpose_lines as pl
 from cosa.repo.symindex.candidates import storage_paths as sp
@@ -77,3 +78,12 @@ def test_a_second_run_is_clean_says_fresh_and_asks_for_no_purpose_line( mobile )
     assert ( code, summary[ "outcome" ], summary[ "reason" ], written ) == ( 0, "fresh", "fresh", [] )
     record = json.loads( ( vr.refresh_dir( mobile ) / "job-summary.json" ).read_text( encoding="utf-8" ) )
     assert record[ "last_attempt" ][ "outcome" ] == "clean"
+
+
+def test_the_job_writes_the_lines_of_a_set_that_was_first_built_without_them( mobile ):
+    # A seat's first lookup built the mobile set with no purpose lines: the first job run must not call that fresh.
+    cb.run( mobile, None, tvb.FakeClient(), environ={}, purposes="skip" )
+    written = []
+    code, summary = refresh( mobile, written )
+    assert ( code, summary[ "outcome" ], summary[ "reason" ] ) == ( 0, "built", "2 pins have no purpose line" )
+    assert sum( len( batch ) for batch in written ) == 2

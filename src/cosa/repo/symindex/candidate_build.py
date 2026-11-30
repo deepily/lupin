@@ -15,6 +15,7 @@ import subprocess
 import sys
 import time
 
+from cosa.agents.heartbeat_arbiter.ping_throttle import prune_window
 from cosa.agents.io_models.utils import json_object_recovery as jor
 from cosa.repo.doc_lint import harness_schedule
 from cosa.repo.symindex import build as sx_build
@@ -30,6 +31,8 @@ from cosa.utils import util as du
 WRITER_VERSION = "bounded-cc-1"
 JOB_TIMEOUT    = 1800
 POLL_SECONDS   = 10
+JOBS_PER_HOUR  = 10                     # plan W2-3: purpose-line jobs go through the normal queue at no more than ten an hour
+SUBMIT_LOG     = "submit-times.json"    # in the hand-off folder: when each of the last hour's jobs was submitted
 
 
 class BoundedJobWriter:
@@ -41,7 +44,7 @@ class BoundedJobWriter:
     """
 
     def __init__( self, work_dir, submit, to_container=None, index_path=None, timeout=JOB_TIMEOUT, poll=POLL_SECONDS, sleep=time.sleep, clock=time.monotonic,
-                  checkout=None ):
+                  checkout=None, jobs_per_hour=JOBS_PER_HOUR, wall=time.time ):
         """
         Hold the hand-off folder and the transport.
 
@@ -51,6 +54,7 @@ class BoundedJobWriter:
             - to_container turns a host path into the path the job sees, or is None for the same path
             - index_path is the container path of the index's symbols file, or None to name none
             - checkout is the container folder of the repo the index names files in, or None for the job's own checkout
+            - jobs_per_hour is 1 or more; wall returns seconds since the epoch and is what the hourly cap counts by
         """
         self.work_dir     = pathlib.Path( work_dir )
         self.submit       = submit
@@ -61,6 +65,34 @@ class BoundedJobWriter:
         self.poll         = poll
         self.sleep        = sleep
         self.clock        = clock
+        self.jobs_per_hour= jobs_per_hour
+        self.wall         = wall
+
+    def _take_hourly_slot( self ):
+        """
+        Wait until one more job keeps this hand-off folder within its hourly cap, then record it.
+
+        Requires:
+            - work_dir exists
+
+        Ensures:
+            - returns once fewer than jobs_per_hour submits are recorded in the last 3600 seconds, sleeping until the oldest one ages out
+            - records this submit in SUBMIT_LOG, so a later run or process counts it too
+            - an absent or unreadable log, and a recorded time in the future, hold nothing back
+        """
+        log = self.work_dir / SUBMIT_LOG
+        while True:
+            now = self.wall()
+            try:
+                stamps = json.loads( log.read_text( encoding="utf-8" ) )
+            except ( OSError, ValueError ):
+                stamps = []
+            recent = prune_window( stamps, now, 3600, strict=True, drop_future=True )
+            if len( recent ) < self.jobs_per_hour: break
+            wait = min( recent ) + 3600 - now
+            print( f"purpose lines: {len( recent )} jobs in the last hour, waiting {wait:.0f} s", flush=True )
+            self.sleep( wait )
+        log.write_text( json.dumps( recent + [ now ] ), encoding="utf-8" )
 
     def __call__( self, ids ):
         """
@@ -71,6 +103,7 @@ class BoundedJobWriter:
 
         Ensures:
             - the job is sent the ids and file names as the container sees them, never source text
+            - every submit, the second ask included, first waits for a slot under jobs_per_hour
             - returns { id: purpose } for the ids the job answered
             - a response that is not valid JSON is saved in full under io/json-recovery-failures and the job is asked once more
 
@@ -91,6 +124,7 @@ class BoundedJobWriter:
         while True:   # ends by the break on good JSON or the raise on the second bad one, so there is no third exit
             attempt += 1
             if response.exists(): response.unlink()
+            self._take_hourly_slot()
             self.submit( { "command": harness_schedule.COMMAND, "args": { "prompt": prompt, "task_type": "BOUNDED" } } )
             deadline = self.clock() + self.timeout
             while not response.is_file():
@@ -153,7 +187,8 @@ def run( root, writer, client, screen=None, config=None, environ=None, batch_siz
           for the bounded job that writes lines
         - the whole run holds the build lock, so a manual build and the scheduled one cannot overlap
         - the new set carries its build info: the index manifest it was built from, built_at
-          (the current UTC time when built_at is None), and the pins the writer left without a line
+          (the current UTC time when built_at is None), the pins left without a line, and, as settled_pins, those a writer
+          was asked for; a purposes "skip" build settles none, so the scheduled job still writes their lines
         - a live set that loads and carries the row-texts sidecar lends its vectors for every row whose text is
           unchanged and whose engines and roles still match; a set that does not load is rebuilt in full
         - vectors reports, per matrix, how many rows were reused and how many embedded
@@ -199,7 +234,8 @@ def run( root, writer, client, screen=None, config=None, environ=None, batch_siz
         manifest  = vb.build_vectors( staged, stored, client, new_dir, reuse=reuse, stats=used )
         reuse     = None
         unwritten = { e[ "pin" ] for e in staged if e[ "pin" ] not in stored }
-        info      = fr.write_build_info( new_dir, header, built_at if built_at is not None else fr.utc_now(), unwritten )
+        asked     = unwritten if purposes == "write" else ()                  # a build that asked nothing settles nothing
+        info      = fr.write_build_info( new_dir, header, built_at if built_at is not None else fr.utc_now(), unwritten, asked )
         vs.swap_in( new_dir, live )
         cleared   = vs.clear_stale_queries( cache, manifest[ "manifest_hash" ] )
     return { "purposes": report, "manifest_hash": manifest[ "manifest_hash" ], "rows": manifest[ "rows" ],

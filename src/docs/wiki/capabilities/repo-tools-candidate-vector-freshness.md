@@ -16,7 +16,7 @@ A vector set remembers which index it was built from in `build-info.json`, a sid
 ## Build info
 - `index_manifest( header )` is the sha256 of the canonical JSON of an index header's manifest. Two generations of the same tree state give the same value.
 - `utc_now()` is the current UTC time as an ISO string to the second, ending `+00:00`.
-- `write_build_info( set_dir, header, built_at, unwritten_pins=() )` writes `index_manifest`, `symbols_sha`, `built_at` and the sorted `unwritten_pins`, and returns that dict. A pin listed there is settled for this index manifest and is asked for again only after the index changes.
+- `write_build_info( set_dir, header, built_at, unwritten_pins=(), settled_pins=() )` writes `index_manifest`, `symbols_sha`, `built_at` and the two sorted pin lists, and returns that dict. A pin in `settled_pins` was asked for and got no line. It is asked for again only after the index changes. A pin only in `unwritten_pins` was never asked for.
 - `read_build_info( live_dir )` returns the dict, or None when the file is absent, unreadable, not a JSON object or lacks `index_manifest` or `built_at`. A set made before this file existed therefore reads as unknown, never as fresh.
 - `read_manifest( live_dir )` parses `manifest.json` without hashing the matrices, and returns None when it is absent, unreadable or not an object.
 

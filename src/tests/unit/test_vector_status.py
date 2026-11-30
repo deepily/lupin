@@ -60,7 +60,7 @@ def world( tmp_path, monkeypatch ):
 
 def put_set( world, built_at, header=None, unwritten=() ):
     world[ "live" ].mkdir( parents=True, exist_ok=True )
-    fr.write_build_info( world[ "live" ], header if header is not None else HEADER, built_at, unwritten )
+    fr.write_build_info( world[ "live" ], header if header is not None else HEADER, built_at, unwritten, unwritten )
 
 
 def put_state( world, **fields ):

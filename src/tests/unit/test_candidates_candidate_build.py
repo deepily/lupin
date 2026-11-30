@@ -5,6 +5,7 @@ The index, the job transport and the embeddings client are fakes. The run is che
 against a real sealed set in a temporary folder.
 """
 import json
+import re
 
 import pytest
 
@@ -374,7 +375,7 @@ def test_run_writes_the_build_info_into_the_new_set_before_the_swap_and_returns_
     report = cb.run( world[ "root" ], answering_writer( [] ), tvb.FakeClient(), config=ConfigFor(), environ={}, built_at="2026-10-15T14:00:00+00:00" )
     info   = fr.read_build_info( tmp_path / "data" / "vec" )
     assert info == { "index_manifest": fr.index_manifest( { "manifest": { "m.py": [ 1, 2 ] } } ), "symbols_sha": "sha-1", "built_at": "2026-10-15T14:00:00+00:00",
-                     "unwritten_pins": [] }
+                     "unwritten_pins": [], "settled_pins": [] }
     assert report[ "index_manifest" ] == info[ "index_manifest" ] and report[ "built_at" ] == info[ "built_at" ]
     assert vs.load_vectors( tmp_path / "data" / "vec" ).manifest_hash == report[ "manifest_hash" ]
 
@@ -665,3 +666,55 @@ def test_a_job_that_is_bad_every_time_is_asked_exactly_twice( tmp_path, monkeypa
     with pytest.raises( ValueError, match="not valid JSON after a retry" ):
         w( [ "m.a" ] )
     assert len( calls ) == 2 and len( saved ) == 2
+
+
+# ── no more than ten jobs an hour (plan W2-3 sizing) ────────────────────────
+
+
+class WallClock:
+    """A wall clock that only the writer's sleep moves."""
+
+    def __init__( self, start=1000.0 ): self.now, self.slept = start, []
+    def __call__( self ): return self.now
+    def sleep( self, seconds ): self.slept.append( seconds ); self.now += seconds
+
+
+def counted_writer( work, wall, submitted, **extra ):
+    """A writer whose job answers at once and records the wall time of each submit."""
+    def submit( payload ):
+        submitted.append( wall.now )
+        name = re.search( r"response-[0-9a-f]+\.json", payload[ "args" ][ "prompt" ] ).group( 0 )
+        pathlib_write( work / name, [] )
+    return cb.BoundedJobWriter( work, submit, sleep=wall.sleep, wall=wall, **extra )
+
+
+def test_the_eleventh_job_in_an_hour_waits_until_the_first_is_an_hour_old( tmp_path ):
+    wall, submitted = WallClock(), []
+    writer = counted_writer( tmp_path / "work", wall, submitted )
+    for n in range( 10 ):
+        writer( [ f"m.f{n}" ] )
+        wall.now += 60
+    assert wall.slept == [] and len( submitted ) == 10
+    writer( [ "m.late" ] )
+    assert wall.slept == [ 3000.0 ] and submitted[ -1 ] == 1000.0 + 3600
+
+
+def test_the_hourly_cap_holds_across_a_restart_of_the_writer( tmp_path ):
+    wall, submitted = WallClock(), []
+    for n in range( 11 ):
+        counted_writer( tmp_path / "work", wall, submitted )( [ f"m.f{n}" ] )      # a new writer each time: only the file remembers
+    assert wall.slept == [ 3600.0 ] and len( submitted ) == 11
+
+
+@pytest.mark.parametrize( "text", [ "{not json", "[ 99999999 ]" ] )
+def test_an_unreadable_log_or_a_time_in_the_future_holds_nothing_back( tmp_path, text ):
+    work = tmp_path / "work"
+    work.mkdir()
+    ( work / cb.SUBMIT_LOG ).write_text( text )
+    wall, submitted = WallClock(), []
+    counted_writer( work, wall, submitted, jobs_per_hour=1 )( [ "m.a" ] )
+    assert wall.slept == [] and json.loads( ( work / cb.SUBMIT_LOG ).read_text() ) == [ 1000.0 ]
+
+
+def test_the_shipped_cap_is_ten_jobs_an_hour():
+    assert cb.JOBS_PER_HOUR == 10 and cb.BoundedJobWriter( "w", None ).jobs_per_hour == 10
