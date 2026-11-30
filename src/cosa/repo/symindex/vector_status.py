@@ -31,7 +31,8 @@ from cosa.repo.symindex.paths import data_dir, default_out_dir
 STALE_HOURS_KEY     = "reuse vector stale hours"
 DEFAULT_STALE_HOURS = 36.0
 STATUS_NAME         = "vector-status.json"
-STALE_TITLE         = "[LUPIN] reuse vector set is stale"
+STALE_SUBJECT       = "reuse vector set is stale"
+STALE_TITLE         = f"[LUPIN] {STALE_SUBJECT}"
 EXIT_FRESH          = 0
 EXIT_STALE          = 1
 
@@ -131,34 +132,39 @@ def compute( root, now, stale_hours=DEFAULT_STALE_HOURS, config=None, environ=No
              **{ k: state.get( k ) for k in ( "last_outcome", "last_seconds", "last_error", "last_attempt_at", "last_run_date" ) } }
 
 
-def stale_row( status ):
+def stale_row( status, root=None, other_title_prefix=None ):
     """
     Build the title and body of the store row for a stale set.
 
     Requires:
         - status is a dict compute returned with stale True
+        - root and other_title_prefix are given together, for a repo that is not Lupin, or neither is
 
     Ensures:
         - returns ( STALE_TITLE, body ); the title never changes, so one open row stands for the condition
         - the body names every reason, the numbers, the job's last outcome and the command that rebuilds
+        - for another repo, the title takes its prefix and the command names its root
     """
     lines = [ "The stored reuse vector set is stale.", "" ]
     lines += [ f"- {reason}" for reason in status[ "reasons" ] ]
+    title   = STALE_TITLE if other_title_prefix is None else f"{other_title_prefix} {STALE_SUBJECT}"
+    target  = "" if other_title_prefix is None else f" --root {root}"
     lines += [ "", f"built_at: {status[ 'built_at' ]}", f"age_hours: {status[ 'age_hours' ]}",
                f"index_differs: {status[ 'index_differs' ]}", f"pins_without_purpose_line: {status[ 'missing_purpose_lines' ]}",
                f"last_outcome: {status[ 'last_outcome' ]}", f"last_error: {status[ 'last_error' ]}",
                f"last_attempt_at: {status[ 'last_attempt_at' ]}", f"checked_at: {status[ 'checked_at' ]}", "",
-               "Rebuild: python -m cosa.repo.symindex.vector_refresh --force",
+               f"Rebuild: python -m cosa.repo.symindex.vector_refresh --force{target}",
                "Close this row once a fresh set is in the shared vectors folder." ]
-    return STALE_TITLE, "\n".join( lines )
+    return title, "\n".join( lines )
 
 
-def check( root, now, librarian=None, stale_hours=None, config=None, environ=None, screen=None, log=print, client=None ):
+def check( root, now, librarian=None, stale_hours=None, config=None, environ=None, screen=None, log=print, client=None, other_title_prefix=None ):
     """
     Run the check, write the status file and file the row when stale.
 
     Requires:
         - librarian is a Librarian with hold_or_create, or None to file nothing
+        - other_title_prefix is the title prefix of a repo that is not Lupin, or None for Lupin
 
     Ensures:
         - returns the status dict, with row set to "exists", "created", "pending" or "unreadable" when a row was asked for
@@ -169,7 +175,7 @@ def check( root, now, librarian=None, stale_hours=None, config=None, environ=Non
     hours  = stale_hours if stale_hours is not None else read_stale_hours()
     status = compute( root, now, hours, config, environ, screen, client )
     if status[ "stale" ] and librarian is not None:
-        title, body = stale_row( status )
+        title, body = stale_row( status, root, other_title_prefix )
         try:
             status[ "row" ] = librarian.hold_or_create( title, body )
         except RuntimeError as error:

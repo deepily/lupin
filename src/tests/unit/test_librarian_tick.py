@@ -351,7 +351,7 @@ def test_status_text_names_none_one_and_two_lines():
 
 def context( name="lupin", **over ):
     """Ensures: returns the fields of a repo context the librarian reads, Lupin's by default."""
-    return { "name": name, "task_project": name, "triage_owner": "Cheech", "accountable_manager": "cheech", "settings": { "wiki_dir": None }, **over }
+    return { "name": name, "task_project": name, "triage_owner": "Cheech", "accountable_manager": "cheech", "settings": { "wiki_dir": None }, "title_prefix": f"[{name.upper()}]", **over }
 
 
 def run_main( args, cron, tmp_path, monkeypatch, **seams ):
@@ -904,7 +904,7 @@ def second_repo( cron, tmp_path, monkeypatch, pipeline ):
 
     Ensures:
         - the store holds one rollup under the old mobile title and key, and one of Lupin's rollups
-        - the vector check and the miss export fail the test if the tick calls them
+        - the vector check is a stand-in that keeps the title prefix it was given; the store answers the miss export with no rows
     """
     from cosa.repo.symindex import vector_status
     from test_librarian_queue import FakeStore
@@ -919,25 +919,26 @@ def second_repo( cron, tmp_path, monkeypatch, pipeline ):
     wiki_key = lt.chs.repo_key( "scratch-app", lt.chs.WIKI_DIR_KIND )
     monkeypatch.setattr( storage_paths, "build_config", lambda: types.SimpleNamespace( get=lambda key, default=None, **k: "docs/wiki" if key == wiki_key else default ) )
     monkeypatch.setattr( lt, "queue", lambda wiki, gen: seen.update( wiki=str( wiki ) ) or [ finding_of( "old.pkg" ), finding_of( "new.pkg" ) ] )
-    def must_not_run( *a, **k ): raise AssertionError( "another repo's run does not do this" )
-    monkeypatch.setattr( vector_status, "check", must_not_run )
+    monkeypatch.setattr( vector_status, "check", lambda root, now, **kw: seen.update( prefix=kw[ "other_title_prefix" ] ) or { "stale": False, "reasons": [] } )
     old_title, old_body = lq.render_rollup( "old.pkg", [ finding_of( "old.pkg" ) ], lq.MOBILE_ROLLUP_PREFIX )
     lupin_title, lupin_body = lq.render_rollup( "cosa.gone", [ finding_of( "cosa.gone" ) ] )
     seen  = {}
     store = FakeStore( rows=[ { "id": "old", "title": old_title, "body": old_body }, { "id": "lupin", "title": lupin_title, "body": lupin_body } ] )
-    store.query_all = must_not_run
+    store.query_all = lambda key: seen.update( exported_key=key ) or ( True, 200, { "tasks": [] } )
     monkeypatch.setattr( lt, "_live_store", lambda: store )
     out, err = io.StringIO(), io.StringIO()
+    def must_not_run( *a, **k ): raise AssertionError( "another repo's run reads no second corpus" )
     def tick( environ=None, argv=( "--force", ) ):
         return lt.main( [ *argv, "--root", str( root ) ], environ={ **cron[ "env" ], **( NAMED if environ is None else environ ) }, now=NOON, out=out, err=err, crontab_cmd=cron[ "cmd" ],
-                        export_fn=must_not_run, enabled_fn=lambda: True, mobile_corpus_fn=must_not_run, wait_fn=lambda: ( True, 0 ) )
+                        enabled_fn=lambda: True, mobile_corpus_fn=must_not_run, wait_fn=lambda: ( True, 0 ) )
     return types.SimpleNamespace( root=root, store=store, tick=tick, out=out, err=err, seen=seen, folder=tmp_path / "data" / "scratch-app" / "reuse-review" / "librarian" )
 
 
 def test_a_second_repos_tick_files_under_its_own_project_owner_wiki_and_key( second_repo ):
     assert second_repo.tick() == 0
     summary = json.loads( second_repo.out.getvalue() )
-    assert ( summary[ "pages" ], summary[ "misses" ], "vector_status" in summary, "lupin_mobile" in summary ) == ( 2, 0, False, False )
+    assert ( summary[ "pages" ], summary[ "misses" ], summary[ "vector_status" ], "lupin_mobile" in summary ) == ( 2, 0, { "stale": False, "reasons": [] }, False )
+    assert second_repo.seen[ "exported_key" ] == lq.MOBILE_CORRELATION_KEY and second_repo.seen[ "prefix" ] == context( "scratch-app" )[ "title_prefix" ]
     assert second_repo.seen[ "wiki" ] == str( second_repo.root / "docs" / "wiki" ) and second_repo.store.queried == lq.MOBILE_CORRELATION_KEY
     assert [ ( r[ "project" ], r[ "owner_persona" ], r[ "accountable_manager" ], r[ "correlation_key" ] ) for r in second_repo.store.created ] == [ ( "scratch-app", "sam", "sam", lq.MOBILE_CORRELATION_KEY ) ]
 

@@ -2,7 +2,7 @@
 capability: repo-tools-symindex-librarian-tick-run
 pin_algorithm: py3.13.xaad549/ts5.9.3
 pins:
-  - cosa.repo.symindex.librarian_tick.run_tick@8aff424b3a
+  - cosa.repo.symindex.librarian_tick.run_tick@b96ba65066
   - cosa.repo.symindex.librarian_tick.run_mobile@59bfbe1b4b
   - cosa.repo.symindex.librarian_tick.due@da2c1edfb5
   - cosa.repo.symindex.librarian_tick.read_state@8f4240d52b
@@ -11,7 +11,7 @@ pins:
   - cosa.repo.symindex.librarian_tick.LiveStore@11cd75077d
   - cosa.repo.symindex.librarian_tick.notify_owner@56aee637b7
   - cosa.repo.symindex.librarian_tick.data_dir@1dc90370b7
-  - cosa.repo.symindex.librarian_tick.main@4ff14907ef
+  - cosa.repo.symindex.librarian_tick.main@01c313ec8d
   - cosa.repo.symindex.librarian_tick.manage_cron@c28609e96f
 ---
 # Wiki librarian tick: one run
@@ -20,7 +20,7 @@ The daily job that lints the wiki, queues the findings and exports the reuse mis
 
 ## Running it
 - `python -m cosa.repo.symindex.librarian_tick [--force] [--root R] [--misses-out P]`. The tick is off until the configuration key `wiki librarian tick enabled` is true, and an off tick exits 3 before building anything. `main` prints the run summary as JSON. It records the job summary for the background-jobs page on every outcome (ran, switched off or crashed). Lupin's run also runs a configured lupin-mobile corpus in the same tick. It takes `--print-install`, `--install`, `--uninstall` and `--status` for the cron lines. The vector status check runs on every Lupin tick, whether or not the refresh switch is on.
-- A run belongs to the job row `LUPIN_JOB_NAME` names, else Lupin's. A nameless run against another repo is refused. Project, owner, manager and wiki folder come from the repo context, and key and prefix from the row. Another repo's run exports no misses, checks no vectors and reads no second corpus.
+- A run belongs to the job row `LUPIN_JOB_NAME` names, else Lupin's. A nameless run against another repo is refused. Project, owner, manager and wiki folder come from the repo context, and key and prefix from the row. Another repo's run reads no second corpus. It exports its own misses into its own data folder and checks its own vector set, and its stale row takes the repo's title prefix.
 - Exit 0: nothing due, or the run finished and nothing is held. Exit 1: the run could not finish. Exit 2: it finished and some rows, lupin or lupin-mobile, sit in a pending file. Exit 3: switched off.
 
 ## What `run_tick` does

@@ -5,8 +5,8 @@ pins:
   - cosa.repo.symindex.vector_status.read_stale_hours@6e7b2229bf
   - cosa.repo.symindex.vector_status.age_hours@7805d161b6
   - cosa.repo.symindex.vector_status.compute@ff68e32f93
-  - cosa.repo.symindex.vector_status.stale_row@ae4ceab828
-  - cosa.repo.symindex.vector_status.check@056ff6bdc9
+  - cosa.repo.symindex.vector_status.stale_row@0b455e1d02
+  - cosa.repo.symindex.vector_status.check@a2c6f4ff66
   - cosa.repo.symindex.vector_status.main@19db45d16d
 ---
 # Vector set status
@@ -28,4 +28,5 @@ Says whether the stored vector set is stale, and files one store row when it is.
 ## Filing the row
 - `check( root, now, librarian=None, ... )` takes optional `stale_hours`, `config`, `environ`, `screen`, `log` and `client` too. It computes, writes `vector-status.json` in the refresh job's folder, and for a stale set calls `librarian.hold_or_create`. The status `row` is `exists`, `created`, `pending` or `unreadable`.
 - `stale_row` returns the fixed title `[LUPIN] reuse vector set is stale` and a body with the reasons, the numbers and the rebuild command. One open row therefore stands for the condition.
+- For a repo that is not Lupin, `check` passes `other_title_prefix` through. The title then takes that prefix, and the rebuild command ends in `--root <root>`.
 - A fresh set files nothing and leaves an open row for a person to close.

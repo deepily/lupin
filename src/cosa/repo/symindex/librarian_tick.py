@@ -366,7 +366,7 @@ def run_tick( root, wiki_dir, out_dir, librarian, export_fn, misses_path, state_
 
     Requires:
         - librarian is a Librarian
-        - export_fn is a callable ( rows, path ) returning an object with written and skipped, as miss_record.export_report does, or None to export nothing
+        - export_fn is a callable ( rows, path ) returning an object with written and skipped, as miss_record.export_report does
         - now is a datetime in local time
         - vector_check is a callable () returning the vector status dict, or None to skip the check
         - mobile is a callable () returning ( ok, summary ) as run_mobile does, or None when there is no second corpus
@@ -401,23 +401,21 @@ def run_tick( root, wiki_dir, out_dir, librarian, export_fn, misses_path, state_
     findings = queue( pathlib.Path( wiki_dir ), gen )
     try:
         counts = librarian.sync( findings, header[ "symbols_sha" ] )
-        if export_fn is not None: ok, status, body = librarian.store.query_all( librarian.correlation_key )
+        ok, status, body = librarian.store.query_all( librarian.correlation_key )
     except RuntimeError as error:
         log( f"tick could not finish: {error}" )
         return 1, { "ran": False, "reason": str( error ) }
-    exported = 0
-    if export_fn is not None:
-        if not ok:
-            log( f"tick could not read rows to export: status {status}" )
-            return 1, { "ran": False, "reason": f"export query failed: {status}" }
-        try:
-            os.makedirs( os.path.dirname( os.path.abspath( misses_path ) ), exist_ok=True )
-            report = export_fn( body.get( "tasks", [] ), misses_path )
-        except ( ValueError, OSError ) as error:
-            log( f"tick could not write the misses file: {error}; if the empty export is right, move {misses_path} aside and run again" )
-            return 1, { "ran": False, "reason": str( error ) }
-        for item in report.skipped: log( f"miss block skipped: {item[ 'title' ]}: {item[ 'reason' ]}" )
-        exported = report.written
+    if not ok:
+        log( f"tick could not read rows to export: status {status}" )
+        return 1, { "ran": False, "reason": f"export query failed: {status}" }
+    try:
+        os.makedirs( os.path.dirname( os.path.abspath( misses_path ) ), exist_ok=True )
+        report = export_fn( body.get( "tasks", [] ), misses_path )
+    except ( ValueError, OSError ) as error:
+        log( f"tick could not write the misses file: {error}; if the empty export is right, move {misses_path} aside and run again" )
+        return 1, { "ran": False, "reason": str( error ) }
+    for item in report.skipped: log( f"miss block skipped: {item[ 'title' ]}: {item[ 'reason' ]}" )
+    exported = report.written
     mobile_summary = None
     if mobile is not None:
         mobile_ok, mobile_summary = mobile()
@@ -712,8 +710,9 @@ def main( argv=None, environ=None, now=None, out=sys.stdout, err=sys.stderr, cro
         - a server that never answers logs and records the seconds waited and returns 1
         - the run's job row is the one LUPIN_JOB_NAME names, else Lupin's; a refused row or repo prints one line to err and returns 1
         - Lupin's run also runs a configured lupin-mobile corpus; an unset one is logged and skipped
-        - another repo's run reads no second corpus, exports no misses and checks no vectors
-        - the vector status check runs in every Lupin tick, whether or not the vector refresh switch is on, because a refresh that is off is when the set goes stale
+        - another repo's run reads no second corpus; it exports its own misses and checks its own vector set,
+          and its stale row takes the repo's title prefix
+        - the vector status check runs in every tick, whether or not the vector refresh switch is on, because a refresh that is off is when the set goes stale
         - --print-install prints the cron lines and changes nothing
         - --install, --uninstall and --status go through edit_crontab or read the crontab
         - an InstallRefused or a RuntimeError prints one line to err and returns 1
@@ -776,11 +775,12 @@ def main( argv=None, environ=None, now=None, out=sys.stdout, err=sys.stderr, cro
         jsa.record_librarian( folder, { "ran": False, "reason": str( error ) }, 1, now, environ )
         return 1
     wiki_dir = str( paths.wiki_root( root ) )
-    check, mobile, export = None, None, None
-    if context[ "name" ] == chs.DEFAULT_REPO:
-        from cosa.repo.symindex import vector_status
-        export = export_fn or _live_export()
-        check  = lambda: vector_status.check( root, now, librarian=librarian, environ=environ, log=log )
+    from cosa.repo.symindex import vector_status
+    mobile = None
+    other  = None if context[ "name" ] == chs.DEFAULT_REPO else context[ "title_prefix" ]
+    export = export_fn or _live_export()
+    check  = lambda: vector_status.check( root, now, librarian=librarian, environ=environ, log=log, other_title_prefix=other )
+    if other is None:
         corpus = ( mobile_corpus_fn or ( lambda: read_mobile_corpus( lupin_root=root ) ) )()
         if corpus is None: log( f"lupin-mobile corpus skipped: {MOBILE_ROOT_KEY} is not set and no {MOBILE_REPO_NAME} folder sits beside {root}" )
         else:
