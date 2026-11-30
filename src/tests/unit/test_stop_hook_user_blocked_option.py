@@ -159,3 +159,38 @@ def test_the_re_surface_line_follows_the_same_rule( may_ask_user ):
     line = GATE_DIRECT if may_ask_user else f"operator-gate re-surface overdue — {GATE_ROUTED}"
     assert line in reason and "last_surfaced_questions_ts" in reason
     assert ( "MUST fire" in reason ) is may_ask_user
+
+
+def test_a_worker_bridge_with_no_speakerphone_field_is_sent_to_its_manager_in_chorus_mode( sessions ):
+    sessions( role="author", manager_figure_implicit=False )
+    with patch( "cosa.utils.util.get_tts_interaction_mode", return_value="chorus" ):
+        _assert_escalates( _poke_reason() )
+
+
+SURFACE_NOW = "re-surface your open operator-gate asks now"
+
+
+@pytest.mark.parametrize( "may_ask_user", [ True, False ] )
+def test_only_a_seat_that_may_ask_is_told_to_re_surface_its_asks_now( may_ask_user ):
+    specifics = evaluate_work_owed( needs_question_surface=True, may_ask_user=may_ask_user )[ "specifics" ]
+    assert ( SURFACE_NOW in specifics ) is may_ask_user
+
+
+def _fresh_hold_with_an_open_gate():
+    now = datetime.datetime.now( datetime.timezone.utc ).isoformat()
+    return { **_hold_with_an_open_gate(), "reason": "waiting on a peer", "held_at": now, "ttl_seconds": 3600 }
+
+
+def test_an_overridden_hold_tells_a_muted_worker_its_manager_owes_the_question( sessions ):
+    sessions( role="author", manager_figure_implicit=False, speakerphone_on=False )
+    reason = _poke_reason( _fresh_hold_with_an_open_gate() )
+    assert ( "HONORED but OVERRIDDEN by a due obligation (your manager owes Rick the question "
+             "or a worker-verification debt)" ) in reason
+    assert "user-gate re-ask" not in reason
+
+
+def test_an_overridden_hold_still_tells_a_manager_it_owes_the_re_ask( sessions ):
+    sessions( role="manager", speakerphone_on=False )
+    reason = _poke_reason( _fresh_hold_with_an_open_gate() )
+    assert "HONORED but OVERRIDDEN by a due obligation (a user-gate re-ask or a worker-verification debt)" in reason
+    assert "your manager owes Rick" not in reason
