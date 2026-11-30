@@ -141,6 +141,15 @@
     opacity       : 0.75;
 }
 
+.fleet-map-identity {
+    font-style : italic;
+    opacity    : 0.75;
+}
+
+.fleet-map-identity:empty {
+    display : none;
+}
+
 .fleet-map-flag {
     color : #ffcf70;
 }

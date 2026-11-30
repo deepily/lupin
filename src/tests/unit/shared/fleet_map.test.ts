@@ -436,8 +436,8 @@ test( "a 404 from the map route reads the stored reports and shows them as claim
   assert.deepEqual( all( "fleet-map-card" ).map( ( c ) => c.dataset[ "sessionId" ] ), [ TIBERIUS, POCHOLO ] );
   assert.equal( cardOf( TIBERIUS ).getAttribute( "data-waiting-on-user" ), "false" );
   assert.equal( cardOf( TIBERIUS ).querySelector( '[data-testid="fleet-map-card-headline"]' )!.textContent, "self-reported Writing tests for 1.6." );
-  assert.equal( cardOf( TIBERIUS ).querySelector( '[data-testid="fleet-map-card-flag"]' ), null );
-  assert.equal( cardOf( POCHOLO ).querySelector( '[data-testid="fleet-map-card-flag"]' )!.getAttribute( "data-flag-code" ), "identity_unverified" );
+  assert.equal( cardOf( TIBERIUS ).querySelector( '[data-testid="fleet-map-card-identity"]' )!.textContent, "" );
+  assert.equal( cardOf( POCHOLO ).querySelector( '[data-testid="fleet-map-card-identity"]' )!.textContent, "identity not yet confirmed" );
   assert.equal( ( $( "fleet-map-refresh-btn" ) as HTMLButtonElement ).title, "Read the stored reports again" );
 } );
 
@@ -477,4 +477,88 @@ test( "only a 404 falls back; any other failure or a malformed list is an error"
   await opened( httpError( 404 ), { nope : true } );
   assert.equal( $( "fleet-map-error" ).hidden, false );
   assert.equal( snapshotFromReports( null ), null );
+} );
+
+// ── A row read that answers late, and seat text that looks like markup ─────
+
+// A harness whose row read waits until the test releases it.
+async function openedWithSlowReader(): Promise<{ h: ReturnType<typeof createFleetMap>; release: () => void }> {
+  let release!: () => void;
+  const gate = new Promise<void>( ( r ) => { release = r; } );
+  const data = snapshot();
+  data.seats[ 2 ].now = { summary : "Other work", row : "ffffffff-ffff-4fff-8fff-ffffffffffff" };
+  const h = createFleetMap( {
+    doc : document, approveLinks : () => approveLinks,
+    request : async () => data,
+    sender  : { transitionTask : async () => ( { ok : true } ) },
+    reader  : async () => { await gate; return { title : "Ticket of seat A", status : "queued", body : "A's body" }; },
+  } );
+  h.open();
+  await settle();
+  clip( TIBERIUS ).click();
+  $( "fleet-map-drawer" ).querySelector<HTMLElement>( 'a[href^="/app/tasks/view"]' )!.click();
+  return { h, release };
+}
+
+test( "a row read that answers after another seat's drawer is opened does not land in it", async () => {
+  const { release } = await openedWithSlowReader();
+  clip( POCHOLO ).click();
+  release();
+  await settle();
+  assert.equal( $( "fleet-map-drawer" ).getAttribute( "data-session-id" ), POCHOLO );
+  assert.doesNotMatch( $( "fleet-map-drawer" ).textContent!, /seat A|A's body/ );
+} );
+
+test( "a row read that answers after the overlay is closed is dropped without an error", async () => {
+  const errors: unknown[] = [];
+  const onError = ( reason: unknown ): void => { errors.push( reason ); };
+  process.on( "unhandledRejection", onError );
+  const { h, release } = await openedWithSlowReader();
+  h.close();
+  release();
+  await settle();
+  await settle();
+  process.off( "unhandledRejection", onError );
+  assert.deepEqual( errors.map( String ), [] );
+  assert.equal( all( "fleet-map-overlay" ).length, 0 );
+} );
+
+test( "a row read that answers after close and reopen is not shown in the new overlay", async () => {
+  const { h, release } = await openedWithSlowReader();
+  h.close();
+  h.open();
+  await settle();
+  clip( TIBERIUS ).click();
+  release();
+  await settle();
+  assert.doesNotMatch( $( "fleet-map-drawer" ).textContent!, /seat A|A's body/ );
+} );
+
+test( "markup in what a seat wrote is shown as text and creates no element", async () => {
+  const data = snapshot();
+  const markup = '<img src=x onerror="window.pwned=1"><b>bold</b>';
+  Object.assign( data.seats[ 1 ], { headline : markup, now : { summary : markup, row : null }, up_next : [ { summary : markup, row : null } ],
+    blocked_on : [ { kind : "persona", id : markup, why : markup } ] } );
+  await opened( data );
+  clip( TIBERIUS ).click();
+  assert.ok( cardOf( TIBERIUS ).textContent!.includes( markup ), "headline shows as text" );
+  assert.ok( $( "fleet-map-drawer" ).textContent!.includes( markup ), "summary shows as text" );
+  assert.equal( $( "fleet-map-overlay" ).querySelectorAll( "img, b" ).length, 0 );
+} );
+
+test( "identity text the server sends is drawn on the card and in the drawer", async () => {
+  const data = snapshot();
+  data.seats[ 1 ].identity_text = "identity not yet confirmed";
+  await opened( data );
+  assert.equal( cardOf( TIBERIUS ).querySelector( '[data-testid="fleet-map-card-identity"]' )!.textContent, "identity not yet confirmed" );
+  assert.equal( cardOf( CHEECH ).querySelector( '[data-testid="fleet-map-card-identity"]' )!.textContent, "" );
+  clip( TIBERIUS ).click();
+  assert.match( $( "fleet-map-drawer" ).textContent!, /identity not yet confirmed/ );
+} );
+
+// A text check only: that the rules are in the sheet. That the globe is then visible needs a browser.
+test( "the sheet keeps the focus bar shown for the globe when the bar is marked hidden", () => {
+  const css = readFileSync( new URL( "../../../lupin_app/static/css/shared/fleet-map.css", import.meta.url ), "utf8" );
+  assert.match( css, /#cc-session-strip\[hidden\]:has\(\.fleet-map-globe\) \{\s*display : flex;/ );
+  assert.match( css, /#cc-session-strip\[hidden\] #cc-strip-toggles > :not\(\.fleet-map-globe\) \{\s*display : none;/ );
 } );

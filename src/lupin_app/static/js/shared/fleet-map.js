@@ -108,7 +108,7 @@ export function applySeatUpdate( snapshot, update ) {
  * Ensures:
  *     - one seat per report, in the server's order, carrying only what the seat said
  *     - no age, estimate, manager or waiting-on-you: those are facts or server formatting
- *     - a report whose identity the server could not verify is flagged
+ *     - a report whose identity the server could not verify says so in `identity_text`
  *     - null when the body has no `reports` list
  *
  * @param {any} body  `{ reports: [ { session_id, persona, project, as_of, identity_verified, report } ] }`
@@ -130,7 +130,7 @@ export function snapshotFromReports( body ) {
       up_next       : report.up_next,
       blocked_on    : report.blocked_on,
       depends_on    : report.depends_on,
-      flags         : stored.identity_verified === false ? [ { code : "identity_unverified", text : "identity not verified" } ] : [],
+      identity_text : stored.identity_verified === false ? "identity not yet confirmed" : null,
     };
   } );
   return { reports_only : true, seats };
@@ -290,6 +290,7 @@ function drawerBody( doc, seat, seats, reportsOnly ) {
   const claims = [
     seat.headline ? [ seat.headline ] : [ seat.no_report_text || "no report" ],
     seat.report_age ? [ `report ${seat.report_age}` ] : null,
+    seat.identity_text ? [ seat.identity_text ] : null,
     reportsOnly ? [ `reported at ${seat.as_of}` ] : null,
   ];
   const questions = ( seat.questions || [] ).map( ( /** @type {any} */ q ) => questionParts( doc, q ) );
@@ -338,6 +339,7 @@ function card( doc, seat, depth, stopped ) {
     el( doc, "span", { class : "fleet-map-headline", "data-testid" : "fleet-map-card-headline" },
       seat.headline ? el( doc, "span", { class : "fleet-map-claim" }, "self-reported" ) : null,
       seat.headline ? ` ${seat.headline}${age}` : seat.no_report_text || "no report" ),
+    el( doc, "span", { class : "fleet-map-identity", "data-testid" : "fleet-map-card-identity" }, seat.identity_text ),
     ...( seat.flags || [] ).map( ( /** @type {any} */ flag ) => el( doc, "span",
       { class : "fleet-map-flag", "data-testid" : "fleet-map-card-flag", "data-flag-code" : flag.code }, `⚠ ${flag.text}` ) ),
     el( doc, "button", { type : "button", class : "fleet-map-clipboard", "data-testid" : "fleet-map-clipboard-btn",
@@ -506,7 +508,11 @@ export function createFleetMap( opts ) {
   function handleLinkClick( /** @type {any} */ ev ) {
     const lib = approveLinks();
     if ( !lib ) return false;
+    const openedFor = drawerId;
+    const mine      = generation;
+    // The row read can answer late. It is dropped once this drawer or this overlay is gone.
     const show = ( /** @type {Element} */ _anchor, /** @type {string} */ text ) => {
+      if ( mine !== generation || openedFor !== drawerId ) return;
       rowText = text;
       paintDrawer();
     };
