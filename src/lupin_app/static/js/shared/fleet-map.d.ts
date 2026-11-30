@@ -7,6 +7,8 @@ import type { ApproveSender, TaskReader } from "./approve-link.js";
 
 /** Reads the last known snapshot. */
 export declare const FLEET_MAP_PATH: string;
+/** The stored reports alone, read when the map route is not served yet. */
+export declare const FLEET_REPORTS_PATH: string;
 /** Asks the seats whose report is old, and answers with the snapshot at once. */
 export declare const FLEET_MAP_REFRESH_PATH: string;
 /** The websocket event carrying one seat's card as its answer arrives. */
@@ -41,6 +43,8 @@ export interface FleetMap {
 export declare function orderSeats( seats: unknown ): Array<{ seat: any; depth: number }>;
 /** The snapshot with one pushed update folded in; the given snapshot is not changed. */
 export declare function applySeatUpdate( snapshot: any, update: any ): any;
+/** A snapshot made from the stored reports alone, or null when the body has no list. */
+export declare function snapshotFromReports( body: unknown ): any;
 /** The header's refresh line and the count of seats waiting on the operator. */
 export declare function headerState( snapshot: any, stopped: boolean ): { refreshing: boolean; text: string; waiting: number };
 /** Builds the overlay controller. Nothing is drawn until `open`. */

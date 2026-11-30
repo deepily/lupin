@@ -15,6 +15,7 @@ import { createEventBusForTesting } from "../../../../lupin_app/static/js/multip
 import { createSessionStripRenderer } from "../../../../lupin_app/static/js/multiplexer/render/SessionStripRenderer";
 import { mountFleetMap } from "../../../../lupin_app/static/js/multiplexer/render/fleetMapLauncher";
 import { handleApproveLinkClick, handleViewLinkClick } from "../../../../lupin_app/static/js/multiplexer/render/approveLink";
+import { ApiError } from "../../../../lupin_app/static/js/multiplexer/api/ApiClient";
 
 const PAGE    = new URL( "../../../../lupin_app/static/html/multiplexer.html", import.meta.url );
 const FIXTURE = JSON.parse( readFileSync( new URL( "../../shared/fixtures/fleet_map_snapshot.json", import.meta.url ), "utf8" ) );
@@ -86,4 +87,29 @@ test( "a fleet_report_update event repaints a card of the open overlay", async (
 test( "a page without the globe fails at boot", () => {
   document.body.replaceChildren();
   assert.throws( wired, /#fleet-map-globe-btn not found/ );
+} );
+
+test( "the API client's 404 for the map route leads to the stored reports", async () => {
+  const calls: string[] = [];
+  const map = mountFleetMap( {
+    doc          : document,
+    api          : {
+      get  : async <T>( path: string ) => {
+        calls.push( path );
+        if ( path === "/api/fleet/map" ) throw new ApiError( 404, path, "Not Found" );
+        return { count : 0, reports : [] } as T;
+      },
+      post : async <T>() => ( {} as T ),
+    },
+    eventBus     : createEventBusForTesting(),
+    sender       : { transitionTask : async () => ( { ok : true } as never ) },
+    reader       : async () => null,
+    approveLinks : { handleApproveLinkClick, handleViewLinkClick },
+  } );
+  map.open();
+  await settle();
+  await settle();
+  assert.deepEqual( calls, [ "/api/fleet/map", "/api/fleet/reports" ] );
+  assert.match( document.querySelector( '[data-testid="fleet-map-overlay"]' )!.textContent!, /No reports yet\./ );
+  map.close();
 } );

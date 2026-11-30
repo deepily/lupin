@@ -1,0 +1,77 @@
+{
+  "count": 2,
+  "reports": [
+    {
+      "session_id": "22222222-2222-4222-8222-222222222222",
+      "stable_session_id": "22222222-2222-4222-8222-222222222222",
+      "persona": "tiberius",
+      "project": "lupin",
+      "as_of": "2026-11-29T23:35:00+00:00",
+      "identity_verified": true,
+      "report": {
+        "headline": "Writing tests for 1.6.",
+        "work_state": "waiting_on_user",
+        "now": {
+          "summary": "Unit tests",
+          "row": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+          "started": "2026-11-29T23:00:00+00:00",
+          "estimate_remaining_min": 40,
+          "confidence": "medium"
+        },
+        "just_finished": [
+          {
+            "summary": "Schema drafted",
+            "row": null,
+            "finished": null
+          }
+        ],
+        "up_next": [
+          {
+            "summary": "Ready file",
+            "row": null
+          }
+        ],
+        "blocked_on": [
+          {
+            "kind": "item",
+            "id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+            "why": null
+          },
+          {
+            "kind": "persona",
+            "id": "rio",
+            "why": null
+          },
+          {
+            "kind": "user",
+            "id": "rick",
+            "why": "needs a ruling"
+          }
+        ],
+        "depends_on": [
+          {
+            "row": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+            "why": "shares the schema"
+          }
+        ]
+      }
+    },
+    {
+      "session_id": "33333333-3333-4333-8333-333333333333",
+      "stable_session_id": "33333333-3333-4333-8333-333333333333",
+      "persona": "pocholo",
+      "project": "lupin",
+      "as_of": "2026-11-29T23:35:00+00:00",
+      "identity_verified": false,
+      "report": {
+        "headline": "Idle.",
+        "work_state": "idle",
+        "now": null,
+        "just_finished": [],
+        "up_next": [],
+        "blocked_on": [],
+        "depends_on": []
+      }
+    }
+  ]
+}

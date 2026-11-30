@@ -15,6 +15,8 @@
 
 /** Reads the last known snapshot. */
 export const FLEET_MAP_PATH = "/api/fleet/map";
+/** The stored reports alone, read when the map route is not served yet. */
+export const FLEET_REPORTS_PATH = "/api/fleet/reports";
 /** Asks the seats whose report is old, and answers with the snapshot at once. */
 export const FLEET_MAP_REFRESH_PATH = "/api/fleet/refresh";
 /** The websocket event carrying one seat's card as its answer arrives. */
@@ -28,6 +30,8 @@ const WORK_STATE_TEXT = {
   blocked_on_task : "⛔ blocked on a task",
   idle            : "○ idle",
 };
+
+const REPORTS_ONLY_NOTE = "Reports only: live facts, ages and waiting on you are not served yet. A listed seat may have ended.";
 
 // The two link shapes shared/approve-link.js claims.
 const VIEW_PREFIX    = "/app/tasks/view?row=";
@@ -96,6 +100,40 @@ export function applySeatUpdate( snapshot, update ) {
   }
   if ( update && update.refresh ) next.refresh = update.refresh;
   return next;
+}
+
+/**
+ * A snapshot made from the stored reports alone, for a server that has no map route yet.
+ *
+ * Ensures:
+ *     - one seat per report, in the server's order, carrying only what the seat said
+ *     - no age, estimate, manager or waiting-on-you: those are facts or server formatting
+ *     - a report whose identity the server could not verify is flagged
+ *     - null when the body has no `reports` list
+ *
+ * @param {any} body  `{ reports: [ { session_id, persona, project, as_of, identity_verified, report } ] }`
+ * @returns {any}
+ */
+export function snapshotFromReports( body ) {
+  if ( !body || !Array.isArray( body.reports ) ) return null;
+  const seats = body.reports.map( ( /** @type {any} */ stored ) => {
+    const report = stored.report;
+    return {
+      session_id    : stored.session_id,
+      persona       : stored.persona,
+      project       : stored.project,
+      as_of         : stored.as_of,
+      work_state    : report.work_state,
+      headline      : report.headline,
+      now           : report.now ? { summary : report.now.summary, row : report.now.row } : null,
+      just_finished : report.just_finished,
+      up_next       : report.up_next,
+      blocked_on    : report.blocked_on,
+      depends_on    : report.depends_on,
+      flags         : stored.identity_verified === false ? [ { code : "identity_unverified", text : "identity not verified" } ] : [],
+    };
+  } );
+  return { reports_only : true, seats };
 }
 
 /**
@@ -238,11 +276,12 @@ function questionParts( doc, question ) {
  * @param {Document} doc
  * @param {any} seat
  * @param {any[]} seats
+ * @param {boolean} reportsOnly  true when no facts are served, so none are drawn
  * @returns {Array<HTMLElement | null>}
  */
-function drawerBody( doc, seat, seats ) {
+function drawerBody( doc, seat, seats, reportsOnly ) {
   const manager = seats.find( ( s ) => s.session_id === seat.manager_session_id );
-  const facts   = [
+  const facts   = reportsOnly ? [] : [
     [ manager ? `reports to ${manager.persona}` : "reports to no one on record" ],
     [ seat.spawned_text || "spawn time unknown" ],
     seat.liveness ? [ `liveness: ${seat.liveness}` ] : null,
@@ -251,6 +290,7 @@ function drawerBody( doc, seat, seats ) {
   const claims = [
     seat.headline ? [ seat.headline ] : [ seat.no_report_text || "no report" ],
     seat.report_age ? [ `report ${seat.report_age}` ] : null,
+    reportsOnly ? [ `reported at ${seat.as_of}` ] : null,
   ];
   const questions = ( seat.questions || [] ).map( ( /** @type {any} */ q ) => questionParts( doc, q ) );
   const timeline  = seat.timeline || [];
@@ -263,7 +303,7 @@ function drawerBody( doc, seat, seats ) {
     block( doc, "Just finished (self-reported)", ( seat.just_finished || [] ).map( ( /** @type {any} */ i ) => itemParts( doc, i ) ) ),
     block( doc, "Up next (self-reported)", ( seat.up_next || [] ).map( ( /** @type {any} */ i ) => itemParts( doc, i ) ) ),
     block( doc, "Blocked on (self-reported)", ( seat.blocked_on || [] ).map( ( /** @type {any} */ b ) =>
-      b.kind === "item" ? [ `${b.why} `, rowLink( doc, b.id ) ] : [ `${b.kind} ${b.id}: ${b.why}` ] ) ),
+      b.kind === "item" ? [ `${b.why || "needs"} `, rowLink( doc, b.id ) ] : [ b.why ? `${b.kind} ${b.id}: ${b.why}` : `${b.kind} ${b.id}` ] ) ),
     block( doc, "Depends on (self-reported)", ( seat.depends_on || [] ).map( ( /** @type {any} */ d ) => [ `${d.why} `, rowLink( doc, d.row ) ] ) ),
     timeline.length ? timelineLane( doc, timeline ) : null,
   ];
@@ -317,6 +357,7 @@ function card( doc, seat, depth, stopped ) {
  *
  * Ensures:
  *     - `open` mounts the overlay on `doc.body` and reads the snapshot; a second call does nothing
+ *     - a 404 from the map route reads the stored reports instead; `request` puts `status` on its error
  *     - `close` removes it; a read still in flight is then ignored
  *     - `handleEvent` folds one pushed update into an open overlay; a closed one ignores it,
  *       because opening reads the snapshot again
@@ -351,19 +392,23 @@ export function createFleetMap( opts ) {
 
   function paintHeader() {
     const state = headerState( snapshot, stopped );
-    nodes.age.textContent = snapshot && snapshot.snapshot_age ? `Last snapshot: ${snapshot.snapshot_age}` : "";
+    const reportsOnly = Boolean( snapshot && snapshot.reports_only );
+    if ( reportsOnly ) nodes.age.textContent = REPORTS_ONLY_NOTE;
+    else nodes.age.textContent = snapshot && snapshot.snapshot_age ? `Last snapshot: ${snapshot.snapshot_age}` : "";
+    nodes.waiting.hidden = reportsOnly;
     nodes.summary.textContent = state.text;
     nodes.waiting.textContent = `🙋 ${state.waiting} waiting on you`;
     nodes.waiting.setAttribute( "data-count", String( state.waiting ) );
     nodes.stop.hidden = !state.refreshing;
     nodes.refresh.disabled = busy || cooling || state.refreshing || snapshot === null;
-    nodes.refresh.title = cooling && snapshot.refresh.cooldown_text ? snapshot.refresh.cooldown_text : "Ask the seats whose report is old";
+    if ( cooling && snapshot.refresh.cooldown_text ) nodes.refresh.title = snapshot.refresh.cooldown_text;
+    else nodes.refresh.title = reportsOnly ? "Read the stored reports again" : "Ask the seats whose report is old";
   }
 
   function paintCards() {
     const ordered = orderSeats( seats() );
     if ( snapshot !== null && ordered.length === 0 ) {
-      nodes.cards.replaceChildren( el( doc, "li", { class : "fleet-map-empty" }, "No live seats." ) );
+      nodes.cards.replaceChildren( el( doc, "li", { class : "fleet-map-empty" }, snapshot.reports_only ? "No reports yet." : "No live seats." ) );
       return;
     }
     nodes.cards.replaceChildren( ...ordered.map( ( { seat, depth } ) => card( doc, seat, depth, stopped ) ) );
@@ -383,7 +428,7 @@ export function createFleetMap( opts ) {
         el( doc, "h3", {}, `${seat.icon ? seat.icon + " " : ""}${seat.persona}` ),
         el( doc, "button", { type : "button", class : "fleet-map-drawer-close", "data-testid" : "fleet-map-drawer-close-btn" }, "✕" ) ),
       rowText === null ? null : el( doc, "pre", { class : "fleet-map-row-text" }, rowText ),
-      ...drawerBody( doc, seat, seats() ),
+      ...drawerBody( doc, seat, seats(), Boolean( snapshot.reports_only ) ),
     ].filter( Boolean ) );
   }
 
@@ -407,6 +452,18 @@ export function createFleetMap( opts ) {
     }, seconds * 1000 );
   }
 
+  // The map route's answer, or the stored reports when the server has no such route. A map
+  // already on screen is never swapped for the thinner reports.
+  async function read( /** @type {"GET" | "POST"} */ method, /** @type {string} */ path ) {
+    try {
+      return await request( method, path );
+    } catch ( error ) {
+      const missing = /** @type {any} */ ( error ).status === 404;
+      if ( !missing || ( snapshot !== null && !snapshot.reports_only ) ) throw error;
+      return snapshotFromReports( await request( "GET", FLEET_REPORTS_PATH ) );
+    }
+  }
+
   /**
    * @param {"GET" | "POST"} method
    * @param {string} path
@@ -420,7 +477,7 @@ export function createFleetMap( opts ) {
     /** @type {any} */
     let body = null;
     try {
-      body = await request( method, path );
+      body = await read( method, path );
     } catch ( error ) {
       body = null;
     }

@@ -11,11 +11,13 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import {
   FLEET_MAP_PATH,
   FLEET_MAP_REFRESH_PATH,
+  FLEET_REPORTS_PATH,
   applySeatUpdate,
   createFleetMap,
   headerState,
   orderSeats,
   publishOnWindow,
+  snapshotFromReports,
 } from "../../../lupin_app/static/js/shared/fleet-map.js";
 import * as approveLinks from "../../../lupin_app/static/js/shared/approve-link.js";
 
@@ -417,4 +419,62 @@ test( "the default timers are the page's own", async () => {
   await settle();
   assert.equal( ( $( "fleet-map-refresh-btn" ) as HTMLButtonElement ).disabled, true );
   map.close();
+} );
+
+// ── Reports only: a server that has the step 1 read route and no map route ──
+
+// Built by the server's own schema and serializer at commit 280a502df.
+const REPORTS = JSON.parse( readFileSync( new URL( "./fixtures/fleet_reports_response.json", import.meta.url ), "utf8" ) );
+const httpError = ( status: number ): Error => Object.assign( new Error( `HTTP ${status}` ), { status } );
+
+test( "a 404 from the map route reads the stored reports and shows them as claims only", async () => {
+  const h = await opened( httpError( 404 ), structuredClone( REPORTS ) );
+  assert.deepEqual( h.calls, [ `GET ${FLEET_MAP_PATH}`, `GET ${FLEET_REPORTS_PATH}` ] );
+  assert.equal( $( "fleet-map-error" ).hidden, true );
+  assert.match( $( "fleet-map-snapshot-age" ).textContent!, /^Reports only: .*may have ended\.$/ );
+  assert.equal( $( "fleet-map-waiting-count" ).hidden, true );
+  assert.deepEqual( all( "fleet-map-card" ).map( ( c ) => c.dataset[ "sessionId" ] ), [ TIBERIUS, POCHOLO ] );
+  assert.equal( cardOf( TIBERIUS ).getAttribute( "data-waiting-on-user" ), "false" );
+  assert.equal( cardOf( TIBERIUS ).querySelector( '[data-testid="fleet-map-card-headline"]' )!.textContent, "self-reported Writing tests for 1.6." );
+  assert.equal( cardOf( TIBERIUS ).querySelector( '[data-testid="fleet-map-card-flag"]' ), null );
+  assert.equal( cardOf( POCHOLO ).querySelector( '[data-testid="fleet-map-card-flag"]' )!.getAttribute( "data-flag-code" ), "identity_unverified" );
+  assert.equal( ( $( "fleet-map-refresh-btn" ) as HTMLButtonElement ).title, "Read the stored reports again" );
+} );
+
+test( "the reports-only drawer shows the report and its stamp, and no fact it was not given", async () => {
+  await opened( httpError( 404 ), structuredClone( REPORTS ) );
+  clip( TIBERIUS ).click();
+  const text = $( "fleet-map-drawer" ).textContent!;
+  for ( const words of [ "reported at 2026-11-29T23:35:00+00:00", "Unit tests", "Schema drafted", "Ready file",
+    "needs row bbbbbbbb", "persona rio", "user rick: needs a ruling", "shares the schema" ] ) {
+    assert.ok( text.includes( words ), words );
+  }
+  assert.doesNotMatch( text, /null|undefined|Facts|spawn time|reports to|about 40|Timeline|Waiting on you \(/ );
+} );
+
+test( "refresh in reports-only mode reads the reports again", async () => {
+  const h = await opened( httpError( 404 ), structuredClone( REPORTS ), httpError( 404 ), { count : 0, reports : [] } );
+  $( "fleet-map-refresh-btn" ).click();
+  await settle();
+  assert.deepEqual( h.calls.slice( 2 ), [ `POST ${FLEET_MAP_REFRESH_PATH}`, `GET ${FLEET_REPORTS_PATH}` ] );
+  assert.match( $( "fleet-map-overlay" ).textContent!, /No reports yet\./ );
+} );
+
+test( "a map on screen is never swapped for the thinner reports", async () => {
+  const h = await opened( snapshot(), httpError( 404 ) );
+  $( "fleet-map-refresh-btn" ).click();
+  await settle();
+  assert.equal( h.calls.length, 2 );
+  assert.match( $( "fleet-map-error" ).textContent!, /did not go through/ );
+  assert.equal( all( "fleet-map-card" ).length, 3 );
+} );
+
+test( "only a 404 falls back; any other failure or a malformed list is an error", async () => {
+  const h = await opened( httpError( 500 ) );
+  assert.deepEqual( h.calls, [ `GET ${FLEET_MAP_PATH}` ] );
+  assert.equal( $( "fleet-map-error" ).hidden, false );
+  document.body.replaceChildren();
+  await opened( httpError( 404 ), { nope : true } );
+  assert.equal( $( "fleet-map-error" ).hidden, false );
+  assert.equal( snapshotFromReports( null ), null );
 } );

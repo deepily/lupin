@@ -21231,11 +21231,12 @@ class NotificationsUI {
     /**
      * One fleet map read or refresh.
      *
-     * Ensures: resolves with the decoded body on a 2xx answer, and rejects otherwise.
+     * Ensures: resolves with the decoded body on a 2xx answer, and rejects otherwise,
+     * with the HTTP status on the error.
      */
     async _fleetMapRequest( method, path ) {
         const response = await this.authedFetch( path, { method } );
-        if ( !response.ok ) throw new Error( `HTTP ${response.status}` );
+        if ( !response.ok ) throw Object.assign( new Error( `HTTP ${response.status}` ), { status : response.status } );
         return response.json();
     }
 

@@ -106,7 +106,7 @@ test( "a fleet_report_update frame repaints a card of the open overlay", async (
 
 test( "a refused read rejects, so the overlay shows its error", async () => {
   const ui = makeUI( { ok : false, status : 500 } );
-  await assert.rejects( ui._fleetMapRequest( "GET", "/api/fleet/map" ), /HTTP 500/ );
+  await assert.rejects( ui._fleetMapRequest( "GET", "/api/fleet/map" ), { message : "HTTP 500", status : 500 } );
 } );
 
 test( "a missing module is reported and opens nothing", () => {
