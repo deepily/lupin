@@ -11,6 +11,7 @@ So the role read, the speakerphone read, the decision and the template are all r
 
 Venue: :7999-eligible; no server, no network.
 """
+import datetime
 import json
 import os
 from unittest.mock import patch
@@ -18,7 +19,7 @@ from unittest.mock import patch
 import pytest
 
 from lupin_cli.claude_code.hooks import stop
-from lupin_cli.claude_code.hooks.lib import session_bridge
+from lupin_cli.claude_code.hooks.lib import heartbeat_user_gates, session_bridge
 from lupin_cli.claude_code.hooks.lib.heartbeat_work_owed import (
     TODO_IN_PROGRESS, build_poke_reason, evaluate_work_owed,
 )
@@ -46,11 +47,11 @@ def sessions( tmp_path, monkeypatch ):
     return write
 
 
-def _poke_reason():
+def _poke_reason( hold=None ):
     """The reason the real owed-state resolution would block this Stop with."""
     p = "lupin_cli.claude_code.hooks.stop."
     with patch( p + "load_heartbeat_settings", return_value=dict( SETTINGS ) ), \
-         patch( p + "read_hold_resilient", return_value=None ), \
+         patch( p + "read_hold_resilient", return_value=hold ), \
          patch( p + "get_poke_count", return_value=0 ), \
          patch( p + "replay_task_state", return_value={ "1": "in_progress" } ), \
          patch( p + "_gather_outstanding_delegations", return_value=[ ] ), \
@@ -118,3 +119,42 @@ def test_a_caller_that_says_nothing_gets_the_safe_text():
     verdict = evaluate_work_owed( todo_items=[ { "status": TODO_IN_PROGRESS, "owned_by_me": True } ] )
     _assert_escalates( build_poke_reason( verdict ) )
     _assert_direct( build_poke_reason( verdict, may_ask_user=True ) )
+
+
+GATE_DIRECT = "the manager MUST fire a dedicated HIGH-PRIORITY 'action-required' notification (a targeted ask_*)"
+GATE_ROUTED = ( "DM your manager the question (dm_send); your manager asks Rick. "
+                "Do not call ask_* yourself while speakerphone is off." )
+
+
+def _hold_with_an_open_gate():
+    asked = ( datetime.datetime.now( datetime.timezone.utc ) - datetime.timedelta( seconds=10_000 ) ).isoformat()
+    gate  = heartbeat_user_gates.make_gate( "g1", "Proceed?", "ask_yes_no", last_asked_ts=asked )
+    return { "session_id": SID, "pending_user_gates": [ gate ] }
+
+
+@pytest.mark.parametrize( "fields", [
+    { "role": "manager", "speakerphone_on": False },
+    { "role": "author", "manager_figure_implicit": False, "speakerphone_on": True },
+] )
+def test_open_gate_lines_still_say_ask_rick_to_a_manager_or_a_speaking_worker( sessions, fields ):
+    sessions( **fields )
+    reason = _poke_reason( _hold_with_an_open_gate() )
+    assert f"open user-gate(s) awaiting Rick — {GATE_DIRECT}" in reason
+    assert "DM your manager" not in reason
+
+
+@pytest.mark.parametrize( "bridge", [ True, False ] )
+def test_open_gate_lines_send_a_muted_or_unreadable_seat_to_its_manager( sessions, bridge ):
+    if bridge: sessions( role="author", manager_figure_implicit=False, speakerphone_on=False )
+    reason = _poke_reason( _hold_with_an_open_gate() )
+    assert f"open user-gate(s) awaiting Rick — {GATE_ROUTED} (stamp last_asked_ts)" in reason
+    assert "MUST fire" not in reason and "targeted ask_*" not in reason
+
+
+@pytest.mark.parametrize( "may_ask_user", [ True, False ] )
+def test_the_re_surface_line_follows_the_same_rule( may_ask_user ):
+    reason = build_poke_reason( evaluate_work_owed( needs_question_surface=True, may_ask_user=may_ask_user ),
+                                may_ask_user=may_ask_user )
+    line = GATE_DIRECT if may_ask_user else f"operator-gate re-surface overdue — {GATE_ROUTED}"
+    assert line in reason and "last_surfaced_questions_ts" in reason
+    assert ( "MUST fire" in reason ) is may_ask_user
