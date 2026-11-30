@@ -86,3 +86,22 @@ def test_an_empty_index_is_not_a_pass( tree, capsys, monkeypatch ):
     monkeypatch.setattr( cli, "spec_for", lambda *a: IndexSpec( root, "app", [], [], [], root, frozenset() ) )
     code, gap = run( root, capsys, [ "--dirs", "nothing", "--suffixes", ".dart" ] )
     assert code == 1 and gap == { "indexed": 0, "tracked": 0, "only_in_index": [], "only_in_git": [] }
+
+
+def add_tracked( root, rel ):
+    """Write one more file into the tree and track it."""
+    ( root / rel ).parent.mkdir( parents=True, exist_ok=True )
+    ( root / rel ).write_text( "x\n" )
+    git( root, "add", rel )
+
+
+def test_a_file_the_documentation_scope_would_drop_stays_on_the_git_side( tree, capsys ):
+    add_tracked( tree[ 0 ], "src/scripts/test_e.py" )
+    code, gap = run( tree[ 0 ], capsys )
+    assert code == 0 and ( gap[ "indexed" ], gap[ "tracked" ] ) == ( 5, 5 ), gap
+
+
+def test_a_folder_whose_name_only_begins_like_a_named_dir_is_not_counted( tree, capsys ):
+    add_tracked( tree[ 0 ], "library/s.dart" )                                          # beside lib, which --dirs names
+    code, gap = run( tree[ 0 ], capsys )
+    assert code == 0 and gap[ "tracked" ] == 4 and gap[ "only_in_git" ] == [], gap
