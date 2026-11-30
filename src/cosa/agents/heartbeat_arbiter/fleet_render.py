@@ -244,44 +244,24 @@ def _spawned_at_or_none( spawned_at_fn, sid ):
         return None
 
 
-def _hold_awaiting_or_none( hold_awaiting_fn, sid ):
+def _seat_text_or_none( seam_fn, sid ):
     """
-    Ask the hold seam what one seat's honoured hold is waiting for.
+    Ask a seam for one seat's text value, such as its project name or hold wait.
 
     Requires:
-        - hold_awaiting_fn is a callable taking a session id, or None
+        - seam_fn is a callable taking a session id, or None
 
     Ensures:
-        - returns the non-empty string the seam returns
-        - returns None when the seam is None, returns anything else, or raises
+        - returns the non-empty string seam_fn returns for sid
+        - returns None when seam_fn is None, returns anything but a non-empty string, or raises
     """
-    if hold_awaiting_fn is None:
+    if seam_fn is None:
         return None
     try:
-        awaiting = hold_awaiting_fn( sid )
+        text = seam_fn( sid )
     except Exception:
         return None
-    return awaiting if isinstance( awaiting, str ) and awaiting else None
-
-
-def _project_or_none( project_fn, sid ):
-    """
-    Ask the project seam for one seat's project name.
-
-    Requires:
-        - project_fn is a callable taking a session id, or None
-
-    Ensures:
-        - returns the string project_fn returns for sid
-        - returns None when project_fn is None, returns anything but a non-empty string, or raises
-    """
-    if project_fn is None:
-        return None
-    try:
-        project = project_fn( sid )
-    except Exception:
-        return None
-    return project if isinstance( project, str ) and project else None
+    return text if isinstance( text, str ) and text else None
 
 
 def build_snapshot( fleet_view, bridge_mtimes, now,
@@ -416,9 +396,9 @@ def build_snapshot( fleet_view, bridge_mtimes, now,
             "role"       : role,
             "manager"    : manager,
             "last_activity_ts" : _iso_or_none( view.get( "last_activity_ts" ) ),
-            "project"    : _project_or_none( project_fn, sid ),
+            "project"    : _seat_text_or_none( project_fn, sid ),
             "spawned_at" : _spawned_at_or_none( spawned_at_fn, sid ),
-            "hold_awaiting" : _hold_awaiting_or_none( hold_awaiting_fn, sid ),
+            "hold_awaiting" : _seat_text_or_none( hold_awaiting_fn, sid ),
         } )
     return {
         "generated_at"  : now.isoformat(),

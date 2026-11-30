@@ -31,6 +31,7 @@ from cosa.rest.fleet_refresh import FleetRefresher
 from cosa.rest.fleet_report_schema import SeatReportPublish
 from cosa.rest.middleware.api_key_auth import require_api_key_or_jwt
 from cosa.rest.routers import arbiter as arbiter_router
+from cosa.rest.routers.cc_transcript import _sessions_of
 from cosa.utils.iso_timestamp import aware_moment
 from lupin_cli.claude_code.hooks.lib.session_bridge import canonical_persona_key, find_session_by_id
 
@@ -58,8 +59,7 @@ async def get_fleet_sessions(
     """
     composite = await asyncio.to_thread(
         lambda: asyncio.run( arbiter_router.get_fleet_state( authenticated_user_id=authenticated_user_id ) ) )
-    section   = composite.get( "fleet_arbiter" ) or { }
-    return { row[ "session_id" ]: row.get( "persona" ) for row in section.get( "sessions" ) or [ ] }
+    return { row[ "session_id" ]: row.get( "persona" ) for row in _sessions_of( composite ) }
 
 
 def _persona_check( fleet: Dict, stable_session_id: str, persona: str ) -> Optional[ bool ]:
@@ -117,7 +117,7 @@ def _fleet_session_rows():
         - returns [] when the arbiter is unreachable or has not published yet
     """
     composite = asyncio.run( arbiter_router.get_fleet_state( authenticated_user_id=ASKER_SESSION_ID ) )
-    return ( composite.get( "fleet_arbiter" ) or { } ).get( "sessions" ) or [ ]
+    return _sessions_of( composite )
 
 
 def _build_map( build_fn, refresher, sessions ):
