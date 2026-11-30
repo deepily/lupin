@@ -4,6 +4,8 @@
 
 > **Plain-vanilla HTML/CSS/JS** — no framework, no build step, no bundler.
 
+The trust dashboard and ratification pages were retired in v0.2.5.
+
 ---
 
 ## Table of Contents
@@ -81,16 +83,10 @@ src/lupin_app/static/
 │   │   │   └── auth.js                     # Auth utilities (459 lines, 16 functions)
 │   │   └── admin/                          # Admin-only pages
 │   │       ├── users.html                  # /app/admin/users — User management
-│   │       ├── proxy-ratify.html           # /app/admin/proxy-ratify — Decision ratification
-│   │       ├── proxy-dashboard.html        # /app/admin/proxy-dashboard — Trust dashboard
 │   │       ├── css/
-│   │       │   ├── admin.css               # Admin layout, tables, modals, pagination
-│   │       │   ├── proxy-ratify.css        # Ratification: summary cards, badges, decisions table
-│   │       │   └── proxy-dashboard.css     # Trust: mode bar, trust cards, success rates
+│   │       │   └── admin.css               # Admin layout, tables, modals, pagination
 │   │       └── js/
-│   │           ├── admin-users.js          # User management page logic
-│   │           ├── proxy-ratify.js         # Ratification page logic (748 lines)
-│   │           └── proxy-dashboard.js      # Trust dashboard logic (488 lines)
+│   │           └── admin-users.js          # User management page logic
 │   │
 │   ├── admin/                              # Admin hub pages
 │   │   ├── dashboard.html                  # /app/admin — Admin landing
@@ -126,16 +122,15 @@ src/lupin_app/static/
 Each feature area co-locates its CSS and JS alongside its HTML:
 
 ```
-html/auth/admin/
-├── proxy-ratify.html       # HTML template
-├── proxy-dashboard.html
+html/admin/
+├── dashboard.html              # HTML template
+├── snapshots.html
 ├── css/
-│   ├── admin.css           # Shared admin styles
-│   ├── proxy-ratify.css    # Page-specific styles
-│   └── proxy-dashboard.css
+│   ├── admin-dashboard.css     # Page-specific styles
+│   └── admin-snapshots.css
 └── js/
-    ├── proxy-ratify.js     # Page-specific logic
-    └── proxy-dashboard.js
+    ├── admin-dashboard.js      # Page-specific logic
+    └── admin-snapshots.js
 ```
 
 ---
@@ -157,8 +152,6 @@ The `pages.py` router (`src/cosa/rest/routers/pages.py`) maps clean `/app/*` URL
 | `/app/admin` | `html/admin/dashboard.html` |
 | `/app/admin/users` | `html/auth/admin/users.html` |
 | `/app/admin/snapshots` | `html/admin/snapshots.html` |
-| `/app/admin/proxy-ratify` | `html/auth/admin/proxy-ratify.html` |
-| `/app/admin/proxy-dashboard` | `html/auth/admin/proxy-dashboard.html` |
 | `/app/admin/dev-tools` | `html/dev-tools.html` |
 
 Each route serves the HTML file with `FileResponse( path, media_type="text/html" )`. No server-side auth enforcement — authentication is handled client-side by each page's JavaScript.
@@ -171,7 +164,7 @@ All files are also accessible at their original `/static/html/*` paths via FastA
 
 - `/app` — Landing page (public, content varies by auth state)
 - `/app/auth/*` — Authentication pages (login, register, profile, change-password)
-- `/app/admin/*` — Admin-only pages (dashboard, users, snapshots, proxy-ratify, proxy-dashboard, dev-tools)
+- `/app/admin/*` — Admin-only pages (dashboard, users, snapshots, dev-tools)
 - `/` — Health check endpoint (JSON, not a page)
 
 ---
@@ -185,16 +178,15 @@ Every page follows a consistent CSS loading order. Later layers override earlier
 ```
 Layer 1: lupin-base.css     — Reset, body defaults, buttons, messages, spinner, utilities
 Layer 2: Domain CSS         — auth.css, admin.css (feature-area styling)
-Layer 3: Page CSS           — proxy-ratify.css, proxy-dashboard.css (page-specific)
+Layer 3: Page CSS           — admin-dashboard.css, admin-snapshots.css (page-specific)
 Layer 4: lupin-nav.css      — Navigation bar (loaded LAST, highest specificity for z-index)
 ```
 
-**Example** — proxy-ratify.html loads CSS in this order:
+**Example** — users.html loads CSS in this order (it has no page layer):
 
 ```html
 <link rel="stylesheet" href="/static/css/lupin-base.css">
 <link rel="stylesheet" href="/static/html/auth/admin/css/admin.css">
-<link rel="stylesheet" href="/static/html/auth/admin/css/proxy-ratify.css">
 <link rel="stylesheet" href="/static/css/lupin-nav.css">
 ```
 
@@ -224,10 +216,10 @@ Feature-area styles that apply to all pages in a domain:
 
 Page-specific styles:
 
-| File | Page | Provides |
-|------|------|----------|
-| `proxy-ratify.css` | Ratification | `.summary-cards`, `.badge-shadow/suggest/act/defer`, `.badge-trust-1..5`, `.badge-pending/approved/rejected`, `.decisions-table`, `.bulk-actions`, `.empty-state` |
-| `proxy-dashboard.css` | Trust Dashboard | `.mode-bar`, `.trust-cards-grid`, `.trust-card-level-1..5`, `.success-rate-bar`, `.cb-status` (circuit breaker), `.dashboard-table` |
+| File | Page |
+|------|------|
+| `admin-dashboard.css` | Admin landing |
+| `admin-snapshots.css` | Solution snapshots |
 
 ### Layer 4: `lupin-nav.css` — Navigation
 
@@ -370,8 +362,6 @@ const NAV_ITEMS = [
     { label: "Admin",         url: "/app/admin",                 icon: "shield", auth: true,  admin: true  },
     { label: "Users",         url: "/app/admin/users",           icon: "users",  auth: true,  admin: true  },
     { label: "Snapshots",     url: "/app/admin/snapshots",       icon: "camera", auth: true,  admin: true  },
-    { label: "Ratification",  url: "/app/admin/proxy-ratify",    icon: "check",  auth: true,  admin: true  },
-    { label: "Trust",         url: "/app/admin/proxy-dashboard", icon: "chart",  auth: true,  admin: true  },
     { label: "Dev Tools",     url: "/app/admin/dev-tools",       icon: "wrench", auth: true,  admin: true  }
 ];
 ```
@@ -400,7 +390,7 @@ Every authenticated page follows the same initialization pattern:
 
 ```mermaid
 flowchart TD
-    A[Browser requests /app/admin/proxy-ratify] --> B[FastAPI pages.py serves HTML]
+    A[Browser requests /app/admin/users] --> B[FastAPI pages.py serves HTML]
     B --> C[Browser parses HTML]
     C --> D[CSS loads: base → admin → page → nav]
     D --> E[Scripts load: lupin-nav.js defer, auth.js, page.js]
@@ -421,7 +411,7 @@ flowchart TD
 <script src="/static/html/auth/js/auth.js"></script>
 
 <!-- Page logic — executes after auth.js is available -->
-<script src="/static/html/auth/admin/js/proxy-ratify.js"></script>
+<script src="/static/html/auth/admin/js/admin-users.js"></script>
 ```
 
 ### Standard Page JS Structure
@@ -511,9 +501,9 @@ Admin pages include breadcrumb navigation:
 Data tables follow the pattern:
 
 ```html
-<table class="decisions-table">
+<table class="users-table">
     <thead><tr><th>...</th></tr></thead>
-    <tbody id="decisions-tbody"><!-- JS populated --></tbody>
+    <tbody id="users-tbody"><!-- JS populated --></tbody>
 </table>
 
 <div class="pagination" id="pagination-container">
@@ -523,7 +513,7 @@ Data tables follow the pattern:
 </div>
 ```
 
-Client-side pagination with `currentPage`, `pageLimit`, and `updatePagination()`.
+Pagination uses `currentPage`, `pageLimit`, and `updatePagination()`.
 
 ### Filter Bars
 
@@ -531,9 +521,9 @@ Selects with event listeners that trigger `applyFilters()`:
 
 ```html
 <div class="filter-bar">
-    <select id="filter-category" class="filter-select">
-        <option value="">All Categories</option>
-        <option value="deployment">Deployment</option>
+    <select id="role-filter" class="filter-select">
+        <option value="">All Roles</option>
+        <option value="admin">Admin</option>
         <!-- ... -->
     </select>
 </div>
@@ -541,10 +531,10 @@ Selects with event listeners that trigger `applyFilters()`:
 
 ### Modals
 
-Two-modal pattern used in admin pages:
+Two kinds of modal are used in admin pages:
 
-1. **Detail modal** — shows item details with approve/reject actions
-2. **Confirm modal** — confirms destructive actions (bulk reject)
+1. **Detail modal** — shows one item and its actions
+2. **Confirm modal** — confirms destructive actions
 
 ```html
 <div id="detail-modal" class="modal">
@@ -553,8 +543,8 @@ Two-modal pattern used in admin pages:
         <h2>Title</h2>
         <div id="detail-content"><!-- JS populated --></div>
         <div class="modal-actions">
-            <button class="btn btn-primary" onclick="approve()">Approve</button>
-            <button class="btn btn-danger" onclick="reject()">Reject</button>
+            <button class="btn btn-primary" onclick="save()">Save</button>
+            <button class="btn btn-danger" onclick="remove()">Delete</button>
             <button class="btn btn-secondary" onclick="closeModal()">Cancel</button>
         </div>
     </div>
@@ -571,32 +561,19 @@ window.addEventListener( "click", function( event ) {
 });
 ```
 
-### Badge System
-
-Three badge families used across proxy pages:
-
-| Family | Classes | Colors |
-|--------|---------|--------|
-| Action | `.badge-shadow`, `.badge-suggest`, `.badge-act`, `.badge-defer` | Gray, Blue, Green, Yellow |
-| Trust Level | `.badge-trust-1` through `.badge-trust-5` | Gray → Blue → Green → Purple → Yellow |
-| Ratification | `.badge-pending`, `.badge-approved`, `.badge-rejected`, `.badge-nr` | Orange, Green, Red, Gray |
-
-All badges share the same base styling: `padding: 4px 10px; border-radius: 12px; font-size: 12px; font-weight: 600; text-transform: uppercase`.
-
 ### XSS Protection
 
-Both proxy JS files include an `escapeHtml()` function:
+`admin-users.js` has an `escapeHtml()` function of this shape:
 
 ```javascript
 function escapeHtml( text ) {
-    if ( text == null ) return "";
     const div = document.createElement( "div" );
-    div.textContent = String( text );
+    div.textContent = text;
     return div.innerHTML;
 }
 ```
 
-All user-supplied content passes through `escapeHtml()` before DOM insertion.
+Pass user-supplied content through `escapeHtml()` before DOM insertion.
 
 ### Empty States
 
@@ -605,7 +582,7 @@ When no data is available:
 ```html
 <div id="empty-state" class="empty-state" style="display: none;">
     <div class="empty-icon">&#9989;</div>
-    <p>No pending decisions. All caught up!</p>
+    <p>Nothing to show.</p>
 </div>
 ```
 
