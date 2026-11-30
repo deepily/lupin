@@ -10,8 +10,13 @@ The identity check compares the persona with the fleet state's row for the stabl
 It catches mistakes, not spoofing: anyone holding the key can read both values from the fleet
 state. A seat the fleet state does not list yet, or an unreachable arbiter, is stored with
 `identity_verified` false and checked again on every read.
+
+Nothing here may run on the event loop. The two handlers are plain `def`, so FastAPI runs them
+in a worker thread. The fleet-state pull makes a synchronous HTTP call inside a coroutine, so it
+runs on its own loop in a worker thread too.
 """
 
+import asyncio
 from datetime import datetime, timezone
 from typing import Annotated, Dict, Optional
 
@@ -22,6 +27,7 @@ from cosa.rest.db.repositories.seat_report_repository import SeatReportRepositor
 from cosa.rest.fleet_report_schema import SeatReportPublish
 from cosa.rest.middleware.api_key_auth import require_api_key_or_jwt
 from cosa.rest.routers import arbiter as arbiter_router
+from cosa.utils.iso_timestamp import aware_moment
 from lupin_cli.claude_code.hooks.lib.session_bridge import canonical_persona_key
 
 
@@ -37,8 +43,10 @@ async def get_fleet_sessions(
     Ensures:
         - returns { session_id: persona or None }; the fleet state's session id is the stable one
         - returns {} when the arbiter is unreachable or has not published yet
+        - the pull runs off the server's event loop, so a hung arbiter delays only this request
     """
-    composite = await arbiter_router.get_fleet_state( authenticated_user_id=authenticated_user_id )
+    composite = await asyncio.to_thread(
+        lambda: asyncio.run( arbiter_router.get_fleet_state( authenticated_user_id=authenticated_user_id ) ) )
     section   = composite.get( "fleet_arbiter" ) or { }
     return { row[ "session_id" ]: row.get( "persona" ) for row in section.get( "sessions" ) or [ ] }
 
@@ -64,14 +72,13 @@ def _serialize( row, fleet: Dict ) -> Dict:
         - as_of is ISO-8601 with an offset, UTC when the database returned a naive time
         - identity_verified is today's check when the fleet state can say, else the stored value
     """
-    as_of   = row.as_of if row.as_of.tzinfo else row.as_of.replace( tzinfo=timezone.utc )
     checked = _persona_check( fleet, row.stable_session_id, row.persona )
     return {
         "session_id"        : row.session_id,
         "stable_session_id" : row.stable_session_id,
         "persona"           : row.persona,
         "project"           : row.project,
-        "as_of"             : as_of.isoformat(),
+        "as_of"             : aware_moment( row.as_of ).isoformat(),
         "identity_verified" : row.identity_verified if checked is None else checked,
         "report"            : row.report,
     }
@@ -82,7 +89,7 @@ def _serialize( row, fleet: Dict ) -> Dict:
     summary     = "Publish this seat's latest report",
     description = "Replaces the seat's previous report. 409 when the fleet state names another persona for the stable session id."
 )
-async def publish_report(
+def publish_report(
     payload : SeatReportPublish,
     fleet   : Annotated[ Dict, Depends( get_fleet_sessions ) ]
 ):
@@ -124,7 +131,7 @@ async def publish_report(
     summary     = "Read the latest seat reports",
     description = "Every seat's latest report, or with ?session_id= the one whose stable or publish-time session id matches."
 )
-async def read_reports(
+def read_reports(
     fleet      : Annotated[ Dict, Depends( get_fleet_sessions ) ],
     session_id : Optional[ str ] = None
 ):

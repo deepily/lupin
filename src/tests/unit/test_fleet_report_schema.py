@@ -55,6 +55,10 @@ def test_every_work_state_is_accepted( state ):
     { "blocked_on": [ { "kind": "item", "id": "bd76f879" } ] },
     { "depends_on": [ { "row": "bd76f879", "why": "w" } ] },
     { "depends_on": [ { "row": ROW } ] },
+    { "now": { "summary": "s", "started": "yesterday-ish" } },
+    { "now": { "summary": "s", "started": "2026-11-29T23:00:00" } },
+    { "just_finished": [ { "summary": "s", "finished": "soon" } ] },
+    { "now": { "summary": "s", "estimate_remaining_min": 10081 } },
 ] )
 def test_each_bad_form_is_refused( bad ):
     with pytest.raises( ValidationError ):
@@ -70,6 +74,11 @@ def test_the_limits_themselves_are_accepted():
         depends_on    = [ { "row": ROW, "why": "w" } ] * 5,
     )
     assert len( form.headline.split() ) == 15 and len( form.blocked_on ) == 5
+
+
+def test_a_zulu_time_and_the_largest_estimate_are_kept_as_sent():
+    form = _form( now={ "summary": "s", "started": "2026-11-29T23:00:00Z", "estimate_remaining_min": 10080 } )
+    assert ( form.now.started, form.now.estimate_remaining_min ) == ( "2026-11-29T23:00:00Z", 10080 )
 
 
 def test_the_publish_body_needs_every_identity_value():

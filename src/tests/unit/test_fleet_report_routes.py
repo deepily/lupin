@@ -5,9 +5,12 @@ The fleet state is the one thing faked: the arbiter's own handler is replaced, s
 parsing of its composite runs as written.
 """
 
+import asyncio
 import contextlib
 import importlib.util
+import inspect as python_inspect
 import os
+import time
 
 import pytest
 from alembic.migration import MigrationContext
@@ -192,6 +195,32 @@ def test_the_migration_matches_the_model_and_is_safe_to_repeat( world ):
     _run( engine, "downgrade" )
     _run( engine, "downgrade" )
     assert not inspect( engine ).has_table( "seat_reports" )
+
+
+def test_a_slow_arbiter_does_not_stall_the_event_loop( monkeypatch ):
+    async def hung( authenticated_user_id ):
+        time.sleep( 0.5 )                      # the real handler blocks like this inside a coroutine
+        return { "fleet_arbiter": None }
+
+    monkeypatch.setattr( door.arbiter_router, "get_fleet_state", hung )
+
+    async def longest_gap():
+        gaps, last = [ ], time.monotonic()
+        pull = asyncio.create_task( door.get_fleet_sessions( authenticated_user_id="u" ) )
+        while not pull.done():
+            await asyncio.sleep( 0.01 )
+            gaps.append( time.monotonic() - last )
+            last = time.monotonic()
+        assert pull.result() == { }
+        return max( gaps )
+
+    assert asyncio.run( longest_gap() ) < 0.25
+
+
+def test_both_handlers_are_run_in_a_worker_thread():
+    # A coroutine handler would run its database work on the event loop.
+    assert not python_inspect.iscoroutinefunction( door.publish_report )
+    assert not python_inspect.iscoroutinefunction( door.read_reports )
 
 
 def test_the_assembled_app_serves_both_routes():

@@ -70,3 +70,15 @@ Failures:
 - 404: an unknown reviewer, pair or position.
 - 422: a bad reviewer name, or a note over 2,000 characters.
 - 500: a packet or labels file that fails validation.
+
+## 32. Fleet Map Seat Reports (`/api/fleet/*`)
+
+Each seat reports what it is doing through a fixed form, published by the `publish_fleet_report` MCP tool. One latest report is kept per stable session id, in the `seat_reports` table.
+The form and its limits are in `src/cosa/rest/fleet_report_schema.py`.
+
+| Method | Path | Auth | Summary |
+|---|---|---|---|
+| POST | `/api/fleet/reports` | API key or JWT | Body `{ session_id, stable_session_id, persona, project, report }`. 200 the stored record; 409 `persona_mismatch` when the fleet state names another persona for the stable id; 422 a bad form |
+| GET | `/api/fleet/reports` | API key or JWT | `{ count, reports }`; `?session_id=` matches the stable id or the id at publish time |
+
+A record carries `as_of` (server time, UTC) and `identity_verified`. The latter is false while the fleet state cannot confirm the persona. That check catches mistakes, not spoofing.

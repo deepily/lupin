@@ -6,6 +6,7 @@ the session bridge, and the server stamps the time. Row ids are the full 36 char
 because a short id will not join to the task store.
 """
 
+from datetime import datetime
 from typing import Annotated, List, Literal, Optional
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
@@ -19,6 +20,7 @@ HEADLINE_MAX_CHARS = 200
 SUMMARY_MAX_CHARS  = 300
 MAX_RECENT_ENTRIES = 3
 MAX_WAIT_ENTRIES   = 5
+MAX_ESTIMATE_MIN   = 10080
 WORK_STATES        = ( "working", "waiting_on_user", "waiting_on_peer", "blocked_on_task", "idle" )
 
 
@@ -34,9 +36,25 @@ def _require_full_row_id( value: str ) -> str:
     return value
 
 
+def _require_aware_stamp( value: str ) -> str:
+    """
+    Accept only an ISO-8601 time that names its zone, and keep the text as sent.
+
+    Raises:
+        - ValueError for text that does not parse, or that names no zone
+    """
+    try:
+        zone = datetime.fromisoformat( value.replace( "Z", "+00:00" ) ).tzinfo
+    except ValueError:
+        zone = None
+    if zone is None:
+        raise ValueError( f"time must be ISO-8601 with a zone, got {value!r}" )
+    return value
+
+
 RowId   = Annotated[ str, AfterValidator( _require_full_row_id ) ]
 Summary = Annotated[ str, Field( min_length=1, max_length=SUMMARY_MAX_CHARS ) ]
-Stamp   = Annotated[ str, Field( max_length=40 ) ]
+Stamp   = Annotated[ str, Field( max_length=40 ), AfterValidator( _require_aware_stamp ) ]
 
 
 class _Strict( BaseModel ):
@@ -49,7 +67,7 @@ class NowWork( _Strict ):
     summary                : Summary
     row                    : Optional[ RowId ] = None
     started                : Optional[ Stamp ] = None
-    estimate_remaining_min : Optional[ int ]   = Field( default=None, ge=0 )
+    estimate_remaining_min : Optional[ int ]   = Field( default=None, ge=0, le=MAX_ESTIMATE_MIN )
     confidence             : Optional[ Literal[ "low", "medium", "high" ] ] = None
 
 
