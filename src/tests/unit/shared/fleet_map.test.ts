@@ -289,7 +289,7 @@ test( "a row that is no longer held gets a view link and no approve link", async
   await opened( data );
   clip( TIBERIUS ).click();
   const drawer = $( "fleet-map-drawer" );
-  assert.equal( drawer.querySelector( 'a[href^="/app/tasks/approve"]' ), null );
+  assert.ok( drawer.querySelector( 'a[href^="/app/tasks/approve"]' ) === null, "no approve link on a row that is not held" );
   assert.ok( drawer.querySelector( 'a[href="/app/tasks/view?row=eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"]' ) !== null );
 } );
 
