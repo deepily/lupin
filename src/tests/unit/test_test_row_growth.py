@@ -23,6 +23,7 @@ _LOGIN = "mock.jobs@lupin.example.org"
 @pytest.fixture
 def db( monkeypatch ):
     monkeypatch.setenv( growth.LOGIN_ENV, _LOGIN )
+    for name in ( growth.RUN_ENV, growth.LOCK_KEY_ENV, growth.LOCK_WAIT_ENV ): monkeypatch.delenv( name, raising=False )
     engine = create_engine( "sqlite://", poolclass=StaticPool, connect_args={ "check_same_thread": False } )
     with engine.begin() as c:
         for table, ( key, id_columns, email_columns ) in growth.OWNED_TABLES.items():
@@ -195,6 +196,12 @@ def test_a_snapshot_that_names_no_table_is_refused( db, tmp_path ):
 # ── the shell library ─────────────────────────────────────────────────────────
 
 _STUB = """#!/bin/bash
+if [ "$2" = hold ]; then
+    echo "hold" >> "$STUB_LOG"
+    [ "${HOLD_RC:-0}" = 0 ] || exit "$HOLD_RC"
+    echo held > "$3"
+    exec sleep 30
+fi
 echo "$2 ${4:-}" >> "$STUB_LOG"
 [ "$2" = snapshot ] && exit "${SNAP_RC:-0}"
 exit "${CHECK_RC:-0}"
@@ -219,12 +226,24 @@ def _runner( tmp_path, body, **env ):
 @pytest.mark.parametrize( "run_rc, check_rc, expected", [ ( 0, 0, 0 ), ( 0, 1, 1 ), ( 7, 1, 7 ), ( 7, 0, 7 ), ( 0, 3, 3 ) ] )
 def test_the_runner_exit_is_the_tests_failure_first_then_the_check( tmp_path, run_rc, check_rc, expected ):
     rc, calls = _runner( tmp_path, f"row_growth_begin\nexit {run_rc}", CHECK_RC=str( check_rc ) )
-    assert rc == expected and calls == [ "snapshot ", "check --purge-tokens" ]
+    assert rc == expected and calls == [ "hold", "snapshot ", "check --purge-tokens" ]
 
 
 def test_no_snapshot_means_the_tests_do_not_run( tmp_path ):
     rc, calls = _runner( tmp_path, "row_growth_begin\ntouch should-not-exist\nexit 0", SNAP_RC="3" )
-    assert rc == 3 and calls == [ "snapshot " ]
+    assert rc == 3 and calls == [ "hold", "snapshot " ]
+
+
+def test_no_lock_means_no_snapshot_and_no_tests_and_the_holder_code_comes_through( tmp_path ):
+    rc, calls = _runner( tmp_path, "row_growth_begin\nexit 0", HOLD_RC="4" )
+    assert rc == 4 and calls == [ "hold" ]
+
+
+def test_the_lock_is_held_while_the_tests_run_and_released_after( tmp_path ):
+    pid  = tmp_path / "pid"
+    body = f'row_growth_begin\nkill -0 "$ROW_GROWTH_HOLDER"\necho "$ROW_GROWTH_HOLDER" > "{pid}"\nexit 0'
+    assert _runner( tmp_path, body )[ 0 ] == 0
+    assert not growth._alive( int( pid.read_text() ) )
 
 
 def test_a_nested_runner_leaves_the_check_to_the_outer_one( tmp_path ):
@@ -243,6 +262,7 @@ def test_both_dev_database_runners_begin_the_check( runner ):
 def _removing( db, name=growth.EXPECTED_DATABASE, **kwargs ):
     said = []
     kwargs.setdefault( "timeout_s", 1 )   # a wait that never settles ends the test in a second
+    kwargs.setdefault( "connect", _LockServer().connect )
     return growth.removing_new_rows( db[ 0 ], lambda session: name, out=said.append, **kwargs ), said
 
 
@@ -320,3 +340,164 @@ def test_each_leaking_smoke_file_removes_its_rows_under_pytest_and_as_a_script( 
     with open( os.path.join( cu.get_project_root(), "src/tests/lupin_smoke", name ), encoding="utf-8" ) as handle: source = handle.read()
     uses = 1 if name == "test_queue_filtering_smoke.py" else 2
     assert source.count( "with removing_new_rows():" ) == uses and "autouse=True" in source
+
+
+# ── runs take turns ───────────────────────────────────────────────────────────
+
+class _LockServer:
+    """Postgres's advisory lock as run_lock uses it: one holder per key, with its label."""
+
+    def __init__( self ):
+        self.holders = { }
+
+    @contextlib.contextmanager
+    def connect( self ):
+        server, label = self, [ ]
+
+        class _Connection:
+            def execute( self, statement, params ):
+                sql = str( statement )
+                if "set_config" in sql:
+                    label.append( params[ "label" ] )
+                    return None
+                if "pg_try_advisory_lock" in sql:
+                    return _Result( server.holders.setdefault( params[ "key" ], ( self, label[ 0 ] ) )[ 0 ] is self )
+                if "pg_advisory_unlock" in sql:
+                    assert server.holders.pop( params[ "key" ] )[ 0 ] is self
+                    return None
+                held = server.holders.get( params[ "key" ] )
+                return _Result( None if held is None else ( held[ 1 ], "13:00" ) )
+
+        yield _Connection()
+
+
+class _Result:
+    def __init__( self, value ): self.value = value
+    def scalar( self ): return self.value
+    def first( self ): return self.value
+
+
+def test_a_second_run_is_refused_and_neither_runs_nor_deletes_the_first_runs_rows( db ):
+    server, ran = _LockServer(), [ ]
+    first,  _    = _removing( db, connect=server.connect, sleep=lambda s: None )
+    second, said = _removing( db, connect=server.connect, wait_s=0 )
+    with first:
+        _notify( db[ 1 ], "n-first", "u-test" )
+        with pytest.raises( growth.RunLockHeld, match="rowgrowth .* pid .*connected since 13:00" ):
+            with second: ran.append( "second" )
+        assert [ r[ 0 ] for r in db[ 1 ]( "SELECT id FROM notifications" ) ] == [ "n-first" ]
+    assert ran == [ ] and server.holders == { } and len( said ) == 1 and "waiting" in said[ 0 ]
+
+
+def test_a_second_run_waits_and_starts_only_after_the_first_has_cleaned_up( db ):
+    server        = _LockServer()
+    first, first_said = _removing( db, connect=server.connect, sleep=lambda s: None )
+    first.__enter__()
+    _notify( db[ 1 ], "n-first", "u-test" )
+    waits = [ ]
+    def sleep( seconds ):
+        if not waits: first.__exit__( None, None, None )
+        waits.append( seconds )
+    second, second_said = _removing( db, connect=server.connect, sleep=sleep, wait_s=60 )
+    with second:
+        assert db[ 1 ]( "SELECT * FROM notifications" ) == [], "the first run removed its own row before this one began"
+        _notify( db[ 1 ], "n-second", "u-test" )
+    assert first_said  == [ "[row-growth] removed 1 notifications rows this test file made" ]
+    assert second_said[ 1: ] == [ "[row-growth] removed 1 notifications rows this test file made" ]
+    assert server.holders == { }
+
+
+def test_under_a_runner_that_holds_the_lock_a_test_file_does_not_ask_for_it( db, monkeypatch ):
+    monkeypatch.setenv( growth.RUN_ENV, "/tmp/outer" )
+    def connect(): raise AssertionError( "asked for a lock its runner already holds" )
+    block, _ = _removing( db, connect=connect, sleep=lambda s: None )
+    with block: _notify( db[ 1 ], "n-1", "u-test" )
+    assert db[ 1 ]( "SELECT * FROM notifications" ) == []
+
+
+def test_the_lock_is_released_when_the_block_raises():
+    server = _LockServer()
+    with pytest.raises( KeyError ):
+        with growth.run_lock( server.connect ): raise KeyError( "boom" )
+    assert server.holders == { }
+
+
+def test_a_holder_that_ended_between_the_two_reads_is_said_to_be_unknown():
+    server = _LockServer()
+    server.holders[ growth.LOCK_KEY ] = ( object(), "gone" )
+    said = [ ]
+    def out( line ):
+        said.append( line )
+        server.holders.clear()
+    with growth.run_lock( server.connect, out=out, sleep=lambda s: None ): pass
+    assert "'gone'" in said[ 0 ]
+    server.holders[ growth.LOCK_KEY ] = ( object(), "gone" )
+    class _Vanishing( dict ):
+        def get( self, key ): return None
+    server.holders = _Vanishing( server.holders )
+    with pytest.raises( growth.RunLockHeld, match="unknown" ):
+        with growth.run_lock( server.connect, out=lambda line: None, wait_s=0 ): pass
+
+
+def _hold( db, tmp_path, server, **kwargs ):
+    ready, said = tmp_path / "ready", [ ]
+    name        = kwargs.pop( "name", growth.EXPECTED_DATABASE )
+    rc = growth.main( [ "hold", str( ready ), "--owner-pid", "123" ], db[ 0 ], lambda s: name,
+                      out=said.append, connect=server.connect, **kwargs )
+    return rc, ready, "\n".join( said )
+
+
+def test_hold_keeps_the_lock_while_its_owner_runs( db, tmp_path ):
+    server, answers, seen = _LockServer(), [ True, True, False ], [ ]
+    def sleep( seconds ): seen.append( ( ( tmp_path / "ready" ).read_text(), list( server.holders ) ) )
+    rc, _, _ = _hold( db, tmp_path, server, alive=lambda pid: answers.pop( 0 ), sleep=sleep )
+    assert rc == 0 and seen == [ ( "held\n", [ growth.LOCK_KEY ] ) ] * 2 and server.holders == { }
+
+
+def test_hold_returns_four_and_writes_no_ready_file_when_another_run_holds_it( db, tmp_path, monkeypatch ):
+    monkeypatch.setenv( growth.LOCK_WAIT_ENV, "0" )
+    server = _LockServer()
+    server.holders[ growth.LOCK_KEY ] = ( object(), "rowgrowth other pid 9" )
+    rc, ready, said = _hold( db, tmp_path, server )
+    assert rc == 4 and not ready.exists() and "NOT RUN" in said and "rowgrowth other pid 9" in said
+
+
+def test_hold_on_another_database_takes_no_lock_and_lets_the_runner_go_on( db, tmp_path ):
+    server = _LockServer()
+    rc, ready, said = _hold( db, tmp_path, server, name="lupin_db_test" )
+    assert rc == 0 and ready.read_text() == "skipped\n" and "SKIPPED" in said and server.holders == { }
+
+
+def test_hold_needs_the_owner( db, tmp_path ):
+    with pytest.raises( SystemExit ):
+        growth.main( [ "hold", str( tmp_path / "r" ) ], db[ 0 ], lambda s: growth.EXPECTED_DATABASE )
+
+
+def test_a_wait_that_ends_in_the_lock_runs_the_block_with_no_second_message():
+    server = _LockServer()
+    server.holders[ growth.LOCK_KEY ] = ( object(), "rowgrowth other pid 9" )
+    said, waits = [ ], [ ]
+    def sleep( seconds ):
+        waits.append( seconds )
+        if len( waits ) == 3: server.holders.clear()
+    with growth.run_lock( server.connect, out=said.append, wait_s=60, sleep=sleep, clock=lambda: 0 ): pass
+    assert len( waits ) == 3 and len( said ) == 1
+
+
+def test_alive_is_true_for_a_running_process_and_false_once_it_ends_collected_or_not():
+    child = subprocess.Popen( [ "sleep", "30" ] )
+    assert growth._alive( child.pid )
+    child.kill()
+    os.waitid( os.P_PID, child.pid, os.WEXITED | os.WNOWAIT )   # ended, and left uncollected
+    assert not growth._alive( child.pid )
+    child.wait()
+    assert not growth._alive( child.pid )
+
+
+def test_the_default_lock_connection_is_one_autocommit_connection_of_the_engine( monkeypatch ):
+    from cosa.rest.db import database
+    engine = create_engine( "sqlite://" )
+    monkeypatch.setattr( database, "engine", engine )
+    monkeypatch.setattr( type( engine.connect() ), "execution_options", lambda self, **kw: self if kw == { "isolation_level": "AUTOCOMMIT" } else None )
+    with growth._lock_connection() as connection:
+        assert connection.execute( text( "SELECT 1" ) ).scalar() == 1
