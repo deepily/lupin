@@ -21,6 +21,7 @@ from __future__ import annotations
 import json
 
 from .conftest import BASE_URL
+from .test_doc_browser_open_in_new_tab_link import _open_listing_in_pane_legacy, _open_listing_in_pane_multiplexer
 
 SCOPES = { "scopes": [
     { "name": "lupin",      "root": "/var/lupin",   "allowed_prefixes": [ "src/", "io/" ] },
@@ -330,3 +331,58 @@ def test_the_bar_still_floats_on_a_listing_with_upload_shown( admin_page ):
     h = page.evaluate( "() => document.getElementById( 'doc-viewer-toolbar' ).getBoundingClientRect().height" )
     assert h == 0, f"the bar takes { h }px — it must float, not occupy a row"
     assert page.get_by_test_id( "doc-download-btn" ).is_hidden()
+
+
+# ── ↻ Refresh (row 71f83fa2) ─────────────────────────────────────────────────────────────────
+#
+# One page draws the listing for both clients, so each client gets one test through its own pane.
+
+
+def _press_refresh_and_see_the_new_file( scope, state ):
+    """`scope` is the page or the pane's frame holding the listing."""
+    scope.locator( ".doc-dir-name", has_text="a.md" ).wait_for( timeout=20_000 )
+    scope.locator( "#doc-viewer-target" ).evaluate( "() => { window.__notReloaded = true; }" )
+    state[ "names" ] = [ "a.md", "arrived-later.md" ]
+    scope.get_by_test_id( "doc-refresh-btn" ).click()
+    scope.locator( ".doc-dir-name", has_text="arrived-later.md" ).wait_for( timeout=5_000 )
+    assert scope.locator( "#doc-viewer-target" ).evaluate( "() => window.__notReloaded === true" ), \
+        "refresh must redraw the listing, not reload or navigate"
+
+
+def test_refresh_relists_the_folder_for_a_non_admin_without_a_reload( logged_in_page ):
+    page  = logged_in_page
+    state = { "names": [ "a.md" ] }
+    _open_listing( page, state )
+    url = page.url
+    _press_refresh_and_see_the_new_file( page, state )
+    assert page.url == url
+
+
+def test_a_file_view_offers_no_refresh_button( logged_in_page ):
+    page = logged_in_page
+    _stub_scopes( page )
+    _stub_file( page, MARKDOWN.encode(), "text/markdown; charset=utf-8" )
+    page.goto( f"{BASE_URL}/app/docs?path=lupin/src/rnd/notes.md" )
+    page.locator( "#doc-viewer-target h1" ).wait_for( timeout=5_000 )
+    assert page.get_by_test_id( "doc-refresh-btn" ).is_hidden()
+
+
+def _prove_refresh_in_pane( page, open_pane ):
+    state = { "names": [ "a.md" ] }
+    _stub_scopes( page )
+    _stub_listing( page, state )
+    open_pane( page )
+    pane_src = "() => document.querySelector( '#content-pane-body iframe' ).getAttribute( 'src' )"
+    frame = page.frame_locator( "#content-pane-body iframe" )
+    frame.locator( ".doc-dir-listing" ).wait_for( timeout=20_000 )
+    before = page.evaluate( pane_src )
+    _press_refresh_and_see_the_new_file( frame, state )
+    assert page.evaluate( pane_src ) == before, "the pane must stay on the same folder"
+
+
+def test_multiplexer_pane_refresh_relists_the_folder( logged_in_page ):
+    _prove_refresh_in_pane( logged_in_page, _open_listing_in_pane_multiplexer )
+
+
+def test_legacy_pane_refresh_relists_the_folder( logged_in_page ):
+    _prove_refresh_in_pane( logged_in_page, _open_listing_in_pane_legacy )
