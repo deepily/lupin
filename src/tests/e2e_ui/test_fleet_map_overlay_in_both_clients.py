@@ -230,8 +230,9 @@ def test_the_globe_shows_when_the_focus_bar_has_no_sender_icons( logged_in_page,
     page = logged_in_page          # a fresh user on a cleaned database has no senders
     page.goto( f"{BASE_URL}{client_url}" )
     page.wait_for_load_state( "networkidle" )
-    assert page.locator( "#cc-strip-icons .cc-strip-icon" ).count() == 0, "there are sender icons, so this proves nothing about an empty bar"
     page.locator( "#fleet-map-globe-btn" ).wait_for( state="visible", timeout=PAINT_MS )
+    page.wait_for_timeout( 2000 )          # a sender icon can arrive after the network goes quiet
+    assert page.locator( "#cc-strip-icons .cc-strip-icon" ).count() == 0, "there are sender icons, so this proves nothing about an empty bar"
     # The legacy bar shows its toggles with no senders; the multiplexer hides its whole bar.
     expected = client_url == CLIENTS[ "legacy" ]
     for button_id in ( "cc-strip-toggle", "cc-hide-inactive-toggle", "cc-keep-place-toggle" ):

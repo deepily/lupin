@@ -68,8 +68,8 @@ def fleet( throwaway_env, arbiter, tmp_path ):
                 LUPIN_HOOK_SESSIONS_DIR=bridge_dir, CUDA_VISIBLE_DEVICES="" )
     env.setdefault( "JWT_SECRET_KEY", secrets.token_urlsafe( 32 ) )
     server = _OwnServer( env, str( tmp_path / "refresh.log" ) )
-    server.start()
     try:
+        server.start()
         for name in ( "fresh", *OLD ):
             published = server.post( _body( ids[ name ], persona=name ) )
             assert published.status_code == 200, f"{published.status_code}: {published.text[ :300 ]}"
