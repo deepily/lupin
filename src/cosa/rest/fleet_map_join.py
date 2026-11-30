@@ -198,18 +198,19 @@ def _questions( db_session, repo, seat, owned, marks, now ):
     List every question the records hold for one seat, open ones first.
 
     Ensures:
-        - returns ( questions, has_open ), each question { text, expired, row, approvable, answer_link }
+        - returns ( questions, has_open ), each question { text, expired, row, approvable, answer_link, source }
+        - source is `hold`, `operator_block` or `notification`, naming the record it came from
         - approvable is True only while the named row is still `not_approved`
         - answer_link is that row's approve link when approvable, else None
     """
     open_questions = [ ]
     if ( seat.get( "hold_awaiting" ) or "" ).lower() == OPERATOR_AWAITING:
-        open_questions.append( { "text": "is holding for your answer", "expired": False, "row": None, "approvable": False, "answer_link": None } )
+        open_questions.append( { "text": "is holding for your answer", "expired": False, "row": None, "approvable": False, "answer_link": None, "source": "hold" } )
 
     for item in owned:
         waits_on_user = any( ref.get( "kind" ) == "user" for ref in item.blocked_by or [ ] )
         if item.status == "blocked" and ( waits_on_user or item.gate_class == "operator" ):
-            open_questions.append( { "text": item.title + marks[ item.id ], "expired": False, "row": str( item.id ), "approvable": False, "answer_link": None } )
+            open_questions.append( { "text": item.title + marks[ item.id ], "expired": False, "row": str( item.id ), "approvable": False, "answer_link": None, "source": "operator_block" } )
 
     open_asks, expired = _notification_questions( db_session, seat[ "session_id" ], now )
 
@@ -218,7 +219,8 @@ def _questions( db_session, repo, seat, owned, marks, now ):
         status = repo.statuses_for_ids( [ str( row ) ] )[ str( row ) ] if row else None
         approvable = not is_expired and status == "not_approved"
         return { "text": ask.message, "expired": is_expired, "row": str( row ) if row else None,
-                 "approvable": approvable, "answer_link": f"{APPROVE_LINK_PATH}{row}" if approvable else None }
+                 "approvable": approvable, "answer_link": f"{APPROVE_LINK_PATH}{row}" if approvable else None,
+                 "source": "notification" }
 
     open_questions += [ card( ask, False ) for ask in open_asks ]
     return open_questions + [ card( ask, True ) for ask in expired ], bool( open_questions )
