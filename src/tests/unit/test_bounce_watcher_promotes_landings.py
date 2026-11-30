@@ -1,0 +1,137 @@
+"""
+The host watcher starts the test promotion after each landing on the working branch.
+
+The real watcher script runs against a scratch checkout with a real git repository. The job entry script is a stub
+that records its arguments, and a stub crontab says whether this host runs the daily promotion. Nothing is deployed.
+"""
+import fcntl
+import os
+import shutil
+import subprocess
+import tempfile
+import time
+import unittest
+
+REPO_ROOT   = os.path.abspath( os.path.join( os.path.dirname( __file__ ), "..", "..", ".." ) )
+WATCHER     = os.path.join( REPO_ROOT, "src", "scripts", "bounce-watcher.sh" )
+CONFIG_NAME = "lupin-app" + ".ini"
+SWITCH_KEY  = "cron job side-services " + "enabled"
+CRON_LINE   = "0 18 * * * /x/src/scripts/cron-job.sh test-promotion cron >> /x/log 2>&1 # test-promotion"
+GIT_ENV     = { "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com" }
+
+
+def _wait_for( predicate, timeout=15.0, interval=0.1 ):
+    """Poll predicate() until true or timeout; return its final truthiness."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if predicate(): return True
+        time.sleep( interval )
+    return predicate()
+
+
+class WatcherCase( unittest.TestCase ):
+    """A scratch checkout on branch wip-x with the watcher running over it."""
+
+    cron_line = CRON_LINE
+
+    def setUp( self ):
+        self.root = tempfile.mkdtemp( prefix="watcher-promote-" )
+        self.addCleanup( shutil.rmtree, self.root, True )
+        scripts, bin_dir = os.path.join( self.root, "src", "scripts" ), os.path.join( self.root, "bin" )
+        for folder in ( scripts, bin_dir, os.path.join( self.root, "src", "conf" ) ): os.makedirs( folder )
+        for package in ( "lupin_mcp", "lupin_cli", "cosa" ): os.symlink( os.path.join( REPO_ROOT, "src", package ), os.path.join( self.root, "src", package ) )
+        self._write( os.path.join( self.root, "src", "conf", CONFIG_NAME ), f"[Lupin: Development]\n{SWITCH_KEY} = true\n" )
+        self.ran = os.path.join( self.root, "jobs-ran" )
+        self._write( os.path.join( scripts, "cron-job.sh" ), f'#!/usr/bin/env bash\necho "$@" >> {self.ran}\n', mode=0o755 )
+        self._write( os.path.join( bin_dir, "crontab" ), f'#!/usr/bin/env bash\necho "{self.cron_line}"\n', mode=0o755 )
+        self._git( "init", "-q", "-b", "wip-x" )
+        self._commit( "one" )
+        self.log_file = os.path.join( self.root, "watcher.log" )
+        env = dict( os.environ, LUPIN_ROOT=self.root, BOUNCE_WATCHER_POLL_SECS="1", BOUNCE_WATCHER_SWITCH_SECS="1",
+                    BOUNCE_WATCHER_PROMOTE_SECS="1", BOUNCE_WATCHER_DETACH="none", PATH=bin_dir + os.pathsep + os.environ[ "PATH" ] )
+        env.pop( "BOUNCE_WATCHER_RUNNER", None )
+        self.env = env
+        self.log = open( self.log_file, "w" )
+        self.addCleanup( self.log.close )
+
+    def _start( self ):
+        proc = subprocess.Popen( [ "bash", WATCHER ], env=self.env, stdout=self.log, stderr=subprocess.STDOUT )
+        self.addCleanup( proc.wait, 5 )
+        self.addCleanup( proc.terminate )
+        return proc
+
+    def _write( self, path, text, mode=0o644 ):
+        with open( path, "w" ) as f: f.write( text )
+        os.chmod( path, mode )
+
+    def _git( self, *args ):
+        subprocess.run( [ "git", *args ], cwd=self.root, check=True, capture_output=True, env={ **os.environ, **GIT_ENV } )
+
+    def _commit( self, message ):
+        self._git( "commit", "-q", "--allow-empty", "-m", message )
+
+    def _runs( self ):
+        if not os.path.exists( self.ran ): return []
+        with open( self.ran ) as f: return f.read().splitlines()
+
+    def _log( self ):
+        with open( self.log_file ) as f: return f.read()
+
+
+class TestTheWatcherPromotesLandings( WatcherCase ):
+
+    def test_a_landing_starts_one_promotion_and_an_unmoved_branch_starts_no_more( self ):
+        self._start()
+        self.assertTrue( _wait_for( lambda: self._runs() == [ "test-promotion hand" ] ), self._log() )
+        time.sleep( 3 )
+        self.assertEqual( len( self._runs() ), 1, "an unmoved branch was promoted again" )
+        self._commit( "two" )
+        self.assertTrue( _wait_for( lambda: len( self._runs() ) == 2 ), self._log() )
+
+    def test_landings_during_a_running_promotion_wait_and_then_start_exactly_one( self ):
+        folder = os.path.join( self.root, "io", "jobs", "test-promotion" )
+        os.makedirs( folder )
+        with open( os.path.join( folder, "run.lock" ), "w" ) as held:
+            fcntl.flock( held, fcntl.LOCK_EX )
+            self._start()
+            for message in ( "two", "three", "four" ): self._commit( message )
+            time.sleep( 4 )
+            self.assertEqual( self._runs(), [], "a second promotion was started beside a running one" )
+        self.assertTrue( _wait_for( lambda: len( self._runs() ) == 1 ), self._log() )
+        time.sleep( 3 )
+        self.assertEqual( len( self._runs() ), 1, "three landings were not collapsed into one run" )
+
+    def test_a_restart_of_the_watcher_does_not_promote_the_same_commit_again( self ):
+        first = self._start()
+        self.assertTrue( _wait_for( lambda: len( self._runs() ) == 1 ), self._log() )
+        first.terminate()
+        first.wait( timeout=5 )
+        self._start()
+        time.sleep( 4 )
+        self.assertEqual( len( self._runs() ), 1 )
+
+
+class TestATipThatCannotBeRead( WatcherCase ):
+
+    def test_it_starts_nothing_and_says_so_once( self ):
+        shutil.rmtree( os.path.join( self.root, ".git" ) )
+        self._start()
+        self.assertTrue( _wait_for( lambda: "could not read the working branch tip" in self._log() ), self._log() )
+        time.sleep( 3 )
+        self.assertEqual( self._log().count( "could not read the working branch tip" ), 1 )
+        self.assertEqual( self._runs(), [] )
+
+
+class TestAHostWithoutTheDailyPromotionStartsNone( WatcherCase ):
+
+    cron_line = "0 9 * * * /x/src/scripts/cron-job.sh vector-refresh cron # vector-refresh"
+
+    def test_with_no_promotion_line_in_the_crontab_a_landing_starts_nothing( self ):
+        self._start()
+        self._commit( "two" )
+        time.sleep( 4 )
+        self.assertEqual( self._runs(), [], self._log() )
+
+
+if __name__ == "__main__":
+    unittest.main()

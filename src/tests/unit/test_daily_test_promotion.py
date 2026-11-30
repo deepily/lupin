@@ -2,8 +2,8 @@
 The daily test promotion, with the VM and the store faked.
 
 Every wrapper call goes through one recording runner, so a test reads the exact calls a run made and in what
-order. The git repository is a real one in a temporary folder, because the temporary branch the deploy takes
-is the thing to prove deleted.
+order. The git repository is a real one in a temporary folder. The ref the deploy takes is the thing to prove.
+It is one fixed ref outside refs/heads, so no branch is ever made.
 """
 import datetime
 import fcntl
@@ -224,29 +224,40 @@ def test_a_row_names_its_kind_and_sha_in_its_key_and_is_filed_by_the_job():
     assert dtp.row_payload( "stale", "c" * 40, "x", "m", "2026-11-10" )[ "correlation_key" ].endswith( "stale-2026-11-10" )
 
 
-# ── git: the pick and the temporary branch ───────────────────────────────
+# ── git: the pick and the deploy ref ─────────────────────────────────────
 
 def test_the_pick_is_the_tip_of_the_newest_working_branch( repo ):
     assert dtp.pick_sha( str( repo ), "auto" ) == ( "wip-x", repo.new )
     assert dtp.pick_sha( str( repo ), "wip-x" ) == ( "wip-x", repo.new )
 
 
-def test_the_temporary_branch_exists_during_the_action_and_is_gone_after_it_returns_or_raises( repo ):
+def test_the_action_gets_one_fixed_ref_outside_refs_heads_holding_the_sha( repo ):
     seen = []
 
     def action( name ):
-        seen.append( ( name, _git( repo, "rev-parse", f"refs/heads/{name}" ) ) )
+        seen.append( ( name, _git( repo, "rev-parse", name ) ) )
         return "done"
 
     assert dtp.with_ref( str( repo ), repo.new, action ) == "done"
-    assert seen == [ ( f"promote/test-{repo.new[ :12 ]}", repo.new ) ]
-    assert _git( repo, "for-each-ref", "refs/heads/promote" ) == ""
+    assert dtp.with_ref( str( repo ), repo.old, action ) == "done"
+    assert seen == [ ( "refs/promote/test", repo.new ), ( "refs/promote/test", repo.old ) ]
+    assert _git( repo, "for-each-ref", "--format=%(refname)", "refs/heads" ) == "refs/heads/wip-x", "a branch was made"
 
-    def boom( name ): raise KeyError( name )
 
-    with pytest.raises( KeyError ):
-        dtp.with_ref( str( repo ), repo.old, boom )
-    assert _git( repo, "for-each-ref", "refs/heads/promote" ) == ""
+def test_a_hook_that_refuses_every_new_branch_refuses_nothing_the_deploy_does( repo ):
+    hook = repo / ".git" / "hooks" / "reference-transaction"
+    hook.write_text( '#!/bin/sh\n[ "$1" = prepared ] || exit 0\nwhile read -r old new ref; do case "$ref" in refs/heads/*) exit 1 ;; esac; done\n' )
+    hook.chmod( 0o755 )
+    with pytest.raises( subprocess.CalledProcessError ):
+        _git( repo, "branch", "control" )
+    assert dtp.with_ref( str( repo ), repo.new, lambda name: "ran" ) == "ran"
+
+
+def test_the_tip_flag_prints_the_full_sha_of_the_working_branch_and_contacts_nothing( repo, capsys ):
+    runner = Runner()
+    assert dtp.main( [ "--tip" ], environ={ "LUPIN_ROOT": str( repo ) }, runner=runner ) == 0
+    assert capsys.readouterr().out == f"{repo.new}\n"
+    assert runner.calls == [] and not ( repo / "io" ).exists()
 
 
 def test_this_checkout_holds_a_commit_it_has_and_not_one_it_lacks( repo ):
@@ -260,7 +271,7 @@ def test_a_clean_deploy_and_smoke_promotes( repo ):
     runner = Runner()
     assert dtp.promote( str( repo ), vm_of( runner ), repo.new, repo.old )[ 0 ] == dtp.PROMOTED
     assert runner.calls == [ "deploy", "preflight post", "test-server idle" ]
-    assert _git( repo, "for-each-ref", "refs/heads/promote" ) == ""
+    assert _git( repo, "for-each-ref", "--format=%(refname)", "refs/heads" ) == "refs/heads/wip-x"
 
 
 def test_a_failed_deploy_rolls_back_to_the_sha_the_vm_ran_before( repo ):
@@ -268,7 +279,8 @@ def test_a_failed_deploy_rolls_back_to_the_sha_the_vm_ran_before( repo ):
     result, stage, detail = dtp.promote( str( repo ), vm_of( runner ), repo.new, repo.old )
     assert ( result, stage ) == ( dtp.ROLLED_BACK, "deploy" ) and repo.old[ :12 ] in detail
     assert runner.calls == [ "deploy", "deploy", "preflight post", "test-server idle" ]
-    assert runner.refs == [ f"promote/test-{repo.new[ :12 ]}", f"promote/test-{repo.old[ :12 ]}" ], "the second deploy is the rollback, to the sha the VM ran before"
+    assert runner.refs == [ "refs/promote/test", "refs/promote/test" ]
+    assert _git( repo, "rev-parse", "refs/promote/test" ) == repo.old, "the second deploy is the rollback, to the sha the VM ran before"
 
 
 def test_a_failed_smoke_rolls_back_and_a_failed_rollback_says_so( repo ):
@@ -277,7 +289,7 @@ def test_a_failed_smoke_rolls_back_and_a_failed_rollback_says_so( repo ):
     runner = Runner( **{ "preflight post": ( 1, "" ) } )
     result, stage, detail = dtp.promote( str( repo ), vm_of( runner ), repo.new, repo.old )
     assert ( result, stage ) == ( dtp.ROLLBACK_FAIL, "post preflight" ) and "also failed at post preflight" in detail
-    assert _git( repo, "for-each-ref", "refs/heads/promote" ) == ""
+    assert _git( repo, "for-each-ref", "--format=%(refname)", "refs/heads" ) == "refs/heads/wip-x"
 
 
 def test_no_rollback_is_possible_without_a_known_previous_sha_or_one_this_checkout_holds( repo ):

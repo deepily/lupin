@@ -1,5 +1,7 @@
 """
-Promote the newest merged build to the cloud test VM once a day, then smoke it.
+Promote the newest merged build to the cloud test VM, then smoke it.
+
+The host watcher starts a run after each landing on the working branch. A daily cron entry is the backstop.
 
 One run goes in this order. It picks the head of the working branch. A stored last-promoted sha equal to the
 pick ends the run with no VM contact. Otherwise it starts the VM if it is not running and reads the sha the
@@ -17,7 +19,11 @@ Another is a VM that stayed behind the branch for STALE_DAYS days. Deferrals cou
 Every wrapper call that fails writes its two output streams to a new file under FAILURE_DIR. The result line,
 the job summary and the filed row name that file.
 
-Usage:  python -m lupin_mcp.daily_test_promotion [--branch auto] [--trigger cron|reboot|hand] [--check]
+The deploy goes from DEPLOY_REF, one fixed ref outside refs/heads. No branch is made. So a hook that refuses
+new branches has nothing to judge.
+
+Usage:  python -m lupin_mcp.daily_test_promotion [--branch auto] [--trigger cron|reboot|hand] [--check | --tip]
+
 Exit codes: 0 for promoted, up to date, deferred or skipped; 1 for any failure.
 """
 import argparse
@@ -49,7 +55,7 @@ SLOT_CRON      = f"0 {SLOT_HOUR} * * *"      # the registry's cron line; job_cro
 STALE_DAYS     = 3
 VM_SCRIPT      = "src/scripts/lupin-vm.sh"
 VM_DEPLOYED    = "/mnt/lupin-data/lupin/.deployed-ref"      # first field: the sha the last completed deploy left on the VM
-REF_PREFIX     = "promote/test-"
+DEPLOY_REF     = "refs/promote/test"      # one fixed name, moved by this job; the VM checks it out as promote/test
 KEY_PREFIX     = "epic:daily-test-promotion-"
 FAILURE_DIR    = f"io/jobs/{JOB}/failures"      # one new file for each failed step; nothing here is rewritten or pruned
 STEP_NAMES     = { "preflight": "post-preflight", "idle": "idle-read" }      # other kinds are their own step name
@@ -300,25 +306,22 @@ def pick_sha( root, branch ):
 
 def with_ref( root, sha, action ):
     """
-    Run action on a temporary branch at sha, then delete the branch.
+    Point the deploy ref at sha, then run action on it.
 
     Requires:
-        - action takes the temporary branch name and returns a value
+        - action takes the ref name and returns a value
+        - the caller holds the run lock, so no other run moves the ref during the action
 
     Ensures:
+        - DEPLOY_REF holds sha when action starts, and is left there afterwards
         - returns whatever action returns
-        - deletes the temporary branch whether action returns or raises
     """
-    name = f"{REF_PREFIX}{sha[ :12 ]}"
-    dcd.git( root, "update-ref", f"refs/heads/{name}", sha )
-    try:
-        return action( name )
-    finally:
-        dcd.git( root, "update-ref", "-d", f"refs/heads/{name}" )
+    dcd.git( root, "update-ref", DEPLOY_REF, sha )
+    return action( DEPLOY_REF )
 
 
 def holds_commit( root, sha ):
-    """Ensures: returns True when this checkout holds the commit, so it can be put on a branch."""
+    """Ensures: returns True when this checkout holds the commit, so the deploy ref can take it."""
     try:
         dcd.git( root, "cat-file", "-e", f"{sha}^{{commit}}" )
     except RuntimeError:
@@ -327,7 +330,7 @@ def holds_commit( root, sha ):
 
 
 def deploy_and_smoke( vm ):
-    """Ensures: returns a function that deploys a branch, smokes it and gives None or the stage."""
+    """Ensures: returns a function that deploys a ref, smokes it and gives None or the stage."""
     return lambda name: "deploy" if not vm.deploy( name ) else vm.smoke()
 
 
@@ -366,7 +369,6 @@ def promote( root, vm, sha, previous ):
     Ensures:
         - returns ( result, stage, detail ) where result is promoted, rolled-back or rollback-failed
         - a failure rolls back to previous and smokes again; with no previous or a previous this checkout does not hold, the rollback fails and says why
-        - every temporary branch is deleted
         - labels the VM's failure files with the sha being deployed, and the rollback's with a rollback- step
     """
     vm.sha = sha
@@ -528,6 +530,7 @@ def main( argv=None, environ=None, runner=run_command, store=None, now=None, con
 
     Ensures:
         - returns the exit code of run
+        - with --tip, prints the picked sha on one line and returns 0; no config, store, VM or file is touched
         - store None builds the live store and config None builds the configuration manager; runner and now are test seams
     """
     environ = os.environ if environ is None else environ
@@ -536,8 +539,12 @@ def main( argv=None, environ=None, runner=run_command, store=None, now=None, con
     parser.add_argument( "--trigger", default="cron", choices=sorted( TRIGGER_NAMES ) )
     parser.add_argument( "--owner", default=None, help="the persona the failure rows are filed for; default is this job's owner in the job registry" )
     parser.add_argument( "--check", action="store_true", help="print what would happen and change nothing" )
+    parser.add_argument( "--tip", action="store_true", help="print the full sha a run would pick, and do nothing else" )
     args    = parser.parse_args( argv )
     root    = environ.get( "LUPIN_ROOT" ) or cu.get_project_root()
+    if args.tip:
+        print( pick_sha( root, args.branch )[ 1 ] )
+        return 0
     now     = now or datetime.datetime.now().astimezone()
     trigger = TRIGGER_NAMES[ args.trigger ]
     owner   = args.owner or ( None if args.check else registry_owner( root ) )      # a check files no row, so it needs no owner

@@ -23,6 +23,14 @@
 #   bounce.inprogress   epoch seconds, present only while a bounce is running
 #   run-now.<job>.request  written by POST /api/jobs/<job>/run; claimed + deleted here
 #
+# PROMOTE EACH LANDING (row 459a500d)
+#   On a host whose crontab holds the daily test promotion, this watcher also asks every PROMOTE_POLL_SECS what the
+#   working branch's tip is. A tip it has not started a run for starts `cron-job.sh test-promotion hand`. It asks
+#   the branch rather than a git hook, so a merge, a fast forward and a cherry-pick are all seen. While a run holds
+#   the job's lock it starts nothing, and the next poll takes whatever the tip is then. So runs never overlap and
+#   landings made during one collapse into one run. A run that fails is not retried until the tip moves again; the
+#   18:00 cron entry is the backstop.
+#
 # RUN NOW (row fd3f32ce)
 #   A server in a container cannot run a host job: it has no host interpreter, no gcloud and no
 #   host checkout. So it drops run-now.<job>.request here, and this watcher runs
@@ -54,6 +62,12 @@ JOB_RUNNER="${BOUNCE_WATCHER_RUNNER:-${LUPIN_ROOT}/src/scripts/cron-job.sh}"
 JOB_DETACH="${BOUNCE_WATCHER_DETACH:-systemd}"
 RUN_NOW_LOG="${LUPIN_ROOT}/io/jobs/run-now.log"
 RUN_NOW_MAX_AGE_SECS=300        # longer than a bounce, which holds the loop for up to 90 s
+PROMOTE_JOB="test-promotion"
+PROMOTE_POLL_SECS="${BOUNCE_WATCHER_PROMOTE_SECS:-60}"      # longer than a started run takes to hold its lock
+PROMOTE_DIR="${LUPIN_ROOT}/io/jobs/${PROMOTE_JOB}"
+PROMOTE_SEEN="${PROMOTE_DIR}/watched-tip"      # the last tip a run was started for; outlives a restart of this watcher
+promote_checked_at=0
+promote_tip_unread=0
 
 # THE SWITCH (row c38a49bd). `cron job side-services enabled` in the main configuration file is read
 # fresh, at most once every SWITCH_RECHECK_SECS, through lupin_mcp.cron_switch_read.read_switch, the
@@ -103,6 +117,43 @@ refresh_switch() {
     esac
 }
 
+# Start one job's hand run, detached, so restarting this watcher does not kill it.
+start_job() {
+    local job="$1"
+    mkdir -p "$( dirname "${RUN_NOW_LOG}" )"
+    log "run now: starting ${job} (output in ${RUN_NOW_LOG})"
+    if [ "${JOB_DETACH}" = "systemd" ] && command -v systemd-run >/dev/null 2>&1; then
+        systemd-run --user --collect --quiet --unit="lupin-run-now-${job}-$( date +%s )" \
+            --property="StandardOutput=append:${RUN_NOW_LOG}" --property="StandardError=append:${RUN_NOW_LOG}" \
+            "${JOB_RUNNER}" "${job}" hand || log "run now FAILED to start ${job} through systemd-run"
+    else
+        setsid "${JOB_RUNNER}" "${job}" hand >>"${RUN_NOW_LOG}" 2>&1 </dev/null &
+    fi
+}
+
+# Start a promotion when the working branch has a tip no run was started for. See PROMOTE EACH LANDING above.
+promote_landings() {
+    local now tip
+    now="$( date +%s )"
+    if [ $(( now - promote_checked_at )) -lt "${PROMOTE_POLL_SECS}" ]; then return; fi
+    promote_checked_at="${now}"
+    # Only the host that runs the daily promotion: a copy of this watcher anywhere else must not deploy.
+    crontab -l 2>/dev/null | grep -v '^[[:space:]]*#' | grep -q "# ${PROMOTE_JOB}\$" || return 0
+    tip="$( PYTHONPATH="${LUPIN_ROOT}/src" LUPIN_ROOT="${LUPIN_ROOT}" "${SWITCH_PYTHON}" -m lupin_mcp.daily_test_promotion --tip 2>/dev/null | tail -n 1 )"
+    if [[ ! "${tip}" =~ ^[0-9a-f]{40}$ ]]; then
+        if [ "${promote_tip_unread}" -eq 0 ]; then log "ERROR: could not read the working branch tip, so no landing is promoted; run python -m lupin_mcp.daily_test_promotion --tip"; fi
+        promote_tip_unread=1
+        return 0
+    fi
+    promote_tip_unread=0
+    if [ "${tip}" = "$( cat "${PROMOTE_SEEN}" 2>/dev/null )" ]; then return 0; fi
+    mkdir -p "${PROMOTE_DIR}"
+    flock -n "${PROMOTE_DIR}/run.lock" true || return 0      # a run is going: ask again at the next poll
+    log "the working branch is at ${tip:0:12}: promoting it"
+    printf '%s\n' "${tip}" > "${PROMOTE_SEEN}"
+    start_job "${PROMOTE_JOB}"
+}
+
 # Start every requested job and delete its request. The file name is the only input: it must be a
 # plain job name, and cron-job.sh refuses a name the job registry does not hold.
 run_requests() {
@@ -115,15 +166,7 @@ run_requests() {
         rm -f "${request}"
         if [ "${age}" -gt "${RUN_NOW_MAX_AGE_SECS}" ]; then log "discarded a stale run-now request (${age}s old): ${job}"; continue; fi
         if [[ ! "${job}" =~ ^[a-z0-9][a-z0-9-]*$ ]]; then log "refused a run-now request with a bad job name"; continue; fi
-        mkdir -p "$( dirname "${RUN_NOW_LOG}" )"
-        log "run now: starting ${job} (output in ${RUN_NOW_LOG})"
-        if [ "${JOB_DETACH}" = "systemd" ] && command -v systemd-run >/dev/null 2>&1; then
-            systemd-run --user --collect --quiet --unit="lupin-run-now-${job}-$( date +%s )" \
-                --property="StandardOutput=append:${RUN_NOW_LOG}" --property="StandardError=append:${RUN_NOW_LOG}" \
-                "${JOB_RUNNER}" "${job}" hand || log "run now FAILED to start ${job} through systemd-run"
-        else
-            setsid "${JOB_RUNNER}" "${job}" hand >>"${RUN_NOW_LOG}" 2>&1 </dev/null &
-        fi
+        start_job "${job}"
     done
 }
 
@@ -143,6 +186,7 @@ while true; do
     date +%s > "${HEARTBEAT}"
 
     run_requests
+    promote_landings
 
     if [ -f "${TRIGGER}" ]; then
         # Claim the trigger by deleting it BEFORE running, so a duplicate press

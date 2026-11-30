@@ -3,12 +3,12 @@ capability: daily-test-promotion
 pin_algorithm: py3.13.xaad549/ts5.9.3
 pins:
   - lupin_mcp.daily_test_promotion.run_command@9e705ec3f1
-  - lupin_mcp.daily_test_promotion.Vm@a78d805c2e
+  - lupin_mcp.daily_test_promotion.Vm@1f81cef93d
   - lupin_mcp.daily_test_promotion.app_zone@e031c76b17
   - lupin_mcp.daily_test_promotion.due@3f37e475b2
   - lupin_mcp.daily_test_promotion.row_payload@3e2f5b0afd
   - lupin_mcp.daily_test_promotion.pick_sha@133bd46536
-  - lupin_mcp.daily_test_promotion.with_ref@2b0a221483
+  - lupin_mcp.daily_test_promotion.with_ref@69ca916877
   - lupin_mcp.daily_test_promotion.holds_commit@8459d49b48
   - lupin_mcp.daily_test_promotion.deploy_and_smoke@b7375d926e
   - lupin_mcp.daily_test_promotion.behind_state@7a0a16ad66
@@ -18,20 +18,20 @@ pins:
   - lupin_mcp.daily_test_promotion.decide@fabf6d4cd7
   - lupin_mcp.daily_test_promotion.conclude@1ff4feaba1
   - lupin_mcp.daily_test_promotion.run@07b2c4a68e
-  - lupin_mcp.daily_test_promotion.main@f23110400d
+  - lupin_mcp.daily_test_promotion.main@cfa942fe2a
   - lupin_mcp.daily_test_promotion.registry_owner@47fddd468a
 ---
 # Daily test promotion
 
-`lupin_mcp.daily_test_promotion` moves the newest merged build to the cloud test VM once a day and smokes it. It is the registry job `test-promotion`, run through `cron-job.sh` and `job_run`, and its switch `cron job test-promotion enabled` ships false.
+`lupin_mcp.daily_test_promotion` moves the newest merged build to the cloud test VM and smokes it. It runs after each landing on the working branch, with a daily run as the backstop. It is the registry job `test-promotion`, run through `cron-job.sh` and `job_run`, and its switch `cron job test-promotion enabled` ships false.
 
 ## One run
-- `run` takes a lock, then asks `due`. A cron or hand entry is always due. A boot entry runs only when no attempt follows the latest 18:00 slot. A boot that finds the slot served writes a skipped attempt, mode `caught-up`, to the job summary. It leaves `state.json` alone, so the silence rule sees the boot ran. `job_cron.cron_last` finds it in the zone `app_zone` reads from the `app timezone` key.
+- A run starts from the host watcher, from the 18:00 cron entry or from Run now. The watcher `bounce-watcher.sh` asks every 60 s for the branch tip (`--tip`), so merges, fast forwards and cherry-picks all count. A new tip starts `cron-job.sh test-promotion hand`. While `run.lock` is held it starts nothing, so landings made during a run collapse into one. The last tip started is in `watched-tip`; a failed or deferred run waits for the tip to move. It polls only where the crontab holds `# test-promotion` and the side-services switch is on. A changed watcher needs `systemctl --user restart lupin-bounce-watcher`. Inside a run, `run` takes a lock, then asks `due`. A cron or hand entry is always due. A boot entry runs only when no attempt follows the latest 18:00 slot. A boot that finds the slot served writes a skipped attempt, mode `caught-up`, to the job summary. It leaves `state.json` alone, so the silence rule sees the boot ran. `job_cron.cron_last` finds it in the zone `app_zone` reads from the `app timezone` key.
 - `pick_sha` takes the tip of the working branch. A stored `last_promoted_sha` equal to it ends the run with no VM call.
 - Otherwise `decide` starts the VM if it is not running and reads the sha it runs. That is the first field of the first output line that starts with a 40-digit sha. The wrapper's own `[lupin-vm] + ...` echo line is skipped. An equal sha ends the run. A busy or unknown test server defers it. The VM goes back to its earlier power state.
 
 ## Deploy and rollback
-- `promote` puts a temporary branch `promote/test-<sha>` at the pick, runs `lupin-vm.sh deploy` on it, then smokes. `with_ref` deletes the branch whether the action returns or raises.
+- `promote` points one fixed ref, `refs/promote/test`, at the pick, runs `lupin-vm.sh deploy` on it, then smokes. `with_ref` leaves the ref there. It is outside `refs/heads`, so no branch is made and the branch guard has nothing to judge. On the VM the checkout is the branch `promote/test`. `deploy` hands `push-dist` the commit read from the code bundle. `push-dist` builds in a detached tree at it under `.claude/worktrees/`, stamps that commit and removes the tree, so a landing mid-run changes nothing. With no commit it ships this checkout's `static/dist`. A failed `npm run build` is tried once more, and both attempts reach the failure file. With no `npm` on `PATH`, as under cron, it uses the highest version under `~/.nvm`.
 - The smoke is the VM's own post preflight plus a venue-idle read. The tester login is checked on the VM from its own secret files, so this job holds no credential.
 - A failed deploy or smoke redeploys the sha the VM ran before the deploy, then smokes again. A previous sha this checkout lacks makes the rollback fail, and the row says so. `Vm.record` writes each failed wrapper call to a new file in `io/jobs/test-promotion/failures/`. Time, step and sha name it. It holds the exit code, command and both output streams. A rollback's steps carry a `rollback-` prefix. An unknown test server is a failed read and a busy one is not. Nothing rewrites or prunes the folder. A file that cannot be written is named in the result, and the rollback goes on. First, `redact_output` replaces this host's credential values and Jev key, values under credential names, and URL passwords. A bare unnamed secret from the VM stays. A `git` step that raises writes no file. A deploy that exits 0 after warning `push-dist FAILED` is saved the same way.
 

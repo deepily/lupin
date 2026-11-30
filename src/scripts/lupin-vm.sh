@@ -422,21 +422,28 @@ do_push_bundle() {
     repo_root="$( git -C "$( dirname "${BASH_SOURCE[0]}" )" rev-parse --show-toplevel 2>/dev/null )" \
         || die "must run from inside the lupin git checkout (bundle is built here, on the dev box)"
     [ -n "$branch" ] || branch="$( git -C "$repo_root" rev-parse --abbrev-ref HEAD )"
+    # A full ref such as refs/promote/test is fetched by that name; the VM's local branch drops the refs/ prefix.
+    local vm_branch="${branch#refs/heads/}"
+    vm_branch="${vm_branch#refs/}"
     local vm_bundle="/mnt/lupin-data/lupin-wip.bundle"
     local safe="-c safe.directory=$VM_ROOT"        # root's gitconfig lacks the 1001-owned-repo exception
     log "bundling branch '$branch' from $repo_root"
     local move_desc=""
     case "$mode" in
-        checkout) move_desc="; sudo git checkout -B $branch FETCH_HEAD; purge __pycache__ + *.pyc; chown 1001 tree; stamp $VM_ROOT/.deployed-ref = '<vm HEAD sha> <utc ts> push-bundle-checkout'" ;;
-        reset)    move_desc="; refuse if the VM tree has uncommitted tracked edits (unless --discard-vm-changes: save patch under $VM_DISCARD_DIR); sudo git reset --hard FETCH_HEAD; sudo git checkout -B $branch FETCH_HEAD; purge __pycache__ + *.pyc; chown 1001 tree; stamp $VM_ROOT/.deployed-ref = '<vm HEAD sha> <utc ts> push-bundle-reset'" ;;
+        checkout) move_desc="; sudo git checkout -B $vm_branch FETCH_HEAD; purge __pycache__ + *.pyc; chown 1001 tree; stamp $VM_ROOT/.deployed-ref = '<vm HEAD sha> <utc ts> push-bundle-checkout'" ;;
+        reset)    move_desc="; refuse if the VM tree has uncommitted tracked edits (unless --discard-vm-changes: save patch under $VM_DISCARD_DIR); sudo git reset --hard FETCH_HEAD; sudo git checkout -B $vm_branch FETCH_HEAD; purge __pycache__ + *.pyc; chown 1001 tree; stamp $VM_ROOT/.deployed-ref = '<vm HEAD sha> <utc ts> push-bundle-reset'" ;;
     esac
     if [ "$DRY_RUN" -eq 1 ]; then
+        BUNDLED_SHA="$( git -C "$repo_root" rev-parse --verify --quiet "$branch^{commit}" || true )"
         log "(dry-run) git bundle create <tmp> $branch; scp -> VM:/tmp; cp -> $vm_bundle; sudo git fetch origin $branch; chown 1001 .git$move_desc"
         return 0
     fi
     local bundle_tmp
     bundle_tmp="$( mktemp -t lupin-bundle-XXXXXX.bundle )"
     git -C "$repo_root" bundle create "$bundle_tmp" "$branch" || die "git bundle failed"
+    # Read the sha from the bundle itself: the ref may move again before the next step, the bundle cannot.
+    BUNDLED_SHA="$( git -C "$repo_root" bundle list-heads "$bundle_tmp" | awk 'NR == 1 { print $1 }' )"
+    [ -n "$BUNDLED_SHA" ] || die "could not read the bundled commit from $bundle_tmp"
     log "scp bundle -> $VM_NAME:/tmp/lupin-wip.bundle"
     gcloud compute scp "$bundle_tmp" "$VM_NAME:/tmp/lupin-wip.bundle" \
         --zone="$VM_ZONE" --project="$LUPIN_GCP_PROJECT_ID" --tunnel-through-iap
@@ -492,18 +499,49 @@ do_push_bundle() {
     local rcmd="cp /tmp/lupin-wip.bundle $vm_bundle && rm -f /tmp/lupin-wip.bundle && cd $VM_ROOT && sudo git $safe fetch origin $branch && sudo chown -R 1001:1001 .git && echo FETCHED && git $safe log --oneline -1 FETCH_HEAD"
     case "$mode" in
         checkout)
-            rcmd="$rcmd && sudo git $safe checkout -B $branch FETCH_HEAD && $purge_pyc && sudo chown -R 1001:1001 . && $stamp_ref && echo CHECKED_OUT && git $safe rev-parse --abbrev-ref HEAD" ;;
+            rcmd="$rcmd && sudo git $safe checkout -B $vm_branch FETCH_HEAD && $purge_pyc && sudo chown -R 1001:1001 . && $stamp_ref && echo CHECKED_OUT && git $safe rev-parse --abbrev-ref HEAD" ;;
         reset)
             # DRIFT-PROOF: reset --hard forces the tracked tree to FETCH_HEAD (discards local
             # tracked edits, overwrites colliding untracked), then checkout -B relabels HEAD onto
             # the branch (now clean, so it can't abort). No `git clean` — untracked non-colliding
             # files (data/env/keys) survive.
-            rcmd="$rcmd && $dirty_guard && sudo git $safe reset --hard FETCH_HEAD && sudo git $safe checkout -B $branch FETCH_HEAD && $purge_pyc && sudo chown -R 1001:1001 . && $stamp_ref && echo RESET_CHECKED_OUT && git $safe rev-parse --abbrev-ref HEAD" ;;
+            rcmd="$rcmd && $dirty_guard && sudo git $safe reset --hard FETCH_HEAD && sudo git $safe checkout -B $vm_branch FETCH_HEAD && $purge_pyc && sudo chown -R 1001:1001 . && $stamp_ref && echo RESET_CHECKED_OUT && git $safe rev-parse --abbrev-ref HEAD" ;;
     esac
     log "refreshing bundle + fetch on VM$( [ -n "$mode" ] && echo " (+$mode)" )"
     gcloud compute ssh "$VM_NAME" \
         --zone="$VM_ZONE" --project="$LUPIN_GCP_PROJECT_ID" --tunnel-through-iap \
         --command "$rcmd"
+}
+
+# ---- push-dist helpers ----------------------------------------------------
+# Cron's PATH holds no npm when node is installed by nvm, so a scheduled promotion could not build (row 459a500d,
+# 29 Nov 2026: "npm: command not found"). With none on PATH, put the highest nvm node version's bin folder first.
+resolve_npm_path() {
+    command -v npm >/dev/null 2>&1 && return 0
+    local dir
+    dir="$( ls -d "${HOME:-}"/.nvm/versions/node/v*/bin 2>/dev/null | sort -V | tail -n 1 || true )"
+    [ -n "$dir" ] && [ -x "$dir/npm" ] || return 0
+    log "npm is not on PATH; using $dir"
+    PATH="$dir:$PATH"
+}
+
+# Run `npm run build` in a tree, once more if it fails. Both attempts write to this script's own streams, so a
+# caller that saves them (the daily promotion's failure file) holds the whole output.
+pd_npm_build() {
+    local tree="$1" attempt
+    resolve_npm_path
+    for attempt in 1 2; do
+        log "running npm run build in $tree (attempt $attempt of 2)"
+        ( cd "$tree" && npm run build ) && return 0
+        log "npm run build failed on attempt $attempt"
+    done
+    return 1
+}
+
+# Remove the detached tree push-dist built in. Runs on every exit of that verb.
+pd_remove_tree() {
+    git -C "$PD_MAIN" worktree remove --force "$PD_TREE" >/dev/null 2>&1 || rm -rf "$PD_TREE"
+    git -C "$PD_MAIN" worktree prune >/dev/null 2>&1 || true
 }
 
 # ---- resolve_pip_root ----------------------------------------------------
@@ -1005,8 +1043,9 @@ case "$SUBCMD" in
             || log "WARN: push-jev-key FAILED; seats started on the VM will have no Jev key and the reuse tools will answer KEY_UNREADABLE"
         # 1c. The pages load gitignored bundles from static/dist/, and the VM's bind mount hides the image's copy,
         #     so ship them from the local build. A failure is a loud warning: the app deploy is unaffected, the pages are not.
-        DIST_SYNC_ARGS=( push-dist )
-        [ "$DRY_RUN" -eq 1 ] && DIST_SYNC_ARGS=( --dry-run push-dist )
+        #     Built from the commit that was bundled, never from the checkout's live HEAD, which can move mid-run.
+        DIST_SYNC_ARGS=( push-dist "$BUNDLED_SHA" )
+        [ "$DRY_RUN" -eq 1 ] && DIST_SYNC_ARGS=( --dry-run push-dist "$BUNDLED_SHA" )
         bash "${BASH_SOURCE[0]}" "${DIST_SYNC_ARGS[@]}" \
             || log "WARN: push-dist FAILED; pages that load a bundle from static/dist (the doc viewer's podcast button) may be missing on the VM"
         # 2-4. restart both servers, then verify. `systemctl --user` needs XDG_RUNTIME_DIR wired
@@ -1748,28 +1787,52 @@ $RCMD_JK"
     push-dist)
         # The VM bind-mounts its checkout's ./src over the image, so the bundles baked into the image are hidden and the
         # gitignored static/dist/ must be on the VM checkout itself. Ship the locally built folders by archive+SCP.
+        #
+        #   push-dist [commit]
+        #     With a commit (deploy passes the one it bundled): build in a detached tree at that commit, so a
+        #     landing in this checkout during the run changes neither the bytes nor the stamp. node_modules is
+        #     borrowed from this checkout. Without one: ship what is built here, rebuilding what is stale.
         require_project
-        PD_LOCAL="$( cd "$( dirname "${BASH_SOURCE[0]}" )/../.." && pwd )/src/lupin_app/static/dist"
-        PD_MISSING=""
-        for PD_B in $DIST_BUNDLES; do
-            [ -f "$PD_LOCAL/$PD_B/manifest.json" ] || PD_MISSING="$PD_MISSING $PD_B"
-        done
-        [ -z "$PD_MISSING" ] || die "push-dist: not built in $PD_LOCAL:$PD_MISSING (run: npm run build). Nothing was sent."
-        # Say how fresh each bundle is beside the newest TypeScript source (a warning only, never a refusal: a file's
-        # modified time says when it was saved, not whether the bundle matches it).
-        PD_SRC_NEWEST="$( find "$PD_LOCAL/../js" -name '*.ts' -printf '%T@\n' 2>/dev/null | sort -n | tail -1 || true )"
-        PD_SRC_TIME="$( [ -n "$PD_SRC_NEWEST" ] && date -u -d "@${PD_SRC_NEWEST%.*}" +%Y-%m-%dT%H:%M:%SZ || echo unknown )"
-        for PD_B in $DIST_BUNDLES; do
-            PD_BUILT="$( sed -n 's/.*"built"[^"]*"\([^"]*\)".*/\1/p' "$PD_LOCAL/$PD_B/manifest.json" )"
-            PD_NOTE=""
-            [ -n "$PD_BUILT" ] && [ "$PD_SRC_TIME" != unknown ] && [[ "$PD_BUILT" < "$PD_SRC_TIME" ]] && PD_NOTE="  WARN: older than the newest source; run npm run build"
-            log "bundle $PD_B: built ${PD_BUILT:-unknown}, newest source $PD_SRC_TIME$PD_NOTE"
-        done
+        PD_SHA="${1:-}"
+        if [ -n "$PD_SHA" ]; then
+            PD_MAIN="$( cd "$( dirname "${BASH_SOURCE[0]}" )/../.." && pwd )"
+            PD_SHA="$( git -C "$PD_MAIN" rev-parse --verify --quiet "$PD_SHA^{commit}" )" \
+                || die "push-dist: '$1' is not a commit in $PD_MAIN. Nothing was sent."
+            if [ "$DRY_RUN" -eq 1 ]; then
+                log "(dry-run) would build the bundles from $PD_SHA in a detached tree, then: tar -czf dist.tar.gz $DIST_BUNDLES .dist-stamp; gcloud compute scp -> VM:/tmp; sudo tar -xzf -C $VM_ROOT/src/lupin_app/static/dist; chown 1001"
+                exit 0
+            fi
+            PD_TREE="$PD_MAIN/.claude/worktrees/promote-build-$$"
+            mkdir -p "$( dirname "$PD_TREE" )"
+            trap pd_remove_tree EXIT
+            git -C "$PD_MAIN" worktree add --detach --quiet "$PD_TREE" "$PD_SHA" \
+                || die "push-dist: could not check out $PD_SHA for the build. Nothing was sent."
+            ln -s "$PD_MAIN/node_modules" "$PD_TREE/node_modules"
+            PD_ROOT="$PD_TREE"
+            PD_LOCAL="$PD_TREE/src/lupin_app/static/dist"
+            pd_npm_build "$PD_ROOT" || die "push-dist: npm run build failed twice at $PD_SHA. Nothing was sent."
+        else
+            PD_LOCAL="$( cd "$( dirname "${BASH_SOURCE[0]}" )/../.." && pwd )/src/lupin_app/static/dist"
+            PD_MISSING=""
+            for PD_B in $DIST_BUNDLES; do
+                [ -f "$PD_LOCAL/$PD_B/manifest.json" ] || PD_MISSING="$PD_MISSING $PD_B"
+            done
+            [ -z "$PD_MISSING" ] || die "push-dist: not built in $PD_LOCAL:$PD_MISSING (run: npm run build). Nothing was sent."
+            # Say how fresh each bundle is beside the newest TypeScript source (a warning only, never a refusal: a file's
+            # modified time says when it was saved, not whether the bundle matches it).
+            PD_SRC_NEWEST="$( find "$PD_LOCAL/../js" -name '*.ts' -printf '%T@\n' 2>/dev/null | sort -n | tail -1 || true )"
+            PD_SRC_TIME="$( [ -n "$PD_SRC_NEWEST" ] && date -u -d "@${PD_SRC_NEWEST%.*}" +%Y-%m-%dT%H:%M:%SZ || echo unknown )"
+            for PD_B in $DIST_BUNDLES; do
+                PD_BUILT="$( sed -n 's/.*"built"[^"]*"\([^"]*\)".*/\1/p' "$PD_LOCAL/$PD_B/manifest.json" )"
+                PD_NOTE=""
+                [ -n "$PD_BUILT" ] && [ "$PD_SRC_TIME" != unknown ] && [[ "$PD_BUILT" < "$PD_SRC_TIME" ]] && PD_NOTE="  WARN: older than the newest source; run npm run build"
+                log "bundle $PD_B: built ${PD_BUILT:-unknown}, newest source $PD_SRC_TIME$PD_NOTE"
+            done
+            PD_ROOT="$( cd "$( dirname "$PD_LOCAL" )/../../.." && pwd )"
+        fi
         # Judge the bundles by bytes, not by file times (row 8d67e474): check_bundle_freshness.py rebuilds into a temp
         # directory and compares. STALE (exit 1) -> npm run build, then the drivers still stale or missing. Anything but FRESH after that
         # refuses, because a stale bundle shipped to the VM serves old code over new source (measured 16 Nov 2026).
-        PD_ROOT="$( dirname "$PD_LOCAL" )/../../.."
-        PD_ROOT="$( cd "$PD_ROOT" && pwd )"
         PD_FRESH=( python3 "$PD_ROOT/src/scripts/check_bundle_freshness.py" --quiet )
         PD_RC=0; "${PD_FRESH[@]}" || PD_RC=$?
         # 1 is STALE. 2 is REFUSED, which a build repairs only when the check names a driver (a missing harness file).
@@ -1789,7 +1852,7 @@ $RCMD_JK"
             else
                 if [ "$PD_RC" -eq 1 ]; then
                     log "bundles are STALE against the source; running npm run build"
-                    ( cd "$PD_ROOT" && npm run build ) || die "push-dist: npm run build failed. Nothing was sent."
+                    pd_npm_build "$PD_ROOT" || die "push-dist: npm run build failed twice. Nothing was sent."
                     PD_RC=0; "${PD_FRESH[@]}" || PD_RC=$?
                 fi
                 # `npm run build` does not run every driver the check judges (the harness drivers, for one), so

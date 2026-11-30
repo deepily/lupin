@@ -25,6 +25,7 @@ Starts a registry job outside its schedule. It is the only management action the
 - `run_now` returns a status and body. Unknown job is 404, a job with no run command is 422, and a held run lock is 409. Run now never queues behind a live run.
 - A server in a container cannot run a host job, so there `run_now` calls `send_to_host` and starts nothing itself.
 - `send_to_host` writes `io/bounce/run-now.<job>.request`. The host watcher `src/scripts/bounce-watcher.sh` claims it and runs `cron-job.sh <job> hand` as a transient systemd unit. The reply is 200 with status `sent_to_host`. The watcher deletes a request more than 300 s old without running it.
+- The same watcher also starts the test promotion after each landing, through the same start step; see [[daily-test-promotion]].
 - The testing server shares that folder, so `send_to_host` refuses there.
 - With no live watcher, or a request that cannot be written, it answers 422 and names the command to type on the host.
 - Outside a container it starts the child in its own session with trigger `hand` and appends the output to the Run now log. It returns 200 with the process id and start time.
