@@ -20,7 +20,9 @@ def keys( text ):
 
 def test_the_ini_holds_thirteen_per_repo_keys_for_lupin_and_one_global_key():
     """The literal counts come from the INI text, not from the table."""
-    second = [ "external repo lupin-mobile jev token limit" ]      # the keys a second repo sets so far; each onboarding step adds its own
+    second = sorted( f"external repo lupin-mobile {kind}" for kind in (          # the mobile app sets every per-repo kind
+        "index languages", "index source dirs", "index test dirs", "index exclude", "wiki dir", "filed title prefix", "duplicate check ceiling",
+        "jev token limit", "triage owner", "accountable manager", "duplicate check daily cap", "duplicate check languages", "duplicate check same language only" ) )
     found  = keys( read( "/src/conf/lupin-app.ini" ) )
     assert len( found ) == 14 + len( second )
     assert [ k for k in found[ :-1 ] if not k.startswith( "external repo lupin " ) ] == second

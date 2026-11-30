@@ -28,6 +28,7 @@ from cosa.rest import job_service as svc
 from cosa.utils import polling
 from lupin_mcp import duplicate_check_daily as dd
 from lupin_mcp import cron_generate as cg
+from tests.unit.second_repo_helpers import LayeredSettings
 from lupin_mcp import duplicate_check_history as history
 from lupin_mcp import job_run
 from lupin_mcp import job_summary as js
@@ -94,21 +95,19 @@ def test_the_mobile_rows_generate_these_cron_lines( registry ):
     ]
 
 
-def test_the_mobile_settings_wait_for_onboarding():
-    """Before onboarding the mobile app sets only its token limit, and its jobs ship off."""
+def test_the_mobile_jobs_ship_off():
     config = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
-    keys   = [ chs.repo_key( "lupin-mobile", kind ) for kind in chs.PER_REPO_KINDS ]
-    assert len( keys ) > 11 and [ key for key in keys if ( config.get( key, default="", return_type="string" ) or "" ).strip() ] == [ "external repo lupin-mobile jev token limit" ]
     for key in ( f"cron job {name} enabled" for name in ( DUPLICATES, LIBRARIAN, VECTORS ) ):
         assert config.get( key, return_type="string" ).strip() == "false", "off until the mobile app is onboarded"
 
 
-def test_lupins_tick_indexes_the_mobile_corpus_as_before( tmp_path ):
-    """With the committed INI, a mobile-shaped tree gets the detected index spec."""
+def test_a_mobile_shaped_tree_with_blank_index_keys_gets_the_detected_spec( tmp_path ):
+    """The committed mobile keys are blanked, so this reads detection."""
     root = tmp_path / "lupin-mobile"
     for folder in ( "lib", "tool", "src/scripts" ): ( root / folder ).mkdir( parents=True )
     ( root / "pubspec.yaml" ).write_text( "name: x\n" )
-    spec     = sp.spec_for( root, ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" ), "lupin-mobile" )
+    blank    = { chs.repo_key( "lupin-mobile", kind ): "" for kind in chs.PER_REPO_KINDS if kind.startswith( "index " ) }
+    spec     = sp.spec_for( root, LayeredSettings( blank, ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" ) ), "lupin-mobile" )
     detected = sp.detected_spec( root.resolve() )
     for field in ( "py_roots", "js_roots", "dart_roots", "skip_parts" ):
         assert getattr( spec, field ) == getattr( detected, field ), field
