@@ -371,7 +371,8 @@ function card( doc, seat, depth, stopped ) {
  *       because opening reads the snapshot again
  *     - an update pushed while a request is in flight is applied after that request's answer
  *     - while a card says asking, the map is read again after the reply timeout, in case pushes were lost
- *     - if that read fails, the asking cards say no reply and the refresh is over
+ *     - if that read fails, the asking cards say no reply and the refresh is over, even after
+ *       an update pushed during that read said it was still running
  *
  * @param {import("./fleet-map.js").FleetMapOptions} opts
  * @returns {import("./fleet-map.js").FleetMap}
@@ -513,7 +514,7 @@ export function createFleetMap( opts ) {
    * @param {"GET" | "POST"} method
    * @param {string} path
    * @param {string} failure
-   * @param {() => void} [onFailure]  runs before the queued pushes are applied
+   * @param {() => void} [onFailure]  runs after the queued pushes are applied
    */
   async function load( method, path, failure, onFailure ) {
     const mine = generation;
@@ -530,7 +531,8 @@ export function createFleetMap( opts ) {
     }
     if ( mine !== generation ) return;
     busy = false;
-    if ( body && Array.isArray( body.seats ) ) {
+    const failed = !( body && Array.isArray( body.seats ) );
+    if ( !failed ) {
       snapshot = body;
       // A press that asks nobody would otherwise change nothing on screen.
       nothingDue = method === "POST" && Boolean( body.refresh ) && body.refresh.asked === 0;
@@ -538,10 +540,11 @@ export function createFleetMap( opts ) {
     } else {
       nodes.error.textContent = failure;
       nodes.error.hidden = false;
-      if ( onFailure ) onFailure();
     }
     if ( snapshot !== null ) for ( const update of queued ) snapshot = applySeatUpdate( snapshot, update );
     queued = [];
+    // After the pushes: one of them may still say the refresh is running.
+    if ( failed && onFailure ) onFailure();
     paint();
   }
 

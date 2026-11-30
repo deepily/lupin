@@ -686,6 +686,10 @@ test( "an answer pushed while that failing read is in flight still lands", async
   await settle();
   const pushed = STEP3.push_answered.seat.session_id;
   assert.match( refreshOf( pushed )!, /^✓ / );
+  // The push says the refresh is running; the failed read still ends it.
+  assert.doesNotMatch( $( "fleet-map-refresh-summary" ).textContent!, /Refreshing/ );
+  assert.equal( $( "fleet-map-stop-btn" ).hidden, true );
+  assert.equal( refreshBtn().disabled, h.timers.some( ( t ) => t.ms !== REPLY_MS && !t.cancelled ) );
 } );
 
 test( "a map that still says asking is believed, and read again later", async () => {
