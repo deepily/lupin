@@ -8,6 +8,16 @@
 >
 > **Measure it, never quote this line**: `python3 -c "import io;n=len(io.open('history.md',encoding='utf-8').read());print(f'{n/4/1000:.1f}k tokens')"` · thresholds **17k WARNING · 19k CRITICAL · 25k limit**.
 
+## 2026.11.29 evening - Session c4519c98 (Cheech 🌿, build manager; crew Tiberius, Maya, Rio, Tiffany, Clayton, Rachel, Pocholo; working through the night on Rick's broadcast 54e2011b) | Code health second repo: mobile scheduling, Dart duplicate check and mobile ledger landed
+
+All on wip-v0.2.5, pushed at the 23:30 checkpoint.
+- Batch 3 (4478375ef) held the mobile job rows, the mobile seat tools and the index coverage command. It also held three reuse fixes, the alert watcher fix (df7cfc99) and the full API docs (6eb177f2).
+- Census caught three committed conflict markers in the plan file, removed in dd4b8a39c. Pocholo's wide run caught four switch tests missing the server wait, fixed in 4478375ef.
+- Batches 4 (092cde730) and 5 (22d41303a): five duplicate-check reuse fixes and the podcast test that failed in parallel runs (e4d9adc3).
+- Dart in the duplicate check landed at 567b1e56d. Its accuracy proof found 53 of 57, and census passed 2499. The mobile token ledger closed on one real 30,144-token lookup.
+- Open: two vector refresh defects are fixed and in review. There is no live mobile refresh until they land. Six held rows wait for Rick's click.
+- Files: history.md, TODO.md, the plan file (conflict markers); the rest arrived by fast-forward of reviewed crew commits.
+
 ## 2026.11.29 evening - Session 98363af1 (Mr. Radio 🦉, build manager; crew Sam, Arnold, Krishna; working through the night on Rick's broadcast 54e2011b) | Hands-off test VM promotion, doc viewer header buttons, trust retirement continues
 
 All on wip-v0.2.5, not pushed (María and Cheech push at the 23:30 checkpoint).
