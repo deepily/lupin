@@ -138,6 +138,17 @@ class TestGetCurrentBranch( unittest.TestCase ):
         go._run_git = AsyncMock( return_value=_fail() )
         self.assertEqual( _run( go.get_current_branch() ), "" )
 
+    def test_detached_head_returns_the_commit_sha( self ):
+        go = GitOps()
+        go._run_git = AsyncMock( side_effect=[ _ok( stdout="HEAD" ), _ok( stdout="a" * 40 ) ] )
+        self.assertEqual( _run( go.get_current_branch() ), "a" * 40 )
+        self.assertEqual( go._run_git.await_args.args, ( "rev-parse", "HEAD" ) )
+
+    def test_detached_head_with_no_sha_returns_empty_string( self ):
+        go = GitOps()
+        go._run_git = AsyncMock( side_effect=[ _ok( stdout="HEAD" ), _fail() ] )
+        self.assertEqual( _run( go.get_current_branch() ), "" )
+
 
 # ===========================================================================
 # commit_on_branch
