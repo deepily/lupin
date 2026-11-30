@@ -300,7 +300,7 @@ Bug Fix Expediter (dead-job auto-recovery), Test Fix Expediter (test-failure aut
 
 ### For operators
 
-- [Decision Proxy Admin Guide](src/docs/proxy-admin-guide.md) — Trust Dashboard and ratification how-to
+- [Decision Proxy Admin Guide](src/docs/proxy-admin-guide.md) — trust levels; the dashboard and ratification pages were retired in v0.2.5
 - [Automated Interactive Testing](src/docs/automated-interactive-testing.md) — proxy auto-answer testing guide
 - [WebSocket Troubleshooting](src/docs/websocket-troubleshooting.md) — common issues and debugging procedures
 

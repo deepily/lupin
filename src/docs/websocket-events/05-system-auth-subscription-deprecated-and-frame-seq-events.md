@@ -142,8 +142,7 @@ Sent after authentication to modify event subscriptions dynamically.
     "job_state_transition",
     "notification_queue_update",
     "notification_play_sound",
-    "sys_time_update",
-    "proxy_decision_new"
+    "sys_time_update"
   ]
 }
 ```

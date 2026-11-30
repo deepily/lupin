@@ -39,7 +39,7 @@ The plan is `src/rnd/v0.2.1/2026.09.27-console-tee-live-stream-plan.md`. They mu
 | `notification_responded` | Notifications | Server → Client | Yes |
 | `commons_activity` | Notifications (notification_queue_update wrapper, `type="commons_activity"`) | Server → Client | Yes |
 | `speakerphone_changed` | Notifications (notification_queue_update wrapper, `type="speakerphone_changed"`) | Server → Client | Yes |
-| `proxy_decision_new` | Proxy / Ratification | Server → Client | Yes |
+| `proxy_decision_new` | Retired in v0.2.5, nothing emits it | Server → Client | Yes |
 | `cc_transcript_watch` | CC transcript console | Client → Server | N/A (admin-gated) |
 | `cc_transcript_unwatch` | CC transcript console | Client → Server | N/A (admin-gated) |
 | `cc_transcript_append` | CC transcript console | Server → Client | No — per **watching browser session**, via `emit_to_session` |

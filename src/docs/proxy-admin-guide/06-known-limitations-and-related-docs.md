@@ -10,6 +10,6 @@ The open limitation recorded here, a proxy notification batch shared by every us
 ## Related Documentation
 
 - **Notification API Reference**: `src/docs/notification-api.md` — comprehensive notification system docs
-- **WebSocket Events**: `src/docs/websocket-events.md` — event catalog including `proxy_decision_new`
+- **WebSocket Events**: `src/docs/websocket-events.md` — event catalog
 - **Decision Proxy Architecture**: `src/rnd/2026.02.14-swe-team-phase-4-decision-proxy-architecture/`. Design context and 4-layer architecture
 - **Automated Interactive Testing**: `src/docs/automated-interactive-testing.md` — proxy auto-answer testing guide

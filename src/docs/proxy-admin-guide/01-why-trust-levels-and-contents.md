@@ -6,8 +6,6 @@ The trust pages, the `/api/proxy` routes and the SWE team's use of the proxy wer
 
 **Audience**: Lupin administrators who review and ratify proxy decisions
 
-**Pages covered**: `/app/admin/proxy-dashboard` and `/app/admin/proxy-ratify`
-
 **See Also**: End-to-End Trust Proxy Overview (`src/rnd/2026.02.23-trust-proxy-preference-learning/`, not in this tree) — full conceptual walkthrough from cold start to autonomous predictions
 
 ---
