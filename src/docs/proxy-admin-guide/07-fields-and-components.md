@@ -13,7 +13,7 @@ A human who approves a deployment has not made the proxy fail. The gate therefor
 | Human response | `notifications.response_value` | the human's answer, joined by `notification_id` and never copied |
 | Rule agreement | `proxy_decisions.rule_agreement` | whether the human answer agreed with what the action implies |
 
-**Success** means the human answer agreed with the forecast. It is computed by `forecast_agreement` in `decision_proxy/agreement.py`.
+**Success** means the human answer agreed with the forecast. `forecast_agreement` in `decision_proxy/agreement.py` computes this, and no production code calls it now.
 A human approving a deployment scores as success when the forecast was "approved" or "requires_review".
 
 **Rule agreement** is a separate nullable column. It is never folded into success.
