@@ -2,6 +2,9 @@
 
 How an administrator runs the Decision Proxy: trust levels, ratification, the feedback loop and the API.
 
+The `/api/proxy` routes were retired in v0.2.5, together with the trust dashboard and ratification pages.
+The parts that describe those pages and routes are history.
+
 ## Contents
 
 This page is an index. The reference itself is in the parts below, in document order.

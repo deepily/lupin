@@ -32,5 +32,5 @@ The paging, filter, helper and selection functions of the admin users script. Th
 - `updateBatchActionBar` shows "N user(s) selected" and the bar when anything is selected. `clearSelection` empties the set and the checkboxes.
 
 ## Helpers
-- `formatDate` gives "Just now", "N min ago", hours or days up to a week, then the date in the server zone, else labelled UTC. "N/A" means no value. It differs from [[admin-time-formatter]].
+- `formatDate` gives "Just now", "N min ago", hours or days up to a week, then the date in the server zone, else labelled UTC. "N/A" means no value.
 - `escapeHtml` escapes text for markup. `showElement` and `hideElement` set display by id and ignore a missing element.

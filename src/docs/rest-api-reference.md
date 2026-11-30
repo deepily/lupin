@@ -31,7 +31,7 @@ This page is an index. The reference itself is in the parts below, in document o
 - [17a. Bug Fix Expediter (`/api/v2/ask` with BFE command)](rest-api-reference/04-agents-and-expediters.md#17a-bug-fix-expediter-apiv2ask-with-bfe-command)
 - [17b. Test Fix Expediter (`/api/v2/ask` with TFE command)](rest-api-reference/04-agents-and-expediters.md#17b-test-fix-expediter-apiv2ask-with-tfe-command)
 - [17c. Inter-Session Commons (`/api/commons/*`)](rest-api-reference/05-commons-proxy-mock-job.md#17c-inter-session-commons-apicommons)
-- [18. Decision Proxy (`/api/proxy/*`)](rest-api-reference/05-commons-proxy-mock-job.md#18-decision-proxy-apiproxy)
+- [18. Decision Proxy (`/api/proxy/*`) — retired](rest-api-reference/05-commons-proxy-mock-job.md#18-decision-proxy-apiproxy--retired)
 - [19. Mock Job (`/api/mock-job/*`)](rest-api-reference/05-commons-proxy-mock-job.md#19-mock-job-apimock-job)
 - [20. I/O Files (`/api/io/*`)](rest-api-reference/06-files-websockets-pages-push.md#20-io-files-apiio)
 - [21. WebSocket Admin (`/api/websocket-sessions/*`)](rest-api-reference/06-files-websockets-pages-push.md#21-websocket-admin-apiwebsocket-sessions)
