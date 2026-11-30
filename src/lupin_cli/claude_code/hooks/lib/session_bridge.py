@@ -1355,11 +1355,11 @@ def set_bridge_field( session_id, key, value, skip_unchanged=False ):
         - with skip_unchanged, a field already holding this value in this type is not written
           again, so the file's mtime does not move, and the answer is True
     """
-    path = find_session_path_by_id( session_id )
-    if not path:
-        return False
-
     try:
+        # Inside the try: the lookup reads every bridge, and one that is not UTF-8 raises there.
+        path = find_session_path_by_id( session_id )
+        if not path:
+            return False
         data = _load_bridge_object( path )
         if skip_unchanged and key in data and type( data[ key ] ) is type( value ) and data[ key ] == value:
             return True

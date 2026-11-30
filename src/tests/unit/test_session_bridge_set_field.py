@@ -90,3 +90,14 @@ def test_the_fleet_report_mark_goes_through_the_shared_writer( monkeypatch ):
     monkeypatch.setattr( tools, "set_bridge_field", lambda *args, **kwargs: seen.append( ( args, kwargs ) ) or "answer" )
     assert tools.mark_fleet_report_tool( "sid" ) == "answer"
     assert seen == [ ( ( "sid", "fleet_report_tool", True ), { "skip_unchanged": True } ) ]
+
+
+@pytest.mark.parametrize( "call", [
+    lambda: sb.set_bridge_field( "sid", "k", "v" ),
+    lambda: tools.mark_fleet_report_tool( "sid" ),
+] )
+def test_a_bridge_that_is_not_utf8_answers_false_through_the_real_lookup( tmp_path, monkeypatch, call ):
+    # The other tests replace find_session_path_by_id, and the decode error is raised inside it.
+    ( tmp_path / "cc-bad.json" ).write_bytes( b"\xff\xfe{" )
+    monkeypatch.setattr( sb, "SESSION_DIR", tmp_path )
+    assert call() is False
