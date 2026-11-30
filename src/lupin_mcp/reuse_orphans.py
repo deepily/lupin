@@ -3,14 +3,15 @@ List open spend-ledger runs whose process is gone; close them on a confirmation.
 
 A lookup closes its run in a finally block. A seat killed, reaped or cleared mid-lookup never gets there.
 Its run then holds its whole ceiling against the account until somebody closes it (plan section 12.3, the orphaned-run step).
-The view lists each open run older than a cutoff whose process id, kept in the run name, has no /proc entry.
+The view lists each open run older than a cutoff whose process id has no /proc entry.
+The process id is the one on the run's begin row; a row without one is read from the run name.
 The command closes those runs only when it is given the name of the person who confirmed.
 Nothing here sends anything, and nothing runs a model.
 
 Limits, so a reader does not take the list for more than it is:
     - /proc answers only for processes on this host, so a run begun on another host would look dead. The fleet runs on one host.
     - a recycled process id makes a dead run look alive, so that run is never listed. The list can miss a run; it does not name a live one.
-    - a run whose name carries no process id (a name set by hand through LUPIN_REUSE_JEV_RUN_NAME) is never listed.
+    - a run with no process id on its begin row and none in its name is never listed. That is a run named by hand before the row carried one.
 """
 import argparse
 import datetime
@@ -50,14 +51,16 @@ def orphans( ledger, now, min_age_hours=MIN_AGE_HOURS, proc_root=PROC_ROOT ):
         - now is a time zone aware datetime
     Ensures:
         - returns one { run, pid, ceiling, spent, age_hours } dict per orphan, oldest first
-        - a run is left out when it is younger than the cutoff, has no readable begin time, names no process id, or its process id is alive
+        - the process id is the begin row's, or the run name's when the row carries none
+        - a run is left out when it is younger than the cutoff, has no readable begin time, has no process id, or its process id is alive
         - writes nothing
     Raises:
         - LedgerUnreadable as the ledger does
     """
     found = []
     for row in ledger.open_runs():
-        age, pid = age_hours( row[ "began" ], now ), pid_of( row[ "run" ] )   # age_hours is None for a missing or unreadable stamp
+        age = age_hours( row[ "began" ], now )                           # None for a missing or unreadable stamp
+        pid = row[ "pid" ] if row[ "pid" ] is not None else pid_of( row[ "run" ] )
         if age is None or age < min_age_hours or pid is None or os.path.exists( f"{proc_root}/{pid}" ): continue
         found.append( { "run": row[ "run" ], "pid": pid, "ceiling": row[ "ceiling" ], "spent": row[ "spent" ], "age_hours": round( age, 2 ) } )
     return sorted( found, key=lambda o: -o[ "age_hours" ] )

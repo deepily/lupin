@@ -72,7 +72,32 @@ def test_a_closed_run_is_not_open_and_not_listed( ledger ):
 
 def test_the_ledger_view_carries_ceiling_spend_and_begin_time( ledger ):
     write_rows( ledger, begin( "a", 3, tokens=70 ), { "kind": "spend", "run": "a", "tokens": 5 }, { "kind": "begin", "run": "b", "tokens": 1 } )
-    assert ledger.open_runs() == [ { "run": "a", "ceiling": 70, "spent": 5, "began": stamp( 3 ) }, { "run": "b", "ceiling": 1, "spent": 0, "began": None } ]
+    assert ledger.open_runs() == [ { "run": "a", "ceiling": 70, "spent": 5, "began": stamp( 3 ), "pid": None }, { "run": "b", "ceiling": 1, "spent": 0, "began": None, "pid": None } ]
+
+
+def test_begin_run_writes_the_process_that_began_it( ledger ):
+    ledger.begin_run( "w2-4-acceptance-9b24cab9", 64_000 )
+    row = json.loads( ledger.path.read_text( encoding="utf-8" ).splitlines()[ -1 ] )
+    assert row[ "kind" ] == "begin" and row[ "pid" ] == os.getpid()
+    assert ledger.open_runs()[ 0 ][ "pid" ] == os.getpid()
+    assert rl.AccountLedger( ledger.path ).open_runs()[ 0 ][ "pid" ] == os.getpid(), "read back from the file, not from memory"
+
+
+def test_a_hand_named_run_is_listed_by_the_process_on_its_begin_row( ledger ):
+    write_rows( ledger, { **begin( "w2-4-acceptance-9b24cab9", 3 ), "pid": DEAD }, { **begin( "by-hand-and-alive", 3 ), "pid": os.getpid() } )
+    assert [ ( o[ "run" ], o[ "pid" ] ) for o in ro.orphans( ledger, NOW ) ] == [ ( "w2-4-acceptance-9b24cab9", DEAD ) ]
+
+
+def test_the_begin_row_process_outranks_the_one_in_the_name( ledger ):
+    write_rows( ledger, { **begin( name( DEAD, 1 ), 3 ), "pid": os.getpid() }, { **begin( name( os.getpid(), 2 ), 3 ), "pid": DEAD } )
+    assert [ o[ "run" ] for o in ro.orphans( ledger, NOW ) ] == [ name( os.getpid(), 2 ) ]
+
+
+@pytest.mark.parametrize( "bad", [ 0, -4, True, "4242", 4.5, None ] )
+def test_a_begin_row_process_that_is_not_a_positive_whole_number_is_ignored( ledger, bad ):
+    write_rows( ledger, { **begin( "by-hand", 3 ), "pid": bad }, { **begin( name( DEAD ), 3 ), "pid": bad } )
+    assert [ r[ "pid" ] for r in ledger.open_runs() ] == [ None, None ]
+    assert [ o[ "run" ] for o in ro.orphans( ledger, NOW ) ] == [ name( DEAD ) ], "the name still answers; a hand-named run is not guessed at"
 
 
 def test_pid_reader():
