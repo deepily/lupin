@@ -211,6 +211,8 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 
 **Code reuse review**: [**Run now hands the job to the host (2026-11-29)**](v0.2.4/2026.11.29-run-now-host-handoff-reuse-review.md) — row `fd3f32ce`. The outcome lines for the three new definitions.
 
+**Code reuse review**: [**Definitions with the same body in fetch_similar (2026-11-30)**](v0.2.4/2026.11.30-same-body-twins-reuse-review.md) — row `fe1e2930`. The outcome lines for the three new definitions.
+
 **Code reuse review**: [**Shared steps of the two bundle checks (2026-11-29)**](v0.2.4/2026.11.29-check-bundle-share-reuse-review.md) — row `33edaef2`. The outcome lines for the two new helpers.
 
 **Code reuse review**: [**Fleet map report reminder hook (2026-11-29)**](v0.2.4/2026.11.29-fleet-map-reminder-hook-reuse-review.md) — row `e6b902ca`. The outcome lines for the two new definitions.

@@ -4977,6 +4977,9 @@ def fetch_similar( entry: str, language: Optional[ str ] = None, root: Optional[
     The language argument is mandatory: py, ts, dart, or all. It is never inferred from the entry,
     so a language other than the entry's own is a deliberate cross-language look. A call without it answers LANGUAGE_REQUIRED.
 
+    For a Python entry the answer also holds same_body. It lists definitions whose body matches once names and
+    docstrings are ignored. The code is compared, not judged by the model. Read each one. null means nothing was compared.
+
     Args:
         entry: symbol id
         language: py, ts, dart or all (required; there is no default)

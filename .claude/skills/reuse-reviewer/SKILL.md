@@ -49,8 +49,9 @@ Plan: `src/rnd/v0.2.2/2026.09.30-wiki-and-jev-for-code-reuse-review/2026.09.30-r
 3. **Read the capability pages** the shortlist points to (`read_capability( names )`). The
    page says the capability's canonical entry point and its "don't" rules.
 
-4. **Read source** only for shortlisted candidates and for any call that returned an `uncertain`
-   cause. Rule on source, never on a shortlist line alone, and leave the rest of the tree unread.
+4. **Read source** for shortlisted candidates, for every `same_body` row, and for any call that returned an `uncertain`
+   cause. `same_body` lists Python definitions whose body matches the new one once names and docstrings are ignored. The
+   model never sees bodies, so such a twin can be missing from the shortlist. `null` means nothing was compared. Rule on source, never on a shortlist line alone, and leave the rest of the tree unread.
 
    **Search the tree for every new definition, whatever you mean to rule.** The shortlist only covers the index. Call
    `record_search( receipt_id )` with the receipt from the `fetch_similar` call. It makes no model call. It
