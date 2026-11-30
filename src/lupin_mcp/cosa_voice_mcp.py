@@ -3165,7 +3165,7 @@ def _arm_respin_wake_watch( spawn_result, manager_persona, fired_at ):
             fired_at     = fired_at,
             base_dir_for = _data_root_of_spawn_record,
             # A text-blob seed names no file, so a successor that resolves none is not an alarm.
-            expect_memento = bool( spawn_result.get( "seed_memento_path" ) ),
+            expect_memento = bool( spawn_result.get( "seed_expects_memento" ) ),
         )
     except Exception as e:
         logger.warning( f"[spawn] re-spin wake watch not armed: {e}" )

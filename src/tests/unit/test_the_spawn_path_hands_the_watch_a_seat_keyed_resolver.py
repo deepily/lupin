@@ -54,9 +54,9 @@ def test_a_watch_that_will_not_arm_never_fails_the_spawn( monkeypatch ):
     mcp_mod._arm_respin_wake_watch( { "spawned": [ _record( "lupin" ) ] }, "mr radio", "T0" )
 
 
-@pytest.mark.parametrize( "path, expected", [ ( "/repo/io/mementos/maya.md", True ), ( None, False ) ] )
+@pytest.mark.parametrize( "path, expected", [ ( True, True ), ( False, False ) ] )
 def test_only_a_seed_file_makes_a_missing_memento_an_alarm( monkeypatch, path, expected ):
     seen = {}
     monkeypatch.setattr( rwc, "arm_watches_for_spawn", lambda spawn_result, **kw: seen.update( kw ) )
-    mcp_mod._arm_respin_wake_watch( { "spawned": [ _record( "lupin" ) ], "seed_memento_path": path }, "mr radio", "T0" )
+    mcp_mod._arm_respin_wake_watch( { "spawned": [ _record( "lupin" ) ], "seed_expects_memento": path }, "mr radio", "T0" )
     assert seen[ "expect_memento" ] is expected

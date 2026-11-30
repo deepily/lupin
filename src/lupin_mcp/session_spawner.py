@@ -902,7 +902,11 @@ def spawn_sessions(
     # only when the default gate is in use, so an injected gate keeps its own signature.
     respin_slug = respin_credit.respin_slug( persona_preference, seed_memento, count )
     seed_text   = ( seed_memento or "" ).strip()
-    seed_path   = os.path.abspath( seed_text ) if os.path.isfile( seed_text ) else ""
+    seed_file   = os.path.expanduser( seed_text )
+    seed_path   = os.path.abspath( seed_file ) if os.path.isfile( seed_file ) else ""
+    # One line ending ".md" is meant as a path even when no file is there, so a successor that
+    # resolves no memento must still alarm. Any other text is a blob and names no file.
+    seed_expects_memento = bool( seed_path ) or ( seed_text.endswith( ".md" ) and "\n" not in seed_text )
     gate_extra  = {}
     if respin_slug is not None and fleet_gate_fn is default_fleet_gate:
         gate_extra[ "respin_credit_fn" ] = (
@@ -1245,7 +1249,7 @@ def spawn_sessions(
         "manager_persona"    : manager_persona,
         "collection_topic"   : collection_topic,
         "persona_preference" : persona_preference,
-        "seed_memento_path"  : seed_path or None,
+        "seed_expects_memento" : seed_expects_memento,
         "requested"          : count,
         "dry_run"            : dry_run,
         "model"              : model,
