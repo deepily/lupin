@@ -31,6 +31,7 @@ import time
 from typing import Callable, Optional
 
 from cosa.utils.main_checkout import main_checkout_of
+from cosa.utils.polling import poll_until
 
 from cosa.agents.shared.worktree_reaper import (
     SEAT_LOCK_PREFIX, _default_run, _git, delete_merged_branch, find_ignored_blockers,
@@ -72,13 +73,8 @@ def _wait_until_gone( seat_name: str, path: str, alive_fn: Callable, wait_second
         - returns False once wait_seconds have passed with the seat still alive
         - checks at least once, even with wait_seconds == 0
     """
-    deadline = clock() + wait_seconds
-    while True:
-        if not alive_fn( seat_name, path ):
-            return True
-        if clock() >= deadline:
-            return False
-        sleep_fn( POLL_SECONDS )
+    return poll_until( lambda: not alive_fn( seat_name, path ), wait_seconds, POLL_SECONDS,
+                       sleep=sleep_fn, clock=clock ) is not None
 
 
 def retire_seat_worktree(
