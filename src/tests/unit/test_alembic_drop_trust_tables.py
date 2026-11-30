@@ -13,7 +13,7 @@ from alembic.script import ScriptDirectory
 from cosa.rest.db.auto_migrate import build_alembic_config
 
 _REVISION = "c91e4f7a2d38"
-_PARENT   = "b3f7d1a94e62"
+_PARENT   = "a1f5c7d9e2b4"
 _TABLES   = ( "proxy_decisions", "trust_states" )
 
 
@@ -46,7 +46,7 @@ def _run( monkeypatch, verb, existing ):
     return fake
 
 
-def test_the_revision_follows_the_applicability_column_and_is_the_single_head():
+def test_the_revision_follows_the_seat_reports_table_and_is_the_single_head():
     script = _script()
     assert script.get_revision( _REVISION ).down_revision == _PARENT
     assert script.get_heads() == [ _REVISION ]

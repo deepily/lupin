@@ -2,7 +2,7 @@
 Drop the two tables of the retired trust system
 
 Revision ID: c91e4f7a2d38
-Revises: b3f7d1a94e62
+Revises: a1f5c7d9e2b4
 
 The upgrade drops proxy_decisions and trust_states, with their rows.
 The downgrade recreates both empty, in the shape the chain had built.
@@ -18,7 +18,7 @@ from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
 revision: str = 'c91e4f7a2d38'
-down_revision: Union[str, Sequence[str], None] = 'b3f7d1a94e62'
+down_revision: Union[str, Sequence[str], None] = 'a1f5c7d9e2b4'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

@@ -41,7 +41,7 @@ import tests.helpers.template_database as td
 _DRIFT_REVISION = "e5f6a7b8c9d0"   # the migration under test (stable id, not "head")
 _PRIOR_REVISION = "d4e5f6a7b8c9"   # its down_revision
 _DROP_REVISION  = "c91e4f7a2d38"   # drops the two trust tables
-_BEFORE_DROP    = "b3f7d1a94e62"   # its down_revision
+_BEFORE_DROP    = "a1f5c7d9e2b4"   # its down_revision
 _RETIRED_TABLES = [ "proxy_decisions", "trust_states" ]
 _DRIFT_TABLES   = [ "proxy_decisions", "trust_states", "prediction_log", "server_lifecycle" ]
 _NOTIF_COLUMNS  = [ "job_id", "progress_group_id", "abstract", "response_options", "is_hidden" ]
