@@ -57,7 +57,7 @@ def _poke_reason():
          patch( p + "_gather_unanswered_inbound_questions", return_value={ "owed": [ ], "stale": [ ] } ), \
          patch( p + "verify_tick_line", return_value="" ), \
          patch( p + "_board_sweep_line", return_value="" ), \
-         patch( p + "_backlog_count_from_store", return_value=0 ), \
+         patch( p + "_backlog_count_from_store", return_value=( True, 0 ) ), \
          patch( p + "log_to_stream" ):
         state = stop._resolve_owed_state( SID, "/t.jsonl" )
     return state[ "result" ][ "hook_output" ][ "reason" ]
