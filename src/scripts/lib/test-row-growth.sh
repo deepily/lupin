@@ -24,6 +24,10 @@ _row_growth() {
 _row_growth_end() {
     local run_rc=$?
     local check_rc=0
+    if ! kill -0 "$ROW_GROWTH_HOLDER" 2>/dev/null; then
+        echo "[row-growth] WARNING: the process holding the run lock ended during the run. Another run may have" >&2
+        echo "[row-growth] WARNING: used the database at the same time, so the result below may count its rows." >&2
+    fi
     _row_growth check "$LUPIN_ROW_GROWTH_FILE" --purge-tokens || check_rc=$?
     rm -f "$LUPIN_ROW_GROWTH_FILE"
     _row_growth_release

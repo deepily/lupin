@@ -257,6 +257,15 @@ def test_both_dev_database_runners_begin_the_check( runner ):
     assert lines.count( "row_growth_begin" ) == 1 and any( l.startswith( "source" ) and "test-row-growth.sh" in l for l in lines )
 
 
+@pytest.mark.parametrize( "break_it, warned", [ ( 'kill "$ROW_GROWTH_HOLDER"\nwait "$ROW_GROWTH_HOLDER" || true', True ), ( ":", False ) ] )
+def test_the_end_of_a_run_says_when_the_lock_holder_is_gone( tmp_path, break_it, warned ):
+    err  = tmp_path / "err"
+    body = f'row_growth_begin\n{break_it}\nexec 2>"{err}"\nexit 0'
+    rc, calls = _runner( tmp_path, body )
+    assert rc == 0 and calls[ -1 ] == "check --purge-tokens"
+    assert ( "holding the run lock ended during the run" in err.read_text() ) is warned
+
+
 # ── a test file removing what it made ─────────────────────────────────────────
 
 def _removing( db, name=growth.EXPECTED_DATABASE, **kwargs ):
