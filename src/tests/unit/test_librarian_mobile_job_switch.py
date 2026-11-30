@@ -43,7 +43,7 @@ def tick( cron, tmp_path, monkeypatch, line ):
     monkeypatch.setenv( "LUPIN_CRON_SWITCH_INI", str( ini ) )
     code = lt.main( [ "--force", "--root", str( tmp_path / "lupin" ), "--python", "/py" ], environ=cron[ "env" ], out=out, err=err,
                     crontab_cmd=cron[ "cmd" ], make_librarian=lambda env, p, log: FakeLibrarian(), export_fn=lambda rows, path: report(),
-                    enabled_fn=lambda: True, mobile_corpus_fn=lambda: mobile_corpus( wiki_dir=str( tmp_path / "mobile-wiki" ) ),
+                    enabled_fn=lambda: True, wait_fn=lambda: ( True, 0 ), mobile_corpus_fn=lambda: mobile_corpus( wiki_dir=str( tmp_path / "mobile-wiki" ) ),
                     make_mobile_librarian=make_mobile )
     log = ( tmp_path / "data" / "lupin" / "reuse-review" / "librarian" / lt.LOG_NAME ).read_text()
     return code, json.loads( out.getvalue() ), log, built
