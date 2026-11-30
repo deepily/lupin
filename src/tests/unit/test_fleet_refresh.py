@@ -74,6 +74,18 @@ def test_a_failed_send_is_no_reply_at_once_and_pushed( result ):
     block = world.refresher.start( [ _seat( "a" ), _seat( "b" ) ] )
     assert world.pushed == [ ( "a", "no_reply" ), ( "b", "no_reply" ) ]
     assert block[ "in_progress" ] is False and block[ "asked" ] == 2
+    assert world.refresher.state_of( "a" ) == ( "no_reply", "request not sent" )
+
+
+def test_a_new_refresh_forgets_that_an_earlier_send_failed():
+    world = World( send_result=False )
+    world.refresher.start( [ _seat( "a" ) ] )
+    world.send_result = True
+    world.later( 180 )
+    world.refresher.start( [ _seat( "a" ) ] )
+    world.later( 90 )
+    world.refresher.expire()
+    assert world.refresher.state_of( "a" ) == ( "no_reply", "no reply after 90s" )
 
 
 def test_an_answer_pushes_the_card_with_its_new_state_and_ages():

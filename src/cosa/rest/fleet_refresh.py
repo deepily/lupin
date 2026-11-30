@@ -43,6 +43,7 @@ class FleetRefresher:
         self.reply_timeout_seconds = reply_timeout_seconds
         self._lock         = threading.Lock()
         self._asks         = { }
+        self._unsent       = set()
         self._started      = None
 
     def start( self, seats ):
@@ -55,7 +56,7 @@ class FleetRefresher:
         Ensures:
             - inside the cooldown nothing is sent and the last refresh stands
             - otherwise each due seat is sent ASK_TEXT once and is asking
-            - a seat whose send fails or raises is no_reply at once
+            - a seat whose send fails or raises is no_reply at once, shown as "request not sent"
             - the cooldown starts only when at least one seat was due
             - returns the refresh block
         """
@@ -65,6 +66,7 @@ class FleetRefresher:
                 return self._block( now )
             due        = [ seat for seat in seats if seat[ "has_tool" ] and self._is_old( seat[ "report_as_of" ], now ) ]
             self._asks = { seat[ "session_id" ]: ( ASKING, now ) for seat in due }
+            self._unsent.clear()
             if due: self._started = now
 
         for seat in due:
@@ -73,7 +75,10 @@ class FleetRefresher:
             except Exception as error:
                 print( f"[FLEET-MAP] ask to {seat[ 'persona' ]} failed: {type( error ).__name__}: {error}", flush=True )
                 sent = False
-            if not sent: self._move( seat[ "session_id" ], ( ASKING, ), NO_REPLY )
+            if not sent:
+                with self._lock:
+                    self._unsent.add( seat[ "session_id" ] )
+                self._move( seat[ "session_id" ], ( ASKING, ), NO_REPLY )
         return self.block()
 
     def answered( self, session_id ):
@@ -108,10 +113,12 @@ class FleetRefresher:
             - returns ( refresh_state, refresh_text ); an unasked seat is ( "idle", "" )
         """
         with self._lock:
-            entry = self._asks.get( session_id )
+            entry  = self._asks.get( session_id )
+            unsent = session_id in self._unsent
         if entry is None: return ( IDLE, "" )
         state, at = entry
         if state == ASKING:   return ( state, "asking" )
+        if state == NO_REPLY and unsent: return ( state, "request not sent" )
         if state == NO_REPLY: return ( state, f"no reply after {self.reply_timeout_seconds}s" )
         return ( state, f"answered {_fmt_age( ( self._clock_fn() - at ).total_seconds() )} ago" )
 
