@@ -10,6 +10,9 @@ One is an honoured hold awaiting `user:rick`. One is its own `blocked` row that 
 or is operator-gated. One is an ask it sent that is unanswered and not expired. The container
 cannot read hold files, so the hold arrives as `hold_awaiting` on the fleet-state row.
 
+A seat's rows are found by persona alone, because a seat's project need not be its rows' project.
+Project decides only when two listed seats share a persona.
+
 Plan: planning-is-prompting src/rnd/2026.11.29-fleet-map-self-reported-overlay.md
 """
 
@@ -23,7 +26,7 @@ from cosa.rest.task_store_owed import blocker_is_terminal, item_blocker_ids
 from cosa.rest.task_store_rules import TERMINAL_STATUSES
 from cosa.utils.iso_timestamp import aware_moment
 from cosa.utils.notification_utils import sender_session_suffix
-from lupin_cli.claude_code.hooks.lib.session_bridge import canonical_persona_key, find_session_by_id
+from lupin_cli.claude_code.hooks.lib.session_bridge import _mtime_or_zero, build_live_bridge_index, canonical_persona_key, find_in_bridge_index
 
 
 OPERATOR_AWAITING = "user:rick"
@@ -109,9 +112,27 @@ def mismatch_flags( report, as_of, row_facts, stranded_titles, has_open_question
     return flags
 
 
-def _default_bridge( stable_session_id ):
-    """Read a seat's session bridge, without the pid check a container cannot make."""
-    return find_session_by_id( stable_session_id, check_pid=False )
+def _default_bridge( index, stable_session_id ):
+    """Return a seat's session bridge from an index of every bridge, or None."""
+    hit = find_in_bridge_index( index, stable_session_id )
+    return None if hit is None else hit[ 1 ]
+
+
+def _shared_mark( row_project, seat_project, sharer_projects ):
+    """
+    Say whether a row owned by a seat's persona belongs on that seat's card.
+
+    Requires:
+        - sharer_projects holds one project per listed seat with the persona, this seat included
+
+    Ensures:
+        - returns "" when one seat has the persona, or the row is in this seat's project
+        - returns None, for leave it off, when the row is in another sharer's project
+        - returns " (shared persona)" when the row is in no sharer's project
+    """
+    if len( sharer_projects ) < 2 or row_project == seat_project:
+        return ""
+    return None if row_project in sharer_projects else " (shared persona)"
 
 
 def _row_uuid( text ):
@@ -171,7 +192,7 @@ def _notification_questions( db_session, stable_session_id, now ):
     return open_asks, expired
 
 
-def _questions( db_session, repo, seat, owned, now ):
+def _questions( db_session, repo, seat, owned, marks, now ):
     """
     List every question the records hold for one seat, open ones first.
 
@@ -186,7 +207,7 @@ def _questions( db_session, repo, seat, owned, now ):
     for item in owned:
         waits_on_user = any( ref.get( "kind" ) == "user" for ref in item.blocked_by or [ ] )
         if item.status == "blocked" and ( waits_on_user or item.gate_class == "operator" ):
-            open_questions.append( { "text": item.title, "expired": False, "row": str( item.id ), "approvable": False } )
+            open_questions.append( { "text": item.title + marks[ item.id ], "expired": False, "row": str( item.id ), "approvable": False } )
 
     open_asks, expired = _notification_questions( db_session, seat[ "session_id" ], now )
 
@@ -207,21 +228,29 @@ def _own_events( db_session, stable_session_id, since ):
     return query.order_by( TaskEvent.ts, TaskEvent.id ).all()
 
 
-def _changes_by_others( db_session, owned, stable_session_id, as_of ):
+def _changes_by_others( db_session, persona, project, sharer_projects, stable_session_id, as_of ):
     """
     Say who else changed the seat's rows after its report. Not a flag: the seat may not know.
+
+    The events are read straight from the store, so a row closed or dropped since still counts.
 
     Ensures:
         - returns one sentence per other actor, in the order they first changed something
         - the actor is named without its session id
+        - a shared persona's rows are placed as `_shared_mark` says
     """
-    if as_of is None or not owned:
+    if as_of is None or not persona:
         return [ ]
-    events = db_session.query( TaskEvent ).filter(
-        TaskEvent.item_id.in_( [ item.id for item in owned ] ), TaskEvent.ts > as_of
+    found = db_session.query( TaskEvent, TaskItem.project ).join( TaskItem, TaskEvent.item_id == TaskItem.id ).filter(
+        TaskItem.owner_persona == persona, TaskEvent.ts > as_of
     ).order_by( TaskEvent.ts, TaskEvent.id ).all()
-    names = [ _SEAT_ACTOR_RE.sub( "", e.actor ) for e in events if not is_seat_actor( e.actor, stable_session_id ) ]
-    return [ f"changed by {name} since this report" for name in dict.fromkeys( names ) ]
+    said = [ ]
+    for e, row_project in found:
+        mark = _shared_mark( row_project, project, sharer_projects )
+        if mark is None or is_seat_actor( e.actor, stable_session_id ):
+            continue
+        said.append( f"changed by {_SEAT_ACTOR_RE.sub( '', e.actor )} since this report{mark}" )
+    return list( dict.fromkeys( said ) )
 
 
 def _timeline( db_session, stable_session_id, report, start, now ):
@@ -290,22 +319,22 @@ def _report_parts( report, now ):
     }
 
 
-def _seat_card( db_session, seat, stored, bridge, manager_id, now ):
+def _seat_card( db_session, seat, stored, persona, project, sharer_projects, bridge, manager_id, now ):
     """Build one seat's card from its fleet row, its stored report and the records."""
     sid     = seat[ "session_id" ]
     repo    = TaskRepository( db_session )
     report  = None if stored is None else stored[ "report" ]
     as_of   = None if stored is None else aware_moment( stored[ "as_of" ] )
-    persona = canonical_persona_key( seat.get( "persona" ) or ( stored or { } ).get( "persona" ) )
-    project = seat.get( "project" ) or ( stored or { } ).get( "project" )
 
-    owned = repo.query_tasks( owner_persona=persona, project=project, limit=MAX_ROWS_PER_SEAT ) if persona and project else [ ]
+    found = repo.query_tasks( owner_persona=persona, limit=MAX_ROWS_PER_SEAT ) if persona else [ ]
+    marks = { item.id: _shared_mark( item.project, project, sharer_projects ) for item in found }
+    owned = [ item for item in found if marks[ item.id ] is not None ]
 
     blockers = [ i for item in owned for i in item_blocker_ids( item.blocked_by ) ]
     statuses = repo.statuses_for_ids( blockers )
-    stranded = [ item.title for item in owned if blocker_is_terminal( item.status, item.blocked_by, statuses ) ]
+    stranded = [ item.title + marks[ item.id ] for item in owned if blocker_is_terminal( item.status, item.blocked_by, statuses ) ]
 
-    questions, has_open = _questions( db_session, repo, seat, owned, now )
+    questions, has_open = _questions( db_session, repo, seat, owned, marks, now )
     events              = _own_events( db_session, sid, as_of ) if as_of else [ ]
     flags               = mismatch_flags(
         report, as_of, { } if report is None else _report_row_facts( db_session, report ),
@@ -339,7 +368,7 @@ def _seat_card( db_session, seat, stored, bridge, manager_id, now ):
         "flags"                : flags,
         **_report_parts( report, now ),
         "questions"            : questions,
-        "changes_since_report" : _changes_by_others( db_session, owned, sid, as_of ),
+        "changes_since_report" : _changes_by_others( db_session, persona, project, sharer_projects, sid, as_of ),
         "timeline"             : _timeline( db_session, sid, report, spawned or now - LOOK_BACK, now ),
     }
 
@@ -353,7 +382,7 @@ def build_fleet_map( db_session, fleet_sessions, reports, now, bridge_fn=None ):
         - fleet_sessions is the fleet state's session rows; their session_id is the stable id
         - reports is the read route's `reports` list
         - now is an aware datetime
-        - bridge_fn( stable_session_id ) returns the seat's bridge dict or None; the default reads the file
+        - bridge_fn( stable_session_id ) returns the seat's bridge dict or None; the default reads\n          every bridge file once, newest first, with no pid check a container cannot make
 
     Ensures:
         - returns { snapshot_age, as_of, refresh, seats }, seats in the fleet state's order
@@ -361,7 +390,9 @@ def build_fleet_map( db_session, fleet_sessions, reports, now, bridge_fn=None ):
         - manager_session_id is the listed seat that the bridge's spawned_by names, else None
         - refresh and each seat's refresh fields are idle; the refresh route overwrites them
     """
-    bridge_fn = bridge_fn or _default_bridge
+    if bridge_fn is None:
+        index     = sorted( build_live_bridge_index(), key=lambda entry: _mtime_or_zero( entry[ 0 ] ), reverse=True )
+        bridge_fn = lambda sid: _default_bridge( index, sid )
     bridges   = { s[ "session_id" ]: bridge_fn( s[ "session_id" ] ) or { } for s in fleet_sessions }
 
     known_as = { }
@@ -370,10 +401,19 @@ def build_fleet_map( db_session, fleet_sessions, reports, now, bridge_fn=None ):
             if alias: known_as[ alias ] = sid
 
     by_seat = { r[ "stable_session_id" ]: r for r in reports }
-    seats   = [
-        _seat_card( db_session, s, by_seat.get( s[ "session_id" ] ), bridges[ s[ "session_id" ] ],
+    named   = [ ]
+    sharers = { }
+    for s in fleet_sessions:
+        stored  = by_seat.get( s[ "session_id" ] )
+        persona = canonical_persona_key( s.get( "persona" ) or ( stored or { } ).get( "persona" ) )
+        project = s.get( "project" ) or ( stored or { } ).get( "project" )
+        named.append( ( s, stored, persona, project ) )
+        sharers.setdefault( persona, [ ] ).append( project )
+
+    seats = [
+        _seat_card( db_session, s, stored, persona, project, sharers[ persona ], bridges[ s[ "session_id" ] ],
                     known_as.get( bridges[ s[ "session_id" ] ].get( "spawned_by" ) ), now )
-        for s in fleet_sessions
+        for s, stored, persona, project in named
     ]
 
     newest = max( ( aware_moment( r[ "as_of" ] ) for r in reports ), default=None )

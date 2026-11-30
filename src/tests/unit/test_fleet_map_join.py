@@ -5,6 +5,7 @@ Two seats are present in every flag test, so a card cannot pass by borrowing the
 records. The store is read through the real repository.
 """
 
+import os
 import uuid
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
@@ -161,13 +162,33 @@ class TestWaitingOnYou:
         ( { "status": "blocked", "blocked_by": [ { "kind": "persona", "id": "x" } ], "gate_class": "operator" }, True ),
         ( { "status": "blocked", "blocked_by": [ { "kind": "persona", "id": "x" } ] }, False ),
         ( { "status": "parked", "gate_class": "operator" }, False ),
-        ( { "status": "blocked", "blocked_by": [ { "kind": "user", "id": "rick" } ], "project": "other" }, False ),
+        ( { "status": "blocked", "blocked_by": [ { "kind": "user", "id": "rick" } ], "project": "other" }, True ),
     ] )
-    def test_which_rows_count_scoped_by_persona_and_project( self, db, kwargs, counts ):
+    def test_which_rows_count_for_a_seat_by_persona_alone( self, db, kwargs, counts ):
         row( db, "x", **kwargs )
         got = cards( db )
         assert got[ ANN ][ "waiting_on_user" ] is counts
         assert got[ BOB ][ "waiting_on_user" ] is False
+
+    def test_two_seats_sharing_a_persona_split_rows_by_project_and_both_show_strays( self, db ):
+        closed = row( db, "x", owner="zed", status="done" )
+        for name, project in ( ( "mine", "lupin" ), ( "theirs", "plan" ), ( "stray", "other" ) ):
+            row( db, name, status="blocked", project=project,
+                 blocked_by=[ { "kind": "user", "id": "rick" }, { "kind": "item", "id": closed } ] )
+            event( db, name, f"{name}-actor 1a2b3c4d", "amended", 5 )
+        got = cards( db, seats=[ seat(), seat( BOB, "Ann", "plan" ) ], reports=[ stored( minutes=22 ), stored( BOB, minutes=22 ) ] )
+        for sid, own in ( ( ANN, "mine" ), ( BOB, "theirs" ) ):
+            want = { f"title {own}", "title stray (shared persona)" }
+            assert { q[ "text" ] for q in got[ sid ][ "questions" ] } == want
+            assert { f[ "text" ] for f in got[ sid ][ "flags" ] if f[ "code" ] == "blocked_on_finished_work" } == {
+                f"is blocked on finished work: {t}" for t in want }
+            assert set( got[ sid ][ "changes_since_report" ] ) == {
+                f"changed by {own}-actor since this report", "changed by stray-actor since this report (shared persona)" }
+
+    def test_an_expired_ask_for_a_held_row_is_not_approvable( self, db ):
+        held = row( db, "held", owner="zed", status="not_approved" )
+        ask( db, "old", state="expired", task_id=held )
+        assert cards( db )[ ANN ][ "questions" ] == [ { "text": "question old", "expired": True, "row": held, "approvable": False } ]
 
     def test_a_live_ask_is_open_and_goes_to_the_sender_only( self, db ):
         held = row( db, "held", owner="zed", status="not_approved" )
@@ -244,6 +265,14 @@ class TestReportStale:
         assert codes( got[ ANN ] ) == []
         assert got[ BOB ][ "changes_since_report" ] == []
 
+    @pytest.mark.parametrize( "status", [ "done", "dropped", "wont_fix" ] )
+    def test_a_row_closed_after_the_report_is_listed( self, db, status ):
+        row( db, "x", status=status )
+        event( db, "x", "maria 1a2b3c4d", f"queued->{status}", 5 )
+        got = cards( db, reports=[ stored( minutes=22 ), stored( BOB, minutes=22 ) ] )
+        assert got[ ANN ][ "changes_since_report" ] == [ "changed by maria since this report" ]
+        assert got[ BOB ][ "changes_since_report" ] == []
+
     @pytest.mark.parametrize( "actor, mine", [
         ( "ann aaaaaaaa", True ),
         ( "extra 1 aaaaaaaa", True ),
@@ -301,11 +330,16 @@ class TestCard:
         assert got[ BOB ][ "manager_session_id" ] is None
         assert cards( db, bridges={ ANN: { "spawned_by": "gone", "session_id": "now" } } )[ ANN ][ "manager_session_id" ] is None
 
-    def test_the_default_bridge_reader_skips_the_pid_check( self, db ):
-        with patch.object( join, "find_session_by_id", return_value={ "fleet_report_tool": True } ) as read:
-            got = join.build_fleet_map( db, [ seat() ], [], NOW )
-        read.assert_called_once_with( ANN, check_pid=False )
-        assert got[ "seats" ][ 0 ][ "no_report_text" ] == "no report yet"
+    def test_the_default_reader_indexes_once_and_the_newest_bridge_wins( self, db, tmp_path ):
+        old, new = tmp_path / "old.json", tmp_path / "new.json"
+        for path, mtime in ( ( old, 100 ), ( new, 200 ) ):
+            path.write_text( "{}" )
+            os.utime( path, ( mtime, mtime ) )
+        index = [ ( old, { "voice_persona": { "icon": "O" } }, [ ANN ] ), ( new, { "voice_persona": { "icon": "N" } }, [ ANN ] ) ]
+        with patch.object( join, "build_live_bridge_index", return_value=index ) as read:
+            got = join.build_fleet_map( db, [ seat(), seat( BOB, "Bob" ) ], [], NOW )
+        read.assert_called_once_with()
+        assert [ c[ "icon" ] for c in got[ "seats" ] ] == [ "N", None ]
 
 
 class TestTimeline:
