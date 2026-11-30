@@ -5,9 +5,7 @@ The identity is passed in by the caller, which reads it from its own session bri
 itself takes no identity argument, so a seat does not type who it is.
 """
 
-from lupin_cli.claude_code.hooks.lib.session_bridge import (
-    _load_bridge_object, atomic_write_json, find_session_path_by_id,
-)
+from lupin_cli.claude_code.hooks.lib.session_bridge import set_bridge_field
 from lupin_mcp.task_store_tools import task_store_request
 
 
@@ -69,12 +67,4 @@ def mark_fleet_report_tool( session_id ):
         - returns False when no bridge file exists yet or it cannot be read; never creates one
         - never raises
     """
-    try:
-        path = find_session_path_by_id( session_id )
-        if not path: return False
-        data = _load_bridge_object( path )
-        if data.get( FLEET_REPORT_BRIDGE_FIELD ) is True: return True
-        data[ FLEET_REPORT_BRIDGE_FIELD ] = True
-        return atomic_write_json( path, data )
-    except ( ValueError, OSError ):
-        return False
+    return set_bridge_field( session_id, FLEET_REPORT_BRIDGE_FIELD, True, skip_unchanged=True )

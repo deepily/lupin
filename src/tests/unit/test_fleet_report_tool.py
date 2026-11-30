@@ -5,6 +5,7 @@ import json
 
 import pytest
 
+from lupin_cli.claude_code.hooks.lib import session_bridge
 from lupin_mcp import cosa_voice_mcp as mcp_module
 from lupin_mcp import fleet_report_tools as tools
 
@@ -89,7 +90,7 @@ def test_a_guessed_identity_sends_nothing( seat, sent, monkeypatch ):
 def bridge( tmp_path, monkeypatch ):
     path = tmp_path / "cc-1.json"
     path.write_text( json.dumps( { "session_id": CURRENT, "keep": 1 } ) )
-    monkeypatch.setattr( tools, "find_session_path_by_id", lambda sid: path if sid == CURRENT else None )
+    monkeypatch.setattr( session_bridge, "find_session_path_by_id", lambda sid: path if sid == CURRENT else None )
     return path
 
 
@@ -100,7 +101,7 @@ def test_the_flag_is_a_boolean_beside_what_the_bridge_already_holds( bridge ):
 
 def test_a_marked_bridge_is_not_written_again( bridge, monkeypatch ):
     tools.mark_fleet_report_tool( CURRENT )
-    monkeypatch.setattr( tools, "atomic_write_json", lambda *a: pytest.fail( "wrote again" ) )
+    monkeypatch.setattr( session_bridge, "atomic_write_json", lambda *a: pytest.fail( "wrote again" ) )
     assert tools.mark_fleet_report_tool( CURRENT ) is True
 
 

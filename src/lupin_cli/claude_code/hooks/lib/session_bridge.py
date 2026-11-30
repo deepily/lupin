@@ -1339,6 +1339,36 @@ def get_speakerphone( session_id, missing_field=None ):
         return False
 
 
+def set_bridge_field( session_id, key, value, skip_unchanged=False ):
+    """
+    Write one field to a session's bridge file, keeping every other field.
+
+    Requires:
+        - session_id is a string (full UUID or 8-char prefix)
+        - key is the bridge field name
+        - value is JSON-serializable and is stored as given
+
+    Ensures:
+        - returns True when the bridge was found and atomic_write_json succeeded
+        - returns False for a missing bridge, a parse error, an unreadable file or a failed write
+        - never creates a bridge and never raises
+        - with skip_unchanged, a field already holding this value in this type is not written
+          again, so the file's mtime does not move, and the answer is True
+    """
+    path = find_session_path_by_id( session_id )
+    if not path:
+        return False
+
+    try:
+        data = _load_bridge_object( path )
+        if skip_unchanged and key in data and type( data[ key ] ) is type( value ) and data[ key ] == value:
+            return True
+        data[ key ] = value
+        return atomic_write_json( path, data )
+    except ( ValueError, OSError ):
+        return False
+
+
 def set_speakerphone( session_id, on ):
     """
     Write the `speakerphone_on` flag to the bridge file for a given session_id.
@@ -1405,16 +1435,7 @@ def set_manager_figure_implicit( session_id, flag ):
     Returns:
         bool: True on successful write, False otherwise
     """
-    path = find_session_path_by_id( session_id )
-    if not path:
-        return False
-
-    try:
-        data = _load_bridge_object( path )
-        data[ MANAGER_FIGURE_BRIDGE_FIELD ] = bool( flag )
-        return atomic_write_json( path, data )
-    except ( json.JSONDecodeError, OSError ):
-        return False
+    return set_bridge_field( session_id, MANAGER_FIGURE_BRIDGE_FIELD, bool( flag ) )
 
 
 def get_last_autonarrated_turn_id( session_id ):
@@ -1471,15 +1492,7 @@ def set_last_autonarrated_turn_id( session_id, turn_id ):
     Returns:
         bool: True on successful write
     """
-    path = find_session_path_by_id( session_id )
-    if not path:
-        return False
-    try:
-        data = _load_bridge_object( path )
-        data[ "last_autonarrated_turn_id" ] = str( turn_id )
-        return atomic_write_json( path, data )
-    except ( json.JSONDecodeError, OSError ):
-        return False
+    return set_bridge_field( session_id, "last_autonarrated_turn_id", str( turn_id ) )
 
 
 def _get_dict_field( session_id, key ):
@@ -1524,15 +1537,7 @@ def _set_str_field( session_id, key, value ):
     """
     if not session_id or not value:
         return False
-    path = find_session_path_by_id( session_id )
-    if not path:
-        return False
-    try:
-        data = _load_bridge_object( path )
-        data[ key ] = str( value )
-        return atomic_write_json( path, data )
-    except ( json.JSONDecodeError, OSError ):
-        return False
+    return set_bridge_field( session_id, key, str( value ) )
 
 
 def set_owner_user_id( session_id, owner_user_id ):
@@ -1648,16 +1653,7 @@ def set_voice_persona( session_id, persona ):
     Returns:
         bool: True on successful write, False otherwise
     """
-    path = find_session_path_by_id( session_id )
-    if not path:
-        return False
-
-    try:
-        data = _load_bridge_object( path )
-        data[ "voice_persona" ] = persona
-        return atomic_write_json( path, data )
-    except ( json.JSONDecodeError, OSError ):
-        return False
+    return set_bridge_field( session_id, "voice_persona", persona )
 
 
 def get_idle_detection( session_id ):
