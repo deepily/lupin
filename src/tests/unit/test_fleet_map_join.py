@@ -313,7 +313,7 @@ class TestCard:
         assert set( card ) == { "session_id", "persona", "icon", "project", "manager_session_id", "liveness", "spawned_at", "spawned_text",
                                 "as_of", "work_state", "headline", "report_age", "no_report_text", "identity_text", "refresh_state",
                                 "refresh_text", "waiting_on_user", "flags", "now", "just_finished", "up_next", "blocked_on", "depends_on",
-                                "questions", "changes_since_report", "timeline", "message_job_id" }
+                                "questions", "changes_since_report", "timeline", "message_job_id", "manager_figure" }
         assert card[ "spawned_text" ] == "spawned 2 h ago" and card[ "report_age" ] == "22 min old" and card[ "liveness" ] == "LIVE"
         assert card[ "identity_text" ] == "identity not yet confirmed" and card[ "no_report_text" ] is None
         assert card[ "refresh_state" ] == "idle" and card[ "refresh_text" ] == ""
@@ -337,6 +337,16 @@ class TestCard:
         assert got[ ANN ][ "manager_session_id" ] == BOB
         assert got[ BOB ][ "manager_session_id" ] is None
         assert cards( db, bridges={ ANN: { "spawned_by": "gone", "session_id": "now" } } )[ ANN ][ "manager_session_id" ] is None
+
+    @pytest.mark.parametrize( "bridge, expected", [
+        ( { "role": "manager" }, True ),
+        ( { "manager_figure_implicit": True }, True ),
+        ( { "role": "worker", "manager_figure_implicit": False }, False ),
+        ( { "role": "worker" }, False ),
+        ( { }, False ),
+    ] )
+    def test_the_manager_flag_is_the_bridges_not_the_trees( self, db, bridge, expected ):
+        assert cards( db, seats=[ seat() ], bridges={ ANN: bridge } )[ ANN ][ "manager_figure" ] is expected
 
     def test_the_default_reader_indexes_once_and_the_newest_bridge_wins( self, db, tmp_path ):
         old, new = tmp_path / "old.json", tmp_path / "new.json"

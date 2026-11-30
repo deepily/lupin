@@ -178,18 +178,15 @@ export function blockedOnOperator( seat ) {
 }
 
 /**
- * Whether the map shows this seat as a manager.
+ * Whether the server marks this seat as a manager.
  *
- * Ensures: true for a seat that others report to, or one that reports to no listed seat.
+ * Ensures: true only for `manager_figure` true; who reports to whom is not read.
  *
  * @param {any} seat
- * @param {any[]} seats
  * @returns {boolean}
  */
-export function isManager( seat, seats ) {
-  const others = seats.filter( ( s ) => s.session_id !== seat.session_id );
-  return others.some( ( s ) => s.manager_session_id === seat.session_id )
-    || !others.some( ( s ) => s.session_id === seat.manager_session_id );
+export function isManager( seat ) {
+  return seat.manager_figure === true;
 }
 
 /**
@@ -536,7 +533,7 @@ export function createFleetMap( opts ) {
       return;
     }
     nodes.cards.replaceChildren( ...ordered.map( ( { seat, depth } ) => card( doc, seat, depth, stopped,
-      Boolean( messaging ) && blockedOnOperator( seat ) && isManager( seat, seats() ) ) ) );
+      Boolean( messaging ) && blockedOnOperator( seat ) && isManager( seat ) ) ) );
   }
 
   function paintDrawer() {
@@ -705,7 +702,7 @@ export function createFleetMap( opts ) {
       "aria-label" : `Message ${seat.persona}` },
       el( doc, "header", {}, el( doc, "h3", {}, `💬 ${seat.persona}` ), shut ),
       text, error, el( doc, "footer", {}, mic, send ) );
-    popup = { root, text, error, send, seat };
+    popup = { root, text, error, send, mic, seat };
     nodes.notice.hidden = true;
     nodes.panel.append( root );
     text.focus();
@@ -730,6 +727,8 @@ export function createFleetMap( opts ) {
       mine.error.hidden = false;
       mine.send.disabled = false;
     };
+    // Both pages class their mic while it records or transcribes; the words are not in the box yet.
+    if ( mine.mic.matches( ".recording, .processing" ) ) return fail( "the dictation is not in the box yet. Stop the mic, then send." );
     if ( !text ) return fail( "the message is empty." );
     if ( !from ) return fail( "you are not signed in." );
     if ( !mine.seat.project ) return fail( "the map does not know this seat's project." );

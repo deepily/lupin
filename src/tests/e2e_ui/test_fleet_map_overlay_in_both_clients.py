@@ -322,7 +322,7 @@ def test_a_lost_push_and_a_failed_read_leave_no_card_asking( logged_in_page, cli
 
 def _blocked_manager():
     body = copy.deepcopy( SNAPSHOT )
-    body[ "seats" ][ 0 ].update( { "waiting_on_user": True, "message_job_id": "feedc0de" } )
+    body[ "seats" ][ 0 ].update( { "waiting_on_user": True, "message_job_id": "feedc0de", "manager_figure": True } )
     return body
 
 

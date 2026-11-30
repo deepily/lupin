@@ -1070,15 +1070,10 @@ test( "blocked on the operator means an open question, a reported wait or a repo
   assert.equal( blockedOnOperator( {} ), false );
 } );
 
-test( "a manager is a seat others report to, or one that reports to no listed seat", () => {
-  const seats = [
-    { session_id : "top",  manager_session_id : null },
-    { session_id : "mid",  manager_session_id : "top" },
-    { session_id : "leaf", manager_session_id : "mid" },
-    { session_id : "lost", manager_session_id : "gone" },
-    { session_id : "self", manager_session_id : "self" },
-  ];
-  assert.deepEqual( seats.filter( ( s ) => isManager( s, seats ) ).map( ( s ) => s.session_id ), [ "top", "mid", "lost", "self" ] );
+test( "a manager is a seat the server marks as one, whoever reports to whom", () => {
+  assert.equal( isManager( { manager_figure : true } ), true );
+  assert.equal( isManager( { manager_figure : false, manager_session_id : null } ), false );
+  assert.equal( isManager( { manager_session_id : null } ), false );
 } );
 
 test( "a card without the button gains no stray text", async () => {
@@ -1098,6 +1093,28 @@ test( "only a manager blocked on the operator has a message button", async () =>
   await talking();
   assert.deepEqual( asks(), [ CHEECH ] );
   assert.equal( $( "fleet-map-message-btn" ).getAttribute( "aria-label" ), "Message cheech" );
+} );
+
+test( "a lone blocked worker, with no manager listed, has no message button", async () => {
+  const body = blocked();
+  body.seats = [ { ...body.seats[ 0 ], manager_figure : false, manager_session_id : null } ];
+  await talking( body );
+  assert.equal( all( "fleet-map-card" ).length, 1 );
+  assert.deepEqual( asks(), [] );
+} );
+
+for ( const state of [ "recording", "processing" ] ) test( `Send waits while the mic is ${state}, then sends the dictated text`, async () => {
+  const h = await talking( blocked(), { delivered : true } );
+  openAsk();
+  const mic = $( "fleet-map-message-mic-btn" );
+  mic.classList.add( state );
+  await send();
+  assert.equal( h.calls.length, 1, "a message went out before the dictation landed" );
+  assert.match( popup()!.textContent!, /Not sent: the dictation is not in the box yet/ );
+  box().value = "the dictated words";
+  mic.classList.remove( state );
+  await send();
+  assert.equal( new URL( h.calls[ 1 ]!.split( " " )[ 1 ]!, "http://x" ).searchParams.get( "message" ), "the dictated words" );
 } );
 
 test( "a manager that is not blocked has no message button", async () => {

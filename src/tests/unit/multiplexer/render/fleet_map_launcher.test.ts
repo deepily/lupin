@@ -33,14 +33,16 @@ beforeEach( () => {
 // The three things the message pop-up borrows from the page, with a recorder that only keeps notes.
 function lent( notes: string[] = [] ) {
   let active: string | null = null;
+  let cancelled: ( () => void ) | undefined;
   return {
     userEmail : () => "rick@example.test",
     authToken : () => "token",
     recorder  : {
-      startRecording     : async ( o: { contextId: string; authToken?: string | null } ) => { active = o.contextId; notes.push( `start ${o.contextId} ${o.authToken}` ); },
+      startRecording     : async ( o: { contextId: string; authToken?: string | null; onCancel?: () => void } ) => { active = o.contextId; cancelled = o.onCancel; notes.push( `start ${o.contextId} ${o.authToken}` ); },
       stopRecording      : async ( id: string ) => { active = null; notes.push( `stop ${id}` ); },
       getActiveContextId : () => active,
-      cancelRecording    : ( id: string ) => { active = null; notes.push( `cancel ${id}` ); },
+      // The real manager tells the mic about a cancel, which puts the button back to idle.
+      cancelRecording    : ( id: string ) => { active = null; notes.push( `cancel ${id}` ); cancelled?.(); },
     },
   };
 }

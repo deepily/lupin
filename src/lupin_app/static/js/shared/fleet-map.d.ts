@@ -61,8 +61,8 @@ export declare function snapshotFromReports( body: unknown ): any;
 export declare function headerState( snapshot: any, stopped: boolean ): { refreshing: boolean; text: string; waiting: number };
 /** Whether the map says this seat is blocked on the operator. */
 export declare function blockedOnOperator( seat: any ): boolean;
-/** Whether the map shows this seat as a manager. */
-export declare function isManager( seat: any, seats: any[] ): boolean;
+/** Whether the server marks this seat as a manager. */
+export declare function isManager( seat: any ): boolean;
 /** The request path that sends one typed message to a seat's session. */
 export declare function messagePath( seat: any, text: string, from: string ): string;
 /** Builds the overlay controller. Nothing is drawn until `open`. */
