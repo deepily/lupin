@@ -240,12 +240,12 @@ def test_installing_a_missing_tool_makes_a_published_index_stale_and_ensure_rebu
     """An index built while typescript was absent must not stay fresh once it is installed."""
     root = make_repo( tmp_path ); spec = sp.spec_for( root ); out = tmp_path / "out"
     monkeypatch.delenv( "LUPIN_ROOT" )                                                   # no typescript reachable
-    g1 = bd.ensure( root, out )
+    g1 = bd.ensure( root, out, spec )                                                    # passing the spec: ensure builds no ConfigurationManager, which needs LUPIN_ROOT
     assert bd.read_header( g1 )[ "missing_dependencies" ] == [ "typescript" ] and not any( r[ "lang" ] == "ts" for r in bd.read_symbols( g1 ) )
     assert bd.is_fresh( spec, out ) is True                                              # nothing changed yet
     monkeypatch.setenv( "LUPIN_ROOT", str( REPO_ROOT ) )                                 # typescript appears
     assert bd.is_fresh( spec, out ) is False
-    g2 = bd.ensure( root, out )
+    g2 = bd.ensure( root, out, spec )
     assert g2 != g1                                                                      # a new generation, not the stale one renamed
     assert bd.read_header( g2 )[ "missing_dependencies" ] == [] and any( r[ "lang" ] == "ts" for r in bd.read_symbols( g2 ) )
     assert bd.is_fresh( spec, out ) is True
