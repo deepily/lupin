@@ -64,6 +64,12 @@ def test_a_planting_run_reports_pool_small_planted_and_failed_by_kind_and_names_
     assert got[ "dart_kinds_without_a_plant" ] == [ k for k in plant.DART_KINDS if k != "method" ]
 
 
+def test_a_definition_exactly_at_the_minimum_is_not_counted_as_under_it():
+    wiring = { "server_defs": [ dart_rec( "C.below", nodes=24 ), dart_rec( "C.at", nodes=25 ) ], "client_defs": [] }
+    got    = lp._dart_figures( wiring, { "planted": [], "failed": [] }, 25 )
+    assert got[ "dart_kinds" ][ "method" ][ "under_min_nodes" ] == 1
+
+
 @pytest.mark.parametrize( "lang", [ "dart", "py" ] )
 def test_the_proof_record_reports_the_reviewers_plant_failures_by_kind_for_dart_only( tmp_path, lang ):
     toy    = Toy( tmp_path )

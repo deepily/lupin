@@ -94,6 +94,9 @@ def test_the_proof_runs_end_to_end_on_a_second_repo_and_never_reads_lupins_monol
     planted = json.loads( ( out / "key" / lp.PLANTED_FILE ).read_text( encoding="utf-8" ) )[ "planted" ]
     key     = out / "key" / lp.KEY_FILE
     assert { p[ "original" ][ "lang" ] for p in planted } == { "py", "dart" } and made[ "monolith" ] == { "structural": 0, "neighbour": 0, "nominated": 0 }
+    from_dart = sum( p[ "original" ][ "lang" ] == "dart" for p in planted )
+    assert { k: made[ "dart_kinds" ][ k ][ "planted" ] for k in ( "function", "method" ) } == { "function": from_dart, "method": 0 }, "the run returns the figures by kind"
+    assert made[ "dart_kinds_without_a_plant" ] == [ k for k in plant.DART_KINDS if k != "function" ]
     assert json.loads( key.read_text( encoding="utf-8" ) )[ "monolith_blob" ] is None
     assert { p[ "original" ][ "file" ].split( "/" )[ 0 ] for p in planted } == { "pkg", "lib" }, "every sample is the target repo's own"
     truth  = { pr.label_key( row[ "a" ], row[ "b" ] ): True for row in ll.key_rows( key ).values() }
