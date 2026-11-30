@@ -217,7 +217,7 @@ def pipeline( monkeypatch, tmp_path ):
     for wiki in ( tmp_path, tmp_path / "lupin" / "src" / "docs" / "wiki" ):
         ( wiki / "capabilities" ).mkdir( parents=True, exist_ok=True )
         ( wiki / "capabilities" / "a.md" ).write_text( "# a\n" )
-    monkeypatch.setattr( lt.build_mod, "ensure", lambda root, out: "gen-dir" )
+    monkeypatch.setattr( lt.build_mod, "ensure", lambda root, out, spec=None: "gen-dir" )
     monkeypatch.setattr( lt.build_mod, "read_header", lambda gen: { "symbols_sha": "idx-sha", "counts": { "symbols": 5 } } )
     monkeypatch.setattr( lt, "queue", lambda wiki, gen: [ { "kind": "stale" }, { "kind": "orphan" } ] )
 
@@ -707,7 +707,7 @@ def mobile_wiki( tmp_path, monkeypatch ):
     ( wiki / "capabilities" ).mkdir( parents=True )
     ( wiki / "capabilities" / "a.md" ).write_text( "# a\n" )
     seen = {}
-    monkeypatch.setattr( lt.build_mod, "ensure", lambda root, out: seen.update( root=root, out=out ) or "mobile-gen" )
+    monkeypatch.setattr( lt.build_mod, "ensure", lambda root, out, spec=None: seen.update( root=root, out=out ) or "mobile-gen" )
     monkeypatch.setattr( lt.build_mod, "read_header", lambda gen: { "symbols_sha": "dart-sha", "counts": { "symbols": 9 } } )
     monkeypatch.setattr( lt, "queue", lambda wiki_dir, gen: seen.update( wiki=str( wiki_dir ), gen=gen ) or [ { "kind": "orphan" } ] * 16 )
     return types.SimpleNamespace( corpus=mobile_corpus( root=str( tmp_path / "mobile" ), wiki_dir=str( wiki ) ), seen=seen )

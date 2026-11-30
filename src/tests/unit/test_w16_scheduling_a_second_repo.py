@@ -28,7 +28,7 @@ from cosa.rest import job_service as svc
 from cosa.utils import polling
 from lupin_mcp import duplicate_check_daily as dd
 from lupin_mcp import cron_generate as cg
-from tests.unit.second_repo_helpers import LayeredSettings
+from tests.unit.second_repo_helpers import LayeredSettings, mobile_index_keys_blank
 from lupin_mcp import duplicate_check_history as history
 from lupin_mcp import job_run
 from lupin_mcp import job_summary as js
@@ -106,8 +106,7 @@ def test_a_mobile_shaped_tree_with_blank_index_keys_gets_the_detected_spec( tmp_
     root = tmp_path / "lupin-mobile"
     for folder in ( "lib", "tool", "src/scripts" ): ( root / folder ).mkdir( parents=True )
     ( root / "pubspec.yaml" ).write_text( "name: x\n" )
-    blank    = { chs.repo_key( "lupin-mobile", kind ): "" for kind in chs.PER_REPO_KINDS if kind.startswith( "index " ) }
-    spec     = sp.spec_for( root, LayeredSettings( blank, ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" ) ), "lupin-mobile" )
+    spec     = sp.spec_for( root, LayeredSettings( mobile_index_keys_blank(), ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" ) ), "lupin-mobile" )
     detected = sp.detected_spec( root.resolve() )
     for field in ( "py_roots", "js_roots", "dart_roots", "skip_parts" ):
         assert getattr( spec, field ) == getattr( detected, field ), field

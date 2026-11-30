@@ -16,7 +16,7 @@ from cosa.rest import job_registry
 from lupin_mcp import reuse_ledger as rl
 from lupin_mcp import reuse_ledger_sync as sync_mod
 from lupin_mcp import reuse_tools as rt
-from tests.unit.second_repo_helpers import write_registry
+from tests.unit.second_repo_helpers import blank_mobile_index_keys, write_registry
 from tests.unit.test_reuse_ledger_sync import config, limit       # noqa: F401  (fixtures)
 from tests.unit.test_reuse_tools import UNREL
 
@@ -52,6 +52,7 @@ def home( tmp_path, monkeypatch ):
     ( checkout / "app" / "settings.py" ).write_text( SOURCE, encoding="utf-8" )
     for name in ( "lupin", MOBILE ): ( tmp_path / "projects-data" / name ).mkdir( parents=True )
     monkeypatch.setenv( "DEEPILY_DATA_DIR", str( tmp_path / "projects-data" ) )
+    blank_mobile_index_keys( monkeypatch )
 
     read = job_registry.load_registry
 

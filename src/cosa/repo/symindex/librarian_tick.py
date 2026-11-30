@@ -23,7 +23,8 @@ configuration (`wiki librarian mobile repo root`). It freshens that repo's Dart 
 `src/docs/wiki` against it. Its rollup rows go under their own correlation key, owned by the
 mobile wiki's owner persona. The mobile repo is only read: nothing is committed, staged or written
 inside it, and its index lives in the fleet data folder. Once the switch `cron job wiki-librarian-lupin-mobile
-enabled` reads true, that job owns the mobile wiki and Lupin's tick leaves it alone.
+enabled` reads true, that job owns the mobile wiki and Lupin's tick leaves it alone. Until then the
+tick indexes the mobile app by detection and does not read the app's `index` keys.
 
 The tick also carries the vector set's staleness verdict (vector_status.py) on its report. It does so
 whether or not the daily vector refresh job is switched on.
@@ -49,6 +50,7 @@ import sys
 from cosa.repo import code_health_settings as chs
 from cosa.repo.symindex import build as build_mod
 from cosa.repo.symindex import paths
+from cosa.repo.symindex import spec as spec_mod
 from cosa.repo.symindex.librarian_queue import CORRELATION_KEY, MOBILE_CORRELATION_KEY, MOBILE_ROLLUP_PREFIX, ROLLUP_PREFIX, Librarian
 from cosa.repo.symindex.task_store_adapter import TaskStoreAdapter
 from cosa.repo.symindex.wiki_lint import queue
@@ -348,6 +350,7 @@ def run_mobile( corpus, librarian, log ):
     Ensures:
         - returns ( ok, summary ); summary holds findings and the sync counts when ok, and a reason when not
         - the index is freshened, or built, in the configured index folder, or the default folder for that repo
+        - the files indexed are the detected ones; the mobile app's `external repo lupin-mobile index *` keys are for its own job
         - a wiki with no capability page, or an index with no symbols, is refused before the sync so an empty lint read cannot clear the rollups
         - a store that could not be read returns not ok with the reason
         - nothing is committed or written inside the mobile repo
@@ -356,7 +359,7 @@ def run_mobile( corpus, librarian, log ):
     if not list( ( pathlib.Path( wiki_dir ) / "capabilities" ).glob( "*.md" ) ):
         log( f"lupin-mobile corpus refused: no capability page under {wiki_dir}; an empty lint read would clear every open rollup" )
         return False, { "reason": "no capability page" }
-    gen    = build_mod.ensure( corpus[ "root" ], corpus[ "index_dir" ] or paths.default_out_dir( corpus[ "root" ] ) )
+    gen    = build_mod.ensure( corpus[ "root" ], corpus[ "index_dir" ] or paths.default_out_dir( corpus[ "root" ] ), spec_mod.detected_spec( corpus[ "root" ] ) )
     header = build_mod.read_header( gen )
     if not header[ "counts" ][ "symbols" ]:
         log( "lupin-mobile corpus refused: the Dart index holds no symbols; an empty lint read would clear every open rollup" )

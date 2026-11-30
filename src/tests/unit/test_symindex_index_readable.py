@@ -11,6 +11,7 @@ from cosa.repo.symindex import build as sx_build
 from cosa.repo.symindex import paths
 from cosa.repo.symindex import wiki_lint
 from lupin_mcp import reuse_tools as rt
+from tests.unit.second_repo_helpers import blank_mobile_index_keys
 from tests.unit.symindex_helpers import make_lupin_repo, make_repo
 
 REGISTERED = [ "lupin", "lupin-mobile" ]
@@ -24,6 +25,7 @@ def data( monkeypatch, tmp_path ):
     """
     monkeypatch.setattr( paths, "data_dir", lambda root: tmp_path / "data" )
     monkeypatch.setattr( paths, "registered_repo_names", lambda config=None: REGISTERED )
+    blank_mobile_index_keys( monkeypatch )
     return tmp_path / "data"
 
 

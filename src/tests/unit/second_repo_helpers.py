@@ -8,9 +8,11 @@ import hashlib
 import pathlib
 import shutil
 
+from cosa.repo import code_health_settings as chs
 from cosa.repo.duplicate_check import structural
 from cosa.utils.csv_text import split_csv
 from cosa.repo.symindex import dart_extractor
+from cosa.repo.symindex.candidates import storage_paths
 from tests.unit.symindex_helpers import make_repo
 from tests.unit.test_duplicate_check_daily import commit
 from tests.unit.test_job_registry_and_service import write_registry
@@ -156,3 +158,20 @@ def require_tools( root, dart=True ):
     if shutil.which( "node" ) is None: raise RuntimeError( "node is missing; this leg fails, it is not skipped" )
     structural._jscpd_script()
     if dart: dart_extractor.check_dependencies( root )
+
+
+def mobile_index_keys_blank():
+    """Ensures: returns each `external repo lupin-mobile index *` key mapped to blank."""
+    return { chs.repo_key( "lupin-mobile", kind ): "" for kind in chs.PER_REPO_KINDS if kind.startswith( "index " ) }
+
+
+def blank_mobile_index_keys( monkeypatch ):
+    """
+    Make the process's own configuration answer blank for the mobile index keys.
+
+    Ensures:
+        - a fixture tree named lupin-mobile is then indexed by detection, whatever the committed INI holds
+        - every other key reads as committed
+    """
+    real = storage_paths.build_config
+    monkeypatch.setattr( storage_paths, "build_config", lambda: LayeredSettings( mobile_index_keys_blank(), real() ) )
