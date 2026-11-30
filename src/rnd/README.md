@@ -226,3 +226,5 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 **Code reuse review**: [**The ratio gate's free creates (2026-11-28)**](v0.2.4/2026.11.28-ratio-gate-free-creates-reuse-review.md) — row `57dd9288`. The outcome line for the new setting's getter.
 
 **Code reuse review**: [**Seat teardown waits with the shared poll loop (2026-11-30)**](v0.2.5/2026.11.30-teardown-poll-until-reuse-review.md) — row `36ef872e`. The outcome line for reusing `poll_until`.
+
+**Code reuse review**: [**Muted workers are sent to their manager (2026-11-30)**](v0.2.5/2026.11.30-muted-worker-routing-reuse-review.md) — row `550ee39a`. The outcome line for `_may_ask_user`.
