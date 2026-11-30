@@ -40,6 +40,7 @@ Drafted from the symbol index built at lupin `a7f2af593` (7,240 public symbols, 
 - [[reap-memento-checks]] — how a reap asks each seat for a memento, proves it is usable and reports the seats that lack one. `lupin_mcp` (reap_memento)
 - [[reap-memento-identity]] — the persona and session a reap reads from a captured identity. `lupin_mcp` (reap_memento)
 - [[mcp-tool-index]] — a map of the cosa-voice server's tools to the pages that describe them. `lupin_mcp` (cosa_voice_mcp)
+- [[fleet-report-publish]] — a seat's own report for the fleet map: the publish tool, the bridge flag and the reminder after a task-store write. `lupin_mcp` (fleet_report_tools), `lupin_cli.claude_code.hooks`
 
 ## Auth, data and platform
 
@@ -47,7 +48,7 @@ Drafted from the symbol index built at lupin `a7f2af593` (7,240 public symbols, 
 - [[solution-memory]] — solution snapshots, embeddings, canonical synonyms and snapshot managers. `cosa.memory`, `cosa.rest.db.repositories` (solution_snapshot, embedding_cache, question_embedding, canonical_synonym), `lupin_model_server`
 - [[rest-routers]] — the FastAPI routers and the v2 submit surface. `cosa.rest.routers`, `cosa.rest.v2`, `lupin_app` (main, bootstrap_helpers, asset_tokens, versioned_static)
 - [[configuration]] — INI configuration, the config cache registry and the doc-viewer manifest. `cosa.config`
-- [[app-timezone-readers]] — the one reader of the three INI time zone keys, with no default: a missing or unknown zone raises. `cosa.config` (app_timezone)
+- [[app-timezone-readers]] — the one reader of the two INI time zone keys, with no default: a missing or unknown zone raises. `cosa.config` (app_timezone)
 - [[shared-utilities]] — path and project-root helpers, memory watch, Vertex logging, checked-hash bytecode. `cosa.utils`, `cosa.tools`
 - [[utils-admin-script-helpers]] — the banner runner, table-shape check and key-file writer shared by the one-off admin scripts. `cosa.utils` (admin_script_helpers)
 - [[utils-review-verdict-gate]] — the one-line reviewer verdict (tree, census counts, Merge or Fix) and the merger's check of it. `cosa.utils` (review_verdict)
@@ -56,6 +57,7 @@ Drafted from the symbol index built at lupin `a7f2af593` (7,240 public symbols, 
 - [[utils-speech-text]] — turns markdown links and bare addresses into speakable text for the TTS doors and the spoken-length cap. `cosa.utils` (speech_text)
 - [[utils-atomic-json]] — the whole-file atomic JSON write and the never-raising section read. `cosa.utils` (atomic_json)
 - [[utils-http-json]] — the one urllib JSON request that returns the status, body and headers for any HTTP answer. `cosa.utils` (http_json)
+- [[utils-polling]] — waiting for something that is not ready: the poll loop and the wait for a server's health address. `cosa.utils` (polling)
 - [[utils-file-hash]] — the one sha256 of a file's bytes, read in chunks. `cosa.utils` (file_hash)
 - [[utils-expect-raises]] — the one "this guard must raise" check for smoke tests. `cosa.utils` (expect_raises)
 - [[utils-iso-timestamp]] — the one never-raising ISO-8601 reader, with a naive-UTC option, shared by three arbiter modules. `cosa.utils` (iso_timestamp)
@@ -256,6 +258,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[duplicate-check-daily-budget]] — the daily check's call budget per model: read from the INI, counted from the run history, refuses a spent day. `lupin_mcp` (duplicate_check_daily, duplicate_check_history), `cosa.repo` (code_health_settings)
 - [[duplicate-check-daily-ledger]] — the daily check's judge ledger, kept across a Claude Code update, with each ruling stamped by the version that wrote it. `cosa.repo.duplicate_check.proof` (proof_cli)
 - [[duplicate-check-status-rates]] — the duplicate check's backlog rates, projected zero date, installed schedule and health from the run history. `lupin_mcp` (duplicate_check_status)
+- [[duplicate-check-daily-repo-parts]] — how a daily run notifies another repo's triage owner and reads its configuration. `lupin_mcp` (duplicate_check_daily)
 - [[duplicate-check-status-snapshot]] — the duplicate check's status snapshot, job summary record, note after a run and HTML page. `lupin_mcp` (duplicate_check_status)
 - [[job-cron-generate]] — writes the cron lines for managed background jobs from the job registry; print, diff, install, uninstall, status. `lupin_mcp.cron_generate` (cron_generate)
 - [[job-run-wrapper]] — cron wrapper that runs a shell job and writes its job-summary record from the exit code. `lupin_mcp.job_run` (job_run)
