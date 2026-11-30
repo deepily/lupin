@@ -796,3 +796,75 @@ def test_staged_pairs_survives_two_identical_script_definitions_in_one_file_the_
     assert pool
     pairs  = pc.staged_pairs( root, pool, {}, toy.cfg, NO_JSCPD )
     assert isinstance( pairs, list )
+
+
+# ---- exclusions: an unresolved pair left out by name, and recorded -----------------------------------------------
+
+RULING = "excluded: unresolved, a test ruling"
+
+
+def unresolved( world, tmp_path ):
+    """Label a run whose supplement holds one unsettled disagreement; return what it needs."""
+    from tests.unit.test_duplicate_check_proof_label_load import make_supplement
+    paths, _      = world.label_both()
+    supp, by_pair = make_supplement( world.toy, tmp_path, [ True, True ], [ True, False ] )
+    argv          = [ "--run-dir", str( world.run_dir ), "--claude-cli-path", "/bin/claude", *[ x for p in paths for x in ( "--labels", p ) ],
+                      "--supplement-key", str( supp[ "key" ] ), *[ x for p in supp[ "labels" ] for x in ( "--supplement-labels", str( p ) ) ] ]
+    first, second = ( ll.pair_key_labels( p, supp[ "key" ] ) for p in supp[ "labels" ] )
+    [ disputed ]  = [ k for k in first if first[ k ] != second[ k ] ]
+    return paths, argv, disputed, supp
+
+
+def exclusions_file( tmp_path, key ):
+    path = tmp_path / "exclusions.json"
+    path.write_text( json.dumps( { key: RULING } ) )
+    return str( path )
+
+
+def test_an_unresolved_pair_that_is_not_excluded_still_refuses( venue, tmp_path, capsys ):
+    _, argv, disputed, _ = unresolved( venue, tmp_path )
+    assert pc.main( argv, make_parts=no_parts, run_proof=refuse_run ) == 2
+    assert disputed in json.loads( capsys.readouterr().out )[ "owed" ]
+
+
+def test_label_state_leaves_an_excluded_pair_out_and_records_every_raters_leaning( world, tmp_path ):
+    paths, _, disputed, supp = unresolved( world, tmp_path )
+    state = pc.label_state( paths, world.key, None, supplement=supp, exclusions={ disputed: RULING } )
+    assert state[ "owed" ] is None and disputed not in state[ "labels" ]
+    row = state[ "excluded" ][ disputed ]
+    assert row[ "reason" ] == RULING
+    assert row[ "leanings" ] == { str( p ): ll.pair_key_labels( p, supp[ "key" ] )[ disputed ] for p in supp[ "labels" ] }
+    assert sorted( row[ "leanings" ].values() ) == [ False, True ]
+
+
+def test_only_an_unresolved_pair_can_be_excluded( world, tmp_path ):
+    paths, _, disputed, supp = unresolved( world, tmp_path )
+    agreed = next( k for k in ll.pair_key_labels( supp[ "labels" ][ 0 ], supp[ "key" ] ) if k != disputed )
+    state  = pc.label_state( paths, world.key, None, supplement=supp, exclusions={ disputed: RULING, agreed: RULING } )
+    assert state[ "labels" ] is None and "only an unresolved disagreement" in state[ "owed" ] and agreed in state[ "owed" ]
+
+
+def test_main_hands_the_exclusion_to_the_proof_and_fingerprints_its_file( venue, tmp_path, capsys ):
+    _, argv, disputed, _ = unresolved( venue, tmp_path )
+    path, ran = exclusions_file( tmp_path, disputed ), []
+    parts     = lambda root, run_dir, cfg, parallel: venue.parts()
+    def run_proof( spec, wiring ): ran.append( spec ); return { "status": "complete" }
+    assert pc.main( [ *argv, "--exclusions", path ], make_parts=parts, run_proof=run_proof ) == 0
+    assert list( ran[ 0 ][ "excluded" ] ) == [ disputed ] and disputed not in ran[ 0 ][ "labels" ]
+    assert ran[ 0 ][ "provenance" ][ "exclusions" ] == file_sha256( path )
+
+
+def test_main_refuses_when_the_exclusions_file_changes_while_the_parts_are_built( venue, tmp_path ):
+    _, argv, disputed, _ = unresolved( venue, tmp_path )
+    path                 = exclusions_file( tmp_path, disputed )
+    def parts_then_edit( *a ):
+        pathlib.Path( path ).write_text( json.dumps( { disputed: "another reason" } ) )
+        return venue.parts()
+    with pytest.raises( ValueError, match="changed while the proof was being prepared" ):
+        pc.main( [ *argv, "--exclusions", path ], make_parts=parts_then_edit, run_proof=refuse_run )
+
+
+def test_a_trial_run_takes_no_exclusions( venue, tmp_path ):
+    paths, _ = venue.label_both()
+    with pytest.raises( ValueError, match="--exclusions do not apply" ):
+        pc.main( [ "--run-dir", str( venue.run_dir ), "--trial", "--labels", paths[ 0 ], "--exclusions", str( tmp_path / "none.json" ) ], make_parts=no_parts, run_proof=refuse_run )

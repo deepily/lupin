@@ -170,3 +170,31 @@ def test_a_pair_never_crosses_repos( repo, tmp_path, held_in_this_repo, groups )
     assert doc[ "status" ] == "ok" and doc[ "judged" ] == 1, doc
     assert [ len( group ) for group in doc[ "clusters" ] ] == groups
     assert "twin" not in json.dumps( doc[ "findings" ] ) and "other/" not in json.dumps( doc[ "findings" ] )
+
+
+def test_the_pool_reads_only_judged_languages_though_the_index_holds_more( repo, settings ):
+    window_of( repo )
+    settings( "repo", { chs.LANGUAGES_KIND: "py,ts,dart", chs.SOURCE_DIRS_KIND: "lib,web", chs.CHECK_LANGUAGES_KIND: "py" } )
+    held = { f.relative_to( repo ).as_posix() for f in sp.all_files( sp.spec_for( repo, *sp.repo_keys( repo ) ) ) }
+    assert held == { "lib/a.dart", "lib/b.py", "lib/skip/e.py", "web/c.js" }, "the index holds all three languages"
+    pool = label_prep.tree_definitions( repo )
+    assert [ d[ "file" ] for d in pool[ "server_defs" ] ] == [ "lib/b.py", "lib/skip/e.py" ] and pool[ "client_defs" ] == []
+
+
+# R8: the mobile app's judged folders, and the exclude list the plan's Files (R8) row gives
+APP_DIRS    = "lib,tool,src/scripts"
+APP_EXCLUDE = "test,integration_test,generated,build,android,ios,linux,macos,windows,web,.dart_tool,tests,.venv,node_modules"
+R8_KEPT     = ( "lib/a.dart", "tool/b.dart", "src/scripts/c.py" )
+R8_LEFT_OUT = tuple( f"lib/{folder}/x.dart" for folder in APP_EXCLUDE.split( "," ) ) + (
+    "lib/m.g.dart", "lib/m.freezed.dart", "lib/m.mocks.dart", "src/tests/t.py", "bin/out.dart" )
+
+
+@pytest.mark.parametrize( "path, kept", [ *( ( p, True ) for p in R8_KEPT ), *( ( p, False ) for p in R8_LEFT_OUT ) ] )
+def test_each_r8_folder_and_suffix_is_indexed_or_left_out( repo, settings, path, kept ):
+    for each in ( *R8_KEPT, path ):                      # every source dir must exist
+        ( repo / each ).parent.mkdir( parents=True, exist_ok=True )
+        ( repo / each ).write_text( "int f() => 1;\n", encoding="utf-8" )
+    settings( "repo", { chs.LANGUAGES_KIND: "py,dart", chs.SOURCE_DIRS_KIND: APP_DIRS, chs.EXCLUDE_KIND: APP_EXCLUDE } )
+    config, name = sp.repo_keys( repo )
+    held         = { f.relative_to( repo ).as_posix() for f in sp.all_files( sp.spec_for( repo, config, name ) ) }
+    assert ( path in held ) is kept and reuse_outcome.is_indexed( path, repo, config, name ) is kept
