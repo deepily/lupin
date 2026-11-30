@@ -46,7 +46,9 @@ import tests.helpers.template_database as td
 _BOOTSTRAP_STAMP = "d4e5f6a7b8c9"
 
 # Objects e5f6a7b8c9d0 adds — proof the empty-bootstrap path still builds them.
-_DRIFT_TABLES  = [ "proxy_decisions", "trust_states", "prediction_log", "server_lifecycle" ]
+_DRIFT_TABLES  = [ "prediction_log", "server_lifecycle" ]
+# e5f6a7b8c9d0 also creates these; a later revision drops them, so no path ends with them.
+_RETIRED_TABLES = [ "proxy_decisions", "trust_states" ]
 _NOTIF_COLUMNS = [ "job_id", "progress_group_id", "abstract", "response_options", "is_hidden" ]
 
 # The TRUE baseline stamp — replaying the WHOLE chain from here over a create_all
@@ -217,6 +219,7 @@ def test_upgrade_head_is_clean_over_create_all_bootstrap_stamped_below_head( thr
     tables = _table_names( throwaway_db_url )
     for t in _DRIFT_TABLES:
         assert t in tables, f"expected table {t!r} present after upgrade over create_all"
+    assert not tables & set( _RETIRED_TABLES ), f"retired tables present at head: {tables & set( _RETIRED_TABLES )}"
     cols = _notif_columns( throwaway_db_url )
     for c in _NOTIF_COLUMNS:
         assert c in cols, f"expected notifications column {c!r} present after upgrade over create_all"
@@ -254,6 +257,7 @@ def test_upgrade_head_is_clean_over_create_all_bootstrap_stamped_at_true_baselin
     post_tables = _table_names( throwaway_db_url )
     for t in _TASK_STORE_TABLES + _DRIFT_TABLES:
         assert t in post_tables, f"expected table {t!r} present after upgrade over create_all"
+    assert not post_tables & set( _RETIRED_TABLES ), f"retired tables present at head: {post_tables & set( _RETIRED_TABLES )}"
     assert "reason" in _task_events_columns( throwaway_db_url )
     post_notif = _notif_columns( throwaway_db_url )
     for c in _DM_NOTIF_COLUMNS + _NOTIF_COLUMNS:
@@ -287,6 +291,7 @@ def test_empty_db_bootstrap_builds_full_schema_at_head( throwaway_db_url ):
     assert "users" in tables
     for t in _DRIFT_TABLES:
         assert t in tables, f"empty bootstrap did not build table {t!r}"
+    assert not tables & set( _RETIRED_TABLES ), f"retired tables present at head: {tables & set( _RETIRED_TABLES )}"
     cols = _notif_columns( throwaway_db_url )
     for c in _NOTIF_COLUMNS:
         assert c in cols, f"empty bootstrap did not build notifications column {c!r}"
