@@ -8,7 +8,6 @@ Tests for the notification gap analysis implementation plan:
     - Tier 2a: job_id passthrough to all notification calls
     - Tier 2b: CJ Flow-compatible artifacts packaging
     - Tier 2c: on_state_change callback at state transitions
-    - Tier 3b: _gated_confirmation via decision proxy
     - Tier 3c: ProgressLog on_log callback
 
 All SDK calls mocked via unittest.mock. No server required.
@@ -25,7 +24,6 @@ from unittest.mock import AsyncMock, MagicMock, patch, call
 import pytest
 
 from cosa.agents.swe_team.config import SweTeamConfig
-from cosa.agents.utils.agent_notification_dispatcher import ConfirmationAnswer
 from cosa.agents.swe_team.safety_limits import SafetyGuard
 from cosa.agents.swe_team.state import (
     OrchestratorState,
@@ -72,7 +70,7 @@ def mock_team_io():
     """Mock cosa_interface module with all 4 functions."""
     team_io = MagicMock()
     team_io.notify_progress = AsyncMock()
-    team_io.ask_confirmation_answer = AsyncMock( return_value=ConfirmationAnswer( "yes", None, "yes", source="human" ) )
+    team_io.ask_confirmation = AsyncMock( return_value=True )
     team_io.request_decision = AsyncMock( return_value={ "answers": { "Escalation": "Continue to next task" } } )
     team_io.get_feedback = AsyncMock( return_value=None )
     team_io.SESSION_ID = None
@@ -385,7 +383,6 @@ class TestStateChangeCallback:
 
         monkeypatch.setattr( cosa_interface, "notify_progress",  AsyncMock() )
         monkeypatch.setattr( cosa_interface, "ask_confirmation", AsyncMock( return_value=True ) )
-        monkeypatch.setattr( cosa_interface, "ask_confirmation_answer", AsyncMock( return_value=ConfirmationAnswer( "yes", None, "yes", source="human" ) ) )
         monkeypatch.setattr( cosa_interface, "request_decision", AsyncMock( return_value={ "answers": { "Escalation": "Continue to next task" } } ) )
         monkeypatch.setattr( cosa_interface, "get_feedback",     AsyncMock( return_value=None ) )
         monkeypatch.setattr( MockAgentSDKSession, "DELAY_MULTIPLIER", 0.0 )
@@ -404,35 +401,6 @@ class TestStateChangeCallback:
         # Should have at least INITIALIZING and DELEGATING transitions + COMPLETED
         assert callback.call_count >= 3
 
-
-# =============================================================================
-# Tier 3b: _gated_confirmation via Decision Proxy
-# =============================================================================
-
-class TestGatedConfirmation:
-    """Test _gated_confirmation asks and returns a bool."""
-
-    def test_it_asks_the_user( self ):
-        """_gated_confirmation delegates to team_io.ask_confirmation_answer."""
-        orch = SweTeamOrchestrator(
-            task_description = "test",
-            config           = SweTeamConfig(),
-        )
-        team_io = MagicMock()
-        team_io.ask_confirmation_answer = AsyncMock( return_value=ConfirmationAnswer( "yes", None, "yes", source="human" ) )
-        team_io.notify_progress = AsyncMock()
-
-        result = asyncio.run( orch._gated_confirmation(
-            question = "Proceed?",
-            role     = "lead",
-            default  = "yes",
-            timeout  = 60,
-            abstract = "test abstract",
-            team_io  = team_io,
-        ) )
-
-        assert result is True
-        team_io.ask_confirmation_answer.assert_called_once()
 
 # =============================================================================
 # Tier 3c: ProgressLog on_log Callback
@@ -534,7 +502,6 @@ class TestDryRunRegression:
 
         monkeypatch.setattr( cosa_interface, "notify_progress",  notify_mock )
         monkeypatch.setattr( cosa_interface, "ask_confirmation", ask_mock )
-        monkeypatch.setattr( cosa_interface, "ask_confirmation_answer", AsyncMock( return_value=ConfirmationAnswer( "yes", None, "yes", source="human" ) ) )
         monkeypatch.setattr( cosa_interface, "request_decision", decide_mock )
         monkeypatch.setattr( cosa_interface, "get_feedback",     feed_mock )
         monkeypatch.setattr( MockAgentSDKSession, "DELAY_MULTIPLIER", 0.0 )
@@ -745,7 +712,7 @@ class TestUserMessageQueue:
 
         team_io = MagicMock()
         team_io.notify_progress  = AsyncMock()
-        team_io.ask_confirmation_answer = AsyncMock( return_value=ConfirmationAnswer( "yes", None, "yes", source="human" ) )
+        team_io.ask_confirmation = AsyncMock( return_value=True )
         team_io.get_feedback     = AsyncMock( return_value=None )
         team_io.is_approval      = MagicMock( return_value=False )
 
@@ -770,7 +737,7 @@ class TestUserMessageQueue:
 
         team_io = MagicMock()
         team_io.notify_progress  = AsyncMock()
-        team_io.ask_confirmation_answer = AsyncMock( return_value=ConfirmationAnswer( "yes", None, "yes", source="human" ) )
+        team_io.ask_confirmation = AsyncMock( return_value=True )
         team_io.get_feedback     = AsyncMock( return_value=None )
 
         feedback = asyncio.run( orch._check_in_with_user(
@@ -809,7 +776,7 @@ class TestUserMessageQueue:
 
         team_io = MagicMock()
         team_io.notify_progress  = AsyncMock()
-        team_io.ask_confirmation_answer = AsyncMock( return_value=ConfirmationAnswer( "yes" if False else "no", None, "yes" if False else "no", source="human" ) )  # User declines
+        team_io.ask_confirmation = AsyncMock( return_value=False )  # User declines
         team_io.get_feedback     = AsyncMock( return_value=None )
 
         with patch.object( orch, '_analyze_user_messages', new_callable=AsyncMock ) as mock_analyze:

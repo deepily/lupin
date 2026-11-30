@@ -357,11 +357,10 @@ class TestSweTeamDelegationLoopGroupIds:
              patch.object( orch_mod, "FeatureList", MagicMock() ), \
              patch.object( orch_mod.cu, "get_project_root", MagicMock( return_value="/tmp" ) ), \
              patch.object( orch, "_decompose_task", AsyncMock( return_value=specs ) ), \
-             patch.object( orch, "_gated_confirmation", AsyncMock( return_value=True ) ), \
              patch.object( orch, "_delegate_task", AsyncMock( side_effect=coder ) ), \
              patch.object( orch, "_verify_result", AsyncMock( side_effect=verds ) ), \
              patch.object( orch, "_check_in_with_user", AsyncMock( return_value=None ) ):
-            asyncio.run( orch._execute_live( MagicMock() ) )
+            asyncio.run( orch._execute_live( MagicMock( ask_confirmation=AsyncMock( return_value=True ) ) ) )
         return notify
 
     def test_one_delegation_group_id_covers_every_task( self ):

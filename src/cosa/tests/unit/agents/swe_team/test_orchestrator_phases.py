@@ -7,7 +7,7 @@ sdk_query is mocked as an async-generator yielding REAL TextBlock / ToolUseBlock
 AssistantMessage objects + MagicMock(spec=ResultMessage/RateLimitEvent). The
 "neither-type fall-through" elif-false arcs are covered with a bare MagicMock()
 block/message. _execute_live drives its state machine with the sub-async-methods
-(_decompose/_delegate/_verify/_redelegate/_gated_confirmation/_check_in) mocked.
+(_decompose/_delegate/_verify/_redelegate/_check_in) mocked.
 NO real LLM/SDK/network/subprocess/fs.
 
 Created 2026-05-31 by Extra 1 🪨 (CoSA coverage campaign, swe_team lane, orchestrator).
@@ -488,6 +488,11 @@ class TestRedelegate( unittest.TestCase ):
 # _execute_live — the state machine
 # ============================================================================
 
+def _team_io( approve=True ):
+    """A team_io whose yes/no ask answers `approve`."""
+    return MagicMock( ask_confirmation=AsyncMock( return_value=approve ) )
+
+
 class _LiveFixture:
     """Patches all _execute_live collaborators; returns the orchestrator."""
 
@@ -526,15 +531,26 @@ class TestExecuteLive( unittest.TestCase ):
     def test_sdk_unavailable_early_return( self ):
         o = _mk_orch()
         with patch.object( orch_mod, "SDK_AVAILABLE", False ):
-            out = _run( o._execute_live( MagicMock() ) )
+            out = _run( o._execute_live( _team_io() ) )
         self.assertIn( "not installed", out )
+
+    def test_the_decomposition_ask_goes_to_the_user_with_its_role_default_and_timeout( self ):
+        o = _mk_orch()
+        team = _team_io( approve=False )
+        with _LiveFixture( self, o ), \
+             patch.object( o, "_decompose_task", AsyncMock( return_value=[ self._spec() ] ) ):
+            _run( o._execute_live( team ) )
+        team.ask_confirmation.assert_awaited_once()
+        sent = team.ask_confirmation.await_args.kwargs
+        self.assertEqual( ( sent[ "role" ], sent[ "default" ], sent[ "timeout" ] ), ( "lead", "yes", 120 ) )
+        self.assertEqual( sent[ "question" ], "SWE Team decomposed the task into 1 subtasks. Proceed?" )
+        self.assertIn( "t1", sent[ "abstract" ] )
 
     def test_user_cancels_after_decomposition( self ):
         o = _mk_orch()
         with _LiveFixture( self, o ), \
-             patch.object( o, "_decompose_task", AsyncMock( return_value=[ self._spec() ] ) ), \
-             patch.object( o, "_gated_confirmation", AsyncMock( return_value=False ) ):
-            out = _run( o._execute_live( MagicMock() ) )
+             patch.object( o, "_decompose_task", AsyncMock( return_value=[ self._spec() ] ) ):
+            out = _run( o._execute_live( _team_io( approve=False ) ) )
         self.assertIn( "cancelled", out )
 
     def test_gate_error_after_decomposition_stops_the_task_instead_of_proceeding( self ):
@@ -546,39 +562,28 @@ class TestExecuteLive( unittest.TestCase ):
         delegate = AsyncMock()
         with _LiveFixture( self, o ), \
              patch.object( o, "_decompose_task", AsyncMock( return_value=[ self._spec() ] ) ), \
-             patch.object( o, "_gated_confirmation", gate ), \
              patch.object( o, "_delegate_task", delegate ):
             with self.assertRaises( VoiceGateUnreachableError ):
-                _run( o._execute_live( MagicMock() ) )
+                _run( o._execute_live( MagicMock( ask_confirmation=gate ) ) )
         delegate.assert_not_awaited()
-
-    def test_gated_confirmation_lets_a_gate_error_propagate( self ):
-        from cosa.agents.test_fix_expediter.state import VoiceGateUnreachableError
-        o = _mk_orch()
-        team_io = MagicMock()
-        team_io.ask_confirmation_answer = AsyncMock( side_effect=VoiceGateUnreachableError( "confirmation", RuntimeError( "x" ) ) )
-        with self.assertRaises( VoiceGateUnreachableError ):
-            _run( o._gated_confirmation( "Proceed?", "lead", "yes", 60, None, team_io ) )
 
     def test_happy_path_verify_passes_first_iteration( self ):
         o = _mk_orch( enable_checkins=False )
         with _LiveFixture( self, o ), \
              patch.object( o, "_decompose_task", AsyncMock( return_value=[ self._spec() ] ) ), \
-             patch.object( o, "_gated_confirmation", AsyncMock( return_value=True ) ), \
              patch.object( o, "_delegate_task", AsyncMock( return_value=self._ok_coder() ) ), \
              patch.object( o, "_verify_result", AsyncMock( return_value=self._vr( True ) ) ), \
              patch.object( o, "_check_in_with_user", AsyncMock( return_value=None ) ):
-            out = _run( o._execute_live( MagicMock() ) )
+            out = _run( o._execute_live( _team_io() ) )
         self.assertIn( "completed 1/1", out )
 
     def test_require_test_pass_false_skips_verification( self ):
         o = _mk_orch( enable_checkins=False, require_test_pass=False )
         with _LiveFixture( self, o ), \
              patch.object( o, "_decompose_task", AsyncMock( return_value=[ self._spec() ] ) ), \
-             patch.object( o, "_gated_confirmation", AsyncMock( return_value=True ) ), \
              patch.object( o, "_delegate_task", AsyncMock( return_value=self._ok_coder() ) ), \
              patch.object( o, "_check_in_with_user", AsyncMock( return_value=None ) ):
-            out = _run( o._execute_live( MagicMock() ) )
+            out = _run( o._execute_live( _team_io() ) )
         self.assertIn( "completed 1/1", out )
 
     def test_delegate_failure_records_else_branch( self ):
@@ -587,23 +592,21 @@ class TestExecuteLive( unittest.TestCase ):
                                  output="", errors=[ "nope" ] )
         with _LiveFixture( self, o ), \
              patch.object( o, "_decompose_task", AsyncMock( return_value=[ self._spec() ] ) ), \
-             patch.object( o, "_gated_confirmation", AsyncMock( return_value=True ) ), \
              patch.object( o, "_delegate_task", AsyncMock( return_value=fail ) ), \
              patch.object( o, "_check_in_with_user", AsyncMock( return_value=None ) ):
-            out = _run( o._execute_live( MagicMock() ) )
+            out = _run( o._execute_live( _team_io() ) )
         self.assertIn( "completed 0/1", out )
 
     def test_verify_fails_then_redelegate_succeeds_then_passes( self ):
         o = _mk_orch( enable_checkins=False )
         with _LiveFixture( self, o ), \
              patch.object( o, "_decompose_task", AsyncMock( return_value=[ self._spec() ] ) ), \
-             patch.object( o, "_gated_confirmation", AsyncMock( return_value=True ) ), \
              patch.object( o, "_delegate_task", AsyncMock( return_value=self._ok_coder() ) ), \
              patch.object( o, "_verify_result",
                            AsyncMock( side_effect=[ self._vr( False ), self._vr( True ) ] ) ), \
              patch.object( o, "_redelegate_with_feedback", AsyncMock( return_value=self._ok_coder() ) ), \
              patch.object( o, "_check_in_with_user", AsyncMock( return_value=None ) ):
-            out = _run( o._execute_live( MagicMock() ) )
+            out = _run( o._execute_live( _team_io() ) )
         self.assertIn( "completed 1/1", out )
 
     def test_verify_redelegate_fails_breaks( self ):
@@ -611,12 +614,11 @@ class TestExecuteLive( unittest.TestCase ):
         bad = DelegationResult( task_index=0, task_title="t1", status="failure", output="" )
         with _LiveFixture( self, o ), \
              patch.object( o, "_decompose_task", AsyncMock( return_value=[ self._spec() ] ) ), \
-             patch.object( o, "_gated_confirmation", AsyncMock( return_value=True ) ), \
              patch.object( o, "_delegate_task", AsyncMock( return_value=self._ok_coder() ) ), \
              patch.object( o, "_verify_result", AsyncMock( return_value=self._vr( False ) ) ), \
              patch.object( o, "_redelegate_with_feedback", AsyncMock( return_value=bad ) ), \
              patch.object( o, "_check_in_with_user", AsyncMock( return_value=None ) ):
-            out = _run( o._execute_live( MagicMock() ) )
+            out = _run( o._execute_live( _team_io() ) )
         self.assertIn( "completed", out )
 
     def _escalation( self, choice ):
@@ -624,10 +626,9 @@ class TestExecuteLive( unittest.TestCase ):
 
     def test_escalation_stop( self ):
         o = _mk_orch( enable_checkins=False )
-        team = MagicMock(); team.request_decision = AsyncMock( return_value=self._escalation( "Stop and get help" ) )
+        team = _team_io(); team.request_decision = AsyncMock( return_value=self._escalation( "Stop and get help" ) )
         with _LiveFixture( self, o ), \
              patch.object( o, "_decompose_task", AsyncMock( return_value=[ self._spec() ] ) ), \
-             patch.object( o, "_gated_confirmation", AsyncMock( return_value=True ) ), \
              patch.object( o, "_delegate_task", AsyncMock( return_value=self._ok_coder() ) ), \
              patch.object( o, "_verify_result", AsyncMock( return_value=self._vr( False ) ) ), \
              patch.object( o, "_redelegate_with_feedback", AsyncMock( return_value=self._ok_coder() ) ), \
@@ -637,10 +638,9 @@ class TestExecuteLive( unittest.TestCase ):
 
     def test_escalation_skip_tests( self ):
         o = _mk_orch( enable_checkins=False )
-        team = MagicMock(); team.request_decision = AsyncMock( return_value=self._escalation( "Skip tests for this task" ) )
+        team = _team_io(); team.request_decision = AsyncMock( return_value=self._escalation( "Skip tests for this task" ) )
         with _LiveFixture( self, o ), \
              patch.object( o, "_decompose_task", AsyncMock( return_value=[ self._spec() ] ) ), \
-             patch.object( o, "_gated_confirmation", AsyncMock( return_value=True ) ), \
              patch.object( o, "_delegate_task", AsyncMock( return_value=self._ok_coder() ) ), \
              patch.object( o, "_verify_result", AsyncMock( return_value=self._vr( False ) ) ), \
              patch.object( o, "_redelegate_with_feedback", AsyncMock( return_value=self._ok_coder() ) ), \
@@ -657,10 +657,9 @@ class TestExecuteLive( unittest.TestCase ):
         # the summary sums) as the stale SUCCESS object → the summary over-reported 1/1.
         # De-armed once the fix landed (results[-1] = result alongside the state update).
         o = _mk_orch( enable_checkins=False )
-        team = MagicMock(); team.request_decision = AsyncMock( return_value=self._escalation( "Continue to next task" ) )
+        team = _team_io(); team.request_decision = AsyncMock( return_value=self._escalation( "Continue to next task" ) )
         with _LiveFixture( self, o ), \
              patch.object( o, "_decompose_task", AsyncMock( return_value=[ self._spec() ] ) ), \
-             patch.object( o, "_gated_confirmation", AsyncMock( return_value=True ) ), \
              patch.object( o, "_delegate_task", AsyncMock( return_value=self._ok_coder() ) ), \
              patch.object( o, "_verify_result", AsyncMock( return_value=self._vr( False ) ) ), \
              patch.object( o, "_redelegate_with_feedback", AsyncMock( return_value=self._ok_coder() ) ), \
@@ -674,9 +673,8 @@ class TestExecuteLive( unittest.TestCase ):
         o._stop_requested = True
         with _LiveFixture( self, o ), \
              patch.object( o, "_decompose_task", AsyncMock( return_value=[ self._spec() ] ) ), \
-             patch.object( o, "_gated_confirmation", AsyncMock( return_value=True ) ), \
              patch.object( o, "_check_in_with_user", AsyncMock( return_value=None ) ):
-            out = _run( o._execute_live( MagicMock() ) )
+            out = _run( o._execute_live( _team_io() ) )
         self.assertIn( "completed 0/1", out )   # loop broke before delegating
 
     def test_urgent_interrupt_triggers_checkin_and_feedback_injection( self ):
@@ -685,11 +683,10 @@ class TestExecuteLive( unittest.TestCase ):
         checkin = AsyncMock( side_effect=[ "use urgent guidance", None ] )
         with _LiveFixture( self, o ), \
              patch.object( o, "_decompose_task", AsyncMock( return_value=[ self._spec() ] ) ), \
-             patch.object( o, "_gated_confirmation", AsyncMock( return_value=True ) ), \
              patch.object( o, "_delegate_task", AsyncMock( return_value=self._ok_coder() ) ), \
              patch.object( o, "_verify_result", AsyncMock( return_value=self._vr( True ) ) ), \
              patch.object( o, "_check_in_with_user", checkin ):
-            out = _run( o._execute_live( MagicMock() ) )
+            out = _run( o._execute_live( _team_io() ) )
         # urgent feedback stored then injected into the spec (user_feedback cleared after)
         self.assertIn( "completed 1/1", out )
 
@@ -700,31 +697,28 @@ class TestExecuteLive( unittest.TestCase ):
         checkin = AsyncMock( side_effect=[ "feedback for next", None ] )
         with _LiveFixture( self, o ), \
              patch.object( o, "_decompose_task", AsyncMock( return_value=specs ) ), \
-             patch.object( o, "_gated_confirmation", AsyncMock( return_value=True ) ), \
              patch.object( o, "_delegate_task", AsyncMock( side_effect=[ self._ok_coder( 0 ), self._ok_coder( 1 ) ] ) ), \
              patch.object( o, "_verify_result", AsyncMock( side_effect=[ self._vr( True, 0 ), self._vr( True, 1 ) ] ) ), \
              patch.object( o, "_check_in_with_user", checkin ):
-            out = _run( o._execute_live( MagicMock() ) )
+            out = _run( o._execute_live( _team_io() ) )
         self.assertIn( "completed 2/2", out )
 
     def test_safety_limit_error_propagates_from_loop( self ):
         o = _mk_orch( enable_checkins=False )
         with _LiveFixture( self, o ), \
              patch.object( o, "_decompose_task", AsyncMock( return_value=[ self._spec() ] ) ), \
-             patch.object( o, "_gated_confirmation", AsyncMock( return_value=True ) ), \
              patch.object( o, "_delegate_task", AsyncMock( side_effect=SafetyLimitError( "limit" ) ) ), \
              patch.object( o, "_check_in_with_user", AsyncMock( return_value=None ) ):
             with self.assertRaises( SafetyLimitError ):
-                _run( o._execute_live( MagicMock() ) )
+                _run( o._execute_live( _team_io() ) )
 
     def test_generic_exception_in_delegation_recorded( self ):
         o = _mk_orch( enable_checkins=False )
         with _LiveFixture( self, o ), \
              patch.object( o, "_decompose_task", AsyncMock( return_value=[ self._spec() ] ) ), \
-             patch.object( o, "_gated_confirmation", AsyncMock( return_value=True ) ), \
              patch.object( o, "_delegate_task", AsyncMock( side_effect=RuntimeError( "boom" ) ) ), \
              patch.object( o, "_check_in_with_user", AsyncMock( return_value=None ) ):
-            out = _run( o._execute_live( MagicMock() ) )
+            out = _run( o._execute_live( _team_io() ) )
         self.assertIn( "completed 0/1", out )   # exception → failure result appended
 
     def test_narrate_progress_disabled( self ):
@@ -732,11 +726,10 @@ class TestExecuteLive( unittest.TestCase ):
         o = _mk_orch( enable_checkins=False, narrate_progress=False )
         with _LiveFixture( self, o ), \
              patch.object( o, "_decompose_task", AsyncMock( return_value=[ self._spec() ] ) ), \
-             patch.object( o, "_gated_confirmation", AsyncMock( return_value=True ) ), \
              patch.object( o, "_delegate_task", AsyncMock( return_value=self._ok_coder() ) ), \
              patch.object( o, "_verify_result", AsyncMock( return_value=self._vr( True ) ) ), \
              patch.object( o, "_check_in_with_user", AsyncMock( return_value=None ) ):
-            out = _run( o._execute_live( MagicMock() ) )
+            out = _run( o._execute_live( _team_io() ) )
         self.assertIn( "completed 1/1", out )
 
     def test_narrate_callback_fires_via_real_progress_log( self ):
@@ -747,11 +740,10 @@ class TestExecuteLive( unittest.TestCase ):
              patch.object( orch_mod.cu, "get_project_root", return_value="/tmp/swe-narrate-test" ), \
              patch.object( orch_mod.asyncio, "ensure_future", MagicMock() ) as ef, \
              patch.object( o, "_decompose_task", AsyncMock( return_value=[ self._spec() ] ) ), \
-             patch.object( o, "_gated_confirmation", AsyncMock( return_value=True ) ), \
              patch.object( o, "_delegate_task", AsyncMock( return_value=self._ok_coder() ) ), \
              patch.object( o, "_verify_result", AsyncMock( return_value=self._vr( True ) ) ), \
              patch.object( o, "_check_in_with_user", AsyncMock( return_value=None ) ):
-            out = _run( o._execute_live( MagicMock() ) )
+            out = _run( o._execute_live( _team_io() ) )
         self.assertIn( "completed 1/1", out )
         self.assertTrue( ef.called )   # _narrate scheduled at least one notify
 
@@ -761,11 +753,10 @@ class TestExecuteLive( unittest.TestCase ):
         o._urgent_interrupt.set()
         with _LiveFixture( self, o ), \
              patch.object( o, "_decompose_task", AsyncMock( return_value=[ self._spec() ] ) ), \
-             patch.object( o, "_gated_confirmation", AsyncMock( return_value=True ) ), \
              patch.object( o, "_delegate_task", AsyncMock( return_value=self._ok_coder() ) ), \
              patch.object( o, "_verify_result", AsyncMock( return_value=self._vr( True ) ) ), \
              patch.object( o, "_check_in_with_user", AsyncMock( return_value=None ) ):
-            out = _run( o._execute_live( MagicMock() ) )
+            out = _run( o._execute_live( _team_io() ) )
         self.assertIn( "completed 1/1", out )
 
     def test_verify_pass_with_test_run_result_abstract( self ):
@@ -776,11 +767,10 @@ class TestExecuteLive( unittest.TestCase ):
                                  test_run_result={ "passed_count": 3, "failed_count": 0, "error_count": 0 } )
         with _LiveFixture( self, o ), \
              patch.object( o, "_decompose_task", AsyncMock( return_value=[ self._spec() ] ) ), \
-             patch.object( o, "_gated_confirmation", AsyncMock( return_value=True ) ), \
              patch.object( o, "_delegate_task", AsyncMock( return_value=self._ok_coder() ) ), \
              patch.object( o, "_verify_result", AsyncMock( return_value=vr ) ), \
              patch.object( o, "_check_in_with_user", AsyncMock( return_value=None ) ):
-            out = _run( o._execute_live( MagicMock() ) )
+            out = _run( o._execute_live( _team_io() ) )
         self.assertIn( "completed 1/1", out )
 
     def test_between_task_none_then_post_completion_feedback( self ):
@@ -791,11 +781,10 @@ class TestExecuteLive( unittest.TestCase ):
         checkin = AsyncMock( side_effect=[ None, "final feedback" ] )
         with _LiveFixture( self, o ), \
              patch.object( o, "_decompose_task", AsyncMock( return_value=specs ) ), \
-             patch.object( o, "_gated_confirmation", AsyncMock( return_value=True ) ), \
              patch.object( o, "_delegate_task", AsyncMock( side_effect=[ self._ok_coder( 0 ), self._ok_coder( 1 ) ] ) ), \
              patch.object( o, "_verify_result", AsyncMock( side_effect=[ self._vr( True, 0 ), self._vr( True, 1 ) ] ) ), \
              patch.object( o, "_check_in_with_user", checkin ):
-            out = _run( o._execute_live( MagicMock() ) )
+            out = _run( o._execute_live( _team_io() ) )
         self.assertIn( "completed 2/2", out )
 
 

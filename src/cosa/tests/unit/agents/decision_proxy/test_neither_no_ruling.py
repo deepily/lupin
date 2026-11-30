@@ -108,12 +108,6 @@ def _io( raw ):
     return io
 
 
-def _ask( orch, io, switch ):
-    with patch( SWITCH, return_value=switch ), patch( "cosa.agents.swe_team.orchestrator.write_proxy_decision" ) as write:
-        result = asyncio.run( orch._gated_confirmation( "Proceed?", "lead", "no", 60, None, io ) )
-    return result, write
-
-
 def _real_strategy( category="general" ):
     """Build a real strategy over a real tracker: level 2 after 4 successes, level 3 after 7."""
     from cosa.agents.decision_proxy.trust_tracker import TrustTracker

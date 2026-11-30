@@ -1,6 +1,6 @@
 """
 Unit tests for swe_team/orchestrator.py — SweTeamOrchestrator HELPERS tier:
-  __init__ (incl. proxy setup arcs), _notify, _emit_state, _gated_confirmation,
+  __init__ (incl. proxy setup arcs), _notify, _emit_state,
   _persist_trust_feedback, _on_circuit_breaker_trip, _emit_proxy_summary_notification,
   _check_in_with_user, _drain_user_messages, _parse_task_specs, _fallback_single_task,
   _build_agent_options, get_state, stop, _calculate_progress.
@@ -14,7 +14,6 @@ Created 2026-05-31 by Extra 1 🪨 (CoSA coverage campaign, swe_team lane, orche
 """
 
 from datetime import datetime, timezone
-from cosa.agents.utils.agent_notification_dispatcher import ConfirmationAnswer
 import asyncio
 import io
 import sys
@@ -28,7 +27,6 @@ from cosa.agents.swe_team.orchestrator import SweTeamOrchestrator
 from cosa.agents.swe_team.config import SweTeamConfig
 from cosa.agents.swe_team.state import OrchestratorState, TaskSpec
 from cosa.agents.swe_team.safety_limits import SafetyLimitError
-from cosa.agents.utils.agent_notification_dispatcher import ConfirmationAnswer
 
 
 def _run( coro ):
@@ -91,32 +89,6 @@ class TestNotifyAndEmit( unittest.TestCase ):
 
 
 # ============================================================================
-# _gated_confirmation
-# ============================================================================
-
-class TestGatedConfirmation( unittest.TestCase ):
-
-    def _ask( self, raw ):
-        team_io = MagicMock()
-        team_io.ask_confirmation_answer = AsyncMock(
-            return_value=ConfirmationAnswer( stance=None, comment=None, raw=raw, source="human" ) )
-        approved = _run( _mk_orch()._gated_confirmation( "Proceed?", "lead", "no", 60, "ctx", team_io ) )
-        return approved, team_io.ask_confirmation_answer
-
-    def test_a_yes_is_approval_and_the_ask_carries_every_argument( self ):
-        approved, ask = self._ask( "yes" )
-        self.assertIs( approved, True )
-        ask.assert_awaited_once_with( "Proceed?", "lead", "no", 60, "ctx" )
-
-    def test_a_qualified_yes_is_still_approval( self ):
-        self.assertIs( self._ask( "yes [comment: but slowly]" )[ 0 ], True )
-
-    def test_a_no_and_a_neither_are_not_approval( self ):
-        self.assertIs( self._ask( "no" )[ 0 ], False )
-        self.assertIs( self._ask( "neither" )[ 0 ], False )
-
-
-# ============================================================================
 # _persist_trust_feedback / _on_circuit_breaker_trip / _emit_proxy_summary
 # ============================================================================
 
@@ -152,23 +124,26 @@ class TestCheckInAndDrain( unittest.TestCase ):
         t = MagicMock()
         t.get_feedback = AsyncMock( return_value=None )
         t.is_approval = MagicMock( return_value=True )
+        t.ask_confirmation = AsyncMock( return_value=True )
         with patch.object( o, "_drain_user_messages", return_value=[ { "message": "m", "priority": "normal" } ] ), \
              patch.object( o, "_analyze_user_messages", AsyncMock( return_value="ANALYSIS" ) ), \
-             patch.object( o, "_notify", AsyncMock() ), \
-             patch.object( o, "_gated_confirmation", AsyncMock( return_value=True ) ):
+             patch.object( o, "_notify", AsyncMock() ):
             out = _run( o._check_in_with_user( t, "prompt" ) )
         self.assertEqual( out, "ANALYSIS" )   # approved → analysis returned as feedback
+        t.ask_confirmation.assert_awaited_once_with(
+            question="Incorporate 1 queued message(s) into the next task?", role="lead", default="yes", timeout=60,
+            abstract="**User Message Analysis**:\nANALYSIS" )
 
     def test_checkin_queued_messages_not_approved_falls_to_feedback( self ):
-        # 516->522: gated_confirmation False → skip the approved-return, fall to get_feedback.
+        # the queued-message ask answers no → skip the approved-return, fall to get_feedback.
         o = _mk_orch( enable_checkins=True )
         t = MagicMock()
         t.get_feedback = AsyncMock( return_value="more guidance" )
+        t.ask_confirmation = AsyncMock( return_value=False )
         t.is_approval = MagicMock( return_value=False )
         with patch.object( o, "_drain_user_messages", return_value=[ { "message": "m", "priority": "urgent" } ] ), \
              patch.object( o, "_analyze_user_messages", AsyncMock( return_value="ANALYSIS" ) ), \
-             patch.object( o, "_notify", AsyncMock() ), \
-             patch.object( o, "_gated_confirmation", AsyncMock( return_value=False ) ):
+             patch.object( o, "_notify", AsyncMock() ):
             out = _run( o._check_in_with_user( t, "prompt" ) )
         self.assertEqual( out, "more guidance" )
 

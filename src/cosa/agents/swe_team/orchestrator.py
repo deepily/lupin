@@ -169,32 +169,6 @@ class SweTeamOrchestrator:
             except Exception as e:
                 logger.warning( f"on_state_change callback failed: {e}" )
 
-    async def _gated_confirmation( self, question, role, default, timeout, abstract, team_io ):
-        """
-        Ask the user a yes/no question and say whether they approved.
-
-        Requires:
-            - question is a non-empty string
-            - team_io is the cosa_interface module
-
-        Ensures:
-            - returns True when the answer text starts with "yes", False otherwise
-            - raises whatever the ask raises
-
-        Args:
-            question: The yes/no question to ask
-            role: Agent role asking the question
-            default: Default answer if timeout ("yes" or "no")
-            timeout: Seconds to wait for response
-            abstract: Optional supplementary context
-            team_io: cosa_interface module
-
-        Returns:
-            bool: True if approved, False otherwise
-        """
-        answer = await team_io.ask_confirmation_answer( question, role, default, timeout, abstract )
-        return answer.approved
-
     async def _check_in_with_user( self, team_io, prompt, timeout=None ):
         """
         Pause for user input at a natural break point between tasks.
@@ -240,13 +214,12 @@ class SweTeamOrchestrator:
             )
 
             # Present analysis and ask if user approves incorporating it
-            approved = await self._gated_confirmation(
+            approved = await team_io.ask_confirmation(
                 question = f"Incorporate {len( queued_messages )} queued message(s) into the next task?",
                 role     = "lead",
                 default  = "yes",
                 timeout  = 60,
                 abstract = f"**User Message Analysis**:\n{analysis}",
-                team_io  = team_io,
             )
 
             self._urgent_interrupt.clear()
@@ -571,13 +544,12 @@ Keep your response concise (3-5 sentences). Output ONLY the analysis, no preambl
             for i, spec in enumerate( task_specs )
         )
 
-        approved = await self._gated_confirmation(
+        approved = await team_io.ask_confirmation(
             question = f"SWE Team decomposed the task into {len( task_specs )} subtasks. Proceed?",
             role     = "lead",
             default  = "yes",
             timeout  = 120,
             abstract = f"**Task**: {self.task_description[ :100 ]}\n\n**Subtasks**:\n{task_summary}",
-            team_io  = team_io,
         )
 
         if not approved:
