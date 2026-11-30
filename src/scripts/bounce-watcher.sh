@@ -31,7 +31,9 @@
 #   landings made during one collapse into one run. A run that fails or rolls back is not retried until the tip
 #   moves again, so a broken commit does not reach the VM over and over; the 18:00 cron entry is the backstop. A
 #   deferred run is retried: the job names its sha in deferred-tip (the VM test server was busy or unknown, or
-#   another run held the lock), and the same tip is started again PROMOTE_RETRY_SECS after that. One tip is
+#   another run held the lock), and the same tip is started again PROMOTE_RETRY_SECS after that. A run that did not
+#   reach the VM is retried too (row f8f602cb): deferred-tip then holds "<sha> unreachable", and the wait doubles
+#   with each retry already made for that tip, up to PROMOTE_BACKOFF_MAX_SECS. One tip is
 #   retried at most PROMOTE_RETRY_MAX times; deferred-retries holds the number of retries started for the sha in watched-tip. At the cap the
 #   watcher logs one line and removes deferred-tip, and the 18:00 cron entry is the backstop. A new tip starts at 0.
 #
@@ -73,6 +75,7 @@ PROMOTE_SEEN="${PROMOTE_DIR}/watched-tip"      # the last tip a run was started 
 PROMOTE_DEFERRED="${PROMOTE_DIR}/deferred-tip"      # written by the job; removed here when the retry starts
 PROMOTE_RETRY_SECS="${BOUNCE_WATCHER_PROMOTE_RETRY_SECS:-300}"
 PROMOTE_RETRY_MAX="${BOUNCE_WATCHER_PROMOTE_RETRY_MAX:-24}"      # two hours at 300 s
+PROMOTE_BACKOFF_MAX_SECS="${BOUNCE_WATCHER_PROMOTE_BACKOFF_MAX_SECS:-3600}"      # longest wait before retrying an unreachable VM
 PROMOTE_RETRIES="${PROMOTE_DIR}/deferred-retries"
 promote_checked_at=0
 promote_tip_unread=0
@@ -139,9 +142,9 @@ start_job() {
     fi
 }
 
-# Start a promotion when the working branch has a tip no run was started for, or its run was deferred. See PROMOTE EACH LANDING above.
+# Start a promotion when the working branch has a tip no run was started for, or its run is to be retried. See PROMOTE EACH LANDING above.
 promote_landings() {
-    local now tip why cron_lines retries counted
+    local now tip why cron_lines retries counted marked reason wait doubled how
     now="$( date +%s )"
     if [ $(( now - promote_checked_at )) -lt "${PROMOTE_POLL_SECS}" ]; then return; fi
     promote_checked_at="${now}"
@@ -158,25 +161,35 @@ promote_landings() {
     why="the working branch is at ${tip:0:12}: promoting it"
     retries=0
     if [ "${tip}" = "$( cat "${PROMOTE_SEEN}" 2>/dev/null )" ]; then
-        [ "${tip}" = "$( cat "${PROMOTE_DEFERRED}" 2>/dev/null )" ] || return 0
-        [ $(( now - $( stat -c %Y "${PROMOTE_DEFERRED}" ) )) -ge "${PROMOTE_RETRY_SECS}" ] || return 0
+        marked="" reason=""
+        if [ -f "${PROMOTE_DEFERRED}" ]; then read -r marked reason < "${PROMOTE_DEFERRED}"; fi
+        [ "${tip}" = "${marked}" ] || return 0
         counted=""
         if [ -f "${PROMOTE_RETRIES}" ]; then read -r counted < "${PROMOTE_RETRIES}"; fi
         if [[ "${counted}" =~ ^[0-9]+$ ]]; then retries=$(( 10#${counted} )); fi
+        wait="${PROMOTE_RETRY_SECS}" how="was deferred"
+        if [ "${reason}" = "unreachable" ]; then
+            how="did not reach the VM" doubled=0
+            while [ "${doubled}" -lt "${retries}" ] && [ "${wait}" -lt "${PROMOTE_BACKOFF_MAX_SECS}" ]; do
+                wait=$(( wait * 2 )) doubled=$(( doubled + 1 ))
+            done
+            if [ "${wait}" -gt "${PROMOTE_BACKOFF_MAX_SECS}" ]; then wait="${PROMOTE_BACKOFF_MAX_SECS}"; fi
+        fi
+        [ $(( now - $( stat -c %Y "${PROMOTE_DEFERRED}" ) )) -ge "${wait}" ] || return 0
         if [ "${retries}" -ge "${PROMOTE_RETRY_MAX}" ]; then
-            log "the run for ${tip:0:12} was still deferred after ${retries} retries: giving up; the next landing or the 18:00 cron entry runs again"
+            log "the run for ${tip:0:12} ${how} after ${retries} retries too: giving up; the next landing or the 18:00 cron entry runs again"
             rm -f "${PROMOTE_DEFERRED}"      # so this is said once
             return 0
         fi
         retries=$(( retries + 1 ))
-        why="the run for ${tip:0:12} was deferred: trying it again (retry ${retries} of ${PROMOTE_RETRY_MAX})"
+        why="the run for ${tip:0:12} ${how}: trying it again (retry ${retries} of ${PROMOTE_RETRY_MAX})"
     fi
     mkdir -p "${PROMOTE_DIR}"
     flock -n "${PROMOTE_DIR}/run.lock" true || return 0      # a run is going: ask again at the next poll
     log "${why}"
     printf '%s\n' "${tip}" > "${PROMOTE_SEEN}"
     printf '%s\n' "${retries}" > "${PROMOTE_RETRIES}"      # a new tip writes 0
-    rm -f "${PROMOTE_DEFERRED}"      # the run writes it again if it is deferred again
+    rm -f "${PROMOTE_DEFERRED}"      # the run writes it again if it is to be retried again
     start_job "${PROMOTE_JOB}" landing
 }
 

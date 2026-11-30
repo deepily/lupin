@@ -4,6 +4,7 @@ The host watcher starts the test promotion after each landing on the working bra
 The real watcher script runs against a scratch checkout with a real git repository. The job entry script is a stub
 that records its arguments, and a stub crontab says whether this host runs the daily promotion. Nothing is deployed.
 """
+import datetime
 import fcntl
 import os
 import shutil
@@ -11,6 +12,10 @@ import subprocess
 import tempfile
 import time
 import unittest
+import zoneinfo
+
+from lupin_mcp import daily_test_promotion as dtp
+from tests.unit.test_daily_test_promotion import Runner, Store
 
 REPO_ROOT   = os.path.abspath( os.path.join( os.path.dirname( __file__ ), "..", "..", ".." ) )
 WATCHER     = os.path.join( REPO_ROOT, "src", "scripts", "bounce-watcher.sh" )
@@ -163,7 +168,7 @@ class TestADeferredPromotionIsRetried( WatcherCase ):
         self.assertEqual( len( self._runs() ), 1 )
 
 
-class TestTheRetryWaitOnAFakeClock( WatcherCase ):
+class FakeClockCase( WatcherCase ):
     """`date +%s` answers from a file, so the watcher's time moves only when the test moves it."""
 
     promote_secs = "0"
@@ -181,6 +186,20 @@ class TestTheRetryWaitOnAFakeClock( WatcherCase ):
         self._write( self.clock + ".new", f"{seconds}\n" )
         os.replace( self.clock + ".new", self.clock )
 
+    def _stamp_mark( self, seconds ):
+        os.utime( os.path.join( self.folder, "deferred-tip" ), ( seconds, seconds ) )
+
+    def _assert_run_again_after( self, marked_at, wait, number ):
+        """Run `number` starts `wait` seconds after the mark and not one second sooner."""
+        self._set_clock( marked_at + wait - 1 )
+        self._wait_polls( 3 )
+        self.assertEqual( len( self._runs() ), number - 1, f"retried before {wait} s had passed" )
+        self._set_clock( marked_at + wait )
+        self.assertTrue( _wait_for( lambda: len( self._runs() ) == number, timeout=60.0 ), f"not retried after {wait} s\n{self._log()}" )
+
+
+class TestTheRetryWaitOnAFakeClock( FakeClockCase ):
+
     def test_a_deferred_tip_is_not_run_again_until_the_retry_wait_has_passed( self ):
         self._start()
         self.assertTrue( _wait_for( lambda: len( self._runs() ) == 1, timeout=60.0 ), self._log() )
@@ -192,6 +211,36 @@ class TestTheRetryWaitOnAFakeClock( WatcherCase ):
             self.assertEqual( len( self._runs() ), 1, f"retried after {elapsed} s of a 300 s wait" )
         self._set_clock( self.start_at + 300 )
         self.assertTrue( _wait_for( lambda: len( self._runs() ) == 2, timeout=60.0 ), self._log() )
+
+
+    def test_a_deferred_tip_waits_the_same_time_before_every_retry( self ):
+        self._start()
+        self.assertTrue( _wait_for( lambda: len( self._runs() ) == 1, timeout=60.0 ), self._log() )
+        for number, marked_at in ( ( 2, self.start_at ), ( 3, self.start_at + 300 ), ( 4, self.start_at + 600 ) ):
+            self._mark_deferred( self._tip() )
+            self._stamp_mark( marked_at )
+            self._assert_run_again_after( marked_at, 300, number )
+
+
+class TestAnUnreachableVmIsRetriedWithABackoff( FakeClockCase ):
+    """The real job, with a VM that does not answer, writes the mark the real watcher reads."""
+
+    def _run_the_job_with_no_vm( self ):
+        vm   = dtp.Vm( self.root, Runner( **{ "vm-status": ( 1, "" ) } ) )
+        now  = datetime.datetime( 2026, 11, 14, 23, 0, tzinfo=datetime.timezone.utc )
+        code = dtp.run( self.root, now, "landing", "auto", vm, Store(), "someone", zoneinfo.ZoneInfo( "America/New_York" ) )
+        self.assertEqual( code, 1 )
+
+    def test_each_retry_waits_twice_as_long_as_the_one_before_up_to_an_hour( self ):
+        self._start()
+        self.assertTrue( _wait_for( lambda: len( self._runs() ) == 1, timeout=60.0 ), self._log() )
+        marked_at = self.start_at
+        for number, wait in enumerate( ( 300, 600, 1200, 2400, 3600, 3600 ), start=2 ):
+            self._run_the_job_with_no_vm()
+            self._stamp_mark( marked_at )
+            self._assert_run_again_after( marked_at, wait, number )
+            marked_at += wait
+        self.assertIn( "did not reach the VM", self._log() )
 
 
 class TestADeferredPromotionStopsAtTheCap( WatcherCase ):

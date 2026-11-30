@@ -502,13 +502,25 @@ def test_a_run_that_finds_the_lock_held_leaves_the_retry_mark( repo ):
 @pytest.mark.parametrize( "script, result", [
     ( { "vm-status": ( 0, "RUNNING" ), "deploy": [ ( 5, "" ), ( 0, "" ) ] }, dtp.ROLLED_BACK ),
     ( { "vm-status": ( 0, "RUNNING" ), "deploy": ( 5, "" ) }, dtp.ROLLBACK_FAIL ),
-    ( { "vm-status": ( 1, "" ) }, dtp.VM_FAILED ),
 ] )
 def test_a_failed_run_leaves_no_retry_mark_and_removes_one_for_its_own_commit( repo, script, result ):
     _folder( repo ).mkdir( parents=True )
-    ( _folder( repo ) / "deferred-tip" ).write_text( repo.new + "\n" )
+    ( _folder( repo ) / "deferred-tip" ).write_text( repo.new + " unreachable\n" )
     assert _run( repo, Runner( run=( 0, repo.old ), **script ), Store() ) == 1
     assert load_json_dict( _folder( repo ) / "state.json" )[ "last_result" ] == result
+    assert _deferred_mark( repo ) is None
+
+
+@pytest.mark.parametrize( "script, stage", [
+    ( { "vm-status": ( 1, "" ) }, "vm-status" ),
+    ( { "vm-status": ( 0, "TERMINATED" ), "vm-start": ( 1, "" ) }, "vm-start" ),
+    ( { "vm-status": ( 0, "RUNNING" ), "run": ( 1, "" ) }, "vm-sha" ),
+] )
+def test_an_unreachable_vm_leaves_a_retry_mark_saying_so_which_the_run_that_reaches_it_removes( repo, script, stage ):
+    assert _run( repo, Runner( **script ), Store() ) == 1
+    assert js.read_summary( _folder( repo ) / "job-summary.json" )[ "last_attempt" ][ "stage" ] == stage
+    assert _deferred_mark( repo ) == repo.new + " unreachable"
+    assert _run( repo, Runner( **{ "vm-status": ( 0, "RUNNING" ), "run": ( 0, repo.old ) } ), Store() ) == 0
     assert _deferred_mark( repo ) is None
 
 
