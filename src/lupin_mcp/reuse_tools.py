@@ -35,6 +35,7 @@ import zlib
 
 from cosa.repo.doc_lint import jev_transport
 from cosa.repo.symindex import build as sx_build
+from cosa.repo.symindex import dups
 from cosa.repo.symindex import verdict as vd
 from cosa.repo.symindex import wiki_lint as wl
 from cosa.repo.symindex.paths import data_dir, default_out_dir
@@ -1827,6 +1828,28 @@ def fetch_similar_impl( entry, ctx, language=None, include_tests=False ):
     finally: _finish( ctx )                                                    # prepare opens the run, so every exit before run_question ends it too
 
 
+def _same_body( ctx, hit, known, language ):
+    """
+    Compare the entry's body with every indexed Python definition, with no model call.
+
+    Requires:
+        - hit is the entry's record or None, and known are the records of the generation the call read
+
+    Ensures:
+        - stores nothing in the receipt
+        - returns rows { id, file, line } of the definitions whose body is the same as the entry's, names and docstrings aside
+        - returns None when nothing was compared: no record, an entry that is not Python, a language that leaves Python out,
+          a class, or a body below dups.DEFAULT_MIN_NODE
+    """
+    if hit is None or hit[ "lang" ] != "py" or language not in ( "py", "all" ): return None
+    spec = spec_for( ctx.root, *repo_keys( ctx.root ) )
+    by_id = { r[ "id" ]: r for r in known if r[ "lang" ] == "py" }
+    paths = sorted( { spec.root / r[ "file" ] for r in by_id.values() } )
+    found = dups.same_body( spec, hit[ "id" ], spec.root / hit[ "file" ], paths )
+    if found is None: return None
+    return [ { "id": i, "file": by_id[ i ][ "file" ], "line": by_id[ i ][ "line" ] } for i in found if i in by_id ]
+
+
 def _fetch_similar( entry, ctx, language, include_tests ):
     """Ensures: returns fetch_similar_impl's answer for a checked language; closes no run."""
     prepared = prepare( ctx, include_tests )
@@ -1846,7 +1869,7 @@ def _fetch_similar( entry, ctx, language, include_tests ):
         rec = run_question( ctx, "fetch_similar", entry, entry_text( hit ) if hit else entry, exclude_id=entry, prepared=prepared, language=language, include_tests=include_tests )
     except ReuseError as e:
         return { "status": "error", "error": e.name, "detail": e.detail }
-    out = _public( rec, { "uncertain": rec[ "cause" ] } )
+    out = _public( rec, { "uncertain": rec[ "cause" ], "same_body": _same_body( ctx, hit, known, language ) } )
     out.pop( "verdict" )
     return out
 

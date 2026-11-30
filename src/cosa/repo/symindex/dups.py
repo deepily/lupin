@@ -136,6 +136,34 @@ def _functions( spec, paths, scanned, include_private=False ):
             if not isinstance( node, ast.ClassDef ): yield ".".join( x for x in ( mod, *parts ) if x ), node
 
 
+def _statement_types( node ):
+    """Ensures: returns the types of a definition's top statements, a leading docstring left out."""
+    first = node.body[ 0 ]
+    doc   = isinstance( first, ast.Expr ) and isinstance( first.value, ast.Constant ) and isinstance( first.value.value, str )
+    return tuple( type( s ) for s in node.body[ 1 if doc else 0: ] )
+
+
+def same_body( spec, entry_id, entry_path, paths, min_nodes=DEFAULT_MIN_NODE ):
+    """
+    List the Python definitions whose normalised body is the same as one definition's.
+
+    Requires:
+        - entry_path is the file that holds entry_id, and paths are the Python files to look in, all under spec.module_base
+
+    Ensures:
+        - returns the sorted ids, entry_id left out, whose `normalised` tree equals the entry's: docstrings, names, constants and
+          decorators do not count; private and nested functions are compared too
+        - returns None when nothing was compared: entry_id is not a function of entry_path, or it holds fewer than min_nodes nodes
+        - a file that does not parse is skipped
+    """
+    node = next( ( n for fid, n in _functions( spec, [ entry_path ], [], include_private=True ) if fid == entry_id ), None )
+    if node is None or sum( 1 for _ in ast.walk( node ) ) < min_nodes: return None
+    shape, want = _statement_types( node ), ast.dump( normalised( node ) )
+    # normalising copies the tree, so the cheap statement-type test goes first; equal normalised trees always pass it
+    return sorted( { fid for fid, other in _functions( spec, paths, [], include_private=True )
+                     if fid != entry_id and _statement_types( other ) == shape and ast.dump( normalised( other ) ) == want } )
+
+
 def _definitions( spec, paths, js_files, include_private, scanned, js_scanned, missing, js_skipped, dart_files=(), data_root=None ):
     """
     Yield ( id, size, digest, shingles, language tag ) for each definition of each language.

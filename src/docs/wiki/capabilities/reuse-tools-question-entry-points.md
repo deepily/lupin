@@ -25,6 +25,7 @@ The functions the voice tools call to ask a reuse question. Hashing and receipts
 
 ## Looking up one symbol
 - `fetch_similar_impl` returns the shortlist for an indexed symbol, excluding itself. The language is stated by the caller and never inferred from the entry. With `include_tests` it looks among test files too, and accepts a test definition as the entry. A single-use context closes its ledger run on every exit, an early error return and an exception included; `_fetch_similar` holds the work and closes nothing. A refusal while the index is prepared, such as `TESTS_NOT_OFFERED`, returns `status: error` with `error` and `detail`.
+- For a Python entry the answer also holds `same_body`. It lists `{ id, file, line }` of definitions whose body matches once names and docstrings are ignored. The judge reads only signatures and docstrings, so such a twin can be missing from the shortlist. It is computed from the tree with no Jev call and is not stored in the receipt, so a replay does not hold it. It is `None` when nothing was compared.
 - A definition the screen would not send returns `EXCLUDED_PREFIX` or `EXCLUDED_SENSITIVE_CONTENT` with no receipt. An id in no healthy index returns `UNKNOWN_ENTRY`.
 - `read_capability_impl` reads pages by slug with no Jev call. A slug that is not letters, digits, `_` and `-` gives `BAD_NAME`; a missing page gives `NOT_FOUND`.
 
