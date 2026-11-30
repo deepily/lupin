@@ -4424,7 +4424,7 @@ For complete working examples, see:
 | podcast_generator | `src/cosa/agents/podcast_generator/` | File input, TTS generation, audio stitching, script review checkpoint |
 | deep_research_to_podcast | `src/cosa/agents/deep_research_to_podcast/` | Chained workflow pattern |
 | test_fix_expediter | `src/cosa/agents/test_fix_expediter/` | Multi-cluster, checkpoint-resume, completion report, voice gate stall |
-| bug_fix_expediter | `src/cosa/agents/bug_fix_expediter/` | Dead-queue repair, shared FixExecutor, trust-level git strategy, checkpoint-resume (re-exports TFE exception types), completion report |
+| bug_fix_expediter | `src/cosa/agents/bug_fix_expediter/` | Dead-queue repair, shared FixExecutor, configured git strategy, checkpoint-resume (re-exports TFE exception types), completion report |
 
 ### Key Files to Reference
 

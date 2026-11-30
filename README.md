@@ -209,9 +209,9 @@ Local GPU embeddings (CodeRankEmbed + nomic-embed-text-v1.5) vs OpenAI API:
 | Batch (3) | prose | 8 ms | 2,989 ms | **374x** |
 | Batch (3) | code | 8 ms | 3,183 ms | **398x** |
 
-### Decision proxy -- fixed in v0.2.3, not replaced
+### Decision proxy -- fixed in v0.2.3, removed in v0.2.5
 
-v0.2.3 fixed the decision proxy instead of replacing it. All 18 of its numbered defects are closed. The Beta and Bayesian logistic regression trust models can now be selected, but the default is still plain counting. Accuracy has not been re-measured since the fixes, so no post-fix figure is claimed here. The full account is the [online preference-learning explainer](src/rnd/v0.2.3/2026.11.16-online-preference-learning-pm-explainer.md). The admin guide is linked under [For operators](#for-operators).
+v0.2.3 fixed the decision proxy instead of replacing it. It closed all 18 of its numbered defects. v0.2.5 removed the proxy and its trust models ([decision record](src/docs/decisions/2026.11.29-trust-system-removed.md)). The full account of the v0.2.3 work is the [online preference-learning explainer](src/rnd/v0.2.3/2026.11.16-online-preference-learning-pm-explainer.md).
 
 ### Coming Soon: Context-Aware Online Preference Learning
 
