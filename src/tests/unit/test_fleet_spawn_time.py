@@ -19,13 +19,25 @@ def _manifest( folder, manager, *records ):
 
 def test_the_one_matching_record_gives_its_time( tmp_path ):
     _manifest( tmp_path, "m1", { "session_name": "cc-a", "spawned_ts": 100.5 }, { "session_name": "cc-b", "spawned_ts": 7 } )
-    assert find_spawned_ts( "cc-a", tmp_path ) == 100.5
+    assert find_spawned_ts( "cc-a", session_dir=tmp_path ) == 100.5
+
+
+def test_the_bridges_manager_picks_its_own_record_among_reused_names( tmp_path ):
+    _manifest( tmp_path, "old", { "session_name": "cc-a", "spawned_ts": 900 } )
+    _manifest( tmp_path, "mine", { "session_name": "cc-a", "spawned_ts": 100 }, { "session_name": "cc-a", "spawned_ts": 300 },
+               { "session_name": "cc-a" }, { "session_name": "cc-b", "spawned_ts": 999 } )
+    assert find_spawned_ts( "cc-a", "mine", tmp_path ) == 300
+
+
+def test_a_manager_without_the_name_gives_unknown_never_another_managers_record( tmp_path ):
+    _manifest( tmp_path, "old", { "session_name": "cc-a", "spawned_ts": 900 } )
+    assert find_spawned_ts( "cc-a", "mine", tmp_path ) is None
 
 
 def test_two_manifests_holding_one_name_give_unknown( tmp_path ):
     _manifest( tmp_path, "m1", { "session_name": "cc-a", "spawned_ts": 100 } )
     _manifest( tmp_path, "m2", { "session_name": "cc-a", "spawned_ts": 200 } )
-    assert find_spawned_ts( "cc-a", tmp_path ) is None
+    assert find_spawned_ts( "cc-a", session_dir=tmp_path ) is None
 
 
 @pytest.mark.parametrize( "name, records", [
@@ -38,7 +50,7 @@ def test_two_manifests_holding_one_name_give_unknown( tmp_path ):
 ] )
 def test_no_usable_record_gives_unknown( tmp_path, name, records ):
     _manifest( tmp_path, "m1", *records )
-    assert find_spawned_ts( name, tmp_path ) is None
+    assert find_spawned_ts( name, session_dir=tmp_path ) is None
 
 
 def test_an_unreadable_manifest_folder_gives_unknown():
@@ -46,7 +58,7 @@ def test_an_unreadable_manifest_folder_gives_unknown():
         def glob( self, pattern ):
             raise OSError( "no" )
 
-    assert find_spawned_ts( "cc-a", Broken() ) is None
+    assert find_spawned_ts( "cc-a", session_dir=Broken() ) is None
 
 
 def _rows( **kwargs ):
@@ -65,10 +77,14 @@ def test_no_seam_or_a_raising_seam_gives_none_and_keeps_the_row():
     assert { r[ "spawned_at" ] for r in _rows( spawned_at_fn=lambda sid: 1 / 0 ).values() } == { None }
 
 
-@pytest.mark.parametrize( "bridge, expected", [ ( { "tmux_session": "cc-a" }, 5 ), ( { }, None ), ( None, None ) ] )
-def test_the_default_reader_joins_the_bridge_to_the_manifest( monkeypatch, bridge, expected ):
+@pytest.mark.parametrize( "bridge, expected", [
+    ( { "tmux_session": "cc-a", "spawned_by": "m1" }, ( "cc-a", "m1" ) ),
+    ( { "tmux_session": "cc-a" }, ( "cc-a", None ) ),
+    ( None, None ),
+] )
+def test_the_default_reader_hands_the_bridges_two_fields_to_the_join( monkeypatch, bridge, expected ):
     monkeypatch.setattr( arbiter_job, "_find_session_by_id", lambda sid: bridge )
-    monkeypatch.setattr( arbiter_job, "_find_spawned_ts", lambda tmux: 5 if tmux == "cc-a" else None )
+    monkeypatch.setattr( arbiter_job, "_find_spawned_ts", lambda tmux, manager: ( tmux, manager ) )
     assert arbiter_job._default_spawned_at_fn( "sid" ) == expected
 
 

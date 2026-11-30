@@ -493,19 +493,19 @@ def _default_project_fn( session_id ):
 
 def _default_spawned_at_fn( session_id ):
     """
-    Read when a seat was spawned: its bridge's tmux session, joined to the spawn manifests.
+    Read when a seat was spawned: its bridge's tmux session, joined to its manager's manifest.
 
     Requires:
         - session_id is a fleet session id (full uuid or 8-char prefix)
 
     Ensures:
-        - returns epoch seconds when exactly one manifest record names the bridge's tmux session
+        - returns epoch seconds from find_spawned_ts, given the bridge's tmux_session and spawned_by
         - returns None for a root seat, a seat with no bridge or tmux session, or an ambiguous name
         - never raises
     """
     try:
         data = _find_session_by_id( session_id )
-        return _find_spawned_ts( data.get( "tmux_session" ) ) if isinstance( data, dict ) else None
+        return _find_spawned_ts( data.get( "tmux_session" ), data.get( "spawned_by" ) ) if isinstance( data, dict ) else None
     except Exception:
         return None
 
