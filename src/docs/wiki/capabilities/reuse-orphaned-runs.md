@@ -20,5 +20,5 @@ pins:
 
 ## Limits
 - `/proc` answers only for this host. A run begun on another host would look dead.
-- A recycled process id makes a dead run look alive, so the list can miss a run. It never names a live one.
+- A recycled process id makes a dead run look alive, so the list can miss a run. It can also name a live run, such as one begun in a container, so check before confirming.
 - A run with no process id on its begin row and none in its name is never listed. That is a run named by hand before the row carried one.
