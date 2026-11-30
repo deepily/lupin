@@ -19,6 +19,7 @@ from sqlalchemy import text
 import cosa.utils.util as cu
 from cosa.rest.db.database import get_db
 from scripts import test_row_growth as growth
+from tests.helpers import template_database as td
 
 _LIBRARY = os.path.join( cu.get_project_root(), "src/scripts/lib/test-row-growth.sh" )
 
@@ -82,7 +83,7 @@ def test_a_run_whose_holder_backend_was_ended_is_warned_and_one_that_kept_it_is_
     run( "snapshot", snap )
     assert "run lock was lost" not in run( "check", snap, "--lock-backend", str( backend ) )
     with get_db() as session:
-        assert session.execute( text( "SELECT pg_terminate_backend( :pid, 5000 )" ), { "pid" : backend } ).scalar()
+        assert session.execute( text( td.TERMINATE_ONE_BACKEND_SQL ), { "pid" : backend } ).scalar()
     assert "run lock was lost" in run( "check", snap, "--lock-backend", str( backend ) )
 
 
