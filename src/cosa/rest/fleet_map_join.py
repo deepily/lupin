@@ -22,6 +22,7 @@ from cosa.rest.postgres_models import Notification, TaskEvent, TaskItem
 from cosa.rest.task_store_owed import blocker_is_terminal, item_blocker_ids
 from cosa.rest.task_store_rules import TERMINAL_STATUSES
 from cosa.utils.iso_timestamp import aware_moment
+from cosa.utils.notification_utils import sender_session_suffix
 from lupin_cli.claude_code.hooks.lib.session_bridge import canonical_persona_key, find_session_by_id
 
 
@@ -158,7 +159,7 @@ def _notification_questions( db_session, stable_session_id, now ):
 
     open_asks, expired = [ ], [ ]
     for ask in asks:
-        suffix = ask.sender_id.rsplit( "#", 1 )[ 1 ]
+        suffix = sender_session_suffix( ask.sender_id ) or ""
         if len( suffix ) < 8 or not stable_session_id.startswith( suffix ):
             continue
         waiting = ask.state in ( "created", "delivered" )
