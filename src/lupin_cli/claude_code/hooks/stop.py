@@ -241,6 +241,27 @@ def _select_goal_role( session_id, bridge_role ):
     return "agnostic"
 
 
+def _may_ask_user( session_id ):
+    """
+    Decide whether this seat's poke may tell it to ask the user directly.
+
+    A manager figure may, and so may a seat with speakerphone on. The manager read is
+    `is_manager_figure`, because a standing manager can be spawned with another role.
+
+    Requires:
+        - session_id is a string
+
+    Ensures:
+        - returns True for a manager figure, or for a seat whose speakerphone reads on
+        - returns False for everyone else, and when either read raises; never raises
+    """
+    try:
+        from lupin_cli.claude_code.hooks.lib.manager_figure import is_manager_figure
+        return is_manager_figure( session_id ) or get_speakerphone( session_id )
+    except Exception:
+        return False
+
+
 def _heartbeat_goal_line( session_id, bridge_role ):
     """
     Read the goal line for the session's role from the configuration manager.
@@ -1922,7 +1943,8 @@ def _resolve_owed_state( session_id, transcript_path=None, cwd=None ):
         sweep_line = f"{sweep_line}\n{memento_line}" if sweep_line else memento_line
 
     result     = decide_heartbeat( hold, verdict, poke_count, settings[ "poke_cap" ],
-                                   goal_line=goal_line, sweep_line=sweep_line )
+                                   goal_line=goal_line, sweep_line=sweep_line,
+                                   may_ask_user=_may_ask_user( session_id ) )
 
     return {
         "config_error"       : False,

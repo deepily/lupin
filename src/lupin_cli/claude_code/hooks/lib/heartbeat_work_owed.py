@@ -120,6 +120,19 @@ ARBITER_POKE_SENTINEL = "Heartbeat arbiter ("
 # a PREFIX (it opens the injected text, like POKE_PROMPT_SENTINEL).
 MUTE_PROMPT_SENTINEL = "[heartbeat: pokes muted]"
 
+# Option 3 of the poke has two texts. Rick, 30 Nov: a worker may contact him directly only in
+# speakerphone mode. The direct ask goes to a manager, or to a worker with speakerphone on.
+# Everyone else, and any seat the hook cannot read, is sent to their manager.
+USER_BLOCKED_DIRECT_ASK = (
+    "3. USER-BLOCKED — fire ask_yes_no / ask_multiple_choice / converse THIS turn. Not buried in a "
+    "notify, not a hold. Re-ask until answered."
+)
+USER_BLOCKED_VIA_MANAGER = (
+    "3. USER-BLOCKED — DM your manager the question (dm_send); your manager asks Rick. "
+    "Do not call ask_* yourself while speakerphone is off. "
+    "Then hold with the verb, --awaiting peer:<manager>."
+)
+
 # Poke reason template (rides the top-level `reason` field — NEVER systemMessage;
 # see 01-…-seam-analysis.md §ERRATA). The hold-write instruction names the FULL
 # hyphenated session id explicitly (c121037b facet 2): get_session_info hands an
@@ -172,8 +185,7 @@ POKE_REASON_TEMPLATE = (
     "--session-id <stable id> --persona <you> --reason <why> --awaiting peer:<name>\n"
     "   <stable id> is claude_code.stable_session_id from get_session_info(), NOT the post-/clear id "
     "or the 8-char form. It must print \"honored yes\".\n"
-    "3. USER-BLOCKED — fire ask_yes_no / ask_multiple_choice / converse THIS turn. Not buried in a "
-    "notify, not a hold. Re-ask until answered.\n"
+    "{user_blocked_option}\n"
     "4. NOTHING OWED — prove it: the same verb with --no-work-owed (work_owed: false)."
 )
 
@@ -674,7 +686,7 @@ def evaluate_work_owed( todo_items=None, pending_decisions=None,
     }
 
 
-def build_poke_reason( verdict, goal_line="", hold_overridden=False, sweep_line="" ):
+def build_poke_reason( verdict, goal_line="", hold_overridden=False, sweep_line="", may_ask_user=False ):
     """
     Compose the self-poke `reason` string from a work-owed verdict.
 
@@ -693,16 +705,21 @@ def build_poke_reason( verdict, goal_line="", hold_overridden=False, sweep_line=
           override while a hold is honored (the caller passes obligation_overrides and
           is_honored). Selects the honest hold clause so the reason never asserts
           "no fresh hold" against a fresh honored hold. Default False gives the byte-identical "and no fresh hold" clause.
+        - may_ask_user is a bool the IO shell reads from the seat: True for a manager or a
+          seat with speakerphone on. The default False is the safe side
 
     Ensures:
         - Returns the `POKE_REASON_TEMPLATE` filled with verdict["specifics"] and the
           hold clause (`NO_FRESH_HOLD_CLAUSE` by default, `HOLD_OVERRIDDEN_CLAUSE` when
-          hold_overridden), with goal_line appended as a trailing blank-line-separated
+          hold_overridden) and the USER-BLOCKED text (`USER_BLOCKED_DIRECT_ASK` when may_ask_user, else
+          `USER_BLOCKED_VIA_MANAGER`), with goal_line appended as a trailing blank-line-separated
           block when goal_line is non-empty
         - Rides the top-level Stop-hook `reason` field, never systemMessage
     """
     hold_clause = HOLD_OVERRIDDEN_CLAUSE if hold_overridden else NO_FRESH_HOLD_CLAUSE
-    reason = POKE_REASON_TEMPLATE.format( specifics=verdict[ "specifics" ], hold_clause=hold_clause )
+    option_three = USER_BLOCKED_DIRECT_ASK if may_ask_user else USER_BLOCKED_VIA_MANAGER
+    reason = POKE_REASON_TEMPLATE.format( specifics=verdict[ "specifics" ], hold_clause=hold_clause,
+                                          user_blocked_option=option_three )
     if goal_line:
         reason = reason + "\n\n" + goal_line
     # LAST, deliberately. The sweep gate is the most specific instruction the seat has —

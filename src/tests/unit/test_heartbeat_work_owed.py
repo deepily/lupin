@@ -426,7 +426,7 @@ def test_poke_reason_step1_tells_managers_to_delegate_not_build():
 
 def test_poke_reason_has_blocked_on_user_option_three():
     v      = o.evaluate_work_owed( todo_items=[ { "status": o.TODO_IN_PROGRESS, "owned_by_me": True } ] )
-    reason = o.build_poke_reason( v )
+    reason = o.build_poke_reason( v, may_ask_user=True )
     assert "\n3. USER-BLOCKED" in reason
     assert "ask_yes_no" in reason and "ask_multiple_choice" in reason and "converse" in reason
     assert "Re-ask until answered" in reason
