@@ -8019,732 +8019,6 @@
                 "deprecated": true
             }
         },
-        "/api/proxy/acknowledge": {
-            "post": {
-                "tags": [
-                    "decision-proxy"
-                ],
-                "summary": "Acknowledge proxy batch",
-                "description": "Retire current proxy notification batch and start a new one. Requires a credential.",
-                "operationId": "acknowledge_proxy_batch_api_proxy_acknowledge_post",
-                "parameters": [
-                    {
-                        "name": "x-api-key",
-                        "in": "header",
-                        "required": false,
-                        "schema": {
-                            "anyOf": [
-                                {
-                                    "type": "string"
-                                },
-                                {
-                                    "type": "null"
-                                }
-                            ],
-                            "title": "X-Api-Key"
-                        }
-                    },
-                    {
-                        "name": "authorization",
-                        "in": "header",
-                        "required": false,
-                        "schema": {
-                            "anyOf": [
-                                {
-                                    "type": "string"
-                                },
-                                {
-                                    "type": "null"
-                                }
-                            ],
-                            "title": "Authorization"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "Successful Response",
-                        "content": {
-                            "application/json": {
-                                "schema": {}
-                            }
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized \u2014 no valid credential"
-                    },
-                    "422": {
-                        "description": "Validation Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/HTTPValidationError"
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        "/api/proxy/batch-id": {
-            "get": {
-                "tags": [
-                    "decision-proxy"
-                ],
-                "summary": "Get proxy batch ID",
-                "description": "Return the current proxy batch progress_group_id. Requires a credential.",
-                "operationId": "get_proxy_batch_id_api_proxy_batch_id_get",
-                "parameters": [
-                    {
-                        "name": "x-api-key",
-                        "in": "header",
-                        "required": false,
-                        "schema": {
-                            "anyOf": [
-                                {
-                                    "type": "string"
-                                },
-                                {
-                                    "type": "null"
-                                }
-                            ],
-                            "title": "X-Api-Key"
-                        }
-                    },
-                    {
-                        "name": "authorization",
-                        "in": "header",
-                        "required": false,
-                        "schema": {
-                            "anyOf": [
-                                {
-                                    "type": "string"
-                                },
-                                {
-                                    "type": "null"
-                                }
-                            ],
-                            "title": "Authorization"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "Successful Response",
-                        "content": {
-                            "application/json": {
-                                "schema": {}
-                            }
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized \u2014 no valid credential"
-                    },
-                    "422": {
-                        "description": "Validation Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/HTTPValidationError"
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        "/api/proxy/pending/{user_email}": {
-            "get": {
-                "tags": [
-                    "decision-proxy"
-                ],
-                "summary": "Get pending decisions",
-                "description": "Retrieve pending decisions awaiting ratification for a user with optional domain/category filter.",
-                "operationId": "get_pending_decisions_api_proxy_pending__user_email__get",
-                "parameters": [
-                    {
-                        "name": "user_email",
-                        "in": "path",
-                        "required": true,
-                        "schema": {
-                            "type": "string",
-                            "title": "User Email"
-                        }
-                    },
-                    {
-                        "name": "domain",
-                        "in": "query",
-                        "required": false,
-                        "schema": {
-                            "anyOf": [
-                                {
-                                    "type": "string"
-                                },
-                                {
-                                    "type": "null"
-                                }
-                            ],
-                            "description": "Filter by domain (e.g., 'swe')",
-                            "title": "Domain"
-                        },
-                        "description": "Filter by domain (e.g., 'swe')"
-                    },
-                    {
-                        "name": "category",
-                        "in": "query",
-                        "required": false,
-                        "schema": {
-                            "anyOf": [
-                                {
-                                    "type": "string"
-                                },
-                                {
-                                    "type": "null"
-                                }
-                            ],
-                            "description": "Filter by category",
-                            "title": "Category"
-                        },
-                        "description": "Filter by category"
-                    },
-                    {
-                        "name": "limit",
-                        "in": "query",
-                        "required": false,
-                        "schema": {
-                            "type": "integer",
-                            "description": "Maximum number of decisions to return",
-                            "default": 100,
-                            "title": "Limit"
-                        },
-                        "description": "Maximum number of decisions to return"
-                    },
-                    {
-                        "name": "x-api-key",
-                        "in": "header",
-                        "required": false,
-                        "schema": {
-                            "anyOf": [
-                                {
-                                    "type": "string"
-                                },
-                                {
-                                    "type": "null"
-                                }
-                            ],
-                            "title": "X-Api-Key"
-                        }
-                    },
-                    {
-                        "name": "authorization",
-                        "in": "header",
-                        "required": false,
-                        "schema": {
-                            "anyOf": [
-                                {
-                                    "type": "string"
-                                },
-                                {
-                                    "type": "null"
-                                }
-                            ],
-                            "title": "Authorization"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "Successful Response",
-                        "content": {
-                            "application/json": {
-                                "schema": {}
-                            }
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized \u2014 no valid credential"
-                    },
-                    "403": {
-                        "description": "Forbidden \u2014 the path names a different user"
-                    },
-                    "422": {
-                        "description": "Validation Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/HTTPValidationError"
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        "/api/proxy/ratify/{decision_id}": {
-            "post": {
-                "tags": [
-                    "decision-proxy"
-                ],
-                "summary": "Ratify decision",
-                "description": "Approve or reject a pending decision. Updates ratification state and trust counters. Owner-only.",
-                "operationId": "ratify_decision_api_proxy_ratify__decision_id__post",
-                "parameters": [
-                    {
-                        "name": "decision_id",
-                        "in": "path",
-                        "required": true,
-                        "schema": {
-                            "type": "string",
-                            "title": "Decision Id"
-                        }
-                    },
-                    {
-                        "name": "approved",
-                        "in": "query",
-                        "required": true,
-                        "schema": {
-                            "type": "boolean",
-                            "description": "True to approve, False to reject",
-                            "title": "Approved"
-                        },
-                        "description": "True to approve, False to reject"
-                    },
-                    {
-                        "name": "feedback",
-                        "in": "query",
-                        "required": false,
-                        "schema": {
-                            "type": "string",
-                            "description": "Optional feedback text",
-                            "default": "",
-                            "title": "Feedback"
-                        },
-                        "description": "Optional feedback text"
-                    },
-                    {
-                        "name": "user_email",
-                        "in": "query",
-                        "required": true,
-                        "schema": {
-                            "type": "string",
-                            "description": "Email of the ratifying user \u2014 must be the authenticated caller",
-                            "title": "User Email"
-                        },
-                        "description": "Email of the ratifying user \u2014 must be the authenticated caller"
-                    },
-                    {
-                        "name": "x-api-key",
-                        "in": "header",
-                        "required": false,
-                        "schema": {
-                            "anyOf": [
-                                {
-                                    "type": "string"
-                                },
-                                {
-                                    "type": "null"
-                                }
-                            ],
-                            "title": "X-Api-Key"
-                        }
-                    },
-                    {
-                        "name": "authorization",
-                        "in": "header",
-                        "required": false,
-                        "schema": {
-                            "anyOf": [
-                                {
-                                    "type": "string"
-                                },
-                                {
-                                    "type": "null"
-                                }
-                            ],
-                            "title": "Authorization"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "Successful Response",
-                        "content": {
-                            "application/json": {
-                                "schema": {}
-                            }
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized \u2014 no valid credential"
-                    },
-                    "403": {
-                        "description": "Forbidden \u2014 the query names a different user"
-                    },
-                    "422": {
-                        "description": "Validation Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/HTTPValidationError"
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        "/api/proxy/decision/{decision_id}": {
-            "delete": {
-                "tags": [
-                    "decision-proxy"
-                ],
-                "summary": "Delete pending decision",
-                "description": "Hard-delete a decision in pending state. Approved/rejected decisions are protected. Owner-only.",
-                "operationId": "delete_decision_api_proxy_decision__decision_id__delete",
-                "parameters": [
-                    {
-                        "name": "decision_id",
-                        "in": "path",
-                        "required": true,
-                        "schema": {
-                            "type": "string",
-                            "title": "Decision Id"
-                        }
-                    },
-                    {
-                        "name": "user_email",
-                        "in": "query",
-                        "required": true,
-                        "schema": {
-                            "type": "string",
-                            "description": "Email of the user performing deletion \u2014 must be the authenticated caller",
-                            "title": "User Email"
-                        },
-                        "description": "Email of the user performing deletion \u2014 must be the authenticated caller"
-                    },
-                    {
-                        "name": "x-api-key",
-                        "in": "header",
-                        "required": false,
-                        "schema": {
-                            "anyOf": [
-                                {
-                                    "type": "string"
-                                },
-                                {
-                                    "type": "null"
-                                }
-                            ],
-                            "title": "X-Api-Key"
-                        }
-                    },
-                    {
-                        "name": "authorization",
-                        "in": "header",
-                        "required": false,
-                        "schema": {
-                            "anyOf": [
-                                {
-                                    "type": "string"
-                                },
-                                {
-                                    "type": "null"
-                                }
-                            ],
-                            "title": "Authorization"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "Successful Response",
-                        "content": {
-                            "application/json": {
-                                "schema": {}
-                            }
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized \u2014 no valid credential"
-                    },
-                    "403": {
-                        "description": "Forbidden \u2014 the query names a different user"
-                    },
-                    "422": {
-                        "description": "Validation Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/HTTPValidationError"
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        "/api/proxy/trust/{user_email}": {
-            "get": {
-                "tags": [
-                    "decision-proxy"
-                ],
-                "summary": "Get trust state",
-                "description": "Return all trust state records for a user across domains and categories.",
-                "operationId": "get_trust_state_api_proxy_trust__user_email__get",
-                "parameters": [
-                    {
-                        "name": "user_email",
-                        "in": "path",
-                        "required": true,
-                        "schema": {
-                            "type": "string",
-                            "title": "User Email"
-                        }
-                    },
-                    {
-                        "name": "domain",
-                        "in": "query",
-                        "required": false,
-                        "schema": {
-                            "anyOf": [
-                                {
-                                    "type": "string"
-                                },
-                                {
-                                    "type": "null"
-                                }
-                            ],
-                            "description": "Filter by domain",
-                            "title": "Domain"
-                        },
-                        "description": "Filter by domain"
-                    },
-                    {
-                        "name": "x-api-key",
-                        "in": "header",
-                        "required": false,
-                        "schema": {
-                            "anyOf": [
-                                {
-                                    "type": "string"
-                                },
-                                {
-                                    "type": "null"
-                                }
-                            ],
-                            "title": "X-Api-Key"
-                        }
-                    },
-                    {
-                        "name": "authorization",
-                        "in": "header",
-                        "required": false,
-                        "schema": {
-                            "anyOf": [
-                                {
-                                    "type": "string"
-                                },
-                                {
-                                    "type": "null"
-                                }
-                            ],
-                            "title": "Authorization"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "Successful Response",
-                        "content": {
-                            "application/json": {
-                                "schema": {}
-                            }
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized \u2014 no valid credential"
-                    },
-                    "403": {
-                        "description": "Forbidden \u2014 the path names a different user"
-                    },
-                    "422": {
-                        "description": "Validation Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/HTTPValidationError"
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        "/api/proxy/decisions/{domain}/{category}": {
-            "get": {
-                "tags": [
-                    "decision-proxy"
-                ],
-                "summary": "Get decisions by domain",
-                "description": "Return decision history for a specific domain and category combination. Requires a credential.",
-                "operationId": "get_decisions_by_domain_category_api_proxy_decisions__domain___category__get",
-                "parameters": [
-                    {
-                        "name": "domain",
-                        "in": "path",
-                        "required": true,
-                        "schema": {
-                            "type": "string",
-                            "title": "Domain"
-                        }
-                    },
-                    {
-                        "name": "category",
-                        "in": "path",
-                        "required": true,
-                        "schema": {
-                            "type": "string",
-                            "title": "Category"
-                        }
-                    },
-                    {
-                        "name": "limit",
-                        "in": "query",
-                        "required": false,
-                        "schema": {
-                            "type": "integer",
-                            "description": "Maximum number of decisions to return",
-                            "default": 50,
-                            "title": "Limit"
-                        },
-                        "description": "Maximum number of decisions to return"
-                    },
-                    {
-                        "name": "x-api-key",
-                        "in": "header",
-                        "required": false,
-                        "schema": {
-                            "anyOf": [
-                                {
-                                    "type": "string"
-                                },
-                                {
-                                    "type": "null"
-                                }
-                            ],
-                            "title": "X-Api-Key"
-                        }
-                    },
-                    {
-                        "name": "authorization",
-                        "in": "header",
-                        "required": false,
-                        "schema": {
-                            "anyOf": [
-                                {
-                                    "type": "string"
-                                },
-                                {
-                                    "type": "null"
-                                }
-                            ],
-                            "title": "Authorization"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "Successful Response",
-                        "content": {
-                            "application/json": {
-                                "schema": {}
-                            }
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized \u2014 no valid credential"
-                    },
-                    "422": {
-                        "description": "Validation Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/HTTPValidationError"
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        "/api/proxy/mode": {
-            "get": {
-                "tags": [
-                    "decision-proxy"
-                ],
-                "summary": "Get trust mode",
-                "description": "Return current effective trust mode from INI config and any running job orchestrator.",
-                "operationId": "get_trust_mode_api_proxy_mode_get",
-                "responses": {
-                    "200": {
-                        "description": "Successful Response",
-                        "content": {
-                            "application/json": {
-                                "schema": {}
-                            }
-                        }
-                    }
-                },
-                "security": [
-                    {
-                        "HTTPBearerWith401": []
-                    }
-                ]
-            },
-            "put": {
-                "tags": [
-                    "decision-proxy"
-                ],
-                "summary": "Update trust mode",
-                "description": "Hot-reload trust mode at runtime. Persists to INI and updates running proxy if available.",
-                "operationId": "update_trust_mode_api_proxy_mode_put",
-                "requestBody": {
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "$ref": "#/components/schemas/TrustModeUpdateRequest"
-                            }
-                        }
-                    },
-                    "required": true
-                },
-                "responses": {
-                    "200": {
-                        "description": "Successful Response",
-                        "content": {
-                            "application/json": {
-                                "schema": {}
-                            }
-                        }
-                    },
-                    "422": {
-                        "description": "Validation Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/HTTPValidationError"
-                                }
-                            }
-                        }
-                    }
-                },
-                "security": [
-                    {
-                        "HTTPBearerWith401": []
-                    }
-                ]
-            }
-        },
         "/api/admin/peer-queue/{queue_name}": {
             "get": {
                 "tags": [
@@ -11903,7 +11177,7 @@
                     "tasks"
                 ],
                 "summary": "Closed-vs-new ratio over a rolling window",
-                "description": "Returns { created, closed, ratio, verdict, room_for, close_needed, headroom, window_hours, allow_below, window_start, project } counted in SQL. The board's header and the creation gate are both thin consumers of this ONE payload, which is what stops them disagreeing with each other.\n\n**TWO CAPACITY NUMBERS, AND THEY DIFFER BY EXACTLY ONE. RENDER `room_for`.**\n\n- `room_for` \u2014 **the display number, and the ruled one.** How many more creates leave the ratio still under the threshold AFTER they land (LOOP semantics). `0` means AT CAPACITY BUT STILL LEGAL and is rendered as the word `FULL`. `null` when the gate already refuses \u2014 that case is `close_needed`, not zero. Also `null` for an idle window (0 created, 0 closed), which the board renders as `idle`, never `FULL`.\n- `headroom` \u2014 **the gate boundary. Diagnostic only, do NOT display.** The exact count the gate would admit, which is ALWAYS EXACTLY ONE MORE than `room_for` wherever there is any room, because the gate judges each create against the counts BEFORE it lands.\n- `close_needed` \u2014 closures required before the gate would admit again; `0` when it already admits, `null` when no number of closures opens it (a zero threshold).\n\n**Worked example \u2014 created 10, closed 13, allow_below 1.00:**\n\n| field | value | meaning |\n|---|---|---|\n| `room_for` | **2** | render this: `\u00b7 Room for 2 more` |\n| `headroom` | **3** | the gate really would admit 3 |\n\nThe gate takes 3 because it judges create #3 at 12/13 = 0.92 BEFORE that row lands; only create #4, judged at 13/13 = 1.00, is refused. The display says 2 because after 3 creates the ratio is no longer under the threshold. **`headroom` is always `room_for` + 1 wherever `room_for` is a number.** An idle window is the exception: `headroom` is 1 and `room_for` is `null`.\nThe one-lower display is Rick's ruling of 2026-09-05 13:11:13 EDT, by keypress, on the option labelled \"Keep your three states - badge under-reports by one\" (receipt: notifications row `819dc891`, `state = responded`, `source = ui`, and the time above is **`responded_at`** \u2014 that table also carries `created_at` (when the question went out) and `expires_at`, and reading either as the answer time is how this stamp got mis-stated twice). It is deliberate: the display errs toward saying there is no room while the gate would still accept one, which is the safer error for a moratorium. A consumer that renders `headroom` to \"fix\" the off-by-one also destroys the `FULL` state, which he ratified separately \u2014 the number and the word are one choice, not two.\n\nAuth: X-API-Key or Bearer JWT (same guard as /api/tasks).",
+                "description": "Returns { created, closed, ratio, verdict, room_for, close_needed, headroom, window_hours, allow_below, free_creates, window_start, project } counted in SQL. The board's header and the creation gate are both thin consumers of this one payload, which is what stops them disagreeing with each other.\n\n**TWO CAPACITY NUMBERS, AND THEY DIFFER BY EXACTLY ONE. RENDER `room_for`.**\n\n- `room_for` \u2014 **the display number, and the ruled one**. It is how many more creates leave the ratio under the threshold after they land (loop semantics). `0` means at capacity but still legal; it is rendered as the word `FULL`. When the gate already refuses, `room_for` is `null`; that case is `close_needed`, not zero. An idle window (0 created, 0 closed) is never `0`. With `free_creates` N above 1 it is N \u2212 1; otherwise it is `null`, which the board renders as `idle`.\n- `free_creates` \u2014 while the window holds fewer creates than this, the gate admits whatever the ratio; `0` turns it off. A threshold of 0 stays shut regardless.\n- `headroom` \u2014 **the gate boundary. Diagnostic only, do NOT display.** The exact count the gate would admit, which is ALWAYS EXACTLY ONE MORE than `room_for` wherever there is any room, because the gate judges each create against the counts BEFORE it lands.\n- `close_needed` \u2014 closures required before the gate would admit again; `0` when it already admits, `null` when no number of closures opens it (a zero threshold).\n\n**Worked example \u2014 created 10, closed 13, allow_below 1.00:**\n\n| field | value | meaning |\n|---|---|---|\n| `room_for` | **2** | render this: `\u00b7 Room for 2 more` |\n| `headroom` | **3** | the gate really would admit 3 |\n\nThe gate takes 3 because it judges create #3 at 12/13 = 0.92 before that row lands. Only create #4, judged at 13/13 = 1.00, is refused. The display says 2 because after 3 creates the ratio is no longer under the threshold.\n\n**`headroom` is always `room_for` + 1 wherever `room_for` is a number**. An idle window with no free creates is the exception: `headroom` is 1 and `room_for` is `null`.\nThe one-lower display is Rick's ruling of 2026-09-05 13:11:13 EDT, by keypress, on the option labelled \"Keep your three states - badge under-reports by one\" (receipt: notifications row `819dc891`, `state = responded`, `source = ui`, and the time above is **`responded_at`** \u2014 that table also carries `created_at` (when the question went out) and `expires_at`, and reading either as the answer time is how this stamp got mis-stated twice). It is deliberate: the display errs toward saying there is no room while the gate would still accept one, which is the safer error for a moratorium. A consumer that renders `headroom` to \"fix\" the off-by-one also destroys the `FULL` state, which he ratified separately \u2014 the number and the word are one choice, not two.\n\nAuth: X-API-Key or Bearer JWT (same guard as /api/tasks).",
                 "operationId": "get_flow_ratio_api_tasks_flow_ratio_get",
                 "parameters": [
                     {
@@ -12001,7 +11275,7 @@
                     "tasks"
                 ],
                 "summary": "Read the operator's live ratio window + threshold",
-                "description": "Returns the live { window_hours, allow_below } and, for each, whether it comes from an operator override or from config. Same auth as /api/tasks.",
+                "description": "Returns the live { window_hours, allow_below, free_creates } and, for each, whether it comes from an operator override or from config. Same auth as /api/tasks.",
                 "operationId": "get_flow_ratio_settings_api_tasks_flow_ratio_settings_get",
                 "parameters": [
                     {
@@ -12063,7 +11337,7 @@
                     "tasks"
                 ],
                 "summary": "Set the operator's ratio window + threshold",
-                "description": "Persists an override for either value. ADMIN ONLY \u2014 this moves the threshold the CREATE gate refuses on, fleet-wide, so it is a policy change and not a display preference.",
+                "description": "Persists an override for any of window_hours, allow_below and free_creates. Admin only: this moves the threshold the create gate refuses on, fleet-wide. It is a policy change, not a display preference.",
                 "operationId": "patch_flow_ratio_settings_api_tasks_flow_ratio_settings_patch",
                 "parameters": [
                     {
@@ -14743,6 +14017,158 @@
                     }
                 }
             }
+        },
+        "/api/fleet/reports": {
+            "post": {
+                "tags": [
+                    "fleet"
+                ],
+                "summary": "Publish this seat's latest report",
+                "description": "Replaces the seat's previous report. 409 when the fleet state names another persona for the stable session id.",
+                "operationId": "publish_report_api_fleet_reports_post",
+                "parameters": [
+                    {
+                        "name": "x-api-key",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "anyOf": [
+                                {
+                                    "type": "string"
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ],
+                            "title": "X-Api-Key"
+                        }
+                    },
+                    {
+                        "name": "authorization",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "anyOf": [
+                                {
+                                    "type": "string"
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ],
+                            "title": "Authorization"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/SeatReportPublish"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Successful Response",
+                        "content": {
+                            "application/json": {
+                                "schema": {}
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "Validation Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/HTTPValidationError"
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "get": {
+                "tags": [
+                    "fleet"
+                ],
+                "summary": "Read the latest seat reports",
+                "description": "Every seat's latest report, or with ?session_id= the one whose stable or publish-time session id matches.",
+                "operationId": "read_reports_api_fleet_reports_get",
+                "parameters": [
+                    {
+                        "name": "session_id",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "anyOf": [
+                                {
+                                    "type": "string"
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ],
+                            "title": "Session Id"
+                        }
+                    },
+                    {
+                        "name": "x-api-key",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "anyOf": [
+                                {
+                                    "type": "string"
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ],
+                            "title": "X-Api-Key"
+                        }
+                    },
+                    {
+                        "name": "authorization",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "anyOf": [
+                                {
+                                    "type": "string"
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ],
+                            "title": "Authorization"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Successful Response",
+                        "content": {
+                            "application/json": {
+                                "schema": {}
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "Validation Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/HTTPValidationError"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     },
     "components": {
@@ -14993,6 +14419,17 @@
                             }
                         ],
                         "title": "Review"
+                    },
+                    "length": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Length"
                     }
                 },
                 "additionalProperties": false,
@@ -15386,6 +14823,41 @@
                 "title": "BatchDeleteUsersResponse",
                 "description": "Response model for batch user deletion."
             },
+            "BlockedOn": {
+                "properties": {
+                    "kind": {
+                        "type": "string",
+                        "title": "Kind"
+                    },
+                    "id": {
+                        "type": "string",
+                        "maxLength": 300,
+                        "minLength": 1,
+                        "title": "Id"
+                    },
+                    "why": {
+                        "anyOf": [
+                            {
+                                "type": "string",
+                                "maxLength": 300,
+                                "minLength": 1
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Why"
+                    }
+                },
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                    "kind",
+                    "id"
+                ],
+                "title": "BlockedOn",
+                "description": "One thing the seat waits on, in the task store's own blocked_by kinds."
+            },
             "Body_ask_audio_api_v2_ask_audio_post": {
                 "properties": {
                     "file": {
@@ -15657,6 +15129,27 @@
                 "type": "object",
                 "title": "DeleteUserRequest",
                 "description": "Request model for admin user deletion."
+            },
+            "DependsOn": {
+                "properties": {
+                    "row": {
+                        "type": "string",
+                        "title": "Row"
+                    },
+                    "why": {
+                        "type": "string",
+                        "maxLength": 300,
+                        "minLength": 1,
+                        "title": "Why"
+                    }
+                },
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                    "row",
+                    "why"
+                ],
+                "title": "DependsOn"
             },
             "DmRespondRequest": {
                 "properties": {
@@ -16048,6 +15541,45 @@
                 "title": "ErrorResponse",
                 "description": "Error response for authentication endpoints.\n\nContains:\n    - detail: Error message\n    - error_code: Optional error code"
             },
+            "FinishedWork": {
+                "properties": {
+                    "summary": {
+                        "type": "string",
+                        "maxLength": 300,
+                        "minLength": 1,
+                        "title": "Summary"
+                    },
+                    "row": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Row"
+                    },
+                    "finished": {
+                        "anyOf": [
+                            {
+                                "type": "string",
+                                "maxLength": 40
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Finished"
+                    }
+                },
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                    "summary"
+                ],
+                "title": "FinishedWork"
+            },
             "FleetSizeCapIn": {
                 "properties": {
                     "cap": {
@@ -16125,6 +15657,20 @@
                         ],
                         "title": "Allow Below",
                         "description": "The gate opens on a ratio STRICTLY BELOW this number."
+                    },
+                    "free_creates": {
+                        "anyOf": [
+                            {
+                                "type": "integer",
+                                "maximum": 100000.0,
+                                "minimum": 0.0
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Free Creates",
+                        "description": "The ratio rule applies only once a window holds this many creates; 0 turns it off."
                     }
                 },
                 "additionalProperties": false,
@@ -16426,6 +15972,101 @@
                 ],
                 "title": "MultiplexerConfigResponse",
                 "description": "Display-tuning values for the multiplexer front-end.\n\nField names use snake_case to match server convention. Keys here become\nproperties on the JSON object that `boot.ts` reads via\n`configureMetaDisplayCap(serverConfig)`."
+            },
+            "NextWork": {
+                "properties": {
+                    "summary": {
+                        "type": "string",
+                        "maxLength": 300,
+                        "minLength": 1,
+                        "title": "Summary"
+                    },
+                    "row": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Row"
+                    }
+                },
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                    "summary"
+                ],
+                "title": "NextWork"
+            },
+            "NowWork": {
+                "properties": {
+                    "summary": {
+                        "type": "string",
+                        "maxLength": 300,
+                        "minLength": 1,
+                        "title": "Summary"
+                    },
+                    "row": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Row"
+                    },
+                    "started": {
+                        "anyOf": [
+                            {
+                                "type": "string",
+                                "maxLength": 40
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Started"
+                    },
+                    "estimate_remaining_min": {
+                        "anyOf": [
+                            {
+                                "type": "integer",
+                                "maximum": 10080.0,
+                                "minimum": 0.0
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Estimate Remaining Min"
+                    },
+                    "confidence": {
+                        "anyOf": [
+                            {
+                                "type": "string",
+                                "enum": [
+                                    "low",
+                                    "medium",
+                                    "high"
+                                ]
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Confidence"
+                    }
+                },
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                    "summary"
+                ],
+                "title": "NowWork"
             },
             "PeerQueueResponse": {
                 "properties": {
@@ -17148,6 +16789,119 @@
                 ],
                 "title": "SearchSnapshotsResponse",
                 "description": "Response model for snapshot search endpoint."
+            },
+            "SeatReportForm": {
+                "properties": {
+                    "headline": {
+                        "type": "string",
+                        "maxLength": 200,
+                        "minLength": 1,
+                        "title": "Headline"
+                    },
+                    "work_state": {
+                        "type": "string",
+                        "enum": [
+                            "working",
+                            "waiting_on_user",
+                            "waiting_on_peer",
+                            "blocked_on_task",
+                            "idle"
+                        ],
+                        "title": "Work State"
+                    },
+                    "now": {
+                        "anyOf": [
+                            {
+                                "$ref": "#/components/schemas/NowWork"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "just_finished": {
+                        "items": {
+                            "$ref": "#/components/schemas/FinishedWork"
+                        },
+                        "type": "array",
+                        "maxItems": 3,
+                        "title": "Just Finished"
+                    },
+                    "up_next": {
+                        "items": {
+                            "$ref": "#/components/schemas/NextWork"
+                        },
+                        "type": "array",
+                        "maxItems": 3,
+                        "title": "Up Next"
+                    },
+                    "blocked_on": {
+                        "items": {
+                            "$ref": "#/components/schemas/BlockedOn"
+                        },
+                        "type": "array",
+                        "maxItems": 5,
+                        "title": "Blocked On"
+                    },
+                    "depends_on": {
+                        "items": {
+                            "$ref": "#/components/schemas/DependsOn"
+                        },
+                        "type": "array",
+                        "maxItems": 5,
+                        "title": "Depends On"
+                    }
+                },
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                    "headline",
+                    "work_state"
+                ],
+                "title": "SeatReportForm",
+                "description": "The answer form.\n\nRequires:\n    - headline is one sentence of at most HEADLINE_MAX_WORDS words\n    - work_state is one of WORK_STATES\n\nEnsures:\n    - an unknown field, an unknown work_state, a short row id, a long headline or an\n      over-long list raises pydantic.ValidationError"
+            },
+            "SeatReportPublish": {
+                "properties": {
+                    "session_id": {
+                        "type": "string",
+                        "maxLength": 64,
+                        "minLength": 8,
+                        "title": "Session Id"
+                    },
+                    "stable_session_id": {
+                        "type": "string",
+                        "maxLength": 64,
+                        "minLength": 8,
+                        "title": "Stable Session Id"
+                    },
+                    "persona": {
+                        "type": "string",
+                        "maxLength": 64,
+                        "minLength": 1,
+                        "title": "Persona"
+                    },
+                    "project": {
+                        "type": "string",
+                        "maxLength": 64,
+                        "minLength": 1,
+                        "title": "Project"
+                    },
+                    "report": {
+                        "$ref": "#/components/schemas/SeatReportForm"
+                    }
+                },
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                    "session_id",
+                    "stable_session_id",
+                    "persona",
+                    "project",
+                    "report"
+                ],
+                "title": "SeatReportPublish",
+                "description": "The publish body: who the seat is, as its MCP server read it, and the report."
             },
             "SimilarSnapshotsResponse": {
                 "properties": {
@@ -18089,27 +17843,6 @@
                 ],
                 "title": "TranscribeTrace"
             },
-            "TrustModeUpdateRequest": {
-                "properties": {
-                    "mode": {
-                        "type": "string",
-                        "pattern": "^(disabled|shadow|suggest|active)$",
-                        "title": "Mode"
-                    },
-                    "domain": {
-                        "type": "string",
-                        "title": "Domain",
-                        "description": "Domain (currently only 'swe')",
-                        "default": "swe"
-                    }
-                },
-                "type": "object",
-                "required": [
-                    "mode"
-                ],
-                "title": "TrustModeUpdateRequest",
-                "description": "Request body for updating trust mode at runtime."
-            },
             "UnparkAskIn": {
                 "properties": {
                     "actor": {
@@ -18444,6 +18177,17 @@
                             }
                         ],
                         "title": "Review"
+                    },
+                    "length": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Length"
                     }
                 },
                 "additionalProperties": false,

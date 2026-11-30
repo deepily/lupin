@@ -2920,221 +2920,6 @@ GONE (410). Use /api/v2/submit. REMOVE BY 2026-12-31.
 | Status Code | Description | Component |
 |-------------|-------------|-----------|
 | 410 | Successful Response | ... |
-## POST `/api/proxy/acknowledge`
-
-> **Acknowledge proxy batch**
-
-Retire current proxy notification batch and start a new one. Requires a credential.
-
-
-
-### 🔗 Parameters
-
-| Name | Type | Required | Description |
-|------|------|----------|-------------|
-| x-api-key |  | False |  |
-| authorization |  | False |  |
-
-
-### ✅ Responses
-
-| Status Code | Description | Component |
-|-------------|-------------|-----------|
-| 200 | Successful Response | ... |
-| 401 | Unauthorized — no valid credential |  |
-| 422 | Validation Error | [HTTPValidationError](#httpvalidationerror) |
-## GET `/api/proxy/batch-id`
-
-> **Get proxy batch ID**
-
-Return the current proxy batch progress_group_id. Requires a credential.
-
-
-
-### 🔗 Parameters
-
-| Name | Type | Required | Description |
-|------|------|----------|-------------|
-| x-api-key |  | False |  |
-| authorization |  | False |  |
-
-
-### ✅ Responses
-
-| Status Code | Description | Component |
-|-------------|-------------|-----------|
-| 200 | Successful Response | ... |
-| 401 | Unauthorized — no valid credential |  |
-| 422 | Validation Error | [HTTPValidationError](#httpvalidationerror) |
-## GET `/api/proxy/pending/{user_email}`
-
-> **Get pending decisions**
-
-Retrieve pending decisions awaiting ratification for a user with optional domain/category filter.
-
-
-
-### 🔗 Parameters
-
-| Name | Type | Required | Description |
-|------|------|----------|-------------|
-| user_email | string | True |  |
-| domain |  | False | Filter by domain (e.g., 'swe') |
-| category |  | False | Filter by category |
-| limit | integer | False | Maximum number of decisions to return |
-| x-api-key |  | False |  |
-| authorization |  | False |  |
-
-
-### ✅ Responses
-
-| Status Code | Description | Component |
-|-------------|-------------|-----------|
-| 200 | Successful Response | ... |
-| 401 | Unauthorized — no valid credential |  |
-| 403 | Forbidden — the path names a different user |  |
-| 422 | Validation Error | [HTTPValidationError](#httpvalidationerror) |
-## POST `/api/proxy/ratify/{decision_id}`
-
-> **Ratify decision**
-
-Approve or reject a pending decision. Updates ratification state and trust counters. Owner-only.
-
-
-
-### 🔗 Parameters
-
-| Name | Type | Required | Description |
-|------|------|----------|-------------|
-| decision_id | string | True |  |
-| approved | boolean | True | True to approve, False to reject |
-| feedback | string | False | Optional feedback text |
-| user_email | string | True | Email of the ratifying user — must be the authenticated caller |
-| x-api-key |  | False |  |
-| authorization |  | False |  |
-
-
-### ✅ Responses
-
-| Status Code | Description | Component |
-|-------------|-------------|-----------|
-| 200 | Successful Response | ... |
-| 401 | Unauthorized — no valid credential |  |
-| 403 | Forbidden — the query names a different user |  |
-| 422 | Validation Error | [HTTPValidationError](#httpvalidationerror) |
-## DELETE `/api/proxy/decision/{decision_id}`
-
-> **Delete pending decision**
-
-Hard-delete a decision in pending state. Approved/rejected decisions are protected. Owner-only.
-
-
-
-### 🔗 Parameters
-
-| Name | Type | Required | Description |
-|------|------|----------|-------------|
-| decision_id | string | True |  |
-| user_email | string | True | Email of the user performing deletion — must be the authenticated caller |
-| x-api-key |  | False |  |
-| authorization |  | False |  |
-
-
-### ✅ Responses
-
-| Status Code | Description | Component |
-|-------------|-------------|-----------|
-| 200 | Successful Response | ... |
-| 401 | Unauthorized — no valid credential |  |
-| 403 | Forbidden — the query names a different user |  |
-| 422 | Validation Error | [HTTPValidationError](#httpvalidationerror) |
-## GET `/api/proxy/trust/{user_email}`
-
-> **Get trust state**
-
-Return all trust state records for a user across domains and categories.
-
-
-
-### 🔗 Parameters
-
-| Name | Type | Required | Description |
-|------|------|----------|-------------|
-| user_email | string | True |  |
-| domain |  | False | Filter by domain |
-| x-api-key |  | False |  |
-| authorization |  | False |  |
-
-
-### ✅ Responses
-
-| Status Code | Description | Component |
-|-------------|-------------|-----------|
-| 200 | Successful Response | ... |
-| 401 | Unauthorized — no valid credential |  |
-| 403 | Forbidden — the path names a different user |  |
-| 422 | Validation Error | [HTTPValidationError](#httpvalidationerror) |
-## GET `/api/proxy/decisions/{domain}/{category}`
-
-> **Get decisions by domain**
-
-Return decision history for a specific domain and category combination. Requires a credential.
-
-
-
-### 🔗 Parameters
-
-| Name | Type | Required | Description |
-|------|------|----------|-------------|
-| domain | string | True |  |
-| category | string | True |  |
-| limit | integer | False | Maximum number of decisions to return |
-| x-api-key |  | False |  |
-| authorization |  | False |  |
-
-
-### ✅ Responses
-
-| Status Code | Description | Component |
-|-------------|-------------|-----------|
-| 200 | Successful Response | ... |
-| 401 | Unauthorized — no valid credential |  |
-| 422 | Validation Error | [HTTPValidationError](#httpvalidationerror) |
-## GET `/api/proxy/mode`
-
-> **Get trust mode**
-
-Return current effective trust mode from INI config and any running job orchestrator.
-
-
-
-
-
-### ✅ Responses
-
-| Status Code | Description | Component |
-|-------------|-------------|-----------|
-| 200 | Successful Response | ... |
-## PUT `/api/proxy/mode`
-
-> **Update trust mode**
-
-Hot-reload trust mode at runtime. Persists to INI and updates running proxy if available.
-
-
-
-
-
-### 📦 Request Body 
-
-[TrustModeUpdateRequest](#trustmodeupdaterequest)
-
-### ✅ Responses
-
-| Status Code | Description | Component |
-|-------------|-------------|-----------|
-| 200 | Successful Response | ... |
-| 422 | Validation Error | [HTTPValidationError](#httpvalidationerror) |
 ## GET `/api/admin/peer-queue/{queue_name}`
 
 > **Proxy a queue read to a peer Lupin server**
@@ -4084,13 +3869,12 @@ Fleet-wide audit (design backlog): the append-only event trail across ALL items,
 
 > **Closed-vs-new ratio over a rolling window**
 
-Returns { created, closed, ratio, verdict, room_for, close_needed, headroom, window_hours, allow_below, window_start, project } counted in SQL. The board's header and the creation gate are both thin consumers of this ONE payload, which is what stops them disagreeing with each other.
+Returns { created, closed, ratio, verdict, room_for, close_needed, headroom, window_hours, allow_below, free_creates, window_start, project } counted in SQL. The board's header and the creation gate are both thin consumers of this one payload, which is what stops them disagreeing with each other.
 
 **TWO CAPACITY NUMBERS, AND THEY DIFFER BY EXACTLY ONE. RENDER `room_for`.**
 
-- `free_creates`: below this many creates in the window the gate admits any ratio. 0 turns it off. A 0 threshold stays shut.
-- An empty window reads `free_creates` minus 1 as `room_for`, or `null` when that would be 0.
-- `room_for` — **the display number, and the ruled one.** How many more creates leave the ratio still under the threshold AFTER they land (LOOP semantics). `0` means AT CAPACITY BUT STILL LEGAL and is rendered as the word `FULL`. `null` when the gate already refuses — that case is `close_needed`, not zero.
+- `room_for` — **the display number, and the ruled one**. It is how many more creates leave the ratio under the threshold after they land (loop semantics). `0` means at capacity but still legal; it is rendered as the word `FULL`. When the gate already refuses, `room_for` is `null`; that case is `close_needed`, not zero. An idle window (0 created, 0 closed) is never `0`. With `free_creates` N above 1 it is N − 1; otherwise it is `null`, which the board renders as `idle`.
+- `free_creates` — while the window holds fewer creates than this, the gate admits whatever the ratio; `0` turns it off. A threshold of 0 stays shut regardless.
 - `headroom` — **the gate boundary. Diagnostic only, do NOT display.** The exact count the gate would admit, which is ALWAYS EXACTLY ONE MORE than `room_for` wherever there is any room, because the gate judges each create against the counts BEFORE it lands.
 - `close_needed` — closures required before the gate would admit again; `0` when it already admits, `null` when no number of closures opens it (a zero threshold).
 
@@ -4101,7 +3885,9 @@ Returns { created, closed, ratio, verdict, room_for, close_needed, headroom, win
 | `room_for` | **2** | render this: `· Room for 2 more` |
 | `headroom` | **3** | the gate really would admit 3 |
 
-The gate takes 3 because it judges create #3 at 12/13 = 0.92 BEFORE that row lands; only create #4, judged at 13/13 = 1.00, is refused. The display says 2 because after 3 creates the ratio is no longer under the threshold. **`headroom` is always `room_for` + 1 wherever there is any room** — they agree only when both are 0.
+The gate takes 3 because it judges create #3 at 12/13 = 0.92 before that row lands. Only create #4, judged at 13/13 = 1.00, is refused. The display says 2 because after 3 creates the ratio is no longer under the threshold.
+
+**`headroom` is always `room_for` + 1 wherever `room_for` is a number**. An idle window with no free creates is the exception: `headroom` is 1 and `room_for` is `null`.
 The one-lower display is Rick's ruling of 2026-09-05 13:11:13 EDT, by keypress, on the option labelled "Keep your three states - badge under-reports by one" (receipt: notifications row `819dc891`, `state = responded`, `source = ui`, and the time above is **`responded_at`** — that table also carries `created_at` (when the question went out) and `expires_at`, and reading either as the answer time is how this stamp got mis-stated twice). It is deliberate: the display errs toward saying there is no room while the gate would still accept one, which is the safer error for a moratorium. A consumer that renders `headroom` to "fix" the off-by-one also destroys the `FULL` state, which he ratified separately — the number and the word are one choice, not two.
 
 Auth: X-API-Key or Bearer JWT (same guard as /api/tasks).
@@ -4128,7 +3914,7 @@ Auth: X-API-Key or Bearer JWT (same guard as /api/tasks).
 
 > **Read the operator's live ratio window + threshold**
 
-Returns the live { window_hours, allow_below } and, for each, whether it comes from an operator override or from config. Same auth as /api/tasks.
+Returns the live { window_hours, allow_below, free_creates } and, for each, whether it comes from an operator override or from config. Same auth as /api/tasks.
 
 
 
@@ -4150,7 +3936,7 @@ Returns the live { window_hours, allow_below } and, for each, whether it comes f
 
 > **Set the operator's ratio window + threshold**
 
-Persists an override for either value. ADMIN ONLY — this moves the threshold the CREATE gate refuses on, fleet-wide, so it is a policy change and not a display preference.
+Persists an override for any of window_hours, allow_below and free_creates. Admin only: this moves the threshold the create gate refuses on, fleet-wide. It is a policy change, not a display preference.
 
 
 
@@ -5203,6 +4989,55 @@ Body { on: bool }. Writes `cron job <job> enabled` to the configuration file and
 |-------------|-------------|-----------|
 | 200 | Successful Response | ... |
 | 422 | Validation Error | [HTTPValidationError](#httpvalidationerror) |
+## POST `/api/fleet/reports`
+
+> **Publish this seat's latest report**
+
+Replaces the seat's previous report. 409 when the fleet state names another persona for the stable session id.
+
+
+
+### 🔗 Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| x-api-key |  | False |  |
+| authorization |  | False |  |
+
+
+### 📦 Request Body 
+
+[SeatReportPublish](#seatreportpublish)
+
+### ✅ Responses
+
+| Status Code | Description | Component |
+|-------------|-------------|-----------|
+| 200 | Successful Response | ... |
+| 422 | Validation Error | [HTTPValidationError](#httpvalidationerror) |
+## GET `/api/fleet/reports`
+
+> **Read the latest seat reports**
+
+Every seat's latest report, or with ?session_id= the one whose stable or publish-time session id matches.
+
+
+
+### 🔗 Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| session_id |  | False |  |
+| x-api-key |  | False |  |
+| authorization |  | False |  |
+
+
+### ✅ Responses
+
+| Status Code | Description | Component |
+|-------------|-------------|-----------|
+| 200 | Successful Response | ... |
+| 422 | Validation Error | [HTTPValidationError](#httpvalidationerror) |
 ---
 
 # 📋 Components
@@ -5286,6 +5121,7 @@ caller's persona and session id; only the id is used, and the card names the sea
 | script_type |  |  |
 | languages |  |  |
 | review |  |  |
+| length |  |  |
 
 
 ## AskRequest
@@ -5399,6 +5235,19 @@ Response model for batch user deletion.
 | results | array |  |
 | total_deleted | integer |  |
 | total_failed | integer |  |
+
+
+## BlockedOn
+
+
+One thing the seat waits on, in the task store's own blocked_by kinds.
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| kind | string |  |
+| id | string |  |
+| why |  |  |
 
 
 ## Body_ask_audio_api_v2_ask_audio_post
@@ -5530,6 +5379,16 @@ Request model for admin user deletion.
 | Field | Type | Description |
 |-------|------|-------------|
 | reason |  | Reason for audit trail |
+
+
+## DependsOn
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| row | string |  |
+| why | string |  |
 
 
 ## DmRespondRequest
@@ -5665,6 +5524,17 @@ Contains:
 | error_code |  | Error code for client handling |
 
 
+## FinishedWork
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| summary | string |  |
+| row |  |  |
+| finished |  |  |
+
+
 ## FleetSizeCapIn
 
 
@@ -5712,6 +5582,7 @@ partial update rather than a replace.
 |-------|------|-------------|
 | window_hours |  | Rolling window the ratio is counted over, in hours. |
 | allow_below |  | The gate opens on a ratio STRICTLY BELOW this number. |
+| free_creates |  | The ratio rule applies only once a window holds this many creates; 0 turns it off. |
 
 
 ## HTTPValidationError
@@ -5886,6 +5757,29 @@ properties on the JSON object that `boot.ts` reads via
 |-------|------|-------------|
 | multiplexer_max_meta_display_bytes | integer |  |
 | tts_preview_fraction | number |  |
+
+
+## NextWork
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| summary | string |  |
+| row |  |  |
+
+
+## NowWork
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| summary | string |  |
+| row |  |  |
+| started |  |  |
+| estimate_remaining_min |  |  |
+| confidence |  |  |
 
 
 ## PeerQueueResponse
@@ -6170,6 +6064,46 @@ Response model for snapshot search endpoint.
 | results | array |  |
 | total | integer |  |
 | query | string |  |
+
+
+## SeatReportForm
+
+
+The answer form.
+
+Requires:
+    - headline is one sentence of at most HEADLINE_MAX_WORDS words
+    - work_state is one of WORK_STATES
+
+Ensures:
+    - an unknown field, an unknown work_state, a short row id, a long headline or an
+      over-long list raises pydantic.ValidationError
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| headline | string |  |
+| work_state | string |  |
+| now |  |  |
+| just_finished | array |  |
+| up_next | array |  |
+| blocked_on | array |  |
+| depends_on | array |  |
+
+
+## SeatReportPublish
+
+
+The publish body: who the seat is, as its MCP server read it, and the report.
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| session_id | string |  |
+| stable_session_id | string |  |
+| persona | string |  |
+| project | string |  |
+| report |  |  |
 
 
 ## SimilarSnapshotsResponse
@@ -6514,18 +6448,6 @@ The transcript line of /api/v2/ask-audio, without its `type` and without an ask.
 | upload_bytes | integer |  |
 
 
-## TrustModeUpdateRequest
-
-
-Request body for updating trust mode at runtime.
-
-
-| Field | Type | Description |
-|-------|------|-------------|
-| mode | string |  |
-| domain | string | Domain (currently only 'swe') |
-
-
 ## UnparkAskIn
 
 
@@ -6667,6 +6589,7 @@ Body for POST /api/podcast-proxy/from-viewer: the document as `<scope>/<path>`.
 | script_type |  |  |
 | languages |  |  |
 | review |  |  |
+| length |  |  |
 
 
 ## VoicePersonaSampleRequest
