@@ -589,14 +589,15 @@ const emptyBar = ( page: string ): HTMLElement => {
 const matching = ( bar: HTMLElement ): string[] => emptyBarRules().map( ( [ sel ] ) => sel )
   .filter( ( sel ) => { const plain = sel.replace( /:has\([^)]*\)/, "" ); return bar.matches( plain ) || bar.querySelector( plain ) !== null; } );
 
-test( "an empty multiplexer bar takes no room and keeps only the globe, above its right end", () => {
+test( "an empty multiplexer bar keeps only the globe, in the page flow", () => {
   const rules = emptyBarRules();
-  assert.equal( rules.length, 4 );
-  assert.equal( matching( emptyBar( "multiplexer.html" ) ).length, 4 );
+  assert.equal( rules.length, 3 );
+  assert.equal( matching( emptyBar( "multiplexer.html" ) ).length, 3 );
   const body = ( end: RegExp ): string => rules.find( ( [ sel ] ) => end.test( sel ) )![ 1 ];
-  assert.match( body( /:has\(\.fleet-map-globe\)$/ ), /block-size : 0;[\s\S]*margin     : 0;[\s\S]*padding    : 0;/ );
-  assert.match( body( /\[hidden\] #cc-strip-toggles$/ ), /position         : absolute;[\s\S]*inset-block-end  : 0;[\s\S]*inset-inline-end : 0;/ );
+  assert.match( body( /:has\(\.fleet-map-globe\)$/ ), /position   : static;[\s\S]*margin     : 0;[\s\S]*padding    : 0;/ );
   assert.match( body( /:not\(\.fleet-map-globe\)$/ ), /display : none;/ );
+  // Out of flow or with no height, the globe sits on top of whatever is next to the bar.
+  for ( const [ sel, rule ] of rules ) assert.doesNotMatch( rule, /absolute|fixed|sticky|block-size|height/, sel );
 } );
 
 test( "the legacy bar, which is never hidden, is left exactly as it was", () => {

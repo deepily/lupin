@@ -385,3 +385,51 @@ def test_a_failed_message_stays_open_and_says_why( logged_in_page, client_url ):
     page.keyboard.press( "Escape" )
     page.get_by_test_id( "fleet-map-message-popup" ).wait_for( state="detached", timeout=PAINT_MS )
     assert page.get_by_test_id( "fleet-map-overlay" ).is_visible()
+
+
+# Every visible control whose box overlaps the globe's, by id or tag.
+CONTROLS_UNDER_THE_GLOBE = """() => {
+    const globe = document.getElementById( 'fleet-map-globe-btn' );
+    const g     = globe.getBoundingClientRect();
+    const all   = [ ...document.querySelectorAll( 'button, a[href], select, input, textarea, [role=button], [role=switch]' ) ];
+    const shown = all.filter( e => e !== globe && e.checkVisibility() && e.getBoundingClientRect().width > 0 );
+    return {
+        globe_height : g.height,
+        controls     : shown.length,
+        covered      : shown.filter( e => {
+            const b = e.getBoundingClientRect();
+            return b.left < g.right && b.right > g.left && b.top < g.bottom && b.bottom > g.top;
+        } ).map( e => e.id || e.tagName ),
+    };
+}"""
+
+
+@pytest.mark.parametrize( "width", [ 1280, 390 ] )
+def test_the_globe_covers_no_other_control( logged_in_page, client_url, width ):
+    """
+    The globe overlaps no visible control.
+
+    Ensures:
+        - With no sender icons, and Recent Activity open or collapsed, no visible
+          control's box overlaps the globe's
+    """
+    page = logged_in_page
+    page.set_viewport_size( { "width": width, "height": 900 } )
+    page.goto( f"{BASE_URL}{client_url}", wait_until="networkidle" )
+    page.get_by_test_id( "fleet-map-globe-btn" ).wait_for( state="visible", timeout=PAINT_MS )
+
+    def check( state ):
+        seen = page.evaluate( CONTROLS_UNDER_THE_GLOBE )
+        assert seen[ "globe_height" ] > 0 and seen[ "controls" ] > 0, f"{state}: nothing was measured: {seen}"
+        assert seen[ "covered" ] == [], f"{state}: the globe covers {seen[ 'covered' ]}"
+
+    check( "as loaded" )
+    if client_url == CLIENTS[ "multiplexer" ]:
+        # The overlap only happens while the bar is hidden, and the collapsed panel's
+        # header is then the thing directly above it.
+        assert page.locator( "#cc-session-strip" ).get_attribute( "hidden" ) is not None, "the focus bar has sender icons"
+        page.locator( "#commons-activity-header h5" ).click( timeout=PAINT_MS )
+        page.wait_for_selector( "#commons-activity-body.collapsed", state="attached", timeout=PAINT_MS )
+        check( "Recent Activity collapsed" )
+        page.locator( "#commons-activity-refresh" ).click( timeout=5_000 )
+
