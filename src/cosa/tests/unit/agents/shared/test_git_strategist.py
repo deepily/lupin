@@ -17,10 +17,14 @@ dict, never raising. No runtime prod-code bug; doc/smoke drift only.
 Must run via run-sdk-cov.sh (shared/__init__ pulls fix_executor → ClaudeAgentOptions).
 """
 
+import os
+import subprocess
+import tempfile
 import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
+from cosa.agents.bug_fix_expediter.git_ops import GitOps
 from cosa.agents.shared.git_strategist import GitStrategist
 
 
@@ -364,6 +368,68 @@ class TestExceptionRestoresOriginalBranch( unittest.IsolatedAsyncioTestCase ):
                         result = await self._call( method, ops, True )
                     self.assertEqual( result[ "error" ], "boom" )
                     self.assertIn( f"could not go back to main: {reason}", "\n".join( logs.output ) )
+
+# ===========================================================================
+# a detached worktree: real git, real GitOps, no remote (row 45d596cc)
+# ===========================================================================
+class TestDetachedWorktreeGoesBack( unittest.IsolatedAsyncioTestCase ):
+
+    def setUp( self ):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup( folder.cleanup )
+        self.repo = folder.name
+        self._git( "init", "-q" )
+        for key, value in ( ( "user.name", "t" ), ( "user.email", "t@example.invalid" ),
+                            ( "commit.gpgsign", "false" ), ( "core.hooksPath", "/dev/null" ) ):
+            self._git( "config", key, value )
+        self._write( "a.py", "one\n" )
+        self._git( "add", "a.py" )
+        self._git( "commit", "-qm", "base" )
+        self._git( "checkout", "-q", "--detach" )
+        self.base = self._git( "rev-parse", "HEAD" )
+
+    def _git( self, *args ):
+        done = subprocess.run( [ "git", "-C", self.repo, *args ], check=True, capture_output=True, text=True )
+        return done.stdout.strip()
+
+    def _write( self, name, text ):
+        with open( os.path.join( self.repo, name ), "w" ) as handle:
+            handle.write( text )
+
+    def _assert_back( self ):
+        self.assertEqual( self._git( "rev-parse", "--abbrev-ref", "HEAD" ), "HEAD" )
+        self.assertEqual( self._git( "rev-parse", "HEAD" ), self.base )
+
+    async def _call( self, method, notify ):
+        self._write( "a.py", "two\n" )
+        gs  = GitStrategist( debug=False )
+        ops = GitOps( cwd=self.repo )
+        if method == "single":
+            return await gs.commit_and_pr_single(
+                git_ops=ops, files_changed=[ "a.py" ], commit_message=f"{method} fix", pr_title="t", pr_body="b",
+                git_strategy="branch_and_pr", notify_fn=notify,
+            )
+        return await gs.commit_and_pr_multi(
+            git_ops=ops, clusters=[ ( "c1", "t", [ "a.py" ], f"{method} fix" ) ], git_strategy="branch_and_pr",
+            notify_fn=notify, pr_title="t", pr_body="b", branch_slug_hint=f"{method} fix",
+        )
+
+    async def test_single_goes_back_to_the_detached_commit( self ):
+        result = await self._call( "single", AsyncMock() )
+        self.assertTrue( result[ "branch_name" ] )
+        self.assertTrue( result[ "commit_hash" ] )
+        self._assert_back()
+
+    async def test_multi_goes_back_to_the_detached_commit( self ):
+        result = await self._call( "multi", AsyncMock() )
+        self.assertEqual( len( result[ "commit_hashes" ] ), 1 )
+        self._assert_back()
+
+    async def test_single_goes_back_after_an_exception( self ):
+        result = await self._call( "single", AsyncMock( side_effect=OSError( "voice down" ) ) )
+        self.assertEqual( result[ "error" ], "voice down" )
+        self._assert_back()
+
 
 if __name__ == "__main__":
     unittest.main()
