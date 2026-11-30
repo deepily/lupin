@@ -200,30 +200,10 @@ class GitStrategist:
             result[ "commit_hash" ] = push_result[ "commit_hash" ]
             await notify_fn( f"Pushed to {slug}", priority="low" )
 
-            pr_result = await git_ops.create_pr( slug, pr_title, pr_body )
-            if pr_result[ "success" ]:
-                result[ "git_strategy" ] = "branch_and_pr"
-                result[ "pr_url" ]       = pr_result[ "pr_url" ]
-                await notify_fn( f"PR created: {pr_result[ 'pr_url' ]}", priority="low" )
-            else:
-                # gh missing or PR creation failed — degrade to branch_only
-                result[ "git_strategy" ] = "branch_only"
-                result[ "error" ]        = pr_result[ "error" ]
-                await notify_fn(
-                    f"PR creation failed: {pr_result[ 'error' ]} (branch left for manual PR)",
-                    priority="high",
-                )
-
-            if original_branch:
-                await git_ops.checkout_branch( original_branch )
+            await self._open_pr_and_restore( git_ops, slug, pr_title, pr_body, original_branch, notify_fn, result )
 
         except Exception as e:
-            logger.error( f"Git strategy error: {e}" )
-            result[ "error" ] = str( e )
-            try:
-                await notify_fn( f"Git error: {e}", priority="urgent" )
-            except Exception:
-                pass  # notify_fn itself errored — swallow
+            await self._report_git_error( "Git strategy error", e, notify_fn, result )
 
         return result
 
@@ -413,35 +393,59 @@ class GitStrategist:
 
             await notify_fn( f"Pushed {len( result[ 'commit_hashes' ] )} commit(s) to {slug}", priority="low" )
 
-            # Create the PR
-            pr_result = await git_ops.create_pr( slug, pr_title, pr_body )
-            if pr_result[ "success" ]:
-                result[ "git_strategy" ] = "branch_and_pr"
-                result[ "pr_url" ]       = pr_result[ "pr_url" ]
-                await notify_fn(
-                    f"PR created: {pr_result[ 'pr_url' ]}", priority="low"
-                )
-            else:
-                # gh missing or PR failed — degrade to branch_only
-                result[ "git_strategy" ] = "branch_only"
-                result[ "error" ]        = pr_result.get( "error" )
-                await notify_fn(
-                    f"PR creation failed: {pr_result.get( 'error' )} (branch left for manual PR)",
-                    priority="high",
-                )
-
-            if original_branch:
-                await git_ops.checkout_branch( original_branch )
+            await self._open_pr_and_restore( git_ops, slug, pr_title, pr_body, original_branch, notify_fn, result )
 
         except Exception as e:
-            logger.error( f"commit_and_pr_multi error: {e}" )
-            result[ "error" ] = str( e )
-            try:
-                await notify_fn( f"Git error: {e}", priority="urgent" )
-            except Exception:
-                pass
+            await self._report_git_error( "commit_and_pr_multi error", e, notify_fn, result )
 
         return result
+
+    # ───── the end both strategies share ─────
+
+    async def _open_pr_and_restore( self, git_ops, slug: str, pr_title: str, pr_body: str, original_branch: str, notify_fn: Callable, result: dict ) -> None:
+        """
+        Open the pull request for a pushed fix branch, then go back to the original branch.
+
+        Requires:
+            - the branch named by slug is already pushed
+            - result holds git_strategy, pr_url and error
+
+        Ensures:
+            - on success result holds branch_and_pr and the PR URL
+            - on failure result holds branch_only and the error, and the branch is left for a manual PR
+            - the original branch is checked out when its name is not empty
+
+        Raises:
+            - whatever git_ops or notify_fn raises
+        """
+        pr_result = await git_ops.create_pr( slug, pr_title, pr_body )
+        if pr_result[ "success" ]:
+            result[ "git_strategy" ] = "branch_and_pr"
+            result[ "pr_url" ]       = pr_result[ "pr_url" ]
+            await notify_fn( f"PR created: {pr_result[ 'pr_url' ]}", priority="low" )
+        else:
+            # gh missing or PR creation failed — degrade to branch_only
+            result[ "git_strategy" ] = "branch_only"
+            result[ "error" ]        = pr_result.get( "error" )
+            await notify_fn( f"PR creation failed: {pr_result.get( 'error' )} (branch left for manual PR)", priority="high" )
+
+        if original_branch:
+            await git_ops.checkout_branch( original_branch )
+
+    async def _report_git_error( self, label: str, error: Exception, notify_fn: Callable, result: dict ) -> None:
+        """
+        Record an unexpected git error in the result, the log and an urgent notification.
+
+        Ensures:
+            - result[ "error" ] is the error's text and the log line starts with label
+            - never raises: an error from notify_fn is swallowed
+        """
+        logger.error( f"{label}: {error}" )
+        result[ "error" ] = str( error )
+        try:
+            await notify_fn( f"Git error: {error}", priority="urgent" )
+        except Exception:
+            pass  # notify_fn itself errored — swallow
 
 
 def quick_smoke_test():
