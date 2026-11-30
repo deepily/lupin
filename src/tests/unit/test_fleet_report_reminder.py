@@ -41,7 +41,8 @@ def bridge( tmp_path ):
     path = sessions / "cc-1.json"
 
     def write( **fields ):
-        data = { "session_id": STABLE, "stable_session_id": STABLE, "session_ids": [ STABLE ], **fields }
+        data = { "session_id": STABLE, "stable_session_id": STABLE, "session_ids": [ STABLE ],
+                 "voice_persona": { "name": "arnold" }, **fields }
         path.write_text( json.dumps( data ) )
 
     write( fleet_report_tool=True )
@@ -151,6 +152,12 @@ class TestWhoIsReminded:
     @pytest.mark.parametrize( "flag", [ None, False, "true" ] )
     def test_a_seat_without_the_tool_is_never_reminded( self, bridge, flag ):
         bridge( fleet_report_tool=flag )
+        write_row()
+        assert call( "Read" ) == ""
+
+    @pytest.mark.parametrize( "persona", [ None, {}, { "name": "" }, { "name": None } ] )
+    def test_a_seat_with_no_persona_is_never_reminded( self, bridge, persona ):
+        bridge( fleet_report_tool=True, voice_persona=persona )
         write_row()
         assert call( "Read" ) == ""
 
