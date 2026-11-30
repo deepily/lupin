@@ -41,9 +41,9 @@ def tree( tmp_path, monkeypatch ):
     return root, held
 
 
-def run( root, capsys, args=ARGS ):
-    """Ensures: returns ( exit code, the printed report )."""
-    code = cli.main( [ "coverage", "--root", str( root ), *args ] )
+def run( root, capsys, args=None ):
+    """Ensures: returns ( exit code, the printed report ); args None means ARGS."""
+    code = cli.main( [ "coverage", "--root", str( root ), *( ARGS if args is None else args ) ] )
     return code, json.loads( capsys.readouterr().out )
 
 
