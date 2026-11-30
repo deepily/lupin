@@ -82,6 +82,30 @@ def test_io_rows_with_no_user_id_or_a_real_user_do_not_fail_the_check( db, tmp_p
     assert _main( db, [ "check", snap ] )[ 0 ] == 0
 
 
+@pytest.mark.parametrize( "email", [ "A@Test.com", "gone@example.com", _LOGIN ] )
+def test_a_row_that_stores_a_test_accounts_email_where_the_id_goes_fails_the_check( db, tmp_path, email ):
+    snap = str( tmp_path / "s.json" )
+    _main( db, [ "snapshot", snap ] )
+    _io_row( db[ 1 ], 7006, email )
+    rc, said = _main( db, [ "check", snap ] )
+    assert rc == 1 and "input_and_output: 1 test-account rows left behind" in said and "7006" in said
+
+
+def test_an_email_keyed_test_row_is_seen_when_no_test_account_is_registered( db, tmp_path ):
+    db[ 1 ]( "DELETE FROM users" )
+    snap = str( tmp_path / "s.json" )
+    _main( db, [ "snapshot", snap ] )
+    _io_row( db[ 1 ], 7007, "late@test.com" )
+    assert _main( db, [ "check", snap ] )[ 0 ] == 1
+
+
+def test_a_service_address_stored_where_the_id_goes_does_not_fail_the_check( db, tmp_path ):
+    snap = str( tmp_path / "s.json" )
+    _main( db, [ "snapshot", snap ] )
+    _io_row( db[ 1 ], 7008, "claude.code@lupin.deepily.ai" )
+    assert _main( db, [ "check", snap ] )[ 0 ] == 0
+
+
 def test_the_block_removes_its_io_rows_and_keeps_the_ones_with_no_user_id( db ):
     block, said = _removing( db, sleep=lambda s: None )
     with block:
