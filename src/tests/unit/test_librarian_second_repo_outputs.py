@@ -21,6 +21,7 @@ def run_librarian( scratch, monkeypatch ):
     """Run one forced tick on the second repo, as its job row would; give the printed summary."""
     sr.require_tools( scratch[ "root" ] )
     monkeypatch.setenv( "LUPIN_JOB_NAME", sr.LIBRARIAN_JOB )
+    monkeypatch.setattr( lt, "wait_for_server", lambda: ( True, 0 ), raising=False )   # a tick that waits for the server must not poll one here
     out = io.StringIO()
     assert lt.main( [ "--root", str( scratch[ "root" ] ), "--force" ], enabled_fn=lambda: True, out=out ) == 0
     return json.loads( out.getvalue().splitlines()[ -1 ] )
