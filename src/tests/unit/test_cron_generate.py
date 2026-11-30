@@ -336,8 +336,8 @@ def test_cron_job_sh_with_no_job_or_no_interpreter_or_an_unreadable_secrets_file
     script = str( pathlib.Path( REAL_ROOT ) / "src/scripts/cron-job.sh" )
     bare   = lambda *args, **env: subprocess.run( [ "env", "-i", f"HOME={tmp_path}", *[ f"{k}={v}" for k, v in env.items() ], script, *args ], capture_output=True, text=True, timeout=60 )
     none   = bare()
-    assert none.returncode == 64 and "usage" in none.stderr
-    gone   = bare( "x", LUPIN_ROOT=tmp_path )
+    assert none.returncode == 64 and "usage: cron-job.sh <job> [cron|boot|hand|landing] [job_run flags]" in none.stderr
+    gone  = bare( "x", LUPIN_ROOT=tmp_path )
     assert gone.returncode == 1 and "no interpreter" in gone.stderr
     ( tmp_path / ".venv" / "bin" ).mkdir( parents=True )
     ( tmp_path / ".venv" / "bin" / "python" ).write_text( "#!/bin/sh\necho ran \"$@\"\n" )

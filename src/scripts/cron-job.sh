@@ -19,7 +19,7 @@ set -uo pipefail
 
 JOB="${1:-}"
 TRIGGER="${2:-cron}"
-if [ -z "$JOB" ]; then echo "cron-job.sh: usage: cron-job.sh <job> [cron|boot]" >&2; exit 64; fi
+if [ -z "$JOB" ]; then echo "cron-job.sh: usage: cron-job.sh <job> [cron|boot|hand|landing] [job_run flags]" >&2; exit 64; fi
 
 export PATH="/usr/local/bin:/usr/bin:/bin:${HOME:-}/.local/bin:${PATH:-}"
 
