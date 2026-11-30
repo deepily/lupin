@@ -30,7 +30,7 @@ Choose a bounded job only when all of these hold; otherwise use the direct SDK a
 - The Claude Code tool surface covers what the task needs.
 - One to three seconds of start-up per call is acceptable: at most about 10 calls per second, and latency budgets over 2 seconds.
 - The caller needs no token streaming; a bounded job returns once, on completion.
-- Reference agents on the same subscription path, through in-process `sdk_query` rather than `ClaudeCodeJob`: `bug_fix_expediter`, `test_fix_expediter`, `podcast_generator`, `presentation_generator`, `deep_research`. `notification_proxy` and `decision_proxy` stay on the direct SDK.
+- Reference agents on the same subscription path, through in-process `sdk_query` rather than `ClaudeCodeJob`: `bug_fix_expediter`, `test_fix_expediter`, `podcast_generator`, `presentation_generator`, `deep_research`. `notification_proxy` stays on the direct SDK.
 
 ## When to run it
 - Rolling plan limits make batch work compete with interactive sessions, so set `scheduled_at` on any non-interactive bounded job.

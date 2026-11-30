@@ -30,9 +30,9 @@ BFE takes one dead (failed or interrupted) queue job and tries to fix the code t
 - One fix with confidence 0.8 or more is offered as a single yes/no question, default yes. Several fixes, or one under 0.8, are offered as a choice with a "Reject all" option.
 - When `bug fix expediter require user confirm` is false, the highest-confidence fix is taken without asking.
 
-## Git, by trust level
-- `run_git_strategy` does nothing when the fix failed or no file changed. Levels 1 and 2 commit on the current branch only; an unreadable proxy gives level 1. With `decision proxy earned trust enabled` on, the user's stored trust is loaded and the level is that of the fix's category. Off, the lookup names no category, so the level is 1. The proxy is built by the shared `build_ini_engineering_strategy` (see [[swe-team-orchestrator]]), so its caps, audit rate and trust model come from the INI. An unknown trust model is raised, not read as level 1.
-- Level 3 and above push a fix branch and open a pull request through `gh`. They do so only when `bug fix expediter push fix branch enabled` is true. The shipped INI has it false. With it false the fix is committed on its fix branch and nothing is pushed. No PR opens, the original branch is restored, and the run says so and names the key. With it true, a missing `gh` or a failed PR step leaves the branch pushed and no PR (`branch_only`).
+## Git strategy
+- `run_git_strategy` does nothing when the fix failed or no file changed. The INI key `bug fix expediter git strategy` decides the rest; it is `commit` by default, which commits on the current branch only. An unknown value raises when the job starts.
+- `branch_and_pr` pushes a fix branch and opens a pull request through `gh`. It does so only when `bug fix expediter push fix branch enabled` is true. The shipped INI has it false. With it false the fix is committed on its fix branch and nothing is pushed. No PR opens, the original branch is restored, and the run says so and names the key. With it true, a missing `gh` or a failed PR step leaves the branch pushed and no PR (`branch_only`).
 
 ## Worktree isolation
 - With `cosa worktree enabled` true, `worktree_scope` creates a worktree under the sandbox root, named by job id. Coder, Tester and git use it; the Lead does not.

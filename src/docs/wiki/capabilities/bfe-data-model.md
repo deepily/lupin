@@ -25,8 +25,8 @@ The bug fix expediter turns one failed or interrupted job into a diagnosis, a pr
 - `FixResult` also holds the id of the job that was resubmitted after the fix.
 - `BFEState` is a typed dictionary of the whole run: input, context, diagnosis, fixes, the selected fix, the result, the retry job and the phase.
 - `create_initial_state` returns a `BFEState` in the `packaging` phase, with empty lists and every other field unset.
-- `BugFixExpediterConfig` holds the models, the iteration and budget limits and the trust mode. The two model ids have no default in code and come from the INI. `from_config` fills it from the configuration manager through `load_dataclass_from_ini` ([[agent-ini-config-loader]]).
+- `BugFixExpediterConfig` holds the models, the iteration and budget limits and the git strategy. The two model ids have no default in code and come from the INI. `from_config` fills it from the configuration manager through `load_dataclass_from_ini` ([[agent-ini-config-loader]]).
 
 ## Invariants
-- A fresh config is switched off: `enabled` and `push_fix_branch_enabled` both default to false, and `trust_mode` defaults to `shadow`.
+- A fresh config is switched off: `enabled` and `push_fix_branch_enabled` both default to false, and `git_strategy` defaults to `commit`.
 - Confidence fields are validated between 0 and 1 when the model is built.

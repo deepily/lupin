@@ -5,13 +5,11 @@ pins:
   - cosa.agents.swe_team.job.SweTeamJob@9a70ce3429
   - cosa.agents.swe_team.job.SweTeamJob.do_all@ea4b930824
   - cosa.agents.swe_team.orchestrator.SweTeamOrchestrator@ef69154c32
-  - cosa.agents.swe_team.strategy_builder.build_ini_engineering_strategy@139729f0ba
   - cosa.agents.swe_team.orchestrator.SweTeamOrchestrator.run@5b89c1bd41
   - cosa.agents.swe_team.safety_limits.SafetyGuard@e7424558e3
   - cosa.agents.swe_team.agent_definitions.get_active_roles@6ad024b691
   - cosa.agents.swe_team.state.OrchestratorState@9003fb52b3
   - cosa.agents.swe_team.state_files.ProgressLog@3ffb7edd2f
-  - cosa.agents.swe_team.strategy_builder.load_trust_state@e71a90c58d
 ---
 # SWE Team orchestrator
 
@@ -28,9 +26,8 @@ pins:
 - Each task goes to the Coder. When it succeeds and `swe team require test pass` is true (the default), the Tester checks it, at most `MAX_VERIFICATION_ITERATIONS` (3) times. A failed check re-delegates to the Coder with the test feedback; a re-delegation that fails ends that task as failed.
 - After the third failure the user chooses one of three. "Continue to next task" moves on. "Skip tests for this task" accepts the work, marked as tests skipped. "Stop and get help" halts the run. Failures are counted by `SafetyGuard`, which also limits iterations and wall-clock time. Its iteration, failure and time limits come from the config. The file-change limit is the `SAFETY_LIMITS` constant.
 
-## The decision proxy
-- `SweTeamOrchestrator` holds no decision proxy. Both of its yes or no questions go straight to the user through `team_io.ask_confirmation`: it asks, and records no trust and writes no decision row.
-- `build_ini_engineering_strategy` builds the strategy from INI values: trust thresholds, the trust model, breaker settings, the three cap-level keys of [[swe-engineering-proxy-rules]] and the audit sample rate. BFE uses the same builder. It also passes `stored_answers_for` so a fresh strategy rebuilds its re-frame history from the stored `swe` decision rows (see [[decision-proxy]]). An unknown trust model raises `InvalidTrustModelError`; any other unreadable key keeps the default.
+## No decision proxy
+- `SweTeamOrchestrator` holds no decision proxy. Both of its yes or no questions go straight to the user through `team_io.ask_confirmation`: it asks, and records no trust and writes no decision row. The trust system was removed in v0.2.5.
 
 ## Progress and states
 - `OrchestratorState` covers initializing, decomposing, delegating, coding, testing, reviewing, debugging, the waiting states, and the terminal and control states. `ProgressLog` and `FeatureList` write under `io/swe-team/<session id>/`, and `report_path` is the log file.

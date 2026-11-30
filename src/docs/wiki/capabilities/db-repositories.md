@@ -25,7 +25,7 @@ Most Postgres tables have one repository class, all built on one generic base. F
 | `TaskRepository` | [[task-store]] |
 | `ApprovalSettingRepository` | [[task-promotion-gate]] |
 | `NotificationRepository`, `FcmTokenRepository` | [[notification-delivery]] |
-| `ProxyDecisionRepository`, `TrustStateRepository`, `PredictionDecisionRepository` | [[decision-proxy]] |
+| `PredictionDecisionRepository` | [[prediction-engine]] |
 | `SolutionSnapshotRepository`, `QuestionEmbeddingRepository`, `EmbeddingCacheRepository`, `CanonicalSynonymRepository`, `GistCacheRepository` | [[solution-memory]], [[question-gist-and-synonyms]] |
 | `InputAndOutputRepository`, `QueryLogRepository`, `PredictionLogRepository` | the `cosa.memory` tables of those names and the prediction engine |
 
@@ -36,5 +36,5 @@ Most Postgres tables have one repository class, all built on one generic base. F
 - `dot_topk` does not check vector length. The in-process engines in `cosa.memory.local_embedding_engine` return unit-length vectors. `lupin_model_server` does not normalize. A live dev probe returned norms of 22.35 (prose) and 24.47 (code). The default metric is wrong for those vectors, and `embedding_regeneration` accepts a band of 5.0 to 60.0. The `vector_search` docstring records a query norm of 19.809 against stored rows at 1.000 that turned a true cosine of 0.517 into 1024.15%.
 
 ## How to extend
-- Subclass `BaseRepository[ThatModel]` under `cosa.rest.db.repositories`. One module per repository is the convention, not a rule: `TrustStateRepository` shares `proxy_decision_repository.py`. Put its model in `cosa.rest.postgres_models` or `cosa.rest.db.vector_store_models`. The first holds the tasks, notifications, auth, proxy-decision, trust, approval-setting, push-token, prediction-log, job-history and server-lifecycle models. The second holds the input-and-output rows, embeddings, snapshots, query log, gist cache, synonyms and prediction decisions.
+- Subclass `BaseRepository[ThatModel]` under `cosa.rest.db.repositories`. One module per repository is the convention. Put its model in `cosa.rest.postgres_models` or `cosa.rest.db.vector_store_models`. The first holds the tasks, notifications, auth, approval-setting, push-token, prediction-log, job-history and server-lifecycle models. The second holds the input-and-output rows, embeddings, snapshots, query log, gist cache, synonyms and prediction decisions.
 - The package `__init__` re-exports only ten names (the base, the auth and token repositories, and the proxy-decision pair), loaded lazily. Import any other repository from its submodule.

@@ -24,7 +24,7 @@ Eight SQLAlchemy models for the pgvector tables, registered on the same `Base` a
 | `GistCache` | `gist_cache` | `id`, bigint | verbatim, normalized and gist questions, no vector |
 | `CanonicalSynonym` | `canonical_synonyms` | `id`, string | three embeddings and a confidence for exact-match lookup |
 | `QueryLog` | `query_log` | `id`, string | query telemetry with three unsearched vectors and cache-hit flags |
-| `PredictionDecision` | `prediction_decisions` | `id`, string | the decision proxy's question, category, value and `question_embedding` |
+| `PredictionDecision` | `prediction_decisions` | `id`, string | the forecaster's question, category, value and `question_embedding` |
 | `SolutionSnapshot` | `solution_snapshots` | `id_hash`, string | answer, code and summary text with seven vectors |
 
 ## Don't
