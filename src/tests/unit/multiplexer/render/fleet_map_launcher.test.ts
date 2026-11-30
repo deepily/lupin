@@ -66,7 +66,7 @@ test( "the globe opens the overlay on the body; refresh posts through the API cl
   const { calls, map } = wired();
   document.querySelector<HTMLElement>( "#fleet-map-globe-btn" )!.click();
   await settle();
-  assert.equal( document.querySelector( '[data-testid="fleet-map-overlay"]' )!.parentElement, document.body );
+  assert.ok( document.querySelector( '[data-testid="fleet-map-overlay"]' )!.parentElement === document.body, "document.querySelector is not document.body" );
   document.querySelector<HTMLElement>( '[data-testid="fleet-map-refresh-btn"]' )!.click();
   await settle();
   assert.deepEqual( calls, [ "GET /api/fleet/map", "POST /api/fleet/refresh" ] );

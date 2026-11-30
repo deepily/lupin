@@ -81,7 +81,7 @@ test( "a click on the globe opens the overlay on the body and reads the map with
   await settle();
   assert.deepEqual( ui.fetched, [ "GET /api/fleet/map" ] );
   const overlay = document.querySelector( '[data-testid="fleet-map-overlay"]' )!;
-  assert.equal( overlay.parentElement, document.body );
+  assert.ok( overlay.parentElement === document.body, "overlay.parentElement is not document.body" );
   assert.equal( overlay.querySelectorAll( '[data-testid="fleet-map-card"]' ).length, 3 );
   ui._fleetMapInstance.close();
 } );
@@ -89,7 +89,7 @@ test( "a click on the globe opens the overlay on the body and reads the map with
 test( "a click anywhere else opens nothing", () => {
   const ui = makeUI();
   ui._handleFleetMapGlobeClick( { target : document.body } );
-  assert.equal( document.querySelector( '[data-testid="fleet-map-overlay"]' ), null );
+  assert.ok( document.querySelector( '[data-testid="fleet-map-overlay"]' ) === null, "document.querySelector is not null" );
 } );
 
 test( "a fleet_report_update frame repaints a card of the open overlay", async () => {
@@ -99,8 +99,8 @@ test( "a fleet_report_update frame repaints a card of the open overlay", async (
   await settle();
   ui.handleQueueMessage( frame( { ...FIXTURE.seats[ 2 ], headline : "Back now." } ) );
   assert.match( document.querySelector( '[data-testid="fleet-map-overlay"]' )!.textContent!, /Back now\./ );
-  assert.equal( document.querySelector( '.fleet-map-card[data-session-id="early"]' ), null );
-  assert.equal( ui._fleetMap(), ui._fleetMapInstance );
+  assert.ok( document.querySelector( '.fleet-map-card[data-session-id="early"]' ) === null, "document.querySelector is not null" );
+  assert.ok( ui._fleetMap() === ui._fleetMapInstance, "ui._fleetMap is not ui._fleetMapInstance" );
   ui._fleetMapInstance.close();
 } );
 
@@ -121,7 +121,7 @@ test( "a missing module is reported and opens nothing", () => {
     console.error = real;
   }
   assert.match( String( logged[ 0 ] ), /fleet-map\.js did not load/ );
-  assert.equal( document.querySelector( '[data-testid="fleet-map-overlay"]' ), null );
+  assert.ok( document.querySelector( '[data-testid="fleet-map-overlay"]' ) === null, "document.querySelector is not null" );
 } );
 
 test( "the queue socket subscribes to the push and the audio socket does not", () => {

@@ -120,7 +120,7 @@ test( "the module publishes its factory on a window object", () => {
 test( "open mounts the overlay on the body, reads the snapshot once and draws the cards in tree order", async () => {
   const h = harness( [ snapshot() ] );
   h.map.open();
-  assert.equal( $( "fleet-map-overlay" ).parentElement, document.body );
+  assert.ok( $( "fleet-map-overlay" ).parentElement === document.body, "$ is not document.body" );
   assert.match( $( "fleet-map-overlay" ).textContent!, /Loading/ );
   assert.equal( ( $( "fleet-map-refresh-btn" ) as HTMLButtonElement ).disabled, true );
   h.map.open();
