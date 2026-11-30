@@ -244,24 +244,24 @@ def _spawned_at_or_none( spawned_at_fn, sid ):
         return None
 
 
-def _project_or_none( project_fn, sid ):
+def _seat_text_or_none( seam_fn, sid ):
     """
-    Ask the project seam for one seat's project name.
+    Ask a seam for one seat's text value, such as its project name or hold wait.
 
     Requires:
-        - project_fn is a callable taking a session id, or None
+        - seam_fn is a callable taking a session id, or None
 
     Ensures:
-        - returns the string project_fn returns for sid
-        - returns None when project_fn is None, returns anything but a non-empty string, or raises
+        - returns the non-empty string seam_fn returns for sid
+        - returns None when seam_fn is None, returns anything but a non-empty string, or raises
     """
-    if project_fn is None:
+    if seam_fn is None:
         return None
     try:
-        project = project_fn( sid )
+        text = seam_fn( sid )
     except Exception:
         return None
-    return project if isinstance( project, str ) and project else None
+    return text if isinstance( text, str ) and text else None
 
 
 def build_snapshot( fleet_view, bridge_mtimes, now,
@@ -278,7 +278,8 @@ def build_snapshot( fleet_view, bridge_mtimes, now,
                     transcript_mtimes    = None,
                     alive_threshold_seconds = None,
                     project_fn           = None,
-                    spawned_at_fn        = None ):
+                    spawned_at_fn        = None,
+                    hold_awaiting_fn     = None ):
     """
     Build the JSON-able fleet snapshot with per-session hierarchy, live rows only by default.
 
@@ -297,10 +298,11 @@ def build_snapshot( fleet_view, bridge_mtimes, now,
         - hold_mtimes (default None) is { session_id: epoch-float|None }; each row's hold mtime is passed to compute_liveness(hold_mtime=...), so its hold_age_s joins the freshest-of union unconditionally (an interactive manager that only refreshes its hold at Stop reads `LIVE`, not stale). None or a missing sid means hold_age_s is None for that row, byte-identical to the prior block. Hold mtime feeds liveness only, never state or the progress signature
         - transcript_mtimes (default None) is { session_id: epoch-float|None }; each row's transcript mtime is passed to compute_liveness(transcript_mtime=...), so its transcript_age_s joins the freshest-of union unconditionally (a manager mid-plan, appending its transcript on every tool call but emitting no Stop, reads `LIVE`, not stale). None or a missing sid means transcript_age_s is None for that row, byte-identical to the prior block; a missing or unreadable transcript is no signal, so a dark session is never masked. Transcript mtime feeds liveness only, never state or the progress signature
         - alive_threshold_seconds (default None) gates display sanitization: a row whose holder session is beyond the alive threshold (dependency_graph.session_is_stale, the same predicate the peer-edge gate uses) shows its `peer:X` holding_on as the neutral "none", so the displayed hold agrees with edge inference. None means no gate, byte-identical to the prior render. Only peer-prefixed holds are gated (user: and commons: holds are untouched). Fail-safe: a missing or unparseable last_activity_ts is not stale, so the raw value is kept and a live hold is never hidden. Display only: edge inference and the deadlock escalation are untouched
-        - each row keeps state and liveness as separate keys plus the two hierarchy keys and the last activity time (ISO text or None): { session_id, persona, state, holding_on, stuck, liveness{...}, role, manager, last_activity_ts, project, spawned_at }
+        - each row keeps state and liveness as separate keys plus the two hierarchy keys and the last activity time (ISO text or None): { session_id, persona, state, holding_on, stuck, liveness{...}, role, manager, last_activity_ts, project, spawned_at, hold_awaiting }
         - role = "manager" if the session id (prefix-tolerantly) belongs to the injected manager set (list_managers_fn) or its persona is in the declared roster (`declared_managers`, compared case-insensitively through canonical_persona_key, from `COSA_VOICE_MANAGERS__<PROJECT>`; a declared manager badges as manager even before its first spawn), else "worker"
         - manager = resolve_manager_fn(sid).manager_persona only when its source is "lineage"; for declared, unresolved or error sources it is None; a guessed manager is never shown, and None lands the row in the "Unmanaged" group rather than mis-parenting a worker
         - spawned_at_fn (default None) is called with a session id and returns epoch seconds; a row's `spawned_at` is that time as ISO-8601 UTC text, or None when there is no record
+        - hold_awaiting_fn (default None) is called with a session id; a row's `hold_awaiting` is what an honoured hold waits for, or None
         - project_fn (default None) is called with a session id and returns that seat's project name; a row's `project` is its answer, or None when project_fn is None, returns a non-string, or raises
         - the seams list_managers_fn and resolve_manager_fn (both default None) keep this function pure and fully testable with fakes; with neither injected every row is role="worker", manager=None (flat, back-compatible)
         - session_count reflects the emitted rows (post-prune), not the input size
@@ -394,8 +396,9 @@ def build_snapshot( fleet_view, bridge_mtimes, now,
             "role"       : role,
             "manager"    : manager,
             "last_activity_ts" : _iso_or_none( view.get( "last_activity_ts" ) ),
-            "project"    : _project_or_none( project_fn, sid ),
+            "project"    : _seat_text_or_none( project_fn, sid ),
             "spawned_at" : _spawned_at_or_none( spawned_at_fn, sid ),
+            "hold_awaiting" : _seat_text_or_none( hold_awaiting_fn, sid ),
         } )
     return {
         "generated_at"  : now.isoformat(),

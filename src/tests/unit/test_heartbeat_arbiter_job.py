@@ -308,6 +308,26 @@ def test_poll_once_puts_each_seats_spawn_time_on_its_row( tmp_path ):
     assert _make_job( tmp_path, gateway=FakeGateway( who_rows=[ ] ) )._spawned_at_fn is arbiter_job._default_spawned_at_fn
 
 
+def test_poll_once_publishes_what_an_honoured_hold_waits_for( tmp_path, monkeypatch ):
+    """Only an honoured hold's awaiting string reaches the row."""
+    import datetime
+    from cosa.agents.heartbeat_arbiter import arbiter_job
+    now_epoch = datetime.datetime.fromisoformat( NOW_ISO ).timestamp()
+    monkeypatch.setattr( arbiter_job, "is_honored", lambda hold: bool( hold and hold.get( "ok" ) ) )
+    for hold, expected in ( ( { "ok": True, "awaiting": "user:rick" }, "user:rick" ), ( { "awaiting": "user:rick" }, None ) ):
+        snapshots = [ ]
+        job = _make_job(
+            tmp_path, gateway=FakeGateway( who_rows=[ ] ),
+            bridge_discovery_fn = lambda: { "ghost-sid": "Ghost" },
+            bridge_mtime_fn     = lambda sid: now_epoch - 5,
+            hold_reader_fn      = lambda sid: hold,
+            snapshot_sink       = snapshots.append,
+        )
+        job._poll_once()
+        assert snapshots[ -1 ][ "sessions" ][ 0 ][ "hold_awaiting" ] == expected
+    assert _make_job( tmp_path, gateway=FakeGateway( who_rows=[ ] ) )._hold_awaiting( "s" ) is None
+
+
 def test_poll_once_inference_idle_with_shipped_defaults( tmp_path ):
     """F3 end-to-end: an alive+quiet session lands on the roster as inference
     under the SHIPPED defaults (quiet 300 < alive 600) — the hybrid's inference
