@@ -245,7 +245,7 @@ def _may_ask_user( session_id ):
     """
     Decide whether this seat's poke may tell it to ask the user directly.
 
-    A manager figure may, and so may a seat with speakerphone on. The manager read is
+    A manager figure may, and so may a seat whose bridge says speakerphone is on. The manager read is
     `is_manager_figure`, because a standing manager can be spawned with another role.
 
     Requires:
@@ -253,11 +253,12 @@ def _may_ask_user( session_id ):
 
     Ensures:
         - returns True for a manager figure, or for a seat whose speakerphone reads on
-        - returns False for everyone else, and when either read raises; never raises
+        - returns False for everyone else, including a bridge with no speakerphone field in any mode
+        - returns False when either read raises; never raises
     """
     try:
         from lupin_cli.claude_code.hooks.lib.manager_figure import is_manager_figure
-        return is_manager_figure( session_id ) or get_speakerphone( session_id )
+        return is_manager_figure( session_id ) or get_speakerphone( session_id, missing_field=False )
     except Exception:
         return False
 

@@ -69,6 +69,17 @@ def test_get_speakerphone_default_chorus_returns_true( mock_mode, isolated_sessi
     assert session_bridge.get_speakerphone( sid ) is True
 
 
+@pytest.mark.parametrize( "missing_field", [ True, False ] )
+def test_get_speakerphone_missing_field_takes_the_callers_answer( isolated_session_dir, missing_field ):
+    """A caller's missing_field replaces the mode-aware default; an explicit field still wins."""
+    sid = "eeeeeeee-1111-2222-3333-444444444444"
+    _write_bridge( isolated_session_dir, sid, cwd="/tmp" )
+    assert session_bridge.get_speakerphone( sid, missing_field=missing_field ) is missing_field
+
+    _write_bridge( isolated_session_dir, sid, speakerphone_on=not missing_field, format_version=2 )
+    assert session_bridge.get_speakerphone( sid, missing_field=missing_field ) is not missing_field
+
+
 def test_get_speakerphone_explicit_true_wins_over_default( isolated_session_dir ):
     """Explicit speakerphone_on=true wins over any mode-aware default."""
     sid = "cccccccc-1111-2222-3333-444444444444"

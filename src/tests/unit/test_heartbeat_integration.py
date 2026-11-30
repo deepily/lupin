@@ -776,7 +776,7 @@ def _drive_main( roots, monkeypatch, *, payload, speakerphone=False, voice_ctx="
     monkeypatch.setattr( stop, "log_to_stream", lambda *a, **k: None )
     monkeypatch.setattr( stop, "resolve_stable_session_id", lambda s: s )
     monkeypatch.setattr( stop, "get_claude_session_id", lambda: payload.get( "session_id", "" ) )
-    monkeypatch.setattr( stop, "get_speakerphone", lambda _sid: speakerphone )
+    monkeypatch.setattr( stop, "get_speakerphone", lambda _sid, **_kw: speakerphone )
     monkeypatch.setattr( stop, "_try_auto_narrate", lambda *a, **k: None )
     monkeypatch.setattr( stop, "drain_and_acknowledge", lambda _sid: [ ] )
     monkeypatch.setattr( stop, "format_voice_context", lambda _m: voice_ctx )

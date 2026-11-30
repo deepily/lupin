@@ -153,10 +153,12 @@ USER_GATE_VIA_MANAGER = (
 # fresh hold" is FALSE — the hold is fresh, just overridden. The override clause
 # states the true state so the pokee isn't told to declare a hold it already has.
 NO_FRESH_HOLD_CLAUSE   = "No fresh hold. "
-HOLD_OVERRIDDEN_CLAUSE = (
-    "Your fresh hold is HONORED but OVERRIDDEN by a due obligation (a user-gate re-ask "
+HOLD_OVERRIDDEN_TEMPLATE = (
+    "Your fresh hold is HONORED but OVERRIDDEN by a due obligation ({gate_obligation} "
     "or a worker-verification debt) — owed work a declared hold cannot suppress. "
 )
+HOLD_OVERRIDDEN_CLAUSE      = HOLD_OVERRIDDEN_TEMPLATE.format( gate_obligation="a user-gate re-ask" )
+HOLD_OVERRIDDEN_VIA_MANAGER = HOLD_OVERRIDDEN_TEMPLATE.format( gate_obligation="your manager owes Rick the question" )
 
 # COMPRESSED 2026-07-27 (Rick): 1,099 -> 650 chars rendered, 41% shorter. Every
 # MECHANICAL detail is retained verbatim, because each one is a thing that silently
@@ -723,13 +725,14 @@ def build_poke_reason( verdict, goal_line="", hold_overridden=False, sweep_line=
 
     Ensures:
         - Returns the `POKE_REASON_TEMPLATE` filled with verdict["specifics"] and the
-          hold clause (`NO_FRESH_HOLD_CLAUSE` by default, `HOLD_OVERRIDDEN_CLAUSE` when
-          hold_overridden) and the USER-BLOCKED text (`USER_BLOCKED_DIRECT_ASK` when may_ask_user, else
+          hold clause (`NO_FRESH_HOLD_CLAUSE` by default; when hold_overridden,
+          `HOLD_OVERRIDDEN_CLAUSE` if may_ask_user, else `HOLD_OVERRIDDEN_VIA_MANAGER`) and the USER-BLOCKED text (`USER_BLOCKED_DIRECT_ASK` when may_ask_user, else
           `USER_BLOCKED_VIA_MANAGER`), with goal_line appended as a trailing blank-line-separated
           block when goal_line is non-empty
         - Rides the top-level Stop-hook `reason` field, never systemMessage
     """
-    hold_clause = HOLD_OVERRIDDEN_CLAUSE if hold_overridden else NO_FRESH_HOLD_CLAUSE
+    overridden  = HOLD_OVERRIDDEN_CLAUSE if may_ask_user else HOLD_OVERRIDDEN_VIA_MANAGER
+    hold_clause = overridden if hold_overridden else NO_FRESH_HOLD_CLAUSE
     option_three = USER_BLOCKED_DIRECT_ASK if may_ask_user else USER_BLOCKED_VIA_MANAGER
     reason = POKE_REASON_TEMPLATE.format( specifics=verdict[ "specifics" ], hold_clause=hold_clause,
                                           user_blocked_option=option_three )
