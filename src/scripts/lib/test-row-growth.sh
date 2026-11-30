@@ -24,7 +24,7 @@ _row_growth() {
 _row_growth_end() {
     local run_rc=$?
     local check_rc=0
-    # the check also warns when the holder's database backend no longer has the lock
+    # the check also fails, with code 5, when the holder's database backend no longer has the lock
     _row_growth check "$LUPIN_ROW_GROWTH_FILE" --purge-tokens ${ROW_GROWTH_BACKEND:+--lock-backend "$ROW_GROWTH_BACKEND"} || check_rc=$?
     rm -f "$LUPIN_ROW_GROWTH_FILE"
     _row_growth_release

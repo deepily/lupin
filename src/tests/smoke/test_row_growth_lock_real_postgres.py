@@ -69,7 +69,7 @@ def _read_until_locked( runner ):
     return lines
 
 
-def test_a_run_whose_holder_backend_was_ended_is_warned_and_one_that_kept_it_is_not( start, tmp_path ):
+def test_a_run_whose_holder_backend_was_ended_exits_five_and_one_that_kept_it_does_not( start, tmp_path ):
     runner = start( 0, after_lock='echo "BACKEND $ROW_GROWTH_BACKEND"' )
     assert _read_until_locked( runner )[ -1 ] == "LOCKED"
     backend = int( runner.stdout.readline().split()[ 1 ] )
@@ -78,13 +78,17 @@ def test_a_run_whose_holder_backend_was_ended_is_warned_and_one_that_kept_it_is_
 
     def run( *argv ):
         script = os.path.join( cu.get_project_root(), "src/scripts/test_row_growth.py" )
-        return subprocess.run( [ sys.executable, script, *argv ], env=env, capture_output=True, text=True, timeout=60 ).stdout
+        return subprocess.run( [ sys.executable, script, *argv ], env=env, capture_output=True, text=True, timeout=60 )
 
     run( "snapshot", snap )
-    assert "run lock was lost" not in run( "check", snap, "--lock-backend", str( backend ) )
+    kept = run( "check", snap, "--lock-backend", str( backend ) )
+    # not 0: a live run under the real key may add rows meanwhile, which is exit 1
+    assert kept.returncode in ( 0, 1 ) and "LOCK LOST" not in kept.stdout, kept.stdout
     with get_db() as session:
         assert session.execute( text( td.TERMINATE_ONE_BACKEND_SQL ), { "pid" : backend } ).scalar()
-    assert "run lock was lost" in run( "check", snap, "--lock-backend", str( backend ) )
+    lost = run( "check", snap, "--lock-backend", str( backend ) )
+    assert lost.returncode == growth.LOCK_LOST_RC, lost.stdout
+    assert f"database backend {backend}, no longer holds the run lock" in lost.stdout
 
 
 def test_a_second_run_is_refused_with_code_four_naming_the_holder( start ):

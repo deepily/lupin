@@ -225,7 +225,7 @@ def _runner( tmp_path, body, **env ):
     return done.returncode, log.read_text().split( "\n" )[ :-1 ] if log.exists() else [ ]
 
 
-@pytest.mark.parametrize( "run_rc, check_rc, expected", [ ( 0, 0, 0 ), ( 0, 1, 1 ), ( 7, 1, 7 ), ( 7, 0, 7 ), ( 0, 3, 3 ) ] )
+@pytest.mark.parametrize( "run_rc, check_rc, expected", [ ( 0, 0, 0 ), ( 0, 1, 1 ), ( 7, 1, 7 ), ( 7, 0, 7 ), ( 0, 3, 3 ), ( 0, 5, 5 ) ] )
 def test_the_runner_exit_is_the_tests_failure_first_then_the_check( tmp_path, run_rc, check_rc, expected ):
     rc, calls = _runner( tmp_path, f"row_growth_begin\nexit {run_rc}", CHECK_RC=str( check_rc ) )
     assert rc == expected and calls == [ "hold", "snapshot ", "check --purge-tokens" ]
@@ -494,19 +494,20 @@ def test_a_wait_that_ends_in_the_lock_runs_the_block_with_no_second_message():
     assert len( waits ) == 3 and len( said ) == 1
 
 
-@pytest.mark.parametrize( "row, warned", [
+@pytest.mark.parametrize( "row, lost", [
     ( ( "advisory", 1, 0, growth.LOCK_KEY, 1, 4242 ), False ),
     ( ( "advisory", 1, 0, growth.LOCK_KEY, 1, 9999 ), True ),
     ( ( "advisory", 0, 0, growth.LOCK_KEY, 1, 4242 ), True ),
     ( ( "advisory", 1, 0, 7, 1, 4242 ), True ),
     ( None, True ) ] )
-def test_the_check_warns_unless_the_holders_backend_still_has_the_lock( db, tmp_path, row, warned ):
+def test_the_check_exits_five_unless_the_holders_backend_still_has_the_lock( db, tmp_path, row, lost ):
     db[ 1 ]( "CREATE TABLE pg_locks ( locktype, granted, classid, objid, objsubid, pid )" )
     if row: db[ 1 ]( "INSERT INTO pg_locks VALUES ( :a, :b, :c, :d, :e, :f )", **dict( zip( "abcdef", row ) ) )
     snap = str( tmp_path / "s.json" )
     _main( db, [ "snapshot", snap ] )
     rc, said = _main( db, [ "check", snap, "--lock-backend", "4242" ] )
-    assert rc == 0 and ( "run lock was lost" in said ) is warned
+    assert rc == ( growth.LOCK_LOST_RC if lost else 0 )
+    assert ( "database backend 4242, no longer holds the run lock" in said ) is lost and ( "passed" in said ) is not lost
 
 
 def test_alive_is_true_for_a_running_process_and_false_once_it_ends_collected_or_not():

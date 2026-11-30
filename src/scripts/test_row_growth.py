@@ -18,7 +18,7 @@ Usage, from the repository root:
 
 `--purge-tokens` first deletes the refresh tokens the run's test logins created. It is the only write.
 The snapshot holds a hash of each row id, never the id.
-`check --lock-backend <pid>` also warns when that database backend no longer holds the lock.
+`check --lock-backend <pid>` also fails when that database backend no longer holds the lock.
 `hold` takes the lock, writes the ready file, and keeps the lock until it is killed or the owner process ends.
 LUPIN_ROW_GROWTH_LOCK_WAIT_S is how long a second run waits, 600 seconds unless set.
 
@@ -33,6 +33,7 @@ Exit codes:
     1 means rows are left.
     3 means the check could not run.
     4 means another run still held the lock when the wait ended. The message names the holder.
+    5 means the run's own lock holder lost the lock before the check, so the result cannot be trusted.
 """
 
 import argparse
@@ -65,6 +66,7 @@ LOCK_KEY_ENV      = "LUPIN_ROW_GROWTH_LOCK_KEY"       # a test of the lock uses 
 LOCK_WAIT_ENV     = "LUPIN_ROW_GROWTH_LOCK_WAIT_S"
 LOCK_WAIT_S       = 600
 LOCK_HELD_RC      = 4
+LOCK_LOST_RC      = 5
 RUN_ENV           = "LUPIN_ROW_GROWTH_FILE"           # set by the runner, which then holds the lock for its tests
 
 # an audit trail is kept by design, so rows a test adds to it are not a leak
@@ -296,7 +298,8 @@ def main( argv, open_session, database_name, out=print, connect=None, alive=_ali
         - on any database but lupin_db_dev, says so, changes nothing in the database and returns 0
         - hold writes the ready file, naming the backend that holds the lock, once the lock is held, returns 0 when
           the owner has ended, and returns 4, naming the holder, when the lock could not be had
-        - check with --lock-backend warns when that backend no longer holds the lock; the exit code is unchanged
+        - check with --lock-backend returns 5, naming the backend, when it no longer holds the lock; new rows are
+          still purged and named, and no result is reported as passed
         - snapshot writes the id hashes to the file and returns 0
         - check returns 1 and names each table with its count when new rows are left, else 0
         - --purge-tokens deletes only refresh tokens that are new and owned by a test account
@@ -311,6 +314,7 @@ def main( argv, open_session, database_name, out=print, connect=None, alive=_ali
     args  = parser.parse_args( argv )
     if args.action == "hold" and args.owner_pid is None: parser.error( "hold needs --owner-pid" )
     login = os.environ.get( LOGIN_ENV )
+    lost  = False
     try:
         with open_session() as session:
             name = database_name( session )
@@ -331,11 +335,12 @@ def main( argv, open_session, database_name, out=print, connect=None, alive=_ali
                 out( f"[row-growth] snapshot of {sum( len( ids ) for ids in now.values() )} test-account rows; {UNCOVERED}" )
                 return 0
             with open( args.file, encoding="utf-8" ) as handle: before = json.load( handle )
-            if args.lock_backend is not None and not session.execute( text(
+            lost = args.lock_backend is not None and not session.execute( text(
                     "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND granted AND classid = 0 AND objid = :key AND objsubid = 1 AND pid = :pid" ),
-                    { "key" : int( os.environ.get( LOCK_KEY_ENV, LOCK_KEY ) ), "pid" : args.lock_backend } ).scalar():
-                out( "[row-growth] WARNING: the run lock was lost during the run (a database restart, or its holder ended)." )
-                out( "[row-growth] WARNING: another run may have used the database at the same time, so the result may count its rows." )
+                    { "key" : int( os.environ.get( LOCK_KEY_ENV, LOCK_KEY ) ), "pid" : args.lock_backend } ).scalar()
+            if lost:
+                out( f"[row-growth] LOCK LOST: this run's lock holder, database backend {args.lock_backend}, no longer holds the run lock (a database restart, or the holder ended)." )
+                out( "[row-growth] LOCK LOST: another run may have used the database at the same time, so the result may count its rows." )
             added = new_rows( before, now )
             if args.purge_tokens and "refresh_tokens" in added:
                 tokens    = added.pop( "refresh_tokens" )
@@ -350,7 +355,8 @@ def main( argv, open_session, database_name, out=print, connect=None, alive=_ali
         return 3
     for table, ids in added.items():
         out( f"[row-growth] {table}: {len( ids )} test-account rows left behind, first ids {ids[ :3 ]}" )
-    out( f"[row-growth] {'FAILED' if added else 'passed'}; {UNCOVERED}" )
+    out( f"[row-growth] {'FAILED' if added or lost else 'passed'}; {UNCOVERED}" )
+    if lost: return LOCK_LOST_RC
     return 1 if added else 0
 
 
