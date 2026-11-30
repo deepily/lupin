@@ -259,6 +259,7 @@ class TestAVmWithNoShaStampIsNotRetried( FakeClockCase ):
         self._stamp_mark( self.start_at )
         self._assert_run_again_after( self.start_at, 300, 2 )
         self._run_the_job( **{ "vm-status": ( 0, "RUNNING" ), "run": ( 0, "" ) } )
+        if os.path.exists( os.path.join( self.folder, "deferred-tip" ) ): self._stamp_mark( self.start_at + 300 )      # a mark must be on the fake clock to come due
         self._set_clock( self.start_at + 100_000 )
         self._wait_polls( 4 )
         self.assertEqual( len( self._runs() ), 2, self._log() )
