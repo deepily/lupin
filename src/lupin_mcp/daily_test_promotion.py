@@ -14,7 +14,8 @@ schema at head, the roles and a tester login. The login is checked on the VM fro
 job holds no credential, passes none on a command line and sends none over the network.
 
 A row is filed only when a person must decide. The cases are a failed promotion, a rollback that also failed and a VM that cannot be reached.
-Another is a VM that stayed behind the branch for STALE_DAYS days. Deferrals count toward those days.
+Another is a VM that answers and holds no readable sha stamp. A run that finds that is not retried, since only a person can restore the stamp.
+The last case is a VM that stayed behind the branch for STALE_DAYS days. Deferrals count toward those days.
 
 Every wrapper call that fails writes its two output streams to a new file under FAILURE_DIR. The result line,
 the job summary and the filed row name that file.
@@ -76,7 +77,8 @@ CAUGHT_UP      = "already-run-this-slot"      # a boot that finds the slot serve
 ROLLED_BACK    = "rolled-back"
 ROLLBACK_FAIL  = "rollback-failed"
 VM_FAILED      = "vm-unreachable"
-SUMMARY_OF     = { PROMOTED: "clean", UP_TO_DATE: "clean", DEFERRED: "carried", ROLLED_BACK: "failed", ROLLBACK_FAIL: "failed", VM_FAILED: "failed" }
+NO_STAMP       = "vm-no-stamp"      # the VM answered and holds no readable sha stamp: nothing is deployed and the run is not retried
+SUMMARY_OF     = { PROMOTED: "clean", UP_TO_DATE: "clean", DEFERRED: "carried", ROLLED_BACK: "failed", ROLLBACK_FAIL: "failed", VM_FAILED: "failed", NO_STAMP: "failed" }
 
 
 def run_command( argv, timeout ):
@@ -197,15 +199,17 @@ class Vm:
         Ensures:
             - returns the first field of the first output line that starts with a 40-digit hex sha
             - skips the wrapper's own "[lupin-vm] + ..." echo, which comes first on stdout
-            - returns None when the call failed or no line carries a sha
+            - returns None when the call failed, so the VM was not reached
+            - returns "" when the call exited 0 and no line carries a sha: the VM answered and its stamp is missing or unreadable
+            - the remote command ends in `|| true`, so a missing file exits 0 and only an unreached VM exits non-zero
         """
-        code, out = self.call( "sha", "run", f"cat {VM_DEPLOYED}",
+        code, out = self.call( "sha", "run", f"cat {VM_DEPLOYED} || true",
                                good=lambda code, out: code == 0 and any( SHA_LINE.match( line.strip() ) for line in out.splitlines() ) )
         if code != 0: return None
         for line in out.splitlines():
             found = SHA_LINE.match( line.strip() )
             if found: return found.group( 1 )
-        return None
+        return ""
 
     def idle( self ):
         """Ensures: returns venue_idle's exit code there: 0 idle, 1 busy, 2 unknown, 127 not reached."""
@@ -277,13 +281,13 @@ def row_payload( kind, sha, detail, owner, extra_key=None ):
     Build the store row for one decision.
 
     Requires:
-        - kind is failed, rollback-failed, vm-unreachable or stale; sha is the picked sha; owner is a persona
+        - kind is failed, rollback-failed, vm-unreachable, vm-no-stamp or stale; sha is the picked sha; owner is a persona
 
     Ensures:
         - returns a payload at ROW_PRIORITY whose correlation key names the kind and the sha (or extra_key), so a repeat of the same fault is one row
     """
     titles = { "failed": "the daily promotion failed and was rolled back", "rollback-failed": "URGENT, the daily promotion failed and its rollback failed too",
-               "vm-unreachable": "the daily promotion could not reach the test VM", "stale": f"the test VM has been behind the branch for {STALE_DAYS} days" }
+               "vm-unreachable": "the daily promotion could not reach the test VM", "vm-no-stamp": "the test VM has no sha stamp", "stale": f"the test VM has been behind the branch for {STALE_DAYS} days" }
     return { "item_class": "task", "title": f"[LUPIN] Daily test promotion: {titles[ kind ]} ({sha[ :12 ]})", "project": "lupin", "body": detail, "owner_persona": owner,
              "accountable_manager": owner, "priority": ROW_PRIORITY, "created_by": filer_created_by( owner, JOB ),
              "correlation_key": f"{KEY_PREFIX}{kind}-{extra_key or sha[ :12 ]}" }
@@ -403,6 +407,8 @@ def settle( root, vm, sha, state, found ):
         state[ "last_promoted_sha" ] = sha
         return UP_TO_DATE, None, f"the VM already runs {sha[ :12 ]} (read)"
     if current is None: return VM_FAILED, "vm-sha", "the sha the VM runs could not be read"
+    if current == "": return NO_STAMP, "vm-sha", ( f"the VM answered but {VM_DEPLOYED} holds no sha, so nothing was deployed; "
+                                                   f"restore it with {VM_SCRIPT} push-bundle <branch> --checkout" )
     if vm.idle() != 0: return DEFERRED, "venue", f"the VM's test server is busy or unknown, so {sha[ :12 ]} waits for the next run"
     result, stage, detail = promote( root, vm, sha, current )
     if result == PROMOTED: state[ "last_promoted_sha" ] = sha
@@ -442,6 +448,7 @@ def conclude( parts, now, trigger, result, stage, detail, started, state ):
 
     Ensures:
         - writes the job summary and the state file
+        - keys the vm-no-stamp row by the day the VM fell behind, so later tips in that stretch file no second row
         - files at most one row: the failure row, else the stale row; a row that cannot be sent is named in the evidence
         - names every failure file in the row's body, the evidence and the printed line
         - a deferred result writes the sha to DEFERRED_TIP, and a vm-unreachable result writes the sha and UNREACHABLE_MARK there
@@ -451,14 +458,15 @@ def conclude( parts, now, trigger, result, stage, detail, started, state ):
     root, store, owner, sha = parts[ "root" ], parts[ "store" ], parts[ "owner" ], parts[ "sha" ]
     state[ "last_attempt_at" ] = js.iso_now( now )
     state[ "last_result" ]     = result
-    behind_state( state, now, result in ( DEFERRED, ROLLED_BACK, ROLLBACK_FAIL, VM_FAILED ) )
-    kind  = { ROLLED_BACK: "failed", ROLLBACK_FAIL: "rollback-failed", VM_FAILED: "vm-unreachable" }.get( result )
+    behind_state( state, now, result in ( DEFERRED, ROLLED_BACK, ROLLBACK_FAIL, VM_FAILED, NO_STAMP ) )
+    kind  = { ROLLED_BACK: "failed", ROLLBACK_FAIL: "rollback-failed", VM_FAILED: "vm-unreachable", NO_STAMP: "vm-no-stamp" }.get( result )
     since = None if kind else stale_due( state, now )
     if since is not None: kind = "stale"
+    day   = state[ "behind_since" ][ :10 ] if result == NO_STAMP else since[ :10 ] if since else None
     if parts[ "saved" ]: detail = f"{detail}; output: {', '.join( parts[ 'saved' ] )}"
     note = detail
     if kind is not None:
-        sent = filing.send_row( row_payload( kind, sha, detail, owner, since[ :10 ] if since else None ), store )
+        sent = filing.send_row( row_payload( kind, sha, detail, owner, day ), store )
         note = f"{detail}; row {sent[ 'outcome' ]}"
         if since is not None and sent[ "outcome" ] in ( filing.FILED, filing.ALREADY ): state[ "stale_filed_for" ] = since
     outcome = SUMMARY_OF[ result ]

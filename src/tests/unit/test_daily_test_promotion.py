@@ -147,15 +147,28 @@ def test_the_deployed_sha_is_the_first_field_of_the_stamp():
     sha = "67456220d1972800f5bc00254274162c57028261"
     assert vm_of( Runner( run=( 0, f"{sha} 2026-11-14T00:00:00Z push-bundle-reset\n" ) ) ).deployed_sha() == sha
     assert vm_of( Runner( run=( 1, sha ) ) ).deployed_sha() is None
-    assert vm_of( Runner( run=( 0, "" ) ) ).deployed_sha() is None
+    assert vm_of( Runner( run=( 0, "" ) ) ).deployed_sha() == ""
 
 
 def test_the_wrappers_echo_line_is_never_read_as_the_sha():
     sha  = "27e646d0edc7fd64e8b9c8fbe962016ce06d4f38"
     echo = "[lupin-vm] + gcloud compute ssh lupin-host-test --command cat /mnt/lupin-data/lupin/.deployed-ref\n"
     assert vm_of( Runner( run=( 0, f"{echo}{sha} 2026-11-17T02:39:55Z push-bundle-reset\n" ) ) ).deployed_sha() == sha
-    assert vm_of( Runner( run=( 0, echo ) ) ).deployed_sha() is None
-    assert vm_of( Runner( run=( 0, f"{echo}not-a-sha 2026-11-17T02:39:55Z x\n" ) ) ).deployed_sha() is None
+    assert vm_of( Runner( run=( 0, echo ) ) ).deployed_sha() == ""
+    assert vm_of( Runner( run=( 0, f"{echo}not-a-sha 2026-11-17T02:39:55Z x\n" ) ) ).deployed_sha() == ""
+
+
+@pytest.mark.parametrize( "content", [ None, "", "not-a-sha\n", "a" * 40 + " 2026-11-17T02:39:55Z x\n" ] )
+def test_the_command_sent_to_the_vm_exits_zero_whatever_the_stamp_file_holds( tmp_path, content ):
+    sent = [ ]
+    def runner( argv, timeout ):
+        sent.append( argv[ 2 ] )
+        return 0, "", ""
+    vm_of( runner ).deployed_sha()
+    stamp = tmp_path / ".deployed-ref"
+    if content is not None: stamp.write_text( content )
+    done = subprocess.run( [ "bash", "-c", sent[ 0 ].replace( dtp.VM_DEPLOYED, str( stamp ) ) ], capture_output=True, text=True )
+    assert ( done.returncode, done.stdout ) == ( 0, content or "" )
 
 
 def test_smoke_names_the_first_check_that_failed():
@@ -330,6 +343,15 @@ def test_a_vm_already_on_the_pick_is_up_to_date_and_its_sha_is_stored( repo ):
 def test_a_sha_that_cannot_be_read_from_the_vm_is_a_failure_and_the_vm_is_put_back( repo ):
     runner = Runner( **{ "vm-status": ( 0, "SUSPENDED" ), "run": ( 1, "" ) } )
     assert dtp.decide( str( repo ), vm_of( runner ), repo.new, { } )[ :2 ] == ( dtp.VM_FAILED, "vm-sha" )
+    assert runner.calls == [ "vm-status", "vm-start", "run", "vm-suspend" ]
+
+
+@pytest.mark.parametrize( "reply", [ "", "[lupin-vm] + gcloud compute ssh x --command cat y || true\n", "not-a-sha stamp\n" ] )
+def test_a_vm_that_answers_with_no_sha_stamp_is_its_own_result_and_nothing_is_deployed( repo, reply ):
+    runner = Runner( **{ "vm-status": ( 0, "SUSPENDED" ), "run": ( 0, reply ) } )
+    result, stage, detail = dtp.decide( str( repo ), vm_of( runner ), repo.new, { } )
+    assert ( result, stage ) == ( dtp.NO_STAMP, "vm-sha" )
+    assert dtp.VM_DEPLOYED in detail and "push-bundle" in detail
     assert runner.calls == [ "vm-status", "vm-start", "run", "vm-suspend" ]
 
 
@@ -522,6 +544,27 @@ def test_an_unreachable_vm_leaves_a_retry_mark_saying_so_which_the_run_that_reac
     assert _deferred_mark( repo ) == repo.new + " unreachable"
     assert _run( repo, Runner( **{ "vm-status": ( 0, "RUNNING" ), "run": ( 0, repo.old ) } ), Store() ) == 0
     assert _deferred_mark( repo ) is None
+
+
+NO_STAMP_VM = { "vm-status": ( 0, "RUNNING" ), "run": ( 0, "" ) }
+
+
+def test_a_missing_stamp_fails_the_run_and_leaves_no_retry_mark( repo ):
+    _folder( repo ).mkdir( parents=True )
+    ( _folder( repo ) / "deferred-tip" ).write_text( repo.new + " unreachable\n" )
+    assert _run( repo, Runner( **NO_STAMP_VM ), Store() ) == 1
+    attempt = js.read_summary( _folder( repo ) / "job-summary.json" )[ "last_attempt" ]
+    assert ( attempt[ "outcome" ], attempt[ "stage" ], attempt[ "failure" ] ) == ( "failed", "vm-sha", "vm-no-stamp" )
+    assert _deferred_mark( repo ) is None
+
+
+def test_a_missing_stamp_files_one_row_for_the_stretch_however_many_tips_land( repo ):
+    store = Store()
+    _run( repo, Runner( **NO_STAMP_VM ), store )
+    _git( repo, "commit", "-q", "--allow-empty", "-m", "three" )
+    for days in ( 1, 4 ): _run( repo, Runner( **NO_STAMP_VM ), store, now=NOW + datetime.timedelta( days=days ) )
+    assert list( store.rows ) == [ "epic:daily-test-promotion-vm-no-stamp-2026-11-14" ]
+    assert "no sha stamp" in store.rows[ "epic:daily-test-promotion-vm-no-stamp-2026-11-14" ][ "title" ]
 
 
 def test_a_run_leaves_another_commits_retry_mark_alone( repo ):

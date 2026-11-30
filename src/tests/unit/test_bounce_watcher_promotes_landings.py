@@ -243,6 +243,27 @@ class TestAnUnreachableVmIsRetriedWithABackoff( FakeClockCase ):
         self.assertIn( "did not reach the VM", self._log() )
 
 
+class TestAVmWithNoShaStampIsNotRetried( FakeClockCase ):
+    """A real job run that finds no stamp leaves the real watcher nothing to retry."""
+
+    def _run_the_job( self, **replies ):
+        vm   = dtp.Vm( self.root, Runner( **replies ) )
+        now  = datetime.datetime( 2026, 11, 14, 23, 0, tzinfo=datetime.timezone.utc )
+        code = dtp.run( self.root, now, "landing", "auto", vm, Store(), "someone", zoneinfo.ZoneInfo( "America/New_York" ) )
+        self.assertEqual( code, 1 )
+
+    def test_after_an_unreachable_retry_finds_no_stamp_no_further_run_starts( self ):
+        self._start()
+        self.assertTrue( _wait_for( lambda: len( self._runs() ) == 1, timeout=60.0 ), self._log() )
+        self._run_the_job( **{ "vm-status": ( 1, "" ) } )
+        self._stamp_mark( self.start_at )
+        self._assert_run_again_after( self.start_at, 300, 2 )
+        self._run_the_job( **{ "vm-status": ( 0, "RUNNING" ), "run": ( 0, "" ) } )
+        self._set_clock( self.start_at + 100_000 )
+        self._wait_polls( 4 )
+        self.assertEqual( len( self._runs() ), 2, self._log() )
+
+
 class TestADeferredPromotionStopsAtTheCap( WatcherCase ):
 
     retry_secs = "0"

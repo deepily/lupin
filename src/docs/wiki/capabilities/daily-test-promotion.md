@@ -3,10 +3,10 @@ capability: daily-test-promotion
 pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
   - lupin_mcp.daily_test_promotion.run_command@9e705ec3f1
-  - lupin_mcp.daily_test_promotion.Vm@1f81cef93d
+  - lupin_mcp.daily_test_promotion.Vm@cad5818b9c
   - lupin_mcp.daily_test_promotion.app_zone@e031c76b17
   - lupin_mcp.daily_test_promotion.due@3f37e475b2
-  - lupin_mcp.daily_test_promotion.row_payload@3e2f5b0afd
+  - lupin_mcp.daily_test_promotion.row_payload@ff6dbc14c7
   - lupin_mcp.daily_test_promotion.pick_sha@133bd46536
   - lupin_mcp.daily_test_promotion.with_ref@69ca916877
   - lupin_mcp.daily_test_promotion.holds_commit@8459d49b48
@@ -14,9 +14,9 @@ pins:
   - lupin_mcp.daily_test_promotion.behind_state@7a0a16ad66
   - lupin_mcp.daily_test_promotion.stale_due@5a11d4c356
   - lupin_mcp.daily_test_promotion.promote@9d255d5923
-  - lupin_mcp.daily_test_promotion.settle@6dba8aa66b
+  - lupin_mcp.daily_test_promotion.settle@1593ba7a85
   - lupin_mcp.daily_test_promotion.decide@fabf6d4cd7
-  - lupin_mcp.daily_test_promotion.conclude@eeb1f6a750
+  - lupin_mcp.daily_test_promotion.conclude@65d67a39d3
   - lupin_mcp.daily_test_promotion.run@675b82cbe9
   - lupin_mcp.daily_test_promotion.main@cfa942fe2a
   - lupin_mcp.daily_test_promotion.registry_owner@47fddd468a
@@ -26,9 +26,9 @@ pins:
 `lupin_mcp.daily_test_promotion` moves the newest merged build to the cloud test VM and smokes it. It runs after each landing on the working branch, with a daily run as the backstop. It is the registry job `test-promotion`, run through `cron-job.sh` and `job_run`, and its switch `cron job test-promotion enabled` ships false.
 
 ## One run
-- A run starts from the host watcher, from the 18:00 cron entry or from Run now. The watcher `bounce-watcher.sh` asks every 60 s for the branch tip (`--tip`), so merges, fast forwards and cherry-picks all count. A new tip starts `cron-job.sh test-promotion landing`. So the job summary tells it from a press of Run now. While `run.lock` is held it starts nothing, so landings made during a run collapse into one. The last tip started is in `watched-tip`. A run that failed or rolled back on the VM waits for the tip to move. A run deferred by a busy VM or a held lock names its sha in `deferred-tip` and is tried again after 5 minutes. A run that did not reach the VM is retried too, with `unreachable` after the sha. Its wait starts at 5 minutes and doubles, up to one hour. One tip is retried at most 24 times. `deferred-retries` holds the count. At the cap the watcher logs one line and removes `deferred-tip`, and the 18:00 entry is the backstop. A new tip starts the count again. It polls only where the crontab holds `# test-promotion` and the side-services switch is on. A changed watcher needs `systemctl --user restart lupin-bounce-watcher`. Inside a run, `run` takes a lock, then asks `due`. A cron, hand or landing entry is always due. A boot entry runs only when no attempt follows the latest 18:00 slot. A boot that finds the slot served writes a skipped attempt, mode `caught-up`, to the job summary. It leaves `state.json` alone, so the silence rule sees the boot ran. `job_cron.cron_last` finds it in the zone `app_zone` reads from the `app timezone` key.
+- A run starts from the host watcher, from the 18:00 cron entry or from Run now. The watcher `bounce-watcher.sh` asks every 60 s for the branch tip (`--tip`), so merges, fast forwards and cherry-picks all count. A new tip starts `cron-job.sh test-promotion landing`. So the job summary tells it from a press of Run now. While `run.lock` is held it starts nothing, so landings made during a run collapse into one. The last tip started is in `watched-tip`. A run that failed or rolled back on the VM, or found no sha stamp, waits for the tip to move. A run deferred by a busy VM or a held lock names its sha in `deferred-tip` and is tried again after 5 minutes. A run that did not reach the VM is retried too, with `unreachable` after the sha. Its wait starts at 5 minutes and doubles, up to one hour. One tip is retried at most 24 times. `deferred-retries` holds the count. At the cap the watcher logs one line and removes `deferred-tip`, and the 18:00 entry is the backstop. A new tip starts the count again. It polls only where the crontab holds `# test-promotion` and the side-services switch is on. A changed watcher needs `systemctl --user restart lupin-bounce-watcher`. Inside a run, `run` takes a lock, then asks `due`. A cron, hand or landing entry is always due. A boot entry runs only when no attempt follows the latest 18:00 slot. A boot that finds the slot served writes a skipped attempt, mode `caught-up`, to the job summary. It leaves `state.json` alone, so the silence rule sees the boot ran. `job_cron.cron_last` finds it in the zone `app_zone` reads from the `app timezone` key.
 - `pick_sha` takes the tip of the working branch. A stored `last_promoted_sha` equal to it ends the run with no VM call.
-- Otherwise `decide` starts the VM if it is not running and reads the sha it runs. That is the first field of the first output line that starts with a 40-digit sha. The wrapper's own `[lupin-vm] + ...` echo line is skipped. An equal sha ends the run. A busy or unknown test server defers it. The VM goes back to its earlier power state.
+- Otherwise `decide` starts the VM if it is not running and reads the sha it runs. That is the first field of the first output line that starts with a 40-digit sha. The wrapper's own `[lupin-vm] + ...` echo line is skipped. An equal sha ends the run. The command is `cat` of the stamp followed by `|| true`, so a non-zero exit means the VM was not reached. A VM that answers with no sha is `vm-no-stamp`: nothing is deployed, the run fails and is not retried. A busy or unknown test server defers it. The VM goes back to its earlier power state.
 
 ## Deploy and rollback
 - `promote` points one fixed ref, `refs/promote/test`, at the pick, runs `lupin-vm.sh deploy` on it, then smokes. `with_ref` leaves the ref there. It is outside `refs/heads`, so no branch is made and the branch guard has nothing to judge. On the VM the checkout is the branch `promote/test`. `deploy` hands `push-dist` the commit read from the code bundle. `push-dist` builds in a detached tree at it under `.claude/worktrees/`, stamps that commit and removes the tree, so a landing mid-run changes nothing. With no commit it ships this checkout's `static/dist`. A failed `npm run build` is tried once more, and both attempts reach the failure file. With no `npm` on `PATH`, as under cron, it uses the highest version under `~/.nvm`.
@@ -37,4 +37,4 @@ pins:
 
 ## Rows
 - `main` gets the failure-row owner from `registry_owner`, the registry's `test-promotion` owner as a store persona key, unless `--owner` is given. A registry with no such entry raises `ValueError`. A `--check` run files no row and needs no owner.
-- `conclude` writes the job summary and the state, and files at most one row through `row_payload`, at priority P5. The store lets a worker file only at P5, and a manager raises it. The key names the kind and the sha, so a repeat is one row. Kinds are failed, rollback-failed, vm-unreachable and stale. `behind_state` and `stale_due` file stale once per stretch, after 3 days behind, counting deferrals. The result line, the summary evidence and a newly filed row name the failure files. A repeat of a fault files no second row, so only the summary and printed line name its new files.
+- `conclude` writes the job summary and the state, and files at most one row through `row_payload`, at priority P5. The store lets a worker file only at P5, and a manager raises it. The key names the kind and the sha, so a repeat is one row. Kinds are failed, rollback-failed, vm-unreachable, vm-no-stamp and stale. A vm-no-stamp key names the day the VM fell behind, not the sha, so later tips in that stretch add no row. `behind_state` and `stale_due` file stale once per stretch, after 3 days behind, counting deferrals. The result line, the summary evidence and a newly filed row name the failure files. A repeat of a fault files no second row, so only the summary and printed line name its new files.

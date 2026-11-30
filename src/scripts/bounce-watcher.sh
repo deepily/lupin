@@ -28,11 +28,12 @@
 #   working branch's tip is. A tip it has not started a run for starts `cron-job.sh test-promotion landing`. It asks
 #   the branch rather than a git hook, so a merge, a fast forward and a cherry-pick are all seen. While a run holds
 #   the job's lock it starts nothing, and the next poll takes whatever the tip is then. So runs never overlap and
-#   landings made during one collapse into one run. A run that fails or rolls back is not retried until the tip
-#   moves again, so a broken commit does not reach the VM over and over; the 18:00 cron entry is the backstop. A
-#   deferred run is retried: the job names its sha in deferred-tip (the VM test server was busy or unknown, or
+#   landings made during one collapse into one run. A run that fails or rolls back on the VM is not retried until
+#   the tip moves again, so a broken commit does not reach the VM over and over; the 18:00 cron entry is the
+#   backstop. A VM that answers with no sha stamp is not retried either. Two kinds of run are retried. A
+#   deferred run is one: the job names its sha in deferred-tip (the VM test server was busy or unknown, or
 #   another run held the lock), and the same tip is started again PROMOTE_RETRY_SECS after that. A run that did not
-#   reach the VM is retried too (row f8f602cb): deferred-tip then holds "<sha> unreachable", and the wait doubles
+#   reach the VM is the other (row f8f602cb): deferred-tip then holds "<sha> unreachable", and the wait doubles
 #   with each retry already made for that tip, up to PROMOTE_BACKOFF_MAX_SECS. One tip is
 #   retried at most PROMOTE_RETRY_MAX times; deferred-retries holds the number of retries started for the sha in watched-tip. At the cap the
 #   watcher logs one line and removes deferred-tip, and the 18:00 cron entry is the backstop. A new tip starts at 0.
