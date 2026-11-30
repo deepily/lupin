@@ -353,14 +353,20 @@ class TestInsertSttIoRow( unittest.TestCase ):
     def test_builds_the_table_with_the_flags_and_inserts_one_row_unchanged( self ):
         with patch( f"{P}.InputAndOutputTable" ) as Iot:
             speech.insert_stt_io_row( input_type="stt_wav_ask", input="in", output_raw="raw", output_final="final",
-                                      debug=True, verbose=False )
+                                      user={ "uid": "u-1" }, debug=True, verbose=False )
         Iot.assert_called_once_with( debug=True, verbose=False )
         Iot.return_value.insert_io_row.assert_called_once_with(
-            input_type="stt_wav_ask", input="in", output_raw="raw", output_final="final" )
+            input_type="stt_wav_ask", input="in", output_raw="raw", output_final="final",
+            user_id="u-1" )
+
+    def test_a_row_without_a_signed_in_user_names_nobody( self ):
+        with patch( f"{P}.InputAndOutputTable" ) as Iot:
+            speech.insert_stt_io_row( "stt_wav", "a", "b", "c", None )
+        self.assertEqual( Iot.return_value.insert_io_row.call_args.kwargs[ "user_id" ], None )
 
     def test_flags_default_to_quiet( self ):
         with patch( f"{P}.InputAndOutputTable" ) as Iot:
-            speech.insert_stt_io_row( "stt_wav", "a", "b", "c" )
+            speech.insert_stt_io_row( "stt_wav", "a", "b", "c", None )
         Iot.assert_called_once_with( debug=False, verbose=False )
 
     def test_an_insert_failure_is_raised_to_the_caller_unchanged( self ):
@@ -370,7 +376,7 @@ class TestInsertSttIoRow( unittest.TestCase ):
         with patch( f"{P}.InputAndOutputTable" ) as Iot:
             Iot.return_value.insert_io_row.side_effect = boom
             with self.assertRaises( RuntimeError ) as c:
-                speech.insert_stt_io_row( "stt_wav", "a", "b", "c" )
+                speech.insert_stt_io_row( "stt_wav", "a", "b", "c", None )
         self.assertIs( c.exception, boom )
 
 
@@ -579,7 +585,8 @@ class TestUploadAndTranscribeMp3( unittest.IsolatedAsyncioTestCase ):
         # I/O table insert fired for non-agent request — through the shared helper (F5),
         # with the MP3 door's own type and the munger's special result as the final output.
         self._iot.return_value.insert_io_row.assert_called_once_with(
-            input_type="stt_mp3", input="transcribed", output_raw="transcribed", output_final="special-result" )
+            input_type="stt_mp3", input="transcribed", output_raw="transcribed", output_final="special-result",
+            user_id=self._USER[ "uid" ] )
 
     async def test_non_agent_without_results( self ):
         munger = MagicMock()
@@ -899,6 +906,7 @@ class TestUploadAndTranscribeWav( unittest.IsolatedAsyncioTestCase ):
         row = self._iot.return_value.insert_io_row.call_args.kwargs
         self.assertEqual( ( row[ "input_type" ], row[ "output_raw" ], row[ "output_final" ] ), ( "stt_wav", "hello wav", "hello wav" ) )
         self.assertTrue( row[ "input" ].startswith( "WAV file: " ) )
+        self.assertEqual( row[ "user_id" ], self._USER[ "uid" ] )
 
     async def test_success_debug_off( self ):
         # app_debug False → covers the False arcs of the two `if app_debug:` prints.

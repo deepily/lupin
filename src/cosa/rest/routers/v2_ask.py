@@ -693,7 +693,7 @@ async def ask_audio(
         # Inside the try too, as both existing doors keep their io-row insert (J-A2): a database
         # failure here is the shaped 500, never a bare one.
         await run_in_threadpool( lambda: speech.insert_stt_io_row(
-            input_type="stt_wav_ask", input=text, output_raw=text, output_final=text ) )
+            input_type="stt_wav_ask", input=text, output_raw=text, output_final=text, user=current_user ) )
     except torch.cuda.OutOfMemoryError:
         # The same status, message and header both existing audio doors send.
         print( "[ERROR] ask-audio transcription failed: CUDA out of memory (after retry)" )
@@ -802,7 +802,7 @@ async def transcribe(
         stt_ms    = round( ( time.perf_counter() - started ) * 1000, 1 )
         if not text: raise HTTPException( status_code=422, detail="No speech was recognised." )
         await run_in_threadpool( lambda: speech.insert_stt_io_row(
-            input_type="stt_transcribe", input=text, output_raw=text, output_final=text ) )
+            input_type="stt_transcribe", input=text, output_raw=text, output_final=text, user=current_user ) )
     except torch.cuda.OutOfMemoryError:
         print( "[ERROR] transcribe failed: CUDA out of memory (after retry)" )
         raise HTTPException( status_code=503, detail="Server GPU memory temporarily unavailable. Please retry in a few seconds.", headers={ "Retry-After": "5" } )

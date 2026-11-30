@@ -107,7 +107,7 @@ def test_no_ask_flow_is_needed_so_a_disabled_v2_flow_does_not_block_it( tmp_path
 
 def test_io_row_names_this_door( tmp_path, io_rows ):
     _post( TestClient( _app( FakeProvider(), str( tmp_path ) ) ) )
-    assert io_rows == [ { "input_type": "stt_transcribe", "input": TRANSCRIPT, "output_raw": TRANSCRIPT, "output_final": TRANSCRIPT } ]
+    assert io_rows == [ { "input_type": "stt_transcribe", "input": TRANSCRIPT, "output_raw": TRANSCRIPT, "output_final": TRANSCRIPT, "user": USER } ]
 
 
 # ────────────────────────────────────────────────────────────── the file

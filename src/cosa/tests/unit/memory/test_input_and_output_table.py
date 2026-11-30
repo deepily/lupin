@@ -242,6 +242,30 @@ class TestInsertIoRow( unittest.TestCase ):
         self.assertEqual( table.async_failure_count, 1 )
 
 
+class TestRowWriter( unittest.TestCase ):
+    """insert_io_row() carries the row's account down every storage branch."""
+
+    def _stored( self, capture, async_embedding ):
+        table, _, _ = _make( capture=capture )
+        repo, ctx, repo_ctx = _patch_repo()
+        with ctx, repo_ctx, patch( "cosa.memory.input_and_output_table.Stopwatch" ), \
+             _capture_pool_submit() as submitted, patch( "builtins.print" ):
+            table.insert_io_row( input_type="t", input="q", output_raw="r", output_final="o",
+                                 async_embedding=async_embedding, user_id="u-1" )
+            for fn in submitted: fn()
+        kw = repo.insert_io_row.call_args.kwargs
+        return kw[ "user_id" ]
+
+    def test_capture_off( self ):
+        self.assertEqual( self._stored( False, None ), "u-1" )
+
+    def test_capture_on_synchronous( self ):
+        self.assertEqual( self._stored( True, False ), "u-1" )
+
+    def test_capture_on_through_the_pool( self ):
+        self.assertEqual( self._stored( True, True ), "u-1" )
+
+
 class TestCaptureEmbeddingsSwitch( unittest.TestCase ):
     """insert_io_row() under the INI key `io table capture embeddings`."""
 
@@ -262,7 +286,7 @@ class TestCaptureEmbeddingsSwitch( unittest.TestCase ):
         repo.insert_io_row.assert_called_once_with(
             date="2026-11-06", time="11:00:00", input_type="notification", input="NOTIFICATION: task/high",
             input_embedding=None, output_raw="r", output_final="[src] r", output_final_embedding=None,
-            solution_path_wo_root="p",
+            solution_path_wo_root="p", user_id=None,
         )
 
     def test_off_keeps_embeddings_the_caller_supplied( self ):

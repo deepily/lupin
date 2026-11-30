@@ -655,6 +655,7 @@ class RunningFifoQueue( FifoQueue ):
                 input        = job.last_question_asked,
                 output_raw   = str( artifacts ) if artifacts else str( formatted_output ),
                 output_final = job.answer_conversational,
+                user_id      = job.user_id
             )
         except Exception as io_e:
             if self.debug: print( f"[AGENTIC-POOL] I/O table write skipped: {io_e}" )
@@ -745,6 +746,7 @@ class RunningFifoQueue( FifoQueue ):
                 input        = job.last_question_asked,
                 output_raw   = str( artifacts ) if artifacts else str( formatted_output ),
                 output_final = job.answer_conversational,
+                user_id      = job.user_id
             )
         except Exception as io_e:
             if self.debug: print( f"[AGENTIC-POOL] I/O table write skipped (stalled): {io_e}" )
@@ -1338,7 +1340,8 @@ class RunningFifoQueue( FifoQueue ):
                         input_type   = running_job.routing_command,
                         input        = running_job.last_question_asked,
                         output_raw   = str( running_job.artifacts ),
-                        output_final = running_job.answer_conversational
+                        output_final = running_job.answer_conversational,
+                        user_id      = running_job.user_id
                     )
                 except Exception as io_e:
                     if self.debug: print( f"[AGENTIC] I/O table write skipped (stalled): {io_e}" )
@@ -1418,7 +1421,8 @@ class RunningFifoQueue( FifoQueue ):
                         input_type   = running_job.routing_command,
                         input        = running_job.last_question_asked,
                         output_raw   = str( running_job.artifacts ),
-                        output_final = running_job.answer_conversational
+                        output_final = running_job.answer_conversational,
+                        user_id      = running_job.user_id
                     )
                 except Exception as io_e:
                     if self.debug: print( f"[AGENTIC] I/O table write skipped: {io_e}" )
@@ -1623,7 +1627,7 @@ class RunningFifoQueue( FifoQueue ):
             self.jobs_done_queue.push( running_job )  # Auto-emits 'done_update'
 
             # Write the job to the database for posterity's sake
-            self.io_tbl.insert_io_row( input_type=running_job.routing_command, input=running_job.last_question_asked, output_raw=running_job.answer, output_final=running_job.answer_conversational )
+            self.io_tbl.insert_io_row( input_type=running_job.routing_command, input=running_job.last_question_asked, output_raw=running_job.answer, output_final=running_job.answer_conversational, user_id=running_job.user_id )
 
         else:
 
@@ -1737,7 +1741,7 @@ class RunningFifoQueue( FifoQueue ):
         pprint.pprint( running_job.runtime_stats )
         
         # Write the job to the database for posterity's sake
-        self.io_tbl.insert_io_row( input_type=running_job.routing_command, input=running_job.last_question_asked, output_raw=running_job.answer, output_final=running_job.answer_conversational )
+        self.io_tbl.insert_io_row( input_type=running_job.routing_command, input=running_job.last_question_asked, output_raw=running_job.answer, output_final=running_job.answer_conversational, user_id=running_job.user_id )
         
         return running_job
 
@@ -2087,7 +2091,8 @@ class RunningFifoQueue( FifoQueue ):
             input_type=cached_snapshot.routing_command,
             input=cached_snapshot.last_question_asked,
             output_raw=cached_snapshot.answer,
-            output_final=cached_snapshot.answer_conversational
+            output_final=cached_snapshot.answer_conversational,
+            user_id=current_user_id  # who asked this time, not who first created the snapshot
         )
 
         return done_queue_entry

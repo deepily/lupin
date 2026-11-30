@@ -34,12 +34,14 @@ class InputAndOutputRepository( BaseRepository[InputAndOutput] ):
                        input_embedding: Optional[List[float]] = None,
                        output_raw: str = "", output_final: str = "",
                        output_final_embedding: Optional[List[float]] = None,
-                       solution_path_wo_root: Optional[str] = None ) -> InputAndOutput:
+                       solution_path_wo_root: Optional[str] = None,
+                       user_id: Optional[str] = None ) -> InputAndOutput:
         """
         Insert one input/output row.
 
         Requires:
             - input_embedding / output_final_embedding are dim-768 lists or None
+            - user_id is the account the row is written for, or None when the caller has none
 
         Ensures:
             - creates and flushes a row (caller commits); returns the entity
@@ -55,6 +57,7 @@ class InputAndOutputRepository( BaseRepository[InputAndOutput] ):
             output_final           = output_final,
             output_final_embedding = output_final_embedding,
             solution_path_wo_root  = solution_path_wo_root,
+            user_id                = user_id,
         )
 
     def get_knn_by_input( self, query_embedding: List[float], k: int = 10 ) -> List[Tuple[float, InputAndOutput]]:

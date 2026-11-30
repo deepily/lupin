@@ -106,6 +106,8 @@ class InputAndOutput( Base ):
     output_final:           Mapped[Optional[str]]  = mapped_column( Text )
     output_final_embedding: Mapped[Optional[list]] = mapped_column( Vector( EMBEDDING_DIM ) )
     solution_path_wo_root:  Mapped[Optional[str]]  = mapped_column( Text )
+    # The account the row was written for; NULL when the caller has no signed-in user, and on rows older than the column.
+    user_id:                Mapped[Optional[str]]  = mapped_column( Text )
 
     # NO vector index — EXACT-scan ruling (Rick, 2026-07-07 cutover; migration
     # e1f2a3b4c5d6): the live table is 97.2% duplicate vectors, which traps HNSW

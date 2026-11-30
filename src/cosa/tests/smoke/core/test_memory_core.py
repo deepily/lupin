@@ -66,6 +66,9 @@ def database( monkeypatch ):
         - a search finds nothing
     """
     rows = []
+    # the table's smoke test looks up the account its rows belong to
+    monkeypatch.setenv( "LUPIN_TEST_INTERACTIVE_MOCK_JOBS_EMAIL", "smoke@test.com" )
+    monkeypatch.setattr( "cosa.rest.user_service.get_user_by_email", lambda email: { "id": "smoke-account-id" } )
     for store in fake_database( monkeypatch ):
         gists      = "cosa.memory.gist_cache_table.GistCacheTable"
         embeddings = "cosa.memory.embedding_cache_table.EmbeddingCacheTable"

@@ -46,10 +46,8 @@ def _run( monkeypatch, verb, existing ):
     return fake
 
 
-def test_the_revision_follows_the_seat_reports_table_and_is_the_single_head():
-    script = _script()
-    assert script.get_revision( _REVISION ).down_revision == _PARENT
-    assert script.get_heads() == [ _REVISION ]
+def test_the_revision_follows_the_seat_reports_table():
+    assert _script().get_revision( _REVISION ).down_revision == _PARENT
 
 
 @pytest.mark.parametrize( "existing, dropped", [

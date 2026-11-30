@@ -156,7 +156,7 @@ def remove_audio_upload( path ) -> None:
         print( f"[WARN] could not remove audio upload [{path}]: {e}" )
 
 
-def insert_stt_io_row( input_type: str, input: str, output_raw: str, output_final: str, debug=False, verbose=False ) -> None:
+def insert_stt_io_row( input_type: str, input: str, output_raw: str, output_final: str, user: Optional[dict], debug=False, verbose=False ) -> None:
     """
     Record one speech-to-text request in the input/output table.
 
@@ -166,10 +166,12 @@ def insert_stt_io_row( input_type: str, input: str, output_raw: str, output_fina
 
     Requires:
         - input_type names the door, e.g. "stt_mp3", "stt_wav", "stt_wav_ask"
+        - user is the signed-in user's dict with "uid", or None on a door that needs no token
 
     Ensures:
         - builds an InputAndOutputTable with the given debug/verbose flags and inserts
           exactly one row carrying the four values unchanged
+        - the row's user_id is the user's uid, or None without a user
 
     Raises:
         - whatever InputAndOutputTable or insert_io_row raises; the caller decides
@@ -179,7 +181,8 @@ def insert_stt_io_row( input_type: str, input: str, output_raw: str, output_fina
         input_type   = input_type,
         input        = input,
         output_raw   = output_raw,
-        output_final = output_final
+        output_final = output_final,
+        user_id      = user.get( "uid" ) if user is not None else None
     )
 
 
@@ -557,6 +560,7 @@ async def upload_and_transcribe_mp3_file(
                 input        = processed_text,
                 output_raw   = processed_text,
                 output_final = str( processed_transcription ) if processed_transcription else "",
+                user         = current_user,
                 debug        = app_debug,
                 verbose      = app_verbose
             )
@@ -964,6 +968,7 @@ async def upload_and_transcribe_wav_file(
             input        = f"WAV file: {file.filename}",
             output_raw   = processed_text,
             output_final = processed_text,
+            user         = current_user,
             debug        = app_debug,
             verbose      = app_verbose
         )

@@ -765,7 +765,8 @@ class NotificationFifoQueue( FifoQueue ):
                 input=input_data,
                 output_raw=output_data,
                 output_final=f"[{notification.source}] {output_data}",
-                async_embedding=True  # Generate embeddings async for performance
+                async_embedding=True,  # Generate embeddings async for performance
+                user_id=notification.user_id  # a notification's row belongs to its recipient
             )
             
             if self.verbose:
@@ -802,7 +803,8 @@ class NotificationFifoQueue( FifoQueue ):
                 input=input_data,
                 output_raw=output_data,
                 output_final=f"User played: {notification.message[:100]}...",
-                async_embedding=False  # Playback events don't need embeddings
+                async_embedding=False,  # Playback events don't need embeddings
+                user_id=notification.user_id
             )
             
             if self.verbose:
@@ -819,11 +821,16 @@ def quick_smoke_test():
 
     Tests the complete workflow with priority handling and io_tbl logging.
     """
+    import os
     import cosa.utils.util as du
     
     du.print_banner( "NotificationFifoQueue Smoke Test" )
     
     try:
+        # This test writes to the configured database, so its rows carry the test account's id
+        from cosa.rest.user_service import get_user_by_email
+        test_user_id = get_user_by_email( os.environ[ "LUPIN_TEST_INTERACTIVE_MOCK_JOBS_EMAIL" ] )[ "id" ]
+
         # Test queue initialization
         print( "✓ Testing queue initialization..." )
         queue = NotificationFifoQueue( debug=True, verbose=True )
@@ -836,7 +843,7 @@ def quick_smoke_test():
             message="[LUPIN] Normal priority test message",
             type="task",
             priority="medium",
-            user_id="test_user",
+            user_id=test_user_id,
             sender_id="claude.code@lupin.deepily.ai"
         )
 
@@ -845,7 +852,7 @@ def quick_smoke_test():
             message="High priority urgent message",
             type="alert",
             priority="high",
-            user_id="test_user"
+            user_id=test_user_id
         )
 
         # Add another normal priority with different sender
@@ -853,7 +860,7 @@ def quick_smoke_test():
             message="[COSA] Another normal message",
             type="progress",
             priority="medium",
-            user_id="test_user",
+            user_id=test_user_id,
             sender_id="claude.code@cosa.deepily.ai"
         )
         
@@ -887,16 +894,16 @@ def quick_smoke_test():
         
         # Test getting unplayed notifications
         print( "✓ Testing unplayed notification retrieval..." )
-        unplayed = queue.get_next_unplayed( "test_user" )
+        unplayed = queue.get_next_unplayed( test_user_id )
         assert unplayed is not None, "Should have unplayed notifications"
         assert unplayed.played == False, "Retrieved notification should be unplayed"
         
         # Test user filtering
         print( "✓ Testing user notification filtering..." )
-        user_notifs = queue.get_user_notifications( "test_user", include_played=True )
+        user_notifs = queue.get_user_notifications( test_user_id, include_played=True )
         assert len( user_notifs ) == 3, f"Expected 3 user notifications, got {len(user_notifs)}"
         
-        user_unplayed = queue.get_user_notifications( "test_user", include_played=False )
+        user_unplayed = queue.get_user_notifications( test_user_id, include_played=False )
         assert len( user_unplayed ) == 2, f"Expected 2 unplayed notifications, got {len(user_unplayed)}"
         
         print( "✓ All tests passed! NotificationFifoQueue working correctly." )

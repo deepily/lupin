@@ -202,7 +202,7 @@ def test_websocket_id_in_the_form_body_is_ignored( tmp_path, io_rows ):
 def test_io_row_is_written_through_the_shared_speech_helper( tmp_path, io_rows ):
     client = TestClient( _app( FakeFlow(), FakeProvider(), str( tmp_path ) ) )
     _post( client )
-    assert io_rows == [ { "input_type": "stt_wav_ask", "input": TRANSCRIPT, "output_raw": TRANSCRIPT, "output_final": TRANSCRIPT } ]
+    assert io_rows == [ { "input_type": "stt_wav_ask", "input": TRANSCRIPT, "output_raw": TRANSCRIPT, "output_final": TRANSCRIPT, "user": USER } ]
 
 
 # ────────────────────────────────────────────────────────────── statuses before the stream

@@ -40,6 +40,15 @@ def test_insert_and_get_by_id( db_session ):
     assert repo.exists( row.id ) is True
 
 
+def test_a_row_keeps_who_it_was_written_for( db_session ):
+    repo = InputAndOutputRepository( db_session )
+    made = repo.insert_io_row( input="q", user_id="u-1" )
+    nobody = repo.insert_io_row( input="r" )
+    db_session.flush()
+    db_session.expire_all()
+    assert ( repo.get_by_id( made.id ).user_id, repo.get_by_id( nobody.id ).user_id ) == ( "u-1", None )
+
+
 def test_get_knn_by_input_orders_by_dot( db_session ):
     repo = InputAndOutputRepository( db_session )
     repo.insert_io_row( input="a", input_embedding=_vec( 1.0, 0.0 ), output_final="A" )
