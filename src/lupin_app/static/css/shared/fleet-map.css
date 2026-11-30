@@ -12,14 +12,15 @@
     font-size           : 1.1rem;
 }
 
-/* The focus bar carries `hidden` while it has no sender icons. The globe stays reachable: the bar
-   is still shown, with only the globe in it. */
-#cc-session-strip[hidden]:has(.fleet-map-globe) {
+/* The multiplexer hides its focus bar while there are no sender icons. The globe stays reachable: the
+   bar is still shown, with only the globe in it. The legacy bar is never hidden, empty or not, so
+   these rules name the multiplexer's bar only. */
+#cc-session-strip[data-testid="multiplexer-cc-session-strip"][hidden]:has(.fleet-map-globe) {
     display : flex;
 }
 
-#cc-session-strip[hidden] #cc-strip-icons,
-#cc-session-strip[hidden] #cc-strip-toggles > :not(.fleet-map-globe) {
+#cc-session-strip[data-testid="multiplexer-cc-session-strip"][hidden] #cc-strip-icons,
+#cc-session-strip[data-testid="multiplexer-cc-session-strip"][hidden] #cc-strip-toggles > :not(.fleet-map-globe) {
     display : none;
 }
 
