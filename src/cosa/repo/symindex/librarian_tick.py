@@ -685,19 +685,19 @@ def _live_librarian( environ, pending_path, log, context, row ):
 
 def _live_mobile_librarian( corpus, environ, pending_path, log ):
     """
-    Build the Librarian for the lupin-mobile corpus.
+    Build the Librarian for the lupin-mobile corpus, through _live_librarian.
 
     Requires:
         - corpus is the dict read_mobile_corpus returned
 
     Ensures:
-        - its rows carry project lupin-mobile, the owner and manager of the corpus, the mobile correlation key and the mobile title prefix
+        - its rows carry project lupin-mobile, the mobile correlation key and the mobile title prefix
+        - the owner and manager of the corpus are used as persona keys
         - its pending file is separate from lupin's, set by the caller
     """
-    manager = corpus[ "manager" ]
-    return Librarian( _live_store(), pending_path, log, notify=lambda text: notify_owner( manager, text, environ, project=MOBILE_REPO_NAME ), owner=corpus[ "owner" ],
-                      project=MOBILE_REPO_NAME, manager=manager, max_creates=read_create_cap( environ ), correlation_key=MOBILE_CORRELATION_KEY,
-                      rollup_prefix=MOBILE_ROLLUP_PREFIX )
+    context = { "name": MOBILE_REPO_NAME, "task_project": MOBILE_REPO_NAME, "triage_owner": corpus[ "owner" ], "accountable_manager": corpus[ "manager" ] }
+    row     = { "job": MOBILE_JOB_NAME, "correlation_key": MOBILE_CORRELATION_KEY, "rollup_prefix": MOBILE_ROLLUP_PREFIX }
+    return _live_librarian( environ, pending_path, log, context, row )
 
 
 def _live_export():

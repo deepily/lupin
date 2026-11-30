@@ -792,6 +792,15 @@ def test_live_mobile_librarian_routes_rows_to_the_mobile_owner_key_and_title_pre
     assert lupin.owner == "cheech" and lupin.correlation_key == lq.CORRELATION_KEY and lupin.rollup_prefix == lq.ROLLUP_PREFIX
 
 
+def test_live_mobile_librarian_turns_configured_display_names_into_persona_keys( monkeypatch, tmp_path ):
+    monkeypatch.setattr( lt, "_live_store", lambda: "store" )
+    sent = []
+    monkeypatch.setattr( lt, "notify_owner", lambda persona, text, environ, project: sent.append( persona ) or True )
+    lib = lt._live_mobile_librarian( mobile_corpus( owner="María", manager="Mr. Radio" ), {}, str( tmp_path / "p.jsonl" ), lambda line: None )
+    lib.notify( "held" )
+    assert ( lib.owner, lib.manager, sent ) == ( "maria", "mr radio", [ "mr radio" ] )
+
+
 def test_main_runs_the_mobile_corpus_with_its_own_pending_file_and_reports_it( cron, tmp_path, monkeypatch, pipeline ):
     ( tmp_path / "mobile-wiki" / "capabilities" ).mkdir( parents=True )
     ( tmp_path / "mobile-wiki" / "capabilities" / "m.md" ).write_text( "# m\n" )
