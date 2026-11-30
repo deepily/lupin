@@ -77,6 +77,7 @@ JEV_PAYMENT_REQUIRED       = "JEV_PAYMENT_REQUIRED"         # note: Jev answered
 PAYMENT_NOTE               = { "note": JEV_PAYMENT_REQUIRED, "detail": "Jev answered 402 Payment Required during this call: the TypeSafe account needs paying, and every lookup fails until it is" }
 PURPOSE_LINE_TORN          = "PURPOSE_LINE_TORN"         # note: the purpose file ends in a line that is still being written, so it was skipped
 DROPPED_IDS_SHOWN          = 10                             # ids of each dropped reason a result and a receipt name
+MISSING_IDS_SHOWN          = 10                             # unchecked ids a result names; the receipt keeps them all, and replay reads them
 SYMBOL_FIELDS = ( "id", "sig", "doc", "file", "lang" )
 
 PROMPT_TEMPLATE = {
@@ -1686,10 +1687,13 @@ def _public( receipt, extra=None ):
         - entries_total, entries_asked and entries_not_asked are the candidate stage's counts
         - a verdict of no match therefore says how many entries were not asked
         - all three counts are None when no candidate stage ran
+        - missing is at most MISSING_IDS_SHOWN of the unchecked ids and missing_total counts them all
+        - the receipt passed in keeps its whole list
     """
     keep = ( "verdict", "cause", "causes", "shortlist", "shortlist_total", "nearest", "doubtful", "malformed", "missing", "index_sha", "stats" )
     out  = { "status": "ok", "tool": receipt[ "tool" ], "receipt_id": receipt[ "id" ] }
     out.update( { k: receipt[ k ] for k in keep } )
+    out[ "missing" ], out[ "missing_total" ] = receipt[ "missing" ][ :MISSING_IDS_SHOWN ], len( receipt[ "missing" ] )
     out[ "need_redactions" ] = receipt[ "need_redactions" ] if "need_redactions" in receipt else []
     out[ "unscreened_entry_paths" ] = receipt[ "unscreened_entry_paths" ] if "unscreened_entry_paths" in receipt else 0
     out[ "dropped" ] = receipt[ "dropped" ] if "dropped" in receipt else {}

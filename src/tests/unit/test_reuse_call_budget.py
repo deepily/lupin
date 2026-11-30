@@ -272,3 +272,25 @@ def test_a_sweep_that_never_ran_reports_every_entry_as_not_checked( env, monkeyp
     s = rt.check_exists_impl( NEED, make_ctx( env ), language="all" )[ "stats" ]                                    # no key transport: KEY_UNREADABLE
     reconciled( s )
     assert ( s[ "answered" ], s[ "failed" ], s[ "not_checked" ], s[ "attempts" ] ) == ( 0, 0, s[ "entries" ], 0 ) and s[ "entries" ] > 0
+
+
+def test_the_result_counts_the_unchecked_entries_and_names_only_a_sample( env, monkeypatch ):
+    # Three entries and a budget of one call leave two unchecked; the stored receipt keeps both, for replay.
+    counting_door( monkeypatch )
+    monkeypatch.setattr( rt, "MISSING_IDS_SHOWN", 1 )
+    ctx = make_ctx( env, call_budget=1 )
+    r   = rt.check_exists_impl( NEED, ctx, language="all" )
+    kept = json.loads( ( ctx.data / "receipts" / f"{r[ 'receipt_id' ]}.json" ).read_text() )[ "missing" ]
+    assert r[ "missing_total" ] == 2 and len( kept ) == 2
+    assert r[ "missing" ] == kept[ :1 ]
+
+
+def test_a_result_with_every_test_entry_unchecked_stays_under_64_kib():
+    # 86,189 is the count the bug was measured with; the full list made the result 7.7 MB.
+    ids     = [ f"tests.unit.test_some_rather_long_module_name.test_a_rather_long_test_function_name_{i}" for i in range( 86_189 ) ]
+    receipt = { k: [] for k in ( "verdict", "cause", "causes", "shortlist", "shortlist_total", "nearest", "doubtful", "malformed", "index_sha", "stats" ) }
+    receipt.update( { "id": "r", "tool": "check_exists", "missing": ids } )
+    out = rt._public( receipt )
+    assert out[ "missing_total" ] == 86_189 and out[ "missing" ] == ids[ :10 ]
+    assert len( json.dumps( out ) ) < 64 * 1024
+    assert len( receipt[ "missing" ] ) == 86_189
