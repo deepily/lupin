@@ -7,7 +7,8 @@ A task-store write leaves a marker file. A publish whose result is a stored reco
 The next other tool call that finds the marker removes it and returns the reminder, once.
 
 A seat is reminded only when its session bridge carries `fleet_report_tool: true`, which the
-cosa-voice MCP server writes when it has the publish tool. No network call is made.
+cosa-voice MCP server writes when it has the publish tool. The bridge must also name a voice
+persona, because the publish tool refuses a seat without one. No network call is made.
 
 Workflow: planning-is-prompting workflow/seat-self-report.md
 """
@@ -65,7 +66,7 @@ def reminder_for( payload, session_id ):
         - session_id is the stable session id, so the marker survives a /clear
 
     Ensures:
-        - a task-store write by a seat with the tool leaves a marker, unless the store refused it
+        - a task-store write by a seat with the tool and a persona name leaves a marker, unless the store refused it
         - a publish removes the marker only when its result carries `as_of` and no error status
         - any other call on the main thread removes a present marker and returns the reminder text
         - returns "" in every other case, including a subagent's call and a marker that cannot be written
@@ -80,7 +81,9 @@ def reminder_for( payload, session_id ):
         if tool in TASK_WRITE_TOOLS:
             result  = _result_object( payload.get( "tool_response" ) )
             refused = result is not None and result.get( "status" ) == "error"
-            if not refused and ( find_session_by_id( session_id ) or {} ).get( "fleet_report_tool" ) is True:
+            bridge  = find_session_by_id( session_id ) or {}
+            named   = bool( ( bridge.get( "voice_persona" ) or {} ).get( "name" ) )
+            if not refused and named and bridge.get( "fleet_report_tool" ) is True:
                 marker.touch()
             return ""
 
