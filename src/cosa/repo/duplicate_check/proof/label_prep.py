@@ -520,6 +520,27 @@ def _git( root, *args ):
     return done.stdout.strip() if done.returncode == 0 else None
 
 
+def _dart_figures( wiring, doc, min_nodes ):
+    """
+    Break a run's Dart pool and planting results down by judged kind.
+
+    Requires:
+        - wiring holds server_defs and client_defs; doc is the planted document { planted, failed }
+
+    Ensures:
+        - returns { dart_kinds, dart_kinds_without_a_plant }
+        - dart_kinds gives per kind: definitions in the pool, under_min_nodes, planted pairs and failed_tries
+        - share_under_min_nodes is under_min_nodes over definitions, or None for a kind the pool does not hold
+        - dart_kinds_without_a_plant names every kind with no planted pair, in DART_KINDS order
+    """
+    pool  = [ *wiring[ "server_defs" ], *wiring[ "client_defs" ] ]
+    by_id = { d[ "id" ]: d for d in pool }
+    table = plant.dart_kind_report( { "definitions": pool, "under_min_nodes": [ d for d in pool if d[ "nodes" ] < min_nodes ],
+                                      "planted": [ p[ "original" ] for p in doc[ "planted" ] ], "failed_tries": [ by_id[ f[ "original" ] ] for f in doc[ "failed" ] ] } )
+    for row in table.values(): row[ "share_under_min_nodes" ] = row[ "under_min_nodes" ] / row[ "definitions" ] if row[ "definitions" ] else None
+    return { "dart_kinds": table, "dart_kinds_without_a_plant": [ kind for kind, row in table.items() if not row[ "planted" ] ] }
+
+
 def run( root, out_dir, cfg, wiring, seed=SEED, count=PLANTED_COUNT, reviewers=REVIEWERS, provenance=None ):
     """
     Plant the pairs, collect Lupin's monolith pairs and write the packets and key.
@@ -535,6 +556,7 @@ def run( root, out_dir, cfg, wiring, seed=SEED, count=PLANTED_COUNT, reviewers=R
         - the file also records the seed, count and config_sha it was made for; a run that finds a file made for other values, or for none, raises before any model call
         - the packets and key record the provenance given, or source_provenance( root ) when none is given; a tree that cannot name its commit and index generation is refused before any model call
         - returns prepare's result plus planted and failed counts by stratum, so a short count is visible
+        - a pool that holds Dart also returns _dart_figures: the counts by judged kind and the kinds with no planted pair
         - only a Lupin checkout has monolith pairs; any other repo's samples all come from its own pool, and its key records no monolith blob
 
     Raises:
@@ -563,7 +585,8 @@ def run( root, out_dir, cfg, wiring, seed=SEED, count=PLANTED_COUNT, reviewers=R
     mono    = monolith_candidates( root, cfg, wiring[ "client" ], wiring[ "cache_dir" ] ) if sp.is_lupin_tree( root ) else { "defs": [], "pairs": [], "blob": None }
     out     = prepare( doc[ "planted" ], mono, reviewers, seed, out_dir, cfg[ "config_sha" ], provenance )
     return { **out, "planted": { s: sum( 1 for p in doc[ "planted" ] if p[ "stratum" ] == s ) for s in STRATA }, "failed": len( doc[ "failed" ] ),
-             "monolith": { src: sum( 1 for p in mono[ "pairs" ] if p[ "source" ] == src ) for src in monolith_pairs.SOURCES } }
+             "monolith": { src: sum( 1 for p in mono[ "pairs" ] if p[ "source" ] == src ) for src in monolith_pairs.SOURCES },
+             **( _dart_figures( wiring, doc, cfg[ "min_nodes" ] ) if "dart" in pools else {} ) }
 
 
 def tree_definitions( root, config=None ):

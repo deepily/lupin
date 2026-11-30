@@ -6,7 +6,7 @@ import random
 
 from cosa.repo.duplicate_check import cluster, errors as err, extract, pipeline
 from cosa.repo.duplicate_check import config as cfg_mod
-from cosa.repo.duplicate_check.proof import proof_bar
+from cosa.repo.duplicate_check.proof import plant, proof_bar
 
 # The passing record 2.json lives under the old names: io/semdup/proof-official-2026.10.31/.
 # New runs use io/duplicate-check/.
@@ -146,6 +146,7 @@ def proof_run( spec, wiring, trial=False ):
         - status is "complete" with the bar figures, "incomplete" when a definition is unjudged, "labels_pending" with the pairs the reviewers still owe,
           "no_true_pairs" when no pair is labelled true, "no_common_pairs" when no pair is judged in both passes, or "no_flags" when the checker raised none
         - found, correct and the strata come from slot 0; agreement compares the two slots; slot 1's found count is reported beside slot 0's
+        - with Dart originals the record also holds dart_kinds ( planted, plant_failures, surviving per judged kind ) and the kinds with no surviving plant
         - a planted pair in plant_failures is left out of every denominator and counted, with its rate
         - the record carries the pool sizes as built, before any drop, and the count and ids of the server definitions left out of the candidate pool
           for carrying a scrub token
@@ -178,6 +179,11 @@ def proof_run( spec, wiring, trial=False ):
     record   = { "config_sha": cfg[ "config_sha" ], "provenance": spec[ "provenance" ], "pool": pool[ "sizes" ], "plant_failures": { "count": len( failures ), "of": len( spec[ "planted" ] ),
                  "rate": len( failures ) / len( spec[ "planted" ] ) if spec[ "planted" ] else None, "pairs": sorted( failures ) },
                  "unjudged": [ outcome[ "unjudged" ] for outcome in passes ], "dropped_from_pool": passes[ 0 ][ "dropped" ] }
+    originals = [ ( p[ "original" ], label_key( p[ "rewrite" ][ "id" ], p[ "original" ][ "id" ] ) in failures ) for p in spec[ "planted" ] ]
+    if any( o[ "lang" ] == "dart" for o, _ in originals ):
+        table = plant.dart_kind_report( { "planted": [ o for o, _ in originals ], "plant_failures": [ o for o, failed in originals if failed ],
+                                          "surviving": [ o for o, failed in originals if not failed ] } )
+        record.update( dart_kinds=table, dart_kinds_without_a_surviving_plant=[ kind for kind, row in table.items() if not row[ "surviving" ] ] )
     owed     = sorted( ( set( known ) | flags[ 0 ] ) - set( labels ) )
     scored   = flags[ 0 ] & set( labels )
     if trial: record.update( trial=True, owed=owed )

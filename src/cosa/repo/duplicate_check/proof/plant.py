@@ -1,5 +1,6 @@
 """Planted rewrites: pick originals, name the banned words and check a rewrite."""
 import ast
+import collections
 import pathlib
 import random
 import re
@@ -12,12 +13,49 @@ from cosa.repo.symindex.candidates.identifier_split import split_identifier
 from cosa.repo.symindex.need_writer import name_hits
 
 SCRIPT_SHARE    = 0.6
+DART_KINDS      = ( "function", "method", "generative constructor", "factory constructor", "getter", "setter", "operator" )
 MIN_NAME_LEN    = 3
 MIN_WORD_LEN    = 4
 SAME_SHAPE      = dups.DEFAULT_THRESH
 TRIES           = 3
 FAILURE_KINDS   = ( "banned_word", "unparsable", "same_shape" )
 SYSTEM_PROMPT   = "You rewrite one function so it does the same job in a different way. Reply with the rewritten function source only, in the language it was given in."
+
+
+def dart_kind( rec ):
+    """
+    Name which judged kind a Dart definition is.
+
+    Requires:
+        - rec is a definition record; a Dart one holds name, text and kind, as extraction makes it
+
+    Ensures:
+        - returns one of DART_KINDS, or None for a record that is not Dart
+        - a getter or setter is told by its name label, an operator by a member name that is not an identifier
+        - a constructor whose source starts with factory, const or not, is a factory constructor
+    """
+    if rec[ "lang" ] != "dart": return None
+    last = rec[ "name" ].split( "." )[ -1 ]
+    if last.startswith( "get " ): return "getter"
+    if last.startswith( "set " ): return "setter"
+    if rec[ "kind" ] == "constructor": return "factory constructor" if re.match( r"(const\s+)?factory\b", rec[ "text" ] ) else "generative constructor"
+    if rec[ "kind" ] == "method" and not re.match( r"[A-Za-z_$]", last ): return "operator"
+    return rec[ "kind" ]
+
+
+def dart_kind_report( columns ):
+    """
+    Count Dart definitions by judged kind in each of several lists.
+
+    Requires:
+        - columns is { column name: list of definition records }
+
+    Ensures:
+        - returns { kind: { column name: count } } with every kind of DART_KINDS and every column, zeros included
+        - records that are not Dart are not counted
+    """
+    counted = { name: collections.Counter( dart_kind( r ) for r in records ) for name, records in columns.items() }
+    return { kind: { name: count[ kind ] for name, count in counted.items() } for kind in DART_KINDS }
 
 
 def select_originals( pool, count, seed, min_nodes, script_share=SCRIPT_SHARE ):

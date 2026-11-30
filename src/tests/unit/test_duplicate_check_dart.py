@@ -339,7 +339,7 @@ def test_the_proof_stages_a_pool_without_dart_with_no_data_folder_and_no_format_
 
 
 def _synthetic( lang, i ):
-    return { "id": f"{lang}-{i:03d}", "lang": lang, "nodes": 40, "name": f"n{i}", "file": f"f{i}.x", "declared": [], "text": "x", "sig": "" }
+    return { "id": f"{lang}-{i:03d}", "lang": lang, "nodes": 40, "name": f"n{i}", "file": f"f{i}.x", "declared": [], "text": "x", "sig": "", "kind": "function" }
 
 
 def test_a_pool_with_dart_is_drawn_by_its_own_language_shares_whatever_the_order():
@@ -428,7 +428,7 @@ def test_a_run_over_a_pool_with_dart_plants_each_group_by_its_share( tmp_path, m
     monkeypatch.setattr( lp, "monolith_candidates", lambda *a: pytest.fail( "only Lupin has a monolith" ) )
     monkeypatch.setattr( lp, "prepare", lambda *a: {} )
     wiring = { "server_defs": [], "client_defs": [], "asks": {}, "shape_of": { "py": "P", "ts": "T", "dart": "D" }, "client": None, "cache_dir": tmp_path }
-    lp.run( tmp_path, tmp_path / "out", { "config_sha": "c" }, wiring, count=6, provenance={} )
+    lp.run( tmp_path, tmp_path / "out", { "config_sha": "c", "min_nodes": 25 }, wiring, count=6, provenance={} )
     assert asked == [ ( "ts", "T", 1 ), ( "py", "P", 2 ), ( "dart", "D", 3 ) ]
     assert written == [ ( "ts", 0, tmp_path / "data" ), ( "py", 1, tmp_path / "data" ), ( "dart", 2, tmp_path / "data" ) ]
 

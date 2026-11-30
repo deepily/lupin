@@ -13,6 +13,7 @@ import sys
 
 import pytest
 
+import cosa.utils.util as cu
 from cosa.repo import code_health_settings as chs
 from cosa.repo.doc_lint import model_transport
 from cosa.repo.duplicate_check import config as cf
@@ -128,11 +129,11 @@ def test_the_labelling_command_runs_over_the_root_it_is_given( tmp_path, monkeyp
     monkeypatch.setattr( lp.model_transport, "configure", lambda path: None )
     monkeypatch.setattr( lp.cfg_mod, "verify_frozen", lambda *a: {} )
     monkeypatch.setattr( lp.frozen, "live_config", lambda: {} )
-    monkeypatch.setattr( lp.cu, "get_project_root", lambda: str( tmp_path / "tool" ) )
+    monkeypatch.setattr( lp.frozen, "frozen_path", lambda: "frozen.json" )
     monkeypatch.setattr( lp, "run", lambda root, out, cfg, wiring: seen.append( root ) or {} )
     argv = [ "--out", str( tmp_path / "o" ), *( [ "--root", str( tmp_path / "app" ) ] if given else [] ) ]
     lp.main( argv, make_wiring=lambda root, cache: seen.append( root ) )
-    assert seen == [ str( tmp_path / ( "app" if given else "tool" ) ) ] * 2
+    assert seen == [ str( tmp_path / "app" ) if given else cu.get_project_root() ] * 2
 
 
 def test_the_freshness_check_reads_the_repos_index_keys( tmp_path, settings, monkeypatch ):

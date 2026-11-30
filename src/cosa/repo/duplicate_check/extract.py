@@ -196,6 +196,7 @@ def extract_dart_definitions( root, files, origin, data_root ):
         - skipped lists the files that were not read or had parse errors; accounts holds, for each file read, function_like_total,
           anonymous_walked and reported
         - lang is "dart" and nodes is the length of the definition's body kind list
+        - a Dart record also holds kind, the analyzer's function, method or constructor; Python and script records have no such key
         - an empty file list returns empty lists without looking for dart
 
     Raises:
@@ -208,8 +209,8 @@ def extract_dart_definitions( root, files, origin, data_root ):
         shapes = dart_extractor.extract_dart( root, files, data_root, bodies=True )
     except DependencyMissing as e:
         raise err.DuplicateCheckError( err.DEPENDENCY_MISSING, str( e ) ) from e
-    definitions = [ _record( origin, "dart", d[ "file" ], d[ "name" ], d[ "line" ], d[ "end_line" ], d[ "sig" ], d[ "text" ], d[ "calls" ], d[ "nodes" ],
-                             d[ "public" ], d[ "declared" ] ) for d in shapes[ "defs" ] ]
+    definitions = [ { **_record( origin, "dart", d[ "file" ], d[ "name" ], d[ "line" ], d[ "end_line" ], d[ "sig" ], d[ "text" ], d[ "calls" ], d[ "nodes" ],
+                                 d[ "public" ], d[ "declared" ] ), "kind": d[ "kind" ] } for d in shapes[ "defs" ] ]
     accounts    = [ { **a, "reported": sum( 1 for d in shapes[ "defs" ] if d[ "file" ] == a[ "file" ] ) } for a in shapes[ "scanned" ] ]
     return { "definitions": definitions, "skipped": shapes[ "skipped" ], "accounts": accounts }
 
