@@ -475,6 +475,9 @@ main() {
     fi
     
     log_success "Pre-flight checks passed"
+    # fails the run if it leaves test-account rows in the development database
+    source "$PROJECT_ROOT/src/scripts/lib/test-row-growth.sh"
+    row_growth_begin
     echo ""
     
     # Run tests based on category and mode
