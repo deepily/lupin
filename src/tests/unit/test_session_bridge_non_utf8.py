@@ -2,10 +2,13 @@
 One bridge file that is not UTF-8 must not break the lookups that read every bridge.
 
 Each test goes through the real scan: the bad file sits in SESSION_DIR beside a good bridge.
+Every scan meets the bad file first, so one that stops there instead of skipping it finds nothing.
 """
 
 import json
+import os
 import time
+from pathlib import Path
 
 import pytest
 
@@ -23,9 +26,20 @@ GOOD = "11111111-2222-3333-4444-555555555555"
 @pytest.fixture
 def folder( tmp_path, monkeypatch ):
     ( tmp_path / "cc-bad.json" ).write_bytes( b"\xff\xfe{" )
-    ( tmp_path / "cc-good.json" ).write_text( json.dumps( { "session_id": GOOD, "tmux_session": "t1" } ) )
+    ( tmp_path / "cc-good.json" ).write_text( json.dumps(
+        { "session_id": GOOD, "tmux_session": "t1", "voice_persona": { "name": "Good" } } ) )
+    # Bad first by name, and newer, for the scans that order by modification time.
+    os.utime( tmp_path / "cc-good.json", ( time.time() - 60, ) * 2 )
+    glob, listdir = Path.glob, os.listdir
+    monkeypatch.setattr( Path, "glob", lambda self, pattern: sorted( glob( self, pattern ) ) )
+    monkeypatch.setattr( os, "listdir", lambda path: sorted( listdir( path ) ) )
     monkeypatch.setattr( sb, "SESSION_DIR", tmp_path )
     return tmp_path
+
+
+def test_every_listing_meets_the_bad_file_first( folder ):
+    assert [ p.name for p in folder.glob( "cc-*.json" ) ] == [ "cc-bad.json", "cc-good.json" ]
+    assert os.listdir( folder ) == [ "cc-bad.json", "cc-good.json" ]
 
 
 def test_the_loader_answers_a_parse_error_every_caller_already_handles( folder ):
@@ -69,6 +83,7 @@ def test_a_reap_still_captures_the_good_seat( folder ):
 
 def test_a_persona_lookup_runs_to_the_end( folder ):
     assert session_spawner._resolve_session_persona_name( folder, "nobody" ) is None
+    assert session_spawner._resolve_session_persona_name( folder, GOOD ) == "Good"
 
 
 def test_the_persona_index_counts_it_as_unattributable( folder ):
