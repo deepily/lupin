@@ -397,7 +397,16 @@ CONTROLS_UNDER_THE_GLOBE = """() => {
         globe_height : g.height,
         controls     : shown.length,
         covered      : shown.filter( e => {
-            const b = e.getBoundingClientRect();
+            // Only the part a clipping ancestor leaves on screen can be covered.
+            const r = e.getBoundingClientRect();
+            const b = { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+            for ( let a = e.parentElement; a && a !== document.body; a = a.parentElement ) {
+                if ( getComputedStyle( a ).overflow === 'visible' ) continue;
+                const c = a.getBoundingClientRect();
+                b.left = Math.max( b.left, c.left ); b.right  = Math.min( b.right, c.right );
+                b.top  = Math.max( b.top, c.top );   b.bottom = Math.min( b.bottom, c.bottom );
+            }
+            if ( b.left >= b.right || b.top >= b.bottom ) return false;
             return b.left < g.right && b.right > g.left && b.top < g.bottom && b.bottom > g.top;
         } ).map( e => e.id || e.tagName ),
     };
