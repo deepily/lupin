@@ -21,12 +21,17 @@ from .conftest import BASE_URL
 from .test_fleet_map_overlay_in_both_clients import (
     MANAGER_ID, PAINT_MS, SNAPSHOT, WAITING_ID, _open, _seat, client_url,
 )
+from .test_multiplexer_stt_insert_at_cursor import _FAKE_MEDIA_INIT_JS, STT_ROUTE
 
 PREFILL  = "Want to walk me through your blockers?"
 SECOND   = "eeeeeeee-5555-4555-8555-555555555555"
 CALM     = "ffffffff-6666-4666-8666-666666666666"
 CALM_KID = "99999999-7777-4777-8777-777777777777"
 LONE     = "88888888-8888-4888-8888-888888888888"
+SPOKEN   = "the dictated words"
+NOT_YET  = "Not sent: the dictation is not in the box yet. Stop the mic, then send."
+# The server's answer when neither the user nor a listener is connected. A 404 reads differently.
+NOBODY   = "Not sent: User claude.code@lupin.deepily.ai is not connected to queue UI"
 
 
 def _two_blocked_managers( first_job, second_job ):
@@ -141,9 +146,48 @@ def test_with_nobody_listening_the_pop_up_stays_open_and_keeps_the_edited_text( 
     page.get_by_test_id( "fleet-map-message-send-btn" ).click( timeout=PAINT_MS )
     error = page.get_by_test_id( "fleet-map-message-error" )
     error.wait_for( state="visible", timeout=PAINT_MS )
-    assert error.inner_text().startswith( "Not sent:" )
+    assert error.inner_text() == NOBODY
     assert text.input_value() == "Which ruling do you need?"
     assert page.get_by_test_id( "fleet-map-notice" ).is_hidden()
+
+
+def test_send_during_dictation_waits_and_then_carries_the_dictated_text( logged_in_page, client_url ):
+    page   = logged_in_page
+    job    = uuid.uuid4().hex[ :8 ]
+    held   = []
+    posted = []
+    # The transcription is held until the test answers it, so "transcribing" lasts as long as needed.
+    page.route( STT_ROUTE, lambda route: held.append( route ) )
+    page.on( "request", lambda r: posted.append( r.url ) if "type=user_initiated_message" in r.url else None )
+    with _listen( job ) as socket:
+        _open( page, client_url, body=_two_blocked_managers( job, uuid.uuid4().hex[ :8 ] ) )
+        page.evaluate( _FAKE_MEDIA_INIT_JS )
+        _button( page, MANAGER_ID ).click( timeout=PAINT_MS )
+        popup = page.get_by_test_id( "fleet-map-message-popup" )
+        text  = page.get_by_test_id( "fleet-map-message-text" )
+        mic   = page.get_by_test_id( "fleet-map-message-mic-btn" )
+        send  = page.get_by_test_id( "fleet-map-message-send-btn" )
+        error = page.get_by_test_id( "fleet-map-message-error" )
+        for state in ( "recording", "processing" ):
+            mic.click( timeout=PAINT_MS )   # first click starts the take, second stops it
+            page.wait_for_selector( f"[data-testid=fleet-map-message-mic-btn].{state}", timeout=PAINT_MS )
+            send.click( timeout=PAINT_MS )
+            page.wait_for_timeout( 500 )
+            assert posted == [], f"a message went out while the mic was {state}"
+            assert error.inner_text() == NOT_YET
+            assert popup.count() == 1
+        deadline = time.monotonic() + PAINT_MS / 1000
+        while not held:
+            assert time.monotonic() < deadline, "the take was never sent to be transcribed"
+            page.wait_for_timeout( 100 )
+        held[ 0 ].fulfill( status=200, content_type="application/json", body=json.dumps( { "transcription": SPOKEN } ) )
+        page.wait_for_selector( "[data-testid=fleet-map-message-mic-btn]:not(.processing)", timeout=PAINT_MS )
+        dictated = text.input_value()
+        assert SPOKEN in dictated, f"the box holds {dictated!r}"
+        send.click( timeout=PAINT_MS )
+        popup.wait_for( state="detached", timeout=PAINT_MS )
+        assert [ n[ "message" ] for n in _messages( socket, 8 ) ] == [ dictated.strip() ]
+        assert len( posted ) == 1
 
 
 # Contrast of every piece of lettering in the panel against what is painted behind it. Colours go
