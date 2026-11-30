@@ -27,7 +27,8 @@ from cosa.rest.task_store_owed import blocker_is_terminal, item_blocker_ids
 from cosa.rest.task_store_rules import TERMINAL_STATUSES
 from cosa.utils.iso_timestamp import aware_moment
 from cosa.utils.notification_utils import sender_session_suffix
-from lupin_cli.claude_code.hooks.lib.session_bridge import _mtime_or_zero, build_live_bridge_index, canonical_persona_key, find_in_bridge_index
+from lupin_cli.claude_code.hooks.lib.manager_figure import figure_from_fields
+from lupin_cli.claude_code.hooks.lib.session_bridge import MANAGER_FIGURE_BRIDGE_FIELD, _mtime_or_zero, build_live_bridge_index, canonical_persona_key, find_in_bridge_index
 
 
 OPERATOR_AWAITING = "user:rick"
@@ -354,10 +355,14 @@ def _seat_card( db_session, seat, stored, persona, project, sharer_projects, bri
 
     return {
         "session_id"           : sid,
+        # The id the seat's message listener is keyed on. It survives a /clear; the transient id does not.
+        "message_job_id"       : ( bridge.get( "stable_session_id" ) or sid )[ :8 ],
         "persona"              : seat.get( "persona" ),
         "icon"                 : ( bridge.get( "voice_persona" ) or { } ).get( "icon" ),
         "project"              : project,
         "manager_session_id"   : manager_id,
+        "manager_figure"       : figure_from_fields(
+            bridge.get( "role" ), ( bridge.get( "voice_persona" ) or { } ).get( "name" ), bridge.get( MANAGER_FIGURE_BRIDGE_FIELD ) ),
         "liveness"             : liveness.get( "verdict" ) if isinstance( liveness, dict ) else liveness,
         "spawned_at"           : seat.get( "spawned_at" ),
         "spawned_text"         : "spawn time unknown" if spawned is None else f"spawned {_since( spawned, now )} ago",

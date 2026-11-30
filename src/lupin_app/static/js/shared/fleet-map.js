@@ -21,6 +21,9 @@ export const FLEET_REPORTS_PATH = "/api/fleet/reports";
 export const FLEET_MAP_REFRESH_PATH = "/api/fleet/refresh";
 /** The websocket event carrying one seat's card as its answer arrives. */
 export const FLEET_MAP_EVENT = "fleet_report_update";
+const MESSAGE_PATH = "/api/notify";
+/** The prefilled text of the message pop-up. */
+export const DEFAULT_MESSAGE = "Want to walk me through your blockers?";
 
 /** @type {Record<string, string>} */
 const WORK_STATE_TEXT = {
@@ -159,6 +162,60 @@ export function headerState( snapshot, stopped ) {
   if ( refreshing ) text = `Refreshing… ${counted}`;
   else if ( refresh.asked ) text = stopped && refresh.in_progress ? `Stopped. ${counted}` : counted;
   return { refreshing, text, waiting : seats.filter( ( /** @type {any} */ s ) => s.waiting_on_user ).length };
+}
+
+/**
+ * Whether the map says this seat is blocked on the operator.
+ *
+ * Ensures: true for an open question, a reported `waiting_on_user`, or a reported block on a user.
+ *
+ * @param {any} seat
+ * @returns {boolean}
+ */
+export function blockedOnOperator( seat ) {
+  return Boolean( seat.waiting_on_user ) || seat.work_state === "waiting_on_user"
+    || ( seat.blocked_on || [] ).some( ( /** @type {any} */ b ) => b.kind === "user" );
+}
+
+/**
+ * Whether the server marks this seat as a manager.
+ *
+ * Ensures: true only for `manager_figure` true; who reports to whom is not read.
+ *
+ * @param {any} seat
+ * @returns {boolean}
+ */
+export function isManager( seat ) {
+  return seat.manager_figure === true;
+}
+
+/**
+ * The request path that sends one typed message to a seat's session.
+ *
+ * Requires:
+ *     - `seat.project` names the seat's project
+ *     - `from` is the signed-in operator's email
+ *
+ * Ensures:
+ *     - the message is addressed by the server's `message_job_id`, the id the seat's listener keeps
+ *       across a clear, or by the first 8 characters of the session id when the server sent none
+ *
+ * @param {any} seat
+ * @param {string} text
+ * @param {string} from
+ * @returns {string}
+ */
+export function messagePath( seat, text, from ) {
+  const params = new URLSearchParams( {
+    message     : text,
+    type        : "user_initiated_message",
+    direction   : "human_to_ai",
+    priority    : "medium",
+    target_user : `claude.code@${seat.project}.deepily.ai`,
+    sender_id   : from,
+    job_id      : seat.message_job_id || seat.session_id.slice( 0, 8 ),
+  } );
+  return `${MESSAGE_PATH}?${params.toString()}`;
 }
 
 /**
@@ -331,15 +388,16 @@ function drawerBody( doc, seat, seats, reportsOnly ) {
 }
 
 /**
- * One card: who, refresh state, work state, the headline, flags and the clipboard.
+ * One seat's card: who it is, what it says it is doing, its flags and its buttons.
  *
  * @param {Document} doc
  * @param {any} seat
  * @param {number} depth
  * @param {boolean} stopped
+ * @param {boolean} canMessage  true to offer the message button
  * @returns {HTMLElement}
  */
-function card( doc, seat, depth, stopped ) {
+function card( doc, seat, depth, stopped, canMessage ) {
   const root = el( doc, "li", {
     class                  : "fleet-map-card",
     "data-testid"          : "fleet-map-card",
@@ -356,6 +414,8 @@ function card( doc, seat, depth, stopped ) {
     el( doc, "span", { class : "fleet-map-state" }, WORK_STATE_TEXT[ seat.work_state ] || "○ no report" ),
     el( doc, "span", { class : "fleet-map-waiting" },
       seat.waiting_on_user && seat.work_state !== "waiting_on_user" ? WORK_STATE_TEXT.waiting_on_user : "" ),
+    ...( canMessage ? [ el( doc, "button", { type : "button", class : "fleet-map-ask", "data-testid" : "fleet-map-message-btn",
+      "data-session-id" : seat.session_id, "aria-label" : `Message ${seat.persona}`, title : `Message ${seat.persona}` }, "💬" ) ] : [] ),
     el( doc, "span", { class : "fleet-map-headline", "data-testid" : "fleet-map-card-headline" },
       seat.headline ? el( doc, "span", { class : "fleet-map-claim" }, "self-reported" ) : null,
       seat.headline ? ` ${seat.headline}${age}` : seat.no_report_text || "no report" ),
@@ -396,6 +456,7 @@ function controlName( node ) {
  *     - `request( method, path )` resolves with the decoded body and rejects on any failure
  *     - `approveLinks()` returns the approve-link module's surface, or null when it did not load
  *     - `sender` is what the approve click sends through; `reader` reads one task row
+ *     - `messaging`, when given, has `from()`, `dictate( button, textarea )` and `cancelDictation()`
  *
  * Ensures:
  *     - `open` mounts the overlay on `doc.body` and reads the snapshot; a second call does nothing
@@ -403,7 +464,10 @@ function controlName( node ) {
  *     - `close` removes it; a read still in flight is then ignored
  *     - `open` moves focus into the dialog, and `close` gives it back to what had it
  *     - Tab stays inside the open dialog, and the page's own key handlers hear nothing
- *     - Escape closes the drawer first, then the overlay
+ *     - Escape cancels a dictation first, then closes the message pop-up, the drawer, the overlay
+ *     - with `messaging`, a manager blocked on the operator has a message button that opens a
+ *       pop-up prefilled with `DEFAULT_MESSAGE`; without it there is no button
+ *     - a sent message closes the pop-up and says so; a failed one keeps the text and shows why
  *     - opening the drawer focuses its close button; closing it focuses that card's clipboard
  *     - a repaint keeps focus on the same control, or on the panel when that control cannot hold it
  *     - `handleEvent` folds one pushed update into an open overlay; a closed one ignores it,
@@ -417,7 +481,7 @@ function controlName( node ) {
  * @returns {import("./fleet-map.js").FleetMap}
  */
 export function createFleetMap( opts ) {
-  const { doc, request, approveLinks, sender, reader } = opts;
+  const { doc, request, approveLinks, sender, reader, messaging } = opts;
   const later  = opts.setTimeout || ( ( fn, ms ) => setTimeout( fn, ms ) );
   const cancel = opts.clearTimeout || ( ( /** @type {unknown} */ handle ) => clearTimeout( /** @type {any} */ ( handle ) ) );
 
@@ -440,6 +504,8 @@ export function createFleetMap( opts ) {
   let generation = 0;
   /** @type {unknown} */
   let replyWatch = null;
+  /** @type {any} */
+  let popup      = null;   // the open message pop-up, or null; repaints leave it alone
 
   const seats = () => ( snapshot && snapshot.seats ) || [];
 
@@ -466,7 +532,8 @@ export function createFleetMap( opts ) {
       nodes.cards.replaceChildren( el( doc, "li", { class : "fleet-map-empty" }, snapshot.reports_only ? "No reports yet." : "No live seats." ) );
       return;
     }
-    nodes.cards.replaceChildren( ...ordered.map( ( { seat, depth } ) => card( doc, seat, depth, stopped ) ) );
+    nodes.cards.replaceChildren( ...ordered.map( ( { seat, depth } ) => card( doc, seat, depth, stopped,
+      Boolean( messaging ) && blockedOnOperator( seat ) && isManager( seat ) ) ) );
   }
 
   function paintDrawer() {
@@ -619,6 +686,68 @@ export function createFleetMap( opts ) {
     ( back || nodes.panel ).focus();
   }
 
+  function openPopup( /** @type {string} */ sessionId ) {
+    if ( popup ) closePopup();
+    const seat  = seats().find( ( /** @type {any} */ s ) => s.session_id === sessionId );
+    const text  = /** @type {HTMLTextAreaElement} */ ( el( doc, "textarea", { id : "fleet-map-message-text",
+      "data-testid" : "fleet-map-message-text", rows : "5", "aria-label" : `Message to ${seat.persona}` } ) );
+    text.value  = DEFAULT_MESSAGE;
+    const error = el( doc, "p", { class : "fleet-map-popup-error", "data-testid" : "fleet-map-message-error", role : "alert", hidden : true } );
+    const send  = button( "fleet-map-popup-send", "fleet-map-message-send-btn", "Send" );
+    const mic   = button( "fleet-map-popup-mic", "fleet-map-message-mic-btn", "🎤" );
+    mic.setAttribute( "aria-label", "Dictate the message" );
+    const shut  = button( "fleet-map-popup-close", "fleet-map-message-close-btn", "✕" );
+    shut.setAttribute( "aria-label", "Close the message" );
+    const root  = el( doc, "div", { class : "fleet-map-popup", "data-testid" : "fleet-map-message-popup", role : "dialog",
+      "aria-label" : `Message ${seat.persona}` },
+      el( doc, "header", {}, el( doc, "h3", {}, `💬 ${seat.persona}` ), shut ),
+      text, error, el( doc, "footer", {}, mic, send ) );
+    popup = { root, text, error, send, mic, seat };
+    nodes.notice.hidden = true;
+    nodes.panel.append( root );
+    text.focus();
+  }
+
+  function closePopup() {
+    const from = popup.seat.session_id;
+    /** @type {any} */ ( messaging ).cancelDictation();
+    popup.root.remove();
+    popup = null;
+    const back = [ ...nodes.cards.querySelectorAll( ".fleet-map-ask" ) ]
+      .find( ( b ) => b.getAttribute( "data-session-id" ) === from );
+    ( back || nodes.panel ).focus();
+  }
+
+  async function sendMessage() {
+    const mine = popup;
+    const text = mine.text.value.trim();
+    const from = /** @type {any} */ ( messaging ).from();
+    const fail = ( /** @type {string} */ why ) => {
+      mine.error.textContent = `Not sent: ${why}`;
+      mine.error.hidden = false;
+      mine.send.disabled = false;
+    };
+    // Both pages class their mic while it records or transcribes; the words are not in the box yet.
+    if ( mine.mic.matches( ".recording, .processing" ) ) return fail( "the dictation is not in the box yet. Stop the mic, then send." );
+    if ( !text ) return fail( "the message is empty." );
+    if ( !from ) return fail( "you are not signed in." );
+    if ( !mine.seat.project ) return fail( "the map does not know this seat's project." );
+    mine.error.hidden = true;
+    mine.send.disabled = true;
+    try {
+      const body = /** @type {any} */ ( await request( "POST", messagePath( mine.seat, text, from ) ) );
+      // A 200 can still say nobody got it.
+      if ( body && body.delivered === false ) throw new Error( body.message || "nobody received it." );
+    } catch ( error ) {
+      if ( popup === mine ) fail( /** @type {Error} */ ( error ).message );
+      return;
+    }
+    if ( popup !== mine ) return;
+    closePopup();
+    nodes.notice.textContent = `Sent to ${mine.seat.persona}.`;
+    nodes.notice.hidden = false;
+  }
+
   // The approve-link handlers claim their own clicks. Stopping the event here keeps a page-wide
   // listener from handling the same click a second time.
   function handleLinkClick( /** @type {any} */ ev ) {
@@ -641,8 +770,17 @@ export function createFleetMap( opts ) {
       ev.stopPropagation();
       return;
     }
-    if ( target === nodes.overlay || target.closest( ".fleet-map-close" ) ) {
+    // A stray click on the backdrop must not throw away a message being written.
+    if ( ( target === nodes.overlay && !popup ) || target.closest( ".fleet-map-close" ) ) {
       close();
+    } else if ( target.closest( ".fleet-map-ask" ) ) {
+      openPopup( target.closest( ".fleet-map-ask" ).getAttribute( "data-session-id" ) );
+    } else if ( target.closest( ".fleet-map-popup-close" ) ) {
+      closePopup();
+    } else if ( target.closest( ".fleet-map-popup-send" ) ) {
+      sendMessage();
+    } else if ( target.closest( ".fleet-map-popup-mic" ) ) {
+      /** @type {any} */ ( messaging ).dictate( target.closest( ".fleet-map-popup-mic" ), popup.text );
     } else if ( target.closest( ".fleet-map-refresh" ) ) {
       stopped = false;
       cancelReplyWatch();
@@ -657,12 +795,14 @@ export function createFleetMap( opts ) {
     }
   }
 
-  // Tab goes round inside the dialog. Only the two ends and a stray focus need moving.
+  // Tab goes round inside the dialog, or inside the pop-up on top of it. Only the two ends and a
+  // stray focus need moving.
   function wrapTab( /** @type {any} */ ev ) {
-    const list = /** @type {any[]} */ ( [ ...nodes.overlay.querySelectorAll( "button, a[href]" ) ] ).filter( usable );
+    const scope = popup ? popup.root : nodes.overlay;
+    const list = /** @type {any[]} */ ( [ ...scope.querySelectorAll( "button, a[href], textarea" ) ] ).filter( usable );
     const here = doc.activeElement;
     const last = list.length - 1;
-    const stray = here === nodes.panel || !nodes.overlay.contains( here );
+    const stray = here === nodes.panel || !scope.contains( here );
     if ( !stray && here !== list[ ev.shiftKey ? 0 : last ] ) return;
     ev.preventDefault();
     list[ ev.shiftKey ? last : 0 ].focus();
@@ -674,6 +814,9 @@ export function createFleetMap( opts ) {
     if ( ev.type !== "keydown" ) return;
     if ( ev.key === "Tab" ) wrapTab( ev );
     else if ( ev.key !== "Escape" ) return;
+    // The recorder's own Escape listener never hears this key, so the cancel is asked for here.
+    else if ( popup && /** @type {any} */ ( messaging ).cancelDictation() ) return;
+    else if ( popup ) closePopup();
     else if ( drawerId !== null ) closeDrawer();
     else close();
   }
@@ -697,6 +840,7 @@ export function createFleetMap( opts ) {
       refresh : button( "fleet-map-refresh", "fleet-map-refresh-btn", "↻ Refresh" ),
       stop    : button( "fleet-map-stop", "fleet-map-stop-btn", "Stop" ),
       error   : el( doc, "p", { class : "fleet-map-error", "data-testid" : "fleet-map-error", role : "alert", hidden : true } ),
+      notice  : el( doc, "p", { class : "fleet-map-notice", "data-testid" : "fleet-map-notice", role : "status", hidden : true } ),
       cards   : el( doc, "ul", { class : "fleet-map-cards" }, el( doc, "li", { class : "fleet-map-empty" }, "Loading…" ) ),
       drawer  : el( doc, "aside", { class : "fleet-map-drawer", "data-testid" : "fleet-map-drawer", hidden : true } ),
     };
@@ -705,6 +849,7 @@ export function createFleetMap( opts ) {
       el( doc, "header", { class : "fleet-map-header" },
         el( doc, "h2", {}, "🌐 Fleet map" ), parts.age, parts.summary, parts.waiting, parts.refresh, parts.stop, closeButton ),
       parts.error,
+      parts.notice,
       el( doc, "div", { class : "fleet-map-body" }, parts.cards, parts.drawer ) );
     parts.overlay = el( doc, "div", { class : "fleet-map-overlay", "data-testid" : "fleet-map-overlay", role : "dialog", "aria-modal" : "true", "aria-label" : "Fleet map" }, parts.panel );
     parts.opener = doc.activeElement;
@@ -731,6 +876,7 @@ export function createFleetMap( opts ) {
     if ( cooldown !== null ) cancel( cooldown );
     cooldown = null;
     cancelReplyWatch();
+    if ( popup ) closePopup();
     doc.removeEventListener( "keydown", onKey, true );
     doc.removeEventListener( "keypress", onKey, true );
     const opener = nodes.opener;

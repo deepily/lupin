@@ -21232,13 +21232,33 @@ class NotificationsUI {
             request      : ( method, path ) => this._fleetMapRequest( method, path ),
             approveLinks : () => this._approveLinkLib(),
             sender       : this._approveLinkSender(),
-            reader       : this._approveLinkReader()
+            reader       : this._approveLinkReader(),
+            messaging    : this._fleetMapMessaging()
         } );
         return this._fleetMapInstance;
     }
 
     /**
-     * One fleet map read or refresh.
+     * What the fleet map's message pop-up borrows from this client: sign-in and mic.
+     *
+     * Ensures: `cancelDictation` cancels only the pop-up's own recording, and says whether it did.
+     */
+    _fleetMapMessaging() {
+        const inputId = "fleet-map-message-text";
+        return {
+            from            : () => this.currentUserEmail,
+            dictate         : ( button ) => this.handleSTTButtonClick( inputId, button ),
+            cancelDictation : () => {
+                const active = this.recordingManager.activeRecording;
+                if ( !active || active.contextId !== inputId ) return false;
+                this.recordingManager.cancelRecording();
+                return true;
+            }
+        };
+    }
+
+    /**
+     * One fleet map read, refresh or message.
      *
      * Requires: nothing of the caller. A call made during start-up waits for authentication.
      *

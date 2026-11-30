@@ -20,6 +20,17 @@ export interface FleetMapApproveLinks {
     handleViewLinkClick( ev: Event, target: Element, reader: TaskReader, show: ( anchor: Element, text: string, title: string ) => void ): boolean;
 }
 
+/** The prefilled text of the message pop-up. */
+export declare const DEFAULT_MESSAGE: string;
+
+/** What one page lends the message pop-up: who is signed in, and its own mic. */
+export interface FleetMapMessaging {
+    from(): string | null;
+    dictate( button: HTMLButtonElement, textarea: HTMLTextAreaElement ): void;
+    /** Cancels a dictation in the pop-up; true when there was one. */
+    cancelDictation(): boolean;
+}
+
 /** What one page passes in. `request` resolves with the body and rejects on failure. */
 export interface FleetMapOptions {
     doc            : Document;
@@ -27,6 +38,7 @@ export interface FleetMapOptions {
     approveLinks   : () => FleetMapApproveLinks | null;
     sender         : ApproveSender;
     reader         : TaskReader;
+    messaging?     : FleetMapMessaging;
     setTimeout?    : ( fn: () => void, ms: number ) => unknown;
     clearTimeout?  : ( handle: unknown ) => void;
 }
@@ -47,6 +59,12 @@ export declare function applySeatUpdate( snapshot: any, update: any ): any;
 export declare function snapshotFromReports( body: unknown ): any;
 /** The header's refresh line and the count of seats waiting on the operator. */
 export declare function headerState( snapshot: any, stopped: boolean ): { refreshing: boolean; text: string; waiting: number };
+/** Whether the map says this seat is blocked on the operator. */
+export declare function blockedOnOperator( seat: any ): boolean;
+/** Whether the server marks this seat as a manager. */
+export declare function isManager( seat: any ): boolean;
+/** The request path that sends one typed message to a seat's session. */
+export declare function messagePath( seat: any, text: string, from: string ): string;
 /** Builds the overlay controller. Nothing is drawn until `open`. */
 export declare function createFleetMap( opts: FleetMapOptions ): FleetMap;
 /** Puts the factory on a window object as `LUPIN_FLEET_MAP`. */

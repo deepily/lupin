@@ -12,6 +12,7 @@ served tree with npm run build.
 import copy
 import json
 import time
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -317,3 +318,70 @@ def test_a_lost_push_and_a_failed_read_leave_no_card_asking( logged_in_page, cli
     page.locator( "[data-testid=fleet-map-card][data-refresh-state=asking]" ).wait_for( state="detached", timeout=PAINT_MS )
     assert _card( page, WAITING_ID ).get_attribute( "data-refresh-state" ) == "no_reply"
     assert page.get_by_test_id( "fleet-map-stop-btn" ).is_hidden()
+
+
+def _blocked_manager():
+    body = copy.deepcopy( SNAPSHOT )
+    body[ "seats" ][ 0 ].update( { "waiting_on_user": True, "message_job_id": "feedc0de", "manager_figure": True } )
+    return body
+
+
+def _open_the_message( page, client_url, status, answer ):
+    """Open the map on a blocked manager and its pop-up, send stubbed. Returns the send URLs."""
+    sends = []
+
+    def _notify( route ):
+        sends.append( route.request.url )
+        _fulfill( status, answer )( route )
+
+    page.route( "**/api/notify?**", _notify )
+    _open( page, client_url, body=_blocked_manager() )
+    button = page.get_by_test_id( "fleet-map-message-btn" )
+    button.wait_for( state="visible", timeout=PAINT_MS )
+    assert button.count() == 1, "only the blocked manager gets a message button, not its blocked worker"
+    button.click( timeout=PAINT_MS )
+    page.get_by_test_id( "fleet-map-message-popup" ).wait_for( state="visible", timeout=PAINT_MS )
+    return sends
+
+
+def test_the_overlay_is_black_on_white( logged_in_page, client_url ):
+    page = logged_in_page
+    _open( page, client_url )
+    colours = page.locator( ".fleet-map-panel" ).evaluate( "n => [ getComputedStyle( n ).backgroundColor, getComputedStyle( n ).color ]" )
+    assert colours == [ "rgb(255, 255, 255)", "rgb(0, 0, 0)" ]
+
+
+def test_a_blocked_manager_can_be_messaged_from_the_map( logged_in_page, client_url ):
+    page  = logged_in_page
+    sends = _open_the_message( page, client_url, 200, { "status": "delivered_via_listener", "delivered": True } )
+    popup = page.get_by_test_id( "fleet-map-message-popup" )
+    text  = page.get_by_test_id( "fleet-map-message-text" )
+    assert text.input_value() == "Want to walk me through your blockers?"
+    assert page.get_by_test_id( "fleet-map-message-mic-btn" ).is_visible()
+    wide  = page.locator( ".fleet-map-panel" ).bounding_box()[ "width" ]
+    share = popup.bounding_box()[ "width" ] / wide
+    assert 0.2 <= share <= 0.35, f"the pop-up is {share:.0%} of the overlay's width"
+    text.fill( "What is stuck?" )
+    page.get_by_test_id( "fleet-map-message-send-btn" ).click( timeout=PAINT_MS )
+    popup.wait_for( state="detached", timeout=PAINT_MS )
+    assert page.get_by_test_id( "fleet-map-notice" ).inner_text() == "Sent to cheech."
+    query = parse_qs( urlsplit( sends[ 0 ] ).query )
+    assert len( sends ) == 1
+    assert query[ "message" ] == [ "What is stuck?" ]
+    assert query[ "type" ] == [ "user_initiated_message" ]
+    assert query[ "job_id" ] == [ "feedc0de" ]
+    assert query[ "target_user" ] == [ "claude.code@lupin.deepily.ai" ]
+    assert "@" in query[ "sender_id" ][ 0 ]
+
+
+def test_a_failed_message_stays_open_and_says_why( logged_in_page, client_url ):
+    page = logged_in_page
+    _open_the_message( page, client_url, 500, { "detail": "boom" } )
+    page.get_by_test_id( "fleet-map-message-send-btn" ).click( timeout=PAINT_MS )
+    error = page.get_by_test_id( "fleet-map-message-error" )
+    error.wait_for( state="visible", timeout=PAINT_MS )
+    assert error.inner_text().startswith( "Not sent:" )
+    assert page.get_by_test_id( "fleet-map-message-text" ).input_value() == "Want to walk me through your blockers?"
+    page.keyboard.press( "Escape" )
+    page.get_by_test_id( "fleet-map-message-popup" ).wait_for( state="detached", timeout=PAINT_MS )
+    assert page.get_by_test_id( "fleet-map-overlay" ).is_visible()

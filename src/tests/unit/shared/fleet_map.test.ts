@@ -12,7 +12,11 @@ import {
   FLEET_MAP_PATH,
   FLEET_MAP_REFRESH_PATH,
   FLEET_REPORTS_PATH,
+  DEFAULT_MESSAGE,
   applySeatUpdate,
+  blockedOnOperator,
+  isManager,
+  messagePath,
   createFleetMap,
   headerState,
   orderSeats,
@@ -1012,4 +1016,263 @@ test( "the globe is sized like the toggle pills in both clients, so the row keep
   for ( const pills of [ "notifications.css", "multiplexer/session-strip.css" ] ) {
     assert.deepEqual( globe, sized( rule( read( pills ), ".cc-strip-toggle" ) ), pills );
   }
+} );
+
+// ── Messaging a blocked manager ────────────────────────────────────────────
+
+const ME = "rick@example.test";
+
+interface Talk extends Harness { dictated: Array<[ HTMLButtonElement, HTMLTextAreaElement ]>; recording: boolean; cancels: number; from: string | null }
+
+// Cheech manages the other two and is blocked on the operator unless `changes` says otherwise.
+function blocked( changes: object = { waiting_on_user : true } ): any {
+  const body = snapshot();
+  Object.assign( body.seats[ 0 ], changes );
+  return body;
+}
+
+async function talking( first: any = blocked(), ...rest: unknown[] ): Promise<Talk> {
+  const h = { calls : [], answers : [ first, ...rest ], timers : [], sent : [], dictated : [], recording : false, cancels : 0, from : ME } as unknown as Talk;
+  h.map = createFleetMap( {
+    doc          : document,
+    request      : async ( method, path ) => {
+      h.calls.push( `${method} ${path}` );
+      const next = await h.answers.shift();
+      if ( next instanceof Error ) throw next;
+      return next;
+    },
+    approveLinks : () => approveLinks,
+    sender       : { transitionTask : async () => ( { ok : true } ) },
+    reader       : async () => null,
+    messaging    : {
+      from            : () => h.from,
+      dictate         : ( button, textarea ) => { h.dictated.push( [ button, textarea ] ); },
+      cancelDictation : () => { h.cancels += 1; const was = h.recording; h.recording = false; return was; },
+    },
+  } );
+  live.push( h.map );
+  h.map.open();
+  await settle();
+  return h;
+}
+
+const asks  = (): string[] => all( "fleet-map-message-btn" ).map( ( b ) => b.getAttribute( "data-session-id" )! );
+const popup = (): HTMLElement | null => document.querySelector<HTMLElement>( '[data-testid="fleet-map-message-popup"]' );
+const box   = (): HTMLTextAreaElement => $( "fleet-map-message-text" ) as HTMLTextAreaElement;
+const openAsk = (): void => { $( "fleet-map-message-btn" ).click(); };
+const send    = async (): Promise<void> => { $( "fleet-map-message-send-btn" ).click(); await settle(); };
+
+test( "blocked on the operator means an open question, a reported wait or a reported block on a user", () => {
+  assert.equal( blockedOnOperator( { waiting_on_user : true } ), true );
+  assert.equal( blockedOnOperator( { work_state : "waiting_on_user" } ), true );
+  assert.equal( blockedOnOperator( { blocked_on : [ { kind : "user", id : "rick" } ] } ), true );
+  assert.equal( blockedOnOperator( { work_state : "working", blocked_on : [ { kind : "persona", id : "rio" } ] } ), false );
+  assert.equal( blockedOnOperator( {} ), false );
+} );
+
+test( "a manager is a seat the server marks as one, whoever reports to whom", () => {
+  assert.equal( isManager( { manager_figure : true } ), true );
+  assert.equal( isManager( { manager_figure : false, manager_session_id : null } ), false );
+  assert.equal( isManager( { manager_session_id : null } ), false );
+} );
+
+test( "a card without the button gains no stray text", async () => {
+  await talking( snapshot() );
+  assert.doesNotMatch( $( "fleet-map-overlay" ).textContent!, /null|undefined|false/ );
+} );
+
+test( "an answer with no body counts as sent", async () => {
+  await talking( blocked(), null );
+  openAsk();
+  await send();
+  assert.equal( $( "fleet-map-notice" ).textContent, "Sent to cheech." );
+} );
+
+test( "only a manager blocked on the operator has a message button", async () => {
+  // Tiberius waits on the operator in the fixture too, but reports to Cheech and manages nobody.
+  await talking();
+  assert.deepEqual( asks(), [ CHEECH ] );
+  assert.equal( $( "fleet-map-message-btn" ).getAttribute( "aria-label" ), "Message cheech" );
+} );
+
+test( "a lone blocked worker, with no manager listed, has no message button", async () => {
+  const body = blocked();
+  body.seats = [ { ...body.seats[ 0 ], manager_figure : false, manager_session_id : null } ];
+  await talking( body );
+  assert.equal( all( "fleet-map-card" ).length, 1 );
+  assert.deepEqual( asks(), [] );
+} );
+
+for ( const state of [ "recording", "processing" ] ) test( `Send waits while the mic is ${state}, then sends the dictated text`, async () => {
+  const h = await talking( blocked(), { delivered : true } );
+  openAsk();
+  const mic = $( "fleet-map-message-mic-btn" );
+  mic.classList.add( state );
+  await send();
+  assert.equal( h.calls.length, 1, "a message went out before the dictation landed" );
+  assert.match( popup()!.textContent!, /Not sent: the dictation is not in the box yet/ );
+  box().value = "the dictated words";
+  mic.classList.remove( state );
+  await send();
+  assert.equal( new URL( h.calls[ 1 ]!.split( " " )[ 1 ]!, "http://x" ).searchParams.get( "message" ), "the dictated words" );
+} );
+
+test( "a manager that is not blocked has no message button", async () => {
+  await talking( snapshot() );
+  assert.deepEqual( asks(), [] );
+} );
+
+test( "a page that lends no messaging draws no message button", async () => {
+  await opened( blocked() );
+  assert.deepEqual( asks(), [] );
+} );
+
+test( "the button opens a pop-up over the map with the prefilled text focused", async () => {
+  await talking();
+  openAsk();
+  assert.ok( popup()!.parentElement === document.querySelector( ".fleet-map-panel" ), "the pop-up is not in the panel" );
+  assert.equal( box().value, "Want to walk me through your blockers?" );
+  assert.equal( box().value, DEFAULT_MESSAGE );
+  assert.ok( document.activeElement === box(), "the text box does not have focus" );
+  assert.match( popup()!.textContent!, /cheech/ );
+} );
+
+test( "Send posts the edited text to that seat's listener, closes the pop-up and says so", async () => {
+  const h = await talking( blocked( { waiting_on_user : true, message_job_id : "abcd1234" } ), { status : "delivered_via_listener", delivered : true } );
+  openAsk();
+  box().value = "  What is stuck & why?  ";
+  await send();
+  const [ method, path ] = h.calls[ 1 ]!.split( " " );
+  const url = new URL( path!, "http://x" );
+  assert.equal( method, "POST" );
+  assert.equal( url.pathname, "/api/notify" );
+  assert.deepEqual( Object.fromEntries( url.searchParams ), {
+    message : "What is stuck & why?", type : "user_initiated_message", direction : "human_to_ai", priority : "medium",
+    target_user : "claude.code@lupin.deepily.ai", sender_id : ME, job_id : "abcd1234",
+  } );
+  assert.ok( popup() === null, "the pop-up is still open" );
+  assert.equal( $( "fleet-map-notice" ).hidden, false );
+  assert.equal( $( "fleet-map-notice" ).textContent, "Sent to cheech." );
+  assert.equal( document.activeElement!.getAttribute( "data-testid" ), "fleet-map-message-btn" );
+  openAsk();
+  assert.equal( $( "fleet-map-notice" ).hidden, true );
+} );
+
+test( "without a message_job_id the message goes to the first 8 characters of the session id", () => {
+  const url = new URL( messagePath( { session_id : CHEECH, project : "plan" }, "hi", ME ), "http://x" );
+  assert.equal( url.searchParams.get( "job_id" ), "11111111" );
+  assert.equal( url.searchParams.get( "target_user" ), "claude.code@plan.deepily.ai" );
+} );
+
+for ( const [ name, answer, why ] of [
+  [ "a refused request", new Error( "HTTP 404" ), "HTTP 404" ],
+  [ "a 200 nobody received", { delivered : false, message : "User is not connected" }, "User is not connected" ],
+  [ "a 200 nobody received with no reason", { delivered : false }, "nobody received it." ],
+] as const ) test( `${name} keeps the pop-up and the text, and shows why`, async () => {
+  await talking( blocked(), answer );
+  openAsk();
+  box().value = "keep me";
+  await send();
+  assert.equal( box().value, "keep me" );
+  assert.equal( $( "fleet-map-message-error" ).hidden, false );
+  assert.equal( $( "fleet-map-message-error" ).textContent, `Not sent: ${why}` );
+  assert.equal( ( $( "fleet-map-message-send-btn" ) as HTMLButtonElement ).disabled, false );
+  assert.equal( $( "fleet-map-notice" ).hidden, true );
+} );
+
+test( "an empty message, a signed-out page and an unknown project send nothing", async () => {
+  const h = await talking();
+  openAsk();
+  box().value = "   ";
+  await send();
+  assert.match( $( "fleet-map-message-error" ).textContent!, /empty/ );
+  box().value = "hello";
+  h.from = null;
+  await send();
+  assert.match( $( "fleet-map-message-error" ).textContent!, /not signed in/ );
+  h.map.close();
+  const nameless = await talking( blocked( { waiting_on_user : true, project : null } ) );
+  openAsk();
+  await send();
+  assert.match( $( "fleet-map-message-error" ).textContent!, /project/ );
+  assert.equal( h.calls.length, 1 );
+  assert.equal( nameless.calls.length, 1 );
+} );
+
+test( "Send is off while a message is on its way, and a pop-up closed meanwhile stays closed", async () => {
+  let answer: ( v: unknown ) => void = () => {};
+  let refuse: ( e: Error ) => void = () => {};
+  const h = await talking( blocked(), new Promise( ( ok ) => { answer = ok; } ), new Promise( ( _ok, no ) => { refuse = no; } ) );
+  openAsk();
+  await send();
+  assert.equal( ( $( "fleet-map-message-send-btn" ) as HTMLButtonElement ).disabled, true );
+  $( "fleet-map-message-close-btn" ).click();
+  answer( { delivered : true } );
+  await settle();
+  assert.equal( $( "fleet-map-notice" ).hidden, true );
+  openAsk();
+  await send();
+  h.map.close();
+  refuse( new Error( "late" ) );
+  await settle();
+  assert.ok( popup() === null, "a late failure reopened the pop-up" );
+} );
+
+test( "a pushed update repaints the cards and leaves the pop-up and its text alone", async () => {
+  const h = await talking();
+  openAsk();
+  box().value = "half written";
+  h.map.handleEvent( { seat : { ...blocked().seats[ 0 ], headline : "Changed.", waiting_on_user : false } } );
+  assert.equal( box().value, "half written" );
+  assert.ok( document.activeElement === box(), "a repaint took the focus" );
+  assert.deepEqual( asks(), [] );
+  $( "fleet-map-message-close-btn" ).click();
+  assert.ok( document.activeElement === document.querySelector( ".fleet-map-panel" ), "focus did not fall back to the panel" );
+} );
+
+test( "the mic hands the page the button and the text box", async () => {
+  const h = await talking();
+  openAsk();
+  $( "fleet-map-message-mic-btn" ).click();
+  assert.equal( h.dictated.length, 1 );
+  assert.ok( h.dictated[ 0 ]![ 0 ] === $( "fleet-map-message-mic-btn" ), "not the mic button" );
+  assert.ok( h.dictated[ 0 ]![ 1 ] === box(), "not the text box" );
+} );
+
+test( "Escape cancels a recording first, then closes the pop-up, then the map", async () => {
+  const h = await talking();
+  openAsk();
+  h.recording = true;
+  escape();
+  assert.ok( popup() !== null, "the first Escape closed the pop-up" );
+  escape();
+  assert.ok( popup() === null, "the second Escape left the pop-up" );
+  assert.ok( $( "fleet-map-overlay" ) !== null, "the second Escape closed the map" );
+  escape();
+  assert.ok( document.querySelector( '[data-testid="fleet-map-overlay"]' ) === null, "the map is still open" );
+} );
+
+test( "the backdrop does not throw away a message, and closing the map cancels its dictation", async () => {
+  const h = await talking();
+  openAsk();
+  $( "fleet-map-overlay" ).click();
+  assert.ok( popup() !== null, "a backdrop click closed the pop-up" );
+  openAsk();
+  assert.equal( all( "fleet-map-message-popup" ).length, 1 );
+  const before_ = h.cancels;
+  $( "fleet-map-close-btn" ).click();
+  assert.equal( h.cancels, before_ + 1 );
+  h.map.open();
+  assert.ok( popup() === null, "the old pop-up came back" );
+} );
+
+test( "Tab stays inside the pop-up", async () => {
+  await talking();
+  openAsk();
+  const tab = ( shiftKey = false ): void => { document.activeElement!.dispatchEvent( new KeyboardEvent( "keydown", { key : "Tab", shiftKey, bubbles : true } ) ); };
+  $( "fleet-map-message-send-btn" ).focus();
+  tab();
+  assert.ok( document.activeElement === $( "fleet-map-message-close-btn" ), "Tab left the pop-up from its end" );
+  tab( true );
+  assert.ok( document.activeElement === $( "fleet-map-message-send-btn" ), "Shift Tab left the pop-up from its start" );
 } );

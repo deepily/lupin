@@ -1089,6 +1089,9 @@ function bootMultiplexer(): void {
     sender       : stores.holdingArea,
     reader       : taskReaderFor(apiClient),
     approveLinks : { handleApproveLinkClick, handleViewLinkClick },
+    userEmail    : () => authManager.getCurrentUserEmail(),
+    authToken    : () => cachedAccessToken,
+    recorder     : recordingManager,
   });
 
   // Lane E WP14 / F8 — prediction-hint vote: the PredictionVoteStore is wired
