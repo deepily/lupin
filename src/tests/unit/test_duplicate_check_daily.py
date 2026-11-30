@@ -1452,3 +1452,14 @@ def test_the_job_summary_a_run_writes_carries_the_job_rows_mark_and_not_lupins( 
     assert dd.main( [ "--cap", "10", "--root", str( repo ), "--claude-cli-path", "/bin/claude" ], parts=parts, now=NOW, out=lambda text: None ) == 0
     summary = json.loads( ( tmp_path / "io" / "duplicate-check-daily" / "job-summary.json" ).read_text() )
     assert summary[ "fix_debt" ][ "own_mark" ] == "prefix:epic:dupcheck-app-"
+
+
+def test_only_a_daily_run_records_the_windows_changed_files( repo, tmp_path, monkeypatch ):
+    history( repo )
+    monkeypatch.setattr( dd.model_transport, "configure", lambda path=None: None )
+    out  = []
+    args = [ "--cap", "10", "--root", str( repo ), "--trigger", "cron", "--claude-cli-path", "/bin/claude" ]
+    assert dd.main( [ *args, "--baseline" ], parts=parts_of( tmp_path ), now=NOW, out=out.append ) == 0
+    assert dd.main( args, parts=parts_of( tmp_path ), now=NOW + datetime.timedelta( hours=1 ), out=out.append ) == 0
+    baseline, daily = json.loads( out[ 0 ] ), json.loads( out[ 1 ] )
+    assert baseline[ "mode" ] != daily[ "mode" ] and "changed_files" not in baseline and daily[ "changed_files" ]

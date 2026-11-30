@@ -21,6 +21,7 @@ from cosa.repo import code_health_settings as chs
 from cosa.repo.symindex import librarian_tick as lt
 from cosa.repo.symindex import spec as sp
 from cosa.repo.symindex import vector_refresh as vr
+from cosa.repo.symindex.candidates.errors import CandidateError
 from cosa.rest import job_service as svc
 from cosa.utils import polling
 from lupin_mcp import duplicate_check_daily as dd
@@ -482,3 +483,28 @@ def test_a_librarian_tick_with_no_wait_given_uses_the_server_wait( tmp_path, mon
     out = io.StringIO()
     assert lt.main( [ "--force", "--root", str( tmp_path / "lupin" ) ], environ={}, now=NOW, out=out, enabled_fn=lambda: True ) == 1
     assert "waited 7 seconds" in out.getvalue()
+
+
+def refresh_main( tmp_path, monkeypatch, writer_factory ):
+    """Ensures: runs the vector refresh with fixed row counts; ( code, its one run line )."""
+    monkeypatch.setattr( vr, "data_dir", lambda root: tmp_path / "data" )
+    monkeypatch.setattr( vr, "write_status", lambda *a: None )
+    monkeypatch.setattr( vr, "run_refresh", lambda *a, **k: ( 0, { "ran": True, "outcome": "fresh", "reason": "fresh" } ) )
+    code = vr.main( [ "--root", str( tmp_path / "repo" ) ], environ={ "LUPIN_JOB_TRIGGER": "cron" }, now=NOW, out=io.StringIO(), enabled_fn=lambda: True,
+                    writer_factory=writer_factory, client=object(), counts_fn=lambda: { "vector_rows": 5, "index_rows": 5 } )
+    line, = history.read_lines( tmp_path / "data" / "refresh" )
+    return code, line
+
+
+def test_a_finished_vector_refresh_puts_the_row_counts_on_its_line( tmp_path, monkeypatch ):
+    code, line = refresh_main( tmp_path, monkeypatch, lambda args: "writer" )
+    assert code == 0 and ( line[ "outcome" ], line[ "vector_rows" ], line[ "index_rows" ], line[ "reason" ] ) == ( "clean", 5, 5, "fresh" )
+    assert js.green_days( [ line ], "vector_refresh", zone="UTC" )[ "green" ] == 1
+
+
+@pytest.mark.parametrize( "error, reason", [ ( ValueError( "a worktree" ), "WORKTREE_ROOT: a worktree" ), ( CandidateError( "NO_KEY", "none set" ), "NO_KEY: none set" ) ] )
+def test_a_refused_vector_refresh_still_leaves_a_run_line( error, reason, tmp_path, monkeypatch ):
+    def refuse( args ): raise error
+    code, line = refresh_main( tmp_path, monkeypatch, refuse )
+    assert code == vr.EXIT_NAMED and ( line[ "trigger" ], line[ "vector_rows" ], line[ "reason" ] ) == ( "cron", 5, reason )
+    assert line[ "outcome" ] != "clean"
