@@ -257,10 +257,11 @@ Dev-box CLI parity (make the VM host feel like your dev box) — RUN FROM THE DE
                           on the VM starts every seat without the key and the reuse tools answer KEY_UNREADABLE.
                           The value travels on stdin: it is never in a command line, a log or this verb's output.
                           It says only set / replaced / unchanged. deploy runs it after the code sync.
-  push-dist             ship the built static/dist bundles (multiplexer, console, doc-podcast) from this
-                          checkout to the VM checkout, which git cannot carry. Prints each bundle's build time beside the newest
-                          source time, warning only. Refuses, sending nothing, naming
-                          any bundle not built here (npm run build). deploy runs it after the code sync.
+  push-dist [commit]    ship the built static/dist bundles (multiplexer, console, doc-podcast) to the
+                          VM checkout, which git cannot carry. With a commit, build them from it in a
+                          detached tree and stamp it; deploy does this with the commit it bundled.
+                          With none, ship this checkout's own: prints each bundle's build time beside
+                          the newest source time (warning only) and refuses any bundle not built here.
   install-refresh-cron [local|vm]
                           install the daily reuse-vector refresh cron lines on this host (local, the
                           default) or on the VM (vm), with nothing set by hand. On the VM it sets
