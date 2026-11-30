@@ -408,7 +408,7 @@ def settle( root, vm, sha, state, found ):
         return UP_TO_DATE, None, f"the VM already runs {sha[ :12 ]} (read)"
     if current is None: return VM_FAILED, "vm-sha", "the sha the VM runs could not be read"
     if current == "": return NO_STAMP, "vm-sha", ( f"the VM answered but {VM_DEPLOYED} holds no sha, so nothing was deployed; "
-                                                   f"restore it with {VM_SCRIPT} push-bundle <branch> --checkout" )
+                                                   f"restore it with {VM_SCRIPT} deploy <branch>" )
     if vm.idle() != 0: return DEFERRED, "venue", f"the VM's test server is busy or unknown, so {sha[ :12 ]} waits for the next run"
     result, stage, detail = promote( root, vm, sha, current )
     if result == PROMOTED: state[ "last_promoted_sha" ] = sha

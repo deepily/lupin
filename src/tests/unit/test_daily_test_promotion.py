@@ -351,7 +351,9 @@ def test_a_vm_that_answers_with_no_sha_stamp_is_its_own_result_and_nothing_is_de
     runner = Runner( **{ "vm-status": ( 0, "SUSPENDED" ), "run": ( 0, reply ) } )
     result, stage, detail = dtp.decide( str( repo ), vm_of( runner ), repo.new, { } )
     assert ( result, stage ) == ( dtp.NO_STAMP, "vm-sha" )
-    assert dtp.VM_DEPLOYED in detail and "push-bundle" in detail
+    # push-bundle --checkout would stamp without building or restarting, and the next run would call that tip promoted
+    assert dtp.VM_DEPLOYED in detail and detail.endswith( f"restore it with {dtp.VM_SCRIPT} deploy <branch>" )
+    assert "push-bundle" not in detail
     assert runner.calls == [ "vm-status", "vm-start", "run", "vm-suspend" ]
 
 
