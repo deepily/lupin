@@ -671,11 +671,15 @@ def quick_smoke_test():
             assert config_from_ini.length in TIERS
             assert isinstance( config_from_ini.include_intro, bool )
             print( f"✓ from_config loaded successfully (hosts={config_from_ini.host_a_personality.name}/{config_from_ini.host_b_personality.name})" )
+        except ( AssertionError, AttributeError ):
+            raise
         except Exception as e:
             print( f"⚠ from_config test skipped (config not available): {e}" )
 
         print( "\n✓ PodcastConfig smoke test completed successfully" )
 
+    except ( AssertionError, AttributeError ):
+        raise
     except Exception as e:
         print( f"\n✗ Smoke test failed: {e}" )
         import traceback
