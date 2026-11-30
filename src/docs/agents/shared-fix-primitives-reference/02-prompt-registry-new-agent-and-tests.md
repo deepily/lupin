@@ -143,9 +143,9 @@ git-strategy mapping, your own plan-writer. All of that is reused from `shared/`
 |-----------|----------------|
 | `src/tests/unit/test_tfe_phase3_fix.py::TestTFEPromptRegistration` | TFE prompts land in `FIX_PROMPT_BUILDERS["tfe"]` on import |
 | `src/tests/unit/test_tfe_phase3_fix.py::TestFixContextConstruction` | `FixExecutor` constructor receives the right context + callbacks |
-| `src/tests/unit/test_tfe_phase5_git.py::TestCommitAndPrMultiL1` | `commit_and_pr_multi()` level 1 path (commit_only N sequential commits) |
-| `src/tests/unit/test_tfe_phase5_git.py::TestCommitAndPrMultiL3` | `commit_and_pr_multi()` level 3+ path (branch + N commits + push + PR) |
-| `src/tests/unit/test_tfe_phase5_git.py::TestPhase5GitHelpers` | `resolve_trust_level`, `generate_slug`, static helpers |
+| `src/tests/unit/test_tfe_phase5_git.py::TestCommitAndPrMultiL1` | `commit_and_pr_multi()` `commit` path (commit_only N sequential commits) |
+| `src/tests/unit/test_tfe_phase5_git.py::TestCommitAndPrMultiL3` | `commit_and_pr_multi()` `branch_and_pr` path (branch + N commits + push + PR) |
+| `src/tests/unit/test_tfe_phase5_git.py::TestPhase5GitHelpers` | `generate_slug` and the orchestrator's static helpers |
 | `src/tests/unit/test_bfe_phase5.py` | BFE's `commit_and_pr_single()` path (inherited via the extraction shim) |
 | `src/tests/unit/test_bfe_fix.py` | BFE's `FixExecutor` callbacks still exercised through the post-extraction shim |
 | `src/tests/unit/test_bfe_git_ops.py` | `GitOps` async subprocess wrapper (unchanged since extraction) |

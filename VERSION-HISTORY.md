@@ -8,6 +8,8 @@ The current release's full narrative is in [WHATS-NEW.md](WHATS-NEW.md); the nar
 
 ---
 
+**The trust system is obsolete as of v0.2.4** and is removed in v0.2.5: [decision record](src/docs/decisions/2026.11.29-trust-system-removed.md). Entries below are left as written.
+
 **v0.2.3** (4 – 17 November 2026) — finished three things v0.2.2 left open. The decision proxy's 18 known defects were fixed and its trust model became a setting, with plain counting the default. The reuse backlog was judged: saved rulings rescued, Opus judging the rest under a daily budget, and 356 duplicate-check findings triaged. All 24 background jobs got a switch the running job honours. Both web clients show one merged jobs list, and the backup shrank from 22.3 GB to 5.3 GB.
 
 **v0.2.2** (30 September – 3 November 2026) — check for existing code before writing new code. Before a seat writes a new function, can it find out whether one exists? It built a wiki of 696 capability pages written from the code, and lookup tools that search it. It also built a **reuse gate** that refuses a merge whose new definitions carry no lookup record. Enforcement began on 3 November. A daily duplicate check now files what it finds, and coverage reached 100% across the whole frame. A docstring sweep took 29,838 lint findings to 0 behind a new `doclint` gate. The measurements of the checker itself were reported as found, including the negative ones.

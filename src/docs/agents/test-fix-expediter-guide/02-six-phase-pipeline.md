@@ -151,7 +151,7 @@ path (synthetic commits) without real code changes.
 **Goal**: commit the fixes as one branch with N commits and one PR.
 
 Delegates to `shared.GitStrategist.commit_and_pr_multi()` — see
-[Shared Primitives Reference §4](../shared-fix-primitives-reference/01-planwriter-gitstrategist-fixexecutor.md#4-gitstrategist--trust-aware-git-operations).
+[Shared Primitives Reference §4](../shared-fix-primitives-reference/01-planwriter-gitstrategist-fixexecutor.md#4-gitstrategist--git-operations).
 TFE's `run_phase5_git()` builds the `(cluster_id, title, files, commit_message)`
 tuples and hands them to the strategist.
 
@@ -172,13 +172,8 @@ Update the 4 stale PNGs for pages affected by the Session 383 layout width chang
 runs, `suite_abbrev` is the suite name (`unit`, `e2e`, etc.); for multi-suite, it's
 `mixed`. Example: `fix/2026-04-10-tfe-e2e-3-clusters`.
 
-**Trust level**: read via `_resolve_tfe_trust_level()`. The `test fix expediter trust mode`
-INI key supports four modes:
-
-- `inherit` (default) — read from the global SWE trust proxy, same as BFE
-- `fixed_l1` — force trust level 1 (commit_only) regardless of earned trust
-- `fixed_l3` — force trust level 3 (branch_and_pr) for testing
-- `shadow` — passive, compute but don't escalate
+**Git strategy**: the INI key `test fix expediter git strategy`, `commit` (default) or `branch_and_pr`. Any other
+value raises when the job starts.
 
 **Partial-progress semantics**: if the Coder broke the build mid-batch, the
 strategist's `commit_and_pr_multi()` leaves the successful commits in place.

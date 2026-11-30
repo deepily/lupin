@@ -6,6 +6,8 @@ The narratives for earlier releases are archived at the end of [VERSION-HISTORY.
 
 ---
 
+> **The trust system is obsolete as of v0.2.4.** v0.2.5 removes the decision proxy, its ratification and trust pages and its two tables. See [the decision record](src/docs/decisions/2026.11.29-trust-system-removed.md). Entries below are left as written.
+
 ## What's New in v0.2.4 — forecasts measured against real answers, a principle learner with a judge, and a test VM you can promote with one button
 
 v0.2.4 ran from 17 to 29 November 2026: 1,496 commits (1,173 without merges) across 1,451 files. It asked whether the decision proxy can forecast Rick's answers well enough to act on them. It measured that against real answers. Most added context did not help, and on yes/no questions always answering yes still beats the predictor. A second line of work built a principle learner, gold labels to grade it, and a judge to score forecasts by meaning. Those measurements are the evidence for retiring the trust system in v0.2.5.

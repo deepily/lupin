@@ -40,10 +40,7 @@ the sections that were actually wrong have been corrected in place and marked.
    They arrive in the same dict as real arguments. Which is why this is easy to get
    wrong. And a left-in `scheduled_at` is dropped **in silence** while the caller
    believes the job is scheduled.
-6. **During the migration window a new command runs in shadow mode before it is
-   flipped live**. `<agent> trust mode = shadow` in `lupin-app.ini`: compute and log
-   the decision, do not execute it.
-7. **The SWE-team surface is in scope too** —
+6. **The SWE-team surface is in scope too** —
    `.claude/skills/spin-up-swe-team/SKILL.md` names this process, because that is what
    a crew actually reads when standing up.
 
@@ -1759,7 +1756,6 @@ targeted to the correct user via `user_job_tracker`. The browser receives these 
 [LUPIN] Add one line to _AGENTIC_DESCRIPTIONS
 [LUPIN] Add the job-CONSTRUCTION branch to create_agentic_job() (still required; phase 5 will retire it)
 [LUPIN] NO *routing* if/elif anywhere — routing resolves through AskFlow + the registry
-[LUPIN] Start the command at "trust mode = shadow" in lupin-app.ini before flipping it live
 [LUPIN] Add <command> line to src/conf/prompts/agent-router-template-completion.txt  <-- REQUIRED for voice reachability
 [LUPIN] Add command key to src/conf/training/agent-router-*.json (NOT vox-cmd-*)     <-- reliability after next retrain
 [LUPIN] Create dedicated FastAPI router (Phase 5b)
@@ -4333,7 +4329,6 @@ Phase 5: Queue Integration
 [ ] Job-CONSTRUCTION branch added to create_agentic_job() (still required today)
 [ ] NO *routing* if/elif anywhere — routing resolves through AskFlow + the registry
 [ ] scheduled_at / monopolize NOT in the contract (queue directives, not agent args)
-[ ] Command starts at trust mode = shadow before being flipped live
 [ ] test_v2_registry_drift_guard.py green
 [ ] Dedicated FastAPI router created and registered in main.py
 

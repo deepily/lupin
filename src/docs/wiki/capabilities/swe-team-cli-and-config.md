@@ -17,7 +17,7 @@ pins:
 - Without `--lead-model` or `--worker-model`, the ids come from `swe team lead model` and `swe team worker model`. A missing key raises `MissingConfigKeyError`.
 - `SweTeamConfig` holds the two model names, which have no default in code.
 - It also holds the iteration, token, wall-clock, failure and file-change limits, a budget in dollars, and the check-in and message switches.
-- `enabled` and `dry_run` default to false. `trust_mode` defaults to `shadow`.
+- `enabled` and `dry_run` default to false.
 - `SweTeamConfig.from_config` reads 16 fields from keys that start with `swe team`. A missing key keeps the dataclass default. The read goes through `load_dataclass_from_ini` ([[agent-ini-config-loader]]).
 
 ## Don't

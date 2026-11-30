@@ -10,7 +10,6 @@
 
 - [Shared Fix Primitives Reference](../shared-fix-primitives-reference.md) — `PlanWriter`, `GitStrategist`, `FixExecutor`
 - [Test Fix Expediter Guide](../test-fix-expediter-guide.md) — sister agent for test-failure recovery
-- [Decision Proxy Admin Guide](../../proxy-admin-guide.md) — trust levels BFE uses for Phase 5 git strategy
 - R&D: [BFE plan index](../../../rnd/v0.1.6/2026.03.27-bug-fix-expediter/00-index.md)
 
 ---
@@ -21,7 +20,7 @@
 2. [Architecture](#2-architecture)
 3. [Six-Phase Pipeline](#3-six-phase-pipeline)
 4. [INI Reference](02-ini-trust-enabling-and-observability.md#4-ini-reference)
-5. [Trust-to-Git Mapping](02-ini-trust-enabling-and-observability.md#5-trust-to-git-mapping)
+5. [Git Strategy](02-ini-trust-enabling-and-observability.md#5-git-strategy)
 6. [How to Enable Auto-Fix](02-ini-trust-enabling-and-observability.md#6-how-to-enable-auto-fix)
 7. [Observability](02-ini-trust-enabling-and-observability.md#7-observability)
 8. [Troubleshooting](03-troubleshooting-and-code-map.md#8-troubleshooting)
@@ -48,7 +47,7 @@ gates. If everything checks out, it dispatches a `BugFixExpediterJob` to the
 1. A **Markdown plan document** under `io/swe-team/plans/{user_email}/` capturing
    the diagnosis, proposed fixes, and implementation log.
 2. **Code changes** on disk (applied by a Coder agent via the Claude Agent SDK).
-3. A **git commit** (and, at higher trust levels, a branch + PR via `gh`).
+3. A **git commit** (and, under the `branch_and_pr` git strategy, a branch + PR via `gh`).
 4. **Voice notifications** to the user through cosa-voice MCP at each phase.
 5. **Optionally**: a resubmission of the original failed job (Phase 6 auto-retry).
 
@@ -75,7 +74,7 @@ flowchart LR
     Gate1 -->|approved| P2[Phase 2: Propose<br/>1-3 fix alternatives]
     P2 --> Gate2{Voice Gate<br/>Select fix}
     Gate2 -->|fix selected| P3[Phase 3: Fix<br/>Coder + Tester loop]
-    P3 --> P5[Phase 5: Git Strategy<br/>trust-level mapping]
+    P3 --> P5[Phase 5: Git Strategy]
     P5 --> P6[Phase 6: Resubmit<br/>original job]
     P6 --> Todo[Back to Todo Queue]
 ```
@@ -145,9 +144,7 @@ to `io/swe-team/plans/{user_email}/YYYY.MM.DD-{slug}-plan.md`. The document stru
 is described in the [Shared Primitives Reference](../shared-fix-primitives-reference/01-planwriter-gitstrategist-fixexecutor.md#3-planwriter--markdown-plan-docs).
 
 **Voice gate**: `_voice_gate_proposal()` presents the fix list to the user via
-cosa-voice `present_choices()`. User selects exactly one fix (or rejects all). In
-shadow/suggest trust modes the gate is always human-driven; in active mode with
-high confidence the `_auto_select_fix()` helper may auto-select.
+cosa-voice `present_choices()`. User selects exactly one fix (or rejects all).
 
 ### Phase 3: Fix
 
@@ -180,18 +177,15 @@ tester feedback, then re-delegates. On max iterations, escalates via
 **Output**: `FixResult` with `applied`, `success`, `details`, `retry_eligible` plus
 Phase 5 git fields (populated in the next phase).
 
-### Phase 5: Trust Proxy + Git Strategy
+### Phase 5: Git Strategy
 
-**Goal**: commit the fix to git according to the earned trust level for the
-fix's category.
+**Goal**: commit the fix according to the configured git strategy.
 
-**Source of trust level**: the SWE Team Trust Proxy — same one documented in the
-[Decision Proxy Admin Guide](../../proxy-admin-guide.md). The level decides between `commit_only`
-(trust levels 1 and 2) and `branch_and_pr` (level 3 and above). It is above 1 only with
-`decision proxy earned trust enabled` on; see [Trust-to-Git Mapping](02-ini-trust-enabling-and-observability.md#5-trust-to-git-mapping).
+**Source of the strategy**: the INI key `bug fix expediter git strategy`, `commit` (default) or `branch_and_pr`;
+see [Git Strategy](02-ini-trust-enabling-and-observability.md#5-git-strategy).
 
 **Git ops**: delegated to `shared.GitStrategist.commit_and_pr_single()` (see
-[Shared Primitives Reference §4](../shared-fix-primitives-reference/01-planwriter-gitstrategist-fixexecutor.md#4-gitstrategist--trust-aware-git-operations)).
+[Shared Primitives Reference §4](../shared-fix-primitives-reference/01-planwriter-gitstrategist-fixexecutor.md#4-gitstrategist--git-operations)).
 BFE's orchestrator builds the commit message and PR body; the strategist
 handles the actual git/gh calls.
 

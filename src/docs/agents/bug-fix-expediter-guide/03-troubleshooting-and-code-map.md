@@ -145,6 +145,5 @@ is. The guide you're reading now explains how to use and maintain it.
 
 - **[Shared Fix Primitives Reference](../shared-fix-primitives-reference.md)** — `PlanWriter`, `GitStrategist`, `FixExecutor` details
 - **[Test Fix Expediter Guide](../test-fix-expediter-guide.md)** — sister agent for test-failure recovery, shares the same Phase 3 and Phase 5 engines
-- **[Decision Proxy Admin Guide](../../proxy-admin-guide.md)** — trust levels and ratification workflow
 - **[REST API Reference](../../rest-api-reference.md)** — `/api/bug-fix-expediter/submit` endpoint schema
 - **[Agentic Voice Workflow Skill](../../../workflow/agentic-voice-workflow.md)** — conventions for building any new agentic job

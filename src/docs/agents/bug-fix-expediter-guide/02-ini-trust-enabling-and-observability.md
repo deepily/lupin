@@ -1,4 +1,4 @@
-> Part 2 of 3 of the [Bug Fix Expediter (BFE) Guide](../bug-fix-expediter-guide.md): sections 4 to 7, INI keys, trust-to-git, enabling auto-fix, observability.
+> Part 2 of 3 of the [Bug Fix Expediter (BFE) Guide](../bug-fix-expediter-guide.md): sections 4 to 7, INI keys, git strategy, enabling auto-fix, observability.
 
 ## 4. INI Reference
 
@@ -20,8 +20,8 @@ entries live in `src/conf/lupin-app-splainer.ini`.
 | `bug fix expediter narrate progress` | `true` | Voice breadcrumbs during each phase. Set false for silent overnight runs. |
 | `bug fix expediter auto retry on fix` | `false` | Phase 6 auto-resubmit of the original job after a successful fix. |
 | `bug fix expediter require user confirm` | `true` | Ask user confirmation at Phase 1 (diagnosis) and Phase 2 (fix selection) gates. |
-| `bug fix expediter trust mode` | `shadow` | Trust proxy mode: `shadow` (level 1, commit_only), `suggest` (level 2, commit_only), `active` (level 3+, branch_and_pr). |
-| `bug fix expediter push fix branch enabled` | `false` | Whether trust level 3 and above pushes the fix branch and opens the PR. Off, the fix stays a local commit on its fix branch and the run says nothing was pushed. |
+| `bug fix expediter git strategy` | `commit` | `commit` commits on the current branch; `branch_and_pr` makes a fix branch. Any other value raises when the job starts. |
+| `bug fix expediter push fix branch enabled` | `false` | Whether `branch_and_pr` pushes the fix branch and opens the PR. Off, the fix stays a local commit on its fix branch and the run says nothing was pushed. |
 
 **Config loading**: `BugFixExpediterConfig.from_config(config_mgr)` reads all keys
 with type coercion (int/float/bool/string) based on dataclass field annotations.
@@ -47,38 +47,22 @@ not E2E) leave overrides unset → use INI defaults.
 
 ---
 
-## 5. Trust-to-Git Mapping
+## 5. Git Strategy
 
-Shared with TFE — see [Shared Primitives Reference §4](../shared-fix-primitives-reference/01-planwriter-gitstrategist-fixexecutor.md#4-gitstrategist--trust-aware-git-operations)
-for the canonical table. In summary:
+Shared with TFE, see [Shared Primitives Reference §4](../shared-fix-primitives-reference/01-planwriter-gitstrategist-fixexecutor.md#4-gitstrategist--git-operations).
 
-| Trust Level | `trust_mode` value | Git Strategy | Produces |
-|-------------|---------------------|--------------|----------|
-| Level 1 Shadow | `shadow` | `commit_only` | Commit on current branch |
-| Level 2 Suggest | `suggest` | `commit_only` | Commit on current branch |
-| Level 3+ Active | `active` | `branch_and_pr` | New `fix/YYYY-MM-DD-{slug}` branch + push + PR via `gh` |
-| `gh` missing | any | `branch_only` (degraded) | Branch + commit + push; no PR |
-| Proxy down | any | `commit_only` (fallback) | Commit on current branch |
+| `bug fix expediter git strategy` | Result | Produces |
+|---|---|---|
+| `commit` (default) | `commit_only` | Commit on the current branch |
+| `branch_and_pr` | `branch_and_pr` | New `fix/YYYY-MM-DD-{slug}` branch + push + PR via `gh` |
+| `branch_and_pr`, `gh` missing | `branch_only` (degraded) | Branch + commit + push; no PR |
 
 **The push is behind its own flag.**
 
-At trust level 3 and above the `branch_and_pr` row applies only when
-`bug fix expediter push fix branch enabled` is `true`. It is `false` by default. With it off, BFE commits the fix on a
+The `branch_and_pr` row applies only when `bug fix expediter push fix branch enabled` is `true`. It is `false` by default. With it off, BFE commits the fix on a
 new `fix/...` branch, pushes nothing, opens no PR and checks the original branch out again. The result is
 `commit_only`. Its error reads "push disabled (bug fix expediter push fix branch enabled is false): nothing was
-pushed and no pull request was opened". TFE has its own key. Trust levels 1 and 2 never push.
-
-The trust level is read at Phase 5 time via
-`GitStrategist.resolve_trust_level(orchestrator.proxy, fix_text)`. If the SWE Team Trust
-Proxy isn't wired up (e.g., local dev without the proxy DB), the resolver returns
-level 1. BFE then operates in commit-only mode regardless of the `trust_mode` INI setting.
-
-**Earned trust is behind a switch.** `decision proxy earned trust enabled` ships `false`.
-With it off, no stored trust is loaded and the level is always 1. With it on, BFE loads the dead job
-owner's stored `swe` trust at start. It then takes the level of the category that the selected fix's
-title and description are classified into. It stays at level 1 in `shadow` trust mode, which is the
-shipped mode, and for a category the circuit breaker refuses. In `suggest` mode it stops at level 2,
-so only `active` mode creates a fix branch.
+pushed and no pull request was opened". TFE has its own key. The `commit` strategy never pushes.
 
 **Commit message format**: `[BFE] Fix: {first 60 chars of fix.details}` (or
 `[BFE] Fix` if details is empty). PR title follows the same convention.
@@ -103,27 +87,22 @@ This unblocks:
 Restart the FastAPI server (`src/scripts/run-fastapi-lupin.sh`) or wait for
 auto-reload if running in dev mode.
 
-### Step 2: Choose your trust mode
+### Step 2: Choose your git strategy
 
-Start with `shadow` (the default). In shadow mode, BFE will:
-- Diagnose, propose, and fix as normal
-- Commit to your current branch (no automatic branching)
-- Never push or create PRs without your explicit intervention
+Start with `commit` (the default). BFE then:
+- Diagnoses, proposes, and fixes as normal
+- Commits to your current branch (no automatic branching)
+- Never pushes or creates PRs
 
-Monitor BFE's behavior for a few runs before moving to `suggest` or `active`.
-
-To graduate to `active` (level 3+ branching + PR):
+To have it branch and open a PR:
 
 ```ini
-bug fix expediter trust mode = active
+bug fix expediter git strategy = branch_and_pr
 bug fix expediter push fix branch enabled = true
 ```
 
-The second line is what allows the push. Left at its default `false`, `active` still branches and commits locally but pushes nothing.
-
-This requires a populated SWE Team Trust Proxy and functional `gh` CLI.
-See the [Decision Proxy Admin Guide](../../proxy-admin-guide.md) for how to earn
-level 3+ trust through the ratification workflow.
+The second line is what allows the push. Left at its default `false`, `branch_and_pr` still branches and commits locally but pushes nothing.
+This requires a working `gh` CLI.
 
 ### Step 3: Enable Phase 6 auto-retry (optional)
 
@@ -195,10 +174,10 @@ bug fix expediter narrate progress = false
 
 ### Git history
 
-At level 3+ trust, BFE creates branches named `fix/YYYY-MM-DD-{slug}`. Use `git branch --all`
+Under `branch_and_pr`, BFE creates branches named `fix/YYYY-MM-DD-{slug}`. Use `git branch --all`
 to find them, or check the PR list on GitHub (`gh pr list --state all`).
 
-At trust levels 1 and 2, fixes land as new commits on your current branch with `[BFE] Fix:`
+Under the `commit` strategy, fixes land as new commits on your current branch with `[BFE] Fix:`
 prefixes. Use `git log --grep="\[BFE\]"` to find them.
 
 ### Debug logging

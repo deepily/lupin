@@ -471,7 +471,6 @@ One row per topic; every path below exists (checked by `src/tests/unit/test_clau
 | WebSocket troubleshooting and settings | `src/docs/websocket-troubleshooting.md`, `src/docs/websocket-configuration.md` | a socket does not connect or receive events |
 | WebSocket auth and transport in the web client | `src/docs/wiki/capabilities/web-client-transport-and-auth.md` | the client cannot authenticate |
 | Notification API | `src/docs/notification-api.md` | emitting or routing a notification |
-| Decision proxy administration | `src/docs/proxy-admin-guide.md` | trust dashboard, ratification |
 | Interactive proxy testing (auto-answer) | `src/docs/automated-interactive-testing.md` | running the interactive proxy suite |
 | Voice and MCP onboarding | `src/docs/cosa-voice-onboarding.md` | a seat has no voice or MCP tools |
 | Agentic voice workflow | `src/workflow/agentic-voice-workflow.md` | building a new voice-I/O job |
@@ -660,7 +659,6 @@ When modifying code in these areas, update the corresponding documentation:
 | `lupin-app.ini` `websocket available events` | `src/docs/websocket-events.md`, `websocket-configuration.md` |
 | New router added | `src/docs/rest-api-reference.md` quick-reference table |
 | Auth services (`jwt_service`, `user_service`, etc.) | `src/docs/auth/architecture-overview.md` |
-| Decision proxy / trust logic | `src/docs/proxy-admin-guide.md` |
 | Frontend page routes | `src/docs/rest-api-reference.md` (Pages section) |
 | `src/cosa/agents/bug_fix_expediter/` | `src/docs/agents/bug-fix-expediter-guide.md` |
 | `src/cosa/agents/test_fix_expediter/` | `src/docs/agents/test-fix-expediter-guide.md` |

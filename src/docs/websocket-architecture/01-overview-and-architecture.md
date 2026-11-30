@@ -68,7 +68,7 @@ fans out to both, and the audio socket then correctly declines queue events. Tho
 
 **Session ID formats**:
 - Browser sessions: `"adjective noun"` (e.g., `wise penguin`, `happy cat`)
-- Programmatic sessions: `"prefix-identifier"` (e.g., `cc-listener-72116632`, `proxy-ratify`)
+- Programmatic sessions: `"prefix-identifier"` (e.g., `cc-listener-72116632`)
 
 The `cc-listener-` prefix identifies programmatic listener sessions (e.g., Claude Code agents) vs. browser clients.
 

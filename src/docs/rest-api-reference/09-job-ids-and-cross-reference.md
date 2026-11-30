@@ -21,7 +21,6 @@
 | Topic | Document |
 |-------|----------|
 | Notification system | [`notification-api.md`](../notification-api.md) |
-| Decision proxy | [`proxy-admin-guide.md`](../proxy-admin-guide.md) |
 | WebSocket architecture | [`websocket-architecture.md`](../websocket-architecture.md) |
 | WebSocket events | [`websocket-events.md`](../websocket-events.md) |
 | CC transcript console | [`websocket-events.md`](../websocket-events.md) § CC Transcript Console Events |
