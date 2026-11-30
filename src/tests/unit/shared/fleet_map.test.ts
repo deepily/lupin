@@ -293,6 +293,14 @@ test( "a row that is no longer held gets a view link and no approve link", async
   assert.ok( drawer.querySelector( 'a[href="/app/tasks/view?row=eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"]' ) !== null );
 } );
 
+test( "the drawer's links use the prefixes the approve-link module claims", async () => {
+  await opened();
+  clip( TIBERIUS ).click();
+  const hrefs = [ ...$( "fleet-map-drawer" ).querySelectorAll( "a" ) ].map( ( a ) => a.getAttribute( "href" )! );
+  assert.equal( hrefs.filter( ( h ) => h.startsWith( approveLinks.APPROVE_LINK_PREFIX ) ).length, 1 );
+  assert.equal( hrefs.filter( ( h ) => h.startsWith( approveLinks.VIEW_LINK_PREFIX ) ).length, 4 );
+} );
+
 test( "the approve link sends the approve move through the page's sender", async () => {
   const h = await opened();
   clip( TIBERIUS ).click();
