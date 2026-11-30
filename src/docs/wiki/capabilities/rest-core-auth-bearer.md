@@ -1,6 +1,6 @@
 ---
 capability: rest-core-auth-bearer
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
   - cosa.rest.auth.HTTPBearerWith401@d23afa58b9
   - cosa.rest.auth.TokenExpiredException@b1744385ae

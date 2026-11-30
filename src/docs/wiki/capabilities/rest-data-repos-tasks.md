@@ -1,6 +1,6 @@
 ---
 capability: rest-data-repos-tasks
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
   - cosa.rest.db.repositories.task_repository.TaskRepository@78ae97fa6d
   - cosa.rest.db.repositories.approval_setting_repository.ApprovalSettingRepository@8a1babb9aa

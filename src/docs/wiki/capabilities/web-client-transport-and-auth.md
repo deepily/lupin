@@ -1,6 +1,6 @@
 ---
 capability: web-client-transport-and-auth
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
   - src.lupin_app.static.js.multiplexer.boot.bootMultiplexer@0c1348b23f
   - src.lupin_app.static.js.multiplexer.transport.QueueTransport.BaseTransportImpl@65b2a06f2b

@@ -242,6 +242,17 @@ def test_every_seeded_wiki_finding_fires( tmp_path, monkeypatch ):
     assert not any( k[ 0 ] in ( "stale", "unindexed", "dangling" ) and k[ 1 ] == "good-page" for k in kinds )
 
 
+def test_a_page_pinned_under_the_current_algorithm_goes_stale_when_its_source_changes( tmp_path, monkeypatch ):
+    monkeypatch.setenv( "LUPIN_ROOT", str( REPO_ROOT ) )
+    old  = _gen( tmp_path, "o" ); new = _gen( tmp_path, "n", edit="a - b" )
+    wiki = tmp_path / "wiki"; wiki.mkdir()
+    ( wiki / "INDEX.md" ).write_text( WIKI_INDEX, encoding="utf-8" )
+    sid  = "repo:pkg.util.public_fn"
+    _page( wiki, "good-page", [ ( sid, _live( old )[ sid ] ) ], algo=_algo( old ) )
+    assert not any( f[ "kind" ] == "stale" for f in queue( wiki, old ) )
+    assert [ ( f[ "page" ], f[ "symbol" ] ) for f in queue( wiki, new ) if f[ "kind" ] == "stale" ] == [ ( "good-page", sid ) ]
+
+
 def test_orphans_are_counted_per_package_until_the_package_has_a_page( tmp_path, monkeypatch ):
     monkeypatch.setenv( "LUPIN_ROOT", str( REPO_ROOT ) )
     gen  = _gen( tmp_path, "g" )

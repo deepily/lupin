@@ -1,6 +1,6 @@
 ---
 capability: rest-job-registry
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
   - cosa.rest.job_registry.load_registry@1a5035968f
   - cosa.rest.job_registry.reporting_on@b552249ccd

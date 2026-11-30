@@ -1,6 +1,6 @@
 ---
 capability: utils-recency-weight
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
   - cosa.utils.recency_weight.recency_weight@ec7955b59e
 ---

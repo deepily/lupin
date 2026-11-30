@@ -1,6 +1,6 @@
 ---
 capability: reuse-behaviour-duplicate-check-table
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
   - lupin_mcp.reuse_behaviour.read_check_run@41ee1e4bfe
   - lupin_mcp.reuse_behaviour.read_check_runs@f7b74a6522

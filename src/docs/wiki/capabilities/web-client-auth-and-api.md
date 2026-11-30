@@ -1,6 +1,6 @@
 ---
 capability: web-client-auth-and-api
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
   - src.lupin_app.static.js.multiplexer.api.ApiClient.ApiError@6437b0ad51
   - src.lupin_app.static.js.multiplexer.api.ApiClient.apiErrorDetail@cd870ed256

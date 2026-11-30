@@ -1,6 +1,6 @@
 ---
 capability: preference-replay-calibration-scores
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
   - cosa.research.preference_replay.calibration_fit.binary_brier@fda0621096
   - cosa.research.preference_replay.calibration_fit.band_calibration@8a6fb0e0e4

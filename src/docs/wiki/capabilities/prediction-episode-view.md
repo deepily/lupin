@@ -1,6 +1,6 @@
 ---
 capability: prediction-episode-view
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
   - cosa.agents.prediction_engine.episode_view.capture_fields@76e835b244
   - cosa.agents.prediction_engine.episode_view.episode_view@17e927ce2c

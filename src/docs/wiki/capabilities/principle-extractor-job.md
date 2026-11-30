@@ -1,6 +1,6 @@
 ---
 capability: principle-extractor-job
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
   - cosa.agents.principle_learner.enqueue_after_answer.enqueue_after_answer@ab3b706698
   - cosa.agents.principle_learner.enqueue_after_answer.is_enabled@b49876fbb2

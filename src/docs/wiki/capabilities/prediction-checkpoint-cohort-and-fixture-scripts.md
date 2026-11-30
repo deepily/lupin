@@ -1,6 +1,6 @@
 ---
 capability: prediction-checkpoint-cohort-and-fixture-scripts
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
   - scripts.filter_stop_hook_cards.stop_hook_ids@2b1a6318e3
   - scripts.filter_stop_hook_cards.split_cohort@857029fe35

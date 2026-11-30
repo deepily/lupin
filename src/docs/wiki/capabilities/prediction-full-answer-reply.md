@@ -1,6 +1,6 @@
 ---
 capability: prediction-full-answer-reply
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
   - cosa.agents.prediction_engine.context_baseline.build_full_user_prompt@9ccc5d54f0
   - cosa.agents.prediction_engine.context_baseline.parse_full@ea9edff1f0

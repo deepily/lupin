@@ -1,6 +1,6 @@
 ---
 capability: agent-notification-answer-source
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
   - cosa.agents.utils.agent_notification_dispatcher.ConfirmationAnswer@56a57ccd2a
   - cosa.agents.utils.agent_notification_dispatcher.answer_source_of@1c3acdfa0e

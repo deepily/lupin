@@ -1,6 +1,6 @@
 ---
 capability: opus-twin-forecasts
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
   - cosa.agents.prediction_engine.opus_twins.OpusBaseline@1ee1c5605d
   - cosa.agents.prediction_engine.opus_twins.baseline_gate@dd68319e38

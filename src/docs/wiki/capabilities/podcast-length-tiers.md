@@ -1,6 +1,6 @@
 ---
 capability: podcast-length-tiers
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
   - cosa.agents.podcast_generator.length.LengthTier@0193e11e01
   - cosa.agents.podcast_generator.length.count_spoken_words@ddfc3bb057

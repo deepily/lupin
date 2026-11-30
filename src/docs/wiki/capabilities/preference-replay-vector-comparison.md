@@ -1,6 +1,6 @@
 ---
 capability: preference-replay-vector-comparison
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
   - cosa.research.preference_replay.vector_comparison.ControlFailed@2c3e9df680
   - cosa.research.preference_replay.vector_comparison.band_counts@595a028a00

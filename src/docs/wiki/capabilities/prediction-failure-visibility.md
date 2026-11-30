@@ -1,6 +1,6 @@
 ---
 capability: prediction-failure-visibility
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
   - cosa.agents.prediction_engine.failure_visibility.is_failure_reason@4607587432
   - cosa.agents.prediction_engine.failure_visibility.log_failure@c15ef99bbd

@@ -1,6 +1,6 @@
 ---
 capability: preference-replay-reports
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
   - cosa.research.preference_replay.checkpoint_report.CheckpointMismatch@2811151b0e
   - cosa.research.preference_replay.checkpoint_report.deferral@8affdd7a51

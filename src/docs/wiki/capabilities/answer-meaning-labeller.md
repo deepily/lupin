@@ -1,6 +1,6 @@
 ---
 capability: answer-meaning-labeller
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
   - cosa.agents.answer_meaning.rules.card_text_of@ca318cf5b1
   - cosa.agents.answer_meaning.rules.draft_of@eac6024c9c

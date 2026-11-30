@@ -1,6 +1,6 @@
 ---
 capability: bounded-cc-client-base
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
   - cosa.agents.shared.bounded_cc_client.BoundedCCClientBase@d380d12aa3
   - cosa.agents.shared.bounded_cc_client.BoundedCCCostEstimate@8ccbf81751

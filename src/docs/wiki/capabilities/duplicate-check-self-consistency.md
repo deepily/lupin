@@ -1,6 +1,6 @@
 ---
 capability: duplicate-check-self-consistency
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
   - lupin_mcp.duplicate_check_self_consistency.own_lines@f9690710b3
   - lupin_mcp.duplicate_check_self_consistency.sample_ids@4c09ad7c83

@@ -1,6 +1,6 @@
 ---
 capability: prediction-engine
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
   - cosa.agents.prediction_engine.prediction_engine.PredictionEngine@7306e61c4b
   - cosa.agents.prediction_engine.prediction_engine.PredictionEngine.predict@d8d8445bfa

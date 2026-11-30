@@ -1,6 +1,6 @@
 ---
 capability: unit-network-guard-live-servers
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
   - cosa.utils.unit_network_guard.LiveServerRefused@28c12a7733
   - cosa.utils.unit_network_guard.dial_mode@b6ed772a7d

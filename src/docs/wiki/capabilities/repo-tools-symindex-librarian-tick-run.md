@@ -1,6 +1,6 @@
 ---
 capability: repo-tools-symindex-librarian-tick-run
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
   - cosa.repo.symindex.librarian_tick.run_tick@b96ba65066
   - cosa.repo.symindex.librarian_tick.run_mobile@59bfbe1b4b

@@ -1,6 +1,6 @@
 ---
 capability: job-health-rows
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
   - lupin_arbiter_app.job_alert_watcher.reasons_text@d9c44dda9b
   - lupin_arbiter_app.job_alert_watcher.row_fingerprint@75a515662e

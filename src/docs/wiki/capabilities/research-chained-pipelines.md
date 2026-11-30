@@ -1,6 +1,6 @@
 ---
 capability: research-chained-pipelines
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
   - cosa.agents.deep_research_to_podcast.job.DeepResearchToPodcastJob@aafbd067de
   - cosa.agents.deep_research_to_presentation.job.DeepResearchToPresentationJob@1b18bbe364

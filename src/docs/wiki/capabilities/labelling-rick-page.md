@@ -1,6 +1,6 @@
 ---
 capability: labelling-rick-page
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
   - cosa.repo.labelling.rick_page.kind_of@b8a12b6471
   - cosa.repo.labelling.rick_page.relations_for@3c62cf406e

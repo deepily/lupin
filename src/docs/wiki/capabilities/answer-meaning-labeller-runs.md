@@ -1,6 +1,6 @@
 ---
 capability: answer-meaning-labeller-runs
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
   - cosa.agents.answer_meaning.runner.bound_labeller@f237dd996c
   - cosa.agents.answer_meaning.runner.meaning_of@14b055702c

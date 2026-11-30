@@ -1,6 +1,6 @@
 ---
 capability: principle-extractor-switches
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
   - cosa.agents.principle_learner.extractor_prompt.switch_on@467bb3b876
   - cosa.agents.principle_learner.extractor_prompt.active_tags@09fa7acf52

@@ -1,6 +1,6 @@
 ---
 capability: judge-validation
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.x918c89/ts5.9.3
 pins: [
   cosa.agents.prediction_engine.answer_judge.JudgeReplyError@4c74edf80c, cosa.agents.prediction_engine.answer_judge.JudgeHashMismatch@c7bc5334df, cosa.agents.prediction_engine.answer_judge.build_user_prompt@47f3612c27, cosa.agents.prediction_engine.answer_judge.parse_verdict@559fa4899b, cosa.agents.prediction_engine.answer_judge.judge_model@ed2af9866f, cosa.agents.prediction_engine.answer_judge.judge_identity@7654e0ad8a, cosa.agents.prediction_engine.answer_judge.check_identity@0d8c6223bc, cosa.agents.prediction_engine.answer_judge.request_settings@04e170010f, cosa.agents.prediction_engine.answer_judge.make_judge@6b7c3c0f2f,
   cosa.research.judge_validation.capture.load_cases@ee26cfd73e, cosa.research.judge_validation.capture.capture_case@10c0605bb9, cosa.research.judge_validation.capture.replay_complete@0290fca8bb, cosa.research.judge_validation.capture.main@41d7711570,

@@ -1,6 +1,6 @@
 ---
 capability: prediction-three-way-stance
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
   - cosa.agents.prediction_engine.three_way_stance.backoff_prior@a5c43f7151
   - cosa.agents.prediction_engine.three_way_stance.is_owners_human_answer@68f827eb73

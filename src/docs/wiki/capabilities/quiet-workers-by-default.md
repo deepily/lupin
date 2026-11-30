@@ -1,6 +1,6 @@
 ---
 capability: quiet-workers-by-default
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
   - lupin_mcp.worker_voice_mode.resolve_worker_voice_mode@02b7cc6141
   - lupin_mcp.worker_voice_mode.worker_voice_env@2f30f24666

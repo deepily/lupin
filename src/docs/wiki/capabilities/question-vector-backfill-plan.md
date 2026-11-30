@@ -1,6 +1,6 @@
 ---
 capability: question-vector-backfill-plan
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
   - scripts.backfill_missing_question_vectors.RefusedPlan@bcbc3e3b92
   - scripts.backfill_missing_question_vectors.CountMismatch@86c6b91be2

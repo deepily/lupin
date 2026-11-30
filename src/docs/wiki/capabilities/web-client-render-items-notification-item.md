@@ -1,6 +1,6 @@
 ---
 capability: web-client-render-items-notification-item
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
   - src.lupin_app.static.js.multiplexer.render.templates.notificationItem.renderNotificationItem@0645da1400
   - src.lupin_app.static.js.multiplexer.render.templates.notificationItem.expiredBadge@fd988874c8

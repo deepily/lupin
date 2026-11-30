@@ -1,6 +1,6 @@
 ---
 capability: mcp-session-spawn-and-reap
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
   - lupin_mcp.session_spawner.spawn_sessions@410e6337dc
   - lupin_mcp.session_spawner.default_fleet_gate@2ee57b8598

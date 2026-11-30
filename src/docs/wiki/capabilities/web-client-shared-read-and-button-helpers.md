@@ -1,6 +1,6 @@
 ---
 capability: web-client-shared-read-and-button-helpers
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
   - src.lupin_app.static.js.multiplexer.shared.afterWriteRead.stampFreshRead@fab2827831
   - src.lupin_app.static.js.multiplexer.stores.polling.createSingleFlightRead@da0b9a0b05

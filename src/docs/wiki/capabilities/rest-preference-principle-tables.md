@@ -1,6 +1,6 @@
 ---
 capability: rest-preference-principle-tables
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
   - cosa.rest.postgres_models.PreferencePrinciple@312e0d50cf
   - cosa.rest.postgres_models.PreferenceEvidence@3d9108fa6c
