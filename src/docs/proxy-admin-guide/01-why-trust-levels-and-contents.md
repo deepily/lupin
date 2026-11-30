@@ -2,6 +2,8 @@
 
 # Decision Proxy — Admin Guide
 
+The trust pages, the `/api/proxy` routes and the SWE team's use of the proxy were retired in v0.2.5.
+
 **Audience**: Lupin administrators who review and ratify proxy decisions
 
 **Pages covered**: `/app/admin/proxy-dashboard` and `/app/admin/proxy-ratify`
@@ -94,14 +96,13 @@ No base default of Level 1 sits behind it.
 **Category caps.** A category never rises above its cap, whatever it earns.
 Shipped caps are 3 for deployment, destructive and architecture, and 5 for testing, dependencies and general.
 The `lupin-app.ini` keys `swe engineering proxy deployment cap level`, and the same with `destructive` or `architecture` in place of `deployment`, set the first three.
-They now take effect when a SWE job starts.
-A value outside 1 to 5 is refused with an error when the job builds its proxy.
+They take effect when the strategy is built.
+A value outside 1 to 5 is refused with an error when the strategy is built.
 
 **How a category earns its level.** The default count model counts **approved** decisions. Each is weighted
 down with age (half-life 14 days, window 30 days). The levels start at 50, 200, 500 and 1000 weighted successes
 for Levels 2 to 5. Rejections earn nothing and subtract nothing; the circuit breaker below uses them.
-Your ratification adds to the counters and sets no level. A SWE job rebuilds its tracker from the counters at start, and the level follows.
-The dashboard shows the level the SWE team orchestrator stores after each answered confirmation and each breaker trip.
+Ratification, the dashboard and the SWE team's storing of levels were retired in v0.2.5.
 
 ### The 6 SWE Categories
 
@@ -116,7 +117,7 @@ The dashboard shows the level the SWE team orchestrator stores after each answer
 
 ### Trust Modes
 
-The proxy operates in one of four modes, set globally from the Trust Dashboard:
+The proxy operates in one of four modes, set globally. The Trust Dashboard that set it was retired in v0.2.5.
 
 | Mode | Description |
 |------|-------------|
@@ -151,7 +152,7 @@ these hold:
    proxy's own login.
 
 When it defers, no answer is posted. The question stays in your notifications, as for any
-other deferred decision. The Trust Dashboard shows the **defer** badge and the reason
+other deferred decision. The stored reason reads
 `user available (active hours, connected); the proxy would have answered: ...`. The stored
 decision keeps the answer the proxy would have given. The statistics count these as
 `decisions_deferred_to_user`.
@@ -176,14 +177,7 @@ connected: <cause>`. This is the ruling "Proxy answers". It is one constant,
 would make the proxy defer on doubt. The sessions answer is reused for 10 seconds, so a
 connection that opens or closes can take that long to be seen.
 
-**The SWE team gate has its own switch**. The SWE team orchestrator asks the same strategy
-in-process. At an `act` decision it approves without asking anyone, whatever the hour.
-The key `swe engineering proxy ask before act` changes that. It ships `false`, which keeps
-today's behaviour. Set it `true` and an `act` decision no longer approves by itself.
-The gate sends the question as a notification, the route the Decision Proxy watches.
-The proxy then answers when you are away and defers when you are connected. Other decision kinds (suggest, defer, shadow) behave the same either way. The
-orchestrator reads the key when a SWE job starts.
-
-Not measured: whether any SWE job runs in active trust mode today.
+**The SWE team gate was retired in v0.2.5**. The SWE team no longer asks the strategy, so the key
+`swe engineering proxy ask before act` changes nothing.
 
 ---
