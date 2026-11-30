@@ -5,7 +5,8 @@ Fail a dev-database test run that leaves rows owned by a test account behind.
 The rule: a test that writes rows to a shared database removes them before it finishes, and fails if it cannot.
 The runner takes a snapshot before the tests and checks after them. Only rows a test account owns are compared,
 so live fleet traffic cannot turn the check red. A test account is a user at test.com or example.com, plus the
-login in LUPIN_TEST_INTERACTIVE_MOCK_JOBS_EMAIL.
+login in LUPIN_TEST_INTERACTIVE_MOCK_JOBS_EMAIL. A column that names a user by id is also matched against
+those addresses, because some writers store an email there.
 
 Usage, from the repository root:
     PYTHONPATH=src python3 src/scripts/test_row_growth.py snapshot <file>
@@ -84,6 +85,7 @@ def owned_rows( session, login_email=None ):
 
     Ensures:
         - reads only
+        - a row is owned when a column naming a user holds a test account's id or a test account's email
         - returns { table: { sha256 of the id: id as text } } for every table of OWNED_TABLES
     """
     login  = ( login_email or "" ).lower()
@@ -94,11 +96,11 @@ def owned_rows( session, login_email=None ):
     found    = {}
     for table, ( key, id_columns, email_columns ) in OWNED_TABLES.items():
         clauses  = [ by_email( column ) for column in email_columns ]
-        values   = { "login" : login } if email_columns else {}
+        # some writers put an email where the account id goes; a uuid column needs the cast to be compared
+        # the '@' test comes first so that the million rows holding a plain id are not lowercased
+        clauses += [ f"( CAST( {column} AS text ) LIKE '%@%' AND ( {by_email( f'CAST( {column} AS text )' )} ) )" for column in id_columns ]
+        values   = { "login" : login }
         if accounts: clauses += [ f"CAST( {column} AS text ) IN :accounts" for column in id_columns ]
-        if not clauses:
-            found[ table ] = {}
-            continue
         statement = text( f"SELECT CAST( {key} AS text ) FROM {table} WHERE {' OR '.join( clauses )}" )
         if accounts and id_columns:
             statement = statement.bindparams( bindparam( "accounts", expanding=True ) )
