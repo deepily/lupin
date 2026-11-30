@@ -8,6 +8,7 @@ import re
 import subprocess
 
 import cosa.utils.util as cu
+from tests.unit.test_duplicate_check_independence_census import imported_names
 
 
 _ROOT     = cu.get_project_root()
@@ -33,6 +34,12 @@ _PATTERNS = {
     "a trust table"              : r"\b(?:proxy_decisions|trust_states)\b",
 }
 
+# the two removed packages, found again in each python import so that "from x import y" and relative forms count
+_PACKAGES = {
+    "the decision proxy package" : "cosa.agents.decision_proxy",
+    "the swe team proxy package" : "cosa.agents.swe_team.proxy",
+}
+
 
 def exempt( path ):
     """
@@ -52,16 +59,22 @@ def findings( path, text ):
     List the trust system names in one file's text.
 
     Requires:
-        - path names the file; text is its content
+        - path is repository-relative; text is its content, and parses when path ends in .py and says "proxy"
 
     Ensures:
         - returns one "path:line: what" string for each pattern a line matches
+        - for a .py file, also returns "path: what" for an import of a removed package that no line matched
+        - a relative import is resolved against the package the path sits in
         - the notification proxy's response route is not a finding
     """
     found = []
     for number, line in enumerate( text.split( "\n" ), 1 ):
         line = line.replace( _KEPT_ROUTE, "" )
         found += [ f"{path}:{number}: {what}" for what, pattern in _PATTERNS.items() if re.search( pattern, line ) ]
+    if path.endswith( ".py" ) and "proxy" in text:
+        names = imported_names( text, ".".join( path.removeprefix( "src/" ).split( "/" )[ :-1 ] ) )
+        found += [ f"{path}: {what}" for what, package in _PACKAGES.items()
+                   if any( f"{name}.".startswith( f"{package}." ) for name in names ) and not any( hit.endswith( what ) for hit in found ) ]
     return found
 
 
@@ -88,6 +101,25 @@ def test_the_check_finds_each_name_it_looks_for():
         "x = 'proxy_decision_repository'", "fetch( '/api/proxy/mode' )", "href='/app/admin/proxy-ratify'", "SELECT 1 FROM trust_states",
     ]
     assert [ len( findings( "f.py", line ) ) for line in specimens ] == [ 1 ] * len( specimens )
+
+
+def test_the_check_finds_each_way_of_importing_a_removed_package():
+    specimens = [
+        ( "src/cosa/rest/routers/websocket.py", "from cosa.agents import decision_proxy" ),
+        ( "src/cosa/rest/a.py",                 "from cosa.agents.swe_team import proxy" ),
+        ( "src/cosa/agents/swe_team/a.py",      "from .proxy import x" ),
+        ( "src/cosa/agents/swe_team/a.py",      "from . import proxy" ),
+        ( "src/cosa/agents/swe_team/__init__.py", "from .proxy import x" ),
+        ( "src/cosa/agents/a.py",               "from . import (\n    decision_proxy,\n)" ),
+        ( "src/cosa/agents/test_suite/a.py",    "def f():\n    from ..swe_team import proxy as p" ),
+    ]
+    assert [ len( findings( path, text ) ) for path, text in specimens ] == [ 1 ] * len( specimens )
+    lookalikes = [
+        ( "src/cosa/agents/a.py",          "from . import notification_proxy" ),
+        ( "src/cosa/rest/a.py",            "from .proxy import x" ),
+        ( "src/cosa/agents/swe_team/a.py", "from .proxy_free import x" ),
+    ]
+    assert [ findings( path, text ) for path, text in lookalikes ] == [ [] ] * len( lookalikes )
 
 
 def test_the_check_leaves_the_notification_proxy_and_the_forecaster_alone():
