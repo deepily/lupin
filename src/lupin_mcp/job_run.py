@@ -24,7 +24,7 @@ from lupin_mcp import job_summary as js
 from lupin_mcp.cron_switch_read import parse_switch
 
 EXIT_NO_JOB = 64
-TRIGGER_WORDS = { "cron": "cron", "boot": "reboot", "hand": "hand" }  # the cron entry script says cron, boot or hand; duplicate-check's own flag calls a boot "reboot"
+TRIGGER_WORDS = { "cron": "cron", "boot": "reboot", "hand": "hand", "landing": "landing" }  # the cron entry script says cron, boot, hand or landing; duplicate-check's own flag calls a boot "reboot"
 
 
 def last_int( pattern, text ):
@@ -143,9 +143,9 @@ def with_trigger( argv, trigger ):
     Put the cron trigger into a command that takes its own --trigger flag.
 
     Requires:
-        - argv is a list of strings; trigger is cron, boot or hand
+        - argv is a list of strings; trigger is cron, boot, hand or landing
     Ensures:
-        - returns a copy of argv whose --trigger value is the trigger's word (cron, hand, or reboot for boot)
+        - returns a copy of argv whose --trigger value is the trigger's word (cron, hand, landing, or reboot for boot)
         - returns an equal copy when argv has no --trigger flag, or the flag is last with no value
     """
     out = list( argv )

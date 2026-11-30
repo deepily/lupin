@@ -86,7 +86,7 @@ def reader( value, asked ):
 
 
 @pytest.mark.parametrize( "argv, trigger", [ ( [ "--job", "j", "--", "echo", "hi" ], "hand" ), ( [ "--job", "j", "--trigger", "cron", "--from-registry" ], "cron" ),
-                                              ( [ "--job", "j", "--trigger", "boot", "--from-registry" ], "boot" ), ( [ "--job", "j", "--from-registry" ], "hand" ) ] )
+                                              ( [ "--job", "j", "--trigger", "boot", "--from-registry" ], "boot" ), ( [ "--job", "j", "--trigger", "landing", "--from-registry" ], "landing" ), ( [ "--job", "j", "--from-registry" ], "hand" ) ] )
 def test_a_switched_off_job_writes_a_disabled_record_logs_its_key_and_exits_zero_without_running( tmp_path, monkeypatch, capsys, argv, trigger ):
     env, asked, ran = switch_tree( tmp_path, monkeypatch ), [], []
     code = jr_mod.main( argv, env, lambda command, **kw: ran.append( command ), config=reader( "false", asked ) )

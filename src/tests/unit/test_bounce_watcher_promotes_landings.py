@@ -109,7 +109,7 @@ class TestTheWatcherPromotesLandings( WatcherCase ):
 
     def test_a_landing_starts_one_promotion_and_an_unmoved_branch_starts_no_more( self ):
         self._start()
-        self.assertTrue( _wait_for( lambda: self._runs() == [ "test-promotion hand" ] ), self._log() )
+        self.assertTrue( _wait_for( lambda: self._runs() == [ "test-promotion landing" ] ), self._log() )
         time.sleep( 3 )
         self.assertEqual( len( self._runs() ), 1, "an unmoved branch was promoted again" )
         self._commit( "two" )
@@ -144,12 +144,10 @@ class TestADeferredPromotionIsRetried( WatcherCase ):
         self._start()
         self.assertTrue( _wait_for( lambda: len( self._runs() ) == 1, timeout=60.0 ), self._log() )
 
-    def test_a_tip_marked_deferred_is_run_again_once_after_the_retry_wait( self ):
+    def test_a_tip_marked_deferred_is_run_again_once( self ):
         self._first_run()
-        marked = time.time()
         self._mark_deferred( self._tip() )
         self.assertTrue( _wait_for( lambda: len( self._runs() ) == 2, timeout=60.0 ), self._log() )
-        self.assertGreaterEqual( time.time() - marked, 2.0, "the retry did not wait" )
         self._wait_polls( 5 )
         self.assertEqual( len( self._runs() ), 2, "one deferral was retried more than once" )
 
@@ -163,6 +161,88 @@ class TestADeferredPromotionIsRetried( WatcherCase ):
         self._mark_deferred( "f" * 40 )
         self._wait_polls( 6 )
         self.assertEqual( len( self._runs() ), 1 )
+
+
+class TestTheRetryWaitOnAFakeClock( WatcherCase ):
+    """`date +%s` answers from a file, so the watcher's time moves only when the test moves it."""
+
+    promote_secs = "0"
+    retry_secs   = "300"
+    start_at     = 1_000_000
+
+    def setUp( self ):
+        super().setUp()
+        self.clock = os.path.join( self.root, "clock" )
+        self._set_clock( self.start_at )
+        self._write( os.path.join( self.root, "bin", "date" ),
+                     f'#!/usr/bin/env bash\nif [ "$*" = "+%s" ]; then cat {self.clock}; else exec {shutil.which( "date" )} "$@"; fi\n', mode=0o755 )
+
+    def _set_clock( self, seconds ):
+        self._write( self.clock + ".new", f"{seconds}\n" )
+        os.replace( self.clock + ".new", self.clock )
+
+    def test_a_deferred_tip_is_not_run_again_until_the_retry_wait_has_passed( self ):
+        self._start()
+        self.assertTrue( _wait_for( lambda: len( self._runs() ) == 1, timeout=60.0 ), self._log() )
+        self._mark_deferred( self._tip() )
+        os.utime( os.path.join( self.folder, "deferred-tip" ), ( self.start_at, self.start_at ) )
+        for elapsed in ( 0, 299 ):
+            self._set_clock( self.start_at + elapsed )
+            self._wait_polls( 3 )
+            self.assertEqual( len( self._runs() ), 1, f"retried after {elapsed} s of a 300 s wait" )
+        self._set_clock( self.start_at + 300 )
+        self.assertTrue( _wait_for( lambda: len( self._runs() ) == 2, timeout=60.0 ), self._log() )
+
+
+class TestADeferredPromotionStopsAtTheCap( WatcherCase ):
+
+    retry_secs = "0"
+    gave_up    = "giving up"
+
+    def setUp( self ):
+        super().setUp()
+        self.env[ "BOUNCE_WATCHER_PROMOTE_RETRY_MAX" ] = "2"
+        self.mark = os.path.join( self.folder, "deferred-tip" )
+
+    def _defer_and_wait_for_run( self, number ):
+        self._mark_deferred( self._tip() )
+        self.assertTrue( _wait_for( lambda: len( self._runs() ) == number, timeout=60.0 ), self._log() )
+
+    def _reach_the_cap( self ):
+        self.assertTrue( _wait_for( lambda: len( self._runs() ) == 1, timeout=60.0 ), self._log() )
+        for number in ( 2, 3 ): self._defer_and_wait_for_run( number )
+        self._mark_deferred( self._tip() )
+        self.assertTrue( _wait_for( lambda: not os.path.exists( self.mark ), timeout=60.0 ), self._log() )
+
+    def test_at_the_cap_it_starts_no_more_runs_removes_the_mark_and_says_so_once( self ):
+        self._start()
+        self._reach_the_cap()
+        self._wait_polls( 4 )
+        self.assertEqual( ( len( self._runs() ), self._log().count( self.gave_up ) ), ( 3, 1 ), self._log() )
+
+    def test_a_restart_of_the_watcher_keeps_the_count( self ):
+        first = self._start()
+        self.assertTrue( _wait_for( lambda: len( self._runs() ) == 1, timeout=60.0 ), self._log() )
+        for number in ( 2, 3 ): self._defer_and_wait_for_run( number )
+        first.terminate()
+        first.wait( timeout=5 )
+        self._start()
+        self._mark_deferred( self._tip() )
+        self.assertTrue( _wait_for( lambda: self.gave_up in self._log(), timeout=60.0 ), self._log() )
+        self.assertEqual( len( self._runs() ), 3 )
+
+    def test_a_new_tip_starts_the_count_again( self ):
+        self._start()
+        self._reach_the_cap()
+        self._commit( "two" )
+        self.assertTrue( _wait_for( lambda: len( self._runs() ) == 4, timeout=60.0 ), self._log() )
+        for number in ( 5, 6 ): self._defer_and_wait_for_run( number )
+
+    def test_a_count_that_is_not_a_number_reads_as_none( self ):
+        self._start()
+        self.assertTrue( _wait_for( lambda: len( self._runs() ) == 1, timeout=60.0 ), self._log() )
+        self._write( os.path.join( self.folder, "deferred-retries" ), f"{self._tip()} lots\n" )
+        for number in ( 2, 3 ): self._defer_and_wait_for_run( number )
 
 
 class TestTheBranchIsAskedOnlyAtItsInterval( WatcherCase ):

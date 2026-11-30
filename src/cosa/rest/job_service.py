@@ -361,7 +361,7 @@ def run_command( registry, ent, root, data, trigger, base_env=None, target=None 
     Build the argv and the environment of one run of a registry job.
 
     Requires:
-        - ent is a registry job with a run block; trigger is cron, boot or hand
+        - ent is a registry job with a run block; trigger is cron, boot, hand or landing
         - target is None, or a checkout named on the command line, which wins over the row
     Ensures:
         - returns ( argv, env ): argv is run.argv expanded; env is base_env (default os.environ), then the registry's run_env, then the job's run.env, then LUPIN_JOB_TRIGGER set to trigger and LUPIN_JOB_NAME to the row's job

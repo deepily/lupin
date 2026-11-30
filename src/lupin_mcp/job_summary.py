@@ -24,7 +24,7 @@ SCHEMA          = "job-summary/1"
 MAX_POINTS      = 14
 OUTCOMES        = ( "clean", "carried", "failed", "skipped", "disabled" )     # disabled: the job's INI switch was off, so the run did nothing
 FINISHED        = ( "clean", "carried" )                              # outcomes that count as "ran to the end"
-TRIGGERS        = ( "cron", "boot", "hand" )
+TRIGGERS        = ( "cron", "boot", "hand", "landing" )
 ATTEMPT_KEYS    = ( "started_at", "finished_at", "trigger", "outcome", "stage", "failure", "evidence", "mode" )
 MAX_RECENT      = 7
 TRIGGER_ENV     = "LUPIN_JOB_TRIGGER"                                 # set to "hand" by the Run now endpoint
@@ -87,7 +87,7 @@ def trigger_from_env( default, environ=None ):
     Say how this run was started.
 
     Requires:
-        - default is one of the listed triggers (cron, boot, hand)
+        - default is one of the listed triggers (cron, boot, hand, landing)
     Ensures:
         - returns the value of LUPIN_JOB_TRIGGER when it names a trigger (Run now sets it to hand), else default
     """

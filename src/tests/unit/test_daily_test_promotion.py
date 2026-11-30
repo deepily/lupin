@@ -551,6 +551,12 @@ def test_main_builds_the_vm_and_the_live_store_and_maps_reboot_to_boot( repo, mo
     assert js.read_summary( _folder( repo ) / "job-summary.json" )[ "last_attempt" ][ "trigger" ] == "boot"
 
 
+def test_a_run_started_by_a_landing_is_recorded_as_landing_and_not_as_hand( repo ):
+    runner = Runner( **{ "vm-status": ( 0, "RUNNING" ), "run": ( 0, repo.new ) } )
+    assert dtp.main( [ "--trigger", "landing", "--owner", "someone" ], environ={ "LUPIN_ROOT": str( repo ) }, runner=runner, store=Store(), now=NOW, config=Config() ) == 0
+    assert js.read_summary( _folder( repo ) / "job-summary.json" )[ "last_attempt" ][ "trigger" ] == "landing"
+
+
 def test_with_no_owner_flag_the_failure_rows_go_to_the_registry_owner_as_the_stores_persona_key( repo, monkeypatch ):
     store = Store()
     monkeypatch.setattr( filing, "LiveStore", lambda: store )

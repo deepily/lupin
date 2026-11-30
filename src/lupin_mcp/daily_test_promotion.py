@@ -22,7 +22,7 @@ the job summary and the filed row name that file.
 The deploy goes from DEPLOY_REF, one fixed ref outside refs/heads. No branch is made. So a hook that refuses
 new branches has nothing to judge.
 
-Usage:  python -m lupin_mcp.daily_test_promotion [--branch auto] [--trigger cron|reboot|hand] [--check | --tip]
+Usage:  python -m lupin_mcp.daily_test_promotion [--branch auto] [--trigger cron|reboot|hand|landing] [--check | --tip]
 
 Exit codes: 0 for promoted, up to date, deferred or skipped; 1 for any failure.
 """
@@ -65,7 +65,7 @@ ROW_PRIORITY   = "P5"      # the store lets a worker file only at P5, and a stam
 RUNNING        = "RUNNING"
 PUSH_DIST_WARNING = "WARN: push-dist FAILED"      # lupin-vm.sh deploy warns with this on stdout and still exits 0
 SHA_LINE       = re.compile( r"^([0-9a-f]{40})(?:\s|$)" )      # the stamp's first field: a full sha, never the wrapper's own "[lupin-vm] + ..." log line
-TRIGGER_NAMES  = { "cron": "cron", "reboot": "boot", "hand": "hand" }
+TRIGGER_NAMES  = { "cron": "cron", "reboot": "boot", "hand": "hand", "landing": "landing" }
 TIMEOUTS       = { "status": 120, "start": 900, "suspend": 300, "stop": 300, "sha": 300, "idle": 300, "deploy": 3600, "preflight": 900 }
 
 PROMOTED       = "promoted"
@@ -259,10 +259,10 @@ def due( trigger, state, now, zone ):
     Whether this entry should run.
 
     Requires:
-        - trigger is cron, boot or hand; state is the stored dict; now is aware; zone is a ZoneInfo
+        - trigger is cron, boot, hand or landing; state is the stored dict; now is aware; zone is a ZoneInfo
 
     Ensures:
-        - returns True for cron and hand
+        - returns True for cron, hand and landing
         - returns True for boot only when no attempt is recorded since the latest 18:00 slot in zone, so a
           reboot never repeats a day that already ran and never skips a day the host slept through
     """
@@ -476,7 +476,7 @@ def run( root, now, trigger, branch, vm, store, owner, zone, check=False ):
     One entry of the job.
 
     Requires:
-        - trigger is cron, boot or hand; vm is a Vm; zone is a ZoneInfo; store has query and create as the filer's store does
+        - trigger is cron, boot, hand or landing; vm is a Vm; zone is a ZoneInfo; store has query and create as the filer's store does
 
     Ensures:
         - returns the exit code

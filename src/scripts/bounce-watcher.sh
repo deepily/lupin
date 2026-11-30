@@ -25,13 +25,15 @@
 #
 # PROMOTE EACH LANDING (row 459a500d)
 #   On a host whose crontab holds the daily test promotion, this watcher also asks every PROMOTE_POLL_SECS what the
-#   working branch's tip is. A tip it has not started a run for starts `cron-job.sh test-promotion hand`. It asks
+#   working branch's tip is. A tip it has not started a run for starts `cron-job.sh test-promotion landing`. It asks
 #   the branch rather than a git hook, so a merge, a fast forward and a cherry-pick are all seen. While a run holds
 #   the job's lock it starts nothing, and the next poll takes whatever the tip is then. So runs never overlap and
 #   landings made during one collapse into one run. A run that fails or rolls back is not retried until the tip
 #   moves again, so a broken commit does not reach the VM over and over; the 18:00 cron entry is the backstop. A
 #   deferred run is retried: the job names its sha in deferred-tip (the VM test server was busy or unknown, or
-#   another run held the lock), and the same tip is started again PROMOTE_RETRY_SECS after that.
+#   another run held the lock), and the same tip is started again PROMOTE_RETRY_SECS after that. One tip is
+#   retried at most PROMOTE_RETRY_MAX times; deferred-retries holds "<sha> <retries started>". At the cap the
+#   watcher logs one line and removes deferred-tip, and the 18:00 cron entry is the backstop. A new tip starts at 0.
 #
 # RUN NOW (row fd3f32ce)
 #   A server in a container cannot run a host job: it has no host interpreter, no gcloud and no
@@ -70,6 +72,8 @@ PROMOTE_DIR="${LUPIN_ROOT}/io/jobs/${PROMOTE_JOB}"
 PROMOTE_SEEN="${PROMOTE_DIR}/watched-tip"      # the last tip a run was started for; outlives a restart of this watcher
 PROMOTE_DEFERRED="${PROMOTE_DIR}/deferred-tip"      # written by the job; removed here when the retry starts
 PROMOTE_RETRY_SECS="${BOUNCE_WATCHER_PROMOTE_RETRY_SECS:-300}"
+PROMOTE_RETRY_MAX="${BOUNCE_WATCHER_PROMOTE_RETRY_MAX:-24}"      # two hours at 300 s
+PROMOTE_RETRIES="${PROMOTE_DIR}/deferred-retries"
 promote_checked_at=0
 promote_tip_unread=0
 
@@ -121,23 +125,23 @@ refresh_switch() {
     esac
 }
 
-# Start one job's hand run, detached, so restarting this watcher does not kill it.
+# Start one job's run, detached, so restarting this watcher does not kill it. The trigger is hand unless named.
 start_job() {
-    local job="$1"
+    local job="$1" trigger="${2:-hand}"
     mkdir -p "$( dirname "${RUN_NOW_LOG}" )"
     log "run now: starting ${job} (output in ${RUN_NOW_LOG})"
     if [ "${JOB_DETACH}" = "systemd" ] && command -v systemd-run >/dev/null 2>&1; then
         systemd-run --user --collect --quiet --unit="lupin-run-now-${job}-$( date +%s )" \
             --property="StandardOutput=append:${RUN_NOW_LOG}" --property="StandardError=append:${RUN_NOW_LOG}" \
-            "${JOB_RUNNER}" "${job}" hand || log "run now FAILED to start ${job} through systemd-run"
+            "${JOB_RUNNER}" "${job}" "${trigger}" || log "run now FAILED to start ${job} through systemd-run"
     else
-        setsid "${JOB_RUNNER}" "${job}" hand >>"${RUN_NOW_LOG}" 2>&1 </dev/null &
+        setsid "${JOB_RUNNER}" "${job}" "${trigger}" >>"${RUN_NOW_LOG}" 2>&1 </dev/null &
     fi
 }
 
 # Start a promotion when the working branch has a tip no run was started for, or its run was deferred. See PROMOTE EACH LANDING above.
 promote_landings() {
-    local now tip why cron_lines
+    local now tip why cron_lines retries counted_sha counted
     now="$( date +%s )"
     if [ $(( now - promote_checked_at )) -lt "${PROMOTE_POLL_SECS}" ]; then return; fi
     promote_checked_at="${now}"
@@ -152,17 +156,28 @@ promote_landings() {
     fi
     promote_tip_unread=0
     why="the working branch is at ${tip:0:12}: promoting it"
+    retries=0
     if [ "${tip}" = "$( cat "${PROMOTE_SEEN}" 2>/dev/null )" ]; then
         [ "${tip}" = "$( cat "${PROMOTE_DEFERRED}" 2>/dev/null )" ] || return 0
         [ $(( now - $( stat -c %Y "${PROMOTE_DEFERRED}" ) )) -ge "${PROMOTE_RETRY_SECS}" ] || return 0
-        why="the run for ${tip:0:12} was deferred: trying it again"
+        counted_sha="" counted=""
+        if [ -f "${PROMOTE_RETRIES}" ]; then read -r counted_sha counted < "${PROMOTE_RETRIES}"; fi
+        if [ "${counted_sha}" = "${tip}" ] && [[ "${counted}" =~ ^[0-9]+$ ]]; then retries=$(( 10#${counted} )); fi
+        if [ "${retries}" -ge "${PROMOTE_RETRY_MAX}" ]; then
+            log "the run for ${tip:0:12} was still deferred after ${retries} retries: giving up; the next landing or the 18:00 cron entry runs again"
+            rm -f "${PROMOTE_DEFERRED}"      # so this is said once
+            return 0
+        fi
+        retries=$(( retries + 1 ))
+        why="the run for ${tip:0:12} was deferred: trying it again (retry ${retries} of ${PROMOTE_RETRY_MAX})"
     fi
     mkdir -p "${PROMOTE_DIR}"
     flock -n "${PROMOTE_DIR}/run.lock" true || return 0      # a run is going: ask again at the next poll
     log "${why}"
     printf '%s\n' "${tip}" > "${PROMOTE_SEEN}"
+    if [ "${retries}" -gt 0 ]; then printf '%s %s\n' "${tip}" "${retries}" > "${PROMOTE_RETRIES}"; else rm -f "${PROMOTE_RETRIES}"; fi
     rm -f "${PROMOTE_DEFERRED}"      # the run writes it again if it is deferred again
-    start_job "${PROMOTE_JOB}"
+    start_job "${PROMOTE_JOB}" landing
 }
 
 # Start every requested job and delete its request. The file name is the only input: it must be a
