@@ -34,7 +34,8 @@ A decline still scores True, and an approval against any other non-"approved" fo
 The 43 rows of 5 Nov were tagged organic but came from a mocked orchestrator run, not from Rick's answers. Their audit is in `src/rnd/v0.2.4/2026.11.17-online-preference-learning-upgrades/2026.11.20-trust-gate-5-nov-audit.md`.
 Forty-two rows are shadow rows with no stored forecast, because `log_shadow` writes NULL there. The row cannot show what the proxy forecast.
 One row is an act row that auto-approved with no human answer.
-None of the 43 notification ids joins to a row of `notifications`, because the orchestrator mints a fresh id for each decision.
+None of the 43 notification ids joins to a row of `notifications`, because the orchestrator then minted a fresh id for each decision.
+Today only the decision proxy responder writes these rows, and it stores the id of the notification it received.
 
 ## 11. Components and Switches
 
