@@ -17,10 +17,12 @@ pins:
   - cosa.repo.duplicate_check.extract.extract_script@38a377efc8
   - cosa.repo.duplicate_check.extract.extract_tree@e9eefcff81
   - cosa.repo.duplicate_check.blind.breaching_ids@fae4d8bccc
+  - cosa.repo.duplicate_check.extract.extract_dart_definitions@7257b5aa6f
 ---
 # Duplicate checker: blinding and extraction
 The semantic duplicate checker counts surplus copies a run wrote. This page covers what goes in: every definition, and the blinding of what the judge sees.
 - `extract_tree` extracts every definition of the given files and accounts for what could not be read. `extract_python` and `extract_script` read one file kind each.
+- `extract_dart_definitions` reads Dart files through the analyzer, one record per definition with a body, with its `kind`. A missing dart or analyzer raises `DEPENDENCY_MISSING`.
 - `extract_python` includes nested and private definitions. `extract_script` takes the compiler's own node count.
 - `completeness` refuses a partial extraction of script files. `definition_id` is `d-` and ten hex digits of a sha256.
 - `blind_definition` returns what the judge may see of a definition. With `redact_tools` it swaps each reuse-tool name left in a field for the word `TOOLNAME` (`redact_tool_names`), longest name first. A definition that names a reuse tool is then still judged. Without it the name is a breach. `opaque_id` replaces its id with `x-` and ten hex digits.

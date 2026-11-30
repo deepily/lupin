@@ -12,6 +12,7 @@ pins:
   - cosa.repo.duplicate_check.proof.label_prep.top_up_alikes@0583e2db29
   - cosa.repo.duplicate_check.proof.label_prep.checked@c0154de3ac
   - cosa.repo.duplicate_check.proof.label_prep.select_pools@b769a48afe
+  - cosa.repo.duplicate_check.proof.label_prep.dart_shape@9440c612ea
 ---
 # Duplicate checker proof: planting for the labelling packets
 
@@ -21,6 +22,7 @@ pins:
 - `make_ask( complete, model )` wraps the async model call as the sync `ask( system, user )` that planting takes. It runs each call to the end and removes a code fence from the reply.
 - `unfence` strips one fence that wraps the whole reply, and otherwise only strips whitespace.
 - `script_shape` returns the shingle set of the first function in script source, read by the TypeScript compiler. A source that does not parse alone is tried inside a class body. It returns None when neither holds a function.
+- `dart_shape` does the same for the first Dart definition with a body, wrapped as `wrap_dart` wraps it.
 
 ## Planting
 - `select_pools` drops definitions that carry a scrub token (the tool tokens and the frozen arm labels), and nested ones (`<locals>`). It draws twice the planted count and splits the draw into script and Python lists.

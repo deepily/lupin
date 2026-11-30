@@ -20,6 +20,7 @@ pins:
   - cosa.repo.duplicate_check.structural.python_clones@c57b6e0b42
   - cosa.repo.duplicate_check.structural.run_jscpd@bef582c77d
   - cosa.repo.duplicate_check.structural.script_clones@3f36ab5eaa
+  - cosa.repo.duplicate_check.structural.dart_clones@336bec2551
 ---
 # Duplicate checker: candidate stage
 For each new definition, three ranked lists are joined by rank fusion into a short candidate row for the judge.
@@ -31,4 +32,5 @@ For each new definition, three ranked lists are joined by rank fusion into a sho
 - `candidates_for` fuses the three lists for one definition. `candidate_rows` does so for every new definition.
 - `run_jscpd` runs the installed jscpd with the frozen maximum file size, because jscpd skips a larger file without a word. `parse_jscpd` turns its report into pairs.
 - `python_clones` and `script_clones` map the pairs of `dups` onto Python and script definitions. A script definition pairs with script definitions only. A repeated name is numbered `~2`, `~3` as dups numbers it, and a left-out repeat keeps its slot.
+- `dart_clones` maps the `dups` pairs among Dart files onto Dart definitions, which pair with Dart ones only.
 - `clone_pairs` merges the pair lists of both sources. The index-side ranking is on [[candidate-stage]].
