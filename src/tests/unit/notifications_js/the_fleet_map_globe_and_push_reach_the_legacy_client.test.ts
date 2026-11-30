@@ -114,8 +114,9 @@ for ( const fails of [ false, true ] ) test( `the globe answers a click during s
     await settle();
     assert.equal( document.querySelectorAll( '[data-testid="fleet-map-overlay"]' ).length, 1 );
     assert.deepEqual( fetched, [] );
-    // Stop start-up after authentication: the rest of it is not under test.
-    ui.initializeFilterUI = () => { throw new Error( "stop here" ); };
+    // Stall start-up after authentication, so only the success path can release the map.
+    ui.initializeFilterUI = () => {};
+    ui.createAudioContext = () => new Promise( () => {} );
     ui.error = () => {};
     ui.updateStatus = () => {};
     if ( fails ) failSignIn( new Error( "client config" ) );
