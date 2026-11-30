@@ -295,5 +295,61 @@ class TestCommitAndPrMulti( unittest.IsolatedAsyncioTestCase ):
         self.assertEqual( result[ "error" ], "git exploded" )
 
 
+# ===========================================================================
+# an exception after the fix branch exists: both methods go back (row 45d596cc)
+# ===========================================================================
+class TestExceptionRestoresOriginalBranch( unittest.IsolatedAsyncioTestCase ):
+
+    # ( label, git_ops method that raises, push_enabled )
+    SINGLE_RAISES = (
+        ( "commit, push off", "commit_on_branch", False ),
+        ( "commit and push",  "commit_and_push",  True ),
+        ( "create pr",        "create_pr",        True ),
+    )
+    MULTI_RAISES = (
+        ( "commit",      "commit_on_branch", True ),
+        ( "push branch", "push_branch",      True ),
+        ( "create pr",   "create_pr",        True ),
+    )
+
+    async def _call( self, method, ops, push_enabled, notify=None ):
+        gs = GitStrategist( debug=False )
+        if method == "single":
+            return await gs.commit_and_pr_single(
+                git_ops=ops, files_changed=[ "a.py" ], commit_message="msg", pr_title="t", pr_body="b",
+                git_strategy="branch_and_pr", notify_fn=notify or AsyncMock(), push_enabled=push_enabled,
+            )
+        return await gs.commit_and_pr_multi(
+            git_ops=ops, clusters=[ ( "c1", "t", [ "a.py" ], "m" ) ], git_strategy="branch_and_pr",
+            notify_fn=notify or AsyncMock(), pr_title="t", pr_body="b", push_enabled=push_enabled,
+        )
+
+    async def _assert_restores( self, method, raises ):
+        self.assertTrue( raises )
+        for label, name, push_enabled in raises:
+            with self.subTest( label ):
+                ops = make_git_ops()
+                setattr( ops, name, AsyncMock( side_effect=OSError( "boom" ) ) )
+                result = await self._call( method, ops, push_enabled )
+                self.assertEqual( result[ "error" ], "boom" )
+                ops.checkout_branch.assert_awaited_once_with( "main" )
+
+    async def test_single_checks_out_original_after_an_exception( self ):
+        await self._assert_restores( "single", self.SINGLE_RAISES )
+
+    async def test_multi_checks_out_original_after_an_exception( self ):
+        await self._assert_restores( "multi", self.MULTI_RAISES )
+
+    async def test_both_check_out_original_when_notify_raises( self ):
+        # The real GitOps returns failures as dicts, so notify_fn is a likely source of the exception.
+        for method in ( "single", "multi" ):
+            for push_enabled in ( False, True ):
+                with self.subTest( method=method, push_enabled=push_enabled ):
+                    ops = make_git_ops()
+                    notify = AsyncMock( side_effect=OSError( "voice down" ) )
+                    result = await self._call( method, ops, push_enabled, notify=notify )
+                    self.assertEqual( result[ "error" ], "voice down" )
+                    ops.checkout_branch.assert_awaited_once_with( "main" )
+
 if __name__ == "__main__":
     unittest.main()
