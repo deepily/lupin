@@ -382,6 +382,7 @@ export function createFleetMap( opts ) {
   /** @type {string | null} */
   let rowText    = null;   // the task text a 📋 row link opened in the drawer
   let stopped    = false;
+  let nothingDue = false;  // the last refresh asked no seat
   let busy       = false;
   /** @type {unknown[]} */
   let queued     = [];
@@ -398,7 +399,7 @@ export function createFleetMap( opts ) {
     if ( reportsOnly ) nodes.age.textContent = REPORTS_ONLY_NOTE;
     else nodes.age.textContent = snapshot && snapshot.snapshot_age ? `Last snapshot: ${snapshot.snapshot_age}` : "";
     nodes.waiting.hidden = reportsOnly;
-    nodes.summary.textContent = state.text;
+    nodes.summary.textContent = nothingDue ? "No seat needed asking." : state.text;
     nodes.waiting.textContent = `🙋 ${state.waiting} waiting on you`;
     nodes.waiting.setAttribute( "data-count", String( state.waiting ) );
     nodes.stop.hidden = !state.refreshing;
@@ -474,6 +475,7 @@ export function createFleetMap( opts ) {
   async function load( method, path, failure ) {
     const mine = generation;
     busy = true;
+    nothingDue = false;
     nodes.error.hidden = true;
     paintHeader();
     /** @type {any} */
@@ -487,6 +489,8 @@ export function createFleetMap( opts ) {
     busy = false;
     if ( body && Array.isArray( body.seats ) ) {
       snapshot = body;
+      // A press that asks nobody would otherwise change nothing on screen.
+      nothingDue = method === "POST" && Boolean( body.refresh ) && body.refresh.asked === 0;
       startCooldown();
     } else {
       nodes.error.textContent = failure;
@@ -581,7 +585,8 @@ export function createFleetMap( opts ) {
     snapshot = null;
     drawerId = null;
     rowText  = null;
-    stopped  = false;
+    stopped    = false;
+    nothingDue = false;
     cooling  = false;
     queued   = [];
     nodes.overlay.addEventListener( "click", onClick );

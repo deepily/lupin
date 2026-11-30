@@ -562,3 +562,57 @@ test( "the sheet keeps the focus bar shown for the globe when the bar is marked 
   assert.match( css, /#cc-session-strip\[hidden\]:has\(\.fleet-map-globe\) \{\s*display : flex;/ );
   assert.match( css, /#cc-session-strip\[hidden\] #cc-strip-toggles > :not\(\.fleet-map-globe\) \{\s*display : none;/ );
 } );
+
+// ── The refresh, as the server's own code answers and pushes it ───────────
+
+// Produced by the step 3 routes and refresher at commit d4b771ad5, over this file's fixture seats.
+const STEP3 = JSON.parse( readFileSync( new URL( "./fixtures/fleet_map_refresh_step3.json", import.meta.url ), "utf8" ) );
+const refreshOf = ( id: string ): string => cardOf( id ).querySelector( '[data-testid="fleet-map-card-refresh"]' )!.textContent!;
+const refreshBtn = (): HTMLButtonElement => $( "fleet-map-refresh-btn" ) as HTMLButtonElement;
+
+async function refreshed( reply: unknown ): Promise<Harness> {
+  const h = await opened( snapshot(), structuredClone( reply ) );
+  refreshBtn().click();
+  await settle();
+  return h;
+}
+
+test( "a refresh reply marks the asked cards, counts them and starts the cooldown", async () => {
+  const h = await refreshed( STEP3.refresh_reply );
+  assert.deepEqual( [ refreshOf( CHEECH ), refreshOf( TIBERIUS ), refreshOf( POCHOLO ) ], [ "⟳ asking…", "⟳ asking…", "✗ no reply after 90s" ] );
+  assert.equal( $( "fleet-map-refresh-summary" ).textContent, "Refreshing… 0 of 3 seats answered" );
+  assert.equal( refreshBtn().disabled, true );
+  assert.equal( h.timers.at( -1 )!.ms, 180_000 );
+} );
+
+test( "the server's pushes move each card and end the refresh", async () => {
+  const h = await refreshed( STEP3.refresh_reply );
+  h.map.handleEvent( structuredClone( STEP3.push_answered ) );
+  assert.equal( refreshOf( CHEECH ), "✓ answered 0s ago" );
+  assert.equal( $( "fleet-map-refresh-summary" ).textContent, "Refreshing… 1 of 3 seats answered" );
+  h.map.handleEvent( structuredClone( STEP3.push_no_reply ) );
+  assert.equal( refreshOf( TIBERIUS ), "✗ no reply after 90s" );
+  assert.equal( $( "fleet-map-refresh-summary" ).textContent, "1 of 3 seats answered" );
+  assert.equal( $( "fleet-map-stop-btn" ).hidden, true );
+  assert.equal( refreshBtn().disabled, true );
+  h.timers.at( -1 )!.fn();
+  assert.equal( refreshBtn().disabled, false );
+} );
+
+test( "a map opened during the cooldown keeps refresh off for the time left", async () => {
+  const h = await opened( structuredClone( STEP3.refused_in_cooldown ) );
+  assert.equal( refreshBtn().disabled, true );
+  assert.equal( h.timers[ 0 ]!.ms, 78_000 );
+  assert.equal( refreshOf( CHEECH ), "✓ answered 1m ago" );
+} );
+
+test( "a refresh that asks nobody says so, and the note goes at the next read", async () => {
+  const h = await refreshed( STEP3.nothing_due );
+  assert.equal( $( "fleet-map-refresh-summary" ).textContent, "No seat needed asking." );
+  assert.equal( refreshBtn().disabled, false );
+  h.map.close();
+  h.answers.push( structuredClone( STEP3.nothing_due ) );
+  h.map.open();
+  await settle();
+  assert.equal( $( "fleet-map-refresh-summary" ).textContent, "" );
+} );
