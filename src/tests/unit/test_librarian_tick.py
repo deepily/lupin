@@ -356,6 +356,7 @@ def context( name="lupin", **over ):
 
 def run_main( args, cron, tmp_path, monkeypatch, **seams ):
     monkeypatch.setenv( "DEEPILY_DATA_DIR", str( tmp_path / "data" ) )
+    monkeypatch.setenv( "LUPIN_CRON_SWITCH_INI", str( tmp_path / "switches.ini" ) )   # hermetic: never read the live job switches
     seams.setdefault( "mobile_corpus_fn", lambda: None )                      # hermetic: never read the live INI for the mobile corpus
     seams.setdefault( "wait_fn", lambda: ( True, 0 ) )                          # hermetic: never poll the live server
     out, err = io.StringIO(), io.StringIO()
@@ -818,6 +819,7 @@ def test_main_runs_the_sibling_lupin_mobile_when_the_root_key_is_blank( cron, tm
     ( tmp_path / "lupin-mobile" / "src" / "docs" / "wiki" / "capabilities" / "m.md" ).write_text( "# m\n" )
     monkeypatch.setattr( lt, "read_value", lambda key, reader=None, errors=None: None )
     monkeypatch.setenv( "DEEPILY_DATA_DIR", str( tmp_path / "data" ) )
+    monkeypatch.setenv( "LUPIN_CRON_SWITCH_INI", str( tmp_path / "switches.ini" ) )
     seen = []
     out, err = io.StringIO(), io.StringIO()
     code = lt.main( [ "--force", "--root", str( tmp_path / "lupin" ), "--python", "/py" ], environ=cron[ "env" ], now=NOON, out=out, err=err,

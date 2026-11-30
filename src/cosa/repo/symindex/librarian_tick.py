@@ -22,7 +22,8 @@ Lupin's own run also lints a second corpus, the lupin-mobile wiki, once its repo
 configuration (`wiki librarian mobile repo root`). It freshens that repo's Dart index and lints
 `src/docs/wiki` against it. Its rollup rows go under their own correlation key, owned by the
 mobile wiki's owner persona. The mobile repo is only read: nothing is committed, staged or written
-inside it, and its index lives in the fleet data folder.
+inside it, and its index lives in the fleet data folder. Once the switch `cron job wiki-librarian-lupin-mobile
+enabled` reads true, that job owns the mobile wiki and Lupin's tick leaves it alone.
 
 The tick also carries the vector set's staleness verdict (vector_status.py) on its report. It does so
 whether or not the daily vector refresh job is switched on.
@@ -47,12 +48,14 @@ from cosa.repo.symindex import paths
 from cosa.repo.symindex.librarian_queue import CORRELATION_KEY, MOBILE_CORRELATION_KEY, MOBILE_ROLLUP_PREFIX, ROLLUP_PREFIX, Librarian
 from cosa.repo.symindex.task_store_adapter import TaskStoreAdapter
 from cosa.repo.symindex.wiki_lint import queue
+from cosa.rest import cron_job_switches
 from cosa.rest import job_registry as jr
 from cosa.utils.atomic_json import load_json_dict
 from cosa.utils.flag_text import is_flag_on
 from cosa.utils.polling import wait_for_server
 from lupin_mcp import job_summary as js
 from lupin_mcp import job_summary_adapters as jsa
+from lupin_mcp.cron_switch_read import read_switch, switch_key
 from lupin_mcp.persona_normalization import canonical_persona_key
 
 CRON_TAG         = "# wiki-librarian-tick"
@@ -77,6 +80,7 @@ MOBILE_MANAGER_KEY  = "wiki librarian mobile accountable manager"
 MOBILE_PENDING_NAME = "pending-lupin-mobile.jsonl"
 MOBILE_PERSONA      = "tiffany"
 MOBILE_REPO_NAME    = "lupin-mobile"
+MOBILE_JOB_NAME     = "wiki-librarian-lupin-mobile"        # while this job's switch is on, it lints the mobile wiki and Lupin's tick does not
 
 MISSES_NAME      = "misses.jsonl"
 PAGE_LIMIT       = 500
@@ -718,6 +722,7 @@ def main( argv=None, environ=None, now=None, out=sys.stdout, err=sys.stderr, cro
         - a server that never answers logs and records the seconds waited and returns 1
         - the run's job row is the one LUPIN_JOB_NAME names, else Lupin's; a refused row or repo prints one line to err and returns 1
         - Lupin's run also runs a configured lupin-mobile corpus; an unset one is logged and skipped
+        - that corpus is skipped with a log line while the mobile librarian job's switch reads true; any other reading runs it
         - another repo's run reads no second corpus; it exports its own misses and checks its own vector set,
           and its stale row takes the repo's title prefix
         - the vector status check runs in every tick, whether or not the vector refresh switch is on, because a refresh that is off is when the set goes stale
@@ -791,6 +796,8 @@ def main( argv=None, environ=None, now=None, out=sys.stdout, err=sys.stderr, cro
     if other is None:
         corpus = ( mobile_corpus_fn or ( lambda: read_mobile_corpus( lupin_root=root ) ) )()
         if corpus is None: log( f"lupin-mobile corpus skipped: {MOBILE_ROOT_KEY} is not set and no {MOBILE_REPO_NAME} folder sits beside {root}" )
+        elif read_switch( cron_job_switches.ini_path(), MOBILE_JOB_NAME ) is True:
+            log( f"lupin-mobile corpus skipped: {switch_key( MOBILE_JOB_NAME )} is true, so that job lints it" )
         else:
             mobile_librarian = ( make_mobile_librarian or _live_mobile_librarian )( corpus, environ, os.path.join( folder, MOBILE_PENDING_NAME ), log )
             mobile           = lambda: run_mobile( corpus, mobile_librarian, log )
