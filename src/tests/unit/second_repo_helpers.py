@@ -12,7 +12,6 @@ from cosa.repo import code_health_settings as chs
 from cosa.repo.duplicate_check import structural
 from cosa.utils.csv_text import split_csv
 from cosa.repo.symindex import dart_extractor
-from cosa.repo.symindex.candidates import storage_paths
 from tests.unit.symindex_helpers import make_repo
 from tests.unit.test_duplicate_check_daily import commit
 from tests.unit.test_job_registry_and_service import write_registry
@@ -165,13 +164,15 @@ def mobile_index_keys_blank():
     return { chs.repo_key( "lupin-mobile", kind ): "" for kind in chs.PER_REPO_KINDS if kind.startswith( "index " ) }
 
 
-def blank_mobile_index_keys( monkeypatch ):
+def blank_mobile_index_keys( config ):
     """
-    Make the process's own configuration answer blank for the mobile index keys.
+    Set the mobile index keys blank on the process's configuration.
+
+    Requires:
+        - config is the manager of a fixture that resets the singleton afterwards
 
     Ensures:
         - a fixture tree named lupin-mobile is then indexed by detection, whatever the committed INI holds
-        - every other key reads as committed
+        - a test may still set any of those keys itself
     """
-    real = storage_paths.build_config
-    monkeypatch.setattr( storage_paths, "build_config", lambda: LayeredSettings( mobile_index_keys_blank(), real() ) )
+    for key, value in mobile_index_keys_blank().items(): config.set_config( key, value )

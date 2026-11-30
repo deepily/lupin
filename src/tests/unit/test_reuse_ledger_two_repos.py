@@ -45,14 +45,14 @@ def job_row( job, repo_root, repo=MOBILE ):
 
 
 @pytest.fixture
-def home( tmp_path, monkeypatch ):
+def home( config, tmp_path, monkeypatch ):   # noqa: F811
     """A code home whose job registry names the mobile checkout; gives a writer of its rows."""
     checkout = tmp_path / "checkouts" / MOBILE
     ( checkout / "app" ).mkdir( parents=True )
     ( checkout / "app" / "settings.py" ).write_text( SOURCE, encoding="utf-8" )
     for name in ( "lupin", MOBILE ): ( tmp_path / "projects-data" / name ).mkdir( parents=True )
     monkeypatch.setenv( "DEEPILY_DATA_DIR", str( tmp_path / "projects-data" ) )
-    blank_mobile_index_keys( monkeypatch )
+    blank_mobile_index_keys( config )
 
     read = job_registry.load_registry
 
