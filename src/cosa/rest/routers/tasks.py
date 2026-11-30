@@ -3786,17 +3786,17 @@ RATIO_DEFAULT_WINDOW_HOURS = frs.FALLBACK_WINDOW_HOURS   # retained for existing
     description = (
         "Returns { created, closed, ratio, verdict, room_for, close_needed, headroom, "
         "window_hours, allow_below, free_creates, window_start, project } counted in SQL. The board's "
-        "header and the creation gate are both thin consumers of this ONE payload, which "
+        "header and the creation gate are both thin consumers of this one payload, which "
         "is what stops them disagreeing with each other."
         "\n\n"
         "**TWO CAPACITY NUMBERS, AND THEY DIFFER BY EXACTLY ONE. RENDER `room_for`.**"
         "\n\n"
-        "- `room_for` — **the display number, and the ruled one.** How many more creates "
-        "leave the ratio still under the threshold AFTER they land (LOOP semantics). "
-        "`0` means AT CAPACITY BUT STILL LEGAL and is rendered as the word `FULL`. "
-        "`null` when the gate already refuses — that case is `close_needed`, not zero. "
-        "An idle window (0 created, 0 closed) is never `0`: with `free_creates` N above 1 it is "
-        "N − 1, otherwise `null`, which the board renders as `idle`.\n"
+        "- `room_for` — **the display number, and the ruled one**. It is how many more creates "
+        "leave the ratio under the threshold after they land (loop semantics). "
+        "`0` means at capacity but still legal; it is rendered as the word `FULL`. "
+        "`null` means the gate already refuses; that case is `close_needed`, not zero. "
+        "An idle window (0 created, 0 closed) is never `0`. With `free_creates` N above 1 "
+        "it is N − 1; otherwise it is `null`, which the board renders as `idle`.\n"
         "- `free_creates` — while the window holds fewer creates than this, the gate admits "
         "whatever the ratio; `0` turns it off. A threshold of 0 stays shut regardless.\n"
         "- `headroom` — **the gate boundary. Diagnostic only, do NOT display.** The exact "
@@ -3812,10 +3812,10 @@ RATIO_DEFAULT_WINDOW_HOURS = frs.FALLBACK_WINDOW_HOURS   # retained for existing
         "| `room_for` | **2** | render this: `\u00b7 Room for 2 more` |\n"
         "| `headroom` | **3** | the gate really would admit 3 |\n"
         "\n"
-        "The gate takes 3 because it judges create #3 at 12/13 = 0.92 BEFORE that row "
-        "lands; only create #4, judged at 13/13 = 1.00, is refused. The display says 2 "
-        "because after 3 creates the ratio is no longer under the threshold. "
-        "**`headroom` is always `room_for` + 1 wherever `room_for` is a number.** An idle "
+        "The gate takes 3 because it judges create #3 at 12/13 = 0.92 before that row "
+        "lands. Only create #4, judged at 13/13 = 1.00, is refused. The display says 2 "
+        "because after 3 creates the ratio is no longer under the threshold.\n\n"
+        "**`headroom` is always `room_for` + 1 wherever `room_for` is a number**. An idle "
         "window with no free creates is the exception: `headroom` is 1 and `room_for` is `null`."
         "\n"
         "The one-lower display is Rick's ruling of 2026-09-05 13:11:13 EDT, by keypress, on "
@@ -4021,9 +4021,9 @@ def get_flow_ratio_settings(
 @router.patch(
     "/tasks/flow-ratio/settings",
     summary     = "Set the operator's ratio window + threshold",
-    description = "Persists an override for any of window_hours, allow_below and free_creates. ADMIN ONLY — this moves the "
-                  "threshold the CREATE gate refuses on, fleet-wide, so it is a policy "
-                  "change and not a display preference."
+    description = "Persists an override for any of window_hours, allow_below and free_creates. Admin only: this "
+                  "moves the threshold the create gate refuses on, fleet-wide. It is a policy change, "
+                  "not a display preference."
 )
 def patch_flow_ratio_settings(
     request_body : FlowRatioSettingsRequest,
