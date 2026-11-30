@@ -189,6 +189,7 @@ def test_both_dev_database_runners_begin_the_check( runner ):
 
 def _removing( db, name=growth.EXPECTED_DATABASE, **kwargs ):
     said = []
+    kwargs.setdefault( "timeout_s", 1 )   # a wait that never settles ends the test in a second
     return growth.removing_new_rows( db[ 0 ], lambda session: name, out=said.append, **kwargs ), said
 
 
@@ -214,14 +215,22 @@ def test_a_row_written_after_the_block_ends_is_waited_for_and_removed( db ):
     assert db[ 1 ]( "SELECT * FROM notifications" ) == [] and len( waits ) > 3 and set( waits ) == { 5 }
 
 
-def test_the_wait_ends_at_the_poll_limit_while_rows_keep_coming( db ):
+def test_the_wait_ends_as_soon_as_the_rows_stay_quiet( db ):
+    waits = []
+    block, _ = _removing( db, sleep=waits.append, clock=lambda: len( waits ), timeout_s=100, quiet_polls=3 )
+    with block: _notify( db[ 1 ], "n-1", "u-test" )
+    assert len( waits ) == 3
+
+
+def test_the_wait_ends_at_the_time_limit_while_rows_keep_coming( db ):
     count = []
     def sleep( seconds ):
         count.append( 1 )
         _notify( db[ 1 ], f"n-{len( count )}", "u-test" )
-    block, _ = _removing( db, sleep=sleep, max_polls=4 )
+    block, _ = _removing( db, sleep=sleep, clock=lambda: len( count ) * 5, timeout_s=15, poll_seconds=5 )
     with block: pass
-    assert len( count ) == 4
+    assert len( count ) == 3
+    assert db[ 1 ]( "SELECT * FROM notifications" ) == [], "every row seen by the last read is removed"
 
 
 def test_rows_are_removed_when_the_block_raises_and_the_error_comes_through( db ):

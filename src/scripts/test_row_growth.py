@@ -41,6 +41,7 @@ if src_path not in sys.path: sys.path.insert( 0, src_path )  # pragma: no cover 
 
 from sqlalchemy import bindparam, text
 
+from cosa.utils.polling import poll_until
 from scripts.cleanup_test_made_rows import EXPECTED_DATABASE
 
 TEST_DOMAINS      = ( "test.com", "example.com" )
@@ -123,17 +124,18 @@ def new_rows( before, now ):
 
 
 @contextlib.contextmanager
-def removing_new_rows( open_session=None, database_name=None, out=print, sleep=time.sleep, quiet_polls=3, poll_seconds=5, max_polls=36 ):
+def removing_new_rows( open_session=None, database_name=None, out=print, sleep=time.sleep, quiet_polls=3, poll_seconds=5, timeout_s=180, clock=time.monotonic ):
     """
     Delete, when the block ends, the test-account rows it made in the tables of MADE_BY_TESTS.
 
     Requires:
         - open_session() is a context manager that commits on a clean exit; None means the configured database
         - database_name( session ) names the connected database; None asks the database
+        - sleep and clock are the seams poll_until takes
 
     Ensures:
         - on any database but lupin_db_dev, runs the block and touches nothing
-        - after the block, waits until no new row has appeared for quiet_polls reads in a row, or max_polls reads,
+        - after the block, waits until no new row has appeared for quiet_polls reads in a row, or timeout_s has passed,
           because a job the block started can still be writing
         - deletes only rows that are new since the block began and owned by a test account, also when the block raised
 
@@ -155,16 +157,17 @@ def removing_new_rows( open_session=None, database_name=None, out=print, sleep=t
         yield
     finally:
         seen, quiet = None, 0
-        for _ in range( max_polls ):
+        def settled():
+            nonlocal seen, quiet
             with open_session() as session: now = owned_rows( session, login )
             added = new_rows( { table: list( ids ) for table, ids in before.items() }, now )
             made  = { table: added[ table ] for table in MADE_BY_TESTS if table in added }
             quiet = quiet + 1 if made == seen else 0
-            if quiet >= quiet_polls: break
-            seen = made
-            sleep( poll_seconds )
+            seen  = made
+            return quiet >= quiet_polls
+        poll_until( settled, timeout_s, poll_seconds, sleep=sleep, clock=clock )
         with open_session() as session:
-            for table, ids in made.items():
+            for table, ids in seen.items():
                 key       = OWNED_TABLES[ table ][ 0 ]
                 statement = text( f"DELETE FROM {table} WHERE CAST( {key} AS text ) IN :ids" ).bindparams( bindparam( "ids", expanding=True ) )
                 session.execute( statement, { "ids" : ids } )

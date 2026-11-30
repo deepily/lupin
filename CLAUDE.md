@@ -242,6 +242,9 @@ Stated as rules. The measurements behind them are in `src/docs/doctrine/`; you d
 
 #### Tests
 
+- A test that writes to a shared database removes its rows before it finishes, and fails if it cannot. The
+  lupin smoke and WebSocket smoke runners fail when new test-account rows are left in `lupin_db_dev`
+  (`src/scripts/test_row_growth.py`).
 - Coverage tells you a line ran. It never tells you the test could have noticed it running wrong.
 - A fake that ignores its input answers the same however the code behaves, and every assertion written over
   it inherits that. Replace the code under test with a constant; if the fixture still yields the same data,
