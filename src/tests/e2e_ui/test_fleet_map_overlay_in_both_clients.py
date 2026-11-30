@@ -11,6 +11,7 @@ served tree with npm run build.
 
 import copy
 import json
+import time
 
 import pytest
 
@@ -101,9 +102,26 @@ def _open( page, client_url, status=200, body=None ):
     page.route( "**/api/fleet/map", _map )
     page.route( "**/api/fleet/refresh", _refresh )
     page.goto( f"{BASE_URL}{client_url}" )
-    page.get_by_test_id( "fleet-map-globe-btn" ).click( timeout=PAINT_MS )
-    page.get_by_test_id( "fleet-map-overlay" ).wait_for( state="visible", timeout=PAINT_MS )
+    _click_until_the_map_opens( page )
     return calls
+
+
+def _click_until_the_map_opens( page ):
+    """
+    Click the globe until the overlay appears.
+
+    The globe is on screen before its click is wired, and an early click is
+    lost. Every case but the early-click one clicks again, so that it can test what it names.
+    """
+    globe    = page.get_by_test_id( "fleet-map-globe-btn" )
+    overlay  = page.get_by_test_id( "fleet-map-overlay" )
+    deadline = time.monotonic() + PAINT_MS / 1000
+    globe.wait_for( state="visible", timeout=PAINT_MS )
+    while overlay.count() == 0:
+        assert time.monotonic() < deadline, "the globe was clicked for the whole paint time and no map opened"
+        globe.click( timeout=PAINT_MS )
+        page.wait_for_timeout( 200 )
+    overlay.wait_for( state="visible", timeout=PAINT_MS )
 
 
 def _card( page, session_id ):
@@ -178,6 +196,34 @@ def test_a_failed_load_says_so_and_draws_no_cards( logged_in_page, client_url ):
     _open( page, client_url, status=500, body={ "detail": "boom" } )
     page.get_by_test_id( "fleet-map-error" ).wait_for( state="visible", timeout=PAINT_MS )
     assert page.get_by_test_id( "fleet-map-card" ).count() == 0
+
+
+def test_one_click_on_the_legacy_globe_after_the_page_loads_opens_the_map( logged_in_page ):
+    """Stays red while the legacy globe ignores clicks after the page has loaded."""
+    page = logged_in_page
+    page.route( "**/api/fleet/map", _fulfill( 200, SNAPSHOT ) )
+    page.goto( f"{BASE_URL}{CLIENTS[ 'legacy' ]}" )
+    page.get_by_test_id( "fleet-map-globe-btn" ).click( timeout=PAINT_MS )
+    page.get_by_test_id( "fleet-map-overlay" ).wait_for( state="visible", timeout=5_000 )
+
+
+# Delays the bundle's manifest inside the page, so the click and a later fix can both still run.
+_HOLD_THE_MANIFEST = """
+const realFetch = window.fetch.bind( window );
+window.fetch = ( input, init ) => String( input && input.url || input ).includes( "dist/multiplexer/manifest.json" )
+    ? new Promise( ( resolve ) => setTimeout( resolve, 2000 ) ).then( () => realFetch( input, init ) )
+    : realFetch( input, init );
+"""
+
+
+def test_one_click_on_the_multiplexer_globe_before_a_slow_bundle_boots_opens_the_map( logged_in_page ):
+    """Stays red while the multiplexer globe is shown before its click is wired."""
+    page = logged_in_page
+    page.route( "**/api/fleet/map", _fulfill( 200, SNAPSHOT ) )
+    page.add_init_script( _HOLD_THE_MANIFEST )
+    page.goto( f"{BASE_URL}{CLIENTS[ 'multiplexer' ]}" )
+    page.get_by_test_id( "fleet-map-globe-btn" ).click( timeout=PAINT_MS )
+    page.get_by_test_id( "fleet-map-overlay" ).wait_for( state="visible", timeout=5_000 )
 
 
 def test_the_globe_shows_when_the_focus_bar_has_no_sender_icons( logged_in_page, client_url ):
