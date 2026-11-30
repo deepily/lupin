@@ -3,6 +3,7 @@ The audit queue never holds more audits than the ledger's headroom pays for.
 
 582 queued audits at a 2.5M mean is 1.46 billion tokens against about 75M free. Ledgers here are temporary files.
 """
+import cosa.utils.util as cu
 from cosa.repo.symindex.candidates import shadow_audit as sa
 from lupin_mcp import duplicate_check_audit as dca
 from lupin_mcp import reuse_ledger as rl
@@ -86,5 +87,5 @@ def test_a_served_lookup_is_offered_to_the_queue_with_the_ledgers_cap( tmp_path,
     led  = rl.AccountLedger.create( tmp_path / "l.jsonl", limit_tokens=10_000_000, by="t", why="fixture" )
     seen = {}
     monkeypatch.setattr( rsh, "queue_lookup", lambda data, receipt, today, max_pending=None: seen.update( cap=max_pending ) )
-    rt._queue_shadow_audit( type( "Ctx", ( ), { "data": tmp_path, "ledger": led } )(), {} )
+    rt._queue_shadow_audit( type( "Ctx", ( ), { "root": cu.get_project_root(), "data": tmp_path, "ledger": led } )(), {} )
     assert seen == { "cap": 4 }

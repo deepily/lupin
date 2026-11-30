@@ -1278,6 +1278,9 @@ def prepare( ctx, include_tests=False ):
         - a stale index that cannot be rebuilt gives INDEX_STALE and no entries
         - a tool missing from the index header gives DEPENDENCY_MISSING; the sweep still runs on what was indexed
         - no transport and no JEV_API_TOASTER in the environment gives KEY_UNREADABLE; the entries are still returned
+
+    Raises:
+        - ReuseError TESTS_NOT_OFFERED when include_tests is asked of a repo whose index reads Dart; nothing is built or sent
     """
     flags = set()
     ctx.tests_gen = None
@@ -1286,6 +1289,8 @@ def prepare( ctx, include_tests=False ):
     ctx.started   = ctx.clock()
     if not index_readable( ctx.root ): return { "NOT_LUPIN_TREE" }, [], "none", None
     spec = spec_for( ctx.root, *repo_keys( ctx.root ) )
+    if include_tests and spec.dart_roots:                                    # the test index reads no Dart, so an answer would leave those tests out unsaid
+        raise ReuseError( "TESTS_NOT_OFFERED", "test lookups are not offered for this repo: its test code is not indexed; call again without include_tests" )
     try:
         gen = sx_build.ensure( ctx.root, ctx.out_dir )
         if include_tests: ctx.tests_gen = sx_build.ensure( ctx.root, ctx.out_dir / "tests", tests_spec( ctx.root, *repo_keys( ctx.root ) ) )
@@ -1726,11 +1731,14 @@ def _queue_shadow_audit( ctx, receipt ):
     Offer a served lookup to the shadow audit queue.
 
     Ensures:
+        - nothing happens for a checkout that is not a Lupin tree, because no job drains another repo's queue
         - nothing happens while the INI key `reuse shadow audit enabled` is not true
         - a queue failure is printed to stderr and never changes or fails the lookup's answer
         - the queue holds no more audits than the ledger's headroom pays for at the mean sweep (reuse_shadow.pending_cap)
     """
+    from cosa.repo.symindex.spec import is_lupin_tree
     from lupin_mcp import reuse_shadow                                          # imported here: the audit reads the INI file, and a lookup with the audit off needs none of it
+    if not is_lupin_tree( ctx.root ): return
     try:
         cap = reuse_shadow.pending_cap_for( ctx )
         reuse_shadow.queue_lookup( ctx.data, receipt, datetime.date.today().isoformat(), max_pending=cap )
@@ -1806,10 +1814,12 @@ def fetch_similar_impl( entry, ctx, language=None, include_tests=False ):
           with error EXCLUDED_PREFIX or EXCLUDED_SENSITIVE_CONTENT, and no receipt
         - an id that is in no healthy index returns { status: error, error: UNKNOWN_ENTRY } and no receipt
         - a single-use context closes its ledger run on every exit, an early error return and an exception included
+        - a refusal while the index is prepared, such as TESTS_NOT_OFFERED, returns { status: error, error, detail }
     """
     bad = language_error( language )
     if bad is not None: return bad
     try: return _fetch_similar( entry, ctx, language, include_tests )
+    except ReuseError as e: return { "status": "error", "error": e.name, "detail": e.detail }
     finally: _finish( ctx )                                                    # prepare opens the run, so every exit before run_question ends it too
 
 
