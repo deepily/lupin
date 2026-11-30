@@ -27,6 +27,7 @@ MANAGER_ID = "aaaaaaaa-1111-4111-8111-111111111111"
 WAITING_ID = "bbbbbbbb-2222-4222-8222-222222222222"
 SILENT_ID  = "cccccccc-3333-4333-8333-333333333333"
 ROW_ID     = "dddddddd-4444-4444-8444-444444444444"
+ANSWER     = f"/app/tasks/approve?row={ROW_ID}"
 
 # A seat writes this text itself, so a client must show it and never run it.
 HOSTILE = "<img src=x onerror=\"window.__fleetMapRan = 1\"> done"
@@ -51,7 +52,8 @@ SEATS = [
         WAITING_ID, "tiberius", work_state="waiting_on_user", waiting_on_user=True, headline=HOSTILE,
         flags     = [ { "code": "blocked_on_finished_work", "text": "says blocked on 1.2, but 1.2 is done" } ],
         now       = { "summary": "Tests for section one", "row": ROW_ID, "age": "40 min", "estimate_text": "about 40 min left, medium confidence" },
-        questions = [ { "text": "Approve the schema?", "expired": False, "row": ROW_ID } ],
+        questions = [ { "text": "Approve the schema?", "expired": False, "row": ROW_ID, "approvable": True, "answer_link": ANSWER },
+                      { "text": "Ship it?", "expired": False, "row": None, "approvable": False, "answer_link": None, "source": "notification" } ],
         timeline  = [ { "label": "Draft", "minutes": 35, "text": "35 min", "kind": "done" },
                       { "label": "Tests", "minutes": 22, "text": "22 min so far", "kind": "current" },
                       { "label": "estimate", "minutes": 40, "text": "about 40 min left", "kind": "estimate" } ],
@@ -184,3 +186,65 @@ def test_the_globe_shows_when_the_focus_bar_has_no_sender_icons( logged_in_page,
     page.wait_for_load_state( "networkidle" )
     assert page.locator( "#cc-strip-icons .cc-strip-icon" ).count() == 0, "there are sender icons, so this proves nothing about an empty bar"
     page.locator( "#fleet-map-globe-btn" ).wait_for( state="visible", timeout=PAINT_MS )
+
+
+def test_the_answer_link_approves_the_row_from_inside_the_drawer( logged_in_page, client_url ):
+    page  = logged_in_page
+    posts = []
+    page.route( f"**/api/tasks/{ROW_ID}", _fulfill( 200, { "id": ROW_ID, "status": "not_approved", "title": "Approve the schema?" } ) )
+
+    def _transition( route ):
+        posts.append( route.request.post_data_json )
+        _fulfill( 200, { "item": { "id": ROW_ID, "status": "queued" }, "event": {} } )( route )
+
+    page.route( f"**/api/tasks/{ROW_ID}/transition", _transition )
+    _open( page, client_url )
+    page.locator( f"[data-testid=fleet-map-clipboard-btn][data-session-id='{WAITING_ID}']" ).click( timeout=PAINT_MS )
+    drawer = page.get_by_test_id( "fleet-map-drawer" )
+    assert "answer it in its notification card" in drawer.inner_text()
+    assert drawer.locator( "a[href^='/app/tasks/approve']" ).count() == 1, "only the approvable question gets a link"
+    where = page.url
+    drawer.locator( f"a[href='{ANSWER}']" ).click( timeout=PAINT_MS )
+    drawer.locator( ".approve-link-approved" ).wait_for( timeout=PAINT_MS )
+    assert [ body[ "to_status" ] for body in posts ] == [ "queued" ]
+    assert page.url == where, "approving must not leave the page"
+    assert page.get_by_test_id( "fleet-map-overlay" ).is_visible()
+
+
+def _refresh_with_no_push( page, client_url, second_read_status, second_read_body ):
+    """Open on a controlled clock, press refresh, and send no websocket push. Returns the calls."""
+    page.clock.install()
+    calls = _open( page, client_url )
+    page.get_by_test_id( "fleet-map-refresh-btn" ).click( timeout=PAINT_MS )
+    page.locator( f"[data-testid=fleet-map-card][data-session-id='{WAITING_ID}'][data-refresh-state=asking]" ).wait_for( timeout=PAINT_MS )
+    page.unroute( "**/api/fleet/map" )
+
+    def _second( route ):
+        calls.append( route.request.method + " map" )
+        _fulfill( second_read_status, second_read_body )( route )
+
+    page.route( "**/api/fleet/map", _second )
+    page.clock.fast_forward( 60_000 )
+    assert calls == [ "GET map", "POST refresh" ], "the client must not give up before the reply time"
+    page.clock.fast_forward( 36_000 )
+    return calls
+
+
+def test_a_lost_push_is_made_good_by_reading_the_map_again( logged_in_page, client_url ):
+    page  = logged_in_page
+    truth = copy.deepcopy( SNAPSHOT )
+    truth[ "seats" ][ 1 ][ "refresh_state" ], truth[ "seats" ][ 1 ][ "refresh_text" ] = "answered", "3 s ago"
+    truth[ "seats" ][ 2 ][ "refresh_state" ], truth[ "seats" ][ 2 ][ "refresh_text" ] = "no_reply", "no reply after 90s"
+    calls = _refresh_with_no_push( page, client_url, 200, truth )
+    page.locator( f"[data-testid=fleet-map-card][data-session-id='{WAITING_ID}'][data-refresh-state=answered]" ).wait_for( timeout=PAINT_MS )
+    assert _card( page, SILENT_ID ).get_attribute( "data-refresh-state" ) == "no_reply"
+    assert calls == [ "GET map", "POST refresh", "GET map" ]
+
+
+def test_a_lost_push_and_a_failed_read_leave_no_card_asking( logged_in_page, client_url ):
+    page = logged_in_page
+    _refresh_with_no_push( page, client_url, 500, { "detail": "boom" } )
+    page.get_by_test_id( "fleet-map-error" ).wait_for( state="visible", timeout=PAINT_MS )
+    page.locator( "[data-testid=fleet-map-card][data-refresh-state=asking]" ).wait_for( state="detached", timeout=PAINT_MS )
+    assert _card( page, WAITING_ID ).get_attribute( "data-refresh-state" ) == "no_reply"
+    assert page.get_by_test_id( "fleet-map-stop-btn" ).is_hidden()
