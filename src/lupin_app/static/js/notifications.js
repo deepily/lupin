@@ -1076,6 +1076,14 @@ class NotificationsUI {
         // ========================================
         this.QUEUE_EXPAND_STATE_KEY = 'lupin_queue_expand_state';
 
+        // The globe is on the page from the first paint, so its click is wired before start-up,
+        // which takes seconds. The fleet map's requests wait for authentication.
+        this._authReady = new Promise( ( resolve ) => { this._markAuthReady = resolve; } );
+        document.addEventListener( "click", ( ev ) => this._handleFleetMapGlobeClick( ev ) );
+        // The page ships the globe disabled, so no click can land before this listener.
+        const globe = document.getElementById( "fleet-map-globe-btn" );
+        if ( globe ) globe.disabled = false;
+
         // Initialize
         this.init();
     }
@@ -1101,6 +1109,7 @@ class NotificationsUI {
             
             // Setup user and authentication
             await this.setupAuthentication();
+            this._markAuthReady();
 
             // Initialize filter UI based on user role
             this.initializeFilterUI();
@@ -1218,6 +1227,8 @@ class NotificationsUI {
         } catch ( error ) {
             this.error( "Initialization failed:", error );
             this.updateStatus( "auth-status", "Initialization failed", "error" );
+            // Release a waiting fleet map: its read then succeeds or shows its own error.
+            this._markAuthReady();
         }
     }
     
@@ -21042,8 +21053,6 @@ class NotificationsUI {
         document.addEventListener( "click", ( ev ) => this._handleBatchApproveLinkClick( ev ) );
         document.addEventListener( "click", ( ev ) => this._handleBatchViewLinkClick( ev ) );
         this._observeApproveLinks( document.body );
-        // The fleet map's globe button on the focus bar.
-        document.addEventListener( "click", ( ev ) => this._handleFleetMapGlobeClick( ev ) );
 
         // Doc-link click interception — EVERY layout mode (row 47759aa3; this
         // line read "horizontal mode only" until the gate below was removed, and
@@ -21231,11 +21240,14 @@ class NotificationsUI {
     /**
      * One fleet map read or refresh.
      *
+     * Requires: nothing of the caller. A call made during start-up waits for authentication.
+     *
      * Ensures: resolves with the decoded body on a 2xx answer, and rejects otherwise,
      * with the HTTP status on the error. A request unanswered for 10 seconds rejects too,
      * so the overlay never waits on it for good.
      */
     async _fleetMapRequest( method, path ) {
+        await this._authReady;
         const response = await this.authedFetch( path, { method, signal : AbortSignal.timeout( 10_000 ) } );
         if ( !response.ok ) throw Object.assign( new Error( `HTTP ${response.status}` ), { status : response.status } );
         return response.json();

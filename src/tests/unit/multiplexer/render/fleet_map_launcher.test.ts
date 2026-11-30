@@ -75,6 +75,20 @@ test( "the globe opens the overlay on the body; refresh posts through the API cl
   map.close();
 } );
 
+test( "the page ships the globe disabled, and wiring it enables it", async () => {
+  const globe = (): HTMLButtonElement => document.querySelector<HTMLButtonElement>( "#fleet-map-globe-btn" )!;
+  assert.equal( globe().disabled, true );
+  globe().click();
+  await settle();
+  assert.equal( document.querySelectorAll( '[data-testid="fleet-map-overlay"]' ).length, 0 );
+  const { map } = wired();
+  assert.equal( globe().disabled, false );
+  globe().click();
+  await settle();
+  assert.equal( document.querySelectorAll( '[data-testid="fleet-map-overlay"]' ).length, 1 );
+  map.close();
+} );
+
 test( "a fleet_report_update event repaints a card of the open overlay", async () => {
   const { bus, map } = wired();
   map.open();

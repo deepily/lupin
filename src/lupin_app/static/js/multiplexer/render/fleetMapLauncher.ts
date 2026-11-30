@@ -26,12 +26,13 @@ export interface FleetMapLauncherOptions {
  *
  * Ensures:
  *   - a click on the globe opens the overlay
+ *   - the globe, which the page ships disabled, is enabled once its click is wired
  *   - each `fleet_report_update` frame is handed to it
  *   - a missing button throws, so a page that lost its globe fails at boot
  */
 /* c8 ignore next */ // tsx phantom-branch artifact on function declaration line.
 export function mountFleetMap( opts: FleetMapLauncherOptions ): FleetMap {
-  const globe = opts.doc.querySelector( "#fleet-map-globe-btn" );
+  const globe = opts.doc.querySelector<HTMLButtonElement>( "#fleet-map-globe-btn" );
   if ( globe === null ) throw new Error( "multiplexer: #fleet-map-globe-btn not found" );
   const map = createFleetMap( {
     doc          : opts.doc,
@@ -41,6 +42,7 @@ export function mountFleetMap( opts: FleetMapLauncherOptions ): FleetMap {
     reader       : opts.reader,
   } );
   globe.addEventListener( "click", () => map.open() );
+  globe.disabled = false;
   opts.eventBus.on( FLEET_MAP_EVENT, ( e ) => map.handleEvent( e.payload ) );
   return map;
 }
