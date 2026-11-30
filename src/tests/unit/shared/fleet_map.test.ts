@@ -568,10 +568,34 @@ test( "identity text the server sends is drawn on the card and in the drawer", a
 } );
 
 // A text check only: that the rules are in the sheet. That the globe is then visible needs a browser.
-test( "the sheet keeps the focus bar shown for the globe when the bar is marked hidden", () => {
-  const css = readFileSync( new URL( "../../../lupin_app/static/css/shared/fleet-map.css", import.meta.url ), "utf8" );
-  assert.match( css, /#cc-session-strip\[hidden\]:has\(\.fleet-map-globe\) \{\s*display : flex;/ );
-  assert.match( css, /#cc-session-strip\[hidden\] #cc-strip-toggles > :not\(\.fleet-map-globe\) \{\s*display : none;/ );
+// The rules for an empty focus bar, as ( selector, body ) pairs.
+const emptyBarRules = (): Array<[ string, string ]> => {
+  const css = readFileSync( new URL( "../../../lupin_app/static/css/shared/fleet-map.css", import.meta.url ), "utf8" ).replace( /\/\*[\s\S]*?\*\//g, "" );
+  return [ ...css.matchAll( /(?<=^|\})\s*(#cc-session-strip[^{}]*)\{([^}]*)\}/g ) ]
+    .flatMap( ( m ) => m[ 1 ]!.split( "," ).map( ( sel ) => [ sel.trim(), m[ 2 ]! ] as [ string, string ] ) );
+};
+const emptyBar = ( page: string ): HTMLElement => {
+  const html = readFileSync( new URL( `../../../lupin_app/static/html/${page}`, import.meta.url ), "utf8" );
+  const strip = new DOMParser().parseFromString( html, "text/html" ).querySelector<HTMLElement>( "#cc-session-strip" )!;
+  strip.setAttribute( "hidden", "" );
+  document.body.append( document.importNode( strip, true ) );
+  return document.querySelector<HTMLElement>( "#cc-session-strip" )!;
+};
+// happy-dom has no :has(), so that clause is dropped before matching.
+const matching = ( bar: HTMLElement ): string[] => emptyBarRules().map( ( [ sel ] ) => sel )
+  .filter( ( sel ) => { const plain = sel.replace( /:has\([^)]*\)/, "" ); return bar.matches( plain ) || bar.querySelector( plain ) !== null; } );
+
+test( "an empty multiplexer bar is shown with only the globe in it", () => {
+  const rules = emptyBarRules();
+  assert.equal( rules.length, 3 );
+  assert.equal( matching( emptyBar( "multiplexer.html" ) ).length, 3 );
+  assert.match( rules[ 0 ]![ 1 ], /display : flex;/ );
+  assert.match( rules[ 2 ]![ 1 ], /display : none;/ );
+} );
+
+test( "the legacy bar, which is never hidden, is left exactly as it was", () => {
+  assert.ok( emptyBarRules().length > 0, "no rules were read" );
+  assert.deepEqual( matching( emptyBar( "notifications.html" ) ), [] );
 } );
 
 // ── The refresh, as the server's own code answers and pushes it ───────────
