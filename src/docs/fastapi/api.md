@@ -4989,6 +4989,50 @@ Body { on: bool }. Writes `cron job <job> enabled` to the configuration file and
 |-------------|-------------|-----------|
 | 200 | Successful Response | ... |
 | 422 | Validation Error | [HTTPValidationError](#httpvalidationerror) |
+## GET `/api/fleet/map`
+
+> **The joined fleet map**
+
+One card per fleet session: records, the seat's own report, mismatch flags and refresh state.
+
+
+
+### 🔗 Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| x-api-key |  | False |  |
+| authorization |  | False |  |
+
+
+### ✅ Responses
+
+| Status Code | Description | Component |
+|-------------|-------------|-----------|
+| 200 | Successful Response | ... |
+| 422 | Validation Error | [HTTPValidationError](#httpvalidationerror) |
+## POST `/api/fleet/refresh`
+
+> **Ask the seats whose report is old**
+
+Returns the map at once with the asked seats marked. Inside the cooldown it answers 200, sends nothing and says how long is left.
+
+
+
+### 🔗 Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| x-api-key |  | False |  |
+| authorization |  | False |  |
+
+
+### ✅ Responses
+
+| Status Code | Description | Component |
+|-------------|-------------|-----------|
+| 200 | Successful Response | ... |
+| 422 | Validation Error | [HTTPValidationError](#httpvalidationerror) |
 ## POST `/api/fleet/reports`
 
 > **Publish this seat's latest report**
