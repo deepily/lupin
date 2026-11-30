@@ -342,7 +342,7 @@ class TurnAgeWatchdog( StoppableDaemonMixin ):
             try:
                 with open( path ) as f:
                     data = json.load( f )
-            except ( json.JSONDecodeError, OSError ):
+            except ( ValueError, OSError ):    # ValueError: not JSON, or not text at all
                 continue
             if not isinstance( data, dict ):
                 continue

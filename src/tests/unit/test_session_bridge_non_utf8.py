@@ -8,7 +8,9 @@ import json
 
 import pytest
 
+from cosa.agents.heartbeat_arbiter.turn_age_watchdog import TurnAgeWatchdog
 from lupin_cli.claude_code.hooks.lib import session_bridge as sb
+from lupin_mcp import session_spawner
 
 
 GOOD = "11111111-2222-3333-4444-555555555555"
@@ -52,3 +54,24 @@ def test_a_field_read_of_the_bad_file_itself_answers_nothing( folder, monkeypatc
     monkeypatch.setattr( sb, "find_session_path_by_id", lambda sid: folder / "cc-bad.json" )
     assert sb.get_voice_persona( GOOD ) is None
     assert sb.set_speakerphone( GOOD, True ) is False
+
+
+# The scans below read the folder themselves and do not go through the bridge loader.
+
+def test_a_reap_still_captures_the_good_seat( folder ):
+    assert session_spawner._capture_reap_identity( folder, "t1" )[ "session_id" ] == GOOD
+    assert session_spawner._capture_reap_identity( folder, "nobody" ) is None
+
+
+def test_a_persona_lookup_runs_to_the_end( folder ):
+    assert session_spawner._resolve_session_persona_name( folder, "nobody" ) is None
+
+
+def test_the_persona_index_counts_it_as_unattributable( folder ):
+    index, unattributable, corrupt = session_spawner._scan_persona_by_tmux_session( folder )
+    assert ( list( index ), unattributable, corrupt ) == ( [ "t1" ], 1, [] )
+
+
+def test_the_turn_age_watchdog_lists_the_good_session( folder ):
+    # The lister uses nothing on self, so no watchdog has to be built.
+    assert [ s[ "session_id" ] for s in TurnAgeWatchdog._default_session_lister( None ) ] == [ GOOD ]

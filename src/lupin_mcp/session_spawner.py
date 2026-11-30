@@ -1297,7 +1297,7 @@ def _capture_reap_identity( session_dir: Path, tmux_session: str ) -> Optional[ 
             continue
         try:
             data = json.loads( path.read_text() )
-        except ( json.JSONDecodeError, OSError ):
+        except ( ValueError, OSError ):    # ValueError: not JSON, or not text at all
             continue
         if data.get( "tmux_session" ) != tmux_session:
             continue
@@ -1455,7 +1455,7 @@ def _resolve_session_persona_name( session_dir, session_id ):
             continue
         try:
             data = json.loads( path.read_text() )
-        except ( json.JSONDecodeError, OSError ):
+        except ( ValueError, OSError ):    # ValueError: not JSON, or not text at all
             continue
         if data.get( "stable_session_id" ) == session_id or data.get( "session_id" ) == session_id:
             persona = data.get( "voice_persona" )
@@ -2339,7 +2339,7 @@ def _scan_persona_by_tmux_session( session_dir: Path ) -> Tuple[ Dict[ str, Dict
         if "buffer" in path.name or "listener" in path.name: continue
         try:
             raw = path.read_text()
-        except OSError:
+        except ( OSError, UnicodeDecodeError ):
             unattributable += 1
             continue
         try:
