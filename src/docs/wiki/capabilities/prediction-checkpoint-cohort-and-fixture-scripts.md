@@ -7,9 +7,9 @@ pins:
   - scripts.filter_stop_hook_cards.build@7219b0eb68
   - scripts.filter_stop_hook_cards.main@7ec00621ae
 ---
-# Cohort filter and proxy-decision fixture scripts
+# Checkpoint cohort filter script
 
-Two operator scripts under `src/scripts/` that read the database in a read-only transaction and prepare test or checkpoint data.
+One operator script under `src/scripts/` that reads the database in a read-only transaction and prepares checkpoint data.
 
 ## Cohort without Stop-hook cards
 - `filter_stop_hook_cards.py` builds a second checkpoint cohort without the cards titled exactly "Stop hook: Anything else?". The committed cohort file is only read.

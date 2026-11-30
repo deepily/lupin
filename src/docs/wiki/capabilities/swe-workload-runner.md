@@ -4,17 +4,17 @@ pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
   - scripts.swe_workload_runner.login@3e75e65991
   - scripts.swe_workload_runner.get_websocket_session_id@1ee8bfdf5d
-  - scripts.swe_workload_runner.submit_task@1ab0706dad
+  - scripts.swe_workload_runner.submit_task@c6353199cc
   - scripts.swe_workload_runner.poll_done_queue@08b34d62af
-  - scripts.swe_workload_runner.run_workload@ad578ee3a0
-  - scripts.swe_workload_runner.main@9a9b16679d
+  - scripts.swe_workload_runner.run_workload@a594922da4
+  - scripts.swe_workload_runner.main@38edf92f57
   - scripts.swe_workload_catalog.get_tasks_by_category@9b722ee08d
   - scripts.swe_workload_catalog.get_categories@1233d6f14f
   - scripts.swe_workload_catalog.print_catalog_summary@77edd4ef5d
 ---
 # Software-team workload runner
 
-Submits the workload catalog's tasks to the running server one at a time and captures the proxy decisions each job created. The catalog holds 18 small engineering tasks, three for each of six proxy categories. Each entry carries the expected classification and proxy action, so the capture can check correctness.
+Submits the workload catalog's tasks to the running server one at a time and records how each one ended. The catalog holds 18 small engineering tasks, three for each of six proxy categories. Each entry still carries an expected classification and proxy action from the retired decision proxy.
 
 ## Catalog
 - `get_tasks_by_category` returns the tasks of one category, or all of them when the category is `None`.
