@@ -170,6 +170,10 @@ class TestWaitingOnYou:
         assert got[ ANN ][ "waiting_on_user" ] is counts
         assert got[ BOB ][ "waiting_on_user" ] is False
 
+    def test_a_persona_held_by_one_seat_is_never_marked_shared( self, db ):
+        row( db, "x", status="blocked", project="other", blocked_by=[ { "kind": "user", "id": "rick" } ] )
+        assert [ q[ "text" ] for q in cards( db )[ ANN ][ "questions" ] ] == [ "title x" ]
+
     def test_two_seats_sharing_a_persona_split_rows_by_project_and_both_show_strays( self, db ):
         closed = row( db, "x", owner="zed", status="done" )
         for name, project in ( ( "mine", "lupin" ), ( "theirs", "plan" ), ( "stray", "other" ) ):
