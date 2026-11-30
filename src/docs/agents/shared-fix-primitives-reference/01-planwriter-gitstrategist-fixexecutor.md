@@ -273,7 +273,7 @@ git errors never propagate up to crash the orchestrator.
 ## 5. `FixExecutor` — Polymorphic Coder+Tester Loop
 
 `FixExecutor.execute_fix()` implements the retry loop: initial Coder delegation, Tester
-verification, redelegation on failure, escalation on max iterations. It is the shared
+verification, redelegation on failure, auto-reject on max iterations. It is the shared
 engine that both BFE and TFE delegate to for the actual code-change work.
 
 **Source**: `src/cosa/agents/shared/fix_executor.py`
@@ -309,8 +309,8 @@ their Coder/Tester SDK delegation because:
    while sharing the retry loop.
 
 **What stays in the executor**: the `for iteration in range(max_fix_attempts)` loop,
-SafetyGuard construction, prompt building via the registered builders, escalation via
-`cosa_interface.present_choices()` on max-iteration failure.
+SafetyGuard construction, prompt building via the registered builders, and the
+auto-reject on max-iteration failure.
 
 ### The retry loop
 
@@ -320,7 +320,7 @@ Iteration 1:
     → delegate_to_coder_fn → (coder_output, files_changed)
     → verify_fix_fn → (passed, tester_output)
     if passed → SUCCESS, return
-    if iteration >= max_fix_attempts → escalation via present_choices()
+    if iteration >= max_fix_attempts → auto-reject, return
     else:
         build_redelegate_prompt(selected_fix, coder_output, tester_output, iteration+1)
         → delegate_to_coder_fn → (new_coder_output, new_files)
@@ -329,13 +329,12 @@ Iteration 2:
     ...
 ```
 
-**Escalation**: When the Tester rejects the fix on the last iteration, the executor
-presents the user a multiple-choice gate via `cosa_interface.present_choices()`:
+**Auto-reject**: When the Tester rejects the fix on the last iteration, the executor
+rejects it. No operator is asked.
 
-- **Accept without tests** → `FixResult(applied=True, success=False, retry_eligible=True)`
-- **Reject fix** → `FixResult(applied=False, success=False)`
-
-On timeout or proxy unavailable, the gate treats the absence of a response as "reject."
+- The result is `FixResult(applied=False, success=False)` with `attempts` set.
+- `last_stderr` holds the tail of the tester output: at most 12 lines and 2000 characters.
+- A low-priority notification names the fix and shows that tail.
 
 ### Return value
 
@@ -354,6 +353,8 @@ fix_result, files_changed = await executor.execute_fix(
 #   commit_hash: str | None
 #   branch_name: str | None
 #   pr_url: str | None
+#   attempts: int            # Verification attempts made
+#   last_stderr: str | None  # Tail of the tester output on auto-reject
 ```
 
 **Shared `FixResult` type**: Both BFE and TFE reuse the same Pydantic model defined

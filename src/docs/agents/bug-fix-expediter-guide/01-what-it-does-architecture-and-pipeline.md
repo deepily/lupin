@@ -19,10 +19,10 @@
 1. [What BFE Does](#1-what-bfe-does)
 2. [Architecture](#2-architecture)
 3. [Six-Phase Pipeline](#3-six-phase-pipeline)
-4. [INI Reference](02-ini-trust-enabling-and-observability.md#4-ini-reference)
-5. [Git Strategy](02-ini-trust-enabling-and-observability.md#5-git-strategy)
-6. [How to Enable Auto-Fix](02-ini-trust-enabling-and-observability.md#6-how-to-enable-auto-fix)
-7. [Observability](02-ini-trust-enabling-and-observability.md#7-observability)
+4. [INI Reference](02-ini-git-strategy-enabling-and-observability.md#4-ini-reference)
+5. [Git Strategy](02-ini-git-strategy-enabling-and-observability.md#5-git-strategy)
+6. [How to Enable Auto-Fix](02-ini-git-strategy-enabling-and-observability.md#6-how-to-enable-auto-fix)
+7. [Observability](02-ini-git-strategy-enabling-and-observability.md#7-observability)
 8. [Troubleshooting](03-troubleshooting-and-code-map.md#8-troubleshooting)
 9. [Code Map](03-troubleshooting-and-code-map.md#9-code-map)
 
@@ -182,7 +182,7 @@ Phase 5 git fields (populated in the next phase).
 **Goal**: commit the fix according to the configured git strategy.
 
 **Source of the strategy**: the INI key `bug fix expediter git strategy`, `commit` (default) or `branch_and_pr`;
-see [Git Strategy](02-ini-trust-enabling-and-observability.md#5-git-strategy).
+see [Git Strategy](02-ini-git-strategy-enabling-and-observability.md#5-git-strategy).
 
 **Git ops**: delegated to `shared.GitStrategist.commit_and_pr_single()` (see
 [Shared Primitives Reference §4](../shared-fix-primitives-reference/01-planwriter-gitstrategist-fixexecutor.md#4-gitstrategist--git-operations)).
