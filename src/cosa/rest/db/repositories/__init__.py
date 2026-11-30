@@ -28,8 +28,6 @@ _LAZY_EXPORTS = {
     "PasswordResetTokenRepository"     : "password_reset_token_repository",
     "FailedLoginAttemptRepository"     : "failed_login_attempt_repository",
     "AuthAuditLogRepository"           : "auth_audit_log_repository",
-    "ProxyDecisionRepository"          : "proxy_decision_repository",
-    "TrustStateRepository"             : "proxy_decision_repository",
 }
 
 __all__ = list( _LAZY_EXPORTS.keys() )

@@ -73,7 +73,7 @@ def test_the_two_real_packages_use_the_shared_hook():
     import cosa.rest.db as db
     import cosa.rest.db.repositories as repositories
     assert db._LAZY_EXPORTS[ "get_db" ] == "database"
-    assert repositories._LAZY_EXPORTS[ "TrustStateRepository" ] == "proxy_decision_repository"
+    assert repositories._LAZY_EXPORTS[ "UserRepository" ] == "user_repository"
     assert db.__getattr__.__module__ == "cosa.utils.lazy_exports"
     assert repositories.__getattr__.__module__ == "cosa.utils.lazy_exports"
 

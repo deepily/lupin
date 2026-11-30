@@ -6,7 +6,7 @@ Connection defaults, reconnection parameters, and credential resolution
 used by both the notification proxy and decision proxy.
 
 Dependency Rule:
-    This module never imports from notification_proxy, decision_proxy, or swe_team.
+    This module never imports from notification_proxy or swe_team.
 """
 
 import os

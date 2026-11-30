@@ -1,7 +1,7 @@
 """
 PredictionLogRepository — CRUD and query operations for the prediction_log table.
 
-Follows the BaseRepository pattern established by ProxyDecisionRepository.
+Follows the BaseRepository pattern.
 Provides logging, outcome recording, and accuracy aggregation for
 the Universal Prediction Engine.
 """

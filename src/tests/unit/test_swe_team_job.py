@@ -22,7 +22,6 @@ from tests.helpers.fake_database import fake_database
 def database( monkeypatch, request ):
     """Ensures: no test here opens a database, and the writes the code makes are recorded."""
     for store in fake_database( monkeypatch ):
-        store.fake( "cosa.rest.db.repositories.proxy_decision_repository.ProxyDecisionRepository.log_decision" )
         if request.instance is not None: request.instance.database = store
         yield store
 

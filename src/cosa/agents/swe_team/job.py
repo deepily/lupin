@@ -213,7 +213,7 @@ class SweTeamJob( AgenticJobBase ):
             verbose          = self.verbose
         )
 
-        # Expose for hot-reload via run queue (Phase 8)
+        # Expose it so a cancel from the API thread can reach it
         self._orchestrator = orchestrator
 
         # Start notification client for user-initiated messages (Approach D)

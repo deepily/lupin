@@ -1,7 +1,7 @@
 """
 Postgres and pgvector store for the decision-proxy ``prediction_decisions`` vectors.
 
-Distinct from the relational ``proxy_decisions`` log served by ProxyDecisionRepository. This is the 1:1 vector
+This is the 1:1 vector
 mirror whose ``question_embedding`` is ANN-searched (HNSW dot). Storage only: the caller supplies embeddings.
 ``find_similar`` does dot nearest-k, similarity clamped to [0,100], threshold applied as a percentage.
 """

@@ -16,11 +16,9 @@ from cosa.agents.prediction_engine import category_classifier
 from cosa.agents.prediction_engine import config as cfg
 from cosa.agents.prediction_engine.notification_category_classifier import NotificationCategoryClassifier
 from cosa.agents.prediction_engine.prediction_engine import PredictionEngine
-from cosa.agents.swe_team.proxy import engineering_classifier
 
 
-def test_both_classifiers_use_one_matcher_from_the_base_module():
-    assert engineering_classifier.keyword_in_text is category_classifier.keyword_in_text
+def test_the_base_module_matcher_matches_whole_words_only():
     assert category_classifier.keyword_in_text( "test", "run the tests" )
     assert not category_classifier.keyword_in_text( "test", "the latest one" )
 

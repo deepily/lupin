@@ -18,13 +18,13 @@ import inspect
 from unittest.mock import MagicMock, patch
 
 import pytest
-from tests.helpers.fake_database import fake_trust_store
+from tests.helpers.fake_database import fake_database
 
 
 @pytest.fixture( autouse=True )
 def trust_store( monkeypatch ):
     """The orchestrator reads stored trust answers when it is built; answer from memory."""
-    yield from fake_trust_store( monkeypatch )
+    yield from fake_database( monkeypatch )
 
 
 # ===========================================================================

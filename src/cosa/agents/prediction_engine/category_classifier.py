@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """
-Abstract category classifier interface for the Decision Proxy.
+Abstract category classifier interface.
 
-Concrete implementations live in domain layers (e.g., swe_team/proxy/
-engineering_classifier.py). This module defines the abstract interface
+Concrete implementations live in the layers that use it. This module defines the abstract interface
 that all classifiers must implement.
 
 Dependency Rule:

@@ -7,7 +7,7 @@ shared by all proxy agents. Subclasses implement handle_event() with
 domain-specific routing logic.
 
 Dependency Rule:
-    This module never imports from notification_proxy, decision_proxy, or swe_team.
+    This module never imports from notification_proxy or swe_team.
 
 References:
     - src/cosa/rest/routers/notifications.py (POST /api/notify/response)

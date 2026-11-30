@@ -39,7 +39,7 @@ from cosa.agents.swe_team.test_runner import (
     run_pytest,
     _parse_pytest_summary,
 )
-from tests.helpers.fake_database import fake_trust_store
+from tests.helpers.fake_database import fake_database
 
 
 # =============================================================================
@@ -54,7 +54,7 @@ def database( monkeypatch ):
     Ensures:
         - the two trust-rebuild reads answer from memory
     """
-    yield from fake_trust_store( monkeypatch )
+    yield from fake_database( monkeypatch )
 
 
 class TestVerificationResult:

@@ -50,7 +50,7 @@ def test_init_stores_config():
 
 def test_init_defaults():
     store = ProxyDecisionEmbeddings()
-    assert store.table_name    == "proxy_decisions"
+    assert store.table_name    == "prediction_decisions"
     assert store.embedding_dim == 768
     assert store.debug is False
 

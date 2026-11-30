@@ -1,13 +1,11 @@
 """The shared fake database answers named methods from memory and refuses all other use."""
 import pytest
 
-from cosa.agents.swe_team import strategy_builder
 from cosa.rest.db import database
-from cosa.rest.db.repositories.proxy_decision_repository import TrustStateRepository
 from cosa.rest.routers import notifications
-from tests.helpers.fake_database import fake_database, fake_no_forecast_row, fake_trust_store
+from tests.helpers.fake_database import fake_database, fake_no_forecast_row
 
-LOG = "cosa.rest.db.repositories.proxy_decision_repository.ProxyDecisionRepository.log_decision"
+LOG = "cosa.rest.db.repositories.prediction_log_repository.PredictionLogRepository.get_by_notification_id"
 
 
 def _finish( running ):
@@ -15,24 +13,27 @@ def _finish( running ):
 
 
 def test_a_named_method_answers_and_records_its_call_without_self( monkeypatch ):
-    from cosa.rest.db.repositories.proxy_decision_repository import ProxyDecisionRepository
+    from cosa.rest.db.repositories.prediction_log_repository import PredictionLogRepository
     running = fake_database( monkeypatch )
     store   = next( running )
     store.fake( LOG, result="row" )
     with database.get_db() as session:
-        assert ProxyDecisionRepository( session ).log_decision( "n-1", "swe", "testing", "q?", action="act" ) == "row"
+        assert PredictionLogRepository( session ).get_by_notification_id( "n-1" ) == "row"
         session.commit(); session.flush(); session.rollback(); session.close()
-    assert store.called( "log_decision" ) == [ ( ( "n-1", "swe", "testing", "q?" ), { "action": "act" } ) ]
+    assert store.called( "get_by_notification_id" ) == [ ( ( "n-1", ), {} ) ]
     assert store.session_calls == [ "commit", "flush", "rollback", "close", "commit", "close" ]   # the last two are get_db's own
     _finish( running )
+
+
+def named( category ): return "real"
 
 
 def test_a_named_function_keeps_its_first_argument( monkeypatch ):
     running = fake_database( monkeypatch )
     store   = next( running )
-    store.fake( "cosa.agents.swe_team.strategy_builder.stored_answers_for", answer=lambda category: [ category ] )
-    assert strategy_builder.stored_answers_for( "testing" ) == [ "testing" ]
-    assert store.called( "stored_answers_for" ) == [ ( ( "testing", ), {} ) ]
+    store.fake( f"{__name__}.named", answer=lambda category: [ category ] )
+    assert named( "testing" ) == [ "testing" ]
+    assert store.called( "named" ) == [ ( ( "testing", ), {} ) ]
     _finish( running )
 
 
@@ -90,20 +91,6 @@ def test_a_call_the_real_method_refuses_fails_the_test_even_when_swallowed( monk
     assert store.calls == [] and store.bad_calls[ 0 ].startswith( "plain: " )
     with pytest.raises( AssertionError, match="the real one refuses" ):
         next( running )
-
-
-def test_the_trust_reads_answer_from_memory( monkeypatch ):
-    running = fake_trust_store( monkeypatch )
-    store   = next( running )
-    store.answers[ "testing" ] = [ { "answer_stance": "no" }, { "answer_stance": "yes" } ]
-    store.trust_rows           = [ "row" ]
-    assert [ m[ "answer_stance" ] for m in strategy_builder.stored_answers_for( "testing" ) ] == [ "no", "yes" ]
-    assert list( strategy_builder.stored_answers_for( "general" ) ) == []
-    with database.get_db() as session:
-        assert TrustStateRepository( session ).get_all_for_user( "a@b.com", domain="swe" ) == [ "row" ]
-    assert store.called( "iter_answered_newest_first" ) == [ ( ( "swe", "testing" ), {} ), ( ( "swe", "general" ), {} ) ]
-    assert store.called( "get_all_for_user" ) == [ ( ( "a@b.com", ), { "domain": "swe" } ) ]
-    _finish( running )
 
 
 def test_an_answer_finds_no_forecast_row( monkeypatch ):

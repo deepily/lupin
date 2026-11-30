@@ -50,13 +50,13 @@ from cosa.agents.test_fix_expediter.state import (
 from claude_agent_sdk import AssistantMessage, TextBlock, ToolUseBlock
 import pytest
 
-from tests.helpers.fake_database import fake_trust_store
+from tests.helpers.fake_database import fake_database
 
 
 @pytest.fixture( autouse=True )
 def trust_store( monkeypatch ):
     """The orchestrator reads stored trust answers when it is built; answer from memory."""
-    yield from fake_trust_store( monkeypatch )
+    yield from fake_database( monkeypatch )
 
 
 def _run( coro ):
@@ -72,17 +72,15 @@ def _ctx():
 
 
 def _orch( *, config=None, debug=False, **over ):
-    with patch( "cosa.agents.swe_team.proxy.engineering_strategy.EngineeringStrategy",
-                MagicMock() ):
-        return BFEOrchestrator(
-            dead_job_context = over.get( "ctx", _ctx() ),
-            extra_context    = over.get( "extra_context", "" ),
-            config           = config or BugFixExpediterConfig(),
-            session_id       = "s1",
-            job_id           = "bfe-job::u1",
-            cancel_check     = over.get( "cancel_check", None ),
-            debug            = debug,
-        )
+    return BFEOrchestrator(
+        dead_job_context = over.get( "ctx", _ctx() ),
+        extra_context    = over.get( "extra_context", "" ),
+        config           = config or BugFixExpediterConfig(),
+        session_id       = "s1",
+        job_id           = "bfe-job::u1",
+        cancel_check     = over.get( "cancel_check", None ),
+        debug            = debug,
+    )
 
 
 def _diag_json( confidence ):

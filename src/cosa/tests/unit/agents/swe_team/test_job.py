@@ -19,24 +19,6 @@ import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import cosa.agents.swe_team.job as job_mod
-# ⚠️ LOAD-BEARING IMPORT, NOT AN UNUSED ONE (row 905e9345). MEASURED 2026-08-17.
-#
-# `_execute_dry_run` imports EngineeringClassifier INSIDE a `patch.dict( sys.modules, ... )`,
-# and patch.dict RESTORES its pre-patch snapshot on exit — dropping every module first
-# loaded while inside it (1447 of them, measured). That import chain reaches
-# proxy/__init__ -> engineering_strategy -> scipy -> NUMPY, whose C extension cannot be
-# loaded twice in one process. The next test's import then raises `cannot load module more
-# than once per process`, `job.py`'s `except Exception` swallows it, log_decision never
-# runs, and the assertion reads 0 instead of 7 with no error surfacing anywhere.
-#
-# Importing it HERE, at module scope, puts it in the pre-patch snapshot so the restore
-# keeps it — which is what lets each test in this file stand alone. Same shape as the
-# sqlalchemy guard in src/conftest.py (row e1da2b5f); that guard watches only sqlalchemy,
-# so it was blind to this one.
-#
-# CAN-FAIL CONTROL: an identical copy of this file WITHOUT this import fails 1 of 18 in
-# the same directory with the same command; with it, 18 pass.
-import cosa.agents.swe_team.proxy.engineering_classifier  # noqa: F401
 from cosa.agents.swe_team.job import SweTeamJob
 from cosa.rest.job_state import JobState
 
@@ -236,45 +218,14 @@ class TestStartNotificationClient( unittest.TestCase ):
 
 class TestExecuteDryRun( unittest.TestCase ):
 
-    def _patch_db( self, raise_on_get_db=False ):
-        db_ctx = MagicMock()
-        db_session = MagicMock()
-        db_ctx.__enter__ = MagicMock( return_value=db_session )
-        db_ctx.__exit__  = MagicMock( return_value=False )
-        db_mod = MagicMock()
-        if raise_on_get_db:
-            db_mod.get_db = MagicMock( side_effect=RuntimeError( "db down" ) )
-        else:
-            db_mod.get_db = MagicMock( return_value=db_ctx )
-        repo_instance = MagicMock()
-        repo_mod = MagicMock( ProxyDecisionRepository=MagicMock( return_value=repo_instance ) )
-        return {
-            "cosa.rest.db.database"                                  : db_mod,
-            "cosa.rest.db.repositories.proxy_decision_repository"    : repo_mod,
-        }, db_session, repo_instance
-
     def test_dry_run_fewer_phases( self ):
-        # dry_run_phases=2 → only phases 0,1 (both None-question) → 0 decisions.
+        # dry_run_phases=2 → only phases 0 and 1 run
         j = _mk_job( dry_run=True, dry_run_phases=2 )
         vio = MagicMock()
         vio.notify = AsyncMock()
-        mods, db_session, repo = self._patch_db()
-        with patch.dict( sys.modules, mods ), \
-             patch.object( job_mod.asyncio, "sleep", AsyncMock() ):
+        with patch.object( job_mod.asyncio, "sleep", AsyncMock() ):
             _run( j._execute_dry_run( vio ) )
-        self.assertEqual( repo.log_decision.call_count, 0 )
         self.assertEqual( vio.notify.await_count, 3 )   # 2 phases + completion
-
-    def test_dry_run_db_exception_swallowed( self ):
-        j = _mk_job( dry_run=True, debug=True )
-        vio = MagicMock()
-        vio.notify = AsyncMock()
-        mods, _, _ = self._patch_db( raise_on_get_db=True )
-        with patch.dict( sys.modules, mods ), \
-             patch.object( job_mod.asyncio, "sleep", AsyncMock() ):
-            out = _run( j._execute_dry_run( vio ) )   # must not raise
-        self.assertIn( "Dry run complete", out )
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -233,12 +233,11 @@ class QueryLog( Base ):
 
 
 # =========================================================================== #
-# 7. prediction_decisions — decision-proxy VECTOR store (the proxy_decisions
-#    table is a SEPARATE relational log with no vector search). question_embedding IS ANN-searched (HNSW dot). Mirrored 1:1 — NOT
-#    folded into proxy_decisions (that unification is a future Lane C decision).
+# 7. prediction_decisions — the forecaster's vector store. question_embedding is ANN-searched (HNSW dot).
 # =========================================================================== #
 class PredictionDecision( Base ):
-    """decision-proxy embedding store; question_embedding ANN-searched (HNSW dot)."""
+    """Forecaster embedding store; question_embedding ANN-searched (HNSW dot)."""
+
     __tablename__ = "prediction_decisions"
 
     id:                 Mapped[str]            = mapped_column( String( 255 ), primary_key=True )

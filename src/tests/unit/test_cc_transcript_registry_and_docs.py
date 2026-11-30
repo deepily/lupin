@@ -11,10 +11,10 @@ footer line.
 Why a count was the wrong assertion (A2.6)
 ------------------------------------------
 "the list has 29 names" is satisfied by a list that has the four new names and has lost
-one of the twenty-five committed ones — the arithmetic works out and the regression ships.
+one of the twenty-four committed ones — the arithmetic works out and the regression ships.
 Set equality names every member, so a swap fails and the message says which name moved.
 CLAUDE.md § Tests: "Trace both sides of a comparison back to their origin… pin one side
-to a literal." The twenty-five are pinned as a literal here; the live side is read through
+to a literal." The twenty-four are pinned as a literal here; the live side is read through
 ConfigurationManager, which is the reader `websocket_manager.connect` validates against.
 
 Why this matters more than it looks (T3)
@@ -61,7 +61,7 @@ CC_TRANSCRIPT_EVENTS = frozenset( [
     "cc_transcript_watch", "cc_transcript_unwatch", "cc_transcript_append", "cc_transcript_state",
 ] )
 
-# The twenty-five names committed before this feature, read from `lupin-app.ini` on
+# The names committed before this feature, less the trust event retired on 2026-11-29, read from `lupin-app.ini` on
 # 2026-09-27 at sha 7db04b8af and pinned here as a LITERAL. This is the side of the
 # comparison that must not be derived from the file under test — otherwise both sides
 # move together and the assertion is a tautology.
@@ -70,7 +70,7 @@ COMMITTED_EVENTS_BEFORE = frozenset( [
     "auth_error", "auth_request", "auth_success", "connect", "error",
     "job_paused", "job_removed", "job_resumed", "job_state_transition",
     "notification_expired", "notification_play_sound", "notification_queue_update",
-    "notification_responded", "proxy_decision_new", "repair_cycle_update",
+    "notification_responded", "repair_cycle_update",
     "speakerphone_changed", "status", "sys_ping", "sys_pong", "sys_time_update",
     "tts_job_request", "update_subscriptions",
 ] )
@@ -144,7 +144,7 @@ def test_the_event_registry_is_exactly_the_committed_names_plus_the_four( config
     Set equality, which a count cannot give you.
 
     A count of 29 is satisfied by a list that gained the four and lost one of the
-    twenty-five: the arithmetic balances and the regression ships. This names both
+    twenty-four: the arithmetic balances and the regression ships. This names both
     directions — what is missing, and what appeared that nobody declared.
     """
     missing   = EXPECTED_EVENTS - configured_event_names
@@ -161,26 +161,26 @@ def test_the_event_registry_is_exactly_the_committed_names_plus_the_four( config
     )
 
 
-def test_the_four_names_are_not_already_among_the_committed_twenty_five():
+def test_the_four_names_are_not_already_among_the_committed_twenty_four():
     """
     The test's own premise, checked.
 
-    If a `cc_transcript_*` name were already in the pinned twenty-five, the set-equality
+    If a `cc_transcript_*` name were already in the pinned twenty-four, the set-equality
     assertion above would pass whether or not this feature registered anything — the
     union would be unchanged. This is the guard on that: it proves the four names are new
     work, so the assertion above is measuring this feature and not restating the status
     quo.
     """
     assert not ( CC_TRANSCRIPT_EVENTS & COMMITTED_EVENTS_BEFORE )
-    assert len( COMMITTED_EVENTS_BEFORE ) == 25, (
-        f"the pinned literal holds {len( COMMITTED_EVENTS_BEFORE )} names, not the 25 it "
+    assert len( COMMITTED_EVENTS_BEFORE ) == 24, (
+        f"the pinned literal holds {len( COMMITTED_EVENTS_BEFORE )} names, not the 24 it "
         f"was read as. Re-read lupin-app.ini and date the change."
     )
     assert not ( TASK_STORE_EVENTS & ( COMMITTED_EVENTS_BEFORE | CC_TRANSCRIPT_EVENTS ) )
     assert not ( CRON_SWITCH_EVENTS & ( COMMITTED_EVENTS_BEFORE | CC_TRANSCRIPT_EVENTS | TASK_STORE_EVENTS ) )
     assert not ( PREDICTION_HINT_EVENTS & ( COMMITTED_EVENTS_BEFORE | CC_TRANSCRIPT_EVENTS | TASK_STORE_EVENTS | CRON_SWITCH_EVENTS ) )
     assert not ( FLEET_REPORT_EVENTS & ( COMMITTED_EVENTS_BEFORE | CC_TRANSCRIPT_EVENTS | TASK_STORE_EVENTS | CRON_SWITCH_EVENTS | PREDICTION_HINT_EVENTS ) )
-    assert len( EXPECTED_EVENTS ) == 33
+    assert len( EXPECTED_EVENTS ) == 32
 
 
 # ── A2.7 ──────────────────────────────────────────────────────────────────────

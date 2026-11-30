@@ -577,7 +577,7 @@ class NotificationResponse(BaseModel):
 
     notification_id: Optional[str] = Field(
         default=None,
-        description="Id of the notification that carried the question: the id in the server's opening ack frame, which is the notifications row id. None when the stream never opened or the ack frame was not captured. Row 663f08d4: proxy_decisions rows join to notifications through it."
+        description="Id of the notification that carried the question: the id in the server's opening ack frame, which is the notifications row id. None when the stream never opened or the ack frame was not captured."
     )
 
     reattach_state: Optional[str] = Field(

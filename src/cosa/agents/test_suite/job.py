@@ -1320,7 +1320,7 @@ class TestSuiteJob( AgenticJobBase ):
     # test enforce that.
     _BETWEEN_SUITE_TRUNCATE_TABLES = (
         "auth_audit_log", "failed_login_attempts",
-        "proxy_decisions", "trust_states", "task_items", "task_events",
+        "task_items", "task_events",
         "fcm_tokens", "refresh_tokens", "task_promotion_tickets",
     )
 

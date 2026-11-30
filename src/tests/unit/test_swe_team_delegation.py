@@ -36,7 +36,7 @@ from cosa.agents.swe_team.state import (
 )
 from cosa.agents.swe_team.state_files import FeatureList, ProgressLog
 from cosa.agents.swe_team.orchestrator import SweTeamOrchestrator
-from tests.helpers.fake_database import fake_trust_store
+from tests.helpers.fake_database import fake_database
 
 
 # =============================================================================
@@ -51,7 +51,7 @@ def database( monkeypatch ):
     Ensures:
         - the two trust-rebuild reads answer from memory
     """
-    yield from fake_trust_store( monkeypatch )
+    yield from fake_database( monkeypatch )
 
 
 class TestHooks:

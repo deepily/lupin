@@ -213,7 +213,7 @@ class TestWebSocketRouter( unittest.TestCase ):
             # Format 2: "prefix-hash" programmatic sessions (added when programmatic
             # session IDs landed — pattern ^[a-z][a-z0-9]*-[a-z0-9-]{1,47}$)
             "cc-listener-72116632",
-            "proxy-ratify",
+            "doc-viewer",
             "special-chars"
         ]
 

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-SWE Team workload runner — submits catalog tasks and captures proxy decisions.
+SWE Team workload runner — submits catalog tasks and records how each one ended.
 
 Logs in to the running server and submits catalog tasks one at a time through POST /api/v2/submit
-with dry_run=true. The done queue is polled for completion. PostgreSQL is then queried for every
-proxy decision created by each job. A JSONL manifest goes to io/decision-proxies/ for downstream analysis and integration test fixture generation.
+with dry_run=true. The done queue is polled for completion. A JSONL manifest goes to
+io/decision-proxies/ for later analysis.
 
 Requires:
     - LUPIN_ROOT environment variable set
@@ -13,7 +13,7 @@ Requires:
 
 Ensures:
     - Each catalog task is submitted and completed before the next
-    - All proxy decisions for each job are captured into a JSONL manifest
+    - Each task's outcome is written to a JSONL manifest
     - Manifest path is printed at completion
 
 Usage:
@@ -219,72 +219,12 @@ def poll_done_queue( job_id, headers, timeout=DEFAULT_TIMEOUT ):
 
 
 # ---------------------------------------------------------------------------
-# Decision Capture
-# ---------------------------------------------------------------------------
-
-def capture_decisions_for_job( job_id ):
-    """
-    Query PostgreSQL for all proxy decisions created by a specific job.
-
-    Requires:
-        - job_id is a non-empty string
-        - Database accessible via cosa.rest.db.database
-
-    Ensures:
-        - Returns list of decision dicts
-        - Returns empty list on failure
-    """
-    try:
-        from cosa.rest.db.database import get_db
-        from sqlalchemy import text
-
-        with get_db() as session:
-            result = session.execute(
-                text( """
-                    SELECT id, notification_id, domain, category, question,
-                           action, decision_value, confidence, trust_level,
-                           reason, ratification_state, data_origin,
-                           metadata_json, created_at
-                    FROM proxy_decisions
-                    WHERE metadata_json->>'job_id' = :job_id
-                    ORDER BY created_at ASC
-                """ ),
-                { "job_id": job_id }
-            )
-
-            decisions = []
-            for row in result:
-                decisions.append( {
-                    "id"                 : str( row.id ),
-                    "notification_id"    : row.notification_id,
-                    "domain"             : row.domain,
-                    "category"           : row.category,
-                    "question"           : row.question,
-                    "action"             : row.action,
-                    "decision_value"     : row.decision_value,
-                    "confidence"         : row.confidence,
-                    "trust_level"        : row.trust_level,
-                    "reason"             : row.reason,
-                    "ratification_state" : row.ratification_state,
-                    "data_origin"        : row.data_origin,
-                    "metadata_json"      : row.metadata_json,
-                    "created_at"         : row.created_at.isoformat() if row.created_at else None,
-                } )
-
-            return decisions
-
-    except Exception as e:
-        print( f"  Warning: Failed to capture decisions: {e}" )
-        return []
-
-
-# ---------------------------------------------------------------------------
 # Main Runner
 # ---------------------------------------------------------------------------
 
 def run_workload( tasks, dry_run=True, manifest_path=None, category=None ):
     """
-    Run the full workload: authenticate, submit tasks, capture decisions.
+    Run the full workload: authenticate and submit tasks.
 
     Requires:
         - tasks is a non-empty list of catalog task dicts
@@ -292,7 +232,7 @@ def run_workload( tasks, dry_run=True, manifest_path=None, category=None ):
 
     Ensures:
         - Returns ( results_list, manifest_path ) tuple
-        - Each result contains: task_id, job_id, status, decisions, job_data
+        - Each result contains: task_id, job_id, status, job_data
         - JSONL manifest written to manifest_path
     """
     print( f"\n{'='*70}" )
@@ -319,8 +259,7 @@ def run_workload( tasks, dry_run=True, manifest_path=None, category=None ):
             f"workload-manifest-{source_name}-{mode_label}-{timestamp}.jsonl"
         )
 
-    results     = []
-    total_decs  = 0
+    results = []
 
     for i, task in enumerate( tasks ):
         task_id = task[ "id" ]
@@ -335,7 +274,6 @@ def run_workload( tasks, dry_run=True, manifest_path=None, category=None ):
                 "job_id"    : None,
                 "status"    : "submit_failed",
                 "error"     : error,
-                "decisions" : [],
                 "job_data"  : None,
             } )
             continue
@@ -351,27 +289,17 @@ def run_workload( tasks, dry_run=True, manifest_path=None, category=None ):
                 "job_id"    : job_id,
                 "status"    : "timeout",
                 "error"     : error,
-                "decisions" : [],
                 "job_data"  : None,
             } )
             continue
 
         print( f"  Completed: status={job_data.get( 'status', 'unknown' )}" )
 
-        # Capture proxy decisions from PG
-        decisions = capture_decisions_for_job( job_id )
-        total_decs += len( decisions )
-        print( f"  Captured {len( decisions )} proxy decisions" )
-
-        for dec in decisions:
-            print( f"    [{dec[ 'category' ]:<15}] conf={dec[ 'confidence' ]:.2f}  val={dec[ 'decision_value' ]}" )
-
         results.append( {
             "task_id"           : task_id,
             "job_id"            : job_id,
             "status"            : "completed",
             "expected_category" : task[ "category" ],
-            "decisions"         : decisions,
             "job_data"          : job_data,
             "error"             : None,
         } )
@@ -385,20 +313,18 @@ def run_workload( tasks, dry_run=True, manifest_path=None, category=None ):
     print( f"\n{'='*70}" )
     print( f"RESULTS SUMMARY" )
     print( f"{'='*70}" )
-    print( f"{'Task ID':<20} {'Status':<15} {'Job ID':<15} {'Decisions':<10} {'Categories'}" )
+    print( f"{'Task ID':<20} {'Status':<15} {'Job ID':<15}" )
     print( "-" * 80 )
 
     passed = 0
     for r in results:
-        cats = ", ".join( set( d[ "category" ] for d in r[ "decisions" ] ) ) if r[ "decisions" ] else "—"
-        dec_count = len( r[ "decisions" ] )
         status_display = r[ "status" ]
         job_display = r[ "job_id" ][ :12 ] if r[ "job_id" ] else "—"
-        print( f"{r[ 'task_id' ]:<20} {status_display:<15} {job_display:<15} {dec_count:<10} {cats}" )
+        print( f"{r[ 'task_id' ]:<20} {status_display:<15} {job_display:<15}" )
         if r[ "status" ] == "completed":
             passed += 1
 
-    print( f"\nTotal: {passed}/{len( tasks )} completed, {total_decs} proxy decisions captured" )
+    print( f"\nTotal: {passed}/{len( tasks )} completed" )
     print( f"Manifest: {manifest_path}" )
 
     return results, manifest_path

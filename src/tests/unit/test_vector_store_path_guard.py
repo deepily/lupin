@@ -4,7 +4,7 @@ Guard for the backend-blind db_path defect (bug d621b111, decision 2b20a6d6).
 
 THE DEFECT THIS GUARDS
 ----------------------
-Classes in `cosa/memory/*` and `cosa/agents/decision_proxy/*` used to ACCEPT a
+Classes in `cosa/memory/*` and the old decision store used to ACCEPT a
 caller-supplied store location, echo it back on an attribute, and then ignore it.
 A caller — test or production — that believed it had redirected the store was in
 fact reading and writing the SHARED one, silently.
@@ -184,7 +184,7 @@ class TestPostgresPathStaysConstructible:
     def test_proxy_decision_embeddings_builds_without_a_path( self ):
         from cosa.agents.prediction_engine.proxy_decision_embeddings import ProxyDecisionEmbeddings
 
-        store = ProxyDecisionEmbeddings( table_name="proxy_decisions" )
+        store = ProxyDecisionEmbeddings( table_name="prediction_decisions" )
 
         assert store is not None
         assert getattr( store, "db_path", None ) is None

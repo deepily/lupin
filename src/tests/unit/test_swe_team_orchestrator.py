@@ -34,19 +34,15 @@ from cosa.agents.swe_team.state import (
 )
 from cosa.agents.swe_team.state_files import ProgressLog
 from cosa.agents.swe_team.orchestrator import SweTeamOrchestrator, MAX_VERIFICATION_ITERATIONS
-from tests.helpers.fake_database import fake_trust_store
+from tests.helpers.fake_database import fake_database
 
 
 @pytest.fixture( autouse=True )
 def database( monkeypatch, request ):
     """Ensures: no test here opens a database, and the writes the code makes are recorded."""
-    for store in fake_trust_store( monkeypatch ):
-        store.fake( "cosa.rest.db.repositories.proxy_decision_repository.TrustStateRepository.update_after_ratification" )
-        store.fake( "cosa.rest.db.repositories.proxy_decision_repository.TrustStateRepository.update_trust_level" )
-        store.fake( "cosa.rest.db.repositories.proxy_decision_repository.TrustStateRepository.update_circuit_breaker_state" )
+    for store in fake_database( monkeypatch ):
         if request.instance is not None: request.instance.database = store
         yield store
-
 
 
 # =============================================================================
@@ -801,11 +797,11 @@ class TestUserMessageQueue:
 
 
 # =============================================================================
-# Phase 8: Trust Mode Hot-Reload
+# The job's reference to its running orchestrator
 # =============================================================================
 
-class TestTrustModeHotReload:
-    """Tests for Phase 8: hot-reload of trust mode on running orchestrators."""
+class TestOrchestratorReference:
+    """The job holds its orchestrator only while it runs, so a cancel can reach it."""
 
     def test_orchestrator_reference_initialized_to_none( self ):
         """SweTeamJob._orchestrator should be None after __init__."""
@@ -819,70 +815,3 @@ class TestTrustModeHotReload:
             dry_run    = True,
         )
         assert job._orchestrator is None
-
-    def test_trust_mode_attribute_is_plain_read( self ):
-        """EngineeringStrategy.gate() reads self.trust_mode on each call — not cached."""
-        from cosa.agents.swe_team.proxy import EngineeringStrategy
-        from cosa.agents.decision_proxy.trust_tracker import TrustTracker
-        from cosa.agents.decision_proxy.circuit_breaker import CircuitBreaker
-
-        tracker  = TrustTracker()
-        cb       = CircuitBreaker( trust_tracker=tracker )
-        strategy = EngineeringStrategy(
-            trust_tracker   = tracker,
-            circuit_breaker = cb,
-            trust_mode      = "shadow",
-        )
-
-        # In shadow mode, gate always returns "shadow"
-        action1 = strategy.gate( "testing", trust_level=3, confidence=0.9 )
-        assert action1 == "shadow"
-
-        # Hot-reload: change to active
-        strategy.trust_mode = "active"
-
-        # Now gate returns trust-level-based action (L3 in active → "act")
-        action2 = strategy.gate( "testing", trust_level=3, confidence=0.9 )
-        assert action2 == "act"
-
-    def test_mode_change_shadow_to_suggest( self ):
-        """Changing trust_mode from shadow to suggest changes gate behavior."""
-        from cosa.agents.swe_team.proxy import EngineeringStrategy
-        from cosa.agents.decision_proxy.trust_tracker import TrustTracker
-        from cosa.agents.decision_proxy.circuit_breaker import CircuitBreaker
-
-        tracker  = TrustTracker()
-        cb       = CircuitBreaker( trust_tracker=tracker )
-        strategy = EngineeringStrategy(
-            trust_tracker   = tracker,
-            circuit_breaker = cb,
-            trust_mode      = "shadow",
-        )
-
-        # Shadow always returns "shadow"
-        assert strategy.gate( "deployment", trust_level=2, confidence=0.8 ) == "shadow"
-
-        # Hot-reload to suggest
-        strategy.trust_mode = "suggest"
-
-        # Suggest at L2+ returns "suggest"
-        assert strategy.gate( "deployment", trust_level=2, confidence=0.8 ) == "suggest"
-
-    def test_active_mode_trust_level_gating( self ):
-        """Active mode gates by trust level: L1=shadow, L2=suggest, L3+=act."""
-        from cosa.agents.swe_team.proxy import EngineeringStrategy
-        from cosa.agents.decision_proxy.trust_tracker import TrustTracker
-        from cosa.agents.decision_proxy.circuit_breaker import CircuitBreaker
-
-        tracker  = TrustTracker()
-        cb       = CircuitBreaker( trust_tracker=tracker )
-        strategy = EngineeringStrategy(
-            trust_tracker   = tracker,
-            circuit_breaker = cb,
-            trust_mode      = "active",
-        )
-
-        assert strategy.gate( "testing", trust_level=1, confidence=0.9 ) == "shadow"
-        assert strategy.gate( "testing", trust_level=2, confidence=0.9 ) == "suggest"
-        assert strategy.gate( "testing", trust_level=3, confidence=0.9 ) == "act"
-        assert strategy.gate( "testing", trust_level=5, confidence=0.9 ) == "act"

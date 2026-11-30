@@ -43,7 +43,7 @@ class ProxyDecisionEmbeddings:
     # Postgres; this lock exists for the compound, not for the single write.
     _write_lock = threading.RLock()
 
-    def __init__( self, table_name="proxy_decisions", embedding_dim=768, debug=False ):
+    def __init__( self, table_name="prediction_decisions", embedding_dim=768, debug=False ):
         """
         Initialize the proxy decision embedding store.
 

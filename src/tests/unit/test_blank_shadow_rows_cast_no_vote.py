@@ -1,26 +1,17 @@
 #!/usr/bin/env python3
 """
-Unit tests: blank shadow / deferred rows cast no vote in the CBR and yes/no readers.
+Unit tests: blank shadow and deferred rows cast no vote in the yes/no reader.
 
-A blank row used to cast a "" verdict in CBRDecisionStore.predict and a
-"no" vote in PredictionEngine._predict_yes_no. All mocked, no DB or server, so
-:7999-eligible.
+A blank row used to cast a "no" vote in PredictionEngine._predict_yes_no.
+All mocked, with no database and no server.
 """
 
 from unittest.mock import MagicMock
 
 import pytest
 
-from cosa.agents.decision_proxy.cbr_decision_store import CBRDecisionStore
 from cosa.agents.prediction_engine.blank_case import is_blank_case
 from cosa.agents.prediction_engine.prediction_engine import PredictionEngine
-
-
-def _cbr( results ):
-    """CBRDecisionStore whose embedding store returns `results`."""
-    store = MagicMock()
-    store.find_similar.return_value = results
-    return CBRDecisionStore( embedding_store=store )
 
 
 def _engine( cases ):
@@ -44,31 +35,6 @@ class TestIsBlankCase:
     ] )
     def test_blank_predicate( self, record, expected ):
         assert is_blank_case( record ) is expected
-
-
-class TestCBRSkipsBlankRows:
-    def test_blank_row_casts_no_verdict( self ):
-        """Two blank rows outnumber one real row; the real row must still win."""
-        results = [
-            ( 95.0, { "decision_value": "",  "ratification_state": "shadow" } ),
-            ( 94.0, { "decision_value": "" } ),
-            ( 90.0, { "decision_value": "approved" } ),
-        ]
-        prediction = _cbr( results ).predict( "q", "c", [ 0.0 ] * 768 )
-
-        assert prediction.verdict == "approved"
-        assert prediction.case_count == 1
-        assert prediction.similar_cases == [ results[ 2 ][ 1 ] ]
-        # max similarity comes from the surviving case, not the skipped 95
-        assert abs( prediction.confidence - 0.90 ) < 0.001
-
-    def test_all_blank_rows_give_an_empty_prediction( self ):
-        results = [ ( 95.0, { "decision_value": "", "ratification_state": "shadow" } ) ]
-        prediction = _cbr( results ).predict( "q", "c", [ 0.0 ] * 768 )
-
-        assert prediction.verdict is None
-        assert prediction.confidence == 0.0
-        assert prediction.case_count == 0
 
 
 class TestYesNoSkipsBlankRows:

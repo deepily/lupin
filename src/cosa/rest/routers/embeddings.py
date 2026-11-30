@@ -1,8 +1,7 @@
 """
 Embedding generation API endpoints.
 
-Exposes the server's already-warm GPU embedding model via HTTP. External scripts, such
-as seed_proxy_decisions.py, can then generate embeddings without loading a second copy
+Exposes the server's already-warm GPU embedding model via HTTP. External scripts can then generate embeddings without loading a second copy
 of the model into VRAM.
 """
 

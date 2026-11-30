@@ -14,15 +14,11 @@ Use it from a test file:
         yield from fake_database( monkeypatch )
 
     database.fake( "cosa.rest.db.repositories.some_repository.SomeRepository.log_thing", result=None )
-
-fake_trust_store is the same thing with the two trust-rebuild reads already named.
 """
 import inspect
 from pkgutil import resolve_name
-from types import SimpleNamespace
 
 DATABASE = "cosa.rest.db.database"
-REPOS    = "cosa.rest.db.repositories.proxy_decision_repository"
 
 
 class _Session:
@@ -50,12 +46,10 @@ class FakeDatabase:
 
         Ensures:
             - calls, session_calls, other_uses and bad_calls start empty
-            - answers maps a category to metadata dicts, newest first, and trust_rows is a list; only fake_trust_store reads them
         """
         self._monkeypatch                               = monkeypatch
         self.calls, self.session_calls                  = [], []
         self.other_uses, self.bad_calls                 = [], []
-        self.answers, self.trust_rows                   = {}, []
 
     def session( self ):
         """Return a session with no database behind it; it stands in for database.SessionLocal."""
@@ -123,26 +117,6 @@ def fake_database( monkeypatch ):
     yield store
     assert not store.other_uses, f"the test used the database beyond what it faked: {store.other_uses}"
     assert not store.bad_calls,  f"a faked callable was called in a way the real one refuses: {store.bad_calls}"
-
-
-def fake_trust_store( monkeypatch ):
-    """
-    Fake the database and the two trust-rebuild reads of the orchestrators.
-
-    Requires:
-        - monkeypatch is the test's pytest monkeypatch
-
-    Ensures:
-        - ProxyDecisionRepository.iter_answered_newest_first yields the category's rows from answers
-        - TrustStateRepository.get_all_for_user returns trust_rows
-        - both are recorded in calls, and teardown is as for fake_database
-    """
-    for store in fake_database( monkeypatch ):
-        store.fake( f"{REPOS}.ProxyDecisionRepository.iter_answered_newest_first",
-                    answer=lambda domain, category: ( SimpleNamespace( metadata_json=m ) for m in store.answers.get( category, [] ) ) )
-        store.fake( f"{REPOS}.TrustStateRepository.get_all_for_user",
-                    answer=lambda user_email, domain=None: list( store.trust_rows ) )
-        yield store
 
 
 def fake_no_forecast_row( monkeypatch ):
