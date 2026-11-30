@@ -382,7 +382,8 @@ def build_fleet_map( db_session, fleet_sessions, reports, now, bridge_fn=None ):
         - fleet_sessions is the fleet state's session rows; their session_id is the stable id
         - reports is the read route's `reports` list
         - now is an aware datetime
-        - bridge_fn( stable_session_id ) returns the seat's bridge dict or None; the default reads\n          every bridge file once, newest first, with no pid check a container cannot make
+        - bridge_fn( stable_session_id ) returns the seat's bridge dict or None; the default reads
+          every bridge file once, newest first, with no pid check a container cannot make
 
     Ensures:
         - returns { snapshot_age, as_of, refresh, seats }, seats in the fleet state's order
