@@ -6,7 +6,7 @@ pins:
   - lupin_mcp.cosa_voice_mcp.fetch_similar@265391e1a7
   - lupin_mcp.cosa_voice_mcp.read_capability@0ab23a5e6c
   - lupin_mcp.cosa_voice_mcp.replay@42a3299a59
-  - lupin_mcp.reuse_tools.prepare@db0ea1a9ef
+  - lupin_mcp.reuse_tools.prepare@05164c56eb
   - lupin_mcp.reuse_tools.sendable@42a71ac125
   - lupin_mcp.reuse_tools.sweep@c2bfa0a1f4
   - lupin_mcp.reuse_tools.LiveJevTransport.post@05ba74d3cf
@@ -18,7 +18,7 @@ pins:
 Four MCP tools ask whether a new definition already exists. A fifth, `record_search`, is on [[reuse-record-search]]. They read the [[symbol-index]] and the wiki, and send short symbol descriptions to the Jev model. They never edit code, but a stale index is rebuilt first, which writes `src/docs/index`.
 
 ## The four tools
-- `check_exists( need, language )` redacts the need, then asks Jev about index entries of one language. The language is `py`, `ts`, `dart` or `all`, has no default, and a missing or unknown one answers `LANGUAGE_REQUIRED` or `LANGUAGE_INVALID` before any request. It returns a verdict, a shortlist capped at 10, the nearest entries and a receipt id. With `include_tests` it also asks the test files, sweeping every record, and `fetch_similar` takes the same flag. An empty need answers `EMPTY_NEED`.
+- `check_exists( need, language )` redacts the need, then asks Jev about index entries of one language. The language is `py`, `ts`, `dart` or `all`, has no default, and a missing or unknown one answers `LANGUAGE_REQUIRED` or `LANGUAGE_INVALID` before any request. It returns a verdict, a shortlist capped at 10, the nearest entries and a receipt id. With `include_tests` it also asks the test files, sweeping every record, and `fetch_similar` takes the same flag. In a repo whose index reads Dart both answer `TESTS_NOT_OFFERED`, because its test code is not indexed. An empty need answers `EMPTY_NEED`.
 - `fetch_similar( entry, language )` uses one indexed symbol as the need. Like `check_exists`, it asks about the candidate stage's shortlist of the other entries of that language. A full sweep would spend the token ceiling after three packs. The language is required and never inferred from the entry. It returns the same shape with `uncertain` in place of a verdict.
 - Its id is looked up among all definitions, private ones included. `UNKNOWN_ENTRY` means no definition, only while the index is healthy. `EXCLUDED_SENSITIVE_CONTENT` or `EXCLUDED_PREFIX` means it may not be sent.
 - `read_capability( names )` reads `capabilities/<name>.md` and makes no Jev call. A bad or missing name is `BAD_NAME` or `NOT_FOUND` per name.

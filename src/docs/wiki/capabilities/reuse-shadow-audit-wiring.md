@@ -20,7 +20,7 @@ pins:
 `lupin_mcp.reuse_shadow` connects the shadow audit ([[repo-tools-candidate-shadow-audit-queue]]) to the live lookup and gives the drain a command line and a cron job. It is off until the INI key `reuse shadow audit enabled` is true. Five keys control it. Each is read fresh on every use, with no default and no Python constant. A missing, blank or garbled value refuses with a named error. It is never read as unlimited or as false.
 
 ## Queueing
-- `check_exists_impl` offers each served lookup to `queue_lookup`, and a queue failure goes to stderr without changing the answer ([[reuse-tools-question-entry-points]]).
+- `check_exists_impl` offers each served lookup from a Lupin tree to `queue_lookup`, and a queue failure goes to stderr without changing the answer ([[reuse-tools-question-entry-points]]).
 - `queue_lookup` returns the queue id, or None when the audit is off, the lookup is not sampled, or it is not a plain shortlist answer. Sweep-only, test-including, pair and excluded lookups are never queued. Neither is a lookup whose candidate stage failed.
 - `audit_inputs( receipt )` reads the queue's fields from a stored receipt: need, language, generation, index sha and the live verdict with its candidate ids. It returns None for anything but a plain `check_exists` shortlist answer, which is how `queue_lookup` decides.
 - The queued need is the receipt's query, which the redactor has already cleaned.
