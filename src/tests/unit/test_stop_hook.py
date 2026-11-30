@@ -511,7 +511,8 @@ class TestConversationModeGate:
 
         main()
 
-        mock_conv.assert_called_once_with( "abc12345" )
+        # Read by main(), and again when the poke picks its USER-BLOCKED option
+        mock_conv.assert_any_call( "abc12345" )
         # Standard flow: drain ran, ask_anything_else fired (empty buffer path)
         mock_drain.assert_called_once_with( "abc12345" )
         mock_ask.assert_called_once()

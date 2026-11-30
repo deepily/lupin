@@ -1302,7 +1302,7 @@ def find_active_speakerphone_sessions( exclude_session_id=None ):
     return results
 
 
-def get_speakerphone( session_id ):
+def get_speakerphone( session_id, missing_field=None ):
     """
     Read the `speakerphone_on` flag from the bridge file for a given session_id.
 
@@ -1311,16 +1311,18 @@ def get_speakerphone( session_id ):
 
     Requires:
         - session_id is a non-empty string (full UUID or 8-char prefix)
+        - missing_field is a bool or None
 
     Ensures:
         - Returns True only if bridge file exists and speakerphone_on is truthy
-        - Returns mode-aware default if bridge exists but field is missing
-          (v1 bridges, freshly-created bridges)
+        - If the bridge exists but the field is missing (v1 bridges, freshly-created bridges),
+          returns missing_field, or the mode-aware default when missing_field is None
         - Returns False on any failure (missing bridge, parse error)
         - Never raises exceptions
 
     Args:
         session_id: Session ID to look up
+        missing_field: What a bridge with no `speakerphone_on` field reads as
 
     Returns:
         bool: True if speakerphone is on, False otherwise
@@ -1331,7 +1333,8 @@ def get_speakerphone( session_id ):
 
     try:
         data = _load_bridge_object( path )
-        return bool( data.get( "speakerphone_on", _get_default_speakerphone() ) )
+        if "speakerphone_on" in data: return bool( data[ "speakerphone_on" ] )
+        return _get_default_speakerphone() if missing_field is None else missing_field
     except ( json.JSONDecodeError, OSError ):
         return False
 
