@@ -7,6 +7,10 @@ import { createFleetMap, FLEET_MAP_EVENT, type FleetMap, type FleetMapApproveLin
 import type { ApiClient } from "../api/ApiClient";
 import type { EventBus } from "../shared/EventBus";
 import type { ApproveSender, TaskReader } from "./approveLink";
+import { toggleDictation, type DictationRecorderLike } from "./dictationToggle";
+
+/** The recording context of the pop-up's mic. */
+const MESSAGE_CONTEXT = "fleet-map-message";
 
 /** What the launcher is built from. */
 export interface FleetMapLauncherOptions {
@@ -16,6 +20,10 @@ export interface FleetMapLauncherOptions {
   sender       : ApproveSender;
   reader       : TaskReader;
   approveLinks : FleetMapApproveLinks;
+  /** The signed-in operator's email, which a sent message names as its sender. */
+  userEmail    : () => string | null;
+  authToken    : () => string | null;
+  recorder     : DictationRecorderLike & { cancelRecording( contextId: string ): void };
 }
 
 /**
@@ -28,6 +36,7 @@ export interface FleetMapLauncherOptions {
  *   - a click on the globe opens the overlay
  *   - the globe, which the page ships disabled, is enabled once its click is wired
  *   - each `fleet_report_update` frame is handed to it
+ *   - the message pop-up dictates through the recorder the other mics use
  *   - a missing button throws, so a page that lost its globe fails at boot
  */
 /* c8 ignore next */ // tsx phantom-branch artifact on function declaration line.
@@ -40,6 +49,22 @@ export function mountFleetMap( opts: FleetMapLauncherOptions ): FleetMap {
     approveLinks : () => opts.approveLinks,
     sender       : opts.sender,
     reader       : opts.reader,
+    messaging    : {
+      from            : opts.userEmail,
+      dictate         : ( button, input ) => toggleDictation( {
+        recorder  : opts.recorder,
+        authToken : opts.authToken,
+        contextId : MESSAGE_CONTEXT,
+        button,
+        input,
+        liveCaret : true,
+      } ),
+      cancelDictation : () => {
+        if ( opts.recorder.getActiveContextId() !== MESSAGE_CONTEXT ) return false;
+        opts.recorder.cancelRecording( MESSAGE_CONTEXT );
+        return true;
+      },
+    },
   } );
   globe.addEventListener( "click", () => map.open() );
   globe.disabled = false;

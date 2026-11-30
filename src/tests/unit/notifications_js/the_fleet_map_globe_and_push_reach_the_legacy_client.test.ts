@@ -197,3 +197,43 @@ test( "the queue socket subscribes to the push and the audio socket does not", (
   assert.ok( ui._buildQueueAuthMessage().subscribed_events.includes( "fleet_report_update" ) );
   assert.ok( !ui._buildAudioAuthMessage().subscribed_events.includes( "fleet_report_update" ) );
 } );
+
+test( "the message pop-up sends with this client's fetch as the signed-in user, and dictates with its mic", async () => {
+  const blocked = structuredClone( FIXTURE );
+  blocked.seats[ 0 ].waiting_on_user = true;
+  const ui = makeUI();
+  ui.currentUserEmail = "rick@example.test";
+  ui.authedFetch = async ( url: string, options: { method: string } ) => {
+    ui.fetched.push( `${options.method} ${url}` );
+    return { ok : true, status : 200, json : async () => url === "/api/fleet/map" ? structuredClone( blocked ) : { delivered : true } };
+  };
+  const notes: string[] = [];
+  ui.recordingManager = {
+    activeRecording : null as null | { contextId: string },
+    isRecording     : () => false,
+    isProcessing    : () => false,
+    startRecording  : async ( contextId: string, _button: Element, input: Element ) => {
+      ui.recordingManager.activeRecording = { contextId };
+      notes.push( `start ${contextId} ${input.tagName}` );
+    },
+    cancelRecording : () => { ui.recordingManager.activeRecording = null; notes.push( "cancel" ); },
+  };
+  const $ = ( id: string ): HTMLElement => document.querySelector<HTMLElement>( `[data-testid="${id}"]` )!;
+  ui._handleFleetMapGlobeClick( { target : document.querySelector( "#fleet-map-globe-btn" ) } );
+  await settle();
+  $( "fleet-map-message-btn" ).click();
+  $( "fleet-map-message-mic-btn" ).click();
+  await settle();
+  document.dispatchEvent( new KeyboardEvent( "keydown", { key : "Escape" } ) );
+  assert.deepEqual( notes, [ "start fleet-map-message-text TEXTAREA", "cancel" ] );
+  ui.recordingManager.activeRecording = { contextId : "somebody-else" };
+  assert.equal( ui._fleetMapMessaging().cancelDictation(), false );
+  ui.recordingManager.activeRecording = null;
+  assert.equal( ui._fleetMapMessaging().cancelDictation(), false );
+  $( "fleet-map-message-send-btn" ).click();
+  await settle();
+  const sent = new URL( ui.fetched[ 1 ].replace( "POST ", "" ), "http://x" );
+  assert.equal( sent.pathname, "/api/notify" );
+  assert.equal( sent.searchParams.get( "sender_id" ), "rick@example.test" );
+  ui._fleetMapInstance.close();
+} );

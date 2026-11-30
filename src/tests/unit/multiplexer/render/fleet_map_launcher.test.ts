@@ -30,6 +30,21 @@ beforeEach( () => {
   globalThis.localStorage?.clear();
 } );
 
+// The three things the message pop-up borrows from the page, with a recorder that only keeps notes.
+function lent( notes: string[] = [] ) {
+  let active: string | null = null;
+  return {
+    userEmail : () => "rick@example.test",
+    authToken : () => "token",
+    recorder  : {
+      startRecording     : async ( o: { contextId: string; authToken?: string | null } ) => { active = o.contextId; notes.push( `start ${o.contextId} ${o.authToken}` ); },
+      stopRecording      : async ( id: string ) => { active = null; notes.push( `stop ${id}` ); },
+      getActiveContextId : () => active,
+      cancelRecording    : ( id: string ) => { active = null; notes.push( `cancel ${id}` ); },
+    },
+  };
+}
+
 function wired(): { calls: string[]; bus: ReturnType<typeof createEventBusForTesting>; map: ReturnType<typeof mountFleetMap> } {
   const calls: string[] = [];
   const bus = createEventBusForTesting();
@@ -43,6 +58,7 @@ function wired(): { calls: string[]; bus: ReturnType<typeof createEventBusForTes
     sender       : { transitionTask : async () => ( { ok : true } as never ) },
     reader       : async () => null,
     approveLinks : { handleApproveLinkClick, handleViewLinkClick },
+    ...lent(),
   } );
   return { calls, bus, map };
 }
@@ -119,11 +135,45 @@ test( "the API client's 404 for the map route leads to the stored reports", asyn
     sender       : { transitionTask : async () => ( { ok : true } as never ) },
     reader       : async () => null,
     approveLinks : { handleApproveLinkClick, handleViewLinkClick },
+    ...lent(),
   } );
   map.open();
   await settle();
   await settle();
   assert.deepEqual( calls, [ "/api/fleet/map", "/api/fleet/reports" ] );
   assert.match( document.querySelector( '[data-testid="fleet-map-overlay"]' )!.textContent!, /No reports yet\./ );
+  map.close();
+} );
+
+test( "the message pop-up dictates with the page's recorder and sends through the API client as the signed-in user", async () => {
+  const blocked = structuredClone( FIXTURE );
+  blocked.seats[ 0 ].waiting_on_user = true;
+  const posts: string[] = [];
+  const notes: string[] = [];
+  const map = mountFleetMap( {
+    doc          : document,
+    api          : {
+      get  : async <T>() => structuredClone( blocked ) as T,
+      post : async <T>( path: string ) => { posts.push( path ); return { delivered : true } as T; },
+    },
+    eventBus     : createEventBusForTesting(),
+    sender       : { transitionTask : async () => ( { ok : true } as never ) },
+    reader       : async () => null,
+    approveLinks : { handleApproveLinkClick, handleViewLinkClick },
+    ...lent( notes ),
+  } );
+  const $ = ( id: string ): HTMLElement => document.querySelector<HTMLElement>( `[data-testid="${id}"]` )!;
+  map.open();
+  await settle();
+  $( "fleet-map-message-btn" ).click();
+  const escape = (): void => { document.dispatchEvent( new KeyboardEvent( "keydown", { key : "Escape" } ) ); };
+  $( "fleet-map-message-mic-btn" ).click();
+  escape();
+  assert.deepEqual( notes, [ "start fleet-map-message token", "cancel fleet-map-message" ] );
+  assert.ok( $( "fleet-map-message-popup" ) !== null, "cancelling the dictation closed the pop-up" );
+  $( "fleet-map-message-send-btn" ).click();
+  await settle();
+  assert.equal( posts.length, 1 );
+  assert.equal( new URL( posts[ 0 ]!, "http://x" ).searchParams.get( "sender_id" ), "rick@example.test" );
   map.close();
 } );

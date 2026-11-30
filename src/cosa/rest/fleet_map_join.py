@@ -354,6 +354,8 @@ def _seat_card( db_session, seat, stored, persona, project, sharer_projects, bri
 
     return {
         "session_id"           : sid,
+        # The id the seat's message listener is keyed on. It survives a /clear; the transient id does not.
+        "message_job_id"       : ( bridge.get( "stable_session_id" ) or sid )[ :8 ],
         "persona"              : seat.get( "persona" ),
         "icon"                 : ( bridge.get( "voice_persona" ) or { } ).get( "icon" ),
         "project"              : project,

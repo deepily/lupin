@@ -313,7 +313,7 @@ class TestCard:
         assert set( card ) == { "session_id", "persona", "icon", "project", "manager_session_id", "liveness", "spawned_at", "spawned_text",
                                 "as_of", "work_state", "headline", "report_age", "no_report_text", "identity_text", "refresh_state",
                                 "refresh_text", "waiting_on_user", "flags", "now", "just_finished", "up_next", "blocked_on", "depends_on",
-                                "questions", "changes_since_report", "timeline" }
+                                "questions", "changes_since_report", "timeline", "message_job_id" }
         assert card[ "spawned_text" ] == "spawned 2 h ago" and card[ "report_age" ] == "22 min old" and card[ "liveness" ] == "LIVE"
         assert card[ "identity_text" ] == "identity not yet confirmed" and card[ "no_report_text" ] is None
         assert card[ "refresh_state" ] == "idle" and card[ "refresh_text" ] == ""
@@ -392,3 +392,31 @@ class TestWholeMap:
     @pytest.mark.parametrize( "seconds, text", [ ( -5, "0 s" ), ( 59, "59 s" ), ( 60, "1 min" ), ( 3600, "1 h" ), ( 90000, "1 d" ) ] )
     def test_age_words( self, seconds, text ):
         assert join._age_text( seconds ) == text
+
+
+# ── the message address ──────────────────────────────────────────────────────
+
+def test_after_a_clear_the_card_still_addresses_the_id_the_seats_listener_accepts( db, monkeypatch ):
+    import asyncio
+    from lupin_cli.claude_code.hooks.lib.cc_notification_listener import CCNotificationListener
+
+    before_clear = "stab1111-2222-4333-8444-555566667777"
+    after_clear  = "new22222-3333-4444-8555-666677778888"
+    card = cards( db, seats=[ seat( after_clear ) ],
+                  bridges={ after_clear: { "session_id": after_clear, "stable_session_id": before_clear } } )[ after_clear ]
+    assert card[ "message_job_id" ] == "stab1111"
+
+    # A listener that was already running is reused across a clear, so it may know only its first id.
+    listener = CCNotificationListener( email="a@b.test", password="x", session_id_hash=before_clear[ :8 ] )
+    typed    = [ ]
+    monkeypatch.setattr( listener, "_inject_via_tmux", typed.append )
+    monkeypatch.setattr( listener, "_send_gist_response", lambda notification: None )
+    monkeypatch.setattr( listener, "_log", lambda message: None )
+    for job_id, text in ( ( after_clear[ :8 ], "to the transient id" ), ( card[ "message_job_id" ], "to the card's id" ) ):
+        asyncio.run( listener._handle_event( "notification_queue_update", { "notification": {
+            "type": "user_initiated_message", "job_id": job_id, "message": text, "direction": "human_to_ai" } } ) )
+    assert typed == [ "to the card's id" ]
+
+
+def test_a_seat_with_no_bridge_is_addressed_by_its_session_id( db ):
+    assert cards( db, seats=[ seat() ] )[ ANN ][ "message_job_id" ] == ANN[ :8 ]
