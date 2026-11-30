@@ -118,16 +118,19 @@ class TestPodcastCompletionReport:
     @pytest.mark.asyncio
     @pytest.mark.parametrize( "audio_in, script_in", [
         # absolute path under project_root/io/
-        ( "/var/lupin/io/podcasts/u/final.mp3", "/var/lupin/io/podcasts/u/script.md" ),
+        ( "{root}/io/podcasts/u/final.mp3",     "{root}/io/podcasts/u/script.md" ),
         # relative with "io/" prefix
         ( "io/podcasts/u/final.mp3",            "io/podcasts/u/script.md" ),
         # leading slash, no io/
         ( "/podcasts/u/final.mp3",              "/podcasts/u/script.md" ),
     ] )
-    async def test_completion_url_path_normalization( self, audio_in, script_in, monkeypatch ):
+    async def test_completion_url_path_normalization( self, audio_in, script_in ):
         """Audio/script paths in any form → relative under io/ in artifacts + URLs."""
-        # Pin project_root so the absolute-prefix branch matches
-        monkeypatch.setattr( "cosa.utils.util.get_project_root", lambda: "/var/lupin" )
+        # The real project root, never a pinned one: the job builds its ConfigurationManager from it,
+        # so a made-up root passes only when an earlier test in the same process already built one.
+        import cosa.utils.util as cu
+        audio_in  = audio_in.format( root=cu.get_project_root() )
+        script_in = script_in.format( root=cu.get_project_root() )
 
         podcast = _make_podcast_job()
 
