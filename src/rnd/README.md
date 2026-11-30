@@ -187,6 +187,8 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 
 **Negative result paper**: [**Learned principles did not improve forecasts of one owner's answers (2026-11-21)**](v0.2.4/2026.11.17-principle-learner-research/2026.11.21-principle-learner-negative-result-paper.md) — row `e8a6241a`. Run 2 (1,926 cards) and the four-model sample (400 cards) with Wilson intervals, exact McNemar tests and paired bootstrap intervals, the re-spin misapplication case, the lookup engine's selection effect, and a direct test of the recommended-option hypothesis.
 
+**Code reuse review**: [**One writer for a single session-bridge field (2026-11-30)**](v0.2.5/2026.11.30-bridge-single-field-writer-reuse-review.md) — row `951be672`. The outcome line for `set_bridge_field`.
+
 **Code reuse review**: [**The whole-card batch comparator (2026-11-27)**](v0.2.4/2026.11.27-whole-card-batch-comparator-reuse-review.md) — row `e47f63bf`. The card-text builder moved into the comparators, and the whole-card comparison that uses it.
 
 **Code reuse review**: [**The redone labelling page (2026-11-28)**](v0.2.4/2026.11.28-rick-labelling-page-reuse-review.md) — row `cb716f4f`. The six functions the page redo adds to `pair_page`.
