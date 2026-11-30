@@ -4,6 +4,8 @@ The dev-database run lock on a real Postgres: runs take turns, a killed runner f
 It drives the shell function the smoke runners use, with a lock key of its own. A smoke run in progress is
 neither blocked nor disturbed. It writes nothing: an advisory lock is not a row.
 
+The runners take no lock on any other database, so the file skips there, as it does in the :8000 smoke tier.
+
 Venue: :7999 (read-only against lupin_db_dev, seconds).
 """
 import os
@@ -11,11 +13,21 @@ import signal
 import subprocess
 
 import pytest
+from sqlalchemy import text
 
 import cosa.utils.util as cu
+from cosa.rest.db.database import get_db
 from scripts import test_row_growth as growth
 
 _LIBRARY = os.path.join( cu.get_project_root(), "src/scripts/lib/test-row-growth.sh" )
+
+
+@pytest.fixture( scope="module", autouse=True )
+def only_on_the_development_database():
+    """Skip, naming the database, when the configured one is not the one the runners lock."""
+    with get_db() as session: name = session.execute( text( "SELECT current_database()" ) ).scalar()
+    if name != growth.EXPECTED_DATABASE:
+        pytest.skip( f"the run lock is taken only on {growth.EXPECTED_DATABASE}; connected to {name}" )
 
 
 @pytest.fixture
