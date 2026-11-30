@@ -868,3 +868,42 @@ def test_a_trial_run_takes_no_exclusions( venue, tmp_path ):
     paths, _ = venue.label_both()
     with pytest.raises( ValueError, match="--exclusions do not apply" ):
         pc.main( [ "--run-dir", str( venue.run_dir ), "--trial", "--labels", paths[ 0 ], "--exclusions", str( tmp_path / "none.json" ) ], make_parts=no_parts, run_proof=refuse_run )
+
+
+def third_reading( folder, item, same, unsure ):
+    """Export a third rater's packet of one disputed item and label it; return the labels file."""
+    packet = pk.export_subset_packet( folder, [ item ], "third-reader", 3 )
+    pl.save_label( packet, item, same, unsure, clock=lambda: "2026-10-30T10:00:00-04:00" )
+    return pl.labels_path( packet )
+
+
+def test_a_disagreement_a_ruling_settles_cannot_be_excluded( world, tmp_path ):
+    paths, _, disputed, supp = unresolved( world, tmp_path )
+    state = pc.label_state( paths, world.key, { disputed: True }, supplement=supp, exclusions={ disputed: RULING } )
+    assert state[ "labels" ] is None and "only an unresolved disagreement" in state[ "owed" ]
+
+
+def test_a_disagreement_the_third_raters_majority_settles_cannot_be_excluded( world, tmp_path ):
+    paths, _, disputed, supp = unresolved( world, tmp_path )
+    [ item ]       = ll.disputed_items( *supp[ "labels" ] )
+    supp[ "third" ] = third_reading( supp[ "labels" ][ 0 ].parent, item, True, False )
+    state          = pc.label_state( paths, world.key, None, supplement=supp, exclusions={ disputed: RULING } )
+    assert state[ "labels" ] is None and "only an unresolved disagreement" in state[ "owed" ]
+
+
+def test_an_excluded_supplement_pair_records_the_supplements_third_rater_too( world, tmp_path ):
+    paths, _, disputed, supp = unresolved( world, tmp_path )
+    [ item ]        = ll.disputed_items( *supp[ "labels" ] )
+    supp[ "third" ] = third_reading( supp[ "labels" ][ 0 ].parent, item, True, True )
+    state           = pc.label_state( paths, world.key, None, supplement=supp, exclusions={ disputed: RULING } )
+    assert set( state[ "excluded" ][ disputed ][ "leanings" ] ) == { str( p ) for p in [ *supp[ "labels" ], supp[ "third" ] ] }
+
+
+def test_an_excluded_pair_of_the_runs_own_key_records_both_raters_and_the_third( world ):
+    odd      = world.toy.key( "m1", "m5" )
+    paths, _ = world.label_both( flip=( odd, ) )
+    [ item ] = ll.disputed_items( *paths )
+    third    = third_reading( world.run_dir / pc.PACKETS_DIR, item, False, True )
+    state    = pc.label_state( paths, world.key, None, third, exclusions={ odd: RULING } )
+    assert state[ "owed" ] is None and odd not in state[ "labels" ]
+    assert set( state[ "excluded" ][ odd ][ "leanings" ] ) == { *paths, str( third ) }

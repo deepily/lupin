@@ -86,3 +86,15 @@ def test_the_proof_record_reports_the_reviewers_plant_failures_by_kind_for_dart_
     assert record[ "dart_kinds" ][ "getter" ] == { "planted": 1, "plant_failures": 1, "surviving": 0 }
     assert record[ "dart_kinds" ][ "method" ] == { "planted": 1, "plant_failures": 0, "surviving": 1 }
     assert record[ "dart_kinds_without_a_surviving_plant" ] == [ k for k in plant.DART_KINDS if k not in ( "function", "method" ) ]
+
+
+def test_an_excluded_dart_plant_does_not_count_as_surviving( tmp_path ):
+    toy = Toy( tmp_path )
+    for planted, ( name, kind ) in zip( toy.spec[ "planted" ], [ ( "C.get g", "method" ), ( "C.f", "method" ), ( "top", "function" ) ] ):
+        planted[ "original" ].update( lang="dart", name=name, kind=kind )
+    first = toy.spec[ "planted" ][ 0 ]
+    out   = pr.label_key( first[ "rewrite" ][ "id" ], first[ "original" ][ "id" ] )
+    toy.spec.update( labels=toy.all_labels(), excluded={ out: { "reason": "excluded: unresolved, a test ruling", "leanings": {} } } )
+    record = pr.proof_run( toy.spec, toy.wiring )
+    assert record[ "dart_kinds" ][ "getter" ] == { "planted": 1, "plant_failures": 0, "surviving": 0 }
+    assert "getter" in record[ "dart_kinds_without_a_surviving_plant" ] and "method" not in record[ "dart_kinds_without_a_surviving_plant" ]
