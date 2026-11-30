@@ -788,3 +788,39 @@ def test_a_job_that_waited_for_its_slot_still_gets_its_whole_timeout( tmp_path )
 
 def test_the_hourly_cap_counts_by_the_wall_clock_because_its_times_are_read_by_other_processes():
     assert cb.BoundedJobWriter( "w", None ).wall is time.time
+
+
+MOBILE_RATE = { "external repo lupin-mobile purpose jobs per hour": "10" }
+
+
+def stubbed_writer( monkeypatch, tmp_path, values, main_name, root_name=None, checkout=None, **build ):
+    """Ensures: returns the live writer of repo main_name, with git and settings stubbed."""
+    main = tmp_path / main_name
+    root = tmp_path / ( root_name or main_name )
+    root.mkdir( exist_ok=True )
+    monkeypatch.setattr( cb.sp, "main_checkout", lambda path: main )
+    monkeypatch.setattr( cb.sp, "build_config", lambda: FakeConfig( values ) )
+    monkeypatch.setattr( cb.sp, "container_path", lambda path, home, **kw: str( path ) )
+    monkeypatch.setattr( cb.sp, "registered_checkout", lambda path: checkout )
+    monkeypatch.setattr( cb.sp, "handoff_dir", lambda path, **kw: tmp_path / "handoff" )
+    monkeypatch.setattr( cb.du, "get_project_root", lambda: str( tmp_path / "lupin" ) )
+    monkeypatch.setattr( cb, "default_out_dir", lambda path: tmp_path / "index" )
+    environ = { "LUPIN_TEST_INTERACTIVE_MOCK_JOBS_EMAIL": "e", "LUPIN_TEST_INTERACTIVE_MOCK_JOBS_PASSWORD": "p" }
+    return cb.make_job_writer( str( root ), "http://s", environ, **build )
+
+
+def test_the_second_repo_writer_the_mobile_job_uses_is_capped( monkeypatch, tmp_path ):
+    writer = stubbed_writer( monkeypatch, tmp_path, MOBILE_RATE, "lupin-mobile", checkout="/var/external-projects/lupin-mobile" )
+    assert writer.checkout == "/var/external-projects/lupin-mobile" and writer.jobs_per_hour == 10
+
+
+def test_a_tree_local_build_of_a_capped_repo_is_capped_even_from_a_worktree( monkeypatch, tmp_path ):
+    writer = stubbed_writer( monkeypatch, tmp_path, MOBILE_RATE, "lupin-mobile", root_name="seat-tree",
+                             index=tmp_path / "symbols.jsonl", out_dir=tmp_path / "out" )
+    assert writer.work_dir == tmp_path / "out" / "handoff" and writer.jobs_per_hour == 10
+
+
+@pytest.mark.parametrize( "value", [ "0", "-1", "ten" ] )
+def test_a_cap_that_is_not_a_positive_whole_number_is_refused_and_never_read_as_no_cap( monkeypatch, tmp_path, value ):
+    with pytest.raises( ValueError, match="external repo lupin-mobile purpose jobs per hour" ):
+        stubbed_writer( monkeypatch, tmp_path, { "external repo lupin-mobile purpose jobs per hour": value }, "lupin-mobile" )
