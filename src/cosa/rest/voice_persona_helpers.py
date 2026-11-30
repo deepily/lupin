@@ -447,6 +447,8 @@ def allocate_persona_for_session(
         - Never randomly returns a pool persona whose entry matches a
           declared_managers name; exclusion-emptied pools take the existing
           overflow/Extra-N/borrow exhaustion path unchanged
+        - A name held for a re-spun seat's successor counts as occupied, for pool, overflow
+          and Extra-N names alike (persona_name_hold)
         - Adds an `assigned_at` field with current UTC ISO-8601 timestamp
         - Never raises on bridge-scan failures (the bridge module catches them)
         - declared_managers is the `COSA_VOICE_MANAGERS__<PROJECT>` roster as user-typed names (e.g.
@@ -460,6 +462,8 @@ def allocate_persona_for_session(
     # Imported here to keep this module importable even when run from a
     # context where session_bridge isn't yet on PYTHONPATH. The router
     # always has it, so this is just a defensive ergonomic.
+    from lupin_cli.claude_code.hooks.lib import session_bridge
+    from lupin_cli.claude_code.hooks.lib.persona_name_hold import held_name_keys
     from lupin_cli.claude_code.hooks.lib.session_bridge import find_active_voice_persona_sessions
 
     pool = load_persona_pool_from_config( config_mgr )
@@ -478,6 +482,12 @@ def allocate_persona_for_session(
 
     active   = find_active_voice_persona_sessions( stale_threshold_seconds=stale_seconds )
     occupied = { p[ "name" ] for _path, _sid, p in active if isinstance( p, dict ) and p.get( "name" ) }
+
+    # A held name is drawn by nobody. The keys cover "extra N"; the second term covers the
+    # configured spelling of a pool or overflow name.
+    held      = held_name_keys( session_bridge.SESSION_DIR )
+    occupied |= held
+    occupied |= { p[ "name" ] for p in pool + ( [ overflow ] if overflow else [] ) if canonical_persona_key( p[ "name" ] ) in held }
 
     # Green-rule-compliant palette for Extra-N overflow identities (cycled by index).
     # Empty/missing → Extras inherit the overflow persona's color.
@@ -644,6 +654,7 @@ def allocate_requested_persona_for_session(
         - Excludes the requesting session's own allocation from the occupied
           scan so a swap works correctly: when the session holds Arnold and asks for
           María, counting Arnold as occupied would falsely report every persona in use
+        - A held name is still given to a request that names it, and the hold is cleared
         - Never raises on bridge-scan failures
 
     Args:
@@ -654,6 +665,8 @@ def allocate_requested_persona_for_session(
     Returns:
         Result dict (see pick_requested_persona) or None if pool is empty
     """
+    from lupin_cli.claude_code.hooks.lib import session_bridge
+    from lupin_cli.claude_code.hooks.lib.persona_name_hold import release_name_hold
     from lupin_cli.claude_code.hooks.lib.session_bridge import find_active_voice_persona_sessions
 
     pool = load_persona_pool_from_config( config_mgr )
@@ -683,6 +696,7 @@ def allocate_requested_persona_for_session(
     result = pick_requested_persona( pool, occupied_to_session_id, requested_name )
 
     if result[ "status" ] == "ok":
+        release_name_hold( session_bridge.SESSION_DIR, result[ "persona" ][ "name" ] )
         result[ "persona" ][ "assigned_at" ] = datetime.now( timezone.utc ).isoformat( timespec="seconds" )
 
     return result
