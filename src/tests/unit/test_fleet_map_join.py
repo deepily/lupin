@@ -1,0 +1,339 @@
+"""
+Unit tests for the fleet map join, over a real in-memory database.
+
+Two seats are present in every flag test, so a card cannot pass by borrowing the other seat's
+records. The store is read through the real repository.
+"""
+
+import uuid
+from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
+
+import pytest
+from sqlalchemy import CheckConstraint, Column, MetaData, Table, Uuid, create_engine
+from sqlalchemy.orm import Session
+
+from cosa.research.preference_replay import scratch_db  # noqa: F401  registers the SQLite hooks for JSONB and Vector
+from cosa.rest import fleet_map_join as join
+from cosa.rest.postgres_models import Notification, TaskEvent, TaskItem
+
+NOW   = datetime( 2026, 11, 29, 23, 0, tzinfo=timezone.utc )
+ANN   = "aaaaaaaa-1111-4111-8111-111111111111"
+BOB   = "bbbbbbbb-2222-4222-8222-222222222222"
+ANN_X = "aaaaaaaa ann actor"
+
+
+def ago( minutes ):
+    return NOW - timedelta( minutes=minutes )
+
+
+def uid( name ):
+    return uuid.uuid5( uuid.NAMESPACE_URL, f"fleet-map-join/{name}" )
+
+
+@pytest.fixture
+def db():
+    engine = create_engine( "sqlite://" )
+    copies = MetaData()
+    Table( "users", copies, Column( "id", Uuid, primary_key=True ) )   # notifications point at it
+    for model in ( TaskItem, TaskEvent, Notification ):
+        table = model.__table__.to_metadata( copies )
+        # The CHECK constraints are Postgres syntax; the join only reads.
+        table.constraints = { c for c in table.constraints if not isinstance( c, CheckConstraint ) }
+    for table in copies.tables.values(): table.create( engine )
+    with Session( engine ) as session:
+        yield session
+    engine.dispose()
+
+
+def row( db, name, owner="ann", status="queued", project="lupin", blocked_by=None, gate_class="none" ):
+    item = TaskItem( id=uid( name ), item_class="task", title=f"title {name}", project=project, owner_persona=owner,
+                     status=status, blocked_by=blocked_by or [], gate_class=gate_class, created_by=f"{owner} x",
+                     next_chase_ts=NOW if status == "blocked" else None,
+                     park_reason="r" if status == "parked" else None,
+                     created_ts=ago( 500 ), updated_ts=ago( 500 ) )
+    db.add( item )
+    db.commit()
+    return str( item.id )
+
+
+def event( db, row_name, actor, transition, minutes ):
+    db.add( TaskEvent( id=db.query( TaskEvent ).count() + 1, item_id=uid( row_name ), actor=actor,
+                       transition=transition, authority="standing", ts=ago( minutes ) ) )
+    db.commit()
+
+
+def ask( db, name, session=ANN, state="delivered", expires_in=5, minutes=2, requested=True,
+         direction="ai_to_human", task_id=None, sender=None ):
+    db.add( Notification( id=uid( name ), recipient_id=uid( "rick" ), sender_id=sender or f"claude.code@lupin.deepily.ai#{session[ :8 ]}",
+                          message=f"question {name}", type="custom", priority="high", direction=direction,
+                          response_requested=requested, state=state, created_at=ago( minutes ),
+                          expires_at=None if expires_in is None else NOW + timedelta( minutes=expires_in ),
+                          payload=None if task_id is None else { "task_id": task_id } ) )
+    db.commit()
+
+
+def seat( sid=ANN, persona="Ann", project="lupin", **extra ):
+    return { "session_id": sid, "persona": persona, "project": project, "liveness": { "verdict": "LIVE" }, "spawned_at": None, **extra }
+
+
+def stored( sid=ANN, minutes=22, verified=True, **report ):
+    return { "session_id": sid, "stable_session_id": sid, "persona": "ann", "project": "lupin",
+             "as_of": ago( minutes ).isoformat(), "identity_verified": verified,
+             "report": { "headline": "Writing tests.", "work_state": "working", **report } }
+
+
+def build( db, seats=None, reports=(), bridges=None ):
+    seats   = seats if seats is not None else [ seat(), seat( BOB, "Bob" ) ]
+    bridges = bridges or {}
+    return join.build_fleet_map( db, seats, list( reports ), NOW, bridge_fn=lambda sid: bridges.get( sid ) )
+
+
+def cards( db, **kwargs ):
+    return { c[ "session_id" ]: c for c in build( db, **kwargs )[ "seats" ] }
+
+
+def codes( card ):
+    return [ f[ "code" ] for f in card[ "flags" ] ]
+
+
+class TestBlockedOnFinishedWork:
+
+    @pytest.mark.parametrize( "status", [ "done", "dropped", "wont_fix" ] )
+    def test_the_report_side_looks_the_status_up_itself( self, db, status ):
+        closed = row( db, "x", owner="zed", status=status )
+        live   = row( db, "y", owner="zed", status="queued" )
+        got    = cards( db, reports=[ stored( blocked_on=[ { "kind": "item", "id": closed } ] ),
+                                      stored( BOB, blocked_on=[ { "kind": "item", "id": live } ] ) ] )
+        assert got[ ANN ][ "flags" ] == [ { "code": "blocked_on_finished_work", "text": f"says blocked on title x, but it is {status}" } ]
+        assert codes( got[ BOB ] ) == []
+
+    def test_the_store_side_flags_a_stranded_row_with_no_report( self, db ):
+        closed = row( db, "x", owner="zed", status="wont_fix" )
+        live   = row( db, "y", owner="zed" )
+        row( db, "mine", status="blocked", blocked_by=[ { "kind": "item", "id": closed } ] )
+        row( db, "theirs", owner="bob", status="blocked", blocked_by=[ { "kind": "item", "id": live } ] )
+        got = cards( db )
+        assert got[ ANN ][ "flags" ] == [ { "code": "blocked_on_finished_work", "text": "is blocked on finished work: title mine" } ]
+        assert codes( got[ BOB ] ) == []
+
+    def test_a_persona_blocker_and_an_unknown_item_are_not_flagged( self, db ):
+        got = cards( db, reports=[ stored( blocked_on=[ { "kind": "persona", "id": "john" }, { "kind": "item", "id": str( uid( "gone" ) ) } ] ) ] )
+        assert codes( got[ ANN ] ) == []
+
+
+class TestWorkingOnAClosedRow:
+
+    def test_only_the_seat_that_claims_the_closed_row_is_flagged( self, db ):
+        closed = row( db, "x", status="done" )
+        live   = row( db, "y", owner="bob", status="in_progress" )
+        got    = cards( db, reports=[ stored( now={ "summary": "s", "row": closed } ), stored( BOB, now={ "summary": "s", "row": live } ) ] )
+        assert codes( got[ ANN ] ) == [ "working_on_closed_row" ]
+        assert codes( got[ BOB ] ) == []
+
+    def test_a_row_id_that_is_not_a_uuid_is_ignored( self, db ):
+        assert codes( cards( db, reports=[ stored( now={ "summary": "s", "row": "nonsense" } ) ] )[ ANN ] ) == []
+
+
+class TestWaitingOnYou:
+
+    def test_a_hold_is_an_open_question_and_an_unreporting_seat_is_flagged( self, db ):
+        got = cards( db, seats=[ seat( hold_awaiting="user:Rick" ), seat( BOB, "Bob", hold_awaiting="peer:ann" ) ],
+                     reports=[ stored(), stored( BOB ) ] )
+        assert got[ ANN ][ "waiting_on_user" ] is True
+        assert codes( got[ ANN ] ) == [ "waiting_unreported" ]
+        assert got[ ANN ][ "questions" ] == [ { "text": "is holding for your answer", "expired": False, "row": None, "approvable": False } ]
+        assert got[ BOB ][ "waiting_on_user" ] is False and codes( got[ BOB ] ) == []
+
+    @pytest.mark.parametrize( "report", [ { "work_state": "waiting_on_user" }, { "blocked_on": [ { "kind": "user", "id": "rick" } ] } ] )
+    def test_a_claim_with_no_record_is_unrecorded( self, db, report ):
+        got = cards( db, reports=[ stored( **report ), stored( BOB ) ] )
+        assert codes( got[ ANN ] ) == [ "waiting_unrecorded" ]
+        assert got[ ANN ][ "waiting_on_user" ] is False
+        assert codes( got[ BOB ] ) == []
+
+    def test_a_claim_that_matches_the_record_has_no_flag( self, db ):
+        got = cards( db, seats=[ seat( hold_awaiting="user:rick" ) ], reports=[ stored( work_state="waiting_on_user" ) ] )
+        assert codes( got[ ANN ] ) == []
+
+    @pytest.mark.parametrize( "kwargs, counts", [
+        ( { "status": "blocked", "blocked_by": [ { "kind": "user", "id": "rick" } ] }, True ),
+        ( { "status": "blocked", "blocked_by": [ { "kind": "persona", "id": "x" } ], "gate_class": "operator" }, True ),
+        ( { "status": "blocked", "blocked_by": [ { "kind": "persona", "id": "x" } ] }, False ),
+        ( { "status": "parked", "gate_class": "operator" }, False ),
+        ( { "status": "blocked", "blocked_by": [ { "kind": "user", "id": "rick" } ], "project": "other" }, False ),
+    ] )
+    def test_which_rows_count_scoped_by_persona_and_project( self, db, kwargs, counts ):
+        row( db, "x", **kwargs )
+        got = cards( db )
+        assert got[ ANN ][ "waiting_on_user" ] is counts
+        assert got[ BOB ][ "waiting_on_user" ] is False
+
+    def test_a_live_ask_is_open_and_goes_to_the_sender_only( self, db ):
+        held = row( db, "held", owner="zed", status="not_approved" )
+        ask( db, "live", task_id=held )
+        got = cards( db )
+        assert got[ ANN ][ "questions" ] == [ { "text": "question live", "expired": False, "row": held, "approvable": True } ]
+        assert got[ ANN ][ "waiting_on_user" ] is True
+        assert got[ BOB ][ "questions" ] == []
+
+    def test_an_ask_about_an_admitted_row_is_not_approvable( self, db ):
+        held = row( db, "held", owner="zed", status="queued" )
+        ask( db, "live", task_id=held )
+        assert cards( db )[ ANN ][ "questions" ][ 0 ][ "approvable" ] is False
+
+    @pytest.mark.parametrize( "kwargs", [
+        { "state": "expired", "expires_in": 5 },
+        { "state": "delivered", "expires_in": -1 },
+        { "state": "created", "expires_in": -1 },
+    ] )
+    def test_an_expired_question_is_listed_but_is_not_waiting( self, db, kwargs ):
+        ask( db, "old", **kwargs )
+        got = cards( db, reports=[ stored(), stored( BOB ) ] )
+        assert got[ ANN ][ "questions" ] == [ { "text": "question old", "expired": True, "row": None, "approvable": False } ]
+        assert got[ ANN ][ "waiting_on_user" ] is False and codes( got[ ANN ] ) == []
+        assert got[ BOB ][ "questions" ] == []
+
+    @pytest.mark.parametrize( "kwargs", [
+        { "state": "responded" },
+        { "requested": False },
+        { "direction": "ai_to_ai" },
+        { "minutes": 60 * 30 },
+        { "state": "delivered", "expires_in": None },
+        { "sender": "claude.code@lupin.deepily.ai#aaaaaaaa-other" },
+        { "sender": "claude.code@lupin.deepily.ai#aaaaaaaa#x" },
+    ] )
+    def test_what_is_not_a_question( self, db, kwargs ):
+        ask( db, "n", **kwargs )
+        assert cards( db )[ ANN ][ "questions" ] == []
+
+
+class TestReportStale:
+
+    def test_only_the_seats_own_later_change_flags_it( self, db ):
+        row( db, "x" )
+        row( db, "y", owner="bob" )
+        event( db, "x", "ann aaaaaaaa", "queued->in_progress", 5 )
+        event( db, "y", "bob bbbbbbbb", "queued->in_progress", 40 )
+        got = cards( db, reports=[ stored( minutes=22 ), stored( BOB, minutes=22 ) ] )
+        assert codes( got[ ANN ] ) == [ "report_stale" ]
+        assert codes( got[ BOB ] ) == []
+
+    def test_a_managers_change_is_shown_and_not_flagged( self, db ):
+        row( db, "x" )
+        row( db, "y", owner="bob" )
+        event( db, "x", "maria 1a2b3c4d", "queued->blocked", 5 )
+        event( db, "x", "maria 1a2b3c4d", "amended", 4 )
+        event( db, "x", "operator foolish goat", "amended", 3 )
+        event( db, "y", "maria 1a2b3c4d", "amended", 40 )
+        got = cards( db, reports=[ stored( minutes=22 ), stored( BOB, minutes=22 ) ] )
+        assert got[ ANN ][ "changes_since_report" ] == [ "changed by maria since this report", "changed by operator foolish goat since this report" ]
+        assert codes( got[ ANN ] ) == []
+        assert got[ BOB ][ "changes_since_report" ] == []
+
+    @pytest.mark.parametrize( "actor, mine", [
+        ( "ann aaaaaaaa", True ),
+        ( "extra 1 aaaaaaaa", True ),
+        ( "ann aaaaaaa", False ),
+        ( "ann 0aaaaaaaa", False ),
+        ( "operator aaaaaaaa (declared)", False ),
+        ( "reap-reconcile ann", False ),
+        ( None, False ),
+    ] )
+    def test_the_actor_match_takes_exactly_eight_hex_characters( self, actor, mine ):
+        assert join.is_seat_actor( actor, ANN ) is mine
+
+
+class TestCard:
+
+    def test_a_seat_with_no_report_says_why( self, db ):
+        got = cards( db, bridges={ ANN: { "fleet_report_tool": True, "voice_persona": { "icon": "A" } } } )
+        assert got[ ANN ][ "no_report_text" ] == "no report yet" and got[ ANN ][ "icon" ] == "A"
+        assert got[ BOB ][ "no_report_text" ] == "no report: needs a restart" and got[ BOB ][ "icon" ] is None
+        for key in ( "work_state", "headline", "report_age", "as_of", "identity_text", "now" ):
+            assert got[ BOB ][ key ] is None
+
+    def test_a_reported_card_carries_every_field_of_the_shared_shape( self, db ):
+        card = cards( db, seats=[ seat( spawned_at=ago( 130 ).isoformat() ) ], reports=[ stored(
+            verified=False,
+            now={ "summary": "Join", "row": None, "started": ago( 40 ).isoformat(), "estimate_remaining_min": 40, "confidence": "medium" },
+            just_finished=[ { "summary": "Doc", "finished": ago( 10 ).isoformat() }, { "summary": "Undated" } ],
+            up_next=[ { "summary": "Review" } ],
+            depends_on=[ { "row": ANN, "why": "w" } ] ) ] )[ ANN ]
+        assert set( card ) == { "session_id", "persona", "icon", "project", "manager_session_id", "liveness", "spawned_at", "spawned_text",
+                                "as_of", "work_state", "headline", "report_age", "no_report_text", "identity_text", "refresh_state",
+                                "refresh_text", "waiting_on_user", "flags", "now", "just_finished", "up_next", "blocked_on", "depends_on",
+                                "questions", "changes_since_report", "timeline" }
+        assert card[ "spawned_text" ] == "spawned 2 h ago" and card[ "report_age" ] == "22 min old" and card[ "liveness" ] == "LIVE"
+        assert card[ "identity_text" ] == "identity not yet confirmed" and card[ "no_report_text" ] is None
+        assert card[ "refresh_state" ] == "idle" and card[ "refresh_text" ] == ""
+        assert card[ "now" ] == { "summary": "Join", "row": None, "age": "40 min", "estimate_text": "about 40 min left, medium confidence" }
+        assert card[ "just_finished" ] == [ { "summary": "Doc", "row": None, "age": "10 min ago" }, { "summary": "Undated", "row": None, "age": None } ]
+        assert card[ "up_next" ] == [ { "summary": "Review", "row": None } ]
+        assert card[ "depends_on" ] == [ { "row": ANN, "why": "w" } ] and card[ "blocked_on" ] == []
+
+    def test_a_bare_now_claim_has_no_age_estimate_or_lane( self, db ):
+        card = cards( db, seats=[ seat() ], reports=[ stored( now={ "summary": "Join" } ) ] )[ ANN ]
+        assert card[ "now" ] == { "summary": "Join", "row": None, "age": None, "estimate_text": None }
+        assert card[ "timeline" ] == [] and card[ "spawned_text" ] == "spawn time unknown"
+
+    def test_a_seat_with_no_persona_or_project_reads_no_rows( self, db ):
+        row( db, "x", status="blocked", blocked_by=[ { "kind": "user", "id": "rick" } ] )
+        got = cards( db, seats=[ seat( persona=None, project=None, liveness="quiet 3m" ) ] )[ ANN ]
+        assert got[ "questions" ] == [] and got[ "liveness" ] == "quiet 3m" and got[ "project" ] is None
+
+    def test_the_manager_is_the_listed_seat_the_bridge_names( self, db ):
+        got = cards( db, bridges={ ANN: { "spawned_by": "bbbbbbbb-after-clear" }, BOB: { "session_ids": [ "bbbbbbbb-after-clear" ] } } )
+        assert got[ ANN ][ "manager_session_id" ] == BOB
+        assert got[ BOB ][ "manager_session_id" ] is None
+        assert cards( db, bridges={ ANN: { "spawned_by": "gone", "session_id": "now" } } )[ ANN ][ "manager_session_id" ] is None
+
+    def test_the_default_bridge_reader_skips_the_pid_check( self, db ):
+        with patch.object( join, "find_session_by_id", return_value={ "fleet_report_tool": True } ) as read:
+            got = join.build_fleet_map( db, [ seat() ], [], NOW )
+        read.assert_called_once_with( ANN, check_pid=False )
+        assert got[ "seats" ][ 0 ][ "no_report_text" ] == "no report yet"
+
+
+class TestTimeline:
+
+    def test_finished_stretches_then_the_current_claim_and_estimate( self, db ):
+        row( db, "x" )
+        row( db, "open", status="in_progress" )
+        event( db, "x", "ann aaaaaaaa", "queued->in_progress", 100 )
+        event( db, "x", "maria 1a2b3c4d", "in_progress->done", 65 )
+        event( db, "open", "ann aaaaaaaa", "queued->in_progress", 30 )
+        lane = cards( db, reports=[ stored( now={ "summary": "Join", "started": ago( 30 ).isoformat(), "estimate_remaining_min": 90 } ) ] )[ ANN ][ "timeline" ]
+        assert lane == [
+            { "label": "title x",  "minutes": 35, "text": "35 min",        "kind": "done" },
+            { "label": "Join",     "minutes": 30, "text": "30 min so far", "kind": "current" },
+            { "label": "estimate", "minutes": 90, "text": "about 1 h left", "kind": "estimate" },
+        ]
+
+    def test_stretches_before_the_spawn_are_left_out_and_the_lane_is_capped( self, db ):
+        for i in range( join.MAX_DONE_STRETCH + 2 ):
+            row( db, f"r{i}" )
+            event( db, f"r{i}", "ann aaaaaaaa", "queued->in_progress", 200 - i * 10 )
+            event( db, f"r{i}", "ann aaaaaaaa", "in_progress->done", 199 - i * 10 )
+        row( db, "early" )
+        event( db, "early", "ann aaaaaaaa", "queued->in_progress", 900 )
+        event( db, "early", "ann aaaaaaaa", "in_progress->done", 890 )
+        lane = cards( db, seats=[ seat( spawned_at=ago( 300 ).isoformat() ) ] )[ ANN ][ "timeline" ]
+        assert [ s[ "label" ] for s in lane ] == [ f"title r{i}" for i in range( 2, join.MAX_DONE_STRETCH + 2 ) ]
+
+
+class TestWholeMap:
+
+    def test_snapshot_age_is_the_newest_reports_and_seats_keep_their_order( self, db ):
+        got = build( db, reports=[ stored( minutes=90 ), stored( BOB, minutes=4 ) ] )
+        assert got[ "snapshot_age" ] == "4 min ago" and got[ "as_of" ] == ago( 4 ).isoformat()
+        assert got[ "refresh" ] == { "in_progress": False, "asked": 0, "answered": 0, "cooldown_remaining_s": 0 }
+        assert [ s[ "session_id" ] for s in got[ "seats" ] ] == [ ANN, BOB ]
+
+    def test_no_report_has_no_snapshot( self, db ):
+        got = build( db, seats=[] )
+        assert got[ "snapshot_age" ] is None and got[ "as_of" ] is None and got[ "seats" ] == []
+
+    @pytest.mark.parametrize( "seconds, text", [ ( -5, "0 s" ), ( 59, "59 s" ), ( 60, "1 min" ), ( 3600, "1 h" ), ( 90000, "1 d" ) ] )
+    def test_age_words( self, seconds, text ):
+        assert join._age_text( seconds ) == text
