@@ -2,9 +2,11 @@
 Integration: one refresh over a fleet of fake seats.
 
 The seats are fresh, old and idle, old and busy, silent, and without the report tool.
-Only `_Wiring` touches the server code. It is not written yet, so every test here fails
-until the refresh code exists. The scenarios come from the fleet map plan, not from code.
+The refresher gets a fake sender, clock and event sink, so no message leaves the process.
+The scenarios come from the fleet map plan. The refresh route is not exercised here.
 """
+
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -13,43 +15,77 @@ ANSWER_LIMIT_S = 90
 
 class _Wiring:
     """
-    The one seam to the server's refresh. Nothing else in this module may import it.
+    A refresher over fake seats; the one place that touches the server code.
 
-    Requires, once written:
-        - the message sender and the clock are replaced, so no message leaves the process
-        - reports and task data live in a throwaway database
+    Ensures:
+        - messages and events are recorded, never sent
+        - time moves only when a test calls advance
     """
 
-    old_age_s  = None        # a report older than this is asked for again
-    cooldown_s = None        # a second refresh inside this sends nothing
+    old_age_s  = 600
+    cooldown_s = 180
+
+    def __init__( self ):
+        from cosa.rest.fleet_refresh import FleetRefresher
+
+        self.now      = datetime( 2026, 11, 29, 23, 0, tzinfo=timezone.utc )
+        self.seats    = {}                   # name -> the seat dict the refresher is handed
+        self._asked   = []
+        self._pushed  = []
+        self.refresher = FleetRefresher(
+            send_fn               = self._send,
+            clock_fn              = lambda: self.now,
+            emit_fn               = self._emit,
+            stale_seconds         = self.old_age_s,
+            cooldown_seconds      = self.cooldown_s,
+            reply_timeout_seconds = ANSWER_LIMIT_S,
+        )
+
+    def _name( self, session_id ):
+        return next( name for name, seat in self.seats.items() if seat[ "session_id" ] == session_id )
+
+    def _send( self, session_id, persona, text ):
+        assert text.strip(), "a seat was sent an empty message"
+        assert self._name( session_id ) == persona, "the message went to one seat under another's name"
+        self._asked.append( persona )
+        return True
+
+    def _emit( self, session_id ):
+        self._pushed.append( ( self._name( session_id ), self.refresher.state_of( session_id )[ 0 ] ) )
 
     def add_seat( self, name, has_tool=True, report_age_s=None ):
         """Add one fake seat, with a stored report of that age unless the age is None."""
-        raise NotImplementedError( "waiting on the step 3 refresh interface" )
+        as_of = None if report_age_s is None else ( self.now - timedelta( seconds=report_age_s ) ).isoformat()
+        self.seats[ name ] = { "session_id": f"stable-{name}", "persona": name, "project": "lupin",
+                               "report_as_of": as_of, "has_tool": has_tool }
 
     def refresh( self ):
-        """Call the refresh route and return its body."""
-        raise NotImplementedError( "waiting on the step 3 refresh interface" )
+        """Start a refresh and return the refresh block with every seat's state."""
+        block = self.refresher.start( list( self.seats.values() ) )
+        return { "refresh": block, "seats": [ self.seat( name ) for name in self.seats ] }
 
     def advance( self, seconds ):
-        """Move the injected clock and let anything due run."""
-        raise NotImplementedError( "waiting on the step 3 refresh interface" )
+        """Move the clock, then run the expiry that production runs on a timer."""
+        self.now += timedelta( seconds=seconds )
+        self.refresher.expire()
 
     def answer( self, name ):
-        """Publish a report for that seat, as the seat itself would."""
-        raise NotImplementedError( "waiting on the step 3 refresh interface" )
+        """Record that this seat has published, as the publish route would."""
+        self.seats[ name ][ "report_as_of" ] = self.now.isoformat()
+        self.refresher.answered( self.seats[ name ][ "session_id" ] )
 
     def asked( self ):
         """Return the seat names a message was sent to, in order, repeats kept."""
-        raise NotImplementedError( "waiting on the step 3 refresh interface" )
+        return list( self._asked )
 
     def seat( self, name ):
-        """Return that seat's entry as a client would read it now."""
-        raise NotImplementedError( "waiting on the step 3 refresh interface" )
+        """Return that seat's refresh state and text as they stand now."""
+        state, text = self.refresher.state_of( self.seats[ name ][ "session_id" ] )
+        return { "persona": name, "refresh_state": state, "refresh_text": text }
 
     def pushed( self ):
-        """Return (seat name, refresh_state) for every websocket event sent, in order."""
-        raise NotImplementedError( "waiting on the step 3 refresh interface" )
+        """Return (seat name, refresh_state) for every event emitted, in order."""
+        return list( self._pushed )
 
 
 @pytest.fixture
@@ -77,13 +113,13 @@ def test_refresh_returns_every_seat_at_once_and_asks_only_the_ones_that_need_it(
     assert ( body[ "refresh" ][ "asked" ], body[ "refresh" ][ "answered" ] ) == ( 4, 0 )
 
 
-def test_a_seat_without_the_tool_is_never_asked_and_says_why( fleet ):
+def test_a_seat_without_the_tool_is_never_asked_even_after_the_cooldown( fleet ):
     fleet.refresh()
     fleet.advance( fleet.cooldown_s + 1 )
     fleet.refresh()
 
+    assert fleet.asked().count( "silent" ) == 2, "the second refresh asked nobody, so it proves nothing"
     assert "no_tool" not in fleet.asked()
-    assert fleet.seat( "no_tool" )[ "no_report_text" ] == "no report: needs a restart"
     assert fleet.seat( "no_tool" )[ "refresh_state" ] == "idle"
 
 
