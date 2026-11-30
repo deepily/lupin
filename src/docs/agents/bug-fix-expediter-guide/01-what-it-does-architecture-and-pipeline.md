@@ -166,13 +166,13 @@ with `prompt_builder_key="bfe"` and delegates.
 
 **Retry loop**: up to `max_fix_attempts` iterations (default 2). On failure, the
 orchestrator builds a redelegation prompt including the prior coder output and
-tester feedback, then re-delegates. On max iterations, escalates via
-`cosa_interface.present_choices()` asking "Accept without tests" or "Reject fix."
+tester feedback, then re-delegates. On max iterations, the fix is
+auto-rejected and no operator is asked.
 
 **Safety**: `SafetyGuard` (from `src/cosa/agents/swe_team/safety_limits.py`) enforces:
 - `max_file_changes_per_fix` — default 20 file modifications per attempt
 - `wall_clock_timeout_secs` — default 600 seconds for the whole BFE run
-- `max_fix_attempts + 1` failure counter (extra attempt for escalation)
+- `max_fix_attempts + 1` failure counter
 
 **Output**: `FixResult` with `applied`, `success`, `details`, `retry_eligible` plus
 Phase 5 git fields (populated in the next phase).

@@ -64,8 +64,7 @@ failures. Possible causes:
 2. **Fix is correct but tests depend on side effects** — fixture state, cached
    objects, flaky timing. Consider if the test itself should be marked `@pytest.mark.flaky`.
 3. **`pytest -k` filter too narrow** — the fix affects tests outside the cluster.
-   Broaden the filter manually via a redelegation prompt, or accept the
-   "Accept without tests" escalation.
+   A fix that still fails on the last attempt is auto-rejected; no operator is asked.
 
 ### Phase 5 commits succeeded but no PR appeared
 

@@ -130,7 +130,7 @@ integration test failures. Here's the checklist:
    reference — specifically the `TestTFEPromptRegistration` and `TestFixContextConstruction`
    test classes.
 
-**What you do not need**: your own retry loop, your own escalation gate, your own
+**What you do not need**: your own retry loop, your own auto-reject step, your own
 git-strategy mapping, your own plan-writer. All of that is reused from `shared/`.
 
 ---
