@@ -91,10 +91,10 @@ def test_the_mobile_rows_generate_these_cron_lines( registry ):
 
 
 def test_the_mobile_settings_wait_for_onboarding():
-    """No mobile code-health value ships before onboarding, and both mobile jobs ship off."""
+    """Before onboarding the mobile app sets only its token limit, and both jobs ship off."""
     config = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
     keys   = [ chs.repo_key( "lupin-mobile", kind ) for kind in chs.PER_REPO_KINDS ]
-    assert len( keys ) > 11 and [ key for key in keys if ( config.get( key, default="", return_type="string" ) or "" ).strip() ] == []
+    assert len( keys ) > 11 and [ key for key in keys if ( config.get( key, default="", return_type="string" ) or "" ).strip() ] == [ "external repo lupin-mobile jev token limit" ]
     for key in ( "cron job duplicate-check-lupin-mobile enabled", "cron job wiki-librarian-lupin-mobile enabled" ):
         assert config.get( key, return_type="string" ).strip() == "false", "off until the mobile app is onboarded"
 
