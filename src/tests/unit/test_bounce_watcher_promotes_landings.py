@@ -241,7 +241,7 @@ class TestADeferredPromotionStopsAtTheCap( WatcherCase ):
     def test_a_count_that_is_not_a_number_reads_as_none( self ):
         self._start()
         self.assertTrue( _wait_for( lambda: len( self._runs() ) == 1, timeout=60.0 ), self._log() )
-        self._write( os.path.join( self.folder, "deferred-retries" ), f"{self._tip()} lots\n" )
+        self._write( os.path.join( self.folder, "deferred-retries" ), "lots\n" )
         for number in ( 2, 3 ): self._defer_and_wait_for_run( number )
 
 

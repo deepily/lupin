@@ -32,7 +32,7 @@
 #   moves again, so a broken commit does not reach the VM over and over; the 18:00 cron entry is the backstop. A
 #   deferred run is retried: the job names its sha in deferred-tip (the VM test server was busy or unknown, or
 #   another run held the lock), and the same tip is started again PROMOTE_RETRY_SECS after that. One tip is
-#   retried at most PROMOTE_RETRY_MAX times; deferred-retries holds "<sha> <retries started>". At the cap the
+#   retried at most PROMOTE_RETRY_MAX times; deferred-retries holds the number of retries started for the sha in watched-tip. At the cap the
 #   watcher logs one line and removes deferred-tip, and the 18:00 cron entry is the backstop. A new tip starts at 0.
 #
 # RUN NOW (row fd3f32ce)
@@ -141,7 +141,7 @@ start_job() {
 
 # Start a promotion when the working branch has a tip no run was started for, or its run was deferred. See PROMOTE EACH LANDING above.
 promote_landings() {
-    local now tip why cron_lines retries counted_sha counted
+    local now tip why cron_lines retries counted
     now="$( date +%s )"
     if [ $(( now - promote_checked_at )) -lt "${PROMOTE_POLL_SECS}" ]; then return; fi
     promote_checked_at="${now}"
@@ -160,9 +160,9 @@ promote_landings() {
     if [ "${tip}" = "$( cat "${PROMOTE_SEEN}" 2>/dev/null )" ]; then
         [ "${tip}" = "$( cat "${PROMOTE_DEFERRED}" 2>/dev/null )" ] || return 0
         [ $(( now - $( stat -c %Y "${PROMOTE_DEFERRED}" ) )) -ge "${PROMOTE_RETRY_SECS}" ] || return 0
-        counted_sha="" counted=""
-        if [ -f "${PROMOTE_RETRIES}" ]; then read -r counted_sha counted < "${PROMOTE_RETRIES}"; fi
-        if [ "${counted_sha}" = "${tip}" ] && [[ "${counted}" =~ ^[0-9]+$ ]]; then retries=$(( 10#${counted} )); fi
+        counted=""
+        if [ -f "${PROMOTE_RETRIES}" ]; then read -r counted < "${PROMOTE_RETRIES}"; fi
+        if [[ "${counted}" =~ ^[0-9]+$ ]]; then retries=$(( 10#${counted} )); fi
         if [ "${retries}" -ge "${PROMOTE_RETRY_MAX}" ]; then
             log "the run for ${tip:0:12} was still deferred after ${retries} retries: giving up; the next landing or the 18:00 cron entry runs again"
             rm -f "${PROMOTE_DEFERRED}"      # so this is said once
@@ -175,7 +175,7 @@ promote_landings() {
     flock -n "${PROMOTE_DIR}/run.lock" true || return 0      # a run is going: ask again at the next poll
     log "${why}"
     printf '%s\n' "${tip}" > "${PROMOTE_SEEN}"
-    if [ "${retries}" -gt 0 ]; then printf '%s %s\n' "${tip}" "${retries}" > "${PROMOTE_RETRIES}"; else rm -f "${PROMOTE_RETRIES}"; fi
+    printf '%s\n' "${retries}" > "${PROMOTE_RETRIES}"      # a new tip writes 0
     rm -f "${PROMOTE_DEFERRED}"      # the run writes it again if it is deferred again
     start_job "${PROMOTE_JOB}" landing
 }
