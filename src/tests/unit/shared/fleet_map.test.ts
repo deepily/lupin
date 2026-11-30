@@ -283,6 +283,16 @@ test( "a row link shows the row's text in the drawer and does not reach a page-w
   document.removeEventListener( "click", listener );
 } );
 
+test( "a row that is no longer held gets a view link and no approve link", async () => {
+  const data = snapshot();
+  data.seats[ 1 ].questions = [ { text : "Blocked on your answer", expired : false, row : "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", approvable : false } ];
+  await opened( data );
+  clip( TIBERIUS ).click();
+  const drawer = $( "fleet-map-drawer" );
+  assert.equal( drawer.querySelector( 'a[href^="/app/tasks/approve"]' ), null );
+  assert.ok( drawer.querySelector( 'a[href="/app/tasks/view?row=eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"]' ) !== null );
+} );
+
 test( "the approve link sends the approve move through the page's sender", async () => {
   const h = await opened();
   clip( TIBERIUS ).click();
