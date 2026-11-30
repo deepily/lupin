@@ -10,6 +10,7 @@ names the fleet state the router reads, so the live arbiter is never asked.
 
 import os
 import sys
+import time
 
 _lupin_root = os.environ.get( "LUPIN_ROOT" )
 if _lupin_root is None:
@@ -25,6 +26,26 @@ from cosa.rest.dependencies.config import get_config_manager
 from cosa.rest.routers import fleet_reports
 
 
+def _hold_the_store( hold_dir ):
+    """
+    Make saving a report block, as a slow database would, until the test releases it.
+
+    Ensures:
+        - writes hold_dir/entered, then waits for hold_dir/release, for 30 seconds at most
+    """
+    from cosa.rest.db.repositories.seat_report_repository import SeatReportRepository
+    save = SeatReportRepository.save_latest
+
+    def held( self, *args, **kwargs ):
+        open( os.path.join( hold_dir, "entered" ), "w" ).close()
+        deadline = time.monotonic() + 30
+        while not os.path.exists( os.path.join( hold_dir, "release" ) ) and time.monotonic() < deadline:
+            time.sleep( 0.05 )
+        return save( self, *args, **kwargs )
+
+    SeatReportRepository.save_latest = held
+
+
 def build_app():
     """
     Build the app to serve, pointed at the fake arbiter.
@@ -37,6 +58,10 @@ def build_app():
         - otherwise returns an app that serves only the router's own paths
     """
     get_config_manager().set_config( "arbiter vigilance state url", os.environ[ "FAKE_ARBITER_URL" ] )
+    # Longer than any wait in the tests, so a held arbiter cannot time out and hide a blocked server.
+    get_config_manager().set_config( "arbiter vigilance state timeout seconds", 25 )
+    if os.environ.get( "FLEET_REPORT_HOLD_DIR" ):
+        _hold_the_store( os.environ[ "FLEET_REPORT_HOLD_DIR" ] )
     if os.environ.get( "FLEET_REPORT_REAL_APP" ):
         import lupin_app.main
         return lupin_app.main.app

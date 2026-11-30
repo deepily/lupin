@@ -42,11 +42,16 @@ class _FakeArbiter:
     """The fleet state the router checks identity against; `seats` maps session id to persona."""
 
     def __init__( self ):
-        self.seats = {}
-        fake       = self
+        self.seats   = {}
+        self.asked   = threading.Event()
+        self.release = threading.Event()
+        self.release.set()                      # clear it to make the next answer wait
+        fake         = self
 
         class Handler( BaseHTTPRequestHandler ):
             def do_GET( self ):
+                fake.asked.set()
+                fake.release.wait( 30 )
                 rows = [ { "session_id": sid, "persona": persona } for sid, persona in fake.seats.items() ]
                 body = json.dumps( { "fleet_arbiter": { "sessions": rows } } ).encode()
                 self.send_response( 200 )
@@ -308,4 +313,38 @@ def test_the_real_app_serves_the_routes_and_keeps_a_report_across_a_restart( thr
         assert [ ( r[ "report" ], r[ "identity_verified" ] ) for r in _mine( srv, session_id ) ] == [ ( body[ "report" ], True ) ]
         assert requests.get( f"{srv.base}/health", timeout=10 ).status_code == 200, "this is not the app from lupin_app.main"
     finally:
+        srv.stop()
+
+
+@pytest.mark.parametrize( "slow", [ "store", "arbiter" ] )
+def test_a_publish_stuck_on_a_slow_call_does_not_hold_up_other_requests( slow, throwaway_env, arbiter, tmp_path ):
+    session_id = str( uuid.uuid4() )
+    env        = dict( throwaway_env, FAKE_ARBITER_URL=arbiter.url, FLEET_REPORT_REAL_APP="1", CUDA_VISIBLE_DEVICES="" )
+    env.setdefault( "JWT_SECRET_KEY", secrets.token_urlsafe( 32 ) )
+    if slow == "store": env[ "FLEET_REPORT_HOLD_DIR" ] = str( tmp_path )
+    srv = _OwnServer( env, str( tmp_path / "held.log" ) )
+    srv.start()
+    answers   = []
+    publisher = threading.Thread( target=lambda: answers.append( srv.post( _body( session_id ) ).status_code ), daemon=True )
+    try:
+        if slow == "arbiter": arbiter.release.clear()
+        publisher.start()
+        if slow == "store":
+            deadline = time.time() + 10
+            while not ( tmp_path / "entered" ).exists() and time.time() < deadline: time.sleep( 0.05 )
+            assert ( tmp_path / "entered" ).exists(), "the publish never reached the store, so nothing was held"
+        else:
+            assert arbiter.asked.wait( 10 ), "the publish never asked the arbiter, so nothing was held"
+
+        assert requests.get( f"{srv.base}/health", timeout=8 ).status_code == 200
+        if slow == "store": assert srv.read( session_id ) == { "count": 0, "reports": [] }
+        assert publisher.is_alive() and answers == [], "the publish had already finished, so it held nothing up"
+
+        ( tmp_path / "release" ).touch()
+        arbiter.release.set()
+        publisher.join( 15 )
+        assert answers == [ 200 ]
+    finally:
+        ( tmp_path / "release" ).touch()
+        arbiter.release.set()
         srv.stop()
