@@ -585,12 +585,14 @@ const emptyBar = ( page: string ): HTMLElement => {
 const matching = ( bar: HTMLElement ): string[] => emptyBarRules().map( ( [ sel ] ) => sel )
   .filter( ( sel ) => { const plain = sel.replace( /:has\([^)]*\)/, "" ); return bar.matches( plain ) || bar.querySelector( plain ) !== null; } );
 
-test( "an empty multiplexer bar is shown with only the globe in it", () => {
+test( "an empty multiplexer bar takes no room and keeps only the globe, above its right end", () => {
   const rules = emptyBarRules();
-  assert.equal( rules.length, 3 );
-  assert.equal( matching( emptyBar( "multiplexer.html" ) ).length, 3 );
-  assert.match( rules[ 0 ]![ 1 ], /display : flex;/ );
-  assert.match( rules[ 2 ]![ 1 ], /display : none;/ );
+  assert.equal( rules.length, 4 );
+  assert.equal( matching( emptyBar( "multiplexer.html" ) ).length, 4 );
+  const body = ( end: RegExp ): string => rules.find( ( [ sel ] ) => end.test( sel ) )![ 1 ];
+  assert.match( body( /:has\(\.fleet-map-globe\)$/ ), /block-size : 0;[\s\S]*margin     : 0;[\s\S]*padding    : 0;/ );
+  assert.match( body( /\[hidden\] #cc-strip-toggles$/ ), /position         : absolute;[\s\S]*inset-block-end  : 0;[\s\S]*inset-inline-end : 0;/ );
+  assert.match( body( /:not\(\.fleet-map-globe\)$/ ), /display : none;/ );
 } );
 
 test( "the legacy bar, which is never hidden, is left exactly as it was", () => {
@@ -999,4 +1001,15 @@ test( "the sheet shows focus, and on a narrow screen hides the cards the drawer 
   const css = readFileSync( new URL( "../../../lupin_app/static/css/shared/fleet-map.css", import.meta.url ), "utf8" );
   assert.match( css, /\.fleet-map-overlay :focus-visible,\s*\.fleet-map-globe:focus-visible \{\s*outline/ );
   assert.match( css, /@media \(max-width: 700px\)[\s\S]*:has\(\.fleet-map-drawer:not\(\[hidden\]\)\) \.fleet-map-cards \{\s*visibility : hidden/ );
+} );
+
+test( "the globe is sized like the toggle pills in both clients, so the row keeps its height", () => {
+  const read = ( path: string ): string => readFileSync( new URL( `../../../lupin_app/static/css/${path}`, import.meta.url ), "utf8" );
+  const rule = ( css: string, selector: string ): string => css.match( new RegExp( `(?:^|\\n)\\s*\\${selector} \\{([^}]*)\\}` ) )![ 1 ]!;
+  const sized = ( body: string ): string[] => [ "padding", "font-size", "line-height" ]
+    .map( ( name ) => body.match( new RegExp( `(?:^|[;\\n])\\s*${name}\\s*:\\s*([^;]+);` ) )![ 1 ]!.replace( /\s+/g, "" ) );
+  const globe = sized( rule( read( "shared/fleet-map.css" ), ".fleet-map-globe" ) );
+  for ( const pills of [ "notifications.css", "multiplexer/session-strip.css" ] ) {
+    assert.deepEqual( globe, sized( rule( read( pills ), ".cc-strip-toggle" ) ), pills );
+  }
 } );
