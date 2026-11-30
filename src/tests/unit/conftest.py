@@ -107,6 +107,8 @@ def _isolate_fleet_data_root( tmp_path, monkeypatch ):
     regardless of import order. A test that needs the real root monkeypatches it
     away locally.
     """
+    # A seat that was itself re-spun carries its seed file, which the memento resolver reads.
+    monkeypatch.delenv( "COSA_VOICE_SEED_MEMENTO", raising=False )
     monkeypatch.setenv( "DEEPILY_DATA_DIR", str( tmp_path / "fleet-data" ) )
 
 

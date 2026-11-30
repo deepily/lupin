@@ -38,6 +38,7 @@ from lupin_mcp import reap_branch
 from lupin_mcp import worker_voice_mode
 from cosa.agents.shared import seat_teardown
 from lupin_cli.claude_code.hooks.lib.sessions_dir import sessions_dir
+from lupin_cli.claude_code.hooks.lib.persona_name_hold import write_name_holds
 from cosa.agents.utils.sender_id import detect_project
 from cosa.utils.main_checkout import main_checkout_of, run_git
 from cosa.utils.worktree_venv import provision_worktree_venv
@@ -901,6 +902,12 @@ def spawn_sessions(
     # A one-for-one re-spin may go on while skeleton crew is on. The credit is looked for
     # only when the default gate is in use, so an injected gate keeps its own signature.
     respin_slug = respin_credit.respin_slug( persona_preference, seed_memento, count )
+    seed_text   = ( seed_memento or "" ).strip()
+    seed_file   = os.path.expanduser( seed_text )
+    seed_path   = os.path.abspath( seed_file ) if os.path.isfile( seed_file ) else ""
+    # One line ending ".md" is meant as a path even when no file is there, so a successor that
+    # resolves no memento must still alarm. Any other text is a blob and names no file.
+    seed_expects_memento = bool( seed_path ) or ( seed_text.endswith( ".md" ) and "\n" not in seed_text )
     gate_extra  = {}
     if respin_slug is not None and fleet_gate_fn is default_fleet_gate:
         gate_extra[ "respin_credit_fn" ] = (
@@ -1171,6 +1178,9 @@ def spawn_sessions(
         chain_csv = persona_chain_csv( persona_preference )
         if chain_csv:
             env[ "COSA_VOICE_PERSONA_CHAIN" ] = chain_csv
+        # A seat with no persona cannot look its memento up, so name the seed file for its
+        # SessionStart. Blank for a text blob, for the same reason as the persona above.
+        env[ "COSA_VOICE_SEED_MEMENTO" ] = seed_path
         # A re-spin hands the launcher the credit it will spend. A spawn that is not a
         # re-spin carries nothing, so the launcher has nothing to spend.
         if respin_slug is not None:
@@ -1240,6 +1250,7 @@ def spawn_sessions(
         "manager_persona"    : manager_persona,
         "collection_topic"   : collection_topic,
         "persona_preference" : persona_preference,
+        "seed_expects_memento" : seed_expects_memento,
         "requested"          : count,
         "dry_run"            : dry_run,
         "model"              : model,
@@ -1722,7 +1733,10 @@ def dismiss_sessions(
                     memento_outcomes, branch_alarm, branch_outcomes, seat_trees,
                     seat_tree_notice, remaining,
                     bridges_deleted, holds_cleared,
-                    reconciliation, retained_owner_personas, retained_unmatched }
+                    reconciliation, retained_owner_personas, retained_unmatched,
+                    respin_credits_minted, respin_names_held }
+        - each re-spin persona whose seat this call killed has its name held for 900 seconds,
+          so no draw gives it away before the successor asks for it; `respin_names_held` lists them
         - RE-SPIN RETENTION (4dfb2f3b): a persona named in `respin_personas` is
           reaped normally (tmux kill, bridge unlink, tombstone, hold-clear) but
           its store rows are NOT reconciled — the reconciler is not called for it
@@ -2014,6 +2028,10 @@ def dismiss_sessions(
     except Exception:
         pass
 
+    # The name itself is held too (row 45951930). The bridge unlink below frees it, and the
+    # successor has not booted yet. The credit cannot carry this: the launcher spends it first.
+    respin_names_held = write_name_holds( session_dir, sorted( killed_slugs ), manager_session_id )
+
     for name in reaped_names:
         ident = identities.get( name )
         if not ident:
@@ -2083,7 +2101,8 @@ def dismiss_sessions(
         "reconciliation"     : reconciliation,
         "retained_owner_personas" : sorted( set( retained_slugs ) ),
         "retained_unmatched"      : retained_unmatched,
-        "respin_credits_minted"   : respin_credits_minted
+        "respin_credits_minted"   : respin_credits_minted,
+        "respin_names_held"       : respin_names_held
     }
 
 

@@ -807,13 +807,13 @@ def _allocate_voice_persona_via_http(
           (the global default voice). Never raises exceptions
         - Retries transport failures on the _ALLOCATE_TIMEOUT_LADDER_SECONDS budget
           (5s, 10s, 15s per rung). Each attempt makes two calls, login then /allocate, both
-          on the rung's timeout, so the worst case is 60s. A wrong or empty answer is not retried
+          on the rung's timeout, so the worst case is 60s. A 5xx is retried
+        - A wrong or empty answer is not retried, nor is a 4xx from /allocate (stage "refused")
         - When previous_persona_name is non-empty, sends it as a query param so the
           server announces the re-assignment after the assigned broadcast
         - When persona_chain is non-empty, sends it as a query param so the server
           walks the chain strictly: the first free element wins, `*` means take anything free,
-          and exhaustion without `*` is a 409 that the fail-soft except path turns into None (persona-less).
-          The chain is mutually exclusive with the strict swap endpoint
+          and exhaustion without `*` is a 409 (persona-less). It excludes the strict swap endpoint
         - When declared_managers is a non-empty list, sends it as a CSV query param on every
           allocate call, with or without a chain, so the server reserves those names out of random and
           `*` draws; named elements still claim them
@@ -900,8 +900,15 @@ def _allocate_voice_persona_via_http(
                     "Authorization" : f"Bearer {access_token}"
                 }
             )
-            with urllib.request.urlopen( alloc_req, timeout=timeout_seconds ) as resp:
-                alloc_data = json.loads( resp.read().decode() )
+            try:
+                with urllib.request.urlopen( alloc_req, timeout=timeout_seconds ) as resp:
+                    alloc_data = json.loads( resp.read().decode() )
+            except urllib.error.HTTPError as e:
+                # A 4xx is the server's answer, not a transport fault. Asking again repeats
+                # its conflict notice and cannot change it. A 5xx falls through to the retry.
+                if 400 <= e.code < 500:
+                    return _fail( "refused", type( e ).__name__, e, attempt )
+                raise
             persona = alloc_data.get( "voice_persona" )
             if persona is None:
                 # Mr Radio enumerated every 200-return site on /allocate
@@ -1215,11 +1222,11 @@ def _persona_of( path, header ):
 
 def _resolve_memento_path( stable_session_id, persona_name, repo_root ):
     """
-    Find this seat's memento at the repo root, trying three matches in order.
+    Find this seat's memento, trying four matches in order.
 
-    The order is the design. First comes an exact session-id match, because a self-re-spin
-    keeps its id. Second is the live slot `io/mementos/<slug>.md` in this repo. Third is the
-    best-ranked record for this persona, which survives dismiss-then-spawn.
+    The order is the design. First an exact session-id match, then the live slot
+    `io/mementos/<slug>.md`, then the best-ranked record for this persona. A seat
+    with no persona then tries the seed file the spawner named.
 
     Requires:
         - stable_session_id is a string (full uuid) or None
@@ -1231,7 +1238,10 @@ def _resolve_memento_path( stable_session_id, persona_name, repo_root ):
         - The session-id match uses `session_id=<sid8>` in the header or a `-<sid8>.md`
           filename suffix. It needs no header and does not check persona; the id is the identity
         - Never returns a record belonging to a different persona, except by session-id match,
-          where the id is the identity: handing a seat another persona's state is worse than none
+          where the id is the identity: handing a seat another persona's state is worse than none.
+          The seed file is the other exception: the manager chose it for this seat
+        - A seat with a persona never reads the seed variable. A nameless seat gets the seed file
+          only when it still exists
         - Those two matches accept a header-less file: real records often start with a
           human heading, and the live slot is a bare name that often has no header
         - The live slot beats any historical sibling, including one with a `written_at` the
@@ -1250,7 +1260,6 @@ def _resolve_memento_path( stable_session_id, persona_name, repo_root ):
     slugs = _persona_slugs( persona_name )
 
     candidates = _memento_candidates( repo_root, sid8=sid8, slugs=slugs )
-    if not candidates: return None
 
     # 1. Exact session-id match — a self-re-spin keeps its id, so a record
     #    naming it is unambiguously ours. Match on the header when there is
@@ -1289,6 +1298,11 @@ def _resolve_memento_path( stable_session_id, persona_name, repo_root ):
         for path, header, _ in candidates:
             if _persona_of( path, header ) == slug:
                 return path
+
+    # 3. A nameless seat has nothing above to match on. The spawner names the seed file.
+    seed = os.environ.get( "COSA_VOICE_SEED_MEMENTO" )
+    if not persona_name and seed and os.path.isfile( seed ):
+        return seed
 
     return None
 

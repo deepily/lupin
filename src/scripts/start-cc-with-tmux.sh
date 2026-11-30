@@ -442,6 +442,10 @@ for _v in COSA_VOICE_SPAWNED_BY COSA_VOICE_SPAWNED_BY_PERSONA COSA_VOICE_HEADLES
     fi
 done
 
+# The memento file a re-spun seat was seeded with. Passed even when empty: a tmux server born by
+# a seeded spawn holds that value globally, and a seat given no seed would otherwise inherit it.
+PERSONA_ENV_FLAGS+=( -e "COSA_VOICE_SEED_MEMENTO=${COSA_VOICE_SEED_MEMENTO:-}" )
+
 # Forward the declared-manager roster (sourced from fleet-roster.env above)
 # across the same tmux boundary. Generic glob so a future
 # COSA_VOICE_MANAGERS__<OTHER_PROJECT> roster line needs zero script edits.
