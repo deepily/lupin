@@ -14,7 +14,7 @@ pins:
   - lupin_mcp.daily_test_promotion.behind_state@7a0a16ad66
   - lupin_mcp.daily_test_promotion.stale_due@5a11d4c356
   - lupin_mcp.daily_test_promotion.promote@9d255d5923
-  - lupin_mcp.daily_test_promotion.settle@1593ba7a85
+  - lupin_mcp.daily_test_promotion.settle@6c6706ac23
   - lupin_mcp.daily_test_promotion.decide@fabf6d4cd7
   - lupin_mcp.daily_test_promotion.conclude@65d67a39d3
   - lupin_mcp.daily_test_promotion.run@675b82cbe9
