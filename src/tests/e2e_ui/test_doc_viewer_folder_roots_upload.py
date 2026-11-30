@@ -324,12 +324,17 @@ def test_dropping_a_file_on_the_listing_uploads_it( admin_page ):
     assert len( sent ) == 1 and _field( sent[ 0 ], "dir" ) == "lupin/src/rnd"
 
 
-def test_the_bar_still_floats_on_a_listing_with_upload_shown( admin_page ):
+def test_upload_sits_in_the_header_on_a_listing( admin_page ):
+    """Upload is inside the header, so it cannot cover a file's size."""
     page = admin_page
     _open_listing( page, { "names": [ "a.md" ] } )
     page.get_by_test_id( "doc-upload-btn" ).wait_for( state="visible", timeout=5_000 )
-    h = page.evaluate( "() => document.getElementById( 'doc-viewer-toolbar' ).getBoundingClientRect().height" )
-    assert h == 0, f"the bar takes { h }px — it must float, not occupy a row"
+    page.wait_for_function( """() => {
+        const nav  = document.getElementById( 'lupin-nav' ).getBoundingClientRect();
+        const btn  = document.getElementById( 'doc-upload-btn' ).getBoundingClientRect();
+        const list = document.getElementById( 'doc-viewer-target' ).getBoundingClientRect();
+        return btn.top >= nav.top && btn.bottom <= nav.bottom && list.top >= nav.bottom;
+    }""", timeout=5_000 )
     assert page.get_by_test_id( "doc-download-btn" ).is_hidden()
 
 
