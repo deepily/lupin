@@ -30,7 +30,8 @@ MANAGER_KIND     = "accountable manager"
 DAILY_CAP_KIND   = "duplicate check daily cap"
 CHECK_LANGUAGES_KIND = "duplicate check languages"
 SAME_LANGUAGE_KIND   = "duplicate check same language only"
-PER_REPO_KINDS   = ( LANGUAGES_KIND, SOURCE_DIRS_KIND, TEST_DIRS_KIND, EXCLUDE_KIND, WIKI_DIR_KIND, TITLE_KIND, CEILING_KIND, JEV_LIMIT_KIND, OWNER_KIND, MANAGER_KIND, DAILY_CAP_KIND, CHECK_LANGUAGES_KIND, SAME_LANGUAGE_KIND )
+PURPOSE_RATE_KIND    = "purpose jobs per hour"
+PER_REPO_KINDS   = ( LANGUAGES_KIND, SOURCE_DIRS_KIND, TEST_DIRS_KIND, EXCLUDE_KIND, WIKI_DIR_KIND, TITLE_KIND, CEILING_KIND, JEV_LIMIT_KIND, OWNER_KIND, MANAGER_KIND, DAILY_CAP_KIND, CHECK_LANGUAGES_KIND, SAME_LANGUAGE_KIND, PURPOSE_RATE_KIND )
 CHECKOUT_PATH_WORD = "path"
 DATA_SUBDIR_KEY  = "code health data subdir"
 DATA_SUBDIR      = "code-health"
@@ -248,6 +249,20 @@ def duplicate_check_daily_cap( config, name ):
         - CodeHealthSettingError naming the key for a value that is not a positive whole number
     """
     key = repo_key( name, DAILY_CAP_KIND )
+    return read_positive_int( config, key ) if read_text( config, key ) else None
+
+
+def purpose_jobs_per_hour( config, name ):
+    """
+    Read the most purpose-line jobs one repo's vector build may submit in an hour.
+
+    Ensures:
+        - returns a positive int, or None when the key is blank or absent, which means the repo's jobs are not held back
+
+    Raises:
+        - CodeHealthSettingError naming the key for a value that is not a positive whole number
+    """
+    key = repo_key( name, PURPOSE_RATE_KIND )
     return read_positive_int( config, key ) if read_text( config, key ) else None
 
 

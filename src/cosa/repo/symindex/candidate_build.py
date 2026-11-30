@@ -6,6 +6,7 @@ cosa.repo.symindex.vector_refresh, which calls run() below.
     PYTHONPATH=src python3 -m cosa.repo.symindex.candidate_build --root <repo root>
 """
 import argparse
+import functools
 import hashlib
 import json
 import os
@@ -17,6 +18,7 @@ import time
 
 from cosa.agents.heartbeat_arbiter.ping_throttle import prune_window
 from cosa.agents.io_models.utils import json_object_recovery as jor
+from cosa.repo import code_health_settings as chs
 from cosa.repo.doc_lint import harness_schedule
 from cosa.repo.symindex import build as sx_build
 from cosa.repo.symindex.candidates import freshness as fr
@@ -31,7 +33,6 @@ from cosa.utils import util as du
 WRITER_VERSION = "bounded-cc-1"
 JOB_TIMEOUT    = 1800
 POLL_SECONDS   = 10
-JOBS_PER_HOUR  = 10                     # plan W2-3: purpose-line jobs go through the normal queue at no more than ten an hour
 SUBMIT_LOG     = "submit-times.json"    # in the hand-off folder: when each of the last hour's jobs was submitted
 
 
@@ -44,7 +45,7 @@ class BoundedJobWriter:
     """
 
     def __init__( self, work_dir, submit, to_container=None, index_path=None, timeout=JOB_TIMEOUT, poll=POLL_SECONDS, sleep=time.sleep, clock=time.monotonic,
-                  checkout=None, jobs_per_hour=JOBS_PER_HOUR, wall=time.time ):
+                  checkout=None, jobs_per_hour=None, wall=time.time ):
         """
         Hold the hand-off folder and the transport.
 
@@ -54,7 +55,7 @@ class BoundedJobWriter:
             - to_container turns a host path into the path the job sees, or is None for the same path
             - index_path is the container path of the index's symbols file, or None to name none
             - checkout is the container folder of the repo the index names files in, or None for the job's own checkout
-            - jobs_per_hour is 1 or more; wall returns seconds since the epoch and is what the hourly cap counts by
+            - jobs_per_hour is None for no cap, or 1 or more; wall returns seconds since the epoch and is what the hourly cap counts by
         """
         self.work_dir     = pathlib.Path( work_dir )
         self.submit       = submit
@@ -76,10 +77,12 @@ class BoundedJobWriter:
             - work_dir exists
 
         Ensures:
-            - returns once fewer than jobs_per_hour submits are recorded in the last 3600 seconds, sleeping until the oldest one ages out
+            - with jobs_per_hour None, returns at once and records nothing
+            - otherwise returns once fewer than jobs_per_hour submits are recorded in the last 3600 seconds, sleeping until the oldest one ages out
             - records this submit in SUBMIT_LOG, so a later run or process counts it too
             - an absent or unreadable log, and a recorded time in the future, hold nothing back
         """
+        if self.jobs_per_hour is None: return
         log = self.work_dir / SUBMIT_LOG
         while True:
             now = self.wall()
@@ -103,7 +106,7 @@ class BoundedJobWriter:
 
         Ensures:
             - the job is sent the ids and file names as the container sees them, never source text
-            - every submit, the second ask included, first waits for a slot under jobs_per_hour
+            - every submit, the second ask included, first waits for a slot under jobs_per_hour when one is set
             - returns { id: purpose } for the ids the job answered
             - a response that is not valid JSON is saved in full under io/json-recovery-failures and the job is asked once more
 
@@ -278,6 +281,7 @@ def make_job_writer( root, base_url, environ, index=None, out_dir=None ):
 
     Ensures:
         - returns a BoundedJobWriter whose submit logs in to base_url and posts to /api/v2/submit
+        - its hourly cap is the `external repo <name> purpose jobs per hour` value of the main checkout's folder name, none when blank
         - the hand-off folder and the index path are the ones the container sees
         - with index and out_dir, the index path is the named file and the hand-off folder is out_dir/handoff
         - for a registered second repo and no index, the hand-off folder is a subfolder named for the repo in
@@ -296,15 +300,17 @@ def make_job_writer( root, base_url, environ, index=None, out_dir=None ):
         raise CandidateError( DEPENDENCY_MISSING, f"the job credential variable {e.args[ 0 ]} is not set" )
     submit = lambda payload: harness_schedule.submit( payload, base_url, email, password )
     to_c   = lambda path: sp.container_path( path, root, environ=environ )
+    rate   = chs.purpose_jobs_per_hour( sp.build_config(), pathlib.Path( main_tree ).name )
+    writer = functools.partial( BoundedJobWriter, jobs_per_hour=rate )
     if index is None:
         symbols  = to_c( default_out_dir( main_tree ) / "current" / "symbols.jsonl" )
         checkout = sp.registered_checkout( root )
         if checkout is None:
-            return BoundedJobWriter( sp.handoff_dir( root, environ=environ ), submit, to_container=to_c, index_path=symbols )
+            return writer( sp.handoff_dir( root, environ=environ ), submit, to_container=to_c, index_path=symbols )
         home = sp.main_checkout( du.get_project_root() )                              # the job may write only under Lupin's checkout
-        return BoundedJobWriter( sp.handoff_dir( home, environ=environ ) / pathlib.Path( main_tree ).name, submit,
+        return writer( sp.handoff_dir( home, environ=environ ) / pathlib.Path( main_tree ).name, submit,
                                  to_container=lambda path: sp.container_path( path, home, environ=environ ), index_path=symbols, checkout=checkout )
-    return BoundedJobWriter( pathlib.Path( out_dir ) / "handoff", submit, to_container=to_c, index_path=to_c( index ) )
+    return writer( pathlib.Path( out_dir ) / "handoff", submit, to_container=to_c, index_path=to_c( index ) )
 
 
 def main( argv=None, environ=None, writer_factory=None, client=None ):

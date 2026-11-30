@@ -4,8 +4,10 @@ Unit tests for the manual build driver: the job writer, the run and the command 
 The index, the job transport and the embeddings client are fakes. The run is checked end to end
 against a real sealed set in a temporary folder.
 """
+import configparser
 import hashlib
 import json
+import pathlib
 import re
 import time
 
@@ -17,6 +19,8 @@ from cosa.repo.symindex.candidates import vector_store as vs
 from cosa.repo.symindex.candidates.errors import CandidateError, STORAGE_KEY_MISSING
 
 import test_candidates_vector_build as tvb
+from test_candidates_storage_paths import FakeConfig
+from cosa.utils import util as cu
 
 
 # ── the bounded-job writer ──────────────────────────────────────────────────
@@ -687,7 +691,7 @@ def counted_writer( work, wall, submitted, **extra ):
         submitted.append( wall.now )
         name = re.search( r"response-[0-9a-f]+\.json", payload[ "args" ][ "prompt" ] ).group( 0 )
         pathlib_write( work / name, [] )
-    return cb.BoundedJobWriter( work, submit, sleep=wall.sleep, wall=wall, **extra )
+    return cb.BoundedJobWriter( work, submit, sleep=wall.sleep, wall=wall, **{ "jobs_per_hour": 10, **extra } )
 
 
 def test_the_eleventh_job_in_an_hour_waits_until_the_first_is_an_hour_old( tmp_path ):
@@ -718,8 +722,37 @@ def test_an_unreadable_log_or_a_time_in_the_future_holds_nothing_back( tmp_path,
     assert wall.slept == [] and json.loads( ( work / cb.SUBMIT_LOG ).read_text() ) == [ 1000.0 ]
 
 
-def test_the_shipped_cap_is_ten_jobs_an_hour():
-    assert cb.JOBS_PER_HOUR == 10 and cb.BoundedJobWriter( "w", None ).jobs_per_hour == 10
+def test_the_shipped_settings_cap_the_mobile_app_at_ten_an_hour_and_leave_lupin_uncapped():
+    ini = configparser.ConfigParser( interpolation=None, strict=False )
+    ini.read( cu.get_project_root() + "/src/conf/lupin-app.ini", encoding="utf-8" )
+    shipped = { key: value for section in ini.sections() for key, value in ini.items( section ) }
+    assert shipped[ "external repo lupin-mobile purpose jobs per hour" ] == "10"
+    assert shipped[ "external repo lupin purpose jobs per hour" ] == ""
+
+
+@pytest.mark.parametrize( "name, values, expected", [
+    ( "lupin",        { "external repo lupin purpose jobs per hour": "", "external repo lupin-mobile purpose jobs per hour": "10" }, None ),
+    ( "lupin-mobile", { "external repo lupin-mobile purpose jobs per hour": "10" },                                                10 ),
+] )
+def test_the_live_writer_takes_its_cap_from_its_own_repos_setting( monkeypatch, tmp_path, name, values, expected ):
+    root = tmp_path / name
+    root.mkdir()
+    monkeypatch.setattr( cb.sp, "main_checkout", lambda path: pathlib.Path( path ) )
+    monkeypatch.setattr( cb.sp, "build_config", lambda: FakeConfig( values ) )
+    monkeypatch.setattr( cb.sp, "container_path", lambda path, home, **kw: str( path ) )
+    monkeypatch.setattr( cb.sp, "registered_checkout", lambda path: None )
+    monkeypatch.setattr( cb, "default_out_dir", lambda path: tmp_path / "index" )
+    monkeypatch.setattr( cb.sp, "handoff_dir", lambda path, **kw: tmp_path / "handoff" )
+    environ = { "LUPIN_TEST_INTERACTIVE_MOCK_JOBS_EMAIL": "e", "LUPIN_TEST_INTERACTIVE_MOCK_JOBS_PASSWORD": "p" }
+    assert cb.make_job_writer( str( root ), "http://s", environ ).jobs_per_hour == expected
+
+
+def test_an_uncapped_writer_takes_no_slot_waits_for_nothing_and_records_nothing( tmp_path ):
+    wall, submitted = WallClock(), []
+    writer = counted_writer( tmp_path / "work", wall, submitted, jobs_per_hour=None )
+    for n in range( 25 ): writer( [ f"m.f{n}" ] )
+    assert len( submitted ) == 25 and wall.slept == [] and not ( tmp_path / "work" / cb.SUBMIT_LOG ).exists()
+    assert cb.BoundedJobWriter( "w", None ).jobs_per_hour is None
 
 
 def test_the_second_ask_after_an_unreadable_reply_waits_for_its_own_slot( tmp_path, monkeypatch ):
