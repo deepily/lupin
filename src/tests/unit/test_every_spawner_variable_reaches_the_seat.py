@@ -7,6 +7,8 @@ with -e. The set is captured from a real spawn_sessions call, not listed here, s
 import os
 import subprocess
 
+import pytest
+
 from lupin_mcp import respin_credit, session_spawner
 
 SCRIPT = os.path.join( os.environ[ "LUPIN_ROOT" ], "src", "scripts", "start-cc-with-tmux.sh" )
@@ -32,7 +34,10 @@ def _spawn_env( tmp_path, **kwargs ):
 
 
 def test_every_variable_the_spawner_sets_is_forwarded_into_the_seat( tmp_path ):
-    env = _spawn_env( tmp_path, manager_persona="Mr. Radio", persona_preference=[ "maya" ], seed_memento="memento.md" )
+    seed = tmp_path / "memento.md"
+    seed.write_text( "# memento" )
+    env = _spawn_env( tmp_path, manager_persona="Mr. Radio", persona_preference=[ "maya" ], seed_memento=str( seed ) )
+    assert env[ "COSA_VOICE_SEED_MEMENTO" ] == str( seed )
     assert { "COSA_VOICE_SPAWNED_BY_PERSONA", "COSA_VOICE_WORKER_VOICE_MODE", respin_credit.CREDIT_ENV } <= set( env )
     done = subprocess.run( [ "bash", SCRIPT, "--dry-run", "--headless", "forward-test" ], capture_output=True, text=True, timeout=30,
                            env={ "PATH": os.environ[ "PATH" ], "LUPIN_ROOT": os.environ[ "LUPIN_ROOT" ], "HOME": str( tmp_path ), **env } )
@@ -45,3 +50,14 @@ def test_every_variable_the_spawner_sets_is_forwarded_into_the_seat( tmp_path ):
 def test_a_spawner_with_no_persona_blanks_the_one_it_inherited( tmp_path ):
     # A manager that was itself spawned carries its own parent's persona; the overlay must not hand that on.
     assert _spawn_env( tmp_path )[ "COSA_VOICE_SPAWNED_BY_PERSONA" ] == ""
+
+
+@pytest.mark.parametrize( "seed", [ None, "", "# a memento blob\nheld merge", "/nowhere/memento.md", "x" * 5000 ] )
+def test_a_seed_that_is_not_a_file_blanks_the_seed_variable( tmp_path, seed ):
+    assert _spawn_env( tmp_path, seed_memento=seed )[ "COSA_VOICE_SEED_MEMENTO" ] == ""
+
+
+def test_a_relative_seed_path_reaches_the_seat_as_an_absolute_one( tmp_path, monkeypatch ):
+    ( tmp_path / "memento.md" ).write_text( "# memento" )
+    monkeypatch.chdir( tmp_path )
+    assert _spawn_env( tmp_path, seed_memento=" memento.md " )[ "COSA_VOICE_SEED_MEMENTO" ] == str( tmp_path / "memento.md" )

@@ -17,6 +17,8 @@ INCIDENT ENTERED AT CANNOT SPEAK TO THE INCIDENT.
 from lupin_cli.claude_code.hooks.lib.heartbeat_hold import fleet_data_root
 from lupin_mcp.session_spawner import _resolve_project_root
 import cosa.agents.heartbeat_arbiter.respin_wake_check as rwc
+import pytest
+
 import lupin_mcp.cosa_voice_mcp as mcp_mod
 
 
@@ -50,3 +52,11 @@ def test_a_watch_that_will_not_arm_never_fails_the_spawn( monkeypatch ):
     def boom( *a, **kw ): raise RuntimeError( "arbiter unreachable" )
     monkeypatch.setattr( rwc, "arm_watches_for_spawn", boom )
     mcp_mod._arm_respin_wake_watch( { "spawned": [ _record( "lupin" ) ] }, "mr radio", "T0" )
+
+
+@pytest.mark.parametrize( "path, expected", [ ( "/repo/io/mementos/maya.md", True ), ( None, False ) ] )
+def test_only_a_seed_file_makes_a_missing_memento_an_alarm( monkeypatch, path, expected ):
+    seen = {}
+    monkeypatch.setattr( rwc, "arm_watches_for_spawn", lambda spawn_result, **kw: seen.update( kw ) )
+    mcp_mod._arm_respin_wake_watch( { "spawned": [ _record( "lupin" ) ], "seed_memento_path": path }, "mr radio", "T0" )
+    assert seen[ "expect_memento" ] is expected

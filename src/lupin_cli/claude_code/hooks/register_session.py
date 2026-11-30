@@ -1215,11 +1215,11 @@ def _persona_of( path, header ):
 
 def _resolve_memento_path( stable_session_id, persona_name, repo_root ):
     """
-    Find this seat's memento at the repo root, trying three matches in order.
+    Find this seat's memento, trying four matches in order.
 
-    The order is the design. First comes an exact session-id match, because a self-re-spin
-    keeps its id. Second is the live slot `io/mementos/<slug>.md` in this repo. Third is the
-    best-ranked record for this persona, which survives dismiss-then-spawn.
+    The order is the design. First an exact session-id match, then the live slot
+    `io/mementos/<slug>.md`, then the best-ranked record for this persona. A seat
+    with no persona then tries the seed file the spawner named.
 
     Requires:
         - stable_session_id is a string (full uuid) or None
@@ -1231,7 +1231,10 @@ def _resolve_memento_path( stable_session_id, persona_name, repo_root ):
         - The session-id match uses `session_id=<sid8>` in the header or a `-<sid8>.md`
           filename suffix. It needs no header and does not check persona; the id is the identity
         - Never returns a record belonging to a different persona, except by session-id match,
-          where the id is the identity: handing a seat another persona's state is worse than none
+          where the id is the identity: handing a seat another persona's state is worse than none.
+          The seed file is the other exception: the manager chose it for this seat
+        - A seat with a persona never reads the seed variable. A nameless seat gets the seed file
+          only when it still exists
         - Those two matches accept a header-less file: real records often start with a
           human heading, and the live slot is a bare name that often has no header
         - The live slot beats any historical sibling, including one with a `written_at` the
@@ -1250,7 +1253,6 @@ def _resolve_memento_path( stable_session_id, persona_name, repo_root ):
     slugs = _persona_slugs( persona_name )
 
     candidates = _memento_candidates( repo_root, sid8=sid8, slugs=slugs )
-    if not candidates: return None
 
     # 1. Exact session-id match — a self-re-spin keeps its id, so a record
     #    naming it is unambiguously ours. Match on the header when there is
@@ -1289,6 +1291,11 @@ def _resolve_memento_path( stable_session_id, persona_name, repo_root ):
         for path, header, _ in candidates:
             if _persona_of( path, header ) == slug:
                 return path
+
+    # 3. A nameless seat has nothing above to match on. The spawner names the seed file.
+    seed = os.environ.get( "COSA_VOICE_SEED_MEMENTO" )
+    if not persona_name and seed and os.path.isfile( seed ):
+        return seed
 
     return None
 

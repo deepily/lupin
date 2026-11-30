@@ -901,6 +901,8 @@ def spawn_sessions(
     # A one-for-one re-spin may go on while skeleton crew is on. The credit is looked for
     # only when the default gate is in use, so an injected gate keeps its own signature.
     respin_slug = respin_credit.respin_slug( persona_preference, seed_memento, count )
+    seed_text   = ( seed_memento or "" ).strip()
+    seed_path   = os.path.abspath( seed_text ) if os.path.isfile( seed_text ) else ""
     gate_extra  = {}
     if respin_slug is not None and fleet_gate_fn is default_fleet_gate:
         gate_extra[ "respin_credit_fn" ] = (
@@ -1171,6 +1173,9 @@ def spawn_sessions(
         chain_csv = persona_chain_csv( persona_preference )
         if chain_csv:
             env[ "COSA_VOICE_PERSONA_CHAIN" ] = chain_csv
+        # A seat with no persona cannot look its memento up, so name the seed file for its
+        # SessionStart. Blank for a text blob, for the same reason as the persona above.
+        env[ "COSA_VOICE_SEED_MEMENTO" ] = seed_path
         # A re-spin hands the launcher the credit it will spend. A spawn that is not a
         # re-spin carries nothing, so the launcher has nothing to spend.
         if respin_slug is not None:
@@ -1240,6 +1245,7 @@ def spawn_sessions(
         "manager_persona"    : manager_persona,
         "collection_topic"   : collection_topic,
         "persona_preference" : persona_preference,
+        "seed_memento_path"  : seed_path or None,
         "requested"          : count,
         "dry_run"            : dry_run,
         "model"              : model,
