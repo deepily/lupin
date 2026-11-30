@@ -986,6 +986,8 @@ def test_a_second_tick_started_while_one_runs_is_refused_and_touches_nothing( cr
     """Two Run now presses start two forced ticks; only one may read and write the store."""
     first, second_lib, second = FakeLibrarian(), FakeLibrarian(), []
     seams = { "enabled_fn": lambda: True }
+    records = []
+    monkeypatch.setattr( lt.jsa, "record_librarian", lambda folder, summary, code, now, environ=None: records.append( summary ) )
 
     def export_while_the_first_still_runs( rows, path ):
         second.append( run_main( [ "--force" ], cron, tmp_path, monkeypatch, make_librarian=lambda env, pending, log: second_lib,
@@ -1000,6 +1002,7 @@ def test_a_second_tick_started_while_one_runs_is_refused_and_touches_nothing( cr
     assert second_code == 0
     assert json.loads( second_out ) == { "ran": False, "reason": "another tick is already running" }
     assert second_lib.seen is None, "the second tick synced the store while the first was running"
+    assert [ r[ "ran" ] for r in records ] == [ True ], "the refused tick wrote a job record over the running one's"
 
 
 def test_a_finished_or_crashed_tick_frees_the_lock_for_the_next( cron, tmp_path, monkeypatch, pipeline ):
