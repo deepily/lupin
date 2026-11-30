@@ -1227,6 +1227,8 @@ class NotificationsUI {
         } catch ( error ) {
             this.error( "Initialization failed:", error );
             this.updateStatus( "auth-status", "Initialization failed", "error" );
+            // Release a waiting fleet map: its read then succeeds or shows its own error.
+            this._markAuthReady();
         }
     }
     

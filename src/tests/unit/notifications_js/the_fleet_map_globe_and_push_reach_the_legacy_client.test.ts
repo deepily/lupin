@@ -87,18 +87,19 @@ test( "a click on the globe opens the overlay on the body and reads the map with
   ui._fleetMapInstance.close();
 } );
 
-test( "the globe answers a click while the page is still starting, and reads the map once signed in", async () => {
+for ( const fails of [ false, true ] ) test( `the globe answers a click during start-up, and reads the map once sign-in ${fails ? "has thrown" : "is done"}`, async () => {
   const proto = ( globalThis as any ).NotificationsUI.prototype;
   const real  = { setupAuthentication : proto.setupAuthentication, authedFetch : proto.authedFetch };
   const fetched: string[] = [];
   const added: Array<[ string, EventListener ]> = [];
   let signIn: () => void = () => {};
+  let failSignIn: ( e: Error ) => void = () => {};
   // The constructor builds two caches that other scripts on the page define.
   const g = globalThis as any;
   g.TTSAudioCache      = class {};
   g.JobCompletionCache = class {};
   // Start-up stops at authentication, so every later step is still to come.
-  proto.setupAuthentication = () => new Promise<void>( ( resolve ) => { signIn = resolve; } );
+  proto.setupAuthentication = () => new Promise<void>( ( resolve, reject ) => { signIn = resolve; failSignIn = reject; } );
   proto.authedFetch = async ( url: string ) => { fetched.push( url ); return { ok : true, status : 200, json : async () => structuredClone( FIXTURE ) }; };
   try {
     assert.equal( document.querySelector<HTMLButtonElement>( "#fleet-map-globe-btn" )!.disabled, true, "the page ships it disabled" );
@@ -117,7 +118,8 @@ test( "the globe answers a click while the page is still starting, and reads the
     ui.initializeFilterUI = () => { throw new Error( "stop here" ); };
     ui.error = () => {};
     ui.updateStatus = () => {};
-    signIn();
+    if ( fails ) failSignIn( new Error( "client config" ) );
+    else signIn();
     await settle();
     await settle();
     assert.deepEqual( fetched, [ "/api/fleet/map" ] );
