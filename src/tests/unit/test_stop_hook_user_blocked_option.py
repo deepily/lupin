@@ -59,6 +59,7 @@ def _poke_reason( hold=None ):
          patch( p + "verify_tick_line", return_value="" ), \
          patch( p + "_board_sweep_line", return_value="" ), \
          patch( p + "_backlog_count_from_store", return_value=( 0, True ) ), \
+         patch( p + "_user_chase_until_from_store", return_value=None ), \
          patch( p + "log_to_stream" ):
         state = stop._resolve_owed_state( SID, "/t.jsonl" )
     return state[ "result" ][ "hook_output" ][ "reason" ]

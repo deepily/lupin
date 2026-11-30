@@ -152,7 +152,7 @@ def test_needs_verification_false_owes_nothing():
 # ── outstanding_user_gate signal (outward twin, 6929f4ac §9) ──────────────────
 
 def test_open_user_gate_owes_work():
-    v = o.evaluate_work_owed( open_user_gates=[ { "id": "g1" } ] )
+    v = o.evaluate_work_owed( open_user_gates=[ { "id": "g1" } ], may_ask_user=True )
     assert v[ "work_owed" ] is True
     assert v[ "signals" ] == [ "outstanding_user_gate" ]
     assert "awaiting Rick" in v[ "specifics" ]
@@ -323,7 +323,7 @@ def test_surface_custom_threshold():
 
 
 def test_surface_operator_gates_signal_routes():
-    v = o.evaluate_work_owed( needs_question_surface=True )
+    v = o.evaluate_work_owed( needs_question_surface=True, may_ask_user=True )
     assert v[ "work_owed" ] is True and v[ "signals" ] == [ "surface_operator_gates" ]
     assert o.evaluate_work_owed( needs_question_surface=False )[ "work_owed" ] is False
     # Face-B canonical wording, applied VERBATIM (Rick-locked; manager-autonomy.md

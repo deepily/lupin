@@ -1900,6 +1900,7 @@ def _resolve_owed_state( session_id, transcript_path=None, cwd=None ):
     # count sentences. Empty on the transcript-replay path (no store breakdown),
     # where evaluate_work_owed falls back to its own wording.
     owed_summary = format_owed_summary( store_breakdown, store_priorities ) if store_ok else ""
+    may_ask_user = _may_ask_user( session_id )
     verdict    = evaluate_work_owed(
         todo_items                   = owed_items,
         unanswered_inbound_questions = open_inbound,
@@ -1909,6 +1910,7 @@ def _resolve_owed_state( session_id, transcript_path=None, cwd=None ):
         needs_question_surface       = needs_question_surface,
         needs_spinup_check           = needs_spinup_check,
         owed_summary                 = owed_summary,
+        may_ask_user                 = may_ask_user,
     )
     # Role-selected north-star goal echo (role-goals Phase 2-3) — APPENDED to the
     # poke reason so the session re-anchors on its goal every tick. Role comes from
@@ -1944,7 +1946,7 @@ def _resolve_owed_state( session_id, transcript_path=None, cwd=None ):
 
     result     = decide_heartbeat( hold, verdict, poke_count, settings[ "poke_cap" ],
                                    goal_line=goal_line, sweep_line=sweep_line,
-                                   may_ask_user=_may_ask_user( session_id ) )
+                                   may_ask_user=may_ask_user )
 
     return {
         "config_error"       : False,

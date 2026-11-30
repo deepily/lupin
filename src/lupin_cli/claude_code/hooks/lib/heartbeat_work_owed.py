@@ -133,6 +133,13 @@ USER_BLOCKED_VIA_MANAGER = (
     "Then hold with the verb, --awaiting peer:<manager>."
 )
 
+# The open-gate lines follow the same rule as the USER-BLOCKED option.
+USER_GATE_DIRECT_ASK = "the manager MUST fire a dedicated HIGH-PRIORITY 'action-required' notification (a targeted ask_*) to the user the moment it's raised — NOT a line buried in a status notify — AND mint the typed operator gate"
+USER_GATE_VIA_MANAGER = (
+    "DM your manager the question (dm_send); your manager asks Rick. "
+    "Do not call ask_* yourself while speakerphone is off."
+)
+
 # Poke reason template (rides the top-level `reason` field — NEVER systemMessage;
 # see 01-…-seam-analysis.md §ERRATA). The hold-write instruction names the FULL
 # hyphenated session id explicitly (c121037b facet 2): get_session_info hands an
@@ -573,7 +580,8 @@ def evaluate_work_owed( todo_items=None, pending_decisions=None,
                         open_user_gates=None,
                         needs_question_surface=False,
                         needs_spinup_check=False,
-                        owed_summary=None ):
+                        owed_summary=None,
+                        may_ask_user=False ):
     """
     Return the pure work-owed verdict over injected state (the work-owed decision step).
 
@@ -584,6 +592,7 @@ def evaluate_work_owed( todo_items=None, pending_decisions=None,
         - needs_verification is a bool, the inward twin's debounce verdict (computed by the IO shell via manager_needs_verification)
         - needs_question_surface / needs_spinup_check are bools, the Face B / Face A debounce verdicts
           (manager_needs_question_surface / manager_needs_spinup_check, computed by the IO shell)
+        - may_ask_user is a bool picking the open-gate wording; the default sends the seat to its manager
 
     Ensures:
         - Returns a verdict dict: { "work_owed": bool, "signals": [str, ...] strongest-first and only those that fired, "specifics": str for the poke reason }
@@ -597,11 +606,11 @@ def evaluate_work_owed( todo_items=None, pending_decisions=None,
           The IO shell computes the bool; this oracle only routes it to a signal.
         - outstanding_user_gate fires iff >= 1 truthy open-gate entry is injected (the outward twin). An open direct user gate
           must be re-surfaced (re-asked), never parked. The IO shell filters to open gates, so an answered gate clears it.
-          Its specifics carries the Face B obligation verbatim (see manager-autonomy.md and role-goals.md): the manager must fire
-          a dedicated high-priority action-required ask the moment a user blocker is raised, never buried, and mint the typed operator gate.
+          With may_ask_user its specifics carries the Face B obligation verbatim (see manager-autonomy.md and role-goals.md).
+          Without it the specifics send the seat to its manager.
         - surface_operator_gates fires iff the injected bool is truthy: the per-manager re-surface debounce has elapsed
           while >= 1 operator gate is open. The IO shell computes the bool; this oracle only routes it.
-          Its specifics carries the same Face B obligation wording.
+          Its specifics picks the same wording the same way.
         - spinup_nudge fires iff the injected bool is truthy: a backlog >= N with idle crew capacity and the spin-up-check
           debounce elapsed. The manager then decides and acts of its own accord (a nudge, never an auto-spin).
         - Never fetches live data; never raises on well-formed list input
@@ -659,10 +668,14 @@ def evaluate_work_owed( todo_items=None, pending_decisions=None,
         specifics.append( "worker-verification overdue — look in on your workers (stamp last_looked_in_on_workers_ts)" )
     if open_gates:
         signals.append( "outstanding_user_gate" )
-        specifics.append( f"{len( open_gates )} open user-gate(s) awaiting Rick — the manager MUST fire a dedicated HIGH-PRIORITY 'action-required' notification (a targeted ask_*) to the user the moment it's raised — NOT a line buried in a status notify — AND mint the typed operator gate (re-ask now, stamp last_asked_ts)" )
+        ask = USER_GATE_DIRECT_ASK if may_ask_user else USER_GATE_VIA_MANAGER
+        now = "re-ask now, " if may_ask_user else ""
+        specifics.append( f"{len( open_gates )} open user-gate(s) awaiting Rick — {ask} ({now}stamp last_asked_ts)" )
     if needs_question_surface:
         signals.append( "surface_operator_gates" )
-        specifics.append( "operator-gate re-surface overdue — the manager MUST fire a dedicated HIGH-PRIORITY 'action-required' notification (a targeted ask_*) to the user the moment it's raised — NOT a line buried in a status notify — AND mint the typed operator gate (re-surface your open operator-gate asks now, stamp last_surfaced_questions_ts)" )
+        ask = USER_GATE_DIRECT_ASK if may_ask_user else USER_GATE_VIA_MANAGER
+        now = "re-surface your open operator-gate asks now, " if may_ask_user else ""
+        specifics.append( f"operator-gate re-surface overdue — {ask} ({now}stamp last_surfaced_questions_ts)" )
     if needs_spinup_check:
         signals.append( "spinup_nudge" )
         # Compressed 2026-07-27 (Rick): 196 -> 117 chars. The redline and the stamp
