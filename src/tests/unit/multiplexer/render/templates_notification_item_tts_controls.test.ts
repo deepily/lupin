@@ -1,13 +1,12 @@
 // Multiplexer B4 (01-D, v0.1.9 CC-session parity) — notificationItem per-message
-// TTS corner controls (⏸/⏹) + proxy-ratify-link.
+// TTS corner controls (⏸/⏹).
 //
-// Companion to templates_notification_item.test.ts; targets the corner-control +
-// ratify-link render branches added in the B4 lane. Run BOTH files under one c8
+// Companion to templates_notification_item.test.ts; targets the corner-control
+// render branches added in the B4 lane. Run BOTH files under one c8
 // process for the 100% gate on notificationItem.ts.
 //
-// Parity source: legacy notifications.js:13869 (pause), :13919 (stop), :7161
-// (createProxyRatifyLink, gated on groupId.startsWith('pr-')). The mux buttons
-// are PURE DOM — NO inline listener / NO stopPropagation (F-Krishna-BD4); clicks
+// Parity source: legacy notifications.js:13869 (pause), :13919 (stop). The mux
+// buttons are PURE DOM — NO inline listener / NO stopPropagation (F-Krishna-BD4); clicks
 // ride NotificationsListRenderer's delegated handler. Default visibility is
 // display:none (CSS gate ported in B5); these tests assert PRESENCE + attributes
 // only — the active-TTS visibility gate (T2) is a renderer + CSS concern.
