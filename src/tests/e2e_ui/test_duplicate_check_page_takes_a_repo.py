@@ -16,6 +16,11 @@ def test_the_page_names_lupin_with_and_without_the_parameter( page, query ):
     assert page.locator( "h1" ).inner_text().startswith( "Duplicate check: lupin " )
 
 
-@pytest.mark.parametrize( "name", [ "lupin-mobile", "no-such-repo" ] )
-def test_a_repo_with_no_job_row_is_404( page, name ):
-    assert page.goto( f"{BASE_URL}/app/duplicate-check?repo={name}" ).status == 404
+def test_a_second_repo_with_a_job_row_gets_its_own_page( page ):
+    response = page.goto( f"{BASE_URL}/app/duplicate-check?repo=lupin-mobile" )
+    assert response.status == 200
+    assert page.locator( "h1" ).inner_text().startswith( "Duplicate check: lupin-mobile " )
+
+
+def test_a_repo_with_no_job_row_is_404( page ):
+    assert page.goto( f"{BASE_URL}/app/duplicate-check?repo=no-such-repo" ).status == 404
