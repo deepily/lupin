@@ -143,7 +143,7 @@ class TestWaitingOnYou:
                      reports=[ stored(), stored( BOB ) ] )
         assert got[ ANN ][ "waiting_on_user" ] is True
         assert codes( got[ ANN ] ) == [ "waiting_unreported" ]
-        assert got[ ANN ][ "questions" ] == [ { "text": "is holding for your answer", "expired": False, "row": None, "approvable": False } ]
+        assert got[ ANN ][ "questions" ] == [ { "text": "is holding for your answer", "expired": False, "row": None, "approvable": False, "answer_link": None } ]
         assert got[ BOB ][ "waiting_on_user" ] is False and codes( got[ BOB ] ) == []
 
     @pytest.mark.parametrize( "report", [ { "work_state": "waiting_on_user" }, { "blocked_on": [ { "kind": "user", "id": "rick" } ] } ] )
@@ -168,6 +168,7 @@ class TestWaitingOnYou:
         row( db, "x", **kwargs )
         got = cards( db )
         assert got[ ANN ][ "waiting_on_user" ] is counts
+        assert [ q[ "answer_link" ] for q in got[ ANN ][ "questions" ] ] == ( [ None ] if counts else [] )
         assert got[ BOB ][ "waiting_on_user" ] is False
 
     def test_a_persona_held_by_one_seat_is_never_marked_shared( self, db ):
@@ -192,20 +193,22 @@ class TestWaitingOnYou:
     def test_an_expired_ask_for_a_held_row_is_not_approvable( self, db ):
         held = row( db, "held", owner="zed", status="not_approved" )
         ask( db, "old", state="expired", task_id=held )
-        assert cards( db )[ ANN ][ "questions" ] == [ { "text": "question old", "expired": True, "row": held, "approvable": False } ]
+        assert cards( db )[ ANN ][ "questions" ] == [ { "text": "question old", "expired": True, "row": held, "approvable": False, "answer_link": None } ]
 
     def test_a_live_ask_is_open_and_goes_to_the_sender_only( self, db ):
         held = row( db, "held", owner="zed", status="not_approved" )
         ask( db, "live", task_id=held )
         got = cards( db )
-        assert got[ ANN ][ "questions" ] == [ { "text": "question live", "expired": False, "row": held, "approvable": True } ]
+        assert got[ ANN ][ "questions" ] == [ { "text": "question live", "expired": False, "row": held, "approvable": True,
+                                          "answer_link": f"/app/tasks/approve?row={held}" } ]
         assert got[ ANN ][ "waiting_on_user" ] is True
         assert got[ BOB ][ "questions" ] == []
 
     def test_an_ask_about_an_admitted_row_is_not_approvable( self, db ):
         held = row( db, "held", owner="zed", status="queued" )
         ask( db, "live", task_id=held )
-        assert cards( db )[ ANN ][ "questions" ][ 0 ][ "approvable" ] is False
+        question = cards( db )[ ANN ][ "questions" ][ 0 ]
+        assert question[ "approvable" ] is False and question[ "answer_link" ] is None
 
     @pytest.mark.parametrize( "kwargs", [
         { "state": "expired", "expires_in": 5 },
@@ -215,7 +218,7 @@ class TestWaitingOnYou:
     def test_an_expired_question_is_listed_but_is_not_waiting( self, db, kwargs ):
         ask( db, "old", **kwargs )
         got = cards( db, reports=[ stored(), stored( BOB ) ] )
-        assert got[ ANN ][ "questions" ] == [ { "text": "question old", "expired": True, "row": None, "approvable": False } ]
+        assert got[ ANN ][ "questions" ] == [ { "text": "question old", "expired": True, "row": None, "approvable": False, "answer_link": None } ]
         assert got[ ANN ][ "waiting_on_user" ] is False and codes( got[ ANN ] ) == []
         assert got[ BOB ][ "questions" ] == []
 

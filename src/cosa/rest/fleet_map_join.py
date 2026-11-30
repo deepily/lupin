@@ -22,6 +22,7 @@ from datetime import timedelta
 
 from cosa.rest.db.repositories.task_repository import TaskRepository
 from cosa.rest.postgres_models import Notification, TaskEvent, TaskItem
+from cosa.rest.task_approve_link import APPROVE_LINK_PATH
 from cosa.rest.task_store_owed import blocker_is_terminal, item_blocker_ids
 from cosa.rest.task_store_rules import TERMINAL_STATUSES
 from cosa.utils.iso_timestamp import aware_moment
@@ -197,25 +198,27 @@ def _questions( db_session, repo, seat, owned, marks, now ):
     List every question the records hold for one seat, open ones first.
 
     Ensures:
-        - returns ( questions, has_open ), each question { text, expired, row, approvable }
+        - returns ( questions, has_open ), each question { text, expired, row, approvable, answer_link }
         - approvable is True only while the named row is still `not_approved`
+        - answer_link is that row's approve link when approvable, else None
     """
     open_questions = [ ]
     if ( seat.get( "hold_awaiting" ) or "" ).lower() == OPERATOR_AWAITING:
-        open_questions.append( { "text": "is holding for your answer", "expired": False, "row": None, "approvable": False } )
+        open_questions.append( { "text": "is holding for your answer", "expired": False, "row": None, "approvable": False, "answer_link": None } )
 
     for item in owned:
         waits_on_user = any( ref.get( "kind" ) == "user" for ref in item.blocked_by or [ ] )
         if item.status == "blocked" and ( waits_on_user or item.gate_class == "operator" ):
-            open_questions.append( { "text": item.title + marks[ item.id ], "expired": False, "row": str( item.id ), "approvable": False } )
+            open_questions.append( { "text": item.title + marks[ item.id ], "expired": False, "row": str( item.id ), "approvable": False, "answer_link": None } )
 
     open_asks, expired = _notification_questions( db_session, seat[ "session_id" ], now )
 
     def card( ask, is_expired ):
         row    = _row_uuid( ( ask.payload or { } ).get( "task_id" ) )
         status = repo.statuses_for_ids( [ str( row ) ] )[ str( row ) ] if row else None
+        approvable = not is_expired and status == "not_approved"
         return { "text": ask.message, "expired": is_expired, "row": str( row ) if row else None,
-                 "approvable": not is_expired and status == "not_approved" }
+                 "approvable": approvable, "answer_link": f"{APPROVE_LINK_PATH}{row}" if approvable else None }
 
     open_questions += [ card( ask, False ) for ask in open_asks ]
     return open_questions + [ card( ask, True ) for ask in expired ], bool( open_questions )
