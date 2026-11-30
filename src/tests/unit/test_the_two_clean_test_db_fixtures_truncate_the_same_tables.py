@@ -29,7 +29,8 @@ def _truncated( relative ):
 
 def test_both_fixtures_truncate_the_same_set_of_tables():
     integration, e2e = _truncated( FIXTURES[ "integration" ] ), _truncated( FIXTURES[ "e2e" ] )
-    assert len( integration ) >= 9, "the scan found too few tables to trust a comparison"
+    # 7 since v0.2.5: the trust system's two tables left both fixtures, which had cleared 9
+    assert len( integration ) >= 7, "the scan found too few tables to trust a comparison"
     assert integration - e2e == set(), f"truncated in integration only: {sorted( integration - e2e )}"
     assert e2e - integration == set(), f"truncated in e2e only: {sorted( e2e - integration )}"
 
