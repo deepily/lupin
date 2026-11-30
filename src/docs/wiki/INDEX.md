@@ -484,6 +484,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[iterative-debugging-agent]] — the agent that asks an LLM to fix code that failed, runs the fix, and reports whether it worked. `cosa.agents` (iterative_debugging_agent), `cosa.agents.agent_base`
 - [[runtime-argument-expeditor]] — finding the arguments a voice command left out, asking the user for them, and returning a complete args dict. `cosa.agents.runtime_argument_expeditor` (expeditor, agent_registry, cli_help)
 - [[prediction-engine]] — guessing how the user will answer a notification, showing the guess as a hint, and logging the real answer to measure accuracy. `cosa.agents.prediction_engine`
+- [[prediction-borrowed-pieces]] — blank-case rule, category classifier and decision embedding store that the forecaster kept. `cosa.agents` (prediction_engine)
 - [[prediction-episode-view]] — the ask-time record the principle learner reads, with its pool, history, fields and links. `cosa.agents` (prediction_engine.episode_view, history_context_rebuild)
 - [[prediction-exposure-rules]] — the pure rules that class a final answer as unaided, switched or exposed, and the review-card marker. `cosa.agents` (prediction_engine.exposure, review_card)
 - [[principle-retrieval]] — fetching the principles that apply to one ask as of its moment, and the prompt block and card features. `cosa.agents` (prediction_engine.principle_retrieval, principle_features)

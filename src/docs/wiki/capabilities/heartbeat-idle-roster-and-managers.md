@@ -8,6 +8,7 @@ pins:
   - cosa.agents.heartbeat_arbiter.manager_resolver.list_manager_session_ids@a9dbcd4471
   - cosa.agents.heartbeat_arbiter.manager_resolver.resolve_active_managers@d53e5628eb
   - cosa.agents.heartbeat_arbiter.manager_resolver.resolve_manager@b1273e8bc1
+  - cosa.agents.heartbeat_arbiter.manager_resolver.find_spawned_ts@d2d8aaf9bd
 ---
 # Heartbeat idle roster and managers
 
@@ -25,3 +26,4 @@ Two pure helpers of [[heartbeat-arbiter]]: which sessions are idle, and which ma
 
 ## Don't
 - Do not DM an `unresolved` result as if it named a manager. The caller escalates to the owner.
+- `find_spawned_ts` reads when a seat was spawned from the spawn manifests. With no manager id it answers only when one record holds the name, else None.
