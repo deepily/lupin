@@ -31,6 +31,9 @@ const WORK_STATE_TEXT = {
   idle            : "○ idle",
 };
 
+// The server gives a seat 90 seconds to answer; a little longer, so its own read has expired the ask.
+const REPLY_WAIT_MS = 95_000;
+
 const REPORTS_ONLY_NOTE = "Reports only: live facts, ages and waiting on you are not served yet. A listed seat may have ended.";
 
 // The two link shapes shared/approve-link.js claims.
@@ -364,6 +367,8 @@ function card( doc, seat, depth, stopped ) {
  *     - `handleEvent` folds one pushed update into an open overlay; a closed one ignores it,
  *       because opening reads the snapshot again
  *     - an update pushed while a request is in flight is applied after that request's answer
+ *     - while a card says asking, the map is read again after the reply timeout, in case pushes were lost
+ *     - if that read fails, the asking cards say no reply and the refresh is over
  *
  * @param {import("./fleet-map.js").FleetMapOptions} opts
  * @returns {import("./fleet-map.js").FleetMap}
@@ -390,6 +395,8 @@ export function createFleetMap( opts ) {
   let cooldown   = null;
   let cooling    = false;
   let generation = 0;
+  /** @type {unknown} */
+  let replyWatch = null;
 
   const seats = () => ( snapshot && snapshot.seats ) || [];
 
@@ -441,6 +448,36 @@ export function createFleetMap( opts ) {
     paintHeader();
     paintCards();
     paintDrawer();
+    watchReplies();
+  }
+
+  const asking = () => seats().some( ( /** @type {any} */ s ) => s.refresh_state === "asking" );
+
+  function cancelReplyWatch() {
+    if ( replyWatch !== null ) cancel( replyWatch );
+    replyWatch = null;
+  }
+
+  // One timer while any card says asking. Later pushes do not push it back.
+  function watchReplies() {
+    if ( !asking() ) cancelReplyWatch();
+    else if ( replyWatch === null ) replyWatch = later( checkReplies, REPLY_WAIT_MS );
+  }
+
+  // The reply time is up and a card still says asking. The server's map is the truth, so read it.
+  function checkReplies() {
+    replyWatch = null;
+    if ( busy ) watchReplies();
+    else load( "GET", FLEET_MAP_PATH, "The map could not be read again. Seats still being asked show no reply.", giveUpOnReplies );
+  }
+
+  function giveUpOnReplies() {
+    snapshot = {
+      ...snapshot,
+      refresh : { ...snapshot.refresh, in_progress : false },
+      seats   : seats().map( ( /** @type {any} */ s ) =>
+        s.refresh_state === "asking" ? { ...s, refresh_state : "no_reply", refresh_text : null } : s ),
+    };
   }
 
   // The server's cooldown disables the refresh button until it runs out.
@@ -473,8 +510,9 @@ export function createFleetMap( opts ) {
    * @param {"GET" | "POST"} method
    * @param {string} path
    * @param {string} failure
+   * @param {() => void} [onFailure]  runs before the queued pushes are applied
    */
-  async function load( method, path, failure ) {
+  async function load( method, path, failure, onFailure ) {
     const mine = generation;
     busy = true;
     nothingDue = false;
@@ -497,6 +535,7 @@ export function createFleetMap( opts ) {
     } else {
       nodes.error.textContent = failure;
       nodes.error.hidden = false;
+      if ( onFailure ) onFailure();
     }
     if ( snapshot !== null ) for ( const update of queued ) snapshot = applySeatUpdate( snapshot, update );
     queued = [];
@@ -535,6 +574,7 @@ export function createFleetMap( opts ) {
       close();
     } else if ( target.closest( ".fleet-map-refresh" ) ) {
       stopped = false;
+      cancelReplyWatch();
       load( "POST", FLEET_MAP_REFRESH_PATH, "The refresh did not go through. The cards show the last known state." );
     } else if ( target.closest( ".fleet-map-stop" ) ) {
       stopped = true;
@@ -603,6 +643,7 @@ export function createFleetMap( opts ) {
     busy = false;
     if ( cooldown !== null ) cancel( cooldown );
     cooldown = null;
+    cancelReplyWatch();
     doc.removeEventListener( "keydown", onKey );
     nodes.overlay.remove();
     nodes = null;

@@ -364,8 +364,9 @@ test( "a new answer or a close cancels the running cooldown timer", async () => 
   const h = await opened( cooling(), cooling() );
   assert.match( ( $( "fleet-map-refresh-btn" ) as HTMLButtonElement ).title, /cooling down/ );
   h.map.close();
-  assert.equal( h.timers[ 0 ]!.cancelled, true );
-  h.timers[ 0 ]!.fn();
+  const cooldowns = ( x: Harness ): Harness[ "timers" ] => x.timers.filter( ( t ) => t.ms === 60_000 );
+  assert.equal( cooldowns( h )[ 0 ]!.cancelled, true );
+  cooldowns( h )[ 0 ]!.fn();
   const second = harness( [ cooling(), cooling() ] );
   second.map.open();
   await settle();
@@ -373,8 +374,8 @@ test( "a new answer or a close cancels the running cooldown timer", async () => 
   button.disabled = false;
   button.click();
   await settle();
-  assert.equal( second.timers[ 0 ]!.cancelled, true );
-  assert.equal( second.timers.length, 2 );
+  assert.equal( cooldowns( second )[ 0 ]!.cancelled, true );
+  assert.equal( cooldowns( second ).length, 2 );
 } );
 
 test( "a pushed answer repaints that card, the counts and an open drawer", async () => {
@@ -492,6 +493,7 @@ async function openedWithSlowReader(): Promise<{ h: ReturnType<typeof createFlee
     request : async () => data,
     sender  : { transitionTask : async () => ( { ok : true } ) },
     reader  : async () => { await gate; return { title : "Ticket of seat A", status : "queued", body : "A's body" }; },
+    setTimeout : () => 0, clearTimeout : () => {},
   } );
   h.open();
   await settle();
@@ -582,7 +584,7 @@ test( "a refresh reply marks the asked cards, counts them and starts the cooldow
   assert.deepEqual( [ refreshOf( CHEECH ), refreshOf( TIBERIUS ), refreshOf( POCHOLO ) ], [ "⟳ asking…", "⟳ asking…", "✗ request not sent" ] );
   assert.equal( $( "fleet-map-refresh-summary" ).textContent, "Refreshing… 0 of 3 seats answered" );
   assert.equal( refreshBtn().disabled, true );
-  assert.equal( h.timers.at( -1 )!.ms, 180_000 );
+  assert.equal( h.timers.filter( ( t ) => t.ms === 180_000 ).length, 1 );
 } );
 
 test( "the server's pushes move each card and end the refresh", async () => {
@@ -595,7 +597,7 @@ test( "the server's pushes move each card and end the refresh", async () => {
   assert.equal( $( "fleet-map-refresh-summary" ).textContent, "1 of 3 seats answered" );
   assert.equal( $( "fleet-map-stop-btn" ).hidden, true );
   assert.equal( refreshBtn().disabled, true );
-  h.timers.at( -1 )!.fn();
+  h.timers.filter( ( t ) => t.ms === 180_000 ).at( -1 )!.fn();
   assert.equal( refreshBtn().disabled, false );
 } );
 
@@ -637,4 +639,98 @@ test( "a failed refresh after the nobody-asked note takes the note down", async 
   await settle();
   assert.equal( $( "fleet-map-refresh-summary" ).textContent, "" );
   assert.equal( $( "fleet-map-error" ).hidden, false );
+} );
+
+// ── Pushes that never arrive ───────────────────────────────────────────────
+
+const REPLY_MS     = 95_000;
+const replyTimers  = ( h: Harness ): Harness[ "timers" ] => h.timers.filter( ( t ) => t.ms === REPLY_MS && !t.cancelled );
+const allReplies   = ( h: Harness ): Harness[ "timers" ] => h.timers.filter( ( t ) => t.ms === REPLY_MS );
+const expired      = (): any => {
+  const map = structuredClone( STEP3.refresh_reply );
+  for ( const seat of map.seats ) if ( seat.refresh_state === "asking" ) Object.assign( seat, { refresh_state : "no_reply", refresh_text : "no reply after 90s" } );
+  map.refresh.in_progress = false;
+  return map;
+};
+
+test( "with every push lost, the map is read again after the reply time and the cards say no reply", async () => {
+  const h = await refreshed( STEP3.refresh_reply );
+  assert.equal( replyTimers( h ).length, 1 );
+  assert.equal( allReplies( h ).length, 2 );
+  h.answers.push( expired() );
+  replyTimers( h ).at( -1 )!.fn();
+  await settle();
+  assert.equal( h.calls.at( -1 ), `GET ${FLEET_MAP_PATH}` );
+  assert.equal( refreshOf( CHEECH ), "✗ no reply after 90s" );
+  assert.equal( $( "fleet-map-stop-btn" ).hidden, true );
+  assert.equal( replyTimers( h ).length, 1 );
+} );
+
+test( "if that read fails too, the asking cards say no reply and the refresh is over", async () => {
+  const h = await refreshed( STEP3.refresh_reply );
+  h.answers.push( new Error( "down" ) );
+  replyTimers( h ).at( -1 )!.fn();
+  await settle();
+  assert.deepEqual( [ refreshOf( CHEECH ), refreshOf( TIBERIUS ), refreshOf( POCHOLO ) ], [ "✗ no reply", "✗ no reply", "✗ request not sent" ] );
+  assert.equal( $( "fleet-map-stop-btn" ).hidden, true );
+  assert.match( $( "fleet-map-error" ).textContent!, /could not be read again/ );
+} );
+
+test( "an answer pushed while that failing read is in flight still lands", async () => {
+  const h = await refreshed( STEP3.refresh_reply );
+  let fail: ( e: Error ) => void = () => {};
+  h.answers.push( new Promise( ( _ok, no ) => { fail = no; } ) );
+  replyTimers( h ).at( -1 )!.fn();
+  h.map.handleEvent( structuredClone( STEP3.push_answered ) );
+  fail( new Error( "down" ) );
+  await settle();
+  const pushed = STEP3.push_answered.seat.session_id;
+  assert.match( refreshOf( pushed )!, /^✓ / );
+} );
+
+test( "a map that still says asking is believed, and read again later", async () => {
+  const h = await refreshed( STEP3.refresh_reply );
+  h.answers.push( structuredClone( STEP3.refresh_reply ) );
+  replyTimers( h ).at( -1 )!.fn();
+  await settle();
+  assert.equal( refreshOf( CHEECH ), "⟳ asking…" );
+  assert.equal( replyTimers( h ).length, 2 );
+  assert.equal( allReplies( h ).length, 3 );
+} );
+
+test( "a reply timer that fires during another request waits again", async () => {
+  const h = await opened( snapshot(), new Promise( () => {} ) );
+  $( "fleet-map-stop-btn" ).click();
+  refreshBtn().click();
+  assert.equal( replyTimers( h ).length, 0 );
+  h.map.handleEvent( structuredClone( STEP3.push_answered ) );
+  const calls = h.calls.length;
+  replyTimers( h )[ 0 ]!.fn();
+  assert.equal( h.calls.length, calls );
+  assert.equal( allReplies( h ).length, 3 );
+  h.map.close();
+} );
+
+test( "the reply timer is cancelled when no card is asking, on close and on a new refresh", async () => {
+  const answered = await refreshed( STEP3.refresh_reply );
+  answered.answers.push( expired() );
+  replyTimers( answered )[ 0 ]!.fn();
+  await settle();
+  const done = await refreshed( STEP3.refresh_reply );
+  for ( const seat of expired().seats ) done.map.handleEvent( { seat } );
+  assert.equal( replyTimers( done ).length, 0 );
+  done.map.close();
+  answered.map.close();
+  document.body.replaceChildren();
+  const closed = await refreshed( STEP3.refresh_reply );
+  closed.map.close();
+  assert.equal( replyTimers( closed ).length, 0 );
+  const again = await opened( snapshot(), structuredClone( STEP3.refresh_reply ) );
+  const first = replyTimers( again )[ 0 ]!;
+  refreshBtn().disabled = false;
+  refreshBtn().click();
+  assert.equal( first.cancelled, true );
+  await settle();
+  assert.equal( replyTimers( again ).length, 1 );
+  again.map.close();
 } );
