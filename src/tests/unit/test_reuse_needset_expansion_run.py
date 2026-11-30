@@ -13,6 +13,8 @@ import pytest
 
 from cosa.repo.doc_lint import harness_runner, model_transport
 from cosa.repo.symindex.candidates import candidate_stage, resident
+from cosa.repo.symindex.candidates import vector_build as vb
+from cosa.repo.symindex.candidates import vector_store as vs
 from cosa.repo.symindex.candidates.errors import CandidateError
 from lupin_mcp import reuse_tools as rt
 from lupin_mcp.reuse_needset import errors as er
@@ -20,6 +22,7 @@ from lupin_mcp.reuse_needset import expansion_replay as ex
 from lupin_mcp.reuse_needset import expansion_run as xr
 from lupin_mcp.reuse_needset import first_thousand, source_at, yield_trace
 from lupin_mcp.reuse_seeded_miss_e2e import SavedAnswerMissing
+from tests.unit.test_candidates_vector_build import FakeClient, entry
 
 
 @pytest.fixture( autouse=True )
@@ -90,25 +93,29 @@ def test_control_rows_refuse_an_original_the_index_lacks( monkeypatch ):
     assert caught.value.code == er.BAD_NEED and "d-o1" in caught.value.detail
 
 
-def test_full_resident_returns_every_id_of_a_list_where_the_parent_cuts_at_twenty():
-    entries = [ { "id": f"cosa.m{n:02d}.fn", "file": f"src/m{n}.py", "module": "m", "name": f"fn{n}", "sig": "", "doc": "alpha word", "pin": f"p{n}" } for n in range( 30 ) ]
-    for cls, size in ( ( resident.ResidentSearch, resident.LIST_HEAD ), ( xr.FullResident, 30 ) ):
-        held = cls( "/tmp" ); held.put_stage( "k", entries )
-        got = held.search( { "stage_key": "k", "need": "alpha word", "K": 5 } )
-        assert len( got[ "lists" ][ "prose" ] ) == size and got[ "list_sizes" ][ "prose" ] == 30
-    with pytest.raises( CandidateError ) as caught: xr.FullResident( "/tmp" ).search( { "stage_key": "nope", "need": "x", "K": 5 } )
-    assert caught.value.code == "STAGE_UNKNOWN"
+def full_stage( tmp_path, count ):
+    """Ensures: returns ( stage, live, entries, client ) over a real set of count entries."""
+    client  = FakeClient()
+    entries = [ entry( f"word{n:02d}", f"pin{n}", sig="(a)", doc="alpha word" ) for n in range( count ) ]
+    live    = tmp_path / "vectors"
+    vb.build_vectors( entries, {}, client, live, pause_seconds=0, sleep=lambda s: None )
+    return xr.FullStage( live, tmp_path / "qc", client, vs.load_vectors( live ), K=10, arm="B1" ), live, entries, client
 
 
-def test_full_resident_confines_a_vectors_folder_to_its_root( tmp_path ):
-    held = xr.FullResident( str( tmp_path ) ); held.put_stage( "k", [ { "id": "a.b", "file": "f", "module": "a", "name": "b", "sig": "", "doc": "x", "pin": "p" } ] )
-    with pytest.raises( CandidateError ) as caught: held.search( { "stage_key": "k", "need": "x", "K": 5, "vectors_dir": "/etc", "query_vectors": { } } )
-    assert caught.value.code == "PATH_REFUSED"
+def test_full_stage_keeps_every_id_of_each_list_past_the_servers_twenty( tmp_path ):
+    stage, _, entries, _ = full_stage( tmp_path, 30 )
+    got   = stage.shortlist( "alpha word", entries, "sha", [ ] )
+    whole = stage.last_answer
+    assert all( len( ids ) == whole[ "list_sizes" ][ name ] for name, ids in whole[ "lists" ].items() )
+    assert len( whole[ "lists" ][ "vector_concat" ] ) == 30 and len( got[ "lists" ][ "vector_concat" ][ "head" ] ) == resident.LIST_HEAD
 
 
-def test_full_stage_holds_a_full_resident_over_the_base_vectors( tmp_path ):
-    stage = xr.FullStage( str( tmp_path ), str( tmp_path / "qc" ), object(), object() )
-    assert isinstance( stage._resident, xr.FullResident )
+def test_full_stage_refuses_a_vector_set_rebuilt_after_the_stage_loaded_its_vectors( tmp_path ):
+    stage, live, entries, client = full_stage( tmp_path, 3 )
+    stage.shortlist( "alpha word", entries, "sha", [ ] )
+    vb.build_vectors( entries[ :2 ], {}, client, live, pause_seconds=0, sleep=lambda s: None )
+    with pytest.raises( CandidateError ) as caught: stage.shortlist( "alpha word", entries, "sha", [ ] )
+    assert caught.value.code == "VECTOR_SET_REPLACED"
 
 
 def test_lists_for_returns_the_whole_ranked_list_of_each_source():

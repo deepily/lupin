@@ -17,10 +17,7 @@ import re
 from cosa.repo import code_health_settings as chs
 from cosa.repo.doc_lint import model_transport
 from cosa.repo.symindex.candidates import rank_fusion as rf
-from cosa.repo.symindex.candidates import resident
-from cosa.repo.symindex.candidates import search as cs_search
 from cosa.repo.symindex.candidates import vector_store as vs
-from cosa.repo.symindex.candidates.errors import CandidateError, STAGE_UNKNOWN
 from lupin_mcp import reuse_tools as rt
 from lupin_mcp.reuse_needset import call_cap, draft, first_thousand, planted_pool, positive_control, smoke, source_at, stage_seeds, stages, strip, yield_trace
 from lupin_mcp.reuse_needset import errors as er
@@ -33,7 +30,6 @@ REPORT_FILE = "expansion-report.json"
 CACHE_DIR   = "query-cache"
 ENV_LINE    = re.compile( r"export (LUPIN_REUSE_[A-Z_]+)=(\S+)" )
 ENV_NEEDED  = ( rt.PACK_SIZE_VARIABLE, rt.CEILING_VARIABLE, rt.RUN_NAME_VARIABLE )
-WHOLE_LIST  = 10 ** 9
 DONE        = call_cap.DONE
 CAP         = call_cap.CAP_HIT
 BUDGET      = call_cap.BUDGET_HIT
@@ -136,44 +132,14 @@ def control_rows( pairs, ask, ledger, strip_fn, id_of ):
     return rows, undrafted
 
 
-class FullResident( resident.ResidentSearch ):
-    """
-    A resident search that returns each source's whole list.
-
-    The parent cuts each list to twenty ids, which would hide a rank past twenty.
-    """
-
-    def search( self, request ):
-        """
-        Answer one search with the whole lists.
-
-        Requires:
-            - request holds stage_key, need and K, and may hold vectors_dir with query_vectors
-
-        Ensures:
-            - returns what search.answer_for_stage returns, with list_sizes added and no list cut
-
-        Raises:
-            - CandidateError STAGE_UNKNOWN when no stage is held under stage_key
-            - everything search.answer_for_stage raises
-        """
-        with self._lock: stage = self._stages.get( request[ "stage_key" ] )
-        if stage is None: raise CandidateError( STAGE_UNKNOWN, request[ "stage_key" ] )
-        if request.get( "vectors_dir" ) is not None: request = dict( request, vectors_dir=self._confined( request[ "vectors_dir" ] ) )
-        return resident.trim_lists( cs_search.answer_for_stage( request, stage, self._vectors_for ), head=WHOLE_LIST )
-
-
 class FullStage( planted_pool.PlantedCandidateStage ):
     """
     The candidate stage answering in this process with whole lists.
 
-    It reads the live vector set and plants nothing.
+    It reads the live vector set and plants nothing: the vectors it is given are the base ones.
+    The parent already holds a resident search that cuts no list.
+    A set rebuilt on disk during a run is refused as VECTOR_SET_REPLACED, never answered from the old vectors.
     """
-
-    def __init__( self, vectors_dir, query_cache_dir, embed_client, base, **kwargs ):
-        """Hold a FullResident over the base vectors in place of the planted one."""
-        super().__init__( vectors_dir, query_cache_dir, embed_client, base, **kwargs )
-        self._resident = FullResident( os.path.realpath( vectors_dir ), load_vectors=lambda _folder: base )
 
 
 def lists_for( stage, entries, index_sha, pages ):

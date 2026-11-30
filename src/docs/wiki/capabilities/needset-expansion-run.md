@@ -5,10 +5,7 @@ pins:
   - lupin_mcp.reuse_needset.expansion_run.read_env_file@41fa00e29a
   - lupin_mcp.reuse_needset.expansion_run.need_rows@95fc296169
   - lupin_mcp.reuse_needset.expansion_run.control_rows@09f54fdafb
-  - lupin_mcp.reuse_needset.expansion_run.FullResident@cfc241e68c
-  - lupin_mcp.reuse_needset.expansion_run.FullResident.search@08e31de8e9
-  - lupin_mcp.reuse_needset.expansion_run.FullStage@e747c07d22
-  - lupin_mcp.reuse_needset.expansion_run.FullStage.__init__@6f2301c712
+  - lupin_mcp.reuse_needset.expansion_run.FullStage@ea08d4ba25
   - lupin_mcp.reuse_needset.expansion_run.lists_for@dfc1f3c9e7
   - lupin_mcp.reuse_needset.expansion_run.plan_of@f3155766c9
   - lupin_mcp.reuse_needset.expansion_run.run_live@7785bf4f62
@@ -28,7 +25,7 @@ Wires [[needset-expansion-replay]] to the real model and the real search. The kn
 - `need_rows` takes each seed as its known answer. `control_rows` takes the original's index id as the known answer and the need the control drafted from the original.
 
 ## Search
-- `FullResident` and `FullStage` answer in this process with every list whole. The parent cuts each list to its first twenty, which would hide a rank past twenty.
+- `FullStage` answers in this process with every list whole, because its parent holds a resident search with no list cut. The server cuts each list to twenty, which would hide a rank past twenty. A vector set rebuilt during a run is refused as `VECTOR_SET_REPLACED`.
 - `lists_for` searches one query text and returns each source's whole ranked list. The lists come from the stage's last answer, not the shortlist cut to twenty. The query vector comes from this run's own cache folder or from the run's embedding client. Embeddings are not counted and never reach the live folder.
 
 ## Running
