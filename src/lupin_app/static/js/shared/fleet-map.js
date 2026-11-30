@@ -257,11 +257,24 @@ function timelineLane( doc, segments ) {
 }
 
 /**
+ * What to say about a question that has no answer link.
+ *
+ * @param {string | null | undefined} source  "notification", "hold", "operator_block", or not sent
+ * @returns {string}
+ */
+function whereText( source ) {
+  if ( !source ) return "no answer link";
+  return source === "notification" ? "answer it in its notification card" : "waiting on you, no notification card";
+}
+
+/**
  * One open question, with its links.
  *
  * The approve link is the server's `answer_link`, which it sends only for a row still held.
  * On any other row the approve-link module would redraw it as "approved ✅".
- * With no link the question is answered in its notification card, and the line says so.
+ * With no link the line follows the server's `source`.
+ * A notification question is answered in its card. A hold or an operator block has no card.
+ * Without a `source`, only the missing link is stated.
  *
  * @param {Document} doc
  * @param {any} question
@@ -271,7 +284,7 @@ function questionParts( doc, question ) {
   const parts = [ question.expired ? "expired question: " : "", question.text ];
   const link = question.answer_link;
   if ( link && link.startsWith( APPROVE_PREFIX ) ) parts.push( " ", el( doc, "a", { href : link }, "approve ☐" ) );
-  else parts.push( " ", el( doc, "span", { class : "fleet-map-answer-where" }, "answer it in its notification card" ) );
+  else parts.push( " ", el( doc, "span", { class : "fleet-map-answer-where" }, whereText( question.source ) ) );
   if ( question.row ) parts.push( " ", rowLink( doc, question.row ) );
   return parts;
 }

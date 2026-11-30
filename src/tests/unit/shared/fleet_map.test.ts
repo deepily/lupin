@@ -741,9 +741,9 @@ test( "the reply timer is cancelled when no card is asking, on close and on a ne
 
 // ── Where a question is answered ───────────────────────────────────────────
 
-async function questionLine( answer_link: string | null ): Promise<HTMLElement> {
+async function questionLine( answer_link: string | null, source?: string, row: string | null = null ): Promise<HTMLElement> {
   const data = snapshot();
-  data.seats[ 1 ].questions = [ { text : "Which one?", expired : false, row : null, approvable : answer_link !== null, answer_link } ];
+  data.seats[ 1 ].questions = [ { text : "Which one?", expired : false, row, approvable : answer_link !== null, answer_link, source } ];
   await opened( data );
   clip( TIBERIUS ).click();
   return [ ...$( "fleet-map-drawer" ).querySelectorAll<HTMLElement>( "li" ) ].find( ( li ) => li.textContent!.startsWith( "Which one?" ) )!;
@@ -753,17 +753,31 @@ test( "a question with an answer link draws that link and no notification-card s
   const link = "/app/tasks/approve?row=eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
   const line = await questionLine( link );
   assert.equal( line.querySelector( "a" )!.getAttribute( "href" ), link );
-  assert.doesNotMatch( line.textContent!, /notification card/ );
+  assert.doesNotMatch( line.textContent!, /notification card|no answer link/ );
 } );
 
-test( "a question with no answer link says to answer it in its notification card", async () => {
-  const line = await questionLine( null );
+test( "a notification question with no answer link says to answer it in its notification card", async () => {
+  const line = await questionLine( null, "notification" );
   assert.equal( line.querySelectorAll( "a" ).length, 0 );
   assert.match( line.textContent!, /answer it in its notification card$/ );
+} );
+
+for ( const source of [ "hold", "operator_block" ] ) {
+  test( `a ${source} question says there is no notification card and links its row`, async () => {
+    const row  = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+    const line = await questionLine( null, source, row );
+    assert.match( line.textContent!, /waiting on you, no notification card row eeeeeeee/ );
+    assert.equal( line.querySelector( "a" )!.getAttribute( "href" ), `/app/tasks/view?row=${row}` );
+  } );
+}
+
+test( "a question whose source is not sent says only that it has no answer link", async () => {
+  const line = await questionLine( null );
+  assert.equal( line.textContent, "Which one? no answer link" );
 } );
 
 test( "an answer link that is not an approve link is not drawn", async () => {
   const line = await questionLine( "https://example.invalid/" );
   assert.equal( line.querySelectorAll( "a" ).length, 0 );
-  assert.match( line.textContent!, /notification card/ );
+  assert.match( line.textContent!, /no answer link$/ );
 } );
