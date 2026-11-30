@@ -348,11 +348,11 @@ test( "a failed refresh says so and keeps the last cards", async () => {
 
 test( "the server's cooldown disables refresh until it runs out", async () => {
   const cooling = snapshot();
-  cooling.refresh = { cooldown_remaining_s : 180, cooldown_text : "Refresh again in 3 min" };
+  cooling.refresh = { cooldown_remaining_s : 180 };
   const h = await opened( cooling );
   const button = $( "fleet-map-refresh-btn" ) as HTMLButtonElement;
   assert.equal( button.disabled, true );
-  assert.equal( button.title, "Refresh again in 3 min" );
+  assert.equal( button.title, "Refresh is cooling down. Try again in a few minutes." );
   assert.equal( h.timers[ 0 ]!.ms, 180_000 );
   h.timers[ 0 ]!.fn();
   assert.equal( button.disabled, false );
@@ -362,7 +362,7 @@ test( "the server's cooldown disables refresh until it runs out", async () => {
 test( "a new answer or a close cancels the running cooldown timer", async () => {
   const cooling = (): any => ( { ...snapshot(), refresh : { cooldown_remaining_s : 60 } } );
   const h = await opened( cooling(), cooling() );
-  assert.equal( ( $( "fleet-map-refresh-btn" ) as HTMLButtonElement ).title, "Ask the seats whose report is old" );
+  assert.match( ( $( "fleet-map-refresh-btn" ) as HTMLButtonElement ).title, /cooling down/ );
   h.map.close();
   assert.equal( h.timers[ 0 ]!.cancelled, true );
   h.timers[ 0 ]!.fn();
@@ -565,7 +565,7 @@ test( "the sheet keeps the focus bar shown for the globe when the bar is marked 
 
 // ── The refresh, as the server's own code answers and pushes it ───────────
 
-// Produced by the step 3 routes and refresher at commit d4b771ad5, over this file's fixture seats.
+// Produced by the step 3 routes and refresher at commit ff8defb07, over this file's fixture seats.
 const STEP3 = JSON.parse( readFileSync( new URL( "./fixtures/fleet_map_refresh_step3.json", import.meta.url ), "utf8" ) );
 const refreshOf = ( id: string ): string => cardOf( id ).querySelector( '[data-testid="fleet-map-card-refresh"]' )!.textContent!;
 const refreshBtn = (): HTMLButtonElement => $( "fleet-map-refresh-btn" ) as HTMLButtonElement;
@@ -579,7 +579,7 @@ async function refreshed( reply: unknown ): Promise<Harness> {
 
 test( "a refresh reply marks the asked cards, counts them and starts the cooldown", async () => {
   const h = await refreshed( STEP3.refresh_reply );
-  assert.deepEqual( [ refreshOf( CHEECH ), refreshOf( TIBERIUS ), refreshOf( POCHOLO ) ], [ "⟳ asking…", "⟳ asking…", "✗ no reply after 90s" ] );
+  assert.deepEqual( [ refreshOf( CHEECH ), refreshOf( TIBERIUS ), refreshOf( POCHOLO ) ], [ "⟳ asking…", "⟳ asking…", "✗ request not sent" ] );
   assert.equal( $( "fleet-map-refresh-summary" ).textContent, "Refreshing… 0 of 3 seats answered" );
   assert.equal( refreshBtn().disabled, true );
   assert.equal( h.timers.at( -1 )!.ms, 180_000 );
@@ -615,4 +615,26 @@ test( "a refresh that asks nobody says so, and the note goes at the next read", 
   h.map.open();
   await settle();
   assert.equal( $( "fleet-map-refresh-summary" ).textContent, "" );
+} );
+
+test( "a push for a seat whose request was not sent says so on its card", async () => {
+  const h = await opened();
+  h.map.handleEvent( structuredClone( STEP3.push_send_failed ) );
+  assert.equal( refreshOf( POCHOLO ), "✗ request not sent" );
+} );
+
+test( "a refresh pushed from elsewhere replaces the nobody-asked note", async () => {
+  const h = await refreshed( STEP3.nothing_due );
+  h.map.handleEvent( structuredClone( STEP3.push_answered ) );
+  assert.equal( $( "fleet-map-refresh-summary" ).textContent, "Refreshing… 1 of 3 seats answered" );
+  assert.equal( $( "fleet-map-stop-btn" ).hidden, false );
+} );
+
+test( "a failed refresh after the nobody-asked note takes the note down", async () => {
+  const h = await refreshed( STEP3.nothing_due );
+  h.answers.push( new Error( "down" ) );
+  refreshBtn().click();
+  await settle();
+  assert.equal( $( "fleet-map-refresh-summary" ).textContent, "" );
+  assert.equal( $( "fleet-map-error" ).hidden, false );
 } );

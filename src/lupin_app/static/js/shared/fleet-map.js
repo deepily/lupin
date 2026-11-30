@@ -399,12 +399,14 @@ export function createFleetMap( opts ) {
     if ( reportsOnly ) nodes.age.textContent = REPORTS_ONLY_NOTE;
     else nodes.age.textContent = snapshot && snapshot.snapshot_age ? `Last snapshot: ${snapshot.snapshot_age}` : "";
     nodes.waiting.hidden = reportsOnly;
-    nodes.summary.textContent = nothingDue ? "No seat needed asking." : state.text;
+    // The note holds only while the snapshot's refresh asked nobody; a push can start one.
+    const noteHolds = nothingDue && snapshot.refresh.asked === 0;
+    nodes.summary.textContent = noteHolds ? "No seat needed asking." : state.text;
     nodes.waiting.textContent = `🙋 ${state.waiting} waiting on you`;
     nodes.waiting.setAttribute( "data-count", String( state.waiting ) );
     nodes.stop.hidden = !state.refreshing;
     nodes.refresh.disabled = busy || cooling || state.refreshing || snapshot === null;
-    if ( cooling && snapshot.refresh.cooldown_text ) nodes.refresh.title = snapshot.refresh.cooldown_text;
+    if ( cooling ) nodes.refresh.title = "Refresh is cooling down. Try again in a few minutes.";
     else nodes.refresh.title = reportsOnly ? "Read the stored reports again" : "Ask the seats whose report is old";
   }
 
