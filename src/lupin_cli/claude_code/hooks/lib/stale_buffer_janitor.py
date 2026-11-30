@@ -215,7 +215,7 @@ def list_bridge_live_hashes( sessions_dir, now_epoch, fresh_seconds, is_pid_aliv
         try:
             mtime = bridge.stat().st_mtime
             data  = json.loads( bridge.read_text() )
-        except ( OSError, json.JSONDecodeError ):
+        except ( OSError, ValueError ):    # ValueError: not JSON, or not text at all
             continue
         if not isinstance( data, dict ):
             continue

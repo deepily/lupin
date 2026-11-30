@@ -285,3 +285,15 @@ class TestIdleCarryForward:
                                             "idle_detection": { "backoff_index": "3" } } ) )
         rs.run( _payload( session_id="new-session" ) )
         assert json.loads( rs.bridge.read_text() )[ "idle_detection" ][ "backoff_index" ] == 0
+
+
+class TestAnOwnBridgeThatIsNotUtf8:
+
+    @pytest.mark.parametrize( "lockfile", [ "old-stable", None ], ids=[ "after-a-clear", "first-start" ] )
+    def test_registration_finishes_and_replaces_the_bridge( self, rs, lockfile ):
+        # With a lockfile the hook reads the old bridge twice; without one, only for the carry-forward.
+        if lockfile is not None: rs.lock.write_text( lockfile )
+        rs.bridge.write_bytes( b"\xff\xfe{" )
+        rs.run( _payload() )
+        assert json.loads( rs.bridge.read_text() )[ "session_id" ] == "s1-session"
+        assert rs.cleaned == [ ]

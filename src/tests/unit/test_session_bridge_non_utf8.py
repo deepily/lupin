@@ -5,10 +5,14 @@ Each test goes through the real scan: the bad file sits in SESSION_DIR beside a 
 """
 
 import json
+import time
 
 import pytest
 
 from cosa.agents.heartbeat_arbiter.turn_age_watchdog import TurnAgeWatchdog
+from cosa.rest.routers import commons
+from lupin_cli.claude_code.hooks import session_end
+from lupin_cli.claude_code.hooks.lib import listener_processes, stale_buffer_janitor
 from lupin_cli.claude_code.hooks.lib import session_bridge as sb
 from lupin_mcp import session_spawner
 
@@ -75,3 +79,17 @@ def test_the_persona_index_counts_it_as_unattributable( folder ):
 def test_the_turn_age_watchdog_lists_the_good_session( folder ):
     # The lister uses nothing on self, so no watchdog has to be built.
     assert [ s[ "session_id" ] for s in TurnAgeWatchdog._default_session_lister( None ) ] == [ GOOD ]
+
+
+def test_the_buffer_janitor_still_counts_the_good_bridge_as_live( folder ):
+    assert stale_buffer_janitor.list_bridge_live_hashes( folder, time.time(), 3600 ) == { GOOD[ :8 ] }
+
+
+def test_session_end_still_finds_the_good_bridges_listener( folder, monkeypatch ):
+    monkeypatch.setattr( listener_processes, "find_live_listener_pids", lambda session_hash: [] )
+    ( folder / "cc-good.json" ).write_text( json.dumps( { "session_id": GOOD, "listener_pid": 77 } ) )
+    assert session_end._find_all_listener_pids( GOOD, str( folder ) ) == [ 77 ]
+
+
+def test_the_broadcast_routes_bridge_loader_answers_nothing( folder ):
+    assert commons._load_bridge_fields( folder / "cc-bad.json" ) is None

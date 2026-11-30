@@ -2044,7 +2044,7 @@ def main():
                     if old_session_id and old_session_id != session_id:
                         is_context_clear = True
                         _cleanup_old_listener( old_data, session_id )  # session_id = new transient UUID, keep its listener alive
-                except ( json.JSONDecodeError, OSError ):
+                except ( ValueError, OSError ):    # ValueError: not JSON, or not text at all
                     pass
         except OSError as e:
             # Cannot create lockfile at all (permissions, disk full).
@@ -2230,7 +2230,7 @@ def main():
                     existing = json.load( f )
                 if not isinstance( existing, dict ):
                     existing = { }
-            except ( json.JSONDecodeError, OSError ):
+            except ( ValueError, OSError ):    # ValueError: not JSON, or not text at all
                 existing = { }
         merged = { **existing, **session_data }
         # 🔴 REBIND, not decoration (row from Clayton 😎's measurement, 2026-08-30).
