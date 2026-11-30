@@ -219,6 +219,19 @@ class TestReportStale:
         assert codes( got[ ANN ] ) == [ "report_stale" ]
         assert codes( got[ BOB ] ) == []
 
+    @pytest.mark.parametrize( "minutes, flagged", [ ( 5, True ), ( 22, False ), ( 40, False ) ] )
+    def test_the_pure_comparison_wants_a_change_after_the_report( self, minutes, flagged ):
+        flags = join.mismatch_flags( { "work_state": "working" }, ago( 22 ), {}, [], False, ago( minutes ) )
+        assert [ f[ "code" ] for f in flags ] == ( [ "report_stale" ] if flagged else [] )
+
+    def test_the_seats_own_change_is_not_listed_as_somebody_elses( self, db ):
+        row( db, "x" )
+        event( db, "x", "ann aaaaaaaa", "amended", 6 )
+        event( db, "x", "maria 1a2b3c4d", "amended", 5 )
+        got = cards( db, reports=[ stored( minutes=22 ) ] )
+        assert got[ ANN ][ "changes_since_report" ] == [ "changed by maria since this report" ]
+        assert codes( got[ ANN ] ) == [ "report_stale" ]
+
     def test_a_managers_change_is_shown_and_not_flagged( self, db ):
         row( db, "x" )
         row( db, "y", owner="bob" )
@@ -247,7 +260,7 @@ class TestReportStale:
 class TestCard:
 
     def test_a_seat_with_no_report_says_why( self, db ):
-        got = cards( db, bridges={ ANN: { "fleet_report_tool": True, "voice_persona": { "icon": "A" } } } )
+        got = cards( db, bridges={ ANN: { "fleet_report_tool": True, "voice_persona": { "icon": "A" } }, BOB: { "cwd": "/x" } } )
         assert got[ ANN ][ "no_report_text" ] == "no report yet" and got[ ANN ][ "icon" ] == "A"
         assert got[ BOB ][ "no_report_text" ] == "no report: needs a restart" and got[ BOB ][ "icon" ] is None
         for key in ( "work_state", "headline", "report_age", "as_of", "identity_text", "now" ):
