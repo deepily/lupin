@@ -211,6 +211,24 @@ def test_the_answer_link_approves_the_row_from_inside_the_drawer( logged_in_page
     assert page.get_by_test_id( "fleet-map-overlay" ).is_visible()
 
 
+def test_the_keyboard_closes_the_drawer_then_the_overlay_and_gets_its_place_back( logged_in_page, client_url ):
+    page = logged_in_page
+    _open( page, client_url )
+    clipboard = page.locator( f"[data-testid=fleet-map-clipboard-btn][data-session-id='{WAITING_ID}']" )
+    clipboard.press( "Enter", timeout=PAINT_MS )
+    drawer = page.get_by_test_id( "fleet-map-drawer" )
+    drawer.wait_for( state="visible", timeout=PAINT_MS )
+    focused = "() => document.activeElement.getAttribute( 'data-testid' )"
+    assert page.evaluate( focused ) == "fleet-map-drawer-close-btn"
+    page.keyboard.press( "Escape" )
+    drawer.wait_for( state="hidden", timeout=PAINT_MS )
+    assert page.get_by_test_id( "fleet-map-overlay" ).is_visible(), "the first Escape closes only the drawer"
+    assert page.evaluate( "() => document.activeElement.getAttribute( 'data-session-id' )" ) == WAITING_ID
+    page.keyboard.press( "Escape" )
+    page.get_by_test_id( "fleet-map-overlay" ).wait_for( state="hidden", timeout=PAINT_MS )
+    assert page.evaluate( focused ) == "fleet-map-globe-btn", "focus goes back to what opened the map"
+
+
 def _refresh_with_no_push( page, client_url, second_read_status, second_read_body ):
     """Open on a controlled clock, press refresh, and send no websocket push. Returns the calls."""
     page.clock.install()
