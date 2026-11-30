@@ -1,0 +1,198 @@
+"""
+E2E: messaging a manager blocked on the operator from the fleet map, in both clients.
+
+The send is not stubbed. The test holds a real listener socket, named as a seat's own listener is,
+and reads what the real server pushes to it. Only the map read is stubbed, so the seats are known.
+The stubbed-send cases (prefill, width, failure text) are in test_fleet_map_overlay_in_both_clients.py.
+
+Venue: the scheduled :8000 E2E UI suite.
+"""
+
+import copy
+import json
+import time
+import uuid
+
+import pytest
+import requests
+from websockets.sync.client import connect
+
+from .conftest import BASE_URL
+from .test_fleet_map_overlay_in_both_clients import (
+    MANAGER_ID, PAINT_MS, SNAPSHOT, WAITING_ID, _open, _seat, client_url,
+)
+
+PREFILL  = "Want to walk me through your blockers?"
+SECOND   = "eeeeeeee-5555-4555-8555-555555555555"
+CALM     = "ffffffff-6666-4666-8666-666666666666"
+CALM_KID = "99999999-7777-4777-8777-777777777777"
+LONE     = "88888888-8888-4888-8888-888888888888"
+
+
+def _two_blocked_managers( first_job, second_job ):
+    """Two blocked managers, one blocked worker, one manager who is not blocked and its worker."""
+    seats = [
+        _seat( MANAGER_ID, "cheech", manager_session_id=None, manager_figure=True, work_state="waiting_on_user", waiting_on_user=True, message_job_id=first_job ),
+        _seat( WAITING_ID, "tiberius", work_state="waiting_on_user", waiting_on_user=True, message_job_id="0badf00d", manager_figure=False ),
+        _seat( SECOND, "maria", manager_session_id=None, manager_figure=True, work_state="blocked_on_task", message_job_id=second_job,
+               blocked_on=[ { "kind": "user", "id": "rick", "why": "a ruling" } ] ),
+        _seat( CALM, "rio", manager_session_id=None, manager_figure=True, message_job_id="0ca1ca1c" ),
+        _seat( CALM_KID, "sam", manager_session_id=CALM, manager_figure=False, message_job_id="0ca1c1d0" ),
+    ]
+    body = copy.deepcopy( SNAPSHOT )
+    body[ "seats" ] = seats
+    return body
+
+
+def _button( page, session_id ):
+    return page.locator( f"[data-testid=fleet-map-message-btn][data-session-id='{session_id}']" )
+
+
+def _listen( job_id ):
+    """
+    Open the socket a seat's listener opens.
+
+    Requires:
+        - the server at BASE_URL is up on the test database
+    Ensures:
+        - returns the authenticated socket, registered as cc-listener-{job_id}, under a user that is
+          neither the browser's nor the message's target
+    """
+    account = { "email": f"map-listener-{job_id}@example.com", "password": "TestPassword123!" }
+    made    = requests.post( f"{BASE_URL}/auth/register", json=account, timeout=10 )
+    assert made.status_code in ( 200, 201 ), f"register answered {made.status_code}: {made.text[ :200 ]}"
+    login   = requests.post( f"{BASE_URL}/auth/login", json=account, timeout=10 )
+    assert login.status_code == 200, f"login answered {login.status_code}: {login.text[ :200 ]}"
+    session = f"cc-listener-{job_id}"
+    socket  = connect( f"{BASE_URL.replace( 'http', 'ws', 1 )}/ws/queue/{session}", open_timeout=10 )
+    socket.send( json.dumps( {
+        "type": "auth_request", "token": f"Bearer {login.json()[ 'tokens' ][ 'access_token' ]}",
+        "session_id": session, "subscribed_events": [ "notification_queue_update" ],
+    } ) )
+    reply = json.loads( socket.recv( timeout=10 ) )
+    assert reply.get( "type" ) == "auth_success", f"the listener was not let in: {reply}"
+    return socket
+
+
+def _messages( socket, seconds ):
+    """Returns the user messages the socket receives within `seconds`."""
+    found, deadline = [], time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        try:
+            frame = json.loads( socket.recv( timeout=max( 0.1, deadline - time.monotonic() ) ) )
+        except TimeoutError:
+            break
+        note = frame.get( "notification" ) or ( frame.get( "data" ) or {} ).get( "notification" )
+        if note and note.get( "type" ) == "user_initiated_message":
+            found.append( note )
+    return found
+
+
+def test_only_managers_blocked_on_the_operator_get_a_button( logged_in_page, client_url ):
+    page = logged_in_page
+    _open( page, client_url, body=_two_blocked_managers( "aaaa1111", "bbbb2222" ) )
+    _button( page, MANAGER_ID ).wait_for( state="visible", timeout=PAINT_MS )
+    offered = page.get_by_test_id( "fleet-map-message-btn" )
+    assert sorted( offered.nth( i ).get_attribute( "data-session-id" ) for i in range( offered.count() ) ) == sorted( [ MANAGER_ID, SECOND ] )
+
+
+def test_a_lone_blocked_worker_with_no_manager_stamp_gets_no_button( logged_in_page, client_url ):
+    page = logged_in_page
+    body = _two_blocked_managers( "aaaa1111", "bbbb2222" )
+    # No manager_figure key, and no manager listed over it. The stamped managers beside it are the control.
+    body[ "seats" ].append( _seat( LONE, "pocholo", manager_session_id=None, work_state="waiting_on_user", waiting_on_user=True,
+                                   message_job_id="010e010e" ) )
+    _open( page, client_url, body=body )
+    _button( page, MANAGER_ID ).wait_for( state="visible", timeout=PAINT_MS )
+    assert page.locator( f"[data-testid=fleet-map-card][data-session-id='{LONE}']" ).count() == 1
+    assert _button( page, LONE ).count() == 0
+
+
+def test_send_reaches_the_chosen_managers_listener_and_no_other( logged_in_page, client_url ):
+    page   = logged_in_page
+    first  = uuid.uuid4().hex[ :8 ]
+    second = uuid.uuid4().hex[ :8 ]
+    with _listen( first ) as first_socket, _listen( second ) as second_socket:
+        _open( page, client_url, body=_two_blocked_managers( first, second ) )
+        _button( page, SECOND ).click( timeout=PAINT_MS )
+        popup = page.get_by_test_id( "fleet-map-message-popup" )
+        popup.wait_for( state="visible", timeout=PAINT_MS )
+        on_top = popup.evaluate( """n => { const r = n.getBoundingClientRect();
+            return n.contains( document.elementFromPoint( r.x + r.width / 2, r.y + r.height / 2 ) ); }""" )
+        assert on_top, "something is drawn over the pop-up"
+        assert page.get_by_test_id( "fleet-map-message-text" ).input_value() == PREFILL
+        page.get_by_test_id( "fleet-map-message-send-btn" ).click( timeout=PAINT_MS )
+        popup.wait_for( state="detached", timeout=PAINT_MS )
+        assert page.get_by_test_id( "fleet-map-notice" ).inner_text() == "Sent to maria."
+        arrived = _messages( second_socket, 8 )
+        assert [ n[ "message" ] for n in arrived ] == [ PREFILL ], f"the chosen manager received {arrived}"
+        assert arrived[ 0 ][ "job_id" ] == second
+        assert arrived[ 0 ][ "direction" ] == "human_to_ai"
+        assert "@" in arrived[ 0 ][ "sender_id" ]
+        assert _messages( first_socket, 2 ) == [], "the other blocked manager got the message too"
+
+
+def test_with_nobody_listening_the_pop_up_stays_open_and_keeps_the_edited_text( logged_in_page, client_url ):
+    page = logged_in_page
+    _open( page, client_url, body=_two_blocked_managers( uuid.uuid4().hex[ :8 ], uuid.uuid4().hex[ :8 ] ) )
+    _button( page, MANAGER_ID ).click( timeout=PAINT_MS )
+    text = page.get_by_test_id( "fleet-map-message-text" )
+    text.fill( "Which ruling do you need?" )
+    page.get_by_test_id( "fleet-map-message-send-btn" ).click( timeout=PAINT_MS )
+    error = page.get_by_test_id( "fleet-map-message-error" )
+    error.wait_for( state="visible", timeout=PAINT_MS )
+    assert error.inner_text().startswith( "Not sent:" )
+    assert text.input_value() == "Which ruling do you need?"
+    assert page.get_by_test_id( "fleet-map-notice" ).is_hidden()
+
+
+# Contrast of every piece of lettering in the panel against what is painted behind it. Colours go
+# through a canvas, so any CSS colour syntax and any transparency composite as the page does.
+_LOW_CONTRAST = """panel => {
+    const ink = document.createElement( 'canvas' ).getContext( '2d', { willReadFrequently : true } );
+    const paint = c => { ink.fillStyle = c; ink.fillRect( 0, 0, 1, 1 ); };
+    const light = () => {
+        const [ r, g, b ] = [ ...ink.getImageData( 0, 0, 1, 1 ).data ].slice( 0, 3 )
+            .map( v => v / 255 ).map( v => v <= 0.04045 ? v / 12.92 : ( ( v + 0.055 ) / 1.055 ) ** 2.4 );
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    let seen = 0;
+    const low = [];
+    for ( const n of [ panel, ...panel.querySelectorAll( '*' ) ] ) {
+        const words = [ ...n.childNodes ].filter( c => c.nodeType === 3 ).map( c => c.textContent ).join( '' ).trim();
+        if ( !/[A-Za-z0-9]/.test( words ) || !n.getClientRects().length || n.closest( ':disabled' ) ) continue;
+        const chain = [];
+        for ( let a = n; a; a = a.parentElement ) { chain.push( a ); if ( a === panel ) break; }
+        paint( '#fff' );
+        chain.reverse().forEach( a => paint( getComputedStyle( a ).backgroundColor ) );
+        const behind = light();
+        paint( getComputedStyle( n ).color );
+        const front = light();
+        const ratio = ( Math.max( front, behind ) + 0.05 ) / ( Math.min( front, behind ) + 0.05 );
+        seen += 1;
+        if ( ratio < 4.5 || behind < 0.6 ) low.push( `${ n.className || n.tagName } "${ words.slice( 0, 30 ) }" contrast ${ ratio.toFixed( 2 ) } on lightness ${ behind.toFixed( 2 ) }` );
+    }
+    return { seen, low };
+}"""
+
+
+def test_cards_drawer_and_pop_up_are_dark_lettering_on_a_light_ground( logged_in_page, client_url ):
+    page = logged_in_page
+    _open( page, client_url )
+    panel = page.locator( ".fleet-map-panel" )
+    page.locator( f"[data-testid=fleet-map-clipboard-btn][data-session-id='{WAITING_ID}']" ).click( timeout=PAINT_MS )
+    page.get_by_test_id( "fleet-map-drawer" ).wait_for( state="visible", timeout=PAINT_MS )
+    result = panel.evaluate( _LOW_CONTRAST )
+    assert result[ "seen" ] >= 10, f"only {result[ 'seen' ]} pieces of lettering were measured"
+    assert result[ "low" ] == [], "\n".join( result[ "low" ] )
+
+    page.get_by_test_id( "fleet-map-drawer-close-btn" ).click()
+    page.unroute( "**/api/fleet/map" )
+    page.get_by_test_id( "fleet-map-close-btn" ).click()
+    _open( page, client_url, body=_two_blocked_managers( "aaaa1111", "bbbb2222" ) )
+    _button( page, MANAGER_ID ).click( timeout=PAINT_MS )
+    popup = page.get_by_test_id( "fleet-map-message-popup" )
+    popup.wait_for( state="visible", timeout=PAINT_MS )
+    result = page.locator( ".fleet-map-panel" ).evaluate( _LOW_CONTRAST )
+    assert result[ "seen" ] >= 10
+    assert result[ "low" ] == [], "\n".join( result[ "low" ] )
