@@ -89,3 +89,4 @@ src/tests/e2e_ui/test_legacy_quiet_worker_priority.py
 src/tests/e2e_ui/test_capture_fields_round_trip.py
 src/tests/e2e_ui/test_the_x_dismisses_without_approving.py
 src/tests/e2e_ui/test_duplicate_check_page_takes_a_repo.py
+src/tests/e2e_ui/test_fleet_map_overlay_in_both_clients.py

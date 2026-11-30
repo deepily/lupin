@@ -46,6 +46,25 @@ def _hold_the_store( hold_dir ):
     SeatReportRepository.save_latest = held
 
 
+def _wire_refresh( main ):
+    """
+    Give the real app what its lifespan would, as far as sending a direct message needs.
+
+    Ensures:
+        - the config manager and the notification queue are set on lupin_app.main
+        - the refresh reply limit is 4 seconds, so a test can wait it out
+    """
+    from cosa.config.configuration_manager import ConfigurationManager
+    from cosa.rest.notification_fifo_queue import NotificationFifoQueue
+
+    main.config_mgr = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
+    if getattr( main.websocket_manager, "config_mgr", None ) is None:
+        main.websocket_manager.config_mgr = main.config_mgr
+    main.jobs_notification_queue = NotificationFifoQueue(
+        websocket_mgr=main.websocket_manager, emit_enabled=True, debug=False, verbose=False, fcm_wake_service=None )
+    get_config_manager().set_config( "fleet map refresh reply timeout seconds", 4 )
+
+
 def build_app():
     """
     Build the app to serve, pointed at the fake arbiter.
@@ -64,6 +83,8 @@ def build_app():
         _hold_the_store( os.environ[ "FLEET_REPORT_HOLD_DIR" ] )
     if os.environ.get( "FLEET_REPORT_REAL_APP" ):
         import lupin_app.main
+        if os.environ.get( "FLEET_REPORT_REFRESH" ):
+            _wire_refresh( lupin_app.main )
         return lupin_app.main.app
     app = FastAPI( title="fleet-report-own-server" )
     app.include_router( fleet_reports.router )

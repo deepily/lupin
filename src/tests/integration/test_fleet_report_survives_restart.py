@@ -52,7 +52,10 @@ class _FakeArbiter:
             def do_GET( self ):
                 fake.asked.set()
                 fake.release.wait( 30 )
-                rows = [ { "session_id": sid, "persona": persona } for sid, persona in fake.seats.items() ]
+                rows = [ { "session_id": sid, "persona": persona, "project": "lupin", "state": "working",
+                           "holding_on": "none", "stuck": False, "liveness": { "verdict": "LIVE" }, "role": "worker",
+                           "manager": None, "spawned_at": None, "hold_awaiting": None }
+                         for sid, persona in fake.seats.items() ]
                 body = json.dumps( { "fleet_arbiter": { "sessions": rows } } ).encode()
                 self.send_response( 200 )
                 self.send_header( "Content-Type", "application/json" )
