@@ -1483,6 +1483,21 @@ class ArbiterConsumerJob( AgenticJobBase ):
             self._render_sink( f"follow-through sweep error (swallowed, observer invariant): {e!r}" )
             return 0
 
+    def _hold_awaiting( self, session_id ):
+        """
+        What this seat's honoured hold is waiting for, for the published roster.
+
+        The `:7999` server cannot read hold files, so the arbiter publishes the one field it needs.
+
+        Ensures:
+            - returns the hold's awaiting string when the hold is honoured
+            - returns None with no hold reader, no hold, an expired or unreasoned hold, or no awaiting
+        """
+        if self._hold_reader_fn is None:
+            return None
+        hold = self._hold_reader_fn( session_id )
+        return hold.get( "awaiting" ) if is_honored( hold ) else None
+
     def _publish_fleet_snapshot( self, fleet_view, now, count_dm=True ):
         """
         Build, render and push the direct-state fleet snapshot.
@@ -1548,6 +1563,7 @@ class ArbiterConsumerJob( AgenticJobBase ):
             transcript_mtimes    = transcript_mtimes, # bug fb332fcd transcript-as-liveness (7th unconditional fail-safe signal)
             project_fn           = self._project_fn,
             spawned_at_fn        = self._spawned_at_fn,
+            hold_awaiting_fn     = self._hold_awaiting,
             alive_threshold_seconds = self.alive_threshold_seconds,  # bug 65d1247f: same threshold the peer-EDGE gate uses (:1029-30) → display agrees with edge logic
         )
         # Fleet-Status offline-lineage carry (2026-06-10): a reaped worker loses both

@@ -47,6 +47,7 @@ The plan is `src/rnd/v0.2.1/2026.09.27-console-tee-live-stream-plan.md`. They mu
 | `task_store_changed` | Task store | Server → Client | No — broadcast to every connected session subscribed to it, via `emit` |
 | `cron_job_switch_changed` | Scheduled jobs | Server → Client | No — broadcast to every connected session subscribed to it, via `emit_to_all`. Payload: the job's row from `GET /api/cron-jobs`, plus `type` and `timestamp` |
 | `prediction_hint_updated` | Forecast hint | Server → Client | No — sent to the asking user (and a job's listener) via `emit_to_user_or_listener_sync`. Payload: `notification_id` and `context_forecast`, the card's current Haiku forecast payload (`forecasting`, `ready`, `unavailable` or `forecast_timed_out`); sent only while `prediction engine context display enabled` is true |
+| `fleet_report_update` | Fleet map | Server → Client | No — broadcast to every connected session subscribed to it, via `emit`. Payload: `seat`, one card of `GET /api/fleet/map`, and `refresh`, the refresh summary |
 | `sys_time_update` | System | Server → Client | No (broadcast) |
 | `status` | System | Server → Client | Varies |
 | `error` | System | Server → Client | Varies |

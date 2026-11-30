@@ -80,5 +80,8 @@ The form and its limits are in `src/cosa/rest/fleet_report_schema.py`.
 |---|---|---|---|
 | POST | `/api/fleet/reports` | API key or JWT | Body `{ session_id, stable_session_id, persona, project, report }`. 200 the stored record; 409 `persona_mismatch` when the fleet state names another persona for the stable id; 422 a bad form |
 | GET | `/api/fleet/reports` | API key or JWT | `{ count, reports }`; `?session_id=` matches the stable id or the id at publish time |
+| GET | `/api/fleet/map` | API key or JWT | `{ snapshot_age, as_of, refresh, seats }`, one card per fleet session |
+| POST | `/api/fleet/refresh` | API key or JWT | Asks each seat that has the report tool and an old or missing report, then answers as the map does. Inside the cooldown it is 200 and sends nothing |
 
 A record carries `as_of` (server time, UTC) and `identity_verified`. The latter is false while the fleet state cannot confirm the persona. That check catches mistakes, not spoofing.
+Each answer or miss during a refresh is pushed as the `fleet_report_update` WebSocket event.
