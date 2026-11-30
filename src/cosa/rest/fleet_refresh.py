@@ -15,7 +15,7 @@ from cosa.agents.heartbeat_arbiter.fleet_render import _fmt_age
 from cosa.utils.iso_timestamp import parse_iso
 
 
-ASK_TEXT = "Fleet map refresh: publish your report now with publish_fleet_report."
+ASK_TEXT = "Fleet map refresh: publish your report now with publish_fleet_report. No reply to this message is needed."
 
 IDLE     = "idle"
 ASKING   = "asking"
