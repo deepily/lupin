@@ -16,7 +16,7 @@ The snapshot holds a hash of each row id, never the id.
 
 Not covered:
     - auth_audit_log: an audit trail is kept, so the check leaves it out.
-    - input_and_output, which has no column that says who wrote a row.
+    - input_and_output rows whose user_id is NULL: no signed-in user, or written before the column existed.
     - rows of a test user that the run itself deleted, in a table that names the user by id only.
 
 Exit codes:
@@ -46,13 +46,13 @@ from scripts.cleanup_test_made_rows import EXPECTED_DATABASE
 
 TEST_DOMAINS      = ( "test.com", "example.com" )
 LOGIN_ENV         = "LUPIN_TEST_INTERACTIVE_MOCK_JOBS_EMAIL"
-UNCOVERED         = "not covered: input_and_output has no column that says who wrote a row"
+UNCOVERED         = "not covered: input_and_output rows with no user_id"
 
 # an audit trail is kept by design, so rows a test adds to it are not a leak
 EXCLUDED_TABLES = ( "auth_audit_log", )
 
 # the tables a leaking test file clears of what it made, in delete order
-MADE_BY_TESTS = ( "prediction_log", "query_log", "job_history", "notifications" )
+MADE_BY_TESTS = ( "prediction_log", "query_log", "input_and_output", "job_history", "notifications" )
 
 # table -> ( primary key, columns naming a user by id, columns naming a user by email )
 OWNED_TABLES = {
@@ -61,6 +61,7 @@ OWNED_TABLES = {
     "email_verification_tokens" : ( "token",   ( "user_id", ),        () ),
     "failed_login_attempts"     : ( "id",      (),                    ( "email", ) ),
     "fcm_tokens"                : ( "id",      ( "user_id", ),        ( "user_email", ) ),
+    "input_and_output"          : ( "id",      ( "user_id", ),        () ),
     "job_history"               : ( "id_hash", ( "user_id", ),        ( "user_email", ) ),
     "notifications"             : ( "id",      ( "recipient_id", ),   () ),
     "password_reset_tokens"     : ( "token",   ( "user_id", ),        () ),

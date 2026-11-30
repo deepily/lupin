@@ -59,7 +59,36 @@ def test_a_run_that_leaves_nothing_passes_and_says_what_is_not_covered( db, tmp_
     snap = str( tmp_path / "s.json" )
     assert _main( db, [ "snapshot", snap ] )[ 0 ] == 0
     rc, said = _main( db, [ "check", snap ] )
-    assert rc == 0 and "passed" in said and "input_and_output" in said
+    assert rc == 0 and "passed" in said and "input_and_output rows with no user_id" in said
+
+
+def _io_row( run, key, user_id ):
+    run( "INSERT INTO input_and_output VALUES ( :k, :u )", k=key, u=user_id )
+
+
+def test_a_new_io_row_of_a_test_account_fails_the_check( db, tmp_path ):
+    snap = str( tmp_path / "s.json" )
+    _main( db, [ "snapshot", snap ] )
+    _io_row( db[ 1 ], 7001, "u-test" )
+    rc, said = _main( db, [ "check", snap ] )
+    assert rc == 1 and "input_and_output: 1 test-account rows left behind" in said and "7001" in said
+
+
+def test_io_rows_with_no_user_id_or_a_real_user_do_not_fail_the_check( db, tmp_path ):
+    snap = str( tmp_path / "s.json" )
+    _main( db, [ "snapshot", snap ] )
+    _io_row( db[ 1 ], 7002, None )
+    _io_row( db[ 1 ], 7003, "u-real" )
+    assert _main( db, [ "check", snap ] )[ 0 ] == 0
+
+
+def test_the_block_removes_its_io_rows_and_keeps_the_ones_with_no_user_id( db ):
+    block, said = _removing( db, sleep=lambda s: None )
+    with block:
+        _io_row( db[ 1 ], 7004, "u-test" )
+        _io_row( db[ 1 ], 7005, None )
+    assert [ r[ 0 ] for r in db[ 1 ]( "SELECT id FROM input_and_output" ) ] == [ 7005 ]
+    assert said == [ "[row-growth] removed 1 input_and_output rows this test file made" ]
 
 
 @pytest.mark.parametrize( "recipient", [ "u-test", "u-ex", "u-mock" ] )
