@@ -315,7 +315,7 @@ def _build_job_alert_loop( cfg, gateway, live_notify_fn, *, log_fn, clock=None )
 
     import cosa.utils.util as cu
     from lupin_arbiter_app.fleet_arbiter_loop import make_escalation_notify_fn
-    from lupin_arbiter_app.job_alert_watcher import JobAlertLoop, ROW_STATE_FILE, STATE_FILE, make_live_summary_fn, make_row_sync, registry_owners
+    from lupin_arbiter_app.job_alert_watcher import JobAlertLoop, ROW_STATE_FILE, STATE_FILE, make_live_summary_fn, make_row_sync, registry_owners, switched_off_jobs
     from cosa.agents.shared.worktree_straggler_tickets import RepositoryStragglerStore
 
     root = cu.get_project_root()
@@ -327,6 +327,7 @@ def _build_job_alert_loop( cfg, gateway, live_notify_fn, *, log_fn, clock=None )
         interval_seconds = int( cfg.get( "arbiter job alert interval seconds", default=300, return_type="int" ) ),
         clock            = clock,
         row_sync_fn      = make_row_sync( RepositoryStragglerStore(), lambda: registry_owners( root ), root + "/" + ROW_STATE_FILE, log_fn ),
+        off_fn           = lambda: switched_off_jobs( root ),
     )
 
 

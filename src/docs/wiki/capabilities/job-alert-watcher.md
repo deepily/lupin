@@ -9,7 +9,8 @@ pins:
   - lupin_arbiter_app.job_alert_watcher.decide@495d06cf93
   - lupin_arbiter_app.job_alert_watcher.delivered@35e5670140
   - lupin_arbiter_app.job_alert_watcher.make_live_summary_fn@ba181b86a9
-  - lupin_arbiter_app.job_alert_watcher.JobAlertLoop@14520cc074
+  - lupin_arbiter_app.job_alert_watcher.JobAlertLoop@52ee89b913
+  - lupin_arbiter_app.job_alert_watcher.switched_off_jobs@3e9981ff89
 ---
 # Job alert watcher
 
@@ -21,6 +22,7 @@ Tells Rick when a background job goes bad. It runs inside the :8001 arbiter ([[a
 - `alert_key` is the job id, plus `/target` for a target. `alert_message` names the job, target, state and first reason, cut to 300 characters with an ellipsis.
 - `due_alerts` sends one message for an entry with no stored time or whose own notification interval has passed, judged by `digest_due` ([[heartbeat-outreach-throttles]]). A time that cannot be read counts as due; a time in the future does not. `decide` returns the messages alone.
 - The new state holds only keys that are bad now, so a recovered job alerts at once next time.
+- `switched_off_jobs` names jobs whose switch is read and false. They get no alert or row change, and their alert time is forgotten. Open rows stay open.
 
 ## Delivery and state
 - `delivered` is true when any channel outcome is a delivered one or the durable post.
@@ -35,5 +37,4 @@ Tells Rick when a background job goes bad. It runs inside the :8001 arbiter ([[a
 - A row failure is logged `job_row_failed` and sent as an urgent alert, at most once an hour after one was delivered.
 
 ## Wiring
-- `make_live_summary_fn` builds the list `GET /api/jobs/summary` answers with, in this process. It imports the job service on first call.
-- The arbiter builds the loop only when `arbiter job alert enabled` is true; it ships false.
+- `make_live_summary_fn` builds the list `GET /api/jobs/summary` answers with, in this process. It imports the job service on first call. The arbiter builds the loop only when `arbiter job alert enabled` is true; it ships false.

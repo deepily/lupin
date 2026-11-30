@@ -5,6 +5,7 @@ Job alert watcher: tells Rick when a background job goes bad, inside the :8001 a
 Each poll reads the same job summary the jobs accordion shows. A job (or one target of a job) that is
 failing, silent or behind gets one alert. While it stays bad it is alerted again at most once per its own
 notification interval. A job that turns healthy is forgotten, so its next bad spell alerts at once.
+A job whose switch is off is skipped: it is not meant to run, so it gets no alert and no row.
 
 The interval comes from the summary, and the summary applies the run-time overrides file on every read.
 Changing a job's interval therefore needs no code change and no restart.
@@ -19,7 +20,7 @@ store, the clock and the logger. Unit tests drive them with a fake clock and nee
 import datetime
 import os
 import threading
-from typing import Any, Callable, Dict, List, Tuple
+from typing import Any, Callable, Dict, List, Set, Tuple
 
 from cosa.agents.heartbeat_arbiter.arbiter_journal import DELIVERED_OUTCOMES
 from cosa.agents.heartbeat_arbiter.operator_gate_routing import digest_due
@@ -275,6 +276,23 @@ def make_live_summary_fn( root: str ) -> Callable[ [], List[ dict ] ]:
     return summary
 
 
+def switched_off_jobs( root: str ) -> Set[ str ]:
+    """
+    Name the jobs an operator has switched off.
+
+    Requires:
+        - root is the Lupin root that holds src/conf/job-registry.json
+
+    Ensures:
+        - returns the ids of the jobs that read their switch and whose switch reads false now
+        - a switch that is missing or unreadable is not off, and neither is a switch nothing reads
+        - raises what the registry loader raises when the registry is unreadable or invalid
+    """
+    import cosa.rest.cron_job_switches as switches                # lazy, like the job service
+    import cosa.rest.job_registry as jr
+    return { j[ "job" ] for j in jr.load_registry( root )[ "jobs" ] if switches.is_honoured( j ) and switches.read_enabled( j[ "job" ] ) is False }
+
+
 class JobAlertLoop( StoppableDaemonMixin ):
     """The poll loop: read the summary, alert what is due, keep the state."""
 
@@ -291,6 +309,7 @@ class JobAlertLoop( StoppableDaemonMixin ):
         read_state_fn    : Callable = load_json_dict,
         write_state_fn   : Callable = write_json_atomic,
         row_sync_fn      : Any = None,
+        off_fn           : Any = None,
     ):
         """
         Hold the seams.
@@ -299,6 +318,7 @@ class JobAlertLoop( StoppableDaemonMixin ):
             - summary_fn returns the jobs list; notify_fn( message ) returns the sink's list of outcome dicts
             - interval_seconds is a positive int; clock has now() and sleep( seconds )
             - row_sync_fn is None, or make_row_sync's function: ( jobs, now ) returning a list of failure lines
+            - off_fn is None, or returns the ids of the jobs whose switch is off
         """
         self.summary_fn       = summary_fn
         self.notify_fn        = notify_fn
@@ -309,6 +329,7 @@ class JobAlertLoop( StoppableDaemonMixin ):
         self.read_state_fn    = read_state_fn
         self.write_state_fn   = write_state_fn
         self.row_sync_fn      = row_sync_fn
+        self.off_fn           = off_fn
         self._failure_alerted = None
         self._stop_event      = threading.Event()
         self._thread          = None
@@ -322,10 +343,14 @@ class JobAlertLoop( StoppableDaemonMixin ):
             - an alert that reached no channel is logged as job_alert_undelivered and its key keeps its old state, so the next poll tries it again
             - logs one job_alert event per message sent
             - returns the number of alerts delivered
-            - raises what summary_fn or notify_fn raises, before anything is saved
+            - a job off_fn names is neither alerted nor given to the row sync, and its alert time is forgotten
+            - raises what summary_fn, off_fn or notify_fn raises, before anything is saved
         """
         state                 = self.read_state_fn( self.state_path )
         jobs, now             = self.summary_fn(), self.clock.now()
+        if self.off_fn is not None:
+            off  = self.off_fn()
+            jobs = [ j for j in jobs if j[ "job" ] not in off ]
         alerts, new_state     = due_alerts( jobs, state, now )
         sent                  = 0
         for key, message in alerts:
