@@ -29,7 +29,12 @@ const POCHOLO  = "33333333-3333-4333-8333-333333333333";
 before( () => {
   if ( typeof globalThis.document === "undefined" ) GlobalRegistrator.register();
 } );
-beforeEach( () => document.body.replaceChildren() );
+// A map left open keeps its key listeners on the document, so each test closes the last one's.
+const live: Array<{ close: () => void }> = [];
+beforeEach( () => {
+  for ( const map of live.splice( 0 ) ) map.close();
+  document.body.replaceChildren();
+} );
 
 const snapshot = (): any => structuredClone( FIXTURE );
 const settle   = (): Promise<void> => new Promise( ( resolve ) => setImmediate( resolve ) );
@@ -64,6 +69,7 @@ function harness( answers: Array<unknown>, lib: any = approveLinks ): Harness {
     setTimeout   : ( fn, ms ) => { const t = { fn, ms, cancelled : false }; h.timers.push( t ); return t; },
     clearTimeout : ( t ) => { ( t as { cancelled: boolean } ).cancelled = true; },
   } );
+  live.push( h.map );
   return h;
 }
 
@@ -416,6 +422,7 @@ test( "the default timers are the page's own", async () => {
     request : async () => ( { seats : [], refresh : { cooldown_remaining_s : 600 } } ),
     sender : { transitionTask : async () => ( { ok : true } ) }, reader : async () => null,
   } );
+  live.push( map );
   map.open();
   await settle();
   assert.equal( ( $( "fleet-map-refresh-btn" ) as HTMLButtonElement ).disabled, true );
@@ -495,6 +502,7 @@ async function openedWithSlowReader(): Promise<{ h: ReturnType<typeof createFlee
     reader  : async () => { await gate; return { title : "Ticket of seat A", status : "queued", body : "A's body" }; },
     setTimeout : () => 0, clearTimeout : () => {},
   } );
+  live.push( h );
   h.open();
   await settle();
   clip( TIBERIUS ).click();
@@ -528,6 +536,7 @@ test( "a row read that answers after the overlay is closed is dropped without an
 test( "a row read that answers after close and reopen is not shown in the new overlay", async () => {
   const { h, release } = await openedWithSlowReader();
   h.close();
+  live.push( h );
   h.open();
   await settle();
   clip( TIBERIUS ).click();
@@ -780,4 +789,161 @@ test( "an answer link that is not an approve link is not drawn", async () => {
   const line = await questionLine( "https://example.invalid/" );
   assert.equal( line.querySelectorAll( "a" ).length, 0 );
   assert.match( line.textContent!, /no answer link$/ );
+} );
+
+// ── Keyboard ───────────────────────────────────────────────────────────────
+
+const key = ( name: string, init: KeyboardEventInit = {}, type = "keydown" ): KeyboardEvent => {
+  const ev = new KeyboardEvent( type, { key : name, bubbles : true, cancelable : true, ...init } );
+  ( document.activeElement || document.body ).dispatchEvent( ev );
+  return ev;
+};
+const focused  = (): Element | null => document.activeElement;
+const isOn     = ( el: Element | null ): void => assert.ok( focused() === el, `focus is on ${( focused() as HTMLElement )?.outerHTML.slice( 0, 120 )}` );
+const controls = (): HTMLElement[] => [ ...$( "fleet-map-overlay" ).querySelectorAll<HTMLElement>( "button, a[href]" ) ]
+  .filter( ( n ) => !( n as HTMLButtonElement ).disabled && !n.closest( "[hidden]" ) );
+const panel    = (): HTMLElement => document.querySelector<HTMLElement>( ".fleet-map-panel" )!;
+const openDrawerOf = ( id: string ): void => { clip( id ).focus(); clip( id ).click(); };
+
+test( "opening moves focus into the dialog, and closing gives it back to what had it", async () => {
+  const globe = document.body.appendChild( document.createElement( "button" ) );
+  globe.focus();
+  const h = await opened();
+  isOn( $( "fleet-map-close-btn" ) );
+  key( "Escape" );
+  assert.equal( h.map.isOpen(), false );
+  isOn( globe );
+} );
+
+test( "closing leaves focus alone when what had it is gone", async () => {
+  const globe = document.body.appendChild( document.createElement( "button" ) );
+  globe.focus();
+  const h = await opened();
+  globe.remove();
+  h.map.close();
+  assert.equal( h.map.isOpen(), false );
+} );
+
+test( "Tab wraps at both ends of the dialog and comes back in from outside", async () => {
+  await opened();
+  const list = controls();
+  list.at( -1 )!.focus();
+  assert.equal( key( "Tab" ).defaultPrevented, true );
+  isOn( list[ 0 ]! );
+  assert.equal( key( "Tab", { shiftKey : true } ).defaultPrevented, true );
+  isOn( list.at( -1 )! );
+  list[ 1 ]!.focus();
+  assert.equal( key( "Tab" ).defaultPrevented, false );
+  assert.equal( key( "Tab", { shiftKey : true } ).defaultPrevented, false );
+  panel().focus();
+  key( "Tab" );
+  isOn( list[ 0 ]! );
+  panel().focus();
+  key( "Tab", { shiftKey : true } );
+  isOn( list.at( -1 )! );
+  list[ 1 ]!.blur();
+  ( focused() as HTMLElement ).blur();
+  key( "Tab" );
+  isOn( list[ 0 ]! );
+} );
+
+test( "the page's own shortcuts do not hear keys while the map is open, and do again after", async () => {
+  const heard: string[] = [];
+  const listen = ( ev: Event ): void => { heard.push( `${ev.type} ${( ev as KeyboardEvent ).key}` ); };
+  document.addEventListener( "keydown", listen );
+  document.addEventListener( "keypress", listen );
+  const h = await opened();
+  key( "y" );
+  key( "y", {}, "keypress" );
+  openDrawerOf( CHEECH );
+  key( "Escape" );
+  assert.deepEqual( heard, [] );
+  h.map.close();
+  key( "n" );
+  key( "n", {}, "keypress" );
+  assert.deepEqual( heard, [ "keydown n", "keypress n" ] );
+  document.removeEventListener( "keydown", listen );
+  document.removeEventListener( "keypress", listen );
+} );
+
+test( "the clipboard moves focus into the drawer, and closing the drawer returns it to that card", async () => {
+  const h = await opened();
+  openDrawerOf( TIBERIUS );
+  isOn( $( "fleet-map-drawer-close-btn" ) );
+  key( "Escape" );
+  assert.equal( $( "fleet-map-drawer" ).hidden, true );
+  assert.equal( h.map.isOpen(), true );
+  isOn( clip( TIBERIUS ) );
+  openDrawerOf( CHEECH );
+  $( "fleet-map-drawer-close-btn" ).click();
+  isOn( clip( CHEECH ) );
+} );
+
+test( "a push repaints without losing the focused card button or drawer link", async () => {
+  const h = await opened();
+  clip( TIBERIUS ).focus();
+  const old = clip( TIBERIUS );
+  h.map.handleEvent( { seat : snapshot().seats[ 1 ] } );
+  assert.ok( clip( TIBERIUS ) !== old, "the card was not repainted" );
+  isOn( clip( TIBERIUS ) );
+  openDrawerOf( TIBERIUS );
+  const links = (): HTMLElement[] => [ ...$( "fleet-map-drawer" ).querySelectorAll<HTMLElement>( "a[href]" ) ];
+  const twice = links().findIndex( ( a, i ) => links().findIndex( ( b ) => b.getAttribute( "href" ) === a.getAttribute( "href" ) ) < i );
+  const at = twice < 0 ? links().length - 1 : twice;
+  links()[ at ]!.focus();
+  h.map.handleEvent( { seat : snapshot().seats[ 1 ] } );
+  isOn( links()[ at ]! );
+} );
+
+test( "a push leaves focus alone when it is not in the dialog", async () => {
+  const h = await opened();
+  ( focused() as HTMLElement ).blur();
+  h.map.handleEvent( { seat : snapshot().seats[ 1 ] } );
+  assert.ok( focused() === document.body, "the push moved focus" );
+} );
+
+test( "a row link keeps focus when its row text is drawn above it", async () => {
+  await opened();
+  openDrawerOf( TIBERIUS );
+  const link = (): HTMLElement => $( "fleet-map-drawer" ).querySelector<HTMLElement>( ".fleet-map-row-link" )!;
+  link().focus();
+  link().click();
+  await settle();
+  assert.ok( $( "fleet-map-drawer" ).querySelector( ".fleet-map-row-text" ), "no row text" );
+  isOn( link() );
+} );
+
+test( "a focused control that a repaint takes away or disables leaves focus on the panel", async () => {
+  const h = await opened( snapshot(), new Promise( () => {} ) );
+  refreshBtn().disabled = false;
+  refreshBtn().focus();
+  refreshBtn().click();
+  assert.equal( refreshBtn().disabled, true );
+  isOn( panel() );
+  h.map.handleEvent( structuredClone( STEP3.push_answered ) );
+  h.map.close();
+  const again = await opened( structuredClone( STEP3.refresh_reply ) );
+  $( "fleet-map-stop-btn" ).focus();
+  $( "fleet-map-stop-btn" ).click();
+  assert.equal( $( "fleet-map-stop-btn" ).hidden, true );
+  isOn( panel() );
+  again.map.close();
+} );
+
+test( "closing the drawer of a seat that left the map leaves focus on the panel", async () => {
+  const without = snapshot();
+  without.seats = without.seats.filter( ( s: any ) => s.session_id !== TIBERIUS );
+  await opened( snapshot(), without );
+  openDrawerOf( TIBERIUS );
+  refreshBtn().click();
+  await settle();
+  assert.equal( $( "fleet-map-drawer" ).hidden, true );
+  key( "Escape" );
+  isOn( panel() );
+} );
+
+test( "the sheet shows focus, and on a narrow screen hides the cards the drawer covers", () => {
+  const css = readFileSync( new URL( "../../../lupin_app/static/css/shared/fleet-map.css", import.meta.url ), "utf8" );
+  assert.match( css, /\.fleet-map-overlay :focus-visible,\s*\.fleet-map-globe:focus-visible \{\s*outline/ );
+  assert.match( css, /@media \(max-width: 700px\)[\s\S]*:has\(\.fleet-map-drawer:not\(\[hidden\]\)\) \.fleet-map-cards \{\s*visibility : hidden/ );
 } );

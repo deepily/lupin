@@ -368,6 +368,26 @@ function card( doc, seat, depth, stopped ) {
 }
 
 /**
+ * Whether a control can hold keyboard focus now.
+ *
+ * @param {any} node
+ * @returns {boolean}
+ */
+function usable( node ) {
+  return !node.disabled && !node.closest( "[hidden]" );
+}
+
+/**
+ * What a control is called, so that its repainted copy can be found.
+ *
+ * @param {Element} node
+ * @returns {string}
+ */
+function controlName( node ) {
+  return [ node.tagName, node.className, node.getAttribute( "data-session-id" ), node.getAttribute( "href" ) ].join( " " );
+}
+
+/**
  * Build the overlay controller for one page. Nothing is drawn until `open`.
  *
  * Requires:
@@ -380,6 +400,11 @@ function card( doc, seat, depth, stopped ) {
  *     - `open` mounts the overlay on `doc.body` and reads the snapshot; a second call does nothing
  *     - a 404 from the map route reads the stored reports instead; `request` puts `status` on its error
  *     - `close` removes it; a read still in flight is then ignored
+ *     - `open` moves focus into the dialog, and `close` gives it back to what had it
+ *     - Tab stays inside the open dialog, and the page's own key handlers hear nothing
+ *     - Escape closes the drawer first, then the overlay
+ *     - opening the drawer focuses its close button; closing it focuses that card's clipboard
+ *     - a repaint keeps focus on the same control, or on the panel when that control cannot hold it
  *     - `handleEvent` folds one pushed update into an open overlay; a closed one ignores it,
  *       because opening reads the snapshot again
  *     - an update pushed while a request is in flight is applied after that request's answer
@@ -461,10 +486,25 @@ export function createFleetMap( opts ) {
     ].filter( Boolean ) );
   }
 
+  // A repaint replaces or disables controls; the keyboard must not fall back to the page.
+  function keepingFocus( /** @type {() => void} */ repaint ) {
+    const had = /** @type {any} */ ( doc.activeElement );
+    if ( !nodes.overlay.contains( had ) ) return repaint();
+    const name = controlName( had );
+    const same = () => [ ...nodes.overlay.querySelectorAll( had.tagName ) ].filter( ( n ) => controlName( n ) === name );
+    const at   = same().indexOf( had );
+    repaint();
+    if ( had.isConnected && usable( had ) ) return;
+    const next = same()[ at ];
+    ( next && usable( next ) ? next : nodes.panel ).focus();
+  }
+
   function paint() {
-    paintHeader();
-    paintCards();
-    paintDrawer();
+    keepingFocus( () => {
+      paintHeader();
+      paintCards();
+      paintDrawer();
+    } );
     watchReplies();
   }
 
@@ -534,7 +574,7 @@ export function createFleetMap( opts ) {
     busy = true;
     nothingDue = false;
     nodes.error.hidden = true;
-    paintHeader();
+    keepingFocus( paintHeader );
     /** @type {any} */
     let body = null;
     try {
@@ -561,10 +601,21 @@ export function createFleetMap( opts ) {
     paint();
   }
 
+  function openDrawer( /** @type {string | null} */ sessionId ) {
+    drawerId = sessionId;
+    rowText  = null;
+    paintDrawer();
+    nodes.drawer.querySelector( ".fleet-map-drawer-close" ).focus();
+  }
+
   function closeDrawer() {
+    const from = drawerId;
     drawerId = null;
     rowText  = null;
     paintDrawer();
+    const back = [ ...nodes.cards.querySelectorAll( ".fleet-map-clipboard" ) ]
+      .find( ( b ) => b.getAttribute( "data-session-id" ) === from );
+    ( back || nodes.panel ).focus();
   }
 
   // The approve-link handlers claim their own clicks. Stopping the event here keeps a page-wide
@@ -578,7 +629,7 @@ export function createFleetMap( opts ) {
     const show = ( /** @type {Element} */ _anchor, /** @type {string} */ text ) => {
       if ( mine !== generation || openedFor !== drawerId ) return;
       rowText = text;
-      paintDrawer();
+      keepingFocus( paintDrawer );
     };
     return lib.handleApproveLinkClick( ev, ev.target, sender ) || lib.handleViewLinkClick( ev, ev.target, reader, show );
   }
@@ -601,15 +652,28 @@ export function createFleetMap( opts ) {
     } else if ( target.closest( ".fleet-map-drawer-close" ) ) {
       closeDrawer();
     } else if ( target.closest( ".fleet-map-clipboard" ) ) {
-      drawerId = target.closest( ".fleet-map-clipboard" ).getAttribute( "data-session-id" );
-      rowText  = null;
-      paintDrawer();
+      openDrawer( target.closest( ".fleet-map-clipboard" ).getAttribute( "data-session-id" ) );
     }
   }
 
+  // Tab goes round inside the dialog. Only the two ends and a stray focus need moving.
+  function wrapTab( /** @type {any} */ ev ) {
+    const list = /** @type {any[]} */ ( [ ...nodes.overlay.querySelectorAll( "button, a[href]" ) ] ).filter( usable );
+    const here = doc.activeElement;
+    const last = list.length - 1;
+    const stray = here === nodes.panel || !nodes.overlay.contains( here );
+    if ( !stray && here !== list[ ev.shiftKey ? 0 : last ] ) return;
+    ev.preventDefault();
+    list[ ev.shiftKey ? last : 0 ].focus();
+  }
+
+  // Caught on the way down: the page answers questions on Y, N and Escape, behind this dialog.
   function onKey( /** @type {any} */ ev ) {
-    if ( ev.key !== "Escape" ) return;
-    if ( drawerId !== null ) closeDrawer();
+    ev.stopPropagation();
+    if ( ev.type !== "keydown" ) return;
+    if ( ev.key === "Tab" ) wrapTab( ev );
+    else if ( ev.key !== "Escape" ) return;
+    else if ( drawerId !== null ) closeDrawer();
     else close();
   }
 
@@ -635,13 +699,14 @@ export function createFleetMap( opts ) {
       cards   : el( doc, "ul", { class : "fleet-map-cards" }, el( doc, "li", { class : "fleet-map-empty" }, "Loading…" ) ),
       drawer  : el( doc, "aside", { class : "fleet-map-drawer", "data-testid" : "fleet-map-drawer", hidden : true } ),
     };
-    parts.overlay = el( doc, "div", { class : "fleet-map-overlay", "data-testid" : "fleet-map-overlay", role : "dialog", "aria-modal" : "true", "aria-label" : "Fleet map" },
-      el( doc, "div", { class : "fleet-map-panel" },
-        el( doc, "header", { class : "fleet-map-header" },
-          el( doc, "h2", {}, "🌐 Fleet map" ), parts.age, parts.summary, parts.waiting, parts.refresh, parts.stop,
-          button( "fleet-map-close", "fleet-map-close-btn", "✕" ) ),
-        parts.error,
-        el( doc, "div", { class : "fleet-map-body" }, parts.cards, parts.drawer ) ) );
+    const closeButton = button( "fleet-map-close", "fleet-map-close-btn", "✕" );
+    parts.panel = el( doc, "div", { class : "fleet-map-panel", tabindex : "-1" },
+      el( doc, "header", { class : "fleet-map-header" },
+        el( doc, "h2", {}, "🌐 Fleet map" ), parts.age, parts.summary, parts.waiting, parts.refresh, parts.stop, closeButton ),
+      parts.error,
+      el( doc, "div", { class : "fleet-map-body" }, parts.cards, parts.drawer ) );
+    parts.overlay = el( doc, "div", { class : "fleet-map-overlay", "data-testid" : "fleet-map-overlay", role : "dialog", "aria-modal" : "true", "aria-label" : "Fleet map" }, parts.panel );
+    parts.opener = doc.activeElement;
     nodes    = parts;
     snapshot = null;
     drawerId = null;
@@ -651,8 +716,10 @@ export function createFleetMap( opts ) {
     cooling  = false;
     queued   = [];
     nodes.overlay.addEventListener( "click", onClick );
-    doc.addEventListener( "keydown", onKey );
+    doc.addEventListener( "keydown", onKey, true );
+    doc.addEventListener( "keypress", onKey, true );
     doc.body.append( nodes.overlay );
+    closeButton.focus();
     load( "GET", FLEET_MAP_PATH, "The fleet map could not be read." );
   }
 
@@ -663,9 +730,12 @@ export function createFleetMap( opts ) {
     if ( cooldown !== null ) cancel( cooldown );
     cooldown = null;
     cancelReplyWatch();
-    doc.removeEventListener( "keydown", onKey );
+    doc.removeEventListener( "keydown", onKey, true );
+    doc.removeEventListener( "keypress", onKey, true );
+    const opener = nodes.opener;
     nodes.overlay.remove();
     nodes = null;
+    if ( opener && opener.isConnected ) opener.focus();
   }
 
   function handleEvent( /** @type {any} */ update ) {

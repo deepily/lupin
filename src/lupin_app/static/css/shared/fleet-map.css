@@ -88,6 +88,16 @@
     display : none;
 }
 
+.fleet-map-overlay :focus-visible,
+.fleet-map-globe:focus-visible {
+    outline        : 2px solid #4c8df6;
+    outline-offset : 2px;
+}
+
+.fleet-map-card:focus-within {
+    border-color : #4c8df6;
+}
+
 .fleet-map-error {
     margin  : 0;
     padding : 0.5rem 1rem;
@@ -224,6 +234,11 @@
 
     .fleet-map-body {
         position : relative;
+    }
+
+    /* The drawer covers the cards here, so they must not take focus behind it. */
+    .fleet-map-body:has(.fleet-map-drawer:not([hidden])) .fleet-map-cards {
+        visibility : hidden;
     }
 
     .fleet-map-drawer {
