@@ -380,3 +380,5 @@ def test_the_inline_smoke_test_runs_to_the_end( capsys ):
     output = capsys.readouterr().out
     assert "smoke test completed successfully" in output
     assert "Smoke test failed" not in output
+    # the from_config step catches its own errors, so require its success line
+    assert "from_config loaded successfully" in output
