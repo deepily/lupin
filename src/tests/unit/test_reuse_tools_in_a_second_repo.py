@@ -127,6 +127,16 @@ def test_test_lookups_are_refused_by_message_for_a_repo_whose_tests_cannot_be_in
     assert rt.fetch_similar_impl( ENTRY, rt.context_from_environment( checkout ), language="py", include_tests=True ) == refusal
 
 
+def test_an_ordinary_lookup_answers_for_a_repo_whose_index_reads_dart( mobile, config, monkeypatch ):   # noqa: F811
+    checkout, _ = mobile
+    ( checkout / "lib" ).mkdir()
+    config.set_config( f"external repo {MOBILE} index languages", "py,dart" )
+    config.set_config( f"external repo {MOBILE} index source dirs", "app, lib" )
+    ( checkout / "lib" / "main.dart" ).write_text( "void main() {}\n", encoding="utf-8" )
+    answer = run_one_lookup( checkout, monkeypatch )                                   # no include_tests
+    assert answer[ "status" ] == "ok", answer
+
+
 def test_test_lookups_are_still_offered_for_lupin( tmp_path ):
     root = make_lupin_repo( tmp_path )
     ( root / "src" / "tests" ).mkdir( parents=True, exist_ok=True )
