@@ -32,8 +32,8 @@
       ],
       "depends_on": [ { "row": "cccccccc-cccc-4ccc-8ccc-cccccccccccc", "why": "shares the schema" } ],
       "questions": [
-        { "text": "Approve the migration row?", "expired": false, "row": "dddddddd-dddd-4ddd-8ddd-dddddddddddd", "approvable": true },
-        { "text": "Which port?", "expired": true, "row": null, "approvable": false }
+        { "text": "Approve the migration row?", "expired": false, "row": "dddddddd-dddd-4ddd-8ddd-dddddddddddd", "approvable": true, "answer_link": "/app/tasks/approve?row=dddddddd-dddd-4ddd-8ddd-dddddddddddd" },
+        { "text": "Which port?", "expired": true, "row": null, "approvable": false, "answer_link": null }
       ],
       "changes_since_report": [ "changed by cheech since this report" ],
       "timeline": [

@@ -259,8 +259,9 @@ function timelineLane( doc, segments ) {
 /**
  * One open question, with its links.
  *
- * The approve link is drawn only for a row the server says is still held.
+ * The approve link is the server's `answer_link`, which it sends only for a row still held.
  * On any other row the approve-link module would redraw it as "approved ✅".
+ * With no link the question is answered in its notification card, and the line says so.
  *
  * @param {Document} doc
  * @param {any} question
@@ -268,7 +269,9 @@ function timelineLane( doc, segments ) {
  */
 function questionParts( doc, question ) {
   const parts = [ question.expired ? "expired question: " : "", question.text ];
-  if ( question.row && question.approvable ) parts.push( " ", el( doc, "a", { href : APPROVE_PREFIX + question.row }, "approve ☐" ) );
+  const link = question.answer_link;
+  if ( link && link.startsWith( APPROVE_PREFIX ) ) parts.push( " ", el( doc, "a", { href : link }, "approve ☐" ) );
+  else parts.push( " ", el( doc, "span", { class : "fleet-map-answer-where" }, "answer it in its notification card" ) );
   if ( question.row ) parts.push( " ", rowLink( doc, question.row ) );
   return parts;
 }

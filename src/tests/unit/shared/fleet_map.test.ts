@@ -734,3 +734,32 @@ test( "the reply timer is cancelled when no card is asking, on close and on a ne
   assert.equal( replyTimers( again ).length, 1 );
   again.map.close();
 } );
+
+// ── Where a question is answered ───────────────────────────────────────────
+
+async function questionLine( answer_link: string | null ): Promise<HTMLElement> {
+  const data = snapshot();
+  data.seats[ 1 ].questions = [ { text : "Which one?", expired : false, row : null, approvable : answer_link !== null, answer_link } ];
+  await opened( data );
+  clip( TIBERIUS ).click();
+  return [ ...$( "fleet-map-drawer" ).querySelectorAll<HTMLElement>( "li" ) ].find( ( li ) => li.textContent!.startsWith( "Which one?" ) )!;
+}
+
+test( "a question with an answer link draws that link and no notification-card sentence", async () => {
+  const link = "/app/tasks/approve?row=eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+  const line = await questionLine( link );
+  assert.equal( line.querySelector( "a" )!.getAttribute( "href" ), link );
+  assert.doesNotMatch( line.textContent!, /notification card/ );
+} );
+
+test( "a question with no answer link says to answer it in its notification card", async () => {
+  const line = await questionLine( null );
+  assert.equal( line.querySelectorAll( "a" ).length, 0 );
+  assert.match( line.textContent!, /answer it in its notification card$/ );
+} );
+
+test( "an answer link that is not an approve link is not drawn", async () => {
+  const line = await questionLine( "https://example.invalid/" );
+  assert.equal( line.querySelectorAll( "a" ).length, 0 );
+  assert.match( line.textContent!, /notification card/ );
+} );
