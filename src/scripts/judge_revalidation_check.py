@@ -30,7 +30,7 @@ from sqlalchemy import text
 import cosa.utils.util as cu
 import arm_forecast_pairs
 from cosa.agents.prediction_engine import context_baseline
-from cosa.repo.symindex.librarian_tick import LiveStore
+from cosa.repo.symindex.librarian_tick import LiveStore, _live_store
 from cosa.research.judge_validation import draw, scoring
 from cosa.research.preference_replay.cohorts import answer_source_of
 from cosa.rest.postgres_models import Notification, PredictionArmForecast
@@ -292,9 +292,7 @@ def live_store():
     Ensures:
         - returns a RevalidationStore over the configured server and the outbound key
     """
-    from lupin_cli.claude_code.hooks.lib import task_store_client
-    from lupin_cli.claude_code.hooks.lib.task_store_settings import load_task_store_settings
-    return RevalidationStore( load_task_store_settings(), task_store_client.read_api_key(), task_store_client )
+    return _live_store( RevalidationStore )
 
 
 @contextlib.contextmanager

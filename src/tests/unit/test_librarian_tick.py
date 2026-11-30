@@ -959,3 +959,13 @@ def test_a_typed_run_on_another_repo_with_no_job_name_is_refused_before_the_stor
 def test_another_repos_row_without_its_own_key_or_prefix_is_refused( second_repo, monkeypatch, missing ):
     monkeypatch.setattr( lt.jr, "load_registry", lambda given: { "jobs": [ { k: v for k, v in SCRATCH_ROW.items() if k != missing } ] } )
     assert second_repo.tick() == 1 and "needs correlation_key and rollup_prefix" in second_repo.err.getvalue() and second_repo.store.created == []
+
+
+def test_the_live_store_builder_makes_a_plain_store_unless_given_a_class( monkeypatch ):
+    from lupin_cli.claude_code.hooks.lib import task_store_client, task_store_settings
+    monkeypatch.setattr( task_store_client, "read_api_key", lambda: "k" )
+    monkeypatch.setattr( task_store_settings, "load_task_store_settings", lambda: { "api_base_url": "u" } )
+    class Mine( lt.LiveStore ): pass
+    plain, mine = lt._live_store(), lt._live_store( Mine )
+    assert ( type( plain ), type( mine ) ) == ( lt.LiveStore, Mine )
+    assert ( plain.settings, plain.api_key, plain.client ) == ( { "api_base_url": "u" }, "k", task_store_client )

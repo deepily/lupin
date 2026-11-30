@@ -342,4 +342,5 @@ def test_the_live_store_is_built_on_the_hooks_client( monkeypatch ):
     monkeypatch.setattr( task_store_client, "read_api_key", lambda: "k" )
     monkeypatch.setattr( task_store_settings, "load_task_store_settings", lambda: { "api_base_url": "u" } )
     store = jrc.live_store()
+    assert type( store ) is jrc.RevalidationStore
     assert ( store.settings, store.api_key, store.client, store.filer_tool ) == ( { "api_base_url": "u" }, "k", task_store_client, jrc.FILER_TOOL )

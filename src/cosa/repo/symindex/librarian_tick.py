@@ -640,11 +640,19 @@ def manage_cron( args, root, environ, now, out, err, cmd, backup_dir, tag, owner
         return 1
 
 
-def _live_store():
-    """Build the store adapter over the live task-store client."""
+def _live_store( store_class=None ):
+    """
+    Build the store adapter over the live task-store client.
+
+    Requires:
+        - store_class is None for LiveStore, or a class that takes LiveStore's arguments
+
+    Ensures:
+        - returns one store_class over the configured server, the outbound key and the hooks' client
+    """
     from lupin_cli.claude_code.hooks.lib import task_store_client as client
     from lupin_cli.claude_code.hooks.lib.task_store_settings import load_task_store_settings
-    return LiveStore( load_task_store_settings(), client.read_api_key(), client )
+    return ( store_class or LiveStore )( load_task_store_settings(), client.read_api_key(), client )
 
 
 def _live_librarian( environ, pending_path, log, context, row ):
