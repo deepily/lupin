@@ -77,6 +77,7 @@ test( "the globe is on the focus bar while the bar has no sender icons", () => {
 test( "a click on the globe opens the overlay on the body and reads the map with this client's fetch", async () => {
   const ui = makeUI();
   document.addEventListener( "click", ( ev ) => ui._handleFleetMapGlobeClick( ev ), { once : true } );
+  document.querySelector<HTMLButtonElement>( "#fleet-map-globe-btn" )!.disabled = false;
   document.querySelector<HTMLElement>( "#fleet-map-globe-btn" )!.click();
   await settle();
   assert.deepEqual( ui.fetched, [ "GET /api/fleet/map" ] );
@@ -84,6 +85,50 @@ test( "a click on the globe opens the overlay on the body and reads the map with
   assert.ok( overlay.parentElement === document.body, "overlay.parentElement is not document.body" );
   assert.equal( overlay.querySelectorAll( '[data-testid="fleet-map-card"]' ).length, 3 );
   ui._fleetMapInstance.close();
+} );
+
+test( "the globe answers a click while the page is still starting, and reads the map once signed in", async () => {
+  const proto = ( globalThis as any ).NotificationsUI.prototype;
+  const real  = { setupAuthentication : proto.setupAuthentication, authedFetch : proto.authedFetch };
+  const fetched: string[] = [];
+  const added: Array<[ string, EventListener ]> = [];
+  let signIn: () => void = () => {};
+  // The constructor builds two caches that other scripts on the page define.
+  const g = globalThis as any;
+  g.TTSAudioCache      = class {};
+  g.JobCompletionCache = class {};
+  // Start-up stops at authentication, so every later step is still to come.
+  proto.setupAuthentication = () => new Promise<void>( ( resolve ) => { signIn = resolve; } );
+  proto.authedFetch = async ( url: string ) => { fetched.push( url ); return { ok : true, status : 200, json : async () => structuredClone( FIXTURE ) }; };
+  try {
+    assert.equal( document.querySelector<HTMLButtonElement>( "#fleet-map-globe-btn" )!.disabled, true, "the page ships it disabled" );
+    // The constructor's document listeners would outlive this test, so they are recorded and removed.
+    const add = document.addEventListener.bind( document );
+    document.addEventListener = ( ( type: string, fn: EventListener, opts?: boolean ) => { added.push( [ type, fn ] ); add( type, fn, opts ); } ) as typeof document.addEventListener;
+    const ui = new ( globalThis as any ).NotificationsUI();
+    document.addEventListener = add;
+    const globe = document.querySelector<HTMLButtonElement>( "#fleet-map-globe-btn" )!;
+    assert.equal( globe.disabled, false );
+    globe.click();
+    await settle();
+    assert.equal( document.querySelectorAll( '[data-testid="fleet-map-overlay"]' ).length, 1 );
+    assert.deepEqual( fetched, [] );
+    // Stop start-up after authentication: the rest of it is not under test.
+    ui.initializeFilterUI = () => { throw new Error( "stop here" ); };
+    ui.error = () => {};
+    ui.updateStatus = () => {};
+    signIn();
+    await settle();
+    await settle();
+    assert.deepEqual( fetched, [ "/api/fleet/map" ] );
+    assert.equal( document.querySelectorAll( '[data-testid="fleet-map-card"]' ).length, 3 );
+    ui._fleetMapInstance.close();
+  } finally {
+    Object.assign( proto, real );
+    for ( const [ type, fn ] of added ) document.removeEventListener( type, fn );
+    delete g.TTSAudioCache;
+    delete g.JobCompletionCache;
+  }
 } );
 
 test( "a click anywhere else opens nothing", () => {
@@ -120,6 +165,7 @@ test( "a read the server never answers is given up after ten seconds", async () 
       options.signal.addEventListener( "abort", () => no( new Error( "aborted" ) ) );
     } );
     const request = ui._fleetMapRequest( "GET", "/api/fleet/map" );
+    await settle();
     abort.abort();
     await assert.rejects( request, /aborted/ );
     assert.equal( waited, 10_000 );

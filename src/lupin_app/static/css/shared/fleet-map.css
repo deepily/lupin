@@ -24,6 +24,12 @@
     display : none;
 }
 
+/* Disabled until the page's script has wired it. */
+.fleet-map-globe:disabled {
+    opacity : 0.45;
+    cursor  : default;
+}
+
 .fleet-map-overlay {
     position        : fixed;
     inset           : 0;
