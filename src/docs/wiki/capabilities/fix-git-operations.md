@@ -16,11 +16,12 @@ Two cooperating classes turn an applied fix into a commit, a branch and optional
 - `create_fix_branch` checks out a new branch named exactly as the slug it is given.
 - `push_branch` pushes one explicit refspec, never forces, and refuses any name that is not `fix/<name>`.
 - `create_pr` calls `gh pr create`. It detects once whether `gh` is installed and reports failure when it is not.
+- `require_git_strategy` returns `commit` or `branch_and_pr` unchanged and raises `ValueError` for any other value, naming the setting.
 - `GitStrategist.generate_slug` returns `fix/<date>-<up to three words>`, or `fix/<date>-fix` when the text has no words.
 - Under the `commit` strategy, `commit_and_pr_single` and `commit_and_pr_multi` commit on the current branch only.
 - Under `branch_and_pr` they make a fix branch and commit. With pushing enabled they push and open a pull request, or stop at the branch without `gh`.
 
 ## Invariants
 - With pushing switched off, which is the default, nothing is pushed and no pull request is opened. The error names the flag.
-- On a `branch_and_pr` error, the original branch is checked out again before returning.
-- The strategist never raises. Its result always has `git_strategy`, `commit_hash`, `branch_name`, `pr_url` and `error`.
+- After a failed push or an exception on `branch_and_pr`, the original branch is checked out again. A detached worktree goes back to its commit.
+- The strategist's two commit methods never raise. Both results have `git_strategy`, `branch_name`, `pr_url` and `error`, plus `commit_hash` (single) or `commit_hashes` (multi).

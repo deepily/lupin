@@ -29,3 +29,4 @@ How a run starts from a failed test suite job, how failures are first grouped, a
 ## Invariants
 - `list_resume_candidates` and `fuzzy_match_candidates` return an empty list on any error and never raise.
 - The lead and worker model ids of `TestFixExpediterConfig` have no default in code; a missing INI key raises `MissingConfigKeyError`.
+- `git_strategy` is `commit` (default) or `branch_and_pr`. The job refuses any other value when it starts.
