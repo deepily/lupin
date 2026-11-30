@@ -48,3 +48,10 @@ def test_the_second_repos_librarian_runs_its_vector_check( scratch, monkeypatch 
     assert len( filed ) == 1 and ( filed[ 0 ][ "project" ], filed[ 0 ][ "correlation_key" ] ) == ( sr.NAME, sr.LIBRARIAN_KEY )
     assert f"Rebuild: python -m cosa.repo.symindex.vector_refresh --force --root {scratch[ 'root' ]}\n" in filed[ 0 ][ "body" ]
     assert sr.folder_snapshot( scratch[ "lupin" ] ) == scratch[ "before" ]
+
+
+def test_lupins_stale_row_keeps_its_title_and_a_rebuild_command_with_no_root():
+    status = { "reasons": [ "old" ], **{ k: None for k in ( "built_at", "age_hours", "index_differs", "missing_purpose_lines", "last_outcome", "last_error", "last_attempt_at", "checked_at" ) } }
+    title, body = vector_status.stale_row( status, "/a/lupin/checkout" )
+    assert title == "[LUPIN] reuse vector set is stale"
+    assert "Rebuild: python -m cosa.repo.symindex.vector_refresh --force\n" in body and "--root" not in body
