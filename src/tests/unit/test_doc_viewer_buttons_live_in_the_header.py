@@ -170,6 +170,17 @@ def test_the_open_hamburger_menu_paints_above_the_buttons( open_viewer ):
     assert covered == [], f"menu links covered by the buttons: {covered}"
 
 
+def test_a_narrow_header_wraps_whole_buttons_onto_more_rows( open_viewer ):
+    """Without wrapping, the row squeezes each button until its label breaks over two lines."""
+    wide   = open_viewer( FILE_PATH, 1280 ).evaluate( _GEOMETRY, FILE_BUTTONS )[ "buttons" ]
+    narrow = open_viewer( FILE_PATH, 320 ).evaluate( _GEOMETRY, FILE_BUTTONS )[ "buttons" ]
+    one_line = wide[ 0 ][ "bottom" ] - wide[ 0 ][ "top" ]
+    assert len( { b[ "top" ] for b in wide } ) == 1
+    assert len( { b[ "top" ] for b in narrow } ) > 1, "four buttons cannot fit one 320px row, so they should wrap"
+    for b in narrow:
+        assert b[ "bottom" ] - b[ "top" ] == pytest.approx( one_line, abs=1 ), f"{b[ 'id' ]} is squeezed onto two lines"
+
+
 def test_a_page_with_no_header_still_covers_nothing( open_viewer ):
     page = open_viewer( FILE_PATH, 500, with_nav=False )
     assert page.locator( "#lupin-nav" ).count() == 0
