@@ -279,11 +279,15 @@ def _load_bridge_object( path ):
           caller's existing parse-failure branch handles it
 
     Raises:
-        - json.JSONDecodeError for malformed JSON or JSON that is not an object
+        - json.JSONDecodeError for bytes that do not decode, malformed JSON or JSON that is not an object
         - OSError if the file cannot be read
     """
-    with open( path ) as f:
-        data = json.load( f )
+    try:
+        with open( path ) as f:
+            data = json.load( f )
+    except UnicodeDecodeError as e:
+        # A ValueError that no caller's ( JSONDecodeError, OSError ) branch catches.
+        raise json.JSONDecodeError( f"bridge is not text: {e.reason}", "", 0 ) from e
     if not isinstance( data, dict ):
         raise json.JSONDecodeError( "bridge JSON is not an object", "", 0 )
     return data
