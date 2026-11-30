@@ -351,5 +351,19 @@ class TestExceptionRestoresOriginalBranch( unittest.IsolatedAsyncioTestCase ):
                     self.assertEqual( result[ "error" ], "voice down" )
                     ops.checkout_branch.assert_awaited_once_with( "main" )
 
+    async def test_a_failed_restore_is_logged_and_keeps_the_first_error( self ):
+        restores = (
+            ( "raises",  AsyncMock( side_effect=OSError( "checkout died" ) ), "checkout died" ),
+            ( "refused", AsyncMock( return_value={ "success": False, "error": "dirty tree" } ), "dirty tree" ),
+        )
+        for method in ( "single", "multi" ):
+            for label, checkout, reason in restores:
+                with self.subTest( method=method, restore=label ):
+                    ops = make_git_ops( create_pr=AsyncMock( side_effect=OSError( "boom" ) ), checkout_branch=checkout )
+                    with self.assertLogs( "cosa.agents.shared.git_strategist", level="ERROR" ) as logs:
+                        result = await self._call( method, ops, True )
+                    self.assertEqual( result[ "error" ], "boom" )
+                    self.assertIn( f"could not go back to main: {reason}", "\n".join( logs.output ) )
+
 if __name__ == "__main__":
     unittest.main()

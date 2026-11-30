@@ -146,6 +146,7 @@ class GitStrategist:
             "pr_url"       : None,
             "error"        : None,
         }
+        original_branch = None   # set once branch_and_pr has read it; the error path goes back to it
 
         try:
             require_git_strategy( git_strategy, "git_strategy" )
@@ -203,7 +204,7 @@ class GitStrategist:
             await self._open_pr_and_restore( git_ops, slug, pr_title, pr_body, original_branch, notify_fn, result )
 
         except Exception as e:
-            await self._report_git_error( "Git strategy error", e, notify_fn, result )
+            await self._report_git_error( "Git strategy error", e, git_ops, original_branch, notify_fn, result )
 
         return result
 
@@ -273,6 +274,8 @@ class GitStrategist:
         if not clusters:
             result[ "error" ] = "commit_and_pr_multi called with empty clusters list"
             return result
+
+        original_branch = None   # set once branch_and_pr has read it; the error path goes back to it
 
         try:
             require_git_strategy( git_strategy, "git_strategy" )
@@ -396,7 +399,7 @@ class GitStrategist:
             await self._open_pr_and_restore( git_ops, slug, pr_title, pr_body, original_branch, notify_fn, result )
 
         except Exception as e:
-            await self._report_git_error( "commit_and_pr_multi error", e, notify_fn, result )
+            await self._report_git_error( "commit_and_pr_multi error", e, git_ops, original_branch, notify_fn, result )
 
         return result
 
@@ -432,16 +435,25 @@ class GitStrategist:
         if original_branch:
             await git_ops.checkout_branch( original_branch )
 
-    async def _report_git_error( self, label: str, error: Exception, notify_fn: Callable, result: dict ) -> None:
+    async def _report_git_error( self, label: str, error: Exception, git_ops, original_branch: Optional[ str ], notify_fn: Callable, result: dict ) -> None:
         """
-        Record an unexpected git error in the result, the log and an urgent notification.
+        Record an unexpected git error, go back to the original branch, notify urgently.
 
         Ensures:
             - result[ "error" ] is the error's text and the log line starts with label
-            - never raises: an error from notify_fn is swallowed
+            - original_branch is checked out when its name is not empty, before the notification
+            - a checkout that raises or reports failure is logged; result[ "error" ] keeps the first error
+            - never raises: errors from git_ops and notify_fn are caught
         """
         logger.error( f"{label}: {error}" )
         result[ "error" ] = str( error )
+        if original_branch:
+            try:
+                restored = await git_ops.checkout_branch( original_branch )
+                if not restored[ "success" ]:
+                    logger.error( f"{label}: could not go back to {original_branch}: {restored[ 'error' ]}" )
+            except Exception as restore_error:
+                logger.error( f"{label}: could not go back to {original_branch}: {restore_error}" )
         try:
             await notify_fn( f"Git error: {error}", priority="urgent" )
         except Exception:
