@@ -36,11 +36,16 @@ def publish_fleet_report_impl(
         - the four identity values come from the caller's session bridge
 
     Ensures:
+        - with no persona nothing is sent, and the result's reason is no_persona
         - an omitted form part is left out of the body, so the server applies its own default
         - returns the stored record on success, otherwise the task_store_request error shape;
           the server's validation and persona refusals surface verbatim
         - never raises
     """
+    if not persona:
+        return { "status": "error", "reason": "no_persona",
+                 "detail": "This session has no voice persona, so its report cannot be filed under a name." }
+
     report = { "headline": headline, "work_state": work_state }
     parts  = { "now": now, "just_finished": just_finished, "up_next": up_next,
                "blocked_on": blocked_on, "depends_on": depends_on }

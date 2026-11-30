@@ -583,15 +583,15 @@ def _watch_bridge_for_changes( stop_event=None, poll_interval=2.0, max_iteration
 
             last_mtime = current_mtime
 
-            # The fleet map's reminder and refresh ask only a seat whose bridge says it has the
-            # report tool. A guessed bridge is a colleague's, so it is never marked.
-            if resolution_source != SOURCE_CWD_FALLBACK:
-                mark_fleet_report_tool( _read_session_file( bridge_path ) )
-
             # Re-read the session ID
             file_id = _read_session_file( bridge_path )
             if not file_id:
                 continue
+
+            # The fleet map's reminder and refresh ask only a seat whose bridge says it has the
+            # report tool. A guessed bridge is a colleague's, so it is never marked.
+            if resolution_source != SOURCE_CWD_FALLBACK:
+                mark_fleet_report_tool( file_id )
 
             new_suffix = file_id[:8]
             if new_suffix != last_session_id:
@@ -5073,15 +5073,14 @@ def publish_fleet_report(
 
     meta    = _get_cc_metadata()
     persona = ( meta.get( "voice_persona" ) or { } ).get( "name" )
-    if not persona:
-        return { "status": "error", "reason": "no_persona",
-                 "detail": "This session has no voice persona, so its report cannot be filed under a name." }
 
     return publish_fleet_report_impl(
         api_base_url      = _get_server_url(),
         api_key           = _mcp_outbound_api_key(),
         session_id        = meta[ "session_id" ],
-        stable_session_id = meta[ "stable_session_id" ],
+        # The CLAUDE_SESSION_ID tier of the metadata has no stable id, and no persona either,
+        # so the implementation refuses that seat before the missing id is sent.
+        stable_session_id = meta.get( "stable_session_id" ),
         persona           = persona,
         project           = CANONICAL_PROJECT,
         headline          = headline,
