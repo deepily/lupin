@@ -26,17 +26,18 @@ PREFILL  = "Want to walk me through your blockers?"
 SECOND   = "eeeeeeee-5555-4555-8555-555555555555"
 CALM     = "ffffffff-6666-4666-8666-666666666666"
 CALM_KID = "99999999-7777-4777-8777-777777777777"
+LONE     = "88888888-8888-4888-8888-888888888888"
 
 
 def _two_blocked_managers( first_job, second_job ):
     """Two blocked managers, one blocked worker, one manager who is not blocked and its worker."""
     seats = [
-        _seat( MANAGER_ID, "cheech", manager_session_id=None, work_state="waiting_on_user", waiting_on_user=True, message_job_id=first_job ),
-        _seat( WAITING_ID, "tiberius", work_state="waiting_on_user", waiting_on_user=True, message_job_id="0badf00d" ),
-        _seat( SECOND, "maria", manager_session_id=None, work_state="blocked_on_task", message_job_id=second_job,
+        _seat( MANAGER_ID, "cheech", manager_session_id=None, manager_figure=True, work_state="waiting_on_user", waiting_on_user=True, message_job_id=first_job ),
+        _seat( WAITING_ID, "tiberius", work_state="waiting_on_user", waiting_on_user=True, message_job_id="0badf00d", manager_figure=False ),
+        _seat( SECOND, "maria", manager_session_id=None, manager_figure=True, work_state="blocked_on_task", message_job_id=second_job,
                blocked_on=[ { "kind": "user", "id": "rick", "why": "a ruling" } ] ),
-        _seat( CALM, "rio", manager_session_id=None, message_job_id="0ca1ca1c" ),
-        _seat( CALM_KID, "sam", manager_session_id=CALM, message_job_id="0ca1c1d0" ),
+        _seat( CALM, "rio", manager_session_id=None, manager_figure=True, message_job_id="0ca1ca1c" ),
+        _seat( CALM_KID, "sam", manager_session_id=CALM, manager_figure=False, message_job_id="0ca1c1d0" ),
     ]
     body = copy.deepcopy( SNAPSHOT )
     body[ "seats" ] = seats
@@ -93,6 +94,18 @@ def test_only_managers_blocked_on_the_operator_get_a_button( logged_in_page, cli
     _button( page, MANAGER_ID ).wait_for( state="visible", timeout=PAINT_MS )
     offered = page.get_by_test_id( "fleet-map-message-btn" )
     assert sorted( offered.nth( i ).get_attribute( "data-session-id" ) for i in range( offered.count() ) ) == sorted( [ MANAGER_ID, SECOND ] )
+
+
+def test_a_lone_blocked_worker_with_no_manager_stamp_gets_no_button( logged_in_page, client_url ):
+    page = logged_in_page
+    body = _two_blocked_managers( "aaaa1111", "bbbb2222" )
+    # No manager_figure key, and no manager listed over it. The stamped managers beside it are the control.
+    body[ "seats" ].append( _seat( LONE, "pocholo", manager_session_id=None, work_state="waiting_on_user", waiting_on_user=True,
+                                   message_job_id="010e010e" ) )
+    _open( page, client_url, body=body )
+    _button( page, MANAGER_ID ).wait_for( state="visible", timeout=PAINT_MS )
+    assert page.locator( f"[data-testid=fleet-map-card][data-session-id='{LONE}']" ).count() == 1
+    assert _button( page, LONE ).count() == 0
 
 
 def test_send_reaches_the_chosen_managers_listener_and_no_other( logged_in_page, client_url ):
