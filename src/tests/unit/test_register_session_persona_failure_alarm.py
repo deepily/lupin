@@ -252,6 +252,42 @@ class TestStageDiscrimination:
         assert failure[ "stage" ]     == "empty_response"
         assert failure[ "exception" ] == "MissingVoicePersona"
 
+    @staticmethod
+    def _allocate_answering( monkeypatch, code ):
+        """Login succeeds; every /allocate call answers with this HTTP error."""
+        import urllib.error
+        import urllib.request
+        calls = [ ]
+
+        def fake_urlopen( req, timeout=None ):
+            if "/auth/login" in req.full_url: return _json_response( { "tokens": { "access_token": "tok" } } )
+            calls.append( req.full_url )
+            raise urllib.error.HTTPError( req.full_url, code, "Nope", { }, None )
+
+        monkeypatch.setattr( urllib.request, "urlopen", fake_urlopen )
+        return calls
+
+    @pytest.mark.parametrize( "code", [ 400, 409, 422, 499 ] )
+    def test_a_4xx_from_allocate_is_final( self, monkeypatch, stub_credentials, fast_ladder, code ):
+        """The server answered no. Asking again repeats its conflict notice and changes nothing."""
+        calls = self._allocate_answering( monkeypatch, code )
+
+        persona, failure = register_session._allocate_voice_persona_via_http( "http://srv", "lupin", "sid-1" )
+
+        assert persona is None
+        assert ( failure[ "stage" ], failure[ "attempts" ] ) == ( "refused", 1 )
+        assert str( code ) in failure[ "message" ]
+        assert len( calls ) == 1
+
+    @pytest.mark.parametrize( "code", [ 500, 503 ] )
+    def test_a_5xx_from_allocate_still_walks_the_ladder( self, monkeypatch, stub_credentials, fast_ladder, code ):
+        calls = self._allocate_answering( monkeypatch, code )
+
+        _persona, failure = register_session._allocate_voice_persona_via_http( "http://srv", "lupin", "sid-1" )
+
+        assert ( failure[ "stage" ], failure[ "attempts" ] ) == ( "transport", len( FAST_LADDER ) )
+        assert len( calls ) == len( FAST_LADDER )
+
     def test_transient_failure_recovers_on_a_later_rung( self, monkeypatch, stub_credentials, fast_ladder ):
         """The A1 hedge's ONLY payoff mode: loaded-but-alive, never observed live."""
         import urllib.request
