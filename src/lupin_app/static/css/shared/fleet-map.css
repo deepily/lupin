@@ -1,0 +1,249 @@
+/* The fleet map overlay and its globe button, shared by both clients.
+   The overlay is mounted on <body>, so no ancestor's stacking context can trap it. */
+
+/* The globe sits at the right end of the focus bar's toggle row. */
+.fleet-map-globe {
+    margin-inline-start : auto;
+    padding             : 0.2rem 0.5rem;
+    background          : transparent;
+    border              : 1px solid rgb(128, 128, 128, 0.5);
+    border-radius       : 999px;
+    cursor              : pointer;
+    font-size           : 1.1rem;
+}
+
+/* The focus bar carries `hidden` while it has no sender icons. The globe stays reachable: the bar
+   is still shown, with only the globe in it. */
+#cc-session-strip[hidden]:has(.fleet-map-globe) {
+    display : flex;
+}
+
+#cc-session-strip[hidden] #cc-strip-icons,
+#cc-session-strip[hidden] #cc-strip-toggles > :not(.fleet-map-globe) {
+    display : none;
+}
+
+.fleet-map-overlay {
+    position        : fixed;
+    inset           : 0;
+    z-index         : 9000;
+    display         : flex;
+    align-items     : center;
+    justify-content : center;
+    background      : rgb(0, 0, 0, 0.65);
+}
+
+.fleet-map-panel {
+    display        : flex;
+    flex-direction : column;
+    inline-size    : min(96vw, 1200px);
+    block-size     : 90vh;
+    overflow       : hidden;
+    background     : #16171b;
+    color          : #e8e8ea;
+    border         : 1px solid rgb(255, 255, 255, 0.15);
+    border-radius  : 10px;
+    text-align     : start;
+}
+
+.fleet-map-header {
+    display       : flex;
+    flex-wrap     : wrap;
+    align-items   : center;
+    gap           : 0.75rem;
+    padding       : 0.6rem 1rem;
+    border-bottom : 1px solid rgb(255, 255, 255, 0.12);
+}
+
+.fleet-map-header h2 {
+    margin    : 0;
+    font-size : 1.1rem;
+    color     : inherit;
+}
+
+.fleet-map-age {
+    opacity : 0.7;
+}
+
+.fleet-map-waiting-count {
+    margin-inline-start : auto;
+    font-weight         : 700;
+}
+
+.fleet-map-overlay button {
+    padding       : 0.25rem 0.6rem;
+    background    : #2a2c33;
+    color         : inherit;
+    border        : 1px solid rgb(255, 255, 255, 0.2);
+    border-radius : 6px;
+    cursor        : pointer;
+}
+
+.fleet-map-overlay button:disabled {
+    opacity : 0.45;
+    cursor  : default;
+}
+
+.fleet-map-overlay [hidden] {
+    display : none;
+}
+
+.fleet-map-overlay :focus-visible,
+.fleet-map-globe:focus-visible {
+    outline        : 2px solid #4c8df6;
+    outline-offset : 2px;
+}
+
+.fleet-map-card:focus-within {
+    border-color : #4c8df6;
+}
+
+.fleet-map-error {
+    margin  : 0;
+    padding : 0.5rem 1rem;
+    color   : #ffb4a9;
+}
+
+.fleet-map-body {
+    display    : flex;
+    flex       : 1 1 auto;
+    min-height : 0;
+}
+
+.fleet-map-cards {
+    flex       : 1 1 auto;
+    margin     : 0;
+    padding    : 0.5rem;
+    overflow-y : auto;
+    list-style : none;
+}
+
+.fleet-map-card {
+    display             : flex;
+    flex-wrap           : wrap;
+    align-items         : center;
+    gap                 : 0.25rem 0.75rem;
+    margin-block-end    : 0.35rem;
+    margin-inline-start : calc(var(--fleet-depth, 0) * 1.5rem);
+    padding             : 0.4rem 0.6rem;
+    border              : 1px solid rgb(255, 255, 255, 0.1);
+    border-radius       : 6px;
+}
+
+.fleet-map-card[data-waiting-on-user="true"] {
+    border-color : #e0a526;
+    background   : rgb(224, 165, 38, 0.14);
+}
+
+.fleet-map-who {
+    font-weight : 700;
+}
+
+.fleet-map-headline {
+    flex : 1 1 20rem;
+}
+
+.fleet-map-claim {
+    padding       : 0 0.3rem;
+    border        : 1px dashed rgb(255, 255, 255, 0.35);
+    border-radius : 4px;
+    font-size     : 0.7rem;
+    opacity       : 0.75;
+}
+
+.fleet-map-identity {
+    font-style : italic;
+    opacity    : 0.75;
+}
+
+.fleet-map-identity:empty {
+    display : none;
+}
+
+.fleet-map-flag {
+    color : #ffcf70;
+}
+
+.fleet-map-clipboard {
+    margin-inline-start : auto;
+}
+
+.fleet-map-drawer {
+    flex                : 0 0 min(26rem, 100%);
+    padding             : 0.75rem 1rem;
+    overflow-y          : auto;
+    border-inline-start : 1px solid rgb(255, 255, 255, 0.15);
+    overflow-wrap       : anywhere;
+}
+
+.fleet-map-drawer header {
+    display         : flex;
+    justify-content : space-between;
+    align-items     : center;
+}
+
+.fleet-map-drawer h3,
+.fleet-map-drawer h4 {
+    margin : 0.4rem 0;
+    color  : inherit;
+}
+
+.fleet-map-drawer ul {
+    margin  : 0;
+    padding : 0 0 0 1rem;
+}
+
+.fleet-map-drawer a {
+    color : #8ab4f8;
+}
+
+.fleet-map-row-text {
+    max-block-size : 14rem;
+    overflow       : auto;
+    white-space    : pre-wrap;
+    background     : #0e0f12;
+    padding        : 0.5rem;
+}
+
+.fleet-map-timeline {
+    display    : flex;
+    gap        : 2px;
+    block-size : 0.8rem;
+}
+
+.fleet-map-segment {
+    flex-basis      : 0;
+    min-inline-size : 4px;
+    background      : #5b8def;
+}
+
+.fleet-map-segment[data-kind="current"] {
+    background : #4cc38a;
+}
+
+.fleet-map-segment[data-kind="estimate"] {
+    background : transparent;
+    border     : 1px dashed #4cc38a;
+}
+
+@media (max-width: 700px) {
+    .fleet-map-panel {
+        inline-size : 100vw;
+        block-size  : 100vh;
+    }
+
+    .fleet-map-body {
+        position : relative;
+    }
+
+    /* The drawer covers the cards here, so they must not take focus behind it. */
+    .fleet-map-body:has(.fleet-map-drawer:not([hidden])) .fleet-map-cards {
+        visibility : hidden;
+    }
+
+    .fleet-map-drawer {
+        position   : absolute;
+        inset      : 0;
+        background : #16171b;
+    }
+}

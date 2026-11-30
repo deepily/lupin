@@ -1,0 +1,763 @@
+/* c8 ignore next */ // tsx phantom-branch artifact on the file-header line, same as approve-link.js.
+/**
+ * The fleet map overlay, shared by both clients.
+ *
+ * A globe button on the focus bar opens one large overlay over the page. It shows every live seat, who it
+ * reports to, what it says it is doing, and what waits on the operator.
+ *
+ * It draws only what the server sends. Every age and every sentence arrives already formatted. Facts come
+ * from records, and anything a seat wrote itself is labelled "self-reported".
+ *
+ * Plain JS, because notifications.js is a classic script with no build step. It reads this through
+ * `window.LUPIN_FLEET_MAP`. The multiplexer imports the same file.
+ * The client passes in what differs: how a request is sent, and the approve-link library with its sender.
+ */
+
+/** Reads the last known snapshot. */
+export const FLEET_MAP_PATH = "/api/fleet/map";
+/** The stored reports alone, read when the map route is not served yet. */
+export const FLEET_REPORTS_PATH = "/api/fleet/reports";
+/** Asks the seats whose report is old, and answers with the snapshot at once. */
+export const FLEET_MAP_REFRESH_PATH = "/api/fleet/refresh";
+/** The websocket event carrying one seat's card as its answer arrives. */
+export const FLEET_MAP_EVENT = "fleet_report_update";
+
+/** @type {Record<string, string>} */
+const WORK_STATE_TEXT = {
+  working         : "● working",
+  waiting_on_user : "🙋 waiting on you",
+  waiting_on_peer : "◐ waiting on a peer",
+  blocked_on_task : "⛔ blocked on a task",
+  idle            : "○ idle",
+};
+
+// The server gives a seat 90 seconds to answer; a little longer, so its own read has expired the ask.
+const REPLY_WAIT_MS = 95_000;
+
+const REPORTS_ONLY_NOTE = "Reports only: live facts, ages and waiting on you are not served yet. A listed seat may have ended.";
+
+// The two link shapes shared/approve-link.js claims.
+const VIEW_PREFIX    = "/app/tasks/view?row=";
+const APPROVE_PREFIX = "/app/tasks/approve?row=";
+
+/**
+ * The seats in tree order: each root followed by everyone who reports to it.
+ *
+ * Requires: `seats` is an array, or anything else for none.
+ * Ensures:
+ *     - every seat appears exactly once, as `{ seat, depth }`
+ *     - a seat whose manager is not in the list, or is itself, is a root
+ *     - seats that report to each other in a ring are still listed, as roots
+ *     - the server's order is kept among siblings
+ *
+ * @param {unknown} seats
+ * @returns {Array<{ seat: any, depth: number }>}
+ */
+export function orderSeats( seats ) {
+  const list    = Array.isArray( seats ) ? seats : [];
+  const known   = new Set( list.map( ( s ) => s.session_id ) );
+  const reports = new Map();
+  const roots   = [];
+  for ( const seat of list ) {
+    const manager = seat.manager_session_id;
+    if ( manager && manager !== seat.session_id && known.has( manager ) ) {
+      if ( !reports.has( manager ) ) reports.set( manager, [] );
+      reports.get( manager ).push( seat );
+    } else {
+      roots.push( seat );
+    }
+  }
+  /** @type {Array<{ seat: any, depth: number }>} */
+  const out  = [];
+  const seen = new Set();
+  const walk = ( /** @type {any} */ seat, /** @type {number} */ depth ) => {
+    if ( seen.has( seat ) ) return;
+    seen.add( seat );
+    out.push( { seat, depth } );
+    for ( const child of reports.get( seat.session_id ) || [] ) walk( child, depth + 1 );
+  };
+  for ( const root of roots ) walk( root, 0 );
+  for ( const seat of list ) walk( seat, 0 );
+  return out;
+}
+
+/**
+ * The snapshot with one pushed update folded in.
+ *
+ * Ensures:
+ *     - the pushed seat replaces the one with its session id, or is added at the end
+ *     - a pushed refresh block replaces the old one
+ *     - the given snapshot is not changed
+ *
+ * @param {any} snapshot
+ * @param {any} update  `{ seat?, refresh? }`
+ * @returns {any}
+ */
+export function applySeatUpdate( snapshot, update ) {
+  const next = { ...snapshot, seats : [ ...( snapshot.seats || [] ) ] };
+  const seat = update ? update.seat : null;
+  if ( seat && seat.session_id ) {
+    const at = next.seats.findIndex( ( /** @type {any} */ s ) => s.session_id === seat.session_id );
+    if ( at < 0 ) next.seats.push( seat );
+    else next.seats[ at ] = seat;
+  }
+  if ( update && update.refresh ) next.refresh = update.refresh;
+  return next;
+}
+
+/**
+ * A snapshot made from the stored reports alone, for a server that has no map route yet.
+ *
+ * Ensures:
+ *     - one seat per report, in the server's order, carrying only what the seat said
+ *     - no age, estimate, manager or waiting-on-you: those are facts or server formatting
+ *     - a report whose identity the server could not verify says so in `identity_text`
+ *     - null when the body has no `reports` list
+ *
+ * @param {any} body  `{ reports: [ { session_id, persona, project, as_of, identity_verified, report } ] }`
+ * @returns {any}
+ */
+export function snapshotFromReports( body ) {
+  if ( !body || !Array.isArray( body.reports ) ) return null;
+  const seats = body.reports.map( ( /** @type {any} */ stored ) => {
+    const report = stored.report;
+    return {
+      session_id    : stored.session_id,
+      persona       : stored.persona,
+      project       : stored.project,
+      as_of         : stored.as_of,
+      work_state    : report.work_state,
+      headline      : report.headline,
+      now           : report.now ? { summary : report.now.summary, row : report.now.row } : null,
+      just_finished : report.just_finished,
+      up_next       : report.up_next,
+      blocked_on    : report.blocked_on,
+      depends_on    : report.depends_on,
+      identity_text : stored.identity_verified === false ? "identity not yet confirmed" : null,
+    };
+  } );
+  return { reports_only : true, seats };
+}
+
+/**
+ * The header's line about the refresh and the count of seats waiting on the operator.
+ *
+ * Ensures:
+ *     - `refreshing` is true only while the server says a refresh runs and the operator has not stopped it
+ *     - `waiting` counts the seats the server marks `waiting_on_user`
+ *
+ * @param {any} snapshot
+ * @param {boolean} stopped
+ * @returns {{ refreshing: boolean, text: string, waiting: number }}
+ */
+export function headerState( snapshot, stopped ) {
+  const refresh    = ( snapshot && snapshot.refresh ) || {};
+  const seats      = ( snapshot && snapshot.seats ) || [];
+  const refreshing = Boolean( refresh.in_progress ) && !stopped;
+  const counted    = `${refresh.answered || 0} of ${refresh.asked || 0} seats answered`;
+  let text = "";
+  if ( refreshing ) text = `Refreshing… ${counted}`;
+  else if ( refresh.asked ) text = stopped && refresh.in_progress ? `Stopped. ${counted}` : counted;
+  return { refreshing, text, waiting : seats.filter( ( /** @type {any} */ s ) => s.waiting_on_user ).length };
+}
+
+/**
+ * One element, with its attributes and children. Text always goes in as text, never as HTML.
+ *
+ * @param {Document} doc
+ * @param {string} tag
+ * @param {Record<string, unknown>} attrs
+ * @param {...(Node | string | null | undefined)} children
+ * @returns {HTMLElement}
+ */
+function el( doc, tag, attrs, ...children ) {
+  const node = doc.createElement( tag );
+  for ( const [ name, value ] of Object.entries( attrs ) ) {
+    if ( value === null || value === undefined || value === false ) continue;
+    node.setAttribute( name, value === true ? "" : String( value ) );
+  }
+  for ( const child of children ) {
+    if ( child === null || child === undefined || child === "" ) continue;
+    node.append( child );
+  }
+  return node;
+}
+
+/**
+ * The refresh state of one card, or "" when there is nothing to say.
+ *
+ * @param {any} seat
+ * @param {boolean} stopped
+ * @returns {string}
+ */
+function cardRefreshText( seat, stopped ) {
+  if ( seat.refresh_state === "asking" ) return stopped ? "" : "⟳ asking…";
+  if ( seat.refresh_state === "answered" ) return `✓ ${seat.refresh_text || "answered"}`;
+  if ( seat.refresh_state === "no_reply" ) return `✗ ${seat.refresh_text || "no reply"}`;
+  return "";
+}
+
+/**
+ * A link to one task row, handled by the approve-link library's view click.
+ *
+ * @param {Document} doc
+ * @param {string} rowId
+ * @returns {HTMLElement}
+ */
+function rowLink( doc, rowId ) {
+  return el( doc, "a", { href : VIEW_PREFIX + rowId, class : "fleet-map-row-link", title : rowId }, `row ${rowId.slice( 0, 8 )} 📋` );
+}
+
+/**
+ * A titled block of the drawer, or null when it has no lines.
+ *
+ * @param {Document} doc
+ * @param {string} title
+ * @param {Array<any[] | null>} lines  null entries are dropped
+ * @returns {HTMLElement | null}
+ */
+function block( doc, title, lines ) {
+  const kept = /** @type {any[][]} */ ( lines.filter( Boolean ) );
+  if ( kept.length === 0 ) return null;
+  return el( doc, "section", { class : "fleet-map-block" },
+    el( doc, "h4", {}, title ),
+    el( doc, "ul", {}, ...kept.map( ( parts ) => el( doc, "li", {}, ...parts ) ) ) );
+}
+
+/**
+ * One reported work item: its words, its server-formatted extras, and its row link.
+ *
+ * @param {Document} doc
+ * @param {any} item
+ * @returns {any[]}
+ */
+function itemParts( doc, item ) {
+  const extras = [ item.age, item.estimate_text ].filter( Boolean ).join( " · " );
+  return [ item.summary, extras ? ` (${extras})` : "", item.row ? " " : "", item.row ? rowLink( doc, item.row ) : null ];
+}
+
+/**
+ * The lane: segments sized by the server's minutes, then the words a phone can read.
+ *
+ * @param {Document} doc
+ * @param {any[]} segments
+ * @returns {HTMLElement}
+ */
+function timelineLane( doc, segments ) {
+  const lane = el( doc, "div", { class : "fleet-map-timeline", "data-testid" : "fleet-map-timeline" } );
+  const key  = el( doc, "ul", { class : "fleet-map-timeline-key" } );
+  for ( const segment of segments ) {
+    const words = `${segment.label}: ${segment.text}`;
+    const bar   = el( doc, "span", { class : "fleet-map-segment", "data-kind" : segment.kind, title : words } );
+    bar.style.flexGrow = String( Math.max( segment.minutes || 0, 1 ) );
+    lane.append( bar );
+    key.append( el( doc, "li", { "data-kind" : segment.kind }, words ) );
+  }
+  return el( doc, "section", { class : "fleet-map-block" }, el( doc, "h4", {}, "Timeline" ), lane, key );
+}
+
+/**
+ * What to say about a question that has no answer link.
+ *
+ * @param {string | null | undefined} source  "notification", "hold" or "operator_block"; anything else claims nothing
+ * @returns {string}
+ */
+function whereText( source ) {
+  if ( source === "notification" ) return "answer it in its notification card";
+  if ( source === "hold" || source === "operator_block" ) return "waiting on you, no notification card";
+  return "no answer link";
+}
+
+/**
+ * One open question, with its links.
+ *
+ * The approve link is the server's `answer_link`, which it sends only for a row still held.
+ * On any other row the approve-link module would redraw it as "approved ✅".
+ * With no link the line follows the server's `source`.
+ * A notification question is answered in its card. A hold or an operator block has no card.
+ * Without a `source`, only the missing link is stated.
+ *
+ * @param {Document} doc
+ * @param {any} question
+ * @returns {any[]}
+ */
+function questionParts( doc, question ) {
+  const parts = [ question.expired ? "expired question: " : "", question.text ];
+  const link = question.answer_link;
+  if ( link && link.startsWith( APPROVE_PREFIX ) ) parts.push( " ", el( doc, "a", { href : link }, "approve ☐" ) );
+  else parts.push( " ", el( doc, "span", { class : "fleet-map-answer-where" }, whereText( question.source ) ) );
+  if ( question.row ) parts.push( " ", rowLink( doc, question.row ) );
+  return parts;
+}
+
+/**
+ * The drawer's body for one seat.
+ *
+ * @param {Document} doc
+ * @param {any} seat
+ * @param {any[]} seats
+ * @param {boolean} reportsOnly  true when no facts are served, so none are drawn
+ * @returns {Array<HTMLElement | null>}
+ */
+function drawerBody( doc, seat, seats, reportsOnly ) {
+  const manager = seats.find( ( s ) => s.session_id === seat.manager_session_id );
+  const facts   = reportsOnly ? [] : [
+    [ manager ? `reports to ${manager.persona}` : "reports to no one on record" ],
+    [ seat.spawned_text || "spawn time unknown" ],
+    seat.liveness ? [ `liveness: ${seat.liveness}` ] : null,
+    seat.project ? [ `project: ${seat.project}` ] : null,
+  ];
+  const claims = [
+    seat.headline ? [ seat.headline ] : [ seat.no_report_text || "no report" ],
+    seat.report_age ? [ `report ${seat.report_age}` ] : null,
+    seat.identity_text ? [ seat.identity_text ] : null,
+    reportsOnly ? [ `reported at ${seat.as_of}` ] : null,
+  ];
+  const questions = ( seat.questions || [] ).map( ( /** @type {any} */ q ) => questionParts( doc, q ) );
+  const timeline  = seat.timeline || [];
+  return [
+    block( doc, "Waiting on you", questions ),
+    block( doc, "Check these", [ ...( seat.flags || [] ).map( ( /** @type {any} */ f ) => [ `⚠ ${f.text}` ] ), ...( seat.changes_since_report || [] ).map( ( /** @type {any} */ c ) => [ c ] ) ] ),
+    block( doc, "Facts", facts ),
+    block( doc, "Self-reported", claims ),
+    block( doc, "Now (self-reported)", seat.now ? [ itemParts( doc, seat.now ) ] : [] ),
+    block( doc, "Just finished (self-reported)", ( seat.just_finished || [] ).map( ( /** @type {any} */ i ) => itemParts( doc, i ) ) ),
+    block( doc, "Up next (self-reported)", ( seat.up_next || [] ).map( ( /** @type {any} */ i ) => itemParts( doc, i ) ) ),
+    block( doc, "Blocked on (self-reported)", ( seat.blocked_on || [] ).map( ( /** @type {any} */ b ) =>
+      b.kind === "item" ? [ `${b.why || "needs"} `, rowLink( doc, b.id ) ] : [ b.why ? `${b.kind} ${b.id}: ${b.why}` : `${b.kind} ${b.id}` ] ) ),
+    block( doc, "Depends on (self-reported)", ( seat.depends_on || [] ).map( ( /** @type {any} */ d ) => [ `${d.why} `, rowLink( doc, d.row ) ] ) ),
+    timeline.length ? timelineLane( doc, timeline ) : null,
+  ];
+}
+
+/**
+ * One card: who, refresh state, work state, the headline, flags and the clipboard.
+ *
+ * @param {Document} doc
+ * @param {any} seat
+ * @param {number} depth
+ * @param {boolean} stopped
+ * @returns {HTMLElement}
+ */
+function card( doc, seat, depth, stopped ) {
+  const root = el( doc, "li", {
+    class                  : "fleet-map-card",
+    "data-testid"          : "fleet-map-card",
+    "data-session-id"      : seat.session_id,
+    "data-work-state"      : seat.work_state || "none",
+    "data-refresh-state"   : seat.refresh_state || "idle",
+    "data-waiting-on-user" : seat.waiting_on_user ? "true" : "false",
+  } );
+  root.style.setProperty( "--fleet-depth", String( depth ) );
+  const age = seat.report_age ? ` (${seat.report_age})` : "";
+  root.append(
+    el( doc, "span", { class : "fleet-map-who" }, `${depth ? "└─ " : ""}${seat.icon ? seat.icon + " " : ""}${seat.persona}` ),
+    el( doc, "span", { class : "fleet-map-card-refresh", "data-testid" : "fleet-map-card-refresh", title : seat.as_of }, cardRefreshText( seat, stopped ) ),
+    el( doc, "span", { class : "fleet-map-state" }, WORK_STATE_TEXT[ seat.work_state ] || "○ no report" ),
+    el( doc, "span", { class : "fleet-map-waiting" },
+      seat.waiting_on_user && seat.work_state !== "waiting_on_user" ? WORK_STATE_TEXT.waiting_on_user : "" ),
+    el( doc, "span", { class : "fleet-map-headline", "data-testid" : "fleet-map-card-headline" },
+      seat.headline ? el( doc, "span", { class : "fleet-map-claim" }, "self-reported" ) : null,
+      seat.headline ? ` ${seat.headline}${age}` : seat.no_report_text || "no report" ),
+    el( doc, "span", { class : "fleet-map-identity", "data-testid" : "fleet-map-card-identity" }, seat.identity_text ),
+    ...( seat.flags || [] ).map( ( /** @type {any} */ flag ) => el( doc, "span",
+      { class : "fleet-map-flag", "data-testid" : "fleet-map-card-flag", "data-flag-code" : flag.code }, `⚠ ${flag.text}` ) ),
+    el( doc, "button", { type : "button", class : "fleet-map-clipboard", "data-testid" : "fleet-map-clipboard-btn",
+      "data-session-id" : seat.session_id, "aria-label" : `Detail for ${seat.persona}` }, "📋" ),
+  );
+  return root;
+}
+
+/**
+ * Whether a control can hold keyboard focus now.
+ *
+ * @param {any} node
+ * @returns {boolean}
+ */
+function usable( node ) {
+  return !node.disabled && !node.closest( "[hidden]" );
+}
+
+/**
+ * What a control is called, so that its repainted copy can be found.
+ *
+ * @param {Element} node
+ * @returns {string}
+ */
+function controlName( node ) {
+  return [ node.tagName, node.className, node.getAttribute( "data-session-id" ), node.getAttribute( "href" ) ].join( " " );
+}
+
+/**
+ * Build the overlay controller for one page. Nothing is drawn until `open`.
+ *
+ * Requires:
+ *     - `doc` is the page's document
+ *     - `request( method, path )` resolves with the decoded body and rejects on any failure
+ *     - `approveLinks()` returns the approve-link module's surface, or null when it did not load
+ *     - `sender` is what the approve click sends through; `reader` reads one task row
+ *
+ * Ensures:
+ *     - `open` mounts the overlay on `doc.body` and reads the snapshot; a second call does nothing
+ *     - a 404 from the map route reads the stored reports instead; `request` puts `status` on its error
+ *     - `close` removes it; a read still in flight is then ignored
+ *     - `open` moves focus into the dialog, and `close` gives it back to what had it
+ *     - Tab stays inside the open dialog, and the page's own key handlers hear nothing
+ *     - Escape closes the drawer first, then the overlay
+ *     - opening the drawer focuses its close button; closing it focuses that card's clipboard
+ *     - a repaint keeps focus on the same control, or on the panel when that control cannot hold it
+ *     - `handleEvent` folds one pushed update into an open overlay; a closed one ignores it,
+ *       because opening reads the snapshot again
+ *     - an update pushed while a request is in flight is applied after that request's answer
+ *     - while a card says asking, the map is read again after the reply timeout, in case pushes were lost
+ *     - if that read fails, the asking cards say no reply and the refresh is over, even after
+ *       an update pushed during that read said it was still running
+ *
+ * @param {import("./fleet-map.js").FleetMapOptions} opts
+ * @returns {import("./fleet-map.js").FleetMap}
+ */
+export function createFleetMap( opts ) {
+  const { doc, request, approveLinks, sender, reader } = opts;
+  const later  = opts.setTimeout || ( ( fn, ms ) => setTimeout( fn, ms ) );
+  const cancel = opts.clearTimeout || ( ( /** @type {unknown} */ handle ) => clearTimeout( /** @type {any} */ ( handle ) ) );
+
+  /** @type {any} */
+  let nodes      = null;   // the open overlay's parts, or null when closed
+  /** @type {any} */
+  let snapshot   = null;
+  /** @type {string | null} */
+  let drawerId   = null;
+  /** @type {string | null} */
+  let rowText    = null;   // the task text a 📋 row link opened in the drawer
+  let stopped    = false;
+  let nothingDue = false;  // the last refresh asked no seat
+  let busy       = false;
+  /** @type {unknown[]} */
+  let queued     = [];
+  /** @type {unknown} */
+  let cooldown   = null;
+  let cooling    = false;
+  let generation = 0;
+  /** @type {unknown} */
+  let replyWatch = null;
+
+  const seats = () => ( snapshot && snapshot.seats ) || [];
+
+  function paintHeader() {
+    const state = headerState( snapshot, stopped );
+    const reportsOnly = Boolean( snapshot && snapshot.reports_only );
+    if ( reportsOnly ) nodes.age.textContent = REPORTS_ONLY_NOTE;
+    else nodes.age.textContent = snapshot && snapshot.snapshot_age ? `Last snapshot: ${snapshot.snapshot_age}` : "";
+    nodes.waiting.hidden = reportsOnly;
+    // The note holds only while the snapshot's refresh asked nobody; a push can start one.
+    const noteHolds = nothingDue && snapshot.refresh.asked === 0;
+    nodes.summary.textContent = noteHolds ? "No seat needed asking." : state.text;
+    nodes.waiting.textContent = `🙋 ${state.waiting} waiting on you`;
+    nodes.waiting.setAttribute( "data-count", String( state.waiting ) );
+    nodes.stop.hidden = !state.refreshing;
+    nodes.refresh.disabled = busy || cooling || state.refreshing || snapshot === null;
+    if ( cooling ) nodes.refresh.title = "Refresh is cooling down. Try again in a few minutes.";
+    else nodes.refresh.title = reportsOnly ? "Read the stored reports again" : "Ask the seats whose report is old";
+  }
+
+  function paintCards() {
+    const ordered = orderSeats( seats() );
+    if ( snapshot !== null && ordered.length === 0 ) {
+      nodes.cards.replaceChildren( el( doc, "li", { class : "fleet-map-empty" }, snapshot.reports_only ? "No reports yet." : "No live seats." ) );
+      return;
+    }
+    nodes.cards.replaceChildren( ...ordered.map( ( { seat, depth } ) => card( doc, seat, depth, stopped ) ) );
+  }
+
+  function paintDrawer() {
+    const seat = seats().find( ( /** @type {any} */ s ) => s.session_id === drawerId );
+    nodes.drawer.hidden = !seat;
+    if ( !seat ) {
+      nodes.drawer.replaceChildren();
+      nodes.drawer.removeAttribute( "data-session-id" );
+      return;
+    }
+    nodes.drawer.setAttribute( "data-session-id", seat.session_id );
+    nodes.drawer.replaceChildren( ...[
+      el( doc, "header", {},
+        el( doc, "h3", {}, `${seat.icon ? seat.icon + " " : ""}${seat.persona}` ),
+        el( doc, "button", { type : "button", class : "fleet-map-drawer-close", "data-testid" : "fleet-map-drawer-close-btn" }, "✕" ) ),
+      rowText === null ? null : el( doc, "pre", { class : "fleet-map-row-text" }, rowText ),
+      ...drawerBody( doc, seat, seats(), Boolean( snapshot.reports_only ) ),
+    ].filter( Boolean ) );
+  }
+
+  // A repaint replaces or disables controls; the keyboard must not fall back to the page.
+  function keepingFocus( /** @type {() => void} */ repaint ) {
+    const had = /** @type {any} */ ( doc.activeElement );
+    if ( !nodes.overlay.contains( had ) ) return repaint();
+    const name = controlName( had );
+    const same = () => [ ...nodes.overlay.querySelectorAll( had.tagName ) ].filter( ( n ) => controlName( n ) === name );
+    const at   = same().indexOf( had );
+    repaint();
+    if ( had.isConnected && usable( had ) ) return;
+    const next = same()[ at ];
+    ( next && usable( next ) ? next : nodes.panel ).focus();
+  }
+
+  function paint() {
+    keepingFocus( () => {
+      paintHeader();
+      paintCards();
+      paintDrawer();
+    } );
+    watchReplies();
+  }
+
+  const asking = () => seats().some( ( /** @type {any} */ s ) => s.refresh_state === "asking" );
+
+  function cancelReplyWatch() {
+    if ( replyWatch !== null ) cancel( replyWatch );
+    replyWatch = null;
+  }
+
+  // One timer while any card says asking. Later pushes do not push it back.
+  function watchReplies() {
+    if ( !asking() ) cancelReplyWatch();
+    else if ( replyWatch === null ) replyWatch = later( checkReplies, REPLY_WAIT_MS );
+  }
+
+  // The reply time is up and a card still says asking. The server's map is the truth, so read it.
+  function checkReplies() {
+    replyWatch = null;
+    if ( busy ) watchReplies();
+    else load( "GET", FLEET_MAP_PATH, "The map could not be read again. Seats still being asked show no reply.", giveUpOnReplies );
+  }
+
+  function giveUpOnReplies() {
+    snapshot = {
+      ...snapshot,
+      refresh : { ...snapshot.refresh, in_progress : false },
+      seats   : seats().map( ( /** @type {any} */ s ) =>
+        s.refresh_state === "asking" ? { ...s, refresh_state : "no_reply", refresh_text : null } : s ),
+    };
+  }
+
+  // The server's cooldown disables the refresh button until it runs out.
+  function startCooldown() {
+    const seconds = ( snapshot.refresh && snapshot.refresh.cooldown_remaining_s ) || 0;
+    if ( cooldown !== null ) cancel( cooldown );
+    cooldown = null;
+    cooling  = seconds > 0;
+    if ( !cooling ) return;
+    cooldown = later( () => {
+      cooldown = null;
+      cooling  = false;
+      if ( nodes ) paintHeader();
+    }, seconds * 1000 );
+  }
+
+  // The map route's answer, or the stored reports when the server has no such route. A map
+  // already on screen is never swapped for the thinner reports.
+  async function read( /** @type {"GET" | "POST"} */ method, /** @type {string} */ path ) {
+    try {
+      return await request( method, path );
+    } catch ( error ) {
+      const missing = /** @type {any} */ ( error ).status === 404;
+      if ( !missing || ( snapshot !== null && !snapshot.reports_only ) ) throw error;
+      return snapshotFromReports( await request( "GET", FLEET_REPORTS_PATH ) );
+    }
+  }
+
+  /**
+   * @param {"GET" | "POST"} method
+   * @param {string} path
+   * @param {string} failure
+   * @param {() => void} [onFailure]  runs after the queued pushes are applied
+   */
+  async function load( method, path, failure, onFailure ) {
+    const mine = generation;
+    busy = true;
+    nothingDue = false;
+    nodes.error.hidden = true;
+    keepingFocus( paintHeader );
+    /** @type {any} */
+    let body = null;
+    try {
+      body = await read( method, path );
+    } catch ( error ) {
+      body = null;
+    }
+    if ( mine !== generation ) return;
+    busy = false;
+    const failed = !( body && Array.isArray( body.seats ) );
+    if ( !failed ) {
+      snapshot = body;
+      // A press that asks nobody would otherwise change nothing on screen.
+      nothingDue = method === "POST" && Boolean( body.refresh ) && body.refresh.asked === 0;
+      startCooldown();
+    } else {
+      nodes.error.textContent = failure;
+      nodes.error.hidden = false;
+    }
+    if ( snapshot !== null ) for ( const update of queued ) snapshot = applySeatUpdate( snapshot, update );
+    queued = [];
+    // After the pushes: one of them may still say the refresh is running.
+    if ( failed && onFailure ) onFailure();
+    paint();
+  }
+
+  function openDrawer( /** @type {string | null} */ sessionId ) {
+    drawerId = sessionId;
+    rowText  = null;
+    paintDrawer();
+    nodes.drawer.querySelector( ".fleet-map-drawer-close" ).focus();
+  }
+
+  function closeDrawer() {
+    const from = drawerId;
+    drawerId = null;
+    rowText  = null;
+    paintDrawer();
+    const back = [ ...nodes.cards.querySelectorAll( ".fleet-map-clipboard" ) ]
+      .find( ( b ) => b.getAttribute( "data-session-id" ) === from );
+    ( back || nodes.panel ).focus();
+  }
+
+  // The approve-link handlers claim their own clicks. Stopping the event here keeps a page-wide
+  // listener from handling the same click a second time.
+  function handleLinkClick( /** @type {any} */ ev ) {
+    const lib = approveLinks();
+    if ( !lib ) return false;
+    const openedFor = drawerId;
+    const mine      = generation;
+    // The row read can answer late. It is dropped once this drawer or this overlay is gone.
+    const show = ( /** @type {Element} */ _anchor, /** @type {string} */ text ) => {
+      if ( mine !== generation || openedFor !== drawerId ) return;
+      rowText = text;
+      keepingFocus( paintDrawer );
+    };
+    return lib.handleApproveLinkClick( ev, ev.target, sender ) || lib.handleViewLinkClick( ev, ev.target, reader, show );
+  }
+
+  function onClick( /** @type {any} */ ev ) {
+    const target = ev.target;
+    if ( handleLinkClick( ev ) ) {
+      ev.stopPropagation();
+      return;
+    }
+    if ( target === nodes.overlay || target.closest( ".fleet-map-close" ) ) {
+      close();
+    } else if ( target.closest( ".fleet-map-refresh" ) ) {
+      stopped = false;
+      cancelReplyWatch();
+      load( "POST", FLEET_MAP_REFRESH_PATH, "The refresh did not go through. The cards show the last known state." );
+    } else if ( target.closest( ".fleet-map-stop" ) ) {
+      stopped = true;
+      paint();
+    } else if ( target.closest( ".fleet-map-drawer-close" ) ) {
+      closeDrawer();
+    } else if ( target.closest( ".fleet-map-clipboard" ) ) {
+      openDrawer( target.closest( ".fleet-map-clipboard" ).getAttribute( "data-session-id" ) );
+    }
+  }
+
+  // Tab goes round inside the dialog. Only the two ends and a stray focus need moving.
+  function wrapTab( /** @type {any} */ ev ) {
+    const list = /** @type {any[]} */ ( [ ...nodes.overlay.querySelectorAll( "button, a[href]" ) ] ).filter( usable );
+    const here = doc.activeElement;
+    const last = list.length - 1;
+    const stray = here === nodes.panel || !nodes.overlay.contains( here );
+    if ( !stray && here !== list[ ev.shiftKey ? 0 : last ] ) return;
+    ev.preventDefault();
+    list[ ev.shiftKey ? last : 0 ].focus();
+  }
+
+  // Caught on the way down: the page answers questions on Y, N and Escape, behind this dialog.
+  function onKey( /** @type {any} */ ev ) {
+    ev.stopPropagation();
+    if ( ev.type !== "keydown" ) return;
+    if ( ev.key === "Tab" ) wrapTab( ev );
+    else if ( ev.key !== "Escape" ) return;
+    else if ( drawerId !== null ) closeDrawer();
+    else close();
+  }
+
+  /**
+   * @param {string} name
+   * @param {string} testid
+   * @param {string} label
+   */
+  function button( name, testid, label ) {
+    return el( doc, "button", { type : "button", class : name, "data-testid" : testid }, label );
+  }
+
+  function open() {
+    if ( nodes ) return;
+    /** @type {any} */
+    const parts = {
+      age     : el( doc, "span", { class : "fleet-map-age", "data-testid" : "fleet-map-snapshot-age" } ),
+      summary : el( doc, "span", { class : "fleet-map-summary", "data-testid" : "fleet-map-refresh-summary" } ),
+      waiting : el( doc, "span", { class : "fleet-map-waiting-count", "data-testid" : "fleet-map-waiting-count" } ),
+      refresh : button( "fleet-map-refresh", "fleet-map-refresh-btn", "↻ Refresh" ),
+      stop    : button( "fleet-map-stop", "fleet-map-stop-btn", "Stop" ),
+      error   : el( doc, "p", { class : "fleet-map-error", "data-testid" : "fleet-map-error", role : "alert", hidden : true } ),
+      cards   : el( doc, "ul", { class : "fleet-map-cards" }, el( doc, "li", { class : "fleet-map-empty" }, "Loading…" ) ),
+      drawer  : el( doc, "aside", { class : "fleet-map-drawer", "data-testid" : "fleet-map-drawer", hidden : true } ),
+    };
+    const closeButton = button( "fleet-map-close", "fleet-map-close-btn", "✕" );
+    parts.panel = el( doc, "div", { class : "fleet-map-panel", tabindex : "-1" },
+      el( doc, "header", { class : "fleet-map-header" },
+        el( doc, "h2", {}, "🌐 Fleet map" ), parts.age, parts.summary, parts.waiting, parts.refresh, parts.stop, closeButton ),
+      parts.error,
+      el( doc, "div", { class : "fleet-map-body" }, parts.cards, parts.drawer ) );
+    parts.overlay = el( doc, "div", { class : "fleet-map-overlay", "data-testid" : "fleet-map-overlay", role : "dialog", "aria-modal" : "true", "aria-label" : "Fleet map" }, parts.panel );
+    parts.opener = doc.activeElement;
+    nodes    = parts;
+    snapshot = null;
+    drawerId = null;
+    rowText  = null;
+    stopped    = false;
+    nothingDue = false;
+    cooling  = false;
+    queued   = [];
+    nodes.overlay.addEventListener( "click", onClick );
+    doc.addEventListener( "keydown", onKey, true );
+    doc.addEventListener( "keypress", onKey, true );
+    doc.body.append( nodes.overlay );
+    closeButton.focus();
+    load( "GET", FLEET_MAP_PATH, "The fleet map could not be read." );
+  }
+
+  function close() {
+    if ( !nodes ) return;
+    generation += 1;
+    busy = false;
+    if ( cooldown !== null ) cancel( cooldown );
+    cooldown = null;
+    cancelReplyWatch();
+    doc.removeEventListener( "keydown", onKey, true );
+    doc.removeEventListener( "keypress", onKey, true );
+    const opener = nodes.opener;
+    nodes.overlay.remove();
+    nodes = null;
+    if ( opener && opener.isConnected ) opener.focus();
+  }
+
+  function handleEvent( /** @type {any} */ update ) {
+    if ( !nodes ) return;
+    if ( busy ) queued.push( update );
+    if ( snapshot === null ) return;
+    snapshot = applySeatUpdate( snapshot, update );
+    paint();
+  }
+
+  return { open, close, handleEvent, isOpen : () => nodes !== null };
+}
+
+/**
+ * Publish the factory for the classic-script page.
+ *
+ * @param {any} win
+ */
+export function publishOnWindow( win ) {
+  win.LUPIN_FLEET_MAP = { createFleetMap, FLEET_MAP_EVENT };
+}
+
+/* c8 ignore next */ // load-time bridge: a node test has no window, a browser always does.
+if ( typeof window !== "undefined" ) publishOnWindow( window );

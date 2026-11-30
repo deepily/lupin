@@ -90,6 +90,8 @@ export type LupinEventType =
   | "cron_job_switch_changed"
   // Phase 6 — the background Haiku forecast of a card finished; the payload is { notification_id, context_forecast }.
   | "prediction_hint_updated"
+  // Fleet map — one seat's card as its answer arrives; the payload is { seat, refresh }.
+  | "fleet_report_update"
   // R5 (2026-07-01) — session-name/topic control event. NotificationStore
   // intercepts a `session_topic` notification (raw notification_type), skips
   // carding it (legacy notifications.js:5862 "skip history card"), and re-emits
