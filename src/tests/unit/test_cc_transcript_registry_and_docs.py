@@ -85,7 +85,10 @@ CRON_SWITCH_EVENTS = frozenset( [ "cron_job_switch_changed" ] )
 # Row 3e63f445 (2026-11-20): the late Haiku forecast reaching an open fold.
 PREDICTION_HINT_EVENTS = frozenset( [ "prediction_hint_updated" ] )
 
-EXPECTED_EVENTS = COMMITTED_EVENTS_BEFORE | CC_TRANSCRIPT_EVENTS | TASK_STORE_EVENTS | CRON_SWITCH_EVENTS | PREDICTION_HINT_EVENTS
+# Row 85fc2260 (2026-11-29): an answer or a miss during a fleet map refresh.
+FLEET_REPORT_EVENTS = frozenset( [ "fleet_report_update" ] )
+
+EXPECTED_EVENTS = COMMITTED_EVENTS_BEFORE | CC_TRANSCRIPT_EVENTS | TASK_STORE_EVENTS | CRON_SWITCH_EVENTS | PREDICTION_HINT_EVENTS | FLEET_REPORT_EVENTS
 
 
 # ── A2.6 ──────────────────────────────────────────────────────────────────────
@@ -176,7 +179,8 @@ def test_the_four_names_are_not_already_among_the_committed_twenty_five():
     assert not ( TASK_STORE_EVENTS & ( COMMITTED_EVENTS_BEFORE | CC_TRANSCRIPT_EVENTS ) )
     assert not ( CRON_SWITCH_EVENTS & ( COMMITTED_EVENTS_BEFORE | CC_TRANSCRIPT_EVENTS | TASK_STORE_EVENTS ) )
     assert not ( PREDICTION_HINT_EVENTS & ( COMMITTED_EVENTS_BEFORE | CC_TRANSCRIPT_EVENTS | TASK_STORE_EVENTS | CRON_SWITCH_EVENTS ) )
-    assert len( EXPECTED_EVENTS ) == 32
+    assert not ( FLEET_REPORT_EVENTS & ( COMMITTED_EVENTS_BEFORE | CC_TRANSCRIPT_EVENTS | TASK_STORE_EVENTS | CRON_SWITCH_EVENTS | PREDICTION_HINT_EVENTS ) )
+    assert len( EXPECTED_EVENTS ) == 33
 
 
 # ── A2.7 ──────────────────────────────────────────────────────────────────────
