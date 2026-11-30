@@ -510,6 +510,18 @@ def test_the_check_exits_five_unless_the_holders_backend_still_has_the_lock( db,
     assert ( "database backend 4242, no longer holds the run lock" in said ) is lost and ( "passed" in said ) is not lost
 
 
+def test_a_lost_lock_still_purges_the_new_token_and_names_the_new_row( db, tmp_path ):
+    db[ 1 ]( "CREATE TABLE pg_locks ( locktype, granted, classid, objid, objsubid, pid )" )
+    snap = str( tmp_path / "s.json" )
+    _main( db, [ "snapshot", snap ] )
+    db[ 1 ]( "INSERT INTO refresh_tokens VALUES ( 'new-test', 'u-mock' )" )
+    _io_row( db[ 1 ], 7001, "u-test" )
+    rc, said = _main( db, [ "check", snap, "--lock-backend", "4242", "--purge-tokens" ] )
+    assert rc == growth.LOCK_LOST_RC and "deleted 1 refresh tokens" in said
+    assert "input_and_output: 1 test-account rows left behind" in said and "7001" in said
+    assert db[ 1 ]( "SELECT * FROM refresh_tokens" ) == [ ]
+
+
 def test_alive_is_true_for_a_running_process_and_false_once_it_ends_collected_or_not():
     child = subprocess.Popen( [ "sleep", "30" ] )
     assert growth._alive( child.pid )
