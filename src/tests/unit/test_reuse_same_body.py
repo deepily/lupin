@@ -103,6 +103,17 @@ def test_a_checked_body_with_no_twin_answers_an_empty_list( ctx ):
     assert rt.fetch_similar_impl( "cosa.seams._near_miss", ctx, language="py" )[ "same_body" ] == []
 
 
+def test_a_repeated_name_is_compared_under_the_number_the_index_gave_it( ctx ):
+    twin = SEAMS.split( "def _project_or_none" )[ 1 ].split( "def _undocumented_twin" )[ 0 ]
+    text = "def pick( a ):\n    return a\n\n\ndef pick" + twin
+    ( ctx.root / "src" / "cosa" / "again.py" ).write_text( text, encoding="utf-8" )
+    r = rt.fetch_similar_impl( "cosa.again.pick#2", ctx, language="py" )
+    assert "cosa.seams._project_or_none" in ids( r )
+    back = rt.fetch_similar_impl( "cosa.seams._project_or_none", ctx, language="py" )
+    assert [ row[ "line" ] for row in back[ "same_body" ] if row[ "id" ] == "cosa.again.pick#2" ] == [ 5 ]
+    assert "cosa.again.pick" not in ids( back )
+
+
 @pytest.mark.parametrize( "entry,language", [ ( "cosa.seams._tiny", "py" ), ( "cosa.seams.Holder", "py" ), ( "cosa.seams._project_or_none", "ts" ) ] )
 def test_a_body_that_was_not_compared_answers_none_and_not_an_empty_list( ctx, entry, language ):
     r = rt.fetch_similar_impl( entry, ctx, language=language )

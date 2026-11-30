@@ -111,7 +111,7 @@ def jaccard( a, b ):
     return len( a & b ) / float( len( a | b ) )
 
 
-def _functions( spec, paths, scanned, include_private=False ):
+def _functions( spec, paths, scanned, include_private=False, index_ids=False ):
     """
     Yield every function and method in the given Python files.
 
@@ -122,6 +122,7 @@ def _functions( spec, paths, scanned, include_private=False ):
         - yields ( id, node ) for every public function and method of the given files, ids as in the index;
           with include_private also the underscore-named ones and the functions nested inside functions
           (id parts joined with <locals>, as the index names them)
+        - with index_ids a repeated id of one file is numbered "#2", "#3" in source order, classes counted, as the index numbers it
         - appends to scanned each file that was read and parsed, once, before its definitions are yielded;
           a file that does not parse is skipped and is not appended
     """
@@ -131,9 +132,12 @@ def _functions( spec, paths, scanned, include_private=False ):
         except ( SyntaxError, UnicodeDecodeError ):
             continue
         scanned.append( p )
-        mod = module_name( spec, p )
+        mod, seen = module_name( spec, p ), collections.Counter()
         for parts, node, _ in _walk_scope( tree.body, [], False, include_private ):
-            if not isinstance( node, ast.ClassDef ): yield ".".join( x for x in ( mod, *parts ) if x ), node
+            fid = ".".join( x for x in ( mod, *parts ) if x )
+            seen[ fid ] += 1
+            if index_ids and seen[ fid ] > 1: fid = f"{fid}#{seen[ fid ]}"
+            if not isinstance( node, ast.ClassDef ): yield fid, node
 
 
 def _statement_types( node ):
@@ -156,11 +160,11 @@ def same_body( spec, entry_id, entry_path, paths, min_nodes=DEFAULT_MIN_NODE ):
         - returns None when nothing was compared: entry_id is not a function of entry_path, or it holds fewer than min_nodes nodes
         - a file that does not parse is skipped
     """
-    node = next( ( n for fid, n in _functions( spec, [ entry_path ], [], include_private=True ) if fid == entry_id ), None )
+    node = next( ( n for fid, n in _functions( spec, [ entry_path ], [], include_private=True, index_ids=True ) if fid == entry_id ), None )
     if node is None or sum( 1 for _ in ast.walk( node ) ) < min_nodes: return None
     shape, want = _statement_types( node ), ast.dump( normalised( node ) )
     # normalising copies the tree, so the cheap statement-type test goes first; equal normalised trees always pass it
-    return sorted( { fid for fid, other in _functions( spec, paths, [], include_private=True )
+    return sorted( { fid for fid, other in _functions( spec, paths, [], include_private=True, index_ids=True )
                      if fid != entry_id and _statement_types( other ) == shape and ast.dump( normalised( other ) ) == want } )
 
 
