@@ -3794,7 +3794,7 @@ RATIO_DEFAULT_WINDOW_HOURS = frs.FALLBACK_WINDOW_HOURS   # retained for existing
         "- `room_for` — **the display number, and the ruled one**. It is how many more creates "
         "leave the ratio under the threshold after they land (loop semantics). "
         "`0` means at capacity but still legal; it is rendered as the word `FULL`. "
-        "`null` means the gate already refuses; that case is `close_needed`, not zero. "
+        "When the gate already refuses, `room_for` is `null`; that case is `close_needed`, not zero. "
         "An idle window (0 created, 0 closed) is never `0`. With `free_creates` N above 1 "
         "it is N − 1; otherwise it is `null`, which the board renders as `idle`.\n"
         "- `free_creates` — while the window holds fewer creates than this, the gate admits "
