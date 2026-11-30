@@ -13,7 +13,6 @@ the successor asks for a name.
 Known limit: another manager that asks for a held name by name still gets it.
 """
 import json
-import math
 import time
 
 from pathlib import Path
@@ -64,7 +63,7 @@ def held_name_keys( folder: Path, now: Optional[ float ] = None ) -> Set[ str ]:
     Ensures:
         - includes a name whose hold is 0 to HOLD_TTL_SECONDS old
         - ignores a hold that is expired, unreadable, garbled, dated in the future or dated
-          with anything but a finite number
+          with anything but a number, however large
         - a missing folder holds nothing
         - never raises
     """
@@ -77,9 +76,10 @@ def held_name_keys( folder: Path, now: Optional[ float ] = None ) -> Set[ str ]:
             stamp  = record[ "held_ts" ]
         except ( OSError, ValueError, TypeError, KeyError ):
             continue
-        if isinstance( stamp, bool ) or not isinstance( stamp, ( int, float ) ) or not math.isfinite( stamp ):
+        if isinstance( stamp, bool ) or not isinstance( stamp, ( int, float ) ):
             continue
-        if key and 0 <= moment - stamp <= HOLD_TTL_SECONDS:
+        # The stamp is only compared, never subtracted: a huge int would overflow a float.
+        if key and moment - HOLD_TTL_SECONDS <= stamp <= moment:
             held.add( key )
     return held
 

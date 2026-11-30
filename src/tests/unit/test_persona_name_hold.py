@@ -84,6 +84,12 @@ def test_a_random_draw_skips_a_held_name( folder, monkeypatch ):
     assert _draws() == { "cheech" }
 
 
+def test_a_draw_skips_a_held_name_the_pool_spells_with_a_capital( folder, monkeypatch ):
+    _pool( monkeypatch, [ "Tiberius", "maya" ] )
+    _plant_hold( folder, "tiberius" )
+    assert _draws() == { "maya" }
+
+
 def test_a_wildcard_chain_skips_a_held_name( folder, monkeypatch ):
     _pool( monkeypatch, [ "tiffany", "cheech" ] )
     _plant_hold( folder, "tiffany" )
@@ -107,18 +113,19 @@ def test_an_overflow_draw_skips_a_held_overflow_name( folder, monkeypatch, held,
     ( 0, { "held_ts": True } ),
     ( 0, { "held_ts": float( "nan" ) } ),
     ( 0, { "persona": 7 } ),
+    ( 0, { "held_ts": 10 ** 400 } ),
 ] )
 def test_an_expired_or_untrustworthy_hold_is_ignored( folder, monkeypatch, age, overrides ):
-    _pool( monkeypatch, [ "tiffany" ] )
+    _pool( monkeypatch, [ "tiffany", "cheech" ] )
     _plant_hold( folder, "tiffany", age=age, **overrides )
-    assert _draws( 1 ) == { "tiffany" }
+    assert _draws() == { "tiffany", "cheech" }
 
 
 @pytest.mark.parametrize( "content", [ "{not json", "[1]" ] )
 def test_a_garbled_hold_file_is_ignored( folder, monkeypatch, content ):
-    _pool( monkeypatch, [ "tiffany" ] )
+    _pool( monkeypatch, [ "tiffany", "cheech" ] )
     ( folder / "name-hold-tiffany.json" ).write_text( content, encoding="utf-8" )
-    assert _draws( 1 ) == { "tiffany" }
+    assert _draws() == { "tiffany", "cheech" }
 
 
 # ── the successor ────────────────────────────────────────────────────────────
