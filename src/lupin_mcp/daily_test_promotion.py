@@ -58,6 +58,7 @@ VM_DEPLOYED    = "/mnt/lupin-data/lupin/.deployed-ref"      # first field: the s
 DEPLOY_REF     = "refs/promote/test"      # one fixed name, moved by this job; the VM checks it out as promote/test
 KEY_PREFIX     = "epic:daily-test-promotion-"
 FAILURE_DIR    = f"io/jobs/{JOB}/failures"      # one new file for each failed step; nothing here is rewritten or pruned
+DEFERRED_TIP   = "deferred-tip"      # in the job's folder: the sha the host watcher should run again later
 STEP_NAMES     = { "preflight": "post-preflight", "idle": "idle-read" }      # other kinds are their own step name
 SECRET_ENV     = ( "JEV_API_TOASTER", )         # deploy handles this key and its name does not read as a credential
 ROW_PRIORITY   = "P5"      # the store lets a worker file only at P5, and a stamp with no session id reads as a worker; a manager raises the row
@@ -442,6 +443,7 @@ def conclude( parts, now, trigger, result, stage, detail, started, state ):
         - writes the job summary and the state file
         - files at most one row: the failure row, else the stale row; a row that cannot be sent is named in the evidence
         - names every failure file in the row's body, the evidence and the printed line
+        - a deferred result writes the sha to DEFERRED_TIP; any other result removes that file when it holds this sha
         - returns the exit code, 0 unless the result is a failure
     """
     root, store, owner, sha = parts[ "root" ], parts[ "store" ], parts[ "owner" ], parts[ "sha" ]
@@ -462,6 +464,9 @@ def conclude( parts, now, trigger, result, stage, detail, started, state ):
                 "stage": stage if outcome == "failed" else None, "failure": result if outcome == "failed" else None, "evidence": note, "mode": result }
     js.write_summary( parts[ "summary" ], JOB, attempt, now=now )
     write_json_atomic( parts[ "state_path" ], state )
+    mark = parts[ "state_path" ].parent / DEFERRED_TIP
+    if result == DEFERRED: mark.write_text( f"{sha}\n" )
+    elif mark.exists() and mark.read_text().strip() == sha: mark.unlink()      # settled or failed: neither is run again by itself
     print( f"test-promotion: {result}: {note}" )
     return 1 if outcome == "failed" else 0
 
@@ -475,7 +480,7 @@ def run( root, now, trigger, branch, vm, store, owner, zone, check=False ):
 
     Ensures:
         - returns the exit code
-        - holds the run lock, and a second run that finds it held exits 0 at once
+        - holds the run lock; a second run that finds it held writes its sha to DEFERRED_TIP and exits 0 at once
         - with check, prints what would happen and changes nothing, VM and files alike
     """
     folder     = pathlib.Path( root ) / "io" / "jobs" / JOB
@@ -492,6 +497,7 @@ def run( root, now, trigger, branch, vm, store, owner, zone, check=False ):
         try:
             fcntl.flock( lock, fcntl.LOCK_EX | fcntl.LOCK_NB )
         except OSError:
+            ( folder / DEFERRED_TIP ).write_text( f"{sha}\n" )      # the holder may have picked an older commit
             print( "test-promotion: another run holds the lock, so this one exits" )
             return 0
         parts = { "root": root, "store": store, "owner": owner, "sha": sha, "summary": str( folder / "job-summary.json" ), "state_path": state_path, "saved": vm.saved }

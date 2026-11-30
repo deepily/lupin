@@ -32,7 +32,9 @@ def _wait_for( predicate, timeout=15.0, interval=0.1 ):
 class WatcherCase( unittest.TestCase ):
     """A scratch checkout on branch wip-x with the watcher running over it."""
 
-    cron_line = CRON_LINE
+    cron_line    = CRON_LINE
+    promote_secs = "1"
+    retry_secs   = "3"
 
     def setUp( self ):
         self.root = tempfile.mkdtemp( prefix="watcher-promote-" )
@@ -41,14 +43,17 @@ class WatcherCase( unittest.TestCase ):
         for folder in ( scripts, bin_dir, os.path.join( self.root, "src", "conf" ) ): os.makedirs( folder )
         for package in ( "lupin_mcp", "lupin_cli", "cosa" ): os.symlink( os.path.join( REPO_ROOT, "src", package ), os.path.join( self.root, "src", package ) )
         self._write( os.path.join( self.root, "src", "conf", CONFIG_NAME ), f"[Lupin: Development]\n{SWITCH_KEY} = true\n" )
-        self.ran = os.path.join( self.root, "jobs-ran" )
+        self.ran    = os.path.join( self.root, "jobs-ran" )
+        self.polls  = os.path.join( self.root, "crontab-calls" )
+        self.folder = os.path.join( self.root, "io", "jobs", "test-promotion" )
         self._write( os.path.join( scripts, "cron-job.sh" ), f'#!/usr/bin/env bash\necho "$@" >> {self.ran}\n', mode=0o755 )
-        self._write( os.path.join( bin_dir, "crontab" ), f'#!/usr/bin/env bash\necho "{self.cron_line}"\n', mode=0o755 )
+        self._write( os.path.join( bin_dir, "crontab" ), f'#!/usr/bin/env bash\necho poll >> {self.polls}\necho "{self.cron_line}"\n', mode=0o755 )
         self._git( "init", "-q", "-b", "wip-x" )
         self._commit( "one" )
         self.log_file = os.path.join( self.root, "watcher.log" )
         env = dict( os.environ, LUPIN_ROOT=self.root, BOUNCE_WATCHER_POLL_SECS="1", BOUNCE_WATCHER_SWITCH_SECS="1",
-                    BOUNCE_WATCHER_PROMOTE_SECS="1", BOUNCE_WATCHER_DETACH="none", PATH=bin_dir + os.pathsep + os.environ[ "PATH" ] )
+                    BOUNCE_WATCHER_PROMOTE_SECS=self.promote_secs, BOUNCE_WATCHER_PROMOTE_RETRY_SECS=self.retry_secs,
+                    BOUNCE_WATCHER_DETACH="none", PATH=bin_dir + os.pathsep + os.environ[ "PATH" ] )
         env.pop( "BOUNCE_WATCHER_RUNNER", None )
         self.env = env
         self.log = open( self.log_file, "w" )
@@ -73,6 +78,28 @@ class WatcherCase( unittest.TestCase ):
     def _runs( self ):
         if not os.path.exists( self.ran ): return []
         with open( self.ran ) as f: return f.read().splitlines()
+
+    def _poll_count( self ):
+        if not os.path.exists( self.polls ): return 0
+        with open( self.polls ) as f: return len( f.read().splitlines() )
+
+    def _wait_polls( self, more ):
+        """Wait until the watcher has polled the branch this many more times."""
+        target = self._poll_count() + more
+        self.assertTrue( _wait_for( lambda: self._poll_count() >= target, timeout=60.0 ), self._log() )
+
+    def _beat( self ):
+        try:
+            with open( os.path.join( self.root, "io", "bounce", "watcher-heartbeat" ) ) as f: return int( f.read().strip() )
+        except ( FileNotFoundError, ValueError ):
+            return 0
+
+    def _mark_deferred( self, sha ):
+        os.makedirs( self.folder, exist_ok=True )
+        self._write( os.path.join( self.folder, "deferred-tip" ), sha + "\n" )
+
+    def _tip( self ):
+        return subprocess.run( [ "git", "rev-parse", "HEAD" ], cwd=self.root, check=True, capture_output=True, text=True ).stdout.strip()
 
     def _log( self ):
         with open( self.log_file ) as f: return f.read()
@@ -111,13 +138,53 @@ class TestTheWatcherPromotesLandings( WatcherCase ):
         self.assertEqual( len( self._runs() ), 1 )
 
 
+class TestADeferredPromotionIsRetried( WatcherCase ):
+
+    def _first_run( self ):
+        self._start()
+        self.assertTrue( _wait_for( lambda: len( self._runs() ) == 1, timeout=60.0 ), self._log() )
+
+    def test_a_tip_marked_deferred_is_run_again_once_after_the_retry_wait( self ):
+        self._first_run()
+        marked = time.time()
+        self._mark_deferred( self._tip() )
+        self.assertTrue( _wait_for( lambda: len( self._runs() ) == 2, timeout=60.0 ), self._log() )
+        self.assertGreaterEqual( time.time() - marked, 2.0, "the retry did not wait" )
+        self._wait_polls( 5 )
+        self.assertEqual( len( self._runs() ), 2, "one deferral was retried more than once" )
+
+    def test_a_run_that_ends_without_a_deferred_mark_is_never_retried( self ):
+        self._first_run()
+        self._wait_polls( 6 )
+        self.assertEqual( len( self._runs() ), 1, "a tip with no deferred mark, as after a failure or a rollback, was run again" )
+
+    def test_a_mark_for_another_commit_retries_nothing( self ):
+        self._first_run()
+        self._mark_deferred( "f" * 40 )
+        self._wait_polls( 6 )
+        self.assertEqual( len( self._runs() ), 1 )
+
+
+class TestTheBranchIsAskedOnlyAtItsInterval( WatcherCase ):
+
+    promote_secs = "3600"
+
+    def test_a_landing_inside_the_interval_is_not_asked_about_yet( self ):
+        self._start()
+        self.assertTrue( _wait_for( lambda: len( self._runs() ) == 1, timeout=60.0 ), self._log() )
+        self._commit( "two" )
+        seen = self._beat()
+        self.assertTrue( _wait_for( lambda: self._beat() >= seen + 3, timeout=60.0 ), "the watcher loop did not go round" )
+        self.assertEqual( ( self._poll_count(), len( self._runs() ) ), ( 1, 1 ) )
+
+
 class TestATipThatCannotBeRead( WatcherCase ):
 
     def test_it_starts_nothing_and_says_so_once( self ):
         shutil.rmtree( os.path.join( self.root, ".git" ) )
         self._start()
-        self.assertTrue( _wait_for( lambda: "could not read the working branch tip" in self._log() ), self._log() )
-        time.sleep( 3 )
+        self.assertTrue( _wait_for( lambda: "could not read the working branch tip" in self._log(), timeout=60.0 ), self._log() )
+        self._wait_polls( 3 )
         self.assertEqual( self._log().count( "could not read the working branch tip" ), 1 )
         self.assertEqual( self._runs(), [] )
 

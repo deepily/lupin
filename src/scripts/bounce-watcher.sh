@@ -28,8 +28,10 @@
 #   working branch's tip is. A tip it has not started a run for starts `cron-job.sh test-promotion hand`. It asks
 #   the branch rather than a git hook, so a merge, a fast forward and a cherry-pick are all seen. While a run holds
 #   the job's lock it starts nothing, and the next poll takes whatever the tip is then. So runs never overlap and
-#   landings made during one collapse into one run. A run that fails is not retried until the tip moves again; the
-#   18:00 cron entry is the backstop.
+#   landings made during one collapse into one run. A run that fails or rolls back is not retried until the tip
+#   moves again, so a broken commit does not reach the VM over and over; the 18:00 cron entry is the backstop. A
+#   deferred run is retried: the job names its sha in deferred-tip (the VM test server was busy or unknown, or
+#   another run held the lock), and the same tip is started again PROMOTE_RETRY_SECS after that.
 #
 # RUN NOW (row fd3f32ce)
 #   A server in a container cannot run a host job: it has no host interpreter, no gcloud and no
@@ -66,6 +68,8 @@ PROMOTE_JOB="test-promotion"
 PROMOTE_POLL_SECS="${BOUNCE_WATCHER_PROMOTE_SECS:-60}"      # longer than a started run takes to hold its lock
 PROMOTE_DIR="${LUPIN_ROOT}/io/jobs/${PROMOTE_JOB}"
 PROMOTE_SEEN="${PROMOTE_DIR}/watched-tip"      # the last tip a run was started for; outlives a restart of this watcher
+PROMOTE_DEFERRED="${PROMOTE_DIR}/deferred-tip"      # written by the job; removed here when the retry starts
+PROMOTE_RETRY_SECS="${BOUNCE_WATCHER_PROMOTE_RETRY_SECS:-300}"
 promote_checked_at=0
 promote_tip_unread=0
 
@@ -131,14 +135,15 @@ start_job() {
     fi
 }
 
-# Start a promotion when the working branch has a tip no run was started for. See PROMOTE EACH LANDING above.
+# Start a promotion when the working branch has a tip no run was started for, or its run was deferred. See PROMOTE EACH LANDING above.
 promote_landings() {
-    local now tip
+    local now tip why cron_lines
     now="$( date +%s )"
     if [ $(( now - promote_checked_at )) -lt "${PROMOTE_POLL_SECS}" ]; then return; fi
     promote_checked_at="${now}"
     # Only the host that runs the daily promotion: a copy of this watcher anywhere else must not deploy.
-    crontab -l 2>/dev/null | grep -v '^[[:space:]]*#' | grep -q "# ${PROMOTE_JOB}\$" || return 0
+    cron_lines="$( crontab -l 2>/dev/null | grep -v '^[[:space:]]*#' )"
+    grep -q "# ${PROMOTE_JOB}\$" <<< "${cron_lines}" || return 0
     tip="$( PYTHONPATH="${LUPIN_ROOT}/src" LUPIN_ROOT="${LUPIN_ROOT}" "${SWITCH_PYTHON}" -m lupin_mcp.daily_test_promotion --tip 2>/dev/null | tail -n 1 )"
     if [[ ! "${tip}" =~ ^[0-9a-f]{40}$ ]]; then
         if [ "${promote_tip_unread}" -eq 0 ]; then log "ERROR: could not read the working branch tip, so no landing is promoted; run python -m lupin_mcp.daily_test_promotion --tip"; fi
@@ -146,11 +151,17 @@ promote_landings() {
         return 0
     fi
     promote_tip_unread=0
-    if [ "${tip}" = "$( cat "${PROMOTE_SEEN}" 2>/dev/null )" ]; then return 0; fi
+    why="the working branch is at ${tip:0:12}: promoting it"
+    if [ "${tip}" = "$( cat "${PROMOTE_SEEN}" 2>/dev/null )" ]; then
+        [ "${tip}" = "$( cat "${PROMOTE_DEFERRED}" 2>/dev/null )" ] || return 0
+        [ $(( now - $( stat -c %Y "${PROMOTE_DEFERRED}" ) )) -ge "${PROMOTE_RETRY_SECS}" ] || return 0
+        why="the run for ${tip:0:12} was deferred: trying it again"
+    fi
     mkdir -p "${PROMOTE_DIR}"
     flock -n "${PROMOTE_DIR}/run.lock" true || return 0      # a run is going: ask again at the next poll
-    log "the working branch is at ${tip:0:12}: promoting it"
+    log "${why}"
     printf '%s\n' "${tip}" > "${PROMOTE_SEEN}"
+    rm -f "${PROMOTE_DEFERRED}"      # the run writes it again if it is deferred again
     start_job "${PROMOTE_JOB}"
 }
 

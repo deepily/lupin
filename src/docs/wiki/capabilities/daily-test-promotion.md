@@ -16,8 +16,8 @@ pins:
   - lupin_mcp.daily_test_promotion.promote@9d255d5923
   - lupin_mcp.daily_test_promotion.settle@6dba8aa66b
   - lupin_mcp.daily_test_promotion.decide@fabf6d4cd7
-  - lupin_mcp.daily_test_promotion.conclude@1ff4feaba1
-  - lupin_mcp.daily_test_promotion.run@07b2c4a68e
+  - lupin_mcp.daily_test_promotion.conclude@0e26e6bd3f
+  - lupin_mcp.daily_test_promotion.run@675b82cbe9
   - lupin_mcp.daily_test_promotion.main@cfa942fe2a
   - lupin_mcp.daily_test_promotion.registry_owner@47fddd468a
 ---
@@ -26,7 +26,7 @@ pins:
 `lupin_mcp.daily_test_promotion` moves the newest merged build to the cloud test VM and smokes it. It runs after each landing on the working branch, with a daily run as the backstop. It is the registry job `test-promotion`, run through `cron-job.sh` and `job_run`, and its switch `cron job test-promotion enabled` ships false.
 
 ## One run
-- A run starts from the host watcher, from the 18:00 cron entry or from Run now. The watcher `bounce-watcher.sh` asks every 60 s for the branch tip (`--tip`), so merges, fast forwards and cherry-picks all count. A new tip starts `cron-job.sh test-promotion hand`. While `run.lock` is held it starts nothing, so landings made during a run collapse into one. The last tip started is in `watched-tip`; a failed or deferred run waits for the tip to move. It polls only where the crontab holds `# test-promotion` and the side-services switch is on. A changed watcher needs `systemctl --user restart lupin-bounce-watcher`. Inside a run, `run` takes a lock, then asks `due`. A cron or hand entry is always due. A boot entry runs only when no attempt follows the latest 18:00 slot. A boot that finds the slot served writes a skipped attempt, mode `caught-up`, to the job summary. It leaves `state.json` alone, so the silence rule sees the boot ran. `job_cron.cron_last` finds it in the zone `app_zone` reads from the `app timezone` key.
+- A run starts from the host watcher, from the 18:00 cron entry or from Run now. The watcher `bounce-watcher.sh` asks every 60 s for the branch tip (`--tip`), so merges, fast forwards and cherry-picks all count. A new tip starts `cron-job.sh test-promotion hand`. While `run.lock` is held it starts nothing, so landings made during a run collapse into one. The last tip started is in `watched-tip`. A failed or rolled-back run waits for the tip to move. A run deferred by a busy VM or a held lock names its sha in `deferred-tip` and is tried again after 5 minutes. It polls only where the crontab holds `# test-promotion` and the side-services switch is on. A changed watcher needs `systemctl --user restart lupin-bounce-watcher`. Inside a run, `run` takes a lock, then asks `due`. A cron or hand entry is always due. A boot entry runs only when no attempt follows the latest 18:00 slot. A boot that finds the slot served writes a skipped attempt, mode `caught-up`, to the job summary. It leaves `state.json` alone, so the silence rule sees the boot ran. `job_cron.cron_last` finds it in the zone `app_zone` reads from the `app timezone` key.
 - `pick_sha` takes the tip of the working branch. A stored `last_promoted_sha` equal to it ends the run with no VM call.
 - Otherwise `decide` starts the VM if it is not running and reads the sha it runs. That is the first field of the first output line that starts with a 40-digit sha. The wrapper's own `[lupin-vm] + ...` echo line is skipped. An equal sha ends the run. A busy or unknown test server defers it. The VM goes back to its earlier power state.
 

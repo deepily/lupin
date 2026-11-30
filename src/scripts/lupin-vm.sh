@@ -542,7 +542,6 @@ pd_npm_build() {
 # Remove the detached tree push-dist built in. Runs on every exit of that verb.
 pd_remove_tree() {
     git -C "$PD_MAIN" worktree remove --force "$PD_TREE" >/dev/null 2>&1 || rm -rf "$PD_TREE"
-    git -C "$PD_MAIN" worktree prune >/dev/null 2>&1 || true
 }
 
 # ---- resolve_pip_root ----------------------------------------------------

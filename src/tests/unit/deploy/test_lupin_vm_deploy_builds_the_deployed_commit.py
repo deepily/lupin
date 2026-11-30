@@ -156,6 +156,24 @@ def test_npm_under_nvm_is_found_when_the_path_holds_none( box, tmp_path ):
     assert ( stub / "npm.log" ).read_text().startswith( "v22.1.0 run build" )
 
 
+def test_removing_the_build_tree_leaves_another_prunable_worktree_registered( box, tmp_path ):
+    repo, _, _ = box
+    other = tmp_path / "someone-elses-tree"
+    git( repo, "worktree", "add", "-q", "--detach", str( other ) )
+    shutil.rmtree( other )
+    done = vm( box, "push-dist", git( repo, "rev-parse", "HEAD" ) )
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "someone-elses-tree" in git( repo, "worktree", "list" )
+
+
+def test_a_bundle_that_names_no_commit_stops_the_deploy_before_the_vm_is_touched( box ):
+    repo, stub, env = box
+    executable( stub / "git", '#!/bin/bash\ncase " $* " in *" bundle list-heads "*) exit 0 ;; esac\nexec /usr/bin/git "$@"\n' )
+    done = vm( box, "deploy", "wip-x" )
+    assert done.returncode == 1 and "could not read the bundled commit" in done.stderr, done.stdout + done.stderr
+    assert "lupin-wip.bundle" not in ( stub / "gcloud.log" ).read_text() and not ( stub / "npm.log" ).exists()
+
+
 def vm_commands( stub ):
     return ( stub / "gcloud.log" ).read_text()
 

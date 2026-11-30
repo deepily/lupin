@@ -478,6 +478,47 @@ def test_a_second_run_that_finds_the_lock_held_exits_without_touching_the_vm( re
     assert not ( _folder( repo ) / "job-summary.json" ).exists()
 
 
+def _deferred_mark( repo ):
+    """The sha in the watcher's retry mark, or None when there is no mark."""
+    path = _folder( repo ) / "deferred-tip"
+    return path.read_text().strip() if path.exists() else None
+
+
+def test_a_deferred_run_leaves_a_retry_mark_that_the_run_which_settles_it_removes( repo ):
+    busy = { "vm-status": ( 0, "RUNNING" ), "run": ( 0, repo.old ), "test-server idle": ( 1, "" ) }
+    assert _run( repo, Runner( **busy ), Store() ) == 0 and _deferred_mark( repo ) == repo.new
+    assert _run( repo, Runner( **{ "vm-status": ( 0, "RUNNING" ), "run": ( 0, repo.old ) } ), Store() ) == 0
+    assert _deferred_mark( repo ) is None
+
+
+def test_a_run_that_finds_the_lock_held_leaves_the_retry_mark( repo ):
+    _folder( repo ).mkdir( parents=True )
+    with open( _folder( repo ) / "run.lock", "w" ) as held:
+        fcntl.flock( held, fcntl.LOCK_EX )
+        assert _run( repo, Runner(), Store() ) == 0
+    assert _deferred_mark( repo ) == repo.new
+
+
+@pytest.mark.parametrize( "script, result", [
+    ( { "vm-status": ( 0, "RUNNING" ), "deploy": [ ( 5, "" ), ( 0, "" ) ] }, dtp.ROLLED_BACK ),
+    ( { "vm-status": ( 0, "RUNNING" ), "deploy": ( 5, "" ) }, dtp.ROLLBACK_FAIL ),
+    ( { "vm-status": ( 1, "" ) }, dtp.VM_FAILED ),
+] )
+def test_a_failed_run_leaves_no_retry_mark_and_removes_one_for_its_own_commit( repo, script, result ):
+    _folder( repo ).mkdir( parents=True )
+    ( _folder( repo ) / "deferred-tip" ).write_text( repo.new + "\n" )
+    assert _run( repo, Runner( run=( 0, repo.old ), **script ), Store() ) == 1
+    assert load_json_dict( _folder( repo ) / "state.json" )[ "last_result" ] == result
+    assert _deferred_mark( repo ) is None
+
+
+def test_a_run_leaves_another_commits_retry_mark_alone( repo ):
+    _folder( repo ).mkdir( parents=True )
+    ( _folder( repo ) / "deferred-tip" ).write_text( "f" * 40 + "\n" )
+    assert _run( repo, Runner( **{ "vm-status": ( 0, "RUNNING" ), "run": ( 0, repo.old ) } ), Store() ) == 0
+    assert _deferred_mark( repo ) == "f" * 40
+
+
 def test_check_changes_nothing_and_does_not_touch_the_vm( repo, capsys ):
     runner = Runner()
     assert _run( repo, runner, None, check=True ) == 0
