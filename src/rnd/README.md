@@ -215,7 +215,7 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 
 **Code reuse review**: [**Fleet map server side (2026-11-29)**](v0.2.4/2026.11.29-fleet-map-server-reuse-review.md) — row `e6b902ca`. The outcome lines for the new server definitions.
 
-**Code reuse review**: [**The fleet map overlay (2026-11-29)**](v0.2.4/2026.11.29-fleet-map-overlay-reuse-review.md) — row `e6b902ca`. The outcome lines for the eighteen new definitions.
+**Code reuse review**: [**The fleet map overlay (2026-11-29)**](v0.2.4/2026.11.29-fleet-map-overlay-reuse-review.md) — row `e6b902ca`. The outcome lines for the nineteen new definitions.
 
 **Code reuse review**: [**The test-made rows clean-up script (2026-11-28)**](v0.2.4/2026.11.28-test-made-rows-cleanup-reuse-review.md) — row `6c0cb734`. The outcome lines for the eleven new definitions.
 
