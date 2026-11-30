@@ -21232,10 +21232,11 @@ class NotificationsUI {
      * One fleet map read or refresh.
      *
      * Ensures: resolves with the decoded body on a 2xx answer, and rejects otherwise,
-     * with the HTTP status on the error.
+     * with the HTTP status on the error. A request unanswered for 10 seconds rejects too,
+     * so the overlay never waits on it for good.
      */
     async _fleetMapRequest( method, path ) {
-        const response = await this.authedFetch( path, { method } );
+        const response = await this.authedFetch( path, { method, signal : AbortSignal.timeout( 10_000 ) } );
         if ( !response.ok ) throw Object.assign( new Error( `HTTP ${response.status}` ), { status : response.status } );
         return response.json();
     }

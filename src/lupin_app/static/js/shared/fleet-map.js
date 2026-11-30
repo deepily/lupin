@@ -259,12 +259,13 @@ function timelineLane( doc, segments ) {
 /**
  * What to say about a question that has no answer link.
  *
- * @param {string | null | undefined} source  "notification", "hold", "operator_block", or not sent
+ * @param {string | null | undefined} source  "notification", "hold" or "operator_block"; anything else claims nothing
  * @returns {string}
  */
 function whereText( source ) {
-  if ( !source ) return "no answer link";
-  return source === "notification" ? "answer it in its notification card" : "waiting on you, no notification card";
+  if ( source === "notification" ) return "answer it in its notification card";
+  if ( source === "hold" || source === "operator_block" ) return "waiting on you, no notification card";
+  return "no answer link";
 }
 
 /**

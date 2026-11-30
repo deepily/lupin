@@ -780,6 +780,11 @@ for ( const source of [ "hold", "operator_block" ] ) {
   } );
 }
 
+test( "a source this client does not know claims neither a card nor none", async () => {
+  const line = await questionLine( null, "something_new" );
+  assert.equal( line.textContent, "Which one? no answer link" );
+} );
+
 test( "a question whose source is not sent says only that it has no answer link", async () => {
   const line = await questionLine( null );
   assert.equal( line.textContent, "Which one? no answer link" );

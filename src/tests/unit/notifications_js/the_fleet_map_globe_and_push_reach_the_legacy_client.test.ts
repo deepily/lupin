@@ -109,6 +109,25 @@ test( "a refused read rejects, so the overlay shows its error", async () => {
   await assert.rejects( ui._fleetMapRequest( "GET", "/api/fleet/map" ), { message : "HTTP 500", status : 500 } );
 } );
 
+test( "a read the server never answers is given up after ten seconds", async () => {
+  const real  = AbortSignal.timeout;
+  const abort = new AbortController();
+  let waited  = 0;
+  AbortSignal.timeout = ( ms: number ) => { waited = ms; return abort.signal; };
+  try {
+    const ui = makeUI();
+    ui.authedFetch = ( _url: string, options: { signal: AbortSignal } ) => new Promise( ( _ok, no ) => {
+      options.signal.addEventListener( "abort", () => no( new Error( "aborted" ) ) );
+    } );
+    const request = ui._fleetMapRequest( "GET", "/api/fleet/map" );
+    abort.abort();
+    await assert.rejects( request, /aborted/ );
+    assert.equal( waited, 10_000 );
+  } finally {
+    AbortSignal.timeout = real;
+  }
+} );
+
 test( "a missing module is reported and opens nothing", () => {
   delete ( window as any ).LUPIN_FLEET_MAP;
   const ui     = makeUI();
