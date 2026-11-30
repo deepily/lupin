@@ -28,13 +28,17 @@ enabled` reads true, that job owns the mobile wiki and Lupin's tick leaves it al
 The tick also carries the vector set's staleness verdict (vector_status.py) on its report. It does so
 whether or not the daily vector refresh job is switched on.
 
-Exit 0 means nothing was due, or the run finished and nothing is held.
+Only one tick of a repo runs at a time. A second one, such as a second Run now press, logs one line,
+writes no job record and leaves the store alone.
+
+Exit 0 means nothing was due, another tick was running, or the run finished and nothing is held.
 Exit 1 means the run could not finish, or an install was refused.
 Exit 2 means the run finished and some rows are held in the pending file.
 Exit 3 means the tick is switched off.
 """
 import argparse
 import datetime
+import fcntl
 import importlib.util
 import json
 import os
@@ -66,6 +70,7 @@ JOB_NAME         = "wiki-librarian"                     # Lupin's row in the job
 STATE_NAME       = "tick-state.json"
 PENDING_NAME     = "pending.jsonl"
 LOG_NAME         = "librarian.log"
+LOCK_NAME        = "run.lock"                           # held by the one tick of this repo that is running
 DEFAULT_API_BASE = "http://localhost:7999"
 CAP_KEY          = "wiki librarian max creates per tick"
 CAP_ENV          = "WIKI_LIBRARIAN_MAX_CREATES"
@@ -718,6 +723,7 @@ def main( argv=None, environ=None, now=None, out=sys.stdout, err=sys.stderr, cro
         - with no mode flag, runs one tick and returns its exit code
         - a tick started by hand (--force, or LUPIN_JOB_TRIGGER "hand" as Run now sets it) skips the not-due check
         - a tick that is switched off logs one line and returns EXIT_DISABLED before anything is built or read
+        - while another tick of this repo runs, returns 0 without syncing the store or writing a job record
         - a switched-on tick waits for the server ( wait_fn, or polling.wait_for_server ) before it builds the librarian or reads the store
         - a server that never answers logs and records the seconds waited and returns 1
         - the run's job row is the one LUPIN_JOB_NAME names, else Lupin's; a refused row or repo prints one line to err and returns 1
@@ -801,14 +807,22 @@ def main( argv=None, environ=None, now=None, out=sys.stdout, err=sys.stderr, cro
         else:
             mobile_librarian = ( make_mobile_librarian or _live_mobile_librarian )( corpus, environ, os.path.join( folder, MOBILE_PENDING_NAME ), log )
             mobile           = lambda: run_mobile( corpus, mobile_librarian, log )
-    try:
-        code, summary = run_tick( root, wiki_dir, None, librarian, export, args.misses_out or os.path.join( folder, MISSES_NAME ),
-                                  os.path.join( folder, STATE_NAME ), now, force=args.force or js.trigger_from_env( "cron", environ ) == "hand", log=log,
-                                  vector_check=check, mobile=mobile )
-    except Exception as error:                                         # the job's own record says it failed; the exception still ends the run
-        jsa.record_librarian( folder, { "ran": False, "reason": f"{type( error ).__name__}: {error}" }, 1, now, environ )
-        raise
-    jsa.record_librarian( folder, summary, code, now, environ )
+    os.makedirs( folder, exist_ok=True )
+    with open( os.path.join( folder, LOCK_NAME ), "a" ) as lock:                  # closing it, or dying, frees the lock
+        try: fcntl.flock( lock, fcntl.LOCK_EX | fcntl.LOCK_NB )
+        except BlockingIOError:
+            reason = "another tick is already running"                            # no job record: the running tick writes it
+            log( f"tick refused: {reason}" )
+            print( json.dumps( { "ran": False, "reason": reason }, sort_keys=True ), file=out )
+            return 0
+        try:
+            code, summary = run_tick( root, wiki_dir, None, librarian, export, args.misses_out or os.path.join( folder, MISSES_NAME ),
+                                      os.path.join( folder, STATE_NAME ), now, force=args.force or js.trigger_from_env( "cron", environ ) == "hand", log=log,
+                                      vector_check=check, mobile=mobile )
+        except Exception as error:                                         # the job's own record says it failed; the exception still ends the run
+            jsa.record_librarian( folder, { "ran": False, "reason": f"{type( error ).__name__}: {error}" }, 1, now, environ )
+            raise
+        jsa.record_librarian( folder, summary, code, now, environ )
     print( json.dumps( summary, sort_keys=True ), file=out )
     return code
 
