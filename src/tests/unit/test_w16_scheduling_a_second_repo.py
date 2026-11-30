@@ -3,12 +3,14 @@ The job rows, run lines and green days that let code health run on a second repo
 
 Venue: :7999-eligible. Every file is written under the test's temporary folder.
 """
+import argparse
 import contextlib
 import datetime
 import functools
 import io
 import json
 import pathlib
+import subprocess
 import types
 import zoneinfo
 
@@ -35,6 +37,7 @@ MOBILE      = "/mnt/DATA01/include/www.deepily.ai/projects/lupin-mobile"
 ENTRY       = "/work/lupin/src/scripts/cron-job.sh"
 DUPLICATES  = "duplicate-check-lupin-mobile"
 LIBRARIAN   = "wiki-librarian-lupin-mobile"
+VECTORS     = "vector-refresh-lupin-mobile"
 CONFIG_ARGS = "LUPIN_CONFIG_MGR_CLI_ARGS='config_path=/src/conf/lupin-app.ini splainer_path=/src/conf/lupin-app-splainer.ini config_block_id=Lupin:+Development'"
 AT          = "2026-11-29T10:30:00-05:00"
 ON          = types.SimpleNamespace( get_required=lambda key, return_type="string": "true" )
@@ -92,11 +95,11 @@ def test_the_mobile_rows_generate_these_cron_lines( registry ):
 
 
 def test_the_mobile_settings_wait_for_onboarding():
-    """Before onboarding the mobile app sets only its token limit, and both jobs ship off."""
+    """Before onboarding the mobile app sets only its token limit, and its jobs ship off."""
     config = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
     keys   = [ chs.repo_key( "lupin-mobile", kind ) for kind in chs.PER_REPO_KINDS ]
     assert len( keys ) > 11 and [ key for key in keys if ( config.get( key, default="", return_type="string" ) or "" ).strip() ] == [ "external repo lupin-mobile jev token limit" ]
-    for key in ( "cron job duplicate-check-lupin-mobile enabled", "cron job wiki-librarian-lupin-mobile enabled" ):
+    for key in ( f"cron job {name} enabled" for name in ( DUPLICATES, LIBRARIAN, VECTORS ) ):
         assert config.get( key, return_type="string" ).strip() == "false", "off until the mobile app is onboarded"
 
 
@@ -112,6 +115,42 @@ def test_lupins_tick_indexes_the_mobile_corpus_as_before( tmp_path ):
     assert root.resolve() / "tool" not in spec.py_roots
 
 
+def test_the_vector_refresh_row_of_the_mobile_app( registry ):
+    entry, lupins = row( registry, VECTORS ), row( registry, "vector-refresh" )
+    assert picked( entry, "repo", "repo_root", "enabled_key", "owner", "cron_tag", "green_rule" ) == (
+        "lupin-mobile", MOBILE, "cron job vector-refresh-lupin-mobile enabled", "tiffany", "reuse-vector-refresh-lupin-mobile", "vector_refresh" )
+    assert picked( entry, "summary_path", "lock_path", "cron_log" ) == ( "{data}/refresh/job-summary.json", "{data}/vector-build.lock", "{data}/refresh/refresh.log" )
+    assert entry[ "schedule" ] == [ { "cron": "17 11 * * *" }, { "after_boot_seconds": 360 } ]
+    assert entry[ "run" ] == { "argv": lupins[ "run" ][ "argv" ], "env": { **lupins[ "run" ][ "env" ], "COSA_VOICE_MANAGERS__LUPIN_MOBILE": "tiffany" } }
+    starts = [ s[ "cron" ] for j in registry[ "jobs" ] if j.get( "cron_managed" ) for s in j[ "schedule" ] if "cron" in s ]
+    assert starts.count( "17 11 * * *" ) == 1, "no other cron job starts at the same minute"
+
+
+def test_the_mobile_vector_row_generates_these_cron_lines( registry ):
+    out = cg.lines_for_job( row( registry, VECTORS ), "/work/lupin", "/fleet/lupin/reuse-review", {}, registry[ "defaults" ] )
+    log = "/fleet/lupin-mobile/reuse-review/refresh/refresh.log"
+    assert out == [
+        f"17 11 * * * {CONFIG_ARGS} {ENTRY} {VECTORS} cron --root {MOBILE} >> {log} 2>&1 # reuse-vector-refresh-lupin-mobile",
+        f"@reboot sleep 360 && {CONFIG_ARGS} {ENTRY} {VECTORS} boot --root {MOBILE} >> {log} 2>&1 # reuse-vector-refresh-lupin-mobile" ]
+
+
+def test_the_refresh_script_lets_a_later_root_win( tmp_path ):
+    """The script names its own root first, so the row's --root must come after it."""
+    seen = tmp_path / "argv"
+    fake = tmp_path / "python"
+    fake.write_text( f'#!/usr/bin/env bash\n[ "$1" = "-c" ] || printf "%s\\n" "$@" > {seen}\n' )
+    fake.chmod( 0o755 )
+    env = { "PATH": "/usr/bin:/bin", "HOME": str( tmp_path ), "LUPIN_ROOT": str( tmp_path ), "REUSE_VECTOR_REFRESH_PYTHON": str( fake ), "REUSE_VECTOR_REFRESH_PATH": "/usr/bin:/bin" }
+    script = pathlib.Path( cu.get_project_root(), "src/scripts/reuse-vector-refresh.sh" )
+    subprocess.run( [ "bash", str( script ), "--root", MOBILE ], env=env, check=True, capture_output=True )
+    argv  = seen.read_text().splitlines()
+    roots = [ argv[ i + 1 ] for i, word in enumerate( argv ) if word == "--root" ]
+    assert roots == [ str( tmp_path ), MOBILE ]
+    parsed = argparse.ArgumentParser()
+    parsed.add_argument( "--root" )
+    assert parsed.parse_known_args( argv )[ 0 ].root == MOBILE
+
+
 class Spawner:
     """A stand-in for Popen that keeps its call."""
 
@@ -123,7 +162,7 @@ class Spawner:
         return types.SimpleNamespace( pid=1, wait=lambda: None )
 
 
-@pytest.mark.parametrize( "name", [ DUPLICATES, LIBRARIAN ] )
+@pytest.mark.parametrize( "name", [ DUPLICATES, LIBRARIAN, VECTORS ] )
 def test_run_now_of_a_mobile_row_names_its_root_and_its_row( name, tmp_path, monkeypatch ):
     monkeypatch.setenv( "DEEPILY_DATA_DIR", str( tmp_path / "fleet" ) )
     root = tmp_path / "lupin"
@@ -150,7 +189,7 @@ def test_a_typed_run_of_a_mobile_row_takes_its_root_once_and_records_hand( extra
     assert seen[ "env" ][ "LUPIN_JOB_NAME" ] == LIBRARIAN and seen[ "env" ][ "LUPIN_JOB_TRIGGER" ] == "hand"
 
 
-@pytest.mark.parametrize( "name", [ DUPLICATES, LIBRARIAN ] )
+@pytest.mark.parametrize( "name", [ DUPLICATES, LIBRARIAN, VECTORS ] )
 def test_a_mobile_row_whose_switch_is_false_records_a_disabled_run( name, tmp_path, monkeypatch ):
     """With the committed registry and INI, a scheduled run of a mobile row starts nothing."""
     monkeypatch.setenv( "DEEPILY_DATA_DIR", str( tmp_path / "fleet" ) )

@@ -251,6 +251,55 @@
       "rollup_prefix": "[LUPIN] wiki-librarian rollup (lupin-mobile): "
     },
     {
+      "job": "vector-refresh-lupin-mobile",
+      "enabled_key": "cron job vector-refresh-lupin-mobile enabled",
+      "catalog": "L2",
+      "title": "Vector refresh (mobile app)",
+      "description": "Each day this keeps the code search of the mobile app up to date: it writes a plain-English purpose line for any function or class that lacks one and rebuilds the search data when something changed. Without it, a search of the mobile app goes stale.",
+      "owner": "tiffany",
+      "schedule": [
+        {
+          "cron": "17 11 * * *"
+        },
+        {
+          "after_boot_seconds": 360
+        }
+      ],
+      "summary_path": "{data}/refresh/job-summary.json",
+      "scan_debt": true,
+      "lock_path": "{data}/vector-build.lock",
+      "evidence": [
+        {
+          "label": "Log",
+          "path": "refresh/refresh.log",
+          "href": null
+        },
+        {
+          "label": "State",
+          "path": "refresh/refresh-state.json",
+          "href": null
+        }
+      ],
+      "run": {
+        "argv": [
+          "{root}/src/scripts/reuse-vector-refresh.sh"
+        ],
+        "env": {
+          "REUSE_VECTOR_REFRESH_PYTHON": "{python}",
+          "REUSE_VECTOR_REFRESH_ENV": "{home}/.lupin/reuse-vector-refresh.env",
+          "COSA_VOICE_MANAGERS__LUPIN_MOBILE": "tiffany"
+        }
+      },
+      "cron_tag": "reuse-vector-refresh-lupin-mobile",
+      "cron_managed": true,
+      "cron_log": "{data}/refresh/refresh.log",
+      "own_summary": true,
+      "owner_confirmed": false,
+      "green_rule": "vector_refresh",
+      "repo": "lupin-mobile",
+      "repo_root": "/mnt/DATA01/include/www.deepily.ai/projects/lupin-mobile"
+    },
+    {
       "job": "reuse-behaviour",
       "enabled_key": "cron job reuse-behaviour enabled",
       "catalog": "L4",
