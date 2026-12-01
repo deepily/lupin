@@ -69,6 +69,8 @@ STEP_NAMES     = { "preflight": "post-preflight", "idle": "idle-read" }      # o
 SECRET_ENV     = ( "JEV_API_TOASTER", )         # deploy handles this key and its name does not read as a credential
 ROW_PRIORITY   = "P5"      # the store lets a worker file only at P5, and a stamp with no session id reads as a worker; a manager raises the row
 RUNNING        = "RUNNING"
+SAVED_MARK     = "VM_DIRTY_SAVED: patch at "      # lupin-vm.sh deploy --discard-vm-changes prints this, then the path, then "; discarding ..."
+DISCARD_FLAG   = "--discard-vm-changes"      # the promotion's deploy always passes it
 DIRTY_MARK     = "VM_DIRTY_REFUSED:"      # lupin-vm.sh deploy prints this and stops before the VM's reset
 PUSH_DIST_WARNING = "WARN: push-dist FAILED"      # lupin-vm.sh deploy warns with this on stdout and still exits 0
 SHA_LINE       = re.compile( r"^([0-9a-f]{40})(?:\s|$)" )      # the stamp's first field: a full sha, never the wrapper's own "[lupin-vm] + ..." log line
@@ -129,6 +131,7 @@ class Vm:
         self.sha    = None
         self.phase  = ""
         self.saved  = []
+        self.patches = []
         self.login_lapsed = False
         self.refused      = False
 
@@ -233,11 +236,14 @@ class Vm:
 
         Ensures:
             - returns True when `deploy <ref>` exited 0
+            - always passes --discard-vm-changes: dev leads, so the VM's local changes are disposable, and the wrapper saves them as a patch first
+            - adds to patches the paths this deploy's output names after VM_DIRTY_SAVED, so a rollback's deploy does not erase the first one; nothing is added when the VM had no local changes
             - sets refused when this deploy stopped because the VM's tree has local changes
             - keeps the call's output also when it exited 0 after warning that push-dist failed, since the post
               preflight then fails and only the deploy's own output says why the bundles were not sent
         """
-        code, out    = self.call( "deploy", "deploy", ref, good=lambda code, out: code == 0 and PUSH_DIST_WARNING not in out )
+        code, out    = self.call( "deploy", "deploy", ref, DISCARD_FLAG, good=lambda code, out: code == 0 and PUSH_DIST_WARNING not in out )
+        self.patches += [ line.split( SAVED_MARK, 1 )[ 1 ].split( ";", 1 )[ 0 ].strip() for line in out.splitlines() if line.startswith( SAVED_MARK ) ]
         self.refused = code != 0 and any( line.startswith( DIRTY_MARK ) for line in out.splitlines() )
         return code == 0
 
@@ -399,8 +405,8 @@ def promote( root, vm, sha, previous ):
     if failed is None: return PROMOTED, None, f"the VM now runs {sha[ :12 ]}"
     if failed == "deploy" and vm.refused:
         return DIRTY_REFUSED, failed, ( f"refused: VM tree has local changes, so {sha[ :12 ]} was not deployed and nothing changed on the VM; "
-                                        f"commit or discard the files the output names on the VM, or run {VM_SCRIPT} deploy <branch> --discard-vm-changes "
-                                        "to save them as a patch and discard them" )
+                                        f"the promotion already passes {DISCARD_FLAG}, so a refusal means the wrapper did not take it; "
+                                        "commit or discard the files the output names on the VM" )
     if previous is None or not holds_commit( root, previous ):
         return ROLLBACK_FAIL, failed, f"{failed} failed on {sha[ :12 ]}; the sha the VM ran before ({previous}) is unknown here, so no rollback was possible"
     vm.sha, vm.phase = previous, "rollback-"
@@ -421,6 +427,7 @@ def settle( root, vm, sha, state, found ):
 
     Ensures:
         - returns ( result, stage, detail ); updates state with last_promoted_sha when the VM ends on sha
+        - a deploy that saved a patch of the VM's local changes names its path in detail, which the job summary and the printed line carry
     """
     if found != RUNNING and not vm.start(): return VM_FAILED, "vm-start", f"the instance was {found} and could not be started"
     current = vm.deployed_sha()
@@ -432,6 +439,7 @@ def settle( root, vm, sha, state, found ):
                                                    f"restore it with {VM_SCRIPT} deploy <branch>" )
     if vm.idle() != 0: return DEFERRED, "venue", f"the VM's test server is busy or unknown, so {sha[ :12 ]} waits for the next run"
     result, stage, detail = promote( root, vm, sha, current )
+    if vm.patches: detail = f"{detail}; the VM had local changes, saved as a patch before the reset: {', '.join( vm.patches )}"
     if result == PROMOTED: state[ "last_promoted_sha" ] = sha
     return result, stage, detail
 

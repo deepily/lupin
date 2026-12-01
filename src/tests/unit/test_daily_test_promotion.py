@@ -859,6 +859,11 @@ def test_a_login_that_works_leaves_the_old_names_alone():
     assert dtp.name_login( vm, dtp.ROLLBACK_FAIL, "deploy", "d" )[ :2 ] == ( dtp.ROLLBACK_FAIL, "deploy" )
 
 
+def test_the_fix_text_no_longer_tells_people_to_pass_the_option_the_promotion_always_passes( repo ):
+    detail = dtp.promote( str( repo ), vm_of( Runner( deploy=( 1, REFUSAL ) ) ), repo.new, repo.old )[ 2 ]
+    assert "already passes --discard-vm-changes" in detail and "deploy <branch>" not in detail
+
+
 def test_a_deploy_refused_for_a_dirty_vm_tree_is_not_rolled_back_and_names_the_fix( repo ):
     runner = Runner( deploy=( 1, REFUSAL ) )
     result, stage, detail = dtp.promote( str( repo ), vm_of( runner ), repo.new, repo.old )
@@ -898,3 +903,33 @@ def test_each_new_result_is_recorded_as_failed_and_files_one_row_for_the_stretch
     assert load_json_dict( state_dir / "state.json" )[ "last_result" ] == result
     assert js.read_summary( state_dir / "job-summary.json" )[ "last_attempt" ][ "failure" ] == result
     assert not ( state_dir / dtp.DEFERRED_TIP ).exists(), "neither is retried by the landing watcher"
+
+
+# ── the deploy discards the VM's local changes ──────────────────────────
+
+SAVED = "VM_DIRTY_TREE: uncommitted changes:\n M a.py\nVM_DIRTY_SAVED: patch at /mnt/lupin-data/discard/20261201T230000Z.diff; discarding because --discard-vm-changes was given\n"
+
+
+def test_the_promotions_deploy_passes_the_discard_option_and_the_ref():
+    argv = []
+    vm   = vm_of( lambda a, timeout: ( argv.append( a ) or ( 0, "", "" ) ) )
+    assert vm.deploy( "r" ) is True
+    assert argv[ 0 ][ 1: ] == [ "deploy", "r", "--discard-vm-changes" ]
+
+
+def test_a_saved_patch_is_read_from_the_deploys_output_and_a_clean_deploy_reports_none():
+    vm = vm_of( Runner( deploy=[ ( 0, SAVED ), ( 0, "FETCHED\n" ) ] ) )
+    assert vm.deploy( "r" ) is True and vm.patches == [ "/mnt/lupin-data/discard/20261201T230000Z.diff" ]
+    assert vm.deploy( "r" ) is True and vm.patches == [ "/mnt/lupin-data/discard/20261201T230000Z.diff" ]
+    assert vm_of( Runner( deploy=( 0, "FETCHED\n" ) ) ).patches == []
+
+
+def test_a_run_that_discarded_changes_names_the_patch_in_the_summary_and_a_clean_run_does_not( repo, capsys ):
+    _run( repo, Runner( **{ "vm-status": ( 0, "RUNNING" ), "run": ( 0, repo.old ), "deploy": ( 0, SAVED ) } ), Store() )
+    evidence = js.read_summary( _folder( repo ) / "job-summary.json" )[ "last_attempt" ][ "evidence" ]
+    assert "saved as a patch" in evidence and "20261201T230000Z.diff" in evidence
+    assert "20261201T230000Z.diff" in capsys.readouterr().out
+    state = _folder( repo ) / "state.json"
+    state.unlink()
+    _run( repo, Runner( **{ "vm-status": ( 0, "RUNNING" ), "run": ( 0, repo.old ) } ), Store(), now=NOW + datetime.timedelta( days=1 ) )
+    assert "patch" not in js.read_summary( _folder( repo ) / "job-summary.json" )[ "last_attempt" ][ "evidence" ]
