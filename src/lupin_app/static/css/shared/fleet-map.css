@@ -208,8 +208,9 @@
     flex-direction  : column;
     gap             : 0.5rem;
     resize          : both;
-    inline-size     : 25%;
-    min-inline-size : 16rem;
+    /* Border box, so the padding and border are added back: it opens as wide as 25% (at least 16rem) of content. */
+    inline-size     : calc(25% + 1.5rem + 2px);
+    min-inline-size : calc(17.5rem + 2px);
     max-block-size  : 90%;
     overflow        : auto;
     padding         : 0.75rem;

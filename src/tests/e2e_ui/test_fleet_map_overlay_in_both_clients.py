@@ -374,6 +374,17 @@ def test_a_blocked_manager_can_be_messaged_from_the_map( logged_in_page, client_
     assert "@" in query[ "sender_id" ][ 0 ]
 
 
+# The widths the pop-up was approved at: a quarter of the 1200px panel, or 16rem, plus its padding and border.
+@pytest.mark.parametrize( "width, opened", [ ( 1280, 326 ), ( 390, 282 ) ] )
+def test_the_pop_up_opens_at_its_approved_width( logged_in_page, client_url, width, opened ):
+    page = logged_in_page
+    page.set_viewport_size( { "width": width, "height": 900 } )
+    _open_the_message( page, client_url, 200, { "delivered": True } )
+    popup = page.get_by_test_id( "fleet-map-message-popup" )
+    assert popup.bounding_box()[ "width" ] == pytest.approx( opened, abs=1 )
+    assert popup.evaluate( "n => parseFloat( n.style.minWidth )" ) == pytest.approx( opened, abs=1 )
+
+
 def test_a_failed_message_stays_open_and_says_why( logged_in_page, client_url ):
     page = logged_in_page
     _open_the_message( page, client_url, 500, { "detail": "boom" } )

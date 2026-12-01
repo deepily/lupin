@@ -1356,6 +1356,9 @@ test( "the stylesheet gives the pop-up a resize handle measured on its border bo
   const rule = /^\.fleet-map-popup \{([^}]*)\}/m.exec( css )![ 1 ]!;
   assert.match( rule, /resize\s*:\s*both;/ );
   assert.match( rule, /box-sizing\s*:\s*border-box;/ );
+  // 0.75rem padding and 1px border on each side, added back so the opening width is the approved one.
+  assert.match( rule, /\binline-size\s*:\s*calc\(25% \+ 1\.5rem \+ 2px\);/ );
+  assert.match( rule, /min-inline-size\s*:\s*calc\(17\.5rem \+ 2px\);/ );
   assert.match( rule, /overflow\s*:\s*auto;/ );
 } );
 
