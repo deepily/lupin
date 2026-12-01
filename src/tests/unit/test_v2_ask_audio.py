@@ -234,6 +234,11 @@ def test_422_on_empty_transcript_and_the_flow_is_never_called( tmp_path, io_rows
     assert os.listdir( tmp_path ) == []
 
 
+def test_empty_upload_is_not_refused_here( tmp_path, io_rows ):
+    resp = _post( TestClient( _app( FakeFlow(), FakeProvider(), str( tmp_path ) ) ), content=b"" )
+    assert resp.status_code == 200
+
+
 def test_503_with_retry_after_on_gpu_oom( tmp_path, io_rows ):
     flow = FakeFlow()
     resp = _post( TestClient( _app( flow, FakeProvider( raises=torch.cuda.OutOfMemoryError( "oom" ) ), str( tmp_path ) ) ) )
@@ -527,3 +532,13 @@ def test_d4_cancelled_generator_reraises_cancellation( tmp_path, io_rows ):
                 await asyncio.sleep( 0.01 )
             return "cancelled-ask-stuck"
     assert asyncio.run( scenario() ) == "cancelled-ask-finished"
+
+
+@pytest.mark.parametrize( "raises, line", [
+    ( torch.cuda.OutOfMemoryError( "oom" ), "[ERROR] ask-audio transcription failed: CUDA out of memory (after retry)" ),
+    ( RuntimeError( "boom" ),               "[ERROR] ask-audio failed before the ask: boom" ),
+] )
+def test_server_log_line_names_this_door( tmp_path, io_rows, capsys, raises, line ):
+    """The two doors share one step; each keeps its own log lines."""
+    _post( TestClient( _app( FakeFlow(), FakeProvider( raises=raises ), str( tmp_path ) ) ) )
+    assert line in capsys.readouterr().out.splitlines()

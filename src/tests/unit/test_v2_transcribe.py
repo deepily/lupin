@@ -224,3 +224,13 @@ def test_transcribe_runs_through_run_in_threadpool( tmp_path, monkeypatch, io_ro
     monkeypatch.setattr( v2_ask, "run_in_threadpool", _spy )
     assert _post( TestClient( _app( FakeProvider(), str( tmp_path ) ) ) ).status_code == 200
     assert len( calls ) == 2, "transcribe and the io-row insert must both leave the event loop"
+
+
+@pytest.mark.parametrize( "raises, line", [
+    ( torch.cuda.OutOfMemoryError( "oom" ), "[ERROR] transcribe failed: CUDA out of memory (after retry)" ),
+    ( RuntimeError( "boom" ),               "[ERROR] transcribe failed: boom" ),
+] )
+def test_server_log_line_names_this_door( tmp_path, io_rows, capsys, raises, line ):
+    """The two doors share one step; each keeps its own log lines."""
+    _post( TestClient( _app( FakeProvider( raises=raises ), str( tmp_path ) ) ) )
+    assert line in capsys.readouterr().out.splitlines()
