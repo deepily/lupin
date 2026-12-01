@@ -170,6 +170,16 @@ services:
     # chromium-1208 present. Rollback: lupin:1.1.5-gdrive-candidate plus a force-recreate.
     image: lupin:1.1.7-candidate  # rollback: lupin:1.1.6-candidate
     container_name: lupin-rest-dev
+    # Row 4b99211e (2026-11-30): with no options the one json log grows without bound, and the NUL bytes a host
+    # crash left in it broke every `docker logs` read until the container was recreated. Rotation bounds it: a
+    # damaged file drops out after five newer ones. json-file keeps the format this host already uses; the `local`
+    # driver was not tried against a damaged file here. About 30 MB a day was seen, so this holds about 8 days.
+    # Resolves at container CREATE: needs --force-recreate, not a restart (the bounce script does not detect it).
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "5"
     # Row 3c86391e (2026-09-30): the server is PID 1 here, so without an init the Playwright
     # chrome and pytest orphans of a finished test-suite job reparent to it and sit as
     # zombies forever (48 measured on lupin-rest-test). `init: true` puts Docker's tini at
@@ -499,6 +509,12 @@ services:
     # receipts). Rollback: lupin:1.1.4-pptx-candidate plus a force-recreate.
     image: lupin:1.1.7-candidate  # rollback: lupin:1.1.6-candidate
     container_name: lupin-rest-test
+    # Log rotation, as on lupin-rest-dev (row 4b99211e). Resolves at container CREATE: needs --force-recreate.
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "5"
     # Row 3c86391e (2026-09-30): the server is PID 1 here, so without an init the Playwright
     # chrome and pytest orphans of a finished test-suite job reparent to it and sit as
     # zombies forever (48 measured on lupin-rest-test). `init: true` puts Docker's tini at
