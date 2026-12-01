@@ -9925,7 +9925,8 @@ class NotificationsUI {
             'task'    : '📋',
             'progress': '⏳',
             'alert'   : '⚠️',
-            'custom'  : '💬'
+            'custom'  : '💬',
+            'info'    : 'ℹ️'
         };
         const typeIcon = typeIcons[ interaction.type ] || '📋';
 
@@ -24476,6 +24477,9 @@ class NotificationsUI {
                 break;
             case "custom":
                 typeEmoji = "💡";
+                break;
+            case "info":
+                typeEmoji = "ℹ️";
                 break;
         }
         

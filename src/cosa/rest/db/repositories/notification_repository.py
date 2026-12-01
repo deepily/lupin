@@ -117,7 +117,7 @@ class NotificationRepository( BaseRepository[Notification] ):
             - sender_id: Sender identifier (e.g., claude.code@lupin.deepily.ai)
             - recipient_id: Valid user UUID
             - message: Notification message text
-            - type: Notification type (task, progress, alert, custom)
+            - type: Notification type (task, progress, alert, custom, info)
             - priority: Priority level (urgent, high, medium, low)
 
         Ensures:

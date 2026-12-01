@@ -392,7 +392,7 @@ Environment Variables:
 
     parser.add_argument(
         "--type",
-        choices=["task", "progress", "alert", "custom"],
+        choices=["task", "progress", "alert", "custom", "info"],
         default="custom",
         help="Notification type (default: custom)"
     )

@@ -124,6 +124,7 @@ class NotificationType(str, Enum):
     PROGRESS               = "progress"
     ALERT                  = "alert"
     CUSTOM                 = "custom"
+    INFO                   = "info"
     USER_INITIATED_MESSAGE = "user_initiated_message"
     SESSION_TOPIC          = "session_topic"
 
@@ -158,7 +159,7 @@ class NotificationRequest(BaseModel):
     Attributes:
         message: Notification message text (required, non-empty)
         response_type: Response type (yes_no or open_ended)
-        notification_type: Type of notification (task, progress, alert, custom)
+        notification_type: Type of notification (task, progress, alert, custom, info)
         priority: Priority level (low, medium, high, urgent)
         target_user: Target user email address
         timeout_seconds: Response timeout (1-600 seconds)
@@ -633,7 +634,7 @@ class AsyncNotificationRequest(BaseModel):
 
     Attributes:
         message: Notification message text (required, non-empty)
-        notification_type: Type of notification (task, progress, alert, custom)
+        notification_type: Type of notification (task, progress, alert, custom, info)
         priority: Priority level (low, medium, high, urgent)
         target_user: Target user email address
         timeout: HTTP request timeout in seconds (1-30)

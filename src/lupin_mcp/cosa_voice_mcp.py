@@ -1784,7 +1784,7 @@ def _notify_send(
 
     Args:
         message: What to announce to the user
-        notification_type: "task", "progress", "alert", "custom", or "session_topic"
+        notification_type: "task", "progress", "alert", "custom", "info", or "session_topic"
         priority: "low", "medium", "high", or "urgent"
         abstract: Optional supplementary context (plan details, URLs, markdown)
         job_id: Optional agentic job ID for routing to job cards (e.g., "dr-a1b2c3d4")
@@ -1915,7 +1915,7 @@ def notify(
 
     Args:
         message: What to announce to the user
-        notification_type: "task", "progress", "alert", "custom", or "session_topic"
+        notification_type: "task", "progress", "alert", "custom", "info", or "session_topic"
         priority: "low", "medium", "high", or "urgent"
         abstract: Optional supplementary context (plan details, URLs, markdown)
         job_id: Optional agentic job ID for routing to job cards (e.g., "dr-a1b2c3d4")

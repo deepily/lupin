@@ -2602,11 +2602,11 @@
                         "required": false,
                         "schema": {
                             "type": "string",
-                            "description": "Notification type (task, progress, alert, custom)",
+                            "description": "Notification type (task, progress, alert, custom, info)",
                             "default": "custom",
                             "title": "Type"
                         },
-                        "description": "Notification type (task, progress, alert, custom)"
+                        "description": "Notification type (task, progress, alert, custom, info)"
                     },
                     {
                         "name": "direction",

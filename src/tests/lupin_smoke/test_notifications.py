@@ -96,7 +96,7 @@ class NotificationSmokeTests:
     
     async def test_notify_endpoint_all_types( self ):
         """Test /api/notify endpoint with all notification types."""
-        types = [ "task", "progress", "alert", "custom" ]
+        types = [ "task", "progress", "alert", "custom", "info" ]
 
         for notification_type in types:
             response = await self.notification_helper.send_notification(

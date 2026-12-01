@@ -43,7 +43,7 @@ def notify_user(
 
     Requires:
         - message is a non-empty string
-        - notification_type is one of: task, progress, alert, custom
+        - notification_type is one of: task, progress, alert, custom, info
         - priority is one of: low, medium, high, urgent
         - target_user is a valid email address format or None (resolved at dispatch)
         - server_url is None or a valid HTTP/HTTPS URL
@@ -61,7 +61,7 @@ def notify_user(
 
     Args:
         message: The notification message text
-        notification_type: Type of notification (task, progress, alert, custom)
+        notification_type: Type of notification (task, progress, alert, custom, info)
         priority: Priority level (low, medium, high, urgent)
         target_user: Target user email address (resolved from config/env if None)
         server_url: Override server URL (uses env var if None)

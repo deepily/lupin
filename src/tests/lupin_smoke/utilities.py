@@ -414,7 +414,7 @@ class NotificationTestHelper:
         Args:
             message: Notification message
             priority: Priority level (low, medium, high, urgent)
-            notification_type: Notification type (task, progress, alert, custom)
+            notification_type: Notification type (task, progress, alert, custom, info)
             target_user: Target user email
             
         Returns:

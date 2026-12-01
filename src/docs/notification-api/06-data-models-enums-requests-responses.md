@@ -18,6 +18,7 @@ class NotificationType( str, Enum ):
     PROGRESS = "progress"
     ALERT    = "alert"
     CUSTOM   = "custom"
+    INFO     = "info"
 ```
 
 | Value | Description |
@@ -26,6 +27,7 @@ class NotificationType( str, Enum ):
 | `progress` | Ongoing process update (build, test, analysis) |
 | `alert`    | Warning or error requiring attention |
 | `custom`   | Freeform notification type |
+| `info`     | News that asks nothing of the reader |
 
 #### NotificationPriority
 

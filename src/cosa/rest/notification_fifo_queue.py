@@ -376,7 +376,7 @@ class NotificationFifoQueue( FifoQueue ):
 
         Requires:
             - message is non-empty string
-            - type is valid notification type (task, progress, alert, custom)
+            - type is valid notification type (task, progress, alert, custom, info)
             - priority is valid priority level (urgent, high, medium, low)
 
         Ensures:

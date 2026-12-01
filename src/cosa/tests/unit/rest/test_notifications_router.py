@@ -267,6 +267,29 @@ class TestNotificationsRouter( unittest.TestCase ):
 
         asyncio.run( run_test() )
     
+    def test_notify_user_accepts_info_type( self ):
+        """
+        Ensures:
+            - type "info" is accepted and pushed to the queue as "info"
+        """
+        async def run_test():
+            mock_notification_queue = self._create_mock_notification_queue()
+            mock_ws_manager = self._create_mock_websocket_manager(
+                is_connected=True, connection_count=1, message_sent=True
+            )
+
+            with patch( 'cosa.rest.user_service.get_user_by_email', return_value={ "id": self.test_user_system_id } ), \
+                 patch( 'cosa.rest.routers.notifications.get_db', side_effect=Exception( "no db in unit test" ) ), \
+                 _patch_fastapi_main( Mock( app_debug=False, app_verbose=False ) ), \
+                 patch( 'builtins.print' ):
+
+                result = await self._call_notify_user( mock_notification_queue, mock_ws_manager, type="info" )
+
+            self.assertEqual( result[ "status" ], "queued" )
+            self.assertEqual( mock_notification_queue.push_notification.call_args.kwargs[ "type" ], "info" )
+
+        asyncio.run( run_test() )
+
     def test_notify_user_user_not_available( self ):
         """
         Test notification sending when user is not connected.
@@ -403,7 +426,7 @@ class TestNotificationsRouter( unittest.TestCase ):
             # Verify HTTPException details
             self.assertEqual( context.exception.status_code, 400 )
             self.assertIn( "Invalid notification type", str( context.exception.detail ) )
-            self.assertIn( "task, progress, alert, custom", str( context.exception.detail ) )
+            self.assertIn( "task, progress, alert, custom, info", str( context.exception.detail ) )
         
         asyncio.run( run_test() )
     

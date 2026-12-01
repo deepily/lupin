@@ -1042,7 +1042,7 @@ def _mark_answer_delivered_sync( notification_id ):
 async def notify_user(
     authenticated_user_id: Annotated[str, Depends(require_api_key_or_jwt)],
     message: str = Query(..., description="Notification message text"),
-    type: str = Query("custom", description="Notification type (task, progress, alert, custom)"),
+    type: str = Query("custom", description="Notification type (task, progress, alert, custom, info)"),
     direction: str = Query("ai_to_human", description="Communication direction (provenance axis, orthogonal to type): human_to_ai | ai_to_ai | ai_to_human. Defaults to ai_to_human (AI speaking to the user)."),
     priority: str = Query("medium", description="Priority level (low, medium, high, urgent)"),
     target_user: str = Query(..., description="Target user email address (required - configure in CLI config or pass explicitly)"),
@@ -1076,7 +1076,7 @@ async def notify_user(
     Requires:
         - Valid API key (X-API-Key) or Bearer JWT (validated by require_api_key_or_jwt)
         - message is non-empty after stripping whitespace
-        - type is one of: task, progress, alert, custom
+        - type is one of: task, progress, alert, custom, info
         - priority is one of: low, medium, high, urgent
         - target_user is a valid email address
         - If response_requested=True: response_type must be "yes_no" or "open_ended"
@@ -1117,7 +1117,7 @@ async def notify_user(
     # subsystem rather than as ad-hoc top-level WS events. See:
     # src/rnd/v0.1.7/2026.04.29-ws-event-cleanup-to-custom-notification-types/01-design.md
     valid_types = [
-        "task", "progress", "alert", "custom", "user_initiated_message", "session_topic",
+        "task", "progress", "alert", "custom", "info", "user_initiated_message", "session_topic",
         "voice_persona_assigned", "voice_persona_released", "speakerphone_changed",
         "commons_broadcast_ack", "commons_answer_received", "commons_activity",
         "commons_question_received",

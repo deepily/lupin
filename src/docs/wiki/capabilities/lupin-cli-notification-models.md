@@ -21,7 +21,7 @@ pins:
 The typed values the notification clients build and read: enums, the answer events from the server's stream, the two response shapes and the async request. The clients are in [[lupin-cli-notifications]].
 
 ## What it does
-- `NotificationType` has six values: task, progress, alert, custom, user_initiated_message and session_topic. `NotificationPriority` has low, medium, high and urgent. `ResponseType` has yes_no, open_ended, multiple_choice and open_ended_batch.
+- `NotificationType` has seven values: task, progress, alert, custom, info, user_initiated_message and session_topic. `NotificationPriority` has low, medium, high and urgent. `ResponseType` has yes_no, open_ended, multiple_choice and open_ended_batch.
 - Four events come off the answer stream, all built on `SSEEventBase`. `RespondedEvent` carries the answer and who posted it. `ExpiredEvent` carries the default if one was set. `OfflineEvent` always used the default. `ErrorEvent` carries a message and no answer.
 - `NotificationResponse` is what the blocking client returns. Its `success` is true for exit code 0 and `is_error` is true for exit code 1. Exit code 2 is neither.
 - It also carries `error_detail`, the server's own sentence for a non-200, and `reattach_state`, which says whether a dead stream was re-attached.

@@ -976,7 +976,7 @@ Dispatch notification to a user via WebSocket. Supports fire-and-forget or SSE b
 | Name | Type | Required | Description |
 |------|------|----------|-------------|
 | message | string | True | Notification message text |
-| type | string | False | Notification type (task, progress, alert, custom) |
+| type | string | False | Notification type (task, progress, alert, custom, info) |
 | direction | string | False | Communication direction (provenance axis, orthogonal to type): human_to_ai | ai_to_ai | ai_to_human. Defaults to ai_to_human (AI speaking to the user). |
 | priority | string | False | Priority level (low, medium, high, urgent) |
 | target_user | string | True | Target user email address (required - configure in CLI config or pass explicitly) |
