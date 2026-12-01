@@ -42,7 +42,7 @@ def _calls():
 
 def test_every_production_insert_names_its_user():
     calls   = list( _calls() )
-    assert len( calls ) >= 19, f"the walk found only {len( calls )} calls, too few to trust"
+    assert len( calls ) >= 18, f"the walk found only {len( calls )} calls, too few to trust"
     missing = []
     for path, name, node in calls:
         passed = { k.arg for k in node.keywords }

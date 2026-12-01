@@ -233,6 +233,8 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 
 **Code reuse review**: [**One save-and-transcribe step for the v2 audio routes (2026-11-30)**](v0.2.5/2026.11.30-v2-save-and-transcribe-reuse-review.md) — row `e2877024`. The ruling and outcome line for `_save_and_transcribe`.
 
+**Code reuse review**: [**The Python reuse follow-ups (2026-11-30)**](v0.2.5/2026.11.30-reuse-followups-python-reuse-review.md) — rows `b0d12e59`, `8329f2b6`, `fff869fa`. The rulings and outcome lines for the shared bodies.
+
 **Code reuse review**: [**Fleet map pop-up history entry, drag and resize (2026-11-30)**](v0.2.5/2026.11.30-fleet-map-popup-reuse-review.md) — row `1b006469`. The rulings and outcome lines for the four new definitions.
 
 **Code reuse review**: [**Muted workers are sent to their manager (2026-11-30)**](v0.2.5/2026.11.30-muted-worker-routing-reuse-review.md) — row `550ee39a`. The outcome line for `_may_ask_user`.

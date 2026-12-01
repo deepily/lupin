@@ -395,6 +395,40 @@ class TestTransitionToStalled( _RFQBase ):
         self.emit.assert_called_once()
 
 
+# ── what the shared done/stalled body keeps different ──────────────────────
+class TestDoneAndStalledDiffer( _RFQBase ):
+
+    ARTIFACTS = { "abstract": "a", "checkpoint": { "step": 2 }, "plan_path": "/p.md" }
+
+    def _run( self, method ):
+        rq  = self.build()
+        job = _AgenticFake( id_hash="x1", artifacts=dict( self.ARTIFACTS ), is_cache_hit=True ); self._enqueue( rq, job )
+        watchdog = MagicMock()
+        with patch( "cosa.rest.test_suite_completion_watchdog.get_watchdog", return_value=watchdog ):
+            getattr( rq, method )( job, "f" )
+        _, _, from_state, to_state, _, metadata = self.emit.call_args.args
+        self.assertEqual( from_state, JobState.RUNNING )
+        return job, watchdog, to_state, metadata
+
+    def test_done_metadata_and_watchdog( self ):
+        job, watchdog, to_state, metadata = self._run( "_transition_to_done" )
+        self.assertEqual( to_state, JobState.COMPLETED )
+        self.assertEqual( metadata[ "status" ], JobState.COMPLETED.value )
+        self.assertIs( metadata[ "is_cache_hit" ], True )
+        self.assertNotIn( "checkpoint", metadata )
+        self.assertNotIn( "plan_path", metadata )
+        watchdog.evaluate.assert_called_once_with( job )
+
+    def test_stalled_metadata_and_no_watchdog( self ):
+        job, watchdog, to_state, metadata = self._run( "_transition_to_stalled" )
+        self.assertEqual( to_state, JobState.STALLED )
+        self.assertEqual( metadata[ "status" ], JobState.STALLED.value )
+        self.assertIs( metadata[ "is_cache_hit" ], False )
+        self.assertEqual( metadata[ "checkpoint" ], { "step": 2 } )
+        self.assertEqual( metadata[ "plan_path" ], "/p.md" )
+        watchdog.evaluate.assert_not_called()
+
+
 # ── the account each input/output row is written for ────────────────────────
 class TestIoRowNamesTheAccount( _RFQBase ):
     """

@@ -86,6 +86,23 @@ def test_a_persona_lookup_runs_to_the_end( folder ):
     assert session_spawner._resolve_session_persona_name( folder, GOOD ) == "Good"
 
 
+def test_a_bridge_that_is_not_an_object_does_not_stop_either_lookup( folder ):
+    ( folder / "cc-a-list.json" ).write_text( json.dumps( [ 1, 2 ] ) )
+    assert session_spawner._capture_reap_identity( folder, "t1" )[ "session_id" ] == GOOD
+    assert session_spawner._resolve_session_persona_name( folder, GOOD ) == "Good"
+
+
+def test_the_spawner_walk_keeps_a_dead_pids_bridge_and_skips_sidecars( folder ):
+    # Linux pids stop at 2**22, so this one names no process.
+    dead = folder / "cc-999999999.json"
+    dead.write_text( json.dumps( { "session_id": "dead", "tmux_session": "gone" } ) )
+    for sidecar in ( "cc-listener-1.json", "cc-buffer-1.json" ):
+        ( folder / sidecar ).write_text( json.dumps( { "session_id": "sidecar" } ) )
+    found = [ data[ "session_id" ] for _, data in session_spawner._iter_session_bridges( folder ) ]
+    assert found == [ "dead", GOOD ]
+    assert session_spawner._capture_reap_identity( folder, "gone" )[ "bridge_path" ] == dead
+
+
 def test_the_persona_index_counts_it_as_unattributable( folder ):
     index, unattributable, corrupt = session_spawner._scan_persona_by_tmux_session( folder )
     assert ( list( index ), unattributable, corrupt ) == ( [ "t1" ], 1, [] )
@@ -94,6 +111,41 @@ def test_the_persona_index_counts_it_as_unattributable( folder ):
 def test_the_turn_age_watchdog_lists_the_good_session( folder ):
     # The lister uses nothing on self, so no watchdog has to be built.
     assert [ s[ "session_id" ] for s in TurnAgeWatchdog._default_session_lister( None ) ] == [ GOOD ]
+
+
+def test_the_watchdog_lister_projects_the_four_fields_of_each_live_bridge( folder, monkeypatch ):
+    monkeypatch.setattr( sb, "_can_trust_host_pids", lambda: True )
+    # Linux pids stop at 2**22, so this one names no process.
+    ( folder / "cc-999999999.json" ).write_text( json.dumps( { "session_id": "dead" } ) )
+    ( folder / "cc-listener-1.json" ).write_text( json.dumps( { "session_id": "sidecar" } ) )
+    ( folder / "cc-good.json" ).write_text( json.dumps(
+        { "stable_session_id": GOOD, "tmux_session": "t1", "transcript_path": "/t.jsonl" } ) )
+    assert TurnAgeWatchdog._default_session_lister( None ) == [
+        { "session_id": GOOD, "persona": None, "tmux_session": "t1", "transcript_path": "/t.jsonl" } ]
+
+
+@pytest.mark.parametrize( "session_ids", [ None, 5, "abc" ] )
+def test_a_bridge_whose_session_ids_is_not_a_list_is_still_listed( folder, session_ids ):
+    ( folder / "cc-good.json" ).write_text( json.dumps( { "session_id": GOOD, "session_ids": session_ids } ) )
+    assert [ all_ids for _, _, all_ids in sb.iter_live_bridges() ] == [ [ GOOD ] ]
+
+
+def test_the_watchdog_lister_reports_the_persona_and_prefers_session_id( folder ):
+    ( folder / "cc-good.json" ).write_text( json.dumps(
+        { "session_id": "sid", "stable_session_id": "stable", "voice_persona": { "name": "sam" },
+          "tmux_session": "t1", "transcript_path": "/t.jsonl" } ) )
+    assert TurnAgeWatchdog._default_session_lister( None ) == [
+        { "session_id": "sid", "persona": "sam", "tmux_session": "t1", "transcript_path": "/t.jsonl" } ]
+
+
+def test_a_bridges_listed_session_ids_are_kept( folder ):
+    ( folder / "cc-good.json" ).write_text( json.dumps( { "session_id": GOOD, "session_ids": [ "old" ] } ) )
+    assert [ all_ids for _, _, all_ids in sb.iter_live_bridges() ] == [ [ "old", GOOD ] ]
+
+
+def test_the_watchdog_lister_answers_nothing_for_a_missing_folder( tmp_path, monkeypatch ):
+    monkeypatch.setattr( sb, "SESSION_DIR", tmp_path / "absent" )
+    assert TurnAgeWatchdog._default_session_lister( None ) == [ ]
 
 
 def test_the_buffer_janitor_still_counts_the_good_bridge_as_live( folder ):
