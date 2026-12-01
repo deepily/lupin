@@ -2,7 +2,7 @@
 capability: tfe-intake-and-resume
 pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
-  - cosa.agents.test_fix_expediter.config.TestFixExpediterConfig@6af0421d25
+  - cosa.agents.test_fix_expediter.config.TestFixExpediterConfig@6269cf3a85
   - cosa.agents.test_fix_expediter.snapshot_loader.SnapshotLoadError@b02487617a
   - cosa.agents.test_fix_expediter.snapshot_loader.load_from_path@ae60ef0413
   - cosa.agents.test_fix_expediter.snapshot_loader.load_from_artifacts@262a7c7f8d

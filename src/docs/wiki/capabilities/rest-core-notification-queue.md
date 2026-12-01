@@ -2,7 +2,7 @@
 capability: rest-core-notification-queue
 pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
-  - cosa.rest.notification_fifo_queue.NotificationFifoQueue@f4a130f542
+  - cosa.rest.notification_fifo_queue.NotificationFifoQueue@e7b377e117
   - cosa.rest.notification_fifo_queue.NotificationItem@2d4586c3bb
   - cosa.rest.notify_rate_limiter.NotifyRateLimiter@27cc2b948d
   - cosa.rest.notification_expiry_sweeper.find_sweepable_ids@81e2e07cbd
@@ -13,7 +13,7 @@ The queue that holds notifications, the per-sender limit on sending them, and th
 
 ## Queue
 - `NotificationItem` is the light record kept in the queue; `to_dict` returns a dict for JSON, with a fresh `time_display`. Its time stamps use the INI key `app timezone`; an absent or invalid zone raises and no longer falls back to UTC.
-- `NotificationFifoQueue` extends `FifoQueue`. `push_notification` builds an item, inserts it by priority, logs it to the input-and-output table and announces it. Every enqueue first runs the mobile wake check, then emits only when a manager is wired and emission is on. `urgent` and `high` go ahead of lower priorities, after any already queued.
+- `NotificationFifoQueue` extends `FifoQueue`. `push_notification` builds an item, inserts it by priority, logs it to the input-and-output table, with the notification's `user_id` as the row's user, and announces it. Every enqueue first runs the mobile wake check, then emits only when a manager is wired and emission is on. `urgent` and `high` go ahead of lower priorities, after any already queued.
 - The event goes to the item's user, or to all clients without a `user_id`. With a `job_id` it also goes to the session `cc-listener-<job_id>`.
 - `mark_played( notification_id )` records the play and its count, and returns `False` for an unknown id. `get_next_unplayed( user_id )` returns the first unplayed one, for all users when the id is `None`.
 - `get_user_notifications( user_id, include_played, priorities, oldest_first )` returns queue order by default, which is not time order. `oldest_first` sorts by creation time.

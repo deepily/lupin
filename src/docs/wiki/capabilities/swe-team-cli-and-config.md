@@ -3,7 +3,7 @@ capability: swe-team-cli-and-config
 pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
   - cosa.agents.swe_team.__main__.main@5d2f7a5ae8
-  - cosa.agents.swe_team.config.SweTeamConfig@8ef6639f4d
+  - cosa.agents.swe_team.config.SweTeamConfig@84280c1ca1
 ---
 # SWE team command line and config
 

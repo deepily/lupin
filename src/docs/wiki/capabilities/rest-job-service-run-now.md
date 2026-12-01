@@ -2,12 +2,12 @@
 capability: rest-job-service-run-now
 pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
-  - cosa.rest.job_service.expand@da8696b6d6
+  - cosa.rest.job_service.expand@e379930db9
   - cosa.rest.job_service.home_and_pip@4fa2e3db51
   - cosa.rest.job_service.paths_of@6a2f351cb1
-  - cosa.rest.job_service.run_command@c6fb608f03
+  - cosa.rest.job_service.run_command@afdaf33a69
   - cosa.rest.job_service.bootstrap_env@af5e0ff32e
-  - cosa.rest.job_service.run_now@3fc1edfc2b
+  - cosa.rest.job_service.run_now@e3e877f681
   - cosa.rest.job_service.send_to_host@2775171871
   - cosa.rest.job_service.target_folders@dada6c55d5
 ---
@@ -16,10 +16,10 @@ pins:
 Starts a registry job outside its schedule. It is the only management action the operator allowed. The assessing half is in [[rest-job-service-assessment]]; the registry is in [[rest-job-registry]].
 
 ## Building the command
-- `expand` fills `{root}`, `{data}`, `{home}`, `{pip}`, `{deepily_data}` and `{python}` in a string, and inside lists and dicts.
+- `expand` fills `{root}`, `{data}`, `{home}`, `{pip}`, `{deepily_data}`, `{code_health}` and `{python}` in a string, and inside lists and dicts. `{code_health}` is the target checkout's folder when a target is given, else the root's; `{root}` and `{python}` are always Lupin's.
 - `home_and_pip` returns the home folder and the planning-is-prompting root from the environment, with defaults.
 - `paths_of` returns the placeholder values for a run, adding the deepily data folder from the environment.
-- `run_command` returns the argument list and the environment. The environment layers the base, the registry's default run settings, the job's own, then `LUPIN_JOB_TRIGGER`. Run now and the cron entry script both read the command from here.
+- `run_command` returns the argument list and the environment. The environment layers the base, the registry's default run settings, the job's own, then `LUPIN_JOB_TRIGGER` (cron, boot, hand or landing) and `LUPIN_JOB_NAME`. For another repo's job, or a named `target`, the argument list ends with `--root` and that checkout; a Lupin job's list is unchanged. Run now and the cron entry script both read the command from here.
 - `bootstrap_env` picks the default run settings that do not name the data folders. So the process can find its data folder with no copy of them in the shell.
 
 ## Starting a run

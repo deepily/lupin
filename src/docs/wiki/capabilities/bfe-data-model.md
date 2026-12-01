@@ -2,7 +2,7 @@
 capability: bfe-data-model
 pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
-  - cosa.agents.bug_fix_expediter.config.BugFixExpediterConfig@7c65e3e969
+  - cosa.agents.bug_fix_expediter.config.BugFixExpediterConfig@f9db95d303
   - cosa.agents.bug_fix_expediter.dead_job_packager.package_dead_job@d7b747b6e5
   - cosa.agents.bug_fix_expediter.state.BFEState@34cf061b0c
   - cosa.agents.bug_fix_expediter.state.DeadJobContext@875ceaf7e6

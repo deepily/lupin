@@ -2,7 +2,7 @@
 capability: swe-team-orchestrator
 pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
-  - cosa.agents.swe_team.job.SweTeamJob@9a70ce3429
+  - cosa.agents.swe_team.job.SweTeamJob@f406f3a6e2
   - cosa.agents.swe_team.job.SweTeamJob.do_all@ea4b930824
   - cosa.agents.swe_team.orchestrator.SweTeamOrchestrator@ef69154c32
   - cosa.agents.swe_team.orchestrator.SweTeamOrchestrator.run@5b89c1bd41

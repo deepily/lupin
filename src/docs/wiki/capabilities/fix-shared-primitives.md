@@ -5,8 +5,8 @@ pins:
   - cosa.agents.shared.fix_executor.FixExecutor@5dcfbbea82
   - cosa.agents.shared.fix_executor.FixExecutor.execute_fix@4a060ae1d4
   - cosa.agents.shared.fix_executor.register_fix_prompts@1eec1c5893
-  - cosa.agents.shared.git_strategist.GitStrategist.commit_and_pr_single@736ee613a2
-  - cosa.agents.shared.git_strategist.GitStrategist.commit_and_pr_multi@2faed2d084
+  - cosa.agents.shared.git_strategist.GitStrategist.commit_and_pr_single@95bcb7ef56
+  - cosa.agents.shared.git_strategist.GitStrategist.commit_and_pr_multi@9cf0e8e8ff
   - cosa.agents.shared.plan_writer.PlanWriter.write_plan@7642a07cc3
   - cosa.agents.shared.report_writer.ReportWriter.write@a665de39e7
   - cosa.agents.shared.tool_use_summary.summarize_tool_use@dd0edceb77

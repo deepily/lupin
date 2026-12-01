@@ -2,8 +2,8 @@
 capability: fix-git-operations
 pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
-  - cosa.agents.bug_fix_expediter.git_ops.GitOps@962c2db320
-  - cosa.agents.shared.git_strategist.GitStrategist@a35f12fbba
+  - cosa.agents.bug_fix_expediter.git_ops.GitOps@9f0da7bddd
+  - cosa.agents.shared.git_strategist.GitStrategist@fa6d8582b4
 ---
 # Fix git operations
 

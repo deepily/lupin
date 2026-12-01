@@ -2,11 +2,11 @@
 capability: cc-hooks-heartbeat
 pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
-  - lupin_cli.claude_code.hooks.lib.heartbeat_decision.decide_heartbeat@0a25f3eecf
+  - lupin_cli.claude_code.hooks.lib.heartbeat_decision.decide_heartbeat@28e20262a7
   - lupin_cli.claude_code.hooks.lib.heartbeat_hold.is_honored@7ea3872543
   - lupin_cli.claude_code.hooks.lib.heartbeat_hold.is_fresh@fd8168b6e6
   - lupin_cli.claude_code.hooks.lib.heartbeat_hold.write_hold@bb3dcea194
-  - lupin_cli.claude_code.hooks.lib.heartbeat_work_owed.evaluate_work_owed@2c8a7585a5
+  - lupin_cli.claude_code.hooks.lib.heartbeat_work_owed.evaluate_work_owed@3620817806
   - lupin_cli.claude_code.hooks.lib.heartbeat_poke_cap.increment_poke_count@ca446d6ab7
   - lupin_cli.claude_code.hooks.lib.heartbeat_poke_mute.read_poke_mute@8366058817
   - lupin_cli.claude_code.hooks.lib.heartbeat_user_gates.pokeable_gates@e620aade55
@@ -18,7 +18,7 @@ When a Claude Code seat stops, `stop.py` asks whether it still owes work and, if
 ## Decision order (`decide_heartbeat`)
 - If the verdict's signals include `needs_verification` or `outstanding_user_gate`, hold checks are skipped. The seat goes straight to the cap check.
 - Otherwise a fresh hold with a non-blank `reason` is honored: no poke, outcome `honored`.
-- If not honored, a hold whose `work_owed` is `false` ends it as `not_owed`. A hold that says owed while the oracle finds nothing ends as `suppressed_stale_declared_owed`, with no poke. Otherwise the oracle verdict decides.
+- If not honored, a hold whose `work_owed` is `false` ends it as `not_owed`. A hold that says owed while the oracle finds nothing ends as `suppressed_stale_declared_owed`, with no poke. Otherwise the oracle verdict decides. `decide_heartbeat` also takes `may_ask_user` (default false) and passes it to the poke text. `stop.py` sets it true for a manager figure or a seat whose speakerphone is on; only those seats are told to ask the user directly. Every other seat is told to DM its manager.
 - Owed and `poke_count >= cap` gives `cap_reached` (no poke; the caller only writes a `heartbeat_cap_reached` log record, no user notify). Under the cap it returns `{"decision":"block","reason":...}`, and the caller bumps the count.
 
 ## Holds
@@ -27,7 +27,7 @@ When a Claude Code seat stops, `stop.py` asks whether it still owes work and, if
 - Declare one with `python3 -m lupin_cli.claude_code.hooks.lib.heartbeat_hold_io write|read|clear`, not by hand. `write` reads the hold back through the Stop hook's own search. If the hold would not be honored, it restores the previous file (or deletes the new one when none existed) and exits 3. An existing hold carrying extra fields is refused with exit 6.
 
 ## What counts as owed (`evaluate_work_owed`)
-- Signals, in fixed order: `todo_in_progress`, `todo_unstarted`, `pending_decision`, `unanswered_inbound_question`, `outstanding_delegation`, `needs_verification`, `outstanding_user_gate`, `surface_operator_gates`, `spinup_nudge`. Owed means at least one fired. In `stop.py`, `unanswered_inbound_question` counts only when `count_inbound_questions_as_owed` is true; it defaults to false.
+- Signals, in fixed order: `todo_in_progress`, `todo_unstarted`, `pending_decision`, `unanswered_inbound_question`, `outstanding_delegation`, `needs_verification`, `outstanding_user_gate`, `surface_operator_gates`, `spinup_nudge`. Owed means at least one fired. With `may_ask_user` false, the two open-gate signals send the seat to its manager instead of telling it to fire an `ask_*`. In `stop.py`, `unanswered_inbound_question` counts only when `count_inbound_questions_as_owed` is true; it defaults to false.
 - `stop.py` takes owned rows from the task store when `heartbeat.owed_source_from_store` is on (see [[task-store]]), else replays `TaskCreate`/`TaskUpdate` from the transcript. A store that cannot be read counts as 0 owed and marks the result unknown.
 - A user gate is due only when it is not answered and not deferred by a future `next_chase_ts` or a store-side user deferral. It must also not be past its re-ask cap with no chase. It was either never asked or last asked at least its re-ask interval (default 600 s) ago.
 

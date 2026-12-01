@@ -8,7 +8,7 @@ pins:
   - cosa.agents.utils.voice_io.present_choices@b1c28fbb38
   - cosa.agents.utils.voice_io.read_gate_answer@c775d66871
   - cosa.agents.utils.voice_io.VoiceGateNoDefaultError@8a7e015aa2
-  - cosa.agents.utils.agent_notification_dispatcher.AgentNotificationDispatcher@a668777d5f
+  - cosa.agents.utils.agent_notification_dispatcher.AgentNotificationDispatcher@d7b8e437d1
   - cosa.agents.utils.agent_notification_dispatcher.set_dispatch_context@fcab3323d7
   - cosa.agents.deep_research.voice_io.reconfigure@8265f4719a
   - cosa.agents.utils.sender_id.build_sender_id@e3f42ed236

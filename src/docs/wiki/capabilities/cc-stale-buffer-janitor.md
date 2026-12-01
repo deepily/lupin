@@ -11,7 +11,7 @@ pins:
   - lupin_cli.claude_code.hooks.lib.stale_buffer_janitor.format_report@a79dafab92
   - lupin_cli.claude_code.hooks.lib.stale_buffer_janitor.is_pid_alive@05e1745b45
   - lupin_cli.claude_code.hooks.lib.stale_buffer_janitor.list_listener_hashes@bb2f755fa2
-  - lupin_cli.claude_code.hooks.lib.stale_buffer_janitor.list_bridge_live_hashes@9713914732
+  - lupin_cli.claude_code.hooks.lib.stale_buffer_janitor.list_bridge_live_hashes@f940d25980
   - lupin_cli.claude_code.hooks.lib.stale_buffer_janitor.collect_live_hashes@94f3eb302b
   - lupin_cli.claude_code.hooks.lib.stale_buffer_janitor.gather_buffer_meta@8d1e7920bf
   - lupin_cli.claude_code.hooks.lib.stale_buffer_janitor.run@28e540469a
@@ -25,7 +25,7 @@ Archives `cc-buffer-<hash>.jsonl` files that belong to dead sessions. It never d
 - `parse_hash_from_buffer_name()` takes the 8-character hash from a buffer name. `gather_buffer_meta()` reads a file into a meta dict; an unreadable file still yields one.
 - `count_buffer_lines()` counts valid rows and ai-to-ai rows, skipping blank and malformed lines.
 - `classify_buffer()` calls a buffer dead only if its hash is not live and its age passes the grace window. `build_plan()` splits archive from keep.
-- `collect_live_hashes()` joins `list_listener_hashes()` and `list_bridge_live_hashes()`. A bridge is live when its mtime is fresh or its listener pid runs.
+- `collect_live_hashes()` joins `list_listener_hashes()` and `list_bridge_live_hashes()`. A bridge is live when its mtime is fresh or its listener pid runs. A bridge that is not JSON or not UTF-8 text is skipped.
 - `parse_listener_hashes()` reads `--session-id` from `ps` lines. `is_pid_alive()` uses signal 0.
 - `plan_move_dst()` keeps the file's base name inside the quarantine folder. `format_report()` states dry run or apply in its header.
 ## Don't

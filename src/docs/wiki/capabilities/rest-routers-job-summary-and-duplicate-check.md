@@ -8,10 +8,10 @@ pins:
   - cosa.rest.routers.job_summary.run_job_now@058084ebd7
   - cosa.rest.routers.duplicate_check_status.runs_folder@3f8453be3f
   - cosa.rest.routers.duplicate_check_status.installed_crontab@d42b4aa873
-  - cosa.rest.routers.duplicate_check_status.snapshot_now@17d50899e7
-  - cosa.rest.routers.duplicate_check_status.get_status@f28fbf7f76
-  - cosa.rest.routers.duplicate_check_status.get_job_summary@7adc59ab3e
-  - cosa.rest.routers.duplicate_check_status.get_page@536b7bfbfc
+  - cosa.rest.routers.duplicate_check_status.snapshot_now@b199f35299
+  - cosa.rest.routers.duplicate_check_status.get_status@1ecba63f6d
+  - cosa.rest.routers.duplicate_check_status.get_job_summary@bab9a252e3
+  - cosa.rest.routers.duplicate_check_status.get_page@39c641063f
   - cosa.rest.routers.duplicate_check_status.source_of@1e9d97b811
 ---
 # Jobs and duplicate-check status endpoints

@@ -2,10 +2,10 @@
 capability: claude-code-hooks
 pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
-  - lupin_cli.claude_code.hooks.register_session.main@ffe82f8380
+  - lupin_cli.claude_code.hooks.register_session.main@24ae24b377
   - lupin_cli.claude_code.hooks.stop.main@9c612736e2
   - lupin_cli.claude_code.hooks.pre_tool_use.main@c45a66281d
-  - lupin_cli.claude_code.hooks.post_tool_use.main@dcc0e51181
+  - lupin_cli.claude_code.hooks.post_tool_use.main@253c21a623
   - lupin_cli.claude_code.hooks.user_prompt_submit.main@ba91d0665b
   - lupin_cli.claude_code.hooks.permission_request.main@f56dbd56a6
   - lupin_cli.claude_code.hooks.notification.main@8d3acf075d
@@ -16,7 +16,7 @@ pins:
 Each file in `src/lupin_cli/claude_code/hooks/` is one hook that Claude Code runs as a command. Each reads a JSON payload from stdin and prints a JSON reply.
 
 ## Session lifecycle
-- `register_session.py` runs at session start. It writes the session bridge file, starts the notification listener and allocates a voice persona. See [[cc-session-bridge]].
+- `register_session.py` runs at session start. It writes the session bridge file, starts the notification listener and allocates a voice persona. A prior bridge that is not UTF-8 or not JSON is ignored. See [[cc-session-bridge]].
 - It also finds the seat's saved memento and injects it as context, and emits a marker after a context clear.
 - For a spawned seat it sets the starting speakerphone mode. A mode already on the prior bridge, such as a flip made mid-session, wins over that default, so it survives a context clear.
 - `session_end.py` releases the voice persona, but not on `clear` or `compact`. It kills any idle waiter and stops the listener processes.
@@ -30,7 +30,7 @@ Each file in `src/lupin_cli/claude_code/hooks/` is one hook that Claude Code run
 
 ## Tool calls
 - `pre_tool_use.py` runs before a tool call. Its git guards are covered in [[cc-hooks-git-guards]].
-- `post_tool_use.py` runs after every tool call. It refreshes the bridge file's modification time, announces by voice and drains the voice buffer.
+- `post_tool_use.py` runs after every tool call. It refreshes the bridge file's modification time, announces by voice and drains the voice buffer. It also appends a fleet-report reminder, once, after a seat writes to the task store and before it next publishes; see [[fleet-report-publish]].
 - Read-type tools are silent, shell and file edits are announced with detail, and other tools are announced by name.
 - A write to the task store emits a progress event for the fleet watcher.
 

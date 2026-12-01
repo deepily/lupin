@@ -2,11 +2,11 @@
 capability: fix-expediter-tfe
 pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
-  - cosa.agents.test_fix_expediter.job.TestFixExpediterJob@f4f1e9429f
+  - cosa.agents.test_fix_expediter.job.TestFixExpediterJob@0f784aa95d
   - cosa.agents.test_fix_expediter.job.TestFixExpediterJob.do_all@14c1dab6f0
-  - cosa.agents.test_fix_expediter.orchestrator.TFEOrchestrator@98c28da0d9
+  - cosa.agents.test_fix_expediter.orchestrator.TFEOrchestrator@a4220f3fe6
   - cosa.agents.test_fix_expediter.orchestrator.TFEOrchestrator.run_phase2_propose@a9dcce6363
-  - cosa.agents.test_fix_expediter.orchestrator.TFEOrchestrator.run_phase5_git@6ee1c150b3
+  - cosa.agents.test_fix_expediter.orchestrator.TFEOrchestrator.run_phase5_git@dc456fc70a
   - cosa.agents.test_fix_expediter.orchestrator.TFEOrchestrator.run_phase6_validation@b7f67e93c3
   - cosa.agents.test_fix_expediter.cluster.llm_refine@a616338366
   - cosa.agents.test_fix_expediter.resume_resolver.resolve_resume_target@a22583b016

@@ -2,13 +2,13 @@
 capability: fix-expediter-bfe
 pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
-  - cosa.agents.bug_fix_expediter.job.BugFixExpediterJob@8c689d0441
+  - cosa.agents.bug_fix_expediter.job.BugFixExpediterJob@2eea5bba1e
   - cosa.agents.bug_fix_expediter.job.BugFixExpediterJob.do_all@42afdb8dc9
-  - cosa.agents.bug_fix_expediter.orchestrator.BFEOrchestrator@b4304d6ae3
+  - cosa.agents.bug_fix_expediter.orchestrator.BFEOrchestrator@d6482ecccc
   - cosa.agents.bug_fix_expediter.orchestrator.BFEOrchestrator.run_diagnosis@47e97bb180
   - cosa.agents.bug_fix_expediter.orchestrator.BFEOrchestrator.run_proposal@c395c18198
   - cosa.agents.bug_fix_expediter.orchestrator.BFEOrchestrator.run_fix@01cb024310
-  - cosa.agents.bug_fix_expediter.orchestrator.BFEOrchestrator.run_git_strategy@41234406eb
+  - cosa.agents.bug_fix_expediter.orchestrator.BFEOrchestrator.run_git_strategy@8dade2e1f9
   - cosa.agents.bug_fix_expediter.state.BFEPhase@12b47361c6
   - cosa.agents.shared.edit_agent_options.build_edit_agent_options@c378b3d7a2
 ---
