@@ -234,6 +234,11 @@ def test_422_on_empty_transcript_and_the_flow_is_never_called( tmp_path, io_rows
     assert os.listdir( tmp_path ) == []
 
 
+def test_empty_upload_is_not_refused_here( tmp_path, io_rows ):
+    resp = _post( TestClient( _app( FakeFlow(), FakeProvider(), str( tmp_path ) ) ), content=b"" )
+    assert resp.status_code == 200
+
+
 def test_503_with_retry_after_on_gpu_oom( tmp_path, io_rows ):
     flow = FakeFlow()
     resp = _post( TestClient( _app( flow, FakeProvider( raises=torch.cuda.OutOfMemoryError( "oom" ) ), str( tmp_path ) ) ) )
