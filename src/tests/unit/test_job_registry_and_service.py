@@ -69,8 +69,8 @@ def test_the_shipped_registry_loads_and_holds_the_29_jobs_of_the_design_with_sea
     reg = jr.load_registry( REAL_ROOT )
     assert len( reg[ "jobs" ] ) == 29 and reg[ "defaults" ][ "grace_minutes" ] == 30 and reg[ "defaults" ][ "notify_interval_minutes" ] == 30
     assert {  j[ "catalog" ] for j in reg[ "jobs" ] if "catalog" in j } >= { "L1", "L2", "L3", "L4", "L5", "P1", "P3", "P4", "L28", "L30" }
-    dup = next( j for j in reg[ "jobs" ] if j[ "job" ] == "duplicate-check" )
-    assert dup[ "fix_debt_key" ] == "prefix:epic:dupcheck-" and dup[ "schedule" ] == [ { "cron": "0 10-22 * * *" }, { "after_boot_seconds": 300 } ] and dup[ "cron_tag" ] == "duplicate-check-daily"
+    dup = next( j for j in reg[ "jobs" ] if j[ "job" ] == "duplicate-check-lupin" )
+    assert dup[ "fix_debt_key" ] == "prefix:epic:dupcheck-" and dup[ "schedule" ] == [ { "cron": "0 10-22 * * *" }, { "after_boot_seconds": 300 } ] and dup[ "cron_tag" ] == "duplicate-check-daily-lupin"
     vec = next( j for j in reg[ "jobs" ] if j[ "job" ] == "vector-refresh-lupin" )
     assert "symbol index" in vec[ "title" ]
 
@@ -255,7 +255,7 @@ def test_live_store_counts_wraps_the_repository_and_answers_none_when_the_store_
 
 def test_the_registry_mark_for_duplicate_check_is_the_key_prefix_the_filer_writes():
     from lupin_mcp import duplicate_check_filing as filing
-    dup = next( j for j in jr.load_registry( REAL_ROOT )[ "jobs" ] if j[ "job" ] == "duplicate-check" )
+    dup = next( j for j in jr.load_registry( REAL_ROOT )[ "jobs" ] if j[ "job" ] == "duplicate-check-lupin" )
     assert dup[ "fix_debt_key" ] == svc.MARK_PREFIX + filing.KEY_PREFIX
     assert filing.RUN_KEY_PREFIX.startswith( filing.KEY_PREFIX ) and filing.correlation_key( "d", "t" ).startswith( filing.KEY_PREFIX )
 

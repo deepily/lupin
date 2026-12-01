@@ -55,8 +55,8 @@ interface Net { urls: string[]; posts: string[]; reply: Reply; cron: Reply }
 
 // The switch rows the page asks for beside the summary (shape of GET /api/cron-jobs). "reporting-off" names no summary job.
 const CRON_ROWS = [
-  { job : "duplicate-check", title : "Duplicate check", schedule : "cron 0 10-22 * * *", key : "k-a", enabled : true,  honoured : true, drift : false, last_changed_by : null, last_changed_at : null },
-  { job : "wiki-librarian",  title : "Wiki librarian",  schedule : "cron 17 10 * * *",   key : "k-b", enabled : false, honoured : true, drift : false, last_changed_by : null, last_changed_at : null },
+  { job : "duplicate-check-lupin", title : "Duplicate check", schedule : "cron 0 10-22 * * *", key : "k-a", enabled : true,  honoured : true, drift : false, last_changed_by : null, last_changed_at : null },
+  { job : "wiki-librarian-lupin",  title : "Wiki librarian",  schedule : "cron 17 10 * * *",   key : "k-b", enabled : false, honoured : true, drift : false, last_changed_by : null, last_changed_at : null },
   { job : "reporting-off",   title : "Reporting off",   schedule : "cron 0 1 * * *",     key : "k-c", enabled : false, honoured : true, drift : false, last_changed_by : null, last_changed_at : null },
 ];
 let net: Net;
@@ -181,20 +181,20 @@ test( "Run now is hidden when the caller is not the operator", async () => {
 
 test( "Run now posts to the job's own door and prints the outcome beside the button", async () => {
   await load();
-  const dup = byId( "background-jobs-container" ).querySelector( "[data-job=duplicate-check]" ) as HTMLElement;
+  const dup = byId( "background-jobs-container" ).querySelector( "[data-job=duplicate-check-lupin]" ) as HTMLElement;
   const btn = dup.querySelector( "[data-testid=jobs-run-now]" ) as HTMLButtonElement;
   net.reply = () => ( { ok : true, status : 200, json : async () => ( { started_at : "2026-11-07T20:31:00-05:00", pid : 4242 } ) } );
   btn.click();
   assert.equal( btn.disabled, true );
   await flush();
-  assert.deepEqual( net.posts, [ "/api/jobs/duplicate-check/run" ] );
+  assert.deepEqual( net.posts, [ "/api/jobs/duplicate-check-lupin/run" ] );
   assert.equal( ( dup.querySelector( "[data-testid=jobs-run-status]" ) as HTMLElement ).textContent, "Started at 2026-11-07T20:31:00-05:00 (pid 4242)." );
   assert.equal( btn.disabled, false );
 } );
 
 test( "a run sent to the host says so, with no pid", async () => {
   await load();
-  const dup = byId( "background-jobs-container" ).querySelector( "[data-job=duplicate-check]" ) as HTMLElement;
+  const dup = byId( "background-jobs-container" ).querySelector( "[data-job=duplicate-check-lupin]" ) as HTMLElement;
   net.reply = () => ( { ok : true, status : 200, json : async () => ( { status : "sent_to_host", started_at : "2026-11-29T12:00:00-05:00" } ) } );
   ( dup.querySelector( "[data-testid=jobs-run-now]" ) as HTMLButtonElement ).click();
   await flush();
@@ -205,7 +205,7 @@ test( "a 422 with a detail shows the detail on the button's status line; one wit
   const api = await load();
   assert.equal( api.runNowFailureText( 422, "Not started: cannot launch /x.sh" ), "Not started: cannot launch /x.sh" );
   assert.match( api.runNowFailureText( 422, "" ), /cannot be run by hand/ );
-  const dup = byId( "background-jobs-container" ).querySelector( "[data-job=duplicate-check]" ) as HTMLElement;
+  const dup = byId( "background-jobs-container" ).querySelector( "[data-job=duplicate-check-lupin]" ) as HTMLElement;
   const btn = dup.querySelector( "[data-testid=jobs-run-now]" ) as HTMLButtonElement;
   const status = () => ( dup.querySelector( "[data-testid=jobs-run-status]" ) as HTMLElement ).textContent;
   net.reply = () => ( { ok : false, status : 422, json : async () => ( { detail : "Not started: cannot launch /var/pip/x.sh" } ) } );
@@ -221,7 +221,7 @@ test( "each Run now refusal gets its own plain sentence, and a network failure i
   const cases: Array<[ number, RegExp ]> = [ [ 403, /Only Rick's login/ ], [ 404, /does not know/ ], [ 409, /run lock is held/ ], [ 422, /cannot be run by hand/ ] ];
   for ( const [ status, re ] of cases ) assert.match( api.runNowFailureText( status ), re );
   assert.equal( api.runNowFailureText( 500 ), "Run now failed (HTTP 500)." );
-  const dup = byId( "background-jobs-container" ).querySelector( "[data-job=duplicate-check]" ) as HTMLElement;
+  const dup = byId( "background-jobs-container" ).querySelector( "[data-job=duplicate-check-lupin]" ) as HTMLElement;
   const btn = dup.querySelector( "[data-testid=jobs-run-now]" ) as HTMLButtonElement;
   const status = () => ( dup.querySelector( "[data-testid=jobs-run-status]" ) as HTMLElement ).textContent;
   net.reply = () => ( { ok : false, status : 409, json : async () => ( {} ) } );
@@ -258,7 +258,7 @@ test( "the ⋯ opens and closes lines 2 and 3, every job starts closed, and an o
 
 test( "the first line carries no Scan, Fix or Clears; line 2 carries the figures that apply; line 3 carries Run now or says there is none", async () => {
   await load();
-  const dup = byId( "background-jobs-container" ).querySelector( "[data-job=duplicate-check]" ) as HTMLElement;
+  const dup = byId( "background-jobs-container" ).querySelector( "[data-job=duplicate-check-lupin]" ) as HTMLElement;
   const line = dup.querySelector( "[data-testid=jobs-line]" ) as HTMLElement;
   assert.equal( line.querySelectorAll( "[data-testid=jobs-scan-cell], [data-testid=jobs-fix-cell], [data-testid=jobs-clears-cell]" ).length, 0 );
   assert.ok( !( line.textContent as string ).includes( "2,124" ) );
@@ -308,12 +308,12 @@ test( "before the summary has loaded every switch is still drawn, as a NOT REPOR
   await load();
   const mount = byId( "background-jobs-container" );
   assert.equal( mount.querySelectorAll( ":scope > [data-testid=jobs-item]" ).length, 3, "the three switch rows" );
-  assert.equal( mount.querySelector( "[data-job=duplicate-check] [data-testid=jobs-badge]" )!.textContent, "NOT REPORTING" );
+  assert.equal( mount.querySelector( "[data-job=duplicate-check-lupin] [data-testid=jobs-badge]" )!.textContent, "NOT REPORTING" );
   assert.equal( byId( "background-jobs-error" ).textContent, "Could not load the jobs: HTTP 503" );
   assert.equal( byId( "background-jobs-count" ).textContent, "3 (2 off)" );
   assert.equal( byId( "background-jobs-summary" ).textContent, "0 jobs" );
   g.window.cronJobs.applyEvent( { ...CRON_ROWS[ 0 ], enabled : false } );
-  assert.equal( mount.querySelector( "[data-job=duplicate-check] [data-testid=cron-state]" )!.textContent, "OFF" );
+  assert.equal( mount.querySelector( "[data-job=duplicate-check-lupin] [data-testid=cron-state]" )!.textContent, "OFF" );
 } );
 
 test( "when neither door has ever answered the list draws nothing but the banner", async () => {
@@ -491,7 +491,7 @@ const both  = ( api: G, job: any, rows: any[] = [] ) => {
 test( "row d514a7e9: in the legacy client the ⋯ is the last child of each first line, right after the 📋, and the header's last column matches", async () => {
   await load();
   const mount = byId( "background-jobs-container" );
-  const line  = mount.querySelector( "[data-job=duplicate-check] [data-testid=jobs-line]" ) as HTMLElement;
+  const line  = mount.querySelector( "[data-job=duplicate-check-lupin] [data-testid=jobs-line]" ) as HTMLElement;
   const kids  = [ ...line.children ] as HTMLElement[];
   assert.ok( kids[ kids.length - 1 ]!.querySelector( "[data-testid=jobs-disclose]" ) !== null, "the ⋯ cell is last" );
   assert.equal( kids[ kids.length - 2 ]!.getAttribute( "data-testid" ), "jobs-abstract" );
@@ -503,35 +503,35 @@ test( "row d514a7e9: in the legacy client the ⋯ is the last child of each firs
 
 test( "row d514a7e9: the legacy abstract carries the Switch section, one line per old Scheduled Jobs field, each warning only when true", async () => {
   const api = await load();
-  const md  = both( api, { ...jobOf( "duplicate-check" ), cron : sw() }, [ sw() ] );
+  const md  = both( api, { ...jobOf( "duplicate-check-lupin" ), cron : sw() }, [ sw() ] );
   assert.match( md, /## Schedule\n[\s\S]*## Switch\n\n- State: ON\n/ );
   assert.ok( md.includes( "- Cron schedule: cron 0 10-22 \\* \\* \\*\n" ) );
   assert.match( md, /- Last changed: rick, 2026-11-13 21:05\n/ );
   assert.match( md, /- Reads: reads its switch at each run\n/ );
   for ( const never of [ "changed outside the endpoint", "switch unreadable", "off while" ] ) assert.equal( md.includes( never ), false, never );
-  assert.equal( both( api, jobOf( "duplicate-check" ) ).includes( "## Switch" ), false, "no switch, no section" );
-  const off = both( api, { ...jobOf( "duplicate-check" ), cron : sw( { enabled : false, last_changed_by : null, last_changed_at : null, reads : "tick" } ) } );
+  assert.equal( both( api, jobOf( "duplicate-check-lupin" ) ).includes( "## Switch" ), false, "no switch, no section" );
+  const off = both( api, { ...jobOf( "duplicate-check-lupin" ), cron : sw( { enabled : false, last_changed_by : null, last_changed_at : null, reads : "tick" } ) } );
   assert.match( off, /- State: OFF\n/ );
   assert.match( off, /- Last changed: not reported\n/ );
   assert.match( off, /- Reads: reads its switch every tick\n/ );
-  assert.match( both( api, { ...jobOf( "duplicate-check" ), cron : sw( { drift : true } ) } ), /- Check: changed outside the endpoint\n/ );
-  const bad = both( api, { ...jobOf( "duplicate-check" ), cron : sw( { enabled : null } ) } );
+  assert.match( both( api, { ...jobOf( "duplicate-check-lupin" ), cron : sw( { drift : true } ) } ), /- Check: changed outside the endpoint\n/ );
+  const bad = both( api, { ...jobOf( "duplicate-check-lupin" ), cron : sw( { enabled : null } ) } );
   assert.match( bad, /- State: UNKNOWN\n/ );
   assert.match( bad, /- Check: switch unreadable: the key is missing/ );
   const host = sw( { job : "fleet-arbiter", enabled : false } );
-  assert.match( both( api, { ...jobOf( "duplicate-check" ), cron : sw( { inside : "fleet-arbiter" } ) }, [ host ] ), /- Check: off while fleet-arbiter is off\n/ );
-  assert.equal( both( api, { ...jobOf( "duplicate-check" ), cron : sw( { inside : "fleet-arbiter" } ) }, [ { ...host, enabled : true } ] ).includes( "off while" ), false );
-  assert.ok( both( api, { ...jobOf( "duplicate-check" ), cron : sw( { reads : null, honoured : false } ) } ).includes( "- Reads: does not read its switch yet\n" ) );
+  assert.match( both( api, { ...jobOf( "duplicate-check-lupin" ), cron : sw( { inside : "fleet-arbiter" } ) }, [ host ] ), /- Check: off while fleet-arbiter is off\n/ );
+  assert.equal( both( api, { ...jobOf( "duplicate-check-lupin" ), cron : sw( { inside : "fleet-arbiter" } ) }, [ { ...host, enabled : true } ] ).includes( "off while" ), false );
+  assert.ok( both( api, { ...jobOf( "duplicate-check-lupin" ), cron : sw( { reads : null, honoured : false } ) } ).includes( "- Reads: does not read its switch yet\n" ) );
 } );
 
 test( "row d514a7e9: the legacy abstract carries the trends as text named scan debt and rows opened, with the arrows kept", async () => {
   const api = await load();
-  const md  = both( api, jobOf( "duplicate-check" ) );
+  const md  = both( api, jobOf( "duplicate-check-lupin" ) );
   assert.match( md, /- Trend \(scan debt\): 1030, 1500, 1820, 2124\n/ );
   assert.match( md, /- Trend \(rows opened\): 28, 40, 55, 73\n/ );
   assert.match( md, /- Count: 2,124 definitions ▲/ );
   assert.match( md, /- Unfiled: 107 ▲/ );
-  const one = jobOf( "duplicate-check" ); one.scan_debt.points = one.scan_debt.points.slice( 0, 1 ); one.fix_debt.points = one.fix_debt.points.slice( 0, 1 );
+  const one = jobOf( "duplicate-check-lupin" ); one.scan_debt.points = one.scan_debt.points.slice( 0, 1 ); one.fix_debt.points = one.fix_debt.points.slice( 0, 1 );
   assert.equal( both( api, one ).includes( "Trend" ), false );
   assert.equal( both( api, jobOf( "disk-report" ) ).includes( "Trend (rows opened)" ), false, "a named pile with no points draws no trend" );
 } );
@@ -556,7 +556,7 @@ test( "row d514a7e9: the legacy abstract of a parent carries one Target block pe
   const first = md.slice( md.indexOf( "## Target: " ), md.indexOf( "## Target: ", md.indexOf( "## Target: " ) + 1 ) );
   for ( const h of [ "Reasons", "Last attempts", "Fix debt", "Schedule", "Evidence", "People", "Not reported" ] ) assert.ok( first.includes( `### ${ h }\n` ), `target block has ${ h }` );
   assert.match( first, /- target reason text\n/ );
-  assert.equal( both( api, jobOf( "duplicate-check" ) ).includes( "## Target:" ), false );
+  assert.equal( both( api, jobOf( "duplicate-check-lupin" ) ).includes( "## Target:" ), false );
   const only = both( api, api.mergeJobs( [], [ sw( { job : "reporting-off", title : "Reporting off", enabled : false } ) ] )[ 0 ], [] );
   assert.ok( only.startsWith( "# Reporting off\n" ) );
   assert.deepEqual( [ ...only.matchAll( /^## (.+)$/gm ) ].map( ( m ) => m[ 1 ] ), [ "Switch" ] );
@@ -570,7 +570,7 @@ const lead = ( md: string ) => md.split( "\n" ).slice( 1 ).join( "\n" ).replace(
 
 test( "row 98df60ff: the legacy abstract opens with the job's description, ahead of every heading, and matches the multiplexer's", async () => {
   const api = await load();
-  for ( const name of [ "duplicate-check", "worktree-janitor", "side-services" ] ) {
+  for ( const name of [ "duplicate-check-lupin", "worktree-janitor", "side-services" ] ) {
     const job = jobOf( name );
     assert.ok( job.description.length > 40, name );
     const md = both( api, job );
@@ -582,8 +582,8 @@ test( "row 98df60ff: the legacy abstract opens with the job's description, ahead
 test( "row 98df60ff: a switch-only entry opens with its switch row's description, and an entry with none shows no paragraph", async () => {
   const api = await load();
   const row   = sw( { job : "reporting-off", description : "Sweeps a folder. It keeps it short." } );
-  const entry = { ...jobOf( "duplicate-check" ), job : "reporting-off", description : "", cron : row, cron_only : true };
+  const entry = { ...jobOf( "duplicate-check-lupin" ), job : "reporting-off", description : "", cron : row, cron_only : true };
   const md    = both( api, entry, [ row ] );
   assert.ok( lead( md ).startsWith( "Sweeps a folder. It keeps it short.\n" ), md );
-  assert.ok( lead( both( api, { ...jobOf( "duplicate-check" ), description : "" } ) ).startsWith( "## Reasons" ) );
+  assert.ok( lead( both( api, { ...jobOf( "duplicate-check-lupin" ), description : "" } ) ).startsWith( "## Reasons" ) );
 } );

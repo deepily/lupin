@@ -48,14 +48,14 @@ function makeUI(): UI {
   return ui;
 }
 
-const frame = () => ( { data: JSON.stringify( { type: EVENT, timestamp: "t", job: "duplicate-check", enabled: false } ) } );
+const frame = () => ( { data: JSON.stringify( { type: EVENT, timestamp: "t", job: "duplicate-check-lupin", enabled: false } ) } );
 
 test( "the frame reaches applyEvent whole", () => {
   const seen: unknown[] = [];
   ( globalThis as Record<string, unknown> ).cronJobs = { applyEvent: ( f: unknown ) => seen.push( f ) };
   ( window as unknown as Record<string, unknown> ).cronJobs = ( globalThis as Record<string, unknown> ).cronJobs;
   makeUI().handleQueueMessage( frame() );
-  assert.deepEqual( seen, [ { type: EVENT, timestamp: "t", job: "duplicate-check", enabled: false } ] );
+  assert.deepEqual( seen, [ { type: EVENT, timestamp: "t", job: "duplicate-check-lupin", enabled: false } ] );
 } );
 
 test( "a frame arriving before the section script has loaded is ignored", () => {

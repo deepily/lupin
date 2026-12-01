@@ -24,7 +24,7 @@ FLEET   = "/fleet"
 ENTRY   = "/work/lupin/src/scripts/cron-job.sh"
 STARTED = datetime.datetime( 2026, 11, 29, 10, 17, 0 ).astimezone()
 ENDED   = datetime.datetime( 2026, 11, 29, 10, 19, 0 ).astimezone()
-NAMED   = ( "duplicate-check", "wiki-librarian", "vector-refresh-lupin" )
+NAMED   = ( "duplicate-check-lupin", "wiki-librarian-lupin", "vector-refresh-lupin" )
 
 
 @pytest.fixture
@@ -45,19 +45,19 @@ def test_the_three_lupin_cron_blocks_are_unchanged( registry ):
     got = [ line for name in NAMED for line in cg.lines_for_job( row( registry, name ), ROOT, DATA, {}, registry[ "defaults" ] ) ]
     code = f"{FLEET}/lupin/code-health/duplicate-check-daily/daily.log"
     assert got == [
-        f"0 10-22 * * * {ENTRY} duplicate-check cron >> {code} 2>&1 # duplicate-check-daily",
-        f"@reboot sleep 300 && {ENTRY} duplicate-check boot >> {code} 2>&1 # duplicate-check-daily",
-        f"17 10 * * * {ENTRY} wiki-librarian cron >> {DATA}/librarian/librarian.log 2>&1 # wiki-librarian-tick",
-        f"@reboot sleep 120 && {ENTRY} wiki-librarian boot >> {DATA}/librarian/librarian.log 2>&1 # wiki-librarian-tick",
+        f"0 10-22 * * * {ENTRY} duplicate-check-lupin cron >> {code} 2>&1 # duplicate-check-daily-lupin",
+        f"@reboot sleep 300 && {ENTRY} duplicate-check-lupin boot >> {code} 2>&1 # duplicate-check-daily-lupin",
+        f"17 10 * * * {ENTRY} wiki-librarian-lupin cron >> {DATA}/librarian/librarian.log 2>&1 # wiki-librarian-tick-lupin",
+        f"@reboot sleep 120 && {ENTRY} wiki-librarian-lupin boot >> {DATA}/librarian/librarian.log 2>&1 # wiki-librarian-tick-lupin",
         f"47 10 * * * {ENTRY} vector-refresh-lupin cron >> {DATA}/refresh/refresh.log 2>&1 # reuse-vector-refresh-lupin",
         f"@reboot sleep 240 && {ENTRY} vector-refresh-lupin boot >> {DATA}/refresh/refresh.log 2>&1 # reuse-vector-refresh-lupin",
     ]
 
 
 @pytest.mark.parametrize( "name, argv", [
-    ( "duplicate-check", [ f"{ROOT}/.venv/bin/python", "-m", "lupin_mcp.duplicate_check_daily", "--adaptive", "--branch", "auto",
+    ( "duplicate-check-lupin", [ f"{ROOT}/.venv/bin/python", "-m", "lupin_mcp.duplicate_check_daily", "--adaptive", "--branch", "auto",
                            "--claude-cli-path", "/home/someone/.local/bin/claude", "--trigger", "hand" ] ),
-    ( "wiki-librarian", [ f"{ROOT}/.venv/bin/python", "-m", "cosa.repo.symindex.librarian_tick" ] ),
+    ( "wiki-librarian-lupin", [ f"{ROOT}/.venv/bin/python", "-m", "cosa.repo.symindex.librarian_tick" ] ),
     ( "vector-refresh-lupin", [ f"{ROOT}/src/scripts/reuse-vector-refresh.sh" ] ),
 ] )
 def test_a_lupin_run_command_has_no_root_flag( registry, name, argv ):
@@ -95,7 +95,7 @@ def test_the_librarian_record_of_a_fixed_run_is_unchanged( tmp_path, fixed_clock
              "as_of": ENDED.isoformat(), "points": [ { "at": ENDED.isoformat(), "count": 3, "drained": 1 } ] }
     fix  = { "unit": "rows", "own_mark": None, "unfiled": 0, "opened_in_run": 2, "kind": "rows", "open_reported": None,
              "points": [ { "at": ENDED.isoformat(), "opened_total": 2 } ] }
-    assert json.loads( ( tmp_path / "job-summary.json" ).read_text() ) == record_of( "wiki-librarian", scan, fix, 3 )
+    assert json.loads( ( tmp_path / "job-summary.json" ).read_text() ) == record_of( "wiki-librarian-lupin", scan, fix, 3 )
 
 
 def test_the_vector_refresh_record_of_a_fixed_run_is_unchanged( tmp_path, fixed_clock ):

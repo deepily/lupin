@@ -82,7 +82,7 @@ def test_the_status_page_with_no_repo_reads_lupins_folder( lupin_env, tmp_path )
 def test_lupins_librarian_rows_carry_its_key_prefix_owner_and_manager( monkeypatch, tmp_path ):
     monkeypatch.setattr( lt, "_live_store", lambda: "store" )
     context   = chs.repo_context( cu.get_project_root(), environ={} )
-    row       = jr.row_of_run( jr.load_registry( cu.get_project_root() ), "wiki-librarian", None, None )
+    row       = jr.row_of_run( jr.load_registry( cu.get_project_root() ), "wiki-librarian-lupin", None, None )
     librarian = lt._live_librarian( {}, str( tmp_path / "pending.jsonl" ), lambda line: None, context, row )
     assert ( librarian.project, librarian.owner, librarian.manager ) == ( "lupin", "cheech", "cheech" )
     assert ( librarian.correlation_key, librarian.rollup_prefix ) == ( "epic:wiki-librarian", "[LUPIN] wiki-librarian rollup: " )

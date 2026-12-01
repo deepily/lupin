@@ -19,8 +19,11 @@
   },
   "jobs": [
     {
-      "job": "duplicate-check",
-      "enabled_key": "cron job duplicate-check enabled",
+      "job": "duplicate-check-lupin",
+      "former_names": [
+        "duplicate-check"
+      ],
+      "enabled_key": "cron job duplicate-check-lupin enabled",
       "catalog": "L5",
       "title": "Duplicate check (Lupin)",
       "description": "Several times a day this looks at the new functions and classes added to the Lupin repository's code and asks a model whether the same thing already exists elsewhere in it. It keeps a count of how many are still waiting to be judged and files a task when it finds a real duplicate.",
@@ -78,7 +81,11 @@
         ],
         "env": {}
       },
-      "cron_tag": "duplicate-check-daily",
+      "cron_tag": "duplicate-check-daily-lupin",
+      "cron_replaces": [
+        " duplicate-check cron ",
+        " duplicate-check boot "
+      ],
       "cron_managed": true,
       "cron_log": "{code_health}/duplicate-check-daily/daily.log",
       "own_summary": true,
@@ -147,8 +154,11 @@
       "correlation_key": "epic:dupcheck-lupin-mobile-"
     },
     {
-      "job": "wiki-librarian",
-      "enabled_key": "cron job wiki-librarian enabled",
+      "job": "wiki-librarian-lupin",
+      "former_names": [
+        "wiki-librarian"
+      ],
+      "enabled_key": "cron job wiki-librarian-lupin enabled",
       "catalog": "L1",
       "title": "Wiki librarian (Lupin)",
       "description": "Each morning this checks the Lupin repository's documentation pages against its code and flags pages that have fallen out of step. It turns what it finds into tasks and saves a list of searches that found nothing.",
@@ -191,7 +201,11 @@
         ],
         "env": {}
       },
-      "cron_tag": "wiki-librarian-tick",
+      "cron_tag": "wiki-librarian-tick-lupin",
+      "cron_replaces": [
+        " wiki-librarian cron ",
+        " wiki-librarian boot "
+      ],
       "cron_managed": true,
       "cron_log": "{data}/librarian/librarian.log",
       "own_summary": true,
@@ -396,11 +410,14 @@
       "green_rule": "vector_refresh"
     },
     {
-      "job": "shadow-audit",
-      "enabled_key": "cron job shadow-audit enabled",
+      "job": "shadow-audit-lupin",
+      "former_names": [
+        "shadow-audit"
+      ],
+      "enabled_key": "cron job shadow-audit-lupin enabled",
       "catalog": "L3",
-      "title": "Shadow audit",
-      "description": "Each day this takes the audits that are waiting and re-runs those past reuse lookups through the full search, to check the quick answer was right. It stops at a limit per run, a weekly limit and a lifetime limit on how much it may spend, and does nothing while switched off.",
+      "title": "Shadow audit (Lupin)",
+      "description": "Each day this takes the audits that are waiting and re-runs those past reuse lookups of Lupin through the full search, to check the quick answer was right. It stops at a limit per run, a weekly limit and a lifetime limit on how much it may spend, and does nothing while switched off.",
       "owner": "cheech",
       "schedule": [
         {
@@ -429,7 +446,11 @@
         }
       },
       "owner_confirmed": true,
-      "cron_tag": "reuse-shadow-audit",
+      "cron_tag": "reuse-shadow-audit-lupin",
+      "cron_replaces": [
+        " shadow-audit cron ",
+        " shadow-audit boot "
+      ],
       "cron_managed": true,
       "cron_log": "{data}/shadow-audit/shadow-audit.log"
     },

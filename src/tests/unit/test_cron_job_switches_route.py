@@ -107,7 +107,7 @@ def test_a_job_without_a_schedule_says_so( ini ):
 def test_the_list_reads_the_file_every_time( ini ):
     client = _client()
     assert client.get( LIST_PATH ).json()[ "jobs" ][ 0 ][ "enabled" ] is True
-    io.write_bool_to_disk( str( ini ), sw.switch_key( "duplicate-check" ), False )
+    io.write_bool_to_disk( str( ini ), sw.switch_key( "duplicate-check-lupin" ), False )
     assert client.get( LIST_PATH ).json()[ "jobs" ][ 0 ][ "enabled" ] is False
 
 
@@ -118,7 +118,7 @@ def test_a_value_that_is_not_true_or_false_reads_as_unknown( ini, value ):
 
 
 def test_a_missing_key_reads_as_unknown( ini ):
-    ini.write_text( _ini_text( skip="duplicate-check" ), encoding="utf-8" )
+    ini.write_text( _ini_text( skip="duplicate-check-lupin" ), encoding="utf-8" )
     assert _client().get( LIST_PATH ).json()[ "jobs" ][ 0 ][ "enabled" ] is None
 
 
@@ -143,12 +143,12 @@ def test_an_unusable_registry_is_500( ini, monkeypatch ):
 # ── the write: who may ───────────────────────────────────────────────────────
 
 def test_an_admin_flip_writes_the_file_and_returns_the_reread_row( ini, tmp_path, announced ):
-    response = _put( _client(), "duplicate-check", { "on": False } )
+    response = _put( _client(), "duplicate-check-lupin", { "on": False } )
     assert response.status_code == 200
     row = response.json()
     assert row[ "enabled" ] is False and row[ "last_changed_by" ] == "rick@example.com"
-    assert io.read_value_from_disk( str( ini ), sw.switch_key( "duplicate-check" ) ) == "false"
-    assert io.read_value_from_disk( str( ini ), sw.switch_key( "wiki-librarian" ) ) == "true"
+    assert io.read_value_from_disk( str( ini ), sw.switch_key( "duplicate-check-lupin" ) ) == "false"
+    assert io.read_value_from_disk( str( ini ), sw.switch_key( "wiki-librarian-lupin" ) ) == "true"
     assert announced == [ row ]
     listed = _client().get( LIST_PATH ).json()[ "jobs" ][ 0 ]
     assert listed[ "last_changed_by" ] == "rick@example.com" and listed[ "last_changed_at" ] is not None
@@ -158,14 +158,14 @@ def test_an_admin_without_an_email_is_named_by_uid( ini, announced ):
     app = FastAPI()
     app.include_router( cron_jobs.router )
     app.dependency_overrides[ require_admin ] = lambda: { "uid": "u-1" }
-    assert _put( TestClient( app ), "duplicate-check", { "on": False } ).json()[ "last_changed_by" ] == "u-1"
+    assert _put( TestClient( app ), "duplicate-check-lupin", { "on": False } ).json()[ "last_changed_by" ] == "u-1"
 
 
 def test_an_admin_without_email_or_uid_is_unknown( ini, announced ):
     app = FastAPI()
     app.include_router( cron_jobs.router )
     app.dependency_overrides[ require_admin ] = lambda: {}
-    assert _put( TestClient( app ), "duplicate-check", { "on": False } ).json()[ "last_changed_by" ] == "unknown"
+    assert _put( TestClient( app ), "duplicate-check-lupin", { "on": False } ).json()[ "last_changed_by" ] == "unknown"
 
 
 def test_an_api_key_alone_is_403_and_writes_nothing( ini, announced ):
@@ -174,7 +174,7 @@ def test_an_api_key_alone_is_403_and_writes_nothing( ini, announced ):
     app = FastAPI()
     app.include_router( cron_jobs.router )
     app.dependency_overrides[ require_admin ] = lambda: { "email": "rick@example.com" }
-    response = _put( TestClient( app ), "duplicate-check", { "on": False }, headers={ "X-API-Key": "k" } )
+    response = _put( TestClient( app ), "duplicate-check-lupin", { "on": False }, headers={ "X-API-Key": "k" } )
     assert response.status_code == 403
     assert ini.read_text() == before and announced == []
     assert not os.path.exists( sw.state_path() )
@@ -182,7 +182,7 @@ def test_an_api_key_alone_is_403_and_writes_nothing( ini, announced ):
 
 def test_a_non_admin_login_is_403_and_writes_nothing( ini, announced ):
     before = ini.read_text()
-    response = _put( _client( "user" ), "duplicate-check", { "on": False } )
+    response = _put( _client( "user" ), "duplicate-check-lupin", { "on": False } )
     assert response.status_code == 403
     assert ini.read_text() == before and announced == []
     assert not os.path.exists( sw.state_path() )
@@ -190,7 +190,7 @@ def test_a_non_admin_login_is_403_and_writes_nothing( ini, announced ):
 
 def test_no_login_at_all_is_refused_and_writes_nothing( ini, announced ):
     before = ini.read_text()
-    response = _put( _client( "admin", login=False ), "duplicate-check", { "on": False } )
+    response = _put( _client( "admin", login=False ), "duplicate-check-lupin", { "on": False } )
     assert response.status_code == 403
     assert ini.read_text() == before and announced == []
 
@@ -207,22 +207,22 @@ def test_an_unknown_job_is_404_and_writes_nothing( ini, announced ):
 @pytest.mark.parametrize( "body", [ { "on": "yes" }, { "on": 1 }, { "on": None }, {}, { "on": True, "extra": 1 } ] )
 def test_a_body_that_is_not_a_bare_boolean_is_422( ini, announced, body ):
     before = ini.read_text()
-    assert _put( _client(), "duplicate-check", body ).status_code == 422
+    assert _put( _client(), "duplicate-check-lupin", body ).status_code == 422
     assert ini.read_text() == before and announced == []
 
 
 def test_a_key_the_file_lacks_is_409_and_is_not_invented( ini, announced ):
-    ini.write_text( _ini_text( skip="duplicate-check" ), encoding="utf-8" )
+    ini.write_text( _ini_text( skip="duplicate-check-lupin" ), encoding="utf-8" )
     before = ini.read_text()
-    assert _put( _client(), "duplicate-check", { "on": True } ).status_code == 409
+    assert _put( _client(), "duplicate-check-lupin", { "on": True } ).status_code == 409
     assert ini.read_text() == before and announced == []
     assert not os.path.exists( sw.state_path() )               # a refused flip leaves no attribution record
 
 
 def test_a_key_defined_twice_is_409( ini, announced ):
-    ini.write_text( _ini_text( twice="duplicate-check" ), encoding="utf-8" )
+    ini.write_text( _ini_text( twice="duplicate-check-lupin" ), encoding="utf-8" )
     before = ini.read_text()
-    assert _put( _client(), "duplicate-check", { "on": False } ).status_code == 409
+    assert _put( _client(), "duplicate-check-lupin", { "on": False } ).status_code == 409
     assert ini.read_text() == before and announced == []
     assert not os.path.exists( sw.state_path() )               # a refused flip leaves no attribution record
 
@@ -230,7 +230,7 @@ def test_a_key_defined_twice_is_409( ini, announced ):
 def test_a_file_that_cannot_be_written_is_500_and_announces_nothing( ini, announced, monkeypatch ):
     def refuse( *args, **kwargs ): raise OSError( "disk full" )
     monkeypatch.setattr( sw, "write_switch", refuse )
-    response = _put( _client(), "duplicate-check", { "on": False } )
+    response = _put( _client(), "duplicate-check-lupin", { "on": False } )
     assert response.status_code == 500 and "disk full" in response.json()[ "detail" ]
     assert announced == []
 
@@ -238,24 +238,24 @@ def test_a_file_that_cannot_be_written_is_500_and_announces_nothing( ini, announ
 def test_an_unusable_registry_refuses_the_write( ini, monkeypatch, announced ):
     def broken( root ): raise OSError( "no registry" )
     monkeypatch.setattr( jr, "load_registry", broken )
-    assert _put( _client(), "duplicate-check", { "on": False } ).status_code == 500
+    assert _put( _client(), "duplicate-check-lupin", { "on": False } ).status_code == 500
 
 
 # ── attribution ──────────────────────────────────────────────────────────────
 
 def test_a_hand_edit_after_a_flip_shows_no_setter( ini, announced ):
-    _put( _client(), "duplicate-check", { "on": False } )
-    io.write_bool_to_disk( str( ini ), sw.switch_key( "duplicate-check" ), True )
+    _put( _client(), "duplicate-check-lupin", { "on": False } )
+    io.write_bool_to_disk( str( ini ), sw.switch_key( "duplicate-check-lupin" ), True )
     row = _client().get( LIST_PATH ).json()[ "jobs" ][ 0 ]
     assert row[ "enabled" ] is True and row[ "last_changed_by" ] is None
 
 
 def test_a_second_flip_keeps_the_first_jobs_record( ini, announced ):
-    _put( _client(), "duplicate-check", { "on": False } )
-    _put( _client(), "wiki-librarian", { "on": False } )
+    _put( _client(), "duplicate-check-lupin", { "on": False } )
+    _put( _client(), "wiki-librarian-lupin", { "on": False } )
     rows = { r[ "job" ]: r for r in _client().get( LIST_PATH ).json()[ "jobs" ] }
-    assert rows[ "duplicate-check" ][ "last_changed_by" ] == "rick@example.com"
-    assert rows[ "wiki-librarian" ][ "last_changed_by" ] == "rick@example.com"
+    assert rows[ "duplicate-check-lupin" ][ "last_changed_by" ] == "rick@example.com"
+    assert rows[ "wiki-librarian-lupin" ][ "last_changed_by" ] == "rick@example.com"
 
 
 @pytest.mark.parametrize( "content", [ "not json", "[1, 2]" ] )
@@ -283,14 +283,14 @@ def test_a_flip_emits_the_event_to_every_client( ini, monkeypatch ):
     import types
     manager = _Manager()
     monkeypatch.setitem( sys.modules, "lupin_app.main", types.SimpleNamespace( websocket_manager=manager ) )
-    row = _put( _client(), "duplicate-check", { "on": False } ).json()
+    row = _put( _client(), "duplicate-check-lupin", { "on": False } ).json()
     assert manager.sent == [ ( "cron_job_switch_changed", row ) ]
 
 
 def test_a_failed_announcement_does_not_fail_the_flip( ini, monkeypatch, capsys ):
     import types
     monkeypatch.setitem( sys.modules, "lupin_app.main", types.SimpleNamespace() )
-    response = _put( _client(), "duplicate-check", { "on": False } )
+    response = _put( _client(), "duplicate-check-lupin", { "on": False } )
     assert response.status_code == 200
     assert "[CRON-JOBS] switch event failed" in capsys.readouterr().out
 
@@ -327,20 +327,20 @@ def test_a_job_never_flipped_has_no_drift( ini ):
 
 
 def test_a_clean_flip_has_no_drift( ini, announced ):
-    row = _put( _client(), "duplicate-check", { "on": False } ).json()
+    row = _put( _client(), "duplicate-check-lupin", { "on": False } ).json()
     assert row[ "drift" ] is False
     assert _client().get( LIST_PATH ).json()[ "jobs" ][ 0 ][ "drift" ] is False
 
 
 def test_a_hand_edit_after_a_flip_is_drift( ini, announced ):
-    _put( _client(), "duplicate-check", { "on": False } )
-    io.write_bool_to_disk( str( ini ), sw.switch_key( "duplicate-check" ), True )
+    _put( _client(), "duplicate-check-lupin", { "on": False } )
+    io.write_bool_to_disk( str( ini ), sw.switch_key( "duplicate-check-lupin" ), True )
     row = _client().get( LIST_PATH ).json()[ "jobs" ][ 0 ]
     assert row[ "drift" ] is True and row[ "enabled" ] is True and row[ "last_changed_by" ] is None
 
 
 def test_an_unknown_key_is_enabled_none_and_not_drift( ini, announced ):
-    _put( _client(), "duplicate-check", { "on": False } )
-    ini.write_text( _ini_text( skip="duplicate-check" ), encoding="utf-8" )
+    _put( _client(), "duplicate-check-lupin", { "on": False } )
+    ini.write_text( _ini_text( skip="duplicate-check-lupin" ), encoding="utf-8" )
     row = _client().get( LIST_PATH ).json()[ "jobs" ][ 0 ]
     assert row[ "enabled" ] is None and row[ "drift" ] is False

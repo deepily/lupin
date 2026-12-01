@@ -8,7 +8,7 @@ pins:
   - lupin_mcp.job_run.run_and_report@f73f7c0cdb
   - lupin_mcp.job_run.with_trigger@3bf3b60abf
   - lupin_mcp.job_run.switched_on@289b08f82b
-  - lupin_mcp.job_run.main@bcdd067dbe
+  - lupin_mcp.job_run.main@4fbba54f59
   - lupin_mcp.job_run.add_run_line@d1ac6f4707
 ---
 # Job run wrapper
@@ -37,4 +37,4 @@ Runs a shell job and leaves it a job-summary record; the record format is in [[j
 
 ## `main`
 - `--from-registry` takes the command and environment from the job's registry entry, as Run now does; `--trigger` says how the run began.
-- It returns the command's exit code, or 64 when the job is not in the registry or no command was given.
+- It returns the command's exit code, or 64 when the job is not in the registry or no command was given. A name in a row's `former_names` runs as that row, so cron lines written before a rename still run.

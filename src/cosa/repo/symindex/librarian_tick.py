@@ -64,11 +64,11 @@ from lupin_mcp import job_summary_adapters as jsa
 from lupin_mcp.cron_switch_read import read_switch, switch_key
 from lupin_mcp.persona_normalization import canonical_persona_key
 
-CRON_TAG         = "# wiki-librarian-tick"
+CRON_TAG         = "# wiki-librarian-tick-lupin"
 CRON_SCHEDULE    = "17 10 * * *"
 FIRST_HOUR       = 10
 ACTOR            = "wiki-librarian tick"
-JOB_NAME         = "wiki-librarian"                     # Lupin's row in the job registry
+JOB_NAME         = "wiki-librarian-lupin"               # Lupin's row in the job registry
 STATE_NAME       = "tick-state.json"
 PENDING_NAME     = "pending.jsonl"
 LOG_NAME         = "librarian.log"

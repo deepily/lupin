@@ -18,7 +18,7 @@ def client( tmp_path, monkeypatch ):
                                                  "judge_calls": 6, "elapsed_seconds": 20.0, "branch": "wip-x" }, "r.json" ) )
     monkeypatch.setattr( dcs, "runs_folder", lambda: tmp_path )
     monkeypatch.setattr( dcs.job_summary, "clock", lambda: NOW )
-    monkeypatch.setattr( dcs, "installed_crontab", lambda: ( "0 10 * * * run # duplicate-check-daily\n", None ) )
+    monkeypatch.setattr( dcs, "installed_crontab", lambda: ( "0 10 * * * run # duplicate-check-daily-lupin\n", None ) )
     app = FastAPI()
     app.include_router( dcs.router )
     return TestClient( app )
@@ -55,7 +55,7 @@ def test_a_crontab_from_the_host_snapshot_is_read_in_the_hosts_zone( tmp_path, m
     hist.append_line( tmp_path, hist.line_of( { "status": "ok", "trigger": "cron", "started_at": "2026-11-08T10:00:00-04:00", "carried": [], "owed": 0, "judged": 0, "judge_calls": 0, "elapsed_seconds": 1.0 }, "r.json" ) )
     monkeypatch.setattr( dcs, "runs_folder", lambda: tmp_path )
     monkeypatch.setattr( dcs.job_summary, "clock", lambda: NOW )
-    monkeypatch.setattr( dcs, "installed_crontab", lambda: ( "0 10 * * * run # duplicate-check-daily\n", zone ) )
+    monkeypatch.setattr( dcs, "installed_crontab", lambda: ( "0 10 * * * run # duplicate-check-daily-lupin\n", zone ) )
     snap = dcs.snapshot_now()
     assert snap[ "as_of" ] == NOW.astimezone( zone ).isoformat() and snap[ "schedule" ][ "verified" ] is True
 
@@ -76,7 +76,7 @@ def test_the_page_carries_the_installed_schedule_so_a_snapshot_without_it_redden
 
 
 SCRATCH = "scratch-app"
-ROWS    = [ { "job": "duplicate-check", "cron_tag": "duplicate-check-daily", "run": { "argv": [ "p", "-m", dcs.DAILY_MODULE ] } },
+ROWS    = [ { "job": "duplicate-check-lupin", "cron_tag": "duplicate-check-daily-lupin", "run": { "argv": [ "p", "-m", dcs.DAILY_MODULE ] } },
             { "job": f"duplicate-check-{SCRATCH}", "repo": SCRATCH, "cron_tag": f"duplicate-check-daily-{SCRATCH}", "correlation_key": f"epic:dupcheck-{SCRATCH}-",
               "run": { "argv": [ "p", "-m", dcs.DAILY_MODULE ] } },
             { "job": "wiki-librarian-rowless-app", "repo": "rowless-app", "run": { "argv": [ "p", "-m", "cosa.repo.symindex.librarian_tick" ] } } ]
@@ -117,7 +117,7 @@ def test_a_registered_repo_with_a_row_answers_with_its_name_folder_and_job( repo
 
 def test_lupin_by_name_answers_from_lupins_row_with_the_default_mark( repos ):
     body = repos.get( "/api/duplicate-check/status?repo=lupin" ).json()
-    assert ( body[ "repo" ], body[ "job" ], body[ "summary" ][ "fix_debt" ][ "own_mark" ] ) == ( "lupin", "duplicate-check", "prefix:epic:dupcheck-" )
+    assert ( body[ "repo" ], body[ "job" ], body[ "summary" ][ "fix_debt" ][ "own_mark" ] ) == ( "lupin", "duplicate-check-lupin", "prefix:epic:dupcheck-" )
 
 
 @pytest.mark.parametrize( "name", [ "lupin-mobile", "rowless-app", "unregistered", "../lupin", "" ] )

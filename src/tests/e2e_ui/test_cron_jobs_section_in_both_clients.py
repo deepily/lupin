@@ -34,7 +34,7 @@ from .conftest import BASE_URL
 
 REAL_INI    = os.path.join( os.environ.get( "LUPIN_ROOT", "/var/lupin" ), "src", "conf", "lupin-app.ini" )
 SERVER_INI  = os.environ.get( switches.INI_OVERRIDE_ENV )     # captured at import: what the server was created with
-JOB         = "duplicate-check"
+JOB         = "duplicate-check-lupin"
 KEY         = switches.switch_key( JOB )
 ALARM_JOB   = "fleet-arbiter"
 ALARM_KEY   = switches.switch_key( ALARM_JOB )

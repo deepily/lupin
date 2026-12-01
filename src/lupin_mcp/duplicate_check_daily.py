@@ -65,7 +65,7 @@ PREREQ_BINARY     = "claude_binary"
 PREREQ_FROZEN     = "frozen_config"
 STAGE_JUDGING     = "judging"                                   # the stage named in a result file when the pool build, the embeddings or the judge failed
 UNREADABLE        = "unreadable"
-CRON_TAG          = "# duplicate-check-daily"
+CRON_TAG          = "# duplicate-check-daily-lupin"
 CRON_SCHEDULE     = "0 10 * * *"      # 10:00 every day, weekends included; nothing runs after last call, when the server is turned off
 HOURLY_SCHEDULE   = "0 10-22 * * *"   # the adaptive slots: every hour from 10:00 to 22:00, while the host is on
 HOUR_SECONDS      = 3600
@@ -731,7 +731,7 @@ def reinstall_command( root, python, cap, cli_path, branch, ceiling=None, with_b
 
     Ensures:
         - returns the registry edit, the generator command and the ceiling note; the limit, binary and baseline arguments are kept so callers need no change, because the registry now holds them
-        - the cron lines read the registry's duplicate-check entry when they run, so the branch edit needs no reinstall; the generator command is for a changed schedule
+        - the cron lines read the job's registry entry when they run, so the branch edit needs no reinstall; the generator command is for a changed schedule
         - the ceiling is named as the INI key of repo, never printed as a literal flag (see ceiling_note)
         - job is the name of the registry entry to edit, Lupin's by default
     """
@@ -1348,7 +1348,7 @@ def main( argv=None, parts=None, now=None, out=print, environ=None, err=None, cr
 
     Requires:
         - argv holds at most one of --cap ( a fixed number of judge calls ) and --ceiling ( the most judge calls an adaptive run may make )
-        - a run's job row is the one LUPIN_JOB_NAME names, or Lupin's duplicate-check row when the name and --root say Lupin
+        - a run's job row is the one LUPIN_JOB_NAME names, or Lupin's duplicate-check-lupin row when the name and --root say Lupin
         - with neither, the ceiling is the `duplicate check ceiling` INI key of --root's repo, lupin's without --root, and a blank or missing key refuses the run naming the key
         - config is None for the live ConfigurationManager, or an object with the same get method
         - --adaptive ( with --ceiling ) runs the hourly slot: the day's new definitions, then the baseline with the rest of the chunk, then a note to Rick

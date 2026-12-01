@@ -34,7 +34,7 @@ def test_every_code_health_job_code_line_is_off_io_but_the_two_history_comments(
 def test_the_duplicate_check_registry_entry_has_no_io_path_and_resolves_under_the_data_folder( tmp_path, monkeypatch ):
     monkeypatch.setenv( "DEEPILY_DATA_DIR", str( tmp_path ) )
     registry = json.load( open( f"{cu.get_project_root()}/src/conf/job-registry.json", encoding="utf-8" ) )
-    entry    = [ j for j in registry[ "jobs" ] if j[ "job" ] == "duplicate-check" ][ 0 ]
+    entry    = [ j for j in registry[ "jobs" ] if j[ "job" ] == "duplicate-check-lupin" ][ 0 ]
     paths    = [ entry[ "summary_path" ], entry[ "lock_path" ], entry[ "cron_log" ], *[ e[ "path" ] for e in entry[ "evidence" ] ] ]
     assert len( paths ) == 5 and not [ p for p in paths if "io/" in p ]
     assert jr.resolve_path( entry[ "summary_path" ], "/x/myrepo", "/d" ) == tmp_path / "myrepo" / "code-health" / "duplicate-check-daily" / "job-summary.json"

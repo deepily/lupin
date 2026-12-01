@@ -50,10 +50,10 @@ def row( job ):
 # ---- pinned before the edit ----------------------------------------------------------------------------------------
 
 PINNED = {
-    "duplicate-check" : ( "{data}/lupin/code-health/duplicate-check-daily/job-summary.json", "{data}/lupin/code-health/duplicate-check-daily/run.lock",
+    "duplicate-check-lupin" : ( "{data}/lupin/code-health/duplicate-check-daily/job-summary.json", "{data}/lupin/code-health/duplicate-check-daily/run.lock",
                           "{data}/lupin/code-health/duplicate-check-daily/daily.log",
                           [ "{code}/.venv/bin/python", "-m", "lupin_mcp.duplicate_check_daily", "--adaptive", "--branch", "auto", "--claude-cli-path", "/HOME/.local/bin/claude", "--trigger", "hand" ] ),
-    "wiki-librarian"  : ( "{data}/lupin/reuse-review/librarian/job-summary.json", None, "{data}/lupin/reuse-review/librarian/librarian.log",
+    "wiki-librarian-lupin"  : ( "{data}/lupin/reuse-review/librarian/job-summary.json", None, "{data}/lupin/reuse-review/librarian/librarian.log",
                           [ "{code}/.venv/bin/python", "-m", "cosa.repo.symindex.librarian_tick" ] ),
     "vector-refresh-lupin"  : ( "{data}/lupin/reuse-review/refresh/job-summary.json", "{data}/lupin/reuse-review/vector-build.lock", "{data}/lupin/reuse-review/refresh/refresh.log",
                           [ "{code}/src/scripts/reuse-vector-refresh.sh" ] ),
@@ -406,7 +406,7 @@ def test_a_folder_and_a_root_together_are_refused( main, flags, capsys ):
 
 # ---- row 6: the record carries the row's job name -----------------------------------------------------------------
 
-@pytest.mark.parametrize( "write, default", [ ( lambda folder, env: jsa.record_librarian( folder, { "ran": True }, 0, NOW, env ), "wiki-librarian" ),
+@pytest.mark.parametrize( "write, default", [ ( lambda folder, env: jsa.record_librarian( folder, { "ran": True }, 0, NOW, env ), "wiki-librarian-lupin" ),
                                               ( lambda folder, env: jsa.record_refresh( folder, { "ran": True }, 0, {}, NOW, env ), "vector-refresh-lupin" ) ] )
 def test_the_librarian_and_refresh_records_take_the_rows_job_name( tmp_path, monkeypatch, write, default ):
     monkeypatch.setattr( jsa.hs, "refresh_best_effort", lambda environ=None: None )

@@ -73,7 +73,7 @@ def test_the_history_command_status_page_and_jobs_page_agree_on_the_moved_record
     assert len( page[ "runs" ] ) == 3 and page[ "runs" ][ 0 ][ "started_at" ] == "2026-11-06T19:06:59-05:00"
     dcs.write_job_summary( folder, datetime.datetime( 2026, 11, 7, 12, 0, tzinfo=datetime.timezone.utc ) )
     registry = json.load( open( f"{REAL_ROOT}/src/conf/job-registry.json", encoding="utf-8" ) )
-    entry    = [ j for j in registry[ "jobs" ] if j[ "job" ] == "duplicate-check" ][ 0 ]
+    entry    = [ j for j in registry[ "jobs" ] if j[ "job" ] == "duplicate-check-lupin" ][ 0 ]
     summary  = json.loads( jr.resolve_path( entry[ "summary_path" ], str( root ), str( root / "decoy-data" ) ).read_text() )
     assert summary[ "last_attempt" ][ "started_at" ] == "2026-11-06T19:06:59-05:00" and len( summary[ "scan_debt" ][ "points" ] ) == 3
     assert summary[ "last_attempt" ][ "evidence" ] == "code-health/duplicate-check-daily/runs.jsonl:3"

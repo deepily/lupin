@@ -19,9 +19,9 @@ from cosa.rest import job_registry
 from lupin_mcp import duplicate_check_history as history
 from lupin_mcp.job_summary import job_name_from_env
 
-JOB             = "duplicate-check"
+JOB             = "duplicate-check-lupin"
 UNIT            = "functions"
-CRON_JOB_TAG    = "duplicate-check-daily"   # the marker comment the installer ends each crontab line with (duplicate_check_daily.CRON_TAG, without its "# ")
+CRON_JOB_TAG    = "duplicate-check-daily-lupin"   # the marker comment the installer ends each crontab line with (duplicate_check_daily.CRON_TAG, without its "# ")
 GRACE_MINUTES   = 30                    # a run is late when it has not started this long after its slot
 SUMMARY_SCHEMA  = "job-summary/1"       # section 1.1 of the fleet's background job reporting format
 SUMMARY_FILE    = "job-summary.json"

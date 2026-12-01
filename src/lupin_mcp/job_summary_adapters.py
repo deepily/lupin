@@ -81,7 +81,7 @@ def record_librarian( folder, summary, code, now, environ=None ):
     Requires:
         - summary and code are what librarian_tick.run_tick returned
     Ensures:
-        - the record's job is the row's name (LUPIN_JOB_NAME), else wiki-librarian
+        - the record's job is the row's name (LUPIN_JOB_NAME), else wiki-librarian-lupin
         - scan debt is the open findings; fix debt is the rows the tick created, with the rows it deferred as unfiled
         - a failed tick carries the old debts forward (the writer keeps them)
         - one run line is appended, with librarian_line's counts
@@ -89,7 +89,7 @@ def record_librarian( folder, summary, code, now, environ=None ):
     outcome, failure = outcome_of( summary, code )
     scan = { "unit": "findings", "count": summary.get( "findings" ), "drained_last_run": summary.get( "cleared" ) } if summary.get( "ran" ) else None
     fix  = { "unit": "rows", "own_mark": None, "unfiled": summary.get( "deferred" ), "opened_in_run": summary.get( "created" ) } if summary.get( "ran" ) else None
-    return report( folder, js.job_name_from_env( "wiki-librarian", environ ), now, outcome, failure, None if outcome != "failed" else "tick", None, scan, fix, summary.get( "findings" ), environ, line=librarian_line( summary ) )
+    return report( folder, js.job_name_from_env( "wiki-librarian-lupin", environ ), now, outcome, failure, None if outcome != "failed" else "tick", None, scan, fix, summary.get( "findings" ), environ, line=librarian_line( summary ) )
 
 
 def record_refresh( folder, summary, code, state, now, environ=None, counts=None ):

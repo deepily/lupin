@@ -8,8 +8,8 @@ from lupin_mcp.cron_switch_read import parse_switch
 REGISTRY = "/src/conf/job-registry.json"
 INI      = "/src/conf/lupin-app.ini"
 SPLAINER = "/src/conf/lupin-app-splainer.ini"
-# The old key of a renamed job. No commit may remove a switch line, so it stays, read by nothing, until Rick removes it by hand.
-RETIRED  = ( "cron job vector-refresh enabled", )
+# The old keys of renamed jobs. No commit may remove a switch line, so each stays, read by nothing, until Rick removes it by hand.
+RETIRED  = ( "cron job vector-refresh enabled", "cron job duplicate-check enabled", "cron job wiki-librarian enabled", "cron job shadow-audit enabled" )
 
 
 def read( path ):

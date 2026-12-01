@@ -319,7 +319,7 @@ def test_git_names_the_command_when_it_fails( tmp_path ):
 def test_the_live_parts_are_built_without_a_call():
     parts = dd.live_parts()
     assert set( parts ) == { "client", "backend", "data_dir", "version_fn", "verify", "structural", "filer", "auditor", "notifier", "urgent", "noter", "rows_by_mark", "cron_has_baseline", "repo", "job", "key_prefix", "server_wait" } and callable( parts[ "structural" ] )
-    assert ( parts[ "repo" ], parts[ "job" ], parts[ "key_prefix" ] ) == ( "lupin", "duplicate-check", "epic:dupcheck-" )
+    assert ( parts[ "repo" ], parts[ "job" ], parts[ "key_prefix" ] ) == ( "lupin", "duplicate-check-lupin", "epic:dupcheck-" )
     assert parts[ "filer" ] is dd.live_filer and parts[ "notifier" ] is dd.live_notifier and parts[ "rows_by_mark" ] is dd.live_rows_by_mark
 
 
@@ -331,7 +331,7 @@ def lines_of( **over ):
 
 def test_the_daily_line_runs_at_ten_every_day_with_trigger_cron_and_the_reboot_line_waits_after_a_boot_with_trigger_reboot():
     daily, reboot = lines_of()
-    tail = "cd /main && LUPIN_ROOT=/main PYTHONPATH=/main/src /py -m lupin_mcp.duplicate_check_daily --cap 40 --claude-cli-path /bin/claude --trigger {} >> /log/daily.log 2>&1 # duplicate-check-daily"
+    tail = "cd /main && LUPIN_ROOT=/main PYTHONPATH=/main/src /py -m lupin_mcp.duplicate_check_daily --cap 40 --claude-cli-path /bin/claude --trigger {} >> /log/daily.log 2>&1 # duplicate-check-daily-lupin"
     assert daily == "0 10 * * * " + tail.format( "cron" ) and reboot == "@reboot sleep 300 && " + tail.format( "reboot" )
 
 
@@ -348,7 +348,7 @@ def test_the_default_branch_adds_nothing_to_the_cron_lines():
 
 def test_a_given_branch_goes_into_every_cron_line_after_the_trigger():
     daily, reboot = lines_of( branch="wip-v0.2.2" )
-    tail = "cd /main && LUPIN_ROOT=/main PYTHONPATH=/main/src /py -m lupin_mcp.duplicate_check_daily --cap 40 --claude-cli-path /bin/claude --trigger {} --branch wip-v0.2.2 >> /log/daily.log 2>&1 # duplicate-check-daily"
+    tail = "cd /main && LUPIN_ROOT=/main PYTHONPATH=/main/src /py -m lupin_mcp.duplicate_check_daily --cap 40 --claude-cli-path /bin/claude --trigger {} --branch wip-v0.2.2 >> /log/daily.log 2>&1 # duplicate-check-daily-lupin"
     assert daily == "0 10 * * * " + tail.format( "cron" ) and reboot == "@reboot sleep 300 && " + tail.format( "reboot" )
 
 
@@ -820,7 +820,7 @@ def test_the_live_notifier_falls_back_to_the_live_post_key_recipient_and_environ
 
 def test_the_reinstall_command_quotes_the_branch_for_the_shell():
     command = dd.reinstall_command( "/main", "/py", 300, "/bin/claude", "wip; rm -rf x" )
-    assert "set \"--branch\" to 'wip; rm -rf x' in the duplicate-check entry" in command
+    assert "set \"--branch\" to 'wip; rm -rf x' in the duplicate-check-lupin entry" in command
 
 
 def test_an_idle_pinned_branch_with_only_older_branches_beside_it_is_not_refused( repo, tmp_path ):
@@ -1123,7 +1123,7 @@ def test_the_reinstall_text_is_the_same_whatever_the_baseline_or_limit_a_run_had
     text = dd.reinstall_command( "/m", "/py", 40, "/c", "b" )
     first, second, third = text.split( "\n" )
     assert third == dd.ceiling_note(), "no config means no printed value"
-    assert first == "In /m/src/conf/job-registry.json, set \"--branch\" to b in the duplicate-check entry's run.argv; the cron lines read it at run time."
+    assert first == "In /m/src/conf/job-registry.json, set \"--branch\" to b in the duplicate-check-lupin entry's run.argv; the cron lines read it at run time."
     assert second.startswith( "If the schedule changed too, run: cd /m && LUPIN_ROOT=/m PYTHONPATH=/m/src " ) and second.endswith( " -m lupin_mcp.cron_generate --install" )
 
 
@@ -1281,7 +1281,7 @@ def test_a_baseline_run_leaves_test_code_out_and_counts_it( repo ):
 
 def test_the_reinstall_text_is_pinned_to_a_literal():
     assert dd.reinstall_command( "/m", "/py", 40, "/c", "b" ) == (
-        "In /m/src/conf/job-registry.json, set \"--branch\" to b in the duplicate-check entry's run.argv; the cron lines read it at run time.\n"
+        "In /m/src/conf/job-registry.json, set \"--branch\" to b in the duplicate-check-lupin entry's run.argv; the cron lines read it at run time.\n"
         "If the schedule changed too, run: cd /m && LUPIN_ROOT=/m PYTHONPATH=/m/src .venv/bin/python -m lupin_mcp.cron_generate --install\n"
         "The judge-call ceiling is not in the registry: it is the INI key `external repo lupin duplicate check ceiling` in src/conf/lupin-app.ini." )
 

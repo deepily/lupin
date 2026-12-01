@@ -188,13 +188,13 @@ REAL_ROOT = str( __import__( "pathlib" ).Path( __file__ ).resolve().parents[ 3 ]
 def test_the_real_registry_generates_a_line_set_with_the_gates_demands():
     registry = jr.load_registry( REAL_ROOT )
     managed  = { j[ "job" ]: j for j in cg.managed_jobs( registry ) }
-    assert set( managed ) >= { "duplicate-check", "wiki-librarian", "reuse-behaviour", "vector-refresh-lupin", "shadow-audit", "host-snapshot", "hook-link-tick" }
+    assert set( managed ) >= { "duplicate-check-lupin", "wiki-librarian-lupin", "reuse-behaviour", "vector-refresh-lupin", "shadow-audit-lupin", "host-snapshot", "hook-link-tick" }
     assert managed[ "hook-link-tick" ][ "clean_exit_codes" ] == [ 0, 2, 4, 5 ], "its exit codes 2, 4 and 5 are outcomes, not failures; 1 and 3 stay failures"
     assert registry[ "defaults" ][ "run_env" ][ "LUPIN_CONFIG_MGR_CLI_ARGS" ] and registry[ "defaults" ][ "run_env" ][ "COSA_VOICE_MANAGERS__LUPIN" ]
-    dup = managed[ "duplicate-check" ][ "run" ][ "argv" ]
+    dup = managed[ "duplicate-check-lupin" ][ "run" ][ "argv" ]
     assert "--ceiling" not in dup and "--adaptive" in dup and dup[ dup.index( "--branch" ) + 1 ] == "auto", "the ceiling is the INI key, not a registry argument"
-    assert managed[ "duplicate-check" ].get( "cron_enabled", True ) is True, "filing fixes D3 and D4 merged on 9 Nov, so the hourly adaptive line ships enabled"
-    assert managed[ "duplicate-check" ][ "schedule" ] == [ { "cron": "0 10-22 * * *" }, { "after_boot_seconds": 300 } ]
+    assert managed[ "duplicate-check-lupin" ].get( "cron_enabled", True ) is True, "filing fixes D3 and D4 merged on 9 Nov, so the hourly adaptive line ships enabled"
+    assert managed[ "duplicate-check-lupin" ][ "schedule" ] == [ { "cron": "0 10-22 * * *" }, { "after_boot_seconds": 300 } ]
     assert managed[ "host-snapshot" ][ "schedule" ] == [ { "cron": "*/5 * * * *" } ]
     for j in managed.values(): assert j[ "cron_tag" ] and j[ "schedule" ], f"{j[ 'job' ]} has no tag or schedule"
     assert len( { j[ "cron_tag" ] for j in managed.values() } ) == len( managed ), "tags are unique, so a tag-replace never removes another job's line"
@@ -320,12 +320,12 @@ def test_cron_job_sh_under_env_i_gets_past_environment_loading_and_runs_the_job(
     for child in ( real / "src" ).iterdir():
         if child.name != "conf": ( tree / "src" / child.name ).symlink_to( child )
     ( tree / "src" / "conf" / "lupin-app-splainer.ini" ).symlink_to( real / "src" / "conf" / "lupin-app-splainer.ini" )
-    ini, hits = re.subn( r"(?m)^(cron job wiki-librarian enabled\s*=).*$", r"\1 true", ( real / "src" / "conf" / "lupin-app.ini" ).read_text() )
+    ini, hits = re.subn( r"(?m)^(cron job wiki-librarian-lupin enabled\s*=).*$", r"\1 true", ( real / "src" / "conf" / "lupin-app.ini" ).read_text() )
     assert hits == 1, "the probe's switch is on in the scratch copy, whatever the operator's is"
     ( tree / "src" / "conf" / "lupin-app.ini" ).write_text( ini )
     ( tree / ".venv" ).symlink_to( sys.prefix )
     shipped = jr.load_registry( REAL_ROOT )
-    probe   = { "job": "probe", "enabled_key": "cron job wiki-librarian enabled", "title": "probe", "description": "Does a small thing.", "owner": "cheech", "schedule": [], "summary_path": "{root}/io/jobs/probe/job-summary.json",
+    probe   = { "job": "probe", "enabled_key": "cron job wiki-librarian-lupin enabled", "title": "probe", "description": "Does a small thing.", "owner": "cheech", "schedule": [], "summary_path": "{root}/io/jobs/probe/job-summary.json",
                 "run": { "argv": [ "{python}", "-c", "import os; print( 'ran', os.environ[ 'COSA_VOICE_MANAGERS__LUPIN' ] )" ], "env": {} } }
     ( tree / "src" / "conf" / "job-registry.json" ).write_text( json.dumps( { "schema": "job-registry/1", "defaults": shipped[ "defaults" ], "jobs": [ probe ] } ) )
     done = subprocess.run( [ "env", "-i", f"HOME={tmp_path}", f"DEEPILY_DATA_DIR={tmp_path / 'data'}", f"LUPIN_ROOT={tree}", str( real / "src/scripts/cron-job.sh" ), "probe", "cron" ],
@@ -380,7 +380,7 @@ def test_main_passes_own_summary_through_as_no_record_written( tree, monkeypatch
 
 def test_the_nine_jobs_that_write_their_own_record_are_marked_so_in_the_shipped_registry():
     own = { j[ "job" ] for j in jr.load_registry( REAL_ROOT )[ "jobs" ] if j.get( "own_summary" ) }
-    assert own == { "duplicate-check", "wiki-librarian", "vector-refresh-lupin", "reuse-behaviour", "test-promotion", "judge-revalidation",
+    assert own == { "duplicate-check-lupin", "wiki-librarian-lupin", "vector-refresh-lupin", "reuse-behaviour", "test-promotion", "judge-revalidation",
                     "duplicate-check-lupin-mobile", "wiki-librarian-lupin-mobile", "vector-refresh-lupin-mobile" }
 
 

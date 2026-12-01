@@ -106,7 +106,7 @@
       },
       "fix_debt": {
         "kind": "rows",
-        "own_mark": "job:duplicate-check",
+        "own_mark": "job:duplicate-check-lupin",
         "unfiled": 107,
         "filed_total": 73,
         "open_now": 68,
@@ -130,7 +130,7 @@
             "value": 73
           }
         ],
-        "store_href": "/app/tasks?correlation_key=job:duplicate-check"
+        "store_href": "/app/tasks?correlation_key=job:duplicate-check-lupin"
       },
       "schedule": {
         "entries": [
@@ -167,7 +167,7 @@
       "runnable": true,
       "unknown_reason": null,
       "targets": [],
-      "job": "duplicate-check",
+      "job": "duplicate-check-lupin",
       "title": "Duplicate check (Lupin)",
       "description": "Several times a day this looks at the new functions and classes added to the Lupin repository's code and asks a model whether the same thing already exists elsewhere in it. It keeps a count of how many are still waiting to be judged and files a task when it finds a real duplicate.",
       "owner": "cheech"
@@ -275,7 +275,7 @@
       "runnable": true,
       "unknown_reason": null,
       "targets": [],
-      "job": "wiki-librarian",
+      "job": "wiki-librarian-lupin",
       "title": "Wiki librarian (Lupin)",
       "description": "Each morning this checks the Lupin repository's documentation pages against its code and flags pages that have fallen out of step. It turns what it finds into tasks and saves a list of searches that found nothing.",
       "owner": "krishna"
@@ -491,9 +491,9 @@
       "runnable": true,
       "unknown_reason": null,
       "targets": [],
-      "job": "shadow-audit",
-      "title": "Shadow audit",
-      "description": "Each day this takes the audits that are waiting and re-runs those past reuse lookups through the full search, to check the quick answer was right. It stops at a limit per run, a weekly limit and a lifetime limit on how much it may spend, and does nothing while switched off.",
+      "job": "shadow-audit-lupin",
+      "title": "Shadow audit (Lupin)",
+      "description": "Each day this takes the audits that are waiting and re-runs those past reuse lookups of Lupin through the full search, to check the quick answer was right. It stops at a limit per run, a weekly limit and a lifetime limit on how much it may spend, and does nothing while switched off.",
       "owner": "tiffany"
     },
     {

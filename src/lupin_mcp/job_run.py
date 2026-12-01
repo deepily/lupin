@@ -180,7 +180,7 @@ def main( argv=None, environ=None, runner=stream_run, config=None ):
 
     Requires:
         - argv holds --job, then -- and the command
-        - the job is in the registry under LUPIN_ROOT
+        - the job is in the registry under LUPIN_ROOT, by its name or by one of its former_names
 
     Ensures:
         - returns the command's exit code, or EXIT_NO_JOB when the job is not registered or no command was given
@@ -191,6 +191,7 @@ def main( argv=None, environ=None, runner=stream_run, config=None ):
         - a run with no --trigger is recorded as hand
         - the summary path, {data} and {code_health} follow --root, else the row's repo_root; {root}, {python} and {home} stay the Lupin root's
         - the command's environment names the job in LUPIN_JOB_NAME
+        - a former name runs as the renamed job, under its new name, switch and record, so cron lines written before a rename still run
     """
     environ = os.environ if environ is None else environ
     parser  = argparse.ArgumentParser( description="Run a command and write its job-summary/1 record." )
@@ -207,6 +208,11 @@ def main( argv=None, environ=None, runner=stream_run, config=None ):
     root    = environ.get( "LUPIN_ROOT" ) or os.getcwd()
     registry = jr.load_registry( root )
     entry    = next( ( j for j in registry[ "jobs" ] if j[ "job" ] == args.job ), None )
+    if entry is None:
+        entry = next( ( j for j in registry[ "jobs" ] if args.job in j.get( "former_names", [] ) ), None )
+        if entry is not None:
+            print( f"job_run: job {args.job} is now {entry[ 'job' ]}; reinstall the cron lines" )
+            args.job = entry[ "job" ]
     if entry is None or not ( command or ( args.from_registry and entry.get( "run" ) ) ):
         print( f"job_run: {'no job ' + args.job + ' in the registry' if entry is None else 'no command given'}", file=sys.stderr )
         return EXIT_NO_JOB

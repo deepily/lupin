@@ -71,7 +71,7 @@ def test_the_duplicate_check_row_of_the_mobile_app( registry ):
         "epic:dupcheck-lupin-mobile-", "/app/duplicate-check?repo=lupin-mobile", "{code_health}/duplicate-check-daily/job-summary.json",
         "{code_health}/duplicate-check-daily/run.lock", "{code_health}/duplicate-check-daily/daily.log" )
     assert entry[ "schedule" ] == [ { "cron": "30 10-22 * * *" }, { "after_boot_seconds": 600 } ]
-    assert entry[ "run" ] == { "argv": row( registry, "duplicate-check" )[ "run" ][ "argv" ], "env": { "COSA_VOICE_MANAGERS__LUPIN_MOBILE": "tiffany" } }
+    assert entry[ "run" ] == { "argv": row( registry, "duplicate-check-lupin" )[ "run" ][ "argv" ], "env": { "COSA_VOICE_MANAGERS__LUPIN_MOBILE": "tiffany" } }
 
 
 def test_the_librarian_row_of_the_mobile_app( registry ):
@@ -81,7 +81,7 @@ def test_the_librarian_row_of_the_mobile_app( registry ):
     assert picked( entry, "correlation_key", "rollup_prefix", "summary_path", "cron_log", "detail_link" ) == (
         "epic:wiki-librarian-lupin-mobile", "[LUPIN] wiki-librarian rollup (lupin-mobile): ", "{data}/librarian/job-summary.json", "{data}/librarian/librarian.log", None )
     assert entry[ "schedule" ] == [ { "cron": "47 10 * * *" }, { "after_boot_seconds": 240 } ]
-    assert entry[ "run" ] == { "argv": row( registry, "wiki-librarian" )[ "run" ][ "argv" ], "env": { "COSA_VOICE_MANAGERS__LUPIN_MOBILE": "tiffany" } }
+    assert entry[ "run" ] == { "argv": row( registry, "wiki-librarian-lupin" )[ "run" ][ "argv" ], "env": { "COSA_VOICE_MANAGERS__LUPIN_MOBILE": "tiffany" } }
 
 
 def test_the_mobile_rows_generate_these_cron_lines( registry ):

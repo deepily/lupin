@@ -417,7 +417,7 @@ def test_live_builders_wire_the_client_the_store_the_settings_and_the_exporter( 
     monkeypatch.setattr( task_store_client, "read_api_key", lambda: "k" )
     values = { lt.CAP_KEY: "4" }
     monkeypatch.setattr( lt, "read_value", lambda key, reader=None: values.get( key ) )
-    lib = lt._live_librarian( {}, str( tmp_path / "p.jsonl" ), lambda line: None, context( triage_owner="Tiffany", accountable_manager="Rio" ), { "job": "wiki-librarian" } )
+    lib = lt._live_librarian( {}, str( tmp_path / "p.jsonl" ), lambda line: None, context( triage_owner="Tiffany", accountable_manager="Rio" ), { "job": "wiki-librarian-lupin" } )
     assert isinstance( lib, lq.Librarian ) and lib.owner == "tiffany" and lib.manager == "rio" and lib.max_creates == 4
     assert isinstance( lib.store, lt.LiveStore )
     sent = []
@@ -799,7 +799,7 @@ def test_live_mobile_librarian_routes_rows_to_the_mobile_owner_key_and_title_pre
     assert isinstance( lib.store, lt.LiveStore )
     lib.notify( "held" )
     assert sent == [ ( "rio", "held", "lupin-mobile" ) ] and lib.project == "lupin-mobile"
-    lupin = lt._live_librarian( {}, str( tmp_path / "q.jsonl" ), lambda line: None, context(), { "job": "wiki-librarian" } )
+    lupin = lt._live_librarian( {}, str( tmp_path / "q.jsonl" ), lambda line: None, context(), { "job": "wiki-librarian-lupin" } )
     assert lupin.owner == "cheech" and lupin.correlation_key == lq.CORRELATION_KEY and lupin.rollup_prefix == lq.ROLLUP_PREFIX
 
 
@@ -863,7 +863,7 @@ def _summaries( tmp_path ):
 def test_main_leaves_a_job_summary_of_a_finished_tick_and_of_a_switched_off_one( cron, tmp_path, monkeypatch, pipeline ):
     run_main( [], cron, tmp_path, monkeypatch, make_librarian=lambda env, pending, log: FakeLibrarian(), export_fn=lambda rows, path: report(), enabled_fn=lambda: True )
     got = _summaries( tmp_path )[ 0 ]
-    assert got[ "job" ] == "wiki-librarian" and got[ "last_attempt" ][ "outcome" ] == "clean" and got[ "scan_debt" ][ "unit" ] == "findings"
+    assert got[ "job" ] == "wiki-librarian-lupin" and got[ "last_attempt" ][ "outcome" ] == "clean" and got[ "scan_debt" ][ "unit" ] == "findings"
     run_main( [], cron, tmp_path, monkeypatch, enabled_fn=lambda: False )
     assert _summaries( tmp_path )[ 0 ][ "last_attempt" ][ "outcome" ] == "skipped" and _summaries( tmp_path )[ 0 ][ "last_attempt" ][ "failure" ] == "switched off"
 
