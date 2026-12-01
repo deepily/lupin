@@ -2767,20 +2767,14 @@ class NotificationsUI {
             }
             const listenerEmail = ccSenderId.split( '#' )[ 0 ];
 
-            const params = new URLSearchParams( {
-                message     : message,
-                type        : 'user_initiated_message',
-                // Phase 3 §4 — provenance/direction axis (orthogonal to `type`): a
-                // voice/text-in message from the human to a CC session is human_to_ai.
-                // Completes the direction model on the frontend send path.
-                direction   : 'human_to_ai',
-                priority    : 'medium',
-                target_user : listenerEmail,
-                sender_id   : this.currentUserEmail,
-                job_id      : sessionHash,
+            const path = window.LUPIN_OPERATOR_MESSAGE.operatorMessagePath( {
+                text       : message,
+                targetUser : listenerEmail,
+                from       : this.currentUserEmail,
+                jobId      : sessionHash,
             } );
 
-            const response = await this.authedFetch( `/api/notify?${params.toString()}`, {
+            const response = await this.authedFetch( path, {
                 method  : 'POST',
             } );
 

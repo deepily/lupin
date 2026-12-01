@@ -244,3 +244,5 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 **Code reuse review**: [**Muted workers are sent to their manager (2026-11-30)**](v0.2.5/2026.11.30-muted-worker-routing-reuse-review.md) — row `550ee39a`. The outcome line for `_may_ask_user`.
 
 **Code reuse review**: [**Dev-database test runs take turns (2026-11-30)**](v0.2.5/2026.11.30-dev-database-run-lock-reuse-review.md) — row `b563f888`. The outcome lines for the run lock's three functions.
+
+**Code reuse review**: [**One builder for the operator's typed message (2026-12-01)**](v0.2.5/2026.12.01-operator-message-builder-reuse-review.md) — row `dffdb225`. The rulings and outcome lines for the shared notify-request builder.

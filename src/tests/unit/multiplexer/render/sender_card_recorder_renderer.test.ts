@@ -468,6 +468,7 @@ test("send success POSTs /api/notify with the legacy query shape + Bearer header
   assert.equal(qs.get("sender_id"),   "me@x");
   assert.equal(qs.get("job_id"),      "abc");
   assert.equal(qs.get("priority"),    "medium");
+  assert.equal(qs.get("direction"),   "human_to_ai");
   assert.equal(captured!.init?.method, "POST");
   assert.equal((captured!.init?.headers as Record<string, string>)["Authorization"], "Bearer tok123");
   assert.equal(input(vi).value, "");

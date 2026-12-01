@@ -124,7 +124,9 @@ function fetchSites( raw: string ): Site[] {
   return sites;
 }
 
-const notificationSites = ( src: string ): Site[] => fetchSites( src ).filter( s => s.url.includes( ROUTE_MARK ) );
+// The shared builder's path is a notification route that no literal in this file spells.
+const ROUTE_BUILDER = "operatorMessagePath(";
+const notificationSites = ( src: string ): Site[] => fetchSites( src ).filter( s => s.url.includes( ROUTE_MARK ) || s.url.includes( ROUTE_BUILDER ) );
 const bareSites         = ( src: string ): Site[] => notificationSites( src ).filter( s => !s.callee.endsWith( "authedFetch" ) );
 const describeSite      = ( s: Site ): string => `L${s.line} ${s.callee}( ${s.url} )`;
 
@@ -207,6 +209,13 @@ test( "a blind site is explained only by a check that passes, and otherwise name
     "a non-constant endpoint was explained away" );
   assert.equal( explainBlindSite( orphan, [ "x" ], "" ), null );
   assert.equal( describeSite( orphan ), "L1 fetch( someParam )" );
+} );
+
+test( "a bare fetch of the shared builder's path is flagged, and the page's send is one of the sites", () => {
+  const snippet = "async a() { const path = window.LUPIN_OPERATOR_MESSAGE.operatorMessagePath( { text } ); await fetch( path ); }";
+  assert.deepEqual( bareSites( snippet ).map( s => s.line ), [ 1 ] );
+  const sends = notificationSites( readFileSync( NOTIFICATIONS_JS, "utf8" ) ).filter( s => s.url.includes( ROUTE_BUILDER ) );
+  assert.deepEqual( sends.map( s => s.callee ), [ "this.authedFetch" ] );
 } );
 
 // ---------------------------------------------------------------------------

@@ -13,6 +13,8 @@
  * The client passes in what differs: how a request is sent, and the approve-link library with its sender.
  */
 
+import { operatorMessagePath } from "./operator-message.js";
+
 /** Reads the last known snapshot. */
 export const FLEET_MAP_PATH = "/api/fleet/map";
 /** The stored reports alone, read when the map route is not served yet. */
@@ -21,7 +23,6 @@ export const FLEET_REPORTS_PATH = "/api/fleet/reports";
 export const FLEET_MAP_REFRESH_PATH = "/api/fleet/refresh";
 /** The websocket event carrying one seat's card as its answer arrives. */
 export const FLEET_MAP_EVENT = "fleet_report_update";
-const MESSAGE_PATH = "/api/notify";
 /** The prefilled text of the message pop-up. */
 export const DEFAULT_MESSAGE = "Want to walk me through your blockers?";
 
@@ -212,16 +213,12 @@ function messageJobId( seat ) {
  * @returns {string}
  */
 export function messagePath( seat, text, from ) {
-  const params = new URLSearchParams( {
-    message     : text,
-    type        : "user_initiated_message",
-    direction   : "human_to_ai",
-    priority    : "medium",
-    target_user : `claude.code@${seat.project}.deepily.ai`,
-    sender_id   : from,
-    job_id      : messageJobId( seat ),
+  return operatorMessagePath( {
+    text,
+    targetUser : `claude.code@${seat.project}.deepily.ai`,
+    from,
+    jobId      : messageJobId( seat ),
   } );
-  return `${MESSAGE_PATH}?${params.toString()}`;
 }
 
 /**

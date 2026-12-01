@@ -24,6 +24,8 @@ import vm from "node:vm";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 
+import * as operatorMessage from "../../../lupin_app/static/js/shared/operator-message.js";
+
 const HERE = dirname( fileURLToPath( import.meta.url ) );
 const NOTIFICATIONS_JS = resolve( HERE, "../../../lupin_app/static/js/notifications.js" );
 
@@ -34,6 +36,7 @@ before( () => {
   const fullSource = readFileSync( NOTIFICATIONS_JS, "utf8" );
   const initIdx    = fullSource.indexOf( "// Initialize when DOM is ready" );
   assert.ok( initIdx > 0, "bottom-of-file init marker must be found" );
+  operatorMessage.publishOnWindow( window );   // the page loads the shared builder before Send can be clicked
   vm.runInThisContext(
     fullSource.slice( 0, initIdx ) + "\n;globalThis.NotificationsUI = NotificationsUI;",
     { filename: NOTIFICATIONS_JS }
@@ -96,9 +99,10 @@ test( "sendCCSessionMessage tags the /api/notify push with direction=human_to_ai
   } );
 
   assert.ok( capture.url.includes( "/api/notify?" ), `expected an /api/notify POST, got: ${capture.url}` );
-  assert.ok( capture.url.includes( "direction=human_to_ai" ), `expected direction=human_to_ai in: ${capture.url}` );
-  // The direction axis is orthogonal to type — both must ride the push.
-  assert.ok( capture.url.includes( "type=user_initiated_message" ), `expected type=user_initiated_message in: ${capture.url}` );
+  assert.deepEqual( Object.fromEntries( new URL( capture.url, "http://x" ).searchParams ), {
+    message : "fix the failing tests", type : "user_initiated_message", direction : "human_to_ai", priority : "medium",
+    target_user : "listener@example.com", sender_id : "rick@example.com", job_id : hash,
+  } );
 } );
 
 test( "sendCCSessionMessage with empty input does not POST (no direction tag, early return)", async () => {

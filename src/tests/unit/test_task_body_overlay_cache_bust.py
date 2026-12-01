@@ -68,6 +68,7 @@ EXPECTED_VERSIONED_ASSETS = frozenset( {
     "/static/css/background-jobs-legacy.css",
     "/static/css/shared/fleet-map.css",
     "/static/js/shared/fleet-map.js",
+    "/static/js/shared/operator-message.js",
     "/static/js/cron-jobs.js",
     "/static/js/notifications.js",
     "/static/js/broadcast-panel.js",

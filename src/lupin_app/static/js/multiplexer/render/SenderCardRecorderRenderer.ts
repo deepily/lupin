@@ -29,9 +29,9 @@
 // this. That email is the `sender_id` field on the outbound
 // user_initiated_message POST (legacy parity).
 //
-// Send-button wire shape (legacy parity, unchanged from the prior renderer):
+// Send-button wire shape (shared/operator-message.js builds it for both clients):
 //   POST /api/notify?<query>  with
-//     type=user_initiated_message  priority=medium  job_id=<sessionHash>
+//     type=user_initiated_message  direction=human_to_ai  priority=medium  job_id=<sessionHash>
 //     sender_id=<opts.currentUserEmail>  target_user=<data-sender-id before '#'>
 //     message=<input value>
 
@@ -39,6 +39,7 @@ import type { EventBus } from "../shared/EventBus";
 import { sentReceipt, type OperatorMessageSentPayload, type StoreSendersChangedPayload } from "../shared/types";
 import { recordingManager } from "../audio/recordingManager";
 import { startDictation } from "./dictationToggle";
+import { operatorMessagePath } from "../../shared/operator-message.js";
 
 /**
  * The behavior of the voice input row on each sender card.
@@ -332,21 +333,14 @@ class SenderCardRecorderRendererImpl implements SenderCardRecorderRenderer {
 
     /* c8 ignore next */ // split("#")[0] is always a string (senderId contains '#' per the guard above); the ?? "" is a noUncheckedIndexedAccess type-guard, unreachable at runtime.
     const targetUser = senderId.split("#")[0] ?? "";
-    const params = new URLSearchParams({
-      message,
-      type        : "user_initiated_message",
-      priority    : "medium",
-      target_user : targetUser,
-      sender_id   : this.currentUserEmail,
-      job_id      : sessionHash,
-    });
+    const path = operatorMessagePath({ text: message, targetUser, from: this.currentUserEmail, jobId: sessionHash });
 
     const headers: Record<string, string> = {};
     const token = this.getAuthToken();
     if (token !== null) headers["Authorization"] = `Bearer ${token}`;
 
     try {
-      const resp = await fetch(`/api/notify?${params.toString()}`, { method: "POST", headers });
+      const resp = await fetch(path, { method: "POST", headers });
       if (!resp.ok) {
         const errText = await resp.text().catch(() => "");
         throw new Error(errText !== "" ? errText : `HTTP ${resp.status}`);
