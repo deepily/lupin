@@ -558,28 +558,36 @@ def load_crontab_lock( environ ):
     return module.crontab_lock
 
 
-def _rewrite( lines, crontab_cmd, backup_dir, now, tag=CRON_TAG, legacy=() ):
+def _rewrite( lines, crontab_cmd, backup_dir, now, tag=CRON_TAG, legacy=(), on_backup=None ):
     """
     Do the read, backup and write of one crontab edit; the caller holds the lock.
 
     Ensures:
         - returns ( new text, None ) on success and ( None, failure text ) on any failed step
         - nothing is written after a failed read or a failed backup
+        - the backup is a new file, crontab-<stamp>.txt, or crontab-<stamp>_2.txt and up when that name is taken; no backup is ever overwritten
+        - on_backup, when given, is called with the backup's path once it is written
     """
     read = subprocess.run( [ *crontab_cmd, "-l" ], capture_output=True, text=True )
     if read.returncode not in ( 0, 1 ): return None, f"crontab -l failed: {read.stderr.strip()}"
     old = read.stdout if read.returncode == 0 else ""
     try:
         os.makedirs( backup_dir, exist_ok=True )
-        with open( os.path.join( backup_dir, f"crontab-{now.strftime( '%Y%m%d-%H%M%S' )}.txt" ), "w", encoding="utf-8" ) as handle: handle.write( old )
+        stem = os.path.join( backup_dir, f"crontab-{now.strftime( '%Y%m%d-%H%M%S' )}" )
+        path, number, handle = f"{stem}.txt", 1, None
+        while handle is None:
+            try: handle = open( path, "x", encoding="utf-8" )               # exclusive create: a second run in the same second takes the next name
+            except FileExistsError: number, path = number + 1, f"{stem}_{number + 1}.txt"
+        with handle: handle.write( old )
     except OSError as error: return None, f"no backup, so no write: {error}"
+    if on_backup is not None: on_backup( path )
     new   = merge_lines( old, lines, tag, legacy )
     write = subprocess.run( [ *crontab_cmd, "-" ], input=new, capture_output=True, text=True )
     if write.returncode != 0: return None, f"crontab write failed: {write.stderr.strip()}"
     return new, None
 
 
-def edit_crontab( lines, environ, crontab_cmd, backup_dir, now, tag=CRON_TAG, owner="wiki-librarian-tick", legacy=() ):
+def edit_crontab( lines, environ, crontab_cmd, backup_dir, now, tag=CRON_TAG, owner="wiki-librarian-tick", legacy=(), on_backup=None ):
     """
     Read, back up and rewrite the crontab under the shared lock.
 
@@ -588,6 +596,7 @@ def edit_crontab( lines, environ, crontab_cmd, backup_dir, now, tag=CRON_TAG, ow
         - crontab_cmd is the command list, for example [ "crontab" ]
         - tag and owner name the tool: its line tag (or a tuple of tags) and the owner the lock records; the defaults are the librarian's
         - legacy is passed to merge_lines
+        - on_backup is None, or a callable that takes the path of the backup written
 
     Ensures:
         - the whole read and write sit inside the lock
@@ -597,7 +606,7 @@ def edit_crontab( lines, environ, crontab_cmd, backup_dir, now, tag=CRON_TAG, ow
     """
     lock = load_crontab_lock( environ )
     with lock( owner=owner ):
-        new, failure = _rewrite( lines, crontab_cmd, backup_dir, now, tag, legacy )
+        new, failure = _rewrite( lines, crontab_cmd, backup_dir, now, tag, legacy, on_backup )
     if failure is not None: raise RuntimeError( failure )
     return new
 

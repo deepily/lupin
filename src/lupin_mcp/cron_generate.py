@@ -152,9 +152,9 @@ def main( argv=None, environ=None, now=None, out=print, err=None, crontab_cmd=No
     Ensures:
         - --backup-dir prints the backup folder, relative to the root, and does nothing else
         - --print writes the block and changes nothing; --diff writes the unified diff the install would make and changes nothing
-        - a run that would change nothing writes no backup, no log folder and no crontab, and says so; two runs in one second cannot overwrite the first backup
-        - --install and --uninstall go through the librarian's locked crontab editor: a timestamped backup under io/jobs/crontab-backups first, no backup no write, old tagged and legacy lines replaced, never added to
-        - --install prints the backup folder and the diff it applied
+        - a run that would change nothing writes no backup, no log folder and no crontab, and says so; so it leaves the earlier backup as it was
+        - --install and --uninstall go through the librarian's locked crontab editor: a timestamped backup under io/jobs/crontab-backups first, never over an earlier one, no backup no write, old tagged and legacy lines replaced, never added to
+        - --install prints the path of the backup it wrote and the diff it applied
         - --status says how many lines of the block are installed
         - returns 0, or 1 with the reason on err when the install is refused or fails
     """
@@ -198,11 +198,12 @@ def main( argv=None, environ=None, now=None, out=print, err=None, crontab_cmd=No
         return 0
     backups = f"{root}/{BACKUP_DIR}"
     if args.install: make_log_folders( lines )
-    try: lt.edit_crontab( [] if args.uninstall else lines, environ, cmd, backups, now, tag=tags, owner=LOCK_OWNER, legacy=legacy )
+    written = []
+    try: lt.edit_crontab( [] if args.uninstall else lines, environ, cmd, backups, now, tag=tags, owner=LOCK_OWNER, legacy=legacy, on_backup=written.append )
     except ( lt.InstallRefused, RuntimeError ) as error:
         err( f"cron-generate: {error}" )
         return 1
-    out( f"backup of the old crontab: {backups}/crontab-{now.strftime( '%Y%m%d-%H%M%S' )}.txt" )
+    out( f"backup of the old crontab: {written[ 0 ]}" )
     out( delta or "no change" )
     return 0
 
