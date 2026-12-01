@@ -79,7 +79,7 @@ def _post( client, filename="reply.ogg", content=b"\1" * UPLOAD_BYTES ):
 
 def _pin_stt_ms( monkeypatch, span_seconds=0.1234 ):
     ticks = iter( [ 50.0, 50.0 + span_seconds ] )
-    monkeypatch.setattr( v2_ask, "time", types.SimpleNamespace( perf_counter=lambda: next( ticks ) ) )
+    monkeypatch.setattr( speech, "time", types.SimpleNamespace( perf_counter=lambda: next( ticks ) ) )
 
 
 # ────────────────────────────────────────────────────────────── the body
@@ -217,11 +217,11 @@ def test_500_when_reading_the_upload_fails( tmp_path, io_rows ):
 
 def test_transcribe_runs_through_run_in_threadpool( tmp_path, monkeypatch, io_rows ):
     calls = []
-    real  = v2_ask.run_in_threadpool
+    real  = speech.run_in_threadpool
     async def _spy( fn, *a, **k ):
         calls.append( fn )
         return await real( fn, *a, **k )
-    monkeypatch.setattr( v2_ask, "run_in_threadpool", _spy )
+    monkeypatch.setattr( speech, "run_in_threadpool", _spy )
     assert _post( TestClient( _app( FakeProvider(), str( tmp_path ) ) ) ).status_code == 200
     assert len( calls ) == 2, "transcribe and the io-row insert must both leave the event loop"
 

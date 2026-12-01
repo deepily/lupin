@@ -137,7 +137,7 @@ def _pin_stt_ms( monkeypatch, span_seconds=0.2714 ):
     # Replace the module's `time` name, not time.perf_counter itself: the server stack under
     # TestClient calls the real perf_counter too, and a global patch would starve it.
     ticks = iter( [ 100.0, 100.0 + span_seconds ] )
-    monkeypatch.setattr( v2_ask, "time", types.SimpleNamespace( perf_counter=lambda: next( ticks ) ) )
+    monkeypatch.setattr( speech, "time", types.SimpleNamespace( perf_counter=lambda: next( ticks ) ) )
 
 
 # ────────────────────────────────────────────────────────────── the contract
@@ -281,7 +281,7 @@ def test_500_when_the_io_row_insert_fails_and_nothing_is_asked( tmp_path, monkey
 
 
 def test_500_when_reading_the_upload_fails( tmp_path, monkeypatch, io_rows ):
-    """The read is inside the try too; the finally then removes a path that was never set."""
+    """The read is inside the try too; nothing was saved, so nothing is removed."""
     removed = []
     monkeypatch.setattr( speech, "remove_audio_upload", lambda p: removed.append( p ) )
     upload = _upload()
@@ -290,7 +290,7 @@ def test_500_when_reading_the_upload_fails( tmp_path, monkeypatch, io_rows ):
     with pytest.raises( HTTPException ) as caught:
         asyncio.run( _call( FakeFlow(), FakeProvider(), str( tmp_path ), file=upload ) )
     assert caught.value.status_code == 500
-    assert removed == [ None ]
+    assert removed == [], "a failed read saves nothing, so there is no file to remove"
 
 
 # ────────────────────────────────────────────────────────────── line 2 variants
@@ -355,6 +355,8 @@ def test_transcribe_and_ask_both_run_through_run_in_threadpool( tmp_path, monkey
     async def _spy( fn, *a, **k ):
         called.append( threading.current_thread().name )
         return await real( fn, *a, **k )
+    # transcribe and the io row now live in speech.save_and_transcribe; the ask stays in v2_ask
+    monkeypatch.setattr( speech, "run_in_threadpool", _spy )
     monkeypatch.setattr( v2_ask, "run_in_threadpool", _spy )
     provider, flow = FakeProvider(), FakeFlow()
     _post( TestClient( _app( flow, provider, str( tmp_path ) ) ) )

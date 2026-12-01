@@ -7,6 +7,7 @@ They also include multimodal content processing with agent request detection.
 """
 
 from fastapi import APIRouter, Request, Query, HTTPException, File, UploadFile, Depends, WebSocket
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from typing import Optional
 import base64
@@ -361,6 +362,96 @@ def get_ask_flow():
     return main_module.ask_flow
 
 
+async def transcribe_upload( content: bytes, user_id, suffix: str, config_mgr, provider, whisper_pipeline,
+                             on_stage=None, **transcribe_kwargs ) -> tuple:
+    """
+    Save one audio upload, transcribe it off the event loop, and remove the file.
+
+    The one save-and-transcribe core behind the legacy WAV and MP3 doors and the v2
+    audio doors.
+
+    Requires:
+        - content is the uploaded audio bytes
+        - provider.transcribe( path, whisper_pipeline=..., **transcribe_kwargs ) returns text
+        - on_stage is None or a callable taking the name of the stage about to start
+
+    Ensures:
+        - returns ( text, stt_ms ), the text exactly as the provider gave it
+        - provider.transcribe runs in the threadpool, never on the event-loop thread
+        - the saved file is removed on every path
+        - on_stage( "transcription (SpeechToTextProvider)" ) is called after the save and before the transcription
+
+    Raises:
+        - whatever the save or the provider raises, unchanged
+    """
+    path = None
+    try:
+        path = save_audio_upload( content, user_id, suffix, resolve_stt_upload_dir( config_mgr ) )
+        if on_stage is not None: on_stage( "transcription (SpeechToTextProvider)" )
+        started = time.perf_counter()
+        text    = await run_in_threadpool( lambda: provider.transcribe( path, whisper_pipeline=whisper_pipeline, **transcribe_kwargs ) )
+        stt_ms  = round( ( time.perf_counter() - started ) * 1000, 1 )
+    finally:
+        remove_audio_upload( path )
+    return text, stt_ms
+
+
+async def save_and_transcribe( file: UploadFile, current_user: dict, user_id: str, provider,
+                                whisper_pipeline, config_mgr, *, input_type: str,
+                                log_label: str, failure_log: str, no_speech_detail: str,
+                                failure_detail: str, empty_upload_detail: Optional[ str ]=None ) -> tuple:
+    """
+    Save one audio upload, transcribe it, log the io row and remove the file.
+
+    Requires:
+        - user_id is the signed-in user's id and current_user is that user's dict
+        - input_type names the door in the io row
+        - log_label and failure_log start this door's two server log lines
+        - empty_upload_detail is None for a door that does not refuse an empty upload
+
+    Ensures:
+        - returns ( text, stt_ms, upload_bytes ), the text stripped and not empty
+        - one io row is written on success and none otherwise
+        - the uploaded audio is removed on every path
+
+    Raises:
+        - HTTPException 422 for no speech, or for an empty upload when a detail is given
+        - HTTPException 503 with Retry-After on GPU OOM
+        - HTTPException 500 with failure_detail for any other failure, never the exception text
+    """
+    try:
+        # The read and the save are inside the try, as in both legacy audio doors: a full
+        # disk or a bad upload dir must come back as the shaped 500 below, not a bare one.
+        content = await file.read()
+        # Checked before anything is written: an empty part is the client's mistake, not ours.
+        if empty_upload_detail is not None and not content:
+            raise HTTPException( status_code=422, detail=empty_upload_detail )
+        suffix         = audio_suffix_from_filename( file.filename, fallback=".wav" )
+        text, stt_ms   = await transcribe_upload( content, user_id, suffix, config_mgr, provider, whisper_pipeline )
+        text           = text.strip()
+        if not text: raise HTTPException( status_code=422, detail=no_speech_detail )
+        # Inside the try too, as both legacy doors keep their io-row insert (J-A2): a database
+        # failure here is the shaped 500, never a bare one.
+        await run_in_threadpool( lambda: insert_stt_io_row(
+            input_type=input_type, input=text, output_raw=text, output_final=text, user=current_user ) )
+    except torch.cuda.OutOfMemoryError:
+        # The same status, message and header both legacy audio doors send.
+        print( f"[ERROR] {log_label} failed: CUDA out of memory (after retry)" )
+        raise HTTPException( status_code=503, detail="Server GPU memory temporarily unavailable. Please retry in a few seconds.", headers={ "Retry-After": "5" } )
+    except HTTPException:
+        # A 422 raised above. HTTPException is an Exception, so without
+        # this clause the generic handler below would turn it into a 500 — the MP3 door's precedent.
+        raise
+    except Exception as e:
+        # One fixed message and no exception text, following the MP3 door's correction:
+        # naming every failure "transcription failed" once sent a config fault to the model
+        # server for debugging.
+        print( f"[ERROR] {failure_log}: {e}" )
+        raise HTTPException( status_code=500, detail=failure_detail )
+
+    return text, stt_ms, len( content )
+
+
 @router.post(
     "/upload-and-transcribe-mp3",
     summary     = "Transcribe MP3 audio",
@@ -423,7 +514,6 @@ async def upload_and_transcribe_mp3_file(
     # WHAT failed instead of blaming transcription for everything downstream of
     # it. Initialised before the try so the handler can never reference it unbound.
     stage = "setup (config / decode / save upload)"
-    path  = None
     try:
         # Get global debug settings
         import lupin_app.main as main_module
@@ -442,26 +532,27 @@ async def upload_and_transcribe_mp3_file(
         # One new file per request (row 27bcdd79). This used to be a single fixed
         # path, io/recording.mp3, so two concurrent uploads could transcribe each
         # other's audio, and the last spoken question stayed on disk forever.
-        path = save_audio_upload(
+        #
+        # Phase 3.3 of carve-out: SpeechToTextProvider dispatches between
+        # in-process Whisper (local mode, CUDA OOM retry intact) and HTTP
+        # proxy to lupin-model-server. transcribe_upload runs it off the event
+        # loop, as the v2 routes do (row 7925b6c9).
+        def enter_stage( name ):
+            nonlocal stage
+            stage = name
+
+        processed_text, _ = await transcribe_upload(
             decoded_audio,
             current_user.get( "uid" ) if current_user is not None else None,
             ".mp3",
-            resolve_stt_upload_dir( config_mgr )
-        )
-
-        if app_debug: print( f"Saved recorded audio bytes to [{path}]" )
-        
-        # Phase 3.3 of carve-out: SpeechToTextProvider dispatches between
-        # in-process Whisper (local mode, CUDA OOM retry intact) and HTTP
-        # proxy to lupin-model-server. In local mode the call path is
-        # identical to the pre-carve-out _run_whisper_with_retry behavior.
-        stage = "transcription (SpeechToTextProvider)"
-        processed_text = provider.transcribe(
-            path,
-            whisper_pipeline = whisper_pipeline,
+            config_mgr,
+            provider,
+            whisper_pipeline,
+            on_stage         = enter_stage,
             chunk_length_s   = 30,
             stride_length_s  = 5
-        ).strip()
+        )
+        processed_text = processed_text.strip()
 
         if app_debug:
             print(f"Processed text: [{processed_text}]")
@@ -600,8 +691,6 @@ async def upload_and_transcribe_mp3_file(
             detail = f"Audio was transcribed, but the request failed during {stage}."
         raise HTTPException( status_code=500, detail=detail )
 
-    finally:
-        remove_audio_upload( path )
 
 def validate_tts_request( session_id, msg, tag, check_params=None ):
     """
@@ -930,7 +1019,6 @@ async def upload_and_transcribe_wav_file(
     Returns:
         str: Transcribed and processed text content
     """
-    temp_file = None
     try:
         # Get global debug settings
         import lupin_app.main as main_module
@@ -939,26 +1027,21 @@ async def upload_and_transcribe_wav_file(
 
         # The extension is kept because the basename travels to the model server,
         # which may use it; the rest of the client's filename does not (row 27bcdd79).
-        content   = await file.read()
-        temp_file = save_audio_upload(
+        # Phase 3.3 of carve-out: SpeechToTextProvider dispatch. Local mode
+        # preserves the historical _run_whisper_with_retry OOM retry semantics;
+        # remote mode routes via HTTP to the model-server. transcribe_upload runs
+        # it off the event loop, as the v2 routes do (row 7925b6c9).
+        content        = await file.read()
+        processed_text, _ = await transcribe_upload(
             content,
             current_user.get( "uid" ) if current_user is not None else None,
             audio_suffix_from_filename( file.filename, ".wav" ),
-            resolve_stt_upload_dir( config_mgr )
+            config_mgr,
+            provider,
+            whisper_pipeline
         )
+        processed_text = processed_text.strip()
 
-        if app_debug:
-            print(f"Saved uploaded WAV file to [{temp_file}]")
-
-        # Phase 3.3 of carve-out: SpeechToTextProvider dispatch. Local mode
-        # preserves the historical _run_whisper_with_retry OOM retry semantics;
-        # remote mode (post-Phase-3.6 + compose-up) routes via HTTP to the
-        # model-server. Identical contract from the caller's POV.
-        processed_text = provider.transcribe(
-            temp_file,
-            whisper_pipeline = whisper_pipeline
-        ).strip()
-        
         if app_debug:
             print(f"WAV transcription: [{processed_text}]")
         
@@ -984,8 +1067,6 @@ async def upload_and_transcribe_wav_file(
         print( f"[ERROR] WAV transcription failed: {e}" )
         raise HTTPException( status_code=500, detail=f"WAV transcription failed: {str( e )}" )
 
-    finally:
-        remove_audio_upload( temp_file )
 
 async def stream_tts_hybrid(session_id: str, msg: str, ws_manager: WebSocketManager, utterance_id: str = None):
     """
