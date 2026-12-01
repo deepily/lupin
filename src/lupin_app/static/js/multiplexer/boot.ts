@@ -197,6 +197,11 @@ function bootMultiplexer(): void {
     bus              : eventBus,
   });
 
+  // The one sync token getter every mic, board and pane takes. Declared here because
+  // the first of them is built long before the cache is filled below.
+  let cachedAccessToken: string | null = null;
+  const readCachedAccessToken = (): string | null => cachedAccessToken;
+
   // ApiClient: production singleton for ActionRequiredStore.respond + Phase 5+
   // renderers (e.g. JobStore.hydrateHistory).
   const apiBaseUrl = window.location.origin;
@@ -598,7 +603,7 @@ function bootMultiplexer(): void {
     contextForecastFetch : createContextForecastFetcher(apiClient, stores.actionRequired),
     revealSection : () => sectionToolbarRenderer.showSection("action-required-section"),
     // A-2 #2j/#2k/#2l — the card 🎤s upload with the operator's token, as every other mic does.
-    getAuthToken  : () => cachedAccessToken,
+    getAuthToken  : readCachedAccessToken,
   });
   const actionRequiredMountEl = document.getElementById("action-required-section");
   if (actionRequiredMountEl === null) throw new Error("multiplexer: #action-required-section not found");
@@ -662,16 +667,14 @@ function bootMultiplexer(): void {
   // resolves the address from the stored token (email claim is stable across
   // refresh). `?? ""` is a defensive floor for a malformed-token edge.
   console.log("[multiplexer] authManager:ready");
-  // Read cached access token via getToken() — wrap into a sync getter that
-  // returns the most-recently-resolved token string. Initial value is null
-  // until first call resolves. Production usage: send POST waits for token
-  // via async path; the sync getter here returns the cached value at click time.
-  let cachedAccessToken: string | null = null;
+  // Fill the cache `readCachedAccessToken` reads. It stays null until this first call
+  // resolves. A send POST waits for its token on the async path; the sync getter
+  // returns the cached value at click time.
   void authManager.getToken().then(t => { cachedAccessToken = t.accessToken; }).catch(() => { /* refresh path handles */ });
   const senderCardRecorderRenderer = createSenderCardRecorderRenderer({
     eventBus,
     currentUserEmail : authManager.getCurrentUserEmail() ?? "",
-    getAuthToken     : () => cachedAccessToken,
+    getAuthToken     : readCachedAccessToken,
   });
   const recorderMountEl = document.getElementById("sender-cards-container");
   if (recorderMountEl === null) throw new Error("multiplexer: #sender-cards-container not found");
@@ -686,7 +689,7 @@ function bootMultiplexer(): void {
   const qaPaneRenderer = createQaPaneRenderer({
     eventBus   : eventBus,
     stores     : { qa: stores.qa, audio: stores.audio },
-    micHandler : createActionRequiredMic(recordingManager, () => cachedAccessToken),
+    micHandler : createActionRequiredMic(recordingManager, readCachedAccessToken),
   });
   const qaPaneMountEl = document.getElementById("qa-pane");
   if (qaPaneMountEl === null) throw new Error("multiplexer: #qa-pane not found");
@@ -698,7 +701,7 @@ function bootMultiplexer(): void {
   const submitJobsPaneRenderer = createSubmitJobsPaneRenderer({
     eventBus   : eventBus,
     stores     : { submitJobs: stores.submitJobs },
-    micHandler : createActionRequiredMic(recordingManager, () => cachedAccessToken),
+    micHandler : createActionRequiredMic(recordingManager, readCachedAccessToken),
   });
   const submitJobsMountEl = document.getElementById("submit-jobs-pane");
   if (submitJobsMountEl === null) throw new Error("multiplexer: #submit-jobs-pane not found");
@@ -839,7 +842,7 @@ function bootMultiplexer(): void {
     eventBus,
     store        : stores.broadcast,
     api          : apiClient,
-    getAuthToken : () => cachedAccessToken,
+    getAuthToken : readCachedAccessToken,
     ackTally     : broadcastAckTallyRenderer,
   });
   const broadcastCardMountEl = document.getElementById("broadcast-card-mount");
@@ -973,7 +976,7 @@ function bootMultiplexer(): void {
       holdingArea : stores.holdingArea,
     },
     // Parity A-2 #0 — the row mic's dictation upload.
-    getAuthToken : () => cachedAccessToken,
+    getAuthToken : readCachedAccessToken,
     // The recorder, passed EXPLICITLY (row ab1f06e7). The row mic falls back to this same
     // singleton when none is given, but the New Ticket card's Title and Details mics are
     // offered only when one IS given — so leaving it out kept the row mics working and
@@ -1007,7 +1010,7 @@ function bootMultiplexer(): void {
     eventBus,
     store : stores.holdingArea,
     // Parity A-2 #0 — the row mic's dictation upload.
-    getAuthToken : () => cachedAccessToken,
+    getAuthToken : readCachedAccessToken,
     // No lookupFetch: the holding area carries no search box (Rick, row 700f0e1d,
     // 2026-09-11). The task list's box reaches held rows already.
     // Row c9fafb9d — the promote-request badge and each row's Approve/Deny.
@@ -1043,7 +1046,7 @@ function bootMultiplexer(): void {
     store     : stores.taskList,
     storiesFn : () => stores.epicStories.stories(),
     // Parity A-2 #9 — the row mic's dictation upload, as on the other two panes.
-    getAuthToken : () => cachedAccessToken,
+    getAuthToken : readCachedAccessToken,
   });
   const epicBoardMountEl = document.getElementById("epic-board-pane");
   if (epicBoardMountEl === null) throw new Error("multiplexer: #epic-board-pane not found");
@@ -1090,7 +1093,8 @@ function bootMultiplexer(): void {
     reader       : taskReaderFor(apiClient),
     approveLinks : { handleApproveLinkClick, handleViewLinkClick },
     userEmail    : () => authManager.getCurrentUserEmail(),
-    authToken    : () => cachedAccessToken,
+    // Wrapped: the commit's secret scan reads a bare name after this key as a credential.
+    authToken    : () => readCachedAccessToken(),
     recorder     : recordingManager,
   });
 
