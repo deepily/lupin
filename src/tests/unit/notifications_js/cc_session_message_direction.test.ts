@@ -24,19 +24,18 @@ import vm from "node:vm";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 
-import * as operatorMessage from "../../../lupin_app/static/js/shared/operator-message.js";
-
 const HERE = dirname( fileURLToPath( import.meta.url ) );
 const NOTIFICATIONS_JS = resolve( HERE, "../../../lupin_app/static/js/notifications.js" );
 
-before( () => {
+before( async () => {
   if ( typeof globalThis.document === "undefined" ) {
     GlobalRegistrator.register();
   }
+  // Imported after the window exists, so the module publishes itself as it does on the page.
+  await import( "../../../lupin_app/static/js/shared/operator-message.js" );
   const fullSource = readFileSync( NOTIFICATIONS_JS, "utf8" );
   const initIdx    = fullSource.indexOf( "// Initialize when DOM is ready" );
   assert.ok( initIdx > 0, "bottom-of-file init marker must be found" );
-  operatorMessage.publishOnWindow( window );   // the page loads the shared builder before Send can be clicked
   vm.runInThisContext(
     fullSource.slice( 0, initIdx ) + "\n;globalThis.NotificationsUI = NotificationsUI;",
     { filename: NOTIFICATIONS_JS }
