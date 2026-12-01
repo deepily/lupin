@@ -2789,9 +2789,17 @@ class NotificationsUI {
                 throw new Error( errData.detail || `HTTP ${response.status}` );
             }
 
+            // A 200 can still say nobody got it. With a stored row id the message is kept and shown
+            // marked; without one nothing was kept, so the send failed.
+            // A 200 whose body cannot be read was still accepted.
+            const reply = await response.json().catch( () => ( {} ) );
+            if ( reply.delivered === false && !reply.notification_id ) {
+                throw new Error( reply.message || 'nobody received it.' );
+            }
+
             this.log( `[CC-VOICE] Sent to session ${sessionHash}: ${message.substring( 0, 80 )}` );
 
-            this._addSentMessageToHistory( [ ccSenderId ], message );
+            this._addSentMessageToHistory( [ ccSenderId ], message, reply );
 
             success = true;
 
@@ -2820,19 +2828,23 @@ class NotificationsUI {
      *
      * Requires:
      *     - senderIds holds at least one `email#hash` id, the likelier one first
+     *     - reply, when given, is the send's response body
      *
      * Ensures:
      *     - the entry goes to the first id that already has a card, else to the first id
+     *     - the entry carries the stored row's id, so a history load does not add it again
+     *     - a reply with `delivered: false` marks the entry as not delivered
      */
-    _addSentMessageToHistory( senderIds, message ) {
+    _addSentMessageToHistory( senderIds, message, reply = {} ) {
         const senderId = senderIds.find( ( id ) => this.senderGroups.has( id ) ) || senderIds[ 0 ];
         this.addNotificationToSenderGroup( {
-            id           : `cc-voice-${senderId.split( '#' )[ 1 ]}-${Date.now()}`,
+            id           : reply.notification_id || `cc-voice-${senderId.split( '#' )[ 1 ]}-${Date.now()}`,
             sender_id    : senderId,
             message      : message,
             timestamp    : new Date().toISOString(),
             time_display : this.getLocalTimeDisplay(),
-            state        : 'delivered'
+            state        : 'delivered',
+            not_delivered: reply.delivered === false
         }, true );
     }
 
@@ -21259,7 +21271,7 @@ class NotificationsUI {
         const inputId = "fleet-map-message-text";
         return {
             from            : () => this.currentUserEmail,
-            sent            : ( senderIds, message ) => this._addSentMessageToHistory( senderIds, message ),
+            sent            : ( senderIds, message, reply ) => this._addSentMessageToHistory( senderIds, message, reply ),
             dictate         : ( button ) => this.handleSTTButtonClick( inputId, button ),
             cancelDictation : () => {
                 const active = this.recordingManager.activeRecording;
@@ -23681,6 +23693,7 @@ class NotificationsUI {
 
         // Add expired badge if applicable
         const expiredBadge = isExpired ? '<span class="expired-badge">EXPIRED</span>' : '';
+        const undeliveredBadge = notification.not_delivered === true ? '<span class="not-delivered-badge">not delivered</span>' : '';
 
         // Build abstract indicator if present and non-empty (for incoming messages only)
         const hasAbstract = !isResponse && notification.abstract && notification.abstract.trim().length > 0;
@@ -23702,13 +23715,13 @@ class NotificationsUI {
             messageDiv.innerHTML = `
                 <div class="progress-group-head">
                     <span class="message-time">${timeStr}</span>
-                    <span class="message-text">${this.renderMarkdownInline( cleanMessage )}${expiredBadge}${abstractIndicator}</span>
+                    <span class="message-text">${this.renderMarkdownInline( cleanMessage )}${expiredBadge}${undeliveredBadge}${abstractIndicator}</span>
                 </div>
             `;
         } else {
             messageDiv.innerHTML = `
                 <span class="message-time">${timeStr}</span>
-                <span class="message-text">${this.renderMarkdownInline( cleanMessage )}${expiredBadge}${abstractIndicator}</span>
+                <span class="message-text">${this.renderMarkdownInline( cleanMessage )}${expiredBadge}${undeliveredBadge}${abstractIndicator}</span>
             `;
         }
 
@@ -24229,6 +24242,12 @@ class NotificationsUI {
             for ( const dateString of sortedDates ) {
                 const notifications = dateGroupedData[ dateString ];
                 for ( const notification of notifications ) {
+                    // The user's own stored message: outgoing, and never counted as new.
+                    if ( notification.operator_sent ) {
+                        this.addNotificationToSenderGroup( { ...notification, state: 'delivered' }, true );
+                        continue;
+                    }
+
                     // Always render original notification as incoming (left-aligned)
                     this.addNotificationToSenderGroup( notification, false );
 

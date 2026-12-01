@@ -180,6 +180,22 @@ export function isManager( seat ) {
 }
 
 /**
+ * The one key a seat's messages are sent and filed under.
+ *
+ * Requires:
+ *     - `seat.session_id` is set
+ *
+ * Ensures:
+ *     - returns the server's `message_job_id`, or the first 8 characters of the session id without one
+ *
+ * @param {any} seat
+ * @returns {string}
+ */
+function messageJobId( seat ) {
+  return seat.message_job_id || seat.session_id.slice( 0, 8 );
+}
+
+/**
  * The request path that sends one typed message to a seat's session.
  *
  * Requires:
@@ -203,27 +219,26 @@ export function messagePath( seat, text, from ) {
     priority    : "medium",
     target_user : `claude.code@${seat.project}.deepily.ai`,
     sender_id   : from,
-    job_id      : seat.message_job_id || seat.session_id.slice( 0, 8 ),
+    job_id      : messageJobId( seat ),
   } );
   return `${MESSAGE_PATH}?${params.toString()}`;
 }
 
 /**
- * The sender ids a seat's history card may be filed under, the likelier one first.
+ * The sender id a seat's history card is filed under.
  *
  * Requires:
  *     - `seat.project` and `seat.session_id` are set
  *
  * Ensures:
- *     - each id is `claude.code@<project>.deepily.ai#<8 characters>`
- *     - the id built from the server's `message_job_id` comes first, and no id repeats
+ *     - returns one id, `claude.code@<project>.deepily.ai#<job id the message is sent with>`
+ *     - a history load files the stored message under this same id
  *
  * @param {any} seat
  * @returns {string[]}
  */
 export function seatSenderIds( seat ) {
-  const hashes = [ seat.message_job_id, seat.session_id.slice( 0, 8 ) ].filter( Boolean );
-  return [ ...new Set( hashes ) ].map( ( hash ) => `claude.code@${seat.project}.deepily.ai#${hash}` );
+  return [ `claude.code@${seat.project}.deepily.ai#${messageJobId( seat )}` ];
 }
 
 /**
@@ -577,7 +592,7 @@ function controlName( node ) {
  *     - with `messaging`, the 🙋 of each of a manager's waiting topics opens a message pop-up
  *       prefilled with the topic's name and `DEFAULT_MESSAGE`; without it the 🙋 is not a button
  *     - the pop-up's header drags it, and it can be made larger but not smaller than it opened
- *     - a delivered message is handed to `messaging.sent` for the seat's history
+ *     - a delivered or stored message is handed to `messaging.sent`, with the response, for the history
  *     - a sent message closes the pop-up and says so; a failed one keeps the text and shows why
  *     - opening the drawer focuses its close button; closing it focuses that card's clipboard
  *     - a repaint keeps focus on the same control, or on the panel when that control cannot hold it
@@ -848,20 +863,28 @@ export function createFleetMap( opts ) {
     if ( !mine.seat.project ) return fail( "the map does not know this seat's project." );
     mine.error.hidden = true;
     mine.send.disabled = true;
+    let body;
     try {
-      const body = /** @type {any} */ ( await request( "POST", messagePath( mine.seat, text, from ) ) );
-      // A 200 can still say nobody got it.
-      if ( body && body.delivered === false ) throw new Error( body.message || "nobody received it." );
+      body = /** @type {any} */ ( await request( "POST", messagePath( mine.seat, text, from ) ) );
     } catch ( error ) {
       if ( popup === mine ) fail( /** @type {Error} */ ( error ).message );
       return;
     }
-    // The message is on the seat's side now, so the history gets it even if the pop-up has gone.
-    try {
-      /** @type {any} */ ( messaging ).sent( seatSenderIds( mine.seat ), text );
-    } catch ( error ) {
-      // The message was delivered. A history that cannot take it must not leave the pop-up asking for a resend.
-      console.error( "fleet map: the sent message was not added to the history", error );
+    // A 200 can still say nobody got it. A stored message goes to the history either way, because a
+    // reload will load it; the history marks an undelivered one.
+    const undelivered = body && body.delivered === false;
+    // The history gets it even if the pop-up has gone.
+    if ( !undelivered || body.notification_id ) {
+      try {
+        /** @type {any} */ ( messaging ).sent( seatSenderIds( mine.seat ), text, body );
+      } catch ( error ) {
+        // A history that cannot take it must not leave the pop-up asking for a resend.
+        console.error( "fleet map: the sent message was not added to the history", error );
+      }
+    }
+    if ( undelivered ) {
+      if ( popup === mine ) fail( body.message || "nobody received it." );
+      return;
     }
     if ( popup !== mine ) return;
     closePopup();

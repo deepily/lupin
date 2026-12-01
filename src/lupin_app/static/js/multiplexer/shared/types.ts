@@ -668,6 +668,7 @@ export interface Notification {
   // which expands one responded notification into an incoming prompt + a
   // synthetic `{id}-response` outgoing reply (mirrors legacy notifications.js).
   direction?        : "incoming" | "outgoing";
+  not_delivered?    : boolean;        // true: the user's own message shows a "not delivered" badge
 }
 
 /**
@@ -822,8 +823,33 @@ export interface SenderRecord {
  */
 export interface OperatorMessageSentPayload {
   /** The ids the seat's card may be filed under, the likelier one first; at least one. */
-  sender_ids : string[];
-  message    : string;
+  sender_ids       : string[];
+  message          : string;
+  /** The stored row's id, when kept. A history load returns the row under it. */
+  notification_id ?: string;
+  /** `false` when the server kept the message but nobody received it. */
+  delivered       ?: boolean;
+}
+
+/** The part of a send's response body that the history entry needs. */
+export type SentReceipt = Pick<OperatorMessageSentPayload, "notification_id" | "delivered">;
+
+/**
+ * Reads the stored row's id and the delivery verdict out of a send's response body.
+ *
+ * Requires:
+ *   - `body` is any parsed response body
+ *
+ * Ensures:
+ *   - `notification_id` is present only when the body names one
+ *   - `delivered` is present, and `false`, only when the body says nobody got the message
+ */
+export function sentReceipt(body: unknown): SentReceipt {
+  const reply = (body ?? {}) as { notification_id?: unknown; delivered?: unknown };
+  const receipt: SentReceipt = {};
+  if (typeof reply.notification_id === "string") receipt.notification_id = reply.notification_id;
+  if (reply.delivered === false) receipt.delivered = false;
+  return receipt;
 }
 
 /**

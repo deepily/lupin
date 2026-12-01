@@ -120,6 +120,8 @@ interface ServerHistoryRow {
   timestamp         ?: string;          // ISO, app-timezone
   time_display      ?: string | null;
   progress_group_id ?: string | null;
+  operator_sent     ?: boolean;         // the user's own message to this card's session
+  not_delivered     ?: boolean;         // set with operator_sent when nobody received it
   [k: string]       : unknown;
 }
 
@@ -1038,13 +1040,15 @@ class NotificationStoreImpl implements NotificationStore {
   //   - DB-null optionals (title/abstract/progress_group_id/time_display
   //     arrive as null) are copied only when they are strings
   // The operator's own message to a seat, filed on the seat's card in the legacy entry's shape
-  // (notifications.js `_addSentMessageToHistory`). It does not count as unread. The server keeps no
-  // copy the history load returns, so a reload drops it, as it does in the legacy client.
+  // (notifications.js `_addSentMessageToHistory`). It does not count as unread. It takes the stored
+  // row's id, so the history load and this live entry are one entry.
   private onOperatorMessageSent(p: OperatorMessageSentPayload): void {
+    // A history load may have brought the stored row in already.
+    if (p.notification_id !== undefined && this.byId.has(p.notification_id)) return;
     const sender_id = p.sender_ids.find(id => this.active.some(n => n.sender_id === id)) ?? (p.sender_ids[0] as string);
     const stem      = `cc-voice-${sender_id.split("#")[1]}-${this.nowFn()}`;
     // Two sends inside one millisecond must not share an id.
-    let id_hash = stem;
+    let id_hash = p.notification_id ?? stem;
     for (let i = 2; this.byId.has(id_hash); i++) id_hash = `${stem}-${i}`;
     const entry: Notification = {
       id_hash,
@@ -1054,6 +1058,7 @@ class NotificationStoreImpl implements NotificationStore {
       action_required : false,
       direction       : "outgoing",
     };
+    if (p.delivered === false) entry.not_delivered = true;
     this.active.push(entry);
     this.byId.set(id_hash, entry);
     this.emit("added", id_hash);
@@ -1077,6 +1082,9 @@ class NotificationStoreImpl implements NotificationStore {
     if (typeof raw.abstract === "string")          norm.abstract          = raw.abstract;
     if (typeof raw.progress_group_id === "string") norm.progress_group_id = raw.progress_group_id;
     if (typeof raw.time_display === "string")      norm.time_display      = raw.time_display;
+    // The user's own stored message to the seat.
+    if (raw.operator_sent === true)                norm.direction         = "outgoing";
+    if (raw.not_delivered === true)                norm.not_delivered     = true;
     return norm;
   }
 

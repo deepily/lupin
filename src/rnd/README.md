@@ -239,6 +239,8 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 
 **Code reuse review**: [**Fleet map pop-up history entry, drag and resize (2026-11-30)**](v0.2.5/2026.11.30-fleet-map-popup-reuse-review.md) — row `1b006469`. The rulings and outcome lines for the four new definitions.
 
+**Code reuse review**: [**Sent messages stay in the history after a reload (2026-11-30)**](v0.2.5/2026.11.30-sent-messages-survive-reload-reuse-review.md) — row `b889f62b`. The rulings and outcome lines for the six new definitions.
+
 **Code reuse review**: [**Muted workers are sent to their manager (2026-11-30)**](v0.2.5/2026.11.30-muted-worker-routing-reuse-review.md) — row `550ee39a`. The outcome line for `_may_ask_user`.
 
 **Code reuse review**: [**Dev-database test runs take turns (2026-11-30)**](v0.2.5/2026.11.30-dev-database-run-lock-reuse-review.md) — row `b563f888`. The outcome lines for the run lock's three functions.
