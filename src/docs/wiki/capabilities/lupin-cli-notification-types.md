@@ -3,7 +3,7 @@ capability: lupin-cli-notification-types
 pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
   - lupin_cli.notifications.notification_types.NotificationPriority@caa17c4b71
-  - lupin_cli.notifications.notification_types.NotificationType@980fa87225
+  - lupin_cli.notifications.notification_types.NotificationType@3204f0b55a
   - lupin_cli.notifications.notification_types.validate_server_environment@0cd0c83765
 ---
 # CLI notification types

@@ -7,8 +7,8 @@ pins:
   - lupin_cli.notifications.notification_models.ErrorEvent@7db65ef6ed
   - lupin_cli.notifications.notification_models.ExpiredEvent@286274ea04
   - lupin_cli.notifications.notification_models.NotificationPriority@de9751b245
-  - lupin_cli.notifications.notification_models.NotificationResponse@7ec70e44cc
-  - lupin_cli.notifications.notification_models.NotificationType@c1ee83ce4f
+  - lupin_cli.notifications.notification_models.NotificationResponse@cc874f6773
+  - lupin_cli.notifications.notification_models.NotificationType@26060f43e0
   - lupin_cli.notifications.notification_models.OfflineEvent@c2fa4dc945
   - lupin_cli.notifications.notification_models.RespondedEvent@9c9b282aab
   - lupin_cli.notifications.notification_models.ResponseType@124a834bc2
