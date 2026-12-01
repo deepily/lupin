@@ -136,6 +136,11 @@ class TestArgumentsReachTheRequest:
         assert request.notification_type.value == "progress"
         assert request.priority.value          == "low"
 
+    def test_the_info_type_is_an_accepted_choice( self ):
+        code, send = _run( [ "the nightly index finished", "--type", "info" ] )
+        assert code == 0
+        assert send.call_args.kwargs[ "request" ].notification_type.value == "info"
+
     def test_the_defaults_are_custom_and_medium( self ):
         _, send = _run( [ "some message" ] )
         request = send.call_args.kwargs[ "request" ]
