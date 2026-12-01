@@ -2,6 +2,8 @@
 capability: rest-routers-speech-upload-helpers
 pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
+  - cosa.rest.routers.speech.transcribe_upload@c4822305a1
+  - cosa.rest.routers.speech.save_and_transcribe@d473ccce28
   - cosa.rest.routers.speech.resolve_stt_upload_dir@9a8009f92b
   - cosa.rest.routers.speech.audio_suffix_from_filename@ba6c1f1632
   - cosa.rest.routers.speech.remove_audio_upload@e535062184
@@ -32,7 +34,7 @@ The small pieces of `routers/speech.py`. The upload helpers serve its MP3 and WA
 
 ## Don't
 - Don't use a client filename in a path. Use `audio_suffix_from_filename`.
-- Don't leave an upload on disk. Call `remove_audio_upload` on every path.
+- Don't leave an upload on disk. Save through `transcribe_upload`, which removes it on every path and transcribes in the threadpool. The v2 audio doors add `save_and_transcribe` on top.
 
 ## Invariants
 - A saved upload is named `<user8>-<timestamp>-<random><suffix>` and created exclusively.

@@ -5,8 +5,8 @@ pins:
   - cosa.memory.speech_to_text_provider.SpeechToTextProvider@7e666d2675
   - cosa.memory.speech_to_text_provider.SpeechToTextProvider.transcribe@0a0b07b325
   - cosa.memory.speech_to_text_provider.SpeechToTextProvider.declare_in_process_owner@098b04c17a
-  - cosa.rest.routers.speech.upload_and_transcribe_mp3_file@a466527886
-  - cosa.rest.routers.speech.upload_and_transcribe_wav_file@ba0f76605f
+  - cosa.rest.routers.speech.upload_and_transcribe_mp3_file@1f87602e66
+  - cosa.rest.routers.speech.upload_and_transcribe_wav_file@87c5f738ba
   - cosa.rest.routers.speech.save_audio_upload@eb408b4df7
 ---
 # Speech-to-text routing
@@ -24,8 +24,8 @@ One singleton, `SpeechToTextProvider`, sends audio to in-process Whisper or to t
 - The HTTP call times out at 120 s. It makes up to three attempts, sleeping 2 s then 4 s, on timeouts, connection errors and 5xx.
 - A 4xx reply is not retried.
 - Four routes call `transcribe`, each through `get_speech_provider`: `/api/upload-and-transcribe-mp3`, `/api/upload-and-transcribe-wav`, `/api/v2/ask-audio` and `/api/v2/transcribe`.
-- `/api/v2/ask-audio` and `/api/v2/transcribe` share one step, `_save_and_transcribe`: save the upload, transcribe, write the input and output row with the signed-in user's id, remove the file. The MP3 door writes no user without a token. Only the log labels, the error texts and the empty-upload check differ between them.
-- Each route saves the audio with `save_audio_upload` under INI `speech upload temp dir` (`/tmp/lupin-stt` in INI and code). A `finally` removes it.
+- `/api/v2/ask-audio` and `/api/v2/transcribe` share one step, `speech.save_and_transcribe`: save the upload, transcribe, write the input and output row with the signed-in user's id, remove the file. The MP3 door writes no user without a token. Only the log labels, the error texts and the empty-upload check differ between them.
+- Every route saves through `speech.transcribe_upload`, which runs `transcribe` in the threadpool. The audio goes under INI `speech upload temp dir` (`/tmp/lupin-stt` in INI and code). A `finally` removes it.
 
 ## Don't
 - Don't call `whisper_pipeline` directly in a new route. In model-server mode it is `None`; use the provider so both modes work.
