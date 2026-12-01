@@ -97,6 +97,10 @@ POSITIVES = [
       "conf/app.ini", "password = correctHorseBattery\n" ),
     ( "camelCase value in a URL query string",
       "boot.ts",   "const u = `${base}?token=readCachedAccessToken`;\n" ),
+    ( "plain lowercase value in typescript",
+      "boot.ts",   "    password : hunterdog,\n" ),
+    ( "camelCase value ending in a digit in typescript",
+      "boot.ts",   "    password : correctHorseBattery9,\n" ),
 ]
 
 
