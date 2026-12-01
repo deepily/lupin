@@ -2791,17 +2791,7 @@ class NotificationsUI {
 
             this.log( `[CC-VOICE] Sent to session ${sessionHash}: ${message.substring( 0, 80 )}` );
 
-            if ( ccSenderId ) {
-                const outgoing = {
-                    id           : `cc-voice-${sessionHash}-${Date.now()}`,
-                    sender_id    : ccSenderId,
-                    message      : message,
-                    timestamp    : new Date().toISOString(),
-                    time_display : this.getLocalTimeDisplay(),
-                    state        : 'delivered'
-                };
-                this.addNotificationToSenderGroup( outgoing, true );
-            }
+            this._addSentMessageToHistory( [ ccSenderId ], message );
 
             success = true;
 
@@ -2823,6 +2813,27 @@ class NotificationsUI {
                 input.focus();
             }
         }
+    }
+
+    /**
+     * Files the operator's own message on a seat's history card, as an outgoing entry.
+     *
+     * Requires:
+     *     - senderIds holds at least one `email#hash` id, the likelier one first
+     *
+     * Ensures:
+     *     - the entry goes to the first id that already has a card, else to the first id
+     */
+    _addSentMessageToHistory( senderIds, message ) {
+        const senderId = senderIds.find( ( id ) => this.senderGroups.has( id ) ) || senderIds[ 0 ];
+        this.addNotificationToSenderGroup( {
+            id           : `cc-voice-${senderId.split( '#' )[ 1 ]}-${Date.now()}`,
+            sender_id    : senderId,
+            message      : message,
+            timestamp    : new Date().toISOString(),
+            time_display : this.getLocalTimeDisplay(),
+            state        : 'delivered'
+        }, true );
     }
 
     // ========================================
@@ -21247,6 +21258,7 @@ class NotificationsUI {
         const inputId = "fleet-map-message-text";
         return {
             from            : () => this.currentUserEmail,
+            sent            : ( senderIds, message ) => this._addSentMessageToHistory( senderIds, message ),
             dictate         : ( button ) => this.handleSTTButtonClick( inputId, button ),
             cancelDictation : () => {
                 const active = this.recordingManager.activeRecording;

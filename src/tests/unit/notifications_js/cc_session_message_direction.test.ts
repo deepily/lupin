@@ -113,3 +113,39 @@ test( "sendCCSessionMessage with empty input does not POST (no direction tag, ea
   assert.equal( capture.url, "", "no fetch should fire on empty input" );
   assert.equal( input.disabled, false, "controls stay enabled on the empty-input early return" );
 } );
+
+// ── Row 1b006469: the fleet map pop-up files its message like the accordion's send ──
+
+type Filed = [ Record<string, unknown>, boolean ];
+
+function filing( cards: string[] = [] ): { ui: CCUI & Record<string, any>; filed: Filed[] } {
+  const ui = newUI() as CCUI & Record<string, any>;
+  const filed: Filed[] = [];
+  ui.senderGroups = new Map( cards.map( ( id ) => [ id, {} ] ) );
+  ui.addNotificationToSenderGroup = ( n: Record<string, unknown>, isResponse: boolean ) => { filed.push( [ n, isResponse ] ); };
+  return { ui, filed };
+}
+
+const SEAT     = "listener@example.com#abc12345";
+const shapeOf  = ( [ n, isResponse ]: Filed ) => ( { ...n, id : String( n.id ).replace( /\d+$/, "N" ), timestamp : typeof n.timestamp, isResponse } );
+const EXPECTED = { id : "cc-voice-abc12345-N", sender_id : SEAT, message : "hello seat", timestamp : "string", time_display : "12:00 PM", state : "delivered", isResponse : true };
+
+test( "the pop-up's history entry is the one the accordion's send files", async () => {
+  buildDOM( "abc12345", SEAT, "hello seat" );
+  const accordion = filing();
+  await withFetch( { url : "" }, async () => { await accordion.ui.sendCCSessionMessage( "abc12345" ); } );
+  const popup = filing();
+  popup.ui._fleetMapMessaging().sent( [ SEAT ], "hello seat" );
+  assert.deepEqual( accordion.filed.map( shapeOf ), [ EXPECTED ] );
+  assert.deepEqual( popup.filed.map( shapeOf ), [ EXPECTED ] );
+} );
+
+test( "the entry goes to the card that exists, else to the first id", () => {
+  const other = "listener@example.com#ffff0000";
+  const held  = filing( [ SEAT ] );
+  held.ui._fleetMapMessaging().sent( [ other, SEAT ], "x" );
+  assert.equal( held.filed[ 0 ]![ 0 ].sender_id, SEAT );
+  const none  = filing();
+  none.ui._fleetMapMessaging().sent( [ other, SEAT ], "x" );
+  assert.equal( none.filed[ 0 ]![ 0 ].sender_id, other );
+} );

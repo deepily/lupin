@@ -203,11 +203,14 @@
     inset-inline-start : 50%;
     transform       : translate(-50%, -50%);
     z-index         : 1;
+    box-sizing      : border-box;
     display         : flex;
     flex-direction  : column;
     gap             : 0.5rem;
-    inline-size     : 25%;
-    min-inline-size : 16rem;
+    resize          : both;
+    /* Border box, so the padding and border are added back: it opens as wide as 25% (at least 16rem) of content. */
+    inline-size     : calc(25% + 1.5rem + 2px);
+    min-inline-size : calc(17.5rem + 2px);
     max-block-size  : 90%;
     overflow        : auto;
     padding         : 0.75rem;
@@ -226,18 +229,27 @@
     gap             : 0.5rem;
 }
 
+/* The header is the drag handle. */
+.fleet-map-popup header {
+    cursor       : move;
+    touch-action : none;
+    user-select  : none;
+}
+
 .fleet-map-popup h3 {
     margin    : 0;
     font-size : 1rem;
     color     : inherit;
 }
 
+/* The text box takes the room the pop-up is given when it is made larger. */
 .fleet-map-popup textarea {
     box-sizing  : border-box;
+    flex        : 1 0 auto;
     inline-size : 100%;
     padding     : 0.4rem;
     font        : inherit;
-    resize      : vertical;
+    resize      : none;
     background  : #fff;
     color       : #000;
     border      : 1px solid rgb(0, 0, 0, 0.4);

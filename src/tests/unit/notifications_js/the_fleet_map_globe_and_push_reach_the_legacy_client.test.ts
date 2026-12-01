@@ -203,6 +203,10 @@ test( "the message pop-up sends with this client's fetch as the signed-in user, 
   blocked.seats[ 0 ].waiting_on_user = true;
   const ui = makeUI();
   ui.currentUserEmail = "rick@example.test";
+  const filed: any[] = [];
+  ui.senderGroups                 = new Map();
+  ui.getLocalTimeDisplay          = () => "12:00";
+  ui.addNotificationToSenderGroup = ( n: unknown, isResponse: boolean ) => { filed.push( [ n, isResponse ] ); };
   ui.authedFetch = async ( url: string, options: { method: string } ) => {
     ui.fetched.push( `${options.method} ${url}` );
     return { ok : true, status : 200, json : async () => url === "/api/fleet/map" ? structuredClone( blocked ) : { delivered : true } };
@@ -236,4 +240,7 @@ test( "the message pop-up sends with this client's fetch as the signed-in user, 
   assert.equal( sent.pathname, "/api/notify" );
   assert.equal( sent.searchParams.get( "sender_id" ), "rick@example.test" );
   ui._fleetMapInstance.close();
+  assert.equal( filed.length, 1, "the delivered message was not added to the history" );
+  assert.equal( filed[ 0 ][ 1 ], true );
+  assert.match( filed[ 0 ][ 0 ].sender_id, /^claude\.code@.+\.deepily\.ai#.{8}$/ );
 } );

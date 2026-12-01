@@ -152,13 +152,16 @@ test( "the message pop-up dictates with the page's recorder and sends through th
   blocked.seats[ 0 ].waiting_on_user = true;
   const posts: string[] = [];
   const notes: string[] = [];
+  const bus   = createEventBusForTesting();
+  const filed: any[] = [];
+  bus.on( "operator_message_sent", ( e ) => filed.push( e.payload ) );
   const map = mountFleetMap( {
     doc          : document,
     api          : {
       get  : async <T>() => structuredClone( blocked ) as T,
       post : async <T>( path: string ) => { posts.push( path ); return { delivered : true } as T; },
     },
-    eventBus     : createEventBusForTesting(),
+    eventBus     : bus,
     sender       : { transitionTask : async () => ( { ok : true } as never ) },
     reader       : async () => null,
     approveLinks : { handleApproveLinkClick, handleViewLinkClick },
@@ -178,4 +181,7 @@ test( "the message pop-up dictates with the page's recorder and sends through th
   assert.equal( posts.length, 1 );
   assert.equal( new URL( posts[ 0 ]!, "http://x" ).searchParams.get( "sender_id" ), "rick@example.test" );
   map.close();
+  assert.equal( filed.length, 1, "the delivered message was not announced" );
+  assert.equal( filed[ 0 ].message, "Want to walk me through your blockers?" );
+  assert.match( filed[ 0 ].sender_ids[ 0 ], /^claude\.code@.+\.deepily\.ai#.{8}$/ );
 } );

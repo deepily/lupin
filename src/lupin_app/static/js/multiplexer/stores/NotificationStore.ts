@@ -37,6 +37,7 @@ import type {
   NotificationChangeKind,
   NotificationFilterMode,
   PredictionHint,
+  OperatorMessageSentPayload,
   SessionTopicPayload,
   BroadcastAckPayload,
   StoreNotificationsChangedPayload,
@@ -812,6 +813,9 @@ class NotificationStoreImpl implements NotificationStore {
       this.bus.on<ResponsePayload>("notification_responded", (e) => this.onResponded(e)),
     );
     this.unsubscribers.push(
+      this.bus.on<OperatorMessageSentPayload>("operator_message_sent", (e) => this.onOperatorMessageSent(e.payload)),
+    );
+    this.unsubscribers.push(
       this.bus.on<ExpiredPayload>("notification_expired", (e) => this.onExpired(e)),
     );
     this.unsubscribers.push(
@@ -1033,6 +1037,28 @@ class NotificationStoreImpl implements NotificationStore {
   //     sys_time_update local sweep
   //   - DB-null optionals (title/abstract/progress_group_id/time_display
   //     arrive as null) are copied only when they are strings
+  // The operator's own message to a seat, filed on the seat's card in the legacy entry's shape
+  // (notifications.js `_addSentMessageToHistory`). It does not count as unread. The server keeps no
+  // copy the history load returns, so a reload drops it, as it does in the legacy client.
+  private onOperatorMessageSent(p: OperatorMessageSentPayload): void {
+    const sender_id = p.sender_ids.find(id => this.active.some(n => n.sender_id === id)) ?? (p.sender_ids[0] as string);
+    const stem      = `cc-voice-${sender_id.split("#")[1]}-${this.nowFn()}`;
+    // Two sends inside one millisecond must not share an id.
+    let id_hash = stem;
+    for (let i = 2; this.byId.has(id_hash); i++) id_hash = `${stem}-${i}`;
+    const entry: Notification = {
+      id_hash,
+      ts              : this.nowFn(),
+      sender_id,
+      message         : p.message,
+      action_required : false,
+      direction       : "outgoing",
+    };
+    this.active.push(entry);
+    this.byId.set(id_hash, entry);
+    this.emit("added", id_hash);
+  }
+
   private normalizeHistoryRow(raw: ServerHistoryRow): Notification | null {
     if (!raw.id || typeof raw.id !== "string") return null;
     if (!raw.message || typeof raw.message !== "string") return null;

@@ -29,6 +29,8 @@ export interface FleetMapMessaging {
     dictate( button: HTMLButtonElement, textarea: HTMLTextAreaElement ): void;
     /** Cancels a dictation in the pop-up; true when there was one. */
     cancelDictation(): boolean;
+    /** Files a delivered message in the seat's history under one of the `seatSenderIds` ids. */
+    sent( senderIds: string[], text: string ): void;
 }
 
 /** What one page passes in. `request` resolves with the body and rejects on failure. */
@@ -65,6 +67,8 @@ export declare function blockedOnOperator( seat: any ): boolean;
 export declare function isManager( seat: any ): boolean;
 /** The request path that sends one typed message to a seat's session. */
 export declare function messagePath( seat: any, text: string, from: string ): string;
+/** The sender ids a seat's history card may be filed under, the likelier one first. */
+export declare function seatSenderIds( seat: any ): string[];
 /** Builds the overlay controller. Nothing is drawn until `open`. */
 export declare function createFleetMap( opts: FleetMapOptions ): FleetMap;
 /** Puts the factory on a window object as `LUPIN_FLEET_MAP`. */
