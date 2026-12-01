@@ -42,24 +42,30 @@ def test_every_per_repo_job_names_its_repo_in_its_title_and_description():
     assert unnamed( jobs, "description" ) == []
 
 
+def third_repo_row( jobs, **over ):
+    """Ensures: returns a duplicate-check row of an unlisted repo, with the given fields."""
+    return { **next( j for j in jobs if j[ "job" ] == "duplicate-check" ), "job": "duplicate-check-third", "repo": "third-repo", **over }
+
+
 def test_every_removed_repo_name_is_reported():
     jobs = registry_jobs()
+    jobs = [ *jobs, third_repo_row( jobs, title="Duplicate check (third-repo)", description="Checks third-repo." ) ]
+    assert unnamed( jobs, "title" ) == [] and unnamed( jobs, "description" ) == []
     for job in [ j[ "job" ] for j in per_repo_jobs( jobs ) if j[ "job" ] not in AWAITING_ITS_OWN_TICKET ]:
         for field in ( "title", "description" ):
             broken = copy.deepcopy( jobs )
             row    = next( j for j in broken if j[ "job" ] == job )
-            row[ field ] = row[ field ].replace( LABELS[ chs.repo_of( row ) ], "" )
+            row[ field ] = row[ field ].replace( LABELS.get( chs.repo_of( row ), chs.repo_of( row ) ), "" )
             assert unnamed( broken, field ) == [ job ], ( job, field )
 
 
 def test_every_third_repo_row_must_name_itself():
     jobs  = registry_jobs()
-    third = { **next( j for j in jobs if j[ "job" ] == "duplicate-check" ), "job": "duplicate-check-third", "repo": "third-repo" }
-    assert unnamed( [ *jobs, third ], "title" ) == [ "duplicate-check-third" ]
+    assert unnamed( [ *jobs, third_repo_row( jobs ) ], "title" ) == [ "duplicate-check-third" ]
 
 
 def test_every_waiting_job_still_needs_its_exception():
     jobs = registry_jobs()
     for job in AWAITING_ITS_OWN_TICKET:
-        rows = [ j for j in per_repo_jobs( jobs ) if j[ "job" ] == job and LABELS[ chs.repo_of( j ) ] not in j[ "title" ] ]
+        rows = [ j for j in per_repo_jobs( jobs ) if j[ "job" ] == job and LABELS.get( chs.repo_of( j ), chs.repo_of( j ) ) not in j[ "title" ] ]
         assert rows, f"{job} is renamed or names its repo now; take it out of AWAITING_ITS_OWN_TICKET"
