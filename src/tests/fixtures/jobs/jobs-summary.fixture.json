@@ -168,8 +168,8 @@
       "unknown_reason": null,
       "targets": [],
       "job": "duplicate-check",
-      "title": "Duplicate check",
-      "description": "Several times a day this looks at the new functions and classes added to the code and asks a model whether the same thing already exists elsewhere. It keeps a count of how many are still waiting to be judged and files a task when it finds a real duplicate.",
+      "title": "Duplicate check (Lupin)",
+      "description": "Several times a day this looks at the new functions and classes added to the Lupin repository's code and asks a model whether the same thing already exists elsewhere in it. It keeps a count of how many are still waiting to be judged and files a task when it finds a real duplicate.",
       "owner": "cheech"
     },
     {
@@ -276,8 +276,8 @@
       "unknown_reason": null,
       "targets": [],
       "job": "wiki-librarian",
-      "title": "Wiki librarian",
-      "description": "Each morning this checks the documentation pages against the code and flags pages that have fallen out of step. It turns what it finds into tasks and saves a list of searches that found nothing.",
+      "title": "Wiki librarian (Lupin)",
+      "description": "Each morning this checks the Lupin repository's documentation pages against its code and flags pages that have fallen out of step. It turns what it finds into tasks and saves a list of searches that found nothing.",
       "owner": "krishna"
     },
     {

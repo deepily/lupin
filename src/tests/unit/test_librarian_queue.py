@@ -368,7 +368,20 @@ def test_a_rollup_still_waiting_for_its_close_notifies_the_manager_again_each_ru
     said = []
     lib, _ = make( tmp_path, FakeStore( [ rollup ] ), notify=said.append )
     assert lib.sync( [], "idx-2" )[ "waiting" ] == 1
-    assert len( said ) == 1 and "1 wiki-librarian rollup" in said[ 0 ] and "still clear" in said[ 0 ]
+    assert len( said ) == 1 and "1 wiki-librarian rollup(s) for lupin are still clear" in said[ 0 ]
+
+
+def test_each_manager_notice_names_the_project_of_its_rows( tmp_path ):
+    refusing = FakeStore()
+    refusing.create_result = ( False, 422, "ratio" )
+    said = []
+    for store, findings in ( ( FakeStore( [ row_for( "cosa.rest", [ ORPHAN ], "id-old" ) ] ), [] ), ( refusing, [ ORPHAN ] ) ):
+        lib, _ = make( tmp_path, store, notify=said.append )
+        lib.project = "scratch-app"
+        lib.sync( findings, "idx" )
+    assert len( said ) == 2
+    assert "wiki-librarian rollups for scratch-app are clear" in said[ 0 ]
+    assert "wiki-librarian rows for scratch-app were not created" in said[ 1 ]
 
 
 # ---- two corpora, one store ----

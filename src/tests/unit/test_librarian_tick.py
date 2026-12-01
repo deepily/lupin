@@ -200,6 +200,7 @@ class FakeLibrarian:
         self.error  = error
         self.store  = type( "S", (), { "query_all": lambda s, key: query } )()
         self.seen   = None
+        self.project = "lupin"
         self.correlation_key = lq.CORRELATION_KEY
 
     def hold_or_create( self, title, body ):
@@ -234,6 +235,7 @@ def test_a_due_run_syncs_exports_and_records_the_day( tmp_path, pipeline ):
     code, summary = lt.run_tick( "r", str( tmp_path ), None, lib, lambda rows, path: exported.append( ( rows, path ) ) or report( 3 ), "m.jsonl", state, NOON )
     assert lib.index_sha == "idx-sha"
     assert code == 0 and summary[ "ran" ] is True and summary[ "findings" ] == 2 and summary[ "misses" ] == 3
+    assert summary[ "repo" ] == "lupin"
     assert lib.seen == [ { "kind": "stale" }, { "kind": "orphan" } ]
     assert exported == [ ( [ { "title": "t", "body": "b" } ], "m.jsonl" ) ]
     assert lt.read_state( state )[ "last_run_date" ] == "2026-10-14"

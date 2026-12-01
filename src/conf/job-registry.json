@@ -22,8 +22,8 @@
       "job": "duplicate-check",
       "enabled_key": "cron job duplicate-check enabled",
       "catalog": "L5",
-      "title": "Duplicate check",
-      "description": "Several times a day this looks at the new functions and classes added to the code and asks a model whether the same thing already exists elsewhere. It keeps a count of how many are still waiting to be judged and files a task when it finds a real duplicate.",
+      "title": "Duplicate check (Lupin)",
+      "description": "Several times a day this looks at the new functions and classes added to the Lupin repository's code and asks a model whether the same thing already exists elsewhere in it. It keeps a count of how many are still waiting to be judged and files a task when it finds a real duplicate.",
       "owner": "cheech",
       "schedule": [
         {
@@ -150,8 +150,8 @@
       "job": "wiki-librarian",
       "enabled_key": "cron job wiki-librarian enabled",
       "catalog": "L1",
-      "title": "Wiki librarian",
-      "description": "Each morning this checks the documentation pages against the code and flags pages that have fallen out of step. It turns what it finds into tasks and saves a list of searches that found nothing.",
+      "title": "Wiki librarian (Lupin)",
+      "description": "Each morning this checks the Lupin repository's documentation pages against its code and flags pages that have fallen out of step. It turns what it finds into tasks and saves a list of searches that found nothing.",
       "owner": "cheech",
       "schedule": [
         {

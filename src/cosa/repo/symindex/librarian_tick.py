@@ -384,7 +384,7 @@ def run_tick( root, wiki_dir, out_dir, librarian, export_fn, misses_path, state_
         - mobile is a callable () returning ( ok, summary ) as run_mobile does, or None when there is no second corpus
 
     Ensures:
-        - returns ( exit_code, summary dict ); a run that finished counts the capability pages it linted under pages
+        - returns ( exit_code, summary dict ); a run that finished names the librarian's project under repo and counts the capability pages it linted under pages
         - nothing is done and 0 is returned when the run is not due and force is False
         - a wiki folder with no capability page, or an index with no symbols, returns 1 before the sync and leaves the store and state untouched
         - the index sha from the index header goes to the librarian for its clear notices
@@ -433,7 +433,7 @@ def run_tick( root, wiki_dir, out_dir, librarian, export_fn, misses_path, state_
         mobile_ok, mobile_summary = mobile()
         if not mobile_ok: return 1, { "ran": False, "reason": f"lupin-mobile: {mobile_summary[ 'reason' ]}" }
     write_state( state_path, { "last_run_date": now.date().isoformat(), "findings": len( findings ), **counts, "misses": exported } )
-    summary = { "ran": True, "pages": len( pages ), "findings": len( findings ), "misses": exported, **counts }
+    summary = { "ran": True, "repo": librarian.project, "pages": len( pages ), "findings": len( findings ), "misses": exported, **counts }
     if mobile_summary is not None: summary[ "lupin_mobile" ] = mobile_summary
     if vector_check is not None:
         try:

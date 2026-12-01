@@ -325,7 +325,7 @@ test( "the duplicate check's first line holds Service, Status, Last run and Last
   const item = drawAll().querySelector( "[data-job=duplicate-check]" ) as HTMLElement;
   const line = item.querySelector( "[data-testid=jobs-line]" ) as HTMLElement;
   const text = ( id: string ) => ( line.querySelector( `[data-testid=${ id }]` ) as HTMLElement ).textContent;
-  assert.equal( text( "jobs-title" ), "Duplicate check" );
+  assert.equal( text( "jobs-title" ), "Duplicate check (Lupin)" );
   assert.equal( text( "jobs-badge" ), "FAILING · BEHIND" );
   assert.equal( text( "jobs-last-run" ), "19:31 failed (stale_branch)" );
   assert.equal( text( "jobs-last-finished" ), "11-06 19:06" );
@@ -461,7 +461,7 @@ test( "every row, and every target, carries a 📋 whose raw data-abstract is th
 
 test( "a job that carries a target name draws it in its title and gives its row an id that names it (a type-level case: the summary nests targets)", () => {
   const item = renderJob( document, { ...find( "duplicate-check" ), target : "x/y" }, TODAY, mkActions() );
-  assert.equal( item.querySelector( "[data-testid=jobs-title]" )!.textContent, "Duplicate check (x/y)" );
+  assert.equal( item.querySelector( "[data-testid=jobs-title]" )!.textContent, "Duplicate check (Lupin) (x/y)" );
   assert.equal( item.querySelector( "[data-testid=jobs-panel]" )!.id, "jobs-duplicate-check-x-y-panel" );
   assert.equal( item.getAttribute( "data-target" ), "x/y" );
 } );
@@ -480,7 +480,7 @@ const headings = ( md: string ) => [ ...md.matchAll( /^## (.+)$/gm ) ].map( ( m 
 
 test( "the duplicate check's abstract carries every block the expanded panel used to show, in that order", () => {
   const md = abstractMarkdown( find( "duplicate-check" ), TODAY );
-  assert.ok( md.startsWith( "# Duplicate check\n" ) );
+  assert.ok( md.startsWith( "# Duplicate check (Lupin)\n" ) );
   assert.deepEqual( headings( md ), [ "Reasons", "Last attempts", "Scan debt", "Fix debt", "Schedule", "Evidence", "People", "Not reported" ] );
   assert.match( md, /- Count: 2,124 definitions ▲/ );
   assert.match( md, /- Clears in: never at this rate/ );
@@ -539,7 +539,7 @@ test( "schedule: unverified, unscheduled, and unreported say so; the people bloc
   assert.match( abstractMarkdown( named, TODAY ), /- Told: rick, maria/ );
   const some = abstractMarkdown( { ...find( "duplicate-check" ), schedule : { entries : [ "0 3 * * *", "0 4 * * *" ], last_due : null, next_due : null, grace_minutes : null, grace_seconds : null } }, TODAY );
   assert.ok( some.includes( "- Runs: 0 3 \\* \\* \\*; 0 4 \\* \\* \\*" ), "the stars are escaped so markdown shows them as written" );
-  assert.equal( abstractMarkdown( { ...find( "duplicate-check" ), target : "lupin" }, TODAY ).split( "\n" )[ 0 ], "# Duplicate check (lupin)" );
+  assert.equal( abstractMarkdown( { ...find( "duplicate-check" ), target : "lupin" }, TODAY ).split( "\n" )[ 0 ], "# Duplicate check (Lupin) (lupin)" );
 } );
 
 test( "the abstract never lets job-writer text act as markdown, and only a path on this server becomes a link", () => {
@@ -1169,7 +1169,7 @@ test( "row 98df60ff: a job's abstract opens with its description, straight after
   const job = find( "duplicate-check" );
   assert.ok( job.description.length > 40, "the fixture job carries its registry text" );
   const md = abstractMarkdown( job, TODAY );
-  assert.ok( md.startsWith( `# Duplicate check\n\n${ job.description }\n` ), md.slice( 0, 200 ) );
+  assert.ok( md.startsWith( `# Duplicate check (Lupin)\n\n${ job.description }\n` ), md.slice( 0, 200 ) );
   assert.ok( md.indexOf( job.description ) < md.indexOf( "## Reasons" ) );
 } );
 

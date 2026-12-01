@@ -309,6 +309,7 @@ def test_a_note_and_a_page_name_the_repo_of_the_folder_they_were_read_from( tmp_
     assert snap[ "repo" ] == "scratch-app"
     assert st.note_of( hist.read_lines( folder )[ -1 ], snap ).startswith( "Duplicate check daily run on scratch-app: " )
     assert "Duplicate check: scratch-app " in st.render_html( snap )
+    assert "<title>Duplicate check status: scratch-app</title>" in st.render_html( snap )
     assert st.snapshot( tmp_path / "elsewhere", NOW )[ "repo" ] == "lupin"
 
 
