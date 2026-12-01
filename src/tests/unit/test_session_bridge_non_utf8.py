@@ -113,6 +113,28 @@ def test_the_turn_age_watchdog_lists_the_good_session( folder ):
     assert [ s[ "session_id" ] for s in TurnAgeWatchdog._default_session_lister( None ) ] == [ GOOD ]
 
 
+def test_the_watchdog_lister_projects_the_four_fields_of_each_live_bridge( folder, monkeypatch ):
+    monkeypatch.setattr( sb, "_can_trust_host_pids", lambda: True )
+    # Linux pids stop at 2**22, so this one names no process.
+    ( folder / "cc-999999999.json" ).write_text( json.dumps( { "session_id": "dead" } ) )
+    ( folder / "cc-listener-1.json" ).write_text( json.dumps( { "session_id": "sidecar" } ) )
+    ( folder / "cc-good.json" ).write_text( json.dumps(
+        { "stable_session_id": GOOD, "tmux_session": "t1", "transcript_path": "/t.jsonl" } ) )
+    assert TurnAgeWatchdog._default_session_lister( None ) == [
+        { "session_id": GOOD, "persona": None, "tmux_session": "t1", "transcript_path": "/t.jsonl" } ]
+
+
+@pytest.mark.parametrize( "session_ids", [ None, 5, "abc" ] )
+def test_a_bridge_whose_session_ids_is_not_a_list_is_still_listed( folder, session_ids ):
+    ( folder / "cc-good.json" ).write_text( json.dumps( { "session_id": GOOD, "session_ids": session_ids } ) )
+    assert [ all_ids for _, _, all_ids in sb.iter_live_bridges() ] == [ [ GOOD ] ]
+
+
+def test_the_watchdog_lister_answers_nothing_for_a_missing_folder( tmp_path, monkeypatch ):
+    monkeypatch.setattr( sb, "SESSION_DIR", tmp_path / "absent" )
+    assert TurnAgeWatchdog._default_session_lister( None ) == [ ]
+
+
 def test_the_buffer_janitor_still_counts_the_good_bridge_as_live( folder ):
     assert stale_buffer_janitor.list_bridge_live_hashes( folder, time.time(), 3600 ) == { GOOD[ :8 ] }
 

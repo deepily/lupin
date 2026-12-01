@@ -911,6 +911,7 @@ def iter_live_bridges():
         - skips a cc-{pid}.json whose pid is dead, when host pids can be trusted
         - skips a file that is unreadable or not JSON
         - all_ids = session_ids, then session_id, then stable_session_id, de-duplicated
+        - a session_ids value that is not a list counts as empty
         - yields in glob order
     """
     trust_host_pids = _can_trust_host_pids()
@@ -924,7 +925,8 @@ def iter_live_bridges():
         try:
             data = _load_bridge_object( path )
 
-            all_ids = list( data.get( "session_ids", [] ) )
+            known   = data.get( "session_ids" )
+            all_ids = list( known ) if isinstance( known, list ) else []
             for field in ( "session_id", "stable_session_id" ):
                 val = data.get( field, "" )
                 if val and val not in all_ids:
