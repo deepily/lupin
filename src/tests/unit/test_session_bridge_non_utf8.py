@@ -86,6 +86,23 @@ def test_a_persona_lookup_runs_to_the_end( folder ):
     assert session_spawner._resolve_session_persona_name( folder, GOOD ) == "Good"
 
 
+def test_a_bridge_that_is_not_an_object_does_not_stop_either_lookup( folder ):
+    ( folder / "cc-a-list.json" ).write_text( json.dumps( [ 1, 2 ] ) )
+    assert session_spawner._capture_reap_identity( folder, "t1" )[ "session_id" ] == GOOD
+    assert session_spawner._resolve_session_persona_name( folder, GOOD ) == "Good"
+
+
+def test_the_spawner_walk_keeps_a_dead_pids_bridge_and_skips_sidecars( folder ):
+    # Linux pids stop at 2**22, so this one names no process.
+    dead = folder / "cc-999999999.json"
+    dead.write_text( json.dumps( { "session_id": "dead", "tmux_session": "gone" } ) )
+    for sidecar in ( "cc-listener-1.json", "cc-buffer-1.json" ):
+        ( folder / sidecar ).write_text( json.dumps( { "session_id": "sidecar" } ) )
+    found = [ data[ "session_id" ] for _, data in session_spawner._iter_session_bridges( folder ) ]
+    assert found == [ "dead", GOOD ]
+    assert session_spawner._capture_reap_identity( folder, "gone" )[ "bridge_path" ] == dead
+
+
 def test_the_persona_index_counts_it_as_unattributable( folder ):
     index, unattributable, corrupt = session_spawner._scan_persona_by_tmux_session( folder )
     assert ( list( index ), unattributable, corrupt ) == ( [ "t1" ], 1, [] )

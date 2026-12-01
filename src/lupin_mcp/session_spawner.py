@@ -37,7 +37,7 @@ from lupin_mcp import reap_memento
 from lupin_mcp import reap_branch
 from lupin_mcp import worker_voice_mode
 from cosa.agents.shared import seat_teardown
-from lupin_cli.claude_code.hooks.lib.sessions_dir import sessions_dir
+from lupin_cli.claude_code.hooks.lib.sessions_dir import sessions_dir, iter_bridge_paths
 from lupin_cli.claude_code.hooks.lib.persona_name_hold import write_name_holds
 from cosa.agents.utils.sender_id import detect_project
 from cosa.utils.main_checkout import main_checkout_of, run_git
@@ -1280,6 +1280,36 @@ def spawn_sessions(
     }
 
 
+def _iter_session_bridges( session_dir ):
+    """
+    Yield ( path, data ) for each bridge in `session_dir` that holds a JSON object.
+
+    A reap and a persona lookup need bridges whose process is already dead, so no pid is
+    checked here. `session_bridge.iter_live_bridges` drops those.
+
+    Requires:
+        - session_dir is a Path, or any object with a `glob( pattern )` method
+
+    Ensures:
+        - buffer and listener sidecar files are skipped
+        - a file that is unreadable, not text, not JSON or not a JSON object is skipped
+        - yields in glob order
+        - a directory that cannot be listed yields nothing
+        - never raises
+    """
+    from lupin_cli.claude_code.hooks.lib.session_bridge import _load_bridge_object
+    try:
+        candidates = list( iter_bridge_paths( session_dir ) )
+    except OSError:
+        return
+    for path in candidates:
+        try:
+            data = _load_bridge_object( path )
+        except ( ValueError, OSError ):    # ValueError: not a JSON object, or not text at all
+            continue
+        yield path, data
+
+
 def _capture_reap_identity( session_dir: Path, tmux_session: str ) -> Optional[ Dict[ str, Any ] ]:
     """
     Capture { bridge_path, persona, sender_id, session_id } for a soon-to-be-
@@ -1288,17 +1318,7 @@ def _capture_reap_identity( session_dir: Path, tmux_session: str ) -> Optional[ 
     (sender_id + persona both derive from the bridge). Returns None when no
     bridge matches or is unreadable. Never raises.
     """
-    try:
-        candidates = list( session_dir.glob( "cc-*.json" ) )
-    except OSError:
-        return None
-    for path in candidates:
-        if "buffer" in path.name or "listener" in path.name:
-            continue
-        try:
-            data = json.loads( path.read_text() )
-        except ( ValueError, OSError ):    # ValueError: not JSON, or not text at all
-            continue
+    for path, data in _iter_session_bridges( session_dir ):
         if data.get( "tmux_session" ) != tmux_session:
             continue
         session_id = data.get( "stable_session_id" ) or data.get( "session_id" )
@@ -1446,17 +1466,7 @@ def _resolve_session_persona_name( session_dir, session_id ):
     """
     if not session_id:
         return None
-    try:
-        candidates = list( session_dir.glob( "cc-*.json" ) )
-    except OSError:
-        return None
-    for path in candidates:
-        if "buffer" in path.name or "listener" in path.name:
-            continue
-        try:
-            data = json.loads( path.read_text() )
-        except ( ValueError, OSError ):    # ValueError: not JSON, or not text at all
-            continue
+    for _path, data in _iter_session_bridges( session_dir ):
         if data.get( "stable_session_id" ) == session_id or data.get( "session_id" ) == session_id:
             persona = data.get( "voice_persona" )
             return persona.get( "name" ) if isinstance( persona, dict ) else persona
