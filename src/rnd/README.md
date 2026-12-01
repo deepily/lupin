@@ -245,4 +245,6 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 
 **Code reuse review**: [**Dev-database test runs take turns (2026-11-30)**](v0.2.5/2026.11.30-dev-database-run-lock-reuse-review.md) — row `b563f888`. The outcome lines for the run lock's three functions.
 
+**Code reuse review**: [**The gcloud login check (2026-12-01)**](v0.2.5/2026.12.01-gcloud-login-check-reuse-review.md) — row `505b707a`. The rulings on the new job's functions.
+
 **Code reuse review**: [**One builder for the operator's typed message (2026-12-01)**](v0.2.5/2026.12.01-operator-message-builder-reuse-review.md) — row `dffdb225`. The rulings and outcome lines for the shared notify-request builder.

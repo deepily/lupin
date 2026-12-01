@@ -984,6 +984,40 @@
       "schedule": [],
       "summary_path": "{root}/io/jobs/pokes/job-summary.json",
       "owner_confirmed": true
+    },
+    {
+      "job": "gcloud-login-check",
+      "enabled_key": "cron job gcloud-login-check enabled",
+      "catalog": "L33",
+      "title": "Cloud login check",
+      "description": "At start-up and every half hour this checks that this computer is still signed in to the cloud account. When it is not, it sends an urgent message naming the command that fixes it, and it sends an all-clear once the sign-in works again. It then restarts the daily test promotion if that failed for this reason and is switched on.",
+      "owner": "mr-radio",
+      "schedule": [
+        {
+          "cron": "*/30 * * * *"
+        },
+        {
+          "after_boot_seconds": 300
+        }
+      ],
+      "summary_path": "{root}/io/jobs/gcloud-login-check/job-summary.json",
+      "run": {
+        "argv": [
+          "{python}",
+          "-m",
+          "lupin_mcp.gcloud_login_check"
+        ],
+        "env": {}
+      },
+      "owner_confirmed": false,
+      "cron_managed": true,
+      "cron_log": "{home}/.lupin/logs/gcloud-login-check.log",
+      "cron_tag": "gcloud-login-check",
+      "clean_exit_codes": [
+        0,
+        2,
+        4
+      ]
     }
   ]
 }

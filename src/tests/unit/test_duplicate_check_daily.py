@@ -802,6 +802,15 @@ def test_the_live_notifier_posts_one_high_priority_alert_and_is_true_only_on_200
     assert dd.live_notifier( "s", "a", { }, query=lambda *a: ( 500, "" ), api_key=lambda: "k", target_of=lambda e: "rick@x" ) is False
 
 
+def test_the_live_notifier_names_the_job_that_sends():
+    seen  = [ ]
+    query = lambda base, key, path, params: seen.append( params[ "sender_id" ] ) or ( 200, "" )
+    seams = { "query": query, "api_key": lambda: "k", "target_of": lambda e: "rick@x" }
+    dd.live_notifier( "s", "a", { }, **seams )
+    dd.live_notifier( "s", "a", { }, job="another-job", **seams )
+    assert seen == [ "claude.code@lupin.deepily.ai#duplicate-check-daily", "claude.code@lupin.deepily.ai#another-job" ]
+
+
 def test_the_live_notifier_never_raises_on_a_missing_key_or_recipient():
     def broken( *a ): raise OSError( "no key" )
     assert dd.live_notifier( "s", "a", { }, query=lambda *a: ( 200, "" ), api_key=broken, target_of=lambda e: "r" ) is False

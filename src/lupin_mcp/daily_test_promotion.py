@@ -14,6 +14,8 @@ schema at head, the roles and a tester login. The login is checked on the VM fro
 job holds no credential, passes none on a command line and sends none over the network.
 
 A row is filed only when a person must decide. The cases are a failed promotion, a rollback that also failed and a VM that cannot be reached.
+A lapsed gcloud login on this host is named as that, not as an unreachable VM or a failed rollback.
+A deploy the VM refused because its tree has local changes is named as that: nothing changed there, so nothing is rolled back.
 Another is a VM that answers and holds no readable sha stamp. A run that finds that is not retried, since only a person can restore the stamp.
 The last case is a VM that stayed behind the branch for STALE_DAYS days. Deferrals count toward those days.
 
@@ -41,6 +43,7 @@ import cosa.utils.util as cu
 from cosa.config import app_timezone
 from cosa.rest import job_cron
 from cosa.rest import job_registry as jr
+from cosa.utils import gcloud_login
 from cosa.utils import secret_redaction
 from cosa.utils.atomic_json import load_json_dict, write_json_atomic
 from lupin_mcp import duplicate_check_daily as dcd
@@ -65,6 +68,7 @@ STEP_NAMES     = { "preflight": "post-preflight", "idle": "idle-read" }      # o
 SECRET_ENV     = ( "JEV_API_TOASTER", )         # deploy handles this key and its name does not read as a credential
 ROW_PRIORITY   = "P5"      # the store lets a worker file only at P5, and a stamp with no session id reads as a worker; a manager raises the row
 RUNNING        = "RUNNING"
+DIRTY_MARK     = "VM_DIRTY_REFUSED:"      # lupin-vm.sh deploy prints this and stops before the VM's reset
 PUSH_DIST_WARNING = "WARN: push-dist FAILED"      # lupin-vm.sh deploy warns with this on stdout and still exits 0
 SHA_LINE       = re.compile( r"^([0-9a-f]{40})(?:\s|$)" )      # the stamp's first field: a full sha, never the wrapper's own "[lupin-vm] + ..." log line
 TRIGGER_NAMES  = { "cron": "cron", "reboot": "boot", "hand": "hand", "landing": "landing" }
@@ -78,7 +82,9 @@ ROLLED_BACK    = "rolled-back"
 ROLLBACK_FAIL  = "rollback-failed"
 VM_FAILED      = "vm-unreachable"
 NO_STAMP       = "vm-no-stamp"      # the VM answered and holds no readable sha stamp: nothing is deployed and the run is not retried
-SUMMARY_OF     = { PROMOTED: "clean", UP_TO_DATE: "clean", DEFERRED: "carried", ROLLED_BACK: "failed", ROLLBACK_FAIL: "failed", VM_FAILED: "failed", NO_STAMP: "failed" }
+LOGIN_EXPIRED  = "gcloud-login-expired"      # not retried by the watcher: gcloud_login_check starts it again once the login works
+DIRTY_REFUSED  = "refused-vm-tree-dirty"      # the VM refused the deploy and nothing changed there
+SUMMARY_OF     = { PROMOTED: "clean", UP_TO_DATE: "clean", DEFERRED: "carried", ROLLED_BACK: "failed", ROLLBACK_FAIL: "failed", VM_FAILED: "failed", NO_STAMP: "failed", LOGIN_EXPIRED: "failed", DIRTY_REFUSED: "failed" }
 
 
 def run_command( argv, timeout ):
@@ -114,6 +120,7 @@ class Vm:
         Ensures:
             - nothing is called until a method is used
             - sha is None and phase is empty until a run sets them; they label a failure file
+            - login_lapsed and refused are False until a call shows a lapsed gcloud login or a dirty-tree refusal
         """
         self.root   = pathlib.Path( root )
         self.script = str( self.root / VM_SCRIPT )
@@ -121,6 +128,8 @@ class Vm:
         self.sha    = None
         self.phase  = ""
         self.saved  = []
+        self.login_lapsed = False
+        self.refused      = False
 
     def call( self, kind, *args, good=None ):
         """
@@ -151,7 +160,9 @@ class Vm:
             - replaces, before writing, what secret_redaction.redact_output covers: this host's credential and SECRET_ENV values,
               values under credential names, and URL passwords
             - appends the file's path, relative to the root, to saved; a write that fails appends the reason instead and raises nothing, so the rollback goes on
+            - sets login_lapsed when err reads as a lapsed gcloud login
         """
+        if gcloud_login.login_expired( err ): self.login_lapsed = True
         step   = f"{self.phase}{STEP_NAMES.get( kind, kind )}"
         now    = datetime.datetime.now().astimezone()
         name   = f"{FAILURE_DIR}/{now:%Y%m%dT%H%M%S%f}-{step}-{( self.sha or 'no-sha' )[ :12 ]}.log"
@@ -221,10 +232,13 @@ class Vm:
 
         Ensures:
             - returns True when `deploy <ref>` exited 0
+            - sets refused when this deploy stopped because the VM's tree has local changes
             - keeps the call's output also when it exited 0 after warning that push-dist failed, since the post
               preflight then fails and only the deploy's own output says why the bundles were not sent
         """
-        return self.call( "deploy", "deploy", ref, good=lambda code, out: code == 0 and PUSH_DIST_WARNING not in out )[ 0 ] == 0
+        code, out    = self.call( "deploy", "deploy", ref, good=lambda code, out: code == 0 and PUSH_DIST_WARNING not in out )
+        self.refused = code != 0 and any( line.startswith( DIRTY_MARK ) for line in out.splitlines() )
+        return code == 0
 
     def smoke( self ):
         """
@@ -281,13 +295,14 @@ def row_payload( kind, sha, detail, owner, extra_key=None ):
     Build the store row for one decision.
 
     Requires:
-        - kind is failed, rollback-failed, vm-unreachable, vm-no-stamp or stale; sha is the picked sha; owner is a persona
+        - kind is failed, rollback-failed, vm-unreachable, vm-no-stamp, login-expired, vm-dirty or stale; sha is the picked sha; owner is a persona
 
     Ensures:
         - returns a payload at ROW_PRIORITY whose correlation key names the kind and the sha (or extra_key), so a repeat of the same fault is one row
     """
     titles = { "failed": "the daily promotion failed and was rolled back", "rollback-failed": "URGENT, the daily promotion failed and its rollback failed too",
-               "vm-unreachable": "the daily promotion could not reach the test VM", "vm-no-stamp": "the test VM has no sha stamp", "stale": f"the test VM has been behind the branch for {STALE_DAYS} days" }
+               "vm-unreachable": "the daily promotion could not reach the test VM", "vm-no-stamp": "the test VM has no sha stamp",
+               "login-expired": "the gcloud login on the dev host has expired", "vm-dirty": "the deploy was refused because the test VM tree has local changes", "stale": f"the test VM has been behind the branch for {STALE_DAYS} days" }
     return { "item_class": "task", "title": f"[LUPIN] Daily test promotion: {titles[ kind ]} ({sha[ :12 ]})", "project": "lupin", "body": detail, "owner_persona": owner,
              "accountable_manager": owner, "priority": ROW_PRIORITY, "created_by": filer_created_by( owner, JOB ),
              "correlation_key": f"{KEY_PREFIX}{kind}-{extra_key or sha[ :12 ]}" }
@@ -373,13 +388,18 @@ def promote( root, vm, sha, previous ):
         - previous is the sha the VM ran before the deploy, or None
 
     Ensures:
-        - returns ( result, stage, detail ) where result is promoted, rolled-back or rollback-failed
+        - returns ( result, stage, detail ) where result is promoted, rolled-back, rollback-failed or refused-vm-tree-dirty
+        - a deploy refused for local changes on the VM is not rolled back, since nothing changed there, and the detail names the fix
         - a failure rolls back to previous and smokes again; with no previous or a previous this checkout does not hold, the rollback fails and says why
         - labels the VM's failure files with the sha being deployed, and the rollback's with a rollback- step
     """
     vm.sha = sha
     failed = with_ref( root, sha, deploy_and_smoke( vm ) )
     if failed is None: return PROMOTED, None, f"the VM now runs {sha[ :12 ]}"
+    if failed == "deploy" and vm.refused:
+        return DIRTY_REFUSED, failed, ( f"refused: VM tree has local changes, so {sha[ :12 ]} was not deployed and nothing changed on the VM; "
+                                        f"commit or discard the files the output names on the VM, or run {VM_SCRIPT} deploy <branch> --discard-vm-changes "
+                                        "to save them as a patch and discard them" )
     if previous is None or not holds_commit( root, previous ):
         return ROLLBACK_FAIL, failed, f"{failed} failed on {sha[ :12 ]}; the sha the VM ran before ({previous}) is unknown here, so no rollback was possible"
     vm.sha, vm.phase = previous, "rollback-"
@@ -415,6 +435,21 @@ def settle( root, vm, sha, state, found ):
     return result, stage, detail
 
 
+def name_login( vm, result, stage, detail ):
+    """
+    Name a lapsed gcloud login as the cause of a run it stopped.
+
+    Requires:
+        - the run's calls have been made, so vm.login_lapsed is settled
+
+    Ensures:
+        - turns vm-unreachable, deferred and rollback-failed into gcloud-login-expired when a call showed a lapsed login, keeping the old detail in brackets
+        - returns any other result, and any run with a working login, as it was
+    """
+    if not vm.login_lapsed or result not in ( VM_FAILED, DEFERRED, ROLLBACK_FAIL ): return result, stage, detail
+    return LOGIN_EXPIRED, stage, f"gcloud login expired; run `{gcloud_login.FIX_COMMAND}` on the dev host ({detail})"
+
+
 def decide( root, vm, sha, state ):
     """
     Settle one run for a picked sha.
@@ -428,13 +463,14 @@ def decide( root, vm, sha, state ):
         - any other case starts the VM when needed, reads the sha it runs and settles the run when equal
         - a busy or unknown test server defers the run
         - the VM's power state is restored before returning, in every case that started it
+        - a run stopped by a lapsed gcloud login is named so, by `name_login`
     """
     if state.get( "last_promoted_sha" ) == sha: return UP_TO_DATE, None, f"the VM already runs {sha[ :12 ]} (stored)"
     vm.sha = sha
     found  = vm.power()
-    if found is None: return VM_FAILED, "vm-status", "the instance state could not be read"
+    if found is None: return name_login( vm, VM_FAILED, "vm-status", "the instance state could not be read" )
     try:
-        return settle( root, vm, sha, state, found )
+        return name_login( vm, *settle( root, vm, sha, state, found ) )
     finally:
         if found != RUNNING: vm.restore( found )
 
@@ -448,7 +484,7 @@ def conclude( parts, now, trigger, result, stage, detail, started, state ):
 
     Ensures:
         - writes the job summary and the state file
-        - keys the vm-no-stamp row by the day the VM fell behind, so later tips in that stretch file no second row
+        - keys the vm-no-stamp, login-expired and vm-dirty rows by the day the VM fell behind, so later tips in that stretch file no second row
         - files at most one row: the failure row, else the stale row; a row that cannot be sent is named in the evidence
         - names every failure file in the row's body, the evidence and the printed line
         - a deferred result writes the sha to DEFERRED_TIP, and a vm-unreachable result writes the sha and UNREACHABLE_MARK there
@@ -458,11 +494,12 @@ def conclude( parts, now, trigger, result, stage, detail, started, state ):
     root, store, owner, sha = parts[ "root" ], parts[ "store" ], parts[ "owner" ], parts[ "sha" ]
     state[ "last_attempt_at" ] = js.iso_now( now )
     state[ "last_result" ]     = result
-    behind_state( state, now, result in ( DEFERRED, ROLLED_BACK, ROLLBACK_FAIL, VM_FAILED, NO_STAMP ) )
-    kind  = { ROLLED_BACK: "failed", ROLLBACK_FAIL: "rollback-failed", VM_FAILED: "vm-unreachable", NO_STAMP: "vm-no-stamp" }.get( result )
+    behind_state( state, now, result in ( DEFERRED, ROLLED_BACK, ROLLBACK_FAIL, VM_FAILED, NO_STAMP, LOGIN_EXPIRED, DIRTY_REFUSED ) )
+    kind  = { ROLLED_BACK: "failed", ROLLBACK_FAIL: "rollback-failed", VM_FAILED: "vm-unreachable", NO_STAMP: "vm-no-stamp",
+              LOGIN_EXPIRED: "login-expired", DIRTY_REFUSED: "vm-dirty" }.get( result )
     since = None if kind else stale_due( state, now )
     if since is not None: kind = "stale"
-    day   = state[ "behind_since" ][ :10 ] if result == NO_STAMP else since[ :10 ] if since else None
+    day   = state[ "behind_since" ][ :10 ] if result in ( NO_STAMP, LOGIN_EXPIRED, DIRTY_REFUSED ) else since[ :10 ] if since else None
     if parts[ "saved" ]: detail = f"{detail}; output: {', '.join( parts[ 'saved' ] )}"
     note = detail
     if kind is not None:

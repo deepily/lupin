@@ -776,7 +776,7 @@ def baseline_installed( cmd=None ):
     return read.returncode == 0 and any( line.rstrip().endswith( CRON_TAG ) and " --baseline" in line for line in read.stdout.splitlines() )
 
 
-def live_notifier( message, abstract, environ=None, query=None, api_key=None, target_of=None, priority="high", kind="alert", repo=chs.DEFAULT_REPO ):
+def live_notifier( message, abstract, environ=None, query=None, api_key=None, target_of=None, priority="high", kind="alert", repo=chs.DEFAULT_REPO, job="duplicate-check-daily" ):
     """
     Send Rick one notification, a high-priority alert unless told otherwise.
 
@@ -784,14 +784,14 @@ def live_notifier( message, abstract, environ=None, query=None, api_key=None, ta
         - query is a callable ( base, key, path, params ) returning ( status, text ), or None for the live one; api_key and target_of likewise
     Ensures:
         - returns True when the server answered 200
-        - the sender names the repo the run judged, Lupin by default
+        - the sender names the repo the run judged, Lupin by default, and the job, the duplicate check by default
         - never raises: no key, no recipient or a failed post returns False
     """
     from cosa.utils import hook_link_tick as hlt
     environ = os.environ if environ is None else environ
     try: base, key, target = hlt.notify_route( environ, "LUPIN_API_BASE", lt.DEFAULT_API_BASE, api_key=api_key, target_of=target_of )
     except Exception: return False
-    status, _ = hlt.send_notify( base, key, target, message, abstract, f"claude.code@{repo}.deepily.ai#duplicate-check-daily", priority=priority, kind=kind, query=query or hlt.post_query )
+    status, _ = hlt.send_notify( base, key, target, message, abstract, f"claude.code@{repo}.deepily.ai#{job}", priority=priority, kind=kind, query=query or hlt.post_query )
     return status == 200
 
 

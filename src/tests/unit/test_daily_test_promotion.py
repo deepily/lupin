@@ -802,3 +802,78 @@ def test_the_jev_key_line_is_hidden_even_when_this_host_does_not_hold_the_key( r
     vm.deploy( "b" )
     [ ( _, text ) ] = _failures( repo )
     assert "from-the-vm" not in text and "export JEV_API_TOASTER=" in text
+
+
+# ── a lapsed gcloud login and a dirty VM tree are named as themselves ────
+
+LAPSE   = ( "ERROR: (gcloud.compute.instances.describe) There was a problem refreshing your current auth tokens: Reauthentication failed. "
+            "cannot prompt during non-interactive execution.\nPlease run:\n\n  $ gcloud auth login\n" )
+REFUSAL = ( "FETCHED\nVM_DIRTY_TREE: uncommitted changes in /mnt/lupin-data/lupin that a reset would discard:\n M docker-compose.cloud-gpu.yml\n"
+            "VM_DIRTY_REFUSED: deploy stopped before the reset; commit them, or re-run with --discard-vm-changes to save a patch and discard\n" )
+
+
+def test_an_unreadable_state_under_a_lapsed_login_says_the_login_expired( repo ):
+    runner = Runner( **{ "vm-status": ( 1, "", LAPSE ) } )
+    result, stage, detail = dtp.decide( str( repo ), vm_of( runner ), repo.new, { } )
+    assert ( result, stage ) == ( dtp.LOGIN_EXPIRED, "vm-status" )
+    assert detail == "gcloud login expired; run `gcloud auth login` on the dev host (the instance state could not be read)"
+
+
+@pytest.mark.parametrize( "replies", [
+    { "run": ( 1, "", LAPSE ) },                                                                       # was vm-unreachable
+    { "run": ( 0, "a" * 40 + "\n" ), "test-server idle": ( 2, "", LAPSE ) },                            # was deferred
+    { "run": ( 0, "a" * 40 + "\n" ), "deploy": ( 1, "", LAPSE ) },                                      # was rollback-failed
+] )
+def test_every_run_a_lapsed_login_stops_is_named_for_it( repo, replies ):
+    runner = Runner( **{ "vm-status": ( 0, "RUNNING" ), **replies } )
+    result, _stage, detail = dtp.decide( str( repo ), vm_of( runner ), repo.new, { } )
+    assert result == dtp.LOGIN_EXPIRED and detail.startswith( "gcloud login expired" )
+
+
+def test_a_login_that_works_leaves_the_old_names_alone():
+    vm = vm_of( Runner() )
+    assert dtp.name_login( vm, dtp.VM_FAILED, "vm-sha", "d" ) == ( dtp.VM_FAILED, "vm-sha", "d" )
+    vm.login_lapsed = True
+    assert dtp.name_login( vm, dtp.PROMOTED, None, "d" ) == ( dtp.PROMOTED, None, "d" )
+    assert dtp.name_login( vm, dtp.ROLLED_BACK, "deploy", "d" ) == ( dtp.ROLLED_BACK, "deploy", "d" )
+
+
+def test_a_deploy_refused_for_a_dirty_vm_tree_is_not_rolled_back_and_names_the_fix( repo ):
+    runner = Runner( deploy=( 1, REFUSAL ) )
+    result, stage, detail = dtp.promote( str( repo ), vm_of( runner ), repo.new, repo.old )
+    assert ( result, stage ) == ( dtp.DIRTY_REFUSED, "deploy" )
+    assert detail.startswith( "refused: VM tree has local changes" ) and "--discard-vm-changes" in detail and "rollback" not in detail
+    assert runner.calls == [ "deploy" ]
+
+
+def test_the_refusal_mark_counts_only_on_a_failed_deploy_that_printed_it():
+    assert vm_of( Runner( deploy=( 0, REFUSAL ) ) ).deploy( "r" ) is True
+    vm = vm_of( Runner( deploy=[ ( 1, REFUSAL ), ( 1, "something else" ) ] ) )
+    assert vm.deploy( "r" ) is False and vm.refused is True
+    assert vm.deploy( "r" ) is False and vm.refused is False
+    vm = vm_of( Runner( deploy=( 1, "reset: refuse if the tree is dirty (VM_DIRTY_REFUSED: in a description)" ) ) )
+    assert vm.deploy( "r" ) is False and vm.refused is False
+
+
+@pytest.mark.parametrize( "replies, result, kind, words", [
+    ( { "vm-status": ( 1, "", LAPSE ) }, "gcloud-login-expired", "login-expired", "the gcloud login on the dev host has expired" ),
+    ( { "vm-status": ( 0, "RUNNING" ), "run": ( 0, "OLD\n" ), "deploy": ( 1, REFUSAL ) }, "refused-vm-tree-dirty", "vm-dirty", "the test VM tree has local changes" ),
+] )
+def test_each_new_result_is_recorded_as_failed_and_files_one_row_for_the_stretch( repo, replies, result, kind, words ):
+    if "run" in replies: replies = { **replies, "run": ( 0, f"{repo.old}\n" ) }
+    store = Store()
+    for sha in ( repo.new, repo.old[ ::-1 ] ):
+        state_dir = repo / "io" / "jobs" / "test-promotion"
+        state_dir.mkdir( parents=True, exist_ok=True )
+        ( state_dir / dtp.DEFERRED_TIP ).write_text( f"{repo.new}\n" )
+        vm    = dtp.Vm( str( repo ), Runner( **replies ) )
+        state = load_json_dict( state_dir / "state.json" )
+        parts = { "root": str( repo ), "store": store, "owner": "mr radio", "sha": repo.new, "summary": str( state_dir / "job-summary.json" ),
+                  "state_path": state_dir / "state.json", "saved": vm.saved }
+        got   = dtp.decide( str( repo ), vm, repo.new, state )
+        assert dtp.conclude( parts, NOW, "cron", *got, js.iso_now( NOW ), state ) == 1
+    ( key, row ), = store.rows.items()
+    assert key == f"epic:daily-test-promotion-{kind}-{NOW.isoformat()[ :10 ]}" and words in row[ "title" ]
+    assert load_json_dict( state_dir / "state.json" )[ "last_result" ] == result
+    assert js.read_summary( state_dir / "job-summary.json" )[ "last_attempt" ][ "failure" ] == result
+    assert not ( state_dir / dtp.DEFERRED_TIP ).exists(), "neither is retried by the landing watcher"
