@@ -14,24 +14,18 @@
     line-height         : calc(var(--persona-badge-icon-size) * var(--persona-badge-line-height));
 }
 
-/* The multiplexer hides its focus bar while there are no sender icons. The globe stays reachable,
-   and the bar takes no room: it is a line of no height, and the globe sits above its right end.
+/* The multiplexer hides its focus bar while there are no sender icons. The globe stays reachable:
+   the bar is then only as tall as the globe, which sits at its right end. It stays in the page flow
+   and does not stick, so the globe never covers another control (bug 3fd014d6).
    The legacy bar is never hidden, empty or not, so these rules name the multiplexer's bar only. */
 #cc-session-strip[data-testid="multiplexer-cc-session-strip"][hidden]:has(.fleet-map-globe) {
     display    : block;
-    position   : relative;
-    block-size : 0;
+    position   : static;
     margin     : 0;
     padding    : 0;
     border     : 0;
     background : none;
     box-shadow : none;
-}
-
-#cc-session-strip[data-testid="multiplexer-cc-session-strip"][hidden] #cc-strip-toggles {
-    position         : absolute;
-    inset-block-end  : 0;
-    inset-inline-end : 0;
 }
 
 #cc-session-strip[data-testid="multiplexer-cc-session-strip"][hidden] #cc-strip-icons,
