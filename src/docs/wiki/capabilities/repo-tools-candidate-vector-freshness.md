@@ -4,7 +4,7 @@ pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
   - cosa.repo.symindex.candidates.freshness.index_manifest@10c4b1733b
   - cosa.repo.symindex.candidates.freshness.utc_now@469c33c8eb
-  - cosa.repo.symindex.candidates.freshness.write_build_info@0a830f02bf
+  - cosa.repo.symindex.candidates.freshness.write_build_info@efb978d0cf
   - cosa.repo.symindex.candidates.freshness.read_build_info@53135f9eb5
   - cosa.repo.symindex.candidates.freshness.read_manifest@ab056170b8
   - cosa.repo.symindex.candidates.freshness.refresh_lock@66437fa2a3

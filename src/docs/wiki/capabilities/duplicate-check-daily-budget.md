@@ -2,7 +2,7 @@
 capability: duplicate-check-daily-budget
 pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
-  - lupin_mcp.duplicate_check_daily.calls_left@0ae75e1843
+  - lupin_mcp.duplicate_check_daily.calls_left@eb59f615df
   - lupin_mcp.duplicate_check_daily.SpendRefused@71a0de09ed
   - lupin_mcp.duplicate_check_history.calls_on@7b43c5f0c9
   - cosa.repo.code_health_settings.daily_call_budget@0abcde900c

@@ -4,7 +4,7 @@ pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
   - cosa.repo.symindex.vector_status.read_stale_hours@6e7b2229bf
   - cosa.repo.symindex.vector_status.age_hours@7805d161b6
-  - cosa.repo.symindex.vector_status.compute@ff68e32f93
+  - cosa.repo.symindex.vector_status.compute@b17f3dabb6
   - cosa.repo.symindex.vector_status.stale_row@0b455e1d02
   - cosa.repo.symindex.vector_status.check@a2c6f4ff66
   - cosa.repo.symindex.vector_status.main@19db45d16d

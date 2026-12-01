@@ -4,13 +4,13 @@ pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
   - lupin_mcp.duplicate_check_daily.adaptive_run@9ef5851f1f
   - lupin_mcp.duplicate_check_daily.chunk_for@77597b14ca
-  - lupin_mcp.duplicate_check_daily.announce@aca958e049
+  - lupin_mcp.duplicate_check_daily.announce@f81a49c688
   - lupin_mcp.duplicate_check_daily.backoff_until@934c9d09e7
   - lupin_mcp.duplicate_check_daily.usage_since@b98940389b
   - lupin_mcp.duplicate_check_daily.live_noter@616613f854
   - lupin_mcp.duplicate_check_daily.live_urgent@6453f12e3d
-  - lupin_mcp.duplicate_check_daily.live_rows_by_mark@afbe80fda0
-  - lupin_mcp.duplicate_check_daily.finish@c3a210a521
+  - lupin_mcp.duplicate_check_daily.live_rows_by_mark@89ca80f58d
+  - lupin_mcp.duplicate_check_daily.finish@35c37689a9
   - lupin_mcp.duplicate_check_daily.run_lock@819b3ad17e
   - lupin_mcp.duplicate_check_daily.exit_code@5ef0282ce7
 ---
@@ -25,11 +25,12 @@ The hourly mode of `lupin_mcp.duplicate_check_daily` (`--adaptive`), the alerts 
 - `usage_since( before, after, calls )` is the difference of two usage tallies, with the cost rounded to four places. It returns None when calls were made and the SDK reported none, because then the tokens are unknown, not zero.
 
 ## Alerts and the summary
+- Every notice from `announce` names the folder's repo, and every link opens that repo's status page (`/app/duplicate-check?repo=<repo>`).
 - `announce` sends an urgent alert for a failed run (a branch-guard refusal sent its own). It sends one for a rate limit and one for 20 or more calls that judged nothing. It sends one more when the projected zero date moves later by more than a day. A run that did something or left a backlog gets one low-priority note.
 - A hook that is missing sends nothing, and one that raises is ignored, so a broken notifier never changes what a run recorded.
 - `live_urgent` and `live_noter` send through `live_notifier` ([[duplicate-check-branch-guard]]) as an urgent alert and as a low-priority progress note.
-- `live_rows_by_mark` counts the store rows whose key starts with the filer's prefix: `found`, held rows included, and `open`, those not done, dropped or wont_fix. It returns None when the store cannot be read in full, never a short count.
-- `finish` rewrites the job summary after a run, using that count when the hook gives one. A failed write is printed to stderr and never fails the job ([[duplicate-check-status-snapshot]]).
+- `live_rows_by_mark( ..., project, prefix )` counts the store rows of that project whose key starts with that prefix, Lupin's by default. A row of another project is not counted even when its key matches. It returns `found`, held rows included, and `open`, those not done, dropped or wont_fix. It returns None when the store cannot be read in full, never a short count.
+- `finish` rewrites the job summary after a run, using that count when the hook gives one. It marks its own rows by the run's key prefix. A failed write is printed to stderr and never fails the job ([[duplicate-check-status-snapshot]]).
 
 ## Lock and exit code
 - `run_lock( data_dir )` takes an exclusive, non-waiting lock on `run.lock` in the check's folder. It yields True while held, or False at once when another live run holds it. The system drops the lock when its holder ends, so a killed run leaves nothing behind.

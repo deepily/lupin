@@ -2,13 +2,13 @@
 capability: symbol-index
 pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
-  - cosa.repo.symindex.__main__.main@7211bf6a01
-  - cosa.repo.symindex.build.build@31ca151e09
+  - cosa.repo.symindex.__main__.main@051e679c18
+  - cosa.repo.symindex.build.build@25f74d4510
   - cosa.repo.symindex.build.is_fresh@000012c2c9
-  - cosa.repo.symindex.build.ensure@2e71eb83d8
+  - cosa.repo.symindex.build.ensure@62fa11833c
   - cosa.repo.symindex.build.environment@a85e449992
   - cosa.repo.symindex.py_index.pin@c0bd7387a7
-  - cosa.repo.symindex.spec.spec_for@92552901ca
+  - cosa.repo.symindex.spec.spec_for@05ddb40de5
   - cosa.repo.symindex.paths.default_out_dir@f298ce42ab
   - cosa.repo.symindex.wiki_lint.queue@89c508ab1c
   - lupin_mcp.reuse_tools.prepare@05164c56eb
@@ -18,10 +18,10 @@ pins:
 `cosa.repo.symindex` lists every Python, JavaScript, TypeScript and Dart definition in a tree with a content pin. Wiki pages quote those pins, and the reuse tools search the list. See [[reuse-search-tools]].
 
 ## Building it
-- `python -m cosa.repo.symindex` has the subcommands `build`, `fresh`, `dups`, `diff` and `lint`. `build` writes a `gen-<hash>` folder holding `symbols.jsonl` (public symbols), `symbols-all.jsonl`, `symbols.md`, `routes.md` and `header.json`.
+- `python -m cosa.repo.symindex` has the subcommands `build`, `fresh`, `dups`, `diff`, `lint` and `coverage`. `build` writes a `gen-<hash>` folder holding `symbols.jsonl` (public symbols), `symbols-all.jsonl`, `symbols.md`, `routes.md` and `header.json`.
 - A `current` link names the live folder, and an exclusive lock serializes builds. Only the newest three folders are kept.
-- Every build re-reads every file. There is no per-file cache. `is_fresh` compares a hash of each file's path, mtime and size, so a bare `touch` makes the index stale.
-- In the Lupin tree the output goes to `src/docs/index`. Any other repo writes under the fleet data root.
+- Every build re-reads every file. There is no per-file cache. `is_fresh` compares a hash of each file's path, mtime and size, so a bare `touch` makes the index stale. `build`, `ensure` and the CLI read the repo's own `index *` keys through `spec_for( root, config, name, missing_ok=False )`. `missing_ok` is True only for a tree read at an older commit, where a configured source dir may not exist yet. `lint` takes its wiki folder from the repo (`paths.wiki_root`, the repo's `wiki dir` key, else `src/docs/wiki`) unless `--wiki` names one.
+- In the Lupin tree the output goes to `src/docs/index`. Any other repo writes under the fleet data root. `coverage --dirs D... --suffixes S... [--root R] [--exclude-dirs N...] [--exclude-suffixes S...]` compares two file sets. One is the files the index selects; the other is the files git tracks under those dirs and suffixes. It prints `indexed`, `tracked`, `only_in_index` and `only_in_git`. It exits 1 on any difference or when the index selects no file; the index settings play no part in what counts as tracked.
 - Lupin's Python roots are `cosa`, `lupin_cli`, `lupin_mcp`, `lupin_app`, `lupin_arbiter_app`, `lupin_model_server` and `scripts`. Its script roots are `lupin_app/static/js`, `scripts`, `cosa/repo/symindex` and `conf`, and hold both JavaScript and TypeScript. Tests, migrations and `rnd` are skipped.
 - A Flutter tree (`pubspec.yaml` plus `lib/`, such as `lupin-mobile`) is indexed as Dart. Any other tree gets every `.py`, `.js`, `.mjs`, `.cjs`, `.ts` and `.tsx` file, minus the same skipped folders and `.d.ts` and `.min.js` files.
 
