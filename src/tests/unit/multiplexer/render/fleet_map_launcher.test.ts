@@ -150,6 +150,7 @@ test( "the API client's 404 for the map route leads to the stored reports", asyn
 test( "the message pop-up dictates with the page's recorder and sends through the API client as the signed-in user", async () => {
   const blocked = structuredClone( FIXTURE );
   blocked.seats[ 0 ].waiting_on_user = true;
+  blocked.seats[ 0 ].questions       = [ { text : "t", expired : false, row : null, source : "hold", ask : "Waiting on you: cheech has paused until you answer", title : null } ];
   const posts: string[] = [];
   const notes: string[] = [];
   const bus   = createEventBusForTesting();

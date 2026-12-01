@@ -175,6 +175,24 @@ def test_a_push_sends_the_one_card_and_the_refresh_block( world, monkeypatch ):
     assert [ ( name, data[ "seat" ][ "session_id" ], data[ "refresh" ][ "asked" ] ) for name, data in emitted ] == [ ( "fleet_report_update", "seat-bbbb", 0 ) ]
 
 
+def test_a_workers_push_carries_the_managers_cards_too( world, monkeypatch ):
+    # A worker's wait is listed on its manager, so that card has changed as well.
+    emitted = [ ]
+    seats   = [ { "session_id": sid, "manager_figure": figure } for sid, figure in
+                ( ( "boss", True ), ( "worker", False ), ( "other-worker", False ), ( "other-boss", True ) ) ]
+    monkeypatch.setattr( notifications, "get_websocket_manager",
+                         lambda: types.SimpleNamespace( emit=lambda name, data: emitted.append( data[ "seat" ][ "session_id" ] ) ) )
+    monkeypatch.setattr( door, "get_map_builder", lambda: None )
+    monkeypatch.setattr( door, "get_refresher", lambda: None )
+    monkeypatch.setattr( door, "_fleet_session_rows", lambda: [ ] )
+    monkeypatch.setattr( door, "_build_map", lambda *a: { "seats": seats, "refresh": { } } )
+    door._emit_card( "worker" )
+    assert emitted == [ "boss", "worker", "other-boss" ]
+    del emitted[ : ]
+    door._emit_card( "nobody" )
+    assert emitted == [ ]
+
+
 def test_the_servers_refresher_is_built_once_from_the_config( monkeypatch ):
     from cosa.rest.dependencies import config
     asked = [ ]

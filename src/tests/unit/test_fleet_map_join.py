@@ -143,7 +143,8 @@ class TestWaitingOnYou:
                      reports=[ stored(), stored( BOB ) ] )
         assert got[ ANN ][ "waiting_on_user" ] is True
         assert codes( got[ ANN ] ) == [ "waiting_unreported" ]
-        assert got[ ANN ][ "questions" ] == [ { "text": "is holding for your answer", "expired": False, "row": None, "approvable": False, "answer_link": None, "source": "hold" } ]
+        assert got[ ANN ][ "questions" ] == [ { "text": "is holding for your answer", "expired": False, "row": None, "approvable": False, "answer_link": None, "source": "hold",
+                                                "ask": "Waiting on you: Ann has paused until you answer", "title": None } ]
         assert got[ BOB ][ "waiting_on_user" ] is False and codes( got[ BOB ] ) == []
 
     @pytest.mark.parametrize( "report", [ { "work_state": "waiting_on_user" }, { "blocked_on": [ { "kind": "user", "id": "rick" } ] } ] )
@@ -194,14 +195,16 @@ class TestWaitingOnYou:
     def test_an_expired_ask_for_a_held_row_is_not_approvable( self, db ):
         held = row( db, "held", owner="zed", status="not_approved" )
         ask( db, "old", state="expired", task_id=held )
-        assert cards( db )[ ANN ][ "questions" ] == [ { "text": "question old", "expired": True, "row": held, "approvable": False, "answer_link": None, "source": "notification" } ]
+        assert cards( db )[ ANN ][ "questions" ] == [ { "text": "question old", "expired": True, "row": held, "approvable": False, "answer_link": None, "source": "notification",
+                                                        "ask": None, "title": "title held" } ]
 
     def test_a_live_ask_is_open_and_goes_to_the_sender_only( self, db ):
         held = row( db, "held", owner="zed", status="not_approved" )
         ask( db, "live", task_id=held )
         got = cards( db )
         assert got[ ANN ][ "questions" ] == [ { "text": "question live", "expired": False, "row": held, "approvable": True,
-                                          "answer_link": f"/app/tasks/approve?row={held}", "source": "notification" } ]
+                                          "answer_link": f"/app/tasks/approve?row={held}", "source": "notification",
+                                          "ask": "Waiting on you: approve “title held”", "title": "title held" } ]
         assert got[ ANN ][ "waiting_on_user" ] is True
         assert got[ BOB ][ "questions" ] == []
 
@@ -219,7 +222,8 @@ class TestWaitingOnYou:
     def test_an_expired_question_is_listed_but_is_not_waiting( self, db, kwargs ):
         ask( db, "old", **kwargs )
         got = cards( db, reports=[ stored(), stored( BOB ) ] )
-        assert got[ ANN ][ "questions" ] == [ { "text": "question old", "expired": True, "row": None, "approvable": False, "answer_link": None, "source": "notification" } ]
+        assert got[ ANN ][ "questions" ] == [ { "text": "question old", "expired": True, "row": None, "approvable": False, "answer_link": None, "source": "notification",
+                                                "ask": None, "title": None } ]
         assert got[ ANN ][ "waiting_on_user" ] is False and codes( got[ ANN ] ) == []
         assert got[ BOB ][ "questions" ] == []
 
@@ -235,6 +239,217 @@ class TestWaitingOnYou:
     def test_what_is_not_a_question( self, db, kwargs ):
         ask( db, "n", **kwargs )
         assert cards( db )[ ANN ][ "questions" ] == []
+
+
+def asks_of( card ):
+    return [ q[ "ask" ] for q in card[ "questions" ] ]
+
+
+class TestWhatYouAreAsked:
+
+    def test_a_blocked_row_names_its_title_and_a_decision_says_to_rule( self, db ):
+        row( db, "x", status="blocked", blocked_by=[ { "kind": "user", "id": "rick" } ] )
+        row( db, "y", owner="bob", status="blocked", gate_class="operator" )
+        db.get( TaskItem, uid( "y" ) ).item_class = "decision"
+        db.commit()
+        got = cards( db )
+        assert asks_of( got[ ANN ] ) == [ "Waiting on you: act on “title x”, which is blocked until you do" ]
+        assert asks_of( got[ BOB ] ) == [ "Waiting on you: rule on the decision “title y”" ]
+
+    def test_an_ask_that_is_not_an_approval_quotes_its_own_words( self, db ):
+        admitted = row( db, "x", owner="zed" )
+        ask( db, "about", task_id=admitted )
+        ask( db, "bare", session=BOB )
+        got = cards( db )
+        assert asks_of( got[ ANN ] ) == [ "Waiting on you: answer this question about “title x”: question about" ]
+        assert asks_of( got[ BOB ] ) == [ "Waiting on you: answer this question: question bare" ]
+
+    def test_a_blocked_row_that_an_ask_also_names_is_listed_once( self, db ):
+        both  = row( db, "x", status="blocked", blocked_by=[ { "kind": "user", "id": "rick" } ] )
+        other = row( db, "y", status="blocked", blocked_by=[ { "kind": "user", "id": "rick" } ] )
+        ask( db, "n", task_id=both )
+        got = cards( db )[ ANN ][ "questions" ]
+        assert [ ( q[ "row" ], q[ "source" ] ) for q in got ] == [ ( other, "operator_block" ), ( both, "notification" ) ]
+
+    def test_the_unreported_flag_is_a_plain_sentence( self, db ):
+        got = cards( db, seats=[ seat( hold_awaiting="user:rick" ) ], reports=[ stored() ] )[ ANN ]
+        assert [ f[ "text" ] for f in got[ "flags" ] ] == [ "is waiting on you, but its latest report does not say so; its waiting line says what you are asked" ]
+
+
+MARIA = "cccccccc-3333-4333-8333-333333333333"
+
+
+def crew( manager_persona="Maria", worker=None, **bridge ):
+    """Ann is a worker Bob spawned; Maria also manages. Returns `build`'s keyword arguments."""
+    return { "seats"   : [ seat( **( worker or { } ) ), seat( BOB, "Bob" ), seat( MARIA, manager_persona ) ],
+             "bridges" : { ANN: { "role": "worker", "spawned_by": BOB, **bridge }, BOB: { "role": "manager" }, MARIA: { "role": "manager" } } }
+
+
+def blocked_row( db, name, manager=None, owner="ann" ):
+    row_id = row( db, name, owner=owner, status="blocked", blocked_by=[ { "kind": "user", "id": "rick" } ] )
+    db.get( TaskItem, uid( name ) ).accountable_manager = manager
+    db.commit()
+    return row_id
+
+
+class TestAWorkersWaitShowsOnItsManager:
+
+    def test_it_goes_to_the_rows_accountable_manager_not_the_spawner( self, db ):
+        wanted = blocked_row( db, "x", manager="maria" )
+        got    = cards( db, **crew() )
+        assert got[ ANN ][ "questions" ] == [] and got[ ANN ][ "waiting_on_user" ] is False
+        assert got[ BOB ][ "questions" ] == [] and got[ BOB ][ "waiting_on_user" ] is False
+        assert [ q[ "row" ] for q in got[ MARIA ][ "questions" ] ] == [ wanted ]
+        assert got[ MARIA ][ "waiting_on_user" ] is True
+        assert asks_of( got[ MARIA ] ) == [ "Waiting on you: act on “title x”, which is blocked until you do (Ann is waiting on this)" ]
+        assert "manager" not in got[ MARIA ][ "questions" ][ 0 ]
+
+    @pytest.mark.parametrize( "manager", [ None, "nobody", "ann" ] )
+    def test_with_no_listed_accountable_manager_it_goes_to_the_spawner( self, db, manager ):
+        blocked_row( db, "x", manager=manager )
+        got = cards( db, **crew() )
+        assert len( got[ BOB ][ "questions" ] ) == 1 and got[ ANN ][ "questions" ] == [] and got[ MARIA ][ "questions" ] == []
+
+    def test_of_two_seats_with_the_managers_persona_the_spawner_wins( self, db ):
+        blocked_row( db, "x", manager="bob" )
+        got = cards( db, **crew( manager_persona="Bob" ) )
+        assert len( got[ BOB ][ "questions" ] ) == 1 and got[ MARIA ][ "questions" ] == []
+
+    def test_a_hold_moves_too( self, db ):
+        got = cards( db, **crew( worker={ "hold_awaiting": "user:rick" } ) )
+        assert asks_of( got[ BOB ] ) == [ "Waiting on you: Ann has paused until you answer (Ann is waiting on this)" ]
+        assert got[ ANN ][ "waiting_on_user" ] is False
+
+    def test_an_expired_question_moves_without_making_the_manager_wait( self, db ):
+        ask( db, "old", state="expired" )
+        got = cards( db, **crew() )
+        assert [ q[ "text" ] for q in got[ BOB ][ "questions" ] ] == [ "question old" ] and got[ BOB ][ "waiting_on_user" ] is False
+        assert got[ ANN ][ "questions" ] == [] and asks_of( got[ BOB ] ) == [ None ]
+
+    @pytest.mark.parametrize( "recorded", [ True, False ] )
+    def test_the_worker_reads_waiting_on_its_manager_and_carries_no_waiting_flag( self, db, recorded ):
+        if recorded:
+            blocked_row( db, "x", manager="bob" )
+        got = cards( db, reports=[ stored( work_state="waiting_on_user", blocked_on=[ { "kind": "user", "id": "rick", "why": "a ruling" } ] ),
+                                   stored( BOB, work_state="waiting_on_user" ) ], **crew() )
+        assert got[ ANN ][ "work_state" ] == "waiting_on_manager" and got[ ANN ][ "questions" ] == [] and codes( got[ ANN ] ) == []
+        assert ( "waiting_unrecorded" in codes( got[ BOB ] ) ) is not recorded
+
+    def test_a_working_worker_keeps_its_state( self, db ):
+        blocked_row( db, "x", manager="bob" )
+        got = cards( db, reports=[ stored() ], **crew() )
+        assert got[ ANN ][ "work_state" ] == "working" and codes( got[ ANN ] ) == []
+
+    def test_with_no_manager_anywhere_the_wait_stays_on_the_worker( self, db ):
+        blocked_row( db, "x" )
+        got = cards( db, seats=[ seat() ], reports=[ stored( work_state="waiting_on_user" ) ] )[ ANN ]
+        assert got[ "waiting_on_user" ] is True and len( got[ "questions" ] ) == 1 and got[ "work_state" ] == "waiting_on_user"
+
+    def test_a_manager_keeps_its_own_wait( self, db ):
+        blocked_row( db, "x", manager="maria", owner="bob" )
+        got = cards( db, **crew() )
+        assert len( got[ BOB ][ "questions" ] ) == 1 and got[ MARIA ][ "questions" ] == []
+
+
+class TestAHeldRowTheReportNames:
+
+    @pytest.mark.parametrize( "names", [
+        lambda r: { "now": { "summary": "s", "row": r } },
+        lambda r: { "just_finished": [ { "summary": "s", "row": r } ] },
+        lambda r: { "up_next": [ { "summary": "s", "row": r } ] },
+        lambda r: { "blocked_on": [ { "kind": "item", "id": r } ] },
+        lambda r: { "depends_on": [ { "row": r, "why": "w" } ] },
+    ] )
+    def test_it_waits_with_an_approve_link_wherever_the_report_names_it( self, db, names ):
+        held = row( db, "held", owner="zed", status="not_approved" )
+        row( db, "unlisted", status="not_approved" )
+        got = cards( db, reports=[ stored( **names( held ) ) ] )[ ANN ]
+        assert [ ( q[ "source" ], q[ "row" ], q[ "answer_link" ], q[ "ask" ] ) for q in got[ "questions" ] ] == [
+            ( "held_row", held, f"/app/tasks/approve?row={held}", "Waiting on you: approve “title held”" ) ]
+        assert got[ "waiting_on_user" ] is True and codes( got ) == []
+
+    def test_a_row_named_twice_or_asked_about_is_listed_once( self, db ):
+        held  = row( db, "held", status="not_approved" )
+        asked = row( db, "asked", status="not_approved" )
+        ask( db, "n", task_id=asked )
+        got = cards( db, reports=[ stored( now={ "summary": "s", "row": held }, up_next=[ { "summary": "s", "row": held }, { "summary": "s", "row": asked },
+                                           { "summary": "s", "row": "nonsense" }, { "summary": "s", "row": str( uid( "gone" ) ) } ] ) ] )[ ANN ]
+        assert [ ( q[ "source" ], q[ "row" ] ) for q in got[ "questions" ] ] == [ ( "held_row", held ), ( "notification", asked ) ]
+
+    def test_an_expired_ask_does_not_hide_the_held_row( self, db ):
+        held = row( db, "held", status="not_approved" )
+        ask( db, "old", state="expired", task_id=held )
+        got = cards( db, reports=[ stored( up_next=[ { "summary": "s", "row": held } ] ) ] )[ ANN ]
+        assert [ ( q[ "source" ], q[ "expired" ] ) for q in got[ "questions" ] ] == [ ( "held_row", False ), ( "notification", True ) ]
+
+    def test_an_admitted_row_the_report_names_is_no_wait( self, db ):
+        admitted = row( db, "x", status="queued" )
+        got = cards( db, reports=[ stored( up_next=[ { "summary": "s", "row": admitted } ] ) ] )[ ANN ]
+        assert got[ "questions" ] == [] and got[ "waiting_on_user" ] is False
+
+    def test_a_workers_held_row_shows_on_its_accountable_manager( self, db ):
+        held = row( db, "held", status="not_approved" )
+        db.get( TaskItem, uid( "held" ) ).accountable_manager = "maria"
+        db.commit()
+        got = cards( db, reports=[ stored( up_next=[ { "summary": "s", "row": held } ] ) ], **crew() )
+        assert got[ ANN ][ "questions" ] == [] and got[ ANN ][ "waiting_on_user" ] is False
+        assert asks_of( got[ MARIA ] ) == [ "Waiting on you: approve “title held” (Ann is waiting on this)" ]
+        assert got[ MARIA ][ "waiting_on_user" ] is True
+
+
+class TestOneLinePerRow:
+
+    def _held( self, db, manager="bob" ):
+        held = row( db, "held", owner="zed", status="not_approved" )
+        db.get( TaskItem, uid( "held" ) ).accountable_manager = manager
+        db.commit()
+        return held
+
+    def test_a_row_the_manager_and_its_worker_both_name_is_listed_once( self, db ):
+        held  = self._held( db )
+        names = { "up_next": [ { "summary": "s", "row": held } ] }
+        got   = cards( db, reports=[ stored( **names ), stored( BOB, **names ) ], **crew() )
+        assert asks_of( got[ BOB ] ) == [ "Waiting on you: approve “title held” (Ann is waiting on this)" ]
+        assert got[ ANN ][ "questions" ] == [ ] and "waiter" not in got[ BOB ][ "questions" ][ 0 ]
+
+    def test_two_workers_naming_one_row_are_both_named_on_one_line( self, db ):
+        held  = self._held( db )
+        names = { "up_next": [ { "summary": "s", "row": held } ] }
+        seats = [ seat(), seat( BOB, "Bob" ), seat( MARIA, "Cy" ) ]
+        worker = { "role": "worker", "spawned_by": BOB }
+        got = cards( db, seats=seats, reports=[ stored( **names ), stored( MARIA, **names ) ],
+                     bridges={ ANN: worker, BOB: { "role": "manager" }, MARIA: worker } )
+        assert asks_of( got[ BOB ] ) == [ "Waiting on you: approve “title held” (Ann and Cy are waiting on this)" ]
+
+    def test_the_line_with_the_approve_link_is_the_one_kept( self, db ):
+        held = row( db, "held", owner="bob", status="not_approved" )
+        ask( db, "n", session=BOB, task_id=held )
+        got = cards( db, reports=[ stored( up_next=[ { "summary": "s", "row": held } ] ) ], **crew() )
+        assert [ ( q[ "approvable" ], q[ "row" ] ) for q in got[ BOB ][ "questions" ] ] == [ ( True, held ) ]
+
+    @pytest.mark.parametrize( "flip", [ False, True ] )
+    def test_an_accountable_manager_that_is_no_manager_is_passed_over_in_any_order( self, db, flip ):
+        blocked_row( db, "x", manager="maria" )
+        kwargs = crew()
+        kwargs[ "bridges" ][ MARIA ] = { "role": "worker", "spawned_by": BOB }
+        if flip: kwargs[ "seats" ].reverse()
+        got = cards( db, **kwargs )
+        assert asks_of( got[ BOB ] ) == [ "Waiting on you: act on “title x”, which is blocked until you do (Ann is waiting on this)" ]
+        assert got[ MARIA ][ "questions" ] == [ ] and got[ MARIA ][ "waiting_on_user" ] is False
+
+
+class TestAClaimWithNoRecordIsListed:
+
+    def test_a_managers_claim_gets_one_line_and_does_not_count_as_waiting( self, db ):
+        got = cards( db, reports=[ stored( blocked_on=[ { "kind": "user", "id": "rick", "why": "a ruling" } ] ), stored( BOB, work_state="waiting_on_user" ) ] )
+        assert asks_of( got[ ANN ] ) == [ "Its report says it is waiting on you: a ruling" ]
+        assert asks_of( got[ BOB ] ) == [ "Its report says it is waiting on you: Writing tests." ]
+        assert got[ ANN ][ "questions" ][ 0 ][ "source" ] == "report_claim"
+        assert got[ ANN ][ "waiting_on_user" ] is False
+
+    def test_a_recorded_wait_adds_no_claim_line( self, db ):
+        got = cards( db, seats=[ seat( hold_awaiting="user:rick" ) ], reports=[ stored( work_state="waiting_on_user" ) ] )[ ANN ]
+        assert [ q[ "source" ] for q in got[ "questions" ] ] == [ "hold" ]
 
 
 class TestReportStale:

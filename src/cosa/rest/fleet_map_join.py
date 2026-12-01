@@ -5,10 +5,14 @@ Join the fleet state, the seats' self-reports and the records into the fleet map
 a fact; anything taken from a report is the seat's own claim, and `mismatch_flags` says where the
 two disagree. Every age and sentence is formatted here, because the clients format nothing.
 
-A seat counts as waiting on the operator only on an open question. There are three kinds.
-One is an honoured hold awaiting `user:rick`. One is its own `blocked` row that waits on a user
+A seat counts as waiting on the operator only on an open question. There are four kinds.
+A row its report names that is still `not_approved` is one: it waits for the operator's approval.
+A held row no report names is left off. One is an honoured hold awaiting `user:rick`. One is its own `blocked` row that waits on a user
 or is operator-gated. One is an ask it sent that is unanswered and not expired. The container
 cannot read hold files, so the hold arrives as `hold_awaiting` on the fleet-state row.
+
+A worker never shows as waiting on the operator: workers ask through their manager. Its open
+questions are listed on the card of the row's accountable manager, or of the manager that spawned it.
 
 A seat's rows are found by persona alone, because a seat's project need not be its rows' project.
 Project decides only when two listed seats share a persona.
@@ -105,9 +109,9 @@ def mismatch_flags( report, as_of, row_facts, stranded_titles, has_open_question
 
     says_waiting = report[ "work_state" ] == "waiting_on_user" or any( b[ "kind" ] == "user" for b in report.get( "blocked_on" ) or [ ] )
     if says_waiting and not has_open_question:
-        flags.append( { "code": "waiting_unrecorded", "text": "says it is waiting on you, but no open question says so" } )
+        flags.append( { "code": "waiting_unrecorded", "text": "says it is waiting on you, but there is nothing on record for you to answer" } )
     if has_open_question and not says_waiting:
-        flags.append( { "code": "waiting_unreported", "text": "has an open question to you that its report leaves out" } )
+        flags.append( { "code": "waiting_unreported", "text": "is waiting on you, but its latest report does not say so; its waiting line says what you are asked" } )
 
     if last_own_change is not None and last_own_change > as_of:
         flags.append( { "code": "report_stale", "text": "its report is older than its last task change" } )
@@ -145,6 +149,22 @@ def _row_uuid( text ):
         return None
 
 
+def _listed_row_ids( report ):
+    """
+    Return every row id a report names, in the order it names them.
+
+    Ensures:
+        - covers now, just_finished, up_next, blocked_on items and depends_on; empty for no report
+        - an id that is not a UUID is left out, and none repeats
+    """
+    report = report or { }
+    named  = [ ( report.get( "now" ) or { } ).get( "row" ) ]
+    named += [ e.get( "row" ) for key in ( "just_finished", "up_next", "depends_on" ) for e in report.get( key ) or [ ] ]
+    named += [ b[ "id" ] for b in report.get( "blocked_on" ) or [ ] if b[ "kind" ] == "item" ]
+    found  = [ _row_uuid( n ) for n in named if n ]
+    return list( dict.fromkeys( u for u in found if u ) )
+
+
 def _report_row_facts( db_session, report ):
     """
     Fetch status and title for every row id a report names.
@@ -152,9 +172,7 @@ def _report_row_facts( db_session, report ):
     Ensures:
         - returns { id text: ( status, title ) } for the ids that exist
     """
-    named = [ ( report.get( "now" ) or { } ).get( "row" ) ]
-    named += [ b[ "id" ] for b in report.get( "blocked_on" ) or [ ] if b[ "kind" ] == "item" ]
-    wanted = [ u for u in ( _row_uuid( n ) for n in named if n ) if u ]
+    wanted = _listed_row_ids( report )
     if not wanted:
         return { }
     found = db_session.query( TaskItem ).filter( TaskItem.id.in_( wanted ) ).all()
@@ -194,37 +212,201 @@ def _notification_questions( db_session, stable_session_id, now ):
     return open_asks, expired
 
 
-def _questions( db_session, repo, seat, owned, marks, now ):
+def _ask_sentence( source, persona, title, item_class, message, approvable ):
+    """
+    Say in one plain sentence what the operator is asked for one open question. Pure.
+
+    Requires:
+        - source is `hold`, `operator_block`, `notification` or `held_row`
+        - title is the row's title, or None when the question names no row
+        - item_class is the row's class, or None; message is an ask's own words, or None
+
+    Ensures:
+        - the sentence starts "Waiting on you:" and names the row by its title when there is one
+        - an approvable row says to approve it; a blocked decision row says to rule on it
+    """
+    if source == "hold":
+        return f"Waiting on you: {persona} has paused until you answer"
+    if source == "operator_block":
+        if item_class == "decision":
+            return f"Waiting on you: rule on the decision “{title}”"
+        return f"Waiting on you: act on “{title}”, which is blocked until you do"
+    if approvable:   # an approval ask, and a held row the report names
+        return f"Waiting on you: approve “{title}”"
+    about = "" if title is None else f" about “{title}”"
+    return f"Waiting on you: answer this question{about}: {message}"
+
+
+def _questions( db_session, seat, owned, marks, now ):
     """
     List every question the records hold for one seat, open ones first.
 
     Ensures:
-        - returns ( questions, has_open ), each question { text, expired, row, approvable, answer_link, source }
+        - returns ( questions, has_open ), each question
+          { text, expired, row, approvable, answer_link, source, ask, title, manager }
         - source is `hold`, `operator_block` or `notification`, naming the record it came from
         - approvable is True only while the named row is still `not_approved`
         - answer_link is that row's approve link when approvable, else None
+        - ask is `_ask_sentence` for an open question and None for an expired one
+        - title is the named row's title, or None; manager is its accountable manager, or None
+        - a blocked row that an open ask also names is listed once, as the ask
     """
+    persona = seat.get( "persona" )
+
+    def question( source, text, item=None, title=None, row=None, expired=False, approvable=False ):
+        return {
+            "text"        : text,
+            "expired"     : expired,
+            "row"         : row,
+            "approvable"  : approvable,
+            "answer_link" : f"{APPROVE_LINK_PATH}{row}" if approvable else None,
+            "source"      : source,
+            "ask"         : None if expired else _ask_sentence( source, persona, title, None if item is None else item.item_class, text, approvable ),
+            "title"       : title,
+            "manager"     : None if item is None else item.accountable_manager,
+        }
+
     open_questions = [ ]
     if ( seat.get( "hold_awaiting" ) or "" ).lower() == OPERATOR_AWAITING:
-        open_questions.append( { "text": "is holding for your answer", "expired": False, "row": None, "approvable": False, "answer_link": None, "source": "hold" } )
+        open_questions.append( question( "hold", "is holding for your answer" ) )
 
     for item in owned:
         waits_on_user = any( ref.get( "kind" ) == "user" for ref in item.blocked_by or [ ] )
         if item.status == "blocked" and ( waits_on_user or item.gate_class == "operator" ):
-            open_questions.append( { "text": item.title + marks[ item.id ], "expired": False, "row": str( item.id ), "approvable": False, "answer_link": None, "source": "operator_block" } )
+            title = item.title + marks[ item.id ]
+            open_questions.append( question( "operator_block", title, item=item, title=title, row=str( item.id ) ) )
 
     open_asks, expired = _notification_questions( db_session, seat[ "session_id" ], now )
 
     def card( ask, is_expired ):
-        row    = _row_uuid( ( ask.payload or { } ).get( "task_id" ) )
-        status = repo.statuses_for_ids( [ str( row ) ] )[ str( row ) ] if row else None
-        approvable = not is_expired and status == "not_approved"
-        return { "text": ask.message, "expired": is_expired, "row": str( row ) if row else None,
-                 "approvable": approvable, "answer_link": f"{APPROVE_LINK_PATH}{row}" if approvable else None,
-                 "source": "notification" }
+        row  = _row_uuid( ( ask.payload or { } ).get( "task_id" ) )
+        item = db_session.get( TaskItem, row ) if row else None
+        return question(
+            "notification", ask.message, item=item, title=None if item is None else item.title,
+            row=str( row ) if row else None, expired=is_expired,
+            approvable=not is_expired and item is not None and item.status == "not_approved" )
 
-    open_questions += [ card( ask, False ) for ask in open_asks ]
+    asked = [ card( ask, False ) for ask in open_asks ]
+    named = { q[ "row" ] for q in asked if q[ "row" ] }
+    open_questions = [ q for q in open_questions if q[ "row" ] not in named ] + asked
     return open_questions + [ card( ask, True ) for ask in expired ], bool( open_questions )
+
+
+def _held_row_questions( db_session, persona, report, questions ):
+    """
+    List the rows a report names that still wait for the operator's approval.
+
+    Requires:
+        - questions is the seat's list from `_questions`
+
+    Ensures:
+        - one question per named `not_approved` row, in `_questions` shape, source `held_row`
+        - a row an open question already names is left out; one only an expired ask names is not
+    """
+    already = { q[ "row" ] for q in questions if not q[ "expired" ] }
+    items   = [ db_session.get( TaskItem, row ) for row in _listed_row_ids( report ) if str( row ) not in already ]
+    return [ {
+        "text"        : item.title,
+        "expired"     : False,
+        "row"         : str( item.id ),
+        "approvable"  : True,
+        "answer_link" : f"{APPROVE_LINK_PATH}{item.id}",
+        "source"      : "held_row",
+        "ask"         : _ask_sentence( "held_row", persona, item.title, item.item_class, None, True ),
+        "title"       : item.title,
+        "manager"     : item.accountable_manager,
+    } for item in items if item is not None and item.status == "not_approved" ]
+
+
+def _boss_of( worker, question, cards ):
+    """
+    Pick the card a worker's question is listed on, or None to leave it where it is.
+
+    Requires:
+        - worker is a card that is not a manager's; cards is every card on the map
+
+    Ensures:
+        - only a card marked `manager_figure` is picked, so the order of the cards changes nothing
+        - the row's accountable manager when that persona is such a card, the spawner first
+        - else the manager that spawned the worker, else None
+    """
+    managers = [ c for c in cards if c[ "manager_figure" ] is True ]
+    spawner  = next( ( c for c in managers if c[ "session_id" ] == worker[ "manager_session_id" ] ), None )
+    wanted   = canonical_persona_key( question[ "manager" ] )
+    named    = [ c for c in managers if wanted and canonical_persona_key( c[ "persona" ] ) == wanted ]
+    if named:
+        return min( named, key=lambda c: ( c is not spawner, c[ "project" ] != worker[ "project" ] ) )
+    return spawner
+
+
+def _attribute_waits( cards ):
+    """
+    Move each worker's wait on the operator to its manager's card, then add unrecorded claims.
+
+    Requires:
+        - cards are `_seat_card` results; they are changed in place
+
+    Ensures:
+        - a worker with a manager has no waiting flag, and reads "waiting_on_manager" for "waiting_on_user"
+        - a question with no listed manager stays on the worker, so no wait is lost
+        - a card lists each row once among its open questions, the approvable one when there is one,
+          and its `ask` names every worker waiting on it
+        - a card waiting on the operator, moved questions included, carries no `waiting_unrecorded`
+        - a card with no open question whose report says it waits on the operator gets one
+          `report_claim` line, unless it is a worker with a manager; it does not set waiting_on_user
+        - every card's open questions come first, and no question carries `manager` or `waiter`
+    """
+    managed = [ ]
+    for worker in cards:
+        if worker[ "manager_figure" ] is True:
+            continue
+        kept = [ ]
+        for question in worker[ "questions" ]:
+            boss = _boss_of( worker, question, cards )
+            if boss is None:
+                kept.append( question )
+                continue
+            managed.append( worker )
+            if not question[ "expired" ]:
+                boss[ "waiting_on_user" ] = True
+            boss[ "questions" ].append( { **question, "waiter": worker[ "persona" ] } )
+        worker[ "questions" ]       = kept
+        worker[ "waiting_on_user" ] = any( not q[ "expired" ] for q in kept )
+        if worker[ "manager_session_id" ] is not None:
+            managed.append( worker )
+
+    for card in cards:
+        rows = { }
+        for question in card[ "questions" ]:
+            if not question[ "expired" ]:
+                rows.setdefault( question[ "row" ] or id( question ), [ ] ).append( question )
+        listed = [ ]
+        for same in rows.values():
+            best    = dict( next( ( q for q in same if q[ "approvable" ] ), same[ 0 ] ) )
+            waiters = list( dict.fromkeys( q[ "waiter" ] for q in same if q.get( "waiter" ) ) )
+            if waiters:
+                who          = " and ".join( waiters )
+                best[ "ask" ] = f"{best[ 'ask' ]} ({who} {'is' if len( waiters ) == 1 else 'are'} waiting on this)"
+            listed.append( best )
+        card[ "questions" ] = listed + [ q for q in card[ "questions" ] if q[ "expired" ] ]
+
+        claims = [ b for b in card[ "blocked_on" ] if b[ "kind" ] == "user" ]
+        says   = card[ "work_state" ] == "waiting_on_user" or bool( claims )
+        if card in managed and not card[ "waiting_on_user" ]:
+            card[ "flags" ] = [ f for f in card[ "flags" ] if f[ "code" ] not in ( "waiting_unrecorded", "waiting_unreported" ) ]
+            if card[ "work_state" ] == "waiting_on_user":
+                card[ "work_state" ] = "waiting_on_manager"
+        elif says and not listed:
+            why = next( ( b[ "why" ] for b in claims if b.get( "why" ) ), None ) or card[ "headline" ]
+            card[ "questions" ].insert( 0, {
+                "text": why, "expired": False, "row": None, "approvable": False, "answer_link": None, "source": "report_claim",
+                "ask": f"Its report says it is waiting on you: {why}", "title": None } )
+        if card[ "waiting_on_user" ]:
+            card[ "flags" ] = [ f for f in card[ "flags" ] if f[ "code" ] != "waiting_unrecorded" ]
+    for card in cards:
+        for question in card[ "questions" ]:
+            question.pop( "manager", None )
+            question.pop( "waiter", None )
 
 
 def _own_events( db_session, stable_session_id, since ):
@@ -340,11 +522,15 @@ def _seat_card( db_session, seat, stored, persona, project, sharer_projects, bri
     statuses = repo.statuses_for_ids( blockers )
     stranded = [ item.title + marks[ item.id ] for item in owned if blocker_is_terminal( item.status, item.blocked_by, statuses ) ]
 
-    questions, has_open = _questions( db_session, repo, seat, owned, marks, now )
+    questions, has_open = _questions( db_session, seat, owned, marks, now )
     events              = _own_events( db_session, sid, as_of ) if as_of else [ ]
     flags               = mismatch_flags(
         report, as_of, { } if report is None else _report_row_facts( db_session, report ),
         stranded, has_open, aware_moment( events[ -1 ].ts ) if events else None )
+
+    # After the flags: a listed held row is no disagreement between the report and the records.
+    held      = _held_row_questions( db_session, seat.get( "persona" ), report, questions )
+    questions = held + questions
 
     no_report = None
     if stored is None:
@@ -374,7 +560,7 @@ def _seat_card( db_session, seat, stored, persona, project, sharer_projects, bri
         "identity_text"        : "identity not yet confirmed" if stored is not None and stored[ "identity_verified" ] is False else None,
         "refresh_state"        : "idle",
         "refresh_text"         : "",
-        "waiting_on_user"      : has_open,
+        "waiting_on_user"      : has_open or bool( held ),
         "flags"                : flags,
         **_report_parts( report, now ),
         "questions"            : questions,
@@ -399,6 +585,7 @@ def build_fleet_map( db_session, fleet_sessions, reports, now, bridge_fn=None ):
         - returns { snapshot_age, as_of, refresh, seats }, seats in the fleet state's order
         - snapshot_age and as_of come from the newest report, and are None with no report
         - manager_session_id is the listed seat that the bridge's spawned_by names, else None
+        - waits on the operator are placed on cards as `_attribute_waits` says
         - refresh and each seat's refresh fields are idle; the refresh route overwrites them
     """
     if bridge_fn is None:
@@ -426,6 +613,8 @@ def build_fleet_map( db_session, fleet_sessions, reports, now, bridge_fn=None ):
                     known_as.get( bridges[ s[ "session_id" ] ].get( "spawned_by" ) ), now )
         for s, stored, persona, project in named
     ]
+
+    _attribute_waits( seats )
 
     newest = max( ( aware_moment( r[ "as_of" ] ) for r in reports ), default=None )
     return {

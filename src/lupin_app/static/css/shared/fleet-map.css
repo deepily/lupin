@@ -186,6 +186,27 @@
     margin-inline-start : auto;
 }
 
+/* One line per topic that waits on the operator, on its own row under the card's header. */
+.fleet-map-topics {
+    flex       : 1 0 100%;
+    margin     : 0;
+    padding    : 0;
+    list-style : none;
+}
+
+.fleet-map-topic {
+    margin-block-start : 0.25rem;
+    overflow-wrap      : anywhere;
+}
+
+.fleet-map-topic a {
+    color : #0b57d0;
+}
+
+.fleet-map-answer-where {
+    opacity : 0.75;
+}
+
 .fleet-map-row-link {
     color : #0b57d0;
 }

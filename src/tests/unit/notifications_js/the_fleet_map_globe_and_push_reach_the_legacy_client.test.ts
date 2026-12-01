@@ -201,6 +201,7 @@ test( "the queue socket subscribes to the push and the audio socket does not", (
 test( "the message pop-up sends with this client's fetch as the signed-in user, and dictates with its mic", async () => {
   const blocked = structuredClone( FIXTURE );
   blocked.seats[ 0 ].waiting_on_user = true;
+  blocked.seats[ 0 ].questions       = [ { text : "t", expired : false, row : null, source : "hold", ask : "Waiting on you: cheech has paused until you answer", title : null } ];
   const ui = makeUI();
   ui.currentUserEmail = "rick@example.test";
   const filed: any[] = [];
