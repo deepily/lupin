@@ -20,11 +20,9 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import time
 import re
 from typing import Any, Literal, Optional
 
-import torch
 from fastapi import APIRouter, Depends, File, Header, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
