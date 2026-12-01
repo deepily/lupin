@@ -35,6 +35,14 @@ ANSWER     = f"/app/tasks/approve?row={ROW_ID}"
 HOSTILE = "<img src=x onerror=\"window.__fleetMapRan = 1\"> done"
 
 
+def _topic( ask, **changes ):
+    """One open question in the server's shape."""
+    topic = { "text": ask, "ask": ask, "title": None, "expired": False, "row": None, "approvable": False,
+              "answer_link": None, "source": "hold" }
+    topic.update( changes )
+    return topic
+
+
 def _seat( session_id, persona, **changes ):
     seat = {
         "session_id": session_id, "persona": persona, "icon": "🌿", "project": "lupin", "manager_session_id": MANAGER_ID,
@@ -54,8 +62,8 @@ SEATS = [
         WAITING_ID, "tiberius", work_state="waiting_on_user", waiting_on_user=True, headline=HOSTILE,
         flags     = [ { "code": "blocked_on_finished_work", "text": "says blocked on 1.2, but 1.2 is done" } ],
         now       = { "summary": "Tests for section one", "row": ROW_ID, "age": "40 min", "estimate_text": "about 40 min left, medium confidence" },
-        questions = [ { "text": "Approve the schema?", "expired": False, "row": ROW_ID, "approvable": True, "answer_link": ANSWER },
-                      { "text": "Ship it?", "expired": False, "row": None, "approvable": False, "answer_link": None, "source": "notification" } ],
+        questions = [ _topic( "Waiting on you: approve “the schema”", title="the schema", row=ROW_ID, approvable=True, answer_link=ANSWER, source="notification" ),
+                      _topic( "Waiting on you: answer this question: ship it?", source="notification" ) ],
         timeline  = [ { "label": "Draft", "minutes": 35, "text": "35 min", "kind": "done" },
                       { "label": "Tests", "minutes": 22, "text": "22 min so far", "kind": "current" },
                       { "label": "estimate", "minutes": 40, "text": "about 40 min left", "kind": "estimate" } ],
@@ -148,6 +156,27 @@ def test_the_globe_opens_the_last_snapshot_without_asking_anybody( logged_in_pag
     assert calls == [ "GET map" ], "opening the overlay must read once and refresh nothing"
 
 
+def test_the_waiting_emoji_sits_on_each_waiting_topic_and_on_no_headline( logged_in_page, client_url ):
+    page = logged_in_page
+    _open( page, client_url )
+    waiting = _card( page, WAITING_ID )
+    topics  = waiting.get_by_test_id( "fleet-map-topic" )
+    topics.first.wait_for( state="visible", timeout=PAINT_MS )
+    assert topics.count() == 2
+    for i, asked in enumerate( ( "approve “the schema”", "answer this question: ship it?" ) ):
+        line = topics.nth( i ).inner_text()
+        assert line.startswith( "🙋" ) and asked in line, line
+    assert topics.first.locator( f"a[href='{ANSWER}']" ).is_visible()
+    for session_id in ( MANAGER_ID, WAITING_ID, SILENT_ID ):
+        outside = _card( page, session_id ).evaluate( """card => { const copy = card.cloneNode( true );
+            copy.querySelectorAll( '.fleet-map-topics' ).forEach( n => n.remove() ); return copy.textContent; }""" )
+        assert "🙋" not in outside, f"the emoji is outside the topics of {session_id}: {outside!r}"
+    assert _card( page, MANAGER_ID ).get_by_test_id( "fleet-map-topic" ).count() == 0
+    # The topics take their own row under the header, so the headline is not squeezed beside them.
+    headline = waiting.get_by_test_id( "fleet-map-card-headline" ).bounding_box()
+    assert topics.first.bounding_box()[ "y" ] >= headline[ "y" ] + headline[ "height" ] - 1
+
+
 def test_refresh_asks_once_shows_each_card_asking_and_starts_the_cooldown( logged_in_page, client_url ):
     page  = logged_in_page
     calls = _open( page, client_url )
@@ -171,7 +200,7 @@ def test_the_clipboard_opens_that_seats_drawer_with_timeline_and_row_link( logge
     drawer.wait_for( state="visible", timeout=PAINT_MS )
     assert drawer.get_attribute( "data-session-id" ) == WAITING_ID
     text = drawer.inner_text()
-    for expected in ( "Tests for section one", "about 40 min left", "Approve the schema?" ):
+    for expected in ( "Tests for section one", "about 40 min left", "Waiting on you: approve “the schema”" ):
         assert expected in text, f"{expected!r} missing from the drawer: {text[ :400 ]!r}"
     kinds = drawer.get_by_test_id( "fleet-map-timeline" ).locator( "[data-kind]" )
     assert [ kinds.nth( i ).get_attribute( "data-kind" ) for i in range( kinds.count() ) ] == [ "done", "current", "estimate" ]
@@ -320,9 +349,14 @@ def test_a_lost_push_and_a_failed_read_leave_no_card_asking( logged_in_page, cli
     assert page.get_by_test_id( "fleet-map-stop-btn" ).is_hidden()
 
 
+TOPIC_PREFILL = "About “Merge the schema” (row dddddddd): Want to walk me through your blockers?"
+
+
 def _blocked_manager():
     body = copy.deepcopy( SNAPSHOT )
-    body[ "seats" ][ 0 ].update( { "waiting_on_user": True, "message_job_id": "feedc0de", "manager_figure": True } )
+    body[ "seats" ][ 0 ].update( { "waiting_on_user": True, "message_job_id": "feedc0de", "manager_figure": True,
+        "questions": [ _topic( "Waiting on you: act on “Merge the schema”, which is blocked until you do",
+                               title="Merge the schema", row=ROW_ID, source="operator_block" ) ] } )
     return body
 
 
@@ -338,7 +372,7 @@ def _open_the_message( page, client_url, status, answer ):
     _open( page, client_url, body=_blocked_manager() )
     button = page.get_by_test_id( "fleet-map-message-btn" )
     button.wait_for( state="visible", timeout=PAINT_MS )
-    assert button.count() == 1, "only the blocked manager gets a message button, not its blocked worker"
+    assert button.count() == 1, "only the manager's topic gets a message button, not its worker's"
     button.click( timeout=PAINT_MS )
     page.get_by_test_id( "fleet-map-message-popup" ).wait_for( state="visible", timeout=PAINT_MS )
     return sends
@@ -356,7 +390,7 @@ def test_a_blocked_manager_can_be_messaged_from_the_map( logged_in_page, client_
     sends = _open_the_message( page, client_url, 200, { "status": "delivered_via_listener", "delivered": True } )
     popup = page.get_by_test_id( "fleet-map-message-popup" )
     text  = page.get_by_test_id( "fleet-map-message-text" )
-    assert text.input_value() == "Want to walk me through your blockers?"
+    assert text.input_value() == TOPIC_PREFILL
     assert page.get_by_test_id( "fleet-map-message-mic-btn" ).is_visible()
     wide  = page.locator( ".fleet-map-panel" ).bounding_box()[ "width" ]
     share = popup.bounding_box()[ "width" ] / wide
@@ -392,7 +426,7 @@ def test_a_failed_message_stays_open_and_says_why( logged_in_page, client_url ):
     error = page.get_by_test_id( "fleet-map-message-error" )
     error.wait_for( state="visible", timeout=PAINT_MS )
     assert error.inner_text().startswith( "Not sent:" )
-    assert page.get_by_test_id( "fleet-map-message-text" ).input_value() == "Want to walk me through your blockers?"
+    assert page.get_by_test_id( "fleet-map-message-text" ).input_value() == TOPIC_PREFILL
     page.keyboard.press( "Escape" )
     page.get_by_test_id( "fleet-map-message-popup" ).wait_for( state="detached", timeout=PAINT_MS )
     assert page.get_by_test_id( "fleet-map-overlay" ).is_visible()

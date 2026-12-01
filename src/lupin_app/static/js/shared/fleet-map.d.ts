@@ -61,8 +61,6 @@ export declare function applySeatUpdate( snapshot: any, update: any ): any;
 export declare function snapshotFromReports( body: unknown ): any;
 /** The header's refresh line and the count of seats waiting on the operator. */
 export declare function headerState( snapshot: any, stopped: boolean ): { refreshing: boolean; text: string; waiting: number };
-/** Whether the map says this seat is blocked on the operator. */
-export declare function blockedOnOperator( seat: any ): boolean;
 /** Whether the server marks this seat as a manager. */
 export declare function isManager( seat: any ): boolean;
 /** The request path that sends one typed message to a seat's session. */

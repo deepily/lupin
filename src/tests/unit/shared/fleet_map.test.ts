@@ -14,7 +14,6 @@ import {
   FLEET_REPORTS_PATH,
   DEFAULT_MESSAGE,
   applySeatUpdate,
-  blockedOnOperator,
   isManager,
   messagePath,
   createFleetMap,
@@ -164,13 +163,12 @@ test( "a card shows its refresh state, work state, labelled claim and flags", as
   assert.equal( silent.getAttribute( "data-work-state" ), "none" );
 } );
 
-test( "an unrecorded wait still says waiting on you, and bare states fall back to plain words", async () => {
+test( "bare states fall back to plain words", async () => {
   const data = snapshot();
   Object.assign( data.seats[ 0 ], { waiting_on_user : true, refresh_state : "answered", report_age : null, icon : null } );
   Object.assign( data.seats[ 2 ], { no_report_text : null, refresh_text : null, refresh_state : "answered" } );
   Object.assign( data.seats[ 1 ], { refresh_state : "no_reply" } );
   await opened( data );
-  assert.match( cardOf( CHEECH ).textContent!, /🙋 waiting on you/ );
   assert.match( cardOf( CHEECH ).textContent!, /✓ answered/ );
   assert.match( cardOf( POCHOLO ).textContent!, /✓ answered.*no report/ );
   assert.match( cardOf( TIBERIUS ).textContent!, /✗ no reply/ );
@@ -235,7 +233,7 @@ test( "the clipboard opens the drawer on a click and not on hover", async () => 
   const text = drawer.textContent!;
   for ( const words of [ "reports to cheech", "spawned 2 h ago", "liveness: live", "project: lupin", "report 22 min old",
     "Unit tests for section 1.6 (40 min · about 40 min left, medium confidence)", "Schema drafted (10 min ago)", "Ready file",
-    "needs 1.2", "persona rio: waiting for the route", "shares the schema", "Approve the migration row?",
+    "needs 1.2", "persona rio: waiting for the route", "shares the schema", "Waiting on you: approve “the migration row”",
     "expired question: Which port?", "⚠ says blocked on 1.2, but 1.2 is done", "changed by cheech since this report" ] ) {
     assert.ok( text.includes( words ), words );
   }
@@ -787,7 +785,7 @@ async function questionLine( answer_link: string | null, source?: string, row: s
   data.seats[ 1 ].questions = [ { text : "Which one?", expired : false, row, approvable : answer_link !== null, answer_link, source } ];
   await opened( data );
   clip( TIBERIUS ).click();
-  return [ ...$( "fleet-map-drawer" ).querySelectorAll<HTMLElement>( "li" ) ].find( ( li ) => li.textContent!.startsWith( "Which one?" ) )!;
+  return [ ...$( "fleet-map-drawer" ).querySelectorAll<HTMLElement>( "li" ) ].find( ( li ) => li.textContent!.startsWith( "🙋 Which one?" ) )!;
 }
 
 test( "a question with an answer link draws that link and no notification-card sentence", async () => {
@@ -807,19 +805,19 @@ for ( const source of [ "hold", "operator_block" ] ) {
   test( `a ${source} question says there is no notification card and links its row`, async () => {
     const row  = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
     const line = await questionLine( null, source, row );
-    assert.match( line.textContent!, /waiting on you, no notification card row eeeeeeee/ );
+    assert.match( line.textContent!, /no card to click: send a message or change the row row eeeeeeee/ );
     assert.equal( line.querySelector( "a" )!.getAttribute( "href" ), `/app/tasks/view?row=${row}` );
   } );
 }
 
 test( "a source this client does not know claims neither a card nor none", async () => {
   const line = await questionLine( null, "something_new" );
-  assert.equal( line.textContent, "Which one? no answer link" );
+  assert.equal( line.textContent, "🙋 Which one? no answer link" );
 } );
 
 test( "a question whose source is not sent says only that it has no answer link", async () => {
   const line = await questionLine( null );
-  assert.equal( line.textContent, "Which one? no answer link" );
+  assert.equal( line.textContent, "🙋 Which one? no answer link" );
 } );
 
 test( "an answer link that is not an approve link is not drawn", async () => {
@@ -1020,16 +1018,124 @@ test( "the globe is sized like the toggle pills in both clients, so the row keep
   }
 } );
 
+// ── The 🙋 sits on the waiting topic ───────────────────────────────────────
+
+const ROW_A = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+const ROW_B = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+const topic = ( changes: object = {} ): any => ( { text : "t", expired : false, row : null, approvable : false, answer_link : null,
+  source : "operator_block", ask : "Waiting on you: act on “Merge the schema”, which is blocked until you do", title : null, ...changes } );
+const topicsOf = ( id: string ): HTMLElement[] => [ ...cardOf( id ).querySelectorAll<HTMLElement>( '[data-testid="fleet-map-topic"]' ) ];
+
+test( "the 🙋 is on each waiting topic and never on a card's headline or state", async () => {
+  const data = snapshot();
+  Object.assign( data.seats[ 0 ], { waiting_on_user : true, work_state : "waiting_on_user", questions : [] } );
+  await opened( data );
+  const cards = all( "fleet-map-card" );
+  assert.equal( cards.length, 3 );
+  assert.doesNotMatch( cardOf( CHEECH ).textContent!, /🙋/, "a card with no waiting topic carries the emoji" );
+  assert.match( cardOf( CHEECH ).textContent!, /◐ waiting/ );
+  for ( const card of cards ) {
+    const copy = card.cloneNode( true ) as HTMLElement;
+    for ( const list of copy.querySelectorAll( ".fleet-map-topics" ) ) list.remove();
+    assert.doesNotMatch( copy.textContent!, /🙋/, `emoji outside the topics of ${card.dataset[ "sessionId" ]}` );
+  }
+  assert.equal( ( cardOf( TIBERIUS ).textContent!.match( /🙋/g ) || [] ).length, 1 );
+} );
+
+test( "a topic says what is asked, offers the approve link, and leaves out expired questions", async () => {
+  await opened();
+  const lines = topicsOf( TIBERIUS );
+  assert.equal( lines.length, 1 );
+  assert.equal( lines[ 0 ]!.textContent, "🙋 Waiting on you: approve “the migration row” approve ☐" );
+  assert.equal( lines[ 0 ]!.querySelector( "a" )!.getAttribute( "href" ), "/app/tasks/approve?row=dddddddd-dddd-4ddd-8ddd-dddddddddddd" );
+  assert.equal( topicsOf( CHEECH ).length, 0 );
+  assert.ok( cardOf( CHEECH ).querySelector( ".fleet-map-topics" ) === null, "a card with no topic drew the list" );
+} );
+
+test( "the approve link on a card sends the approve move without opening the drawer", async () => {
+  const h = await opened();
+  topicsOf( TIBERIUS )[ 0 ]!.querySelector<HTMLElement>( "a" )!.click();
+  await settle();
+  assert.equal( h.sent.length, 1 );
+  assert.equal( $( "fleet-map-drawer" ).hidden, true );
+} );
+
+test( "a topic says how to answer when there is no approve link", async () => {
+  const data = snapshot();
+  data.seats[ 1 ].questions = [ topic(), topic( { source : "notification", ask : "Waiting on you: answer this question: which?" } ),
+    topic( { source : "report_claim", ask : "Its report says it is waiting on you: a ruling" } ) ];
+  await opened( data );
+  assert.deepEqual( topicsOf( TIBERIUS ).map( ( l ) => [ l.dataset[ "source" ], l.querySelector( ".fleet-map-answer-where" )!.textContent ] ), [
+    [ "operator_block", "no card to click: send a message or change the row" ],
+    [ "notification", "answer it in its notification card" ],
+    [ "report_claim", "no card to click: send a message or change the row" ],
+  ] );
+} );
+
+test( "a worker's topic mark is not a button", async () => {
+  await talking( snapshot() );
+  const line = topicsOf( TIBERIUS )[ 0 ]!;
+  assert.ok( line.querySelector( "button" ) === null, "a worker's topic drew a button" );
+  assert.equal( line.querySelector( '[data-testid="fleet-map-topic-mark"]' )!.textContent, "🙋" );
+} );
+
+test( "each topic's 🙋 opens a pop-up that names that topic, and closing returns to it", async () => {
+  await talking( blocked( { waiting_on_user : true, questions : [
+    topic( { row : ROW_A, title : "Merge the schema" } ), topic( { row : ROW_B, title : "Pick a port" } ), topic( { source : "hold" } ) ] } ) );
+  const buttons = (): HTMLElement[] => all( "fleet-map-message-btn" );
+  assert.equal( buttons().length, 3 );
+  buttons()[ 1 ]!.click();
+  assert.equal( box().value, `About “Pick a port” (row ffffffff): ${DEFAULT_MESSAGE}` );
+  $( "fleet-map-message-close-btn" ).click();
+  assert.ok( document.activeElement === buttons()[ 1 ], "focus did not return to the topic that opened it" );
+  buttons()[ 0 ]!.click();
+  assert.equal( box().value, `About “Merge the schema” (row eeeeeeee): ${DEFAULT_MESSAGE}` );
+  $( "fleet-map-message-close-btn" ).click();
+  buttons()[ 2 ]!.click();
+  assert.equal( box().value, DEFAULT_MESSAGE );
+} );
+
+test( "the drawer's 🙋 of a manager's topic opens the same pop-up", async () => {
+  await talking( blocked( { waiting_on_user : true, questions : [ topic( { row : ROW_A, title : "Merge the schema" } ) ] } ) );
+  clip( CHEECH ).click();
+  $( "fleet-map-drawer" ).querySelector<HTMLElement>( '[data-testid="fleet-map-message-btn"]' )!.click();
+  assert.equal( box().value, `About “Merge the schema” (row eeeeeeee): ${DEFAULT_MESSAGE}` );
+} );
+
+test( "the drawer marks each listed row that is waiting, and no other", async () => {
+  const data = snapshot();
+  const seat = data.seats[ 1 ];
+  const waits = [ seat.now.row, seat.blocked_on[ 0 ].id ];
+  seat.up_next = [ { summary : "Ready file", row : seat.depends_on[ 0 ].row } ];
+  seat.just_finished = [ { summary : "Schema drafted", row : null, age : "10 min ago" } ];
+  seat.questions = [ topic( { row : waits[ 0 ] } ), topic( { row : waits[ 1 ] } ), topic( { row : seat.depends_on[ 0 ].row, expired : true, ask : null } ) ];
+  await opened( data );
+  clip( TIBERIUS ).click();
+  const marked = [ ...$( "fleet-map-drawer" ).querySelectorAll( ".fleet-map-block" ) ]
+    .filter( ( b ) => b.querySelector( "h4" )!.textContent !== "Waiting on you" )
+    .flatMap( ( b ) => [ ...b.querySelectorAll( "li" ) ] ).filter( ( li ) => li.textContent!.startsWith( "🙋" ) )
+    .map( ( li ) => li.querySelector( "a" )!.getAttribute( "href" ) );
+  assert.deepEqual( marked, waits.map( ( row: string ) => `/app/tasks/view?row=${row}` ) );
+} );
+
+test( "a worker waiting on its manager says so", async () => {
+  const data = snapshot();
+  Object.assign( data.seats[ 1 ], { work_state : "waiting_on_manager", waiting_on_user : false, questions : [] } );
+  await opened( data );
+  assert.match( cardOf( TIBERIUS ).textContent!, /◐ waiting on its manager/ );
+  assert.doesNotMatch( cardOf( TIBERIUS ).textContent!, /🙋/ );
+} );
+
 // ── Messaging a blocked manager ────────────────────────────────────────────
 
 const ME = "rick@example.test";
 
 interface Talk extends Harness { filed: Array<[ string[], string ]>; dictated: Array<[ HTMLButtonElement, HTMLTextAreaElement ]>; recording: boolean; cancels: number; from: string | null }
 
-// Cheech manages the other two and is blocked on the operator unless `changes` says otherwise.
+// Cheech manages the other two and has one waiting topic unless `changes` says otherwise.
 function blocked( changes: object = { waiting_on_user : true } ): any {
   const body = snapshot();
-  Object.assign( body.seats[ 0 ], changes );
+  Object.assign( body.seats[ 0 ], { questions : [ topic() ] }, changes );
   return body;
 }
 
@@ -1065,14 +1171,6 @@ const box   = (): HTMLTextAreaElement => $( "fleet-map-message-text" ) as HTMLTe
 const openAsk = (): void => { $( "fleet-map-message-btn" ).click(); };
 const send    = async (): Promise<void> => { $( "fleet-map-message-send-btn" ).click(); await settle(); };
 
-test( "blocked on the operator means an open question, a reported wait or a reported block on a user", () => {
-  assert.equal( blockedOnOperator( { waiting_on_user : true } ), true );
-  assert.equal( blockedOnOperator( { work_state : "waiting_on_user" } ), true );
-  assert.equal( blockedOnOperator( { blocked_on : [ { kind : "user", id : "rick" } ] } ), true );
-  assert.equal( blockedOnOperator( { work_state : "working", blocked_on : [ { kind : "persona", id : "rio" } ] } ), false );
-  assert.equal( blockedOnOperator( {} ), false );
-} );
-
 test( "a manager is a seat the server marks as one, whoever reports to whom", () => {
   assert.equal( isManager( { manager_figure : true } ), true );
   assert.equal( isManager( { manager_figure : false, manager_session_id : null } ), false );
@@ -1091,7 +1189,7 @@ test( "an answer with no body counts as sent", async () => {
   assert.equal( $( "fleet-map-notice" ).textContent, "Sent to cheech." );
 } );
 
-test( "only a manager blocked on the operator has a message button", async () => {
+test( "only a manager's waiting topic has a message button", async () => {
   // Tiberius waits on the operator in the fixture too, but reports to Cheech and manages nobody.
   await talking();
   assert.deepEqual( asks(), [ CHEECH ] );
@@ -1225,7 +1323,7 @@ test( "a pushed update repaints the cards and leaves the pop-up and its text alo
   const h = await talking();
   openAsk();
   box().value = "half written";
-  h.map.handleEvent( { seat : { ...blocked().seats[ 0 ], headline : "Changed.", waiting_on_user : false } } );
+  h.map.handleEvent( { seat : { ...blocked().seats[ 0 ], headline : "Changed.", waiting_on_user : false, questions : [] } } );
   assert.equal( box().value, "half written" );
   assert.ok( document.activeElement === box(), "a repaint took the focus" );
   assert.deepEqual( asks(), [] );

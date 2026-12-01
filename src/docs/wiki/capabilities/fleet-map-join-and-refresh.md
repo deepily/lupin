@@ -2,8 +2,8 @@
 capability: fleet-map-join-and-refresh
 pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
-  - cosa.rest.fleet_map_join.build_fleet_map@2358a89b81
-  - cosa.rest.fleet_map_join.mismatch_flags@0ca6a4a5f6
+  - cosa.rest.fleet_map_join.build_fleet_map@a1644588ea
+  - cosa.rest.fleet_map_join.mismatch_flags@015c18b636
   - cosa.rest.fleet_map_join.is_seat_actor@54997e7de1
   - cosa.rest.fleet_refresh.FleetRefresher@57b6d318b1
 ---
@@ -13,7 +13,13 @@ How the map's cards are built and how old reports are asked for again. The route
 ## The join
 - `build_fleet_map( db_session, fleet_sessions, reports, now )` returns one card per fleet-state seat and writes nothing.
 - A fact comes from the records, and a claim from the seat's report. A seat's rows are found by persona.
-- A seat is waiting on the operator only for an honoured hold, its own blocked row, or an unanswered ask that has not expired.
+- A seat is waiting on the operator only for four things. They are an honoured hold and its own blocked row.
+- The others are an unanswered ask that has not expired, and a `not_approved` row its report names.
+- A held row no report names is left off the map, so the holding area does not fill it.
+- Each open question carries `ask`, one plain sentence saying what the operator is asked, and the row's `title`.
+- A worker never shows as waiting on the operator. Its questions move to the card of the row's accountable manager, else of the manager that spawned it. With neither listed, they stay on the worker.
+- A report that claims a wait with nothing on record adds one `report_claim` question, which does not mark the seat as waiting.
+- The overlay draws 🙋 on each waiting question, and on listed rows that wait, never on a card's header.
 - `mismatch_flags` lists where report and records disagree, such as work on a closed row or an unrecorded wait.
 - A seat with no report can carry only `blocked_on_finished_work`.
 - `is_seat_actor` is True only when a task event's actor ends in a space and the seat's first 8 id characters.

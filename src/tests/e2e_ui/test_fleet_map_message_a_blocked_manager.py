@@ -19,7 +19,7 @@ from websockets.sync.client import connect
 
 from .conftest import BASE_URL
 from .test_fleet_map_overlay_in_both_clients import (
-    MANAGER_ID, PAINT_MS, SNAPSHOT, WAITING_ID, _open, _seat, client_url,
+    MANAGER_ID, PAINT_MS, SNAPSHOT, WAITING_ID, _open, _seat, _topic, client_url,
 )
 from .test_multiplexer_stt_insert_at_cursor import _FAKE_MEDIA_INIT_JS, STT_ROUTE
 
@@ -28,6 +28,8 @@ SECOND   = "eeeeeeee-5555-4555-8555-555555555555"
 CALM     = "ffffffff-6666-4666-8666-666666666666"
 CALM_KID = "99999999-7777-4777-8777-777777777777"
 LONE     = "88888888-8888-4888-8888-888888888888"
+# A topic with no row, so the pop-up opens with the default words alone.
+PAUSED   = _topic( "Waiting on you: paused until you answer" )
 SPOKEN   = "the dictated words"
 NOT_YET  = "Not sent: the dictation is not in the box yet. Stop the mic, then send."
 # The server's answer when neither the user nor a listener is connected. A 404 reads differently.
@@ -37,10 +39,11 @@ NOBODY   = "Not sent: User claude.code@lupin.deepily.ai is not connected to queu
 def _two_blocked_managers( first_job, second_job ):
     """Two blocked managers, one blocked worker, one manager who is not blocked and its worker."""
     seats = [
-        _seat( MANAGER_ID, "cheech", manager_session_id=None, manager_figure=True, work_state="waiting_on_user", waiting_on_user=True, message_job_id=first_job ),
-        _seat( WAITING_ID, "tiberius", work_state="waiting_on_user", waiting_on_user=True, message_job_id="0badf00d", manager_figure=False ),
+        _seat( MANAGER_ID, "cheech", manager_session_id=None, manager_figure=True, work_state="waiting_on_user", waiting_on_user=True, message_job_id=first_job, questions=[ PAUSED ] ),
+        _seat( WAITING_ID, "tiberius", work_state="waiting_on_user", waiting_on_user=True, message_job_id="0badf00d", manager_figure=False, questions=[ PAUSED ] ),
         _seat( SECOND, "maria", manager_session_id=None, manager_figure=True, work_state="blocked_on_task", message_job_id=second_job,
-               blocked_on=[ { "kind": "user", "id": "rick", "why": "a ruling" } ] ),
+               blocked_on=[ { "kind": "user", "id": "rick", "why": "a ruling" } ],
+               questions=[ _topic( "Its report says it is waiting on you: a ruling", source="report_claim" ) ] ),
         _seat( CALM, "rio", manager_session_id=None, manager_figure=True, message_job_id="0ca1ca1c" ),
         _seat( CALM_KID, "sam", manager_session_id=CALM, manager_figure=False, message_job_id="0ca1c1d0" ),
     ]
@@ -106,7 +109,7 @@ def test_a_lone_blocked_worker_with_no_manager_stamp_gets_no_button( logged_in_p
     body = _two_blocked_managers( "aaaa1111", "bbbb2222" )
     # No manager_figure key, and no manager listed over it. The stamped managers beside it are the control.
     body[ "seats" ].append( _seat( LONE, "pocholo", manager_session_id=None, work_state="waiting_on_user", waiting_on_user=True,
-                                   message_job_id="010e010e" ) )
+                                   message_job_id="010e010e", questions=[ PAUSED ] ) )
     _open( page, client_url, body=body )
     _button( page, MANAGER_ID ).wait_for( state="visible", timeout=PAINT_MS )
     assert page.locator( f"[data-testid=fleet-map-card][data-session-id='{LONE}']" ).count() == 1

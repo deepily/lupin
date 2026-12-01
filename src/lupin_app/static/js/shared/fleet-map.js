@@ -28,7 +28,8 @@ export const DEFAULT_MESSAGE = "Want to walk me through your blockers?";
 /** @type {Record<string, string>} */
 const WORK_STATE_TEXT = {
   working         : "● working",
-  waiting_on_user : "🙋 waiting on you",
+  waiting_on_user : "◐ waiting",
+  waiting_on_manager : "◐ waiting on its manager",
   waiting_on_peer : "◐ waiting on a peer",
   blocked_on_task : "⛔ blocked on a task",
   idle            : "○ idle",
@@ -162,19 +163,6 @@ export function headerState( snapshot, stopped ) {
   if ( refreshing ) text = `Refreshing… ${counted}`;
   else if ( refresh.asked ) text = stopped && refresh.in_progress ? `Stopped. ${counted}` : counted;
   return { refreshing, text, waiting : seats.filter( ( /** @type {any} */ s ) => s.waiting_on_user ).length };
-}
-
-/**
- * Whether the map says this seat is blocked on the operator.
- *
- * Ensures: true for an open question, a reported `waiting_on_user`, or a reported block on a user.
- *
- * @param {any} seat
- * @returns {boolean}
- */
-export function blockedOnOperator( seat ) {
-  return Boolean( seat.waiting_on_user ) || seat.work_state === "waiting_on_user"
-    || ( seat.blocked_on || [] ).some( ( /** @type {any} */ b ) => b.kind === "user" );
 }
 
 /**
@@ -364,11 +352,12 @@ function block( doc, title, lines ) {
  *
  * @param {Document} doc
  * @param {any} item
+ * @param {(rowId: string | null | undefined) => Array<Node | string>} mark  the 🙋 of a waiting row
  * @returns {any[]}
  */
-function itemParts( doc, item ) {
+function itemParts( doc, item, mark ) {
   const extras = [ item.age, item.estimate_text ].filter( Boolean ).join( " · " );
-  return [ item.summary, extras ? ` (${extras})` : "", item.row ? " " : "", item.row ? rowLink( doc, item.row ) : null ];
+  return [ ...mark( item.row ), item.summary, extras ? ` (${extras})` : "", item.row ? " " : "", item.row ? rowLink( doc, item.row ) : null ];
 }
 
 /**
@@ -394,22 +383,39 @@ function timelineLane( doc, segments ) {
 /**
  * What to say about a question that has no answer link.
  *
- * @param {string | null | undefined} source  "notification", "hold" or "operator_block"; anything else claims nothing
+ * @param {string | null | undefined} source  "notification", "hold", "operator_block" or "report_claim"; anything else claims nothing
  * @returns {string}
  */
 function whereText( source ) {
   if ( source === "notification" ) return "answer it in its notification card";
-  if ( source === "hold" || source === "operator_block" ) return "waiting on you, no notification card";
+  if ( source === "hold" || source === "operator_block" || source === "report_claim" ) return "no card to click: send a message or change the row";
   return "no answer link";
 }
 
 /**
- * One open question, with its links.
+ * The 🙋 of one waiting topic. With `canMessage` it is the button that opens the pop-up.
  *
+ * @param {Document} doc
+ * @param {any} seat
+ * @param {number} index  the topic's place in `seat.questions`
+ * @param {boolean} canMessage
+ * @returns {HTMLElement}
+ */
+function topicMark( doc, seat, index, canMessage ) {
+  if ( !canMessage ) return el( doc, "span", { class : "fleet-map-topic-mark", "data-testid" : "fleet-map-topic-mark" }, "🙋" );
+  return el( doc, "button", { type : "button", class : "fleet-map-ask", "data-testid" : "fleet-map-message-btn",
+    "data-session-id" : seat.session_id, "data-topic" : index, "aria-label" : `Message ${seat.persona}`,
+    title : `Message ${seat.persona} about this` }, "🙋" );
+}
+
+/**
+ * One question: what the operator is asked, and how to answer.
+ *
+ * The words are the server's `ask`; an expired question has none and shows its own text.
  * The approve link is the server's `answer_link`, which it sends only for a row still held.
  * On any other row the approve-link module would redraw it as "approved ✅".
  * With no link the line follows the server's `source`.
- * A notification question is answered in its card. A hold or an operator block has no card.
+ * A notification question is answered in its card. Nothing else has a card.
  * Without a `source`, only the missing link is stated.
  *
  * @param {Document} doc
@@ -417,12 +423,28 @@ function whereText( source ) {
  * @returns {any[]}
  */
 function questionParts( doc, question ) {
-  const parts = [ question.expired ? "expired question: " : "", question.text ];
+  const parts = [ question.expired ? "expired question: " : "", question.ask || question.text ];
   const link = question.answer_link;
   if ( link && link.startsWith( APPROVE_PREFIX ) ) parts.push( " ", el( doc, "a", { href : link }, "approve ☐" ) );
   else parts.push( " ", el( doc, "span", { class : "fleet-map-answer-where" }, whereText( question.source ) ) );
-  if ( question.row ) parts.push( " ", rowLink( doc, question.row ) );
   return parts;
+}
+
+/**
+ * The card's list of the topics that wait on the operator, or null when none does.
+ *
+ * @param {Document} doc
+ * @param {any} seat
+ * @param {boolean} canMessage
+ * @returns {HTMLElement | null}
+ */
+function topicList( doc, seat, canMessage ) {
+  const open = ( seat.questions || [] ).map( ( /** @type {any} */ q, /** @type {number} */ index ) => ( { q, index } ) )
+    .filter( ( /** @type {any} */ t ) => !t.q.expired );
+  if ( open.length === 0 ) return null;
+  return el( doc, "ul", { class : "fleet-map-topics", "data-testid" : "fleet-map-topics" },
+    ...open.map( ( /** @type {any} */ { q, index } ) => el( doc, "li", { class : "fleet-map-topic", "data-testid" : "fleet-map-topic", "data-source" : q.source },
+      topicMark( doc, seat, index, canMessage ), " ", ...questionParts( doc, q ) ) ) );
 }
 
 /**
@@ -432,9 +454,10 @@ function questionParts( doc, question ) {
  * @param {any} seat
  * @param {any[]} seats
  * @param {boolean} reportsOnly  true when no facts are served, so none are drawn
+ * @param {boolean} canMessage  true to make each waiting topic's 🙋 a message button
  * @returns {Array<HTMLElement | null>}
  */
-function drawerBody( doc, seat, seats, reportsOnly ) {
+function drawerBody( doc, seat, seats, reportsOnly, canMessage ) {
   const manager = seats.find( ( s ) => s.session_id === seat.manager_session_id );
   const facts   = reportsOnly ? [] : [
     [ manager ? `reports to ${manager.persona}` : "reports to no one on record" ],
@@ -448,19 +471,27 @@ function drawerBody( doc, seat, seats, reportsOnly ) {
     seat.identity_text ? [ seat.identity_text ] : null,
     reportsOnly ? [ `reported at ${seat.as_of}` ] : null,
   ];
-  const questions = ( seat.questions || [] ).map( ( /** @type {any} */ q ) => questionParts( doc, q ) );
+  const asked     = seat.questions || [];
+  const questions = asked.map( ( /** @type {any} */ q, /** @type {number} */ index ) => [
+    ...( q.expired ? [] : [ topicMark( doc, seat, index, canMessage ), " " ] ),
+    ...questionParts( doc, q ),
+    ...( q.row ? [ " ", rowLink( doc, q.row ) ] : [] ),
+  ] );
+  const waitingRows = new Set( asked.filter( ( /** @type {any} */ q ) => !q.expired && q.row ).map( ( /** @type {any} */ q ) => q.row ) );
+  const mark = ( /** @type {string | null | undefined} */ rowId ) => waitingRows.has( rowId )
+    ? [ el( doc, "span", { class : "fleet-map-topic-mark", "data-testid" : "fleet-map-topic-mark", title : "waiting on you" }, "🙋" ), " " ] : [];
   const timeline  = seat.timeline || [];
   return [
     block( doc, "Waiting on you", questions ),
     block( doc, "Check these", [ ...( seat.flags || [] ).map( ( /** @type {any} */ f ) => [ `⚠ ${f.text}` ] ), ...( seat.changes_since_report || [] ).map( ( /** @type {any} */ c ) => [ c ] ) ] ),
     block( doc, "Facts", facts ),
     block( doc, "Self-reported", claims ),
-    block( doc, "Now (self-reported)", seat.now ? [ itemParts( doc, seat.now ) ] : [] ),
-    block( doc, "Just finished (self-reported)", ( seat.just_finished || [] ).map( ( /** @type {any} */ i ) => itemParts( doc, i ) ) ),
-    block( doc, "Up next (self-reported)", ( seat.up_next || [] ).map( ( /** @type {any} */ i ) => itemParts( doc, i ) ) ),
+    block( doc, "Now (self-reported)", seat.now ? [ itemParts( doc, seat.now, mark ) ] : [] ),
+    block( doc, "Just finished (self-reported)", ( seat.just_finished || [] ).map( ( /** @type {any} */ i ) => itemParts( doc, i, mark ) ) ),
+    block( doc, "Up next (self-reported)", ( seat.up_next || [] ).map( ( /** @type {any} */ i ) => itemParts( doc, i, mark ) ) ),
     block( doc, "Blocked on (self-reported)", ( seat.blocked_on || [] ).map( ( /** @type {any} */ b ) =>
-      b.kind === "item" ? [ `${b.why || "needs"} `, rowLink( doc, b.id ) ] : [ b.why ? `${b.kind} ${b.id}: ${b.why}` : `${b.kind} ${b.id}` ] ) ),
-    block( doc, "Depends on (self-reported)", ( seat.depends_on || [] ).map( ( /** @type {any} */ d ) => [ `${d.why} `, rowLink( doc, d.row ) ] ) ),
+      b.kind === "item" ? [ ...mark( b.id ), `${b.why || "needs"} `, rowLink( doc, b.id ) ] : [ b.why ? `${b.kind} ${b.id}: ${b.why}` : `${b.kind} ${b.id}` ] ) ),
+    block( doc, "Depends on (self-reported)", ( seat.depends_on || [] ).map( ( /** @type {any} */ d ) => [ ...mark( d.row ), `${d.why} `, rowLink( doc, d.row ) ] ) ),
     timeline.length ? timelineLane( doc, timeline ) : null,
   ];
 }
@@ -472,7 +503,7 @@ function drawerBody( doc, seat, seats, reportsOnly ) {
  * @param {any} seat
  * @param {number} depth
  * @param {boolean} stopped
- * @param {boolean} canMessage  true to offer the message button
+ * @param {boolean} canMessage  true to make each waiting topic's 🙋 a message button
  * @returns {HTMLElement}
  */
 function card( doc, seat, depth, stopped, canMessage ) {
@@ -490,10 +521,6 @@ function card( doc, seat, depth, stopped, canMessage ) {
     el( doc, "span", { class : "fleet-map-who" }, `${depth ? "└─ " : ""}${seat.icon ? seat.icon + " " : ""}${seat.persona}` ),
     el( doc, "span", { class : "fleet-map-card-refresh", "data-testid" : "fleet-map-card-refresh", title : seat.as_of }, cardRefreshText( seat, stopped ) ),
     el( doc, "span", { class : "fleet-map-state" }, WORK_STATE_TEXT[ seat.work_state ] || "○ no report" ),
-    el( doc, "span", { class : "fleet-map-waiting" },
-      seat.waiting_on_user && seat.work_state !== "waiting_on_user" ? WORK_STATE_TEXT.waiting_on_user : "" ),
-    ...( canMessage ? [ el( doc, "button", { type : "button", class : "fleet-map-ask", "data-testid" : "fleet-map-message-btn",
-      "data-session-id" : seat.session_id, "aria-label" : `Message ${seat.persona}`, title : `Message ${seat.persona}` }, "💬" ) ] : [] ),
     el( doc, "span", { class : "fleet-map-headline", "data-testid" : "fleet-map-card-headline" },
       seat.headline ? el( doc, "span", { class : "fleet-map-claim" }, "self-reported" ) : null,
       seat.headline ? ` ${seat.headline}${age}` : seat.no_report_text || "no report" ),
@@ -503,6 +530,8 @@ function card( doc, seat, depth, stopped, canMessage ) {
     el( doc, "button", { type : "button", class : "fleet-map-clipboard", "data-testid" : "fleet-map-clipboard-btn",
       "data-session-id" : seat.session_id, "aria-label" : `Detail for ${seat.persona}` }, "📋" ),
   );
+  const topics = topicList( doc, seat, canMessage );
+  if ( topics ) root.append( topics );
   return root;
 }
 
@@ -543,8 +572,8 @@ function controlName( node ) {
  *     - `open` moves focus into the dialog, and `close` gives it back to what had it
  *     - Tab stays inside the open dialog, and the page's own key handlers hear nothing
  *     - Escape cancels a dictation first, then closes the message pop-up, the drawer, the overlay
- *     - with `messaging`, a manager blocked on the operator has a message button that opens a
- *       pop-up prefilled with `DEFAULT_MESSAGE`; without it there is no button
+ *     - with `messaging`, the 🙋 of each of a manager's waiting topics opens a message pop-up
+ *       prefilled with the topic's name and `DEFAULT_MESSAGE`; without it the 🙋 is not a button
  *     - the pop-up's header drags it, and it can be made larger but not smaller than it opened
  *     - a delivered message is handed to `messaging.sent` for the seat's history
  *     - a sent message closes the pop-up and says so; a failed one keeps the text and shows why
@@ -588,6 +617,7 @@ export function createFleetMap( opts ) {
   let popup      = null;   // the open message pop-up, or null; repaints leave it alone
 
   const seats = () => ( snapshot && snapshot.seats ) || [];
+  const canMessage = ( /** @type {any} */ seat ) => Boolean( messaging ) && isManager( seat );
 
   function paintHeader() {
     const state = headerState( snapshot, stopped );
@@ -612,8 +642,7 @@ export function createFleetMap( opts ) {
       nodes.cards.replaceChildren( el( doc, "li", { class : "fleet-map-empty" }, snapshot.reports_only ? "No reports yet." : "No live seats." ) );
       return;
     }
-    nodes.cards.replaceChildren( ...ordered.map( ( { seat, depth } ) => card( doc, seat, depth, stopped,
-      Boolean( messaging ) && blockedOnOperator( seat ) && isManager( seat ) ) ) );
+    nodes.cards.replaceChildren( ...ordered.map( ( { seat, depth } ) => card( doc, seat, depth, stopped, canMessage( seat ) ) ) );
   }
 
   function paintDrawer() {
@@ -630,7 +659,7 @@ export function createFleetMap( opts ) {
         el( doc, "h3", {}, `${seat.icon ? seat.icon + " " : ""}${seat.persona}` ),
         el( doc, "button", { type : "button", class : "fleet-map-drawer-close", "data-testid" : "fleet-map-drawer-close-btn" }, "✕" ) ),
       rowText === null ? null : el( doc, "pre", { class : "fleet-map-row-text" }, rowText ),
-      ...drawerBody( doc, seat, seats(), Boolean( snapshot.reports_only ) ),
+      ...drawerBody( doc, seat, seats(), Boolean( snapshot.reports_only ), canMessage( seat ) ),
     ].filter( Boolean ) );
   }
 
@@ -766,12 +795,13 @@ export function createFleetMap( opts ) {
     ( back || nodes.panel ).focus();
   }
 
-  function openPopup( /** @type {string} */ sessionId ) {
+  function openPopup( /** @type {string} */ sessionId, /** @type {string} */ topic ) {
     if ( popup ) closePopup();
     const seat  = seats().find( ( /** @type {any} */ s ) => s.session_id === sessionId );
     const text  = /** @type {HTMLTextAreaElement} */ ( el( doc, "textarea", { id : "fleet-map-message-text",
       "data-testid" : "fleet-map-message-text", rows : "5", "aria-label" : `Message to ${seat.persona}` } ) );
-    text.value  = DEFAULT_MESSAGE;
+    const asked = seat.questions[ Number( topic ) ];
+    text.value  = asked.title ? `About “${asked.title}” (row ${asked.row.slice( 0, 8 )}): ${DEFAULT_MESSAGE}` : DEFAULT_MESSAGE;
     const error = el( doc, "p", { class : "fleet-map-popup-error", "data-testid" : "fleet-map-message-error", role : "alert", hidden : true } );
     const send  = button( "fleet-map-popup-send", "fleet-map-message-send-btn", "Send" );
     const mic   = button( "fleet-map-popup-mic", "fleet-map-message-mic-btn", "🎤" );
@@ -784,18 +814,19 @@ export function createFleetMap( opts ) {
       text, error, el( doc, "footer", {}, mic, send ) );
     nodes.notice.hidden = true;
     nodes.panel.append( root );
-    popup = { root, text, error, send, mic, seat, endDrag : floatPopup( doc, root ) };
+    popup = { root, text, error, send, mic, seat, topic, endDrag : floatPopup( doc, root ) };
     text.focus();
   }
 
   function closePopup() {
-    const from = popup.seat.session_id;
+    const from  = popup.seat.session_id;
+    const topic = popup.topic;
     /** @type {any} */ ( messaging ).cancelDictation();
     popup.endDrag();
     popup.root.remove();
     popup = null;
     const back = [ ...nodes.cards.querySelectorAll( ".fleet-map-ask" ) ]
-      .find( ( b ) => b.getAttribute( "data-session-id" ) === from );
+      .find( ( b ) => b.getAttribute( "data-session-id" ) === from && b.getAttribute( "data-topic" ) === topic );
     ( back || nodes.panel ).focus();
   }
 
@@ -862,7 +893,8 @@ export function createFleetMap( opts ) {
     if ( ( target === nodes.overlay && !popup ) || target.closest( ".fleet-map-close" ) ) {
       close();
     } else if ( target.closest( ".fleet-map-ask" ) ) {
-      openPopup( target.closest( ".fleet-map-ask" ).getAttribute( "data-session-id" ) );
+      const mark = target.closest( ".fleet-map-ask" );
+      openPopup( mark.getAttribute( "data-session-id" ), mark.getAttribute( "data-topic" ) );
     } else if ( target.closest( ".fleet-map-popup-close" ) ) {
       closePopup();
     } else if ( target.closest( ".fleet-map-popup-send" ) ) {
