@@ -14,7 +14,8 @@ schema at head, the roles and a tester login. The login is checked on the VM fro
 job holds no credential, passes none on a command line and sends none over the network.
 
 A row is filed only when a person must decide. The cases are a failed promotion, a rollback that also failed and a VM that cannot be reached.
-A lapsed gcloud login on this host is named as that, not as an unreachable VM or a failed rollback.
+A lapsed gcloud login on this host is named as that, not as an unreachable VM or a busy one. A failed rollback keeps
+its own name, and its detail adds that the login had lapsed.
 A deploy the VM refused because its tree has local changes is named as that: nothing changed there, so nothing is rolled back.
 Another is a VM that answers and holds no readable sha stamp. A run that finds that is not retried, since only a person can restore the stamp.
 The last case is a VM that stayed behind the branch for STALE_DAYS days. Deferrals count toward those days.
@@ -443,11 +444,15 @@ def name_login( vm, result, stage, detail ):
         - the run's calls have been made, so vm.login_lapsed is settled
 
     Ensures:
-        - turns vm-unreachable, deferred and rollback-failed into gcloud-login-expired when a call showed a lapsed login, keeping the old detail in brackets
+        - turns vm-unreachable and deferred into gcloud-login-expired when a call showed a lapsed login, keeping the old detail in brackets
+        - leaves rollback-failed as it is and adds the lapse to its detail: the VM may run the build that failed, so a person must
+          decide, and nothing may restart the run and record that build as promoted
         - returns any other result, and any run with a working login, as it was
     """
-    if not vm.login_lapsed or result not in ( VM_FAILED, DEFERRED, ROLLBACK_FAIL ): return result, stage, detail
-    return LOGIN_EXPIRED, stage, f"gcloud login expired; run `{gcloud_login.FIX_COMMAND}` on the dev host ({detail})"
+    fix = f"gcloud login expired; run `{gcloud_login.FIX_COMMAND}` on the dev host"
+    if vm.login_lapsed and result == ROLLBACK_FAIL: return result, stage, f"{detail}; {fix}"
+    if not vm.login_lapsed or result not in ( VM_FAILED, DEFERRED ): return result, stage, detail
+    return LOGIN_EXPIRED, stage, f"{fix} ({detail})"
 
 
 def decide( root, vm, sha, state ):

@@ -3,8 +3,9 @@ Ask whether this host's gcloud login still works, and tell Rick when it does not
 
 A timed job, at boot and every 30 minutes. It runs `gcloud auth print-access-token` and throws the printed
 credential away. A lapsed login sends an urgent notification that names the one fix. It is sent again once the
-quiet window has passed, until the login works. When it works again, one all-clear goes out. Then the daily
-test promotion is started again if its last run failed on the login and its switch is on.
+quiet window has passed, until the login works. When it works again, one all-clear goes out. A working login also
+starts the daily test promotion again, once, when its last run failed on the login and its switch is on. That
+holds also when the login was fixed before any run here saw it lapse.
 
 Exit codes, each a different fact:
     0  the login works.
@@ -77,9 +78,15 @@ def tell( environ, message, abstract, priority, **seams ):
 
 
 def promotion_failed_on_login( root ):
-    """Ensures: returns True when the promotion's stored last result is the lapsed login."""
+    """
+    Name the daily test promotion's run that failed on the login, if its last one did.
+
+    Ensures:
+        - returns that run's stored last_attempt_at when the stored last result is the lapsed-login one
+        - returns None for any other result and for no stored state
+    """
     state = load_json_dict( pathlib.Path( root ) / "io" / "jobs" / dtp.JOB / "state.json" )
-    return state.get( "last_result" ) == dtp.LOGIN_EXPIRED
+    return state.get( "last_attempt_at" ) if state.get( "last_result" ) == dtp.LOGIN_EXPIRED else None
 
 
 def start_promotion( root, now ):
@@ -96,29 +103,37 @@ def start_promotion( root, now ):
     return svc.run_now( root, data, dtp.JOB, None, svc.LiveDeps( root, data ), now )
 
 
-def rerun( root, now, start=start_promotion ):
+def rerun( root, state, now, start=start_promotion ):
     """
-    Settle the promotion owed after a recovery.
+    Start the promotion again after a run of it failed on the login.
 
     Requires:
-        - the login works
+        - the login works; state is this job's stored dict
 
     Ensures:
-        - starts nothing when the promotion's switch is not read as true, or its last run did not fail on the login
-        - returns ( still owed, failed ): a held run lock stays owed; any other refusal stays owed and counts as failed
+        - does nothing when the promotion's last run did not fail on the login, or that run was already dealt with
+        - a switch not read as true deals with the run and starts nothing, so switching it on later starts no old run
+        - a start that was accepted deals with the run, recorded as restarted_for
+        - a held run lock, a refused start and a start that raised leave the run to the next check
+        - returns True when the start failed, which a held run lock is not; never raises for a failed start
     """
-    if not promotion_failed_on_login( root ):
-        print( f"{JOB}: the last promotion did not fail on the login, so none is started" )
-        return False, False
+    attempt = promotion_failed_on_login( root )
+    if attempt is None or attempt == state.get( "restarted_for" ): return False
     if csr.read_switch( str( pathlib.Path( root ) / INI ), dtp.JOB ) is not True:
         print( f"{JOB}: INI key '{csr.switch_key( dtp.JOB )}' is not true, so no promotion is started" )
-        return False, False
-    status, body = start( root, now )
+        state[ "restarted_for" ] = attempt
+        return False
+    try:
+        status, body = start( root, now )
+    except Exception as error:
+        print( f"{JOB}: the daily test promotion was not started: {type( error ).__name__}: {error}" )
+        return True
     if status == 200:
         print( f"{JOB}: started the daily test promotion again" )
-        return False, False
+        state[ "restarted_for" ] = attempt
+        return False
     print( f"{JOB}: the daily test promotion was not started: HTTP {status} {body}" )
-    return True, body.get( "reason" ) != svc.LOCK_HELD
+    return body.get( "reason" ) != svc.LOCK_HELD
 
 
 def on_lapsed( state, now, environ, resend_hours, **seams ):
@@ -129,13 +144,12 @@ def on_lapsed( state, now, environ, resend_hours, **seams ):
         - state is the stored dict; now is aware; seams are the keyword seams of `tell`
 
     Ensures:
-        - records down_since on the first run that sees the lapse, and drops a rerun owed from an earlier recovery
+        - records down_since on the first run that sees the lapse
         - sends an urgent notification naming the fix when hook_link_tick.decide says one is due
         - advances last_sent_ts only when the notification arrived
         - returns EXIT_TOLD, EXIT_FAILED or EXIT_QUIET
     """
     state.setdefault( "down_since", now.isoformat() )
-    state.pop( "rerun_owed", None )
     due, reason = hlt.decide( LAPSED, state, now, resend_hours )
     if not due:
         print( f"{JOB}: gcloud login expired; {reason}" )
@@ -152,7 +166,7 @@ def on_lapsed( state, now, environ, resend_hours, **seams ):
 
 def on_works( root, state, now, environ, start=start_promotion, **seams ):
     """
-    Close an open lapse, then start the promotion it blocked.
+    Close an open lapse, then start a promotion the login blocked.
 
     Requires:
         - state is the stored dict; the login works
@@ -160,7 +174,7 @@ def on_works( root, state, now, environ, start=start_promotion, **seams ):
     Ensures:
         - sends one all-clear when a lapse was announced, and keeps the lapse open when that send fails
         - a lapse that was never announced closes with no message
-        - after a lapse closes, `rerun` is asked on this run, and on later runs while it stays owed
+        - `rerun` is asked on every run that gets this far, whether or not this job saw the lapse
         - returns EXIT_WORKS or EXIT_FAILED
     """
     if "down_since" in state:
@@ -169,11 +183,7 @@ def on_works( root, state, now, environ, start=start_promotion, **seams ):
             if not tell( environ, "The gcloud login on the dev host works again.", abstract, "high", **seams ): return EXIT_FAILED
             print( f"{JOB}: all-clear delivered" )
         for key in ( "down_since", "fingerprint", "last_sent_ts" ): state.pop( key, None )
-        state[ "rerun_owed" ] = True
-    if not state.get( "rerun_owed" ): return EXIT_WORKS
-    owed, failed = rerun( root, now, start )
-    if not owed: state.pop( "rerun_owed" )
-    return EXIT_FAILED if failed else EXIT_WORKS
+    return EXIT_FAILED if rerun( root, state, now, start ) else EXIT_WORKS
 
 
 def main( environ=None, now=None, runner=commands.run_command, start=start_promotion, **seams ):

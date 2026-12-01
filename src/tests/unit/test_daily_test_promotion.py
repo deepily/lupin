@@ -822,12 +822,32 @@ def test_an_unreadable_state_under_a_lapsed_login_says_the_login_expired( repo )
 @pytest.mark.parametrize( "replies", [
     { "run": ( 1, "", LAPSE ) },                                                                       # was vm-unreachable
     { "run": ( 0, "a" * 40 + "\n" ), "test-server idle": ( 2, "", LAPSE ) },                            # was deferred
-    { "run": ( 0, "a" * 40 + "\n" ), "deploy": ( 1, "", LAPSE ) },                                      # was rollback-failed
 ] )
 def test_every_run_a_lapsed_login_stops_is_named_for_it( repo, replies ):
     runner = Runner( **{ "vm-status": ( 0, "RUNNING" ), **replies } )
     result, _stage, detail = dtp.decide( str( repo ), vm_of( runner ), repo.new, { } )
     assert result == dtp.LOGIN_EXPIRED and detail.startswith( "gcloud login expired" )
+
+
+def test_a_failed_call_with_ordinary_error_text_stays_vm_unreachable( repo ):
+    runner = Runner( **{ "vm-status": ( 1, "", "ERROR: (gcloud.compute.instances.describe) The resource was not found" ) } )
+    assert dtp.decide( str( repo ), vm_of( runner ), repo.new, { } ) == ( dtp.VM_FAILED, "vm-status", "the instance state could not be read" )
+
+
+def test_a_real_smoke_failure_then_a_lapsed_rollback_stays_a_failed_rollback( repo ):
+    runner = Runner( **{ "vm-status": ( 0, "RUNNING" ), "run": ( 0, f"{repo.old}\n" ), "deploy": [ ( 0, "" ), ( 1, "", LAPSE ) ],
+                         "preflight post": ( 1, "", "schema is not at head" ) } )
+    state_dir = repo / "io" / "jobs" / "test-promotion"
+    state_dir.mkdir( parents=True )
+    vm, store, state = dtp.Vm( str( repo ), runner ), Store(), { }
+    result, stage, detail = dtp.decide( str( repo ), vm, repo.new, state )
+    assert ( result, stage ) == ( dtp.ROLLBACK_FAIL, "post preflight" )
+    assert "also failed at deploy" in detail and detail.endswith( "gcloud login expired; run `gcloud auth login` on the dev host" )
+    parts = { "root": str( repo ), "store": store, "owner": "mr radio", "sha": repo.new, "summary": str( state_dir / "job-summary.json" ),
+              "state_path": state_dir / "state.json", "saved": vm.saved }
+    dtp.conclude( parts, NOW, "cron", result, stage, detail, js.iso_now( NOW ), state )
+    ( row, ), stored = store.rows.values(), load_json_dict( state_dir / "state.json" )
+    assert "URGENT" in row[ "title" ] and stored[ "last_result" ] == "rollback-failed" and "last_promoted_sha" not in stored
 
 
 def test_a_login_that_works_leaves_the_old_names_alone():
@@ -836,6 +856,7 @@ def test_a_login_that_works_leaves_the_old_names_alone():
     vm.login_lapsed = True
     assert dtp.name_login( vm, dtp.PROMOTED, None, "d" ) == ( dtp.PROMOTED, None, "d" )
     assert dtp.name_login( vm, dtp.ROLLED_BACK, "deploy", "d" ) == ( dtp.ROLLED_BACK, "deploy", "d" )
+    assert dtp.name_login( vm, dtp.ROLLBACK_FAIL, "deploy", "d" )[ :2 ] == ( dtp.ROLLBACK_FAIL, "deploy" )
 
 
 def test_a_deploy_refused_for_a_dirty_vm_tree_is_not_rolled_back_and_names_the_fix( repo ):

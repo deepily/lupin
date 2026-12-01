@@ -15,7 +15,7 @@ pins:
   - lupin_mcp.daily_test_promotion.stale_due@5a11d4c356
   - lupin_mcp.daily_test_promotion.promote@063211eb84
   - lupin_mcp.daily_test_promotion.settle@6c6706ac23
-  - lupin_mcp.daily_test_promotion.name_login@bb984b4b22
+  - lupin_mcp.daily_test_promotion.name_login@86491cb229
   - lupin_mcp.daily_test_promotion.decide@73bc23b532
   - lupin_mcp.daily_test_promotion.conclude@1a933e9634
   - lupin_mcp.daily_test_promotion.run@675b82cbe9
@@ -33,7 +33,7 @@ pins:
 - `promote` points one fixed ref, `refs/promote/test`, at the pick, runs `lupin-vm.sh deploy` on it, then smokes. `with_ref` leaves the ref there. It is outside `refs/heads`, so no branch is made and the branch guard has nothing to judge. On the VM the checkout is the branch `promote/test`. `deploy` hands `push-dist` the commit read from the code bundle. `push-dist` builds in a detached tree at it under `.claude/worktrees/`, stamps that commit and removes the tree, so a landing mid-run changes nothing. With no commit it ships this checkout's `static/dist`. A failed `npm run build` is tried once more, and both attempts reach the failure file. With no `npm` on `PATH`, as under cron, it uses the highest version under `~/.nvm`.
 - The smoke is the VM's own post preflight plus a venue-idle read. The tester login is checked on the VM from its own secret files, so this job holds no credential.
 - A failed deploy or smoke redeploys the sha the VM ran before the deploy, then smokes again. A previous sha this checkout lacks makes the rollback fail, and the row says so. `Vm.record` writes each failed wrapper call to a new file in `io/jobs/test-promotion/failures/`. Time, step and sha name it. It holds the exit code, command and both output streams. A rollback's steps carry a `rollback-` prefix. An unknown test server is a failed read and a busy one is not. Nothing rewrites or prunes the folder. A file that cannot be written is named in the result, and the rollback goes on. First, `redact_output` replaces this host's credential values and Jev key, values under credential names, and URL passwords. A bare unnamed secret from the VM stays. A `git` step that raises writes no file. A deploy that exits 0 after warning `push-dist FAILED` is saved the same way.
-- A lapsed gcloud login: `Vm.record` marks it and `name_login` turns `vm-unreachable`, `deferred` and `rollback-failed` into `gcloud-login-expired`, naming `gcloud auth login`. [[gcloud-login-check]] starts the run again.
+- A lapsed gcloud login: `Vm.record` marks it and `name_login` turns `vm-unreachable` and `deferred` into `gcloud-login-expired`, naming `gcloud auth login`, and [[gcloud-login-check]] starts that run again. `rollback-failed` keeps its name and only adds the lapse to its detail.
 - A deploy that prints `VM_DIRTY_REFUSED:` changed nothing, so it is `refused-vm-tree-dirty` with no rollback; the detail names the fix, `--discard-vm-changes` among them.
 ## Rows
 - `main` gets the failure-row owner from `registry_owner`, the registry's `test-promotion` owner as a store persona key, unless `--owner` is given. A registry with no such entry raises `ValueError`. A `--check` run files no row and needs no owner.

@@ -21,6 +21,9 @@ REAL    = ( "ERROR: (gcloud.compute.instances.describe) There was a problem refr
 OFFLINE = ( "ERROR: (gcloud.auth.print-access-token) There was a problem refreshing your current auth tokens: HTTPSConnectionPool: "
             "Max retries exceeded with url: /token (Failed to establish a new connection)\n" )
 
+REFRESH = "ERROR: (gcloud.auth.print-access-token) There was a problem refreshing your current auth tokens: "
+STAMP   = "2026-12-01T11:57:14-05:00"
+
 
 class Gcloud:
     """Answers each check from a list, repeating the last answer."""
@@ -62,14 +65,18 @@ WORKS  = ( 0, "ya29.secret-value\n", "" )
 LAPSED = ( 1, "", REAL )
 
 
+def promoted( root, last_result, at=STAMP ):
+    """Store the promotion's last attempt, as its own run would."""
+    folder = root / "io" / "jobs" / "test-promotion"
+    folder.mkdir( parents=True, exist_ok=True )
+    ( folder / "state.json" ).write_text( json.dumps( { "last_result": last_result, "last_attempt_at": at } ) )
+
+
 def checkout( tmp_path, last_result=None, switch="true" ):
     """A root holding the promotion's stored state and its switch."""
     ( tmp_path / "src" / "conf" ).mkdir( parents=True )
     ( tmp_path / glc.INI ).write_text( f"[default]\ncron job test-promotion enabled = {switch}\n" )
-    if last_result:
-        folder = tmp_path / "io" / "jobs" / "test-promotion"
-        folder.mkdir( parents=True )
-        ( folder / "state.json" ).write_text( json.dumps( { "last_result": last_result } ) )
+    if last_result: promoted( tmp_path, last_result )
     return tmp_path
 
 
@@ -88,6 +95,10 @@ def state_of( root ):
     ( "ERROR: You do not currently have an active account selected.", True ),
     ( "('invalid_grant: Bad Request', ...)", True ),
     ( OFFLINE, False ),
+    ( REFRESH + "HttpError 503: Service Unavailable", False ),
+    ( REFRESH + "('Connection aborted.', RemoteDisconnected('Remote end closed connection without response'))", False ),
+    ( REFRESH + "[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed", False ),
+    ( REFRESH + "Reauthentication required.", True ),
     ( "ERROR: (gcloud) The zone was not found. Run gcloud auth login if unsure.", False ),
     ( "", False ),
 ] )
@@ -166,13 +177,21 @@ def test_recovery_sends_one_all_clear_and_starts_the_promotion_that_failed_on_th
     assert [ n[ "priority" ] for n in notices.sent ] == [ "urgent", "high" ]
     assert "works again" in notices.sent[ 1 ][ "message" ]
     assert starter.calls == [ ( str( root ), LATER ) ]
-    assert state_of( root ) == { }
+    assert state_of( root ) == { "restarted_for": STAMP }
 
 
-def test_a_working_login_with_no_open_lapse_does_nothing( tmp_path ):
+def test_a_login_fixed_before_any_check_saw_it_lapse_still_starts_the_promotion_once( tmp_path ):
     root, notices, starter = checkout( tmp_path, last_result=dtp.LOGIN_EXPIRED ), Notices(), Starter()
-    assert tick( root, Gcloud( WORKS ), notices, starter=starter ) == 0
-    assert notices.sent == [] and starter.calls == [] and state_of( root ) == { }
+    assert [ tick( root, Gcloud( WORKS ), notices, now=when, starter=starter ) for when in ( NOW, LATER ) ] == [ 0, 0 ]
+    assert notices.sent == [] and starter.calls == [ ( str( root ), NOW ) ]
+
+
+def test_a_later_run_that_fails_on_the_login_is_started_again_too( tmp_path ):
+    root, notices, starter = checkout( tmp_path, last_result=dtp.LOGIN_EXPIRED ), Notices(), Starter()
+    tick( root, Gcloud( WORKS ), notices, starter=starter )
+    promoted( root, dtp.LOGIN_EXPIRED, at="2026-12-01T18:00:02-05:00" )
+    tick( root, Gcloud( WORKS ), notices, now=LATER, starter=starter )
+    assert len( starter.calls ) == 2 and state_of( root ) == { "restarted_for": "2026-12-01T18:00:02-05:00" }
 
 
 @pytest.mark.parametrize( "switch", [ "false", "yes" ] )
@@ -180,16 +199,18 @@ def test_a_promotion_whose_switch_is_not_true_is_never_started( tmp_path, switch
     root, notices, starter = checkout( tmp_path, last_result=dtp.LOGIN_EXPIRED, switch=switch ), Notices(), Starter()
     tick( root, Gcloud( LAPSED ), notices, starter=starter )
     assert tick( root, Gcloud( WORKS ), notices, now=LATER, starter=starter ) == 0
-    assert starter.calls == [] and state_of( root ) == { }, "nothing stays owed, so switching it on later starts no old run"
     assert "'cron job test-promotion enabled' is not true" in capsys.readouterr().out
+    ( root / glc.INI ).write_text( "[default]\ncron job test-promotion enabled = true\n" )
+    assert tick( root, Gcloud( WORKS ), notices, now=HOUR, starter=starter ) == 0
+    assert starter.calls == [], "switching it on later starts no old run"
 
 
-@pytest.mark.parametrize( "last", [ None, "promoted", dtp.VM_FAILED, dtp.DIRTY_REFUSED ] )
+@pytest.mark.parametrize( "last", [ None, "promoted", "rollback-failed", dtp.VM_FAILED, dtp.DIRTY_REFUSED ] )
 def test_a_promotion_that_did_not_fail_on_the_login_is_not_started( tmp_path, last ):
     root, notices, starter = checkout( tmp_path, last_result=last ), Notices(), Starter()
     tick( root, Gcloud( LAPSED ), notices, starter=starter )
     tick( root, Gcloud( WORKS ), notices, now=LATER, starter=starter )
-    assert starter.calls == [] and len( notices.sent ) == 2
+    assert starter.calls == [] and len( notices.sent ) == 2 and state_of( root ) == { }
 
 
 def test_a_failed_all_clear_keeps_the_lapse_open_and_starts_nothing( tmp_path ):
@@ -208,23 +229,25 @@ def test_a_lapse_that_was_never_announced_closes_without_a_message_and_still_sta
 
 
 @pytest.mark.parametrize( "reason, code", [ ( "lock_held", 0 ), ( "launch_failed", 3 ) ] )
-def test_a_promotion_that_could_not_start_stays_owed( tmp_path, reason, code ):
+def test_a_promotion_that_could_not_start_is_tried_on_the_next_check( tmp_path, reason, code ):
     root, notices = checkout( tmp_path, last_result=dtp.LOGIN_EXPIRED ), Notices()
     status = 409 if reason == "lock_held" else 422
     tick( root, Gcloud( LAPSED ), notices )
     assert tick( root, Gcloud( WORKS ), notices, now=LATER, starter=Starter( status, reason ) ) == code
-    assert state_of( root ) == { "rerun_owed": True }
+    assert state_of( root ) == { }
     starter = Starter()
     assert tick( root, Gcloud( WORKS ), notices, now=HOUR, starter=starter ) == 0
-    assert len( starter.calls ) == 1 and state_of( root ) == { } and len( notices.sent ) == 2
+    assert len( starter.calls ) == 1 and len( notices.sent ) == 2
 
 
-def test_a_second_lapse_drops_the_promotion_owed_from_the_first( tmp_path ):
+def test_a_start_that_raises_fails_the_run_and_does_not_repeat_the_all_clear( tmp_path, capsys ):
+    def broken( root, now ): raise ValueError( "no registry" )
+
     root, notices = checkout( tmp_path, last_result=dtp.LOGIN_EXPIRED ), Notices()
     tick( root, Gcloud( LAPSED ), notices )
-    tick( root, Gcloud( WORKS ), notices, now=LATER, starter=Starter( 409, "lock_held" ) )
-    assert tick( root, Gcloud( LAPSED ), notices, now=HOUR ) == 2
-    assert "rerun_owed" not in state_of( root ) and state_of( root )[ "down_since" ] == HOUR.isoformat()
+    assert [ tick( root, Gcloud( WORKS ), notices, now=when, starter=broken ) for when in ( LATER, HOUR ) ] == [ 3, 3 ]
+    assert [ n[ "priority" ] for n in notices.sent ] == [ "urgent", "high" ] and state_of( root ) == { }
+    assert "ValueError: no registry" in capsys.readouterr().out
 
 
 def test_the_real_start_is_run_now_on_the_promotion( monkeypatch, tmp_path ):
