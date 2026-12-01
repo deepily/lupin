@@ -334,11 +334,29 @@ def test_a_fleet_of_only_young_processes_REFUSES_rather_than_reporting_clean( sc
     the process IS classified, then filtered out by `min_age_seconds`. The loop
     that follows runs over nothing, and a loop over nothing satisfies every
     assertion inside it.
+
+    The start time is read here, not taken from `NOW`. The scan measures age at
+    run time, which can be over an hour after collection.
     """
-    _fleet( scan, monkeypatch, ( "4242", "python3 -m synthetic_daemon", NOW - 5 ) )
+    _fleet( scan, monkeypatch, ( "4242", "python3 -m synthetic_daemon", time.time() - 5 ) )
 
     with pytest.raises( LookupError ):
         scan.scan( min_age_seconds=3600 )
+
+
+def test_the_young_process_case_still_holds_two_hours_after_collection( scan, repo, monkeypatch ):
+    """
+    The young-process case must not age with the run.
+
+    It once took its start time from `NOW`, read when pytest collected this file.
+    In an 84-minute unit run that "5-second-old" process was over an hour old and
+    passed the age filter. Here the clock is moved two hours past collection and
+    the same case is run again.
+    """
+    real_time = time.time
+    monkeypatch.setattr( time, "time", lambda: real_time() + 2 * HOUR )
+
+    test_a_fleet_of_only_young_processes_REFUSES_rather_than_reporting_clean( scan, repo, monkeypatch )
 
 
 def test_an_empty_process_list_REFUSES( scan, repo, monkeypatch ):
