@@ -249,6 +249,11 @@ services:
         target: /var/external-projects/unified-headless-wrapper
         read_only: false
         bind: { create_host_path: false }
+      - type: bind
+        source: /mnt/lupin-data/unified-headless-wrapper-builder
+        target: /var/external-projects/unified-headless-wrapper-builder
+        read_only: false
+        bind: { create_host_path: false }
     environment:
       LUPIN_ROOT: /var/lupin
       LUPIN_ENV: testing
@@ -289,7 +294,7 @@ services:
       # git's env config, which — unlike `git config --global` run in the container —
       # survives a recreate. KEEP IN STEP with the external-projects binds above (a unit
       # test compares the two). ⚠️ Env resolves at container CREATE: --force-recreate.
-      GIT_CONFIG_COUNT: "8"
+      GIT_CONFIG_COUNT: "9"
       GIT_CONFIG_KEY_0: safe.directory
       GIT_CONFIG_VALUE_0: /var/external-projects/lupin
       GIT_CONFIG_KEY_1: safe.directory
@@ -306,6 +311,8 @@ services:
       GIT_CONFIG_VALUE_6: /var/external-projects/google/weil-ge-mcp-server
       GIT_CONFIG_KEY_7: safe.directory
       GIT_CONFIG_VALUE_7: /var/external-projects/unified-headless-wrapper
+      GIT_CONFIG_KEY_8: safe.directory
+      GIT_CONFIG_VALUE_8: /var/external-projects/unified-headless-wrapper-builder
       # ── THE ENV SWITCH ─────────────────────────────────────────────────────
       # Cloud Run model-server URL. The provider resolvers read this env var
       # FIRST (before the INI `model server url` key), so flipping local→cloud
