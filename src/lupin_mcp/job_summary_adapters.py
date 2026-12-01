@@ -5,7 +5,7 @@ The jobs are the wiki librarian, the vector refresh and the reuse-behaviour page
 It takes the result the job already computed. None of them reads the job's log files.
 They take the run's own summary and exit code, so the record cannot disagree with what the job said.
 The duplicate check writes its own record. The symbol index is rebuilt by the vector refresh (vector_refresh.run_refresh calls
-build.ensure), so the vector-refresh record covers it.
+build.ensure), so the vector-refresh-lupin record covers it.
 """
 import datetime
 import os
@@ -99,7 +99,7 @@ def record_refresh( folder, summary, code, state, now, environ=None, counts=None
     Requires:
         - summary and code are what vector_refresh.run_refresh returned; state is the refresh state file as it stands after the run
     Ensures:
-        - the record's job is the row's name (LUPIN_JOB_NAME), else vector-refresh
+        - the record's job is the row's name (LUPIN_JOB_NAME), else vector-refresh-lupin
         - the debt is staleness: built_at from the run when it built, else from the state file, with the 36 hour limit; the age is computed by the reader
         - a failed run carries the old figures forward
         - counts is { vector_rows, index_rows } as read from disk after the run, or None when nothing was read
@@ -108,7 +108,7 @@ def record_refresh( folder, summary, code, state, now, environ=None, counts=None
     outcome, failure = outcome_of( summary, code, held_code=None )
     built = summary.get( "built_at" ) or state.get( "built_at" )
     scan  = { "unit": "hours", "count": None, "freshness": { "built_at": built, "stale_after_hours": STALE_AFTER_HOURS } } if summary.get( "ran" ) else None
-    return report( folder, js.job_name_from_env( "vector-refresh", environ ), now, outcome, failure, None if outcome != "failed" else "refresh", None, scan, None, summary.get( "rows" ), environ,
+    return report( folder, js.job_name_from_env( "vector-refresh-lupin", environ ), now, outcome, failure, None if outcome != "failed" else "refresh", None, scan, None, summary.get( "rows" ), environ,
                    line={ "vector_rows": None, "index_rows": None, **( counts or {} ), "reason": summary.get( "reason" ) } )
 
 

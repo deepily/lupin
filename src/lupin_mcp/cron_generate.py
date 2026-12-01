@@ -6,7 +6,7 @@ src/scripts/cron-job.sh <job> <cron|boot>, which loads one environment and runs 
 The command and its settings are read from the registry at run time, so changing a flag needs no reinstall.
 
 Usage:  python -m lupin_mcp.cron_generate [--only JOB] [--print | --diff | --install | --uninstall | --status]
---only JOB writes just that job's lines, with no header. Every other crontab line stays as it was. The test VM uses it for vector-refresh.
+--only JOB writes just that job's lines, with no header. Every other crontab line stays as it was. The test VM uses it for vector-refresh-lupin.
 A Claude seat never installs. A person runs --install from the main checkout.
 """
 import argparse

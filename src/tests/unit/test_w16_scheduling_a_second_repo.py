@@ -121,7 +121,7 @@ def test_a_mobile_shaped_tree_with_blank_index_keys_gets_the_detected_spec( tmp_
 
 
 def test_the_vector_refresh_row_of_the_mobile_app( registry ):
-    entry, lupins = row( registry, VECTORS ), row( registry, "vector-refresh" )
+    entry, lupins = row( registry, VECTORS ), row( registry, "vector-refresh-lupin" )
     assert picked( entry, "repo", "repo_root", "enabled_key", "owner", "cron_tag", "green_rule" ) == (
         "lupin-mobile", MOBILE, "cron job vector-refresh-lupin-mobile enabled", "tiffany", "reuse-vector-refresh-lupin-mobile", "vector_refresh" )
     assert picked( entry, "summary_path", "lock_path", "cron_log" ) == ( "{data}/refresh/job-summary.json", "{data}/vector-build.lock", "{data}/refresh/refresh.log" )
@@ -347,7 +347,7 @@ def wiki( **over ):
 
 
 def vec( **over ):
-    """Ensures: returns a vector-refresh run line that proves work, with the changes."""
+    """Ensures: returns a vector-refresh-lupin run line that proves work, with the changes."""
     return { "started_at": AT, "trigger": "cron", "outcome": "clean", "vector_rows": 8, "index_rows": 8, "reason": "fresh", **over }
 
 

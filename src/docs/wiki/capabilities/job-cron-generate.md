@@ -26,7 +26,7 @@ Writes the cron lines for the background jobs; see [[job-run-wrapper]] for what 
 - `make_log_folders` creates each log's parent folder, because the shell opens the log before the job starts.
 
 ## Modes of `main`
-- `--only JOB` limits any mode to one job. The test VM uses it for `vector-refresh`. With `--status` it counts that job's installed lines. An unknown job name prints the reason and returns 1.
+- `--only JOB` limits any mode to one job. The test VM uses it for `vector-refresh-lupin`. With `--status` it counts that job's installed lines. An unknown job name prints the reason and returns 1.
 - `--backup-dir` prints the crontab backup folder, relative to the root, and does nothing else.
 - `--print` (default) writes the block and changes nothing. `--diff` writes the unified diff an install would make.
 - `--status` says how many block lines are installed.

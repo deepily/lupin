@@ -190,7 +190,7 @@ def sources( root, data, home ):
         - returns { job id: callable returning replay steps or None }; the duplicate check is not here, it has its own writer
     """
     logs = pathlib.Path( root ) / "io" / "claude_code_hooks" / "logs"
-    return { "wiki-librarian": lambda: librarian_steps( data ), "vector-refresh": lambda: refresh_steps( data ), "reuse-behaviour": lambda: behaviour_steps( data ),
+    return { "wiki-librarian": lambda: librarian_steps( data ), "vector-refresh-lupin": lambda: refresh_steps( data ), "reuse-behaviour": lambda: behaviour_steps( data ),
              "shadow-audit": lambda: shadow_steps( data ), "io-tmp-sweep": lambda: sweep_steps( logs / "io-tmp-sweep.log" ),
              "hook-log-sweep": lambda: sweep_steps( logs / "disk-hygiene-sweep.log" ), "disk-report": lambda: report_steps( logs / "disk-hygiene-report.log" ),
              "worktree-census": lambda: report_steps( pathlib.Path( home ) / ".lupin" / "logs" / "worktree-hygiene-report.log" ) }

@@ -701,13 +701,13 @@ else
     report pass WARN ".mcp.json is not tracked"
 fi
 
-# B10 — the vector-refresh cron is installed for THIS user (row c22e5ec1). `install-refresh-cron vm` is a separate
+# B10 — the vector-refresh-lupin cron is installed for THIS user (row c22e5ec1). `install-refresh-cron vm` is a separate
 # step that nothing reported on. WARN: a missing cron stops no deploy. Assert-only: the remedy is a line a person runs.
 cron_text="$( crontab -l 2>/dev/null || printf '' )"
 if pfv_cron_status "$cron_text" >/dev/null; then
-    report pass WARN "the reuse-vector-refresh cron line is in this user's crontab"
+    report pass WARN "the reuse-vector-refresh-lupin cron line is in this user's crontab"
 else
-    report fail WARN "the reuse-vector-refresh cron line is NOT in this user's crontab, so the vector index is never refreshed" \
+    report fail WARN "the reuse-vector-refresh-lupin cron line is NOT in this user's crontab, so the vector index is never refreshed" \
                   "from the dev box: src/scripts/lupin-vm.sh install-refresh-cron vm"
 fi
 

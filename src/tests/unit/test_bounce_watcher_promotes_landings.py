@@ -342,7 +342,7 @@ class TestATipThatCannotBeRead( WatcherCase ):
 
 class TestAHostWithoutTheDailyPromotionStartsNone( WatcherCase ):
 
-    cron_line = "0 9 * * * /x/src/scripts/cron-job.sh vector-refresh cron # vector-refresh"
+    cron_line = "0 9 * * * /x/src/scripts/cron-job.sh vector-refresh-lupin cron # vector-refresh-lupin"
 
     def test_with_no_promotion_line_in_the_crontab_a_landing_starts_nothing( self ):
         self._start()

@@ -7,7 +7,7 @@ pins:
   - lupin_mcp.job_backfill.attempt@17149fe91c
   - lupin_mcp.job_backfill.step@7387c85ac0
   - lupin_mcp.job_backfill.last_json_line@4d8f6bfc2c
-  - lupin_mcp.job_backfill.sources@18c22d518d
+  - lupin_mcp.job_backfill.sources@a320ebbd00
   - lupin_mcp.job_backfill.replay@4831da7158
   - lupin_mcp.job_backfill.backfill@1c369b4b53
   - lupin_mcp.job_backfill.main@65702016d1
@@ -24,7 +24,7 @@ One-time backfill of `job-summary.json` from the records jobs already leave. The
 - The duplicate check is not read from a log. When its folder holds `runs.jsonl`, its own status writer makes the record.
 
 ## Helpers
-- `sources` maps registry job ids to readers: wiki-librarian, vector-refresh, reuse-behaviour, shadow-audit, io-tmp-sweep, hook-log-sweep, disk-report and worktree-census.
+- `sources` maps registry job ids to readers: wiki-librarian, vector-refresh-lupin, reuse-behaviour, shadow-audit, io-tmp-sweep, hook-log-sweep, disk-report and worktree-census.
 - `attempt` builds one backfilled attempt: it starts and finishes at one time, trigger is cron, and the evidence says "trigger not recorded".
 - `step` pairs an attempt with scan debt, fix debt and the work count.
 - `replay` writes steps oldest first and returns the last record, or None when the file cannot be written.

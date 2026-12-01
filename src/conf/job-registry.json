@@ -346,11 +346,11 @@
       "owner_confirmed": true
     },
     {
-      "job": "vector-refresh",
-      "enabled_key": "cron job vector-refresh enabled",
+      "job": "vector-refresh-lupin",
+      "enabled_key": "cron job vector-refresh-lupin enabled",
       "catalog": "L2",
-      "title": "Vector refresh (also rebuilds the symbol index)",
-      "description": "Each day this keeps the code search up to date: it refreshes the list of functions and classes, writes a plain-English purpose line for any that lacks one, and rebuilds the search data when something changed. Without it, the \"does this already exist?\" search goes stale.",
+      "title": "Vector refresh (Lupin; also rebuilds the symbol index)",
+      "description": "Each day this keeps the code search of Lupin up to date: it refreshes the list of functions and classes, writes a plain-English purpose line for any that lacks one, and rebuilds the search data when something changed. Without it, the \"does this already exist?\" search goes stale.",
       "owner": "cheech",
       "schedule": [
         {
@@ -385,7 +385,11 @@
         }
       },
       "owner_confirmed": true,
-      "cron_tag": "reuse-vector-refresh",
+      "cron_tag": "reuse-vector-refresh-lupin",
+      "cron_replaces": [
+        " vector-refresh cron ",
+        " vector-refresh boot "
+      ],
       "cron_managed": true,
       "cron_log": "{data}/refresh/refresh.log",
       "own_summary": true,

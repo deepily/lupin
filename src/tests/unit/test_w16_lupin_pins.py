@@ -24,7 +24,7 @@ FLEET   = "/fleet"
 ENTRY   = "/work/lupin/src/scripts/cron-job.sh"
 STARTED = datetime.datetime( 2026, 11, 29, 10, 17, 0 ).astimezone()
 ENDED   = datetime.datetime( 2026, 11, 29, 10, 19, 0 ).astimezone()
-NAMED   = ( "duplicate-check", "wiki-librarian", "vector-refresh" )
+NAMED   = ( "duplicate-check", "wiki-librarian", "vector-refresh-lupin" )
 
 
 @pytest.fixture
@@ -49,8 +49,8 @@ def test_the_three_lupin_cron_blocks_are_unchanged( registry ):
         f"@reboot sleep 300 && {ENTRY} duplicate-check boot >> {code} 2>&1 # duplicate-check-daily",
         f"17 10 * * * {ENTRY} wiki-librarian cron >> {DATA}/librarian/librarian.log 2>&1 # wiki-librarian-tick",
         f"@reboot sleep 120 && {ENTRY} wiki-librarian boot >> {DATA}/librarian/librarian.log 2>&1 # wiki-librarian-tick",
-        f"47 10 * * * {ENTRY} vector-refresh cron >> {DATA}/refresh/refresh.log 2>&1 # reuse-vector-refresh",
-        f"@reboot sleep 240 && {ENTRY} vector-refresh boot >> {DATA}/refresh/refresh.log 2>&1 # reuse-vector-refresh",
+        f"47 10 * * * {ENTRY} vector-refresh-lupin cron >> {DATA}/refresh/refresh.log 2>&1 # reuse-vector-refresh-lupin",
+        f"@reboot sleep 240 && {ENTRY} vector-refresh-lupin boot >> {DATA}/refresh/refresh.log 2>&1 # reuse-vector-refresh-lupin",
     ]
 
 
@@ -58,7 +58,7 @@ def test_the_three_lupin_cron_blocks_are_unchanged( registry ):
     ( "duplicate-check", [ f"{ROOT}/.venv/bin/python", "-m", "lupin_mcp.duplicate_check_daily", "--adaptive", "--branch", "auto",
                            "--claude-cli-path", "/home/someone/.local/bin/claude", "--trigger", "hand" ] ),
     ( "wiki-librarian", [ f"{ROOT}/.venv/bin/python", "-m", "cosa.repo.symindex.librarian_tick" ] ),
-    ( "vector-refresh", [ f"{ROOT}/src/scripts/reuse-vector-refresh.sh" ] ),
+    ( "vector-refresh-lupin", [ f"{ROOT}/src/scripts/reuse-vector-refresh.sh" ] ),
 ] )
 def test_a_lupin_run_command_has_no_root_flag( registry, name, argv ):
     got, env = job_service.run_command( registry, row( registry, name ), ROOT, DATA, "hand", {} )
@@ -103,7 +103,7 @@ def test_the_vector_refresh_record_of_a_fixed_run_is_unchanged( tmp_path, fixed_
     jsa.record_refresh( str( tmp_path ), summary, 0, {}, STARTED, {} )
     scan = { "unit": "hours", "count": None, "never_checked": None, "drained_last_run": None, "arrived_last_interval": None,
              "freshness": { "built_at": "2026-11-29T10:19:00", "stale_after_hours": 36 }, "as_of": ENDED.isoformat(), "points": [] }
-    assert json.loads( ( tmp_path / "job-summary.json" ).read_text() ) == record_of( "vector-refresh", scan, None, 12 )
+    assert json.loads( ( tmp_path / "job-summary.json" ).read_text() ) == record_of( "vector-refresh-lupin", scan, None, 12 )
 
 
 def test_the_history_line_keys_of_the_duplicate_check_before_the_changed_file_record():

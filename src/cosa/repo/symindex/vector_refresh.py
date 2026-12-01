@@ -37,7 +37,7 @@ from cosa.repo.symindex.paths import data_dir, default_out_dir
 from lupin_mcp import job_summary as js
 from lupin_mcp import job_summary_adapters as jsa
 
-CRON_TAG       = "# reuse-vector-refresh"
+CRON_TAG       = "# reuse-vector-refresh-lupin"
 CRON_SCHEDULE  = "47 10 * * *"
 ENABLED_KEY    = "reuse vector refresh enabled"
 FOLDER         = "refresh"
@@ -332,7 +332,7 @@ def main( argv=None, environ=None, now=None, out=sys.stdout, err=sys.stderr, cro
         print( "\n".join( lines ), file=out )
         return EXIT_OK
     if args.install:
-        print( lt.install_moved_text( root ), file=err )                # every cron line is cron_generate's now; the VM runs it with --only vector-refresh
+        print( lt.install_moved_text( root ), file=err )                # every cron line is cron_generate's now; the VM runs it with --only vector-refresh-lupin
         return 1
     try:
         if args.uninstall:

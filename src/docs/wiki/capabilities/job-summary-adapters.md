@@ -6,7 +6,7 @@ pins:
   - lupin_mcp.job_summary_adapters.outcome_of@2e31777aef
   - lupin_mcp.job_summary_adapters.report@38e195b2d2
   - lupin_mcp.job_summary_adapters.record_librarian@bca08586f5
-  - lupin_mcp.job_summary_adapters.record_refresh@9e0c57da2d
+  - lupin_mcp.job_summary_adapters.record_refresh@12c570c2e0
   - lupin_mcp.job_summary_adapters.record_behaviour@6277c6f449
 ---
 # Job summary adapters

@@ -608,7 +608,7 @@ def test_a_failing_status_check_is_logged_and_never_changes_the_exit_code( world
 
 def test_main_leaves_a_job_summary_for_a_switched_off_run_a_finished_run_and_a_crash( world, monkeypatch ):
     run_main( world, [], enabled_fn=lambda: False )
-    assert _summaries( world )[ 0 ][ "job" ] == "vector-refresh" and _summaries( world )[ 0 ][ "last_attempt" ][ "outcome" ] == "skipped"
+    assert _summaries( world )[ 0 ][ "job" ] == "vector-refresh-lupin" and _summaries( world )[ 0 ][ "last_attempt" ][ "outcome" ] == "skipped"
     monkeypatch.setattr( vr, "run_refresh", lambda *a, **k: ( 0, { "ran": True, "outcome": "built", "rows": 5, "built_at": "2026-11-07T17:16:08+00:00" } ) )
     run_main( world, [], enabled_fn=lambda: True, writer_factory=lambda a: answering_writer( [] ), client=tvb.FakeClient() )
     got = _summaries( world )[ 0 ]
@@ -627,7 +627,7 @@ def test_no_script_calls_the_retired_install_verb_and_lupin_vm_sh_runs_cron_gene
     root  = pathlib.Path( __file__ ).resolve().parents[ 3 ]
     named = subprocess.run( [ "git", "-C", str( root ), "grep", "-lF", "reuse-vector-refresh.sh --install", "--", "src/scripts" ], capture_output=True, text=True ).stdout.split()
     assert "src/scripts/lupin-vm.sh" not in named and named == [], "nothing under src/scripts runs the retired verb"
-    assert "cron_generate --only vector-refresh --install" in ( root / "src/scripts/lupin-vm.sh" ).read_text()
+    assert "cron_generate --only vector-refresh-lupin --install" in ( root / "src/scripts/lupin-vm.sh" ).read_text()
 
 
 @pytest.mark.parametrize( "trigger, forced", [ ( "hand", True ), ( "cron", False ), ( "boot", False ), ( None, False ) ] )

@@ -188,7 +188,7 @@ REAL_ROOT = str( __import__( "pathlib" ).Path( __file__ ).resolve().parents[ 3 ]
 def test_the_real_registry_generates_a_line_set_with_the_gates_demands():
     registry = jr.load_registry( REAL_ROOT )
     managed  = { j[ "job" ]: j for j in cg.managed_jobs( registry ) }
-    assert set( managed ) >= { "duplicate-check", "wiki-librarian", "reuse-behaviour", "vector-refresh", "shadow-audit", "host-snapshot", "hook-link-tick" }
+    assert set( managed ) >= { "duplicate-check", "wiki-librarian", "reuse-behaviour", "vector-refresh-lupin", "shadow-audit", "host-snapshot", "hook-link-tick" }
     assert managed[ "hook-link-tick" ][ "clean_exit_codes" ] == [ 0, 2, 4, 5 ], "its exit codes 2, 4 and 5 are outcomes, not failures; 1 and 3 stay failures"
     assert registry[ "defaults" ][ "run_env" ][ "LUPIN_CONFIG_MGR_CLI_ARGS" ] and registry[ "defaults" ][ "run_env" ][ "COSA_VOICE_MANAGERS__LUPIN" ]
     dup = managed[ "duplicate-check" ][ "run" ][ "argv" ]
@@ -380,7 +380,7 @@ def test_main_passes_own_summary_through_as_no_record_written( tree, monkeypatch
 
 def test_the_nine_jobs_that_write_their_own_record_are_marked_so_in_the_shipped_registry():
     own = { j[ "job" ] for j in jr.load_registry( REAL_ROOT )[ "jobs" ] if j.get( "own_summary" ) }
-    assert own == { "duplicate-check", "wiki-librarian", "vector-refresh", "reuse-behaviour", "test-promotion", "judge-revalidation",
+    assert own == { "duplicate-check", "wiki-librarian", "vector-refresh-lupin", "reuse-behaviour", "test-promotion", "judge-revalidation",
                     "duplicate-check-lupin-mobile", "wiki-librarian-lupin-mobile", "vector-refresh-lupin-mobile" }
 
 
@@ -512,7 +512,7 @@ def test_with_the_shared_override_set_no_tool_touches_the_real_crontab( cron, tm
                 rs.main( [ "--uninstall", "--root", root ], environ=env, now=now, out=io.StringIO(), err=io.StringIO() ),
                 dd.main( [ "--uninstall", "--root", root ], environ=env, now=now, out=sink, err=sink ),
                 hs.main( [ "--uninstall", "--root", root ], environ=env, now=now, out=sink, err=sink ) ]
-    assert results == [ 0, 1, 0, 0, 0, 0 ], results                     # the kept vector-refresh install refuses: the scratch crontab now holds cron_generate's block, which it read through the override
+    assert results == [ 0, 1, 0, 0, 0, 0 ], results                     # the kept vector-refresh-lupin install refuses: the scratch crontab now holds cron_generate's block, which it read through the override
     assert not ( tmp_path / "real-crontab-calls" ).exists(), "the crontab on PATH was never run"
     assert cron[ "log" ].read_text().count( "lock-enter" ) >= 5, "every writer went through the scratch crontab's lock path"
     assert cg.HEADER in cron[ "file" ].read_text() and "0 * * * * x" in cron[ "file" ].read_text()

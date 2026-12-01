@@ -21,7 +21,7 @@ def test_the_vm_install_sets_all_three_variables_from_the_known_vm_paths_and_not
     assert "export LUPIN_ROOT='/mnt/lupin-data/lupin' DEEPILY_DATA_DIR='/mnt/lupin-data/projects-data' PLANNING_IS_PROMPTING_ROOT='/mnt/lupin-data/planning-is-prompting'" in done.stderr + done.stdout
     assert "/dev/box" not in done.stdout + done.stderr
     text = done.stdout + done.stderr
-    assert "lupin_mcp.cron_generate --only vector-refresh --install" in text and "reuse-vector-refresh.sh --status" in text
+    assert "lupin_mcp.cron_generate --only vector-refresh-lupin --install" in text and "reuse-vector-refresh.sh --status" in text
     assert "reuse-vector-refresh.sh --install" not in text and ".venv-lupin-mcp/bin/python" in text
 
 
@@ -48,7 +48,7 @@ def test_the_vm_install_creates_the_handoff_folder_for_both_users_before_install
     text = vm( "install-refresh-cron", "vm" ).stderr + vm( "install-refresh-cron", "vm" ).stdout
     create = 'sudo install -d -m 2775 -o 1001 -g "$( id -g )" "/mnt/lupin-data/lupin/$HANDOFF"'
     assert create in text and "reuse candidate purpose handoff subdir" in text
-    assert text.index( create ) < text.index( "cron_generate --only vector-refresh --install" )
+    assert text.index( create ) < text.index( "cron_generate --only vector-refresh-lupin --install" )
 
 
 def _backup_step():
@@ -61,7 +61,7 @@ def _backup_step():
 def test_the_vm_install_creates_the_crontab_backup_folders_before_cron_generate_installs():
     text = vm( "install-refresh-cron", "vm" ).stdout
     assert "cron_generate --backup-dir" in text and "cron-generate" not in _backup_step()
-    assert text.index( "cron_generate --backup-dir" ) < text.index( "sudo install -d -m 2775 -o 1001", text.index( "BPARTS" ) ) < text.index( "cron_generate --only vector-refresh --install" )
+    assert text.index( "cron_generate --backup-dir" ) < text.index( "sudo install -d -m 2775 -o 1001", text.index( "BPARTS" ) ) < text.index( "cron_generate --only vector-refresh-lupin --install" )
 
 
 def test_the_backup_step_creates_each_level_below_io_group_writable_and_setgid( tmp_path ):
@@ -134,7 +134,7 @@ def _run_numpy_step( tmp_path, with_numpy, with_uv ):
 
 def test_the_vm_install_puts_numpy_in_the_venv_before_installing_the_cron_lines():
     text = vm( "install-refresh-cron", "vm" ).stdout
-    assert text.index( "requirements-reuse-vector-refresh.txt" ) < text.index( "cron_generate --only vector-refresh --install" )
+    assert text.index( "requirements-reuse-vector-refresh.txt" ) < text.index( "cron_generate --only vector-refresh-lupin --install" )
 
 
 def test_the_numpy_step_uses_uv_with_the_pinned_file_when_the_venv_lacks_numpy( tmp_path ):

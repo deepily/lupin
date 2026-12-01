@@ -129,7 +129,7 @@ test( "headerLine counts the states in active-first order", () => {
 
 test( "badgeText names the first state, any other state a reason names, and UNSCHEDULED", () => {
   assert.equal( F.badgeText( find( "duplicate-check" ) ), "FAILING · BEHIND" );
-  assert.equal( F.badgeText( find( "vector-refresh" ) ), "healthy" );
+  assert.equal( F.badgeText( find( "vector-refresh-lupin" ) ), "healthy" );
   const j = find( "pokes" );
   assert.equal( F.badgeText( j ), "UNKNOWN · UNSCHEDULED" );
   j.reasons = [ { state : "healthy", rule : "x", text : "t" } ];
@@ -185,11 +185,11 @@ test( "scanText: absent when it does not apply, and each way a figure can be mis
   j.scan_debt!.count = null;
   j.scan_debt = null;
   assert.equal( F.scanText( j ), "not reported" );
-  assert.equal( F.scanText( find( "vector-refresh" ) ), "age 2 h of 36" );
+  assert.equal( F.scanText( find( "vector-refresh-lupin" ) ), "age 2 h of 36" );
 } );
 
 test( "freshnessText covers a missing block, a missing age, and a missing limit", () => {
-  const debt = find( "vector-refresh" ).scan_debt!;
+  const debt = find( "vector-refresh-lupin" ).scan_debt!;
   assert.equal( F.freshnessText( debt ), "age 2 h of 36" );
   debt.freshness!.stale_after_hours = null;
   assert.equal( F.freshnessText( debt ), "age 2 h" );
@@ -200,7 +200,7 @@ test( "freshnessText covers a missing block, a missing age, and a missing limit"
 } );
 
 test( "fixText covers rows, reported piles, and every missing figure", () => {
-  assert.equal( F.fixText( find( "vector-refresh" ) ), "" );
+  assert.equal( F.fixText( find( "vector-refresh-lupin" ) ), "" );
   assert.equal( F.fixText( find( "duplicate-check" ) ), "unfiled 107 ▲" );
   const j = find( "duplicate-check" );
   j.fix_debt!.points = [];
@@ -247,7 +247,7 @@ test( "notReportedNames lists each null by name and skips debts that do not appl
   assert.deepEqual( F.notReportedNames( rep ), [] );
   rep.fix_debt!.open_reported = null;
   assert.deepEqual( F.notReportedNames( rep ), [ "named pile" ] );
-  assert.deepEqual( F.notReportedNames( find( "vector-refresh" ) ), [] , "freshness covers the other scan fields" );
+  assert.deepEqual( F.notReportedNames( find( "vector-refresh-lupin" ) ), [] , "freshness covers the other scan fields" );
   assert.deepEqual( F.notReportedNames( find( "fleet-arbiter" ) ), [ "last finished run" ] );
 } );
 
@@ -390,8 +390,8 @@ test( "line 2 carries the job's switch: schedule, state, who changed it and when
 
 test( "the switch says drift, unreadable, and off-while-the-host-is-off, and its button is disabled where nothing can be flipped", () => {
   const rows   = [ cronRow( "host", { enabled : false } ), cronRow( "duplicate-check", { drift : true, inside : "host", reads : "tick" } ),
-                   cronRow( "wiki-librarian", { enabled : null } ), cronRow( "disk-report", { honoured : false } ), cronRow( "vector-refresh", { enabled : false } ) ];
-  const merged = mergeJobs( [ find( "duplicate-check" ), find( "wiki-librarian" ), find( "disk-report" ), find( "vector-refresh" ) ], rows );
+                   cronRow( "wiki-librarian", { enabled : null } ), cronRow( "disk-report", { honoured : false } ), cronRow( "vector-refresh-lupin", { enabled : false } ) ];
+  const merged = mergeJobs( [ find( "duplicate-check" ), find( "wiki-librarian" ), find( "disk-report" ), find( "vector-refresh-lupin" ) ], rows );
   const draw   = ( name: string, canFlip = true ) => renderJob( document, merged.find( ( j ) => j.job === name )!, TODAY, mkActions( { cronRows : rows, canFlip } ) );
   const dup    = draw( "duplicate-check" );
   assert.equal( dup.querySelector( "[data-testid=cron-drift]" )!.textContent, CRON_DRIFT_TEXT );
@@ -403,7 +403,7 @@ test( "the switch says drift, unreadable, and off-while-the-host-is-off, and its
   assert.equal( ( broken.querySelector( "[data-testid=cron-flip]" ) as HTMLButtonElement ).disabled, true, "no readable key: nothing to flip" );
   assert.equal( ( draw( "disk-report" ).querySelector( "[data-testid=cron-flip]" ) as HTMLButtonElement ).disabled, true, "nothing reads it yet" );
   assert.equal( ( dup.querySelector( "[data-testid=cron-flip]" ) as HTMLButtonElement ).disabled, false );
-  const off = draw( "vector-refresh" );
+  const off = draw( "vector-refresh-lupin" );
   assert.equal( off.querySelector( "[data-testid=cron-flip]" )!.textContent, "Turn on" );
   assert.equal( ( draw( "duplicate-check", false ).querySelector( "[data-testid=cron-flip]" ) as HTMLButtonElement ).disabled, true, "not an administrator" );
 } );
@@ -522,7 +522,7 @@ test( "a liveness job has no last attempts or scan debt; a job with no debts has
 } );
 
 test( "reasons: the empty case, an unknown reason, and the machine-was-off clause", () => {
-  assert.match( abstractMarkdown( find( "vector-refresh" ), TODAY ), /## Reasons\n\nNo rule is true: nothing to report\./ );
+  assert.match( abstractMarkdown( find( "vector-refresh-lupin" ), TODAY ), /## Reasons\n\nNo rule is true: nothing to report\./ );
   assert.match( abstractMarkdown( find( "doc-parity-tick" ), TODAY ), /- Never reported/ );
   assert.match( abstractMarkdown( find( "context-tick" ), TODAY ), /- Missed while the machine was off\./ );
 } );

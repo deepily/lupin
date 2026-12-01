@@ -71,7 +71,7 @@ def test_the_shipped_registry_loads_and_holds_the_29_jobs_of_the_design_with_sea
     assert {  j[ "catalog" ] for j in reg[ "jobs" ] if "catalog" in j } >= { "L1", "L2", "L3", "L4", "L5", "P1", "P3", "P4", "L28", "L30" }
     dup = next( j for j in reg[ "jobs" ] if j[ "job" ] == "duplicate-check" )
     assert dup[ "fix_debt_key" ] == "prefix:epic:dupcheck-" and dup[ "schedule" ] == [ { "cron": "0 10-22 * * *" }, { "after_boot_seconds": 300 } ] and dup[ "cron_tag" ] == "duplicate-check-daily"
-    vec = next( j for j in reg[ "jobs" ] if j[ "job" ] == "vector-refresh" )
+    vec = next( j for j in reg[ "jobs" ] if j[ "job" ] == "vector-refresh-lupin" )
     assert "symbol index" in vec[ "title" ]
 
 

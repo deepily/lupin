@@ -1939,7 +1939,7 @@ $IR_PREP
 # cron_generate writes the one job's lines (--only leaves every other crontab line alone). The VM has no .venv.
 CGPY=\"\$LUPIN_ROOT/.venv/bin/python\"; [ -x \"\$CGPY\" ] || CGPY=\"\$HOME/.venv-lupin-mcp/bin/python\"
 $IR_BACKUP
-PYTHONPATH=\"\$LUPIN_ROOT/src\" \"\$CGPY\" -m lupin_mcp.cron_generate --only vector-refresh --install
+PYTHONPATH=\"\$LUPIN_ROOT/src\" \"\$CGPY\" -m lupin_mcp.cron_generate --only vector-refresh-lupin --install
 bash src/scripts/reuse-vector-refresh.sh --status"
         if [ "$DRY_RUN" -eq 1 ]; then
             log "(dry-run) would run on the $IR_WHERE host:"

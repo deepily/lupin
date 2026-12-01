@@ -8,6 +8,8 @@ from lupin_mcp.cron_switch_read import parse_switch
 REGISTRY = "/src/conf/job-registry.json"
 INI      = "/src/conf/lupin-app.ini"
 SPLAINER = "/src/conf/lupin-app-splainer.ini"
+# The old key of a renamed job. No commit may remove a switch line, so it stays, read by nothing, until Rick removes it by hand.
+RETIRED  = ( "cron job vector-refresh enabled", )
 
 
 def read( path ):
@@ -19,8 +21,8 @@ def registry_jobs():
 
 
 def switch_values( text ):
-    """Ensures: returns { key: value text } for every `cron job <name> enabled = <value>` line."""
-    return { m.group( 1 ): m.group( 2 ) for m in re.finditer( r"^(cron job \S+ enabled)\s*=\s*(\S*)\s*$", text, re.MULTILINE ) }
+    """Ensures: returns { key: value text } for every switch line that is not retired."""
+    return { m.group( 1 ): m.group( 2 ) for m in re.finditer( r"^(cron job \S+ enabled)\s*=\s*(\S*)\s*$", text, re.MULTILINE ) if m.group( 1 ) not in RETIRED }
 
 
 def missing_switches( jobs, ini_text ):
@@ -60,7 +62,8 @@ def test_every_switch_reads_as_on_or_off_and_no_test_pins_which():
 
 
 def test_every_switch_has_a_splainer_twin():
-    assert sorted( switch_values( read( INI ) ) ) == sorted( re.findall( r"^(cron job \S+ enabled)\s*=", read( SPLAINER ), re.MULTILINE ) )
+    twins = [ k for k in re.findall( r"^(cron job \S+ enabled)\s*=", read( SPLAINER ), re.MULTILINE ) if k not in RETIRED ]
+    assert sorted( switch_values( read( INI ) ) ) == sorted( twins )
 
 
 def test_the_guard_goes_red_when_one_switch_is_deleted_from_the_ini():

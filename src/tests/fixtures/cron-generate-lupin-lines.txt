@@ -5,8 +5,8 @@
 @reboot sleep 120 && <ROOT>/src/scripts/cron-job.sh wiki-librarian boot >> /DATA/projects-data/lupin/reuse-review/librarian/librarian.log 2>&1 # wiki-librarian-tick
 0 18 * * * <ROOT>/src/scripts/cron-job.sh reuse-behaviour cron >> /DATA/projects-data/lupin/reuse-review/behaviour/weekly.log 2>&1 # reuse-behaviour-weekly
 @reboot sleep 360 && <ROOT>/src/scripts/cron-job.sh reuse-behaviour boot >> /DATA/projects-data/lupin/reuse-review/behaviour/weekly.log 2>&1 # reuse-behaviour-weekly
-47 10 * * * <ROOT>/src/scripts/cron-job.sh vector-refresh cron >> /DATA/projects-data/lupin/reuse-review/refresh/refresh.log 2>&1 # reuse-vector-refresh
-@reboot sleep 240 && <ROOT>/src/scripts/cron-job.sh vector-refresh boot >> /DATA/projects-data/lupin/reuse-review/refresh/refresh.log 2>&1 # reuse-vector-refresh
+47 10 * * * <ROOT>/src/scripts/cron-job.sh vector-refresh-lupin cron >> /DATA/projects-data/lupin/reuse-review/refresh/refresh.log 2>&1 # reuse-vector-refresh-lupin
+@reboot sleep 240 && <ROOT>/src/scripts/cron-job.sh vector-refresh-lupin boot >> /DATA/projects-data/lupin/reuse-review/refresh/refresh.log 2>&1 # reuse-vector-refresh-lupin
 37 11 * * * <ROOT>/src/scripts/cron-job.sh shadow-audit cron >> /DATA/projects-data/lupin/reuse-review/shadow-audit/shadow-audit.log 2>&1 # reuse-shadow-audit
 @reboot sleep 300 && <ROOT>/src/scripts/cron-job.sh shadow-audit boot >> /DATA/projects-data/lupin/reuse-review/shadow-audit/shadow-audit.log 2>&1 # reuse-shadow-audit
 30 7 * * * <ROOT>/src/scripts/cron-job.sh doc-parity-tick cron >> /HOME/.lupin/logs/doc-parity-tick.log 2>&1 # doc-parity-tick

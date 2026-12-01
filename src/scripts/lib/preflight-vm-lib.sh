@@ -1500,10 +1500,10 @@ pfv_jev_key_status() {
 }
 
 # ── pfv_cron_status ──────────────────────────────────────────────────────────
-# Is the reuse-vector-refresh cron line in the crontab text? (row c22e5ec1)
+# Is the reuse-vector-refresh-lupin cron line in the crontab text? (row c22e5ec1)
 # `lupin-vm.sh install-refresh-cron vm` is a separate by-hand step and nothing said whether it had run.
-# cron_generate writes `<schedule> <entry script> vector-refresh cron >> <log> 2>&1 # reuse-vector-refresh`;
-# the predicate is a line that is not a comment, runs `vector-refresh cron`, and ends in that tag.
+# cron_generate writes `<schedule> <entry script> vector-refresh-lupin cron >> <log> 2>&1 # reuse-vector-refresh-lupin`;
+# the predicate is a line that is not a comment, runs `vector-refresh-lupin cron`, and ends in that tag.
 #
 # Requires:
 #   - $1 is the output of `crontab -l` (empty when there is no crontab)
@@ -1511,7 +1511,7 @@ pfv_jev_key_status() {
 #   - prints PRESENT and returns 0 when such a line exists
 #   - prints ABSENT and returns 1 otherwise, including for empty text and for a commented-out line
 pfv_cron_status() {
-    if grep -Eq '^[[:space:]]*[^#[:space:]].* vector-refresh cron .*# reuse-vector-refresh[[:space:]]*$' <<< "${1:-}"; then
+    if grep -Eq '^[[:space:]]*[^#[:space:]].* vector-refresh-lupin cron .*# reuse-vector-refresh-lupin[[:space:]]*$' <<< "${1:-}"; then
         printf 'PRESENT'; return 0
     fi
     printf 'ABSENT'; return 1

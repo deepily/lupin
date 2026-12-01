@@ -21,8 +21,8 @@ PREFLT = f"{ROOT}/src/scripts/preflight-vm.sh"
 SECRET_NAMES = [ "lupin-db-password", "lupin-db-test-password", "lupin-notification-api-key",
                  "lupin-test-mock-jobs-email", "lupin-test-mock-jobs-password" ]
 
-CRON_LINE = "47 10 * * * /mnt/lupin-data/lupin/src/scripts/cron-job.sh vector-refresh cron >> /mnt/x/refresh.log 2>&1 # reuse-vector-refresh"
-BOOT_LINE = "@reboot sleep 240 && /mnt/lupin-data/lupin/src/scripts/cron-job.sh vector-refresh boot >> /mnt/x/refresh.log 2>&1 # reuse-vector-refresh"
+CRON_LINE = "47 10 * * * /mnt/lupin-data/lupin/src/scripts/cron-job.sh vector-refresh-lupin cron >> /mnt/x/refresh.log 2>&1 # reuse-vector-refresh-lupin"
+BOOT_LINE = "@reboot sleep 240 && /mnt/lupin-data/lupin/src/scripts/cron-job.sh vector-refresh-lupin boot >> /mnt/x/refresh.log 2>&1 # reuse-vector-refresh-lupin"
 
 
 def _lib( call, **env ):
@@ -268,7 +268,7 @@ def _line( out, needle ):
 
 
 def test_post_reports_the_cron_present( venue ):
-    assert "[OK]" in _line( _post( venue ), "reuse-vector-refresh cron line is in this user's crontab" )
+    assert "[OK]" in _line( _post( venue ), "reuse-vector-refresh-lupin cron line is in this user's crontab" )
 
 
 def test_post_warns_when_the_cron_is_absent_and_prints_the_line_a_person_runs( venue ):
@@ -280,7 +280,7 @@ def test_post_warns_when_the_cron_is_absent_and_prints_the_line_a_person_runs( v
 
 def test_pre_runs_neither_the_cron_nor_the_overlay_checks( venue ):
     out = _post( venue, phase="pre" )
-    assert "reuse-vector-refresh cron" not in out and "overlay" not in out and "[SKIP]" not in out
+    assert "reuse-vector-refresh-lupin cron" not in out and "overlay" not in out and "[SKIP]" not in out
 
 
 def test_an_absent_overlay_is_a_skip_line_and_never_a_failure( venue ):
