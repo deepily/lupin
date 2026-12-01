@@ -317,6 +317,15 @@ def test_install_twice_is_idempotent_and_uninstall_removes_only_our_lines( cron 
     assert gone == "0 3 * * * /usr/bin/other-job\n"
 
 
+def test_backups_taken_at_the_same_instant_get_new_names_and_none_is_overwritten( cron ):
+    cron[ "file" ].write_text( "0 3 * * * /usr/bin/other-job\n" )
+    seen = []
+    for line in ( "1 1 * * * a # t", "2 2 * * * b # t", "3 3 * * * c # t" ):
+        lt.edit_crontab( [ line ], cron[ "env" ], cron[ "cmd" ], str( cron[ "backups" ] ), NOON, tag="# t", on_backup=seen.append )
+    assert [ os.path.basename( p ) for p in seen ] == [ f"crontab-{NOON.strftime( '%Y%m%d-%H%M%S' )}{suffix}.txt" for suffix in ( "", "_2", "_3" ) ]
+    assert [ open( p, encoding="utf-8" ).read().splitlines()[ -1 ] for p in seen ] == [ "0 3 * * * /usr/bin/other-job", "1 1 * * * a # t", "2 2 * * * b # t" ]
+
+
 def test_install_into_a_user_with_no_crontab_starts_from_empty( cron ):
     new = lt.edit_crontab( lt.cron_lines( "/main", "/py", "/log" ), cron[ "env" ], cron[ "cmd" ], str( cron[ "backups" ] ), NOON )
     assert new.count( "\n" ) == 2

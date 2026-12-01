@@ -564,3 +564,17 @@ def test_backup_dir_prints_the_folder_and_does_nothing_else( tree, cron ):
     code, out, err = run_main( tree, [ "--backup-dir" ], cron )
     assert code == 0 and out == [ cg.BACKUP_DIR ] and err == []
     assert not ( tree / cg.BACKUP_DIR ).exists()
+
+
+def test_two_installs_inside_one_second_keep_two_backups_and_each_prints_its_own_path( tree, cron ):
+    cron[ "file" ].write_text( "0 0 * * * keep\n" )
+    now    = cg.datetime.datetime( 2026, 11, 30, 19, 16, 6 )
+    out    = []
+    states = [ cron[ "file" ].read_text() ]
+    for job in ( "alpha", "beta" ):
+        assert cg.main( [ "--root", str( tree ), "--only", job, "--install" ], environ=cron[ "env" ], now=now, out=out.append, crontab_cmd=cron[ "cmd" ] ) == 0
+        states.append( cron[ "file" ].read_text() )
+    printed = [ line.split( ": ", 1 )[ 1 ] for line in out if line.startswith( "backup of the old crontab: " ) ]
+    assert len( printed ) == 2 and printed[ 0 ] != printed[ 1 ]
+    assert [ pathlib.Path( p ).read_text() for p in printed ] == states[ :2 ], "each backup holds the crontab as it stood before its own install"
+    assert sorted( str( p ) for p in ( tree / "io" / "jobs" / "crontab-backups" ).iterdir() ) == printed, "the later backup sorts after the earlier one"
