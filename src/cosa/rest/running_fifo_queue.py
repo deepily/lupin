@@ -582,20 +582,69 @@ class RunningFifoQueue( FifoQueue ):
         Order: TTS, build metadata, emit `RUNNING` then `COMPLETED`, delete from running_queue,
         push to done_queue, TFE watchdog evaluate, I/O table insert.
         """
-        # Leg (c) P3 — close the done->dead sweeper race: claim the SAME terminal
+        self._finish_into_done_queue( job, formatted_output, JobState.COMPLETED )
+
+    def _transition_to_stalled( self, job: Any, formatted_output: Any = None ) -> None:
+        """
+        Stalled-terminal transition for an agentic job that saved a checkpoint.
+
+        It serves jobs that hit a voice-gate timeout. The job goes to Done with status='stalled'
+        so the UI badge and Resume button activate. Persistence dispatch in
+        queue_util.emit_job_state_transition routes `to_state == JobState.STALLED` to
+        persist_job_stalled_from_metadata. That writes status='stalled' to job_history and
+        keeps the checkpoint blob in metadata_json for a later resume.
+
+        It mirrors _transition_to_done but emits `JobState.STALLED` with `checkpoint` and
+        `plan_path` in the metadata blob, instead of `JobState.COMPLETED` with no checkpoint.
+        Without the stall check, every agentic job through the pool would end as
+        status='completed', including TFE and BFE voice-gate stalls.
+
+        Order: TTS (informational, not urgent), build metadata with checkpoint, emit
+        `RUNNING` then `STALLED`, delete from running_queue, push to done_queue, I/O table
+        insert. It never invokes the dead-queue / auto-repair watchdog: the checkpoint is the
+        repair path, and BFE would just swallow it on its own DB lookup.
+        """
+        self._finish_into_done_queue( job, formatted_output, JobState.STALLED )
+
+    def _finish_into_done_queue( self, job: Any, formatted_output: Any, to_state: JobState ) -> None:
+        """
+        Move a running job into done_queue as completed or stalled; both transitions use it.
+
+        Requires:
+            - to_state is JobState.COMPLETED or JobState.STALLED
+
+        Ensures:
+            - a job whose terminal claim is already held is left untouched
+            - otherwise: TTS, emit `RUNNING` then to_state, delete from running_queue, push to
+              done_queue, then the I/O table insert
+            - a stall adds `checkpoint` and `plan_path` to the metadata, reports `is_cache_hit`
+              False and does not fire the TFE watchdog, which a completion fires before the insert
+            - a watchdog or I/O table failure is logged under debug and not raised
+
+        Raises:
+            - whatever the notify, emit or queue move raises, after the claim is released
+        """
+        stalled = to_state == JobState.STALLED
+        name    = "_transition_to_stalled" if stalled else "_transition_to_done"
+
+        # Leg (c) P3 — close the done->dead sweeper race: claim the same terminal
         # marker _transition_to_dead uses, so a racing ghost-sweep that dead-letters
         # this job (or a late duplicate callback) no-ops instead of double-transitioning
         # a row already completed. Claimed atomically; rolled back below on any
         # mid-transition failure so a failed done never wedges the slot (a claim that
-        # stuck through a FAILED done would make the follow-on _transition_to_dead
+        # stuck through a failed done would make the follow-on _transition_to_dead
         # no-op too — the exact wedge leg (c) exists to prevent).
+        # Safe for resume: a resumed stalled job is a fresh object built by
+        # agentic_job_factory (_resume_checkpoint attached to a new construction),
+        # so this per-object marker never carries into the resumed run.
         if not self._claim_terminal_reclaim( job ):
             if self.debug:
-                print( "[AGENTIC-POOL] _transition_to_done no-op — job already terminal (Leg c P3)" )
+                print( f"[AGENTIC-POOL] {name} no-op — job already terminal (Leg c P3)" )
             return
 
         try:
-            # TTS Migration (Session 97): notify via notification service
+            # TTS Migration (Session 97): notify via notification service. A stall is
+            # informational, not urgent — a normal stop, not a crash.
             self._notify( job.answer_conversational, job=job )
 
             job_id       = job.id_hash
@@ -620,33 +669,39 @@ class RunningFifoQueue( FifoQueue ):
                 "question_text"             : job.last_question_asked,
                 "agent_type"                : job.job_type,
                 "timestamp"                 : job.created_date,
-                "status"                    : JobState.COMPLETED.value,
+                "status"                    : to_state.value,
                 "has_interactions"          : bool( job.session_id ),
-                "is_cache_hit"              : job.is_cache_hit,
+                "is_cache_hit"              : False if stalled else job.is_cache_hit,
                 "user_email"                : job.user_email,
                 "started_at"                : started_at,
                 "completed_at"              : completed_at,
                 "duration_seconds"          : duration_seconds,
             }
+            if stalled:
+                # Stall-specific fields (the missing piece pre-fix):
+                metadata[ "checkpoint" ] = artifacts.get( "checkpoint" )
+                metadata[ "plan_path" ]  = artifacts.get( "plan_path" )
             emit_job_state_transition(
-                self.websocket_mgr, job_id, JobState.RUNNING, JobState.COMPLETED, user_id, metadata
+                self.websocket_mgr, job_id, JobState.RUNNING, to_state, user_id, metadata
             )
 
             # Queue transition (Phase 1 RLock protects both queues under concurrency)
             self.delete_by_id_hash( job.id_hash )
             self.jobs_done_queue.push( job )
         except BaseException:
-            self._release_terminal_reclaim( job )   # failed done stays retryable
+            self._release_terminal_reclaim( job )   # failed done or stall stays retryable
             raise
 
-        # TFE auto-dispatch (non-fatal if watchdog isn't initialized)
-        try:
-            from cosa.rest.test_suite_completion_watchdog import get_watchdog
-            _tfe_watchdog = get_watchdog()
-            if _tfe_watchdog is not None:
-                _tfe_watchdog.evaluate( job )
-        except Exception as _tfe_e:
-            if self.debug: print( f"[AGENTIC-POOL] TFE watchdog evaluate skipped: {_tfe_e}" )
+        # TFE auto-dispatch (non-fatal if watchdog isn't initialized). A stall skips it:
+        # stalled jobs are awaiting human review, not failed jobs needing repair.
+        if not stalled:
+            try:
+                from cosa.rest.test_suite_completion_watchdog import get_watchdog
+                _tfe_watchdog = get_watchdog()
+                if _tfe_watchdog is not None:
+                    _tfe_watchdog.evaluate( job )
+            except Exception as _tfe_e:
+                if self.debug: print( f"[AGENTIC-POOL] TFE watchdog evaluate skipped: {_tfe_e}" )
 
         # I/O table (non-fatal if unavailable)
         try:
@@ -658,98 +713,7 @@ class RunningFifoQueue( FifoQueue ):
                 user_id      = job.user_id
             )
         except Exception as io_e:
-            if self.debug: print( f"[AGENTIC-POOL] I/O table write skipped: {io_e}" )
-
-    def _transition_to_stalled( self, job: Any, formatted_output: Any = None ) -> None:
-        """
-        Stalled-terminal transition for an agentic job that saved a checkpoint.
-
-        It serves jobs that hit a voice-gate timeout. The job goes to Done with status='stalled'
-        so the UI badge and Resume button activate. Persistence dispatch in
-        queue_util.emit_job_state_transition routes `to_state == JobState.STALLED` to
-        persist_job_stalled_from_metadata. That writes status='stalled' to job_history and
-        keeps the checkpoint blob in metadata_json for a later resume.
-
-        It mirrors _transition_to_done but emits `JobState.STALLED` with `checkpoint` and
-        `plan_path` in the metadata blob, instead of `JobState.COMPLETED` with no checkpoint.
-        Without the stall check, every agentic job through the pool would end as
-        status='completed', including TFE and BFE voice-gate stalls.
-
-        Order: TTS (informational, not urgent), build metadata with checkpoint, emit
-        `RUNNING` then `STALLED`, delete from running_queue, push to done_queue, I/O table
-        insert. It never invokes the dead-queue / auto-repair watchdog: the checkpoint is the
-        repair path, and BFE would just swallow it on its own DB lookup.
-        """
-        # Leg (c) P3 — claim the SAME terminal marker so a racing ghost-sweep
-        # dead-letter no-ops instead of stalling-then-dead double-transitioning.
-        # Safe for resume: a resumed stalled job is a FRESH object built by
-        # agentic_job_factory (_resume_checkpoint attached to a new construction),
-        # so this per-object marker never carries into the resumed run — verified
-        # 2026-08-13. Rolled back below on any mid-transition failure.
-        if not self._claim_terminal_reclaim( job ):
-            if self.debug:
-                print( "[AGENTIC-POOL] _transition_to_stalled no-op — job already terminal (Leg c P3)" )
-            return
-
-        try:
-            # TTS — informational tone (not urgent — this is a normal stall, not a crash)
-            self._notify( job.answer_conversational, job=job )
-
-            job_id       = job.id_hash
-            user_id      = job.user_id
-            completed_at = du.get_current_datetime_iso()
-            started_at   = job.started_at
-
-            duration_seconds = compute_duration_seconds( started_at, completed_at )
-
-            artifacts = getattr( job, "artifacts", None ) or { }
-            metadata  = {
-                "response_text"             : job.answer_conversational,
-                "abstract"                  : artifacts.get( "abstract" ),
-                "report_link"               : artifacts.get( "report_path" ),
-                "remediation_snapshot_path" : artifacts.get( "remediation_snapshot_path" ),
-                "yaml_path"                 : artifacts.get( "yaml_path" ),
-                "pptx_path"                 : artifacts.get( "pptx_path" ),
-                "cost_summary"              : artifacts.get( "cost_summary" ),
-                # Stall-specific fields (the missing piece pre-fix):
-                "checkpoint"                : artifacts.get( "checkpoint" ),
-                "plan_path"                 : artifacts.get( "plan_path" ),
-                "error"                     : None,
-                "question_text"             : job.last_question_asked,
-                "agent_type"                : job.job_type,
-                "timestamp"                 : job.created_date,
-                "status"                    : JobState.STALLED.value,
-                "has_interactions"          : bool( job.session_id ),
-                "is_cache_hit"              : False,
-                "user_email"                : job.user_email,
-                "started_at"                : started_at,
-                "completed_at"              : completed_at,
-                "duration_seconds"          : duration_seconds,
-            }
-            emit_job_state_transition(
-                self.websocket_mgr, job_id, JobState.RUNNING, JobState.STALLED, user_id, metadata
-            )
-
-            # Queue transition — same pattern as _transition_to_done but explicitly
-            # NOT firing the TFE auto-dispatch watchdog (stalled jobs are awaiting
-            # human review, not failed jobs needing repair).
-            self.delete_by_id_hash( job.id_hash )
-            self.jobs_done_queue.push( job )
-        except BaseException:
-            self._release_terminal_reclaim( job )   # failed stall stays retryable
-            raise
-
-        # I/O table (non-fatal if unavailable)
-        try:
-            self.io_tbl.insert_io_row(
-                input_type   = job.routing_command,
-                input        = job.last_question_asked,
-                output_raw   = str( artifacts ) if artifacts else str( formatted_output ),
-                output_final = job.answer_conversational,
-                user_id      = job.user_id
-            )
-        except Exception as io_e:
-            if self.debug: print( f"[AGENTIC-POOL] I/O table write skipped (stalled): {io_e}" )
+            if self.debug: print( f"[AGENTIC-POOL] I/O table write skipped{' (stalled)' if stalled else ''}: {io_e}" )
 
     def _claim_terminal_reclaim( self, job: Any ) -> bool:
         """
