@@ -26,6 +26,7 @@ from cosa.repo.symindex import vector_refresh as vr
 from cosa.repo.symindex.candidates.errors import CandidateError
 from cosa.rest import job_service as svc
 from cosa.utils import polling
+from lupin_mcp.cron_switch_read import parse_switch, switch_key
 from lupin_mcp import duplicate_check_daily as dd
 from lupin_mcp import cron_generate as cg
 from tests.unit.second_repo_helpers import LayeredSettings, mobile_index_keys_blank
@@ -95,10 +96,16 @@ def test_the_mobile_rows_generate_these_cron_lines( registry ):
     ]
 
 
-def test_the_mobile_jobs_ship_off():
+def test_each_mobile_job_has_a_switch_the_one_parse_rule_reads( registry ):
+    """
+    Each mobile row names its own switch, and its committed value parses.
+
+    The rows shipped off. Rick switched them on, 30 Nov 2026 (8822e6dc2, 4994bf3ea), so the value is theirs.
+    """
     config = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
-    for key in ( f"cron job {name} enabled" for name in ( DUPLICATES, LIBRARIAN, VECTORS ) ):
-        assert config.get( key, return_type="string" ).strip() == "false", "off until the mobile app is onboarded"
+    for name in ( DUPLICATES, LIBRARIAN, VECTORS ):
+        assert row( registry, name )[ "enabled_key" ] == switch_key( name )
+        assert parse_switch( config.get_required( switch_key( name ) ) ) in ( True, False ), name
 
 
 def test_a_mobile_shaped_tree_with_blank_index_keys_gets_the_detected_spec( tmp_path ):
@@ -187,11 +194,19 @@ def test_a_typed_run_of_a_mobile_row_takes_its_root_once_and_records_hand( extra
     assert seen[ "env" ][ "LUPIN_JOB_NAME" ] == LIBRARIAN and seen[ "env" ][ "LUPIN_JOB_TRIGGER" ] == "hand"
 
 
+def switch_config( name, value, live ):
+    """Ensures: returns a configuration reading value for this switch, over a live value."""
+    key  = switch_key( name )
+    base = LayeredSettings( { key: live }, ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" ) )
+    return LayeredSettings( { key: value }, base )
+
+
+@pytest.mark.parametrize( "live", [ "true", "false" ] )
 @pytest.mark.parametrize( "name", [ DUPLICATES, LIBRARIAN, VECTORS ] )
-def test_a_mobile_row_whose_switch_is_false_records_a_disabled_run( name, tmp_path, monkeypatch ):
-    """With the committed registry and INI, a scheduled run of a mobile row starts nothing."""
+def test_a_mobile_row_whose_switch_is_false_records_a_disabled_run( name, live, tmp_path, monkeypatch ):
+    """With the scratch switch off, a scheduled run of a mobile row starts nothing."""
     monkeypatch.setenv( "DEEPILY_DATA_DIR", str( tmp_path / "fleet" ) )
-    config, ran = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" ), []
+    config, ran = switch_config( name, "false", live ), []
     env         = { "LUPIN_ROOT": cu.get_project_root() }
     assert job_run.main( [ "--job", name, "--trigger", "cron", "--from-registry" ], env, lambda command, **kw: ran.append( command ), config=config ) == 0
     record, = ( tmp_path / "fleet" ).rglob( "job-summary.json" )

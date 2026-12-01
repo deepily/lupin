@@ -2,6 +2,7 @@
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import types
@@ -318,7 +319,10 @@ def test_cron_job_sh_under_env_i_gets_past_environment_loading_and_runs_the_job(
     ( tree / "src" / "conf" ).mkdir( parents=True )
     for child in ( real / "src" ).iterdir():
         if child.name != "conf": ( tree / "src" / child.name ).symlink_to( child )
-    for name in ( "lupin-app.ini", "lupin-app-splainer.ini" ): ( tree / "src" / "conf" / name ).symlink_to( real / "src" / "conf" / name )
+    ( tree / "src" / "conf" / "lupin-app-splainer.ini" ).symlink_to( real / "src" / "conf" / "lupin-app-splainer.ini" )
+    ini, hits = re.subn( r"(?m)^(cron job wiki-librarian enabled\s*=).*$", r"\1 true", ( real / "src" / "conf" / "lupin-app.ini" ).read_text() )
+    assert hits == 1, "the probe's switch is on in the scratch copy, whatever the operator's is"
+    ( tree / "src" / "conf" / "lupin-app.ini" ).write_text( ini )
     ( tree / ".venv" ).symlink_to( sys.prefix )
     shipped = jr.load_registry( REAL_ROOT )
     probe   = { "job": "probe", "enabled_key": "cron job wiki-librarian enabled", "title": "probe", "description": "Does a small thing.", "owner": "cheech", "schedule": [], "summary_path": "{root}/io/jobs/probe/job-summary.json",
