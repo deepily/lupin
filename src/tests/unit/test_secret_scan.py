@@ -85,6 +85,18 @@ POSITIVES = [
     ( "short low-entropy password",
       "conf/app.ini",
       "password = hunterdog\n" ),
+
+    # the other arm of the camelCase-name exemption — each of these must still be found
+    ( "unquoted mixed-case token with digits in typescript",
+      "boot.ts",   "    authToken : eyKx7Qm2VbT9rLpWd4sN,\n" ),
+    ( "unquoted mixed-case letters with no word shape in typescript",
+      "boot.ts",   "    authToken : qzKfTbWmRvLdNa,\n" ),
+    ( "quoted camelCase literal in typescript",
+      "boot.ts",   "    authToken : 'readCachedAccessToken',\n" ),
+    ( "unquoted camelCase value in an .ini file",
+      "conf/app.ini", "password = correctHorseBattery\n" ),
+    ( "camelCase value in a URL query string",
+      "boot.ts",   "const u = `${base}?token=readCachedAccessToken`;\n" ),
 ]
 
 
@@ -129,6 +141,10 @@ NEGATIVES = [
     ( "js property wiring",     "queue.js",     "                api_key: notificationState.apiKey\n" ),
     ( "this-property wiring",   "notif.js",     "                authToken: this.authToken,\n" ),
     ( "secret manager NAME",    "history.md",   "  - Secret: `lupin-notification-api-key`\n" ),
+
+    ( "bare camelCase name in typescript", "boot.ts", "    authToken : readCachedAccessToken,\n" ),
+    ( "bare camelCase name in javascript", "queue.js", "    authToken: readCachedAccessToken\n" ),
+    ( "bare camelCase name in python",     "svc.py",   "    auth_token = readCachedAccessToken\n" ),
 ]
 
 

@@ -231,6 +231,8 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 
 **Code reuse review**: [**One access-token getter in bootMultiplexer (2026-11-30)**](v0.2.5/2026.11.30-boot-token-getter-reuse-review.md) — row `10298363`. The ruling and outcome line for `readCachedAccessToken`.
 
+**Code reuse review**: [**The secret scan reads a bare camelCase name as a name (2026-12-01)**](v0.2.5/2026.12.01-secret-scan-camelcase-name-reuse-review.md) — row `88fc8593`. The ruling and outcome line for `_is_bare_code_name`.
+
 **Code reuse review**: [**One save-and-transcribe step for the v2 audio routes (2026-11-30)**](v0.2.5/2026.11.30-v2-save-and-transcribe-reuse-review.md) — row `e2877024`. The ruling and outcome line for `_save_and_transcribe`.
 
 **Code reuse review**: [**The Python reuse follow-ups (2026-11-30)**](v0.2.5/2026.11.30-reuse-followups-python-reuse-review.md) — rows `b0d12e59`, `8329f2b6`, `fff869fa`. The rulings and outcome lines for the shared bodies.

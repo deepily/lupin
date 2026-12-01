@@ -17,9 +17,12 @@ Ensures:
     - blind spots: a bare token in prose with no credential-like key beside it;
       binaries, notebooks, non-UTF8 files and extensions outside the text list;
       values that only lived in gitignored or uncommitted files
-    - two precision trades can hide a real secret: an all-lowercase value with two
+    - three precision trades can hide a real secret: an all-lowercase value with two
       or more underscores or hyphens reads as an identifier name, and a value that
       repeats its own key reads as wiring. Both were the price of a readable findings list
+    - the third: in a .py, .ts or .js file, an unquoted letters-only camelCase value
+      whose words each have two or more lowercase letters reads as a variable or
+      function name. Quoted values, URL query values and other file types still report
     - scan the ref, not the checkout, to see what the public repo shows: a working
       copy can be redacted while the pushed branch still holds the value
     - this is the inventory sweep, not the commit gate; the gate is
@@ -178,6 +181,27 @@ def _looks_like_a_reference( value ):
     return None                                                # ⇒ candidate REAL value
 
 
+# readCachedAccessToken: letters only, every word two or more lowercase letters long
+_CAMEL_NAME  = re.compile( r"[a-z]{2,}(?:[A-Z][a-z]{2,})+" )
+# the file types where an unquoted word is a name; in an .ini or .env it is the value
+_CODE_EXT    = ( ".py", ".ts", ".js" )
+
+
+def _is_bare_code_name( origin, value ):
+    """
+    True when the value is an unquoted camelCase identifier in a source file.
+
+    Requires:
+        - origin is a path, optionally prefixed by a ref or blob label
+        - value is the assigned text with any quotes still on it
+
+    Ensures:
+        - False for a quoted value, which is a string literal and not a name
+        - False for a digit or any other non-letter, and for a file outside _CODE_EXT
+    """
+    return origin.lower().endswith( _CODE_EXT ) and bool( _CAMEL_NAME.fullmatch( value ) )
+
+
 def _echoes_its_key( key, value ):
     """`self.bearer = bearer` / `api_key: notificationState.apiKey` — a wiring line."""
     norm = lambda s: re.sub( r"[^a-z0-9]", "", s.lower() )
@@ -270,7 +294,8 @@ def scan_text( text, origin ):
             i = max( j, i + 1 )
             continue
 
-        if _looks_like_a_reference( val ) is not None or _echoes_its_key( key, val ):
+        if _looks_like_a_reference( val ) is not None or _echoes_its_key( key, val ) \
+           or _is_bare_code_name( origin, val ):
             i += 1
             continue
         _emit( out, origin, i + 1, key, val )
