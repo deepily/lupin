@@ -297,6 +297,29 @@ def test_a_bad_daily_cap_is_refused_naming_the_key( config, value ):
     with pytest.raises( chs.CodeHealthSettingError, match = CAP ): chs.duplicate_check_daily_cap( config, "t" )
 
 
+OPTIONAL = "external repo t optional number"
+
+
+@pytest.mark.parametrize( "value, answer", [ ( None, None ), ( "", None ), ( "  ", None ), ( "1", 1 ), ( " 800 ", 800 ) ] )
+def test_an_optional_positive_int_is_none_when_blank_or_absent_and_the_number_otherwise( config, value, answer ):
+    if value is not None: config.set_config( OPTIONAL, value )
+    assert chs.read_optional_positive_int( config, OPTIONAL ) == answer
+
+
+@pytest.mark.parametrize( "value", [ "0", "-1", "many", "8.5" ] )
+def test_a_bad_optional_positive_int_is_refused_naming_the_key( config, value ):
+    config.set_config( OPTIONAL, value )
+    with pytest.raises( chs.CodeHealthSettingError, match = OPTIONAL ): chs.read_optional_positive_int( config, OPTIONAL )
+
+
+@pytest.mark.parametrize( "reader, kind", [ ( chs.duplicate_check_daily_cap, "duplicate check daily cap" ), ( chs.purpose_jobs_per_hour, "purpose jobs per hour" ) ] )
+def test_each_optional_number_setting_reads_its_own_key_through_the_shared_reader( config, monkeypatch, reader, kind ):
+    seen = []
+    monkeypatch.setattr( chs, "read_optional_positive_int", lambda got_config, key: seen.append( ( got_config, key ) ) or 7 )
+    assert reader( config, "t" ) == 7
+    assert seen == [ ( config, f"external repo t {kind}" ) ]
+
+
 def test_the_check_languages_default_to_python_and_script_and_follow_the_key( config ):
     assert chs.duplicate_check_languages( config, "none-such" ) == [ "py", "ts" ]
     assert chs.duplicate_check_languages( config, "lupin" ) == [ "py", "ts" ]

@@ -7,7 +7,7 @@ pins:
   - lupin_mcp.duplicate_check_history.calls_on@7b43c5f0c9
   - cosa.repo.code_health_settings.daily_call_budget@0abcde900c
   - lupin_mcp.duplicate_check_daily.history_folders@5e8e8f8949
-  - cosa.repo.code_health_settings.duplicate_check_daily_cap@68772d8841
+  - cosa.repo.code_health_settings.duplicate_check_daily_cap@62a9f0e4e2
 ---
 # Duplicate check daily budget
 A daily limit on the judge calls the check may start, one figure per model. It sits above the per-run ceiling of [[duplicate-check-daily-slots]]. The run it guards is in [[duplicate-check-daily-run]].

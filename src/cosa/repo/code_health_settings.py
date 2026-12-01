@@ -123,6 +123,19 @@ def read_positive_int( config, key ):
     return int( text )
 
 
+def read_optional_positive_int( config, key ):
+    """
+    Read one key as a positive whole number that may be left unset.
+
+    Ensures:
+        - returns the number as an int, at least 1, or None when the key is blank or absent
+
+    Raises:
+        - CodeHealthSettingError naming the key when a set value is zero, negative or not a whole number
+    """
+    return read_positive_int( config, key ) if read_text( config, key ) else None
+
+
 def check_relative( key, entry ):
     """
     Refuse a path that is absolute or climbs out of the repo root.
@@ -248,8 +261,7 @@ def duplicate_check_daily_cap( config, name ):
     Raises:
         - CodeHealthSettingError naming the key for a value that is not a positive whole number
     """
-    key = repo_key( name, DAILY_CAP_KIND )
-    return read_positive_int( config, key ) if read_text( config, key ) else None
+    return read_optional_positive_int( config, repo_key( name, DAILY_CAP_KIND ) )
 
 
 def purpose_jobs_per_hour( config, name ):
@@ -262,8 +274,7 @@ def purpose_jobs_per_hour( config, name ):
     Raises:
         - CodeHealthSettingError naming the key for a value that is not a positive whole number
     """
-    key = repo_key( name, PURPOSE_RATE_KIND )
-    return read_positive_int( config, key ) if read_text( config, key ) else None
+    return read_optional_positive_int( config, repo_key( name, PURPOSE_RATE_KIND ) )
 
 
 def duplicate_check_languages( config, name ):
