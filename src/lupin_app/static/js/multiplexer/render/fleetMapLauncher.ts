@@ -6,7 +6,7 @@
 import { createFleetMap, FLEET_MAP_EVENT, type FleetMap, type FleetMapApproveLinks } from "../../shared/fleet-map.js";
 import type { ApiClient } from "../api/ApiClient";
 import type { EventBus } from "../shared/EventBus";
-import type { OperatorMessageSentPayload } from "../shared/types";
+import { sentReceipt, type OperatorMessageSentPayload } from "../shared/types";
 import type { ApproveSender, TaskReader } from "./approveLink";
 import { toggleDictation, type DictationRecorderLike } from "./dictationToggle";
 
@@ -38,7 +38,7 @@ export interface FleetMapLauncherOptions {
  *   - the globe, which the page ships disabled, is enabled once its click is wired
  *   - each `fleet_report_update` frame is handed to it
  *   - the message pop-up dictates through the recorder the other mics use
- *   - a message the pop-up delivered is announced as `operator_message_sent`
+ *   - a message the pop-up delivered or the server stored is announced as `operator_message_sent`
  *   - a missing button throws, so a page that lost its globe fails at boot
  */
 /* c8 ignore next */ // tsx phantom-branch artifact on function declaration line.
@@ -61,9 +61,9 @@ export function mountFleetMap( opts: FleetMapLauncherOptions ): FleetMap {
         input,
         liveCaret : true,
       } ),
-      sent            : ( sender_ids, message ) => opts.eventBus.emit<OperatorMessageSentPayload>( {
+      sent            : ( sender_ids, message, reply ) => opts.eventBus.emit<OperatorMessageSentPayload>( {
         type    : "operator_message_sent",
-        payload : { sender_ids, message },
+        payload : { sender_ids, message, ...sentReceipt( reply ) },
         source  : "fleetMapLauncher",
         ts      : Date.now(),
       } ),

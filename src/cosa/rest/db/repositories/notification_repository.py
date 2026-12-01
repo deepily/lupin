@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 import uuid
 
 from sqlalchemy.orm import Session, aliased
-from sqlalchemy import func, desc, case
+from sqlalchemy import func, desc, case, and_, or_
 
 from cosa.rest.postgres_models import Notification
 from cosa.rest.db.repositories.base import BaseRepository
@@ -904,7 +904,7 @@ class NotificationRepository( BaseRepository[Notification] ):
         # Ensure every input job_id is in the result, even with zero count
         return { job_id: counts.get( job_id, 0 ) for job_id in job_ids }
 
-    def delete_by_sender( self, sender_id: str, recipient_id: uuid.UUID ) -> int:
+    def delete_by_sender( self, sender_id: str, recipient_id: uuid.UUID, operator_email: Optional[str] = None, session_recipient_id: Optional[uuid.UUID] = None ) -> int:
         """
         Delete all notifications from a sender for a recipient.
 
@@ -914,6 +914,7 @@ class NotificationRepository( BaseRepository[Notification] ):
 
         Ensures:
             - All notifications matching sender_id and recipient_id deleted
+            - With operator_email and session_recipient_id, the operator's messages to that session are deleted too
             - Returns count of deleted notifications
 
         Returns:
@@ -933,8 +934,38 @@ class NotificationRepository( BaseRepository[Notification] ):
             Notification.recipient_id == recipient_id
         ).delete()
 
+        sent = self._operator_message_criteria( sender_id, operator_email, session_recipient_id )
+        if sent is not None:
+            deleted += self.session.query( Notification ).filter( *sent ).delete()
+
         self.session.flush()
         return deleted
+
+    @staticmethod
+    def _operator_message_criteria( card_sender_id: str, operator_email: Optional[str], session_recipient_id: Optional[uuid.UUID] ) -> Optional[list]:
+        """
+        Build the filter for the messages an operator sent to the session behind a sender card.
+
+        Such a row is filed the other way round. Its sender is the operator and its recipient is the
+        session's account. Its job_id is the card's 8-character suffix.
+
+        Requires:
+            - card_sender_id is a sender identifier, with or without a "#suffix"
+
+        Ensures:
+            - returns None when there is no operator, no session account or no suffix
+            - otherwise returns filter criteria that match only that operator's messages to that session
+            - a row that never reached anyone (state 'created') matches too
+        """
+        suffix = card_sender_id.partition( "#" )[ 2 ]
+        if not operator_email or session_recipient_id is None or not suffix:
+            return None
+        return [
+            Notification.type == "user_initiated_message",
+            Notification.sender_id == operator_email,
+            Notification.recipient_id == session_recipient_id,
+            Notification.job_id == suffix
+        ]
 
     def get_sender_conversations_by_date(
         self,
@@ -944,7 +975,9 @@ class NotificationRepository( BaseRepository[Notification] ):
         window_hours: int = 168,  # Default 7 days
         include_hidden: bool = False,
         *,
-        timezone_name: str
+        timezone_name: str,
+        operator_email: Optional[str] = None,
+        session_recipient_id: Optional[uuid.UUID] = None
     ) -> Dict[str, List[Notification]]:
         """
         Load conversation grouped by date (ISO format).
@@ -956,8 +989,11 @@ class NotificationRepository( BaseRepository[Notification] ):
             - window_hours: Hours before anchor to include (default: 168 = 7 days)
             - include_hidden: Whether to include hidden notifications (default: False)
             - timezone_name: IANA timezone for date grouping, required: the caller passes the configured zone
+            - operator_email, session_recipient_id: give both to include what the operator sent to this session
 
         Ensures:
+            - The operator's messages are included from the window start with no upper bound, because
+              the anchor is the session's last message and a send can follow it
             - Returns dict of date_string -> list of notifications
             - Date keys sorted descending (newest first)
             - Each date key is ISO format (YYYY-MM-DD) in specified timezone
@@ -1009,6 +1045,13 @@ class NotificationRepository( BaseRepository[Notification] ):
 
         notifications = query.order_by( Notification.created_at.asc() ).all()
 
+        sent = self._operator_message_criteria( sender_id, operator_email, session_recipient_id )
+        if sent is not None:
+            sent_query = self.session.query( Notification ).filter( *sent, Notification.created_at >= window_start )
+            if not include_hidden:
+                sent_query = sent_query.filter( Notification.is_hidden == False )
+            notifications = sorted( notifications + sent_query.all(), key=lambda n: n.created_at )
+
         # Group by date in specified timezone
         tz = zoneinfo.ZoneInfo( timezone_name )
 
@@ -1031,7 +1074,9 @@ class NotificationRepository( BaseRepository[Notification] ):
         recipient_id: uuid.UUID,
         date_string: str,
         *,
-        timezone_name: str
+        timezone_name: str,
+        operator_email: Optional[str] = None,
+        session_recipient_id: Optional[uuid.UUID] = None
     ) -> int:
         """
         Soft delete all notifications for a sender on a specific date.
@@ -1044,6 +1089,7 @@ class NotificationRepository( BaseRepository[Notification] ):
 
         Ensures:
             - Sets is_hidden=True for all matching notifications
+            - With operator_email and session_recipient_id, hides that day's messages to the session too
             - Uses timezone-aware date boundaries
             - Returns count of hidden notifications
 
@@ -1078,6 +1124,15 @@ class NotificationRepository( BaseRepository[Notification] ):
             Notification.created_at <= day_end,
             Notification.is_hidden == False  # Only hide visible ones
         ).update( { "is_hidden": True }, synchronize_session="fetch" )
+
+        sent = self._operator_message_criteria( sender_id, operator_email, session_recipient_id )
+        if sent is not None:
+            updated += self.session.query( Notification ).filter(
+                *sent,
+                Notification.created_at >= day_start,
+                Notification.created_at <= day_end,
+                Notification.is_hidden == False
+            ).update( { "is_hidden": True }, synchronize_session="fetch" )
 
         self.session.flush()
         return updated
@@ -1298,6 +1353,7 @@ class NotificationRepository( BaseRepository[Notification] ):
 
         Ensures:
             - All notifications matching filters are permanently deleted
+            - Without exclude_job_ids, the messages the user sent to sessions are deleted too
             - Returns count of deleted notifications
 
         Returns:
@@ -1315,10 +1371,12 @@ class NotificationRepository( BaseRepository[Notification] ):
         """
         from datetime import timezone
 
-        # Build base query
-        query = self.session.query( Notification ).filter(
-            Notification.recipient_id == recipient_id
-        )
+        # Build base query. The user's own sent messages are filed under the session's account, so a
+        # plain bulk delete matches them by sender. The "not mine" mode leaves them alone.
+        owned = Notification.recipient_id == recipient_id
+        if exclude_job_ids is None:
+            owned = or_( owned, and_( Notification.sender_id == user_email, Notification.type == "user_initiated_message" ) )
+        query = self.session.query( Notification ).filter( owned )
 
         # Apply time filter if specified
         if hours is not None:

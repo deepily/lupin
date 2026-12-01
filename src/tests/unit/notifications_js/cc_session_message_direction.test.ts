@@ -128,7 +128,7 @@ function filing( cards: string[] = [] ): { ui: CCUI & Record<string, any>; filed
 
 const SEAT     = "listener@example.com#abc12345";
 const shapeOf  = ( [ n, isResponse ]: Filed ) => ( { ...n, id : String( n.id ).replace( /\d+$/, "N" ), timestamp : typeof n.timestamp, isResponse } );
-const EXPECTED = { id : "cc-voice-abc12345-N", sender_id : SEAT, message : "hello seat", timestamp : "string", time_display : "12:00 PM", state : "delivered", isResponse : true };
+const EXPECTED = { id : "cc-voice-abc12345-N", sender_id : SEAT, message : "hello seat", timestamp : "string", time_display : "12:00 PM", state : "delivered", not_delivered : false, isResponse : true };
 
 test( "the pop-up's history entry is the one the accordion's send files", async () => {
   buildDOM( "abc12345", SEAT, "hello seat" );
@@ -148,4 +148,71 @@ test( "the entry goes to the card that exists, else to the first id", () => {
   const none  = filing();
   none.ui._fleetMapMessaging().sent( [ other, SEAT ], "x" );
   assert.equal( none.filed[ 0 ]![ 0 ].sender_id, other );
+} );
+
+// ── Row b889f62b: sent messages survive a reload ──
+
+async function sendWith( body: () => Promise<unknown> ) {
+  const input = buildDOM( "abc12345", SEAT, "hello seat" );
+  const held  = filing();
+  const orig  = globalThis.fetch;
+  globalThis.fetch = ( async () => ( { ok : true, status : 200, json : body } ) ) as unknown as typeof fetch;
+  try { await held.ui.sendCCSessionMessage( "abc12345" ); } finally { globalThis.fetch = orig; }
+  return { filed : held.filed, input };
+}
+
+test( "a send's history entry carries the stored row's id", async () => {
+  const { filed } = await sendWith( async () => ( { delivered : true, notification_id : "row-1" } ) );
+  assert.deepEqual( filed.map( ( [ n ] ) => [ n.id, n.not_delivered ] ), [ [ "row-1", false ] ] );
+} );
+
+test( "a stored send nobody received is filed as not delivered", async () => {
+  const { filed, input } = await sendWith( async () => ( { delivered : false, notification_id : "row-1" } ) );
+  assert.deepEqual( filed.map( ( [ n ] ) => [ n.id, n.not_delivered ] ), [ [ "row-1", true ] ] );
+  assert.equal( input.value, "" );
+} );
+
+for ( const [ name, body ] of [
+  [ "with a reason", { delivered : false, message : "User is not connected" } ],
+  [ "with no reason", { delivered : false } ],
+] as const ) test( `a send nobody received and nothing stored files nothing, ${name}`, async () => {
+  const { filed } = await sendWith( async () => body );
+  assert.deepEqual( filed, [] );
+} );
+
+test( "a 200 whose body cannot be read still files the message", async () => {
+  const { filed } = await sendWith( async () => { throw new Error( "not json" ); } );
+  assert.equal( filed.length, 1 );
+} );
+
+test( "a reload files a stored sent message as outgoing and never as new", async () => {
+  const held = filing();
+  const ui   = held.ui;
+  ui.getEffectiveHoursForQuery = () => null;
+  const rows = [
+    { id : "row-1", message : "mine", operator_sent : true, state : "created" },
+    { id : "row-2", message : "theirs", state : "delivered" },
+  ];
+  ui.authedFetch = async () => ( { ok : true, status : 200, json : async () => ( { "2026-11-30" : rows } ) } );
+  await ui.loadSenderConversation( SEAT );
+  assert.deepEqual( held.filed.map( ( [ n, isResponse ] ) => [ n.id, n.state, isResponse ] ), [ [ "row-1", "delivered", true ], [ "row-2", "delivered", false ] ] );
+} );
+
+test( "only an undelivered message is drawn with the badge", () => {
+  const noop  = (): void => {};
+  const proto = ( globalThis as unknown as { NotificationsUI : { prototype : object } } ).NotificationsUI.prototype;
+  const loose = new Proxy( proto, { get : ( t, k, r ) => ( k in t ? Reflect.get( t, k, r ) : ( typeof k === "string" ? noop : undefined ) ) } );
+  const ui    = Object.create( loose ) as Record<string, any>;
+  Object.assign( ui, { log : noop, appTimezone : null, renderMarkdownInline : ( t: string ) => t, senderGroups : new Map() } );
+  const draw = ( n: object ): string | null => {
+    document.body.replaceChildren();
+    const box = document.createElement( "div" );
+    box.id = "date-messages-s-2026-11-30";
+    document.body.appendChild( box );
+    ui.addMessageToDateAccordion( "s", "2026-11-30", { id : "n1", message : "m", ...n }, true );
+    return box.querySelector( ".not-delivered-badge" )?.textContent ?? null;
+  };
+  assert.equal( draw( { not_delivered : true } ), "not delivered" );
+  assert.equal( draw( { not_delivered : false } ), null );
+  assert.equal( draw( { not_delivered : true, progress_group_id : "pg-00000000" } ), "not delivered" );
 } );

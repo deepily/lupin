@@ -1132,7 +1132,7 @@ test( "a worker waiting on its manager says so", async () => {
 
 const ME = "rick@example.test";
 
-interface Talk extends Harness { filed: Array<[ string[], string ]>; dictated: Array<[ HTMLButtonElement, HTMLTextAreaElement ]>; recording: boolean; cancels: number; from: string | null }
+interface Talk extends Harness { sentReplies?: unknown[]; filed: Array<[ string[], string ]>; dictated: Array<[ HTMLButtonElement, HTMLTextAreaElement ]>; recording: boolean; cancels: number; from: string | null }
 
 // Cheech manages the other two and has one waiting topic unless `changes` says otherwise.
 function blocked( changes: object = { waiting_on_user : true } ): any {
@@ -1156,7 +1156,7 @@ async function talking( first: any = blocked(), ...rest: unknown[] ): Promise<Ta
     reader       : async () => null,
     messaging    : {
       from            : () => h.from,
-      sent            : ( ids, text ) => { h.filed.push( [ ids, text ] ); },
+      sent            : ( ids, text, reply ) => { h.filed.push( [ ids, text ] ); h.sentReplies?.push( reply ); },
       dictate         : ( button, textarea ) => { h.dictated.push( [ button, textarea ] ); },
       cancelDictation : () => { h.cancels += 1; const was = h.recording; h.recording = false; return was; },
     },
@@ -1523,4 +1523,19 @@ test( "a history that throws is reported, and the delivered message still reads 
   assert.ok( popup() === null, "the pop-up is still open" );
   assert.equal( $( "fleet-map-notice" ).textContent, "Sent to cheech." );
   assert.deepEqual( logged, [ "fleet map: the sent message was not added to the history" ] );
+} );
+
+for ( const [ name, answer, filed ] of [
+  [ "a delivered message", { delivered : true, notification_id : "row-1" }, 1 ],
+  [ "a stored message nobody received", { delivered : false, notification_id : "row-1" }, 1 ],
+  [ "a message nobody received and nothing stored", { delivered : false }, 0 ],
+] as const ) test( `${name} is handed to the history ${filed} time(s), with the response`, async () => {
+  const h = await talking( blocked(), answer );
+  const replies: unknown[] = [];
+  h.sentReplies = replies;
+  openAsk();
+  box().value = "for the history";
+  await send();
+  assert.equal( h.filed.length, filed );
+  assert.deepEqual( replies, filed ? [ answer ] : [] );
 } );

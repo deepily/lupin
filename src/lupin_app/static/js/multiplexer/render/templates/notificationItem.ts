@@ -88,7 +88,7 @@ export function renderNotificationItem(
     const head = html`
       <div class="progress-group-head">
         <span class="message-time">${timeText}</span>
-        <span class="message-text">${renderMarkdownInline(notification.message)}${expired ? expiredBadge() : null}${hasAbstract ? abstractIndicator(notification.abstract as string, { title: null }) : null}</span>
+        <span class="message-text">${renderMarkdownInline(notification.message)}${expired ? expiredBadge() : null}${notification.not_delivered === true ? notDeliveredBadge() : null}${hasAbstract ? abstractIndicator(notification.abstract as string, { title: null }) : null}</span>
         <span class="progress-group-toggle" aria-expanded="false" role="button" tabindex="0">▶</span>
       </div>
       <div class="progress-group-history" hidden></div>
@@ -98,7 +98,7 @@ export function renderNotificationItem(
     /* c8 ignore next 4 */ // tagged-template literal: c8 reports phantom branches on each $-interpolation; the runtime path is straight-line and exercised by every test that renders a non-progress-group notification (the inProgressGrp=true branch above is the alternate, also covered).
     const flat = html`
       <span class="message-time">${timeText}</span>
-      <span class="message-text">${renderMarkdownInline(notification.message)}${expired ? expiredBadge() : null}${hasAbstract ? abstractIndicator(notification.abstract as string, { title: null }) : null}</span>
+      <span class="message-text">${renderMarkdownInline(notification.message)}${expired ? expiredBadge() : null}${notification.not_delivered === true ? notDeliveredBadge() : null}${hasAbstract ? abstractIndicator(notification.abstract as string, { title: null }) : null}</span>
     ` as DocumentFragment;
     root.appendChild(flat);
   }
@@ -139,6 +139,13 @@ export function renderNotificationItem(
   }
 
   return root;
+}
+
+/**
+ * Returns a small badge for a sent message that nobody received.
+ */
+function notDeliveredBadge(): Value {
+  return html`<span class="not-delivered-badge">not delivered</span>` as DocumentFragment;
 }
 
 /**

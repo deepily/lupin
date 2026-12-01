@@ -243,3 +243,13 @@ class TestTheForensicRowIsStillWritten:
 
 if __name__ == "__main__":
     print( "Run with: pytest src/tests/unit/test_notify_delivered_field.py -v" )
+
+
+class TestTheStoredRowsIdIsReturned:
+    """A sender that shows its own message needs the stored row's id, delivered or not."""
+
+    @pytest.mark.parametrize( "connected", [ True, False ] )
+    def test_the_response_names_the_row( self, app, db_context, connected ):
+        body = _post( app, db_context, connected=connected )
+
+        assert body[ "notification_id" ] == "550e8400-e29b-41d4-a716-446655440001"

@@ -30,7 +30,7 @@ export interface FleetMapMessaging {
     /** Cancels a dictation in the pop-up; true when there was one. */
     cancelDictation(): boolean;
     /** Files a delivered message in the seat's history under one of the `seatSenderIds` ids. */
-    sent( senderIds: string[], text: string ): void;
+    sent( senderIds: string[], text: string, reply?: unknown ): void;
 }
 
 /** What one page passes in. `request` resolves with the body and rejects on failure. */

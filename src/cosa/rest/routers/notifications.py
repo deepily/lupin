@@ -570,6 +570,26 @@ def resolve_sender_id( explicit_sender_id: Optional[str], message: str ) -> str:
 # Internally, the config system uses 'global_notification_recipient' to support
 # future multi-recipient routing. This naming mismatch is intentional.
 # API stability takes precedence over naming consistency.
+def _session_account_id( card_sender_id ):
+    """
+    Look up the account a sender card's session receives messages on.
+
+    Requires:
+        - card_sender_id is a sender identifier
+
+    Ensures:
+        - returns the UUID of the account named before the "#" of an "email#suffix" id
+        - returns None when there is no suffix or no such account
+    """
+    from cosa.rest.user_service import get_user_by_email
+
+    email, hash_mark, _ = card_sender_id.partition( "#" )
+    if not hash_mark:
+        return None
+    user_data = get_user_by_email( email )
+    return uuid.UUID( str( user_data[ "id" ] ) ) if user_data else None
+
+
 def _persist_notification_sync(
     resolved_sender_id, target_system_id, message, type, priority, title,
     abstract, parsed_response_options, job_id, progress_group_id, is_connected,
@@ -1432,6 +1452,7 @@ async def notify_user(
                         "connection_count"   : 1,
                         "delivered"          : True,
                         "delivery_path"      : "cc-listener",
+                        "notification_id"    : db_notification_id,
                         "listener_session"   : listener_sid,
                     }
                     # Cache for idempotency
@@ -1467,6 +1488,9 @@ async def notify_user(
                     # caller had no cheap way to tell. This field is that way.
                     "delivered"          : False,
                     "delivery_path"      : None,
+                    # The row above is stored all the same. A sender that shows its own message needs
+                    # the id, so that entry and the one a reload loads are the same entry.
+                    "notification_id"    : db_notification_id,
                 }
                 # Cache for idempotency (retries will get the same response without re-persisting)
                 if idempotency_key:
@@ -1538,6 +1562,7 @@ async def notify_user(
                 # question a caller actually has; the offline path returns False.
                 "delivered"          : True,
                 "delivery_path"      : "queue",
+                "notification_id"    : db_notification_id,
             }
             # Cache for idempotency
             if idempotency_key:
@@ -3737,6 +3762,8 @@ async def delete_sender_conversation( sender_id: str, user_email: str ):
         with get_db() as session:
             repo = NotificationRepository( session )
             deleted_count = repo.delete_by_sender(
+                operator_email       = user_email,
+                session_recipient_id = _session_account_id( sender_id ),
                 sender_id    = sender_id,
                 recipient_id = user_id
             )
@@ -3849,7 +3876,9 @@ async def get_sender_conversation_by_date(
                 anchor        = anchor_dt,
                 window_hours  = hours,
                 include_hidden = include_hidden,
-                timezone_name = timezone_name
+                timezone_name = timezone_name,
+                operator_email       = user_email,
+                session_recipient_id = _session_account_id( sender_id )
             )
 
             # Convert to dict for JSON serialization
@@ -3878,6 +3907,10 @@ async def get_sender_conversation_by_date(
                         "timestamp"          : format_ts( notif.created_at ),
                         "time_display"       : format_time_display( notif.created_at )
                     } )
+                    # A row from anyone but the card's sender is the operator's own message to it. It is
+                    # handed back on the card it belongs to, marked so the client draws it as sent.
+                    if notif.sender_id != sender_id:
+                        result[ date_key ][ -1 ].update( sender_id=sender_id, operator_sent=True, not_delivered=notif.state == "created" )
 
             total_count = sum( len( v ) for v in result.values() )
             print( f"[NOTIFY] Returning {total_count} notifications in {len( result )} date groups for {sender_id} → {user_email}" )
@@ -3958,6 +3991,8 @@ async def soft_delete_by_date( sender_id: str, user_email: str, date_string: str
         with get_db() as session:
             repo = NotificationRepository( session )
             hidden_count = repo.soft_delete_by_date(
+                operator_email       = user_email,
+                session_recipient_id = _session_account_id( sender_id ),
                 sender_id     = sender_id,
                 recipient_id  = user_id,
                 date_string   = date_string,
