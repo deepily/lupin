@@ -130,6 +130,19 @@ def test_a_bridge_whose_session_ids_is_not_a_list_is_still_listed( folder, sessi
     assert [ all_ids for _, _, all_ids in sb.iter_live_bridges() ] == [ [ GOOD ] ]
 
 
+def test_the_watchdog_lister_reports_the_persona_and_prefers_session_id( folder ):
+    ( folder / "cc-good.json" ).write_text( json.dumps(
+        { "session_id": "sid", "stable_session_id": "stable", "voice_persona": { "name": "sam" },
+          "tmux_session": "t1", "transcript_path": "/t.jsonl" } ) )
+    assert TurnAgeWatchdog._default_session_lister( None ) == [
+        { "session_id": "sid", "persona": "sam", "tmux_session": "t1", "transcript_path": "/t.jsonl" } ]
+
+
+def test_a_bridges_listed_session_ids_are_kept( folder ):
+    ( folder / "cc-good.json" ).write_text( json.dumps( { "session_id": GOOD, "session_ids": [ "old" ] } ) )
+    assert [ all_ids for _, _, all_ids in sb.iter_live_bridges() ] == [ [ "old", GOOD ] ]
+
+
 def test_the_watchdog_lister_answers_nothing_for_a_missing_folder( tmp_path, monkeypatch ):
     monkeypatch.setattr( sb, "SESSION_DIR", tmp_path / "absent" )
     assert TurnAgeWatchdog._default_session_lister( None ) == [ ]
