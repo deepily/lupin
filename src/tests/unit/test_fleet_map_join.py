@@ -397,6 +397,47 @@ class TestAHeldRowTheReportNames:
         assert got[ MARIA ][ "waiting_on_user" ] is True
 
 
+class TestOneLinePerRow:
+
+    def _held( self, db, manager="bob" ):
+        held = row( db, "held", owner="zed", status="not_approved" )
+        db.get( TaskItem, uid( "held" ) ).accountable_manager = manager
+        db.commit()
+        return held
+
+    def test_a_row_the_manager_and_its_worker_both_name_is_listed_once( self, db ):
+        held  = self._held( db )
+        names = { "up_next": [ { "summary": "s", "row": held } ] }
+        got   = cards( db, reports=[ stored( **names ), stored( BOB, **names ) ], **crew() )
+        assert asks_of( got[ BOB ] ) == [ "Waiting on you: approve “title held” (Ann is waiting on this)" ]
+        assert got[ ANN ][ "questions" ] == [ ] and "waiter" not in got[ BOB ][ "questions" ][ 0 ]
+
+    def test_two_workers_naming_one_row_are_both_named_on_one_line( self, db ):
+        held  = self._held( db )
+        names = { "up_next": [ { "summary": "s", "row": held } ] }
+        seats = [ seat(), seat( BOB, "Bob" ), seat( MARIA, "Cy" ) ]
+        worker = { "role": "worker", "spawned_by": BOB }
+        got = cards( db, seats=seats, reports=[ stored( **names ), stored( MARIA, **names ) ],
+                     bridges={ ANN: worker, BOB: { "role": "manager" }, MARIA: worker } )
+        assert asks_of( got[ BOB ] ) == [ "Waiting on you: approve “title held” (Ann and Cy are waiting on this)" ]
+
+    def test_the_line_with_the_approve_link_is_the_one_kept( self, db ):
+        held = row( db, "held", owner="bob", status="not_approved" )
+        ask( db, "n", session=BOB, task_id=held )
+        got = cards( db, reports=[ stored( up_next=[ { "summary": "s", "row": held } ] ) ], **crew() )
+        assert [ ( q[ "approvable" ], q[ "row" ] ) for q in got[ BOB ][ "questions" ] ] == [ ( True, held ) ]
+
+    @pytest.mark.parametrize( "flip", [ False, True ] )
+    def test_an_accountable_manager_that_is_no_manager_is_passed_over_in_any_order( self, db, flip ):
+        blocked_row( db, "x", manager="maria" )
+        kwargs = crew()
+        kwargs[ "bridges" ][ MARIA ] = { "role": "worker", "spawned_by": BOB }
+        if flip: kwargs[ "seats" ].reverse()
+        got = cards( db, **kwargs )
+        assert asks_of( got[ BOB ] ) == [ "Waiting on you: act on “title x”, which is blocked until you do (Ann is waiting on this)" ]
+        assert got[ MARIA ][ "questions" ] == [ ] and got[ MARIA ][ "waiting_on_user" ] is False
+
+
 class TestAClaimWithNoRecordIsListed:
 
     def test_a_managers_claim_gets_one_line_and_does_not_count_as_waiting( self, db ):

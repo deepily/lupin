@@ -326,16 +326,17 @@ def _boss_of( worker, question, cards ):
         - worker is a card that is not a manager's; cards is every card on the map
 
     Ensures:
-        - the row's accountable manager when that persona is listed, the spawning manager first
-        - else the listed manager that spawned the worker, else None
-        - never the worker's own card
+        - only a card marked `manager_figure` is picked, so the order of the cards changes nothing
+        - the row's accountable manager when that persona is such a card, the spawner first
+        - else the manager that spawned the worker, else None
     """
-    spawner = next( ( c for c in cards if c[ "session_id" ] == worker[ "manager_session_id" ] ), None )
-    wanted  = canonical_persona_key( question[ "manager" ] )
-    named   = [ c for c in cards if wanted and c is not worker and canonical_persona_key( c[ "persona" ] ) == wanted ]
+    managers = [ c for c in cards if c[ "manager_figure" ] is True ]
+    spawner  = next( ( c for c in managers if c[ "session_id" ] == worker[ "manager_session_id" ] ), None )
+    wanted   = canonical_persona_key( question[ "manager" ] )
+    named    = [ c for c in managers if wanted and canonical_persona_key( c[ "persona" ] ) == wanted ]
     if named:
         return min( named, key=lambda c: ( c is not spawner, c[ "project" ] != worker[ "project" ] ) )
-    return None if spawner is worker else spawner
+    return spawner
 
 
 def _attribute_waits( cards ):
@@ -346,13 +347,14 @@ def _attribute_waits( cards ):
         - cards are `_seat_card` results; they are changed in place
 
     Ensures:
-        - a moved question keeps its fields and says in `ask` who is waiting on it
         - a worker with a manager has no waiting flag, and reads "waiting_on_manager" for "waiting_on_user"
         - a question with no listed manager stays on the worker, so no wait is lost
+        - a card lists each row once among its open questions, the approvable one when there is one,
+          and its `ask` names every worker waiting on it
         - a card waiting on the operator, moved questions included, carries no `waiting_unrecorded`
         - a card with no open question whose report says it waits on the operator gets one
           `report_claim` line, unless it is a worker with a manager; it does not set waiting_on_user
-        - every card's open questions come first, and no question carries `manager`
+        - every card's open questions come first, and no question carries `manager` or `waiter`
     """
     managed = [ ]
     for worker in cards:
@@ -365,33 +367,46 @@ def _attribute_waits( cards ):
                 kept.append( question )
                 continue
             managed.append( worker )
-            if question[ "ask" ] is not None:
-                question = { **question, "ask": f"{question[ 'ask' ]} ({worker[ 'persona' ]} is waiting on this)" }
+            if not question[ "expired" ]:
                 boss[ "waiting_on_user" ] = True
-            boss[ "questions" ].append( question )
+            boss[ "questions" ].append( { **question, "waiter": worker[ "persona" ] } )
         worker[ "questions" ]       = kept
         worker[ "waiting_on_user" ] = any( not q[ "expired" ] for q in kept )
         if worker[ "manager_session_id" ] is not None:
             managed.append( worker )
 
     for card in cards:
+        rows = { }
+        for question in card[ "questions" ]:
+            if not question[ "expired" ]:
+                rows.setdefault( question[ "row" ] or id( question ), [ ] ).append( question )
+        listed = [ ]
+        for same in rows.values():
+            best    = dict( next( ( q for q in same if q[ "approvable" ] ), same[ 0 ] ) )
+            waiters = list( dict.fromkeys( q[ "waiter" ] for q in same if q.get( "waiter" ) ) )
+            if waiters:
+                who          = " and ".join( waiters )
+                best[ "ask" ] = f"{best[ 'ask' ]} ({who} {'is' if len( waiters ) == 1 else 'are'} waiting on this)"
+            listed.append( best )
+        card[ "questions" ] = listed + [ q for q in card[ "questions" ] if q[ "expired" ] ]
+
         claims = [ b for b in card[ "blocked_on" ] if b[ "kind" ] == "user" ]
         says   = card[ "work_state" ] == "waiting_on_user" or bool( claims )
         if card in managed and not card[ "waiting_on_user" ]:
             card[ "flags" ] = [ f for f in card[ "flags" ] if f[ "code" ] not in ( "waiting_unrecorded", "waiting_unreported" ) ]
             if card[ "work_state" ] == "waiting_on_user":
                 card[ "work_state" ] = "waiting_on_manager"
-        elif says and not any( not q[ "expired" ] for q in card[ "questions" ] ):
+        elif says and not listed:
             why = next( ( b[ "why" ] for b in claims if b.get( "why" ) ), None ) or card[ "headline" ]
-            card[ "questions" ].append( {
+            card[ "questions" ].insert( 0, {
                 "text": why, "expired": False, "row": None, "approvable": False, "answer_link": None, "source": "report_claim",
-                "ask": f"Its report says it is waiting on you: {why}", "title": None, "manager": None } )
-        card[ "questions" ].sort( key=lambda q: q[ "expired" ] )
+                "ask": f"Its report says it is waiting on you: {why}", "title": None } )
         if card[ "waiting_on_user" ]:
             card[ "flags" ] = [ f for f in card[ "flags" ] if f[ "code" ] != "waiting_unrecorded" ]
     for card in cards:
         for question in card[ "questions" ]:
             question.pop( "manager", None )
+            question.pop( "waiter", None )
 
 
 def _own_events( db_session, stable_session_id, since ):

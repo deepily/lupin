@@ -118,6 +118,8 @@ test( "the header counts answers while a refresh runs and says so when stopped",
   assert.deepEqual( headerState( running, true ), { refreshing : false, text : "Stopped. 7 of 11 seats answered", waiting : 1 } );
   assert.equal( headerState( { refresh : { in_progress : false, asked : 2 } }, false ).text, "0 of 2 seats answered" );
   assert.deepEqual( headerState( null, false ), { refreshing : false, text : "", waiting : 0 } );
+  const claimed = { seats : [ { questions : [ { expired : false } ] }, { questions : [ { expired : true } ] }, {} ] };
+  assert.equal( headerState( claimed, false ).waiting, 1 );
 } );
 
 test( "the module publishes its factory on a window object", () => {

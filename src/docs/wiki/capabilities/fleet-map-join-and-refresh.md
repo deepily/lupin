@@ -18,6 +18,8 @@ How the map's cards are built and how old reports are asked for again. The route
 - A held row no report names is left off the map, so the holding area does not fill it.
 - Each open question carries `ask`, one plain sentence saying what the operator is asked, and the row's `title`.
 - A worker never shows as waiting on the operator. Its questions move to the card of the row's accountable manager, else of the manager that spawned it. With neither listed, they stay on the worker.
+- Only a card marked as a manager receives them. A card lists each row once and names everyone waiting.
+- A card push carries the reporting seat and every manager's card, because a wait can move between them.
 - A report that claims a wait with nothing on record adds one `report_claim` question, which does not mark the seat as waiting.
 - The overlay draws 🙋 on each waiting question, and on listed rows that wait, never on a card's header.
 - `mismatch_flags` lists where report and records disagree, such as work on a closed row or an unrecorded wait.

@@ -148,7 +148,8 @@ export function snapshotFromReports( body ) {
  *
  * Ensures:
  *     - `refreshing` is true only while the server says a refresh runs and the operator has not stopped it
- *     - `waiting` counts the seats the server marks `waiting_on_user`
+ *     - `waiting` counts the seats marked `waiting_on_user` or listing a question not yet expired,
+ *       so every card that draws 🙋 is counted
  *
  * @param {any} snapshot
  * @param {boolean} stopped
@@ -162,7 +163,8 @@ export function headerState( snapshot, stopped ) {
   let text = "";
   if ( refreshing ) text = `Refreshing… ${counted}`;
   else if ( refresh.asked ) text = stopped && refresh.in_progress ? `Stopped. ${counted}` : counted;
-  return { refreshing, text, waiting : seats.filter( ( /** @type {any} */ s ) => s.waiting_on_user ).length };
+  const waits = ( /** @type {any} */ s ) => s.waiting_on_user || ( s.questions || [] ).some( ( /** @type {any} */ q ) => !q.expired );
+  return { refreshing, text, waiting : seats.filter( waits ).length };
 }
 
 /**

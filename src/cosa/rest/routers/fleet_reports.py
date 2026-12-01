@@ -169,21 +169,25 @@ def _send_ask( session_id: str, persona: str, text: str ) -> bool:
 
 def _emit_card( session_id: str ) -> None:
     """
-    Push one seat's card and the refresh summary to every connected browser.
+    Push one seat's card, and every manager's, to every connected browser.
+
+    A worker's wait is listed on a manager's card, so a report can change that card too.
 
     Requires:
         - the caller is not on the server's event loop
 
     Ensures:
-        - emits FLEET_REPORT_EVENT with { seat, refresh } when the map holds the seat, else nothing
+        - emits FLEET_REPORT_EVENT with { seat, refresh } for the seat and for each card marked
+          `manager_figure`, when the map holds the seat, else nothing
     """
     from cosa.rest.routers.notifications import get_websocket_manager
 
     result = _build_map( get_map_builder(), get_refresher(), _fleet_session_rows() )
+    if not any( seat[ "session_id" ] == session_id for seat in result[ "seats" ] ):
+        return
     for seat in result[ "seats" ]:
-        if seat[ "session_id" ] == session_id:
+        if seat[ "session_id" ] == session_id or seat.get( "manager_figure" ) is True:
             get_websocket_manager().emit( FLEET_REPORT_EVENT, { "seat": seat, "refresh": result[ "refresh" ] } )
-            return
 
 
 def get_refresher() -> FleetRefresher:
