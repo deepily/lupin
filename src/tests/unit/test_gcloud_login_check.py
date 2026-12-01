@@ -213,6 +213,15 @@ def test_a_promotion_that_did_not_fail_on_the_login_is_not_started( tmp_path, la
     assert starter.calls == [] and len( notices.sent ) == 2 and state_of( root ) == { }
 
 
+def test_a_run_already_dealt_with_does_not_hide_a_clean_result_from_the_check( tmp_path ):
+    """With restarted_for set, a promotion whose last result is clean must still start nothing."""
+    root, starter = checkout( tmp_path, last_result="promoted" ), Starter()
+    ( root / "io" / "jobs" / "gcloud-login-check" ).mkdir( parents=True )
+    ( root / "io" / "jobs" / "gcloud-login-check" / "state.json" ).write_text( json.dumps( { "restarted_for": STAMP } ) )
+    assert tick( root, Gcloud( WORKS ), Notices(), starter=starter ) == 0
+    assert starter.calls == [] and state_of( root ) == { "restarted_for": STAMP }
+
+
 def test_a_failed_all_clear_keeps_the_lapse_open_and_starts_nothing( tmp_path ):
     root, starter = checkout( tmp_path, last_result=dtp.LOGIN_EXPIRED ), Starter()
     tick( root, Gcloud( LAPSED ), Notices(), starter=starter )
