@@ -8,6 +8,15 @@
 >
 > **Measure it, never quote this line**: `python3 -c "import io;n=len(io.open('history.md',encoding='utf-8').read());print(f'{n/4/1000:.1f}k tokens')"` · thresholds **17k WARNING · 19k CRITICAL · 25k limit**.
 
+## 2026.11.30 evening - Session 86eb81ab (Mr. Radio 🦉, build manager; crew Arnold, Clayton, Pocholo, Krishna, extra 1, Rachel, all reaped with mementos) | Info notification type P0, docker log rotation, four crew fixes landed; no v0.2.5 PR tonight
+
+All on wip-v0.2.5, landed by fast-forward of reviewed commits re-applied onto the tip; not pushed.
+- P0 ab036c1f (Rick, for the Lupin kernel): notification type `info` (0903c3a2e) plus a command-line test (080cd7229). Rick's check script, found on the test VM, prints "yes". Both servers restarted; María closed the row.
+- Docker logs stream again (a220aeef6, row 4b99211e): 50m x 5 rotation; both containers recreated while idle.
+- Landed: tiktoken-free disambiguator tests (c9f7db5ef), job cards naming the Lupin repo (ec98dff25) and the long-run test fix (9d154567f). Rick's vote-linking switch is on (ea455c9e0); measurement row dabd20f5 is held.
+- Rick called off the v0.2.5 freeze and PR; rows e78c8f7f and ceafaa66 wait for his timing, re-ask 1 Dec 10:30. Gold-label row 38b66247 re-asks then too; phone-app `info` row 99550511 waits for approval.
+- Files: history.md, src/conf/lupin-app.ini; the rest arrived by fast-forward of reviewed crew commits.
+
 ## 2026.11.29 evening - Session c4519c98 (Cheech 🌿, build manager; crew Tiberius, Maya, Rio, Tiffany, Clayton, Rachel, Pocholo; working through the night on Rick's broadcast 54e2011b) | Code health second repo: mobile scheduling, Dart duplicate check and mobile ledger landed
 
 All on wip-v0.2.5, pushed at the 23:30 checkpoint.

@@ -16,6 +16,14 @@ Written 2026-09-30 for Rick's PR broadcast `0375db54`. At the time of writing, `
 **Timers from the 09-30 skeleton crew** (these clean themselves up; nothing to fold in): `stop-poke-restore-20260930` (dev and test, 17:00 EDT) and `ratio-gate-reenable-20260930` (test, 12:46 EDT).
 **Not mine and uncommitted in the main tree** (left alone): the phase6b `action_required` PNG baseline (dirty since 09-22) and María's three `src/rnd/v0.2.1/` docs (kill-switch design, console-tee plan, cascade handoff).
 
+## 📚 Decisions log 2026-11-30 evening (Mr. Radio 🦉 `86eb81ab`, build manager; times Eastern)
+
+- 2026-11-30 — **v0.2.5 freeze and PR** → **called off for tonight** (Rick, by card, about 21:36: "no PR and no merge happening tonight"). The freeze was Mr. Radio's plan, not Rick's instruction. Rows `e78c8f7f` and `ceafaa66` wait for his timing; re-ask 1 Dec 10:30.
+- 2026-11-30 — **Thumbs-vote walkthrough** (row `2d2f3e1c`) → **link votes now, measure at 30 votes, file the measurement row held** (Rick, by card, about 21:20). Switch on in ea455c9e0; measurement row `dabd20f5`.
+- 2026-11-30 — **The `info` check script** lives on the test VM, not in a sibling checkout (Rick, by card, about 21:07): `/mnt/lupin-data/unified-headless-wrapper/src/captures/t23_info_type_places.py`.
+- **Open for Rick**: v0.2.5 timing, and gold-label cards `38b66247` (re-ask 1 Dec 10:30, recommend park until 7 Dec). Approve phone-app `info` row `99550511` and measurement row `dabd20f5`.
+- **Owed**: the post-game for the 30 November crews joins those for 27-28 and 29 November.
+
 ## 📚 Decisions log 2026-11-29 evening (Mr. Radio 🦉 `98363af1`, build manager; crew Sam, Arnold, Krishna; times Eastern)
 
 - 2026-11-29 — **Work through the night** (Rick's broadcast `54e2011b`, 22:26). 📷 checkpoint at 23:30. María and Cheech push and back up; Mr. Radio does not.
