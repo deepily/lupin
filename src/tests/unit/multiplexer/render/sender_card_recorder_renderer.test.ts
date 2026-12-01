@@ -662,3 +662,21 @@ test("conv-mode network rejection is caught and surfaced", async () => {
 
   assert.match(vi.querySelector(".cc-voice-input-error")!.textContent ?? "", /conv offline/);
 });
+
+// Row 1b006469 — a sent message joins the card's history.
+for ( const [ name, ok, expected ] of [
+  [ "a successful send announces the message for this card's history", true, [ { sender_ids : [ "user@x#abc" ], message : "for the history" } ] ],
+  [ "a failed send announces nothing", false, [] ],
+] as const ) test( name, async () => {
+  const bus  = createEventBusForTesting();
+  const root = makeRootWithCards([ "user@x#abc" ]);
+  const r = createSenderCardRecorderRenderer({ eventBus: bus, currentUserEmail: "me@x" });
+  r.mount(root);
+  const vi = root.querySelector(".cc-voice-input")!;
+  input(vi).value = "  for the history  ";
+  const filed: unknown[] = [];
+  bus.on( "operator_message_sent", ( e ) => filed.push( e.payload ) );
+  const restore = stubFetch( async () => fakeResp({ ok }) );
+  try { send(vi).click(); await flush(); } finally { restore(); }
+  assert.deepEqual( filed, expected );
+});

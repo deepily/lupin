@@ -811,3 +811,34 @@ test("802c94d3: an abstract with no Play Here link, or none at all, emits no pod
   emitRaw(bus, { id_hash: "pod-4", sender_id: "cc@x#p4", message: "no abstract" });
   assert.deepEqual(intents, []);
 });
+
+// Row 1b006469 — the operator's own sent message, filed on the seat's card.
+const SEAT_A = "claude.code@lupin.deepily.ai#aaaaaaaa";
+const SEAT_B = "claude.code@lupin.deepily.ai#bbbbbbbb";
+const sentBus = ( bus: ReturnType<typeof createEventBusForTesting>, sender_ids: string[], message: string ): void =>
+  bus.emit( { type : "operator_message_sent", payload : { sender_ids, message }, source : "test", ts : 1 } );
+
+test( "operator_message_sent files one outgoing entry in the legacy shape, with no unread count", () => {
+  const bus   = createEventBusForTesting();
+  const store = createNotificationStore( { bus, storage : createStorageServiceForTesting( new InMemoryStorage() ), nowFn : () => 5000, isAdmin : () => false } );
+  const changes: StoreNotificationsChangedPayload[] = [];
+  bus.on<StoreNotificationsChangedPayload>( "store_notifications_changed", ( e ) => changes.push( e.payload ) );
+  sentBus( bus, [ SEAT_A, SEAT_B ], "hello" );
+  assert.deepEqual( store.list(), [ { id_hash : "cc-voice-aaaaaaaa-5000", ts : 5000, sender_id : SEAT_A, message : "hello", action_required : false, direction : "outgoing" } ] );
+  assert.equal( store.unreadCount(), 0 );
+  assert.deepEqual( changes, [ { changeKind : "added", id_hash : "cc-voice-aaaaaaaa-5000" } ] );
+} );
+
+test( "the entry goes to the id that already has a card, and two sends in one millisecond are both kept", () => {
+  const bus   = createEventBusForTesting();
+  const store = createNotificationStore( { bus, storage : createStorageServiceForTesting( new InMemoryStorage() ), nowFn : () => 5000, isAdmin : () => false } );
+  bus.emit( { type : "notification_queue_update", payload : { notification : { id_hash : "n1", message : "hi", sender_id : SEAT_B } }, source : "test", ts : 1 } );
+  sentBus( bus, [ SEAT_A, SEAT_B ], "one" );
+  sentBus( bus, [ SEAT_A, SEAT_B ], "two" );
+  sentBus( bus, [ SEAT_A, SEAT_B ], "three" );
+  assert.deepEqual( store.list().slice( 1 ).map( ( n ) => [ n.sender_id, n.id_hash, n.message ] ), [
+    [ SEAT_B, "cc-voice-bbbbbbbb-5000",   "one" ],
+    [ SEAT_B, "cc-voice-bbbbbbbb-5000-2", "two" ],
+    [ SEAT_B, "cc-voice-bbbbbbbb-5000-3", "three" ],
+  ] );
+} );

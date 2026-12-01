@@ -219,6 +219,84 @@ export function messagePath( seat, text, from ) {
 }
 
 /**
+ * The sender ids a seat's history card may be filed under, the likelier one first.
+ *
+ * Requires:
+ *     - `seat.project` and `seat.session_id` are set
+ *
+ * Ensures:
+ *     - each id is `claude.code@<project>.deepily.ai#<8 characters>`
+ *     - the id built from the server's `message_job_id` comes first, and no id repeats
+ *
+ * @param {any} seat
+ * @returns {string[]}
+ */
+export function seatSenderIds( seat ) {
+  const hashes = [ seat.message_job_id, seat.session_id.slice( 0, 8 ) ].filter( Boolean );
+  return [ ...new Set( hashes ) ].map( ( hash ) => `claude.code@${seat.project}.deepily.ai#${hash}` );
+}
+
+/**
+ * Pins a pop-up where drawn, makes that size its smallest, and lets its header drag it.
+ *
+ * Requires:
+ *     - `root` is in the document and holds one `header`
+ *
+ * Ensures:
+ *     - the pop-up is fixed to the window at the place it was drawn, and can be made as large as the window
+ *     - its width and height at this moment are its minimum
+ *     - a left-button drag on the header, but not on a button in it, moves it and keeps it inside the window
+ *     - the returned function ends a drag still in progress
+ *
+ * @param {Document} doc
+ * @param {HTMLElement} root
+ * @returns {() => void}
+ */
+function floatPopup( doc, root ) {
+  const drawn = root.getBoundingClientRect();
+  Object.assign( root.style, {
+    position  : "fixed",
+    transform : "none",
+    left      : `${drawn.left}px`,
+    top       : `${drawn.top}px`,
+    // A width in percent would be read against the window once fixed, so the drawn width is kept.
+    width     : `${drawn.width}px`,
+    minWidth  : `${drawn.width}px`,
+    minHeight : `${drawn.height}px`,
+    maxWidth  : "100vw",
+    maxHeight : "100vh",
+  } );
+  const header = /** @type {HTMLElement} */ ( root.querySelector( "header" ) );
+  let grab = /** @type {{ x: number, y: number } | null} */ ( null );
+
+  // A pop-up wider or taller than the window may sit left of or above it, so every part stays reachable.
+  const within = ( /** @type {number} */ at, /** @type {number} */ spare ) => Math.min( Math.max( at, Math.min( 0, spare ) ), Math.max( 0, spare ) );
+  const move = ( /** @type {any} */ ev ) => {
+    const view = /** @type {Window} */ ( doc.defaultView );
+    const size = root.getBoundingClientRect();
+    const at   = /** @type {{ x: number, y: number }} */ ( grab );
+    root.style.left = `${within( ev.clientX - at.x, view.innerWidth - size.width )}px`;
+    root.style.top  = `${within( ev.clientY - at.y, view.innerHeight - size.height )}px`;
+  };
+  const drop = () => {
+    grab = null;
+    doc.removeEventListener( "pointermove", move );
+    doc.removeEventListener( "pointerup", drop );
+    doc.removeEventListener( "pointercancel", drop );
+  };
+  header.addEventListener( "pointerdown", ( /** @type {any} */ ev ) => {
+    if ( ev.button !== 0 || ev.target.closest( "button" ) ) return;
+    ev.preventDefault();   // no text selection while dragging
+    const box = root.getBoundingClientRect();
+    grab = { x : ev.clientX - box.left, y : ev.clientY - box.top };
+    doc.addEventListener( "pointermove", move );
+    doc.addEventListener( "pointerup", drop );
+    doc.addEventListener( "pointercancel", drop );
+  } );
+  return drop;
+}
+
+/**
  * One element, with its attributes and children. Text always goes in as text, never as HTML.
  *
  * @param {Document} doc
@@ -467,6 +545,8 @@ function controlName( node ) {
  *     - Escape cancels a dictation first, then closes the message pop-up, the drawer, the overlay
  *     - with `messaging`, a manager blocked on the operator has a message button that opens a
  *       pop-up prefilled with `DEFAULT_MESSAGE`; without it there is no button
+ *     - the pop-up's header drags it, and it can be made larger but not smaller than it opened
+ *     - a delivered message is handed to `messaging.sent` for the seat's history
  *     - a sent message closes the pop-up and says so; a failed one keeps the text and shows why
  *     - opening the drawer focuses its close button; closing it focuses that card's clipboard
  *     - a repaint keeps focus on the same control, or on the panel when that control cannot hold it
@@ -702,15 +782,16 @@ export function createFleetMap( opts ) {
       "aria-label" : `Message ${seat.persona}` },
       el( doc, "header", {}, el( doc, "h3", {}, `💬 ${seat.persona}` ), shut ),
       text, error, el( doc, "footer", {}, mic, send ) );
-    popup = { root, text, error, send, mic, seat };
     nodes.notice.hidden = true;
     nodes.panel.append( root );
+    popup = { root, text, error, send, mic, seat, endDrag : floatPopup( doc, root ) };
     text.focus();
   }
 
   function closePopup() {
     const from = popup.seat.session_id;
     /** @type {any} */ ( messaging ).cancelDictation();
+    popup.endDrag();
     popup.root.remove();
     popup = null;
     const back = [ ...nodes.cards.querySelectorAll( ".fleet-map-ask" ) ]
@@ -741,6 +822,13 @@ export function createFleetMap( opts ) {
     } catch ( error ) {
       if ( popup === mine ) fail( /** @type {Error} */ ( error ).message );
       return;
+    }
+    // The message is on the seat's side now, so the history gets it even if the pop-up has gone.
+    try {
+      /** @type {any} */ ( messaging ).sent( seatSenderIds( mine.seat ), text );
+    } catch ( error ) {
+      // The message was delivered. A history that cannot take it must not leave the pop-up asking for a resend.
+      console.error( "fleet map: the sent message was not added to the history", error );
     }
     if ( popup !== mine ) return;
     closePopup();

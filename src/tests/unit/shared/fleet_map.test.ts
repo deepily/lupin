@@ -21,6 +21,7 @@ import {
   headerState,
   orderSeats,
   publishOnWindow,
+  seatSenderIds,
   snapshotFromReports,
 } from "../../../lupin_app/static/js/shared/fleet-map.js";
 import * as approveLinks from "../../../lupin_app/static/js/shared/approve-link.js";
@@ -1023,7 +1024,7 @@ test( "the globe is sized like the toggle pills in both clients, so the row keep
 
 const ME = "rick@example.test";
 
-interface Talk extends Harness { dictated: Array<[ HTMLButtonElement, HTMLTextAreaElement ]>; recording: boolean; cancels: number; from: string | null }
+interface Talk extends Harness { filed: Array<[ string[], string ]>; dictated: Array<[ HTMLButtonElement, HTMLTextAreaElement ]>; recording: boolean; cancels: number; from: string | null }
 
 // Cheech manages the other two and is blocked on the operator unless `changes` says otherwise.
 function blocked( changes: object = { waiting_on_user : true } ): any {
@@ -1033,7 +1034,7 @@ function blocked( changes: object = { waiting_on_user : true } ): any {
 }
 
 async function talking( first: any = blocked(), ...rest: unknown[] ): Promise<Talk> {
-  const h = { calls : [], answers : [ first, ...rest ], timers : [], sent : [], dictated : [], recording : false, cancels : 0, from : ME } as unknown as Talk;
+  const h = { calls : [], answers : [ first, ...rest ], timers : [], sent : [], filed : [], dictated : [], recording : false, cancels : 0, from : ME } as unknown as Talk;
   h.map = createFleetMap( {
     doc          : document,
     request      : async ( method, path ) => {
@@ -1047,6 +1048,7 @@ async function talking( first: any = blocked(), ...rest: unknown[] ): Promise<Ta
     reader       : async () => null,
     messaging    : {
       from            : () => h.from,
+      sent            : ( ids, text ) => { h.filed.push( [ ids, text ] ); },
       dictate         : ( button, textarea ) => { h.dictated.push( [ button, textarea ] ); },
       cancelDictation : () => { h.cancels += 1; const was = h.recording; h.recording = false; return was; },
     },
@@ -1276,4 +1278,146 @@ test( "Tab stays inside the pop-up", async () => {
   assert.ok( document.activeElement === $( "fleet-map-message-close-btn" ), "Tab left the pop-up from its end" );
   tab( true );
   assert.ok( document.activeElement === $( "fleet-map-message-send-btn" ), "Shift Tab left the pop-up from its start" );
+} );
+
+// ── The sent message's history entry, and a pop-up that moves and grows (row 1b006469) ──
+
+const CHEECH_IDS = [ "claude.code@lupin.deepily.ai#abcd1234", "claude.code@lupin.deepily.ai#11111111" ];
+
+test( "a seat's history card ids are the message job id first, then the session id, without repeats", () => {
+  assert.deepEqual( seatSenderIds( { session_id : CHEECH, project : "lupin", message_job_id : "abcd1234" } ), CHEECH_IDS );
+  assert.deepEqual( seatSenderIds( { session_id : CHEECH, project : "lupin", message_job_id : "11111111" } ), [ CHEECH_IDS[ 1 ] ] );
+  assert.deepEqual( seatSenderIds( { session_id : CHEECH, project : "plan" } ), [ "claude.code@plan.deepily.ai#11111111" ] );
+} );
+
+test( "a delivered message is handed to the page's history once, trimmed", async () => {
+  const h = await talking( blocked( { waiting_on_user : true, message_job_id : "abcd1234" } ), { delivered : true } );
+  openAsk();
+  box().value = "  for the history  ";
+  await send();
+  assert.deepEqual( h.filed, [ [ CHEECH_IDS, "for the history" ] ] );
+} );
+
+test( "a message nobody received adds no history entry", async () => {
+  const h = await talking( blocked(), { delivered : false }, new Error( "HTTP 500" ) );
+  openAsk();
+  await send();
+  await send();
+  assert.equal( h.calls.length, 3, "both sends must have gone out" );
+  assert.deepEqual( h.filed, [] );
+} );
+
+test( "a message delivered after the pop-up was closed is still filed", async () => {
+  let release!: ( value: unknown ) => void;
+  const h = await talking( blocked(), new Promise( ( r ) => { release = r; } ) );
+  openAsk();
+  $( "fleet-map-message-send-btn" ).click();
+  $( "fleet-map-message-close-btn" ).click();
+  release( { delivered : true } );
+  await settle();
+  assert.equal( h.filed.length, 1 );
+} );
+
+// happy-dom lays nothing out, so the drawn box is supplied: it follows the inline position once set.
+async function floating( width = 320, height = 240 ): Promise<{ root: HTMLElement; head: HTMLElement; restore: () => void }> {
+  const original = HTMLElement.prototype.getBoundingClientRect;
+  HTMLElement.prototype.getBoundingClientRect = function ( this: HTMLElement ) {
+    if ( !this.classList.contains( "fleet-map-popup" ) ) return original.call( this );
+    const left = this.style.left ? parseFloat( this.style.left ) : 300;
+    const top  = this.style.top ? parseFloat( this.style.top ) : 200;
+    return { left, top, width, height, right : left + width, bottom : top + height, x : left, y : top } as DOMRect;
+  };
+  Object.assign( window, { innerWidth : 1000, innerHeight : 700 } );
+  await talking();
+  openAsk();
+  const root = popup()!;
+  return { root, head : root.querySelector( "header" )!, restore : () => { HTMLElement.prototype.getBoundingClientRect = original; } };
+}
+
+const pointer = ( type: string, target: EventTarget, x: number, y: number, button = 0 ): Event => {
+  const ev = new MouseEvent( type, { clientX : x, clientY : y, button, bubbles : true, cancelable : true } );
+  target.dispatchEvent( ev );
+  return ev;
+};
+const at = ( root: HTMLElement ): [ string, string ] => [ root.style.left, root.style.top ];
+
+test( "the size the pop-up opens at is its minimum, and it may grow to the window", async () => {
+  const p = await floating();
+  assert.equal( p.root.style.width, "320px", "a percent width would change when the pop-up is fixed to the window" );
+  assert.deepEqual( [ p.root.style.minWidth, p.root.style.minHeight ], [ "320px", "240px" ] );
+  assert.deepEqual( [ p.root.style.maxWidth, p.root.style.maxHeight ], [ "100vw", "100vh" ] );
+  assert.deepEqual( at( p.root ), [ "300px", "200px" ] );
+  assert.deepEqual( [ p.root.style.position, p.root.style.transform ], [ "fixed", "none" ] );
+  p.restore();
+} );
+
+test( "the stylesheet gives the pop-up a resize handle measured on its border box", () => {
+  const css  = readFileSync( new URL( "../../../lupin_app/static/css/shared/fleet-map.css", import.meta.url ), "utf8" );
+  const rule = /^\.fleet-map-popup \{([^}]*)\}/m.exec( css )![ 1 ]!;
+  assert.match( rule, /resize\s*:\s*both;/ );
+  assert.match( rule, /box-sizing\s*:\s*border-box;/ );
+  assert.match( rule, /overflow\s*:\s*auto;/ );
+} );
+
+test( "dragging the header moves the pop-up and keeps it inside the window; release ends the drag", async () => {
+  const p = await floating();
+  const down = pointer( "pointerdown", p.head.querySelector( "h3" )!, 310, 215 );
+  assert.equal( down.defaultPrevented, true, "the drag would select text" );
+  pointer( "pointermove", document, 110, 65 );
+  assert.deepEqual( at( p.root ), [ "100px", "50px" ] );
+  pointer( "pointermove", document, -500, -500 );
+  assert.deepEqual( at( p.root ), [ "0px", "0px" ] );
+  pointer( "pointermove", document, 5000, 5000 );
+  assert.deepEqual( at( p.root ), [ "680px", "460px" ] );
+  pointer( "pointerup", document, 5000, 5000 );
+  pointer( "pointermove", document, 400, 400 );
+  assert.deepEqual( at( p.root ), [ "680px", "460px" ] );
+  p.restore();
+} );
+
+test( "a pop-up larger than the window can be dragged to show either side of it", async () => {
+  const p = await floating( 1200, 900 );
+  pointer( "pointerdown", p.head, 300, 200 );
+  pointer( "pointermove", document, -500, -500 );
+  assert.deepEqual( at( p.root ), [ "-200px", "-200px" ] );
+  pointer( "pointermove", document, 900, 900 );
+  assert.deepEqual( at( p.root ), [ "0px", "0px" ] );
+  pointer( "pointercancel", document, 900, 900 );
+  pointer( "pointermove", document, 100, 100 );
+  assert.deepEqual( at( p.root ), [ "0px", "0px" ] );
+  p.restore();
+} );
+
+test( "the close button, another mouse button and the text box do not start a drag", async () => {
+  const p = await floating();
+  pointer( "pointerdown", $( "fleet-map-message-close-btn" ), 310, 215 );
+  pointer( "pointerdown", p.head, 310, 215, 2 );
+  pointer( "pointerdown", box(), 310, 215 );
+  pointer( "pointermove", document, 10, 10 );
+  assert.deepEqual( at( p.root ), [ "300px", "200px" ] );
+  p.restore();
+} );
+
+test( "closing the pop-up in the middle of a drag ends the drag", async () => {
+  const p = await floating();
+  pointer( "pointerdown", p.head, 310, 215 );
+  $( "fleet-map-message-close-btn" ).click();
+  pointer( "pointermove", document, 10, 10 );
+  assert.deepEqual( at( p.root ), [ "300px", "200px" ] );
+  p.restore();
+} );
+
+test( "a history that throws is reported, and the delivered message still reads as sent", async () => {
+  const logged: unknown[] = [];
+  const real = console.error;
+  console.error = ( ...args: unknown[] ): void => { logged.push( args[ 0 ] ); };
+  try {
+    const h = await talking( blocked(), { delivered : true } );
+    h.filed = null as never;   // the stub's push now throws
+    openAsk();
+    await send();
+  } finally { console.error = real; }
+  assert.ok( popup() === null, "the pop-up is still open" );
+  assert.equal( $( "fleet-map-notice" ).textContent, "Sent to cheech." );
+  assert.deepEqual( logged, [ "fleet map: the sent message was not added to the history" ] );
 } );

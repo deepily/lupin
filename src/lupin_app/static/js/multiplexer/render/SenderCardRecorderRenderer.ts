@@ -36,7 +36,7 @@
 //     message=<input value>
 
 import type { EventBus } from "../shared/EventBus";
-import type { StoreSendersChangedPayload } from "../shared/types";
+import type { OperatorMessageSentPayload, StoreSendersChangedPayload } from "../shared/types";
 import { recordingManager } from "../audio/recordingManager";
 import { startDictation } from "./dictationToggle";
 
@@ -351,6 +351,13 @@ class SenderCardRecorderRendererImpl implements SenderCardRecorderRenderer {
         const errText = await resp.text().catch(() => "");
         throw new Error(errText !== "" ? errText : `HTTP ${resp.status}`);
       }
+      // The sent message joins this card's history, as in the legacy client.
+      this.bus.emit<OperatorMessageSentPayload>({
+        type    : "operator_message_sent",
+        payload : { sender_ids: [senderId], message },
+        source  : "SenderCardRecorderRenderer",
+        ts      : Date.now(),
+      });
       // Reset on successful send: clear the input + the persisted value.
       this.states.set(sessionHash, { recording: false, value: "" });
       /* c8 ignore next */ // input is provably non-null here (the empty-message guard above returns when input is null → message ""); the guard satisfies the type-checker.

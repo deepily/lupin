@@ -97,6 +97,9 @@ export type LupinEventType =
   // carding it (legacy notifications.js:5862 "skip history card"), and re-emits
   // it on this bus event; SenderStore consumes it to set SenderRecord.session_name.
   | "session_topic"
+  // The operator's typed message reached a seat. NotificationStore files it as an outgoing entry on
+  // that seat's card. Payload: OperatorMessageSentPayload.
+  | "operator_message_sent"
   // Row 4f320c27 M1 — a seat's acknowledgement of a user broadcast. Like
   // `session_topic` this is CONTROL METADATA, NOT A MESSAGE: the server sends it
   // with `message: ""` and the whole identity in `payload`, so NotificationStore
@@ -814,6 +817,15 @@ export interface SenderRecord {
 // R5 (2026-07-01) — payload of the `session_topic` bus event (NotificationStore
 // → SenderStore). Both fields required at the emit site (NotificationStore only
 // emits when raw sender_id + session_name are present).
+/**
+ * The payload of `operator_message_sent`.
+ */
+export interface OperatorMessageSentPayload {
+  /** The ids the seat's card may be filed under, the likelier one first; at least one. */
+  sender_ids : string[];
+  message    : string;
+}
+
 /**
  * Payload of `session_topic`.
  *
