@@ -646,6 +646,68 @@ def _stream_headers() -> dict:
     return { "Cache-Control": "no-cache", "X-Accel-Buffering": "no" }
 
 
+async def _save_and_transcribe( file: UploadFile, current_user: dict, user_id: str, provider: Any,
+                                whisper_pipeline: Any, config_mgr: Any, *, input_type: str,
+                                log_label: str, failure_log: str, no_speech_detail: str,
+                                failure_detail: str, empty_upload_detail: Optional[ str ]=None ) -> tuple:
+    """
+    Save one audio upload, transcribe it, log the io row and remove the file.
+
+    Requires:
+        - user_id is the signed-in user's id and current_user is that user's dict
+        - input_type names the door in the io row
+        - log_label and failure_log start this door's two server log lines
+        - empty_upload_detail is None for a door that does not refuse an empty upload
+
+    Ensures:
+        - returns ( text, stt_ms, upload_bytes ), the text stripped and not empty
+        - one io row is written on success and none otherwise
+        - the uploaded audio is removed on every path
+
+    Raises:
+        - HTTPException 422 for no speech, or for an empty upload when a detail is given
+        - HTTPException 503 with Retry-After on GPU OOM
+        - HTTPException 500 with failure_detail for any other failure, never the exception text
+    """
+    temp_path = None
+    try:
+        # The read and the save are inside the try, as in both legacy audio doors: a full
+        # disk or a bad upload dir must come back as the shaped 500 below, not a bare one.
+        content = await file.read()
+        # Checked before anything is written: an empty part is the client's mistake, not ours.
+        if empty_upload_detail is not None and not content:
+            raise HTTPException( status_code=422, detail=empty_upload_detail )
+        suffix    = speech.audio_suffix_from_filename( file.filename, fallback=".wav" )
+        temp_path = speech.save_audio_upload( content, user_id, suffix, speech.resolve_stt_upload_dir( config_mgr ) )
+        started   = time.perf_counter()
+        text      = ( await run_in_threadpool( lambda: provider.transcribe( temp_path, whisper_pipeline=whisper_pipeline ) ) ).strip()
+        stt_ms    = round( ( time.perf_counter() - started ) * 1000, 1 )
+        if not text: raise HTTPException( status_code=422, detail=no_speech_detail )
+        # Inside the try too, as both legacy doors keep their io-row insert (J-A2): a database
+        # failure here is the shaped 500, never a bare one.
+        await run_in_threadpool( lambda: speech.insert_stt_io_row(
+            input_type=input_type, input=text, output_raw=text, output_final=text, user=current_user ) )
+    except torch.cuda.OutOfMemoryError:
+        # The same status, message and header both legacy audio doors send.
+        print( f"[ERROR] {log_label} failed: CUDA out of memory (after retry)" )
+        raise HTTPException( status_code=503, detail="Server GPU memory temporarily unavailable. Please retry in a few seconds.", headers={ "Retry-After": "5" } )
+    except HTTPException:
+        # A 422 raised above. HTTPException is an Exception, so without
+        # this clause the generic handler below would turn it into a 500 — the MP3 door's precedent.
+        raise
+    except Exception as e:
+        # One fixed message and no exception text, following the MP3 door's correction:
+        # naming every failure "transcription failed" once sent a config fault to the model
+        # server for debugging.
+        print( f"[ERROR] {failure_log}: {e}" )
+        raise HTTPException( status_code=500, detail=failure_detail )
+    finally:
+        # A bare call, as the WAV door's: remove_audio_upload does nothing for None.
+        speech.remove_audio_upload( temp_path )
+
+    return text, stt_ms, len( content )
+
+
 @router.post( "/api/v2/ask-audio" )
 async def ask_audio(
     file             : UploadFile       = File( ... ),
@@ -678,39 +740,15 @@ async def ask_audio(
     """
     user_id, user_email = identity_or_401( current_user )
     session_id = websocket_id or f"api-{user_id[ :8 ]}"
-    temp_path  = None
-    try:
-        # The read and the save are inside the try, as in both existing audio doors: a full
-        # disk or a bad upload dir must come back as the shaped 500 below, not a bare one.
-        content   = await file.read()
-        suffix    = speech.audio_suffix_from_filename( file.filename, fallback=".wav" )
-        temp_path = speech.save_audio_upload( content, user_id, suffix, speech.resolve_stt_upload_dir( config_mgr ) )
-        # Before the stream opens, so a failure is a real HTTP status.
-        started = time.perf_counter()
-        text    = ( await run_in_threadpool( lambda: provider.transcribe( temp_path, whisper_pipeline=whisper_pipeline ) ) ).strip()
-        stt_ms  = round( ( time.perf_counter() - started ) * 1000, 1 )
-        if not text: raise HTTPException( status_code=422, detail="No speech was recognised, so nothing was asked." )
-        # Inside the try too, as both existing doors keep their io-row insert (J-A2): a database
-        # failure here is the shaped 500, never a bare one.
-        await run_in_threadpool( lambda: speech.insert_stt_io_row(
-            input_type="stt_wav_ask", input=text, output_raw=text, output_final=text, user=current_user ) )
-    except torch.cuda.OutOfMemoryError:
-        # The same status, message and header both existing audio doors send.
-        print( "[ERROR] ask-audio transcription failed: CUDA out of memory (after retry)" )
-        raise HTTPException( status_code=503, detail="Server GPU memory temporarily unavailable. Please retry in a few seconds.", headers={ "Retry-After": "5" } )
-    except HTTPException:
-        # A refusal raised on purpose above (the 422). HTTPException is an Exception, so without
-        # this clause the generic handler below would turn it into a 500 — the MP3 door's precedent.
-        raise
-    except Exception as e:
-        # One fixed message and no exception text, following the MP3 door's correction:
-        # naming every failure "transcription failed" once sent a config fault to the model
-        # server for debugging. Everything before the ask is one thing to the client.
-        print( f"[ERROR] ask-audio failed before the ask: {e}" )
-        raise HTTPException( status_code=500, detail="Could not accept the audio. Nothing was asked." )
-    finally:
-        # A bare call, as the WAV door's: remove_audio_upload does nothing for None.
-        speech.remove_audio_upload( temp_path )
+    # Before the stream opens, so a failure is a real HTTP status.
+    text, stt_ms, upload_bytes = await _save_and_transcribe(
+        file, current_user, user_id, provider, whisper_pipeline, config_mgr,
+        input_type       = "stt_wav_ask",
+        log_label        = "ask-audio transcription",
+        failure_log      = "ask-audio failed before the ask",
+        no_speech_detail = "No speech was recognised, so nothing was asked.",
+        failure_detail   = "Could not accept the audio. Nothing was asked.",
+    )
 
     # START THE ASK HERE, before the StreamingResponse exists. Starlette cancels the
     # response's scope on disconnect, and anyio checks for cancellation before its worker
@@ -732,7 +770,7 @@ async def ask_audio(
             task.exception()
     ask_task.add_done_callback( _release )
 
-    trace = { "stt_ms": stt_ms, "upload_bytes": len( content ) }
+    trace = { "stt_ms": stt_ms, "upload_bytes": upload_bytes }
 
     async def lines():
         yield _ndjson( { "type": "transcript", "transcription": text, "trace": trace } )
@@ -790,31 +828,17 @@ async def transcribe(
     gate.
     """
     user_id, _ = identity_or_401( current_user )
-    temp_path  = None
-    try:
-        content = await file.read()
-        # Checked before anything is written: an empty part is the client's mistake, not ours.
-        if not content: raise HTTPException( status_code=422, detail="The audio upload was empty, so nothing was transcribed." )
-        suffix    = speech.audio_suffix_from_filename( file.filename, fallback=".wav" )
-        temp_path = speech.save_audio_upload( content, user_id, suffix, speech.resolve_stt_upload_dir( config_mgr ) )
-        started   = time.perf_counter()
-        text      = ( await run_in_threadpool( lambda: provider.transcribe( temp_path, whisper_pipeline=whisper_pipeline ) ) ).strip()
-        stt_ms    = round( ( time.perf_counter() - started ) * 1000, 1 )
-        if not text: raise HTTPException( status_code=422, detail="No speech was recognised." )
-        await run_in_threadpool( lambda: speech.insert_stt_io_row(
-            input_type="stt_transcribe", input=text, output_raw=text, output_final=text, user=current_user ) )
-    except torch.cuda.OutOfMemoryError:
-        print( "[ERROR] transcribe failed: CUDA out of memory (after retry)" )
-        raise HTTPException( status_code=503, detail="Server GPU memory temporarily unavailable. Please retry in a few seconds.", headers={ "Retry-After": "5" } )
-    except HTTPException:
-        raise
-    except Exception as e:
-        print( f"[ERROR] transcribe failed: {e}" )
-        raise HTTPException( status_code=500, detail="Could not transcribe the audio." )
-    finally:
-        speech.remove_audio_upload( temp_path )
+    text, stt_ms, upload_bytes = await _save_and_transcribe(
+        file, current_user, user_id, provider, whisper_pipeline, config_mgr,
+        input_type          = "stt_transcribe",
+        log_label           = "transcribe",
+        failure_log         = "transcribe failed",
+        no_speech_detail    = "No speech was recognised.",
+        failure_detail      = "Could not transcribe the audio.",
+        empty_upload_detail = "The audio upload was empty, so nothing was transcribed.",
+    )
 
-    return TranscribeResponse( transcription=text, trace=TranscribeTrace( stt_ms=stt_ms, upload_bytes=len( content ) ) )
+    return TranscribeResponse( transcription=text, trace=TranscribeTrace( stt_ms=stt_ms, upload_bytes=upload_bytes ) )
 
 
 @router.post( "/api/v2/submit", response_model=AskResponse, responses=PARENT_REFUSED_RESPONSE )

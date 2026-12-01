@@ -527,3 +527,13 @@ def test_d4_cancelled_generator_reraises_cancellation( tmp_path, io_rows ):
                 await asyncio.sleep( 0.01 )
             return "cancelled-ask-stuck"
     assert asyncio.run( scenario() ) == "cancelled-ask-finished"
+
+
+@pytest.mark.parametrize( "raises, line", [
+    ( torch.cuda.OutOfMemoryError( "oom" ), "[ERROR] ask-audio transcription failed: CUDA out of memory (after retry)" ),
+    ( RuntimeError( "boom" ),               "[ERROR] ask-audio failed before the ask: boom" ),
+] )
+def test_server_log_line_names_this_door( tmp_path, io_rows, capsys, raises, line ):
+    """The two doors share one step; each keeps its own log lines."""
+    _post( TestClient( _app( FakeFlow(), FakeProvider( raises=raises ), str( tmp_path ) ) ) )
+    assert line in capsys.readouterr().out.splitlines()
