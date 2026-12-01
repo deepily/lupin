@@ -180,6 +180,22 @@ export function isManager( seat ) {
 }
 
 /**
+ * The one key a seat's messages are sent and filed under.
+ *
+ * Requires:
+ *     - `seat.session_id` is set
+ *
+ * Ensures:
+ *     - returns the server's `message_job_id`, or the first 8 characters of the session id without one
+ *
+ * @param {any} seat
+ * @returns {string}
+ */
+function messageJobId( seat ) {
+  return seat.message_job_id || seat.session_id.slice( 0, 8 );
+}
+
+/**
  * The request path that sends one typed message to a seat's session.
  *
  * Requires:
@@ -203,27 +219,26 @@ export function messagePath( seat, text, from ) {
     priority    : "medium",
     target_user : `claude.code@${seat.project}.deepily.ai`,
     sender_id   : from,
-    job_id      : seat.message_job_id || seat.session_id.slice( 0, 8 ),
+    job_id      : messageJobId( seat ),
   } );
   return `${MESSAGE_PATH}?${params.toString()}`;
 }
 
 /**
- * The sender ids a seat's history card may be filed under, the likelier one first.
+ * The sender id a seat's history card is filed under.
  *
  * Requires:
  *     - `seat.project` and `seat.session_id` are set
  *
  * Ensures:
- *     - each id is `claude.code@<project>.deepily.ai#<8 characters>`
- *     - the id built from the server's `message_job_id` comes first, and no id repeats
+ *     - returns one id, `claude.code@<project>.deepily.ai#<job id the message is sent with>`
+ *     - a history load files the stored message under this same id
  *
  * @param {any} seat
  * @returns {string[]}
  */
 export function seatSenderIds( seat ) {
-  const hashes = [ seat.message_job_id, seat.session_id.slice( 0, 8 ) ].filter( Boolean );
-  return [ ...new Set( hashes ) ].map( ( hash ) => `claude.code@${seat.project}.deepily.ai#${hash}` );
+  return [ `claude.code@${seat.project}.deepily.ai#${messageJobId( seat )}` ];
 }
 
 /**

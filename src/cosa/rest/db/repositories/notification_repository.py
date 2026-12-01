@@ -12,7 +12,7 @@ import uuid
 from sqlalchemy.orm import Session, aliased
 from sqlalchemy import func, desc, case, and_, or_
 
-from cosa.rest.postgres_models import Notification
+from cosa.rest.postgres_models import Notification, User
 from cosa.rest.db.repositories.base import BaseRepository
 from cosa.utils.notification_utils import is_dismissed
 
@@ -1012,6 +1012,8 @@ class NotificationRepository( BaseRepository[Notification] ):
         """
         import zoneinfo
 
+        sent = self._operator_message_criteria( sender_id, operator_email, session_recipient_id )
+
         # If no anchor provided, find sender's last activity
         if anchor is None:
             last_activity = self.session.query(
@@ -1021,6 +1023,10 @@ class NotificationRepository( BaseRepository[Notification] ):
                 Notification.recipient_id == recipient_id,
                 Notification.type.notin_( self.NON_CONVERSATION_TYPES )
             ).scalar()
+
+            if sent is not None:
+                last_sent     = self.session.query( func.max( Notification.created_at ) ).filter( *sent ).scalar()
+                last_activity = max( ( t for t in ( last_activity, last_sent ) if t is not None ), default=None )
 
             if last_activity is None:
                 return {}  # No notifications from this sender
@@ -1045,7 +1051,6 @@ class NotificationRepository( BaseRepository[Notification] ):
 
         notifications = query.order_by( Notification.created_at.asc() ).all()
 
-        sent = self._operator_message_criteria( sender_id, operator_email, session_recipient_id )
         if sent is not None:
             sent_query = self.session.query( Notification ).filter( *sent, Notification.created_at >= window_start )
             if not include_hidden:
@@ -1209,7 +1214,8 @@ class NotificationRepository( BaseRepository[Notification] ):
         self,
         recipient_id: uuid.UUID,
         include_hidden: bool = False,
-        exclude_job_ids: Optional[List[str]] = None
+        exclude_job_ids: Optional[List[str]] = None,
+        operator_email: Optional[str] = None
     ) -> List[Dict]:
         """
         Get last activity timestamp per sender for a recipient (excluding hidden).
@@ -1218,8 +1224,11 @@ class NotificationRepository( BaseRepository[Notification] ):
             - recipient_id: Valid user UUID
             - include_hidden: Whether to include hidden notifications in counts
             - exclude_job_ids: Optional list of job IDs to exclude (for "not mine" filtering)
+            - operator_email: give it to count what the user sent to sessions
 
         Ensures:
+            - With operator_email, a session the user sent to is listed even with no row of its own
+            - A send is never counted as new, and the "not mine" filter leaves sends out
             - Returns list of {sender_id, last_activity, notification_count, new_count}
             - Excludes NON_CONVERSATION_TYPES, so a seat never appears in the operator
               focus bar purely for having acked a broadcast
@@ -1293,7 +1302,7 @@ class NotificationRepository( BaseRepository[Notification] ):
             desc( func.max( Notification.created_at ) )
         ).all()
 
-        return [
+        senders = [
             {
                 "sender_id"     : row.sender_id,
                 "last_activity" : row.last_activity,
@@ -1302,6 +1311,59 @@ class NotificationRepository( BaseRepository[Notification] ):
             }
             for row in results
         ]
+        if operator_email is None or exclude_job_ids is not None:
+            return senders
+
+        return self._with_operator_sends( senders, recipient_id, operator_email, include_hidden )
+
+    def _with_operator_sends( self, senders: List[Dict], recipient_id: uuid.UUID, operator_email: str, include_hidden: bool ) -> List[Dict]:
+        """
+        Merge the sessions a user has sent to into that user's sender list.
+
+        A stored send names its session by the receiving account and the job_id. The card id is that
+        account's email, "#" and the job_id.
+
+        Requires:
+            - senders is the list built from the sessions' own rows
+            - recipient_id and operator_email name the same user
+
+        Ensures:
+            - a listed session gains the sends in its count and its last activity
+            - an unlisted one is added with no new rows
+            - a reaped session is not added
+            - returns the list ordered by last_activity, most recent first
+        """
+        query = self.session.query(
+            User.email,
+            Notification.job_id,
+            func.max( Notification.created_at ).label( "last_activity" ),
+            func.count( Notification.id ).label( "notification_count" )
+        ).join( User, User.id == Notification.recipient_id ).filter(
+            Notification.type == "user_initiated_message",
+            Notification.sender_id == operator_email,
+            Notification.job_id.isnot( None )
+        )
+        if not include_hidden:
+            query = query.filter( Notification.is_hidden == False )
+
+        reaped = { row.sender_id for row in self.session.query( Notification.sender_id ).filter(
+            Notification.recipient_id == recipient_id,
+            Notification.type == "session_reaped"
+        ) }
+
+        by_sender = { entry[ "sender_id" ]: entry for entry in senders }
+        for row in query.group_by( User.email, Notification.job_id ).all():
+            card_id = f"{row.email}#{row.job_id}"
+            if card_id in reaped:
+                continue
+            entry = by_sender.get( card_id )
+            if entry is None:
+                by_sender[ card_id ] = { "sender_id": card_id, "last_activity": row.last_activity, "count": row.notification_count, "new_count": 0 }
+            else:
+                entry[ "count" ]        += row.notification_count
+                entry[ "last_activity" ] = max( entry[ "last_activity" ], row.last_activity )
+
+        return sorted( by_sender.values(), key=lambda entry: entry[ "last_activity" ], reverse=True )
 
     def get_active_conversation( self, recipient_id: uuid.UUID ) -> Optional[ str ]:
         """

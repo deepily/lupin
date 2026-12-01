@@ -15,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 import pytest
-from sqlalchemy import JSON, MetaData, String, create_engine
+from sqlalchemy import JSON, Column, MetaData, String, Table, create_engine
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Session
 from sqlalchemy.schema import CheckConstraint, ForeignKeyConstraint
@@ -53,6 +53,11 @@ def _engine():
         column.server_default = None
 
     table.create( engine )
+    # Only the two `users` columns the sender list joins on.
+    users = Table( "users", MetaData(), Column( "id", String( 36 ), primary_key=True ), Column( "email", String( 255 ) ) )
+    users.create( engine )
+    with engine.begin() as connection:
+        connection.execute( users.insert(), [ { "id" : account.hex, "email" : email } for email, account in ACCOUNTS.items() ] )
     return engine
 
 
@@ -215,3 +220,64 @@ class TestTheHistoryRoute:
         with _routes( engine ):
             result = asyncio.run( router_module.delete_sender_conversation( SEAT, USER_EMAIL ) )
         assert result[ "deleted_count" ] == 4
+
+
+QUIET = f"{SEAT_EMAIL}#bbbb2222"
+
+
+def _senders( session, **over ):
+    args = dict( operator_email=USER_EMAIL )
+    args.update( over )
+    return NotificationRepository( session ).get_sender_last_activities_visible( USER_ID, **args )
+
+
+class TestASessionThatNeverSentARow:
+    """A send to a session with no row of its own still gets a card, and the card holds the send."""
+
+    @pytest.fixture
+    def quiet( self ):
+        engine = _engine()
+        with Session( engine ) as session:
+            session.add_all( [ _row( "from the seat", minutes=0 ), _sent( "to the quiet seat", minutes=9, job_id="bbbb2222" ) ] )
+            session.commit()
+        return engine
+
+    def test_it_is_listed_newest_first_with_nothing_new( self, quiet ):
+        with Session( quiet ) as session:
+            listed = _senders( session )
+        assert [ ( e[ "sender_id" ], e[ "count" ], e[ "new_count" ] ) for e in listed ] == [ ( QUIET, 1, 0 ), ( SEAT, 1, 0 ) ]
+
+    def test_its_history_holds_the_send_with_and_without_an_anchor( self, quiet ):
+        with Session( quiet ) as session:
+            assert _by_date( session, sender_id=QUIET ) == [ "to the quiet seat" ]
+            assert _by_date( session, sender_id=QUIET, anchor=None ) == [ "to the quiet seat" ]
+
+    def test_a_listed_session_gains_the_sends_and_their_time( self, quiet ):
+        with Session( quiet ) as session:
+            session.add( _sent( "to the seat", minutes=20 ) )
+            session.flush()
+            first = _senders( session )[ 0 ]
+        assert ( first[ "sender_id" ], first[ "count" ], first[ "new_count" ] ) == ( SEAT, 2, 0 )
+        assert first[ "last_activity" ].minute == 20
+
+    def test_a_hidden_send_lists_nothing_unless_asked_for( self, quiet ):
+        with Session( quiet ) as session:
+            session.query( Notification ).filter( Notification.job_id == "bbbb2222" ).update( { "is_hidden" : True } )
+            assert [ e[ "sender_id" ] for e in _senders( session ) ] == [ SEAT ]
+            assert QUIET in [ e[ "sender_id" ] for e in _senders( session, include_hidden=True ) ]
+
+    def test_a_reaped_session_is_not_brought_back( self, quiet ):
+        with Session( quiet ) as session:
+            session.add( _row( "reaped", minutes=10, sender=QUIET, kind="session_reaped" ) )
+            session.flush()
+            assert [ e[ "sender_id" ] for e in _senders( session ) ] == [ SEAT ]
+
+    def test_the_not_mine_filter_and_a_call_with_no_user_leave_sends_out( self, quiet ):
+        with Session( quiet ) as session:
+            assert _senders( session, exclude_job_ids=[] ) == []
+            assert [ e[ "sender_id" ] for e in _senders( session, operator_email=None ) ] == [ SEAT ]
+
+    def test_the_route_lists_the_card( self, quiet ):
+        with _routes( quiet ):
+            listed = router_module._visible_senders_sync( USER_EMAIL, None, False, False )
+        assert QUIET in [ e[ "sender_id" ] for e in listed ]

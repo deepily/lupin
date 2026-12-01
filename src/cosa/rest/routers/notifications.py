@@ -4256,7 +4256,8 @@ def _visible_senders_sync( user_email, hours, include_hidden, exclude_own_jobs )
             activities = repo.get_sender_last_activities_visible(
                 recipient_id   = user_id,
                 include_hidden = include_hidden,
-                exclude_job_ids = exclude_job_ids
+                exclude_job_ids = exclude_job_ids,
+                operator_email  = user_email
             )
 
             # Apply hours filter if specified

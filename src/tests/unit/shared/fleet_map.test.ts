@@ -1382,12 +1382,16 @@ test( "Tab stays inside the pop-up", async () => {
 
 // ── The sent message's history entry, and a pop-up that moves and grows (row 1b006469) ──
 
-const CHEECH_IDS = [ "claude.code@lupin.deepily.ai#abcd1234", "claude.code@lupin.deepily.ai#11111111" ];
+const CHEECH_IDS = [ "claude.code@lupin.deepily.ai#abcd1234" ];
 
-test( "a seat's history card ids are the message job id first, then the session id, without repeats", () => {
-  assert.deepEqual( seatSenderIds( { session_id : CHEECH, project : "lupin", message_job_id : "abcd1234" } ), CHEECH_IDS );
-  assert.deepEqual( seatSenderIds( { session_id : CHEECH, project : "lupin", message_job_id : "11111111" } ), [ CHEECH_IDS[ 1 ] ] );
-  assert.deepEqual( seatSenderIds( { session_id : CHEECH, project : "plan" } ), [ "claude.code@plan.deepily.ai#11111111" ] );
+test( "the history card id is the job id the message is sent with, and only that one", () => {
+  for ( const seat of [
+    { session_id : CHEECH, project : "lupin", message_job_id : "abcd1234" },
+    { session_id : CHEECH, project : "plan" },
+  ] ) {
+    const jobId = new URL( messagePath( seat, "hi", ME ), "http://x" ).searchParams.get( "job_id" );
+    assert.deepEqual( seatSenderIds( seat ), [ `claude.code@${seat.project}.deepily.ai#${jobId}` ] );
+  }
 } );
 
 test( "a delivered message is handed to the page's history once, trimmed", async () => {
