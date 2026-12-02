@@ -89,7 +89,8 @@ def ask_for_a_podcast(
         - every refusal has the body { detail: { code, message } }, and a client matches on the code
         - 400 bad_actor when the actor carries no session id; 400 with the door's code (bad_path, not_found,
           viewer_refused, wrong_kind, too_large, credential, unreadable) when the check refuses the file, and the message names the path
-        - 404 no_operator when the operator's account is not found
+        - 404 no_operator when the operator's email is not configured on this server, or its account is not found;
+          the message names which
         - 409 waiting_card, with card_id beside the code, when a card for this file and these bytes still waits for an answer
         - otherwise inserts one card whose `payload` is `proxy.card_payload( ... )`, whose default answer is "yes" after `proxy.ASK_TIMEOUT_SECONDS` (Rick's ruling),
           and returns { card_id, name, size, sha256, asked_by, expires_at, pushed }
@@ -103,11 +104,10 @@ def ask_for_a_podcast(
     except proxy.DoorRefusal as refusal:
         raise _refuse( 400, refusal.code, refusal.message )
 
-    from cosa.rest.user_service import get_user_by_email
-    from lupin_cli.notifications.notification_models import resolve_target_user
-    operator = get_user_by_email( resolve_target_user() )
-    if not operator:
-        raise _refuse( 404, "no_operator", "The operator's account was not found, so no card can be sent." )
+    from cosa.rest.user_service import resolve_operator_account
+    operator, missing = resolve_operator_account()
+    if operator is None:
+        raise _refuse( 404, "no_operator", f"{missing}, so no card can be sent." )
 
     persona    = get_voice_persona( session_id )
     seat       = find_session_by_id( session_id, check_pid=False ) or { }

@@ -23,6 +23,7 @@ from cosa.rest.postgres_models import Notification
 from cosa.rest.routers import docs_files
 from cosa.rest.routers import podcast_proxy as door
 from cosa.rest.routers._scope_registry import ScopeConfig
+from lupin_cli.notifications.notification_models import resolve_target_user as REAL_RESOLVE_TARGET_USER
 
 NOW         = datetime( 2026, 10, 8, 21, 0, tzinfo=timezone.utc )
 OPERATOR_ID = uuid.UUID( "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" )
@@ -215,6 +216,22 @@ def test_a_missing_operator_account_is_a_404_and_makes_no_card( world, monkeypat
     answer = _ask( world )
     assert answer.status_code == 404 and answer.json()[ "detail" ][ "code" ] == "no_operator" and "operator's account" in answer.json()[ "detail" ][ "message" ]
     assert world[ "cards" ].created == []
+
+
+def test_an_operator_email_configured_nowhere_is_a_404_no_operator_not_a_500( world, monkeypatch, tmp_path ):
+    """With no LUPIN_DEV_EMAIL and no ~/.lupin/config, the real resolver refuses, not raises."""
+    _file( world )
+    from lupin_cli.notifications import notification_models
+    monkeypatch.setattr( notification_models, "resolve_target_user", REAL_RESOLVE_TARGET_USER )
+    for name in ( "LUPIN_DEV_EMAIL", "LUPIN_API_URL", "LUPIN_API_KEY_FILE" ): monkeypatch.delenv( name, raising=False )
+    monkeypatch.setenv( "HOME", str( tmp_path / "no-home" ) )
+    looked_up = [ ]
+    monkeypatch.setattr( "cosa.rest.user_service.get_user_by_email", lambda email: looked_up.append( email ) or { "id": str( OPERATOR_ID ) } )
+    answer = _ask( world )
+    assert answer.status_code == 404, answer.text
+    assert answer.json()[ "detail" ][ "code" ] == "no_operator"
+    assert "email is not configured on this server" in answer.json()[ "detail" ][ "message" ]
+    assert looked_up == [ ] and world[ "cards" ].created == [ ]
 
 
 def test_a_card_already_waiting_for_this_file_is_a_409_naming_it( world ):

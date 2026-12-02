@@ -245,6 +245,40 @@ def get_user_by_email( email: str ) -> Optional[Dict]:
         return None
 
 
+OPERATOR_EMAIL_NOT_CONFIGURED = "The operator's email is not configured on this server"
+OPERATOR_ACCOUNT_NOT_FOUND    = "The operator's account was not found"
+
+
+def resolve_operator_account() -> Tuple[Optional[Dict], Optional[str]]:
+    """
+    Find the operator's account: resolve the operator's email, then look up its account.
+
+    Requires:
+        - Database is initialized
+
+    Ensures:
+        - returns ( account, None ) when an email resolves and an account has it
+        - returns ( None, OPERATOR_EMAIL_NOT_CONFIGURED ) when no source gives an email,
+          so a door can say the server lacks the setting rather than raise a bare 500
+        - returns ( None, OPERATOR_ACCOUNT_NOT_FOUND ) when the email has no account
+        - the cause ends without a period, so a door can append its own consequence
+
+    Raises:
+        - None (a missing email is a returned cause, never a ValueError)
+
+    Returns:
+        Tuple[Optional[Dict], Optional[str]]: the account or None, and the cause when None
+    """
+    from lupin_cli.notifications.notification_models import resolve_target_user
+    try:
+        email = resolve_target_user()
+    except ValueError:
+        return None, OPERATOR_EMAIL_NOT_CONFIGURED
+    account = get_user_by_email( email )
+    if not account: return None, OPERATOR_ACCOUNT_NOT_FOUND
+    return account, None
+
+
 def update_user_password( user_id: str, old_password: str, new_password: str ) -> Tuple[bool, str]:
     """
     Change a user's password after validating the old and new ones.

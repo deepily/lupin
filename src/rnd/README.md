@@ -248,3 +248,5 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 **Code reuse review**: [**The gcloud login check (2026-12-01)**](v0.2.5/2026.12.01-gcloud-login-check-reuse-review.md) — row `505b707a`. The rulings on the new job's functions.
 
 **Code reuse review**: [**One builder for the operator's typed message (2026-12-01)**](v0.2.5/2026.12.01-operator-message-builder-reuse-review.md) — row `dffdb225`. The rulings and outcome lines for the shared notify-request builder.
+
+**Code reuse review**: [**One operator-account lookup for two ask doors (2026-12-02)**](v0.2.5/2026.12.02-operator-account-lookup-reuse-review.md) — row `ae386163`. The ruling and outcome line for `resolve_operator_account`.

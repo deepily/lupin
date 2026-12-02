@@ -39,6 +39,7 @@ from cosa.rest.postgres_models import Notification, TaskEvent, TaskItem
 from cosa.rest.routers import notifications
 from cosa.rest.routers import tasks
 from lupin_cli.claude_code.hooks.lib.manager_figure import DENIAL_DENIED
+from lupin_cli.notifications.notification_models import resolve_target_user as REAL_RESOLVE_TARGET_USER
 from tests.helpers.approval_settings_fixtures import SettingsHandle
 
 PARKED_AT    = datetime( 2026, 10, 7, 20, 0, tzinfo=timezone.utc )
@@ -815,6 +816,22 @@ def test_an_unknown_operator_account_is_a_404_and_makes_no_card( repo, settings,
     response = _ask( item, mint_table=mint )
     assert response.status_code == 404 and "operator's account" in response.json()[ "detail" ]
     assert mint.rows == { }
+
+
+def test_an_operator_email_configured_nowhere_is_a_404_naming_the_setting_not_a_500( repo, settings, mint, monkeypatch, tmp_path ):
+    """With no LUPIN_DEV_EMAIL and no ~/.lupin/config, the real resolver refuses, not raises."""
+    item = _item()
+    repo.get_by_id_for_update.return_value = item
+    from lupin_cli.notifications import notification_models
+    monkeypatch.setattr( notification_models, "resolve_target_user", REAL_RESOLVE_TARGET_USER )
+    for name in ( "LUPIN_DEV_EMAIL", "LUPIN_API_URL", "LUPIN_API_KEY_FILE" ): monkeypatch.delenv( name, raising=False )
+    monkeypatch.setenv( "HOME", str( tmp_path / "no-home" ) )
+    looked_up = [ ]
+    monkeypatch.setattr( "cosa.rest.user_service.get_user_by_email", lambda email: looked_up.append( email ) or { "id": str( OPERATOR_ID ) } )
+    response = _ask( item, mint_table=mint )
+    assert response.status_code == 404, response.text
+    assert "email is not configured on this server" in response.json()[ "detail" ]
+    assert looked_up == [ ] and mint.rows == { }
 
 
 def test_the_body_cannot_name_another_row_or_carry_extra_fields( repo, settings, mint ):

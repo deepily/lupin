@@ -2126,6 +2126,8 @@ def ask_to_unpark(
 
     Ensures:
         - 403 when the caller is not a manager; 404 for an unknown row; 409 when the row is not parked
+        - 404 when the operator's email is not configured on this server, or its account is not found;
+          the detail names which
         - 409 when the row has no recorded park time, before any card is made
         - 409, naming the waiting card, when an unanswered card for this row and park already exists
         - otherwise inserts one card whose `payload` is `unpark_ask_payload( row )`, whose default
@@ -2145,11 +2147,10 @@ def ask_to_unpark(
     if refusal is not None:
         raise HTTPException( status_code=403, detail=refusal )
 
-    from cosa.rest.user_service import get_user_by_email
-    from lupin_cli.notifications.notification_models import resolve_target_user
-    operator = get_user_by_email( resolve_target_user() )
-    if not operator:
-        raise HTTPException( status_code=404, detail="The operator's account was not found, so no card can be sent." )
+    from cosa.rest.user_service import resolve_operator_account
+    operator, missing = resolve_operator_account()
+    if operator is None:
+        raise HTTPException( status_code=404, detail=f"{missing}, so no card can be sent." )
 
     now = datetime.now( timezone.utc )
     with get_db() as session:
