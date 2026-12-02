@@ -435,6 +435,9 @@ def test_the_command_for_the_librarian_prints_no_judged_line( tmp_path, monkeypa
     history.append_line( folder, wiki() )
     monkeypatch.setenv( "LUPIN_ROOT", root )
     monkeypatch.setattr( cu, "get_project_root", lambda: root )
+    # The temp tree has no config file, so supply the zone the command would read from it.
+    monkeypatch.setattr( "cosa.config.configuration_manager.ConfigurationManager", lambda *a, **k: None )
+    monkeypatch.setattr( "cosa.config.app_timezone.get_app_zone", lambda config: zoneinfo.ZoneInfo( "UTC" ) )
     out = []
     assert js.main( [ "--job", "j" ], out.append ) == 0
     assert out == [ f"j: 1 green days, from {folder / js.RUNS_FILE}" ]
