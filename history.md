@@ -8,6 +8,16 @@
 >
 > **Measure it, never quote this line**: `python3 -c "import io;n=len(io.open('history.md',encoding='utf-8').read());print(f'{n/4/1000:.1f}k tokens')"` · thresholds **17k WARNING · 19k CRITICAL · 25k limit**.
 
+## 2026.12.01 - Session c196b6ef (Mr. Radio 🦉, build manager; crew Rachel, Chloé, Arnold, Pocholo, all reaped with mementos) | Test VM promotion hardened: login check, VM changes overwritten, alerts closed
+
+All on wip-v0.2.5, landed by fast-forward of reviewed commits; not pushed.
+- Morning gcloud login check, and named failures for a lapsed login and a dirty VM (row 505b707a): 34b589c8b, 2a10d97b4, 182614735.
+- Rick's ruling: the test VM is always overwritten from dev, and config reaches it by committing in dev. The promotion now discards VM changes and saves a patch first (row 4cb05d64, d32323faf; Chloé said Merge, every mutation caught). Rick switched the promotion off and on around the doc-viewer change (80930dcd0, bc948f1c1; row b8997859 a5a4ae679). It has had 7 clean runs since 16:30.
+- After Rick approved them, I closed this morning's 8 promotion alert rows as superseded: one was a dirty-VM refusal, seven were the lapsed gcloud login.
+- Answer sheet design (row cb2e0c52) carries Rick's 1 Dec rulings and is parked until Thu 3 Dec 10:30. It needs a kernel owner (row b2e35b29): `io/tmp/2026.12.01-kernel-needs-for-answer-sheet.md`. The urgent-speech floor is Cheech's row cca07fd3, in build.
+- Files: history.md; the rest arrived by fast-forward of reviewed crew commits.
+- Checkpoint 2026.12.01 20:20: promotion alerts closed; day documented.
+
 ## 2026.11.30 evening - Session 86eb81ab (Mr. Radio 🦉, build manager; crew Arnold, Clayton, Pocholo, Krishna, extra 1, Rachel, all reaped with mementos) | Info notification type P0, docker log rotation, four crew fixes landed; no v0.2.5 PR tonight
 
 All on wip-v0.2.5, landed by fast-forward of reviewed commits re-applied onto the tip; not pushed.
