@@ -115,14 +115,27 @@ def _query_bearing_methods():
     The DENOMINATOR, derived rather than typed. Every public method DEFINED ON this class
     whose body touches `session.query`. Inherited BaseRepository methods are out of scope:
     they are generic CRUD over any model and carry no notification semantics.
+
+    A public read can also hand its query to a private helper it calls as `self._name(`.
+    The two conversation loads do this. Such a read stays in the frame, or the exclusion
+    would leave the guard's sight.
+    It records its own source plus each helper's, and `_renders_the_exclusion` wants the
+    clause in each def that queries. One helper cannot vouch for another.
     """
+    helpers = {
+        name : inspect.getsource( fn ) for name, fn in vars( NotificationRepository ).items()
+        if name.startswith( "_" ) and inspect.isfunction( fn ) and "session.query" in inspect.getsource( fn )
+    }
     found = {}
     for name, fn in vars( NotificationRepository ).items():
         if name.startswith( "_" ) or not inspect.isfunction( fn ):
             continue
-        source = inspect.getsource( fn )
+        source  = inspect.getsource( fn )
+        called  = [ helper for helper in helpers if f"self.{helper}(" in source ]
         if "session.query" in source:
             found[ name ] = source
+        elif called:
+            found[ name ] = "\n".join( [ textwrap.dedent( source ) ] + [ textwrap.dedent( helpers[ h ] ) for h in called ] )
     return found
 
 
@@ -145,7 +158,13 @@ def _renders_the_exclusion( source ):
     — which a docstring cannot contain and a comment cannot be.
     """
     tree = ast.parse( textwrap.dedent( source ) )
-    for node in ast.walk( tree ):
+    defs = [ n for n in tree.body if isinstance( n, ast.FunctionDef ) and "session.query" in ast.unparse( n ) ]
+    return bool( defs ) and all( _def_carries_the_call( node ) for node in defs )
+
+
+def _def_carries_the_call( func ):
+    """Say whether this def calls the ack exclusion on `type`."""
+    for node in ast.walk( func ):
         if not isinstance( node, ast.Call ):
             continue
         fn = node.func
@@ -331,4 +350,11 @@ class TestTheseChecksCanSeeAPositive:
         assert "update_state" not in _query_bearing_methods()
 
     def test_the_denominator_finder_finds_a_method_that_does_query( self ):
-        assert "get_sender_conversation" in _query_bearing_methods()
+        assert "get_sender_last_activities" in _query_bearing_methods()
+
+    def test_the_denominator_finder_follows_a_private_helper_and_carries_its_clause( self ):
+        """The conversation loads hold no `session.query` of their own; the helper they call does."""
+        found = _query_bearing_methods()
+        assert "session.query" not in inspect.getsource( NotificationRepository.get_sender_conversation )
+        assert _renders_the_exclusion( found[ "get_sender_conversation" ] )
+        assert _renders_the_exclusion( found[ "get_sender_conversations_by_date" ] )

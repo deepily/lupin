@@ -403,33 +403,99 @@ class NotificationRepository( BaseRepository[Notification] ):
                 window_hours = 24
             )
         """
-        # If no anchor provided, find sender's last activity
+        anchor = self._resolve_conversation_anchor( sender_id, recipient_id, anchor )
         if anchor is None:
-            last_activity = self.session.query(
-                func.max( Notification.created_at )
-            ).filter(
-                Notification.sender_id == sender_id,
-                Notification.recipient_id == recipient_id,
-                Notification.type.notin_( self.NON_CONVERSATION_TYPES )
-            ).scalar()
+            return []  # No notifications from this sender
 
-            if last_activity is None:
-                return []  # No notifications from this sender
+        return self._conversation_window_rows( sender_id, recipient_id, anchor, window_hours, include_hidden=True )
 
-            anchor = last_activity
+    def _resolve_conversation_anchor(
+        self,
+        sender_id: str,
+        recipient_id: uuid.UUID,
+        anchor: Optional[datetime],
+        sent: Optional[list] = None
+    ) -> Optional[datetime]:
+        """
+        Resolve the anchor of a conversation window.
 
-        # Calculate window start
+        Requires:
+            - sender_id, recipient_id: the conversation's sender and the viewing user
+            - anchor: a timestamp to use as given, or None to find one
+            - sent: criteria from _operator_message_criteria, or None
+
+        Ensures:
+            - A given anchor is returned unchanged
+            - Otherwise returns the sender's last activity; with sent, the later of that and the operator's last send
+            - Returns None when there is no such activity
+
+        Returns:
+            The anchor, or None
+        """
+        if anchor is not None:
+            return anchor
+
+        last_activity = self.session.query(
+            func.max( Notification.created_at )
+        ).filter(
+            Notification.sender_id == sender_id,
+            Notification.recipient_id == recipient_id,
+            Notification.type.notin_( self.NON_CONVERSATION_TYPES )
+        ).scalar()
+
+        if sent is not None:
+            last_sent     = self.session.query( func.max( Notification.created_at ) ).filter( *sent ).scalar()
+            last_activity = max( ( t for t in ( last_activity, last_sent ) if t is not None ), default=None )
+
+        return last_activity
+
+    def _conversation_window_rows(
+        self,
+        sender_id: str,
+        recipient_id: uuid.UUID,
+        anchor: datetime,
+        window_hours: int,
+        include_hidden: bool,
+        sent: Optional[list] = None
+    ) -> List[Notification]:
+        """
+        Load the rows of a conversation window, oldest first.
+
+        Requires:
+            - anchor: a resolved timestamp
+            - sent: criteria from _operator_message_criteria, or None
+
+        Ensures:
+            - Returns the sender's rows in [anchor - window_hours, anchor]
+            - With sent, adds the operator's sends from the window start with no upper bound,
+              because the anchor is the session's last message and a send can follow it
+            - Hidden rows are left out unless include_hidden
+            - Ordered by created_at ascending
+
+        Returns:
+            List of Notification instances
+        """
         window_start = anchor - timedelta( hours=window_hours )
 
-        return self.session.query( Notification ).filter(
+        query = self.session.query( Notification ).filter(
             Notification.sender_id == sender_id,
             Notification.recipient_id == recipient_id,
             Notification.type.notin_( self.NON_CONVERSATION_TYPES ),
             Notification.created_at >= window_start,
             Notification.created_at <= anchor
-        ).order_by(
-            Notification.created_at.asc()  # Oldest first - insertBefore prepends newest to top
-        ).all()
+        )
+        if not include_hidden:
+            query = query.filter( Notification.is_hidden == False )
+
+        notifications = query.order_by( Notification.created_at.asc() ).all()  # Oldest first - insertBefore prepends newest to top
+
+        if sent is not None:
+            sent_query = self.session.query( Notification ).filter( *sent, Notification.created_at >= window_start )
+            if not include_hidden:
+                sent_query = sent_query.filter( Notification.is_hidden == False )
+            notifications = sorted( notifications + sent_query.all(), key=lambda n: n.created_at )
+
+        return notifications
 
     def update_state( self, notification_id: uuid.UUID, new_state: str ) -> Optional[Notification]:
         """
@@ -1014,48 +1080,11 @@ class NotificationRepository( BaseRepository[Notification] ):
 
         sent = self._operator_message_criteria( sender_id, operator_email, session_recipient_id )
 
-        # If no anchor provided, find sender's last activity
+        anchor = self._resolve_conversation_anchor( sender_id, recipient_id, anchor, sent )
         if anchor is None:
-            last_activity = self.session.query(
-                func.max( Notification.created_at )
-            ).filter(
-                Notification.sender_id == sender_id,
-                Notification.recipient_id == recipient_id,
-                Notification.type.notin_( self.NON_CONVERSATION_TYPES )
-            ).scalar()
+            return {}  # No notifications from this sender
 
-            if sent is not None:
-                last_sent     = self.session.query( func.max( Notification.created_at ) ).filter( *sent ).scalar()
-                last_activity = max( ( t for t in ( last_activity, last_sent ) if t is not None ), default=None )
-
-            if last_activity is None:
-                return {}  # No notifications from this sender
-
-            anchor = last_activity
-
-        # Calculate window start
-        window_start = anchor - timedelta( hours=window_hours )
-
-        # Build query
-        query = self.session.query( Notification ).filter(
-            Notification.sender_id == sender_id,
-            Notification.recipient_id == recipient_id,
-            Notification.type.notin_( self.NON_CONVERSATION_TYPES ),
-            Notification.created_at >= window_start,
-            Notification.created_at <= anchor
-        )
-
-        # Filter hidden unless explicitly requested
-        if not include_hidden:
-            query = query.filter( Notification.is_hidden == False )
-
-        notifications = query.order_by( Notification.created_at.asc() ).all()
-
-        if sent is not None:
-            sent_query = self.session.query( Notification ).filter( *sent, Notification.created_at >= window_start )
-            if not include_hidden:
-                sent_query = sent_query.filter( Notification.is_hidden == False )
-            notifications = sorted( notifications + sent_query.all(), key=lambda n: n.created_at )
+        notifications = self._conversation_window_rows( sender_id, recipient_id, anchor, window_hours, include_hidden, sent )
 
         # Group by date in specified timezone
         tz = zoneinfo.ZoneInfo( timezone_name )
