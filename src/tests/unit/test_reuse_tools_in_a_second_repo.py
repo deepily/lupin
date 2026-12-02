@@ -225,3 +225,36 @@ def test_a_seat_given_both_packed_variables_builds_a_packed_lookup( mobile, monk
     assert refused.value.name == "BAD_SPEND_LIMIT"
     installer = ( pathlib.Path( cu.get_project_root() ) / "src/scripts/install-cosa-voice.sh" ).read_text( encoding="utf-8" )
     assert 'REUSE_PASSTHROUGH_VARS="LUPIN_REUSE_JEV_PACK_SIZE LUPIN_REUSE_JEV_TOKEN_CEILING"' in installer and "--scope user" in installer
+
+
+DART = """/// Reads the saved settings.
+String readSavedSettings( String path ) {
+  return path;
+}
+
+/// Writes the saved settings.
+void writeSavedSettings( String path ) {
+  print( path );
+}
+"""
+
+
+def test_a_dart_record_search_gives_its_hits_to_the_definitions_that_hold_them( mobile, config, monkeypatch ):   # noqa: F811
+    """
+    A Dart search names the definition its hits fall in, instead of dropping every hit.
+
+    A hit belongs to the definition whose line to end_line span holds it, so this needs end_line on Dart records.
+    """
+    checkout, _ = mobile
+    for name in ( "LUPIN_REUSE_JEV_PACK_SIZE", "LUPIN_REUSE_DATA_DIR", "LUPIN_REUSE_OUT_DIR" ): monkeypatch.delenv( name, raising=False )
+    ( checkout / "lib" ).mkdir()
+    ( checkout / "lib" / "settings.dart" ).write_text( DART, encoding="utf-8" )
+    config.set_config( f"external repo {MOBILE} index languages", "py,dart" )
+    config.set_config( f"external repo {MOBILE} index source dirs", "app, lib" )
+    git( checkout, "init", "-q" )
+    ctx    = rt.context_from_environment( checkout )
+    ids    = { r[ "name" ]: r[ "id" ] for r in sx_build.read_searchable( sx_build.ensure( checkout, ctx.out_dir ) ) if r[ "lang" ] == "dart" }
+    result = reuse_search.record_search_impl( None, ids[ "readSavedSettings" ], [ "saved settings" ], "dart", ctx )
+    assert result[ "status" ] == "ok", result
+    assert [ c[ "id" ] for c in result[ "candidates" ] ] == [ ids[ "writeSavedSettings" ] ], result
+    assert result[ "dropped_hits" ] == 2, result                                       # the two /// lines: a span starts at the declaration, below its doc comment

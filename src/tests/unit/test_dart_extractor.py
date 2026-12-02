@@ -237,6 +237,24 @@ def test_records_failing_the_contract_are_rejected( monkeypatch, tmp_path ):
         de.extract_dart( tmp_path, [ tmp_path / "a.dart" ], tmp_path, _runner( [ out ] ) )
 
 
+def test_every_record_carries_the_last_line_of_its_declaration( mobile ):
+    records = _by_name( de.extract_dart( mobile.root, [ mobile.file ], mobile.data ) )
+    assert ( records[ "Box" ][ "line" ], records[ "Box" ][ "end_line" ] ) == ( 2, 13 )             # a class spans its members
+    assert ( records[ "Box.twice" ][ "line" ], records[ "Box.twice" ][ "end_line" ] ) == ( 9, 9 )
+    assert all( r[ "line" ] <= r[ "end_line" ] for r in records.values() )
+
+
+def test_a_dart_record_without_an_end_line_is_refused( monkeypatch, tmp_path ):
+    monkeypatch.setattr( de, "find_dart", lambda root: "dart" )
+    monkeypatch.setattr( de, "prepare_scratch", lambda dart, data_root, runner: str( tmp_path ) )
+    record = '{"file": "lib/a.dart", "name": "f", "kind": "function", "sig": "()", "doc": "", "pin_text": "void f ( ) { }", "line": 1, "public": true}'
+    out    = SimpleNamespace( returncode=0, stdout='{"records": [' + record + '], "parse_errors": {}}', stderr="" )
+    with pytest.raises( ValueError, match="lib/a.dart: f has no end_line" ):
+        de.extract_dart( tmp_path, [ tmp_path / "a.dart" ], tmp_path, _runner( [ out ] ) )
+    kept = SimpleNamespace( returncode=0, stdout='{"records": [' + record[ :-1 ] + ', "end_line": 1}], "parse_errors": {}}', stderr="" )
+    assert de.extract_dart( tmp_path, [ tmp_path / "a.dart" ], tmp_path, _runner( [ kept ] ) )[ 0 ][ "end_line" ] == 1
+
+
 def test_write_if_changed_reports_whether_it_wrote( tmp_path ):
     target = str( tmp_path / "f.txt" )
     assert de._write_if_changed( target, "a" ) is True

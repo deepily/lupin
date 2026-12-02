@@ -19,7 +19,8 @@ from lupin_mcp import duplicate_check_daily as daily
 from tests.unit.test_dart_extractor import FIXTURE, dart, mobile                    # noqa: F401 - fixtures
 
 CONFIG_SHA        = "8bc06d8d4d194db603b2765a71ba1e241499397c9aa3d76a2d9950ef451a69c1"
-DART_RECORDS_SHA  = "2889e83f486160dc0a00a82867469afc6b10b324da39d57ac724d5e8fda244ba"
+DART_RECORDS_SHA  = "2889e83f486160dc0a00a82867469afc6b10b324da39d57ac724d5e8fda244ba"   # the records without end_line, as first read
+DART_FULL_SHA     = "18974d94b88bd7f814e95bd49d45355bc6e57c507bd17a8780fed838283a7165"   # with end_line, added on purpose for record_search (row 2c96ef9e)
 LUPIN_EXTRACT_SHA = "536068d992872c5214c9823f485f064af33f5539b92ed96216061d47668c0ec5"
 
 PY_SOURCE = "class Box:\n    def twice( self, n ):\n        total = n * 2\n        return max( total, 0 )\n"
@@ -36,7 +37,9 @@ def test_the_frozen_configuration_sha_is_unchanged():
 
 
 def test_the_index_records_of_a_dart_fixture_are_byte_identical( mobile ):
-    assert _sha( de.extract_dart( mobile.root, [ mobile.file ], mobile.data ) ) == DART_RECORDS_SHA
+    records = de.extract_dart( mobile.root, [ mobile.file ], mobile.data )
+    assert _sha( records ) == DART_FULL_SHA
+    assert _sha( [ { key: value for key, value in r.items() if key != "end_line" } for r in records ] ) == DART_RECORDS_SHA   # end_line is the only change
 
 
 def test_the_extraction_of_a_python_and_script_tree_is_unchanged( tmp_path ):

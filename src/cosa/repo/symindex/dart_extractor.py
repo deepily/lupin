@@ -158,7 +158,8 @@ def extract_dart( root, files, data_root, runner=subprocess.run, warnings=None, 
 
     Ensures:
         - returns [] for no files, without looking for dart
-        - each record has lang "dart" and passes validate_record
+        - each record has lang "dart", passes validate_record and has an end_line, the last line of the declaration;
+          record_search gives a hit only to a definition whose line to end_line span holds it
         - a file with parse errors yields no records, and one warning naming the file and its
           error count, because error recovery can put a declaration in the wrong scope
         - each such file's root-relative path is also appended to unparsed, so the index header can
@@ -173,6 +174,7 @@ def extract_dart( root, files, data_root, runner=subprocess.run, warnings=None, 
     Raises:
         - DependencyMissing when dart or the analyzer package is not available
         - RuntimeError carrying the analyzer script's stderr when the script fails
+        - ValueError for a record that fails validate_record or has no end_line
     """
     if not files: return { "defs": [], "scanned": [], "skipped": [] } if bodies else []
     dart = find_dart( root )
@@ -194,5 +196,6 @@ def extract_dart( root, files, data_root, runner=subprocess.run, warnings=None, 
         rec[ "lang" ] = "dart"
         if bodies: rec[ "nodes" ] = len( rec[ "kinds" ] )
         validate_record( rec )
+        if "end_line" not in rec: raise ValueError( f"{rec[ 'file' ]}: {rec[ 'name' ]} has no end_line; record_search drops every hit in a file whose records have none" )
     if bodies: return { "defs": records, "scanned": parsed[ "scanned" ], "skipped": parsed[ "skipped" ] }
     return records

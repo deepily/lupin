@@ -1,6 +1,6 @@
 // Extract declarations from Dart files with the analyzer's syntactic parser (no resolution).
 // stdin : JSON { "root": "<abs dir>", "files": [ "<abs path>", ... ] }
-// stdout: JSON { "records": [ { file, name, kind, sig, doc, pin_text, line, public } ... ], "parse_errors": { file: count } }
+// stdout: JSON { "records": [ { file, name, kind, sig, doc, pin_text, line, end_line, public } ... ], "parse_errors": { file: count } }
 //         (file relative to root). A file with parse errors yields no records: error recovery can move a
 //         declaration into the wrong scope, and a wrong scope is worse than a named gap.
 // pin_text joins the declaration's token lexemes with one space. Comments are not tokens, so a
@@ -246,6 +246,7 @@ void emit( String file, CompilationUnit unit, String name, String kind, String s
     'doc': firstDocLine( node ),
     'pin_text': pinText( node ),
     'line': unit.lineInfo.getLocation( node.firstTokenAfterCommentAndMetadata.offset ).lineNumber,
+    'end_line': unit.lineInfo.getLocation( node.end ).lineNumber,
     'public': isPublic,
   };
   if ( !bodies ) {
