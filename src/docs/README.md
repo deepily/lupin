@@ -15,6 +15,7 @@
 | [websocket-configuration.md](websocket-configuration.md) | WebSocket config keys and tuning | `lupin-app.ini`, `lupin-app-splainer.ini` |
 | [websocket-troubleshooting.md](websocket-troubleshooting.md) | WebSocket diagnostic procedures | — |
 | [notification-api.md](notification-api.md) | Notification system architecture, lifecycle, proxy | `routers/notifications.py` |
+| [wiki/capabilities/approved-job-door.md](wiki/capabilities/approved-job-door.md) | The approved-job door: a session proposes a job of a document, and the recipient's yes starts it as that person. Covers the identity model, the registry, the card payload and the state words | `src/cosa/rest/approved_jobs.py`, `routers/approved_jobs.py` |
 | [notification-types.md](notification-types.md) | Catalogue of `type` values + custom state-update types (incl. `commons_broadcast_ack`) | `routers/notifications.py` `valid_types` |
 | [lupin-mpa-frontend-architecture.md](lupin-mpa-frontend-architecture.md) | Multi-page app frontend design | Warning: its former code anchor `src/lib/clients/` was deleted; the doc now describes the web frontend only |
 | [cost-model-bounded-cc-vs-firewalled-sdk.md](cost-model-bounded-cc-vs-firewalled-sdk.md) | Runbook: move an LLM-driven agent from the direct Anthropic SDK to a bounded Claude Code job (prerequisites, steps, verify, rollback) | `CLAUDE.md` § Cost model |
