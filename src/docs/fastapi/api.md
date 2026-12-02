@@ -2830,6 +2830,55 @@ The click, confirmed in the page, is the yes. The server judges the file as the 
 |-------------|-------------|-----------|
 | 200 | Successful Response | ... |
 | 422 | Validation Error | [HTTPValidationError](#httpvalidationerror) |
+## POST `/api/approved-jobs/ask`
+
+> **Propose a job of a document; the recipient's yes starts it**
+
+A session names a job kind, a document as <scope>/<path> and the account its notifications go to. The server judges the file, checks the options against the kind's registry entry, writes the yes/no card itself and pushes it to that account. It returns the card id at once; the session never starts the job. One waiting card per kind, file and content. Auth: X-API-Key or Bearer JWT.
+
+
+
+### 🔗 Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| x-api-key |  | False |  |
+| authorization |  | False |  |
+
+
+### 📦 Request Body 
+
+[AskJobIn](#askjobin)
+
+### ✅ Responses
+
+| Status Code | Description | Component |
+|-------------|-------------|-----------|
+| 200 | Successful Response | ... |
+| 422 | Validation Error | [HTTPValidationError](#httpvalidationerror) |
+## GET `/api/approved-jobs/card/{card_id}`
+
+> **Where an approved-job card stands**
+
+A session that holds only a card id reads the job kind and the file it was made for. It also reads the state word and, when refused, the code. Auth: X-API-Key or Bearer JWT.
+
+
+
+### 🔗 Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| card_id | string | True |  |
+| x-api-key |  | False |  |
+| authorization |  | False |  |
+
+
+### ✅ Responses
+
+| Status Code | Description | Component |
+|-------------|-------------|-----------|
+| 200 | Successful Response | ... |
+| 422 | Validation Error | [HTTPValidationError](#httpvalidationerror) |
 ## POST `/api/presentation-generator/submit`
 
 > **GONE — use /api/v2/submit**
@@ -5166,6 +5215,25 @@ caller's persona and session id; only the id is used, and the card names the sea
 | languages |  |  |
 | review |  |  |
 | length |  |  |
+
+
+## AskJobIn
+
+
+Body for POST /api/approved-jobs/ask.
+
+`kind` names a registry entry. `path` is the document as `<scope>/<path within scope>`. `recipient`
+is the email address the session's notifications already go to. `actor` is the caller's persona and
+session id; only the id is used. `options` holds the kind's choices, checked against its registry entry.
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| kind | string |  |
+| path | string |  |
+| recipient | string |  |
+| actor | string |  |
+| options |  |  |
 
 
 ## AskRequest

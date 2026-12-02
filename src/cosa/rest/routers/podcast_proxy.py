@@ -15,6 +15,7 @@ from typing import Annotated, Optional, Union
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from cosa.rest import approved_jobs
 from cosa.rest import podcast_proxy as proxy
 from cosa.rest import task_promotion_gate as promotion_gate
 from cosa.rest import task_store_rules as rules
@@ -222,7 +223,7 @@ def _run_claimed_job( flow, facts, claim_id, copy_id, recipient_id, user_email, 
 
     try:
         path   = proxy.write_copy( copy_directory(), copy_id, facts[ "name" ], facts[ "content" ] )
-        args   = { "research": path }
+        args   = { approved_jobs.REGISTRY[ "podcast" ].bound_argument(): path }
         if script_type is not None: args[ "script_type" ] = script_type
         if languages is not None:   args[ "languages" ]   = languages
         if review is not None:      args[ "review" ]      = review

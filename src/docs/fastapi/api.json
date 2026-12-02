@@ -7893,6 +7893,154 @@
                 }
             }
         },
+        "/api/approved-jobs/ask": {
+            "post": {
+                "tags": [
+                    "approved-jobs"
+                ],
+                "summary": "Propose a job of a document; the recipient's yes starts it",
+                "description": "A session names a job kind, a document as <scope>/<path> and the account its notifications go to. The server judges the file, checks the options against the kind's registry entry, writes the yes/no card itself and pushes it to that account. It returns the card id at once; the session never starts the job. One waiting card per kind, file and content. Auth: X-API-Key or Bearer JWT.",
+                "operationId": "ask_for_a_job_api_approved_jobs_ask_post",
+                "parameters": [
+                    {
+                        "name": "x-api-key",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "anyOf": [
+                                {
+                                    "type": "string"
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ],
+                            "title": "X-Api-Key"
+                        }
+                    },
+                    {
+                        "name": "authorization",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "anyOf": [
+                                {
+                                    "type": "string"
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ],
+                            "title": "Authorization"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/AskJobIn"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Successful Response",
+                        "content": {
+                            "application/json": {
+                                "schema": {}
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "Validation Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/HTTPValidationError"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/approved-jobs/card/{card_id}": {
+            "get": {
+                "tags": [
+                    "approved-jobs"
+                ],
+                "summary": "Where an approved-job card stands",
+                "description": "A session that holds only a card id reads the job kind and the file it was made for. It also reads the state word and, when refused, the code. Auth: X-API-Key or Bearer JWT.",
+                "operationId": "approved_job_card_status_api_approved_jobs_card__card_id__get",
+                "parameters": [
+                    {
+                        "name": "card_id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid",
+                            "title": "Card Id"
+                        }
+                    },
+                    {
+                        "name": "x-api-key",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "anyOf": [
+                                {
+                                    "type": "string"
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ],
+                            "title": "X-Api-Key"
+                        }
+                    },
+                    {
+                        "name": "authorization",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "anyOf": [
+                                {
+                                    "type": "string"
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ],
+                            "title": "Authorization"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Successful Response",
+                        "content": {
+                            "application/json": {
+                                "schema": {}
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "Validation Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/HTTPValidationError"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/api/presentation-generator/submit": {
             "post": {
                 "tags": [
@@ -14568,6 +14716,56 @@
                 ],
                 "title": "AskIn",
                 "description": "Body for POST /api/podcast-proxy/ask.\n\n`path` is the document in the doc viewer's form, `<scope>/<path within scope>`. `actor` is the\ncaller's persona and session id; only the id is used, and the card names the seat from the bridge."
+            },
+            "AskJobIn": {
+                "properties": {
+                    "kind": {
+                        "type": "string",
+                        "maxLength": 64,
+                        "minLength": 1,
+                        "title": "Kind"
+                    },
+                    "path": {
+                        "type": "string",
+                        "maxLength": 1024,
+                        "minLength": 1,
+                        "title": "Path"
+                    },
+                    "recipient": {
+                        "type": "string",
+                        "maxLength": 320,
+                        "minLength": 3,
+                        "title": "Recipient"
+                    },
+                    "actor": {
+                        "type": "string",
+                        "maxLength": 255,
+                        "minLength": 1,
+                        "title": "Actor"
+                    },
+                    "options": {
+                        "anyOf": [
+                            {
+                                "additionalProperties": true,
+                                "type": "object"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Options"
+                    }
+                },
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                    "kind",
+                    "path",
+                    "recipient",
+                    "actor"
+                ],
+                "title": "AskJobIn",
+                "description": "Body for POST /api/approved-jobs/ask.\n\n`kind` names a registry entry. `path` is the document as `<scope>/<path within scope>`. `recipient`\nis the email address the session's notifications already go to. `actor` is the caller's persona and\nsession id; only the id is used. `options` holds the kind's choices, checked against its registry entry."
             },
             "AskRequest": {
                 "properties": {

@@ -620,10 +620,14 @@ def _create_notification_calls_that_pass_a_payload():
 
 @pytest.mark.census
 def test_the_files_that_write_a_notification_payload_are_pinned():
-    """Three files write a payload: the ack watcher, the un-park door and the podcast door."""
+    """
+    Four files write a payload on a card.
+
+    They are the ack watcher, the un-park door, the podcast door and the approved-job door.
+    """
     found, walked = _create_notification_calls_that_pass_a_payload()
     assert walked > 200, "the sweep found too few files to mean anything"
-    assert found == { "rest/commons_ack_watcher.py", "rest/routers/podcast_proxy.py", "rest/routers/tasks.py" }, found
+    assert found == { "rest/commons_ack_watcher.py", "rest/routers/approved_jobs.py", "rest/routers/podcast_proxy.py", "rest/routers/tasks.py" }, found
 
 
 def test_a_podcast_card_the_server_wrote_is_refused_as_an_un_park_card():
@@ -639,6 +643,19 @@ def test_a_podcast_card_the_server_wrote_is_refused_as_an_un_park_card():
     assert _refusal( _card() ) is None
     assert "not made by the server for this row" in _refusal( podcast )
     assert pp.CARD_KIND != gate.UNPARK_ASK_KIND
+
+
+def test_an_approved_job_card_the_server_wrote_is_refused_as_an_un_park_card():
+    """
+    An approved-job card is not an un-park card.
+
+    It also carries a payload on a question, so a yes on it never un-parks a row.
+    """
+    from cosa.rest import approved_jobs as aj
+    facts    = { "scope": "demo", "rel": "io/tmp/a.md", "server_path": "/x/a.md", "name": "a.md", "size": 5, "sha256": "a" * 64 }
+    approved = _card( payload=aj.approved_card_payload( facts, "Maya (b9537836)", "b9537836", aj.REGISTRY[ "podcast" ], { } ) )
+    assert "not made by the server for this row" in _refusal( approved )
+    assert aj.APPROVED_CARD_KIND != gate.UNPARK_ASK_KIND
 
 
 def test_the_payload_guard_would_notice_a_call_that_passes_one( tmp_path ):
