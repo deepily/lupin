@@ -952,6 +952,33 @@ class TestUploadAndTranscribeWav( unittest.IsolatedAsyncioTestCase ):
         self._iot.return_value.insert_io_row.assert_called_once()
         self._assert_upload_seen_then_removed( "w9876543" )
 
+    async def test_pin_oom_503_body_and_retry_after( self ):
+        """Pin: the WAV door's 503 body and Retry-After, exactly."""
+        with self.assertRaises( HTTPException ) as c:
+            await self._call( provider=_RecordingProvider( raises=torch_oom() ) )
+        self.assertEqual( c.exception.status_code, 503 )
+        self.assertEqual( c.exception.detail, "Server GPU memory temporarily unavailable. Please retry in a few seconds." )
+        self.assertEqual( c.exception.headers, { "Retry-After": "5" } )
+
+    async def test_pin_provider_failure_500_detail_carries_the_exception_text( self ):
+        """Pin: the WAV door's 500 detail for a provider failure, exactly."""
+        with self.assertRaises( HTTPException ) as c:
+            await self._call( provider=_RecordingProvider( raises=ValueError( "bad audio" ) ) )
+        self.assertEqual( c.exception.status_code, 500 )
+        self.assertEqual( c.exception.detail, "WAV transcription failed: bad audio" )
+
+    async def test_pin_io_row_input_is_the_wav_file_name( self ):
+        """Pin: the io-row input is "WAV file: <name>", not the transcript."""
+        await self._call( provider=_RecordingProvider( text="  hello wav " ) )
+        row = self._iot.return_value.insert_io_row.call_args.kwargs
+        self.assertEqual( row[ "input" ], "WAV file: rec.wav" )
+
+    async def test_pin_an_empty_transcript_is_returned_as_empty_text( self ):
+        """Pin: no speech comes back as "" with an io row written, not a 422."""
+        result = await self._call( provider=_RecordingProvider( text="   " ) )
+        self.assertEqual( result, "" )
+        self._iot.return_value.insert_io_row.assert_called_once()
+
     async def test_the_client_filename_never_reaches_the_path( self ):
         """The old helper built `/tmp/<uuid>-<file.filename>`: a `../` in the client's
         filename was part of the path. Now only a vetted extension survives."""
