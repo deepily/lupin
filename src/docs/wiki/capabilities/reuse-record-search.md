@@ -5,7 +5,7 @@ pins:
   - lupin_mcp.cosa_voice_mcp.record_search@00a510f72c
   - lupin_mcp.reuse_search.record_search_impl@962a684aa1
   - lupin_mcp.reuse_search.search_terms@37285d41fb
-  - lupin_mcp.reuse_search.map_hits@dbfc56a626
+  - lupin_mcp.reuse_search.map_hits@96005e818e
   - lupin_mcp.reuse_search.rank_candidates@cd9320d75e
   - lupin_mcp.reuse_search.search_record_id@f42f3aef38
 ---
@@ -20,6 +20,7 @@ The `record_search` MCP tool searches the working tree for the nearest existing 
 - The record is written once under `search-records` in the reuse data folder. The same search on the same tree is a no-op.
 - The exit gate `lupin_mcp.reuse_exit_gate` reads these records: a `DISTINCT` ruling passes only when it cites a search logged for its symbol.
 - A hit that falls in no definition is counted in `dropped_hits`. A TypeScript JSDoc sits above its definition's first line, so a term found only there is dropped.
+- A Dart record also carries `start_line`, the first line of its `///` comment or annotations, and its span starts there. A term found only in a Dart doc comment is therefore kept.
 
 ## Errors
 - `BAD_SEARCH_KEY`: both or neither of `receipt_id` and `entry`, a language beside a receipt, or `extra_terms` that is not a list of strings.

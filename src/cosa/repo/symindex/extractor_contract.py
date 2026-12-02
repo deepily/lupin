@@ -40,7 +40,7 @@ empty result.
 """
 
 RECORD_KEYS   = ( "lang", "file", "name", "kind", "sig", "doc", "line", "public" )
-OPTIONAL_KEYS = { "end_line": int, "doc_full": str }          # an extractor may add these; the builder never needs them
+OPTIONAL_KEYS = { "start_line": int, "end_line": int, "doc_full": str }       # an extractor may add these; the builder never needs them
 BUILDER_KEYS  = ( "scope", "id" )                           # computed by the builder; an extractor that returns one is refused
 DOC_FULL_LIMIT  = 800                                         # characters of whole docstring an extractor keeps
 DOC_FULL_MARKER = "…"                                         # ends a docstring that was cut
@@ -72,7 +72,7 @@ def validate_record( rec ):
     Raises:
         - ValueError naming the first violation: a missing key, a bad type, an unknown kind,
           or neither `pin` nor `pin_text`
-        - ValueError for an optional key (`end_line`, `doc_full`) of the wrong type
+        - ValueError for an optional key (`start_line`, `end_line`, `doc_full`) of the wrong type
         - ValueError for a key the builder computes (`scope`, `id`)
     """
     for k in RECORD_KEYS:

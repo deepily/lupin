@@ -244,6 +244,14 @@ def test_every_record_carries_the_last_line_of_its_declaration( mobile ):
     assert all( r[ "line" ] <= r[ "end_line" ] for r in records.values() )
 
 
+def test_a_record_starts_at_its_doc_comment_and_its_line_stays_at_the_declaration( mobile ):
+    records = _by_name( de.extract_dart( mobile.root, [ mobile.file ], mobile.data ) )
+    assert ( records[ "Box" ][ "start_line" ], records[ "Box" ][ "line" ] ) == ( 1, 2 )                 # /// A generic box.
+    assert ( records[ "Box.twice" ][ "start_line" ], records[ "Box.twice" ][ "line" ] ) == ( 8, 9 )     # /// Doubles it.
+    assert ( records[ "Loud" ][ "start_line" ], records[ "Loud" ][ "line" ] ) == ( 15, 15 )               # no doc comment
+    assert all( r[ "start_line" ] <= r[ "line" ] for r in records.values() )
+
+
 def test_a_dart_record_without_an_end_line_is_refused( monkeypatch, tmp_path ):
     monkeypatch.setattr( de, "find_dart", lambda root: "dart" )
     monkeypatch.setattr( de, "prepare_scratch", lambda dart, data_root, runner: str( tmp_path ) )

@@ -159,7 +159,9 @@ def extract_dart( root, files, data_root, runner=subprocess.run, warnings=None, 
     Ensures:
         - returns [] for no files, without looking for dart
         - each record has lang "dart", passes validate_record and has an end_line, the last line of the declaration;
-          record_search gives a hit only to a definition whose line to end_line span holds it
+          record_search gives a hit only to a definition whose span holds it
+        - each record also has a start_line, the first line of its /// comment or annotations, or its line when it has
+          neither; the span runs from start_line to end_line, so a hit on a doc comment stays with its definition
         - a file with parse errors yields no records, and one warning naming the file and its
           error count, because error recovery can put a declaration in the wrong scope
         - each such file's root-relative path is also appended to unparsed, so the index header can

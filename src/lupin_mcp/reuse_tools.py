@@ -748,6 +748,24 @@ def dropped_view( dropped ):
     return { k: { "count": len( ids ), "first_ids": ids[ :DROPPED_IDS_SHOWN ] } for k, ids in dropped.items() if ids }
 
 
+def unknown_entry( entry, ids ):
+    """
+    Build the UNKNOWN_ENTRY refusal for an id the index does not hold.
+
+    Requires:
+        - entry is the id the caller sent, and ids are the ids of the index it was looked up in
+
+    Ensures:
+        - returns { status: error, error: UNKNOWN_ENTRY, entry }
+        - when entry has no repo prefix and the index's ids carry one, as a non-Lupin repo's do, adds a detail naming
+          each prefix and the entry written with it, because an entry sent without its prefix is never found
+    """
+    refusal  = { "status": "error", "error": "UNKNOWN_ENTRY", "entry": entry }
+    prefixes = sorted( { i.split( ":", 1 )[ 0 ] for i in ids if ":" in i } ) if ":" not in entry else []
+    if prefixes: refusal[ "detail" ] = "the ids of this index start with a repo prefix; try " + " or ".join( f"{p}:{entry}" for p in prefixes )
+    return refusal
+
+
 def entry_text( rec ):
     """
     Build what Jev sees of one symbol.
@@ -1793,7 +1811,7 @@ def _need_impl( need, exclude_id, ctx, question, sweep_only, write=True, *, lang
     try:
         prepared = prepare( ctx )
         if exclude_id is not None and not any( e[ "id" ] == exclude_id for e in prepared[ 1 ] ) and not prepared[ 0 ] & { "NOT_LUPIN_TREE", "INDEX_STALE" }:
-            return { "status": "error", "error": "UNKNOWN_ENTRY", "entry": exclude_id }
+            return unknown_entry( exclude_id, [ e[ "id" ] for e in prepared[ 1 ] ] )
         return _public( run_question( ctx, "check_exists", need.strip(), need.strip(), exclude_id=exclude_id, prepared=prepared, sweep_only=sweep_only, question=question, write=write, language=language ) )
     except ReuseError as e:
         return { "status": "error", "error": e.name, "detail": e.detail }
@@ -1817,7 +1835,8 @@ def fetch_similar_impl( entry, ctx, language=None, include_tests=False ):
         - the entry is looked up among every definition, `_private` and nested ones included
         - a definition that sendable() would not send answers { status: error, error, entry, detail }
           with error EXCLUDED_PREFIX or EXCLUDED_SENSITIVE_CONTENT, and no receipt
-        - an id that is in no healthy index returns { status: error, error: UNKNOWN_ENTRY } and no receipt
+        - an id that is in no healthy index returns { status: error, error: UNKNOWN_ENTRY } and no receipt, with a
+          detail naming the repo prefix when the entry lacks the one the index's ids carry
         - a single-use context closes its ledger run on every exit, an early error return and an exception included
         - a refusal while the index is prepared, such as TESTS_NOT_OFFERED, returns { status: error, error, detail }
     """
@@ -1857,7 +1876,7 @@ def _fetch_similar( entry, ctx, language, include_tests ):
     known    = ( sx_build.read_symbols( gen, all_symbols=True ) + ( sx_build.read_symbols( ctx.tests_gen, all_symbols=True ) if ctx.tests_gen is not None else [] ) ) if gen else []
     hit      = next( ( r for r in known if r[ "id" ] == entry ), None )
     if hit is None and not flags & { "NOT_LUPIN_TREE", "INDEX_STALE" }:
-        return { "status": "error", "error": "UNKNOWN_ENTRY", "entry": entry }
+        return unknown_entry( entry, [ r[ "id" ] for r in known ] )
     if hit is not None:
         kept, dropped = sendable( [ hit ], ctx.exclude_prefixes )
         if not kept:

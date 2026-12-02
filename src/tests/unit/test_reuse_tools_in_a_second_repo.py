@@ -66,6 +66,30 @@ def test_the_four_tools_each_answer_from_the_mobile_index( mobile, monkeypatch )
     assert { p.stem for p in ( data / "reuse-review" / "receipts" ).glob( "*.json" ) } >= { found[ "receipt_id" ], similar[ "receipt_id" ], read[ "receipt_id" ] }
 
 
+def test_a_mobile_entry_sent_without_its_repo_prefix_is_told_to_add_it( mobile, monkeypatch ):
+    """
+    An entry without the mobile prefix is refused, and the refusal names the id to send.
+
+    Tiffany's fetch_similar and record_search sent "lib.features..." on 2 Dec and were refused with no hint.
+    """
+    checkout, _ = mobile
+    for name in ( "LUPIN_REUSE_JEV_PACK_SIZE", "LUPIN_REUSE_DATA_DIR", "LUPIN_REUSE_OUT_DIR" ): monkeypatch.delenv( name, raising=False )
+    git( checkout, "init", "-q" )
+    git( checkout, "add", "app" )
+    git( checkout, "commit", "-q", "-m", "app" )
+    sx_build.ensure( checkout, rt.context_from_environment( checkout ).out_dir )
+    bare   = ENTRY.split( ":", 1 )[ 1 ]
+    ctx    = rt.context_from_environment( checkout )
+    hint   = f"the ids of this index start with a repo prefix; try {ENTRY}"
+    assert rt.fetch_similar_impl( bare, ctx, language="py" ) == { "status": "error", "error": "UNKNOWN_ENTRY", "entry": bare, "detail": hint }
+    assert rt.sweep_need_impl( NEED, bare, rt.context_from_environment( checkout ), language="py" ) == { "status": "error", "error": "UNKNOWN_ENTRY", "entry": bare, "detail": hint }
+    searched = reuse_search.record_search_impl( None, bare, TERMS, "py", rt.context_from_environment( checkout ) )
+    assert searched == { "status": "error", "error": "UNKNOWN_ENTRY", "detail": f"{bare}: {hint}" }
+    wrong = f"{MOBILE}:app.settings.nowhere"                                          # a prefixed id that is absent gets no hint: it has its prefix
+    assert rt.fetch_similar_impl( wrong, rt.context_from_environment( checkout ), language="py" ) == { "status": "error", "error": "UNKNOWN_ENTRY", "entry": wrong }
+    assert reuse_search.record_search_impl( None, wrong, TERMS, "py", rt.context_from_environment( checkout ) ) == { "status": "error", "error": "UNKNOWN_ENTRY", "detail": wrong }
+
+
 def test_a_mobile_seats_calls_are_logged_in_the_mobile_call_log( mobile, monkeypatch ):
     checkout, data = mobile
     sx_build.build( checkout, default_out_dir( checkout ) )
@@ -243,7 +267,8 @@ def test_a_dart_record_search_gives_its_hits_to_the_definitions_that_hold_them( 
     """
     A Dart search names the definition its hits fall in, instead of dropping every hit.
 
-    A hit belongs to the definition whose line to end_line span holds it, so this needs end_line on Dart records.
+    A hit belongs to the definition whose span holds it, so this needs end_line on Dart records.
+    The span starts at start_line, the first /// line, so the doc comment's hits are kept too.
     """
     checkout, _ = mobile
     for name in ( "LUPIN_REUSE_JEV_PACK_SIZE", "LUPIN_REUSE_DATA_DIR", "LUPIN_REUSE_OUT_DIR" ): monkeypatch.delenv( name, raising=False )
@@ -257,4 +282,4 @@ def test_a_dart_record_search_gives_its_hits_to_the_definitions_that_hold_them( 
     result = reuse_search.record_search_impl( None, ids[ "readSavedSettings" ], [ "saved settings" ], "dart", ctx )
     assert result[ "status" ] == "ok", result
     assert [ c[ "id" ] for c in result[ "candidates" ] ] == [ ids[ "writeSavedSettings" ] ], result
-    assert result[ "dropped_hits" ] == 2, result                                       # the two /// lines: a span starts at the declaration, below its doc comment
+    assert result[ "dropped_hits" ] == 0, result                                       # the two /// lines are inside the spans that start at start_line
