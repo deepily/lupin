@@ -252,3 +252,11 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 **Code reuse review**: [**One builder for the operator's typed message (2026-12-01)**](v0.2.5/2026.12.01-operator-message-builder-reuse-review.md) — row `dffdb225`. The rulings and outcome lines for the shared notify-request builder.
 
 **Code reuse review**: [**One operator-account lookup for two ask doors (2026-12-02)**](v0.2.5/2026.12.02-operator-account-lookup-reuse-review.md) — row `ae386163`. The ruling and outcome line for `resolve_operator_account`.
+
+**Code reuse review**: [**One window query for the two sender-conversation loads (2026-12-02)**](v0.2.5/2026.12.02-conversation-window-query-reuse-review.md) — row `32b92878`. The rulings and outcome lines for `_resolve_conversation_anchor` and `_conversation_window_rows`.
+
+**Code reuse review**: [**One anchor parser and row dict for the two sender-conversation endpoints (2026-12-02)**](v0.2.5/2026.12.02-conversation-endpoint-helpers-reuse-review.md) — row `448810a3`. The rulings and outcome lines for `_parse_conversation_anchor` and `_notification_row`.
+
+**Code reuse review**: [**One transcribe core for the legacy and v2 audio doors (2026-12-02)**](v0.2.5/2026.12.02-legacy-transcribe-core-reuse-review.md) — row `7925b6c9`. The rulings and outcome lines for `transcribe_upload` and `save_and_transcribe`.
+
+**Code reuse review**: [**One reply rule for the three operator-message senders (2026-12-02)**](v0.2.5/2026.12.02-operator-message-receipt-reuse-review.md) — row `25755c00`. The ruling and outcome line for `operatorMessageReceipt`.
