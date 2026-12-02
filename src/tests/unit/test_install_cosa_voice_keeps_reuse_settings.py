@@ -42,11 +42,11 @@ def home( tmp_path ):
     return tmp_path
 
 
-def install( home, **settings ):
-    """Ensures: runs the installer against the throwaway home and returns the finished process."""
+def install( home, *args, **settings ):
+    """Ensures: runs the installer with args against the throwaway home; returns the process."""
     env = { "HOME": str( home / "home" ), "PATH": f"{home / 'bin'}:/usr/bin:/bin", "LUPIN_ROOT": str( home / "root" ),
             "LUPIN_APP_SERVER_URL": "http://127.0.0.1:9", **settings }
-    return subprocess.run( [ "bash", str( SCRIPT ) ], env=env, cwd=str( home ), capture_output=True, text=True, timeout=120 )
+    return subprocess.run( [ "bash", str( SCRIPT ), *args ], env=env, cwd=str( home ), capture_output=True, text=True, timeout=120 )
 
 
 def registered( home ):

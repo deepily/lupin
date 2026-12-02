@@ -195,8 +195,8 @@ def test_an_ambient_roster_override_cannot_hide_a_missing_roster( request, monke
     assert "[FAIL]" in _line( _run( venue ), "fleet-roster.env is missing" )
 
 
-def _run( venue ):
-    r = subprocess.run( [ "bash", SCRIPT, "--phase", "pre" ], env=venue[ "env" ], capture_output=True, text=True, timeout=120 )
+def _run( venue, phase="pre" ):
+    r = subprocess.run( [ "bash", SCRIPT, "--phase", phase ], env=venue[ "env" ], capture_output=True, text=True, timeout=120 )
     return r.stdout
 
 
@@ -227,6 +227,53 @@ def test_A8_missing_heartbeat_block_fails_with_remedy( venue ):
 def test_A8_unparseable_settings_is_blocking_unknown( venue ):
     ( venue[ "home" ] / ".claude" / "settings.json" ).write_text( "{oops" )
     assert "treated as blocking" in _line( _run( venue ), "cannot read the heartbeat block" )
+
+
+# ── Remedies that re-register the voice server name the dev-box verb ─────────
+# The bare installer registers Lupin:+Development, which the VM's :7999 container does not read.
+# So a remedy telling the VM operator to run it re-creates the drift install-voice exists to prevent.
+
+def _remedy_after( out, needle ):
+    """Ensures: returns the remedy line printed right after the one line containing needle."""
+    lines = out.split( "\n" )
+    hits  = [ i for i, l in enumerate( lines ) if needle in l ]
+    assert len( hits ) == 1, f"want one line containing {needle!r} in:\n{out}"
+    after = lines[ hits[ 0 ] + 1 ]
+    assert "remedy:" in after, f"no remedy after {needle!r}:\n{out}"
+    return after
+
+
+def test_the_missing_hooks_remedy_names_the_dev_box_verb( venue ):
+    ( venue[ "home" ] / ".claude" / "settings.json" ).write_text( "{}" )
+    remedy = _remedy_after( _run( venue, phase="post" ), "CC hooks MISSING" )                  # the hooks check is layer D, which pre skips
+    assert "src/scripts/lupin-vm.sh install-voice" in remedy and "install-cosa-voice.sh" not in remedy
+
+
+def test_the_unreadable_settings_remedy_names_the_dev_box_verb( venue ):
+    ( venue[ "home" ] / ".claude" / "settings.json" ).unlink()
+    remedy = _remedy_after( _run( venue, phase="post" ), "cannot read " + str( venue[ "home" ] / ".claude" / "settings.json" ) )
+    assert "src/scripts/lupin-vm.sh install-voice" in remedy and "install-cosa-voice.sh" not in remedy
+
+
+def test_the_absent_cc_venv_remedy_names_the_dev_box_verb( venue, tmp_path ):
+    venue[ "env" ][ "LUPIN_CC_VENV" ] = str( tmp_path / "no-such-venv" )
+    remedy = _remedy_after( _run( venue ), "does not exist" )
+    assert "src/scripts/lupin-vm.sh install-voice" in remedy and "install-cosa-voice.sh" not in remedy
+
+
+@pytest.mark.skipif( not ( os.path.islink( "/bin" ) and os.lstat( "/bin" ).st_uid != os.getuid() ),
+                     reason="needs a symlink owned by another user; /bin is one on a merged-usr host" )
+def test_the_foreign_cc_venv_remedy_names_the_dev_box_verb( venue ):
+    venue[ "env" ][ "LUPIN_CC_VENV" ] = "/bin"
+    remedy = _remedy_after( _run( venue ), "is a SYMLINK owned by uid" )
+    assert "src/scripts/lupin-vm.sh install-voice" in remedy and "install-cosa-voice.sh" not in remedy
+
+
+def test_no_preflight_remedy_names_the_bare_installer():
+    # The whole-file sweep behind the four tests above: a remedy added later is held to the same rule.
+    with open( SCRIPT, encoding="utf-8" ) as handle:
+        hits = [ f"{n}: {l.strip()}" for n, l in enumerate( handle, 1 ) if "install-cosa-voice.sh" in l and not l.lstrip().startswith( "#" ) ]
+    assert hits == [], hits
 
 
 # ── A3b: the voice server's registration (row c9252819) ──────────────────────

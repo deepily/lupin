@@ -10,7 +10,6 @@ The installer tests run the real script and the real `claude` command against a 
 
 Venue: :7999-eligible. No SSH, no network, no real docker.
 """
-import os
 import pathlib
 import shutil
 import subprocess
@@ -19,6 +18,7 @@ import pytest
 import yaml
 
 import cosa.utils.util as cu
+from tests.unit.deploy.test_preflight_vm_lib import _install_voice_dry_run as _vm
 from tests.unit.test_install_cosa_voice_keeps_reuse_settings import CLAUDE, SCRIPT, home, install, registered   # noqa: F401  (home is a fixture)
 
 ROOT     = pathlib.Path( cu.get_project_root() )
@@ -27,13 +27,6 @@ COMPOSE  = ROOT / "docker-compose.cloud-gpu.yml"
 
 # Pinned as a literal, not read from the compose file, so a test reading the file cannot agree with the script by construction.
 APP_BLOCK = "Lupin:+Testing-GCS"
-
-
-def _vm( lupin_vm=LUPIN_VM, **env ):
-    """Ensures: runs `lupin-vm.sh --dry-run install-voice` and returns the finished process."""
-    full = { k: v for k, v in os.environ.items() if k != "LUPIN_MCP_CONFIG_BLOCK" }
-    full.update( { "LUPIN_GCP_PROJECT_ID": "dry-run-project", "LUPIN_SKIP_PREFLIGHT": "1", **env } )
-    return subprocess.run( [ "bash", str( lupin_vm ), "--dry-run", "install-voice" ], capture_output=True, text=True, timeout=60, env=full )
 
 
 def _installer_line( proc ):
@@ -104,26 +97,19 @@ def test_a_missing_compose_file_is_refused( scratch_vm ):
 
 # ── install-cosa-voice.sh --config-block ─────────────────────────────────────
 
-def _install_with( home, *args, **settings ):
-    """Ensures: runs the installer with these arguments against the throwaway home."""
-    env = { "HOME": str( home / "home" ), "PATH": f"{home / 'bin'}:/usr/bin:/bin", "LUPIN_ROOT": str( home / "root" ),
-            "LUPIN_APP_SERVER_URL": "http://127.0.0.1:9", **settings }
-    return subprocess.run( [ "bash", str( SCRIPT ), *args ], env=env, cwd=str( home ), capture_output=True, text=True, timeout=120 )
-
-
 needs_claude = pytest.mark.skipif( CLAUDE is None, reason="the claude command is not on PATH, so the installer cannot register anything" )
 
 
 @needs_claude
 def test_the_installer_registers_the_block_it_is_given( home ):
-    done = _install_with( home, f"--config-block={APP_BLOCK}" )
+    done = install( home, f"--config-block={APP_BLOCK}" )
     assert done.returncode == 0, done.stdout[ -600: ]
     assert registered( home )[ "LUPIN_CONFIG_MGR_CLI_ARGS" ].endswith( f"config_block_id={APP_BLOCK}" )
 
 
 @needs_claude
 def test_the_argument_beats_the_environment_variable( home ):
-    done = _install_with( home, f"--config-block={APP_BLOCK}", LUPIN_MCP_CONFIG_BLOCK="Lupin:+Development" )
+    done = install( home, f"--config-block={APP_BLOCK}", LUPIN_MCP_CONFIG_BLOCK="Lupin:+Development" )
     assert done.returncode == 0, done.stdout[ -600: ]
     assert registered( home )[ "LUPIN_CONFIG_MGR_CLI_ARGS" ].endswith( f"config_block_id={APP_BLOCK}" )
 

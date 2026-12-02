@@ -53,6 +53,9 @@ source "$LIB"
 REPO_ROOT="${LUPIN_ROOT:-$( cd "$SCRIPT_DIR/../.." && pwd )}"
 MANIFEST="$REPO_ROOT/src/conf/vm-unversioned-manifest.tsv"
 CONTRACT="$REPO_ROOT/src/conf/env-contract.tsv"
+# Every remedy that re-registers the voice server names the dev-box verb, never the bare installer.
+# The bare installer registers Lupin:+Development; the verb passes the block the :7999 container reads.
+VOICE_INSTALL="from the dev box: src/scripts/lupin-vm.sh install-voice"
 
 PHASE="full"
 VERBOSE=false
@@ -231,7 +234,7 @@ if [ -e "$CC_VENV" ]; then
     case $rc in
         0) report pass BLOCK "CC venv $CC_VENV is not a foreign symlink" ;;
         1) report fail BLOCK "CC venv $CC_VENV is a SYMLINK owned by uid $venv_uid (not $my_uid) — this is the arbiter's venv" \
-                        "export LUPIN_CC_VENV=\$HOME/.venv-lupin-mcp && LUPIN_CC_VENV=\$HOME/.venv-lupin-mcp bash $REPO_ROOT/src/scripts/install-cosa-voice.sh" ;;
+                        "$VOICE_INSTALL (it registers against \$HOME/.venv-lupin-mcp)" ;;
         2) report fail WARN "CC venv $CC_VENV is a symlink (owned by you) — verify it points where you think" \
                         "readlink -f $CC_VENV" ;;
     esac
@@ -254,7 +257,7 @@ if [ -e "$CC_VENV" ]; then
         report unknown BLOCK "no python at $py" "provision it: uv venv --python 3.13 $CC_VENV"
     fi
 else
-    report unknown BLOCK "CC venv $CC_VENV does not exist" "lupin-vm.sh push-env, then install-cosa-voice.sh on the VM"
+    report unknown BLOCK "CC venv $CC_VENV does not exist" "from the dev box: src/scripts/lupin-vm.sh push-env, then src/scripts/lupin-vm.sh install-voice"
 fi
 
 # A3b — the voice server's registration carries the settings pointer (row c9252819).
@@ -265,7 +268,6 @@ fi
 # LUPIN_CC_VENV set, and a non-login ssh shell sets neither.
 CLAUDE_JSON="${PREFLIGHT_VM_CLAUDE_JSON:-$HOME/.claude.json}"
 PROJECT_MCP_JSON="${PREFLIGHT_VM_PROJECT_MCP_JSON:-$REPO_ROOT/.mcp.json}"
-VOICE_INSTALL="from the dev box: src/scripts/lupin-vm.sh install-voice"
 # install-voice rewrites the user-scope entry only. The other two scopes are fixed by hand.
 VOICE_REMEDY="$VOICE_INSTALL; a local-scope entry is removed with: claude mcp remove cosa-voice -s local (run in that project directory); an entry in a project .mcp.json is removed by hand"
 
@@ -1363,10 +1365,10 @@ PY
         OK)  report pass BLOCK "all 8 CC hook event-types present in settings.json" ;;
         ERR) report unknown BLOCK "settings.json unparseable" "python3 -m json.tool $SETTINGS" ;;
         *)   report fail BLOCK "CC hooks MISSING: $got" \
-                       "bash $REPO_ROOT/src/scripts/install-cosa-voice.sh   # merges src/conf/claude-code-hooks.json" ;;
+                       "$VOICE_INSTALL (it writes the hooks from src/conf/claude-code-hooks.json)" ;;
     esac
 else
-    report unknown BLOCK "cannot read $SETTINGS" "run install-cosa-voice.sh on this VM"
+    report unknown BLOCK "cannot read $SETTINGS" "$VOICE_INSTALL"
 fi
 else note_skip D; fi
 

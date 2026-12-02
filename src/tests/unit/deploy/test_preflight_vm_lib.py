@@ -1192,8 +1192,9 @@ def test_resolve_does_not_expand_a_word_of_the_value_against_the_working_directo
 _INSTALLER_LINE = "bash /mnt/lupin-data/lupin/src/scripts/install-cosa-voice.sh --config-block=Lupin:+Testing-GCS"
 
 
-def _install_voice_dry_run( **extra ):
-    vm = os.path.join( PROJECT_ROOT, "src/scripts/lupin-vm.sh" )
+def _install_voice_dry_run( vm=None, **extra ):
+    """Ensures: dry-runs install-voice on lupin-vm.sh, or the copy at vm, with no ambient block."""
+    vm = vm or os.path.join( PROJECT_ROOT, "src/scripts/lupin-vm.sh" )
     env = { k: v for k, v in os.environ.items() if k != "LUPIN_MCP_CONFIG_BLOCK" }
     env.update( LUPIN_GCP_PROJECT_ID="example-project", **extra )
     return subprocess.run( [ "bash", vm, "--dry-run", "install-voice" ], capture_output=True, text=True, env=env )
