@@ -30,7 +30,8 @@
 #
 # Run it with:  lupin-vm.sh test-server up     (names both files, same --env-file)
 # Env (all already in the VM's cloud-gpu.env): LUPIN_BRIDGE_GID, JWT_SECRET_KEY,
-#   LUPIN_MODEL_SERVER_URL, LUPIN_GCP_PROJECT_ID.  Optional: LUPIN_TEST_IMAGE
+#   LUPIN_MODEL_SERVER_URL, LUPIN_GCP_PROJECT_ID, LUPIN_DEV_EMAIL (written by
+#   `lupin-vm.sh push-dev-email`).  Optional: LUPIN_TEST_IMAGE
 #   (default: the same image as lupin-rest).
 # One-time host folders: `lupin-vm.sh test-server prep` makes them.
 # ⚠️ Env, groups and mounts resolve at container CREATE: use `up -d --force-recreate`.
