@@ -4,9 +4,9 @@ pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
   - cosa.rest.routers.notifications.get_senders_with_activity@40749619a5
   - cosa.rest.routers.notifications.get_visible_senders@aa352ff76d
-  - cosa.rest.routers.notifications.get_sender_conversation@4c90ccfeae
+  - cosa.rest.routers.notifications.get_sender_conversation@dacb35d8fc
   - cosa.rest.routers.notifications.delete_sender_conversation@b125cb5571
-  - cosa.rest.routers.notifications.get_sender_conversation_by_date@12e78262a7
+  - cosa.rest.routers.notifications.get_sender_conversation_by_date@e6c897e174
   - cosa.rest.routers.notifications.get_sender_date_summaries@32cc8c0120
   - cosa.rest.routers.notifications.soft_delete_by_date@d9e8d00b76
   - cosa.rest.routers.notifications.get_active_conversation@33a12fa49e

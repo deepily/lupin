@@ -6,7 +6,7 @@ pins:
   - cosa.memory.speech_to_text_provider.SpeechToTextProvider.transcribe@0a0b07b325
   - cosa.memory.speech_to_text_provider.SpeechToTextProvider.declare_in_process_owner@098b04c17a
   - cosa.rest.routers.speech.upload_and_transcribe_mp3_file@1f87602e66
-  - cosa.rest.routers.speech.upload_and_transcribe_wav_file@87c5f738ba
+  - cosa.rest.routers.speech.upload_and_transcribe_wav_file@9df3a560c9
   - cosa.rest.routers.speech.save_audio_upload@eb408b4df7
 ---
 # Speech-to-text routing
@@ -24,7 +24,7 @@ One singleton, `SpeechToTextProvider`, sends audio to in-process Whisper or to t
 - The HTTP call times out at 120 s. It makes up to three attempts, sleeping 2 s then 4 s, on timeouts, connection errors and 5xx.
 - A 4xx reply is not retried.
 - Four routes call `transcribe`, each through `get_speech_provider`: `/api/upload-and-transcribe-mp3`, `/api/upload-and-transcribe-wav`, `/api/v2/ask-audio` and `/api/v2/transcribe`.
-- `/api/v2/ask-audio` and `/api/v2/transcribe` share one step, `speech.save_and_transcribe`: save the upload, transcribe, write the input and output row with the signed-in user's id, remove the file. The MP3 door writes no user without a token. Only the log labels, the error texts and the empty-upload check differ between them.
+- `/api/upload-and-transcribe-wav`, `/api/v2/ask-audio` and `/api/v2/transcribe` share one step, `speech.save_and_transcribe`. It saves the upload, transcribes, writes the input and output row with the signed-in user's id, and removes the file. The WAV door's row has the transcript as its input. The MP3 door writes no user without a token. Only the log labels, the error texts and the empty-upload check differ between them.
 - Every route saves through `speech.transcribe_upload`, which runs `transcribe` in the threadpool. The audio goes under INI `speech upload temp dir` (`/tmp/lupin-stt` in INI and code). A `finally` removes it.
 
 ## Don't
@@ -35,6 +35,6 @@ One singleton, `SpeechToTextProvider`, sends audio to in-process Whisper or to t
 
 ## Invariants
 - Local mode with no pipeline passed raises `RuntimeError`. So do a missing API key, an unreadable file, an unreachable server, a non-200 reply and a reply without `text`.
-- The MP3 door turns that error into a fixed-text 500; the WAV door puts the message in its 500. Out-of-memory becomes 503 with `Retry-After: 5`.
+- The MP3 and WAV doors turn that error into a fixed-text 500, never the exception text. Out-of-memory becomes 503 with `Retry-After: 5`.
 - The saved name is `<uid8>-<time>-<random><suffix>`, with `anon` when no user id survives cleaning. A failed write removes the file.
-- `/api/v2/ask-audio` and `/api/v2/transcribe` answer 422 for an empty transcript. The MP3 and WAV doors have no such check.
+- The WAV door, `/api/v2/ask-audio` and `/api/v2/transcribe` answer 422 for an empty transcript. The MP3 door has no such check.

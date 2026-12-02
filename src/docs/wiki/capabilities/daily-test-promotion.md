@@ -3,7 +3,7 @@ capability: daily-test-promotion
 pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
   - lupin_mcp.daily_test_promotion.run_command@9e705ec3f1
-  - lupin_mcp.daily_test_promotion.Vm@aaea66dded
+  - lupin_mcp.daily_test_promotion.Vm@96bd869760
   - lupin_mcp.daily_test_promotion.app_zone@e031c76b17
   - lupin_mcp.daily_test_promotion.due@3f37e475b2
   - lupin_mcp.daily_test_promotion.row_payload@cf410502a3
@@ -13,8 +13,8 @@ pins:
   - lupin_mcp.daily_test_promotion.deploy_and_smoke@b7375d926e
   - lupin_mcp.daily_test_promotion.behind_state@7a0a16ad66
   - lupin_mcp.daily_test_promotion.stale_due@5a11d4c356
-  - lupin_mcp.daily_test_promotion.promote@063211eb84
-  - lupin_mcp.daily_test_promotion.settle@6c6706ac23
+  - lupin_mcp.daily_test_promotion.promote@d08ecd24d9
+  - lupin_mcp.daily_test_promotion.settle@dddce7473b
   - lupin_mcp.daily_test_promotion.name_login@86491cb229
   - lupin_mcp.daily_test_promotion.decide@73bc23b532
   - lupin_mcp.daily_test_promotion.conclude@1a933e9634
@@ -34,7 +34,7 @@ pins:
 - The smoke is the VM's own post preflight plus a venue-idle read. The tester login is checked on the VM from its own secret files, so this job holds no credential.
 - A failed deploy or smoke redeploys the sha the VM ran before the deploy, then smokes again. A previous sha this checkout lacks makes the rollback fail, and the row says so. `Vm.record` writes each failed wrapper call to a new file in `io/jobs/test-promotion/failures/`. Time, step and sha name it. It holds the exit code, command and both output streams. A rollback's steps carry a `rollback-` prefix. An unknown test server is a failed read and a busy one is not. Nothing rewrites or prunes the folder. A file that cannot be written is named in the result, and the rollback goes on. First, `redact_output` replaces this host's credential values and Jev key, values under credential names, and URL passwords. A bare unnamed secret from the VM stays. A `git` step that raises writes no file. A deploy that exits 0 after warning `push-dist FAILED` is saved the same way.
 - A lapsed gcloud login: `Vm.record` marks it and `name_login` turns `vm-unreachable` and `deferred` into `gcloud-login-expired`, naming `gcloud auth login`, and [[gcloud-login-check]] starts that run again. `rollback-failed` keeps its name and only adds the lapse to its detail.
-- A deploy that prints `VM_DIRTY_REFUSED:` changed nothing, so it is `refused-vm-tree-dirty` with no rollback; the detail names the fix, `--discard-vm-changes` among them.
+- Every deploy passes `--discard-vm-changes`, so the wrapper saves the VM's local changes as a patch and discards them. `Vm.deploy` collects each patch path printed after `VM_DIRTY_SAVED:`, and `settle` names them in the detail. A rollback's deploy adds its own patch without erasing the first. A deploy that prints `VM_DIRTY_REFUSED:` changed nothing, so it is `refused-vm-tree-dirty` with no rollback. Its detail says the wrapper did not take the flag. It asks a person to commit or discard the files on the VM.
 ## Rows
 - `main` gets the failure-row owner from `registry_owner`, the registry's `test-promotion` owner as a store persona key, unless `--owner` is given. A registry with no such entry raises `ValueError`. A `--check` run files no row and needs no owner.
 - `conclude` writes the job summary and the state, and files at most one row through `row_payload`, at priority P5. The store lets a worker file only at P5, and a manager raises it. The key names the kind and the sha, so a repeat is one row. Kinds are failed, rollback-failed, vm-unreachable, vm-no-stamp, login-expired, vm-dirty and stale. The vm-no-stamp, login-expired and vm-dirty keys name the day the VM fell behind, not the sha, so later tips in that stretch add no row. `behind_state` and `stale_due` file stale once per stretch, after 3 days behind, counting deferrals. The result line, the summary evidence and a newly filed row name the failure files. A repeat of a fault files no second row, so only the summary and printed line name its new files.

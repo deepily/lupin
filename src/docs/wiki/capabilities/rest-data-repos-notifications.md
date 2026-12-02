@@ -2,7 +2,7 @@
 capability: rest-data-repos-notifications
 pin_algorithm: py3.13.x918c89/ts5.9.3
 pins:
-  - cosa.rest.db.repositories.notification_repository.NotificationRepository@56e4651118
+  - cosa.rest.db.repositories.notification_repository.NotificationRepository@81eff381e4
   - cosa.rest.db.repositories.fcm_token_repository.FcmTokenRepository@396b382c23
   - cosa.rest.db.repositories.podcast_proxy_spent_repository.PodcastProxySpentRepository@85541c6c22
 ---
