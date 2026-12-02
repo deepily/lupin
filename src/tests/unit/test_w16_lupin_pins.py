@@ -42,7 +42,7 @@ def row( registry, name ):
 
 
 def test_the_three_lupin_cron_blocks_are_unchanged( registry ):
-    got = [ line for name in NAMED for line in cg.lines_for_job( row( registry, name ), ROOT, DATA, {}, registry[ "defaults" ] ) ]
+    got = [ line for name in NAMED for line in cg.lines_for_job( row( registry, name ), ROOT, DATA, {}, registry[ "defaults" ] ) if "--catch-up-hours" not in line ]      # the catch-up lines are pinned in test_cron_generate
     code = f"{FLEET}/lupin/code-health/duplicate-check-daily/daily.log"
     assert got == [
         f"0 10-22 * * * {ENTRY} duplicate-check-lupin cron >> {code} 2>&1 # duplicate-check-daily-lupin",

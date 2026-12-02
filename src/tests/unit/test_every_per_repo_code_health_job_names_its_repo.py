@@ -122,7 +122,7 @@ def test_the_code_names_the_same_jobs_and_tags_as_the_registry():
 def test_installing_one_renamed_job_replaces_its_old_lines_and_keeps_every_other_line( former ):
     lines, tags, legacy = cg.generate( cu.get_project_root(), {}, f"{former}-lupin" )
     after = lt.merge_lines( "\n".join( OLD_LINES + OTHERS ) + "\n", lines, tags, legacy ).splitlines()
-    assert len( lines ) == 2 and all( f" {former}-lupin " in line and line.endswith( f"# {RENAMED[ former ][ 0 ]}-lupin" ) for line in lines )
+    assert len( [ l for l in lines if "--catch-up-hours" not in l ] ) == 2 and all( f" {former}-lupin " in line and line.endswith( f"# {RENAMED[ former ][ 0 ]}-lupin" ) for line in lines )
     assert after == [ line for line in OLD_LINES if f" {former} " not in line ] + OTHERS + lines
     assert lt.merge_lines( "\n".join( after ) + "\n", lines, tags, legacy ).splitlines() == after
 
@@ -132,7 +132,7 @@ def test_installing_the_whole_block_leaves_no_old_line():
     after = lt.merge_lines( "\n".join( OLD_LINES + OTHERS ) + "\n", lines, tags, legacy ).splitlines()
     assert not [ line for line in after for former in RENAMED if f" {former} " in line ]
     assert "0 3 * * * somebody-elses-line" in after
-    assert [ sum( f" {former}-lupin " in line for line in after ) for former in RENAMED ] == [ 2, 2, 2 ]
+    assert [ sum( f" {former}-lupin " in line and "--catch-up-hours" not in line for line in after ) for former in RENAMED ] == [ 2, 2, 2 ]
 
 
 class Switches:

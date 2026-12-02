@@ -282,6 +282,7 @@
       "summary_path": "{data}/refresh/job-summary.json",
       "scan_debt": true,
       "lock_path": "{data}/vector-build.lock",
+      "lock_stale_seconds": 86400,
       "evidence": [
         {
           "label": "Log",
@@ -377,6 +378,7 @@
       "summary_path": "{data}/refresh/job-summary.json",
       "scan_debt": true,
       "lock_path": "{data}/vector-build.lock",
+      "lock_stale_seconds": 86400,
       "evidence": [
         {
           "label": "Log",

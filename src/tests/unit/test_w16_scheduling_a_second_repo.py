@@ -85,7 +85,7 @@ def test_the_librarian_row_of_the_mobile_app( registry ):
 
 
 def test_the_mobile_rows_generate_these_cron_lines( registry ):
-    got = [ line for name in ( DUPLICATES, LIBRARIAN ) for line in cg.lines_for_job( row( registry, name ), "/work/lupin", "/fleet/lupin/reuse-review", {}, registry[ "defaults" ] ) ]
+    got = [ line for name in ( DUPLICATES, LIBRARIAN ) for line in cg.lines_for_job( row( registry, name ), "/work/lupin", "/fleet/lupin/reuse-review", {}, registry[ "defaults" ] ) if "--catch-up-hours" not in line ]
     daily, tick = "/fleet/lupin-mobile/code-health/duplicate-check-daily/daily.log", "/fleet/lupin-mobile/reuse-review/librarian/librarian.log"
     flag  = f"--root {MOBILE}"
     assert got == [
@@ -132,7 +132,7 @@ def test_the_vector_refresh_row_of_the_mobile_app( registry ):
 
 
 def test_the_mobile_vector_row_generates_these_cron_lines( registry ):
-    out = cg.lines_for_job( row( registry, VECTORS ), "/work/lupin", "/fleet/lupin/reuse-review", {}, registry[ "defaults" ] )
+    out = [ line for line in cg.lines_for_job( row( registry, VECTORS ), "/work/lupin", "/fleet/lupin/reuse-review", {}, registry[ "defaults" ] ) if "--catch-up-hours" not in line ]
     log = "/fleet/lupin-mobile/reuse-review/refresh/refresh.log"
     assert out == [
         f"17 11 * * * {CONFIG_ARGS} {ENTRY} {VECTORS} cron --root {MOBILE} >> {log} 2>&1 # reuse-vector-refresh-lupin-mobile",

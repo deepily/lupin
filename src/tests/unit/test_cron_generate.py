@@ -65,11 +65,23 @@ def test_lines_for_job_cover_cron_boot_with_and_without_a_wait_and_skip_the_rest
     script = f"{tree}/src/scripts/cron-job.sh"
     assert cg.lines_for_job( alpha, str( tree ), tmp_path / "data", {} ) == [
         f"0 10 * * * {script} alpha cron >> {tmp_path}/data/alpha.log 2>&1 # alpha-tag",
+        f"0 0-9,11-23 * * * {script} alpha cron --catch-up-hours 24 >> {tmp_path}/data/alpha.log 2>&1 # alpha-tag",
         f"@reboot sleep 120 && {script} alpha boot >> {tmp_path}/data/alpha.log 2>&1 # alpha-tag" ]
     assert cg.lines_for_job( beta, str( tree ), tmp_path / "data", {} ) == [
         f"5 * * * * {script} beta cron >> {tree}/io/jobs/beta/cron.log 2>&1 # beta-tag",
         f"@reboot {script} beta boot >> {tree}/io/jobs/beta/cron.log 2>&1 # beta-tag" ]
     assert cg.lines_for_job( gamma, str( tree ), tmp_path / "data", {} ) == [], "a disabled job writes nothing"
+
+
+def test_a_daily_entry_gets_an_hourly_catch_up_line_for_every_other_hour_and_no_other_entry_does():
+    """A daily job missed while the host was off runs at the next hour, not the next day."""
+    assert cg.catch_up_schedule( "17 10 * * *" ) == "17 0-9,11-23 * * *"
+    assert cg.catch_up_schedule( "5 0 * * *" ) == "5 1-23 * * *"
+    assert cg.catch_up_schedule( "5 23 * * *" ) == "5 0-22 * * *"
+    assert cg.catch_up_schedule( "5 1 * * *" ) == "5 0,2-23 * * *"
+    assert cg.catch_up_schedule( "5 22 * * *" ) == "5 0-21,23 * * *"
+    for hourly_or_weekly in ( "0 10-22 * * *", "5 * * * *", "0 13 * * 1", "*/5 * * * *", "0 19 * * 0", "2,12 * * * *", "30 7 1 * *" ):
+        assert cg.catch_up_schedule( hourly_or_weekly ) is None, hourly_or_weekly
 
 
 def test_a_path_with_a_space_is_quoted_in_the_line( tree, tmp_path ):
@@ -80,7 +92,7 @@ def test_a_path_with_a_space_is_quoted_in_the_line( tree, tmp_path ):
 
 def test_generate_returns_the_block_its_tags_and_the_legacy_words_and_keeps_a_disabled_jobs_tag( tree ):
     lines, tags, legacy = cg.generate( str( tree ), {} )
-    assert lines[ 0 ] == cg.HEADER and len( lines ) == 1 + 2 + 2
+    assert lines[ 0 ] == cg.HEADER and len( lines ) == 1 + 3 + 2, "alpha has its daily line, its catch-up line and its boot line"
     assert tags == ( cg.BLOCK_TAG, "# alpha-tag", "# beta-tag", "# gamma-tag" ) and legacy == ( "beta-old.sh", )
     assert not any( "delta" in line for line in lines ), "an unmanaged job is left alone"
 
@@ -117,7 +129,7 @@ def test_install_replaces_old_tagged_and_legacy_lines_keeps_the_rest_and_a_secon
     code, out, err = run_main( tree, [ "--install" ], cron )
     after = cron[ "file" ].read_text().splitlines()
     assert code == 0 and not err
-    assert after[ 0 ] == "0 0 * * * keep" and after[ 1 ] == cg.HEADER and len( after ) == 1 + 1 + 4
+    assert after[ 0 ] == "0 0 * * * keep" and after[ 1 ] == cg.HEADER and len( after ) == 1 + 1 + 5
     assert not any( word in "\n".join( after ) for word in ( "old alpha", "beta-old.sh", "old gamma", "stale header" ) )
     assert out[ 0 ].startswith( "backup of the old crontab: " ) and "-0 9 * * * old alpha # alpha-tag" in out[ 1 ]
     assert len( list( ( tree / "io" / "jobs" / "crontab-backups" ).glob( "crontab-*.txt" ) ) ) == 1
@@ -136,10 +148,10 @@ def test_install_replaces_old_tagged_and_legacy_lines_keeps_the_rest_and_a_secon
 
 def test_status_counts_the_block_and_uninstall_removes_only_our_lines( tree, cron ):
     code, out, _ = run_main( tree, [ "--status" ], cron )
-    assert out == [ "not installed; 0 of 4 job lines" ]
+    assert out == [ "not installed; 0 of 5 job lines" ]
     cron[ "file" ].write_text( "0 0 * * * keep\n" )
     run_main( tree, [ "--install" ], cron )
-    assert run_main( tree, [ "--status" ], cron )[ 1 ] == [ "installed: 1 lines; 4 of 4 job lines" ]
+    assert run_main( tree, [ "--status" ], cron )[ 1 ] == [ "installed: 1 lines; 5 of 5 job lines" ]
     code, out, _ = run_main( tree, [ "--uninstall" ], cron )
     assert code == 0 and cron[ "file" ].read_text() == "0 0 * * * keep\n"
 

@@ -22,8 +22,9 @@ from cosa.utils.atomic_json import write_json_atomic
 
 SCHEMA          = "job-summary/1"
 MAX_POINTS      = 14
-OUTCOMES        = ( "clean", "carried", "failed", "skipped", "disabled" )     # disabled: the job's INI switch was off, so the run did nothing
+OUTCOMES        = ( "clean", "carried", "failed", "auth_failed", "skipped", "disabled" )     # disabled: the job's INI switch was off, so the run did nothing
 FINISHED        = ( "clean", "carried" )                              # outcomes that count as "ran to the end"
+FAILURES        = ( "failed", "auth_failed" )                         # outcomes that count as a failure; auth_failed: the model service refused the login
 TRIGGERS        = ( "cron", "boot", "hand", "landing" )
 ATTEMPT_KEYS    = ( "started_at", "finished_at", "trigger", "outcome", "stage", "failure", "evidence", "mode" )
 MAX_RECENT      = 7
@@ -176,7 +177,7 @@ def build_summary( job, attempt, scan_debt=None, fix_debt=None, previous=None, w
         - returns a dict with schema job-summary/1 and no health field
         - recent holds the last MAX_RECENT attempts as { at, outcome, mode }, oldest first
         - last_finished moves only on a clean or carried attempt
-        - consecutive_failures grows on failed, resets on clean or carried, and holds on skipped and disabled
+        - consecutive_failures grows on failed and auth_failed, resets on clean or carried, and holds on skipped and disabled
         - work_found_last_run holds its previous value on a failed, skipped or disabled run
     Raises:
         - ValueError from check_attempt
@@ -191,7 +192,7 @@ def build_summary( job, attempt, scan_debt=None, fix_debt=None, previous=None, w
         found         = work_found_last_run
     else:
         last_finished = prev.get( "last_finished" )
-        failures      = prev.get( "consecutive_failures", 0 ) + ( 1 if attempt[ "outcome" ] == "failed" else 0 )
+        failures      = prev.get( "consecutive_failures", 0 ) + ( 1 if attempt[ "outcome" ] in FAILURES else 0 )
         found         = prev.get( "work_found_last_run" )
     recent = list( prev.get( "recent" ) or [] ) + [ { "at": attempt[ "started_at" ], "outcome": attempt[ "outcome" ], "mode": attempt[ "mode" ] } ]
     return {
@@ -220,7 +221,7 @@ def write_summary( path, job, attempt, scan_debt=None, fix_debt=None, work_found
         - attempt passes check_attempt
     Ensures:
         - returns the record that was written
-        - with keep_failed, a stored last_attempt whose outcome is failed stays as last_attempt while the new attempt still joins recent, so the job reads failing and not silent
+        - with keep_failed, a stored last_attempt whose outcome is failed or auth_failed stays as last_attempt while the new attempt still joins recent, so the job reads failing and not silent
         - returns None, and says why on err, when the file could not be written: a write failure never fails the job (rule 8)
         - the reader then sees an old written_at and calls the job silent
     Raises:
@@ -230,7 +231,7 @@ def write_summary( path, job, attempt, scan_debt=None, fix_debt=None, work_found
     try:
         previous = read_summary( path )
         doc      = build_summary( job, attempt, scan_debt, fix_debt, previous, work_found_last_run, now, target )
-        if keep_failed and previous is not None and previous[ "last_attempt" ][ "outcome" ] == "failed": doc[ "last_attempt" ] = previous[ "last_attempt" ]
+        if keep_failed and previous is not None and previous[ "last_attempt" ][ "outcome" ] in FAILURES: doc[ "last_attempt" ] = previous[ "last_attempt" ]
         write_json_atomic( path, doc, indent=2, trailing_newline=True )
         return doc
     except OSError as error:

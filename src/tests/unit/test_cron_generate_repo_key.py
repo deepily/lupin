@@ -32,7 +32,7 @@ def fixed_places( monkeypatch ):
 def normalised_lines( root=REAL_ROOT ):
     """Return the generator's lines for the real registry, with the checkout path as a token."""
     lines, _tags, _legacy = cg.generate( root, { } )
-    return [ line.replace( root, "<ROOT>" ) for line in lines ]
+    return [ line.replace( root, "<ROOT>" ) for line in lines if "--catch-up-hours" not in line ]      # the catch-up lines are pinned in test_cron_generate
 
 
 def test_lupins_generated_lines_are_the_ones_captured_before_the_repo_key_existed( fixed_places ):
@@ -60,7 +60,7 @@ CONFIG = cg.CONFIG_ENV
 def test_a_second_repos_row_yields_lines_with_its_own_root_flag_and_config( tmp_path, monkeypatch ):
     root = second_repo_tree( tmp_path, monkeypatch, run={ "env": { CONFIG: "config_path=/other.ini" } } )
     lines, tags, _legacy = cg.generate( root, { } )
-    lupin = [ l for l in lines if l.endswith( "# dup-tag" ) ]
+    lupin = [ l for l in lines if l.endswith( "# dup-tag" ) and "--catch-up-hours" not in l ]
     other = [ l for l in lines if l.endswith( "# dup-other-tag" ) ]
     script = f"{root}/src/scripts/cron-job.sh"
     assert lupin == [ f"0 10 * * * {script} dup cron >> {root}/io/jobs/dup/cron.log 2>&1 # dup-tag" ], "a row with no repo key is Lupin's, unchanged"

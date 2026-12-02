@@ -22,6 +22,8 @@ TUNABLE          = ( "grace_minutes", "notify_interval_minutes" )
 SCHEDULE_KEYS    = ( "cron", "after_boot_seconds", "every_seconds" )
 PERSONA_OWNER    = re.compile( r"^[a-z][a-z0-9-]*$" )                  # a seat name or "rick", never a role label such as "manager on duty"
 MAX_SENTENCES    = 3
+WRAPPER_LOCK     = "job-run.lock"                                      # lupin_mcp.job_run holds it beside a job's summary for the whole run
+CATCH_UP_FLAG    = "--catch-up-hours"                                 # marks the hourly catch-up line cron_generate adds beside a daily entry; it is a retry, not a schedule
 
 
 def load_registry( root ):
@@ -117,11 +119,12 @@ def crontab_schedule( text, tag ):
         - returns one entry per line that ends with "# <tag>": { cron } for a five-field line, { after_boot_seconds } for an @reboot line (its leading sleep, else 0)
         - returns [] when no line carries the tag, so the caller falls back to the registry
         - a commented-out line and a line that merely mentions the tag are ignored
+        - a catch-up line (one carrying CATCH_UP_FLAG) is ignored: it runs only when the daily run was missed, so counting it would make the job look due every hour
     """
     out = []
     for line in text.splitlines():
         line = line.strip()
-        if line.startswith( "#" ) or not line.endswith( f"# {tag}" ): continue
+        if line.startswith( "#" ) or not line.endswith( f"# {tag}" ) or CATCH_UP_FLAG in line: continue
         if line.startswith( "@reboot" ):
             m = re.match( r"@reboot\s+sleep\s+(\d+)\b", line )
             out.append( { "after_boot_seconds": int( m.group( 1 ) ) if m else 0 } )

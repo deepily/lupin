@@ -148,6 +148,17 @@ class LiveDeps:
         except OSError:
             return False
 
+    def lock_since( self, path ):
+        """
+        Say when the holder of job_run's lock took it.
+
+        Ensures:
+            - returns the file's last change time as an aware local datetime; job_run stamps it when it takes the lock
+            - returns None when the file is missing or unreadable
+        """
+        try: return datetime.datetime.fromtimestamp( os.stat( path ).st_mtime ).astimezone()
+        except OSError: return None
+
     def in_container( self ):
         """Ensures: returns True when this server is in a container and cannot run a host job."""
         return running_in_container()
@@ -257,16 +268,25 @@ def assess_read( merged, target, summary, defaults, ctx ):
         - merged is the effective entry with the target's own keys; summary is a record or None
     Ensures:
         - the run lock is probed only for a job that has reported, and the store only for a job with a mark that has reported
+        - the run locks are job_run's WRAPPER_LOCK beside the summary and the entry's lock_path; either one held makes the run live
+        - a held WRAPPER_LOCK is aged from the time job_run stamped on it (lock_since); a held lock_path from the record's last start
+        - an entry's own lock_stale_seconds replaces the default for that job, so a run known to last hours is not called stale
         - returns the JobEntry dict from job_health.assess
     Raises:
         - KeyError, TypeError, ValueError or AttributeError when the record is missing a field or holds a wrong type
     """
     root, now, deps = ctx[ "root" ], ctx[ "now" ], ctx[ "deps" ]
     checkout, data  = target_folders( merged, root, ctx[ "data" ] )
-    live = merged.get( "liveness" )
-    lock = None
-    if merged.get( "lock_path" ) and summary is not None and deps.lock_held( jr.resolve_path( merged[ "lock_path" ], root, data, checkout ) ):
-        lock = ( now - jh.parse_time( summary[ "last_attempt" ][ "started_at" ] ) ).total_seconds()
+    live  = merged.get( "liveness" )
+    lock  = None
+    if summary is not None:
+        wrapper = pathlib.Path( jr.resolve_path( merged[ "summary_path" ], root, data, checkout ) ).parent / jr.WRAPPER_LOCK
+        wrapped = deps.lock_held( wrapper )
+        since   = deps.lock_since( wrapper ) if wrapped else None                # the record still names the last run; the lock names this one
+        if since is None and ( wrapped or ( merged.get( "lock_path" ) and deps.lock_held( jr.resolve_path( merged[ "lock_path" ], root, data, checkout ) ) ) ):
+            since = jh.parse_time( summary[ "last_attempt" ][ "started_at" ] )
+        if since is not None: lock = ( now - since ).total_seconds()
+    if merged.get( "lock_stale_seconds" ): defaults = { **defaults, "lock_stale_seconds": merged[ "lock_stale_seconds" ] }
     store = deps.store_counts( merged[ "fix_debt_key" ], now, defaults[ "window_days" ], project=chs.repo_of( merged ) ) if merged.get( "fix_debt" ) and merged.get( "fix_debt_key" ) and summary is not None else None
     return jh.assess( merged, summary, now, deps.boot_time(), defaults, store=store, lock_age=lock,
                       unit_state=deps.unit_state( live[ "unit" ], live.get( "health_url" ) ) if live else None, target=target[ "target" ] if target else None )

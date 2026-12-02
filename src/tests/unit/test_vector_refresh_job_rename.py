@@ -36,14 +36,14 @@ def installed( only ):
 
 def test_installing_only_the_renamed_job_replaces_the_old_lines_and_keeps_every_other_line():
     after, lines = installed( NEW )
-    assert len( lines ) == 2 and all( f" {NEW} " in line and line.endswith( "# reuse-vector-refresh-lupin" ) for line in lines )
+    assert len( lines ) == 3 and all( f" {NEW} " in line and line.endswith( "# reuse-vector-refresh-lupin" ) for line in lines )
     assert after == OTHERS + lines
 
 
 def test_installing_the_whole_block_also_leaves_no_old_line():
     after, lines = installed( None )
     assert not [ line for line in after if f" {OLD} " in line ]
-    assert sum( f" {NEW} " in line for line in after ) == 2 and "0 3 * * * somebody-elses-line" in after
+    assert sum( f" {NEW} " in line for line in after ) == 3 and "0 3 * * * somebody-elses-line" in after
 
 
 def test_a_second_install_changes_nothing():

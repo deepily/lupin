@@ -261,7 +261,8 @@ def test_the_jobs_page_and_run_now_probe_a_code_health_lock_under_the_second_rep
     js.write_summary( folder / "job-summary.json", "dup-mobile", { "started_at": js.iso_now(), "finished_at": js.iso_now(), "trigger": "hand", "outcome": "clean", "stage": None, "failure": None, "evidence": None, "mode": None } )
     deps = Deps( locks=[ lock ] )
     job_service.build_response( code, data, now, deps )
-    assert [ call for call in deps.calls if call[ 0 ] == "lock" ] == [ ( "lock", lock ) ]
+    wrapper = str( folder / jr.WRAPPER_LOCK )      # job_run's own lock, beside the summary in the same second-repo folder
+    assert [ call for call in deps.calls if call[ 0 ] == "lock" ] == [ ( "lock", wrapper ), ( "lock", lock ) ]
     status, body = job_service.run_now( code, data, "dup-mobile", None, Deps( locks=[ lock ] ), now )
     assert ( status, body[ "reason" ] ) == ( 409, job_service.LOCK_HELD )
 

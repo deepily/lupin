@@ -15,6 +15,7 @@ import datetime
 import cosa.rest.job_cron as jc
 from cosa.agents.heartbeat_arbiter.ping_throttle import prune_window
 from cosa.repo.symindex.vector_status import age_hours
+from lupin_mcp.job_summary import FAILURES
 from lupin_mcp.reap_memento import _parse_iso_aware as parse_time
 
 STATE_ORDER = ( "unknown", "silent", "failing", "behind", "healthy" )
@@ -232,12 +233,16 @@ def reasons_for( entry, summary, now, sil, store, tune ):
         - sil is the result of silence(); store is the store's counts or None
     Ensures:
         - returns [ { state, rule, text } ] in the order silent, failing, then behind A to D
+        - a last attempt of outcome failed or auth_failed is failing; an auth_failed one says the login was refused and that a person logs in again
     """
     reasons, attempt = [], summary[ "last_attempt" ]
     if sil[ "silent" ]:
         why = " Missed while the machine was off." if sil[ "machine_off" ] else ""
         reasons.append( { "state": "silent", "rule": "silent", "text": f"Due {sil[ 'last_due' ].isoformat( timespec='minutes' )}, nothing since.{why}" } )
-    if attempt[ "outcome" ] == "failed":
+    if attempt[ "outcome" ] == "auth_failed":
+        reasons.append( { "state": "failing", "rule": "failing", "text": f"The model service refused the login {summary[ 'consecutive_failures' ]} time(s) in a row"
+                          f"{': ' + attempt[ 'failure' ] if attempt[ 'failure' ] else ''}. Rick needs to log in again; the job retries at its next slot." } )
+    elif attempt[ "outcome" ] in FAILURES:
         done = summary[ "last_finished" ]
         reasons.append( { "state": "failing", "rule": "failing", "text": f"Failed {summary[ 'consecutive_failures' ]} time(s) in a row at {attempt[ 'stage' ] or 'an unnamed stage'}"
                           f"{': ' + attempt[ 'failure' ] if attempt[ 'failure' ] else ''}; last finished {done[ 'started_at' ] if done else 'never reported'}." } )

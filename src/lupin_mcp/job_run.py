@@ -5,10 +5,17 @@ Put it in front of a cron command: `python -m lupin_mcp.job_run --job io-tmp-swe
 It runs the command, passes its output through, and writes one record from the exit code.
 Two optional patterns read counts from the output. The first group of --count-re is the scan debt.
 The first group of --drained-re is what the run drained. A job that already writes its own record does not need it.
+
+Four things go wrong on a morning after the host was off, and each has its own answer here:
+- a run that finds another run of the job in flight records a skipped outcome and a run line, never nothing;
+- with --catch-up-hours, an hourly slot runs a daily job only when its last success is older than that, as anacron does;
+- a refused model login ends the run at once, is recorded as outcome auth_failed, and files one row asking for a new login;
+- that row is queued for the next run when the store cannot be reached, and the run is recorded all the same.
 """
 import argparse
 import contextlib
 import datetime
+import fcntl
 import io
 import os
 import pathlib
@@ -23,7 +30,13 @@ from lupin_mcp import host_snapshot as hs
 from lupin_mcp import job_summary as js
 from lupin_mcp.cron_switch_read import parse_switch
 
-EXIT_NO_JOB = 64
+EXIT_NO_JOB      = 64
+EXIT_AUTH_FAILED = 77                       # EX_NOPERM: the model service refused the login; only a person's new login fixes it
+LOCK_FILE        = jr.WRAPPER_LOCK          # beside the job's summary, so each job and each target repo has its own; the jobs page probes it
+HELD_REASON      = "another run holds the lock"
+AUTH_FAILED      = "auth_failed"            # the outcome of a run the model service refused for its login
+AUTH_MARKERS     = ( "ModelLoginExpired", "authentication_error", "refused the request with status 401" )     # added to sdk_error_result.LOGIN_MARKERS
+AUTH_ROW_KEY     = "epic:job-run-login-refused"     # one key for every job, so a lapsed login is one row however many jobs hit it
 TRIGGER_WORDS = { "cron": "cron", "boot": "reboot", "hand": "hand", "landing": "landing" }  # the cron entry script says cron, boot, hand or landing; duplicate-check's own flag calls a boot "reboot"
 
 
@@ -44,30 +57,177 @@ def last_int( pattern, text ):
     return int( digits.replace( ",", "" ) ) if digits.replace( ",", "" ).isdigit() else None
 
 
-def stream_run( command, env=None, **_ignored ):
+def stream_run( command, env=None, stop_on=None, **_ignored ):
     """
     Run a command and pass its output through as it arrives, keeping a copy.
 
     Requires:
         - command is a non-empty argv list
+        - stop_on is None or a function of one line that answers a reason string to stop, or None to go on
     Ensures:
         - each line of stdout and stderr reaches this process's own stdout and stderr, flushed, while the command runs, so a log holds the run up to a crash or a reboot
-        - returns a stand-in with returncode, stdout and stderr, the shape subprocess.run returns
+        - returns a stand-in with returncode, stdout, stderr and stopped_on, the shape subprocess.run returns plus stopped_on
+        - the first line stop_on answers for ends the command at once (terminate), and its answer is stopped_on; stopped_on is None otherwise
         - raises OSError when the command cannot start, as subprocess.run does
     """
     proc  = subprocess.Popen( command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env )
-    kept  = { "out": [], "err": [] }
+    kept  = { "out": [], "err": [], "stopped_on": None }
 
     def pump( pipe, sink, key ):
-        """Ensures: copies every line of pipe to sink, flushed, and into kept[ key ]."""
+        """Ensures: copies each line to sink and kept; stops the command when stop_on answers."""
         for line in pipe:
             kept[ key ].append( line )
             sink.write( line ); sink.flush()
+            reason = stop_on( line ) if stop_on is not None and kept[ "stopped_on" ] is None else None
+            if reason is not None:
+                kept[ "stopped_on" ] = reason
+                proc.terminate()
 
     pumps = [ threading.Thread( target=pump, args=( proc.stdout, sys.stdout, "out" ) ), threading.Thread( target=pump, args=( proc.stderr, sys.stderr, "err" ) ) ]
     for t in pumps: t.start()
     for t in pumps: t.join()
-    return types.SimpleNamespace( returncode=proc.wait(), stdout="".join( kept[ "out" ] ), stderr="".join( kept[ "err" ] ) )
+    return types.SimpleNamespace( returncode=proc.wait(), stdout="".join( kept[ "out" ] ), stderr="".join( kept[ "err" ] ), stopped_on=kept[ "stopped_on" ] )
+
+
+def auth_failure( text ):
+    """
+    Find the line that says the model service refused the login.
+
+    Requires:
+        - text is a string, one line or many
+    Ensures:
+        - returns the first line, stripped, that carries a LOGIN_MARKERS entry (the Claude CLI's 401 and its failed authentication) or an AUTH_MARKERS entry
+          (the duplicate check's ModelLoginExpired, the API's authentication_error, Jev's 401 refusal); fixed strings, so "judged 401 definitions" is not one
+        - returns None when no line does
+    """
+    from cosa.agents.shared.sdk_error_result import LOGIN_MARKERS
+    markers = ( *LOGIN_MARKERS, *AUTH_MARKERS )
+    return next( ( line.strip() for line in text.splitlines() if any( m in line for m in markers ) ), None )
+
+
+@contextlib.contextmanager
+def job_lock( summary_path ):
+    """
+    Hold the job's run lock for one run, or say another run holds it.
+
+    Requires:
+        - summary_path is where the job's summary lives; the lock file goes beside it
+    Ensures:
+        - yields True when this process took an exclusive lock on LOCK_FILE, and keeps it until the block ends
+        - yields False, holding nothing, when another process holds it
+        - yields True, with one line on stderr, when the lock file cannot be opened: before the lock existed the job ran, and a lock that cannot be taken must not stop it
+        - the operating system drops the lock when its holder ends, so a killed run leaves nothing behind; the file is never removed
+        - the file's change time is set to now when the lock is taken, so the jobs page can tell how long this run has held it; a time that cannot be set is skipped
+    """
+    folder = pathlib.Path( summary_path ).parent
+    try:
+        folder.mkdir( parents=True, exist_ok=True )
+        handle = open( folder / LOCK_FILE, "a" )
+    except OSError as error:
+        print( f"job_run: could not open {folder / LOCK_FILE} ({error}); running without the lock", file=sys.stderr )
+        yield True
+        return
+    with handle:
+        try: fcntl.flock( handle, fcntl.LOCK_EX | fcntl.LOCK_NB )
+        except BlockingIOError:
+            yield False
+            return
+        try: os.utime( handle.fileno() )
+        except OSError: pass        # the page then ages the run from the record, as it did before the lock existed
+        try: yield True
+        finally: fcntl.flock( handle, fcntl.LOCK_UN )
+
+
+def catch_up_due( summary_path, hours, now=None ):
+    """
+    Say whether a daily job should run at this hourly slot, as anacron decides.
+
+    Requires:
+        - hours is a positive number; now is None or an aware datetime
+    Ensures:
+        - returns True when the summary is missing or unreadable, records no success, or its last success began at least hours before now
+        - returns False when the last success is more recent
+    """
+    doc  = js.read_summary( summary_path )
+    last = ( doc or {} ).get( "last_finished" ) or {}
+    try: began = datetime.datetime.fromisoformat( last[ "started_at" ] )
+    except ( KeyError, TypeError, ValueError ): return True
+    now = datetime.datetime.now().astimezone() if now is None else now
+    return now - began >= datetime.timedelta( hours=hours )
+
+
+def live_store():
+    """Ensures: returns the live store the duplicate check files through; build errors propagate."""
+    from lupin_mcp.duplicate_check_filing import LiveStore
+    return LiveStore()
+
+
+def file_login_row( job, line, store=None ):
+    """
+    Ask for a new login in one store row, shared by every job.
+
+    Requires:
+        - job is the job that hit the refusal; line is the refusal's text; store is None or has query and create as duplicate_check_filing.send_row needs
+    Ensures:
+        - returns send_row's outcome word: filed, already_filed (the key AUTH_ROW_KEY has a row in any state, so no second row), queued_for_retry or refused
+        - returns queued_for_retry when the store cannot be built or the call raises: the next refused run files it, and the run is never failed by the store
+    """
+    from lupin_mcp.duplicate_check_filing import QUEUED, send_row
+    payload = { "item_class": "task", "title": "[LUPIN] Scheduled jobs: the model service refused the login; log in again", "project": "lupin",
+                "created_by": f"job-run ({job})", "priority": "P2", "correlation_key": AUTH_ROW_KEY,
+                "body": ( f"Why this row exists: the scheduled job {job} was refused by the model service ({line[ :200 ]}).\n"
+                          "What to do: Rick logs in again (claude /login on the host, or in the container the job uses). "
+                          "Each job retries at its next slot by itself; nothing else needs doing. Close this row once a run is clean.\n"
+                          f"Correlation: one row for every job, key {AUTH_ROW_KEY}; later refusals do not file another." ) }
+    try: return send_row( payload, live_store() if store is None else store )[ "outcome" ]
+    except Exception as error:      # any failure to reach the store must leave the run recorded, so the row waits for the next run
+        print( f"job_run: the login row was not filed ({type( error ).__name__}: {error}); the next refused run tries again", file=sys.stderr )
+        return QUEUED
+
+
+def mark_auth_failed( summary_path, line ):
+    """
+    Name the refused login as the cause on a failed record the job wrote itself.
+
+    Requires:
+        - the job wrote its own record during this run
+    Ensures:
+        - a last_attempt whose outcome is failed becomes auth_failed in place, with the same entry of recent; no second failure is counted
+        - its failure is kept, or set to line when it has none
+        - any other record, and a file that cannot be read or written, is left as it is
+    """
+    doc = js.read_summary( summary_path )
+    if doc is None or doc[ "last_attempt" ].get( "outcome" ) != "failed": return
+    last = doc[ "last_attempt" ]
+    for item in doc.get( "recent" ) or []:
+        if item.get( "at" ) == last[ "started_at" ] and item.get( "outcome" ) == "failed": item[ "outcome" ] = AUTH_FAILED
+    last[ "outcome" ], last[ "failure" ] = AUTH_FAILED, last.get( "failure" ) or line
+    from cosa.utils.atomic_json import write_json_atomic
+    try: write_json_atomic( summary_path, doc, indent=2, trailing_newline=True )
+    except OSError: return
+
+
+def record_skipped( summary_path, job, trigger, environ, mode, lines, reason ):
+    """
+    Record a run that did nothing because another run holds the lock.
+
+    Requires:
+        - lines is the job's green rule or None
+    Ensures:
+        - the summary gets a skipped attempt whose evidence is the reason; consecutive_failures holds
+        - a run line is added beside the summary: the duplicate check's history shape for its rule, a job_summary line with the reason for any other
+    """
+    now     = js.iso_now()
+    attempt = { "started_at": now, "finished_at": now, "trigger": js.trigger_from_env( trigger, environ ), "outcome": "skipped", "stage": None, "failure": None, "evidence": reason, "mode": mode }
+    js.write_summary( summary_path, job, attempt )
+    folder  = pathlib.Path( summary_path ).parent
+    if lines != "duplicate_check":
+        js.append_run( folder / js.RUNS_FILE, attempt, { "job": job, "reason": reason } )
+        return
+    from lupin_mcp import duplicate_check_history as history
+    doc = { "status": "skipped", "trigger": attempt[ "trigger" ], "started_at": now, "note": reason }
+    try: history.append_line( folder, { **history.line_of( doc, None ), "reason": reason } )
+    except OSError: return
 
 
 def recorded_since( summary_path, started ):
@@ -85,12 +245,13 @@ def recorded_since( summary_path, started ):
     except ( KeyError, TypeError, ValueError ): return False
 
 
-def run_and_report( summary_path, job, command, mode=None, count_re=None, drained_re=None, environ=None, runner=stream_run, write_record=True, clean_codes=( 0, ), trigger="cron", lines=None ):
+def run_and_report( summary_path, job, command, mode=None, count_re=None, drained_re=None, environ=None, runner=stream_run, write_record=True, clean_codes=( 0, ), trigger="cron", lines=None, store=None, catch_up=False ):
     """
     Run a command and write the record of the run.
 
     Requires:
         - command is a non-empty argv list
+        - store is None (the live store, built only when a login row is filed) or a stand-in with query and create
     Ensures:
         - returns the command's exit code, and passes its stdout and stderr through
         - an exit code in clean_codes (default only 0) is clean, any other code is failed with the code as the failure; a command that cannot start is failed with exit 127
@@ -99,23 +260,50 @@ def run_and_report( summary_path, job, command, mode=None, count_re=None, draine
         - a job that writes its own record and exits with a failing code before writing it still gets a failed record, so a crash never leaves the old record standing
         - such a crash also gets a run line when lines names the job's green rule: a history line for the duplicate check, a job_summary line for the others
         - trigger is recorded when the environment names none
+        - the run holds the job's lock (job_lock); when another run holds it, the command never starts, record_skipped writes a skipped record and run line, and 0 is returned
+        - with catch_up, a held lock writes nothing: the run in flight is the catch-up, and an hours-long run must not leave a skipped entry every hour
+        - a failing run whose output names a refused login (auth_failure), or one the runner stopped on it, returns EXIT_AUTH_FAILED: its record has outcome auth_failed,
+          one login row is filed under AUTH_ROW_KEY (queued for the next run when the store cannot be reached), and the evidence names the row's outcome
+        - the streaming runner ends the command at the first refused-login line, so a run spends no more calls after the refusal
     """
+    with job_lock( summary_path ) as held:
+        if not held and catch_up:
+            print( f"job_run: job {job}: a run is already in flight, so this catch-up slot has nothing to do and records nothing" )
+            return 0
+        if not held:
+            print( f"job_run: job {job}: {HELD_REASON}; this run is skipped" )
+            record_skipped( summary_path, job, trigger, environ, mode, lines, HELD_REASON )
+            return 0
+        return locked_run( summary_path, job, command, mode, count_re, drained_re, environ, runner, write_record, clean_codes, trigger, lines, store )
+
+
+def locked_run( summary_path, job, command, mode, count_re, drained_re, environ, runner, write_record, clean_codes, trigger, lines, store ):
+    """Ensures: does run_and_report's work once the lock is held; see run_and_report."""
     started = datetime.datetime.now().astimezone()
+    stopped = None
     try:
-        done = runner( command, capture_output=True, text=True, env=environ )
+        done = runner( command, capture_output=True, text=True, env=environ, stop_on=auth_failure )
         code, out, err = done.returncode, done.stdout, done.stderr
+        stopped = done.stopped_on if hasattr( done, "stopped_on" ) else None      # a runner stand-in without the stop rule has no stopped_on
     except OSError as error:
         code, out, err = 127, "", f"job_run: could not start {command[ 0 ]}: {error}\n"
     if runner is not stream_run: sys.stdout.write( out ); sys.stderr.write( err )      # stream_run has already passed the output through
-    attempt = { "started_at": js.iso_now( started ), "finished_at": js.iso_now(), "trigger": js.trigger_from_env( trigger, environ ), "outcome": "clean" if code in clean_codes else "failed",
+    refused = stopped or ( auth_failure( out + err ) if code not in clean_codes else None )
+    attempt = { "started_at": js.iso_now( started ), "finished_at": js.iso_now(), "trigger": js.trigger_from_env( trigger, environ ), "outcome": "clean" if code in clean_codes and not refused else "failed",
                 "stage": None if code in clean_codes else "command", "failure": None if code in clean_codes else f"exit {code}", "evidence": None, "mode": mode }
+    if refused:
+        filed   = file_login_row( job, refused, store )
+        attempt.update( outcome=AUTH_FAILED, stage="command", failure=refused, evidence=f"login row: {filed} ({AUTH_ROW_KEY})" )
+        print( f"job_run: job {job}: the model service refused the login; the run stopped and retries at its next slot (login row: {filed})", file=sys.stderr )
     count, drained = last_int( count_re, out + err ), last_int( drained_re, out + err )
     scan = { "unit": "items", "count": count, "drained_last_run": drained } if count is not None else None
-    crashed = not write_record and code not in clean_codes and not recorded_since( summary_path, started )
+    own     = not write_record and recorded_since( summary_path, started )
+    crashed = not write_record and attempt[ "outcome" ] in js.FAILURES and not own
     if write_record or crashed: js.write_summary( summary_path, job, attempt, scan, None, count )
+    if refused and own: mark_auth_failed( summary_path, refused )
     if crashed and lines is not None: add_run_line( pathlib.Path( summary_path ).parent, job, lines, attempt )
     hs.refresh_best_effort( environ )                                  # leave the container a fresh copy of the crontab
-    return code
+    return EXIT_AUTH_FAILED if refused else code
 
 
 def add_run_line( folder, job, rule, attempt ):
@@ -192,6 +380,7 @@ def main( argv=None, environ=None, runner=stream_run, config=None ):
         - the summary path, {data} and {code_health} follow --root, else the row's repo_root; {root}, {python} and {home} stay the Lupin root's
         - the command's environment names the job in LUPIN_JOB_NAME
         - a former name runs as the renamed job, under its new name, switch and record, so cron lines written before a rename still run
+        - with --catch-up-hours, a job whose last success is newer than that returns 0 with one line and writes no record (an hourly slot that is not due is not a run); otherwise it runs
     """
     environ = os.environ if environ is None else environ
     parser  = argparse.ArgumentParser( description="Run a command and write its job-summary/1 record." )
@@ -202,6 +391,7 @@ def main( argv=None, environ=None, runner=stream_run, config=None ):
     parser.add_argument( "--from-registry", action="store_true", help="take the command and its environment from the job's registry entry, as Run now does" )
     parser.add_argument( "--trigger", default="hand", choices=sorted( TRIGGER_WORDS ), help="how this run was started; the cron entry script always passes its word" )
     parser.add_argument( "--root", default=None, help="with --from-registry: the checkout to work on, in place of the row's repo_root; it reaches the command as --root" )
+    parser.add_argument( "--catch-up-hours", type=float, default=None, help="run only when the last success is at least this many hours old; an hourly cron line with 24 makes a daily job catch up after the host was off" )
     parser.add_argument( "command", nargs=argparse.REMAINDER )
     args    = parser.parse_args( argv )
     command = args.command[ 1: ] if args.command[ :1 ] == [ "--" ] else args.command
@@ -238,9 +428,12 @@ def main( argv=None, environ=None, runner=stream_run, config=None ):
         command, environ = run_command( registry, entry, root, data, args.trigger, environ, args.root )
         command = with_trigger( command, args.trigger )
     path    = jr.resolve_path( entry[ "summary_path" ], root, target_data, checkout )
+    if args.catch_up_hours is not None and not catch_up_due( path, args.catch_up_hours ):
+        print( f"job_run: job {args.job} is not due: its last success is under {args.catch_up_hours:g} hours old, so nothing ran and nothing was recorded" )
+        return 0
     environ = { **environ, js.JOB_NAME_ENV: args.job }      # a copy: a command given after -- learns its row too, and this process's environment stays as it was
     return run_and_report( path, args.job, command, args.mode, args.count_re, args.drained_re, environ, runner, write_record=not entry.get( "own_summary" ), clean_codes=tuple( entry.get( "clean_exit_codes", [ 0 ] ) ),
-                           trigger=args.trigger, lines=entry.get( "green_rule" ) )
+                           trigger=args.trigger, lines=entry.get( "green_rule" ), catch_up=args.catch_up_hours is not None )
 
 
 if __name__ == "__main__":  # pragma: no cover - process entry point
