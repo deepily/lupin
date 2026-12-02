@@ -17,6 +17,9 @@ All on wip-v0.2.5, landed by fast-forward of reviewed commits; not pushed.
 - Answer sheet design (row cb2e0c52) carries Rick's 1 Dec rulings and is parked until Thu 3 Dec 10:30. It needs a kernel owner (row b2e35b29): `io/tmp/2026.12.01-kernel-needs-for-answer-sheet.md`. The urgent-speech floor is Cheech's row cca07fd3, in build.
 - Files: history.md; the rest arrived by fast-forward of reviewed crew commits.
 - Checkpoint 2026.12.01 20:20: promotion alerts closed; day documented.
+- Rick, 20:25: drop the free-text grounding phase (row 5b08f0a4, already won't-fix). He also ruled that the trust removal does not wait for a PR.
+- So I closed rows e78c8f7f and ceafaa66; all six removal steps had already landed. The removal guards pass at 4b2491895 (13 passed). Deleting the dumps on 13 Dec is held row f03859fe.
+- Checkpoint 2026.12.01 20:45: trust retirement closed; board down to six rows.
 
 ## 2026.11.30 evening - Session 86eb81ab (Mr. Radio 🦉, build manager; crew Arnold, Clayton, Pocholo, Krishna, extra 1, Rachel, all reaped with mementos) | Info notification type P0, docker log rotation, four crew fixes landed; no v0.2.5 PR tonight
 
