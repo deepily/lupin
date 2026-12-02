@@ -45,6 +45,7 @@ from cosa.repo.symindex.candidates import freshness as fr
 from lupin_mcp.reuse_needset import errors as ne
 from cosa.repo.symindex.candidates.errors import CandidateError
 from cosa.repo.symindex.candidates.search import read_purposes
+from cosa.repo.symindex.errors import StaleExtractorLogic
 from lupin_mcp import reuse_redact
 
 TOOL_VERSION = "1"                                              # receipts of the one-request-per-entry path
@@ -77,6 +78,7 @@ INDEX_REFRESH_BOUND_SECONDS = 30                            # 30 s proposed by t
 JEV_PAYMENT_REQUIRED       = "JEV_PAYMENT_REQUIRED"         # note: Jev answered 402, so the account needs paying; the cause stays CALL_FAILED
 PAYMENT_NOTE               = { "note": JEV_PAYMENT_REQUIRED, "detail": "Jev answered 402 Payment Required during this call: the TypeSafe account needs paying, and every lookup fails until it is" }
 PURPOSE_LINE_TORN          = "PURPOSE_LINE_TORN"         # note: the purpose file ends in a line that is still being written, so it was skipped
+EXTRACTOR_LOGIC_STALE      = "EXTRACTOR_LOGIC_STALE"     # note: this server loaded older extractor code than the disk holds, so it may not build; restart it
 DROPPED_IDS_SHOWN          = 10                             # ids of each dropped reason a result and a receipt name
 MISSING_IDS_SHOWN          = 10                             # unchecked ids a result names; the receipt keeps them all, and replay reads them
 SYMBOL_FIELDS = ( "id", "sig", "doc", "file", "lang" )
@@ -1296,6 +1298,8 @@ def prepare( ctx, include_tests=False ):
           index symbols to ask about, as sendable() leaves them (defaults blanked, backstop drops removed), sha the index_sha, gen the live generation or None
         - a tree that is neither lupin nor a registered repo with a built index (index_readable) gives NOT_LUPIN_TREE and no entries
         - a stale index that cannot be rebuilt gives INDEX_STALE and no entries
+        - when the build refused because this process loaded older extractor code than the disk holds, ctx.notes also
+          gains an EXTRACTOR_LOGIC_STALE note whose detail says to restart the tool server
         - a tool missing from the index header gives DEPENDENCY_MISSING; the sweep still runs on what was indexed
         - no transport and no JEV_API_TOASTER in the environment gives KEY_UNREADABLE; the entries are still returned
 
@@ -1314,6 +1318,9 @@ def prepare( ctx, include_tests=False ):
     try:
         gen = sx_build.ensure( ctx.root, ctx.out_dir )
         if include_tests: ctx.tests_gen = sx_build.ensure( ctx.root, ctx.out_dir / "tests", tests_spec( ctx.root, *repo_keys( ctx.root ) ) )
+    except StaleExtractorLogic as e:                                         # the caller can fix this one: a restart loads the new code
+        ctx.notes.append( { "note": EXTRACTOR_LOGIC_STALE, "detail": str( e ) } )
+        return { "INDEX_STALE" }, [], "none", None
     except Exception:                                                        # a build that cannot finish leaves the index stale
         return { "INDEX_STALE" }, [], "none", None
     header    = sx_build.read_header( gen )
