@@ -89,7 +89,7 @@ def test_main_pairs_records_the_split_identity_and_reports_a_miss( tmp_path, cap
     pairs = make_pairs()
     pairs[ 1 ][ "expected_altered" ] = HEDGE
     path  = write_set( tmp_path / "s.json", pairs )
-    maker = lambda model, expected_identity: fake_judge
+    maker = lambda model, expected_identity, mode: fake_judge
     assert tc.main( [ "pairs", "--pairs", str( path ), "--folder", str( tmp_path / "f" ), "--model", "model-x" ], make_split_judge=maker ) == tc.EXIT_FAILED
     assert "passed 2 of 3; missed: ['wait-1']" in capsys.readouterr().out
     assert scoring.read_identity( tmp_path / "f" ) == at.split_identity( "model-x" )

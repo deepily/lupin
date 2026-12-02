@@ -147,7 +147,7 @@ def main( argv=None, make_split_judge=answer_tagger.make_split_judge ):
     Run the tagger pairs ( pairs ) or count split-judge runs ( report ) from the command line.
 
     Ensures:
-        - pairs records the split identity in the folder, runs the set once, prints the counts and the misses,
+        - pairs records the split identity of --split-mode in the folder, runs the set once, prints the counts and the misses,
           and returns 0 when every pair passed, EXIT_FAILED when one did not, EXIT_REFUSED when refused
         - report prints the counts as JSON and returns 0; a verdict file under another identity than the first
           returns EXIT_REFUSED
@@ -157,6 +157,7 @@ def main( argv=None, make_split_judge=answer_tagger.make_split_judge ):
     parser.add_argument( "--pairs", help="pairs: the tagger set" )
     parser.add_argument( "--folder", help="pairs: the validation folder" )
     parser.add_argument( "--model", help="pairs: default the configured judge model" )
+    parser.add_argument( "--split-mode", choices=answer_tagger.MODES, default=answer_tagger.DEFAULT_MODE, help="pairs: hybrid (default) or the full split" )
     parser.add_argument( "--verdicts", action="append", default=[], help="report: one run's verdicts.jsonl; repeatable" )
     parser.add_argument( "--labels", help="report: labels-final.jsonl" )
     parser.add_argument( "--reference", help="report: the blind tag 1 reference, JSON Lines of pair_id and adds" )
@@ -165,8 +166,8 @@ def main( argv=None, make_split_judge=answer_tagger.make_split_judge ):
     try:
         if args.step == "pairs":
             if None in ( args.pairs, args.folder ): raise ValueError( "pairs needs --pairs and --folder" )
-            identity = scoring.record_identity( args.folder, answer_tagger.split_identity( args.model ) )
-            result   = flips.run_set( args.pairs, args.folder, make_split_judge( args.model, expected_identity=identity ), identity,
+            identity = scoring.record_identity( args.folder, answer_tagger.split_identity( args.model, mode=args.split_mode ) )
+            result   = flips.run_set( args.pairs, args.folder, make_split_judge( args.model, expected_identity=identity, mode=args.split_mode ), identity,
                                       read=read_tag_pairs, run_row=run_tag_pair, row_key="passed", count_key="passed_pairs", prefix="tagger-" )
             print( f"passed {result[ 'passed_pairs' ]} of {result[ 'total' ]}; missed: {[ row[ 'id' ] for row in result[ 'pairs' ] if not row[ 'passed' ] ]}" )
             return 0 if result[ "passed" ] else EXIT_FAILED

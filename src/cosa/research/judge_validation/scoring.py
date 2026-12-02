@@ -620,7 +620,7 @@ def main( argv=None, make_judge=answer_judge.make_judge, make_split_judge=answer
     Judge a drawn sample ( run ) or report it ( report ) from the command line.
 
     Ensures:
-        - --split judges with answer_tagger's split judge and records its identity; without it, answer_judge alone
+        - --split judges with answer_tagger's split judge in --split-mode and records its identity; without it, answer_judge alone
         - run records the identity, judges what is missing, and returns 0
         - report writes the report file with the sha256 of each input, prints it, and returns 0 only when every
           unit named by --adopt is validated, else EXIT_FAILED
@@ -634,6 +634,7 @@ def main( argv=None, make_judge=answer_judge.make_judge, make_split_judge=answer
     parser.add_argument( "--model", help="default: the configured judge model" )
     parser.add_argument( "--workers", type=int, default=WORKERS )
     parser.add_argument( "--split", action="store_true", help="tag a bare yes first and apply the rule in code (answer_tagger)" )
+    parser.add_argument( "--split-mode", choices=answer_tagger.MODES, default=answer_tagger.DEFAULT_MODE, help="with --split: hybrid (default) or the full split" )
     parser.add_argument( "--cards", help="run only: cards.jsonl, to write asked into a sample drawn without it" )
     parser.add_argument( "--labels" )
     parser.add_argument( "--key" )
@@ -644,11 +645,11 @@ def main( argv=None, make_judge=answer_judge.make_judge, make_split_judge=answer
     folder = pathlib.Path( args.folder )
     sample = jsonl_file.read_jsonl( folder / "sample.jsonl" )
     try:
-        current = answer_tagger.split_identity( args.model ) if args.split else answer_judge.judge_identity( args.model )
+        current = answer_tagger.split_identity( args.model, mode=args.split_mode ) if args.split else answer_judge.judge_identity( args.model )
         if args.step == "run":
             if args.cards: sample = draw.with_asked( sample, draw.card_rows( args.cards, sorted( { row[ "notification_id" ] for row in sample } ) ) )
             identity = record_identity( folder, current )
-            judge    = ( make_split_judge if args.split else make_judge )( args.model, expected_identity=identity )
+            judge    = make_split_judge( args.model, expected_identity=identity, mode=args.split_mode ) if args.split else make_judge( args.model, expected_identity=identity )
             print( f"judged {run_judge( sample, judge, identity, folder / 'verdicts.jsonl', args.workers )} pairs" )
             return 0
         if None in ( args.labels, args.key, args.floor_unit, args.adopt ): raise ValueError( "report needs --labels, --key, --floor-unit and --adopt" )

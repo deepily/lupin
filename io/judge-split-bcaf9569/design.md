@@ -110,3 +110,10 @@ This is development evidence, not a validation. There is no fresh draw and no la
 - So risk 1 shrinks. Items #9, #13 and #19 can now come out `no`, which agrees with Rick's labels.
 - Another seat writes the blind tag 1 reference and `tagger_pairs.json`, and is not shown the tagger rubric. This build writes neither.
 - The build makes no model run.
+
+## Amendment, 2 Dec 2026 (Rick chose the hybrid)
+
+- Rick chose the hybrid after the three runs. A bare yes tagged `none` passes, and every other pair goes to today's judge, conditions included.
+- The hybrid is the default `split_mode`. The full split stays selectable as `--split-mode split`.
+- The mode is part of the identity, so a folder recorded under one mode refuses the other.
+- Worked out from the three runs on disk, the hybrid passes 71 to 72 of 107 right forecasts. It catches 41 of 45 wrong ones (`io/judge-validation/split-results.md`).

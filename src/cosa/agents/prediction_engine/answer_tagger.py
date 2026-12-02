@@ -7,6 +7,10 @@ forecast adds: none, a condition, or something other. The second, for a conditio
 it changes the work. Code then applies Rick's rule of 1 Dec: a condition is a miss only if it
 changes the work. Every other pair, and a bare yes tagged other, goes to answer_judge unchanged.
 
+Rick chose the hybrid on 2 Dec 2026, and it is the default mode. There a bare yes tagged none passes
+and every other pair goes to answer_judge, conditions included. The full split stays selectable as
+mode split, so it can be run again.
+
 The design is io/judge-split-bcaf9569/design.md in the seat tree that wrote it.
 """
 
@@ -24,7 +28,9 @@ from cosa.utils.file_hash import file_sha256
 RUBRIC_PATH     = "/src/conf/prompts/answer-tagger-rubric.txt"
 ADDS            = ( "none", "condition", "other" )
 CHANGES_WORK    = ( "yes", "no" )
-TAGGER_FIELDS   = ( "tagger_rubric_sha256", "tagger_prompt_sha256" )
+TAGGER_FIELDS   = ( "tagger_rubric_sha256", "tagger_prompt_sha256", "split_mode" )
+MODES           = ( "hybrid", "split" )
+DEFAULT_MODE    = "hybrid"
 ROUTE_TAGGER    = "tagger"
 ROUTE_JUDGE     = "judge"
 
@@ -108,53 +114,77 @@ def material_of( tags ):
     return None
 
 
-def split_identity( model=None, rubric_path=None, judge_rubric_path=None ):
+def hybrid_material_of( tags ):
+    """
+    Apply Rick's hybrid of 2 Dec 2026 to the tags: only adds none is decided here.
+
+    Requires:
+        - tags is parse_tags' dict
+
+    Ensures:
+        - returns False for adds none
+        - returns None for a condition or other, so answer_judge decides
+    """
+    return False if tags[ "adds" ] == "none" else None
+
+
+def split_identity( model=None, rubric_path=None, judge_rubric_path=None, mode=DEFAULT_MODE ):
     """
     Name the split judge by everything that shapes its verdict.
 
     Requires:
         - model is a model id, or None for answer_judge.judge_model(); each path is None for the committed file
+        - mode is "hybrid" or "split"
 
     Ensures:
-        - returns answer_judge.judge_identity's three fields plus TAGGER_FIELDS
+        - returns answer_judge.judge_identity's three fields plus TAGGER_FIELDS; split_mode is mode
         - tagger_rubric_sha256 is the sha256 of the tagger rubric file's bytes
         - tagger_prompt_sha256 changes when the tagger rubric, its prompt builder, its reader, the route, the
-          rule or a tag list changes
+          rules or a tag list changes
+
+    Raises:
+        - ValueError for any other mode
     """
+    if mode not in MODES: raise ValueError( f"unknown split mode {mode!r}; one of {MODES}" )
     model  = model or answer_judge.judge_model()
     path   = rubric_path or cu.get_project_root() + RUBRIC_PATH
-    shaped = ( build_user_prompt, parse_tags, is_bare_yes, material_of, model_transport.wrap, answer_judge._plain )
+    shaped = ( build_user_prompt, parse_tags, is_bare_yes, material_of, hybrid_material_of, model_transport.wrap, answer_judge._plain )
     words  = repr( ( answer_judge.NO_TEXT, ADDS, CHANGES_WORK ) )
     parts  = [ model_transport.CALL_PROFILE, cu.get_file_as_string( path ), words ] + [ inspect.getsource( f ) for f in shaped ]
     return dict( answer_judge.judge_identity( model, judge_rubric_path ),
                  tagger_rubric_sha256 = file_sha256( path ),
-                 tagger_prompt_sha256 = hashlib.sha256( "\0".join( parts ).encode( "utf-8" ) ).hexdigest() )
+                 tagger_prompt_sha256 = hashlib.sha256( "\0".join( parts ).encode( "utf-8" ) ).hexdigest(),
+                 split_mode           = mode )
 
 
-def make_split_judge( model=None, complete=model_transport.complete_sync, query_fn=None, rubric_path=None, judge_rubric_path=None, expected_identity=None ):
+def make_split_judge( model=None, complete=model_transport.complete_sync, query_fn=None, rubric_path=None, judge_rubric_path=None, expected_identity=None,
+                      mode=DEFAULT_MODE ):
     """
     Build the split judge( predicted_text, actual_text, asked, stance=None ).
 
     Requires:
         - the arguments are as answer_judge.make_judge takes them; rubric_path names the tagger rubric and
           judge_rubric_path the judge's, each None for the committed file
+        - mode is "hybrid" or "split": hybrid decides with hybrid_material_of, split with material_of
 
     Ensures:
         - a pair that is not a bare yes is judged by answer_judge alone: its verdict plus route judge and the
           three tags None
-        - a bare yes is tagged first. With adds none or condition, the verdict is decided by material_of: no
-          actual atoms, keeps_every_restriction True, invents_nothing the negation of material, route tagger
-        - a bare yes tagged other goes on to answer_judge, and its verdict carries the tags with route judge
+        - a bare yes is tagged first. When the mode's rule decides it, the verdict has no actual atoms,
+          keeps_every_restriction True, invents_nothing the negation of material, and route tagger
+        - a bare yes the rule leaves undecided goes on to answer_judge, and its verdict carries the tags with route judge
         - every verdict carries this split identity, and tagger_reply (None when the tagger was not asked)
 
     Raises:
+        - ValueError for any other mode
         - answer_judge.JudgeHashMismatch when expected_identity differs from this judge's identity
         - the judge raises answer_judge.JudgeReplyError for an unreadable reply, and whatever complete raises
     """
     model    = model or answer_judge.judge_model()
     path     = rubric_path or cu.get_project_root() + RUBRIC_PATH
     rubric   = cu.get_file_as_string( path )
-    identity = split_identity( model, path, judge_rubric_path )
+    identity = split_identity( model, path, judge_rubric_path, mode )
+    rule     = material_of if mode == "split" else hybrid_material_of
     if expected_identity is not None: answer_judge.check_identity( expected_identity, identity )
     judge    = answer_judge.make_judge( model, complete=complete, query_fn=query_fn, rubric_path=judge_rubric_path )
     send     = sdk_query if query_fn is None else query_fn
@@ -174,7 +204,7 @@ def make_split_judge( model=None, complete=model_transport.complete_sync, query_
         suffix    = model_transport.new_suffix( predicted, question )
         reply     = complete( model, rubric, build_user_prompt( predicted, question, suffix ), query_fn=send )
         tags      = parse_tags( reply, predicted )
-        material  = material_of( tags )
+        material  = rule( tags )
         if material is None: return ask_judge( predicted_text, actual_text, asked, tags, reply )
         return dict( tags, keeps_every_restriction=True, invents_nothing=not material, actual_atoms=[], predicted_atoms=[],
                      raw_reply=None, request_settings=None, identity=identity, route=ROUTE_TAGGER, tagger_reply=reply )

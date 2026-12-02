@@ -89,14 +89,52 @@ def test_the_rule_misses_only_a_condition_that_changes_the_work( given, material
     ( tags( "condition", "after the review", "no" ), True ),
     ( tags( "condition", "after the review", "yes" ), False ),
 ] )
-def test_a_bare_yes_decided_by_the_tags_never_asks_the_judge( reply, invents_nothing ):
+def test_the_full_split_decides_a_bare_yes_by_the_tags_and_never_asks_the_judge( reply, invents_nothing ):
     seen    = []
-    verdict = at.make_split_judge( "model-x", complete=fake_complete( reply, seen=seen ) )( "only after the review", "", "Question: Go?\nThey answered: yes", stance="yes" )
+    verdict = at.make_split_judge( "model-x", complete=fake_complete( reply, seen=seen ), mode="split" )( "only after the review", "", "Question: Go?\nThey answered: yes", stance="yes" )
     assert [ who for who, _ in seen ] == [ "tagger" ]
     assert verdict[ "route" ] == at.ROUTE_TAGGER and verdict[ "keeps_every_restriction" ] is True and verdict[ "invents_nothing" ] is invents_nothing
     assert scoring.says_material( verdict ) is ( not invents_nothing )
     assert verdict[ "tagger_reply" ] == reply and verdict[ "raw_reply" ] is None and verdict[ "actual_atoms" ] == []
-    assert verdict[ "identity" ] == at.split_identity( "model-x" )
+    assert verdict[ "identity" ] == at.split_identity( "model-x", mode="split" )
+
+
+def test_the_hybrid_is_the_default_and_passes_only_a_bare_yes_tagged_none():
+    seen    = []
+    verdict = at.make_split_judge( "model-x", complete=fake_complete( tags( "none" ), seen=seen ) )( "go", "", "Question: Go?", stance="yes" )
+    assert [ who for who, _ in seen ] == [ "tagger" ] and verdict[ "route" ] == at.ROUTE_TAGGER and scoring.says_material( verdict ) is False
+    assert verdict[ "identity" ][ "split_mode" ] == "hybrid" == at.DEFAULT_MODE
+
+
+@pytest.mark.parametrize( "reply", [ tags( "condition", "after the review", "no" ), tags( "condition", "after the review", "yes" ), tags( "other" ) ] )
+@pytest.mark.parametrize( "judge_reply, material", [ ( JUDGE_PASS, False ), ( JUDGE_FAIL, True ) ] )
+def test_the_hybrid_sends_every_bare_yes_not_tagged_none_to_the_judge_and_keeps_the_tags( reply, judge_reply, material ):
+    seen    = []
+    verdict = at.make_split_judge( "model-x", complete=fake_complete( reply, judge_reply, seen ) )( "only after the review", "", "Question: Go?", stance="yes" )
+    assert [ who for who, _ in seen ] == [ "tagger", "judge" ] and verdict[ "route" ] == at.ROUTE_JUDGE
+    assert scoring.says_material( verdict ) is material and verdict[ "adds" ] == json.loads( reply )[ "adds" ] and verdict[ "tagger_reply" ] == reply
+
+
+@pytest.mark.parametrize( "given, material", [
+    ( { "adds": "none", "changes_work": None }, False ),
+    ( { "adds": "condition", "changes_work": "no" }, None ),
+    ( { "adds": "condition", "changes_work": "yes" }, None ),
+    ( { "adds": "other", "changes_work": None }, None ),
+] )
+def test_the_hybrid_rule_decides_only_none( given, material ):
+    assert at.hybrid_material_of( given ) is material
+
+
+def test_an_unknown_mode_is_refused_before_any_call():
+    with pytest.raises( ValueError, match="unknown split mode" ):
+        at.make_split_judge( "model-x", complete=fake_complete( "unused" ), mode="halfway" )
+
+
+def test_the_two_modes_have_different_identities():
+    hybrid, split = at.split_identity( "model-x" ), at.split_identity( "model-x", mode="split" )
+    assert hybrid[ "split_mode" ] == "hybrid" and split[ "split_mode" ] == "split"
+    with pytest.raises( aj.JudgeHashMismatch, match="split_mode" ):
+        aj.check_identity( hybrid, split )
 
 
 @pytest.mark.parametrize( "judge_reply, material", [ ( JUDGE_PASS, False ), ( JUDGE_FAIL, True ) ] )
@@ -171,16 +209,17 @@ def test_scoring_run_with_split_records_the_split_identity_and_passes_each_stanc
                { "pair_id": "b", "predicted_text": "p", "actual_text": "x", "asked": "Q" } ]
     ( folder / "sample.jsonl" ).write_text( "".join( json.dumps( row ) + "\n" for row in rows ), encoding="utf-8" )
     stances = {}
-    def maker( model, expected_identity ):
+    def maker( model, expected_identity, mode ):
         """Stand in for make_split_judge and note each pair's stance."""
+        assert mode == "split"
         def judge( p, a, q, stance=None ):
             """Pass every pair."""
             stances[ a ] = stance
             return { "keeps_every_restriction": True, "invents_nothing": True, "identity": expected_identity }
         return judge
     unused = lambda model, expected_identity: pytest.fail( "the judge-only maker was used" )
-    assert scoring.main( [ "run", "--folder", str( folder ), "--model", "model-x", "--split", "--workers", "1" ], make_judge=unused, make_split_judge=maker ) == 0
-    assert scoring.read_identity( folder ) == at.split_identity( "model-x" ) and stances == { "": "yes", "x": None }
+    assert scoring.main( [ "run", "--folder", str( folder ), "--model", "model-x", "--split", "--split-mode", "split", "--workers", "1" ], make_judge=unused, make_split_judge=maker ) == 0
+    assert scoring.read_identity( folder ) == at.split_identity( "model-x", mode="split" ) and stances == { "": "yes", "x": None }
 
 
 def test_flips_with_split_runs_the_split_judge_and_gives_it_the_stance( tmp_path ):
@@ -191,8 +230,9 @@ def test_flips_with_split_runs_the_split_judge_and_gives_it_the_stance( tmp_path
     path  = tmp_path / "asked.json"
     path.write_text( json.dumps( { "pairs": pairs } ), encoding="utf-8" )
     seen  = set()
-    def maker( model, expected_identity ):
+    def maker( model, expected_identity, mode ):
         """Stand in for make_split_judge: pass m and empty forecasts, fail z."""
+        assert mode == "hybrid"
         def judge( p, a, q, stance=None ):
             """Note the stance and answer by the forecast."""
             seen.add( stance )

@@ -184,7 +184,7 @@ def main( argv=None, make_judge=answer_judge.make_judge, make_split_judge=answer
     Run the minimal pairs from the command line.
 
     Ensures:
-        - --split runs answer_tagger's split judge under its identity; without it, answer_judge alone
+        - --split runs answer_tagger's split judge in --split-mode under its identity; without it, answer_judge alone
         - records the identity in the folder, runs the set once and prints the counts and the misses
         - returns 0 when every pair flipped, EXIT_FAILED when one did not, and EXIT_REFUSED when refused
     """
@@ -193,11 +193,13 @@ def main( argv=None, make_judge=answer_judge.make_judge, make_split_judge=answer
     parser.add_argument( "--folder", required=True )
     parser.add_argument( "--model", help="default: the configured judge model" )
     parser.add_argument( "--split", action="store_true", help="tag a bare yes first and apply the rule in code (answer_tagger)" )
+    parser.add_argument( "--split-mode", choices=answer_tagger.MODES, default=answer_tagger.DEFAULT_MODE, help="with --split: hybrid (default) or the full split" )
     args = parser.parse_args( argv )
     try:
-        current  = answer_tagger.split_identity( args.model ) if args.split else answer_judge.judge_identity( args.model )
+        current  = answer_tagger.split_identity( args.model, mode=args.split_mode ) if args.split else answer_judge.judge_identity( args.model )
         identity = scoring.record_identity( args.folder, current )
-        result   = run_set( args.pairs, args.folder, ( make_split_judge if args.split else make_judge )( args.model, expected_identity=identity ), identity )
+        judge    = make_split_judge( args.model, expected_identity=identity, mode=args.split_mode ) if args.split else make_judge( args.model, expected_identity=identity )
+        result   = run_set( args.pairs, args.folder, judge, identity )
     except ( answer_judge.JudgeHashMismatch, ValueError, FileExistsError ) as error:
         print( error, file=sys.stderr )
         return EXIT_REFUSED
