@@ -21,7 +21,9 @@ VALUES = [
     ( "external repo lupin-mobile duplicate check ceiling",            "800" ),
     ( "external repo lupin-mobile triage owner",                       "Tiffany" ),
     ( "external repo lupin-mobile accountable manager",                "tiffany" ),
-    ( "external repo lupin-mobile duplicate check daily cap",          "800" ),
+    # Temporary: Rick doubled this cap from 800 to 1600 on 1 Dec 2026 (d78110860) until the first full
+    # pass clears; when the INI goes back to 800, so does this line.
+    ( "external repo lupin-mobile duplicate check daily cap",          "1600" ),
     ( "external repo lupin-mobile duplicate check languages",          "py,dart" ),
     ( "external repo lupin-mobile duplicate check same language only", "true" ),
 ]
