@@ -25,6 +25,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { renderAccordion as muxRender } from "../../../lupin_app/static/js/multiplexer/jobs/jobsRender";
 import { mergeJobs as muxMerge } from "../../../lupin_app/static/js/multiplexer/jobs/mergedRows";
 import { abstractMarkdown as muxAbstract } from "../../../lupin_app/static/js/multiplexer/jobs/abstractText";
+import { lastRunText as muxLastRun } from "../../../lupin_app/static/js/multiplexer/jobs/jobsFormat";
 import type { JobsSummary } from "../../../lupin_app/static/js/multiplexer/jobs/types";
 
 const HERE      = dirname( fileURLToPath( import.meta.url ) );
@@ -301,6 +302,19 @@ test( "the 📋 attribute keeps a percent sign and a newline: %25 and %0A in the
   assert.ok( attr.includes( "100%25%20done%0Asecond%20line" ), "the percent is %25 and the newline is %0A" );
   assert.equal( decodeURIComponent( attr ), api.abstractMarkdown( job, FIXTURE.generated_at ) );
   assert.ok( decodeURIComponent( attr ).includes( "100% done\nsecond line" ) );
+} );
+
+test( "a refused login reads as a login to renew, in the legacy copy and in the multiplexer's, with and without its failure text", async () => {
+  const api = await load();
+  for ( const failure of [ "API Error: 401", null ] ) {
+    const job = clone( FIXTURE.jobs[ 0 ]! );
+    job.liveness = null; job.cron_only = false; job.state = "failing";
+    job.last_attempt = { ...job.last_attempt!, started_at : "2026-11-07T19:31:02-05:00", outcome : "auth_failed", failure };
+    const item = api.renderJob( job, FIXTURE.generated_at, { canRun : false, runNow : async () => "" } ) as HTMLElement;
+    const want = failure === null ? "19:31 login refused, log in again" : "19:31 login refused (API Error: 401), log in again";
+    assert.equal( item.querySelector( "[data-testid=jobs-last-run]" )!.textContent, want );
+    assert.equal( muxLastRun( job, FIXTURE.generated_at ), want, "the two copies agree" );
+  }
 } );
 
 test( "before the summary has loaded every switch is still drawn, as a NOT REPORTING row, with the banner; a frame repaints it", async () => {

@@ -143,6 +143,11 @@ test( "lastRunText covers liveness, silent, no attempt, failed, skipped, quiet a
   assert.equal( F.lastRunText( j, TODAY ), "19:31 failed (stale_branch)" );
   j.last_attempt!.failure = null;
   assert.equal( F.lastRunText( j, TODAY ), "19:31 failed" );
+  j.last_attempt!.outcome = "auth_failed";
+  assert.equal( F.lastRunText( j, TODAY ), "19:31 login refused, log in again" );
+  j.last_attempt!.failure = "API Error: 401";
+  assert.equal( F.lastRunText( j, TODAY ), "19:31 login refused (API Error: 401), log in again" );
+  j.last_attempt!.failure = null;
   j.last_attempt!.outcome = "skipped";
   assert.equal( F.lastRunText( j, TODAY ), "19:31 skipped" );
   j.last_attempt!.outcome = "clean"; j.work_found_last_run = 0;
