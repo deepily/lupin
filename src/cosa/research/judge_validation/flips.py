@@ -140,32 +140,36 @@ def result_path( folder, identity, set_sha256 ):
     return pathlib.Path( folder ) / f"minimal-pairs-{hashlib.sha256( text.encode( 'utf-8' ) ).hexdigest()[ :16 ]}.json"
 
 
-def run_set( set_path, folder, judge, identity ):
+def run_set( set_path, folder, judge, identity, read=None, run_row=None, row_key="flipped", count_key="flipped", prefix="" ):
     """
     Run the whole set once and write its result.
 
     Requires:
         - judge answers under identity; folder is the validation folder
+        - read and run_row are None for read_pairs and run_pair, or a set reader and a row runner of the same shapes;
+          row_key names the boolean each row passes on and count_key the field that counts them
 
     Ensures:
-        - returns the result: identity, set_sha256, total, flipped, passed and one row per pair
-        - passed is True only when every pair flipped
-        - the result file is opened before the first call, so a second run is refused and calls nothing
+        - returns the result: identity, set_sha256, total, the count under count_key, passed and one row per pair
+        - passed is True only when every row's row_key is True
+        - the file is named by result_path with prefix in front, and opened before the first call, so a second run is
+          refused and calls nothing
 
     Raises:
         - FileExistsError when this identity has already run this set
-        - ValueError as read_pairs raises it
+        - ValueError as the reader raises it
         - whatever a model call raises: the claimed file is then removed, so the run can be made
     """
-    pairs      = read_pairs( set_path )
+    pairs      = ( read or read_pairs )( set_path )
     set_sha256 = file_sha256( str( set_path ) )
-    path       = result_path( folder, identity, set_sha256 )
+    named      = result_path( folder, identity, set_sha256 )
+    path       = named.with_name( prefix + named.name )
     path.parent.mkdir( parents=True, exist_ok=True )
     handle     = open( path, "x", encoding="utf-8" )
     try:
-        rows   = [ run_pair( judge, pair ) for pair in pairs ]
+        rows   = [ ( run_row or run_pair )( judge, pair ) for pair in pairs ]
         result = { "identity": identity, "set_sha256": set_sha256, "total": len( rows ),
-                   "flipped": sum( 1 for row in rows if row[ "flipped" ] ), "passed": all( row[ "flipped" ] for row in rows ), "pairs": rows }
+                   count_key: sum( 1 for row in rows if row[ row_key ] ), "passed": all( row[ row_key ] for row in rows ), "pairs": rows }
         json.dump( result, handle, indent=2, sort_keys=True )
     except BaseException:
         handle.close()

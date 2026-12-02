@@ -9,7 +9,7 @@ import json
 import pytest
 
 from cosa.agents.prediction_engine import answer_judge as aj, answer_tagger as at
-from cosa.research.judge_validation import scoring, tag_checks as tc
+from cosa.research.judge_validation import flips, scoring, tag_checks as tc
 
 NONE      = { "adds": "none", "changes_work": None }
 HEDGE     = { "adds": "condition", "changes_work": "no" }
@@ -74,13 +74,15 @@ def test_an_unreadable_reply_does_not_pass( tmp_path ):
 def test_the_set_runs_once_per_identity_and_an_outage_releases_the_claim( tmp_path ):
     path, identity = write_set( tmp_path / "s.json", make_pairs() ), { field: "x" for field in aj.IDENTITY_FIELDS }
     def down( *args, **kwargs ): raise RuntimeError( "outage" )
+    run    = lambda judge: flips.run_set( path, tmp_path / "f", judge, identity, read=tc.read_tag_pairs, run_row=tc.run_tag_pair,
+                                          row_key="passed", count_key="passed_pairs", prefix="tagger-" )
     with pytest.raises( RuntimeError ):
-        tc.run_tag_set( path, tmp_path / "f", down, identity )
-    result = tc.run_tag_set( path, tmp_path / "f", fake_judge, identity )
+        run( down )
+    result = run( fake_judge )
     assert result[ "passed" ] is True and result[ "passed_pairs" ] == 3 and result[ "total" ] == 3
     assert [ p.name.startswith( "tagger-minimal-pairs-" ) for p in ( tmp_path / "f" ).iterdir() ] == [ True ]
     with pytest.raises( FileExistsError ):
-        tc.run_tag_set( path, tmp_path / "f", fake_judge, identity )
+        run( fake_judge )
 
 
 def test_main_pairs_records_the_split_identity_and_reports_a_miss( tmp_path, capsys ):

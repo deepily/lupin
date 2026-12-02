@@ -2,8 +2,8 @@
 Check the split judge's tags: the tagger sanity pairs, and counts of its runs.
 
 pairs: each pair of a tagger set names the tags expected on its matching and its altered side. The
-split judge tags both sides once, and the set passes when every side carries its expected adds and
-changes_work. One run is allowed per judge identity and set, as in flips.
+split judge tags both sides once. The set passes when every side carries its expected adds and
+changes_work. flips.run_set runs it, once per judge identity and set.
 
 report: counts only, over the verdict files of scoring run --split on one sample. It counts routes,
 right forecasts passed and wrong ones caught. It counts tag 1 against a blind reference, on all its
@@ -78,38 +78,6 @@ def run_tag_pair( judge, pair ):
         return row
     row[ "passed" ] = all( { field: row[ side ][ field ] for field in TAG_FIELDS } == pair[ f"expected_{side}" ] for side in SIDES )
     return row
-
-
-def run_tag_set( set_path, folder, judge, identity ):
-    """
-    Run the whole tagger set once and write its result.
-
-    Ensures:
-        - returns { identity, set_sha256, total, passed_pairs, passed, pairs }; passed is True only when every pair passed
-        - the result file, named as flips names it, is opened before the first call, so a second run is refused
-
-    Raises:
-        - FileExistsError when this identity has already run this set
-        - ValueError as read_tag_pairs raises it
-        - whatever a model call raises: the claimed file is then removed
-    """
-    pairs      = read_tag_pairs( set_path )
-    set_sha256 = file_sha256( str( set_path ) )
-    named      = flips.result_path( folder, identity, set_sha256 )
-    path       = named.with_name( "tagger-" + named.name )
-    path.parent.mkdir( parents=True, exist_ok=True )
-    handle     = open( path, "x", encoding="utf-8" )
-    try:
-        rows   = [ run_tag_pair( judge, pair ) for pair in pairs ]
-        result = { "identity": identity, "set_sha256": set_sha256, "total": len( rows ),
-                   "passed_pairs": sum( 1 for row in rows if row[ "passed" ] ), "passed": all( row[ "passed" ] for row in rows ), "pairs": rows }
-        json.dump( result, handle, indent=2, sort_keys=True )
-    except BaseException:
-        handle.close()
-        path.unlink()
-        raise
-    handle.close()
-    return result
 
 
 def tag1_counts( verdicts, reference, exclude ):
@@ -198,7 +166,8 @@ def main( argv=None, make_split_judge=answer_tagger.make_split_judge ):
         if args.step == "pairs":
             if None in ( args.pairs, args.folder ): raise ValueError( "pairs needs --pairs and --folder" )
             identity = scoring.record_identity( args.folder, answer_tagger.split_identity( args.model ) )
-            result   = run_tag_set( args.pairs, args.folder, make_split_judge( args.model, expected_identity=identity ), identity )
+            result   = flips.run_set( args.pairs, args.folder, make_split_judge( args.model, expected_identity=identity ), identity,
+                                      read=read_tag_pairs, run_row=run_tag_pair, row_key="passed", count_key="passed_pairs", prefix="tagger-" )
             print( f"passed {result[ 'passed_pairs' ]} of {result[ 'total' ]}; missed: {[ row[ 'id' ] for row in result[ 'pairs' ] if not row[ 'passed' ] ]}" )
             return 0 if result[ "passed" ] else EXIT_FAILED
         if not args.verdicts or None in ( args.labels, args.reference ): raise ValueError( "report needs --verdicts, --labels and --reference" )
