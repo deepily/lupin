@@ -8,11 +8,14 @@ import asyncio
 import datetime
 import io
 import json
+import pathlib
 
 import pytest
 from fastmcp import Client, FastMCP
 
 import cosa.utils.util as cu
+from cosa.agents.test_suite.job import ALL_SUITE_COMPONENTS, SUITE_SCRIPTS
+from cosa.repo import code_health_settings as chs
 from cosa.repo.symindex import build as sx_build
 from cosa.repo.symindex.paths import default_out_dir
 from lupin_mcp import reuse_behaviour as rb
@@ -177,3 +180,48 @@ def test_the_usage_page_of_the_mobile_data_folder_counts_a_mobile_call( mobile, 
         assert rb.main( [ "--data-dir", str( folder ), "--end", rb.week_of( today.date().isoformat() )[ 1 ].isoformat() ], out=out, store=NoStore() ) == 0
         pages[ name ] = out.getvalue()
     assert "| check_exists | 1 |" in pages[ "mobile" ] and "| check_exists | 0 |" in pages[ "lupin" ]
+
+
+GATE_MODULES = ( "lupin_mcp.reuse_merge_gate", "lupin_mcp.reuse_review_gate", "run-reuse-gate.sh" )
+
+
+def test_lupins_reuse_gates_are_not_applied_to_the_mobile_app():
+    """
+    No mobile job runs Lupin's reuse gates, so the mobile app's findings stay advisory.
+
+    Control: Lupin's merge pyramid runs the reuse gate, on Lupin's own checkout.
+    """
+    root   = pathlib.Path( cu.get_project_root() )
+    jobs   = json.loads( ( root / "src/conf/job-registry.json" ).read_text( encoding="utf-8" ) )[ "jobs" ]
+    mobile = [ job for job in jobs if chs.repo_of( job ) == MOBILE ]
+    assert len( mobile ) >= 3, [ job[ "job" ] for job in mobile ]                     # the loop below has rows to look at
+    for job in mobile:
+        assert not any( gate in " ".join( job[ "run" ][ "argv" ] ) for gate in GATE_MODULES ), job[ "job" ]
+    assert SUITE_SCRIPTS[ "reuse" ] == "src/tests/run-reuse-gate.sh" and "reuse" in ALL_SUITE_COMPONENTS
+    runner = ( root / SUITE_SCRIPTS[ "reuse" ] ).read_text( encoding="utf-8" )
+    assert 'PROJECT_ROOT="$( cd "$SCRIPT_DIR/../.." && pwd )"' in runner                # the script's own checkout, Lupin's
+    assert '-m lupin_mcp.reuse_merge_gate --root "$PROJECT_ROOT"' in runner
+
+
+@pytest.mark.parametrize( "which", [ "mobile", "lupin" ] )
+def test_a_seat_given_both_packed_variables_builds_a_packed_lookup( mobile, monkeypatch, which ):
+    """
+    A seat with both packed values builds a packed lookup; without the ceiling it is refused.
+
+    The installer registers the tool server once, at user scope, passing both values, so a mobile seat
+    receives what a Lupin seat does. Lupin is the control.
+    """
+    checkout, _ = mobile
+    top = checkout if which == "mobile" else cu.get_project_root()
+    monkeypatch.setattr( rt, "_candidate_stage", lambda top: None )
+    if which == "lupin": monkeypatch.setattr( rt, "_refuse_drifted_ledger", lambda path, top: None )   # Lupin's real ledger is not read here
+    for name in ( "LUPIN_REUSE_JEV_RUN_NAME", "LUPIN_REUSE_LEDGER_PATH", "LUPIN_REUSE_DATA_DIR", "LUPIN_REUSE_OUT_DIR" ): monkeypatch.delenv( name, raising=False )
+    monkeypatch.setenv( "LUPIN_REUSE_JEV_PACK_SIZE", "50" )
+    monkeypatch.setenv( "LUPIN_REUSE_JEV_TOKEN_CEILING", "71000000" )
+    ctx = rt.context_from_environment( top )
+    assert ( ctx.pack_size, ctx.token_ceiling, ctx.single_use ) == ( 50, 71000000, True )
+    monkeypatch.delenv( "LUPIN_REUSE_JEV_TOKEN_CEILING" )
+    with pytest.raises( rt.ReuseError ) as refused: rt.context_from_environment( top )
+    assert refused.value.name == "BAD_SPEND_LIMIT"
+    installer = ( pathlib.Path( cu.get_project_root() ) / "src/scripts/install-cosa-voice.sh" ).read_text( encoding="utf-8" )
+    assert 'REUSE_PASSTHROUGH_VARS="LUPIN_REUSE_JEV_PACK_SIZE LUPIN_REUSE_JEV_TOKEN_CEILING"' in installer and "--scope user" in installer
