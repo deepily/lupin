@@ -11,7 +11,7 @@ pins:
   - lupin_mcp.duplicate_check_history.backfill@0454cced16
   - lupin_mcp.duplicate_check_history.rising_run@96e35c9a4a
   - lupin_mcp.duplicate_check_history.table@adf6469d04
-  - lupin_mcp.duplicate_check_history.main@1fccc8cd6c
+  - lupin_mcp.duplicate_check_history.main@73ec1ad12c
   - lupin_mcp.duplicate_check_history.read_history@db2d71a345
   - lupin_mcp.duplicate_check_history.either@86afab3e55
   - lupin_mcp.duplicate_check_history.upgraded@413467640d
@@ -31,4 +31,4 @@ pins:
 - `backfill( folder )` adds a line for each result file the history lacks, oldest first, taking `started_at` from the file name. It skips files already listed, so a second call adds nothing. Each added line says `backfilled`.
 - Before schema 3 the history wrote `left_to_judge` as `carried` and `backlog_total` as `owed`. `either( doc, new )` reads either name from a result file. `upgraded( line )` renames them on a history line, so `read_history` hands every reader the new names and old lines still parse.
 - `rising_run( lines, runs )` returns the left-to-judge series when that count rose on each of the last `runs` measured daily runs. Failed and baseline runs are skipped. The guard of [[duplicate-check-daily-run]] uses it.
-- `table( lines )` and `main` print the series: `python -m lupin_mcp.duplicate_check_history` (add `--backfill` to add the missing lines, `--folder` to read another folder). The table is followed by the numbers of any skipped lines.
+- `table( lines )` and `main` print the series: `python -m lupin_mcp.duplicate_check_history`. `--backfill` adds the missing lines and `--folder` reads another folder. `--root` reads the history of another repo's checkout, and cannot be given with `--folder`. The table is followed by the numbers of any skipped lines.

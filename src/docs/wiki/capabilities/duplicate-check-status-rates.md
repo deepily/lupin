@@ -10,7 +10,7 @@ pins:
   - lupin_mcp.duplicate_check_status.slipped@009bbbe098
   - lupin_mcp.duplicate_check_status.median_seconds_per_call@9bd7301eed
   - lupin_mcp.duplicate_check_status.per_day_usage@006d2f6a57
-  - lupin_mcp.duplicate_check_status.installed_crons@05cf68552f
+  - lupin_mcp.duplicate_check_status.installed_crons@a74e9d1d7f
   - lupin_mcp.duplicate_check_status.expected_by@0b0ec8b700
   - lupin_mcp.duplicate_check_status.health_of@359f3dcf7e
 ---
@@ -28,6 +28,6 @@ The first half of `lupin_mcp.duplicate_check_status`. Every function works only 
 - `per_day_usage( lines )` totals runs, judge calls, token counts and notional cost by calendar day, oldest first. A number no run recorded adds nothing; a day with none shows None.
 
 ## Health and schedule
-- `installed_crons( crontab_text )` reads the five-field schedules off the lines that end with this job's tag. An `@reboot` line adds none. It gives an empty list for None or no tagged line.
+- `installed_crons( crontab_text, cron_tag )` reads the five-field schedules off the lines that end with the job row's tag. The default tag is Lupin's, `duplicate-check-daily-lupin`. An `@reboot` line adds none. It gives an empty list for None or no tagged line.
 - `expected_by( last, now, crons )` is the earliest firing of any schedule after the newest run, plus 30 minutes of grace. It is None when no schedule fires within a month, so lateness is then not judged.
 - `health_of` answers `silent` with no run, or none started by that time. It answers `failing` when the newest run failed, `falling_behind` when a backlog exists and clearing does not beat inflow, else `healthy`.
