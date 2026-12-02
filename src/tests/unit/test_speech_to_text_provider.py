@@ -720,6 +720,34 @@ def test_http_raises_runtime_error_on_non_200_response(
     assert exc.value.reason      == "boom-detail"
 
 
+def test_http_error_reason_is_cut_to_200_characters_of_a_long_upstream_body(
+    reset_speech_provider_singleton, mock_config_model_server, monkeypatch, tmp_path
+):
+    """A long upstream body is cut to 200 characters, since the reason reaches the client."""
+    from cosa.memory.speech_to_text_provider import ModelServerHTTPError, SpeechToTextProvider
+    p = SpeechToTextProvider()
+    monkeypatch.setattr(
+        "cosa.memory.speech_to_text_provider.du.get_api_key",
+        lambda name, **kw: "ck_live_" + "x" * 64,
+    )
+
+    audio = tmp_path / "a.mp3"
+    audio.write_bytes( b"fake-audio" )
+
+    long_body    = "<html>" + "x" * 300 + "</html>"
+    bad_response = MagicMock( status_code=502, text=long_body )
+    monkeypatch.setattr(
+        SpeechToTextProvider, "_call_with_retry",
+        staticmethod( lambda fn, **kw: bad_response ),
+    )
+
+    with pytest.raises( ModelServerHTTPError ) as exc:
+        p._transcribe_via_http( str( audio ) )
+
+    assert exc.value.reason == long_body[ :200 ]
+    assert len( exc.value.reason ) == 200
+
+
 def test_http_raises_runtime_error_on_malformed_json(
     reset_speech_provider_singleton, mock_config_model_server, monkeypatch, tmp_path
 ):
