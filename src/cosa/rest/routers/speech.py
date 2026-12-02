@@ -1002,14 +1002,14 @@ async def upload_and_transcribe_wav_file(
           the client's filename contributes only a vetted extension, never a path
         - Whisper transcription is completed on temporary file
         - Processed text is extracted and cleaned from transcription
-        - Entry is logged to InputAndOutputTable with stt_wav type
+        - Entry is logged to InputAndOutputTable with stt_wav type, the transcript as its input
         - Temporary file is always deleted after processing (success or failure)
         - Returns plain text string (different from MP3 JSON response)
-        
+
     Raises:
-        - HTTPException with 500 status if file upload/saving fails
-        - HTTPException with 500 status if Whisper transcription fails
-        - HTTPException with 500 status if I/O table insertion fails
+        - HTTPException 422 if the transcript is empty
+        - HTTPException 503 with Retry-After on GPU OOM
+        - HTTPException 500 with a fixed detail, never the exception text, for any other failure
         
     Args:
         file: WAV audio file upload from client
@@ -1019,53 +1019,20 @@ async def upload_and_transcribe_wav_file(
     Returns:
         str: Transcribed and processed text content
     """
-    try:
-        # Get global debug settings
-        import lupin_app.main as main_module
-        app_debug = main_module.app_debug
-        app_verbose = main_module.app_verbose
-
-        # The extension is kept because the basename travels to the model server,
-        # which may use it; the rest of the client's filename does not (row 27bcdd79).
-        # Phase 3.3 of carve-out: SpeechToTextProvider dispatch. Local mode
-        # preserves the historical _run_whisper_with_retry OOM retry semantics;
-        # remote mode routes via HTTP to the model-server. transcribe_upload runs
-        # it off the event loop, as the v2 routes do (row 7925b6c9).
-        content        = await file.read()
-        processed_text, _ = await transcribe_upload(
-            content,
-            current_user.get( "uid" ) if current_user is not None else None,
-            audio_suffix_from_filename( file.filename, ".wav" ),
-            config_mgr,
-            provider,
-            whisper_pipeline
-        )
-        processed_text = processed_text.strip()
-
-        if app_debug:
-            print(f"WAV transcription: [{processed_text}]")
-        
-        # Add to I/O table
-        insert_stt_io_row(
-            input_type   = "stt_wav",
-            input        = f"WAV file: {file.filename}",
-            output_raw   = processed_text,
-            output_final = processed_text,
-            user         = current_user,
-            debug        = app_debug,
-            verbose      = app_verbose
-        )
-        
-        # Return plain text (different from MP3 endpoint)
-        return processed_text
-
-    except torch.cuda.OutOfMemoryError:
-        print( "[ERROR] WAV transcription failed: CUDA out of memory (after retry)" )
-        raise HTTPException( status_code=503, detail="Server GPU memory temporarily unavailable. Please retry in a few seconds.", headers={ "Retry-After": "5" } )
-
-    except Exception as e:
-        print( f"[ERROR] WAV transcription failed: {e}" )
-        raise HTTPException( status_code=500, detail=f"WAV transcription failed: {str( e )}" )
+    # The extension is kept because the basename travels to the model server, which may
+    # use it; the rest of the client's filename does not (row 27bcdd79). The save, the
+    # off-loop transcription, the io row and the removal are save_and_transcribe's.
+    user_id = current_user.get( "uid" ) if current_user is not None else None
+    text, _, _ = await save_and_transcribe(
+        file, current_user, user_id, provider, whisper_pipeline, config_mgr,
+        input_type       = "stt_wav",
+        log_label        = "WAV transcription",
+        failure_log      = "WAV transcription failed",
+        no_speech_detail = "No speech was recognised in the WAV file.",
+        failure_detail   = "WAV transcription failed. Please try again."
+    )
+    # Return plain text (different from MP3 endpoint)
+    return text
 
 
 async def stream_tts_hybrid(session_id: str, msg: str, ws_manager: WebSocketManager, utterance_id: str = None):

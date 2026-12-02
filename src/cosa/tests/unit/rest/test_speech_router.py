@@ -860,6 +860,9 @@ class TestGetTtsAudioElevenlabs( unittest.IsolatedAsyncioTestCase ):
 # ── upload_and_transcribe_wav_file ──────────────────────────────────────────────
 
 
+WAV_500_DETAIL = "WAV transcription failed. Please try again."
+
+
 class TestUploadAndTranscribeWav( unittest.IsolatedAsyncioTestCase ):
 
     def _file( self, read_side=b"wavbytes" ):
@@ -901,15 +904,14 @@ class TestUploadAndTranscribeWav( unittest.IsolatedAsyncioTestCase ):
         self.assertEqual( result, "hello wav" )
         self._assert_upload_seen_then_removed( "w9876543" )
         self.assertNotIn( "t@t.com", self.provider.path )
-        # Through the shared helper (F5), with the WAV door's type and its debug flag.
-        self._iot.assert_called_once_with( debug=True, verbose=True )
+        # Through the shared helper (F5), with the WAV door's type.
+        self._iot.assert_called_once_with( debug=False, verbose=False )
         row = self._iot.return_value.insert_io_row.call_args.kwargs
         self.assertEqual( ( row[ "input_type" ], row[ "output_raw" ], row[ "output_final" ] ), ( "stt_wav", "hello wav", "hello wav" ) )
-        self.assertTrue( row[ "input" ].startswith( "WAV file: " ) )
+        self.assertEqual( row[ "input" ], "hello wav" )
         self.assertEqual( row[ "user_id" ], self._USER[ "uid" ] )
 
     async def test_success_debug_off( self ):
-        # app_debug False → covers the False arcs of the two `if app_debug:` prints.
         result = await self._call( provider=_RecordingProvider( text="quiet wav" ), debug=False )
         self.assertEqual( result, "quiet wav" )
         self._assert_upload_seen_then_removed( "w9876543" )
@@ -932,15 +934,16 @@ class TestUploadAndTranscribeWav( unittest.IsolatedAsyncioTestCase ):
         with self.assertRaises( HTTPException ) as c:
             await self._call( file=self._file( read_side=ValueError( "early" ) ) )
         self.assertEqual( c.exception.status_code, 500 )
-        self.assertIn( "early", c.exception.detail )
+        self.assertEqual( c.exception.detail, WAV_500_DETAIL )
+        self.assertNotIn( "early", c.exception.detail )
         self.assertIsNone( self.provider.path )
         self.assertEqual( os.listdir( self.upload_dir ), [ ] )
 
     async def test_an_io_row_insert_failure_is_the_500_it_was_before( self ):
         """
-        A5-ii / JB-1: what this door returns when the io-row insert raises. The WAV door's
-        generic handler still puts the exception text in its 500 body — unlike the MP3 door
-        and the new spoken-ask door — and this pins that it is unchanged, not that it is right.
+        A5-ii / JB-1: what this door returns when the io-row insert raises. Rick ruled on
+        1 Dec 2026 that the WAV door follows the shared step: a fixed 500 detail, no
+        exception text, as the MP3 door and the spoken-ask door already do.
 
         RED ON: a helper that swallows the error (John's M9) — the door would return the text.
         """
@@ -948,7 +951,8 @@ class TestUploadAndTranscribeWav( unittest.IsolatedAsyncioTestCase ):
             await self._call( provider=_RecordingProvider( text="hello wav" ),
                               io_insert_raises=RuntimeError( "db down" ) )
         self.assertEqual( c.exception.status_code, 500 )
-        self.assertEqual( c.exception.detail, "WAV transcription failed: db down" )
+        self.assertEqual( c.exception.detail, WAV_500_DETAIL )
+        self.assertNotIn( "db down", c.exception.detail )
         self._iot.return_value.insert_io_row.assert_called_once()
         self._assert_upload_seen_then_removed( "w9876543" )
 
@@ -960,24 +964,29 @@ class TestUploadAndTranscribeWav( unittest.IsolatedAsyncioTestCase ):
         self.assertEqual( c.exception.detail, "Server GPU memory temporarily unavailable. Please retry in a few seconds." )
         self.assertEqual( c.exception.headers, { "Retry-After": "5" } )
 
-    async def test_pin_provider_failure_500_detail_carries_the_exception_text( self ):
-        """Pin: the WAV door's 500 detail for a provider failure, exactly."""
+    async def test_pin_provider_failure_500_detail_has_no_exception_text( self ):
+        """Pin: the WAV door's 500 detail for a provider failure, exactly (Rick, 1 Dec 2026)."""
         with self.assertRaises( HTTPException ) as c:
             await self._call( provider=_RecordingProvider( raises=ValueError( "bad audio" ) ) )
         self.assertEqual( c.exception.status_code, 500 )
-        self.assertEqual( c.exception.detail, "WAV transcription failed: bad audio" )
+        self.assertEqual( c.exception.detail, WAV_500_DETAIL )
+        self.assertNotIn( "bad audio", c.exception.detail )
 
-    async def test_pin_io_row_input_is_the_wav_file_name( self ):
-        """Pin: the io-row input is "WAV file: <name>", not the transcript."""
+    async def test_pin_io_row_input_is_the_transcript( self ):
+        """Pin: the io-row input is the stripped transcript, not the file name (Rick, 1 Dec 2026)."""
         await self._call( provider=_RecordingProvider( text="  hello wav " ) )
         row = self._iot.return_value.insert_io_row.call_args.kwargs
-        self.assertEqual( row[ "input" ], "WAV file: rec.wav" )
+        self.assertEqual( row[ "input" ], "hello wav" )
+        self.assertNotIn( "rec.wav", row[ "input" ] )
 
-    async def test_pin_an_empty_transcript_is_returned_as_empty_text( self ):
-        """Pin: no speech comes back as "" with an io row written, not a 422."""
-        result = await self._call( provider=_RecordingProvider( text="   " ) )
-        self.assertEqual( result, "" )
-        self._iot.return_value.insert_io_row.assert_called_once()
+    async def test_pin_an_empty_transcript_is_a_422_with_no_io_row( self ):
+        """Pin: no speech is a 422 and writes no io row, as in the shared step (Rick, 1 Dec 2026)."""
+        with self.assertRaises( HTTPException ) as c:
+            await self._call( provider=_RecordingProvider( text="   " ) )
+        self.assertEqual( c.exception.status_code, 422 )
+        self.assertEqual( c.exception.detail, "No speech was recognised in the WAV file." )
+        self._iot.return_value.insert_io_row.assert_not_called()
+        self._assert_upload_seen_then_removed( "w9876543" )
 
     async def test_the_client_filename_never_reaches_the_path( self ):
         """The old helper built `/tmp/<uuid>-<file.filename>`: a `../` in the client's
