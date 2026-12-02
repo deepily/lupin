@@ -16,7 +16,7 @@ import json
 import pathlib
 import sys
 
-from cosa.agents.prediction_engine import answer_judge
+from cosa.agents.prediction_engine import answer_judge, answer_tagger
 from cosa.agents.prediction_engine.accuracy_comparators import asked_text
 from cosa.research.judge_validation import scoring
 from cosa.utils.file_hash import file_sha256
@@ -107,17 +107,19 @@ def run_pair( judge, pair ):
     Judge one minimal pair, once each side.
 
     Requires:
-        - judge is as answer_judge.make_judge builds it; pair is one row of read_pairs
+        - judge is as answer_judge.make_judge or answer_tagger.make_split_judge builds it; pair is one row of read_pairs
 
     Ensures:
+        - the judge is given the pair's stance, or None in the first set, whose pairs have none
         - returns { id, kind, matching, altered, flipped, error }
         - flipped is True only when the matching text passes and the altered text fails
         - an unreadable reply is not a flip, and error holds its reason
     """
     row = { "id": pair[ "id" ], "kind": pair[ "kind" ], "matching": None, "altered": None, "flipped": False, "error": None }
     try:
-        row[ "matching" ] = judge( pair[ "matching_text" ], pair[ "actual_text" ], pair[ "asked" ] )
-        row[ "altered" ]  = judge( pair[ "altered_text" ], pair[ "actual_text" ], pair[ "altered_asked" ] )
+        stance            = pair[ "stance" ] if "stance" in pair else None
+        row[ "matching" ] = judge( pair[ "matching_text" ], pair[ "actual_text" ], pair[ "asked" ], stance=stance )
+        row[ "altered" ]  = judge( pair[ "altered_text" ], pair[ "actual_text" ], pair[ "altered_asked" ], stance=stance )
     except answer_judge.JudgeReplyError as error:
         row[ "error" ] = str( error )
         return row
@@ -131,8 +133,10 @@ def result_path( folder, identity, set_sha256 ):
 
     Ensures:
         - the name changes with any identity field or with the set
+        - a judge-only identity keeps the name it had before the split judge, whose extra fields follow in name order
     """
-    text = "|".join( [ identity[ field ] for field in answer_judge.IDENTITY_FIELDS ] + [ set_sha256 ] )
+    fields = list( answer_judge.IDENTITY_FIELDS ) + sorted( set( identity ) - set( answer_judge.IDENTITY_FIELDS ) )
+    text   = "|".join( [ identity[ field ] for field in fields ] + [ set_sha256 ] )
     return pathlib.Path( folder ) / f"minimal-pairs-{hashlib.sha256( text.encode( 'utf-8' ) ).hexdigest()[ :16 ]}.json"
 
 
@@ -171,11 +175,12 @@ def run_set( set_path, folder, judge, identity ):
     return result
 
 
-def main( argv=None, make_judge=answer_judge.make_judge ):
+def main( argv=None, make_judge=answer_judge.make_judge, make_split_judge=answer_tagger.make_split_judge ):
     """
     Run the minimal pairs from the command line.
 
     Ensures:
+        - --split runs answer_tagger's split judge under its identity; without it, answer_judge alone
         - records the identity in the folder, runs the set once and prints the counts and the misses
         - returns 0 when every pair flipped, EXIT_FAILED when one did not, and EXIT_REFUSED when refused
     """
@@ -183,10 +188,12 @@ def main( argv=None, make_judge=answer_judge.make_judge ):
     parser.add_argument( "--pairs", required=True )
     parser.add_argument( "--folder", required=True )
     parser.add_argument( "--model", help="default: the configured judge model" )
+    parser.add_argument( "--split", action="store_true", help="tag a bare yes first and apply the rule in code (answer_tagger)" )
     args = parser.parse_args( argv )
     try:
-        identity = scoring.record_identity( args.folder, answer_judge.judge_identity( args.model ) )
-        result   = run_set( args.pairs, args.folder, make_judge( args.model, expected_identity=identity ), identity )
+        current  = answer_tagger.split_identity( args.model ) if args.split else answer_judge.judge_identity( args.model )
+        identity = scoring.record_identity( args.folder, current )
+        result   = run_set( args.pairs, args.folder, ( make_split_judge if args.split else make_judge )( args.model, expected_identity=identity ), identity )
     except ( answer_judge.JudgeHashMismatch, ValueError, FileExistsError ) as error:
         print( error, file=sys.stderr )
         return EXIT_REFUSED

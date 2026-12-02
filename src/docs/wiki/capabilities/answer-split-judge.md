@@ -1,0 +1,21 @@
+---
+capability: answer-split-judge
+---
+# The split answer judge
+
+`cosa.agents.prediction_engine.answer_tagger` follows Rick's ruling of 2 Dec 2026, "Split the job". A model tags a forecast of a bare yes, and code decides whether it is a miss. Every other pair goes to the judge on [[judge-validation]], unchanged.
+
+## Route and tags
+- `make_split_judge` returns `judge( predicted_text, actual_text, asked, stance=None )`.
+- A bare yes is stance `yes` with no answer text (`is_bare_yes`). It is tagged with the rubric `src/conf/prompts/answer-tagger-rubric.txt`, and the model sees only the question and the forecast.
+- `parse_tags` reads `adds` (`none`, `condition` or `other`) and `changes_work` (`yes` or `no` for a condition, else null). A condition must quote the forecast.
+- A step or a wait the standing process already requires, such as a memento before a clear, counts as `changes_work` `no`.
+
+## The rule in code
+- `material_of` applies Rick's rule of 1 Dec. `none` passes, and so does a condition that does not change the work. A condition that changes the work is a miss.
+- A bare yes tagged `other` goes on to `answer_judge`.
+- Each verdict carries `route` (`tagger` or `judge`), the three tags and `tagger_reply`.
+
+## Identity
+- `split_identity` is the judge's identity plus `tagger_rubric_sha256` and `tagger_prompt_sha256`. `check_identity` refuses a field only one side carries.
+- `scoring run --split` and `flips --split` judge with it, and the judge is given each pair's stance.

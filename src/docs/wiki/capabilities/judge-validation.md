@@ -12,16 +12,16 @@ pins: [
 ]
 ---
 # The answer judge and its validation
-The answer judge says whether a forecast keeps every restriction of the real answer and adds nothing that changes what is done. `cosa.research.judge_validation` checks it against human labels before it scores anything. Rick labels disputed pairs on [[judge-validation-pair-page]].
+The answer judge says whether a forecast keeps every restriction of the real answer and adds nothing that changes what is done. `cosa.research.judge_validation` checks it against human labels before it scores anything. Rick labels disputed pairs on [[judge-validation-pair-page]]. A bare yes can go through the split judge on [[answer-split-judge]] first.
 
 ## The judge (`answer_judge`)
-- `make_judge` returns `judge( predicted_text, actual_text, asked )`. `asked` is what was put to the person, has no default and may be `None`.
+- `make_judge` returns `judge( predicted_text, actual_text, asked, stance=None )`. `asked` is what was put to the person, has no default and may be `None`. `stance` is accepted so callers treat both judges alike; this judge ignores it.
 - `build_user_prompt` puts asked, actual and predicted in tags no text can close; a blank one reads `(none)`.
 - The model splits the two answers into atoms, never the question; `parse_verdict` computes the two booleans from them.
 - A predicted atom that only repeats the question is `restates`. An actual atom the question already requires is `already_asked`. Both must quote the question, and count as kept or supported.
 - Two empty texts pass with no model call. A `harmless` predicted atom, such as a remark or a reason, is not an invention. An added condition, limit, permission or action is one only if it changes what Claude does. A wording difference counts against coverage on the same test.
 - It calls bounded Claude Code. The model id is the INI key `principle learner answer judge model`.
-- `judge_identity` holds the model id, a hash of the rubric `src/conf/prompts/answer-judge-rubric.txt` and a prompt hash. The prompt hash covers the transport profile, the prompt and question writers, the reader and the status words. Any difference raises `JudgeHashMismatch`.
+- `judge_identity` holds the model id, a hash of the rubric `src/conf/prompts/answer-judge-rubric.txt` and a prompt hash. The prompt hash covers the transport profile, the prompt and question writers, the reader and the status words. Any difference raises `JudgeHashMismatch`. `check_identity` also refuses a field that only one side carries, so a judge-only identity and a split one never pass for each other.
 
 ## The sample and the labels (`draw`, `labels`)
 - `draw` keeps only pairs the judge would be asked about, from the eligible arms. It writes the sample once, with blind answer and forecast files for the readers. A yes/no answer row shows the stance, and a blank condition reads "no condition added".
@@ -30,7 +30,7 @@ The answer judge says whether a forecast keeps every restriction of the real ans
 - `labels` settles one truth label per pair from two readers and Rick's export. Rick's answer decides over agreement.
 
 ## The report and the pairs (`scoring`, `flips`)
-- `scoring run` judges the sample and resumes if interrupted. `--cards` writes `asked` into a sample drawn without it. `scoring report` needs sensitivity and specificity of at least 0.90, with their lower bounds.
+- `scoring run` judges the sample and resumes if interrupted. It passes each pair's stance to the judge. `--cards` writes `asked` into a sample drawn without it. `scoring report` needs sensitivity and specificity of at least 0.90, with their lower bounds.
 - Adoption is per card type, and per stance for yes/no, in `types`; pooled figures are secondary. `report` exits 0 only when each unit named by `--adopt` is validated. `--floor-unit` says whether the floor of 30 counts pairs or distinct cards.
 - The report also splits agreement, per arm and card type, by whether the forecast refers to an earlier answer. With two `--references` files it gives the readers' agreement on conditions, by wording and by quoted words. Both match rules were chosen after seeing the counts, and neither is a pass line.
 - `flips` runs 24 minimal pairs, once per judge identity and set. Keep those pairs for that run alone.

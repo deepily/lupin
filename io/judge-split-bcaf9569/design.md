@@ -103,3 +103,10 @@ This is development evidence, not a validation. There is no fresh draw and no la
 5. **Noise.** Three runs separate a shift of about 10 calls at best (the 1 Dec same-wording spread was 7–12).
 6. **Cost.** `other` pairs take two model calls.
 7. **Still owed from before.** The wiki page judge-validation still shows `judge(predicted, actual)`; it gets updated in the same build.
+
+## Amendment, 2 Dec 2026 (Cheech's go on b08dc5fe6)
+
+- `changes_work` is `yes` when the seat would do a step or a wait it would not otherwise do. A wait the standing process already requires is `no`, such as a memento verified before a clear or a card parked on its trigger. That follows Rick's wording of 1 Dec, "a hedge about something that happens anyway is not a miss". The memento example in the ruling was Cheech's gloss, and Cheech is asking Rick to confirm.
+- So risk 1 shrinks. Items #9, #13 and #19 can now come out `no`, which agrees with Rick's labels.
+- Another seat writes the blind tag 1 reference and `tagger_pairs.json`, and is not shown the tagger rubric. This build writes neither.
+- The build makes no model run.

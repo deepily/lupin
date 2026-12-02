@@ -23,7 +23,7 @@ import json
 import pathlib
 import sys
 
-from cosa.agents.prediction_engine import answer_judge
+from cosa.agents.prediction_engine import answer_judge, answer_tagger
 from cosa.repo.doc_lint import harness_report, judge_comparison
 from cosa.repo.duplicate_check.proof import ledger_agreement
 from cosa.repo.labelling import errors as er
@@ -100,9 +100,11 @@ def judge_row( judge, pair ):
     Judge one sampled pair and shape the row the verdict file keeps.
 
     Requires:
-        - judge is as answer_judge.make_judge builds it; pair has pair_id, predicted_text, actual_text and asked
+        - judge is as answer_judge.make_judge or answer_tagger.make_split_judge builds it; pair has pair_id,
+          predicted_text, actual_text and asked, and stance when it is a yes/no pair
 
     Ensures:
+        - the judge is given the pair's stance, or None when the pair has none
         - returns the verdict with pair_id and material
         - an unreadable reply gives material None with the reason and the raw reply
 
@@ -110,7 +112,7 @@ def judge_row( judge, pair ):
         - whatever the model call raises: an outage is not a verdict, so nothing is recorded for it
     """
     try:
-        verdict = judge( pair[ "predicted_text" ], pair[ "actual_text" ], pair[ "asked" ] )
+        verdict = judge( pair[ "predicted_text" ], pair[ "actual_text" ], pair[ "asked" ], stance=pair[ "stance" ] if "stance" in pair else None )
     except answer_judge.JudgeReplyError as error:
         return { "pair_id": pair[ "pair_id" ], "material": None, "error": str( error ), "raw_reply": error.raw_reply }
     return dict( verdict, pair_id=pair[ "pair_id" ], material=says_material( verdict ) )
@@ -613,11 +615,12 @@ def atom_figures( pair_ids, files ):
     return out
 
 
-def main( argv=None, make_judge=answer_judge.make_judge ):
+def main( argv=None, make_judge=answer_judge.make_judge, make_split_judge=answer_tagger.make_split_judge ):
     """
     Judge a drawn sample ( run ) or report it ( report ) from the command line.
 
     Ensures:
+        - --split judges with answer_tagger's split judge and records its identity; without it, answer_judge alone
         - run records the identity, judges what is missing, and returns 0
         - report writes the report file with the sha256 of each input, prints it, and returns 0 only when every
           unit named by --adopt is validated, else EXIT_FAILED
@@ -630,6 +633,7 @@ def main( argv=None, make_judge=answer_judge.make_judge ):
     parser.add_argument( "--folder", required=True, help="holds sample.jsonl, the identity, the verdicts and the report" )
     parser.add_argument( "--model", help="default: the configured judge model" )
     parser.add_argument( "--workers", type=int, default=WORKERS )
+    parser.add_argument( "--split", action="store_true", help="tag a bare yes first and apply the rule in code (answer_tagger)" )
     parser.add_argument( "--cards", help="run only: cards.jsonl, to write asked into a sample drawn without it" )
     parser.add_argument( "--labels" )
     parser.add_argument( "--key" )
@@ -640,11 +644,11 @@ def main( argv=None, make_judge=answer_judge.make_judge ):
     folder = pathlib.Path( args.folder )
     sample = jsonl_file.read_jsonl( folder / "sample.jsonl" )
     try:
-        current = answer_judge.judge_identity( args.model )
+        current = answer_tagger.split_identity( args.model ) if args.split else answer_judge.judge_identity( args.model )
         if args.step == "run":
             if args.cards: sample = draw.with_asked( sample, draw.card_rows( args.cards, sorted( { row[ "notification_id" ] for row in sample } ) ) )
             identity = record_identity( folder, current )
-            judge    = make_judge( args.model, expected_identity=identity )
+            judge    = ( make_split_judge if args.split else make_judge )( args.model, expected_identity=identity )
             print( f"judged {run_judge( sample, judge, identity, folder / 'verdicts.jsonl', args.workers )} pairs" )
             return 0
         if None in ( args.labels, args.key, args.floor_unit, args.adopt ): raise ValueError( "report needs --labels, --key, --floor-unit and --adopt" )

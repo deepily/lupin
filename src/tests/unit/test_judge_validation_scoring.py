@@ -21,7 +21,7 @@ def verdict( ok ):
     return { "keeps_every_restriction": ok, "invents_nothing": True, "request_settings": { "model": "m", "sampling": {} } }
 
 
-def judge_by_text( predicted, actual, asked ):
+def judge_by_text( predicted, actual, asked, stance=None ):
     """Pass when the texts agree; 'garble' is an unreadable reply."""
     if predicted == "garble": raise aj.JudgeReplyError( "unreadable", "???" )
     return verdict( predicted == actual )
@@ -80,13 +80,13 @@ def test_the_run_resumes_and_keeps_unreadable_replies( tmp_path ):
 def test_a_verdict_file_from_another_judge_stops_the_run_before_any_call( tmp_path ):
     out = tmp_path / "verdicts.jsonl"
     out.write_text( json.dumps( { "pair_id": "p1", "identity": OTHER } ) + "\n" )
-    def never( *args ): raise AssertionError( "called" )
+    def never( *args, **kwargs ): raise AssertionError( "called" )
     with pytest.raises( aj.JudgeHashMismatch ):
         scoring.run_judge( [ sample_row( 2 ) ], never, IDENTITY, out )
 
 
 def test_an_outage_is_not_recorded_as_a_verdict( tmp_path ):
-    def down( *args ): raise RuntimeError( "outage" )
+    def down( *args, **kwargs ): raise RuntimeError( "outage" )
     with pytest.raises( RuntimeError, match="outage" ):
         scoring.run_judge( [ sample_row( 1 ) ], down, IDENTITY, tmp_path / "v.jsonl" )
     assert ( tmp_path / "v.jsonl" ).read_text() == ""
@@ -246,7 +246,7 @@ def test_the_command_runs_then_reports( tmp_path, capsys, agree, code ):
         row[ "actual_text" ]    = "b" if label[ "material_error" ] == agree else "a"
     folder = tmp_path / "v"
     args   = write_folder( folder, parts )
-    maker  = lambda model, expected_identity: ( lambda p, a, q: dict( verdict( p == a ), identity=expected_identity ) )
+    maker  = lambda model, expected_identity: ( lambda p, a, q, stance=None: dict( verdict( p == a ), identity=expected_identity ) )
     assert scoring.main( [ "run", "--folder", str( folder ) ], make_judge=maker ) == 0
     assert "judged 60 pairs" in capsys.readouterr().out
     assert scoring.main( [ "report" ] + args ) == code
@@ -432,7 +432,7 @@ def test_the_command_exits_on_the_adopted_units_alone( tmp_path, capsys, adopt, 
     folder = tmp_path / "v"
     args   = write_folder( folder, parts )
     args   = args[ :args.index( "--adopt" ) ] + [ word for name in adopt for word in ( "--adopt", name ) ]
-    maker  = lambda model, expected_identity: ( lambda p, a, q: dict( verdict( p == a ), identity=expected_identity ) )
+    maker  = lambda model, expected_identity: ( lambda p, a, q, stance=None: dict( verdict( p == a ), identity=expected_identity ) )
     scoring.main( [ "run", "--folder", str( folder ) ], make_judge=maker )
     assert scoring.main( [ "report" ] + args ) == code
     assert ( folder / "report.json" ).exists() is ( code != scoring.EXIT_REFUSED )
@@ -500,7 +500,7 @@ def test_the_report_command_carries_atom_agreement_and_its_input_shas( tmp_path,
     parts  = typed( "open_ended", 1, 0, 1, 0 )
     folder = tmp_path / "v"
     args   = write_folder( folder, parts )
-    scoring.main( [ "run", "--folder", str( folder ) ], make_judge=lambda model, expected_identity: ( lambda p, a, q: dict( verdict( True ), identity=expected_identity ) ) )
+    scoring.main( [ "run", "--folder", str( folder ) ], make_judge=lambda model, expected_identity: ( lambda p, a, q, stance=None: dict( verdict( True ), identity=expected_identity ) ) )
     scoring.main( [ "report" ] + args )
     assert json.loads( ( folder / "report.json" ).read_text() )[ "atom_agreement" ] is None
     one  = references( tmp_path / "a.jsonl", { "p0": [ ( "x", "x" ) ], "p1": [] } )
@@ -524,6 +524,6 @@ def test_a_run_given_the_cards_writes_the_question_into_a_sample_drawn_without_i
     cards.write_text( "".join( json.dumps( { "notification_id": r[ "notification_id" ], "response_type": "yes_no", "message": "Go?", "abstract": None,
                                              "options": None, "answer": "stored-answer" } ) + "\n" for r in sample ) )
     seen  = []
-    maker = lambda model, expected_identity: ( lambda p, a, q: seen.append( q ) or dict( verdict( True ), identity=expected_identity ) )
+    maker = lambda model, expected_identity: ( lambda p, a, q, stance=None: seen.append( q ) or dict( verdict( True ), identity=expected_identity ) )
     assert scoring.main( [ "run", "--folder", str( folder ), "--cards", str( cards ), "--workers", "1" ], make_judge=maker ) == 0
     assert seen == [ "Question: Go?\nThey answered: yes" ] * 2
