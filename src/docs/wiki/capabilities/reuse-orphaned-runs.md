@@ -1,6 +1,6 @@
 ---
 capability: reuse-orphaned-runs
-pin_algorithm: py3.13.x58e977/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - lupin_mcp.reuse_orphans.pid_of@fa7161a151
   - lupin_mcp.reuse_orphans.orphans@27bd103d72

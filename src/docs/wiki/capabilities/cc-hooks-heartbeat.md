@@ -1,6 +1,6 @@
 ---
 capability: cc-hooks-heartbeat
-pin_algorithm: py3.13.x58e977/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - lupin_cli.claude_code.hooks.lib.heartbeat_decision.decide_heartbeat@28e20262a7
   - lupin_cli.claude_code.hooks.lib.heartbeat_hold.is_honored@7ea3872543

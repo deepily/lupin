@@ -1,6 +1,6 @@
 ---
 capability: symbol-index
-pin_algorithm: py3.13.x58e977/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.repo.symindex.__main__.main@051e679c18
   - cosa.repo.symindex.build.build@a41852833c

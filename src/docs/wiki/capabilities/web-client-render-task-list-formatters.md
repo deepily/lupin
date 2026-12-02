@@ -1,6 +1,6 @@
 ---
 capability: web-client-render-task-list-formatters
-pin_algorithm: py3.13.x58e977/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - src.lupin_app.static.js.multiplexer.render.taskListModel.formatTaskBlockedBy@d51ef3cb0a
   - src.lupin_app.static.js.multiplexer.render.taskListModel.taskStatusClass@35350efe92

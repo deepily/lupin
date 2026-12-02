@@ -1,6 +1,6 @@
 ---
 capability: prediction-history-recovery
-pin_algorithm: py3.13.x58e977/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.agents.prediction_engine.ask_family.classify_asks@1bbd58d887
   - cosa.agents.prediction_engine.history_derive.meaning_structure@05bb49ae54

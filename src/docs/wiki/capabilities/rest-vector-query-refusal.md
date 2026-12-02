@@ -1,6 +1,6 @@
 ---
 capability: rest-vector-query-refusal
-pin_algorithm: py3.13.x58e977/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.rest.db.vector_errors.QueryVectorRefused@124e91cae6
   - cosa.rest.db.repositories.prediction_decision_repository.refuse_unusable_cosine_query@5664ba723f

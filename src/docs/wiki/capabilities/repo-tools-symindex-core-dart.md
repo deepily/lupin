@@ -1,6 +1,6 @@
 ---
 capability: repo-tools-symindex-core-dart
-pin_algorithm: py3.13.x58e977/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.repo.symindex.dart_extractor.check_dependencies@363b1eacef
   - cosa.repo.symindex.dart_extractor.extract_dart@b1ad7442ff

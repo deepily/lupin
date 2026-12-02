@@ -1,6 +1,6 @@
 ---
 capability: symindex-repo-names-and-coverage
-pin_algorithm: py3.13.x58e977/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.repo.symindex.__main__.coverage_gap@ba603d47cd
   - cosa.repo.symindex.paths.wiki_root@fdfe34dfe0

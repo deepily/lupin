@@ -1,6 +1,6 @@
 ---
 capability: prediction-candidate-filter
-pin_algorithm: py3.13.x58e977/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.agents.prediction_engine.candidate_filter.thin_candidates@942d13e31b
   - cosa.agents.prediction_engine.candidate_filter.rank_with_category@50a90cea9d

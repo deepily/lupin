@@ -1,6 +1,6 @@
 ---
 capability: preference-replay-paired-statistics
-pin_algorithm: py3.13.x58e977/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.research.preference_replay.pairing.pair_by_ask@038666c1d2
   - cosa.research.preference_replay.power.minimum_detectable_gain@b778a9985d

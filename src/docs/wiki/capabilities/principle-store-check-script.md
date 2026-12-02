@@ -1,6 +1,6 @@
 ---
 capability: principle-store-check-script
-pin_algorithm: py3.13.x58e977/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - scripts.check_principle_store_speed.module_at@469e250ab2
   - scripts.check_principle_store_speed.old_code@61f1985332

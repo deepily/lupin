@@ -1,6 +1,6 @@
 ---
 capability: repo-tools-seam-contracts
-pin_algorithm: py3.13.x58e977/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.repo.symindex.spec.IndexSpec@8cb186ff48
   - cosa.repo.symindex.spec.detected_spec@7a0be26984

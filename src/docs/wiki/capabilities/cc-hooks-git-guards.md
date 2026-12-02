@@ -1,6 +1,6 @@
 ---
 capability: cc-hooks-git-guards
-pin_algorithm: py3.13.x58e977/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - lupin_cli.claude_code.hooks.pre_tool_use.main@c45a66281d
   - lupin_cli.claude_code.hooks.lib.stash_guard.stash_deny_reason@13e37ff81e

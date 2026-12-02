@@ -1,6 +1,6 @@
 ---
 capability: rest-data-repos-proxy-predictions
-pin_algorithm: py3.13.x58e977/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.rest.db.repositories.prediction_decision_repository.PredictionDecisionRepository@6d8c5b6a79
   - cosa.rest.db.repositories.prediction_log_repository.PredictionLogRepository@8e030e215a

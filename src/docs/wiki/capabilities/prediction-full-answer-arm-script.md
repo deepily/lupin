@@ -1,6 +1,6 @@
 ---
 capability: prediction-full-answer-arm-script
-pin_algorithm: py3.13.x58e977/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - scripts.full_answer_arm.add_missing_columns@2405ac5b68
   - scripts.full_answer_arm.prepare_copy@5155fba8e4

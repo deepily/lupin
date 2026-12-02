@@ -1,6 +1,6 @@
 ---
 capability: repo-tools-code-health-repo-context
-pin_algorithm: py3.13.x58e977/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.repo.code_health_settings.repo_context@ec4ee23de3
   - cosa.repo.code_health_settings.read_required_text@8d2476f0d9

@@ -1,6 +1,6 @@
 ---
 capability: reuse-shadow-pending-cap
-pin_algorithm: py3.13.x58e977/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - lupin_mcp.reuse_shadow.pending_cap@eb05ff5be4
   - lupin_mcp.reuse_shadow.pending_cap_for@6b559fa2bd

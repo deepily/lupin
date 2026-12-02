@@ -1,6 +1,6 @@
 ---
 capability: utils-polling
-pin_algorithm: py3.13.x58e977/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.utils.polling.poll_until@40ba3c0807
   - cosa.utils.polling.wait_for_server@1531ce22e1

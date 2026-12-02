@@ -1,6 +1,6 @@
 ---
 capability: swe-team-orchestrator
-pin_algorithm: py3.13.x58e977/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.agents.swe_team.job.SweTeamJob@f406f3a6e2
   - cosa.agents.swe_team.job.SweTeamJob.do_all@ea4b930824

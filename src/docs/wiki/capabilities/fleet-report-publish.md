@@ -1,6 +1,6 @@
 ---
 capability: fleet-report-publish
-pin_algorithm: py3.13.x58e977/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - lupin_mcp.fleet_report_tools.publish_fleet_report_impl@3d039f5a3d
   - lupin_mcp.fleet_report_tools.mark_fleet_report_tool@d3be66a1b6

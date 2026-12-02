@@ -1,6 +1,6 @@
 ---
 capability: web-client-render-action-required-interactive
-pin_algorithm: py3.13.x58e977/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - src.lupin_app.static.js.multiplexer.render.templates.actionRequiredInteractive.renderActionRequiredInteractive@014a28433b
   - src.lupin_app.static.js.multiplexer.render.templates.actionRequiredInteractive.buildYesNo@174e6245c7

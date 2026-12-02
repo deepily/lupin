@@ -1,6 +1,6 @@
 ---
 capability: judge-validation-pair-page
-pin_algorithm: py3.13.x58e977/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.research.judge_validation.pair_page.read_pairs@c808bc7f5b
   - cosa.research.judge_validation.pair_page.read_reader@2d6c663b4a

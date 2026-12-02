@@ -1,6 +1,6 @@
 ---
 capability: fleet-report-routes
-pin_algorithm: py3.13.x58e977/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.rest.fleet_report_schema.NowWork@d3903bf1b9
   - cosa.rest.fleet_report_schema.FinishedWork@f4d74e7727

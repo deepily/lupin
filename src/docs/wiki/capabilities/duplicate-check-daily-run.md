@@ -1,6 +1,6 @@
 ---
 capability: duplicate-check-daily-run
-pin_algorithm: py3.13.x58e977/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - lupin_mcp.duplicate_check_daily.Counting@2862e10027
   - lupin_mcp.duplicate_check_daily.findings_of@4804dc46a8

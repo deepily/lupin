@@ -1,6 +1,6 @@
 ---
 capability: preference-replay-arm-summary
-pin_algorithm: py3.13.x58e977/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.research.preference_replay.arm_summary.summarize_arm@6565c46a66
   - cosa.research.preference_replay.arm_summary.per_arm_summary@4556c638a2

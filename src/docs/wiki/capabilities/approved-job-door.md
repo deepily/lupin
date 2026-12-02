@@ -1,6 +1,6 @@
 ---
 capability: approved-job-door
-pin_algorithm: py3.13.x58e977/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.rest.approved_jobs.JobKind@3c63b85959
   - cosa.rest.approved_jobs.job_kind@5aae721c0e

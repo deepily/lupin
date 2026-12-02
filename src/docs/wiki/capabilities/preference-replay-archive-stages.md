@@ -1,6 +1,6 @@
 ---
 capability: preference-replay-archive-stages
-pin_algorithm: py3.13.x58e977/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.research.preference_replay.archive_replay.WorkFolder@6a5fba0068
   - cosa.research.preference_replay.archive_replay.load_state@2204be7068

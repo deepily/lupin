@@ -1,6 +1,6 @@
 ---
 capability: duplicate-check-daily-repo-parts
-pin_algorithm: py3.13.x58e977/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - lupin_mcp.duplicate_check_daily.live_owner_notice@8949d3db23
   - lupin_mcp.duplicate_check_daily.settings_of@3580396794

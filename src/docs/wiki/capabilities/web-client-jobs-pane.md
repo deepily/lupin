@@ -1,6 +1,6 @@
 ---
 capability: web-client-jobs-pane
-pin_algorithm: py3.13.x58e977/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - src.lupin_app.static.js.multiplexer.render.BackgroundJobsRenderer.BackgroundJobsRendererImpl@7a0338432f
   - src.lupin_app.static.js.multiplexer.render.BackgroundJobsRenderer.createBackgroundJobsRenderer@5fb9926bb5

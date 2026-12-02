@@ -1,6 +1,6 @@
 ---
 capability: duplicate-check-test-code
-pin_algorithm: py3.13.x58e977/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - lupin_mcp.duplicate_check_daily.is_test_code@ec5d315c8f
   - lupin_mcp.duplicate_check_daily.without_test_code@d90d051822

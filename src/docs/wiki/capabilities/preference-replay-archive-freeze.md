@@ -1,6 +1,6 @@
 ---
 capability: preference-replay-archive-freeze
-pin_algorithm: py3.13.x58e977/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.research.preference_replay.archive_replay.tree_state@afa6989ed8
   - cosa.research.preference_replay.archive_replay.current_freeze@bebc3294ed

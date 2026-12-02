@@ -1,6 +1,6 @@
 ---
 capability: web-client-jobs-abstract-and-merge
-pin_algorithm: py3.13.x58e977/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - src.lupin_app.static.js.multiplexer.jobs.mergedRows.cronOnlyEntry@11fd7447bc
   - src.lupin_app.static.js.multiplexer.jobs.mergedRows.mergeJobs@0352496f4f

@@ -1,6 +1,6 @@
 ---
 capability: rest-data-vector-store-models
-pin_algorithm: py3.13.x58e977/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.rest.db.vector_store_models.InputAndOutput@7a1dd8d380
   - cosa.rest.db.vector_store_models.QuestionEmbedding@13408158ca

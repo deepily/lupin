@@ -1,6 +1,6 @@
 ---
 capability: preference-checkpoint-run-script
-pin_algorithm: py3.13.x58e977/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - scripts.preference_step9_checkpoint_run.final_run@0b427284d3
 ---

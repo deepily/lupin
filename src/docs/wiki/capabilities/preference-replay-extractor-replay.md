@@ -1,6 +1,6 @@
 ---
 capability: preference-replay-extractor-replay
-pin_algorithm: py3.13.x58e977/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.research.preference_replay.extractor_replay.ExtractorReplay@15e5c34947
   - cosa.research.preference_replay.extractor_replay.LeakageError@de8e47e769

@@ -1,6 +1,6 @@
 ---
 capability: prediction-write-in-outcome
-pin_algorithm: py3.13.x58e977/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.agents.prediction_engine.write_in_outcome.write_in_outcome_enabled@376a383046
   - cosa.agents.prediction_engine.write_in_outcome.with_note@77bb822c1a

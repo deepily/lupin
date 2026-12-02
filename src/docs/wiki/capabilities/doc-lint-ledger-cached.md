@@ -1,6 +1,6 @@
 ---
 capability: doc-lint-ledger-cached
-pin_algorithm: py3.13.x58e977/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.repo.doc_lint.harness_runner.cached@0c43294747
 ---

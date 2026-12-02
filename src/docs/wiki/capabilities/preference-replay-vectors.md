@@ -1,6 +1,6 @@
 ---
 capability: preference-replay-vectors
-pin_algorithm: py3.13.x58e977/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.research.preference_replay.question_vectors.EngineChanged@3e88eea1d6
   - cosa.research.preference_replay.question_vectors.cohort_texts@e6423591c5

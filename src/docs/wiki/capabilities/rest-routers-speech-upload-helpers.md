@@ -1,6 +1,6 @@
 ---
 capability: rest-routers-speech-upload-helpers
-pin_algorithm: py3.13.x58e977/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.rest.routers.speech.transcribe_upload@c4822305a1
   - cosa.rest.routers.speech.save_and_transcribe@d473ccce28
