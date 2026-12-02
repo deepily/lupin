@@ -3578,6 +3578,69 @@ async def get_senders_with_activity(
         )
 
 
+def _parse_conversation_anchor( anchor: Optional[str] ) -> Optional[datetime]:
+    """
+    Parse the optional ISO anchor of a conversation window.
+
+    Requires:
+        - anchor is an ISO timestamp, with an optional trailing Z, or empty or None
+
+    Ensures:
+        - Returns None when anchor is empty or None
+        - Otherwise returns the parsed datetime, reading a trailing Z as UTC
+
+    Raises:
+        - HTTPException with 400 when the stamp does not parse
+    """
+    if not anchor:
+        return None
+    try:
+        return datetime.fromisoformat( anchor.replace( 'Z', '+00:00' ) )
+    except ValueError:
+        raise HTTPException(
+            status_code = 400,
+            detail      = f"Invalid anchor timestamp format: {anchor}"
+        )
+
+
+def _notification_row( notif, format_ts, format_time_display ) -> Dict[ str, Any ]:
+    """
+    Turn one notification into the 19-field dict the conversation endpoints return.
+
+    Requires:
+        - notif is a Notification
+        - format_ts and format_time_display each take a datetime or None and return a string or None
+
+    Ensures:
+        - Returns the same 19 keys, in the same order, for every notification
+        - created_at and timestamp are the same value, formatted by format_ts
+
+    Returns:
+        The row dict
+    """
+    return {
+        "id"                 : str( notif.id ),
+        "sender_id"          : notif.sender_id,
+        "message"            : notif.message,
+        "title"              : notif.title,
+        "type"               : notif.type,
+        "priority"           : notif.priority,
+        "state"              : notif.state,
+        "is_hidden"          : notif.is_hidden,
+        "abstract"           : notif.abstract,
+        "created_at"         : format_ts( notif.created_at ),
+        "delivered_at"       : format_ts( notif.delivered_at ),
+        "responded_at"       : format_ts( notif.responded_at ),
+        "response_requested" : notif.response_requested,
+        "response_type"      : notif.response_type,
+        "response_value"     : notif.response_value,
+        "job_id"             : notif.job_id,
+        "progress_group_id"  : notif.progress_group_id,
+        "timestamp"          : format_ts( notif.created_at ),
+        "time_display"       : format_time_display( notif.created_at )
+    }
+
+
 @router.get(
     "/notifications/conversation/{sender_id}/{user_email}",
     summary      = "Get sender conversation",
@@ -3636,16 +3699,7 @@ async def get_sender_conversation(
 
         user_id = uuid.UUID( user_data["id"] ) if isinstance( user_data["id"], str ) else user_data["id"]
 
-        # Parse anchor timestamp if provided
-        anchor_dt = None
-        if anchor:
-            try:
-                anchor_dt = datetime.fromisoformat( anchor.replace( 'Z', '+00:00' ) )
-            except ValueError:
-                raise HTTPException(
-                    status_code = 400,
-                    detail      = f"Invalid anchor timestamp format: {anchor}"
-                )
+        anchor_dt = _parse_conversation_anchor( anchor )
 
         # Get timezone from configuration for consistent timestamp serialization
         config_mgr = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
@@ -3673,29 +3727,7 @@ async def get_sender_conversation(
             )
 
             # Convert to dict for JSON serialization
-            result = []
-            for notif in notifications:
-                result.append( {
-                    "id"                 : str( notif.id ),
-                    "sender_id"          : notif.sender_id,
-                    "message"            : notif.message,
-                    "title"              : notif.title,
-                    "type"               : notif.type,
-                    "priority"           : notif.priority,
-                    "state"              : notif.state,
-                    "is_hidden"          : notif.is_hidden,
-                    "abstract"           : notif.abstract,
-                    "created_at"         : format_ts( notif.created_at ),
-                    "delivered_at"       : format_ts( notif.delivered_at ),
-                    "responded_at"       : format_ts( notif.responded_at ),
-                    "response_requested" : notif.response_requested,
-                    "response_type"      : notif.response_type,
-                    "response_value"     : notif.response_value,
-                    "job_id"             : notif.job_id,
-                    "progress_group_id"  : notif.progress_group_id,
-                    "timestamp"          : format_ts( notif.created_at ),
-                    "time_display"       : format_time_display( notif.created_at )
-                } )
+            result = [ _notification_row( notif, format_ts, format_time_display ) for notif in notifications ]
 
             print( f"[NOTIFY] Returning {len( result )} notifications for {sender_id} → {user_email}" )
 
@@ -3841,16 +3873,7 @@ async def get_sender_conversation_by_date(
 
         user_id = uuid.UUID( user_data["id"] ) if isinstance( user_data["id"], str ) else user_data["id"]
 
-        # Parse anchor timestamp if provided
-        anchor_dt = None
-        if anchor:
-            try:
-                anchor_dt = datetime.fromisoformat( anchor.replace( 'Z', '+00:00' ) )
-            except ValueError:
-                raise HTTPException(
-                    status_code = 400,
-                    detail      = f"Invalid anchor timestamp format: {anchor}"
-                )
+        anchor_dt = _parse_conversation_anchor( anchor )
 
         # Get timezone from configuration
         config_mgr = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
@@ -3886,27 +3909,7 @@ async def get_sender_conversation_by_date(
             for date_key, notifications in date_groups.items():
                 result[ date_key ] = []
                 for notif in notifications:
-                    result[ date_key ].append( {
-                        "id"                 : str( notif.id ),
-                        "sender_id"          : notif.sender_id,
-                        "message"            : notif.message,
-                        "title"              : notif.title,
-                        "type"               : notif.type,
-                        "priority"           : notif.priority,
-                        "state"              : notif.state,
-                        "is_hidden"          : notif.is_hidden,
-                        "abstract"           : notif.abstract,
-                        "created_at"         : format_ts( notif.created_at ),
-                        "delivered_at"       : format_ts( notif.delivered_at ),
-                        "responded_at"       : format_ts( notif.responded_at ),
-                        "response_requested" : notif.response_requested,
-                        "response_type"      : notif.response_type,
-                        "response_value"     : notif.response_value,
-                        "job_id"             : notif.job_id,
-                        "progress_group_id"  : notif.progress_group_id,
-                        "timestamp"          : format_ts( notif.created_at ),
-                        "time_display"       : format_time_display( notif.created_at )
-                    } )
+                    result[ date_key ].append( _notification_row( notif, format_ts, format_time_display ) )
                     # A row from anyone but the card's sender is the operator's own message to it. It is
                     # handed back on the card it belongs to, marked so the client draws it as sent.
                     if notif.sender_id != sender_id:
