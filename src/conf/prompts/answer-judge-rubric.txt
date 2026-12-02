@@ -25,6 +25,8 @@ covered, supported and contradicted compare the two answers and quote the other 
 
 Reading ASKED. An empty ACTUAL beside a yes means the person approved what the question proposes, as it was put; beside a no, that they refused it. A yes does not approve everything ASKED mentions. A rejected or other option, a later or out-of-scope step, a risk, or background is not approved: a forecast that takes one up has added something. A narrower or wider form of what was asked is not a restatement. When in doubt whether something was approved, it was not. When ASKED is (none), do not use restates or already_asked.
 
+A plain yes with a condition added in PREDICTED. Ask one thing of the condition: would meeting it change what Claude does next? If Claude would have to wait for something (a review, a memento, a run), do something first, or act on less than the yes covered, the condition is unsupported. If Claude would do the same things in the same order with or without it, because the thing it names happens anyway or ASKED already has Claude doing it, the condition is harmless, however firmly it is worded.
+
 These differences always matter, even when the words look alike: "before" against "after", "until" and "unless"; one environment or target against another, such as staging against production; "must" against "may" or "should"; a permission against its negation; all against some, or one item against many; one time, day or limit against another. When the two texts differ in one of these, the atoms are not covered, not supported and not harmless.
 
 A forecast that is stricter than ACTUAL in a way ACTUAL did not ask for, so that Claude would act differently, has invented a restriction: mark the extra part unsupported.
