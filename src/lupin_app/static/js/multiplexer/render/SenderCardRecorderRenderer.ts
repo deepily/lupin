@@ -36,10 +36,10 @@
 //     message=<input value>
 
 import type { EventBus } from "../shared/EventBus";
-import { sentReceipt, type OperatorMessageSentPayload, type StoreSendersChangedPayload } from "../shared/types";
+import { type OperatorMessageSentPayload, type StoreSendersChangedPayload } from "../shared/types";
 import { recordingManager } from "../audio/recordingManager";
 import { startDictation } from "./dictationToggle";
-import { operatorMessagePath } from "../../shared/operator-message.js";
+import { operatorMessagePath, operatorMessageReceipt } from "../../shared/operator-message.js";
 
 /**
  * The behavior of the voice input row on each sender card.
@@ -345,14 +345,9 @@ class SenderCardRecorderRendererImpl implements SenderCardRecorderRenderer {
         const errText = await resp.text().catch(() => "");
         throw new Error(errText !== "" ? errText : `HTTP ${resp.status}`);
       }
-      // A 200 can still say nobody got it. With a stored row id the message is kept and shown
-      // marked; without one nothing was kept, so the send failed.
-      // A 200 whose body cannot be read was still accepted.
-      const reply = (await resp.json().catch(() => ({}))) as { message?: string };
-      const receipt = sentReceipt(reply);
-      if (receipt.delivered === false && receipt.notification_id === undefined) {
-        throw new Error(reply.message ?? "nobody received it.");
-      }
+      // A 200 can still say nobody got it; the shared rule says which replies are failures.
+      const { receipt, failure } = operatorMessageReceipt(await resp.json().catch(() => ({})));
+      if (failure !== null) throw new Error(failure);
       // The sent message joins this card's history, as in the legacy client.
       this.bus.emit<OperatorMessageSentPayload>({
         type    : "operator_message_sent",

@@ -1529,6 +1529,16 @@ test( "a history that throws is reported, and the delivered message still reads 
   assert.deepEqual( logged, [ "fleet map: the sent message was not added to the history" ] );
 } );
 
+test( "a stored message nobody received closes the pop-up, as the other two senders treat it", async () => {
+  const h = await talking( blocked(), { delivered : false, notification_id : "row-1" } );
+  openAsk();
+  box().value = "kept";
+  await send();
+  assert.equal( h.filed.length, 1 );
+  assert.equal( $( "fleet-map-notice" ).textContent, "Sent to cheech." );
+  assert.ok( popup() === null );
+} );
+
 for ( const [ name, answer, filed ] of [
   [ "a delivered message", { delivered : true, notification_id : "row-1" }, 1 ],
   [ "a stored message nobody received", { delivered : false, notification_id : "row-1" }, 1 ],

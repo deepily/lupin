@@ -13,7 +13,7 @@
  * The client passes in what differs: how a request is sent, and the approve-link library with its sender.
  */
 
-import { operatorMessagePath } from "./operator-message.js";
+import { operatorMessagePath, operatorMessageReceipt } from "./operator-message.js";
 
 /** Reads the last known snapshot. */
 export const FLEET_MAP_PATH = "/api/fleet/map";
@@ -867,11 +867,11 @@ export function createFleetMap( opts ) {
       if ( popup === mine ) fail( /** @type {Error} */ ( error ).message );
       return;
     }
-    // A 200 can still say nobody got it. A stored message goes to the history either way, because a
-    // reload will load it; the history marks an undelivered one.
-    const undelivered = body && body.delivered === false;
-    // The history gets it even if the pop-up has gone.
-    if ( !undelivered || body.notification_id ) {
+    // A 200 can still say nobody got it; the shared rule says which replies are failures. A kept
+    // message goes to the history either way, because a reload will load it; the history marks an
+    // undelivered one. The history gets it even if the pop-up has gone.
+    const { failure } = operatorMessageReceipt( body );
+    if ( !failure ) {
       try {
         /** @type {any} */ ( messaging ).sent( seatSenderIds( mine.seat ), text, body );
       } catch ( error ) {
@@ -879,8 +879,8 @@ export function createFleetMap( opts ) {
         console.error( "fleet map: the sent message was not added to the history", error );
       }
     }
-    if ( undelivered ) {
-      if ( popup === mine ) fail( body.message || "nobody received it." );
+    if ( failure ) {
+      if ( popup === mine ) fail( failure );
       return;
     }
     if ( popup !== mine ) return;

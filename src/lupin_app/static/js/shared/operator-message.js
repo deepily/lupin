@@ -39,12 +39,40 @@ export function operatorMessagePath( { text, targetUser, from, jobId } ) {
 }
 
 /**
- * Publish the builder for the classic-script page.
+ * Reads a send's response body: the receipt of a kept message, or the reason nobody got it.
+ *
+ * A 200 can still say nobody got the message. With a stored row id the message is kept and shown marked
+ * not delivered; without one nothing was kept, so the send failed. A body that could not be read
+ * (null, undefined, not an object) was still accepted.
+ *
+ * Requires:
+ *     - `body` is any parsed response body
+ *
+ * Ensures:
+ *     - `notification_id` is present only when the body names one as a string
+ *     - `delivered` is present, and `false`, only when the body says nobody got the message
+ *     - `failure` is null unless `delivered === false` and there is no `notification_id`
+ *     - a failure carries the server's `message`, else "nobody received it."
+ *
+ * @param {any} body
+ * @returns {{ receipt: { notification_id?: string, delivered?: false }, failure: string | null }}
+ */
+export function operatorMessageReceipt( body ) {
+  const reply   = body && typeof body === "object" ? body : {};
+  const receipt = /** @type {{ notification_id?: string, delivered?: false }} */ ( {} );
+  if ( typeof reply.notification_id === "string" ) receipt.notification_id = reply.notification_id;
+  if ( reply.delivered === false ) receipt.delivered = false;
+  const failed = receipt.delivered === false && receipt.notification_id === undefined;
+  return { receipt, failure : failed ? ( reply.message || "nobody received it." ) : null };
+}
+
+/**
+ * Publish the builder and the receipt reader for the classic-script page.
  *
  * @param {any} win
  */
 export function publishOnWindow( win ) {
-  win.LUPIN_OPERATOR_MESSAGE = { operatorMessagePath };
+  win.LUPIN_OPERATOR_MESSAGE = { operatorMessagePath, operatorMessageReceipt };
 }
 
 /* c8 ignore next */ // load-time bridge: a node test has no window, a browser always does.

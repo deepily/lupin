@@ -2785,13 +2785,10 @@ class NotificationsUI {
                 throw new Error( errData.detail || `HTTP ${response.status}` );
             }
 
-            // A 200 can still say nobody got it. With a stored row id the message is kept and shown
-            // marked; without one nothing was kept, so the send failed.
-            // A 200 whose body cannot be read was still accepted.
+            // A 200 can still say nobody got it; the shared rule says which replies are failures.
             const reply = await response.json().catch( () => ( {} ) );
-            if ( reply.delivered === false && !reply.notification_id ) {
-                throw new Error( reply.message || 'nobody received it.' );
-            }
+            const { failure } = window.LUPIN_OPERATOR_MESSAGE.operatorMessageReceipt( reply );
+            if ( failure !== null ) throw new Error( failure );
 
             this.log( `[CC-VOICE] Sent to session ${sessionHash}: ${message.substring( 0, 80 )}` );
 

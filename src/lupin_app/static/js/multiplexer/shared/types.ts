@@ -5,6 +5,8 @@
 //        + Notification / Job / SenderRecord / ActionRequiredItem / AudioPlaybackState
 //        + BootCompletePayload (per D-C ratification).
 
+import { operatorMessageReceipt } from "../../shared/operator-message.js";
+
 // ---------------------------------------------------------------------------
 // LupinEventType — string-literal union (hybrid policy per Phase 2 OQ3).
 // Phase 2 emissions + BroadcastChannel whitelist references.
@@ -845,11 +847,7 @@ export type SentReceipt = Pick<OperatorMessageSentPayload, "notification_id" | "
  *   - `delivered` is present, and `false`, only when the body says nobody got the message
  */
 export function sentReceipt(body: unknown): SentReceipt {
-  const reply = (body ?? {}) as { notification_id?: unknown; delivered?: unknown };
-  const receipt: SentReceipt = {};
-  if (typeof reply.notification_id === "string") receipt.notification_id = reply.notification_id;
-  if (reply.delivered === false) receipt.delivered = false;
-  return receipt;
+  return operatorMessageReceipt(body).receipt;
 }
 
 /**
