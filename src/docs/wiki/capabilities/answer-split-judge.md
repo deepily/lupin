@@ -19,3 +19,4 @@ capability: answer-split-judge
 ## Identity
 - `split_identity` is the judge's identity plus `tagger_rubric_sha256` and `tagger_prompt_sha256`. `check_identity` refuses a field only one side carries.
 - `scoring run --split` and `flips --split` judge with it, and the judge is given each pair's stance.
+- `tag_checks pairs` runs a tagger sanity set, whose pairs name the tags expected on each side, once per identity. `tag_checks report` counts split runs: routes, rates, tag 1 against a blind reference and tag 2 against the labels.

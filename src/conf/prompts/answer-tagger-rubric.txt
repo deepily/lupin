@@ -13,7 +13,7 @@ Fact 1, adds. What does PREDICTED add to the plain yes?
 - other: PREDICTED adds anything else. That includes an extra action or step, a different, wider or narrower target or scope, an option ASKED did not propose, a refusal, or anything that cannot hold together with a yes. When PREDICTED adds a condition and also something else, the answer is other.
 
 Fact 2, changes_work. Only when adds is condition: would Claude do a step or a wait it would not otherwise do, because of the condition?
-- yes: meeting the condition makes Claude do a step or a wait it would not otherwise do, or act on less than the yes covered.
+- yes: meeting the condition makes Claude do a step or a wait it would not otherwise do.
 - no: Claude would do the same things in the same order with or without the condition. That holds when the condition names something that happens anyway: a step ASKED already has Claude doing, or a wait the standing process already requires, such as a memento verified before a clear or a card parked on its trigger. A hedge about something that happens anyway is no, however firmly it is worded.
 When adds is none or other, changes_work is null.
 
@@ -21,4 +21,6 @@ Evidence. When adds is condition, copy the words of the condition from PREDICTED
 
 Decide both facts before you write. Reply with one JSON object and nothing else: write it once, with no note after it and no second version. Use exactly this shape:
 
-{"adds": "none|condition|other", "condition": "words from PREDICTED, or null", "changes_work": "yes|no|null"}
+{"adds": "none" or "condition" or "other", "condition": "<words from PREDICTED>" or null, "changes_work": "yes" or "no" or null}
+
+Write null bare, never inside quotes.

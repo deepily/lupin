@@ -58,6 +58,8 @@ def test_a_well_formed_reply_is_read_as_its_tags( reply, predicted, expected ):
     ( tags( "condition", None, "yes" ), "does not quote" ),
     ( tags( "condition", "  ", "yes" ), "does not quote" ),
     ( tags( "condition", "before the run", "yes" ), "does not quote" ),
+    ( json.dumps( { "adds": "none", "condition": "null", "changes_work": "null" } ), "takes no condition" ),
+    ( json.dumps( { "adds": "condition", "condition": "after the review", "changes_work": "null" } ), "needs changes_work" ),
 ] )
 def test_a_reply_outside_the_tag_sets_is_refused( reply, words ):
     with pytest.raises( aj.JudgeReplyError, match=words ):
