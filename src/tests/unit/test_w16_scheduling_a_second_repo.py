@@ -337,46 +337,66 @@ def test_row_counts_that_cannot_be_read_are_none_and_say_why( tmp_path, monkeypa
 
 
 def dup( **over ):
-    """Ensures: returns a duplicate-check history line that proves work, with the changes."""
+    """Ensures: returns a duplicate-check line of a finished cron run, with the changes."""
     return { "started_at": AT, "trigger": "cron", "status": "ok", "failure": None, "judged": 4, "changed_files": [ "a.py" ], "backfilled": False, **over }
 
 
 def wiki( **over ):
-    """Ensures: returns a librarian run line that proves work, with the changes."""
+    """Ensures: returns a librarian line of a finished cron run, with the changes."""
     return { "started_at": AT, "trigger": "cron", "outcome": "clean", "pages_linted": 3, "reason": None, **over }
 
 
 def vec( **over ):
-    """Ensures: returns a vector-refresh-lupin run line that proves work, with the changes."""
+    """Ensures: returns a vector-refresh-lupin line of a finished cron run, with the changes."""
     return { "started_at": AT, "trigger": "cron", "outcome": "clean", "vector_rows": 8, "index_rows": 8, "reason": "fresh", **over }
 
 
 @pytest.mark.parametrize( "rule, line, why", [
     ( "duplicate_check", dup(), [] ),
-    ( "duplicate_check", dup( status="carried" ), [ "status carried" ] ),
+    ( "duplicate_check", dup( status="carried" ), [] ),
     ( "duplicate_check", dup( failure="filing: boom" ), [ "failure: filing: boom" ] ),
+    ( "duplicate_check", dup( status="failed", failure="judging: CandidateError: SERVICE_SATURATED" ), [ "status failed", "failure: judging: CandidateError: SERVICE_SATURATED" ] ),
+    ( "duplicate_check", dup( status="skipped", judged=None ), [ "status skipped" ] ),
     ( "duplicate_check", dup( judged=0, changed_files=[] ), [] ),
-    ( "duplicate_check", dup( judged=0 ), [ "judged nothing, and no empty changed-file list" ] ),
-    ( "duplicate_check", dup( judged=0, changed_files=None ), [ "judged nothing, and no empty changed-file list" ] ),
+    ( "duplicate_check", dup( judged=0 ), [] ),
+    ( "duplicate_check", dup( judged=0, changed_files=None ), [] ),
     ( "duplicate_check", dup( trigger="reboot" ), [] ),
     ( "duplicate_check", dup( trigger="boot" ), [] ),
     ( "duplicate_check", dup( trigger="hand" ), [ "hand run" ] ),
     ( "duplicate_check", dup( backfilled=True ), [ "backfilled line" ] ),
     ( "librarian", wiki(), [] ),
     ( "librarian", wiki( outcome="carried" ), [] ),
-    ( "librarian", wiki( outcome="failed" ), [ "outcome failed" ] ),
-    ( "librarian", wiki( pages_linted=0 ), [ "no page linted" ] ),
-    ( "librarian", wiki( outcome="skipped", reason="not due", pages_linted=None ), [ "not due" ] ),
+    ( "librarian", wiki( outcome="failed", failure="tick: boom" ), [ "outcome failed" ] ),
+    ( "librarian", wiki( pages_linted=0 ), [] ),
+    ( "librarian", wiki( pages_linted=None ), [] ),
+    ( "librarian", wiki( outcome="skipped", reason="not due", failure="not due", pages_linted=None ), [ "not due" ] ),
+    ( "librarian", wiki( outcome="skipped", reason="switched off", failure="switched off" ), [ "outcome skipped" ] ),
     ( "vector_refresh", vec(), [] ),
-    ( "vector_refresh", vec( outcome="carried" ), [ "outcome carried" ] ),
-    ( "vector_refresh", vec( vector_rows=0, index_rows=0 ), [ "vector rows 0" ] ),
-    ( "vector_refresh", vec( vector_rows=None ), [ "vector rows None" ] ),
-    ( "vector_refresh", vec( index_rows=9 ), [ "vector rows 8, index rows 9" ] ),
+    ( "vector_refresh", vec( outcome="carried" ), [] ),
+    ( "vector_refresh", vec( outcome="failed", failure="refresh: boom" ), [ "outcome failed" ] ),
+    ( "vector_refresh", vec( vector_rows=0, index_rows=0 ), [] ),
+    ( "vector_refresh", vec( vector_rows=None ), [] ),
+    ( "vector_refresh", vec( index_rows=9 ), [] ),
 ] )
-def test_each_condition_of_a_proving_run( rule, line, why ):
+def test_a_scheduled_run_counts_when_it_finished_whatever_it_found( rule, line, why ):
     assert js.unproved( line, rule ) == why
     got = js.green_days( [ line ], rule )
     assert ( got[ "green" ], got[ "not_green" ] ) == ( ( 1, {} ) if not why else ( 0, { "2026-11-29": why } ) )
+
+
+def test_the_duplicate_checks_finished_statuses_are_the_ones_its_status_map_calls_finished():
+    from lupin_mcp import duplicate_check_status as dcs
+    assert js.DUPLICATE_CHECK_FINISHED == tuple( status for status, outcome in dcs.OUTCOME.items() if outcome in js.FINISHED )
+    assert js.DUPLICATE_CHECK_FINISHED == ( "ok", "carried" )
+
+
+def test_the_two_real_lupin_mobile_refresh_lines_of_1_december_make_one_green_day():
+    """Captured: a boot run skipped as not due, then a finished cron run with unequal counts."""
+    lines = [ json.loads( text ) for text in (
+        '{"evidence": null, "failure": "not due", "finished_at": "2026-12-01T09:26:58-05:00", "index_rows": 4465, "job": "vector-refresh-lupin-mobile", "mode": null, "outcome": "skipped", "reason": "not due", "schema_version": 1, "stage": null, "started_at": "2026-12-01T09:26:57-05:00", "trigger": "boot", "vector_rows": 3911}',
+        '{"evidence": null, "failure": null, "finished_at": "2026-12-01T22:32:05-05:00", "index_rows": 4076, "job": "vector-refresh-lupin-mobile", "mode": null, "outcome": "clean", "reason": "the index changed since the set was built", "schema_version": 1, "stage": null, "started_at": "2026-12-01T11:17:02-05:00", "trigger": "cron", "vector_rows": 4180}' ) ]
+    assert js.green_days( lines, "vector_refresh", zone="America/New_York" ) == { "green": 1, "judged_green": None, "not_green": {} }
+    assert js.green_days( lines[ :1 ], "vector_refresh", zone="America/New_York" )[ "not_green" ] == { "2026-12-01": [ "not due" ] }
 
 
 def test_two_green_runs_of_one_day_count_once_and_a_gap_does_not_restart_the_count():

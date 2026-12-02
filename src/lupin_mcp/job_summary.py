@@ -7,7 +7,7 @@ It carries no health field. The reader computes health from the registry, this r
 because a dead job cannot write "I am dead". Null means "not reported", never zero. Design: planning-is-prompting
 src/rnd/2026.11.07-background-job-reporting-format.md section 1.
 
-`green_days` reads a job's run lines and counts the days on which a scheduled run proved its own work.
+`green_days` reads a job's run lines and counts the days on which a scheduled run finished without a crash.
 From the command line, `python -m lupin_mcp.job_summary --job <registry name>` prints that count.
 """
 import argparse
@@ -34,6 +34,7 @@ FIX_KEYS        = ( "unit", "own_mark", "unfiled", "opened_in_run", "kind", "ope
 RUNS_FILE       = "runs.jsonl"
 GREEN_RULES     = ( "duplicate_check", "librarian", "vector_refresh" )   # a registry row's green_rule
 SCHEDULED       = ( "cron", "boot", "reboot" )                          # the duplicate check's ledger calls a boot run reboot
+DUPLICATE_CHECK_FINISHED = ( "ok", "carried" )                       # the duplicate check's statuses whose outcome, in duplicate_check_status.OUTCOME, is clean or carried
 
 
 def iso_now( now=None ):
@@ -260,40 +261,37 @@ def append_run( runs_path, attempt, extra=None ):
 
 def unproved( line, rule ):
     """
-    Say why one run line does not prove work.
+    Say why one run line does not count toward a green day.
+
+    A scheduled run counts when it finished without a crash, whatever it found, by Rick's ruling of 2 Dec 2026.
+    What it did is not checked: a duplicate check that judged nothing and a refresh whose counts disagree both count.
 
     Requires:
         - line is a dict from a job's runs.jsonl; rule is one of GREEN_RULES
     Ensures:
-        - returns [] for a cron or boot run, not backfilled, that meets the rule
+        - returns [] for a cron or boot run, not backfilled and not skipped as not due, that finished
         - otherwise returns the conditions it failed, in words; a hand, backfilled or not-due run names only that
-        - duplicate_check: status ok, no failure, and either a definition judged or a recorded empty list of changed files
-        - librarian: outcome clean or carried, and a page linted
-        - vector_refresh: outcome clean, and vector rows above zero and equal to index rows
+        - duplicate_check: finished means status ok or carried, the two that duplicate_check_status.OUTCOME maps to
+          clean and carried, with no failure; failed and skipped (a rate-limit or spend backoff) do not count
+        - librarian and vector_refresh: finished means outcome clean or carried; job_summary_adapters.outcome_of
+          writes failed for a run that did not finish and skipped for one that was not due, switched off or held by a lock,
+          and a skipped run's failure field holds that reason, so the failure field is not read for these rules
     """
     if line.get( "backfilled" ): return [ "backfilled line" ]
     if line.get( "trigger" ) not in SCHEDULED: return [ f"{line.get( 'trigger' )} run" ]
     if line.get( "reason" ) == "not due": return [ "not due" ]
     failed = []
     if rule == "duplicate_check":
-        if line.get( "status" ) != "ok": failed.append( f"status {line.get( 'status' )}" )
+        if line.get( "status" ) not in DUPLICATE_CHECK_FINISHED: failed.append( f"status {line.get( 'status' )}" )
         if line.get( "failure" ): failed.append( f"failure: {line[ 'failure' ]}" )
-        if not line.get( "judged" ) and line.get( "changed_files" ) != []: failed.append( "judged nothing, and no empty changed-file list" )
         return failed
-    wanted = ( "clean", "carried" ) if rule == "librarian" else ( "clean", )
-    if line.get( "outcome" ) not in wanted: failed.append( f"outcome {line.get( 'outcome' )}" )
-    if rule == "librarian":
-        if not line.get( "pages_linted" ): failed.append( "no page linted" )
-        return failed
-    vectors, index = line.get( "vector_rows" ), line.get( "index_rows" )
-    if not vectors: failed.append( f"vector rows {vectors}" )
-    elif vectors != index: failed.append( f"vector rows {vectors}, index rows {index}" )
+    if line.get( "outcome" ) not in FINISHED: failed.append( f"outcome {line.get( 'outcome' )}" )
     return failed
 
 
 def green_days( lines, rule, zone=None ):
     """
-    Count the days on which a job proved its own work.
+    Count the days on which a scheduled run of a job finished without a crash.
 
     Requires:
         - lines are run lines, each with an ISO-8601 started_at; rule is one of GREEN_RULES
