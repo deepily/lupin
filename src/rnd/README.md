@@ -267,4 +267,6 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 
 **Code reuse review**: [**Ten definitions of the scheduled-job resilience fix (2026-12-02)**](v0.2.5/2026.12.02-job-resilience-reuse-review.md) — row `014b5287`. The rulings and outcome lines for the eight new `job_run` functions, `catch_up_schedule` and `LiveDeps.lock_since`.
 
+**Code reuse review**: [**The VM fleet settings file and the promotion throttle (2026-12-02)**](v0.2.5/2026.12.02-vm-fleet-settings-and-promotion-throttle-reuse-review.md) — row `1d07177b`. The outcome lines for the seven `fleet_operator_settings` definitions and the three new `daily_test_promotion` definitions.
+
 **Code reuse review**: [**One TTS preview limiter for both clients (2026-12-02)**](v0.2.5/2026.12.02-tts-preview-shared-module-reuse-review.md) — row `49c239e2`. The rulings and outcome lines for `computeTtsPreview`, `truncateAtBoundary` and `publishOnWindow` in `shared/tts-preview.js`.
