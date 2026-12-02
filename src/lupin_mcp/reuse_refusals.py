@@ -53,14 +53,20 @@ def judge( text, receipts, searches, exclusions, rulings, root ):
         - a line that does not match the shape is refused with that reason and no pairs
         - every other line gets the reasons of the token check, the call-log check and the kind pairing, each run on that line alone
         - pairs is [ symbol id, receipt id ] for each ruling that cites the line's receipt, the pairs the kind check read
+        - each ruling on a receipt pays for one outcome line: once as many lines on the receipt have passed every check
+          as there are rulings citing it, a later line on it that would pass is refused
     """
-    out = []
+    out, claimed = [], {}
     for s in scanned_lines( text ):
         o = s[ "outcome" ]
         if o is None: reasons, pairs = [ "the line does not match the REUSE-OUTCOME shape" ], []
         else:
             reasons = [ r[ "reason" ] for r in ro.token_refusals( [ o ], exclusions, root ) + ro.log_refusals( [ o ], receipts, searches ) + ro.pairing_refusals( [ o ], rulings ) ]
             pairs   = [ [ sym, row[ "receipt" ] ] for sym, rows in rulings.items() for row in rows if row[ "receipt" ] == o[ "receipt" ] ]
+            if not reasons and pairs:
+                if claimed.get( o[ "receipt" ], 0 ) >= len( pairs ):
+                    reasons = [ f"receipt {o[ 'receipt' ]} already has an outcome line for each of its {len( pairs )} ruling lines; each line needs its own lookup and ruling" ]
+                else: claimed[ o[ "receipt" ] ] = claimed.get( o[ "receipt" ], 0 ) + 1
         out.append( { "n": s[ "n" ], "line": s[ "line" ], "status": "refused" if reasons else "accepted", "reasons": reasons, "pairs": pairs } )
     return out
 

@@ -170,3 +170,18 @@ def test_a_diff_file_that_is_missing_or_not_a_symbol_index_diff_ends_with_a_reas
         out = io.StringIO()
         assert rr.main( [ str( good ), "--data-dir", str( data ), "--root", str( ROOT ), "--diff", str( bad ) ], out=out ) == 3 and needle in json.loads( out.getvalue() )[ "error" ]
     assert not ( data / rr.REFUSALS_NAME ).exists(), "nothing was recorded"
+
+
+def test_two_outcome_lines_on_one_receipt_with_one_ruling_refuse_the_second( data ):
+    second       = f"REUSE-OUTCOME {RID} :: {SID} :: REUSED lupin_mcp.reuse_shadow.other_helper :: {PLAN}#12.3-D1"
+    code, shown  = run( data, document( data, GOOD, second ) )
+    rows         = kept( data )
+    assert code == 1 and [ r[ "status" ] for r in rows ] == [ "accepted", "refused" ], "one ruling pays for one outcome line"
+    assert rows[ 1 ][ "reasons" ] == [ f"receipt {RID} already has an outcome line for each of its 1 ruling lines; each line needs its own lookup and ruling" ]
+
+
+def test_a_receipt_cited_by_two_rulings_pays_for_two_outcome_lines( data, tmp_path ):
+    doc  = document( data, GOOD, GOOD.replace( "sweep_of", "other_helper" ) )
+    doc.write_text( doc.read_text( encoding="utf-8" ).replace( RULINGS, RULINGS + f"\nRULING lupin_mcp.second_helper :: DUPLICATE :: reuse-receipt: {RID}" ), encoding="utf-8" )
+    code, shown = run( data, doc )
+    assert [ r[ "status" ] for r in kept( data ) ] == [ "accepted", "accepted" ]
