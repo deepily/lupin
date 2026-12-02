@@ -362,6 +362,29 @@ def get_ask_flow():
     return main_module.ask_flow
 
 
+def raise_if_model_server_failed( e ):
+    """
+    Raise a 502 naming the upstream status and reason when the model server answered a 5xx.
+
+    The model server failed, not the audio route. A CUDA fault on the Cloud Run
+    instance once reached the browser as a bare 500 that read as Lupin's own failure.
+
+    Requires:
+        - e is the exception an audio route caught
+
+    Ensures:
+        - returns None, raising nothing, for anything but a ModelServerHTTPError with a 5xx status
+
+    Raises:
+        - HTTPException 502 whose detail names the upstream status and its reason
+    """
+    if isinstance( e, ModelServerHTTPError ) and 500 <= e.status_code < 600:
+        raise HTTPException(
+            status_code = 502,
+            detail      = f"The speech model server failed: it answered {e.status_code} ({e.reason})."
+        )
+
+
 async def transcribe_upload( content: bytes, user_id, suffix: str, config_mgr, provider, whisper_pipeline,
                              on_stage=None, **transcribe_kwargs ) -> tuple:
     """
@@ -417,6 +440,7 @@ async def save_and_transcribe( file: UploadFile, current_user: dict, user_id: st
     Raises:
         - HTTPException 422 for no speech, or for an empty upload when a detail is given
         - HTTPException 503 with Retry-After on GPU OOM
+        - HTTPException 502 naming the upstream status and reason when the model server answered a 5xx
         - HTTPException 500 with failure_detail for any other failure, never the exception text
     """
     try:
@@ -447,6 +471,8 @@ async def save_and_transcribe( file: UploadFile, current_user: dict, user_id: st
         # naming every failure "transcription failed" once sent a config fault to the model
         # server for debugging.
         print( f"[ERROR] {failure_log}: {e}" )
+        # An upstream 5xx is the model server's failure, not this door's (row 2521aaeb).
+        raise_if_model_server_failed( e )
         raise HTTPException( status_code=500, detail=failure_detail )
 
     return text, stt_ms, len( content )
@@ -685,14 +711,8 @@ async def upload_and_transcribe_mp3_file(
         # sent a 2026-07-25 config-file fault to the model server for debugging,
         # on the line right after the log had printed the successful transcript.
         print( f"[ERROR] MP3 upload failed during {stage}: {e}" )
-        # The model server failed, not this route (row 2521aaeb): a CUDA fault on
-        # the Cloud Run instance reached the browser as a bare 500 that read as
-        # Lupin's own failure. Say whose failure it was, and what it said.
-        if isinstance( e, ModelServerHTTPError ) and 500 <= e.status_code < 600:
-            raise HTTPException(
-                status_code = 502,
-                detail      = f"The speech model server failed: it answered {e.status_code} ({e.reason})."
-            )
+        # An upstream 5xx is the model server's failure, not this route's (row 2521aaeb).
+        raise_if_model_server_failed( e )
         if stage.startswith( "transcription" ):
             detail = "Audio transcription failed. Please try uploading the file again or check that it's a valid audio format."
         else:
@@ -1017,6 +1037,7 @@ async def upload_and_transcribe_wav_file(
     Raises:
         - HTTPException 422 if the transcript is empty
         - HTTPException 503 with Retry-After on GPU OOM
+        - HTTPException 502 naming the upstream status and reason when the model server answered a 5xx
         - HTTPException 500 with a fixed detail, never the exception text, for any other failure
         
     Args:

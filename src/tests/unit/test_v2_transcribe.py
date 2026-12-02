@@ -178,6 +178,17 @@ def test_503_with_retry_after_on_gpu_oom( tmp_path, io_rows ):
     assert os.listdir( tmp_path ) == []
 
 
+def test_502_naming_the_upstream_when_the_model_server_answers_a_5xx( tmp_path, io_rows ):
+    """An upstream 5xx is a 502 that names the upstream status and reason."""
+    from cosa.memory.speech_to_text_provider import ModelServerHTTPError
+    upstream = ModelServerHTTPError( "SpeechToTextProvider HTTP returned 500 from x: Internal Server Error",
+                                     status_code=500, reason="Internal Server Error" )
+    resp = _post( TestClient( _app( FakeProvider( raises=upstream ), str( tmp_path ) ) ) )
+    assert resp.status_code == 502
+    assert resp.json() == { "detail": "The speech model server failed: it answered 500 (Internal Server Error)." }
+    assert os.listdir( tmp_path ) == []
+
+
 def test_500_on_a_transcribe_failure_sends_the_fixed_detail_and_no_exception_text( tmp_path, io_rows ):
     resp = _post( TestClient( _app( FakeProvider( raises=RuntimeError( "model server said secret-xyz" ) ), str( tmp_path ) ) ) )
     assert resp.status_code == 500

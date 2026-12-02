@@ -665,14 +665,15 @@ async def ask_audio(
 
     Ensures:
         - a non-200 means nothing was asked: 401 identity, 503 flow disabled or GPU OOM,
-          500 any other failure reading, saving or transcribing the audio, 422 empty speech
+          502 the model server answered a 5xx, 500 any other failure reading, saving or
+          transcribing the audio, 422 empty speech
         - a 200 body is NDJSON: a transcript line, then exactly one ask or error line
         - the ask is started before the response exists, so a client that disconnects after
           line 1 does not cancel it; its answer still reaches the session's WebSocket
         - the uploaded audio is removed on every path
 
     Raises:
-        - HTTPException 401 / 422 / 500 / 503 as above
+        - HTTPException 401 / 422 / 500 / 502 / 503 as above
     """
     user_id, user_email = identity_or_401( current_user )
     session_id = websocket_id or f"api-{user_id[ :8 ]}"
@@ -751,12 +752,13 @@ async def transcribe(
     Ensures:
         - 200 body is { transcription, trace: { stt_ms, upload_bytes } }, the transcript stripped
         - 401 identity; 422 a missing file part, an empty upload, or no speech recognised;
-          503 with Retry-After on GPU OOM; 500 with one fixed detail for any other failure
+          503 with Retry-After on GPU OOM; 502 naming the upstream status and reason when the
+          model server answered a 5xx; 500 with one fixed detail for any other failure
           reading, saving, transcribing or logging — never the exception text
         - the uploaded audio is removed on every path, and one io row is written on success
 
     Raises:
-        - HTTPException 401 / 422 / 500 / 503 as above
+        - HTTPException 401 / 422 / 500 / 502 / 503 as above
 
     This serves a client that must show the transcript before deciding to send it, such as
     the phone's Quick Ask review and its focus-mode voice reply. It is /api/v2/ask-audio with

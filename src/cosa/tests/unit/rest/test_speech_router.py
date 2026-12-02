@@ -931,6 +931,17 @@ class TestUploadAndTranscribeWav( unittest.IsolatedAsyncioTestCase ):
         self.assertEqual( self.provider.content, b"wavbytes" )
         self.assertEqual( os.listdir( self.upload_dir ), [ ] )
 
+    async def test_a_model_server_5xx_is_a_502_naming_the_upstream( self ):
+        """An upstream 5xx is a 502 naming the upstream status and reason, and the upload is removed."""
+        from cosa.memory.speech_to_text_provider import ModelServerHTTPError
+        upstream = ModelServerHTTPError( "SpeechToTextProvider HTTP returned 500 from x: Internal Server Error",
+                                         status_code=500, reason="Internal Server Error" )
+        with self.assertRaises( HTTPException ) as c:
+            await self._call( provider=_RecordingProvider( raises=upstream ) )
+        self.assertEqual( c.exception.status_code, 502 )
+        self.assertEqual( c.exception.detail, "The speech model server failed: it answered 500 (Internal Server Error)." )
+        self._assert_upload_seen_then_removed( "w9876543" )
+
     async def test_success_returns_text_and_cleans_up( self ):
         result = await self._call( provider=_RecordingProvider( text="  hello wav " ) )
         self.assertEqual( result, "hello wav" )
