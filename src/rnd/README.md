@@ -262,3 +262,5 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 **Code reuse review**: [**One transcribe core for the legacy and v2 audio doors (2026-12-02)**](v0.2.5/2026.12.02-legacy-transcribe-core-reuse-review.md) — row `7925b6c9`. The rulings and outcome lines for `transcribe_upload` and `save_and_transcribe`.
 
 **Code reuse review**: [**One reply rule for the three operator-message senders (2026-12-02)**](v0.2.5/2026.12.02-operator-message-receipt-reuse-review.md) — row `25755c00`. The ruling and outcome line for `operatorMessageReceipt`.
+
+**Code reuse review**: [**One TTS preview limiter for both clients (2026-12-02)**](v0.2.5/2026.12.02-tts-preview-shared-module-reuse-review.md) — row `49c239e2`. The rulings and outcome lines for `computeTtsPreview`, `truncateAtBoundary` and `publishOnWindow` in `shared/tts-preview.js`.
