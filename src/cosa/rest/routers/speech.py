@@ -29,7 +29,7 @@ import cosa.utils.util as du
 from cosa.utils.speech_text import strip_markdown_links_for_speech
 from cosa.rest.websocket_manager import WebSocketManager
 from cosa.memory.input_and_output_table import InputAndOutputTable
-from cosa.memory.speech_to_text_provider import SpeechToTextProvider
+from cosa.memory.speech_to_text_provider import ModelServerHTTPError, SpeechToTextProvider
 from cosa.rest import multimodal_munger as mmm
 from cosa.rest.auth import get_current_user_id, get_optional_user
 
@@ -494,9 +494,9 @@ async def upload_and_transcribe_mp3_file(
     Raises:
         - HTTPException with 401 status if the transcription is an agent request and
           no signed-in user was supplied
-        - HTTPException with 500 status if base64 decoding fails
-        - HTTPException with 500 status if file writing fails
-        - HTTPException with 500 status if Whisper transcription fails
+        - HTTPException with 500 status if base64 decoding or file writing fails
+        - HTTPException with 502 status naming the upstream status and reason, on a model server 5xx
+        - HTTPException with 500 status if Whisper transcription fails any other way
         - HTTPException with 500 status if multimodal processing fails
 
     Args:
@@ -685,6 +685,14 @@ async def upload_and_transcribe_mp3_file(
         # sent a 2026-07-25 config-file fault to the model server for debugging,
         # on the line right after the log had printed the successful transcript.
         print( f"[ERROR] MP3 upload failed during {stage}: {e}" )
+        # The model server failed, not this route (row 2521aaeb): a CUDA fault on
+        # the Cloud Run instance reached the browser as a bare 500 that read as
+        # Lupin's own failure. Say whose failure it was, and what it said.
+        if isinstance( e, ModelServerHTTPError ) and 500 <= e.status_code < 600:
+            raise HTTPException(
+                status_code = 502,
+                detail      = f"The speech model server failed: it answered {e.status_code} ({e.reason})."
+            )
         if stage.startswith( "transcription" ):
             detail = "Audio transcription failed. Please try uploading the file again or check that it's a valid audio format."
         else:

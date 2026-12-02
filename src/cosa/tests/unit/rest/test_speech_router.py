@@ -612,6 +612,38 @@ class TestUploadAndTranscribeMp3( unittest.IsolatedAsyncioTestCase ):
         self.assertEqual( ctx.exception.status_code, 500 )
         self._assert_upload_seen_then_removed( "u1234567" )
 
+    async def test_a_model_server_5xx_is_a_502_naming_the_upstream( self ):
+        """An upstream 5xx is a 502 whose detail names the upstream status and reason.
+
+        The model server's CUDA fault answered /transcribe with 500.
+        This route passed on a bare 500, which read as Lupin's own failure.
+        """
+        # Row 2521aaeb, test VM, 2 Dec 2026.
+        from cosa.memory.speech_to_text_provider import ModelServerHTTPError
+        upstream = ModelServerHTTPError( "SpeechToTextProvider HTTP returned 500 from x: Internal Server Error",
+                                         status_code=500, reason="Internal Server Error" )
+        provider = _RecordingProvider( raises=upstream )
+        with self.assertRaises( HTTPException ) as ctx:
+            await self._call( munger=MagicMock(), provider=provider )
+        self.assertEqual( ctx.exception.status_code, 502 )
+        self.assertEqual( ctx.exception.detail,
+                          "The speech model server failed: it answered 500 (Internal Server Error)." )
+        self._assert_upload_seen_then_removed( "u1234567" )
+
+    async def test_a_model_server_4xx_stays_the_transcription_500( self ):
+        """An upstream 4xx stays this route's transcription 500, not a 502.
+
+        A 4xx, for example a refused key, means this server sent a bad request.
+        """
+        from cosa.memory.speech_to_text_provider import ModelServerHTTPError
+        upstream = ModelServerHTTPError( "SpeechToTextProvider HTTP returned 401 from x: no key",
+                                         status_code=401, reason="no key" )
+        provider = _RecordingProvider( raises=upstream )
+        with self.assertRaises( HTTPException ) as ctx:
+            await self._call( munger=MagicMock(), provider=provider )
+        self.assertEqual( ctx.exception.status_code, 500 )
+        self.assertIn( "Audio transcription failed", ctx.exception.detail )
+
     async def test_an_io_row_insert_failure_is_the_post_processing_500_it_was_before( self ):
         """
         A5-ii / JB-1: what this door returns when the io-row insert raises, pinned rather

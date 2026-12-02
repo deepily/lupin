@@ -709,8 +709,15 @@ def test_http_raises_runtime_error_on_non_200_response(
         staticmethod( lambda fn, **kw: bad_response ),
     )
 
-    with pytest.raises( RuntimeError, match="HTTP returned 500" ):
+    with pytest.raises( RuntimeError, match="HTTP returned 500" ) as exc:
         p._transcribe_via_http( str( audio ) )
+
+    # Row 2521aaeb: the error carries the upstream status and reason, so a route can
+    # answer 502 naming them instead of a bare 500.
+    from cosa.memory.speech_to_text_provider import ModelServerHTTPError
+    assert isinstance( exc.value, ModelServerHTTPError )
+    assert exc.value.status_code == 500
+    assert exc.value.reason      == "boom-detail"
 
 
 def test_http_raises_runtime_error_on_malformed_json(

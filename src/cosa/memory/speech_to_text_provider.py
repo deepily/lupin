@@ -39,6 +39,34 @@ _TRANSCRIBE_TIMEOUT_SECONDS = 120
 LOCAL_WHISPER_DECODE_DEFAULTS = { "return_timestamps": True }
 
 
+class ModelServerHTTPError( RuntimeError ):
+    """
+    The model server answered /transcribe with a status other than 200.
+
+    A RuntimeError, so every caller that already handles the provider's
+    RuntimeError keeps working. It also carries the upstream status and reason,
+    so a route can say the failure was upstream (502) instead of its own (500).
+    A CUDA fault on the Cloud Run instance once reached the browser as a bare
+    500 that read as Lupin's own failure.
+    """
+
+    def __init__( self, message: str, status_code: int, reason: str ):
+        """
+        Build the error from its message, the upstream status and its reason.
+
+        Requires:
+            - status_code is the HTTP status the model server answered
+            - reason is the upstream's reason text, already cut to a short length
+
+        Ensures:
+            - str( error ) is message
+            - status_code and reason are kept as given
+        """
+        super().__init__( message )
+        self.status_code = status_code
+        self.reason      = reason
+
+
 class SpeechToTextProvider:
     """
     Singleton that routes transcription to Whisper in-process or to the model server.
@@ -286,7 +314,9 @@ class SpeechToTextProvider:
               or malformed response
 
         Raises:
-            RuntimeError: with a clear message naming the failure layer
+            ModelServerHTTPError: a RuntimeError, on a non-200 answer, carrying
+                the upstream status_code and the first 200 characters of its body
+            RuntimeError: on any other failure, with a message naming the layer
         """
         import requests
 
@@ -323,9 +353,11 @@ class SpeechToTextProvider:
             )
 
         if response.status_code != 200:
-            raise RuntimeError(
-                f"SpeechToTextProvider HTTP returned {response.status_code} from {url}: "
-                f"{response.text[:200]}"
+            reason = response.text[ :200 ]
+            raise ModelServerHTTPError(
+                f"SpeechToTextProvider HTTP returned {response.status_code} from {url}: {reason}",
+                status_code = response.status_code,
+                reason      = reason
             )
 
         try:
