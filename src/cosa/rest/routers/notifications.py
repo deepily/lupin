@@ -21,7 +21,7 @@ import re
 from types import SimpleNamespace
 
 # Import dependencies and services
-from cosa.config.app_timezone import get_app_timezone, process_config_mgr
+from cosa.config.app_timezone import get_app_timezone, get_app_zone, process_config_mgr
 from cosa.config.switch_reader import read_switch
 from cosa.utils.notification_utils import DISMISSED_SOURCE, is_dismissed, normalize_input_route, sender_session_suffix
 from ..notification_fifo_queue import NotificationFifoQueue, NOTIFICATION_PRIORITIES
@@ -3706,8 +3706,7 @@ async def get_sender_conversation(
         anchor_dt = _parse_conversation_anchor( anchor )
 
         # The configured zone, so every time in the rows is serialized the same way
-        config_mgr = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
-        tz         = zoneinfo.ZoneInfo( get_app_timezone( config_mgr ) )
+        tz = get_app_zone( ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" ) )
 
         with get_db() as session:
             repo = NotificationRepository( session )
@@ -3867,10 +3866,8 @@ async def get_sender_conversation_by_date(
 
         anchor_dt = _parse_conversation_anchor( anchor )
 
-        # Get timezone from configuration
-        config_mgr = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
-        timezone_name = get_app_timezone( config_mgr )
-        tz = zoneinfo.ZoneInfo( timezone_name )
+        # The configured zone: it groups the rows by day and serializes their times
+        tz = get_app_zone( ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" ) )
 
         with get_db() as session:
             repo = NotificationRepository( session )
@@ -3880,7 +3877,7 @@ async def get_sender_conversation_by_date(
                 anchor        = anchor_dt,
                 window_hours  = hours,
                 include_hidden = include_hidden,
-                timezone_name = timezone_name,
+                timezone_name = tz.key,
                 operator_email       = user_email,
                 session_recipient_id = _session_account_id( sender_id )
             )

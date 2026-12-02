@@ -13,6 +13,7 @@ import uuid
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy import JSON, Column, MetaData, String, Table, create_engine
@@ -176,7 +177,8 @@ def _routes( engine ):
 
     with patch.object( router_module, "get_db", get_db ), patch.object( user_service, "get_user_by_email", lookup ), \
          patch( "cosa.config.configuration_manager.ConfigurationManager" ), \
-         patch.object( router_module, "get_app_timezone", lambda config_mgr: "UTC" ):
+         patch.object( router_module, "get_app_timezone", lambda config_mgr: "UTC" ), \
+         patch.object( router_module, "get_app_zone", lambda config_mgr: ZoneInfo( "UTC" ) ):
         yield
 
 

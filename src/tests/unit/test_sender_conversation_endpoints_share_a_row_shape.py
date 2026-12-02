@@ -46,7 +46,7 @@ def engine():
 
 
 def _lists( engine ):
-    with _routes( engine ), patch.object( router_module, "get_app_timezone", lambda config_mgr: "America/New_York" ):
+    with _routes( engine ), patch.object( router_module, "get_app_zone", lambda config_mgr: ZoneInfo( "America/New_York" ) ):
         single = asyncio.run( router_module.get_sender_conversation( SEAT, USER_EMAIL, hours=1, anchor=NOW.isoformat() ) )
         dated  = asyncio.run( router_module.get_sender_conversation_by_date(
             SEAT, USER_EMAIL, hours=1, anchor=NOW.isoformat(), include_hidden=True ) )
