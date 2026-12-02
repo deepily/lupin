@@ -34,6 +34,9 @@ export interface TtsPreviewSettings {
   fraction : number;    // slider fraction in [0, 1]
   enabled  : boolean;   // INI `tts preview enabled` (legacy: false until config loads)
   minChars : number;    // INI `tts preview min chars` (legacy default 100)
+  // INI `tts urgent floor fraction`: the fraction an urgent notification is spoken at when the slider is
+  // at 0. Optional: absent, or 0, means urgent is silent at 0 like every other priority.
+  urgentFloorFraction ?: number;
 }
 
 /** The limiter's answer: the stage, and the text to speak, which is empty for `skip`. */
@@ -109,17 +112,24 @@ export function truncateAtBoundary( text: string, fraction: number ): string {
  *
  * Requires:
  *   - settings.fraction is in [0, 1]
+ *   - priority is the notification's priority, when known
  *
  * Ensures:
  *   - { stage: "skip", text: "" } when the slider is at 0 — checked FIRST, so it holds
- *     even while the feature flag is still loading (legacy order)
+ *     even while the feature flag is still loading (legacy order) — except for priority "urgent"
+ *     with a positive settings.urgentFloorFraction, which is cut at that floor instead;
+ *     high, medium and low stay silent at 0
  *   - { stage: "full", text } when disabled, at 100%, shorter than minChars, or when
  *     the boundary cut reaches the end of the text
  *   - { stage: "preview", text: <cut> } otherwise
  */
 /* c8 ignore next */ // tsx phantom-branch artifact on function declaration line (same as wireTtsIntent.ts).
-export function computeTtsPreview( text: string, settings: TtsPreviewSettings ): TtsPreview {
-  if ( settings.fraction === 0 ) return { stage: "skip", text: "" };
+export function computeTtsPreview( text: string, settings: TtsPreviewSettings, priority?: string ): TtsPreview {
+  if ( settings.fraction === 0 ) {
+    const floor = settings.urgentFloorFraction ?? 0;
+    if ( priority !== "urgent" || floor <= 0 ) return { stage: "skip", text: "" };
+    return computeTtsPreview( text, { ...settings, fraction: floor } );
+  }
 
   if ( !settings.enabled || settings.fraction >= 1 || text.length < settings.minChars ) {
     return { stage: "full", text };

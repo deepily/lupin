@@ -1532,6 +1532,7 @@ class NotificationsUI {
                 this.ttsPreviewEnabled  = !!config.tts_preview_enabled;
                 this.ttsPreviewFraction = config.tts_preview_fraction || 0.25;
                 this.ttsPreviewMinChars = config.tts_preview_min_chars || 100;
+                this.ttsUrgentFloorFraction = config.tts_urgent_floor_fraction || 0;   // row cca07fd3: urgent speaks at this fraction when the slider is 0
 
                 // tts_interaction_mode drives mode-conditional icon rendering for the
                 // per-session DND toggle on each sender card. Added 2026-05-14 evening
@@ -1598,6 +1599,7 @@ class NotificationsUI {
             this.ttsPreviewEnabled  = false;
             this.ttsPreviewFraction = 0.25;
             this.ttsPreviewMinChars = 100;
+            this.ttsUrgentFloorFraction = 0;
 
             this.log( "⚠️ Using default client config (server fetch failed)" );
         }
@@ -5190,7 +5192,7 @@ class NotificationsUI {
      * Returns without speaking when the preview slider is at 0% and the call is not user initiated.
      * An error during playback is logged, not thrown.
      */
-    async playTTS( text, mode, voiceId = null, userInitiated = false ) {
+    async playTTS( text, mode, voiceId = null, userInitiated = false, urgentFloor = false ) {
         // 🔴 ROW aa13fdd7 — 0% MEANS SILENT, AND THIS IS THE SHARED POINT THAT DECIDES IT.
         //
         // Rick, ruling on af01bd4b (2026-09-26): "The only thing that is an issue is
@@ -5213,7 +5215,7 @@ class NotificationsUI {
         // also what the multiplexer does with its `user_initiated` item flag, so the
         // two clients match. DEFAULTING TO FALSE is the point: a new automatic path
         // is silent at 0% without its author having to know this argument exists.
-        if ( this.ttsPreviewFraction === 0 && !userInitiated ) {
+        if ( this.ttsPreviewFraction === 0 && !userInitiated && !urgentFloor ) {
             this.log( `TTS suppressed: slider at 0% and this utterance was not user-initiated — "${text.substring( 0, 40 )}..."` );
             return;
         }
@@ -26504,10 +26506,18 @@ class NotificationsUI {
 
         // Slider at 0%: skip TTS entirely. The notification still appears in
         // the visible list, but no audio dispatches for this item.
-        if ( this.ttsPreviewFraction === 0 ) {
-            item.previewText = '';
-            item.stage       = 'skip';
-            return item;
+        // An urgent notification is the exception (Rick's ruling): it speaks at the
+        // INI floor fraction, and item.urgentFloor lets playTTS past its 0% gate.
+        let fraction = this.ttsPreviewFraction;
+        if ( fraction === 0 ) {
+            const floor = this.ttsUrgentFloorFraction || 0;
+            if ( !( item.notification && item.notification.priority === 'urgent' && floor > 0 ) ) {
+                item.previewText = '';
+                item.stage       = 'skip';
+                return item;
+            }
+            fraction         = floor;
+            item.urgentFloor = true;
         }
 
         // Opt-out paths — play the message in full:
@@ -26515,7 +26525,7 @@ class NotificationsUI {
         //   - slider at 100% (fraction >= 1) — nothing to truncate
         //   - message too short to be worth truncating
         if ( !this.ttsPreviewEnabled
-             || this.ttsPreviewFraction >= 1
+             || fraction >= 1
              || text.length < this.ttsPreviewMinChars ) {
             item.previewText = text;
             item.stage       = 'full';
@@ -26524,7 +26534,7 @@ class NotificationsUI {
 
         // Character-position boundary scan (2026-05-22 — replaces the old
         // sentence-count splitter). See _truncateAtBoundary.
-        const previewText = this._truncateAtBoundary( text, this.ttsPreviewFraction );
+        const previewText = this._truncateAtBoundary( text, fraction );
 
         if ( previewText.length >= text.trim().length ) {
             // The forward scan reached the end of the message — play in full.
@@ -26697,7 +26707,7 @@ class NotificationsUI {
             textToPlay = item.ttsText;
         }
 
-        this.playTTS( textToPlay, this.getCurrentTTSMode(), ttsVoiceId ).catch( error => {
+        this.playTTS( textToPlay, this.getCurrentTTSMode(), ttsVoiceId, false, item.urgentFloor === true ).catch( error => {
             this.error( 'TTS queue: Playback failed:', error );
             this.onTTSPlaybackComplete();  // Move to next item even on error
         } );

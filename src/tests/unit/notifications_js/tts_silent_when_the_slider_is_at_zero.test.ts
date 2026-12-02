@@ -218,7 +218,7 @@ test( "every playTTS call site is deliberately on one side of the gate", () => {
 } );
 
 test( "the gate reads the same field the slider writes", () => {
-  assert.match( SOURCE, /if \( this\.ttsPreviewFraction === 0 && !userInitiated \)/,
+  assert.match( SOURCE, /if \( this\.ttsPreviewFraction === 0 && !userInitiated && !urgentFloor \)/,
     "the gate must key on ttsPreviewFraction, the field the slider and the shared " +
     "localStorage key both drive — a separate flag would be a second setting nobody moves" );
 } );

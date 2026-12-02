@@ -122,3 +122,29 @@ test( "resolveLiveFraction — then the mounted slider, then the stored override
   assert.equal( resolveLiveFraction( null, null, undefined, 0.3 ), 0.3 );
   assert.equal( resolveLiveFraction( null, null, undefined, "junk" ), DEFAULT_TTS_FRACTION );
 } );
+
+// Row cca07fd3 — an urgent notification speaks at the INI floor when the slider is at 0.
+test( "computeTtsPreview — urgent at slider 0 is cut at the floor; high, medium, low and a missing priority stay silent", () => {
+  const settings = { fraction: 0, enabled: true, minChars: 100, urgentFloorFraction: 0.1 };
+  const urgent   = computeTtsPreview( LONG, settings, "urgent" );
+  assert.equal( urgent.stage, "preview" );
+  assert.ok( urgent.text.length > 0 && urgent.text.length < LONG.length, "a cut, not silence and not the whole text" );
+  assert.ok( LONG.startsWith( urgent.text ), "the cut is the head of the message" );
+  assert.ok( urgent.text.endsWith( "." ), "the cut runs to the end of a sentence" );
+  for ( const priority of [ "high", "medium", "low", undefined ] ) {
+    assert.deepEqual( computeTtsPreview( LONG, settings, priority ), { stage: "skip", text: "" }, String( priority ) );
+  }
+} );
+
+test( "computeTtsPreview — urgent at slider 0 stays silent when the floor is absent or zero", () => {
+  assert.deepEqual( computeTtsPreview( LONG, { fraction: 0, enabled: true, minChars: 100 }, "urgent" ), { stage: "skip", text: "" } );
+  assert.deepEqual( computeTtsPreview( LONG, { fraction: 0, enabled: true, minChars: 100, urgentFloorFraction: 0 }, "urgent" ), { stage: "skip", text: "" } );
+} );
+
+test( "computeTtsPreview — a slider above 0 ignores the floor for every priority", () => {
+  const settings = { fraction: 0.5, enabled: true, minChars: 100, urgentFloorFraction: 0.1 };
+  const baseline = computeTtsPreview( LONG, { fraction: 0.5, enabled: true, minChars: 100 } );
+  for ( const priority of [ "urgent", "high", "medium", "low" ] ) {
+    assert.deepEqual( computeTtsPreview( LONG, settings, priority ), baseline, priority );
+  }
+} );

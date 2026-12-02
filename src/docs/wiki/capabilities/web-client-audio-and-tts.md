@@ -31,7 +31,7 @@ The browser records speech for transcription and plays server-made speech throug
 - Live speech is not cached. The queue keeps its waiting items across a page reload.
 
 ## Preview slider
-- The slider has nine stops from 0% to 100%. At 0% nothing is queued except text sent from the Direct TTS pane.
+- The slider has nine stops from 0% to 100%. At 0% nothing is queued except text sent from the Direct TTS pane. Urgent notifications are the exception: they are cut at `tts urgent floor fraction` (0.1).
 - With `tts preview enabled` true, as shipped, text of 100 characters or more is cut after the chosen fraction. The cut falls at the next sentence end, dash or line break.
 - The legacy page's saved slider value, when valid, outranks this page's saved value, which outranks the server default of 25%.
 

@@ -313,7 +313,8 @@ function bootMultiplexer(): void {
   // change there applies without a reload), then this page's slider. The feature
   // flag and minimum length come from /api/config/client, the endpoint legacy uses,
   // with legacy's defaults (disabled, 100 chars) until it answers. A slider at 0
-  // skips speech regardless of the flag, as in legacy.
+  // skips speech regardless of the flag, as in legacy, except for an urgent notification,
+  // which speaks at the INI `tts urgent floor fraction` (row cca07fd3).
   //
   // The SAME fetch carries the app timezone (row 0e5bfa0e). Until 2026-09-17 no
   // wire existed for it at all: `createNotificationsListRenderer` accepts an
@@ -324,7 +325,7 @@ function bootMultiplexer(): void {
   // it lands, and `setAppTimezone` drops the render caches so the cards actually
   // repaint. On a failed fetch nothing is handed over and the behaviour is
   // exactly today's: times show in labelled UTC.
-  const ttsPreviewConfig = { enabled: false, minChars: 100 };
+  const ttsPreviewConfig = { enabled: false, minChars: 100, urgentFloorFraction: 0 };
   // Parity B-2 J20 — the SAME fetch now also resolves the test-suite card's auto-fix
   // box. §6 item 14 called for exactly this: the seam already existed and read only
   // the TTS keys, while `test_fix_expediter_auto_fix_enabled` has been in this
@@ -348,6 +349,7 @@ function bootMultiplexer(): void {
   apiClient.get<{
     tts_preview_enabled?                 : boolean;
     tts_preview_min_chars?               : number;
+    tts_urgent_floor_fraction?           : number;
     app_timezone?                        : string;
     test_fix_expediter_auto_fix_enabled? : boolean;
     tts_interaction_mode?                : string;
@@ -356,6 +358,7 @@ function bootMultiplexer(): void {
     .then((c) => {
       ttsPreviewConfig.enabled  = !!c.tts_preview_enabled;
       ttsPreviewConfig.minChars = c.tts_preview_min_chars || 100;
+      ttsPreviewConfig.urgentFloorFraction = c.tts_urgent_floor_fraction || 0;
       if (c.app_timezone) {
         appZone.name = c.app_timezone;
         renderer.setAppTimezone(c.app_timezone);
@@ -377,6 +380,7 @@ function bootMultiplexer(): void {
     fraction : readLiveTtsFraction(),
     enabled  : ttsPreviewConfig.enabled,
     minChars : ttsPreviewConfig.minChars,
+    urgentFloorFraction : ttsPreviewConfig.urgentFloorFraction,
   }));
 
   // 4f14d38f — TTS playback request-initiation. When TtsQueueStore's active item

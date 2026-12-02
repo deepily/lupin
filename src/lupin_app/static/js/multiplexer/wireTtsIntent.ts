@@ -37,7 +37,8 @@ export type TtsQueueEnqueuer = Pick<TtsQueueStore, "enqueue">;
  *     read on this path, so every notification was spoken in full)
  *
  * Ensures:
- *   - a slider at 0 enqueues NOTHING (legacy stage "skip")
+ *   - a slider at 0 enqueues NOTHING (legacy stage "skip"), except an urgent notification, which is
+ *     enqueued at the INI floor fraction
  *   - otherwise enqueues exactly one TtsQueueItem carrying { id_hash, ttsText,
  *     addedAt, action_required } + voice_id when the intent payload carries one
  *     (omitted otherwise), where ttsText is the preview cut or the full text
@@ -56,7 +57,7 @@ export function wireNotificationTtsIntent(
     // 70cbff3e (A1 producer-seam): stamp action_required onto the item so
     // TtsQueueStore can decide focus-mode ENTER at store_audio_ended.
     ( e ) => {
-      const preview = computeTtsPreview( e.payload.ttsText, previewSettings() );
+      const preview = computeTtsPreview( e.payload.ttsText, previewSettings(), e.payload.priority );
       if ( preview.stage === "skip" ) return;   // slider at 0 — speak nothing
       const queued: TtsQueueItem = {
         id_hash         : e.payload.id_hash,
