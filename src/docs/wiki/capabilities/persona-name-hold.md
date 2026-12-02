@@ -1,6 +1,6 @@
 ---
 capability: persona-name-hold
-pin_algorithm: py3.13.x918c89/ts5.9.3
+pin_algorithm: py3.13.x58e977/ts5.9.3
 pins:
   - lupin_cli.claude_code.hooks.lib.persona_name_hold.write_name_holds@be8a9d3a6e
   - lupin_cli.claude_code.hooks.lib.persona_name_hold.held_name_keys@56976ee3ce

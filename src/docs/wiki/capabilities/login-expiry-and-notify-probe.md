@@ -1,6 +1,6 @@
 ---
 capability: login-expiry-and-notify-probe
-pin_algorithm: py3.13.x918c89/ts5.9.3
+pin_algorithm: py3.13.x58e977/ts5.9.3
 pins:
   - scripts.lib.claude_login_expiry.classify@7b615fecde
   - scripts.lib.claude_login_expiry.classify_refresh@a5e3d411f8

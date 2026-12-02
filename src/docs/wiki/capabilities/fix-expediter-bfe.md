@@ -1,6 +1,6 @@
 ---
 capability: fix-expediter-bfe
-pin_algorithm: py3.13.x918c89/ts5.9.3
+pin_algorithm: py3.13.x58e977/ts5.9.3
 pins:
   - cosa.agents.bug_fix_expediter.job.BugFixExpediterJob@2eea5bba1e
   - cosa.agents.bug_fix_expediter.job.BugFixExpediterJob.do_all@42afdb8dc9

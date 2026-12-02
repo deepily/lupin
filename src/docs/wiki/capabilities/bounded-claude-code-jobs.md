@@ -1,6 +1,6 @@
 ---
 capability: bounded-claude-code-jobs
-pin_algorithm: py3.13.x918c89/ts5.9.3
+pin_algorithm: py3.13.x58e977/ts5.9.3
 pins:
   - cosa.agents.claude_code.job.ClaudeCodeJob@93cc5db2e6
   - cosa.agents.claude_code.job.ClaudeCodeJob.do_all@53e24c548b

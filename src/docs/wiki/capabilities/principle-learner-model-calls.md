@@ -1,6 +1,6 @@
 ---
 capability: principle-learner-model-calls
-pin_algorithm: py3.13.x918c89/ts5.9.3
+pin_algorithm: py3.13.x58e977/ts5.9.3
 pins:
   - cosa.agents.principle_learner.opus_call.get_gate@fe23ef5757
   - cosa.agents.principle_learner.opus_call.reset_gates@1101eb9c4b

@@ -1,6 +1,6 @@
 ---
 capability: mcp-cron-switch-read
-pin_algorithm: py3.13.x918c89/ts5.9.3
+pin_algorithm: py3.13.x58e977/ts5.9.3
 pins:
   - lupin_mcp.cron_switch_read.switch_key@fb6e422e6c
   - lupin_mcp.cron_switch_read.parse_switch@8c49eee605

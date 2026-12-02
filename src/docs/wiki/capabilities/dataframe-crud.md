@@ -1,6 +1,6 @@
 ---
 capability: dataframe-crud
-pin_algorithm: py3.13.x918c89/ts5.9.3
+pin_algorithm: py3.13.x58e977/ts5.9.3
 pins:
   - cosa.crud_for_dataframes.agent.CrudForDataFramesAgent@d31214bbfa
   - cosa.crud_for_dataframes.agent.CrudForDataFramesAgent.run_code@c773563ecc

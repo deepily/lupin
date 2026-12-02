@@ -1,6 +1,6 @@
 ---
 capability: rest-answer-meaning-record
-pin_algorithm: py3.13.x918c89/ts5.9.3
+pin_algorithm: py3.13.x58e977/ts5.9.3
 pins:
   - cosa.rest.postgres_models.AnswerMeaning@4abc48675f
   - cosa.rest.db.repositories.answer_meaning_repository.AnswerMeaningRepository@b0f0803783

@@ -1,6 +1,6 @@
 ---
 capability: prediction-evidence-recorder
-pin_algorithm: py3.13.x918c89/ts5.9.3
+pin_algorithm: py3.13.x58e977/ts5.9.3
 pins:
   - cosa.agents.prediction_engine.evidence_recorder.begin@40ec3c8070
   - cosa.agents.prediction_engine.evidence_recorder.collect@2d6e8704cb

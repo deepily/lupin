@@ -1,6 +1,6 @@
 ---
 capability: daily-test-promotion
-pin_algorithm: py3.13.x918c89/ts5.9.3
+pin_algorithm: py3.13.x58e977/ts5.9.3
 pins:
   - lupin_mcp.daily_test_promotion.run_command@9e705ec3f1
   - lupin_mcp.daily_test_promotion.Vm@96bd869760

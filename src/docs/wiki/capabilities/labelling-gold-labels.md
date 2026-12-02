@@ -1,6 +1,6 @@
 ---
 capability: labelling-gold-labels
-pin_algorithm: py3.13.x918c89/ts5.9.3
+pin_algorithm: py3.13.x58e977/ts5.9.3
 pins:
   - cosa.repo.labelling.gold_store.default_path@d776884144
   - cosa.repo.labelling.gold_store.check_line@f97a9b51b4

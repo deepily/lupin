@@ -1,6 +1,6 @@
 ---
 capability: rest-core-podcast-cards
-pin_algorithm: py3.13.x918c89/ts5.9.3
+pin_algorithm: py3.13.x58e977/ts5.9.3
 pins:
   - cosa.rest.approved_jobs.approved_card_payload@2fd4d73a47
   - cosa.rest.approved_jobs.approved_payload_shape_ok@d0f8b03021

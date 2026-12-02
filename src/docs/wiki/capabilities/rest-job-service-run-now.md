@@ -1,6 +1,6 @@
 ---
 capability: rest-job-service-run-now
-pin_algorithm: py3.13.x918c89/ts5.9.3
+pin_algorithm: py3.13.x58e977/ts5.9.3
 pins:
   - cosa.rest.job_service.expand@e379930db9
   - cosa.rest.job_service.home_and_pip@4fa2e3db51

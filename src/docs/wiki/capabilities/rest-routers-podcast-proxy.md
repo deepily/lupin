@@ -1,6 +1,6 @@
 ---
 capability: rest-routers-podcast-proxy
-pin_algorithm: py3.13.x918c89/ts5.9.3
+pin_algorithm: py3.13.x58e977/ts5.9.3
 pins:
   - cosa.rest.routers.podcast_proxy.copy_directory@1e0fec326a
   - cosa.rest.routers.podcast_proxy.ViewerIn@75de0b31c1

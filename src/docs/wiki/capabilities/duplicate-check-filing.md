@@ -1,6 +1,6 @@
 ---
 capability: duplicate-check-filing
-pin_algorithm: py3.13.x918c89/ts5.9.3
+pin_algorithm: py3.13.x58e977/ts5.9.3
 pins:
   - lupin_mcp.duplicate_check_filing.correlation_key@f6ca52d1e7
   - lupin_mcp.duplicate_check_filing.for_record@6f08a44990

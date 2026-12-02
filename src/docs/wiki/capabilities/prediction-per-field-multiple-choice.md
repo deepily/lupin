@@ -1,6 +1,6 @@
 ---
 capability: prediction-per-field-multiple-choice
-pin_algorithm: py3.13.x918c89/ts5.9.3
+pin_algorithm: py3.13.x58e977/ts5.9.3
 pins:
   - cosa.agents.prediction_engine.accuracy_comparators.schema_questions@3f8e0b533b
   - cosa.agents.prediction_engine.prediction_engine.PredictionEngine.predict@d8d8445bfa

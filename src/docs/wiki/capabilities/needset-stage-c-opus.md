@@ -1,6 +1,6 @@
 ---
 capability: needset-stage-c-opus
-pin_algorithm: py3.13.x918c89/ts5.9.3
+pin_algorithm: py3.13.x58e977/ts5.9.3
 pins:
   - lupin_mcp.reuse_needset.stage_c_opus.build_prompt@3b3b3d7b76
   - lupin_mcp.reuse_needset.stage_c_opus.judge_pair@c1eeb70c03

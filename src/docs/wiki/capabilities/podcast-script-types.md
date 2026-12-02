@@ -1,6 +1,6 @@
 ---
 capability: podcast-script-types
-pin_algorithm: py3.13.x918c89/ts5.9.3
+pin_algorithm: py3.13.x58e977/ts5.9.3
 pins:
   - cosa.agents.podcast_generator.script_types.ScriptTypeProfile@97caedb7a9
   - cosa.agents.podcast_generator.script_types.get_profile@dba44bd84b

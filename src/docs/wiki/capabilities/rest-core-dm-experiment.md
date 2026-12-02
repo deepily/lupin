@@ -1,6 +1,6 @@
 ---
 capability: rest-core-dm-experiment
-pin_algorithm: py3.13.x918c89/ts5.9.3
+pin_algorithm: py3.13.x58e977/ts5.9.3
 pins:
   - cosa.rest.dm_experiment.ExperimentPolicy@5eb9747bee
   - cosa.rest.dm_experiment.make_policy@7fafab9d7c

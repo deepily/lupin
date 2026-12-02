@@ -1,6 +1,6 @@
 ---
 capability: prediction-borrowed-pieces
-pin_algorithm: py3.13.x918c89/ts5.9.3
+pin_algorithm: py3.13.x58e977/ts5.9.3
 pins:
   - cosa.agents.prediction_engine.blank_case.is_blank_case@004584ffe1
   - cosa.agents.prediction_engine.category_classifier.CategoryClassifier@1c6c0bc795

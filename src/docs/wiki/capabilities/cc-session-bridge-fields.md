@@ -1,6 +1,6 @@
 ---
 capability: cc-session-bridge-fields
-pin_algorithm: py3.13.x918c89/ts5.9.3
+pin_algorithm: py3.13.x58e977/ts5.9.3
 pins:
   - lupin_cli.claude_code.hooks.lib.session_bridge.get_speakerphone@b18e571767
   - lupin_cli.claude_code.hooks.lib.session_bridge.set_bridge_field@6d1a389106

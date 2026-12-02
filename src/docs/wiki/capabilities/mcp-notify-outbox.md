@@ -1,6 +1,6 @@
 ---
 capability: mcp-notify-outbox
-pin_algorithm: py3.13.x918c89/ts5.9.3
+pin_algorithm: py3.13.x58e977/ts5.9.3
 pins:
   - lupin_mcp.notify_outbox.spool@1bb5a378a9
   - lupin_mcp.notify_outbox.list_spooled@31b0d8d35c

@@ -1,6 +1,6 @@
 ---
 capability: duplicate-check-proof-label-loader
-pin_algorithm: py3.13.x918c89/ts5.9.3
+pin_algorithm: py3.13.x58e977/ts5.9.3
 pins:
   - cosa.repo.duplicate_check.proof.label_load.key_rows@18eed9d6c1
   - cosa.repo.duplicate_check.proof.label_load.pair_key_labels@83ea19795a

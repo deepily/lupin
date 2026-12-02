@@ -1,6 +1,6 @@
 ---
 capability: reap-memento-checks
-pin_algorithm: py3.13.x918c89/ts5.9.3
+pin_algorithm: py3.13.x58e977/ts5.9.3
 pins:
   - lupin_mcp.reap_memento.seat_memento_slot@77bbab0d28
   - lupin_mcp.reap_memento.seat_memento_root_record@fa71113630

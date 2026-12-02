@@ -1,6 +1,6 @@
 ---
 capability: duplicate-check-proof-label-planting
-pin_algorithm: py3.13.x918c89/ts5.9.3
+pin_algorithm: py3.13.x58e977/ts5.9.3
 pins:
   - cosa.repo.duplicate_check.proof.label_prep.make_ask@761e070e72
   - cosa.repo.duplicate_check.proof.label_prep.unfence@2a3159ebb3

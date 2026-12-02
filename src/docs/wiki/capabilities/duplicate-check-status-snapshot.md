@@ -1,6 +1,6 @@
 ---
 capability: duplicate-check-status-snapshot
-pin_algorithm: py3.13.x918c89/ts5.9.3
+pin_algorithm: py3.13.x58e977/ts5.9.3
 pins:
   - lupin_mcp.duplicate_check_status.snapshot@e368aa732c
   - lupin_mcp.duplicate_check_status.job_summary@d14d2d7acb

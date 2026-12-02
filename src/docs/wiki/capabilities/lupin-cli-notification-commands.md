@@ -1,6 +1,6 @@
 ---
 capability: lupin-cli-notification-commands
-pin_algorithm: py3.13.x918c89/ts5.9.3
+pin_algorithm: py3.13.x58e977/ts5.9.3
 pins:
   - lupin_cli.notifications.notify_user_async.main@09dcd650dc
   - lupin_cli.notifications.notify_user_async.validate_environment@f16063d649

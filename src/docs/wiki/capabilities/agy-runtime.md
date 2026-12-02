@@ -1,6 +1,6 @@
 ---
 capability: agy-runtime
-pin_algorithm: py3.13.x918c89/ts5.9.3
+pin_algorithm: py3.13.x58e977/ts5.9.3
 pins:
   - cosa.orchestration.agy.runtime.run_agy@43d915113f
   - cosa.orchestration.agy.runtime.build_argv@0bff1254fe

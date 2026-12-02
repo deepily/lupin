@@ -1,6 +1,6 @@
 ---
 capability: prediction-context-baseline
-pin_algorithm: py3.13.x918c89/ts5.9.3
+pin_algorithm: py3.13.x58e977/ts5.9.3
 pins:
   - cosa.agents.prediction_engine.context_baseline.ContextBaseline@bb5a2813ca
   - cosa.agents.prediction_engine.context_baseline.ContextBaseline.__init__@b9c6607d66

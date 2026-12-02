@@ -1,6 +1,6 @@
 ---
 capability: gcloud-login-check
-pin_algorithm: py3.13.x918c89/ts5.9.3
+pin_algorithm: py3.13.x58e977/ts5.9.3
 pins:
   - cosa.utils.gcloud_login.login_expired@65ce446b66
   - lupin_mcp.gcloud_login_check.check_login@9282df797e

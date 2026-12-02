@@ -1,6 +1,6 @@
 ---
 capability: arbiter-context-pressure-writer
-pin_algorithm: py3.13.x918c89/ts5.9.3
+pin_algorithm: py3.13.x58e977/ts5.9.3
 pins:
   - lupin_arbiter_app.context_pressure_writer.build_context_pressure_section@2f6023abac
   - lupin_arbiter_app.context_pressure_writer.ContextPressureWriterLoop@154a1b78c3

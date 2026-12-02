@@ -1,6 +1,6 @@
 ---
 capability: rest-services-task-transition-rules
-pin_algorithm: py3.13.x918c89/ts5.9.3
+pin_algorithm: py3.13.x58e977/ts5.9.3
 pins:
   - cosa.rest.task_store_rules.validate_receipt_refs@7568938fc9
   - cosa.rest.task_store_rules.validate_blocked_by_refs@6de274810e

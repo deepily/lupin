@@ -1,6 +1,6 @@
 ---
 capability: forecast-pairs-output-stage
-pin_algorithm: py3.13.x918c89/ts5.9.3
+pin_algorithm: py3.13.x58e977/ts5.9.3
 pins:
   - scripts.arm_forecast_pairs.arm_models@3a94da8813
   - scripts.arm_forecast_pairs.card_rows@093f8685f0

@@ -1,6 +1,6 @@
 ---
 capability: arbiter-app-service
-pin_algorithm: py3.13.x918c89/ts5.9.3
+pin_algorithm: py3.13.x58e977/ts5.9.3
 pins:
   - lupin_arbiter_app.app.create_app@fb2897778e
   - lupin_arbiter_app.app.assemble_app@99ecd0ab7f

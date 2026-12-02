@@ -1,6 +1,6 @@
 ---
 capability: duplicate-check-drift-report
-pin_algorithm: py3.13.x918c89/ts5.9.3
+pin_algorithm: py3.13.x58e977/ts5.9.3
 pins:
   - lupin_mcp.duplicate_check_drift.week_of_text@c70029b17f
   - lupin_mcp.duplicate_check_drift.run_documents@e84ad53d76

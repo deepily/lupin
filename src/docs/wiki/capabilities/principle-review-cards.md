@@ -1,6 +1,6 @@
 ---
 capability: principle-review-cards
-pin_algorithm: py3.13.x918c89/ts5.9.3
+pin_algorithm: py3.13.x58e977/ts5.9.3
 pins:
   - cosa.agents.principle_learner.review_cards.review_card_cap@8f614eef47
   - cosa.agents.principle_learner.review_cards.split_step@93263afe0c

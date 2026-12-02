@@ -1,6 +1,6 @@
 ---
 capability: rest-job-health-rules
-pin_algorithm: py3.13.x918c89/ts5.9.3
+pin_algorithm: py3.13.x58e977/ts5.9.3
 pins:
   - cosa.rest.job_health.grace_of@7d36fde368
   - cosa.rest.job_health.covered@b1d1c08698

@@ -1,6 +1,6 @@
 ---
 capability: rest-cron-job-switches
-pin_algorithm: py3.13.x918c89/ts5.9.3
+pin_algorithm: py3.13.x58e977/ts5.9.3
 pins:
   - cosa.rest.cron_job_switches.write_switch@a3609e949b
   - cosa.rest.cron_job_switches.read_enabled@9bb5246673

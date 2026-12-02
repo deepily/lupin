@@ -1,6 +1,6 @@
 ---
 capability: cc-session-bridge
-pin_algorithm: py3.13.x918c89/ts5.9.3
+pin_algorithm: py3.13.x58e977/ts5.9.3
 pins:
   - lupin_cli.claude_code.hooks.lib.sessions_dir.sessions_dir@39571c9852
   - lupin_cli.claude_code.hooks.lib.session_bridge.atomic_write_json@304ee933db

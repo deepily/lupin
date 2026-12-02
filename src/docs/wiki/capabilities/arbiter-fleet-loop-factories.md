@@ -1,6 +1,6 @@
 ---
 capability: arbiter-fleet-loop-factories
-pin_algorithm: py3.13.x918c89/ts5.9.3
+pin_algorithm: py3.13.x58e977/ts5.9.3
 pins:
   - lupin_arbiter_app.fleet_arbiter_loop.build_fleet_arbiter_job_factory@8a79c373d1
   - lupin_arbiter_app.fleet_arbiter_loop.janitor_repo_roots@4682ca2158

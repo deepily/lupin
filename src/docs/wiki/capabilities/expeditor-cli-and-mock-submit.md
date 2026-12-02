@@ -1,6 +1,6 @@
 ---
 capability: expeditor-cli-and-mock-submit
-pin_algorithm: py3.13.x918c89/ts5.9.3
+pin_algorithm: py3.13.x58e977/ts5.9.3
 pins:
   - cosa.agents.runtime_argument_expeditor.cli_help.build_parser@b969abeca4
   - cosa.agents.runtime_argument_expeditor.xml_models.ExpeditorResponse@87c2d88b25
