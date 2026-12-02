@@ -49,8 +49,9 @@ def repo( tmp_path ):
     return Repo( tmp_path )
 
 
-def _gate( repo, state, started=None, now=NOW, gap=dtp.LANDING_MIN_GAP, **kw ):
-    return dtp.landing_gate( repo.root, "wip-x", state, now, started, gap, **kw )
+def _gate( repo, state, deployed=None, now=NOW, gap=dtp.LANDING_MIN_GAP, **kw ):
+    if deployed is not None: state = { **state, "last_promoted_at": deployed }
+    return dtp.landing_gate( repo.root, "wip-x", state, now, gap, **kw )
 
 
 # ── is_docs_only ──────────────────────────────────────────────────────────────
@@ -117,37 +118,34 @@ def test_a_stored_sha_git_does_not_know_is_promoted( repo ):
     assert _gate( repo, { "last_promoted_sha": "f" * 40 } )[ 0 ] == dtp.GATE_PROMOTE
 
 
-def test_a_landing_inside_the_hour_waits_for_the_rest_of_it( repo ):
-    verdict, sha, left, detail = _gate( repo, {}, started=NOW - 600 )
+def test_a_landing_inside_the_hour_after_a_deploy_waits_for_the_rest_of_it( repo ):
+    verdict, sha, left, detail = _gate( repo, {}, deployed=NOW - 600 )
     assert ( verdict, sha, left ) == ( dtp.GATE_WAIT, repo.first, 3000 )
-    assert "600s ago" in detail
+    assert "last deployed 600s ago" in detail
+
+
+@pytest.mark.parametrize( "stored", [ "2000000", True, 1.5, None ] )
+def test_a_deploy_time_that_is_not_a_whole_number_is_ignored( repo, stored ):
+    assert _gate( repo, { "last_promoted_at": stored } )[ 0 ] == dtp.GATE_PROMOTE
 
 
 def test_the_hour_boundary( repo ):
-    assert _gate( repo, {}, started=NOW - 3599 )[ :3 ] == ( dtp.GATE_WAIT, repo.first, 1 )
-    assert _gate( repo, {}, started=NOW - 3600 )[ 0 ] == dtp.GATE_PROMOTE
+    assert _gate( repo, {}, deployed=NOW - 3599 )[ :3 ] == ( dtp.GATE_WAIT, repo.first, 1 )
+    assert _gate( repo, {}, deployed=NOW - 3600 )[ 0 ] == dtp.GATE_PROMOTE
 
 
 def test_docs_only_is_decided_before_the_wait( repo ):
     repo.write( "history.md", "x\n" )
     repo.commit( "history" )
-    assert _gate( repo, { "last_promoted_sha": repo.first }, started=NOW - 10 )[ 0 ] == dtp.GATE_SKIP
+    assert _gate( repo, { "last_promoted_sha": repo.first }, deployed=NOW - 10 )[ 0 ] == dtp.GATE_SKIP
 
 
 def test_a_bad_branch_raises( repo ):
     with pytest.raises( RuntimeError ):
-        dtp.landing_gate( repo.root, "no-such-branch", {}, NOW, None )
+        dtp.landing_gate( repo.root, "no-such-branch", {}, NOW )
 
 
-# ── read_landing_started and the command line ────────────────────────────────
-
-def test_read_landing_started( tmp_path ):
-    assert dtp.read_landing_started( tmp_path ) is None
-    ( tmp_path / dtp.LANDING_STARTED ).write_text( "garbage\n" )
-    assert dtp.read_landing_started( tmp_path ) is None
-    ( tmp_path / dtp.LANDING_STARTED ).write_text( "12345\n" )
-    assert dtp.read_landing_started( tmp_path ) == 12345
-
+# ── the command line ───────────────────────────────────────────────────────
 
 def _main( repo, *argv ):
     out = io.StringIO()
@@ -159,8 +157,7 @@ def _main( repo, *argv ):
 def test_the_command_line_reads_the_job_folder_and_prints_one_line( repo ):
     folder = os.path.join( repo.root, "io", "jobs", dtp.JOB )
     os.makedirs( folder )
-    with open( os.path.join( folder, "state.json" ), "w" ) as f: json.dump( { "last_promoted_sha": repo.first }, f )
-    with open( os.path.join( folder, dtp.LANDING_STARTED ), "w" ) as f: f.write( f"{NOW - 100}\n" )
+    with open( os.path.join( folder, "state.json" ), "w" ) as f: json.dump( { "last_promoted_sha": repo.first, "last_promoted_at": NOW - 100 }, f )
     repo.write( "src/cosa/app.py", "x = 3\n" )
     tip = repo.commit( "code", "src/cosa/app.py" )
     code, line = _main( repo, "--min-gap", "3600", "--now", str( NOW ) )

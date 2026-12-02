@@ -6,6 +6,7 @@ that records its arguments, and a stub crontab says whether this host runs the d
 """
 import datetime
 import fcntl
+import json
 import os
 import shutil
 import subprocess
@@ -333,30 +334,42 @@ class TestTheBranchIsAskedOnlyAtItsInterval( WatcherCase ):
 
 
 class TestTheHourlyGate( FakeClockCase ):
-    """Rick, 2 Dec 2026: at most one new-tip promotion an hour, and it takes the newest commit."""
+    """At most one deploy an hour, counted from the last real deploy (Rick, 2 Dec 2026)."""
 
     min_gap = "3600"
 
-    def _started( self ):
-        with open( os.path.join( self.folder, "landing-started" ) ) as f: return int( f.read().strip() )
+    def _seed( self, **state ):
+        os.makedirs( self.folder, exist_ok=True )
+        self._write( os.path.join( self.folder, "state.json" ), json.dumps( state ) )
 
-    def test_landings_inside_the_hour_wait_then_the_newest_one_runs_once( self ):
+    def test_a_landing_five_minutes_after_the_evening_deploy_waits_out_the_hour( self ):
+        # The 18:00 entry deployed the tip at start_at; the watcher has seen it. Rachel's case: a code commit at 18:05.
+        tip = self._tip()
+        self._seed( last_promoted_sha=tip, last_promoted_at=self.start_at )
+        self._write( os.path.join( self.folder, "watched-tip" ), tip + "\n" )
         self._start()
-        self.assertTrue( _wait_for( lambda: len( self._runs() ) == 1, timeout=60.0 ), self._log() )
-        self.assertEqual( self._started(), self.start_at )
         self._commit( "two" )
         self._commit( "three" )
         newest = self._tip()
+        self._set_clock( self.start_at + 300 )
+        self.assertTrue( _wait_for( lambda: "holding " in self._log(), timeout=60.0 ), self._log() )
         self._set_clock( self.start_at + 3599 )
         self._wait_polls( 3 )
-        self.assertEqual( len( self._runs() ), 1, "a second landing started inside the hour" )
+        self.assertEqual( self._runs(), [], "a landing started inside the hour after a deploy" )
         self.assertEqual( self._log().count( "holding " ), 1, self._log() )
         self._set_clock( self.start_at + 3600 )
-        self.assertTrue( _wait_for( lambda: len( self._runs() ) == 2, timeout=60.0 ), self._log() )
+        self.assertTrue( _wait_for( lambda: len( self._runs() ) == 1, timeout=60.0 ), self._log() )
         with open( os.path.join( self.folder, "watched-tip" ) ) as f: self.assertEqual( f.read().strip(), newest )
-        self.assertEqual( self._started(), self.start_at + 3600 )
         self._wait_polls( 3 )
-        self.assertEqual( len( self._runs() ), 2 )
+        self.assertEqual( len( self._runs() ), 1 )
+
+    def test_a_run_that_deployed_nothing_does_not_start_the_hour( self ):
+        self._seed( last_promoted_sha="f" * 40 )
+        self._start()
+        self.assertTrue( _wait_for( lambda: len( self._runs() ) == 1, timeout=60.0 ), self._log() )
+        self._commit( "two" )
+        self.assertTrue( _wait_for( lambda: len( self._runs() ) == 2, timeout=60.0 ), self._log() )
+        self.assertNotIn( "holding ", self._log() )
 
 
 class TestDocsOnlyLandings( WatcherCase ):

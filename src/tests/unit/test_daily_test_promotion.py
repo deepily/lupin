@@ -410,6 +410,21 @@ def test_a_promotion_writes_a_clean_record_and_state_and_files_nothing( repo ):
     assert state[ "last_promoted_sha" ] == repo.new and state[ "last_result" ] == dtp.PROMOTED and "behind_since" not in state
 
 
+@pytest.mark.parametrize( "trigger", [ "cron", "boot", "hand", "landing" ] )
+def test_a_promotion_by_any_trigger_records_when_it_deployed_and_starts_the_landing_hour( repo, trigger ):
+    _run( repo, Runner( **{ "vm-status": ( 0, "RUNNING" ), "run": ( 0, repo.old ) } ), Store(), trigger=trigger )
+    state = load_json_dict( _folder( repo ) / "state.json" )
+    assert state[ "last_promoted_at" ] == int( NOW.timestamp() )
+    verdict = dtp.landing_gate( str( repo ), "auto", { **state, "last_promoted_sha": repo.old }, int( NOW.timestamp() ) + 300 )
+    assert verdict[ :3 ] == ( dtp.GATE_WAIT, repo.new, dtp.LANDING_MIN_GAP - 300 )
+
+
+def test_a_run_that_deploys_nothing_records_no_deploy_time( repo ):
+    _run( repo, Runner( **{ "vm-status": ( 0, "RUNNING" ), "run": ( 0, repo.new ) } ), Store() )
+    state = load_json_dict( _folder( repo ) / "state.json" )
+    assert state[ "last_result" ] == dtp.UP_TO_DATE and "last_promoted_at" not in state
+
+
 def test_a_second_run_on_the_same_sha_is_up_to_date_with_no_vm_call( repo ):
     _run( repo, Runner( **{ "vm-status": ( 0, "RUNNING" ), "run": ( 0, repo.old ) } ), Store() )
     runner = Runner()

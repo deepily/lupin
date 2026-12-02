@@ -41,9 +41,10 @@
 # HOURLY, CODE CHANGES ONLY (Rick, 2 Dec 2026)
 #   Before it starts a run for a new tip, the watcher asks `daily_test_promotion --landing-gate`. A tip whose changes
 #   since the last promoted sha are all docs (DOCS_ONLY_DIRS and DOCS_ONLY_FILES there) is set aside: it is written to
-#   watched-tip and nothing starts. A new tip within PROMOTE_MIN_GAP_SECS of the last new-tip run waits, and the next
-#   poll after the hour starts the newest tip. landing-started holds when that last run began. Retries of the same tip,
-#   run now, boot and the 18:00 cron entry do not ask the gate.
+#   watched-tip and nothing starts. A new tip within PROMOTE_MIN_GAP_SECS of the last deploy waits, and the next poll
+#   after the hour starts the newest tip. The last deploy is last_promoted_at in state.json, written by every promoted
+#   run whatever started it (landing, 18:00, boot, run now). Retries of the same tip, run now, boot and the 18:00 cron
+#   entry do not ask the gate.
 #
 # RUN NOW (row fd3f32ce)
 #   A server in a container cannot run a host job: it has no host interpreter, no gcloud and no
@@ -85,7 +86,6 @@ PROMOTE_RETRY_SECS="${BOUNCE_WATCHER_PROMOTE_RETRY_SECS:-300}"
 PROMOTE_RETRY_MAX="${BOUNCE_WATCHER_PROMOTE_RETRY_MAX:-24}"      # two hours at 300 s
 PROMOTE_BACKOFF_MAX_SECS="${BOUNCE_WATCHER_PROMOTE_BACKOFF_MAX_SECS:-3600}"      # longest wait before retrying an unreachable VM
 PROMOTE_RETRIES="${PROMOTE_DIR}/deferred-retries"
-PROMOTE_STARTED="${PROMOTE_DIR}/landing-started"      # epoch seconds of the last run started for a new tip; read by --landing-gate
 PROMOTE_MIN_GAP_SECS="${BOUNCE_WATCHER_PROMOTE_MIN_GAP_SECS:-3600}"      # at most one new-tip run an hour (Rick, 2 Dec 2026)
 promote_checked_at=0
 promote_tip_unread=0
@@ -221,7 +221,6 @@ promote_landings() {
     mkdir -p "${PROMOTE_DIR}"
     flock -n "${PROMOTE_DIR}/run.lock" true || return 0      # a run is going: ask again at the next poll
     log "${why}"
-    if [ "${retries}" -eq 0 ]; then printf '%s\n' "${now}" > "${PROMOTE_STARTED}"; fi      # a new tip's run starts the hour
     printf '%s\n' "${tip}" > "${PROMOTE_SEEN}"
     printf '%s\n' "${retries}" > "${PROMOTE_RETRIES}"      # a new tip writes 0
     rm -f "${PROMOTE_DEFERRED}"      # the run writes it again if it is to be retried again
