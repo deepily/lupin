@@ -330,7 +330,7 @@ def test_no_environment_variable_can_name_a_target_or_move_the_folder( tmp_path 
 # ── lupin-vm.sh ──────────────────────────────────────────────────────────────
 
 def _vm( *args ):
-    env = { **os.environ, "LUPIN_GCP_PROJECT_ID": "dry-run-project", "LUPIN_SKIP_PREFLIGHT": "1" }
+    env = { **os.environ, "LUPIN_GCP_PROJECT_ID": "dry-run-project", "LUPIN_VM_DEV_EMAIL": "operator@example.com", "LUPIN_SKIP_PREFLIGHT": "1" }
     return subprocess.run( [ "bash", LUPIN_VM, "--dry-run", *args ], capture_output=True, text=True, timeout=60, env=env )
 
 

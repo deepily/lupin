@@ -11,7 +11,7 @@ SCRIPT = Path( os.environ.get( "LUPIN_ROOT", os.getcwd() ) ) / "src" / "scripts"
 
 
 def vm( *args, env=None ):
-    base = { "PATH": os.environ[ "PATH" ], "HOME": "/nonexistent", "LUPIN_GCP_PROJECT_ID": "proj-x" }
+    base = { "PATH": os.environ[ "PATH" ], "HOME": "/nonexistent", "LUPIN_GCP_PROJECT_ID": "proj-x", "LUPIN_VM_DEV_EMAIL": "operator@example.com" }
     return subprocess.run( [ "bash", str( SCRIPT ), "--dry-run", *args ], capture_output=True, text=True, env={ **base, **( env or {} ) } )
 
 

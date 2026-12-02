@@ -102,7 +102,7 @@ def test_count_status_with_no_argument_is_unknown():
 # ── lupin-vm.sh: the secret names are derived from the script ────────────────
 
 def _vm( *args, env=None, script=VMSH, path=None ):
-    base = { "PATH": path or os.environ[ "PATH" ], "HOME": "/nonexistent", "LUPIN_GCP_PROJECT_ID": "proj-x" }
+    base = { "PATH": path or os.environ[ "PATH" ], "HOME": "/nonexistent", "LUPIN_GCP_PROJECT_ID": "proj-x", "LUPIN_VM_DEV_EMAIL": "operator@example.com" }
     return subprocess.run( [ "bash", script, *args ], capture_output=True, text=True, env={ **base, **( env or {} ) }, timeout=60 )
 
 

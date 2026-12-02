@@ -383,7 +383,6 @@ def test_seed_companions_refuses_any_other_argument( vm ):
 
 # Keys the dev host's lupin-rest-test sets that the VM overlay deliberately leaves out, each with its reason.
 OVERLAY_ENV_EXEMPT = {
-    "LUPIN_DEV_EMAIL"                        : "2026-11-16 — a dev-host owner address; the VM test server has no dev-only settings.",
     "LUPIN_DM_CORPUS_DIR"                    : "2026-11-16 — the dev and test servers share one corpus folder on the dev host; the VM has none.",
     "LUPIN_MODEL_SERVER_API_KEY_FILE"        : "2026-11-16 — the overlay names the Cloud Run key through LUPIN_MODEL_SERVER_API_KEY_NAME instead.",
     "LUPIN_REUSE_REVIEW_DATA_ROOT"           : "2026-11-16 — a dev-host path the VM does not mount.",

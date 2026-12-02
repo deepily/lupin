@@ -20,6 +20,7 @@ ROOT     = Path( os.environ.get( "LUPIN_ROOT", os.getcwd() ) )
 SCRIPT   = ROOT / "src" / "scripts" / "lupin-vm.sh"
 CONTRACT = ROOT / "src" / "conf" / "env-contract.tsv"
 COMPOSE  = ROOT / "docker-compose.cloud-gpu.yml"
+OVERLAY  = ROOT / "docker-compose.vm-test-overlay.yml"
 VERB     = "push-dev-email"
 ADDRESS  = "operator@example.com"
 GUARDED  = "LUPIN_DEV_EMAIL: ${LUPIN_DEV_EMAIL:?set LUPIN_DEV_EMAIL in the VM's cloud-gpu.env}"
@@ -81,11 +82,15 @@ def test_a_value_that_is_not_a_plain_address_is_refused_before_any_ssh( vm, bad 
     assert "compute ssh" not in calls and vm.env_file.read_text() == "A=1\n"
 
 
-def test_the_cloud_gpu_service_requires_the_address_with_the_guard():
+@pytest.mark.parametrize( "compose, service, container", [
+    ( COMPOSE, "lupin-rest",      "lupin-rest-cloud-gpu" ),
+    ( OVERLAY, "lupin-rest-test", None ),
+] )
+def test_each_vm_app_service_requires_the_address_with_the_guard( compose, service, container ):
     """The compose line is pinned whole, so a `:-` default or a dropped line fails here."""
-    text  = COMPOSE.read_text()
-    match = re.search( r"^  lupin-rest:\n(.*?)(?=^  \S)", text, re.S | re.M )
-    assert match and "container_name: lupin-rest-cloud-gpu" in match.group( 1 ), "no lupin-rest-cloud-gpu service"
+    match = re.search( rf"^  {service}:\n(.*?)(?=^  \S|\Z)", compose.read_text(), re.S | re.M )
+    assert match, f"no {service} service in {compose.name}"
+    if container is not None: assert f"container_name: {container}" in match.group( 1 )
     assert [ l.strip() for l in match.group( 1 ).splitlines() if l.strip() == GUARDED ] == [ GUARDED ]
 
 

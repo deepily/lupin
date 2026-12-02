@@ -136,6 +136,7 @@ def run_deploy( tmp_path ):
         env[ "PATH" ]                 = f"{bin_dir}:{env[ 'PATH' ]}"
         env[ "GCLOUD_CALL_LOG" ]      = str( log )
         env[ "LUPIN_GCP_PROJECT_ID" ] = "fake-project-for-tests"
+        env[ "LUPIN_VM_DEV_EMAIL" ]   = "operator@example.com"   # never read from the git-ignored cloud-run.env
         return subprocess.run( [ "bash", str( SCRIPT ), *args ], capture_output=True, text=True, env=env, timeout=120 )
 
     return _run

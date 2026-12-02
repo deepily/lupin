@@ -154,6 +154,8 @@ services:
       LUPIN_SERVER_PORT: "8000"
       LUPIN_CONFIG_MGR_CLI_ARGS: "config_path=/src/conf/lupin-app.ini splainer_path=/src/conf/lupin-app-splainer.ini config_block_id=Lupin:+Testing"
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:?set JWT_SECRET_KEY in the host env file — see row adce3547}
+      # The operator's address, as on lupin-rest-cloud-gpu (row 5f745612); same env file, same guard.
+      LUPIN_DEV_EMAIL: ${LUPIN_DEV_EMAIL:?set LUPIN_DEV_EMAIL in the VM's cloud-gpu.env}
       # Local pgvector. LUPIN_CLOUD_BACKED and CLOUD_SQL_CONNECTION_NAME are NOT set on
       # purpose: either one would send get_database_url() to Cloud SQL.
       DB_HOST: lupin-pgvector-test
