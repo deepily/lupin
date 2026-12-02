@@ -11,6 +11,7 @@
 #   install-cosa-voice.sh --check-only  # Validate and report (no writes)
 #   install-cosa-voice.sh --uninstall   # Remove cosa-voice from global config
 #   install-cosa-voice.sh --verbose     # Extra diagnostic output
+#   install-cosa-voice.sh --config-block=Lupin:+Testing-GCS   # Register another INI block
 #
 
 set -e
@@ -26,14 +27,24 @@ NC='\033[0m'
 # ── Parse arguments ──────────────────────────────────────────────────────
 MODE="install"
 VERBOSE=false
+CONFIG_BLOCK_ARG=""
 
 for arg in "$@"; do
     case "$arg" in
         --check-only) MODE="check" ;;
         --uninstall)  MODE="uninstall" ;;
         --verbose)    VERBOSE=true ;;
+        --config-block=*)
+            CONFIG_BLOCK_ARG="${arg#--config-block=}"
+            case "$CONFIG_BLOCK_ARG" in
+                ""|*[!A-Za-z0-9:+_-]*)
+                    echo -e "${RED}--config-block needs a block id of letters, digits and : + _ - (got '$CONFIG_BLOCK_ARG')${NC}"
+                    exit 1
+                    ;;
+            esac
+            ;;
         --help|-h)
-            echo "Usage: install-cosa-voice.sh [--check-only] [--uninstall] [--verbose]"
+            echo "Usage: install-cosa-voice.sh [--check-only] [--uninstall] [--verbose] [--config-block=<id>]"
             echo ""
             echo "Modes:"
             echo "  (default)     Validate + install/update global MCP registration + verify"
@@ -42,6 +53,8 @@ for arg in "$@"; do
             echo ""
             echo "Options:"
             echo "  --verbose     Extra diagnostic output"
+            echo "  --config-block=<id>  INI block the MCP server reads, e.g. Lupin:+Testing-GCS"
+            echo "                       (beats LUPIN_MCP_CONFIG_BLOCK; default Lupin:+Development)"
             exit 0
             ;;
         *)
@@ -173,8 +186,10 @@ fi
 # ConfigurationManager built from LUPIN_CONFIG_MGR_CLI_ARGS. The registration used to omit it,
 # so the build failed, every role resolved to no model, and workers inherited the user default
 # (row c9252819). Paths are relative to the project root, so the value is host-independent;
-# only the block is overridable.
+# only the block is overridable. --config-block beats the environment variable, so a caller
+# such as `lupin-vm.sh install-voice` can name the block its host's :7999 container reads (row 0b043102).
 LUPIN_MCP_CONFIG_BLOCK="${LUPIN_MCP_CONFIG_BLOCK:-Lupin:+Development}"
+if [ -n "$CONFIG_BLOCK_ARG" ]; then LUPIN_MCP_CONFIG_BLOCK="$CONFIG_BLOCK_ARG"; fi
 CONFIG_MGR_CLI_ARGS="config_path=/src/conf/lupin-app.ini splainer_path=/src/conf/lupin-app-splainer.ini config_block_id=$LUPIN_MCP_CONFIG_BLOCK"
 pass_check "LUPIN_CONFIG_MGR_CLI_ARGS = $CONFIG_MGR_CLI_ARGS"
 

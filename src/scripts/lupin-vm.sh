@@ -221,8 +221,9 @@ Dev-box CLI parity (make the VM host feel like your dev box) — RUN FROM THE DE
                           add its export to ~/.bashrc, and sends one test notification when the
                           server is up. Needs, in order: a checkout, install-cli, push-env (writes
                           ~/.lupin/config) and push-unversioned (delivers the notification key).
-                          The settings block defaults to Lupin:+Development; set
-                          LUPIN_MCP_CONFIG_BLOCK here to register another, e.g. Lupin:+Testing-GCS.
+                          The settings block defaults to the block docker-compose.cloud-gpu.yml gives
+                          the :7999 container, read from this checkout, so the host spawn gate and
+                          the app read one block; set LUPIN_MCP_CONFIG_BLOCK here to register another.
                           It ends by reading the entry back and stops, saying why, if any scope
                           lacks the variable or carries a value that names no settings block.
                           Sessions pick the entry up when they next start. Safe to re-run.
@@ -1445,21 +1446,35 @@ echo 'NEXT (manual, interactive): open a fresh shell, run  claude  once, complet
         # so a bundle push does not deliver it. The installer removes and re-adds the entry, so
         # the settings block must be passed through or a re-run resets it to the default.
         require_project
-        VOICE_BLOCK_EXPORT=""
+        VOICE_CHECKOUT="$( cd "$( dirname "${BASH_SOURCE[0]}" )/../.." && pwd )"
         if [ -n "${LUPIN_MCP_CONFIG_BLOCK:-}" ]; then
-            case "$LUPIN_MCP_CONFIG_BLOCK" in
-                *[!A-Za-z0-9:+_-]*) die "LUPIN_MCP_CONFIG_BLOCK may hold only letters, digits and : + _ - (got '$LUPIN_MCP_CONFIG_BLOCK')" ;;
-            esac
-            # A misspelled block passes the character check and would be registered as typed.
-            # This checkout's settings file is the one the bundle ships, so ask it first.
-            VOICE_LOCAL_INI="$( cd "$( dirname "${BASH_SOURCE[0]}" )/../.." && pwd )/src/conf/lupin-app.ini"
-            # The same header match the preflight uses on the VM, so the two cannot disagree.
-            PFV_HEADER="[${LUPIN_MCP_CONFIG_BLOCK//+/ }]" awk '
-                { sub( /[ \t\r]+$/, "" ); if ( $0 == ENVIRON[ "PFV_HEADER" ] ) found = 1 }
-                END { exit !found }' "$VOICE_LOCAL_INI" \
-                || die "LUPIN_MCP_CONFIG_BLOCK names no block in $VOICE_LOCAL_INI: [${LUPIN_MCP_CONFIG_BLOCK//+/ }]"
-            VOICE_BLOCK_EXPORT="export LUPIN_MCP_CONFIG_BLOCK=$LUPIN_MCP_CONFIG_BLOCK"
+            VOICE_BLOCK="$LUPIN_MCP_CONFIG_BLOCK"
+            VOICE_BLOCK_FROM="LUPIN_MCP_CONFIG_BLOCK"
+        else
+            # Row 0b043102. With no block named, the installer registered Lupin:+Development while
+            # the VM's :7999 container read Lupin:+Testing-GCS, so the host spawn gate enforced the
+            # wrong fleet cap and skeleton setting. Take the block from the compose file the VM runs,
+            # so the two cannot drift. Exactly one config_block_id in that file, or refuse.
+            VOICE_COMPOSE="$VOICE_CHECKOUT/$COMPOSE_FILE"
+            [ -r "$VOICE_COMPOSE" ] || die "cannot read $VOICE_COMPOSE to find the :7999 settings block; set LUPIN_MCP_CONFIG_BLOCK"
+            VOICE_BLOCK_LINES="$( grep -o 'config_block_id=[^" ]*' "$VOICE_COMPOSE" || true )"
+            [ "$( printf '%s' "$VOICE_BLOCK_LINES" | grep -c . )" -eq 1 ] \
+                || die "$VOICE_COMPOSE must name exactly one config_block_id (found: ${VOICE_BLOCK_LINES:-none}); set LUPIN_MCP_CONFIG_BLOCK"
+            VOICE_BLOCK="${VOICE_BLOCK_LINES#config_block_id=}"
+            VOICE_BLOCK_FROM="$COMPOSE_FILE"
         fi
+        case "$VOICE_BLOCK" in
+            ""|*[!A-Za-z0-9:+_-]*) die "$VOICE_BLOCK_FROM may hold only letters, digits and : + _ - (got '$VOICE_BLOCK')" ;;
+        esac
+        # A misspelled block passes the character check and would be registered as typed.
+        # This checkout's settings file is the one the bundle ships, so ask it first.
+        VOICE_LOCAL_INI="$VOICE_CHECKOUT/src/conf/lupin-app.ini"
+        # The same header match the preflight uses on the VM, so the two cannot disagree.
+        PFV_HEADER="[${VOICE_BLOCK//+/ }]" awk '
+            { sub( /[ \t\r]+$/, "" ); if ( $0 == ENVIRON[ "PFV_HEADER" ] ) found = 1 }
+            END { exit !found }' "$VOICE_LOCAL_INI" \
+            || die "$VOICE_BLOCK_FROM names no block in $VOICE_LOCAL_INI: [${VOICE_BLOCK//+/ }]"
+        log "settings block for the host cosa-voice entry: $VOICE_BLOCK (from $VOICE_BLOCK_FROM)"
         # After the installer, the entry is read back with the preflight's own reader and each
         # value is checked to resolve: the installer hides the CLI's stderr and its own verify
         # step is a notification, not a readback. A failed read says why before it stops; a
@@ -1468,8 +1483,7 @@ echo 'NEXT (manual, interactive): open a fresh shell, run  claude  once, complet
 export PATH=\"\$HOME/.local/bin:\$PATH\"
 export LUPIN_ROOT=$VM_ROOT
 export LUPIN_CC_VENV=\"\$HOME/.venv-lupin-mcp\"
-$VOICE_BLOCK_EXPORT
-bash $VM_ROOT/src/scripts/install-cosa-voice.sh
+bash $VM_ROOT/src/scripts/install-cosa-voice.sh --config-block=$VOICE_BLOCK
 . $VM_ROOT/src/scripts/lib/preflight-vm-lib.sh
 registered=\"\$( pfv_mcp_registration_env \"\$HOME/.claude.json\" cosa-voice LUPIN_CONFIG_MGR_CLI_ARGS )\" || { rc=\$?; echo \"READBACK FAILED (reader rc=\$rc; 1 = these scopes lack the variable, 2 = not registered, 3 = wrong shape, 4 = unreadable): \$registered\" >&2; exit \$rc; }
 echo \"registered LUPIN_CONFIG_MGR_CLI_ARGS, as scope then value:\"

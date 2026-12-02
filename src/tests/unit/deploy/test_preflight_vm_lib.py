@@ -1188,6 +1188,10 @@ def test_resolve_does_not_expand_a_word_of_the_value_against_the_working_directo
 # Check A3b itself is driven end to end, through the real preflight script, in
 # test_preflight_vm_host_test_fixes.py beside A8 and A9.
 
+# With no block named on the dev box, install-voice passes the block the VM's :7999 container reads (row 0b043102).
+_INSTALLER_LINE = "bash /mnt/lupin-data/lupin/src/scripts/install-cosa-voice.sh --config-block=Lupin:+Testing-GCS"
+
+
 def _install_voice_dry_run( **extra ):
     vm = os.path.join( PROJECT_ROOT, "src/scripts/lupin-vm.sh" )
     env = { k: v for k, v in os.environ.items() if k != "LUPIN_MCP_CONFIG_BLOCK" }
@@ -1205,9 +1209,9 @@ def test_the_vm_script_has_a_dry_runnable_step_that_runs_the_installer_on_the_vm
     assert 'export PATH="$HOME/.local/bin:$PATH"' in lines
     assert "export LUPIN_ROOT=/mnt/lupin-data/lupin" in lines
     assert 'export LUPIN_CC_VENV="$HOME/.venv-lupin-mcp"' in lines
-    assert "bash /mnt/lupin-data/lupin/src/scripts/install-cosa-voice.sh" in lines
+    assert _INSTALLER_LINE in lines
     assert "gcloud" not in out, "a dry run must not show or run the ssh call"
-    assert "LUPIN_MCP_CONFIG_BLOCK" not in out, "unset on the dev box means the installer's default applies"
+    assert "LUPIN_MCP_CONFIG_BLOCK" not in out, "unset on the dev box means the block comes from the compose file"
 
 
 def _readback( tmp_path, claude_json ):
@@ -1223,7 +1227,7 @@ def _readback( tmp_path, claude_json ):
         - returns the CompletedProcess
     """
     lines     = _install_voice_dry_run().stderr.rstrip( "\n" ).split( "\n" )
-    installer = lines.index( "bash /mnt/lupin-data/lupin/src/scripts/install-cosa-voice.sh" )
+    installer = lines.index( _INSTALLER_LINE )
     assert lines[ 0 ] == "set -e"    # the remote command is the whole of stderr; the log line goes to stdout
     tail = "\n".join( lines[ installer + 1 : ] )
     assert tail.count( "/mnt/lupin-data/lupin" ) == 2, tail
@@ -1293,11 +1297,11 @@ def test_install_voice_refuses_a_block_name_this_checkouts_settings_file_does_no
 
 
 def test_install_voice_passes_the_settings_block_through_when_the_dev_box_sets_one():
-    r = _install_voice_dry_run( LUPIN_MCP_CONFIG_BLOCK="Lupin:+Testing-GCS" )
+    # Development, not the compose file's block, so the pass-through cannot be mistaken for the default.
+    r = _install_voice_dry_run( LUPIN_MCP_CONFIG_BLOCK="Lupin:+Development" )
     lines = ( r.stdout + r.stderr ).split( "\n" )
     assert r.returncode == 0
-    block = lines.index( "export LUPIN_MCP_CONFIG_BLOCK=Lupin:+Testing-GCS" )
-    assert block < lines.index( "bash /mnt/lupin-data/lupin/src/scripts/install-cosa-voice.sh" )
+    assert "bash /mnt/lupin-data/lupin/src/scripts/install-cosa-voice.sh --config-block=Lupin:+Development" in lines
 
 
 @pytest.mark.parametrize( "block", [ "x; touch /tmp/owned", "a b", "$(id)", "a'b", 'a"b' ] )
@@ -1317,7 +1321,8 @@ def test_the_usage_text_and_the_checklist_name_what_install_voice_needs_and_chan
     doc   = open( os.path.join( PROJECT_ROOT, "src/docs/vm-new-host-checklist.md" ), encoding="utf-8" ).read()
     doc   = " ".join( doc[ doc.index( "## The voice-server registration" ) : doc.index( "## Adding a new item" ) ].split() )
     for needed in ( "install-cli", "push-env (writes ~/.lupin/config)", "push-unversioned (delivers the notification key)",
-                    "LUPIN_MCP_CONFIG_BLOCK", "defaults to Lupin:+Development", ".bak-<epoch>", "reading" ):
+                    "LUPIN_MCP_CONFIG_BLOCK", "defaults to the block docker-compose.cloud-gpu.yml gives the :7999 container",
+                    ".bak-<epoch>", "reading" ):
         assert needed in entry, needed
         assert needed in doc.replace( "`", "" ), needed
     assert "any hand-added env on that entry is dropped" in entry

@@ -97,8 +97,9 @@ installer stops and names what is missing.
 It is safe to re-run, and a re-run does more than register:
 
 - It removes and re-adds the entry, so any `env` added to it by hand is dropped.
-- The settings block defaults to `Lupin:+Development`. To register another, set it on the dev box:
-  `LUPIN_MCP_CONFIG_BLOCK=Lupin:+Testing-GCS src/scripts/lupin-vm.sh install-voice`.
+- The settings block defaults to the block `docker-compose.cloud-gpu.yml` gives the :7999 container.
+  To register another, set it on the dev box:
+  `LUPIN_MCP_CONFIG_BLOCK=Lupin:+Development src/scripts/lupin-vm.sh install-voice`.
 - It overwrites the `hooks` key of `~/.claude/settings.json` from `src/conf/claude-code-hooks.json`
   and keeps a `.bak-<epoch>` copy of the old file each run.
 - It may build `~/.venv-lupin-mcp`, add its export to `~/.bashrc`, and send one test notification.
