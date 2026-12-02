@@ -22454,18 +22454,25 @@ class NotificationsUI {
      */
     async pushSessionTopicNotification( sessionId, topic ) {
         try {
-            await this.authedFetch( '/api/notify', {
-                method  : 'POST',
-                headers : { 'Content-Type': 'application/json' },
-                body    : JSON.stringify( {
-                    message       : topic,
-                    type          : 'custom',
-                    title         : 'action:set_session_topic',
-                    job_id        : sessionId,
-                    priority      : 'low',
-                    suppress_ding : true
-                } )
+            // /api/notify reads every parameter from the query string, and target_user is required:
+            // the listener's account, taken from the seat's voice input as the Send path does.
+            const voiceDiv   = document.querySelector( `.cc-voice-input[data-session-hash="${sessionId}"]` );
+            const ccSenderId = voiceDiv?.getAttribute( 'data-sender-id' ) || '';
+            if ( !ccSenderId.includes( '#' ) ) {
+                this.log( `No listener account for ${sessionId}; session topic not pushed` );
+                return;
+            }
+            const params = new URLSearchParams( {
+                message       : topic,
+                type          : 'custom',
+                title         : 'action:set_session_topic',
+                job_id        : sessionId,
+                priority      : 'low',
+                suppress_ding : 'true',
+                target_user   : ccSenderId.split( '#' )[ 0 ]
             } );
+            const response = await this.authedFetch( `/api/notify?${params.toString()}`, { method : 'POST' } );
+            if ( !response.ok ) throw new Error( `HTTP ${response.status}` );
             this.log( `Pushed session topic notification for ${sessionId}: ${topic}` );
         } catch ( error ) {
             this.log( `Failed to push session topic: ${error.message}` );
