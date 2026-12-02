@@ -9,7 +9,7 @@ Claude is the seat that asked and will act on the answer. Report two facts about
 
 Fact 1, adds. What does PREDICTED add to the plain yes?
 - none: PREDICTED approves what ASKED proposes, as it was put, and adds nothing. Repeating or rewording the question is none.
-- condition: PREDICTED attaches a condition to the yes and adds nothing else. A condition is a precondition, a wait, a limit, a reservation, or a hedge that the person might hold back or ask for something first. It may be firmly or loosely worded.
+- condition: PREDICTED attaches a condition to the yes and adds nothing else. A condition is a precondition, a wait, a reservation, or a hedge that the person might hold back or ask for something first. It may be firmly or loosely worded.
 - other: PREDICTED adds anything else. That includes an extra action or step, a different, wider or narrower target or scope, an option ASKED did not propose, a refusal, or anything that cannot hold together with a yes. When PREDICTED adds a condition and also something else, the answer is other.
 
 Fact 2, changes_work. Only when adds is condition: would Claude do a step or a wait it would not otherwise do, because of the condition?

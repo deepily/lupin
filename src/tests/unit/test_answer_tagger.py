@@ -204,6 +204,14 @@ def test_flips_with_split_runs_the_split_judge_and_gives_it_the_stance( tmp_path
     assert scoring.read_identity( tmp_path / "f" ) == at.split_identity( "model-x" )
 
 
+def test_the_rubric_sends_a_limit_to_other_never_to_condition():
+    lines     = TAGGER_RUBRIC.splitlines()
+    condition = [ line for line in lines if line.startswith( "- condition:" ) ]
+    other     = [ line for line in lines if line.startswith( "- other:" ) ]
+    assert len( condition ) == 1 and len( other ) == 1
+    assert "limit" not in condition[ 0 ] and "narrower" in other[ 0 ]
+
+
 def test_the_smoke_test_reads_both_conditions_without_a_model_call( capsys ):
     at.quick_smoke_test()
     out = capsys.readouterr().out
