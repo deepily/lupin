@@ -9,6 +9,7 @@ import fcntl
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -40,6 +41,7 @@ class WatcherCase( unittest.TestCase ):
     cron_line    = CRON_LINE
     promote_secs = "1"
     retry_secs   = "3"
+    min_gap      = "0"      # the hourly gate is off unless a test turns it on
 
     def setUp( self ):
         self.root = tempfile.mkdtemp( prefix="watcher-promote-" )
@@ -58,6 +60,7 @@ class WatcherCase( unittest.TestCase ):
         self.log_file = os.path.join( self.root, "watcher.log" )
         env = dict( os.environ, LUPIN_ROOT=self.root, BOUNCE_WATCHER_POLL_SECS="1", BOUNCE_WATCHER_SWITCH_SECS="1",
                     BOUNCE_WATCHER_PROMOTE_SECS=self.promote_secs, BOUNCE_WATCHER_PROMOTE_RETRY_SECS=self.retry_secs,
+                    BOUNCE_WATCHER_PROMOTE_MIN_GAP_SECS=self.min_gap,
                     BOUNCE_WATCHER_DETACH="none", PATH=bin_dir + os.pathsep + os.environ[ "PATH" ] )
         env.pop( "BOUNCE_WATCHER_RUNNER", None )
         self.env = env
@@ -327,6 +330,76 @@ class TestTheBranchIsAskedOnlyAtItsInterval( WatcherCase ):
         seen = self._beat()
         self.assertTrue( _wait_for( lambda: self._beat() >= seen + 3, timeout=60.0 ), "the watcher loop did not go round" )
         self.assertEqual( ( self._poll_count(), len( self._runs() ) ), ( 1, 1 ) )
+
+
+class TestTheHourlyGate( FakeClockCase ):
+    """Rick, 2 Dec 2026: at most one new-tip promotion an hour, and it takes the newest commit."""
+
+    min_gap = "3600"
+
+    def _started( self ):
+        with open( os.path.join( self.folder, "landing-started" ) ) as f: return int( f.read().strip() )
+
+    def test_landings_inside_the_hour_wait_then_the_newest_one_runs_once( self ):
+        self._start()
+        self.assertTrue( _wait_for( lambda: len( self._runs() ) == 1, timeout=60.0 ), self._log() )
+        self.assertEqual( self._started(), self.start_at )
+        self._commit( "two" )
+        self._commit( "three" )
+        newest = self._tip()
+        self._set_clock( self.start_at + 3599 )
+        self._wait_polls( 3 )
+        self.assertEqual( len( self._runs() ), 1, "a second landing started inside the hour" )
+        self.assertEqual( self._log().count( "holding " ), 1, self._log() )
+        self._set_clock( self.start_at + 3600 )
+        self.assertTrue( _wait_for( lambda: len( self._runs() ) == 2, timeout=60.0 ), self._log() )
+        with open( os.path.join( self.folder, "watched-tip" ) ) as f: self.assertEqual( f.read().strip(), newest )
+        self.assertEqual( self._started(), self.start_at + 3600 )
+        self._wait_polls( 3 )
+        self.assertEqual( len( self._runs() ), 2 )
+
+
+class TestDocsOnlyLandings( WatcherCase ):
+    """A docs-only landing starts nothing; a code landing still does."""
+
+    def _commit_file( self, rel, message ):
+        path = os.path.join( self.root, rel )
+        os.makedirs( os.path.dirname( path ), exist_ok=True )
+        self._write( path, message + "\n" )
+        self._git( "add", rel )
+        self._git( "commit", "-q", "-m", message )
+        return self._tip()
+
+    def test_a_docs_only_tip_is_set_aside_and_a_code_tip_is_promoted( self ):
+        os.makedirs( self.folder, exist_ok=True )
+        self._write( os.path.join( self.folder, "state.json" ), '{"last_promoted_sha": "%s"}' % self._tip() )
+        self._start()
+        self.assertTrue( _wait_for( lambda: len( self._runs() ) == 1, timeout=60.0 ), self._log() )
+        docs = self._commit_file( "src/docs/guide.md", "docs" )
+        self.assertTrue( _wait_for( lambda: "not promoting " + docs[ :12 ] in self._log(), timeout=60.0 ), self._log() )
+        self._wait_polls( 3 )
+        self.assertEqual( len( self._runs() ), 1, "a docs-only landing started a promotion" )
+        self.assertEqual( self._log().count( "not promoting" ), 1, self._log() )
+        with open( os.path.join( self.folder, "watched-tip" ) ) as f: self.assertEqual( f.read().strip(), docs )
+        self._commit_file( "src/lupin_mcp_extra/x.py", "code" )
+        self.assertTrue( _wait_for( lambda: len( self._runs() ) == 2, timeout=60.0 ), self._log() )
+
+
+class TestAGateThatAnswersNonsense( WatcherCase ):
+
+    def test_it_starts_nothing_and_says_so( self ):
+        # The watcher uses $LUPIN_ROOT/.venv/bin/python when it exists. This one answers the gate with a verdict
+        # the watcher does not know and hands every other call to the real interpreter.
+        tip  = self._tip()
+        venv = os.path.join( self.root, ".venv", "bin" )
+        os.makedirs( venv )
+        self._write( os.path.join( venv, "python" ),
+                     '#!/usr/bin/env bash\n'
+                     f'case " $* " in *" --landing-gate "*) echo "maybe {tip} 0 who knows"; exit 0 ;; esac\n'
+                     f'exec {sys.executable} "$@"\n', mode=0o755 )
+        self._start()
+        self.assertTrue( _wait_for( lambda: "the landing gate answered" in self._log(), timeout=60.0 ), self._log() )
+        self.assertEqual( self._runs(), [] )
 
 
 class TestATipThatCannotBeRead( WatcherCase ):

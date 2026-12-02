@@ -26,7 +26,7 @@ the job summary and the filed row name that file.
 The deploy goes from DEPLOY_REF, one fixed ref outside refs/heads. No branch is made. So a hook that refuses
 new branches has nothing to judge.
 
-Usage:  python -m lupin_mcp.daily_test_promotion [--branch auto] [--trigger cron|reboot|hand|landing] [--check | --tip]
+Usage:  python -m lupin_mcp.daily_test_promotion [--branch auto] [--trigger cron|reboot|hand|landing] [--check | --tip | --landing-gate [--min-gap N]]
 
 Exit codes: 0 for promoted, up to date, deferred or skipped; 1 for any failure.
 """
@@ -88,6 +88,16 @@ NO_STAMP       = "vm-no-stamp"      # the VM answered and holds no readable sha 
 LOGIN_EXPIRED  = "gcloud-login-expired"      # not retried by the watcher: gcloud_login_check starts it again once the login works
 DIRTY_REFUSED  = "refused-vm-tree-dirty"      # the VM refused the deploy and nothing changed there
 SUMMARY_OF     = { PROMOTED: "clean", UP_TO_DATE: "clean", DEFERRED: "carried", ROLLED_BACK: "failed", ROLLBACK_FAIL: "failed", VM_FAILED: "failed", NO_STAMP: "failed", LOGIN_EXPIRED: "failed", DIRTY_REFUSED: "failed" }
+
+# The landing throttle (Rick, 2 Dec 2026: "Hourly, code changes only"). The host watcher asks landing_gate
+# before it starts a run for a new tip. Run now, the 18:00 cron entry and boot never ask it.
+LANDING_STARTED   = "landing-started"      # in the job's folder: epoch seconds of the last landing run the watcher started for a new tip
+LANDING_MIN_GAP   = 3600                    # seconds between two landing runs for new tips
+DOCS_ONLY_DIRS    = ( "src/docs/", "src/rnd/", "src/cosa/rnd/", "io/", "history/", "todo-history/", "src/cosa/history/" )
+DOCS_ONLY_FILES   = ( "history.md", "TODO.md", "src/cosa/history.md" )
+GATE_PROMOTE      = "promote"
+GATE_WAIT         = "wait"
+GATE_SKIP         = "skip"
 
 
 def run_command( argv, timeout ):
@@ -532,6 +542,68 @@ def conclude( parts, now, trigger, result, stage, detail, started, state ):
     return 1 if outcome == "failed" else 0
 
 
+def is_docs_only( path ):
+    """
+    Whether one changed path is documentation that a deploy never needs.
+
+    Requires:
+        - path is repo-relative with forward slashes, as git prints it
+
+    Ensures:
+        - True for a path under one of DOCS_ONLY_DIRS, or equal to one of DOCS_ONLY_FILES
+        - False for anything else, including a markdown file elsewhere in the tree
+    """
+    return path in DOCS_ONLY_FILES or path.startswith( DOCS_ONLY_DIRS )
+
+
+def landing_gate( root, branch, state, now_epoch, started_epoch, min_gap=LANDING_MIN_GAP, changed_fn=None ):
+    """
+    Decide whether the watcher starts a landing run for the branch's tip now.
+
+    Requires:
+        - state is the job's stored dict; started_epoch is the last landing start in epoch seconds, or None
+        - changed_fn( root, base, head ) returns the changed paths, or None for the git diff of docs_only_diff
+
+    Ensures:
+        - returns ( verdict, sha, wait_seconds, detail ); verdict is GATE_SKIP, GATE_WAIT or GATE_PROMOTE
+        - skip: a promoted sha is stored and every path changed since it is docs-only, and at least one changed
+        - wait: a landing run started less than min_gap seconds ago; wait_seconds is the time left
+        - promote otherwise, including when no sha is stored or the diff against it fails
+        - skip is decided before wait, so a docs-only tip is set aside at once
+
+    Raises:
+        - RuntimeError when git cannot resolve the branch
+    """
+    _, sha = pick_sha( root, branch )
+    last   = state.get( "last_promoted_sha" )
+    if last and last != sha:
+        if changed_fn is None:
+            from cosa.repo.doc_lint.docs_only_diff import changed_files as changed_fn
+        try:
+            paths = list( changed_fn( root, last, sha ) )
+        except RuntimeError:
+            paths = None
+        if paths and all( is_docs_only( p ) for p in paths ):
+            return GATE_SKIP, sha, 0, f"only docs changed since {last[ :12 ]} ({len( paths )} path(s))"
+    if started_epoch is not None and now_epoch - started_epoch < min_gap:
+        left = min_gap - ( now_epoch - started_epoch )
+        return GATE_WAIT, sha, left, f"a landing run started {now_epoch - started_epoch}s ago; the next may start in {left}s"
+    return GATE_PROMOTE, sha, 0, "code changed, or nothing is stored to compare with"
+
+
+def read_landing_started( folder ):
+    """
+    The epoch seconds the watcher last started a landing run for a new tip.
+
+    Ensures:
+        - returns an int, or None when the file is missing or does not hold one
+    """
+    try:
+        return int( ( pathlib.Path( folder ) / LANDING_STARTED ).read_text().strip() )
+    except ( OSError, ValueError ):
+        return None
+
+
 def run( root, now, trigger, branch, vm, store, owner, zone, check=False ):
     """
     One entry of the job.
@@ -598,6 +670,8 @@ def main( argv=None, environ=None, runner=run_command, store=None, now=None, con
     Ensures:
         - returns the exit code of run
         - with --tip, prints the picked sha on one line and returns 0; no config, store, VM or file is touched
+        - with --landing-gate, prints landing_gate's verdict, sha, wait and detail on one line and returns 0; it reads
+          state.json and LANDING_STARTED and writes nothing
         - store None builds the live store and config None builds the configuration manager; runner and now are test seams
     """
     environ = os.environ if environ is None else environ
@@ -607,10 +681,19 @@ def main( argv=None, environ=None, runner=run_command, store=None, now=None, con
     parser.add_argument( "--owner", default=None, help="the persona the failure rows are filed for; default is this job's owner in the job registry" )
     parser.add_argument( "--check", action="store_true", help="print what would happen and change nothing" )
     parser.add_argument( "--tip", action="store_true", help="print the full sha a run would pick, and do nothing else" )
+    parser.add_argument( "--landing-gate", action="store_true", help="print the watcher's decision for the tip: verdict, sha, seconds to wait, detail" )
+    parser.add_argument( "--min-gap", type=int, default=LANDING_MIN_GAP, help="seconds between two landing runs for new tips" )
+    parser.add_argument( "--now", type=int, default=None, help="the caller's epoch seconds, so the gate and landing-started share one clock" )
     args    = parser.parse_args( argv )
     root    = environ.get( "LUPIN_ROOT" ) or cu.get_project_root()
     if args.tip:
         print( pick_sha( root, args.branch )[ 1 ] )
+        return 0
+    if args.landing_gate:
+        folder  = pathlib.Path( root ) / "io" / "jobs" / JOB
+        now_s   = args.now if args.now is not None else int( ( now or datetime.datetime.now().astimezone() ).timestamp() )
+        verdict = landing_gate( root, args.branch, load_json_dict( folder / "state.json" ), now_s, read_landing_started( folder ), args.min_gap )
+        print( " ".join( str( part ) for part in verdict ) )
         return 0
     now     = now or datetime.datetime.now().astimezone()
     trigger = TRIGGER_NAMES[ args.trigger ]
