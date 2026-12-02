@@ -2345,34 +2345,20 @@ def main():
         # to the allocate endpoint on EVERY call — chain or plain random —
         # so neither draw can squat a declared manager's name.
         declared_managers = pick_declared_managers_from_env( project, os.environ )
-        # ── TEMPORARY DEBUG (2026-05-19, Tiberius session 4e724860) ─────────
-        # Investigating why LookML hook never successfully allocates a persona
-        # despite the backend chain working when called manually via curl.
-        # Remove once root cause identified.
-        _env_key   = f"COSA_VOICE_PREFERRED_PERSONA__{project.upper().replace( '-', '_' )}"
-        _env_raw   = os.environ.get( _env_key, "<UNSET>" )
-        print( f"[LOOKML-DEBUG] phase4.5 entry — project={project!r} env_key={_env_key!r} env_raw={_env_raw!r} spawned_chain_env={os.environ.get( 'COSA_VOICE_PERSONA_CHAIN', '<UNSET>' )!r} chain={chain!r}",
-               file=sys.stderr )
         try:
             voice_persona_server_url = os.getenv( "LUPIN_APP_SERVER_URL", "http://localhost:7999" )
-            print( f"[LOOKML-DEBUG] calling _allocate_voice_persona_via_http — server={voice_persona_server_url!r} sid={stable_session_id!r} chain={chain!r}",
-                   file=sys.stderr )
             allocated, voice_persona_failure = _allocate_voice_persona_via_http(
                 voice_persona_server_url, project, stable_session_id,
                 previous_persona_name = previous_persona_name,
                 persona_chain         = chain,
                 declared_managers     = declared_managers
             )
-            print( f"[LOOKML-DEBUG] _allocate_voice_persona_via_http returned — allocated={allocated!r}",
-                   file=sys.stderr )
             if allocated is not None:
                 # The /allocate endpoint already wrote the persona to the
                 # bridge file; no further write needed here.
                 session_data[ "voice_persona" ] = allocated
         except Exception as e:
             print( f"[register_session] WARNING: voice persona phase failed ({type( e ).__name__}: {e})",
-                   file=sys.stderr )
-            print( f"[LOOKML-DEBUG] exception in phase4.5 — type={type( e ).__name__} msg={e}",
                    file=sys.stderr )
             voice_persona_failure = {
                 "stage"      : "phase",
