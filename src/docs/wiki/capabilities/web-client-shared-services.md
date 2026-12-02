@@ -23,7 +23,8 @@ pins:
   - src.lupin_app.static.js.multiplexer.shared.debugSink.wsDiag@77f64d31f3
   - src.lupin_app.static.js.multiplexer.shared.ownLookup.ownLookup@f6c9133efb
   - src.lupin_app.static.js.multiplexer.shared.personaLabel.personaLabel@dacc497542
-  - src.lupin_app.static.js.multiplexer.shared.ttsPreview.truncateAtBoundary@0652519fe1
+  - src.lupin_app.static.js.shared.tts-preview.truncateAtBoundary@b355506c01
+  - src.lupin_app.static.js.shared.tts-preview.publishOnWindow@60122859b8
 ---
 # Web client shared services
 
@@ -35,6 +36,5 @@ The small services every multiplexer module shares: the event bus, storage, the 
 - `afterWriteRead.ts`. `readBackAfterWrite`: Run a post-write read whose failure can never be mistaken for a failed write. `stampReadBackFailed`: Paint `READ_BACK_FAILED_STAMP` into a pane's updated-stamp element. `clearReadBackFailed`: Drop the read-back-failed marking, for a pane that has just re-read successfully.
 - `broadcast.ts`. `BroadcastWrapperImpl`: Copies whitelisted bus events to other tabs and replays incoming ones locally. `isLupinEvent`: Says whether a value has the shape of a bus event. `defaultChannelFactory`: Creates a browser broadcast channel with the given name. `createBroadcastWrapper`: Build the cross-tab wrapper over a bus.
 - `debugSink.ts`. `setDebugPanel`: Register (or clear) the panel that receives lines. `currentDebugPanel`: The sink currently registered — for a test to assert wiring without a panel. `toPanel`: Sends a message to the registered debug panel with its type. `log`: An ordinary diagnostic line. `error`: An error line. `wsDiag`: A WebSocket diagnostic.
-- `ownLookup.ts`. `ownLookup`: Read `key` from `table`, answering only for keys the table owns.
-- `personaLabel.ts`. `personaLabel`: The display name inside a stored `<persona> <8-hex session>` value.
-- `ttsPreview.ts`. `truncateAtBoundary`: Truncate `text` to roughly `fraction` of its length, extending forward to the next natural boundary.
+- `ownLookup.ts`. `ownLookup`: Read `key` from `table`, answering only for keys the table owns. `personaLabel.ts`. `personaLabel`: The display name inside a stored `<persona> <8-hex session>` value.
+- `ttsPreview.ts` keeps the limiter's types and re-exports `computeTtsPreview` and `truncateAtBoundary` from `shared/tts-preview.js`. `truncateAtBoundary` cuts `text` to about `fraction` of its length, extended forward to the next natural boundary.

@@ -1098,11 +1098,6 @@ class NotificationsUI {
     async init() {
         this.log( "NotificationsUI initializing..." );
 
-        // Run TTS boundary-scan self-test (no-op unless this.debug is truthy).
-        // Covers the 2026-05-22 _truncateAtBoundary rewrite — newline-boundary
-        // truncation for punctuation-free technical lists.
-        this._tts_quick_self_test();
-
         try {
             // Check and clear old cache if needed
             this.validateCache();
@@ -26285,263 +26280,38 @@ class NotificationsUI {
      * @param {object} item - TTS queue item: {id, type, notification, ttsText, addedAt}
      */
     /**
-     * Truncate `text` to roughly `fraction` of its length, extending forward
-     * from the fraction mark to the next natural boundary.
-     *
-     * Algorithm (2026-05-22 — replaces the old sentence-count splitter):
-     *   1. targetPos = ceil( text.length * fraction ) — the character index of
-     *      the desired fraction (e.g. 25% of the message).
-     *   2. Scan FORWARD from targetPos for the first boundary:
-     *        - '\n' newline       — always a boundary. THE TWIST: a list item
-     *                               ends at a newline even with no sentence
-     *                               punctuation, so a newline-separated
-     *                               technical list is cut cleanly instead of
-     *                               read whole.
-     *        - em/en-dash         — always a boundary.
-     *        - '.', '!', '?', ';' — a boundary ONLY when the next char is
-     *                               whitespace or end-of-string. This rejects
-     *                               the internal periods in "3.14", "v0.1.7",
-     *                               "file.py" (followed by a digit/letter).
-     *   3. Cut inclusive of the marker character.
-     *   4. No boundary found → fall back to the next word boundary after
-     *      targetPos, so the preview is never silently expanded to 100%.
-     *
-     * Hyphen-minus '-' is deliberately NOT a boundary — it is ubiquitous
-     * inside compound words and file names (bug-fix-queue, end-to-end) and
-     * would shred list items mid-term.
-     *
-     * Common abbreviations (Mr., e.g., a.m., etc.) are pre-masked with a
-     * length-preserving U+0001 placeholder so their periods never become
-     * false boundaries; the placeholder is restored after slicing. Masking is
-     * length-preserving, so every character index stays valid.
-     *
-     * See: src/rnd/v0.1.7/2026.05.22-tts-limiter-boundary-scan.md
-     *
-     * @param   {string} text     - the full TTS message
-     * @param   {number} fraction - desired fraction in (0, 1)
-     * @returns {string} the truncated, trimmed preview slice
-     */
-    _truncateAtBoundary( text, fraction ) {
-        if ( !text || typeof text !== 'string' ) return '';
-        if ( fraction >= 1 ) return text.trim();
-
-        // Pre-mask common abbreviations so their periods don't become false
-        // boundaries. The placeholder is U+0001 (SOH control char) — never
-        // appears in real TTS text. Masking is length-preserving ("Mr." and
-        // its masked form are the same length), so character indices stay valid.
-        const ABBREVIATIONS = [
-            // Personal titles
-            "Mr.", "Mrs.", "Ms.", "Mx.", "Dr.", "Prof.", "Sr.", "Jr.", "Rev.",
-            // Geographic
-            "St.", "Mt.", "Ft.", "Ave.", "Blvd.", "Rd.",
-            // Discourse
-            "vs.", "e.g.", "i.e.", "etc.", "viz.", "cf.", "No.",
-            // Time
-            "a.m.", "p.m.", "A.M.", "P.M."
-        ];
-        const ABBR_MASK = "";
-
-        let masked = text;
-        ABBREVIATIONS.forEach( abbr => {
-            masked = masked.split( abbr ).join( abbr.replace( /\./g, ABBR_MASK ) );
-        } );
-
-        const targetPos = Math.ceil( masked.length * fraction );
-
-        // Forward scan from the fraction mark for the first boundary.
-        const SENTENCE_TERMINALS = ".!?;";
-        const DASHES             = "—–";   // em-dash, en-dash (NOT hyphen-minus '-')
-        let cut = -1;
-        for ( let i = targetPos; i < masked.length; i++ ) {
-            const ch   = masked[ i ];
-            const next = masked[ i + 1 ];            // undefined at end-of-string
-            if ( ch === "\n" || DASHES.includes( ch ) ) {
-                cut = i;
-                break;
-            }
-            if ( SENTENCE_TERMINALS.includes( ch ) && ( next === undefined || /\s/.test( next ) ) ) {
-                cut = i;
-                break;
-            }
-        }
-
-        let slice;
-        if ( cut !== -1 ) {
-            slice = masked.slice( 0, cut + 1 );
-        } else {
-            // No natural boundary after the fraction mark — fall back to the
-            // next word boundary so the verbosity cut is still honored and the
-            // preview never silently expands back to the full message.
-            const ws = masked.indexOf( " ", targetPos );
-            slice = ( ws === -1 ) ? masked : masked.slice( 0, ws );
-        }
-
-        // Restore the masked abbreviation periods, then trim edge whitespace.
-        return slice.split( ABBR_MASK ).join( "." ).trim();
-    }
-
-    /**
-     * Inline self-test for _truncateAtBoundary. Runs only when this.debug is
-     * truthy. Logs `[TTS-SELFTEST] N/N passed` on success or fails loudly via
-     * console.assert with the offending case. Intended to fire once at init().
-     *
-     * Covers the 2026-05-22 boundary-scan rewrite:
-     *   - newline boundary for punctuation-free technical lists (the twist)
-     *   - sentence-terminal boundary in plain prose
-     *   - decimal / version internal periods are NOT false boundaries
-     *   - em-dash IS a boundary; hyphen-minus is NOT
-     *   - abbreviation periods (Mr.) are NOT false boundaries
-     *   - no-boundary run-on falls back to a word boundary
-     *   - fraction >= 1 returns the whole text
-     */
-    _tts_quick_self_test() {
-        if ( !this.debug ) return;
-
-        const list = "Affected modules below:\nrunning_fifo_queue\ntodo_fifo_queue\nqueue_consumer\nagentic_job_factory\napi_resource_manager";
-
-        const cases = [
-            {
-                name   : "Newline boundary — punctuation-free list cuts at a newline",
-                input  : list,
-                frac   : 0.25,
-                expect : ( got ) => got === "Affected modules below:\nrunning_fifo_queue"
-            },
-            {
-                name   : "Sentence terminal — prose cuts at a period",
-                input  : "First sentence here. Second sentence here. Third sentence here. Fourth one here.",
-                frac   : 0.25,
-                expect : ( got ) => got.endsWith( "." ) && got.length < 80
-            },
-            {
-                name   : "Decimal is not a false boundary",
-                input  : "The value of pi is 3.14159 and it matters here. Next part follows after now.",
-                frac   : 0.25,
-                expect : ( got ) => got.includes( "3.14159" )
-            },
-            {
-                name   : "Em-dash is a boundary",
-                input  : "Alpha beta gamma delta — epsilon zeta eta theta iota kappa lambda mu now.",
-                frac   : 0.25,
-                expect : ( got ) => got.endsWith( "—" )
-            },
-            {
-                name   : "Hyphen-minus is NOT a boundary",
-                input  : "The bug-fix-queue and end-to-end pipeline ran fine. Second sentence here now.",
-                frac   : 0.1,
-                expect : ( got ) => got.indexOf( "-" ) !== -1 && got.endsWith( "." )
-            },
-            {
-                name   : "Abbreviation period is not a false boundary",
-                input  : "Mr. Radio reviewed the plan. Then the team shipped it after lunch today.",
-                frac   : 0.1,
-                expect : ( got ) => got.startsWith( "Mr. Radio" )
-            },
-            {
-                name   : "No-boundary run-on falls back to a word boundary",
-                input  : "one two three four five six seven eight nine ten eleven twelve thirteen",
-                frac   : 0.25,
-                expect : ( got ) => got.split( " " ).length >= 2 && got.length < 30 && !/\s$/.test( got )
-            },
-            {
-                name   : "Fraction >= 1 returns the whole text",
-                input  : "Alpha. Beta. Gamma.",
-                frac   : 1,
-                expect : ( got ) => got === "Alpha. Beta. Gamma."
-            }
-        ];
-
-        let passed = 0;
-        let failed = 0;
-        cases.forEach( ( c, idx ) => {
-            const got = this._truncateAtBoundary( c.input, c.frac );
-            const ok  = c.expect( got );
-            if ( ok ) {
-                passed += 1;
-            } else {
-                failed += 1;
-                console.assert( false, `[TTS-SELFTEST] Case ${idx + 1} "${c.name}" FAILED. Got:`, JSON.stringify( got ) );
-            }
-        } );
-
-        if ( failed === 0 ) {
-            this.log( `[TTS-SELFTEST] ${passed}/${cases.length} passed` );
-        } else {
-            this.log( `[TTS-SELFTEST] ${passed}/${cases.length} passed, ${failed} FAILED — see console.assert output above` );
-        }
-    }
-
-    /**
      * Compute the preview slice for a TTS queue item.
      *
-     * Mutates the item in-place by adding two fields:
-     *   - previewText: text to send for playback (may equal ttsText)
-     *   - stage:       "full" | "preview" | "skip"
+     * The rule and the boundary cut are shared/tts-preview.js, read through
+     * `window.LUPIN_TTS_PREVIEW`, the same code the multiplexer runs.
      *
-     * stage values:
-     *   - "full"    — play the entire ttsText (slider at 100%, opt-out, or short message)
-     *   - "preview" — play the boundary-scan slice (slider at 25/50/75%, message long enough to truncate)
-     *   - "skip"    — slider at 0%, no TTS dispatch; handled upstream in activateNextTTS
+     * Requires:
+     *     - item.ttsText is the text to speak, or empty
+     *     - window.LUPIN_TTS_PREVIEW is published (shared/tts-preview.js loads before init)
      *
-     * Opt-out (stage = "full"):
-     *   - this.ttsPreviewEnabled is false
-     *   - this.ttsPreviewFraction >= 1 (slider at 100%)
-     *   - item.ttsText.length < this.ttsPreviewMinChars (too short to bother)
-     *   - the boundary scan consumes the whole message
-     *
-     * 2026-05-14 evening: preview-and-pause was superseded by preview-and-advance.
-     * `remainderText` is no longer populated — the preview is the only audio that
-     * plays. Runtime slider in `#cc-session-strip` controls the fraction.
-     *
-     * 2026-05-22: sentence-count truncation replaced by a character-position
-     * forward-scan — see _truncateAtBoundary and
-     * src/rnd/v0.1.7/2026.05.22-tts-limiter-boundary-scan.md.
-     *
-     * Logs cost-savings telemetry (per Q10) when a preview cut happens.
+     * Ensures:
+     *     - sets item.stage to "full", "preview" or "skip" and item.previewText to the text to play
+     *       ("" for "skip")
+     *     - sets item.urgentFloor to true when the slider is at 0 and an urgent item still speaks at
+     *       the floor, which lets playTTS past its 0% gate
+     *     - logs cost-savings telemetry to the console when a preview cut happens
+     *     - returns the same item
      */
     _computeTTSPreview( item ) {
-        const text = item.ttsText || '';
+        const text     = item.ttsText || '';
+        const priority = item.notification ? item.notification.priority : undefined;
+        const result   = window.LUPIN_TTS_PREVIEW.computeTtsPreview( text, {
+            fraction            : this.ttsPreviewFraction,
+            enabled             : this.ttsPreviewEnabled,
+            minChars            : this.ttsPreviewMinChars,
+            urgentFloorFraction : this.ttsUrgentFloorFraction,
+        }, priority );
 
-        // Slider at 0%: skip TTS entirely. The notification still appears in
-        // the visible list, but no audio dispatches for this item.
-        // An urgent notification is the exception (Rick's ruling): it speaks at the
-        // INI floor fraction, and item.urgentFloor lets playTTS past its 0% gate.
-        let fraction = this.ttsPreviewFraction;
-        if ( fraction === 0 ) {
-            const floor = this.ttsUrgentFloorFraction || 0;
-            if ( !( item.notification && item.notification.priority === 'urgent' && floor > 0 ) ) {
-                item.previewText = '';
-                item.stage       = 'skip';
-                return item;
-            }
-            fraction         = floor;
-            item.urgentFloor = true;
-        }
-
-        // Opt-out paths — play the message in full:
-        //   - feature disabled
-        //   - slider at 100% (fraction >= 1) — nothing to truncate
-        //   - message too short to be worth truncating
-        if ( !this.ttsPreviewEnabled
-             || fraction >= 1
-             || text.length < this.ttsPreviewMinChars ) {
-            item.previewText = text;
-            item.stage       = 'full';
-            return item;
-        }
-
-        // Character-position boundary scan (2026-05-22 — replaces the old
-        // sentence-count splitter). See _truncateAtBoundary.
-        const previewText = this._truncateAtBoundary( text, fraction );
-
-        if ( previewText.length >= text.trim().length ) {
-            // The forward scan reached the end of the message — play in full.
-            item.previewText = text;
-            item.stage       = 'full';
-            return item;
-        }
-
-        item.previewText = previewText;
-        item.stage       = 'preview';
+        item.previewText = result.text;
+        item.stage       = result.stage;
+        // At 0 only an urgent item at its floor gets past "skip".
+        if ( this.ttsPreviewFraction === 0 && result.stage !== 'skip' ) item.urgentFloor = true;
+        if ( result.stage !== 'preview' ) return item;
 
         // Cost-savings telemetry (browser console only — Q10 chose local-only)
         this.ttsCostSavings = this.ttsCostSavings || { saved: 0, total: 0, previewsFired: 0 };

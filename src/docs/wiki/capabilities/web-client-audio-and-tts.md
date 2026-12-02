@@ -9,7 +9,7 @@ pins:
   - src.lupin_app.static.js.multiplexer.stores.TtsQueueStore.createTtsQueueStore@b45f90b61e
   - src.lupin_app.static.js.multiplexer.wireTtsPlayback.wireTtsPlayback@5edac5aca1
   - src.lupin_app.static.js.multiplexer.wireTtsIntent.wireNotificationTtsIntent@0a44a0071a
-  - src.lupin_app.static.js.multiplexer.shared.ttsPreview.computeTtsPreview@27e7f93477
+  - src.lupin_app.static.js.shared.tts-preview.computeTtsPreview@b3e06276c1
   - src.lupin_app.static.js.multiplexer.render.TtsPreviewSliderRenderer.createTtsPreviewSliderRenderer@0bcd474087
 ---
 # Browser audio and TTS
@@ -32,7 +32,7 @@ The browser records speech for transcription and plays server-made speech throug
 
 ## Preview slider
 - The slider has nine stops from 0% to 100%. At 0% nothing is queued except text sent from the Direct TTS pane. Urgent notifications are the exception: they are cut at `tts urgent floor fraction` (0.1).
-- With `tts preview enabled` true, as shipped, text of 100 characters or more is cut after the chosen fraction. The cut falls at the next sentence end, dash or line break.
+- With `tts preview enabled` true, as shipped, text of 100 characters or more is cut after the chosen fraction. The cut falls at the next sentence end, dash or line break. The rule is `shared/tts-preview.js`, which the legacy page reads through `window.LUPIN_TTS_PREVIEW`, so both clients cut the same way.
 - The legacy page's saved slider value, when valid, outranks this page's saved value, which outranks the server default of 25%.
 
 ## Not wired
