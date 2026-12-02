@@ -268,6 +268,12 @@ fi
 # LUPIN_CC_VENV set, and a non-login ssh shell sets neither.
 CLAUDE_JSON="${PREFLIGHT_VM_CLAUDE_JSON:-$HOME/.claude.json}"
 PROJECT_MCP_JSON="${PREFLIGHT_VM_PROJECT_MCP_JSON:-$REPO_ROOT/.mcp.json}"
+# The block every registration must name: the one the compose file gives the :7999 app container.
+# A registration that resolves but names another block makes the host spawn gate read that block's
+# fleet cap and skeleton setting while the app reads this one. Its own variable, not $CONTAINER,
+# because the container the other checks inspect can be pointed elsewhere.
+APP_CONTAINER="${PREFLIGHT_VM_APP_CONTAINER:-lupin-rest-cloud-gpu}"
+APP_BLOCK="$( pfv_compose_container_block "$COMPOSE_FILE" "$APP_CONTAINER" )"; APP_BLOCK_RC=$?
 # install-voice rewrites the user-scope entry only. The other two scopes are fixed by hand.
 VOICE_REMEDY="$VOICE_INSTALL; a local-scope entry is removed with: claude mcp remove cosa-voice -s local (run in that project directory); an entry in a project .mcp.json is removed by hand"
 
@@ -278,17 +284,28 @@ VOICE_REMEDY="$VOICE_INSTALL; a local-scope entry is removed with: claude mcp re
 # pass does: a missing variable, a value that names nothing, a file of the wrong shape,
 # and a file or reader that could not be read at all.
 voice_registration_check() {
-    local file="$1" when_none="$2" top="$3" out rc scope value why bad=""
+    local file="$1" when_none="$2" top="$3" out rc scope value why bad="" drift="" block
     out="$( pfv_mcp_registration_env "$file" cosa-voice LUPIN_CONFIG_MGR_CLI_ARGS "$top" )"; rc=$?
     case $rc in
         0) while IFS=$'\t' read -r scope value; do
-               why="$( pfv_config_mgr_args_resolve "$value" "$REPO_ROOT" )" || bad="$bad[$scope: $why] "
+               if why="$( pfv_config_mgr_args_resolve "$value" "$REPO_ROOT" )"; then
+                   block="$( pfv_config_block_id "$value" )"
+                   [ "$APP_BLOCK_RC" -eq 0 ] && [ "$block" != "$APP_BLOCK" ] && drift="$drift[$scope: $block] "
+               else
+                   bad="$bad[$scope: $why] "
+               fi
            done <<< "$out"
-           if [ -z "$bad" ]; then
-               report pass BLOCK "cosa-voice registration in $file carries LUPIN_CONFIG_MGR_CLI_ARGS and it resolves ($( printf '%s' "$out" | tr '\t\n' ' ;' ))"
-           else
+           if [ -n "$bad" ]; then
                report fail BLOCK "cosa-voice registration in $file carries LUPIN_CONFIG_MGR_CLI_ARGS but it does not resolve: $bad— spawned workers get no model" \
                             "$VOICE_REMEDY"
+           elif [ "$APP_BLOCK_RC" -ne 0 ]; then
+               report unknown BLOCK "cosa-voice registration in $file resolves, but $( basename "$COMPOSE_FILE" ) gives $APP_CONTAINER no readable config_block_id (rc=$APP_BLOCK_RC; 1 = no such container_name, 2 = no single block), so the block it must match is unknown" \
+                              "grep -n 'container_name: $APP_CONTAINER\|LUPIN_CONFIG_MGR_CLI_ARGS' $COMPOSE_FILE"
+           elif [ -n "$drift" ]; then
+               report fail BLOCK "cosa-voice registration in $file names another block than $APP_CONTAINER reads ($APP_BLOCK): $drift— the host spawn gate enforces that block's fleet cap and skeleton setting" \
+                            "$VOICE_REMEDY"
+           else
+               report pass BLOCK "cosa-voice registration in $file carries LUPIN_CONFIG_MGR_CLI_ARGS and it resolves to $APP_BLOCK, the block $APP_CONTAINER reads ($( printf '%s' "$out" | tr '\t\n' ' ;' ))"
            fi ;;
         1) report fail BLOCK "cosa-voice is registered in $file without a usable LUPIN_CONFIG_MGR_CLI_ARGS (scope: $( printf '%s' "$out" | tr '\n' ';' )) — spawned workers get no model and run on the user default" \
                         "$VOICE_REMEDY" ;;

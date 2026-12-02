@@ -1328,3 +1328,64 @@ def test_the_usage_text_and_the_checklist_name_what_install_voice_needs_and_chan
         assert needed in doc.replace( "`", "" ), needed
     assert "any hand-added env on that entry is dropped" in entry
     assert "any `env` added to it by hand is dropped" in doc
+
+
+# ── pfv_compose_container_block ─────────────────────────────────────────────
+# The block the compose file gives a container, read without PyYAML. Two services each carry a
+# block, so a reader that takes the first line in the file, not the one in the right service, fails.
+
+_TWO_SERVICES = """services:
+  other:
+    container_name: other-box
+    environment:
+      LUPIN_CONFIG_MGR_CLI_ARGS: "config_path=/a splainer_path=/b config_block_id=Lupin:+Development"
+  app:
+    image: x
+    environment:
+      LUPIN_ENV: testing
+      LUPIN_CONFIG_MGR_CLI_ARGS: "config_path=/a splainer_path=/b config_block_id=Lupin:+Testing-GCS"
+    container_name: app-box
+volumes:
+  data:
+"""
+
+
+def _container_block( tmp_path, text, container="app-box" ):
+    """Ensures: writes text as a compose file; returns ( rc, stdout ) for container."""
+    compose = tmp_path / "compose.yml"
+    compose.write_text( text, encoding="utf-8" )
+    r = _run( f"pfv_compose_container_block '{compose}' '{container}'" )
+    return r.returncode, r.stdout
+
+
+def test_compose_container_block_reads_the_named_containers_service_not_the_first_block( tmp_path ):
+    assert _container_block( tmp_path, _TWO_SERVICES ) == ( 0, "Lupin:+Testing-GCS" )
+    assert _container_block( tmp_path, _TWO_SERVICES, "other-box" ) == ( 0, "Lupin:+Development" )
+
+
+def test_compose_container_block_reads_the_list_form_of_environment( tmp_path ):
+    text = _TWO_SERVICES.replace( '      LUPIN_CONFIG_MGR_CLI_ARGS: "config_path=/a splainer_path=/b config_block_id=Lupin:+Testing-GCS"',
+                                  "      - LUPIN_CONFIG_MGR_CLI_ARGS=config_path=/a splainer_path=/b config_block_id=Lupin:+Testing" )
+    assert _container_block( tmp_path, text ) == ( 0, "Lupin:+Testing" )
+
+
+def test_compose_container_block_returns_1_for_an_unknown_container_or_an_unreadable_file( tmp_path ):
+    assert _container_block( tmp_path, _TWO_SERVICES, "no-such-box" ) == ( 1, "" )
+    r = _run( f"pfv_compose_container_block '{tmp_path / 'absent.yml'}' app-box" )
+    assert ( r.returncode, r.stdout ) == ( 1, "" )
+
+
+@pytest.mark.parametrize( "edit", [
+    ( '      LUPIN_CONFIG_MGR_CLI_ARGS: "config_path=/a splainer_path=/b config_block_id=Lupin:+Testing-GCS"\n', "" ),
+    ( "config_block_id=Lupin:+Testing-GCS", "nothing=here" ),
+    ( "      LUPIN_ENV: testing\n", '      LUPIN_CONFIG_MGR_CLI_ARGS: "config_path=/a splainer_path=/b config_block_id=Lupin:+Testing"\n' ),
+], ids=[ "no-variable", "no-block-token", "set-twice" ] )
+def test_compose_container_block_returns_2_unless_the_service_names_exactly_one_block( tmp_path, edit ):
+    text = _TWO_SERVICES.replace( *edit )
+    assert text != _TWO_SERVICES, "the edit must apply"
+    assert _container_block( tmp_path, text ) == ( 2, "" )
+
+
+def test_compose_container_block_reads_the_real_vm_compose_file():
+    r = _run( f"pfv_compose_container_block '{PROJECT_ROOT}/docker-compose.cloud-gpu.yml' lupin-rest-cloud-gpu" )
+    assert ( r.returncode, r.stdout ) == ( 0, "Lupin:+Testing-GCS" )

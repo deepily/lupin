@@ -1452,6 +1452,34 @@ pfv_compose_service() {
     printf '%s\n' "$found"
 }
 
+# ── pfv_compose_container_block ─────────────────────────────────────────────
+# Name the INI block the compose file gives a container.
+#   pfv_compose_container_block <compose_file> <container_name>
+# Finds the service through pfv_compose_service, then reads the config_block_id token of the
+# LUPIN_CONFIG_MGR_CLI_ARGS line inside that service. Plain awk, because the VM host has no
+# PyYAML for preflight to lean on. Both environment forms compose accepts are read:
+# `KEY: "value"` and `- KEY=value`.
+#
+# Ensures:
+#   - prints the block id with no newline and returns 0
+#   - returns 1 and prints nothing when the file cannot be read or no service has that container_name
+#   - returns 2 and prints nothing when the service sets no LUPIN_CONFIG_MGR_CLI_ARGS, sets it twice,
+#     or sets it with no config_block_id token
+pfv_compose_container_block() {
+    local file="$1" container="$2" service lines
+    service="$( pfv_compose_service "$file" "$container" )" || return 1
+    lines="$( awk -v want="$service" '
+        /^services:/                                   { in_services = 1; next }
+        in_services && /^[^ #]/                        { in_services = 0 }
+        in_services && /^  [A-Za-z0-9_.-]+:[ ]*(#.*)?$/ { s = $1; sub( /:$/, "", s ); here = ( s == want ); next }
+        in_services && here && /^[ \t]*-?[ \t]*LUPIN_CONFIG_MGR_CLI_ARGS[ \t]*[:=]/ { print }' "$file" )"
+    [ "$( printf '%s' "$lines" | grep -c . )" -eq 1 ] || return 2
+    lines="${lines#*LUPIN_CONFIG_MGR_CLI_ARGS}"
+    lines="${lines#*[:=]}"
+    lines="$( printf '%s' "$lines" | tr -d "\"'" )"
+    pfv_config_block_id "$lines" || return 2
+}
+
 # ── pfv_test_login_env_status ────────────────────────────────────────────────
 # Does the VM's env file supply the test role's password?
 #

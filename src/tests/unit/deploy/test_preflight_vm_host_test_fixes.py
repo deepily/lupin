@@ -281,8 +281,11 @@ def test_no_preflight_remedy_names_the_bare_installer():
 # and with no project .mcp.json.
 
 VOICE_VAR   = "LUPIN_CONFIG_MGR_CLI_ARGS"
-VOICE_VALUE = "config_path=/src/conf/lupin-app.ini splainer_path=/src/conf/lupin-app-splainer.ini config_block_id=Lupin:+Development"
-VOICE_BAD   = VOICE_VALUE.replace( "Lupin:+Development", "Lupin:+No-Such" )
+# The venue reads the real docker-compose.cloud-gpu.yml, so a good registration names the block it gives
+# lupin-rest-cloud-gpu. Pinned as a literal; test_compose_container_block_reads_the_real_vm_compose_file holds the file to it.
+VOICE_VALUE = "config_path=/src/conf/lupin-app.ini splainer_path=/src/conf/lupin-app-splainer.ini config_block_id=Lupin:+Testing-GCS"
+VOICE_BAD   = VOICE_VALUE.replace( "Lupin:+Testing-GCS", "Lupin:+No-Such" )
+VOICE_DEV   = VOICE_VALUE.replace( "Lupin:+Testing-GCS", "Lupin:+Development" )   # resolves, but is not the app's block
 VOICE_VERB  = "from the dev box: src/scripts/lupin-vm.sh install-voice"
 
 
@@ -433,6 +436,55 @@ def test_A3b_project_mcp_json_is_held_to_the_same_rule( venue ):
     project.write_text( "{oops" )
     out = _run( venue )
     assert "treated as blocking" in _line( out, "project.mcp.json, or a cosa-voice entry in it, is not the shape" )
+    assert _blocking( out ) == baseline + 1
+
+
+# ── A3b: the registered block must be the one the :7999 container reads ───────
+
+def test_A3b_a_registration_naming_another_block_than_the_app_blocks_with_the_dev_box_verb( venue ):
+    # The defect as it was on the VM on 2 Dec 2026: the host entry named Development, the app Testing-GCS.
+    baseline = _blocking( _run( venue ) )
+    _register( venue, { VOICE_VAR: VOICE_DEV } )
+    out = _run( venue )
+    hit = _line( out, "names another block than lupin-rest-cloud-gpu reads (Lupin:+Testing-GCS)" )
+    assert "[FAIL]" in hit and "[user: Lupin:+Development]" in hit
+    assert VOICE_VERB in out
+    assert _blocking( out ) == baseline + 1
+
+
+def test_A3b_a_local_entry_naming_another_block_blocks_beside_a_matching_user_entry( venue ):
+    baseline = _blocking( _run( venue ) )
+    _register( venue, { VOICE_VAR: VOICE_VALUE }, local={ VOICE_VAR: VOICE_DEV } )
+    out = _run( venue )
+    hit = _line( out, "names another block than" )
+    assert "[FAIL]" in hit and "[local:/mnt/lupin-data/lupin: Lupin:+Development]" in hit and "[user:" not in hit
+    assert "claude mcp remove cosa-voice -s local" in out
+    assert _blocking( out ) == baseline + 1
+
+
+def test_A3b_a_project_entry_naming_another_block_blocks( venue ):
+    baseline = _blocking( _run( venue ) )
+    venue[ "project_mcp" ].write_text( json.dumps( { "mcpServers": { "cosa-voice": { "env": { VOICE_VAR: VOICE_DEV } } } } ) )
+    out = _run( venue )
+    hit = _line( out, "project.mcp.json names another block than" )
+    assert "[FAIL]" in hit and "[project: Lupin:+Development]" in hit
+    assert _blocking( out ) == baseline + 1
+
+
+def test_A3b_a_matching_registration_passes_and_names_the_block( venue ):
+    _register( venue, { VOICE_VAR: VOICE_VALUE } )
+    hit = _line( _run( venue ), "carries LUPIN_CONFIG_MGR_CLI_ARGS and it resolves" )
+    assert "[OK]" in hit and "resolves to Lupin:+Testing-GCS, the block lupin-rest-cloud-gpu reads" in hit
+
+
+def test_A3b_an_app_block_the_compose_file_does_not_give_is_blocking_unknown_not_a_pass( venue ):
+    baseline = _blocking( _run( venue ) )
+    _register( venue, { VOICE_VAR: VOICE_VALUE } )
+    venue[ "env" ][ "PREFLIGHT_VM_APP_CONTAINER" ] = "no-such-container"
+    out = _run( venue )
+    hit = _line( out, "gives no-such-container no readable config_block_id (rc=1" )
+    assert "[UNKN]" in hit and "treated as blocking" in hit
+    assert "[OK]" not in _line( out, "cosa-voice registration in" )
     assert _blocking( out ) == baseline + 1
 
 
