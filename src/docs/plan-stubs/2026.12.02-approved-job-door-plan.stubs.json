@@ -1,0 +1,58 @@
+{
+    "plan_ref": "src/rnd/v0.2.5/2026.12.02-approved-job-door-plan.md",
+    "project": "lupin",
+    "prefix": "LUPIN",
+    "plan_name": "Approved-job door",
+    "correlation_key": "epic:lupin-v0.2.5-approved-job-door",
+    "owner_persona": "mr radio",
+    "phases": [
+        {
+            "phase": 0,
+            "name": "Documentation first",
+            "steps": [
+                { "key": "ph0-s1", "name": "Capability page and the three pinned podcast-door pages", "item_class": "task", "priority": "P2", "owner_role": "implementer", "depends_on": [], "acceptance": "AC 0-1: the page exists and the docs README links it; the three pinned pages are rewritten; the git grep for the five deleted names under src/docs/wiki prints nothing; the doclint gate is green" },
+                { "key": "ph0-s2", "name": "Draft the status-report text in the plan's appendix", "item_class": "task", "priority": "P2", "owner_role": "implementer", "depends_on": [], "acceptance": "AC 0-2: the plan carries the section 'Appendix: status-report draft (Phase 0 step 2)', reading the R9 cue, calling request_job, with the text-only fallback of Phase 3 step 4" }
+            ]
+        },
+        {
+            "phase": 1,
+            "name": "The registry and the door",
+            "steps": [
+                { "key": "ph1-s1", "name": "The registry in approved_jobs.py", "item_class": "task", "priority": "P2", "owner_role": "implementer", "depends_on": [ "ph0-s1" ], "acceptance": "AC 1-1 and AC 1-1b pass, at 100% lines, branches and functions on src/cosa/rest/approved_jobs.py" },
+                { "key": "ph1-s2", "name": "The ask and card doors with the new card helpers", "item_class": "task", "priority": "P2", "owner_role": "implementer", "depends_on": [ "ph1-s1" ], "acceptance": "AC 1-2a to 1-2f pass, including the census guard of AC 1-2c and an empty diff on src/cosa/rest/podcast_proxy.py (AC 1-2d)" },
+                { "key": "ph1-s3", "name": "Spent table unchanged, no migration", "item_class": "task", "priority": "P2", "owner_role": "implementer", "depends_on": [ "ph1-s2" ], "acceptance": "AC 1-3: no new file under src/migrations/versions/ in the merge" }
+            ]
+        },
+        {
+            "phase": 2,
+            "name": "The yes starts the job",
+            "steps": [
+                { "key": "ph2-s1", "name": "The start function, with queue_claimed_job moved into approved_jobs.py", "item_class": "task", "priority": "P2", "owner_role": "implementer", "depends_on": [ "ph1-s2", "ph1-s3" ], "acceptance": "AC 2-1a to 2-1g pass, at 100% lines, branches and functions on the files AC 2-1a names" },
+                { "key": "ph2-s2", "name": "Trigger one: the answer-door hook on its own thread", "item_class": "task", "priority": "P2", "owner_role": "implementer", "depends_on": [ "ph2-s1" ], "acceptance": "AC 2-2 passes, including a raising start that still lets the answer return 200" },
+                { "key": "ph2-s3", "name": "Trigger two: the periodic pass, its switch and registry entry", "item_class": "task", "priority": "P2", "owner_role": "implementer", "depends_on": [ "ph2-s1" ], "acceptance": "AC 2-3, 2-3b and 2-3c pass; REGISTRY_SIZE is 31; the INI key is documented in the configuration capability page and lupin-app.ini is committed" },
+                { "key": "ph2-s4", "name": "The old start door stays green", "item_class": "task", "priority": "P2", "owner_role": "implementer", "depends_on": [ "ph2-s1", "ph2-s2", "ph2-s3" ], "acceptance": "AC 2-4: both podcast_for_rick test files are green at the end of the phase" }
+            ]
+        },
+        {
+            "phase": 3,
+            "name": "The MCP tools, with the old name removed",
+            "steps": [
+                { "key": "ph3-s1", "name": "request_job in approved_job_tools.py", "item_class": "task", "priority": "P2", "owner_role": "implementer", "depends_on": [ "ph1-s2", "ph2-s4" ], "acceptance": "AC 3-1 passes, at 100% lines, branches and functions on src/lupin_mcp/approved_job_tools.py" },
+                { "key": "ph3-s2", "name": "job_request_status and the server's state words", "item_class": "task", "priority": "P2", "owner_role": "implementer", "depends_on": [ "ph3-s1" ], "acceptance": "AC 3-2: one test per word and per refusal code, produced through the card door from stored rows, at 100% on the two named files" },
+                { "key": "ph3-s3", "name": "Delete podcast_for_rick, its three doors and the old helpers", "item_class": "task", "priority": "P2", "owner_role": "implementer", "depends_on": [ "ph3-s2", "ph0-s1" ], "acceptance": "AC 3-3: every git grep it names finds nothing, and the three old URLs answer 404 or 405 on the assembled app" },
+                { "key": "ph3-s4a", "name": "Merge Phases 1 to 3, bounce :7999, check the routes live", "item_class": "task", "priority": "P2", "owner_role": "manager", "depends_on": [ "ph3-s3" ], "acceptance": "AC 3-4a: after the bounce, /api/approved-jobs/ask answers and /api/podcast-proxy/ask is 404, checked with requests" },
+                { "key": "ph3-s4b", "name": "Announce that seats get request_job only after a restart", "item_class": "task", "priority": "P2", "owner_role": "manager", "depends_on": [ "ph3-s4a" ], "acceptance": "The fleet announcement is posted, naming restart or re-spin as the way a seat gets request_job" },
+                { "key": "ph3-s4c", "name": "planning-is-prompting lands the status-report edit and refreshes the user-level copies", "item_class": "task", "priority": "P2", "owner_role": "planning-is-prompting session", "depends_on": [ "ph3-s4b", "ph0-s2" ], "acceptance": "AC 3-4b and AC 3-4c pass in planning-is-prompting; the user-level skill and command copies are refreshed by its install step or by hand" },
+                { "key": "ph3-s4d", "name": "Check the user-level skill copies read no podcast_for_rick", "item_class": "task", "priority": "P2", "owner_role": "manager", "depends_on": [ "ph3-s4c" ], "acceptance": "AC 3-4d: grep -c podcast_for_rick on both user-level files reads 0" }
+            ]
+        },
+        {
+            "phase": 4,
+            "name": "The viewer and phone paths",
+            "steps": [
+                { "key": "ph4-s1", "name": "Viewer door joins the approved-job router, aliases kept", "item_class": "task", "priority": "P2", "owner_role": "implementer", "depends_on": [ "ph1-s1", "ph2-s1", "ph3-s3" ], "acceptance": "AC 4-1a, 4-1b and 4-1c pass; both viewer E2E tests stub the /api/approved-jobs/ pair" },
+                { "key": "ph4-s2", "name": "File the lupin-mobile row and the later alias-removal row", "item_class": "task", "priority": "P2", "owner_role": "manager", "depends_on": [ "ph4-s1" ], "acceptance": "AC 4-2: both rows exist in the store, owned by the lupin-mobile session and by this plan's manager" }
+            ]
+        }
+    ]
+}

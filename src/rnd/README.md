@@ -189,6 +189,8 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 
 **Plan**: [**The approved-job door, replacing podcast_for_rick (2026-12-02)**](v0.2.5/2026.12.02-approved-job-door-plan.md) — row `0e0e1dac`, Rick's voice request and rulings R1 to R9. One door for any registered job kind, podcasts first; the session only proposes, and a yes on a login (or a timed-out yes) starts the job on the server. Status reports become text only unless a podcast is asked for. Mr. Radio; for cascaded review.
 
+**Review**: [**The approved-job door: cascade revision handoff (2026-12-02)**](v0.2.5/2026.12.02-approved-job-door-plan-handoff.md) — row `0e0e1dac`. What the cascaded review of the plan above changed, Rick's R10, the shared-state watch pairs and the task-stub manifest. Pocholo for Mr. Radio.
+
 **Code reuse review**: [**One writer for a single session-bridge field (2026-11-30)**](v0.2.5/2026.11.30-bridge-single-field-writer-reuse-review.md) — row `951be672`. The outcome line for `set_bridge_field`.
 
 **Code reuse review**: [**The whole-card batch comparator (2026-11-27)**](v0.2.4/2026.11.27-whole-card-batch-comparator-reuse-review.md) — row `e47f63bf`. The card-text builder moved into the comparators, and the whole-card comparison that uses it.
