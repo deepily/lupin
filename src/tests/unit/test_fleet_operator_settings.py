@@ -180,6 +180,29 @@ def test_an_operator_value_survives_the_deploy_discard_and_a_fresh_process( vm, 
     assert out.stdout.split() == [ "6", "False" ]
 
 
+def test_the_container_route_through_the_flow_ratio_folder_survives_the_discard( vm, announced, monkeypatch ):
+    # The VM :7999 container sets only LUPIN_FLOW_RATIO_DIR. Drop every override this file's other
+    # tests pin, so the path comes from settings_path -> lock_dir -> LUPIN_FLOW_RATIO_DIR alone.
+    for name in ( fos.SETTINGS_FILE_ENV, fos.SKELETON_INI_ENV, config_write_lock.LOCK_DIR_ENV ):
+        monkeypatch.delenv( name, raising=False )
+    container_flow = vm.flow.parent / "var-lupin-flow-ratio"
+    monkeypatch.setenv( config_write_lock.FLOW_DIR_ENV, str( container_flow ) )
+    monkeypatch.setattr( sc, "ini_path", lambda: str( vm.ini ) )
+
+    client = _client( monkeypatch )
+    assert client.put( "/api/arbiter/fleet-size-cap", json={ "cap": 9 } ).status_code == 200
+    assert client.put( "/api/arbiter/skeleton-crew",  json={ "on": False } ).status_code == 200
+    _git( vm.repo, "reset", "--hard", "HEAD" )
+
+    landed = container_flow / fos.SETTINGS_FILENAME
+    assert fos.settings_path() == str( landed )
+    assert json.loads( landed.read_text( encoding="utf-8" ) )[ fos.CAP_FIELD ] == 9
+    assert not vm.settings.exists()
+    assert _ini_value( vm, fleet_size_cap.FLEET_CAP_KEY ) == "1"
+    assert fleet_size_cap.default_disk_cap_reader() == 9
+    assert sc.read_state_from_disk() is False
+
+
 def test_a_fresh_vm_with_no_file_reads_the_shipped_one_and_true( vm ):
     assert not vm.settings.exists()
     assert fleet_size_cap.default_disk_cap_reader() == 1
