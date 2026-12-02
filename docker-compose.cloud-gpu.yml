@@ -269,6 +269,10 @@ services:
       LUPIN_TEST_DB_USER: ${LUPIN_TEST_DB_USER:-lupin_test}
       LUPIN_TEST_DB_PASSWORD: ${LUPIN_TEST_DB_PASSWORD:-}
       LUPIN_CONFIG_MGR_CLI_ARGS: "config_path=/src/conf/lupin-app.ini splainer_path=/src/conf/lupin-app-splainer.ini config_block_id=Lupin:+Testing-GCS"
+      # The operator's address (row 5f745612). resolve_target_user reads it to find the operator's account;
+      # without it the podcast ask door answered 500. The value lives in the VM's git-ignored cloud-gpu.env,
+      # written by `lupin-vm.sh push-dev-email`, never here. `:?` aborts `up` if it is missing.
+      LUPIN_DEV_EMAIL: ${LUPIN_DEV_EMAIL:?set LUPIN_DEV_EMAIL in the VM's cloud-gpu.env}
       # JWT signing secret (row adce3547 / bug 8df98a96, 2026-08-18). REQUIRED, and
       # `:?` rather than a default for a reason. HISTORY, because it explains the shape:
       # jwt_service.py used to raise only when ENVIRONMENT=production — which no service

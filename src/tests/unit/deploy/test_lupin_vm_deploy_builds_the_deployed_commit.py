@@ -71,7 +71,7 @@ def box( tmp_path ):
     executable( stub / "gcloud", GCLOUD )
     executable( stub / "npm", NPM )
     env = { **GIT_ENV, "PATH": f"{stub}:/usr/bin:/bin", "HOME": str( tmp_path / "home" ), "STUB": str( stub ), "LUPIN_GCP_PROJECT_ID": "proj-x",
-            "LUPIN_SKIP_PREFLIGHT": "1", "LUPIN_SKIP_PIP_SYNC": "1" }
+            "LUPIN_VM_DEV_EMAIL": "operator@example.com", "LUPIN_SKIP_PREFLIGHT": "1", "LUPIN_SKIP_PIP_SYNC": "1" }
     return repo, stub, env
 
 

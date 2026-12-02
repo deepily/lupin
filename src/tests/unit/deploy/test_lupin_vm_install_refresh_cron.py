@@ -232,7 +232,7 @@ def test_deploy_carries_on_to_the_restart_when_the_planning_is_prompting_sync_fa
     bindir.mkdir()
     ( bindir / "gcloud" ).write_text( '#!/bin/bash\necho "$*" >> "$STUB_CALLS"\ncase "$*" in *planning-is-prompting.tar.gz*) exit 1;; esac\nexit 0\n' )
     ( bindir / "gcloud" ).chmod( 0o755 )
-    env = { "PATH": f"{bindir}:{os.environ[ 'PATH' ]}", "HOME": str( tmp_path ), "LUPIN_GCP_PROJECT_ID": "proj-x", "LUPIN_SKIP_PREFLIGHT": "1",
+    env = { "PATH": f"{bindir}:{os.environ[ 'PATH' ]}", "HOME": str( tmp_path ), "LUPIN_GCP_PROJECT_ID": "proj-x", "LUPIN_VM_DEV_EMAIL": "operator@example.com", "LUPIN_SKIP_PREFLIGHT": "1",
             "PLANNING_IS_PROMPTING_ROOT": str( pip_repo( tmp_path ) ), "STUB_CALLS": str( calls ) }
     done = subprocess.run( [ "bash", str( repo / "src" / "scripts" / "lupin-vm.sh" ), "deploy", "main" ], capture_output=True, text=True, env=env )
     text = done.stdout + done.stderr

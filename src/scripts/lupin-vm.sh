@@ -236,6 +236,11 @@ Dev-box CLI parity (make the VM host feel like your dev box) — RUN FROM THE DE
                           line LUPIN_GCP_PROJECT_ID=. The cloud-gpu compose file requires it and the VM
                           runs compose with --env-file, so without it every svc verb aborts. Keeps the
                           file's owner and mode; says written / unchanged. Recreate the container to apply.
+  push-dev-email          put LUPIN_DEV_EMAIL (the operator's address, from LUPIN_VM_DEV_EMAIL as push-env reads
+                          it) into the VM's cloud-gpu.env. The cloud-gpu compose file requires it, so the
+                          container can name the operator. The address goes on ssh's stdin, never in a
+                          command line or this verb's output. Keeps the file's owner and mode; says set /
+                          replaced / unchanged. Recreate the container to apply.
   push-test-login         put the test role's password into the VM's cloud-gpu.env as the line
                           LUPIN_TEST_DB_PASSWORD=. Reads Secret Manager lupin-db-test-password with your
                           own gcloud login and sends the value to the VM on stdin: it is never in a
@@ -301,6 +306,26 @@ require_project() {
         log "LUPIN_GCP_PROJECT_ID is not set; showing a placeholder because this is a --dry-run"
     fi
     : "${LUPIN_GCP_PROJECT_ID:?LUPIN_GCP_PROJECT_ID is not set. Export it first: export LUPIN_GCP_PROJECT_ID=<your-project-id>}"
+}
+
+# ---- the operator's address for the VM (push-env and push-dev-email) --------
+# The owner's address is NOT in any committed file (Rick, 16 Nov 2026): it comes from LUPIN_VM_DEV_EMAIL in the
+# git-ignored src/scripts/cloud-run.env. A variable already exported wins over the file. No fallback. The value is
+# checked to be a plain address, because push-env pastes it into a remote shell line and push-dev-email into an
+# env file that compose reads. $1 names the verb, so the refusal says what to re-run.
+resolve_vm_dev_email() {
+    local verb="$1"
+    local cloud_file
+    cloud_file="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )/cloud-run.env"
+    if [ -z "${LUPIN_VM_DEV_EMAIL:-}" ] && [ -r "$cloud_file" ]; then
+        LUPIN_VM_DEV_EMAIL="$( sed -n 's/^LUPIN_VM_DEV_EMAIL=//p' "$cloud_file" | tail -1 | tr -d "\"'\r" )"
+    fi
+    [ -n "${LUPIN_VM_DEV_EMAIL:-}" ] || die "LUPIN_VM_DEV_EMAIL is not set. Add the line LUPIN_VM_DEV_EMAIL=<the notify target address> to $cloud_file (git-ignored) or export it, then re-run $verb."
+    case "$LUPIN_VM_DEV_EMAIL" in
+        *[!A-Za-z0-9._%+@-]*|*@*@*|@*|*@) die "LUPIN_VM_DEV_EMAIL is not a plain address (letters, digits and . _ % + - around one @); it is pasted into a remote shell line or an env file, so it is refused." ;;
+        *@*) ;;
+        *)   die "LUPIN_VM_DEV_EMAIL has no @ in it." ;;
+    esac
 }
 
 # ---- run-or-echo ---------------------------------------------------------
@@ -977,6 +1002,12 @@ case "$SUBCMD" in
         [ "$DRY_RUN" -eq 1 ] && PP_ARGS=( --dry-run push-project-id )
         bash "${BASH_SOURCE[0]}" "${PP_ARGS[@]}" \
             || die "could not put LUPIN_GCP_PROJECT_ID in the VM's $ENV_FILE; every compose call there would abort. Fix that, then re-run."
+        # 0a'. The same holds for LUPIN_DEV_EMAIL, which the compose file requires too (row 5f745612). Fatal for the
+        #      same reason: without the line every compose call on the VM aborts.
+        DE_ARGS=( push-dev-email )
+        [ "$DRY_RUN" -eq 1 ] && DE_ARGS=( --dry-run push-dev-email )
+        bash "${BASH_SOURCE[0]}" "${DE_ARGS[@]}" \
+            || die "could not put LUPIN_DEV_EMAIL in the VM's $ENV_FILE; every compose call there would abort. Fix that, then re-run."
         # 0b. The dev-side IAP firewall check (read-only): a VM whose :7999 rule is gone cannot be reached or tunnelled.
         if [ "$DRY_RUN" -eq 1 ]; then
             log "(dry-run) PRE-deploy IAP firewall check: lupin-vm.sh firewall check"
@@ -1499,18 +1530,8 @@ done"
         # shellcheck source=lib/preflight-vm-lib.sh
         source "$PFV_LIB"
 
-        # The owner's address is NOT in this file (Rick, 16 Nov 2026): it comes from LUPIN_VM_DEV_EMAIL in the
-        # git-ignored src/scripts/cloud-run.env. A variable already exported wins over the file. No fallback.
-        PUSH_ENV_CLOUD_FILE="$DEV_ROOT/src/scripts/cloud-run.env"
-        if [ -z "${LUPIN_VM_DEV_EMAIL:-}" ] && [ -r "$PUSH_ENV_CLOUD_FILE" ]; then
-            LUPIN_VM_DEV_EMAIL="$( sed -n 's/^LUPIN_VM_DEV_EMAIL=//p' "$PUSH_ENV_CLOUD_FILE" | tail -1 | tr -d "\"'\r" )"
-        fi
-        [ -n "${LUPIN_VM_DEV_EMAIL:-}" ] || die "LUPIN_VM_DEV_EMAIL is not set. Add the line LUPIN_VM_DEV_EMAIL=<the notify target address> to $PUSH_ENV_CLOUD_FILE (git-ignored) or export it, then re-run push-env."
-        case "$LUPIN_VM_DEV_EMAIL" in
-            *[!A-Za-z0-9._%+@-]*|*@*@*|@*|*@) die "LUPIN_VM_DEV_EMAIL is not a plain address (letters, digits and . _ % + - around one @); it is pasted into a remote shell line, so it is refused." ;;
-            *@*) ;;
-            *)   die "LUPIN_VM_DEV_EMAIL has no @ in it." ;;
-        esac
+        # The owner's address comes from LUPIN_VM_DEV_EMAIL, never from a committed file (resolve_vm_dev_email).
+        resolve_vm_dev_email push-env
 
         # VM-side VALUES, keyed by contract var name. Single-quoted entries stay
         # LITERAL all the way to the VM (\$HOME must expand THERE, not here).
@@ -1629,6 +1650,45 @@ PPEOF
             gcloud compute ssh "$VM_NAME" \
                 --zone="$VM_ZONE" --project="$LUPIN_GCP_PROJECT_ID" --tunnel-through-iap \
                 $SSH_KEEPALIVE --command "$RCMD_PP"
+            log "done. The container reads the env file at create: recreate it to apply (lupin-vm.sh deploy, or svc up -d --force-recreate)."
+        fi
+        ;;
+
+    push-dev-email)
+        # Row 5f745612. docker-compose.cloud-gpu.yml requires LUPIN_DEV_EMAIL in lupin-rest-cloud-gpu, so the app can
+        # find the operator's account (a podcast card answered 500 without it). The VM runs compose with --env-file,
+        # which drops the shell's environment, so the line must be in the VM's env file. push-env's ~/.bashrc export
+        # reaches seats on the VM, not the container. The address rides on ssh's stdin, as push-test-login's password
+        # does, so it is in no command line, log or dry-run output.
+        require_project
+        resolve_vm_dev_email push-dev-email
+        DE_ENV_PATH="$VM_ROOT/$ENV_FILE"
+        read -r -d '' RCMD_DE <<DEEOF || true
+set -e
+f='$DE_ENV_PATH'
+sudo test -f "\$f" || { echo "no \$f on the VM; create it first" >&2; exit 3; }
+IFS= read -r addr
+[ -n "\$addr" ] || { echo "no value arrived on stdin" >&2; exit 4; }
+owner=\$(sudo stat -c '%u:%g' "\$f"); mode=\$(sudo stat -c '%a' "\$f")
+new=\$(mktemp); cur=\$(mktemp)
+trap 'rm -f "\$new" "\$cur"' EXIT
+sudo cat "\$f" > "\$cur"
+ADDR="\$addr" awk 'BEGIN { addr = ENVIRON["ADDR"]; done = 0 }
+    index(\$0, "LUPIN_DEV_EMAIL=") == 1 { if (!done) { print "LUPIN_DEV_EMAIL=" addr; done = 1 } next }
+    { print }
+    END { if (!done) print "LUPIN_DEV_EMAIL=" addr }' "\$cur" > "\$new"
+if sudo cmp -s "\$new" "\$f"; then echo "LUPIN_DEV_EMAIL: unchanged"; exit 0; fi
+had=no; if sudo grep -q '^LUPIN_DEV_EMAIL=' "\$f"; then had=yes; fi
+sudo install -o "\${owner%:*}" -g "\${owner#*:}" -m "\$mode" "\$new" "\$f"
+if [ "\$had" = yes ]; then echo "LUPIN_DEV_EMAIL: replaced"; else echo "LUPIN_DEV_EMAIL: set"; fi
+DEEOF
+        if [ "$DRY_RUN" -eq 1 ]; then
+            log "(dry-run) would set LUPIN_DEV_EMAIL in $DE_ENV_PATH on $VM_NAME, the address sent on stdin over IAP ssh. The remote command, which holds no address:"
+            printf '%s\n' "$RCMD_DE" | sed 's/^/    /'
+        else
+            printf '%s\n' "$LUPIN_VM_DEV_EMAIL" | gcloud compute ssh "$VM_NAME" \
+                --zone="$VM_ZONE" --project="$LUPIN_GCP_PROJECT_ID" --tunnel-through-iap \
+                $SSH_KEEPALIVE --command "$RCMD_DE"
             log "done. The container reads the env file at create: recreate it to apply (lupin-vm.sh deploy, or svc up -d --force-recreate)."
         fi
         ;;
