@@ -7,8 +7,10 @@ grouped by day. These tests run both over the in-memory SQLite copy that
 """
 
 import asyncio
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi import HTTPException
@@ -89,3 +91,23 @@ class TestOneBadAnchor:
         with _routes( engine ):
             rows = asyncio.run( getattr( router_module, name )( SEAT, USER_EMAIL, anchor="2026-11-30T18:00:00Z", hours=48 ) )
         assert len( rows ) >= 1
+
+
+class TestTheRowTakesTheZone:
+
+    def _notif( self, created_at ):
+        """Ensures: returns a stand-in notification with the given creation time."""
+        fields = { name : name for name in FIELDS }
+        fields.update( id="n-1", created_at=created_at, delivered_at=None, responded_at=None )
+        return SimpleNamespace( **fields )
+
+    def test_every_time_is_converted_to_the_zone_it_is_given( self ):
+        when = datetime( 2026, 12, 2, 18, 0, tzinfo=timezone.utc )
+        row  = router_module._notification_row( self._notif( when ), ZoneInfo( "Asia/Kolkata" ) )
+        assert row[ "created_at" ] == "2026-12-02T23:30:00+05:30" == row[ "timestamp" ]
+        assert row[ "time_display" ] == "23:30 IST"
+        assert row[ "delivered_at" ] is None and row[ "responded_at" ] is None
+
+    def test_an_unset_creation_time_is_null_in_all_three_fields( self ):
+        row = router_module._notification_row( self._notif( None ), ZoneInfo( "UTC" ) )
+        assert ( row[ "created_at" ], row[ "timestamp" ], row[ "time_display" ] ) == ( None, None, None )

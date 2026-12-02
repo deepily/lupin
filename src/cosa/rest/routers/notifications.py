@@ -3603,21 +3603,25 @@ def _parse_conversation_anchor( anchor: Optional[str] ) -> Optional[datetime]:
         )
 
 
-def _notification_row( notif, format_ts, format_time_display ) -> Dict[ str, Any ]:
+def _notification_row( notif, tz ) -> Dict[ str, Any ]:
     """
     Turn one notification into the 19-field dict the conversation endpoints return.
 
     Requires:
         - notif is a Notification
-        - format_ts and format_time_display each take a datetime or None and return a string or None
+        - tz is a tzinfo, the configured app zone
 
     Ensures:
         - Returns the same 19 keys, in the same order, for every notification
-        - created_at and timestamp are the same value, formatted by format_ts
+        - each time is converted to tz and given as ISO-8601 text, or None when unset
+        - created_at and timestamp are the same value; time_display is created_at as "HH:MM TZ" in tz, or None
 
     Returns:
         The row dict
     """
+    def format_ts( dt ):
+        return None if dt is None else dt.astimezone( tz ).isoformat()
+
     return {
         "id"                 : str( notif.id ),
         "sender_id"          : notif.sender_id,
@@ -3637,7 +3641,7 @@ def _notification_row( notif, format_ts, format_time_display ) -> Dict[ str, Any
         "job_id"             : notif.job_id,
         "progress_group_id"  : notif.progress_group_id,
         "timestamp"          : format_ts( notif.created_at ),
-        "time_display"       : format_time_display( notif.created_at )
+        "time_display"       : None if notif.created_at is None else notif.created_at.astimezone( tz ).strftime( '%H:%M %Z' )
     }
 
 
@@ -3701,21 +3705,9 @@ async def get_sender_conversation(
 
         anchor_dt = _parse_conversation_anchor( anchor )
 
-        # Get timezone from configuration for consistent timestamp serialization
+        # The configured zone, so every time in the rows is serialized the same way
         config_mgr = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
-        timezone_name = get_app_timezone( config_mgr )
-        tz = zoneinfo.ZoneInfo( timezone_name )
-
-        # Helper to convert timestamp to local timezone before serialization
-        def format_ts( dt ):
-            if dt is None:
-                return None
-            return dt.astimezone( tz ).isoformat()
-
-        def format_time_display( dt ):
-            if dt is None:
-                return None
-            return dt.astimezone( tz ).strftime( '%H:%M %Z' )
+        tz         = zoneinfo.ZoneInfo( get_app_timezone( config_mgr ) )
 
         with get_db() as session:
             repo = NotificationRepository( session )
@@ -3727,7 +3719,7 @@ async def get_sender_conversation(
             )
 
             # Convert to dict for JSON serialization
-            result = [ _notification_row( notif, format_ts, format_time_display ) for notif in notifications ]
+            result = [ _notification_row( notif, tz ) for notif in notifications ]
 
             print( f"[NOTIFY] Returning {len( result )} notifications for {sender_id} → {user_email}" )
 
@@ -3880,17 +3872,6 @@ async def get_sender_conversation_by_date(
         timezone_name = get_app_timezone( config_mgr )
         tz = zoneinfo.ZoneInfo( timezone_name )
 
-        # Helper to convert timestamp to local timezone before serialization
-        def format_ts( dt ):
-            if dt is None:
-                return None
-            return dt.astimezone( tz ).isoformat()
-
-        def format_time_display( dt ):
-            if dt is None:
-                return None
-            return dt.astimezone( tz ).strftime( '%H:%M %Z' )
-
         with get_db() as session:
             repo = NotificationRepository( session )
             date_groups = repo.get_sender_conversations_by_date(
@@ -3909,7 +3890,7 @@ async def get_sender_conversation_by_date(
             for date_key, notifications in date_groups.items():
                 result[ date_key ] = []
                 for notif in notifications:
-                    result[ date_key ].append( _notification_row( notif, format_ts, format_time_display ) )
+                    result[ date_key ].append( _notification_row( notif, tz ) )
                     # A row from anyone but the card's sender is the operator's own message to it. It is
                     # handed back on the card it belongs to, marked so the client draws it as sent.
                     if notif.sender_id != sender_id:
