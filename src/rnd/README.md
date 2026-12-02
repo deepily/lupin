@@ -187,7 +187,7 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 
 **Negative result paper**: [**Learned principles did not improve forecasts of one owner's answers (2026-11-21)**](v0.2.4/2026.11.17-principle-learner-research/2026.11.21-principle-learner-negative-result-paper.md) — row `e8a6241a`. Run 2 (1,926 cards) and the four-model sample (400 cards) with Wilson intervals, exact McNemar tests and paired bootstrap intervals, the re-spin misapplication case, the lookup engine's selection effect, and a direct test of the recommended-option hypothesis.
 
-**Plan**: [**The approved-job door, replacing podcast_for_rick (2026-12-02)**](v0.2.5/2026.12.02-approved-job-door-plan.md) — row `0e0e1dac`, Rick's voice request and rulings R1 to R9. One door for any registered job kind, podcasts first; the session only proposes, and a yes on a login (or a timed-out yes) starts the job on the server. Status reports become text only unless a podcast is asked for. Mr. Radio; for cascaded review.
+**Plan**: [**The approved-job door, replacing podcast_for_rick (2026-12-02)**](v0.2.5/2026.12.02-approved-job-door-plan.md) — row `0e0e1dac`, Rick's voice request and rulings R1 to R10. One door for any registered job kind, podcasts first; the session only proposes, and a yes on a login (or a timed-out yes) starts the job on the server. Status reports become text only unless a podcast is asked for. Mr. Radio; for cascaded review.
 
 **Review**: [**The approved-job door: cascade revision handoff (2026-12-02)**](v0.2.5/2026.12.02-approved-job-door-plan-handoff.md) — row `0e0e1dac`. What the cascaded review of the plan above changed, Rick's R10, the shared-state watch pairs and the task-stub manifest. Pocholo for Mr. Radio.
 
