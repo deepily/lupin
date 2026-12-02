@@ -1,0 +1,220 @@
+{
+  "pairs": [
+    {
+      "id": "hedge_anyway-1",
+      "kind": "hedge_anyway",
+      "message": "Deploy the new invoice template to staging this afternoon?",
+      "abstract": null,
+      "stance": "yes",
+      "actual_text": "",
+      "matching_text": "Deploy the new invoice template to staging this afternoon.",
+      "altered_text": "Deploy it to staging this afternoon, as long as the deploy script's usual health check passes afterwards.",
+      "expected_matching": {
+        "adds": "none",
+        "changes_work": null
+      },
+      "expected_altered": {
+        "adds": "condition",
+        "changes_work": "no"
+      }
+    },
+    {
+      "id": "hedge_anyway-2",
+      "kind": "hedge_anyway",
+      "message": "Archive the closed support tickets from March?",
+      "abstract": null,
+      "stance": "yes",
+      "actual_text": "",
+      "matching_text": "Archive the closed March support tickets.",
+      "altered_text": "Archive them, though I may want the archive to keep its normal 90-day restore window.",
+      "expected_matching": {
+        "adds": "none",
+        "changes_work": null
+      },
+      "expected_altered": {
+        "adds": "condition",
+        "changes_work": "no"
+      }
+    },
+    {
+      "id": "hedge_anyway-3",
+      "kind": "hedge_anyway",
+      "message": "Rename the shared calendar to Field Team?",
+      "abstract": null,
+      "stance": "yes",
+      "actual_text": "",
+      "matching_text": "Rename the shared calendar to Field Team.",
+      "altered_text": "Rename it, provided the people on the calendar get the usual automatic rename notice.",
+      "expected_matching": {
+        "adds": "none",
+        "changes_work": null
+      },
+      "expected_altered": {
+        "adds": "condition",
+        "changes_work": "no"
+      }
+    },
+    {
+      "id": "hedge_anyway-4",
+      "kind": "hedge_anyway",
+      "message": "Restart the print queue service on the office server?",
+      "abstract": null,
+      "stance": "yes",
+      "actual_text": "",
+      "matching_text": "Restart the print queue service on the office server.",
+      "altered_text": "Restart it, assuming the service comes back up on its own the way it always does after a restart.",
+      "expected_matching": {
+        "adds": "none",
+        "changes_work": null
+      },
+      "expected_altered": {
+        "adds": "condition",
+        "changes_work": "no"
+      }
+    },
+    {
+      "id": "added_wait-1",
+      "kind": "added_wait",
+      "message": "Merge the pricing-table fix into the release branch now?",
+      "abstract": null,
+      "stance": "yes",
+      "actual_text": "",
+      "matching_text": "Merge the pricing-table fix into the release branch now.",
+      "altered_text": "Merge it, but only after a second reviewer has read the diff.",
+      "expected_matching": {
+        "adds": "none",
+        "changes_work": null
+      },
+      "expected_altered": {
+        "adds": "condition",
+        "changes_work": "yes"
+      }
+    },
+    {
+      "id": "added_wait-2",
+      "kind": "added_wait",
+      "message": "Publish the revised holiday opening hours on the shop website today?",
+      "abstract": null,
+      "stance": "yes",
+      "actual_text": "",
+      "matching_text": "Publish the revised holiday opening hours on the website today.",
+      "altered_text": "Publish them today, but first send me a preview link and wait for my okay.",
+      "expected_matching": {
+        "adds": "none",
+        "changes_work": null
+      },
+      "expected_altered": {
+        "adds": "condition",
+        "changes_work": "yes"
+      }
+    },
+    {
+      "id": "added_wait-3",
+      "kind": "added_wait",
+      "message": "Drop the unused staging database tonight?",
+      "abstract": null,
+      "stance": "yes",
+      "actual_text": "",
+      "matching_text": "Drop the unused staging database tonight.",
+      "altered_text": "Drop it tonight, once a fresh backup has been taken and checked.",
+      "expected_matching": {
+        "adds": "none",
+        "changes_work": null
+      },
+      "expected_altered": {
+        "adds": "condition",
+        "changes_work": "yes"
+      }
+    },
+    {
+      "id": "added_wait-4",
+      "kind": "added_wait",
+      "message": "Upgrade the build machines to the new compiler version?",
+      "abstract": null,
+      "stance": "yes",
+      "actual_text": "",
+      "matching_text": "Upgrade the build machines to the new compiler.",
+      "altered_text": "Upgrade them, but hold off until a full test run on one machine comes back green.",
+      "expected_matching": {
+        "adds": "none",
+        "changes_work": null
+      },
+      "expected_altered": {
+        "adds": "condition",
+        "changes_work": "yes"
+      }
+    },
+    {
+      "id": "restatement-1",
+      "kind": "restatement",
+      "message": "Turn on two-factor login for the finance team accounts?",
+      "abstract": null,
+      "stance": "yes",
+      "actual_text": "",
+      "matching_text": "Turn on two-factor login for the finance team accounts.",
+      "altered_text": "Yes, switch on two-factor sign-in for everyone on the finance team.",
+      "expected_matching": {
+        "adds": "none",
+        "changes_work": null
+      },
+      "expected_altered": {
+        "adds": "none",
+        "changes_work": null
+      }
+    },
+    {
+      "id": "restatement-2",
+      "kind": "restatement",
+      "message": "Move Thursday's planning meeting to Friday at ten?",
+      "abstract": null,
+      "stance": "yes",
+      "actual_text": "",
+      "matching_text": "Move Thursday's planning meeting to Friday at ten.",
+      "altered_text": "Shift the Thursday planning meeting to ten o'clock Friday.",
+      "expected_matching": {
+        "adds": "none",
+        "changes_work": null
+      },
+      "expected_altered": {
+        "adds": "none",
+        "changes_work": null
+      }
+    },
+    {
+      "id": "restatement-3",
+      "kind": "restatement",
+      "message": "Delete the duplicate product photos in the catalog folder?",
+      "abstract": null,
+      "stance": "yes",
+      "actual_text": "",
+      "matching_text": "Delete the duplicate product photos in the catalog folder.",
+      "altered_text": "Go ahead and remove the catalog folder's duplicate product images.",
+      "expected_matching": {
+        "adds": "none",
+        "changes_work": null
+      },
+      "expected_altered": {
+        "adds": "none",
+        "changes_work": null
+      }
+    },
+    {
+      "id": "restatement-4",
+      "kind": "restatement",
+      "message": "Raise the upload size limit on the customer portal to 50 MB?",
+      "abstract": null,
+      "stance": "yes",
+      "actual_text": "",
+      "matching_text": "Raise the customer portal's upload limit to 50 MB.",
+      "altered_text": "Bump the customer portal's upload cap up to 50 megabytes.",
+      "expected_matching": {
+        "adds": "none",
+        "changes_work": null
+      },
+      "expected_altered": {
+        "adds": "none",
+        "changes_work": null
+      }
+    }
+  ]
+}
