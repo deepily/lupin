@@ -8,6 +8,22 @@
 >
 > **Measure it, never quote this line**: `python3 -c "import io;n=len(io.open('history.md',encoding='utf-8').read());print(f'{n/4/1000:.1f}k tokens')"` · thresholds **17k WARNING · 19k CRITICAL · 25k limit**.
 
+## 2026.12.01 evening - Session 5fcb7d0a (Cheech 🌿, build manager; crew John, Tiberius, Chloé, Krishna, Rio, María, Maya, Sam, Tiffany, all reaped with mementos) | Urgent speech floor, bare-yes judge rule, WAV upload on the shared core, three reuse refactors
+
+All on wip-v0.2.5, landed by cherry-pick of reviewed commits (range-diff identical, Sam Merge on each); pushed at session end.
+- Rick ruled by card that urgent speaks at a low floor through a zero slider (5567a047a, row cca07fd3).
+- He ruled that a conditional forecast misses a bare yes only if the condition changes the work (5f5dc45df, row bcaf9569).
+- He ruled that the WAV upload adopts the shared behaviour and answers 422 on silence (8b63705b6..8d6e276a0, row d7241909).
+- Also landed: the session-topic push sends query parameters (4b2491895, row 091e3cca). One undelivered-reply rule serves three senders (36fd93245, row 25755c00).
+- The librarian unit red is fixed in the test (9675b9581, row 442bc973). The conversation query and router helpers are shared (098997c8c and 4f548864a).
+- Rio ruled the 16 functions of three 1 Dec duplicate-check rows (12 distinct, 4 extend) and the four follow-ups were built the same night.
+- Judge measured on the 153 seen yes pairs, three runs per wording. The reword passes a few more right forecasts (66-68 against 56-65 of 107).
+- It catches wrong ones the same (41-42 of 45) and agrees with Rick no better (section A 15-18 against 17). `io/judge-validation/noise-2026-12-01.md`.
+- Rick ran the cron install (31 of 31 lines). The 11:17 mobile vector refresh started from cron and was still running at 21:42, capped at 10 jobs an hour.
+- :7999 bounced at 21:39 (boot 383) and the client bundle rebuilt, so tonight's server and client changes are live.
+- Memento sweep, lessons from 29 Nov to 1 Dec: check a census red on the base before blaming your stack. A merged-tree check must include the conflict-marker census test. Before landing, run every unit file that imports a changed module.
+- Files: history.md, TODO.md; the rest arrived by cherry-pick of reviewed crew commits.
+
 ## 2026.12.01 - Session c196b6ef (Mr. Radio 🦉, build manager; crew Rachel, Chloé, Arnold, Pocholo, all reaped with mementos) | Test VM promotion hardened: login check, VM changes overwritten, alerts closed
 
 All on wip-v0.2.5, landed by fast-forward of reviewed commits; not pushed.

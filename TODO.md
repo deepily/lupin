@@ -16,6 +16,17 @@ Written 2026-09-30 for Rick's PR broadcast `0375db54`. At the time of writing, `
 **Timers from the 09-30 skeleton crew** (these clean themselves up; nothing to fold in): `stop-poke-restore-20260930` (dev and test, 17:00 EDT) and `ratio-gate-reenable-20260930` (test, 12:46 EDT).
 **Not mine and uncommitted in the main tree** (left alone): the phase6b `action_required` PNG baseline (dirty since 09-22) and María's three `src/rnd/v0.2.1/` docs (kill-switch design, console-tee plan, cascade handoff).
 
+## 📚 Decisions log 2026-12-01 (Cheech 🌿 `5fcb7d0a`, code health and the answer judge; crew John, Tiberius, Chloé, Krishna, Rio, María, Maya, Sam, Tiffany, all reaped; times Eastern)
+
+- 2026-12-01 — **Urgent speech through a zero slider** → **yes, at a low floor** (Rick, by card, about 20:10). Tested at 17:27: an urgent notify was not heard with the slider at zero. Landed 5567a047a (row `cca07fd3`), INI `tts urgent floor fraction = 0.1`.
+- 2026-12-01 — **Bare yes with a conditional forecast** → **a miss only if the condition changes the work** (Rick, by card, about 20:00). In the judge as 5f5dc45df (row `bcaf9569`).
+- 2026-12-01 — **Reword missed one sanity pair** → **measure first**, then **keep the reword and file the miss** (Rick, by cards, 20:20 and 20:28). The pair fails 2 of 16 on the old wording too; held row `c5b7d3b5`.
+- 2026-12-01 — **Judge after the reword** → **measure the noise first** (Rick, by card, about 21:15). Three runs per wording: right forecasts passed 56-65 old against 66-68 reword; agreement with Rick's section A 17 against 15-18. Next-step card (recommended: redesign so the judge tags the condition and code applies the rule) timed out; re-ask 2 Dec 10:30.
+- 2026-12-01 — **WAV upload on the shared transcribe step** → **adopt the shared behaviour** (Rick, by card, 20:25). That means a fixed 500 detail and the transcript as io input. Silence **keeps the 422** (Rick, by card, 20:40). Landed 8b63705b6..8d6e276a0 (row `d7241909`); mobile follow-up held `f487ad9a`.
+- 2026-12-01 — **Unit red in the librarian test** → **fix the test** (Rick, by card). Landed 9675b9581 (row `442bc973`).
+- 2026-12-01 — **Cron install** run by Rick about 20:05 (31 of 31 lines, no diff). It turned `test_the_io_tmp_sweep_is_installed_not_merely_proposed.py` red because the test looks for the old bare line; the sweep itself still runs with `--apply`. Held row `64530129`.
+- **Open for Rick at 2 Dec 10:30**: the judge's next step; held rows `64530129`, `c5b7d3b5`, `f487ad9a`, `49c239e2`.
+
 ## 📚 Decisions log 2026-11-30 evening (Mr. Radio 🦉 `86eb81ab`, build manager; times Eastern)
 
 - 2026-11-30 — **v0.2.5 freeze and PR** → **called off for tonight** (Rick, by card, about 21:36: "no PR and no merge happening tonight"). The freeze was Mr. Radio's plan, not Rick's instruction. Rows `e78c8f7f` and `ceafaa66` wait for his timing; re-ask 1 Dec 10:30.
