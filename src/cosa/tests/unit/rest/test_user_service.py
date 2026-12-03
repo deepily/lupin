@@ -17,6 +17,7 @@ from cosa.rest import user_service
 from cosa.rest.user_service import (
     create_user,
     authenticate_user,
+    check_credentials,
     get_user_by_id,
     get_user_by_email,
     update_user_password,
@@ -276,6 +277,46 @@ class TestAuthenticateUser( unittest.TestCase ):
             ok, msg, data = authenticate_user( "a@b.com", "pw" )
             self.assertFalse( ok )
             self.assertIn( "Authentication error", msg )
+
+
+class TestCheckCredentials( unittest.TestCase ):
+    """
+    Tests for check_credentials(), the three sign-in checks with no write.
+
+    Ensures:
+        - each refusal carries sign-in's own message, an acceptance returns the user,
+          and none of them touches last_login
+    """
+
+    def _repo( self, user ):
+        repo = MagicMock()
+        repo.get_by_email.return_value = user
+        return repo
+
+    def test_unknown_email_is_refused_as_sign_in_refuses_it( self ):
+        repo = self._repo( None )
+        self.assertEqual( check_credentials( repo, "a@b.com", "pw" ), ( False, "Invalid email or password", None ) )
+        repo.get_by_email.assert_called_once_with( "a@b.com" )
+
+    def test_an_inactive_account_is_refused_before_the_password_is_tried( self ):
+        with patch( f"{MODULE}.verify_password" ) as verify:
+            result = check_credentials( self._repo( _user( is_active=False ) ), "a@b.com", "pw" )
+        self.assertEqual( result, ( False, "Account is inactive", None ) )
+        verify.assert_not_called()
+
+    def test_a_wrong_password_is_refused( self ):
+        with patch( f"{MODULE}.verify_password", return_value=False ) as verify:
+            result = check_credentials( self._repo( _user() ), "a@b.com", "wrong" )
+        self.assertEqual( result, ( False, "Invalid email or password", None ) )
+        verify.assert_called_once_with( "wrong", "$hash" )
+
+    def test_an_active_user_with_the_right_password_is_accepted_and_nothing_is_written( self ):
+        user = _user()
+        repo = self._repo( user )
+        with patch( f"{MODULE}.verify_password", return_value=True ):
+            result = check_credentials( repo, "a@b.com", "pw" )
+        self.assertEqual( result, ( True, "Credentials accepted", user ) )
+        repo.update_last_login.assert_not_called()
 
 
 class TestGetUserById( unittest.TestCase ):

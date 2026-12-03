@@ -79,6 +79,36 @@ def create_user( email: str, password: str, roles: Optional[List[str]] = None ) 
         return False, f"Database error: {e}", None
 
 
+def check_credentials( user_repo, email: str, password: str ):
+    """
+    Decide whether an email and password would be accepted at sign-in, writing nothing.
+
+    The three checks `authenticate_user` makes before it records the sign-in. The post-deploy
+    check of the VM's test server calls this too, so it asks the sign-in rule itself.
+
+    Requires:
+        - user_repo is a UserRepository bound to an open session
+        - email and password are strings
+
+    Ensures:
+        - returns ( True, "Credentials accepted", user ) for an active user whose password matches
+        - returns ( False, "Invalid email or password", None ) for an unknown email or a wrong password
+        - returns ( False, "Account is inactive", None ) for an inactive user
+        - writes nothing
+
+    Raises:
+        - whatever the repository raises; authenticate_user turns it into a failed tuple
+    """
+    user = user_repo.get_by_email( email )
+    if not user:
+        return False, "Invalid email or password", None
+    if not user.is_active:
+        return False, "Account is inactive", None
+    if not verify_password( password, user.password_hash ):
+        return False, "Invalid email or password", None
+    return True, "Credentials accepted", user
+
+
 def authenticate_user( email: str, password: str ) -> Tuple[bool, str, Optional[Dict]]:
     """
     Authenticate user with email and password.
@@ -110,19 +140,9 @@ def authenticate_user( email: str, password: str ) -> Tuple[bool, str, Optional[
         with get_db() as session:
             user_repo = UserRepository( session )
 
-            # Fetch user by email
-            user = user_repo.get_by_email( email )
-
-            if not user:
-                return False, "Invalid email or password", None
-
-            # Check if account is active
-            if not user.is_active:
-                return False, "Account is inactive", None
-
-            # Verify password
-            if not verify_password( password, user.password_hash ):
-                return False, "Invalid email or password", None
+            ok, message, user = check_credentials( user_repo, email, password )
+            if not ok:
+                return False, message, None
 
             # Update last login timestamp
             user_repo.update_last_login( user.id )

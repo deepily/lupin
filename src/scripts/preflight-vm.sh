@@ -732,7 +732,7 @@ fi
 
 # B11 — the overlay test server (lupin-rest-test on :8000), only when its container exists (row c22e5ec1).
 # Absent is a legal state (a VM without the overlay), so it prints a skip line and counts nothing.
-# Present, it must answer /health, sit at the tree's head schema, hold its database roles and a tester login.
+# Present, it must answer /health, sit at the tree's head schema, hold its database roles and a tester login that signs in.
 OVERLAY_APP="${PREFLIGHT_VM_OVERLAY_APP:-lupin-rest-test}"
 OVERLAY_DB="${PREFLIGHT_VM_OVERLAY_DB:-lupin-pgvector-test}"
 OVERLAY_PORT="${PREFLIGHT_VM_OVERLAY_PORT:-8000}"
@@ -767,12 +767,16 @@ if pfv_overlay_present "$( docker ps -a --format '{{.Names}}' 2>/dev/null || pri
     if [ -z "$ov_email" ]; then
         report unknown WARN "the overlay's tester address could not be read from $OVERLAY_SECRETS/test_env.sh" "lupin-vm.sh push-test-server-secrets"
     else
-        ov_count="$( docker exec -i "$OVERLAY_DB" psql -U lupin_dev -d lupin_db_test -tAc "select count(*) from users where email = '$ov_email'" 2>/dev/null || printf '' )"
-        case "$( pfv_count_status "$ov_count" )" in
-            PRESENT) report pass WARN "the overlay's lupin_db_test holds the tester login (address not shown)" ;;
-            ABSENT)  report fail WARN "the overlay's lupin_db_test has no tester login, so submit-test-suite.py cannot log in" \
-                                   "create the tester user in lupin_db_test (known gap in src/docs/vm-test-server.md)" ;;
-            *)       report unknown WARN "could not query lupin_db_test for the tester login" "docker exec -i $OVERLAY_DB psql -U lupin_dev -d lupin_db_test -c 'select count(*) from users'" ;;
+        # Row 114e469a. Ask sign-in's own checks (check_credentials), not a row count: on 2 Dec 2026 the tester row
+        # existed while every pair a person held was refused. No real sign-in, so a failing check cannot lock the account.
+        ov_login="$( docker exec "$OVERLAY_APP" bash -c '. /home/rruiz/.lupin/test-env.sh && cd /var/lupin && LUPIN_ROOT=/var/lupin python3 src/scripts/check_test_login.py' 2>/dev/null )"; ov_login_rc=$?
+        ov_login="$( printf '%s' "$ov_login" | tail -n 1 )"
+        case "$ov_login_rc:$ov_login" in
+            0:SIGNS_IN)  report pass BLOCK "the overlay's tester login signs in (sign-in's own checks, address not shown)" ;;
+            1:REFUSED*)  report fail BLOCK "the overlay's tester login is refused: ${ov_login#REFUSED }" \
+                                       "lupin-vm.sh test-server seed-companions   # copies the tester from :7999; then check its password: lupin-vm.sh push-test-server-secrets" ;;
+            *)           report unknown BLOCK "could not check the overlay's tester login (exit $ov_login_rc): ${ov_login:-no answer}" \
+                                       "docker exec $OVERLAY_APP bash -c '. /home/rruiz/.lupin/test-env.sh && cd /var/lupin && LUPIN_ROOT=/var/lupin python3 src/scripts/check_test_login.py'" ;;
         esac
     fi
 else

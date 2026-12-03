@@ -62,6 +62,12 @@ TEST_SERVICES="lupin-pgvector-test lupin-rest-test"
 TEST_REST_SERVICE="lupin-rest-test"
 TEST_PGVECTOR_CONTAINER="lupin-pgvector-test"
 TEST_PORT=8000                                   # in-VM port of the test server (host side of 8000:7999)
+# Copy the companion accounts (the tester among them) from the :7999 database into the test database. The export runs
+# where the :7999 credentials already are; its output is credential hashes, so it is only ever piped, and psql runs
+# quiet in one transaction. `test-server seed-companions`, `test-server up` and `deploy` all run this one line, so a
+# rebuilt test database gets its accounts back from whichever door rebuilt it (row 114e469a).
+TEST_SEED_EXPORT="sudo docker exec -e LUPIN_ROOT=/var/lupin $REST_CONTAINER python3 /var/lupin/src/scripts/export_test_companions.py"
+TEST_SEED_PIPE="set -o pipefail; $TEST_SEED_EXPORT | sudo docker exec -i $TEST_PGVECTOR_CONTAINER psql -U lupin_dev -d lupin_db_test -v ON_ERROR_STOP=1 -q && echo 'companions copied'"
 TEST_SECRETS_DIR="/etc/lupin/secrets"            # compose secret files; root:<host gid> 0440
 TEST_STATE_DIR="/mnt/lupin-data/projects-data/lupin"   # holds flow-ratio and sessions-test
 APP_PORT=7999                                    # in-VM app port (docker compose lupin-rest)
@@ -122,7 +128,7 @@ Destructive-test server (overlay $TEST_COMPOSE_FILE: lupin-rest-test on VM :$TES
                          logins work on :8000. Runs inside $REST_CONTAINER and pipes into the pgvector container; the :7999
                          password never enters the test container. --check only counts and names missing companions
   test-server up-db      up -d the pgvector container alone; do this before roles, which needs it running
-  test-server up         up -d the pgvector container and lupin-rest-test
+  test-server up         up -d the pgvector container and lupin-rest-test, wait for /health, then copy the companions in
   test-server recreate   up -d --force-recreate --no-deps lupin-rest-test (env, groups or mounts changed)
   test-server down       stop both containers; the database volume stays
   test-server status     docker compose ps for both
@@ -1122,6 +1128,8 @@ if grep -Fxq $TEST_REST_SERVICE <<< \"\$all_names\"; then
     if python3 -c \"import urllib.request; urllib.request.urlopen('http://localhost:$TEST_PORT/health', timeout=2)\" 2>/dev/null; then echo \"$TEST_REST_SERVICE healthy after \$i poll(s)\"; break; fi
     sleep 2
   done
+  # Row 114e469a: put the companion accounts back on every deploy, so a rebuilt test database is never left without them.
+  ( $TEST_SEED_PIPE ) || echo 'WARN: the companion copy into lupin_db_test failed (above); the post arm below checks the tester login'
 else
   echo 'overlay $TEST_REST_SERVICE is not on this VM; skipped'
 fi
@@ -2128,18 +2136,21 @@ $RCMD_TS"
                 shift
                 TS_SEED_ARG="${1:-}"
                 case "$TS_SEED_ARG" in ""|--check) ;; *) die "test-server seed-companions takes --check or nothing, not '$TS_SEED_ARG'" ;; esac
-                # Row 8d67e474. The export runs where the :7999 credentials already are; its output is credential hashes, so it
-                # is only ever piped (never echoed) and psql runs quiet. One transaction: all rows or none.
-                TS_EXPORT="sudo docker exec -e LUPIN_ROOT=/var/lupin $REST_CONTAINER python3 /var/lupin/src/scripts/export_test_companions.py"
+                # Row 8d67e474: TEST_SEED_PIPE, at the top of this file.
                 if [ "$TS_SEED_ARG" = "--check" ]; then
-                    remote_script "count the companions in the :7999 database (read-only, no value printed)" "$TS_EXPORT --check"
+                    remote_script "count the companions in the :7999 database (read-only, no value printed)" "$TEST_SEED_EXPORT --check"
                 else
-                    remote_script "copy the companions from the :7999 database into $TEST_PGVECTOR_CONTAINER (lupin_db_test)" \
-                        "set -o pipefail; $TS_EXPORT | sudo docker exec -i $TEST_PGVECTOR_CONTAINER psql -U lupin_dev -d lupin_db_test -v ON_ERROR_STOP=1 -q && echo 'companions copied'"
+                    remote_script "copy the companions from the :7999 database into $TEST_PGVECTOR_CONTAINER (lupin_db_test)" "$TEST_SEED_PIPE"
                 fi
                 ;;
             up-db)    remote_test_compose "up -d $TEST_PGVECTOR_CONTAINER" ;;   # roles needs this container running, before the app
-            up)       remote_test_compose "up -d $TEST_SERVICES" ;;
+            # up is how a rebuilt test database comes back, so it waits for /health (the app migrates the schema at start)
+            # and then copies the companions in (row 114e469a).
+            up)
+                remote_test_compose "up -d $TEST_SERVICES" || die "test-server up failed; companions not copied"
+                remote_script "wait for /health on :$TEST_PORT, then copy the companions" \
+                    "for i in \$(seq 1 180); do if python3 -c \"import urllib.request; urllib.request.urlopen('http://localhost:$TEST_PORT/health', timeout=2)\" 2>/dev/null; then echo \"$TEST_REST_SERVICE healthy after \$i poll(s)\"; break; fi; [ \$i -eq 180 ] && { echo 'ERROR: /health did not answer within 180s; companions not copied' >&2; exit 1; }; sleep 1; done && ( $TEST_SEED_PIPE )"
+                ;;
             # --no-deps: the database container is already up and a recreate of the app must not touch it.
             recreate) remote_test_compose "up -d --force-recreate --no-deps $TEST_REST_SERVICE" ;;
             down)     remote_test_compose "stop $TEST_SERVICES" ;;

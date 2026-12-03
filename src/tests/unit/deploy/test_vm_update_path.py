@@ -200,6 +200,25 @@ def test_deploy_runs_the_secret_check_first_and_refreshes_the_overlay_before_the
     assert "overlay lupin-rest-test is not on this VM; skipped" in text
 
 
+def test_deploy_copies_the_companions_after_the_overlay_is_healthy_and_before_the_post_arm():
+    # Row 114e469a: a rebuilt test database gets its accounts back from the deploy, not only from a person's verb.
+    text = _vm( "--dry-run", "deploy" ).stdout + _vm( "--dry-run", "deploy" ).stderr
+    seed = "docker exec -e LUPIN_ROOT=/var/lupin lupin-rest-cloud-gpu python3 /var/lupin/src/scripts/export_test_companions.py | sudo docker exec -i lupin-pgvector-test psql -U lupin_dev -d lupin_db_test -v ON_ERROR_STOP=1 -q"
+    assert seed in text
+    assert text.index( "up -d --force-recreate --no-deps lupin-rest-test" ) < text.index( seed ) < text.index( "overlay lupin-rest-test is not on this VM; skipped" )
+    assert text.index( seed ) < text.index( "POST-deploy preflight (--phase post)" )
+    assert "WARN: the companion copy into lupin_db_test failed" in text
+
+
+def test_test_server_up_waits_for_health_then_copies_the_companions():
+    out = _vm( "--dry-run", "test-server", "up" ); text = out.stdout + out.stderr
+    compose = "docker-compose.vm-test-overlay.yml --env-file cloud-gpu.env up -d lupin-pgvector-test lupin-rest-test"
+    seed    = "export_test_companions.py | sudo docker exec -i lupin-pgvector-test psql -U lupin_dev -d lupin_db_test"
+    assert compose in text and seed in text
+    assert text.index( compose ) < text.index( "localhost:8000/health" ) < text.index( seed )
+    assert "companions not copied" in text
+
+
 def test_deploy_warns_and_goes_on_when_the_secret_check_finds_a_problem( tmp_path ):
     # The one line that carries the decision, read from the script: advisory, never a die.
     line = [ l for l in open( VMSH ) if "vm_secrets_check ||" in l ][ 0 ]
@@ -220,6 +239,7 @@ case "$1" in
   exec)
     case "$*" in
       *lupin-rest-test*check_schema_at_head*) echo "DETAIL=${FAKE_SCHEMA_DETAIL:-}"; exit "${FAKE_SCHEMA_RC:-0}" ;;
+      *lupin-rest-test*check_test_login*) printf '%s\n' "${FAKE_LOGIN-SIGNS_IN}"; exit "${FAKE_LOGIN_RC:-0}" ;;
       *psql*lupin_db_test*) printf '%s\n' "${FAKE_COUNT-1}"; exit 0 ;;
       *) exit 1 ;;
     esac ;;
@@ -295,7 +315,7 @@ def test_a_healthy_overlay_passes_all_four_checks_without_showing_the_address( v
     assert "[OK]" in _line( out, "overlay lupin-rest-test /health 200 on :8000" )
     assert "[OK]" in _line( out, "overlay DB schema is at the tree's head revision" )
     assert "[OK]" in _line( out, "overlay database roles and grants read back clean" )
-    assert "[OK]" in _line( out, "holds the tester login (address not shown)" )
+    assert "[OK]" in _line( out, "the overlay's tester login signs in (sign-in's own checks, address not shown)" )
     assert "tester@example.com" not in out and "s3cret" not in out
 
 
@@ -325,16 +345,26 @@ def test_overlay_roles_that_are_not_clean_fail_with_the_two_verbs( venue ):
     assert "lupin-vm.sh test-server roles --apply" in out and "--grants-only" in out
 
 
-def test_no_tester_login_row_warns_and_does_not_block( venue ):
-    venue[ "env" ][ "FAKE_COUNT" ] = "0"
+def test_a_tester_login_that_sign_in_refuses_blocks_and_names_the_seed_verb( venue ):
+    # Row 114e469a: on 2 Dec 2026 the tester row existed while the pairs people held were refused. A row count passed.
+    venue[ "env" ].update( FAKE_LOGIN="REFUSED Invalid email or password", FAKE_LOGIN_RC="1" )
     out = _post( venue )
-    assert "[WARN]" in _line( out, "has no tester login" )
+    assert "[FAIL]" in _line( out, "the overlay's tester login is refused: Invalid email or password" )
+    assert "lupin-vm.sh test-server seed-companions" in out
+    assert "signs in" not in _line( out, "tester login" )
 
 
-def test_a_failed_tester_query_is_unknown_not_absent( venue ):
-    venue[ "env" ][ "FAKE_COUNT" ] = ""
-    line = _line( _post( venue ), "could not query lupin_db_test for the tester login" )
-    assert "[UNKN]" in line and "has no tester login" not in line
+def test_the_tester_check_runs_inside_the_app_container_after_sourcing_its_test_env( venue ):
+    text = open( PREFLT ).read()
+    assert "docker exec \"$OVERLAY_APP\" bash -c '. /home/rruiz/.lupin/test-env.sh && cd /var/lupin && LUPIN_ROOT=/var/lupin python3 src/scripts/check_test_login.py'" in text
+    assert "select count(*) from users where email" not in text
+
+
+@pytest.mark.parametrize( "login, rc", [ ( "UNKNOWN LUPIN_TEST_INTERACTIVE_MOCK_JOBS_PASSWORD is not set", "2" ), ( "", "1" ), ( "SIGNS_IN", "1" ) ] )
+def test_a_tester_check_that_cannot_answer_is_unknown_not_refused( venue, login, rc ):
+    venue[ "env" ].update( FAKE_LOGIN=login, FAKE_LOGIN_RC=rc )
+    line = _line( _post( venue ), "could not check the overlay's tester login" )
+    assert "[UNKN]" in line and f"(exit {rc})" in line and "refused" not in line
 
 
 def test_an_unreadable_tester_address_is_unknown_and_points_at_the_secrets_verb( venue ):

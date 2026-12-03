@@ -276,3 +276,5 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 **Code reuse review**: [**One TTS preview limiter for both clients (2026-12-02)**](v0.2.5/2026.12.02-tts-preview-shared-module-reuse-review.md) — row `49c239e2`. The rulings and outcome lines for `computeTtsPreview`, `truncateAtBoundary` and `publishOnWindow` in `shared/tts-preview.js`.
 
 **Code reuse review**: [**The MP3 upload answers 502 when the model server fails (2026-12-02)**](v0.2.5/2026.12.02-transcribe-upstream-502-reuse-review.md) — row `2521aaeb`. The rulings and outcome lines for `ModelServerHTTPError` in `speech_to_text_provider.py`.
+
+**Code reuse review**: [**The VM test server checks that its tester signs in (2026-12-02)**](v0.2.5/2026.12.02-test-vm-tester-login-reuse-review.md) — row `114e469a`. The rulings and outcome lines for `check_credentials` and `check_test_login.py`.

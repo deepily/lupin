@@ -174,9 +174,11 @@ def test_the_init_sql_makes_the_test_database_and_the_extensions_and_no_tables()
 def test_the_compose_actions_name_both_files_and_the_right_services( vm, action, expect ):
     done, calls = vm( SCRIPT, "test-server", action )
     assert done.returncode == 0, done.stderr
-    cmd = _ssh_command( calls )
+    # `up` makes a second call after the compose one, to copy the companions in, so look at every call.
+    cmds = [ c.split( "@@END@@", 1 )[ 0 ] for c in calls.split( "@@CMD@@" )[ 1: ] ]
+    cmd = [ c for c in cmds if "docker compose" in c ][ 0 ]
     assert "-f docker-compose.cloud-gpu.yml -f docker-compose.vm-test-overlay.yml --env-file cloud-gpu.env " + expect in cmd
-    assert "docker compose" in cmd and cmd.startswith( "cd /mnt/lupin-data/lupin && sudo " )
+    assert cmd.startswith( "cd /mnt/lupin-data/lupin && sudo " )
 
 
 def test_prep_makes_both_host_folders_group_writable_and_setgid( vm ):
