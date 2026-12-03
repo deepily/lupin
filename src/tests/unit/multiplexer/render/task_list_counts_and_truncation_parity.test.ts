@@ -57,8 +57,8 @@ beforeEach( () => { localStorage.clear(); } );
 const FIXED_DATE = (): Date => new Date( "2026-09-23T18:30:07Z" );
 const NOW        = Date.parse( "2026-09-23T18:30:07Z" );
 
-/** Far enough ahead that no clock skew in the runner can expire it. */
-const FUTURE = "2026-12-01T00:00:00Z";
+/** A year past the real clock, which the renderer tests read, so it never expires. */
+const FUTURE = new Date( Date.now() + 365 * 24 * 60 * 60 * 1000 ).toISOString();
 const PAST   = "2026-01-01T00:00:00Z";
 
 function makeStore(): TaskListStoreLike & { setComposite( c: TaskListComposite | null ): void } {
