@@ -8,6 +8,24 @@
 >
 > **Measure it, never quote this line**: `python3 -c "import io;n=len(io.open('history.md',encoding='utf-8').read());print(f'{n/4/1000:.1f}k tokens')"` · thresholds **17k WARNING · 19k CRITICAL · 25k limit**.
 
+## 2026.12.02 - Session 6192a4a1 (Mr. Radio 🦉, build manager; crew Arnold, Pocholo, Rachel, María, Maya, Sam, Tiberius, Chloé) | Test VM P0s: operator email, restarts, transcribe 500s, kernel settings, :8000 sign-in; the approved-job door plan's first three phases
+
+All on wip-v0.2.5, landed by cherry-pick of reviewed commits (reviewer Merge, unit and census green); not pushed (Cheech pushes at session end).
+- The podcast ask door and the manager-unpark door refuse with 404 no_operator instead of a 500 (row ae386163).
+- The VM containers now require LUPIN_DEV_EMAIL (row 5f745612), and the LOOKML-DEBUG block is gone (row 0224e932).
+- The VM :7999 restarts were deploys, not crashes. Promotion now runs at most once an hour, counted from the last real deploy.
+- The fleet cap and skeleton crew now survive a deploy (1492960a5). Rick then ruled fixed windows at 10, 13, 16 and 19 (row f9a7a31a, planned in Tiberius's memento).
+- Transcribe 500s came from a CUDA fault on one Cloud Run instance. It was replaced, and a 200 was confirmed from the VM.
+- The audio routes now answer 502 naming the upstream status (row 2521aaeb). The model server exits on a CUDA fault and survives an out-of-memory error (row 19a91f2d).
+- The VM's voice registration reads the :7999 block. Preflight blocks a block mismatch or a missing template hook (rows 0b043102, c766af12).
+- Both kernel timeout settings landed and are on the VM, where the builders' checker prints 0 faults (row 7df8c9b4).
+- The :8000 tester pair signs in. A rebuild re-seeds the accounts and a deploy checks the sign-in (row 114e469a).
+- The approved-job door (row 0e0e1dac) had its cascaded plan review, then its docs, its registry and doors, and the first two start steps merged.
+- The door's timed start pass is row f318524c, not started.
+- Still open: P0 264a6318, because the VM context tick crashes on a venv without requests. The fix is planned on the row.
+- Rows a863ee87 and 23d7026f are with Sam. Held rows await Rick's approve click.
+- Files: history.md; the rest arrived by cherry-pick of reviewed crew commits.
+
 ## 2026.12.01 evening - Session 5fcb7d0a (Cheech 🌿, build manager; crew John, Tiberius, Chloé, Krishna, Rio, María, Maya, Sam, Tiffany, all reaped with mementos) | Urgent speech floor, bare-yes judge rule, WAV upload on the shared core, three reuse refactors
 
 All on wip-v0.2.5, landed by cherry-pick of reviewed commits (range-diff identical, Sam Merge on each); pushed at session end.
