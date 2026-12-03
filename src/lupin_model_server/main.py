@@ -8,6 +8,7 @@ and embedding work. See:
 
 Endpoints:
     GET  /health                       — 503 until all 3 models are loaded, then 200 with the VRAM count (no auth).
+                                         503 again after a CUDA fault, which also ends the process.
     POST /transcribe                   — audio → text (X-API-Key ck_live_* required).
     POST /embeddings/generate          — text → vector (X-API-Key ck_live_* required).
     POST /embeddings/batch             — texts → vectors (X-API-Key ck_live_* required).
@@ -44,8 +45,9 @@ import hashlib
 import os
 import re
 import secrets
+import threading
 import time
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from typing      import Annotated, List, Literal, Optional
 
 import bcrypt
@@ -110,10 +112,14 @@ class _State:
         # nothing in the deploy history to say so. This is the field that makes
         # that answerable in one request instead of by log archaeology.
         self.api_key_fingerprint : Optional[ str ] = None
+        # row 19a91f2d — the first 200 characters of the CUDA error that broke
+        # this instance's GPU context, or None. Once set it never clears: the
+        # process is on its way out (see _exit_on_cuda_fault).
+        self.cuda_fault          : Optional[ str ] = None
 
     def is_ready( self ) -> bool:
-        """All 3 models successfully resident in VRAM."""
-        return len( self.models_loaded ) == 3 and not self.load_errors
+        """All 3 models resident in VRAM, and the GPU context has not faulted."""
+        return len( self.models_loaded ) == 3 and not self.load_errors and self.cuda_fault is None
 
 
 _state = _State()
@@ -128,6 +134,46 @@ _state = _State()
 # Her regression pass lost no word on any clean clip.
 # ONE dict for both the first try and the OOM retry, so the two cannot drift.
 TRANSCRIBE_PIPELINE_KWARGS = { "chunk_length_s": 30, "stride_length_s": 5, "return_timestamps": True }
+
+# Row 19a91f2d. A CUDA error such as "unspecified launch failure" breaks the
+# process's GPU context for good: every later kernel launch fails the same way.
+# On 2 Dec 2026 one Cloud Run instance served 33 such failures over about two
+# hours, because /health never touches the GPU and the service has only a
+# startup probe, no liveness probe. So the process exits instead, and Cloud Run
+# starts a fresh instance. The short delay lets the 503 reach the caller first.
+CUDA_FAULT_EXIT_CODE          = 3
+CUDA_FAULT_EXIT_DELAY_SECONDS = 1.0
+
+
+@contextmanager
+def _exit_on_cuda_fault():
+    """
+    Turn a CUDA error inside the block into a 503 and a scheduled process exit.
+
+    Requires:
+        - wraps GPU inference only; any OutOfMemoryError retry happens inside the block
+
+    Ensures:
+        - an exception whose message lacks "CUDA error" passes through unchanged
+        - on a CUDA error, _state.cuda_fault holds its first 200 characters, so /health answers 503
+        - the first CUDA error schedules os._exit( CUDA_FAULT_EXIT_CODE ) after
+          CUDA_FAULT_EXIT_DELAY_SECONDS; a later one schedules nothing more
+
+    Raises:
+        - HTTPException 503 naming the fault, chained to the CUDA error
+    """
+    try:
+        yield
+    except RuntimeError as exc:
+        if "CUDA error" not in str( exc ): raise
+        first_fault = _state.cuda_fault is None
+        if first_fault:
+            _state.cuda_fault = str( exc )[ :200 ]
+            print( f"[CUDA-FAULT] exiting in {CUDA_FAULT_EXIT_DELAY_SECONDS}s so the instance is replaced: {_state.cuda_fault}", flush=True )
+            timer = threading.Timer( CUDA_FAULT_EXIT_DELAY_SECONDS, os._exit, args=( CUDA_FAULT_EXIT_CODE, ) )
+            timer.daemon = True
+            timer.start()
+        raise HTTPException( status_code=503, detail=f"GPU fault, this instance is exiting: {_state.cuda_fault}" ) from exc
 
 
 def _key_fingerprint( plaintext: str ) -> str:
@@ -405,7 +451,7 @@ class EmbedBatchRequest( BaseModel ):
 
 @app.get( "/health" )
 def health():
-    """503 while loading; 200 with VRAM + models_loaded once ready."""
+    """503 while loading or after a CUDA fault; 200 with VRAM + models_loaded once ready."""
     _REQUESTS_TOTAL.labels( endpoint="/health" ).inc()
     _UPTIME.set( time.time() - _state.started_at )
     _update_vram_gauge()
@@ -419,7 +465,9 @@ def health():
         # never the key. null means no key was loaded (missing or malformed), in
         # which case load_errors above says which. Unauthenticated on purpose:
         # the outage it diagnoses is one where nobody has a working key.
-        "api_key_fingerprint" : _state.api_key_fingerprint
+        "api_key_fingerprint" : _state.api_key_fingerprint,
+        # row 19a91f2d — the CUDA error that broke the GPU context, or null.
+        "cuda_fault"          : _state.cuda_fault
     }
     status_code = 200 if _state.is_ready() else 503
     return JSONResponse( content=body, status_code=status_code )
@@ -444,12 +492,13 @@ async def transcribe(                                              # pragma: no 
         with open( tmp_path, "wb" ) as f:
             f.write( audio_bytes )
         try:
-            try:
-                result = _state.whisper_pipeline( tmp_path, **TRANSCRIBE_PIPELINE_KWARGS )
-            except torch.cuda.OutOfMemoryError:
-                gc.collect()
-                torch.cuda.empty_cache()
-                result = _state.whisper_pipeline( tmp_path, **TRANSCRIBE_PIPELINE_KWARGS )
+            with _exit_on_cuda_fault():
+                try:
+                    result = _state.whisper_pipeline( tmp_path, **TRANSCRIBE_PIPELINE_KWARGS )
+                except torch.cuda.OutOfMemoryError:
+                    gc.collect()
+                    torch.cuda.empty_cache()
+                    result = _state.whisper_pipeline( tmp_path, **TRANSCRIBE_PIPELINE_KWARGS )
         finally:
             try:
                 os.remove( tmp_path )
@@ -487,19 +536,20 @@ def _encode( content_type: str, texts: List[ str ], role: Optional[ str ] ):
         - returns a list of vectors
 
     Raises:
-        - HTTPException 503 when the engine is not loaded
+        - HTTPException 503 when the engine is not loaded, or on a CUDA error (the process then exits)
     """
     engine = _select_engine( content_type )
-    if role is None:
-        return engine.encode( texts ).tolist()
-    if content_type == "code":
-        if role == "query": texts = [ f"{CODE_QUERY_PREFIX} {t}" for t in texts ]
-        return engine.encode( texts, normalize_embeddings=True ).tolist()
-    prefix  = PROSE_QUERY_PREFIX if role == "query" else PROSE_DOCUMENT_PREFIX
-    pooled  = engine.encode( [ f"{prefix} {t}" for t in texts ], convert_to_tensor=True, normalize_embeddings=False )
-    normed  = torch.nn.functional.layer_norm( pooled, normalized_shape=( pooled.shape[ 1 ], ) )
-    cut     = torch.nn.functional.normalize( normed[ :, :PROSE_MATRYOSHKA_DIM ], p=2, dim=1 )
-    return cut.cpu().tolist()
+    with _exit_on_cuda_fault():
+        if role is None:
+            return engine.encode( texts ).tolist()
+        if content_type == "code":
+            if role == "query": texts = [ f"{CODE_QUERY_PREFIX} {t}" for t in texts ]
+            return engine.encode( texts, normalize_embeddings=True ).tolist()
+        prefix  = PROSE_QUERY_PREFIX if role == "query" else PROSE_DOCUMENT_PREFIX
+        pooled  = engine.encode( [ f"{prefix} {t}" for t in texts ], convert_to_tensor=True, normalize_embeddings=False )
+        normed  = torch.nn.functional.layer_norm( pooled, normalized_shape=( pooled.shape[ 1 ], ) )
+        cut     = torch.nn.functional.normalize( normed[ :, :PROSE_MATRYOSHKA_DIM ], p=2, dim=1 )
+        return cut.cpu().tolist()
 
 
 @app.post( "/embeddings/generate" )
