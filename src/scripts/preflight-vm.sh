@@ -1366,21 +1366,46 @@ else
 fi
 
 # D8 — the installer once COUNTED the hooks and never wrote them (0/8 installed).
+# Event types alone are not enough (row 264a6318): the VM held all 8 types and still lacked the
+# template's SessionStart entry for install_context_pressure_tick.py, so the context tick never got its
+# crontab line and no session over its budget was ever reported. Every template hook command must be
+# present under its event, compared through merge_cc_hooks' own command normaliser (interpreter dropped).
 SETTINGS="$HOME/.claude/settings.json"
+HOOKS_TEMPLATE="$REPO_ROOT/src/conf/claude-code-hooks.json"
 if [ -r "$SETTINGS" ] && command -v python3 >/dev/null 2>&1; then
-    got="$( python3 - "$SETTINGS" <<'PY' 2>/dev/null
-import sys, json
+    got="$( python3 - "$SETTINGS" "$HOOKS_TEMPLATE" "$REPO_ROOT/src/scripts/lib" <<'PY' 2>/dev/null
+import sys, json, os
 want = {"SessionStart","SessionEnd","UserPromptSubmit","PreToolUse","PostToolUse","Stop","Notification","PermissionRequest"}
 try:
     hooks = json.load( open( sys.argv[1] ) ).get( "hooks", {} ) or {}
 except Exception:
     print( "ERR" ); raise SystemExit
-print( ",".join( sorted( want - set( hooks ) ) ) or "OK" )
+types = ",".join( sorted( want - set( hooks ) ) )
+if types:
+    print( types ); raise SystemExit
+try:
+    sys.path.insert( 0, sys.argv[3] )
+    from merge_cc_hooks import commands_by_event, normalise_command
+    template = json.load( open( sys.argv[2] ) )[ "hooks" ]
+except Exception:
+    print( "NOTEMPLATE" ); raise SystemExit
+def script_of( command ):
+    # The first word naming a .py file, by its base name; the whole command when there is none.
+    words = [ w.strip( '"' ) for w in command.split() ]
+    return next( ( os.path.basename( w ) for w in words if w.endswith( ".py" ) ), command )
+live   = { event: { normalise_command( c ) for c in cmds } for event, cmds in commands_by_event( hooks ).items() }
+absent = [ f"{event} {script_of( c )}" for event, cmds in sorted( commands_by_event( template ).items() )
+           for c in cmds if normalise_command( c ) not in live.get( event, set() ) ]
+print( ( "ABSENT:" + ", ".join( absent ) ) if absent else "OK" )
 PY
 )"
     case "$got" in
-        OK)  report pass BLOCK "all 8 CC hook event-types present in settings.json" ;;
+        OK)  report pass BLOCK "all 8 CC hook event-types present in settings.json, and every template hook command" ;;
         ERR) report unknown BLOCK "settings.json unparseable" "python3 -m json.tool $SETTINGS" ;;
+        NOTEMPLATE) report unknown BLOCK "cannot compare settings.json with the hooks template $HOOKS_TEMPLATE" \
+                       "git -C $REPO_ROOT status -- src/conf/claude-code-hooks.json src/scripts/lib/merge_cc_hooks.py" ;;
+        ABSENT:*) report fail BLOCK "CC hooks STALE: settings.json lacks template hooks: ${got#ABSENT:}" \
+                       "$VOICE_INSTALL (it writes the hooks from src/conf/claude-code-hooks.json)" ;;
         *)   report fail BLOCK "CC hooks MISSING: $got" \
                        "$VOICE_INSTALL (it writes the hooks from src/conf/claude-code-hooks.json)" ;;
     esac

@@ -249,6 +249,94 @@ def test_the_missing_hooks_remedy_names_the_dev_box_verb( venue ):
     assert "src/scripts/lupin-vm.sh install-voice" in remedy and "install-cosa-voice.sh" not in remedy
 
 
+# ── D8: every template hook command, not just the 8 event types (row 264a6318) ──
+# The VM held all 8 event types and lacked the SessionStart hook that installs the context tick, so the
+# tick never got a crontab line and nobody was told when a session passed its budget. These run the
+# assembled script against the real template; the planted settings drop exactly what the VM lacked.
+
+TEMPLATE      = f"{ROOT}/src/conf/claude-code-hooks.json"
+TICK_INSTALL  = "install_context_pressure_tick.py"
+
+
+def _template_hooks():
+    """Ensures: returns a fresh copy of the `hooks` dict of the repo's hooks template."""
+    with open( TEMPLATE, encoding="utf-8" ) as handle:
+        return json.load( handle )[ "hooks" ]
+
+
+def _without( hooks, script ):
+    """
+    Copy hooks without any hook whose command names script.
+
+    Ensures:
+        - returns a new dict; an entry left with no hooks is dropped
+    """
+    out = {}
+    for event, entries in hooks.items():
+        kept = []
+        for entry in entries:
+            inner = [ h for h in entry[ "hooks" ] if script not in h[ "command" ] ]
+            if inner: kept.append( { **entry, "hooks": inner } )
+        out[ event ] = kept
+    return out
+
+
+def _settings_with_hooks( venue, hooks ):
+    """Ensures: the venue's settings.json holds the good heartbeat block and exactly these hooks."""
+    ( venue[ "home" ] / ".claude" / "settings.json" ).write_text( json.dumps( { **GOOD_SETTINGS, "hooks": hooks } ) )
+
+
+def test_D8_the_template_names_the_tick_installer():
+    # The fixtures below remove this hook by name; a template without it would make them vacuous.
+    assert any( TICK_INSTALL in c for entries in _template_hooks().values() for e in entries for c in [ h[ "command" ] for h in e[ "hooks" ] ] )
+
+
+def test_D8_settings_holding_the_whole_template_pass( venue ):
+    _settings_with_hooks( venue, _template_hooks() )
+    hit = _line( _run( venue, phase="post" ), "CC hook event-types present" )
+    assert "[OK]" in hit and "every template hook command" in hit
+
+
+def test_D8_settings_without_the_tick_installer_block_naming_it( venue ):
+    _settings_with_hooks( venue, _template_hooks() )
+    baseline = _blocking( _run( venue, phase="post" ) )
+    _settings_with_hooks( venue, _without( _template_hooks(), TICK_INSTALL ) )
+    out = _run( venue, phase="post" )
+    hit = _line( out, "CC hooks STALE" )
+    assert "[FAIL]" in hit and f"SessionStart {TICK_INSTALL}" in hit
+    assert "register_session.py" not in hit, "a hook that is present is not named"
+    assert "src/scripts/lupin-vm.sh install-voice" in _remedy_after( out, "CC hooks STALE" )
+    assert _blocking( out ) == baseline + 1
+
+
+def test_D8_the_vm_as_measured_names_all_three_missing_hooks( venue ):
+    hooks = _template_hooks()
+    for script in ( TICK_INSTALL, "worktree_creation_guard.py", "rnd_write_guard.py" ):
+        hooks = _without( hooks, script )
+    _settings_with_hooks( venue, hooks )
+    hit = _line( _run( venue, phase="post" ), "CC hooks STALE" )
+    assert hit.split( "lacks template hooks: " )[ 1 ].strip() == (
+        f"PreToolUse worktree_creation_guard.py, PreToolUse rnd_write_guard.py, SessionStart {TICK_INSTALL}" )
+
+
+def test_D8_another_interpreter_spelling_still_passes( venue ):
+    # The comparison drops the interpreter, as the installer's does, so /usr/bin/python3 for python3 is no drift.
+    hooks = _template_hooks()
+    for entries in hooks.values():
+        for entry in entries:
+            for h in entry[ "hooks" ]:
+                if h[ "command" ].startswith( "python3 " ): h[ "command" ] = "/usr/bin/python3.11 " + h[ "command" ][ len( "python3 " ): ]
+    _settings_with_hooks( venue, hooks )
+    assert "[OK]" in _line( _run( venue, phase="post" ), "CC hook event-types present" )
+
+
+def test_D8_a_missing_template_is_blocking_unknown_never_a_pass( venue, tmp_path ):
+    _settings_with_hooks( venue, _template_hooks() )
+    venue[ "env" ][ "LUPIN_ROOT" ] = str( tmp_path / "no-such-repo" )
+    hit = _line( _run( venue, phase="post" ), "cannot compare settings.json with the hooks template" )
+    assert "[UNKN]" in hit and "treated as blocking" in hit
+
+
 def test_the_unreadable_settings_remedy_names_the_dev_box_verb( venue ):
     ( venue[ "home" ] / ".claude" / "settings.json" ).unlink()
     remedy = _remedy_after( _run( venue, phase="post" ), "cannot read " + str( venue[ "home" ] / ".claude" / "settings.json" ) )
