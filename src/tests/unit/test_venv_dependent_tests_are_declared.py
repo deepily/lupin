@@ -147,6 +147,16 @@ DETECTED_BUT_DOES_NOT_BREAK = {
         "own venv. Measured BOTH ways at 1dc52d187 in this worktree, the `.venv` symlink "
         "moved aside and restored between the runs: 19 passed with, 19 passed without, "
         "19 passed after the restore.",
+    "test_bounce_watcher_promotes_landings.py":
+        "the one `.venv/bin` path is BUILT inside the throwaway git repo `TestAGateThatAnswersNonsense` makes, "
+        "where it plants a stub interpreter that answers the landing gate with nonsense, to prove "
+        "`bounce-watcher.sh` prefers `$LUPIN_ROOT/.venv/bin/python` over `python3` from PATH. It never walks the "
+        "tree's own venv. Every test's setUp also puts a `python3` that execs `sys.executable` first on PATH, so "
+        "the 20 tests that reach `python3` do not depend on the host's PATH either (row a98b55b9). "
+        "Measured BOTH ways at c85e22f52 plus this change in seat-cc-author-mr-radio-4, the interpreter pinned to "
+        "the main checkout: 21 passed with a venv; 21 passed with the seat's `.venv` link moved aside AND every "
+        "venv entry removed from PATH (PATH `python3` = miniconda, which cannot import the module bare); the link "
+        "read back identical after the restore. Before the setUp shim, that second arm was 18 failed, 3 passed.",
     "test_purge_pycache_args.py":
         "the two `.venv/bin/python` strings are ASSERTION SUBJECTS, not paths this file "
         "walks. One is the literal the drift check greps for inside both shell scripts "

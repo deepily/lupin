@@ -406,10 +406,13 @@ class TestDocsOnlyLandings( WatcherCase ):
 class TestAGateThatAnswersNonsense( WatcherCase ):
 
     def test_it_starts_nothing_and_says_so( self ):
-        # This python3 replaces the setUp one: it answers the gate with a verdict the watcher does not know and hands
-        # every other call to the real interpreter.
+        # The watcher uses $LUPIN_ROOT/.venv/bin/python when it exists. This one answers the gate with a verdict
+        # the watcher does not know and hands every other call to the real interpreter. The setUp python3 on PATH
+        # is the real interpreter, so a nonsense verdict can only come from here: this test guards that preference.
         tip  = self._tip()
-        self._write( self.python3,
+        venv = os.path.join( self.root, ".venv", "bin" )
+        os.makedirs( venv )
+        self._write( os.path.join( venv, "python" ),
                      '#!/usr/bin/env bash\n'
                      f'case " $* " in *" --landing-gate "*) echo "maybe {tip} 0 who knows"; exit 0 ;; esac\n'
                      f'exec {sys.executable} "$@"\n', mode=0o755 )
