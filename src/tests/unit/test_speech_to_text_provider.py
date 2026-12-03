@@ -734,7 +734,7 @@ def test_http_error_reason_is_cut_to_200_characters_of_a_long_upstream_body(
     audio = tmp_path / "a.mp3"
     audio.write_bytes( b"fake-audio" )
 
-    long_body    = "<html>" + "x" * 300 + "</html>"
+    long_body    = "upstream said: " + "x" * 300
     bad_response = MagicMock( status_code=502, text=long_body )
     monkeypatch.setattr(
         SpeechToTextProvider, "_call_with_retry",
@@ -866,3 +866,36 @@ def test_http_posts_to_resolved_url_with_correct_headers(
     assert captured[ "url" ] == "http://probe-server:7998/transcribe"
     assert captured[ "headers" ][ "X-API-Key" ] == "ck_live_secret_key_value"
     assert "audio" in captured[ "files" ]
+
+
+@pytest.mark.parametrize( "status, body, expected", [
+    ( 502, "<!DOCTYPE html>\n<html lang=en><title>Error 502 (Server Error)!!1</title></html>", "502 Bad Gateway" ),
+    ( 404, "  \n<html><body>Not Found</body></html>",                                          "404 Not Found" ),
+    ( 599, "<html>no standard phrase</html>",                                                    "599 Unknown status" ),
+] )
+def test_http_error_reason_names_the_status_not_the_markup_of_an_html_body(
+    reset_speech_provider_singleton, mock_config_model_server, monkeypatch, tmp_path, status, body, expected
+):
+    """An HTML error page, e.g. from Google's front end, yields the status and its phrase."""
+    from cosa.memory.speech_to_text_provider import ModelServerHTTPError, SpeechToTextProvider
+    p = SpeechToTextProvider()
+    monkeypatch.setattr(
+        "cosa.memory.speech_to_text_provider.du.get_api_key",
+        lambda name, **kw: "ck_live_" + "x" * 64,
+    )
+
+    audio = tmp_path / "a.mp3"
+    audio.write_bytes( b"fake-audio" )
+
+    bad_response = MagicMock( status_code=status, text=body )
+    monkeypatch.setattr(
+        SpeechToTextProvider, "_call_with_retry",
+        staticmethod( lambda fn, **kw: bad_response ),
+    )
+
+    with pytest.raises( ModelServerHTTPError ) as exc:
+        p._transcribe_via_http( str( audio ) )
+
+    assert exc.value.reason      == expected
+    assert exc.value.status_code == status
+    assert "<" not in str( exc.value )

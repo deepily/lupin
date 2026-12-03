@@ -20,6 +20,7 @@ container) always routes via HTTP.
 See: src/rnd/v0.1.7/2026.05.16-model-server-carveout/01-design.md
 """
 
+import http.client
 import os
 import threading
 from typing import Optional
@@ -315,7 +316,8 @@ class SpeechToTextProvider:
 
         Raises:
             ModelServerHTTPError: a RuntimeError, on a non-200 answer, carrying
-                the upstream status_code and the first 200 characters of its body
+                the upstream status_code and the first 200 characters of its body,
+                or the status and its standard phrase when the body is HTML
             RuntimeError: on any other failure, with a message naming the layer
         """
         import requests
@@ -354,6 +356,12 @@ class SpeechToTextProvider:
 
         if response.status_code != 200:
             reason = response.text[ :200 ]
+            # A body that opens with markup is an HTML error page, such as one from Google's
+            # front end rather than the model server. Raw markup reads badly in the client's
+            # 502, so name the status and its standard phrase instead.
+            if response.text.lstrip().startswith( "<" ):
+                phrase = http.client.responses.get( response.status_code, "Unknown status" )
+                reason = f"{response.status_code} {phrase}"[ :200 ]
             raise ModelServerHTTPError(
                 f"SpeechToTextProvider HTTP returned {response.status_code} from {url}: {reason}",
                 status_code = response.status_code,
