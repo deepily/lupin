@@ -31,7 +31,7 @@ The card a person answers before a job of a document starts, as [[approved-job-d
 
 ## Where a card stands
 - `approved_card_state( card, now )` returns `( state, code )`. A login yes from the recipient, or a default yes that stands, reads `waiting` until a job is recorded.
-- A yes posted with an API key reads `refused` / `api_key_yes`, any other yes not on the recipient's login `not_recipient`. A no or a neither reads `declined`.
+- A yes posted with an API key is refused at the answer door and never stored. One stored before that check reads `refused` / `api_key_yes`. Any other yes not on the recipient's login `not_recipient`. A no or a neither reads `declined`.
 - A card closed with no answer and no default yes, such as one dismissed with the ✕, reads `expired`.
 - `default_yes_due( card, now )` is true when the card's default is yes and it timed out unanswered; a dismissed card never counts. `answer_word( value )` is the stance `extract_qualifier_comment` reads.
 

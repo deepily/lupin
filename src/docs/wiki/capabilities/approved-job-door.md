@@ -16,7 +16,7 @@ A session proposes a job of a document; a person's yes starts it, as that person
 ## Who does what
 - The asking session proposes, with its API key or a login. Its key can ask and read status, never start a job.
 - The card goes to the account the session names as `recipient`. The server never looks up an operator; a census guard fails on any call or import of `resolve_target_user` or `resolve_operator_account` in the door's modules.
-- A yes on the recipient's own login starts the job as that account, by click, keypress or voice. A yes posted with an API key starts nothing.
+- A yes on the recipient's own login starts the job as that account, by click, keypress or voice. A yes posted with an API key is refused at the answer door (403, `api_key_yes_refused`) and nothing is stored. The card stays open for the recipient.
 - Silence for 60 seconds is a yes, and the job runs as the recipient. A service account's card starts nothing on timeout.
 
 ## The registry
@@ -37,4 +37,4 @@ A session proposes a job of a document; a person's yes starts it, as that person
 ## State words
 - `waiting`: open, or a login yes or the default yes stands and no job is recorded yet. `started`, with `job_id`. `declined` for a no or a neither.
 - `expired` for a card closed with no answer and no default yes. `refused`, with a `code`, for a card that cannot start a job.
-- A yes posted with an API key reads `api_key_yes`; a yes not stamped as the recipient's own login reads `not_recipient`. The start codes arrive with the start function, listed in the plan.
+- A yes posted with an API key is refused before it is stored, so the card reads `waiting`. A key yes stored before that check existed reads `api_key_yes`; a yes not stamped as the recipient's own login reads `not_recipient`. The start codes arrive with the start function, listed in the plan.

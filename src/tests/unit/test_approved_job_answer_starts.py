@@ -247,13 +247,75 @@ def test_a_voice_yes_on_the_same_login_also_starts_one_job( world ):
     assert _status( world, card_id )[ "state" ] == "started"
 
 
-def test_a_yes_on_an_api_key_starts_nothing_through_the_real_doors( world ):
+def _post( world, card_id, value, login ):
+    """Post an answer through the real answer door and return the response, whatever its status."""
+    world.app.dependency_overrides[ authenticated_account_email ] = ( lambda: EMAIL ) if login else ( lambda: None )
+    headers = { } if login else { "X-API-Key": "key-123" }
+    return world.client.post( "/api/notify/response", json={ "notification_id": card_id, "response_value": value }, headers=headers )
+
+
+@pytest.mark.parametrize( "value", [ "yes", "Yes [comment: go ahead]", { "value": "yes" } ] )
+def test_a_yes_on_an_api_key_is_refused_at_the_answer_door_and_stores_nothing( world, value ):
     card_id = _ask( world )
-    _answer( world, card_id, login=False )
+    before  = world.cards.get_by_id( card_id ).state
+    answer  = _post( world, card_id, value, login=False )
+    assert answer.status_code == 403
+    assert answer.json()[ "detail" ][ "code" ] == "api_key_yes_refused"
+    card = world.cards.get_by_id( card_id )
+    assert ( card.state, card.response_value, card.responded_at ) == ( before, None, None )
+    assert world.flow.calls == [ ] and _spent( world ) == [ ] and world.finished == [ ]
+    assert ( _status( world, card_id )[ "state" ], _status( world, card_id )[ "code" ] ) == ( "waiting", None )
+
+
+def test_a_login_no_after_a_refused_api_key_yes_is_stored_and_stops_the_job( world ):
+    card_id = _ask( world )
+    assert _post( world, card_id, "yes", login=False ).status_code == 403
+    _answer( world, card_id, value="no" )
+    assert world.cards.get_by_id( card_id ).response_value[ "answered_by" ][ "method" ] != "api_key"
+    expiry = world.cards.get_by_id( card_id ).expires_at
+    outcome = aj.start_approved_card( card_id, now=expiry + timedelta( seconds=1 ) )
+    assert outcome[ "started" ] is False and world.flow.calls == [ ] and _spent( world ) == [ ]
+    assert _status( world, card_id )[ "state" ] == "declined"
+
+
+def test_a_refused_api_key_yes_then_silence_starts_at_the_timeout( world ):
+    card_id = _ask( world )
+    assert _post( world, card_id, "yes", login=False ).status_code == 403
+    expiry  = world.cards.get_by_id( card_id ).expires_at
+    assert aj.start_approved_card( card_id, now=expiry - timedelta( seconds=1 ) )[ "started" ] is False
+    outcome = aj.start_approved_card( card_id, now=expiry + timedelta( seconds=1 ) )
+    assert outcome[ "started" ] is True
+    [ call ] = world.flow.calls
+    assert call[ "user_id" ] == str( RECIPIENT ) and call[ "user_email" ] == EMAIL
+    [ row ] = _spent( world )
+    assert row.started_by == f"timeout:{RECIPIENT}"
+
+
+def test_a_no_on_an_api_key_is_stored_and_declines( world ):
+    card_id = _ask( world )
+    _answer( world, card_id, value="no", login=False )
     assert world.cards.get_by_id( card_id ).response_value[ "answered_by" ][ "method" ] == "api_key"
     assert world.flow.calls == [ ] and _spent( world ) == [ ]
-    status = _status( world, card_id )
-    assert ( status[ "state" ], status[ "code" ] ) == ( "refused", "api_key_yes" )
+    assert _status( world, card_id )[ "state" ] == "declined"
+
+
+@pytest.mark.parametrize( "card_kind, value, answered_by", [
+    ( "podcast_card", "yes", { "method": "api_key" } ),
+    ( None, "yes", { "method": "api_key" } ),
+    ( aj.APPROVED_CARD_KIND, "yes", { "method": "jwt" } ),
+    ( aj.APPROVED_CARD_KIND, "yes", None ),
+    ( aj.APPROVED_CARD_KIND, "no", { "method": "api_key" } ),
+    ( aj.APPROVED_CARD_KIND, "neither", { "method": "api_key" } ),
+    ( aj.APPROVED_CARD_KIND, { "value": "no" }, { "method": "api_key" } ),
+] )
+def test_the_answer_door_check_lets_every_other_answer_through( card_kind, value, answered_by ):
+    assert aj.answer_door_refusal( card_kind, value, answered_by ) is None
+
+
+def test_the_answer_door_check_names_its_code_for_an_api_key_yes():
+    refusal = aj.answer_door_refusal( aj.APPROVED_CARD_KIND, "yes", { "method": aj.API_KEY_METHOD_NAME } )
+    assert refusal[ "code" ] == aj.API_KEY_YES_REFUSED == "api_key_yes_refused"
+    assert "recipient decides" in refusal[ "message" ]
 
 
 def test_a_no_through_the_real_doors_starts_nothing( world ):

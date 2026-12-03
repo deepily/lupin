@@ -876,9 +876,8 @@ def _submit_response_sync( notification_id, response_value, answered_by=None, in
           for the broadcast and the post-answer hooks
 
     Raises:
-        - HTTPException 422 if notification_id is not a well-formed UUID. This
-          case used to be a 500, a client error reported as a server error,
-          and is the reason the parse now happens before the DB is opened.
+        - HTTPException 403 api_key_yes_refused for an API-key yes on an approved_job card; nothing is stored
+        - HTTPException 422 if notification_id is not a well-formed UUID, parsed before the DB is opened
         - HTTPException 404 if the notification does not exist
         - HTTPException 403 if the caller is not the notification's addressee
           (`recipient_id`); nothing is written. This runs after the 404 and before the
@@ -989,6 +988,11 @@ def _submit_response_sync( notification_id, response_value, answered_by=None, in
         sender_persona      = notification.sender_persona
         response_options    = notification.response_options
         card_kind           = notification.payload.get( "kind" ) if isinstance( notification.payload, dict ) else None
+
+        if not dismissed:
+            from cosa.rest.approved_jobs import answer_door_refusal
+            refusal = answer_door_refusal( card_kind, response_value, answered_by )
+            if refusal is not None: raise HTTPException( status_code=403, detail=refusal )
 
         if dismissed:
             # Settled here, not by the client staying silent: a pending card would time out and take its default.
@@ -2102,7 +2106,7 @@ async def submit_notification_response(
     Raises:
         - HTTPException with 401 if the caller sent no credential or a bad one
         - HTTPException with 404 if notification not found
-        - HTTPException with 403 if the caller's user is not the notification's addressee
+        - HTTPException with 403 for a caller not the addressee, or api_key_yes_refused for an approved_job key yes
         - HTTPException with 400 if notification already responded/expired (outside grace period)
         - HTTPException with 500 for update failures
 

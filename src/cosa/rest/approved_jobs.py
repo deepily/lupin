@@ -524,6 +524,34 @@ def _start_and_report( card_id, start ):
         print( f"[approved-jobs] card {card_id} start failed after its answer: {failure!r}" )
 
 
+API_KEY_YES_REFUSED = "api_key_yes_refused"
+
+
+def answer_door_refusal( card_kind, response_value, answered_by ):
+    """
+    The answer door's refusal for an approved-job card, or None to store the answer.
+
+    A yes posted with an API key is refused and nothing is stored, so the card stays open and the recipient
+    still decides. Stored, it would mark the card answered, lock out the recipient's later no, and let the
+    default of yes start the job (Mr. Radio's ruling of 2 December 2026, on Rachel's review).
+
+    Requires:
+        - card_kind is the stored payload's "kind", or None
+        - response_value is the posted answer, a string or a dict carrying "value"
+        - answered_by is the answer door's { user_id, account_email, method } stamp, or None
+
+    Ensures:
+        - returns { "code": API_KEY_YES_REFUSED, "message": ... } only for a yes posted with an API key on an
+          approved_job card, a typed comment after the word included
+        - returns None for any other card kind, any answer posted on a login or with no stamp, and any no or neither on a key
+    """
+    if card_kind != APPROVED_CARD_KIND or not isinstance( answered_by, dict ): return None
+    if answered_by.get( "method" ) != API_KEY_METHOD_NAME: return None
+    word = proxy.answer_word( response_value.get( "value" ) if isinstance( response_value, dict ) else response_value )
+    if word != "yes": return None
+    return proxy.refusal_detail( API_KEY_YES_REFUSED, "A yes posted with an API key does not count on an approved-job card. The recipient decides, and silence starts the job at the timeout." )
+
+
 def start_after_answer( card_id, card_kind, start=None ):
     """
     Start an answered approved-job card's job on its own thread.
