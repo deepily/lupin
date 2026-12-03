@@ -46,6 +46,7 @@ import subprocess
 import pytest
 
 import cosa.utils.util as cu
+from cosa.rest.job_registry import CATCH_UP_FLAG
 
 # A line known to be in this host's crontab, used ONLY as a positive control.
 # If it ever goes away, these tests skip loudly rather than passing or failing on
@@ -103,6 +104,22 @@ def _sweep_lines( lines, trigger ):
     ]
 
 
+def _daily_hours( lines ):
+    """
+    The hours the daily sweep line fires at.
+
+    The hourly catch-up line carries CATCH_UP_FLAG and an hour range such as 0-18,20-23.
+    It only retries a missed day, so it is not the daily slot and its hour is never read as one.
+
+    Requires:
+        - lines is a crontab listing
+    Ensures:
+        - returns one hour per daily sweep line, in listing order
+        - a catch-up line is left out before any hour field is parsed
+    """
+    return [ int( ln.split()[ 1 ] ) for ln in _sweep_lines( lines, "cron" ) if CATCH_UP_FLAG not in ln ]
+
+
 @pytest.fixture( scope="module" )
 def crontab_listing():
     """
@@ -150,16 +167,30 @@ def test_the_installed_daily_line_is_not_in_the_dead_window( crontab_listing ):
     The schedule guard next door asserts this about a FILE. What runs is what is
     installed, and the two can differ by exactly one stale install.
     """
-    hits = _sweep_lines( crontab_listing, "cron" )
-    if not hits: pytest.skip( "covered by test_the_sweep_is_actually_in_the_users_crontab" )
-    for ln in hits:
-        hour = int( ln.split()[ 1 ] )
+    if not _sweep_lines( crontab_listing, "cron" ): pytest.skip( "covered by test_the_sweep_is_actually_in_the_users_crontab" )
+    hours = _daily_hours( crontab_listing )
+    assert hours, f"only catch-up lines carry the sweep; no daily line without {CATCH_UP_FLAG} is installed"
+    for hour in hours:
         assert 19 <= hour <= 20, (
-            f"the INSTALLED sweep fires at {hour}:00, outside the host's observed waking "
-            f"hours (19:00-20:59 — latest boot start 18:12, earliest completed-boot end "
-            f"20:13, measured 2026-09-26 over 20 boots). It will not run late; it will not "
-            f"run: {ln!r}"
+            f"the installed sweep fires at {hour}:00, outside the host's observed waking "
+            f"hours (19:00-20:59, latest boot start 18:12, earliest completed-boot end "
+            f"20:13, measured 2026-09-26 over 20 boots). It will not run late; it will not run."
         )
+
+
+def test_a_catch_up_line_with_an_hour_range_is_never_read_as_the_daily_hour():
+    """
+    Check a listing holding the hourly catch-up line gives the daily hour alone and does not crash.
+
+    The catch-up hour field 0-18,20-23 is not a number; reading it as one raised ValueError.
+    """
+    job       = _sweep_job()
+    tail      = f">> /tmp/sweep.log 2>&1 # {job[ 'cron_tag' ]}"
+    daily     = f"0 19 * * * /x/src/scripts/cron-job.sh {job[ 'job' ]} cron {tail}"
+    catch_up  = f"0 0-18,20-23 * * * /x/src/scripts/cron-job.sh {job[ 'job' ]} cron {CATCH_UP_FLAG} 24 {tail}"
+    assert _daily_hours( [ daily, catch_up ] ) == [ 19 ]
+    assert _daily_hours( [ catch_up ] ) == []
+    assert len( _sweep_lines( [ daily, catch_up ], "cron" ) ) == 2, "the catch-up line is still a sweep line, only not the daily one"
 
 
 def test_the_reboot_catch_up_arm_is_installed_too( crontab_listing ):
