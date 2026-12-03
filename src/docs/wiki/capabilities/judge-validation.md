@@ -19,7 +19,7 @@ The answer judge says whether a forecast keeps every restriction of the real ans
 - `build_user_prompt` puts asked, actual and predicted in tags no text can close; a blank one reads `(none)`.
 - The model splits the two answers into atoms, never the question; `parse_verdict` computes the two booleans from them.
 - A predicted atom that only repeats the question is `restates`. An actual atom the question already requires is `already_asked`. Both must quote the question, and count as kept or supported.
-- Two empty texts pass with no model call. A `harmless` predicted atom, such as a remark or a reason, is not an invention. An added condition, limit, permission or action is one only if it changes what Claude does. A wording difference counts against coverage on the same test.
+- Two empty texts pass with no model call. A `harmless` predicted atom, such as a remark or a reason, is not an invention. An added condition, limit, permission or action is one only if it changes what Claude does. On a yes, a hedge, or a wait that happens anyway, is harmless, and a narrower scope is a miss (Rick, 2 Dec 2026). A wording difference counts against coverage on the same test.
 - It calls bounded Claude Code. The model id is the INI key `principle learner answer judge model`.
 - `judge_identity` holds the model id, a hash of the rubric `src/conf/prompts/answer-judge-rubric.txt` and a prompt hash. The prompt hash covers the transport profile, the prompt and question writers, the reader and the status words. Any difference raises `JudgeHashMismatch`. `check_identity` also refuses a field that only one side carries, so a judge-only identity and a split one never pass for each other.
 
