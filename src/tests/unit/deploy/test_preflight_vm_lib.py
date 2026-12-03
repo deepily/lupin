@@ -1291,6 +1291,17 @@ def test_hooks_status_names_the_missing_tick_installer_and_nothing_present( tmp_
     assert ( r.returncode, r.stdout ) == ( 1, f"ABSENT:SessionStart {TICK_INSTALL}" )
 
 
+def test_hooks_status_names_a_template_hook_filed_under_another_event( tmp_path ):
+    # Each hook must sit under its own event: a tick installer under Stop never runs at session start.
+    # Sam's review mutant compared against every event's commands at once and passed this.
+    settings = _hooks_without( TICK_INSTALL )
+    tick     = [ e for e in _FULL_HOOKS[ "hooks" ][ "SessionStart" ] for h in e[ "hooks" ] if TICK_INSTALL in h[ "command" ] ]
+    assert len( tick ) == 1, tick
+    settings[ "hooks" ][ "Stop" ] = settings[ "hooks" ][ "Stop" ] + [ { "hooks": [ h for h in tick[ 0 ][ "hooks" ] if TICK_INSTALL in h[ "command" ] ] } ]
+    r = _hooks_status( tmp_path, settings )
+    assert ( r.returncode, r.stdout ) == ( 1, f"ABSENT:SessionStart {TICK_INSTALL}" )
+
+
 def test_hooks_status_names_missing_event_types_first( tmp_path ):
     r = _hooks_status( tmp_path, { "hooks": { "Stop": [] } } )
     assert r.returncode == 1
