@@ -12,6 +12,8 @@ the two families of cards apart. Rulings and identity model: `src/docs/wiki/capa
 """
 
 import os
+import threading
+import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Callable, Mapping
@@ -453,11 +455,12 @@ def start_approved_card( card_id, now=None, lookup=None, flow_getter=None ):
     Start the job an approved-job card was answered for, off any request, at most once.
 
     Requires:
-        - card_id is a notification id; now is aware, None for the clock
+        - card_id is a notification id, as a UUID or its text; now is aware, None for the clock
         - lookup is the recipient lookup the judge takes; flow_getter() returns the AskFlow or raises HTTPException, None for get_ask_flow
 
     Ensures:
         - returns { card_id, started, code, job_id } and never raises for a refusal
+        - a card_id that is not a UUID starts nothing and answers "no_card"
         - a card that already has a spent row starts nothing and answers code "spent" with the row's job id
         - a refusal from `approved_start_refusal` writes nothing, so a later pass may judge the card again
         - otherwise claims the card first; only the winner goes on, a loser answers "spent"
@@ -466,6 +469,10 @@ def start_approved_card( card_id, now=None, lookup=None, flow_getter=None ):
         - the job is built as the StartAs account from a copy of the bytes the card names, with the card's options
         - the claim is never released: a release racing a slow queue call could start two jobs
     """
+    try:
+        card_id = uuid.UUID( str( card_id ) )
+    except ValueError:
+        return _start_outcome( card_id, False, "no_card" )
     now     = now or datetime.now( timezone.utc )
     max_age = proxy.max_age_seconds()
     with get_db() as session:
@@ -498,3 +505,39 @@ def start_approved_card( card_id, now=None, lookup=None, flow_getter=None ):
     outcome, failure = queue_claimed_job( flow, facts, card_id, card_id, start_as.user_id, start_as.email, kind, options, copy_directory() )
     if failure is not None: return _record_refusal( card_id, "queue_failed", repr( failure ) )
     return _start_outcome( card_id, True, None, outcome[ "job_id" ] )
+
+
+def _start_and_report( card_id, start ):
+    """
+    Run one start off the request and print its outcome.
+
+    Ensures:
+        - a start that raises prints one line naming the card, and nothing is raised
+    """
+    try:
+        outcome = start( card_id )
+        print( f"[approved-jobs] card {card_id} after its answer: started={outcome[ 'started' ]} code={outcome[ 'code' ]} job={outcome[ 'job_id' ]}" )
+    except Exception as failure:
+        print( f"[approved-jobs] card {card_id} start failed after its answer: {failure!r}" )
+
+
+def start_after_answer( card_id, card_kind, start=None ):
+    """
+    Start an answered approved-job card's job on its own thread.
+
+    The answer never waits on the start.
+
+    Requires:
+        - card_id names a card whose answer is already committed; card_kind is the stored payload's "kind", or None
+        - start is the start function, None for start_approved_card; tests inject one
+
+    Ensures:
+        - returns { "queued": False, "reason": "not_approved_job" } and starts nothing for a card of any other kind
+        - otherwise starts one daemon thread that calls start( card_id ) once, and returns { "queued": True, "reason": "queued" }
+        - a start that raises is printed with the card id on that thread, never returned to the person who answered
+        - every answer word is passed on: the start function judges it, so a no costs one read and starts nothing
+    """
+    if card_kind != APPROVED_CARD_KIND: return { "queued": False, "reason": "not_approved_job" }
+    thread = threading.Thread( target=_start_and_report, args=( card_id, start or start_approved_card ), daemon=True )
+    thread.start()
+    return { "queued": True, "reason": "queued" }

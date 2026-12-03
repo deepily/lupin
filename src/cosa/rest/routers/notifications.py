@@ -871,8 +871,9 @@ def _submit_response_sync( notification_id, response_value, answered_by=None, in
         - a card already dismissed takes no later answer, and an expired card takes no dismissal
         - an answer is written only onto the state it read. A card that moved is read once more, so an answered or
           dismissed card refuses it and a timed-out card takes it as a late answer
-        - returns a dict with recipient_id, job_id, sender_id, sender_persona and the stored
-          response_options (the card's schema, or None), for the broadcast and the outcome hook
+        - returns a dict with recipient_id, job_id, sender_id, sender_persona, the stored
+          response_options (the card's schema, or None) and card_kind (the payload's "kind", or None),
+          for the broadcast and the post-answer hooks
 
     Raises:
         - HTTPException 422 if notification_id is not a well-formed UUID. This
@@ -987,6 +988,7 @@ def _submit_response_sync( notification_id, response_value, answered_by=None, in
         sender_id           = notification.sender_id
         sender_persona      = notification.sender_persona
         response_options    = notification.response_options
+        card_kind           = notification.payload.get( "kind" ) if isinstance( notification.payload, dict ) else None
 
         if dismissed:
             # Settled here, not by the client staying silent: a pending card would time out and take its default.
@@ -1013,6 +1015,7 @@ def _submit_response_sync( notification_id, response_value, answered_by=None, in
                 "sender_id"        : sender_id,
                 "sender_persona"   : sender_persona,
                 "response_options" : response_options,
+                "card_kind"        : card_kind,
             }
 
         # The held object is stale; only a refresh shows whether another writer moved the card.
@@ -2244,6 +2247,14 @@ async def submit_notification_response(
                 print( f"[MEANING] {notification_id}: queued" )
         except Exception as meaning_error:
             print( f"[MEANING] ⚠️ Labelling enqueue error (non-fatal): {meaning_error}" )
+
+        # ---- Approved-job door: a yes on an approved_job card starts its job on its own thread ----
+        try:
+            from cosa.rest.approved_jobs import start_after_answer
+            started = start_after_answer( notification_id, submit_result.get( "card_kind" ) )
+            if started[ "queued" ]: print( f"[APPROVED-JOBS] {notification_id}: start queued" )
+        except Exception as start_error:
+            print( f"[APPROVED-JOBS] ⚠️ Start hook error for card {notification_id} (non-fatal): {start_error}" )
 
         # Task 2: Signal waiting SSE stream (if it exists)
         if notification_id in pending_responses:

@@ -210,6 +210,20 @@ def test_no_card_and_a_card_of_the_old_kind_start_nothing( world ):
     assert world[ "flow" ].calls == [ ]
 
 
+
+def test_a_card_id_given_as_text_starts_the_job_as_a_uuid_would( world ):
+    # The answer door passes the id as the posted text; the spent table needs a UUID.
+    card    = _card( world, answer=_login_yes() )
+    outcome = aj.start_approved_card( str( card.id ), now=NOW, lookup=lambda user_id: PERSON, flow_getter=lambda: world[ "flow" ] )
+    assert outcome[ "started" ] is True and outcome[ "card_id" ] == str( card.id )
+    assert len( _spent( world ) ) == 1
+
+
+def test_a_card_id_that_is_not_a_uuid_starts_nothing_and_reads_no_card( world ):
+    assert aj.start_approved_card( "not-a-card", now=NOW ) == { "card_id": "not-a-card", "started": False, "code": "no_card", "job_id": None }
+    assert world[ "flow" ].calls == [ ] and _spent( world ) == [ ]
+
+
 # ---- once only ----
 
 def test_a_spent_card_starts_no_second_job( world ):
