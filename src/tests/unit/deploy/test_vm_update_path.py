@@ -189,6 +189,48 @@ def test_secrets_check_needs_the_project_id():
     assert done.returncode != 0 and "LUPIN_GCP_PROJECT_ID" in done.stderr
 
 
+# ── lib: pfv_login_pair_fingerprint, pfv_login_pair_match (row 23d7026f) ──────────────────────────────────
+
+def _sha12( value ):
+    import hashlib
+    return hashlib.sha256( value.encode() ).hexdigest()[ :12 ]
+
+
+def test_a_pair_is_fingerprinted_from_its_export_lines_and_neither_value_is_printed( tmp_path ):
+    f = _env_file( tmp_path )
+    out, rc = _lib( 'pfv_login_pair_fingerprint "$F" LUPIN_TEST_INTERACTIVE_MOCK_JOBS', F=str( f ) )
+    assert ( out, rc ) == ( f"{_sha12( 'tester@example.com' )} {_sha12( 's3cret' )}", 0 )
+    assert "s3cret" not in out and "tester@" not in out
+
+
+@pytest.mark.parametrize( "quote", [ "", '"', "'" ] )
+def test_a_bashrc_pair_reads_the_same_in_any_quoting_and_the_last_line_wins( tmp_path, quote ):
+    q = lambda v: f"{quote}{v}{quote}"  # noqa: E731
+    f = tmp_path / "bashrc"
+    f.write_text( BASHRC_PAIR.format( email=q( "old@example.com" ), password=q( "old" ) ) + BASHRC_PAIR.format( email=q( "tester@example.com" ), password=q( "s3cret" ) ) )
+    out, rc = _lib( 'pfv_login_pair_fingerprint "$F" LUPIN_TEST', F=str( f ) )
+    assert ( out, rc ) == ( f"{_sha12( 'tester@example.com' )} {_sha12( 's3cret' )}", 0 )
+
+
+@pytest.mark.parametrize( "body", [ 'export LUPIN_TEST_EMAIL="a@b.c"\n', 'export LUPIN_TEST_EMAIL="a@b.c"\nexport LUPIN_TEST_PASSWORD=""\n', "" ] )
+def test_a_missing_or_empty_value_prints_nothing_and_returns_one( tmp_path, body ):
+    f = tmp_path / "bashrc"; f.write_text( body )
+    assert _lib( 'pfv_login_pair_fingerprint "$F" LUPIN_TEST', F=str( f ) ) == ( "", 1 )
+    assert _lib( 'pfv_login_pair_fingerprint "$F" LUPIN_TEST', F=str( tmp_path / "none" ) ) == ( "", 1 )
+
+
+def test_the_fingerprint_sees_none_of_the_callers_environment( tmp_path ):
+    f = tmp_path / "bashrc"; f.write_text( 'export LUPIN_TEST_EMAIL="a@b.c"\n' )
+    assert _lib( 'pfv_login_pair_fingerprint "$F" LUPIN_TEST', F=str( f ), LUPIN_TEST_PASSWORD="from-the-caller" ) == ( "", 1 )
+
+
+@pytest.mark.parametrize( "a, b, word, rc", [
+    ( "e1 p1", "e1 p1", "SAME", 0 ), ( "e1 p1", "e2 p1", "EMAIL", 1 ), ( "e1 p1", "e1 p2", "PASSWORD", 1 ), ( "e1 p1", "e2 p2", "BOTH", 1 ),
+] )
+def test_two_pairs_compare_to_what_differs( a, b, word, rc ):
+    assert _lib( 'pfv_login_pair_match "$A" "$B"', A=a, B=b ) == ( word, rc )
+
+
 # ── lupin-vm.sh deploy: the wiring ───────────────────────────────────────────
 
 def test_deploy_runs_the_secret_check_first_and_refreshes_the_overlay_before_the_post_arm():
@@ -256,6 +298,14 @@ esac
 '''
 
 
+# The VM's ~/.bashrc shape: an interactive guard, other exports, and the pair the kernel's probe reads, unquoted as
+# on the VM (read 2 Dec 2026, values not shown).
+BASHRC_PAIR = """case $- in *i*) ;; *) return ;; esac
+export PATH="$HOME/bin:$PATH"
+export LUPIN_TEST_EMAIL={email}
+export LUPIN_TEST_PASSWORD={password}
+"""
+
 KERNEL_CHECKER = "src/captures/t15_kernel_settings_for_lupin_files.py"
 # Stands in for the Lupin kernel's settings checker: records its arguments, answers as FAKE_KC_RC says.
 FAKE_KERNEL_CHECKER = r'''import os, sys
@@ -285,10 +335,11 @@ def venue( tmp_path ):
             "FAKE_CRONTAB": str( tmp_path / "crontab.txt" ) }
     ( tmp_path / "cloud-gpu.env" ).write_text( "LUPIN_GCP_PROJECT_ID=proj-x\n" )
     ( tmp_path / "crontab.txt" ).write_text( CRON_LINE + "\n" )
+    ( home / ".bashrc" ).write_text( BASHRC_PAIR.format( email="tester@example.com", password="s3cret" ) )
     kernel = tmp_path / "uhw"; ( kernel / "src" / "captures" ).mkdir( parents=True )
     ( kernel / KERNEL_CHECKER ).write_text( FAKE_KERNEL_CHECKER )
     env.update( PREFLIGHT_VM_KERNEL_CHECKOUT=str( kernel ), FAKE_KC_ARGS=str( tmp_path / "kc-args.txt" ) )
-    return { "env": env, "tmp": tmp_path, "secrets": secrets, "kernel": kernel }
+    return { "env": env, "tmp": tmp_path, "secrets": secrets, "kernel": kernel, "home": home }
 
 
 def _post( venue, phase="post" ):
@@ -403,6 +454,62 @@ def test_an_unreadable_tester_address_is_unknown_and_points_at_the_secrets_verb(
 ] )
 def test_the_kernel_check_verdict_reads_the_count_line_as_well_as_the_exit_code( rc, out, verdict, code ):
     assert _lib( 'pfv_kernel_check_verdict "$RC" "$OUT"', RC=rc, OUT=out ) == ( verdict, code )
+
+
+# ── row 23d7026f: the ~/.bashrc pair the kernel's probe reads is the pair the tester check tested ──────────
+
+def test_a_bashrc_pair_that_is_the_test_env_pair_passes_without_showing_either( venue ):
+    out = _post( venue )
+    assert "[OK]" in _line( out, "the ~/.bashrc LUPIN_TEST_* pair is the overlay's tester pair" )
+    assert "s3cret" not in out and "tester@example.com" not in out
+
+
+@pytest.mark.parametrize( "email, password, says", [
+    ( "tester@example.com", "drifted", "the password differs" ),
+    ( "someone@example.com", "s3cret", "the email differs" ),
+    ( "someone@example.com", "drifted", "the email and the password differ" ),
+] )
+def test_a_bashrc_pair_that_drifted_from_the_test_env_pair_blocks_and_says_which_part( venue, email, password, says ):
+    ( venue[ "home" ] / ".bashrc" ).write_text( BASHRC_PAIR.format( email=email, password=password ) )
+    out = _post( venue )
+    assert "[FAIL]" in _line( out, f"the ~/.bashrc LUPIN_TEST_* pair is not the overlay's tester pair: {says}" )
+    assert "drifted" not in out and "s3cret" not in out and "someone@" not in out
+
+
+# Values built only from characters nothing else in the run prints, so any character of them reaching the output is a
+# leak, not a coincidence (Mr. Radio, 2 Dec 2026: fingerprints or True/False only, never a slice of a value).
+SENTINEL_PASS = "".join( [ "ʘʬ", "ʭʮʯ" ] )  # characters nothing else in the run prints
+SENTINEL_EMAIL = "ʰʱ@ʲʳ"
+
+
+def _leaked( out, *values ):
+    return sorted( set( "".join( values ) ) & set( out ) - set( "@" ) )
+
+
+@pytest.mark.parametrize( "rc_email, rc_password", [
+    ( "tester@example.com", SENTINEL_PASS ),       # same pair
+    ( "tester@example.com", SENTINEL_PASS + "ʴ" ),  # the password differs
+    ( SENTINEL_EMAIL, SENTINEL_PASS ),              # the email differs
+] )
+def test_no_character_of_either_value_reaches_the_preflight_output( venue, rc_email, rc_password ):
+    ( venue[ "secrets" ] / "test_env.sh" ).write_text(
+        f"export LUPIN_TEST_INTERACTIVE_MOCK_JOBS_EMAIL='tester@example.com'\nexport LUPIN_TEST_INTERACTIVE_MOCK_JOBS_PASSWORD='{SENTINEL_PASS}'\n" )
+    ( venue[ "home" ] / ".bashrc" ).write_text( BASHRC_PAIR.format( email=rc_email, password=rc_password ) )
+    out = _post( venue )
+    assert "the ~/.bashrc LUPIN_TEST_* pair is" in out
+    assert _leaked( out, SENTINEL_PASS + "ʴ", SENTINEL_EMAIL ) == [ ]
+
+
+def test_the_fingerprint_output_holds_no_character_of_either_value( tmp_path ):
+    f = tmp_path / "bashrc"; f.write_text( BASHRC_PAIR.format( email=SENTINEL_EMAIL, password=SENTINEL_PASS ) )
+    out, rc = _lib( 'pfv_login_pair_fingerprint "$F" LUPIN_TEST', F=str( f ) )
+    assert rc == 0 and len( out ) == 25 and _leaked( out, SENTINEL_EMAIL, SENTINEL_PASS ) == [ ]
+
+
+def test_a_bashrc_without_the_pair_cannot_be_compared_and_only_warns( venue ):
+    ( venue[ "home" ] / ".bashrc" ).write_text( "export PATH=$PATH\n" )
+    line = _line( _post( venue ), "could not compare the ~/.bashrc LUPIN_TEST_* pair" )
+    assert "[UNKN]" in line and "~/.bashrc: not read" in line and "test-env: read" in line and "treated as blocking" not in line
 
 
 # ── row a863ee87: the deployed settings carry every key the Lupin kernel requires ──────────────────────

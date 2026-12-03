@@ -779,6 +779,28 @@ if pfv_overlay_present "$( docker ps -a --format '{{.Names}}' 2>/dev/null || pri
                                        "docker exec $OVERLAY_APP bash -c '. /home/rruiz/.lupin/test-env.sh && cd /var/lupin && LUPIN_ROOT=/var/lupin python3 src/scripts/check_test_login.py'" ;;
         esac
     fi
+
+    # Row 23d7026f. The check above signs in with the test-env pair; the kernel's probe reads LUPIN_TEST_EMAIL and
+    # LUPIN_TEST_PASSWORD from ~/.bashrc, the pair that stands (row 114e469a). If the two drift apart the check stays
+    # green while the probe is refused. Fingerprints only: no value is printed, exported or passed on.
+    ov_env_fp="$( pfv_login_pair_fingerprint "$OVERLAY_SECRETS/test_env.sh" LUPIN_TEST_INTERACTIVE_MOCK_JOBS )"
+    ov_rc_fp="$( pfv_login_pair_fingerprint "$HOME/.bashrc" LUPIN_TEST )"
+    if [ -z "$ov_env_fp" ] || [ -z "$ov_rc_fp" ]; then
+        report unknown WARN "could not compare the ~/.bashrc LUPIN_TEST_* pair with the overlay's tester pair (test-env: ${ov_env_fp:+read}${ov_env_fp:-not read}; ~/.bashrc: ${ov_rc_fp:+read}${ov_rc_fp:-not read})" \
+                            "export LUPIN_TEST_EMAIL and LUPIN_TEST_PASSWORD in ~/.bashrc, holding the tester pair from $OVERLAY_SECRETS/test_env.sh"
+    else
+        ov_differs=""
+        case "$( pfv_login_pair_match "$ov_env_fp" "$ov_rc_fp" )" in
+            SAME)     report pass BLOCK "the ~/.bashrc LUPIN_TEST_* pair is the overlay's tester pair (fingerprints compared, values not shown)" ;;
+            EMAIL)    ov_differs="the email differs" ;;
+            PASSWORD) ov_differs="the password differs" ;;
+            *)        ov_differs="the email and the password differ" ;;
+        esac
+        if [ -n "${ov_differs:-}" ]; then
+            report fail BLOCK "the ~/.bashrc LUPIN_TEST_* pair is not the overlay's tester pair: $ov_differs, so the kernel's probe signs in with a pair this check did not test" \
+                              "copy the LUPIN_TEST_INTERACTIVE_MOCK_JOBS_* values from $OVERLAY_SECRETS/test_env.sh onto LUPIN_TEST_EMAIL and LUPIN_TEST_PASSWORD in ~/.bashrc, on the VM itself"
+        fi
+    fi
 else
     printf "[SKIP]  overlay test server %s is not on this host; its checks did not run\n" "$OVERLAY_APP"
 fi

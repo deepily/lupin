@@ -1630,6 +1630,48 @@ pfv_kernel_check_verdict() {
     printf 'UNCHECKED'; return 3
 }
 
+# ── pfv_login_pair_fingerprint ───────────────────────────────────────────────
+# Fingerprint the login pair a shell file exports, without printing, exporting or passing on either value.
+#
+# Requires:
+#   - $1 is a path; $2 is a variable prefix, so the file's `export <prefix>_EMAIL=` and `export <prefix>_PASSWORD=`
+#     lines are read
+# Ensures:
+#   - prints "<email fingerprint> <password fingerprint>", each the first 12 characters of a sha256, and returns 0
+#     when both lines are there and neither value is empty
+#   - the last line of each wins, as it does when the file is sourced
+#   - the two lines are evaluated in a subshell with an empty environment, and the values reach sha256sum on a pipe,
+#     never on a command line
+#   - returns 1 printing nothing when the file is unreadable or either value is missing or empty
+pfv_login_pair_fingerprint() {
+    local file="$1" prefix="$2"
+    [ -r "$file" ] || return 1
+    {
+        grep -E "^[[:space:]]*export[[:space:]]+${prefix}_EMAIL=" "$file" 2>/dev/null | tail -1
+        grep -E "^[[:space:]]*export[[:space:]]+${prefix}_PASSWORD=" "$file" 2>/dev/null | tail -1
+    } | env -i PATH="$PATH" PFV_PREFIX="$prefix" bash -c '
+        eval "$( cat )" >/dev/null 2>&1
+        em="${PFV_PREFIX}_EMAIL"; pw="${PFV_PREFIX}_PASSWORD"
+        [ -n "${!em:-}" ] && [ -n "${!pw:-}" ] || exit 1
+        printf "%s %s" "$( printf %s "${!em}" | sha256sum | cut -c1-12 )" "$( printf %s "${!pw}" | sha256sum | cut -c1-12 )"
+    '
+}
+
+# ── pfv_login_pair_match ─────────────────────────────────────────────────────
+# Compare two pairs pfv_login_pair_fingerprint printed.
+#
+# Requires:
+#   - $1 and $2 are "<email fingerprint> <password fingerprint>"
+# Ensures:
+#   - prints SAME, EMAIL, PASSWORD or BOTH (what differs) and returns 0 only for SAME
+pfv_login_pair_match() {
+    local a_em="${1%% *}" a_pw="${1#* }" b_em="${2%% *}" b_pw="${2#* }"
+    if [ "$a_em" = "$b_em" ] && [ "$a_pw" = "$b_pw" ]; then printf 'SAME'; return 0; fi
+    if [ "$a_em" != "$b_em" ] && [ "$a_pw" != "$b_pw" ]; then printf 'BOTH'; return 1; fi
+    [ "$a_em" != "$b_em" ] && printf 'EMAIL' || printf 'PASSWORD'
+    return 1
+}
+
 # ── pfv_test_login_email ─────────────────────────────────────────────────────
 # The tester login's address, read from the compose secret file push-test-server-secrets writes.
 #
