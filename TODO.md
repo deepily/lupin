@@ -16,6 +16,19 @@ Written 2026-09-30 for Rick's PR broadcast `0375db54`. At the time of writing, `
 **Timers from the 09-30 skeleton crew** (these clean themselves up; nothing to fold in): `stop-poke-restore-20260930` (dev and test, 17:00 EDT) and `ratio-gate-reenable-20260930` (test, 12:46 EDT).
 **Not mine and uncommitted in the main tree** (left alone): the phase6b `action_required` PNG baseline (dirty since 09-22) and María's three `src/rnd/v0.2.1/` docs (kill-switch design, console-tee plan, cascade handoff).
 
+## 📚 Decisions log 2026-12-02 (Cheech 🌿 `7dcf31d3`, answer judge and code health second repo; crew Rio, Clayton, Chloé, Krishna, John, all reaped with mementos; times Eastern)
+
+- 2026-12-02 — **Answer judge's next step** → **split the job**: a tagger labels the condition and code applies the rule (Rick, by card, morning). The full split then caught only 37 of 45, under the bar of 41.
+- 2026-12-02 — **A wait that happens anyway, such as the memento check before a clear, is not a miss** (Rick, by card).
+- 2026-12-02 — **Hybrid judge** → **adopt it as the default and keep the full split selectable**, so it can be re-evaluated later (Rick). Landed; it caught 41 of 45 and passed 75 of 107.
+- 2026-12-02 — **Walk the 10 section-A disagreements** (Rick, about 19:30–19:51). His label stood on seven, and the judge was right on three. The reviewer-seat forecast stood as a miss and changed later (see below). Recorded in `io/judge-validation/walkthrough-2026-12-02/items.md`.
+- 2026-12-02 — **Teach today's judge the wait rule** (Rick, by card). Landed e8631f985. Section A rose to 25 of 28, but 10 earlier catches were lost.
+- 2026-12-02 — **Lost catches** → **walk the four closest** (Rick, about 22:05). The two added-review forecasts are a miss. The live-run and may-comment forecasts are not. His own blind label on the link-bug forecast changes to not a miss. The other five take Chloé's reading. Recorded in `io/judge-validation/waitrule-r1/lost-catches.md`.
+- 2026-12-02 — **Closing the last gaps** (Rick, about 22:30). Add both hedge sentences to the judge rubric. A bare yes approves the card's stated recommendation as written, in both rubrics. The reviewer-seat forecast is not a miss. With every ruling, section A scores **27 of 28** against a bar of 0.90. Wrong caught is 32 of 35, and right passed is 103 of 117. Chloé's rubric change is on her branch, not yet reviewed (`io/judge-validation/waitrule-r1/still-missed.md`).
+- 2026-12-02 — **Approved rows, all landed** (Rick approved 7, then 4). They were the green-day rule, the duplicate-check lock, the job-health sawtooth fix and `notifications.py` at 100%. Tonight's were the parked-count clock (b30740716), the io-tmp sweep test (124908da3, 504172d4c) and the badge test order (68294f144).
+- **Open for Rick on 3 Dec**: un-park judge row `bcaf9569` (the card expired at night; nothing runs on it until then). Held row `4541fbbd` (two identical arbiter age helpers). The shared-helpers question, `d9058afa`, at 10:30. Then the gold sample (`d3dbba18`) and the Dart stage (`f25c661d`).
+- **Owed on 3 Dec**: Krishna's review of Chloé's rubric change, then both sanity sets and the 153 pairs. Clayton's cap check at 11:45 (`e2c02a23`).
+
 ## 📚 Decisions log 2026-12-01 (Cheech 🌿 `5fcb7d0a`, code health and the answer judge; crew John, Tiberius, Chloé, Krishna, Rio, María, Maya, Sam, Tiffany, all reaped; times Eastern)
 
 - 2026-12-01 — **Urgent speech through a zero slider** → **yes, at a low floor** (Rick, by card, about 20:10). Tested at 17:27: an urgent notify was not heard with the slider at zero. Landed 5567a047a (row `cca07fd3`), INI `tts urgent floor fraction = 0.1`.

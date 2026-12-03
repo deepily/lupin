@@ -8,6 +8,16 @@
 >
 > **Measure it, never quote this line**: `python3 -c "import io;n=len(io.open('history.md',encoding='utf-8').read());print(f'{n/4/1000:.1f}k tokens')"` · thresholds **17k WARNING · 19k CRITICAL · 25k limit**.
 
+## 2026.12.02 - Session 7dcf31d3 (Cheech 🌿, build manager; crew Rio, Clayton, Chloé, Krishna, John, all reaped with mementos) | Answer judge to 27 of 28 in section A, mobile reuse search, eleven approved fixes
+
+All on wip-v0.2.5, landed by cherry-pick of reviewed commits (reviewer Merge, unit and census green); pushed at closing time.
+- Answer judge: the hybrid tagger and judge, then Rick's wait rule in today's judge (e8631f985). His walk-through and lost-catch rulings put section A at 27 of 28; the rubric change for the last three misses waits on review.
+- Mobile reuse search: the Dart extractor writes end lines, doc comments count, and a missing repo prefix gets a hint. A tool server on old code refuses to rebuild instead of rolling the index back. The mobile-seat tools step of wave 2 closed.
+- Reuse gate: each outcome line needs its own ruling (row 6c8ccfb8). All missing outcome lines were written; the gate passes.
+- Approved fixes landed: the green-day rule, the duplicate-check lock, the health-check sawtooth and `notifications.py` at 100%. Also two shared helper modules, and fixes to five tests: stale date, parked-count clock, io-tmp sweep, badge order and mobile cap.
+- Duplicate checks of 1 and 2 Dec ruled; the wiki librarian alarm proved false.
+- Files: history.md, TODO.md; the rest arrived by cherry-pick of reviewed crew commits.
+
 ## 2026.12.02 - Session 6192a4a1 (Mr. Radio 🦉, build manager; crew Arnold, Pocholo, Rachel, María, Maya, Sam, Tiberius, Chloé) | Test VM P0s: operator email, restarts, transcribe 500s, kernel settings, :8000 sign-in; the approved-job door plan's first three phases
 
 All on wip-v0.2.5, landed by cherry-pick of reviewed commits (reviewer Merge, unit and census green); not pushed (Cheech pushes at session end).
