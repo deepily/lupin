@@ -105,15 +105,22 @@ def scan_grew( points, tune ):
     """
     Test A: the scan debt grew over the window.
 
+    A debt that rises and falls as the job files work and clears it is keeping up. So a rise counts only
+    when it is larger than every fall between neighbouring points in the window. No run has cleared that much.
+
     Requires:
         - points are the window's scan points, oldest first
     Ensures:
-        - returns ( earliest, latest ) counts when there are two points and the rise is at least growth_min_items and at least growth_min_percent of the earlier count; else None
+        - returns ( earliest, latest ) counts when there are two points, the rise is at least growth_min_items and at least growth_min_percent of the earlier count,
+          and the rise is larger than every fall from one point to the next; else None
     """
     if len( points ) < 2: return None
-    first, last = points[ 0 ][ "count" ], points[ -1 ][ "count" ]
-    if last - first >= tune[ "growth_min_items" ] and last - first >= first * tune[ "growth_min_percent" ] / 100: return first, last
-    return None
+    counts      = [ p[ "count" ] for p in points ]
+    first, last = counts[ 0 ], counts[ -1 ]
+    rise        = last - first
+    if rise < tune[ "growth_min_items" ] or rise < first * tune[ "growth_min_percent" ] / 100: return None
+    if max( before - after for before, after in zip( counts, counts[ 1: ] ) ) >= rise: return None
+    return first, last
 
 
 def no_drain( scan, points ):
