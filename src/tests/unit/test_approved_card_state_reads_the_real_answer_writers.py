@@ -94,7 +94,7 @@ def _timed_out( card ):
 def test_a_timed_out_default_of_yes_waits_for_the_server_to_start_it():
     card = _timed_out( _card( "yes" ) )
     assert card.response_value == { "value": "yes", "source": "timeout_default" }
-    person = { "id": str( RECIPIENT ), "email": EMAIL, "roles": [ "user" ] }
+    person = { "id": str( RECIPIENT ), "email": EMAIL, "roles": [ "user" ], "is_active": True }
     assert approved_card_state( card, NOW + timedelta( seconds=61 ), max_age=900, lookup=lambda user_id: person ) == ( "waiting", None )
 
 
