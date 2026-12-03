@@ -19,7 +19,7 @@ from cosa.rest.v2.registry import resolve_agentic
 NOW        = datetime( 2026, 12, 2, 20, 0, tzinfo=timezone.utc )
 RECIPIENT  = uuid.UUID( "cccccccc-cccc-4ccc-8ccc-cccccccccccc" )
 SOMEBODY   = uuid.UUID( "dddddddd-dddd-4ddd-8ddd-dddddddddddd" )
-PERSON     = { "id": str( RECIPIENT ), "roles": [ "user" ], "is_active": True }
+PERSON     = { "id": str( RECIPIENT ), "email": "person@example.com", "roles": [ "user" ], "is_active": True }
 SERVICE    = { "id": str( RECIPIENT ), "roles": [ "service_account" ], "is_active": True }
 FACTS      = { "scope": "demo", "rel": "io/tmp/a.md", "server_path": "/srv/demo/io/tmp/a.md", "name": "a.md", "size": 2048, "sha256": "f" * 64 }
 
@@ -174,8 +174,8 @@ def test_a_yes_on_the_recipients_own_login_waits_for_the_server_to_start_it():
 
 
 def test_a_due_default_of_yes_waits_for_the_server_to_start_it():
-    assert aj.approved_card_state( _card( expires_in=-1 ), NOW ) == ( "waiting", None )
-    assert aj.approved_card_state( _card( state="expired", expires_in=-400 ), NOW ) == ( "waiting", None )
+    assert aj.approved_card_state( _card( expires_in=-1 ), NOW, max_age=900, lookup=lambda user_id: PERSON ) == ( "waiting", None )
+    assert aj.approved_card_state( _card( state="expired", expires_in=-400 ), NOW, max_age=900, lookup=lambda user_id: PERSON ) == ( "waiting", None )
 
 
 @pytest.mark.parametrize( "value", [ "no", "neither", "No [comment: not now]" ] )

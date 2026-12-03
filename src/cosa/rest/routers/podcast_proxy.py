@@ -7,7 +7,6 @@ same seat calls start with the card id. The server re-checks the stored card and
 card once, and builds the job for Rick through the existing v2 submit path.
 """
 
-import os
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Annotated, Optional, Union
@@ -16,10 +15,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from cosa.rest import approved_jobs
+from cosa.rest.approved_jobs import copy_directory
 from cosa.rest import podcast_proxy as proxy
 from cosa.rest import task_promotion_gate as promotion_gate
 from cosa.rest import task_store_rules as rules
-import cosa.utils.util as cu
 from cosa.rest.db.database import get_db
 from cosa.rest.db.repositories.notification_repository import NotificationRepository
 from cosa.rest.db.repositories.podcast_proxy_spent_repository import PodcastProxySpentRepository
@@ -188,11 +187,6 @@ class StartIn( BaseModel ):
     actor   : str = Field( ..., min_length=1, max_length=255 )
 
 
-def copy_directory():
-    """The folder of job copies: io/podcast-proxy under the server's project root."""
-    return os.path.join( cu.get_project_root(), "io", "podcast-proxy" )
-
-
 # The 502 sentence each door gives. A seat holds a card; a person in the viewer holds only a button.
 SEAT_QUEUE_FAILED_TEXT   = "The job could not be queued. The yes is still good; start the same card again."
 VIEWER_QUEUE_FAILED_TEXT = "The job could not be queued. Nothing was started; press the button again."
@@ -215,40 +209,15 @@ def _run_claimed_job( flow, facts, claim_id, copy_id, recipient_id, user_email, 
           and returns { job_id, status, name, queue_position }
         - when the queue refuses: removes only this attempt's copy, releases the claim, and answers 502 queue_failed
     """
-    if proxy.dry_run_enabled():
-        fake_job = f"dry-run-{str( claim_id )[ :8 ]}"
-        with get_db() as session:
-            PodcastProxySpentRepository( session ).record_job( claim_id, fake_job )
-        return { "job_id": fake_job, "status": proxy.DRY_RUN_STATUS, "name": facts[ "name" ], "queue_position": None }
-
-    try:
-        path   = proxy.write_copy( copy_directory(), copy_id, facts[ "name" ], facts[ "content" ] )
-        args   = { approved_jobs.REGISTRY[ "podcast" ].bound_argument(): path }
-        if script_type is not None: args[ "script_type" ] = script_type
-        if languages is not None:   args[ "languages" ]   = languages
-        if review is not None:      args[ "review" ]      = review
-        if length is not None:      args[ "length" ]      = length
-        result = flow.submit(
-            command      = proxy.COMMAND,
-            args         = args,
-            user_id      = recipient_id,
-            user_email   = user_email,
-            session_id   = f"podcast-proxy-{str( copy_id )[ :8 ]}",
-            websocket_id = f"podcast-proxy-{str( copy_id )[ :8 ]}",
-            speak        = False,
-        )
-        if result.get( "status" ) != "waiting" or not result.get( "job_id" ):
-            raise RuntimeError( f"the queue answered status {result.get( 'status' )!r}: {result.get( 'error' ) or result.get( 'route_reason' )}" )
-    except Exception as failure:
-        proxy.remove_copy( copy_directory(), copy_id )
+    options = { name: value for name, value in ( ( "script_type", script_type ), ( "languages", languages ), ( "review", review ), ( "length", length ) ) if value is not None }
+    outcome, failure = approved_jobs.queue_claimed_job( flow, facts, claim_id, copy_id, recipient_id, user_email, approved_jobs.REGISTRY[ "podcast" ],
+                                                        options, copy_directory(), open_db=get_db )
+    if failure is not None:
         with get_db() as session:
             PodcastProxySpentRepository( session ).release( claim_id )
         print( f"[podcast-proxy] queue failed for card {claim_id}: {failure!r}" )
         raise _refuse( 502, "queue_failed", queue_failed_text )
-
-    with get_db() as session:
-        PodcastProxySpentRepository( session ).record_job( claim_id, result[ "job_id" ] )
-    return { "job_id": result[ "job_id" ], "status": result[ "status" ], "name": facts[ "name" ], "queue_position": result.get( "queue_position" ) }
+    return outcome
 
 
 @router.post(

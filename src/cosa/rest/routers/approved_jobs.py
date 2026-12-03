@@ -183,9 +183,9 @@ def approved_job_card_status(
         if card is None or not jobs.approved_payload_shape_ok( card.payload ):
             raise _refuse( 404, "no_card", "No approved-job card has that id." )
         stored      = dict( card.payload )
-        state, code = jobs.approved_card_state( card, datetime.now( timezone.utc ) )
-        expires     = card.expires_at.isoformat() if card.expires_at is not None else None
         spent       = PodcastProxySpentRepository( session ).get( card_id )
+        state, code = jobs.approved_card_state( card, datetime.now( timezone.utc ), spent=spent, max_age=proxy.max_age_seconds() )
+        expires     = card.expires_at.isoformat() if card.expires_at is not None else None
         job_id      = spent.job_id if spent is not None else None
     return { "card_id": str( card_id ), "job_kind": stored[ "job_kind" ], "scope_path": stored[ "scope_path" ], "name": stored[ "name" ],
              "size": stored[ "size" ], "sha256": stored[ "sha256" ], "asked_by_session": stored[ "asked_by_session" ],

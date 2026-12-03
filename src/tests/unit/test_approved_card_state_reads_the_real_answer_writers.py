@@ -41,7 +41,7 @@ def _card( response_default="yes" ):
     Ensures:
         - returns an unanswered Notification that expires one minute after the fixed test clock
     """
-    return Notification( id=uuid.uuid4(), recipient_id=RECIPIENT, state="delivered", responded_at=None,
+    return Notification( id=uuid.uuid4(), recipient_id=RECIPIENT, state="delivered", responded_at=None, created_at=NOW - timedelta( seconds=10 ),
                          response_value=None, response_default=response_default, timeout_seconds=60,
                          expires_at=NOW + timedelta( seconds=60 ) )
 
@@ -94,7 +94,8 @@ def _timed_out( card ):
 def test_a_timed_out_default_of_yes_waits_for_the_server_to_start_it():
     card = _timed_out( _card( "yes" ) )
     assert card.response_value == { "value": "yes", "source": "timeout_default" }
-    assert approved_card_state( card, NOW + timedelta( seconds=61 ) ) == ( "waiting", None )
+    person = { "id": str( RECIPIENT ), "email": EMAIL, "roles": [ "user" ] }
+    assert approved_card_state( card, NOW + timedelta( seconds=61 ), max_age=900, lookup=lambda user_id: person ) == ( "waiting", None )
 
 
 @pytest.mark.parametrize( "default", [ "no", None ] )

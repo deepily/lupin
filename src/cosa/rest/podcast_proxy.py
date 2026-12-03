@@ -57,6 +57,9 @@ DEFAULT_SCRIPT_TYPE = DEFAULT_TYPE
 # which file and which bytes, so a double click is one job and an edited file is a new one.
 VIEWER_NAMESPACE  = uuid.UUID( "6f0d8a52-3a4b-4c1e-9d7e-2b1c5a9e4f10" )
 VIEWER_STARTED_BY = "viewer:"
+# An approved-job card's spent row names how it started: a login yes, or the card's timed-out default of yes.
+ANSWER_STARTED_BY  = "answer:"
+TIMEOUT_STARTED_BY = "timeout:"
 
 # How long a yes stays good. The INI key overrides it.
 MAX_AGE_KEY     = "podcast proxy card max age seconds"
