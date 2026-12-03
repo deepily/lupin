@@ -35,14 +35,14 @@ def _expire( card ):
     return card
 
 
-def _users( monkeypatch, roles ):
+def _users( monkeypatch, roles, is_active=True ):
     """
     Serve one real User row with the given roles to `get_user_by_id`, and nothing else.
 
     Ensures:
         - the lookup reads the recipient's row; any other id reads as no user
     """
-    row = User( id=RECIPIENT, email="account@example.com", password_hash="x", roles=roles, email_verified=True, is_active=True )
+    row = User( id=RECIPIENT, email="account@example.com", password_hash="x", roles=roles, email_verified=True, is_active=is_active )
 
     class _Repo:
         def __init__( self, session ): pass
@@ -77,6 +77,14 @@ def test_a_swept_card_to_a_person_starts_one_job_as_that_account( world, monkeyp
     assert ( call[ "user_id" ], call[ "user_email" ] ) == ( str( RECIPIENT ), "account@example.com" )
     [ row ] = _spent( world )
     assert row.started_by == f"timeout:{RECIPIENT}"
+
+
+def test_a_swept_card_to_a_deactivated_person_starts_nothing_and_writes_nothing( world, monkeypatch ):
+    _users( monkeypatch, [ "user" ], is_active=False )
+    card    = _expire( _card( world ) )
+    outcome = _start( world, card )
+    assert ( outcome[ "started" ], outcome[ "code" ] ) == ( False, "recipient_inactive" )
+    assert world[ "flow" ].calls == [ ] and _spent( world ) == [ ]
 
 
 def test_a_swept_card_whose_recipient_has_no_row_starts_nothing_and_writes_nothing( world, monkeypatch ):
