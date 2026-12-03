@@ -68,6 +68,13 @@ TEST_PORT=8000                                   # in-VM port of the test server
 # rebuilt test database gets its accounts back from whichever door rebuilt it (row 114e469a).
 TEST_SEED_EXPORT="sudo docker exec -e LUPIN_ROOT=/var/lupin $REST_CONTAINER python3 /var/lupin/src/scripts/export_test_companions.py"
 TEST_SEED_PIPE="set -o pipefail; $TEST_SEED_EXPORT | sudo docker exec -i $TEST_PGVECTOR_CONTAINER psql -U lupin_dev -d lupin_db_test -v ON_ERROR_STOP=1 -q && echo 'companions copied'"
+# The Lupin kernel (built in unified-headless-wrapper) refuses to start on a host whose lupin settings lack a key it
+# requires, and its own checker knows which keys those are. `kernel-settings-check` sends the settings files of the
+# commit about to be deployed to that checker on the VM; `deploy` runs it before anything is touched (row a863ee87).
+KERNEL_CHECKOUT="$VM_DEEPILY_PROJECTS_DIR/unified-headless-wrapper"
+KERNEL_SETTINGS_CHECKER="src/captures/t15_kernel_settings_for_lupin_files.py"
+KERNEL_SETTINGS_BLOCK="Lupin: Testing"
+KERNEL_SETTINGS_FILES="src/conf/lupin-app.ini src/conf/lupin-app-splainer.ini src/cosa/config/configuration_manager.py"
 TEST_SECRETS_DIR="/etc/lupin/secrets"            # compose secret files; root:<host gid> 0440
 TEST_STATE_DIR="/mnt/lupin-data/projects-data/lupin"   # holds flow-ratio and sessions-test
 APP_PORT=7999                                    # in-VM app port (docker compose lupin-rest)
@@ -172,6 +179,10 @@ Deployment contract (task 47c4801b):
   secrets-check          which Secret Manager secrets this script's verbs read (derived from the script itself), and
                          does each have an enabled version? Prints names and the gcloud line you run; never a value.
                          Exit 0 all present, 1 one missing, 2 could not ask. 'deploy' runs it first, as a warning.
+  kernel-settings-check [ref]
+                         send the ref's lupin settings files (default HEAD) to the kernel's own checker on the VM, in a
+                         temporary folder. Exit 0 no fault, 1 a fault named, 3 not checked. 'deploy' runs it first: a
+                         fault stops the deploy, a missing or broken checker only warns.
   install-hooks          link the two git hooks (pre-commit, pre-push) on the VM's checkout; 'deploy' runs it
                          after the checkout. Safe to re-run. Leaves a file in the way alone and says so.
   push-unversioned       ship the payloads git cannot deliver (gitignored keys, personal-data maps),
@@ -409,6 +420,33 @@ remote_test_compose() {
         --tunnel-through-iap \
         $SSH_KEEPALIVE \
         --command "cd $VM_ROOT && sudo docker compose -f $COMPOSE_FILE -f $TEST_COMPOSE_FILE --env-file $ENV_FILE $compose_args"
+}
+
+# ---- the kernel's settings check, against a commit of this checkout --------
+# $1 = the ref about to be deployed. Sends that ref's settings files (never the working tree) to a temporary folder on
+# the VM and runs the kernel's own checker on it, then removes the folder. Nothing in the VM's checkout is touched.
+# Exit 0 no fault, 1 the checker named a fault (the deploy stops), 3 not checked: no kernel checker on the VM, or it
+# could not run. A breakage in the other repository must not stall every lupin deploy, so 3 only warns.
+vm_kernel_settings_check() {
+    local ref="${1:-HEAD}" rc kc_root
+    require_project
+    # The ref and the paths are read from the checkout this script lives in, as the bundle step does, not the caller's directory.
+    kc_root="$( git -C "$( dirname "${BASH_SOURCE[0]}" )" rev-parse --show-toplevel 2>/dev/null )" \
+        || die "kernel-settings-check must run from a lupin checkout"
+    if [ "$DRY_RUN" -eq 1 ]; then
+        log "(dry-run) PRE-deploy kernel settings check: git archive $ref $KERNEL_SETTINGS_FILES | on $VM_NAME, $KERNEL_SETTINGS_CHECKER --check --block \"$KERNEL_SETTINGS_BLOCK\" in $KERNEL_CHECKOUT, against a temporary folder"
+        return 0
+    fi
+    rc=0   # set -e: the pipeline's status is read here, not allowed to end the script
+    git -C "$kc_root" archive "$ref" $KERNEL_SETTINGS_FILES | gcloud compute ssh "$VM_NAME" \
+        --zone="$VM_ZONE" --project="$LUPIN_GCP_PROJECT_ID" --tunnel-through-iap $SSH_KEEPALIVE \
+        --command "[ -f $KERNEL_CHECKOUT/$KERNEL_SETTINGS_CHECKER ] || { cat >/dev/null; echo 'KERNEL-CHECK: no kernel checker at $KERNEL_CHECKOUT/$KERNEL_SETTINGS_CHECKER'; exit 3; }; d=\$(mktemp -d) && tar -C \$d -xf - && cd $KERNEL_CHECKOUT && python3 $KERNEL_SETTINGS_CHECKER --check --lupin \$d --block '$KERNEL_SETTINGS_BLOCK'; rc=\$?; rm -rf \$d; case \$rc in 0|1) exit \$rc ;; *) echo \"KERNEL-CHECK: the checker exited \$rc\"; exit 3 ;; esac" || rc=$?
+    case "$rc" in
+        0) log "[OK]    the kernel's settings check found no fault in $ref" ;;
+        1) log "[FAIL]  the kernel's settings check found a fault in $ref (above): the kernel would refuse to start on this deploy" ;;
+        *) log "[WARN]  the kernel's settings check did NOT run (exit $rc); $ref is unchecked for the kernel's keys"; rc=3 ;;
+    esac
+    return "$rc"
 }
 
 # ---- run one script on the VM, or print it under --dry-run ----------------
@@ -1001,6 +1039,13 @@ case "$SUBCMD" in
             log "(dry-run) PRE-deploy secret check: lupin-vm.sh secrets-check"
         elif [ "${LUPIN_SKIP_PREFLIGHT:-0}" != "1" ]; then
             vm_secrets_check || log "WARN: the Secret Manager check above found a problem; the deploy goes on. Fix it before push-test-server-secrets."
+        fi
+        # 0-kernel. The commit about to be deployed carries every setting the kernel requires (row a863ee87). A fault the
+        #     kernel's checker names stops the deploy; a checker that is missing or cannot run warns and the deploy goes on.
+        if [ "${LUPIN_SKIP_PREFLIGHT:-0}" != "1" ]; then
+            kc_rc=0; vm_kernel_settings_check "${DEPLOY_BRANCH:-HEAD}" || kc_rc=$?
+            [ "$kc_rc" -eq 1 ] && die "PRE-deploy kernel settings check FAILED — add the key it names to src/conf, commit, and re-run; or re-run with LUPIN_SKIP_PREFLIGHT=1 to override."
+            if [ "$kc_rc" -eq 3 ]; then log "WARN: the kernel's settings were NOT checked (above); the deploy goes on."; fi
         fi
         # 0a. The cloud-gpu compose file requires LUPIN_GCP_PROJECT_ID and the VM runs compose with
         #     --env-file, which drops the shell's environment. A VM whose cloud-gpu.env lacks the line aborts
@@ -2048,6 +2093,12 @@ bash src/scripts/reuse-vector-refresh.sh --status"
         else
             bash -c "$RCMD_IR"
         fi
+        ;;
+
+    kernel-settings-check)
+        # Row a863ee87. Exit 0 no fault, 1 a fault named, 3 not checked. Optional ref, default HEAD.
+        [ "$#" -le 1 ] || die "kernel-settings-check takes at most one ref"
+        vm_kernel_settings_check "${1:-HEAD}"
         ;;
 
     secrets-check)

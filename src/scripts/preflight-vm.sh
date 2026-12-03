@@ -782,6 +782,25 @@ if pfv_overlay_present "$( docker ps -a --format '{{.Names}}' 2>/dev/null || pri
 else
     printf "[SKIP]  overlay test server %s is not on this host; its checks did not run\n" "$OVERLAY_APP"
 fi
+
+# B12. Row a863ee87. The deployed tree carries every setting the Lupin kernel requires; the kernel's own checker, from
+# its checkout beside this one, decides. Post and full only: in pre the tree is about to change, and `deploy` has
+# already sent the incoming commit to the same checker. A checker that is missing or cannot run is a warning.
+KERNEL_CHECKOUT="${PREFLIGHT_VM_KERNEL_CHECKOUT:-$( dirname "$REPO_ROOT" )/unified-headless-wrapper}"
+KERNEL_CHECKER="src/captures/t15_kernel_settings_for_lupin_files.py"
+if [ -f "$KERNEL_CHECKOUT/$KERNEL_CHECKER" ]; then
+    kc_out="$( cd "$KERNEL_CHECKOUT" && python3 "$KERNEL_CHECKER" --check --lupin "$REPO_ROOT" --block "Lupin: Testing" 2>&1 )"; kc_rc=$?
+    case "$kc_rc" in
+        0) report pass BLOCK "the deployed settings carry every key the Lupin kernel requires (its checker: $( printf '%s\n' "$kc_out" | tail -n 1 ))" ;;
+        1) printf '%s\n' "$kc_out" | grep '^fault' | sed 's/^/        /'
+           report fail BLOCK "the deployed settings lack a key the Lupin kernel requires (faults above); the kernel will refuse to start" \
+                             "add the key to src/conf/lupin-app.ini and the splainer, commit, and deploy; lupin-vm.sh kernel-settings-check checks a commit first" ;;
+        *) report unknown WARN "the Lupin kernel's settings checker could not run (exit $kc_rc)" \
+                               "cd $KERNEL_CHECKOUT && python3 $KERNEL_CHECKER --check --lupin $REPO_ROOT --block 'Lupin: Testing'" ;;
+    esac
+else
+    printf "[SKIP]  no Lupin kernel checker at %s; the kernel's settings were not checked\n" "$KERNEL_CHECKOUT/$KERNEL_CHECKER"
+fi
 else note_skip B; fi
 
 # ══════════════════════════════════════════════════════════════════════════

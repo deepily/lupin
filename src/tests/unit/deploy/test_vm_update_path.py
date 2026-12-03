@@ -256,6 +256,16 @@ esac
 '''
 
 
+KERNEL_CHECKER = "src/captures/t15_kernel_settings_for_lupin_files.py"
+# Stands in for the Lupin kernel's settings checker: records its arguments, answers as FAKE_KC_RC says.
+FAKE_KERNEL_CHECKER = r'''import os, sys
+open( os.environ[ "FAKE_KC_ARGS" ], "w" ).write( " ".join( sys.argv[ 1: ] ) )
+rc = int( os.environ.get( "FAKE_KC_RC", "0" ) )
+print( { 0: "0 faults in /x under [Lupin: Testing]", 1: "fault: no splainer line: kernel k\\n1 faults in /x" }.get( rc, "Traceback: boom" ) )
+sys.exit( rc )
+'''
+
+
 @pytest.fixture
 def venue( tmp_path ):
     home = tmp_path / "home"; ( home / ".claude" / "projects" ).mkdir( parents=True )
@@ -274,7 +284,10 @@ def venue( tmp_path ):
             "FAKE_CRONTAB": str( tmp_path / "crontab.txt" ) }
     ( tmp_path / "cloud-gpu.env" ).write_text( "LUPIN_GCP_PROJECT_ID=proj-x\n" )
     ( tmp_path / "crontab.txt" ).write_text( CRON_LINE + "\n" )
-    return { "env": env, "tmp": tmp_path, "secrets": secrets }
+    kernel = tmp_path / "uhw"; ( kernel / "src" / "captures" ).mkdir( parents=True )
+    ( kernel / KERNEL_CHECKER ).write_text( FAKE_KERNEL_CHECKER )
+    env.update( PREFLIGHT_VM_KERNEL_CHECKOUT=str( kernel ), FAKE_KC_ARGS=str( tmp_path / "kc-args.txt" ) )
+    return { "env": env, "tmp": tmp_path, "secrets": secrets, "kernel": kernel }
 
 
 def _post( venue, phase="post" ):
@@ -371,6 +384,34 @@ def test_an_unreadable_tester_address_is_unknown_and_points_at_the_secrets_verb(
     ( venue[ "secrets" ] / "test_env.sh" ).unlink()
     out = _post( venue )
     assert "[UNKN]" in _line( out, "tester address could not be read" ) and "lupin-vm.sh push-test-server-secrets" in out
+
+
+# ── row a863ee87: the deployed settings carry every key the Lupin kernel requires ──────────────────────
+
+def test_the_post_arm_passes_when_the_kernel_checker_finds_no_fault_and_hands_it_the_deployed_tree( venue ):
+    out = _post( venue )
+    assert "[OK]" in _line( out, "the deployed settings carry every key the Lupin kernel requires" )
+    assert ( venue[ "tmp" ] / "kc-args.txt" ).read_text() == f"--check --lupin {ROOT} --block Lupin: Testing"
+
+
+def test_a_key_the_kernel_requires_missing_from_the_deployed_settings_blocks_and_names_the_fault( venue ):
+    venue[ "env" ][ "FAKE_KC_RC" ] = "1"
+    out = _post( venue )
+    assert "[FAIL]" in _line( out, "the deployed settings lack a key the Lupin kernel requires" )
+    assert "fault: no splainer line: kernel k" in out and "lupin-vm.sh kernel-settings-check" in out
+
+
+def test_a_kernel_checker_that_cannot_run_warns_and_does_not_block( venue ):
+    venue[ "env" ][ "FAKE_KC_RC" ] = "2"
+    line = _line( _post( venue ), "the Lupin kernel's settings checker could not run (exit 2)" )
+    assert "[UNKN]" in line and "treated as blocking" not in line
+
+
+def test_no_kernel_checkout_is_a_skip_line_and_pre_does_not_run_the_kernel_check( venue ):
+    ( venue[ "kernel" ] / KERNEL_CHECKER ).unlink()
+    assert "[SKIP]  no Lupin kernel checker at" in _post( venue )
+    ( venue[ "kernel" ] / KERNEL_CHECKER ).write_text( FAKE_KERNEL_CHECKER )
+    assert "Lupin kernel" not in _post( venue, phase="pre" )
 
 
 # ── the four bring-up fixes folded in from the 10 Nov bring-up ───────────────

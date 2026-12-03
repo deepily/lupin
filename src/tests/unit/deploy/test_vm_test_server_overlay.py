@@ -36,6 +36,8 @@ if [ "$1" = "compute" ] && [ "$2" = "ssh" ]; then
     printf '\n@@CMD@@%s@@END@@\n' "$cmd" >> "$STUB_CALLS"
     cmd="${cmd//\/mnt\/lupin-data\/lupin\/cloud-gpu.env/$STUB_ENV}"
     cmd="${cmd//\/etc\/lupin\/secrets/$STUB_SECRETS}"
+    [ -n "$STUB_KERNEL" ] && cmd="${cmd//\/mnt\/lupin-data\/unified-headless-wrapper/$STUB_KERNEL}"
+    if [ -n "$STUB_REMOTE_ONLY" ]; then case "$cmd" in *"$STUB_REMOTE_ONLY"*) bash -c "$cmd"; exit $? ;; *) exit 0 ;; esac; fi
     [ -n "$STUB_RUN_REMOTE" ] && { bash -c "$cmd"; exit $?; }
 fi
 exit 0
@@ -67,7 +69,7 @@ def vm( tmp_path ):
         e = { "PATH": f"{tmp_path}:{os.environ[ 'PATH' ]}", "HOME": str( tmp_path ), "STUB_CALLS": str( calls ),
               "STUB_ENV": str( env ), "STUB_SECRETS": str( secrets ), "STUB_SECRET": FAKE, "STUB_RAND": "a1b2c3",
               "STUB_SECRET_FAILS": "", "STUB_SECRET_EMPTY": "", "STUB_SECRET_BAD": "", "STUB_BAD_VALUE": "",
-              "STUB_RUN_REMOTE": "1" if remote else "" }
+              "STUB_RUN_REMOTE": "1" if remote else "", "STUB_KERNEL": "", "STUB_REMOTE_ONLY": "" }
         e.update( { k.upper(): v for k, v in stub.items() } )
         if project is not None: e[ "LUPIN_GCP_PROJECT_ID" ] = project
         done = subprocess.run( [ "bash", str( script ), *args ], capture_output=True, text=True, env=e, input=stdin )
