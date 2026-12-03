@@ -25,6 +25,7 @@ so the test never touches a real bridge file).
 """
 
 import os
+import subprocess
 import sys
 import types
 from unittest.mock import MagicMock
@@ -51,14 +52,18 @@ MGR_BADGE  = { "icon": "🦉", "color": "#FFA000", "name": "mr radio", "initial"
 
 def _stub_resolver( monkeypatch, fn ):
     """
-    Inject a fake `cosa.rest.routers.notifications` module exposing
-    `_manager_persona_for_sender_id = fn`, so the deferred import inside
-    `_stamp_manager_persona` resolves to our stub instead of importing the
-    heavy (and at-load-time circular) real router.
+    Replace the one resolver on the real notifications router with fn.
+
+    Requires:
+        - fn takes a sender id and returns a badge dict or None, or raises
+
+    Ensures:
+        - the deferred import inside `_stamp_manager_persona` finds fn
+        - the router module in sys.modules stays the real one, so a later import of
+          lupin_app.main can still import get_notification_queue from it, whatever ran first
     """
-    fake = types.ModuleType( "cosa.rest.routers.notifications" )
-    fake._manager_persona_for_sender_id = fn
-    monkeypatch.setitem( sys.modules, "cosa.rest.routers.notifications", fake )
+    import cosa.rest.routers.notifications as router
+    monkeypatch.setattr( router, "_manager_persona_for_sender_id", fn )
 
 
 def _queue( monkeypatch, emit_enabled=True ):
@@ -142,6 +147,27 @@ class TestManagerPersonaStamp:
         d = {}
         q._stamp_manager_persona( d, None )
         assert d == {}
+
+
+class TestOrderIndependence:
+
+    def test_the_stub_keeps_the_real_router_module( self, monkeypatch ):
+        # Row da8b3fef: a stub module in sys.modules hid get_notification_queue from
+        # lupin_app.main when main was imported after the stub.
+        import cosa.rest.routers.notifications as router
+        _stub_resolver( monkeypatch, lambda sid: MGR_BADGE )
+        assert sys.modules[ "cosa.rest.routers.notifications" ] is router
+        assert callable( router.get_notification_queue )
+
+    @pytest.mark.skipif( os.environ.get( "LUPIN_BADGE_ORDER_CHILD" ) == "1", reason="already the child run" )
+    def test_the_file_passes_in_a_fresh_interpreter_before_main_is_imported( self ):
+        # The order that failed: this file first in a worker, lupin_app.main not yet imported.
+        root = os.environ.get( "LUPIN_ROOT", os.getcwd() )
+        env  = { **os.environ, "LUPIN_BADGE_ORDER_CHILD": "1", "PYTHONPATH": os.path.join( root, "src" ) }
+        code = "import sys; assert 'lupin_app.main' not in sys.modules; import pytest; sys.exit( pytest.main( [ sys.argv[ 1 ], '-q', '-p', 'no:cacheprovider', '-k', 'TestManagerPersonaStamp' ] ) )"
+        run  = subprocess.run( [ sys.executable, "-c", code, __file__ ], env=env, capture_output=True, text=True, timeout=120 )
+        assert run.returncode == 0, run.stdout[ -2000: ] + run.stderr[ -2000: ]
+        assert "6 passed" in run.stdout, run.stdout[ -2000: ]
 
 
 if __name__ == "__main__":
