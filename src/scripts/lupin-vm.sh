@@ -428,7 +428,7 @@ remote_test_compose() {
 # Exit 0 no fault, 1 the checker named a fault (the deploy stops), 3 not checked: no kernel checker on the VM, or it
 # could not run. A breakage in the other repository must not stall every lupin deploy, so 3 only warns.
 vm_kernel_settings_check() {
-    local ref="${1:-HEAD}" rc kc_root
+    local ref="${1:-HEAD}" rc rc_ssh out kc_root
     require_project
     # The ref and the paths are read from the checkout this script lives in, as the bundle step does, not the caller's directory.
     kc_root="$( git -C "$( dirname "${BASH_SOURCE[0]}" )" rev-parse --show-toplevel 2>/dev/null )" \
@@ -437,14 +437,18 @@ vm_kernel_settings_check() {
         log "(dry-run) PRE-deploy kernel settings check: git archive $ref $KERNEL_SETTINGS_FILES | on $VM_NAME, $KERNEL_SETTINGS_CHECKER --check --block \"$KERNEL_SETTINGS_BLOCK\" in $KERNEL_CHECKOUT, against a temporary folder"
         return 0
     fi
-    rc=0   # set -e: the pipeline's status is read here, not allowed to end the script
-    git -C "$kc_root" archive "$ref" $KERNEL_SETTINGS_FILES | gcloud compute ssh "$VM_NAME" \
+    rc_ssh=0   # set -e: the pipeline's status is read here, not allowed to end the script
+    out="$( git -C "$kc_root" archive "$ref" $KERNEL_SETTINGS_FILES | gcloud compute ssh "$VM_NAME" \
         --zone="$VM_ZONE" --project="$LUPIN_GCP_PROJECT_ID" --tunnel-through-iap $SSH_KEEPALIVE \
-        --command "[ -f $KERNEL_CHECKOUT/$KERNEL_SETTINGS_CHECKER ] || { cat >/dev/null; echo 'KERNEL-CHECK: no kernel checker at $KERNEL_CHECKOUT/$KERNEL_SETTINGS_CHECKER'; exit 3; }; d=\$(mktemp -d) && tar -C \$d -xf - && cd $KERNEL_CHECKOUT && python3 $KERNEL_SETTINGS_CHECKER --check --lupin \$d --block '$KERNEL_SETTINGS_BLOCK'; rc=\$?; rm -rf \$d; case \$rc in 0|1) exit \$rc ;; *) echo \"KERNEL-CHECK: the checker exited \$rc\"; exit 3 ;; esac" || rc=$?
+        --command "[ -f $KERNEL_CHECKOUT/$KERNEL_SETTINGS_CHECKER ] || { cat >/dev/null; echo 'KERNEL-CHECK: no kernel checker at $KERNEL_CHECKOUT/$KERNEL_SETTINGS_CHECKER'; exit 3; }; d=\$(mktemp -d) && tar -C \$d -xf - && cd $KERNEL_CHECKOUT && python3 $KERNEL_SETTINGS_CHECKER --check --lupin \$d --block '$KERNEL_SETTINGS_BLOCK' 2>&1; rc=\$?; rm -rf \$d; exit \$rc" )" || rc_ssh=$?
+    printf '%s\n' "$out"
+    # A crash exits 1 too, so the verdict reads the checker's own count line as well as its code (Sam's review).
+    . "$kc_root/src/scripts/lib/preflight-vm-lib.sh"
+    rc=0; pfv_kernel_check_verdict "$rc_ssh" "$out" >/dev/null || rc=$?
     case "$rc" in
         0) log "[OK]    the kernel's settings check found no fault in $ref" ;;
         1) log "[FAIL]  the kernel's settings check found a fault in $ref (above): the kernel would refuse to start on this deploy" ;;
-        *) log "[WARN]  the kernel's settings check did NOT run (exit $rc); $ref is unchecked for the kernel's keys"; rc=3 ;;
+        *) log "[WARN]  the kernel's settings check did NOT run, or gave no fault count (exit $rc_ssh); $ref is unchecked for the kernel's keys" ;;
     esac
     return "$rc"
 }

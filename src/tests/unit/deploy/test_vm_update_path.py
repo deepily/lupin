@@ -261,7 +261,8 @@ KERNEL_CHECKER = "src/captures/t15_kernel_settings_for_lupin_files.py"
 FAKE_KERNEL_CHECKER = r'''import os, sys
 open( os.environ[ "FAKE_KC_ARGS" ], "w" ).write( " ".join( sys.argv[ 1: ] ) )
 rc = int( os.environ.get( "FAKE_KC_RC", "0" ) )
-print( { 0: "0 faults in /x under [Lupin: Testing]", 1: "fault: no splainer line: kernel k\\n1 faults in /x" }.get( rc, "Traceback: boom" ) )
+if os.environ.get( "FAKE_KC_CRASH" ): print( "Traceback (most recent call last):\nModuleNotFoundError: No module named 'x'" ); sys.exit( 1 )
+print( { 0: "0 faults in /x under [Lupin: Testing]", 1: "fault: no splainer line: kernel k\n1 faults in /x" }.get( rc, "Traceback: boom" ) )
 sys.exit( rc )
 '''
 
@@ -386,6 +387,24 @@ def test_an_unreadable_tester_address_is_unknown_and_points_at_the_secrets_verb(
     assert "[UNKN]" in _line( out, "tester address could not be read" ) and "lupin-vm.sh push-test-server-secrets" in out
 
 
+# ── lib: pfv_kernel_check_verdict (row a863ee87, Sam's review) ───────────────────────────────────────────
+
+@pytest.mark.parametrize( "rc, out, verdict, code", [
+    ( "0", "note : x\n0 faults in /t under [Lupin: Testing]", "CLEAN", 0 ),
+    ( "1", "fault: no splainer line: kernel k\n1 faults in /t", "FAULT", 1 ),
+    ( "1", "fault: a\nfault: b\n2 faults in /t", "FAULT", 1 ),
+    ( "1", "Traceback (most recent call last):\nModuleNotFoundError: x", "UNCHECKED", 3 ),
+    ( "1", "1 faults in /t", "UNCHECKED", 3 ),
+    ( "1", "fault: a\n0 faults in /t", "UNCHECKED", 3 ),
+    ( "0", "", "UNCHECKED", 3 ),
+    ( "0", "2 faults in /t", "UNCHECKED", 3 ),
+    ( "2", "fault: a\n1 faults in /t", "UNCHECKED", 3 ),
+    ( "255", "ssh: connect failed", "UNCHECKED", 3 ),
+] )
+def test_the_kernel_check_verdict_reads_the_count_line_as_well_as_the_exit_code( rc, out, verdict, code ):
+    assert _lib( 'pfv_kernel_check_verdict "$RC" "$OUT"', RC=rc, OUT=out ) == ( verdict, code )
+
+
 # ── row a863ee87: the deployed settings carry every key the Lupin kernel requires ──────────────────────
 
 def test_the_post_arm_passes_when_the_kernel_checker_finds_no_fault_and_hands_it_the_deployed_tree( venue ):
@@ -401,10 +420,13 @@ def test_a_key_the_kernel_requires_missing_from_the_deployed_settings_blocks_and
     assert "fault: no splainer line: kernel k" in out and "lupin-vm.sh kernel-settings-check" in out
 
 
-def test_a_kernel_checker_that_cannot_run_warns_and_does_not_block( venue ):
-    venue[ "env" ][ "FAKE_KC_RC" ] = "2"
-    line = _line( _post( venue ), "the Lupin kernel's settings checker could not run (exit 2)" )
-    assert "[UNKN]" in line and "treated as blocking" not in line
+@pytest.mark.parametrize( "rc, crash", [ ( "2", "" ), ( "1", "1" ) ] )
+def test_a_kernel_checker_that_cannot_run_warns_and_does_not_block( venue, rc, crash ):
+    # A crash exits 1, the code a named fault uses; without a count line it is not a fault.
+    venue[ "env" ].update( FAKE_KC_RC=rc, FAKE_KC_CRASH=crash )
+    out = _post( venue )
+    line = _line( out, f"the Lupin kernel's settings checker could not run, or gave no fault count (exit {rc})" )
+    assert "[UNKN]" in line and "treated as blocking" not in line and "lack a key" not in out
 
 
 def test_no_kernel_checkout_is_a_skip_line_and_pre_does_not_run_the_kernel_check( venue ):

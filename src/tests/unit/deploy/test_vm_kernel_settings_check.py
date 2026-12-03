@@ -26,6 +26,7 @@ lupin = args[ args.index( "--lupin" ) + 1 ]
 with open( os.path.join( lupin, os.environ[ "FAKE_KC_SETTINGS" ] ), "rb" ) as f: sha = hashlib.sha256( f.read() ).hexdigest()
 with open( os.environ[ "FAKE_KC_LOG" ], "a" ) as f: f.write( " ".join( args ) + "\n" + lupin + "\n" + sha + "\n" )
 rc = int( os.environ.get( "FAKE_KC_RC", "0" ) )
+if os.environ.get( "FAKE_KC_CRASH" ): print( "Traceback (most recent call last):\nModuleNotFoundError: No module named 'x'" ); sys.exit( 1 )
 print( { 0: "0 faults in x", 1: "fault: missing or blank: kernel k\n1 faults in x" }.get( rc, "Traceback: boom" ) )
 sys.exit( rc )
 '''
@@ -63,10 +64,14 @@ def test_a_fault_the_kernel_checker_names_exits_one( vm, kernel ):
     assert "[FAIL]  the kernel's settings check found a fault in HEAD" in out
 
 
-@pytest.mark.parametrize( "case, says", [ ( "missing", "no kernel checker at" ), ( "crashes", "the checker exited 2" ) ] )
+@pytest.mark.parametrize( "case, says", [
+    ( "missing", "no kernel checker at" ), ( "exits-2", "(exit 2)" ), ( "crashes-with-exit-1", "ModuleNotFoundError" ),
+] )
 def test_a_kernel_checker_that_is_missing_or_cannot_run_is_not_checked_and_exits_three( vm, kernel, case, says ):
+    # Python exits 1 on a crash, the code a named fault uses; only the checker's own count line tells them apart.
     if case == "missing": ( kernel[ "root" ] / KERNEL_CHECKER ).unlink()
-    done, _ = vm( SCRIPT, "kernel-settings-check", remote=True, fake_kc_rc="2", **kernel[ "env" ] )
+    crash = { "fake_kc_crash": "1" } if case == "crashes-with-exit-1" else {}
+    done, _ = vm( SCRIPT, "kernel-settings-check", remote=True, fake_kc_rc="2", **crash, **kernel[ "env" ] )
     out = done.stdout + done.stderr
     assert done.returncode == 3 and "[WARN]  the kernel's settings check did NOT run" in out and says in out
 
@@ -88,9 +93,11 @@ def test_a_deploy_whose_commit_the_kernel_checker_faults_stops_before_anything_i
     assert "push-project-id" not in out and "firewall" not in out and "bundle" not in calls
 
 
-def test_a_deploy_goes_on_with_a_loud_warning_when_the_kernel_checker_cannot_run( vm, kernel ):
-    ( kernel[ "root" ] / KERNEL_CHECKER ).unlink()
-    done, _ = _deploy( vm, kernel, "0" )
+@pytest.mark.parametrize( "how", [ "missing", "crashes-with-exit-1" ] )
+def test_a_deploy_goes_on_with_a_loud_warning_when_the_kernel_checker_cannot_run( vm, kernel, how ):
+    if how == "missing": ( kernel[ "root" ] / KERNEL_CHECKER ).unlink()
+    crash = { "fake_kc_crash": "1" } if how != "missing" else {}
+    done, _ = vm( SCRIPT, "deploy", fake_kc_rc="1", stub_remote_only=KERNEL_CHECKER, **crash, **kernel[ "env" ] )
     out = done.stdout + done.stderr
     warn = out.index( "WARN: the kernel's settings were NOT checked (above); the deploy goes on." )
     assert "PRE-deploy kernel settings check FAILED" not in out

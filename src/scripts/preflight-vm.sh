@@ -790,12 +790,13 @@ KERNEL_CHECKOUT="${PREFLIGHT_VM_KERNEL_CHECKOUT:-$( dirname "$REPO_ROOT" )/unifi
 KERNEL_CHECKER="src/captures/t15_kernel_settings_for_lupin_files.py"
 if [ -f "$KERNEL_CHECKOUT/$KERNEL_CHECKER" ]; then
     kc_out="$( cd "$KERNEL_CHECKOUT" && python3 "$KERNEL_CHECKER" --check --lupin "$REPO_ROOT" --block "Lupin: Testing" 2>&1 )"; kc_rc=$?
-    case "$kc_rc" in
-        0) report pass BLOCK "the deployed settings carry every key the Lupin kernel requires (its checker: $( printf '%s\n' "$kc_out" | tail -n 1 ))" ;;
-        1) printf '%s\n' "$kc_out" | grep '^fault' | sed 's/^/        /'
+    # A crash exits 1 too, so the verdict reads the checker's own count line as well as its code (Sam's review).
+    case "$( pfv_kernel_check_verdict "$kc_rc" "$kc_out" )" in
+        CLEAN) report pass BLOCK "the deployed settings carry every key the Lupin kernel requires (its checker: $( printf '%s\n' "$kc_out" | tail -n 1 ))" ;;
+        FAULT) printf '%s\n' "$kc_out" | grep '^fault' | sed 's/^/        /'
            report fail BLOCK "the deployed settings lack a key the Lupin kernel requires (faults above); the kernel will refuse to start" \
                              "add the key to src/conf/lupin-app.ini and the splainer, commit, and deploy; lupin-vm.sh kernel-settings-check checks a commit first" ;;
-        *) report unknown WARN "the Lupin kernel's settings checker could not run (exit $kc_rc)" \
+        *) report unknown WARN "the Lupin kernel's settings checker could not run, or gave no fault count (exit $kc_rc)" \
                                "cd $KERNEL_CHECKOUT && python3 $KERNEL_CHECKER --check --lupin $REPO_ROOT --block 'Lupin: Testing'" ;;
     esac
 else

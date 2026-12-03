@@ -1608,6 +1608,28 @@ pfv_overlay_present() {
     grep -Fxq -- "$2" <<< "${1:-}"
 }
 
+# ── pfv_kernel_check_verdict ─────────────────────────────────────────────────
+# Read the Lupin kernel's settings checker by its exit code AND its own words (row a863ee87). Python exits 1 on a
+# crash too, so the code alone cannot tell a named fault from a broken checker.
+#
+# Requires:
+#   - $1 is the checker's exit code; $2 is its output
+# Ensures:
+#   - prints CLEAN and returns 0 for exit 0 whose last count line reads "0 faults"
+#   - prints FAULT and returns 1 for exit 1 whose last count line reads "N faults" with N above 0 and whose output
+#     has at least one line starting "fault"
+#   - prints UNCHECKED and returns 3 for anything else: a traceback, no count line, or a count that disagrees with
+#     the exit code
+pfv_kernel_check_verdict() {
+    local rc="$1" out="${2:-}" n
+    n="$( printf '%s\n' "$out" | sed -n 's/^\([0-9][0-9]*\) faults\{0,1\} in .*/\1/p' | tail -n 1 )"
+    if [ "$rc" = "0" ] && [ "$n" = "0" ]; then printf 'CLEAN'; return 0; fi
+    if [ "$rc" = "1" ] && [ -n "$n" ] && [ "$(( 10#$n ))" -gt 0 ] && grep -q '^fault' <<< "$out"; then
+        printf 'FAULT'; return 1
+    fi
+    printf 'UNCHECKED'; return 3
+}
+
 # ── pfv_test_login_email ─────────────────────────────────────────────────────
 # The tester login's address, read from the compose secret file push-test-server-secrets writes.
 #

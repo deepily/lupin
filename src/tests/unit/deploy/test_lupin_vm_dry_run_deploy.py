@@ -62,6 +62,13 @@ def test_a_dry_run_deploy_says_it_would_write_the_project_id_to_the_vm_env_file(
     assert seen == [ ], seen
 
 
+def _writing_ssh_calls( seen ):
+    """Count the stub log's ssh calls, less the read-only kernel check that runs first."""
+    calls = [ line for line in seen.splitlines() if line.startswith( "compute ssh" ) ]
+    assert sum( "KERNEL-CHECK" in line for line in calls ) == 1 and "KERNEL-CHECK" in calls[ 0 ], seen
+    return len( calls ) - 1
+
+
 def test_a_failed_project_id_push_stops_the_deploy_before_anything_else_runs( gcloud_stub ):
     # Only the push-project-id ssh command mentions the variable. Make it fail, and the deploy must
     # exit non-zero having made that one call: no preflight, no bundle, no compose.
@@ -73,7 +80,8 @@ def test_a_failed_project_id_push_stops_the_deploy_before_anything_else_runs( gc
     out  = subprocess.run( [ "bash", str( SCRIPT ), "deploy" ], capture_output=True, text=True, env=env )
     seen = calls.read_text()
     assert out.returncode != 0, out.stdout + out.stderr
-    assert seen.count( "compute ssh" ) == 1 and "LUPIN_GCP_PROJECT_ID" in seen, seen
+    # The read-only kernel settings check (row a863ee87) is the one ssh call allowed before the writes.
+    assert _writing_ssh_calls( seen ) == 1 and "LUPIN_GCP_PROJECT_ID" in seen, seen
     assert not any( w in seen for w in ( "preflight", "compose", "bundle", "compute scp" ) ), seen
 
 
@@ -96,5 +104,5 @@ def test_a_failed_operator_address_push_stops_the_deploy_before_the_preflight( g
     out  = subprocess.run( [ "bash", str( SCRIPT ), "deploy" ], capture_output=True, text=True, env=env )
     seen = calls.read_text()
     assert out.returncode != 0 and "could not put LUPIN_DEV_EMAIL" in out.stderr, out.stdout + out.stderr
-    assert seen.count( "compute ssh" ) == 2, seen
+    assert _writing_ssh_calls( seen ) == 2, seen
     assert not any( w in seen for w in ( "preflight", "compose", "bundle", "compute scp" ) ), seen
