@@ -1208,6 +1208,57 @@ print( "OK", end="" )
 PY
 }
 
+# ── pfv_cc_hooks_status ──────────────────────────────────────────────────────
+# Does a Claude Code settings file hold every hook the repo's template carries?
+#
+# Row 264a6318: the VM held all 8 hook event types and still lacked the template's SessionStart hook
+# that installs the context tick, so nobody was told when a session passed its budget. Counting event
+# types was not enough. Shared by preflight D8 and install-voice's post-install readback, so the two
+# cannot disagree about what "installed" means.
+#
+# Requires:
+#   - $1 is the settings.json path, $2 the hooks template path, $3 the directory holding merge_cc_hooks.py
+# Ensures:
+#   - prints OK and returns 0 when all 8 event types are present and every template hook command is
+#     present under its event (compared by merge_cc_hooks.normalise_command, so the interpreter
+#     spelling is no difference)
+#   - prints the missing event types, comma-separated, and returns 1 when any type is missing
+#   - prints ABSENT:<event> <script>, ... and returns 1 when a template hook command is missing
+#   - prints UNREADABLE and returns 2 when the settings file cannot be read
+#   - prints ERR and returns 3 when it is not parseable JSON
+#   - prints NOTEMPLATE and returns 4 when the template or the helper cannot be read: never a pass
+pfv_cc_hooks_status() {
+    local settings="$1" template="$2" libdir="$3"
+    [ -r "$settings" ] || { printf 'UNREADABLE'; return 2; }
+    python3 - "$settings" "$template" "$libdir" <<'PY'
+import sys, json, os
+want = {"SessionStart","SessionEnd","UserPromptSubmit","PreToolUse","PostToolUse","Stop","Notification","PermissionRequest"}
+try:
+    hooks = json.load( open( sys.argv[1] ) ).get( "hooks", {} ) or {}
+except Exception:
+    print( "ERR", end="" ); raise SystemExit( 3 )
+types = ",".join( sorted( want - set( hooks ) ) )
+if types:
+    print( types, end="" ); raise SystemExit( 1 )
+try:
+    sys.path.insert( 0, sys.argv[3] )
+    from merge_cc_hooks import commands_by_event, normalise_command
+    template = json.load( open( sys.argv[2] ) )[ "hooks" ]
+except Exception:
+    print( "NOTEMPLATE", end="" ); raise SystemExit( 4 )
+def script_of( command ):
+    # The first word naming a .py file, by its base name; the whole command when there is none.
+    words = [ w.strip( '"' ) for w in command.split() ]
+    return next( ( os.path.basename( w ) for w in words if w.endswith( ".py" ) ), command )
+live   = { event: { normalise_command( c ) for c in cmds } for event, cmds in commands_by_event( hooks ).items() }
+absent = [ f"{event} {script_of( c )}" for event, cmds in sorted( commands_by_event( template ).items() )
+           for c in cmds if normalise_command( c ) not in live.get( event, set() ) ]
+if absent:
+    print( "ABSENT:" + ", ".join( absent ), end="" ); raise SystemExit( 1 )
+print( "OK", end="" )
+PY
+}
+
 # ── pfv_flow_ratio_status ────────────────────────────────────────────────────
 # The test host's closed-vs-new ratio gate values, as RULED 2026-09-30 ~19:58 EDT (row 08691779,
 # Mr. Radio's call, Rick delegated it): window 24h, allow_below 2.0. A near-empty store needs the

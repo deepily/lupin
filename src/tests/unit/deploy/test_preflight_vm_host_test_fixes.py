@@ -305,7 +305,9 @@ def test_D8_settings_without_the_tick_installer_block_naming_it( venue ):
     hit = _line( out, "CC hooks STALE" )
     assert "[FAIL]" in hit and f"SessionStart {TICK_INSTALL}" in hit
     assert "register_session.py" not in hit, "a hook that is present is not named"
-    assert "src/scripts/lupin-vm.sh install-voice" in _remedy_after( out, "CC hooks STALE" )
+    # A plain install refuses this very case (the VM's SessionStart entry groups one of the template's two hooks),
+    # so a remedy without the force would send the operator to a command that changes nothing.
+    assert "from the dev box: LUPIN_INSTALL_FORCE_HOOKS=1 src/scripts/lupin-vm.sh install-voice" in _remedy_after( out, "CC hooks STALE" )
     assert _blocking( out ) == baseline + 1
 
 

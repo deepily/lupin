@@ -15,6 +15,7 @@ assertion in this file is one that cannot fail.
 
 The Python in this file is itself 100%-covered when the suite runs.
 """
+import json
 import os
 import shutil
 import subprocess
@@ -1195,7 +1196,7 @@ _INSTALLER_LINE = "bash /mnt/lupin-data/lupin/src/scripts/install-cosa-voice.sh 
 def _install_voice_dry_run( vm=None, **extra ):
     """Ensures: dry-runs install-voice on lupin-vm.sh, or the copy at vm, with no ambient block."""
     vm = vm or os.path.join( PROJECT_ROOT, "src/scripts/lupin-vm.sh" )
-    env = { k: v for k, v in os.environ.items() if k != "LUPIN_MCP_CONFIG_BLOCK" }
+    env = { k: v for k, v in os.environ.items() if k not in ( "LUPIN_MCP_CONFIG_BLOCK", "LUPIN_INSTALL_FORCE_HOOKS" ) }
     env.update( LUPIN_GCP_PROJECT_ID="example-project", **extra )
     return subprocess.run( [ "bash", vm, "--dry-run", "install-voice" ], capture_output=True, text=True, env=env )
 
@@ -1215,12 +1216,130 @@ def test_the_vm_script_has_a_dry_runnable_step_that_runs_the_installer_on_the_vm
     assert "LUPIN_MCP_CONFIG_BLOCK" not in out, "unset on the dev box means the block comes from the compose file"
 
 
-def _readback( tmp_path, claude_json ):
+_FORCE_LINE = "export LUPIN_INSTALL_FORCE_HOOKS=1"
+
+
+def test_install_voice_passes_no_force_unless_the_dev_box_sets_it():
+    r = _install_voice_dry_run()
+    assert r.returncode == 0, r.stderr
+    assert not [ l for l in r.stderr.split( "\n" ) if l.startswith( "export LUPIN_INSTALL_FORCE_HOOKS" ) ]
+
+
+def test_install_voice_passes_the_hook_force_to_the_vm_just_before_the_installer():
+    # Row 264a6318: the VM's hook merge refused a differently grouped entry, so the preflight remedy names
+    # the force; it must reach the installer on the VM, not stop on the dev box.
+    r = _install_voice_dry_run( LUPIN_INSTALL_FORCE_HOOKS="1" )
+    assert r.returncode == 0, r.stderr
+    lines = r.stderr.split( "\n" )
+    assert lines.count( _FORCE_LINE ) == 1
+    assert lines.index( _FORCE_LINE ) + 1 == lines.index( _INSTALLER_LINE )
+
+
+def test_install_voice_passes_no_force_for_an_explicit_zero():
+    r = _install_voice_dry_run( LUPIN_INSTALL_FORCE_HOOKS="0" )
+    assert r.returncode == 0, r.stderr
+    assert _FORCE_LINE not in r.stderr.split( "\n" )
+
+
+def test_install_voice_refuses_a_force_value_other_than_0_or_1():
+    r = _install_voice_dry_run( LUPIN_INSTALL_FORCE_HOOKS="yes" )
+    assert r.returncode != 0
+    assert "LUPIN_INSTALL_FORCE_HOOKS must be 0 or 1 (got 'yes')" in r.stdout + r.stderr
+    assert _INSTALLER_LINE not in r.stderr.split( "\n" )
+
+
+TEMPLATE_PATH = os.path.join( PROJECT_ROOT, "src/conf/claude-code-hooks.json" )
+LIB_DIR       = os.path.join( PROJECT_ROOT, "src/scripts/lib" )
+TICK_INSTALL  = "install_context_pressure_tick.py"
+
+with open( TEMPLATE_PATH, encoding="utf-8" ) as _handle:
+    _FULL_HOOKS = { "hooks": json.load( _handle )[ "hooks" ] }
+
+
+def _hooks_without( script ):
+    """
+    The template's hooks as a settings dict, less every hook whose command names script.
+
+    Ensures:
+        - returns a new dict; an entry left with no hooks is dropped
+    """
+    out = {}
+    for event, entries in _FULL_HOOKS[ "hooks" ].items():
+        kept = [ { **e, "hooks": [ h for h in e[ "hooks" ] if script not in h[ "command" ] ] } for e in entries ]
+        out[ event ] = [ e for e in kept if e[ "hooks" ] ]
+    return { "hooks": out }
+
+
+# ═════════════════════════════════════════════════════════════
+# pfv_cc_hooks_status (row 264a6318)
+# ═════════════════════════════════════════════════════════════
+
+def _hooks_status( tmp_path, settings, template=TEMPLATE_PATH, libdir=LIB_DIR ):
+    """Ensures: runs pfv_cc_hooks_status on settings (a dict, a raw string, or None for no file)."""
+    path = tmp_path / "settings.json"
+    if settings is not None: path.write_text( settings if isinstance( settings, str ) else json.dumps( settings ) )
+    return _run( f"pfv_cc_hooks_status '{path}' '{template}' '{libdir}'" )
+
+
+def test_hooks_status_passes_settings_holding_the_whole_template( tmp_path ):
+    r = _hooks_status( tmp_path, _FULL_HOOKS )
+    assert ( r.returncode, r.stdout ) == ( 0, "OK" )
+
+
+def test_hooks_status_names_the_missing_tick_installer_and_nothing_present( tmp_path ):
+    r = _hooks_status( tmp_path, _hooks_without( TICK_INSTALL ) )
+    assert ( r.returncode, r.stdout ) == ( 1, f"ABSENT:SessionStart {TICK_INSTALL}" )
+
+
+def test_hooks_status_names_missing_event_types_first( tmp_path ):
+    r = _hooks_status( tmp_path, { "hooks": { "Stop": [] } } )
+    assert r.returncode == 1
+    assert r.stdout == "Notification,PermissionRequest,PostToolUse,PreToolUse,SessionEnd,SessionStart,UserPromptSubmit"
+
+
+@pytest.mark.parametrize( "settings, rc, word", [ ( None, 2, "UNREADABLE" ), ( "{oops", 3, "ERR" ) ] )
+def test_hooks_status_unreadable_and_unparseable( tmp_path, settings, rc, word ):
+    r = _hooks_status( tmp_path, settings )
+    assert ( r.returncode, r.stdout ) == ( rc, word )
+
+
+@pytest.mark.parametrize( "which", [ "template", "libdir" ] )
+def test_hooks_status_cannot_compare_is_4_never_a_pass( tmp_path, which ):
+    kwargs = { which: str( tmp_path / "nowhere" ) }
+    r = _hooks_status( tmp_path, _FULL_HOOKS, **kwargs )
+    assert ( r.returncode, r.stdout ) == ( 4, "NOTEMPLATE" )
+
+
+def test_the_hook_readback_after_install_passes_when_every_template_hook_is_there( tmp_path ):
+    r = _readback( tmp_path, json.dumps( { "mcpServers": { "cosa-voice": _entry( _GOOD_VALUE ) } } ) )
+    assert r.returncode == 0, r.stderr
+    assert "hooks: every template hook command is in settings.json" in r.stdout.split( "\n" )
+    assert r.stdout.rstrip().endswith( "REACHED-THE-END" )
+
+
+def test_the_hook_readback_after_install_fails_loudly_naming_the_missing_hook( tmp_path ):
+    # The VM as measured: a refused merge left settings.json without the tick installer, and install-voice said nothing.
+    r = _readback( tmp_path, json.dumps( { "mcpServers": { "cosa-voice": _entry( _GOOD_VALUE ) } } ), settings=_hooks_without( TICK_INSTALL ) )
+    assert r.returncode == 1
+    assert f"HOOK READBACK FAILED (rc=1; 1 = a hook type or template hook is missing, 2 = unreadable, 3 = unparseable, 4 = cannot compare): ABSENT:SessionStart {TICK_INSTALL}" in r.stderr
+    assert "re-run from the dev box with LUPIN_INSTALL_FORCE_HOOKS=1" in r.stderr
+    assert "REACHED-THE-END" not in r.stdout
+
+
+def test_the_hook_readback_after_install_fails_when_settings_json_is_absent( tmp_path ):
+    r = _readback( tmp_path, json.dumps( { "mcpServers": { "cosa-voice": _entry( _GOOD_VALUE ) } } ), settings=None )
+    assert r.returncode == 2
+    assert "HOOK READBACK FAILED (rc=2" in r.stderr
+
+
+def _readback( tmp_path, claude_json, settings=_FULL_HOOKS ):
     """
     Run the part of the remote command that follows the installer, here.
 
     Requires:
         - claude_json is the text of the fake home's .claude.json, or None for no file
+        - settings is the dict written as the fake home's .claude/settings.json, or None for no file;
+          by default it holds every template hook, so the hook readback passes
 
     Ensures:
         - takes the lines after the installer line from the real dry run, points the VM
@@ -1231,10 +1350,13 @@ def _readback( tmp_path, claude_json ):
     installer = lines.index( _INSTALLER_LINE )
     assert lines[ 0 ] == "set -e"    # the remote command is the whole of stderr; the log line goes to stdout
     tail = "\n".join( lines[ installer + 1 : ] )
-    assert tail.count( "/mnt/lupin-data/lupin" ) == 2, tail
+    assert tail.count( "/mnt/lupin-data/lupin" ) == 4, tail    # the registration reader, the resolver, the template, the lib dir
     script = "set -e\n" + tail.replace( "/mnt/lupin-data/lupin", PROJECT_ROOT ) + "\necho REACHED-THE-END\n"
     home = tmp_path / "home"; home.mkdir()
     if claude_json is not None: ( home / ".claude.json" ).write_text( claude_json )
+    if settings is not None:
+        ( home / ".claude" ).mkdir()
+        ( home / ".claude" / "settings.json" ).write_text( json.dumps( settings ) )
     return subprocess.run( [ "bash", "-c", script ], capture_output=True, text=True, env=dict( os.environ, HOME=str( home ) ) )
 
 

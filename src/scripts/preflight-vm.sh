@@ -1373,39 +1373,18 @@ fi
 SETTINGS="$HOME/.claude/settings.json"
 HOOKS_TEMPLATE="$REPO_ROOT/src/conf/claude-code-hooks.json"
 if [ -r "$SETTINGS" ] && command -v python3 >/dev/null 2>&1; then
-    got="$( python3 - "$SETTINGS" "$HOOKS_TEMPLATE" "$REPO_ROOT/src/scripts/lib" <<'PY' 2>/dev/null
-import sys, json, os
-want = {"SessionStart","SessionEnd","UserPromptSubmit","PreToolUse","PostToolUse","Stop","Notification","PermissionRequest"}
-try:
-    hooks = json.load( open( sys.argv[1] ) ).get( "hooks", {} ) or {}
-except Exception:
-    print( "ERR" ); raise SystemExit
-types = ",".join( sorted( want - set( hooks ) ) )
-if types:
-    print( types ); raise SystemExit
-try:
-    sys.path.insert( 0, sys.argv[3] )
-    from merge_cc_hooks import commands_by_event, normalise_command
-    template = json.load( open( sys.argv[2] ) )[ "hooks" ]
-except Exception:
-    print( "NOTEMPLATE" ); raise SystemExit
-def script_of( command ):
-    # The first word naming a .py file, by its base name; the whole command when there is none.
-    words = [ w.strip( '"' ) for w in command.split() ]
-    return next( ( os.path.basename( w ) for w in words if w.endswith( ".py" ) ), command )
-live   = { event: { normalise_command( c ) for c in cmds } for event, cmds in commands_by_event( hooks ).items() }
-absent = [ f"{event} {script_of( c )}" for event, cmds in sorted( commands_by_event( template ).items() )
-           for c in cmds if normalise_command( c ) not in live.get( event, set() ) ]
-print( ( "ABSENT:" + ", ".join( absent ) ) if absent else "OK" )
-PY
-)"
+    # The check lives in the lib, shared with install-voice's post-install readback (pfv_cc_hooks_status).
+    got="$( pfv_cc_hooks_status "$SETTINGS" "$HOOKS_TEMPLATE" "$REPO_ROOT/src/scripts/lib" 2>/dev/null )" || true
     case "$got" in
         OK)  report pass BLOCK "all 8 CC hook event-types present in settings.json, and every template hook command" ;;
         ERR) report unknown BLOCK "settings.json unparseable" "python3 -m json.tool $SETTINGS" ;;
         NOTEMPLATE) report unknown BLOCK "cannot compare settings.json with the hooks template $HOOKS_TEMPLATE" \
                        "git -C $REPO_ROOT status -- src/conf/claude-code-hooks.json src/scripts/lib/merge_cc_hooks.py" ;;
+        # A plain install refuses exactly here when a live entry groups template hooks differently, so the
+        # remedy names the force. The force replaces the whole hooks key (a .bak copy is kept), so it also
+        # drops any live hook the template lacks; the remedy says to check for one first.
         ABSENT:*) report fail BLOCK "CC hooks STALE: settings.json lacks template hooks: ${got#ABSENT:}" \
-                       "$VOICE_INSTALL (it writes the hooks from src/conf/claude-code-hooks.json)" ;;
+                       "from the dev box: LUPIN_INSTALL_FORCE_HOOKS=1 src/scripts/lupin-vm.sh install-voice (a plain install refuses when a live entry groups the hooks differently; the force keeps a .bak copy and drops any live hook the template lacks, so check for one first)" ;;
         *)   report fail BLOCK "CC hooks MISSING: $got" \
                        "$VOICE_INSTALL (it writes the hooks from src/conf/claude-code-hooks.json)" ;;
     esac

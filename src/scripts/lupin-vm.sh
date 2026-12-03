@@ -217,7 +217,8 @@ Dev-box CLI parity (make the VM host feel like your dev box) — RUN FROM THE DE
                           back. It removes and re-adds the cosa-voice entry in the VM user's Claude
                           Code config, so any hand-added env on that entry is dropped. It also
                           overwrites the "hooks" key of ~/.claude/settings.json from the repo's
-                          template (a .bak-<epoch> copy is kept each run), may build ~/.venv-lupin-mcp and
+                          template (a .bak-<epoch> copy is kept each run; LUPIN_INSTALL_FORCE_HOOKS=1 on the
+                          dev box is passed through, for when the merge refuses), may build ~/.venv-lupin-mcp and
                           add its export to ~/.bashrc, and sends one test notification when the
                           server is up. Needs, in order: a checkout, install-cli, push-env (writes
                           ~/.lupin/config) and push-unversioned (delivers the notification key).
@@ -1479,18 +1480,32 @@ echo 'NEXT (manual, interactive): open a fresh shell, run  claude  once, complet
         # value is checked to resolve: the installer hides the CLI's stderr and its own verify
         # step is a notification, not a readback. A failed read says why before it stops; a
         # bare non-zero exit after the installer's "complete" banner explains nothing.
+        # The hooks are read back too, with the same check as preflight D8 (pfv_cc_hooks_status, row
+        # 264a6318): a refused hook merge is only a warning inside the installer, and it left the VM
+        # without the context-tick installer hook.
+        # LUPIN_INSTALL_FORCE_HOOKS=1 on the dev box is passed to the VM (row 264a6318): the hook merge
+        # refuses a live entry that groups template hooks differently, which is how the VM kept stale hooks.
+        VOICE_FORCE=""
+        case "${LUPIN_INSTALL_FORCE_HOOKS:-0}" in
+            0) ;;
+            1) VOICE_FORCE="export LUPIN_INSTALL_FORCE_HOOKS=1
+" ;;
+            *) die "LUPIN_INSTALL_FORCE_HOOKS must be 0 or 1 (got '$LUPIN_INSTALL_FORCE_HOOKS')" ;;
+        esac
         RCMD_VOICE="set -e
 export PATH=\"\$HOME/.local/bin:\$PATH\"
 export LUPIN_ROOT=$VM_ROOT
 export LUPIN_CC_VENV=\"\$HOME/.venv-lupin-mcp\"
-bash $VM_ROOT/src/scripts/install-cosa-voice.sh --config-block=$VOICE_BLOCK
+${VOICE_FORCE}bash $VM_ROOT/src/scripts/install-cosa-voice.sh --config-block=$VOICE_BLOCK
 . $VM_ROOT/src/scripts/lib/preflight-vm-lib.sh
 registered=\"\$( pfv_mcp_registration_env \"\$HOME/.claude.json\" cosa-voice LUPIN_CONFIG_MGR_CLI_ARGS )\" || { rc=\$?; echo \"READBACK FAILED (reader rc=\$rc; 1 = these scopes lack the variable, 2 = not registered, 3 = wrong shape, 4 = unreadable): \$registered\" >&2; exit \$rc; }
 echo \"registered LUPIN_CONFIG_MGR_CLI_ARGS, as scope then value:\"
 echo \"\$registered\"
 echo \"\$registered\" | while IFS=\$'\\t' read -r scope value; do
     why=\"\$( pfv_config_mgr_args_resolve \"\$value\" $VM_ROOT )\" || { echo \"READBACK FAILED: the \$scope registration does not resolve: \$why\" >&2; exit 1; }
-done"
+done
+hooks=\"\$( pfv_cc_hooks_status \"\$HOME/.claude/settings.json\" $VM_ROOT/src/conf/claude-code-hooks.json $VM_ROOT/src/scripts/lib )\" || { rc=\$?; echo \"HOOK READBACK FAILED (rc=\$rc; 1 = a hook type or template hook is missing, 2 = unreadable, 3 = unparseable, 4 = cannot compare): \$hooks\" >&2; echo \"  a refused hook merge leaves the old hooks: check settings.json holds no hook the template lacks, then re-run from the dev box with LUPIN_INSTALL_FORCE_HOOKS=1\" >&2; exit \$rc; }
+echo \"hooks: every template hook command is in settings.json\""
         if [ "$DRY_RUN" -eq 1 ]; then
             log "(dry-run) register cosa-voice on VM:"
             printf '%s\n' "$RCMD_VOICE" >&2
