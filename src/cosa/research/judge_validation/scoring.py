@@ -21,6 +21,7 @@ import argparse
 import concurrent.futures
 import json
 import pathlib
+import re
 import sys
 
 from cosa.agents.prediction_engine import answer_judge, answer_tagger
@@ -42,6 +43,8 @@ WORKERS         = 4
 IDENTITY_FILE   = "judge-identity.json"
 ATOM_FIELDS     = ( "atom", "span" )
 ATOM_NOTE       = "Both match rules were chosen after seeing the counts, and neither is a pass line."
+# One condition written as text: <atom> [<source>: "<span>"], as reader-2 of validation-merged-v2 wrote 122 of its conditions.
+CONDITION_TEXT  = re.compile( r'(?P<atom>.+?) \[(?P<source>[a-z ]+): "(?P<span>.*)"\]', re.S )
 EXIT_FAILED     = 1
 EXIT_REFUSED    = 2
 
@@ -579,13 +582,33 @@ def build_report( sample, verdicts, labels, key, recorded, current, floor_unit, 
     }
 
 
+def condition_fields( condition, where ):
+    """
+    Read one condition of a reference row as a dict, in either of its two written shapes.
+
+    Requires:
+        - where names the file and pair, for the error
+
+    Ensures:
+        - a dict is returned unchanged
+        - a string written <atom> [<source>: "<span>"] returns { atom, source, span }, each exactly as written
+    Raises:
+        - LabellingError BAD_LABEL for a string of any other shape, or a value that is neither a dict nor a string
+    """
+    if isinstance( condition, dict ): return condition
+    found = CONDITION_TEXT.fullmatch( condition ) if isinstance( condition, str ) else None
+    if found is None: raise er.LabellingError( er.BAD_LABEL, f"{where}: a condition is neither {{ atom, span }} nor text written <atom> [<source>: \"<span>\"]" )
+    return found.groupdict()
+
+
 def atom_figures( pair_ids, files ):
     """
     Measure how two readers agree on the conditions they named.
 
     Requires:
         - files is { reader name: path }; each file has one JSON line per pair: pair_id and conditions, a list
-          of { atom, span }, the atom in the reader's words and the span quoted from the answer
+          of { atom, span }, the atom in the reader's words and the span quoted from the answer, or of text
+          written <atom> [<source>: "<span>"], read by condition_fields
 
     Ensures:
         - returns { note, reference, other, atom, span }: the first name in order is the reference, and note is ATOM_NOTE
@@ -595,7 +618,8 @@ def atom_figures( pair_ids, files ):
 
     Raises:
         - ValueError unless there are two readers, each holding every pair id once and no other, with both fields
-        - LabellingError BAD_LABEL as atom_agreement raises it, for a blank atom or span
+        - LabellingError BAD_LABEL as atom_agreement raises it, for a blank atom or span, and as condition_fields
+          raises it, for a condition of neither shape
     """
     if len( files ) != 2: raise ValueError( "atom agreement needs two readers' reference files" )
     names, held = sorted( files ), {}
@@ -607,7 +631,8 @@ def atom_figures( pair_ids, files ):
     out = { "note": ATOM_NOTE, "reference": names[ 0 ], "other": names[ 1 ] }
     for field in ATOM_FIELDS:
         try:
-            sides = [ { pair_id: [ " ".join( c[ field ].lower().split() ).strip( " .,;:\"'" ) for c in held[ name ][ pair_id ][ "conditions" ] ]
+            sides = [ { pair_id: [ " ".join( condition_fields( c, f"{files[ name ]} pair {pair_id}" )[ field ].lower().split() ).strip( " .,;:\"'" )
+                                   for c in held[ name ][ pair_id ][ "conditions" ] ]
                         for pair_id in pair_ids } for name in names ]
         except KeyError as error:
             raise ValueError( f"a reference row lacks the field {error}" ) from error

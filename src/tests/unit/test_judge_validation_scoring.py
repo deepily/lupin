@@ -6,10 +6,12 @@ Figures are written as literals worked from the planted counts.
 
 import json
 import pathlib
+import re
 
 import pytest
 
 from cosa.agents.prediction_engine import answer_judge as aj
+from cosa.repo.labelling import errors as er
 from cosa.research.judge_validation import scoring
 
 IDENTITY = { "model": "m", "rubric_sha256": "r", "prompt_sha256": "p" }
@@ -494,6 +496,24 @@ def test_one_reader_a_repeated_pair_or_a_missing_field_is_refused( tmp_path ):
     bare.write_text( "".join( json.dumps( { "pair_id": p, "conditions": [ { "atom": "x" } ] } ) + "\n" for p in ( "p1", "p2" ) ) )
     with pytest.raises( ValueError, match="lacks the field 'span'" ):
         scoring.atom_figures( [ "p1", "p2" ], { "a": good, "b": str( bare ) } )
+
+
+def test_a_condition_written_as_text_counts_the_same_as_its_dict( tmp_path ):
+    text = tmp_path / "t.jsonl"
+    rows = { "p1": [ 'Only today [card: "only today"]', 'keep the log [answer: "keep the log"]', 'no push [question: "do not push"]' ], "p2": [] }
+    text.write_text( "".join( json.dumps( { "pair_id": p, "conditions": held } ) + "\n" for p, held in rows.items() ) )
+    as_dicts = scoring.atom_figures( [ "p1", "p2" ], { "a": references( tmp_path / "a.jsonl", ONE ), "b": references( tmp_path / "b.jsonl", ONE ) } )
+    as_text  = scoring.atom_figures( [ "p1", "p2" ], { "a": references( tmp_path / "a.jsonl", ONE ), "b": str( text ) } )
+    assert as_text == as_dicts and as_text[ "span" ][ "shared_atoms" ] == 3
+    assert scoring.condition_fields( 'go [card: "say "yes" now"]', "w" ) == { "atom": "go", "source": "card", "span": 'say "yes" now' }
+
+
+@pytest.mark.parametrize( "condition", [ "only today", 'go [card: "x"] trailing', 'go [card: x]', 7, None ] )
+def test_a_condition_of_neither_shape_is_refused_by_name( tmp_path, condition ):
+    bad = tmp_path / "x.jsonl"
+    bad.write_text( "".join( json.dumps( { "pair_id": p, "conditions": [ condition ] if p == "p2" else [] } ) + "\n" for p in ( "p1", "p2" ) ) )
+    with pytest.raises( er.LabellingError, match=rf"^BAD_LABEL: {re.escape( str( bad ) )} pair p2: a condition is neither" ):
+        scoring.atom_figures( [ "p1", "p2" ], { "a": references( tmp_path / "a.jsonl", ONE ), "b": str( bad ) } )
 
 
 def test_the_report_command_carries_atom_agreement_and_its_input_shas( tmp_path, capsys ):
