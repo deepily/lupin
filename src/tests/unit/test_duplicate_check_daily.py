@@ -1031,6 +1031,15 @@ def test_the_run_lock_is_refused_while_another_process_holds_it_and_is_free_once
     with dd.run_lock( tmp_path ) as again: assert again is True, "and the lock is let go when the block ends"
 
 
+def test_a_cron_run_holding_job_runs_own_lock_still_takes_the_run_lock_and_a_second_run_is_refused( tmp_path ):
+    from lupin_mcp import job_run
+    folder = tmp_path / "duplicate-check-daily"
+    with job_run.job_lock( folder / "job-summary.json" ) as wrapper:
+        with dd.run_lock( tmp_path ) as first:
+            with dd.run_lock( tmp_path ) as second: assert ( wrapper, first, second ) == ( True, True, False )
+    assert sorted( p.name for p in folder.iterdir() ) == sorted( [ job_run.LOCK_FILE, dd.RUN_LOCK ] ), "two files, so the wrapper's lock never refuses the check it started"
+
+
 def test_a_second_run_exits_cleanly_without_running_while_one_holds_the_lock( repo, tmp_path, monkeypatch ):
     monkeypatch.setattr( dd.model_transport, "configure", lambda path=None: None )
     calls = []

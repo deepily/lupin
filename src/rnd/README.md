@@ -263,6 +263,8 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 
 **Code reuse review**: [**The split answer judge and its tag checks (2026-12-02)**](v0.2.5/2026.12.02-answer-split-judge-reuse-review.md) — row `bcaf9569`. The rulings and outcome lines for `answer_tagger` and `tag_checks`.
 
+**Code reuse review**: [**The duplicate check's run lock delegates to the job lock (2026-12-02)**](v0.2.5/2026.12.02-run-lock-delegation-reuse-review.md) — row `3ece6477`. Why the lock stays, on its own file, and the outcome line.
+
 **Code reuse review**: [**One reply rule for the three operator-message senders (2026-12-02)**](v0.2.5/2026.12.02-operator-message-receipt-reuse-review.md) — row `25755c00`. The ruling and outcome line for `operatorMessageReceipt`.
 
 **Code reuse review**: [**Ten definitions of the scheduled-job resilience fix (2026-12-02)**](v0.2.5/2026.12.02-job-resilience-reuse-review.md) — row `014b5287`. The rulings and outcome lines for the eight new `job_run` functions, `catch_up_schedule` and `LiveDeps.lock_since`.

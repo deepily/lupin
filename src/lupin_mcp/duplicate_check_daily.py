@@ -10,7 +10,6 @@ definition of the tree, and the ones left to judge are drained over several runs
 import argparse
 import contextlib
 import datetime
-import fcntl
 import functools
 import json
 import math
@@ -39,6 +38,7 @@ from lupin_mcp import duplicate_check_audit as audit
 from lupin_mcp import duplicate_check_filing as filing
 from lupin_mcp import duplicate_check_history as history
 from lupin_mcp import duplicate_check_status as status_mod
+from lupin_mcp import job_run
 from lupin_mcp import job_summary as job_summary_mod
 from lupin_mcp import reuse_behaviour as behaviour
 from lupin_mcp import reuse_exit_gate as eg
@@ -1295,7 +1295,6 @@ def live_auditor( findings, folder, root=None ):
                               max_pending=rs.pending_cap_for( ctx ) )
 
 
-@contextlib.contextmanager
 def run_lock( data_dir ):
     """
     Hold the run lock for the length of one run, or say another run holds it.
@@ -1304,20 +1303,11 @@ def run_lock( data_dir ):
         - data_dir is the fleet data folder the result files go under
 
     Ensures:
-        - yields True when this process took an exclusive lock on RUN_LOCK in the check's folder, and keeps it until the block ends
-        - yields False at once, waiting for nothing, when another live process holds it
-        - the operating system drops the lock when its holder ends, so a run that was killed leaves nothing behind
-        - the lock file is never removed, which keeps two processes from locking two different files
+        - returns job_run.job_lock on RUN_LOCK in the check's folder, so it yields True while this process holds it and False at once when another does
+        - RUN_LOCK is not job_run's own lock file beside it: a cron run already holds that one, and the check it starts must still take this one
+        - hand runs, the carry command and the self-consistency pass take only this lock, so it is the one that keeps them off a cron run
     """
-    folder = pathlib.Path( data_dir ).joinpath( *FOLDER )
-    folder.mkdir( parents=True, exist_ok=True )
-    with open( folder / RUN_LOCK, "a" ) as handle:
-        try: fcntl.flock( handle, fcntl.LOCK_EX | fcntl.LOCK_NB )
-        except BlockingIOError:
-            yield False
-            return
-        try: yield True
-        finally: fcntl.flock( handle, fcntl.LOCK_UN )
+    return job_run.job_lock( pathlib.Path( data_dir ).joinpath( *FOLDER, RUN_LOCK ), name=RUN_LOCK )
 
 
 def resolve_ceiling( ceiling, cap, config=None, repo=chs.DEFAULT_REPO ):

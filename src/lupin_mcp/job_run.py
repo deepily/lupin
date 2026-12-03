@@ -106,14 +106,15 @@ def auth_failure( text ):
 
 
 @contextlib.contextmanager
-def job_lock( summary_path ):
+def job_lock( summary_path, name=LOCK_FILE ):
     """
     Hold the job's run lock for one run, or say another run holds it.
 
     Requires:
         - summary_path is where the job's summary lives; the lock file goes beside it
+        - name is the lock file's name, LOCK_FILE unless a command run under job_run takes a second lock of its own in the same folder
     Ensures:
-        - yields True when this process took an exclusive lock on LOCK_FILE, and keeps it until the block ends
+        - yields True when this process took an exclusive lock on the file called name, and keeps it until the block ends
         - yields False, holding nothing, when another process holds it
         - yields True, with one line on stderr, when the lock file cannot be opened: before the lock existed the job ran, and a lock that cannot be taken must not stop it
         - the operating system drops the lock when its holder ends, so a killed run leaves nothing behind; the file is never removed
@@ -122,9 +123,9 @@ def job_lock( summary_path ):
     folder = pathlib.Path( summary_path ).parent
     try:
         folder.mkdir( parents=True, exist_ok=True )
-        handle = open( folder / LOCK_FILE, "a" )
+        handle = open( folder / name, "a" )
     except OSError as error:
-        print( f"job_run: could not open {folder / LOCK_FILE} ({error}); running without the lock", file=sys.stderr )
+        print( f"job_run: could not open {folder / name} ({error}); running without the lock", file=sys.stderr )
         yield True
         return
     with handle:

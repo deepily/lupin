@@ -11,7 +11,7 @@ pins:
   - lupin_mcp.duplicate_check_daily.live_urgent@6453f12e3d
   - lupin_mcp.duplicate_check_daily.live_rows_by_mark@89ca80f58d
   - lupin_mcp.duplicate_check_daily.finish@35c37689a9
-  - lupin_mcp.duplicate_check_daily.run_lock@819b3ad17e
+  - lupin_mcp.duplicate_check_daily.run_lock@3d2197dd29
   - lupin_mcp.duplicate_check_daily.exit_code@5ef0282ce7
 ---
 # Duplicate check daily: hourly slots, alerts and the run lock
@@ -33,5 +33,6 @@ The hourly mode of `lupin_mcp.duplicate_check_daily` (`--adaptive`), the alerts 
 - `finish` rewrites the job summary after a run, using that count when the hook gives one. It marks its own rows by the run's key prefix. A failed write is printed to stderr and never fails the job ([[duplicate-check-status-snapshot]]).
 
 ## Lock and exit code
-- `run_lock( data_dir )` takes an exclusive, non-waiting lock on `run.lock` in the check's folder. It yields True while held, or False at once when another live run holds it. The system drops the lock when its holder ends, so a killed run leaves nothing behind.
+- `run_lock( data_dir )` calls `job_run.job_lock` on `run.lock` in the check's folder. It yields True while held, or False at once when another live run holds it. The system drops the lock when its holder ends, so a killed run leaves nothing behind.
+- A cron run already holds `job_run`'s own `job-run.lock` beside it. The check takes `run.lock` as well, because hand runs, the carry command and the self-consistency pass hold only that one.
 - `exit_code( docs )` is 3 when any run was refused by a guard, else 1 when any run failed, else 0.
