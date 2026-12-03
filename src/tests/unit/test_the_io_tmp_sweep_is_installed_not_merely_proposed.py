@@ -46,7 +46,7 @@ import subprocess
 import pytest
 
 import cosa.utils.util as cu
-from cosa.rest.job_registry import CATCH_UP_FLAG
+from cosa.rest.job_registry import CATCH_UP_FLAG, crontab_schedule
 
 # A line known to be in this host's crontab, used ONLY as a positive control.
 # If it ever goes away, these tests skip loudly rather than passing or failing on
@@ -108,16 +108,17 @@ def _daily_hours( lines ):
     """
     The hours the daily sweep line fires at.
 
-    The hourly catch-up line carries CATCH_UP_FLAG and an hour range such as 0-18,20-23.
-    It only retries a missed day, so it is not the daily slot and its hour is never read as one.
+    The hours come from job_registry.crontab_schedule, the same reading the jobs page makes. It leaves out
+    the hourly catch-up line, whose hour field is a range such as 0-18,20-23, so no range is parsed here.
 
     Requires:
         - lines is a crontab listing
     Ensures:
-        - returns one hour per daily sweep line, in listing order
-        - a catch-up line is left out before any hour field is parsed
+        - returns one hour per five-field line tagged with the sweep's cron_tag, in listing order
+        - the catch-up line and the @reboot line add no hour
     """
-    return [ int( ln.split()[ 1 ] ) for ln in _sweep_lines( lines, "cron" ) if CATCH_UP_FLAG not in ln ]
+    schedule = crontab_schedule( "\n".join( lines ), _sweep_job()[ "cron_tag" ] )
+    return [ int( entry[ "cron" ].split()[ 1 ] ) for entry in schedule if "cron" in entry ]
 
 
 @pytest.fixture( scope="module" )
