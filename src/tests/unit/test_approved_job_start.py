@@ -161,6 +161,18 @@ def test_a_yes_posted_with_an_api_key_starts_nothing_and_writes_nothing( world, 
 
 # ---- R10: a timeout to a service account starts nothing ----
 
+@pytest.mark.parametrize( "is_active", [ False, None ] )
+def test_a_due_default_to_a_deactivated_recipient_starts_nothing_and_writes_nothing( world, is_active ):
+    # Mr. Radio's ruling of 2 December 2026: the timeout acts in the person's name, so a deactivated person blocks it.
+    inactive = dict( PERSON, is_active=is_active )
+    card     = _card( world )
+    later    = MADE_AT + timedelta( seconds=61 )
+    outcome  = _start( world, card, now=later, lookup=lambda user_id: inactive )
+    assert outcome[ "started" ] is False and outcome[ "code" ] == "recipient_inactive"
+    assert world[ "flow" ].calls == [ ] and _spent( world ) == [ ]
+    assert _state( world, card, now=later, lookup=lambda user_id: inactive ) == ( "refused", "recipient_inactive" )
+
+
 def test_a_due_default_to_a_service_account_starts_nothing_and_writes_nothing( world ):
     card    = _card( world )
     later   = MADE_AT + timedelta( seconds=61 )

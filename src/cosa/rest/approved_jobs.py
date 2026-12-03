@@ -300,7 +300,8 @@ def approved_start_refusal( card, now, max_age, lookup=None ):
         - returns ( None, StartAs ) when the card starts, else ( StartRefusal, None ) naming the first failed condition
         - no_card, then bad_card for a payload this door did not write or a card that asked nothing
         - a due default of yes starts as the card's recipient, and only for a person's account:
-          no_recipient when the lookup gives None, which fails closed; timeout_needs_person for a service account
+          no_recipient when the lookup gives None, which fails closed; timeout_needs_person for a service account;
+          recipient_inactive for an account whose is_active is not True, which also fails closed
         - otherwise not_answered for no answer or a timed-out default that is not yes, declined for a no or a neither,
           api_key_yes for a yes on an API key, and not_recipient for a yes not on the recipient's own login
         - a yes on the recipient's own login starts as that login, a voice yes the same as a click
@@ -333,6 +334,8 @@ def _answer_verdict( card, now, max_age, lookup ):
             return proxy.StartRefusal( 404, "no_recipient", "The card's recipient could not be read, so the timed-out yes starts nothing yet." ), None
         if has_role( recipient, SERVICE_ACCOUNT_ROLE ):
             return proxy.StartRefusal( 403, "timeout_needs_person", "The card went to a service account, and silence starts nothing for it." ), None
+        if recipient.get( "is_active" ) is not True:
+            return proxy.StartRefusal( 403, "recipient_inactive", "The card's recipient is deactivated, and silence starts nothing for them." ), None
         start_as = StartAs( recipient_id, recipient[ "email" ], f"{proxy.TIMEOUT_STARTED_BY}{recipient_id}" )
     else:
         answer = card.response_value if isinstance( card.response_value, dict ) else { }
@@ -370,7 +373,7 @@ def approved_card_state( card, now, spent=None, max_age=None, lookup=None ):
           ( "waiting", None ) for an open question
         - a failed recipient lookup reads ( "waiting", None ) until max_age past the card's creation, then ( "refused", "no_recipient" ),
           so a passing fault never reports a no and then starts the job
-        - every other refusal is ( "refused", <code> ): api_key_yes, not_recipient, timeout_needs_person, too_old
+        - every other refusal is ( "refused", <code> ): api_key_yes, not_recipient, timeout_needs_person, recipient_inactive, too_old
     """
     max_age = proxy.max_age_seconds() if max_age is None else max_age
     if spent is not None:
