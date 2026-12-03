@@ -653,9 +653,9 @@ def test_library_versions_returns_none_for_a_missing_package( monkeypatch ):
 CUDA_FAULT = "CUDA error: unspecified launch failure\nCUDA kernel errors might be asynchronously reported"
 
 
-@pytest.fixture
+@pytest.fixture( autouse=True )
 def exit_timer():
-    """Mock the exit timer so no test can end the process; yields the mock."""
+    """Mock the exit timer for every test here, so none can end the process; yields it."""
     with patch( "lupin_model_server.main.threading.Timer" ) as timer:
         yield timer
 
@@ -680,7 +680,7 @@ def test_a_cuda_fault_in_transcribe_answers_503_turns_health_red_and_schedules_t
     assert "GPU fault, this instance is exiting: CUDA error: unspecified launch failure" in resp.json()[ "detail" ]
     health = client.get( "/health" )
     assert health.status_code == 503
-    assert health.json()[ "status" ] == "loading"
+    assert health.json()[ "status" ] == "faulted"
     assert health.json()[ "cuda_fault" ].startswith( "CUDA error: unspecified launch failure" )
     exit_timer.assert_called_once_with( 1.0, os._exit, args=( 3, ) )
     assert exit_timer.return_value.daemon is True
@@ -744,3 +744,34 @@ def test_a_faulted_state_is_not_ready_even_with_all_models_loaded():
     assert ms._state.is_ready() is True
     ms._state.cuda_fault = CUDA_FAULT
     assert ms._state.is_ready() is False
+
+
+@pytest.mark.parametrize( "error", [
+    torch.cuda.OutOfMemoryError( "CUDA out of memory. Tried to allocate 2.00 GiB" ),
+    RuntimeError( "CUDA error: out of memory\nCUDA kernel errors might be asynchronously reported" ),
+], ids=[ "allocator", "runtime-call" ] )
+def test_an_out_of_memory_error_passes_through_and_schedules_no_exit( exit_timer, error ):
+    """Out of memory can be one oversized request, not a broken GPU, so the instance stays."""
+    from lupin_model_server import main as ms
+
+    with pytest.raises( RuntimeError ) as caught:
+        with ms._exit_on_cuda_fault():
+            raise error
+
+    assert caught.value is error
+    assert ms._state.cuda_fault is None
+    exit_timer.assert_not_called()
+
+
+def test_an_error_that_names_cuda_but_is_not_a_cuda_error_schedules_no_exit( exit_timer ):
+    """The check is the phrase "CUDA error", not any mention of CUDA."""
+    from lupin_model_server import main as ms
+
+    error = RuntimeError( "Attempting to deserialize object on a CUDA device but torch.cuda.is_available() is False." )
+    with pytest.raises( RuntimeError ) as caught:
+        with ms._exit_on_cuda_fault():
+            raise error
+
+    assert caught.value is error
+    assert ms._state.cuda_fault is None
+    exit_timer.assert_not_called()

@@ -154,7 +154,7 @@ def _exit_on_cuda_fault():
         - wraps GPU inference only; any OutOfMemoryError retry happens inside the block
 
     Ensures:
-        - an exception whose message lacks "CUDA error" passes through unchanged
+        - an exception whose message lacks "CUDA error", or names "out of memory", passes through unchanged
         - on a CUDA error, _state.cuda_fault holds its first 200 characters, so /health answers 503
         - the first CUDA error schedules os._exit( CUDA_FAULT_EXIT_CODE ) after
           CUDA_FAULT_EXIT_DELAY_SECONDS; a later one schedules nothing more
@@ -165,10 +165,14 @@ def _exit_on_cuda_fault():
     try:
         yield
     except RuntimeError as exc:
-        if "CUDA error" not in str( exc ): raise
+        # Out of memory is not a broken context: it can be one oversized request. The
+        # allocator raises OutOfMemoryError ("CUDA out of memory"); other runtime calls,
+        # such as a cuBLAS workspace allocation, raise "CUDA error: out of memory".
+        message = str( exc )
+        if "CUDA error" not in message or "out of memory" in message: raise
         first_fault = _state.cuda_fault is None
         if first_fault:
-            _state.cuda_fault = str( exc )[ :200 ]
+            _state.cuda_fault = message[ :200 ]
             print( f"[CUDA-FAULT] exiting in {CUDA_FAULT_EXIT_DELAY_SECONDS}s so the instance is replaced: {_state.cuda_fault}", flush=True )
             timer = threading.Timer( CUDA_FAULT_EXIT_DELAY_SECONDS, os._exit, args=( CUDA_FAULT_EXIT_CODE, ) )
             timer.daemon = True
@@ -456,7 +460,7 @@ def health():
     _UPTIME.set( time.time() - _state.started_at )
     _update_vram_gauge()
     body = {
-        "status"         : "ready" if _state.is_ready() else "loading",
+        "status"         : "faulted" if _state.cuda_fault is not None else ( "ready" if _state.is_ready() else "loading" ),
         "models_loaded"  : list( _state.models_loaded ),
         "vram_used_mb"   : int( _VRAM_USED_MB._value.get() ) if hasattr( _VRAM_USED_MB, "_value" ) else None,
         "uptime_seconds" : int( time.time() - _state.started_at ),
