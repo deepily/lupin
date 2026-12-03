@@ -56,6 +56,11 @@ class WatcherCase( unittest.TestCase ):
         self.folder = os.path.join( self.root, "io", "jobs", "test-promotion" )
         self._write( os.path.join( scripts, "cron-job.sh" ), f'#!/usr/bin/env bash\necho "$@" >> {self.ran}\n', mode=0o755 )
         self._write( os.path.join( bin_dir, "crontab" ), f'#!/usr/bin/env bash\necho poll >> {self.polls}\necho "{self.cron_line}"\n', mode=0o755 )
+        # The scratch repo has no venv, so the watcher runs python3 from PATH. The host's python3 may not import
+        # lupin_mcp.daily_test_promotion (row a98b55b9), so the test's own bin folder, first on PATH, answers
+        # python3 with the interpreter running this suite.
+        self.python3 = os.path.join( bin_dir, "python3" )
+        self._write( self.python3, f'#!/usr/bin/env bash\nexec {sys.executable} "$@"\n', mode=0o755 )
         self._git( "init", "-q", "-b", "wip-x" )
         self._commit( "one" )
         self.log_file = os.path.join( self.root, "watcher.log" )
@@ -401,12 +406,10 @@ class TestDocsOnlyLandings( WatcherCase ):
 class TestAGateThatAnswersNonsense( WatcherCase ):
 
     def test_it_starts_nothing_and_says_so( self ):
-        # The watcher uses $LUPIN_ROOT/.venv/bin/python when it exists. This one answers the gate with a verdict
-        # the watcher does not know and hands every other call to the real interpreter.
+        # This python3 replaces the setUp one: it answers the gate with a verdict the watcher does not know and hands
+        # every other call to the real interpreter.
         tip  = self._tip()
-        venv = os.path.join( self.root, ".venv", "bin" )
-        os.makedirs( venv )
-        self._write( os.path.join( venv, "python" ),
+        self._write( self.python3,
                      '#!/usr/bin/env bash\n'
                      f'case " $* " in *" --landing-gate "*) echo "maybe {tip} 0 who knows"; exit 0 ;; esac\n'
                      f'exec {sys.executable} "$@"\n', mode=0o755 )
