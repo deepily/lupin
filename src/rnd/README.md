@@ -283,6 +283,8 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 
 **Code reuse review**: [**The MP3 upload answers 502 when the model server fails (2026-12-02)**](v0.2.5/2026.12.02-transcribe-upstream-502-reuse-review.md) — row `2521aaeb`. The rulings and outcome lines for `ModelServerHTTPError` in `speech_to_text_provider.py`.
 
+**Code reuse review**: [**Shadow audit parts B and C (2026-12-04)**](v0.2.5/2026.12.04-shadow-audit-parts-b-c-reuse-review.md) — row `ee2b9faf`. Rulings and outcome lines for the eight definitions parts B and C added; the backfill's own draw is folded into `duplicate_check_self_consistency.draw`.
+
 **Code reuse review**: [**One age helper for the arbiter (2026-12-04)**](v0.2.5/2026.12.04-arbiter-age-helper-reuse-review.md) — row `4541fbbd`. The ruling and outcome line for `fleet_data_model._age_seconds`, which `fleet_render` and `idle_roster` now call in place of their own copies.
 
 **Code reuse review**: [**The VM test server checks that its tester signs in (2026-12-02)**](v0.2.5/2026.12.02-test-vm-tester-login-reuse-review.md) — row `114e469a`. The rulings and outcome lines for `check_credentials` and `check_test_login.py`.

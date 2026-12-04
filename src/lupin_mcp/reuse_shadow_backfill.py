@@ -9,7 +9,7 @@ The plan is src/rnd/v0.2.5/2026.12.04-shadow-audit-weekend-drain-proposal.md, pa
 The population is the check_exists lookups the call log records inside the window.
 Each must have a receipt that loads and passes reuse_shadow.audit_inputs, the live sampler's own check.
 A lookup already queued or audited is left out.
-It is sorted by receipt id, and random.Random( seed ).sample draws from it, so one seed over one population gives one draw.
+It is sorted by receipt id, and duplicate_check_self_consistency.draw, the seeded draw the sampling tools share, draws from it. So one seed over one population gives one draw.
 The draw file records the seed, the window, the whole population and the picks, before anything is queued.
 Each pick is queued as a random sample through enqueue_pending, under the same queue cap as the live sampler.
 The day's lookup count does not change, because these lookups were counted when they were served.
@@ -20,12 +20,12 @@ import argparse
 import datetime
 import json
 import os
-import random
 import sys
 import types
 
 from cosa.repo.symindex import librarian_tick as lt
 from cosa.repo.symindex.candidates import shadow_audit as sa
+from lupin_mcp import duplicate_check_self_consistency as dcsc
 from lupin_mcp import reuse_exit_gate as eg
 from lupin_mcp import reuse_ledger
 from lupin_mcp import reuse_shadow as rs
@@ -89,19 +89,6 @@ def audit_population( data_dir, receipt_ids, load ):
     return population, skipped
 
 
-def draw( receipt_ids, count, seed ):
-    """
-    Draw count receipt ids at random, the same way every time for one seed.
-
-    Requires:
-        - receipt_ids is a sorted list; count is a positive whole number; seed is a whole number
-
-    Ensures:
-        - returns random.Random( seed ).sample of min( count, len( receipt_ids ) ) ids, in the order drawn
-    """
-    return random.Random( seed ).sample( receipt_ids, min( count, len( receipt_ids ) ) )
-
-
 def backfill( data_dir, records, now, count, days, seed, load, max_pending=None, dry_run=False ):
     """
     Draw a backfill, write the draw file, and queue the picks as random samples.
@@ -114,7 +101,7 @@ def backfill( data_dir, records, now, count, days, seed, load, max_pending=None,
         - returns a summary: seed, count, days, since, until, population, skipped, picked, queued, queue_full and draw_file
         - the window is the days days ending at now
         - unless dry_run, the draw file shadow-audit/backfill-<now>-seed<seed>.json is written before any pick is queued,
-          holding the seed, the window, every population receipt id and the picks in drawn order
+          holding the seed, the window, every population receipt id and the picks, sorted
         - unless dry_run, each pick is queued with enqueue_pending as a random sample (known_miss False), queued_on now's date;
           a pick the queue cap refuses is counted in queue_full and is not retried
         - dry_run writes nothing and queues nothing, and its draw_file is None
@@ -123,7 +110,7 @@ def backfill( data_dir, records, now, count, days, seed, load, max_pending=None,
     since              = now - datetime.timedelta( days=days )
     population, skip   = audit_population( data_dir, lookups_in_window( records, since, now ), load )
     inputs             = dict( population )
-    picks              = draw( [ rid for rid, _ in population ], count, seed )
+    picks              = dcsc.draw( [ rid for rid, _ in population ], count, seed )         # the seeded draw the sampling tools share
     summary            = { "seed": seed, "count": count, "days": days, "since": since.isoformat(), "until": now.isoformat(),
                            "population": len( population ), "skipped": skip, "picked": len( picks ), "queued": 0, "queue_full": 0, "draw_file": None }
     if dry_run: return summary

@@ -10,6 +10,7 @@ import json
 import pytest
 
 from cosa.repo.symindex.candidates import shadow_audit as sa
+from lupin_mcp import duplicate_check_self_consistency as dcsc
 from lupin_mcp import reuse_ledger
 from lupin_mcp import reuse_shadow as rs
 from lupin_mcp import reuse_shadow_backfill as bf
@@ -100,18 +101,6 @@ class TestIsHeld:
         assert sa.is_held( tmp_path, "n1", "gen-2", "idx-1" ) is False
 
 
-class TestDraw:
-    """The seeded draw."""
-
-    def test_one_seed_over_one_population_gives_one_draw( self ):
-        ids = [ f"r{n:03d}" for n in range( 200 ) ]
-        assert bf.draw( ids, 60, 7 ) == bf.draw( ids, 60, 7 ) and len( set( bf.draw( ids, 60, 7 ) ) ) == 60
-        assert bf.draw( ids, 60, 7 ) != bf.draw( ids, 60, 8 )
-
-    def test_a_population_smaller_than_the_count_is_drawn_whole( self ):
-        assert sorted( bf.draw( [ "a", "b", "c" ], 60, 1 ) ) == [ "a", "b", "c" ]
-
-
 class TestBackfill:
     """The draw file and the queue."""
 
@@ -129,7 +118,7 @@ class TestBackfill:
         assert ( written[ "seed" ], written[ "count" ], written[ "days" ] ) == ( 42, 4, 7 )
         assert ( written[ "since" ], written[ "until" ] ) == ( WEEK.isoformat(), NOW.isoformat() )
         assert written[ "population_ids" ] == [ f"r{i:02d}" for i in range( 10 ) ]
-        assert written[ "picks" ] == bf.draw( written[ "population_ids" ], 4, 42 ), "the file alone repeats the draw"
+        assert written[ "picks" ] == dcsc.draw( written[ "population_ids" ], 4, 42 ), "the file alone repeats the draw"
         picked_needs = sorted( ( f"need {rid[ 1: ]}", False ) for rid in written[ "picks" ] )
         assert pending_needs( tmp_path ) == picked_needs, "every pick queued, none as a known miss"
         assert ( summary[ "population" ], summary[ "picked" ], summary[ "queued" ], summary[ "queue_full" ] ) == ( 10, 4, 4, 0 )
