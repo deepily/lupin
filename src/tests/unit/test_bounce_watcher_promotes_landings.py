@@ -54,6 +54,7 @@ class WatcherCase( unittest.TestCase ):
         for folder in ( scripts, bin_dir, os.path.join( self.root, "src", "conf" ) ): os.makedirs( folder )
         for package in ( "lupin_mcp", "lupin_cli", "cosa" ): os.symlink( os.path.join( REPO_ROOT, "src", package ), os.path.join( self.root, "src", package ) )
         self._configure( self.windows )
+        os.symlink( os.path.join( REPO_ROOT, "src", "conf", "job-registry.json" ), os.path.join( self.root, "src", "conf", "job-registry.json" ) )
         self._write( os.path.join( self.root, "src", "conf", SPLAINER ), "[default]\n" )
         self.ran    = os.path.join( self.root, "jobs-ran" )
         self.polls  = os.path.join( self.root, "crontab-calls" )
@@ -72,6 +73,9 @@ class WatcherCase( unittest.TestCase ):
                     BOUNCE_WATCHER_PROMOTE_SECS=self.promote_secs, BOUNCE_WATCHER_PROMOTE_RETRY_SECS=self.retry_secs,
                     BOUNCE_WATCHER_DETACH="none", PATH=bin_dir + os.pathsep + os.environ[ "PATH" ] )
         env.pop( "BOUNCE_WATCHER_RUNNER", None )
+        # The live watcher's unit sets only LUPIN_ROOT, so the gate must find its configuration without this
+        # variable. conftest puts it into os.environ, and copying that would hide a gate that needs it.
+        env.pop( dtp.CONFIG_ENV, None )
         self.env = env
         self.log = open( self.log_file, "w" )
         self.addCleanup( self.log.close )
@@ -382,6 +386,16 @@ class TestThePromotionWindows( FakeClockCase ):
         self.assertEqual( ( self._runs(), self._watched() ), ( [ "test-promotion landing" ], newest ) )
         self._wait_polls( 3 )
         self.assertEqual( len( self._runs() ), 1 )
+
+    def test_a_watcher_given_only_lupin_root_still_promotes_at_a_window( self ):
+        self.assertNotIn( dtp.CONFIG_ENV, self.env )
+        self._seen()
+        self._set_clock( self._at( "13:00" ) + 30 )
+        self._commit( "two", when=self._at( "12:00" ) )
+        self._start()
+        self.assertTrue( _wait_for( lambda: len( self._runs() ) == 1, timeout=60.0 ), self._log() )
+        self.assertEqual( self._runs(), [ "test-promotion landing" ] )
+        self.assertNotIn( "not promoting any landing", self._log() )
 
     def test_a_tip_landing_at_12_59_is_promoted_at_13_00( self ):
         self._seen()

@@ -105,6 +105,7 @@ GATE_PROMOTE      = "promote"
 GATE_WAIT         = "wait"
 GATE_SKIP         = "skip"
 GATE_REFUSE       = "refuse"      # the gate could not decide: no branch to name, or an unreadable key
+CONFIG_ENV        = "LUPIN_CONFIG_MGR_CLI_ARGS"      # names the INI files; the --landing-gate path fills it from the registry when the caller did not
 
 
 def run_command( argv, timeout ):
@@ -282,11 +283,11 @@ def config_manager( config=None ):
     The configuration this job reads.
 
     Ensures:
-        - returns config when it is given, else a configuration manager built from LUPIN_CONFIG_MGR_CLI_ARGS
+        - returns config when it is given, else a configuration manager built from CONFIG_ENV
     """
     if config is not None: return config
     from cosa.config.configuration_manager import ConfigurationManager
-    return ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS", silent=True, mute_splainer=True )
+    return ConfigurationManager( env_var_name=CONFIG_ENV, silent=True, mute_splainer=True )
 
 
 def app_zone( config=None ):
@@ -787,7 +788,8 @@ def main( argv=None, environ=None, runner=run_command, store=None, now=None, con
         - returns the exit code of run
         - with --tip, prints the picked sha on one line and returns 0; no config, store, VM or file is touched
         - with --landing-gate, prints gate_line's verdict, sha, wait and detail on one line and returns 0; it reads
-          state.json and the configuration and writes nothing
+          state.json and the configuration and writes nothing; when environ lacks CONFIG_ENV it first adds the
+          registry bootstrap settings, as job_run does, because the watcher passes only LUPIN_ROOT
         - store None builds the live store and config None builds the configuration manager; runner and now are test seams
     """
     environ = os.environ if environ is None else environ
@@ -805,6 +807,9 @@ def main( argv=None, environ=None, runner=run_command, store=None, now=None, con
         print( pick_sha( root, args.branch )[ 1 ] )
         return 0
     if args.landing_gate:
+        if CONFIG_ENV not in environ:                       # the watcher's unit sets only LUPIN_ROOT; job_run fills the rest the same way
+            from cosa.rest.job_service import bootstrap_env
+            environ.update( bootstrap_env( jr.load_registry( root ), root ) )
         print( " ".join( str( part ) for part in gate_line( root, args, now, config ) ) )
         return 0
     now     = now or datetime.datetime.now().astimezone()

@@ -19,10 +19,11 @@ import pytest
 from cosa.config.configuration_manager import MissingConfigKeyError
 from lupin_mcp import daily_test_promotion as dtp
 
-GIT_ENV = { "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com" }
-ZONE    = zoneinfo.ZoneInfo( "America/New_York" )
-WINDOWS = ( ( 10, 0 ), ( 13, 0 ), ( 16, 0 ), ( 19, 0 ) )
-DAY     = datetime.date( 2026, 12, 3 )
+GIT_ENV   = { "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com" }
+REAL_ROOT = os.environ.get( "LUPIN_ROOT", os.getcwd() )      # the checkout whose job registry ships
+ZONE      = zoneinfo.ZoneInfo( "America/New_York" )
+WINDOWS   = ( ( 10, 0 ), ( 13, 0 ), ( 16, 0 ), ( 19, 0 ) )
+DAY       = datetime.date( 2026, 12, 3 )
 
 
 def at( clock, day=DAY ):
@@ -292,7 +293,7 @@ def test_a_missing_named_branch_is_refused_by_name( repo ):
 def _main( repo, *argv, config=None ):
     out = io.StringIO()
     with redirect_stdout( out ):
-        code = dtp.main( [ "--landing-gate", *argv ], environ={ "LUPIN_ROOT": repo.root }, config=config or Config() )
+        code = dtp.main( [ "--landing-gate", *argv ], environ={ "LUPIN_ROOT": repo.root, dtp.CONFIG_ENV: "set" }, config=config or Config() )
     return code, out.getvalue().strip()
 
 
@@ -344,8 +345,25 @@ def test_with_no_config_the_gate_reads_the_configuration_manager( repo, monkeypa
     monkeypatch.setattr( manager, "ConfigurationManager", lambda env_var_name, silent, mute_splainer: Config( **{ dtp.WINDOWS_KEY: "09:00" } ) )
     out = io.StringIO()
     with redirect_stdout( out ):
-        dtp.main( [ "--landing-gate", "--now", str( at( "09:30" ) ) ], environ={ "LUPIN_ROOT": repo.root } )
+        dtp.main( [ "--landing-gate", "--now", str( at( "09:30" ) ) ], environ={ "LUPIN_ROOT": repo.root, dtp.CONFIG_ENV: "set" } )
     assert out.getvalue().split()[ 0 ] == dtp.GATE_PROMOTE
+
+
+def test_a_caller_without_the_config_variable_gets_the_registry_settings_first( repo, monkeypatch ):
+    real = dtp.jr.load_registry( REAL_ROOT )
+    monkeypatch.setattr( dtp.jr, "load_registry", lambda root: real )
+    environ = { "LUPIN_ROOT": repo.root }
+    with redirect_stdout( io.StringIO() ):
+        dtp.main( [ "--landing-gate", "--now", str( at( "10:00" ) ) ], environ=environ, config=Config() )
+    assert environ[ dtp.CONFIG_ENV ] == real[ "defaults" ][ "run_env" ][ dtp.CONFIG_ENV ], "the watcher passes only LUPIN_ROOT"
+    assert environ[ "PYTHONPATH" ] == repo.root + "/src"
+
+
+def test_a_caller_that_names_the_config_keeps_it( repo ):
+    environ = { "LUPIN_ROOT": repo.root, dtp.CONFIG_ENV: "mine" }
+    with redirect_stdout( io.StringIO() ):
+        dtp.main( [ "--landing-gate", "--now", str( at( "10:00" ) ) ], environ=environ, config=Config() )
+    assert environ == { "LUPIN_ROOT": repo.root, dtp.CONFIG_ENV: "mine" }
 
 
 def test_the_gate_writes_nothing( repo ):
