@@ -80,10 +80,10 @@ def test_every_server_definition_that_carries_a_scrub_token_is_dropped_by_the_pi
 # The 29 definitions measured as breaching when the drop was decided (row 1afc9fee). This is a floor, not an exact list: a new breach is dropped too, and
 # these must each stay dropped, so one that stops being dropped turns its own test red.
 FLOOR_DROPPED = (
-    ( "src/lupin_mcp/cosa_voice_mcp.py", "check_exists" ),
-    ( "src/lupin_mcp/cosa_voice_mcp.py", "fetch_similar" ),
-    ( "src/lupin_mcp/cosa_voice_mcp.py", "read_capability" ),
-    ( "src/lupin_mcp/cosa_voice_mcp.py", "record_search" ),
+    ( "src/lupin_mcp/reuse_mcp_server.py", "check_exists" ),
+    ( "src/lupin_mcp/reuse_mcp_server.py", "fetch_similar" ),
+    ( "src/lupin_mcp/reuse_mcp_server.py", "read_capability" ),
+    ( "src/lupin_mcp/reuse_mcp_server.py", "record_search" ),
     ( "src/lupin_mcp/fleet_cap_ini_io.py", "_key_pattern" ),
     ( "src/lupin_mcp/reuse_exit_gate.py", "_receipt_symbol" ),
     ( "src/lupin_mcp/reuse_exit_gate.py", "_search_status" ),

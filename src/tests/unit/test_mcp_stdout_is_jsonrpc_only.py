@@ -205,7 +205,7 @@ def test_the_mcp_server_reserves_stdout_before_it_imports_anything_that_prints()
     """Static, because running the real server needs :7999. The guard must run first."""
     text  = ( SRC / "lupin_mcp" / "cosa_voice_mcp.py" ).read_text( encoding="utf-8" )
     guard = text.index( "reserve_stdout_for_jsonrpc()" )
-    for later in ( "\nimport anyio", "\nfrom fastmcp import FastMCP", "\nimport cosa.utils.util" ):
+    for later in ( "\nfrom lupin_mcp.offloaded_tool import", "\nfrom fastmcp import FastMCP", "\nimport cosa.utils.util" ):
         assert guard < text.index( later ), f"stdout is reserved only after {later.strip()!r}"
     block = text.rindex( 'if __name__ == "__main__":', 0, guard )
     assert text[ block:guard ].count( "\n" ) <= 12, "the reservation must sit inside a __main__ guard, never run on import"

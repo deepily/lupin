@@ -1002,3 +1002,70 @@ SEARCHED cosa.rest.agentic_job_factory._repo_merge_gates :: rs-7c0e691239 :: cos
 RULING cosa.rest.agentic_job_factory._repo_merge_gates :: DUPLICATE :: reuse-receipt: 642d92adf7859f30
 REUSE-OUTCOME 642d92adf7859f30 :: rs-7c0e691239 :: REUSED cosa.agents.test_suite.job.repo_merge_gates :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
 
+## Reuse review: the reuse tools move to their own server (plan section 6.3, step 4, row 9cc79332)
+
+Every definition below moved from `src/lupin_mcp/cosa_voice_mcp.py` with its code unchanged; only its address is new.
+
+SEARCHED lupin_mcp.reuse_mcp_server._reuse_call :: rs-dd02691b46 :: cosa.agents.prediction_engine.prediction_engine.PredictionEngine.record_three_way_shadow :: UNRELATED :: records a shadow forecast
+SEARCHED lupin_mcp.reuse_mcp_server._reuse_call :: rs-dd02691b46 :: cosa.utils.tree_state.tree_state_line :: UNRELATED :: builds the tree-state stamp line
+SEARCHED lupin_mcp.reuse_mcp_server._reuse_call :: rs-dd02691b46 :: cosa.agents.prediction_engine.prediction_engine.PredictionEngine.record_forecast :: UNRELATED :: writes a forecast row
+SEARCHED lupin_mcp.reuse_mcp_server._reuse_call :: rs-dd02691b46 :: cosa.agents.test_suite.job.TestSuiteJob._run_suite :: UNRELATED :: runs one test-suite tier
+SEARCHED lupin_mcp.reuse_mcp_server._reuse_call :: rs-dd02691b46 :: cosa.rest.routers.tasks.create_task :: UNRELATED :: creates a task-store row
+RULING lupin_mcp.reuse_mcp_server._reuse_call :: DISTINCT moved unchanged from cosa_voice_mcp :: reuse-receipt: f2872d75eaf9a75a :: search: rs-dd02691b46
+REUSE-OUTCOME f2872d75eaf9a75a :: rs-dd02691b46 :: WROTE_NEW the same helper moved from cosa_voice_mcp to the reuse server module, code unchanged :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step4
+
+SEARCHED lupin_mcp.offloaded_tool.offloaded_tool :: rs-9ad57ddd85 :: cosa.agents.llm_client_factory.LlmClientFactory.AgentWrapper.run :: RELATED :: a sync method that drives one async agent call; not a tool decorator
+SEARCHED lupin_mcp.offloaded_tool.offloaded_tool :: rs-9ad57ddd85 :: cosa.agents.utils.voice_io.quick_smoke_test :: UNRELATED :: a module smoke test
+SEARCHED lupin_mcp.offloaded_tool.offloaded_tool :: rs-9ad57ddd85 :: cosa.agents.podcast_generator.voice_io.quick_smoke_test :: UNRELATED :: a module smoke test
+SEARCHED lupin_mcp.offloaded_tool.offloaded_tool :: rs-9ad57ddd85 :: cosa.rest.routers.jobs.quick_smoke_test :: UNRELATED :: a module smoke test
+SEARCHED lupin_mcp.offloaded_tool.offloaded_tool :: rs-9ad57ddd85 :: cosa.agents.deep_research.voice_io.quick_smoke_test :: UNRELATED :: a module smoke test
+RULING lupin_mcp.offloaded_tool.offloaded_tool :: DISTINCT moved unchanged from cosa_voice_mcp :: reuse-receipt: 8727976489815a8c :: search: rs-9ad57ddd85
+REUSE-OUTCOME 8727976489815a8c :: rs-9ad57ddd85 :: WROTE_NEW the same decorator moved out of cosa_voice_mcp so the reuse server need not import the voice server :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step4
+
+SEARCHED lupin_mcp.reuse_mcp_server._reuse_unavailable :: rs-dfa3f82c2a :: cosa.agents.test_suite.job.TestSuiteJob._run_suite :: UNRELATED :: runs one test-suite tier
+SEARCHED lupin_mcp.reuse_mcp_server._reuse_unavailable :: rs-dfa3f82c2a :: cosa.repo.doc_lint.model_transport._agy_call :: UNRELATED :: one model call through a transport
+SEARCHED lupin_mcp.reuse_mcp_server._reuse_unavailable :: rs-dfa3f82c2a :: lupin_mcp.reap_branch.probe_seat_branches :: UNRELATED :: probes seat branches before a reap
+SEARCHED lupin_mcp.reuse_mcp_server._reuse_unavailable :: rs-dfa3f82c2a :: lupin_mcp.reuse_harness.server.Servers.start :: UNRELATED :: starts the harness server
+SEARCHED lupin_mcp.reuse_mcp_server._reuse_unavailable :: rs-dfa3f82c2a :: cosa.agents.notification_proxy.verification.LlmAnswerVerifier.verify :: UNRELATED :: checks an answer with a model
+RULING lupin_mcp.reuse_mcp_server._reuse_unavailable :: DISTINCT moved unchanged from cosa_voice_mcp :: reuse-receipt: 0cdc08c88cd81470 :: search: rs-dfa3f82c2a
+REUSE-OUTCOME 0cdc08c88cd81470 :: rs-dfa3f82c2a :: WROTE_NEW the same error dict helper moved from cosa_voice_mcp, code unchanged :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step4
+
+SEARCHED lupin_mcp.reuse_mcp_server.check_exists :: rs-b48ad7793f :: lupin_mcp.reuse_tools._run_question :: RELATED :: the implementation the tool forwards to through _reuse_call
+SEARCHED lupin_mcp.reuse_mcp_server.check_exists :: rs-b48ad7793f :: lupin_mcp.session_spawner.spawn_sessions :: UNRELATED :: spawns worker seats
+SEARCHED lupin_mcp.reuse_mcp_server.check_exists :: rs-b48ad7793f :: cosa.utils.tree_state.tree_state_line :: UNRELATED :: builds the tree-state stamp line
+SEARCHED lupin_mcp.reuse_mcp_server.check_exists :: rs-b48ad7793f :: lupin_mcp.reuse_mcp_server.fetch_similar :: RELATED :: a sibling tool moved in the same change
+SEARCHED lupin_mcp.reuse_mcp_server.check_exists :: rs-b48ad7793f :: cosa.repo.symindex.verdict.decide :: UNRELATED :: applies the verdict policy
+RULING lupin_mcp.reuse_mcp_server.check_exists :: DISTINCT the tool moved unchanged from cosa_voice_mcp :: reuse-receipt: efb0753935fad070 :: search: rs-b48ad7793f
+REUSE-OUTCOME efb0753935fad070 :: rs-b48ad7793f :: WROTE_NEW the check_exists tool moved from cosa_voice_mcp to the reuse server, which the voice server still registers :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step4
+
+SEARCHED lupin_mcp.reuse_mcp_server.fetch_similar :: rs-029571c136 :: cosa.repo.duplicate_check.proof.label_prep.monolith_every_definition :: UNRELATED :: lists definitions for labelling
+SEARCHED lupin_mcp.reuse_mcp_server.fetch_similar :: rs-029571c136 :: lupin_mcp.reuse_refusals.main :: UNRELATED :: reports reuse refusals
+SEARCHED lupin_mcp.reuse_mcp_server.fetch_similar :: rs-029571c136 :: cosa.repo.duplicate_check.proof.label_prep.monolith_definitions :: UNRELATED :: lists definitions above a size
+SEARCHED lupin_mcp.reuse_mcp_server.fetch_similar :: rs-029571c136 :: cosa.repo.duplicate_check.proof.proof_cli.stage_pool :: UNRELATED :: stages a definition pool
+SEARCHED lupin_mcp.reuse_mcp_server.fetch_similar :: rs-029571c136 :: lupin_mcp.reuse_mcp_server.record_search :: RELATED :: a sibling tool moved in the same change
+RULING lupin_mcp.reuse_mcp_server.fetch_similar :: DISTINCT the tool moved unchanged from cosa_voice_mcp :: reuse-receipt: a1285f8eec2763ad :: search: rs-029571c136
+REUSE-OUTCOME a1285f8eec2763ad :: rs-029571c136 :: WROTE_NEW the fetch_similar tool moved from cosa_voice_mcp to the reuse server, which the voice server still registers :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step4
+
+SEARCHED lupin_mcp.reuse_mcp_server.read_capability :: rs-14de2ebe8d :: lupin_mcp.reuse_mcp_server.fetch_similar :: RELATED :: a sibling tool moved in the same change
+SEARCHED lupin_mcp.reuse_mcp_server.read_capability :: rs-14de2ebe8d :: cosa.rest.routers.notifications.notify_user :: UNRELATED :: sends a notification
+SEARCHED lupin_mcp.reuse_mcp_server.read_capability :: rs-14de2ebe8d :: lupin_mcp.session_spawner.spawn_sessions :: UNRELATED :: spawns worker seats
+SEARCHED lupin_mcp.reuse_mcp_server.read_capability :: rs-14de2ebe8d :: cosa.agents.deep_research.cli.run_research :: UNRELATED :: runs a research job
+SEARCHED lupin_mcp.reuse_mcp_server.read_capability :: rs-14de2ebe8d :: cosa.rest.db.repositories.notification_repository.NotificationRepository.create_notification :: UNRELATED :: inserts a notification row
+RULING lupin_mcp.reuse_mcp_server.read_capability :: DISTINCT the tool moved unchanged from cosa_voice_mcp :: reuse-receipt: 31cc19c5793c3995 :: search: rs-14de2ebe8d
+REUSE-OUTCOME 31cc19c5793c3995 :: rs-14de2ebe8d :: WROTE_NEW the read_capability tool moved from cosa_voice_mcp to the reuse server, which the voice server still registers :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step4
+
+SEARCHED lupin_mcp.reuse_mcp_server.record_search :: rs-a21a6fded7 :: lupin_mcp.session_spawner.spawn_sessions :: UNRELATED :: spawns worker seats
+SEARCHED lupin_mcp.reuse_mcp_server.record_search :: rs-a21a6fded7 :: cosa.agents.utils.sender_id._worktree_owner_basename :: UNRELATED :: names a worktree's repo
+SEARCHED lupin_mcp.reuse_mcp_server.record_search :: rs-a21a6fded7 :: lupin_mcp.reuse_tools.context_from_environment :: RELATED :: builds the context _reuse_call passes on
+SEARCHED lupin_mcp.reuse_mcp_server.record_search :: rs-a21a6fded7 :: cosa.rest.routers.notifications.notify_user :: UNRELATED :: sends a notification
+SEARCHED lupin_mcp.reuse_mcp_server.record_search :: rs-a21a6fded7 :: cosa.repo.symindex.paths.data_dir :: UNRELATED :: the per-repo data directory
+RULING lupin_mcp.reuse_mcp_server.record_search :: DISTINCT the tool moved unchanged from cosa_voice_mcp :: reuse-receipt: f7fe47a240e005aa :: search: rs-a21a6fded7
+REUSE-OUTCOME f7fe47a240e005aa :: rs-a21a6fded7 :: WROTE_NEW the record_search tool moved from cosa_voice_mcp to the reuse server, which the voice server still registers :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step4
+
+SEARCHED lupin_mcp.reuse_mcp_server.replay :: rs-08bd8a64ce :: cosa.rest.routers.notifications.notify_user :: UNRELATED :: sends a notification
+SEARCHED lupin_mcp.reuse_mcp_server.replay :: rs-08bd8a64ce :: lupin_mcp.session_spawner.spawn_sessions :: UNRELATED :: spawns worker seats
+SEARCHED lupin_mcp.reuse_mcp_server.replay :: rs-08bd8a64ce :: cosa.repo.run_git_loc_delta_global._analyze_repos :: UNRELATED :: counts lines across repos
+SEARCHED lupin_mcp.reuse_mcp_server.replay :: rs-08bd8a64ce :: lupin_mcp.reuse_mcp_server.record_search :: RELATED :: a sibling tool moved in the same change
+SEARCHED lupin_mcp.reuse_mcp_server.replay :: rs-08bd8a64ce :: cosa.rest.tasks.query_tasks :: UNRELATED :: queries the task store
+RULING lupin_mcp.reuse_mcp_server.replay :: DISTINCT the tool moved unchanged from cosa_voice_mcp :: reuse-receipt: 59da7a8d63f00989 :: search: rs-08bd8a64ce
+REUSE-OUTCOME 59da7a8d63f00989 :: rs-08bd8a64ce :: WROTE_NEW the replay tool moved from cosa_voice_mcp to the reuse server, which the voice server still registers :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step4

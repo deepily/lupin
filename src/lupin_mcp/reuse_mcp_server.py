@@ -54,7 +54,7 @@ def check_exists( need: str, language: Optional[ str ] = None, root: Optional[ s
 
     Describe the need in one or two sentences; the answer gives a shortlist, nearest entries and a receipt_id.
     UNCERTAIN_READ_SOURCE has a `cause` and means read their source; NO_MATCH does not make the need distinct.
-    The search covers the given language only; a call without one answers LANGUAGE_REQUIRED.
+    The language is mandatory and the search covers it only; a call without one answers LANGUAGE_REQUIRED.
 
     Args:
         need: what the new code would do
@@ -72,7 +72,7 @@ def fetch_similar( entry: str, language: Optional[ str ] = None, root: Optional[
     What does this symbol resemble? Returns a shortlist of similar symbols and a receipt_id.
 
     Use it on each new definition in a diff, named by its index id, for example "cosa.rest.task_store_owed.park_reason_is_stale".
-    The language is never inferred from the entry; a call without one answers LANGUAGE_REQUIRED.
+    The language is mandatory and never inferred from the entry; without one the call answers LANGUAGE_REQUIRED.
     For a Python entry, same_body lists definitions with matching code once names and docstrings go; null means none compared.
 
     Args:
