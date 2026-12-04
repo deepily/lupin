@@ -1,77 +1,17 @@
 """
 Tests for the seat-side podcast tool.
 
-Path translation runs against real git repositories. The ask, poll, start flow runs against a scripted
+Path translation is tested with the approved-job tools, which own it now. The ask, poll, start flow runs against a scripted
 server at the request seam. Nothing here reaches a network or buys audio.
 """
-import os
-import subprocess
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
 from lupin_mcp import podcast_for_rick as pfr
+from tests.unit.lupin_mcp.test_approved_job_tools import repos   # noqa: F401  (a fixture; its translate tests moved there)
 
 START = datetime( 2026, 10, 8, 20, 0, 0, tzinfo=timezone.utc )
-
-
-def _git( cwd, *args ):
-    subprocess.run( [ "git", "-C", str( cwd ), *args ], check=True, capture_output=True,
-                    env={ **os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@e", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@e" } )
-
-
-@pytest.fixture
-def repos( tmp_path ):
-    """A main checkout named lupin, plus a linked worktree with its own io/tmp file."""
-    main = tmp_path / "lupin"
-    ( main / "io" / "tmp" ).mkdir( parents=True )
-    ( main / "io" / "tmp" / "x.md" ).write_text( "summary" )
-    _git( main, "init", "-q" )
-    _git( main, "commit", "-q", "--allow-empty", "-m", "first" )
-    tree = main / ".claude" / "worktrees" / "seat-a"
-    _git( main, "worktree", "add", "-q", "--detach", str( tree ) )
-    ( tree / "io" / "tmp" ).mkdir( parents=True )
-    ( tree / "io" / "tmp" / "y.md" ).write_text( "in a worktree" )
-    return { "main": main, "tree": tree }
-
-
-# ── path translation ────────────────────────────────────────────────────────
-
-def test_a_file_in_a_main_checkout_becomes_scope_slash_relative( repos ):
-    out = pfr.translate_host_path( str( repos[ "main" ] / "io" / "tmp" / "x.md" ) )
-    assert out == { "status": "ok", "path": "lupin/io/tmp/x.md" }
-
-
-def test_a_symlink_to_a_main_checkout_file_is_resolved_first( repos, tmp_path ):
-    link = tmp_path / "link.md"
-    link.symlink_to( repos[ "main" ] / "io" / "tmp" / "x.md" )
-    assert pfr.translate_host_path( str( link ) )[ "path" ] == "lupin/io/tmp/x.md"
-
-
-def test_a_relative_path_is_refused( repos ):
-    assert pfr.translate_host_path( "io/tmp/x.md" )[ "reason" ] == "path_not_absolute"
-
-
-def test_a_non_string_path_is_refused():
-    assert pfr.translate_host_path( None )[ "reason" ] == "path_not_absolute"
-
-
-def test_a_missing_file_is_refused_and_named( repos ):
-    missing = str( repos[ "main" ] / "io" / "tmp" / "nope.md" )
-    out = pfr.translate_host_path( missing )
-    assert out[ "reason" ] == "file_not_found" and missing in out[ "detail" ]
-
-
-def test_a_file_under_no_git_repository_is_refused( tmp_path ):
-    loose = tmp_path / "loose.md"
-    loose.write_text( "x" )
-    assert pfr.translate_host_path( str( loose ), run_fn=lambda argv, cwd: None )[ "reason" ] == "outside_any_repo"
-
-
-def test_a_file_inside_a_linked_worktree_is_refused_with_the_advice( repos ):
-    out = pfr.translate_host_path( str( repos[ "tree" ] / "io" / "tmp" / "y.md" ) )
-    assert out[ "reason" ] == "inside_a_worktree"
-    assert "write it to the main checkout's io/tmp" in out[ "detail" ]
 
 
 # ── the flow, against a scripted server ─────────────────────────────────────

@@ -5,12 +5,12 @@ The server owns every decision. It checks the file, writes the yes/no card and r
 start. This module only turns a host path into the form the server accepts, polls the card, and calls
 the two doors in order. It never trusts or supplies anything the server should decide.
 """
-import os
 import time
 from datetime import datetime, timezone
 
 from cosa.utils.notification_utils import extract_qualifier_comment
-from lupin_mcp.memento_repo_root import _default_run, _git_answer, repo_root_owning
+from lupin_mcp.approved_job_tools import _code_of, _refusal, translate_host_path
+from lupin_mcp.memento_repo_root import _default_run
 from lupin_mcp.task_store_tools import task_store_request
 
 PODCAST_ASK_PATH      = "/api/podcast-proxy/ask"
@@ -20,53 +20,7 @@ CARD_FACTS_PATH       = "/api/podcast-proxy/card/{card_id}"
 DRY_RUN_STATUS        = "dry run"   # the start door's own word when its dry-run switch is on; the tool must not call that started
 POLL_INTERVAL_SECONDS = 3.0
 POLL_FAILURE_LIMIT    = 5
-WORKTREE_ADVICE       = "write it to the main checkout's io/tmp"
 CLAIMED_NO_JOB_HINT   = "A start of this card is under way, or one did not finish. Do not start it again: read the card, and if it stays so, ask afresh with the path for a new card."
-
-
-def _refusal( reason, detail, **extra ):
-    """
-    Build the error dict every refusal in this module returns.
-
-    Requires:
-        - reason is a short machine word; detail is a sentence for the seat
-
-    Ensures:
-        - returns { status: "error", reason, detail } plus any extra keys
-    """
-    return { "status": "error", "reason": reason, "detail": detail, **extra }
-
-
-def translate_host_path( host_path, run_fn=_default_run ):
-    """
-    Turn a seat's absolute host path into the "scope/relative" form the server accepts.
-
-    Requires:
-        - host_path is the string the seat supplied
-        - run_fn( argv, cwd ) returns git's stdout, or None when git cannot answer
-
-    Ensures:
-        - returns { status: "ok", path: "<scope>/<relative>" } for a file inside a main checkout
-        - the scope is the main checkout's directory name; the server's table decides whether it is registered
-        - refuses a relative path, a missing file, a file under no git repository, and a file inside a linked worktree
-        - a worktree file is refused because the server mounts only the main checkout, so its relative path would name a different file
-        - never raises
-    """
-    if not isinstance( host_path, str ) or not os.path.isabs( host_path ):
-        return _refusal( "path_not_absolute", f"The path must be absolute, got {host_path!r}." )
-    real = os.path.realpath( host_path )
-    if not os.path.isfile( real ):
-        return _refusal( "file_not_found", f"No file exists at {real}." )
-
-    folder   = os.path.dirname( real )
-    toplevel = _git_answer( folder, "--show-toplevel", run_fn )
-    main     = repo_root_owning( folder, run_fn=run_fn, warn_fn=lambda message: None )
-    if toplevel is None or main is None:
-        return _refusal( "outside_any_repo", f"{real} is not inside a git repository, so no registered project owns it." )
-    if toplevel != main:
-        return _refusal( "inside_a_worktree", f"{real} is inside a linked worktree, which the server cannot see; {WORKTREE_ADVICE}." )
-
-    return { "status": "ok", "path": f"{main.name}/{os.path.relpath( real, str( main ) )}" }
 
 
 def _parse_instant( text ):
@@ -129,18 +83,6 @@ def _start_or_settle( card_id, api_base_url, api_key, actor, request_fn ):
     if started.get( "reason" ) == "default_answer": return { "status": "default_used", "card_id": card_id }
     if started.get( "reason" ) == "not_answered":   return { "status": "expired", "card_id": card_id }
     return started
-
-
-def _code_of( refused ):
-    """
-    Read the machine-readable code from a refusal the server sent.
-
-    Ensures:
-        - returns detail.code when the refusal body is { detail: { code, message } }
-        - returns None for any other shape, so a caller never parses prose
-    """
-    detail = refused.get( "detail" )
-    return detail.get( "code" ) if isinstance( detail, dict ) else None
 
 
 def podcast_for_rick_impl(

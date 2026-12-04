@@ -4195,6 +4195,7 @@ def dm_list(
 
 from lupin_mcp.task_store_tools import task_create_impl, task_transition_impl, task_correlate_impl, task_query_impl, task_reassign_impl, task_amend_impl, task_request_impl, task_ask_unpark_impl, task_edit_impl, task_get_impl, task_approve_line_impl, task_approve_batch_line_impl, task_promotion_status_impl
 from lupin_mcp.podcast_for_rick import podcast_for_rick_impl
+from lupin_mcp.approved_job_tools import job_request_status_impl, request_job_impl
 
 
 def _task_store_identity() -> str:
@@ -4860,6 +4861,85 @@ def podcast_for_rick(
         languages    = languages,
         review       = review,
         length       = length,
+    )
+
+
+@mcp.tool
+def request_job(
+    kind    : str,
+    path    : str,
+    options : Optional[ dict ] = None,
+) -> dict:
+    """
+    Propose a job of one file to this session's own recipient; their yes starts it, as them.
+
+    The server checks the file and options, and sends a yes/no card to this session's notification account.
+    It returns at once, and never waits or starts anything. A yes on the recipient's login starts the job.
+    So does 60 seconds of silence; an API key's yes is refused. Read the card with `job_request_status`.
+
+    Args:
+        kind: The job kind, a name in the server's registry, for example "podcast".
+        path: Absolute path to a file in the main checkout of a registered repo. A file inside a git
+            worktree is refused: the server cannot see it, so write it to the main checkout's io/tmp.
+        options: The kind's choices, checked by the server against its registry entry; omit for the defaults.
+            For a podcast: script_type, languages, review and length. They are recorded on the card,
+            so they cannot change after the yes.
+
+    Returns:
+        { status: "asked", card_id, expires_at } from one request;
+        or { status: "error", reason, detail, stage? }. The reason is the server's own code (unknown_kind,
+        unknown_option, bad_option, no_recipient, waiting_card with the waiting card_id beside it, and the
+        file door's codes) or one of path_not_absolute, file_not_found, outside_any_repo, inside_a_worktree,
+        no_recipient (no recipient set on this machine), ask_answer_malformed.
+
+    The actor is not a parameter: it is stamped from the session bridge, bound to the stable session id.
+
+    Example:
+        request_job( kind="podcast", path="/mnt/DATA01/include/www.deepily.ai/projects/lupin/io/tmp/status.md",
+                     options={ "script_type": "status_report" } )
+    """
+    refusal = _refuse_borrowed_identity( "request_job" )
+    if refusal is not None: return refusal
+
+    return request_job_impl(
+        api_base_url = _get_server_url(),
+        api_key      = _mcp_outbound_api_key(),
+        actor        = _podcast_actor(),
+        kind         = kind,
+        host_path    = path,
+        options      = options,
+    )
+
+
+@mcp.tool
+def job_request_status( card_id: str ) -> dict:
+    """
+    **[Read tier, always allowed]** Where does the card from `request_job` stand?
+
+    One read of the card door, returned as the server sent it; the server decides every word.
+
+    Args:
+        card_id: the id `request_job` returned.
+
+    Returns:
+        { card_id, job_kind, scope_path, name, size, sha256, asked_by_session, state, code, expires_at, spent, job_id },
+        or the error the server sent (404 no_card for an id that names no approved-job card).
+        state is one of these words:
+        - waiting: no answer yet, or a yes whose job is being started
+        - started: the job runs, and job_id names it
+        - declined: the recipient said no or neither
+        - expired: nobody answered, and the card's default did not start it
+        - refused: nothing will start, and code says why
+        A refused code is api_key_yes, not_recipient, timeout_needs_person, recipient_inactive, no_recipient, too_old or start_lost.
+        Or it is a recorded start refusal: hash_mismatch, not_found, unreadable, wrong_kind, credential, bad_path or queue_failed.
+
+    Example:
+        job_request_status( card_id="4288dd53-6779-460a-88bd-a7365fb734b2" )
+    """
+    return job_request_status_impl(
+        api_base_url = _get_server_url(),
+        api_key      = _mcp_outbound_api_key(),
+        card_id      = card_id,
     )
 
 
