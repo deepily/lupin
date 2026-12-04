@@ -89,11 +89,10 @@ def login_user( email, password, server_url ):
             access_token = data["access_token"]
             user_id = data.get( "user_id" )
         else:
-            raise Exception( f"Login response missing access_token: {data}" )
+            raise Exception( f"Login response missing access_token; keys: {sorted( data )}" )
 
         print( f"✓ Login successful" )
         print( f"  User ID: {user_id}" )
-        print( f"  Token: {access_token[:50]}..." )
         print()
 
         return access_token, user_id

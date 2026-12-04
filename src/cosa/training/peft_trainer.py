@@ -411,7 +411,7 @@ class PeftTrainer:
             
         Ensures:
             - Authenticates with Hugging Face
-            - Prints confirmation message
+            - Prints confirmation message, never the token
             
         Raises:
             - KeyError if token not found
@@ -419,7 +419,7 @@ class PeftTrainer:
             - HF login exceptions
         """
         hf_token = du.get_api_key( "huggingface", project_root=os.getenv( "LUPIN_ROOT" ) )
-        print( f"Logging in to Hugging Face with token [{hf_token}]... ", end="" )
+        print( "Logging in to Hugging Face... ", end="" )
         login( token=hf_token )
         print( "Done!" )
     
