@@ -34,3 +34,7 @@ How a yes on an approved-job card becomes a job, at most once. The door and its 
 - `queue_claimed_job` copies the bytes and submits the registry command as the `StartAs` account, with the card's options. It records the job id, and returns `( outcome, None )` or `( None, failure )`.
 - A failed copy or queue removes only its own copy. With `podcast proxy dry run` on it queues nothing and records a `dry-run-` job id. The viewer door uses it too.
 - `copy_directory` is `io/podcast-proxy` under the project root, where the copies go.
+
+## The timed pass
+- `run_start_pass` is the second trigger, run every `approved job start pass interval seconds` (10) by `approved_job_start_loop` behind `cron job approved-job-start enabled`. `startable_cards` narrows to cards inside the max age with no spent row and no service-account recipient; the judge picks.
+- It starts a due default yes and a login yes whose answer thread was lost to a bounce. When both triggers fire at one card, the spent row's key lets one claim win.
