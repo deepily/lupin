@@ -437,10 +437,21 @@ vm_kernel_settings_check() {
         log "(dry-run) PRE-deploy kernel settings check: git archive $ref $KERNEL_SETTINGS_FILES | on $VM_NAME, $KERNEL_SETTINGS_CHECKER --check --block \"$KERNEL_SETTINGS_BLOCK\" in $KERNEL_CHECKOUT, against a temporary folder"
         return 0
     fi
-    rc_ssh=0   # set -e: the pipeline's status is read here, not allowed to end the script
-    out="$( git -C "$kc_root" archive "$ref" $KERNEL_SETTINGS_FILES | gcloud compute ssh "$VM_NAME" \
-        --zone="$VM_ZONE" --project="$LUPIN_GCP_PROJECT_ID" --tunnel-through-iap $SSH_KEEPALIVE \
-        --command "[ -f $KERNEL_CHECKOUT/$KERNEL_SETTINGS_CHECKER ] || { cat >/dev/null; echo 'KERNEL-CHECK: no kernel checker at $KERNEL_CHECKOUT/$KERNEL_SETTINGS_CHECKER'; exit 3; }; d=\$(mktemp -d) && tar -C \$d -xf - && cd $KERNEL_CHECKOUT && python3 $KERNEL_SETTINGS_CHECKER --check --lupin \$d --block '$KERNEL_SETTINGS_BLOCK' 2>&1; rc=\$?; rm -rf \$d; exit \$rc" )" || rc_ssh=$?
+    rc_ssh=0   # set -e: the status is read here, not allowed to end the script
+    # The archive is written to a temporary file and fed to gcloud from it, never piped. A pipe's writer dies of
+    # SIGPIPE when gcloud exits without reading, and pipefail then fails a check that ran (row d3945885). Each command
+    # keeps its own exit code: a failed archive is not sent. The file lives in this command substitution's subshell,
+    # whose own EXIT trap removes it however that subshell ends, so the caller's traps are untouched.
+    out="$(
+        ka_tmp="$( mktemp -t lupin-kernel-check.XXXXXX )" || { echo "KERNEL-CHECK: could not make a temporary file"; exit 3; }
+        trap 'rm -f "$ka_tmp"' EXIT
+        trap 'exit 130' INT TERM HUP
+        git -C "$kc_root" archive "$ref" $KERNEL_SETTINGS_FILES > "$ka_tmp" || exit
+        gcloud compute ssh "$VM_NAME" \
+            --zone="$VM_ZONE" --project="$LUPIN_GCP_PROJECT_ID" --tunnel-through-iap $SSH_KEEPALIVE \
+            --command "[ -f $KERNEL_CHECKOUT/$KERNEL_SETTINGS_CHECKER ] || { cat >/dev/null; echo 'KERNEL-CHECK: no kernel checker at $KERNEL_CHECKOUT/$KERNEL_SETTINGS_CHECKER'; exit 3; }; d=\$(mktemp -d) && tar -C \$d -xf - && cd $KERNEL_CHECKOUT && python3 $KERNEL_SETTINGS_CHECKER --check --lupin \$d --block '$KERNEL_SETTINGS_BLOCK' 2>&1; rc=\$?; rm -rf \$d; exit \$rc" \
+            < "$ka_tmp"
+    )" || rc_ssh=$?
     printf '%s\n' "$out"
     # A crash exits 1 too, so the verdict reads the checker's own count line as well as its code (Sam's review).
     . "$kc_root/src/scripts/lib/preflight-vm-lib.sh"
@@ -1772,9 +1783,9 @@ DEEOF
             log "(dry-run) would set LUPIN_DEV_EMAIL in $DE_ENV_PATH on $VM_NAME, the address sent on stdin over IAP ssh. The remote command, which holds no address:"
             printf '%s\n' "$RCMD_DE" | sed 's/^/    /'
         else
-            printf '%s\n' "$LUPIN_VM_DEV_EMAIL" | gcloud compute ssh "$VM_NAME" \
+            gcloud compute ssh "$VM_NAME" \
                 --zone="$VM_ZONE" --project="$LUPIN_GCP_PROJECT_ID" --tunnel-through-iap \
-                $SSH_KEEPALIVE --command "$RCMD_DE"
+                $SSH_KEEPALIVE --command "$RCMD_DE" <<< "$LUPIN_VM_DEV_EMAIL"
             log "done. The container reads the env file at create: recreate it to apply (lupin-vm.sh deploy, or svc up -d --force-recreate)."
         fi
         ;;
@@ -1816,9 +1827,9 @@ TLEOF
             case "$tl_value" in
                 *[!A-Za-z0-9._~@%+=/-]*) die "the value of $TL_SECRET has characters an env file may misread; use letters, digits and . _ ~ @ % + = / -" ;;
             esac
-            printf '%s\n' "$tl_value" | gcloud compute ssh "$VM_NAME" \
+            gcloud compute ssh "$VM_NAME" \
                 --zone="$VM_ZONE" --project="$LUPIN_GCP_PROJECT_ID" --tunnel-through-iap \
-                $SSH_KEEPALIVE --command "$RCMD_TL"
+                $SSH_KEEPALIVE --command "$RCMD_TL" <<< "$tl_value"
             unset tl_value
             log "done. The container reads the env file at create: recreate it to apply (lupin-vm.sh deploy, or svc up -d --force-recreate)."
         fi
@@ -1867,9 +1878,9 @@ $RCMD_TM"
                 *\'*) die "a value of $TM_EMAIL_SECRET or $TM_PASSWORD_SECRET holds a single quote, which the env file cannot carry" ;;
             esac
             if [ "$TM_WHERE" = vm ]; then
-                { printf '%s\n' "$tm_email"; printf '%s\n' "$tm_password"; } | gcloud compute ssh "$VM_NAME" \
+                gcloud compute ssh "$VM_NAME" \
                     --zone="$VM_ZONE" --project="$LUPIN_GCP_PROJECT_ID" --tunnel-through-iap \
-                    $SSH_KEEPALIVE --command "$RCMD_TM"
+                    $SSH_KEEPALIVE --command "$RCMD_TM" <<< "$tm_email"$'\n'"$tm_password"
             else
                 { printf '%s\n' "$tm_email"; printf '%s\n' "$tm_password"; } | bash -c "$RCMD_TM"
             fi
@@ -1922,9 +1933,9 @@ $RCMD_JK"
             log "(dry-run) would send JEV_API_TOASTER from this shell on stdin and write ~/$JK_REL on $VM_NAME (mode 600). The command, which holds no secret:"
             printf '%s\n' "$RCMD_JK" | sed 's/^/    /'
         else
-            printf '%s\n' "$jk_key" | gcloud compute ssh "$VM_NAME" \
+            gcloud compute ssh "$VM_NAME" \
                 --zone="$VM_ZONE" --project="$LUPIN_GCP_PROJECT_ID" --tunnel-through-iap \
-                $SSH_KEEPALIVE --command "$RCMD_JK"
+                $SSH_KEEPALIVE --command "$RCMD_JK" <<< "$jk_key"
             log "done. A new interactive shell on the VM has the key; cctmx started from it hands the key to the seat."
         fi
         unset jk_key
@@ -2163,9 +2174,10 @@ $RCMD_TS"
                 esac
                 ts_vals="${ts_vals}${ts_one}"$'\n'
             done
-            printf '%s' "$ts_vals" | gcloud compute ssh "$VM_NAME" \
+            # ts_vals ends in a newline and a here-string adds one, so the last is dropped here: the bytes sent are unchanged.
+            gcloud compute ssh "$VM_NAME" \
                 --zone="$VM_ZONE" --project="$LUPIN_GCP_PROJECT_ID" --tunnel-through-iap \
-                $SSH_KEEPALIVE --command "$RCMD_TS"
+                $SSH_KEEPALIVE --command "$RCMD_TS" <<< "${ts_vals%$'\n'}"
             unset ts_vals ts_one
             log "done. Next: test-server prep, then test-server up, then test-server roles --apply."
         fi
