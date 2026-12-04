@@ -638,7 +638,7 @@ Cheech asked first whether cosa already imports from `lupin_cli.claude_code.hook
 ## Reuse review: onboarding command and code-health package (plan section 6.3, step 3, parts a and b)
 
 The lookups ran on 4 December 2026. Each SEARCHED line names an entry of its receipt's shortlist. The two receipts with an empty shortlist each have one `none` line.
-Two lookups changed the code. `run_command` (receipt b1413f05d7d31355) matched eight runners that capture text and never raise, so the command uses `functools.partial( subprocess.run, capture_output=True, text=True )` and defines nothing. `code_health.gate.main` (receipt 9c70fbfe98bf2e6a) found `cli.run_linter` and `gate.staged_paths`, so the gate calls both. Its own `read_findings` and `staged_findings` are gone, and `run_linter` gains `words_root`, because an onboarded repo has no word list. `final_check` now calls `reuse_ledger_sync.check_repo`, from its receipt's shortlist.
+Two lookups changed the code. `run_command` (receipt b1413f05d7d31355) matched eight runners that capture text and never raise, so the command uses `functools.partial( subprocess.run, capture_output=True, text=True )` and defines nothing. `code_health.gate.main` (receipt 12063cd3aa9e610d) found `cli.run_linter` and `gate.staged_paths`, so the gate calls both. Its own `read_findings` and `staged_findings` are gone, and `run_linter` gains `words_root`, because an onboarded repo has no word list. `final_check` now calls `reuse_ledger_sync.check_repo`, from its receipt's shortlist.
 
 SEARCHED lupin_mcp.fleet_cap_ini_io.write_text_to_disk :: rs-2c2146173c :: lupin_mcp.fleet_cap_ini_io._replace_value_line :: RELATED :: does the write; write_text_to_disk is its public text door with a read-back
 SEARCHED lupin_mcp.fleet_cap_ini_io.write_text_to_disk :: rs-2c2146173c :: lupin_mcp.fleet_cap_ini_io.write_bool_to_disk :: RELATED :: the same door for true or false; it cannot write free text
@@ -773,12 +773,16 @@ SEARCHED lupin_mcp.code_health_onboard.main :: rs-2f54c6db11 :: lupin_mcp.sessio
 RULING lupin_mcp.code_health_onboard.main :: DISTINCT the onboarding command line :: reuse-receipt: 14179cb5bfeb4e42 :: search: rs-2f54c6db11
 REUSE-OUTCOME 14179cb5bfeb4e42 :: rs-2f54c6db11 :: WROTE_NEW the command line that runs plan, apply and final_check :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
 
-SEARCHED code_health.gate.main :: rs-1b9024ffc9 :: cosa.repo.doc_lint.harness_cli.run_after_checks :: UNRELATED :: the doc-lint harness after its argument checks
-SEARCHED code_health.gate.main :: rs-1b9024ffc9 :: cosa.repo.doc_lint.scope_gate.main :: RELATED :: Lupin's swept-scope gate; it reads Lupin's own scope, not another repo's staged files
-SEARCHED code_health.gate.main :: rs-1b9024ffc9 :: cosa.repo.doc_lint.cli.run_linter :: SAME_JOB :: lints chosen files with --staged and --strict and reports unreadable files; gate.main calls it once per kind, with the new words_root argument
-SEARCHED code_health.gate.main :: rs-1b9024ffc9 :: cosa.repo.doc_lint.range_gate.run_gate :: UNRELATED :: the range gate over a pushed ref
-SEARCHED code_health.gate.main :: rs-1b9024ffc9 :: cosa.repo.doc_lint.scope_gate.check :: UNRELATED :: checks Lupin's swept scope
-SEARCHED code_health.gate.main :: rs-1b9024ffc9 :: cosa.repo.doc_lint.gate.staged_paths :: SAME_JOB :: lists the staged, in-scope, undeleted files; gate.main uses it in place of its own filter
-RULING code_health.gate.main :: EXTEND cosa.repo.doc_lint.cli.run_linter :: reuse-receipt: 9c70fbfe98bf2e6a
-REUSE-OUTCOME 9c70fbfe98bf2e6a :: rs-1b9024ffc9 :: EXTENDED cosa.repo.doc_lint.cli.run_linter :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
+SEARCHED code_health.gate.main :: rs-c6c08f5334 :: cosa.repo.doc_lint.gate.staged_paths :: SAME_JOB :: lists the staged, in-scope, undeleted files; gate.main uses it in place of its own filter
+SEARCHED code_health.gate.main :: rs-c6c08f5334 :: cosa.repo.doc_lint.cli.run_linter :: SAME_JOB :: lints chosen files with --staged and --strict and reports unreadable files; gate.main calls it once per kind, with the new words_root argument
+SEARCHED code_health.gate.main :: rs-c6c08f5334 :: cosa.repo.doc_lint.harness_cli.run_after_checks :: UNRELATED :: the doc-lint harness after its argument checks
+SEARCHED code_health.gate.main :: rs-c6c08f5334 :: cosa.repo.doc_lint.gate.staged_entries :: RELATED :: the raw staged listing that staged_paths filters; gate.main reaches it through staged_paths
+SEARCHED code_health.gate.main :: rs-c6c08f5334 :: cosa.repo.doc_lint.gate.staged_changes :: RELATED :: names and rename sources from staged_entries; gate.main needs only the in-scope names staged_paths gives
+SEARCHED code_health.gate.main :: rs-c6c08f5334 :: lupin_cli.claude_code.hooks.lib.commit_scope_guard._staged_paths :: RELATED :: the commit scope guard's staged listing; it is unscoped and fails open, where the gate needs in-scope paths and must refuse on a git error
+SEARCHED code_health.gate.main :: rs-c6c08f5334 :: cosa.repo.doc_lint.tool_runners.Unchecked :: RELATED :: Lupin's gate marks a check it could not make with this warning; gate.main reports the same state as exit code 2
+SEARCHED code_health.gate.main :: rs-c6c08f5334 :: cosa.repo.doc_lint.comment_lint.tracked_paths :: UNRELATED :: lists tracked files, not staged ones
+SEARCHED code_health.gate.main :: rs-c6c08f5334 :: cosa.repo.doc_lint.range_gate.run_gate :: RELATED :: runs Lupin's own commit gate in a worktree; gate.main runs the onboarded repo's linters
+SEARCHED code_health.gate.main :: rs-c6c08f5334 :: cosa.repo.doc_lint.scope_gate.report :: UNRELATED :: prints the swept-scope report for the test-suite job
+RULING code_health.gate.main :: EXTEND cosa.repo.doc_lint.cli.run_linter :: reuse-receipt: 12063cd3aa9e610d
+REUSE-OUTCOME 12063cd3aa9e610d :: rs-c6c08f5334 :: EXTENDED cosa.repo.doc_lint.cli.run_linter :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
 
