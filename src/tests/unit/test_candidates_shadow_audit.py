@@ -122,6 +122,36 @@ class TestCompare:
     def test_an_uncertain_full_sweep_with_any_other_cause_is_inconclusive( self ):
         assert sa.compare( "NEW", "UNCERTAIN_READ_SOURCE", [], [ "a" ], "LOW_CONFIDENCE" ) == "inconclusive"
 
+    def test_a_low_confidence_sweep_is_scored_on_its_shortlist_top_entry( self ):
+        assert sa.compare( "NEW", "UNCERTAIN_READ_SOURCE", [ "z", "a" ], [ "a", "b" ], "LOW_CONFIDENCE", [ "LOW_CONFIDENCE" ] ) == "uncertain_miss"
+        assert sa.compare( "NEW", "UNCERTAIN_READ_SOURCE", [ "a", "z" ], [ "a", "b" ], "LOW_CONFIDENCE", [ "LOW_CONFIDENCE" ] ) == "uncertain_ok"
+
+    def test_a_low_confidence_sweep_with_an_empty_shortlist_is_inconclusive( self ):
+        assert sa.compare( "NEW", "UNCERTAIN_READ_SOURCE", [], [ "a" ], "LOW_CONFIDENCE", [ "LOW_CONFIDENCE" ] ) == "inconclusive"
+
+    @pytest.mark.parametrize( "causes", [ None, [ "CALL_FAILED", "LOW_CONFIDENCE" ], [ "LOW_CONFIDENCE", "NEAR_CUTOFF" ], [ "BUDGET_SPENT" ] ] )
+    def test_a_shortlist_is_scored_only_when_low_confidence_is_the_sole_cause( self, causes ):
+        assert sa.compare( "NEW", "UNCERTAIN_READ_SOURCE", [ "a" ], [ "a" ], "LOW_CONFIDENCE", causes ) == "inconclusive"
+
+    def test_only_an_uncertain_verdict_is_scored_on_its_shortlist( self ):
+        assert sa.compare( "NEW", "REUSE", [ "z", "a" ], [ "a" ], None, [ "LOW_CONFIDENCE" ] ) == "ok"
+
+    def test_the_receipt_keeps_the_sweep_cause_and_names_the_missed_top_entry( self ):
+        sweep = { **sweep_of( "UNCERTAIN_READ_SOURCE", [ "z", "a" ] ), "cause": "LOW_CONFIDENCE", "causes": [ "LOW_CONFIDENCE" ] }
+        rec   = sa.audit_receipt( "n", "py", GEN, INDEX, LIVE, sweep, "2026-10-15" )
+        assert ( rec[ "outcome" ], rec[ "missed_ids" ], rec[ "cause" ], rec[ "causes" ] ) == ( "uncertain_miss", [ "z" ], "LOW_CONFIDENCE", [ "LOW_CONFIDENCE" ] )
+        kept  = sa.audit_receipt( "n", "py", GEN, INDEX, LIVE, dict( sweep, causal_ids=[ "a", "z" ] ), "2026-10-15" )
+        assert ( kept[ "outcome" ], kept[ "missed_ids" ] ) == ( "uncertain_ok", [] )
+
+    def test_an_inconclusive_receipt_says_why( self ):
+        sweep = { **sweep_of( "UNCERTAIN_READ_SOURCE", [ "a" ] ), "cause": "CALL_FAILED", "causes": [ "CALL_FAILED", "LOW_CONFIDENCE" ] }
+        rec   = sa.audit_receipt( "n", "py", GEN, INDEX, LIVE, sweep, "2026-10-15" )
+        assert ( rec[ "outcome" ], rec[ "cause" ], rec[ "causes" ] ) == ( "inconclusive", "CALL_FAILED", [ "CALL_FAILED", "LOW_CONFIDENCE" ] )
+
+    def test_a_confident_receipt_holds_no_cause( self ):
+        rec = receipt_for( "n", "REUSE", [ "a" ] )
+        assert ( rec[ "cause" ], rec[ "causes" ] ) == ( None, None )
+
     def test_the_receipt_reads_the_cause_of_the_sweep_when_it_has_one( self ):
         rec = sa.audit_receipt( "n", "py", GEN, "idx-1", LIVE, { **sweep_of( "UNCERTAIN_READ_SOURCE" ), "cause": "NO_MATCH" }, "2026-10-15" )
         assert rec[ "outcome" ] == "ok" and rec[ "full_verdict" ] == "UNCERTAIN_READ_SOURCE"
@@ -207,6 +237,18 @@ class TestTally:
         assert sa.tally( self.receipts(), "ts", GEN )[ "audits" ] == 1
         assert sa.tally( self.receipts(), "py", "gen-2" )[ "audits" ] == 1
         assert sa.tally( [], "py", GEN )[ "bound" ] == 1.0
+
+    def test_shortlist_verdicts_have_their_own_tally_and_never_reach_the_bound( self ):
+        low   = { "cause": "LOW_CONFIDENCE", "causes": [ "LOW_CONFIDENCE" ] }
+        extra = [ sa.audit_receipt( need, "py", GEN, INDEX, LIVE, { **sweep_of( "UNCERTAIN_READ_SOURCE", ids ), **low }, "2026-10-15" )
+                  for need, ids in ( ( "unsure miss 1", [ "z" ] ), ( "unsure miss 2", [ "y", "a" ] ), ( "unsure ok", [ "a" ] ) ) ]
+        t     = sa.tally( self.receipts() + extra, "py", GEN )
+        assert ( t[ "audits" ], t[ "misses" ], t[ "inconclusive" ], t[ "bound" ] ) == ( 5, 1, 1, sa.audit_bound( 1, 5 ) )
+        assert ( t[ "uncertain_audits" ], t[ "uncertain_misses" ] ) == ( 3, 2 )
+
+    def test_a_shortlist_receipt_survives_the_round_trip( self, tmp_path ):
+        rec = sa.audit_receipt( "n", "py", GEN, INDEX, LIVE, { **sweep_of( "UNCERTAIN_READ_SOURCE", [ "z" ] ), "cause": "LOW_CONFIDENCE", "causes": [ "LOW_CONFIDENCE" ] }, "2026-10-15" )
+        assert sa.load_receipts( tmp_path ) == [] and sa.store_receipt( tmp_path, rec ) == rec
 
     def test_a_write_new_verdict_reads_the_bound_from_disk( self, tmp_path ):
         for need in ( "a", "b", "c" ): sa.store_receipt( tmp_path, receipt_for( need, "NEW", [] ) )
@@ -521,6 +563,13 @@ class TestKnownMissAndCaps:
         stored = tmp_path / "receipts" / f"shadow-{out[ 'receipts' ][ 0 ][ 'id' ]}.json"
         stored.write_text( json.dumps( { k: v for k, v in out[ "receipts" ][ 0 ].items() if k not in ( "exclude_id", "tie" ) } ) )
         assert ( sa.load_receipts( tmp_path )[ 0 ][ "exclude_id" ], sa.load_receipts( tmp_path )[ 0 ][ "tie" ] ) == ( None, None )
+
+    def test_a_receipt_written_before_cause_and_causes_reads_them_as_none( self, tmp_path ):
+        rec = receipt_for( "n", "UNCERTAIN_READ_SOURCE", [] )
+        ( tmp_path / "receipts" ).mkdir()
+        ( tmp_path / "receipts" / f"shadow-{rec[ 'id' ]}.json" ).write_text( json.dumps( { k: v for k, v in rec.items() if k not in ( "cause", "causes" ) } ) )
+        loaded = sa.load_receipts( tmp_path )[ 0 ]
+        assert ( loaded[ "cause" ], loaded[ "causes" ], loaded[ "outcome" ] ) == ( None, None, "inconclusive" )
 
     @pytest.mark.parametrize( "field, value", [ ( "exclude_id", 5 ), ( "tie", "guess" ) ] )
     def test_an_exclude_id_that_is_not_text_or_a_tie_that_is_unknown_makes_the_item_corrupt( self, tmp_path, field, value ):

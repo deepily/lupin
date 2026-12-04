@@ -63,9 +63,9 @@ def queue_up( data, needs, day=DAY ):
     for need in needs: sa.enqueue_if_sampled( data, need, "py", SET_ID, INDEX, LIVE, day, rate=1 )
 
 
-def result_of( verdict="REUSE", ids=( "z", ), tokens_in=60, tokens_out=40, cause="NO_MATCH" ):
+def result_of( verdict="REUSE", ids=( "z", ), tokens_in=60, tokens_out=40, cause="NO_MATCH", causes=( "NO_MATCH", ) ):
     """A public lookup result as unstored_need_impl returns it."""
-    return { "status": "ok", "verdict": verdict, "cause": cause, "shortlist": [ { "id": i } for i in ids ],
+    return { "status": "ok", "verdict": verdict, "cause": cause, "causes": list( causes ), "shortlist": [ { "id": i } for i in ids ],
              "stats": { "tokens_in": tokens_in, "tokens_out": tokens_out } }
 
 
@@ -256,6 +256,14 @@ class TestSweepAdapter:
     def test_an_uncertain_verdict_carries_its_cause( self ):
         sweep = rs.sweep_of( lambda name: None, lambda *a, **k: result_of( verdict="UNCERTAIN_READ_SOURCE", ids=() ) )
         assert sweep( "n", "py" )[ "cause" ] == "NO_MATCH"
+
+    def test_an_uncertain_verdict_carries_every_cause_and_its_shortlist_in_order( self ):
+        sweep = rs.sweep_of( lambda name: None, lambda *a, **k: result_of( verdict="UNCERTAIN_READ_SOURCE", ids=( "q", "b" ), cause="LOW_CONFIDENCE", causes=( "LOW_CONFIDENCE", ) ) )
+        got   = sweep( "n", "py" )
+        assert ( got[ "causal_ids" ], got[ "cause" ], got[ "causes" ] ) == ( [ "q", "b" ], "LOW_CONFIDENCE", [ "LOW_CONFIDENCE" ] )
+
+    def test_a_confident_verdict_carries_no_cause( self ):
+        assert set( rs.sweep_of( lambda name: None, lambda *a, **k: result_of() )( "n", "py" ) ) == { "verdict", "causal_ids", "tokens" }
 
     def test_every_sweep_gets_its_own_run_name( self ):
         names = []

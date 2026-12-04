@@ -265,8 +265,8 @@ def sweep_of( ctx_factory, ask ):
         - ask is reuse_tools.unstored_need_impl or a stand-in with its signature
 
     Ensures:
-        - returns a function ( need, language, exclude_id=None ) giving { verdict, causal_ids, tokens } and the cause when the verdict is uncertain
-        - causal_ids are the ids of the full sweep's shortlist
+        - returns a function ( need, language, exclude_id=None ) giving { verdict, causal_ids, tokens } and the cause and causes when the verdict is uncertain
+        - causal_ids are the ids of the full sweep's shortlist, in the sweep's order
         - tokens are the sweep's tokens in plus tokens out
         - every sweep gets its own run name, from reuse_ledger.make_run_name
 
@@ -279,7 +279,7 @@ def sweep_of( ctx_factory, ask ):
         if result[ "status" ] != "ok": raise CandidateError( AUDIT_SWEEP_REFUSED, f"{result[ 'error' ]}" )
         out = { "verdict": result[ "verdict" ], "causal_ids": [ row[ "id" ] for row in result[ "shortlist" ] ],
                 "tokens": result[ "stats" ][ "tokens_in" ] + result[ "stats" ][ "tokens_out" ] }
-        if result[ "verdict" ] == "UNCERTAIN_READ_SOURCE": out[ "cause" ] = result[ "cause" ]
+        if result[ "verdict" ] == "UNCERTAIN_READ_SOURCE": out.update( cause=result[ "cause" ], causes=list( result[ "causes" ] ) )
         return out
 
     return sweep

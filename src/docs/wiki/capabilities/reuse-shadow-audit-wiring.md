@@ -10,7 +10,7 @@ pins:
   - lupin_mcp.reuse_shadow.live_capacity@3f7d917b5c
   - lupin_mcp.reuse_shadow.audit_inputs@d02f6f2200
   - lupin_mcp.reuse_shadow.queue_lookup@1ecdb22511
-  - lupin_mcp.reuse_shadow.sweep_of@f2b1218847
+  - lupin_mcp.reuse_shadow.sweep_of@d90e92afdd
   - lupin_mcp.reuse_shadow.drain@cf41c6dca6
   - lupin_mcp.reuse_shadow.cron_lines@074a604b39
   - lupin_mcp.reuse_shadow.main@abd4608179
@@ -30,7 +30,7 @@ pins:
 - `read_budgets_enabled` reads `reuse shadow audit budgets enabled`, exactly true or false. True applies the lifetime limit and the weekly cap. False reads and checks neither, the drain logs one line saying the budgets are off, and the per-drain ceiling still applies. Anything else raises `AUDIT_BUDGETS_SWITCH`.
 - `check_lifetime_limit( ledger, limit, ceiling )` runs before any sweep. It adds up the Jev spend ledger's `shadow-audit-` runs with `held_by_prefix`, and raises `AUDIT_LIFETIME_REACHED` when that total plus the drain ceiling would pass the limit. A ledger it cannot read raises `AUDIT_LEDGER_UNREADABLE`. A refused drain spends nothing, leaves the queue alone and logs `drain refused`.
 - `live_capacity( ledger )` runs `reuse_ledger.account_capacity` with the audit ceiling and weekly cap read from the drain's keys. The two cannot drift apart. `reuse_ledger` holds no audit constant.
-- `sweep_of( ctx_factory, ask )` builds the sweep function. Each sweep gets a fresh packed context and its own run name. It returns the verdict, the shortlist ids and the tokens in plus out, and the cause when the verdict is uncertain. An error answer raises `AUDIT_SWEEP_REFUSED`.
+- `sweep_of( ctx_factory, ask )` builds the sweep function. Each sweep gets a fresh packed context and its own run name. It returns the verdict, the shortlist ids in the sweep's order, and the tokens in plus out. An uncertain verdict also carries its cause and every cause. An error answer raises `AUDIT_SWEEP_REFUSED`.
 - `drain` runs the queue through `run_pending` under that ceiling and returns its result with `spent_tokens` and `stopped_by`. An `on_failure` callback, when given, gets the item id and the exception of each failed item. It also stops at the weekly cap it is given. That is the INI value, or none when the budgets are off. The cap counts the last seven days, and `stopped_by` then reads `weekly_cap`. Known-miss items drain first, so a week with four known misses leaves no sample audits.
 - The live drain needs the pack size variable, or it raises `AUDIT_NEEDS_PACKED`.
 
