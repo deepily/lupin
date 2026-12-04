@@ -37,7 +37,7 @@ def test_the_real_ini_yields_lupins_values( config ):
     # Rick tunes the ceiling, so the test sets the value it reads back.
     put( config, chs.CEILING_KIND, "1234", name="lupin" )
     assert chs.duplicate_check_ceiling( config, "lupin" ) == 1234
-    assert chs.jev_token_limit( config, "lupin" ) == 1428571428
+    assert chs.jev_token_limit( config, "lupin" ) == 1900000000        # Rick raised it for the weekend drain (commit af91c8d8f, row ee2b9faf); this pin moves with it
     assert chs.data_subdir( config ) == "code-health"
 
 
