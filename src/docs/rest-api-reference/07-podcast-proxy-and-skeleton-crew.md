@@ -2,27 +2,23 @@
 
 ## 25b. Podcast Proxy (`/api/podcast-proxy/*`)
 
-The doc viewer's podcast door: a signed-in person checks a file, then starts its podcast with one click.
-A seat asks for a job of a document through the approved-job door below.
-The old seat routes (ask, start and the card status) are deleted.
-Every refusal is `{ detail: { code, message } }`.
-
-| Method | Path | Summary |
-|--------|------|---------|
-| GET | `/api/podcast-proxy/from-viewer/check` | Query `path` in doc-viewer form. Runs the start's whole file judgement without keeping content, so the doc viewer shows its "Make a podcast" button only for a file that can be podcast. Returns `{ ok, name, size }`. 403 `not_a_person` (API key, or a token with no email); 400 with a door code. Bearer JWT of a signed-in person. |
-| POST | `/api/podcast-proxy/from-viewer` | Body `{ path }`. The in-page confirmation is the yes, so there is no card. Judges the file, claims one job per person, file and bytes inside `podcast proxy card max age seconds` (a derived id in the spent-card table; a click after the window starts a new job), queues the job for the caller, returns `{ job_id, status, name, queue_position, size }`. 403 `not_a_person`; 400 with a door code; 409 `spent` with `job_id` beside the code, or `claimed_no_job`; 502 `queue_failed`. Each click writes its copy under its own folder. With INI `podcast proxy dry run = true` (default false) the checks and the claim run, the spent row takes a `dry-run-` job id, nothing is copied or queued, and the answer's `status` is `dry run`. |
+Only two aliases remain here, for the phone app: `GET /api/podcast-proxy/from-viewer/check` and `POST /api/podcast-proxy/from-viewer`.
+They run the same functions as the approved-jobs viewer rows below, answer the same bodies, and are left out of `/openapi.json`.
+The old seat routes (ask, start and the card status) are deleted and answer 404 or 405.
 
 ### Approved jobs (`/api/approved-jobs/*`)
 
 A session proposes a job of a document, and the card's recipient answers it. The session never starts the job.
 A yes on the recipient's own login, or a timed-out yes to a person's account, starts it on the server.
-Every refusal is `{ detail: { code, message } }`. Auth for both: X-API-Key or Bearer JWT.
-Capability page: `src/docs/wiki/capabilities/approved-job-door.md`.
+Every refusal is `{ detail: { code, message } }`. Ask and card take X-API-Key or Bearer JWT; the two viewer rows need a signed-in person's Bearer JWT.
+Capability pages: `src/docs/wiki/capabilities/approved-job-door.md`; the viewer rows, `src/docs/wiki/capabilities/approved-job-viewer-doors.md`.
 
 | Method | Path | Summary |
 |--------|------|---------|
 | POST | `/api/approved-jobs/ask` | Body `{ kind, path, recipient, actor, options }`. `kind` names a registry entry (`podcast`), `recipient` is the email address the session's notifications go to. Judges the file, checks the options against the kind, writes the yes/no card addressed to the recipient (default yes after 60 seconds), returns `{ card_id, expires_at }` at once. 400 `unknown_kind`, `unknown_option`, `bad_option`, `bad_actor` or a door code. 404 `no_recipient` for an unknown or inactive account, and on a database fault during the lookup. 409 `waiting_card` with `card_id` while a card of the same kind for the same bytes waits. |
 | GET | `/api/approved-jobs/card/{card_id}` | Where a card stands: `{ card_id, job_kind, scope_path, name, size, sha256, asked_by_session, state, code, expires_at, spent, job_id }`. `state` is `waiting`, `started`, `declined`, `expired` or `refused`; `code` names a refusal (`api_key_yes`, `not_recipient`, and the start codes listed on the capability page). 404 `no_card` for any other card. |
+| GET | `/api/approved-jobs/from-viewer/check` | Query `path` in doc-viewer form. Runs the start's whole file judgement without keeping content, so the doc viewer shows its "Make a podcast" button only for a file that can be podcast. Returns `{ ok, name, size }`. 403 `not_a_person` (API key, or a token with no email); 400 with a door code. Bearer JWT of a signed-in person. |
+| POST | `/api/approved-jobs/from-viewer` | Body `{ path, script_type, languages, review, length }`; the choices are optional. The in-page confirmation is the yes, so there is no card. Checks the choices against the `podcast` registry entry (400 `unknown_option` or `bad_option`; an unknown field is 422), judges the file, claims one job per person, file, bytes and choices inside `podcast proxy card max age seconds` (a derived id in the spent-card table; a click after the window starts a new job), queues the job for the caller, returns `{ job_id, status, name, queue_position, size }`. 403 `not_a_person`; 400 with a door code; 409 `spent` with `job_id` beside the code, or `claimed_no_job`; 502 `queue_failed`. Each click writes its copy under its own folder. With INI `podcast proxy dry run = true` (default false) the checks and the claim run, the spent row takes a `dry-run-` job id, nothing is copied or queued, and the answer's `status` is `dry run`. |
 
 ## 25c. Skeleton Crew Switch and Fleet Cap (`/api/arbiter/*`)
 
