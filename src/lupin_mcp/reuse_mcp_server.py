@@ -18,6 +18,7 @@ if __name__ == "__main__":  # pragma: no cover - the stdio entry point; a test r
     reserve_stdout_for_jsonrpc()
 
 import importlib
+import os
 from typing import Optional
 
 from fastmcp import FastMCP
@@ -26,6 +27,24 @@ from lupin_mcp.offloaded_tool import offloaded_tool
 from lupin_mcp.reuse_tool_descriptions import DESCRIPTIONS
 
 mcp = FastMCP( name="Lupin Reuse Review" )
+
+DEFAULT_CONFIG_BLOCK = "Lupin:+Development"
+CONFIG_ARGS_TEMPLATE = "config_path=/src/conf/lupin-app.ini splainer_path=/src/conf/lupin-app-splainer.ini config_block_id={block}"
+
+
+def apply_config_block( environ ) -> str:
+    """
+    Name the settings block the server reads, as install-cosa-voice.sh does for voice.
+
+    Requires:
+        - environ is a mutable mapping of environment variables, os.environ when the server starts
+    Ensures:
+        - the block is LUPIN_MCP_CONFIG_BLOCK, or DEFAULT_CONFIG_BLOCK when that is unset or empty
+        - sets LUPIN_CONFIG_MGR_CLI_ARGS in environ to CONFIG_ARGS_TEMPLATE with that block, and returns the block
+    """
+    block = environ.get( "LUPIN_MCP_CONFIG_BLOCK" ) or DEFAULT_CONFIG_BLOCK
+    environ[ "LUPIN_CONFIG_MGR_CLI_ARGS" ] = CONFIG_ARGS_TEMPLATE.format( block=block )
+    return block
 
 
 def _reuse_unavailable( e ) -> dict:
@@ -92,4 +111,5 @@ TOOLS = ( check_exists, fetch_similar, read_capability, record_search, replay )
 
 
 if __name__ == "__main__":  # pragma: no cover - the stdio entry point; it blocks on stdin until the client closes it
+    apply_config_block( os.environ )
     mcp.run()

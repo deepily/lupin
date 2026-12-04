@@ -10,7 +10,6 @@
       "env"     : {
         "LUPIN_ROOT"                    : "${LUPIN_ROOT}",
         "PYTHONPATH"                    : "${LUPIN_ROOT}/src",
-        "LUPIN_CONFIG_MGR_CLI_ARGS"     : "config_path=/src/conf/lupin-app.ini splainer_path=/src/conf/lupin-app-splainer.ini config_block_id=${LUPIN_MCP_CONFIG_BLOCK:-Lupin:+Development}",
         "LUPIN_REUSE_JEV_PACK_SIZE"     : "50",
         "LUPIN_REUSE_JEV_TOKEN_CEILING" : "64000"
       }

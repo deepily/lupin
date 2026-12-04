@@ -13,7 +13,7 @@ Another repo gets the reuse tools of [[reuse-search-tools]] and [[reuse-record-s
 ## The server
 - It runs `python -m lupin_mcp.reuse_mcp_server` from the venv of the Lupin checkout that `LUPIN_ROOT` names.
 - `LUPIN_ROOT` must be exported in the shell that starts Claude Code, because the manifest expands it.
-- `LUPIN_MCP_CONFIG_BLOCK` names the settings block, as it does for `install-cosa-voice.sh`. Unset, it is `Lupin:+Development`.
+- The server reads `LUPIN_MCP_CONFIG_BLOCK` from the shell itself, as `install-cosa-voice.sh` does; the manifest does not pass it. Unset or empty, it is `Lupin:+Development`.
 - Lupin seats do not install it. The voice server registers the same five tools.
 - `root` defaults to the session's own folder. A repo with no index answers `UNCERTAIN_READ_SOURCE` with `NOT_LUPIN_TREE`.
 

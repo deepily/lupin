@@ -1136,3 +1136,23 @@ SEARCHED lupin_mcp.reuse_mcp_server.replay :: rs-08bd8a64ce :: lupin_mcp.reuse_n
 SEARCHED lupin_mcp.reuse_mcp_server.replay :: rs-08bd8a64ce :: lupin_mcp.reuse_harness.freeze.build_spec :: UNRELATED :: assemble the frozen, validated description of one run from a named commit so repeated runs match exactly
 RULING lupin_mcp.reuse_mcp_server.replay :: DISTINCT the tool moved unchanged from cosa_voice_mcp :: reuse-receipt: 59da7a8d63f00989 :: search: rs-08bd8a64ce
 REUSE-OUTCOME 59da7a8d63f00989 :: rs-08bd8a64ce :: WROTE_NEW the replay tool moved from cosa_voice_mcp to the reuse server, which the voice server still registers :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step4
+
+## Reuse review: the reuse server names its own settings block (plan section 6.3, step 4, row 0fb082f4)
+
+The plugin manifest no longer builds the settings argument, because the `${VAR:-default}` form is documented only for `.mcp.json`. The server reads `LUPIN_MCP_CONFIG_BLOCK` itself and falls back to the development block. Each candidate of the lookup and the search is listed below with a ruling.
+
+SEARCHED lupin_mcp.reuse_mcp_server.apply_config_block :: rs-8a4dbd8017 :: lupin_mcp.fleet_cap_ini_io.active_block :: RELATED :: the inverse: it reads the block back out of LUPIN_CONFIG_MGR_CLI_ARGS, and its default is written with a space, not the plus the argument needs
+SEARCHED lupin_mcp.reuse_mcp_server.apply_config_block :: rs-8a4dbd8017 :: lupin_arbiter_app.health_watcher._parse_env_value :: UNRELATED :: reads one key from a docker container's environment list
+SEARCHED lupin_mcp.reuse_mcp_server.apply_config_block :: rs-8a4dbd8017 :: cosa.config.configuration_manager.ConfigurationManager.__init__ :: RELATED :: the reader of the argument this function writes
+SEARCHED lupin_mcp.reuse_mcp_server.apply_config_block :: rs-8a4dbd8017 :: lupin_mcp.duplicate_check_daily.settings_of :: UNRELATED :: picks an injected configuration or loads the process one
+SEARCHED lupin_mcp.reuse_mcp_server.apply_config_block :: rs-8a4dbd8017 :: lupin_mcp.reuse_needset.launch_preflight.parse_args :: UNRELATED :: parses one command line with environment defaults
+SEARCHED lupin_mcp.reuse_mcp_server.apply_config_block :: rs-8a4dbd8017 :: cosa.repo.duplicate_check.config.is_empty :: UNRELATED :: says whether a decision field is unset
+SEARCHED lupin_mcp.reuse_mcp_server.apply_config_block :: rs-8a4dbd8017 :: cosa.config.configuration_manager.ConfigurationManager.init :: RELATED :: reloads settings once the argument names a block
+SEARCHED lupin_mcp.reuse_mcp_server.apply_config_block :: rs-8a4dbd8017 :: cosa.config.configuration_manager.ConfigurationManager :: RELATED :: the settings class that reads the argument
+SEARCHED lupin_mcp.reuse_mcp_server.apply_config_block :: rs-8a4dbd8017 :: lupin_mcp.daily_test_promotion.config_manager :: UNRELATED :: returns the configuration one job reads
+SEARCHED lupin_mcp.reuse_mcp_server.apply_config_block :: rs-8a4dbd8017 :: cosa.training.peft_trainer.PeftTrainer.set_lupin_env_vars :: RELATED :: writes the same argument fixed at the development block, inside a trainer method that also sets other variables
+SEARCHED lupin_mcp.reuse_mcp_server.apply_config_block :: rs-8a4dbd8017 :: cosa.rest.routers.system.init :: UNRELATED :: the endpoint that swaps the server's block at run time
+SEARCHED lupin_mcp.reuse_mcp_server.apply_config_block :: rs-8a4dbd8017 :: cosa.rest.db.database.get_database_url :: UNRELATED :: builds the database address
+SEARCHED lupin_mcp.reuse_mcp_server.apply_config_block :: rs-8a4dbd8017 :: scripts.lupin_config.cmd_init :: UNRELATED :: writes the user's local config file
+RULING lupin_mcp.reuse_mcp_server.apply_config_block :: DISTINCT nothing in Python builds the argument from a named block with a default; install-cosa-voice.sh does it in shell :: reuse-receipt: 2d549db0964aa93b :: search: rs-8a4dbd8017
+REUSE-OUTCOME 2d549db0964aa93b :: rs-8a4dbd8017 :: WROTE_NEW builds the settings argument from LUPIN_MCP_CONFIG_BLOCK, defaulting to the development block, as install-cosa-voice.sh does :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step4
