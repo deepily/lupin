@@ -293,6 +293,23 @@ def pending_count( data_dir ):
     return sum( 1 for p in _folder( data_dir, "shadow-pending" ).glob( "*.json" ) if not p.name.startswith( TEMP_PREFIX ) )
 
 
+def is_held( data_dir, need, generation, index_sha, exclude_id=None ):
+    """
+    Say whether a lookup is already queued for audit or already audited.
+
+    Requires:
+        - need, generation, index_sha and exclude_id are as enqueue_pending takes them
+
+    Ensures:
+        - returns True when shadow-pending/ holds the lookup's queue file or receipts/ holds its audit receipt, else False
+        - the key is the one enqueue_pending and run_pending use, so a held lookup is the same lookup they would write
+        - creates no folder: it only reads
+    """
+    key  = _receipt_id( need_hash( need ), generation, index_sha, exclude_id )
+    root = pathlib.Path( data_dir )
+    return ( root / "shadow-pending" / f"{key}.json" ).exists() or ( root / "receipts" / f"shadow-{key}.json" ).exists()
+
+
 def enqueue_pending( data_dir, need, language, generation, index_sha, live, today, known_miss=False, exclude_id=None, tie=None, max_pending=None ):
     """
     Put one lookup in the audit queue, without counting it and without sampling.
@@ -308,7 +325,7 @@ def enqueue_pending( data_dir, need, language, generation, index_sha, live, toda
         - otherwise returns the queue id, a hash of the need, generation and index sha, and of the excluded id when there is one
         - a file in shadow-pending/ holds the item with attempts 0 and the known_miss, exclude_id and tie given, and the same lookup queues once
         - the same lookup queued with and without an excluded id is two items, because the sweeps ask different questions
-        - a known-miss call for a lookup already queued as a random-sample item upgrades that item to known-miss, keeping its attempts, so it drains first
+        - a known-miss call for a lookup already queued as a random-sample item upgrades that item to known-miss, keeping its attempts, so it drains in the known-miss turn
         - the day's lookup count does not change
     """
     key  = _receipt_id( need_hash( need ), generation, index_sha, exclude_id )
@@ -372,6 +389,31 @@ def audits_in_week( data_dir, today ):
     return sum( v[ "audits" ] for day, v in daily_volume( data_dir ).items() if first <= datetime.date.fromisoformat( day ) <= end )
 
 
+def drain_order( queued ):
+    """
+    Order the queue so that random samples and known misses take turns.
+
+    A run cut short by a cap then spends at least half its audits on random samples.
+    Those are the only audits the miss-rate bound counts.
+    Rick ruled the alternation on 4 December 2026 (src/rnd/v0.2.5/2026.12.04-shadow-audit-weekend-drain-proposal.md, part B).
+
+    Requires:
+        - queued is a list of ( item, path ) pairs whose items all carry known_miss, attempts, queued_on and id
+
+    Ensures:
+        - returns a new list: a random-sample item, then a known-miss item, and so on, while both kinds remain
+        - once one kind runs out, the rest of the other kind follows
+        - within each kind the order is fewest attempts, then oldest queued date, then queue id
+    """
+    def by_age( pair ): return ( pair[ 0 ][ "attempts" ], pair[ 0 ][ "queued_on" ], pair[ 0 ][ "id" ] )
+    randoms = sorted( ( pair for pair in queued if not pair[ 0 ][ NEW_FIELD ] ), key=by_age )
+    knowns  = sorted( ( pair for pair in queued if pair[ 0 ][ NEW_FIELD ] ), key=by_age )
+    turns   = []
+    for i in range( max( len( randoms ), len( knowns ) ) ):
+        turns.extend( kind[ i ] for kind in ( randoms, knowns ) if i < len( kind ) )
+    return turns
+
+
 def run_pending( data_dir, sweep_fn, today, limit=None, max_tokens=None, pass_language=False, weekly_cap=None, on_failure=None ):
     """
     Drain the audit queue through the full-sweep transport.
@@ -388,7 +430,7 @@ def run_pending( data_dir, sweep_fn, today, limit=None, max_tokens=None, pass_la
         - that check comes before the sweep, so a damaged receipt file never spends a sweep
         - a sweep answer that lacks verdict or causal_ids counts as a failure of that item, like a raised error
         - a temporary file of a write in progress is never read
-        - at most limit items are taken, known-miss items first, then fewest attempts, then oldest queued date, then queue id
+        - at most limit items are taken, in drain_order: random and known-miss items in turn, a random one first
         - an item whose sweep raises a CandidateError whose detail is exactly UNKNOWN_ENTRY, the code the sweep gives, stays queued like any failure, until its third failed attempt; then its file is removed and it counts as dropped
         - an item queued before known_miss existed is read as known_miss False
         - with weekly_cap, the run stops before the audit that would make the audits stored in the seven days ending today pass the cap; the rest stay queued
@@ -409,7 +451,7 @@ def run_pending( data_dir, sweep_fn, today, limit=None, max_tokens=None, pass_la
             corrupt += 1
             continue
         queued.append( ( { NEW_FIELD: False, **LATER_FIELDS, **item }, path ) )
-    queued.sort( key=lambda pair: ( not pair[ 0 ][ NEW_FIELD ], pair[ 0 ][ "attempts" ], pair[ 0 ][ "queued_on" ], pair[ 0 ][ "id" ] ) )
+    queued = drain_order( queued )
     if limit is not None: queued = queued[ :limit ]
     receipts, failed, dropped, spent, biggest, stopped = [], 0, 0, 0, 0, None
     room = None if weekly_cap is None else weekly_cap - audits_in_week( data_dir, today )
