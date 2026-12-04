@@ -1,5 +1,8 @@
 """
-The podcast card for browser tests: built by the door's functions, seeded, read back.
+The browser tests' podcast card: built from the file's measured facts, seeded, read back.
+
+The card has the old podcast door's kind, `podcast_proxy_start`. That door is gone, so nothing starts a card of
+this kind: a yes tapped on it stores the answer and buys no audio. An approved-job card would start a real job.
 
 Requires:
     - the test database is the one the server under test uses
@@ -15,7 +18,7 @@ SENDER_ID      = f"claude.code@lupin.deepily.ai#{ASKER_SESSION}"
 
 def build_card():
     """
-    Build the card's text and facts with the door's own builders.
+    Build the card's text and payload from the file's measured facts.
 
     Ensures: returns ( question, abstract, payload ); nothing is written anywhere.
     """
@@ -23,8 +26,12 @@ def build_card():
 
     facts    = proxy.check_source( DOC )
     asker    = proxy.asker_label( ASKER_SESSION, "Tiffany" )
-    payload  = proxy.card_payload( facts, asker, ASKER_SESSION )
-    question, abstract = proxy.card_text( payload )
+    size     = proxy.human_size( facts[ "size" ] )
+    payload  = { "kind": "podcast_proxy_start", "command": proxy.COMMAND, "scope_path": f"{facts[ 'scope' ]}/{facts[ 'rel' ]}",
+                 "server_path": facts[ "server_path" ], "name": facts[ "name" ], "size": facts[ "size" ],
+                 "sha256": facts[ "sha256" ], "asked_by": asker, "asked_by_session": ASKER_SESSION }
+    question = f"{asker} asks for a podcast of {facts[ 'name' ]}, {size}. Start it?"
+    abstract = f"**Make a podcast**\n\n- file: `{payload[ 'scope_path' ]}`\n- size: {size}\n- asked by: {asker}\n"
     return question, abstract, payload
 
 

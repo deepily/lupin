@@ -34,8 +34,7 @@ import uuid
 from fastapi import HTTPException
 
 from cosa.agents.podcast_generator.length import validate_length
-from cosa.agents.podcast_generator.script_types import DEFAULT_TYPE, REVIEW_ONE_SHOT, get_profile, validate_review
-from cosa.rest import task_promotion_gate as promotion_gate
+from cosa.agents.podcast_generator.script_types import DEFAULT_TYPE, get_profile, validate_review
 from cosa.utils.notification_utils import is_dismissed
 from cosa.rest.routers._pinned_open import PinnedPathGone, landed_path_of_fd
 from cosa.rest.routers._scope_registry import _prefix_looks_like_credential, landed_relative_path
@@ -47,9 +46,8 @@ _READ_CHUNK = 1024 * 1024
 # The longest file a podcast will take. Past it the door refuses, because the whole file is held in memory.
 MAX_BYTES = 8 * 1024 * 1024
 
-# The two words that mark a card as this feature's. The server writes both; the start door reads them back.
-CARD_KIND = "podcast_proxy_start"
-COMMAND   = "agent router go to podcast generator"
+# The command a podcast job is submitted with.
+COMMAND = "agent router go to podcast generator"
 
 DEFAULT_SCRIPT_TYPE = DEFAULT_TYPE
 
@@ -69,7 +67,6 @@ MAX_AGE_DEFAULT = 900
 # card alone; the promotion gate's "silence is not approval" is unchanged.
 ASK_TIMEOUT_SECONDS = 60
 RESPONSE_DEFAULT    = "yes"
-UNANSWERED_MEANS    = "If you do not answer within a minute, the podcast starts: silence is a yes here (the operator's ruling of 2026-10-24)."
 
 DRY_RUN_KEY     = "podcast proxy dry run"
 DRY_RUN_STATUS  = "dry run"
@@ -305,77 +302,6 @@ def asker_label( session_id, persona_name ):
     return f"an unrecognized session ({session_id})"
 
 
-def card_payload( facts, asker, session_id, script_type=None, languages=None, review=None, length=None ):
-    """
-    The binding a podcast card carries in its payload, written by the server.
-
-    Requires:
-        - facts is the dict check_source returned; asker is the label asker_label made
-        - session_id is the asking seat's binding id from `binding_id`
-        - script_type is None or a script type name; languages is None or a list of codes; review is None, ask or one_shot
-        - length is None, short, medium or long
-
-    Ensures:
-        - returns { kind, command, scope_path, server_path, name, size, sha256, asked_by, asked_by_session }
-        - script_type, languages, review and length are added only when given, so a default podcast keeps the original shape
-        - every value comes from the server: the file's measured facts, the constant command, and the label
-    """
-    payload = {
-        "kind"             : CARD_KIND,
-        "command"          : COMMAND,
-        "scope_path"       : f"{facts[ 'scope' ]}/{facts[ 'rel' ]}",
-        "server_path"      : facts[ "server_path" ],
-        "name"             : facts[ "name" ],
-        "size"             : facts[ "size" ],
-        "sha256"           : facts[ "sha256" ],
-        "asked_by"         : asker,
-        "asked_by_session" : session_id,
-    }
-    if script_type is not None: payload[ "script_type" ] = script_type
-    if languages is not None:   payload[ "languages" ]   = languages
-    if review is not None:      payload[ "review" ]      = validate_review( review )
-    if length is not None:      payload[ "length" ]      = validate_length( length )
-    return payload
-
-
-def card_text( payload ):
-    """
-    The question and the card abstract Rick reads, built from the stored payload alone.
-
-    Requires:
-        - payload is a card_payload dict
-
-    Ensures:
-        - returns a (question, abstract) pair
-        - both name the file, its size and who asked; the abstract also names who will start it
-        - the abstract ends with `UNANSWERED_MEANS`: silence on this card is a yes
-        - the question carries no path and no hash, which a voice would read as noise
-    """
-    size = human_size( payload[ "size" ] )
-    script_type, languages, review, length = card_options( payload )
-    one_shot = ( review or get_profile( script_type ).review_default ) == REVIEW_ONE_SHOT
-    kind     = { "status_report": "a status report podcast", "explainer": "an explainer podcast" }.get( script_type, "a podcast" )
-    question = f"{payload[ 'asked_by' ]} asks for {kind} of {payload[ 'name' ]}, {size}. Start it?"
-    options  = ""
-    if script_type not in ( None, DEFAULT_SCRIPT_TYPE ): options += f"- script type: {script_type}\n"
-    if languages: options += f"- languages: {', '.join( languages )}\n"
-    if review is not None: options += f"- review: {review}\n"
-    if length is not None: options += f"- length: {length}\n"
-    flow = ( "the script is written and goes straight to audio; no Script Review card follows, and audio is bought now" if one_shot
-             else "the script is written first and a Script Review card follows; audio is bought after that" )
-    abstract = (
-        f"**Make a podcast**\n\n"
-        f"- file: `{payload[ 'scope_path' ]}`\n"
-        f"- size: {size}, SHA-256 `{payload[ 'sha256' ][ :12 ]}`\n"
-        f"- asked by: {payload[ 'asked_by' ]}\n"
-        f"{options}"
-        f"- will be started by: {payload[ 'asked_by' ]}, once you say yes\n"
-        f"- {flow}\n\n"
-        f"{UNANSWERED_MEANS}"
-    )
-    return question, abstract
-
-
 def answer_word( value ):
     """
     The word a person chose on a yes/no card, without the comment the card may append.
@@ -413,25 +339,6 @@ def default_yes_due( card, now ):
     return card.state == "expired" or ( card.expires_at is not None and card.expires_at <= now )
 
 
-PAYLOAD_KEYS          = frozenset( { "kind", "command", "scope_path", "server_path", "name", "size", "sha256", "asked_by", "asked_by_session" } )
-OPTIONAL_PAYLOAD_KEYS = frozenset( { "script_type", "languages", "review", "length" } )
-
-
-def payload_shape_ok( payload ):
-    """
-    Whether a card payload carries every required key and no key beyond the optional four.
-
-    Requires:
-        - payload is a dict
-
-    Ensures:
-        - True when PAYLOAD_KEYS are all present and the rest are within OPTIONAL_PAYLOAD_KEYS (script_type, languages, review, length)
-        - an old card, written before the optional keys existed, passes
-    """
-    keys = set( payload )
-    return PAYLOAD_KEYS <= keys <= ( PAYLOAD_KEYS | OPTIONAL_PAYLOAD_KEYS )
-
-
 def normalize_languages( value ):
     """
     Turn a languages choice into a list of codes, or None for English only.
@@ -454,20 +361,6 @@ def normalize_languages( value ):
     raise ValueError( "languages must be a comma string or a list of strings" )
 
 
-def card_options( payload ):
-    """
-    The script type, languages, review mode and length a stored card carries.
-
-    Requires:
-        - payload is a card payload that passed payload_shape_ok
-
-    Ensures:
-        - returns ( script_type, languages, review, length ), each None when the card holds none
-        - an old card gives ( None, None, None, None ), which the job reads as research_critical, English only, the type's own review and length
-    """
-    return payload.get( "script_type" ), payload.get( "languages" ), payload.get( "review" ), payload.get( "length" )
-
-
 class StartRefusal( Exception ):
     """A start the server refuses: HTTP status, the client-facing code, and the message."""
 
@@ -480,49 +373,6 @@ class StartRefusal( Exception ):
         """
         super().__init__( message )
         self.status, self.code, self.message = status, code, message
-
-
-def start_refusal( card, actor_session, now, max_age ):
-    """
-    None when the stored card lets this session start its job, else the refusal.
-
-    Requires:
-        - card is the Notification row read by the id the caller cited, or None when no row has it
-        - actor_session is the caller's binding id from `binding_id`; now is aware; max_age is the INI age in seconds
-
-    Ensures:
-        - returns None only when every one of these holds: the card exists and carries the payload
-          this feature's ask writes: every required key and at most the two optional ones; it asked a question; either its own default of yes now stands
-          (`default_yes_due`), or it was answered with a yes a person gave, a typed comment after the word allowed, that the
-          server saw arrive on the operator's own login; the caller is the seat that asked, by stable id (a courtesy check,
-          not a lock); the card is no older than max_age
-        - returns a StartRefusal otherwise, whose code names the first failed condition
-        - the card's message and abstract are never read: they are text, and the payload is what the server wrote
-    """
-    if card is None:
-        return StartRefusal( 404, "no_card", "No card with that id exists, so the podcast is not started." )
-    payload = card.payload if isinstance( card.payload, dict ) else { }
-    if payload.get( "kind" ) != CARD_KIND or not payload_shape_ok( payload ) or payload.get( "command" ) != COMMAND:
-        return StartRefusal( 403, "bad_card", "That card was not made by the server for a podcast, so the podcast is not started." )
-    if card.response_requested is not True:
-        return StartRefusal( 403, "bad_card", "That notification asked no question, so it cannot approve a podcast." )
-    answer = card.response_value if isinstance( card.response_value, dict ) else { }
-    if not default_yes_due( card, now ):
-        if card.responded_at is None or card.state != "responded":
-            return StartRefusal( 403, "not_answered", "That card has no answer yet, so the podcast is not started." )
-        if answer.get( "source" ) == "timeout_default":
-            return StartRefusal( 403, "default_answer", "That card was settled by its timed-out default of no, so the podcast is not started." )
-        if answer_word( answer.get( "value" ) ) != "yes":
-            return StartRefusal( 403, "not_yes", "The answer on that card was not yes, so the podcast is not started." )
-        answered_by = answer.get( "answered_by" )
-        if not promotion_gate.answer_posted_by_the_operator( answered_by ):
-            return StartRefusal( 403, "wrong_login", f"That card was answered by {promotion_gate.describe_who_answered( answered_by )}, "
-                                                         f"not by the operator's own login, so the podcast is not started." )
-    if payload[ "asked_by_session" ] != actor_session:
-        return StartRefusal( 403, "wrong_session", f"That card was asked by {payload[ 'asked_by' ]}, and only that session starts it." )
-    if card.created_at is None or ( now - card.created_at ).total_seconds() > max_age:
-        return StartRefusal( 403, "too_old", f"That card is older than {max_age} seconds, so the yes has expired. Ask again." )
-    return None
 
 
 def file_changed_refusal( payload, facts ):
@@ -562,29 +412,6 @@ def write_copy( directory, card_id, name, content ):
     fd   = os.open( path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o640 )
     with os.fdopen( fd, "wb" ) as handle: handle.write( content )
     return path
-
-
-def card_state( card, now ):
-    """
-    Where a podcast card stands, in one word, for a client that resumes with only the card id.
-
-    Requires:
-        - card is a Notification written by the ask door; now is aware
-
-    Ensures:
-        - returns "waiting" for an open question that has not expired
-        - "yes" when the card's own default of yes now stands (`default_yes_due`)
-        - "yes" for a yes a person gave on the operator's own login, a typed comment allowed; "wrong_login" for a yes from anyone else
-        - "no" for a person's no, "default_answer" for a timed-out default of no, "expired" for an old card that timed out unanswered
-    """
-    if default_yes_due( card, now ): return "yes"
-    answer = card.response_value if isinstance( card.response_value, dict ) else { }
-    if card.responded_at is None or card.state != "responded":
-        if card.state == "expired" or ( card.expires_at is not None and card.expires_at <= now ): return "expired"
-        return "waiting"
-    if answer.get( "source" ) == "timeout_default": return "default_answer"
-    if answer_word( answer.get( "value" ) ) != "yes": return "no"
-    return "yes" if promotion_gate.answer_posted_by_the_operator( answer.get( "answered_by" ) ) else "wrong_login"
 
 
 def remove_copy( directory, card_id ):

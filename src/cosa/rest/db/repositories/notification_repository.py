@@ -189,29 +189,28 @@ class NotificationRepository( BaseRepository[Notification] ):
             Notification.expires_at                  >  now,
         ).order_by( desc( Notification.created_at ) ).first()
 
-    def find_live_podcast_card( self, kind: str, scope_path: str, sha256: str, now: datetime, job_kind: Optional[str] = None ) -> Optional[Notification]:
+    def find_live_podcast_card( self, kind: str, scope_path: str, sha256: str, now: datetime, job_kind: str ) -> Optional[Notification]:
         """
         The newest podcast card for this file and these bytes that is still waiting for an answer.
 
         Requires:
             - kind is the card kind the server writes; scope_path and sha256 name the file as the card stored them; now is aware
-            - job_kind is the registry kind an approved-job card stores, or None for a card kind that has none
+            - job_kind is the registry kind an approved-job card stores
 
         Ensures:
-            - matches only a card whose server-written payload carries this kind, path and hash
-            - when job_kind is given, the payload's job_kind must equal it too
+            - matches only a card whose server-written payload carries this kind, job kind, path and hash
             - a card is live while it asked a question, is created or delivered, and has not expired
             - an answered or expired card is not returned; returns None when there is none
         """
         filters = [
             Notification.payload[ "kind" ].astext       == kind,
+            Notification.payload[ "job_kind" ].astext   == job_kind,
             Notification.payload[ "scope_path" ].astext == scope_path,
             Notification.payload[ "sha256" ].astext     == sha256,
             Notification.response_requested.is_( True ),
             Notification.state.in_( ( "created", "delivered" ) ),
             Notification.expires_at                     >  now,
         ]
-        if job_kind is not None: filters.append( Notification.payload[ "job_kind" ].astext == job_kind )
         return self.session.query( Notification ).filter( *filters ).order_by( desc( Notification.created_at ) ).first()
 
     def get_by_recipient( self, recipient_id: uuid.UUID, limit: int = 100, offset: int = 0 ) -> List[Notification]:

@@ -13,7 +13,6 @@ pins:
   - cosa.rest.podcast_proxy.answer_word@021aba4556
   - cosa.rest.podcast_proxy.max_age_seconds@21b01c71e6
   - cosa.rest.podcast_proxy.dry_run_enabled@e839d6ab46
-  - cosa.rest.podcast_proxy.card_options@3e7e5d6325
   - cosa.rest.podcast_proxy.normalize_languages@5d6aea729f
 ---
 # Approved-job cards: the payload, the words and the default
@@ -24,7 +23,7 @@ The card a person answers before a job of a document starts, as [[approved-job-d
 - `approved_card_payload( facts, asker, session_id, kind, options )` stores `kind`, `job_kind`, `command`, `scope_path`, `server_path`, `name`, `size`, `sha256`, `asked_by` and `asked_by_session`, plus each option given.
 - `kind` is the card kind `approved_job` and `job_kind` is the registry kind. Every value is server-made. The recipient is the card row's own `recipient_id`.
 - `approved_payload_shape_ok( payload )` checks both kinds. Every key of `APPROVED_PAYLOAD_KEYS` must be present, and any other key must be one of that kind's options.
-- `card_options( payload )` returns `( script_type, languages, review, length )`, each `None` when absent. `normalize_languages` turns a comma string or list into codes, or `None` for English only.
+- `normalize_languages` turns a comma string or list into codes, or `None` for English only.
 - `asker_label` reads `<persona> (<id>)`, else `an unrecognized session (<id>)`. `binding_id( session_id, seat )` is the first 8 characters of the seat's stable id.
 - `approved_card_text( payload, recipient )` returns `(question, abstract)`. The question holds no path or hash. The abstract says the job starts as the reader on a yes.
 - For a person's account the abstract adds that silence for 60 seconds starts it too. A recipient whose roles hold `service_account` gets no such clause.

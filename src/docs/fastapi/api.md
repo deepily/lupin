@@ -2706,81 +2706,6 @@ GONE (410). Use /api/v2/ask. REMOVE BY 2026-12-31.
 | Status Code | Description | Component |
 |-------------|-------------|-----------|
 | 410 | Successful Response | ... |
-## POST `/api/podcast-proxy/ask`
-
-> **Ask Rick to approve a podcast of a document**
-
-A seat names a document as <scope>/<path>. The server judges the file with the doc viewer's whole read check, then makes the yes/no card itself, from the file's measured name, size and SHA-256, and pushes it to the operator. After the operator answers yes, the seat calls start with the card id. One waiting card per file and content. Auth: X-API-Key or Bearer JWT.
-
-
-
-### 🔗 Parameters
-
-| Name | Type | Required | Description |
-|------|------|----------|-------------|
-| x-api-key |  | False |  |
-| authorization |  | False |  |
-
-
-### 📦 Request Body 
-
-[AskIn](#askin)
-
-### ✅ Responses
-
-| Status Code | Description | Component |
-|-------------|-------------|-----------|
-| 200 | Successful Response | ... |
-| 422 | Validation Error | [HTTPValidationError](#httpvalidationerror) |
-## POST `/api/podcast-proxy/start`
-
-> **Start the podcast Rick said yes to**
-
-The seat that asked cites the card id. The server re-reads the stored card (a question, answered yes by a person on the operator's own login, written by the server, asked by this session, not older than the INI age), re-reads the file and refuses if its bytes changed, spends the card once, copies the judged bytes, and builds the podcast job for the operator through the v2 submit path. Auth: X-API-Key or Bearer JWT.
-
-
-
-### 🔗 Parameters
-
-| Name | Type | Required | Description |
-|------|------|----------|-------------|
-| x-api-key |  | False |  |
-| authorization |  | False |  |
-
-
-### 📦 Request Body 
-
-[StartIn](#startin)
-
-### ✅ Responses
-
-| Status Code | Description | Component |
-|-------------|-------------|-----------|
-| 200 | Successful Response | ... |
-| 422 | Validation Error | [HTTPValidationError](#httpvalidationerror) |
-## GET `/api/podcast-proxy/card/{card_id}`
-
-> **Where a podcast card stands**
-
-A client that holds only a card id reads the file it was made for, whether Rick has answered, and whether it already started a job. The client compares scope_path with the path it expects. Auth: X-API-Key or Bearer JWT.
-
-
-
-### 🔗 Parameters
-
-| Name | Type | Required | Description |
-|------|------|----------|-------------|
-| card_id | string | True |  |
-| x-api-key |  | False |  |
-| authorization |  | False |  |
-
-
-### ✅ Responses
-
-| Status Code | Description | Component |
-|-------------|-------------|-----------|
-| 200 | Successful Response | ... |
-| 422 | Validation Error | [HTTPValidationError](#httpvalidationerror) |
 ## GET `/api/podcast-proxy/from-viewer/check`
 
 > **Can the doc viewer offer a podcast for this file?**
@@ -4529,14 +4454,15 @@ Requires:
 
 Ensures:
     - a non-200 means nothing was asked: 401 identity, 503 flow disabled or GPU OOM,
-      500 any other failure reading, saving or transcribing the audio, 422 empty speech
+      502 the model server answered a 5xx, 500 any other failure reading, saving or
+      transcribing the audio, 422 empty speech
     - a 200 body is NDJSON: a transcript line, then exactly one ask or error line
     - the ask is started before the response exists, so a client that disconnects after
       line 1 does not cancel it; its answer still reaches the session's WebSocket
     - the uploaded audio is removed on every path
 
 Raises:
-    - HTTPException 401 / 422 / 500 / 503 as above
+    - HTTPException 401 / 422 / 500 / 502 / 503 as above
 
 
 
@@ -4572,12 +4498,13 @@ Requires:
 Ensures:
     - 200 body is { transcription, trace: { stt_ms, upload_bytes } }, the transcript stripped
     - 401 identity; 422 a missing file part, an empty upload, or no speech recognised;
-      503 with Retry-After on GPU OOM; 500 with one fixed detail for any other failure
+      503 with Retry-After on GPU OOM; 502 naming the upstream status and reason when the
+      model server answered a 5xx; 500 with one fixed detail for any other failure
       reading, saving, transcribing or logging — never the exception text
     - the uploaded audio is removed on every path, and one io row is written on success
 
 Raises:
-    - HTTPException 401 / 422 / 500 / 503 as above
+    - HTTPException 401 / 422 / 500 / 502 / 503 as above
 
 This serves a client that must show the transcript before deciding to send it, such as
 the phone's Quick Ask review and its focus-mode voice reply. It is /api/v2/ask-audio with
@@ -5196,25 +5123,6 @@ failure mode this file documents at length.
 | approvers |  | Persona names permitted to admit out of the holding area. |
 | approver_accounts |  | login email -> approver persona. |
 | sword_of_damocles_active |  | True makes an admit request name a deletion ticket the requester owns (row ab8c5728). |
-
-
-## AskIn
-
-
-Body for POST /api/podcast-proxy/ask.
-
-`path` is the document in the doc viewer's form, `<scope>/<path within scope>`. `actor` is the
-caller's persona and session id; only the id is used, and the card names the seat from the bridge.
-
-
-| Field | Type | Description |
-|-------|------|-------------|
-| path | string |  |
-| actor | string |  |
-| script_type |  |  |
-| languages |  |  |
-| review |  |  |
-| length |  |  |
 
 
 ## AskJobIn
@@ -6335,21 +6243,6 @@ The entries of one index, its purpose lines and fusion constants, under the call
 | entries | array |  |
 | purposes |  |  |
 | fusion |  |  |
-
-
-## StartIn
-
-
-Body for POST /api/podcast-proxy/start.
-
-`card_id` is the id the ask door returned. `actor` is the caller's persona and session id; only the id
-is used, and it must be the session that asked.
-
-
-| Field | Type | Description |
-|-------|------|-------------|
-| card_id | string |  |
-| actor | string |  |
 
 
 ## SubmitRequest

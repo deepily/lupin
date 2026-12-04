@@ -45,7 +45,7 @@ PERSON     = { "id": str( RECIPIENT ), "email": EMAIL, "roles": [ "user" ], "is_
 
 def test_a_card_of_another_kind_never_calls_the_start():
     calls = [ ]
-    for kind in ( None, pp.CARD_KIND, "something_else" ):
+    for kind in ( None, "podcast_proxy_start", "something_else" ):
         assert aj.start_after_answer( "card-1", kind, start=calls.append ) == { "queued": False, "reason": "not_approved_job" }
     assert calls == [ ]
 
@@ -107,7 +107,7 @@ class Cards:
     """
     def __init__( self ): self.rows = { }
     def __call__( self, session ): return self
-    def find_live_podcast_card( self, kind, scope_path, sha256, now, job_kind=None ): return None
+    def find_live_podcast_card( self, kind, scope_path, sha256, now, job_kind ): return None
     def create_notification( self, **fields ):
         card = Notification( id=uuid.uuid4(), created_at=NOW, state="created", **fields )
         self.rows[ card.id ] = card

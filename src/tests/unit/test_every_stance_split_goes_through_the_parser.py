@@ -2,7 +2,7 @@
 Census guard: no stance is split out of an answer anywhere but the one parser.
 
 Scope is the three modules the Preference learning plan named: the prediction engine,
-the accuracy comparators and the podcast proxy. Rick's ruling of 18 Nov added the MCP podcast tool. Other `startswith( "yes" )` tests exist
+the accuracy comparators and the podcast proxy. Rick's ruling of 18 Nov added the MCP podcast tool, deleted since. Other `startswith( "yes" )` tests exist
 elsewhere in the tree. They sit outside this guard and are listed in `OUTSIDE_THE_SCOPE`.
 So the denominator is stated, not implied.
 
@@ -19,7 +19,6 @@ SCOPE = (
     "/src/cosa/agents/prediction_engine/prediction_engine.py",
     "/src/cosa/agents/prediction_engine/accuracy_comparators.py",
     "/src/cosa/rest/podcast_proxy.py",
-    "/src/lupin_mcp/podcast_for_rick.py",
 )
 
 OUTSIDE_THE_SCOPE = (
@@ -65,7 +64,7 @@ def test_the_detectors_find_each_shape_of_split():
 def test_every_stance_split_goes_through_the_parser():
     """No module in scope splits a stance by hand, and each one imports the parser."""
     found = { path: stance_splits( _read( path ) ) for path in SCOPE }
-    assert len( found ) == 4
+    assert len( found ) == 3
     assert found == { path: [] for path in SCOPE }
     for path in SCOPE:
         assert "extract_qualifier_comment" in _read( path ), path

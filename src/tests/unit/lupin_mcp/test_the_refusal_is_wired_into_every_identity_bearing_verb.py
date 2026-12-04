@@ -25,7 +25,7 @@ the refusal discriminates rather than merely fires.
 The verb list is not written here. It is found. Every tool the MCP server registers is either wired or exempt.
 Wired means its function calls `_refuse_borrowed_identity`, found by reading the function's syntax tree.
 Exempt means it is named in the exemption table with a reason. A tool in neither is a red test.
-A new verb therefore cannot land unclassified. `podcast_for_rick` once did: it called the refusal and sat off the old list.
+A new verb therefore cannot land unclassified. One once did: it called the refusal and sat off the old list.
 
 VENUE: :7999-eligible — monkeypatched module globals, no server, no network, no writes.
 """
@@ -131,7 +131,7 @@ def _call( verb, kwargs ):
 def test_the_discovery_found_the_verbs_it_is_meant_to_find():
     """Pin the measured floor (22 wired, 39 registered): a loop over nothing passes."""
     assert len( TOOLS ) >= 39 and len( WIRED ) >= 22
-    assert "podcast_for_rick" in WIRED and "_dm_send_fn" in WIRED
+    assert "request_job" in WIRED and "_dm_send_fn" in WIRED
     assert { "dm_respond", "commons_post", "set_session_topic" } <= set( WIRED )
     assert { "dm_list", "commons_ask_sync", "commons_ask_async", "enable_speakerphone", "disable_speakerphone",
              "request_persona", "spawn_sessions" } <= set( WIRED )

@@ -13,6 +13,7 @@ import pytest
 from cosa.agents.runtime_argument_expeditor.agent_registry import JOB_ARG_CONTRACTS
 from cosa.rest import approved_jobs as aj
 from cosa.rest import podcast_proxy as pp
+from cosa.rest import task_promotion_gate as promotion_gate
 from cosa.rest.postgres_models import Notification
 from cosa.rest.v2.registry import resolve_agentic
 
@@ -104,14 +105,14 @@ def test_the_payload_carries_the_card_kind_and_the_job_kind_beside_the_file_fact
         "scope_path": "demo/io/tmp/a.md", "server_path": "/srv/demo/io/tmp/a.md", "name": "a.md", "size": 2048,
         "sha256": "f" * 64, "asked_by": "Maya (b9537836)", "asked_by_session": "b9537836", "script_type": "status_report",
     }
-    assert aj.APPROVED_CARD_KIND != pp.CARD_KIND
+    assert aj.APPROVED_CARD_KIND != "podcast_proxy_start"
 
 
 def test_the_shape_check_takes_only_what_this_door_writes():
     assert aj.approved_payload_shape_ok( _payload() ) is True
     assert aj.approved_payload_shape_ok( _payload( length="long", languages=[ "en" ] ) ) is True
     assert aj.approved_payload_shape_ok( None ) is False
-    assert aj.approved_payload_shape_ok( dict( _payload(), kind=pp.CARD_KIND ) ) is False
+    assert aj.approved_payload_shape_ok( dict( _payload(), kind="podcast_proxy_start" ) ) is False
     assert aj.approved_payload_shape_ok( dict( _payload(), job_kind="presentation" ) ) is False
     assert aj.approved_payload_shape_ok( dict( _payload(), voice="deep" ) ) is False
     missing = _payload()
@@ -216,5 +217,5 @@ def test_an_open_card_with_no_expiry_waits():
 
 def test_the_state_never_asks_the_operator_persona_check( monkeypatch ):
     def forbidden( *_a, **_k ): raise AssertionError( "the operator persona check was called" )
-    monkeypatch.setattr( pp.promotion_gate, "answer_posted_by_the_operator", forbidden )
+    monkeypatch.setattr( promotion_gate, "answer_posted_by_the_operator", forbidden )
     assert aj.approved_card_state( _card( responded=True, value="yes", answered_by=_login() ), NOW ) == ( "waiting", None )

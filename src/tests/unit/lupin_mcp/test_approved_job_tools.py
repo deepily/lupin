@@ -221,3 +221,33 @@ def test_job_request_status_passes_the_card_id_and_returns_the_answer( stamped, 
 def test_neither_tool_takes_an_actor_or_a_recipient():
     assert list( inspect.signature( cv.request_job.fn ).parameters ) == [ "kind", "path", "options" ]
     assert list( inspect.signature( cv.job_request_status.fn ).parameters ) == [ "card_id" ]
+
+
+# ── the actor request_job stamps (moved here with the old podcast tool's deletion) ──
+
+
+def test_the_actor_binds_to_the_stable_session_id_not_the_current_one( stamped, monkeypatch ):
+    monkeypatch.setattr( cv, "_get_cc_metadata", lambda: { "stable_session_id": "03ee1e4b-8b4c-4349-b241-9560e294a2ce", "session_id": "ffffffff-0000" } )
+    monkeypatch.setattr( cv, "SESSION_ID", "ffffffff" )   # the id after a clear
+    captured = { }
+    monkeypatch.setattr( cv, "request_job_impl", lambda **kwargs: captured.update( kwargs ) or { } )
+    cv.request_job.fn( kind="podcast", path="/abs/x.md" )
+    assert captured[ "actor" ] == "rachel 03ee1e4b"
+
+
+def test_the_actor_is_the_same_before_and_after_a_clear( stamped, monkeypatch ):
+    monkeypatch.setattr( cv, "_get_cc_metadata", lambda: { "stable_session_id": "03ee1e4b-8b4c-4349-b241-9560e294a2ce" } )
+    before = cv._podcast_actor()
+    monkeypatch.setattr( cv, "SESSION_ID", "c0ffee01" )   # a /clear gives the seat a new current id
+    assert cv._podcast_actor() == before == "rachel 03ee1e4b"
+
+
+def test_without_a_stable_id_the_actor_falls_back_to_the_current_session( stamped ):
+    assert cv._podcast_actor() == "rachel 03ee1e4b"
+
+
+def test_a_bridge_failure_falls_back_to_the_current_session( stamped, monkeypatch ):
+    def broken(): raise RuntimeError( "no bridge" )
+    monkeypatch.setattr( cv, "_get_cc_metadata", broken )
+    monkeypatch.setattr( cv, "SESSION_ID", "c0ffee01" )
+    assert cv._podcast_actor() == "rachel c0ffee01"

@@ -19,14 +19,12 @@ from fastapi.testclient import TestClient
 from sqlalchemy.dialects import postgresql
 
 from cosa.rest import approved_jobs as aj
-from cosa.rest import podcast_proxy as pp
 from cosa.rest import user_service
 from cosa.rest.db.repositories.notification_repository import NotificationRepository
 from cosa.rest.middleware.api_key_auth import authenticated_account_email, require_api_key_or_jwt
 from cosa.rest.postgres_models import Notification
 from cosa.rest.routers import approved_jobs as door
 from cosa.rest.routers import docs_files
-from cosa.rest.routers import podcast_proxy as old_door
 from cosa.rest.routers._scope_registry import ScopeConfig
 
 NOW        = datetime( 2026, 12, 2, 20, 0, tzinfo=timezone.utc )
@@ -36,18 +34,20 @@ ACTOR      = f"sam {SESSION_ID}"
 PERSONA    = { "name": "Sam", "icon": "🎙️", "voice_id": "v1" }
 REAL_GET_USER_BY_EMAIL = user_service.get_user_by_email
 PERSON     = { "id": str( RECIPIENT ), "email": "person@example.com", "roles": [ "user" ], "is_active": True }
+# The keys a card of the old podcast door stored, before that door was deleted.
+OLD_PAYLOAD_KEYS = ( "command", "scope_path", "server_path", "name", "size", "sha256", "asked_by", "asked_by_session" )
 
 
 class Cards:
     """The notification table, holding the real waiting-card conditions over rows kept in memory."""
     def __init__( self ): self.rows, self.asked = { }, [ ]
     def __call__( self, session ): return self
-    def find_live_podcast_card( self, kind, scope_path, sha256, now, job_kind=None ):
+    def find_live_podcast_card( self, kind, scope_path, sha256, now, job_kind ):
         self.asked.append( ( kind, job_kind ) )
         def live( card ):
             payload = card.payload or { }
             return ( payload.get( "kind" ) == kind and payload.get( "scope_path" ) == scope_path and payload.get( "sha256" ) == sha256
-                     and ( job_kind is None or payload.get( "job_kind" ) == job_kind )
+                     and payload.get( "job_kind" ) == job_kind
                      and card.state in ( "created", "delivered" ) and card.expires_at > now )
         return next( ( c for c in self.rows.values() if live( c ) ), None )
     def create_notification( self, **fields ):
@@ -85,7 +85,7 @@ def world( monkeypatch, tmp_path ):
     def fake_db():
         yield MagicMock()
     clock = type( "Clock", ( ), { "now": staticmethod( lambda tz=None: NOW ) } )
-    for module in ( door, old_door ):
+    for module in ( door, ):
         monkeypatch.setattr( module, "NotificationRepository", cards )
         monkeypatch.setattr( module, "PodcastProxySpentRepository", Spent )
         monkeypatch.setattr( module, "get_db", fake_db )
@@ -166,18 +166,26 @@ def test_a_second_ask_for_the_same_kind_file_and_bytes_is_waiting_card( world ):
     assert world.cards.asked[ -1 ] == ( "approved_job", "podcast" )
 
 
-def test_an_old_podcast_card_does_not_block_the_new_door_nor_the_reverse( world, monkeypatch ):
-    old = world.client.post( "/api/podcast-proxy/ask", json={ "path": "demo/io/tmp/summary.md", "actor": ACTOR } )
-    assert old.status_code == 200, old.text
+def _old_card_for_the_same_file( world ):
+    """
+    Swap one ask's waiting card for an old-door card of the same file and bytes.
+
+    The old door is gone, but its cards stay in the database: same path and hash, kind podcast_proxy_start, no job_kind.
+    """
+    new     = world.cards.rows.pop( uuid.UUID( _ask( world ).json()[ "card_id" ] ) )
+    payload = { key: value for key, value in new.payload.items() if key in OLD_PAYLOAD_KEYS }
+    old     = Notification( id=uuid.uuid4(), created_at=NOW, state="created", response_requested=True,
+                            expires_at=new.expires_at, payload={ **payload, "kind": "podcast_proxy_start" } )
+    world.cards.rows[ old.id ] = old
+    return old
+
+
+def test_a_waiting_card_of_the_old_door_does_not_block_the_new_door( world ):
+    old = _old_card_for_the_same_file( world )
     new = _ask( world )
     assert new.status_code == 200, new.text
-    again_old = world.client.post( "/api/podcast-proxy/ask", json={ "path": "demo/io/tmp/summary.md", "actor": ACTOR } )
-    assert again_old.status_code == 409 and again_old.json()[ "detail" ][ "card_id" ] == old.json()[ "card_id" ]
-    assert ( "podcast_proxy_start", None ) in world.cards.asked
-    fresh = Cards()
-    fresh.rows = { cid: c for cid, c in world.cards.rows.items() if c.payload[ "kind" ] == "approved_job" }
-    monkeypatch.setattr( old_door, "NotificationRepository", fresh )
-    assert world.client.post( "/api/podcast-proxy/ask", json={ "path": "demo/io/tmp/summary.md", "actor": ACTOR } ).status_code == 200
+    assert new.json()[ "card_id" ] != str( old.id ) and old.id in world.cards.rows
+    assert world.cards.asked[ -1 ] == ( "approved_job", "podcast" )
 
 
 @pytest.mark.parametrize( "override,code", [ ( { "kind": "presentation" }, "unknown_kind" ), ( { "options": { "voice": "deep" } }, "unknown_option" ),
@@ -264,7 +272,7 @@ def test_a_spent_record_is_reported_beside_the_state( world ):
 
 def test_an_unknown_card_and_an_old_podcast_card_are_no_card( world ):
     assert _refusal( _status( world, uuid.uuid4() ) ) == "no_card"
-    old = world.client.post( "/api/podcast-proxy/ask", json={ "path": "demo/io/tmp/summary.md", "actor": ACTOR } ).json()[ "card_id" ]
+    old    = str( _old_card_for_the_same_file( world ).id )
     answer = _status( world, old )
     assert ( answer.status_code, _refusal( answer ) ) == ( 404, "no_card" )
 
@@ -279,16 +287,13 @@ def test_a_card_with_no_expiry_reports_none( world ):
 
 def _compiled( job_kind ):
     session = MagicMock()
-    if job_kind is None: NotificationRepository( session ).find_live_podcast_card( "podcast_proxy_start", "demo/a.md", "abc", NOW )
-    else: NotificationRepository( session ).find_live_podcast_card( "approved_job", "demo/a.md", "abc", NOW, job_kind=job_kind )
+    NotificationRepository( session ).find_live_podcast_card( "approved_job", "demo/a.md", "abc", NOW, job_kind=job_kind )
     filters = session.query.return_value.filter.call_args.args
     return " ".join( str( f.compile( dialect=postgresql.dialect(), compile_kwargs={ "literal_binds": True } ) ) for f in filters ), len( filters )
 
 
-def test_the_waiting_card_query_adds_the_job_kind_only_when_given():
-    without, count_without = _compiled( None )
-    with_kind, count_with  = _compiled( "podcast" )
-    assert "job_kind" not in without and count_without == 6
+def test_the_waiting_card_query_always_filters_on_the_job_kind():
+    with_kind, count_with = _compiled( "podcast" )
     assert "'job_kind'" in with_kind and "'podcast'" in with_kind and "'approved_job'" in with_kind and count_with == 7
 
 

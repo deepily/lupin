@@ -8,7 +8,7 @@ pins:
 ---
 # Podcast proxy: the viewer door
 
-The `/api/podcast-proxy` routes a signed-in person uses from the doc viewer. A session that wants a job of a document asks through [[approved-job-door]], and a person's yes starts it. The session-started routes leave with `podcast_for_rick`. Every refusal the viewer doors raise themselves has the body `{ detail: { code, message } }`.
+The `/api/podcast-proxy` routes a signed-in person uses from the doc viewer. A session that wants a job of a document asks through [[approved-job-door]], and a person's yes starts it. The old session routes (`/ask`, `/start` and `/card/{card_id}`) are deleted and answer 404 or 405. Every refusal the viewer doors raise themselves has the body `{ detail: { code, message } }`.
 
 ## What it does
 - `ViewerIn` carries a `path` and the optional choices `script_type`, `languages`, `review` and `length`. An unknown type, mode or length fails validation. `check_a_viewer_file` is `GET /api/podcast-proxy/from-viewer/check?path=<scope>/<path>`. It says whether the viewer may offer a podcast, and returns `{ ok, name, size }`.

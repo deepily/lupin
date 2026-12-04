@@ -407,7 +407,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[mcp-broadcast-handler]] — the listener-side parse, injection and ack of an operator broadcast. `lupin_mcp` (broadcast_handler)
 - [[mcp-cron-switch-read]] — the one parse rule for a scheduled job's switch, the per-tick check a loop makes, and the command-line reader. `lupin_mcp` (cron_switch_read)
 - [[mcp-notify-outbox]] — the spool of failed notifications, the flush that retries them and the switch-checked flush daemon. `lupin_mcp` (notify_outbox)
-- [[mcp-server-plumbing]] — the stdout guard, outbound key, validation-alert cooldown, config-file lock and podcast tool body behind the cosa-voice server. `lupin_mcp` (jsonrpc_stdout, outbound_api_key, validation_alert_throttle, config_write_lock, podcast_for_rick)
+- [[mcp-server-plumbing]] — the stdout guard, outbound key, validation-alert cooldown, config-file lock and approved-job tool bodies behind the cosa-voice server. `lupin_mcp` (jsonrpc_stdout, outbound_api_key, validation_alert_throttle, config_write_lock, approved_job_tools)
 - [[lupin-cli-notifications]] — the command-line clients that send a notification to the Lupin server, and the sync one that waits for the user's answer. `lupin_cli.notifications` (notify_user_sync, notify_user_async, notify_user, human_ask_containment)
 - [[lupin-cli-notification-models]] — the notification enums, stream events, response shapes, the async request and the sender-id helpers. `lupin_cli.notifications` (notification_models)
 - [[lupin-cli-notification-types]] — the plain notification type and priority enums and the server URL check. `lupin_cli.notifications` (notification_types)

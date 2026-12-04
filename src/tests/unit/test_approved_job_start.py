@@ -214,7 +214,10 @@ def test_a_card_with_no_default_yes_expires_after_its_minute( world ):
 def test_no_card_and_a_card_of_the_old_kind_start_nothing( world ):
     assert aj.start_approved_card( uuid.uuid4(), now=NOW )[ "code" ] == "no_card"
     old = _card( world, answer=_login_yes() )
-    old.payload = pp.card_payload( pp.check_source( "demo/io/tmp/summary.md", world[ "registry" ] ), "Maya (b9537836)", "b9537836" )
+    facts = pp.check_source( "demo/io/tmp/summary.md", world[ "registry" ] )
+    old.payload = { "kind": "podcast_proxy_start", "command": pp.COMMAND, "scope_path": f"{facts[ 'scope' ]}/{facts[ 'rel' ]}",
+                    "server_path": facts[ "server_path" ], "name": facts[ "name" ], "size": facts[ "size" ],
+                    "sha256": facts[ "sha256" ], "asked_by": "Maya (b9537836)", "asked_by_session": "b9537836" }
     assert _start( world, old )[ "code" ] == "bad_card"
     not_asked = _card( world, answer=_login_yes() )
     not_asked.response_requested = False

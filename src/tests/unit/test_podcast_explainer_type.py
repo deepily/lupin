@@ -19,7 +19,7 @@ from cosa.agents.podcast_generator.config import PodcastConfig
 from cosa.agents.podcast_generator.orchestrator import PodcastGenerationError, PodcastOrchestratorAgent
 from cosa.agents.podcast_generator.prompts import explainer
 from cosa.agents.podcast_generator.state import DigestItem, ExplainerOutline, PodcastScript
-from cosa.rest import podcast_proxy
+from cosa.rest import approved_jobs
 from tests.helpers.podcast_prompt_capture import CALL_SITES, RecordingClient, capture_prompts
 
 DOC = """# How the forecaster works
@@ -195,7 +195,9 @@ def test_the_script_builder_states_the_numbers_it_was_given():
                                                  ( None, "a podcast" ) ] )
 def test_the_card_names_the_kind_of_podcast( script_type, kind ):
     facts = { "scope": "lupin", "rel": "io/tmp/e.md", "server_path": "/x/e.md", "name": "e.md", "size": 10, "sha256": "a" * 64 }
-    question, abstract = podcast_proxy.card_text( podcast_proxy.card_payload( facts, "rio", "s1", script_type=script_type ) )
+    options  = { } if script_type is None else { "script_type": script_type }
+    payload  = approved_jobs.approved_card_payload( facts, "rio", "s1", approved_jobs.REGISTRY[ "podcast" ], options )
+    question, abstract = approved_jobs.approved_card_text( payload, { "roles": [ ] } )
     assert f"asks for {kind} of e.md" in question
     if script_type == "explainer":
-        assert "- script type: explainer" in abstract and "a Script Review card follows" in abstract
+        assert "- script_type: explainer" in abstract and "a Script Review card follows" in abstract

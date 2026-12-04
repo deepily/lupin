@@ -621,28 +621,28 @@ def _create_notification_calls_that_pass_a_payload():
 @pytest.mark.census
 def test_the_files_that_write_a_notification_payload_are_pinned():
     """
-    Four files write a payload on a card.
+    Three files write a payload on a card.
 
-    They are the ack watcher, the un-park door, the podcast door and the approved-job door.
+    They are the ack watcher, the un-park door and the approved-job door.
     """
     found, walked = _create_notification_calls_that_pass_a_payload()
     assert walked > 200, "the sweep found too few files to mean anything"
-    assert found == { "rest/commons_ack_watcher.py", "rest/routers/approved_jobs.py", "rest/routers/podcast_proxy.py", "rest/routers/tasks.py" }, found
+    assert found == { "rest/commons_ack_watcher.py", "rest/routers/approved_jobs.py", "rest/routers/tasks.py" }, found
 
 
 def test_a_podcast_card_the_server_wrote_is_refused_as_an_un_park_card():
     """
-    A podcast card is not an un-park card.
+    A card of the old podcast door is not an un-park card.
 
-    The podcast door also writes a payload on a question. The equality in unpark_card_refusal keeps them apart.
-    A podcast payload is a different dict, so a yes on it never un-parks a row.
+    That door is gone, but cards it wrote stay in the database with a payload on a question. The
+    equality in unpark_card_refusal keeps them apart, so a yes on one never un-parks a row.
     """
-    from cosa.rest import podcast_proxy as pp
-    facts = { "scope": "demo", "rel": "io/tmp/a.md", "server_path": "/x/a.md", "name": "a.md", "size": 5, "sha256": "a" * 64 }
-    podcast = _card( payload=pp.card_payload( facts, "Maya (b9537836)", "b9537836" ) )
+    podcast = _card( payload={ "kind": "podcast_proxy_start", "command": "agent router go to podcast generator",
+                               "scope_path": "demo/io/tmp/a.md", "server_path": "/x/a.md", "name": "a.md", "size": 5,
+                               "sha256": "a" * 64, "asked_by": "Maya (b9537836)", "asked_by_session": "b9537836" } )
     assert _refusal( _card() ) is None
     assert "not made by the server for this row" in _refusal( podcast )
-    assert pp.CARD_KIND != gate.UNPARK_ASK_KIND
+    assert "podcast_proxy_start" != gate.UNPARK_ASK_KIND
 
 
 def test_an_approved_job_card_the_server_wrote_is_refused_as_an_un_park_card():

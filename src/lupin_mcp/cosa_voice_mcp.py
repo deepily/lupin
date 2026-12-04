@@ -52,7 +52,7 @@ import sys
 import time
 import threading
 from pathlib import Path
-from typing import List, Optional, Union
+from typing import List, Optional
 
 from pydantic import ValidationError
 from fastmcp import FastMCP
@@ -4133,7 +4133,6 @@ def dm_list(
 # workflow/task-store-discipline.md.
 
 from lupin_mcp.task_store_tools import task_create_impl, task_transition_impl, task_correlate_impl, task_query_impl, task_reassign_impl, task_amend_impl, task_request_impl, task_ask_unpark_impl, task_edit_impl, task_get_impl, task_approve_line_impl, task_approve_batch_line_impl, task_promotion_status_impl
-from lupin_mcp.podcast_for_rick import podcast_for_rick_impl
 from lupin_mcp.approved_job_tools import job_request_status_impl, request_job_impl
 
 
@@ -4736,71 +4735,6 @@ def _podcast_actor() -> str:
     except Exception:
         stable = ""
     return f"{_commons_persona_fields()[ 'persona_name' ]} {stable[ :8 ] if stable else SESSION_ID}"
-
-
-@mcp.tool
-@_offloaded_tool
-def podcast_for_rick(
-    path        : str = "",
-    card_id     : str = "",
-    script_type : str = "",
-    languages   : Union[ list[ str ], str ] = "",
-    review      : str = "",
-    length      : str = "",
-) -> dict:
-    """
-    Ask Rick about a podcast of one file, wait for his answer, and start it on a yes.
-
-    The server makes the card. This tool polls it until Rick answers or it expires, then starts the job.
-    It blocks up to about 15 minutes, and only a person's yes starts anything. To resume after an error
-    such as queue_failed, pass the card_id: the ask is skipped, and the path refuses a card for another file.
-
-    Args:
-        path: Absolute path to a file in the main checkout of a registered repo. A file inside a
-            git worktree is refused: the server cannot see it, so write it to the main checkout's io/tmp.
-        card_id: A card from an earlier call, to resume instead of asking again.
-        script_type: "research_critical" (the default when empty); "status_report", a five minute spoken status report;
-            or "explainer", a walkthrough of how a system works from beginning to end, which stops for script review.
-            It is recorded on the card Rick answers, so it cannot change after his yes.
-        languages: Empty for English only, or a list or comma string of codes such as ["en", "es-MX"].
-        review: Empty for the script type's own default, "ask" to stop for script review, or "one_shot" to run without any stop.
-            A status report defaults to one_shot. It is recorded on the card, so it cannot change after Rick's yes.
-        length: "short" (about 5 minutes), "medium" (about 10) or "long" (15 to 30); empty for the script type's own default,
-            which is medium, or short for a status report. It is recorded on the card, so it cannot change after Rick's yes.
-
-    Returns:
-        { status: "started", card_id, job_id, ... } after a yes and a successful start;
-        { status: "dry run", card_id, job_id } when the server's dry-run switch is on: the yes is spent and nothing was queued;
-        { status: "declined", card_id } for a no or neither;
-        { status: "default_used", card_id } when the card timed out on its default;
-        { status: "expired", card_id } when nobody answered in time;
-        or { status: "error", reason, detail, stage? }. The reason is the server's own code
-        (too_old, hash_mismatch, queue_failed and so on) or one of path_not_absolute, file_not_found,
-        outside_any_repo, inside_a_worktree, path_or_card_required, card_for_a_different_file,
-        card_already_waiting, card_already_spent, claimed_no_job, ask_answer_malformed, card_unreadable.
-        A queue_failed error carries a retry hint: the card is still valid.
-        A claimed_no_job error means a start is under way or did not finish: do not start it again.
-
-    The actor is not a parameter: it is stamped from the session bridge, bound to the stable session id.
-
-    Example:
-        podcast_for_rick(path="/mnt/DATA01/include/www.deepily.ai/projects/lupin/io/tmp/2026.10.08-summary.md")
-        podcast_for_rick(path="/mnt/DATA01/include/www.deepily.ai/projects/lupin/io/tmp/status.md", script_type="status_report")
-    """
-    refusal = _refuse_borrowed_identity( "podcast_for_rick" )
-    if refusal is not None: return refusal
-
-    return podcast_for_rick_impl(
-        api_base_url = _get_server_url(),
-        api_key      = _mcp_outbound_api_key(),
-        actor        = _podcast_actor(),
-        host_path    = path,
-        card_id      = card_id,
-        script_type  = script_type,
-        languages    = languages,
-        review       = review,
-        length       = length,
-    )
 
 
 @mcp.tool
