@@ -265,6 +265,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[duplicate-check-status-snapshot]] — the duplicate check's status snapshot, job summary record, note after a run and HTML page. `lupin_mcp` (duplicate_check_status)
 - [[job-cron-generate]] — writes the cron lines for managed background jobs from the job registry; print, diff, install, uninstall, status. `lupin_mcp.cron_generate` (cron_generate)
 - [[job-run-wrapper]] — cron wrapper that runs a shell job and writes its job-summary record from the exit code. `lupin_mcp.job_run` (job_run)
+- [[job-run-lock-and-login]] — the cron wrapper's run lock and skipped record, the daily catch-up slot, and the one row a refused model login files. `lupin_mcp.job_run` (job_run)
 - [[job-summary-record]] — shared writer of the job-summary/1 record: attempts, scan and fix debt, atomic write. `lupin_mcp.job_summary` (job_summary)
 - [[job-summary-adapters]] — turns librarian, vector-refresh and reuse-behaviour runs into job-summary records. `lupin_mcp.job_summary_adapters` (job_summary_adapters)
 - [[job-backfill]] — one-time backfill of job-summary.json from existing job records; dry run and force. `lupin_mcp.job_backfill` (job_backfill)
