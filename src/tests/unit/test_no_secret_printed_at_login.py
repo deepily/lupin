@@ -12,9 +12,21 @@ import pytest
 import cosa.training.peft_trainer as peft_trainer
 import scripts.test_websocket_notification as ws_script
 
-SENTINEL_HF = "".join( [ "hf_", "sentinel", "Q7xZ" ] )
-SENTINEL_JWT = "".join( [ "eyJ", "sentinel", "-access-", "K2wP" ] )
-SENTINEL_REFRESH = "".join( [ "sentinel", "-refresh-", "M4vB" ] )
+# Each value is built only from characters nothing else in these runs prints. So any one of its characters in the
+# output is a leak, whether the whole value, a prefix or a tail was printed.
+SENTINEL_HF      = "".join( [ "ʘʬʭ", "ʮʯʰ" ] )
+SENTINEL_JWT     = "".join( [ "ʱʲʳ", "ʴʵʶ" ] )
+SENTINEL_REFRESH = "".join( [ "ʷʸʹ", "ʺʻʼ" ] )
+
+
+def _leaked( text, *values ):
+    """
+    Name the characters of the given values that appear in text.
+
+    Ensures:
+        - returns the sorted characters common to text and any of the values; empty means nothing leaked
+    """
+    return sorted( set( "".join( values ) ) & set( text ) )
 
 
 def test_the_hugging_face_login_prints_no_token( monkeypatch, capsys ):
@@ -25,7 +37,7 @@ def test_the_hugging_face_login_prints_no_token( monkeypatch, capsys ):
     out = capsys.readouterr().out
     assert sent == [ SENTINEL_HF ]                         # the token still reached the login call
     assert "Logging in to Hugging Face" in out and "Done!" in out
-    assert SENTINEL_HF not in out and "sentinel" not in out
+    assert _leaked( out, SENTINEL_HF ) == []
 
 
 class _Answer:
@@ -52,7 +64,7 @@ def test_the_notification_script_login_prints_no_part_of_the_token( monkeypatch,
     out = capsys.readouterr().out
     assert ( token, user_id ) == ( SENTINEL_JWT, "user-1" )
     assert "Login successful" in out
-    assert "sentinel" not in out and "eyJ" not in out
+    assert _leaked( out, SENTINEL_JWT, SENTINEL_REFRESH ) == []
 
 
 def test_a_login_answer_without_an_access_token_names_its_keys_not_its_values( monkeypatch, capsys ):
@@ -62,4 +74,4 @@ def test_a_login_answer_without_an_access_token_names_its_keys_not_its_values( m
         ws_script.login_user( "tester@example.com", "".join( [ "fake", "-pass" ] ), "http://unused" )
     out = capsys.readouterr().out
     assert "keys: ['tokens']" in str( raised.value )
-    assert "sentinel" not in str( raised.value ) and "sentinel" not in out
+    assert _leaked( str( raised.value ) + out, SENTINEL_REFRESH ) == []
