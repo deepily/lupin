@@ -205,6 +205,7 @@ def missing_searched_refusals( rulings, searched, shortlists, search_candidates 
         - a definition with no search under its symbol id is named once, as before; a `none` line counts as a search
         - otherwise its shortlist is the union of the readable shortlists of the receipts its rulings cite, in order
         - each shortlisted candidate with no `SEARCHED` line under the symbol is named, so lines written only from a word-match search are refused
+        - the ruled definition itself is never owed a line, since a receipt taken after the code landed can shortlist it
         - each `SEARCHED` candidate that is in neither that shortlist nor the recorded candidates of the search its line cites is named
         - a definition whose rulings cite no readable receipt (a token, or a file the log names and the folder lacks) is judged on presence alone
         - returns [ { symbol, reason } ] in the order of rulings, then shortlist order, then document order
@@ -218,7 +219,7 @@ def missing_searched_refusals( rulings, searched, shortlists, search_candidates 
             continue
         cited = [ row[ "receipt" ] for row in rows if shortlists.get( row[ "receipt" ] ) is not None ]
         if not cited: continue
-        shortlist = list( dict.fromkeys( c for rid in cited for c in shortlists[ rid ] ) )
+        shortlist = list( dict.fromkeys( c for rid in cited for c in shortlists[ rid ] if c != sym ) )
         named     = { c for cands in lines.values() for c in cands if c != NO_CANDIDATE }
         receipts  = ", ".join( dict.fromkeys( cited ) )
         out += [ { "symbol": sym, "reason": f"{sym}: {c} is on the shortlist of receipt {receipts} and has no SEARCHED line" } for c in shortlist if c not in named ]

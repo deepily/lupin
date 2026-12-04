@@ -385,6 +385,12 @@ def test_a_ruling_with_no_readable_receipt_is_judged_on_presence_alone():
         assert ro.missing_searched_refusals( one_ruling( "m.new", receipt ), lines, shortlists, {} ) == [], receipt
 
 
+def test_the_ruled_definition_on_its_own_shortlist_is_owed_no_line():
+    lists = { RECEIPT_S: [ "m.new", "auth.sign_in" ] }
+    assert ro.missing_searched_refusals( one_ruling( "m.new" ), searched_lines( "m.new", "auth.sign_in" ), lists, {} ) == []
+    assert ro.missing_searched_refusals( one_ruling( "m.other" ), searched_lines( "m.other", "auth.sign_in" ), lists, {} )[ 0 ][ "reason" ].startswith( "m.other: m.new is on the shortlist" ), "another definition still owes it"
+
+
 def test_two_receipts_on_one_definition_pool_their_shortlists():
     rulings = { "m.new": [ { "ruling": "DUPLICATE", "receipt": RECEIPT_S, "search": None }, { "ruling": "DUPLICATE", "receipt": "bbbbbbbbbbbbbbb2", "search": None } ] }
     lists   = { **SHORTLIST, "bbbbbbbbbbbbbbb2": [ "auth.sign_in", "auth.sign_out" ] }
