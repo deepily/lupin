@@ -24,6 +24,8 @@ import datetime
 from lupin_cli.claude_code.hooks.lib.heartbeat_decision import OUTCOME_POKE, OUTCOME_HONORED
 from lupin_cli.claude_code.hooks.lib.heartbeat_events import EVENT_IDLE
 from cosa.agents.heartbeat_arbiter.dependency_graph import session_is_stale
+# row 4541fbbd: how long a seat has been quiet is the data model's own age helper.
+from cosa.agents.heartbeat_arbiter.fleet_data_model import _age_seconds
 
 
 IDLE_SOURCE_DECLARED  = "declared"
@@ -34,16 +36,6 @@ TRUST_INFERRED = "quiet (inferred)"
 
 # Sortable sentinel for a missing last-activity ts (sorts last in desc order).
 _MIN_TS = datetime.datetime.min.replace( tzinfo=datetime.timezone.utc )
-
-
-def _quiet_for_seconds( ts, now ):
-    """Seconds since ts (how long quiet), or None if unusable. Never raises."""
-    if ts is None:
-        return None
-    try:
-        return ( now - ts ).total_seconds()
-    except ( TypeError, AttributeError ):
-        return None
 
 
 def classify_idle( view, now, quiet_threshold_seconds ):
@@ -67,7 +59,7 @@ def classify_idle( view, now, quiet_threshold_seconds ):
         return ( IDLE_SOURCE_DECLARED, TRUST_DECLARED )
     if not view.get( "alive" ):
         return None
-    quiet_for = _quiet_for_seconds( view.get( "last_activity_ts" ), now )
+    quiet_for = _age_seconds( view.get( "last_activity_ts" ), now )
     if quiet_for is not None and quiet_for >= quiet_threshold_seconds:
         return ( IDLE_SOURCE_INFERENCE, TRUST_INFERRED )
     return None

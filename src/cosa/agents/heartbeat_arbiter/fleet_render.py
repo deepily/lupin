@@ -25,6 +25,8 @@ from cosa.agents.heartbeat_arbiter.manager_resolver import SOURCE_LINEAGE
 # rendered holding_on agrees with peer-EDGE inference (single source of truth —
 # do NOT re-implement a second staleness predicate).
 from cosa.agents.heartbeat_arbiter.dependency_graph import PEER_PREFIX, session_is_stale
+# row 4541fbbd: the event-ts age is the data model's own helper, not a second copy of it.
+from cosa.agents.heartbeat_arbiter.fleet_data_model import _age_seconds
 # F-B: THE one persona-equivalence normalizer (allocation/DM path's own).
 from lupin_mcp.persona_normalization import canonical_persona_key
 
@@ -68,16 +70,6 @@ def _bridge_age( bridge_mtime, now ):
     try:
         return now.timestamp() - float( bridge_mtime )
     except ( TypeError, ValueError, OSError, OverflowError ):
-        return None
-
-
-def _event_age( last_event_ts, now ):
-    """Seconds since the last heartbeat-event ts (aware datetime), or None."""
-    if last_event_ts is None:
-        return None
-    try:
-        return ( now - last_event_ts ).total_seconds()
-    except ( TypeError, AttributeError ):
         return None
 
 
@@ -137,13 +129,13 @@ def compute_liveness( view, bridge_mtime, now,
     """
     is_view         = isinstance( view, dict )
     bridge_age      = _bridge_age( bridge_mtime, now )
-    event_age       = _event_age( view.get( "last_event_ts" )  if is_view else None, now )
-    commons_age     = _event_age( view.get( "commons_ts" )     if is_view else None, now )
-    idle_prompt_age = _event_age( view.get( "idle_prompt_ts" ) if is_view else None, now )
+    event_age       = _age_seconds( view.get( "last_event_ts" )  if is_view else None, now )
+    commons_age     = _age_seconds( view.get( "commons_ts" )     if is_view else None, now )
+    idle_prompt_age = _age_seconds( view.get( "idle_prompt_ts" ) if is_view else None, now )
     # dm_age is ALWAYS computed (auditable column) but joins the freshest-of
     # union ONLY when the toggle is on — so count_dm=False is byte-identical to
     # the prior 4-signal verdict (the reversibility guarantee).
-    dm_age          = _event_age( view.get( "dm_ts" )          if is_view else None, now )
+    dm_age          = _age_seconds( view.get( "dm_ts" )          if is_view else None, now )
     # hold_age (task 70be69f2): the hold-file mtime is an epoch float (same shape
     # as bridge_mtime), so _bridge_age reads it. UNCONDITIONAL in the union — a
     # fresh hold mtime is an unambiguous sign of life. None hold_mtime ⇒ None age.

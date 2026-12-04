@@ -31,7 +31,7 @@ class TestFmtAge:
     def test_days( self ):       assert fr._fmt_age( 90000 ) == "1d"
 
 
-# ── _bridge_age / _event_age ──────────────────────────────────────────────────
+# ── _bridge_age / _age_seconds ─────────────────────────────────────────────────
 
 class TestSignalAges:
     def test_bridge_age_none( self ):
@@ -43,15 +43,21 @@ class TestSignalAges:
     def test_bridge_age_bad_value_swallowed( self ):
         assert fr._bridge_age( "not-a-number", NOW ) is None
 
+    def test_event_age_is_the_data_model_helper( self ):
+        # row 4541fbbd: one helper for both modules, so the two ages cannot drift apart
+        from cosa.agents.heartbeat_arbiter import fleet_data_model as m
+        assert fr._age_seconds is m._age_seconds
+        assert not hasattr( fr, "_event_age" )
+
     def test_event_age_none( self ):
-        assert fr._event_age( None, NOW ) is None
+        assert fr._age_seconds( None, NOW ) is None
 
     def test_event_age_valid( self ):
         ts = NOW - datetime.timedelta( seconds=30 )
-        assert fr._event_age( ts, NOW ) == pytest.approx( 30, abs=1 )
+        assert fr._age_seconds( ts, NOW ) == 30
 
     def test_event_age_bad_type_swallowed( self ):
-        assert fr._event_age( "not-a-datetime", NOW ) is None
+        assert fr._age_seconds( "not-a-datetime", NOW ) is None
 
 
 # ── _verdict ──────────────────────────────────────────────────────────────────
