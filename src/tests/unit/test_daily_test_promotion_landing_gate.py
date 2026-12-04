@@ -78,8 +78,9 @@ def repo( tmp_path ):
     return Repo( tmp_path )
 
 
-def _gate( repo, state, now=at( "10:00" ), branch="wip-x", **kw ):
-    return dtp.landing_gate( repo.root, branch, state, now, ZONE, WINDOWS, **kw )
+def _gate( repo, state, now=None, branch="wip-x", **kw ):
+    """Ensures: returns landing_gate's answer at now, or 10:00 on the test day when now is None."""
+    return dtp.landing_gate( repo.root, branch, state, at( "10:00" ) if now is None else now, ZONE, WINDOWS, **kw )
 
 
 # ── is_docs_only ──────────────────────────────────────────────────────────────
