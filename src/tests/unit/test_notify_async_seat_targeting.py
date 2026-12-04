@@ -131,6 +131,21 @@ class TestPersonaLookup:
         seat_hash, error = nua.resolve_persona_seat_hash( "maria", find_sessions=lambda: seats )
         assert ( seat_hash, error ) == ( "4ce5bf22", None )
 
+    def test_the_hash_is_the_matching_seats_not_the_first_listed( self ):
+        seats = [ _live_seat( "0227ceb8-aaaa-bbbb-cccc-000000000002", "mr radio" ),
+                  _live_seat( "7d1e9a40-aaaa-bbbb-cccc-000000000004", "maria" ) ]
+        seat_hash, error = nua.resolve_persona_seat_hash( "maria", find_sessions=lambda: seats )
+        assert ( seat_hash, error ) == ( "7d1e9a40", None )
+        assert nua.resolve_persona_seat_hash( "mr radio", find_sessions=lambda: seats )[ 0 ] == "0227ceb8"
+
+    @pytest.mark.parametrize( "empty", [ "", "   ", "." ] )
+    def test_an_empty_name_is_refused_without_reading_bridges( self, empty ):
+        def must_not_run():
+            raise AssertionError( "an empty name read the bridges" )
+        seat_hash, error = nua.resolve_persona_seat_hash( empty, find_sessions=must_not_run )
+        assert seat_hash is None
+        assert "empty" in error
+
     @pytest.mark.parametrize( "spoken", [ "María", "MARIA", " maria " ] )
     def test_the_name_is_matched_as_the_store_matches_it( self, spoken ):
         seats = [ _live_seat( "4ce5bf22-aaaa-bbbb-cccc-000000000001", "maria" ) ]
@@ -189,6 +204,18 @@ class TestToPersonaFlag( TestCliFlags ):
         assert request.job_id            == "4ce5bf22"
         assert request.direction         == "ai_to_ai"
         assert request.notification_type == NotificationType.USER_INITIATED_MESSAGE
+
+    def test_an_empty_to_persona_refuses_instead_of_sending_a_plain_notification( self ):
+        code, request = self.run_with_seats( [ "x", "--to-persona", "" ], [] )
+        assert code == 1
+        assert request is None
+
+    def test_to_persona_sends_to_the_matching_seat_among_several( self ):
+        seats = [ _live_seat( "0227ceb8-aaaa-bbbb-cccc-000000000002", "mr radio" ),
+                  _live_seat( "7d1e9a40-aaaa-bbbb-cccc-000000000004", "maria" ) ]
+        code, request = self.run_with_seats( [ "x", "--to-persona", "María" ], seats )
+        assert code == 0
+        assert request.job_id == "7d1e9a40"
 
     def test_a_named_direction_is_kept( self ):
         seats = [ _live_seat( "4ce5bf22-aaaa-bbbb-cccc-000000000001", "maria" ) ]

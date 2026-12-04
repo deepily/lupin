@@ -57,7 +57,7 @@ LUPIN_ROOT=/mnt/lupin-data/lupin PYTHONPATH=/mnt/lupin-data/lupin/src \
 | `--to-persona` with `--job-id` | refused by the argument parser (exit 2) |
 | `--to-persona` with a `--type` other than `user_initiated_message` | exit 1, because the seat would ignore it |
 
-Names match the way the task store matches them, so `María`, `MARIA` and `maria` are the same persona. It works only on the host where the seat runs, because the bridges are local files.
+Names match the way the task store matches them, so `María`, `MARIA` and `maria` are the same persona. It works only on the host where the seat runs, and only as the same OS user. The bridges are files under that user's home. On the test VM both AGY and Maria run as Rick's account. On 4 Dec 2026 the lookup found Maria under a new hash, not the 3 Dec one, which is the daily change this flag absorbs.
 
 ## Direction 2: the seat sends to the outside process
 

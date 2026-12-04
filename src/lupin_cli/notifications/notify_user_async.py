@@ -328,6 +328,7 @@ def resolve_persona_seat_hash( persona_name, find_sessions=None ):
         - returns ( seat_hash, None ) when exactly one live seat holds the persona
         - returns ( None, error ) when none does; the error names the live personas, or says none are live
         - returns ( None, error ) when two or more do; the error names every seat hash, and none is guessed
+        - returns ( None, error ) when the name is empty after normalizing, and reads no bridge
         - names are compared with canonical_persona_key, the store's own normalizer ("María" matches "maria")
         - find_sessions defaults to session_bridge.find_active_voice_persona_sessions
     """
@@ -336,6 +337,9 @@ def resolve_persona_seat_hash( persona_name, find_sessions=None ):
     if find_sessions is None: find_sessions = session_bridge.find_active_voice_persona_sessions
 
     wanted  = session_bridge.canonical_persona_key( persona_name )
+    if not wanted:
+        return None, "--to-persona needs a persona name, and it was empty"
+
     seats   = find_sessions()
     matches = [ sid[ :8 ] for _path, sid, persona in seats
                 if session_bridge.canonical_persona_key( persona.get( "name" ) ) == wanted ]
@@ -515,7 +519,7 @@ Environment Variables:
     direction = args.direction
     note_type = args.type or "custom"
 
-    if args.to_persona:
+    if args.to_persona is not None:
         if args.type not in ( None, "user_initiated_message" ):
             print( f"✗ --to-persona needs --type user_initiated_message (a seat ignores '{args.type}')", file=sys.stderr )
             sys.exit( 1 )
