@@ -25,7 +25,7 @@ CONFIG_NAME = "lupin-app" + ".ini"
 SPLAINER    = "lupin-app-splainer.ini"
 ZONE        = zoneinfo.ZoneInfo( "America/New_York" )
 SWITCH_KEY  = "cron job side-services " + "enabled"
-CRON_LINE   = "0 18 * * * /x/src/scripts/cron-job.sh test-promotion cron >> /x/log 2>&1 # test-promotion"
+CRON_LINE   = "0 19 * * * /x/src/scripts/cron-job.sh test-promotion cron >> /x/log 2>&1 # test-promotion"
 GIT_ENV     = { "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com" }
 
 

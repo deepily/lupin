@@ -663,7 +663,7 @@
       "owner": "mr-radio",
       "schedule": [
         {
-          "cron": "0 18 * * *"
+          "cron": "0 19 * * *"
         },
         {
           "after_boot_seconds": 600

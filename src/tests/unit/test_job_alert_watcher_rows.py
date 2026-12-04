@@ -175,10 +175,10 @@ def test_a_job_that_missed_its_run_is_silent_and_gets_a_row_naming_the_missed_ti
     record_attempt( root, *PROMOTION_RECORD[ 0 ] )            # its last attempt is 16 Nov; nothing since
     store = Store()
     loop, clock = make_loop( root, store )
-    clock.t = datetime.datetime( 2026, 11, 19, 18, 31, tzinfo=NY )
+    clock.t = datetime.datetime( 2026, 11, 19, 19, 31, tzinfo=NY )
     loop.poll_once()
     row = next( iter( store.rows.values() ) )
-    assert row[ "title" ].endswith( "is silent" ) and "Due 2026-11-19T18:00-05:00, nothing since." in row[ "body" ]
+    assert row[ "title" ].endswith( "is silent" ) and "Due 2026-11-19T19:00-05:00, nothing since." in row[ "body" ]
 
 
 def test_behind_unknown_and_unlisted_states_are_left_alone_and_cost_no_store_call():

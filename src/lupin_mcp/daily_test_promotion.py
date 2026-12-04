@@ -59,7 +59,7 @@ from lupin_mcp.reuse_harness import commands
 from cosa.rest.task_store_rules import filer_created_by
 
 JOB            = "test-promotion"
-SLOT_HOUR      = 18
+SLOT_HOUR      = 19      # the last promotion window, so the daily backstop never deploys outside the windows (row f9a7a31a)
 SLOT_CRON      = f"0 {SLOT_HOUR} * * *"      # the registry's cron line; job_cron finds the last firing of it
 STALE_DAYS     = 3
 VM_SCRIPT      = "src/scripts/lupin-vm.sh"
@@ -94,7 +94,7 @@ DIRTY_REFUSED  = "refused-vm-tree-dirty"      # the VM refused the deploy and no
 SUMMARY_OF     = { PROMOTED: "clean", UP_TO_DATE: "clean", DEFERRED: "carried", ROLLED_BACK: "failed", ROLLBACK_FAIL: "failed", VM_FAILED: "failed", NO_STAMP: "failed", LOGIN_EXPIRED: "failed", DIRTY_REFUSED: "failed" }
 
 # The promotion windows (Rick, 2 Dec 2026: fixed times instead of hourly, row f9a7a31a). The host watcher asks
-# landing_gate before it starts a run for a new tip. Run now, the 18:00 cron entry and boot never ask it.
+# landing_gate before it starts a run for a new tip. Run now, the 19:00 cron entry and boot never ask it.
 WINDOWS_KEY       = "test promotion windows"      # comma-separated HH:MM times in the app time zone
 WINDOW_TIME       = re.compile( r"^([01]?[0-9]|2[0-3]):([0-5][0-9])$" )
 REFLOG_STAMP      = re.compile( r"@\{(\d+)\}$" )      # `%gd` under --date=unix ends in @{<epoch>}
@@ -315,7 +315,7 @@ def due( trigger, state, now, zone ):
 
     Ensures:
         - returns True for cron, hand and landing
-        - returns True for boot only when no attempt is recorded since the latest 18:00 slot in zone, so a
+        - returns True for boot only when no attempt is recorded since the latest SLOT_HOUR slot (19:00) in zone, so a
           reboot never repeats a day that already ran and never skips a day the host slept through
     """
     if trigger != "boot": return True

@@ -30,6 +30,7 @@ from lupin_mcp import job_summary as js
 UTC      = datetime.timezone.utc
 ZONE     = zoneinfo.ZoneInfo( "America/New_York" )                   # the zone the app timezone key holds on this host
 NOW      = datetime.datetime( 2026, 11, 14, 23, 0, tzinfo=UTC )          # 18:00 in New York
+SLOT     = datetime.datetime( 2026, 11, 15, 0, 0, tzinfo=UTC )           # 19:00 in New York: the daily slot, the last promotion window
 GIT_ENV  = { "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com" }
 
 
@@ -183,28 +184,32 @@ def test_smoke_names_the_first_check_that_failed():
 # ── time ─────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize( "now,last,expected", [
-    ( datetime.datetime( 2026, 11, 14, 22, 59, tzinfo=UTC ), "2026-11-13T18:00:05-05:00", False ),     # 17:59 in New York: yesterday's slot was served
-    ( datetime.datetime( 2026, 11, 14, 22, 59, tzinfo=UTC ), "2026-11-12T18:00:05-05:00", True ),      # yesterday's slot was missed
-    ( datetime.datetime( 2026, 11, 14, 23, 0, tzinfo=UTC ),  "2026-11-13T18:00:05-05:00", True ),      # exactly 18:00: today's slot has opened
-    ( datetime.datetime( 2026, 11, 14, 23, 0, tzinfo=UTC ),  "2026-11-14T18:00:00-05:00", False ),     # an attempt at the slot itself counts
-    ( datetime.datetime( 2026, 3, 9, 14, 0, tzinfo=UTC ),    "2026-03-08T21:59:00+00:00", True ),      # day after spring forward: the slot was 22:00 UTC, so 21:59 UTC missed it
-    ( datetime.datetime( 2026, 3, 9, 14, 0, tzinfo=UTC ),    "2026-03-08T22:00:00+00:00", False ),     # the same slot on summer time, served at 22:00 UTC
-    ( datetime.datetime( 2026, 11, 1, 13, 0, tzinfo=UTC ),   "2026-10-31T21:59:00+00:00", True ),      # morning of fall back: the slot was 22:00 UTC on summer time
-    ( datetime.datetime( 2026, 11, 1, 13, 0, tzinfo=UTC ),   "2026-10-31T22:00:00+00:00", False ),
+    ( datetime.datetime( 2026, 11, 14, 23, 59, tzinfo=UTC ), "2026-11-13T19:00:05-05:00", False ),     # 18:59 in New York: yesterday's slot was served
+    ( datetime.datetime( 2026, 11, 14, 23, 59, tzinfo=UTC ), "2026-11-12T19:00:05-05:00", True ),      # yesterday's slot was missed
+    ( datetime.datetime( 2026, 11, 15, 0, 0, tzinfo=UTC ),   "2026-11-13T19:00:05-05:00", True ),      # exactly 19:00: today's slot has opened
+    ( datetime.datetime( 2026, 11, 15, 0, 0, tzinfo=UTC ),   "2026-11-14T19:00:00-05:00", False ),     # an attempt at the slot itself counts
+    ( datetime.datetime( 2026, 3, 9, 14, 0, tzinfo=UTC ),    "2026-03-08T22:59:00+00:00", True ),      # day after spring forward: the slot was 23:00 UTC, so 22:59 UTC missed it
+    ( datetime.datetime( 2026, 3, 9, 14, 0, tzinfo=UTC ),    "2026-03-08T23:00:00+00:00", False ),     # the same slot on summer time, served at 23:00 UTC
+    ( datetime.datetime( 2026, 11, 1, 13, 0, tzinfo=UTC ),   "2026-10-31T22:59:00+00:00", True ),      # morning of fall back: the slot was 23:00 UTC on summer time
+    ( datetime.datetime( 2026, 11, 1, 13, 0, tzinfo=UTC ),   "2026-10-31T23:00:00+00:00", False ),
 ], ids=[ "before-served", "before-missed", "exact-open", "exact-served", "spring-missed", "spring-served", "fall-missed", "fall-served" ] )
-def test_a_boot_is_due_exactly_when_no_attempt_follows_the_latest_18_00_slot_in_the_configured_zone( now, last, expected ):
+def test_a_boot_is_due_exactly_when_no_attempt_follows_the_latest_19_00_slot_in_the_configured_zone( now, last, expected ):
     assert dtp.due( "boot", { "last_attempt_at": last }, now, ZONE ) is expected
 
 
+def test_the_daily_slot_is_the_last_promotion_window():
+    assert dtp.SLOT_HOUR == 19 and dtp.SLOT_CRON == "0 19 * * *", "at 18:00 the backstop would deploy outside Rick's windows"
+
+
 def test_a_cron_or_hand_entry_is_always_due_and_a_boot_only_when_no_attempt_follows_the_slot():
-    state = { "last_attempt_at": "2026-11-14T18:00:05-05:00" }
-    assert dtp.due( "cron", state, NOW, ZONE ) and dtp.due( "hand", state, NOW, ZONE )
-    assert dtp.due( "boot", { }, NOW, ZONE ) is True
-    assert dtp.due( "boot", state, NOW, ZONE ) is False                                        # 18:00:05 is after the 18:00 slot
-    assert dtp.due( "boot", { "last_attempt_at": "2026-11-13T18:00:05-05:00" }, NOW, ZONE ) is True
-    morning = datetime.datetime( 2026, 11, 15, 14, 0, tzinfo=UTC )                       # the host was off at 18:00 and boots next morning
-    assert dtp.due( "boot", { "last_attempt_at": "2026-11-13T18:00:05-05:00" }, morning, ZONE ) is True
-    assert dtp.due( "boot", { "last_attempt_at": "2026-11-14T18:00:05-05:00" }, morning, zoneinfo.ZoneInfo( "Pacific/Auckland" ) ) is True, "the slot follows the configured zone, not New York"
+    state = { "last_attempt_at": "2026-11-14T19:00:05-05:00" }
+    assert dtp.due( "cron", state, SLOT, ZONE ) and dtp.due( "hand", state, SLOT, ZONE )
+    assert dtp.due( "boot", { }, SLOT, ZONE ) is True
+    assert dtp.due( "boot", state, SLOT, ZONE ) is False                                       # 19:00:05 is after the 19:00 slot
+    assert dtp.due( "boot", { "last_attempt_at": "2026-11-13T19:00:05-05:00" }, SLOT, ZONE ) is True
+    morning = datetime.datetime( 2026, 11, 15, 14, 0, tzinfo=UTC )                       # the host was off at 19:00 and boots next morning
+    assert dtp.due( "boot", { "last_attempt_at": "2026-11-13T19:00:05-05:00" }, morning, ZONE ) is True
+    assert dtp.due( "boot", { "last_attempt_at": "2026-11-14T19:00:05-05:00" }, morning, zoneinfo.ZoneInfo( "Pacific/Auckland" ) ) is True, "the slot follows the configured zone, not New York"
 
 
 # ── state and the stretch behind ─────────────────────────────────────────
@@ -494,18 +499,18 @@ def test_a_promotion_after_a_stretch_behind_clears_the_stretch( repo ):
 
 def test_a_boot_after_the_slot_was_served_records_a_skip_and_a_boot_after_a_missed_slot_runs( repo ):
     first = Runner( **{ "vm-status": ( 0, "RUNNING" ), "run": ( 0, repo.old ) } )
-    _run( repo, first, Store(), now=NOW + datetime.timedelta( seconds=5 ) )
+    _run( repo, first, Store(), now=SLOT + datetime.timedelta( seconds=5 ) )
     state_before = ( _folder( repo ) / "state.json" ).read_text()
     runner = Runner()
-    late = NOW + datetime.timedelta( hours=3 )
+    late = SLOT + datetime.timedelta( hours=3 )
     assert _run( repo, runner, Store(), now=late, trigger="boot" ) == 0
     summary = js.read_summary( _folder( repo ) / "job-summary.json" )
     attempt = summary[ "last_attempt" ]
     assert runner.calls == [] and ( _folder( repo ) / "state.json" ).read_text() == state_before
     assert ( attempt[ "outcome" ], attempt[ "mode" ], attempt[ "trigger" ], attempt[ "started_at" ] ) == ( "skipped", "caught-up", "boot", js.iso_now( late ) )
-    assert attempt[ "evidence" ] == "an attempt is already recorded since the 18:00 slot"
+    assert attempt[ "evidence" ] == "an attempt is already recorded since the 19:00 slot"
     assert summary[ "recent" ][ -1 ][ "outcome" ] == "skipped" and len( summary[ "recent" ] ) == 2
-    next_morning = NOW + datetime.timedelta( hours=15 )
+    next_morning = SLOT + datetime.timedelta( hours=15 )
     ran = Runner( **{ "vm-status": ( 0, "RUNNING" ), "run": ( 0, repo.new ) } )
     assert _run( repo, ran, Store(), now=next_morning + datetime.timedelta( days=1 ), trigger="boot" ) == 0
     assert js.read_summary( _folder( repo ) / "job-summary.json" )[ "last_attempt" ][ "trigger" ] == "boot"
@@ -513,9 +518,9 @@ def test_a_boot_after_the_slot_was_served_records_a_skip_and_a_boot_after_a_miss
 
 def test_a_boot_after_a_failed_run_in_the_same_slot_keeps_the_failed_last_attempt_and_adds_the_skip( repo ):
     down = Runner( **{ "vm-status": ( 1, "" ) } )
-    assert _run( repo, down, Store(), now=NOW + datetime.timedelta( seconds=5 ) ) == 1
+    assert _run( repo, down, Store(), now=SLOT + datetime.timedelta( seconds=5 ) ) == 1
     state_before = ( _folder( repo ) / "state.json" ).read_text()
-    assert _run( repo, Runner(), Store(), now=NOW + datetime.timedelta( hours=3 ), trigger="boot" ) == 0
+    assert _run( repo, Runner(), Store(), now=SLOT + datetime.timedelta( hours=3 ), trigger="boot" ) == 0
     summary = js.read_summary( _folder( repo ) / "job-summary.json" )
     assert summary[ "last_attempt" ][ "outcome" ] == "failed" and summary[ "last_attempt" ][ "trigger" ] == "cron"
     assert [ r[ "outcome" ] for r in summary[ "recent" ] ] == [ "failed", "skipped" ] and summary[ "consecutive_failures" ] == 1
@@ -674,7 +679,7 @@ def test_the_registry_entry_runs_this_module_through_job_run_with_its_switch_def
     entry = next( job for job in json.loads( ( root / "src/conf/job-registry.json" ).read_text() )[ "jobs" ] if job[ "job" ] == "test-promotion" )
     assert entry[ "enabled_key" ] == "cron job test-promotion enabled" and entry[ "cron_managed" ] is True and entry[ "own_summary" ] is True
     assert entry[ "summary_path" ] == "{root}/io/jobs/test-promotion/job-summary.json" and entry[ "fix_debt_key" ] == "prefix:" + dtp.KEY_PREFIX
-    assert entry[ "schedule" ] == [ { "cron": "0 18 * * *" }, { "after_boot_seconds": 600 } ]
+    assert entry[ "schedule" ] == [ { "cron": "0 19 * * *" }, { "after_boot_seconds": 600 } ]
     assert entry[ "run" ][ "argv" ][ 1:3 ] == [ "-m", "lupin_mcp.daily_test_promotion" ]
     assert entry[ "run" ][ "argv" ][ 3:5 ] == [ "--branch", dtp.BRANCH_CURRENT ], "the job names its branch; auto would guess the newest wip-* branch"
     assert job_run.with_trigger( entry[ "run" ][ "argv" ], "boot" )[ -1 ] == "reboot"
