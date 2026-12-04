@@ -21,6 +21,13 @@ before( () => { if ( typeof globalThis.document === "undefined" ) GlobalRegistra
 
 const PATH = "lupin/io/tmp/summary.md";
 
+test( "the page calls the approved-job door's viewer pair, written out, not the old podcast-proxy aliases", () => {
+  // The other cases compare against the imported constants, so they stay green whatever the constants say.
+  // This one pins the literals, so a wrong URL turns it red.
+  assert.equal( CHECK_URL, "/api/approved-jobs/from-viewer/check" );
+  assert.equal( START_URL, "/api/approved-jobs/from-viewer" );
+} );
+
 function buildPage(): void {
   document.body.innerHTML = `
     <div id="${IDS.toolbar}" hidden>

@@ -39,13 +39,16 @@ def _stub_viewer( page ):
         status=200, content_type="application/json", body=json.dumps( SCOPES ) ) )
     page.route( "**/api/docs/file*", lambda r: r.fulfill(
         status=200, headers={ "content-type": "text/markdown; charset=utf-8" }, body=MARKDOWN ) )
-    page.route( "**/api/podcast-proxy/from-viewer/check*", lambda r: r.fulfill(
+    # A call to an old podcast-proxy URL lands in `seen` too, so every equality below fails if the page used one.
+    # It is registered first, because a later route wins, so the two stubs below take precedence over it.
+    page.route( "**/api/podcast-proxy/**", lambda r: ( seen.append( { "stray": r.request.url } ), r.abort() ) )
+    page.route( "**/api/approved-jobs/from-viewer/check*", lambda r: r.fulfill(
         status=200, content_type="application/json", body=json.dumps( CHECK_OK ) ) )
 
     def _start( route ):
         seen.append( json.loads( route.request.post_data or "{}" ) )
         route.fulfill( status=200, content_type="application/json", body=json.dumps( STARTED ) )
-    page.route( "**/api/podcast-proxy/from-viewer", _start )
+    page.route( "**/api/approved-jobs/from-viewer", _start )
     return seen
 
 
