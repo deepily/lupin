@@ -1,0 +1,312 @@
+"""
+The code-health onboarding command, and the scratch-repo acceptance test of its installer.
+
+Each test builds a scratch projects folder. It holds a scratch Lupin main checkout and a scratch repo `demo`.
+The Lupin checkout holds copies of the real INI, splainer, registry, compose file, hook installer and chain scripts. The
+data folder and the config lock are under tmp_path. Assertions read the files the command wrote, not its report.
+
+The voice check is the only faked command: it registers an MCP server for the whole user. The hook installer is
+the real script, run as a subprocess. Installing cron lines stays a person's act and is never run here.
+
+Venue: :7999-eligible. No server, no network, every write under tmp_path.
+"""
+import io
+import json
+import os
+import shutil
+import subprocess
+
+import pytest
+
+import cosa.utils.util as cu
+from cosa.repo import code_health_settings as chs
+from cosa.rest import job_registry
+from lupin_mcp import code_health_onboard as ob
+from lupin_mcp import fleet_cap_ini_io as ini_io
+from lupin_mcp import reuse_ledger as rl
+
+REAL = cu.get_project_root()
+ARGS = [ "demo", "--owner", "Tiffany", "--manager", "tiffany", "--jev-token-limit", "1000", "--ceiling", "800" ]
+
+
+def _git( repo, *args ):
+    return subprocess.run( [ "git", "-C", str( repo ), "-c", "user.email=t@example.com", "-c", "user.name=t", *args ], capture_output=True, text=True )
+
+
+def _init( repo ):
+    repo.mkdir( parents=True, exist_ok=True )
+    subprocess.run( [ "git", "init", "-q", str( repo ) ], check=True )
+    ( repo / "README.txt" ).write_text( "start\n" )
+    _git( repo, "add", "README.txt" )
+    _git( repo, "commit", "-qm", "start" )
+    return repo
+
+
+@pytest.fixture
+def world( tmp_path, monkeypatch ):
+    """Build a scratch Lupin checkout and a scratch repo `demo`; return both paths."""
+    lupin = tmp_path / "projects" / "lupin"
+    for rel in ( ob.INI_REL, ob.SPLAINER_REL, job_registry.REGISTRY_FILE, ob.COMPOSE_REL, ob.HOOKS_REL ) + tuple( f"{ob.CHAIN_DIR_REL}/{s}" for s in ob.CHAIN_SCRIPTS ):
+        ( lupin / rel ).parent.mkdir( parents=True, exist_ok=True )
+        shutil.copy2( f"{REAL}/{rel}", lupin / rel )
+    _init( lupin )
+    demo = _init( tmp_path / "projects" / "demo" )
+    monkeypatch.setenv( "DEEPILY_DATA_DIR", str( tmp_path / "projects-data" ) )
+    monkeypatch.setenv( "LUPIN_CONFIG_LOCK_DIR", str( tmp_path ) )
+    return lupin, demo
+
+
+def _runner( calls, voice_rc=0, hooks_rc=None ):
+    """Fake the voice check, and the hook installer when hooks_rc is given; run the rest."""
+    def run( argv ):
+        calls.append( argv )
+        if argv[ 1 ].endswith( ob.VOICE_CHECK_REL ): return subprocess.CompletedProcess( argv, voice_rc, "", "" )
+        if hooks_rc is not None: return subprocess.CompletedProcess( argv, hooks_rc, "", "installer broke" )
+        return ob.RUN( argv )
+    return run
+
+
+def _onboard( lupin, argv=ARGS, calls=None, **kw ):
+    out = io.StringIO()
+    rc  = ob.main( argv, root=str( lupin ), run=_runner( [] if calls is None else calls, **kw ), out=out )
+    return rc, out.getvalue()
+
+
+def _snapshot( lupin ):
+    return { rel: ( lupin / rel ).read_bytes() for rel in ( ob.INI_REL, ob.SPLAINER_REL, job_registry.REGISTRY_FILE, ob.COMPOSE_REL ) }
+
+
+# ── the whole run ────────────────────────────────────────────────────────────
+
+def test_onboarding_writes_a_complete_repo_and_only_composes_hooks_and_cron( world, monkeypatch ):
+    lupin, demo = world
+    ini, splainer = str( lupin / ob.INI_REL ), str( lupin / ob.SPLAINER_REL )
+    monkeypatch.setattr( os, "symlink", lambda *a, **k: pytest.fail( "the command itself made a link; only install-git-hooks.sh may" ) )
+    calls = []
+    rc, out = _onboard( lupin, calls=calls )
+    assert rc == ob.EXIT_OK, out
+
+    # every per-repo key, the doc-viewer pair and the job switches, each with a splainer twin
+    kinds = [ chs.CHECKOUT_PATH_WORD, ob.PREFIXES_WORD ] + list( chs.PER_REPO_KINDS )
+    assert len( kinds ) == 16
+    for kind in kinds:
+        assert ini_io.read_value_from_disk( ini, chs.repo_key( "demo", kind ) ) is not None, kind
+        assert ini_io.read_value_from_disk( splainer, chs.repo_key( "demo", kind ) ), kind
+    assert ini_io.read_value_from_disk( ini, "external repo demo path" ) == "/var/external-projects/demo"
+    assert ini_io.read_value_from_disk( ini, "external repo demo jev token limit" ) == "1000"
+    assert ini_io.read_value_from_disk( ini, "external repo demo index languages" ) == ""
+    assert "demo" in [ r.strip() for r in ini_io.read_value_from_disk( ini, ob.REPOS_KEY ).split( "," ) ]
+
+    # registry rows: three copies of the template's, valid, with the new names
+    registry = job_registry.load_registry( str( lupin ) )
+    rows     = [ j for j in registry[ "jobs" ] if chs.repo_of( j ) == "demo" ]
+    assert sorted( r[ "job" ] for r in rows ) == [ "duplicate-check-demo", "vector-refresh-demo", "wiki-librarian-demo" ]
+    for row in rows:
+        assert row[ "repo_root" ] == str( demo ) and row[ "owner" ] == "tiffany"
+        assert row[ "run" ][ "env" ][ "COSA_VOICE_MANAGERS__DEMO" ] == "tiffany"
+        assert "mobile" not in json.dumps( row )
+        assert ini_io.read_value_from_disk( ini, f"cron job {row[ 'job' ]} enabled" ) == "true"
+        assert ini_io.read_value_from_disk( splainer, f"cron job {row[ 'job' ]} enabled" )
+
+    # compose: the template's two data mounts copied in both servers, and the search root appended
+    compose = ( lupin / ob.COMPOSE_REL ).read_text().split( "\n" )
+    for leaf in ( "code-health", "reuse-review" ):
+        assert len( [ l for l in compose if l.strip().startswith( "- " ) and f"projects-data/demo/{leaf}:" in l and l.endswith( ":ro" ) ] ) == 2
+    assert len( [ l for l in compose if l.strip().startswith( ob.EXTRA_ROOTS ) and l.endswith( "lupin-mobile/reuse-review:/mnt/DATA01/include/www.deepily.ai/projects-data/demo/reuse-review" ) ] ) == 2
+
+    # host folders, and the ledger seeded with a limit row equal to the key
+    ledger = rl.AccountLedger( rl.ledger_path( demo ) )
+    assert ledger.limit_tokens() == 1000
+    assert ( demo.parent.parent / "projects-data" / "demo" ).is_dir()
+
+    # hooks linked to the chain folder of the Lupin checkout, by the installer
+    assert os.readlink( demo / ".git" / "hooks" / "pre-commit" ) == f"{lupin}/{ob.CHAIN_DIR_REL}/pre-commit-chain.sh"
+
+    # composition: two commands ran, the voice check and the hook installer; nothing touched cron
+    assert [ c[ 1 ].rsplit( "/", 1 )[ -1 ] for c in calls ] == [ "install-cosa-voice.sh", "install-git-hooks.sh" ]
+    assert not any( "crontab" in " ".join( c ) or "cron_generate" in " ".join( c ) for c in calls )
+    assert "cron_generate --install" in out and "venue_idle --port 8000" in out
+
+
+def test_a_second_run_is_refused_and_changes_nothing( world ):
+    lupin, _ = world
+    assert _onboard( lupin )[ 0 ] == ob.EXIT_OK
+    before = _snapshot( lupin )
+    rc, out = _onboard( lupin )
+    assert rc == ob.EXIT_REFUSED and "already onboarded" in out
+    assert _snapshot( lupin ) == before
+
+
+def test_a_dry_run_writes_nothing( world ):
+    lupin, demo = world
+    before  = _snapshot( lupin )
+    rc, out = _onboard( lupin, ARGS + [ "--dry-run" ] )
+    assert rc == ob.EXIT_OK and "nothing was written" in out and "3 registry rows" in out
+    assert _snapshot( lupin ) == before and not ( demo / ".git" / "hooks" / "pre-commit" ).exists()
+
+
+def test_a_repo_already_registered_for_the_doc_viewer_keeps_its_pair( world ):
+    lupin, _ = world
+    ini = str( lupin / ob.INI_REL )
+    ini_io.write_text_to_disk( ini, ob.REPOS_KEY, ini_io.read_value_from_disk( ini, ob.REPOS_KEY ) + ", demo" )
+    ini_io.write_text_to_disk( ini, "external repo demo path", "/var/external-projects/demo", insert_after="external repo lupin-mobile path" )
+    rc, out = _onboard( lupin )
+    assert rc == ob.EXIT_OK, out
+    assert [ r.strip() for r in ini_io.read_value_from_disk( ini, ob.REPOS_KEY ).split( "," ) ].count( "demo" ) == 1
+    assert ( lupin / ob.INI_REL ).read_text().count( "external repo demo path" ) == 1
+
+
+def test_set_overrides_a_kind( world ):
+    lupin, _ = world
+    rc, out = _onboard( lupin, ARGS + [ "--set", "index languages=py", "--set", "wiki dir = docs/wiki" ] )
+    assert rc == ob.EXIT_OK, out
+    ini = str( lupin / ob.INI_REL )
+    assert ini_io.read_value_from_disk( ini, "external repo demo index languages" ) == "py"
+    assert ini_io.read_value_from_disk( ini, "external repo demo wiki dir" ) == "docs/wiki"
+
+
+# ── refusals before any write ────────────────────────────────────────────────
+
+@pytest.mark.parametrize( "argv, words", [
+    ( [ "Demo" ] + ARGS[ 1: ], "not a repo name" ),
+    ( [ "lupin-mobile" ] + ARGS[ 1: ], "not a repo name" ),
+    ( [ "lupin" ] + ARGS[ 1: ], "not a repo name" ),
+    ( ARGS + [ "--set", "index languages" ], "give <kind>=<value>" ),
+    ( ARGS + [ "--set", "colour=blue" ], "give <kind>=<value>" ),
+    ( ARGS + [ "--set", "jev token limit=5" ], "give <kind>=<value>" ),
+    ( ARGS + [ "--set", "index exclude=src/rnd" ], "index exclude" ),
+    ( [ "demo", "--owner", "Tiffany", "--manager", "tiffany", "--jev-token-limit", "0", "--ceiling", "800" ], "jev token limit" ),
+    ( [ "demo", "--owner", " ", "--manager", "tiffany", "--jev-token-limit", "5", "--ceiling", "800" ], "triage owner" ),
+] )
+def test_a_bad_input_is_refused_before_any_write( world, argv, words ):
+    lupin, _ = world
+    before  = _snapshot( lupin )
+    rc, out = _onboard( lupin, argv )
+    assert rc == ob.EXIT_REFUSED and "REFUSED, nothing was written" in out and words in out
+    assert _snapshot( lupin ) == before
+
+
+def test_a_failed_voice_check_is_refused( world ):
+    lupin, _ = world
+    rc, out = _onboard( lupin, voice_rc=1 )
+    assert rc == ob.EXIT_REFUSED and "--check-only exited 1" in out
+
+
+def test_a_lupin_tree_that_is_not_a_main_checkout_is_refused( world, monkeypatch ):
+    lupin, _ = world
+    monkeypatch.setattr( ob, "main_checkout_of", lambda path: None )
+    assert "not a main checkout" in _onboard( lupin )[ 1 ]
+
+
+def test_missing_chain_scripts_are_refused( world ):
+    lupin, _ = world
+    ( lupin / ob.CHAIN_DIR_REL / "pre-push-chain.sh" ).unlink()
+    assert "lacks pre-commit-chain.sh or pre-push-chain.sh" in _onboard( lupin )[ 1 ]
+
+
+def test_a_checkout_named_otherwise_or_missing_is_refused( world, tmp_path ):
+    lupin, _ = world
+    other = _init( tmp_path / "projects" / "elsewhere" )
+    assert "whose folder is named demo" in _onboard( lupin, ARGS + [ "--checkout", str( other ) ] )[ 1 ]
+    assert "whose folder is named demo" in _onboard( lupin, ARGS + [ "--checkout", str( tmp_path / "nowhere" / "demo" ) ] )[ 1 ]
+
+
+def test_a_template_with_no_path_key_is_refused( world ):
+    lupin, _ = world
+    ini  = lupin / ob.INI_REL
+    ini.write_text( "\n".join( l for l in ini.read_text().split( "\n" ) if not l.startswith( "external repo lupin-mobile path" ) ) )
+    assert "has no external repo lupin-mobile path" in _onboard( lupin )[ 1 ]
+
+
+# ── the pieces ───────────────────────────────────────────────────────────────
+
+def test_last_key_skips_comments_and_refuses_when_nothing_matches( tmp_path ):
+    path = tmp_path / "x.ini"
+    path.write_text( "# external repo a wiki dir = in a comment\nexternal repo a path = /p\nexternal repo a wiki dir =\n  external repo a later = indented\n" )
+    assert ob.last_key( str( path ), "external repo a " ) == "external repo a wiki dir"
+    with pytest.raises( ob.OnboardRefused, match="nothing to place" ): ob.last_key( str( path ), "external repo b " )
+
+
+COMPOSE = """services:
+  lupin-rest-dev:
+    volumes:
+      - /d/projects-data/lupin-mobile/code-health:/d/projects-data/lupin-mobile/code-health:ro
+      - /d/projects-data/lupin-mobile/reuse-review:/d/projects-data/lupin-mobile/reuse-review:ro
+    environment:
+      LUPIN_REUSE_REVIEW_EXTRA_ROOTS: /d/projects-data/lupin-mobile/reuse-review
+  lupin-rest-test:
+    volumes:
+      - /d/projects-data/lupin-mobile/reuse-review:/d/projects-data/lupin-mobile/reuse-review:ro
+    environment:
+      LUPIN_REUSE_REVIEW_EXTRA_ROOTS: /d/projects-data/lupin-mobile/reuse-review"""
+
+
+def test_compose_edit_copies_each_services_template_mounts_and_appends_the_root():
+    text, folders = ob.compose_edit( COMPOSE, "demo" )
+    lines = text.split( "\n" )
+    assert lines[ 5 ] == "      - /d/projects-data/demo/code-health:/d/projects-data/demo/code-health:ro"
+    assert lines[ 6 ] == "      - /d/projects-data/demo/reuse-review:/d/projects-data/demo/reuse-review:ro"
+    assert lines[ 8 ].endswith( "lupin-mobile/reuse-review:/d/projects-data/demo/reuse-review" )
+    assert lines[ 12 ] == "      - /d/projects-data/demo/reuse-review:/d/projects-data/demo/reuse-review:ro"
+    assert len( lines ) == len( COMPOSE.split( "\n" ) ) + 3
+    assert folders == [ "/d/projects-data/demo/code-health", "/d/projects-data/demo/reuse-review" ]
+
+
+@pytest.mark.parametrize( "broken, words", [
+    ( COMPOSE.replace( "  lupin-rest-test:", "  lupin-rest-other:" ), "defined 0 times" ),
+    ( COMPOSE.replace( "      LUPIN_REUSE_REVIEW_EXTRA_ROOTS: /d/projects-data/lupin-mobile/reuse-review\n  lupin-rest-test", "  lupin-rest-test" ), "needs one" ),
+    ( COMPOSE.replace( "    volumes:\n      - /d/projects-data/lupin-mobile/reuse-review:/d/projects-data/lupin-mobile/reuse-review:ro\n    environment", "    environment" ), "no lupin-mobile data mount" ),
+    ( COMPOSE + ":/d/projects-data/demo/reuse-review", "already mounts demo" ),
+] )
+def test_compose_edit_refuses_a_file_it_does_not_recognise( broken, words ):
+    with pytest.raises( ob.OnboardRefused, match=words ): ob.compose_edit( broken, "demo" )
+
+
+def test_new_rows_refuses_without_a_template_and_with_leftover_template_text():
+    with pytest.raises( ob.OnboardRefused, match="no lupin-mobile row" ): ob.new_rows( { "jobs": [ { "job": "x" } ] }, "demo", "/p/demo", "a", "b" )
+    row = { "job": "x-lupin-mobile", "repo": "lupin-mobile", "repo_root": "/p/lupin-mobile", "owner": "t", "run": { "env": {} }, "title": "a mobile app job" }
+    with pytest.raises( ob.OnboardRefused, match="still names" ): ob.new_rows( { "jobs": [ row ] }, "demo", "/p/demo", "a", "b" )
+
+
+def test_write_atomically_removes_its_temp_file_when_the_move_fails( tmp_path, monkeypatch ):
+    target = tmp_path / "f.txt"
+    target.write_text( "old" )
+    monkeypatch.setattr( ob.os, "replace", lambda a, b: ( _ for _ in () ).throw( OSError( "no" ) ) )
+    with pytest.raises( OSError ): ob.write_atomically( str( target ), "new" )
+    assert target.read_text() == "old" and [ p.name for p in tmp_path.iterdir() ] == [ "f.txt" ]
+
+
+# ── stopping partway ─────────────────────────────────────────────────────────
+
+def test_a_registry_the_generator_refuses_is_put_back_and_the_run_stops( world, monkeypatch ):
+    lupin, _ = world
+    original = ( lupin / job_registry.REGISTRY_FILE ).read_text()
+    monkeypatch.setattr( ob.cron_generate, "managed_jobs", lambda registry: ( _ for _ in () ).throw( ValueError( "bad row" ) ) )
+    rc, out = _onboard( lupin )
+    assert rc == ob.EXIT_PARTIAL and "STOPPED PARTWAY: ValueError: bad row" in out and "done: keys" in out
+    assert ( lupin / job_registry.REGISTRY_FILE ).read_text() == original
+
+
+def test_an_installer_that_cannot_run_stops_the_run_after_the_ledger( world ):
+    lupin, _ = world
+    rc, out = _onboard( lupin, hooks_rc=2 )
+    assert rc == ob.EXIT_PARTIAL and "done: ledger" in out and "could not run: installer broke" in out
+
+
+def test_a_repo_that_tracks_its_hooks_folder_gets_an_action_line_and_keeps_its_hook( world ):
+    lupin, demo = world
+    ( demo / "tool" / "hooks" ).mkdir( parents=True )
+    ( demo / "tool" / "hooks" / "pre-commit" ).write_text( "#!/bin/bash\nexit 0\n" )
+    _git( demo, "add", "tool/hooks/pre-commit" )
+    _git( demo, "commit", "-qm", "own hook" )
+    _git( demo, "config", "core.hooksPath", "tool/hooks" )
+    rc, out = _onboard( lupin )
+    assert rc == ob.EXIT_OK, out
+    assert "ACTION for demo's own session" in out and f"{lupin}/{ob.CHAIN_DIR_REL}/pre-commit-chain.sh" in out
+    assert _git( demo, "status", "--porcelain" ).stdout == ""
+
+
+def test_the_default_runner_captures_text_and_main_has_working_defaults( capsys ):
+    assert ob.RUN( [ "bash", "-c", "echo hi; exit 3" ] ).stdout == "hi\n"
+    assert ob.main( [ "Not-A-Name" ] + ARGS[ 1: ] ) == ob.EXIT_REFUSED
+    assert "not a repo name" in capsys.readouterr().out

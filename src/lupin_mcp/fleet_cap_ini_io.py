@@ -275,6 +275,7 @@ def _replace_value_line( path: str, key: str, value_text: str, insert_after: Opt
         - when the key is absent and insert_after is given, the line is added after that
           key's line, aligned to the same column
         - the defining line keeps its key and its column alignment
+        - a blank value_text leaves the line ending at the equals sign, with no trailing space
         - every other byte in the file is unchanged
         - the replacement is a temp file in the same folder moved in with os.replace
         - nothing is written when the key is missing or defined twice
@@ -299,12 +300,12 @@ def _replace_value_line( path: str, key: str, value_text: str, insert_after: Opt
         if definition is not None:
             match   = _key_pattern( key ).match( lines[ definition.index ] )
             padding = match.group( 1 )                # preserve the column alignment
-            lines[ definition.index ] = f"{key}{padding}= {value_text}"
+            lines[ definition.index ] = f"{key}{padding}= {value_text}".rstrip()
         else:
             anchor  = locate_key( path, insert_after )
             column  = lines[ anchor.index ].index( "=" )
             padding = " " * max( 1, column - len( key ) )
-            lines.insert( anchor.index + 1, f"{key}{padding}= {value_text}" )
+            lines.insert( anchor.index + 1, f"{key}{padding}= {value_text}".rstrip() )
 
         directory = os.path.dirname( os.path.abspath( path ) ) or "."
         handle_fd, temp_path = tempfile.mkstemp( dir=directory, prefix=".fleet-cap-", suffix=".ini" )
@@ -350,6 +351,35 @@ def write_int_to_disk( path: str, key: str, value: int ) -> int:
             f"The file was replaced; its state is on disk and should be inspected."
         )
     return persisted
+
+
+def write_text_to_disk( path: str, key: str, value_text: str, insert_after: Optional[ str ] = None ) -> str:
+    """
+    Replace or add the key's value as text, and return what the file now says.
+
+    Requires:
+        - path names a writable INI file
+        - key is defined in it exactly once, or insert_after is a key defined exactly once
+        - value_text is one line of text, possibly blank
+
+    Ensures:
+        - writes value_text after the equals sign and nothing else
+        - adds the line after insert_after's line when the key is absent and insert_after is given
+        - the replacement is atomic and taken under the write lock
+        - returns the value re-read from the file, never the argument
+
+    Raises:
+        - KeyNotFound or KeyDefinedTwice without writing anything
+        - KeyNotFound when the written line cannot be read back
+    """
+    _replace_value_line( path, key, value_text, insert_after=insert_after )
+    raw = read_value_from_disk( path, key )
+    if raw is None:
+        raise KeyNotFound(
+            f"Wrote `{key}` to {path} and could not read it back. "
+            f"The file was replaced; its state is on disk and should be inspected."
+        )
+    return raw
 
 
 def write_bool_to_disk( path: str, key: str, value: bool, insert_after: Optional[ str ] = None ) -> bool:

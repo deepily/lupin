@@ -1,0 +1,443 @@
+"""
+Onboard a repository to the code-health services, as the abstraction plan describes.
+
+Run it from Lupin's main checkout. A person or a manager runs it, and it never installs cron lines:
+
+    python -m lupin_mcp.code_health_onboard <name> --owner <persona> --manager <persona> --jev-token-limit <tokens> --ceiling <calls>
+
+Optional arguments: --set "<kind>=<value>" (repeatable), --checkout <path> and --dry-run.
+
+It composes what exists. It checks every input before it writes anything, then works in this order:
+  1. the INI and splainer keys: the repo in `external repos`, the doc-viewer pair, every per-repo kind, and a switch per new job
+  2. the registry rows, copied from lupin-mobile's rows with the names changed
+  3. the compose mounts and the extra search root, copied from lupin-mobile's lines in both servers
+  4. the host data folders, made before any recreate so that Docker does not make them owned by root
+  5. the Jev ledger, seeded through reuse_ledger_sync, then its drift check
+  6. the git hooks, through install-git-hooks.sh --target --chain-dir. A repo whose hooks folder it tracks is left alone, and the
+     command prints the chain script that repo's own hook should call
+  7. a final check through the real readers, then the commands a person runs next: the cron install and the two recreates
+
+Exit codes: 0 done, 1 refused before any write, 2 stopped partway (the output names the steps done and the step that failed).
+"""
+import argparse
+import functools
+import json
+import os
+import posixpath
+import re
+import subprocess
+import sys
+import tempfile
+import types
+
+from cosa.repo import code_health_settings as chs
+from cosa.rest import job_registry
+from cosa.utils.main_checkout import main_checkout_of
+from lupin_cli.claude_code.hooks.lib.heartbeat_hold import fleet_data_root
+from lupin_mcp import cron_generate
+from lupin_mcp import fleet_cap_ini_io as ini_io
+from lupin_mcp import reuse_ledger as rl
+from lupin_mcp import reuse_ledger_sync as ledger_sync
+
+TEMPLATE        = "lupin-mobile"
+INI_REL         = "src/conf/lupin-app.ini"
+SPLAINER_REL    = "src/conf/lupin-app-splainer.ini"
+COMPOSE_REL     = "docker-compose.yml"
+VOICE_CHECK_REL = "src/scripts/install-cosa-voice.sh"
+HOOKS_REL       = "src/scripts/install-git-hooks.sh"
+CHAIN_DIR_REL   = "src/code_health/hooks"
+CHAIN_SCRIPTS   = ( "pre-commit-chain.sh", "pre-push-chain.sh" )
+REPOS_KEY       = "external repos"
+PREFIXES_WORD   = "allowed prefixes"
+SERVICES        = ( "lupin-rest-dev", "lupin-rest-test" )
+EXTRA_ROOTS     = "LUPIN_REUSE_REVIEW_EXTRA_ROOTS"
+NAME_FORM       = re.compile( r"[a-z0-9][a-z0-9-]*" )
+REQUIRED        = { chs.JEV_LIMIT_KIND: "jev_token_limit", chs.CEILING_KIND: "ceiling", chs.OWNER_KIND: "owner", chs.MANAGER_KIND: "manager" }
+EXIT_OK         = 0
+EXIT_REFUSED    = 1
+EXIT_PARTIAL    = 2
+RUN             = functools.partial( subprocess.run, capture_output=True, text=True )     # a non-zero exit does not raise
+SPLAINER_TEXT   = {
+    chs.CHECKOUT_PATH_WORD   : "Absolute in-container path to the {name} checkout, under the projects mount. Written by the code-health onboarding.",
+    PREFIXES_WORD            : "Path prefixes for {name} browsing. Empty means every path under the scope root is reachable. Written by the code-health onboarding.",
+    chs.LANGUAGES_KIND       : "Languages the symbol index covers for {name}. Blank means detection. Read by code_health_settings.index_languages.",
+    chs.SOURCE_DIRS_KIND     : "Source directories the index reads for {name}, relative to its root. Blank means detection.",
+    chs.TEST_DIRS_KIND       : "Test directories the tests index reads for {name}. Blank means detection.",
+    chs.EXCLUDE_KIND         : "Directory names the index skips in {name}. Blank means the built-in skip names.",
+    chs.WIKI_DIR_KIND        : "The wiki directory of {name}, relative to its root. Blank means src/docs/wiki.",
+    chs.TITLE_KIND           : "Text that starts the title of a row the duplicate check files for {name}. Blank means the repo name in capitals inside brackets.",
+    chs.CEILING_KIND         : "The most judge calls one duplicate-check run may make for {name}. Used when the run is given no --ceiling.",
+    chs.JEV_LIMIT_KIND       : "The Jev token limit of {name}, the single source for the limit row of its spend ledger.",
+    chs.OWNER_KIND           : "The persona who owns the rows code health files for {name}. Read by code_health_settings.repo_context.",
+    chs.MANAGER_KIND         : "The manager persona who chases the rows code health files for {name}. Read by code_health_settings.repo_context.",
+    chs.DAILY_CAP_KIND       : "The most judge calls the duplicate check may make for {name} in one calendar day. Blank means no cap of its own.",
+    chs.CHECK_LANGUAGES_KIND : "The languages the duplicate check judges for {name}. Blank means py and ts.",
+    chs.SAME_LANGUAGE_KIND   : "true makes the duplicate check compare a {name} definition only with definitions in its own language. Blank means false.",
+    chs.PURPOSE_RATE_KIND    : "The most purpose-line jobs the vector build of {name} may submit in an hour. Blank means no limit of its own.",
+}
+SWITCH_TEXT     = "true or false. false switches the {job} job off at run time, as for the lupin job. Written true by the code-health onboarding."
+
+
+class OnboardRefused( Exception ):
+    """An input or a file the onboarding needs is wrong; nothing was written."""
+
+
+def last_key( path, prefix, suffix="" ):
+    """
+    Name the last key in a file that starts with prefix and ends with suffix.
+
+    Requires:
+        - path names a readable configuration file
+
+    Ensures:
+        - returns the key of the last defining line, in file order, whose key matches
+        - a comment line never matches, because a key starts at column 0 and has an equals sign
+
+    Raises:
+        - OnboardRefused naming the file and the prefix when no line matches
+    """
+    with open( path, encoding="utf-8" ) as handle: lines = handle.read().split( "\n" )
+    keys = [ line.split( "=", 1 )[ 0 ].strip() for line in lines if "=" in line and not line.startswith( ( "#", ";", " " ) ) ]
+    keys = [ key for key in keys if key.startswith( prefix ) and key.endswith( suffix ) ]
+    if not keys: raise OnboardRefused( f"{path} has no key that starts with {prefix!r} and ends with {suffix!r}, so there is nothing to place the new keys after" )
+    return keys[ -1 ]
+
+
+def planned_values( name, args, template_path ):
+    """
+    Work out the text of every per-repo key the onboarding writes.
+
+    Requires:
+        - args carries jev_token_limit, ceiling, owner, manager and sets, a list of "<kind>=<value>" texts
+        - template_path is the template repo's `path` value
+
+    Ensures:
+        - returns an ordered dict from key to text: the path and prefixes pair, then every kind of PER_REPO_KINDS in order
+        - the four required kinds take their arguments, a --set value overrides any other kind, and every other kind is blank
+
+    Raises:
+        - OnboardRefused naming the text for a --set that has no equals sign, names no per-repo kind, or names a required kind
+    """
+    overrides = {}
+    for text in args.sets:
+        kind, sep, value = text.partition( "=" )
+        kind = kind.strip()
+        if not sep or kind not in chs.PER_REPO_KINDS or kind in REQUIRED: raise OnboardRefused( f"--set {text!r}: give <kind>=<value> for a kind other than {', '.join( REQUIRED )}; the kinds are {', '.join( chs.PER_REPO_KINDS )}" )
+        overrides[ kind ] = value.strip()
+    values = { chs.repo_key( name, chs.CHECKOUT_PATH_WORD ): f"{posixpath.dirname( template_path )}/{name}", chs.repo_key( name, PREFIXES_WORD ): "" }
+    for kind in chs.PER_REPO_KINDS:
+        values[ chs.repo_key( name, kind ) ] = str( getattr( args, REQUIRED[ kind ] ) ) if kind in REQUIRED else overrides.get( kind, "" )
+    return values
+
+
+def check_values( name, read ):
+    """
+    Read every per-repo setting of one repo through the real readers.
+
+    Requires:
+        - read is a callable from a key to its text, "" for an absent key
+
+    Ensures:
+        - returns None when every reader accepts its value, including the four that have no default
+
+    Raises:
+        - OnboardRefused carrying the reader's message, which names the key
+    """
+    config = types.SimpleNamespace( get=lambda key, default="", silent=True: read( key ) )
+    try:
+        chs.repo_settings( config, name )
+        chs.duplicate_check_ceiling( config, name )
+        chs.jev_token_limit( config, name )
+        chs.duplicate_check_daily_cap( config, name )
+        chs.purpose_jobs_per_hour( config, name )
+        chs.duplicate_check_languages( config, name )
+        chs.duplicate_check_same_language_only( config, name )
+        chs.read_required_text( config, chs.repo_key( name, chs.OWNER_KIND ) )
+        chs.read_required_text( config, chs.repo_key( name, chs.MANAGER_KIND ) )
+    except chs.CodeHealthSettingError as e:
+        raise OnboardRefused( str( e ) ) from e
+
+
+def new_rows( registry, name, checkout, owner, manager ):
+    """
+    Copy the template repo's registry rows for a new repo.
+
+    Requires:
+        - registry is the dict job_registry.load_registry returns
+        - checkout is the new repo's host checkout; owner and manager are persona names
+
+    Ensures:
+        - returns one row per template row: the template's checkout, roster variable, name and "mobile app" wording replaced
+        - each row's owner is the owner in lower case, and its manager roster variable names the manager
+
+    Raises:
+        - OnboardRefused when the registry has no template row, or a copied row still names the template
+    """
+    template = [ job for job in registry[ "jobs" ] if chs.repo_of( job ) == TEMPLATE ]
+    if not template: raise OnboardRefused( f"the registry has no {TEMPLATE} row to copy" )
+    old_var, new_var = ( f"COSA_VOICE_MANAGERS__{repo.upper().replace( '-', '_' )}" for repo in ( TEMPLATE, name ) )
+    text = json.dumps( template, ensure_ascii=False )
+    for old, new in ( ( ledger_sync.host_checkout( registry, TEMPLATE ), checkout ), ( old_var, new_var ), ( "(mobile app)", f"({name})" ), ( "the mobile app", name ), ( TEMPLATE, name ) ):
+        text = text.replace( old, new )
+    if TEMPLATE in text or "mobile app" in text: raise OnboardRefused( f"a copied row still names {TEMPLATE}; the template rows changed, so read them before onboarding {name}" )
+    rows = json.loads( text )
+    for row in rows:
+        row[ "owner" ] = owner.lower()
+        row[ "run" ][ "env" ][ new_var ] = manager
+    return rows
+
+
+def compose_edit( text, name ):
+    """
+    Add a repo's data mounts and search root to both servers of the compose file.
+
+    Requires:
+        - text is the compose file; each of the two servers has one search-root line naming the template's reuse-review folder
+
+    Ensures:
+        - returns ( new text, the host folders the new mounts name )
+        - in each service, every mount of a template data folder is copied for name and placed after the last of them
+        - the copied root is appended to EXTRA_ROOTS, separated by a colon; every other line is unchanged
+
+    Raises:
+        - OnboardRefused when a service, its EXTRA_ROOTS line or its template mounts are not found exactly as expected
+        - OnboardRefused when the service already mounts the repo's data folders
+    """
+    lines, folders = text.split( "\n" ), []
+    for service in SERVICES:
+        starts = [ i for i, line in enumerate( lines ) if line == f"  {service}:" ]
+        if len( starts ) != 1: raise OnboardRefused( f"{COMPOSE_REL}: service {service} is defined {len( starts )} times, not once" )
+        end   = next( ( i for i in range( starts[ 0 ] + 1, len( lines ) ) if re.match( r"^  \S", lines[ i ] ) ), len( lines ) )
+        block = range( starts[ 0 ], end )
+        roots = [ i for i in block if lines[ i ].strip().startswith( f"{EXTRA_ROOTS}:" ) ]
+        mark  = [ r for i in roots for r in lines[ i ].split( ":", 1 )[ 1 ].strip().split( ":" ) if f"/{TEMPLATE}/" in r ]
+        if len( roots ) != 1 or len( mark ) != 1: raise OnboardRefused( f"{COMPOSE_REL}: {service} needs one {EXTRA_ROOTS} line that names one {TEMPLATE} folder" )
+        base   = mark[ 0 ].split( f"/{TEMPLATE}/" )[ 0 ]
+        mounts = [ i for i in block if f"- {base}/{TEMPLATE}/" in lines[ i ] ]
+        if not mounts or any( f"{base}/{name}/" in lines[ i ] for i in block ): raise OnboardRefused( f"{COMPOSE_REL}: {service} has no {TEMPLATE} data mount to copy, or already mounts {name}'s data" )
+        copies = [ lines[ i ].replace( f"/{TEMPLATE}/", f"/{name}/" ) for i in mounts ]
+        folders += [ line.split( "- ", 1 )[ 1 ].split( ":" )[ 0 ] for line in copies ]
+        lines[ roots[ 0 ] ] = f"{lines[ roots[ 0 ] ]}:{mark[ 0 ].replace( f'/{TEMPLATE}/', f'/{name}/' )}"
+        lines[ mounts[ -1 ] + 1: mounts[ -1 ] + 1 ] = copies
+    return "\n".join( lines ), sorted( set( folders ) )
+
+
+def write_atomically( path, text ):
+    """
+    Replace a file's whole text so a reader sees only the old or the new text.
+
+    Requires:
+        - the folder of path exists and is writable
+
+    Ensures:
+        - the file holds text; the temp file is in the same folder and is moved in with os.replace
+        - the temp file is removed when the replacement fails
+
+    Raises:
+        - OSError when the write or the move fails
+    """
+    handle, temp = tempfile.mkstemp( dir=os.path.dirname( os.path.abspath( path ) ), prefix=".onboard-" )
+    try:
+        with os.fdopen( handle, "w", encoding="utf-8" ) as out: out.write( text )
+        os.chmod( temp, 0o644 )
+        os.replace( temp, path )
+    except BaseException:
+        os.unlink( temp )
+        raise
+
+
+def plan( root, args, run ):
+    """
+    Check every input and work out every write, writing nothing.
+
+    Requires:
+        - root is the Lupin checkout to write; args are main's parsed arguments; run takes an argv list and returns a CompletedProcess
+
+    Ensures:
+        - returns a namespace of everything apply writes: values, ini and splainer pairs, the registry text, the compose text, the folders,
+          the ledger path and the hook command
+        - the voice check has exited 0; root is a main checkout holding both chain scripts; the checkout is a main checkout named name
+        - the repo has no per-repo key and no registry row yet, and every planned value passes the real readers
+
+    Raises:
+        - OnboardRefused naming the first thing that is wrong
+    """
+    name = args.name
+    if not NAME_FORM.fullmatch( name ) or name in ( TEMPLATE, chs.DEFAULT_REPO ): raise OnboardRefused( f"{name!r} is not a repo name this command can onboard" )
+    ini, splainer, compose = ( os.path.join( root, rel ) for rel in ( INI_REL, SPLAINER_REL, COMPOSE_REL ) )
+    checkout = os.path.realpath( args.checkout or os.path.join( os.path.dirname( os.path.realpath( root ) ), name ) )
+    chain    = os.path.join( root, CHAIN_DIR_REL )
+    voice    = run( [ "bash", os.path.join( root, VOICE_CHECK_REL ), "--check-only" ] )
+    if voice.returncode != 0: raise OnboardRefused( f"{VOICE_CHECK_REL} --check-only exited {voice.returncode}: register the cosa-voice MCP server first" )
+    if os.path.realpath( main_checkout_of( root ) or "" ) != os.path.realpath( root ): raise OnboardRefused( f"{root} is not a main checkout; the hooks would link into a tree that is removed" )
+    if not all( os.path.isfile( os.path.join( chain, script ) ) for script in CHAIN_SCRIPTS ): raise OnboardRefused( f"{chain} lacks {' or '.join( CHAIN_SCRIPTS )}; update the checkout first" )
+    if os.path.realpath( main_checkout_of( checkout ) or "" ) != checkout or chs.name_mismatches( { name: checkout } ): raise OnboardRefused( f"{checkout} must be the main checkout of a git repo whose folder is named {name}" )
+    template_path = ini_io.read_value_from_disk( ini, chs.repo_key( TEMPLATE, chs.CHECKOUT_PATH_WORD ) )
+    if not template_path: raise OnboardRefused( f"{INI_REL} has no {chs.repo_key( TEMPLATE, chs.CHECKOUT_PATH_WORD )}, so the new path cannot be placed beside it" )
+    values = planned_values( name, args, template_path )
+    check_values( name, lambda key: values.get( key, "" ) )
+    taken = [ key for key in list( values )[ 2: ] if ini_io.read_value_from_disk( ini, key ) is not None ]
+    registry = job_registry.load_registry( root )
+    if taken or name in chs.registry_repo_names( registry ): raise OnboardRefused( f"{name} is already onboarded or half onboarded: {', '.join( taken ) or 'it has registry rows'}" )
+    rows = new_rows( registry, name, checkout, args.owner, args.manager )
+    with open( os.path.join( root, job_registry.REGISTRY_FILE ), encoding="utf-8" ) as handle: raw = json.load( handle )      # the file as written, not the checked shape
+    at   = max( i for i, job in enumerate( raw[ "jobs" ] ) if chs.repo_of( job ) == TEMPLATE ) + 1
+    raw[ "jobs" ][ at:at ] = rows
+    with open( compose, encoding="utf-8" ) as handle: compose_text, folders = compose_edit( handle.read(), name )
+    keep     = lambda path: [ ( key, text ) for key, text in values.items() if ini_io.read_value_from_disk( path, key ) is None ]
+    switches = [ f"cron job {row[ 'job' ]} enabled" for row in rows ]
+    repos    = [ r.strip() for r in ( ini_io.read_value_from_disk( ini, REPOS_KEY ) or "" ).split( "," ) if r.strip() ]
+    return types.SimpleNamespace(
+        name=name, checkout=checkout, root=root, ini=ini, splainer=splainer, compose=compose, values=values, rows=rows, folders=folders,
+        repos_text=", ".join( repos + [ name ] ) if name not in repos else None,
+        ini_pairs=keep( ini ), splainer_pairs=[ ( key, SPLAINER_TEXT[ key[ len( f"external repo {name} " ): ] ].format( name=name ) ) for key, _ in keep( splainer ) ],
+        ini_switches=[ ( key, "true" ) for key in switches ], splainer_switches=[ ( key, SWITCH_TEXT.format( job=key.split()[ 2 ] ) ) for key in switches ],
+        anchors={ "ini": last_key( ini, f"external repo {TEMPLATE} " ), "splainer": last_key( splainer, f"external repo {TEMPLATE} " ),
+                  "ini_switch": last_key( ini, "cron job ", f"-{TEMPLATE} enabled" ), "splainer_switch": last_key( splainer, "cron job ", f"-{TEMPLATE} enabled" ) },
+        registry_text=json.dumps( raw, indent=2, ensure_ascii=False ) + "\n", compose_text=compose_text,
+        ledger=str( rl.ledger_path( checkout ) ), data_root=str( fleet_data_root( checkout ) ),
+        hooks=[ "bash", os.path.join( root, HOOKS_REL ), "--target", checkout, "--chain-dir", chain ],
+    )
+
+
+def write_pairs( path, pairs, anchor ):
+    """
+    Add keys to a configuration file, each after the one before.
+
+    Requires:
+        - pairs is a list of ( key, text ) for keys the file lacks; anchor is a key the file defines once
+
+    Ensures:
+        - the first key lands after anchor's line and every later key after the key before it, aligned to its anchor's column
+        - returns the key the last line holds, so a later call can continue after it
+
+    Raises:
+        - KeyNotFound or KeyDefinedTwice from the writer, before that key is written
+    """
+    for key, text in pairs:
+        ini_io.write_text_to_disk( path, key, text, insert_after=anchor )
+        anchor = key
+    return anchor
+
+
+def apply( p, run, out ):
+    """
+    Make every write the plan holds, in order, and say each one.
+
+    Requires:
+        - p is what plan returned; run is plan's runner; out is a text stream
+
+    Ensures:
+        - returns the hook line a person must add when the repo tracks its own hooks folder, else None
+        - prints one line per step as it finishes
+
+    Raises:
+        - whatever a step raises; main names the steps done before it
+    """
+    if p.repos_text is not None: ini_io.write_text_to_disk( p.ini, REPOS_KEY, p.repos_text )
+    write_pairs( p.ini, p.ini_pairs, p.anchors[ "ini" ] )
+    write_pairs( p.splainer, p.splainer_pairs, p.anchors[ "splainer" ] )
+    write_pairs( p.ini, p.ini_switches, p.anchors[ "ini_switch" ] )
+    write_pairs( p.splainer, p.splainer_switches, p.anchors[ "splainer_switch" ] )
+    out.write( f"done: keys in {INI_REL} and {SPLAINER_REL}\n" )
+    registry_path = os.path.join( p.root, job_registry.REGISTRY_FILE )
+    with open( registry_path, encoding="utf-8" ) as handle: original = handle.read()
+    write_atomically( registry_path, p.registry_text )
+    try:
+        cron_generate.managed_jobs( job_registry.load_registry( p.root ) )
+    except ValueError:
+        write_atomically( registry_path, original )
+        raise
+    out.write( f"done: {len( p.rows )} registry rows ({', '.join( row[ 'job' ] for row in p.rows )})\n" )
+    write_atomically( p.compose, p.compose_text )
+    out.write( f"done: {COMPOSE_REL} mounts and {EXTRA_ROOTS} in {', '.join( SERVICES )}\n" )
+    for folder in [ p.data_root ] + p.folders: os.makedirs( folder, exist_ok=True )
+    out.write( f"done: host folders {', '.join( [ p.data_root ] + p.folders )}\n" )
+    tokens = int( p.values[ chs.repo_key( p.name, chs.JEV_LIMIT_KIND ) ] )
+    outcome = ledger_sync.sync( p.ledger, tokens, "code_health_onboard", f"onboarding {p.name}" )
+    ledger_sync.check_drift( rl.AccountLedger( p.ledger ), tokens, chs.repo_key( p.name, chs.JEV_LIMIT_KIND ) )
+    out.write( f"done: ledger {p.ledger} {outcome}, limit {tokens}, no drift\n" )
+    hooks = run( p.hooks )
+    out.write( hooks.stdout )
+    if hooks.returncode == 2: raise RuntimeError( f"{HOOKS_REL} could not run: {hooks.stderr.strip()}" )
+    if hooks.returncode == 0:
+        out.write( "done: git hooks linked\n" )
+        return None
+    return f"the hooks of {p.name} are in the way (above); its own pre-commit should run {p.hooks[ -1 ]}/{CHAIN_SCRIPTS[ 0 ]}"
+
+
+def final_check( p ):
+    """
+    Read the onboarded repo back from disk through the real readers.
+
+    Requires:
+        - apply finished for p
+
+    Ensures:
+        - returns None when every per-repo key reads back, every registry repo name matches its checkout and the ledger has no drift
+
+    Raises:
+        - OnboardRefused from check_values, CodeHealthSettingError from the name check, LedgerDrift from the drift check
+    """
+    read = lambda key: ini_io.read_value_from_disk( p.ini, key ) or ""
+    check_values( p.name, read )
+    chs.check_registry_names( job_registry.load_registry( p.root ), types.SimpleNamespace( get=lambda key, default="", silent=True: read( key ) ) )
+    key = chs.repo_key( p.name, chs.JEV_LIMIT_KIND )
+    ledger_sync.check_drift( rl.AccountLedger( p.ledger ), int( read( key ) ), key )
+
+
+def main( argv=None, root=None, run=None, out=None ):
+    """
+    Onboard one repo from the command line.
+
+    Requires:
+        - root is the Lupin checkout, or None for the project root; run is None for subprocess.run with captured text
+
+    Ensures:
+        - returns EXIT_REFUSED, naming the cause, when a check fails before any write
+        - with --dry-run, prints the plan and writes nothing
+        - returns EXIT_PARTIAL, naming the failing step, when a write fails, and EXIT_OK when every step and the final check pass
+        - always ends with the commands a person runs next when it wrote anything
+
+    Raises:
+        - SystemExit from argparse for a bad argument
+    """
+    import cosa.utils.util as cu
+    out    = out if out is not None else sys.stdout
+    run    = run or RUN
+    root   = root or cu.get_project_root()
+    parser = argparse.ArgumentParser( description="Onboard a repository to the code-health services." )
+    parser.add_argument( "name" )
+    parser.add_argument( "--owner", required=True, help="persona who owns the rows code health files" )
+    parser.add_argument( "--manager", required=True, help="manager persona who chases them" )
+    parser.add_argument( "--jev-token-limit", required=True, type=int )
+    parser.add_argument( "--ceiling", required=True, type=int, help="most judge calls one duplicate-check run may make" )
+    parser.add_argument( "--set", dest="sets", action="append", default=[], help="<kind>=<value> for any other per-repo kind" )
+    parser.add_argument( "--checkout", default=None, help="the repo's host checkout; default is <projects>/<name>" )
+    parser.add_argument( "--dry-run", action="store_true" )
+    args = parser.parse_args( argv )
+    try:
+        p = plan( root, args, run )
+    except ( OnboardRefused, ValueError, OSError ) as e:
+        out.write( f"REFUSED, nothing was written: {e}\n" )
+        return EXIT_REFUSED
+    if args.dry_run:
+        out.write( f"dry run for {p.name} at {p.checkout}: {len( p.ini_pairs )} INI keys, {len( p.rows )} registry rows, {len( p.folders )} mounts in each server, ledger {p.ledger}; nothing was written\n" )
+        return EXIT_OK
+    try:
+        action = apply( p, run, out )
+        final_check( p )
+    except Exception as e:
+        out.write( f"STOPPED PARTWAY: {type( e ).__name__}: {e}. The lines above are the steps done; the step after them did not finish.\n" )
+        return EXIT_PARTIAL
+    if action is not None: out.write( f"ACTION for {p.name}'s own session: {action}\n" )
+    import cosa.repo.symindex.librarian_tick as librarian_tick
+    out.write( "next, by a person (a seat installs nothing in cron):\n" )
+    out.write( f"  cron:   {librarian_tick.install_command( p.root )}\n" )
+    out.write( "  :7999:  docker compose up -d --force-recreate lupin-rest-dev\n" )
+    out.write( "  :8000:  docker compose up -d --force-recreate lupin-rest-test, once `python -m cosa.rest.venue_idle --port 8000` exits 0\n" )
+    return EXIT_OK
+
+
+if __name__ == "__main__":
+    sys.exit( main() )
