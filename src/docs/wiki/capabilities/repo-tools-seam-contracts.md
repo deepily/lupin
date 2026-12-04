@@ -9,7 +9,7 @@ pins:
   - cosa.repo.duplicate_check.judge.judge_run@99623cea22
   - cosa.repo.symindex.task_store_adapter.TaskStoreAdapter@a788853e36
   - cosa.utils.hook_link_tick.notify_route@42195f40bf
-  - lupin_mcp.cron_generate.lines_for_job@ae3a14af36
+  - lupin_mcp.cron_generate.lines_for_job@94e6dd8c17
 ---
 # Code-health seam contracts
 
