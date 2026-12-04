@@ -7522,155 +7522,6 @@
                 "deprecated": true
             }
         },
-        "/api/podcast-proxy/from-viewer/check": {
-            "get": {
-                "tags": [
-                    "podcast-proxy"
-                ],
-                "summary": "Can the doc viewer offer a podcast for this file?",
-                "description": "Runs the same judgement the start does (viewer read check, size, credential, extension) without keeping the content. Auth: Bearer JWT of a signed-in person.",
-                "operationId": "check_a_viewer_file_api_podcast_proxy_from_viewer_check_get",
-                "parameters": [
-                    {
-                        "name": "path",
-                        "in": "query",
-                        "required": true,
-                        "schema": {
-                            "type": "string",
-                            "minLength": 1,
-                            "maxLength": 1024,
-                            "title": "Path"
-                        }
-                    },
-                    {
-                        "name": "x-api-key",
-                        "in": "header",
-                        "required": false,
-                        "schema": {
-                            "anyOf": [
-                                {
-                                    "type": "string"
-                                },
-                                {
-                                    "type": "null"
-                                }
-                            ],
-                            "title": "X-Api-Key"
-                        }
-                    },
-                    {
-                        "name": "authorization",
-                        "in": "header",
-                        "required": false,
-                        "schema": {
-                            "anyOf": [
-                                {
-                                    "type": "string"
-                                },
-                                {
-                                    "type": "null"
-                                }
-                            ],
-                            "title": "Authorization"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "Successful Response",
-                        "content": {
-                            "application/json": {
-                                "schema": {}
-                            }
-                        }
-                    },
-                    "422": {
-                        "description": "Validation Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/HTTPValidationError"
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        "/api/podcast-proxy/from-viewer": {
-            "post": {
-                "tags": [
-                    "podcast-proxy"
-                ],
-                "summary": "Start a podcast of a document the signed-in person is viewing",
-                "description": "The click, confirmed in the page, is the yes. The server judges the file as the start door does, claims one job per person, file and bytes inside the card max age, and queues the job for the caller. Auth: Bearer JWT of a signed-in person.",
-                "operationId": "start_a_podcast_from_viewer_api_podcast_proxy_from_viewer_post",
-                "parameters": [
-                    {
-                        "name": "x-api-key",
-                        "in": "header",
-                        "required": false,
-                        "schema": {
-                            "anyOf": [
-                                {
-                                    "type": "string"
-                                },
-                                {
-                                    "type": "null"
-                                }
-                            ],
-                            "title": "X-Api-Key"
-                        }
-                    },
-                    {
-                        "name": "authorization",
-                        "in": "header",
-                        "required": false,
-                        "schema": {
-                            "anyOf": [
-                                {
-                                    "type": "string"
-                                },
-                                {
-                                    "type": "null"
-                                }
-                            ],
-                            "title": "Authorization"
-                        }
-                    }
-                ],
-                "requestBody": {
-                    "required": true,
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "$ref": "#/components/schemas/ViewerIn"
-                            }
-                        }
-                    }
-                },
-                "responses": {
-                    "200": {
-                        "description": "Successful Response",
-                        "content": {
-                            "application/json": {
-                                "schema": {}
-                            }
-                        }
-                    },
-                    "422": {
-                        "description": "Validation Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/HTTPValidationError"
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
         "/api/approved-jobs/ask": {
             "post": {
                 "tags": [
@@ -7797,6 +7648,155 @@
                         }
                     }
                 ],
+                "responses": {
+                    "200": {
+                        "description": "Successful Response",
+                        "content": {
+                            "application/json": {
+                                "schema": {}
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "Validation Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/HTTPValidationError"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/approved-jobs/from-viewer/check": {
+            "get": {
+                "tags": [
+                    "approved-jobs"
+                ],
+                "summary": "Can the doc viewer offer a podcast for this file?",
+                "description": "Runs the same judgement the start does (viewer read check, size, credential, extension) without keeping the content. Auth: Bearer JWT of a signed-in person.",
+                "operationId": "check_a_viewer_file_api_approved_jobs_from_viewer_check_get",
+                "parameters": [
+                    {
+                        "name": "path",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 1024,
+                            "title": "Path"
+                        }
+                    },
+                    {
+                        "name": "x-api-key",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "anyOf": [
+                                {
+                                    "type": "string"
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ],
+                            "title": "X-Api-Key"
+                        }
+                    },
+                    {
+                        "name": "authorization",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "anyOf": [
+                                {
+                                    "type": "string"
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ],
+                            "title": "Authorization"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Successful Response",
+                        "content": {
+                            "application/json": {
+                                "schema": {}
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "Validation Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/HTTPValidationError"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/approved-jobs/from-viewer": {
+            "post": {
+                "tags": [
+                    "approved-jobs"
+                ],
+                "summary": "Start a podcast of a document the signed-in person is viewing",
+                "description": "The click, confirmed in the page, is the yes. The server checks the choices against the podcast registry entry and judges the file as the ask door does. It claims one job per person, file, bytes and choices inside the card max age, and queues the job for the caller. Auth: Bearer JWT of a signed-in person.",
+                "operationId": "start_a_job_from_viewer_api_approved_jobs_from_viewer_post",
+                "parameters": [
+                    {
+                        "name": "x-api-key",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "anyOf": [
+                                {
+                                    "type": "string"
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ],
+                            "title": "X-Api-Key"
+                        }
+                    },
+                    {
+                        "name": "authorization",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "anyOf": [
+                                {
+                                    "type": "string"
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ],
+                            "title": "Authorization"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ViewerJobIn"
+                            }
+                        }
+                    }
+                },
                 "responses": {
                     "200": {
                         "description": "Successful Response",
@@ -18138,7 +18138,7 @@
                 "title": "VerifyEmailRequest",
                 "description": "Request to verify email address with token."
             },
-            "ViewerIn": {
+            "ViewerJobIn": {
                 "properties": {
                     "path": {
                         "type": "string",
@@ -18147,53 +18147,15 @@
                         "title": "Path"
                     },
                     "script_type": {
-                        "anyOf": [
-                            {
-                                "type": "string"
-                            },
-                            {
-                                "type": "null"
-                            }
-                        ],
                         "title": "Script Type"
                     },
                     "languages": {
-                        "anyOf": [
-                            {
-                                "items": {
-                                    "type": "string"
-                                },
-                                "type": "array"
-                            },
-                            {
-                                "type": "string"
-                            },
-                            {
-                                "type": "null"
-                            }
-                        ],
                         "title": "Languages"
                     },
                     "review": {
-                        "anyOf": [
-                            {
-                                "type": "string"
-                            },
-                            {
-                                "type": "null"
-                            }
-                        ],
                         "title": "Review"
                     },
                     "length": {
-                        "anyOf": [
-                            {
-                                "type": "string"
-                            },
-                            {
-                                "type": "null"
-                            }
-                        ],
                         "title": "Length"
                     }
                 },
@@ -18202,8 +18164,8 @@
                 "required": [
                     "path"
                 ],
-                "title": "ViewerIn",
-                "description": "Body for POST /api/podcast-proxy/from-viewer: the document as `<scope>/<path>`."
+                "title": "ViewerJobIn",
+                "description": "Body for POST /api/approved-jobs/from-viewer: the document and the click's choices.\n\n`path` is the document as `<scope>/<path>`. The choices are the podcast registry entry's options.\nThey are typed as any value, because the registry checks them. So a bad value is a 400 bad_option,\nlike the ask door's, and not a 422 from this model."
             },
             "VoicePersonaSampleRequest": {
                 "properties": {

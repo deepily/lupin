@@ -2706,55 +2706,6 @@ GONE (410). Use /api/v2/ask. REMOVE BY 2026-12-31.
 | Status Code | Description | Component |
 |-------------|-------------|-----------|
 | 410 | Successful Response | ... |
-## GET `/api/podcast-proxy/from-viewer/check`
-
-> **Can the doc viewer offer a podcast for this file?**
-
-Runs the same judgement the start does (viewer read check, size, credential, extension) without keeping the content. Auth: Bearer JWT of a signed-in person.
-
-
-
-### 🔗 Parameters
-
-| Name | Type | Required | Description |
-|------|------|----------|-------------|
-| path | string | True |  |
-| x-api-key |  | False |  |
-| authorization |  | False |  |
-
-
-### ✅ Responses
-
-| Status Code | Description | Component |
-|-------------|-------------|-----------|
-| 200 | Successful Response | ... |
-| 422 | Validation Error | [HTTPValidationError](#httpvalidationerror) |
-## POST `/api/podcast-proxy/from-viewer`
-
-> **Start a podcast of a document the signed-in person is viewing**
-
-The click, confirmed in the page, is the yes. The server judges the file as the start door does, claims one job per person, file and bytes inside the card max age, and queues the job for the caller. Auth: Bearer JWT of a signed-in person.
-
-
-
-### 🔗 Parameters
-
-| Name | Type | Required | Description |
-|------|------|----------|-------------|
-| x-api-key |  | False |  |
-| authorization |  | False |  |
-
-
-### 📦 Request Body 
-
-[ViewerIn](#viewerin)
-
-### ✅ Responses
-
-| Status Code | Description | Component |
-|-------------|-------------|-----------|
-| 200 | Successful Response | ... |
-| 422 | Validation Error | [HTTPValidationError](#httpvalidationerror) |
 ## POST `/api/approved-jobs/ask`
 
 > **Propose a job of a document; the recipient's yes starts it**
@@ -2797,6 +2748,55 @@ A session that holds only a card id reads the job kind and the file it was made 
 | x-api-key |  | False |  |
 | authorization |  | False |  |
 
+
+### ✅ Responses
+
+| Status Code | Description | Component |
+|-------------|-------------|-----------|
+| 200 | Successful Response | ... |
+| 422 | Validation Error | [HTTPValidationError](#httpvalidationerror) |
+## GET `/api/approved-jobs/from-viewer/check`
+
+> **Can the doc viewer offer a podcast for this file?**
+
+Runs the same judgement the start does (viewer read check, size, credential, extension) without keeping the content. Auth: Bearer JWT of a signed-in person.
+
+
+
+### 🔗 Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| path | string | True |  |
+| x-api-key |  | False |  |
+| authorization |  | False |  |
+
+
+### ✅ Responses
+
+| Status Code | Description | Component |
+|-------------|-------------|-----------|
+| 200 | Successful Response | ... |
+| 422 | Validation Error | [HTTPValidationError](#httpvalidationerror) |
+## POST `/api/approved-jobs/from-viewer`
+
+> **Start a podcast of a document the signed-in person is viewing**
+
+The click, confirmed in the page, is the yes. The server checks the choices against the podcast registry entry and judges the file as the ask door does. It claims one job per person, file, bytes and choices inside the card max age, and queues the job for the caller. Auth: Bearer JWT of a signed-in person.
+
+
+
+### 🔗 Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| x-api-key |  | False |  |
+| authorization |  | False |  |
+
+
+### 📦 Request Body 
+
+[ViewerJobIn](#viewerjobin)
 
 ### ✅ Responses
 
@@ -6582,10 +6582,14 @@ Request to verify email address with token.
 | token | string | Email verification token from email |
 
 
-## ViewerIn
+## ViewerJobIn
 
 
-Body for POST /api/podcast-proxy/from-viewer: the document as `<scope>/<path>`.
+Body for POST /api/approved-jobs/from-viewer: the document and the click's choices.
+
+`path` is the document as `<scope>/<path>`. The choices are the podcast registry entry's options.
+They are typed as any value, because the registry checks them. So a bad value is a 400 bad_option,
+like the ask door's, and not a 422 from this model.
 
 
 | Field | Type | Description |

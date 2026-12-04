@@ -4,7 +4,7 @@ pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.rest.routers.approved_jobs.ViewerJobIn@706ccf3a8f
   - cosa.rest.routers.approved_jobs.check_a_viewer_file@f21d3ce2e8
-  - cosa.rest.routers.approved_jobs.start_a_job_from_viewer@b9072268bb
+  - cosa.rest.routers.approved_jobs.start_a_job_from_viewer@123d604eae
   - cosa.rest.routers.approved_jobs.viewer_variant@9f31a9b048
 ---
 # The approved-job door: the doc viewer's doors

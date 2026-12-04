@@ -313,8 +313,8 @@ def check_a_viewer_file(
     "/from-viewer",
     summary     = "Start a podcast of a document the signed-in person is viewing",
     description = "The click, confirmed in the page, is the yes. The server checks the choices against the podcast registry "
-                  "entry, judges the file as the ask door does, claims one job per person, file, bytes and choices inside "
-                  "the card max age, and queues the job for the caller. Auth: Bearer JWT of a signed-in person."
+                  "entry and judges the file as the ask door does. It claims one job per person, file, bytes and choices "
+                  "inside the card max age, and queues the job for the caller. Auth: Bearer JWT of a signed-in person."
 )
 def start_a_job_from_viewer(
     payload: ViewerJobIn,
