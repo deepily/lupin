@@ -85,6 +85,12 @@ class TestGetApiConfigEnvVars( _EnvBase ):
         self.assertEqual( cfg[ "api_url" ], "http://localhost:7999" )
         self.assertEqual( cfg[ "api_key_file" ], "__direct__" )
 
+    def test_tilde_key_file_env_var_is_expanded( self ):
+        os.environ[ "LUPIN_API_URL" ]      = "http://localhost:7999"
+        os.environ[ "LUPIN_API_KEY_FILE" ] = "~/k.key"
+        with patch.dict( os.environ, { "HOME": "/home/someone" } ):
+            self.assertEqual( get_api_config()[ "api_key_file" ], "/home/someone/k.key" )
+
 
 class TestGetApiConfigFile( _EnvBase ):
     """
@@ -112,6 +118,18 @@ class TestGetApiConfigFile( _EnvBase ):
         with patch.object( cl.Path, "home", return_value=Path( tmp.name ) ):
             with self.assertRaises( FileNotFoundError ):
                 get_api_config()
+
+    def test_tilde_key_file_resolves_and_loads_like_the_test_vm_config( self ):
+        """A [local] key file written as ~/.lupin/... resolves under the home folder and loads."""
+        home = self._home_with_config(
+            "[environments]\ndefault = local\n\n"
+            "[local]\napi_url = http://localhost:7999\napi_key_file = ~/.lupin/notification-api.key\n"
+        )
+        ( home / ".lupin" / "notification-api.key" ).write_text( _VALID_KEY + "\n" )
+        with patch.object( cl.Path, "home", return_value=home ), patch.dict( os.environ, { "HOME": str( home ) } ):
+            cfg = get_api_config()
+            self.assertEqual( cfg[ "api_key_file" ], f"{home}/.lupin/notification-api.key" )
+            self.assertEqual( load_api_key( cfg[ "api_key_file" ] ), _VALID_KEY )
 
     def test_default_environment_resolved( self ):
         home = self._home_with_config(
@@ -260,6 +278,13 @@ class TestLoadApiKey( _EnvBase ):
         path = self._key_file( _VALID_KEY + "\n" )
         self.assertEqual( load_api_key( str( path ) ), _VALID_KEY )
 
+    def test_tilde_key_file_is_read_from_home( self ):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup( tmp.cleanup )
+        ( Path( tmp.name ) / "notification-api.key" ).write_text( _VALID_KEY )
+        with patch.dict( os.environ, { "HOME": tmp.name } ):
+            self.assertEqual( load_api_key( "~/notification-api.key" ), _VALID_KEY )
+
     def test_invalid_key_format_raises_value_error( self ):
         path = self._key_file( "not-a-valid-key" )
         with self.assertRaises( ValueError ):
@@ -315,6 +340,13 @@ class TestValidateApiConfig( unittest.TestCase ):
         self.addCleanup( tmp.cleanup )
         with self.assertRaises( ValueError ):
             validate_api_config( { "api_url": "https://x", "api_key_file": tmp.name } )
+
+    def test_tilde_key_file_passes( self ):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup( tmp.cleanup )
+        ( Path( tmp.name ) / "k.key" ).write_text( _VALID_KEY )
+        with patch.dict( os.environ, { "HOME": tmp.name } ):
+            self.assertIsNone( validate_api_config( { "api_url": "https://x", "api_key_file": "~/k.key" } ) )
 
     def test_invalid_key_format_raises( self ):
         path = self._key_file( "bad-key" )
