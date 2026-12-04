@@ -387,6 +387,8 @@ def test_seed_companions_refuses_any_other_argument( vm ):
 
 # Keys the dev host's lupin-rest-test sets that the VM overlay deliberately leaves out, each with its reason.
 OVERLAY_ENV_EXEMPT = {
+    "LUPIN_DART"                             : "2026-12-04 — the dev host's Flutter SDK under /var/external-projects, which the VM does not mount.",
+    "LUPIN_DART_SCRATCH_DIR"                 : "2026-12-04 — goes with LUPIN_DART; the VM runs no Dart repo's reuse gate.",
     "LUPIN_DM_CORPUS_DIR"                    : "2026-11-16 — the dev and test servers share one corpus folder on the dev host; the VM has none.",
     "LUPIN_MODEL_SERVER_API_KEY_FILE"        : "2026-11-16 — the overlay names the Cloud Run key through LUPIN_MODEL_SERVER_API_KEY_NAME instead.",
     "LUPIN_REUSE_REVIEW_DATA_ROOT"           : "2026-11-16 — a dev-host path the VM does not mount.",
