@@ -1,0 +1,19 @@
+{
+  "name"        : "lupin-reuse",
+  "version"     : "0.1.0",
+  "author"      : { "name" : "Lupin" },
+  "description" : "Lupin's five reuse tools (check_exists, fetch_similar, read_capability, record_search, replay) and the reuse-reviewer skill. The server runs from the Lupin checkout that LUPIN_ROOT names.",
+  "mcpServers"  : {
+    "lupin-reuse" : {
+      "command" : "${LUPIN_ROOT}/.venv/bin/python",
+      "args"    : [ "-m", "lupin_mcp.reuse_mcp_server" ],
+      "env"     : {
+        "LUPIN_ROOT"                    : "${LUPIN_ROOT}",
+        "PYTHONPATH"                    : "${LUPIN_ROOT}/src",
+        "LUPIN_CONFIG_MGR_CLI_ARGS"     : "config_path=/src/conf/lupin-app.ini splainer_path=/src/conf/lupin-app-splainer.ini config_block_id=Lupin:+Development",
+        "LUPIN_REUSE_JEV_PACK_SIZE"     : "50",
+        "LUPIN_REUSE_JEV_TOKEN_CEILING" : "64000"
+      }
+    }
+  }
+}

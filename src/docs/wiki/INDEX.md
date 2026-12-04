@@ -235,7 +235,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[answer-attrition-reading]] — the attrition table's read-only reads and how it splits an answer into units. `scripts` (answer_attrition_table)
 - [[answer-attrition-steps]] — which units of an answer survive each step of the prediction pipeline. `scripts` (answer_attrition_table)
 - [[answer-attrition-run]] — the attrition table's populations, run and receipt. `scripts` (answer_attrition_table)
-- [[reuse-search-tools]] — the four MCP tools that ask whether a new definition already exists, reading the symbol index and the wiki. `lupin_mcp` (cosa_voice_mcp, reuse_tools, reuse_call_log_middleware), `cosa.repo.symindex` (verdict)
+- [[reuse-search-tools]] — the four MCP tools that ask whether a new definition already exists, reading the symbol index and the wiki. `lupin_mcp` (reuse_mcp_server, reuse_tools, reuse_call_log_middleware), `cosa.repo.symindex` (verdict)
 - [[reuse-tools-request-and-context]] — reuse_tools request hashing, receipt ids, language check, call budget and the context built from the environment. `lupin_mcp` (reuse_tools)
 - [[reuse-tools-transport-and-screening]] — reuse_tools screening of what is sent, the live Jev transport, refusal breaker, cache and token and attempt counts. `lupin_mcp` (reuse_tools)
 - [[reuse-tools-index-and-receipts]] — reuse_tools page scope, the frozen index snapshot, receipt storage and loading, and the path screen. `lupin_mcp` (reuse_tools)
@@ -282,7 +282,8 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[shadow-pending-reid]] — one-off repair that rewrites or removes shadow-audit queue items still carrying a daily-check `d-` id, dry-run unless `--apply`. `lupin_mcp` (shadow_pending_reid)
 - [[reuse-merge-gate]] — the merge-pyramid reuse gate: the base it measures from, the outcome lines and new definitions it checks, and its exit codes. `lupin_mcp` (reuse_merge_gate)
 - [[reuse-merge-gate-foreign-receipts]] — naming the other repo when a refused receipt was logged there. `lupin_mcp.reuse_merge_gate` (sibling_data_dirs, foreign_receipts, name_foreign_receipts)
-- [[reuse-record-search]] — the `record_search` MCP tool: a fixed-string search of the tree for the nearest existing definitions, recorded under a search id. `lupin_mcp` (cosa_voice_mcp, reuse_search)
+- [[reuse-record-search]] — the `record_search` MCP tool: a fixed-string search of the tree for the nearest existing definitions, recorded under a search id. `lupin_mcp` (reuse_mcp_server, reuse_search)
+- [[reuse-plugin]] — the `lupin-reuse` Claude Code plugin: the reuse server run from a Lupin checkout, the reuse-reviewer skill, and how another repo installs it. `plugins/lupin-reuse`
 - [[reuse-search-terms-and-grep]] — reuse_search term derivation, the fixed-string git grep, the freshness check and the receipt and entry text sources. `lupin_mcp` (reuse_search)
 - [[reuse-need-redaction]] — the need redactor that blanks emails, URLs, IPs, paths and secrets before Jev sees a need, and the known-route list it keeps. `lupin_mcp` (reuse_redact)
 - [[reuse-real-stage-check]] — the command that ranks five seeded targets with the real candidate stage and a negative control. `lupin_mcp` (reuse_real_stage_check)

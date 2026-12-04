@@ -1,0 +1,12 @@
+{
+  "name"    : "lupin",
+  "owner"   : { "name" : "Lupin" },
+  "description" : "Claude Code plugins built in the Lupin repository",
+  "plugins" : [
+    {
+      "name"        : "lupin-reuse",
+      "source"      : "./plugins/lupin-reuse",
+      "description" : "Lupin's five reuse tools and the reuse-reviewer skill, served from a Lupin checkout"
+    }
+  ]
+}
