@@ -754,6 +754,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[repo-tools-candidate-shadow-audit]] — sampling lookups, comparing the shortlist with a full sweep and the miss-rate bound. `cosa.repo.symindex.candidates` (shadow_audit)
 - [[repo-tools-candidate-shadow-audit-queue]] — queuing, draining and storing shadow audit receipts. `cosa.repo.symindex.candidates` (shadow_audit)
 - [[reuse-shadow-audit-wiring]] — queueing sampled check_exists lookups for the shadow audit, the token-capped drain, and its cron job. `lupin_mcp` (reuse_shadow)
+- [[reuse-shadow-backfill]] — a seeded random draw of recent lookups, queued for the shadow audit as random samples. `lupin_mcp` (reuse_shadow_backfill)
 - [[reuse-shadow-pending-cap]] — the most audits the shadow queue may hold. The spend ledger's headroom sets it. A missing ledger sets none and an unreadable one sets zero. `lupin_mcp.reuse_shadow` (pending_cap, pending_cap_for)
 - [[repo-tools-candidate-purpose-lines]] — the purpose-line store, its judging rule and writer. `cosa.repo.symindex.candidates` (purpose_lines)
 - [[repo-tools-candidate-storage-paths]] — INI keys and environment overrides for every candidate stage path. `cosa.repo.symindex.candidates` (storage_paths)

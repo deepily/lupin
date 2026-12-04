@@ -107,7 +107,7 @@ def test_the_drain_sweeps_the_known_miss_item_without_the_duplicate_and_stores_a
         calls.append( ( need, extra ) )
         return { "verdict": "REUSE", "causal_ids": [ "z" ] }
     out = sa.run_pending( tmp_path, sweep, DAY, pass_language=True )
-    assert calls == [ ( "find a thing", { "exclude_id": "idx.d1" } ), ( "other", {} ) ], "known-miss first, and only it excludes an id"
+    assert calls == [ ( "other", {} ), ( "find a thing", { "exclude_id": "idx.d1" } ) ], "random and known-miss take turns, random first; only the known-miss excludes an id"
     known = [ r for r in out[ "receipts" ] if r[ "known_miss" ] ]
     assert len( known ) == 1 and known[ 0 ][ "exclude_id" ] == "idx.d1" and known[ 0 ][ "tie" ] == "heuristic" and known[ 0 ][ "outcome" ] == "miss"
     receipts = sa.load_receipts( tmp_path )

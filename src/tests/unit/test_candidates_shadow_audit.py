@@ -403,26 +403,63 @@ class TestKnownMissAndCaps:
         path.write_text( json.dumps( { **json.loads( path.read_text() ), "known_miss": "yes" } ) )
         assert sa.run_pending( tmp_path, lambda need: sweep_of( "NEW" ), "2026-10-15" )[ "corrupt" ] == 1
 
-    def test_known_miss_items_drain_before_older_and_fresher_random_ones( self, tmp_path ):
-        sa.enqueue_pending( tmp_path, "random-old", "py", GEN, INDEX, LIVE, "2026-10-10" )
-        sa.enqueue_pending( tmp_path, "known", "py", GEN, INDEX, LIVE, "2026-10-14", known_miss=True )
+    def drained( self, tmp_path, **kwargs ):
+        """The needs one run sweeps, in the order it sweeps them."""
         seen = []
         def transport( need ):
             seen.append( need )
             return sweep_of( "NEW" )
-        sa.run_pending( tmp_path, transport, "2026-10-15", limit=1 )
-        assert seen == [ "known" ], "a known-miss item beats an older random one"
+        sa.run_pending( tmp_path, transport, "2026-10-15", **kwargs )
+        return seen
 
-    def test_a_known_miss_item_that_failed_still_goes_before_a_fresh_random_one( self, tmp_path ):
-        sa.enqueue_pending( tmp_path, "known", "py", GEN, INDEX, LIVE, "2026-10-14", known_miss=True )
+    def test_a_random_item_goes_first_even_against_an_older_known_miss( self, tmp_path ):
+        sa.enqueue_pending( tmp_path, "known-old", "py", GEN, INDEX, LIVE, "2026-10-10", known_miss=True )
+        sa.enqueue_pending( tmp_path, "random", "py", GEN, INDEX, LIVE, "2026-10-14" )
+        assert self.drained( tmp_path, limit=1 ) == [ "random" ], "Rick's ruling of 4 Dec: random samples take the first turn"
+
+    def test_the_two_kinds_take_turns_and_the_longer_kind_fills_the_rest( self, tmp_path ):
+        for need, day in ( ( "r1", "2026-10-11" ), ( "r2", "2026-10-12" ), ( "r3", "2026-10-13" ), ( "r4", "2026-10-14" ) ):
+            sa.enqueue_pending( tmp_path, need, "py", GEN, INDEX, LIVE, day )
+        for need, day in ( ( "k1", "2026-10-11" ), ( "k2", "2026-10-12" ) ):
+            sa.enqueue_pending( tmp_path, need, "py", GEN, INDEX, LIVE, day, known_miss=True )
+        assert self.drained( tmp_path ) == [ "r1", "k1", "r2", "k2", "r3", "r4" ]
+
+    def test_known_misses_fill_the_rest_when_random_items_run_out( self, tmp_path ):
+        sa.enqueue_pending( tmp_path, "r1", "py", GEN, INDEX, LIVE, "2026-10-11" )
+        for need, day in ( ( "k1", "2026-10-11" ), ( "k2", "2026-10-12" ), ( "k3", "2026-10-13" ) ):
+            sa.enqueue_pending( tmp_path, need, "py", GEN, INDEX, LIVE, day, known_miss=True )
+        assert self.drained( tmp_path ) == [ "r1", "k1", "k2", "k3" ]
+
+    def test_only_known_misses_or_only_random_items_drain_oldest_first( self, tmp_path ):
+        for need, day in ( ( "k2", "2026-10-12" ), ( "k1", "2026-10-11" ) ):
+            sa.enqueue_pending( tmp_path, need, "py", GEN, INDEX, LIVE, day, known_miss=True )
+        assert self.drained( tmp_path ) == [ "k1", "k2" ]
+        assert sa.drain_order( [] ) == []
+
+    def test_within_a_kind_fewer_attempts_go_before_an_older_queued_date( self, tmp_path ):
+        sa.enqueue_pending( tmp_path, "known-old", "py", GEN, INDEX, LIVE, "2026-10-10", known_miss=True )
         sa.run_pending( tmp_path, lambda need: ( _ for _ in () ).throw( TimeoutError( "x" ) ), "2026-10-15" )
+        sa.enqueue_pending( tmp_path, "known-new", "py", GEN, INDEX, LIVE, "2026-10-14", known_miss=True )
+        sa.enqueue_pending( tmp_path, "random", "py", GEN, INDEX, LIVE, "2026-10-14" )
+        assert self.drained( tmp_path ) == [ "random", "known-new", "known-old" ]
+
+    def test_a_run_cut_short_by_the_weekly_cap_spends_half_its_audits_on_random_items( self, tmp_path ):
+        for n in range( 3 ):
+            sa.enqueue_pending( tmp_path, f"k{n}", "py", GEN, INDEX, LIVE, "2026-10-10", known_miss=True )
+            sa.enqueue_pending( tmp_path, f"r{n}", "py", GEN, INDEX, LIVE, "2026-10-14" )
+        assert self.drained( tmp_path, weekly_cap=2 ) == [ "r0", "k0" ]
+        left = sorted( item[ "need" ] for item in self.pending( tmp_path ).values() )
+        assert left == [ "k1", "k2", "r1", "r2" ]
+
+    def test_a_run_cut_short_by_the_token_ceiling_also_starts_with_a_random_item( self, tmp_path ):
+        sa.enqueue_pending( tmp_path, "known", "py", GEN, INDEX, LIVE, "2026-10-10", known_miss=True )
         sa.enqueue_pending( tmp_path, "random", "py", GEN, INDEX, LIVE, "2026-10-14" )
         seen = []
         def transport( need ):
             seen.append( need )
-            return sweep_of( "NEW" )
-        sa.run_pending( tmp_path, transport, "2026-10-15", limit=1 )
-        assert seen == [ "known" ]
+            return { **sweep_of( "NEW" ), "tokens": 10 }
+        out = sa.run_pending( tmp_path, transport, "2026-10-15", max_tokens=15 )
+        assert ( seen, out[ "stopped_by" ] ) == ( [ "random" ], "ceiling" )
 
     def test_the_receipt_carries_the_marker_and_the_two_tallies_are_separate( self, tmp_path ):
         sa.enqueue_pending( tmp_path, "known", "py", GEN, INDEX, LIVE, "2026-10-14", known_miss=True )
@@ -529,13 +566,14 @@ class TestKnownMissAndCaps:
         sa.enqueue_pending( tmp_path, "n1", "py", GEN, INDEX, LIVE, "2026-10-14", known_miss=True )
         assert path.read_text() == text
 
-    def test_the_item_a_known_miss_enqueue_raised_drains_before_an_older_random_one( self, tmp_path ):
-        sa.enqueue_pending( tmp_path, "older", "py", GEN, INDEX, LIVE, "2026-10-01" )
+    def test_the_item_a_known_miss_enqueue_raised_takes_the_known_miss_turn( self, tmp_path ):
+        sa.enqueue_pending( tmp_path, "oldest", "py", GEN, INDEX, LIVE, "2026-10-01" )
+        sa.enqueue_pending( tmp_path, "older", "py", GEN, INDEX, LIVE, "2026-10-02" )
         sa.enqueue_pending( tmp_path, "later", "py", GEN, INDEX, LIVE, "2026-10-14" )
         sa.enqueue_pending( tmp_path, "later", "py", GEN, INDEX, LIVE, "2026-10-14", known_miss=True, tie="heuristic" )
         seen = []
-        sa.run_pending( tmp_path, lambda need: seen.append( need ) or sweep_of( "NEW" ), "2026-10-15", limit=1 )
-        assert seen == [ "later" ]
+        sa.run_pending( tmp_path, lambda need: seen.append( need ) or sweep_of( "NEW" ), "2026-10-15", limit=2 )
+        assert seen == [ "oldest", "later" ], "raised to known-miss, it goes second, ahead of the older random item"
 
     def test_a_plain_enqueue_over_a_pending_random_item_leaves_it_random( self, tmp_path ):
         key = sa.enqueue_pending( tmp_path, "n1", "py", GEN, INDEX, LIVE, "2026-10-14", tie=None )
