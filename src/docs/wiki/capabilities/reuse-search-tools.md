@@ -2,10 +2,10 @@
 capability: reuse-search-tools
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - lupin_mcp.cosa_voice_mcp.check_exists@d082fd8289
-  - lupin_mcp.cosa_voice_mcp.fetch_similar@265391e1a7
-  - lupin_mcp.cosa_voice_mcp.read_capability@0ab23a5e6c
-  - lupin_mcp.cosa_voice_mcp.replay@42a3299a59
+  - lupin_mcp.reuse_mcp_server.check_exists@5375634df1
+  - lupin_mcp.reuse_mcp_server.fetch_similar@695d9a3845
+  - lupin_mcp.reuse_mcp_server.read_capability@a0df5720ce
+  - lupin_mcp.reuse_mcp_server.replay@73ac8251a1
   - lupin_mcp.reuse_tools.prepare@a37b6ec21c
   - lupin_mcp.reuse_tools.sendable@42a71ac125
   - lupin_mcp.reuse_tools.sweep@c2bfa0a1f4

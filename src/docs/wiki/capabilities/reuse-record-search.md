@@ -2,7 +2,7 @@
 capability: reuse-record-search
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - lupin_mcp.cosa_voice_mcp.record_search@00a510f72c
+  - lupin_mcp.reuse_mcp_server.record_search@ecea11c82f
   - lupin_mcp.reuse_search.record_search_impl@962a684aa1
   - lupin_mcp.reuse_search.search_terms@37285d41fb
   - lupin_mcp.reuse_search.map_hits@96005e818e
