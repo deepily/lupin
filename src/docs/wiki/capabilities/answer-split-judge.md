@@ -23,4 +23,4 @@ pins: [
 ## Identity
 - `split_identity` is the judge's identity plus `tagger_rubric_sha256`, `tagger_prompt_sha256` and `split_mode`. `check_identity` refuses a field only one side carries.
 - `scoring run --split` and `flips --split` judge with it, in `--split-mode` (default `hybrid`), and the judge is given each pair's stance.
-- `tag_checks pairs` runs a tagger sanity set, whose pairs name the tags expected on each side, once per identity. `tag_checks report` counts split runs: routes, rates, tag 1 against a blind reference and tag 2 against the labels.
+- `tag_checks` runs a tagger sanity set and counts split runs; see [[answer-tagger-checks]].
