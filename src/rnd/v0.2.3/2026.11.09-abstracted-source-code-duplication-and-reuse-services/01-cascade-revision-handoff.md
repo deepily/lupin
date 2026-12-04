@@ -955,7 +955,7 @@ SEARCHED cosa.agents.test_suite.repo_gates.remove_copy :: rs-d6af924dc5 :: cosa.
 SEARCHED cosa.agents.test_suite.repo_gates.remove_copy :: rs-d6af924dc5 :: cosa.rest.code_identity._run_git :: UNRELATED :: runs git
 SEARCHED cosa.agents.test_suite.repo_gates.remove_copy :: rs-d6af924dc5 :: lupin_mcp.reuse_harness.worktree.Worktrees :: RELATED :: a harness's worktrees
 SEARCHED cosa.agents.test_suite.repo_gates.remove_copy :: rs-d6af924dc5 :: scripts.stale-seat-scan._git :: UNRELATED :: runs git
-RULING cosa.agents.test_suite.repo_gates.remove_copy :: DUPLICATE lupin_mcp.duplicate_check_daily.release :: reuse-receipt: fcf31b8549075eec
+RULING cosa.agents.test_suite.repo_gates.remove_copy :: DUPLICATE :: reuse-receipt: fcf31b8549075eec
 REUSE-OUTCOME fcf31b8549075eec :: rs-d6af924dc5 :: REUSED lupin_mcp.duplicate_check_daily.release :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
 
 SEARCHED cosa.agents.test_suite.repo_gates.reuse_data_dir :: rs-67a4b58eba :: cosa.repo.code_health_settings.repo_context :: RELATED :: gives reuse_review_dir but needs the whole configuration
@@ -968,14 +968,14 @@ SEARCHED cosa.agents.test_suite.repo_gates.reuse_data_dir :: rs-67a4b58eba :: co
 SEARCHED cosa.agents.test_suite.repo_gates.reuse_data_dir :: rs-67a4b58eba :: lupin_mcp.reuse_tools.ReuseContext.__init__ :: RELATED :: the lookup tools' environment
 SEARCHED cosa.agents.test_suite.repo_gates.reuse_data_dir :: rs-67a4b58eba :: lupin_mcp.reuse_refusals.default_data_dir :: RELATED :: the data folder of the working directory, not of a named checkout
 SEARCHED cosa.agents.test_suite.repo_gates.reuse_data_dir :: rs-67a4b58eba :: cosa.rest.routers.reuse_candidates.data_root :: UNRELATED :: the vectors folder root
-RULING cosa.agents.test_suite.repo_gates.reuse_data_dir :: DUPLICATE cosa.repo.symindex.paths.data_dir :: reuse-receipt: f91e4040a46ff629
+RULING cosa.agents.test_suite.repo_gates.reuse_data_dir :: DUPLICATE :: reuse-receipt: f91e4040a46ff629
 REUSE-OUTCOME f91e4040a46ff629 :: rs-67a4b58eba :: REUSED cosa.repo.symindex.paths.data_dir :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
 
 SEARCHED cosa.agents.test_suite.job.expand_repo_gates :: rs-82a9dc4dbc :: cosa.agents.test_suite.job._expand_all :: SAME_JOB :: expands all in place and drops repeats; it gains a components argument and expand_repo_gates is gone
 SEARCHED cosa.agents.test_suite.job.expand_repo_gates :: rs-82a9dc4dbc :: lupin_cli.claude_code.hooks.lib.dm_inbox_reconcile._dedup_tail :: UNRELATED :: trims a DM inbox
 SEARCHED cosa.agents.test_suite.job.expand_repo_gates :: rs-82a9dc4dbc :: cosa.agents.test_suite.job.TestSuiteJob._repo_gates :: UNRELATED :: an earlier draft, removed for repo_merge_gates
 SEARCHED cosa.agents.test_suite.job.expand_repo_gates :: rs-82a9dc4dbc :: lupin_cli.claude_code.hooks.lib.heartbeat_user_gates.upsert_gate :: UNRELATED :: a heartbeat gate row
-RULING cosa.agents.test_suite.job.expand_repo_gates :: DUPLICATE cosa.agents.test_suite.job._expand_all :: reuse-receipt: c3c7e0eb0aba63ee
+RULING cosa.agents.test_suite.job.expand_repo_gates :: DUPLICATE :: reuse-receipt: c3c7e0eb0aba63ee
 REUSE-OUTCOME c3c7e0eb0aba63ee :: rs-82a9dc4dbc :: REUSED cosa.agents.test_suite.job._expand_all :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
 
 SEARCHED cosa.agents.test_suite.job.TestSuiteJob._repo_gates :: rs-4013c45c98 :: cosa.repo.code_health_settings.read_entries :: RELATED :: merge_gates reads through it
@@ -988,7 +988,7 @@ SEARCHED cosa.agents.test_suite.job.TestSuiteJob._repo_gates :: rs-4013c45c98 ::
 SEARCHED cosa.agents.test_suite.job.TestSuiteJob._repo_gates :: rs-4013c45c98 :: cosa.repo.symindex.librarian_tick.read_value :: UNRELATED :: the librarian's reader
 SEARCHED cosa.agents.test_suite.job.TestSuiteJob._repo_gates :: rs-4013c45c98 :: cosa.repo.code_health_settings.CodeHealthSettingError :: SAME_JOB :: passed through, naming the key
 SEARCHED cosa.agents.test_suite.job.TestSuiteJob._repo_gates :: rs-4013c45c98 :: cosa.repo.code_health_settings.repo_key :: RELATED :: builds the key merge_gates reads
-RULING cosa.agents.test_suite.job.TestSuiteJob._repo_gates :: DUPLICATE cosa.agents.test_suite.job.repo_merge_gates :: reuse-receipt: b4e2ebe3690356d1
+RULING cosa.agents.test_suite.job.TestSuiteJob._repo_gates :: DUPLICATE :: reuse-receipt: b4e2ebe3690356d1
 REUSE-OUTCOME b4e2ebe3690356d1 :: rs-4013c45c98 :: REUSED cosa.agents.test_suite.job.repo_merge_gates :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
 
 SEARCHED cosa.rest.agentic_job_factory._repo_merge_gates :: rs-7c0e691239 :: cosa.repo.code_health_settings.merge_gates :: SAME_JOB :: the reader both call
@@ -999,6 +999,6 @@ SEARCHED cosa.rest.agentic_job_factory._repo_merge_gates :: rs-7c0e691239 :: cos
 SEARCHED cosa.rest.agentic_job_factory._repo_merge_gates :: rs-7c0e691239 :: lupin_mcp.code_health_onboard.check_values :: UNRELATED :: the onboarding check
 SEARCHED cosa.rest.agentic_job_factory._repo_merge_gates :: rs-7c0e691239 :: cosa.repo.code_health_settings.read_entries :: RELATED :: merge_gates reads through it
 SEARCHED cosa.rest.agentic_job_factory._repo_merge_gates :: rs-7c0e691239 :: cosa.repo.code_health_settings.read_required_text :: UNRELATED :: reads a key with no default
-RULING cosa.rest.agentic_job_factory._repo_merge_gates :: DUPLICATE cosa.agents.test_suite.job.repo_merge_gates :: reuse-receipt: 642d92adf7859f30
+RULING cosa.rest.agentic_job_factory._repo_merge_gates :: DUPLICATE :: reuse-receipt: 642d92adf7859f30
 REUSE-OUTCOME 642d92adf7859f30 :: rs-7c0e691239 :: REUSED cosa.agents.test_suite.job.repo_merge_gates :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
 
