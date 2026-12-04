@@ -88,7 +88,7 @@ def test_onboarding_writes_a_complete_repo_and_only_composes_hooks_and_cron( wor
 
     # every per-repo key, the doc-viewer pair and the job switches, each with a splainer twin
     kinds = [ chs.CHECKOUT_PATH_WORD, ob.PREFIXES_WORD ] + list( chs.PER_REPO_KINDS )
-    assert len( kinds ) == 16
+    assert len( kinds ) == 18
     for kind in kinds:
         assert ini_io.read_value_from_disk( ini, chs.repo_key( "demo", kind ) ) is not None, kind
         assert ini_io.read_value_from_disk( splainer, chs.repo_key( "demo", kind ) ), kind

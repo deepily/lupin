@@ -74,6 +74,8 @@ SPLAINER_TEXT   = {
     chs.CHECK_LANGUAGES_KIND : "The languages the duplicate check judges for {name}. Blank means py and ts.",
     chs.SAME_LANGUAGE_KIND   : "true makes the duplicate check compare a {name} definition only with definitions in its own language. Blank means false.",
     chs.PURPOSE_RATE_KIND    : "The most purpose-line jobs the vector build of {name} may submit in an hour. Blank means no limit of its own.",
+    chs.MERGE_GATES_KIND     : "The gates the :8000 per-repo job runs for {name}, from the menu doclint, reuse and repo-command. Blank means no per-repo job. Read by code_health_settings.merge_gates.",
+    chs.MERGE_COMMAND_KIND   : "The one command the repo-command gate runs in a detached copy of {name}; `{{base}}` in it becomes the merge base. Read by code_health_settings.merge_gate_command.",
 }
 SWITCH_TEXT     = "true or false. false switches the {job} job off at run time, as for the lupin job. Written true by the code-health onboarding."
 
@@ -152,6 +154,7 @@ def check_values( name, read ):
         chs.purpose_jobs_per_hour( config, name )
         chs.duplicate_check_languages( config, name )
         chs.duplicate_check_same_language_only( config, name )
+        chs.merge_gates( config, name )
         chs.read_required_text( config, chs.repo_key( name, chs.OWNER_KIND ) )
         chs.read_required_text( config, chs.repo_key( name, chs.MANAGER_KIND ) )
     except chs.CodeHealthSettingError as e:

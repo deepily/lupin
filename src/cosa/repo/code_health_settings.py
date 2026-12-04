@@ -31,7 +31,10 @@ DAILY_CAP_KIND   = "duplicate check daily cap"
 CHECK_LANGUAGES_KIND = "duplicate check languages"
 SAME_LANGUAGE_KIND   = "duplicate check same language only"
 PURPOSE_RATE_KIND    = "purpose jobs per hour"
-PER_REPO_KINDS   = ( LANGUAGES_KIND, SOURCE_DIRS_KIND, TEST_DIRS_KIND, EXCLUDE_KIND, WIKI_DIR_KIND, TITLE_KIND, CEILING_KIND, JEV_LIMIT_KIND, OWNER_KIND, MANAGER_KIND, DAILY_CAP_KIND, CHECK_LANGUAGES_KIND, SAME_LANGUAGE_KIND, PURPOSE_RATE_KIND )
+MERGE_GATES_KIND     = "merge gates"
+MERGE_COMMAND_KIND   = "merge gate command"
+PER_REPO_KINDS   = ( LANGUAGES_KIND, SOURCE_DIRS_KIND, TEST_DIRS_KIND, EXCLUDE_KIND, WIKI_DIR_KIND, TITLE_KIND, CEILING_KIND, JEV_LIMIT_KIND, OWNER_KIND, MANAGER_KIND, DAILY_CAP_KIND, CHECK_LANGUAGES_KIND, SAME_LANGUAGE_KIND, PURPOSE_RATE_KIND, MERGE_GATES_KIND, MERGE_COMMAND_KIND )
+MERGE_GATE_MENU  = ( "doclint", "reuse", "repo-command" )
 CHECKOUT_PATH_WORD = "path"
 DATA_SUBDIR_KEY  = "code health data subdir"
 DATA_SUBDIR      = "code-health"
@@ -304,6 +307,38 @@ def duplicate_check_same_language_only( config, name ):
     text = read_text( config, key ).lower()
     if text not in ( "", "true", "false" ): raise CodeHealthSettingError( f"{key}: {text!r} is not true or false" )
     return text == "true"
+
+
+def merge_gates( config, name ):
+    """
+    Read the gates the `:8000` per-repo job runs for one repo, in the order given.
+
+    Ensures:
+        - returns a list of entries from MERGE_GATE_MENU, each once; a blank or absent key returns an empty list, which means the repo has no per-repo gate job
+
+    Raises:
+        - CodeHealthSettingError naming the key for an entry outside MERGE_GATE_MENU or one given twice
+        - CodeHealthSettingError naming both keys when `repo-command` is listed and the command key is blank
+    """
+    key   = repo_key( name, MERGE_GATES_KIND )
+    gates = read_entries( config, key )
+    bad   = [ g for g in gates if g not in MERGE_GATE_MENU ]
+    if bad: raise CodeHealthSettingError( f"{key}: {', '.join( bad )} is not on the menu; the gates are {', '.join( MERGE_GATE_MENU )}" )
+    if len( set( gates ) ) != len( gates ): raise CodeHealthSettingError( f"{key}: a gate is listed twice" )
+    if "repo-command" in gates and not merge_gate_command( config, name ):
+        raise CodeHealthSettingError( f"{key}: repo-command is listed and {repo_key( name, MERGE_COMMAND_KIND )} is blank" )
+    return gates
+
+
+def merge_gate_command( config, name ):
+    """
+    Read the one command the `repo-command` gate runs in a copy of the repo.
+
+    Ensures:
+        - returns the stripped command text, or an empty string when the key is blank or absent
+        - the text may hold `{base}`, which the gate replaces with the merge base it measured from
+    """
+    return read_text( config, repo_key( name, MERGE_COMMAND_KIND ) )
 
 
 def jev_token_limit( config, name ):

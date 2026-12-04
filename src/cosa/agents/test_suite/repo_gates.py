@@ -1,0 +1,190 @@
+"""
+Run one merge gate of an onboarded repository, for the `:8000` per-repo test-suite job.
+
+The job runs this module once per gate named in `external repo <name> merge gates`.
+Each run checks the requested commit out into a new worktree under the run folder, and runs the gate there.
+Then it removes the worktree. The live checkout is never measured, and the run names the commit it measured.
+
+Usage:
+    python -m cosa.agents.test_suite.repo_gates --repo <name> --gate <gate> --run-dir <folder> [--ref <commit>] [--base <branch>]
+
+Exit codes: 0 passed, 1 failed, 3 not checked. A run that could not check prints the reason and no summary block,
+so the job reads it as not executed.
+"""
+import argparse
+import os
+import pathlib
+import shlex
+import subprocess
+import sys
+
+from cosa.repo import code_health_settings as chs
+from cosa.repo.symindex import paths as sym_paths
+from cosa.repo.symindex.candidates import errors as cand_errors
+from lupin_mcp.reuse_harness.commands import run_command
+from lupin_mcp.reuse_needset import errors as needset_errors
+from lupin_mcp.reuse_needset import source_at
+
+EXIT_OK          = 0
+EXIT_FAILED      = 1
+EXIT_NOT_CHECKED = 3
+COPY_NAME        = "copy"
+
+
+class RepoGateError( RuntimeError ):
+    """Raised when the gate cannot check: a gate not listed, a bad command, no merge base."""
+
+
+def summary( total, failed ):
+    """
+    Build the summary block the test-suite job reads.
+
+    Ensures:
+        - returns the lines `Total Tests`, `Passed` and `Failed`, in that order
+    """
+    return [ f"Total Tests: {total}", f"Passed: {total - failed}", f"Failed: {failed}" ]
+
+
+def run_doclint( copy, base_sha, lupin_root, out ):
+    """
+    Lint the lines the branch changed since its merge base, with the package's linters.
+
+    Requires:
+        - copy is the detached worktree; base_sha is the merge base; lupin_root holds the word list
+
+    Ensures:
+        - each linter of code_health.gate.LINTERS runs once over its files with --changed base_sha and --strict
+        - prints each linter's report, then the summary block counted in linters
+        - returns EXIT_FAILED when any linter leaves a finding on a changed line, else EXIT_OK
+
+    Raises:
+        - RuntimeError or OSError from git when a diff or listing fails
+    """
+    from code_health.doc_lint import cli
+    from code_health.gate import LINTERS
+    failed = 0
+    for description, suffixes, lint_source in LINTERS:
+        argv    = [ "--repo-root", str( copy ), "--changed", base_sha, "--strict" ]
+        failed += cli.run_linter( description, suffixes, lint_source, argv, out, words_root=lupin_root ) == 1
+    out.write( "\n".join( summary( len( LINTERS ), failed ) ) + "\n" )
+    return EXIT_FAILED if failed else EXIT_OK
+
+
+def run_reuse( copy, checkout, run_dir, base, out ):
+    """
+    Judge the reuse outcome lines the branch adds, against the repo's own call log.
+
+    Requires:
+        - run_dir is a writable folder; base is a branch name or None for the gate's default branches
+
+    Ensures:
+        - runs lupin_mcp.reuse_merge_gate from the merge base, reading the data folder of checkout, never of the copy
+        - refusals.jsonl is written to run_dir only
+        - returns the gate's exit code: EXIT_OK, EXIT_FAILED, or EXIT_NOT_CHECKED with the reason printed
+
+    Raises:
+        - CandidateError when the reuse data folder setting is missing
+    """
+    from lupin_mcp import reuse_merge_gate
+    data = sym_paths.data_dir( checkout )
+    argv = [ "--root", str( copy ), "--data-dir", str( data ), "--log-dir", str( data / "call-log" ),
+             "--refusals-dir", str( run_dir ), "--since-merge-base" ] + ( [ "--base", base ] if base else [] )
+    return reuse_merge_gate.main( argv, out )
+
+
+def run_repo_command( copy, command, base_sha, out ):
+    """
+    Run the repo's own merge gate command in the copy.
+
+    Requires:
+        - command is the text of `external repo <name> merge gate command`; `{base}` in it is the merge base
+
+    Ensures:
+        - prints the command's output, then a summary block of one check
+        - returns EXIT_OK when the command exits 0, else EXIT_FAILED
+        - a command that cannot start fails with exit code 127 and the error printed, as run_command reports it
+        - the command runs with no time limit of its own; the job's suite budget stops it
+
+    Raises:
+        - RepoGateError when the command cannot be split
+    """
+    try: argv = shlex.split( command.replace( "{base}", base_sha ) )
+    except ValueError as e: raise RepoGateError( f"the merge gate command cannot be split: {e}" )
+    code, text = run_command( argv, cwd=str( copy ), timeout=None )
+    out.write( text + "\n" )
+    out.write( f"merge gate command exited {code}\n" )
+    out.write( "\n".join( summary( 1, int( code != 0 ) ) ) + "\n" )
+    return EXIT_OK if code == 0 else EXIT_FAILED
+
+
+def run_gate( config, repo, gate, run_dir, ref="HEAD", base=None, lupin_root=None, out=None ):
+    """
+    Run one listed gate of one repo in a detached copy of the requested commit.
+
+    Requires:
+        - config has a ConfigurationManager `get` method; run_dir is a folder this run owns
+
+    Ensures:
+        - the gate runs in run_dir/copy, a worktree source_at.ensure_worktree makes and locks at the commit ref names
+        - the copy is unlocked and removed afterwards by duplicate_check_daily.release, whatever the gate did
+        - prints the repo, the commit measured and the merge base before the gate's own output
+        - returns the gate's exit code
+
+    Raises:
+        - RepoGateError when the gate is not listed for the repo, or HEAD of the copy has no merge base with base
+        - NeedsetError when git does not know the commit or cannot make the worktree
+        - CodeHealthSettingError naming the key for a bad or missing setting
+    """
+    from lupin_mcp import reuse_merge_gate
+    from lupin_mcp.duplicate_check_daily import release
+    out   = out if out is not None else sys.stdout
+    gates = chs.merge_gates( config, repo )
+    if gate not in gates: raise RepoGateError( f"{gate!r} is not in {chs.repo_key( repo, chs.MERGE_GATES_KIND )} ({', '.join( gates ) or 'blank'})" )
+    checkout = chs.read_required_text( config, chs.repo_key( repo, chs.CHECKOUT_PATH_WORD ) )
+    run_dir  = pathlib.Path( run_dir )
+    run_dir.mkdir( parents=True, exist_ok=True )
+    copy     = run_dir / COPY_NAME
+    sha      = source_at.full_sha( checkout, ref )
+    source_at.ensure_worktree( checkout, sha, dest=copy )
+    try:
+        base_sha = reuse_merge_gate.resolve_base( copy, base )
+        if base_sha is None: raise RepoGateError( f"{sha} has no merge base with {base or ', '.join( reuse_merge_gate.BASE_CANDIDATES )}" )
+        out.write( f"repo {repo} gate {gate}: measured {sha}, merge base {base_sha}\n" )
+        if gate == "doclint":  code = run_doclint( copy, base_sha, lupin_root or os.environ.get( "LUPIN_ROOT", "" ), out )
+        elif gate == "reuse":  code = run_reuse( copy, checkout, run_dir, base, out )
+        else:                  code = run_repo_command( copy, chs.merge_gate_command( config, repo ), base_sha, out )
+    finally:
+        release( checkout, copy )
+    return code
+
+
+def main( argv=None, out=None, config=None ):
+    """
+    Command line: run one gate of one repo.
+
+    Ensures:
+        - returns run_gate's exit code
+        - returns EXIT_NOT_CHECKED with the reason printed, and no summary block, when the gate could not check
+
+    Raises:
+        - SystemExit from argparse for a bad argument
+    """
+    parser = argparse.ArgumentParser( description="Run one merge gate of an onboarded repository in a detached copy." )
+    parser.add_argument( "--repo", required=True )
+    parser.add_argument( "--gate", required=True, choices=chs.MERGE_GATE_MENU )
+    parser.add_argument( "--run-dir", required=True )
+    parser.add_argument( "--ref", default="HEAD" )
+    parser.add_argument( "--base", default=None )
+    args = parser.parse_args( argv )
+    out  = out if out is not None else sys.stdout
+    if config is None:
+        from cosa.config.configuration_manager import ConfigurationManager
+        config = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
+    try: return run_gate( config, args.repo, args.gate, args.run_dir, args.ref, args.base, out=out )
+    except ( RepoGateError, needset_errors.NeedsetError, cand_errors.CandidateError, chs.CodeHealthSettingError, RuntimeError, OSError, subprocess.TimeoutExpired ) as e:
+        out.write( f"REFUSING: {e}. Nothing was checked.\n" )
+        return EXIT_NOT_CHECKED
+
+
+if __name__ == "__main__":  # pragma: no cover - thin process entry, main() is tested
+    sys.exit( main() )

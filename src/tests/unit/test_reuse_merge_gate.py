@@ -742,3 +742,41 @@ def test_a_registry_that_cannot_be_read_could_not_be_checked( repo, fleet, tmp_p
     monkeypatch.setattr( mg.sym_paths, "registered_repo_names", boom )
     code, text = run( repo, own, tmp_path )
     assert code == 3 and "other registered repos' call logs could not be found" in text and "Total Tests" not in text
+
+
+def test_a_refusals_folder_takes_the_records_and_a_read_only_data_folder_is_only_read( repo, data, tmp_path ):
+    """The per-repo job writes refusals to its run folder; the data folder stays read-only."""
+    commit_doc( repo, "review.md", GOOD, NOT_IN_LOG )
+    run_dir = tmp_path / "run" / "folder"
+    data.chmod( 0o555 )
+    try: code, text = run( repo, data, tmp_path, "--refusals-dir", str( run_dir ) )
+    finally: data.chmod( 0o755 )
+    assert code == 1 and "REFUSED review.md" in text
+    assert len( ( run_dir / rr.REFUSALS_NAME ).read_text( encoding="utf-8" ).splitlines() ) == 2
+    assert not ( data / rr.REFUSALS_NAME ).exists()
+
+
+def test_without_a_refusals_folder_a_read_only_data_folder_could_not_be_checked( repo, data, tmp_path ):
+    """The control: with the records in the data folder, the same run cannot write."""
+    commit_doc( repo, "review.md", GOOD, NOT_IN_LOG )
+    data.chmod( 0o555 )
+    try: code, text = run( repo, data, tmp_path )
+    finally: data.chmod( 0o755 )
+    assert code == 3 and "PermissionError" in text and "Total Tests" not in text
+
+
+def test_since_merge_base_ignores_since_keys_that_name_commits_another_repo_has( repo, data, tmp_path ):
+    """Lupin's since keys name Lupin commits; another repo measures from its merge base."""
+    commit_doc( repo, "review.md", GOOD )
+    lines = "reuse merge gate since = deadbee\nreuse searched since = deadbee\n"
+    code, text = run( repo, data, tmp_path, lines=lines )
+    assert code == 3 and "deadbee, which git does not know" in text, "the control: without the flag the unknown commit refuses"
+    code, text = run( repo, data, tmp_path, "--since-merge-base", lines=lines )
+    assert code == 0 and "REUSE GATE PASSED" in text
+
+
+def test_since_merge_base_runs_with_gating_on_and_both_since_keys_empty( repo, data, tmp_path ):
+    commit_doc( repo, "review.md", GOOD )
+    out = io.StringIO()
+    assert mg.main( [ "--root", str( repo ), "--data-dir", str( data ), "--ini", ini( tmp_path ), "--since-merge-base" ], out=out ) == 0
+    assert "REUSE GATE PASSED" in out.getvalue()

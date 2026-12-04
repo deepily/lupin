@@ -280,7 +280,7 @@ def name_foreign_receipts( verdicts, receipts, foreign, root ):
         v[ "reasons" ].append( f"receipt {m[ 'receipt' ]} was logged in {foreign[ m[ 'receipt' ] ]}'s call log, so it searched that repo; re-run check_exists with root set to {root}" )
 
 
-def run( root, base, diff_path, data_dir, log_dir, gating, since=None, searched_since=None, sibling_dirs=(), shortlist_since=None ):
+def run( root, base, diff_path, data_dir, log_dir, gating, since=None, searched_since=None, sibling_dirs=(), shortlist_since=None, refusals_dir=None ):
     """
     Judge the outcome lines the branch adds, and the new definitions of a given diff.
 
@@ -295,7 +295,8 @@ def run( root, base, diff_path, data_dir, log_dir, gating, since=None, searched_
         - only rulings and `SEARCHED` lines added after `searched_since` are read for that check, when it lies inside the stretch `since` leaves
         - returns { "refusals": [ { path, n, line, reasons } ], "missing": [ { symbol, reason } ], "lines": int, "definitions": int, "appended": int }
         - returns { "error": text } when the gate could not check: an unreadable or ill-shaped diff file, an unreadable call log, a diff with `algorithm_changed`, no base, or a record that could not be written
-        - refusals.jsonl in data_dir gains one record per judged line, once per document text
+        - refusals.jsonl in refusals_dir, or in data_dir when refusals_dir is None, gains one record per judged line, once per document text
+        - nothing is written to data_dir when refusals_dir is given, so a read-only data folder can be judged
         - the call log, searches and exclusions are read once for all documents
         - a refused line whose receipt is in the call log of a folder of sibling_dirs gains a reason naming that repo; sibling_dirs never makes a line pass
         - with `since` inside the branch, lines and definitions added before it are not read
@@ -322,7 +323,7 @@ def run( root, base, diff_path, data_dir, log_dir, gating, since=None, searched_
         name_foreign_receipts( verdicts, receipts, foreign, root )
         lines       += len( verdicts )
         try:
-            if verdicts: appended += rr.record( data_dir, text, verdicts )
+            if verdicts: appended += rr.record( refusals_dir or data_dir, text, verdicts )
         except OSError as e: return { "error": f"{type( e ).__name__}: {e}" }
         outcomes    += ro.parse_outcomes( text )
         for sym, rows in file_rulings.items(): rulings.setdefault( sym, [] ).extend( rows )
@@ -379,6 +380,8 @@ def main( argv=None, out=None ):
         - prints the summary block on `out` and returns 0, 1 or 3
         - returns 3 with the reason on `out`, and no summary block, when the gate could not check, so the job reads the run as not executed
         - returns 1 only when gating is true and a line is refused or a definition has no outcome line
+        - with --since-merge-base the since keys are not read, so every line and definition since the merge base is checked; the shortlist check needs a since commit, so it is off
+        - with --refusals-dir refusals.jsonl is written there, and the data folder is only read
     """
     ap = argparse.ArgumentParser( description="Judge the REUSE-OUTCOME lines a branch adds, for the merge pyramid." )
     ap.add_argument( "--root", default="." )
@@ -387,6 +390,8 @@ def main( argv=None, out=None ):
     ap.add_argument( "--data-dir", default=None )
     ap.add_argument( "--log-dir", default=None )
     ap.add_argument( "--ini", default=None, help="the configuration file holding `reuse review gating`" )
+    ap.add_argument( "--since-merge-base", action="store_true", help="check every line and definition the branch adds since its merge base, ignoring the since keys, which name Lupin commits. The :8000 per-repo job passes it for another repo" )
+    ap.add_argument( "--refusals-dir", default=None, help="the folder refusals.jsonl is written to; default is the data folder. The :8000 per-repo job passes its run folder" )
     a    = ap.parse_args( argv )
     out  = out if out is not None else sys.stdout
     root = pathlib.Path( a.root ).resolve()
@@ -394,24 +399,25 @@ def main( argv=None, out=None ):
     if flag is None:
         print( f"REFUSING: `{gate.GATING_KEY}` could not be read. Nothing was checked.", file=out )
         return EXIT_NOT_CHECKED
-    try: since, searched_since, shortlist_since = read_since( a.ini ), read_since( a.ini, SEARCHED_SINCE_KEY ), read_since( a.ini, SHORTLIST_SINCE_KEY )
+    try: since, searched_since, shortlist_since = ( None, None, None ) if a.since_merge_base else ( read_since( a.ini ), read_since( a.ini, SEARCHED_SINCE_KEY ), read_since( a.ini, SHORTLIST_SINCE_KEY ) )
     except ValueError as e:
         print( f"REFUSING: {e}. Nothing was checked.", file=out )
         return EXIT_NOT_CHECKED
-    if flag and since is None:
+    if flag and since is None and not a.since_merge_base:
         print( f"REFUSING: `{gate.GATING_KEY}` is true and `{SINCE_KEY}` is empty, so the gate would check every definition back to the merge base."
                f" Set both in one commit. Nothing was checked.", file=out )
         return EXIT_NOT_CHECKED
-    if flag and searched_since is None:
+    if flag and searched_since is None and not a.since_merge_base:
         print( f"REFUSING: `{gate.GATING_KEY}` is true and `{SEARCHED_SINCE_KEY}` is empty, so the gate would demand a SEARCHED line of every ruling back to the merge base."
                f" Set it to the commit where the SEARCHED check starts. Nothing was checked.", file=out )
         return EXIT_NOT_CHECKED
-    if flag and shortlist_since is None:
+    if flag and shortlist_since is None and not a.since_merge_base:
         print( f"REFUSING: `{gate.GATING_KEY}` is true and `{SHORTLIST_SINCE_KEY}` is empty, so the gate would demand a SEARCHED line per shortlisted candidate of every ruling back to the merge base."
                f" Set it to the commit where the shortlist check starts. Nothing was checked.", file=out )
         return EXIT_NOT_CHECKED
-    data = pathlib.Path( a.data_dir or rr.default_data_dir( root ) )
-    try: data.mkdir( parents=True, exist_ok=True )
+    data    = pathlib.Path( a.data_dir or rr.default_data_dir( root ) )
+    written = pathlib.Path( a.refusals_dir ) if a.refusals_dir else data
+    try: written.mkdir( parents=True, exist_ok=True )
     except OSError as e:
         print( f"REFUSING: {type( e ).__name__}: {e}. Nothing was checked.", file=out )
         return EXIT_NOT_CHECKED
@@ -419,7 +425,7 @@ def main( argv=None, out=None ):
     except ( *UNREADABLE, cand_errors.CandidateError ) as e:
         print( f"REFUSING: the other registered repos' call logs could not be found: {type( e ).__name__}: {e}. Nothing was checked.", file=out )
         return EXIT_NOT_CHECKED
-    result = run( root, a.base or read_names( a.ini ), a.diff, data, a.log_dir or data / "call-log", flag, since, searched_since, siblings, shortlist_since )
+    result = run( root, a.base or read_names( a.ini ), a.diff, data, a.log_dir or data / "call-log", flag, since, searched_since, siblings, shortlist_since, written )
     if "error" in result:
         print( f"REFUSING: {result[ 'error' ]}. Nothing was checked.", file=out )
         return EXIT_NOT_CHECKED

@@ -786,3 +786,219 @@ SEARCHED code_health.gate.main :: rs-c6c08f5334 :: cosa.repo.doc_lint.scope_gate
 RULING code_health.gate.main :: EXTEND cosa.repo.doc_lint.cli.run_linter :: reuse-receipt: 12063cd3aa9e610d
 REUSE-OUTCOME 12063cd3aa9e610d :: rs-c6c08f5334 :: EXTENDED cosa.repo.doc_lint.cli.run_linter :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
 
+
+Step 3c, the `:8000` per-repo gate job. Five lookups changed the code. `detached_copy` (receipt f4bc43ce32f341a6) found `source_at.ensure_worktree`, so `run_gate` calls it with `full_sha`. `remove_copy` and `reuse_data_dir` matched `duplicate_check_daily.release` and `symindex.paths.data_dir` body for body, so both are gone. `expand_repo_gates` became a `components` argument of `_expand_all`. The job and the door each had a gate reader; both are now `job.repo_merge_gates`.
+
+SEARCHED cosa.agents.test_suite.repo_gates.RepoGateError :: rs-95f1094e17 :: cosa.agents.test_suite.repo_gates.run_gate :: UNRELATED :: a definition of this same change
+SEARCHED cosa.agents.test_suite.repo_gates.RepoGateError :: rs-95f1094e17 :: cosa.agents.test_suite.repo_gates.run_repo_command :: UNRELATED :: a definition of this same change
+SEARCHED cosa.agents.test_suite.repo_gates.RepoGateError :: rs-95f1094e17 :: lupin_mcp.reuse_merge_gate.main :: RELATED :: returns 3 for could-not-check from its own checks; it raises nothing the runner can catch by type
+SEARCHED cosa.agents.test_suite.repo_gates.RepoGateError :: rs-95f1094e17 :: cosa.agents.test_suite.repo_gates.main :: UNRELATED :: a definition of this same change
+SEARCHED cosa.agents.test_suite.repo_gates.RepoGateError :: rs-95f1094e17 :: lupin_mcp.reuse_merge_gate.resolve_base :: RELATED :: returns None for no merge base; run_gate raises RepoGateError on that None
+SEARCHED cosa.agents.test_suite.repo_gates.RepoGateError :: rs-95f1094e17 :: scripts.stale-seat-scan._git :: UNRELATED :: runs git and returns its status
+SEARCHED cosa.agents.test_suite.repo_gates.RepoGateError :: rs-95f1094e17 :: lupin_mcp.reuse_merge_gate._git :: UNRELATED :: runs git and returns its status
+SEARCHED cosa.agents.test_suite.repo_gates.RepoGateError :: rs-95f1094e17 :: cosa.repo.branch_analyzer.exceptions.GitCommandError :: RELATED :: a failed git command with its output; the runner's refusals are a gate not listed, a command that cannot split, no merge base
+SEARCHED cosa.agents.test_suite.repo_gates.RepoGateError :: rs-95f1094e17 :: cosa.repo.doc_lint.tool_runners.Unchecked :: RELATED :: a warning for a check the commit gate could not make; the runner reports the same state as exit code 3
+SEARCHED cosa.agents.test_suite.repo_gates.RepoGateError :: rs-95f1094e17 :: cosa.repo.branch_analyzer.exceptions.GitCommandError.__init__ :: RELATED :: the constructor of GitCommandError, same reason
+RULING cosa.agents.test_suite.repo_gates.RepoGateError :: DISTINCT the per-repo gate runner's could-not-check error :: reuse-receipt: e4e3b68dc63a6a98 :: search: rs-95f1094e17
+REUSE-OUTCOME e4e3b68dc63a6a98 :: rs-95f1094e17 :: WROTE_NEW the error main turns into exit code 3 :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
+
+SEARCHED cosa.agents.test_suite.repo_gates.summary :: rs-7e548ccb25 :: cosa.agents.swe_team.test_runner._parse_pytest_summary :: RELATED :: reads a pytest summary; this one writes the job's block
+SEARCHED cosa.agents.test_suite.repo_gates.summary :: rs-7e548ccb25 :: cosa.repo.docker_smoke_report.summarize :: RELATED :: counts a junit file; the gates have no junit
+SEARCHED cosa.agents.test_suite.repo_gates.summary :: rs-7e548ccb25 :: cosa.agents.test_suite.job.TestSuiteJob._parse_junit_xml :: RELATED :: the job's reader for pytest suites
+SEARCHED cosa.agents.test_suite.repo_gates.summary :: rs-7e548ccb25 :: lupin_mcp.reuse_seeded_miss_e2e.summary_lines :: UNRELATED :: a table of a seeded-miss report
+SEARCHED cosa.agents.test_suite.repo_gates.summary :: rs-7e548ccb25 :: cosa.agents.test_suite.job.TestSuiteJob._parse_node_tap_summary :: RELATED :: the job's reader for the TypeScript trailer
+SEARCHED cosa.agents.test_suite.repo_gates.summary :: rs-7e548ccb25 :: cosa.repo.doc_lint.scope_gate.report :: RELATED :: prints findings and the same summary block for Lupin's doclint gate, fused with its findings; summary is the block alone
+SEARCHED cosa.agents.test_suite.repo_gates.summary :: rs-7e548ccb25 :: cosa.utils.review_verdict.last_summary_counts :: UNRELATED :: reads pytest counts
+SEARCHED cosa.agents.test_suite.repo_gates.summary :: rs-7e548ccb25 :: lupin_cli.notifications.test_notifications.NotificationTestSuite.print_summary :: UNRELATED :: prints a notification suite's results
+SEARCHED cosa.agents.test_suite.repo_gates.summary :: rs-7e548ccb25 :: lupin_mcp.reuse_harness.run._verdict :: UNRELATED :: counts passing tests of a harness run
+SEARCHED cosa.agents.test_suite.repo_gates.summary :: rs-7e548ccb25 :: cosa.agents.test_suite.job.TestSuiteJob._execute :: UNRELATED :: runs the suites
+RULING cosa.agents.test_suite.repo_gates.summary :: DISTINCT writes the three summary lines the job parses :: reuse-receipt: 01b06bd67bcdb01f :: search: rs-7e548ccb25
+REUSE-OUTCOME 01b06bd67bcdb01f :: rs-7e548ccb25 :: WROTE_NEW the summary block for a gate that is not pytest :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
+
+SEARCHED cosa.agents.test_suite.repo_gates.run_doclint :: rs-406fb048d9 :: cosa.repo.doc_lint.cli.run_linter :: SAME_JOB :: lints the files with --changed and --strict; run_doclint calls it once per linter of code_health.gate.LINTERS
+SEARCHED cosa.agents.test_suite.repo_gates.run_doclint :: rs-406fb048d9 :: cosa.agents.test_suite.repo_gates.run_gate :: UNRELATED :: a definition of this same change
+SEARCHED cosa.agents.test_suite.repo_gates.run_doclint :: rs-406fb048d9 :: cosa.repo.doc_lint.changed_ranges.changed_line_ranges :: RELATED :: run_linter reaches it through --changed
+SEARCHED cosa.agents.test_suite.repo_gates.run_doclint :: rs-406fb048d9 :: cosa.repo.branch_analyzer.git_diff_parser.GitDiffParser.get_changed_files :: UNRELATED :: line counting for the branch analyzer
+SEARCHED cosa.agents.test_suite.repo_gates.run_doclint :: rs-406fb048d9 :: cosa.repo.doc_lint.changed_ranges.filter_findings :: RELATED :: run_linter reaches it through --changed
+SEARCHED cosa.agents.test_suite.repo_gates.run_doclint :: rs-406fb048d9 :: cosa.repo.doc_lint.ts_docs_only_diff.changed_files :: UNRELATED :: the docs-only diff check
+SEARCHED cosa.agents.test_suite.repo_gates.run_doclint :: rs-406fb048d9 :: cosa.repo.doc_lint.docs_only_diff.changed_files :: UNRELATED :: the docs-only diff check
+SEARCHED cosa.agents.test_suite.repo_gates.run_doclint :: rs-406fb048d9 :: cosa.repo.doc_lint.package_check.check_package :: UNRELATED :: checks one TypeScript package
+SEARCHED cosa.agents.test_suite.repo_gates.run_doclint :: rs-406fb048d9 :: lupin_mcp.reuse_merge_gate.resolve_base :: RELATED :: run_gate uses it to name the merge base run_doclint is given
+SEARCHED cosa.agents.test_suite.repo_gates.run_doclint :: rs-406fb048d9 :: cosa.repo.doc_lint.scope_gate.report :: RELATED :: Lupin's doclint gate report; another repo has no swept scope
+RULING cosa.agents.test_suite.repo_gates.run_doclint :: EXTEND cosa.repo.doc_lint.cli.run_linter :: reuse-receipt: 6fc39ee649de015d
+REUSE-OUTCOME 6fc39ee649de015d :: rs-406fb048d9 :: EXTENDED cosa.repo.doc_lint.cli.run_linter :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
+
+SEARCHED cosa.agents.test_suite.repo_gates.run_reuse :: rs-36a658c88c :: lupin_mcp.reuse_merge_gate.main :: SAME_JOB :: the reuse gate; run_reuse calls it with the new --refusals-dir and --since-merge-base
+SEARCHED cosa.agents.test_suite.repo_gates.run_reuse :: rs-36a658c88c :: cosa.agents.test_suite.repo_gates.run_gate :: UNRELATED :: a definition of this same change
+SEARCHED cosa.agents.test_suite.repo_gates.run_reuse :: rs-36a658c88c :: lupin_mcp.reuse_outcome.log_refusals :: RELATED :: the gate reaches it through main
+SEARCHED cosa.agents.test_suite.repo_gates.run_reuse :: rs-36a658c88c :: lupin_mcp.reuse_merge_gate.run :: RELATED :: main calls it; it gains refusals_dir
+SEARCHED cosa.agents.test_suite.repo_gates.run_reuse :: rs-36a658c88c :: lupin_mcp.cosa_voice_mcp._reuse_call :: UNRELATED :: the MCP wrapper of the lookup tools
+SEARCHED cosa.agents.test_suite.repo_gates.run_reuse :: rs-36a658c88c :: lupin_mcp.reuse_refusals.judge :: RELATED :: the gate reaches it through main
+SEARCHED cosa.agents.test_suite.repo_gates.run_reuse :: rs-36a658c88c :: lupin_mcp.reuse_outcome.token_refusals :: RELATED :: the gate reaches it through main
+SEARCHED cosa.agents.test_suite.repo_gates.run_reuse :: rs-36a658c88c :: lupin_mcp.reuse_merge_gate.resolve_base :: RELATED :: names the merge base for run_gate
+SEARCHED cosa.agents.test_suite.repo_gates.run_reuse :: rs-36a658c88c :: lupin_mcp.reuse_refusals.not_checked :: RELATED :: the gate reaches it through main
+SEARCHED cosa.agents.test_suite.repo_gates.run_reuse :: rs-36a658c88c :: lupin_mcp.reuse_refusals.record :: RELATED :: writes refusals.jsonl; it now writes to the run folder
+RULING cosa.agents.test_suite.repo_gates.run_reuse :: EXTEND lupin_mcp.reuse_merge_gate.main :: reuse-receipt: 459d565f46fc915a
+REUSE-OUTCOME 459d565f46fc915a :: rs-36a658c88c :: EXTENDED lupin_mcp.reuse_merge_gate.main :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
+
+SEARCHED cosa.agents.test_suite.repo_gates.run_repo_command :: rs-ebf498397a :: lupin_mcp.reuse_harness.commands.run_command :: SAME_JOB :: runs a command and never raises; run_repo_command calls it with timeout None
+SEARCHED cosa.agents.test_suite.repo_gates.run_repo_command :: rs-ebf498397a :: cosa.agents.shared.worktree_context.run_command_in :: RELATED :: an async runner for the expediters
+SEARCHED cosa.agents.test_suite.repo_gates.run_repo_command :: rs-ebf498397a :: cosa.agents.test_suite.repo_gates.run_gate :: UNRELATED :: a definition of this same change
+SEARCHED cosa.agents.test_suite.repo_gates.run_repo_command :: rs-ebf498397a :: lupin_mcp.daily_test_promotion.run_command :: RELATED :: a runner that captures output for the daily promotion
+SEARCHED cosa.agents.test_suite.repo_gates.run_repo_command :: rs-ebf498397a :: lupin_cli.claude_code.hooks.lib.cron_switch_commit_check._git :: UNRELATED :: runs git
+SEARCHED cosa.agents.test_suite.repo_gates.run_repo_command :: rs-ebf498397a :: scripts.dump_solution_cache.run_argv :: RELATED :: raises on a non-zero exit, where a failing command is a gate result
+SEARCHED cosa.agents.test_suite.repo_gates.run_repo_command :: rs-ebf498397a :: cosa.agents.test_suite.job.TestSuiteJob._repo_gate_command :: UNRELATED :: a definition of this same change
+SEARCHED cosa.agents.test_suite.repo_gates.run_repo_command :: rs-ebf498397a :: scripts.install_db_secrets.run_command :: RELATED :: a runner local to a script
+SEARCHED cosa.agents.test_suite.repo_gates.run_repo_command :: rs-ebf498397a :: cosa.utils.main_checkout.run_git :: UNRELATED :: runs git
+SEARCHED cosa.agents.test_suite.repo_gates.run_repo_command :: rs-ebf498397a :: cosa.repo.code_health_settings.merge_gate_command :: UNRELATED :: a definition of this same change
+RULING cosa.agents.test_suite.repo_gates.run_repo_command :: EXTEND lupin_mcp.reuse_harness.commands.run_command :: reuse-receipt: 53c498c8640ff633
+REUSE-OUTCOME 53c498c8640ff633 :: rs-ebf498397a :: EXTENDED lupin_mcp.reuse_harness.commands.run_command :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
+
+SEARCHED cosa.agents.test_suite.repo_gates.run_gate :: rs-a957f38fea :: lupin_mcp.reuse_needset.source_at.ensure_worktree :: SAME_JOB :: makes and locks the detached worktree run_gate measures
+SEARCHED cosa.agents.test_suite.repo_gates.run_gate :: rs-a957f38fea :: lupin_mcp.reuse_needset.source_at.unlock :: RELATED :: release calls it after the gate
+SEARCHED cosa.agents.test_suite.repo_gates.run_gate :: rs-a957f38fea :: lupin_mcp.reuse_needset.stage_c.in_source_tree :: RELATED :: wraps a call in a source tree for one needset stage
+SEARCHED cosa.agents.test_suite.repo_gates.run_gate :: rs-a957f38fea :: cosa.agents.shared.worktree_context.WorktreeContext.__aenter__ :: RELATED :: an async worktree for the expediters, on a branch
+SEARCHED cosa.agents.test_suite.repo_gates.run_gate :: rs-a957f38fea :: cosa.repo.code_health_settings.CodeHealthSettingError :: SAME_JOB :: run_gate lets it through, naming the key
+SEARCHED cosa.agents.test_suite.repo_gates.run_gate :: rs-a957f38fea :: lupin_mcp.reuse_harness.worktree.Worktrees.create :: RELATED :: cuts and provisions a worktree for a harness run
+SEARCHED cosa.agents.test_suite.repo_gates.run_gate :: rs-a957f38fea :: lupin_mcp.reuse_needset.source_at.lock :: RELATED :: ensure_worktree calls it
+SEARCHED cosa.agents.test_suite.repo_gates.run_gate :: rs-a957f38fea :: cosa.agents.shared.worktree_context.WorktreeContext :: RELATED :: the expediters' async worktree
+SEARCHED cosa.agents.test_suite.repo_gates.run_gate :: rs-a957f38fea :: lupin_mcp.reuse_needset.source_at.full_sha :: SAME_JOB :: run_gate resolves the ref with it
+SEARCHED cosa.agents.test_suite.repo_gates.run_gate :: rs-a957f38fea :: cosa.agents.test_suite.repo_gates.remove_copy :: UNRELATED :: an earlier draft, removed for duplicate_check_daily.release
+RULING cosa.agents.test_suite.repo_gates.run_gate :: EXTEND lupin_mcp.reuse_needset.source_at.ensure_worktree :: reuse-receipt: 695a526f4270be45
+REUSE-OUTCOME 695a526f4270be45 :: rs-a957f38fea :: EXTENDED lupin_mcp.reuse_needset.source_at.ensure_worktree :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
+
+SEARCHED cosa.agents.test_suite.repo_gates.main :: rs-d49ea73a04 :: cosa.agents.test_suite.repo_gates.run_gate :: UNRELATED :: a definition of this same change
+SEARCHED cosa.agents.test_suite.repo_gates.main :: rs-d49ea73a04 :: lupin_mcp.reuse_exit_gate.run_gate :: UNRELATED :: the exit gate over crew runs
+SEARCHED cosa.agents.test_suite.repo_gates.main :: rs-d49ea73a04 :: lupin_mcp.reuse_merge_gate.main :: RELATED :: the reuse gate's own command line, one of the gates this one runs
+SEARCHED cosa.agents.test_suite.repo_gates.main :: rs-d49ea73a04 :: cosa.agents.test_suite.job.TestSuiteJob._repo_gate_command :: UNRELATED :: a definition of this same change
+SEARCHED cosa.agents.test_suite.repo_gates.main :: rs-d49ea73a04 :: cosa.repo.doc_lint.range_gate.run_gate :: UNRELATED :: Lupin's commit gate
+SEARCHED cosa.agents.test_suite.repo_gates.main :: rs-d49ea73a04 :: code_health.gate.main :: RELATED :: the hook gate of an onboarded repo, the first layer; this is the second
+SEARCHED cosa.agents.test_suite.repo_gates.main :: rs-d49ea73a04 :: cosa.repo.doc_lint.scope_gate.main :: UNRELATED :: Lupin's doclint gate
+SEARCHED cosa.agents.test_suite.repo_gates.main :: rs-d49ea73a04 :: lupin_mcp.reuse_needset.forced_judge.run_cli :: UNRELATED :: prints a needset stage's JSON
+SEARCHED cosa.agents.test_suite.repo_gates.main :: rs-d49ea73a04 :: lupin_mcp.reuse_stage1_run.run_cli :: UNRELATED :: prints a stage 1 run
+SEARCHED cosa.agents.test_suite.repo_gates.main :: rs-d49ea73a04 :: cosa.agents.test_suite.repo_gates.RepoGateError :: UNRELATED :: a definition of this same change
+RULING cosa.agents.test_suite.repo_gates.main :: DISTINCT the per-repo gate runner's command line :: reuse-receipt: e908f95fd6351fec :: search: rs-d49ea73a04
+REUSE-OUTCOME e908f95fd6351fec :: rs-d49ea73a04 :: WROTE_NEW the command line run-repo-gate.sh calls :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
+
+SEARCHED cosa.agents.test_suite.job.repo_suite_refusal :: rs-0448c9c6a7 :: cosa.rest.db.repositories.answer_meaning_repository._refuse_unknown :: RELATED :: raises for a value off a list; the door needs the message as text
+SEARCHED cosa.agents.test_suite.job.repo_suite_refusal :: rs-0448c9c6a7 :: cosa.rest.v2.refusal.SubmitRefused :: RELATED :: the v2 door's refusal; the test-suite builder returns a message string, as container_refusal does
+SEARCHED cosa.agents.test_suite.job.repo_suite_refusal :: rs-0448c9c6a7 :: cosa.repo.code_health_settings.merge_gates :: RELATED :: gives the list the refusal checks against
+SEARCHED cosa.agents.test_suite.job.repo_suite_refusal :: rs-0448c9c6a7 :: cosa.agents.test_suite.job.expand_repo_gates :: UNRELATED :: an earlier draft, removed for _expand_all
+SEARCHED cosa.agents.test_suite.job.repo_suite_refusal :: rs-0448c9c6a7 :: cosa.repo.doc_lint.reader_rig_run.RunRefused :: UNRELATED :: a reader rig refusal
+SEARCHED cosa.agents.test_suite.job.repo_suite_refusal :: rs-0448c9c6a7 :: cosa.rest.v2.refusal.SubmitRefused.__init__ :: RELATED :: the constructor of SubmitRefused, same reason
+SEARCHED cosa.agents.test_suite.job.repo_suite_refusal :: rs-0448c9c6a7 :: cosa.agents.test_suite.job.TestSuiteJob._repo_gates :: UNRELATED :: an earlier draft, removed for repo_merge_gates
+SEARCHED cosa.agents.test_suite.job.repo_suite_refusal :: rs-0448c9c6a7 :: cosa.rest.agentic_job_factory._repo_merge_gates :: UNRELATED :: an earlier draft, removed for repo_merge_gates
+SEARCHED cosa.agents.test_suite.job.repo_suite_refusal :: rs-0448c9c6a7 :: cosa.repo.code_health_settings.repo_context :: UNRELATED :: names the repo of a checkout
+SEARCHED cosa.agents.test_suite.job.repo_suite_refusal :: rs-0448c9c6a7 :: lupin_mcp.podcast_for_rick._refusal :: UNRELATED :: the podcast tool's error dict
+RULING cosa.agents.test_suite.job.repo_suite_refusal :: DISTINCT refuses a per-repo job's gate names :: reuse-receipt: 8d7f28382cc04123 :: search: rs-0448c9c6a7
+REUSE-OUTCOME 8d7f28382cc04123 :: rs-0448c9c6a7 :: WROTE_NEW the refusal text for a per-repo job :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
+
+SEARCHED cosa.agents.test_suite.job.repo_merge_gates :: rs-a528d3bc76 :: cosa.repo.code_health_settings.repo_context :: RELATED :: refuses an unregistered checkout by path; the job has a name
+SEARCHED cosa.agents.test_suite.job.repo_merge_gates :: rs-a528d3bc76 :: cosa.repo.code_health_settings.merge_gates :: SAME_JOB :: reads the list; repo_merge_gates adds the registered-repo check and builds the configuration
+SEARCHED cosa.agents.test_suite.job.repo_merge_gates :: rs-a528d3bc76 :: cosa.repo.code_health_settings.repo_settings :: RELATED :: reads the other per-repo settings
+SEARCHED cosa.agents.test_suite.job.repo_merge_gates :: rs-a528d3bc76 :: cosa.repo.code_health_settings.CodeHealthSettingError :: SAME_JOB :: passed through, naming the key
+SEARCHED cosa.agents.test_suite.job.repo_merge_gates :: rs-a528d3bc76 :: cosa.repo.code_health_settings.read_entries :: RELATED :: merge_gates reads through it
+SEARCHED cosa.agents.test_suite.job.repo_merge_gates :: rs-a528d3bc76 :: lupin_mcp.code_health_onboard.check_values :: UNRELATED :: the onboarding check
+SEARCHED cosa.agents.test_suite.job.repo_merge_gates :: rs-a528d3bc76 :: cosa.repo.symindex.candidates.storage_paths.build_config :: RELATED :: builds the configuration for the candidate tools, raising CandidateError; the job builds its own as the runner does
+SEARCHED cosa.agents.test_suite.job.repo_merge_gates :: rs-a528d3bc76 :: cosa.config.configuration_manager.ConfigurationManager.get :: UNRELATED :: the configuration reader itself
+SEARCHED cosa.agents.test_suite.job.repo_merge_gates :: rs-a528d3bc76 :: cosa.config.configuration_manager.ConfigurationManager :: UNRELATED :: the configuration class itself
+SEARCHED cosa.agents.test_suite.job.repo_merge_gates :: rs-a528d3bc76 :: cosa.repo.directory_analyzer.exceptions.ConfigurationError.__init__ :: UNRELATED :: the directory analyzer's error
+RULING cosa.agents.test_suite.job.repo_merge_gates :: EXTEND cosa.repo.code_health_settings.merge_gates :: reuse-receipt: 24e616a5a52fe884
+REUSE-OUTCOME 24e616a5a52fe884 :: rs-a528d3bc76 :: EXTENDED cosa.repo.code_health_settings.merge_gates :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
+
+SEARCHED cosa.agents.test_suite.job.TestSuiteJob._repo_gate_command :: rs-92b0b8dbc0 :: cosa.agents.test_suite.repo_gates.run_gate :: UNRELATED :: a definition of this same change
+SEARCHED cosa.agents.test_suite.job.TestSuiteJob._repo_gate_command :: rs-92b0b8dbc0 :: cosa.agents.test_suite.repo_gates.run_repo_command :: UNRELATED :: a definition of this same change
+SEARCHED cosa.agents.test_suite.job.TestSuiteJob._repo_gate_command :: rs-92b0b8dbc0 :: cosa.agents.test_suite.job.TestSuiteJob._artifact_path :: SAME_JOB :: names the run folder; _repo_gate_command calls it
+SEARCHED cosa.agents.test_suite.job.TestSuiteJob._repo_gate_command :: rs-92b0b8dbc0 :: cosa.repo.code_health_settings.merge_gate_command :: UNRELATED :: a definition of this same change
+RULING cosa.agents.test_suite.job.TestSuiteJob._repo_gate_command :: DISTINCT builds the argv for one gate of another repo :: reuse-receipt: 6f10cce616d8f52a :: search: rs-92b0b8dbc0
+REUSE-OUTCOME 6f10cce616d8f52a :: rs-92b0b8dbc0 :: WROTE_NEW the argv run-repo-gate.sh is called with :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
+
+SEARCHED cosa.agents.test_suite.job.TestSuiteJob._suite_command :: rs-543f78d035 :: cosa.agents.swe_team.test_runner.run_pytest :: UNRELATED :: runs pytest for the swe crew
+SEARCHED cosa.agents.test_suite.job.TestSuiteJob._suite_command :: rs-543f78d035 :: cosa.agents.test_suite.job.unknown_suite_names :: RELATED :: checks names against SUITE_SCRIPTS before the job runs
+SEARCHED cosa.agents.test_suite.job.TestSuiteJob._suite_command :: rs-543f78d035 :: cosa.agents.test_suite.job.TestSuiteJob._run_suite :: SAME_JOB :: the body came from here; _run_suite now calls it
+SEARCHED cosa.agents.test_suite.job.TestSuiteJob._suite_command :: rs-543f78d035 :: cosa.agents.test_suite.job.TestSuiteJob :: UNRELATED :: the job class
+SEARCHED cosa.agents.test_suite.job.TestSuiteJob._suite_command :: rs-543f78d035 :: cosa.repo.gate_reachability.read_suite_scripts :: UNRELATED :: reads SUITE_SCRIPTS from source
+SEARCHED cosa.agents.test_suite.job.TestSuiteJob._suite_command :: rs-543f78d035 :: lupin_mcp.session_spawner.default_runner :: UNRELATED :: the spawner's subprocess runner
+RULING cosa.agents.test_suite.job.TestSuiteJob._suite_command :: DISTINCT the Lupin argv body moved out of _run_suite unchanged :: reuse-receipt: 932ebdef731c4253 :: search: rs-543f78d035
+REUSE-OUTCOME 932ebdef731c4253 :: rs-543f78d035 :: WROTE_NEW the existing Lupin suite argv, moved out of _run_suite :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
+
+SEARCHED cosa.repo.code_health_settings.merge_gates :: rs-d6fe085d01 :: cosa.agents.test_suite.job.TestSuiteJob._repo_gates :: UNRELATED :: an earlier draft, removed for repo_merge_gates
+SEARCHED cosa.repo.code_health_settings.merge_gates :: rs-d6fe085d01 :: cosa.rest.agentic_job_factory._repo_merge_gates :: UNRELATED :: an earlier draft, removed for repo_merge_gates
+SEARCHED cosa.repo.code_health_settings.merge_gates :: rs-d6fe085d01 :: cosa.repo.code_health_settings.read_entries :: SAME_JOB :: reads the comma list; merge_gates adds the menu, repeat and command checks
+SEARCHED cosa.repo.code_health_settings.merge_gates :: rs-d6fe085d01 :: cosa.repo.code_health_settings.CodeHealthSettingError :: SAME_JOB :: raised naming the key
+SEARCHED cosa.repo.code_health_settings.merge_gates :: rs-d6fe085d01 :: cosa.agents.test_suite.job.expand_repo_gates :: UNRELATED :: an earlier draft, removed for _expand_all
+SEARCHED cosa.repo.code_health_settings.merge_gates :: rs-d6fe085d01 :: cosa.rest.routers.tasks.get_approval_settings :: UNRELATED :: serves approval settings
+SEARCHED cosa.repo.code_health_settings.merge_gates :: rs-d6fe085d01 :: lupin_mcp.code_health_onboard.check_values :: RELATED :: calls merge_gates during onboarding
+RULING cosa.repo.code_health_settings.merge_gates :: EXTEND cosa.repo.code_health_settings.read_entries :: reuse-receipt: 73e06dbf50f3a48d
+REUSE-OUTCOME 73e06dbf50f3a48d :: rs-d6fe085d01 :: EXTENDED cosa.repo.code_health_settings.read_entries :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
+
+SEARCHED cosa.repo.code_health_settings.merge_gate_command :: rs-a73538fbd4 :: cosa.repo.code_health_settings.read_text :: SAME_JOB :: reads one key as stripped text; merge_gate_command names the key
+SEARCHED cosa.repo.code_health_settings.merge_gate_command :: rs-a73538fbd4 :: cosa.rest.agentic_job_factory._repo_merge_gates :: UNRELATED :: an earlier draft, removed for repo_merge_gates
+SEARCHED cosa.repo.code_health_settings.merge_gate_command :: rs-a73538fbd4 :: cosa.repo.code_health_settings.read_required_text :: RELATED :: refuses a blank value; a blank command is allowed unless repo-command is listed
+SEARCHED cosa.repo.code_health_settings.merge_gate_command :: rs-a73538fbd4 :: lupin_mcp.code_health_onboard.check_values :: RELATED :: reads every per-repo setting during onboarding
+SEARCHED cosa.repo.code_health_settings.merge_gate_command :: rs-a73538fbd4 :: cosa.repo.branch_analyzer.config_loader.ConfigLoader.get :: UNRELATED :: the branch analyzer's YAML config
+SEARCHED cosa.repo.code_health_settings.merge_gate_command :: rs-a73538fbd4 :: cosa.repo.code_health_settings.read_entries :: RELATED :: the list reader
+SEARCHED cosa.repo.code_health_settings.merge_gate_command :: rs-a73538fbd4 :: cosa.repo.code_health_settings.merge_gates :: UNRELATED :: a definition of this same change
+SEARCHED cosa.repo.code_health_settings.merge_gate_command :: rs-a73538fbd4 :: cosa.agents.io_models.field_validators.require_nonempty :: UNRELATED :: a model field validator
+SEARCHED cosa.repo.code_health_settings.merge_gate_command :: rs-a73538fbd4 :: cosa.repo.symindex.candidates.storage_paths._read :: UNRELATED :: reads a storage key
+SEARCHED cosa.repo.code_health_settings.merge_gate_command :: rs-a73538fbd4 :: cosa.repo.code_health_settings.repo_settings :: RELATED :: reads the other per-repo settings
+RULING cosa.repo.code_health_settings.merge_gate_command :: EXTEND cosa.repo.code_health_settings.read_text :: reuse-receipt: de2505c601c19946
+REUSE-OUTCOME de2505c601c19946 :: rs-a73538fbd4 :: EXTENDED cosa.repo.code_health_settings.read_text :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
+
+SEARCHED cosa.agents.test_suite.repo_gates.remove_copy :: rs-d6af924dc5 :: lupin_mcp.reuse_harness.worktree.Worktrees.remove :: RELATED :: deletes a harness worktree, not a locked detached copy
+SEARCHED cosa.agents.test_suite.repo_gates.remove_copy :: rs-d6af924dc5 :: lupin_mcp.duplicate_check_daily.release :: SAME_JOB :: unlocks and removes a detached worktree without raising: the same body; run_gate calls it and remove_copy is gone
+SEARCHED cosa.agents.test_suite.repo_gates.remove_copy :: rs-d6af924dc5 :: cosa.utils.main_checkout.run_git :: UNRELATED :: runs git
+SEARCHED cosa.agents.test_suite.repo_gates.remove_copy :: rs-d6af924dc5 :: lupin_mcp.reuse_merge_gate._git :: UNRELATED :: runs git
+SEARCHED cosa.agents.test_suite.repo_gates.remove_copy :: rs-d6af924dc5 :: lupin_mcp.reuse_needset.source_at.unlock :: RELATED :: release calls it
+SEARCHED cosa.agents.test_suite.repo_gates.remove_copy :: rs-d6af924dc5 :: cosa.agents.test_suite.repo_gates.run_gate :: UNRELATED :: a definition of this same change
+SEARCHED cosa.agents.test_suite.repo_gates.remove_copy :: rs-d6af924dc5 :: cosa.agents.shared.worktree_context.WorktreeContext :: RELATED :: the expediters' async worktree
+SEARCHED cosa.agents.test_suite.repo_gates.remove_copy :: rs-d6af924dc5 :: cosa.rest.code_identity._run_git :: UNRELATED :: runs git
+SEARCHED cosa.agents.test_suite.repo_gates.remove_copy :: rs-d6af924dc5 :: lupin_mcp.reuse_harness.worktree.Worktrees :: RELATED :: a harness's worktrees
+SEARCHED cosa.agents.test_suite.repo_gates.remove_copy :: rs-d6af924dc5 :: scripts.stale-seat-scan._git :: UNRELATED :: runs git
+RULING cosa.agents.test_suite.repo_gates.remove_copy :: DUPLICATE lupin_mcp.duplicate_check_daily.release :: reuse-receipt: fcf31b8549075eec
+REUSE-OUTCOME fcf31b8549075eec :: rs-d6af924dc5 :: REUSED lupin_mcp.duplicate_check_daily.release :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
+
+SEARCHED cosa.agents.test_suite.repo_gates.reuse_data_dir :: rs-67a4b58eba :: cosa.repo.code_health_settings.repo_context :: RELATED :: gives reuse_review_dir but needs the whole configuration
+SEARCHED cosa.agents.test_suite.repo_gates.reuse_data_dir :: rs-67a4b58eba :: cosa.repo.symindex.candidates.storage_paths.data_subdir :: RELATED :: the folder name; data_dir joins it to the fleet root
+SEARCHED cosa.agents.test_suite.repo_gates.reuse_data_dir :: rs-67a4b58eba :: cosa.repo.symindex.paths.data_dir :: SAME_JOB :: fleet data root of the repo joined to data_subdir: the same body; run_reuse calls it and reuse_data_dir is gone
+SEARCHED cosa.agents.test_suite.repo_gates.reuse_data_dir :: rs-67a4b58eba :: cosa.rest.job_service.target_folders :: RELATED :: names a job's checkout and data folder for the REST jobs
+SEARCHED cosa.agents.test_suite.repo_gates.reuse_data_dir :: rs-67a4b58eba :: cosa.repo.symindex.librarian_tick.data_dir :: UNRELATED :: the librarian's folder
+SEARCHED cosa.agents.test_suite.repo_gates.reuse_data_dir :: rs-67a4b58eba :: lupin_mcp.reuse_tools.ReuseContext :: RELATED :: the lookup tools' environment
+SEARCHED cosa.agents.test_suite.repo_gates.reuse_data_dir :: rs-67a4b58eba :: cosa.repo.symindex.candidates.shadow_audit._folder :: UNRELATED :: a shadow audit subfolder
+SEARCHED cosa.agents.test_suite.repo_gates.reuse_data_dir :: rs-67a4b58eba :: lupin_mcp.reuse_tools.ReuseContext.__init__ :: RELATED :: the lookup tools' environment
+SEARCHED cosa.agents.test_suite.repo_gates.reuse_data_dir :: rs-67a4b58eba :: lupin_mcp.reuse_refusals.default_data_dir :: RELATED :: the data folder of the working directory, not of a named checkout
+SEARCHED cosa.agents.test_suite.repo_gates.reuse_data_dir :: rs-67a4b58eba :: cosa.rest.routers.reuse_candidates.data_root :: UNRELATED :: the vectors folder root
+RULING cosa.agents.test_suite.repo_gates.reuse_data_dir :: DUPLICATE cosa.repo.symindex.paths.data_dir :: reuse-receipt: f91e4040a46ff629
+REUSE-OUTCOME f91e4040a46ff629 :: rs-67a4b58eba :: REUSED cosa.repo.symindex.paths.data_dir :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
+
+SEARCHED cosa.agents.test_suite.job.expand_repo_gates :: rs-82a9dc4dbc :: cosa.agents.test_suite.job._expand_all :: SAME_JOB :: expands all in place and drops repeats; it gains a components argument and expand_repo_gates is gone
+SEARCHED cosa.agents.test_suite.job.expand_repo_gates :: rs-82a9dc4dbc :: lupin_cli.claude_code.hooks.lib.dm_inbox_reconcile._dedup_tail :: UNRELATED :: trims a DM inbox
+SEARCHED cosa.agents.test_suite.job.expand_repo_gates :: rs-82a9dc4dbc :: cosa.agents.test_suite.job.TestSuiteJob._repo_gates :: UNRELATED :: an earlier draft, removed for repo_merge_gates
+SEARCHED cosa.agents.test_suite.job.expand_repo_gates :: rs-82a9dc4dbc :: lupin_cli.claude_code.hooks.lib.heartbeat_user_gates.upsert_gate :: UNRELATED :: a heartbeat gate row
+RULING cosa.agents.test_suite.job.expand_repo_gates :: DUPLICATE cosa.agents.test_suite.job._expand_all :: reuse-receipt: c3c7e0eb0aba63ee
+REUSE-OUTCOME c3c7e0eb0aba63ee :: rs-82a9dc4dbc :: REUSED cosa.agents.test_suite.job._expand_all :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
+
+SEARCHED cosa.agents.test_suite.job.TestSuiteJob._repo_gates :: rs-4013c45c98 :: cosa.repo.code_health_settings.read_entries :: RELATED :: merge_gates reads through it
+SEARCHED cosa.agents.test_suite.job.TestSuiteJob._repo_gates :: rs-4013c45c98 :: cosa.rest.agentic_job_factory._repo_merge_gates :: SAME_JOB :: the door's twin of this method; both are now repo_merge_gates
+SEARCHED cosa.agents.test_suite.job.TestSuiteJob._repo_gates :: rs-4013c45c98 :: cosa.repo.code_health_settings.merge_gates :: SAME_JOB :: the reader both call
+SEARCHED cosa.agents.test_suite.job.TestSuiteJob._repo_gates :: rs-4013c45c98 :: cosa.config.configuration_manager.ConfigurationManager.get :: UNRELATED :: the configuration reader itself
+SEARCHED cosa.agents.test_suite.job.TestSuiteJob._repo_gates :: rs-4013c45c98 :: cosa.repo.code_health_settings.repo_settings :: RELATED :: reads the other per-repo settings
+SEARCHED cosa.agents.test_suite.job.TestSuiteJob._repo_gates :: rs-4013c45c98 :: cosa.repo.code_health_settings.repo_context :: RELATED :: names the repo of a checkout
+SEARCHED cosa.agents.test_suite.job.TestSuiteJob._repo_gates :: rs-4013c45c98 :: lupin_mcp.code_health_onboard.check_values :: UNRELATED :: the onboarding check
+SEARCHED cosa.agents.test_suite.job.TestSuiteJob._repo_gates :: rs-4013c45c98 :: cosa.repo.symindex.librarian_tick.read_value :: UNRELATED :: the librarian's reader
+SEARCHED cosa.agents.test_suite.job.TestSuiteJob._repo_gates :: rs-4013c45c98 :: cosa.repo.code_health_settings.CodeHealthSettingError :: SAME_JOB :: passed through, naming the key
+SEARCHED cosa.agents.test_suite.job.TestSuiteJob._repo_gates :: rs-4013c45c98 :: cosa.repo.code_health_settings.repo_key :: RELATED :: builds the key merge_gates reads
+RULING cosa.agents.test_suite.job.TestSuiteJob._repo_gates :: DUPLICATE cosa.agents.test_suite.job.repo_merge_gates :: reuse-receipt: b4e2ebe3690356d1
+REUSE-OUTCOME b4e2ebe3690356d1 :: rs-4013c45c98 :: REUSED cosa.agents.test_suite.job.repo_merge_gates :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
+
+SEARCHED cosa.rest.agentic_job_factory._repo_merge_gates :: rs-7c0e691239 :: cosa.repo.code_health_settings.merge_gates :: SAME_JOB :: the reader both call
+SEARCHED cosa.rest.agentic_job_factory._repo_merge_gates :: rs-7c0e691239 :: cosa.agents.test_suite.job.TestSuiteJob._repo_gates :: SAME_JOB :: the job's twin of this function; both are now repo_merge_gates
+SEARCHED cosa.rest.agentic_job_factory._repo_merge_gates :: rs-7c0e691239 :: cosa.repo.code_health_settings.repo_context :: RELATED :: names the repo of a checkout
+SEARCHED cosa.rest.agentic_job_factory._repo_merge_gates :: rs-7c0e691239 :: cosa.repo.code_health_settings.CodeHealthSettingError :: SAME_JOB :: passed through, naming the key
+SEARCHED cosa.rest.agentic_job_factory._repo_merge_gates :: rs-7c0e691239 :: cosa.repo.code_health_settings.repo_settings :: RELATED :: reads the other per-repo settings
+SEARCHED cosa.rest.agentic_job_factory._repo_merge_gates :: rs-7c0e691239 :: lupin_mcp.code_health_onboard.check_values :: UNRELATED :: the onboarding check
+SEARCHED cosa.rest.agentic_job_factory._repo_merge_gates :: rs-7c0e691239 :: cosa.repo.code_health_settings.read_entries :: RELATED :: merge_gates reads through it
+SEARCHED cosa.rest.agentic_job_factory._repo_merge_gates :: rs-7c0e691239 :: cosa.repo.code_health_settings.read_required_text :: UNRELATED :: reads a key with no default
+RULING cosa.rest.agentic_job_factory._repo_merge_gates :: DUPLICATE cosa.agents.test_suite.job.repo_merge_gates :: reuse-receipt: 642d92adf7859f30
+REUSE-OUTCOME 642d92adf7859f30 :: rs-7c0e691239 :: REUSED cosa.agents.test_suite.job.repo_merge_gates :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
+

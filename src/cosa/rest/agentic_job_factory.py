@@ -567,9 +567,27 @@ def _build_test_suite( command, args_dict, user_id, user_email, session_id, debu
     # (the directory, not a suite) did exactly that five times and measured nothing. Only the
     # builder checks -- TestSuiteJob.__init__ also runs on persistence rehydration, where a
     # stale name in an old row must not stop the queue coming back.
-    from cosa.agents.test_suite.job import SUITE_SCRIPTS, container_refusal, unknown_suite_names
+    from cosa.agents.test_suite.job import SUITE_SCRIPTS, DEFAULT_REPO, container_refusal, unknown_suite_names, repo_suite_refusal, repo_merge_gates
     if not test_types:
         raise ValueError( f"test_types names no suite. Valid suites: {', '.join( SUITE_SCRIPTS )}" )
+    # A repo other than Lupin runs its own merge gates, refused here against that repo's list.
+    repo = str( args_dict.get( "repo" ) or DEFAULT_REPO ).strip()
+    if repo != DEFAULT_REPO:
+        refusal = repo_suite_refusal( repo, test_types, repo_merge_gates( repo ) )
+        if refusal: raise ValueError( refusal )
+        job = TestSuiteJob(
+            test_types = test_types,
+            user_id    = user_id,
+            user_email = user_email,
+            session_id = session_id,
+            dry_run    = _parse_boolean( args_dict.get( "dry_run" ) ),
+            repo       = repo,
+            repo_ref   = str( args_dict.get( "repo_ref" ) or "HEAD" ),
+            repo_base  = args_dict.get( "repo_base" ) or None,
+            debug      = debug,
+            verbose    = verbose
+        )
+        return _finish( job, command, args_dict, scheduled_at, monopolize, spawned_by_id_hash )
     bad = unknown_suite_names( test_types )
     if bad:
         raise ValueError(
