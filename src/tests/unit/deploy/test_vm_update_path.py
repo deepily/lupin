@@ -509,6 +509,16 @@ def test_a_bashrc_pair_that_drifted_from_the_test_env_pair_blocks_and_says_which
     assert "drifted" not in out and "s3cret" not in out and "someone@" not in out
 
 
+def test_a_commented_out_stale_pair_after_the_live_one_is_not_read( venue ):
+    # A sourced file skips a commented line, so the live pair above it is the pair that stands. Only the
+    # line anchor keeps the reader from taking the later `# export` lines as the last ones.
+    stale = "# export LUPIN_TEST_EMAIL='someone@example.com'\n# export LUPIN_TEST_PASSWORD='drifted'\n"
+    ( venue[ "home" ] / ".bashrc" ).write_text( BASHRC_PAIR.format( email="tester@example.com", password="s3cret" ) + stale )
+    out = _post( venue )
+    assert "[OK]" in _line( out, "the ~/.bashrc LUPIN_TEST_* pair is the overlay's tester pair" )
+    assert "drifted" not in out and "s3cret" not in out and "someone@" not in out
+
+
 # Values built only from characters nothing else in the run prints, so any character of them reaching the output is a
 # leak, not a coincidence (Mr. Radio, 2 Dec 2026: fingerprints or True/False only, never a slice of a value).
 SENTINEL_PASS = "".join( [ "ʘʬ", "ʭʮʯ" ] )  # characters nothing else in the run prints
