@@ -541,6 +541,22 @@ def test_searched_lines_must_cover_the_cited_receipts_shortlist_not_only_the_wor
     assert "repo:pkg.mod.bare" not in text, "the shortlisted line and the recorded search line both hold up"
 
 
+def test_a_searched_candidate_found_only_by_an_entry_keyed_search_is_allowed( repo, data, tmp_path ):
+    entry_sid = "rs-2222222222"                                                                       # a search keyed by entry, with no receipt
+    ( data / "receipts" ).mkdir()
+    ( data / "receipts" / f"{RID}.json" ).write_text( json.dumps( { "tool": "check_exists", "shortlist": [ { "id": "lupin_mcp.reuse_shadow.sweep_of" } ] } ), encoding="utf-8" )
+    ( data / "search-records" / f"{entry_sid}.json" ).write_text( json.dumps( { "id": entry_sid, "entry": "repo:pkg.mod.bare", "receipt_id": None, "candidates": [ { "id": "pkg.only.by_entry" } ] } ), encoding="utf-8" )
+    with open( data / "call-log" / "real.jsonl", "a", encoding="utf-8" ) as fh: fh.write( json.dumps( { "tool": "record_search", "search_id": entry_sid } ) + "\n" )
+    commit_doc( repo, "review.md", GOOD, rulings=False )
+    ( repo / "bare.md" ).write_text( f"RULING repo:pkg.mod.bare :: DUPLICATE :: reuse-receipt: {RID}\n"
+                                     f"SEARCHED repo:pkg.mod.bare :: {entry_sid} :: lupin_mcp.reuse_shadow.sweep_of :: SAME_JOB :: it does the work\n"
+                                     f"SEARCHED repo:pkg.mod.bare :: {entry_sid} :: pkg.only.by_entry :: UNRELATED :: read it\n", encoding="utf-8" )
+    git( repo, "add", "bare.md" )
+    git( repo, "commit", "-q", "-m", "entry search" )
+    code, text = run( repo, data, tmp_path )
+    assert "repo:pkg.mod.bare" not in text, "the entry search recorded the candidate, so its line is legal"
+
+
 def test_a_ruling_from_before_shortlist_since_keeps_only_the_presence_check_and_a_later_one_is_judged_on_its_shortlist( repo, data, tmp_path ):
     ( data / "receipts" ).mkdir()
     ( data / "receipts" / f"{RID}.json" ).write_text( json.dumps( { "tool": "check_exists", "shortlist": [ { "id": "lupin_mcp.reuse_shadow.sweep_of" } ] } ), encoding="utf-8" )
