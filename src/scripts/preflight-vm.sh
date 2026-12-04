@@ -730,6 +730,20 @@ else
                   "from the dev box: src/scripts/lupin-vm.sh install-refresh-cron vm"
 fi
 
+# B14 — every cron job runs through cron-job.sh, and it needs an interpreter that can import what job_run needs
+# (row 264a6318). The VM's checkout .venv is the arbiter venv, which lacks requests, and the context tick crashed on
+# every run for two days with nothing saying so. PHASE-AWARE TIER like B7's bundles: BLOCK once the deploy has run,
+# WARN in pre, where the old script may predate --which-python.
+cron_py_tier="BLOCK"; [ "$PHASE" = "pre" ] && cron_py_tier="WARN"
+cron_py="$( pfv_cron_python_status "$REPO_ROOT/src/scripts/cron-job.sh" )"
+case "$cron_py" in
+    OK:*)  report pass "$cron_py_tier" "cron jobs have an interpreter that imports what job_run needs: ${cron_py#OK:}" ;;
+    NONE:*) report fail "$cron_py_tier" "NO interpreter can run a cron job, so the context tick and every other job crash: ${cron_py#NONE:}" \
+                  "$VOICE_INSTALL (it builds ~/.venv-lupin-mcp with requests, which cron-job.sh falls back to)" ;;
+    *)     report unknown "$cron_py_tier" "cannot ask $REPO_ROOT/src/scripts/cron-job.sh which interpreter it uses (unreadable, or older than --which-python)" \
+                  "from the dev box: src/scripts/lupin-vm.sh deploy" ;;
+esac
+
 # B11 — the overlay test server (lupin-rest-test on :8000), only when its container exists (row c22e5ec1).
 # Absent is a legal state (a VM without the overlay), so it prints a skip line and counts nothing.
 # Present, it must answer /health, sit at the tree's head schema, hold its database roles and a tester login that signs in.

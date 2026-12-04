@@ -572,6 +572,61 @@ def test_cron_job_sh_falls_back_to_the_vm_interpreter_when_the_checkout_has_no_v
     assert "checkout-python" in run().stdout, "the checkout's own venv still wins"
 
 
+def _venv_without_requests( tmp_path, home ):
+    """
+    Build the test VM's two interpreters from this one.
+
+    The checkout venv runs but cannot import requests; the fallback can.
+
+    Requires:
+        - tmp_path and home are empty folders
+    Ensures:
+        - returns ( checkout, blocked, good ): checkout has src linked to this repo's src and .venv/bin/python is the blocked
+          interpreter, a real Python whose import of requests raises ModuleNotFoundError; home/.venv-lupin-mcp/bin/python is a real Python
+    """
+    checkout = tmp_path / "checkout"
+    ( checkout / ".venv" / "bin" ).mkdir( parents=True )
+    ( checkout / "src" ).symlink_to( pathlib.Path( REAL_ROOT ) / "src" )
+    blocker = tmp_path / "blocker"
+    blocker.mkdir()
+    ( blocker / "requests.py" ).write_text( "raise ModuleNotFoundError( \"No module named 'requests'\" )\n" )
+    blocked = checkout / ".venv" / "bin" / "python"
+    blocked.write_text( f'#!/bin/sh\nPYTHONPATH="{blocker}:$PYTHONPATH" exec "{sys.executable}" "$@"\n' )
+    blocked.chmod( 0o755 )
+    good = home / ".venv-lupin-mcp" / "bin" / "python"
+    good.parent.mkdir( parents=True )
+    good.write_text( f'#!/bin/sh\nexec "{sys.executable}" "$@"\n' )
+    good.chmod( 0o755 )
+    return checkout, blocked, good
+
+
+def test_cron_job_sh_skips_a_checkout_venv_that_cannot_import_requests_and_uses_the_one_that_can( tmp_path ):
+    """Ensures: a checkout venv that lacks requests is skipped for the one that has it."""
+    # The test VM's fault (row 264a6318), with real imports.
+    home = tmp_path / "home"
+    checkout, blocked, good = _venv_without_requests( tmp_path, home )
+    script = str( pathlib.Path( REAL_ROOT ) / "src/scripts/cron-job.sh" )
+    which  = lambda: subprocess.run( [ "env", "-i", f"HOME={home}", f"LUPIN_ROOT={checkout}", script, "--which-python" ], capture_output=True, text=True, timeout=120 )
+    lacks  = subprocess.run( [ str( blocked ), "-c", "import requests" ], capture_output=True, text=True, timeout=60 )
+    assert lacks.returncode == 1 and "No module named 'requests'" in lacks.stderr, "the blocked interpreter reproduces the VM's arbiter venv"
+    chose = which()
+    assert chose.returncode == 0 and chose.stdout.strip() == str( good ), chose.stderr[ -600: ]
+    good.unlink()
+    none = which()
+    assert none.returncode == 1 and "no interpreter that can import what job_run needs" in none.stderr
+    assert f"{blocked}: ModuleNotFoundError: No module named 'requests'" in none.stderr and f"{good}: absent" in none.stderr, "each candidate is named with its reason"
+
+
+def test_job_run_main_imports_exactly_what_load_runtime_imports( monkeypatch ):
+    """Ensures: main imports through load_runtime, so cron-job.sh's probe asks main's imports."""
+    assert sorted( vars( jrun.load_runtime() ) ) == [ "configuration_manager", "job_service", "paths" ]
+    monkeypatch.setattr( jrun, "load_runtime", lambda: ( _ for _ in () ).throw( ModuleNotFoundError( "No module named 'requests'" ) ) )
+    registry = { "jobs": [ { "job": "j", "run": { "argv": [ "x" ] } } ] }
+    monkeypatch.setattr( jrun.jr, "load_registry", lambda root: registry )
+    with pytest.raises( ModuleNotFoundError ):
+        jrun.main( [ "--job", "j", "--from-registry" ], {}, None, config=None )
+
+
 def test_backup_dir_prints_the_folder_and_does_nothing_else( tree, cron ):
     code, out, err = run_main( tree, [ "--backup-dir" ], cron )
     assert code == 0 and out == [ cg.BACKUP_DIR ] and err == []

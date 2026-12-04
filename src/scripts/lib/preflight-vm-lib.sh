@@ -1596,6 +1596,27 @@ pfv_cron_status() {
     printf 'ABSENT'; return 1
 }
 
+# ── pfv_cron_python_status ───────────────────────────────────────────────────
+# Which interpreter does cron-job.sh run a job with, and is there one at all? (row 264a6318)
+# Every cron job goes through cron-job.sh, which uses the first candidate venv that can import what job_run needs.
+# On the test VM the checkout's .venv is the arbiter venv, which lacks requests, so the context tick crashed on
+# every run until the script learned to skip it. This asks the script itself (`--which-python`) rather than
+# restating its rule, and runs it the way cron does: without LUPIN_ROOT or PYTHONPATH.
+#
+# Requires:
+#   - $1 is the path of a cron-job.sh
+# Ensures:
+#   - prints OK:<interpreter> and returns 0 when the script names an interpreter
+#   - prints NONE:<the script's last stderr line> and returns 1 when no candidate qualifies
+#   - prints OLD and returns 2 when the file is unreadable or predates --which-python, so nothing was asked
+pfv_cron_python_status() {
+    local script="${1:-}" out rc
+    if [ ! -r "$script" ] || ! grep -Fq -- '--which-python' "$script"; then printf 'OLD'; return 2; fi
+    out="$( env -u LUPIN_ROOT -u PYTHONPATH bash "$script" --which-python 2>&1 )"; rc=$?
+    if [ "$rc" -eq 0 ]; then printf 'OK:%s' "$( tail -n 1 <<< "$out" )"; return 0; fi
+    printf 'NONE:%s' "$( tail -n 1 <<< "$out" )"; return 1
+}
+
 # ── pfv_overlay_present ──────────────────────────────────────────────────────
 # Does the test-server overlay exist on this host? Its checks run only when it does.
 #

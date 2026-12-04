@@ -53,6 +53,39 @@ def test_cron_status_with_no_argument_is_absent():
     assert _lib( "pfv_cron_status" ) == ( "ABSENT", 1 )
 
 
+# ── lib: pfv_cron_python_status (row 264a6318) ──────────────────────────────
+
+def test_cron_python_status_names_the_interpreter_the_shipped_script_chooses():
+    out, rc = _lib( f'pfv_cron_python_status "{ROOT}/src/scripts/cron-job.sh"' )
+    assert rc == 0 and out.startswith( "OK:/" ) and out.endswith( "/bin/python" ), out
+
+
+def test_cron_python_status_runs_the_script_without_lupin_root_or_pythonpath_and_reads_its_answer( tmp_path ):
+    seen = tmp_path / "seen"
+    _exe( tmp_path / "ok.sh", f'#!/bin/bash\n# --which-python\necho "root=${{LUPIN_ROOT-unset}} path=${{PYTHONPATH-unset}} arg=$1" > {seen}\necho noise; echo /venv/bin/python\n' )
+    assert _lib( f'pfv_cron_python_status "{tmp_path}/ok.sh"', LUPIN_ROOT="/elsewhere", PYTHONPATH="/elsewhere/src" ) == ( "OK:/venv/bin/python", 0 )
+    assert seen.read_text() == "root=unset path=unset arg=--which-python\n", "it runs the script the way cron does"
+    _exe( tmp_path / "none.sh", "#!/bin/bash\n# --which-python\necho 'cron-job.sh: no interpreter that can import what job_run needs; /x: ModuleNotFoundError' >&2; exit 1\n" )
+    assert _lib( f'pfv_cron_python_status "{tmp_path}/none.sh"' ) == ( "NONE:cron-job.sh: no interpreter that can import what job_run needs; /x: ModuleNotFoundError", 1 )
+
+
+def test_cron_python_status_is_old_for_a_script_that_predates_which_python_or_is_missing( tmp_path ):
+    ran = tmp_path / "ran"
+    _exe( tmp_path / "old.sh", f"#!/bin/bash\ntouch {ran}\n" )
+    assert _lib( f'pfv_cron_python_status "{tmp_path}/old.sh"' ) == ( "OLD", 2 )
+    assert not ran.exists(), "an old script is not run: it would hand --which-python to job_run as a job name"
+    assert _lib( f'pfv_cron_python_status "{tmp_path}/gone.sh"' ) == ( "OLD", 2 )
+    assert _lib( "pfv_cron_python_status" ) == ( "OLD", 2 )
+
+
+def test_preflight_reports_the_cron_interpreter_from_the_lib_with_a_phase_aware_tier():
+    text = open( PREFLT ).read()
+    assert 'pfv_cron_python_status "$REPO_ROOT/src/scripts/cron-job.sh"' in text
+    block = text[ text.index( "# B14 " ): text.index( "# B11 " ) ]
+    assert 'cron_py_tier="BLOCK"; [ "$PHASE" = "pre" ] && cron_py_tier="WARN"' in block
+    for arm in ( "OK:*)", "NONE:*)", "*)" ): assert arm in block
+
+
 # ── lib: pfv_overlay_present ─────────────────────────────────────────────────
 
 def test_overlay_present_needs_the_exact_container_name():

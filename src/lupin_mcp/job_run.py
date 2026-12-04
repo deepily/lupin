@@ -16,6 +16,7 @@ import argparse
 import contextlib
 import datetime
 import fcntl
+import importlib
 import io
 import os
 import pathlib
@@ -37,7 +38,26 @@ HELD_REASON      = "another run holds the lock"
 AUTH_FAILED      = "auth_failed"            # the outcome of a run the model service refused for its login
 AUTH_MARKERS     = ( "ModelLoginExpired", "authentication_error", "refused the request with status 401" )     # added to sdk_error_result.LOGIN_MARKERS
 AUTH_ROW_KEY     = "epic:job-run-login-refused"     # one key for every job, so a lapsed login is one row however many jobs hit it
+RUNTIME_MODULES  = ( "cosa.rest.job_service", "cosa.repo.symindex.paths", "cosa.config.configuration_manager" )     # imported only once a job is found; cron-job.sh picks its interpreter by them (row 264a6318)
 TRIGGER_WORDS = { "cron": "cron", "boot": "reboot", "hand": "hand", "landing": "landing" }  # the cron entry script says cron, boot, hand or landing; duplicate-check's own flag calls a boot "reboot"
+
+
+def load_runtime():
+    """
+    Import the modules a registered run needs beyond this file's own imports.
+
+    cron-job.sh calls this through each candidate interpreter and runs the job with the first that returns.
+    So what main imports chooses the interpreter, not which venv exists. On the test VM the checkout's
+    .venv is the arbiter venv, which runs but lacks requests.
+
+    Requires:
+        - src is on sys.path
+    Ensures:
+        - returns a namespace with job_service, paths and configuration_manager, one per RUNTIME_MODULES entry
+    Raises:
+        - ImportError (ModuleNotFoundError) when this interpreter cannot import one of them
+    """
+    return types.SimpleNamespace( **{ name.rsplit( ".", 1 )[ 1 ]: importlib.import_module( name ) for name in RUNTIME_MODULES } )
 
 
 def last_int( pattern, text ):
@@ -407,10 +427,11 @@ def main( argv=None, environ=None, runner=stream_run, config=None ):
     if entry is None or not ( command or ( args.from_registry and entry.get( "run" ) ) ):
         print( f"job_run: {'no job ' + args.job + ' in the registry' if entry is None else 'no command given'}", file=sys.stderr )
         return EXIT_NO_JOB
-    from cosa.rest.job_service import bootstrap_env, run_command, target_folders
-    from cosa.repo.symindex.paths import data_dir
+    runtime     = load_runtime()
+    bootstrap_env, run_command, target_folders = runtime.job_service.bootstrap_env, runtime.job_service.run_command, runtime.job_service.target_folders
+    data_dir    = runtime.paths.data_dir
     if config is None:
-        from cosa.config.configuration_manager import ConfigurationManager
+        ConfigurationManager = runtime.configuration_manager.ConfigurationManager
         if "LUPIN_CONFIG_MGR_CLI_ARGS" not in environ: environ.update( bootstrap_env( registry, root ) )
         with contextlib.redirect_stdout( io.StringIO() ):      # the manager prints a startup banner that silent=True does not cover, and it would fill every cron log
             config = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS", silent=True, mute_splainer=True )

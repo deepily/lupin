@@ -17,7 +17,11 @@
 # Name another file with LUPIN_CRON_ENV. A missing file is fine; one that is unreadable, not mode 600 or not
 # owned by the running user stops the run, because a secrets file other users can read is not a secret.
 #
-# The interpreter is $ROOT/.venv/bin/python, else ~/.venv-lupin-mcp/bin/python (the test VM).
+# The interpreter is the first of $ROOT/.venv/bin/python and ~/.venv-lupin-mcp/bin/python that can import what
+# job_run needs (lupin_mcp.job_run.load_runtime). Existing is not enough: on the test VM the checkout's .venv is the
+# arbiter venv, which runs but lacks requests, and every tick crashed on it (row 264a6318).
+# `cron-job.sh --which-python` prints the interpreter it would use and exits 0, or says why none qualifies and exits 1;
+# preflight-vm reads it.
 # Exit codes: the job's own, or 64 for no job given, 1 for no interpreter or an unreadable secrets file.
 set -uo pipefail
 
@@ -29,10 +33,17 @@ export PATH="/usr/local/bin:/usr/bin:/bin:${HOME:-}/.local/bin:${PATH:-}"
 
 SELF="$( readlink -f "${BASH_SOURCE[0]}" )"
 ROOT="${LUPIN_ROOT:-$( cd "$( dirname "$SELF" )/../.." && pwd )}"
-PYTHON="$ROOT/.venv/bin/python"
-# The test VM has no .venv; its interpreter is ~/.venv-lupin-mcp (row d47761a5).
-if [ ! -x "$PYTHON" ] && [ -x "${HOME:-}/.venv-lupin-mcp/bin/python" ]; then PYTHON="${HOME:-}/.venv-lupin-mcp/bin/python"; fi
-if [ ! -x "$PYTHON" ]; then echo "cron-job.sh: no interpreter at $ROOT/.venv/bin/python or ${HOME:-}/.venv-lupin-mcp/bin/python" >&2; exit 1; fi
+# The checkout's own venv first; ~/.venv-lupin-mcp is the test VM's (row d47761a5).
+PYTHON=""
+WHY=""
+for candidate in "$ROOT/.venv/bin/python" "${HOME:-}/.venv-lupin-mcp/bin/python"; do
+    if [ ! -x "$candidate" ]; then WHY="$WHY; $candidate: absent"; continue; fi
+    said="$( LUPIN_ROOT="$ROOT" PYTHONPATH="$ROOT/src${PYTHONPATH:+:$PYTHONPATH}" "$candidate" -c "import lupin_mcp.job_run as j; j.load_runtime()" 2>&1 )"
+    if [ $? -eq 0 ]; then PYTHON="$candidate"; break; fi
+    WHY="$WHY; $candidate: $( printf '%s\n' "$said" | tail -n 1 )"
+done
+if [ -z "$PYTHON" ]; then echo "cron-job.sh: no interpreter that can import what job_run needs${WHY}" >&2; exit 1; fi
+if [ "$JOB" = "--which-python" ]; then echo "$PYTHON"; exit 0; fi
 
 ENV_FILE="${LUPIN_CRON_ENV:-${HOME:-}/.lupin/cron.env}"
 if [ -e "$ENV_FILE" ]; then
