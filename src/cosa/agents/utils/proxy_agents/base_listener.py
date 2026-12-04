@@ -338,7 +338,6 @@ class BaseWebSocketListener:
                 print( f"  Email      : {self.email}" )
                 print( f"  User ID    : {self._user_id}" )
                 print( f"  Session ID : {self.session_id}" )
-                print( f"  Token      : {self._token}" )
                 print( "  " + "-" * 54 )
                 print( "" )
 
