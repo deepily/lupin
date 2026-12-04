@@ -23,6 +23,7 @@ from typing import Optional
 from fastmcp import FastMCP
 
 from lupin_mcp.offloaded_tool import offloaded_tool
+from lupin_mcp.reuse_tool_descriptions import DESCRIPTIONS
 
 mcp = FastMCP( name="Lupin Reuse Review" )
 
@@ -51,92 +52,39 @@ def _reuse_call( impl_name, root, *args, module="reuse_tools", **kw ) -> dict:
     return getattr( home, impl_name )( *args, ctx, **kw )
 
 
-@mcp.tool
+@mcp.tool( description=DESCRIPTIONS[ "check_exists" ] )
 @offloaded_tool
 def check_exists( need: str, language: Optional[ str ] = None, root: Optional[ str ] = None, include_tests: bool = False ) -> dict:
-    """
-    Should this be built? Gives a verdict and the existing symbols that may do it.
-
-    Describe the need in one or two sentences; the answer gives a shortlist, nearest entries and a receipt_id.
-    UNCERTAIN_READ_SOURCE has a `cause` and means read their source; NO_MATCH does not make the need distinct.
-    The language is mandatory and the search covers it only; a call without one answers LANGUAGE_REQUIRED.
-
-    Args:
-        need: what the new code would do
-        language: py, ts, dart or all (required; there is no default)
-        root: repository root to check; default is the git root of the working directory
-        include_tests: also ask the test files (default false); the call then sweeps every record, so it is slower and dearer
-    """
+    """Run check_exists; a seat reads reuse_tool_descriptions.CHECK_EXISTS."""
     return _reuse_call( "check_exists_impl", root, need, language=language, include_tests=include_tests )
 
 
-@mcp.tool
+@mcp.tool( description=DESCRIPTIONS[ "fetch_similar" ] )
 @offloaded_tool
 def fetch_similar( entry: str, language: Optional[ str ] = None, root: Optional[ str ] = None, include_tests: bool = False ) -> dict:
-    """
-    What does this symbol resemble? Returns a shortlist of similar symbols and a receipt_id.
-
-    Use it on each new definition in a diff, named by its index id, for example "cosa.rest.task_store_owed.park_reason_is_stale".
-    The language is mandatory and never inferred from the entry; without one the call answers LANGUAGE_REQUIRED.
-    For a Python entry, same_body lists definitions with matching code once names and docstrings go; null means none compared.
-
-    Args:
-        entry: symbol id
-        language: py, ts, dart or all (required; there is no default)
-        root: repository root; default is the git root of the working directory
-        include_tests: also look among the test files (default false), and accept a test definition as the entry
-    """
+    """Run fetch_similar; a seat reads reuse_tool_descriptions.FETCH_SIMILAR."""
     return _reuse_call( "fetch_similar_impl", root, entry, language=language, include_tests=include_tests )
 
 
-@mcp.tool
+@mcp.tool( description=DESCRIPTIONS[ "read_capability" ] )
 @offloaded_tool
 def read_capability( names: list, root: Optional[ str ] = None ) -> dict:
-    """
-    Read capability pages from the code wiki by slug, with no model call; gives a receipt_id.
-
-    Args:
-        names: capability slugs, for example ["task-store"]
-        root: repository root; default is the git root of the working directory
-    """
+    """Run read_capability; a seat reads reuse_tool_descriptions.READ_CAPABILITY."""
     return _reuse_call( "read_capability_impl", root, names )
 
 
-@mcp.tool
+@mcp.tool( description=DESCRIPTIONS[ "record_search" ] )
 @offloaded_tool
 def record_search( receipt_id: Optional[ str ] = None, entry: Optional[ str ] = None, extra_terms: Optional[ list ] = None,
                    language: Optional[ str ] = None, root: Optional[ str ] = None ) -> dict:
-    """
-    Search the tree for the nearest existing code and record the search. No model call.
-
-    Run it before ruling that new code is distinct. It searches the working tree for three to six terms
-    and returns the five nearest definitions and a search_id to cite. Read each candidate's source.
-    Give exactly one of receipt_id and entry. An entry has no receipt, so it needs a language: py, ts, dart or all, with no default.
-
-    Args:
-        receipt_id: id returned by check_exists or fetch_similar
-        entry: symbol id, when there is no receipt
-        extra_terms: terms to add to the derived ones, three to six in all
-        language: for an entry search only; py, ts, dart or all
-        root: repository root; default is the git root of the working directory
-    """
+    """Run record_search; a seat reads reuse_tool_descriptions.RECORD_SEARCH."""
     return _reuse_call( "record_search_impl", root, receipt_id, entry, extra_terms, language, module="reuse_search" )
 
 
-@mcp.tool
+@mcp.tool( description=DESCRIPTIONS[ "replay" ] )
 @offloaded_tool
 def replay( receipt_id: str, root: Optional[ str ] = None ) -> dict:
-    """
-    Re-check a receipt_id: its stored result, a re-run on the frozen index, and one at HEAD.
-
-    The frozen re-run tests that the receipt's inputs reproduce its result. The HEAD re-run tests
-    whether the code or the model still agrees. A damaged or missing input answers with a named
-    error and never a verdict.
-
-    Args:
-        receipt_id: id returned by another reuse tool
-        root: repository root; default is the git root of the working directory
-    """
+    """Run replay; a seat reads reuse_tool_descriptions.REPLAY."""
     return _reuse_call( "replay_impl", root, receipt_id )
 
 

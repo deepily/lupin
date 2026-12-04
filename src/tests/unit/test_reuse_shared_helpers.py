@@ -6,6 +6,8 @@ reuse_flip._sweeper_factory (four sweeper builders).
 """
 
 import asyncio
+import json
+import pathlib
 import sys
 from unittest.mock import patch
 
@@ -80,6 +82,32 @@ class TestReuseCall:
         alone, voice = asyncio.run( names( rms.mcp ) ), asyncio.run( names( cvm.mcp ) )
         assert sorted( alone ) == [ "check_exists", "fetch_similar", "read_capability", "record_search", "replay" ]
         assert all( voice[ name ] is alone[ name ] for name in alone )
+
+
+class TestReuseToolDescriptions:
+
+    FIXTURE = pathlib.Path( __file__ ).parent / "fixtures" / "reuse-tool-descriptions.json"
+
+    def test_both_servers_describe_each_tool_word_for_word_as_the_voice_server_did( self ):
+        # the fixture was captured from the five docstrings of cosa_voice_mcp.py at 97842174e, before the move
+        expected = json.loads( self.FIXTURE.read_text( encoding="utf-8" ) )
+        assert sorted( expected ) == [ "check_exists", "fetch_similar", "read_capability", "record_search", "replay" ]
+        async def descriptions( server ):
+            return { name: ( await server.get_tool( name ) ).description for name in expected }
+        assert asyncio.run( descriptions( rms.mcp ) ) == expected
+        assert asyncio.run( descriptions( cvm.mcp ) ) == expected
+
+    @pytest.mark.parametrize( "tool, phrase", [
+        ( "check_exists",    "never a guess" ),
+        ( "check_exists",    "read the nearest entries first" ),
+        ( "fetch_similar",   "Read each one. null means nothing was compared." ),
+        ( "read_capability", "No model call; returns the page text and a receipt_id." ),
+        ( "record_search",   "Run it before ruling that new code is distinct." ),
+        ( "replay",          "A damaged or missing input answers with a named" ),
+    ] )
+    def test_each_description_keeps_a_literal_of_its_guidance( self, tool, phrase ):
+        # a literal, so a fixture rewritten together with the module still goes red
+        assert phrase in asyncio.run( rms.mcp.get_tool( tool ) ).description
 
 
 class TestSweeperFactory:
