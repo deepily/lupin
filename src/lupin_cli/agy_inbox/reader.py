@@ -95,7 +95,8 @@ def main( argv=None ):
 
     Ensures:
         - with --peek the mark is never moved
-        - otherwise the mark moves to the newest printed received_at, only after printing
+        - otherwise the mark moves to the newest printed received_at (the maximum, not the
+          last line), only after printing
         - returns 0
     """
     parser = argparse.ArgumentParser( description="Print AGY-inbox entries newer than the last-read mark." )
@@ -109,7 +110,7 @@ def main( argv=None ):
         print( json.dumps( entry, ensure_ascii=False ) )
     sys.stdout.flush()
     if entries and not args.peek:
-        write_mark( args.mark, entries[ -1 ][ "received_at" ] )
+        write_mark( args.mark, max( entry[ "received_at" ] for entry in entries ) )
     return 0
 
 

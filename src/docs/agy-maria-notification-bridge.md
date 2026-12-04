@@ -55,6 +55,7 @@ nohup ~/.venv-lupin-mcp/bin/python -m lupin_cli.agy_inbox.listener >> ~/.lupin/a
 - It connects as `cc-listener-agy-00000001` and appends each matching notification to `~/.lupin/agy-inbox.jsonl`.
 - `--inbox`, `--tag`, `--host` and `--port` override the defaults.
 - It reconnects with backoff on its own and drops a notification id it has already written.
+- A message sent while the listener is not connected is lost. The server does not replay it, and the sender's `notify` still reports success, so keep the listener running (systemd or a `@reboot` cron line).
 
 ### 2. The seat sends
 
@@ -62,7 +63,7 @@ nohup ~/.venv-lupin-mcp/bin/python -m lupin_cli.agy_inbox.listener >> ~/.lupin/a
 notify( message="Step 3 built; tests green", abstract="<detail>", job_id="agy-00000001", suppress_ding=True )
 ```
 
-The tag must look like `letters-8hex`, the notify model's job id shape. The prefix also stops it ever equalling a seat hash. Rick's console shows these messages too; `suppress_ding` keeps them quiet.
+The tag must look like `letters-8hex`, the notify model's job id shape. The prefix also stops it ever equalling a seat hash. Rick's console does not list these messages. A notification with a job id goes to a job card, and no card exists for the tag. Send at priority `medium` or `low`: at `high`, the console still reads the message aloud, and `suppress_ding` drops only the ding.
 
 ### 3. The outside process polls (about every 2 minutes)
 
@@ -73,7 +74,7 @@ LUPIN_ROOT=/mnt/lupin-data/lupin PYTHONPATH=/mnt/lupin-data/lupin/src \
 
 - Prints each new entry as one JSON line, oldest first. With nothing new it prints nothing. Exit code 0 either way.
 - Fields per entry: `received_at`, `id`, `sender_id`, `sender_persona`, `voice_persona`, `title`, `message`, `abstract`, `job_id`, `timestamp`.
-- The last-read mark is the newest `received_at` it printed, kept in `~/.lupin/agy-inbox.last-read`. The listener makes `received_at` strictly increase, so nothing is skipped or repeated.
+- The last-read mark is the newest `received_at` it printed, kept in `~/.lupin/agy-inbox.last-read`. One listener makes `received_at` strictly increase, so nothing is skipped or repeated. Run only one listener per inbox file.
 - `--peek` prints without moving the mark. `--inbox` and `--mark` override the paths.
 - A line still being written is left for the next poll.
 

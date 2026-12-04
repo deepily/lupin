@@ -196,6 +196,12 @@ class TestReader:
         assert [ json.loads( l )[ "message" ] for l in capsys.readouterr().out.splitlines() ] == \
                [ "2026-12-03T20:02:00.000000+00:00" ]
 
+    def test_the_mark_is_the_newest_stamp_even_when_lines_are_out_of_order( self, tmp_path ):
+        inbox, mark = tmp_path / "i", tmp_path / "m"
+        self._write( inbox, "2026-12-03T20:05:00.000000+00:00", "2026-12-03T20:01:00.000000+00:00" )
+        rdr.main( [ "--inbox", str( inbox ), "--mark", str( mark ) ] )
+        assert mark.read_text() == "2026-12-03T20:05:00.000000+00:00\n"
+
     def test_peek_prints_without_moving_the_mark( self, tmp_path, capsys ):
         inbox, mark = tmp_path / "i", tmp_path / "m"
         self._write( inbox, "2026-12-03T20:00:00.000001+00:00" )
