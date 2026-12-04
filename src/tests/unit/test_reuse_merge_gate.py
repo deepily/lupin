@@ -775,7 +775,7 @@ def test_since_merge_base_ignores_since_keys_that_name_commits_another_repo_has(
     assert code == 0 and "REUSE GATE PASSED" in text
 
 
-def test_since_merge_base_runs_with_gating_on_and_both_since_keys_empty( repo, data, tmp_path ):
+def test_since_merge_base_runs_with_gating_on_and_every_since_key_empty( repo, data, tmp_path ):
     commit_doc( repo, "review.md", GOOD )
     out = io.StringIO()
     assert mg.main( [ "--root", str( repo ), "--data-dir", str( data ), "--ini", ini( tmp_path ), "--since-merge-base" ], out=out ) == 0
