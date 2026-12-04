@@ -183,7 +183,7 @@ def build_parser( description ):
     return parser
 
 
-def run_linter( description, suffixes, lint_source, argv, out=None, footer=None ):
+def run_linter( description, suffixes, lint_source, argv, out=None, footer=None, words_root=None ):
     """
     Run one linter over the chosen files and print its findings.
 
@@ -191,6 +191,7 @@ def run_linter( description, suffixes, lint_source, argv, out=None, footer=None 
         - lint_source( path, source, root ) returns a list of Finding; root is the repo working tree
         - suffixes is a tuple of file suffixes
         - footer is a callable returning one extra report line, or None
+        - words_root is a checkout that holds the word list, or None for the linted repo itself
 
     Ensures:
         - returns 0, or 1 when --strict is given and findings remain
@@ -204,7 +205,7 @@ def run_linter( description, suffixes, lint_source, argv, out=None, footer=None 
     out  = out if out is not None else sys.stdout
     args = build_parser( description ).parse_args( argv )
     root = args.repo_root
-    configure_root( root )
+    configure_root( root if words_root is None else words_root )
     paths = [ p for p in args.paths if p.endswith( suffixes ) ] if args.paths else tracked_files( root, suffixes )
     findings = []
     for path in paths:

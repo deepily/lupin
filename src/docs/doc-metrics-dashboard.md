@@ -17,8 +17,8 @@ The last row, `total`, sums every swept file on each side. It is shown and not c
 ## What was measured
 
 - Before: commit `456422492f308a60dafa36325102229947c44147`
-- Rows: 99 (86 packages, 13 loose directories), 14 new
-- Swept files: 730 before, 1193 after
+- Rows: 101 (88 packages, 13 loose directories), 16 new
+- Swept files: 730 before, 1196 after
 - Compared by the check: `em_dash`, `caps_words`, `section_refs`, `id_refs`, `tics`, `emphasis_glyphs`
 - Rows where a compared value rose: 0
 
@@ -44,6 +44,8 @@ It exits 4 when only the numbers below are stale. The merge gate passes on 4 and
 package                                          | kind    | files       | tokens           | em_dash      | caps_words  | section_refs | id_refs    | tics       | emphasis_glyphs | status
 docker/lupin/scripts                             | loose   | 1 -> 1      | 140 -> 141       | 0.0 -> 0.0   | 0.0 -> 0.0  | 0.0 -> 0.0   | 0.0 -> 0.0 | 0.0 -> 0.0 | 0.0 -> 0.0      | ok
 src                                              | loose   | - -> 1      | - -> 282         | - -> 0.0     | - -> 0.0    | - -> 0.0     | - -> 0.0   | - -> 0.0   | - -> 0.0        | new
+src/code_health                                  | package | - -> 2      | - -> 220         | - -> 0.0     | - -> 0.0    | - -> 0.0     | - -> 0.0   | - -> 0.0   | - -> 0.0        | new
+src/code_health/doc_lint                         | package | - -> 1      | - -> 55          | - -> 0.0     | - -> 0.0    | - -> 0.0     | - -> 0.0   | - -> 0.0   | - -> 0.0        | new
 src/cosa                                         | package | 1 -> 1      | 0 -> 0           | 0.0 -> 0.0   | 0.0 -> 0.0  | 0.0 -> 0.0   | 0.0 -> 0.0 | 0.0 -> 0.0 | 0.0 -> 0.0      | ok
 src/cosa/agents                                  | package | 31 -> 33    | 13662 -> 14823   | 3.7 -> 0.7   | 4.8 -> 0.0  | 0.9 -> 0.0   | 0.7 -> 0.0 | 0.4 -> 0.0 | 0.0 -> 0.0      | ok
 src/cosa/agents/answer_meaning                   | package | - -> 5      | - -> 2154        | - -> 0.0     | - -> 0.0    | - -> 0.0     | - -> 0.0   | - -> 0.0   | - -> 0.0        | new
@@ -92,7 +94,7 @@ src/cosa/orchestration/claude_code               | package | 3 -> 3      | 1146 
 src/cosa/repo                                    | package | 7 -> 11     | 4663 -> 6753     | 12.4 -> 0.9  | 26.8 -> 0.0 | 0.0 -> 0.0   | 1.9 -> 0.0 | 1.5 -> 0.0 | 0.2 -> 0.0      | ok
 src/cosa/repo/branch_analyzer                    | package | 9 -> 9      | 3260 -> 3299     | 0.0 -> 0.0   | 0.6 -> 0.0  | 0.0 -> 0.0   | 0.0 -> 0.0 | 0.0 -> 0.0 | 0.0 -> 0.0      | ok
 src/cosa/repo/directory_analyzer                 | package | 6 -> 6      | 2080 -> 2038     | 0.0 -> 0.0   | 0.0 -> 0.0  | 0.0 -> 0.0   | 0.0 -> 0.0 | 0.0 -> 0.0 | 0.0 -> 0.0      | ok
-src/cosa/repo/doc_lint                           | package | - -> 56     | - -> 58848       | - -> 0.0     | - -> 0.0    | - -> 0.0     | - -> 0.0   | - -> 0.0   | - -> 0.0        | new
+src/cosa/repo/doc_lint                           | package | - -> 56     | - -> 58864       | - -> 0.0     | - -> 0.0    | - -> 0.0     | - -> 0.0   | - -> 0.0   | - -> 0.0        | new
 src/cosa/repo/duplicate_check                    | package | - -> 16     | - -> 8377        | - -> 0.0     | - -> 0.0    | - -> 0.0     | - -> 0.0   | - -> 0.0   | - -> 0.0        | new
 src/cosa/repo/duplicate_check/proof              | package | - -> 10     | - -> 9307        | - -> 0.0     | - -> 0.0    | - -> 0.0     | - -> 0.0   | - -> 0.0   | - -> 0.0        | new
 src/cosa/repo/git_loc_delta                      | package | 10 -> 10    | 4023 -> 3944     | 9.2 -> 2.8   | 12.9 -> 0.0 | 0.0 -> 0.0   | 1.0 -> 0.0 | 1.5 -> 0.0 | 0.0 -> 0.0      | ok
@@ -141,5 +143,5 @@ src/scripts/dm-experiment                        | loose   | 2 -> 2      | 2385 
 src/scripts/lib                                  | loose   | 1 -> 4      | 792 -> 1819      | 7.6 -> 0.5   | 77.0 -> 0.0 | 0.0 -> 0.0   | 2.5 -> 0.0 | 2.5 -> 0.0 | 1.3 -> 0.0      | ok
 src/scripts/loc-analysis                         | loose   | 3 -> 3      | 184 -> 366       | 10.9 -> 5.5  | 16.3 -> 0.0 | 0.0 -> 0.0   | 0.0 -> 0.0 | 0.0 -> 0.0 | 0.0 -> 0.0      | ok
 src/scripts/presentation-gate-silence-proof      | loose   | 1 -> 1      | 893 -> 860       | 15.7 -> 0.0  | 61.6 -> 0.0 | 1.1 -> 0.0   | 4.5 -> 0.0 | 1.1 -> 0.0 | 1.1 -> 0.0      | ok
-total                                            | -       | 730 -> 1193 | 477587 -> 824041 | 9.5 -> 1.2   | 27.0 -> 0.0 | 1.1 -> 0.0   | 1.1 -> 0.0 | 1.1 -> 0.0 | 1.1 -> 0.0      | -
+total                                            | -       | 730 -> 1196 | 477587 -> 824332 | 9.5 -> 1.2   | 27.0 -> 0.0 | 1.1 -> 0.0   | 1.1 -> 0.0 | 1.1 -> 0.0 | 1.1 -> 0.0      | -
 ```

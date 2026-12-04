@@ -59,18 +59,23 @@ def test_every_re_exported_module_is_the_cosa_module_itself():
 
 # ── the gate, in process ─────────────────────────────────────────────────────
 
-def test_a_finding_on_a_staged_dart_line_is_returned( tmp_path ):
-    repo     = _repo( tmp_path, { "lib/a.dart": BAD_DART } )
-    findings = gate.staged_findings( str( repo ), ROOT )
-    assert [ ( f.path, f.line, f.rule ) for f in findings ] == [ ( "lib/a.dart", 1, "caps" ) ]
+def _gate( repo, lupin=ROOT ):
+    out, err = io.StringIO(), io.StringIO()
+    rc = gate.main( [ "--hook", "pre-commit", "--repo-root", str( repo ), "--lupin-root", str( lupin ) ], out=out, err=err )
+    return rc, out.getvalue(), err.getvalue()
 
 
-def test_a_finding_on_a_staged_markdown_line_is_returned( tmp_path ):
-    repo = _repo( tmp_path, { "docs/page.md": "# Page\n\nThis is VERY important.\n" } )
-    assert "caps" in [ f.rule for f in gate.staged_findings( str( repo ), ROOT ) ]
+def test_a_finding_on_a_staged_dart_line_refuses_with_3( tmp_path ):
+    rc, out, _ = _gate( _repo( tmp_path, { "lib/a.dart": BAD_DART } ) )
+    assert rc == gate.EXIT_REFUSED and "lib/a.dart:1: caps:" in out and "1 findings in 1 files" in out
 
 
-def test_clean_files_other_kinds_out_of_scope_paths_and_deletions_give_nothing( tmp_path ):
+def test_a_finding_on_a_staged_markdown_line_refuses_with_3( tmp_path ):
+    rc, out, _ = _gate( _repo( tmp_path, { "docs/page.md": "# Page\n\nThis is VERY important.\n" } ) )
+    assert rc == gate.EXIT_REFUSED and "docs/page.md:3: caps:" in out
+
+
+def test_clean_files_other_kinds_out_of_scope_paths_and_deletions_pass( tmp_path ):
     repo = _repo( tmp_path, { "gone.md": "VERY\n", "lib/a.dart": GOOD_DART } )
     _git( repo, "commit", "-qm", "add" )
     _git( repo, "rm", "-q", "gone.md" )
@@ -80,49 +85,41 @@ def test_clean_files_other_kinds_out_of_scope_paths_and_deletions_give_nothing( 
         _git( repo, "add", path )
     staged = _git( repo, "diff", "--cached", "--name-only" ).stdout.split()
     assert sorted( staged ) == [ "gone.md", "lib/a.dart", "notes.txt", "tests/b.dart" ]
-    assert gate.staged_findings( str( repo ), ROOT ) == []
+    rc, out, _ = _gate( repo )
+    assert rc == gate.EXIT_OK and "0 findings in 1 files" in out and "files" not in out.replace( "0 findings in 1 files", "" )
 
 
 def test_an_unstaged_finding_on_another_line_is_not_reported( tmp_path ):
     repo = _repo( tmp_path, { "lib/a.dart": GOOD_DART } )
     _git( repo, "commit", "-qm", "add" )
     ( repo / "lib" / "a.dart" ).write_text( BAD_DART )
-    assert gate.staged_findings( str( repo ), ROOT ) == []
+    assert _gate( repo )[ :2 ] == ( gate.EXIT_OK, "" )
 
 
 def test_a_file_that_is_not_utf8_is_one_finding_not_a_skip( tmp_path ):
-    repo     = _repo( tmp_path, { "lib/a.dart": b"/// \xff\xfe\nvoid f() {}\n" } )
-    findings = gate.read_findings( str( repo ), "lib/a.dart" )
-    assert [ ( f.line, f.rule ) for f in findings ] == [ ( 1, "unreadable" ) ]
+    rc, out, _ = _gate( _repo( tmp_path, { "lib/a.dart": b"/// \xff\xfe\nvoid f() {}\n" } ) )
+    assert rc == gate.EXIT_REFUSED and "lib/a.dart:1: unreadable:" in out
 
 
-def test_main_refuses_with_3_and_prints_each_finding( tmp_path ):
-    repo, out = _repo( tmp_path, { "lib/a.dart": BAD_DART } ), io.StringIO()
-    rc = gate.main( [ "--hook", "pre-commit", "--repo-root", str( repo ), "--lupin-root", ROOT ], out=out )
-    assert rc == gate.EXIT_REFUSED
-    assert "lib/a.dart:1: caps:" in out.getvalue() and "1 findings on staged lines" in out.getvalue()
-
-
-def test_main_passes_with_0_when_nothing_is_found( tmp_path ):
-    repo, out = _repo( tmp_path, { "lib/a.dart": GOOD_DART } ), io.StringIO()
-    rc = gate.main( [ "--hook", "pre-commit", "--repo-root", str( repo ), "--lupin-root", ROOT ], out=out )
-    assert rc == gate.EXIT_OK and "0 findings on staged lines" in out.getvalue()
+def test_the_word_list_comes_from_the_lupin_checkout_not_the_repo( tmp_path ):
+    repo = _repo( tmp_path, { "lib/a.dart": GOOD_DART } )
+    assert not ( repo / "src" / "conf" ).exists()
+    assert _gate( repo )[ 0 ] == gate.EXIT_OK
 
 
 @pytest.mark.parametrize( "case", [ "not a repository", "no word list" ] )
 def test_main_answers_2_when_it_cannot_check( tmp_path, case ):
     repo  = tmp_path / "plain" if case == "not a repository" else _repo( tmp_path, { "lib/a.dart": BAD_DART } )
     repo.mkdir( exist_ok=True )
-    lupin = ROOT if case == "not a repository" else str( tmp_path / "no-lupin" )
-    err   = io.StringIO()
-    rc    = gate.main( [ "--hook", "pre-commit", "--repo-root", str( repo ), "--lupin-root", lupin ], out=io.StringIO(), err=err )
-    assert rc == gate.EXIT_UNCHECKED and "could not check" in err.getvalue()
+    lupin = ROOT if case == "not a repository" else tmp_path / "no-lupin"
+    rc, _, err = _gate( repo, lupin )
+    assert rc == gate.EXIT_UNCHECKED and "could not check" in err
 
 
 def test_main_uses_the_process_streams_by_default( tmp_path, capsys ):
     repo = _repo( tmp_path, { "lib/a.dart": GOOD_DART } )
     assert gate.main( [ "--hook", "pre-commit", "--repo-root", str( repo ), "--lupin-root", ROOT ] ) == gate.EXIT_OK
-    assert "0 findings" in capsys.readouterr().out
+    assert "0 findings in 1 files" in capsys.readouterr().out
 
 
 # ── the hook chain, through git ──────────────────────────────────────────────
