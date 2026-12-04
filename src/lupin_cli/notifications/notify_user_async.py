@@ -312,6 +312,43 @@ def notify_user_async(
     )
 
 
+def resolve_persona_seat_hash( persona_name, find_sessions=None ):
+    """
+    Find the seat hash of the one live Claude Code seat holding a voice persona.
+
+    A seat hash is the first 8 characters of a session id, and a new Claude Code process gets a new one.
+    So a sender outside the fleet names the seat by persona and this looks the hash up at send time.
+    It reads the live session bridges, so it answers only for seats on the same host.
+
+    Requires:
+        - persona_name is a non-empty string
+        - find_sessions, when given, is a callable returning ( path, session_id, persona dict ) tuples
+
+    Ensures:
+        - returns ( seat_hash, None ) when exactly one live seat holds the persona
+        - returns ( None, error ) when none does; the error names the live personas, or says none are live
+        - returns ( None, error ) when two or more do; the error names every seat hash, and none is guessed
+        - names are compared with canonical_persona_key, the store's own normalizer ("María" matches "maria")
+        - find_sessions defaults to session_bridge.find_active_voice_persona_sessions
+    """
+    from lupin_cli.claude_code.hooks.lib import session_bridge
+
+    if find_sessions is None: find_sessions = session_bridge.find_active_voice_persona_sessions
+
+    wanted  = session_bridge.canonical_persona_key( persona_name )
+    seats   = find_sessions()
+    matches = [ sid[ :8 ] for _path, sid, persona in seats
+                if session_bridge.canonical_persona_key( persona.get( "name" ) ) == wanted ]
+
+    if len( matches ) == 1:
+        return matches[ 0 ], None
+    if matches:
+        return None, f"{len( matches )} live seats hold persona '{wanted}' ({', '.join( matches )}); name one with --job-id"
+
+    live = sorted( { session_bridge.canonical_persona_key( persona.get( "name" ) ) for _path, _sid, persona in seats } )
+    return None, f"no live seat holds persona '{wanted}' on this host (live personas: {', '.join( live ) if live else 'none'})"
+
+
 def validate_environment() -> bool:
     """
     Validate environment setup for the notification system.
@@ -393,8 +430,8 @@ Environment Variables:
     parser.add_argument(
         "--type",
         choices=["task", "progress", "alert", "custom", "info", "user_initiated_message"],
-        default="custom",
-        help="Notification type (default: custom)"
+        default=None,
+        help="Notification type (default: custom, or user_initiated_message with --to-persona)"
     )
 
     parser.add_argument(
@@ -435,7 +472,15 @@ Environment Variables:
         help="Sender ID (e.g., claude.code@lupin.deepily.ai). Auto-extracted from [PREFIX] in message if not provided."
     )
 
-    parser.add_argument(
+    target_group = parser.add_mutually_exclusive_group()
+
+    target_group.add_argument(
+        "--to-persona",
+        help="Route to the one live Claude Code seat on this host holding this voice persona (e.g. maria). "
+             "Looks up its seat hash at send time; defaults --type to user_initiated_message and --direction to ai_to_ai."
+    )
+
+    target_group.add_argument(
         "--job-id",
         help="Route to one target: an agentic job id (e.g. dr-a1b2c3d4) or a Claude Code seat hash (8 hex, e.g. 4ce5bf22). "
              "A seat accepts it only with --type user_initiated_message."
@@ -466,17 +511,32 @@ Environment Variables:
         is_valid = validate_environment()
         sys.exit( 0 if is_valid else 1 )
 
+    job_id    = args.job_id
+    direction = args.direction
+    note_type = args.type or "custom"
+
+    if args.to_persona:
+        if args.type not in ( None, "user_initiated_message" ):
+            print( f"✗ --to-persona needs --type user_initiated_message (a seat ignores '{args.type}')", file=sys.stderr )
+            sys.exit( 1 )
+        job_id, error = resolve_persona_seat_hash( args.to_persona )
+        if error:
+            print( f"✗ {error}", file=sys.stderr )
+            sys.exit( 1 )
+        note_type = "user_initiated_message"
+        if direction is None: direction = "ai_to_ai"
+
     try:
         # Construct and validate request model (automatic Pydantic validation)
         request = AsyncNotificationRequest(
             message           = args.message,
-            notification_type = NotificationType( args.type ),
+            notification_type = NotificationType( note_type ),
             priority          = NotificationPriority( args.priority ),
             target_user       = args.target_user,
             timeout           = args.timeout,
             sender_id         = args.sender_id,
-            job_id            = args.job_id,
-            direction         = args.direction
+            job_id            = job_id,
+            direction         = direction
         )
 
     except ValidationError as e:

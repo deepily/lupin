@@ -101,3 +101,119 @@ class TestCliFlags:
         code, request = self.run_main( [ "x", "--job-id", "agy-inbox" ] )
         assert code == 1
         assert request is None
+
+
+def _live_seat( session_id, persona_name ):
+    """
+    Build one entry as find_active_voice_persona_sessions returns it.
+
+    Requires:
+        - session_id is a full session id string
+        - persona_name is a voice-pool name, as the bridge stores it
+
+    Ensures:
+        - returns ( bridge path, session id, persona dict )
+    """
+    return ( f"/sessions/cc-{session_id[:4]}.json", session_id, { "name": persona_name } )
+
+
+class TestPersonaLookup:
+    """
+    A sender names the seat by persona, so nobody copies Maria's seat hash each day.
+
+    The seat hash is the first 8 characters of the session id, and a new Claude Code
+    process gets a new one. The live bridges on the same host already map persona to id.
+    """
+
+    def test_one_live_seat_with_the_persona_gives_its_seat_hash( self ):
+        seats = [ _live_seat( "4ce5bf22-aaaa-bbbb-cccc-000000000001", "maria" ),
+                  _live_seat( "0227ceb8-aaaa-bbbb-cccc-000000000002", "mr radio" ) ]
+        seat_hash, error = nua.resolve_persona_seat_hash( "maria", find_sessions=lambda: seats )
+        assert ( seat_hash, error ) == ( "4ce5bf22", None )
+
+    @pytest.mark.parametrize( "spoken", [ "María", "MARIA", " maria " ] )
+    def test_the_name_is_matched_as_the_store_matches_it( self, spoken ):
+        seats = [ _live_seat( "4ce5bf22-aaaa-bbbb-cccc-000000000001", "maria" ) ]
+        assert nua.resolve_persona_seat_hash( spoken, find_sessions=lambda: seats )[ 0 ] == "4ce5bf22"
+
+    def test_no_live_seat_names_the_persona_and_the_live_ones( self ):
+        seats = [ _live_seat( "0227ceb8-aaaa-bbbb-cccc-000000000002", "mr radio" ) ]
+        seat_hash, error = nua.resolve_persona_seat_hash( "maria", find_sessions=lambda: seats )
+        assert seat_hash is None
+        assert "maria" in error and "mr radio" in error
+
+    def test_no_live_seats_at_all_says_none_are_live( self ):
+        seat_hash, error = nua.resolve_persona_seat_hash( "maria", find_sessions=lambda: [] )
+        assert seat_hash is None
+        assert "none" in error
+
+    def test_two_live_seats_with_the_persona_refuse_rather_than_guess( self ):
+        seats = [ _live_seat( "4ce5bf22-aaaa-bbbb-cccc-000000000001", "maria" ),
+                  _live_seat( "9abc0123-aaaa-bbbb-cccc-000000000003", "maria" ) ]
+        seat_hash, error = nua.resolve_persona_seat_hash( "maria", find_sessions=lambda: seats )
+        assert seat_hash is None
+        assert "4ce5bf22" in error and "9abc0123" in error
+
+    def test_the_default_lookup_reads_a_real_bridge_file( self, tmp_path, monkeypatch ):
+        import json, os
+        from lupin_cli.claude_code.hooks.lib import session_bridge
+        bridge = tmp_path / f"cc-{os.getpid()}.json"
+        bridge.write_text( json.dumps( { "session_id"        : "4ce5bf22-aaaa-bbbb-cccc-000000000001",
+                                         "stable_session_id" : "4ce5bf22-aaaa-bbbb-cccc-000000000001",
+                                         "voice_persona"     : { "name": "maria", "display_name": "María" } } ) )
+        monkeypatch.setattr( session_bridge, "SESSION_DIR", tmp_path )
+        assert nua.resolve_persona_seat_hash( "maria" ) == ( "4ce5bf22", None )
+
+
+class TestToPersonaFlag( TestCliFlags ):
+
+    def run_with_seats( self, argv, seats ):
+        """
+        Run the CLI with a fixed set of live seats.
+
+        Requires:
+            - argv is the argument list after the program name
+            - seats is what find_active_voice_persona_sessions would return
+
+        Ensures:
+            - returns ( exit code, the request passed to notify_user_async or None )
+        """
+        from lupin_cli.claude_code.hooks.lib import session_bridge
+        with patch.object( session_bridge, "find_active_voice_persona_sessions", return_value=seats ):
+            return self.run_main( argv )
+
+    def test_to_persona_fills_the_seat_hash_the_seat_type_and_peer_direction( self ):
+        seats = [ _live_seat( "4ce5bf22-aaaa-bbbb-cccc-000000000001", "maria" ) ]
+        code, request = self.run_with_seats( [ "plan ready", "--to-persona", "maria" ], seats )
+        assert code == 0
+        assert request.job_id            == "4ce5bf22"
+        assert request.direction         == "ai_to_ai"
+        assert request.notification_type == NotificationType.USER_INITIATED_MESSAGE
+
+    def test_a_named_direction_is_kept( self ):
+        seats = [ _live_seat( "4ce5bf22-aaaa-bbbb-cccc-000000000001", "maria" ) ]
+        code, request = self.run_with_seats( [ "x", "--to-persona", "maria", "--direction", "human_to_ai" ], seats )
+        assert code == 0
+        assert request.direction == "human_to_ai"
+
+    def test_a_persona_with_no_live_seat_exits_one_before_sending( self, capsys ):
+        code, request = self.run_with_seats( [ "x", "--to-persona", "maria" ], [] )
+        assert code == 1
+        assert request is None
+        assert "maria" in capsys.readouterr().err
+
+    def test_to_persona_with_another_type_is_refused( self ):
+        seats = [ _live_seat( "4ce5bf22-aaaa-bbbb-cccc-000000000001", "maria" ) ]
+        code, request = self.run_with_seats( [ "x", "--to-persona", "maria", "--type", "task" ], seats )
+        assert code == 1
+        assert request is None
+
+    def test_to_persona_and_job_id_together_are_refused( self ):
+        code, request = self.run_with_seats( [ "x", "--to-persona", "maria", "--job-id", "4ce5bf22" ], [] )
+        assert code == 2
+        assert request is None
+
+    def test_without_to_persona_the_type_default_is_still_custom( self ):
+        code, request = self.run_main( [ "plain" ] )
+        assert code == 0
+        assert request.notification_type == NotificationType.CUSTOM

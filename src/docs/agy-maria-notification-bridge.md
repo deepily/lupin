@@ -38,7 +38,26 @@ LUPIN_ROOT=/mnt/lupin-data/lupin PYTHONPATH=/mnt/lupin-data/lupin/src \
 
 **Success:** the command prints `✓ Notification sent: queued`. The seat's log `~/.claude/lupin-sessions/cc-listener-<hash>.log` gains an `Injected message via tmux` line.
 
-**Seat identity:** the hash is the seat's stable session id. The bridge code keeps it across a `/clear` (`session_bridge.py`, "survives context clears"). A new Claude Code process gets a new hash, so look it up again after a restart.
+**Seat identity:** the hash is the seat's stable session id. The bridge code keeps it across a `/clear` (`session_bridge.py`, "survives context clears"). A new Claude Code process gets a new hash.
+
+**Name the seat by persona instead:** `--to-persona maria` replaces the three flags above. At send time it reads the live session bridges on the same host and finds the one seat holding that voice persona. It fills `--job-id` with that seat's hash, `--type` with `user_initiated_message` and `--direction` with `ai_to_ai`. A `--direction` you name is kept. So a restart needs nothing copied.
+
+```bash
+LUPIN_ROOT=/mnt/lupin-data/lupin PYTHONPATH=/mnt/lupin-data/lupin/src \
+~/.venv-lupin-mcp/bin/python -m lupin_cli.notifications.notify_user_async \
+    "Plan for step 3 is ready: <details>" --to-persona maria \
+    --sender-id agy.planner@lupin.deepily.ai
+```
+
+| Case | Result |
+|---|---|
+| One live seat holds the persona | sent to its hash |
+| None does | exit 1 before sending, naming the personas that are live |
+| Two or more do | exit 1 before sending, naming every hash; pick one with `--job-id` |
+| `--to-persona` with `--job-id` | refused by the argument parser (exit 2) |
+| `--to-persona` with a `--type` other than `user_initiated_message` | exit 1, because the seat would ignore it |
+
+Names match the way the task store matches them, so `María`, `MARIA` and `maria` are the same persona. It works only on the host where the seat runs, because the bridges are local files.
 
 ## Direction 2: the seat sends to the outside process
 
