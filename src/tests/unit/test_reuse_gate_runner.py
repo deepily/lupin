@@ -72,7 +72,7 @@ def env( tmp_path, repo ):
     ( data / "search-records" / f"{SID}.json" ).write_text( REAL_RECORD.read_text( encoding="utf-8" ), encoding="utf-8" )
     ini = tmp_path / "lupin-app.ini"
     since = subprocess.run( [ "git", "-C", str( repo ), "rev-parse", "main" ], capture_output=True, text=True, check=True, env=_scratch_env() ).stdout.strip()
-    ini.write_text( f"[x]\nreuse review gating = true\nreuse merge gate since = {since}\nreuse searched since = {since}\n", encoding="utf-8" )
+    ini.write_text( f"[x]\nreuse review gating = true\nreuse merge gate since = {since}\nreuse searched since = {since}\nreuse shortlist since = {since}\n", encoding="utf-8" )
     return dict( _scratch_env(), LUPIN_REUSE_DATA_DIR=str( data ), LUPIN_REUSE_REVIEW_INI=str( ini ) )
 
 

@@ -210,6 +210,25 @@ def _receipt_symbol( data, receipt_id ):
     return doc[ "query" ] if doc.get( "tool" ) == "fetch_similar" and isinstance( doc.get( "query" ), str ) else None
 
 
+def receipt_shortlist( data_dir, receipt_id ):
+    """
+    Read the shortlist a lookup receipt returned.
+
+    Requires:
+        - data_dir holds the receipts folder
+
+    Ensures:
+        - returns the candidate ids of the receipt's `shortlist`, in its order, for a readable `check_exists` or `fetch_similar` receipt
+        - returns None when the id is not 16 hex characters, or the file is missing, unreadable, of another tool, or has no shortlist list
+        - a shortlist entry that is not an object with an id is left out
+        - an id that is not 16 hex characters is never turned into a path
+    """
+    if not isinstance( receipt_id, str ) or not RECEIPT_ID_RE.fullmatch( receipt_id ): return None
+    doc = load_json_dict( pathlib.Path( data_dir ) / "receipts" / f"{receipt_id}.json" )
+    if doc.get( "tool" ) not in RECEIPT_TOOLS or not isinstance( doc.get( "shortlist" ), list ): return None
+    return [ c[ "id" ] for c in doc[ "shortlist" ] if isinstance( c, dict ) and "id" in c ]
+
+
 def _usable_search( data, r ):
     """
     Read the search record behind one logged `record_search` call.

@@ -17,7 +17,7 @@ import pathlib
 import re
 
 from cosa.repo.symindex.spec import SCRIPT_SUFFIXES, repo_keys, skipped, spec_for
-from lupin_mcp.reuse_exit_gate import EXCLUDED_PREFIX, EXCLUDED_TOKEN, unparsed_ruling_lines
+from lupin_mcp.reuse_exit_gate import EXCLUDED_PREFIX, EXCLUDED_TOKEN, NO_CANDIDATE, unparsed_ruling_lines
 
 UNINDEXED_TOKEN  = "unindexed"                                      # the receipt and search token for a file outside the index
 KIND_PAIRS      = { "DUPLICATE": "REUSED", "EXTEND": "EXTENDED", "DISTINCT": "WROTE_NEW" }   # a ruling kind and the outcome kind that goes with it (reviewer skill, step 4)
@@ -193,16 +193,36 @@ def missing_outcome_refusals( added, outcomes, rulings ):
              for sym in added if sym not in with_outcome and not any( row[ "receipt" ] in with_outcome for row in rulings.get( sym, [] ) ) ]
 
 
-def missing_searched_refusals( rulings, searched ):
+def missing_searched_refusals( rulings, searched, shortlists, search_candidates ):
     """
-    Name the ruled definitions that have no `SEARCHED` line.
+    Name the ruled definitions whose `SEARCHED` lines do not match the lookups they cite.
 
     Requires:
         - rulings is what reuse_exit_gate.parse_rulings returns; searched is what parse_searched returns, over the same added documents
+        - shortlists is { receipt id: [ candidate ids ] or None }, what reuse_exit_gate.receipt_shortlist returns for the receipts the rulings cite
+        - search_candidates is { search id: [ candidate ids ] }, the candidates each logged `record_search` call recorded
     Ensures:
-        - a definition passes when `searched` holds at least one search under its symbol id; a `none` line counts, since it is the line for an empty search
-        - returns [ { symbol, reason } ] in the order of rulings, one per ruled definition with none, the reason naming it
+        - a definition with no search under its symbol id is named once, as before; a `none` line counts as a search
+        - otherwise its shortlist is the union of the readable shortlists of the receipts its rulings cite, in order
+        - each shortlisted candidate with no `SEARCHED` line under the symbol is named, so lines written only from a word-match search are refused
+        - each `SEARCHED` candidate that is in neither that shortlist nor the recorded candidates of the search its line cites is named
+        - a definition whose rulings cite no readable receipt (a token, or a file the log names and the folder lacks) is judged on presence alone
+        - returns [ { symbol, reason } ] in the order of rulings, then shortlist order, then document order
         - the lines judged are the ones the caller read, so a ruling from before the gate's `since` commit is never here
     """
-    return [ { "symbol": sym, "reason": f"{sym} has a RULING line and no SEARCHED line; the reviewer skill needs one per shortlisted candidate, or a `none` line for an empty search" }
-             for sym in rulings if not searched.get( sym ) ]
+    out = []
+    for sym, rows in rulings.items():
+        lines = searched.get( sym )
+        if not lines:
+            out.append( { "symbol": sym, "reason": f"{sym} has a RULING line and no SEARCHED line; the reviewer skill needs one per shortlisted candidate, or a `none` line for an empty search" } )
+            continue
+        cited = [ row[ "receipt" ] for row in rows if shortlists.get( row[ "receipt" ] ) is not None ]
+        if not cited: continue
+        shortlist = list( dict.fromkeys( c for rid in cited for c in shortlists[ rid ] ) )
+        named     = { c for cands in lines.values() for c in cands if c != NO_CANDIDATE }
+        receipts  = ", ".join( dict.fromkeys( cited ) )
+        out += [ { "symbol": sym, "reason": f"{sym}: {c} is on the shortlist of receipt {receipts} and has no SEARCHED line" } for c in shortlist if c not in named ]
+        for sid, cands in lines.items():
+            out += [ { "symbol": sym, "reason": f"{sym}: SEARCHED names {c}, which is neither on the shortlist of receipt {receipts} nor a recorded candidate of {sid}" }
+                     for c in cands if c != NO_CANDIDATE and c not in shortlist and c not in search_candidates.get( sid, [] ) ]
+    return out

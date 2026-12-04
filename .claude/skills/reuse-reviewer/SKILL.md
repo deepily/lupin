@@ -57,8 +57,11 @@ Plan: `src/rnd/v0.2.2/2026.09.30-wiki-and-jev-for-code-reuse-review/2026.09.30-r
    `record_search( receipt_id )` with the receipt from the `fetch_similar` call. It makes no model call. It
    searches the working tree for three to six terms and returns the five nearest definitions and a
    `search_id`. Add terms of your own with `extra_terms`. With no receipt, pass `entry` and `language`
-   instead. Read the source of each candidate it names. Then write one line per candidate you read, in
-   the review document:
+   instead. Read the source of each candidate it names. The search matches words, so its candidates are
+   usually not the shortlist. Write one line for every candidate on the receipt's shortlist **and** one
+   for every candidate the search names, in the review document. The merge gate
+   (`src/lupin_mcp/reuse_outcome.py`, `missing_searched_refusals`) refuses a shortlisted candidate with
+   no line, and a line whose candidate is in neither list:
 
    ```text
    SEARCHED <symbol id> :: <search id> :: <candidate id> :: SAME_JOB | RELATED | UNRELATED :: <why>
