@@ -282,3 +282,5 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 **Code reuse review**: [**The MP3 upload answers 502 when the model server fails (2026-12-02)**](v0.2.5/2026.12.02-transcribe-upstream-502-reuse-review.md) — row `2521aaeb`. The rulings and outcome lines for `ModelServerHTTPError` in `speech_to_text_provider.py`.
 
 **Code reuse review**: [**The VM test server checks that its tester signs in (2026-12-02)**](v0.2.5/2026.12.02-test-vm-tester-login-reuse-review.md) — row `114e469a`. The rulings and outcome lines for `check_credentials` and `check_test_login.py`.
+
+**Code reuse review**: [**cron-job.sh picks the interpreter that can import what job_run needs (2026-12-04)**](v0.2.5/2026.12.04-cron-job-interpreter-reuse-review.md) — row `264a6318`. The ruling and outcome line for `load_runtime`.
