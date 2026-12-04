@@ -1,7 +1,7 @@
 """
 Unit tests for the two helpers that replaced copied bodies.
 
-They are cosa_voice_mcp._reuse_call (four reuse tool wrappers) and
+They are reuse_mcp_server._reuse_call (the five reuse tool wrappers) and
 reuse_flip._sweeper_factory (four sweeper builders).
 """
 
@@ -13,6 +13,7 @@ import pytest
 
 import lupin_mcp.cosa_voice_mcp as cvm
 from lupin_mcp import reuse_flip as rf
+from lupin_mcp import reuse_mcp_server as rms
 from lupin_mcp import reuse_pack as rp
 from lupin_mcp import reuse_tools as rt
 
@@ -22,20 +23,20 @@ class TestReuseCall:
     def test_it_builds_the_context_for_root_and_calls_the_named_impl_with_args_then_ctx( self ):
         with patch.object( rt, "context_from_environment", return_value="CTX" ) as ctx_fn, \
              patch.object( rt, "replay_impl", return_value={ "ok": 1 } ) as impl:
-            assert cvm._reuse_call( "replay_impl", "/some/root", "rid" ) == { "ok": 1 }
+            assert rms._reuse_call( "replay_impl", "/some/root", "rid" ) == { "ok": 1 }
         ctx_fn.assert_called_once_with( "/some/root" )
         impl.assert_called_once_with( "rid", "CTX" )
 
     def test_a_failing_context_answers_with_the_unavailable_dict( self ):
         with patch.object( rt, "context_from_environment", side_effect=RuntimeError( "boom" ) ):
-            assert cvm._reuse_call( "check_exists_impl", None, "need" ) == \
+            assert rms._reuse_call( "check_exists_impl", None, "need" ) == \
                    { "status": "error", "error": "REUSE_TOOLS_UNAVAILABLE", "detail": "RuntimeError: boom" }
 
     def test_a_failing_import_answers_with_the_unavailable_dict( self, monkeypatch ):
         import lupin_mcp
         monkeypatch.delattr( lupin_mcp, "reuse_tools" )
         monkeypatch.setitem( sys.modules, "lupin_mcp.reuse_tools", None )
-        answer = cvm._reuse_call( "check_exists_impl", None, "need" )
+        answer = rms._reuse_call( "check_exists_impl", None, "need" )
         assert answer["error"] == "REUSE_TOOLS_UNAVAILABLE" and answer["detail"].startswith( "ModuleNotFoundError" )
 
     @pytest.mark.parametrize( "tool, impl, arg_name, arg, given, sent", [
@@ -51,10 +52,34 @@ class TestReuseCall:
         async def run():
             registered = await cvm.mcp.get_tool( tool )
             return await registered.run( { arg_name: arg, "root": "/r", **given } )
-        with patch.object( cvm, "_reuse_call", return_value={ "answer": tool } ) as call:
+        with patch.object( rms, "_reuse_call", return_value={ "answer": tool } ) as call:
             result = asyncio.run( run() )
         assert result.structured_content == { "answer": tool }
         call.assert_called_once_with( impl, "/r", arg, **sent )
+
+    def test_record_search_sends_its_five_arguments_and_the_search_module( self ):
+        async def run():
+            registered = await rms.mcp.get_tool( "record_search" )
+            return await registered.run( { "receipt_id": "r1", "extra_terms": [ "a", "b", "c" ], "root": "/r" } )
+        with patch.object( rms, "_reuse_call", return_value={ "answer": "rs" } ) as call:
+            result = asyncio.run( run() )
+        assert result.structured_content == { "answer": "rs" }
+        call.assert_called_once_with( "record_search_impl", "/r", "r1", None, [ "a", "b", "c" ], None, module="reuse_search" )
+
+    def test_a_module_other_than_reuse_tools_is_imported_by_name( self ):
+        from lupin_mcp import reuse_search as rsearch
+        with patch.object( rt, "context_from_environment", return_value="CTX" ), \
+             patch.object( rsearch, "record_search_impl", return_value={ "ok": 2 } ) as impl:
+            assert rms._reuse_call( "record_search_impl", "/r", "rid", module="reuse_search" ) == { "ok": 2 }
+        impl.assert_called_once_with( "rid", "CTX" )
+
+    def test_both_servers_register_the_same_five_tool_objects( self ):
+        # the voice server and the standalone reuse server serve one set of tools, so a seat sees the same answers from either
+        async def names( server ):
+            return { name: tool for name, tool in ( await server.get_tools() ).items() if name in { t.name for t in rms.TOOLS } }
+        alone, voice = asyncio.run( names( rms.mcp ) ), asyncio.run( names( cvm.mcp ) )
+        assert sorted( alone ) == [ "check_exists", "fetch_similar", "read_capability", "record_search", "replay" ]
+        assert all( voice[ name ] is alone[ name ] for name in alone )
 
 
 class TestSweeperFactory:

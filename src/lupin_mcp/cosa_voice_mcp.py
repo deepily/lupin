@@ -42,9 +42,7 @@ if __name__ == "__main__":
     from lupin_mcp.jsonrpc_stdout import reserve_stdout_for_jsonrpc
     reserve_stdout_for_jsonrpc()
 
-import anyio
 import functools
-import importlib
 import logging
 import os
 import re
@@ -62,6 +60,8 @@ from fastmcp import FastMCP
 from lupin_mcp.persona_normalization import dm_topic_for as _derive_dm_topic
 from lupin_mcp.fleet_report_tools import mark_fleet_report_tool, publish_fleet_report_impl
 from lupin_mcp import validation_alert_throttle
+from lupin_mcp import reuse_mcp_server
+from lupin_mcp.offloaded_tool import offloaded_tool as _offloaded_tool
 
 # Import from lupin_cli.notifications (the notification library)
 from lupin_cli.notifications.notification_models import (
@@ -1443,67 +1443,6 @@ def _with_idempotency_key( request ):
     return request
 
 
-def _offloaded_tool( fn ):
-    """
-    Register a BLOCKING sync handler as an ASYNC tool that runs off the event loop.
-
-    THE DEFECT THIS CLOSES (row 97ff4426, Rick's ruling 2026-09-05). FastMCP calls
-    a sync tool INLINE on the event loop — `func_metadata.py:92-95` is literally
-    `if fn_is_async: await fn(...) else: fn(...)`, with no `anyio.to_thread`
-    anywhere on the tool path. cosa-voice is registered STDIO, so a session has ONE
-    subprocess serving every verb. While a human-waiting ask is in flight — up to
-    `timeout_seconds + 10`, i.e. 610s at the fleet's 600 — that subprocess services
-    NOTHING: not a second tool call, not a read of stdin, not a keepalive. From the
-    caller's side the wait looks unbounded while every bound inside the ask still
-    holds.
-
-    🔴 `async def` ALONE IS A MEASURED NO-OP, AND THAT IS THE TRAP THIS HELPER
-    EXISTS TO REMOVE. Heartbeats counted during a 1s call, real `Tool.run`
-    dispatch, one variable:
-
-        def  (the old shape)                ->   0
-        async def, body still blocking      ->   0     <- IDENTICAL TO THE DEFECT
-        async def + to_thread (this helper) ->  19
-
-    An `async def` that calls a blocking function still owns the loop, and every
-    test passes either way. So the offload is the fix and the keyword is not; the
-    two are welded together here so a future edit cannot keep one and drop the
-    other.
-
-    SCOPE — the five handlers that block pending a HUMAN, and deliberately not the
-    other 25, which block for milliseconds on an HTTP call. Harm scales with
-    DURATION, and 30 handlers of blast radius against a defect that bites on five
-    is the trade Rick declined.
-
-    ⚠️ THE WAIT IS UNCHANGED. Same duration, same answer, same blocking for the
-    caller — a purposely-blocking call must keep blocking. The ONLY thing that
-    changes is that OTHER calls in the session stop sitting unread.
-
-    Requires:
-        - fn is a synchronous callable (never a coroutine function)
-
-    Ensures:
-        - returns a coroutine function whose __doc__, __name__ and signature are
-          fn's, so FastMCP's schema and tool description are byte-identical to
-          what the un-wrapped handler produced
-        - awaiting it runs fn in a worker thread and returns fn's return value
-        - exceptions raised by fn propagate to the awaiting caller unchanged
-        - the wrapper carries `.sync`, the original callable, for the IN-PROCESS
-          callers that must not spin an event loop to ask a question
-
-    ⚠️ Cancellation is UNCHANGED, not improved: `to_thread.run_sync` defaults to
-    non-cancellable, exactly as an inline sync call was. A client that walks away
-    still leaves the ask running to its own timeout.
-    """
-    @functools.wraps( fn )
-    async def _async( *args, **kwargs ):
-        return await anyio.to_thread.run_sync( functools.partial( fn, *args, **kwargs ) )
-
-    # Explicit escape hatch, not an attribute-fishing fallback: an in-process caller
-    # already on a thread (self_respin_core._default_ask) needs the sync callable and
-    # must fail loudly if this helper ever stops providing it.
-    _async.sync = fn
-    return _async
 
 
 @mcp.tool
@@ -4988,136 +4927,13 @@ def task_edit(
 
 
 # ============================================================================
-# Reuse-review tools: check_exists, fetch_similar, read_capability, replay
+# Reuse-review tools: check_exists, fetch_similar, read_capability, record_search, replay
 # ============================================================================
 #
-# The logic lives in lupin_mcp/reuse_tools.py and is imported INSIDE each wrapper, never at
-# module level, so a failure in that module cannot stop the voice tools from loading. A
-# wrapper that cannot import it answers with an error dict. Design of record:
-# src/rnd/v0.2.2/2026.09.30-wiki-and-jev-for-code-reuse-review/ (implementation plan, section 5).
-# A fix to these tools reaches a seat only when its MCP server restarts; /clear does not reload it.
+# They live in lupin_mcp/reuse_mcp_server.py, which a seat can also run on its own. The voice
+# server registers the same tool objects so every seat keeps them.
 
-
-def _reuse_unavailable( e ) -> dict:
-    """Ensures: returns the error dict a reuse wrapper answers with when reuse_tools cannot be used."""
-    return { "status": "error", "error": "REUSE_TOOLS_UNAVAILABLE", "detail": f"{type( e ).__name__}: {e}" }
-
-
-def _reuse_call( impl_name, root, *args, module="reuse_tools", **kw ) -> dict:
-    """
-    Run one reuse_tools implementation for a wrapper, or say why it cannot run.
-
-    Requires:
-        - impl_name names a function in lupin_mcp.<module>, reuse_tools unless module says otherwise, that takes ( *args, ctx, **kw )
-    Ensures:
-        - imports reuse_tools and builds its context for root; if either fails, returns _reuse_unavailable
-        - otherwise returns <module>.<impl_name>( *args, ctx, **kw )
-    """
-    try:
-        from lupin_mcp import reuse_tools
-        ctx = reuse_tools.context_from_environment( root )
-    except Exception as e:
-        return _reuse_unavailable( e )
-    home = reuse_tools if module == "reuse_tools" else importlib.import_module( f"lupin_mcp.{module}" )
-    return getattr( home, impl_name )( *args, ctx, **kw )
-
-
-@mcp.tool
-@_offloaded_tool
-def check_exists( need: str, language: Optional[ str ] = None, root: Optional[ str ] = None, include_tests: bool = False ) -> dict:
-    """
-    Should this be built? Gives a verdict and the existing symbols that may do it.
-
-    Describe the need in one or two sentences before writing new code. The answer carries a
-    shortlist of existing symbols, the nearest entries, and a receipt_id to cite. UNCERTAIN_READ_SOURCE
-    always carries a `cause`; it means read the source of the shortlist and nearest entries, and is
-    never a guess. The cause NO_MATCH (nothing relevant found) does not rule the need distinct: read the nearest entries first.
-
-    The language argument is mandatory: py, ts, dart, or all. The search covers that language only,
-    and all is the explicit choice to look across languages. A call without it answers LANGUAGE_REQUIRED.
-
-    Args:
-        need: what the new code would do
-        language: py, ts, dart or all (required; there is no default)
-        root: repository root to check; default is the git root of the working directory
-        include_tests: also ask the test files (default false); the call then sweeps every record, so it is slower and dearer
-    """
-    return _reuse_call( "check_exists_impl", root, need, language=language, include_tests=include_tests )
-
-
-@mcp.tool
-@_offloaded_tool
-def fetch_similar( entry: str, language: Optional[ str ] = None, root: Optional[ str ] = None, include_tests: bool = False ) -> dict:
-    """
-    What does this symbol resemble? Returns the shortlist of similar existing symbols and a receipt_id.
-
-    Use it on each new definition in a diff. `entry` is the symbol id as listed in the index, for
-    example "cosa.rest.task_store_owed.park_reason_is_stale". The symbol itself is excluded.
-
-    The language argument is mandatory: py, ts, dart, or all. It is never inferred from the entry,
-    so a language other than the entry's own is a deliberate cross-language look. A call without it answers LANGUAGE_REQUIRED.
-
-    For a Python entry the answer also holds same_body. It lists definitions whose body matches once names and
-    docstrings are ignored. The code is compared, not judged by the model. Read each one. null means nothing was compared.
-
-    Args:
-        entry: symbol id
-        language: py, ts, dart or all (required; there is no default)
-        root: repository root; default is the git root of the working directory
-        include_tests: also look among the test files (default false), and accept a test definition as the entry
-    """
-    return _reuse_call( "fetch_similar_impl", root, entry, language=language, include_tests=include_tests )
-
-
-@mcp.tool
-@_offloaded_tool
-def read_capability( names: list, root: Optional[ str ] = None ) -> dict:
-    """
-    Read capability pages from the code wiki by slug. No model call; returns the page text and a receipt_id.
-
-    Args:
-        names: capability slugs, for example ["task-store"]
-        root: repository root; default is the git root of the working directory
-    """
-    return _reuse_call( "read_capability_impl", root, names )
-
-
-@mcp.tool
-@_offloaded_tool
-def record_search( receipt_id: Optional[ str ] = None, entry: Optional[ str ] = None, extra_terms: Optional[ list ] = None,
-                   language: Optional[ str ] = None, root: Optional[ str ] = None ) -> dict:
-    """
-    Search the tree for the nearest existing code and record the search. No model call.
-
-    Run it before ruling that new code is distinct. It searches the working tree for three to six terms
-    and returns the five nearest definitions and a search_id to cite. Read each candidate's source.
-    Give exactly one of receipt_id and entry. An entry has no receipt, so it needs a language: py, ts, dart or all, with no default.
-
-    Args:
-        receipt_id: id returned by check_exists or fetch_similar
-        entry: symbol id, when there is no receipt
-        extra_terms: terms to add to the derived ones, three to six in all
-        language: for an entry search only; py, ts, dart or all
-        root: repository root; default is the git root of the working directory
-    """
-    return _reuse_call( "record_search_impl", root, receipt_id, entry, extra_terms, language, module="reuse_search" )
-
-
-@mcp.tool
-@_offloaded_tool
-def replay( receipt_id: str, root: Optional[ str ] = None ) -> dict:
-    """
-    Re-check a receipt_id: the stored result, a re-run against the frozen index, and a re-run at HEAD.
-
-    The frozen re-run tests that the receipt's inputs reproduce its result. The HEAD re-run tests
-    whether the code or the model still agrees. A damaged or missing input answers with a named
-    error and never a verdict.
-
-    Args:
-        receipt_id: id returned by another reuse tool
-        root: repository root; default is the git root of the working directory
-    """
-    return _reuse_call( "replay_impl", root, receipt_id )
+for _reuse_tool in reuse_mcp_server.TOOLS: mcp.add_tool( _reuse_tool )
 
 
 @mcp.tool
