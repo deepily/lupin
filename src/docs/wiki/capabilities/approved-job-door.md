@@ -7,7 +7,7 @@ pins:
   - cosa.rest.approved_jobs.validated_options@78146f1e94
   - cosa.rest.routers.approved_jobs.AskJobIn@a3150bd857
   - cosa.rest.routers.approved_jobs.ask_for_a_job@750640510e
-  - cosa.rest.routers.approved_jobs.approved_job_card_status@c85d59f42f
+  - cosa.rest.routers.approved_jobs.approved_job_card_status@13d9ce5003
 ---
 # The approved-job door
 
@@ -37,4 +37,4 @@ A session proposes a job of a document; a person's yes starts it, as that person
 ## State words
 - `waiting`: open, or a login yes or the default yes stands and no job is recorded yet. `started`, with `job_id`. `declined` for a no or a neither.
 - `expired` for a card closed with no answer and no default yes. `refused`, with a `code`, for a card that cannot start a job.
-- A yes posted with an API key is refused before it is stored, so the card reads `waiting`. A key yes stored before that check existed reads `api_key_yes`; a yes not stamped as the recipient's own login reads `not_recipient`. The start codes arrive with the start function, listed in the plan.
+- A yes posted with an API key is refused before it is stored, so the card reads `waiting`. A key yes stored before that check existed reads `api_key_yes`; a yes not stamped as the recipient's own login reads `not_recipient`. The start function and its codes are on [[approved-job-start]].

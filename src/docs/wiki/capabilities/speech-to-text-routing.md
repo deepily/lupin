@@ -6,7 +6,7 @@ pins:
   - cosa.memory.speech_to_text_provider.ModelServerHTTPError@74a1e4ec5d
   - cosa.memory.speech_to_text_provider.SpeechToTextProvider.transcribe@0a0b07b325
   - cosa.memory.speech_to_text_provider.SpeechToTextProvider.declare_in_process_owner@098b04c17a
-  - cosa.rest.routers.speech.upload_and_transcribe_mp3_file@1f87602e66
+  - cosa.rest.routers.speech.upload_and_transcribe_mp3_file@da1713ef1f
   - cosa.rest.routers.speech.upload_and_transcribe_wav_file@9df3a560c9
   - cosa.rest.routers.speech.save_audio_upload@eb408b4df7
 ---
@@ -35,6 +35,6 @@ One singleton, `SpeechToTextProvider`, sends audio to in-process Whisper or to t
 
 ## Invariants
 - Local mode with no pipeline passed raises `RuntimeError`. So do a missing API key, an unreadable file, an unreachable server and a reply without `text`. A non-200 reply raises `ModelServerHTTPError`, a `RuntimeError` carrying `status_code` and `reason`. The reason is the body's first 200 characters, or the status and its standard phrase when the body is HTML.
-- The MP3 and WAV doors turn that error into a fixed-text 500, never the exception text. Out-of-memory becomes 503 with `Retry-After: 5`.
+- The MP3 and WAV doors turn that error into a fixed-text 500, never the exception text. A model server 5xx is a 502 naming its status and reason instead. Out-of-memory becomes 503 with `Retry-After: 5`.
 - The saved name is `<uid8>-<time>-<random><suffix>`, with `anon` when no user id survives cleaning. A failed write removes the file.
 - The WAV door, `/api/v2/ask-audio` and `/api/v2/transcribe` answer 422 for an empty transcript. The MP3 door has no such check.

@@ -5,7 +5,7 @@ pins:
   - cosa.rest.approved_jobs.approved_card_payload@2fd4d73a47
   - cosa.rest.approved_jobs.approved_payload_shape_ok@d0f8b03021
   - cosa.rest.approved_jobs.approved_card_text@bd979f48e3
-  - cosa.rest.approved_jobs.approved_card_state@2b957b9c0c
+  - cosa.rest.approved_jobs.approved_card_state@7d7d3e4c17
   - cosa.rest.podcast_proxy.StartRefusal@26f44c9ab4
   - cosa.rest.podcast_proxy.asker_label@cc8bd9c6ac
   - cosa.rest.podcast_proxy.binding_id@62a7fbe674
@@ -30,7 +30,7 @@ The card a person answers before a job of a document starts, as [[approved-job-d
 - For a person's account the abstract adds that silence for 60 seconds starts it too. A recipient whose roles hold `service_account` gets no such clause.
 
 ## Where a card stands
-- `approved_card_state( card, now )` returns `( state, code )`. A login yes from the recipient, or a default yes that stands, reads `waiting` until a job is recorded.
+- `approved_card_state( card, now, spent, max_age, lookup )` returns `( state, code )`. A spent row wins: `started`, `refused` with its recorded code, or `waiting` until `start_lost` past the max age. With no spent row, a card the judge would start reads `waiting`. A failed recipient lookup reads `waiting` until the max age, then `refused` / `no_recipient`.
 - A yes posted with an API key is refused at the answer door and never stored. One stored before that check reads `refused` / `api_key_yes`. Any other yes not on the recipient's login `not_recipient`. A no or a neither reads `declined`.
 - A card closed with no answer and no default yes, such as one dismissed with the ✕, reads `expired`.
 - `default_yes_due( card, now )` is true when the card's default is yes and it timed out unanswered; a dismissed card never counts. `answer_word( value )` is the stance `extract_qualifier_comment` reads.

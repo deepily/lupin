@@ -4,9 +4,9 @@ pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.rest.routers.notifications.get_senders_with_activity@40749619a5
   - cosa.rest.routers.notifications.get_visible_senders@aa352ff76d
-  - cosa.rest.routers.notifications.get_sender_conversation@dacb35d8fc
+  - cosa.rest.routers.notifications.get_sender_conversation@db8fd99ea8
   - cosa.rest.routers.notifications.delete_sender_conversation@b125cb5571
-  - cosa.rest.routers.notifications.get_sender_conversation_by_date@e6c897e174
+  - cosa.rest.routers.notifications.get_sender_conversation_by_date@e3d89e01c2
   - cosa.rest.routers.notifications.get_sender_date_summaries@32cc8c0120
   - cosa.rest.routers.notifications.soft_delete_by_date@d9e8d00b76
   - cosa.rest.routers.notifications.get_active_conversation@33a12fa49e
@@ -33,4 +33,4 @@ The per-sender conversation doors of `routers/notifications.py`, under `/api/not
 - Don't use `delete_sender_conversation` to hide rows. It is permanent.
 
 ## Invariants
-- Dates use the `app timezone` zone, so rows near midnight land on the local day.
+- Dates use the `app timezone` zone, so rows near midnight land on the local day. The two conversation reads share one anchor parser and one 19-field row shape.
