@@ -124,8 +124,9 @@ def prepare_scratch( dart, data_root, runner=subprocess.run ):
         - data_root is the repo's own data directory, never the tree being indexed
 
     Ensures:
-        - returns the scratch directory, under data_root, with pubspec.yaml, bin/dart_extract.dart
-          and resolved packages
+        - returns the scratch directory, with pubspec.yaml, bin/dart_extract.dart and resolved packages
+        - the directory is under LUPIN_DART_SCRATCH_DIR when that is set, else under data_root;
+          the test container sets it because the repo's data folder is read-only there
         - `pub get` runs offline first and online only when the offline run fails
         - an unchanged project with resolved packages skips `pub get`
 
@@ -133,7 +134,7 @@ def prepare_scratch( dart, data_root, runner=subprocess.run ):
         - DependencyMissing when the analyzer package cannot be resolved
         - OSError when the project files cannot be written
     """
-    scratch = os.path.join( str( data_root ), SCRATCH_NAME )
+    scratch = os.path.join( os.environ.get( "LUPIN_DART_SCRATCH_DIR" ) or str( data_root ), SCRATCH_NAME )
     os.makedirs( os.path.join( scratch, "bin" ), exist_ok=True )
     with open( cu.get_project_root() + SCRIPT_REL, encoding="utf-8" ) as handle: script = handle.read()
     changed  = _write_if_changed( os.path.join( scratch, "pubspec.yaml" ), PUBSPEC )

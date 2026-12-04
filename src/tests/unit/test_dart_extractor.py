@@ -214,6 +214,25 @@ def test_pub_get_runs_offline_first_then_online_and_is_skipped_when_nothing_chan
     assert de.prepare_scratch( "dart", tmp_path, again ) == scratch and again.calls == []
 
 
+
+def test_the_scratch_project_goes_to_lupin_dart_scratch_dir_when_set_and_nothing_to_the_data_root( tmp_path, monkeypatch ):
+    """The test container sets it, because the repo's data folder is mounted read-only there."""
+    ok = SimpleNamespace( returncode=0, stdout="", stderr="" )
+    data, writable = tmp_path / "data", tmp_path / "writable"
+    data.mkdir()
+    monkeypatch.setenv( "LUPIN_DART_SCRATCH_DIR", str( writable ) )
+    scratch = de.prepare_scratch( "dart", data, _runner( [ ok ] ) )
+    assert scratch == str( writable / de.SCRATCH_NAME ) and ( writable / de.SCRATCH_NAME / "pubspec.yaml" ).is_file()
+    assert list( data.iterdir() ) == []
+
+
+def test_the_scratch_project_stays_in_the_data_root_when_lupin_dart_scratch_dir_is_unset_or_empty( tmp_path, monkeypatch ):
+    ok = SimpleNamespace( returncode=0, stdout="", stderr="" )
+    monkeypatch.delenv( "LUPIN_DART_SCRATCH_DIR", raising=False )
+    assert de.prepare_scratch( "dart", tmp_path / "a", _runner( [ ok ] ) ) == str( tmp_path / "a" / de.SCRATCH_NAME )
+    monkeypatch.setenv( "LUPIN_DART_SCRATCH_DIR", "" )
+    assert de.prepare_scratch( "dart", tmp_path / "b", _runner( [ ok ] ) ) == str( tmp_path / "b" / de.SCRATCH_NAME )
+
 def test_pub_get_failing_both_ways_raises_dependency_missing_naming_the_analyzer( tmp_path ):
     bad = SimpleNamespace( returncode=1, stdout="", stderr="no network" )
     with pytest.raises( errors.DependencyMissing ) as caught:
