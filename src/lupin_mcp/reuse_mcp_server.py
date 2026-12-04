@@ -12,6 +12,11 @@ Run python -m lupin_mcp.reuse_mcp_server for a server with only these five, from
 A fix reaches a seat only when its MCP server restarts; /clear does not reload it.
 """
 
+if __name__ == "__main__":  # pragma: no cover - the stdio entry point; a test reads this order from the source
+    # A stdio server owns stdout for JSON-RPC, so every print goes to stderr from here on.
+    from lupin_mcp.jsonrpc_stdout import reserve_stdout_for_jsonrpc
+    reserve_stdout_for_jsonrpc()
+
 import importlib
 from typing import Optional
 

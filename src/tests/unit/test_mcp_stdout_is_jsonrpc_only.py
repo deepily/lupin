@@ -209,3 +209,14 @@ def test_the_mcp_server_reserves_stdout_before_it_imports_anything_that_prints()
         assert guard < text.index( later ), f"stdout is reserved only after {later.strip()!r}"
     block = text.rindex( 'if __name__ == "__main__":', 0, guard )
     assert text[ block:guard ].count( "\n" ) <= 12, "the reservation must sit inside a __main__ guard, never run on import"
+
+
+def test_the_reuse_server_reserves_stdout_before_it_imports_anything_that_prints():
+    """The standalone reuse server reserves stdout first, inside its __main__ block."""
+    text  = ( SRC / "lupin_mcp" / "reuse_mcp_server.py" ).read_text( encoding="utf-8" )
+    guard = text.index( "reserve_stdout_for_jsonrpc()" )
+    for later in ( "\nfrom fastmcp import FastMCP", "\nfrom lupin_mcp.offloaded_tool import" ):
+        assert guard < text.index( later ), f"stdout is reserved only after {later.strip()!r}"
+    block = text.rindex( 'if __name__ == "__main__":', 0, guard )
+    assert text[ block:guard ].count( "\n" ) <= 12, "the reservation must sit inside a __main__ guard, never run on import"
+
