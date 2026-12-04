@@ -29,7 +29,7 @@ def test_index_spec_of_a_lupin_tree_keeps_its_package_script_and_skip_defaults( 
     assert found.dart_roots == ()
     assert found.module_base == found.root / "src"
     assert found.skip_parts == frozenset( { "tests", "migrations", ".venv", "vendor", "node_modules", "rnd", "__pycache__", ".git" } )
-    assert spec.LUPIN_PY_PACKAGES == ( "cosa", "lupin_cli", "lupin_mcp", "lupin_app", "lupin_arbiter_app", "lupin_model_server", "scripts" )
+    assert spec.LUPIN_PY_PACKAGES == ( "cosa", "lupin_cli", "lupin_mcp", "lupin_app", "lupin_arbiter_app", "lupin_model_server", "scripts", "code_health" )
     assert spec.LUPIN_JS_DIRS == ( "src/lupin_app/static/js", "src/scripts", "src/cosa/repo/symindex", "src/conf", "src/lupin_app/static/html" )
 
 

@@ -11,7 +11,7 @@ import subprocess
 
 from cosa.repo import code_health_settings as chs
 
-LUPIN_PY_PACKAGES = ( "cosa", "lupin_cli", "lupin_mcp", "lupin_app", "lupin_arbiter_app", "lupin_model_server", "scripts" )
+LUPIN_PY_PACKAGES = ( "cosa", "lupin_cli", "lupin_mcp", "lupin_app", "lupin_arbiter_app", "lupin_model_server", "scripts", "code_health" )
 LUPIN_JS_DIRS     = ( "src/lupin_app/static/js", "src/scripts", "src/cosa/repo/symindex", "src/conf", "src/lupin_app/static/html" )          # the script roots of a lupin tree; test_script_files_census names what is left out
 SKIP_PARTS        = frozenset( { "tests", "migrations", ".venv", "vendor", "node_modules", "rnd", "__pycache__", ".git" } )
 DART_SKIP_PARTS   = frozenset( { "generated", ".dart_tool", "build" } )
