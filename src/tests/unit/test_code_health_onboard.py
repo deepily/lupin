@@ -349,6 +349,13 @@ def _paths( value, prefix="" ):
     return { prefix: value }
 
 
+def _as_demo( value ):
+    """The hand-made value with each spelling of the mobile app's name written as demo."""
+    if not isinstance( value, str ): return value
+    for old, new in ( ( "(mobile app)", "(demo)" ), ( "the mobile app", "demo" ), ( "lupin-mobile", "demo" ) ): value = value.replace( old, new )
+    return value
+
+
 def test_onboarding_demo_with_mobile_values_matches_the_hand_made_mobile_commits( world ):
     lupin, demo = world
     ini, splainer = str( lupin / ob.INI_REL ), str( lupin / ob.SPLAINER_REL )
@@ -375,7 +382,10 @@ def test_onboarding_demo_with_mobile_values_matches_the_hand_made_mobile_commits
     for job, expected in RENAMED_PATHS.items():
         before, after = _paths( hand[ job.replace( "demo", "lupin-mobile" ) ] ), _paths( mine[ job ] )
         assert { p for p in before.keys() | after.keys() if before.get( p ) != after.get( p ) } == expected, job
-        assert after[ "repo_root" ] == str( demo ) and after[ "repo" ] == "demo"
+        renamed = { p.replace( "LUPIN_MOBILE", "DEMO" ): _as_demo( v ) for p, v in before.items() }
+        renamed[ "repo_root" ] = str( demo )
+        assert after == renamed, job
+        assert after[ "repo" ] == "demo" and after[ "run.env.COSA_VOICE_MANAGERS__DEMO" ] == "tiffany"
 
     # compose: each mount line the hand commit added, renamed, is in both servers; each server's search root names demo
     compose = ( lupin / ob.COMPOSE_REL ).read_text().split( "\n" )
