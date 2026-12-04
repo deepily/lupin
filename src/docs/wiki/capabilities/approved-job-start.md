@@ -36,5 +36,5 @@ How a yes on an approved-job card becomes a job, at most once. The door and its 
 - `copy_directory` is `io/podcast-proxy` under the project root, where the copies go.
 
 ## The timed pass
-- `run_start_pass` is the second trigger, run every `approved job start pass interval seconds` (10) by `approved_job_start_loop` behind `cron job approved-job-start enabled`. `startable_cards` narrows to cards inside the max age with no spent row and no service-account recipient; the judge picks.
+- `run_start_pass` is the second trigger, run every registry `every_seconds` (10) by `approved_job_start_loop` behind `cron job approved-job-start enabled`. `startable_cards` narrows to cards inside the max age with no spent row and no service-account recipient; the judge picks.
 - It starts a due default yes and a login yes whose answer thread was lost to a bounce. When both triggers fire at one card, the spent row's key lets one claim win.

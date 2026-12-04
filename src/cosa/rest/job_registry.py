@@ -60,6 +60,25 @@ def load_registry( root ):
     return { "defaults": doc[ "defaults" ], "jobs": doc[ "jobs" ] }
 
 
+def every_seconds_of( registry, job_name ):
+    """
+    The one `every_seconds` interval a registered job runs on.
+
+    An in-server loop sleeps this value, so the registry is the only place its interval is written.
+
+    Requires:
+        - registry is what load_registry returned
+    Ensures:
+        - returns the interval of the job's single every_seconds schedule entry
+    Raises:
+        - ValueError when the job is not registered, or holds no every_seconds entry or more than one
+    """
+    intervals = [ entry[ "every_seconds" ] for job in registry[ "jobs" ] if job[ "job" ] == job_name
+                  for entry in job.get( "schedule", [] ) if "every_seconds" in entry ]
+    if len( intervals ) != 1: raise ValueError( f"job {job_name!r} needs exactly one every_seconds entry, found {len( intervals )}" )
+    return intervals[ 0 ]
+
+
 def reporting_on( job ):
     """
     Say whether a job shows in the Background Jobs list.

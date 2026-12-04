@@ -433,21 +433,23 @@ async def approved_job_start_loop():
     that landed just before a bounce. The spent-card claim makes it safe beside the answer door's trigger.
 
     Requires:
-        - config_mgr initialized
+        - the job registry lists approved-job-start with one every_seconds entry
 
     Ensures:
         - checks the `cron job approved-job-start enabled` switch fresh from disk before every pass; a false or
           unreadable switch skips the pass, still sleeps, and keeps the loop alive, so the switch needs no restart
-        - sleeps `approved job start pass interval seconds` between passes, 10 by default
+        - sleeps the registry's `every_seconds` for approved-job-start between passes; the registry is its only source
         - runs each pass off the event loop via asyncio.to_thread, and prints a line only when a card was ready
         - a pass that raises is printed and retried on the next tick rather than killing the loop
 
     Raises:
         asyncio.CancelledError: when cancelled during shutdown
+        ValueError: when the registry does not give the job exactly one every_seconds interval
     """
     from cosa.rest.approved_jobs import run_start_pass
+    from cosa.rest import job_registry
 
-    interval_seconds = config_mgr.get( "approved job start pass interval seconds", default=10, return_type="int" )
+    interval_seconds = job_registry.every_seconds_of( job_registry.load_registry( du.get_project_root() ), "approved-job-start" )
     print( f"[APPROVED-JOBS] Starting the timed start pass — every {interval_seconds}s" )
     switch = cron_switch_read.for_job( "approved-job-start", print )
 

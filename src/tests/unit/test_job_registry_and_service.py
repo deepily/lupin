@@ -86,6 +86,17 @@ def test_the_registry_refuses_a_role_label_owner_a_double_listing_a_missing_fiel
     assert jr.load_registry( tmp_path )[ "jobs" ][ 0 ][ "owner" ] == "rick"
 
 
+def test_every_seconds_of_returns_the_one_interval_and_refuses_none_two_or_an_unknown_job():
+    registry = { "jobs": [ { "job": "tick", "schedule": [ { "every_seconds": 10 } ] },
+                           { "job": "nightly", "schedule": [ { "cron": "0 3 * * *" } ] },
+                           { "job": "twice", "schedule": [ { "every_seconds": 5 }, { "every_seconds": 7 } ] },
+                           { "job": "bare" } ] }
+    assert jr.every_seconds_of( registry, "tick" ) == 10
+    for name, found in ( ( "nightly", 0 ), ( "twice", 2 ), ( "bare", 0 ), ( "nobody", 0 ) ):
+        with pytest.raises( ValueError, match=f"{name!r} needs exactly one every_seconds entry, found {found}" ):
+            jr.every_seconds_of( registry, name )
+
+
 def test_overrides_are_read_each_time_win_over_the_registry_and_bad_edits_are_ignored(tmp_path):
     root = write_registry( tmp_path, [ job( "a", notify_interval_minutes=60 ), job( "b" ) ] )
     reg  = jr.load_registry( root )
