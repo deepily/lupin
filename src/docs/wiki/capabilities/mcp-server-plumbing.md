@@ -10,7 +10,11 @@ pins:
   - lupin_mcp.config_write_lock.lock_dir@8bc366a99d
   - lupin_mcp.config_write_lock.lock_path@a95592c4e2
   - lupin_mcp.config_write_lock.write_lock@bf55f94153
-  - lupin_mcp.podcast_for_rick.translate_host_path@fcc8189298
+  - lupin_mcp.approved_job_tools.translate_host_path@fcc8189298
+  - lupin_mcp.approved_job_tools.request_job_impl@ddc6df2ca7
+  - lupin_mcp.approved_job_tools.job_request_status_impl@d1ea5feea0
+  - lupin_mcp.cosa_voice_mcp.request_job@ac9faf002f
+  - lupin_mcp.cosa_voice_mcp.job_request_status@a56b110072
   - lupin_mcp.podcast_for_rick.podcast_for_rick_impl@f22093503c
 ---
 # MCP server plumbing
@@ -29,6 +33,7 @@ Small helpers behind the cosa-voice MCP server ([[cosa-voice-mcp-server]]): the 
 - `write_lock()` holds an exclusive `flock` for a with block, so two writers of the main configuration file cannot lose an edit. It waits for any holder and releases on error.
 - `lock_dir` is `$LUPIN_CONFIG_LOCK_DIR`, else `$LUPIN_FLOW_RATIO_DIR`, else the fleet data root's `flow-ratio` folder. `lock_path` is `.lupin-app.ini.lock` there, outside the source tree.
 
-## Podcast tool body
-- `translate_host_path( host_path )` turns a seat's absolute path into `<scope>/<relative>`. It refuses a relative path, a missing file, a file in no git repository and a file in a linked worktree.
+## Approved-job and podcast tool bodies
+- `request_job` POSTs a kind, the translated path and the session's recipient to the ask door once, and returns the card id. `job_request_status` returns the card door's answer as sent. See [[approved-job-door]].
+- `translate_host_path( host_path )`, in `approved_job_tools`, turns a seat's absolute path into `<scope>/<relative>`. It refuses a relative path, a missing file, a file in no git repository and a file in a linked worktree.
 - `podcast_for_rick_impl` asks for the podcast card, polls it and starts the job on a yes. It takes optional `script_type`, `languages`, `review` and `length` (short, medium or long), sent in the ask body only when given so the card records them. The answer's stance is read by `extract_qualifier_comment`, so a typed comment does not hide a yes. It returns `started`, `dry run`, `declined`, `default_used`, `expired` or an `error` with a reason. See [[rest-core-podcast-cards]].
