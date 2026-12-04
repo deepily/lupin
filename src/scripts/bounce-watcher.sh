@@ -38,13 +38,16 @@
 #   retried at most PROMOTE_RETRY_MAX times; deferred-retries holds the number of retries started for the sha in watched-tip. At the cap the
 #   watcher logs one line and removes deferred-tip, and the 18:00 cron entry is the backstop. A new tip starts at 0.
 #
-# HOURLY, CODE CHANGES ONLY (Rick, 2 Dec 2026)
+# AT FIXED WINDOWS, CODE CHANGES ONLY (Rick, 2 Dec 2026, row f9a7a31a)
 #   Before it starts a run for a new tip, the watcher asks `daily_test_promotion --landing-gate`. A tip whose changes
 #   since the last promoted sha are all docs (DOCS_ONLY_DIRS and DOCS_ONLY_FILES there) is set aside: it is written to
-#   watched-tip and nothing starts. A new tip within PROMOTE_MIN_GAP_SECS of the last deploy waits, and the next poll
-#   after the hour starts the newest tip. The last deploy is last_promoted_at in state.json, written by every promoted
-#   run whatever started it (landing, 18:00, boot, run now). Retries of the same tip, run now, boot and the 18:00 cron
-#   entry do not ask the gate.
+#   watched-tip and nothing starts. Otherwise a new tip is promoted only at the promotion windows, the INI key
+#   `test promotion windows` (10:00, 13:00, 16:00 and 19:00 in the app timezone): it waits when it landed on the branch
+#   (the branch's reflog time) after the latest window at or before now, and the first poll at or after the next
+#   window starts the newest tip. A host that was off at a window promotes at its first poll after boot.
+#   The branch is the one the main checkout has out (`--branch current`), never a guess among the wip-* branches. A gate
+#   that cannot decide (a detached HEAD, a missing branch, an unreadable key) answers refuse, logged once, and nothing
+#   starts. Retries of the same tip, run now, boot and the 18:00 cron entry do not ask the gate.
 #
 # RUN NOW (row fd3f32ce)
 #   A server in a container cannot run a host job: it has no host interpreter, no gcloud and no
@@ -86,10 +89,10 @@ PROMOTE_RETRY_SECS="${BOUNCE_WATCHER_PROMOTE_RETRY_SECS:-300}"
 PROMOTE_RETRY_MAX="${BOUNCE_WATCHER_PROMOTE_RETRY_MAX:-24}"      # two hours at 300 s
 PROMOTE_BACKOFF_MAX_SECS="${BOUNCE_WATCHER_PROMOTE_BACKOFF_MAX_SECS:-3600}"      # longest wait before retrying an unreachable VM
 PROMOTE_RETRIES="${PROMOTE_DIR}/deferred-retries"
-PROMOTE_MIN_GAP_SECS="${BOUNCE_WATCHER_PROMOTE_MIN_GAP_SECS:-3600}"      # at most one new-tip run an hour (Rick, 2 Dec 2026)
 promote_checked_at=0
 promote_tip_unread=0
 promote_held_tip=""      # the tip last logged as held or skipped, so each is said once
+promote_refused=""      # the last refusal logged, so each is said once
 
 # THE SWITCH (row c38a49bd). `cron job side-services enabled` in the main configuration file is read
 # fresh, at most once every SWITCH_RECHECK_SECS, through lupin_mcp.cron_switch_read.read_switch, the
@@ -162,9 +165,15 @@ promote_landings() {
     # Only the host that runs the daily promotion: a copy of this watcher anywhere else must not deploy.
     cron_lines="$( crontab -l 2>/dev/null | grep -v '^[[:space:]]*#' )"
     grep -q "# ${PROMOTE_JOB}\$" <<< "${cron_lines}" || return 0
-    gate="$( PYTHONPATH="${LUPIN_ROOT}/src" LUPIN_ROOT="${LUPIN_ROOT}" "${SWITCH_PYTHON}" -m lupin_mcp.daily_test_promotion --landing-gate --min-gap "${PROMOTE_MIN_GAP_SECS}" --now "${now}" 2>/dev/null | tail -n 1 )"
+    gate="$( PYTHONPATH="${LUPIN_ROOT}/src" LUPIN_ROOT="${LUPIN_ROOT}" "${SWITCH_PYTHON}" -m lupin_mcp.daily_test_promotion --landing-gate --now "${now}" 2>/dev/null | tail -n 1 )"
     verdict="" tip="" left="" detail=""
     read -r verdict tip left detail <<< "${gate}"
+    if [ "${verdict}" = "refuse" ]; then
+        if [ "${promote_refused}" != "${detail}" ]; then log "ERROR: not promoting any landing: ${detail}"; fi
+        promote_refused="${detail}"
+        return 0
+    fi
+    promote_refused=""
     if [[ ! "${tip}" =~ ^[0-9a-f]{40}$ ]]; then
         if [ "${promote_tip_unread}" -eq 0 ]; then log "ERROR: could not read the working branch tip, so no landing is promoted; run python -m lupin_mcp.daily_test_promotion --tip"; fi
         promote_tip_unread=1
@@ -197,8 +206,8 @@ promote_landings() {
         retries=$(( retries + 1 ))
         why="the run for ${tip:0:12} ${how}: trying it again (retry ${retries} of ${PROMOTE_RETRY_MAX})"
     else
-        # A new tip goes through the landing gate: docs-only is set aside, and a second new-tip run inside the
-        # hour waits. A retry above is the same tip's run, so the gate does not hold it.
+        # A new tip goes through the landing gate: docs-only is set aside, and a tip that landed after the latest
+        # promotion window waits for the next one. A retry above is the same tip's run, so the gate does not hold it.
         case "${verdict}" in
             skip)
                 if [ "${promote_held_tip}" != "${tip}" ]; then log "not promoting ${tip:0:12}: ${detail}"; fi

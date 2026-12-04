@@ -22,6 +22,8 @@ from tests.unit.test_daily_test_promotion import Runner, Store
 REPO_ROOT   = os.path.abspath( os.path.join( os.path.dirname( __file__ ), "..", "..", ".." ) )
 WATCHER     = os.path.join( REPO_ROOT, "src", "scripts", "bounce-watcher.sh" )
 CONFIG_NAME = "lupin-app" + ".ini"
+SPLAINER    = "lupin-app-splainer.ini"
+ZONE        = zoneinfo.ZoneInfo( "America/New_York" )
 SWITCH_KEY  = "cron job side-services " + "enabled"
 CRON_LINE   = "0 18 * * * /x/src/scripts/cron-job.sh test-promotion cron >> /x/log 2>&1 # test-promotion"
 GIT_ENV     = { "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com" }
@@ -42,7 +44,8 @@ class WatcherCase( unittest.TestCase ):
     cron_line    = CRON_LINE
     promote_secs = "1"
     retry_secs   = "3"
-    min_gap      = "0"      # the hourly gate is off unless a test turns it on
+    landed       = 1_600_000_000      # every commit lands here, in 2020, before any window a test looks at, unless a test says otherwise
+    windows      = "10:00, 13:00, 16:00, 19:00"
 
     def setUp( self ):
         self.root = tempfile.mkdtemp( prefix="watcher-promote-" )
@@ -50,7 +53,8 @@ class WatcherCase( unittest.TestCase ):
         scripts, bin_dir = os.path.join( self.root, "src", "scripts" ), os.path.join( self.root, "bin" )
         for folder in ( scripts, bin_dir, os.path.join( self.root, "src", "conf" ) ): os.makedirs( folder )
         for package in ( "lupin_mcp", "lupin_cli", "cosa" ): os.symlink( os.path.join( REPO_ROOT, "src", package ), os.path.join( self.root, "src", package ) )
-        self._write( os.path.join( self.root, "src", "conf", CONFIG_NAME ), f"[Lupin: Development]\n{SWITCH_KEY} = true\n" )
+        self._configure( self.windows )
+        self._write( os.path.join( self.root, "src", "conf", SPLAINER ), "[default]\n" )
         self.ran    = os.path.join( self.root, "jobs-ran" )
         self.polls  = os.path.join( self.root, "crontab-calls" )
         self.folder = os.path.join( self.root, "io", "jobs", "test-promotion" )
@@ -66,12 +70,16 @@ class WatcherCase( unittest.TestCase ):
         self.log_file = os.path.join( self.root, "watcher.log" )
         env = dict( os.environ, LUPIN_ROOT=self.root, BOUNCE_WATCHER_POLL_SECS="1", BOUNCE_WATCHER_SWITCH_SECS="1",
                     BOUNCE_WATCHER_PROMOTE_SECS=self.promote_secs, BOUNCE_WATCHER_PROMOTE_RETRY_SECS=self.retry_secs,
-                    BOUNCE_WATCHER_PROMOTE_MIN_GAP_SECS=self.min_gap,
                     BOUNCE_WATCHER_DETACH="none", PATH=bin_dir + os.pathsep + os.environ[ "PATH" ] )
         env.pop( "BOUNCE_WATCHER_RUNNER", None )
         self.env = env
         self.log = open( self.log_file, "w" )
         self.addCleanup( self.log.close )
+
+    def _configure( self, windows ):
+        """The INI the switch and the landing gate read: the switch, the zone and the windows."""
+        self._write( os.path.join( self.root, "src", "conf", CONFIG_NAME ),
+                     f"[default]\n\n[Lupin: Development]\n{SWITCH_KEY} = true\napp timezone = America/New_York\n{dtp.WINDOWS_KEY} = {windows}\n" )
 
     def _start( self ):
         proc = subprocess.Popen( [ "bash", WATCHER ], env=self.env, stdout=self.log, stderr=subprocess.STDOUT )
@@ -83,11 +91,13 @@ class WatcherCase( unittest.TestCase ):
         with open( path, "w" ) as f: f.write( text )
         os.chmod( path, mode )
 
-    def _git( self, *args ):
-        subprocess.run( [ "git", *args ], cwd=self.root, check=True, capture_output=True, env={ **os.environ, **GIT_ENV } )
+    def _git( self, *args, when=None ):
+        stamp = f"@{self.landed if when is None else when}"
+        subprocess.run( [ "git", *args ], cwd=self.root, check=True, capture_output=True,
+                        env={ **os.environ, **GIT_ENV, "GIT_COMMITTER_DATE": stamp, "GIT_AUTHOR_DATE": stamp } )
 
-    def _commit( self, message ):
-        self._git( "commit", "-q", "--allow-empty", "-m", message )
+    def _commit( self, message, when=None ):
+        self._git( "commit", "-q", "--allow-empty", "-m", message, when=when )
 
     def _runs( self ):
         if not os.path.exists( self.ran ): return []
@@ -182,7 +192,7 @@ class FakeClockCase( WatcherCase ):
 
     promote_secs = "0"
     retry_secs   = "300"
-    start_at     = 1_000_000
+    start_at     = int( datetime.datetime( 2026, 12, 3, 9, 0, tzinfo=ZONE ).timestamp() )      # 09:00 New York; the first window is at 10:00
 
     def setUp( self ):
         super().setUp()
@@ -237,7 +247,7 @@ class TestAnUnreachableVmIsRetriedWithABackoff( FakeClockCase ):
     def _run_the_job_with_no_vm( self ):
         vm   = dtp.Vm( self.root, Runner( **{ "vm-status": ( 1, "" ) } ) )
         now  = datetime.datetime( 2026, 11, 14, 23, 0, tzinfo=datetime.timezone.utc )
-        code = dtp.run( self.root, now, "landing", "auto", vm, Store(), "someone", zoneinfo.ZoneInfo( "America/New_York" ) )
+        code = dtp.run( self.root, now, "landing", dtp.BRANCH_CURRENT, vm, Store(), "someone", zoneinfo.ZoneInfo( "America/New_York" ) )
         self.assertEqual( code, 1 )
 
     def test_each_retry_waits_twice_as_long_as_the_one_before_up_to_an_hour( self ):
@@ -258,7 +268,7 @@ class TestAVmWithNoShaStampIsNotRetried( FakeClockCase ):
     def _run_the_job( self, **replies ):
         vm   = dtp.Vm( self.root, Runner( **replies ) )
         now  = datetime.datetime( 2026, 11, 14, 23, 0, tzinfo=datetime.timezone.utc )
-        code = dtp.run( self.root, now, "landing", "auto", vm, Store(), "someone", zoneinfo.ZoneInfo( "America/New_York" ) )
+        code = dtp.run( self.root, now, "landing", dtp.BRANCH_CURRENT, vm, Store(), "someone", zoneinfo.ZoneInfo( "America/New_York" ) )
         self.assertEqual( code, 1 )
 
     def test_after_an_unreachable_retry_finds_no_stamp_no_further_run_starts( self ):
@@ -338,43 +348,75 @@ class TestTheBranchIsAskedOnlyAtItsInterval( WatcherCase ):
         self.assertEqual( ( self._poll_count(), len( self._runs() ) ), ( 1, 1 ) )
 
 
-class TestTheHourlyGate( FakeClockCase ):
-    """At most one deploy an hour, counted from the last real deploy (Rick, 2 Dec 2026)."""
+class TestThePromotionWindows( FakeClockCase ):
+    """A new code tip goes to the VM only at 10:00, 13:00, 16:00 and 19:00, as Rick ruled."""
 
-    min_gap = "3600"
+    def _at( self, clock ):
+        hour, minute = ( int( part ) for part in clock.split( ":" ) )
+        return int( datetime.datetime( 2026, 12, 3, hour, minute, tzinfo=ZONE ).timestamp() )
 
-    def _seed( self, **state ):
-        os.makedirs( self.folder, exist_ok=True )
-        self._write( os.path.join( self.folder, "state.json" ), json.dumps( state ) )
-
-    def test_a_landing_five_minutes_after_the_evening_deploy_waits_out_the_hour( self ):
-        # The 18:00 entry deployed the tip at start_at; the watcher has seen it. Rachel's case: a code commit at 18:05.
+    def _seen( self ):
+        """The first tip was promoted yesterday: it is stored and the watcher has seen it."""
         tip = self._tip()
-        self._seed( last_promoted_sha=tip, last_promoted_at=self.start_at )
+        os.makedirs( self.folder, exist_ok=True )
+        self._write( os.path.join( self.folder, "state.json" ), json.dumps( { "last_promoted_sha": tip } ) )
         self._write( os.path.join( self.folder, "watched-tip" ), tip + "\n" )
-        self._start()
-        self._commit( "two" )
-        self._commit( "three" )
+
+    def _watched( self ):
+        with open( os.path.join( self.folder, "watched-tip" ) ) as f: return f.read().strip()
+
+    def test_a_tip_landing_at_10_30_waits_for_13_00_and_is_said_once( self ):
+        self._seen()
+        self._set_clock( self._at( "10:31" ) )
+        self._commit( "two", when=self._at( "10:30" ) )
+        self._commit( "three", when=self._at( "10:30" ) + 20 )
         newest = self._tip()
-        self._set_clock( self.start_at + 300 )
+        self._start()
         self.assertTrue( _wait_for( lambda: "holding " in self._log(), timeout=60.0 ), self._log() )
-        self._set_clock( self.start_at + 3599 )
+        self._set_clock( self._at( "13:00" ) - 1 )
         self._wait_polls( 3 )
-        self.assertEqual( self._runs(), [], "a landing started inside the hour after a deploy" )
+        self.assertEqual( self._runs(), [], "a tip that landed at 10:30 started before 13:00" )
         self.assertEqual( self._log().count( "holding " ), 1, self._log() )
-        self._set_clock( self.start_at + 3600 )
+        self._set_clock( self._at( "13:00" ) )
         self.assertTrue( _wait_for( lambda: len( self._runs() ) == 1, timeout=60.0 ), self._log() )
-        with open( os.path.join( self.folder, "watched-tip" ) ) as f: self.assertEqual( f.read().strip(), newest )
+        self.assertEqual( ( self._runs(), self._watched() ), ( [ "test-promotion landing" ], newest ) )
         self._wait_polls( 3 )
         self.assertEqual( len( self._runs() ), 1 )
 
-    def test_a_run_that_deployed_nothing_does_not_start_the_hour( self ):
-        self._seed( last_promoted_sha="f" * 40 )
+    def test_a_tip_landing_at_12_59_is_promoted_at_13_00( self ):
+        self._seen()
+        self._set_clock( self._at( "12:59" ) + 30 )
+        self._commit( "two", when=self._at( "12:59" ) )
         self._start()
+        self.assertTrue( _wait_for( lambda: "holding " in self._log(), timeout=60.0 ), self._log() )
+        self.assertEqual( self._runs(), [] )
+        self._set_clock( self._at( "13:00" ) )
         self.assertTrue( _wait_for( lambda: len( self._runs() ) == 1, timeout=60.0 ), self._log() )
-        self._commit( "two" )
-        self.assertTrue( _wait_for( lambda: len( self._runs() ) == 2, timeout=60.0 ), self._log() )
-        self.assertNotIn( "holding ", self._log() )
+
+    def test_run_now_at_11_00_is_not_held_by_the_windows( self ):
+        self._seen()
+        self._set_clock( self._at( "11:00" ) )
+        self._commit( "two", when=self._at( "10:30" ) )
+        self._start()
+        self.assertTrue( _wait_for( lambda: "holding " in self._log(), timeout=60.0 ), self._log() )
+        request = os.path.join( self.root, "io", "bounce", "run-now.test-promotion.request" )
+        self._write( request, "" )
+        os.utime( request, ( self._at( "11:00" ), self._at( "11:00" ) ) )
+        self.assertTrue( _wait_for( lambda: self._runs() == [ "test-promotion hand" ], timeout=60.0 ), self._log() )
+
+    def test_a_stray_newer_wip_branch_is_not_promoted( self ):
+        self._seen()
+        self._set_clock( self._at( "10:00" ) )
+        self._git( "branch", "wip-zzz-stray" )
+        self._git( "checkout", "-q", "wip-zzz-stray" )
+        self._commit( "stray", when=self._at( "09:30" ) )
+        self._git( "checkout", "-q", "wip-x" )
+        self._start()
+        self._wait_polls( 4 )
+        self.assertEqual( self._runs(), [], self._log() )
+        self._commit( "real", when=self._at( "09:40" ) )
+        self.assertTrue( _wait_for( lambda: len( self._runs() ) == 1, timeout=60.0 ), self._log() )
+        self.assertEqual( self._watched(), self._tip() )
 
 
 class TestDocsOnlyLandings( WatcherCase ):
@@ -423,12 +465,38 @@ class TestAGateThatAnswersNonsense( WatcherCase ):
 
 class TestATipThatCannotBeRead( WatcherCase ):
 
-    def test_it_starts_nothing_and_says_so_once( self ):
-        shutil.rmtree( os.path.join( self.root, ".git" ) )
+    def test_a_gate_that_prints_nothing_starts_nothing_and_says_so_once( self ):
+        venv = os.path.join( self.root, ".venv", "bin" )
+        os.makedirs( venv )
+        self._write( os.path.join( venv, "python" ),
+                     '#!/usr/bin/env bash\n'
+                     'case " $* " in *" --landing-gate "*) exit 1 ;; esac\n'
+                     f'exec {sys.executable} "$@"\n', mode=0o755 )
         self._start()
         self.assertTrue( _wait_for( lambda: "could not read the working branch tip" in self._log(), timeout=60.0 ), self._log() )
         self._wait_polls( 3 )
         self.assertEqual( self._log().count( "could not read the working branch tip" ), 1 )
+        self.assertEqual( self._runs(), [] )
+
+
+class TestARefusedBranch( WatcherCase ):
+
+    refusal = "not promoting any landing"
+
+    def test_a_detached_head_starts_nothing_and_is_said_once_until_it_changes( self ):
+        self._git( "checkout", "-q", "--detach" )
+        self._start()
+        self.assertTrue( _wait_for( lambda: self.refusal in self._log(), timeout=60.0 ), self._log() )
+        self._wait_polls( 3 )
+        self.assertEqual( ( self._log().count( self.refusal ), self._runs() ), ( 1, [] ), self._log() )
+        self.assertIn( "no current branch", self._log() )
+        self._git( "checkout", "-q", "wip-x" )
+        self.assertTrue( _wait_for( lambda: len( self._runs() ) == 1, timeout=60.0 ), self._log() )
+
+    def test_an_unreadable_windows_key_starts_nothing( self ):
+        self._configure( "soon" )
+        self._start()
+        self.assertTrue( _wait_for( lambda: self.refusal in self._log() and dtp.WINDOWS_KEY in self._log(), timeout=60.0 ), self._log() )
         self.assertEqual( self._runs(), [] )
 
 

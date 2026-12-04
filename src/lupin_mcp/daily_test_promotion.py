@@ -1,9 +1,11 @@
 """
 Promote the newest merged build to the cloud test VM, then smoke it.
 
-The host watcher starts a run after each landing on the working branch. A daily cron entry is the backstop.
+The host watcher starts a run for a new tip of the working branch at the next promotion window. The windows are the
+`test promotion windows` key: 10:00, 13:00, 16:00 and 19:00 in the app time zone. A daily cron entry is the backstop.
 
-One run goes in this order. It picks the head of the working branch. A stored last-promoted sha equal to the
+One run goes in this order. It picks the head of the working branch, the branch the main checkout has out
+(`--branch current`). It never guesses one from the wip-* names. A stored last-promoted sha equal to the
 pick ends the run with no VM contact. Otherwise it starts the VM if it is not running and reads the sha the
 VM runs. An equal sha ends the run. A busy test server on the VM defers the run. Anything else is a deploy
 through `lupin-vm.sh` deploy, then a short smoke. A failed deploy or smoke rolls back to the sha the VM ran
@@ -26,7 +28,7 @@ the job summary and the filed row name that file.
 The deploy goes from DEPLOY_REF, one fixed ref outside refs/heads. No branch is made. So a hook that refuses
 new branches has nothing to judge.
 
-Usage:  python -m lupin_mcp.daily_test_promotion [--branch auto] [--trigger cron|reboot|hand|landing] [--check | --tip | --landing-gate [--min-gap N]]
+Usage:  python -m lupin_mcp.daily_test_promotion [--branch current|<name>] [--trigger cron|reboot|hand|landing] [--check | --tip | --landing-gate [--now N]]
 
 Exit codes: 0 for promoted, up to date, deferred or skipped; 1 for any failure.
 """
@@ -42,8 +44,10 @@ import sys
 
 import cosa.utils.util as cu
 from cosa.config import app_timezone
+from cosa.config.configuration_manager import MissingConfigKeyError
 from cosa.rest import job_cron
 from cosa.rest import job_registry as jr
+from cosa.utils import csv_text
 from cosa.utils import gcloud_login
 from cosa.utils import secret_redaction
 from cosa.utils.atomic_json import load_json_dict, write_json_atomic
@@ -89,14 +93,18 @@ LOGIN_EXPIRED  = "gcloud-login-expired"      # not retried by the watcher: gclou
 DIRTY_REFUSED  = "refused-vm-tree-dirty"      # the VM refused the deploy and nothing changed there
 SUMMARY_OF     = { PROMOTED: "clean", UP_TO_DATE: "clean", DEFERRED: "carried", ROLLED_BACK: "failed", ROLLBACK_FAIL: "failed", VM_FAILED: "failed", NO_STAMP: "failed", LOGIN_EXPIRED: "failed", DIRTY_REFUSED: "failed" }
 
-# The landing throttle (Rick, 2 Dec 2026: "Hourly, code changes only"). The host watcher asks landing_gate
-# before it starts a run for a new tip. Run now, the 18:00 cron entry and boot never ask it.
-LANDING_MIN_GAP   = 3600                    # seconds between two landing runs for new tips
+# The promotion windows (Rick, 2 Dec 2026: fixed times instead of hourly, row f9a7a31a). The host watcher asks
+# landing_gate before it starts a run for a new tip. Run now, the 18:00 cron entry and boot never ask it.
+WINDOWS_KEY       = "test promotion windows"      # comma-separated HH:MM times in the app time zone
+WINDOW_TIME       = re.compile( r"^([01]?[0-9]|2[0-3]):([0-5][0-9])$" )
+REFLOG_STAMP      = re.compile( r"@\{(\d+)\}$" )      # `%gd` under --date=unix ends in @{<epoch>}
+BRANCH_CURRENT    = "current"      # --branch current: the branch the checkout has out
 DOCS_ONLY_DIRS    = ( "src/docs/", "src/rnd/", "src/cosa/rnd/", "io/", "history/", "todo-history/", "src/cosa/history/" )
 DOCS_ONLY_FILES   = ( "history.md", "TODO.md", "src/cosa/history.md" )
 GATE_PROMOTE      = "promote"
 GATE_WAIT         = "wait"
 GATE_SKIP         = "skip"
+GATE_REFUSE       = "refuse"      # the gate could not decide: no branch to name, or an unreadable key
 
 
 def run_command( argv, timeout ):
@@ -269,6 +277,18 @@ class Vm:
         return None
 
 
+def config_manager( config=None ):
+    """
+    The configuration this job reads.
+
+    Ensures:
+        - returns config when it is given, else a configuration manager built from LUPIN_CONFIG_MGR_CLI_ARGS
+    """
+    if config is not None: return config
+    from cosa.config.configuration_manager import ConfigurationManager
+    return ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS", silent=True, mute_splainer=True )
+
+
 def app_zone( config=None ):
     """
     The user's time zone, read from the `app timezone` key.
@@ -283,10 +303,7 @@ def app_zone( config=None ):
         - MissingConfigKeyError when the key is absent or blank
         - InvalidAppTimezoneError when it names no zone
     """
-    if config is None:
-        from cosa.config.configuration_manager import ConfigurationManager
-        config = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS", silent=True, mute_splainer=True )
-    return app_timezone.get_app_zone( config )
+    return app_timezone.get_app_zone( config_manager( config ) )
 
 
 def due( trigger, state, now, zone ):
@@ -329,16 +346,29 @@ def pick_sha( root, branch ):
     The commit to promote.
 
     Requires:
-        - branch is a branch name or auto
+        - branch is BRANCH_CURRENT or a branch name
 
     Ensures:
         - returns ( branch name, full sha of its tip )
+        - current names the branch the checkout at root has out, so a newer stray wip-* branch is never taken
 
     Raises:
-        - RuntimeError when git cannot resolve the branch
+        - RuntimeError for auto, which would guess the newest wip-* branch
+        - RuntimeError when current finds no branch checked out
+        - RuntimeError naming the branch when it does not exist
     """
-    name = dcd.resolve_branch( root, branch )
-    return name, dcd.git( root, "rev-parse", f"refs/heads/{name}" )
+    if branch == dcd.BRANCH_AUTO:
+        raise RuntimeError( f"--branch {dcd.BRANCH_AUTO} guesses the newest wip-* branch; name the branch or use --branch {BRANCH_CURRENT}" )
+    name = branch
+    if branch == BRANCH_CURRENT:
+        try:
+            name = dcd.git( root, "symbolic-ref", "--short", "-q", "HEAD" )
+        except RuntimeError:
+            raise RuntimeError( f"the checkout at {root} has no current branch (HEAD is detached, or it is not a git checkout), so nothing is promoted" ) from None
+    try:
+        return name, dcd.git( root, "rev-parse", "--verify", "-q", f"refs/heads/{name}^{{commit}}" )
+    except RuntimeError:
+        raise RuntimeError( f"branch {name} does not exist in {root}, so nothing is promoted" ) from None
 
 
 def with_ref( root, sha, action ):
@@ -516,7 +546,7 @@ def conclude( parts, now, trigger, result, stage, detail, started, state ):
     root, store, owner, sha = parts[ "root" ], parts[ "store" ], parts[ "owner" ], parts[ "sha" ]
     state[ "last_attempt_at" ] = js.iso_now( now )
     state[ "last_result" ]     = result
-    if result == PROMOTED: state[ "last_promoted_at" ] = int( now.timestamp() )      # the landing gate counts its hour from a real deploy, whatever started it
+    if result == PROMOTED: state[ "last_promoted_at" ] = int( now.timestamp() )      # when the VM last took a build, whatever started it; the gate reads windows, not this
     behind_state( state, now, result in ( DEFERRED, ROLLED_BACK, ROLLBACK_FAIL, VM_FAILED, NO_STAMP, LOGIN_EXPIRED, DIRTY_REFUSED ) )
     kind  = { ROLLED_BACK: "failed", ROLLBACK_FAIL: "rollback-failed", VM_FAILED: "vm-unreachable", NO_STAMP: "vm-no-stamp",
               LOGIN_EXPIRED: "login-expired", DIRTY_REFUSED: "vm-dirty" }.get( result )
@@ -556,25 +586,91 @@ def is_docs_only( path ):
     return path in DOCS_ONLY_FILES or path.startswith( DOCS_ONLY_DIRS )
 
 
-def landing_gate( root, branch, state, now_epoch, min_gap=LANDING_MIN_GAP, changed_fn=None ):
+def parse_windows( text ):
+    """
+    Read the promotion windows from the `test promotion windows` value.
+
+    Requires:
+        - text is the key's value: comma-separated H:MM or HH:MM times
+
+    Ensures:
+        - returns the windows as ( hour, minute ) pairs, sorted, at least one
+
+    Raises:
+        - ValueError naming the key when the list names no time, a time does not read, or a time repeats; blank entries are dropped, as split_csv does
+    """
+    times = []
+    for part in csv_text.split_csv( text ):
+        found = WINDOW_TIME.match( part )
+        if found is None: raise ValueError( f"{WINDOWS_KEY} holds {part!r} in {text!r}, which is not an HH:MM time" )
+        times.append( ( int( found.group( 1 ) ), int( found.group( 2 ) ) ) )
+    if not times: raise ValueError( f"{WINDOWS_KEY} names no time in {text!r}" )
+    if len( set( times ) ) != len( times ): raise ValueError( f"{WINDOWS_KEY} names a time twice in {text!r}" )
+    return tuple( sorted( times ) )
+
+
+def window_bounds( now_epoch, zone, windows ):
+    """
+    The promotion windows on either side of now.
+
+    Requires:
+        - windows is what parse_windows returns; zone is a ZoneInfo
+
+    Ensures:
+        - returns ( last, next ) in epoch seconds: the latest window at or before now, and the earliest after it
+        - before the day's first window, last is yesterday's final one; after the final one, next is tomorrow's first
+    """
+    today = datetime.datetime.fromtimestamp( now_epoch, zone ).date()
+    times = [ int( datetime.datetime( day.year, day.month, day.day, hour, minute, tzinfo=zone ).timestamp() )
+              for day in ( today + datetime.timedelta( days=offset ) for offset in ( -1, 0, 1 ) ) for hour, minute in windows ]
+    return max( t for t in times if t <= now_epoch ), min( t for t in times if t > now_epoch )
+
+
+def landed_at( root, branch, sha ):
+    """
+    When the branch's tip landed there.
+
+    Requires:
+        - sha is the branch's tip, as pick_sha returned it
+
+    Ensures:
+        - returns the epoch seconds of the branch's newest reflog entry when that entry moved the branch to sha: when
+          the ref moved, since a fast-forward keeps a seat's older commit date
+        - returns the commit date of sha when the reflog cannot be read or its newest entry names another commit
+    """
+    try:
+        newest, stamp = dcd.git( root, "log", "-g", "-1", "--date=unix", "--format=%H %gd", f"refs/heads/{branch}" ).split( " ", 1 )
+    except ( RuntimeError, ValueError ):
+        newest, stamp = None, ""
+    found = REFLOG_STAMP.search( stamp )
+    if newest == sha and found: return int( found.group( 1 ) )
+    return int( dcd.git( root, "log", "-1", "--format=%ct", sha ) )
+
+
+def clock( epoch, zone ):
+    """Ensures: returns epoch as HH:MM in zone, for a detail line."""
+    return datetime.datetime.fromtimestamp( epoch, zone ).strftime( "%H:%M" )
+
+
+def landing_gate( root, branch, state, now_epoch, zone, windows, changed_fn=None ):
     """
     Decide whether the watcher starts a landing run for the branch's tip now.
 
     Requires:
-        - state is the job's stored dict; its last_promoted_at is the epoch seconds of the last deploy, by any trigger
+        - state is the job's stored dict; zone is the app zone; windows is what parse_windows returns
         - changed_fn( root, base, head ) returns the changed paths, or None for the git diff of docs_only_diff
 
     Ensures:
         - returns ( verdict, sha, wait_seconds, detail ); verdict is GATE_SKIP, GATE_WAIT or GATE_PROMOTE
         - skip: a promoted sha is stored and every path changed since it is docs-only, and at least one changed
-        - wait: the last deploy was less than min_gap seconds ago; wait_seconds is the time left
+        - wait: the tip landed after the latest window at or before now; wait_seconds runs to the next window
         - promote otherwise, including when no sha is stored or the diff against it fails
         - skip is decided before wait, so a docs-only tip is set aside at once
 
     Raises:
-        - RuntimeError when git cannot resolve the branch
+        - RuntimeError from pick_sha when there is no branch to name
     """
-    _, sha = pick_sha( root, branch )
+    name, sha = pick_sha( root, branch )
     last   = state.get( "last_promoted_sha" )
     if last and last != sha:
         if changed_fn is None:
@@ -585,11 +681,13 @@ def landing_gate( root, branch, state, now_epoch, min_gap=LANDING_MIN_GAP, chang
             paths = None
         if paths and all( is_docs_only( p ) for p in paths ):
             return GATE_SKIP, sha, 0, f"only docs changed since {last[ :12 ]} ({len( paths )} path(s))"
-    deployed = state.get( "last_promoted_at" )
-    if type( deployed ) is int and now_epoch - deployed < min_gap:
-        left = min_gap - ( now_epoch - deployed )
-        return GATE_WAIT, sha, left, f"the VM was last deployed {now_epoch - deployed}s ago; the next may start in {left}s"
-    return GATE_PROMOTE, sha, 0, "code changed, or nothing is stored to compare with"
+    last_window, next_window = window_bounds( now_epoch, zone, windows )
+    landed = landed_at( root, name, sha )
+    if landed > last_window:
+        left = next_window - now_epoch
+        return GATE_WAIT, sha, left, ( f"{sha[ :12 ]} landed at {clock( landed, zone )}, after the {clock( last_window, zone )} window; "
+                                       f"the next window opens at {clock( next_window, zone )}, in {left}s" )
+    return GATE_PROMOTE, sha, 0, f"code changed, or nothing is stored to compare with, and it landed by the {clock( last_window, zone )} window"
 
 
 
@@ -604,13 +702,22 @@ def run( root, now, trigger, branch, vm, store, owner, zone, check=False ):
         - returns the exit code
         - holds the run lock; a second run that finds it held writes its sha to DEFERRED_TIP and exits 0 at once
         - with check, prints what would happen and changes nothing, VM and files alike
+        - a branch pick_sha refuses ends the run with exit 1 and no VM contact; the job summary records it as failed at
+          pick-branch, except under check, and the printed line names why
     """
     folder     = pathlib.Path( root ) / "io" / "jobs" / JOB
     folder.mkdir( parents=True, exist_ok=True )
     state_path = folder / "state.json"
     state      = load_json_dict( state_path )
     started    = js.iso_now( now )
-    name, sha  = pick_sha( root, branch )
+    try:
+        name, sha = pick_sha( root, branch )
+    except RuntimeError as error:
+        attempt = { "started_at": started, "finished_at": js.iso_now(), "trigger": trigger, "outcome": "failed", "stage": "pick-branch",
+                    "failure": "no-branch", "evidence": str( error ), "mode": "refused" }
+        if not check: js.write_summary( str( folder / "job-summary.json" ), JOB, attempt, now=now )
+        print( f"test-promotion: refused: {error}" )
+        return 1
     if check:
         print( f"test-promotion --check: branch {name} at {sha[ :12 ]}; stored last promoted {state.get( 'last_promoted_sha' )}; "
                f"{'due' if due( trigger, state, now, zone ) else 'not due'} for {trigger}; the VM is not contacted" )
@@ -649,6 +756,26 @@ def registry_owner( root ):
     return canonical_persona_key( owners[ 0 ] )
 
 
+def gate_line( root, args, now, config ):
+    """
+    The landing gate's answer for the command line.
+
+    Requires:
+        - args carries branch and now ( epoch seconds or None ); now is a datetime seam or None; config is as main takes it
+
+    Ensures:
+        - returns landing_gate's ( verdict, sha, wait, detail ) at the caller's clock, with the windows and the zone from the configuration
+        - returns ( GATE_REFUSE, "-", 0, why ) when there is no branch to name, or the windows or the zone key is missing or unreadable
+    """
+    now_s = args.now if args.now is not None else int( ( now or datetime.datetime.now().astimezone() ).timestamp() )
+    state = load_json_dict( pathlib.Path( root ) / "io" / "jobs" / JOB / "state.json" )
+    try:
+        config = config_manager( config )
+        return landing_gate( root, args.branch, state, now_s, app_zone( config ), parse_windows( config.get_required( WINDOWS_KEY ) ) )
+    except ( RuntimeError, ValueError, MissingConfigKeyError ) as error:
+        return GATE_REFUSE, "-", 0, str( error )
+
+
 def main( argv=None, environ=None, runner=run_command, store=None, now=None, config=None ):
     """
     Run the job from the command line.
@@ -659,19 +786,18 @@ def main( argv=None, environ=None, runner=run_command, store=None, now=None, con
     Ensures:
         - returns the exit code of run
         - with --tip, prints the picked sha on one line and returns 0; no config, store, VM or file is touched
-        - with --landing-gate, prints landing_gate's verdict, sha, wait and detail on one line and returns 0; it reads
-          state.json and writes nothing
+        - with --landing-gate, prints gate_line's verdict, sha, wait and detail on one line and returns 0; it reads
+          state.json and the configuration and writes nothing
         - store None builds the live store and config None builds the configuration manager; runner and now are test seams
     """
     environ = os.environ if environ is None else environ
     parser  = argparse.ArgumentParser( description="Promote the newest merged build to the cloud test VM, then smoke it." )
-    parser.add_argument( "--branch", default=dcd.BRANCH_AUTO )
+    parser.add_argument( "--branch", default=BRANCH_CURRENT, help="current (the branch the checkout has out) or a branch name; auto is refused" )
     parser.add_argument( "--trigger", default="cron", choices=sorted( TRIGGER_NAMES ) )
     parser.add_argument( "--owner", default=None, help="the persona the failure rows are filed for; default is this job's owner in the job registry" )
     parser.add_argument( "--check", action="store_true", help="print what would happen and change nothing" )
     parser.add_argument( "--tip", action="store_true", help="print the full sha a run would pick, and do nothing else" )
     parser.add_argument( "--landing-gate", action="store_true", help="print the watcher's decision for the tip: verdict, sha, seconds to wait, detail" )
-    parser.add_argument( "--min-gap", type=int, default=LANDING_MIN_GAP, help="seconds between two landing runs for new tips" )
     parser.add_argument( "--now", type=int, default=None, help="the caller's epoch seconds, so the gate uses the caller's clock" )
     args    = parser.parse_args( argv )
     root    = environ.get( "LUPIN_ROOT" ) or cu.get_project_root()
@@ -679,10 +805,7 @@ def main( argv=None, environ=None, runner=run_command, store=None, now=None, con
         print( pick_sha( root, args.branch )[ 1 ] )
         return 0
     if args.landing_gate:
-        folder  = pathlib.Path( root ) / "io" / "jobs" / JOB
-        now_s   = args.now if args.now is not None else int( ( now or datetime.datetime.now().astimezone() ).timestamp() )
-        verdict = landing_gate( root, args.branch, load_json_dict( folder / "state.json" ), now_s, args.min_gap )
-        print( " ".join( str( part ) for part in verdict ) )
+        print( " ".join( str( part ) for part in gate_line( root, args, now, config ) ) )
         return 0
     now     = now or datetime.datetime.now().astimezone()
     trigger = TRIGGER_NAMES[ args.trigger ]

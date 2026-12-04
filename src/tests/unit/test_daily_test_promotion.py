@@ -239,9 +239,25 @@ def test_a_row_names_its_kind_and_sha_in_its_key_and_is_filed_by_the_job():
 
 # ── git: the pick and the deploy ref ─────────────────────────────────────
 
-def test_the_pick_is_the_tip_of_the_newest_working_branch( repo ):
-    assert dtp.pick_sha( str( repo ), "auto" ) == ( "wip-x", repo.new )
+def test_the_pick_is_the_tip_of_the_branch_the_checkout_has_out( repo ):
+    assert dtp.pick_sha( str( repo ), dtp.BRANCH_CURRENT ) == ( "wip-x", repo.new )
     assert dtp.pick_sha( str( repo ), "wip-x" ) == ( "wip-x", repo.new )
+
+
+@pytest.mark.parametrize( "branch, says", [ ( "auto", "--branch auto" ), ( "wip-gone", "branch wip-gone does not exist" ) ] )
+def test_a_run_on_a_refused_branch_fails_with_no_vm_contact_and_records_why( repo, capsys, branch, says ):
+    runner = Runner()
+    code   = dtp.run( str( repo ), NOW, "cron", branch, vm_of( runner, root=repo ), Store(), "mr radio", ZONE )
+    record = js.read_summary( _folder( repo ) / "job-summary.json" )
+    assert ( code, runner.calls ) == ( 1, [] )
+    assert record[ "last_attempt" ][ "outcome" ] == "failed" and record[ "last_attempt" ][ "stage" ] == "pick-branch"
+    assert says in record[ "last_attempt" ][ "evidence" ] and says in capsys.readouterr().out
+
+
+def test_a_check_on_a_refused_branch_writes_nothing( repo ):
+    _git( repo, "checkout", "-q", "--detach" )
+    assert _run( repo, Runner(), Store(), check=True ) == 1
+    assert not ( _folder( repo ) / "job-summary.json" ).exists()
 
 
 def test_the_action_gets_one_fixed_ref_outside_refs_heads_holding_the_sha( repo ):
@@ -394,7 +410,7 @@ def test_no_call_carries_a_credential_word( repo ):
 # ── run: records, rows, lock, check ──────────────────────────────────────
 
 def _run( repo, runner, store, now=NOW, trigger="cron", check=False ):
-    return dtp.run( str( repo ), now, trigger, "auto", vm_of( runner, root=repo ), store, "mr radio", ZONE, check )
+    return dtp.run( str( repo ), now, trigger, dtp.BRANCH_CURRENT, vm_of( runner, root=repo ), store, "mr radio", ZONE, check )
 
 
 def _folder( repo ):
@@ -411,12 +427,10 @@ def test_a_promotion_writes_a_clean_record_and_state_and_files_nothing( repo ):
 
 
 @pytest.mark.parametrize( "trigger", [ "cron", "boot", "hand", "landing" ] )
-def test_a_promotion_by_any_trigger_records_when_it_deployed_and_starts_the_landing_hour( repo, trigger ):
+def test_a_promotion_by_any_trigger_records_when_it_deployed( repo, trigger ):
     _run( repo, Runner( **{ "vm-status": ( 0, "RUNNING" ), "run": ( 0, repo.old ) } ), Store(), trigger=trigger )
     state = load_json_dict( _folder( repo ) / "state.json" )
     assert state[ "last_promoted_at" ] == int( NOW.timestamp() )
-    verdict = dtp.landing_gate( str( repo ), "auto", { **state, "last_promoted_sha": repo.old }, int( NOW.timestamp() ) + 300 )
-    assert verdict[ :3 ] == ( dtp.GATE_WAIT, repo.new, dtp.LANDING_MIN_GAP - 300 )
 
 
 def test_a_run_that_deploys_nothing_records_no_deploy_time( repo ):
@@ -662,6 +676,7 @@ def test_the_registry_entry_runs_this_module_through_job_run_with_its_switch_def
     assert entry[ "summary_path" ] == "{root}/io/jobs/test-promotion/job-summary.json" and entry[ "fix_debt_key" ] == "prefix:" + dtp.KEY_PREFIX
     assert entry[ "schedule" ] == [ { "cron": "0 18 * * *" }, { "after_boot_seconds": 600 } ]
     assert entry[ "run" ][ "argv" ][ 1:3 ] == [ "-m", "lupin_mcp.daily_test_promotion" ]
+    assert entry[ "run" ][ "argv" ][ 3:5 ] == [ "--branch", dtp.BRANCH_CURRENT ], "the job names its branch; auto would guess the newest wip-* branch"
     assert job_run.with_trigger( entry[ "run" ][ "argv" ], "boot" )[ -1 ] == "reboot"
     ini = ( root / "src/conf" / ( "lupin-app" + ".ini" ) ).read_text()
     lines = [ line for line in ini.splitlines() if line.split( "=" )[ 0 ].strip() == "cron job test-promotion enabled" ]

@@ -7,22 +7,29 @@ pins:
 ---
 # Daily test promotion landing gate
 
-The rule "hourly, code changes only" for the landing runs of [[daily-test-promotion]] (Rick, 2 December 2026). The host watcher asks it before it starts a run for a new branch tip.
+The rule "at fixed windows, code changes only" for the landing runs of [[daily-test-promotion]]. Rick ruled on 2 December 2026 that a new tip goes at 10:00, 13:00, 16:00 and 19:00, not hourly. The host watcher asks the gate before it starts a run for a new branch tip.
 
 ## What it does
 - `is_docs_only( path )` is True for a repo-relative path under `src/docs/`, `src/rnd/`, `src/cosa/rnd/`, `io/`, `history/`, `todo-history/` or `src/cosa/history/`.
 - It is also True for `history.md`, `TODO.md` and `src/cosa/history.md`. A markdown file anywhere else is code to it.
-- `landing_gate( root, branch, state, now_epoch, min_gap )` returns `( verdict, sha, wait_seconds, detail )`. The verdict is `skip`, `wait` or `promote`.
+- `landing_gate( root, branch, state, now_epoch, zone, windows )` returns `( verdict, sha, wait_seconds, detail )`. The verdict is `skip`, `wait` or `promote`.
 - It answers `skip` when a promoted sha is stored, at least one path changed since it, and every changed path is docs-only.
 - The changed paths come from `docs_only_diff.changed_files`. A diff that raises counts as code, so the gate answers `promote` or `wait`.
-- It answers `wait` when `last_promoted_at` in the state is an integer under `min_gap` seconds ago (default 3600). `wait_seconds` is the time left.
+- The windows come from the INI key `test promotion windows`, read by `parse_windows`, in the zone of `app timezone`.
+- `window_bounds` gives the latest window at or before now and the next one. Before 10:00 the latest is yesterday's 19:00.
+- `landed_at` gives when the tip landed: the branch's newest reflog entry, or the commit date when the reflog is unreadable or names another commit.
+- It answers `wait` when the tip landed after the latest window. `wait_seconds` runs to the next window.
 - Skip is decided before wait, so a docs-only tip is set aside at once. Anything else, including no stored sha, answers `promote`.
-- `main --landing-gate [--min-gap N] [--now EPOCH]` prints those four fields on one line and returns 0. It reads `state.json` and writes nothing.
+- `main --landing-gate [--branch B] [--now EPOCH]` prints those four fields on one line through `gate_line` and returns 0. It reads `state.json` and the configuration and writes nothing.
+- When there is no branch to name, or a key is missing or unreadable, `gate_line` prints `refuse - 0 <why>`.
 
 ## How the watcher uses it
-- `bounce-watcher.sh` passes `BOUNCE_WATCHER_PROMOTE_MIN_GAP_SECS` (default 3600) and its own clock. On `skip` it writes the tip to `watched-tip` and starts nothing.
-- On `wait` it starts nothing, and a later poll starts the newest tip once the hour is up. Any other answer is logged as an error and starts nothing.
-- Retries of the same tip, Run now, boot and the 18:00 entry never ask the gate.
+- `bounce-watcher.sh` passes its own clock. On `skip` it writes the tip to `watched-tip` and starts nothing.
+- On `wait` it starts nothing and logs the tip once. The first poll at or after the next window starts the newest tip.
+- On `refuse` it logs the reason once and starts nothing. Any other answer is logged as an error and starts nothing.
+- Retries of the same tip, Run now, boot and the daily cron entry never ask the gate.
 
 ## Invariants
-- The hour counts from the last real deploy by any trigger: `conclude` stores `last_promoted_at` on every promoted result. A run that deployed nothing starts no hour.
+- A tip landing at 10:30 goes at 13:00, and one landing at 12:59 goes at 13:00 too.
+- A host that was off at a window promotes at its first poll after boot.
+- `last_promoted_at` is still stored on every promoted result, but the gate no longer reads it.

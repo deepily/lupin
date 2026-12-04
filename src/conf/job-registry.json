@@ -680,7 +680,7 @@
           "-m",
           "lupin_mcp.daily_test_promotion",
           "--branch",
-          "auto",
+          "current",
           "--trigger",
           "hand"
         ],
