@@ -879,6 +879,25 @@
       "owner_confirmed": true
     },
     {
+      "job": "approved-job-start",
+      "enabled_key": "cron job approved-job-start enabled",
+      "switch_reader": "lupin_app.main:approved_job_start_loop",
+      "catalog": "L34",
+      "title": "Approved job start",
+      "description": "Every ten seconds this starts the jobs that a person approved on a card, or that started by default after a minute of silence. Without it a card left unanswered would never start its job.",
+      "owner": "mr-radio",
+      "reporting": "off",
+      "reporting_off_reason": "no run record: runs inside a server",
+      "schedule": [
+        {
+          "every_seconds": 10
+        }
+      ],
+      "summary_path": "{root}/io/jobs/approved-job-start/job-summary.json",
+      "grace_seconds": 60,
+      "owner_confirmed": true
+    },
+    {
       "job": "commons-archival",
       "enabled_key": "cron job commons-archival enabled",
       "switch_reader": "lupin_mcp.commons_archival:CommonsArchiver._run_loop",

@@ -15,10 +15,11 @@ import os
 import threading
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Callable, Mapping
 
 from fastapi import HTTPException
+from sqlalchemy import not_, or_
 
 from cosa.agents.podcast_generator.script_types import DEFAULT_TYPE, REVIEW_ONE_SHOT, get_profile
 from cosa.agents.prediction_engine.history_derive import attribution_tier
@@ -28,6 +29,7 @@ from cosa.rest.auth_middleware import has_role
 from cosa.rest.db.database import get_db
 from cosa.rest.db.repositories.notification_repository import NotificationRepository
 from cosa.rest.db.repositories.podcast_proxy_spent_repository import PodcastProxySpentRepository
+from cosa.rest.postgres_models import Notification, PodcastProxySpentCard, User
 from cosa.rest.v2.registry import resolve_agentic
 import cosa.utils.util as cu
 
@@ -572,3 +574,81 @@ def start_after_answer( card_id, card_kind, start=None ):
     thread = threading.Thread( target=_start_and_report, args=( card_id, start or start_approved_card ), daemon=True )
     thread.start()
     return { "queued": True, "reason": "queued" }
+
+
+PASS_BATCH_LIMIT = 100
+
+
+def startable_cards( session, now, max_age, limit=PASS_BATCH_LIMIT ):
+    """
+    The approved-job cards the timed start pass judges on one tick, oldest first.
+
+    The query narrows; the judge decides. It filters on `created_at` first, because that column is indexed
+    and the payload's kind is not. The recipient's roles are read through the index on users.roles.
+
+    Requires:
+        - session is an open database session; now is aware; max_age is the INI age in seconds; limit is positive
+
+    Ensures:
+        - returns at most limit Notification rows whose payload kind is approved_job, created after now - max_age
+        - leaves out a card with a spent row, whatever its job id says
+        - leaves out a card whose recipient's roles hold service_account. Silence starts nothing for one,
+          and a service account cannot sign in to answer yes, so the pass never re-reads such a card
+        - keeps a card whose recipient's roles are NULL: the column is nullable and `user_service` reads NULL as
+          ["user"], so the judge treats that account as a person, and `NOT (NULL @> ...)` alone would drop it
+        - leaves out a card that is neither answered nor expired, so a card still inside its 60 seconds costs nothing
+        - reads only; a declined or API-key-answered card is still returned and the judge refuses it
+    """
+    return (
+        session.query( Notification )
+        .join( User, User.id == Notification.recipient_id )
+        .outerjoin( PodcastProxySpentCard, PodcastProxySpentCard.card_id == Notification.id )
+        .filter(
+            Notification.created_at > now - timedelta( seconds=max_age ),
+            Notification.payload[ "kind" ].astext == APPROVED_CARD_KIND,
+            PodcastProxySpentCard.card_id.is_( None ),
+            or_( User.roles.is_( None ), not_( User.roles.contains( [ SERVICE_ACCOUNT_ROLE ] ) ) ),
+            or_( Notification.state.in_( ( "responded", "expired" ) ), Notification.expires_at <= now ),
+        )
+        .order_by( Notification.created_at )
+        .limit( limit )
+        .all()
+    )
+
+
+def run_start_pass( now=None, lookup=None, start=None, find=None, open_db=None ):
+    """
+    One tick of the timed start pass: start each approved-job card whose yes stands.
+
+    It is the second trigger. It starts a card whose default of yes fell due after a minute of silence.
+    It also starts a login yes that landed just before a bounce, whose answer-door thread never ran.
+    The spent-card claim makes it safe beside the answer door's trigger on the same card.
+
+    Requires:
+        - now is aware, None for the clock; lookup is the judge's recipient lookup, None for get_user_by_id
+        - start( card_id, now=, lookup= ) is the start function, None for start_approved_card
+        - find( session, now, max_age ) returns candidate cards, None for startable_cards; open_db is a session context manager, None for get_db
+
+    Ensures:
+        - returns { scanned, ready, started, outcomes }: the cards found, the cards the judge would start,
+          how many started, and each start's outcome in order
+        - a card the judge refuses is not passed to the start, so a waiting, declined, API-key or too-old card costs no write
+        - a start that raises is printed with its card id and the pass goes on to the next card
+        - never releases a claim and never writes for a refused card
+    """
+    now     = now or datetime.now( timezone.utc )
+    max_age = proxy.max_age_seconds()
+    start   = start or start_approved_card
+    find    = find or startable_cards
+    with ( open_db or get_db )() as session:
+        cards = find( session, now, max_age )
+        ready = [ card.id for card in cards if approved_start_refusal( card, now, max_age, lookup )[ 0 ] is None ]
+        found = len( cards )
+    outcomes = [ ]
+    for card_id in ready:
+        try:
+            outcomes.append( start( card_id, now=now, lookup=lookup ) )
+        except Exception as failure:
+            print( f"[approved-jobs] card {card_id} start failed in the timed pass: {failure!r}" )
+            outcomes.append( _start_outcome( card_id, False, "start_raised" ) )
+    return { "scanned": found, "ready": len( ready ), "started": sum( 1 for outcome in outcomes if outcome[ "started" ] ), "outcomes": outcomes }

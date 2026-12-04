@@ -34,8 +34,9 @@ WHAT EACH BUCKET ASSERTS
 🔴 THE DENOMINATOR IS `NotificationRepository`, AND THAT IS NOT EVERY NOTIFICATION READ
 IN THE TREE. `_query_bearing_methods` introspects this one class, so a read that goes
 straight to the ORM is invisible to it — not excused, just out of frame, and a guard that
-cannot state what it does not cover is telling you about its corpus. Three such reads
-exist (María, 2026-09-23), and each is immune for a reason of its own:
+cannot state what it does not cover is telling you about its corpus. Four such reads
+exist (María counted three; Rachel added the approved-job pass's), and each is
+immune for a reason of its own:
 
   routers/queues.py           `Notification.job_id == job_id`  — an ack is created with
                               no job_id, and `= NULL` matches nothing in SQL.
@@ -43,8 +44,11 @@ exist (María, 2026-09-23), and each is immune for a reason of its own:
                               NULL job_id joins no IN list.
   agents/heartbeat_arbiter/   `Notification.direction == "ai_to_ai"` — an ack is saved
   arbiter_job.py              ai_to_human, the create_notification default.
+  approved_jobs.py            `payload ->> 'kind' = 'approved_job'` (`startable_cards`) —
+                              only the approved-job ask door writes that kind, and an ack
+                              is not written by it.
 
-Two of the three lean on the SAME fact (an ack carries no job_id), so they fail together
+Two of the first three lean on the SAME fact (an ack carries no job_id), so they fail together
 or not at all. If a future ack ever carries a job_id, these three are where to look, and
 nothing in this file will point you there.
 

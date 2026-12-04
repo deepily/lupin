@@ -65,9 +65,9 @@ def summary_file( root, name, outcome="clean", when=None, **kw ):
     return path
 
 
-def test_the_shipped_registry_loads_and_holds_the_30_jobs_of_the_design_with_seat_owners():
+def test_the_shipped_registry_loads_and_holds_the_31_jobs_of_the_design_with_seat_owners():
     reg = jr.load_registry( REAL_ROOT )
-    assert len( reg[ "jobs" ] ) == 30 and reg[ "defaults" ][ "grace_minutes" ] == 30 and reg[ "defaults" ][ "notify_interval_minutes" ] == 30
+    assert len( reg[ "jobs" ] ) == 31 and reg[ "defaults" ][ "grace_minutes" ] == 30 and reg[ "defaults" ][ "notify_interval_minutes" ] == 30
     assert {  j[ "catalog" ] for j in reg[ "jobs" ] if "catalog" in j } >= { "L1", "L2", "L3", "L4", "L5", "P1", "P3", "P4", "L28", "L30" }
     dup = next( j for j in reg[ "jobs" ] if j[ "job" ] == "duplicate-check-lupin" )
     assert dup[ "fix_debt_key" ] == "prefix:epic:dupcheck-" and dup[ "schedule" ] == [ { "cron": "0 10-22 * * *" }, { "after_boot_seconds": 300 } ] and dup[ "cron_tag" ] == "duplicate-check-daily-lupin"
@@ -169,10 +169,11 @@ def test_the_registry_refuses_a_bad_reporting_value_and_an_off_job_without_a_rea
     assert jr.reporting_on( { "job": "a" } ) is True and jr.reporting_on( { "reporting": "on" } ) is True and jr.reporting_on( { "reporting": "off" } ) is False
 
 
-def test_the_shipped_registry_switches_off_exactly_the_eight_jobs_rick_ruled_each_with_its_reason():
+def test_the_shipped_registry_switches_off_exactly_the_nine_jobs_without_a_run_record_each_with_its_reason():
+    # Rick ruled the first eight. approved-job-start (4 Dec) joins on notification-expiry's own reason: it runs inside a server.
     reg = jr.load_registry( REAL_ROOT )
     off = { j[ "job" ]: j[ "reporting_off_reason" ] for j in reg[ "jobs" ] if not jr.reporting_on( j ) }
-    assert sorted( off ) == sorted( [ "yearly-reminders", "worktree-janitor", "notification-expiry", "commons-archival", "notify-outbox", "socket-housekeeping", "side-services", "pokes" ] )
+    assert sorted( off ) == sorted( [ "yearly-reminders", "worktree-janitor", "notification-expiry", "approved-job-start", "commons-archival", "notify-outbox", "socket-housekeeping", "side-services", "pokes" ] )
     assert set( off.values() ) <= { "no run record: runs inside a server", "runs once a year", "no schedule" }
     assert off[ "yearly-reminders" ] == "runs once a year" and off[ "pokes" ] == "no schedule" and off[ "side-services" ] == "no schedule"
 

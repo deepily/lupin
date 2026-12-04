@@ -8,7 +8,8 @@ refused as well as calling it. `calls_in` sees only a bare name or an attribute 
 import would call it under another name.
 
 Named limit: a helper in another module that calls either name on the door's behalf is not seen.
-Later phases add the answer-door hook's module and the module holding the periodic pass to DOOR_MODULES.
+The list also holds the answer-door hook's module and `src/lupin_app/main.py`, which holds the timed start
+pass's loop. The pass itself, `run_start_pass`, is in `src/cosa/rest/approved_jobs.py`.
 """
 
 import ast
@@ -21,7 +22,8 @@ import cosa.utils.util as cu
 from cosa.repo.labelling.call_sites import calls_in
 
 FORBIDDEN    = ( "resolve_target_user", "resolve_operator_account" )
-DOOR_MODULES = ( "src/cosa/rest/approved_jobs.py", "src/cosa/rest/routers/approved_jobs.py" )
+DOOR_MODULES = ( "src/cosa/rest/approved_jobs.py", "src/cosa/rest/routers/approved_jobs.py",
+                 "src/cosa/rest/routers/notifications.py", "src/lupin_app/main.py" )
 
 
 def operator_lookups( path ):
@@ -59,7 +61,7 @@ def test_every_door_module_exists_parses_and_never_looks_up_an_operator():
         path = root / rel
         assert path.is_file(), f"{rel} is on the door's path list but does not exist"
         found += operator_lookups( path )
-    assert len( DOOR_MODULES ) == 2
+    assert len( DOOR_MODULES ) == 4
     assert found == [ ], f"the approved-job door must not look up an operator: {found}"
 
 
@@ -93,3 +95,12 @@ def test_a_planted_syntax_error_is_red_not_empty( planted ):
     planted.write_text( planted.read_text() + "\ndef broken(:\n" )
     with pytest.raises( SyntaxError ):
         operator_lookups( planted )
+
+
+@pytest.mark.parametrize( "rel", DOOR_MODULES )
+def test_a_call_planted_in_any_listed_module_is_found( rel, tmp_path ):
+    copy = tmp_path / pathlib.Path( rel ).name
+    shutil.copy( pathlib.Path( cu.get_project_root() ) / rel, copy )
+    assert operator_lookups( copy ) == [ ]
+    copy.write_text( copy.read_text() + "\n\ndef _leak():\n    return resolve_target_user()\n" )
+    assert [ line.split( " ", 1 )[ 1 ] for line in operator_lookups( copy ) ] == [ "call resolve_target_user" ]

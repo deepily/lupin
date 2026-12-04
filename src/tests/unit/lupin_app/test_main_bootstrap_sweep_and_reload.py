@@ -176,6 +176,58 @@ def test_sweep_loop_survives_a_database_error():
     assert escaped is not None
 
 
+
+# ── approved_job_start_loop ──────────────────────────────────────────────────
+
+def _run_start_pass_loop( result=None, *, raises=None, config=None ):
+    """Run one pass of the start loop; return the printed lines, the naps and the functions run."""
+    naps, ran = [], []
+    async def stub_sleep( delay ):
+        naps.append( delay )
+        raise asyncio.CancelledError()
+    async def stub_to_thread( fn, *args ):
+        ran.append( fn )
+        if raises is not None: raise raises
+        return result
+    shim    = types.SimpleNamespace( sleep=stub_sleep, to_thread=stub_to_thread, CancelledError=asyncio.CancelledError )
+    printed = []
+    with mock.patch.object( main, "asyncio", shim ), \
+         mock.patch.object( main, "config_mgr", config or FakeConfig() ), \
+         mock.patch( "builtins.print", side_effect=lambda *a, **k: printed.append( " ".join( str( x ) for x in a ) ) ):
+        try:
+            asyncio.run( main.approved_job_start_loop() )
+        except asyncio.CancelledError:
+            pass
+    return printed, naps, ran
+
+
+def test_the_start_pass_loop_runs_the_pass_and_reports_a_ready_card():
+    """A pass with a ready card prints what it started; the loop sleeps the default ten seconds."""
+    from cosa.rest.approved_jobs import run_start_pass
+    printed, naps, ran = _run_start_pass_loop( { "scanned": 4, "ready": 2, "started": 1, "outcomes": [] } )
+    assert ran == [ run_start_pass ] and naps == [ 10 ]
+    assert printed[ 0 ] == "[APPROVED-JOBS] Starting the timed start pass — every 10s"
+    assert "[APPROVED-JOBS] pass started 1 of 2 ready card(s) (scanned 4)" in printed
+
+
+def test_the_start_pass_loop_is_quiet_when_no_card_is_ready():
+    """A pass with nothing ready prints nothing beyond the start and cancel lines."""
+    printed, _naps, _ran = _run_start_pass_loop( { "scanned": 3, "ready": 0, "started": 0, "outcomes": [] } )
+    assert printed == [ "[APPROVED-JOBS] Starting the timed start pass — every 10s", "[APPROVED-JOBS] Timed start pass cancelled" ]
+
+
+def test_the_start_pass_loop_reads_its_interval_from_the_ini():
+    """The INI interval is the sleep between passes."""
+    _printed, naps, _ran = _run_start_pass_loop( { "scanned": 0, "ready": 0, "started": 0, "outcomes": [] },
+                                                 config=FakeConfig( approved_job_start_pass_interval_seconds=25 ) )
+    assert naps == [ 25 ]
+
+
+def test_the_start_pass_loop_survives_a_pass_that_raises():
+    """A pass error is printed and the loop waits the full interval before the next pass."""
+    printed, naps, _ran = _run_start_pass_loop( raises=RuntimeError( "db down" ) )
+    assert "[APPROVED-JOBS] Error in the timed start pass: db down" in printed and naps == [ 10 ]
+
 # ── _invalidate_snapshot_mgr ─────────────────────────────────────────────────
 
 def test_invalidator_reloads_the_snapshots_when_the_manager_exists( capsys ):

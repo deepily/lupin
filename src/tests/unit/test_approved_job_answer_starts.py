@@ -343,3 +343,108 @@ def test_a_hook_that_cannot_be_reached_is_printed_and_the_answer_still_returns_2
     assert answer.status_code == 200
     assert any( card_id in line and "no hook" in line for line in capsys.readouterr().out.splitlines() )
     assert world.flow.calls == [ ]
+
+
+# ---- the timed start pass through the assembled app (AC 2-1d, AC 2-1g) ----
+
+SERVICE_ID    = uuid.UUID( "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee" )
+SERVICE_EMAIL = "svc@example.com"
+SERVICE       = { "id": str( SERVICE_ID ), "email": SERVICE_EMAIL, "roles": [ "service_account" ], "is_active": True }
+
+
+def _run_pass( world, now ):
+    """One tick of the real pass over the world's cards, with the real start function and judge."""
+    return aj.run_start_pass( now=now, find=lambda session, now, max_age: list( world.cards.rows.values() ) )
+
+
+def _ask_for( world, recipient ):
+    answer = world.client.post( "/api/approved-jobs/ask", json={ "kind": "podcast", "path": "demo/io/tmp/summary.md", "recipient": recipient, "actor": ACTOR } )
+    assert answer.status_code == 200, answer.text
+    return answer.json()[ "card_id" ]
+
+
+def _expire( world, card_id, seconds_ago ):
+    """Move the card's expiry into the past, as if its minute had run out that long ago."""
+    card = world.cards.get_by_id( card_id )
+    card.expires_at = datetime.now( timezone.utc ) - timedelta( seconds=seconds_ago )
+    return card
+
+
+def test_a_due_card_to_a_service_account_starts_nothing_and_its_person_twin_starts_one_job( world, monkeypatch ):
+    people = { EMAIL: PERSON, SERVICE_EMAIL: SERVICE }
+    monkeypatch.setattr( user_service, "get_user_by_email", lambda email: dict( people[ email ] ) if email in people else None )
+    monkeypatch.setattr( user_service, "get_user_by_id", lambda user_id: next( ( dict( u ) for u in people.values() if u[ "id" ] == user_id ), None ) )
+    service_card = _ask_for( world, SERVICE_EMAIL )
+    person_card  = _ask_for( world, EMAIL )
+    for card_id in ( service_card, person_card ): _expire( world, card_id, 1 )
+    later  = datetime.now( timezone.utc )
+    result = _run_pass( world, later )
+    assert ( result[ "scanned" ], result[ "ready" ], result[ "started" ] ) == ( 2, 1, 1 )
+    [ call ] = world.flow.calls
+    assert call[ "user_id" ] == str( RECIPIENT )
+    [ row ] = _spent( world )
+    assert str( row.card_id ).replace( "-", "" ) == person_card.replace( "-", "" ) and row.started_by == f"timeout:{RECIPIENT}"
+    service = _status( world, service_card )
+    assert ( service[ "state" ], service[ "code" ], service[ "job_id" ] ) == ( "refused", "timeout_needs_person", None )
+    assert _status( world, person_card )[ "state" ] == "started"
+
+
+def test_an_open_card_inside_its_minute_is_left_alone_by_the_pass( world ):
+    card_id = _ask( world )
+    assert _run_pass( world, datetime.now( timezone.utc ) )[ "ready" ] == 0
+    assert world.flow.calls == [ ] and _spent( world ) == [ ]
+    assert _status( world, card_id )[ "state" ] == "waiting"
+
+
+def test_both_triggers_fired_at_one_answered_card_start_exactly_one_job( world, monkeypatch ):
+    # Hold both triggers at the claim, so the spent table's primary key, not their timing, decides.
+    from cosa.rest.db.repositories.podcast_proxy_spent_repository import PodcastProxySpentRepository
+    barrier, original, claims = threading.Barrier( 2, timeout=5 ), PodcastProxySpentRepository.claim, [ ]
+    def held_claim( self, *args, **kwargs ):
+        barrier.wait()
+        won = original( self, *args, **kwargs )
+        claims.append( won )
+        return won
+    monkeypatch.setattr( PodcastProxySpentRepository, "claim", held_claim )
+    card_id = _ask( world )
+    world.app.dependency_overrides[ authenticated_account_email ] = lambda: EMAIL
+    assert world.client.post( "/api/notify/response", json={ "notification_id": card_id, "response_value": "yes" } ).status_code == 200
+    result = _run_pass( world, datetime.now( timezone.utc ) )
+    deadline = time.monotonic() + 5
+    while card_id not in world.finished and time.monotonic() < deadline: time.sleep( 0.01 )
+    assert card_id in world.finished
+    assert sorted( claims ) == [ False, True ]
+    assert result[ "ready" ] == 1 and len( world.flow.calls ) == 1
+    [ row ] = _spent( world )
+    assert row.started_by == f"answer:{RECIPIENT}" and row.job_id == "pg-00000001"
+    assert _status( world, card_id )[ "state" ] == "started"
+
+
+def test_a_login_no_after_the_timeout_but_before_the_pass_declines_and_starts_nothing( world ):
+    card_id = _ask( world )
+    _expire( world, card_id, 2 )
+    _answer( world, card_id, value="no" )
+    assert _run_pass( world, datetime.now( timezone.utc ) )[ "ready" ] == 0
+    assert world.flow.calls == [ ] and _spent( world ) == [ ]
+    assert _status( world, card_id )[ "state" ] == "declined"
+
+
+def test_a_login_yes_after_the_timeout_starts_as_the_answer_not_the_timeout( world ):
+    card_id = _ask( world )
+    _expire( world, card_id, 2 )
+    _answer( world, card_id )
+    second = _run_pass( world, datetime.now( timezone.utc ) )      # the world hands the pass every card, so the start's own spent check answers
+    assert second[ "started" ] == 0 and second[ "outcomes" ][ 0 ][ "code" ] == "spent"
+    [ row ] = _spent( world )
+    assert row.started_by == f"answer:{RECIPIENT}" and len( world.flow.calls ) == 1
+
+
+def test_a_login_no_after_the_pass_started_the_job_leaves_it_started( world ):
+    card_id = _ask( world )
+    _expire( world, card_id, 1 )
+    assert _run_pass( world, datetime.now( timezone.utc ) )[ "started" ] == 1
+    _answer( world, card_id, value="no" )
+    assert len( world.flow.calls ) == 1
+    [ row ] = _spent( world )
+    assert row.started_by == f"timeout:{RECIPIENT}"
+    assert _status( world, card_id )[ "state" ] == "started"

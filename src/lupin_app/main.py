@@ -58,7 +58,7 @@ from lupin_app.lifespan_steps import ( record_clean_shutdown, cancel_background_
                                        stop_consumer_thread, cancel_peer_watchers, stop_commons_watcher,
                                        print_migration_banner, build_snapshot_manager_config, recover_interrupted_jobs,
                                        restore_jobs_at_boot, print_all_clear_receipt, schedule_all_clear,
-                                       start_websocket_maintenance_tasks, start_notification_sweep_task,
+                                       start_websocket_maintenance_tasks, start_notification_sweep_task, start_approved_job_start_task,
                                        init_commons, load_models, fcm_tokens_for_user )
 assert_lupin_root_valid( lupin_root )
 
@@ -148,6 +148,7 @@ consumer_thread = None
 websocket_heartbeat_task = None
 websocket_cleanup_task = None
 notification_sweep_task = None
+approved_job_start_task = None
 
 
 def _invalidate_snapshot_mgr():
@@ -424,6 +425,48 @@ async def notification_expiry_sweep_loop():
             await asyncio.sleep( interval_seconds )
 
 
+async def approved_job_start_loop():
+    """
+    Background task that starts approved-job cards whose yes stands: the second trigger.
+
+    A card's default of yes after 60 seconds of silence starts its job here. So does a login yes
+    that landed just before a bounce. The spent-card claim makes it safe beside the answer door's trigger.
+
+    Requires:
+        - config_mgr initialized
+
+    Ensures:
+        - checks the `cron job approved-job-start enabled` switch fresh from disk before every pass; a false or
+          unreadable switch skips the pass, still sleeps, and keeps the loop alive, so the switch needs no restart
+        - sleeps `approved job start pass interval seconds` between passes, 10 by default
+        - runs each pass off the event loop via asyncio.to_thread, and prints a line only when a card was ready
+        - a pass that raises is printed and retried on the next tick rather than killing the loop
+
+    Raises:
+        asyncio.CancelledError: when cancelled during shutdown
+    """
+    from cosa.rest.approved_jobs import run_start_pass
+
+    interval_seconds = config_mgr.get( "approved job start pass interval seconds", default=10, return_type="int" )
+    print( f"[APPROVED-JOBS] Starting the timed start pass — every {interval_seconds}s" )
+    switch = cron_switch_read.for_job( "approved-job-start", print )
+
+    while True:
+        try:
+            if switch.allowed():
+                result = await asyncio.to_thread( run_start_pass )
+                if result[ "ready" ]:
+                    print( f"[APPROVED-JOBS] pass started {result['started']} of {result['ready']} ready card(s) "
+                           f"(scanned {result['scanned']})" )
+            await asyncio.sleep( interval_seconds )
+        except asyncio.CancelledError:
+            print( "[APPROVED-JOBS] Timed start pass cancelled" )
+            break
+        except Exception as e:
+            print( f"[APPROVED-JOBS] Error in the timed start pass: {e}" )
+            await asyncio.sleep( interval_seconds )
+
+
 # ─── Managed-bounce broadcasts (R4 warning + R5 all-clear) ──────────────────
 # Pure/injectable logic lives in
 # cosa.rest.managed_bounce_broadcast; these thin wrappers bind it to the live
@@ -569,7 +612,7 @@ async def lifespan( app: FastAPI ):
         None - Control returns to FastAPI after initialization
     """
     # Startup
-    global config_mgr, snapshot_mgr, jobs_todo_queue, jobs_done_queue, jobs_dead_queue, jobs_run_queue, jobs_notification_queue, ask_flow, io_tbl, id_generator, app_debug, app_verbose, app_silent, clock_task, consumer_thread, websocket_heartbeat_task, websocket_cleanup_task, fcm_wake_service, notification_sweep_task
+    global config_mgr, snapshot_mgr, jobs_todo_queue, jobs_done_queue, jobs_dead_queue, jobs_run_queue, jobs_notification_queue, ask_flow, io_tbl, id_generator, app_debug, app_verbose, app_silent, clock_task, consumer_thread, websocket_heartbeat_task, websocket_cleanup_task, fcm_wake_service, notification_sweep_task, approved_job_start_task
     
     # Monotonic mark for the managed-bounce all-clear uptime stamp (R5).
     _startup_monotonic = time.monotonic()
@@ -810,6 +853,7 @@ async def lifespan( app: FastAPI ):
     # test_the_sweeper_fails_closed_when_the_key_is_absent.py — they were
     # written disagreeing, and only the guard stops them drifting again.
     notification_sweep_task = start_notification_sweep_task( config_mgr, notification_expiry_sweep_loop )
+    approved_job_start_task = start_approved_job_start_task( approved_job_start_loop )
     
     # Start consumer thread for producer-consumer pattern
     print( "[CONSUMER] Starting todo-producer-run-consumer thread..." )
@@ -930,6 +974,7 @@ async def lifespan( app: FastAPI ):
     await cancel_background_task( websocket_heartbeat_task, "WS-HEARTBEAT", "heartbeat task", "Heartbeat task", "heartbeat task" )
     await cancel_background_task( websocket_cleanup_task, "WS-CLEANUP", "cleanup task", "Cleanup task", "cleanup task" )
     await cancel_background_task( notification_sweep_task, "NOTIFY-SWEEP", "orphan sweep task", "Orphan sweep task", "sweep task" )
+    await cancel_background_task( approved_job_start_task, "APPROVED-JOBS", "timed start pass", "Timed start pass", "start pass" )
     
     # Row ed76b897: cancel any pending TRAILING wake. A notify that lands inside a
     # debounce window arms a timer for the window's close, and at shutdown that
