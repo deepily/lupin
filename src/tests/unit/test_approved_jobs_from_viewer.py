@@ -418,3 +418,11 @@ def test_the_guard_refuses_the_real_database():
     with pytest.raises( RealDatabaseReached ):
         with database.get_db():
             pass
+
+
+def test_the_assembled_app_serves_four_viewer_urls_and_its_schema_names_only_the_two_new_ones():
+    from lupin_app.main import app
+    served = { ( route.path, method ) for route in app.routes if "from-viewer" in getattr( route, "path", "" ) for method in route.methods }
+    assert served == { ( NEW, "POST" ), ( NEW + "/check", "GET" ), ( ALIAS, "POST" ), ( ALIAS + "/check", "GET" ) }
+    documented = sorted( path for path in app.openapi()[ "paths" ] if "from-viewer" in path )
+    assert documented == [ "/api/approved-jobs/from-viewer", "/api/approved-jobs/from-viewer/check" ]

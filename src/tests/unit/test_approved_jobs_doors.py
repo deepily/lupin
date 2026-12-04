@@ -305,4 +305,5 @@ def test_the_assembled_application_serves_both_doors():
     for route in app.routes:
         path = getattr( route, "path", "" )
         if path.startswith( "/api/approved-jobs/" ): verbs[ path ] = set( route.methods )
-    assert verbs == { "/api/approved-jobs/ask": { "POST" }, "/api/approved-jobs/card/{card_id}": { "GET" } }
+    assert verbs == { "/api/approved-jobs/ask": { "POST" }, "/api/approved-jobs/card/{card_id}": { "GET" },
+                      "/api/approved-jobs/from-viewer": { "POST" }, "/api/approved-jobs/from-viewer/check": { "GET" } }
