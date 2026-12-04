@@ -392,7 +392,7 @@ Environment Variables:
 
     parser.add_argument(
         "--type",
-        choices=["task", "progress", "alert", "custom", "info"],
+        choices=["task", "progress", "alert", "custom", "info", "user_initiated_message"],
         default="custom",
         help="Notification type (default: custom)"
     )
@@ -436,6 +436,18 @@ Environment Variables:
     )
 
     parser.add_argument(
+        "--job-id",
+        help="Route to one target: an agentic job id (e.g. dr-a1b2c3d4) or a Claude Code seat hash (8 hex, e.g. 4ce5bf22). "
+             "A seat accepts it only with --type user_initiated_message."
+    )
+
+    parser.add_argument(
+        "--direction",
+        choices=["human_to_ai", "ai_to_ai", "ai_to_human"],
+        help="Communication direction. ai_to_ai makes a seat take it as a peer message, delivered when idle. Server default: ai_to_human."
+    )
+
+    parser.add_argument(
         "--validate-env",
         action="store_true",
         help="Validate environment configuration and exit"
@@ -462,7 +474,9 @@ Environment Variables:
             priority          = NotificationPriority( args.priority ),
             target_user       = args.target_user,
             timeout           = args.timeout,
-            sender_id         = args.sender_id
+            sender_id         = args.sender_id,
+            job_id            = args.job_id,
+            direction         = args.direction
         )
 
     except ValidationError as e:

@@ -687,8 +687,14 @@ class AsyncNotificationRequest(BaseModel):
 
     job_id: Optional[str] = Field(
         default=None,
-        pattern=r'^([a-z]+-[a-f0-9]{8}(::[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})?|[a-f0-9]{64}(::[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})?)$',
-        description="Agentic job ID for routing notifications to job cards. Accepts short format (e.g., 'dr-a1b2c3d4'), compound short format (e.g., 'cc-e0b063cc::UUID'), SHA256 hash (64 hex chars), or compound hash (64 hex chars::UUID)."
+        pattern=r'^([a-z]+-[a-f0-9]{8}(::[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})?|[a-f0-9]{8}|[a-f0-9]{64}(::[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})?)$',
+        description="Agentic job ID for routing notifications to job cards, or a Claude Code seat hash. Accepts short format (e.g., 'dr-a1b2c3d4'), compound short format (e.g., 'cc-e0b063cc::UUID'), a bare 8-hex seat hash (e.g., '4ce5bf22', which the seat's cc-listener accepts), SHA256 hash (64 hex chars), or compound hash (64 hex chars::UUID)."
+    )
+
+    direction: Optional[str] = Field(
+        default=None,
+        pattern=r'^(human_to_ai|ai_to_ai|ai_to_human)$',
+        description="Communication direction sent to /api/notify. None omits it, so the server default (ai_to_human) applies. ai_to_ai makes a seat's cc-listener deliver the message as a peer message."
     )
 
     suppress_ding: bool = Field(
@@ -781,9 +787,13 @@ class AsyncNotificationRequest(BaseModel):
         if self.session_name is not None:
             params["session_name"] = self.session_name
 
-        # Add job_id for routing to job cards
+        # Add job_id for routing to job cards (or to one seat's cc-listener)
         if self.job_id is not None:
             params["job_id"] = self.job_id
+
+        # Add direction only when set, so the server default applies otherwise
+        if self.direction is not None:
+            params["direction"] = self.direction
 
         # Add suppress_ding for conversational TTS (skip notification sound)
         if self.suppress_ding:
