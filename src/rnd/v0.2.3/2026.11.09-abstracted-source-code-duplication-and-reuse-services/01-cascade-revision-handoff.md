@@ -1123,7 +1123,7 @@ SEARCHED lupin_mcp.reuse_mcp_server.replay :: rs-08bd8a64ce :: cosa.rest.routers
 SEARCHED lupin_mcp.reuse_mcp_server.replay :: rs-08bd8a64ce :: lupin_mcp.session_spawner.spawn_sessions :: UNRELATED :: spawns worker seats
 SEARCHED lupin_mcp.reuse_mcp_server.replay :: rs-08bd8a64ce :: cosa.repo.run_git_loc_delta_global._analyze_repos :: UNRELATED :: counts lines across repos
 SEARCHED lupin_mcp.reuse_mcp_server.replay :: rs-08bd8a64ce :: lupin_mcp.reuse_mcp_server.record_search :: RELATED :: a sibling tool moved in the same change
-SEARCHED lupin_mcp.reuse_mcp_server.replay :: rs-08bd8a64ce :: cosa.rest.tasks.query_tasks :: UNRELATED :: queries the task store
+SEARCHED lupin_mcp.reuse_mcp_server.replay :: rs-08bd8a64ce :: cosa.rest.routers.tasks.query_tasks :: UNRELATED :: the REST endpoint that queries the task store
 SEARCHED lupin_mcp.reuse_mcp_server.replay :: rs-08bd8a64ce :: lupin_mcp.reuse_tools.replay_impl :: RELATED :: the implementation this tool forwards to; the tool adds no logic
 SEARCHED lupin_mcp.reuse_mcp_server.replay :: rs-08bd8a64ce :: lupin_mcp.reuse_mcp_server._reuse_call :: RELATED :: moved in the same change; each tool forwards through _reuse_call
 SEARCHED lupin_mcp.reuse_mcp_server.replay :: rs-08bd8a64ce :: lupin_cli.claude_code.hooks.lib.kill_guard._tree_root_of :: UNRELATED :: locate the version-control root above a directory and tell whether that checkout is an isolated linked one
