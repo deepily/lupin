@@ -2,7 +2,7 @@
 capability: claude-code-hooks
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - lupin_cli.claude_code.hooks.register_session.main@24ae24b377
+  - lupin_cli.claude_code.hooks.register_session.main@03378eb900
   - lupin_cli.claude_code.hooks.stop.main@9c612736e2
   - lupin_cli.claude_code.hooks.pre_tool_use.main@c45a66281d
   - lupin_cli.claude_code.hooks.post_tool_use.main@253c21a623
