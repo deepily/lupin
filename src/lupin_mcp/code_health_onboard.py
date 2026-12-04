@@ -379,11 +379,11 @@ def final_check( p ):
     Raises:
         - OnboardRefused from check_values, CodeHealthSettingError from the name check, LedgerDrift from the drift check
     """
-    read = lambda key: ini_io.read_value_from_disk( p.ini, key ) or ""
+    read   = lambda key: ini_io.read_value_from_disk( p.ini, key ) or ""
+    config = types.SimpleNamespace( get=lambda key, default="", silent=True: read( key ) )
     check_values( p.name, read )
-    chs.check_registry_names( job_registry.load_registry( p.root ), types.SimpleNamespace( get=lambda key, default="", silent=True: read( key ) ) )
-    key = chs.repo_key( p.name, chs.JEV_LIMIT_KIND )
-    ledger_sync.check_drift( rl.AccountLedger( p.ledger ), int( read( key ) ), key )
+    chs.check_registry_names( job_registry.load_registry( p.root ), config )
+    ledger_sync.check_repo( config, p.name, p.ledger )
 
 
 def main( argv=None, root=None, run=None, out=None ):

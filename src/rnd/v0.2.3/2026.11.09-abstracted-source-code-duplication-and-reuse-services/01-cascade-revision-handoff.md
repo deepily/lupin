@@ -637,73 +637,148 @@ Cheech asked first whether cosa already imports from `lupin_cli.claude_code.hook
 
 ## Reuse review: onboarding command and code-health package (plan section 6.3, step 3, parts a and b)
 
-The lookups ran on 4 December 2026 against the seat's tree. One helper was removed after its lookup: `run_command` (receipt b1413f05d7d31355) matched eight runners that capture text and never raise, so the command now uses `functools.partial( subprocess.run, capture_output=True, text=True )` and defines nothing. `write_atomically` stays: every atomic writer the lookup named either writes JSON or is a private method of another class, and the compose file is YAML text. The three definitions in `src/code_health/gate.py` are outside the index the lookup tool serves, because `code_health` entered the index roots in this same change; they were searched by hand with fixed strings.
+The lookups ran on 4 December 2026. Each SEARCHED line names an entry of its receipt's shortlist. The two receipts with an empty shortlist each have one `none` line.
+Two lookups changed the code. `run_command` (receipt b1413f05d7d31355) matched eight runners that capture text and never raise, so the command uses `functools.partial( subprocess.run, capture_output=True, text=True )` and defines nothing. `code_health.gate.main` (receipt 9c70fbfe98bf2e6a) found `cli.run_linter` and `gate.staged_paths`, so the gate calls both. Its own `read_findings` and `staged_findings` are gone, and `run_linter` gains `words_root`, because an onboarded repo has no word list. `final_check` now calls `reuse_ledger_sync.check_repo`, from its receipt's shortlist.
 
-SEARCHED lupin_mcp.fleet_cap_ini_io.write_text_to_disk :: rs-2c2146173c :: lupin_mcp.fleet_cap_ini_io.write_bool_to_disk :: RELATED :: the sibling writer for true or false; write_text_to_disk is its text twin over the same _replace_value_line
-SEARCHED lupin_mcp.fleet_cap_ini_io.write_text_to_disk :: rs-2c2146173c :: lupin_mcp.duplicate_check_daily.main :: UNRELATED :: runs the daily duplicate check
+SEARCHED lupin_mcp.fleet_cap_ini_io.write_text_to_disk :: rs-2c2146173c :: lupin_mcp.fleet_cap_ini_io._replace_value_line :: RELATED :: does the write; write_text_to_disk is its public text door with a read-back
+SEARCHED lupin_mcp.fleet_cap_ini_io.write_text_to_disk :: rs-2c2146173c :: lupin_mcp.fleet_cap_ini_io.write_bool_to_disk :: RELATED :: the same door for true or false; it cannot write free text
+SEARCHED lupin_mcp.fleet_cap_ini_io.write_text_to_disk :: rs-2c2146173c :: lupin_mcp.fleet_cap_ini_io.write_int_to_disk :: RELATED :: the same door for a whole number; it cannot write free text
+SEARCHED lupin_mcp.fleet_cap_ini_io.write_text_to_disk :: rs-2c2146173c :: cosa.rest.routers.arbiter.put_fleet_size_cap :: UNRELATED :: an endpoint that writes the fleet cap through write_int_to_disk
+SEARCHED lupin_mcp.fleet_cap_ini_io.write_text_to_disk :: rs-2c2146173c :: lupin_mcp.fleet_cap_ini_io._key_pattern :: UNRELATED :: matches a defining line; used by the writer, writes nothing
+SEARCHED lupin_mcp.fleet_cap_ini_io.write_text_to_disk :: rs-2c2146173c :: lupin_mcp.fleet_cap_ini_io.locate_key :: UNRELATED :: finds a key's line; writes nothing
+SEARCHED lupin_mcp.fleet_cap_ini_io.write_text_to_disk :: rs-2c2146173c :: lupin_mcp.commons_archival.CommonsArchiver._atomic_rewrite :: UNRELATED :: rewrites a whole commons topic file, not one INI value
+SEARCHED lupin_mcp.fleet_cap_ini_io.write_text_to_disk :: rs-2c2146173c :: lupin_mcp.reap_memento._default_read_text :: UNRELATED :: reads a memento file
+SEARCHED lupin_mcp.fleet_cap_ini_io.write_text_to_disk :: rs-2c2146173c :: lupin_mcp.code_health_onboard.write_pairs :: UNRELATED :: a definition of this same change; it calls write_text_to_disk
+SEARCHED lupin_mcp.fleet_cap_ini_io.write_text_to_disk :: rs-2c2146173c :: lupin_mcp.config_write_lock.write_lock :: UNRELATED :: the lock the writer already takes
 RULING lupin_mcp.fleet_cap_ini_io.write_text_to_disk :: EXTEND lupin_mcp.fleet_cap_ini_io._replace_value_line :: reuse-receipt: 7bd00b7bc4b78e4e
 REUSE-OUTCOME 7bd00b7bc4b78e4e :: rs-2c2146173c :: EXTENDED lupin_mcp.fleet_cap_ini_io._replace_value_line :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
 
-SEARCHED lupin_mcp.code_health_onboard.write_atomically :: rs-1f3752d820 :: lupin_mcp.fleet_cap_ini_io._replace_value_line :: RELATED :: replaces one INI line, not a whole file
-SEARCHED lupin_mcp.code_health_onboard.write_atomically :: rs-1f3752d820 :: cosa.agents.heartbeat_arbiter.lineage_carry.write_carry :: UNRELATED :: writes a JSON mapping
-SEARCHED lupin_mcp.code_health_onboard.write_atomically :: rs-1f3752d820 :: lupin_cli.claude_code.hooks.lib.heartbeat_hold.write_hold :: UNRELATED :: writes a hold record
+SEARCHED lupin_mcp.code_health_onboard.write_atomically :: rs-1f3752d820 :: lupin_mcp.commons_archival.CommonsArchiver._atomic_rewrite :: RELATED :: the same steps for text, but a private method of the commons archiver
+SEARCHED lupin_mcp.code_health_onboard.write_atomically :: rs-1f3752d820 :: cosa.utils.atomic_json.write_json_atomic :: RELATED :: atomic, but serialises data as JSON; the compose file is YAML text
+SEARCHED lupin_mcp.code_health_onboard.write_atomically :: rs-1f3752d820 :: cosa.utils.util.write_string_to_file :: RELATED :: writes text, but not atomically
+SEARCHED lupin_mcp.code_health_onboard.write_atomically :: rs-1f3752d820 :: lupin_mcp.self_respin_core._write_json_atomic :: UNRELATED :: JSON only, private
+SEARCHED lupin_mcp.code_health_onboard.write_atomically :: rs-1f3752d820 :: cosa.research.preference_replay.archive_replay.save_state :: UNRELATED :: JSON checkpoint
+SEARCHED lupin_mcp.code_health_onboard.write_atomically :: rs-1f3752d820 :: lupin_cli.claude_code.hooks.lib.session_bridge.atomic_write_json :: UNRELATED :: JSON only
+SEARCHED lupin_mcp.code_health_onboard.write_atomically :: rs-1f3752d820 :: lupin_mcp.reuse_stage1._write_json :: UNRELATED :: JSON only, private
+SEARCHED lupin_mcp.code_health_onboard.write_atomically :: rs-1f3752d820 :: scripts.lib.merge_cc_hooks._write_atomically :: UNRELATED :: JSON only, private, in a script
+SEARCHED lupin_mcp.code_health_onboard.write_atomically :: rs-1f3752d820 :: cosa.repo.duplicate_check.proof.label_prep.save_doc :: UNRELATED :: JSON only
+SEARCHED lupin_mcp.code_health_onboard.write_atomically :: rs-1f3752d820 :: cosa.agents.shared.worktree_straggler_tickets.write_state :: UNRELATED :: JSON sidecar
 RULING lupin_mcp.code_health_onboard.write_atomically :: DISTINCT replaces a whole text file; the public atomic writers all take JSON data :: reuse-receipt: fdca90863c9a6102 :: search: rs-1f3752d820
-REUSE-OUTCOME fdca90863c9a6102 :: rs-1f3752d820 :: WROTE_NEW replaces the whole text of the compose file and the registry; cosa.utils.atomic_json.write_json_atomic would re-escape the registry and cannot write YAML :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
+REUSE-OUTCOME fdca90863c9a6102 :: rs-1f3752d820 :: WROTE_NEW replaces the whole text of the compose file and the registry; the JSON writers would re-escape the registry and cannot write YAML :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
 
-SEARCHED lupin_mcp.code_health_onboard.compose_edit :: rs-e39c706755 :: lupin_cli.claude_code.hooks.lib.heartbeat_decision.decide_heartbeat :: UNRELATED :: decides a heartbeat poke
-SEARCHED lupin_mcp.code_health_onboard.compose_edit :: rs-e39c706755 :: lupin_cli.claude_code.hooks.lib.heartbeat_work_owed.build_poke_reason :: UNRELATED :: builds a poke message
+SEARCHED lupin_mcp.code_health_onboard.compose_edit :: rs-e39c706755 :: none :: the receipt's shortlist is empty; the record_search candidates were read and none writes compose mounts
 RULING lupin_mcp.code_health_onboard.compose_edit :: DISTINCT nothing else edits docker-compose.yml :: reuse-receipt: 0877ffee2e271596 :: search: rs-e39c706755
 REUSE-OUTCOME 0877ffee2e271596 :: rs-e39c706755 :: WROTE_NEW copies the template repo's data mounts and search root in both servers of the compose file :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
 
-SEARCHED lupin_mcp.code_health_onboard.last_key :: rs-af57bb379e :: lupin_mcp.fleet_cap_ini_io.locate_key :: RELATED :: finds the one line of an exact key; last_key finds the last key with a prefix and suffix
-SEARCHED lupin_mcp.code_health_onboard.last_key :: rs-af57bb379e :: lupin_mcp.session_spawner.default_fleet_gate :: UNRELATED :: the fleet size gate
+SEARCHED lupin_mcp.code_health_onboard.last_key :: rs-af57bb379e :: cosa.utils.util.get_file_as_dictionary :: RELATED :: reads key and value lines into a dict, which loses the file order last_key needs
+SEARCHED lupin_mcp.code_health_onboard.last_key :: rs-af57bb379e :: lupin_mcp.fleet_cap_ini_io._key_pattern :: RELATED :: matches one exact key at column 0; last_key matches by prefix and suffix
+SEARCHED lupin_mcp.code_health_onboard.last_key :: rs-af57bb379e :: lupin_mcp.reap_memento._default_read_text :: UNRELATED :: reads a memento file
+SEARCHED lupin_mcp.code_health_onboard.last_key :: rs-af57bb379e :: cosa.utils.util.get_file_as_source_code_with_line_numbers :: UNRELATED :: numbers lines for display
+SEARCHED lupin_mcp.code_health_onboard.last_key :: rs-af57bb379e :: cosa.config.configuration_manager.ConfigurationManager._load_key_value_pairs_from_file :: UNRELATED :: loads a base section into a dict
+SEARCHED lupin_mcp.code_health_onboard.last_key :: rs-af57bb379e :: lupin_mcp.self_respin_core._default_read_text :: UNRELATED :: reads a file or None
+SEARCHED lupin_mcp.code_health_onboard.last_key :: rs-af57bb379e :: cosa.repo.doc_lint.text_rules.is_config_key_match :: UNRELATED :: a lint helper for INI lines in prose
+SEARCHED lupin_mcp.code_health_onboard.last_key :: rs-af57bb379e :: lupin_mcp.fleet_cap_ini_io.find_definitions :: RELATED :: lists the lines of one exact key; last_key needs a prefix match
 RULING lupin_mcp.code_health_onboard.last_key :: DISTINCT matches keys by prefix and suffix to find where new keys go :: reuse-receipt: 3ccdf197c2dcb93f :: search: rs-af57bb379e
 REUSE-OUTCOME 3ccdf197c2dcb93f :: rs-af57bb379e :: WROTE_NEW names the last key with a given prefix, the anchor for keys a new repo adds; locate_key needs the exact key :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
 
-SEARCHED lupin_mcp.code_health_onboard.new_rows :: rs-8b6b4d2b96 :: cosa.repo.code_health_settings.check_registry_names :: RELATED :: checks rows the command writes; called by final_check
-SEARCHED lupin_mcp.code_health_onboard.new_rows :: rs-8b6b4d2b96 :: cosa.rest.job_registry.resolve_path :: UNRELATED :: fills a path template at run time
+SEARCHED lupin_mcp.code_health_onboard.new_rows :: rs-8b6b4d2b96 :: none :: the receipt's shortlist is empty; the record_search candidates were read and none writes registry rows
 RULING lupin_mcp.code_health_onboard.new_rows :: DISTINCT no code copies registry rows for a new repo :: reuse-receipt: be98d82358b29f51 :: search: rs-8b6b4d2b96
 REUSE-OUTCOME be98d82358b29f51 :: rs-8b6b4d2b96 :: WROTE_NEW copies the template repo's registry rows with the names changed :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
 
-SEARCHED lupin_mcp.code_health_onboard.check_values :: rs-9bd2cabf21 :: lupin_mcp.session_spawner.spawn_sessions :: UNRELATED :: starts sessions
-SEARCHED lupin_mcp.code_health_onboard.check_values :: rs-9bd2cabf21 :: cosa.agents.shared.worktree_reaper.reconcile_worktrees :: UNRELATED :: reaps worktrees
+SEARCHED lupin_mcp.code_health_onboard.check_values :: rs-9bd2cabf21 :: cosa.repo.code_health_settings.read_text :: RELATED :: one of the readers check_values relies on, through repo_settings
+SEARCHED lupin_mcp.code_health_onboard.check_values :: rs-9bd2cabf21 :: lupin_mcp.code_health_onboard.final_check :: UNRELATED :: a definition of this same change; it calls check_values
+SEARCHED lupin_mcp.code_health_onboard.check_values :: rs-9bd2cabf21 :: cosa.repo.code_health_settings.repo_settings :: RELATED :: called by check_values; it skips the ceiling, cap, limit and owners, which check_values adds
+SEARCHED lupin_mcp.code_health_onboard.check_values :: rs-9bd2cabf21 :: cosa.repo.symindex.librarian_tick.read_value :: UNRELATED :: reads one raw value from disk
+SEARCHED lupin_mcp.code_health_onboard.check_values :: rs-9bd2cabf21 :: cosa.repo.code_health_settings.CodeHealthSettingError :: UNRELATED :: the error check_values catches
+SEARCHED lupin_mcp.code_health_onboard.check_values :: rs-9bd2cabf21 :: cosa.repo.code_health_settings.read_required_text :: RELATED :: called by check_values for the owner and the manager
+SEARCHED lupin_mcp.code_health_onboard.check_values :: rs-9bd2cabf21 :: lupin_mcp.reap_memento._default_read_text :: UNRELATED :: reads a memento file
+SEARCHED lupin_mcp.code_health_onboard.check_values :: rs-9bd2cabf21 :: cosa.repo.code_health_settings.read_languages :: UNRELATED :: reached through repo_settings and duplicate_check_languages
+SEARCHED lupin_mcp.code_health_onboard.check_values :: rs-9bd2cabf21 :: lupin_mcp.fleet_cap_ini_io.read_value_from_disk :: UNRELATED :: reads one raw value; validates nothing
+SEARCHED lupin_mcp.code_health_onboard.check_values :: rs-9bd2cabf21 :: cosa.repo.code_health_settings.read_entries :: UNRELATED :: reached through repo_settings
 RULING lupin_mcp.code_health_onboard.check_values :: DISTINCT calls the existing code_health_settings readers over values not yet written :: reuse-receipt: a3704f18775b2948 :: search: rs-9bd2cabf21
 REUSE-OUTCOME a3704f18775b2948 :: rs-9bd2cabf21 :: WROTE_NEW runs the nine code_health_settings readers against planned values through a stand-in config :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
 
-SEARCHED lupin_mcp.code_health_onboard.write_pairs :: rs-763d99b399 :: lupin_mcp.fleet_cap_ini_io._replace_value_line :: RELATED :: writes one key; write_pairs chains write_text_to_disk over many
-SEARCHED lupin_mcp.code_health_onboard.write_pairs :: rs-763d99b399 :: cosa.repo.doc_lint.text_rules.reference_findings :: UNRELATED :: a lint rule
+SEARCHED lupin_mcp.code_health_onboard.write_pairs :: rs-763d99b399 :: lupin_mcp.fleet_cap_ini_io.write_text_to_disk :: RELATED :: writes one key; write_pairs calls it once per key
+SEARCHED lupin_mcp.code_health_onboard.write_pairs :: rs-763d99b399 :: lupin_mcp.fleet_cap_ini_io._replace_value_line :: UNRELATED :: reached through write_text_to_disk
+SEARCHED lupin_mcp.code_health_onboard.write_pairs :: rs-763d99b399 :: lupin_mcp.fleet_cap_ini_io.write_bool_to_disk :: UNRELATED :: writes one true or false key
+SEARCHED lupin_mcp.code_health_onboard.write_pairs :: rs-763d99b399 :: lupin_mcp.fleet_cap_ini_io.locate_key :: UNRELATED :: finds one key's line
+SEARCHED lupin_mcp.code_health_onboard.write_pairs :: rs-763d99b399 :: lupin_mcp.fleet_cap_ini_io._key_pattern :: UNRELATED :: matches one defining line
+SEARCHED lupin_mcp.code_health_onboard.write_pairs :: rs-763d99b399 :: cosa.config.configuration_manager.ConfigurationManager.exists :: UNRELATED :: asks whether a key exists in memory
+SEARCHED lupin_mcp.code_health_onboard.write_pairs :: rs-763d99b399 :: lupin_mcp.fleet_cap_ini_io.find_definitions :: UNRELATED :: lists one key's lines
+SEARCHED lupin_mcp.code_health_onboard.write_pairs :: rs-763d99b399 :: lupin_mcp.code_health_onboard.last_key :: UNRELATED :: a definition of this same change
+SEARCHED lupin_mcp.code_health_onboard.write_pairs :: rs-763d99b399 :: lupin_mcp.code_health_onboard.planned_values :: UNRELATED :: a definition of this same change
+SEARCHED lupin_mcp.code_health_onboard.write_pairs :: rs-763d99b399 :: lupin_mcp.code_health_onboard.write_atomically :: UNRELATED :: a definition of this same change
 RULING lupin_mcp.code_health_onboard.write_pairs :: DISTINCT a loop over write_text_to_disk that keeps the keys in order :: reuse-receipt: a2a99f6215842a42 :: search: rs-763d99b399
 REUSE-OUTCOME a2a99f6215842a42 :: rs-763d99b399 :: WROTE_NEW adds several keys in order, each after the one before, through write_text_to_disk :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
 
-SEARCHED lupin_mcp.code_health_onboard.planned_values :: rs-833bbe32ea :: cosa.rest.v2.registry.AgentSpec.required_args :: UNRELATED :: lists a command's required arguments
-SEARCHED lupin_mcp.code_health_onboard.planned_values :: rs-833bbe32ea :: cosa.training.peft_trainer.parse_arguments :: UNRELATED :: a training command line
+SEARCHED lupin_mcp.code_health_onboard.planned_values :: rs-833bbe32ea :: cosa.repo.code_health_settings.repo_key :: RELATED :: builds each key name; planned_values calls it
+SEARCHED lupin_mcp.code_health_onboard.planned_values :: rs-833bbe32ea :: cosa.utils.util.get_name_value_pairs :: RELATED :: splits name=value texts but skips the first and refuses nothing; --set must refuse an unknown kind
+SEARCHED lupin_mcp.code_health_onboard.planned_values :: rs-833bbe32ea :: cosa.rest.db.repositories.answer_meaning_repository._refuse_unknown :: UNRELATED :: refuses unknown answer labels in the database layer
+SEARCHED lupin_mcp.code_health_onboard.planned_values :: rs-833bbe32ea :: lupin_mcp.code_health_onboard.plan :: UNRELATED :: a definition of this same change
 RULING lupin_mcp.code_health_onboard.planned_values :: DISTINCT builds the key text from code_health_settings.repo_key and PER_REPO_KINDS :: reuse-receipt: cb848584af27c3a4 :: search: rs-833bbe32ea
 REUSE-OUTCOME cb848584af27c3a4 :: rs-833bbe32ea :: WROTE_NEW works out the text of every per-repo key from the arguments, using repo_key :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
 
-SEARCHED lupin_mcp.code_health_onboard.OnboardRefused :: rs-130e50e24e :: cosa.rest.task_promotion_resolver.resolve_ticket :: UNRELATED :: resolves a promotion ticket
+SEARCHED lupin_mcp.code_health_onboard.OnboardRefused :: rs-130e50e24e :: lupin_mcp.code_health_onboard.main :: UNRELATED :: a definition of this same change
+SEARCHED lupin_mcp.code_health_onboard.OnboardRefused :: rs-130e50e24e :: cosa.rest.v2.flow.AskFlow._refuse_bad_source_documents :: UNRELATED :: refuses a submit's source document
+SEARCHED lupin_mcp.code_health_onboard.OnboardRefused :: rs-130e50e24e :: lupin_mcp.code_health_onboard.plan :: UNRELATED :: a definition of this same change
+SEARCHED lupin_mcp.code_health_onboard.OnboardRefused :: rs-130e50e24e :: cosa.rest.v2.flow.AskFlow._near_miss_source_document_key :: UNRELATED :: finds a misspelled argument key
+SEARCHED lupin_mcp.code_health_onboard.OnboardRefused :: rs-130e50e24e :: lupin_mcp.reuse_needset.errors.NeedsetError.__init__ :: RELATED :: a coded error of another package; a code buys nothing for one refusal kind
+SEARCHED lupin_mcp.code_health_onboard.OnboardRefused :: rs-130e50e24e :: lupin_mcp.reuse_harness.errors.HarnessError.__init__ :: RELATED :: a coded error of another package
+SEARCHED lupin_mcp.code_health_onboard.OnboardRefused :: rs-130e50e24e :: cosa.repo.symindex.candidates.errors.CandidateError.__init__ :: RELATED :: a coded error of another package
+SEARCHED lupin_mcp.code_health_onboard.OnboardRefused :: rs-130e50e24e :: lupin_mcp.podcast_for_rick._refusal :: UNRELATED :: builds an error dict for an MCP tool
+SEARCHED lupin_mcp.code_health_onboard.OnboardRefused :: rs-130e50e24e :: cosa.rest.routers.docs_files._step :: UNRELATED :: turns an upload OSError into an HTTP error
+SEARCHED lupin_mcp.code_health_onboard.OnboardRefused :: rs-130e50e24e :: lupin_mcp.reuse_refusals.not_checked :: UNRELATED :: prints a not-checked result for the reuse gates
 RULING lupin_mcp.code_health_onboard.OnboardRefused :: DISTINCT the module's own refusal, caught by main :: reuse-receipt: 3482041c360878fb :: search: rs-130e50e24e
 REUSE-OUTCOME 3482041c360878fb :: rs-130e50e24e :: WROTE_NEW the exception main turns into exit 1 before any write :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
 
-SEARCHED lupin_mcp.code_health_onboard.plan :: rs-21594eca81 :: cosa.rest.v2.flow.AskFlow.submit :: UNRELATED :: submits a job
-SEARCHED lupin_mcp.code_health_onboard.plan :: rs-21594eca81 :: lupin_app.main.lifespan :: UNRELATED :: server start-up
+SEARCHED lupin_mcp.code_health_onboard.plan :: rs-21594eca81 :: lupin_mcp.code_health_onboard.check_values :: UNRELATED :: a definition of this same change
+SEARCHED lupin_mcp.code_health_onboard.plan :: rs-21594eca81 :: lupin_mcp.code_health_onboard.main :: UNRELATED :: a definition of this same change
+SEARCHED lupin_mcp.code_health_onboard.plan :: rs-21594eca81 :: lupin_mcp.code_health_onboard.planned_values :: UNRELATED :: a definition of this same change
+SEARCHED lupin_mcp.code_health_onboard.plan :: rs-21594eca81 :: cosa.repo.code_health_settings.CodeHealthSettingError :: UNRELATED :: the readers' error, which check_values converts
+SEARCHED lupin_mcp.code_health_onboard.plan :: rs-21594eca81 :: cosa.utils.seat_worktree._main_checkout_of :: RELATED :: a private copy of the main-checkout question; plan calls the public cosa.utils.main_checkout.main_checkout_of
+SEARCHED lupin_mcp.code_health_onboard.plan :: rs-21594eca81 :: lupin_mcp.code_health_onboard.final_check :: UNRELATED :: a definition of this same change
 RULING lupin_mcp.code_health_onboard.plan :: DISTINCT the onboarding's own checks and write list :: reuse-receipt: a88bb03cf49084b9 :: search: rs-21594eca81
 REUSE-OUTCOME a88bb03cf49084b9 :: rs-21594eca81 :: WROTE_NEW checks every input and works out every write before the first one :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
 
-SEARCHED lupin_mcp.code_health_onboard.apply :: rs-570a40ef16 :: lupin_mcp.reuse_needset.first_thousand.main :: UNRELATED :: a reuse measurement run
-SEARCHED lupin_mcp.code_health_onboard.apply :: rs-570a40ef16 :: cosa.agents.test_suite.job.TestSuiteJob._run_suite :: UNRELATED :: runs a test suite
+SEARCHED lupin_mcp.code_health_onboard.apply :: rs-570a40ef16 :: lupin_mcp.code_health_onboard.plan :: UNRELATED :: a definition of this same change
+SEARCHED lupin_mcp.code_health_onboard.apply :: rs-570a40ef16 :: lupin_mcp.skeleton_crew._say :: UNRELATED :: prints one tagged line to stderr
+SEARCHED lupin_mcp.code_health_onboard.apply :: rs-570a40ef16 :: lupin_mcp.code_health_onboard.main :: UNRELATED :: a definition of this same change
+SEARCHED lupin_mcp.code_health_onboard.apply :: rs-570a40ef16 :: lupin_mcp.reap_memento._default_read_text :: UNRELATED :: reads a memento file
+SEARCHED lupin_mcp.code_health_onboard.apply :: rs-570a40ef16 :: lupin_mcp.fleet_operator_settings._say :: UNRELATED :: prints one tagged line to stderr
+SEARCHED lupin_mcp.code_health_onboard.apply :: rs-570a40ef16 :: lupin_mcp.code_health_onboard.write_atomically :: UNRELATED :: a definition of this same change
+SEARCHED lupin_mcp.code_health_onboard.apply :: rs-570a40ef16 :: lupin_mcp.shadow_pending_reid.apply_plan :: RELATED :: applies a repair plan to queue files; another plan shape
 RULING lupin_mcp.code_health_onboard.apply :: DISTINCT the onboarding's ordered writes :: reuse-receipt: 2a5e276182d058b2 :: search: rs-570a40ef16
 REUSE-OUTCOME 2a5e276182d058b2 :: rs-570a40ef16 :: WROTE_NEW makes the planned writes in order through the existing writers, sync and installer :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
 
+SEARCHED lupin_mcp.code_health_onboard.final_check :: rs-5aa1a41d78 :: lupin_mcp.code_health_onboard.check_values :: UNRELATED :: a definition of this same change
 SEARCHED lupin_mcp.code_health_onboard.final_check :: rs-5aa1a41d78 :: cosa.repo.code_health_settings.check_registry_names :: RELATED :: called by final_check
-SEARCHED lupin_mcp.code_health_onboard.final_check :: rs-5aa1a41d78 :: lupin_mcp.job_run.main :: UNRELATED :: runs a scheduled job
-RULING lupin_mcp.code_health_onboard.final_check :: DISTINCT composes check_values, check_registry_names and check_drift :: reuse-receipt: 43bd124d62240d1a :: search: rs-5aa1a41d78
-REUSE-OUTCOME 43bd124d62240d1a :: rs-5aa1a41d78 :: WROTE_NEW reads the onboarded repo back through check_values, check_registry_names and check_drift :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
+SEARCHED lupin_mcp.code_health_onboard.final_check :: rs-5aa1a41d78 :: cosa.repo.code_health_settings.name_mismatches :: RELATED :: called by plan before any write
+SEARCHED lupin_mcp.code_health_onboard.final_check :: rs-5aa1a41d78 :: cosa.repo.code_health_settings.CodeHealthSettingError :: UNRELATED :: an error final_check lets through
+SEARCHED lupin_mcp.code_health_onboard.final_check :: rs-5aa1a41d78 :: lupin_mcp.reuse_ledger_sync.check_repo :: RELATED :: the drift check; final_check now calls it in place of its own parse of the key
+SEARCHED lupin_mcp.code_health_onboard.final_check :: rs-5aa1a41d78 :: lupin_mcp.fleet_cap_ini_io.read_value_from_disk :: UNRELATED :: the raw reader final_check feeds its stand-in config from
+SEARCHED lupin_mcp.code_health_onboard.final_check :: rs-5aa1a41d78 :: lupin_mcp.reuse_ledger_sync.main :: UNRELATED :: the sync command line
+RULING lupin_mcp.code_health_onboard.final_check :: DISTINCT composes check_values, check_registry_names and check_repo :: reuse-receipt: 43bd124d62240d1a :: search: rs-5aa1a41d78
+REUSE-OUTCOME 43bd124d62240d1a :: rs-5aa1a41d78 :: WROTE_NEW reads the onboarded repo back through check_values, check_registry_names and reuse_ledger_sync.check_repo :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
 
-SEARCHED lupin_mcp.code_health_onboard.main :: rs-2f54c6db11 :: cosa.utils.db_roles.main :: UNRELATED :: database roles
-SEARCHED lupin_mcp.code_health_onboard.main :: rs-2f54c6db11 :: cosa.repo.doc_lint.range_gate.main :: UNRELATED :: the doc-lint range gate
+SEARCHED lupin_mcp.code_health_onboard.main :: rs-2f54c6db11 :: lupin_mcp.code_health_onboard.plan :: UNRELATED :: a definition of this same change
+SEARCHED lupin_mcp.code_health_onboard.main :: rs-2f54c6db11 :: cosa.agents.utils.chained_cli.run_chained_cli :: RELATED :: a shared main for async research pipelines; onboarding has no pipeline
+SEARCHED lupin_mcp.code_health_onboard.main :: rs-2f54c6db11 :: cosa.repo.labelling.errors.fail :: UNRELATED :: prints one labelling error
+SEARCHED lupin_mcp.code_health_onboard.main :: rs-2f54c6db11 :: lupin_mcp.code_health_onboard.apply :: UNRELATED :: a definition of this same change
+SEARCHED lupin_mcp.code_health_onboard.main :: rs-2f54c6db11 :: lupin_mcp.reuse_needset.stage_c.run_cli :: UNRELATED :: prints a needset stage's JSON
+SEARCHED lupin_mcp.code_health_onboard.main :: rs-2f54c6db11 :: lupin_mcp.reuse_needset.forced_judge.run_cli :: UNRELATED :: prints a needset stage's JSON
+SEARCHED lupin_mcp.code_health_onboard.main :: rs-2f54c6db11 :: lupin_mcp.reuse_needset.yield_trace.run_cli :: UNRELATED :: prints a needset stage's JSON
+SEARCHED lupin_mcp.code_health_onboard.main :: rs-2f54c6db11 :: lupin_mcp.reuse_needset.first_thousand.exit_status :: UNRELATED :: maps a needset result to an exit code
+SEARCHED lupin_mcp.code_health_onboard.main :: rs-2f54c6db11 :: lupin_mcp.reuse_needset.expansion_run.run_cli :: UNRELATED :: prints a needset stage's JSON
+SEARCHED lupin_mcp.code_health_onboard.main :: rs-2f54c6db11 :: lupin_mcp.session_spawner.default_runner :: RELATED :: a runner that never raises, with a 30 second limit; main uses subprocess.run with captured text instead
 RULING lupin_mcp.code_health_onboard.main :: DISTINCT the onboarding command line :: reuse-receipt: 14179cb5bfeb4e42 :: search: rs-2f54c6db11
 REUSE-OUTCOME 14179cb5bfeb4e42 :: rs-2f54c6db11 :: WROTE_NEW the command line that runs plan, apply and final_check :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
 
-REUSE-OUTCOME unindexed :: unindexed :: WROTE_NEW code_health.gate.read_findings lints one staged file with the cosa doc_lint linters; no other reader turns an unreadable file into a finding :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
-REUSE-OUTCOME unindexed :: unindexed :: WROTE_NEW code_health.gate.staged_findings composes changed_line_ranges, in_scope and filter_findings for another repo's staged Dart and Markdown files :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
-REUSE-OUTCOME unindexed :: unindexed :: WROTE_NEW code_health.gate.main is the hook's entry point with exit codes 0, 2 and 3 :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
+SEARCHED code_health.gate.main :: rs-1b9024ffc9 :: cosa.repo.doc_lint.harness_cli.run_after_checks :: UNRELATED :: the doc-lint harness after its argument checks
+SEARCHED code_health.gate.main :: rs-1b9024ffc9 :: cosa.repo.doc_lint.scope_gate.main :: RELATED :: Lupin's swept-scope gate; it reads Lupin's own scope, not another repo's staged files
+SEARCHED code_health.gate.main :: rs-1b9024ffc9 :: cosa.repo.doc_lint.cli.run_linter :: SAME_JOB :: lints chosen files with --staged and --strict and reports unreadable files; gate.main calls it once per kind, with the new words_root argument
+SEARCHED code_health.gate.main :: rs-1b9024ffc9 :: cosa.repo.doc_lint.range_gate.run_gate :: UNRELATED :: the range gate over a pushed ref
+SEARCHED code_health.gate.main :: rs-1b9024ffc9 :: cosa.repo.doc_lint.scope_gate.check :: UNRELATED :: checks Lupin's swept scope
+SEARCHED code_health.gate.main :: rs-1b9024ffc9 :: cosa.repo.doc_lint.gate.staged_paths :: SAME_JOB :: lists the staged, in-scope, undeleted files; gate.main uses it in place of its own filter
+RULING code_health.gate.main :: EXTEND cosa.repo.doc_lint.cli.run_linter :: reuse-receipt: 9c70fbfe98bf2e6a
+REUSE-OUTCOME 9c70fbfe98bf2e6a :: rs-1b9024ffc9 :: EXTENDED cosa.repo.doc_lint.cli.run_linter :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
+
