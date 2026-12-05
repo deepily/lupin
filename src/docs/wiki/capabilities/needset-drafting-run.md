@@ -12,7 +12,7 @@ pins:
   - lupin_mcp.reuse_needset.run.job_maker@f2d0b02da6
   - lupin_mcp.reuse_needset.run.to_need@15491aa892
   - lupin_mcp.reuse_needset.run.cell_specs@15214c71c2
-  - lupin_mcp.reuse_needset.run.run_needset@d34812f1b1
+  - lupin_mcp.reuse_needset.run.run_needset@294d4d36db
   - lupin_mcp.reuse_needset.run.seed_job@51c49ab06f
 ---
 # Need set: drafting run

@@ -7,9 +7,9 @@ pins:
   - lupin_mcp.reuse_needset.strip.dotted_id@e6206e32c8
   - lupin_mcp.reuse_needset.strip.python_text@6e9b11a162
   - lupin_mcp.reuse_needset.strip.script_results@5fffc8a0cf
-  - lupin_mcp.reuse_needset.strip.strip_members@da1db082ae
+  - lupin_mcp.reuse_needset.strip.strip_members@3c6989ad2a
   - lupin_mcp.reuse_needset.strip.strip_member@af135d14ff
-  - lupin_mcp.reuse_needset.strip.bodies_for@895645cb16
+  - lupin_mcp.reuse_needset.strip.bodies_for@413c40d7f2
   - lupin_mcp.reuse_needset.source_at.full_sha@a62c6baa15
   - lupin_mcp.reuse_needset.source_at.worktree_path@c8746cca3e
   - lupin_mcp.reuse_needset.source_at.at_commit@cecd336fdf
@@ -19,7 +19,7 @@ pins:
 ---
 # Need set: member text
 
-Prepares member text for the need set. The drafter gets stripped names, and search gets raw bodies. Python members go through the existing need-input step. Script members go through `needset_strip.js`, one node start per call.
+Prepares member text for the need set. The drafter gets stripped names, and search gets raw bodies. Python members go through the existing need-input step. Script members go through `needset_strip.js`, one node start per call. Dart members go through the Dart extractor's body output, one Dart start per call ([[needset-dart-members]]).
 
 ## Locating a member
 - `module_of` reads the module path out of a record's dotted id, which is the dotted id without the name.
@@ -33,7 +33,7 @@ Prepares member text for the need set. The drafter gets stripped names, and sear
 
 ## Stripping
 - `strip_members` returns, for each id, the kind, the text and the forbidden names. The text holds none of the forbidden names, and all script records share one node start. `strip_member` strips one member through the same path.
-- `bodies_for` returns each member's source as written, Python by the need-input lookup and script members through one node start.
+- `bodies_for` returns each member's source as written, Python by the need-input lookup, script members through one node start and Dart members through one Dart start.
 
 ## The source commit
 - `ensure_worktree` makes a detached worktree at the source commit under `.claude/worktrees/needset-run-<sha>`. It reuses one already there when `at_commit` says its tracked files are unchanged, and refuses any other with `SOURCE_TREE_MISMATCH`. It locks the worktree with `lock`, and the run frees it with `unlock` when it ends, so the janitor cannot sweep a run's root.

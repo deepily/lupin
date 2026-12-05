@@ -5,10 +5,11 @@ pins:
   - lupin_mcp.reuse_needset.errors.NeedsetError@86f8e53032
   - lupin_mcp.reuse_needset.schema.need_id@9851f0d4bf
   - lupin_mcp.reuse_needset.schema.new_need@f480326b80
-  - lupin_mcp.reuse_needset.schema.validate_need@60e0195f7f
-  - lupin_mcp.reuse_needset.quota.plan_quota@be72893016
-  - lupin_mcp.reuse_needset.quota.census@fa2d8eead2
-  - lupin_mcp.reuse_needset.quota.draw@48b7979bcb
+  - lupin_mcp.reuse_needset.schema.validate_need@dedc34182b
+  - lupin_mcp.reuse_needset.quota.plan_quota@c00f3e95e4
+  - lupin_mcp.reuse_needset.quota.langs_of@abe2620e65
+  - lupin_mcp.reuse_needset.quota.census@67eae7217b
+  - lupin_mcp.reuse_needset.quota.draw@e0c14ef116
   - lupin_mcp.reuse_needset.quota.plan_record@387d907864
   - lupin_mcp.reuse_needset.quota.write_plan@8e52103946
 ---
@@ -25,7 +26,8 @@ The need set is a diagnostic set of plain-sentence needs. Each is paired with an
 - `NeedsetError` carries a stable code such as `QUOTA_UNFILLABLE` or `NEED_LEAKS_KEY`, so a caller reports the cause and never guesses it.
 
 ## Quota plan
-- `plan_quota` fills the kind-by-language table so the language margins are exact. The split of matched needs by kind has no default, and a missing one raises `KIND_SPLIT_UNSET`.
+- `plan_quota` fills the kind-by-language table so the language margins are exact. The split of matched needs by kind has no default, and a missing one raises `KIND_SPLIT_UNSET`. The two languages default to TypeScript then Python; another repo names its own, such as Dart then Python, and the first takes the share.
+- `langs_of` names a table's languages. `draw` reads them from the table, and `census` takes them as an argument, Lupin's by default.
 - The TypeScript cells sum to the largest-remainder share of the total, and the Python cells to the rest.
 - `census` counts the distinct eligible seeds in every cell before any model call.
 - `draw` picks the seeds of every cell, with spares, from a sorted pool and a fixed seed. The same seed gives the same draw whatever order the pool lists its ids in.

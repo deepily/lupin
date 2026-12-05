@@ -9,18 +9,18 @@ import collections
 import pathlib
 import re
 
-from cosa.repo.symindex import build, dups, js_index
+from cosa.repo.symindex import build, dart_extractor, dups, js_index, paths
 from cosa.repo.symindex.py_index import _walk_scope
 from lupin_mcp import reuse_need_check as nc
 from lupin_mcp.reuse_needset import strip
 
 READER            = "read_searchable"
-LANG_OF           = { "py": "py", "ts": "ts" }
+LANG_OF           = { "py": "py", "ts": "ts", "dart": "dart" }
 TEST_PARTS        = frozenset( { "tests", "test", "__tests__" } )
 NONE_MIN_SYMBOLS  = 3
 PARTNER_TOP       = 50
 SCREEN_KINDS      = ( "work_alike", "cross_language" )
-OTHER_LANG        = { "py": "ts", "ts": "py" }
+OTHER_LANG        = { "py": "ts", "ts": "py", "dart": "py" }              # dart has no cross-language cell yet; the entry keeps the lookup total
 SUFFIX_RE         = re.compile( r"~(\d+)$" )
 
 
@@ -74,12 +74,13 @@ def nth_record( rows, seen, key ):
     return rows[ k ] if k < len( rows ) else None
 
 
-def measure( root, records ):
+def measure( root, records, extract_dart=None ):
     """
     Count nodes and take structural shingles for the definitions of an index.
 
     Requires:
         - root is the index root and records are index records with id, lang, kind, file, name and line
+        - extract_dart is None for dart_extractor.extract_dart, or a stand-in with the same arguments and bodies answer
 
     Ensures:
         - returns { record id: Measure } for every record found in its source
@@ -87,6 +88,7 @@ def measure( root, records ):
         - a script class, which the duplicate finder skips, is measured the way a Python class is: its whole node tree
         - a Python record is matched to its definition by file, name and line, so a definition the index lacks cannot lend its measure to another
         - a script record is matched by order among the definitions of one name in its file, because the compiler's shapes carry no line
+        - a Dart record is measured from the Dart extractor's body node kinds, matched the same way; a Dart class has no body entry and stays unmeasured
         - a record whose source cannot be found is absent from the result
     """
     root, out = pathlib.Path( root ), {}
@@ -101,13 +103,19 @@ def measure( root, records ):
         for parts, node, _ in _walk_scope( tree.body, [], False, True ):
             rec = py_rows.get( ( rel, ".".join( parts ), node.lineno ) )
             if rec is not None: out[ rec[ "id" ] ] = Measure( sum( 1 for _ in ast.walk( node ) ), frozenset( dups.shingles( node ) ) )
-    script_files = [ root / rel for rel in sorted( by_file ) if not rel.endswith( ".py" ) ]
+    script_files = [ root / rel for rel in sorted( by_file ) if not rel.endswith( ( ".py", ".dart" ) ) ]
+    dart_files   = [ root / rel for rel in sorted( by_file ) if rel.endswith( ".dart" ) ]
     if script_files:
         seen = collections.Counter()
         for d in js_index.extract_js_shapes( root, script_files )[ "defs" ]:
             rec = nth_record( by_file[ d[ "file" ] ][ d[ "name" ] ], seen, ( d[ "file" ], d[ "name" ] ) )
             if rec is not None: out[ rec[ "id" ] ] = Measure( len( d[ "kinds" ] ), frozenset( dups.shingles_of( d[ "kinds" ] ) ) )
-    classes = [ r for r in records if r[ "lang" ] != "py" and r[ "kind" ] == "class" ]
+    if dart_files:
+        seen = collections.Counter()
+        for d in ( extract_dart or dart_extractor.extract_dart )( root, dart_files, paths.data_dir( root ), bodies=True )[ "defs" ]:
+            rec = nth_record( by_file[ d[ "file" ] ][ d[ "name" ] ], seen, ( d[ "file" ], d[ "name" ] ) )
+            if rec is not None: out[ rec[ "id" ] ] = Measure( len( d[ "kinds" ] ), frozenset( dups.shingles_of( d[ "kinds" ] ) ) )
+    classes = [ r for r in records if r[ "lang" ] == "ts" and r[ "kind" ] == "class" ]
     for r, res in zip( classes, strip.script_results( root, classes, strip.MODE_SHAPE, strict=False ) ):
         if res[ "ok" ]: out[ r[ "id" ] ] = Measure( len( res[ "kinds" ] ), frozenset( dups.shingles_of( res[ "kinds" ] ) ) )
     return out
@@ -122,7 +130,7 @@ def eligible( records, measures, min_nodes=dups.DEFAULT_MIN_NODE ):
 
     Ensures:
         - returns ( kept, dropped ) with kept sorted by id and dropped mapping each reason to a count
-        - a record is dropped, under the first reason that applies, as: other_language (not py or ts), test, unmeasured (no source found),
+        - a record is dropped, under the first reason that applies, as: other_language (not py, ts or dart), test, unmeasured (no source found),
           small (fewer than min_nodes nodes) or no_docstring (an empty doc)
     """
     kept, dropped = [], collections.Counter()
@@ -190,6 +198,7 @@ def partner_screen( kept, measures, vectors, floor, lookalike, matrix, top=PARTN
 
     Ensures:
         - returns { ( kind, lang ): sorted ids } for work_alike and cross_language, with no model call and no embedding
+        - the languages are py and ts, and any other language a kept seed has
         - a seed passes when its nearest candidate has a cosine of at least floor; the candidate is the nearest of the top neighbours that keys.unlike would keep, in the language the cell asks about
         - a seed with no row in vectors, and a seed with no kept candidate among its top neighbours, does not pass
     """
@@ -198,10 +207,11 @@ def partner_screen( kept, measures, vectors, floor, lookalike, matrix, top=PARTN
     norms   = np.linalg.norm( mat, axis=1, keepdims=True )
     unit    = mat / np.where( norms > 0, norms, 1.0 )
     row_of  = { i: n for n, i in enumerate( vectors.ids ) }
-    by_lang = { lang: [ r[ "id" ] for r in kept if LANG_OF[ r[ "lang" ] ] == lang and r[ "id" ] in row_of ] for lang in ( "py", "ts" ) }
-    passed  = { ( kind, lang ): [] for kind in SCREEN_KINDS for lang in ( "py", "ts" ) }
+    langs   = sorted( { LANG_OF[ r[ "lang" ] ] for r in kept } | { "py", "ts" } )
+    by_lang = { lang: [ r[ "id" ] for r in kept if LANG_OF[ r[ "lang" ] ] == lang and r[ "id" ] in row_of ] for lang in langs }
+    passed  = { ( kind, lang ): [] for kind in SCREEN_KINDS for lang in langs }
     for kind in SCREEN_KINDS:
-        for lang in ( "py", "ts" ):
+        for lang in langs:
             target  = lang if kind == "work_alike" else OTHER_LANG[ lang ]
             cands   = by_lang[ target ]
             if not cands: continue

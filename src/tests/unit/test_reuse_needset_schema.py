@@ -65,7 +65,7 @@ def test_a_nothing_need_has_no_seed_no_key_and_no_key_language():
 def test_a_matched_need_needs_a_seed_a_key_and_a_key_language():
     with pytest.raises( er.NeedsetError, match="needs a seed" ): matched( seed=None )
     with pytest.raises( er.NeedsetError, match="non-empty key" ): matched( key_symbols=[] )
-    with pytest.raises( er.NeedsetError, match="key_lang" ): matched( key_lang="dart" )
+    with pytest.raises( er.NeedsetError, match="key_lang" ): matched( key_lang="go" )
 
 
 @pytest.mark.parametrize( "key", schema.TOP_KEYS )
@@ -77,7 +77,7 @@ def test_every_top_level_key_is_required(key):
 
 @pytest.mark.parametrize( "field, value, message", [
     ( "kind",          "twin",   "unknown kind" ),
-    ( "write_lang",    "dart",   "unknown write_lang" ),
+    ( "write_lang",    "go",     "unknown write_lang" ),
     ( "status",        "done",   "unknown status" ),
     ( "need",          "  ",     "need must be a non-empty string" ),
     ( "source_commit", 7,        "source_commit must be a non-empty string" ),

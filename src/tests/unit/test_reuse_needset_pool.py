@@ -163,13 +163,13 @@ def test_measure_of_python_only_records_never_starts_node( tmp_path, monkeypatch
 def test_eligible_drops_by_the_first_reason_that_applies_and_counts_them():
     big, small = pool.Measure( 40, frozenset() ), pool.Measure( 5, frozenset() )
     records    = [ rec( "z.keep", "pkg/z.py", "keep" ), rec( "a.keep", "pkg/a.py", "keep" ),
-                   rec( "d.dart", "lib/d.dart", "d", "dart" ),
+                   rec( "g.go", "lib/g.go", "g", "go" ),
                    rec( "t.test", "tests/t.py", "t" ),
                    rec( "u.unmeasured", "pkg/u.py", "u" ),
                    rec( "s.small", "pkg/s.py", "s" ),
                    rec( "n.nodoc", "pkg/n.py", "n", doc="" ),
                    rec( "x.testsmall", "tests/x.py", "x" ) ]
-    measures   = { "z.keep": big, "a.keep": big, "d.dart": big, "t.test": big, "s.small": small, "n.nodoc": big, "x.testsmall": small }
+    measures   = { "z.keep": big, "a.keep": big, "g.go": big, "t.test": big, "s.small": small, "n.nodoc": big, "x.testsmall": small }
     kept, dropped = pool.eligible( records, measures )
     assert [ r[ "id" ] for r in kept ] == [ "a.keep", "z.keep" ]
     assert dropped == { "other_language": 1, "test": 2, "unmeasured": 1, "small": 1, "no_docstring": 1 }

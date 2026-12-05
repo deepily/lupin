@@ -11,7 +11,7 @@ from lupin_mcp.reuse_needset import errors as er
 
 NEED_FORMAT = "needset-need-1"
 KINDS       = ( "near_copy", "work_alike", "cross_language", "nothing" )
-LANGS       = ( "py", "ts" )
+LANGS       = ( "py", "ts", "dart" )
 ROUTES      = ( "vector", "sampled" )
 STATUSES    = ( "drafted", "checked", "labelled", "final" )
 ROUTED      = ( "work_alike", "cross_language" )
@@ -117,7 +117,7 @@ def validate_need( rec ):
         if own:
             if rec[ "kind" ] != "work_alike" or key[ "symbols" ] != [ rec[ "seed" ] ]: _fail( rec, "a seed-answer need is a work_alike need whose key is its seed alone" )
         elif rec[ "seed" ] in key[ "symbols" ]: raise er.NeedsetError( er.SEED_IN_KEY, f"{rec.get( 'id', '?' )}: the seed {rec[ 'seed' ]} is in its own key" )
-        if key.get( "key_lang" ) not in LANGS: _fail( rec, "key.key_lang must be py or ts" )
+        if key.get( "key_lang" ) not in LANGS: _fail( rec, "key.key_lang must be py, ts or dart" )
         wanted = ( SEED_SOURCE, ) if own else ( TWIN_SOURCE, ) if rec[ "kind" ] == "near_copy" else ( ( VECTOR_SOURCE, ) if rec[ "selection_route" ] == "vector" else SAMPLED_SOURCES )
         if key.get( "source" ) not in wanted: _fail( rec, f"key.source must be one of {wanted} for this need" )
     if rec[ "kind" ] in ROUTED and not own:
