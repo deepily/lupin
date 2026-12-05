@@ -12,6 +12,7 @@ Exit codes: 0 passed, 1 failed, 3 not checked. A run that could not check prints
 so the job reads it as not executed.
 """
 import argparse
+import ast
 import os
 import pathlib
 import shlex
@@ -72,6 +73,104 @@ def run_doclint( copy, base_sha, lupin_root, out, scope_file=None ):
         argv    = [ "--repo-root", str( copy ), "--changed", base_sha, "--strict" ]
         failed += cli.run_linter( description, suffixes, lint_source, argv, out, words_root=lupin_root, keep=keep if ".md" in suffixes else None ) == 1
     out.write( "\n".join( summary( len( LINTERS ), failed ) ) + "\n" )
+    return EXIT_FAILED if failed else EXIT_OK
+
+
+def _git_out( copy, args ):
+    """
+    Run one git command in copy and return its standard output.
+
+    Ensures:
+        - returns git's standard output as text
+
+    Raises:
+        - RuntimeError naming the command and git's message when git exits non-zero
+    """
+    done = subprocess.run( [ "git", "-C", str( copy ) ] + args, capture_output=True, text=True )
+    if done.returncode != 0: raise RuntimeError( f"git {' '.join( args )} failed: {done.stderr.strip()}" )
+    return done.stdout
+
+
+def _is_test_path( path, test_dirs ):
+    """
+    Say whether a repo-relative path is a test file.
+
+    Ensures:
+        - True for a path under one of test_dirs, or a file named test_*.py, *_test.py or conftest.py
+    """
+    name = path.rsplit( "/", 1 )[ -1 ]
+    if name == "conftest.py" or name.startswith( "test_" ) or name.endswith( "_test.py" ): return True
+    return any( path == d or path.startswith( d.rstrip( "/" ) + "/" ) for d in test_dirs )
+
+
+def _definitions( source ):
+    """
+    List the functions and classes of one Python source, with whether each has a docstring.
+
+    Ensures:
+        - returns { qualified name: ( line, has docstring ) } for module-level functions and classes, and the methods and classes nested in classes
+        - a function or class nested inside a function is not listed, because it cannot be reached from another module
+        - returns None when the source does not parse
+    """
+    try: tree = ast.parse( source )
+    except SyntaxError: return None
+    found = {}
+    def walk( body, prefix ):
+        """Ensures: records each definition of body under prefix, and descends into classes only."""
+        for node in body:
+            if isinstance( node, ( ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef ) ):
+                name          = prefix + node.name
+                found[ name ] = ( node.lineno, ast.get_docstring( node ) is not None )
+                if isinstance( node, ast.ClassDef ): walk( node.body, name + "." )
+    walk( tree.body, "" )
+    return found
+
+
+def run_docstring_presence( copy, base_sha, source_dirs, test_dirs, out ):
+    """
+    Refuse any function or class the branch adds under the source dirs without a docstring.
+
+    The documentation gate lints a docstring that is there; it cannot see one that is absent. This check can.
+
+    Requires:
+        - copy is the detached worktree at the commit measured; base_sha is the merge base
+        - source_dirs and test_dirs are repo-relative folders, as `index source dirs` and `index test dirs` give them
+
+    Ensures:
+        - reads the `.py` files HEAD adds, changes or renames under source_dirs since base_sha; test files are skipped (_is_test_path)
+        - a definition is new when its qualified name is absent from the file at base_sha; a renamed file is read at its old path
+        - prints one line per new definition without a docstring, and one per changed file that does not parse
+        - prints the summary block: one check for the scan, plus one per new definition and one per file that does not parse
+        - returns EXIT_FAILED when any new definition lacks a docstring or any changed file does not parse, else EXIT_OK
+
+    Raises:
+        - RepoGateError when source_dirs is empty, because checking nothing would read as a pass
+        - RuntimeError when git fails
+    """
+    if not source_dirs: raise RepoGateError( "no source dirs are set (`index source dirs`), so there is nothing to check" )
+    raw     = _git_out( copy, [ "diff", "--name-status", "-z", "-M", "--diff-filter=AMR", base_sha, "HEAD", "--" ] + list( source_dirs ) )
+    fields  = raw.split( "\0" )
+    total   = 1
+    failed  = 0
+    i       = 0
+    while i < len( fields ) - 1:
+        status = fields[ i ]
+        if status.startswith( "R" ): old, new, i = fields[ i + 1 ], fields[ i + 2 ], i + 3
+        else:                        old, new, i = fields[ i + 1 ], fields[ i + 1 ], i + 2
+        if not new.endswith( ".py" ) or _is_test_path( new, test_dirs ): continue
+        now = _definitions( _git_out( copy, [ "show", f"HEAD:{new}" ] ) )
+        if now is None:
+            total += 1; failed += 1
+            out.write( f"{new}: does not parse, so its definitions cannot be checked\n" )
+            continue
+        held = {} if status.startswith( "A" ) else ( _definitions( _git_out( copy, [ "show", f"{base_sha}:{old}" ] ) ) or {} )
+        for name, ( line, documented ) in sorted( now.items(), key=lambda kv: kv[ 1 ][ 0 ] ):
+            if name in held: continue
+            total += 1
+            if not documented:
+                failed += 1
+                out.write( f"{new}:{line}: {name} has no docstring\n" )
+    out.write( "\n".join( summary( total, failed ) ) + "\n" )
     return EXIT_FAILED if failed else EXIT_OK
 
 
