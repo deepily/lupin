@@ -12,7 +12,7 @@ pins:
 ---
 # Candidate shadow audit: sampling and bound
 
-The shadow audit sweeps every symbol for a small share of lookups and compares the answer with the shortlist the stage kept. The receipts give an upper bound on how often the stage misses a true match. Nothing here makes a live call: the sweep transport is passed in. The queue half is in [[repo-tools-candidate-shadow-audit-queue]].
+The shadow audit sweeps every symbol for a small share of lookups and compares the answer with the shortlist the stage kept. The receipts give an upper bound on how often the stage misses a true match. Nothing here makes a live call: the sweep transport is passed in. The queue half is in [[repo-tools-candidate-shadow-audit-queue]]. Each repo has its own receipts, queue and settings, so its bound measures its own lookups ([[reuse-shadow-audit-wiring]]).
 
 ## Sampling and judging
 - `is_sampled( need, generation, rate=0.01 )` hashes the generation and need into 10,000 buckets, so a lookup is always in or always out. A rate outside 0 to 1 raises `AUDIT_RATE_INVALID`.

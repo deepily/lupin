@@ -172,16 +172,23 @@ def test_test_lookups_are_still_offered_for_lupin( tmp_path ):
     assert any( e[ "id" ].endswith( "test_add" ) for e in rt.prepare( ctx, include_tests=True )[ 1 ] )
 
 
-@pytest.mark.parametrize( "which, queued", [ ( "mobile", 0 ), ( "lupin", 1 ) ] )
-def test_only_lupins_lookups_are_offered_to_the_shadow_audit( mobile, monkeypatch, which, queued ):
+@pytest.mark.parametrize( "which, on, queued", [ ( "mobile", "lupin-mobile", 1 ), ( "mobile", None, 0 ), ( "mobile", "lupin", 0 ),
+                                                  ( "lupin", "lupin", 1 ), ( "lupin", "lupin-mobile", 0 ) ] )
+def test_a_repo_is_offered_to_the_shadow_audit_exactly_when_its_own_switch_is_on( mobile, monkeypatch, which, on, queued ):
+    """Each repo's own shadow-audit switch decides; Lupin is the positive control."""
     checkout, data = mobile
-    offered = []
+    offered, asked = [], []
+    switch = chs.repo_key( on, chs.SHADOW_ENABLED_KIND ) if on else None
     monkeypatch.setattr( rt, "run_question", lambda *a, **k: { "receipt_id": "r1" } )
     monkeypatch.setattr( rt, "_public", lambda receipt: { "status": "ok" } )
     monkeypatch.setattr( rs, "pending_cap_for", lambda ctx: 5 )
-    monkeypatch.setattr( rs, "queue_lookup", lambda *a, **k: offered.append( a ) )
+    monkeypatch.setattr( rs, "audit_inputs", lambda receipt: ( "a need", "py", "gen", "idx", {} ) )
+    monkeypatch.setattr( rs.lt, "read_value", lambda key, reader=None, errors=None: asked.append( key ) or ( "true" if key == switch else "false" ) )
+    monkeypatch.setattr( rs.sa, "enqueue_if_sampled", lambda folder, *a, **k: offered.append( folder ) or "q1" )
     ctx = rt.ReuseContext( checkout if which == "mobile" else cu.get_project_root(), data / "reuse-review" )
     assert rt.check_exists_impl( NEED, ctx, language="py" ) == { "status": "ok" } and len( offered ) == queued
+    assert asked == [ chs.repo_key( "lupin-mobile" if which == "mobile" else "lupin", chs.SHADOW_ENABLED_KIND ) ]
+    assert offered in ( [ ], [ ctx.data ] )
 
 
 def test_the_usage_page_of_the_mobile_data_folder_counts_a_mobile_call( mobile, monkeypatch ):

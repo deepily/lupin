@@ -23,7 +23,6 @@ import os
 import sys
 import types
 
-from cosa.repo.symindex import librarian_tick as lt
 from cosa.repo.symindex.candidates import shadow_audit as sa
 from lupin_mcp import duplicate_check_self_consistency as dcsc
 from lupin_mcp import reuse_exit_gate as eg
@@ -154,7 +153,7 @@ def main( argv=None, environ=None, now=None, out=None, err=None, reader=None, lo
         - argv is a list of arguments, or None for sys.argv; --seed is required
 
     Ensures:
-        - with the audit switched off (reuse shadow audit enabled not true), prints one JSON line and returns EXIT_DISABLED before reading anything
+        - with the repo's audit switched off (`external repo <name> reuse shadow audit enabled` not true, for the repo --root belongs to), prints one JSON line and returns EXIT_DISABLED before reading the call log
         - a call-log folder that is missing returns EXIT_FAILED with the reason on err
         - otherwise runs backfill over the repository's data folder under the live queue cap, prints its summary as JSON and returns EXIT_OK
         - --count and --days default to 60 and 7, as Rick ruled; --dry-run draws and prints without writing or queueing
@@ -171,10 +170,11 @@ def main( argv=None, environ=None, now=None, out=None, err=None, reader=None, lo
     parser.add_argument( "--root" )
     args    = parser.parse_args( argv )
     if args.count < 1 or args.days < 1: parser.error( "--count and --days must be positive" )
-    if not lt.read_enabled( reader=reader, key=rs.ENABLED_KEY ):
+    root    = args.root or environ.get( "LUPIN_ROOT" ) or os.getcwd()
+    from lupin_mcp.reuse_ledger_sync import repo_name_of
+    if not rs.read_switched_on( repo_name_of( root ), reader ):
         print( json.dumps( { "ran": False, "reason": "switched off" }, sort_keys=True ), file=out )
         return EXIT_DISABLED
-    root    = args.root or environ.get( "LUPIN_ROOT" ) or os.getcwd()
     from lupin_mcp import reuse_tools
     data    = reuse_tools.data_dir( root )
     log_dir = os.path.join( str( data ), "call-log" )

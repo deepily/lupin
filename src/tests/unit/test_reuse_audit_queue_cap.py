@@ -86,6 +86,6 @@ def test_a_served_lookup_is_offered_to_the_queue_with_the_ledgers_cap( tmp_path,
     from lupin_mcp import reuse_tools as rt
     led  = rl.AccountLedger.create( tmp_path / "l.jsonl", limit_tokens=10_000_000, by="t", why="fixture" )
     seen = {}
-    monkeypatch.setattr( rsh, "queue_lookup", lambda data, receipt, today, max_pending=None: seen.update( cap=max_pending ) )
+    monkeypatch.setattr( rsh, "queue_lookup", lambda data, receipt, today, max_pending=None, repo=None: seen.update( cap=max_pending, repo=repo ) )
     rt._queue_shadow_audit( type( "Ctx", ( ), { "root": cu.get_project_root(), "data": tmp_path, "ledger": led } )(), {} )
-    assert seen == { "cap": 4 }
+    assert seen == { "cap": 4, "repo": "lupin" }

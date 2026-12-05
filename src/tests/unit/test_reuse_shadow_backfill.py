@@ -9,6 +9,7 @@ import json
 
 import pytest
 
+import cosa.utils.util as cu
 from cosa.repo.symindex.candidates import shadow_audit as sa
 from lupin_mcp import duplicate_check_self_consistency as dcsc
 from lupin_mcp import reuse_ledger
@@ -190,10 +191,13 @@ class TestMain:
         code, out, _err = self.run( [ "--seed", "1" ], reader=lambda key: "false" )
         assert ( code, json.loads( out ) ) == ( bf.EXIT_DISABLED, { "ran": False, "reason": "switched off" } ) and not data.exists()
 
-    def test_the_switch_read_is_the_audits_own_key( self, data ):
+    def test_the_switch_read_is_the_audits_own_key_for_the_repo_root_belongs_to( self, data ):
         keys = []
         self.run( [ "--seed", "1" ], reader=lambda key: keys.append( key ) or "false" )
-        assert keys == [ rs.ENABLED_KEY ]
+        assert keys == [ "external repo repo reuse shadow audit enabled" ]                  # /repo has no Lupin layout, so its name is its data folder's
+        keys.clear()
+        self.run( [ "--seed", "1", "--root", cu.get_project_root() ], reader=lambda key: keys.append( key ) or "false" )
+        assert keys == [ "external repo lupin reuse shadow audit enabled" ]
 
     def test_no_call_log_exits_1_with_the_path( self, data ):
         code, _out, err = self.run( [ "--seed", "1" ] )

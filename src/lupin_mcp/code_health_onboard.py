@@ -8,8 +8,10 @@ Run it from Lupin's main checkout. A person or a manager runs it, and it never i
 Optional arguments: --set "<kind>=<value>" (repeatable), --checkout <path> and --dry-run.
 
 It composes what exists. It checks every input before it writes anything, then works in this order:
-  1. the INI and splainer keys: the repo in `external repos`, the doc-viewer pair, every per-repo kind, and a switch per new job
-  2. the registry rows, copied from lupin-mobile's rows with the names changed
+  1. the INI and splainer keys: the repo in `external repos`, the doc-viewer pair, every per-repo kind, and a switch per new job.
+     The shadow-audit keys copy lupin-mobile's budgets and are written switched off. So is the shadow-audit job's switch.
+     The audit spends tokens, so a person switches it on after installing its cron line
+  2. the registry rows, copied from lupin-mobile's rows with the names changed, the shadow-audit row among them
   3. the compose mounts and the extra search root, copied from lupin-mobile's lines in both servers
   4. the host data folders, made before any recreate so that Docker does not make them owned by root
   5. the Jev ledger, seeded through reuse_ledger_sync, then its drift check
@@ -31,6 +33,7 @@ import tempfile
 import types
 
 from cosa.repo import code_health_settings as chs
+from cosa.repo.symindex.candidates.errors import CandidateError
 from cosa.rest import job_registry
 from cosa.utils.main_checkout import main_checkout_of
 from lupin_cli.claude_code.hooks.lib.heartbeat_hold import fleet_data_root
@@ -38,6 +41,7 @@ from lupin_mcp import cron_generate
 from lupin_mcp import fleet_cap_ini_io as ini_io
 from lupin_mcp import reuse_ledger as rl
 from lupin_mcp import reuse_ledger_sync as ledger_sync
+from lupin_mcp import reuse_shadow as rs
 
 TEMPLATE        = "lupin-mobile"
 INI_REL         = "src/conf/lupin-app.ini"
@@ -53,6 +57,8 @@ SERVICES        = ( "lupin-rest-dev", "lupin-rest-test" )
 EXTRA_ROOTS     = "LUPIN_REUSE_REVIEW_EXTRA_ROOTS"
 NAME_FORM       = re.compile( r"[a-z0-9][a-z0-9-]*" )
 REQUIRED        = { chs.JEV_LIMIT_KIND: "jev_token_limit", chs.CEILING_KIND: "ceiling", chs.OWNER_KIND: "owner", chs.MANAGER_KIND: "manager" }
+SHADOW_JOB      = "shadow-audit-"                                          # the prefix of the one job whose switch is written false
+COPIED_KINDS    = ( chs.SHADOW_CEILING_KIND, chs.SHADOW_LIFETIME_KIND, chs.SHADOW_WEEKLY_KIND, chs.SHADOW_BUDGETS_KIND )   # copied from the template unless --set
 EXIT_OK         = 0
 EXIT_REFUSED    = 1
 EXIT_PARTIAL    = 2
@@ -80,8 +86,13 @@ SPLAINER_TEXT   = {
     chs.MERGE_GATES_KIND     : "The gates the :8000 per-repo job runs for {name}, from the menu doclint, reuse and repo-command. Blank means no per-repo job. Read by code_health_settings.merge_gates.",
     chs.MERGE_COMMAND_KIND   : "The one command the repo-command gate runs in a detached copy of {name}; `{{base}}` in it becomes the merge base. Read by code_health_settings.merge_gate_command.",
     chs.MARKDOWN_SCOPE_KIND  : "The file, relative to the root of {name}, that gives each markdown page a class for the doclint gate and the pre-commit hook. Blank means every page is a reference page. Read by code_health_settings.markdown_scope_file.",
+    chs.SHADOW_ENABLED_KIND  : "Whether the live reuse lookups of {name} are queued for its shadow audit and its daily drain may run. Written false by the code-health onboarding; absent or blank is off. Read by lupin_mcp.reuse_shadow.",
+    chs.SHADOW_CEILING_KIND  : "The most tokens one drain of the shadow audit queue of {name} may spend. No default: blank makes the drain refuse. Copied from lupin-mobile by the code-health onboarding.",
+    chs.SHADOW_LIFETIME_KIND : "The most tokens all shadow audits of {name} together may ever spend, counted from its own Jev spend ledger. No default. Copied from lupin-mobile by the code-health onboarding.",
+    chs.SHADOW_WEEKLY_KIND   : "The most shadow audits of {name} one week may hold. No default. Copied from lupin-mobile by the code-health onboarding.",
+    chs.SHADOW_BUDGETS_KIND  : "true or false: whether the lifetime limit and the weekly cap of the shadow audit of {name} apply. No default. Copied from lupin-mobile by the code-health onboarding.",
 }
-SWITCH_TEXT     = "true or false. false switches the {job} job off at run time, as for the lupin job. Written true by the code-health onboarding."
+SWITCH_TEXT     = "true or false. false switches the {job} job off at run time, as for the lupin job. Written {value} by the code-health onboarding."
 
 
 class OnboardRefused( Exception ):
@@ -109,17 +120,19 @@ def last_key( path, prefix, suffix="" ):
     return keys[ -1 ]
 
 
-def planned_values( name, args, template_path ):
+def planned_values( name, args, template_path, template_value ):
     """
     Work out the text of every per-repo key the onboarding writes.
 
     Requires:
         - args carries jev_token_limit, ceiling, owner, manager and sets, a list of "<kind>=<value>" texts
         - template_path is the template repo's `path` value
+        - template_value is a callable from a kind to the template repo's text for it, "" when the template has none
 
     Ensures:
         - returns an ordered dict from key to text: the path and prefixes pair, then every kind of PER_REPO_KINDS in order
-        - the four required kinds take their arguments, a --set value overrides any other kind, and every other kind is blank
+        - the four required kinds take their arguments, a --set value overrides any other kind
+        - the shadow-audit budget kinds (COPIED_KINDS) take the template's text, the shadow-audit switch is false, and every other kind is blank
 
     Raises:
         - OnboardRefused naming the text for a --set that has no equals sign, names no per-repo kind, or names a required kind
@@ -131,8 +144,10 @@ def planned_values( name, args, template_path ):
         if not sep or kind not in chs.PER_REPO_KINDS or kind in REQUIRED: raise OnboardRefused( f"--set {text!r}: give <kind>=<value> for a kind other than {', '.join( REQUIRED )}; the kinds are {', '.join( chs.PER_REPO_KINDS )}" )
         overrides[ kind ] = value.strip()
     values = { chs.repo_key( name, chs.CHECKOUT_PATH_WORD ): f"{posixpath.dirname( template_path )}/{name}", chs.repo_key( name, PREFIXES_WORD ): "" }
+    fallback = { kind: template_value( kind ) for kind in COPIED_KINDS }
+    fallback[ chs.SHADOW_ENABLED_KIND ] = "false"
     for kind in chs.PER_REPO_KINDS:
-        values[ chs.repo_key( name, kind ) ] = str( getattr( args, REQUIRED[ kind ] ) ) if kind in REQUIRED else overrides.get( kind, "" )
+        values[ chs.repo_key( name, kind ) ] = str( getattr( args, REQUIRED[ kind ] ) ) if kind in REQUIRED else overrides.get( kind, fallback.get( kind, "" ) )
     return values
 
 
@@ -145,11 +160,16 @@ def check_values( name, read ):
 
     Ensures:
         - returns None when every reader accepts its value, including the four that have no default
+        - the shadow-audit budgets go through the drain's own readers, so a value the drain would refuse is refused here
 
     Raises:
         - OnboardRefused carrying the reader's message, which names the key
     """
     config = types.SimpleNamespace( get=lambda key, default="", silent=True: read( key ) )
+    try:
+        for reader in ( rs.read_ceiling, rs.read_lifetime_limit, rs.read_weekly_cap, rs.read_budgets_enabled ): reader( read, name )
+    except CandidateError as e:
+        raise OnboardRefused( f"{e.code}: {e.detail}" ) from e
     try:
         chs.repo_settings( config, name )
         chs.duplicate_check_ceiling( config, name )
@@ -281,7 +301,7 @@ def plan( root, args, run ):
     if os.path.realpath( main_checkout_of( checkout ) or "" ) != checkout or chs.name_mismatches( { name: checkout } ): raise OnboardRefused( f"{checkout} must be the main checkout of a git repo whose folder is named {name}" )
     template_path = ini_io.read_value_from_disk( ini, chs.repo_key( TEMPLATE, chs.CHECKOUT_PATH_WORD ) )
     if not template_path: raise OnboardRefused( f"{INI_REL} has no {chs.repo_key( TEMPLATE, chs.CHECKOUT_PATH_WORD )}, so the new path cannot be placed beside it" )
-    values = planned_values( name, args, template_path )
+    values = planned_values( name, args, template_path, lambda kind: ini_io.read_value_from_disk( ini, chs.repo_key( TEMPLATE, kind ) ) or "" )
     check_values( name, lambda key: values.get( key, "" ) )
     taken = [ key for key in list( values )[ 2: ] if ini_io.read_value_from_disk( ini, key ) is not None ]
     registry = job_registry.load_registry( root )
@@ -292,13 +312,13 @@ def plan( root, args, run ):
     raw[ "jobs" ][ at:at ] = rows
     with open( compose, encoding="utf-8" ) as handle: compose_text, folders = compose_edit( handle.read(), name )
     keep     = lambda path: [ ( key, text ) for key, text in values.items() if ini_io.read_value_from_disk( path, key ) is None ]
-    switches = [ f"cron job {row[ 'job' ]} enabled" for row in rows ]
+    switches = [ ( f"cron job {row[ 'job' ]} enabled", "false" if row[ "job" ].startswith( SHADOW_JOB ) else "true" ) for row in rows ]
     repos    = [ r.strip() for r in ( ini_io.read_value_from_disk( ini, REPOS_KEY ) or "" ).split( "," ) if r.strip() ]
     return types.SimpleNamespace(
         name=name, checkout=checkout, root=root, ini=ini, splainer=splainer, compose=compose, values=values, rows=rows, folders=folders,
         repos_text=", ".join( repos + [ name ] ) if name not in repos else None,
         ini_pairs=keep( ini ), splainer_pairs=[ ( key, SPLAINER_TEXT[ key[ len( f"external repo {name} " ): ] ].format( name=name ) ) for key, _ in keep( splainer ) ],
-        ini_switches=[ ( key, "true" ) for key in switches ], splainer_switches=[ ( key, SWITCH_TEXT.format( job=key.split()[ 2 ] ) ) for key in switches ],
+        ini_switches=switches, splainer_switches=[ ( key, SWITCH_TEXT.format( job=key.split()[ 2 ], value=value ) ) for key, value in switches ],
         anchors={ "ini": last_key( ini, f"external repo {TEMPLATE} " ), "splainer": last_key( splainer, f"external repo {TEMPLATE} " ),
                   "ini_switch": last_key( ini, "cron job ", f"-{TEMPLATE} enabled" ), "splainer_switch": last_key( splainer, "cron job ", f"-{TEMPLATE} enabled" ) },
         registry_text=json.dumps( raw, indent=2, ensure_ascii=False ) + "\n", compose_text=compose_text,

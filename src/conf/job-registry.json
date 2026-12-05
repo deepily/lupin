@@ -457,6 +457,48 @@
       "cron_log": "{data}/shadow-audit/shadow-audit.log"
     },
     {
+      "job": "shadow-audit-lupin-mobile",
+      "enabled_key": "cron job shadow-audit-lupin-mobile enabled",
+      "catalog": "L3",
+      "title": "Shadow audit (mobile app)",
+      "description": "Each day this takes the audits that are waiting and re-runs those past reuse lookups of the mobile app through the full search, to check the quick answer was right. It stops at a limit per run, a weekly limit and a lifetime limit on how much it may spend, and does nothing while switched off.",
+      "owner": "tiffany",
+      "schedule": [
+        {
+          "cron": "41 11 * * *"
+        },
+        {
+          "after_boot_seconds": 420
+        }
+      ],
+      "summary_path": "{data}/shadow-audit/job-summary.json",
+      "scan_debt": true,
+      "evidence": [
+        {
+          "label": "Log",
+          "path": "shadow-audit/shadow-audit.log",
+          "href": null
+        }
+      ],
+      "run": {
+        "argv": [
+          "{root}/src/scripts/reuse-shadow-audit.sh"
+        ],
+        "env": {
+          "LUPIN_REUSE_JEV_PACK_SIZE": "50",
+          "REUSE_SHADOW_AUDIT_PYTHON": "{python}",
+          "REUSE_SHADOW_AUDIT_ROOT": "/mnt/DATA01/include/www.deepily.ai/projects/lupin-mobile",
+          "COSA_VOICE_MANAGERS__LUPIN_MOBILE": "tiffany"
+        }
+      },
+      "owner_confirmed": false,
+      "cron_tag": "reuse-shadow-audit-lupin-mobile",
+      "cron_managed": true,
+      "cron_log": "{data}/shadow-audit/shadow-audit.log",
+      "repo": "lupin-mobile",
+      "repo_root": "/mnt/DATA01/include/www.deepily.ai/projects/lupin-mobile"
+    },
+    {
       "job": "context-tick",
       "enabled_key": "cron job context-tick enabled",
       "switch_reader": "lupin_mcp.job_run:switched_on",

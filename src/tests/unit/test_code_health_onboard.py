@@ -88,25 +88,32 @@ def test_onboarding_writes_a_complete_repo_and_only_composes_hooks_and_cron( wor
 
     # every per-repo key, the doc-viewer pair and the job switches, each with a splainer twin
     kinds = [ chs.CHECKOUT_PATH_WORD, ob.PREFIXES_WORD ] + list( chs.PER_REPO_KINDS )
-    assert len( kinds ) == 22
+    assert len( kinds ) == 27
     for kind in kinds:
         assert ini_io.read_value_from_disk( ini, chs.repo_key( "demo", kind ) ) is not None, kind
         assert ini_io.read_value_from_disk( splainer, chs.repo_key( "demo", kind ) ), kind
     assert ini_io.read_value_from_disk( ini, "external repo demo path" ) == "/var/external-projects/demo"
     assert ini_io.read_value_from_disk( ini, "external repo demo jev token limit" ) == "1000"
     assert ini_io.read_value_from_disk( ini, "external repo demo index languages" ) == ""
+    # the shadow audit: switched off, its budgets copied from the template so a person only switches it on (row ffe91497)
+    assert ini_io.read_value_from_disk( ini, chs.repo_key( "demo", chs.SHADOW_ENABLED_KIND ) ) == "false"
+    for kind in ob.COPIED_KINDS:
+        assert ini_io.read_value_from_disk( ini, chs.repo_key( "demo", kind ) ) == ini_io.read_value_from_disk( ini, chs.repo_key( ob.TEMPLATE, kind ) ) != "", kind
     assert "demo" in [ r.strip() for r in ini_io.read_value_from_disk( ini, ob.REPOS_KEY ).split( "," ) ]
 
-    # registry rows: three copies of the template's, valid, with the new names
+    # registry rows: four copies of the template's, valid, with the new names; the shadow audit's switch is written off
     registry = job_registry.load_registry( str( lupin ) )
     rows     = [ j for j in registry[ "jobs" ] if chs.repo_of( j ) == "demo" ]
-    assert sorted( r[ "job" ] for r in rows ) == [ "duplicate-check-demo", "vector-refresh-demo", "wiki-librarian-demo" ]
+    assert sorted( r[ "job" ] for r in rows ) == [ "duplicate-check-demo", "shadow-audit-demo", "vector-refresh-demo", "wiki-librarian-demo" ]
+    shadow   = next( r for r in rows if r[ "job" ] == "shadow-audit-demo" )
+    assert shadow[ "run" ][ "env" ][ "REUSE_SHADOW_AUDIT_ROOT" ] == str( demo ) and shadow[ "cron_tag" ] == "reuse-shadow-audit-demo"
     for row in rows:
         assert row[ "repo_root" ] == str( demo ) and row[ "owner" ] == "tiffany"
         assert row[ "run" ][ "env" ][ "COSA_VOICE_MANAGERS__DEMO" ] == "tiffany"
         assert "mobile" not in json.dumps( row )
-        assert ini_io.read_value_from_disk( ini, f"cron job {row[ 'job' ]} enabled" ) == "true"
-        assert ini_io.read_value_from_disk( splainer, f"cron job {row[ 'job' ]} enabled" )
+        on = "false" if row[ "job" ] == "shadow-audit-demo" else "true"
+        assert ini_io.read_value_from_disk( ini, f"cron job {row[ 'job' ]} enabled" ) == on
+        assert f"Written {on} by" in ini_io.read_value_from_disk( splainer, f"cron job {row[ 'job' ]} enabled" )
 
     # compose: the template's two data mounts copied in both servers, and the search root appended
     compose = ( lupin / ob.COMPOSE_REL ).read_text().split( "\n" )
@@ -137,11 +144,20 @@ def test_a_second_run_is_refused_and_changes_nothing( world ):
     assert _snapshot( lupin ) == before
 
 
+@pytest.mark.parametrize( "kind, value, code", [ ( chs.SHADOW_WEEKLY_KIND, "0", "AUDIT_WEEKLY_CAP_UNSET" ), ( chs.SHADOW_BUDGETS_KIND, "maybe", "AUDIT_BUDGETS_SWITCH" ),
+                                                ( chs.SHADOW_CEILING_KIND, "", "AUDIT_CEILING_UNSET" ), ( chs.SHADOW_LIFETIME_KIND, "x", "AUDIT_LIFETIME_UNSET" ) ] )
+def test_a_shadow_budget_the_drain_would_refuse_is_refused_before_any_write( world, kind, value, code ):
+    lupin, _ = world
+    before  = _snapshot( lupin )
+    rc, out = _onboard( lupin, list( ARGS ) + [ "--set", f"{kind}={value}" ] )
+    assert rc == ob.EXIT_REFUSED and code in out and chs.repo_key( "demo", kind ) in out and _snapshot( lupin ) == before
+
+
 def test_a_dry_run_writes_nothing( world ):
     lupin, demo = world
     before  = _snapshot( lupin )
     rc, out = _onboard( lupin, list( ARGS ) + [ "--dry-run" ] )
-    assert rc == ob.EXIT_OK and "nothing was written" in out and "3 registry rows" in out
+    assert rc == ob.EXIT_OK and "nothing was written" in out and "4 registry rows" in out
     assert _snapshot( lupin ) == before and not ( demo / ".git" / "hooks" / "pre-commit" ).exists()
 
 
@@ -370,7 +386,7 @@ def test_onboarding_demo_with_mobile_values_matches_the_hand_made_mobile_commits
     # INI: every per-repo key, the doc-viewer pair and the job switches hold lupin-mobile's values, path renamed
     kinds = [ chs.CHECKOUT_PATH_WORD, ob.PREFIXES_WORD ] + list( chs.PER_REPO_KINDS )
     assert { k: read( "demo", k ) for k in kinds } == { k: read( "lupin-mobile", k ).replace( "lupin-mobile", "demo" ) for k in kinds }
-    for job in ( "duplicate-check", "wiki-librarian", "vector-refresh" ):
+    for job in ( "duplicate-check", "wiki-librarian", "vector-refresh", "shadow-audit" ):
         assert ini_io.read_value_from_disk( ini, f"cron job {job}-demo enabled" ) == ini_io.read_value_from_disk( ini, f"cron job {job}-lupin-mobile enabled" )
         assert ini_io.read_value_from_disk( splainer, f"cron job {job}-demo enabled" )
     assert all( ini_io.read_value_from_disk( splainer, chs.repo_key( "demo", k ) ) for k in kinds )

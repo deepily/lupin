@@ -396,9 +396,7 @@ def _refuse_drifted_ledger( path, top ):
     from cosa.config.configuration_manager import ConfigurationManager
     from cosa.repo import code_health_settings as chs
     from lupin_mcp import reuse_ledger_sync
-    from cosa.repo.symindex.spec import is_lupin_tree
-    from lupin_cli.claude_code.hooks.lib.heartbeat_hold import fleet_data_root
-    name = chs.DEFAULT_REPO if is_lupin_tree( top ) else fleet_data_root( top ).name
+    name = reuse_ledger_sync.repo_name_of( top )
     try: reuse_ledger_sync.check_repo( ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" ), name, path )
     except reuse_ledger_sync.LedgerDrift as e: raise ReuseError( "LEDGER_DRIFT", str( e ) ) from e
     except chs.CodeHealthSettingError as e: raise ReuseError( "BAD_SPEND_LIMIT", str( e ) ) from e
@@ -1761,17 +1759,16 @@ def _queue_shadow_audit( ctx, receipt ):
     Offer a served lookup to the shadow audit queue.
 
     Ensures:
-        - nothing happens for a checkout that is not a Lupin tree, because no job drains another repo's queue
-        - nothing happens while the INI key `reuse shadow audit enabled` is not true
+        - nothing happens while the checkout's repo has its audit switched off: `external repo <name> reuse shadow audit enabled` is not true
+        - so a second repo's lookups queue exactly when its own switch is on, and its own drain job empties that queue
         - a queue failure is printed to stderr and never changes or fails the lookup's answer
         - the queue holds no more audits than the ledger's headroom pays for at the mean sweep (reuse_shadow.pending_cap)
     """
-    from cosa.repo.symindex.spec import is_lupin_tree
     from lupin_mcp import reuse_shadow                                          # imported here: the audit reads the INI file, and a lookup with the audit off needs none of it
-    if not is_lupin_tree( ctx.root ): return
+    from lupin_mcp.reuse_ledger_sync import repo_name_of
     try:
         cap = reuse_shadow.pending_cap_for( ctx )
-        reuse_shadow.queue_lookup( ctx.data, receipt, datetime.date.today().isoformat(), max_pending=cap )
+        reuse_shadow.queue_lookup( ctx.data, receipt, datetime.date.today().isoformat(), max_pending=cap, repo=repo_name_of( ctx.root ) )
     except ( CandidateError, OSError ) as e:
         print( f"shadow audit queue failed: {e}", file=sys.stderr )
 

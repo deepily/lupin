@@ -102,6 +102,22 @@ def repo_root( name ):
     return host_checkout( job_registry.load_registry( root ), name )
 
 
+def repo_name_of( root ):
+    """
+    Name the registered repo a checkout belongs to, the inverse of repo_root.
+
+    Requires:
+        - root is a repo checkout or one of its worktrees
+
+    Ensures:
+        - returns lupin for a directory with the Lupin source layout, whatever its folder is called
+        - otherwise returns the name of the checkout's fleet data folder, so a worktree answers with its main repo's name
+    """
+    from cosa.repo.symindex.spec import is_lupin_tree
+    from lupin_cli.claude_code.hooks.lib.heartbeat_hold import fleet_data_root
+    return chs.DEFAULT_REPO if is_lupin_tree( root ) else fleet_data_root( root ).name
+
+
 def check_repo( config, name, path=None ):
     """
     Run the drift check for one repo at the start of a Jev run.

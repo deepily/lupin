@@ -13,6 +13,7 @@ import re
 import pytest
 
 import cosa.utils.util as cu
+from cosa.repo import code_health_settings as chs
 from cosa.repo.symindex import librarian_tick as lt
 from cosa.repo.symindex.candidates import shadow_audit as sa
 from cosa.repo.symindex.candidates.errors import CandidateError
@@ -28,7 +29,13 @@ SET_ID   = "gen-1"
 INDEX = "idx-1"
 LIVE  = { "verdict": "UNCERTAIN_READ_SOURCE", "candidate_ids": [ "a", "b" ] }
 DAY   = "2026-10-25"
-ON    = { rs.ENABLED_KEY: "true", rs.CEILING_KEY: "5000", rs.LIFETIME_KEY: "100000000", rs.WEEKLY_CAP_KEY: "4", rs.BUDGETS_KEY: "true" }
+ENABLED_KEY    = chs.repo_key( chs.DEFAULT_REPO, chs.SHADOW_ENABLED_KIND )                 # Lupin's keys, which the world fixture's lupin-shaped root reads
+CEILING_KEY    = chs.repo_key( chs.DEFAULT_REPO, chs.SHADOW_CEILING_KIND )
+LIFETIME_KEY   = chs.repo_key( chs.DEFAULT_REPO, chs.SHADOW_LIFETIME_KIND )
+WEEKLY_CAP_KEY = chs.repo_key( chs.DEFAULT_REPO, chs.SHADOW_WEEKLY_KIND )
+BUDGETS_KEY    = chs.repo_key( chs.DEFAULT_REPO, chs.SHADOW_BUDGETS_KIND )
+LUPIN_TAG      = rs.cron_tag()
+ON    = { ENABLED_KEY: "true", CEILING_KEY: "5000", LIFETIME_KEY: "100000000", WEEKLY_CAP_KEY: "4", BUDGETS_KEY: "true" }
 
 
 def reader_of( values ):
@@ -138,11 +145,11 @@ class TestReadCeiling:
     """The ceiling has no default."""
 
     def test_a_positive_whole_number_is_read( self ):
-        assert rs.read_ceiling( reader_of( { rs.CEILING_KEY: " 4000 " } ) ) == 4000
+        assert rs.read_ceiling( reader_of( { CEILING_KEY: " 4000 " } ) ) == 4000
 
     @pytest.mark.parametrize( "raw", [ None, "", "   ", "0", "-5", "abc", "2.5", "1e3" ] )
     def test_anything_else_is_refused_by_name( self, raw ):
-        with pytest.raises( CandidateError ) as caught: rs.read_ceiling( reader_of( { rs.CEILING_KEY: raw } ) )
+        with pytest.raises( CandidateError ) as caught: rs.read_ceiling( reader_of( { CEILING_KEY: raw } ) )
         assert caught.value.code == rs.AUDIT_CEILING_UNSET
 
     def test_an_unreadable_file_is_refused_and_names_the_read_error( self ):
@@ -154,20 +161,26 @@ class TestReadCeiling:
         # Rick widened these limits for the weekend drain (commit af91c8d8f, row ee2b9faf); when they go back, this pin moves with them.
         import cosa.utils.util as cu
         lines = { line.split( "=", 1 )[ 0 ].strip(): line.split( "=", 1 )[ 1 ].strip() for line in open( cu.get_project_root() + "/src/conf/lupin-app.ini", encoding="utf-8" )
-                  if line.startswith( "reuse shadow audit" ) }
-        assert lines == { rs.ENABLED_KEY: "true", rs.CEILING_KEY: "300000000", rs.LIFETIME_KEY: "500000000", rs.WEEKLY_CAP_KEY: "100", rs.BUDGETS_KEY: "true" }
+                  if line.startswith( "external repo lupin reuse shadow audit" ) }
+        assert lines == { ENABLED_KEY: "true", CEILING_KEY: "300000000", LIFETIME_KEY: "500000000", WEEKLY_CAP_KEY: "100", BUDGETS_KEY: "true" }
+
+    def test_the_global_keys_kept_for_old_processes_equal_lupins_own( self ):
+        # Cheech, 5 Dec 2026 (row ffe91497): a process started before the per-repo keys reads the global names, so they must not drift apart
+        import cosa.utils.util as cu
+        lines = { line.split( "=", 1 )[ 0 ].strip(): line.split( "=", 1 )[ 1 ].strip() for line in open( cu.get_project_root() + "/src/conf/lupin-app.ini", encoding="utf-8" ) if "=" in line and not line.startswith( "#" ) }
+        assert { kind: lines[ kind ] for kind in chs.SHADOW_KINDS } == { kind: lines[ chs.repo_key( chs.DEFAULT_REPO, kind ) ] for kind in chs.SHADOW_KINDS }
 
     def test_both_keys_are_explained_in_the_splainer_file( self ):
         import cosa.utils.util as cu
         text = open( cu.get_project_root() + "/src/conf/lupin-app-splainer.ini", encoding="utf-8" ).read()
-        assert all( f"\n{key}" in text for key in ( rs.ENABLED_KEY, rs.CEILING_KEY, rs.LIFETIME_KEY, rs.WEEKLY_CAP_KEY, rs.BUDGETS_KEY ) )
+        assert all( f"\n{key}" in text for key in ( ENABLED_KEY, CEILING_KEY, LIFETIME_KEY, WEEKLY_CAP_KEY, BUDGETS_KEY ) )
 
 
 class TestQueueLookup:
     """The hook that offers a served lookup to the queue."""
 
     def test_nothing_happens_while_the_audit_is_off( self, tmp_path ):
-        assert rs.queue_lookup( tmp_path, receipt_of( sampled_need() ), DAY, reader_of( { rs.ENABLED_KEY: "false" } ) ) is None
+        assert rs.queue_lookup( tmp_path, receipt_of( sampled_need() ), DAY, reader_of( { ENABLED_KEY: "false" } ) ) is None
         assert not ( tmp_path / "receipts" ).exists() and not ( tmp_path / "shadow-pending" ).exists()
 
     def test_a_sampled_lookup_is_queued_with_its_redacted_need( self, tmp_path ):
@@ -295,7 +308,7 @@ class TestCronLines:
         daily, reboot = rs.cron_lines( "/repo", "/py", "/log", { "LUPIN_REUSE_JEV_PACK_SIZE": "8" } )
         assert daily.startswith( rs.CRON_SCHEDULE ) and reboot.startswith( "@reboot sleep 300 && " )
         for line in ( daily, reboot ):
-            assert line.endswith( rs.CRON_TAG ) and "/repo/src/scripts/reuse-shadow-audit.sh" in line
+            assert line.endswith( LUPIN_TAG ) and "/repo/src/scripts/reuse-shadow-audit.sh" in line
             assert "LUPIN_REUSE_JEV_PACK_SIZE=8" in line and "REUSE_SHADOW_AUDIT_PYTHON=/py" in line
 
     def test_without_carried_settings_the_lines_still_build( self ):
@@ -346,7 +359,9 @@ def world( tmp_path, monkeypatch ):
     ledger_file = tmp_path / "ledger.jsonl"
     reuse_ledger.AccountLedger.create( ledger_file, 10**9, "test", "empty fleet ledger for main" )
     monkeypatch.setattr( reuse_ledger, "ledger_path", lambda root: ledger_file )
-    return { "root": str( tmp_path / "repo" ), "data": tmp_path / "data" }
+    root = tmp_path / "repo"
+    for part in ( "cosa", "lupin_mcp" ): ( root / "src" / part ).mkdir( parents=True )             # the Lupin layout, so the root reads Lupin's keys
+    return { "root": str( root ), "data": tmp_path / "data" }
 
 
 def run_main( world, argv, environ=None, reader=None, **extra ):
@@ -361,7 +376,7 @@ class TestMain:
 
     def test_print_install_prints_both_lines_and_changes_nothing( self, world ):
         rc, out, _ = run_main( world, [ "--print-install", "--python", "/py" ], environ={ "DEEPILY_DATA_DIR": "/mnt/d", reuse_tools.PACK_SIZE_VARIABLE: "8" } )
-        assert rc == 0 and out.count( rs.CRON_TAG ) == 2 and "DEEPILY_DATA_DIR=/mnt/d" in out and f"{reuse_tools.PACK_SIZE_VARIABLE}=8" in out
+        assert rc == 0 and out.count( LUPIN_TAG ) == 2 and "DEEPILY_DATA_DIR=/mnt/d" in out and f"{reuse_tools.PACK_SIZE_VARIABLE}=8" in out
         assert not world[ "data" ].exists()
 
     def test_install_is_retired_and_writes_nothing( self, world, cron ):
@@ -369,12 +384,12 @@ class TestMain:
         assert rc == 1 and out.strip() == "" and "lupin_mcp.cron_generate --install" in err and not cron[ "file" ].exists()
 
     def test_status_and_uninstall_keep_other_lines( self, world, cron ):
-        cron[ "file" ].write_text( f"0 * * * * other\n0 11 * * * a {rs.CRON_TAG}\n@reboot b {rs.CRON_TAG}\n" )
+        cron[ "file" ].write_text( f"0 * * * * other\n0 11 * * * a {LUPIN_TAG}\n@reboot b {LUPIN_TAG}\n" )
         env = cron[ "env" ]
         assert run_main( world, [ "--status" ], environ=env, crontab_cmd=cron[ "cmd" ] )[ 1 ].strip() == "installed: 2 lines"
         assert run_main( world, [ "--uninstall" ], environ=env, crontab_cmd=cron[ "cmd" ] )[ 1 ].strip() == "uninstalled"
         text = cron[ "file" ].read_text()
-        assert rs.CRON_TAG not in text and "other" in text
+        assert LUPIN_TAG not in text and "other" in text
 
     def test_status_reads_not_installed_when_there_is_no_crontab( self, world, cron ):
         assert run_main( world, [ "--status" ], environ=cron[ "env" ], crontab_cmd=cron[ "cmd" ] )[ 1 ].strip() == "not installed"
@@ -384,19 +399,19 @@ class TestMain:
         assert rc == 1 and err.startswith( "reuse-shadow-audit:" ) and not cron[ "file" ].exists()
 
     def test_a_switched_off_job_logs_one_line_and_returns_three_before_reading_the_ceiling( self, world ):
-        rc, out, _ = run_main( world, [ ], reader=reader_of( { rs.ENABLED_KEY: "false" } ), factory=lambda name: pytest.fail( "no context" ) )
+        rc, out, _ = run_main( world, [ ], reader=reader_of( { ENABLED_KEY: "false" } ), factory=lambda name: pytest.fail( "no context" ) )
         assert rc == rs.EXIT_DISABLED and json.loads( out ) == { "ran": False, "reason": "switched off" }
         assert "switched off" in ( world[ "data" ] / "shadow-audit" / rs.LOG_NAME ).read_text()
 
     def test_a_blank_ceiling_is_exit_two_with_the_code_and_no_sweep( self, world ):
         queue_up( world[ "data" ], [ "n1" ] )
-        rc, out, _ = run_main( world, [ ], reader=reader_of( { rs.ENABLED_KEY: "true" } ), factory=lambda name: pytest.fail( "no context" ), ask=lambda *a, **k: pytest.fail( "no sweep" ) )
+        rc, out, _ = run_main( world, [ ], reader=reader_of( { ENABLED_KEY: "true" } ), factory=lambda name: pytest.fail( "no context" ), ask=lambda *a, **k: pytest.fail( "no sweep" ) )
         assert rc == rs.EXIT_NAMED and json.loads( out )[ "error" ] == rs.AUDIT_CEILING_UNSET
         assert len( queue_files( world[ "data" ] ) ) == 1
 
     def test_a_blank_lifetime_limit_is_exit_two_with_its_own_code_and_no_sweep( self, world ):
         queue_up( world[ "data" ], [ "n1" ] )
-        rc, out, _ = run_main( world, [ ], reader=reader_of( { **ON, rs.LIFETIME_KEY: "" } ), factory=lambda name: pytest.fail( "no context" ), ask=lambda *a, **k: pytest.fail( "no sweep" ) )
+        rc, out, _ = run_main( world, [ ], reader=reader_of( { **ON, LIFETIME_KEY: "" } ), factory=lambda name: pytest.fail( "no context" ), ask=lambda *a, **k: pytest.fail( "no sweep" ) )
         assert rc == rs.EXIT_NAMED and json.loads( out )[ "error" ] == rs.AUDIT_LIFETIME_UNSET and len( queue_files( world[ "data" ] ) ) == 1
 
     def test_a_drain_prints_its_summary_and_returns_zero( self, world ):
@@ -432,7 +447,7 @@ class TestMain:
     def test_the_default_arguments_read_the_process_environment_and_clock( self, world, monkeypatch, capsys ):
         monkeypatch.setenv( "LUPIN_ROOT", world[ "root" ] )
         assert rs.main( [ "--print-install" ] ) == 0
-        assert rs.CRON_TAG in capsys.readouterr().out
+        assert LUPIN_TAG in capsys.readouterr().out
 
 
 class TestTheRealUnknownEntryAnswer:
@@ -499,7 +514,7 @@ class TestLifetimeLimit:
     def test_a_drain_at_the_limit_is_refused( self, tmp_path ):
         led = real_ledger( tmp_path )
         with pytest.raises( CandidateError ) as caught: rs.check_lifetime_limit( led, REAL_SPEND, CEILING )     # spent equals the limit
-        assert caught.value.code == rs.AUDIT_LIFETIME_REACHED and str( REAL_SPEND ) in caught.value.detail and rs.LIFETIME_KEY in caught.value.detail
+        assert caught.value.code == rs.AUDIT_LIFETIME_REACHED and str( REAL_SPEND ) in caught.value.detail and LIFETIME_KEY in caught.value.detail
 
     def test_a_ceiling_that_would_cross_the_limit_is_refused_though_the_spend_is_under_it( self, tmp_path ):
         led = real_ledger( tmp_path )
@@ -522,11 +537,11 @@ class TestLifetimeLimit:
 
     @pytest.mark.parametrize( "raw", [ None, "", "   ", "0", "-5", "1e8", "100M", "2.5" ] )
     def test_a_blank_or_garbled_limit_is_a_named_error_never_unlimited( self, raw ):
-        with pytest.raises( CandidateError ) as caught: rs.read_lifetime_limit( reader_of( { rs.LIFETIME_KEY: raw } ) )
-        assert caught.value.code == rs.AUDIT_LIFETIME_UNSET and rs.LIFETIME_KEY in caught.value.detail
+        with pytest.raises( CandidateError ) as caught: rs.read_lifetime_limit( reader_of( { LIFETIME_KEY: raw } ) )
+        assert caught.value.code == rs.AUDIT_LIFETIME_UNSET and LIFETIME_KEY in caught.value.detail
 
     def test_a_good_limit_is_read_and_an_unreadable_file_names_the_read_error( self ):
-        assert rs.read_lifetime_limit( reader_of( { rs.LIFETIME_KEY: " 100000000 " } ) ) == 100_000_000
+        assert rs.read_lifetime_limit( reader_of( { LIFETIME_KEY: " 100000000 " } ) ) == 100_000_000
         def broken( key ): raise OSError( "disk gone" )
         with pytest.raises( CandidateError ) as caught: rs.read_lifetime_limit( broken )
         assert caught.value.code == rs.AUDIT_LIFETIME_UNSET and "disk gone" in caught.value.detail
@@ -542,9 +557,9 @@ class TestLifetimeLimit:
     def test_changing_only_the_ini_value_changes_the_decision( self, world, tmp_path ):
         led = real_ledger( tmp_path )
         queue_up( world[ "data" ], [ "n1" ] )
-        keep = { **ON, rs.CEILING_KEY: str( CEILING ) }
-        refused = run_main( world, [ ], reader=reader_of( { **keep, rs.LIFETIME_KEY: str( REAL_SPEND + CEILING - 1 ) } ), ledger=led, factory=lambda name: pytest.fail( "no context" ), ask=lambda *a, **k: pytest.fail( "no sweep" ) )
-        allowed = run_main( world, [ ], reader=reader_of( { **keep, rs.LIFETIME_KEY: str( REAL_SPEND + CEILING ) } ), ledger=led, factory=lambda name: name, ask=lambda *a, **k: result_of() )
+        keep = { **ON, CEILING_KEY: str( CEILING ) }
+        refused = run_main( world, [ ], reader=reader_of( { **keep, LIFETIME_KEY: str( REAL_SPEND + CEILING - 1 ) } ), ledger=led, factory=lambda name: pytest.fail( "no context" ), ask=lambda *a, **k: pytest.fail( "no sweep" ) )
+        allowed = run_main( world, [ ], reader=reader_of( { **keep, LIFETIME_KEY: str( REAL_SPEND + CEILING ) } ), ledger=led, factory=lambda name: name, ask=lambda *a, **k: result_of() )
         assert refused[ 0 ] == rs.EXIT_NAMED and json.loads( refused[ 1 ] )[ "error" ] == rs.AUDIT_LIFETIME_REACHED
         assert allowed[ 0 ] == 0 and json.loads( allowed[ 1 ] )[ "audited" ] == 1
 
@@ -552,7 +567,7 @@ class TestLifetimeLimit:
         led = real_ledger( tmp_path )
         before = led.path.read_bytes()
         queue_up( world[ "data" ], [ "n1", "n2" ] )
-        rc, out, _ = run_main( world, [ ], reader=reader_of( { **ON, rs.LIFETIME_KEY: str( REAL_SPEND ) } ), ledger=led, factory=lambda name: pytest.fail( "no context" ), ask=lambda *a, **k: pytest.fail( "no sweep" ) )
+        rc, out, _ = run_main( world, [ ], reader=reader_of( { **ON, LIFETIME_KEY: str( REAL_SPEND ) } ), ledger=led, factory=lambda name: pytest.fail( "no context" ), ask=lambda *a, **k: pytest.fail( "no sweep" ) )
         assert rc == rs.EXIT_NAMED and json.loads( out )[ "error" ] == rs.AUDIT_LIFETIME_REACHED
         assert len( queue_files( world[ "data" ] ) ) == 2 and led.path.read_bytes() == before
         assert "drain refused" in ( world[ "data" ] / "shadow-audit" / rs.LOG_NAME ).read_text()
@@ -567,35 +582,35 @@ class TestWeeklyCapAndCapacityFollowTheIni:
 
     @pytest.mark.parametrize( "raw", [ None, "", "0", "-1", "four", "4.0" ] )
     def test_a_bad_weekly_cap_is_a_named_error_never_unlimited( self, raw ):
-        with pytest.raises( CandidateError ) as caught: rs.read_weekly_cap( reader_of( { rs.WEEKLY_CAP_KEY: raw } ) )
-        assert caught.value.code == rs.AUDIT_WEEKLY_CAP_UNSET and rs.WEEKLY_CAP_KEY in caught.value.detail
+        with pytest.raises( CandidateError ) as caught: rs.read_weekly_cap( reader_of( { WEEKLY_CAP_KEY: raw } ) )
+        assert caught.value.code == rs.AUDIT_WEEKLY_CAP_UNSET and WEEKLY_CAP_KEY in caught.value.detail
 
     def test_a_blank_weekly_cap_stops_the_drain_before_any_sweep( self, world ):
         queue_up( world[ "data" ], [ "n1" ] )
-        rc, out, _ = run_main( world, [ ], reader=reader_of( { **ON, rs.WEEKLY_CAP_KEY: "" } ), factory=lambda name: pytest.fail( "no context" ), ask=lambda *a, **k: pytest.fail( "no sweep" ) )
+        rc, out, _ = run_main( world, [ ], reader=reader_of( { **ON, WEEKLY_CAP_KEY: "" } ), factory=lambda name: pytest.fail( "no context" ), ask=lambda *a, **k: pytest.fail( "no sweep" ) )
         assert rc == rs.EXIT_NAMED and json.loads( out )[ "error" ] == rs.AUDIT_WEEKLY_CAP_UNSET and len( queue_files( world[ "data" ] ) ) == 1
 
     def test_changing_only_the_weekly_cap_in_the_ini_changes_how_many_audits_run( self, world ):
         queue_up( world[ "data" ], [ "n1", "n2" ], day=DAY )
-        first  = run_main( world, [ ], reader=reader_of( { **ON, rs.WEEKLY_CAP_KEY: "1" } ), factory=lambda name: name, ask=lambda *a, **k: result_of() )
-        second = run_main( world, [ ], reader=reader_of( { **ON, rs.WEEKLY_CAP_KEY: "2" } ), factory=lambda name: name, ask=lambda *a, **k: result_of() )
+        first  = run_main( world, [ ], reader=reader_of( { **ON, WEEKLY_CAP_KEY: "1" } ), factory=lambda name: name, ask=lambda *a, **k: result_of() )
+        second = run_main( world, [ ], reader=reader_of( { **ON, WEEKLY_CAP_KEY: "2" } ), factory=lambda name: name, ask=lambda *a, **k: result_of() )
         assert ( json.loads( first[ 1 ] )[ "audited" ], json.loads( first[ 1 ] )[ "stopped_by" ] ) == ( 1, "weekly_cap" )       # cap 1: one audit, one left queued
         assert ( json.loads( second[ 1 ] )[ "audited" ], json.loads( second[ 1 ] )[ "stopped_by" ] ) == ( 1, None )             # cap raised to 2 in the INI alone: the other one runs
 
     def test_capacity_takes_the_audit_ceiling_and_weekly_cap_from_the_ini( self, tmp_path ):
         led = real_ledger( tmp_path )
-        few  = rs.live_capacity( led, reader=reader_of( { rs.CEILING_KEY: "1000", rs.WEEKLY_CAP_KEY: "2" } ) )
-        more = rs.live_capacity( led, reader=reader_of( { rs.CEILING_KEY: "2000", rs.WEEKLY_CAP_KEY: "3" } ) )
+        few  = rs.live_capacity( led, reader=reader_of( { CEILING_KEY: "1000", WEEKLY_CAP_KEY: "2" } ) )
+        more = rs.live_capacity( led, reader=reader_of( { CEILING_KEY: "2000", WEEKLY_CAP_KEY: "3" } ) )
         assert few[ "audit_week_tokens" ] == 2000 and more[ "audit_week_tokens" ] == 6000
         assert few[ "open_tokens" ] == reuse_ledger.SEATS_AT_ONCE * reuse_ledger.LOOKUP_CEILING_TOKENS + 1000
 
     def test_capacity_refuses_a_bad_key_by_name_and_passes_its_other_settings_on( self, tmp_path ):
         led = real_ledger( tmp_path )
-        with pytest.raises( CandidateError ) as caught: rs.live_capacity( led, reader=reader_of( { rs.CEILING_KEY: "", rs.WEEKLY_CAP_KEY: "2" } ) )
+        with pytest.raises( CandidateError ) as caught: rs.live_capacity( led, reader=reader_of( { CEILING_KEY: "", WEEKLY_CAP_KEY: "2" } ) )
         assert caught.value.code == rs.AUDIT_CEILING_UNSET
-        with pytest.raises( CandidateError ) as caught: rs.live_capacity( led, reader=reader_of( { rs.CEILING_KEY: "1000" } ) )
+        with pytest.raises( CandidateError ) as caught: rs.live_capacity( led, reader=reader_of( { CEILING_KEY: "1000" } ) )
         assert caught.value.code == rs.AUDIT_WEEKLY_CAP_UNSET
-        assert rs.live_capacity( led, { "seats": 1, "lookup_ceiling": 10 }, reader_of( { rs.CEILING_KEY: "5", rs.WEEKLY_CAP_KEY: "1" } ) )[ "open_tokens" ] == 15
+        assert rs.live_capacity( led, { "seats": 1, "lookup_ceiling": 10 }, reader_of( { CEILING_KEY: "5", WEEKLY_CAP_KEY: "1" } ) )[ "open_tokens" ] == 15
 
 
 class TestBudgetsSwitch:
@@ -603,12 +618,12 @@ class TestBudgetsSwitch:
 
     @pytest.mark.parametrize( "raw, expected", [ ( "true", True ), ( " TRUE ", True ), ( "False", False ), ( "false", False ) ] )
     def test_true_and_false_are_read_in_any_case( self, raw, expected ):
-        assert rs.read_budgets_enabled( reader_of( { rs.BUDGETS_KEY: raw } ) ) is expected
+        assert rs.read_budgets_enabled( reader_of( { BUDGETS_KEY: raw } ) ) is expected
 
     @pytest.mark.parametrize( "raw", [ None, "", "  ", "yes", "0", "1", "ture", "off" ] )
     def test_a_missing_or_garbled_switch_is_a_named_error_never_false( self, raw ):
-        with pytest.raises( CandidateError ) as caught: rs.read_budgets_enabled( reader_of( { rs.BUDGETS_KEY: raw } ) )
-        assert caught.value.code == rs.AUDIT_BUDGETS_SWITCH and rs.BUDGETS_KEY in caught.value.detail
+        with pytest.raises( CandidateError ) as caught: rs.read_budgets_enabled( reader_of( { BUDGETS_KEY: raw } ) )
+        assert caught.value.code == rs.AUDIT_BUDGETS_SWITCH and BUDGETS_KEY in caught.value.detail
 
     def test_an_unreadable_file_names_the_read_error( self ):
         def broken( key ): raise OSError( "disk gone" )
@@ -617,32 +632,96 @@ class TestBudgetsSwitch:
 
     def test_a_garbled_switch_stops_the_drain_before_any_sweep( self, world ):
         queue_up( world[ "data" ], [ "n1" ] )
-        rc, out, _ = run_main( world, [ ], reader=reader_of( { **ON, rs.BUDGETS_KEY: "" } ), factory=lambda name: pytest.fail( "no context" ), ask=lambda *a, **k: pytest.fail( "no sweep" ) )
+        rc, out, _ = run_main( world, [ ], reader=reader_of( { **ON, BUDGETS_KEY: "" } ), factory=lambda name: pytest.fail( "no context" ), ask=lambda *a, **k: pytest.fail( "no sweep" ) )
         assert rc == rs.EXIT_NAMED and json.loads( out )[ "error" ] == rs.AUDIT_BUDGETS_SWITCH and len( queue_files( world[ "data" ] ) ) == 1
 
     def test_flipping_only_the_switch_changes_a_lifetime_refusal_into_a_run( self, world, tmp_path ):
         led   = real_ledger( tmp_path )
-        tight = { **ON, rs.LIFETIME_KEY: str( REAL_SPEND ) }                     # at the limit: refused while the budgets are on
+        tight = { **ON, LIFETIME_KEY: str( REAL_SPEND ) }                     # at the limit: refused while the budgets are on
         queue_up( world[ "data" ], [ "n1" ] )
         on  = run_main( world, [ ], reader=reader_of( tight ), ledger=led, factory=lambda name: pytest.fail( "no context" ), ask=lambda *a, **k: pytest.fail( "no sweep" ) )
-        off = run_main( world, [ ], reader=reader_of( { **tight, rs.BUDGETS_KEY: "false" } ), ledger=led, factory=lambda name: name, ask=lambda *a, **k: result_of() )
+        off = run_main( world, [ ], reader=reader_of( { **tight, BUDGETS_KEY: "false" } ), ledger=led, factory=lambda name: name, ask=lambda *a, **k: result_of() )
         assert on[ 0 ] == rs.EXIT_NAMED and json.loads( on[ 1 ] )[ "error" ] == rs.AUDIT_LIFETIME_REACHED
         assert off[ 0 ] == 0 and json.loads( off[ 1 ] )[ "audited" ] == 1
 
     def test_switched_off_the_weekly_cap_is_not_applied_and_the_drain_logs_one_line( self, world ):
         queue_up( world[ "data" ], [ "n1", "n2", "n3" ] )
-        rc, out, _ = run_main( world, [ ], reader=reader_of( { **ON, rs.BUDGETS_KEY: "false", rs.WEEKLY_CAP_KEY: "1" } ), factory=lambda name: name, ask=lambda *a, **k: result_of() )
+        rc, out, _ = run_main( world, [ ], reader=reader_of( { **ON, BUDGETS_KEY: "false", WEEKLY_CAP_KEY: "1" } ), factory=lambda name: name, ask=lambda *a, **k: result_of() )
         assert rc == 0 and json.loads( out )[ "audited" ] == 3 and json.loads( out )[ "stopped_by" ] is None
         assert ( world[ "data" ] / "shadow-audit" / rs.LOG_NAME ).read_text().count( "budgets are off" ) == 1
 
     def test_switched_off_the_lifetime_and_weekly_keys_are_not_even_read( self, world ):
-        blank = { rs.ENABLED_KEY: "true", rs.CEILING_KEY: "5000", rs.BUDGETS_KEY: "false" }
+        blank = { ENABLED_KEY: "true", CEILING_KEY: "5000", BUDGETS_KEY: "false" }
         rc, out, _ = run_main( world, [ ], reader=reader_of( blank ), factory=lambda name: name, ask=lambda *a, **k: result_of() )
         assert rc == 0 and json.loads( out )[ "audited" ] == 0
 
     def test_switched_off_the_per_drain_ceiling_still_stops_the_drain( self, world ):
         queue_up( world[ "data" ], [ "n1", "n2" ] )
-        rc, out, _ = run_main( world, [ ], reader=reader_of( { **ON, rs.BUDGETS_KEY: "false", rs.CEILING_KEY: "150" } ), factory=lambda name: name, ask=lambda *a, **k: result_of() )
+        rc, out, _ = run_main( world, [ ], reader=reader_of( { **ON, BUDGETS_KEY: "false", CEILING_KEY: "150" } ), factory=lambda name: name, ask=lambda *a, **k: result_of() )
         assert rc == 0 and json.loads( out )[ "audited" ] == 1 and json.loads( out )[ "stopped_by" ] == "ceiling"
-        rc, out, _ = run_main( world, [ ], reader=reader_of( { **ON, rs.BUDGETS_KEY: "false", rs.CEILING_KEY: "" } ), factory=lambda name: pytest.fail( "no context" ) )
+        rc, out, _ = run_main( world, [ ], reader=reader_of( { **ON, BUDGETS_KEY: "false", CEILING_KEY: "" } ), factory=lambda name: pytest.fail( "no context" ) )
         assert rc == rs.EXIT_NAMED and json.loads( out )[ "error" ] == rs.AUDIT_CEILING_UNSET
+
+
+MOBILE_KEYS = { kind: chs.repo_key( "lupin-mobile", kind ) for kind in chs.SHADOW_KINDS }
+MOBILE_ON   = { MOBILE_KEYS[ chs.SHADOW_ENABLED_KIND ]: "true", MOBILE_KEYS[ chs.SHADOW_CEILING_KIND ]: "5000", MOBILE_KEYS[ chs.SHADOW_LIFETIME_KIND ]: "100000000",
+                MOBILE_KEYS[ chs.SHADOW_WEEKLY_KIND ]: "4", MOBILE_KEYS[ chs.SHADOW_BUDGETS_KIND ]: "true" }
+
+
+@pytest.fixture
+def mobile_world( world, tmp_path ):
+    """World with a root named lupin-mobile that is not a Lupin tree."""
+    root = tmp_path / "lupin-mobile"
+    root.mkdir()
+    return { **world, "root": str( root ) }
+
+
+class TestEachRepoHasItsOwnKeysAndTag:
+    """A repo's drain reads its own keys and touches its own cron lines only."""
+
+    def test_lupin_keeps_its_tag_and_its_keys_are_the_per_repo_form( self ):
+        assert rs.cron_tag() == "# reuse-shadow-audit-lupin" and rs.cron_tag( "lupin-mobile" ) == "# reuse-shadow-audit-lupin-mobile"
+        assert chs.repo_key( chs.DEFAULT_REPO, chs.SHADOW_CEILING_KIND ) == "external repo lupin reuse shadow audit max tokens per drain"
+        assert chs.repo_key( "lupin-mobile", chs.SHADOW_CEILING_KIND ) == "external repo lupin-mobile reuse shadow audit max tokens per drain"
+
+    def test_each_reader_reads_the_named_repos_key_only( self ):
+        read = reader_of( { **MOBILE_ON, CEILING_KEY: "1", WEEKLY_CAP_KEY: "1", LIFETIME_KEY: "1", BUDGETS_KEY: "false" } )
+        assert ( rs.read_ceiling( read, "lupin-mobile" ), rs.read_weekly_cap( read, "lupin-mobile" ), rs.read_lifetime_limit( read, "lupin-mobile" ), rs.read_budgets_enabled( read, "lupin-mobile" ) ) == ( 5000, 4, 100_000_000, True )
+        assert ( rs.read_ceiling( read ), rs.read_weekly_cap( read ), rs.read_lifetime_limit( read ), rs.read_budgets_enabled( read ) ) == ( 1, 1, 1, False )
+        assert rs.read_switched_on( "lupin-mobile", read ) and not rs.read_switched_on( "lupin", read )
+        with pytest.raises( CandidateError ) as caught: rs.read_budgets_enabled( reader_of( { } ), "lupin-mobile" )
+        assert MOBILE_KEYS[ chs.SHADOW_BUDGETS_KIND ] in caught.value.detail
+
+    def test_the_lifetime_refusal_names_the_repos_key( self, tmp_path ):
+        with pytest.raises( CandidateError ) as caught: rs.check_lifetime_limit( real_ledger( tmp_path ), REAL_SPEND, 1, "lupin-mobile" )
+        assert caught.value.code == rs.AUDIT_LIFETIME_REACHED and MOBILE_KEYS[ chs.SHADOW_LIFETIME_KIND ] in caught.value.detail
+
+    def test_a_mobile_drain_runs_on_the_mobile_keys_while_lupins_are_off( self, mobile_world ):
+        queue_up( mobile_world[ "data" ], [ "n1" ] )
+        rc, out, _ = run_main( mobile_world, [ ], reader=reader_of( { **MOBILE_ON, ENABLED_KEY: "false" } ), factory=lambda name: name, ask=lambda *a, **k: result_of() )
+        assert rc == 0 and json.loads( out )[ "audited" ] == 1
+
+    def test_a_mobile_drain_is_off_while_only_lupins_switch_is_on( self, mobile_world ):
+        rc, out, _ = run_main( mobile_world, [ ], reader=reader_of( ON ), factory=lambda name: pytest.fail( "no context" ) )
+        assert rc == rs.EXIT_DISABLED and MOBILE_KEYS[ chs.SHADOW_ENABLED_KIND ] in ( mobile_world[ "data" ] / "shadow-audit" / rs.LOG_NAME ).read_text()
+
+    def test_a_mobile_drain_with_the_budgets_off_names_the_mobile_switch( self, mobile_world ):
+        rc, _, _ = run_main( mobile_world, [ ], reader=reader_of( { **MOBILE_ON, MOBILE_KEYS[ chs.SHADOW_BUDGETS_KIND ]: "false" } ), factory=lambda name: name, ask=lambda *a, **k: result_of() )
+        assert rc == 0 and f"budgets are off: {MOBILE_KEYS[ chs.SHADOW_BUDGETS_KIND ]} is false" in ( mobile_world[ "data" ] / "shadow-audit" / rs.LOG_NAME ).read_text()
+
+    def test_the_mobile_cron_lines_carry_the_mobile_tag( self, mobile_world ):
+        rc, out, _ = run_main( mobile_world, [ "--print-install", "--python", "/py" ] )
+        assert rc == 0 and out.count( "# reuse-shadow-audit-lupin-mobile" ) == 2
+
+    def test_the_mobile_uninstall_and_status_leave_lupins_lines_alone( self, mobile_world, cron ):
+        mobile = rs.cron_tag( "lupin-mobile" )
+        cron[ "file" ].write_text( f"0 11 * * * a {LUPIN_TAG}\n@reboot b {LUPIN_TAG}\n41 11 * * * c {mobile}\n@reboot d {mobile}\n" )
+        env = cron[ "env" ]
+        assert run_main( mobile_world, [ "--status" ], environ=env, crontab_cmd=cron[ "cmd" ] )[ 1 ].strip() == "installed: 2 lines"
+        assert run_main( mobile_world, [ "--uninstall" ], environ=env, crontab_cmd=cron[ "cmd" ] )[ 1 ].strip() == "uninstalled"
+        assert cron[ "file" ].read_text().count( LUPIN_TAG ) == 2 and mobile not in cron[ "file" ].read_text()
+
+    def test_the_queue_lookup_reads_the_named_repos_switch( self, tmp_path ):
+        need = sampled_need()
+        assert rs.queue_lookup( tmp_path, receipt_of( need ), DAY, reader_of( ON ), repo="lupin-mobile" ) is None
+        assert rs.queue_lookup( tmp_path, receipt_of( need ), DAY, reader_of( MOBILE_ON ), repo="lupin-mobile" ) is not None

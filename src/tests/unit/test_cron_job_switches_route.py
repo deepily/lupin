@@ -90,7 +90,7 @@ def test_the_list_has_one_row_per_registry_job( ini ):
     rows = _client().get( LIST_PATH ).json()[ "jobs" ]
     names = [ r[ "job" ] for r in rows ]
     assert len( rows ) == len( json.load( open( os.path.join( cu.get_project_root(), "src/conf/job-registry.json" ) ) )[ "jobs" ] )
-    assert len( rows ) == 31
+    assert len( rows ) == 32
     assert names == [ e[ "job" ] for e in _registry() ]
     first = rows[ 0 ]
     assert first[ "key" ] == f"cron job {first[ 'job' ]} enabled"
@@ -297,12 +297,12 @@ def test_a_failed_announcement_does_not_fail_the_flip( ini, monkeypatch, capsys 
 
 # ── honoured and drift (María's amendments 1 and 3) ──────────────────────────
 
-def test_honoured_is_computed_from_the_registry_and_names_thirty_one_jobs( ini ):
+def test_honoured_is_computed_from_the_registry_and_names_thirty_two_jobs( ini ):
     rows = _client().get( LIST_PATH ).json()[ "jobs" ]
     honoured = sorted( r[ "job" ] for r in rows if r[ "honoured" ] )
     entries  = json.load( open( os.path.join( cu.get_project_root(), "src/conf/job-registry.json" ) ) )[ "jobs" ]
     pinned   = sorted( e[ "job" ] for e in entries if e.get( "cron_managed" ) is True or "switch_reader" in e )
-    assert honoured == pinned and len( honoured ) == 31      # 18 cron-managed (gcloud-login-check, test-promotion and the three mobile app jobs among them), context-tick and yearly-reminders run through job_run; 4 arbiter loops, 5 server loops (approved-job-start the fifth) and the poker job check a TickSwitch; side-services names the memory watcher's loop (row c38a49bd)
+    assert honoured == pinned and len( honoured ) == 32      # 19 cron-managed (gcloud-login-check, test-promotion and the four mobile app jobs among them, shadow-audit-lupin-mobile the fourth, row ffe91497), context-tick and yearly-reminders run through job_run; 4 arbiter loops, 5 server loops (approved-job-start the fifth) and the poker job check a TickSwitch; side-services names the memory watcher's loop (row c38a49bd)
     assert "fleet-arbiter" in honoured and "side-services" in honoured
     assert all( r[ "honoured" ] is True for r in rows ), "every registry job reads its switch now"
 

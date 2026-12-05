@@ -172,3 +172,12 @@ def test_a_ledger_named_by_the_variable_that_matches_the_key_is_admitted( config
     _pack_env( monkeypatch )
     monkeypatch.setenv( "LUPIN_REUSE_LEDGER_PATH", str( led.path ) )
     assert rt.context_from_environment( make_lupin_repo( tmp_path ) ).ledger.path == led.path
+
+
+def test_repo_name_of_answers_lupin_for_the_lupin_layout_and_the_data_folder_name_otherwise( tmp_path, monkeypatch ):
+    monkeypatch.setenv( "DEEPILY_DATA_DIR", str( tmp_path / "projects-data" ) )
+    lupin_shaped = make_lupin_repo( tmp_path, "anything" )                         # named otherwise, so only the layout can answer lupin
+    other        = tmp_path / "lupin-mobile"
+    other.mkdir()
+    assert sync_mod.repo_name_of( lupin_shaped ) == chs.DEFAULT_REPO
+    assert sync_mod.repo_name_of( other ) == "lupin-mobile"
