@@ -13,6 +13,7 @@ The compose half pins the durable safe.directory env to the bind table it must m
 
 Venue: :7999-eligible. No SSH, no network, no real docker.
 """
+import collections
 import json
 import os
 import re
@@ -299,7 +300,7 @@ def test_D8_settings_holding_the_whole_template_pass( venue ):
 
 def test_D8_settings_without_the_tick_installer_block_naming_it( venue ):
     _settings_with_hooks( venue, _template_hooks() )
-    baseline = _blocking( _run( venue, phase="post" ) )
+    before = _run( venue, phase="post" )
     _settings_with_hooks( venue, _without( _template_hooks(), TICK_INSTALL ) )
     out = _run( venue, phase="post" )
     hit = _line( out, "CC hooks STALE" )
@@ -308,7 +309,7 @@ def test_D8_settings_without_the_tick_installer_block_naming_it( venue ):
     # A plain install refuses this very case (the VM's SessionStart entry groups one of the template's two hooks),
     # so a remedy without the force would send the operator to a command that changes nothing.
     assert "from the dev box: LUPIN_INSTALL_FORCE_HOOKS=1 src/scripts/lupin-vm.sh install-voice" in _remedy_after( out, "CC hooks STALE" )
-    assert _blocking( out ) == baseline + 1
+    _assert_one_blocking_line_added( before, out, "CC hooks STALE" )
 
 
 def test_D8_the_vm_as_measured_names_all_three_missing_hooks( venue ):
@@ -391,6 +392,71 @@ def _blocking( out ):
     hits = re.findall( r"blocking=(\d+)", out )
     assert len( hits ) == 1, out
     return int( hits[ 0 ] )
+
+
+ANSI = re.compile( r"\x1b\[[0-9;]*m" )
+
+
+def _blocking_lines( out ):
+    """
+    The script's blocking lines, each counted as often as it is printed.
+
+    A line is blocking when it is a failure, or an unknown the script treats as blocking.
+
+    Ensures:
+        - returns a Counter of the lines with colour codes removed, so a line printed twice counts twice
+        - its total equals the script's own blocking= count; a line this parser misses fails here, so a
+          comparison of two runs can never pass over lines it did not see
+    """
+    plain = [ ANSI.sub( "", line ).strip() for line in out.split( "\n" ) ]
+    lines = collections.Counter( line for line in plain
+                                 if line.startswith( "[FAIL]" ) or ( line.startswith( "[UNKN]" ) and line.endswith( "treated as blocking)" ) ) )
+    assert sum( lines.values() ) == _blocking( out ), f"parsed {sum( lines.values() )} blocking lines, the script counted {_blocking( out )}"
+    return lines
+
+
+def _assert_one_blocking_line_added( before, after, needle ):
+    """
+    Assert that the second run adds one blocking line, the one naming needle.
+
+    It must also remove none.
+
+    Ensures:
+        - on failure, the message lists every blocking line added and every one removed, so a line that a
+          peer's state put there is named rather than counted
+    """
+    first, second = _blocking_lines( before ), _blocking_lines( after )
+    added, removed = sorted( ( second - first ).elements() ), sorted( ( first - second ).elements() )
+    detail = "blocking lines added:\n  " + "\n  ".join( added or [ "(none)" ] ) + "\nblocking lines removed:\n  " + "\n  ".join( removed or [ "(none)" ] )
+    assert len( added ) == 1 and needle in added[ 0 ] and not removed, detail
+
+
+def _fake_run( *lines ):
+    """
+    Build output shaped like the script's, for the helper tests.
+
+    Ensures:
+        - returns lines followed by the summary line, holding the blocking count the script would print
+    """
+    blocking = sum( 1 for line in lines if ANSI.sub( "", line ).startswith( "[FAIL]" ) or line.endswith( "treated as blocking)" ) )
+    return "\n".join( lines ) + f"\nsummary: passed=1 blocking={blocking} warned=0\n"
+
+
+def test_a_planted_extra_blocking_line_is_named_in_the_failure_message():
+    before = _fake_run( "[OK]    a check that passes", "\x1b[0;31m[FAIL]\x1b[0m  a failure present in both runs" )
+    after  = _fake_run( "[OK]    a check that passes", "\x1b[0;31m[FAIL]\x1b[0m  a failure present in both runs",
+                        "[FAIL]  CC hooks STALE: SessionStart is missing a hook",
+                        "[UNKN]  a planted peer-state item (could not determine — treated as blocking)" )
+    with pytest.raises( AssertionError ) as raised:
+        _assert_one_blocking_line_added( before, after, "CC hooks STALE" )
+    assert "[UNKN]  a planted peer-state item (could not determine — treated as blocking)" in str( raised.value )
+    assert "a failure present in both runs" not in str( raised.value ), "a line in both runs is not reported"
+    _assert_one_blocking_line_added( before, _fake_run( *after.split( "\n" )[ :3 ] ), "CC hooks STALE" )
+
+
+def test_a_blocking_line_the_parser_misses_fails_the_count_check():
+    with pytest.raises( AssertionError, match="parsed 0 blocking lines, the script counted 1" ):
+        _blocking_lines( "[ERR]  a shape the parser does not know\nsummary: blocking=1\n" )
 
 
 def test_A3b_no_registration_warns_and_does_not_block( venue ):
