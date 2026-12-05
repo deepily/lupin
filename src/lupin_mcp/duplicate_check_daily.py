@@ -1202,7 +1202,7 @@ def live_parts( root=None, row=None ):
 
     Ensures:
         - the data root is that checkout's code-health folder, and the auditor reads and writes that checkout's lookup data
-        - returns the embedding client, the Claude Code backend, the staged structural source, verify_frozen over the live file, cli_version, the data root and the filer
+        - returns the embedding client, the judge backend of the checkout's `model transport` setting, the staged structural source, verify_frozen over the live file, cli_version, the data root and the filer
         - returns the row's repo, job and key_prefix; a Lupin row with no correlation_key keeps the filer's KEY_PREFIX
         - the filer files the run's one triage row over HTTP; it builds its store client, reads the roster and the repo's settings only when it is called
         - for a repo other than Lupin the note goes to its triage owner, and each alert to Rick and to that owner

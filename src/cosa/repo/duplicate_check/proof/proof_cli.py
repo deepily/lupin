@@ -379,11 +379,15 @@ def base_wiring( cache_dir, structural_pairs, parallel, client, root=None ):
 
     Ensures:
         - returns { client, cache_dir, scrub, structural_pairs, backend, parallel, frozen_path, live, data_dir, clock }
-        - the backend is the Claude Code one, the scrub list is the frozen arm labels' own, and the data root is root's code-health data folder under the fleet data root
-        - writes nothing
+        - the backend follows root's repo's `model transport` setting: the Claude Code one for claude, the default, and the agy one for agy
+        - the scrub list is the frozen arm labels' own, and the data root is root's code-health data folder under the fleet data root
+        - writes nothing; an agy backend pins the agy binary for the process
+
+    Raises:
+        - CodeHealthSettingError naming the key for a model transport other than claude or agy
     """
     return { "client": client, "cache_dir": pathlib.Path( cache_dir ), "scrub": blind.scrub_tokens( frozen.ARM_LABELS ), "structural_pairs": structural_pairs,
-             "backend": judge.MaxPlanBackend(), "parallel": parallel, "frozen_path": frozen.frozen_path(), "live": frozen.live_config(),
+             "backend": judge.backend_for( chs.checkout_model_transport( root ) ), "parallel": parallel, "frozen_path": frozen.frozen_path(), "live": frozen.live_config(),
              "data_dir": str( chs.data_dir( cu.get_project_root() if root is None else root ) ), "clock": lambda: time.strftime( "%Y-%m-%dT%H:%M:%S%z" ) }
 
 

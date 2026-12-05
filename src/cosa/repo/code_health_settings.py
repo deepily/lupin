@@ -37,13 +37,16 @@ MERGE_COMMAND_KIND   = "merge gate command"
 MARKDOWN_SCOPE_KIND  = "markdown scope file"
 REUSE_SINCE_KIND     = "reuse merge gate since"
 SHORTLIST_SINCE_KIND = "reuse shortlist since"
+MODEL_TRANSPORT_KIND = "model transport"
 SHADOW_ENABLED_KIND  = "reuse shadow audit enabled"                # read by lupin_mcp.reuse_shadow, through librarian_tick's disk reader
 SHADOW_CEILING_KIND  = "reuse shadow audit max tokens per drain"
 SHADOW_LIFETIME_KIND = "reuse shadow audit lifetime token limit"
 SHADOW_WEEKLY_KIND   = "reuse shadow audit weekly cap"
 SHADOW_BUDGETS_KIND  = "reuse shadow audit budgets enabled"
 SHADOW_KINDS     = ( SHADOW_ENABLED_KIND, SHADOW_CEILING_KIND, SHADOW_LIFETIME_KIND, SHADOW_WEEKLY_KIND, SHADOW_BUDGETS_KIND )
-PER_REPO_KINDS   = ( LANGUAGES_KIND, SOURCE_DIRS_KIND, TEST_DIRS_KIND, EXCLUDE_KIND, EXCLUDE_FILES_KIND, WIKI_DIR_KIND, TITLE_KIND, CEILING_KIND, JEV_LIMIT_KIND, OWNER_KIND, MANAGER_KIND, DAILY_CAP_KIND, CHECK_LANGUAGES_KIND, SAME_LANGUAGE_KIND, PURPOSE_RATE_KIND, MERGE_GATES_KIND, MERGE_COMMAND_KIND, MARKDOWN_SCOPE_KIND, REUSE_SINCE_KIND, SHORTLIST_SINCE_KIND, *SHADOW_KINDS )
+PER_REPO_KINDS   = ( LANGUAGES_KIND, SOURCE_DIRS_KIND, TEST_DIRS_KIND, EXCLUDE_KIND, EXCLUDE_FILES_KIND, WIKI_DIR_KIND, TITLE_KIND, CEILING_KIND, JEV_LIMIT_KIND, OWNER_KIND, MANAGER_KIND, DAILY_CAP_KIND, CHECK_LANGUAGES_KIND, SAME_LANGUAGE_KIND, PURPOSE_RATE_KIND, MERGE_GATES_KIND, MERGE_COMMAND_KIND, MARKDOWN_SCOPE_KIND, REUSE_SINCE_KIND, SHORTLIST_SINCE_KIND, *SHADOW_KINDS, MODEL_TRANSPORT_KIND )
+MODEL_TRANSPORTS = ( "claude", "agy" )     # the same words as model_transport.TRANSPORTS, which this module does not import because it loads the Claude SDK
+DEFAULT_MODEL_TRANSPORT = "claude"
 MERGE_GATE_MENU  = ( "doclint", "reuse", "repo-command" )
 CHECKOUT_PATH_WORD = "path"
 DATA_SUBDIR_KEY  = "code health data subdir"
@@ -60,6 +63,7 @@ ALIKE_MODEL_KEY   = "duplicate check proof alike model"
 NEED_WRITER_MODEL_KEY = "symindex need writer model"
 SECOND_MODEL_KEY  = "reuse need second model"
 DAILY_BUDGET_KEY  = "duplicate check daily call budget"
+PURPOSE_AGY_MODEL_KEY = "symindex purpose writer agy model"
 
 
 class CodeHealthSettingError( ValueError ):
@@ -434,6 +438,44 @@ def reuse_shortlist_since( config, name ):
         - CodeHealthSettingError naming the key for a value that is not a commit
     """
     return optional_commit( config, name, SHORTLIST_SINCE_KIND )
+
+
+def repo_model_transport( config, name ):
+    """
+    Read which tool the repo's judge and purpose-line writer send their model calls through.
+
+    Ensures:
+        - returns "claude" for bounded Claude Code or "agy" for the Antigravity command-line agent
+        - a blank or absent key returns "claude"
+
+    Raises:
+        - CodeHealthSettingError naming the key for any other word, so an unknown value never falls back to Claude
+    """
+    key  = repo_key( name, MODEL_TRANSPORT_KIND )
+    text = read_text( config, key )
+    if not text: return DEFAULT_MODEL_TRANSPORT
+    if text not in MODEL_TRANSPORTS: raise CodeHealthSettingError( f"{key}: {text!r} is not one of {', '.join( MODEL_TRANSPORTS )}" )
+    return text
+
+
+def checkout_model_transport( root=None, config=None ):
+    """
+    Read the model transport of the repo one checkout belongs to.
+
+    Requires:
+        - root is a repo checkout or one of its worktrees, or None for the project root
+        - config has a ConfigurationManager `get` method, or None to build the process's own
+
+    Ensures:
+        - returns repo_model_transport for the checkout's fleet data folder name, the name repo_context uses
+
+    Raises:
+        - CodeHealthSettingError naming the key for a value other than claude or agy
+    """
+    if config is None:
+        from cosa.config.configuration_manager import ConfigurationManager
+        config = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
+    return repo_model_transport( config, fleet_data_root( root ).name )
 
 
 def jev_token_limit( config, name ):

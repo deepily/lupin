@@ -404,7 +404,7 @@ def test_a_worktree_root_and_a_missing_credential_are_named_errors_with_exit_two
 
 def test_the_default_writer_and_client_come_from_the_driver( world, monkeypatch ):
     seen = {}
-    monkeypatch.setattr( cb, "make_job_writer", lambda root, url, environ: seen.update( root=root, url=url ) or "WRITER" )
+    monkeypatch.setattr( cb, "make_writer", lambda root, url, environ: seen.update( root=root, url=url ) or "WRITER" )
     monkeypatch.setattr( vr, "run_refresh", lambda root, writer, client, state, now, **kw: seen.update( writer=writer, client=client ) or ( 0, { "ran": False } ) )
     rc, _, _ = run_main( world, [ "--base-url", "http://t:8000" ], enabled_fn=lambda: True )
     assert rc == 0 and seen[ "writer" ] == "WRITER" and seen[ "url" ] == "http://t:8000" and seen[ "root" ] == str( world[ "root" ] )

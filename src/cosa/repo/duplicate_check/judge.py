@@ -3,6 +3,7 @@ import inspect
 import json
 import re
 
+from cosa.orchestration.agy import runtime as agy_runtime
 from cosa.repo.doc_lint import harness_runner, model_transport
 from cosa.repo.duplicate_check import blind, errors as err, extract, ledger_reuse
 
@@ -204,6 +205,68 @@ class WorkServerBackend:
             - the sender is called with temperature 0 and nothing else varying
         """
         return await self.send( model, system_prompt, user_prompt, temperature=0 )
+
+
+class AgyBackend:
+    """
+    The AGY door: the same prompts sent to a model through the Antigravity command-line agent.
+
+    Requires:
+        - agy_bin names a usable agy binary; runner is None, or a stand-in for agy's subprocess used by tests
+
+    Ensures:
+        - building one pins the binary through model_transport.configure_agy, so every later call of the process goes to agy
+        - name is "agy", server_label is "agy:<agy version>" and temperature_record is "unsettable:agy"
+    """
+
+    name               = "agy"
+    temperature_record = "unsettable:agy"
+
+    def __init__( self, agy_bin=agy_runtime.DEFAULT_AGY_BIN, runner=None ):
+        """
+        Pin the agy binary and switch the process's model calls to it.
+
+        Raises:
+            - ValueError naming the binary when it is not usable, from configure_agy
+        """
+        self.binding      = model_transport.configure_agy( agy_bin, runner=runner )
+        self.server_label = f"agy:{model_transport.AGY_VERSION}"
+
+    async def complete( self, model, system_prompt, user_prompt ):
+        """
+        Send one prompt through model_transport's agy path and return the reply text.
+
+        Requires:
+            - model is an agy model identifier
+
+        Ensures:
+            - returns the stripped reply text
+
+        Raises:
+            - RuntimeError when the process's transport is no longer agy, so a call never goes to Claude under an agy ledger
+            - whatever model_transport.complete raises
+        """
+        if model_transport.TRANSPORT != "agy": raise RuntimeError( f"the agy judge backend found the model transport set to {model_transport.TRANSPORT!r}; it was switched after the backend was built" )
+        return await model_transport.complete( model, system_prompt, user_prompt )
+
+
+def backend_for( transport, query_fn=None, agy_bin=agy_runtime.DEFAULT_AGY_BIN, agy_runner=None ):
+    """
+    Build the judge backend of one repo's model transport.
+
+    Requires:
+        - transport is a value of the repo's `model transport` setting
+        - query_fn is passed to the Max-plan backend; agy_bin and agy_runner to the AGY one; query_fn and agy_runner are stand-ins for tests
+
+    Ensures:
+        - returns a MaxPlanBackend for "claude" and an AgyBackend for "agy"
+
+    Raises:
+        - ValueError naming the transport for any other value
+    """
+    if transport == "claude": return MaxPlanBackend( query_fn )
+    if transport == "agy": return AgyBackend( agy_bin, runner=agy_runner )
+    raise ValueError( f"no judge backend for the model transport {transport!r}; the transports are {', '.join( model_transport.TRANSPORTS )}" )
 
 
 def ledger_binding( cli_version, backend ):

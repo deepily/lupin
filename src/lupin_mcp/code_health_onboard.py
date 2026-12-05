@@ -91,6 +91,7 @@ SPLAINER_TEXT   = {
     chs.SHADOW_LIFETIME_KIND : "The most tokens all shadow audits of {name} together may ever spend, counted from its own Jev spend ledger. No default. Copied from lupin-mobile by the code-health onboarding.",
     chs.SHADOW_WEEKLY_KIND   : "The most shadow audits of {name} one week may hold. No default. Copied from lupin-mobile by the code-health onboarding.",
     chs.SHADOW_BUDGETS_KIND  : "true or false: whether the lifetime limit and the weekly cap of the shadow audit of {name} apply. No default. Copied from lupin-mobile by the code-health onboarding.",
+    chs.MODEL_TRANSPORT_KIND : "Which tool the duplicate-check judge and purpose-line writer of {name} send model calls through: claude or agy. Blank means claude. Read by code_health_settings.repo_model_transport.",
 }
 SWITCH_TEXT     = "true or false. false switches the {job} job off at run time, as for the lupin job. Written {value} by the code-health onboarding."
 
@@ -179,6 +180,7 @@ def check_values( name, read ):
         chs.duplicate_check_languages( config, name )
         chs.duplicate_check_same_language_only( config, name )
         chs.merge_gates( config, name )
+        chs.repo_model_transport( config, name )
         chs.read_required_text( config, chs.repo_key( name, chs.OWNER_KIND ) )
         chs.read_required_text( config, chs.repo_key( name, chs.MANAGER_KIND ) )
     except chs.CodeHealthSettingError as e:

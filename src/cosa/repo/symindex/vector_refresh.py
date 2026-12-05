@@ -356,7 +356,7 @@ def main( argv=None, environ=None, now=None, out=sys.stdout, err=sys.stderr, cro
         write_status( root, now, environ, log )
         return EXIT_DISABLED
     try:
-        writer = ( writer_factory or ( lambda a: cb.make_job_writer( root, a.base_url, environ ) ) )( args )
+        writer = ( writer_factory or ( lambda a: cb.make_writer( root, a.base_url, environ ) ) )( args )
     except ValueError as error:
         print( json.dumps( { "error": "WORKTREE_ROOT", "detail": str( error ) } ), file=out )
         jsa.record_refresh( folder, { "ran": False, "reason": f"WORKTREE_ROOT: {error}" }, EXIT_NAMED, lt.read_state( os.path.join( folder, STATE_NAME ) ), now, environ, counted() )
