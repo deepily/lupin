@@ -829,7 +829,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[rest-core-podcast-door]] — the podcast proxy's document check, refusals and judged copy. `cosa.rest` (podcast_proxy)
 - [[rest-core-podcast-cards]] — the approved-job card's payload, wording and state words, the default yes and the dry-run switch. `cosa.rest` (podcast_proxy, approved_jobs)
 - [[approved-job-door]] — one door for any registered job kind: a session proposes, the recipient's yes starts the job as that person. `cosa.rest` (approved_jobs, routers.approved_jobs)
-- [[approved-job-viewer-doors]] — the doc viewer's check and start, where the click is the yes; the old `/api/podcast-proxy` URLs are aliases. `cosa.rest` (routers.approved_jobs, routers.podcast_proxy)
+- [[approved-job-viewer-doors]] — the doc viewer's check and start, where the click is the yes; the old `/api/podcast-proxy` URLs are gone. `cosa.rest` (routers.approved_jobs)
 - [[approved-job-start]] — how a yes on an approved-job card starts its job once: the answer door's refusal, the judge, the claim and the queue. `cosa.rest` (approved_jobs)
 - [[web-client-render-abstract-tooltip]] — the floating popover that shows a card's abstract in vertical layout. `src.lupin_app.static.js.multiplexer.render` (abstractTooltip)
 - [[web-client-render-action-required-chrome]] — the badges, abstract and prediction hint that sit around an action-required card's prompt. `src.lupin_app.static.js.multiplexer.render` (templates/actionRequiredChrome)

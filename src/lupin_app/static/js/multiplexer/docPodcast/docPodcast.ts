@@ -14,7 +14,7 @@
 // All logic is here and takes its browser pieces as arguments, so a test can drive every branch.
 //
 // The two doors are the approved-job door's viewer pair. The old `/api/podcast-proxy/from-viewer` URLs
-// still answer, as aliases kept for the phone app; this page calls only the new pair.
+// are deleted.
 
 /** The two server doors the page calls. */
 export const CHECK_URL = "/api/approved-jobs/from-viewer/check";

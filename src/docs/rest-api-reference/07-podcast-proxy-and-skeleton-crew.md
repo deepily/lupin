@@ -2,9 +2,8 @@
 
 ## 25b. Podcast Proxy (`/api/podcast-proxy/*`)
 
-Only two aliases remain here, for the phone app: `GET /api/podcast-proxy/from-viewer/check` and `POST /api/podcast-proxy/from-viewer`.
-They run the same functions as the approved-jobs viewer rows below, answer the same bodies, and are left out of `/openapi.json`.
-The old seat routes (ask, start and the card status) are deleted and answer 404 or 405.
+No route remains under `/api/podcast-proxy/`. The seat routes (ask, start and the card status) and the viewer aliases (`GET …/from-viewer/check`, `POST …/from-viewer`) are deleted and answer 404 or 405.
+The doc viewer and the phone app call the approved-jobs viewer rows below.
 
 ### Approved jobs (`/api/approved-jobs/*`)
 

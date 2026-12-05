@@ -6,7 +6,7 @@ SQLite file. The doc viewer's check runs for real on a scratch scope. The job qu
 flow.submit, so nothing here buys audio. The clock is a list the test moves, because the claim's window
 is measured against the row's own stored time.
 
-The doors live in `cosa.rest.routers.approved_jobs`, and their old `/api/podcast-proxy/` URLs are aliases.
+The doors live in `cosa.rest.routers.approved_jobs`; their old `/api/podcast-proxy/` aliases are gone.
 Every patch below is on that module. A guard replaces the real session factory, so a test that reaches
 the real database fails instead of writing to it.
 """
@@ -27,7 +27,6 @@ from cosa.rest.middleware.api_key_auth import authenticated_account_email, requi
 from cosa.rest.postgres_models import PodcastProxySpentCard
 from cosa.rest.routers import docs_files
 from cosa.rest.routers import approved_jobs as door
-from cosa.rest.routers import podcast_proxy as podcast_router
 from cosa.rest.routers._scope_registry import ScopeConfig
 
 RICK    = "rick@example.com"
@@ -35,7 +34,6 @@ USER_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 OTHER   = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
 WINDOW  = 900
 NEW     = "/api/approved-jobs/from-viewer"
-ALIAS   = "/api/podcast-proxy/from-viewer"
 
 
 class RealDatabaseReached( AssertionError ):
@@ -101,7 +99,6 @@ def world( monkeypatch, tmp_path ):
 def _app( world, user_id=USER_ID, email=RICK ):
     app = FastAPI()
     app.include_router( door.router )
-    app.include_router( podcast_router.router )
     app.dependency_overrides[ require_api_key_or_jwt ]      = lambda: user_id
     app.dependency_overrides[ authenticated_account_email ] = lambda: email
     app.dependency_overrides[ door.get_ask_flow ]           = lambda: world[ "flow" ]
@@ -388,28 +385,15 @@ def test_the_viewer_variant_is_the_old_doors_join_of_the_checked_choices( option
     assert door.viewer_variant( options ) == variant
 
 
-# ---- the new URLs and their aliases ----
+# ---- the new URLs ----
 
-@pytest.mark.parametrize( "url", [ NEW, ALIAS ] )
-def test_each_url_and_its_alias_give_the_same_body_for_the_same_click( world, url ):
-    answer = _click_with( world, url=url, script_type="status_report" )
+def test_the_new_url_gives_the_body_for_a_click_and_for_its_check( world ):
+    answer = _click_with( world, url=NEW, script_type="status_report" )
     assert answer.status_code == 200, answer.text
     assert answer.json() == { "job_id": "pg-00000001", "status": "waiting", "name": "summary.md", "queue_position": 1,
                               "size": world[ "path" ].stat().st_size }
-    check = _check( world, url=url )
+    check = _check( world, url=NEW )
     assert check.status_code == 200 and check.json() == { "ok": True, "name": "summary.md", "size": world[ "path" ].stat().st_size }
-
-
-def test_a_click_on_the_alias_after_one_on_the_new_url_is_the_same_claim_and_is_spent( world ):
-    assert _click( world, url=NEW ).status_code == 200
-    second = _click( world, url=ALIAS )
-    assert second.status_code == 409 and _code( second ) == "spent" and second.json()[ "detail" ][ "job_id" ] == "pg-00000001"
-
-
-def test_each_alias_is_the_one_route_at_its_old_url_and_is_the_moved_door():
-    for path, method, endpoint in ( ( ALIAS, "POST", door.start_a_job_from_viewer ), ( f"{ALIAS}/check", "GET", door.check_a_viewer_file ) ):
-        found = [ route.endpoint for route in podcast_router.router.routes if route.path == path and method in route.methods ]
-        assert found == [ endpoint ], f"{method} {path} resolves to {found}"
 
 
 # ---- the guard ----
@@ -420,9 +404,9 @@ def test_the_guard_refuses_the_real_database():
             pass
 
 
-def test_the_assembled_app_serves_four_viewer_urls_and_its_schema_names_only_the_two_new_ones():
+def test_the_assembled_app_serves_only_the_two_new_viewer_urls_and_its_schema_names_them():
     from lupin_app.main import app
     served = { ( route.path, method ) for route in app.routes if "from-viewer" in getattr( route, "path", "" ) for method in route.methods }
-    assert served == { ( NEW, "POST" ), ( NEW + "/check", "GET" ), ( ALIAS, "POST" ), ( ALIAS + "/check", "GET" ) }
+    assert served == { ( NEW, "POST" ), ( NEW + "/check", "GET" ) }
     documented = sorted( path for path in app.openapi()[ "paths" ] if "from-viewer" in path )
     assert documented == [ "/api/approved-jobs/from-viewer", "/api/approved-jobs/from-viewer/check" ]

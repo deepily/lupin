@@ -19,8 +19,8 @@ In the doc viewer the signed-in person's click is the yes, so no card is made. A
 - The judged bytes are copied and queued through `queue_claimed_job` ([[approved-job-start]]), as the person who clicked.
 
 ## The old URLs
-- `/api/podcast-proxy/from-viewer` and `/from-viewer/check` answer too. The same two functions are registered onto the podcast-proxy router, left out of the schema, until the phone app moves.
-- The old session routes (`/ask`, `/start` and `/card/{card_id}`) are deleted and answer 404 or 405.
+- Every `/api/podcast-proxy/` URL is deleted and answers 404 or 405: the session routes (`/ask`, `/start` and `/card/{card_id}`) and the viewer pair (`/from-viewer` and `/from-viewer/check`).
+- The phone app has called `/api/approved-jobs/from-viewer` since lupin-mobile 4228bfe; an older phone build gets 404 from the old pair.
 
 ## Don't
 - Don't call either door with an API key alone. They answer 403 `not_a_person`.

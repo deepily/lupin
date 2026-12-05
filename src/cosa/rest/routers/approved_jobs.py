@@ -8,7 +8,6 @@ recipient's own yes does, on the server. The card door reads where a card stands
 
 The doc viewer's two doors live here too. There the signed-in person's click is the yes, so no card
 is made. The click is judged, claimed once per person, file, bytes and choices, and queued as them.
-Their old `/api/podcast-proxy/from-viewer` URLs stay as aliases for the phone app.
 """
 
 import uuid
@@ -28,12 +27,15 @@ from cosa.rest.db.repositories.notification_repository import NotificationReposi
 from cosa.rest.db.repositories.podcast_proxy_spent_repository import PodcastProxySpentRepository
 from cosa.rest.middleware.api_key_auth import authenticated_account_email, require_api_key_or_jwt
 from cosa.rest.routers.notifications import get_notification_queue, get_websocket_manager
-from cosa.rest.routers import podcast_proxy as podcast_router
-from cosa.rest.routers.podcast_proxy import _refuse
 from cosa.rest.routers.v2_ask import get_ask_flow
 from lupin_cli.claude_code.hooks.lib.session_bridge import find_session_by_id, get_voice_persona
 
 router = APIRouter( prefix="/api/approved-jobs", tags=[ "approved-jobs" ] )
+
+
+def _refuse( status, code, message ):
+    """An HTTP error whose detail is { code, message }, so a client can tell the refusals apart."""
+    return HTTPException( status_code=status, detail=proxy.refusal_detail( code, message ) )
 
 
 class AskJobIn( BaseModel ):
@@ -363,8 +365,3 @@ def start_a_job_from_viewer(
     outcome = _queue_viewer_click( flow, facts, claim_id, authenticated_user_id, email, options )
     return { **outcome, "size": facts[ "size" ] }
 
-
-# The phone app still calls the old URLs, so each door also answers there, out of the schema.
-# They are registered onto the podcast-proxy router from here, so that module never imports this one.
-podcast_router.router.get( "/from-viewer/check", include_in_schema=False )( check_a_viewer_file )
-podcast_router.router.post( "/from-viewer", include_in_schema=False )( start_a_job_from_viewer )
