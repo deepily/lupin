@@ -918,6 +918,10 @@ case "$SUBCMD" in
         # (the same auth-free pattern lupin itself was deployed with). The VM has no git creds /
         # SSH key, so a direct `git clone` of a private repo can't work there — this side-steps that.
         # Captures tracked files at HEAD (no .git, no untracked). Lands at /mnt/lupin-data/<name>.
+        # The folder is emptied IN PLACE and the archive extracted into it, never removed and remade:
+        # a running container's bind mount holds the folder's inode, so a new folder leaves every
+        # container that mounts it reading the old, deleted, empty one until it is recreated
+        # (5 Dec 2026: the 16:00 promotion's preflight found planning-is-prompting mounted but empty).
         LOCAL_PATH="${1:-}"
         [ -n "$LOCAL_PATH" ] || die "push-repo needs a local repo path:  lupin-vm.sh push-repo /path/to/repo [dest-name]"
         [ -d "$LOCAL_PATH/.git" ] || die "$LOCAL_PATH is not a git checkout (no .git)"
@@ -927,17 +931,17 @@ case "$SUBCMD" in
         TARBALL="$( mktemp -t "lupin-pushrepo-XXXXXX.tar.gz" )"
         log "archiving $LOCAL_PATH @ HEAD -> $DEST_NAME.tar.gz"
         if [ "$DRY_RUN" -eq 1 ]; then
-            log "(dry-run) would: git archive HEAD | gzip; gcloud compute scp -> VM:/tmp; sudo tar -xz -C $DATA_ROOT; chown 1001"
+            log "(dry-run) would: git archive HEAD | gzip; gcloud compute scp -> VM:/tmp; empty $DATA_ROOT/$DEST_NAME in place; sudo tar -xz into it; chown 1001"
         else
             git -C "$LOCAL_PATH" archive --format=tar --prefix="$DEST_NAME/" HEAD | gzip > "$TARBALL" \
                 || die "git archive failed"
             log "scp -> $VM_NAME:/tmp/$DEST_NAME.tar.gz"
             gcloud compute scp "$TARBALL" "$VM_NAME:/tmp/$DEST_NAME.tar.gz" \
                 --zone="$VM_ZONE" --project="$LUPIN_GCP_PROJECT_ID" --tunnel-through-iap
-            log "extracting on VM -> $DATA_ROOT/$DEST_NAME (owner 1001)"
+            log "extracting on VM into $DATA_ROOT/$DEST_NAME, emptied in place so its inode survives (owner 1001)"
             gcloud compute ssh "$VM_NAME" \
                 --zone="$VM_ZONE" --project="$LUPIN_GCP_PROJECT_ID" --tunnel-through-iap \
-                --command "sudo mkdir -p $DATA_ROOT && sudo rm -rf $DATA_ROOT/$DEST_NAME && sudo tar -xzf /tmp/$DEST_NAME.tar.gz -C $DATA_ROOT && sudo chown -R 1001:1001 $DATA_ROOT/$DEST_NAME && rm -f /tmp/$DEST_NAME.tar.gz && echo INSTALLED $DATA_ROOT/$DEST_NAME && ls -ld $DATA_ROOT/$DEST_NAME"
+                --command "sudo mkdir -p $DATA_ROOT/$DEST_NAME && sudo find $DATA_ROOT/$DEST_NAME -mindepth 1 -delete && sudo tar -xzf /tmp/$DEST_NAME.tar.gz -C $DATA_ROOT/$DEST_NAME --strip-components=1 && sudo chown -R 1001:1001 $DATA_ROOT/$DEST_NAME && rm -f /tmp/$DEST_NAME.tar.gz && echo INSTALLED $DATA_ROOT/$DEST_NAME && ls -ld $DATA_ROOT/$DEST_NAME"
             rm -f "$TARBALL"
         fi
         ;;
