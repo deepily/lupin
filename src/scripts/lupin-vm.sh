@@ -925,7 +925,14 @@ case "$SUBCMD" in
         LOCAL_PATH="${1:-}"
         [ -n "$LOCAL_PATH" ] || die "push-repo needs a local repo path:  lupin-vm.sh push-repo /path/to/repo [dest-name]"
         [ -d "$LOCAL_PATH/.git" ] || die "$LOCAL_PATH is not a git checkout (no .git)"
-        DEST_NAME="${2:-$( basename "$LOCAL_PATH" )}"
+        DEST_NAME="$( basename "$LOCAL_PATH" )"
+        [ $# -ge 2 ] && DEST_NAME="$2"
+        # The name becomes $DATA_ROOT/<name>, which the remote command empties. Refuse, before any remote
+        # command, anything but one plain folder name: "." would empty the whole data root, Lupin's checkout
+        # included, and "..", a slash, a blank or a shell character would reach outside it or into the command.
+        case "$DEST_NAME" in
+            ""|.|..|*[!A-Za-z0-9._-]*) die "push-repo: destination '$DEST_NAME' is not one plain folder name (letters, digits, '.', '_' or '-'; not '.' or '..'), so nothing was sent" ;;
+        esac
         DATA_ROOT="/mnt/lupin-data"
         require_project
         TARBALL="$( mktemp -t "lupin-pushrepo-XXXXXX.tar.gz" )"

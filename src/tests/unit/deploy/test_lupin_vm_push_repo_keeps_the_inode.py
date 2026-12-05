@@ -50,11 +50,11 @@ def vm( tmp_path ):
     git( repo, "init", "-q" ); git( repo, "add", "." ); git( repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "one" )
     data, fake_tmp = tmp_path / "data", tmp_path / "vmtmp"
     data.mkdir(); fake_tmp.mkdir()
-    def run():
+    def run( *dest ):
         env = { "PATH": f"{tmp_path}:{os.environ[ 'PATH' ]}", "HOME": str( tmp_path ), "STUB_CALLS": str( tmp_path / "calls.log" ),
                 "LUPIN_GCP_PROJECT_ID": "proj-x", "FAKE_DATA": str( data ), "FAKE_TMP": str( fake_tmp ) }
-        return subprocess.run( [ "bash", str( SCRIPT ), "push-repo", str( repo ) ], capture_output=True, text=True, env=env, timeout=60 )
-    run.repo, run.dest, run.fake_tmp = repo, data / "planning-is-prompting", fake_tmp
+        return subprocess.run( [ "bash", str( SCRIPT ), "push-repo", str( repo ), *dest ], capture_output=True, text=True, env=env, timeout=60 )
+    run.repo, run.dest, run.fake_tmp, run.data, run.calls = repo, data / "planning-is-prompting", fake_tmp, data, tmp_path / "calls.log"
     return run
 
 
@@ -97,3 +97,20 @@ def test_a_first_push_creates_the_folder( vm ):
     done = vm()
     assert done.returncode == 0, done.stderr
     assert ( vm.dest / "workflow" / "a.md" ).read_text() == "one\n" and "INSTALLED" in done.stdout
+
+
+@pytest.mark.parametrize( "dest", [ "", ".", "..", "a/b", "/mnt", "../lupin", "a b", "x;rm" ] )
+def test_a_destination_that_is_not_one_plain_folder_name_is_refused_before_any_remote_command( vm, dest ):
+    """Maya's review: "." names the data root, so a push would empty Lupin's checkout too."""
+    ( vm.data / "lupin" ).mkdir()
+    ( vm.data / "lupin" / "keep.md" ).write_text( "Lupin's checkout\n" )
+    done = vm( dest )
+    assert done.returncode != 0 and "is not one plain folder name" in done.stderr and "nothing was sent" in done.stderr
+    assert not vm.calls.exists(), "no gcloud call, so no archive was sent and no remote command ran"
+    assert ( vm.data / "lupin" / "keep.md" ).read_text() == "Lupin's checkout\n"
+
+
+def test_a_plain_destination_name_is_used_for_the_folder( vm ):
+    done = vm( "pip-copy_2.v1" )
+    assert done.returncode == 0, done.stderr
+    assert ( vm.data / "pip-copy_2.v1" / "workflow" / "a.md" ).read_text() == "one\n"
