@@ -503,3 +503,33 @@ def test_the_registry_runs_this_module_hourly_in_powered_hours_and_run_now_build
     argv, env = js.run_command( registry, entry, root, str( tmp_path ), "hand", base_env={} )
     assert argv[ 1: ] == [ "-m", "lupin_mcp.vm_ticket_copier" ]
     assert env[ "LUPIN_ROOT" ] == root and env[ "LUPIN_JOB_NAME" ] == "vm-ticket-copier"
+
+
+
+# ── the dry run ─────────────────────────────────────────────────────────────
+
+def test_a_dry_run_lists_the_rows_a_run_would_copy_and_writes_nothing( tmp_path ):
+    state = str( tmp_path / vc.STATE_NAME )
+    atomic_json.write_json_atomic( state, { "cursor": "c0" } )
+    before = open( state ).read()
+    rows   = [ vm_row( 1, priority="P0" ), vm_row( 2, status="done" ), vm_row( 3, origin_ref="vm:x" ) ]
+    vm     = FakeHttp( pages={ 0: page( rows ) } )
+    out    = io.StringIO()
+    assert vc.preview( SETTINGS, vc.Api( "http://vm", "k", vm ), state, out ) == vc.EXIT_OK
+    assert vm.calls[ 0 ][ 2 ][ "updated_since" ] == "c0"
+    assert out.getvalue() == f"would copy vm:{rows[ 0 ][ 'id' ]} (P0) bug 1\nvm ticket copier (dry run): read 3, would copy 1; nothing was written\n"
+    assert open( state ).read() == before
+
+
+def test_main_dry_run_reads_the_vm_with_the_switch_off_and_never_touches_the_dev_store( tmp_path, monkeypatch ):
+    import lupin_mcp.outbound_api_key as oak
+    def no_dev_key(): raise AssertionError( "a dry run must not load the dev key" )
+    monkeypatch.setattr( oak, "load_outbound_api_key", no_dev_key )
+    http = FakeHttp( pages={ 0: page( [ vm_row( 1 ) ] ) } )
+    out  = io.StringIO()
+    code = vc.main( [ "--dry-run" ], out=out, environ={ "LUPIN_GCP_PROJECT_ID": "proj", "LUPIN_ROOT": "/r" }, reader=lambda key: None,
+                    root=str( tmp_path ), http=http, runner=runner_answering( stdout="vk" ), tunnel=null_tunnel( [] ), dev_key=None, clock=lambda: NOW )
+    assert code == vc.EXIT_OK, out.getvalue()
+    assert [ c[ 0 ] for c in http.calls ] == [ "GET" ], "a dry run sends no POST"
+    assert "would copy 1; nothing was written" in out.getvalue()
+    assert not os.path.exists( os.path.join( vc.data_dir( str( tmp_path ) ), vc.STATE_NAME ) )

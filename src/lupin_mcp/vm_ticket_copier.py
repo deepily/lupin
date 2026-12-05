@@ -15,6 +15,7 @@ Rick's rulings of 5 Dec 2026 decide the shape:
 
 Usage:
     python -m lupin_mcp.vm_ticket_copier
+    python -m lupin_mcp.vm_ticket_copier --dry-run      # list what a run would copy, write nothing
 
 Exit codes: 0 finished clean; 1 could not reach the VM or the dev key; 2 finished with rows refused.
 3 means switched off (`cron job vm-ticket-copier enabled` is not true); 4 means another run holds the lock.
@@ -274,6 +275,27 @@ def run( settings, vm, dev, state_path, now, out ):
     return EXIT_OK
 
 
+def preview( settings, vm, state_path, out ):
+    """
+    Read the VM rows a run would copy and list them, writing nothing anywhere.
+
+    Ensures:
+        - reads from the same cursor a run would; the state file is read and never written
+        - prints one line per row a run would send: its origin_ref, priority and title
+        - prints the summary line `vm ticket copier (dry run): read N, would copy N; nothing was written`
+        - sends nothing to the dev store, so a row already copied there is still listed
+        - returns EXIT_OK
+
+    Raises:
+        - CopierError when the VM cannot be reached
+    """
+    rows   = fetch_vm_rows( vm, settings[ "project" ], load_json_dict( state_path ).get( "cursor" ) )
+    chosen = [ r for r in rows if is_copyable( r, settings[ "project" ] ) ]
+    for row in chosen: out.write( f"would copy {origin_ref_for( row )} ({row[ 'priority' ]}) {row[ 'title' ][ :80 ]}\n" )
+    out.write( f"vm ticket copier (dry run): read {len( rows )}, would copy {len( chosen )}; nothing was written\n" )
+    return EXIT_OK
+
+
 def vm_key( secret, gcp_project, runner=subprocess.run ):
     """
     Fetch the existing VM API key from Secret Manager.
@@ -361,7 +383,8 @@ def main( argv=None, out=None, environ=None, reader=None, root=None, http=None, 
     Command line: copy once, if switched on and no other run holds the lock.
 
     Ensures:
-        - returns EXIT_DISABLED without reading anything when the switch is off
+        - returns EXIT_DISABLED without reading anything when the switch is off and --dry-run is not given
+        - with --dry-run, runs whatever the switch says, loads no dev key and returns preview's code
         - returns EXIT_LOCKED when another run holds the lock
         - returns EXIT_UNREACHABLE with the reason printed when the dev key, the GCP project, the secret or the tunnel fails
         - the GCP project comes from the environment, else from src/scripts/cloud-run.env, because cron runs no login shell
@@ -370,11 +393,13 @@ def main( argv=None, out=None, environ=None, reader=None, root=None, http=None, 
     Raises:
         - SystemExit from argparse for a bad argument
     """
-    argparse.ArgumentParser( description="Copy open tickets from the test VM's task store into the dev store." ).parse_args( argv )
+    parser = argparse.ArgumentParser( description="Copy open tickets from the test VM's task store into the dev store." )
+    parser.add_argument( "--dry-run", action="store_true", help="list the rows a run would copy; write nothing to the dev store or the cursor" )
+    args     = parser.parse_args( argv )
     out      = out if out is not None else sys.stdout
     environ  = environ if environ is not None else os.environ
     settings = read_settings( reader )
-    if not settings[ "enabled" ]:
+    if not settings[ "enabled" ] and not args.dry_run:
         out.write( f"vm ticket copier: switched off ({ENABLED_KEY} is not true)\n" )
         return EXIT_DISABLED
     folder = data_dir( root )
@@ -385,7 +410,7 @@ def main( argv=None, out=None, environ=None, reader=None, root=None, http=None, 
             out.write( "vm ticket copier: another run holds the lock\n" )
             return EXIT_LOCKED
         try:
-            if dev_key is None:
+            if dev_key is None and not args.dry_run:
                 from lupin_mcp.outbound_api_key import load_outbound_api_key, outbound_key_failure_detail
                 dev_key = load_outbound_api_key()
                 if dev_key is None: raise CopierError( outbound_key_failure_detail( DEV_API_BASE ) )
@@ -396,9 +421,13 @@ def main( argv=None, out=None, environ=None, reader=None, root=None, http=None, 
             script = os.path.join( checkout, "src", "scripts", "lupin-vm.sh" )
             with tunnel( settings[ "port" ], script, dict( environ, **{ GCP_PROJECT_ENV: gcp } ) ):
                 vm  = Api( f"http://127.0.0.1:{settings[ 'port' ]}", key, http )
-                dev = Api( DEV_API_BASE, dev_key, http )
-                now = clock() if clock else datetime.now( timezone.utc )
-                return run( settings, vm, dev, os.path.join( folder, STATE_NAME ), now, out )
+                state_path = os.path.join( folder, STATE_NAME )
+                if args.dry_run:
+                    code = preview( settings, vm, state_path, out )
+                else:
+                    now  = clock() if clock else datetime.now( timezone.utc )
+                    code = run( settings, vm, Api( DEV_API_BASE, dev_key, http ), state_path, now, out )
+            return code
         except CopierError as e:
             out.write( f"vm ticket copier: could not copy: {e}\n" )
             return EXIT_UNREACHABLE
