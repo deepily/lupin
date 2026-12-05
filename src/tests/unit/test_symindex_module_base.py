@@ -88,10 +88,20 @@ def test_a_test_dir_outside_the_module_base_is_refused_naming_the_key( tmp_path,
     """The tests index checks its dirs against a set base, as Rachel's review asked."""
     root = kernel_tree( tmp_path )
     ( root / "tests" ).mkdir()
+    put( config, chs.TEST_DIRS_KIND, "", name=BUILDER )
     with pytest.raises( chs.CodeHealthSettingError, match=f"external repo {BUILDER} index module base: .*tests lies outside the module base" ):
         sp.tests_spec( root, config, BUILDER )
     put( config, chs.TEST_DIRS_KIND, "src/uhw_kernel/tests", name=BUILDER )
     assert sp.tests_spec( root, config, BUILDER ).py_roots == ( root.resolve() / "src" / "uhw_kernel" / "tests", )
+
+
+def test_the_builder_settings_as_committed_find_the_kernels_tests_folder( tmp_path, config ):
+    """Detection looks only at the root, so the committed `index test dirs` names the folder."""
+    root = kernel_tree( tmp_path )
+    assert chs.relative_paths( config, BUILDER, chs.TEST_DIRS_KIND ) == [ "src/uhw_kernel/tests" ]
+    assert sp.tests_spec( root, config, BUILDER ).py_roots == ( root.resolve() / "src" / "uhw_kernel" / "tests", )
+    put( config, chs.TEST_DIRS_KIND, "", name=BUILDER )
+    assert sp.tests_spec( root, config, BUILDER ).py_roots == ( ), "blank finds no folder, as Rachel's review observed"
 
 
 def test_an_absolute_module_base_is_refused_by_the_reader( config ):
