@@ -386,8 +386,11 @@ def test_onboarding_demo_with_mobile_values_matches_the_hand_made_mobile_commits
     # INI: every per-repo key, the doc-viewer pair and the job switches hold lupin-mobile's values, path renamed
     kinds = [ chs.CHECKOUT_PATH_WORD, ob.PREFIXES_WORD ] + list( chs.PER_REPO_KINDS )
     assert { k: read( "demo", k ) for k in kinds } == { k: read( "lupin-mobile", k ).replace( "lupin-mobile", "demo" ) for k in kinds }
+    # A new repo's switches ship as the onboarder writes them; the hand-made mobile switch may differ only by an operator's later switch-on
     for job in ( "duplicate-check", "wiki-librarian", "vector-refresh", "shadow-audit" ):
-        assert ini_io.read_value_from_disk( ini, f"cron job {job}-demo enabled" ) == ini_io.read_value_from_disk( ini, f"cron job {job}-lupin-mobile enabled" )
+        shipped = "false" if job == "shadow-audit" else "true"
+        assert ini_io.read_value_from_disk( ini, f"cron job {job}-demo enabled" ) == shipped, job
+        assert ini_io.read_value_from_disk( ini, f"cron job {job}-lupin-mobile enabled" ) in { shipped, "true" }, job
         assert ini_io.read_value_from_disk( splainer, f"cron job {job}-demo enabled" )
     assert all( ini_io.read_value_from_disk( splainer, chs.repo_key( "demo", k ) ) for k in kinds )
 
