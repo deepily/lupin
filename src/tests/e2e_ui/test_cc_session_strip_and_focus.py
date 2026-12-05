@@ -1321,37 +1321,64 @@ def _visible_sender_ids( page ):
     return [ s[ "sender_id" ] for s in reply.json() ]
 
 
-def test_a_stored_send_left_by_an_earlier_step_does_not_reach_the_strip( logged_in_page ):
+def _plant_a_leftover_send( page ):
     """
-    Plant a send like the ones half A left, then check the strip starts empty.
+    Store a send like the ones half A left: from the test user to a session with no listener.
 
-    The plant is a real stored send from the test user to a session with no listener.
-    The sender list then holds `claude.code@lupin.deepily.ai#<job>`.
-    clear_sender_set is what the autouse fixture runs before every test here.
-    With it made a no-op, the strip shows the planted card and this test fails.
+    Ensures:
+        - returns the card id the sender list now names, `claude.code@lupin.deepily.ai#<job>`
+        - the sender list holds that card, or the calling test fails here
     """
-    page  = logged_in_page
     job   = uuid.uuid4().hex[ :8 ]
     card  = f"claude.code@lupin.deepily.ai#{job}"
     token = page.evaluate( "() => window.localStorage.getItem( 'lupin_access_token' )" )
-    try:
-        sent = requests.post(
-            f"{BASE_URL}/api/notify",
-            params  = { "message": "a send left behind", "type": "user_initiated_message", "direction": "human_to_ai",
-                        "priority": "medium", "target_user": "claude.code@lupin.deepily.ai", "sender_id": TEST_USER_EMAIL,
-                        "job_id": job },
-            headers = { "Authorization": f"Bearer {token}" },
-            timeout = 10,
-        ).json()
-        assert sent.get( "notification_id" ), f"the plant stored nothing: {sent}"
-        assert card in _visible_sender_ids( page ), "the planted send is not in the sender list, so this test proves nothing"
+    sent  = requests.post(
+        f"{BASE_URL}/api/notify",
+        params  = { "message": "a send left behind", "type": "user_initiated_message", "direction": "human_to_ai",
+                    "priority": "medium", "target_user": "claude.code@lupin.deepily.ai", "sender_id": TEST_USER_EMAIL,
+                    "job_id": job },
+        headers = { "Authorization": f"Bearer {token}" },
+        timeout = 10,
+    ).json()
+    assert sent.get( "notification_id" ), f"the plant stored nothing: {sent}"
+    assert card in _visible_sender_ids( page ), "the planted send is not in the sender list"
+    return card
 
+
+def _strip_on_a_fresh_load( page, card ):
+    """Load the notifications page; say whether the strip is hidden and the card drawn."""
+    page.goto( f"{BASE_URL}/app/notifications?classic=1" )
+    page.wait_for_load_state( "networkidle" )
+    hidden = page.evaluate( "() => document.getElementById( 'cc-session-strip' ).hasAttribute( 'hidden' )" )
+    return hidden, page.locator( f".sender-card[data-sender-id='{card}']" ).count()
+
+
+def test_without_the_clean_a_leftover_send_shows_in_the_strip( logged_in_page ):
+    """
+    The control arm: a leftover send with no clean reaches the strip.
+
+    This is what broke the strip and screenshot tests. If it ever passes with no card drawn,
+    the clean arm below proves nothing.
+    """
+    page = logged_in_page
+    try:
+        card = _plant_a_leftover_send( page )
+        assert _strip_on_a_fresh_load( page, card ) == ( False, 1 ), "the leftover send did not reach the strip"
+    finally:
+        clear_sender_set()
+
+
+def test_with_the_clean_a_leftover_send_does_not_reach_the_strip( logged_in_page ):
+    """
+    The clean arm: the same leftover send, then the clean every test here runs first.
+
+    The strip stays hidden and the card is not drawn.
+    """
+    page = logged_in_page
+    try:
+        card = _plant_a_leftover_send( page )
         assert clear_sender_set() >= 1
         assert _visible_sender_ids( page ) == []
-        page.goto( f"{BASE_URL}/app/notifications?classic=1" )
-        page.wait_for_load_state( "networkidle" )
-        assert page.locator( f".sender-card[data-sender-id='{card}']" ).count() == 0
-        assert page.evaluate( "() => document.getElementById( 'cc-session-strip' ).hasAttribute( 'hidden' )" ), \
-            "the strip shows a sender an earlier step left"
+        assert _strip_on_a_fresh_load( page, card ) == ( True, 0 ), "the strip shows a sender an earlier step left"
     finally:
         clear_sender_set()
