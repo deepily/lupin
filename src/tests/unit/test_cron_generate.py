@@ -617,6 +617,28 @@ def test_cron_job_sh_skips_a_checkout_venv_that_cannot_import_requests_and_uses_
     assert f"{blocked}: ModuleNotFoundError: No module named 'requests'" in none.stderr and f"{good}: absent" in none.stderr, "each candidate is named with its reason"
 
 
+def test_cron_job_sh_puts_the_chosen_interpreter_first_so_a_jobs_own_python3_is_that_one( tmp_path ):
+    """
+    Ensures: a job's own `python3` is the interpreter cron-job.sh chose.
+
+    On the test VM the context tick ran its body with /usr/bin/python3, which cannot import cosa.utils.util.
+    So its operator warning found no target user and never reached a person.
+    """
+    # The test VM's fault (row f2ba07b9).
+    home = tmp_path / "home"
+    venv = home / ".venv-lupin-mcp" / "bin"
+    venv.mkdir( parents=True )
+    ( tmp_path / "checkout" ).mkdir()
+    # The chosen `python` stands in for job_run: it looks up `python3` the way the tick's shell does.
+    ( venv / "python" ).write_text( "#!/bin/sh\ncommand -v python3\n" )
+    ( venv / "python3" ).write_text( "#!/bin/sh\nexit 0\n" )
+    for exe in ( "python", "python3" ): ( venv / exe ).chmod( 0o755 )
+    script = str( pathlib.Path( REAL_ROOT ) / "src/scripts/cron-job.sh" )
+    ran    = subprocess.run( [ "env", "-i", f"HOME={home}", f"LUPIN_ROOT={tmp_path / 'checkout'}", script, "x" ], capture_output=True, text=True, timeout=60 )
+    assert ran.returncode == 0, ran.stderr
+    assert ran.stdout.strip().splitlines()[ -1 ] == str( venv / "python3" ), ran.stdout
+
+
 def test_job_run_main_imports_exactly_what_load_runtime_imports( monkeypatch ):
     """Ensures: main imports through load_runtime, so cron-job.sh's probe asks main's imports."""
     assert sorted( vars( jrun.load_runtime() ) ) == [ "configuration_manager", "job_service", "paths" ]
