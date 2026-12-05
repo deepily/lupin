@@ -266,6 +266,13 @@ KNOWN_DIVERGENT_MOUNTS = {
     "/mnt/DATA01/include/www.deepily.ai/projects-data/lupin-mobile/reuse-review": {
         "cloud-gpu" : "2026-11-29 — the mobile app's vectors and librarian files live on the dev host (row 2d8cf252).",
     },
+    # ── the Dart package cache for a Dart repo's reuse gate (row c8b7ce14) ──
+    # Only :8000 runs the merge pyramid's reuse gate for a Dart repo, whose extractor resolves the analyzer
+    # package from this cache. LUPIN_DART and LUPIN_DART_SCRATCH_DIR below are its partners and carry the same scope.
+    "/home/rruiz/.pub-cache": {
+        "dev-dev"   : "2026-12-05 — only the :8000 container runs a Dart repo's reuse gate (row c8b7ce14).",
+        "cloud-gpu" : "2026-12-05 — same; the VM runs no reuse gate and has no Dart SDK.",
+    },
 }
 
 # ── KNOWN_DIVERGENT_ENV ───────────────────────────────────────────────────
@@ -308,6 +315,14 @@ KNOWN_DIVERGENT_ENV = {
     },
     "LUPIN_REUSE_REVIEW_EXTRA_ROOTS": {
         "cloud-gpu" : "2026-11-29 — the partner of the mobile reuse-review mount, which the VM does not take (row cd346217).",
+    },
+    "LUPIN_DART": {
+        "dev-dev"   : "2026-12-05 — the partner of the /home/rruiz/.pub-cache mount: only the :8000 container runs a Dart repo's reuse gate (row c8b7ce14).",
+        "cloud-gpu" : "2026-12-05 — same.",
+    },
+    "LUPIN_DART_SCRATCH_DIR": {
+        "dev-dev"   : "2026-12-05 — see LUPIN_DART.",
+        "cloud-gpu" : "2026-12-05 — see LUPIN_DART.",
     },
     "DEEPILY_DATA_DIR": {
         "cloud-gpu" : "2026-11-13 — the partner of the code-health mount, which the VM does not take "
