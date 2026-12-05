@@ -8,7 +8,7 @@ The server writes a scratch copy of the configuration file, not the real one.
 docker-compose.yml gives the :8000 container LUPIN_CRON_SWITCH_INI. It names that copy in the flow-ratio folder.
 The flip never touches the file the cron jobs on the host read.
 This module captures the variable when it is imported, before any fixture can replace it.
-It seeds the copy from the real file on first use.
+It seeds the copy from the real file when the copy is missing or lacks a switch the real file defines.
 It refuses to run when the variable is unset or names the real file.
 The container must be created with the variable (`up -d --force-recreate lupin-rest-test`).
 A server without it would flip a real job.
@@ -29,6 +29,7 @@ from playwright.sync_api import expect
 
 from cosa.rest import cron_job_switches as switches
 from lupin_mcp import fleet_cap_ini_io as ini_io
+from tests.helpers.cron_switch_copy import seed_switch_copy
 
 from .conftest import BASE_URL
 
@@ -62,6 +63,7 @@ def scratch_ini():
 
     Ensures:
         - yields the path; the job's key reads true and the attribution record is empty at the start
+        - a missing copy, or one lacking a switch the real file defines, is first rewritten from the real file
         - the key is put back to true afterwards, whatever the test did
         - never writes the real configuration file
 
@@ -73,8 +75,7 @@ def scratch_ini():
                      f"and switch a real job. Recreate the test service: up -d --force-recreate lupin-rest-test." )
     if os.path.realpath( SERVER_INI ) == os.path.realpath( REAL_INI ):
         pytest.fail( f"{switches.INI_OVERRIDE_ENV} names the real configuration file. Refusing to run." )
-    if not os.path.exists( SERVER_INI ):
-        with open( REAL_INI, "rb" ) as source, open( SERVER_INI, "wb" ) as target: target.write( source.read() )
+    seed_switch_copy( REAL_INI, SERVER_INI )                           # a copy made before a job rename lacks its switch
     record = f"{SERVER_INI}.cron-state.json"
     if os.path.exists( record ): os.remove( record )
     for key in ( KEY, ALARM_KEY ): ini_io.write_bool_to_disk( SERVER_INI, key, True )
