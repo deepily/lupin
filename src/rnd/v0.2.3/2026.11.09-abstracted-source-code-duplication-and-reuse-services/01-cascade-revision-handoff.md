@@ -165,7 +165,7 @@ The deeper redline in planning-is-prompting is not written; the Manager files it
 
 **Who builds what.** A **lupin-resident session** builds §6.3 step 1 (Phases 0 and 1 in the manifest): row `898c93d8` is Rick's order that the build is lupin-resident. A **`lupin-mobile` session** owns step 2 (Phase 2); that row is filed as `e1778814-f4fa-4def-a222-402d64379f07`, owned by Tiffany. Steps 3 and 4 (Phases 3 and 4) are built after two repos run cleanly, by a lupin-resident session. **Owners in the manifest:** `owner_persona` is `cheech` for Phases 0, 1, 3 and 4. Phase 2 belongs to `tiffany`, but the importer takes one owner per manifest (`plan_stub_import.py` writes `m["owner_persona"]` on every row, and its phase fields have no owner), so Phase 2's steps carry `owner_role: tiffany (lupin-mobile session)` and the manager reassigns those rows after the import. **The correlation key `epic:code-health-abstraction-build` is kept** (María, 11 Nov).
 
-**Order and gates.** Hold any third repo until two weeks of green scheduled runs on Lupin and `lupin-mobile` (Rick's decision 1; the window is defined in §6.3 step 2). Nothing in the plan is built yet; nothing in Lupin changes behaviour until step 1's ACs pass.
+**Order and gates.** Hold any third repo until one week (7 green days) of green scheduled runs on Lupin and `lupin-mobile` (14 → 7 on 4 Dec 2026: Rick's ruling by card at about 20:45 EST, relayed by María, "Cut all four (Recommended)"; list in planning-is-prompting `src/rnd/2026.12.04-fourteen-day-green-gates-census.md`.) (Rick's decision 1; the window is defined in §6.3 step 2). Nothing in the plan is built yet; nothing in Lupin changes behaviour until step 1's ACs pass.
 
 **Standing rules the builder must follow:**
 
@@ -190,7 +190,7 @@ Section 6.3 step 1. Steps `ph1-s1` to `ph1-s14`: the keys, the ledger sync, the 
 
 ## Phase 2: lupin-mobile as repo 2
 
-Section 6.3 step 2. Steps `ph2-s1` to `ph2-s3`: a check that the owner row is live, the registry rows and keys, and the two-week green gate.
+Section 6.3 step 2. Steps `ph2-s1` to `ph2-s3`: a check that the owner row is live, the registry rows and keys, and the one-week green gate (7 green days, ruled 4 Dec 2026).
 
 ## Phase 3: Installable package and installer
 
