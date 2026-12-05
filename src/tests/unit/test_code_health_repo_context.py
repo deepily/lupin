@@ -45,7 +45,7 @@ def second_context( second, **over ):
 def test_lupins_values_before_the_repo_context_are_these_literals( ini ):
     assert ini.get( "external repo lupin triage owner" )        == "Cheech"
     assert ini.get( "external repo lupin accountable manager" ) == "cheech"
-    assert chs.repo_settings( ini, "lupin" ) == { "index_languages": [], "index_source_dirs": [], "index_test_dirs": [], "index_exclude": [], "wiki_dir": None, "filed_title_prefix": "[LUPIN]" }
+    assert chs.repo_settings( ini, "lupin" ) == { "index_languages": [], "index_source_dirs": [], "index_test_dirs": [], "index_exclude": [], "index_exclude_files": [], "wiki_dir": None, "filed_title_prefix": "[LUPIN]" }
 
 
 def test_the_name_is_the_main_repos_name( ini, second ):
@@ -58,9 +58,9 @@ def test_registered_is_true_for_a_registered_checkout( ini, second ):
 
 
 def test_the_settings_are_the_repos_own( ini, second ):
-    assert lupin_context( ini )[ "settings" ] == { "index_languages": [], "index_source_dirs": [], "index_test_dirs": [], "index_exclude": [], "wiki_dir": None, "filed_title_prefix": "[LUPIN]" }
+    assert lupin_context( ini )[ "settings" ] == { "index_languages": [], "index_source_dirs": [], "index_test_dirs": [], "index_exclude": [], "index_exclude_files": [], "wiki_dir": None, "filed_title_prefix": "[LUPIN]" }
     assert second_context( second )[ "settings" ] == { "index_languages": [ "py", "dart" ], "index_source_dirs": [ "pkg", "lib" ], "index_test_dirs": [],
-                                                       "index_exclude": [ "tests", "node_modules", "generated" ], "wiki_dir": "docs/wiki", "filed_title_prefix": "[SCRATCH]" }
+                                                       "index_exclude": [ "tests", "node_modules", "generated" ], "index_exclude_files": [], "wiki_dir": "docs/wiki", "filed_title_prefix": "[SCRATCH]" }
 
 
 @pytest.mark.parametrize( "field, leaf", [ ( "code_health_dir", "code-health" ), ( "reuse_review_dir", "reuse-review" ) ] )

@@ -36,7 +36,7 @@ class IndexSpec:
         - module_base is the directory dotted Python module names are taken relative to
     """
 
-    def __init__( self, root, name, py_roots, js_roots, dart_roots, module_base, skip_parts, scopes=None ):
+    def __init__( self, root, name, py_roots, js_roots, dart_roots, module_base, skip_parts, scopes=None, skip_globs=() ):
         """
         Store the index spec fields, converted to Path, tuples and a frozenset.
 
@@ -44,9 +44,10 @@ class IndexSpec:
             - py_roots, js_roots and dart_roots are iterables of directories
             - skip_parts is an iterable of directory names to leave out
             - scopes is None for the build's own search scopes, or a tuple of record scopes this spec publishes as searchable
+            - skip_globs is an iterable of file patterns, relative to root, to leave out
 
         Ensures:
-            - root and module_base are pathlib.Path; the three root sets are tuples; skip_parts is a frozenset
+            - root and module_base are pathlib.Path; the three root sets and skip_globs are tuples; skip_parts is a frozenset
             - no directory is checked here; spec_for lists only the ones that exist
         """
         self.root        = pathlib.Path( root )
@@ -57,6 +58,7 @@ class IndexSpec:
         self.module_base = pathlib.Path( module_base )
         self.skip_parts  = frozenset( skip_parts )
         self.scopes      = None if scopes is None else tuple( scopes )
+        self.skip_globs  = tuple( skip_globs )
 
 
 def git_toplevel( start=None ):
@@ -162,6 +164,7 @@ def override_spec( detected, settings, name, missing_ok=False ):
         - a non-blank `index source dirs` replaces the roots of every listed language: py goes to py_roots, ts to js_roots, dart to dart_roots
         - with missing_ok, a source dir that does not exist adds no root; when none exists the listed languages have no roots
         - a non-blank `index exclude` replaces skip_parts; a blank one keeps the detected set
+        - `index exclude files` becomes skip_globs
         - root, name, module_base and scopes are the detected ones
 
     Raises:
@@ -172,7 +175,8 @@ def override_spec( detected, settings, name, missing_ok=False ):
     dirs   = configured_dirs( detected.root, chs.repo_key( name, chs.SOURCE_DIRS_KIND ), settings[ "index_source_dirs" ], missing_ok )
     roots  = { lang: ( dirs if settings[ "index_source_dirs" ] else found[ lang ] ) if lang in listed else () for lang in found }
     skip   = frozenset( settings[ "index_exclude" ] ) or detected.skip_parts
-    spec   = IndexSpec( detected.root, detected.name, roots[ "py" ], roots[ "ts" ], roots[ "dart" ], detected.module_base, skip, scopes=detected.scopes )
+    spec   = IndexSpec( detected.root, detected.name, roots[ "py" ], roots[ "ts" ], roots[ "dart" ], detected.module_base, skip, scopes=detected.scopes,
+                    skip_globs=settings[ "index_exclude_files" ] )
     check_module_base( spec, name )
     return spec
 
@@ -263,12 +267,13 @@ def is_test_path( rel_path ):
     return "tests" in pathlib.PurePosixPath( rel_path ).parts[ :-1 ]
 
 
-def skip_rule( rel_path, skip_parts ):
+def skip_rule( rel_path, skip_parts, skip_globs=() ):
     """
     Name the rule that excludes a relative path from the index.
 
     Ensures:
         - returns the first directory component of the path that is in skip_parts
+        - otherwise the first skip_globs pattern the whole path matches, by pathlib's full_match
         - otherwise the SKIP_SUFFIXES entry the file name ends with
         - otherwise None: the path is not skipped
         - the file name itself is never matched against skip_parts
@@ -276,18 +281,20 @@ def skip_rule( rel_path, skip_parts ):
     rel  = pathlib.PurePosixPath( rel_path )
     part = next( ( p for p in rel.parts[ :-1 ] if p in skip_parts ), None )
     if part is not None: return part
+    glob = next( ( g for g in skip_globs if rel.full_match( g ) ), None )
+    if glob is not None: return glob
     return next( ( s for s in SKIP_SUFFIXES if rel.name.endswith( s ) ), None )
 
 
-def skipped( rel_path, skip_parts ):
+def skipped( rel_path, skip_parts, skip_globs=() ):
     """
     Say whether a relative path is excluded from the index.
 
     Ensures:
-        - True iff skip_rule names a rule for it: a directory component in skip_parts, or a SKIP_SUFFIXES ending
+        - True iff skip_rule names a rule for it: a directory component in skip_parts, a skip_globs pattern, or a SKIP_SUFFIXES ending
         - the file name itself is never matched, only checked against SKIP_SUFFIXES
     """
-    return skip_rule( rel_path, skip_parts ) is not None
+    return skip_rule( rel_path, skip_parts, skip_globs ) is not None
 
 
 def iter_files( spec, roots, suffixes, skipped_into=None ):
@@ -308,7 +315,7 @@ def iter_files( spec, roots, suffixes, skipped_into=None ):
         for p in base.rglob( "*" ):
             if p.suffix not in suffixes or not p.is_file(): continue
             rel  = p.relative_to( spec.root ).as_posix()
-            rule = skip_rule( rel, spec.skip_parts )
+            rule = skip_rule( rel, spec.skip_parts, spec.skip_globs )
             if rule is not None:
                 if skipped_into is not None: skipped_into[ rel ] = rule
                 continue

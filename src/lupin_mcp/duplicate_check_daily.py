@@ -282,13 +282,13 @@ def changed_files( root, window, config=None ):
 
     Ensures:
         - returns the sorted new paths; blank `duplicate check languages` keeps Python and script
-        - with `index source dirs` or `index exclude` set, keeps only the files the symbol index holds; blank keys keep all
+        - with `index source dirs`, `index exclude` or `index exclude files` set, keeps only the files the symbol index holds; blank keys keep all
     """
     config, name = symindex_spec.repo_keys( root, config )
     judged       = chs.duplicate_check_languages( config, name )
     suffixes     = tuple( suffix for suffix, lang in symindex_spec.SUFFIX_LANG.items() if lang in judged )
     files        = sorted( new for old, new in changes( root, window ) if new.endswith( suffixes ) )
-    if not ( chs.relative_paths( config, name, chs.SOURCE_DIRS_KIND ) or chs.index_exclude( config, name ) ): return files
+    if not ( chs.relative_paths( config, name, chs.SOURCE_DIRS_KIND ) or chs.index_exclude( config, name ) or chs.index_exclude_files( config, name ) ): return files
     return [ f for f in files if reuse_outcome.is_indexed( f, root, config, name ) ]
 
 

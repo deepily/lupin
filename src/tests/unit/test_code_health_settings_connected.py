@@ -291,3 +291,57 @@ def test_a_bad_one_language_word_fails_the_run_at_setup_naming_the_key( repo, tm
     parts[ "config" ].values[ chs.repo_key( "repo", chs.SAME_LANGUAGE_KIND ) ] = "yes"
     doc = dd.run( repo, NOW, "hand", 10, "/bin/claude", parts )
     assert doc[ "status" ] == "failed" and doc[ "stage" ] == dd.STAGE_SETUP and "same language only" in doc[ "error" ]
+
+
+# ── index exclude files: a path pattern, for test modules that sit beside the source (row 3fc1300d) ──
+
+def beside( root ):
+    """Ensures: writes a test module beside pkg/util.py and one in pkg/deep/; returns root."""
+    ( root / "pkg" / "test_util.py" ).write_text( "def test_beside():\n    assert True\n", encoding="utf-8" )
+    ( root / "pkg" / "deep" ).mkdir()
+    ( root / "pkg" / "deep" / "test_deep.py" ).write_text( "def test_deeper():\n    assert True\n", encoding="utf-8" )
+    return root
+
+
+def test_the_index_skips_a_file_the_exclude_files_key_names_and_keeps_its_neighbours( tmp_path, settings ):
+    root = beside( make_repo( tmp_path ) )
+    assert { "pkg/test_util.py", "pkg/deep/test_deep.py" } <= records_of( build.build( root, tmp_path / "before" )[ "gen_dir" ] )
+    settings( "repo", { chs.EXCLUDE_FILES_KIND: "pkg/test_*.py" } )
+    found = records_of( build.build( root, tmp_path / "after" )[ "gen_dir" ] )
+    assert "pkg/test_util.py" not in found and "pkg/util.py" in found
+    assert "pkg/deep/test_deep.py" in found, "a single star stays inside one folder"
+
+
+def test_iter_files_names_the_pattern_that_dropped_a_file( tmp_path, settings ):
+    root = beside( make_repo( tmp_path ) )
+    settings( "repo", { chs.EXCLUDE_FILES_KIND: "pkg/**/test_*.py" } )
+    spec    = sp.spec_for( root, *sp.repo_keys( root ) )
+    dropped = {}
+    sp.iter_files( spec, spec.py_roots, { ".py" }, dropped )
+    assert dropped == { "pkg/test_util.py": "pkg/**/test_*.py", "pkg/deep/test_deep.py": "pkg/**/test_*.py", "pkg/tests/test_skip.py": "tests" }
+
+
+def test_the_outcome_check_calls_a_pattern_excluded_file_not_indexed( tmp_path, settings ):
+    root = beside( make_repo( tmp_path ) )
+    assert reuse_outcome.is_indexed( "pkg/test_util.py", root )
+    settings( "repo", { chs.EXCLUDE_FILES_KIND: "pkg/test_*.py" } )
+    assert not reuse_outcome.is_indexed( "pkg/test_util.py", root ) and reuse_outcome.is_indexed( "pkg/util.py", root )
+
+
+def test_the_daily_check_drops_a_changed_file_the_pattern_excludes( repo, settings ):
+    commit( repo, { "client/a.py": "def a():\n    return 1\n" }, "base", 48 )
+    c1 = subprocess.run( [ "git", "-C", str( repo ), "rev-parse", "HEAD" ], capture_output=True, text=True, check=True ).stdout.strip()
+    commit( repo, { "client/b.py": "def b():\n    return 2\n", "client/test_b.py": "def test_b():\n    assert True\n" }, "add", 4 )
+    window = dd.window_of( repo, { "commit": c1 }, NOW )
+    assert dd.changed_files( repo, window ) == [ "client/b.py", "client/test_b.py" ]
+    settings( "repo", { chs.EXCLUDE_FILES_KIND: "client/test_*.py" } )
+    assert dd.changed_files( repo, window ) == [ "client/b.py" ]
+
+
+def test_the_shipped_mobile_setting_skips_its_tool_tests_and_no_tool_script():
+    patterns = chs.index_exclude_files( real_config(), "lupin-mobile" )
+    assert patterns == [ "tool/test_*.py" ]
+    skip = sp.skip_rule
+    assert skip( "tool/test_merge_gate.py", frozenset(), patterns ) == "tool/test_*.py"
+    assert skip( "tool/merge_gate.py", frozenset(), patterns ) is None and skip( "lib/test_widget.py", frozenset(), patterns ) is None
+

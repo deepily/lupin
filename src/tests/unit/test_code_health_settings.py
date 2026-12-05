@@ -32,7 +32,7 @@ def test_repo_key_follows_the_external_repo_pattern():
 
 def test_the_real_ini_yields_lupins_values( config ):
     """Field by field against the table's defaults."""
-    assert chs.repo_settings( config, "lupin" ) == { "index_languages": [], "index_source_dirs": [], "index_test_dirs": [], "index_exclude": [],
+    assert chs.repo_settings( config, "lupin" ) == { "index_languages": [], "index_source_dirs": [], "index_test_dirs": [], "index_exclude": [], "index_exclude_files": [],
                                                       "wiki_dir": None, "filed_title_prefix": "[LUPIN]" }
     # Rick tunes the ceiling, so the test sets the value it reads back.
     put( config, chs.CEILING_KIND, "1234", name="lupin" )
@@ -43,7 +43,7 @@ def test_the_real_ini_yields_lupins_values( config ):
 
 def test_a_repo_with_no_keys_gets_defaults_and_detection( config ):
     """Missing keys give the default or the blank detection answer."""
-    assert chs.repo_settings( config, "none-such" ) == { "index_languages": [], "index_source_dirs": [], "index_test_dirs": [], "index_exclude": [],
+    assert chs.repo_settings( config, "none-such" ) == { "index_languages": [], "index_source_dirs": [], "index_test_dirs": [], "index_exclude": [], "index_exclude_files": [],
                                                           "wiki_dir": None, "filed_title_prefix": "[NONE-SUCH]" }
 
 
@@ -62,7 +62,7 @@ def test_values_are_read_stripped_and_split( config ):
     put( config, chs.WIKI_DIR_KIND, "docs/wiki" )
     put( config, chs.TITLE_KIND, "[T]" )
     assert chs.repo_settings( config, "t" ) == { "index_languages": [ "py", "ts", "dart" ], "index_source_dirs": [ "src/a", "lib" ], "index_test_dirs": [ "tests" ],
-                                                  "index_exclude": [ "vendor", "build" ], "wiki_dir": "docs/wiki", "filed_title_prefix": "[T]" }
+                                                  "index_exclude": [ "vendor", "build" ], "index_exclude_files": [], "wiki_dir": "docs/wiki", "filed_title_prefix": "[T]" }
 
 
 @pytest.mark.parametrize( "func", [ chs.duplicate_check_ceiling, chs.jev_token_limit ] )
@@ -107,6 +107,14 @@ def test_an_absolute_or_climbing_wiki_dir_is_refused( config, bad ):
     put( config, chs.WIKI_DIR_KIND, bad )
     with pytest.raises( chs.CodeHealthSettingError, match="wiki dir" ):
         chs.wiki_dir( config, "t" )
+
+
+@pytest.mark.parametrize( "bad", [ "/abs/test_*.py", "../elsewhere/*.py" ] )
+def test_an_absolute_or_climbing_exclude_files_pattern_is_refused( config, bad ):
+    """Refusal test."""
+    put( config, chs.EXCLUDE_FILES_KIND, f"tool/test_*.py, {bad}" )
+    with pytest.raises( chs.CodeHealthSettingError, match="index exclude files" ):
+        chs.index_exclude_files( config, "t" )
 
 
 @pytest.mark.parametrize( "bad", [ "a/b", "a\\b" ] )

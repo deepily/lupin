@@ -1263,3 +1263,23 @@ SEARCHED cosa.repo.code_health_settings.markdown_scope_file :: rs-d0e20c9b7e :: 
 SEARCHED cosa.repo.code_health_settings.markdown_scope_file :: rs-d0e20c9b7e :: cosa.repo.doc_lint.ts_docs_only_diff._show :: UNRELATED :: reads script file bytes at a revision
 RULING cosa.repo.code_health_settings.markdown_scope_file :: DISTINCT a named reader of one new key, over the shared optional_relative_path :: reuse-receipt: aceef10677ed6771 :: search: rs-d0e20c9b7e
 REUSE-OUTCOME aceef10677ed6771 :: rs-d0e20c9b7e :: WROTE_NEW the reader of the markdown scope file key, one call to optional_relative_path :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
+
+## Reuse review: file patterns the symbol index skips (plan section 6.3, step 3, row 3fc1300d)
+
+A new per-repo key, `external repo <name> index exclude files`, holds path patterns relative to the repo root. The index spec carries them as skip_globs, and skip_rule matches each whole path with pathlib's full_match. The mobile app ships `tool/test_*.py`, which drops its pytest modules that sit beside the scripts in tool/.
+
+SEARCHED cosa.repo.code_health_settings.index_exclude_files :: rs-f81511c096 :: cosa.repo.code_health_settings.relative_paths :: RELATED :: called here; it reads the list and refuses an absolute entry or one with `..`
+SEARCHED cosa.repo.code_health_settings.index_exclude_files :: rs-f81511c096 :: cosa.repo.code_health_settings.read_entries :: RELATED :: the comma-list read under relative_paths
+SEARCHED cosa.repo.code_health_settings.index_exclude_files :: rs-f81511c096 :: cosa.repo.symindex.spec.spec_for :: RELATED :: builds the spec that carries the patterns
+SEARCHED cosa.repo.code_health_settings.index_exclude_files :: rs-f81511c096 :: cosa.repo.symindex.spec.IndexSpec.__init__ :: RELATED :: gained skip_globs, which holds the patterns
+SEARCHED cosa.repo.code_health_settings.index_exclude_files :: rs-f81511c096 :: cosa.repo.code_health_settings.CodeHealthSettingError :: RELATED :: the error a bad pattern raises
+SEARCHED cosa.repo.code_health_settings.index_exclude_files :: rs-f81511c096 :: cosa.repo.code_health_settings.check_relative :: RELATED :: the path check relative_paths applies
+SEARCHED cosa.repo.code_health_settings.index_exclude_files :: rs-f81511c096 :: cosa.repo.directory_analyzer.directory_scanner.DirectoryScanner._should_exclude_file :: UNRELATED :: matches file names for the line-count scanner, not configured repo paths
+SEARCHED cosa.repo.code_health_settings.index_exclude_files :: rs-f81511c096 :: cosa.repo.code_health_settings.read_text :: UNRELATED :: reads one key as text, not a list
+SEARCHED cosa.repo.code_health_settings.index_exclude_files :: rs-f81511c096 :: cosa.repo.code_health_settings.repo_settings :: RELATED :: now returns the patterns under index_exclude_files
+SEARCHED cosa.repo.code_health_settings.index_exclude_files :: rs-f81511c096 :: cosa.utils.coverage_frame.is_omitted :: UNRELATED :: matches coverage's omit globs, which are written for absolute paths
+SEARCHED cosa.repo.code_health_settings.index_exclude_files :: rs-f81511c096 :: cosa.rest.v2.source_document.validate_source_documents :: UNRELATED :: checks the source documents a job request names
+SEARCHED cosa.repo.code_health_settings.index_exclude_files :: rs-f81511c096 :: lupin_mcp.reuse_tools.context_from_environment :: UNRELATED :: builds the reuse tools' repo context
+SEARCHED cosa.repo.code_health_settings.index_exclude_files :: rs-f81511c096 :: cosa.rest.routers.docs_files._resolve_scoped :: UNRELATED :: the doc viewer's scope resolution
+RULING cosa.repo.code_health_settings.index_exclude_files :: DISTINCT a named reader of one new key, over the shared relative_paths :: reuse-receipt: d05c2cead44434f6 :: search: rs-f81511c096
+REUSE-OUTCOME d05c2cead44434f6 :: rs-f81511c096 :: WROTE_NEW the reader of the index exclude files key, one call to relative_paths :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3

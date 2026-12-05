@@ -64,6 +64,7 @@ SPLAINER_TEXT   = {
     chs.SOURCE_DIRS_KIND     : "Source directories the index reads for {name}, relative to its root. Blank means detection.",
     chs.TEST_DIRS_KIND       : "Test directories the tests index reads for {name}. Blank means detection.",
     chs.EXCLUDE_KIND         : "Directory names the index skips in {name}. Blank means the built-in skip names.",
+    chs.EXCLUDE_FILES_KIND   : "File patterns relative to the root of {name} that the index skips, such as tool/test_*.py. Blank skips no file by its path.",
     chs.WIKI_DIR_KIND        : "The wiki directory of {name}, relative to its root. Blank means src/docs/wiki.",
     chs.TITLE_KIND           : "Text that starts the title of a row the duplicate check files for {name}. Blank means the repo name in capitals inside brackets.",
     chs.CEILING_KIND         : "The most judge calls one duplicate-check run may make for {name}. Used when the run is given no --ceiling.",

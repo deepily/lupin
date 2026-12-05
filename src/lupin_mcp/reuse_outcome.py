@@ -78,7 +78,7 @@ def is_indexed( path, root, config=None, name=None ):
         - config and name are both None, which reads the process's own manager for root, or both given
     Ensures:
         - returns True when the path lies under a Python root with a .py suffix, a script root with a script suffix, or a Dart root with a .dart suffix
-        - and the indexer's skip rule (a skipped directory name or a skipped suffix) does not drop it
+        - and the indexer's skip rule (a skipped directory name, file pattern or suffix) does not drop it
         - the roots, suffixes and skip rule are spec_for's and iter_files's own, so a file in a root that the index drops is not indexed
         - a path outside the tree is not indexed; the path need not exist
         - reads only the paths, not the tests scope, which the index builds separately
@@ -87,7 +87,7 @@ def is_indexed( path, root, config=None, name=None ):
     spec  = spec_for( root, config, name )
     where = ( spec.root / path ).resolve()
     if not where.is_relative_to( spec.root.resolve() ): return False
-    if skipped( where.relative_to( spec.root.resolve() ).as_posix(), spec.skip_parts ): return False
+    if skipped( where.relative_to( spec.root.resolve() ).as_posix(), spec.skip_parts, spec.skip_globs ): return False
     kinds = ( ( spec.py_roots, ( ".py", ) ), ( spec.js_roots, SCRIPT_SUFFIXES ), ( spec.dart_roots, ( ".dart", ) ) )
     return any( where.suffix in suffixes and where.is_relative_to( base.resolve() ) for bases, suffixes in kinds for base in bases )
 

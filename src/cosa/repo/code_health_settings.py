@@ -21,6 +21,7 @@ LANGUAGES_KIND   = "index languages"
 SOURCE_DIRS_KIND = "index source dirs"
 TEST_DIRS_KIND   = "index test dirs"
 EXCLUDE_KIND     = "index exclude"
+EXCLUDE_FILES_KIND   = "index exclude files"
 WIKI_DIR_KIND    = "wiki dir"
 TITLE_KIND       = "filed title prefix"
 CEILING_KIND     = "duplicate check ceiling"
@@ -34,7 +35,7 @@ PURPOSE_RATE_KIND    = "purpose jobs per hour"
 MERGE_GATES_KIND     = "merge gates"
 MERGE_COMMAND_KIND   = "merge gate command"
 MARKDOWN_SCOPE_KIND  = "markdown scope file"
-PER_REPO_KINDS   = ( LANGUAGES_KIND, SOURCE_DIRS_KIND, TEST_DIRS_KIND, EXCLUDE_KIND, WIKI_DIR_KIND, TITLE_KIND, CEILING_KIND, JEV_LIMIT_KIND, OWNER_KIND, MANAGER_KIND, DAILY_CAP_KIND, CHECK_LANGUAGES_KIND, SAME_LANGUAGE_KIND, PURPOSE_RATE_KIND, MERGE_GATES_KIND, MERGE_COMMAND_KIND, MARKDOWN_SCOPE_KIND )
+PER_REPO_KINDS   = ( LANGUAGES_KIND, SOURCE_DIRS_KIND, TEST_DIRS_KIND, EXCLUDE_KIND, EXCLUDE_FILES_KIND, WIKI_DIR_KIND, TITLE_KIND, CEILING_KIND, JEV_LIMIT_KIND, OWNER_KIND, MANAGER_KIND, DAILY_CAP_KIND, CHECK_LANGUAGES_KIND, SAME_LANGUAGE_KIND, PURPOSE_RATE_KIND, MERGE_GATES_KIND, MERGE_COMMAND_KIND, MARKDOWN_SCOPE_KIND )
 MERGE_GATE_MENU  = ( "doclint", "reuse", "repo-command" )
 CHECKOUT_PATH_WORD = "path"
 DATA_SUBDIR_KEY  = "code health data subdir"
@@ -187,7 +188,7 @@ def index_languages( config, name ):
 
 def relative_paths( config, name, kind ):
     """
-    Read a list of repo-relative directories, for the source or test dirs.
+    Read a list of paths relative to the repo root: the source or test dirs, or file patterns.
 
     Ensures:
         - returns the entries, or an empty list, which means detection
@@ -215,6 +216,20 @@ def index_exclude( config, name ):
     for entry in entries:
         if "/" in entry or "\\" in entry: raise CodeHealthSettingError( f"{key}: {entry!r} is a path; give directory names only" )
     return entries
+
+
+def index_exclude_files( config, name ):
+    """
+    Read the path patterns the index skips, such as `tool/test_*.py`, from the repo root.
+
+    Ensures:
+        - returns the patterns, or an empty list, which skips no file by its path
+        - `*` stays inside one folder and `**` crosses folders, as pathlib's full_match reads them
+
+    Raises:
+        - CodeHealthSettingError naming the key for an absolute pattern or one with `..`
+    """
+    return relative_paths( config, name, EXCLUDE_FILES_KIND )
 
 
 def optional_relative_path( config, name, kind ):
@@ -487,6 +502,7 @@ def repo_settings( config, name ):
     """
     return { "index_languages": index_languages( config, name ), "index_source_dirs": relative_paths( config, name, SOURCE_DIRS_KIND ),
              "index_test_dirs": relative_paths( config, name, TEST_DIRS_KIND ), "index_exclude": index_exclude( config, name ),
+             "index_exclude_files": index_exclude_files( config, name ),
              "wiki_dir": wiki_dir( config, name ), "filed_title_prefix": filed_title_prefix( config, name ) }
 
 
