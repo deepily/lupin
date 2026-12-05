@@ -22,7 +22,6 @@ Exit codes: 0 finished clean; 1 could not reach the VM or the dev key; 2 finishe
 import argparse
 import contextlib
 import fcntl
-import json
 import os
 import signal
 import socket
@@ -32,6 +31,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from cosa.repo.symindex import librarian_tick as config_io
+from cosa.utils.atomic_json import load_json_dict, write_json_atomic
 from cosa.rest import task_store_rules as rules
 
 ENABLED_KEY      = "vm ticket copier enabled"
@@ -248,32 +248,6 @@ def copy_rows( rows, dev, filer, now, out ):
     return counts
 
 
-def read_state( path ):
-    """
-    Read the copier's state file.
-
-    Ensures:
-        - returns the stored dict, or {} when the file is absent or not JSON
-    """
-    try:
-        with open( path, encoding="utf-8" ) as f: return json.load( f )
-    except ( OSError, ValueError ):
-        return {}
-
-
-def write_state( path, state ):
-    """
-    Write the copier's state file whole, through a temporary file.
-
-    Ensures:
-        - the folder is created when missing; a reader sees the old file or the new one, never half of one
-    """
-    os.makedirs( os.path.dirname( path ), exist_ok=True )
-    tmp = path + ".tmp"
-    with open( tmp, "w", encoding="utf-8" ) as f: json.dump( state, f, indent=2 )
-    os.replace( tmp, path )
-
-
 def run( settings, vm, dev, state_path, now, out ):
     """
     Copy once: read the VM rows changed since the cursor and file the copyable ones on dev.
@@ -289,13 +263,13 @@ def run( settings, vm, dev, state_path, now, out ):
     Raises:
         - CopierError when the VM or the dev server cannot be reached
     """
-    state  = read_state( state_path )
+    state  = load_json_dict( state_path )
     rows   = fetch_vm_rows( vm, settings[ "project" ], state.get( "cursor" ) )
     chosen = [ r for r in rows if is_copyable( r, settings[ "project" ] ) ]
     counts = copy_rows( chosen, dev, settings[ "filer" ], now, out )
     out.write( f"vm ticket copier: read {len( rows )}, copied {counts[ 'copied' ]}, already {counts[ 'already' ]}, refused {counts[ 'refused' ]}\n" )
     if counts[ "refused" ]: return EXIT_REFUSALS
-    write_state( state_path, dict( state, cursor=( now - CURSOR_MARGIN ).isoformat(), last_clean_run=now.isoformat() ) )
+    write_json_atomic( state_path, indent=2, data=dict( state, cursor=( now - CURSOR_MARGIN ).isoformat(), last_clean_run=now.isoformat() ) )
     return EXIT_OK
 
 

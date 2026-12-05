@@ -18,6 +18,7 @@ from datetime import datetime, timezone
 import pytest
 
 from cosa.rest import task_store_rules as rules
+from cosa.utils import atomic_json
 from lupin_mcp import vm_ticket_copier as vc
 
 NOW = datetime( 2026, 12, 5, 19, 0, tzinfo=timezone.utc )
@@ -197,18 +198,13 @@ def test_copy_counts_each_answer_and_prints_copied_and_refused_rows():
     assert [ c[ 2 ][ "origin_ref" ] for c in http.calls ] == [ f"vm:{r[ 'id' ]}" for r in rows ]
 
 
-def test_state_reads_empty_when_absent_or_not_json_and_writes_whole( tmp_path ):
-    path = str( tmp_path / "new" / vc.STATE_NAME )
-    assert vc.read_state( path ) == {}
-    vc.write_state( path, { "cursor": "c" } )
-    assert vc.read_state( path ) == { "cursor": "c" } and not os.path.exists( path + ".tmp" )
-    with open( path, "w" ) as f: f.write( "{not json" )
-    assert vc.read_state( path ) == {}
+def test_the_state_file_is_read_and_written_by_the_shared_atomic_json_helpers():
+    assert vc.load_json_dict is atomic_json.load_json_dict and vc.write_json_atomic is atomic_json.write_json_atomic
 
 
 def test_a_clean_run_copies_the_copyable_rows_and_moves_the_cursor_to_its_start_less_the_margin( tmp_path ):
     state = str( tmp_path / vc.STATE_NAME )
-    vc.write_state( state, { "cursor": "2026-12-05T10:00:00+00:00" } )
+    atomic_json.write_json_atomic( state, { "cursor": "2026-12-05T10:00:00+00:00" } )
     rows  = [ vm_row( 1 ), vm_row( 2, origin_ref="vm:elsewhere" ), vm_row( 3, project="cosa" ) ]
     vm    = FakeHttp( pages={ 0: page( rows ) } )
     dev   = FakeHttp()
@@ -217,18 +213,18 @@ def test_a_clean_run_copies_the_copyable_rows_and_moves_the_cursor_to_its_start_
     assert vm.calls[ 0 ][ 2 ][ "updated_since" ] == "2026-12-05T10:00:00+00:00"
     assert [ c[ 2 ][ "origin_ref" ] for c in dev.calls ] == [ f"vm:{rows[ 0 ][ 'id' ]}" ]
     assert { c[ 3 ] for c in vm.calls } == { "vk" } and { c[ 3 ] for c in dev.calls } == { "dk" }
-    assert vc.read_state( state ) == { "cursor": "2026-12-05T18:55:00+00:00", "last_clean_run": NOW.isoformat() }
+    assert atomic_json.load_json_dict( state ) == { "cursor": "2026-12-05T18:55:00+00:00", "last_clean_run": NOW.isoformat() }
     assert out.getvalue().endswith( "vm ticket copier: read 3, copied 1, already 0, refused 0\n" )
 
 
 def test_a_run_with_a_refused_row_keeps_the_cursor_so_the_row_is_read_again( tmp_path ):
     state = str( tmp_path / vc.STATE_NAME )
-    vc.write_state( state, { "cursor": "old" } )
+    atomic_json.write_json_atomic( state, { "cursor": "old" } )
     row   = vm_row( 1 )
     dev   = FakeHttp( answers={ f"vm:{row[ 'id' ]}": 422 } )
     code  = vc.run( SETTINGS, vc.Api( "http://vm", "k", FakeHttp( pages={ 0: page( [ row ] ) } ) ), vc.Api( "http://dev", "k", dev ), state, NOW, io.StringIO() )
     assert code == vc.EXIT_REFUSALS
-    assert vc.read_state( state ) == { "cursor": "old" }
+    assert atomic_json.load_json_dict( state ) == { "cursor": "old" }
 
 
 # ── the VM key ──────────────────────────────────────────────────────────────
@@ -452,7 +448,7 @@ def test_main_uses_the_real_clock_and_the_root_for_the_script_when_lupin_root_is
     code, _ = run_main( tmp_path, environ={ "LUPIN_GCP_PROJECT_ID": "proj" }, tunnel=null_tunnel( tunnels ), clock=None )
     assert code == vc.EXIT_OK
     assert tunnels == [ ( 18799, os.path.join( str( tmp_path ), "src", "scripts", "lupin-vm.sh" ) ) ]
-    cursor = vc.read_state( os.path.join( vc.data_dir( str( tmp_path ) ), vc.STATE_NAME ) )[ "cursor" ]
+    cursor = atomic_json.load_json_dict( os.path.join( vc.data_dir( str( tmp_path ) ), vc.STATE_NAME ) )[ "cursor" ]
     assert cursor.startswith( str( datetime.now( timezone.utc ).year ) )
 
 
