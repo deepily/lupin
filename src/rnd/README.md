@@ -258,6 +258,7 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 **Code reuse review**: [**Test VM promotion at fixed windows (2026-12-04)**](v0.2.5/2026.12.04-test-promotion-windows-reuse-review.md) — row `f9a7a31a`. The rulings and outcome lines for the promotion windows and the branch pin.
 
 **Code reuse review**: [**The ascending DM inbox cursor (2026-12-05)**](v0.2.5/2026.12.05-dm-list-order-cursor-reuse-review.md) — row `8b070e4b`. The ruling and outcome line for the order and cursor check of GET /api/dm/list.
+**Code reuse review**: [**The per-repo model transport (2026-12-05)**](v0.2.5/2026.12.05-model-transport-agy-reuse-review.md) — row `b6f06600`. The rulings and outcome lines for routing the judge and the purpose writer through AGY.
 
 **Code reuse review**: [**One builder for the operator's typed message (2026-12-01)**](v0.2.5/2026.12.01-operator-message-builder-reuse-review.md) — row `dffdb225`. The rulings and outcome lines for the shared notify-request builder.
 
