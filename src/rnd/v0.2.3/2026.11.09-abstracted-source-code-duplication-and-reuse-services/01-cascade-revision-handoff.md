@@ -1298,8 +1298,7 @@ SEARCHED cosa.repo.code_health_settings.optional_commit :: rs-3fe7407594 :: cosa
 SEARCHED cosa.repo.code_health_settings.optional_commit :: rs-3fe7407594 :: cosa.repo.code_health_settings.repo_settings :: UNRELATED :: the index and wiki settings dict; the reuse commits are read where the gate runs
 SEARCHED cosa.repo.code_health_settings.optional_commit :: rs-3fe7407594 :: lupin_mcp.reuse_needset.draft.SharedLedger.get :: UNRELATED :: a ledger lookup in the need-set drafts
 SEARCHED cosa.repo.code_health_settings.optional_commit :: rs-3fe7407594 :: cosa.rest.flow_ratio_settings._ini_value :: UNRELATED :: a fallback read that never raises
-SEARCHED cosa.repo.code_health_settings.optional_commit :: rs-3fe7407594 :: lupin_mcp.reuse_merge_gate.given_commit :: RELATED :: the same seven to forty hex check on Lupin's own keys and flags; this module sits below lupin_mcp and cannot import it
-RULING cosa.repo.code_health_settings.optional_commit :: DISTINCT the per-repo reader layer, which raises the settings error naming the key; given_commit raises ValueError in the gate :: reuse-receipt: 8b43c452271462db :: search: rs-3fe7407594
+RULING cosa.repo.code_health_settings.optional_commit :: DISTINCT the per-repo reader layer, which raises the settings error naming the key; the gate's own commit check raises ValueError and lives in lupin_mcp, which this module cannot import :: reuse-receipt: 8b43c452271462db :: search: rs-3fe7407594
 REUSE-OUTCOME 8b43c452271462db :: rs-3fe7407594 :: WROTE_NEW reads one per-repo commit key, blank meaning off :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
 
 SEARCHED cosa.repo.code_health_settings.reuse_merge_gate_since :: rs-727b9414e3 :: cosa.repo.code_health_settings.optional_commit :: RELATED :: called here
