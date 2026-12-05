@@ -235,10 +235,11 @@ def run_gate( config, repo, gate, run_dir, ref="HEAD", base=None, lupin_root=Non
         - the gate runs in run_dir/copy, a worktree source_at.ensure_worktree makes and locks at the commit ref names
         - the copy is unlocked and removed afterwards by duplicate_check_daily.release, whatever the gate did
         - prints the repo, the commit measured and the merge base before the gate's own output
+        - the docstring-presence gate reads the repo's `index source dirs` and `index test dirs`; blank source dirs refuse it
         - returns the gate's exit code
 
     Raises:
-        - RepoGateError when the gate is not listed for the repo, or HEAD of the copy has no merge base with base
+        - RepoGateError when the gate is not listed for the repo, HEAD of the copy has no merge base with base, or docstring-presence has no source dirs
         - NeedsetError when git does not know the commit or cannot make the worktree
         - CodeHealthSettingError naming the key for a bad or missing setting
     """
@@ -259,6 +260,8 @@ def run_gate( config, repo, gate, run_dir, ref="HEAD", base=None, lupin_root=Non
         out.write( f"repo {repo} gate {gate}: measured {sha}, merge base {base_sha}\n" )
         if gate == "doclint":  code = run_doclint( copy, base_sha, lupin_root or os.environ.get( "LUPIN_ROOT", "" ), out, chs.markdown_scope_file( config, repo ) )
         elif gate == "reuse":  code = run_reuse( copy, checkout, run_dir, base, out, chs.reuse_merge_gate_since( config, repo ), chs.reuse_shortlist_since( config, repo ) )
+        elif gate == "docstring-presence":
+            code = run_docstring_presence( copy, base_sha, chs.relative_paths( config, repo, chs.SOURCE_DIRS_KIND ), chs.relative_paths( config, repo, chs.TEST_DIRS_KIND ), out )
         else:                  code = run_repo_command( copy, chs.merge_gate_command( config, repo ), base_sha, out )
     finally:
         release( checkout, copy )

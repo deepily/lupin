@@ -559,3 +559,58 @@ def test_the_shipped_ini_starts_the_mobile_reuse_gate_at_tiffanys_commit_and_lea
     config = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
     assert [ chs.reuse_merge_gate_since( config, n ) for n in ( "lupin", "lupin-mobile" ) ] == [ None, "464287fdbe27d98c8ee580da65f5740f303004f6" ]
     assert [ chs.reuse_shortlist_since( config, n ) for n in ( "lupin", "lupin-mobile" ) ] == [ None, None ]
+
+
+# ── the runner: docstring-presence ────────────────────────────────────────
+
+def docstring_settings( checkout, source_dirs="src", test_dirs="" ):
+    """Ensures: the per-repo values of a repo that lists only the docstring-presence gate."""
+    return fake_config( { chs.repo_key( "demo", chs.CHECKOUT_PATH_WORD ) : str( checkout ),
+                          chs.repo_key( "demo", chs.MERGE_GATES_KIND )   : "docstring-presence",
+                          chs.repo_key( "demo", chs.SOURCE_DIRS_KIND )   : source_dirs,
+                          chs.repo_key( "demo", chs.TEST_DIRS_KIND )     : test_dirs } )
+
+
+def commit_source( repo, files ):
+    """Ensures: writes the given repo-relative files and commits them on the current branch."""
+    for rel, text in files.items():
+        ( repo / rel ).parent.mkdir( parents=True, exist_ok=True )
+        ( repo / rel ).write_text( text, encoding="utf-8" )
+    git( repo, "add", "." )
+    git( repo, "commit", "-q", "-m", "source" )
+
+
+def test_the_docstring_gate_is_on_the_menu_and_the_runner_accepts_it():
+    assert "docstring-presence" in chs.MERGE_GATE_MENU
+    assert chs.merge_gates( fake_config( { chs.repo_key( "demo", chs.MERGE_GATES_KIND ): "doclint,docstring-presence" } ), "demo" ) == [ "doclint", "docstring-presence" ]
+
+
+def test_run_gate_refuses_a_new_undocumented_function_under_the_source_dirs_and_removes_the_copy( checkout, tmp_path ):
+    commit_source( checkout, { "src/pkg/mod.py": "def bare():\n    return 1\n", "other/loose.py": "def outside():\n    return 2\n" } )
+    out = io.StringIO()
+    assert rg.run_gate( docstring_settings( checkout ), "demo", "docstring-presence", tmp_path / "run", out=out ) == rg.EXIT_FAILED
+    text = out.getvalue()
+    assert "src/pkg/mod.py:1: bare has no docstring" in text and "outside" not in text
+    assert text.splitlines()[ -3: ] == [ "Total Tests: 2", "Passed: 1", "Failed: 1" ]
+    assert worktree_count( checkout ) == 1
+
+
+def test_run_gate_passes_documented_definitions_and_skips_the_configured_test_dirs( checkout, tmp_path ):
+    commit_source( checkout, { "src/pkg/mod.py": 'def doc():\n    """Ensures: one."""\n    return 1\n', "src/checks/helper.py": "def bare():\n    return 1\n" } )
+    out = io.StringIO()
+    assert rg.run_gate( docstring_settings( checkout, test_dirs="src/checks" ), "demo", "docstring-presence", tmp_path / "run", out=out ) == rg.EXIT_OK
+    assert out.getvalue().splitlines()[ -3: ] == [ "Total Tests: 2", "Passed: 2", "Failed: 0" ]
+
+
+def test_the_docstring_gate_with_blank_source_dirs_is_not_checked_and_prints_no_summary( checkout, tmp_path ):
+    commit_source( checkout, { "src/pkg/mod.py": "def bare():\n    return 1\n" } )
+    out = io.StringIO()
+    assert rg.main( [ "--repo", "demo", "--gate", "docstring-presence", "--run-dir", str( tmp_path / "run" ) ], out=out,
+                    config=docstring_settings( checkout, source_dirs="" ) ) == rg.EXIT_NOT_CHECKED
+    assert "no source dirs are set" in out.getvalue() and "Total Tests" not in out.getvalue()
+    assert worktree_count( checkout ) == 1
+
+
+def test_the_job_reads_the_docstring_gates_summary_block():
+    counts = TestSuiteJob._parse_non_pytest_stdout( "docstring-presence", "x\nTotal Tests: 3\nPassed: 2\nFailed: 1\n" )
+    assert ( counts[ "passed" ], counts[ "failed" ] ) == ( 2, 1 )

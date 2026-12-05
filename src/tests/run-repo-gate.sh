@@ -4,7 +4,7 @@
 # Usage:
 #   run-repo-gate.sh --repo NAME --gate GATE --run-dir DIR [--ref COMMIT] [--base BRANCH]
 #
-# GATE is one entry of the menu doclint, reuse, repo-command, and must be listed in the key
+# GATE is one entry of the menu doclint, reuse, repo-command, docstring-presence, and must be listed in the key
 # `external repo NAME merge gates`. The commit is checked out into DIR/copy as a detached worktree of the
 # repo's checkout (`external repo NAME path`), the gate runs there, and the worktree is removed. The reuse
 # gate writes refusals.jsonl to DIR, never to the repo's data folder.

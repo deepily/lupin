@@ -96,7 +96,7 @@ SPLAINER_TEXT   = {
     chs.CHECK_LANGUAGES_KIND : "The languages the duplicate check judges for {name}. Blank means py and ts.",
     chs.SAME_LANGUAGE_KIND   : "true makes the duplicate check compare a {name} definition only with definitions in its own language. Blank means false.",
     chs.PURPOSE_RATE_KIND    : "The most purpose-line jobs the vector build of {name} may submit in an hour. Blank means no limit of its own.",
-    chs.MERGE_GATES_KIND     : "The gates the :8000 per-repo job runs for {name}, from the menu doclint, reuse and repo-command. Blank means no per-repo job. Read by code_health_settings.merge_gates.",
+    chs.MERGE_GATES_KIND     : "The gates the :8000 per-repo job runs for {name}, from the menu doclint, reuse, repo-command and docstring-presence. Blank means no per-repo job. Read by code_health_settings.merge_gates.",
     chs.MERGE_COMMAND_KIND   : "The one command the repo-command gate runs in a detached copy of {name}; `{{base}}` in it becomes the merge base. Read by code_health_settings.merge_gate_command.",
     chs.MARKDOWN_SCOPE_KIND  : "The file, relative to the root of {name}, that gives each markdown page a class for the doclint gate and the pre-commit hook. Blank means every page is a reference page. Read by code_health_settings.markdown_scope_file.",
     chs.SHADOW_ENABLED_KIND  : "Whether the live reuse lookups of {name} are queued for its shadow audit and its daily drain may run. Written false by the code-health onboarding; absent or blank is off. Read by lupin_mcp.reuse_shadow.",

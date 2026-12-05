@@ -2681,7 +2681,9 @@ class TestSuiteJob( AgenticJobBase ):
         # "reuse" (Plan 3 step C3) prints the same lines, and its unit is checks. With gating off it prints
         # "Failed: 0" and its would-be refusals under "Report-only:", so the suite reads as passed.
         # A run that could not check exits 3 with no summary, so it reads not executed, never passed.
-        if suite_type not in ( "websocket", "typescript", "presentation", "v2_eval", "typecheck", "stylelint", "doclint", "reuse", "docker_smoke", "repo-command" ):
+        # "repo-command" and "docstring-presence" are per-repo gates from repo_gates.py, which prints the same
+        # lines. The docstring unit is checks: one for the scan, one per new definition, one per file that does not parse.
+        if suite_type not in ( "websocket", "typescript", "presentation", "v2_eval", "typecheck", "stylelint", "doclint", "reuse", "docker_smoke", "repo-command", "docstring-presence" ):
             return None
         if not stdout:
             return None

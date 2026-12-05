@@ -59,7 +59,7 @@ def parse_args( argv ):
     p.add_argument( "--base-url",     default=os.environ.get( "LUPIN_SCHEDULE_BASE_URL", "http://localhost:8000" ) )
     p.add_argument( "--auto-fix",     action="store_true", help="enable TFE auto-dispatch for this run" )
     p.add_argument( "--dry-run",      action="store_true", help="queue the job but skip the pytest subprocess" )
-    p.add_argument( "--repo",         default=None,  help="a registered repo other than lupin: run its merge gates (doclint, reuse, repo-command) in a detached copy" )
+    p.add_argument( "--repo",         default=None,  help="a registered repo other than lupin: run its merge gates (doclint, reuse, repo-command, docstring-presence) in a detached copy" )
     p.add_argument( "--repo-ref",     default=None,  help="with --repo, the commit to measure; default HEAD of its checkout" )
     p.add_argument( "--repo-base",    default=None,  help="with --repo, the branch the work merges into; default main or origin/main" )
     p.add_argument( "--env",          action="append", default=[], metavar="KEY=VALUE",

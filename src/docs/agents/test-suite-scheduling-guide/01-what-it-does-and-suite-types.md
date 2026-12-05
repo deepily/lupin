@@ -117,6 +117,7 @@ suites. This is the second layer of an onboarded repo's merge gate; the first is
 | `doclint` | the package's Dart and Markdown linters, on the lines the branch changed since its merge base, with Lupin's word list |
 | `reuse` | `lupin_mcp.reuse_merge_gate` against the repo's own call log, from the merge base |
 | `repo-command` | the one command in `external repo <name> merge gate command`; `{base}` in it becomes the merge base |
+| `docstring-presence` | refuses a Python function or class the branch adds under `index source dirs` without a docstring |
 
 `doclint` holds Markdown findings to the page classes in `external repo <name> markdown scope file`.
 
@@ -126,9 +127,8 @@ repo, and a repo whose list is blank. So `lupin` itself, and an onboarded repo l
 the work merges into (default `main`, else `origin/main`). `src/scripts/submit-test-suite.py` takes them as `--repo`,
 `--repo-ref` and `--repo-base`.
 
-Each gate runs through `src/tests/run-repo-gate.sh` (module `cosa.agents.test_suite.repo_gates`). It checks the
-commit out into a detached worktree under the job's own run folder and runs the gate there. Then it removes the
-worktree. The live checkout is never measured, and the output names the commit that was. The reuse gate writes
+Each gate runs through `src/tests/run-repo-gate.sh` (module `cosa.agents.test_suite.repo_gates`), in a detached
+worktree of the commit under the job's own run folder, removed afterwards. The live checkout is never measured, and the output names the commit that was. The reuse gate writes
 `refusals.jsonl` to that run folder, on Rick's ruling of 4 December 2026. So the repo's data folder stays read-only
 in the test container. The checkouts are under the read-write `/var/external-projects` mount, and each onboarded
 repo's `reuse-review` folder is mounted read-only. The onboarding command copies both mounts from `lupin-mobile`'s.
