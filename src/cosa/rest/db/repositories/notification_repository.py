@@ -180,13 +180,30 @@ class NotificationRepository( BaseRepository[Notification] ):
             - an answered, expired or older-park card is not returned
             - returns None when there is none
         """
-        return self.session.query( Notification ).filter(
+        return self._newest_live_card(
+            now,
             Notification.payload[ "kind" ].astext    == "unpark_ask",
             Notification.payload[ "task_id" ].astext == str( task_id ),
             Notification.created_at                  >  parked_since,
+        )
+
+    def _newest_live_card( self, now: datetime, *filters ) -> Optional[Notification]:
+        """
+        The newest card that matches filters and is still waiting for an answer.
+
+        Requires:
+            - filters are the caller's own column conditions naming which card; now is aware
+
+        Ensures:
+            - a card is live while it asked a question, is created or delivered, and has not expired
+            - the caller's filters and the three live conditions go to one filter call, the caller's first
+            - returns the newest such card by created_at, or None when there is none
+        """
+        return self.session.query( Notification ).filter(
+            *filters,
             Notification.response_requested.is_( True ),
             Notification.state.in_( ( "created", "delivered" ) ),
-            Notification.expires_at                  >  now,
+            Notification.expires_at > now,
         ).order_by( desc( Notification.created_at ) ).first()
 
     def find_live_podcast_card( self, kind: str, scope_path: str, sha256: str, now: datetime, job_kind: str ) -> Optional[Notification]:
@@ -202,16 +219,13 @@ class NotificationRepository( BaseRepository[Notification] ):
             - a card is live while it asked a question, is created or delivered, and has not expired
             - an answered or expired card is not returned; returns None when there is none
         """
-        filters = [
+        return self._newest_live_card(
+            now,
             Notification.payload[ "kind" ].astext       == kind,
             Notification.payload[ "job_kind" ].astext   == job_kind,
             Notification.payload[ "scope_path" ].astext == scope_path,
             Notification.payload[ "sha256" ].astext     == sha256,
-            Notification.response_requested.is_( True ),
-            Notification.state.in_( ( "created", "delivered" ) ),
-            Notification.expires_at                     >  now,
-        ]
-        return self.session.query( Notification ).filter( *filters ).order_by( desc( Notification.created_at ) ).first()
+        )
 
     def get_by_recipient( self, recipient_id: uuid.UUID, limit: int = 100, offset: int = 0 ) -> List[Notification]:
         """

@@ -285,6 +285,8 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 
 **Code reuse review**: [**Shadow audit parts B and C (2026-12-04)**](v0.2.5/2026.12.04-shadow-audit-parts-b-c-reuse-review.md) — row `ee2b9faf`. Rulings and outcome lines for the eight definitions parts B and C added; the backfill's own draw is folded into `duplicate_check_self_consistency.draw`.
 
+**Code reuse review**: [**Five duplicate-check rows of 4 December (2026-12-04)**](v0.2.5/2026.12.04-duplicate-check-five-rows-reuse-review.md) — rows `dfbdaf0b`, `617b2098`, `4ef40594`, `0cefc937`, `1a084710`. Rulings on 26 flagged functions; the podcast and un-park card finders now share one live-card helper.
+
 **Code reuse review**: [**The merge gate checks SEARCHED lines against the receipt's shortlist (2026-12-04)**](v0.2.5/2026.12.04-reuse-shortlist-gate-review.md) — row `39c88d5c`. The ruling and outcome line for `reuse_exit_gate.receipt_shortlist`.
 
 **Code reuse review**: [**One age helper for the arbiter (2026-12-04)**](v0.2.5/2026.12.04-arbiter-age-helper-reuse-review.md) — row `4541fbbd`. The ruling and outcome line for `fleet_data_model._age_seconds`, which `fleet_render` and `idle_roster` now call in place of their own copies.
