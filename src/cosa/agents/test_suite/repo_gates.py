@@ -75,16 +75,18 @@ def run_doclint( copy, base_sha, lupin_root, out, scope_file=None ):
     return EXIT_FAILED if failed else EXIT_OK
 
 
-def run_reuse( copy, checkout, run_dir, base, out ):
+def run_reuse( copy, checkout, run_dir, base, out, since=None, shortlist_since=None ):
     """
     Judge the reuse outcome lines the branch adds, against the repo's own call log.
 
     Requires:
         - run_dir is a writable folder; base is a branch name or None for the gate's default branches
+        - since and shortlist_since are the repo's own commits, or None
 
     Ensures:
         - runs lupin_mcp.reuse_merge_gate from the merge base, reading the data folder of checkout, never of the copy
         - refusals.jsonl is written to run_dir only
+        - since exempts the lines and definitions added before it; shortlist_since turns the shortlist check on after it; None leaves each as the merge base reads it
         - returns the gate's exit code: EXIT_OK, EXIT_FAILED, or EXIT_NOT_CHECKED with the reason printed
 
     Raises:
@@ -94,6 +96,7 @@ def run_reuse( copy, checkout, run_dir, base, out ):
     data = sym_paths.data_dir( checkout )
     argv = [ "--root", str( copy ), "--data-dir", str( data ), "--log-dir", str( data / "call-log" ),
              "--refusals-dir", str( run_dir ), "--since-merge-base" ] + ( [ "--base", base ] if base else [] )
+    argv += ( [ "--since", since ] if since else [] ) + ( [ "--shortlist-since", shortlist_since ] if shortlist_since else [] )
     return reuse_merge_gate.main( argv, out )
 
 
@@ -156,7 +159,7 @@ def run_gate( config, repo, gate, run_dir, ref="HEAD", base=None, lupin_root=Non
         if base_sha is None: raise RepoGateError( f"{sha} has no merge base with {base or ', '.join( reuse_merge_gate.BASE_CANDIDATES )}" )
         out.write( f"repo {repo} gate {gate}: measured {sha}, merge base {base_sha}\n" )
         if gate == "doclint":  code = run_doclint( copy, base_sha, lupin_root or os.environ.get( "LUPIN_ROOT", "" ), out, chs.markdown_scope_file( config, repo ) )
-        elif gate == "reuse":  code = run_reuse( copy, checkout, run_dir, base, out )
+        elif gate == "reuse":  code = run_reuse( copy, checkout, run_dir, base, out, chs.reuse_merge_gate_since( config, repo ), chs.reuse_shortlist_since( config, repo ) )
         else:                  code = run_repo_command( copy, chs.merge_gate_command( config, repo ), base_sha, out )
     finally:
         release( checkout, copy )

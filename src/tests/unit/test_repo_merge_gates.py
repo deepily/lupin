@@ -7,6 +7,7 @@ Nothing calls a model.
 """
 import asyncio
 import io
+import json
 import pathlib
 import shutil
 import subprocess
@@ -509,3 +510,52 @@ def test_doclint_with_a_malformed_scope_file_is_not_checked( checkout, tmp_path 
     out = io.StringIO()
     assert rg.main( [ "--repo", "demo", "--gate", "doclint", "--run-dir", str( tmp_path / "run" ) ], out=out, config=scoped( "demo", checkout ) ) == rg.EXIT_NOT_CHECKED
     assert "REFUSING:" in out.getvalue() and "expected a class" in out.getvalue() and worktree_count( checkout ) == 1
+
+
+# ── the repo's own reuse start commits (row 9369bc30) ──────────────────────
+
+def started( checkout, kind, sha ):
+    """Ensures: the demo repo's per-repo values with one start commit set."""
+    return fake_config( { chs.repo_key( "demo", chs.CHECKOUT_PATH_WORD ) : str( checkout ),
+                          chs.repo_key( "demo", chs.MERGE_GATES_KIND )   : "doclint,reuse",
+                          chs.repo_key( "demo", kind )                   : sha } )
+
+
+def test_the_repos_shortlist_start_commit_turns_the_check_on_and_blank_leaves_it_off( checkout, fleet, tmp_path ):
+    ( fleet / "receipts" ).mkdir()
+    ( fleet / "receipts" / "5d37236290c7d93f.json" ).write_text( json.dumps( { "tool": "check_exists", "shortlist": [ { "id": "lupin_mcp.reuse_shadow.sweep_of" } ] } ), encoding="utf-8" )
+    commit_doc( checkout, "review.md", GOOD, rulings=False )
+    start = git( checkout, "rev-parse", "HEAD" ).strip()
+    ( checkout / "late.md" ).write_text( f"RULING demo:pkg.late :: DUPLICATE :: reuse-receipt: 5d37236290c7d93f\nSEARCHED demo:pkg.late :: {SID} :: none :: nothing near it\n", encoding="utf-8" )
+    git( checkout, "add", "late.md" )
+    git( checkout, "commit", "-q", "-m", "late" )
+    off = io.StringIO()
+    rg.run_gate( settings( "demo", checkout ), "demo", "reuse", tmp_path / "off", out=off )
+    assert "Total Tests" in off.getvalue() and "is on the shortlist" not in off.getvalue(), "the control: blank leaves the check off"
+    config = started( checkout, chs.SHORTLIST_SINCE_KIND, start )
+    on = io.StringIO()
+    assert rg.run_gate( config, "demo", "reuse", tmp_path / "on", out=on ) == rg.EXIT_FAILED
+    assert "demo:pkg.late: lupin_mcp.reuse_shadow.sweep_of is on the shortlist" in on.getvalue()
+
+
+def test_the_repos_since_commit_exempts_the_lines_before_it( checkout, fleet, tmp_path ):
+    commit_doc( checkout, "review.md", GOOD, NOT_IN_LOG )
+    start = git( checkout, "rev-parse", "HEAD" ).strip()
+    config = started( checkout, chs.REUSE_SINCE_KIND, start )
+    out = io.StringIO()
+    assert rg.run_gate( config, "demo", "reuse", tmp_path / "run", out=out ) == rg.EXIT_OK and "REFUSED" not in out.getvalue()
+
+
+@pytest.mark.parametrize( "kind, reader", [ ( chs.REUSE_SINCE_KIND, chs.reuse_merge_gate_since ), ( chs.SHORTLIST_SINCE_KIND, chs.reuse_shortlist_since ) ] )
+def test_a_start_commit_setting_reads_blank_as_off_and_refuses_a_value_that_is_not_a_commit( kind, reader ):
+    assert reader( fake_config( {} ), "demo" ) is None
+    assert reader( fake_config( { chs.repo_key( "demo", kind ): " abc1234 " } ), "demo" ) == "abc1234"
+    with pytest.raises( chs.CodeHealthSettingError, match=f"external repo demo {kind}: 'main' is not a commit" ):
+        reader( fake_config( { chs.repo_key( "demo", kind ): "main" } ), "demo" )
+
+
+def test_the_shipped_ini_leaves_both_start_commits_off_for_every_repo():
+    from cosa.config.configuration_manager import ConfigurationManager
+    config = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
+    assert [ chs.reuse_merge_gate_since( config, n ) for n in ( "lupin", "lupin-mobile" ) ] == [ None, None ]
+    assert [ chs.reuse_shortlist_since( config, n ) for n in ( "lupin", "lupin-mobile" ) ] == [ None, None ]

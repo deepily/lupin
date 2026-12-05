@@ -18,14 +18,14 @@ def keys( text ):
     return sorted( f"external repo {m.group( 1 )} {m.group( 2 )}" for m in KEY_LINE.finditer( text ) ) + [ chs.DATA_SUBDIR_KEY ] * len( GLOBAL.findall( text ) )
 
 
-def test_the_ini_holds_eighteen_per_repo_keys_for_lupin_and_one_global_key():
+def test_the_ini_holds_twenty_per_repo_keys_for_lupin_and_one_global_key():
     """The literal counts come from the INI text, not from the table."""
     second = sorted( f"external repo lupin-mobile {kind}" for kind in (          # the mobile app sets every per-repo kind
         "index languages", "index source dirs", "index test dirs", "index exclude", "index exclude files", "wiki dir", "filed title prefix", "duplicate check ceiling",
         "jev token limit", "triage owner", "accountable manager", "duplicate check daily cap", "duplicate check languages", "duplicate check same language only", "purpose jobs per hour",
-        "merge gates", "merge gate command", "markdown scope file" ) )
+        "merge gates", "merge gate command", "markdown scope file", "reuse merge gate since", "reuse shortlist since" ) )
     found  = keys( read( "/src/conf/lupin-app.ini" ) )
-    assert len( found ) == 19 + len( second )
+    assert len( found ) == 21 + len( second )
     assert [ k for k in found[ :-1 ] if not k.startswith( "external repo lupin " ) ] == second
     assert [ k for k in found[ :-1 ] if k.startswith( "external repo lupin " ) ] == sorted( chs.repo_key( "lupin", k ) for k in chs.PER_REPO_KINDS )
     assert found[ -1 ] == chs.DATA_SUBDIR_KEY
@@ -58,7 +58,7 @@ def test_every_code_health_key_read_in_code_is_in_the_table():
         if re.search( r"^DATA_SUBDIR_KEY\s*=", text, re.MULTILINE ): readers.append( rel )
     assert seen and seen <= known, f"unlisted kind: {seen - known}"
     assert readers == [ "src/cosa/repo/code_health_settings.py" ]
-    assert len( re.findall( r'^[A-Z_]+_KIND\s*= "', read( "/" + readers[ 0 ] ), re.MULTILINE ) ) == 18
+    assert len( re.findall( r'^[A-Z_]+_KIND\s*= "', read( "/" + readers[ 0 ] ), re.MULTILINE ) ) == 20
 
 
 # kind -> the texts one production module holds when it acts on the setting. Matched outside code_health_settings.py.
@@ -81,6 +81,8 @@ READER_OF = {
     chs.MERGE_GATES_KIND     : ( "chs.merge_gates(", ),
     chs.MERGE_COMMAND_KIND   : ( "chs.merge_gate_command(", ),
     chs.MARKDOWN_SCOPE_KIND  : ( "chs.markdown_scope_file(", ),
+    chs.REUSE_SINCE_KIND     : ( "chs.reuse_merge_gate_since(", ),
+    chs.SHORTLIST_SINCE_KIND : ( "chs.reuse_shortlist_since(", ),
 }
 # Settings whose production reader lands with another step of the plan. A kind leaves this set when its reader merges.
 PENDING = set()

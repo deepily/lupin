@@ -35,7 +35,9 @@ PURPOSE_RATE_KIND    = "purpose jobs per hour"
 MERGE_GATES_KIND     = "merge gates"
 MERGE_COMMAND_KIND   = "merge gate command"
 MARKDOWN_SCOPE_KIND  = "markdown scope file"
-PER_REPO_KINDS   = ( LANGUAGES_KIND, SOURCE_DIRS_KIND, TEST_DIRS_KIND, EXCLUDE_KIND, EXCLUDE_FILES_KIND, WIKI_DIR_KIND, TITLE_KIND, CEILING_KIND, JEV_LIMIT_KIND, OWNER_KIND, MANAGER_KIND, DAILY_CAP_KIND, CHECK_LANGUAGES_KIND, SAME_LANGUAGE_KIND, PURPOSE_RATE_KIND, MERGE_GATES_KIND, MERGE_COMMAND_KIND, MARKDOWN_SCOPE_KIND )
+REUSE_SINCE_KIND     = "reuse merge gate since"
+SHORTLIST_SINCE_KIND = "reuse shortlist since"
+PER_REPO_KINDS   = ( LANGUAGES_KIND, SOURCE_DIRS_KIND, TEST_DIRS_KIND, EXCLUDE_KIND, EXCLUDE_FILES_KIND, WIKI_DIR_KIND, TITLE_KIND, CEILING_KIND, JEV_LIMIT_KIND, OWNER_KIND, MANAGER_KIND, DAILY_CAP_KIND, CHECK_LANGUAGES_KIND, SAME_LANGUAGE_KIND, PURPOSE_RATE_KIND, MERGE_GATES_KIND, MERGE_COMMAND_KIND, MARKDOWN_SCOPE_KIND, REUSE_SINCE_KIND, SHORTLIST_SINCE_KIND )
 MERGE_GATE_MENU  = ( "doclint", "reuse", "repo-command" )
 CHECKOUT_PATH_WORD = "path"
 DATA_SUBDIR_KEY  = "code health data subdir"
@@ -381,6 +383,51 @@ def markdown_scope_file( config, name ):
         - CodeHealthSettingError naming the key for an absolute path or one with `..`
     """
     return optional_relative_path( config, name, MARKDOWN_SCOPE_KIND )
+
+
+def optional_commit( config, name, kind ):
+    """
+    Read one per-repo key that holds a commit, or nothing.
+
+    Ensures:
+        - returns the stripped commit text, or None when the key is blank or absent
+        - a commit is 7 to 40 lowercase hexadecimal characters; whether git knows it is the reader's caller to check
+
+    Raises:
+        - CodeHealthSettingError naming the key for a value that is not a commit
+    """
+    key  = repo_key( name, kind )
+    text = read_text( config, key )
+    if not text: return None
+    if not re.fullmatch( r"[0-9a-f]{7,40}", text ): raise CodeHealthSettingError( f"{key}: {text!r} is not a commit" )
+    return text
+
+
+def reuse_merge_gate_since( config, name ):
+    """
+    Read the commit after which the :8000 reuse gate checks the repo's lines and definitions.
+
+    Ensures:
+        - returns the commit, or None, which checks everything since the merge base
+        - plays the part of Lupin's own `reuse merge gate since` for another repo
+
+    Raises:
+        - CodeHealthSettingError naming the key for a value that is not a commit
+    """
+    return optional_commit( config, name, REUSE_SINCE_KIND )
+
+
+def reuse_shortlist_since( config, name ):
+    """
+    Read the commit after which the :8000 reuse gate judges searched lines on the shortlist.
+
+    Ensures:
+        - returns the commit, or None, which leaves the shortlist check off
+
+    Raises:
+        - CodeHealthSettingError naming the key for a value that is not a commit
+    """
+    return optional_commit( config, name, SHORTLIST_SINCE_KIND )
 
 
 def jev_token_limit( config, name ):

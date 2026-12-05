@@ -102,10 +102,22 @@ def read_since( ini, key=SINCE_KEY ):
     Raises:
         - ValueError when the key holds something that is not a hexadecimal commit
     """
-    raw = fleet_cap_ini_io.read_value_from_disk( ini if ini is not None else gate.ini_path(), key )
-    if raw is None or not raw.strip(): return None
-    if not SHA_RE.fullmatch( raw.strip() ): raise ValueError( f"`{key}` holds {raw!r}, which is not a commit" )
-    return raw.strip()
+    return given_commit( key, fleet_cap_ini_io.read_value_from_disk( ini if ini is not None else gate.ini_path(), key ) )
+
+
+def given_commit( flag, text ):
+    """
+    Check a commit given on the command line or held by a key.
+
+    Ensures:
+        - returns None for None or blank text, else the stripped commit
+
+    Raises:
+        - ValueError naming the flag or key when the text is not a hexadecimal commit
+    """
+    if text is None or not text.strip(): return None
+    if not SHA_RE.fullmatch( text.strip() ): raise ValueError( f"`{flag}` holds {text!r}, which is not a commit" )
+    return text.strip()
 
 
 def resolve_base( root, names=None ):
@@ -381,6 +393,7 @@ def main( argv=None, out=None ):
         - returns 3 with the reason on `out`, and no summary block, when the gate could not check, so the job reads the run as not executed
         - returns 1 only when gating is true and a line is refused or a definition has no outcome line
         - with --since-merge-base the since keys are not read, so every line and definition since the merge base is checked; the shortlist check needs a since commit, so it is off
+        - --since and --shortlist-since take the place of their keys, with or without --since-merge-base; that is how another repo's own commits reach the gate
         - with --refusals-dir refusals.jsonl is written there, and the data folder is only read
     """
     ap = argparse.ArgumentParser( description="Judge the REUSE-OUTCOME lines a branch adds, for the merge pyramid." )
@@ -391,6 +404,8 @@ def main( argv=None, out=None ):
     ap.add_argument( "--log-dir", default=None )
     ap.add_argument( "--ini", default=None, help="the configuration file holding `reuse review gating`" )
     ap.add_argument( "--since-merge-base", action="store_true", help="check every line and definition the branch adds since its merge base, ignoring the since keys, which name Lupin commits. The :8000 per-repo job passes it for another repo" )
+    ap.add_argument( "--since", default=None, help="a commit after which lines and definitions are checked; read even with --since-merge-base. The :8000 per-repo job passes the repo's own key" )
+    ap.add_argument( "--shortlist-since", default=None, help="a commit after which SEARCHED lines are judged on the receipt's shortlist; read even with --since-merge-base. The :8000 per-repo job passes the repo's own key" )
     ap.add_argument( "--refusals-dir", default=None, help="the folder refusals.jsonl is written to; default is the data folder. The :8000 per-repo job passes its run folder" )
     a    = ap.parse_args( argv )
     out  = out if out is not None else sys.stdout
@@ -399,7 +414,10 @@ def main( argv=None, out=None ):
     if flag is None:
         print( f"REFUSING: `{gate.GATING_KEY}` could not be read. Nothing was checked.", file=out )
         return EXIT_NOT_CHECKED
-    try: since, searched_since, shortlist_since = ( None, None, None ) if a.since_merge_base else ( read_since( a.ini ), read_since( a.ini, SEARCHED_SINCE_KEY ), read_since( a.ini, SHORTLIST_SINCE_KEY ) )
+    try:
+        since, searched_since, shortlist_since = ( None, None, None ) if a.since_merge_base else ( read_since( a.ini ), read_since( a.ini, SEARCHED_SINCE_KEY ), read_since( a.ini, SHORTLIST_SINCE_KEY ) )
+        since           = given_commit( "--since", a.since ) or since
+        shortlist_since = given_commit( "--shortlist-since", a.shortlist_since ) or shortlist_since
     except ValueError as e:
         print( f"REFUSING: {e}. Nothing was checked.", file=out )
         return EXIT_NOT_CHECKED

@@ -1283,3 +1283,55 @@ SEARCHED cosa.repo.code_health_settings.index_exclude_files :: rs-f81511c096 :: 
 SEARCHED cosa.repo.code_health_settings.index_exclude_files :: rs-f81511c096 :: cosa.rest.routers.docs_files._resolve_scoped :: UNRELATED :: the doc viewer's scope resolution
 RULING cosa.repo.code_health_settings.index_exclude_files :: DISTINCT a named reader of one new key, over the shared relative_paths :: reuse-receipt: d05c2cead44434f6 :: search: rs-f81511c096
 REUSE-OUTCOME d05c2cead44434f6 :: rs-f81511c096 :: WROTE_NEW the reader of the index exclude files key, one call to relative_paths :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
+
+## Reuse review: the per-repo reuse start commits (plan section 6.3, step 3, row 9369bc30)
+
+Two per-repo keys, `external repo <name> reuse merge gate since` and `reuse shortlist since`, give another repo the start commits Lupin's global keys give Lupin. The :8000 per-repo reuse step passes them to the gate as `--since` and `--shortlist-since`, which the gate reads even with `--since-merge-base`. Both ship blank, so no repo changes until it opts in.
+
+SEARCHED cosa.repo.code_health_settings.optional_commit :: rs-3fe7407594 :: cosa.repo.symindex.librarian_tick.read_value :: UNRELATED :: reads one raw value fresh from the file, with no commit check
+SEARCHED cosa.repo.code_health_settings.optional_commit :: rs-3fe7407594 :: cosa.repo.code_health_settings.read_text :: RELATED :: the raw read this calls
+SEARCHED cosa.repo.code_health_settings.optional_commit :: rs-3fe7407594 :: cosa.repo.code_health_settings.reuse_shortlist_since :: RELATED :: a named reader that calls this
+SEARCHED cosa.repo.code_health_settings.optional_commit :: rs-3fe7407594 :: cosa.repo.code_health_settings.reuse_merge_gate_since :: RELATED :: a named reader that calls this
+SEARCHED cosa.repo.code_health_settings.optional_commit :: rs-3fe7407594 :: cosa.agents.io_models.field_validators.require_nonempty :: UNRELATED :: refuses a blank field; a blank key here means off
+SEARCHED cosa.repo.code_health_settings.optional_commit :: rs-3fe7407594 :: cosa.repo.branch_analyzer.config_loader.ConfigLoader.get :: UNRELATED :: the branch analyzer's YAML lookup
+SEARCHED cosa.repo.code_health_settings.optional_commit :: rs-3fe7407594 :: cosa.repo.code_health_settings.CodeHealthSettingError :: RELATED :: the error a bad commit raises
+SEARCHED cosa.repo.code_health_settings.optional_commit :: rs-3fe7407594 :: cosa.repo.code_health_settings.repo_settings :: UNRELATED :: the index and wiki settings dict; the reuse commits are read where the gate runs
+SEARCHED cosa.repo.code_health_settings.optional_commit :: rs-3fe7407594 :: lupin_mcp.reuse_needset.draft.SharedLedger.get :: UNRELATED :: a ledger lookup in the need-set drafts
+SEARCHED cosa.repo.code_health_settings.optional_commit :: rs-3fe7407594 :: cosa.rest.flow_ratio_settings._ini_value :: UNRELATED :: a fallback read that never raises
+SEARCHED cosa.repo.code_health_settings.optional_commit :: rs-3fe7407594 :: lupin_mcp.reuse_merge_gate.given_commit :: RELATED :: the same seven to forty hex check on Lupin's own keys and flags; this module sits below lupin_mcp and cannot import it
+RULING cosa.repo.code_health_settings.optional_commit :: DISTINCT the per-repo reader layer, which raises the settings error naming the key; given_commit raises ValueError in the gate :: reuse-receipt: 8b43c452271462db :: search: rs-3fe7407594
+REUSE-OUTCOME 8b43c452271462db :: rs-3fe7407594 :: WROTE_NEW reads one per-repo commit key, blank meaning off :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
+
+SEARCHED cosa.repo.code_health_settings.reuse_merge_gate_since :: rs-727b9414e3 :: cosa.repo.code_health_settings.optional_commit :: RELATED :: called here
+SEARCHED cosa.repo.code_health_settings.reuse_merge_gate_since :: rs-727b9414e3 :: lupin_mcp.reuse_merge_gate.read_since :: RELATED :: Lupin's own global key of the same meaning, read from the INI file
+SEARCHED cosa.repo.code_health_settings.reuse_merge_gate_since :: rs-727b9414e3 :: lupin_mcp.code_health_onboard.check_values :: RELATED :: runs every per-repo reader during onboarding
+SEARCHED cosa.repo.code_health_settings.reuse_merge_gate_since :: rs-727b9414e3 :: cosa.repo.code_health_settings.repo_settings :: UNRELATED :: the index and wiki settings dict
+SEARCHED cosa.repo.code_health_settings.reuse_merge_gate_since :: rs-727b9414e3 :: lupin_mcp.reuse_merge_gate._git :: UNRELATED :: runs a git command
+SEARCHED cosa.repo.code_health_settings.reuse_merge_gate_since :: rs-727b9414e3 :: cosa.repo.code_health_settings.read_text :: RELATED :: the raw read under optional_commit
+SEARCHED cosa.repo.code_health_settings.reuse_merge_gate_since :: rs-727b9414e3 :: cosa.repo.code_health_settings.reuse_shortlist_since :: RELATED :: its sibling reader
+SEARCHED cosa.repo.code_health_settings.reuse_merge_gate_since :: rs-727b9414e3 :: lupin_mcp.reuse_merge_gate.effective_base :: RELATED :: turns the commit into the base the gate reads from
+SEARCHED cosa.repo.code_health_settings.reuse_merge_gate_since :: rs-727b9414e3 :: lupin_mcp.reuse_mcp_server._reuse_call :: UNRELATED :: the reuse server's call wrapper
+SEARCHED cosa.repo.code_health_settings.reuse_merge_gate_since :: rs-727b9414e3 :: cosa.repo.doc_lint.range_gate.committed_epoch_text :: UNRELATED :: reads the doc-lint epoch file at a commit
+RULING cosa.repo.code_health_settings.reuse_merge_gate_since :: DISTINCT a named reader of one new key, over the shared optional_commit :: reuse-receipt: 51f2fc4bd94782b3 :: search: rs-727b9414e3
+REUSE-OUTCOME 51f2fc4bd94782b3 :: rs-727b9414e3 :: WROTE_NEW the reader of the repo's reuse merge gate since key, one call to optional_commit :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
+
+SEARCHED cosa.repo.code_health_settings.reuse_shortlist_since :: rs-400f30aff3 :: lupin_mcp.reuse_merge_gate.read_since :: RELATED :: reads Lupin's global reuse shortlist since key
+SEARCHED cosa.repo.code_health_settings.reuse_shortlist_since :: rs-400f30aff3 :: cosa.repo.code_health_settings.optional_commit :: RELATED :: called here
+SEARCHED cosa.repo.code_health_settings.reuse_shortlist_since :: rs-400f30aff3 :: cosa.repo.code_health_settings.reuse_merge_gate_since :: RELATED :: its sibling reader
+SEARCHED cosa.repo.code_health_settings.reuse_shortlist_since :: rs-400f30aff3 :: cosa.repo.code_health_settings.read_text :: RELATED :: the raw read under optional_commit
+SEARCHED cosa.repo.code_health_settings.reuse_shortlist_since :: rs-400f30aff3 :: cosa.agents.test_suite.repo_gates.run_reuse :: RELATED :: passes the commit to the gate
+SEARCHED cosa.repo.code_health_settings.reuse_shortlist_since :: rs-400f30aff3 :: cosa.repo.code_health_settings.repo_settings :: UNRELATED :: the index and wiki settings dict
+SEARCHED cosa.repo.code_health_settings.reuse_shortlist_since :: rs-400f30aff3 :: lupin_mcp.reuse_merge_gate.run :: RELATED :: judges SEARCHED lines on the shortlist after the commit
+SEARCHED cosa.repo.code_health_settings.reuse_shortlist_since :: rs-400f30aff3 :: lupin_mcp.code_health_onboard.check_values :: UNRELATED :: the onboarding check, which this does not change
+SEARCHED cosa.repo.code_health_settings.reuse_shortlist_since :: rs-400f30aff3 :: cosa.repo.doc_lint.range_gate.committed_epoch_text :: UNRELATED :: reads the doc-lint epoch file at a commit
+SEARCHED cosa.repo.code_health_settings.reuse_shortlist_since :: rs-400f30aff3 :: cosa.repo.code_health_settings.CodeHealthSettingError :: RELATED :: the error a bad commit raises
+RULING cosa.repo.code_health_settings.reuse_shortlist_since :: DISTINCT a named reader of one new key, over the shared optional_commit :: reuse-receipt: db802bb674d886a1 :: search: rs-400f30aff3
+REUSE-OUTCOME db802bb674d886a1 :: rs-400f30aff3 :: WROTE_NEW the reader of the repo's reuse shortlist since key, one call to optional_commit :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
+
+SEARCHED lupin_mcp.reuse_merge_gate.given_commit :: rs-4f5b4a2f99 :: cosa.agents.io_models.field_validators.require_nonempty :: UNRELATED :: refuses a blank field; blank here means no commit
+SEARCHED lupin_mcp.reuse_merge_gate.given_commit :: rs-4f5b4a2f99 :: cosa.repo.code_health_settings.optional_commit :: RELATED :: the same check in the settings layer, which raises the settings error
+SEARCHED lupin_mcp.reuse_merge_gate.given_commit :: rs-4f5b4a2f99 :: cosa.agents.io_models.xml_models.ReceptionistResponse.validate_answer_not_empty :: UNRELATED :: a model field check
+SEARCHED lupin_mcp.reuse_merge_gate.given_commit :: rs-4f5b4a2f99 :: lupin_mcp.reuse_needset.schema._text :: UNRELATED :: tests for a non-empty string
+SEARCHED lupin_mcp.reuse_merge_gate.given_commit :: rs-4f5b4a2f99 :: lupin_mcp.reuse_needset.source_at.full_sha :: UNRELATED :: asks git for the full sha; this only checks the text
+RULING lupin_mcp.reuse_merge_gate.given_commit :: DISTINCT the check read_since did inline, moved out so the command-line flags share it; read_since now calls it :: reuse-receipt: b57ebb87ad63f992 :: search: rs-4f5b4a2f99
+REUSE-OUTCOME b57ebb87ad63f992 :: rs-4f5b4a2f99 :: WROTE_NEW checks a commit given by a flag or a key; read_since now calls it :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3

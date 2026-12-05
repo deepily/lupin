@@ -780,3 +780,53 @@ def test_since_merge_base_runs_with_gating_on_and_every_since_key_empty( repo, d
     out = io.StringIO()
     assert mg.main( [ "--root", str( repo ), "--data-dir", str( data ), "--ini", ini( tmp_path ), "--since-merge-base" ], out=out ) == 0
     assert "REUSE GATE PASSED" in out.getvalue()
+
+
+# ── another repo's own start commits, passed on the command line (row 9369bc30) ──
+
+def two_rulings( repo, data ):
+    """Ensures: commits two rulings that miss the shortlisted line; returns the first one's sha."""
+    ( data / "receipts" ).mkdir()
+    ( data / "receipts" / f"{RID}.json" ).write_text( json.dumps( { "tool": "check_exists", "shortlist": [ { "id": "lupin_mcp.reuse_shadow.sweep_of" } ] } ), encoding="utf-8" )
+    commit_doc( repo, "review.md", GOOD, rulings=False )
+    for name in ( "early", "late" ):
+        ( repo / f"{name}.md" ).write_text( f"RULING repo:pkg.mod.{name} :: DUPLICATE :: reuse-receipt: {RID}\nSEARCHED repo:pkg.mod.{name} :: {SID} :: none :: nothing near it\n", encoding="utf-8" )
+        git( repo, "add", f"{name}.md" )
+        git( repo, "commit", "-q", "-m", name )
+        if name == "early": flip = sha_of( repo )
+    return flip
+
+
+def test_shortlist_since_on_the_command_line_turns_the_shortlist_check_on_under_since_merge_base( repo, data, tmp_path ):
+    flip = two_rulings( repo, data )
+    code, text = run( repo, data, tmp_path, "--since-merge-base" )
+    assert "is on the shortlist" not in text and "MISSING" not in text, "the control: no start commit leaves the check off"
+    code, text = run( repo, data, tmp_path, "--since-merge-base", "--shortlist-since", flip )
+    assert code == 1 and "repo:pkg.mod.late: lupin_mcp.reuse_shadow.sweep_of is on the shortlist" in text and "repo:pkg.mod.early" not in text
+
+
+def test_since_on_the_command_line_exempts_what_came_before_it_under_since_merge_base( repo, data, tmp_path ):
+    ( repo / "old.md" ).write_text( f"RULING repo:pkg.mod.bare :: DUPLICATE :: reuse-receipt: {RID}\n", encoding="utf-8" )
+    git( repo, "add", "old.md" )
+    git( repo, "commit", "-q", "-m", "old ruling" )
+    since = sha_of( repo )
+    commit_doc( repo, "new.md", GOOD )
+    code, text = run( repo, data, tmp_path, "--since-merge-base" )
+    assert code == 1 and "repo:pkg.mod.bare has a RULING line and no SEARCHED line" in text
+    code, text = run( repo, data, tmp_path, "--since-merge-base", "--since", since )
+    assert code == 0 and "no SEARCHED line" not in text
+
+
+@pytest.mark.parametrize( "flag", [ "--since", "--shortlist-since" ] )
+def test_a_command_line_start_that_is_not_a_commit_is_not_checked_and_names_the_flag( repo, data, tmp_path, flag ):
+    commit_doc( repo, "review.md", GOOD )
+    code, text = run( repo, data, tmp_path, "--since-merge-base", flag, "main~1" )
+    assert code == 3 and f"`{flag}` holds 'main~1', which is not a commit" in text and "Total Tests" not in text
+
+
+def test_a_shortlist_start_git_cannot_diff_is_not_checked_and_names_the_commit( repo, data, tmp_path, monkeypatch ):
+    flip = two_rulings( repo, data )
+    real = mg.added_text_by_file
+    monkeypatch.setattr( mg, "added_text_by_file", lambda root, sha: None if sha == flip else real( root, sha ) )
+    code, text = run( repo, data, tmp_path, "--since-merge-base", "--shortlist-since", flip )
+    assert code == 3 and f"git could not diff {flip} against HEAD" in text and "Total Tests" not in text
