@@ -634,9 +634,18 @@ def test_cron_job_sh_puts_the_chosen_interpreter_first_so_a_jobs_own_python3_is_
     ( venv / "python3" ).write_text( "#!/bin/sh\nexit 0\n" )
     for exe in ( "python", "python3" ): ( venv / exe ).chmod( 0o755 )
     script = str( pathlib.Path( REAL_ROOT ) / "src/scripts/cron-job.sh" )
-    ran    = subprocess.run( [ "env", "-i", f"HOME={home}", f"LUPIN_ROOT={tmp_path / 'checkout'}", script, "x" ], capture_output=True, text=True, timeout=60 )
+    run    = lambda: subprocess.run( [ "env", "-i", f"HOME={home}", f"LUPIN_ROOT={tmp_path / 'checkout'}", script, "x" ], capture_output=True, text=True, timeout=60 )
+    ran    = run()
     assert ran.returncode == 0, ran.stderr
     assert ran.stdout.strip().splitlines()[ -1 ] == str( venv / "python3" ), ran.stdout
+    # The dev host's secrets file sets PATH outright; the chosen interpreter must still come first after it.
+    cron_env = home / ".lupin" / "cron.env"
+    cron_env.parent.mkdir()
+    cron_env.write_text( "PATH=/usr/local/bin:/usr/bin:/bin\n" )
+    cron_env.chmod( 0o600 )
+    ran    = run()
+    assert ran.returncode == 0, ran.stderr
+    assert ran.stdout.strip().splitlines()[ -1 ] == str( venv / "python3" ), "a secrets file that sets PATH must not undo the choice"
 
 
 def test_job_run_main_imports_exactly_what_load_runtime_imports( monkeypatch ):

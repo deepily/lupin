@@ -44,11 +44,6 @@ for candidate in "$ROOT/.venv/bin/python" "${HOME:-}/.venv-lupin-mcp/bin/python"
 done
 if [ -z "$PYTHON" ]; then echo "cron-job.sh: no interpreter that can import what job_run needs${WHY}" >&2; exit 1; fi
 if [ "$JOB" = "--which-python" ]; then echo "$PYTHON"; exit 0; fi
-# A job's own script may call `python3` itself; the context tick runs its whole body that way. Without this line that
-# is /usr/bin/python3, which on the test VM cannot import cosa.utils.util (no `regex`), so the tick found no operator
-# to warn and an over-budget seat never reached a person (row f2ba07b9). The chosen interpreter's folder goes first,
-# so `python3` and `python` in a job name the interpreter that passed the probe above.
-export PATH="$( dirname "$PYTHON" ):$PATH"
 
 ENV_FILE="${LUPIN_CRON_ENV:-${HOME:-}/.lupin/cron.env}"
 if [ -e "$ENV_FILE" ]; then
@@ -62,6 +57,12 @@ if [ -e "$ENV_FILE" ]; then
     set +a
 fi
 
+# A job's own script may call `python3` itself; the context tick runs its whole body that way. Without this line that
+# is /usr/bin/python3, which on the test VM cannot import cosa.utils.util (no `regex`), so the tick found no operator
+# to warn and an over-budget seat never reached a person (row f2ba07b9). The chosen interpreter's folder goes first,
+# so `python3` and `python` in a job name the interpreter that passed the probe above. It comes after the
+# secrets file because that file may set PATH outright; the dev host's does.
+export PATH="$( dirname "$PYTHON" ):$PATH"
 export LUPIN_ROOT="$ROOT"
 export PYTHONPATH="$ROOT/src${PYTHONPATH:+:$PYTHONPATH}"
 cd "$ROOT" || exit 1
