@@ -163,3 +163,10 @@ def test_no_source_dirs_is_not_checked( repo ):
 def test_a_git_failure_raises_with_the_command_named( repo ):
     path, _base = repo
     with pytest.raises( RuntimeError, match="git diff .* failed" ): check( path, "0" * 40 )
+
+
+def test_a_definition_under_an_if_or_a_try_is_listed_and_one_nested_in_a_function_is_not():
+    source = ( "import sys\nif sys.version_info:\n    def guarded():\n        return 1\n"
+               "try:\n    class Tried:\n        def method( self ):\n            '''Ensures: one.'''\n            return 1\nexcept ImportError:\n    pass\n"
+               "def outer():\n    '''Ensures: one.'''\n    def inner():\n        return 1\n    return inner\n" )
+    assert rg._definitions( source ) == { "guarded": ( 3, False ), "Tried": ( 6, False ), "Tried.method": ( 7, True ), "outer": ( 12, True ) }

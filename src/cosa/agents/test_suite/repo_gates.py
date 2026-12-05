@@ -21,7 +21,9 @@ import sys
 
 from cosa.repo import code_health_settings as chs
 from cosa.repo.doc_lint import markdown_scope
+from cosa.repo.doc_lint import range_gate
 from cosa.repo.symindex import paths as sym_paths
+from cosa.repo.symindex import py_index
 from cosa.repo.symindex.candidates import errors as cand_errors
 from lupin_mcp.reuse_harness.commands import run_command
 from lupin_mcp.reuse_needset import errors as needset_errors
@@ -76,21 +78,6 @@ def run_doclint( copy, base_sha, lupin_root, out, scope_file=None ):
     return EXIT_FAILED if failed else EXIT_OK
 
 
-def _git_out( copy, args ):
-    """
-    Run one git command in copy and return its standard output.
-
-    Ensures:
-        - returns git's standard output as text
-
-    Raises:
-        - RuntimeError naming the command and git's message when git exits non-zero
-    """
-    done = subprocess.run( [ "git", "-C", str( copy ) ] + args, capture_output=True, text=True )
-    if done.returncode != 0: raise RuntimeError( f"git {' '.join( args )} failed: {done.stderr.strip()}" )
-    return done.stdout
-
-
 def _is_test_path( path, test_dirs ):
     """
     Say whether a repo-relative path is a test file.
@@ -109,21 +96,14 @@ def _definitions( source ):
 
     Ensures:
         - returns { qualified name: ( line, has docstring ) } for module-level functions and classes, and the methods and classes nested in classes
+        - the walk is the symbol index's own (py_index._walk_scope), so a definition under an if, a try or a loop is listed too
         - a function or class nested inside a function is not listed, because it cannot be reached from another module
         - returns None when the source does not parse
     """
     try: tree = ast.parse( source )
     except SyntaxError: return None
-    found = {}
-    def walk( body, prefix ):
-        """Ensures: records each definition of body under prefix, and descends into classes only."""
-        for node in body:
-            if isinstance( node, ( ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef ) ):
-                name          = prefix + node.name
-                found[ name ] = ( node.lineno, ast.get_docstring( node ) is not None )
-                if isinstance( node, ast.ClassDef ): walk( node.body, name + "." )
-    walk( tree.body, "" )
-    return found
+    return { ".".join( parts ): ( node.lineno, ast.get_docstring( node ) is not None )
+             for parts, node, _ in py_index._walk_scope( tree.body, [], False, True ) if "<locals>" not in parts }
 
 
 def run_docstring_presence( copy, base_sha, source_dirs, test_dirs, out ):
@@ -148,7 +128,7 @@ def run_docstring_presence( copy, base_sha, source_dirs, test_dirs, out ):
         - RuntimeError when git fails
     """
     if not source_dirs: raise RepoGateError( "no source dirs are set (`index source dirs`), so there is nothing to check" )
-    raw     = _git_out( copy, [ "diff", "--name-status", "-z", "-M", "--diff-filter=AMR", base_sha, "HEAD", "--" ] + list( source_dirs ) )
+    raw     = range_gate.git( copy, "diff", "--name-status", "-z", "-M", "--diff-filter=AMR", base_sha, "HEAD", "--", *source_dirs )
     fields  = raw.split( "\0" )
     total   = 1
     failed  = 0
@@ -158,12 +138,12 @@ def run_docstring_presence( copy, base_sha, source_dirs, test_dirs, out ):
         if status.startswith( "R" ): old, new, i = fields[ i + 1 ], fields[ i + 2 ], i + 3
         else:                        old, new, i = fields[ i + 1 ], fields[ i + 1 ], i + 2
         if not new.endswith( ".py" ) or _is_test_path( new, test_dirs ): continue
-        now = _definitions( _git_out( copy, [ "show", f"HEAD:{new}" ] ) )
+        now = _definitions( range_gate.git( copy, "show", f"HEAD:{new}" ) )
         if now is None:
             total += 1; failed += 1
             out.write( f"{new}: does not parse, so its definitions cannot be checked\n" )
             continue
-        held = {} if status.startswith( "A" ) else ( _definitions( _git_out( copy, [ "show", f"{base_sha}:{old}" ] ) ) or {} )
+        held = {} if status.startswith( "A" ) else ( _definitions( range_gate.git( copy, "show", f"{base_sha}:{old}" ) ) or {} )
         for name, ( line, documented ) in sorted( now.items(), key=lambda kv: kv[ 1 ][ 0 ] ):
             if name in held: continue
             total += 1

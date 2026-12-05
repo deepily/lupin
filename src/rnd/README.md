@@ -260,7 +260,7 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 **Code reuse review**: [**The ascending DM inbox cursor (2026-12-05)**](v0.2.5/2026.12.05-dm-list-order-cursor-reuse-review.md) — row `8b070e4b`. The ruling and outcome line for the order and cursor check of GET /api/dm/list.
 
 **Code reuse review**: [**The task origin_ref lookup, the repeat-copy 409 and the ticket copier (2026-12-05)**](v0.2.5/2026.12.05-task-origin-ref-reuse-review.md) — row `a6d74da7`. The rulings and outcome lines for steps 1 and 2 of the VM-to-dev ticket copier.
-**Code reuse review**: [**The per-repo model transport (2026-12-05)**](v0.2.5/2026.12.05-model-transport-agy-reuse-review.md) — row `b6f06600`. The rulings and outcome lines for routing the judge and the purpose writer through AGY.
+**Code reuse review**: [**The per-repo model transport (2026-12-05)**](v0.2.5/2026.12.05-model-transport-agy-reuse-review.md) — row `b6f06600`. The rulings and outcome lines for routing the judge and the purpose writer through AGY, and for the docstring-presence merge gate (step C0).
 
 **Code reuse review**: [**The onboarder's two parts and the cron generator's absent-checkout skip (2026-12-05)**](v0.2.5/2026.12.05-onboarder-split-and-cron-skip-reuse-review.md) — row `b6f06600`. The outcome lines for the eight new functions of step A2.
 
