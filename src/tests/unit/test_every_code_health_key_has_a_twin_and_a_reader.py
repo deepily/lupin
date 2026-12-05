@@ -18,16 +18,16 @@ def keys( text ):
     return sorted( f"external repo {m.group( 1 )} {m.group( 2 )}" for m in KEY_LINE.finditer( text ) ) + [ chs.DATA_SUBDIR_KEY ] * len( GLOBAL.findall( text ) )
 
 
-def test_the_ini_holds_twenty_six_per_repo_keys_for_lupin_and_one_global_key():
+def test_the_ini_holds_twenty_seven_per_repo_keys_for_lupin_and_one_global_key():
     """The literal counts come from the INI text, not from the table."""
     second = sorted( f"external repo {repo} {kind}" for repo in ( "lupin-mobile", "unified-headless-wrapper-builder" ) for kind in (          # the mobile app and the kernel builder set every per-repo kind
-        "index languages", "index source dirs", "index test dirs", "index exclude", "index exclude files", "wiki dir", "filed title prefix", "duplicate check ceiling",
+        "index languages", "index source dirs", "index test dirs", "index exclude", "index exclude files", "index module base", "wiki dir", "filed title prefix", "duplicate check ceiling",
         "jev token limit", "triage owner", "accountable manager", "duplicate check daily cap", "duplicate check languages", "duplicate check same language only", "purpose jobs per hour",
         "merge gates", "merge gate command", "markdown scope file", "reuse merge gate since", "reuse shortlist since",
         "reuse shadow audit enabled", "reuse shadow audit max tokens per drain", "reuse shadow audit lifetime token limit", "reuse shadow audit weekly cap",
         "reuse shadow audit budgets enabled", "model transport" ) )
     found  = keys( read( "/src/conf/lupin-app.ini" ) )
-    assert len( found ) == 27 + len( second )
+    assert len( found ) == 28 + len( second )
     assert [ k for k in found[ :-1 ] if not k.startswith( "external repo lupin " ) ] == second
     assert [ k for k in found[ :-1 ] if k.startswith( "external repo lupin " ) ] == sorted( chs.repo_key( "lupin", k ) for k in chs.PER_REPO_KINDS )
     assert found[ -1 ] == chs.DATA_SUBDIR_KEY
@@ -60,7 +60,7 @@ def test_every_code_health_key_read_in_code_is_in_the_table():
         if re.search( r"^DATA_SUBDIR_KEY\s*=", text, re.MULTILINE ): readers.append( rel )
     assert seen and seen <= known, f"unlisted kind: {seen - known}"
     assert readers == [ "src/cosa/repo/code_health_settings.py" ]
-    assert len( re.findall( r'^[A-Z_]+_KIND\s*= "', read( "/" + readers[ 0 ] ), re.MULTILINE ) ) == 26
+    assert len( re.findall( r'^[A-Z_]+_KIND\s*= "', read( "/" + readers[ 0 ] ), re.MULTILINE ) ) == 27
 
 
 # kind -> the texts one production module holds when it acts on the setting. Matched outside code_health_settings.py.
@@ -70,6 +70,7 @@ READER_OF = {
     chs.TEST_DIRS_KIND       : ( '[ "index_test_dirs" ]', ),
     chs.EXCLUDE_KIND         : ( '[ "index_exclude" ]', ),
     chs.EXCLUDE_FILES_KIND   : ( '[ "index_exclude_files" ]', ),
+    chs.MODULE_BASE_KIND     : ( '[ "index_module_base" ]', ),
     chs.WIKI_DIR_KIND        : ( "chs.wiki_dir(", ),
     chs.TITLE_KIND           : ( "def triage_payload(", '[ "title_prefix" ]' ),
     chs.CEILING_KIND         : ( "chs.duplicate_check_ceiling(", ),

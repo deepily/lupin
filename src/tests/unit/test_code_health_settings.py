@@ -33,7 +33,7 @@ def test_repo_key_follows_the_external_repo_pattern():
 def test_the_real_ini_yields_lupins_values( config ):
     """Field by field against the table's defaults."""
     assert chs.repo_settings( config, "lupin" ) == { "index_languages": [], "index_source_dirs": [], "index_test_dirs": [], "index_exclude": [], "index_exclude_files": [],
-                                                      "wiki_dir": None, "filed_title_prefix": "[LUPIN]" }
+                                                      "index_module_base": None, "wiki_dir": None, "filed_title_prefix": "[LUPIN]" }
     # Rick tunes the ceiling, so the test sets the value it reads back.
     put( config, chs.CEILING_KIND, "1234", name="lupin" )
     assert chs.duplicate_check_ceiling( config, "lupin" ) == 1234
@@ -44,7 +44,7 @@ def test_the_real_ini_yields_lupins_values( config ):
 def test_a_repo_with_no_keys_gets_defaults_and_detection( config ):
     """Missing keys give the default or the blank detection answer."""
     assert chs.repo_settings( config, "none-such" ) == { "index_languages": [], "index_source_dirs": [], "index_test_dirs": [], "index_exclude": [], "index_exclude_files": [],
-                                                          "wiki_dir": None, "filed_title_prefix": "[NONE-SUCH]" }
+                                                          "index_module_base": None, "wiki_dir": None, "filed_title_prefix": "[NONE-SUCH]" }
 
 
 def test_the_data_subdir_defaults_when_the_key_is_gone( config ):
@@ -61,8 +61,9 @@ def test_values_are_read_stripped_and_split( config ):
     put( config, chs.EXCLUDE_KIND, "vendor, build" )
     put( config, chs.WIKI_DIR_KIND, "docs/wiki" )
     put( config, chs.TITLE_KIND, "[T]" )
+    put( config, chs.MODULE_BASE_KIND, " src " )
     assert chs.repo_settings( config, "t" ) == { "index_languages": [ "py", "ts", "dart" ], "index_source_dirs": [ "src/a", "lib" ], "index_test_dirs": [ "tests" ],
-                                                  "index_exclude": [ "vendor", "build" ], "index_exclude_files": [], "wiki_dir": "docs/wiki", "filed_title_prefix": "[T]" }
+                                                  "index_exclude": [ "vendor", "build" ], "index_exclude_files": [], "index_module_base": "src", "wiki_dir": "docs/wiki", "filed_title_prefix": "[T]" }
 
 
 @pytest.mark.parametrize( "func", [ chs.duplicate_check_ceiling, chs.jev_token_limit ] )

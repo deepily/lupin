@@ -88,7 +88,7 @@ def test_onboarding_writes_a_complete_repo_and_only_composes_hooks_and_cron( wor
 
     # every per-repo key, the doc-viewer pair and the job switches, each with a splainer twin
     kinds = [ chs.CHECKOUT_PATH_WORD, ob.PREFIXES_WORD ] + list( chs.PER_REPO_KINDS )
-    assert len( kinds ) == 28
+    assert len( kinds ) == 29
     for kind in kinds:
         assert ini_io.read_value_from_disk( ini, chs.repo_key( "demo", kind ) ) is not None, kind
         assert ini_io.read_value_from_disk( splainer, chs.repo_key( "demo", kind ) ), kind
@@ -456,6 +456,19 @@ def test_the_settings_part_refuses_a_missing_relative_or_misnamed_checkout( worl
     argv    = list( ARGS ) + [ "--part", "settings" ] + ( [ "--checkout", checkout ] if checkout else [ ] )
     rc, out = _onboard( lupin, argv )
     assert rc == ob.EXIT_REFUSED and words in out and _snapshot( lupin ) == before
+
+
+def test_a_layout_the_index_refuses_is_refused_before_any_write_and_a_module_base_clears_it( world, tmp_path ):
+    """The kernel's layout, Python only under src/, is judged for an absent checkout."""
+    lupin, _ = world
+    before  = _snapshot( lupin )
+    away    = tmp_path / "vm" / "demo"
+    layout  = ( "--set", f"{chs.LANGUAGES_KIND}=py", "--set", f"{chs.SOURCE_DIRS_KIND}=src/demo" )
+    rc, out = _settings( lupin, away, *layout )
+    assert rc == ob.EXIT_REFUSED and f"{chs.repo_key( 'demo', chs.SOURCE_DIRS_KIND )}: every Python dir is under src/" in out and _snapshot( lupin ) == before
+    rc, out = _settings( lupin, away, *layout, "--set", f"{chs.MODULE_BASE_KIND}=src" )
+    assert rc == ob.EXIT_OK, out
+    assert ini_io.read_value_from_disk( str( lupin / ob.INI_REL ), chs.repo_key( "demo", chs.MODULE_BASE_KIND ) ) == "src"
 
 
 def test_the_settings_and_all_parts_need_the_four_values_and_the_host_part_does_not( world ):

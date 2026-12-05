@@ -140,18 +140,23 @@ def check_module_base( spec, name ):
     Ensures:
         - returns None for a lupin tree, whose module_base is its `src` directory
         - returns None when the spec has no py_roots, or any py root lies outside <root>/src
-        - module_base stays derived from detection: the root, except for a lupin tree
+        - a module_base other than the root (`index module base`, or src/ for a lupin tree) is honoured: every py root must then be it or lie under it
 
     Raises:
         - CodeHealthSettingError naming `index source dirs` when module_base is the root and every py root is <root>/src or lies under it
+        - CodeHealthSettingError naming `index module base` when a py root lies outside a module_base other than the root
     """
     src = spec.root / "src"
-    if spec.module_base != spec.root or not spec.py_roots: return
+    if spec.module_base != spec.root:
+        outside = [ root for root in spec.py_roots if root != spec.module_base and spec.module_base not in root.parents ]
+        if outside: raise chs.CodeHealthSettingError( f"{chs.repo_key( name, chs.MODULE_BASE_KIND )}: {outside[ 0 ]} lies outside the module base {spec.module_base}, so its module names cannot be taken from it" )
+        return
+    if not spec.py_roots: return
     if all( root == src or src in root.parents for root in spec.py_roots ):
-        raise chs.CodeHealthSettingError( f"{chs.repo_key( name, chs.SOURCE_DIRS_KIND )}: every Python dir is under src/, so module names would start with `src`; module_base is the repo root outside a lupin tree" )
+        raise chs.CodeHealthSettingError( f"{chs.repo_key( name, chs.SOURCE_DIRS_KIND )}: every Python dir is under src/, so module names would start with `src`; module_base is the repo root outside a lupin tree, unless `index module base` names src" )
 
 
-def override_spec( detected, settings, name, missing_ok=False ):
+def override_spec( detected, settings, name, missing_ok=False, on_disk=True ):
     """
     Apply a repo's INI settings to a detected IndexSpec, field by field.
 
@@ -165,17 +170,22 @@ def override_spec( detected, settings, name, missing_ok=False ):
         - with missing_ok, a source dir that does not exist adds no root; when none exists the listed languages have no roots
         - a non-blank `index exclude` replaces skip_parts; a blank one keeps the detected set
         - `index exclude files` becomes skip_globs
-        - root, name, module_base and scopes are the detected ones
+        - a non-blank `index module base` replaces the detected module_base; a blank one keeps it
+        - with on_disk False, the source dirs and the module base are taken as paths and never looked for, so a checkout on another host can be checked
+        - root, name and scopes are the detected ones
 
     Raises:
         - CodeHealthSettingError naming `index source dirs` for an entry that is not a directory, or for Python dirs all under src/ in a tree that is not a lupin tree (check_module_base)
+        - CodeHealthSettingError naming `index module base` when it is not a directory, or a Python dir lies outside it
     """
     found  = { "py": detected.py_roots, "ts": detected.js_roots, "dart": detected.dart_roots }
     listed = settings[ "index_languages" ] or [ lang for lang, roots in found.items() if roots ]
-    dirs   = configured_dirs( detected.root, chs.repo_key( name, chs.SOURCE_DIRS_KIND ), settings[ "index_source_dirs" ], missing_ok )
+    dirs   = configured_dirs( detected.root, chs.repo_key( name, chs.SOURCE_DIRS_KIND ), settings[ "index_source_dirs" ], missing_ok ) if on_disk else \
+             [ detected.root / entry for entry in settings[ "index_source_dirs" ] ]
     roots  = { lang: ( dirs if settings[ "index_source_dirs" ] else found[ lang ] ) if lang in listed else () for lang in found }
     skip, globs = index_skips( detected, settings )
-    spec   = IndexSpec( detected.root, detected.name, roots[ "py" ], roots[ "ts" ], roots[ "dart" ], detected.module_base, skip, scopes=detected.scopes,
+    base   = module_base_of( detected, settings, name, missing_ok, on_disk )
+    spec   = IndexSpec( detected.root, detected.name, roots[ "py" ], roots[ "ts" ], roots[ "dart" ], base, skip, scopes=detected.scopes,
                     skip_globs=globs )
     check_module_base( spec, name )
     return spec
@@ -194,6 +204,27 @@ def index_skips( detected, settings ):
         - skip_globs is `index exclude files`
     """
     return frozenset( settings[ "index_exclude" ] ) or detected.skip_parts, settings[ "index_exclude_files" ]
+
+
+def module_base_of( detected, settings, name, missing_ok=False, on_disk=True ):
+    """
+    Give the folder a repo's dotted Python module names are taken from.
+
+    Requires:
+        - detected is the IndexSpec detection gives; settings is the dict cosa.repo.code_health_settings.repo_settings returns
+
+    Ensures:
+        - a blank `index module base` returns detected.module_base
+        - a set one returns that folder under the root; with on_disk it must be a directory, unless missing_ok
+
+    Raises:
+        - CodeHealthSettingError naming `index module base` when, on disk, it is not a directory and missing_ok is False
+    """
+    entry = settings[ "index_module_base" ]
+    if entry is None: return detected.module_base
+    base  = detected.root / entry
+    if on_disk and not missing_ok and not base.is_dir(): raise chs.CodeHealthSettingError( f"{chs.repo_key( name, chs.MODULE_BASE_KIND )}: {entry!r} is not a directory under {detected.root}" )
+    return base
 
 
 def repo_keys( root, config=None ):
@@ -253,6 +284,7 @@ def tests_spec( root, config=None, name=None ):
         - any other tree reads a `tests` or `src/tests` directory when it has one, and nothing otherwise
         - with a config, a non-blank `index test dirs` replaces those directories
         - skip_parts is the main set less `tests`, so a test file is indexed here and nowhere else; a non-blank `index exclude` replaces the main set
+        - a non-blank `index module base` replaces the module base, as in override_spec
         - the spec publishes the scope `test` as its searchable scope
 
     Raises:
@@ -268,6 +300,7 @@ def tests_spec( root, config=None, name=None ):
         settings = chs.repo_settings( config, name )
         dirs     = configured_dirs( root, chs.repo_key( name, chs.TEST_DIRS_KIND ), settings[ "index_test_dirs" ] ) or dirs
         skip     = set( settings[ "index_exclude" ] ) or skip
+        base     = module_base_of( IndexSpec( root, root.name, [], [], [], base, skip ), settings, name )
     return IndexSpec( root, root.name, dirs, dirs, [], base, skip - { "tests" }, scopes=( "test", ) )
 
 

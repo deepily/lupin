@@ -46,6 +46,7 @@ import tempfile
 import types
 
 from cosa.repo import code_health_settings as chs
+from cosa.repo.symindex import spec as sym_spec
 from cosa.repo.symindex.candidates.errors import CandidateError
 from cosa.rest import job_registry
 from cosa.utils.main_checkout import main_checkout_of
@@ -84,6 +85,7 @@ SPLAINER_TEXT   = {
     chs.TEST_DIRS_KIND       : "Test directories the tests index reads for {name}. Blank means detection.",
     chs.EXCLUDE_KIND         : "Directory names the index skips in {name}. Blank means the built-in skip names.",
     chs.EXCLUDE_FILES_KIND   : "File patterns relative to the root of {name} that the index skips, such as tool/test_*.py. Blank skips no file by its path.",
+    chs.MODULE_BASE_KIND     : "The folder of {name}, relative to its root, that dotted Python module names are taken from, such as src. Blank keeps the detected base, the root. Read by code_health_settings.index_module_base.",
     chs.REUSE_SINCE_KIND     : "A commit of {name}: the :8000 reuse gate checks only the lines and definitions added after it. Blank checks everything since the merge base.",
     chs.SHORTLIST_SINCE_KIND : "A commit of {name}: SEARCHED lines added after it must come from the cited receipt's shortlist. Blank leaves that check off.",
     chs.WIKI_DIR_KIND        : "The wiki directory of {name}, relative to its root. Blank means src/docs/wiki.",
@@ -165,16 +167,18 @@ def planned_values( name, args, template_path, template_value ):
     return values
 
 
-def check_values( name, read ):
+def check_values( name, read, checkout ):
     """
     Read every per-repo setting of one repo through the real readers.
 
     Requires:
         - read is a callable from a key to its text, "" for an absent key
+        - checkout is the repo's absolute path on the host that runs it, which need not exist on this one
 
     Ensures:
         - returns None when every reader accepts its value, including the four that have no default
         - the shadow-audit budgets go through the drain's own readers, so a value the drain would refuse is refused here
+        - the index spec is built from the settings by path (symindex.spec.override_spec, on_disk False), so a layout the index refuses, such as every Python dir under src/ with no module base, is refused here, before any write
 
     Raises:
         - OnboardRefused carrying the reader's message, which names the key
@@ -185,7 +189,7 @@ def check_values( name, read ):
     except CandidateError as e:
         raise OnboardRefused( f"{e.code}: {e.detail}" ) from e
     try:
-        chs.repo_settings( config, name )
+        sym_spec.override_spec( sym_spec.detected_spec( checkout ), chs.repo_settings( config, name ), name, on_disk=False )
         chs.duplicate_check_ceiling( config, name )
         chs.jev_token_limit( config, name )
         chs.duplicate_check_daily_cap( config, name )
@@ -374,7 +378,7 @@ def plan_host( root, args, run ):
     checkout = host_checks( root, name, args.checkout, run )
     ini      = os.path.join( root, INI_REL )
     read     = lambda key: ini_io.read_value_from_disk( ini, key ) or ""
-    check_values( name, read )
+    check_values( name, read, checkout )
     registry = job_registry.load_registry( root )
     rows     = [ job for job in registry[ "jobs" ] if chs.repo_of( job ) == name ]
     if not rows: raise OnboardRefused( f"{job_registry.REGISTRY_FILE} has no rows for {name}: run --part settings and deploy its commit first" )
@@ -421,7 +425,7 @@ def plan( root, args, run ):
     template_path = ini_io.read_value_from_disk( ini, chs.repo_key( TEMPLATE, chs.CHECKOUT_PATH_WORD ) )
     if not template_path: raise OnboardRefused( f"{INI_REL} has no {chs.repo_key( TEMPLATE, chs.CHECKOUT_PATH_WORD )}, so the new path cannot be placed beside it" )
     values = planned_values( name, args, template_path, lambda kind: ini_io.read_value_from_disk( ini, chs.repo_key( TEMPLATE, kind ) ) or "" )
-    check_values( name, lambda key: values.get( key, "" ) )
+    check_values( name, lambda key: values.get( key, "" ), checkout )
     taken = [ key for key in list( values )[ 2: ] if ini_io.read_value_from_disk( ini, key ) is not None ]
     registry = job_registry.load_registry( root )
     if taken or name in chs.registry_repo_names( registry ): raise OnboardRefused( f"{name} is already onboarded or half onboarded: {', '.join( taken ) or 'it has registry rows'}" )
@@ -572,7 +576,7 @@ def final_check( p ):
     """
     read   = lambda key: ini_io.read_value_from_disk( p.ini, key ) or ""
     config = types.SimpleNamespace( get=lambda key, default="", silent=True: read( key ) )
-    check_values( p.name, read )
+    check_values( p.name, read, p.checkout )
     chs.check_registry_names( job_registry.load_registry( p.root ), config )
     ledger_sync.check_repo( config, p.name, p.ledger )
 
