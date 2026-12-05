@@ -134,9 +134,13 @@ def test_only_the_seats_own_change_makes_its_report_stale( seats ):
 
 
 def test_an_expired_question_is_listed_but_nobody_is_waiting_on_it( seats ):
+    # Rows 0f0c6594 / 368c301f (2ba73e637): a report that claims a wait with nothing open on record
+    # gets one `report_claim` line from its headline, which does not count as waiting on the operator.
     dee = seats[ "dee" ]
     assert dee[ "waiting_on_user" ] is False
-    assert [ ( q[ "text" ], q[ "expired" ] ) for q in dee[ "questions" ] ] == [ ( "Approve the schema?", True ) ]
+    assert [ ( q[ "source" ], q[ "text" ], q[ "expired" ] ) for q in dee[ "questions" ] ] == [
+        ( "report_claim", "dee headline.", False ),
+        ( "notification", "Approve the schema?", True ) ]
     assert _codes( dee ) == [ "waiting_unrecorded" ]
 
 
