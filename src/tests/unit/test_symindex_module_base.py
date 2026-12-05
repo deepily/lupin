@@ -84,6 +84,16 @@ def test_a_python_dir_outside_the_module_base_is_refused_naming_the_key( tmp_pat
         sp.spec_for( root, config, "t" )
 
 
+def test_a_test_dir_outside_the_module_base_is_refused_naming_the_key( tmp_path, config ):
+    """The tests index checks its dirs against a set base, as Rachel's review asked."""
+    root = kernel_tree( tmp_path )
+    ( root / "tests" ).mkdir()
+    with pytest.raises( chs.CodeHealthSettingError, match=f"external repo {BUILDER} index module base: .*tests lies outside the module base" ):
+        sp.tests_spec( root, config, BUILDER )
+    put( config, chs.TEST_DIRS_KIND, "src/uhw_kernel/tests", name=BUILDER )
+    assert sp.tests_spec( root, config, BUILDER ).py_roots == ( root.resolve() / "src" / "uhw_kernel" / "tests", )
+
+
 def test_an_absolute_module_base_is_refused_by_the_reader( config ):
     put( config, chs.MODULE_BASE_KIND, "/src" )
     with pytest.raises( chs.CodeHealthSettingError, match="external repo t index module base" ):

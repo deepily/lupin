@@ -285,23 +285,29 @@ def tests_spec( root, config=None, name=None ):
         - with a config, a non-blank `index test dirs` replaces those directories
         - skip_parts is the main set less `tests`, so a test file is indexed here and nowhere else; a non-blank `index exclude` replaces the main set
         - a non-blank `index module base` replaces the module base, as in override_spec
+        - with `index module base` set, every test dir must be it or lie under it (check_module_base); a detected base is not checked, as before
         - the spec publishes the scope `test` as its searchable scope
 
     Raises:
         - CodeHealthSettingError naming the key for a test dir that does not exist or a path in `index exclude`
+        - CodeHealthSettingError naming `index module base` for a test dir outside the base that key sets
     """
     root  = pathlib.Path( root ).resolve()
     names = TESTS_DIRS if is_lupin_tree( root ) else ( "tests", "src/tests" )
     dirs  = [ root / n for n in names if ( root / n ).is_dir() ]
     base  = root / "src" if is_lupin_tree( root ) else root
     skip  = set( SKIP_PARTS )
+    set_base = False
     if config is not None:
         name     = root.name if name is None else name
         settings = chs.repo_settings( config, name )
         dirs     = configured_dirs( root, chs.repo_key( name, chs.TEST_DIRS_KIND ), settings[ "index_test_dirs" ] ) or dirs
         skip     = set( settings[ "index_exclude" ] ) or skip
         base     = module_base_of( IndexSpec( root, root.name, [], [], [], base, skip ), settings, name )
-    return IndexSpec( root, root.name, dirs, dirs, [], base, skip - { "tests" }, scopes=( "test", ) )
+        set_base = settings[ "index_module_base" ] is not None
+    spec = IndexSpec( root, root.name, dirs, dirs, [], base, skip - { "tests" }, scopes=( "test", ) )
+    if set_base: check_module_base( spec, name )
+    return spec
 
 
 def is_test_path( rel_path ):
