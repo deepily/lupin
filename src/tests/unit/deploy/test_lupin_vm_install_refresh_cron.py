@@ -219,8 +219,14 @@ def test_deploy_skips_the_refresh_on_request( tmp_path ):
     assert "planning-is-prompting sync SKIPPED" in done.stdout + done.stderr and "archiving" not in done.stdout + done.stderr
 
 
-def test_deploy_carries_on_to_the_restart_when_the_planning_is_prompting_sync_fails( tmp_path ):
-    # A real (not dry) run in a tiny scratch repo, with a gcloud stub that fails only the planning-is-prompting copy.
+def real_deploy( tmp_path, pip_push_fails, **extra_env ):
+    """
+    Run a real deploy in a scratch repo, with a gcloud stub that answers success.
+
+    Ensures:
+        - with pip_push_fails, the stub fails every call that names the planning-is-prompting archive
+        - returns ( the finished process, its stdout and stderr together, the stub's call log )
+    """
     repo = tmp_path / "lupin"
     ( repo / "src" / "scripts" ).mkdir( parents=True )
     ( repo / "src" / "scripts" / "lupin-vm.sh" ).write_text( SCRIPT.read_text() )
@@ -230,13 +236,33 @@ def test_deploy_carries_on_to_the_restart_when_the_planning_is_prompting_sync_fa
     subprocess.run( [ *git, "commit", "-q", "-m", "x" ], check=True )
     bindir, calls = tmp_path / "bin", tmp_path / "calls.log"
     bindir.mkdir()
-    ( bindir / "gcloud" ).write_text( '#!/bin/bash\necho "$*" >> "$STUB_CALLS"\ncase "$*" in *planning-is-prompting.tar.gz*) exit 1;; esac\nexit 0\n' )
+    fail = 'case "$*" in *planning-is-prompting.tar.gz*) exit 1;; esac\n' if pip_push_fails else ""
+    ( bindir / "gcloud" ).write_text( '#!/bin/bash\necho "$*" >> "$STUB_CALLS"\n' + fail + 'exit 0\n' )
     ( bindir / "gcloud" ).chmod( 0o755 )
     env = { "PATH": f"{bindir}:{os.environ[ 'PATH' ]}", "HOME": str( tmp_path ), "LUPIN_GCP_PROJECT_ID": "proj-x", "LUPIN_VM_DEV_EMAIL": "operator@example.com", "LUPIN_SKIP_PREFLIGHT": "1",
-            "PLANNING_IS_PROMPTING_ROOT": str( pip_repo( tmp_path ) ), "STUB_CALLS": str( calls ) }
+            "PLANNING_IS_PROMPTING_ROOT": str( pip_repo( tmp_path ) ), "STUB_CALLS": str( calls ), **extra_env }
     done = subprocess.run( [ "bash", str( repo / "src" / "scripts" / "lupin-vm.sh" ), "deploy", "main" ], capture_output=True, text=True, env=env )
-    text = done.stdout + done.stderr
-    assert "WARN: the planning-is-prompting refresh FAILED" in text
-    assert done.returncode == 0 and "restarting :7999 rest" in text
-    assert "docker compose" in calls.read_text()
+    return done, done.stdout + done.stderr, calls
+
+
+def test_a_failed_planning_is_prompting_sync_restarts_the_servers_then_fails_the_deploy( tmp_path ):
+    done, text, calls = real_deploy( tmp_path, pip_push_fails=True )
+    assert "FAILED: the planning-is-prompting refresh" in text
+    assert "restarting :7999 rest" in text and "docker compose" in calls.read_text(), "the restart still runs"
+    assert "WARN: push-dist FAILED" in text, "the later steps still run"
+    assert "DEPLOY FINISHED WITH FAILURES: the planning-is-prompting refresh (step 1b)" in text
+    assert done.returncode == 6, "6 is used by no other path of lupin-vm.sh"
+
+
+def test_a_deploy_whose_planning_is_prompting_sync_succeeds_exits_zero( tmp_path ):
+    """The control: push-dist fails here too but stays a warning, so the deploy exits 0."""
+    done, text, calls = real_deploy( tmp_path, pip_push_fails=False )
+    assert "FAILED: the planning-is-prompting refresh" not in text and "FINISHED WITH FAILURES" not in text
     assert "WARN: push-dist FAILED" in text
+    assert done.returncode == 0, text[ -2000: ]
+
+
+def test_a_skipped_planning_is_prompting_sync_is_not_a_failure( tmp_path ):
+    done, text, calls = real_deploy( tmp_path, pip_push_fails=True, LUPIN_SKIP_PIP_SYNC="1" )
+    assert "planning-is-prompting sync SKIPPED" in text and "FINISHED WITH FAILURES" not in text
+    assert done.returncode == 0, text[ -2000: ]

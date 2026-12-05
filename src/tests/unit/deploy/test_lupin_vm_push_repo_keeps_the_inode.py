@@ -23,7 +23,9 @@ SCRIPT = ROOT / "src" / "scripts" / "lupin-vm.sh"
 GCLOUD = r'''#!/bin/bash
 echo "$*" >> "$STUB_CALLS"
 if [ "$1" = "compute" ] && [ "$2" = "scp" ]; then
-    dest="${4#*:}"; cp "$3" "$FAKE_TMP/${dest#/tmp/}"; exit $?
+    dest="${4#*:}"
+    if [ -n "${CORRUPT_ARCHIVE:-}" ]; then head -c 40 "$3" > "$FAKE_TMP/${dest#/tmp/}"; exit $?; fi
+    cp "$3" "$FAKE_TMP/${dest#/tmp/}"; exit $?
 fi
 if [ "$1" = "compute" ] && [ "$2" = "ssh" ]; then
     while [ $# -gt 0 ]; do [ "$1" = "--command" ] && { cmd="$2"; break; }; shift; done
@@ -50,9 +52,10 @@ def vm( tmp_path ):
     git( repo, "init", "-q" ); git( repo, "add", "." ); git( repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "one" )
     data, fake_tmp = tmp_path / "data", tmp_path / "vmtmp"
     data.mkdir(); fake_tmp.mkdir()
-    def run( *dest ):
+    def run( *dest, corrupt=False ):
         env = { "PATH": f"{tmp_path}:{os.environ[ 'PATH' ]}", "HOME": str( tmp_path ), "STUB_CALLS": str( tmp_path / "calls.log" ),
                 "LUPIN_GCP_PROJECT_ID": "proj-x", "FAKE_DATA": str( data ), "FAKE_TMP": str( fake_tmp ) }
+        if corrupt: env[ "CORRUPT_ARCHIVE" ] = "1"
         return subprocess.run( [ "bash", str( SCRIPT ), "push-repo", str( repo ), *dest ], capture_output=True, text=True, env=env, timeout=60 )
     run.repo, run.dest, run.fake_tmp, run.data, run.calls = repo, data / "planning-is-prompting", fake_tmp, data, tmp_path / "calls.log"
     return run
@@ -114,3 +117,44 @@ def test_a_plain_destination_name_is_used_for_the_folder( vm ):
     done = vm( "pip-copy_2.v1" )
     assert done.returncode == 0, done.stderr
     assert ( vm.data / "pip-copy_2.v1" / "workflow" / "a.md" ).read_text() == "one\n"
+
+
+# ── a failed extract (Maya's verdict on 9e2fcc9da, item 3) ──────────────────
+
+def test_a_corrupt_archive_fails_the_push_and_leaves_the_existing_copy_as_it_was( vm ):
+    """The archive goes to a staging folder first, so a bad one never empties the destination."""
+    vm.dest.mkdir()
+    ( vm.dest / "kept.md" ).write_text( "the copy before the push\n" )
+    inode = vm.dest.stat().st_ino
+    held  = os.open( vm.dest, os.O_RDONLY | os.O_DIRECTORY )
+    try:
+        done = vm( corrupt=True )
+        assert done.returncode != 0
+        assert "EXTRACT FAILED" in done.stdout and "the existing copy was left as it was" in done.stdout
+        assert "INSTALLED" not in done.stdout
+        assert sorted( os.listdir( held ) ) == [ "kept.md" ], "a reader holding the folder still sees the old copy"
+    finally:
+        os.close( held )
+    assert vm.dest.stat().st_ino == inode
+    assert ( vm.dest / "kept.md" ).read_text() == "the copy before the push\n"
+    assert sorted( p.name for p in vm.data.iterdir() ) == [ "planning-is-prompting" ], "no staging folder is left"
+    assert list( vm.fake_tmp.iterdir() ) == [ ], "the archive is removed"
+
+
+def test_a_stale_staging_folder_from_a_killed_run_never_reaches_the_destination( vm ):
+    stage = vm.data / ".push-staging-planning-is-prompting"
+    stage.mkdir()
+    ( stage / "planted.md" ).write_text( "left by a killed run\n" )
+    done = vm()
+    assert done.returncode == 0, done.stderr
+    assert sorted( p.relative_to( vm.dest ).as_posix() for p in vm.dest.rglob( "*" ) ) == [ "workflow", "workflow/a.md" ]
+    assert not stage.exists()
+
+
+def test_the_destination_is_emptied_only_after_the_archive_has_extracted_into_the_staging_folder( vm ):
+    """The order is the guard, so it is pinned directly as well as through its effect."""
+    assert vm().returncode == 0
+    command = next( line for line in vm.calls.read_text().splitlines() if line.startswith( "compute ssh" ) )
+    extract = command.index( "tar -xzf /tmp/planning-is-prompting.tar.gz -C /mnt/lupin-data/.push-staging-planning-is-prompting" )
+    empty   = command.index( "find /mnt/lupin-data/planning-is-prompting -mindepth 1 -delete" )
+    assert extract < empty

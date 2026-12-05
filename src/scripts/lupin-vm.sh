@@ -938,17 +938,22 @@ case "$SUBCMD" in
         TARBALL="$( mktemp -t "lupin-pushrepo-XXXXXX.tar.gz" )"
         log "archiving $LOCAL_PATH @ HEAD -> $DEST_NAME.tar.gz"
         if [ "$DRY_RUN" -eq 1 ]; then
-            log "(dry-run) would: git archive HEAD | gzip; gcloud compute scp -> VM:/tmp; empty $DATA_ROOT/$DEST_NAME in place; sudo tar -xz into it; chown 1001"
+            log "(dry-run) would: git archive HEAD | gzip; gcloud compute scp -> VM:/tmp; sudo tar -xz into $DATA_ROOT/.push-staging-$DEST_NAME; only then empty $DATA_ROOT/$DEST_NAME in place and move the staged entries in; chown 1001"
         else
             git -C "$LOCAL_PATH" archive --format=tar --prefix="$DEST_NAME/" HEAD | gzip > "$TARBALL" \
                 || die "git archive failed"
             log "scp -> $VM_NAME:/tmp/$DEST_NAME.tar.gz"
             gcloud compute scp "$TARBALL" "$VM_NAME:/tmp/$DEST_NAME.tar.gz" \
                 --zone="$VM_ZONE" --project="$LUPIN_GCP_PROJECT_ID" --tunnel-through-iap
-            log "extracting on VM into $DATA_ROOT/$DEST_NAME, emptied in place so its inode survives (owner 1001)"
+            # The archive is extracted into a staging folder beside the destination first. Only a clean extract empties
+            # the destination (in place, so its inode survives) and moves the staged entries in, each a rename on one
+            # disk. A bad archive therefore leaves the existing copy as it was, where it used to leave it empty.
+            STAGE="$DATA_ROOT/.push-staging-$DEST_NAME"
+            DEST="$DATA_ROOT/$DEST_NAME"
+            log "extracting on VM into $STAGE, then into $DEST, emptied in place so its inode survives (owner 1001)"
             gcloud compute ssh "$VM_NAME" \
                 --zone="$VM_ZONE" --project="$LUPIN_GCP_PROJECT_ID" --tunnel-through-iap \
-                --command "sudo mkdir -p $DATA_ROOT/$DEST_NAME && sudo find $DATA_ROOT/$DEST_NAME -mindepth 1 -delete && sudo tar -xzf /tmp/$DEST_NAME.tar.gz -C $DATA_ROOT/$DEST_NAME --strip-components=1 && sudo chown -R 1001:1001 $DATA_ROOT/$DEST_NAME && rm -f /tmp/$DEST_NAME.tar.gz && echo INSTALLED $DATA_ROOT/$DEST_NAME && ls -ld $DATA_ROOT/$DEST_NAME"
+                --command "sudo rm -rf $STAGE && sudo mkdir -p $STAGE && if ! sudo tar -xzf /tmp/$DEST_NAME.tar.gz -C $STAGE --strip-components=1; then sudo rm -rf $STAGE; rm -f /tmp/$DEST_NAME.tar.gz; echo 'EXTRACT FAILED $DEST: the existing copy was left as it was'; exit 1; fi && sudo mkdir -p $DEST && sudo find $DEST -mindepth 1 -delete && sudo find $STAGE -mindepth 1 -maxdepth 1 -exec mv -t $DEST {} + && sudo rmdir $STAGE && sudo chown -R 1001:1001 $DEST && rm -f /tmp/$DEST_NAME.tar.gz && echo INSTALLED $DEST && ls -ld $DEST"
             rm -f "$TARBALL"
         fi
         ;;
@@ -1034,6 +1039,10 @@ case "$SUBCMD" in
         ;;
 
     deploy)
+        # A step listed here failed without stopping the deploy; the deploy then exits DEPLOY_EXIT_STEP_FAILED at its end.
+        # 6 is used by no other path of this script: 1 is die, 2 usage, and 3, 4 and 5 are remote refusals of other verbs.
+        DEPLOY_FAILURES=()
+        DEPLOY_EXIT_STEP_FAILED=6
         # FULL deploy — the one-shot code-and-restart cycle. Runs FROM THE DEV BOX (it builds a
         # local `git bundle`, which needs the checkout + GitHub that live here). Steps:
         #   1. bundle THIS branch -> ship -> git fetch + checkout on the VM (moves the bind-mounted
@@ -1115,7 +1124,8 @@ case "$SUBCMD" in
         do_push_bundle "$DEPLOY_BRANCH" "reset"
         # 1b. The VM's planning-is-prompting copy is a push-repo snapshot, and the refresh cron's lock module
         #     (workflow/scripts/crontab_lock.py) arrived in it after the first snapshot. Refresh it from the
-        #     local checkout at its HEAD. A failure is a loud warning, not a stop: the app deploy is unaffected.
+        #     local checkout at its HEAD. A failure does not stop the deploy, because the code is already reset and
+        #     the servers restart below; it is recorded, and the deploy exits DEPLOY_EXIT_STEP_FAILED at its end.
         #     LUPIN_SKIP_PIP_SYNC=1 skips it.
         PLANNING_IS_PROMPTING_ROOT="$( resolve_pip_root "$( cd "$( dirname "${BASH_SOURCE[0]}" )/../.." && pwd )" )"
         if [ "${LUPIN_SKIP_PIP_SYNC:-0}" = "1" ]; then
@@ -1126,7 +1136,10 @@ case "$SUBCMD" in
             log "refreshing the VM's planning-is-prompting from $PLANNING_IS_PROMPTING_ROOT @ $( git -C "$PLANNING_IS_PROMPTING_ROOT" rev-parse --short HEAD )"
             PIP_SYNC_ARGS=( push-repo "$PLANNING_IS_PROMPTING_ROOT" "$( basename "$VM_PIP_ROOT" )" )
             [ "$DRY_RUN" -eq 1 ] && PIP_SYNC_ARGS=( --dry-run "${PIP_SYNC_ARGS[@]}" )
-            bash "${BASH_SOURCE[0]}" "${PIP_SYNC_ARGS[@]}" || log "WARN: the planning-is-prompting refresh FAILED; the VM copy may be stale (the refresh cron needs its crontab_lock.py)"
+            bash "${BASH_SOURCE[0]}" "${PIP_SYNC_ARGS[@]}" || {
+                log "FAILED: the planning-is-prompting refresh; the VM copy may be stale (the refresh cron needs its crontab_lock.py)"
+                DEPLOY_FAILURES+=( "the planning-is-prompting refresh (step 1b)" )
+            }
         fi
         # 1b2. The VM's seats read ~/.claude/CLAUDE.md, so it must be the global CLAUDE.md of the planning-is-prompting
         #      checkout this deploy just refreshed (Rick, 21 Nov 2026, row 138c1c8f). Same loud-warning rule as 1b.
@@ -1224,6 +1237,11 @@ bash src/scripts/preflight-vm.sh --phase post || echo 'POST-deploy preflight rep
             log "POST-deploy IAP firewall check"
             bash "${BASH_SOURCE[0]}" firewall check \
                 || log "POST-deploy IAP firewall check reported a blocking port with no rule (above). Nothing was rolled back. Run the remedy line."
+        fi
+        # A required step that failed did not stop the deploy, so the servers were restarted; it fails the deploy here.
+        if [ "${#DEPLOY_FAILURES[@]}" -gt 0 ]; then
+            log "DEPLOY FINISHED WITH FAILURES: ${DEPLOY_FAILURES[*]}; the servers were restarted, nothing was rolled back"
+            exit "$DEPLOY_EXIT_STEP_FAILED"
         fi
         ;;
 
