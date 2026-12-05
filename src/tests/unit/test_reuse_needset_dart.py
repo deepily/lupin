@@ -14,6 +14,7 @@ import numpy as np
 import pytest
 
 from cosa.repo import code_health_settings as chs
+from cosa.repo.symindex import need_writer
 from lupin_mcp.reuse_needset import errors as er
 from lupin_mcp.reuse_needset import pool, quota, smoke, strip
 from tests.unit.test_reuse_needset_pool import rec
@@ -150,6 +151,16 @@ def test_dart_results_answer_each_mode_in_the_script_steps_shape( tmp_path ):
     assert stripped[ "ok" ] is True and "run" not in stripped[ "text" ] and "run" in stripped[ "forbidden" ]
     assert calls == [ { "files": [ "basket.dart" ], "bodies": True } ] * 3
     assert strip.dart_results( tmp_path, [], strip.MODE_TEXT, extract_dart=lambda *a, **k: pytest.fail( "dart started" ) ) == []
+
+
+def test_a_dart_constructor_strips_to_a_kind_the_need_form_has_an_opener_for( tmp_path ):
+    r    = { **dart_rec( "Basket.Basket.fromJson" ), "kind": "constructor" }
+    fake = extractor( [ body( r[ "file" ], r[ "name" ], 3 ) ], [] )
+    got  = strip.dart_results( tmp_path, [ r ], strip.MODE_STRIP, extract_dart=fake )[ 0 ]
+    assert got[ "kind" ] == "method" and got[ "kind" ] in need_writer.OPENERS
+    assert "constructor" not in need_writer.OPENERS, "control: the raw Dart kind has no opener, which is why it is mapped"
+    assert { k: strip.DART_FORMS[ k ] in need_writer.OPENERS for k in strip.DART_FORMS } == dict.fromkeys( strip.DART_FORMS, True )
+    assert strip.dart_results( tmp_path, [ r ], strip.MODE_SHAPE, extract_dart=fake )[ 0 ][ "kind" ] == "constructor", "only the strip mode, which feeds the drafter, is mapped"
 
 
 def test_a_dart_member_with_no_body_is_strip_failed_by_name_or_not_ok_when_not_strict( tmp_path ):

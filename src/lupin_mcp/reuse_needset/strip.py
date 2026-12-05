@@ -18,6 +18,7 @@ MODE_TEXT    = "text"
 MODE_SHAPE   = "shape"
 MIN_NAME_LEN = 3                                                  # needset_strip.js keeps names this long or longer, so short ones read the same in both
 DART_BEFORE  = r"(?<![A-Za-z0-9_])(?<![A-Za-z0-9_][$])"           # a name starts after no identifier character, and after a `$` only when it opens an interpolation
+DART_FORMS   = { "constructor": "method", "enum": "class", "mixin": "class", "extension": "class" }   # Dart kinds the need form has no opener for
 
 
 def module_of( rec ):
@@ -164,6 +165,7 @@ def dart_results( root, recs, mode, strict=True, extract_dart=None ):
 
     Ensures:
         - returns one result per record in order: { ok, kind, text } for text, { ok, kind, kinds } for shape and { ok, kind, text, forbidden, replaced } for strip
+        - a strip result's kind is the need form the drafter writes: a constructor is a method, and an enum, mixin or extension a class (DART_FORMS)
         - a member is found by its file, name and line; one with no body entry, such as a class, is { ok: False } when strict is off
         - an empty list starts no Dart process
     Raises:
@@ -181,7 +183,7 @@ def dart_results( root, recs, mode, strict=True, extract_dart=None ):
             out.append( { "ok": False, "error": f"no Dart body at {r[ 'file' ]}:{r[ 'line' ]}" } )
         elif mode == MODE_TEXT: out.append( { "ok": True, "kind": r[ "kind" ], "text": body[ "text" ] } )
         elif mode == MODE_SHAPE: out.append( { "ok": True, "kind": r[ "kind" ], "kinds": body[ "kinds" ] } )
-        else: out.append( { "ok": True, "kind": r[ "kind" ], **dart_strip( r, body ) } )
+        else: out.append( { "ok": True, "kind": DART_FORMS.get( r[ "kind" ], r[ "kind" ] ), **dart_strip( r, body ) } )
     return out
 
 
