@@ -37,7 +37,8 @@ TARGET_ROOT="${REUSE_VECTOR_REFRESH_ROOT:-$CODE_ROOT}"
 export PYTHONPATH="$CODE_ROOT/src${PYTHONPATH:+:$PYTHONPATH}"
 
 # Pick the first Python that can import the job. A venv can exist and still lack a package the job needs
-# (the test VM's .venv has no `requests`, and ~/.venv-lupin-mcp has no `numpy`, which the vector build imports late), so "executable" is not enough: try the import.
+# (on 5 Dec 2026 the test VM's .venv had no `requests`, and /usr/bin/python3 had no `numpy`, which the vector build imports
+# late; ~/.venv-lupin-mcp had both), so "executable" is not enough: try the import.
 PYTHON=""
 for CANDIDATE in "${REUSE_VECTOR_REFRESH_PYTHON:-}" "$CODE_ROOT/.venv/bin/python" "${HOME:-}/.venv-lupin-mcp/bin/python" "$( command -v python3 || true )"; do
     [ -n "$CANDIDATE" ] && [ -x "$CANDIDATE" ] || continue
