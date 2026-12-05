@@ -136,6 +136,10 @@ BREAKS_WITHOUT_VENV = {
 # Detected, but measured GREEN without a venv. Each entry states why it survives, so the next
 # reader can refute the classification instead of re-deriving it.
 DETECTED_BUT_DOES_NOT_BREAK = {
+    "test_lupin_reuse_plugin_manifest.py":
+        "the `${LUPIN_ROOT}/.venv/bin/python` string is an EXPECTED VALUE: the command the plugin manifest "
+        "is asserted to name. Nothing starts that interpreter. Measured both ways on 4 Dec 2026 at 1478f35f2: "
+        "10 passed in a detached worktree with no `.venv`, 10 passed in a seat tree with one.",
     "test_code_home_apart_from_target.py":
         "the `.venv/bin/python` strings are EXPECTED VALUES: the argv the job service is asserted to build "
         "for Lupin's rows and for a second repo's row. Nothing starts that interpreter. Measured both ways at "
