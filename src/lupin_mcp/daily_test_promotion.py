@@ -77,11 +77,14 @@ SAVED_MARK     = "VM_DIRTY_SAVED: patch at "      # lupin-vm.sh deploy --discard
 DISCARD_FLAG   = "--discard-vm-changes"      # the promotion's deploy always passes it
 DIRTY_MARK     = "VM_DIRTY_REFUSED:"      # lupin-vm.sh deploy prints this and stops before the VM's reset
 PUSH_DIST_WARNING = "WARN: push-dist FAILED"      # lupin-vm.sh deploy warns with this on stdout and still exits 0
+STEP_FAILED_EXIT  = 6      # lupin-vm.sh deploy exits with this when a required step failed after the restart, which ran
+STEP_FAILED_MARK  = "DEPLOY FINISHED WITH FAILURES: "      # and prints this on stdout, then the failed steps
 SHA_LINE       = re.compile( r"^([0-9a-f]{40})(?:\s|$)" )      # the stamp's first field: a full sha, never the wrapper's own "[lupin-vm] + ..." log line
 TRIGGER_NAMES  = { "cron": "cron", "reboot": "boot", "hand": "hand", "landing": "landing" }
 TIMEOUTS       = { "status": 120, "start": 900, "suspend": 300, "stop": 300, "sha": 300, "idle": 300, "deploy": 3600, "preflight": 900 }
 
 PROMOTED       = "promoted"
+PROMOTED_STEP_FAILED = "promoted-step-failed"      # the VM took the build, but a required deploy step failed; not rolled back
 UP_TO_DATE     = "up-to-date"
 DEFERRED       = "deferred"
 CAUGHT_UP      = "already-run-this-slot"      # a boot that finds the slot served records a skipped attempt (mode caught-up), so the silence rule sees the boot ran; a failed last_attempt stays as it was, so the job still reads failing; state.json stays as it was
@@ -91,7 +94,7 @@ VM_FAILED      = "vm-unreachable"
 NO_STAMP       = "vm-no-stamp"      # the VM answered and holds no readable sha stamp: nothing is deployed and the run is not retried
 LOGIN_EXPIRED  = "gcloud-login-expired"      # not retried by the watcher: gcloud_login_check starts it again once the login works
 DIRTY_REFUSED  = "refused-vm-tree-dirty"      # the VM refused the deploy and nothing changed there
-SUMMARY_OF     = { PROMOTED: "clean", UP_TO_DATE: "clean", DEFERRED: "carried", ROLLED_BACK: "failed", ROLLBACK_FAIL: "failed", VM_FAILED: "failed", NO_STAMP: "failed", LOGIN_EXPIRED: "failed", DIRTY_REFUSED: "failed" }
+SUMMARY_OF     = { PROMOTED: "clean", PROMOTED_STEP_FAILED: "failed", UP_TO_DATE: "clean", DEFERRED: "carried", ROLLED_BACK: "failed", ROLLBACK_FAIL: "failed", VM_FAILED: "failed", NO_STAMP: "failed", LOGIN_EXPIRED: "failed", DIRTY_REFUSED: "failed" }
 
 # The promotion windows (Rick, 2 Dec 2026: fixed times instead of hourly, row f9a7a31a). The host watcher asks
 # landing_gate before it starts a run for a new tip. Run now, the 19:00 cron entry and boot never ask it.
@@ -152,6 +155,7 @@ class Vm:
         self.patches = []
         self.login_lapsed = False
         self.refused      = False
+        self.step_failed  = None
 
     def call( self, kind, *args, good=None ):
         """
@@ -259,11 +263,15 @@ class Vm:
             - sets refused when this deploy stopped because the VM's tree has local changes
             - keeps the call's output also when it exited 0 after warning that push-dist failed, since the post
               preflight then fails and only the deploy's own output says why the bundles were not sent
+            - sets step_failed to the steps named after STEP_FAILED_MARK when the deploy exited STEP_FAILED_EXIT and printed it, else None
+            - returns True for that exit too: the servers restarted on the new build, so a rollback would undo good code
         """
         code, out    = self.call( "deploy", "deploy", ref, DISCARD_FLAG, good=lambda code, out: code == 0 and PUSH_DIST_WARNING not in out )
         self.patches += [ line.split( SAVED_MARK, 1 )[ 1 ].split( ";", 1 )[ 0 ].strip() for line in out.splitlines() if line.startswith( SAVED_MARK ) ]
         self.refused = code != 0 and any( line.startswith( DIRTY_MARK ) for line in out.splitlines() )
-        return code == 0
+        named        = [ line.split( STEP_FAILED_MARK, 1 )[ 1 ].strip() for line in out.splitlines() if STEP_FAILED_MARK in line ]
+        self.step_failed = named[ -1 ] if code == STEP_FAILED_EXIT and named else None
+        return code == 0 or self.step_failed is not None
 
     def smoke( self ):
         """
@@ -329,12 +337,12 @@ def row_payload( kind, sha, detail, owner, extra_key=None ):
     Build the store row for one decision.
 
     Requires:
-        - kind is failed, rollback-failed, vm-unreachable, vm-no-stamp, login-expired, vm-dirty or stale; sha is the picked sha; owner is a persona
+        - kind is step-failed, failed, rollback-failed, vm-unreachable, vm-no-stamp, login-expired, vm-dirty or stale; sha is the picked sha; owner is a persona
 
     Ensures:
         - returns a payload at ROW_PRIORITY whose correlation key names the kind and the sha (or extra_key), so a repeat of the same fault is one row
     """
-    titles = { "failed": "the daily promotion failed and was rolled back", "rollback-failed": "URGENT, the daily promotion failed and its rollback failed too",
+    titles = { "step-failed": "a deploy step failed; the VM runs the build, not rolled back", "failed": "the daily promotion failed and was rolled back", "rollback-failed": "URGENT, the daily promotion failed and its rollback failed too",
                "vm-unreachable": "the daily promotion could not reach the test VM", "vm-no-stamp": "the test VM has no sha stamp",
                "login-expired": "the gcloud login on the dev host has expired", "vm-dirty": "the deploy was refused because the test VM tree has local changes", "stale": f"the test VM has been behind the branch for {STALE_DAYS} days" }
     return { "item_class": "task", "title": f"[LUPIN] Daily test promotion: {titles[ kind ]} ({sha[ :12 ]})", "project": "lupin", "body": detail, "owner_persona": owner,
@@ -435,13 +443,16 @@ def promote( root, vm, sha, previous ):
         - previous is the sha the VM ran before the deploy, or None
 
     Ensures:
-        - returns ( result, stage, detail ) where result is promoted, rolled-back, rollback-failed or refused-vm-tree-dirty
+        - returns ( result, stage, detail ) where result is promoted, promoted-step-failed, rolled-back, rollback-failed or refused-vm-tree-dirty
+        - a deploy whose required step failed after the restart, and whose smoke passed, is promoted-step-failed and not rolled back
         - a deploy refused for local changes on the VM is not rolled back, since nothing changed there, and the detail names the fix
         - a failure rolls back to previous and smokes again; with no previous or a previous this checkout does not hold, the rollback fails and says why
         - labels the VM's failure files with the sha being deployed, and the rollback's with a rollback- step
     """
     vm.sha = sha
     failed = with_ref( root, sha, deploy_and_smoke( vm ) )
+    if failed is None and vm.step_failed is not None:
+        return PROMOTED_STEP_FAILED, "deploy", f"the VM now runs {sha[ :12 ]}, but the deploy reported a failed step: {vm.step_failed}"
     if failed is None: return PROMOTED, None, f"the VM now runs {sha[ :12 ]}"
     if failed == "deploy" and vm.refused:
         return DIRTY_REFUSED, failed, ( f"refused: VM tree has local changes, so {sha[ :12 ]} was not deployed and nothing changed on the VM; "
@@ -480,7 +491,7 @@ def settle( root, vm, sha, state, found ):
     if vm.idle() != 0: return DEFERRED, "venue", f"the VM's test server is busy or unknown, so {sha[ :12 ]} waits for the next run"
     result, stage, detail = promote( root, vm, sha, current )
     if vm.patches: detail = f"{detail}; the VM had local changes, saved as a patch before the reset: {', '.join( vm.patches )}"
-    if result == PROMOTED: state[ "last_promoted_sha" ] = sha
+    if result in ( PROMOTED, PROMOTED_STEP_FAILED ): state[ "last_promoted_sha" ] = sha
     return result, stage, detail
 
 
@@ -547,9 +558,9 @@ def conclude( parts, now, trigger, result, stage, detail, started, state ):
     root, store, owner, sha = parts[ "root" ], parts[ "store" ], parts[ "owner" ], parts[ "sha" ]
     state[ "last_attempt_at" ] = js.iso_now( now )
     state[ "last_result" ]     = result
-    if result == PROMOTED: state[ "last_promoted_at" ] = int( now.timestamp() )      # when the VM last took a build, whatever started it; the gate reads windows, not this
+    if result in ( PROMOTED, PROMOTED_STEP_FAILED ): state[ "last_promoted_at" ] = int( now.timestamp() )      # when the VM last took a build, whatever started it; the gate reads windows, not this
     behind_state( state, now, result in ( DEFERRED, ROLLED_BACK, ROLLBACK_FAIL, VM_FAILED, NO_STAMP, LOGIN_EXPIRED, DIRTY_REFUSED ) )
-    kind  = { ROLLED_BACK: "failed", ROLLBACK_FAIL: "rollback-failed", VM_FAILED: "vm-unreachable", NO_STAMP: "vm-no-stamp",
+    kind  = { PROMOTED_STEP_FAILED: "step-failed", ROLLED_BACK: "failed", ROLLBACK_FAIL: "rollback-failed", VM_FAILED: "vm-unreachable", NO_STAMP: "vm-no-stamp",
               LOGIN_EXPIRED: "login-expired", DIRTY_REFUSED: "vm-dirty" }.get( result )
     since = None if kind else stale_due( state, now )
     if since is not None: kind = "stale"

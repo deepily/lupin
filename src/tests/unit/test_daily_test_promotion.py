@@ -968,3 +968,57 @@ def test_a_run_that_discarded_changes_names_the_patch_in_the_summary_and_a_clean
     state.unlink()
     _run( repo, Runner( **{ "vm-status": ( 0, "RUNNING" ), "run": ( 0, repo.old ) } ), Store(), now=NOW + datetime.timedelta( days=1 ) )
     assert "patch" not in js.read_summary( _folder( repo ) / "job-summary.json" )[ "last_attempt" ][ "evidence" ]
+
+
+# ── a deploy whose required step failed after the restart (exit 6) ──────
+
+STEP_FAILED = "[lupin-vm] DEPLOY FINISHED WITH FAILURES: the planning-is-prompting refresh (step 1b); the servers were restarted, nothing was rolled back\n"
+
+
+def test_an_exit_6_that_names_its_failed_step_counts_as_deployed_and_keeps_its_output( repo ):
+    vm = vm_of( Runner( deploy=( 6, STEP_FAILED ) ), root=repo )
+    assert vm.deploy( "b" ) is True
+    assert vm.step_failed == "the planning-is-prompting refresh (step 1b); the servers were restarted, nothing was rolled back"
+    [ ( name, text ) ] = _failures( repo )
+    assert vm.saved == [ name ] and "exit code: 6" in text and "DEPLOY FINISHED WITH FAILURES" in text
+
+
+@pytest.mark.parametrize( "code, out", [ ( 6, "[lupin-vm] something else\n" ), ( 1, STEP_FAILED ), ( 0, "" ) ] )
+def test_only_exit_6_with_the_line_is_a_failed_step( code, out ):
+    vm = vm_of( Runner( deploy=( code, out ) ) )
+    assert vm.deploy( "b" ) is ( code == 0 ) and vm.step_failed is None
+
+
+def test_a_failed_step_with_a_good_smoke_is_not_rolled_back( repo ):
+    runner = Runner( deploy=( 6, STEP_FAILED ) )
+    result, stage, detail = dtp.promote( str( repo ), vm_of( runner ), repo.new, repo.old )
+    assert ( result, stage ) == ( dtp.PROMOTED_STEP_FAILED, "deploy" )
+    assert repo.new[ :12 ] in detail and "the planning-is-prompting refresh (step 1b)" in detail
+    assert runner.calls == [ "deploy", "preflight post", "test-server idle" ], "one deploy: no rollback"
+
+
+def test_a_failed_step_whose_smoke_also_fails_is_rolled_back( repo ):
+    runner = Runner( deploy=[ ( 6, STEP_FAILED ), ( 0, "" ) ], **{ "preflight post": [ ( 1, "" ), ( 0, "" ) ] } )
+    assert dtp.promote( str( repo ), vm_of( runner ), repo.new, repo.old )[ :2 ] == ( dtp.ROLLED_BACK, "post preflight" )
+
+
+def test_a_real_deploy_failure_exit_1_still_rolls_back( repo ):
+    runner = Runner( deploy=[ ( 1, "[lupin-vm] FATAL: git fetch failed\n" ), ( 0, "" ) ] )
+    result, stage, detail = dtp.promote( str( repo ), vm_of( runner ), repo.new, repo.old )
+    assert ( result, stage ) == ( dtp.ROLLED_BACK, "deploy" ) and repo.old[ :12 ] in detail
+    assert runner.calls == [ "deploy", "deploy", "preflight post", "test-server idle" ]
+
+
+def test_a_failed_step_files_one_step_failed_row_and_stores_the_sha_as_promoted( repo ):
+    store  = Store()
+    script = { "vm-status": ( 0, "RUNNING" ), "run": ( 0, repo.old ), "deploy": ( 6, STEP_FAILED ) }
+    assert _run( repo, Runner( **script ), store ) == 1
+    ( key, row ), = store.rows.items()
+    assert key == "epic:daily-test-promotion-step-failed-" + repo.new[ :12 ] and "not rolled back" in row[ "title" ]
+    assert "the planning-is-prompting refresh (step 1b)" in row[ "body" ]
+    state  = load_json_dict( _folder( repo ) / "state.json" )
+    assert state[ "last_promoted_sha" ] == repo.new and state[ "last_promoted_at" ] == int( NOW.timestamp() ) and "behind_since" not in state
+    record = js.read_summary( _folder( repo ) / "job-summary.json" )[ "last_attempt" ]
+    assert ( record[ "outcome" ], record[ "stage" ], record[ "mode" ] ) == ( "failed", "deploy", dtp.PROMOTED_STEP_FAILED )
+    runner = Runner()
+    assert _run( repo, runner, store ) == 0 and runner.calls == [ ], "the next run finds the sha already promoted"
