@@ -1,0 +1,430 @@
+"""
+Copy open tickets from the test VM's task store into the dev server's task store.
+
+The test VM's Lupin writes to its own Cloud SQL store, which dev-server managers do not read. Rick copied
+tickets across by hand. This tool does it for him. It opens an IAP tunnel to the VM's `:7999`.
+It reads the open rows of one project changed since its last clean run, and files each on the dev server once.
+
+Rick's rulings of 5 Dec 2026 decide the shape:
+- only open rows of the project that were created on the VM itself; VM to dev only; copy once, no status sync
+- each copy names its source row in `origin_ref` ("vm:<uuid>"), and the dev store refuses a second copy (409)
+- the priority is copied exactly, P0 included, and the copy is not counted by the ratio gate; the create door
+  grants both to a create that names its origin and files as "<persona> (vm-propagator)"
+- every copy lands not_approved, so Rick still approves it
+- the VM is read with the existing VM key, fetched from Secret Manager with the gcloud login the tunnel uses
+
+Usage:
+    python -m lupin_mcp.vm_ticket_copier
+
+Exit codes: 0 finished clean; 1 could not reach the VM or the dev key; 2 finished with rows refused.
+3 means switched off (`vm ticket copier enabled` is not true); 4 means another run holds the lock.
+"""
+import argparse
+import contextlib
+import fcntl
+import json
+import os
+import signal
+import socket
+import subprocess
+import sys
+import time
+from datetime import datetime, timedelta, timezone
+
+from cosa.repo.symindex import librarian_tick as config_io
+from cosa.rest import task_store_rules as rules
+
+ENABLED_KEY      = "vm ticket copier enabled"
+FILER_KEY        = "vm ticket copier filer persona"
+PROJECT_KEY      = "vm ticket copier project"
+PORT_KEY         = "vm ticket copier tunnel port"
+SECRET_KEY       = "vm ticket copier vm key secret"
+DEFAULT_FILER    = "mr radio"
+DEFAULT_PROJECT  = "lupin"
+DEFAULT_PORT     = 18799
+DEFAULT_SECRET   = "lupin-notification-api-key"
+DEV_API_BASE     = "http://localhost:7999"
+VM_APP_PORT      = 7999
+GCP_PROJECT_ENV  = "LUPIN_GCP_PROJECT_ID"
+STATE_NAME       = "state.json"
+LOCK_NAME        = "run.lock"
+PAGE_LIMIT       = 500
+CURSOR_MARGIN    = timedelta( minutes=5 )
+TUNNEL_TIMEOUT   = 60
+HTTP_TIMEOUT     = 30
+TERMINAL         = ( "done", "dropped" )
+
+EXIT_OK          = 0
+EXIT_UNREACHABLE = 1
+EXIT_REFUSALS    = 2
+EXIT_DISABLED    = 3
+EXIT_LOCKED      = 4
+
+
+class CopierError( RuntimeError ):
+    """Raised when the copier cannot reach the VM or a store answers in a way it cannot use."""
+
+
+def data_dir( root=None ):
+    """
+    Name the folder that holds the copier's state and lock.
+
+    Ensures:
+        - returns <fleet data root>/ticket-copier; nothing is created
+    """
+    from lupin_cli.claude_code.hooks.lib.heartbeat_hold import fleet_data_root
+    return os.path.join( str( fleet_data_root( root ) ), "ticket-copier" )
+
+
+def read_settings( reader=None ):
+    """
+    Read the copier's settings from the configuration file, fresh.
+
+    Requires:
+        - reader is a callable ( key ) returning a string or None, or None for the live disk reader
+
+    Ensures:
+        - returns { enabled, filer, project, port, secret }
+        - a blank or absent value takes its default; a port that is not a positive integer takes DEFAULT_PORT
+    """
+    def text( key, default ):
+        """Ensures: returns the stripped value of key, or default when it is blank or absent."""
+        return ( config_io.read_value( key, reader ) or "" ).strip() or default
+    port = text( PORT_KEY, str( DEFAULT_PORT ) )
+    return {
+        "enabled" : config_io.read_enabled( reader, key=ENABLED_KEY ),
+        "filer"   : text( FILER_KEY, DEFAULT_FILER ),
+        "project" : text( PROJECT_KEY, DEFAULT_PROJECT ),
+        "port"    : int( port ) if port.isdigit() and int( port ) > 0 else DEFAULT_PORT,
+        "secret"  : text( SECRET_KEY, DEFAULT_SECRET ),
+    }
+
+
+def origin_ref_for( row ):
+    """
+    Name a VM row as the dev store records it.
+
+    Ensures:
+        - returns "vm:<the row's id>"
+    """
+    return f"vm:{row[ 'id' ]}"
+
+
+def is_copyable( row, project ):
+    """
+    Say whether a VM row is one Rick ruled should be copied.
+
+    Ensures:
+        - True for an open row (not done or dropped) of project that is not itself a copy (no origin_ref)
+    """
+    return row.get( "project" ) == project and row.get( "status" ) not in TERMINAL and not row.get( "origin_ref" )
+
+
+def to_create( row, filer, now ):
+    """
+    Build the dev-store create for one VM row.
+
+    Requires:
+        - row is a full serialized VM row; filer is the persona the copier files as; now is an aware datetime
+
+    Ensures:
+        - title, project, item class, priority and urgency are the VM row's, priority exactly
+        - the body starts with a line naming the VM row, its status and priority, and the copy time
+        - correlation_key is the VM row's epic key, or "epic:unassigned" when it has none
+        - owner and accountable manager are left empty, because the VM's personas need not exist on dev
+        - created_by is "<filer> (vm-propagator)", origin_ref names the VM row, status is not_approved
+    """
+    header = ( f"Copied from test VM row {row[ 'id' ]} by {rules.VM_PROPAGATOR_TOOL} at {now.isoformat( timespec='seconds' )}. "
+               f"VM status {row.get( 'status' )}, VM priority {row.get( 'priority' )}." )
+    key    = ( row.get( "correlation_key" ) or "" ).strip()
+    return {
+        "item_class"      : row[ "item_class" ],
+        "title"           : row[ "title" ],
+        "project"         : row[ "project" ],
+        "body"            : header + ( "\n\n" + row[ "body" ] if row.get( "body" ) else "" ),
+        "priority"        : row[ "priority" ],
+        "urgency"         : row.get( "urgency" ) or "normal",
+        "correlation_key" : key if key.startswith( rules.EPIC_KEY_PREFIX ) else rules.EPIC_KEY_UNASSIGNED,
+        "created_by"      : rules.filer_created_by( filer, rules.VM_PROPAGATOR_TOOL ),
+        "origin_ref"      : origin_ref_for( row ),
+        "status"          : "not_approved",
+    }
+
+
+class Api:
+    """One task-store server, reached over HTTP with an X-API-Key."""
+
+    def __init__( self, base_url, key, http=None ):
+        """
+        Hold the server's address, its key and the HTTP module.
+
+        Requires:
+            - http has `get` and `post` like the requests module, or is None for requests itself
+        """
+        if http is None:
+            import requests as http
+        self.base_url = base_url.rstrip( "/" )
+        self.key      = key
+        self.http     = http
+
+    def get_json( self, path, params ):
+        """
+        Read one JSON answer.
+
+        Ensures:
+            - returns the decoded body of a 200
+
+        Raises:
+            - CopierError naming the path and the status, or the transport error, for anything else
+        """
+        try: r = self.http.get( self.base_url + path, params=params, headers={ "X-API-Key": self.key }, timeout=HTTP_TIMEOUT )
+        except Exception as e: raise CopierError( f"GET {path} failed: {e}" )
+        if r.status_code != 200: raise CopierError( f"GET {path} answered {r.status_code}: {r.text[ :200 ]}" )
+        return r.json()
+
+    def post( self, path, body ):
+        """
+        Send one JSON create.
+
+        Ensures:
+            - returns ( status code, response text ) whatever the status
+
+        Raises:
+            - CopierError naming the path and the transport error when no answer came back
+        """
+        try: r = self.http.post( self.base_url + path, json=body, headers={ "X-API-Key": self.key }, timeout=HTTP_TIMEOUT )
+        except Exception as e: raise CopierError( f"POST {path} failed: {e}" )
+        return r.status_code, r.text
+
+
+def fetch_vm_rows( vm, project, since ):
+    """
+    Read every open VM row of project that changed since a time.
+
+    Requires:
+        - since is an ISO-8601 string, or None for every row
+
+    Ensures:
+        - pages by offset, PAGE_LIMIT at a time, until the answer says has_more is false
+        - parked rows are included (hide_parked=false); terminal rows are not
+        - a row that moves between pages mid-read may be read twice; the dev store's 409 absorbs that
+
+    Raises:
+        - CopierError from get_json, or when a page says has_more but holds no rows
+    """
+    params = { "project": project, "hide_parked": "false", "limit": PAGE_LIMIT }
+    if since: params[ "updated_since" ] = since
+    rows, offset = [], 0
+    while True:
+        page = vm.get_json( "/api/tasks", dict( params, offset=offset ) )
+        rows.extend( page[ "tasks" ] )
+        if not page.get( "has_more" ): return rows
+        if not page[ "tasks" ]: raise CopierError( f"the VM said has_more at offset {offset} but sent no rows" )
+        offset += len( page[ "tasks" ] )
+
+
+def copy_rows( rows, dev, filer, now, out ):
+    """
+    File each VM row on the dev server once.
+
+    Ensures:
+        - returns { copied, already, refused }: a 201, a 409, and any other answer
+        - prints one line per copied and per refused row; a refused line carries the server's answer
+
+    Raises:
+        - CopierError when the dev server cannot be reached at all
+    """
+    counts = { "copied": 0, "already": 0, "refused": 0 }
+    for row in rows:
+        status, text = dev.post( "/api/tasks", to_create( row, filer, now ) )
+        if status == 201:
+            counts[ "copied" ] += 1
+            out.write( f"copied {origin_ref_for( row )} ({row[ 'priority' ]}) {row[ 'title' ][ :60 ]}\n" )
+        elif status == 409:
+            counts[ "already" ] += 1
+        else:
+            counts[ "refused" ] += 1
+            out.write( f"REFUSED {origin_ref_for( row )}: {status} {text[ :300 ]}\n" )
+    return counts
+
+
+def read_state( path ):
+    """
+    Read the copier's state file.
+
+    Ensures:
+        - returns the stored dict, or {} when the file is absent or not JSON
+    """
+    try:
+        with open( path, encoding="utf-8" ) as f: return json.load( f )
+    except ( OSError, ValueError ):
+        return {}
+
+
+def write_state( path, state ):
+    """
+    Write the copier's state file whole, through a temporary file.
+
+    Ensures:
+        - the folder is created when missing; a reader sees the old file or the new one, never half of one
+    """
+    os.makedirs( os.path.dirname( path ), exist_ok=True )
+    tmp = path + ".tmp"
+    with open( tmp, "w", encoding="utf-8" ) as f: json.dump( state, f, indent=2 )
+    os.replace( tmp, path )
+
+
+def run( settings, vm, dev, state_path, now, out ):
+    """
+    Copy once: read the VM rows changed since the cursor and file the copyable ones on dev.
+
+    Requires:
+        - now is the run's start, an aware datetime
+
+    Ensures:
+        - the cursor moves to now minus CURSOR_MARGIN only when no row was refused, so a refused row is read again
+        - prints the summary line `vm ticket copier: read N, copied N, already N, refused N`
+        - returns EXIT_REFUSALS when any row was refused, else EXIT_OK
+
+    Raises:
+        - CopierError when the VM or the dev server cannot be reached
+    """
+    state  = read_state( state_path )
+    rows   = fetch_vm_rows( vm, settings[ "project" ], state.get( "cursor" ) )
+    chosen = [ r for r in rows if is_copyable( r, settings[ "project" ] ) ]
+    counts = copy_rows( chosen, dev, settings[ "filer" ], now, out )
+    out.write( f"vm ticket copier: read {len( rows )}, copied {counts[ 'copied' ]}, already {counts[ 'already' ]}, refused {counts[ 'refused' ]}\n" )
+    if counts[ "refused" ]: return EXIT_REFUSALS
+    write_state( state_path, dict( state, cursor=( now - CURSOR_MARGIN ).isoformat(), last_clean_run=now.isoformat() ) )
+    return EXIT_OK
+
+
+def vm_key( secret, gcp_project, runner=subprocess.run ):
+    """
+    Fetch the existing VM API key from Secret Manager.
+
+    Ensures:
+        - returns the latest version's value, stripped; the value is never printed
+
+    Raises:
+        - CopierError naming the secret when gcloud fails or returns nothing
+    """
+    try:
+        done = runner( [ "gcloud", "secrets", "versions", "access", "latest", f"--secret={secret}", f"--project={gcp_project}" ],
+                       capture_output=True, text=True, timeout=HTTP_TIMEOUT )
+    except ( OSError, subprocess.TimeoutExpired ) as e:
+        raise CopierError( f"gcloud could not read the secret {secret}: {e}" )
+    if done.returncode != 0 or not done.stdout.strip():
+        raise CopierError( f"gcloud could not read the secret {secret}: {done.stderr.strip()[ :200 ] or 'empty value'}" )
+    return done.stdout.strip()
+
+
+def port_open( port ):
+    """
+    Say whether something accepts connections on localhost:port.
+
+    Ensures:
+        - True when a TCP connect succeeds within one second, else False
+    """
+    try:
+        with socket.create_connection( ( "127.0.0.1", port ), timeout=1 ): return True
+    except OSError:
+        return False
+
+
+@contextlib.contextmanager
+def open_tunnel( port, script, popen=subprocess.Popen, ready=port_open, sleep=time.sleep, timeout=TUNNEL_TIMEOUT, killpg=os.killpg ):
+    """
+    Hold an IAP tunnel from localhost:port to the VM's app port for the length of the block.
+
+    Requires:
+        - script is the path of src/scripts/lupin-vm.sh; its environment carries LUPIN_GCP_PROJECT_ID
+
+    Ensures:
+        - starts `lupin-vm.sh tunnel <port> 7999` and yields once the port accepts connections
+        - the tunnel runs in its own process group, and the whole group is stopped when the block ends, however it
+          ends, so the gcloud child of the script cannot outlive it and keep the port
+
+    Raises:
+        - CopierError when the port is already taken, or the tunnel exits or does not come up within timeout
+    """
+    if ready( port ): raise CopierError( f"localhost:{port} is already in use, so the tunnel cannot bind it" )
+    proc = popen( [ script, "tunnel", str( port ), str( VM_APP_PORT ) ], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, start_new_session=True )
+    try:
+        waited = 0
+        while not ready( port ):
+            if proc.poll() is not None: raise CopierError( f"the tunnel exited with {proc.returncode}: {( proc.stderr.read() or '' ).strip()[ :300 ]}" )
+            if waited >= timeout: raise CopierError( f"the tunnel did not open localhost:{port} within {timeout}s" )
+            sleep( 1 ); waited += 1
+        yield
+    finally:
+        stop_group( proc, killpg )
+
+
+def stop_group( proc, killpg=os.killpg ):
+    """
+    Stop a process and every process in its group.
+
+    Requires:
+        - proc was started with start_new_session=True, so its pid is its group id
+
+    Ensures:
+        - sends SIGTERM to the group and waits up to 10 s, then SIGKILL to the group
+        - a group that is already gone is not an error
+    """
+    try: killpg( proc.pid, signal.SIGTERM )
+    except ProcessLookupError: return
+    try: proc.wait( timeout=10 )
+    except subprocess.TimeoutExpired:
+        try: killpg( proc.pid, signal.SIGKILL )
+        except ProcessLookupError: pass
+
+
+def main( argv=None, out=None, environ=None, reader=None, root=None, http=None, runner=subprocess.run, tunnel=open_tunnel, dev_key=None, clock=None ):
+    """
+    Command line: copy once, if switched on and no other run holds the lock.
+
+    Ensures:
+        - returns EXIT_DISABLED without reading anything when the switch is off
+        - returns EXIT_LOCKED when another run holds the lock
+        - returns EXIT_UNREACHABLE with the reason printed when the dev key, the GCP project, the secret or the tunnel fails
+        - otherwise returns run's exit code
+
+    Raises:
+        - SystemExit from argparse for a bad argument
+    """
+    argparse.ArgumentParser( description="Copy open tickets from the test VM's task store into the dev store." ).parse_args( argv )
+    out      = out if out is not None else sys.stdout
+    environ  = environ if environ is not None else os.environ
+    settings = read_settings( reader )
+    if not settings[ "enabled" ]:
+        out.write( f"vm ticket copier: switched off ({ENABLED_KEY} is not true)\n" )
+        return EXIT_DISABLED
+    folder = data_dir( root )
+    os.makedirs( folder, exist_ok=True )
+    with open( os.path.join( folder, LOCK_NAME ), "w" ) as lock:
+        try: fcntl.flock( lock, fcntl.LOCK_EX | fcntl.LOCK_NB )
+        except BlockingIOError:
+            out.write( "vm ticket copier: another run holds the lock\n" )
+            return EXIT_LOCKED
+        try:
+            if dev_key is None:
+                from lupin_mcp.outbound_api_key import load_outbound_api_key, outbound_key_failure_detail
+                dev_key = load_outbound_api_key()
+                if dev_key is None: raise CopierError( outbound_key_failure_detail( DEV_API_BASE ) )
+            gcp = environ.get( GCP_PROJECT_ENV, "" ).strip()
+            if not gcp: raise CopierError( f"{GCP_PROJECT_ENV} is not set, so neither the tunnel nor the secret can be reached" )
+            key    = vm_key( settings[ "secret" ], gcp, runner )
+            script = os.path.join( environ.get( "LUPIN_ROOT", "" ) or root or "", "src", "scripts", "lupin-vm.sh" )
+            with tunnel( settings[ "port" ], script ):
+                vm  = Api( f"http://127.0.0.1:{settings[ 'port' ]}", key, http )
+                dev = Api( DEV_API_BASE, dev_key, http )
+                now = clock() if clock else datetime.now( timezone.utc )
+                return run( settings, vm, dev, os.path.join( folder, STATE_NAME ), now, out )
+        except CopierError as e:
+            out.write( f"vm ticket copier: could not copy: {e}\n" )
+            return EXIT_UNREACHABLE
+
+
+if __name__ == "__main__":  # pragma: no cover - thin process entry, main() is tested
+    sys.exit( main() )

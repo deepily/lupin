@@ -1,0 +1,460 @@
+"""
+Tests of lupin_mcp.vm_ticket_copier, which copies open test-VM tickets into the dev store.
+
+No test opens a real tunnel, calls gcloud or reaches a server. The HTTP fake records every request.
+It answers by the path and body it was sent. A wrong path, parameter or body changes
+what the copier sees.
+"""
+import fcntl
+import io
+import json
+import os
+import signal
+import socket
+import subprocess
+import types
+from datetime import datetime, timezone
+
+import pytest
+
+from cosa.rest import task_store_rules as rules
+from lupin_mcp import vm_ticket_copier as vc
+
+NOW = datetime( 2026, 12, 5, 19, 0, tzinfo=timezone.utc )
+
+
+def vm_row( n, **extra ):
+    """Ensures: returns a full serialized VM row numbered n, open, in project lupin."""
+    row = { "id": f"00000000-0000-4000-8000-{n:012d}", "item_class": "bug", "title": f"bug {n}", "project": "lupin",
+            "body": f"body {n}", "priority": "P2", "urgency": "normal", "status": "queued",
+            "correlation_key": "epic:kernel", "origin_ref": None }
+    row.update( extra )
+    return row
+
+
+class Answer:
+    """One HTTP answer, shaped like a requests Response."""
+
+    def __init__( self, status_code, body ):
+        """Ensures: holds the status and the body, JSON or text."""
+        self.status_code = status_code
+        self.body        = body
+        self.text        = body if isinstance( body, str ) else json.dumps( body )
+
+    def json( self ):
+        """Ensures: returns the body."""
+        return self.body
+
+
+class FakeHttp:
+    """
+    An HTTP module that serves VM pages and answers dev creates, recording each request.
+
+    The VM side serves `pages` by offset. The dev side answers each create by its origin_ref from `answers`,
+    201 by default. So a create that names the wrong row gets the wrong answer.
+    """
+
+    def __init__( self, pages=None, answers=None, raise_on=None ):
+        """Ensures: holds the pages by offset, the answers by origin_ref, and a method to fail."""
+        self.pages, self.answers, self.raise_on, self.calls = pages or {}, answers or {}, raise_on, []
+
+    def get( self, url, params, headers, timeout ):
+        """Ensures: records the request and returns the page held for its offset."""
+        self.calls.append( ( "GET", url, dict( params ), headers[ "X-API-Key" ] ) )
+        if self.raise_on == "get": raise ConnectionError( "refused" )
+        page = self.pages.get( params[ "offset" ] )
+        return Answer( 200, page ) if page is not None else Answer( 500, "no such page" )
+
+    def post( self, url, json, headers, timeout ):
+        """Ensures: records the request and returns the answer held for its origin_ref."""
+        self.calls.append( ( "POST", url, json, headers[ "X-API-Key" ] ) )
+        if self.raise_on == "post": raise ConnectionError( "refused" )
+        return Answer( self.answers.get( json[ "origin_ref" ], 201 ), "server says no" )
+
+
+def page( rows, has_more=False ):
+    """Ensures: returns a GET /api/tasks answer holding rows."""
+    return { "tasks": rows, "count": len( rows ), "has_more": has_more }
+
+
+SETTINGS = { "enabled": True, "filer": "mr radio", "project": "lupin", "port": 18799, "secret": "s" }
+
+
+# ── settings and selection ──────────────────────────────────────────────────
+
+def test_data_dir_is_the_ticket_copier_folder_under_the_fleet_data_root( tmp_path ):
+    assert vc.data_dir( str( tmp_path ) ).endswith( os.path.join( "", "ticket-copier" ) )
+
+
+def test_settings_default_when_absent_and_read_each_key_when_set():
+    assert vc.read_settings( lambda key: None ) == { "enabled": False, "filer": "mr radio", "project": "lupin",
+                                                      "port": 18799, "secret": "lupin-notification-api-key" }
+    values = { vc.ENABLED_KEY: "true", vc.FILER_KEY: " maria ", vc.PROJECT_KEY: "cosa", vc.PORT_KEY: "18800", vc.SECRET_KEY: "k" }
+    assert vc.read_settings( values.get ) == { "enabled": True, "filer": "maria", "project": "cosa", "port": 18800, "secret": "k" }
+
+
+@pytest.mark.parametrize( "raw", [ "0", "abc", "-3", "  " ] )
+def test_a_port_that_is_not_a_positive_integer_takes_the_default( raw ):
+    assert vc.read_settings( { vc.PORT_KEY: raw }.get )[ "port" ] == vc.DEFAULT_PORT
+
+
+@pytest.mark.parametrize( "row, expected", [
+    ( vm_row( 1 ),                         True ),
+    ( vm_row( 1, status="parked" ),        True ),
+    ( vm_row( 1, project="cosa" ),         False ),
+    ( vm_row( 1, status="done" ),          False ),
+    ( vm_row( 1, status="dropped" ),       False ),
+    ( vm_row( 1, origin_ref="vm:other" ),  False ),
+] )
+def test_only_open_rows_of_the_project_made_on_the_vm_are_copyable( row, expected ):
+    assert vc.is_copyable( row, "lupin" ) is expected
+
+
+# ── the create ──────────────────────────────────────────────────────────────
+
+def test_the_create_copies_the_priority_exactly_and_names_its_source():
+    row    = vm_row( 7, priority="P0", urgency="urgent" )
+    create = vc.to_create( row, "Mr Radio", NOW )
+    assert create[ "priority" ] == "P0" and create[ "urgency" ] == "urgent"
+    assert create[ "origin_ref" ] == f"vm:{row[ 'id' ]}"
+    assert create[ "created_by" ] == "mr radio (vm-propagator)"
+    assert rules.is_vm_propagation( create[ "created_by" ], create[ "origin_ref" ] ), "the door must grant this create its exemption"
+    assert create[ "status" ] == "not_approved"
+    assert ( create[ "title" ], create[ "project" ], create[ "item_class" ] ) == ( "bug 7", "lupin", "bug" )
+    assert create[ "body" ].startswith( f"Copied from test VM row {row[ 'id' ]} by vm-propagator at 2026-12-05T19:00:00+00:00. VM status queued, VM priority P0." )
+    assert create[ "body" ].endswith( "\n\nbody 7" )
+    assert create[ "correlation_key" ] == "epic:kernel"
+    assert "owner_persona" not in create and "accountable_manager" not in create
+
+
+@pytest.mark.parametrize( "key", [ None, "", "cc-task:9", "story-x" ] )
+def test_a_row_without_an_epic_key_is_filed_under_epic_unassigned( key ):
+    assert vc.to_create( vm_row( 1, correlation_key=key ), "mr radio", NOW )[ "correlation_key" ] == "epic:unassigned"
+
+
+def test_a_row_with_no_body_or_urgency_gets_the_header_alone_and_normal_urgency():
+    create = vc.to_create( vm_row( 1, body=None, urgency=None ), "mr radio", NOW )
+    assert "\n" not in create[ "body" ] and create[ "urgency" ] == "normal"
+
+
+# ── the HTTP client ─────────────────────────────────────────────────────────
+
+def test_get_json_returns_a_200_body_and_sends_the_key():
+    http = FakeHttp( pages={ 0: page( [] ) } )
+    assert vc.Api( "http://vm/", "k1", http ).get_json( "/api/tasks", { "offset": 0 } ) == page( [] )
+    assert http.calls == [ ( "GET", "http://vm/api/tasks", { "offset": 0 }, "k1" ) ]
+
+
+def test_get_json_refuses_a_non_200_and_a_transport_failure():
+    with pytest.raises( vc.CopierError, match="answered 500" ): vc.Api( "http://vm", "k", FakeHttp() ).get_json( "/api/tasks", { "offset": 0 } )
+    with pytest.raises( vc.CopierError, match="GET /api/tasks failed: refused" ): vc.Api( "http://vm", "k", FakeHttp( raise_on="get" ) ).get_json( "/api/tasks", { "offset": 0 } )
+
+
+def test_post_returns_any_status_and_refuses_only_a_transport_failure():
+    assert vc.Api( "http://dev", "k", FakeHttp( answers={ "vm:x": 422 } ) ).post( "/api/tasks", { "origin_ref": "vm:x" } ) == ( 422, "server says no" )
+    with pytest.raises( vc.CopierError, match="POST /api/tasks failed" ): vc.Api( "http://dev", "k", FakeHttp( raise_on="post" ) ).post( "/api/tasks", { "origin_ref": "vm:x" } )
+
+
+def test_the_default_http_module_is_requests():
+    import requests
+    assert vc.Api( "http://dev", "k" ).http is requests
+
+
+# ── reading the VM ──────────────────────────────────────────────────────────
+
+def test_fetch_pages_by_offset_until_has_more_is_false_and_asks_for_parked_rows():
+    rows = [ vm_row( n ) for n in range( 3 ) ]
+    http = FakeHttp( pages={ 0: page( rows[ :2 ], has_more=True ), 2: page( rows[ 2: ] ) } )
+    assert vc.fetch_vm_rows( vc.Api( "http://vm", "k", http ), "lupin", "2026-12-05T10:00:00+00:00" ) == rows
+    params = [ c[ 2 ] for c in http.calls ]
+    assert [ p[ "offset" ] for p in params ] == [ 0, 2 ]
+    assert all( p[ "project" ] == "lupin" and p[ "hide_parked" ] == "false" and p[ "limit" ] == vc.PAGE_LIMIT for p in params )
+    assert all( p[ "updated_since" ] == "2026-12-05T10:00:00+00:00" for p in params )
+
+
+def test_fetch_with_no_cursor_reads_every_row():
+    http = FakeHttp( pages={ 0: page( [ vm_row( 1 ) ] ) } )
+    vc.fetch_vm_rows( vc.Api( "http://vm", "k", http ), "lupin", None )
+    assert "updated_since" not in http.calls[ 0 ][ 2 ]
+
+
+def test_a_page_that_says_has_more_but_holds_nothing_is_refused_rather_than_looped():
+    http = FakeHttp( pages={ 0: page( [], has_more=True ) } )
+    with pytest.raises( vc.CopierError, match="has_more at offset 0" ): vc.fetch_vm_rows( vc.Api( "http://vm", "k", http ), "lupin", None )
+
+
+# ── copying, state and one run ──────────────────────────────────────────────
+
+def test_copy_counts_each_answer_and_prints_copied_and_refused_rows():
+    rows = [ vm_row( 1 ), vm_row( 2 ), vm_row( 3 ) ]
+    http = FakeHttp( answers={ f"vm:{rows[ 1 ][ 'id' ]}": 409, f"vm:{rows[ 2 ][ 'id' ]}": 422 } )
+    out  = io.StringIO()
+    assert vc.copy_rows( rows, vc.Api( "http://dev", "k", http ), "mr radio", NOW, out ) == { "copied": 1, "already": 1, "refused": 1 }
+    text = out.getvalue()
+    assert f"copied vm:{rows[ 0 ][ 'id' ]} (P2) bug 1" in text
+    assert f"REFUSED vm:{rows[ 2 ][ 'id' ]}: 422 server says no" in text
+    assert rows[ 1 ][ "id" ] not in text
+    assert [ c[ 2 ][ "origin_ref" ] for c in http.calls ] == [ f"vm:{r[ 'id' ]}" for r in rows ]
+
+
+def test_state_reads_empty_when_absent_or_not_json_and_writes_whole( tmp_path ):
+    path = str( tmp_path / "new" / vc.STATE_NAME )
+    assert vc.read_state( path ) == {}
+    vc.write_state( path, { "cursor": "c" } )
+    assert vc.read_state( path ) == { "cursor": "c" } and not os.path.exists( path + ".tmp" )
+    with open( path, "w" ) as f: f.write( "{not json" )
+    assert vc.read_state( path ) == {}
+
+
+def test_a_clean_run_copies_the_copyable_rows_and_moves_the_cursor_to_its_start_less_the_margin( tmp_path ):
+    state = str( tmp_path / vc.STATE_NAME )
+    vc.write_state( state, { "cursor": "2026-12-05T10:00:00+00:00" } )
+    rows  = [ vm_row( 1 ), vm_row( 2, origin_ref="vm:elsewhere" ), vm_row( 3, project="cosa" ) ]
+    vm    = FakeHttp( pages={ 0: page( rows ) } )
+    dev   = FakeHttp()
+    out   = io.StringIO()
+    assert vc.run( SETTINGS, vc.Api( "http://vm", "vk", vm ), vc.Api( "http://dev", "dk", dev ), state, NOW, out ) == vc.EXIT_OK
+    assert vm.calls[ 0 ][ 2 ][ "updated_since" ] == "2026-12-05T10:00:00+00:00"
+    assert [ c[ 2 ][ "origin_ref" ] for c in dev.calls ] == [ f"vm:{rows[ 0 ][ 'id' ]}" ]
+    assert { c[ 3 ] for c in vm.calls } == { "vk" } and { c[ 3 ] for c in dev.calls } == { "dk" }
+    assert vc.read_state( state ) == { "cursor": "2026-12-05T18:55:00+00:00", "last_clean_run": NOW.isoformat() }
+    assert out.getvalue().endswith( "vm ticket copier: read 3, copied 1, already 0, refused 0\n" )
+
+
+def test_a_run_with_a_refused_row_keeps_the_cursor_so_the_row_is_read_again( tmp_path ):
+    state = str( tmp_path / vc.STATE_NAME )
+    vc.write_state( state, { "cursor": "old" } )
+    row   = vm_row( 1 )
+    dev   = FakeHttp( answers={ f"vm:{row[ 'id' ]}": 422 } )
+    code  = vc.run( SETTINGS, vc.Api( "http://vm", "k", FakeHttp( pages={ 0: page( [ row ] ) } ) ), vc.Api( "http://dev", "k", dev ), state, NOW, io.StringIO() )
+    assert code == vc.EXIT_REFUSALS
+    assert vc.read_state( state ) == { "cursor": "old" }
+
+
+# ── the VM key ──────────────────────────────────────────────────────────────
+
+def runner_answering( returncode=0, stdout="", stderr="", raises=None ):
+    """Ensures: a subprocess.run stand-in that records its argv and answers as given."""
+    seen = []
+    def run( argv, **kwargs ):
+        """Ensures: records argv and answers, or raises."""
+        seen.append( argv )
+        if raises: raise raises
+        return types.SimpleNamespace( returncode=returncode, stdout=stdout, stderr=stderr )
+    run.seen = seen
+    return run
+
+
+def test_the_vm_key_is_the_latest_version_of_the_named_secret_in_the_named_project():
+    runner = runner_answering( stdout="secret-value\n" )
+    assert vc.vm_key( "lupin-notification-api-key", "proj", runner ) == "secret-value"
+    assert runner.seen == [ [ "gcloud", "secrets", "versions", "access", "latest", "--secret=lupin-notification-api-key", "--project=proj" ] ]
+
+
+@pytest.mark.parametrize( "runner, message", [
+    ( runner_answering( returncode=1, stderr="PERMISSION_DENIED" ), "PERMISSION_DENIED" ),
+    ( runner_answering( stdout="  \n" ),                           "empty value" ),
+    ( runner_answering( raises=FileNotFoundError( "gcloud" ) ),     "gcloud" ),
+    ( runner_answering( raises=subprocess.TimeoutExpired( "gcloud", 30 ) ), "timed out" ),
+] )
+def test_a_secret_that_cannot_be_read_is_refused_naming_the_secret( runner, message ):
+    with pytest.raises( vc.CopierError, match=f"secret s.*{message}" ): vc.vm_key( "s", "proj", runner )
+
+
+# ── the tunnel ──────────────────────────────────────────────────────────────
+
+def test_port_open_tells_a_listening_port_from_a_closed_one():
+    server = socket.socket()
+    server.bind( ( "127.0.0.1", 0 ) )
+    server.listen( 1 )
+    port = server.getsockname()[ 1 ]
+    assert vc.port_open( port ) is True
+    server.close()
+    assert vc.port_open( port ) is False
+
+
+class FakeProc:
+    """A tunnel process: alive until told otherwise, with a pid and a stderr."""
+
+    def __init__( self, exits_with=None, stderr="", wait_times_out=False ):
+        """Ensures: holds how the process behaves."""
+        self.pid, self.returncode, self.stderr = 4242, exits_with, io.StringIO( stderr )
+        self.wait_times_out = wait_times_out
+
+    def poll( self ):
+        """Ensures: returns the exit code, or None while alive."""
+        return self.returncode
+
+    def wait( self, timeout ):
+        """Ensures: returns at once, or times out when told to."""
+        if self.wait_times_out: raise subprocess.TimeoutExpired( "tunnel", timeout )
+        return 0
+
+
+def tunnel_parts( proc, ready_after=1, busy=False ):
+    """Ensures: returns ( popen, ready, kills, started ); the port opens after ready_after polls."""
+    started, kills, polls = [], [], { "n": 0 }
+    def popen( argv, **kwargs ):
+        """Ensures: records the argv and keyword arguments and returns proc."""
+        started.append( ( argv, kwargs ) )
+        return proc
+    def ready( port ):
+        """Ensures: reports busy before the start, then open after ready_after polls."""
+        if not started: return busy
+        polls[ "n" ] += 1
+        return ready_after is not None and polls[ "n" ] > ready_after
+    def killpg( pid, sig ):
+        """Ensures: records the signal sent to the group."""
+        kills.append( ( pid, sig ) )
+    return popen, ready, kills, started
+
+
+def test_the_tunnel_starts_the_script_in_its_own_group_waits_for_the_port_and_stops_the_group():
+    proc = FakeProc()
+    popen, ready, kills, started = tunnel_parts( proc, ready_after=2 )
+    with vc.open_tunnel( 18799, "/r/src/scripts/lupin-vm.sh", popen=popen, ready=ready, sleep=lambda s: None, killpg=killpg_of( kills ) ):
+        assert kills == [], "the group must still be alive inside the block"
+    argv, kwargs = started[ 0 ]
+    assert argv == [ "/r/src/scripts/lupin-vm.sh", "tunnel", "18799", "7999" ]
+    assert kwargs[ "start_new_session" ] is True
+    assert kills == [ ( 4242, signal.SIGTERM ) ]
+
+
+def killpg_of( kills ):
+    """Ensures: a killpg stand-in that records into kills."""
+    return lambda pid, sig: kills.append( ( pid, sig ) )
+
+
+def test_a_port_already_in_use_is_refused_before_anything_starts():
+    popen, ready, kills, started = tunnel_parts( FakeProc(), busy=True )
+    with pytest.raises( vc.CopierError, match="already in use" ):
+        with vc.open_tunnel( 18799, "s", popen=popen, ready=ready, sleep=lambda s: None, killpg=killpg_of( kills ) ): pass
+    assert started == [] and kills == []
+
+
+def test_a_tunnel_that_exits_is_refused_with_its_message_and_the_group_is_still_stopped():
+    proc = FakeProc( exits_with=1, stderr="ERROR: 4003 failed to connect to backend\n" )
+    popen, ready, kills, _ = tunnel_parts( proc, ready_after=None )
+    with pytest.raises( vc.CopierError, match="exited with 1: ERROR: 4003" ):
+        with vc.open_tunnel( 18799, "s", popen=popen, ready=ready, sleep=lambda s: None, killpg=killpg_of( kills ) ): pass
+    assert kills == [ ( 4242, signal.SIGTERM ) ]
+
+
+def test_a_tunnel_that_never_opens_is_refused_after_the_timeout():
+    popen, ready, kills, _ = tunnel_parts( FakeProc(), ready_after=None )
+    slept = []
+    with pytest.raises( vc.CopierError, match="within 3s" ):
+        with vc.open_tunnel( 18799, "s", popen=popen, ready=ready, sleep=slept.append, timeout=3, killpg=killpg_of( kills ) ): pass
+    assert slept == [ 1, 1, 1 ] and kills == [ ( 4242, signal.SIGTERM ) ]
+
+
+def test_an_error_inside_the_block_still_stops_the_group():
+    popen, ready, kills, _ = tunnel_parts( FakeProc() )
+    with pytest.raises( RuntimeError, match="boom" ):
+        with vc.open_tunnel( 18799, "s", popen=popen, ready=ready, sleep=lambda s: None, killpg=killpg_of( kills ) ): raise RuntimeError( "boom" )
+    assert kills == [ ( 4242, signal.SIGTERM ) ]
+
+
+def test_stopping_a_group_that_will_not_die_sends_sigkill_and_a_vanished_group_is_not_an_error():
+    kills = []
+    vc.stop_group( FakeProc( wait_times_out=True ), killpg_of( kills ) )
+    assert kills == [ ( 4242, signal.SIGTERM ), ( 4242, signal.SIGKILL ) ]
+    def gone( pid, sig ):
+        """Ensures: the group has already exited."""
+        raise ProcessLookupError()
+    vc.stop_group( FakeProc(), gone )
+    def dies_before_kill( pid, sig ):
+        """Ensures: the first signal lands, and the group is gone by the time the second is sent."""
+        if sig == signal.SIGKILL: raise ProcessLookupError()
+    vc.stop_group( FakeProc( wait_times_out=True ), dies_before_kill )
+
+
+# ── the command line ────────────────────────────────────────────────────────
+
+ON = { vc.ENABLED_KEY: "true" }
+
+
+def null_tunnel( calls ):
+    """Ensures: a tunnel stand-in that records the port and script it was asked for."""
+    import contextlib
+    @contextlib.contextmanager
+    def tunnel( port, script ):
+        """Ensures: records the request and yields."""
+        calls.append( ( port, script ) )
+        yield
+    return tunnel
+
+
+def run_main( tmp_path, reader=ON.get, environ=None, **kwargs ):
+    """Ensures: runs main with everything faked and returns ( code, printed text )."""
+    out      = io.StringIO()
+    environ  = { "LUPIN_GCP_PROJECT_ID": "proj", "LUPIN_ROOT": "/r" } if environ is None else environ
+    defaults = dict( http=FakeHttp( pages={ 0: page( [ vm_row( 1 ) ] ) } ), runner=runner_answering( stdout="vk" ),
+                     tunnel=null_tunnel( [] ), dev_key="dk", clock=lambda: NOW )
+    defaults.update( kwargs )
+    code = vc.main( [], out=out, environ=environ, reader=reader, root=str( tmp_path ), **defaults )
+    return code, out.getvalue()
+
+
+def test_main_copies_through_the_tunnel_with_both_keys( tmp_path ):
+    http, tunnels = FakeHttp( pages={ 0: page( [ vm_row( 1 ) ] ) } ), []
+    code, text = run_main( tmp_path, http=http, tunnel=null_tunnel( tunnels ) )
+    assert code == vc.EXIT_OK, text
+    assert tunnels == [ ( 18799, "/r/src/scripts/lupin-vm.sh" ) ]
+    assert [ ( c[ 0 ], c[ 1 ].split( "/api" )[ 0 ], c[ 3 ] ) for c in http.calls ] == [ ( "GET", "http://127.0.0.1:18799", "vk" ), ( "POST", "http://localhost:7999", "dk" ) ]
+    assert os.path.exists( os.path.join( vc.data_dir( str( tmp_path ) ), vc.STATE_NAME ) )
+
+
+def test_main_switched_off_reads_nothing_and_returns_its_own_code( tmp_path ):
+    def must_not_run( *a, **k ): raise AssertionError( "the copier was off, so this must not run" )
+    code, text = run_main( tmp_path, reader=lambda key: None, runner=must_not_run, tunnel=must_not_run )
+    assert code == vc.EXIT_DISABLED == 3 and "switched off" in text
+
+
+def test_main_returns_locked_when_another_run_holds_the_lock( tmp_path ):
+    folder = vc.data_dir( str( tmp_path ) )
+    os.makedirs( folder, exist_ok=True )
+    with open( os.path.join( folder, vc.LOCK_NAME ), "w" ) as held:
+        fcntl.flock( held, fcntl.LOCK_EX )
+        code, text = run_main( tmp_path )
+    assert code == vc.EXIT_LOCKED == 4 and "holds the lock" in text
+
+
+@pytest.mark.parametrize( "kwargs, environ, message", [
+    ( { "runner": runner_answering( returncode=1, stderr="denied" ) }, None,                     "secret lupin-notification-api-key" ),
+    ( {},                                                               { "LUPIN_ROOT": "/r" },  "LUPIN_GCP_PROJECT_ID is not set" ),
+] )
+def test_main_reports_what_it_could_not_reach_and_returns_unreachable( tmp_path, kwargs, environ, message ):
+    code, text = run_main( tmp_path, environ=environ, **kwargs )
+    assert code == vc.EXIT_UNREACHABLE == 1 and message in text
+
+
+def test_main_with_a_tunnel_that_fails_returns_unreachable( tmp_path ):
+    def broken( port, script ): raise vc.CopierError( "the tunnel exited with 1" )
+    code, text = run_main( tmp_path, tunnel=broken )
+    assert code == vc.EXIT_UNREACHABLE and "the tunnel exited with 1" in text
+
+
+def test_main_loads_the_dev_key_from_the_outbound_key_file_and_refuses_without_it( tmp_path, monkeypatch ):
+    from lupin_mcp import outbound_api_key
+    monkeypatch.setattr( outbound_api_key, "load_outbound_api_key", lambda: "from-file" )
+    http = FakeHttp( pages={ 0: page( [ vm_row( 1 ) ] ) } )
+    assert run_main( tmp_path, http=http, dev_key=None )[ 0 ] == vc.EXIT_OK
+    assert http.calls[ -1 ][ 3 ] == "from-file"
+    monkeypatch.setattr( outbound_api_key, "load_outbound_api_key", lambda: None )
+    monkeypatch.setattr( outbound_api_key, "outbound_key_failure_detail", lambda endpoint: f"no key for {endpoint}" )
+    code, text = run_main( tmp_path, dev_key=None )
+    assert code == vc.EXIT_UNREACHABLE and "no key for http://localhost:7999" in text
+
+
+def test_main_uses_the_real_clock_and_the_root_for_the_script_when_lupin_root_is_unset( tmp_path ):
+    tunnels = []
+    code, _ = run_main( tmp_path, environ={ "LUPIN_GCP_PROJECT_ID": "proj" }, tunnel=null_tunnel( tunnels ), clock=None )
+    assert code == vc.EXIT_OK
+    assert tunnels == [ ( 18799, os.path.join( str( tmp_path ), "src", "scripts", "lupin-vm.sh" ) ) ]
+    cursor = vc.read_state( os.path.join( vc.data_dir( str( tmp_path ) ), vc.STATE_NAME ) )[ "cursor" ]
+    assert cursor.startswith( str( datetime.now( timezone.utc ).year ) )
+
+
+def test_main_refuses_an_unknown_argument():
+    with pytest.raises( SystemExit ): vc.main( [ "--bogus" ] )

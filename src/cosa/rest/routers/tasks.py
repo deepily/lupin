@@ -999,7 +999,10 @@ def create_task(
     # ⚠️ RUNS AFTER `validate_create`, on the shape-first-policy-second ordering every
     # other gate on this router follows. A caller sending an unknown priority should be
     # told it is unknown, not told they lack authority for a value that does not exist.
-    priority_refusal = priority_firewall.refusal_for_priority_create(
+    # The ticket copier keeps a test-VM row's priority exactly, P0 included (Rick, 5 Dec 2026).
+    # Only a create naming the row it copies under the copier's tool name; the use is logged below.
+    propagation      = rules.is_vm_propagation( payload.created_by, payload.origin_ref )
+    priority_refusal = None if propagation else priority_firewall.refusal_for_priority_create(
         requested     = payload.priority,
         # `created_by` is the caller-declared "persona + session id" — the same string
         # shape every other gate here reads as `actor`. It buys the BRIDGE LOOKUP, not
@@ -1252,7 +1255,7 @@ def create_task(
         # to meter. Keyed on `caller_is_operator` — a validated login, never a typed name —
         # so no seat can claim it. The logging is the condition, as it is for P0 below.
         operator_exempt = priority_firewall.caller_is_operator( account_email )
-        ratio_refusal   = None if operator_exempt else rules.ratio_gate_advisory(
+        ratio_refusal   = None if ( operator_exempt or propagation ) else rules.ratio_gate_advisory(
             created         = ratio_counts[ "created" ],
             closed          = ratio_counts[ "closed" ],
             priority        = effective_priority,
@@ -1274,6 +1277,13 @@ def create_task(
             print(
                 f"[task WARN] ratio gate on {payload.item_class} create: {ratio_refusal} "
                 f"(enforcement OFF — set 'task flow ratio enforcement active'; write NOT blocked)"
+            )
+        elif propagation:
+            # Rick, 5 Dec 2026: "Don't count them Just let them in". The log line is the record of each use.
+            print(
+                f"[task INFO] vm-propagator exemption used by {payload.created_by}: {payload.item_class} "
+                f"'{payload.title[ :60 ]}' at {effective_priority}, copied from {payload.origin_ref} "
+                f"(priority firewall and ratio gate skipped; window created={ratio_counts[ 'created' ]} closed={ratio_counts[ 'closed' ]})"
             )
         elif operator_exempt:
             print(

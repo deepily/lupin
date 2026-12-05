@@ -1321,6 +1321,29 @@ def filer_created_by( persona, tool ):
     return f"{key} ({tool.strip()})"
 
 
+# The tool name the VM-to-dev ticket copier files under, as filer_created_by( persona, VM_PROPAGATOR_TOOL ).
+VM_PROPAGATOR_TOOL = "vm-propagator"
+
+
+def is_vm_propagation( created_by, origin_ref ):
+    """
+    Say whether a create is the ticket copier bringing a test-VM row across.
+
+    Rick ruled on 5 Dec 2026 that a copied row keeps its priority exactly, P0 included, and is not counted by
+    the closed-vs-new ratio gate. Mr. Radio ruled the narrow form: only a create that names the row it copies
+    and files under the copier's tool name. Rick ruled that the claim is not checked further.
+
+    Requires:
+        - created_by is the caller-declared creator string; origin_ref is the create's origin_ref or None
+
+    Ensures:
+        - True only when origin_ref is a non-blank string and created_by ends with "(vm-propagator)"
+        - False for every other create, so the firewall and the ratio gate apply to it unchanged
+    """
+    if not isinstance( origin_ref, str ) or not origin_ref.strip(): return False
+    return isinstance( created_by, str ) and created_by.strip().endswith( f"({VM_PROPAGATOR_TOOL})" )
+
+
 def creator_refusal( created_by, known_keys=None, approver_keys=None ):
     """
     Why a row's creator is not a persona, or None when it is.
