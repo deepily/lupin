@@ -31,6 +31,12 @@ from typing import Optional, List
 import uuid
 
 
+# Width of task_items.origin_ref: "vm:" plus a 36-character uuid is 39, with room for another source's prefix.
+ORIGIN_REF_MAX_LENGTH   = 64
+# Name of the unique index over task_items.origin_ref; the create door reads it in a refusal to tell a repeat copy from another failure.
+ORIGIN_REF_UNIQUE_INDEX = "uq_task_items_origin_ref"
+
+
 class Base( DeclarativeBase ):
     """Base class for all ORM models."""
     pass
@@ -1635,6 +1641,10 @@ class TaskItem( Base ):
         String( 255 ),
         nullable=True
     )  # harness TodoWrite/TaskList <-> store uuid correlation (C1 upsert key); indexed via __table_args__
+    origin_ref: Mapped[Optional[str]] = mapped_column(
+        String( ORIGIN_REF_MAX_LENGTH ),
+        nullable=True
+    )  # the row this one was copied from, e.g. "vm:<uuid>" for a test-VM row (row a6d74da7); unique where set, via __table_args__
 
     # ── A MANAGER'S REQUEST TO PROMOTE OR DEMOTE (row c9fafb9d, rules 3 and 4) ──
     #
@@ -1702,6 +1712,12 @@ class TaskItem( Base ):
     __table_args__ = (
         Index( 'idx_task_items_owner_status', 'owner_persona', 'status' ),  # the oracle query shape
         Index( 'idx_task_items_correlation_key', 'correlation_key' ),
+        # One copy per source row (row a6d74da7): the database itself refuses a second row
+        # copied from the same VM row, even from two copier runs at once. Partial, so the
+        # many rows that were never copied (NULL) are not compared at all. The predicate
+        # must match the migration's ORIGIN_REF_INDEX_WHERE verbatim; a parity test checks it.
+        Index( ORIGIN_REF_UNIQUE_INDEX, 'origin_ref', unique=True,
+               postgresql_where=text( "origin_ref IS NOT NULL" ), sqlite_where=text( "origin_ref IS NOT NULL" ) ),
         # I3 kind-aware chase requirement (eab1d7da, 2026-07-20). A chase time is
         # required only when a PERSONA blocks (a peer is chaseable); a user/item-only
         # block needs none — you cannot schedule Rick, and an item resolves on its

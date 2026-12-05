@@ -79,6 +79,7 @@ def test_item_indexes_match_migration( items_table ):
         "ix_task_items_project",
         "ix_task_items_status",
         "ix_task_items_urgency",
+        "uq_task_items_origin_ref",
     }
     assert { i.name for i in items_table.indexes } == expected
 

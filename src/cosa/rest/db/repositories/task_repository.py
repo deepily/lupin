@@ -166,6 +166,19 @@ class TaskRepository( BaseRepository[TaskItem] ):
             .all()
         )
 
+    def find_by_origin_ref( self, origin_ref: str ) -> Optional[TaskItem]:
+        """
+        Find the row copied from a given source row.
+
+        Requires:
+            - origin_ref is a non-empty string such as "vm:<uuid>"
+
+        Ensures:
+            - returns the row whose origin_ref equals origin_ref exactly, or None
+            - at most one row can match, because the column is unique where set
+        """
+        return self.session.query( TaskItem ).filter( TaskItem.origin_ref == origin_ref ).one_or_none()
+
     def statuses_for_ids( self, ref_ids ) -> dict:
         """
         Resolve blocker ids to statuses in one query for the whole page.
@@ -247,6 +260,7 @@ class TaskRepository( BaseRepository[TaskItem] ):
         source_qid          : Optional[str] = None,
         correlation_key     : Optional[str] = None,
         flag_suffix         : Optional[str] = None,
+        origin_ref          : Optional[str] = None,
         title_trimmed       : bool = False,
     ) -> TaskItem:
         """
@@ -262,6 +276,7 @@ class TaskRepository( BaseRepository[TaskItem] ):
             - title, project and created_by are non-empty strings
             - flag_suffix is an optional advisory marker (such as the persona flag "[persona_flag: ... off-roster]")
               the router folds into the creation event's reason; None means no marker
+            - origin_ref names the row this one was copied from, or None; the router has already checked that no row carries it
 
         Ensures:
             - item created with the given status (default 'queued'). Per-status field consistency is
@@ -309,6 +324,7 @@ class TaskRepository( BaseRepository[TaskItem] ):
             urgency             = urgency,
             source_qid          = source_qid,
             correlation_key     = correlation_key,
+            origin_ref          = origin_ref,
             # A RECORD of what soft_guard_title did on THIS write, never a
             # read-time re-derivation from length (bug 769b3574). The CREATE
             # router passes `title_guard is not None`; it defaults False so every

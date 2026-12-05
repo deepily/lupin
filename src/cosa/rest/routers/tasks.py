@@ -34,6 +34,7 @@ import uuid
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
+from sqlalchemy.exc import IntegrityError
 
 from cosa.rest.middleware.api_key_auth import require_api_key_or_jwt, authenticated_account_email
 from cosa.rest.task_actor_identity import identity_for_account, recorded_actor
@@ -48,7 +49,7 @@ from cosa.rest import task_promotion_gate as promotion_gate
 from cosa.rest import task_promotion_resolver as promotion_resolver
 from cosa.rest.db.repositories.notification_repository import NotificationRepository
 from cosa.rest.routers.notifications import get_notification_queue, get_websocket_manager
-from cosa.rest.postgres_models import TaskItem, TaskPromotionTicket
+from cosa.rest.postgres_models import ORIGIN_REF_MAX_LENGTH, ORIGIN_REF_UNIQUE_INDEX, TaskItem, TaskPromotionTicket
 from cosa.rest import task_request_lifecycle as request_lifecycle
 from cosa.rest import task_request_pledge as pledge_rules
 from cosa.rest.task_store_owed import blocker_is_terminal, item_blocker_ids, park_reason_is_stale
@@ -211,6 +212,7 @@ class TaskCreateIn( BaseModel ):
     next_chase_ts       : Optional[datetime] = Field( default=None, description="ISO-8601 chase time — REQUIRED for a blocked mint whose blocked_by names a {kind:persona} ref (I3)" )
     source_qid          : Optional[str]      = Field( default=None, max_length=64 )
     correlation_key     : Optional[str]      = Field( default=None, max_length=255 )
+    origin_ref          : Optional[str]      = Field( default=None, min_length=1, max_length=ORIGIN_REF_MAX_LENGTH, description="the row this one copies, e.g. vm:<uuid>; a second create naming it is refused 409" )
     # max_length values mirror the VARCHAR widths in postgres_models.TaskItem
     # (cold-review N5): overlong input is a 422 at the wire, never a DB
     # DataError surfacing as an authenticated 500.
@@ -409,6 +411,7 @@ def _serialize_item( item, blocker_statuses=None ) -> dict:
         "urgency"             : item.urgency,
         "source_qid"          : item.source_qid,
         "correlation_key"     : item.correlation_key,
+        "origin_ref"          : item.origin_ref,
         # The manager's promote/demote request, riding on the ticket by ruling (row
         # c9fafb9d). All three or none — three CHECKs enforce that below Pydantic.
         # NULL request_state means NO REQUEST, which is where almost every row stays.
@@ -858,6 +861,40 @@ def _raise_create_refusals( priority_denial, status_errors, live_mint_refusal, e
         raise HTTPException( status_code=403, detail=live_mint_refusal + _also_refused( trailing[ 1: ] ) )
 
 
+def _refuse_duplicate_origin( repo, origin_ref ):
+    """
+    Refuse a create whose origin_ref another row already carries.
+
+    Requires:
+        - repo is a TaskRepository in the create's session; origin_ref is a string or None
+
+    Ensures:
+        - returns None when origin_ref is None or no row carries it
+        - never reads the store when origin_ref is None
+
+    Raises:
+        - HTTPException 409 naming the existing row's id when a row already carries origin_ref
+    """
+    if origin_ref is None: return None
+    existing = repo.find_by_origin_ref( origin_ref )
+    if existing is None: return None
+    raise HTTPException( status_code=409, detail=f"origin_ref {origin_ref!r} was already copied as task {existing.id}" )
+
+
+def _is_origin_ref_conflict( error, origin_ref ):
+    """
+    Say whether a create's IntegrityError is the origin_ref index refusing a second copy.
+
+    Requires:
+        - error is a sqlalchemy IntegrityError; origin_ref is the create's origin_ref or None
+
+    Ensures:
+        - True only when origin_ref is set and the database message names uq_task_items_origin_ref
+        - any other integrity failure (a check constraint, another key) is False, so the caller re-raises it unchanged
+    """
+    return origin_ref is not None and ORIGIN_REF_UNIQUE_INDEX in str( error.orig )
+
+
 def _blocked_mint_denial_detail( reason: str ) -> str:
     """
     Build the 403 detail for a rejected blocked mint, keyed on the classifier reason.
@@ -1165,6 +1202,11 @@ def create_task(
     with get_db() as session:
         repo = TaskRepository( session )
 
+        # One copy per source row. Asked first, before any gate, so a
+        # repeat copy is told "already copied" rather than about throughput. The unique
+        # index on origin_ref is the backstop for two copies racing past this read.
+        _refuse_duplicate_origin( repo, payload.origin_ref )
+
         # Closed-vs-new ratio gate (María's design; Rick's mechanical replacement for the
         # ticket moratorium). Shares this chokepoint with the epic-key guard above — one
         # door, so the two cannot be reasoned about separately by mistake.
@@ -1279,32 +1321,40 @@ def create_task(
         # Inside the transaction, and BEFORE create_item, so a rejected mint writes
         # nothing at all.
         _reject_unsatisfiable_blockers( repo, blocked_by )
-        item = repo.create_item(
-            item_class          = payload.item_class,
-            title               = guarded_title,
-            project             = _canon_project( payload.project ),
-            created_by          = recorded_actor( payload.created_by, account_email ),
-            authority           = payload.authority,
-            body                = guarded_body,
-            owner_persona       = owner_persona,
-            accountable_manager = accountable_manager,
-            gate_class          = payload.gate_class,
-            # `effective_priority`, not `payload.priority` — a petition mints at P1 and
-            # is raised to P0 only by Rick's answer, inside the resolver's transaction.
-            priority            = effective_priority,
-            urgency             = payload.urgency,
-            status              = mint_status,
-            blocked_by          = blocked_by,
-            next_chase_ts       = payload.next_chase_ts,
-            source_qid          = payload.source_qid,
-            correlation_key     = payload.correlation_key,
-            flag_suffix         = flag_marker,
-            # RECORD the trim rather than re-deriving it from length later
-            # (bug 769b3574). The guard's third return value is None exactly
-            # when it did not cut, so this is the guard's own verdict rather
-            # than a second opinion that can drift from it.
-            title_trimmed       = title_guard is not None,
-        )
+        try:
+            item = repo.create_item(
+                item_class          = payload.item_class,
+                title               = guarded_title,
+                project             = _canon_project( payload.project ),
+                created_by          = recorded_actor( payload.created_by, account_email ),
+                authority           = payload.authority,
+                body                = guarded_body,
+                owner_persona       = owner_persona,
+                accountable_manager = accountable_manager,
+                gate_class          = payload.gate_class,
+                # `effective_priority`, not `payload.priority` — a petition mints at P1 and
+                # is raised to P0 only by Rick's answer, inside the resolver's transaction.
+                priority            = effective_priority,
+                urgency             = payload.urgency,
+                status              = mint_status,
+                blocked_by          = blocked_by,
+                next_chase_ts       = payload.next_chase_ts,
+                source_qid          = payload.source_qid,
+                correlation_key     = payload.correlation_key,
+                origin_ref          = payload.origin_ref,
+                flag_suffix         = flag_marker,
+                # Record the trim rather than re-deriving it from length later
+                # (bug 769b3574). The guard's third return value is None exactly
+                # when it did not cut, so this is the guard's own verdict rather
+                # than a second opinion that can drift from it.
+                title_trimmed       = title_guard is not None,
+            )
+        except IntegrityError as e:
+            # The race the read above cannot see: two copies of one source row both passed
+            # _refuse_duplicate_origin, and the unique index refused the second at flush.
+            if _is_origin_ref_conflict( e, payload.origin_ref ):
+                raise HTTPException( status_code=409, detail=f"origin_ref {payload.origin_ref!r} was already copied by a concurrent create" )
+            raise
         result = _serialize_item( item )
         result[ "title_guard" ]  = title_guard
         result[ "persona_flag" ] = persona_flag

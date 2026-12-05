@@ -39,9 +39,13 @@ def _run( monkeypatch, verb, present ):
     return fake
 
 
-def test_the_revision_follows_the_trust_drop_and_is_the_single_head():
-    assert _script().get_revision( _REVISION ).down_revision == "c91e4f7a2d38"
-    assert _script().get_heads() == [ _REVISION ]
+def test_the_revision_follows_the_trust_drop_and_is_on_the_single_chain_to_head():
+    script = _script()
+    assert script.get_revision( _REVISION ).down_revision == "c91e4f7a2d38"
+    heads = script.get_heads()
+    assert len( heads ) == 1, f"the chain forked: {heads!r}"
+    chain = { rev.revision for rev in script.walk_revisions( "base", heads[ 0 ] ) }
+    assert _REVISION in chain and "c91e4f7a2d38" in chain
 
 
 @pytest.mark.parametrize( "present, added", [ ( [ "id" ], [ ( "input_and_output", "user_id", "TEXT", True, None ) ] ), ( [ "id", "user_id" ], [] ) ] )

@@ -76,6 +76,7 @@ CREATE TABLE task_items (
     urgency             TEXT NOT NULL DEFAULT 'normal',
     source_qid          TEXT,
     correlation_key     TEXT,
+    origin_ref          TEXT,
     request_state       TEXT,
     request_move        TEXT,
     request_ts          TEXT,
