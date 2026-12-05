@@ -211,3 +211,20 @@ def test_the_command_line_names_the_count_the_nothing_needs_and_the_languages( t
     assert seen == { "total": 512, "matched": 412, "none": 100, "langs": ( "dart", "py" ) }
     with pytest.raises( er.NeedsetError ): smoke.main( line, build_env=lambda *a: pytest.fail( "built" ) )
     assert seen == { "total": smoke.TOTAL, "matched": smoke.TOTAL - smoke.NONE, "none": smoke.NONE, "langs": ( "ts", "py" ) }
+
+
+# ---- seed lists and routes for a repo that writes Dart ----
+
+def test_interleave_alternates_the_languages_it_is_given_and_keeps_ts_then_py_by_default():
+    from lupin_mcp.reuse_needset import stage_seeds
+    assert stage_seeds.interleave( { "ts": [ "t1", "t2" ], "py": [ "p1" ] } ) == [ "t1", "p1", "t2" ]
+    assert stage_seeds.interleave( { "dart": [ "d1", "d2", "d3" ], "py": [ "p1" ] }, ( "dart", "py" ) ) == [ "d1", "p1", "d2", "d3" ]
+
+
+def test_route_table_routes_every_seed_of_the_languages_a_stage_lists():
+    from lupin_mcp.reuse_needset import stage_parts, stage_seeds, stages
+    lists = { stages.ATTRIBUTION: { "dart": [], "py": [], "order": [] },
+              stages.YIELD: { "py": [ "m:p1", "m:p2" ], "dart": [ "m:d1", "m:d2" ], "order": [ "m:d1", "m:p1", "m:d2", "m:p2" ] } }
+    assert stage_seeds.langs_listed( lists[ stages.YIELD ] ) == [ "dart", "py" ]
+    routes = stage_parts.route_table( lists, 7 )
+    assert sorted( routes ) == [ "m:d1", "m:d2", "m:p1", "m:p2" ]
