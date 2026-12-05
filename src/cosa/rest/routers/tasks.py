@@ -1001,7 +1001,7 @@ def create_task(
     # told it is unknown, not told they lack authority for a value that does not exist.
     # The ticket copier keeps a test-VM row's priority exactly, P0 included (Rick, 5 Dec 2026).
     # Only a create naming the row it copies under the copier's tool name; the use is logged below.
-    propagation      = rules.is_vm_propagation( payload.created_by, payload.origin_ref )
+    propagation      = rules.is_vm_propagation( payload.created_by, payload.origin_ref, payload.status )
     priority_refusal = None if propagation else priority_firewall.refusal_for_priority_create(
         requested     = payload.priority,
         # `created_by` is the caller-declared "persona + session id" — the same string

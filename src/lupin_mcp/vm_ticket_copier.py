@@ -107,7 +107,7 @@ def origin_ref_for( row ):
     Ensures:
         - returns "vm:<the row's id>"
     """
-    return f"vm:{row[ 'id' ]}"
+    return f"{rules.VM_ORIGIN_PREFIX}{row[ 'id' ]}"
 
 
 def is_copyable( row, project ):

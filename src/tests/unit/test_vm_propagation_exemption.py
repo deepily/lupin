@@ -1,7 +1,7 @@
 """
 Tests of the ticket copier's exemption at the task-store create door.
 
-A create that names the row it copies and files under the copier's tool name keeps its priority.
+A create held for approval that names the VM row it copies, filed under the copier's tool name, keeps its priority.
 That includes P0. It also skips the closed-vs-new ratio gate. Every other create stays under both, unchanged.
 """
 import pytest
@@ -29,23 +29,29 @@ def full_window( monkeypatch, repo ):  # noqa: F811
     return repo
 
 
-@pytest.mark.parametrize( "created_by, origin, expected", [
-    ( "mr radio (vm-propagator)",   "vm:x",  True ),
-    ( " mr radio (vm-propagator) ", "vm:x",  True ),
-    ( "mr radio (vm-propagator)",   None,    False ),
-    ( "mr radio (vm-propagator)",   "  ",    False ),
-    ( "mr radio (vm-propagator)",   7,       False ),
-    ( "mr radio (wiki tick)",       "vm:x",  False ),
-    ( "mr radio 649af6b8",          "vm:x",  False ),
-    ( None,                         "vm:x",  False ),
+@pytest.mark.parametrize( "created_by, origin, status, expected", [
+    ( "mr radio (vm-propagator)",   "vm:x",  "not_approved", True ),
+    ( " mr radio (vm-propagator) ", "vm:x",  "not_approved", True ),
+    ( "mr radio (vm-propagator)",   None,    "not_approved", False ),
+    ( "mr radio (vm-propagator)",   "  ",    "not_approved", False ),
+    ( "mr radio (vm-propagator)",   7,       "not_approved", False ),
+    ( "mr radio (vm-propagator)",   "x",     "not_approved", False ),
+    ( "mr radio (vm-propagator)",   "vm: ",  "not_approved", False ),
+    ( "mr radio (vm-propagator)",   "pr:x",  "not_approved", False ),
+    ( "mr radio (vm-propagator)",   "vm:x",  "queued",       False ),
+    ( "mr radio (vm-propagator)",   "vm:x",  None,           False ),
+    ( "mr radio (wiki tick)",       "vm:x",  "not_approved", False ),
+    ( "mr radio 649af6b8",          "vm:x",  "not_approved", False ),
+    ( None,                         "vm:x",  "not_approved", False ),
 ] )
-def test_only_a_named_origin_under_the_copiers_tool_name_is_a_propagation( created_by, origin, expected ):
-    assert rules.is_vm_propagation( created_by, origin ) is expected
+def test_only_a_held_vm_origin_under_the_copiers_tool_name_is_a_propagation( created_by, origin, status, expected ):
+    assert rules.is_vm_propagation( created_by, origin, status ) is expected
 
 
 def test_the_copier_stamp_is_the_shape_the_rule_matches():
     assert COPIER == "mr radio (vm-propagator)"
-    assert rules.is_vm_propagation( COPIER, ORIGIN )
+    assert ORIGIN.startswith( rules.VM_ORIGIN_PREFIX )
+    assert rules.is_vm_propagation( COPIER, ORIGIN, "not_approved" )
 
 
 @pytest.mark.parametrize( "priority", [ "P0", "P1", "P3" ] )
@@ -60,12 +66,14 @@ def test_a_copied_row_keeps_its_priority_exactly_and_the_use_is_logged( settings
     assert f"at {priority}, copied from {ORIGIN}" in out
 
 
-@pytest.mark.parametrize( "created_by, origin", [
-    ( COPIER, None ),
-    ( WORKER, ORIGIN ),
+@pytest.mark.parametrize( "created_by, origin, status", [
+    ( COPIER, None,           "not_approved" ),
+    ( WORKER, ORIGIN,         "not_approved" ),
+    ( COPIER, ORIGIN,         "queued" ),
+    ( COPIER, "pr:elsewhere", "not_approved" ),
 ] )
-def test_p0_without_both_halves_of_the_claim_is_still_refused_403( settings, repo, created_by, origin ):  # noqa: F811
-    r = create( created_by=created_by, origin_ref=origin, priority="P0" )
+def test_p0_without_every_part_of_the_claim_is_still_refused_403( settings, repo, created_by, origin, status ):  # noqa: F811
+    r = create( created_by=created_by, origin_ref=origin, priority="P0", status=status )
     assert r.status_code == 403, r.text
     assert not repo.create_item.called
 
@@ -74,5 +82,5 @@ def test_a_copied_row_skips_a_ratio_gate_that_refuses_everyone_else( settings, f
     refused = create( created_by=WORKER, priority="P5" )
     assert refused.status_code == 422, refused.text
     assert not full_window.create_item.called, "positive control: the gate does refuse an ordinary create"
-    copied = create( created_by=COPIER, origin_ref=ORIGIN, priority="P5" )
+    copied = create( created_by=COPIER, origin_ref=ORIGIN, priority="P5", status="not_approved" )
     assert copied.status_code == 201, copied.text

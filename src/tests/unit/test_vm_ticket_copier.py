@@ -119,7 +119,7 @@ def test_the_create_copies_the_priority_exactly_and_names_its_source():
     assert create[ "priority" ] == "P0" and create[ "urgency" ] == "urgent"
     assert create[ "origin_ref" ] == f"vm:{row[ 'id' ]}"
     assert create[ "created_by" ] == "mr radio (vm-propagator)"
-    assert rules.is_vm_propagation( create[ "created_by" ], create[ "origin_ref" ] ), "the door must grant this create its exemption"
+    assert rules.is_vm_propagation( create[ "created_by" ], create[ "origin_ref" ], create[ "status" ] ), "the door must grant this create its exemption"
     assert create[ "status" ] == "not_approved"
     assert ( create[ "title" ], create[ "project" ], create[ "item_class" ] ) == ( "bug 7", "lupin", "bug" )
     assert create[ "body" ].startswith( f"Copied from test VM row {row[ 'id' ]} by vm-propagator at 2026-12-05T19:00:00+00:00. VM status queued, VM priority P0." )
@@ -454,3 +454,13 @@ def test_main_uses_the_real_clock_and_the_root_for_the_script_when_lupin_root_is
 
 def test_main_refuses_an_unknown_argument():
     with pytest.raises( SystemExit ): vc.main( [ "--bogus" ] )
+
+
+def test_the_vm_key_is_never_written_into_the_copiers_folder( tmp_path ):
+    code, text = run_main( tmp_path, runner=runner_answering( stdout="vm-key-sentinel-7f3a" ) )
+    assert code == vc.EXIT_OK, text
+    folder = vc.data_dir( str( tmp_path ) )
+    names  = os.listdir( folder )
+    assert vc.STATE_NAME in names, "the run wrote nothing, so the search below would prove nothing"
+    for name in names:
+        with open( os.path.join( folder, name ), encoding="utf-8" ) as f: assert "vm-key-sentinel-7f3a" not in f.read(), name
