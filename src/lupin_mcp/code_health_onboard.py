@@ -577,6 +577,27 @@ def final_check( p ):
     ledger_sync.check_repo( config, p.name, p.ledger )
 
 
+HOST_ENV = 'DEEPILY_DATA_DIR=<data-root> LUPIN_CC_VENV=<venv> PATH="$HOME/.local/bin:$PATH"'
+
+
+def host_command( p ):
+    """
+    Write the host-part command the settings part prints for a person to run later.
+
+    The placeholders stop a paste from running as printed, because the shell reads `<` as a redirect.
+
+    Requires:
+        - p is what plan returned for part "settings"
+
+    Ensures:
+        - returns the command line with the three variables a plain SSH shell lacks, as placeholders, then a line naming them
+        - the command carries --no-hooks when the settings run was given it, so the pasted host run installs no hooks either
+    """
+    hooks = " --no-hooks" if p.no_hooks else ""
+    return ( f"  {HOST_ENV} python -m lupin_mcp.code_health_onboard {p.name} --part host --checkout {shlex.quote( p.checkout )}{hooks}\n"
+             "  replace <data-root> with that host's fleet data folder and <venv> with a venv that holds the reuse tools' packages\n" )
+
+
 def main( argv=None, root=None, run=None, out=None ):
     """
     Onboard one repo from the command line.
@@ -633,7 +654,7 @@ def main( argv=None, root=None, run=None, out=None ):
     if action is not None: out.write( f"ACTION for {p.name}'s own session: {action}\n" )
     if p.part == "settings":
         out.write( f"next: commit {INI_REL}, {SPLAINER_REL} and {job_registry.REGISTRY_FILE}, merge, deploy it to the host of {p.checkout}, and there run:\n" )
-        out.write( f"  python -m lupin_mcp.code_health_onboard {p.name} --part host --checkout {shlex.quote( p.checkout )}\n" )
+        out.write( host_command( p ) )
         return EXIT_OK
     import cosa.repo.symindex.librarian_tick as librarian_tick
     out.write( "next, by a person (a seat installs nothing in cron):\n" )

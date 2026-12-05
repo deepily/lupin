@@ -546,3 +546,21 @@ def test_a_host_dry_run_writes_nothing( world, tmp_path ):
     assert rc == ob.EXIT_OK and "hooks skipped; nothing was written" in out and not ( tmp_path / "projects-data" / "demo" ).exists()
     rc, out = _host( lupin, demo, "--dry-run" )
     assert "hooks installed; nothing was written" in out
+
+
+def test_the_printed_host_command_carries_no_hooks_and_the_three_variables( world, tmp_path ):
+    lupin, _ = world
+    away    = tmp_path / "vm" / "demo"
+    rc, out = _settings( lupin, away, "--no-hooks" )
+    line    = next( l for l in out.splitlines() if "--part host" in l )
+    assert rc == ob.EXIT_OK and line.endswith( f"--part host --checkout {away} --no-hooks" )
+    for word in ( "DEEPILY_DATA_DIR=<data-root>", "LUPIN_CC_VENV=<venv>", 'PATH="$HOME/.local/bin:$PATH"' ): assert word in line, word
+    assert "replace <data-root>" in out
+
+
+def test_the_printed_host_command_has_no_no_hooks_when_the_settings_run_had_none( world, tmp_path ):
+    lupin, _ = world
+    away    = tmp_path / "vm" / "demo"
+    rc, out = _settings( lupin, away )
+    line    = next( l for l in out.splitlines() if "--part host" in l )
+    assert rc == ob.EXIT_OK and line.endswith( f"--part host --checkout {away}" ) and "DEEPILY_DATA_DIR=<data-root>" in line
