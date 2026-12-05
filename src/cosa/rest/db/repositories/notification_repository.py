@@ -300,10 +300,12 @@ class NotificationRepository( BaseRepository[Notification] ):
         recipient_id: uuid.UUID,
         since: Optional[datetime] = None,
         limit: int = 50,
-        recipient_session: Optional[str] = None
+        recipient_session: Optional[str] = None,
+        order: str = "desc",
+        after_id: Optional[uuid.UUID] = None
     ) -> List[Notification]:
         """
-        Load the peer-DM inbox, newest first (the `/api/dm/list` no-thread read and poll).
+        Load the peer-DM inbox for the `/api/dm/list` read and poll, newest first by default.
 
         `recipient_id` scopes to a service account, not an addressee: routers/dm.py stores every DM under the sender's own
         account, so one pool holds the whole fleet. Only `recipient_session` narrows, by matching `job_id`.
@@ -316,18 +318,28 @@ class NotificationRepository( BaseRepository[Notification] ):
               session hash restricting rows to those addressed to it. `job_id` holds a recipient session only for
               direction 'ai_to_ai', so never reuse this filter without that clause. It is cut to 8 characters, so it is
               a prefix match and two sessions sharing 8 hex characters are indistinguishable, an accepted limit
+            - order: "desc" (default, newest first) or "asc" (oldest first); the caller validates it
+            - after_id: None, or the id of the last row of the previous ascending page. Honoured only
+              with order="asc" and a `since`, where ( since, after_id ) is a cursor
 
         Ensures:
             - returns ai_to_ai, non-hidden rows for this account
             - when recipient_session is given, only rows whose job_id equals it
             - when recipient_session is None, behavior is unchanged (account-wide),
               which is what keeps the existing client-side-filtering hook working
-            - when since is set, only rows strictly newer than `since`
-            - ordered by created_at descending (newest first — inbox order)
+            - when since is set and after_id is not, only rows strictly newer than `since`
+            - order="desc": ordered by created_at descending (newest first — inbox order), as before
+            - order="asc": ordered by ( created_at, id ) ascending. With both since and after_id, a row
+              is returned when created_at > since, or created_at == since and id > after_id, so rows
+              sharing the boundary created_at are neither skipped nor repeated across pages
             - honors limit
 
         Returns:
-            List of Notification instances, newest first
+            List of Notification instances, newest first (desc) or oldest first (asc)
+
+        A `since` on its own is a strict "newer than". Paging forward with it alone loses every row that shares the
+        last row's created_at but fell past the page edge, and a ">=" would repeat them instead. The id breaks the tie,
+        so ( created_at, id ) is a total order and the pair is an exact cursor into it.
         """
         query = self.session.query( Notification ).filter(
             Notification.recipient_id == recipient_id,
@@ -336,6 +348,17 @@ class NotificationRepository( BaseRepository[Notification] ):
         )
         if recipient_session is not None:
             query = query.filter( Notification.job_id == recipient_session )
+        if order == "asc":
+            if since is not None and after_id is not None:
+                query = query.filter( or_(
+                    Notification.created_at > since,
+                    and_( Notification.created_at == since, Notification.id > after_id )
+                ) )
+            elif since is not None:
+                query = query.filter( Notification.created_at > since )
+            return query.order_by(
+                Notification.created_at, Notification.id
+            ).limit( limit ).all()
         if since is not None:
             query = query.filter( Notification.created_at > since )
         return query.order_by(
