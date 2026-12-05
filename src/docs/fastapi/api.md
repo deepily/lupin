@@ -4269,7 +4269,7 @@ Returns one direction='ai_to_ai' DM by its message id, scoped to the caller. 404
 
 > **List or poll peer DMs — a thread (thread_id) or the inbox**
 
-With `thread_id`, returns that conversation oldest-first; without it, returns peer DMs newest-first. SCOPING: the credential authenticates a USER (a per-project service account), NOT a session — pass `session_id` (your 8-char session hash) to narrow to DMs actually ADDRESSED to you. WITHOUT it the read is ACCOUNT-WIDE and returns every DM sent by any session on that account, including conversations you are not party to. `scope=account` explicitly requests that wide read. The response echoes the `scope` actually applied. `session_id` may be a FULL session id OR its 8-char prefix — it is normalized server-side, so the `recipient_session` from a send receipt can be fed straight back. `since` (ISO 8601) tails only newer messages (poll); `limit` is clamped to [1, 200]. 400 if `since` is malformed; 422 if `scope` is not session|account.
+With `thread_id`, returns that conversation oldest-first; without it, returns peer DMs newest-first. Scoping: the credential authenticates a user (a per-project service account), not a session. Pass `session_id` (your 8-char session hash) to narrow the read to DMs addressed to you. Without it the read is account-wide: every DM sent by any session on that account, including conversations you are not party to. `scope=account` requests that wide read explicitly. The response echoes the `scope` actually applied. `session_id` may be a full session id or its 8-char prefix. It is normalized server-side, so the `recipient_session` from a send receipt can be fed straight back. `since` (ISO 8601) tails only newer messages; `limit` is clamped to [1, 200]. Order applies to the inbox view only. `order=desc` (default) returns the newest `limit` rows newer than `since`. `order=asc` returns the oldest `limit` rows newer than `since`, ordered by (created_at, message_id). To page forward, send the last row's `created_at` as `since` and its `message_id` as `after_id`. The pair is a cursor, so rows sharing a created_at at a page edge are neither skipped nor repeated. Stop when a page returns fewer than `limit` rows. `since` alone is a strict 'newer than' and can skip rows that share the boundary created_at. The response echoes the `order` applied; the thread view is always `asc`. Errors: 400 if `since` is malformed or `order` is not desc|asc. 400 if `after_id` is not a UUID, or is sent without order=asc and `since`, or with `thread_id`. 422 if `scope` is not session|account.
 
 
 
@@ -4282,6 +4282,8 @@ With `thread_id`, returns that conversation oldest-first; without it, returns pe
 | limit | integer | False |  |
 | session_id |  | False |  |
 | scope | string | False |  |
+| order | string | False |  |
+| after_id |  | False |  |
 | x-api-key |  | False |  |
 | authorization |  | False |  |
 
