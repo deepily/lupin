@@ -17,6 +17,7 @@ MODE_STRIP   = "strip"
 MODE_TEXT    = "text"
 MODE_SHAPE   = "shape"
 MIN_NAME_LEN = 3                                                  # needset_strip.js keeps names this long or longer, so short ones read the same in both
+DART_BEFORE  = r"(?<![A-Za-z0-9_])(?<![A-Za-z0-9_][$])"           # a name starts after no identifier character, and after a `$` only when it opens an interpolation
 
 
 def module_of( rec ):
@@ -144,11 +145,12 @@ def dart_strip( rec, body ):
     Ensures:
         - returns { forbidden, replaced, text } with the shape needset_strip.js gives: forbidden is longest first, then in name order
         - a name is replaced only as a whole identifier, so a longer name that contains it is untouched
+        - a name right after an interpolation `$` is replaced, as in '$event'; one after `a$` is part of a longer name
     """
     repl      = dart_placeholders( rec, body[ "declared" ] )
     forbidden = sorted( repl, key=lambda name: ( -len( name ), name ) )
     if not forbidden: return { "forbidden": forbidden, "replaced": {}, "text": body[ "text" ] }
-    pattern   = re.compile( r"(?<![A-Za-z0-9_$])(" + "|".join( re.escape( name ) for name in forbidden ) + r")(?![A-Za-z0-9_$])" )
+    pattern   = re.compile( DART_BEFORE + r"(" + "|".join( re.escape( name ) for name in forbidden ) + r")(?![A-Za-z0-9_$])" )
     return { "forbidden": forbidden, "replaced": repl, "text": pattern.sub( lambda m: repl[ m.group( 0 ) ], body[ "text" ] ) }
 
 

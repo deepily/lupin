@@ -5,7 +5,9 @@ No Dart process is started: the Dart extractor is replaced by a stand-in that an
 
 Venue: :7999 (unit, no server, tmp_path only).
 """
+import json
 import pathlib
+import re
 import types
 
 import numpy as np
@@ -116,6 +118,21 @@ def test_dart_strip_replaces_whole_identifiers_only_and_lists_the_longest_first(
     got = strip.dart_strip( dart_rec(), { "text": DART_TEXT + "\nrunner();", "declared": [ "item", "count", "total" ] } )
     assert got[ "text" ].startswith( "void NAME( String ARG1, int ARG2 )" ) and "runner();" in got[ "text" ] and "ARG3 = ARG2 + ARG1.length" in got[ "text" ]
     assert got[ "forbidden" ][ :2 ] == [ "Basket", "basket" ] and got[ "replaced" ][ "total" ] == "ARG3"
+
+
+def test_dart_strip_replaces_a_name_inside_an_interpolation_but_not_inside_a_longer_dollar_name():
+    got = strip.dart_strip( dart_rec(), { "text": 'log( "$item ${count} a$item item$ $total" );', "declared": [ "item", "count", "total" ] } )
+    assert got[ "text" ] == 'log( "$ARG1 ${ARG2} a$item item$ $ARG3" );'
+
+
+def test_a_real_dart_body_stripped_holds_none_of_its_forbidden_names():
+    captured = json.loads( ( pathlib.Path( __file__ ).parents[ 1 ] / "data" / "reuse_needset" / "dart-body-describe-failure.json" ).read_text() )[ "def" ]
+    assert "$offset" in captured[ "text" ], "control: the captured body interpolates a declared name"
+    r   = rec( "lupin-mobile:lib.core.logging.error_summary.describeFailure", captured[ "file" ], captured[ "name" ], "dart", line=captured[ "line" ] )
+    got = strip.dart_strip( r, captured )
+    assert "offset" in got[ "forbidden" ] and "describeFailure" in got[ "forbidden" ]
+    assert [ name for name in got[ "forbidden" ] if re.search( r"(?<![A-Za-z0-9_])" + re.escape( name ) + r"(?![A-Za-z0-9_])", got[ "text" ] ) ] == []
+    assert "$ARG" in got[ "text" ]
 
 
 def test_dart_strip_with_nothing_to_replace_returns_the_text_as_written():
