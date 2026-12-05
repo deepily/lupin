@@ -16,15 +16,10 @@ lock module the installer refuses and writes nothing.
 A run belongs to a job row, named by LUPIN_JOB_NAME. A run with no name is Lupin's row, and one
 with no name against another repo is refused. The project, owner, manager and wiki folder come from the
 repo context, and the correlation key and title prefix from the row. Another repo's run exports no
-misses, checks no vectors and reads no second corpus.
+misses and checks no vectors.
 
-Lupin's own run also lints a second corpus, the lupin-mobile wiki, once its repo root is set in the
-configuration (`wiki librarian mobile repo root`). It freshens that repo's Dart index and lints
-`src/docs/wiki` against it. Its rollup rows go under their own correlation key, owned by the
-mobile wiki's owner persona. The mobile repo is only read: nothing is committed, staged or written
-inside it, and its index lives in the fleet data folder. Once the switch `cron job wiki-librarian-lupin-mobile
-enabled` reads true, that job owns the mobile wiki and Lupin's tick leaves it alone. Until then the
-tick indexes the mobile app by detection and does not read the app's `index` keys.
+The lupin-mobile wiki is linted by its own job row, `wiki-librarian-lupin-mobile`, and never by
+Lupin's tick.
 
 The tick also carries the vector set's staleness verdict (vector_status.py) on its report. It does so
 whether or not the daily vector refresh job is switched on.
@@ -50,18 +45,15 @@ import sys
 from cosa.repo import code_health_settings as chs
 from cosa.repo.symindex import build as build_mod
 from cosa.repo.symindex import paths
-from cosa.repo.symindex import spec as spec_mod
-from cosa.repo.symindex.librarian_queue import CORRELATION_KEY, MOBILE_CORRELATION_KEY, MOBILE_ROLLUP_PREFIX, ROLLUP_PREFIX, Librarian
+from cosa.repo.symindex.librarian_queue import CORRELATION_KEY, ROLLUP_PREFIX, Librarian
 from cosa.repo.symindex.task_store_adapter import TaskStoreAdapter
 from cosa.repo.symindex.wiki_lint import queue
-from cosa.rest import cron_job_switches
 from cosa.rest import job_registry as jr
 from cosa.utils.atomic_json import load_json_dict
 from cosa.utils.flag_text import is_flag_on
 from cosa.utils.polling import wait_for_server
 from lupin_mcp import job_summary as js
 from lupin_mcp import job_summary_adapters as jsa
-from lupin_mcp.cron_switch_read import read_switch, switch_key
 from lupin_mcp.persona_normalization import canonical_persona_key
 
 CRON_TAG         = "# wiki-librarian-tick-lupin"
@@ -79,15 +71,6 @@ CAP_ENV          = "WIKI_LIBRARIAN_MAX_CREATES"
 ENABLED_KEY      = "wiki librarian tick enabled"
 DEFAULT_CAP      = 10
 WIKI_SUBPATH     = os.path.join( "src", "docs", "wiki" )
-
-MOBILE_ROOT_KEY     = "wiki librarian mobile repo root"
-MOBILE_INDEX_KEY    = "wiki librarian mobile index dir"
-MOBILE_OWNER_KEY    = "wiki librarian mobile owner persona"
-MOBILE_MANAGER_KEY  = "wiki librarian mobile accountable manager"
-MOBILE_PENDING_NAME = "pending-lupin-mobile.jsonl"
-MOBILE_PERSONA      = "tiffany"
-MOBILE_REPO_NAME    = "lupin-mobile"
-MOBILE_JOB_NAME     = "wiki-librarian-lupin-mobile"        # while this job's switch is on, it lints the mobile wiki and Lupin's tick does not
 
 MISSES_NAME      = "misses.jsonl"
 PAGE_LIMIT       = 500
@@ -164,44 +147,6 @@ def read_enabled( reader=None, errors=None, key=ENABLED_KEY ):
         - never raises
     """
     return is_flag_on( read_value( key, reader, errors ) )
-
-
-def read_persona( key, default, reader=None ):
-    """
-    Read a persona name from the configuration file.
-
-    Ensures:
-        - returns the stripped value, or default when the key is absent or blank
-        - never raises
-    """
-    return ( read_value( key, reader ) or "" ).strip() or default
-
-
-def read_mobile_corpus( reader=None, lupin_root=None ):
-    """
-    Read the settings of the lupin-mobile corpus.
-
-    Requires:
-        - reader is a callable ( key ) returning a string or None, or None for the live disk reader
-        - lupin_root is the lupin checkout path, or None for cu.get_project_root()
-
-    Ensures:
-        - a blank or absent `wiki librarian mobile repo root` defaults to the lupin-mobile folder beside the lupin checkout
-        - returns None when that default folder does not exist, which skips the corpus; a configured root is taken as given
-        - otherwise returns a dict with root, wiki_dir ( <root>/src/docs/wiki ), index_dir, owner and manager
-        - index_dir is the configured folder, or None when the key is blank, which means the default folder beside the fleet data
-        - owner defaults to MOBILE_PERSONA, and manager defaults to the owner
-        - never raises
-    """
-    root = ( read_value( MOBILE_ROOT_KEY, reader ) or "" ).strip()
-    if not root:
-        import cosa.utils.util as cu
-        root = os.path.join( os.path.dirname( os.path.abspath( lupin_root or cu.get_project_root() ) ), MOBILE_REPO_NAME )
-        if not os.path.isdir( root ): return None
-    owner = read_persona( MOBILE_OWNER_KEY, MOBILE_PERSONA, reader )
-    return { "root": root, "wiki_dir": os.path.join( root, WIKI_SUBPATH ), "owner": owner,
-             "index_dir": ( read_value( MOBILE_INDEX_KEY, reader ) or "" ).strip() or None,
-             "manager": read_persona( MOBILE_MANAGER_KEY, owner, reader ) }
 
 
 def due( now, state ):
@@ -339,40 +284,7 @@ def notify_owner( persona, text, environ, post=None, api_key=None, project=chs.D
     return status == 201
 
 
-def run_mobile( corpus, librarian, log ):
-    """
-    Lint the lupin-mobile wiki against its Dart index and sync its rollup rows.
-
-    Requires:
-        - corpus is the dict read_mobile_corpus returned
-        - librarian is a Librarian built with the mobile correlation key and title prefix
-
-    Ensures:
-        - returns ( ok, summary ); summary holds findings and the sync counts when ok, and a reason when not
-        - the index is freshened, or built, in the configured index folder, or the default folder for that repo
-        - the files indexed are the detected ones; the mobile app's `external repo lupin-mobile index *` keys are for its own job
-        - a wiki with no capability page, or an index with no symbols, is refused before the sync so an empty lint read cannot clear the rollups
-        - a store that could not be read returns not ok with the reason
-        - nothing is committed or written inside the mobile repo
-    """
-    wiki_dir = corpus[ "wiki_dir" ]
-    if not list( ( pathlib.Path( wiki_dir ) / "capabilities" ).glob( "*.md" ) ):
-        log( f"lupin-mobile corpus refused: no capability page under {wiki_dir}; an empty lint read would clear every open rollup" )
-        return False, { "reason": "no capability page" }
-    gen    = build_mod.ensure( corpus[ "root" ], corpus[ "index_dir" ] or paths.default_out_dir( corpus[ "root" ] ), spec_mod.detected_spec( corpus[ "root" ] ) )
-    header = build_mod.read_header( gen )
-    if not header[ "counts" ][ "symbols" ]:
-        log( "lupin-mobile corpus refused: the Dart index holds no symbols; an empty lint read would clear every open rollup" )
-        return False, { "reason": "no symbols in the index" }
-    findings = queue( pathlib.Path( wiki_dir ), gen )
-    try: counts = librarian.sync( findings, header[ "symbols_sha" ] )
-    except RuntimeError as error:
-        log( f"lupin-mobile corpus could not finish: {error}" )
-        return False, { "reason": str( error ) }
-    return True, { "findings": len( findings ), **counts }
-
-
-def run_tick( root, wiki_dir, out_dir, librarian, export_fn, misses_path, state_path, now, force=False, log=print, vector_check=None, mobile=None ):
+def run_tick( root, wiki_dir, out_dir, librarian, export_fn, misses_path, state_path, now, force=False, log=print, vector_check=None ):
     """
     Run one tick.
 
@@ -381,7 +293,6 @@ def run_tick( root, wiki_dir, out_dir, librarian, export_fn, misses_path, state_
         - export_fn is a callable ( rows, path ) returning an object with written and skipped, as miss_record.export_report does
         - now is a datetime in local time
         - vector_check is a callable () returning the vector status dict, or None to skip the check
-        - mobile is a callable () returning ( ok, summary ) as run_mobile does, or None when there is no second corpus
 
     Ensures:
         - returns ( exit_code, summary dict ); a run that finished names the librarian's project under repo and counts the capability pages it linted under pages
@@ -395,9 +306,6 @@ def run_tick( root, wiki_dir, out_dir, librarian, export_fn, misses_path, state_
         - every block the export could not read is logged with its row title and reason
         - a vector_check that answers puts its stale flag and reasons in the summary under vector_status
         - a vector_check that raises OSError or ValueError is logged, leaves the summary without vector_status and does not fail the tick
-        - a mobile corpus runs after the lupin export and before the state is written, and its summary goes under lupin_mobile
-        - a mobile corpus that is not ok returns 1 and leaves the state as it was, so the next tick runs both corpora again
-        - held mobile rows make the exit code 2, like held lupin rows
     """
     state = read_state( state_path )
     if not force and not due( now, state ): return 0, { "ran": False, "reason": "not due" }
@@ -428,13 +336,8 @@ def run_tick( root, wiki_dir, out_dir, librarian, export_fn, misses_path, state_
         return 1, { "ran": False, "reason": str( error ) }
     for item in report.skipped: log( f"miss block skipped: {item[ 'title' ]}: {item[ 'reason' ]}" )
     exported = report.written
-    mobile_summary = None
-    if mobile is not None:
-        mobile_ok, mobile_summary = mobile()
-        if not mobile_ok: return 1, { "ran": False, "reason": f"lupin-mobile: {mobile_summary[ 'reason' ]}" }
     write_state( state_path, { "last_run_date": now.date().isoformat(), "findings": len( findings ), **counts, "misses": exported } )
     summary = { "ran": True, "repo": librarian.project, "pages": len( pages ), "findings": len( findings ), "misses": exported, **counts }
-    if mobile_summary is not None: summary[ "lupin_mobile" ] = mobile_summary
     if vector_check is not None:
         try:
             verdict = vector_check()
@@ -442,8 +345,7 @@ def run_tick( root, wiki_dir, out_dir, librarian, export_fn, misses_path, state_
         except ( OSError, ValueError ) as error:
             log( f"vector status check failed: {error}" )
     log( "tick finished: " + json.dumps( summary, sort_keys=True ) )
-    held = counts[ "pending" ] or ( mobile_summary is not None and mobile_summary[ "pending" ] )
-    return ( 2 if held else 0 ), summary
+    return ( 2 if counts[ "pending" ] else 0 ), summary
 
 
 CRONTAB_OVERRIDE    = "LUPIN_CRONTAB"                              # one variable every crontab writer honors, so a scratch crontab is safe for all of them
@@ -700,23 +602,6 @@ def _live_librarian( environ, pending_path, log, context, row ):
                       max_creates=read_create_cap( environ ), correlation_key=key or CORRELATION_KEY, rollup_prefix=prefix or ROLLUP_PREFIX )
 
 
-def _live_mobile_librarian( corpus, environ, pending_path, log ):
-    """
-    Build the Librarian for the lupin-mobile corpus, through _live_librarian.
-
-    Requires:
-        - corpus is the dict read_mobile_corpus returned
-
-    Ensures:
-        - its rows carry project lupin-mobile, the mobile correlation key and the mobile title prefix
-        - the owner and manager of the corpus are used as persona keys
-        - its pending file is separate from lupin's, set by the caller
-    """
-    context = { "name": MOBILE_REPO_NAME, "task_project": MOBILE_REPO_NAME, "triage_owner": corpus[ "owner" ], "accountable_manager": corpus[ "manager" ] }
-    row     = { "job": MOBILE_JOB_NAME, "correlation_key": MOBILE_CORRELATION_KEY, "rollup_prefix": MOBILE_ROLLUP_PREFIX }
-    return _live_librarian( environ, pending_path, log, context, row )
-
-
 def _live_export():
     """Return the report-giving miss exporter from miss_record."""
     from cosa.repo.symindex.miss_record import export_report
@@ -724,7 +609,7 @@ def _live_export():
 
 
 def main( argv=None, environ=None, now=None, out=sys.stdout, err=sys.stderr, crontab_cmd=None, make_librarian=None, export_fn=None, enabled_fn=None,
-          make_mobile_librarian=None, mobile_corpus_fn=None, wait_fn=None ):
+          wait_fn=None ):
     """
     Run the command line.
 
@@ -739,9 +624,7 @@ def main( argv=None, environ=None, now=None, out=sys.stdout, err=sys.stderr, cro
         - a switched-on tick waits for the server ( wait_fn, or polling.wait_for_server ) before it builds the librarian or reads the store
         - a server that never answers logs and records the seconds waited and returns 1
         - the run's job row is the one LUPIN_JOB_NAME names, else Lupin's; a refused row or repo prints one line to err and returns 1
-        - Lupin's run also runs a configured lupin-mobile corpus; an unset one is logged and skipped
-        - that corpus is skipped with a log line while the mobile librarian job's switch reads true; any other reading runs it
-        - another repo's run reads no second corpus; it exports its own misses and checks its own vector set,
+        - another repo's run exports its own misses and checks its own vector set,
           and its stale row takes the repo's title prefix
         - the vector status check runs in every tick, whether or not the vector refresh switch is on, because a refresh that is off is when the set goes stale
         - --print-install prints the cron lines and changes nothing
@@ -807,18 +690,9 @@ def main( argv=None, environ=None, now=None, out=sys.stdout, err=sys.stderr, cro
         return 1
     wiki_dir = str( paths.wiki_root( root ) )
     from cosa.repo.symindex import vector_status
-    mobile = None
     other  = None if context[ "name" ] == chs.DEFAULT_REPO else context[ "title_prefix" ]
     export = export_fn or _live_export()
     check  = lambda: vector_status.check( root, now, librarian=librarian, environ=environ, log=log, other_title_prefix=other )
-    if other is None:
-        corpus = ( mobile_corpus_fn or ( lambda: read_mobile_corpus( lupin_root=root ) ) )()
-        if corpus is None: log( f"lupin-mobile corpus skipped: {MOBILE_ROOT_KEY} is not set and no {MOBILE_REPO_NAME} folder sits beside {root}" )
-        elif read_switch( cron_job_switches.ini_path(), MOBILE_JOB_NAME ) is True:
-            log( f"lupin-mobile corpus skipped: {switch_key( MOBILE_JOB_NAME )} is true, so that job lints it" )
-        else:
-            mobile_librarian = ( make_mobile_librarian or _live_mobile_librarian )( corpus, environ, os.path.join( folder, MOBILE_PENDING_NAME ), log )
-            mobile           = lambda: run_mobile( corpus, mobile_librarian, log )
     os.makedirs( folder, exist_ok=True )
     with open( os.path.join( folder, LOCK_NAME ), "a" ) as lock:                  # closing it, or dying, frees the lock
         try: fcntl.flock( lock, fcntl.LOCK_EX | fcntl.LOCK_NB )
@@ -830,7 +704,7 @@ def main( argv=None, environ=None, now=None, out=sys.stdout, err=sys.stderr, cro
         try:
             code, summary = run_tick( root, wiki_dir, None, librarian, export, args.misses_out or os.path.join( folder, MISSES_NAME ),
                                       os.path.join( folder, STATE_NAME ), now, force=args.force or js.trigger_from_env( "cron", environ ) == "hand", log=log,
-                                      vector_check=check, mobile=mobile )
+                                      vector_check=check )
         except Exception as error:                                         # the job's own record says it failed; the exception still ends the run
             jsa.record_librarian( folder, { "ran": False, "reason": f"{type( error ).__name__}: {error}" }, 1, now, environ )
             raise

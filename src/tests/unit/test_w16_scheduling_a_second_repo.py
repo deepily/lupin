@@ -506,7 +506,7 @@ def tick_run( tmp_path, monkeypatch, answers ):
     monkeypatch.setattr( lt, "run_tick", lambda *a, **k: events.append( "run" ) or ( 0, { "ran": True, "pages": 1 } ) )
     code = lt.main( [ "--force", "--root", str( tmp_path / "lupin" ) ], environ={ "LUPIN_JOB_TRIGGER": "cron" }, now=NOW, out=out, enabled_fn=lambda: True,
                     make_librarian=lambda env, pending, log: events.append( "librarian" ), export_fn=lambda rows, path: None,
-                    mobile_corpus_fn=lambda: None, wait_fn=waiting( events, answers ) )
+                    wait_fn=waiting( events, answers ) )
     return code, events, tmp_path / "data" / "lupin" / "reuse-review" / "librarian", out.getvalue()
 
 

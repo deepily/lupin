@@ -76,7 +76,6 @@ def scratch( repo, tmp_path, monkeypatch ):   # noqa: F811
     monkeypatch.setattr( lt, "_live_store", lambda: store )
     monkeypatch.setattr( lt, "notify_owner", lambda *a, **k: True )
     monkeypatch.setattr( lt, "read_value", lambda key, reader=None, errors=None: settings.get( key ) )
-    monkeypatch.setattr( lt, "read_mobile_corpus", lambda *a, **k: None )
     monkeypatch.setattr( dd, "live_notifier", lambda *a, **k: True )
     monkeypatch.setattr( dd, "live_auditor", lambda findings, folder, root=None: {} )
     monkeypatch.setattr( dd, "live_rows_by_mark", lambda: None )
