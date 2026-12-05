@@ -15,9 +15,14 @@ Requires:
     - Standard E2E UI conftest fixtures (logged_in_page, BASE_URL).
 """
 
+import uuid
+
 import pytest
+import requests
 
 from .conftest import BASE_URL
+from .sender_set import clean_sender_set  # noqa: F401 -- autouse: every test here starts from an empty sender set
+from .sender_set import TEST_USER_EMAIL, clear_sender_set
 
 
 # ---------------------------------------------------------------------------
@@ -1301,3 +1306,52 @@ class TestKeepPlaceToggle:
         page.reload()
         page.wait_for_load_state( "networkidle" )
         assert page.locator( "#cc-keep-place-toggle" ).get_attribute( "data-keep-place" ) == "true"
+
+
+# ---------------------------------------------------------------------------
+# A sender left by an earlier step (row da86b561)
+# ---------------------------------------------------------------------------
+
+def _visible_sender_ids( page ):
+    """The sender ids the notifications page would draw cards for, read from the server."""
+    token = page.evaluate( "() => window.localStorage.getItem( 'lupin_access_token' )" )
+    reply = requests.get( f"{BASE_URL}/api/notifications/senders-visible/{TEST_USER_EMAIL}",
+                          headers={ "Authorization": f"Bearer {token}" }, timeout=10 )
+    assert reply.status_code == 200, f"the sender list answered {reply.status_code}: {reply.text[ :200 ]}"
+    return [ s[ "sender_id" ] for s in reply.json() ]
+
+
+def test_a_stored_send_left_by_an_earlier_step_does_not_reach_the_strip( logged_in_page ):
+    """
+    Plant a send like the ones half A left, then check the strip starts empty.
+
+    The plant is a real stored send from the test user to a session with no listener.
+    The sender list then holds `claude.code@lupin.deepily.ai#<job>`.
+    clear_sender_set is what the autouse fixture runs before every test here.
+    With it made a no-op, the strip shows the planted card and this test fails.
+    """
+    page  = logged_in_page
+    job   = uuid.uuid4().hex[ :8 ]
+    card  = f"claude.code@lupin.deepily.ai#{job}"
+    token = page.evaluate( "() => window.localStorage.getItem( 'lupin_access_token' )" )
+    try:
+        sent = requests.post(
+            f"{BASE_URL}/api/notify",
+            params  = { "message": "a send left behind", "type": "user_initiated_message", "direction": "human_to_ai",
+                        "priority": "medium", "target_user": "claude.code@lupin.deepily.ai", "sender_id": TEST_USER_EMAIL,
+                        "job_id": job },
+            headers = { "Authorization": f"Bearer {token}" },
+            timeout = 10,
+        ).json()
+        assert sent.get( "notification_id" ), f"the plant stored nothing: {sent}"
+        assert card in _visible_sender_ids( page ), "the planted send is not in the sender list, so this test proves nothing"
+
+        assert clear_sender_set() >= 1
+        assert _visible_sender_ids( page ) == []
+        page.goto( f"{BASE_URL}/app/notifications?classic=1" )
+        page.wait_for_load_state( "networkidle" )
+        assert page.locator( f".sender-card[data-sender-id='{card}']" ).count() == 0
+        assert page.evaluate( "() => document.getElementById( 'cc-session-strip' ).hasAttribute( 'hidden' )" ), \
+            "the strip shows a sender an earlier step left"
+    finally:
+        clear_sender_set()
