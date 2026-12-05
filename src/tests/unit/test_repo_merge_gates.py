@@ -554,8 +554,8 @@ def test_a_start_commit_setting_reads_blank_as_off_and_refuses_a_value_that_is_n
         reader( fake_config( { chs.repo_key( "demo", kind ): "main" } ), "demo" )
 
 
-def test_the_shipped_ini_leaves_both_start_commits_off_for_every_repo():
+def test_the_shipped_ini_starts_the_mobile_reuse_gate_at_tiffanys_commit_and_leaves_the_rest_off():
     from cosa.config.configuration_manager import ConfigurationManager
     config = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
-    assert [ chs.reuse_merge_gate_since( config, n ) for n in ( "lupin", "lupin-mobile" ) ] == [ None, None ]
+    assert [ chs.reuse_merge_gate_since( config, n ) for n in ( "lupin", "lupin-mobile" ) ] == [ None, "464287fdbe27d98c8ee580da65f5740f303004f6" ]
     assert [ chs.reuse_shortlist_since( config, n ) for n in ( "lupin", "lupin-mobile" ) ] == [ None, None ]
