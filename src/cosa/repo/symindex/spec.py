@@ -174,11 +174,26 @@ def override_spec( detected, settings, name, missing_ok=False ):
     listed = settings[ "index_languages" ] or [ lang for lang, roots in found.items() if roots ]
     dirs   = configured_dirs( detected.root, chs.repo_key( name, chs.SOURCE_DIRS_KIND ), settings[ "index_source_dirs" ], missing_ok )
     roots  = { lang: ( dirs if settings[ "index_source_dirs" ] else found[ lang ] ) if lang in listed else () for lang in found }
-    skip   = frozenset( settings[ "index_exclude" ] ) or detected.skip_parts
+    skip, globs = index_skips( detected, settings )
     spec   = IndexSpec( detected.root, detected.name, roots[ "py" ], roots[ "ts" ], roots[ "dart" ], detected.module_base, skip, scopes=detected.scopes,
-                    skip_globs=settings[ "index_exclude_files" ] )
+                    skip_globs=globs )
     check_module_base( spec, name )
     return spec
+
+
+def index_skips( detected, settings ):
+    """
+    Give the directory names and path patterns a repo's index skips.
+
+    Requires:
+        - detected is the IndexSpec detection gives; settings is the dict cosa.repo.code_health_settings.repo_settings returns
+
+    Ensures:
+        - returns ( skip_parts, skip_globs ) for skipped()
+        - a non-blank `index exclude` replaces detected.skip_parts; a blank one keeps the detected set
+        - skip_globs is `index exclude files`
+    """
+    return frozenset( settings[ "index_exclude" ] ) or detected.skip_parts, settings[ "index_exclude_files" ]
 
 
 def repo_keys( root, config=None ):

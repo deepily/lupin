@@ -563,12 +563,14 @@ def test_the_shipped_ini_starts_the_mobile_reuse_gate_at_tiffanys_commit_and_lea
 
 # ── the runner: docstring-presence ────────────────────────────────────────
 
-def docstring_settings( checkout, source_dirs="src", test_dirs="" ):
+def docstring_settings( checkout, source_dirs="src", test_dirs="", exclude="", exclude_files="" ):
     """Ensures: the per-repo values of a repo that lists only the docstring-presence gate."""
     return fake_config( { chs.repo_key( "demo", chs.CHECKOUT_PATH_WORD ) : str( checkout ),
                           chs.repo_key( "demo", chs.MERGE_GATES_KIND )   : "docstring-presence",
                           chs.repo_key( "demo", chs.SOURCE_DIRS_KIND )   : source_dirs,
-                          chs.repo_key( "demo", chs.TEST_DIRS_KIND )     : test_dirs } )
+                          chs.repo_key( "demo", chs.TEST_DIRS_KIND )     : test_dirs,
+                          chs.repo_key( "demo", chs.EXCLUDE_KIND )       : exclude,
+                          chs.repo_key( "demo", chs.EXCLUDE_FILES_KIND ) : exclude_files } )
 
 
 def commit_source( repo, files ):
@@ -600,6 +602,33 @@ def test_run_gate_passes_documented_definitions_and_skips_the_configured_test_di
     out = io.StringIO()
     assert rg.run_gate( docstring_settings( checkout, test_dirs="src/checks" ), "demo", "docstring-presence", tmp_path / "run", out=out ) == rg.EXIT_OK
     assert out.getvalue().splitlines()[ -3: ] == [ "Total Tests: 2", "Passed: 2", "Failed: 0" ]
+
+
+def test_with_the_builders_settings_a_helper_under_the_excluded_tests_folder_is_not_checked( checkout, tmp_path ):
+    # the builder's onboarding: test dirs blank, `index exclude = tests`; the helper's name matches no test_* pattern
+    commit_source( checkout, { "src/uhw_kernel/tests/fakes/fake_engine.py": "def fake():\n    return 1\n",
+                               "src/uhw_kernel/core.py"                  : "def bare():\n    return 2\n" } )
+    out      = io.StringIO()
+    settings = docstring_settings( checkout, source_dirs="src/uhw_kernel", exclude="tests" )
+    assert rg.run_gate( settings, "demo", "docstring-presence", tmp_path / "run", out=out ) == rg.EXIT_FAILED
+    text = out.getvalue()
+    assert "src/uhw_kernel/core.py:1: bare has no docstring" in text
+    assert "fake_engine" not in text
+    assert text.endswith( "Total Tests: 2\nPassed: 1\nFailed: 1\n" )
+
+
+def test_a_non_blank_exclude_replaces_the_built_in_names_and_exclude_files_skips_by_path( checkout, tmp_path ):
+    # `index exclude = fixtures` replaces the built-in names, so a tests/ helper is read again; the glob skips gen/
+    commit_source( checkout, { "src/pkg/tests/helper.py"   : "def helper():\n    return 1\n",
+                               "src/pkg/fixtures/data.py"  : "def data():\n    return 2\n",
+                               "src/pkg/gen/made.py"       : "def made():\n    return 3\n" } )
+    out      = io.StringIO()
+    settings = docstring_settings( checkout, exclude="fixtures", exclude_files="src/pkg/gen/*.py" )
+    assert rg.run_gate( settings, "demo", "docstring-presence", tmp_path / "run", out=out ) == rg.EXIT_FAILED
+    text = out.getvalue()
+    assert "src/pkg/tests/helper.py:1: helper has no docstring" in text
+    assert "data" not in text.split( "Total Tests" )[ 0 ] and "made" not in text.split( "Total Tests" )[ 0 ]
+    assert text.endswith( "Total Tests: 2\nPassed: 1\nFailed: 1\n" )
 
 
 def test_the_docstring_gate_with_blank_source_dirs_is_not_checked_and_prints_no_summary( checkout, tmp_path ):

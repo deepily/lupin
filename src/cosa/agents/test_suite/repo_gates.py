@@ -24,6 +24,7 @@ from cosa.repo.doc_lint import markdown_scope
 from cosa.repo.doc_lint import range_gate
 from cosa.repo.symindex import paths as sym_paths
 from cosa.repo.symindex import py_index
+from cosa.repo.symindex import spec as sym_spec
 from cosa.repo.symindex.candidates import errors as cand_errors
 from lupin_mcp.reuse_harness.commands import run_command
 from lupin_mcp.reuse_needset import errors as needset_errors
@@ -106,7 +107,7 @@ def _definitions( source ):
              for parts, node, _ in py_index._walk_scope( tree.body, [], False, True ) if "<locals>" not in parts }
 
 
-def run_docstring_presence( copy, base_sha, source_dirs, test_dirs, out ):
+def run_docstring_presence( copy, base_sha, source_dirs, test_dirs, out, skip_parts=frozenset(), skip_globs=() ):
     """
     Refuse any function or class the branch adds under the source dirs without a docstring.
 
@@ -115,9 +116,10 @@ def run_docstring_presence( copy, base_sha, source_dirs, test_dirs, out ):
     Requires:
         - copy is the detached worktree at the commit measured; base_sha is the merge base
         - source_dirs and test_dirs are repo-relative folders, as `index source dirs` and `index test dirs` give them
+        - skip_parts and skip_globs are the repo's index skips (symindex.spec.index_skips); the defaults skip nothing
 
     Ensures:
-        - reads the `.py` files HEAD adds, changes or renames under source_dirs since base_sha; test files are skipped (_is_test_path)
+        - reads the `.py` files HEAD adds, changes or renames under source_dirs since base_sha; test files (_is_test_path) and files the index skips (symindex.spec.skipped) are not read
         - a definition is new when its qualified name is absent from the file at base_sha; a renamed file is read at its old path
         - prints one line per new definition without a docstring, and one per changed file that does not parse
         - prints the summary block: one check for the scan, plus one per new definition and one per file that does not parse
@@ -137,7 +139,7 @@ def run_docstring_presence( copy, base_sha, source_dirs, test_dirs, out ):
         status = fields[ i ]
         if status.startswith( "R" ): old, new, i = fields[ i + 1 ], fields[ i + 2 ], i + 3
         else:                        old, new, i = fields[ i + 1 ], fields[ i + 1 ], i + 2
-        if not new.endswith( ".py" ) or _is_test_path( new, test_dirs ): continue
+        if not new.endswith( ".py" ) or _is_test_path( new, test_dirs ) or sym_spec.skipped( new, skip_parts, skip_globs ): continue
         now = _definitions( range_gate.git( copy, "show", f"HEAD:{new}" ) )
         if now is None:
             total += 1; failed += 1
@@ -215,7 +217,7 @@ def run_gate( config, repo, gate, run_dir, ref="HEAD", base=None, lupin_root=Non
         - the gate runs in run_dir/copy, a worktree source_at.ensure_worktree makes and locks at the commit ref names
         - the copy is unlocked and removed afterwards by duplicate_check_daily.release, whatever the gate did
         - prints the repo, the commit measured and the merge base before the gate's own output
-        - the docstring-presence gate reads the repo's `index source dirs` and `index test dirs`; blank source dirs refuse it
+        - the docstring-presence gate reads the repo's `index source dirs` and `index test dirs`, and skips what its index skips (`index exclude`, `index exclude files`); blank source dirs refuse it
         - returns the gate's exit code
 
     Raises:
@@ -241,7 +243,8 @@ def run_gate( config, repo, gate, run_dir, ref="HEAD", base=None, lupin_root=Non
         if gate == "doclint":  code = run_doclint( copy, base_sha, lupin_root or os.environ.get( "LUPIN_ROOT", "" ), out, chs.markdown_scope_file( config, repo ) )
         elif gate == "reuse":  code = run_reuse( copy, checkout, run_dir, base, out, chs.reuse_merge_gate_since( config, repo ), chs.reuse_shortlist_since( config, repo ) )
         elif gate == "docstring-presence":
-            code = run_docstring_presence( copy, base_sha, chs.relative_paths( config, repo, chs.SOURCE_DIRS_KIND ), chs.relative_paths( config, repo, chs.TEST_DIRS_KIND ), out )
+            skip, globs = sym_spec.index_skips( sym_spec.detected_spec( copy ), chs.repo_settings( config, repo ) )
+            code = run_docstring_presence( copy, base_sha, chs.relative_paths( config, repo, chs.SOURCE_DIRS_KIND ), chs.relative_paths( config, repo, chs.TEST_DIRS_KIND ), out, skip, globs )
         else:                  code = run_repo_command( copy, chs.merge_gate_command( config, repo ), base_sha, out )
     finally:
         release( checkout, copy )
