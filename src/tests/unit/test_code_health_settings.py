@@ -133,7 +133,7 @@ def test_a_data_subdir_that_is_a_path_is_refused( config, bad ):
 
 
 def test_the_registry_has_lupin_and_a_job_with_a_repo_key_counts():
-    assert chs.registry_repo_names( load_registry( cu.get_project_root() ) ) == [ "lupin", "lupin-mobile" ]
+    assert chs.registry_repo_names( load_registry( cu.get_project_root() ) ) == [ "lupin", "lupin-mobile", "unified-headless-wrapper-builder" ]
     assert chs.registry_repo_names( { "jobs": [ { "id": 1 }, { "repo": "other" } ] } ) == [ "lupin", "other" ]
 
 
@@ -155,14 +155,14 @@ def scratch_registry( tmp_path, repo ):
 def test_the_real_registry_passes_the_name_check_and_names_lupin( config ):
     """Positive control: the live registry names lupin and every name matches its directory."""
     registry = load_registry( cu.get_project_root() )
-    assert chs.registry_repo_names( registry ) == [ "lupin", "lupin-mobile" ]
-    assert chs.check_registry_names( registry, config ) == [ "lupin", "lupin-mobile" ]
+    assert chs.registry_repo_names( registry ) == [ "lupin", "lupin-mobile", "unified-headless-wrapper-builder" ]
+    assert chs.check_registry_names( registry, config ) == [ "lupin", "lupin-mobile", "unified-headless-wrapper-builder" ]
 
 
 def test_a_row_whose_repo_differs_from_its_directory_name_fails_naming_the_repo( config, tmp_path ):
     """Negative control: par-pacific lives in a differently named directory, so its row fails."""
     registry = scratch_registry( tmp_path, "par-pacific" )
-    assert chs.registry_repo_names( registry ) == [ "lupin", "lupin-mobile", "par-pacific" ]
+    assert chs.registry_repo_names( registry ) == [ "lupin", "lupin-mobile", "par-pacific", "unified-headless-wrapper-builder" ]
     with pytest.raises( chs.CodeHealthSettingError ) as raised:
         chs.check_registry_names( registry, config )
     assert str( raised.value ) == "repo name must equal its checkout's directory name; failing: par-pacific"
@@ -171,7 +171,7 @@ def test_a_row_whose_repo_differs_from_its_directory_name_fails_naming_the_repo(
 def test_a_row_whose_repo_matches_its_directory_name_passes( config, tmp_path ):
     """A row whose repo name equals its directory name passes."""
     registry = scratch_registry( tmp_path, "cosa-voice" )
-    assert chs.check_registry_names( registry, config ) == [ "cosa-voice", "lupin", "lupin-mobile" ]
+    assert chs.check_registry_names( registry, config ) == [ "cosa-voice", "lupin", "lupin-mobile", "unified-headless-wrapper-builder" ]
 
 
 def test_a_row_for_a_repo_with_no_path_key_fails_naming_it( config, tmp_path ):

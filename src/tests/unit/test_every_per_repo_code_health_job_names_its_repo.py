@@ -69,7 +69,9 @@ def test_every_per_repo_job_names_its_repo_in_its_title_and_description():
     jobs  = registry_jobs()
     found = { j[ "job" ] for j in per_repo_jobs( jobs ) }
     assert { "duplicate-check-lupin", "duplicate-check-lupin-mobile", "wiki-librarian-lupin", "wiki-librarian-lupin-mobile",
-             "vector-refresh-lupin", "vector-refresh-lupin-mobile", "shadow-audit-lupin", "shadow-audit-lupin-mobile" } <= found
+             "vector-refresh-lupin", "vector-refresh-lupin-mobile", "shadow-audit-lupin", "shadow-audit-lupin-mobile",
+             "duplicate-check-unified-headless-wrapper-builder", "wiki-librarian-unified-headless-wrapper-builder",
+             "vector-refresh-unified-headless-wrapper-builder", "shadow-audit-unified-headless-wrapper-builder" } <= found
     assert unnamed( jobs, "title" ) == []
     assert unnamed( jobs, "description" ) == []
 
@@ -114,7 +116,7 @@ def test_the_code_names_the_same_jobs_and_tags_as_the_registry():
     assert dd.CRON_TAG == f"# {jobs[ dcs.JOB ][ 'cron_tag' ]}" == f"# {dcs.CRON_JOB_TAG}"
     assert lt.CRON_TAG == f"# {jobs[ lt.JOB_NAME ][ 'cron_tag' ]}"
     shadow = [ j for j in jobs.values() if j[ "job" ].startswith( "shadow-audit-" ) ]
-    assert { j[ "job" ] for j in shadow } == { "shadow-audit-lupin", "shadow-audit-lupin-mobile" }
+    assert { j[ "job" ] for j in shadow } == { "shadow-audit-lupin", "shadow-audit-lupin-mobile", "shadow-audit-unified-headless-wrapper-builder" }
     assert all( rs.cron_tag( chs.repo_of( j ) ) == f"# {j[ 'cron_tag' ]}" for j in shadow ), "the drain's own --status and --uninstall must find the lines the registry writes"
     sources = set( jb.sources( cu.get_project_root(), pathlib.Path( "/d" ), "/h" ) )
     assert sources <= set( jobs ) and { lt.JOB_NAME, "shadow-audit-lupin" } <= sources

@@ -499,6 +499,211 @@
       "repo_root": "/mnt/DATA01/include/www.deepily.ai/projects/lupin-mobile"
     },
     {
+      "job": "duplicate-check-unified-headless-wrapper-builder",
+      "enabled_key": "cron job duplicate-check-unified-headless-wrapper-builder enabled",
+      "catalog": "L5",
+      "title": "Duplicate check (unified-headless-wrapper-builder)",
+      "description": "Several times a day this looks at the new functions and classes added to unified-headless-wrapper-builder and asks a model whether the same thing already exists elsewhere in it. It keeps a count of how many are still waiting to be judged and files a task when it finds a real duplicate.",
+      "owner": "maria",
+      "schedule": [
+        {
+          "cron": "30 10-22 * * *"
+        },
+        {
+          "after_boot_seconds": 600
+        }
+      ],
+      "summary_path": "{code_health}/duplicate-check-daily/job-summary.json",
+      "scan_debt": true,
+      "fix_debt": true,
+      "fix_debt_key": "prefix:epic:dupcheck-unified-headless-wrapper-builder-",
+      "detail_link": "/app/duplicate-check?repo=unified-headless-wrapper-builder",
+      "lock_path": "{code_health}/duplicate-check-daily/run.lock",
+      "rows": [],
+      "evidence": [
+        {
+          "label": "Run ledger",
+          "path": "code-health/duplicate-check-daily/runs.jsonl",
+          "href": null
+        },
+        {
+          "label": "Daily log",
+          "path": "code-health/duplicate-check-daily/daily.log",
+          "href": null
+        }
+      ],
+      "run": {
+        "argv": [
+          "{python}",
+          "-m",
+          "lupin_mcp.duplicate_check_daily",
+          "--adaptive",
+          "--branch",
+          "auto",
+          "--claude-cli-path",
+          "{home}/.local/bin/claude",
+          "--trigger",
+          "hand"
+        ],
+        "env": {
+          "COSA_VOICE_MANAGERS__UNIFIED_HEADLESS_WRAPPER_BUILDER": "maria"
+        }
+      },
+      "cron_tag": "duplicate-check-daily-unified-headless-wrapper-builder",
+      "cron_managed": true,
+      "cron_log": "{code_health}/duplicate-check-daily/daily.log",
+      "own_summary": true,
+      "owner_confirmed": false,
+      "green_rule": "duplicate_check",
+      "repo": "unified-headless-wrapper-builder",
+      "repo_root": "/mnt/lupin-data/unified-headless-wrapper-builder",
+      "correlation_key": "epic:dupcheck-unified-headless-wrapper-builder-"
+    },
+    {
+      "job": "wiki-librarian-unified-headless-wrapper-builder",
+      "enabled_key": "cron job wiki-librarian-unified-headless-wrapper-builder enabled",
+      "catalog": "L1",
+      "title": "Wiki librarian (unified-headless-wrapper-builder)",
+      "description": "Each morning this checks unified-headless-wrapper-builder's documentation pages against its code and flags pages that have fallen out of step. It turns what it finds into tasks.",
+      "owner": "maria",
+      "schedule": [
+        {
+          "cron": "47 10 * * *"
+        },
+        {
+          "after_boot_seconds": 240
+        }
+      ],
+      "summary_path": "{data}/librarian/job-summary.json",
+      "scan_debt": true,
+      "fix_debt": true,
+      "rows": [],
+      "evidence": [
+        {
+          "label": "Log",
+          "path": "librarian/librarian.log",
+          "href": null
+        },
+        {
+          "label": "Tick state",
+          "path": "librarian/tick-state.json",
+          "href": null
+        }
+      ],
+      "run": {
+        "argv": [
+          "{python}",
+          "-m",
+          "cosa.repo.symindex.librarian_tick"
+        ],
+        "env": {
+          "COSA_VOICE_MANAGERS__UNIFIED_HEADLESS_WRAPPER_BUILDER": "maria"
+        }
+      },
+      "cron_tag": "wiki-librarian-tick-unified-headless-wrapper-builder",
+      "cron_managed": true,
+      "cron_log": "{data}/librarian/librarian.log",
+      "own_summary": true,
+      "owner_confirmed": false,
+      "green_rule": "librarian",
+      "repo": "unified-headless-wrapper-builder",
+      "repo_root": "/mnt/lupin-data/unified-headless-wrapper-builder",
+      "correlation_key": "epic:wiki-librarian-unified-headless-wrapper-builder",
+      "rollup_prefix": "[LUPIN] wiki-librarian rollup (unified-headless-wrapper-builder): "
+    },
+    {
+      "job": "vector-refresh-unified-headless-wrapper-builder",
+      "enabled_key": "cron job vector-refresh-unified-headless-wrapper-builder enabled",
+      "catalog": "L2",
+      "title": "Vector refresh (unified-headless-wrapper-builder)",
+      "description": "Each day this keeps the code search of unified-headless-wrapper-builder up to date: it writes a plain-English purpose line for any function or class that lacks one and rebuilds the search data when something changed. Without it, a search of unified-headless-wrapper-builder goes stale.",
+      "owner": "maria",
+      "schedule": [
+        {
+          "cron": "27 11 * * *"
+        },
+        {
+          "after_boot_seconds": 360
+        }
+      ],
+      "summary_path": "{data}/refresh/job-summary.json",
+      "scan_debt": true,
+      "lock_path": "{data}/vector-build.lock",
+      "lock_stale_seconds": 86400,
+      "evidence": [
+        {
+          "label": "Log",
+          "path": "refresh/refresh.log",
+          "href": null
+        },
+        {
+          "label": "State",
+          "path": "refresh/refresh-state.json",
+          "href": null
+        }
+      ],
+      "run": {
+        "argv": [
+          "{root}/src/scripts/reuse-vector-refresh.sh"
+        ],
+        "env": {
+          "REUSE_VECTOR_REFRESH_PYTHON": "{python}",
+          "REUSE_VECTOR_REFRESH_ENV": "{home}/.lupin/reuse-vector-refresh.env",
+          "COSA_VOICE_MANAGERS__UNIFIED_HEADLESS_WRAPPER_BUILDER": "maria"
+        }
+      },
+      "cron_tag": "reuse-vector-refresh-unified-headless-wrapper-builder",
+      "cron_managed": true,
+      "cron_log": "{data}/refresh/refresh.log",
+      "own_summary": true,
+      "owner_confirmed": false,
+      "green_rule": "vector_refresh",
+      "repo": "unified-headless-wrapper-builder",
+      "repo_root": "/mnt/lupin-data/unified-headless-wrapper-builder"
+    },
+    {
+      "job": "shadow-audit-unified-headless-wrapper-builder",
+      "enabled_key": "cron job shadow-audit-unified-headless-wrapper-builder enabled",
+      "catalog": "L3",
+      "title": "Shadow audit (unified-headless-wrapper-builder)",
+      "description": "Each day this takes the audits that are waiting and re-runs those past reuse lookups of unified-headless-wrapper-builder through the full search, to check the quick answer was right. It stops at a limit per run, a weekly limit and a lifetime limit on how much it may spend, and does nothing while switched off.",
+      "owner": "maria",
+      "schedule": [
+        {
+          "cron": "41 11 * * *"
+        },
+        {
+          "after_boot_seconds": 420
+        }
+      ],
+      "summary_path": "{data}/shadow-audit/job-summary.json",
+      "scan_debt": true,
+      "evidence": [
+        {
+          "label": "Log",
+          "path": "shadow-audit/shadow-audit.log",
+          "href": null
+        }
+      ],
+      "run": {
+        "argv": [
+          "{root}/src/scripts/reuse-shadow-audit.sh"
+        ],
+        "env": {
+          "LUPIN_REUSE_JEV_PACK_SIZE": "50",
+          "REUSE_SHADOW_AUDIT_PYTHON": "{python}",
+          "REUSE_SHADOW_AUDIT_ROOT": "/mnt/lupin-data/unified-headless-wrapper-builder",
+          "COSA_VOICE_MANAGERS__UNIFIED_HEADLESS_WRAPPER_BUILDER": "maria"
+        }
+      },
+      "owner_confirmed": false,
+      "cron_tag": "reuse-shadow-audit-unified-headless-wrapper-builder",
+      "cron_managed": true,
+      "cron_log": "{data}/shadow-audit/shadow-audit.log",
+      "repo": "unified-headless-wrapper-builder",
+      "repo_root": "/mnt/lupin-data/unified-headless-wrapper-builder"
+    },
+    {
       "job": "context-tick",
       "enabled_key": "cron job context-tick enabled",
       "switch_reader": "lupin_mcp.job_run:switched_on",

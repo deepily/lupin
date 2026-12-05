@@ -125,6 +125,21 @@ def test_an_unknown_setting_is_refused_naming_the_key_never_read_as_claude( conf
         chs.repo_model_transport( config, REPO )
 
 
+BUILDER = "unified-headless-wrapper-builder"
+
+
+def test_the_committed_ini_routes_the_kernel_builder_to_agy_and_never_to_claude( config, tmp_path ):
+    """The kernel builder's model calls go to agy, never to the VM's claude."""
+    clone = tmp_path / BUILDER
+    clone.mkdir()
+    assert chs.repo_model_transport( config, BUILDER ) == "agy"
+    assert chs.checkout_model_transport( clone, config ) == "agy"
+    assert chs.repo_model_transport( config, "lupin" ) == "claude", "the control: the same reader still answers claude for Lupin"
+    model = chs.model_id( chs.PURPOSE_AGY_MODEL_KEY, config )
+    assert model == "gemini-flash-next"
+    assert not model.startswith( ( "claude", "fable", "opus", "sonnet", "haiku" ) ), "the agy writer must name a Gemini model, not a Claude one through agy"
+
+
 def test_a_checkout_reads_the_setting_of_its_own_folder_name( config, checkout ):
     put_transport( config, "agy" )
     assert chs.checkout_model_transport( checkout, config ) == "agy"

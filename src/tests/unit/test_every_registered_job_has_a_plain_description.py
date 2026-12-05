@@ -29,7 +29,7 @@ def registry_jobs():
 
 def test_every_registered_job_has_a_description_of_one_to_three_sentences():
     jobs = registry_jobs()
-    assert len( jobs ) == 33, "the registry's job count moved: re-check that every new job has a description"
+    assert len( jobs ) == 37, "the registry's job count moved: re-check that every new job has a description"
     for job in jobs:
         text = job.get( "description" )
         assert isinstance( text, str ) and text.strip(), f"{job[ 'job' ]} has no description"
@@ -51,7 +51,7 @@ def test_the_loader_accepts_the_committed_registry_and_hands_every_job_its_own_t
 def test_the_switch_rows_carry_the_registry_text_for_every_job_not_a_fallback():
     jobs = registry_jobs()
     rows = sw.build_rows( jobs )
-    assert len( rows ) == len( jobs ) == 33
+    assert len( rows ) == len( jobs ) == 37
     for job, row in zip( jobs, rows ): assert row[ "description" ] == job[ "description" ], job[ "job" ]
 
 
@@ -64,7 +64,7 @@ def test_the_health_summary_entry_carries_the_registry_text_for_every_job():
         got   = jh.assess( entry, None, now, now - datetime.timedelta( hours = 2 ), tune )
         assert got[ "description" ] == job[ "description" ], job[ "job" ]
         shown += 1
-    assert shown == 33
+    assert shown == 37
 
 
 def test_the_committed_jobs_fixture_carries_each_jobs_registry_text():
