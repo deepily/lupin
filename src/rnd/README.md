@@ -260,6 +260,8 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 **Code reuse review**: [**The ascending DM inbox cursor (2026-12-05)**](v0.2.5/2026.12.05-dm-list-order-cursor-reuse-review.md) — row `8b070e4b`. The ruling and outcome line for the order and cursor check of GET /api/dm/list.
 **Code reuse review**: [**The per-repo model transport (2026-12-05)**](v0.2.5/2026.12.05-model-transport-agy-reuse-review.md) — row `b6f06600`. The rulings and outcome lines for routing the judge and the purpose writer through AGY.
 
+**Code reuse review**: [**The onboarder's two parts and the cron generator's absent-checkout skip (2026-12-05)**](v0.2.5/2026.12.05-onboarder-split-and-cron-skip-reuse-review.md) — row `b6f06600`. The outcome lines for the eight new functions of step A2.
+
 **Code reuse review**: [**One builder for the operator's typed message (2026-12-01)**](v0.2.5/2026.12.01-operator-message-builder-reuse-review.md) — row `dffdb225`. The rulings and outcome lines for the shared notify-request builder.
 
 **Code reuse review**: [**One operator-account lookup for two ask doors (2026-12-02)**](v0.2.5/2026.12.02-operator-account-lookup-reuse-review.md) — row `ae386163`. The ruling and outcome line for `resolve_operator_account`.
