@@ -3211,6 +3211,9 @@ def query_tasks(
     # hours", and keying on creation would answer a different question.
     updated_since       : Optional[datetime] = None,
     updated_until       : Optional[datetime] = None,
+    # Step 7.1 of the VM-to-dev copier plan (row a6d74da7): an exact origin, and a creation window.
+    origin_ref          : Optional[str] = Query( default=None, min_length=1, max_length=ORIGIN_REF_MAX_LENGTH ),
+    created_since       : Optional[datetime] = None,
     limit               : int = Query( default=100, ge=0, le=500 ),
     offset              : int = Query( default=0, ge=0 ),
     char_budget         : Optional[int] = Query( default=None, ge=0 ),
@@ -3322,6 +3325,8 @@ def query_tasks(
                 hide_parked         = hide_parked,
                 updated_since       = updated_since,
                 updated_until       = updated_until,
+                origin_ref          = origin_ref,
+                created_since       = created_since,
             )
             # PER-STATUS BREAKDOWN (c191be39, 2026-07-20) — ALWAYS returned, no
             # opt-in flag: a flag a caller can forget is the same failure shape
@@ -3357,6 +3362,8 @@ def query_tasks(
                 hide_parked         = hide_parked,
                 updated_since       = updated_since,
                 updated_until       = updated_until,
+                origin_ref          = origin_ref,
+                created_since       = created_since,
             )
             # Priority breakdown rides the SAME count_only branch as `breakdown`
             # (Rick 2026-07-27): the poke needs to say WHICH rows matter, not only
@@ -3379,6 +3386,8 @@ def query_tasks(
                 hide_parked         = hide_parked,
                 updated_since       = updated_since,
                 updated_until       = updated_until,
+                origin_ref          = origin_ref,
+                created_since       = created_since,
             )
             return { "count": count, "breakdown": breakdown,
                      "priority_breakdown": priority_breakdown }
@@ -3406,6 +3415,8 @@ def query_tasks(
                 hide_parked         = hide_parked,
                 updated_since       = updated_since,
                 updated_until       = updated_until,
+                origin_ref          = origin_ref,
+                created_since       = created_since,
             )
         except rules.UnscopedQueryError as e:
             raise HTTPException(
@@ -3458,6 +3469,8 @@ def query_tasks(
             hide_parked         = hide_parked,
             updated_since       = updated_since,
             updated_until       = updated_until,
+            origin_ref          = origin_ref,
+            created_since       = created_since,
         )
         warnings = [ ]
 
@@ -3516,6 +3529,8 @@ def query_tasks(
                 # would count held rows outside the window the page and `total` describe.
                 updated_since       = updated_since,
                 updated_until       = updated_until,
+                origin_ref          = origin_ref,
+                created_since       = created_since,
             )
             if held:
                 holding_notice = (
@@ -3567,6 +3582,8 @@ def query_tasks(
                 hide_parked         = hide_parked,
                 updated_since       = updated_since,
                 updated_until       = updated_until,
+                origin_ref          = origin_ref,
+                created_since       = created_since,
             )
             # Compare on the CANONICAL form so an alias that legitimately resolves to
             # the queried project is NOT reported as unmatched — `_canon_project` is

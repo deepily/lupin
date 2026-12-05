@@ -255,3 +255,48 @@ def test_an_empty_or_overlong_origin_is_refused_422_before_any_read( settings, r
     r = create( origin_ref=origin )
     assert r.status_code == 422, r.text
     assert not repo.find_by_origin_ref.called
+
+
+# ── step 7.1: the query filters ─────────────────────────────────────────────
+
+def where_clause( **filters ):
+    """Ensures: returns the Postgres filter clause the shared helper builds."""
+    from sqlalchemy.dialects import postgresql
+    from sqlalchemy.orm import Query
+    query = TaskRepository._apply_scalar_filters( Query( TaskItem ), *( [ None ] * 9 ), **filters )
+    sql   = str( query.statement.compile( dialect=postgresql.dialect(), compile_kwargs={ "literal_binds": True } ) )
+    return sql.split( "WHERE", 1 )[ 1 ] if "WHERE" in sql else ""
+
+
+def test_origin_ref_is_an_exact_match_on_the_column_never_a_prefix():
+    assert where_clause( origin_ref=ORIGIN ).strip() == f"task_items.origin_ref = '{ORIGIN}'"
+
+
+def test_created_since_bounds_created_ts_inclusively_and_not_updated_ts():
+    assert where_clause( created_since=NOW ).strip() == "task_items.created_ts >= '2026-12-05 18:00:00+00:00'"
+
+
+def test_neither_filter_adds_a_clause_when_absent():
+    assert where_clause() == ""
+
+
+@pytest.mark.parametrize( "method", [ "query_tasks", "count_tasks", "count_tasks_by_status", "count_tasks_by_priority", "count_tasks_by_project" ] )
+def test_every_public_query_and_count_forwards_both_filters_to_the_shared_helper( monkeypatch, method ):
+    seen = {}
+    def helper( query, *args, **kwargs ):
+        """Ensures: records the filters it was given and returns the query."""
+        seen.update( kwargs )
+        return query
+    monkeypatch.setattr( TaskRepository, "_apply_scalar_filters", staticmethod( helper ) )
+    monkeypatch.setattr( TaskRepository, "_apply_owed_filter", staticmethod( lambda q, *a: q ) )
+    session = MagicMock()
+    getattr( TaskRepository( session ), method )( owner_persona="mr radio", origin_ref=ORIGIN, created_since=NOW )
+    assert ( seen[ "origin_ref" ], seen[ "created_since" ] ) == ( ORIGIN, NOW )
+
+
+def test_the_unscoped_guard_counts_with_both_filters_so_it_measures_the_payload_it_guards( monkeypatch ):
+    counted = {}
+    monkeypatch.setattr( TaskRepository, "count_tasks", lambda self, **kw: counted.update( kw ) or 0 )
+    monkeypatch.setattr( TaskRepository, "_apply_owed_filter", staticmethod( lambda q, *a: q ) )
+    TaskRepository( MagicMock() ).query_tasks( origin_ref=ORIGIN, created_since=NOW )
+    assert ( counted[ "origin_ref" ], counted[ "created_since" ] ) == ( ORIGIN, NOW )

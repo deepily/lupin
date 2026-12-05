@@ -92,7 +92,8 @@ def test_neither_layer_decides_so_the_fallback_answers( monkeypatch, getter_name
 
 FILTERS = dict( owner_persona="p1", status="s1", gate_class="g1", urgency="u1", accountable_manager="m1",
                 project="pr1", item_class="c1", correlation_key="k1", id_prefix="ab12", blocked_by_persona="b1",
-                updated_since=NOW - timedelta( days=1 ), updated_until=NOW, include_terminal=True,
+                updated_since=NOW - timedelta( days=1 ), updated_until=NOW, origin_ref="vm:o1",
+                created_since=NOW - timedelta( days=2 ), include_terminal=True,
                 owed_only=True, hide_parked=False, now=NOW )
 
 
@@ -100,7 +101,7 @@ FILTERS = dict( owner_persona="p1", status="s1", gate_class="g1", urgency="u1", 
     ( "count_tasks_by_status",   TaskItem.status,   [ ( "queued", 3 ), ( "done", 1 ) ] ),
     ( "count_tasks_by_priority", TaskItem.priority, [ ( "P0", 2 ) ] ),
 ] )
-def test_each_grouped_count_forwards_all_sixteen_filters_and_groups_on_its_column( monkeypatch, method, column, rows ):
+def test_each_grouped_count_forwards_all_eighteen_filters_and_groups_on_its_column( monkeypatch, method, column, rows ):
     session = MagicMock()
     query   = session.query.return_value
     query.group_by.return_value.all.return_value = rows
@@ -116,7 +117,8 @@ def test_each_grouped_count_forwards_all_sixteen_filters_and_groups_on_its_colum
     assert session.query.call_args.args[ 0 ] is column
     assert query.group_by.call_args.args[ 0 ] is column
     assert seen[ "scalar" ] == ( ( "p1", "s1", "g1", "u1", "m1", "pr1", "c1", "k1", "ab12" ),
-                                 dict( updated_since=FILTERS[ "updated_since" ], updated_until=NOW, blocked_by_persona="b1" ) )
+                                 dict( updated_since=FILTERS[ "updated_since" ], updated_until=NOW, blocked_by_persona="b1",
+                                       origin_ref="vm:o1", created_since=FILTERS[ "created_since" ] ) )
     assert seen[ "owed" ] == ( True, False, "s1", True, NOW )
 
 
@@ -126,7 +128,7 @@ def test_the_two_grouped_counts_keep_the_same_public_signature():
     by_priority = inspect.signature( TaskRepository.count_tasks_by_priority )
     assert list( by_status.parameters ) == list( by_priority.parameters )
     assert list( by_status.parameters )[ 1: ] == list( FILTERS )
-    assert len( by_status.parameters ) == 17
+    assert len( by_status.parameters ) == 19
     assert [ p.default for p in by_status.parameters.values() ] == [ p.default for p in by_priority.parameters.values() ]
 
 
