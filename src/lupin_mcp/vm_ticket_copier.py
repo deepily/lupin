@@ -17,7 +17,7 @@ Usage:
     python -m lupin_mcp.vm_ticket_copier
 
 Exit codes: 0 finished clean; 1 could not reach the VM or the dev key; 2 finished with rows refused.
-3 means switched off (`vm ticket copier enabled` is not true); 4 means another run holds the lock.
+3 means switched off (`cron job vm-ticket-copier enabled` is not true); 4 means another run holds the lock.
 """
 import argparse
 import contextlib
@@ -32,9 +32,10 @@ from datetime import datetime, timedelta, timezone
 
 from cosa.repo.symindex import librarian_tick as config_io
 from cosa.utils.atomic_json import load_json_dict, write_json_atomic
+from cosa.utils.gcp_project import resolve_gcp_project_id
 from cosa.rest import task_store_rules as rules
 
-ENABLED_KEY      = "vm ticket copier enabled"
+ENABLED_KEY      = "cron job vm-ticket-copier enabled"
 FILER_KEY        = "vm ticket copier filer persona"
 PROJECT_KEY      = "vm ticket copier project"
 PORT_KEY         = "vm ticket copier tunnel port"
@@ -307,12 +308,13 @@ def port_open( port ):
 
 
 @contextlib.contextmanager
-def open_tunnel( port, script, popen=subprocess.Popen, ready=port_open, sleep=time.sleep, timeout=TUNNEL_TIMEOUT, killpg=os.killpg ):
+def open_tunnel( port, script, env=None, popen=subprocess.Popen, ready=port_open, sleep=time.sleep, timeout=TUNNEL_TIMEOUT, killpg=os.killpg ):
     """
     Hold an IAP tunnel from localhost:port to the VM's app port for the length of the block.
 
     Requires:
-        - script is the path of src/scripts/lupin-vm.sh; its environment carries LUPIN_GCP_PROJECT_ID
+        - script is the path of src/scripts/lupin-vm.sh
+        - env is the tunnel's environment, which carries LUPIN_GCP_PROJECT_ID, or None to inherit this one
 
     Ensures:
         - starts `lupin-vm.sh tunnel <port> 7999` and yields once the port accepts connections
@@ -323,7 +325,7 @@ def open_tunnel( port, script, popen=subprocess.Popen, ready=port_open, sleep=ti
         - CopierError when the port is already taken, or the tunnel exits or does not come up within timeout
     """
     if ready( port ): raise CopierError( f"localhost:{port} is already in use, so the tunnel cannot bind it" )
-    proc = popen( [ script, "tunnel", str( port ), str( VM_APP_PORT ) ], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, start_new_session=True )
+    proc = popen( [ script, "tunnel", str( port ), str( VM_APP_PORT ) ], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, start_new_session=True, env=env )
     try:
         waited = 0
         while not ready( port ):
@@ -362,6 +364,7 @@ def main( argv=None, out=None, environ=None, reader=None, root=None, http=None, 
         - returns EXIT_DISABLED without reading anything when the switch is off
         - returns EXIT_LOCKED when another run holds the lock
         - returns EXIT_UNREACHABLE with the reason printed when the dev key, the GCP project, the secret or the tunnel fails
+        - the GCP project comes from the environment, else from src/scripts/cloud-run.env, because cron runs no login shell
         - otherwise returns run's exit code
 
     Raises:
@@ -386,11 +389,12 @@ def main( argv=None, out=None, environ=None, reader=None, root=None, http=None, 
                 from lupin_mcp.outbound_api_key import load_outbound_api_key, outbound_key_failure_detail
                 dev_key = load_outbound_api_key()
                 if dev_key is None: raise CopierError( outbound_key_failure_detail( DEV_API_BASE ) )
-            gcp = environ.get( GCP_PROJECT_ENV, "" ).strip()
-            if not gcp: raise CopierError( f"{GCP_PROJECT_ENV} is not set, so neither the tunnel nor the secret can be reached" )
+            checkout = environ.get( "LUPIN_ROOT", "" ) or root or ""
+            try: gcp = resolve_gcp_project_id( environ, os.path.join( checkout, "src", "scripts", "cloud-run.env" ) )
+            except RuntimeError as e: raise CopierError( str( e ) )
             key    = vm_key( settings[ "secret" ], gcp, runner )
-            script = os.path.join( environ.get( "LUPIN_ROOT", "" ) or root or "", "src", "scripts", "lupin-vm.sh" )
-            with tunnel( settings[ "port" ], script ):
+            script = os.path.join( checkout, "src", "scripts", "lupin-vm.sh" )
+            with tunnel( settings[ "port" ], script, dict( environ, **{ GCP_PROJECT_ENV: gcp } ) ):
                 vm  = Api( f"http://127.0.0.1:{settings[ 'port' ]}", key, http )
                 dev = Api( DEV_API_BASE, dev_key, http )
                 now = clock() if clock else datetime.now( timezone.utc )

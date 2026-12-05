@@ -1081,6 +1081,48 @@
         2,
         4
       ]
+    },
+    {
+      "job": "vm-ticket-copier",
+      "enabled_key": "cron job vm-ticket-copier enabled",
+      "catalog": "L35",
+      "title": "Test VM ticket copier",
+      "description": "Every hour this copies the open Lupin tickets filed on the cloud test machine into this server's task list, each one once, held for Rick's approval and with its priority unchanged. Without it, tickets filed on the test machine have to be copied across by hand.",
+      "owner": "mr-radio",
+      "schedule": [
+        {
+          "cron": "7 10-22 * * *"
+        },
+        {
+          "after_boot_seconds": 420
+        }
+      ],
+      "summary_path": "{root}/io/jobs/vm-ticket-copier/job-summary.json",
+      "lock_path": "{data}/ticket-copier/run.lock",
+      "clean_exit_codes": [
+        0,
+        3,
+        4
+      ],
+      "evidence": [
+        {
+          "label": "Cursor",
+          "path": "ticket-copier/state.json",
+          "href": null
+        }
+      ],
+      "run": {
+        "argv": [
+          "{python}",
+          "-m",
+          "lupin_mcp.vm_ticket_copier"
+        ],
+        "env": {}
+      },
+      "owner_confirmed": false,
+      "cron_managed": true,
+      "cron_log": "{home}/.lupin/logs/vm-ticket-copier.log",
+      "cron_tag": "vm-ticket-copier"
     }
   ]
 }

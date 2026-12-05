@@ -312,7 +312,7 @@ def test_the_tunnel_starts_the_script_in_its_own_group_waits_for_the_port_and_st
         assert kills == [], "the group must still be alive inside the block"
     argv, kwargs = started[ 0 ]
     assert argv == [ "/r/src/scripts/lupin-vm.sh", "tunnel", "18799", "7999" ]
-    assert kwargs[ "start_new_session" ] is True
+    assert kwargs[ "start_new_session" ] is True and kwargs[ "env" ] is None
     assert kills == [ ( 4242, signal.SIGTERM ) ]
 
 
@@ -374,9 +374,9 @@ def null_tunnel( calls ):
     """Ensures: a tunnel stand-in that records the port and script it was asked for."""
     import contextlib
     @contextlib.contextmanager
-    def tunnel( port, script ):
+    def tunnel( port, script, env ):
         """Ensures: records the request and yields."""
-        calls.append( ( port, script ) )
+        calls.append( ( port, script, env[ "LUPIN_GCP_PROJECT_ID" ] ) )
         yield
     return tunnel
 
@@ -396,7 +396,7 @@ def test_main_copies_through_the_tunnel_with_both_keys( tmp_path ):
     http, tunnels = FakeHttp( pages={ 0: page( [ vm_row( 1 ) ] ) } ), []
     code, text = run_main( tmp_path, http=http, tunnel=null_tunnel( tunnels ) )
     assert code == vc.EXIT_OK, text
-    assert tunnels == [ ( 18799, "/r/src/scripts/lupin-vm.sh" ) ]
+    assert tunnels == [ ( 18799, "/r/src/scripts/lupin-vm.sh", "proj" ) ]
     assert [ ( c[ 0 ], c[ 1 ].split( "/api" )[ 0 ], c[ 3 ] ) for c in http.calls ] == [ ( "GET", "http://127.0.0.1:18799", "vk" ), ( "POST", "http://localhost:7999", "dk" ) ]
     assert os.path.exists( os.path.join( vc.data_dir( str( tmp_path ) ), vc.STATE_NAME ) )
 
@@ -418,7 +418,7 @@ def test_main_returns_locked_when_another_run_holds_the_lock( tmp_path ):
 
 @pytest.mark.parametrize( "kwargs, environ, message", [
     ( { "runner": runner_answering( returncode=1, stderr="denied" ) }, None,                     "secret lupin-notification-api-key" ),
-    ( {},                                                               { "LUPIN_ROOT": "/r" },  "LUPIN_GCP_PROJECT_ID is not set" ),
+    ( {},                                                               { "LUPIN_ROOT": "/r" },  "LUPIN_GCP_PROJECT_ID is not set and could not be read from /r/src/scripts/cloud-run.env" ),
 ] )
 def test_main_reports_what_it_could_not_reach_and_returns_unreachable( tmp_path, kwargs, environ, message ):
     code, text = run_main( tmp_path, environ=environ, **kwargs )
@@ -426,7 +426,7 @@ def test_main_reports_what_it_could_not_reach_and_returns_unreachable( tmp_path,
 
 
 def test_main_with_a_tunnel_that_fails_returns_unreachable( tmp_path ):
-    def broken( port, script ): raise vc.CopierError( "the tunnel exited with 1" )
+    def broken( port, script, env ): raise vc.CopierError( "the tunnel exited with 1" )
     code, text = run_main( tmp_path, tunnel=broken )
     assert code == vc.EXIT_UNREACHABLE and "the tunnel exited with 1" in text
 
@@ -447,7 +447,7 @@ def test_main_uses_the_real_clock_and_the_root_for_the_script_when_lupin_root_is
     tunnels = []
     code, _ = run_main( tmp_path, environ={ "LUPIN_GCP_PROJECT_ID": "proj" }, tunnel=null_tunnel( tunnels ), clock=None )
     assert code == vc.EXIT_OK
-    assert tunnels == [ ( 18799, os.path.join( str( tmp_path ), "src", "scripts", "lupin-vm.sh" ) ) ]
+    assert tunnels == [ ( 18799, os.path.join( str( tmp_path ), "src", "scripts", "lupin-vm.sh" ), "proj" ) ]
     cursor = atomic_json.load_json_dict( os.path.join( vc.data_dir( str( tmp_path ) ), vc.STATE_NAME ) )[ "cursor" ]
     assert cursor.startswith( str( datetime.now( timezone.utc ).year ) )
 
@@ -464,3 +464,42 @@ def test_the_vm_key_is_never_written_into_the_copiers_folder( tmp_path ):
     assert vc.STATE_NAME in names, "the run wrote nothing, so the search below would prove nothing"
     for name in names:
         with open( os.path.join( folder, name ), encoding="utf-8" ) as f: assert "vm-key-sentinel-7f3a" not in f.read(), name
+
+
+def test_under_cron_the_gcp_project_is_read_from_cloud_run_env_and_handed_to_the_tunnel( tmp_path ):
+    scripts = tmp_path / "src" / "scripts"
+    scripts.mkdir( parents=True )
+    ( scripts / "cloud-run.env" ).write_text( 'LUPIN_GCP_PROJECT_ID="from-file"\n' )
+    runner, tunnels = runner_answering( stdout="vk" ), []
+    code, text = run_main( tmp_path, environ={ "LUPIN_ROOT": str( tmp_path ) }, runner=runner, tunnel=null_tunnel( tunnels ) )
+    assert code == vc.EXIT_OK, text
+    assert runner.seen[ 0 ][ -1 ] == "--project=from-file"
+    assert tunnels[ 0 ][ 2 ] == "from-file"
+
+
+def test_the_tunnel_hands_its_environment_to_the_script():
+    popen, ready, kills, started = tunnel_parts( FakeProc() )
+    with vc.open_tunnel( 18799, "s", { "LUPIN_GCP_PROJECT_ID": "p" }, popen=popen, ready=ready, sleep=lambda s: None, killpg=killpg_of( kills ) ): pass
+    assert started[ 0 ][ 1 ][ "env" ] == { "LUPIN_GCP_PROJECT_ID": "p" }
+
+
+def test_the_switch_is_the_jobs_cron_switch_so_run_now_and_cron_read_the_same_line():
+    assert vc.ENABLED_KEY == "cron job vm-ticket-copier enabled"
+
+
+# ── the job: hourly cron and Run now ────────────────────────────────────────
+
+def test_the_registry_runs_this_module_hourly_in_powered_hours_and_run_now_builds_the_same_command( tmp_path ):
+    import pathlib
+    from cosa.rest import job_registry as jr
+    from cosa.rest import job_service as js
+    root     = str( pathlib.Path( vc.__file__ ).resolve().parents[ 2 ] )
+    registry = jr.load_registry( root )
+    entry    = next( j for j in registry[ "jobs" ] if j[ "job" ] == "vm-ticket-copier" )
+    assert entry[ "enabled_key" ] == vc.ENABLED_KEY and entry[ "cron_managed" ] is True
+    assert entry[ "schedule" ][ 0 ] == { "cron": "7 10-22 * * *" }
+    assert entry[ "lock_path" ] == "{data}/ticket-copier/" + vc.LOCK_NAME
+    assert set( entry[ "clean_exit_codes" ] ) == { vc.EXIT_OK, vc.EXIT_DISABLED, vc.EXIT_LOCKED }
+    argv, env = js.run_command( registry, entry, root, str( tmp_path ), "hand", base_env={} )
+    assert argv[ 1: ] == [ "-m", "lupin_mcp.vm_ticket_copier" ]
+    assert env[ "LUPIN_ROOT" ] == root and env[ "LUPIN_JOB_NAME" ] == "vm-ticket-copier"
