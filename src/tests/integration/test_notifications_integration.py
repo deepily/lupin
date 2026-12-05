@@ -60,7 +60,7 @@ ITEST_STRANGER = "9d2b7e41-3c58-4f06-b1a9-6e8d0c4a2f73"
 class _FakeNotification:
     """Stand-in for the Notification ORM row the repository returns."""
     def __init__( self, state="delivered", expires_at=None, job_id=None,
-                  sender_id=None, sender_persona=None, recipient_id=None ):
+                  sender_id=None, sender_persona=None, recipient_id=None, payload=None ):
         self.id             = _uuid.uuid4()
         self.state          = state
         self.expires_at     = expires_at
@@ -70,6 +70,7 @@ class _FakeNotification:
         self.recipient_id   = recipient_id or _uuid.UUID( ITEST_USER_ID )
         self.response_value = None      # an unanswered row; the router reads it to refuse a dismissed card
         self.response_options = None    # the card's stored options; the router reads them after the answer is accepted
+        self.payload          = payload  # the card's stored payload; the router reads its "kind" to start an approved job (8c69bab9c)
 
 
 class _FakeNotificationRepository:
@@ -175,7 +176,7 @@ def notification_harness( request ):
 
     Requires:
         - an optional indirect param dict may set state / expires_at /
-          grace_seconds / job_id / sender_id on the stored notification
+          grace_seconds / job_id / sender_id / payload on the stored notification
 
     Ensures:
         - the notifications router is mounted on a bare FastAPI app
@@ -209,6 +210,7 @@ def notification_harness( request ):
         expires_at = expires_at,
         job_id     = params.get( "job_id" ),
         sender_id  = params.get( "sender_id" ),
+        payload    = params.get( "payload" ),
     )
     grace_seconds = params.get( "grace_seconds", 300 )
 
@@ -310,6 +312,21 @@ class TestSSEBlockingFlow:
         broadcasts = notification_harness.broadcasts( "notification_responded" )
         assert len( broadcasts ) == 1, f"expected exactly one broadcast, got {len( broadcasts )}"
         assert broadcasts[ 0 ][ "data" ][ "response_value" ] == "yes"
+
+    @pytest.mark.parametrize( "notification_harness", [ { "payload": { "kind": "ITEST-KIND" } } ], indirect = True )
+    def test_the_cards_payload_kind_reaches_the_approved_job_hook( self, notification_harness ):
+        """
+        Ensures:
+            - the route reads the stored card's payload and hands its "kind" to
+              approved_jobs.start_after_answer with the card's id (8c69bab9c)
+        """
+        seen = [ ]
+        def _record( notification_id, card_kind ):
+            seen.append( ( notification_id, card_kind ) )
+            return { "queued": False }
+        with patch( "cosa.rest.approved_jobs.start_after_answer", _record ):
+            assert notification_harness.respond( "yes" ).status_code == 200
+        assert seen == [ ( str( notification_harness.notification.id ), "ITEST-KIND" ) ]
 
     def test_open_ended_flow_text_input( self, notification_harness ):
         """
