@@ -457,7 +457,7 @@ def test_a_renamed_file_makes_only_its_new_functions_new( repo, data, tmp_path )
 FLIP_SINCE  = "2e91a63f2d26ee2645030da6304aaef39d418eeb"                                     # Rick, 10 Nov 2026 (row 5f8fc615): moved from d0180365c, the v0.2.2 squash merge, to the branch tip that night; the older definitions are back-filled by row
 FLIP_BASE   = "main"                                                                       # the branch v0.2.3 merges into
 SEARCHED_FLIP = "f20d11273013611a585dacd41be92a58d56245a8"                                 # Cheech, 14 Nov 2026 (row 7571c610): the tip the SEARCHED check starts after
-SHORTLIST_FLIP = "fe487ef88023b057e1371f053edf187c527500c6"                                # Mr. Radio, 4 Dec 2026 (row 39c88d5c): the tip the shortlist check starts after
+SHORTLIST_FLIP = "f20d11273013611a585dacd41be92a58d56245a8"                                # Mr. Radio, 4 Dec 2026 (row e5f664ad): moved from fe487ef88 to the SEARCHED flip once the older rulings were back-filled
 FLIP_VALUES = { mg.SINCE_KEY: FLIP_SINCE, mg.BASE_KEY: FLIP_BASE, mg.SEARCHED_SINCE_KEY: SEARCHED_FLIP, mg.SHORTLIST_SINCE_KEY: SHORTLIST_FLIP }
 
 
