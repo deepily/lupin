@@ -27,16 +27,20 @@ def key_outcome( need, receipt ):
     Say where a need's known answer landed in one checker receipt.
 
     Requires:
-        - need holds id, seed and key.symbols; receipt holds verdict and shortlist rows of { id, choice }
+        - need holds id, seed and key.symbols; receipt is a candidate-route receipt with verdict and shortlist rows of { id, choice }
 
     Ensures:
-        - returns { id, seed, verdict, reached, accepted, choices }
+        - returns { id, seed, verdict, asked, reached, accepted, choices }; asked says whether a key symbol was sent to the judge
         - choices maps each key symbol on the shortlist to the judge's choice for it
         - reached is True when any key symbol is on the shortlist; accepted when the choice for one is reuse or extend
+
+    Raises:
+        - NeedsetError RECEIPT_FIELD_ABSENT, from loss_trace.asked_ids, when the candidate stage failed, so a failed search is never read as not reached
     """
+    asked   = set( loss_trace.asked_ids( receipt ) )
     keys    = set( need[ "key" ][ "symbols" ] )
     choices = { row[ "id" ]: row[ "choice" ] for row in receipt[ "shortlist" ] if row[ "id" ] in keys }
-    return { "id": need[ "id" ], "seed": need[ "seed" ], "verdict": receipt[ "verdict" ], "reached": bool( choices ),
+    return { "id": need[ "id" ], "seed": need[ "seed" ], "verdict": receipt[ "verdict" ], "asked": bool( keys & asked ), "reached": bool( choices ),
              "accepted": any( c in ACCEPTED_CHOICES for c in choices.values() ), "choices": choices }
 
 
