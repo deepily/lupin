@@ -76,6 +76,7 @@ SPLAINER_TEXT   = {
     chs.PURPOSE_RATE_KIND    : "The most purpose-line jobs the vector build of {name} may submit in an hour. Blank means no limit of its own.",
     chs.MERGE_GATES_KIND     : "The gates the :8000 per-repo job runs for {name}, from the menu doclint, reuse and repo-command. Blank means no per-repo job. Read by code_health_settings.merge_gates.",
     chs.MERGE_COMMAND_KIND   : "The one command the repo-command gate runs in a detached copy of {name}; `{{base}}` in it becomes the merge base. Read by code_health_settings.merge_gate_command.",
+    chs.MARKDOWN_SCOPE_KIND  : "The file, relative to the root of {name}, that gives each markdown page a class for the doclint gate and the pre-commit hook. Blank means every page is a reference page. Read by code_health_settings.markdown_scope_file.",
 }
 SWITCH_TEXT     = "true or false. false switches the {job} job off at run time, as for the lupin job. Written true by the code-health onboarding."
 

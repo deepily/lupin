@@ -18,6 +18,7 @@ import pytest
 import cosa.utils.util as cu
 import code_health.doc_lint as chdl
 from code_health import gate
+from cosa.repo.doc_lint.word_list import WORD_LIST_REL
 
 ROOT      = cu.get_project_root()
 INSTALLER = f"{ROOT}/src/scripts/install-git-hooks.sh"
@@ -163,3 +164,82 @@ def test_a_gate_that_gives_no_verdict_lets_the_commit_through_loudly( tmp_path )
     r = subprocess.run( [ "git", "-C", str( repo ), "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-qm", "x" ],
                         capture_output=True, text=True, env=env )
     assert r.returncode == 0 and "exited 9 without a verdict" in r.stderr
+
+
+# ── the markdown scope file ──────────────────────────────────────────────────
+
+SCOPE_REL = "tool/data/markdown_scope.txt"
+SCOPE     = "exempt        history/\nrecord-lines  history.md\nrecord-lines  TODO.md\n"
+DATED     = "# Log\n\n- 2026-12-04: row 3fc1300d landed.\n"
+
+
+def _scoped_repo( tmp_path, scope=SCOPE ):
+    """A scratch repository with a scope file and a dated TODO.md and history.md staged."""
+    repo = _repo( tmp_path, { SCOPE_REL: scope } )
+    _git( repo, "commit", "-qm", "scope" )
+    for path in ( "TODO.md", "history.md" ):
+        ( repo / path ).write_text( DATED )
+        _git( repo, "add", path )
+    return repo
+
+
+def test_dated_record_lines_with_bare_ids_pass_when_the_scope_file_allows_them( tmp_path, monkeypatch ):
+    """Tiffany's probe: a dated TODO.md and history.md line, each with a bare row id."""
+    repo = _scoped_repo( tmp_path )
+    monkeypatch.setattr( gate, "scope_file_of", lambda *a: None )
+    rc, out, _ = _gate( repo )
+    assert rc == gate.EXIT_REFUSED and out.count( ": iso-date:" ) == 2 and out.count( ": bare-ref:" ) == 2, "without the scope, four findings"
+    monkeypatch.setattr( gate, "scope_file_of", lambda repo_root, lupin_root: SCOPE_REL )
+    rc, out, _ = _gate( repo )
+    assert rc == gate.EXIT_OK and "0 findings in 2 files" in out
+
+
+def test_the_scope_file_is_read_as_head_has_it_and_a_staged_loosening_does_not_count( tmp_path, monkeypatch ):
+    repo = _scoped_repo( tmp_path, scope="exempt  history/\n" )
+    ( repo / SCOPE_REL ).write_text( SCOPE )
+    _git( repo, "add", SCOPE_REL )
+    monkeypatch.setattr( gate, "scope_file_of", lambda repo_root, lupin_root: SCOPE_REL )
+    assert _gate( repo )[ 0 ] == gate.EXIT_REFUSED
+
+
+def test_a_malformed_scope_file_gives_no_verdict( tmp_path, monkeypatch ):
+    repo = _scoped_repo( tmp_path, scope="loud  history.md\n" )
+    monkeypatch.setattr( gate, "scope_file_of", lambda repo_root, lupin_root: SCOPE_REL )
+    rc, _, err = _gate( repo )
+    assert rc == gate.EXIT_UNCHECKED and "could not check" in err and "expected a class" in err
+
+
+def test_a_commit_with_no_markdown_reads_no_scope_setting( tmp_path, monkeypatch ):
+    monkeypatch.setattr( gate, "scope_file_of", lambda *a: pytest.fail( "no markdown is staged" ) )
+    assert _gate( _repo( tmp_path, { "lib/a.dart": GOOD_DART } ) )[ 0 ] == gate.EXIT_OK
+
+
+def _lupin_with_ini( tmp_path, text ):
+    """A scratch Lupin root whose INI file holds text."""
+    lupin = tmp_path / "lupin"
+    ( lupin / "src" / "conf" ).mkdir( parents=True )
+    ( lupin / gate.INI_REL ).write_text( text )
+    return lupin
+
+
+def test_scope_file_of_reads_the_repos_key_from_the_ini_file_on_disk( tmp_path ):
+    repo  = _repo( tmp_path )
+    lupin = _lupin_with_ini( tmp_path, f"[Lupin: Baseline]\nexternal repo repo markdown scope file = {SCOPE_REL}\nexternal repo other markdown scope file = x.txt\n" )
+    assert gate.scope_file_of( str( repo ), str( lupin ) ) == SCOPE_REL
+    assert gate.scope_file_of( str( repo ), str( tmp_path / "nowhere" ) ) is None, "no INI file reads as no setting"
+
+
+def test_scope_file_of_refuses_a_path_that_climbs_out_of_the_repo( tmp_path ):
+    repo  = _repo( tmp_path )
+    lupin = _lupin_with_ini( tmp_path, "[Lupin: Baseline]\nexternal repo repo markdown scope file = ../x.txt\n" )
+    with pytest.raises( ValueError, match="external repo repo markdown scope file" ): gate.scope_file_of( str( repo ), str( lupin ) )
+
+
+def test_the_hook_reads_the_setting_end_to_end_from_the_lupin_root_it_is_given( tmp_path ):
+    """No stand-in for scope_file_of: the real INI read, the real repo name, the real scope file."""
+    repo  = _scoped_repo( tmp_path )
+    lupin = _lupin_with_ini( tmp_path, f"[Lupin: Baseline]\nexternal repo repo markdown scope file = {SCOPE_REL}\n" )
+    words = f"{ROOT}{WORD_LIST_REL}"
+    ( lupin / WORD_LIST_REL.lstrip( "/" ) ).write_bytes( open( words, "rb" ).read() )
+    rc, out, err = _gate( repo, lupin )
+    assert rc == gate.EXIT_OK, out + err

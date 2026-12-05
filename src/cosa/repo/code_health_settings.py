@@ -33,7 +33,8 @@ SAME_LANGUAGE_KIND   = "duplicate check same language only"
 PURPOSE_RATE_KIND    = "purpose jobs per hour"
 MERGE_GATES_KIND     = "merge gates"
 MERGE_COMMAND_KIND   = "merge gate command"
-PER_REPO_KINDS   = ( LANGUAGES_KIND, SOURCE_DIRS_KIND, TEST_DIRS_KIND, EXCLUDE_KIND, WIKI_DIR_KIND, TITLE_KIND, CEILING_KIND, JEV_LIMIT_KIND, OWNER_KIND, MANAGER_KIND, DAILY_CAP_KIND, CHECK_LANGUAGES_KIND, SAME_LANGUAGE_KIND, PURPOSE_RATE_KIND, MERGE_GATES_KIND, MERGE_COMMAND_KIND )
+MARKDOWN_SCOPE_KIND  = "markdown scope file"
+PER_REPO_KINDS   = ( LANGUAGES_KIND, SOURCE_DIRS_KIND, TEST_DIRS_KIND, EXCLUDE_KIND, WIKI_DIR_KIND, TITLE_KIND, CEILING_KIND, JEV_LIMIT_KIND, OWNER_KIND, MANAGER_KIND, DAILY_CAP_KIND, CHECK_LANGUAGES_KIND, SAME_LANGUAGE_KIND, PURPOSE_RATE_KIND, MERGE_GATES_KIND, MERGE_COMMAND_KIND, MARKDOWN_SCOPE_KIND )
 MERGE_GATE_MENU  = ( "doclint", "reuse", "repo-command" )
 CHECKOUT_PATH_WORD = "path"
 DATA_SUBDIR_KEY  = "code health data subdir"
@@ -216,6 +217,21 @@ def index_exclude( config, name ):
     return entries
 
 
+def optional_relative_path( config, name, kind ):
+    """
+    Read one per-repo key that holds a single path relative to the repo root, or nothing.
+
+    Ensures:
+        - returns the relative path, or None when the key is blank or absent
+
+    Raises:
+        - CodeHealthSettingError naming the key for an absolute path or one with `..`
+    """
+    key  = repo_key( name, kind )
+    text = read_text( config, key )
+    return check_relative( key, text ) if text else None
+
+
 def wiki_dir( config, name ):
     """
     Read the wiki directory, relative to the repo root.
@@ -226,9 +242,7 @@ def wiki_dir( config, name ):
     Raises:
         - CodeHealthSettingError naming the key for an absolute path or one with `..`
     """
-    key  = repo_key( name, WIKI_DIR_KIND )
-    text = read_text( config, key )
-    return check_relative( key, text ) if text else None
+    return optional_relative_path( config, name, WIKI_DIR_KIND )
 
 
 def filed_title_prefix( config, name ):
@@ -339,6 +353,19 @@ def merge_gate_command( config, name ):
         - the text may hold `{base}`, which the gate replaces with the merge base it measured from
     """
     return read_text( config, repo_key( name, MERGE_COMMAND_KIND ) )
+
+
+def markdown_scope_file( config, name ):
+    """
+    Read the file that gives each markdown page of the repo a class, for the doclint gates.
+
+    Ensures:
+        - returns the path relative to the repo root, or None when the key is blank or absent, which means every page is a reference page
+
+    Raises:
+        - CodeHealthSettingError naming the key for an absolute path or one with `..`
+    """
+    return optional_relative_path( config, name, MARKDOWN_SCOPE_KIND )
 
 
 def jev_token_limit( config, name ):

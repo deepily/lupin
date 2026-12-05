@@ -442,3 +442,70 @@ def test_repo_merge_gates_uses_a_given_configuration( monkeypatch ):
     from cosa.repo.symindex import paths as sym_paths
     monkeypatch.setattr( sym_paths, "registered_repo_names", lambda config=None: [ "demo" ] )
     assert repo_merge_gates( "demo", settings( "demo", "/x", gates="doclint" ) ) == [ "doclint" ]
+
+
+# ── the markdown scope file ──────────────────────────────────────────────────
+
+SCOPE_REL = "tool/data/markdown_scope.txt"
+DATED     = "# Log\n\n- 2026-12-04: row 3fc1300d landed.\n"
+
+
+def scoped( name, checkout, scope=SCOPE_REL ):
+    """Ensures: the per-repo values with doclint listed and the scope file set."""
+    return fake_config( { chs.repo_key( name, chs.CHECKOUT_PATH_WORD )  : str( checkout ),
+                          chs.repo_key( name, chs.MERGE_GATES_KIND )    : "doclint",
+                          chs.repo_key( name, chs.MARKDOWN_SCOPE_KIND ) : scope } )
+
+
+def scope_on_main( checkout, text ):
+    """Ensures: the scope file is committed on main, the merge base, and HEAD is back on feat."""
+    git( checkout, "checkout", "-q", "main" )
+    ( checkout / "tool" / "data" ).mkdir( parents=True, exist_ok=True )
+    ( checkout / SCOPE_REL ).write_text( text, encoding="utf-8" )
+    git( checkout, "add", SCOPE_REL )
+    git( checkout, "commit", "-q", "-m", "scope" )
+    git( checkout, "checkout", "-q", "feat" )
+    git( checkout, "merge", "-q", "--ff-only", "main" )
+
+
+def test_markdown_scope_file_reads_a_relative_path_and_blank_means_none():
+    assert chs.markdown_scope_file( fake_config( {} ), "demo" ) is None
+    assert chs.markdown_scope_file( scoped( "demo", "/x" ), "demo" ) == SCOPE_REL
+    with pytest.raises( chs.CodeHealthSettingError, match="external repo demo markdown scope file" ): chs.markdown_scope_file( scoped( "demo", "/x", "/etc/x.txt" ), "demo" )
+
+
+def test_the_shipped_ini_names_the_mobile_apps_scope_file_and_none_for_lupin():
+    from cosa.config.configuration_manager import ConfigurationManager
+    config = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
+    assert chs.markdown_scope_file( config, "lupin-mobile" ) == SCOPE_REL
+    assert chs.markdown_scope_file( config, "lupin" ) is None
+
+
+def test_doclint_holds_record_and_exempt_pages_to_the_scope_file_the_merge_base_has( checkout, tmp_path ):
+    scope_on_main( checkout, "exempt        history/\nrecord-lines  history.md\nrecord-lines  TODO.md\n" )
+    commit_page( checkout, "TODO.md", DATED )
+    commit_page( checkout, "history.md", DATED )
+    ( checkout / "history" ).mkdir()
+    commit_page( checkout, "history/old.md", "# Old\n\nSee [the guide](missing-guide.md).\n" )
+    out  = io.StringIO()
+    code = rg.run_gate( settings( "demo", checkout, gates="doclint" ), "demo", "doclint", tmp_path / "unscoped", lupin_root=LUPIN, out=out )
+    assert code == rg.EXIT_FAILED and "missing-guide.md" in out.getvalue() and ": iso-date:" in out.getvalue(), "without the setting every page is reference"
+    out  = io.StringIO()
+    code = rg.run_gate( scoped( "demo", checkout ), "demo", "doclint", tmp_path / "scoped", lupin_root=LUPIN, out=out )
+    assert code == rg.EXIT_OK, out.getvalue()
+    assert out.getvalue().splitlines()[ -3: ] == [ "Total Tests: 2", "Passed: 2", "Failed: 0" ]
+
+
+def test_doclint_with_no_scope_file_at_the_merge_base_says_so_and_judges_every_page_as_reference( checkout, tmp_path ):
+    commit_page( checkout, "TODO.md", DATED )
+    out  = io.StringIO()
+    code = rg.run_gate( scoped( "demo", checkout ), "demo", "doclint", tmp_path / "run", lupin_root=LUPIN, out=out )
+    assert code == rg.EXIT_FAILED and f"NOTICE  {SCOPE_REL} is not in " in out.getvalue() and ": iso-date:" in out.getvalue()
+
+
+def test_doclint_with_a_malformed_scope_file_is_not_checked( checkout, tmp_path ):
+    scope_on_main( checkout, "loud  history.md\n" )
+    commit_page( checkout, "TODO.md", DATED )
+    out = io.StringIO()
+    assert rg.main( [ "--repo", "demo", "--gate", "doclint", "--run-dir", str( tmp_path / "run" ) ], out=out, config=scoped( "demo", checkout ) ) == rg.EXIT_NOT_CHECKED
+    assert "REFUSING:" in out.getvalue() and "expected a class" in out.getvalue() and worktree_count( checkout ) == 1

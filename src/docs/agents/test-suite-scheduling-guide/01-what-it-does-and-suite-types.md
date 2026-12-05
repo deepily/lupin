@@ -118,6 +118,8 @@ suites. This is the second layer of an onboarded repo's merge gate; the first is
 | `reuse` | `lupin_mcp.reuse_merge_gate` against the repo's own call log, from the merge base |
 | `repo-command` | the one command in `external repo <name> merge gate command`; `{base}` in it becomes the merge base |
 
+`doclint` holds Markdown findings to the page classes in `external repo <name> markdown scope file`.
+
 `test_types` names gates from that list, or `all` for the whole list. The door refuses any other name, an unregistered
 repo, and a repo whose list is blank. So `lupin` itself, and an onboarded repo left blank, have no per-repo job.
 `args.repo_ref` is the commit to measure (default `HEAD` of the repo's checkout), and `args.repo_base` is the branch

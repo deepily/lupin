@@ -1156,3 +1156,68 @@ SEARCHED lupin_mcp.reuse_mcp_server.apply_config_block :: rs-8a4dbd8017 :: cosa.
 SEARCHED lupin_mcp.reuse_mcp_server.apply_config_block :: rs-8a4dbd8017 :: scripts.lupin_config.cmd_init :: UNRELATED :: writes the user's local config file
 RULING lupin_mcp.reuse_mcp_server.apply_config_block :: DISTINCT nothing in Python builds the argument from a named block with a default; install-cosa-voice.sh does it in shell :: reuse-receipt: 2d549db0964aa93b :: search: rs-8a4dbd8017
 REUSE-OUTCOME 2d549db0964aa93b :: rs-8a4dbd8017 :: WROTE_NEW builds the settings argument from LUPIN_MCP_CONFIG_BLOCK, defaulting to the development block, as install-cosa-voice.sh does :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step4
+
+## Reuse review: the markdown scope file in the per-repo doclint gate and the pre-commit hook (plan section 6.3, step 3, row e7ae1d8e)
+
+An onboarded repo can name a page-class file in `external repo <name> markdown scope file`. The :8000 doclint step reads it at the merge base and the code-health pre-commit hook reads it at HEAD. Both hold each Markdown finding to its page's class. Two lookups changed the code: read_scope now reads through page_pairs.read_at, and markdown_scope_file shares one helper with wiki_dir, whose body it repeated.
+
+SEARCHED cosa.repo.doc_lint.markdown_scope.parse_scope :: rs-919d49b719 :: cosa.utils.util.get_file_as_list :: UNRELATED :: reads a file into lines with optional filters; no classes, no refusal of a bad line
+SEARCHED cosa.repo.doc_lint.markdown_scope.parse_scope :: rs-919d49b719 :: cosa.repo.doc_lint.split_check.non_blank_lines :: UNRELATED :: numbers the non-blank lines of a page for a comparison
+SEARCHED cosa.repo.doc_lint.markdown_scope.parse_scope :: rs-919d49b719 :: cosa.repo.doc_lint.markdown_scope.read_scope :: RELATED :: its caller, which supplies the text
+RULING cosa.repo.doc_lint.markdown_scope.parse_scope :: DISTINCT nothing in Lupin parses a class-and-path file; the mobile app's own parser lives in that repo :: reuse-receipt: 29b960e714848135 :: search: rs-919d49b719
+REUSE-OUTCOME 29b960e714848135 :: rs-919d49b719 :: WROTE_NEW parses the class-and-path lines the mobile app's markdown gate reads, refusing an unknown class, a bad path or a repeat :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
+
+SEARCHED cosa.repo.doc_lint.markdown_scope.class_of :: rs-0c00810622 :: cosa.repo.doc_lint.pool_builder.prefix_of :: UNRELATED :: normalises one folder name to end in a slash
+SEARCHED cosa.repo.doc_lint.markdown_scope.class_of :: rs-0c00810622 :: lupin_mcp.reuse_tools.in_scope :: UNRELATED :: matches a file against a capability page's dotted module scope
+SEARCHED cosa.repo.doc_lint.markdown_scope.class_of :: rs-0c00810622 :: cosa.repo.doc_lint.gate.in_blocking_package :: RELATED :: a prefix test over folders, but any match wins, where class_of needs the longest and file entries too
+RULING cosa.repo.doc_lint.markdown_scope.class_of :: DISTINCT longest match over folder and file entries with a default; in_blocking_package answers only yes or no :: reuse-receipt: d37b9cd791f7d35c :: search: rs-0c00810622
+REUSE-OUTCOME d37b9cd791f7d35c :: rs-0c00810622 :: WROTE_NEW the longest-matching-entry class of one page, reference when nothing matches :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
+
+SEARCHED cosa.repo.doc_lint.markdown_scope.read_scope :: rs-43e47e4578 :: cosa.repo.doc_lint.page_pairs.read_at :: RELATED :: reads a file at a revision and answers None when it is absent; read_scope now calls it
+SEARCHED cosa.repo.doc_lint.markdown_scope.read_scope :: rs-43e47e4578 :: cosa.repo.doc_lint.reader_rig_run.read_at :: RELATED :: the same read, but it raises RunRefused for an absent file
+SEARCHED cosa.repo.doc_lint.markdown_scope.read_scope :: rs-43e47e4578 :: cosa.repo.doc_lint.doc_metrics._read :: RELATED :: the same read, raising from git, with a working-tree branch
+SEARCHED cosa.repo.doc_lint.markdown_scope.read_scope :: rs-43e47e4578 :: cosa.repo.doc_lint.docs_only_diff._show :: RELATED :: the same read with a working-tree branch, private to its module
+SEARCHED cosa.repo.doc_lint.markdown_scope.read_scope :: rs-43e47e4578 :: cosa.repo.doc_lint.ts_docs_only_diff._show :: UNRELATED :: answers bytes, for script files
+SEARCHED cosa.repo.doc_lint.markdown_scope.read_scope :: rs-43e47e4578 :: cosa.repo.doc_lint.split_check.read_new :: RELATED :: reads at a revision or the tree, raising when absent
+SEARCHED cosa.repo.doc_lint.markdown_scope.read_scope :: rs-43e47e4578 :: cosa.repo.doc_lint.split_check.read_old :: RELATED :: reads at a revision, raising when absent
+SEARCHED cosa.repo.doc_lint.markdown_scope.read_scope :: rs-43e47e4578 :: cosa.agents.test_suite.repo_gates.run_doclint :: RELATED :: a caller, through markdown_keep
+RULING cosa.repo.doc_lint.markdown_scope.read_scope :: EXTEND cosa.repo.doc_lint.page_pairs.read_at :: reuse-receipt: 97310721a4b797f5 :: search: rs-43e47e4578
+REUSE-OUTCOME 97310721a4b797f5 :: rs-43e47e4578 :: REUSED cosa.repo.doc_lint.page_pairs.read_at :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
+
+SEARCHED cosa.repo.doc_lint.markdown_scope.scope_filter :: rs-2b6e172d87 :: cosa.repo.doc_lint.gate.is_record_exempt :: RELATED :: Lupin's own record rule over a fixed list of root files; the scope filter takes its pages and classes from the repo's file
+SEARCHED cosa.repo.doc_lint.markdown_scope.scope_filter :: rs-2b6e172d87 :: cosa.repo.doc_lint.cli.run_linter :: RELATED :: gained the keep argument this callable is passed to
+SEARCHED cosa.repo.doc_lint.markdown_scope.scope_filter :: rs-2b6e172d87 :: cosa.agents.test_suite.repo_gates.run_doclint :: RELATED :: a caller, through markdown_keep
+RULING cosa.repo.doc_lint.markdown_scope.scope_filter :: DISTINCT is_record_exempt is bound to Lupin's three record files and its own ruling; another repo's classes need their own filter :: reuse-receipt: 5ea64f1dc36d4823 :: search: rs-2b6e172d87
+REUSE-OUTCOME 5ea64f1dc36d4823 :: rs-2b6e172d87 :: WROTE_NEW applies the five page classes to Lupin's findings, printing warn findings and dropping exempt and record allowances :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
+
+SEARCHED cosa.repo.doc_lint.markdown_scope.ScopeError :: rs-b099339f42 :: cosa.repo.directory_analyzer.exceptions.ConfigurationError :: UNRELATED :: the directory analyzer's YAML configuration error
+SEARCHED cosa.repo.doc_lint.markdown_scope.ScopeError :: rs-b099339f42 :: cosa.repo.branch_analyzer.exceptions.ParserError.__init__ :: UNRELATED :: the branch analyzer's diff parser error
+SEARCHED cosa.repo.doc_lint.markdown_scope.ScopeError :: rs-b099339f42 :: cosa.repo.doc_lint.gate.refusal_line :: UNRELATED :: formats one refused finding
+RULING cosa.repo.doc_lint.markdown_scope.ScopeError :: DISTINCT a ValueError of this module, so both callers catch it with the setting errors :: reuse-receipt: e641bc4a89277df2 :: search: rs-b099339f42
+REUSE-OUTCOME e641bc4a89277df2 :: rs-b099339f42 :: WROTE_NEW the error for a malformed scope file, a ValueError :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
+
+SEARCHED code_health.gate.markdown_keep :: rs-96600d1028 :: lupin_mcp.reuse_harness.gitrepo.GitRepo.file_at :: UNRELATED :: a method of the harness's repository object
+SEARCHED code_health.gate.markdown_keep :: rs-96600d1028 :: cosa.repo.doc_lint.markdown_scope.read_scope :: RELATED :: called here
+SEARCHED code_health.gate.markdown_keep :: rs-96600d1028 :: cosa.repo.doc_lint.markdown_scope.scope_filter :: RELATED :: called here
+RULING code_health.gate.markdown_keep :: DISTINCT the one place both gates share for "no setting means no filter" and for printing the notice :: reuse-receipt: 885dcd21ff23f37f :: search: rs-96600d1028
+REUSE-OUTCOME 885dcd21ff23f37f :: rs-96600d1028 :: WROTE_NEW joins read_scope and scope_filter for both gates and prints the notice :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
+
+SEARCHED code_health.gate.scope_file_of :: rs-f655db9837 :: lupin_mcp.fleet_cap_ini_io.read_value_from_disk :: RELATED :: reads one key from the INI file on disk; scope_file_of calls it
+SEARCHED code_health.gate.scope_file_of :: rs-f655db9837 :: lupin_mcp.fleet_cap_ini_io.locate_key :: UNRELATED :: the writer's lookup, which refuses where the hook must read as absent
+SEARCHED code_health.gate.scope_file_of :: rs-f655db9837 :: cosa.repo.code_health_settings.markdown_scope_file :: RELATED :: called here, with the disk reader standing in for a configuration manager
+SEARCHED code_health.gate.scope_file_of :: rs-f655db9837 :: cosa.rest.flow_ratio_settings._ini_value :: UNRELATED :: reads through a configuration manager with a fallback
+RULING code_health.gate.scope_file_of :: DISTINCT a hook shell may name no settings block, so it reads the file through read_value_from_disk and the shared reader :: reuse-receipt: 98a27bb608d10d3b :: search: rs-f655db9837
+REUSE-OUTCOME 98a27bb608d10d3b :: rs-f655db9837 :: REUSED lupin_mcp.fleet_cap_ini_io.read_value_from_disk :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
+
+SEARCHED cosa.repo.code_health_settings.optional_relative_path :: rs-7ac2032fa2 :: cosa.repo.code_health_settings.check_relative :: RELATED :: called here
+SEARCHED cosa.repo.code_health_settings.optional_relative_path :: rs-7ac2032fa2 :: cosa.repo.code_health_settings.wiki_dir :: RELATED :: its body moved here, and it now calls this
+SEARCHED cosa.repo.code_health_settings.optional_relative_path :: rs-7ac2032fa2 :: cosa.repo.code_health_settings.relative_paths :: RELATED :: the list form of the same read
+SEARCHED cosa.repo.code_health_settings.optional_relative_path :: rs-7ac2032fa2 :: cosa.repo.symindex.librarian_tick.read_value :: UNRELATED :: reads one raw value fresh, without the path check
+RULING cosa.repo.code_health_settings.optional_relative_path :: EXTEND cosa.repo.code_health_settings.wiki_dir :: reuse-receipt: 0153e8034c7ae0f4 :: search: rs-7ac2032fa2
+REUSE-OUTCOME 0153e8034c7ae0f4 :: rs-7ac2032fa2 :: EXTENDED cosa.repo.code_health_settings.wiki_dir :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3
+
+SEARCHED cosa.repo.code_health_settings.markdown_scope_file :: rs-d0e20c9b7e :: cosa.repo.code_health_settings.optional_relative_path :: RELATED :: called here
+SEARCHED cosa.repo.code_health_settings.markdown_scope_file :: rs-d0e20c9b7e :: cosa.repo.code_health_settings.check_relative :: RELATED :: called through optional_relative_path
+SEARCHED cosa.repo.code_health_settings.markdown_scope_file :: rs-d0e20c9b7e :: cosa.rest.routers._scope_registry.landed_relative_path :: UNRELATED :: the doc viewer's path guard
+RULING cosa.repo.code_health_settings.markdown_scope_file :: EXTEND cosa.repo.code_health_settings.optional_relative_path :: reuse-receipt: aceef10677ed6771 :: search: rs-d0e20c9b7e
+REUSE-OUTCOME aceef10677ed6771 :: rs-d0e20c9b7e :: REUSED cosa.repo.code_health_settings.optional_relative_path :: src/rnd/v0.2.3/2026.11.09-abstracted-source-code-duplication-and-reuse-services/2026.11.09-abstracted-source-code-duplication-and-reuse-services.md#6.3-step3

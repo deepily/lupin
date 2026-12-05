@@ -19,6 +19,7 @@ import subprocess
 import sys
 
 from cosa.repo import code_health_settings as chs
+from cosa.repo.doc_lint import markdown_scope
 from cosa.repo.symindex import paths as sym_paths
 from cosa.repo.symindex.candidates import errors as cand_errors
 from lupin_mcp.reuse_harness.commands import run_command
@@ -45,27 +46,31 @@ def summary( total, failed ):
     return [ f"Total Tests: {total}", f"Passed: {total - failed}", f"Failed: {failed}" ]
 
 
-def run_doclint( copy, base_sha, lupin_root, out ):
+def run_doclint( copy, base_sha, lupin_root, out, scope_file=None ):
     """
     Lint the lines the branch changed since its merge base, with the package's linters.
 
     Requires:
         - copy is the detached worktree; base_sha is the merge base; lupin_root holds the word list
+        - scope_file is the repo's markdown scope file relative to its root, or None
 
     Ensures:
         - each linter of code_health.gate.LINTERS runs once over its files with --changed base_sha and --strict
+        - with a scope_file, the Markdown findings are held to the page classes the merge base's copy of it gives
         - prints each linter's report, then the summary block counted in linters
         - returns EXIT_FAILED when any linter leaves a finding on a changed line, else EXIT_OK
 
     Raises:
         - RuntimeError or OSError from git when a diff or listing fails
+        - ScopeError when the scope file at the merge base is malformed
     """
     from code_health.doc_lint import cli
-    from code_health.gate import LINTERS
+    from code_health.gate import LINTERS, markdown_keep
+    keep   = markdown_keep( copy, base_sha, scope_file, out )
     failed = 0
     for description, suffixes, lint_source in LINTERS:
         argv    = [ "--repo-root", str( copy ), "--changed", base_sha, "--strict" ]
-        failed += cli.run_linter( description, suffixes, lint_source, argv, out, words_root=lupin_root ) == 1
+        failed += cli.run_linter( description, suffixes, lint_source, argv, out, words_root=lupin_root, keep=keep if ".md" in suffixes else None ) == 1
     out.write( "\n".join( summary( len( LINTERS ), failed ) ) + "\n" )
     return EXIT_FAILED if failed else EXIT_OK
 
@@ -150,7 +155,7 @@ def run_gate( config, repo, gate, run_dir, ref="HEAD", base=None, lupin_root=Non
         base_sha = reuse_merge_gate.resolve_base( copy, base )
         if base_sha is None: raise RepoGateError( f"{sha} has no merge base with {base or ', '.join( reuse_merge_gate.BASE_CANDIDATES )}" )
         out.write( f"repo {repo} gate {gate}: measured {sha}, merge base {base_sha}\n" )
-        if gate == "doclint":  code = run_doclint( copy, base_sha, lupin_root or os.environ.get( "LUPIN_ROOT", "" ), out )
+        if gate == "doclint":  code = run_doclint( copy, base_sha, lupin_root or os.environ.get( "LUPIN_ROOT", "" ), out, chs.markdown_scope_file( config, repo ) )
         elif gate == "reuse":  code = run_reuse( copy, checkout, run_dir, base, out )
         else:                  code = run_repo_command( copy, chs.merge_gate_command( config, repo ), base_sha, out )
     finally:
@@ -181,7 +186,7 @@ def main( argv=None, out=None, config=None ):
         from cosa.config.configuration_manager import ConfigurationManager
         config = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
     try: return run_gate( config, args.repo, args.gate, args.run_dir, args.ref, args.base, out=out )
-    except ( RepoGateError, needset_errors.NeedsetError, cand_errors.CandidateError, chs.CodeHealthSettingError, RuntimeError, OSError, subprocess.TimeoutExpired ) as e:
+    except ( RepoGateError, markdown_scope.ScopeError, needset_errors.NeedsetError, cand_errors.CandidateError, chs.CodeHealthSettingError, RuntimeError, OSError, subprocess.TimeoutExpired ) as e:
         out.write( f"REFUSING: {e}. Nothing was checked.\n" )
         return EXIT_NOT_CHECKED
 

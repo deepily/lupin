@@ -183,7 +183,7 @@ def build_parser( description ):
     return parser
 
 
-def run_linter( description, suffixes, lint_source, argv, out=None, footer=None, words_root=None ):
+def run_linter( description, suffixes, lint_source, argv, out=None, footer=None, words_root=None, keep=None ):
     """
     Run one linter over the chosen files and print its findings.
 
@@ -192,10 +192,12 @@ def run_linter( description, suffixes, lint_source, argv, out=None, footer=None,
         - suffixes is a tuple of file suffixes
         - footer is a callable returning one extra report line, or None
         - words_root is a checkout that holds the word list, or None for the linted repo itself
+        - keep is a callable from a list of Finding to the ones to report, or None to report them all
 
     Ensures:
         - returns 0, or 1 when --strict is given and findings remain
         - --changed and --staged keep only findings on touched lines
+        - keep runs after that filter, and a finding it drops is neither printed nor counted
         - a file that cannot be read as UTF-8 is reported as one finding, not skipped
         - the text report ends with the footer line; --json output carries no footer
 
@@ -217,6 +219,7 @@ def run_linter( description, suffixes, lint_source, argv, out=None, footer=None,
         findings += lint_source( path, source, root )
     if args.changed is not None or args.staged:
         findings = filter_findings( findings, changed_line_ranges( root, args.changed, cached=args.staged ) )
+    if keep is not None: findings = keep( findings )
     if args.json:
         json.dump( [ f._asdict() for f in findings ], out, indent=2 )
         out.write( "\n" )
