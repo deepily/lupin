@@ -10,6 +10,7 @@ import json
 import os
 import subprocess
 import sys
+import pathlib
 import types
 
 import pytest
@@ -122,14 +123,22 @@ def test_the_merge_gate_lists_no_definition_in_an_excluded_folder( tmp_path, set
 
 def test_the_need_set_smoke_run_reads_the_repos_keys( tmp_path, settings, monkeypatch ):
     root, seen = make_lupin_repo( tmp_path ), []
-    monkeypatch.setattr( smoke.dups, "find_duplicates", lambda spec, files, js_files: seen.append( spec ) or { "exact": [], "near": [] } )
+    for rel in ( "src/app/widget.dart", "src/mathy/skipped.dart" ):
+        ( root / rel ).parent.mkdir( parents=True, exist_ok=True ); ( root / rel ).write_text( "int f() => 1;\n", encoding="utf-8" )
+    def find_duplicates( spec, files, js_files, dart_files, data_root ):
+        """Ensures: records the spec and the Dart files the smoke run hands over, and finds nothing."""
+        seen.append( ( spec, sorted( str( pathlib.Path( f ).relative_to( root ) ) for f in dart_files ) ) )
+        return { "exact": [], "near": [] }
+    monkeypatch.setattr( smoke.dups, "find_duplicates", find_duplicates )
     monkeypatch.setattr( smoke.pool, "measure", lambda root, records: {} )
     monkeypatch.setattr( smoke.pool, "eligible", lambda records, measures: ( [], [] ) )
-    monkeypatch.setattr( smoke.pool, "twin_map", lambda found: {} )
+    monkeypatch.setattr( smoke.pool, "twin_map", lambda found, prefix: {} )
     monkeypatch.setattr( smoke.strip, "bodies_for", lambda kept, root: {} )
-    settings( "lupin", { chs.EXCLUDE_KIND: "mathy" } )
+    settings( "lupin", { chs.EXCLUDE_KIND: "mathy", chs.LANGUAGES_KIND: "py, dart", chs.SOURCE_DIRS_KIND: "src" } )
     smoke.index_parts( root, tmp_path / "idx" )
-    assert seen[ 0 ].skip_parts == frozenset( { "mathy" } )
+    spec, dart = seen[ 0 ]
+    assert spec.skip_parts == frozenset( { "mathy" } ) and spec.dart_roots == ( root.resolve() / "src", )
+    assert dart == [ "src/app/widget.dart" ], "the repo's languages and source dirs reach the Dart files, and its exclude drops mathy"
 
 
 def test_the_search_freshness_check_reads_the_repos_keys( tmp_path, settings ):
