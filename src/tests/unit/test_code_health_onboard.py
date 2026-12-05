@@ -415,3 +415,134 @@ def test_onboarding_demo_with_mobile_values_matches_the_hand_made_mobile_commits
     assert len( roots ) == 2
     wanted = roots[ 0 ].split( ":", 1 )[ 1 ].strip().replace( "lupin-mobile", "demo" )
     assert len( [ l for l in compose if l.strip().startswith( ob.EXTRA_ROOTS ) and l.endswith( f":{wanted}" ) ] ) == 2
+
+
+# ── the two parts, --no-hooks and --switches (step A2 of the kernel onboarding) ──
+
+def _hook_calls( calls ):
+    return [ c for c in calls if c[ 1 ].endswith( ob.HOOKS_REL ) ]
+
+
+def _settings( lupin, checkout, *extra, calls=None ):
+    return _onboard( lupin, list( ARGS ) + [ "--part", "settings", "--checkout", str( checkout ), *extra ], calls=calls )
+
+
+def _host( lupin, demo, *extra, calls=None ):
+    return _onboard( lupin, [ "demo", "--part", "host", "--checkout", str( demo ), *extra ], calls=calls )
+
+
+def test_the_settings_part_writes_keys_switches_and_rows_for_a_checkout_absent_here_and_nothing_else( world, tmp_path ):
+    lupin, _ = world
+    compose = ( lupin / ob.COMPOSE_REL ).read_bytes()
+    away    = tmp_path / "vm" / "demo"
+    calls   = []
+    rc, out = _settings( lupin, away, calls=calls )
+    assert rc == ob.EXIT_OK, out
+    ini = str( lupin / ob.INI_REL )
+    assert ini_io.read_value_from_disk( ini, chs.repo_key( "demo", chs.JEV_LIMIT_KIND ) ) == "1000"
+    rows = [ j for j in job_registry.load_registry( str( lupin ) )[ "jobs" ] if chs.repo_of( j ) == "demo" ]
+    assert len( rows ) == 4 and all( r[ "repo_root" ] == str( away ) for r in rows )
+    assert ini_io.read_value_from_disk( ini, "cron job duplicate-check-demo enabled" ) == "true"
+    assert ( lupin / ob.COMPOSE_REL ).read_bytes() == compose, "no compose line"
+    assert calls == [ ], "no voice check and no hook installer"
+    assert not away.exists() and not ( tmp_path / "projects-data" ).exists(), "no checkout, data folder or ledger"
+    assert "done: host folders" not in out and f"--part host --checkout {away}" in out and "cron_generate --install" not in out
+
+
+@pytest.mark.parametrize( "checkout, words", [ ( None, "needs an absolute --checkout" ), ( "vm/demo", "needs an absolute --checkout" ), ( "/vm/other", "must be a folder named demo" ) ] )
+def test_the_settings_part_refuses_a_missing_relative_or_misnamed_checkout( world, checkout, words ):
+    lupin, _ = world
+    before  = _snapshot( lupin )
+    argv    = list( ARGS ) + [ "--part", "settings" ] + ( [ "--checkout", checkout ] if checkout else [ ] )
+    rc, out = _onboard( lupin, argv )
+    assert rc == ob.EXIT_REFUSED and words in out and _snapshot( lupin ) == before
+
+
+def test_the_settings_and_all_parts_need_the_four_values_and_the_host_part_does_not( world ):
+    lupin, _ = world
+    with pytest.raises( SystemExit ): _onboard( lupin, [ "demo", "--part", "settings", "--checkout", "/vm/demo" ] )
+    with pytest.raises( SystemExit ): _onboard( lupin, [ "demo" ] )
+    assert "REFUSED, nothing was written: AUDIT_CEILING_UNSET" in _onboard( lupin, [ "demo", "--part", "host" ] )[ 1 ], "the host part reaches its own key check"
+
+
+def test_the_host_part_after_the_settings_part_writes_only_host_things( world, tmp_path ):
+    lupin, demo = world
+    assert _settings( lupin, demo )[ 0 ] == ob.EXIT_OK
+    ( tmp_path / "projects-data" ).mkdir()
+    before  = _snapshot( lupin )
+    calls   = []
+    rc, out = _host( lupin, demo, calls=calls )
+    assert rc == ob.EXIT_OK, out
+    assert _snapshot( lupin ) == before, "the host part writes nothing in the Lupin tree"
+    assert ( tmp_path / "projects-data" / "demo" ).is_dir() and rl.AccountLedger( rl.ledger_path( demo ) ).limit_tokens() == 1000
+    assert [ c[ 1 ].rsplit( "/", 1 )[ -1 ] for c in calls ] == [ "install-cosa-voice.sh", "install-git-hooks.sh" ], "without --no-hooks the hooks still run"
+    assert os.readlink( demo / ".git" / "hooks" / "pre-commit" ) == f"{lupin}/{ob.CHAIN_DIR_REL}/pre-commit-chain.sh"
+    assert not ( tmp_path / "projects-data" / "demo" / "code-health" ).exists(), "no compose folders"
+    assert "cron_generate --install" in out
+
+
+def test_the_host_part_refuses_before_the_settings_are_there( world, tmp_path ):
+    lupin, demo = world
+    ( tmp_path / "projects-data" ).mkdir()
+    assert _settings( lupin, demo )[ 0 ] == ob.EXIT_OK
+    ini   = lupin / ob.INI_REL
+    good  = ini.read_text()
+    ini.write_text( "\n".join( l for l in good.split( "\n" ) if not l.startswith( "external repo demo duplicate check ceiling" ) ) )
+    rc, out = _host( lupin, demo )
+    assert rc == ob.EXIT_REFUSED and "duplicate check ceiling" in out and not ( tmp_path / "projects-data" / "demo" ).exists()
+    ini.write_text( good )
+    registry = lupin / job_registry.REGISTRY_FILE
+    doc      = json.loads( registry.read_text() )
+    next( j for j in doc[ "jobs" ] if j[ "job" ] == "vector-refresh-demo" )[ "repo_root" ] = "/elsewhere/demo"
+    registry.write_text( json.dumps( doc ) )
+    rc, out = _host( lupin, demo )
+    assert rc == ob.EXIT_REFUSED and f"vector-refresh-demo name another repo_root than {demo}" in out
+    doc[ "jobs" ] = [ j for j in doc[ "jobs" ] if chs.repo_of( j ) != "demo" ]
+    registry.write_text( json.dumps( doc ) )
+    rc, out = _host( lupin, demo )
+    assert rc == ob.EXIT_REFUSED and "has no rows for demo: run --part settings and deploy its commit first" in out
+
+
+def test_the_host_part_refuses_a_data_base_that_does_not_exist_and_names_the_variable( world, tmp_path ):
+    lupin, demo = world
+    assert _settings( lupin, demo )[ 0 ] == ob.EXIT_OK
+    rc, out = _host( lupin, demo )
+    assert rc == ob.EXIT_REFUSED and "DEEPILY_DATA_DIR" in out and f"{tmp_path / 'projects-data'} does not exist" in out
+    assert not ( tmp_path / "projects-data" ).exists()
+
+
+def test_no_hooks_never_runs_the_installer_and_prints_its_command_in_the_host_and_all_parts( world, tmp_path ):
+    lupin, demo = world
+    assert _settings( lupin, demo )[ 0 ] == ob.EXIT_OK
+    ( tmp_path / "projects-data" ).mkdir()
+    calls   = []
+    rc, out = _host( lupin, demo, "--no-hooks", calls=calls )
+    command = f"bash {lupin}/{ob.HOOKS_REL} --target {demo} --chain-dir {lupin}/{ob.CHAIN_DIR_REL}"
+    assert rc == ob.EXIT_OK and _hook_calls( calls ) == [ ] and f"run: {command}" in out
+    assert not ( demo / ".git" / "hooks" / "pre-commit" ).is_symlink()
+
+
+def test_no_hooks_in_the_all_part( world ):
+    lupin, demo = world
+    calls   = []
+    rc, out = _onboard( lupin, list( ARGS ) + [ "--no-hooks" ], calls=calls )
+    assert rc == ob.EXIT_OK and _hook_calls( calls ) == [ ] and "skipped: git hooks (--no-hooks)" in out
+
+
+def test_switches_off_writes_every_new_jobs_switch_false( world ):
+    lupin, demo = world
+    assert _settings( lupin, demo, "--switches", "off" )[ 0 ] == ob.EXIT_OK
+    ini = str( lupin / ob.INI_REL )
+    for job in ( "duplicate-check", "wiki-librarian", "vector-refresh", "shadow-audit" ):
+        assert ini_io.read_value_from_disk( ini, f"cron job {job}-demo enabled" ) == "false", job
+        assert "Written false by" in ini_io.read_value_from_disk( str( lupin / ob.SPLAINER_REL ), f"cron job {job}-demo enabled" )
+
+
+def test_a_host_dry_run_writes_nothing( world, tmp_path ):
+    lupin, demo = world
+    assert _settings( lupin, demo )[ 0 ] == ob.EXIT_OK
+    ( tmp_path / "projects-data" ).mkdir()
+    rc, out = _host( lupin, demo, "--no-hooks", "--dry-run" )
+    assert rc == ob.EXIT_OK and "hooks skipped; nothing was written" in out and not ( tmp_path / "projects-data" / "demo" ).exists()
+    rc, out = _host( lupin, demo, "--dry-run" )
+    assert "hooks installed; nothing was written" in out

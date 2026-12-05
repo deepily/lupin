@@ -1,5 +1,6 @@
 """The registry repo key: Lupin lines stay as they were, another repo gets lines of its own."""
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -12,6 +13,7 @@ import cosa.rest.job_registry as jr
 from lupin_mcp import cron_generate as cg
 from lupin_mcp import job_run as jrun
 from tests.unit.test_cron_generate import ON, tree   # noqa: F401  (fixture: a root with a registry of managed jobs)
+from tests.unit.test_librarian_tick import cron       # noqa: F401  (fixture: the fake crontab and the fake lock)
 
 REAL_ROOT = str( pathlib.Path( __file__ ).resolve().parents[ 3 ] )
 GOLDEN    = pathlib.Path( __file__ ).resolve().parents[ 1 ] / "fixtures" / "cron-generate-lupin-lines.txt"
@@ -43,8 +45,13 @@ def test_lupins_generated_lines_are_the_ones_captured_before_the_repo_key_existe
 
 
 def second_repo_tree( tmp_path, monkeypatch, **extra ):
-    """Write a registry with one Lupin job and one job of repo `other`; return the Lupin root."""
+    """
+    Write a registry with one Lupin job and one job of repo `other`; return the Lupin root.
+
+    The other repo's checkout counts as present.
+    """
     monkeypatch.setattr( paths, "data_dir", lambda root: pathlib.Path( root ) / "data" )
+    monkeypatch.setattr( cg, "checkout_present", lambda path: True )          # /work/other is a name in the lines, not a folder on this host
     lupin  = { "job": "dup", "title": "dup", "description": "Does a small thing.", "owner": "cheech", "schedule": [ { "cron": "0 10 * * *" } ], "summary_path": "{root}/s.json", "cron_managed": True, "cron_tag": "dup-tag" }
     other  = { **lupin, "job": "dup-other", "cron_tag": "dup-other-tag", "schedule": [ { "cron": "5 * * * *" }, { "after_boot_seconds": 60 } ], "repo": "other",
                "repo_root": "/work/other", "cron_log": "{root}/code-health/dup/daily.log", **extra }
@@ -152,3 +159,52 @@ def test_an_installed_line_with_no_root_flag_runs_as_it_did_and_uses_lupins_root
     """A line installed before the repo key has no --root; the job runs as before."""
     root, out = entry_script_run( tmp_path )
     assert f"argv ['--trigger', 'cron'] root {root}" in out and "--root" not in out
+
+
+# ── a checkout absent on this host (the registry is shared; Mr. Radio's ruling, 5 Dec 2026) ──
+
+def absent_tree( tmp_path, monkeypatch, repo_root ):
+    """The two-repo tree with the real presence check and the other repo's checkout at repo_root."""
+    root = second_repo_tree( tmp_path, monkeypatch, repo_root=str( repo_root ) )
+    monkeypatch.setattr( cg, "checkout_present", os.path.isdir )
+    return root
+
+
+def test_a_job_whose_checkout_is_absent_gets_no_line_keeps_its_tag_and_is_named( tmp_path, monkeypatch ):
+    missing = tmp_path / "elsewhere" / "other"
+    root    = absent_tree( tmp_path, monkeypatch, missing )
+    said    = []
+    lines, tags, _legacy = cg.generate( root, { }, on_skip=said.append )
+    assert not missing.exists()
+    assert not any( l.endswith( "# dup-other-tag" ) for l in lines ), "no line for the absent checkout"
+    assert [ l for l in lines if l.endswith( "# dup-tag" ) ], "the Lupin job keeps its lines"
+    assert "# dup-other-tag" in tags, "the tag stays, so an install still clears the job's old lines"
+    assert said == [ f"cron-generate: skipped dup-other of repo other: its checkout {missing} is not on this host, so it gets no cron line and no log folder" ]
+
+
+def test_a_job_whose_checkout_is_present_still_gets_its_lines( tmp_path, monkeypatch ):
+    present = tmp_path / "elsewhere" / "other"
+    present.mkdir( parents=True )
+    root    = absent_tree( tmp_path, monkeypatch, present )
+    said    = []
+    lines, _tags, _legacy = cg.generate( root, { }, on_skip=said.append )
+    assert len( [ l for l in lines if l.endswith( "# dup-other-tag" ) ] ) == 2 and said == [ ]
+
+
+def test_generate_without_a_sink_skips_quietly( tmp_path, monkeypatch ):
+    root = absent_tree( tmp_path, monkeypatch, tmp_path / "missing" / "other" )
+    assert not any( l.endswith( "# dup-other-tag" ) for l in cg.generate( root, { } )[ 0 ] )
+
+
+def test_install_makes_no_folder_for_a_skipped_job_and_says_so_in_every_mode( tmp_path, monkeypatch, cron ):
+    missing = tmp_path / "elsewhere" / "other"
+    root    = absent_tree( tmp_path, monkeypatch, missing )
+    skip    = f"cron-generate: skipped dup-other of repo other: its checkout {missing} is not on this host, so it gets no cron line and no log folder"
+    for argv in ( [ ], [ "--diff" ], [ "--status" ], [ "--install" ] ):
+        out, err = [ ], [ ]
+        code = cg.main( [ "--root", root, *argv ], environ=cron[ "env" ], out=out.append, err=err.append, crontab_cmd=cron[ "cmd" ] )
+        assert code == 0 and err == [ skip ], argv
+    assert not ( tmp_path / "elsewhere" ).exists(), "no log folder was made under the absent checkout"
+    assert ( pathlib.Path( root ) / "io" / "jobs" / "dup" ).is_dir(), "the Lupin job's log folder was made, so make_log_folders did run"
+    installed = cron[ "file" ].read_text()
+    assert "# dup-tag" in installed and "dup-other" not in installed

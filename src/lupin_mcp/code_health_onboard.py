@@ -5,7 +5,19 @@ Run it from Lupin's main checkout. A person or a manager runs it, and it never i
 
     python -m lupin_mcp.code_health_onboard <name> --owner <persona> --manager <persona> --jev-token-limit <tokens> --ceiling <calls>
 
-Optional arguments: --set "<kind>=<value>" (repeatable), --checkout <path> and --dry-run.
+Optional arguments: --set "<kind>=<value>" (repeatable), --checkout <path>, --part all|settings|host, --no-hooks,
+--switches on|off and --dry-run.
+
+--part all, the default, does every step below on one host.
+When the checkout lives on another host than the committed Lupin tree, split the run in two.
+First, where Lupin is committed, add `--part settings --checkout <absolute path on that host>` to the usual arguments.
+Then, on that host after the commit is deployed, run `<name> --part host --checkout <path>`.
+
+The settings part writes the keys and the registry rows only. The checkout need not exist where it runs.
+It edits no compose file. The host part makes the data root, seeds the ledger, links the hooks and runs the final check.
+It refuses until every key and row reads back. It also refuses when the folder that holds the data root is missing (set DEEPILY_DATA_DIR).
+It writes nothing in the Lupin tree. --no-hooks skips the hook installer and prints its command.
+--switches off writes every new job's switch false.
 
 It composes what exists. It checks every input before it writes anything, then works in this order:
   1. the INI and splainer keys: the repo in `external repos`, the doc-viewer pair, every per-repo kind, and a switch per new job.
@@ -27,6 +39,7 @@ import json
 import os
 import posixpath
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -275,32 +288,136 @@ def write_atomically( path, text ):
         raise
 
 
-def plan( root, args, run ):
+def check_name( name ):
     """
-    Check every input and work out every write, writing nothing.
+    Refuse a repo name this command cannot onboard.
 
     Requires:
-        - root is the Lupin checkout to write; args are main's parsed arguments; run takes an argv list and returns a CompletedProcess
+        - name is the positional argument
 
     Ensures:
-        - returns a namespace of everything apply writes: values, ini and splainer pairs, the registry text, the compose text, the folders,
-          the ledger path and the hook command
-        - the voice check has exited 0; root is a main checkout holding both chain scripts; the checkout is a main checkout named name
-        - the repo has no per-repo key and no registry row yet, and every planned value passes the real readers
+        - returns name when it has the repo-name form and is neither the template nor lupin
 
     Raises:
-        - OnboardRefused naming the first thing that is wrong
+        - OnboardRefused naming the name otherwise
     """
-    name = args.name
     if not NAME_FORM.fullmatch( name ) or name in ( TEMPLATE, chs.DEFAULT_REPO ): raise OnboardRefused( f"{name!r} is not a repo name this command can onboard" )
-    ini, splainer, compose = ( os.path.join( root, rel ) for rel in ( INI_REL, SPLAINER_REL, COMPOSE_REL ) )
-    checkout = os.path.realpath( args.checkout or os.path.join( os.path.dirname( os.path.realpath( root ) ), name ) )
+    return name
+
+
+def settings_checkout( name, checkout ):
+    """
+    Check the checkout path the settings part writes into the registry rows.
+
+    The settings part runs where Lupin is committed, which need not be the host where the checkout lives, so the path is checked as text.
+
+    Requires:
+        - checkout is the --checkout text, or None
+
+    Ensures:
+        - returns the normalised path when it is absolute and its folder is named name; it need not exist on this host
+
+    Raises:
+        - OnboardRefused when it is missing, relative or named otherwise
+    """
+    if not checkout or not os.path.isabs( checkout ): raise OnboardRefused( "--part settings needs an absolute --checkout: the checkout's path on the host that runs --part host" )
+    checkout = os.path.normpath( checkout )
+    if chs.name_mismatches( { name: checkout } ): raise OnboardRefused( f"{checkout} must be a folder named {name}" )
+    return checkout
+
+
+def host_checks( root, name, checkout, run ):
+    """
+    Run the checks of every part that touches this host.
+
+    They cover the voice check, the Lupin tree, the chain scripts and the checkout.
+
+    Requires:
+        - root is the Lupin checkout; checkout is the --checkout text or None; run is main's runner
+
+    Ensures:
+        - returns the checkout's real path: --checkout, or <projects>/<name> beside root
+        - the voice check has exited 0; root is a main checkout holding both chain scripts; the checkout is a main checkout named name
+
+    Raises:
+        - OnboardRefused naming the first check that fails
+    """
+    checkout = os.path.realpath( checkout or os.path.join( os.path.dirname( os.path.realpath( root ) ), name ) )
     chain    = os.path.join( root, CHAIN_DIR_REL )
     voice    = run( [ "bash", os.path.join( root, VOICE_CHECK_REL ), "--check-only" ] )
     if voice.returncode != 0: raise OnboardRefused( f"{VOICE_CHECK_REL} --check-only exited {voice.returncode}: register the cosa-voice MCP server first" )
     if os.path.realpath( main_checkout_of( root ) or "" ) != os.path.realpath( root ): raise OnboardRefused( f"{root} is not a main checkout; the hooks would link into a tree that is removed" )
     if not all( os.path.isfile( os.path.join( chain, script ) ) for script in CHAIN_SCRIPTS ): raise OnboardRefused( f"{chain} lacks {' or '.join( CHAIN_SCRIPTS )}; update the checkout first" )
     if os.path.realpath( main_checkout_of( checkout ) or "" ) != checkout or chs.name_mismatches( { name: checkout } ): raise OnboardRefused( f"{checkout} must be the main checkout of a git repo whose folder is named {name}" )
+    return checkout
+
+
+def plan_host( root, args, run ):
+    """
+    Check that the settings are in this Lupin tree, and plan the host writes.
+
+    It writes nothing.
+
+    Requires:
+        - root is the Lupin tree that holds the committed settings; args are main's parsed arguments with args.part "host"
+
+    Ensures:
+        - returns a namespace for apply_host and final_check: the name, checkout, root, INI path, Jev limit, ledger, data root and hook command
+        - host_checks passed; every per-repo key reads back from the INI on disk through the real readers; the registry has rows for the
+          repo, each with this checkout as its repo_root, and every registry repo name matches its checkout
+        - the folder that holds the data root exists, so the run never creates a data base on the wrong disk
+
+    Raises:
+        - OnboardRefused naming the first thing that is wrong; CodeHealthSettingError, a ValueError, from the registry name check
+    """
+    name     = check_name( args.name )
+    checkout = host_checks( root, name, args.checkout, run )
+    ini      = os.path.join( root, INI_REL )
+    read     = lambda key: ini_io.read_value_from_disk( ini, key ) or ""
+    check_values( name, read )
+    registry = job_registry.load_registry( root )
+    rows     = [ job for job in registry[ "jobs" ] if chs.repo_of( job ) == name ]
+    if not rows: raise OnboardRefused( f"{job_registry.REGISTRY_FILE} has no rows for {name}: run --part settings and deploy its commit first" )
+    elsewhere = sorted( row[ "job" ] for row in rows if row.get( "repo_root" ) != checkout )
+    if elsewhere: raise OnboardRefused( f"{', '.join( elsewhere )} name another repo_root than {checkout}" )
+    chs.check_registry_names( registry, types.SimpleNamespace( get=lambda key, default="", silent=True: read( key ) ) )
+    data_root = fleet_data_root( checkout )
+    if not data_root.parent.is_dir(): raise OnboardRefused( f"{data_root.parent} does not exist, so the data root {data_root} would land on the wrong disk; set DEEPILY_DATA_DIR to the data folder of this host" )
+    chain    = os.path.join( root, CHAIN_DIR_REL )
+    return types.SimpleNamespace(
+        name=name, part="host", no_hooks=args.no_hooks, checkout=checkout, root=root, ini=ini, folders=[], data_root=str( data_root ),
+        jev_limit=int( read( chs.repo_key( name, chs.JEV_LIMIT_KIND ) ) ), ledger=str( rl.ledger_path( checkout ) ),
+        hooks=[ "bash", os.path.join( root, HOOKS_REL ), "--target", checkout, "--chain-dir", chain ],
+    )
+
+
+def plan( root, args, run ):
+    """
+    Check every input and work out every write, writing nothing.
+
+    Requires:
+        - root is the Lupin checkout to write; args are main's parsed arguments, with args.part "all" or "settings";
+          run takes an argv list and returns a CompletedProcess
+
+    Ensures:
+        - returns a namespace of everything apply writes: values, ini and splainer pairs, the registry text, the compose text, the folders,
+          the ledger path and the hook command
+        - with part "all": the voice check has exited 0; root is a main checkout holding both chain scripts; the checkout is a main checkout named name
+        - with part "settings": the checkout is an absolute path whose folder is named name, which need not exist on this host; no command
+          is run, and the compose text is None and the folders empty, so the compose file is not edited
+        - with args.switches "off" every new job's switch is false; otherwise only the shadow-audit job's is
+        - the repo has no per-repo key and no registry row yet, and every planned value passes the real readers
+
+    Raises:
+        - OnboardRefused naming the first thing that is wrong
+    """
+    name = check_name( args.name )
+    ini, splainer, compose = ( os.path.join( root, rel ) for rel in ( INI_REL, SPLAINER_REL, COMPOSE_REL ) )
+    if args.part == "settings":
+        checkout = settings_checkout( name, args.checkout )
+    else:
+        checkout = host_checks( root, name, args.checkout, run )
+    chain    = os.path.join( root, CHAIN_DIR_REL )
     template_path = ini_io.read_value_from_disk( ini, chs.repo_key( TEMPLATE, chs.CHECKOUT_PATH_WORD ) )
     if not template_path: raise OnboardRefused( f"{INI_REL} has no {chs.repo_key( TEMPLATE, chs.CHECKOUT_PATH_WORD )}, so the new path cannot be placed beside it" )
     values = planned_values( name, args, template_path, lambda kind: ini_io.read_value_from_disk( ini, chs.repo_key( TEMPLATE, kind ) ) or "" )
@@ -312,19 +429,21 @@ def plan( root, args, run ):
     with open( os.path.join( root, job_registry.REGISTRY_FILE ), encoding="utf-8" ) as handle: raw = json.load( handle )      # the file as written, not the checked shape
     at   = max( i for i, job in enumerate( raw[ "jobs" ] ) if chs.repo_of( job ) == TEMPLATE ) + 1
     raw[ "jobs" ][ at:at ] = rows
-    with open( compose, encoding="utf-8" ) as handle: compose_text, folders = compose_edit( handle.read(), name )
+    compose_text, folders = None, []
+    if args.part == "all":
+        with open( compose, encoding="utf-8" ) as handle: compose_text, folders = compose_edit( handle.read(), name )
     keep     = lambda path: [ ( key, text ) for key, text in values.items() if ini_io.read_value_from_disk( path, key ) is None ]
-    switches = [ ( f"cron job {row[ 'job' ]} enabled", "false" if row[ "job" ].startswith( SHADOW_JOB ) else "true" ) for row in rows ]
+    switches = [ ( f"cron job {row[ 'job' ]} enabled", "false" if args.switches == "off" or row[ "job" ].startswith( SHADOW_JOB ) else "true" ) for row in rows ]
     repos    = [ r.strip() for r in ( ini_io.read_value_from_disk( ini, REPOS_KEY ) or "" ).split( "," ) if r.strip() ]
     return types.SimpleNamespace(
-        name=name, checkout=checkout, root=root, ini=ini, splainer=splainer, compose=compose, values=values, rows=rows, folders=folders,
+        name=name, part=args.part, no_hooks=args.no_hooks, checkout=checkout, root=root, ini=ini, splainer=splainer, compose=compose, values=values, rows=rows, folders=folders,
         repos_text=", ".join( repos + [ name ] ) if name not in repos else None,
         ini_pairs=keep( ini ), splainer_pairs=[ ( key, SPLAINER_TEXT[ key[ len( f"external repo {name} " ): ] ].format( name=name ) ) for key, _ in keep( splainer ) ],
         ini_switches=switches, splainer_switches=[ ( key, SWITCH_TEXT.format( job=key.split()[ 2 ], value=value ) ) for key, value in switches ],
         anchors={ "ini": last_key( ini, f"external repo {TEMPLATE} " ), "splainer": last_key( splainer, f"external repo {TEMPLATE} " ),
                   "ini_switch": last_key( ini, "cron job ", f"-{TEMPLATE} enabled" ), "splainer_switch": last_key( splainer, "cron job ", f"-{TEMPLATE} enabled" ) },
         registry_text=json.dumps( raw, indent=2, ensure_ascii=False ) + "\n", compose_text=compose_text,
-        ledger=str( rl.ledger_path( checkout ) ), data_root=str( fleet_data_root( checkout ) ),
+        jev_limit=int( values[ chs.repo_key( name, chs.JEV_LIMIT_KIND ) ] ), ledger=str( rl.ledger_path( checkout ) ), data_root=str( fleet_data_root( checkout ) ),
         hooks=[ "bash", os.path.join( root, HOOKS_REL ), "--target", checkout, "--chain-dir", chain ],
     )
 
@@ -354,14 +473,36 @@ def apply( p, run, out ):
     Make every write the plan holds, in order, and say each one.
 
     Requires:
-        - p is what plan returned; run is plan's runner; out is a text stream
+        - p is what plan or plan_host returned; run is plan's runner; out is a text stream
 
     Ensures:
+        - part "all" makes the Lupin writes then the host writes; "settings" only the Lupin writes; "host" only the host writes
         - returns the hook line a person must add when the repo tracks its own hooks folder, else None
         - prints one line per step as it finishes
 
     Raises:
         - whatever a step raises; main names the steps done before it
+    """
+    if p.part != "host": apply_settings( p, out )
+    if p.part == "settings": return None
+    return apply_host( p, run, out )
+
+
+def apply_settings( p, out ):
+    """
+    Write the Lupin files of the plan.
+
+    They are the INI and splainer keys, the switches, the registry rows, and the compose file when the plan holds its text.
+
+    Requires:
+        - p is what plan returned; out is a text stream
+
+    Ensures:
+        - every key, switch and row is written; the compose file is written only when p.compose_text is not None
+        - a registry the cron generator refuses is put back as it was before the error is raised
+
+    Raises:
+        - whatever a write raises
     """
     if p.repos_text is not None: ini_io.write_text_to_disk( p.ini, REPOS_KEY, p.repos_text )
     write_pairs( p.ini, p.ini_pairs, p.anchors[ "ini" ] )
@@ -378,14 +519,35 @@ def apply( p, run, out ):
         write_atomically( registry_path, original )
         raise
     out.write( f"done: {len( p.rows )} registry rows ({', '.join( row[ 'job' ] for row in p.rows )})\n" )
-    write_atomically( p.compose, p.compose_text )
-    out.write( f"done: {COMPOSE_REL} mounts and {EXTRA_ROOTS} in {', '.join( SERVICES )}\n" )
+    if p.compose_text is not None:
+        write_atomically( p.compose, p.compose_text )
+        out.write( f"done: {COMPOSE_REL} mounts and {EXTRA_ROOTS} in {', '.join( SERVICES )}\n" )
+
+
+def apply_host( p, run, out ):
+    """
+    Make the host writes of the plan: the data folders, the Jev ledger and the git hooks.
+
+    Requires:
+        - p is what plan or plan_host returned; run is main's runner; out is a text stream
+
+    Ensures:
+        - the data root and the plan's compose folders exist; the ledger holds the Jev limit and has no drift
+        - with p.no_hooks the hook installer is never run and its command is printed; otherwise it is run
+        - returns the hook line a person must add when the repo tracks its own hooks folder, else None
+
+    Raises:
+        - RuntimeError when the hook installer cannot run; whatever a ledger step raises
+    """
     for folder in [ p.data_root ] + p.folders: os.makedirs( folder, exist_ok=True )
     out.write( f"done: host folders {', '.join( [ p.data_root ] + p.folders )}\n" )
-    tokens = int( p.values[ chs.repo_key( p.name, chs.JEV_LIMIT_KIND ) ] )
+    tokens = p.jev_limit
     outcome = ledger_sync.sync( p.ledger, tokens, "code_health_onboard", f"onboarding {p.name}" )
     ledger_sync.check_drift( rl.AccountLedger( p.ledger ), tokens, chs.repo_key( p.name, chs.JEV_LIMIT_KIND ) )
     out.write( f"done: ledger {p.ledger} {outcome}, limit {tokens}, no drift\n" )
+    if p.no_hooks:
+        out.write( f"skipped: git hooks (--no-hooks); to install them later run: {shlex.join( p.hooks )}\n" )
+        return None
     hooks = run( p.hooks )
     out.write( hooks.stdout )
     if hooks.returncode == 2: raise RuntimeError( f"{HOOKS_REL} could not run: {hooks.stderr.strip()}" )
@@ -437,29 +599,42 @@ def main( argv=None, root=None, run=None, out=None ):
     root   = root or cu.get_project_root()
     parser = argparse.ArgumentParser( description="Onboard a repository to the code-health services." )
     parser.add_argument( "name" )
-    parser.add_argument( "--owner", required=True, help="persona who owns the rows code health files" )
-    parser.add_argument( "--manager", required=True, help="manager persona who chases them" )
-    parser.add_argument( "--jev-token-limit", required=True, type=int )
-    parser.add_argument( "--ceiling", required=True, type=int, help="most judge calls one duplicate-check run may make" )
+    parser.add_argument( "--owner", help="persona who owns the rows code health files (all and settings)" )
+    parser.add_argument( "--manager", help="manager persona who chases them (all and settings)" )
+    parser.add_argument( "--jev-token-limit", type=int, help="(all and settings)" )
+    parser.add_argument( "--ceiling", type=int, help="most judge calls one duplicate-check run may make (all and settings)" )
     parser.add_argument( "--set", dest="sets", action="append", default=[], help="<kind>=<value> for any other per-repo kind" )
     parser.add_argument( "--checkout", default=None, help="the repo's host checkout; default is <projects>/<name>" )
+    parser.add_argument( "--part", choices=( "all", "settings", "host" ), default="all", help="settings: the Lupin files only, to commit; host: the folders, ledger and hooks, after that commit is deployed" )
+    parser.add_argument( "--no-hooks", action="store_true", help="do not run the hook installer; print its command instead" )
+    parser.add_argument( "--switches", choices=( "on", "off" ), default="on", help="off writes every new job's switch false" )
     parser.add_argument( "--dry-run", action="store_true" )
     args = parser.parse_args( argv )
+    if args.part != "host":
+        missing = [ f"--{flag.replace( '_', '-' )}" for flag in ( "owner", "manager", "jev_token_limit", "ceiling" ) if getattr( args, flag ) is None ]
+        if missing: parser.error( f"--part {args.part} needs {', '.join( missing )}" )
     try:
-        p = plan( root, args, run )
+        p = plan_host( root, args, run ) if args.part == "host" else plan( root, args, run )
     except ( OnboardRefused, ValueError, OSError ) as e:
         out.write( f"REFUSED, nothing was written: {e}\n" )
         return EXIT_REFUSED
+    if args.dry_run and args.part == "host":
+        out.write( f"dry run, host part for {p.name} at {p.checkout}: data root {p.data_root}, ledger {p.ledger}, hooks {'skipped' if p.no_hooks else 'installed'}; nothing was written\n" )
+        return EXIT_OK
     if args.dry_run:
         out.write( f"dry run for {p.name} at {p.checkout}: {len( p.ini_pairs )} INI keys, {len( p.rows )} registry rows, {len( p.folders )} mounts in each server, ledger {p.ledger}; nothing was written\n" )
         return EXIT_OK
     try:
         action = apply( p, run, out )
-        final_check( p )
+        if p.part != "settings": final_check( p )
     except Exception as e:
         out.write( f"STOPPED PARTWAY: {type( e ).__name__}: {e}. The lines above are the steps done; the step after them did not finish.\n" )
         return EXIT_PARTIAL
     if action is not None: out.write( f"ACTION for {p.name}'s own session: {action}\n" )
+    if p.part == "settings":
+        out.write( f"next: commit {INI_REL}, {SPLAINER_REL} and {job_registry.REGISTRY_FILE}, merge, deploy it to the host of {p.checkout}, and there run:\n" )
+        out.write( f"  python -m lupin_mcp.code_health_onboard {p.name} --part host --checkout {shlex.quote( p.checkout )}\n" )
+        return EXIT_OK
     import cosa.repo.symindex.librarian_tick as librarian_tick
     out.write( "next, by a person (a seat installs nothing in cron):\n" )
     out.write( f"  cron:   {librarian_tick.install_command( p.root )}\n" )
