@@ -15,6 +15,7 @@ import uuid
 
 import pytest
 import requests
+from sqlalchemy import text
 from websockets.sync.client import connect
 
 from .conftest import BASE_URL
@@ -31,9 +32,35 @@ LONE     = "88888888-8888-4888-8888-888888888888"
 # A topic with no row, so the pop-up opens with the default words alone.
 PAUSED   = _topic( "Waiting on you: paused until you answer" )
 SPOKEN   = "the dictated words"
+# The account a seat's session sends from; a send to one is stored under it, suffixed with the job id.
+SESSION_ACCOUNT = "claude.code@lupin.deepily.ai"
 NOT_YET  = "Not sent: the dictation is not in the box yet. Stop the mic, then send."
-# The server's answer when neither the user nor a listener is connected. A 404 reads differently.
-NOBODY   = "Not sent: User claude.code@lupin.deepily.ai is not connected to queue UI"
+
+
+@pytest.fixture
+def job():
+    """
+    A fresh 8-character session key, whose rows are removed afterwards.
+
+    Requires:
+        - the test process engine points at lupin_db_test
+
+    Ensures:
+        - no notification row with this job_id or sender suffix is left behind
+        - a stored send is filed under the session's protected account, which the per-test cleanup
+          keeps, so without this it would become a card in later tests
+    """
+    key = uuid.uuid4().hex[ :8 ]
+    yield key
+
+    from cosa.rest.db import database as db_module
+
+    assert "lupin_db_test" in str( db_module.engine.url ), f"SAFETY: not the test database: {db_module.engine.url}"
+    with db_module.engine.begin() as conn:
+        conn.execute(
+            text( "DELETE FROM notifications WHERE job_id = :key OR sender_id = :card" ),
+            { "key": key, "card": f"{SESSION_ACCOUNT}#{key}" },
+        )
 
 
 def _two_blocked_managers( first_job, second_job ):
@@ -116,10 +143,10 @@ def test_a_lone_blocked_worker_with_no_manager_stamp_gets_no_button( logged_in_p
     assert _button( page, LONE ).count() == 0
 
 
-def test_send_reaches_the_chosen_managers_listener_and_no_other( logged_in_page, client_url ):
+def test_send_reaches_the_chosen_managers_listener_and_no_other( logged_in_page, client_url, job ):
     page   = logged_in_page
     first  = uuid.uuid4().hex[ :8 ]
-    second = uuid.uuid4().hex[ :8 ]
+    second = job
     with _listen( first ) as first_socket, _listen( second ) as second_socket:
         _open( page, client_url, body=_two_blocked_managers( first, second ) )
         _button( page, SECOND ).click( timeout=PAINT_MS )
@@ -140,23 +167,25 @@ def test_send_reaches_the_chosen_managers_listener_and_no_other( logged_in_page,
         assert _messages( first_socket, 2 ) == [], "the other blocked manager got the message too"
 
 
-def test_with_nobody_listening_the_pop_up_stays_open_and_keeps_the_edited_text( logged_in_page, client_url ):
+def test_with_nobody_listening_a_stored_message_closes_the_pop_up_like_a_delivered_one( logged_in_page, client_url, job ):
+    # Row 25755c00 (36fd93245): the server keeps a message nobody received and answers with its row id,
+    # so the shared reply rule counts it as sent, as the other two senders do. Only a reply with no row id fails.
     page = logged_in_page
-    _open( page, client_url, body=_two_blocked_managers( uuid.uuid4().hex[ :8 ], uuid.uuid4().hex[ :8 ] ) )
+    _open( page, client_url, body=_two_blocked_managers( job, uuid.uuid4().hex[ :8 ] ) )
     _button( page, MANAGER_ID ).click( timeout=PAINT_MS )
-    text = page.get_by_test_id( "fleet-map-message-text" )
-    text.fill( "Which ruling do you need?" )
+    page.get_by_test_id( "fleet-map-message-text" ).fill( "Which ruling do you need?" )
+    replies = []
+    page.on( "response", lambda r: replies.append( r ) if "/api/notify" in r.url else None )
     page.get_by_test_id( "fleet-map-message-send-btn" ).click( timeout=PAINT_MS )
-    error = page.get_by_test_id( "fleet-map-message-error" )
-    error.wait_for( state="visible", timeout=PAINT_MS )
-    assert error.inner_text() == NOBODY
-    assert text.input_value() == "Which ruling do you need?"
-    assert page.get_by_test_id( "fleet-map-notice" ).is_hidden()
+    page.get_by_test_id( "fleet-map-message-popup" ).wait_for( state="detached", timeout=PAINT_MS )
+    assert page.get_by_test_id( "fleet-map-notice" ).inner_text() == "Sent to cheech."
+    assert page.get_by_test_id( "fleet-map-message-error" ).count() == 0
+    body = replies[ -1 ].json()
+    assert ( body[ "delivered" ], isinstance( body[ "notification_id" ], str ) ) == ( False, True ), f"the path taken was not stored-but-undelivered: {body}"
 
 
-def test_send_during_dictation_waits_and_then_carries_the_dictated_text( logged_in_page, client_url ):
+def test_send_during_dictation_waits_and_then_carries_the_dictated_text( logged_in_page, client_url, job ):
     page   = logged_in_page
-    job    = uuid.uuid4().hex[ :8 ]
     held   = []
     posted = []
     # The transcription is held until the test answers it, so "transcribing" lasts as long as needed.

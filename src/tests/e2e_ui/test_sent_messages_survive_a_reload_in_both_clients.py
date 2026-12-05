@@ -12,41 +12,14 @@ import uuid
 
 import pytest
 import requests
-from sqlalchemy import text
 
 from .conftest import BASE_URL
-from .test_fleet_map_message_a_blocked_manager import _button, _listen, _messages, _two_blocked_managers
+from .test_fleet_map_message_a_blocked_manager import _button, _listen, _messages, _two_blocked_managers, job  # noqa: F401 -- job is a fixture
+from .test_fleet_map_message_a_blocked_manager import SESSION_ACCOUNT
 from .test_fleet_map_overlay_in_both_clients import CLIENTS, MANAGER_ID, PAINT_MS, _open
 
-SESSION_ACCOUNT = "claude.code@lupin.deepily.ai"
 # Time given to a second copy to arrive after the first one is on the page.
 SETTLE_MS       = 3000
-
-
-@pytest.fixture
-def job():
-    """
-    A fresh 8-character session key, whose rows are removed afterwards.
-
-    Requires:
-        - the test process engine points at lupin_db_test
-
-    Ensures:
-        - no notification row with this job_id or sender suffix is left behind
-        - a stored send is filed under the session's protected account, which the per-test cleanup
-          keeps, so without this it would become a card in later tests
-    """
-    key = uuid.uuid4().hex[ :8 ]
-    yield key
-
-    from cosa.rest.db import database as db_module
-
-    assert "lupin_db_test" in str( db_module.engine.url ), f"SAFETY: not the test database: {db_module.engine.url}"
-    with db_module.engine.begin() as conn:
-        conn.execute(
-            text( "DELETE FROM notifications WHERE job_id = :key OR sender_id = :card" ),
-            { "key": key, "card": f"{SESSION_ACCOUNT}#{key}" },
-        )
 
 
 def _give_the_session_a_card( page, card_id, email ):
