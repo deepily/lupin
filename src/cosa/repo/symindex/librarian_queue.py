@@ -21,9 +21,6 @@ from cosa.repo.symindex.wiki_lint import package_of
 CORRELATION_KEY = "epic:wiki-librarian"
 ROLLUP_PREFIX   = "[LUPIN] wiki-librarian rollup: "
 
-MOBILE_CORRELATION_KEY = "epic:wiki-librarian-lupin-mobile"
-MOBILE_ROLLUP_PREFIX   = "[LUPIN] wiki-librarian rollup (lupin-mobile): "
-
 MISS_PREFIX     = "[LUPIN] wiki-librarian miss: "
 FINGERPRINT_TAG = "rollup-fingerprint:"
 CLEARED_TAG     = "rollup-cleared:"

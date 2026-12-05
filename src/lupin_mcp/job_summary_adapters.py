@@ -66,12 +66,11 @@ def librarian_line( summary ):
     Requires:
         - summary is what librarian_tick.run_tick returned
     Ensures:
-        - returns { carried_count, pages_linted, reason }: the rows held in both corpora and the capability pages linted
+        - returns { carried_count, pages_linted, reason }: the rows the tick holds and the capability pages linted
         - both counts are None for a run that did not finish
     """
     ran  = summary.get( "ran" )
-    held = ( summary.get( "pending" ) or 0 ) + ( summary.get( "lupin_mobile", {} ).get( "pending" ) or 0 )
-    return { "carried_count": held if ran else None, "pages_linted": summary.get( "pages" ), "reason": summary.get( "reason" ) }
+    return { "carried_count": ( summary.get( "pending" ) or 0 ) if ran else None, "pages_linted": summary.get( "pages" ), "reason": summary.get( "reason" ) }
 
 
 def record_librarian( folder, summary, code, now, environ=None ):

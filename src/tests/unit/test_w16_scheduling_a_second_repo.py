@@ -280,10 +280,10 @@ def lines_of( folder ):
 
 
 def test_a_librarian_tick_appends_its_trigger_counts_and_pages( tmp_path ):
-    summary = { "ran": True, "pages": 7, "findings": 3, "pending": 2, "cleared": 0, "deferred": 0, "created": 1, "lupin_mobile": { "pending": 1 } }
+    summary = { "ran": True, "pages": 7, "findings": 3, "pending": 2, "cleared": 0, "deferred": 0, "created": 1 }
     jsa.record_librarian( str( tmp_path ), summary, 2, NOW, { "LUPIN_JOB_TRIGGER": "boot", "LUPIN_JOB_NAME": LIBRARIAN } )
     line, = lines_of( tmp_path )
-    assert ( line[ "job" ], line[ "trigger" ], line[ "outcome" ], line[ "carried_count" ], line[ "pages_linted" ], line[ "reason" ] ) == ( LIBRARIAN, "boot", "carried", 3, 7, None )
+    assert ( line[ "job" ], line[ "trigger" ], line[ "outcome" ], line[ "carried_count" ], line[ "pages_linted" ], line[ "reason" ] ) == ( LIBRARIAN, "boot", "carried", 2, 7, None )
 
 
 @pytest.mark.parametrize( "word", [ "cron", "boot", "hand" ] )

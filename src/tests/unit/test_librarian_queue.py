@@ -10,6 +10,10 @@ import pytest
 
 from cosa.repo.symindex import librarian_queue as lq
 
+# A second corpus's key and prefix, as the mobile app's registry row carries them (test_w16_scheduling_a_second_repo pins that row)
+SECOND_KEY    = "epic:wiki-librarian-lupin-mobile"
+SECOND_PREFIX = "[LUPIN] wiki-librarian rollup (lupin-mobile): "
+
 STALE   = { "kind": "stale", "page": "doc-lint-gate", "symbol": "cosa.repo.doc_lint.gate.main", "was": "a", "now": "b" }
 ORPHAN  = { "kind": "orphan", "symbol": "cosa.rest.x.Y", "package": "cosa.rest" }
 NOPAGE  = { "kind": "orphan_package", "package": "cosa.utils", "count": 4 }
@@ -401,26 +405,26 @@ class KeyedStore( FakeStore ):
 
 def mobile_lib( tmp_path, store ):
     return lq.Librarian( store, str( tmp_path / "pending-mobile.jsonl" ), lambda line: None, owner="tiffany", manager="tiffany",
-                         correlation_key=lq.MOBILE_CORRELATION_KEY, rollup_prefix=lq.MOBILE_ROLLUP_PREFIX )
+                         correlation_key=SECOND_KEY, rollup_prefix=SECOND_PREFIX )
 
 
 def test_mobile_prefix_and_key_differ_from_lupins_and_the_lupin_prefix_does_not_match_a_mobile_title():
-    assert lq.MOBILE_CORRELATION_KEY.startswith( "epic:" ) and lq.MOBILE_CORRELATION_KEY != lq.CORRELATION_KEY
-    assert not lq.MOBILE_ROLLUP_PREFIX.startswith( lq.ROLLUP_PREFIX ) and not lq.ROLLUP_PREFIX.startswith( lq.MOBILE_ROLLUP_PREFIX )
+    assert SECOND_KEY.startswith( "epic:" ) and SECOND_KEY != lq.CORRELATION_KEY
+    assert not SECOND_PREFIX.startswith( lq.ROLLUP_PREFIX ) and not lq.ROLLUP_PREFIX.startswith( SECOND_PREFIX )
 
 
 def test_render_rollup_takes_the_corpus_prefix_and_defaults_to_lupins():
-    assert lq.render_rollup( "lib.ui", [ ORPHAN ], lq.MOBILE_ROLLUP_PREFIX )[ 0 ] == lq.MOBILE_ROLLUP_PREFIX + "lib.ui"
+    assert lq.render_rollup( "lib.ui", [ ORPHAN ], SECOND_PREFIX )[ 0 ] == SECOND_PREFIX + "lib.ui"
     assert lq.render_rollup( "lib.ui", [ ORPHAN ] )[ 0 ] == lq.ROLLUP_PREFIX + "lib.ui"
 
 
 def test_a_mobile_rollup_is_created_for_the_mobile_owner_under_the_mobile_key_and_title( tmp_path ):
     store = KeyedStore( [] )
     counts = mobile_lib( tmp_path, store ).sync( [ dict( ORPHAN, package="lib.ui" ) ], "dart-sha" )
-    assert counts[ "created" ] == 1 and store.queries == [ lq.MOBILE_CORRELATION_KEY ]
+    assert counts[ "created" ] == 1 and store.queries == [ SECOND_KEY ]
     made = store.created[ 0 ]
     assert made[ "owner_persona" ] == "tiffany" and made[ "accountable_manager" ] == "tiffany"
-    assert made[ "correlation_key" ] == lq.MOBILE_CORRELATION_KEY and made[ "title" ] == lq.MOBILE_ROLLUP_PREFIX + "lib.ui"
+    assert made[ "correlation_key" ] == SECOND_KEY and made[ "title" ] == SECOND_PREFIX + "lib.ui"
 
 
 def test_a_lupin_rollup_is_still_created_for_the_lupin_owner_under_the_lupin_key( tmp_path ):
@@ -432,8 +436,8 @@ def test_a_lupin_rollup_is_still_created_for_the_lupin_owner_under_the_lupin_key
 
 
 def test_neither_corpus_clears_or_amends_the_other_corpus_rollups( tmp_path ):
-    mobile_row = { **row_for( "lib.ui", [ dict( ORPHAN, package="lib.ui" ) ], "m1" ), "correlation_key": lq.MOBILE_CORRELATION_KEY }
-    mobile_row[ "title" ] = lq.MOBILE_ROLLUP_PREFIX + "lib.ui"
+    mobile_row = { **row_for( "lib.ui", [ dict( ORPHAN, package="lib.ui" ) ], "m1" ), "correlation_key": SECOND_KEY }
+    mobile_row[ "title" ] = SECOND_PREFIX + "lib.ui"
     lupin_row  = { **row_for( "cosa.rest", [ ORPHAN ], "l1" ), "correlation_key": lq.CORRELATION_KEY }
     store = KeyedStore( [ mobile_row, lupin_row ] )
     lib, _ = make( tmp_path, store )
@@ -445,8 +449,8 @@ def test_neither_corpus_clears_or_amends_the_other_corpus_rollups( tmp_path ):
 
 
 def test_clearing_a_mobile_rollup_names_the_bare_package_in_the_note( tmp_path ):
-    title, body = lq.render_rollup( "lib.ui", [ dict( ORPHAN, package="lib.ui" ) ], lq.MOBILE_ROLLUP_PREFIX )
-    store = KeyedStore( [ { "id": "m1", "title": title, "body": body, "correlation_key": lq.MOBILE_CORRELATION_KEY } ] )
+    title, body = lq.render_rollup( "lib.ui", [ dict( ORPHAN, package="lib.ui" ) ], SECOND_PREFIX )
+    store = KeyedStore( [ { "id": "m1", "title": title, "body": body, "correlation_key": SECOND_KEY } ] )
     mobile_lib( tmp_path, store ).sync( [], "dart-sha" )
     assert store.amended == [ ( "m1", lq.clear_note( "lib.ui", "dart-sha" ) ) ]
     assert "for lib.ui at index" in store.amended[ 0 ][ 1 ]

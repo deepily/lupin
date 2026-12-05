@@ -709,7 +709,10 @@ def test_a_run_now_press_forces_the_tick_and_a_scheduled_run_does_not( cron, tmp
 
 # ---- a second repo's own run ----
 
-SCRATCH_ROW = { "job": "wiki-librarian-scratch-app", "repo": "scratch-app", "correlation_key": lq.MOBILE_CORRELATION_KEY, "rollup_prefix": lq.MOBILE_ROLLUP_PREFIX }
+# A second corpus's key and prefix, as the mobile app's registry row carries them (test_w16_scheduling_a_second_repo pins that row)
+SECOND_KEY    = "epic:wiki-librarian-lupin-mobile"
+SECOND_PREFIX = "[LUPIN] wiki-librarian rollup (lupin-mobile): "
+SCRATCH_ROW = { "job": "wiki-librarian-scratch-app", "repo": "scratch-app", "correlation_key": SECOND_KEY, "rollup_prefix": SECOND_PREFIX }
 NAMED       = { "LUPIN_JOB_NAME": SCRATCH_ROW[ "job" ] }
 
 
@@ -739,7 +742,7 @@ def second_repo( cron, tmp_path, monkeypatch, pipeline ):
     monkeypatch.setattr( storage_paths, "build_config", lambda: types.SimpleNamespace( get=lambda key, default=None, **k: "docs/wiki" if key == wiki_key else default ) )
     monkeypatch.setattr( lt, "queue", lambda wiki, gen: seen.update( wiki=str( wiki ) ) or [ finding_of( "old.pkg" ), finding_of( "new.pkg" ) ] )
     monkeypatch.setattr( vector_status, "check", lambda root, now, **kw: seen.update( prefix=kw[ "other_title_prefix" ] ) or { "stale": False, "reasons": [] } )
-    old_title, old_body = lq.render_rollup( "old.pkg", [ finding_of( "old.pkg" ) ], lq.MOBILE_ROLLUP_PREFIX )
+    old_title, old_body = lq.render_rollup( "old.pkg", [ finding_of( "old.pkg" ) ], SECOND_PREFIX )
     lupin_title, lupin_body = lq.render_rollup( "cosa.gone", [ finding_of( "cosa.gone" ) ] )
     seen  = {}
     store = FakeStore( rows=[ { "id": "old", "title": old_title, "body": old_body }, { "id": "lupin", "title": lupin_title, "body": lupin_body } ] )
@@ -756,14 +759,14 @@ def test_a_second_repos_tick_files_under_its_own_project_owner_wiki_and_key( sec
     assert second_repo.tick() == 0
     summary = json.loads( second_repo.out.getvalue() )
     assert ( summary[ "pages" ], summary[ "misses" ], summary[ "vector_status" ], "lupin_mobile" in summary ) == ( 2, 0, { "stale": False, "reasons": [] }, False )
-    assert second_repo.seen[ "exported_key" ] == lq.MOBILE_CORRELATION_KEY and second_repo.seen[ "prefix" ] == context( "scratch-app" )[ "title_prefix" ]
-    assert second_repo.seen[ "wiki" ] == str( second_repo.root / "docs" / "wiki" ) and second_repo.store.queried == lq.MOBILE_CORRELATION_KEY
-    assert [ ( r[ "project" ], r[ "owner_persona" ], r[ "accountable_manager" ], r[ "correlation_key" ] ) for r in second_repo.store.created ] == [ ( "scratch-app", "sam", "sam", lq.MOBILE_CORRELATION_KEY ) ]
+    assert second_repo.seen[ "exported_key" ] == SECOND_KEY and second_repo.seen[ "prefix" ] == context( "scratch-app" )[ "title_prefix" ]
+    assert second_repo.seen[ "wiki" ] == str( second_repo.root / "docs" / "wiki" ) and second_repo.store.queried == SECOND_KEY
+    assert [ ( r[ "project" ], r[ "owner_persona" ], r[ "accountable_manager" ], r[ "correlation_key" ] ) for r in second_repo.store.created ] == [ ( "scratch-app", "sam", "sam", SECOND_KEY ) ]
 
 
 def test_an_old_row_under_the_same_title_and_key_gets_no_second_row_and_lupins_rows_are_untouched( second_repo ):
     second_repo.tick()
-    assert [ r[ "title" ] for r in second_repo.store.created ] == [ lq.MOBILE_ROLLUP_PREFIX + "new.pkg" ], "old.pkg already has its row"
+    assert [ r[ "title" ] for r in second_repo.store.created ] == [ SECOND_PREFIX + "new.pkg" ], "old.pkg already has its row"
     assert [ item for item, _ in second_repo.store.amended ] == [], "Lupin's rollup is neither amended nor marked cleared"
 
 
