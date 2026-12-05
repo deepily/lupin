@@ -8,6 +8,16 @@
 >
 > **Measure it, never quote this line**: `python3 -c "import io;n=len(io.open('history.md',encoding='utf-8').read());print(f'{n/4/1000:.1f}k tokens')"` · thresholds **17k WARNING · 19k CRITICAL · 25k limit**.
 
+## 2026.12.04 - Session 13e8656d (Cheech 🌿, build manager; crew Tiberius, Krishna, Clayton, María, Chloé and a third author seat, all reaped with mementos) | Code-health packaging and plugin landed; mobile app passes its port 8000 merge checks; shadow audit drain
+
+All on wip-v0.2.5, landed by cherry-pick of reviewed commits (reviewer Merge, range-diff identical, unit and census green).
+- Phase 3: onboarding command and the `src/code_health` package (`4d2783c1c..fe487ef88`), and the port 8000 job that runs another repo's merge checks (`5dcd714ba..97842174e`). Dart in the test container (`49f6bdf1f`, `4b787a91b`).
+- Phase 4: the five reuse tools in their own server (`b768c36d7..97acde9ad`) and the Claude Code plugin with its follow-ups (`8de50ccb7..aae1b89e3`).
+- Mobile app: the shared markdown scope module (`a1349a811`, `99fba16e7`), the index skips test files (`7488550ac`), per-repo reuse settings (`34c4c0ade`, `09136080e`), the start commit `464287f` (`c4b38a1c8`). Port 8000 run `ts-226c148e`: all three checks pass, down from 232 doc findings and 164 missing reuse lines.
+- Shadow audit: four limits widened for the weekend (`af91c8d8f`), fair-share order, 60-sample backfill and the inconclusive scoring rule (`314db34c8..70451846e`).
+- Also: ten wiki packages (findings 163 to 92), and the arbiter's three age helpers folded to one. Five duplicate-check rows ruled, one fold and 25 distinct (`d24cb6927`, `3ebe483d3`). Green-day gates went from 14 to 7 in the plans (`d39fd60c2`), and a fresh judge sample was drawn.
+- Files: history.md, TODO.md; the rest arrived by cherry-pick of reviewed crew commits.
+
 ## 2026.12.02 - Session 7dcf31d3 (Cheech 🌿, build manager; crew Rio, Clayton, Chloé, Krishna, John, all reaped with mementos) | Answer judge to 27 of 28 in section A, mobile reuse search, eleven approved fixes
 
 All on wip-v0.2.5, landed by cherry-pick of reviewed commits (reviewer Merge, unit and census green); pushed at closing time.
