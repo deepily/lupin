@@ -11,7 +11,7 @@ Rick's rulings of 5 Dec 2026 decide the shape:
 - the priority is copied exactly, P0 included, and the copy is not counted by the ratio gate; the create door
   grants both to a create that names its origin and files as "<persona> (vm-propagator)"
 - every copy lands not_approved, so Rick still approves it
-- the VM is read with the existing VM key, fetched from Secret Manager with the gcloud login the tunnel uses
+- the VM is read with its own existing key, from its key file over the IAP login the tunnel uses
 
 Usage:
     python -m lupin_mcp.vm_ticket_copier
@@ -24,6 +24,7 @@ import argparse
 import contextlib
 import fcntl
 import os
+import shlex
 import signal
 import socket
 import subprocess
@@ -40,11 +41,12 @@ ENABLED_KEY      = "cron job vm-ticket-copier enabled"
 FILER_KEY        = "vm ticket copier filer persona"
 PROJECT_KEY      = "vm ticket copier project"
 PORT_KEY         = "vm ticket copier tunnel port"
-SECRET_KEY       = "vm ticket copier vm key secret"
+KEY_FILE_KEY     = "vm ticket copier vm key file"
 DEFAULT_FILER    = "mr radio"
 DEFAULT_PROJECT  = "lupin"
 DEFAULT_PORT     = 18799
-DEFAULT_SECRET   = "lupin-notification-api-key"
+DEFAULT_KEY_FILE = "/mnt/lupin-data/lupin/src/conf/keys/notification-api-claude-code-dev"
+KEY_MARK         = "VM_TICKET_COPIER_KEY="
 DEV_API_BASE     = "http://localhost:7999"
 VM_APP_PORT      = 7999
 GCP_PROJECT_ENV  = "LUPIN_GCP_PROJECT_ID"
@@ -86,7 +88,7 @@ def read_settings( reader=None ):
         - reader is a callable ( key ) returning a string or None, or None for the live disk reader
 
     Ensures:
-        - returns { enabled, filer, project, port, secret }
+        - returns { enabled, filer, project, port, key_file }
         - a blank or absent value takes its default; a port that is not a positive integer takes DEFAULT_PORT
     """
     def text( key, default ):
@@ -98,7 +100,7 @@ def read_settings( reader=None ):
         "filer"   : text( FILER_KEY, DEFAULT_FILER ),
         "project" : text( PROJECT_KEY, DEFAULT_PROJECT ),
         "port"    : int( port ) if port.isdigit() and int( port ) > 0 else DEFAULT_PORT,
-        "secret"  : text( SECRET_KEY, DEFAULT_SECRET ),
+        "key_file": text( KEY_FILE_KEY, DEFAULT_KEY_FILE ),
     }
 
 
@@ -296,24 +298,31 @@ def preview( settings, vm, state_path, out ):
     return EXIT_OK
 
 
-def vm_key( secret, gcp_project, runner=subprocess.run ):
+def vm_key( key_file, script, env, runner=subprocess.run ):
     """
-    Fetch the existing VM API key from Secret Manager.
+    Read the VM's own API key, the one its api_keys table accepts, from its key file over IAP.
+
+    Requires:
+        - key_file is the key file's path on the VM; script is lupin-vm.sh; env carries LUPIN_GCP_PROJECT_ID
 
     Ensures:
-        - returns the latest version's value, stripped; the value is never printed
+        - runs `lupin-vm.sh run` with a command that prints the file's first line after KEY_MARK
+        - returns that line's text after the mark, stripped; it stays in memory and is never printed
+        - the script's own log lines on stdout are ignored; only the marked line is read
+        - a refusal names the file and quotes stderr only, never stdout, so the key cannot reach a log
 
     Raises:
-        - CopierError naming the secret when gcloud fails or returns nothing
+        - CopierError when the run fails, times out, or prints no marked line with a value
     """
+    command = f"sed -n '1s/^/{KEY_MARK}/p' {shlex.quote( key_file )}"
     try:
-        done = runner( [ "gcloud", "secrets", "versions", "access", "latest", f"--secret={secret}", f"--project={gcp_project}" ],
-                       capture_output=True, text=True, timeout=HTTP_TIMEOUT )
+        done = runner( [ script, "run", command ], capture_output=True, text=True, timeout=TUNNEL_TIMEOUT, env=env )
     except ( OSError, subprocess.TimeoutExpired ) as e:
-        raise CopierError( f"gcloud could not read the secret {secret}: {e}" )
-    if done.returncode != 0 or not done.stdout.strip():
-        raise CopierError( f"gcloud could not read the secret {secret}: {done.stderr.strip()[ :200 ] or 'empty value'}" )
-    return done.stdout.strip()
+        raise CopierError( f"could not read the VM key file {key_file}: {e}" )
+    marked = [ line[ len( KEY_MARK ): ].strip() for line in done.stdout.splitlines() if line.startswith( KEY_MARK ) ]
+    if done.returncode != 0 or not marked or not marked[ 0 ]:
+        raise CopierError( f"could not read the VM key file {key_file}: {done.stderr.strip()[ -200: ] or 'no value'}" )
+    return marked[ 0 ]
 
 
 def port_open( port ):
@@ -417,9 +426,10 @@ def main( argv=None, out=None, environ=None, reader=None, root=None, http=None, 
             checkout = environ.get( "LUPIN_ROOT", "" ) or root or ""
             try: gcp = resolve_gcp_project_id( environ, os.path.join( checkout, "src", "scripts", "cloud-run.env" ) )
             except RuntimeError as e: raise CopierError( str( e ) )
-            key    = vm_key( settings[ "secret" ], gcp, runner )
             script = os.path.join( checkout, "src", "scripts", "lupin-vm.sh" )
-            with tunnel( settings[ "port" ], script, dict( environ, **{ GCP_PROJECT_ENV: gcp } ) ):
+            env    = dict( environ, **{ GCP_PROJECT_ENV: gcp } )
+            key    = vm_key( settings[ "key_file" ], script, env, runner )
+            with tunnel( settings[ "port" ], script, env ):
                 vm  = Api( f"http://127.0.0.1:{settings[ 'port' ]}", key, http )
                 state_path = os.path.join( folder, STATE_NAME )
                 if args.dry_run:

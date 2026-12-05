@@ -78,7 +78,7 @@ def page( rows, has_more=False ):
     return { "tasks": rows, "count": len( rows ), "has_more": has_more }
 
 
-SETTINGS = { "enabled": True, "filer": "mr radio", "project": "lupin", "port": 18799, "secret": "s" }
+SETTINGS = { "enabled": True, "filer": "mr radio", "project": "lupin", "port": 18799, "key_file": "/k" }
 
 
 # ── settings and selection ──────────────────────────────────────────────────
@@ -89,9 +89,9 @@ def test_data_dir_is_the_ticket_copier_folder_under_the_fleet_data_root( tmp_pat
 
 def test_settings_default_when_absent_and_read_each_key_when_set():
     assert vc.read_settings( lambda key: None ) == { "enabled": False, "filer": "mr radio", "project": "lupin",
-                                                      "port": 18799, "secret": "lupin-notification-api-key" }
-    values = { vc.ENABLED_KEY: "true", vc.FILER_KEY: " maria ", vc.PROJECT_KEY: "cosa", vc.PORT_KEY: "18800", vc.SECRET_KEY: "k" }
-    assert vc.read_settings( values.get ) == { "enabled": True, "filer": "maria", "project": "cosa", "port": 18800, "secret": "k" }
+                                                      "port": 18799, "key_file": vc.DEFAULT_KEY_FILE }
+    values = { vc.ENABLED_KEY: "true", vc.FILER_KEY: " maria ", vc.PROJECT_KEY: "cosa", vc.PORT_KEY: "18800", vc.KEY_FILE_KEY: "/k" }
+    assert vc.read_settings( values.get ) == { "enabled": True, "filer": "maria", "project": "cosa", "port": 18800, "key_file": "/k" }
 
 
 @pytest.mark.parametrize( "raw", [ "0", "abc", "-3", "  " ] )
@@ -241,20 +241,27 @@ def runner_answering( returncode=0, stdout="", stderr="", raises=None ):
     return run
 
 
-def test_the_vm_key_is_the_latest_version_of_the_named_secret_in_the_named_project():
-    runner = runner_answering( stdout="secret-value\n" )
-    assert vc.vm_key( "lupin-notification-api-key", "proj", runner ) == "secret-value"
-    assert runner.seen == [ [ "gcloud", "secrets", "versions", "access", "latest", "--secret=lupin-notification-api-key", "--project=proj" ] ]
+def marked( value ):
+    """Ensures: the stdout of `lupin-vm.sh run` printing the key line after the mark."""
+    return f"[lupin-vm] + gcloud compute ssh lupin-vm --command ...\n{vc.KEY_MARK}{value}\n"
+
+
+def test_the_vm_key_is_the_marked_first_line_of_the_vms_own_key_file_read_over_iap():
+    runner = runner_answering( stdout=marked( "ck_live_vm" ) )
+    assert vc.vm_key( "/mnt/k file", "/r/src/scripts/lupin-vm.sh", { "LUPIN_GCP_PROJECT_ID": "p" }, runner ) == "ck_live_vm"
+    assert runner.seen == [ [ "/r/src/scripts/lupin-vm.sh", "run", f"sed -n '1s/^/{vc.KEY_MARK}/p' '/mnt/k file'" ] ]
 
 
 @pytest.mark.parametrize( "runner, message", [
-    ( runner_answering( returncode=1, stderr="PERMISSION_DENIED" ), "PERMISSION_DENIED" ),
-    ( runner_answering( stdout="  \n" ),                           "empty value" ),
-    ( runner_answering( raises=FileNotFoundError( "gcloud" ) ),     "gcloud" ),
-    ( runner_answering( raises=subprocess.TimeoutExpired( "gcloud", 30 ) ), "timed out" ),
+    ( runner_answering( returncode=1, stdout=marked( "ck_live_vm" ), stderr="Permission denied" ), "Permission denied" ),
+    ( runner_answering( stdout="[lupin-vm] + gcloud ...\n" ),                                     "no value" ),
+    ( runner_answering( stdout=marked( "  " ) ),                                                    "no value" ),
+    ( runner_answering( raises=FileNotFoundError( "lupin-vm.sh" ) ),                                "lupin-vm.sh" ),
+    ( runner_answering( raises=subprocess.TimeoutExpired( "lupin-vm.sh", 60 ) ),                    "timed out" ),
 ] )
-def test_a_secret_that_cannot_be_read_is_refused_naming_the_secret( runner, message ):
-    with pytest.raises( vc.CopierError, match=f"secret s.*{message}" ): vc.vm_key( "s", "proj", runner )
+def test_a_key_file_that_cannot_be_read_is_refused_naming_the_file_and_never_quoting_stdout( runner, message ):
+    with pytest.raises( vc.CopierError, match=f"VM key file /k: .*{message}" ) as caught: vc.vm_key( "/k", "s", {}, runner )
+    assert "ck_live_vm" not in str( caught.value )
 
 
 # ── the tunnel ──────────────────────────────────────────────────────────────
@@ -385,7 +392,7 @@ def run_main( tmp_path, reader=ON.get, environ=None, **kwargs ):
     """Ensures: runs main with everything faked and returns ( code, printed text )."""
     out      = io.StringIO()
     environ  = { "LUPIN_GCP_PROJECT_ID": "proj", "LUPIN_ROOT": "/r" } if environ is None else environ
-    defaults = dict( http=FakeHttp( pages={ 0: page( [ vm_row( 1 ) ] ) } ), runner=runner_answering( stdout="vk" ),
+    defaults = dict( http=FakeHttp( pages={ 0: page( [ vm_row( 1 ) ] ) } ), runner=runner_answering( stdout=marked( "vk" ) ),
                      tunnel=null_tunnel( [] ), dev_key="dk", clock=lambda: NOW )
     defaults.update( kwargs )
     code = vc.main( [], out=out, environ=environ, reader=reader, root=str( tmp_path ), **defaults )
@@ -417,7 +424,7 @@ def test_main_returns_locked_when_another_run_holds_the_lock( tmp_path ):
 
 
 @pytest.mark.parametrize( "kwargs, environ, message", [
-    ( { "runner": runner_answering( returncode=1, stderr="denied" ) }, None,                     "secret lupin-notification-api-key" ),
+    ( { "runner": runner_answering( returncode=1, stderr="denied" ) }, None,                     "VM key file " + vc.DEFAULT_KEY_FILE ),
     ( {},                                                               { "LUPIN_ROOT": "/r" },  "LUPIN_GCP_PROJECT_ID is not set and could not be read from /r/src/scripts/cloud-run.env" ),
 ] )
 def test_main_reports_what_it_could_not_reach_and_returns_unreachable( tmp_path, kwargs, environ, message ):
@@ -456,9 +463,10 @@ def test_main_refuses_an_unknown_argument():
     with pytest.raises( SystemExit ): vc.main( [ "--bogus" ] )
 
 
-def test_the_vm_key_is_never_written_into_the_copiers_folder( tmp_path ):
-    code, text = run_main( tmp_path, runner=runner_answering( stdout="vm-key-sentinel-7f3a" ) )
+def test_the_vm_key_never_reaches_the_copiers_folder_or_its_output( tmp_path ):
+    code, text = run_main( tmp_path, runner=runner_answering( stdout=marked( "vm-key-sentinel-7f3a" ) ) )
     assert code == vc.EXIT_OK, text
+    assert "vm-key-sentinel-7f3a" not in text
     folder = vc.data_dir( str( tmp_path ) )
     names  = os.listdir( folder )
     assert vc.STATE_NAME in names, "the run wrote nothing, so the search below would prove nothing"
@@ -470,10 +478,10 @@ def test_under_cron_the_gcp_project_is_read_from_cloud_run_env_and_handed_to_the
     scripts = tmp_path / "src" / "scripts"
     scripts.mkdir( parents=True )
     ( scripts / "cloud-run.env" ).write_text( 'LUPIN_GCP_PROJECT_ID="from-file"\n' )
-    runner, tunnels = runner_answering( stdout="vk" ), []
+    runner, tunnels = runner_answering( stdout=marked( "vk" ) ), []
     code, text = run_main( tmp_path, environ={ "LUPIN_ROOT": str( tmp_path ) }, runner=runner, tunnel=null_tunnel( tunnels ) )
     assert code == vc.EXIT_OK, text
-    assert runner.seen[ 0 ][ -1 ] == "--project=from-file"
+    assert runner.seen[ 0 ][ 1 ] == "run"
     assert tunnels[ 0 ][ 2 ] == "from-file"
 
 
@@ -528,7 +536,7 @@ def test_main_dry_run_reads_the_vm_with_the_switch_off_and_never_touches_the_dev
     http = FakeHttp( pages={ 0: page( [ vm_row( 1 ) ] ) } )
     out  = io.StringIO()
     code = vc.main( [ "--dry-run" ], out=out, environ={ "LUPIN_GCP_PROJECT_ID": "proj", "LUPIN_ROOT": "/r" }, reader=lambda key: None,
-                    root=str( tmp_path ), http=http, runner=runner_answering( stdout="vk" ), tunnel=null_tunnel( [] ), dev_key=None, clock=lambda: NOW )
+                    root=str( tmp_path ), http=http, runner=runner_answering( stdout=marked( "vk" ) ), tunnel=null_tunnel( [] ), dev_key=None, clock=lambda: NOW )
     assert code == vc.EXIT_OK, out.getvalue()
     assert [ c[ 0 ] for c in http.calls ] == [ "GET" ], "a dry run sends no POST"
     assert "would copy 1; nothing was written" in out.getvalue()
