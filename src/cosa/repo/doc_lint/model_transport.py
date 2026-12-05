@@ -5,6 +5,9 @@ Bounded Claude Code: in-process sdk_query with tools=[], so the Max plan covers 
 model can only emit text. The firewalled per-token SDK is never used here. Bounded CC has no
 temperature setting, so callers get determinism from strict parsing and repeat-run checks.
 
+The SDK is imported on the first Claude call, never at load. So a host with agy and no SDK can
+still import this module and call agy.
+
 Every call is hermetic. The Claude Code subprocess otherwise loads the operator's CLAUDE.md, MCP
 servers, hooks and memory. A measured model would then answer under instructions that are not
 in the prompt. The isolation profile below turns each of those off. It is hashed into every
@@ -33,11 +36,45 @@ import threading
 import time
 import uuid
 
-from claude_agent_sdk import ClaudeAgentOptions, AssistantMessage, ResultMessage, TextBlock, query as sdk_query
-
 import cosa.utils.util as cu
 from cosa.agents.shared.sdk_error_result import LOGIN_MARKERS, login_hint
 from cosa.orchestration.agy import runtime as agy_runtime
+
+# The SDK names this module uses, mapped to their names in claude_agent_sdk. The SDK is loaded only on
+# the Claude route, so a host with agy and no SDK can still import this module and call agy.
+SDK_NAMES = { "ClaudeAgentOptions": "ClaudeAgentOptions", "AssistantMessage": "AssistantMessage", "ResultMessage": "ResultMessage",
+              "TextBlock": "TextBlock", "sdk_query": "query" }
+
+
+def load_claude_sdk():
+    """
+    Import claude_agent_sdk and bind the names in SDK_NAMES as module globals.
+
+    Ensures:
+        - every name in SDK_NAMES is a module global after the call
+        - a name a test has already set, such as a patched sdk_query, is kept, not replaced
+
+    Raises:
+        - ImportError when claude_agent_sdk is not installed
+    """
+    import claude_agent_sdk
+    for local, remote in SDK_NAMES.items(): globals().setdefault( local, getattr( claude_agent_sdk, remote ) )
+
+
+def __getattr__( name ):
+    """
+    Load the SDK the first time another module reads one of its names from this one.
+
+    Ensures:
+        - returns the SDK object for a name in SDK_NAMES, binding all of them
+    Raises:
+        - AttributeError for any other missing name
+        - ImportError when claude_agent_sdk is not installed
+    """
+    if name not in SDK_NAMES: raise AttributeError( f"module {__name__!r} has no attribute {name!r}" )
+    load_claude_sdk()
+    return globals()[ name ]
+
 
 # With tools=[] there is nothing to permit. "plan" would put the model in plan mode and change
 # what it writes (podcast_generator/api_client.py documents the failure), so it is "default".
@@ -872,6 +909,7 @@ async def complete( model, system_prompt, user_prompt, query_fn=None, timeout_se
         text, seconds = await asyncio.to_thread( _agy_call, model, system_prompt + AGY_PROMPT_JOIN + user_prompt, limit )
         if scope is not None: scope.calls.append( ( stage, seconds ) )
         return text
+    load_claude_sdk()
     _charge( model )
     query_fn = sdk_query if query_fn is None else query_fn
     tag      = uuid.uuid4().hex[ :16 ]
