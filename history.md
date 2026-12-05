@@ -8,6 +8,24 @@
 >
 > **Measure it, never quote this line**: `python3 -c "import io;n=len(io.open('history.md',encoding='utf-8').read());print(f'{n/4/1000:.1f}k tokens')"` · thresholds **17k WARNING · 19k CRITICAL · 25k limit**.
 
+## 2026.12.04 - Session 0227ceb8 (Mr. Radio 🦉, build manager; crew Arnold, Maya, Pocholo, Rachel, Sam, all reaped with mementos) | AGY-to-Maria bridge live on the test VM; approved-job door finished; fixed promotion times; reuse shortlist gate; kernel sign-in setting
+
+All on wip-v0.2.5, landed by cherry-pick of reviewed commits, not pushed.
+- AGY-to-Maria bridge: now part of the repo, with lookup by persona name. It runs on the test VM.
+- Test VM promotion: only at 10:00, 13:00, 16:00 and 19:00 (`4ddae9b9f..8cd38a8fd`).
+- Test VM fixes: the context tick finds `requests` (`cd456de59`), and `~` key paths resolve (`d1491be07`).
+- Deploy test flake: `lupin-vm.sh` stops piping into `gcloud` (`e890c8df1`).
+- Token leaks: three scripts stop printing tokens (`b6c5590fa`, `678506715`, `619c5116f`).
+- Tester login: preflight checks the VM's saved login (`9608bb7d1`).
+- Door timed start pass: `3d2ed1119..52e246e3a`.
+- Door tools: `request_job` and `job_request_status` replace `podcast_for_rick` (`2c1fe62b2..5a755def7`, `ba49ed3e0`).
+- Door viewer routes: the doc viewer and phone app use them, and the old aliases are gone (`a69ee65a7`, `cf0c0ac3a`).
+- Reuse gate: each search line is checked against the real shortlist (`2ae9d25ea..fc9d58ad0`).
+- Reuse backfill: 294 older rulings in 36 documents (`81fae0825`, `92229895a`).
+- Kernel sign-in setting: added to both settings files (`1fbe59f4a`) and applied on the VM by hand.
+- Filed: direct-message paging (row 8b070e4b, parked to 5 Dec) and two context-tick bugs (held).
+- Files: history.md; the rest arrived by cherry-pick of reviewed crew commits.
+
 ## 2026.12.04 - Session 13e8656d (Cheech 🌿, build manager; crew Tiberius, Krishna, Clayton, María, Chloé and a third author seat, all reaped with mementos) | Code-health packaging and plugin landed; mobile app passes its port 8000 merge checks; shadow audit drain
 
 All on wip-v0.2.5, landed by cherry-pick of reviewed commits (reviewer Merge, range-diff identical, unit and census green).
