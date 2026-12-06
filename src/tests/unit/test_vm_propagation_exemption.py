@@ -84,3 +84,11 @@ def test_a_copied_row_skips_a_ratio_gate_that_refuses_everyone_else( settings, f
     assert not full_window.create_item.called, "positive control: the gate does refuse an ordinary create"
     copied = create( created_by=COPIER, origin_ref=ORIGIN, priority="P5", status="not_approved" )
     assert copied.status_code == 201, copied.text
+
+
+@pytest.mark.parametrize( "priority", [ "P0", "P5" ] )
+def test_the_create_door_accepts_a_copy_under_the_kernel_builders_project_and_stores_the_name_unchanged( settings, repo, priority ):  # noqa: F811
+    r = create( created_by=COPIER, origin_ref=ORIGIN, priority=priority, status="not_approved", project="unified-headless-wrapper-builder" )
+    assert r.status_code == 201, r.text
+    assert repo.create_item.call_args.kwargs[ "project" ] == "unified-headless-wrapper-builder"
+    assert r.json()[ "priority" ] == priority

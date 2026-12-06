@@ -44,15 +44,17 @@ class FakeClient:
     shared pager, run over this fake's query_tasks.
     """
 
-    def __init__( self, pages=None, answers=None, raise_on=None ):
-        """Ensures: holds pages by offset, answers by origin_ref, and the call to fail."""
+    def __init__( self, pages=None, answers=None, raise_on=None, by_project=None ):
+        """Ensures: holds pages by offset or by project, answers by origin_ref, and the call to fail."""
         self.pages, self.answers, self.raise_on, self.calls = pages or {}, answers or {}, raise_on, []
+        self.by_project = by_project
 
     def query_tasks( self, settings, api_key, params ):
         """Ensures: records the request and returns ( ok, status, body ) for its offset."""
         self.calls.append( ( "GET", settings[ "api_base_url" ] + "/api/tasks", dict( params ), api_key ) )
         if self.raise_on == "get": return False, None, { "error": "refused" }
-        page = self.pages.get( params[ "offset" ] )
+        book = self.pages if self.by_project is None else self.by_project.get( params[ "project" ], {} )
+        page = book.get( params[ "offset" ] )
         return ( True, 200, page ) if page is not None else ( False, 500, { "detail": "no such page" } )
 
     def create_task( self, settings, api_key, payload ):
@@ -77,7 +79,8 @@ def page( rows, has_more=False ):
     return { "tasks": rows, "count": len( rows ), "has_more": has_more }
 
 
-SETTINGS = { "enabled": True, "filer": "mr radio", "project": "lupin", "port": 18799, "key_file": "/k" }
+SETTINGS = { "enabled": True, "filer": "mr radio", "projects": [ "lupin" ], "port": 18799, "key_file": "/k" }
+BUILDER  = "unified-headless-wrapper-builder"
 
 
 # ── settings and selection ──────────────────────────────────────────────────
@@ -87,10 +90,33 @@ def test_data_dir_is_the_ticket_copier_folder_under_the_fleet_data_root( tmp_pat
 
 
 def test_settings_default_when_absent_and_read_each_key_when_set():
-    assert vc.read_settings( lambda key: None ) == { "enabled": False, "filer": "mr radio", "project": "lupin",
+    assert vc.read_settings( lambda key: None ) == { "enabled": False, "filer": "mr radio", "projects": [ "lupin", BUILDER ],
                                                       "port": 18799, "key_file": vc.DEFAULT_KEY_FILE }
     values = { vc.ENABLED_KEY: "true", vc.FILER_KEY: " maria ", vc.PROJECT_KEY: "cosa", vc.PORT_KEY: "18800", vc.KEY_FILE_KEY: "/k" }
-    assert vc.read_settings( values.get ) == { "enabled": True, "filer": "maria", "project": "cosa", "port": 18800, "key_file": "/k" }
+    assert vc.read_settings( values.get ) == { "enabled": True, "filer": "maria", "projects": [ "cosa" ], "port": 18800, "key_file": "/k" }
+
+
+def test_the_default_projects_are_lupin_and_the_kernel_builders_project():
+    assert vc.DEFAULT_PROJECTS == ( "lupin", "unified-headless-wrapper-builder" )
+
+
+@pytest.mark.parametrize( "raw, expected", [
+    ( "lupin, unified-headless-wrapper-builder", [ "lupin", BUILDER ] ),
+    ( " cosa ,lupin,, cosa ",                    [ "cosa", "lupin" ] ),
+    ( "lupin",                                   [ "lupin" ] ),
+    ( "",                                        [ "lupin", BUILDER ] ),
+    ( " , ,",                                    [ "lupin", BUILDER ] ),
+] )
+def test_the_project_key_is_a_comma_separated_list_stripped_and_without_repeats( raw, expected ):
+    assert vc.parse_projects( raw ) == expected
+    assert vc.read_settings( { vc.PROJECT_KEY: raw }.get )[ "projects" ] == expected
+
+
+def test_the_shipped_ini_copies_both_projects():
+    import cosa.utils.util as cu
+    from lupin_mcp import fleet_cap_ini_io
+    shipped = fleet_cap_ini_io.read_value_from_disk( cu.get_project_root() + "/src/conf/lupin-app.ini", vc.PROJECT_KEY )
+    assert vc.parse_projects( shipped ) == [ "lupin", BUILDER ]
 
 
 @pytest.mark.parametrize( "raw", [ "0", "abc", "-3", "  " ] )
@@ -204,7 +230,7 @@ def test_the_state_file_is_read_and_written_by_the_shared_atomic_json_helpers():
 
 def test_a_clean_run_copies_the_copyable_rows_and_moves_the_cursor_to_its_start_less_the_margin( tmp_path ):
     state = str( tmp_path / vc.STATE_NAME )
-    atomic_json.write_json_atomic( state, { "cursor": "2026-12-05T10:00:00+00:00" } )
+    atomic_json.write_json_atomic( state, { "cursors": { "lupin": "2026-12-05T10:00:00+00:00" } } )
     rows  = [ vm_row( 1 ), vm_row( 2, origin_ref="vm:elsewhere" ), vm_row( 3, project="cosa" ) ]
     http  = FakeClient( pages={ 0: page( rows ) } )
     out   = io.StringIO()
@@ -215,18 +241,69 @@ def test_a_clean_run_copies_the_copyable_rows_and_moves_the_cursor_to_its_start_
     assert [ c[ 2 ][ "origin_ref" ] for c in dev ] == [ f"vm:{rows[ 0 ][ 'id' ]}" ]
     assert { ( c[ 1 ], c[ 3 ] ) for c in vm } == { ( "http://vm/api/tasks", "vk" ) }
     assert { ( c[ 1 ], c[ 3 ] ) for c in dev } == { ( "http://dev/api/tasks", "dk" ) }
-    assert atomic_json.load_json_dict( state ) == { "cursor": "2026-12-05T18:55:00+00:00", "last_clean_run": NOW.isoformat() }
+    assert atomic_json.load_json_dict( state ) == { "cursors": { "lupin": "2026-12-05T18:55:00+00:00" }, "last_clean_run": NOW.isoformat() }
     assert out.getvalue().endswith( "vm ticket copier: read 3, copied 1, already 0, refused 0\n" )
 
 
 def test_a_run_with_a_refused_row_keeps_the_cursor_so_the_row_is_read_again( tmp_path ):
     state = str( tmp_path / vc.STATE_NAME )
-    atomic_json.write_json_atomic( state, { "cursor": "old" } )
+    atomic_json.write_json_atomic( state, { "cursors": { "lupin": "old" } } )
     row   = vm_row( 1 )
     http  = FakeClient( pages={ 0: page( [ row ] ) }, answers={ f"vm:{row[ 'id' ]}": 422 } )
     code  = vc.run( SETTINGS, store( "http://vm", "k" ), store( "http://dev", "k" ), state, NOW, io.StringIO(), http )
     assert code == vc.EXIT_REFUSALS
-    assert atomic_json.load_json_dict( state ) == { "cursor": "old" }
+    assert atomic_json.load_json_dict( state ) == { "cursors": { "lupin": "old" } }
+
+
+def test_each_project_is_read_with_its_own_cursor_and_each_copy_keeps_its_vm_project( tmp_path ):
+    state  = str( tmp_path / vc.STATE_NAME )
+    atomic_json.write_json_atomic( state, { "cursors": { "lupin": "c-lupin" } } )
+    mine   = vm_row( 1 )
+    theirs = vm_row( 2, project=BUILDER, priority="P0" )
+    http   = FakeClient( by_project={ "lupin": { 0: page( [ mine ] ) }, BUILDER: { 0: page( [ theirs ] ) } } )
+    both   = dict( SETTINGS, projects=[ "lupin", BUILDER ] )
+    out    = io.StringIO()
+    assert vc.run( both, store( "http://vm", "k" ), store( "http://dev", "k" ), state, NOW, out, http ) == vc.EXIT_OK
+    gets   = [ c[ 2 ] for c in http.calls if c[ 0 ] == "GET" ]
+    assert [ ( g[ "project" ], g.get( "updated_since" ) ) for g in gets ] == [ ( "lupin", "c-lupin" ), ( BUILDER, None ) ]
+    posts  = [ c[ 2 ] for c in http.calls if c[ 0 ] == "POST" ]
+    assert [ ( p[ "origin_ref" ], p[ "project" ], p[ "priority" ] ) for p in posts ] == [
+        ( f"vm:{mine[ 'id' ]}", "lupin", "P2" ), ( f"vm:{theirs[ 'id' ]}", BUILDER, "P0" ) ]
+    moved = "2026-12-05T18:55:00+00:00"
+    assert atomic_json.load_json_dict( state ) == { "cursors": { "lupin": moved, BUILDER: moved }, "last_clean_run": NOW.isoformat() }
+    assert out.getvalue().endswith( "vm ticket copier: read 2, copied 2, already 0, refused 0\n" )
+
+
+def test_a_refused_row_holds_only_its_own_projects_cursor( tmp_path ):
+    state  = str( tmp_path / vc.STATE_NAME )
+    atomic_json.write_json_atomic( state, { "cursors": { "lupin": "c-lupin", BUILDER: "c-builder" }, "last_clean_run": "earlier" } )
+    bad    = vm_row( 2, project=BUILDER )
+    http   = FakeClient( by_project={ "lupin": { 0: page( [ vm_row( 1 ) ] ) }, BUILDER: { 0: page( [ bad ] ) } }, answers={ f"vm:{bad[ 'id' ]}": 422 } )
+    both   = dict( SETTINGS, projects=[ "lupin", BUILDER ] )
+    assert vc.run( both, store( "http://vm", "k" ), store( "http://dev", "k" ), state, NOW, io.StringIO(), http ) == vc.EXIT_REFUSALS
+    assert atomic_json.load_json_dict( state ) == { "cursors": { "lupin": "2026-12-05T18:55:00+00:00", BUILDER: "c-builder" }, "last_clean_run": "earlier" }
+
+
+def test_a_failed_read_of_any_project_copies_nothing_and_writes_no_state( tmp_path ):
+    state = str( tmp_path / vc.STATE_NAME )
+    atomic_json.write_json_atomic( state, { "cursors": { "lupin": "c-lupin" } } )
+    http  = FakeClient( by_project={ "lupin": { 0: page( [ vm_row( 1 ) ] ) } } )
+    both  = dict( SETTINGS, projects=[ "lupin", BUILDER ] )
+    with pytest.raises( vc.CopierError, match="answered 500" ):
+        vc.run( both, store( "http://vm", "k" ), store( "http://dev", "k" ), state, NOW, io.StringIO(), http )
+    assert [ c[ 0 ] for c in http.calls ] == [ "GET", "GET" ], "no create is sent until every project was read"
+    assert atomic_json.load_json_dict( state ) == { "cursors": { "lupin": "c-lupin" } }
+
+
+def test_the_single_cursor_of_earlier_versions_is_dropped_and_its_project_read_from_the_start( tmp_path ):
+    state = str( tmp_path / vc.STATE_NAME )
+    atomic_json.write_json_atomic( state, { "cursor": "legacy", "last_clean_run": "earlier" } )
+    http  = FakeClient( pages={ 0: page( [ vm_row( 1 ) ] ) }, answers={ f"vm:{vm_row( 1 )[ 'id' ]}": 409 } )
+    out   = io.StringIO()
+    assert vc.run( SETTINGS, store( "http://vm", "k" ), store( "http://dev", "k" ), state, NOW, out, http ) == vc.EXIT_OK
+    assert "updated_since" not in http.calls[ 0 ][ 2 ]
+    assert atomic_json.load_json_dict( state ) == { "cursors": { "lupin": "2026-12-05T18:55:00+00:00" }, "last_clean_run": NOW.isoformat() }
+    assert out.getvalue().endswith( "read 1, copied 0, already 1, refused 0\n" )
 
 
 # ── the VM key ──────────────────────────────────────────────────────────────
@@ -412,11 +489,13 @@ def run_main( tmp_path, reader=ON.get, environ=None, **kwargs ):
 
 
 def test_main_copies_through_the_tunnel_with_both_keys( tmp_path ):
-    http, tunnels = FakeClient( pages={ 0: page( [ vm_row( 1 ) ] ) } ), []
+    http, tunnels = FakeClient( by_project={ "lupin": { 0: page( [ vm_row( 1 ) ] ) }, BUILDER: { 0: page( [] ) } } ), []
     code, text = run_main( tmp_path, client=http, tunnel=null_tunnel( tunnels ) )
     assert code == vc.EXIT_OK, text
     assert tunnels == [ ( 18799, "/r/src/scripts/lupin-vm.sh", "proj" ) ]
-    assert [ ( c[ 0 ], c[ 1 ].split( "/api" )[ 0 ], c[ 3 ] ) for c in http.calls ] == [ ( "GET", "http://127.0.0.1:18799", "vk" ), ( "POST", "http://localhost:7999", "dk" ) ]
+    assert [ ( c[ 0 ], c[ 1 ].split( "/api" )[ 0 ], c[ 3 ] ) for c in http.calls ] == [
+        ( "GET", "http://127.0.0.1:18799", "vk" ), ( "GET", "http://127.0.0.1:18799", "vk" ), ( "POST", "http://localhost:7999", "dk" ) ]
+    assert [ c[ 2 ][ "project" ] for c in http.calls if c[ 0 ] == "GET" ] == [ "lupin", BUILDER ], "with the key unset, both projects are read"
     assert os.path.exists( os.path.join( vc.data_dir( str( tmp_path ) ), vc.STATE_NAME ) )
 
 
@@ -467,8 +546,9 @@ def test_main_uses_the_real_clock_and_the_root_for_the_script_when_lupin_root_is
     code, _ = run_main( tmp_path, environ={ "LUPIN_GCP_PROJECT_ID": "proj" }, tunnel=null_tunnel( tunnels ), clock=None )
     assert code == vc.EXIT_OK
     assert tunnels == [ ( 18799, os.path.join( str( tmp_path ), "src", "scripts", "lupin-vm.sh" ), "proj" ) ]
-    cursor = atomic_json.load_json_dict( os.path.join( vc.data_dir( str( tmp_path ) ), vc.STATE_NAME ) )[ "cursor" ]
-    assert cursor.startswith( str( datetime.now( timezone.utc ).year ) )
+    cursors = atomic_json.load_json_dict( os.path.join( vc.data_dir( str( tmp_path ) ), vc.STATE_NAME ) )[ "cursors" ]
+    assert sorted( cursors ) == sorted( [ "lupin", BUILDER ] )
+    assert all( c.startswith( str( datetime.now( timezone.utc ).year ) ) for c in cursors.values() )
 
 
 def test_main_refuses_an_unknown_argument():
@@ -530,15 +610,25 @@ def test_the_registry_runs_this_module_hourly_in_powered_hours_and_run_now_build
 
 def test_a_dry_run_lists_the_rows_a_run_would_copy_and_writes_nothing( tmp_path ):
     state = str( tmp_path / vc.STATE_NAME )
-    atomic_json.write_json_atomic( state, { "cursor": "c0" } )
+    atomic_json.write_json_atomic( state, { "cursors": { "lupin": "c0" } } )
     before = open( state ).read()
     rows   = [ vm_row( 1, priority="P0" ), vm_row( 2, status="done" ), vm_row( 3, origin_ref="vm:x" ) ]
     vm     = FakeClient( pages={ 0: page( rows ) } )
     out    = io.StringIO()
     assert vc.preview( SETTINGS, store( "http://vm", "k" ), state, out, vm ) == vc.EXIT_OK
     assert vm.calls[ 0 ][ 2 ][ "updated_since" ] == "c0"
-    assert out.getvalue() == f"would copy vm:{rows[ 0 ][ 'id' ]} (P0) bug 1\nvm ticket copier (dry run): read 3, would copy 1; nothing was written\n"
+    assert out.getvalue() == f"would copy vm:{rows[ 0 ][ 'id' ]} (lupin, P0) bug 1\nvm ticket copier (dry run): read 3, would copy 1; nothing was written\n"
     assert open( state ).read() == before
+
+
+def test_a_dry_run_reads_and_lists_every_project( tmp_path ):
+    rows = [ vm_row( 1 ), vm_row( 2, project=BUILDER ) ]
+    vm   = FakeClient( by_project={ "lupin": { 0: page( rows[ :1 ] ) }, BUILDER: { 0: page( rows[ 1: ] ) } } )
+    out  = io.StringIO()
+    assert vc.preview( dict( SETTINGS, projects=[ "lupin", BUILDER ] ), store( "http://vm", "k" ), str( tmp_path / "none.json" ), out, vm ) == vc.EXIT_OK
+    assert [ c[ 2 ][ "project" ] for c in vm.calls ] == [ "lupin", BUILDER ]
+    assert out.getvalue() == ( f"would copy vm:{rows[ 0 ][ 'id' ]} (lupin, P2) bug 1\nwould copy vm:{rows[ 1 ][ 'id' ]} ({BUILDER}, P2) bug 2\n"
+                               "vm ticket copier (dry run): read 2, would copy 2; nothing was written\n" )
 
 
 def test_main_dry_run_reads_the_vm_with_the_switch_off_and_never_touches_the_dev_store( tmp_path, monkeypatch ):
@@ -550,6 +640,6 @@ def test_main_dry_run_reads_the_vm_with_the_switch_off_and_never_touches_the_dev
     code = vc.main( [ "--dry-run" ], out=out, environ={ "LUPIN_GCP_PROJECT_ID": "proj", "LUPIN_ROOT": "/r" }, reader=lambda key: None,
                     root=str( tmp_path ), client=http, runner=runner_answering( stdout=marked( "vk" ) ), tunnel=null_tunnel( [] ), dev_key=None, clock=lambda: NOW )
     assert code == vc.EXIT_OK, out.getvalue()
-    assert [ c[ 0 ] for c in http.calls ] == [ "GET" ], "a dry run sends no POST"
+    assert [ c[ 0 ] for c in http.calls ] == [ "GET", "GET" ], "a dry run reads both default projects and sends no POST"
     assert "would copy 1; nothing was written" in out.getvalue()
     assert not os.path.exists( os.path.join( vc.data_dir( str( tmp_path ) ), vc.STATE_NAME ) )
