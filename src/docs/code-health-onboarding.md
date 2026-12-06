@@ -1,0 +1,75 @@
+# Adding code health to a repository
+
+How to put a repository under Lupin's code-health tools: the duplicate check, reuse review, wiki librarian, search vectors, shadow audit and doc lint. One command does it. It is the same command that onboarded lupin-mobile and the kernel repos in v0.2.5.
+
+> **Delivery note.** This file is committed to Lupin at `src/docs/code-health-onboarding.md`. It is also copied by hand to the test VM at the same path. If you are watching for it on the VM, watch for exactly that name and path.
+
+## The script
+
+`src/lupin_mcp/code_health_onboard.py`. Its docstring is the authority; this page is the short version.
+
+## Before you start
+
+- Run it from Lupin's **main checkout**, not a worktree. It writes Lupin's settings files.
+- The repository has a git checkout on the host. By default the script looks for it at `<projects>/<name>`; pass `--checkout <path>` otherwise.
+- `DEEPILY_DATA_DIR` is set, and the folder that holds the data root exists. The script refuses otherwise.
+- A person or a manager runs it. It never installs cron lines; it prints them for you.
+
+## The command
+
+```bash
+python -m lupin_mcp.code_health_onboard <name> \
+    --owner <persona> --manager <persona> \
+    --jev-token-limit <tokens> --ceiling <calls>
+```
+
+Run it with `--dry-run` first. It checks every input before it writes anything.
+
+| Argument | Meaning |
+|---|---|
+| `<name>` | The repository's name, as it will appear in `external repos` and the doc viewer |
+| `--owner` | The persona who owns the rows the code-health jobs file |
+| `--manager` | The manager persona who chases those rows |
+| `--jev-token-limit` | The repository's token budget for the reuse lookups |
+| `--ceiling` | The most judge calls one duplicate-check run may make |
+| `--set "<kind>=<value>"` | Any other per-repo setting; repeatable |
+| `--checkout <path>` | The repository's checkout on the host |
+| `--part all\|settings\|host` | `all` (the default) does everything on one host; see "Two hosts" below |
+| `--no-hooks` | Skip the git hook installer and print its command instead |
+| `--switches on\|off` | `off` writes every new job's switch false |
+| `--dry-run` | Check and report, write nothing |
+
+## What it does, in order
+
+1. Writes the settings: the repository in `external repos`, the doc-viewer pair, each per-repo setting, and a switch for each new job. The shadow-audit settings copy lupin-mobile's budgets and start **switched off**, because the audit spends tokens.
+2. Writes the job registry rows, copied from lupin-mobile's with the names changed.
+3. Adds the compose mounts and the extra search root to both servers.
+4. Makes the host data folders, before any container recreate, so Docker does not create them owned by root.
+5. Seeds the token ledger and checks it for drift.
+6. Links the git hooks (`src/code_health/hooks/pre-commit-chain.sh` and `pre-push-chain.sh`). If the repository tracks its own hooks folder, the script leaves it alone and prints the chain script that repository's hook should call.
+7. Reads everything back through the real readers, then prints what a person runs next.
+
+## After it finishes
+
+The script prints three things for you to do:
+
+1. Install the cron lines for the new jobs.
+2. Recreate both servers so the new mounts take effect: `docker compose up -d --force-recreate <service>`. A plain restart does not pick up mounts.
+3. When you are ready to spend tokens on it, switch the shadow audit on.
+
+Then commit Lupin's changed settings files.
+
+## Two hosts
+
+When the repository's checkout lives on a different host from the committed Lupin tree, split the run:
+
+1. Where Lupin is committed: add `--part settings --checkout <absolute path on the other host>`. This writes the settings and registry rows only; the checkout need not exist here. Commit and deploy.
+2. On the other host, after the deploy: `python -m lupin_mcp.code_health_onboard <name> --part host --checkout <path>`. This makes the data folders, seeds the ledger, links the hooks and runs the final check. It refuses until every setting and row reads back.
+
+## Exit codes
+
+| Exit | Meaning |
+|---|---|
+| 0 | Done |
+| 1 | Refused before any write; nothing changed |
+| 2 | Stopped partway; the output names the steps done and the step that failed |
