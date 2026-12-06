@@ -116,13 +116,19 @@ def _numpy_step():
     return start, "\n".join( l.strip() for l in lines[ start : end + 1 ] )
 
 
-def _run_numpy_step( tmp_path, with_numpy, with_uv ):
-    """Run the printed numpy step against fake pythons; return the log of what it called."""
+def _run_numpy_step( tmp_path, with_numpy, with_uv, with_scipy=True ):
+    """Run the printed numpy step against fake pythons; return the log of what it called.
+
+    The fake python's -c fails when the code it is given names a package it lacks. So a check that
+    imports only one package cannot see the other missing.
+    """
     home, log = tmp_path / "home", tmp_path / "log"
     ( home / ".venv-lupin-mcp" / "bin" ).mkdir( parents=True )
     ( home / ".local" / "bin" ).mkdir( parents=True )
     py = home / ".venv-lupin-mcp" / "bin" / "python"
-    py.write_text( f'#!/bin/bash\nif [ "$1" = "-c" ]; then exit {0 if with_numpy else 1}; fi\necho "PY $*" >> {log}\n' )
+    lacks = [ name for name, present in ( ( "numpy", with_numpy ), ( "scipy", with_scipy ) ) if not present ]
+    tests = "".join( f'case "$2" in *{name}*) exit 1;; esac; ' for name in lacks )
+    py.write_text( f'#!/bin/bash\nif [ "$1" = "-c" ]; then {tests}exit 0; fi\necho "PY $*" >> {log}\n' )
     py.chmod( 0o755 )
     if with_uv:
         uv = home / ".local" / "bin" / "uv"
@@ -148,6 +154,11 @@ def test_the_numpy_step_falls_back_to_ensurepip_and_pip_when_there_is_no_uv( tmp
     assert done.returncode == 0 and "PY -m ensurepip --upgrade" in log and "PY -m pip install -r /mnt/lupin-data/lupin/src/scripts/requirements-reuse-vector-refresh.txt" in log
 
 
+def test_the_step_installs_the_pinned_file_when_only_scipy_is_missing( tmp_path ):
+    done, log = _run_numpy_step( tmp_path, with_numpy=True, with_uv=True, with_scipy=False )
+    assert done.returncode == 0 and "UV pip install --python" in log and "requirements-reuse-vector-refresh.txt" in log
+
+
 def test_the_numpy_step_does_nothing_when_numpy_is_already_importable( tmp_path ):
     done, log = _run_numpy_step( tmp_path, with_numpy=True, with_uv=True )
     assert done.returncode == 0 and log == ""
@@ -159,9 +170,14 @@ def test_the_numpy_step_skips_a_host_with_no_venv( tmp_path ):
     assert done.returncode == 0 and done.stdout == ""
 
 
-def test_the_pinned_requirements_file_names_numpy():
+def test_the_pinned_requirements_file_names_numpy_and_scipy():
     req = SCRIPT.parent / "requirements-reuse-vector-refresh.txt"
-    assert [ l for l in req.read_text().splitlines() if l and not l.startswith( "#" ) ] == [ "numpy>=2.0,<3" ]
+    assert [ l for l in req.read_text().splitlines() if l and not l.startswith( "#" ) ] == [ "numpy>=2.0,<3", "scipy>=1.15,<2" ]
+
+
+def test_the_pinned_scipy_range_admits_the_docker_images_scipy():
+    image = [ l for l in ( SCRIPT.parent.parent / "cosa" / "requirements.txt" ).read_text().splitlines() if l.startswith( "scipy==" ) ]
+    assert image == [ "scipy==1.15.2" ], "the image's scipy pin moved: re-check the range in requirements-reuse-vector-refresh.txt"
 
 
 def test_the_local_install_has_no_numpy_step():

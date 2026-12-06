@@ -2099,10 +2099,11 @@ IFS=/ read -ra BPARTS <<< \"\$BDIR\"
 BPATH=\"$IR_ROOT/\${BPARTS[0]}\"
 for BPART in \"\${BPARTS[@]:1}\"; do BPATH=\"\$BPATH/\$BPART\"; sudo install -d -m 2775 -o 1001 -g \"\$( id -g )\" \"\$BPATH\"; done"
             # The vector build imports numpy late, and ~/.venv-lupin-mcp has none and no pip (cron runs died at
-            # vector_build.py on 2026-10-29 and 10-30). Install the pinned file with uv, else ensurepip plus pip.
+            # vector_build.py on 2026-10-29 and 10-30). The doc-lint judge's report imports scipy. Install the pinned
+            # file with uv, else ensurepip plus pip, when either is missing.
             IR_PREP="$IR_PREP
 VENVPY=\"\$HOME/.venv-lupin-mcp/bin/python\"
-if [ -x \"\$VENVPY\" ] && ! \"\$VENVPY\" -c 'import numpy' 2>/dev/null; then
+if [ -x \"\$VENVPY\" ] && ! \"\$VENVPY\" -c 'import numpy, scipy' 2>/dev/null; then
   NUMPY_REQ=\"$IR_ROOT/src/scripts/requirements-reuse-vector-refresh.txt\"
   if [ -x \"\$HOME/.local/bin/uv\" ]; then \"\$HOME/.local/bin/uv\" pip install --python \"\$VENVPY\" -r \"\$NUMPY_REQ\"
   else \"\$VENVPY\" -m ensurepip --upgrade && \"\$VENVPY\" -m pip install -r \"\$NUMPY_REQ\"; fi

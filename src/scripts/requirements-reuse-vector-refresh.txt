@@ -1,3 +1,5 @@
-# Packages the reuse vector refresh imports that a thin host venv may lack.
+# Packages the reuse vector refresh and the doc-lint judge import that a thin host venv may lack.
+# numpy: the vector build. scipy: the judge's harness_report.py (scipy.stats); the Docker image has it through src/cosa/requirements.txt.
 # Installed into ~/.venv-lupin-mcp by `lupin-vm.sh install-refresh-cron vm`.
 numpy>=2.0,<3
+scipy>=1.15,<2
