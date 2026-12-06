@@ -643,3 +643,13 @@ def test_main_dry_run_reads_the_vm_with_the_switch_off_and_never_touches_the_dev
     assert [ c[ 0 ] for c in http.calls ] == [ "GET", "GET" ], "a dry run reads both default projects and sends no POST"
     assert "would copy 1; nothing was written" in out.getvalue()
     assert not os.path.exists( os.path.join( vc.data_dir( str( tmp_path ) ), vc.STATE_NAME ) )
+
+
+def test_a_refusal_in_the_first_project_still_lets_a_later_clean_project_move_its_cursor( tmp_path ):
+    state = str( tmp_path / vc.STATE_NAME )
+    atomic_json.write_json_atomic( state, { "cursors": { "lupin": "c-lupin", BUILDER: "c-builder" } } )
+    bad   = vm_row( 1 )
+    http  = FakeClient( by_project={ "lupin": { 0: page( [ bad ] ) }, BUILDER: { 0: page( [ vm_row( 2, project=BUILDER ) ] ) } }, answers={ f"vm:{bad[ 'id' ]}": 422 } )
+    both  = dict( SETTINGS, projects=[ "lupin", BUILDER ] )
+    assert vc.run( both, store( "http://vm", "k" ), store( "http://dev", "k" ), state, NOW, io.StringIO(), http ) == vc.EXIT_REFUSALS
+    assert atomic_json.load_json_dict( state ) == { "cursors": { "lupin": "c-lupin", BUILDER: "2026-12-05T18:55:00+00:00" } }, "each cursor follows its own project's refusals, not the run's"
