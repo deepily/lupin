@@ -15,6 +15,8 @@
 //   - center-column scroll-position preservation            (WP4)
 //   - layout-mode toggle (vertical ⇄ horizontal)            (WP4)
 //   - action-required widget lifted into the pane @50/50    (WP5)
+//     into its own slot above the body, so the abstract or document stays
+//     visible below the card                                (row 0c23fb54)
 //
 // Ports `notifications.js:10889-11496` semantics into the multiplexer
 // store/renderer split. The renderer pushes user gestures + AR-store changes
@@ -39,6 +41,11 @@ import { isNewTabAnchor } from "../../shared/doc-new-tab-link.js";
 import { buildConsolePageHref } from "../console/consolePageUrl";
 import { bindPodcastLinks } from "./podcastLinks";
 import { scrollByDelta } from "./keepPlace";
+
+// Store changes that do not move the reading stack, so the body keeps what it shows: leaving the
+// console, and the action-required card arriving or leaving (row 0c23fb54). A repaint would
+// reload a document's iframe.
+const UNCHANGED_ENTRY_KINDS: ReadonlySet<ReadingPaneChangeKind | null> = new Set<ReadingPaneChangeKind | null>( [ "console-closed", "ar-enter", "ar-exit" ] );
 
 /**
  * The slice of the reading pane store the renderer drives.
@@ -173,6 +180,8 @@ class ReadingPaneRendererImpl implements ReadingPaneRenderer {
   private leftColumn!: HTMLElement;
   private pane      !: HTMLElement;
   private body      !: HTMLElement;
+  // Row 0c23fb54: the lifted action-required card sits here, above the body.
+  private arSlot    !: HTMLElement;
   private titleEl   !: HTMLElement;
   private backBtn   !: HTMLButtonElement;
   private closeBtn  !: HTMLButtonElement;
@@ -238,6 +247,7 @@ class ReadingPaneRendererImpl implements ReadingPaneRenderer {
     this.leftColumn = req(root, ".left-column");
     this.pane       = reqId("content-pane");
     this.body       = reqId("content-pane-body");
+    this.arSlot     = reqId("content-pane-action-slot");
     this.titleEl    = reqId("content-pane-title");
     this.backBtn    = reqId<HTMLButtonElement>("content-pane-back");
     this.closeBtn   = reqId<HTMLButtonElement>("content-pane-close");
@@ -345,26 +355,26 @@ class ReadingPaneRendererImpl implements ReadingPaneRenderer {
     const anchor: ScrollAnchor | null =
       (mode === "horizontal" && willOpen !== wasOpen) ? this.captureCenterScrollAnchor() : null;
 
-    // WP5 — place the AR widget first; body content paint depends on it. AR outranks the
-    // console as it outranks a document: the response card is blocking.
+    // WP5 — the AR widget outranks the console: the response card is blocking. Row 0c23fb54:
+    // it no longer replaces the body. It sits in its own slot above, and the abstract or
+    // document stays visible below it.
     const arInPane    = this.store.isActionRequiredInPane();
     const showConsole = !arInPane && this.store.getPaneContent() === "console";
-    if (arInPane) {
-      this.moveArIntoPane();
-    } else {
-      this.moveArHome();
-      // While the console shows, the reading body is hidden but NOT repainted — and leaving
-      // the console does not repaint it either, since the stack did not move. So closing the
-      // console returns the document exactly as it was, with no iframe reload.
-      if (!showConsole && changeKind !== "console-closed") this.renderEntry(this.store.currentEntry());
-    }
-    this.body.hidden = showConsole;
+    if (arInPane) this.moveArIntoPane();
+    else          this.moveArHome();
+    // While the console shows, the reading body is hidden but NOT repainted — and leaving
+    // the console does not repaint it either, since the stack did not move. So closing the
+    // console returns the document exactly as it was, with no iframe reload. The card
+    // arriving or leaving does not move the stack either, so it does not repaint the body.
+    if (!showConsole && !UNCHANGED_ENTRY_KINDS.has(changeKind)) this.renderEntry(this.store.currentEntry());
+    const entry = this.store.currentEntry();
+    this.body.hidden = showConsole || (arInPane && entry === null);
     if (this.consoleMount !== null) this.consoleMount.hidden = !showConsole;
 
     this.pane.hidden = !willOpen;
     this.shell.classList.toggle("pane-open", willOpen);
     this.titleEl.textContent = arInPane
-      ? "Action Required"
+      ? (entry === null ? "Action Required" : "Action Required · " + entry.title)
       : showConsole
         ? (this.store.consoleTitle() as string)
         : (this.store.currentEntry()?.title ?? "");
@@ -440,7 +450,8 @@ class ReadingPaneRendererImpl implements ReadingPaneRenderer {
     this.arHomeParent = section.parentNode;
     this.arHomeNext   = section.nextSibling;
     section.classList.add("in-reading-pane");
-    this.body.replaceChildren(section);
+    this.arSlot.replaceChildren(section);
+    this.arSlot.hidden = false;
   }
 
   private moveArHome(): void {
@@ -451,6 +462,7 @@ class ReadingPaneRendererImpl implements ReadingPaneRenderer {
     // the DOM (so it had a parent). The cast encodes that invariant — no
     // defensive branch, per the no-silent-fallback mandate.
     (this.arHomeParent as Node).insertBefore(section, this.arHomeNext);
+    this.arSlot.hidden = true;
     this.arSection    = null;
     this.arHomeParent = null;
     this.arHomeNext   = null;
@@ -471,8 +483,10 @@ class ReadingPaneRendererImpl implements ReadingPaneRenderer {
   }
 
   private handleCloseClick(): void {
-    // While AR owns the pane the response card is blocking — close is inert.
-    if (this.store.isActionRequiredInPane()) return;
+    // With the card in the pane, close clears only the content below it: the store keeps
+    // the pane open while the card is there (row 0c23fb54). The console is hidden under the
+    // card, not below it, so close leaves it alone until the card goes.
+    if (this.store.isActionRequiredInPane() && this.store.getPaneContent() === "console") return;
     // Closing the console returns to the reading stack, untouched (plan §4's "close" exit).
     if (this.store.getPaneContent() === "console") {
       this.store.showReading();
@@ -597,7 +611,8 @@ class ReadingPaneRendererImpl implements ReadingPaneRenderer {
    * Open an abstract in the pane, or close it when already showing.
    *
    * A second click on the identical abstract toggles the pane closed (97bfb8c).
-   * Returns false when the pane refused to open, because a live action-required card owns it.
+   * Returns what the store's open returns. The store always accepts now,
+   * so an abstract opens below a live action-required card.
    */
   private openAbstractInPane( abstract: string, title: string ): boolean {
     if (this.store.isAbstractShown(abstract)) {
@@ -611,11 +626,12 @@ class ReadingPaneRendererImpl implements ReadingPaneRenderer {
    * Show text the way an abstract 📋 click does.
    *
    * Horizontal layout uses the pane and any other layout uses the tooltip beside `anchor`.
-   * When a live action-required card owns the pane the tooltip is used, as in the legacy client.
+   * Content inside the card, while the card is in the pane, keeps using the tooltip.
    * The 📄 ticket link calls this, so it cannot open anything else.
    */
   private showAbstractFor( anchor: Element, abstract: string, title: string ): void {
-    if (this.store.getLayoutMode() === "horizontal" && this.openAbstractInPane(abstract, title)) return;
+    const ownCard = this.store.isActionRequiredInPane() && isPaneResidentAnchor(anchor);
+    if (this.store.getLayoutMode() === "horizontal" && !ownCard && this.openAbstractInPane(abstract, title)) return;
     if (this.tooltip !== null) this.tooltip.showFor(anchor, abstract);
   }
 

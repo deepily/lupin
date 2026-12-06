@@ -79,9 +79,10 @@ function buildDOM(): { leftColumn: HTMLElement; pane: HTMLElement } {
   const leftColumn = document.createElement( "div" ); leftColumn.className = "left-column";
   const pane       = document.createElement( "div" ); pane.id = "content-pane"; pane.hidden = true;
   const title      = document.createElement( "div" ); title.id = "content-pane-title";
+  const slot  = document.createElement( "div" ); slot.id = "content-pane-action-slot"; slot.hidden = true;
   const body       = document.createElement( "div" ); body.id = "content-pane-body";
   const back       = document.createElement( "button" ); back.id = "content-pane-back";
-  pane.appendChild( title ); pane.appendChild( body ); pane.appendChild( back );
+  pane.appendChild( title ); pane.appendChild( slot ); pane.appendChild( body ); pane.appendChild( back );
   shell.appendChild( leftColumn ); shell.appendChild( pane );
   document.body.appendChild( section );
   document.body.appendChild( shell );

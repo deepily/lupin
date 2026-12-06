@@ -76,6 +76,7 @@ function buildShell(): HTMLElement {
       <span id="content-pane-title"></span>
       <button id="content-pane-bustout" type="button">⤢</button>
       <button id="content-pane-close" type="button">×</button>
+      <div id="content-pane-action-slot" hidden></div>
       <div id="content-pane-body"></div>
       <div id="session-transcript-mount" hidden></div>
     </aside>`;
@@ -270,7 +271,7 @@ test( "AR arriving while the console shows hides it without unwatching; AR leavi
   assert.equal( h.mountEl.hidden, true );
   assert.equal( $( "#content-pane-title" ).textContent, "Action Required" );
   assert.deepEqual( [ ...liveWatches( h.sent ) ], [ SEAT ] );
-  click( $( "#content-pane-close" ) );   // inert while AR owns the pane
+  click( $( "#content-pane-close" ) );   // inert on the hidden console while the card is in the pane
   assert.equal( h.pane.getPaneContent(), "console" );
   h.pane.exitActionRequiredPane();
   assert.equal( h.mountEl.hidden, false );

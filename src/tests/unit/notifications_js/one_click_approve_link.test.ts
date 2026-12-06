@@ -261,10 +261,10 @@ test( "horizontal: a 📋 link inside the action-required card uses the tooltip,
   click( a! );
   await flush();
   assert.equal( tip.querySelector( ".abstract-tooltip-content" )?.textContent, FACTS );
-  assert.deepEqual( paneOpens, [], "the pane is left to the live response buttons" );
+  assert.deepEqual( paneOpens, [], "the card's own content stays in the tooltip" );
 } );
 
-test( "horizontal: while an action-required card owns the pane, a 📋 link in the list uses the tooltip", async () => {
+test( "horizontal: while an action-required card is in the pane, a 📋 link in the list opens below it", async () => {
   table[ ROW_A ] = FIX_X;
   ui._layoutMode = "horizontal";
   ui._actionRequiredInPane = true;
@@ -273,8 +273,8 @@ test( "horizontal: while an action-required card owns the pane, a 📋 link in t
   click( a! );
   await flush();
   ui._actionRequiredInPane = false;
-  assert.equal( tip.querySelector( ".abstract-tooltip-content" )?.textContent, FACTS );
-  assert.deepEqual( paneOpens, [], "the pane guard would have dropped it" );
+  assert.equal( paneOpens.length, 1 );
+  assert.notEqual( tip.querySelector( ".abstract-tooltip-content" )?.textContent, FACTS );
 } );
 
 test( "horizontal: a 📋 link inside the open tooltip replaces the tooltip text, not the pane", async () => {

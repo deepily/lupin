@@ -97,6 +97,7 @@ function setup( approveSender?: ApproveSender, taskReader?: TaskReader, layout: 
     <aside class="content-pane" id="content-pane" hidden>
       <button id="content-pane-back" type="button" disabled>←</button><span id="content-pane-title"></span>
       <button id="content-pane-bustout" type="button">⤢</button><button id="content-pane-close" type="button">×</button>
+      <div id="content-pane-action-slot" hidden></div>
       <div id="content-pane-body"></div>
     </aside>`;
   document.body.appendChild( shell );
@@ -275,7 +276,7 @@ test( "vertical: a 📋 link shows the row in the abstract tooltip, with no pane
   assertNoTab();
 } );
 
-test( "horizontal with a live action-required card owning the pane: the 📋 link falls back to the tooltip and the pane is untouched", async () => {
+test( "horizontal with a live action-required card in the pane: the card's own 📋 link uses the tooltip and the pane is untouched", async () => {
   const { reader } = table( { [ ROW_A ]: FIX_X } );
   const shell = setup( recorder(), reader, "horizontal", true, true );
   const [ a ] = plant( shell.querySelector( "#action-required-content" ) as Element, [ VIEW( ROW_A ) ] );
@@ -283,7 +284,7 @@ test( "horizontal with a live action-required card owning the pane: the 📋 lin
   await flush();
   assert.equal( tipShown(), true );
   assert.ok( tipText().includes( "line one" ) );
-  assert.equal( paneText().includes( "line one" ), false, "the response card keeps the pane; the ticket is not drawn over it" );
+  assert.equal( paneText().includes( "line one" ), false, "the card's own content stays in the tooltip" );
   assertNoTab();
 } );
 

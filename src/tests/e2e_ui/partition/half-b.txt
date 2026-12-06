@@ -32,6 +32,7 @@ src/tests/e2e_ui/test_holding_area_plan_approve_both_clients.py
 src/tests/e2e_ui/test_holding_area_group_by_toggle_both_clients.py
 src/tests/e2e_ui/test_layout_mode_toolbar_centering.py
 src/tests/e2e_ui/test_manager_badge_strip.py
+src/tests/e2e_ui/test_multiplexer_action_required_above_content_pane.py
 src/tests/e2e_ui/test_multiplexer_action_required_in_pane.py
 src/tests/e2e_ui/test_multiplexer_auth_bounce.py
 src/tests/e2e_ui/test_multiplexer_broadcast_card.py

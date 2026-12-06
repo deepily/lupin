@@ -1561,6 +1561,10 @@
                     type="button"
                     title="Close pane">×</button>
         </div>
+        <!-- Row 0c23fb54: the action-required card is lifted here, above the body, so the
+             abstract or document stays visible below it. Hidden while no card is lifted. -->
+        <div class="content-pane-action-slot" id="content-pane-action-slot"
+             data-testid="notifications-content-pane-action-slot" hidden></div>
         <div class="content-pane-body" id="content-pane-body" data-testid="notifications-content-pane-body">
             <!-- Dynamic content: rendered markdown for abstracts, or an iframe for doc-links -->
         </div>

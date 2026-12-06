@@ -18705,7 +18705,7 @@ class NotificationsUI {
      *     - anchorEl is the clicked element; the tooltip is placed beside it
      *     - abstract is markdown text; it is rendered by renderMarkdown, never as raw HTML
      *     - titleOverride is a string, or null to derive the title from the card's message
-     *     - tooltipWhenPaneBlocked is true to use the tooltip while an action-required card owns the pane
+     *     - tooltipWhenPaneBlocked is accepted for its callers and no longer changes the route (row 0c23fb54)
      *
      * Ensures:
      *     - horizontal layout, not inside the action-required card: the pane opens, or closes on a
@@ -18727,8 +18727,10 @@ class NotificationsUI {
         // (center-column cards) still route to the pane, where the guard holds.
         // A link inside the open tooltip also stays in the tooltip, and the 📋 link falls back to it while a
         // card owns the pane, because the pane guard would drop it silently.
-        const isOwnActionRequired = !!indicator.closest( "#action-required-content, .abstract-tooltip" )
-                                    || ( tooltipWhenPaneBlocked && this._actionRequiredInPane === true );
+        // Row 0c23fb54: the card now sits in its own slot above the pane body, so another
+        // notification's abstract opens below it instead of falling back to the tooltip. The
+        // card's own content still uses the tooltip, as before.
+        const isOwnActionRequired = !!indicator.closest( "#action-required-content, .abstract-tooltip" );
 
         // Horizontal layout mode: route to Reading Pane instead of the
         // legacy fixed-position tooltip. Design:
@@ -21786,9 +21788,8 @@ class NotificationsUI {
         const backBtn = document.getElementById( "content-pane-back" );
         const shell   = document.querySelector( ".content-shell" );
         if ( !pane || !body ) return;
-        // While action-required owns the pane (horizontal mode), suppress abstract/doc
-        // opens — the response card is blocking and keeps the pane (Rick 2026-06-08).
-        if ( this._actionRequiredInPane ) return;
+        // Row 0c23fb54: with an action-required card in the pane, the entry opens in the
+        // body below the card; the card keeps its slot at the top.
 
         // Scroll-position preservation across the closed→open scroll-container
         // handoff (2026-06-06, Rick). When the pane is CLOSED in horizontal mode
@@ -21811,6 +21812,7 @@ class NotificationsUI {
         if ( this._contentPaneHistory.length > 10 ) this._contentPaneHistory.shift();
 
         this._renderContentPaneEntry( { type, payload, title: title || "" } );
+        body.hidden = false;
         pane.hidden = false;
         // Activate the 2-pane split (CSS gates the flex layout on .pane-open).
         // Without this, .content-shell stays block-layout and .container stays
@@ -21912,27 +21914,26 @@ class NotificationsUI {
         const body    = document.getElementById( "content-pane-body" );
         const shell   = document.querySelector( ".content-shell" );
         const titleEl = document.getElementById( "content-pane-title" );
-        if ( !content || !pane || !body || !shell ) return;
+        const slot    = document.getElementById( "content-pane-action-slot" );
+        if ( !content || !pane || !body || !shell || !slot ) return;
 
-        // Stash prior pane state (content entry + divider) so dismiss restores it.
-        const priorEntry = this._contentPaneHistory.length
-            ? this._contentPaneHistory[ this._contentPaneHistory.length - 1 ]
-            : null;
+        // Stash the divider and the card's home so dismiss restores them.
         this._arPaneStash = {
             paneWasOpen   : shell.classList.contains( "pane-open" ),
-            priorEntry    : priorEntry,
             priorRatio    : this._paneSplitRatio,
             homeParent    : content.parentNode,
             homeNextSib   : content.nextSibling,
             sectionDisplay: section ? section.style.display : "",
         };
 
-        // Move the LIVE element into the pane (preserves its handlers + state); clear
-        // any rendered abstract/doc first (stashed above); hide the now-empty home.
-        body.innerHTML = "";
-        body.appendChild( content );
+        // Move the LIVE element (handlers + state intact) into the slot at the top of the
+        // pane. Row 0c23fb54: the body is left alone, so an abstract or document already
+        // showing stays visible below the card. Hide the now-empty home.
+        slot.appendChild( content );
+        slot.hidden = false;
         content.classList.add( "in-reading-pane" );
         if ( section ) section.style.display = "none";
+        body.hidden = this._contentPaneHistory.length === 0;
 
         // Open the pane + force the 50/50 split.
         pane.hidden = false;
@@ -21962,15 +21963,20 @@ class NotificationsUI {
             stash.homeParent.insertBefore( content, stash.homeNextSib || null );
         }
         if ( section ) section.style.display = stash.sectionDisplay || "";
+        const slot = document.getElementById( "content-pane-action-slot" );
+        if ( slot ) slot.hidden = true;
+        const body = document.getElementById( "content-pane-body" );
+        if ( body ) body.hidden = false;
 
         // Restore the divider position (split ratio) FIRST, then the content.
         if ( typeof stash.priorRatio === "number" ) this._paneSplitRatio = stash.priorRatio;
 
-        if ( stash.priorEntry ) {
-            // Re-show whatever abstract/doc was in the pane before, at the restored ratio.
-            this._renderContentPaneEntry( stash.priorEntry );
+        const current = this._contentPaneHistory[ this._contentPaneHistory.length - 1 ];
+        if ( current ) {
+            // Row 0c23fb54: the entry below the card is already rendered; it takes the
+            // whole pane again, at the restored ratio, with no iframe reload.
             const titleEl = document.getElementById( "content-pane-title" );
-            if ( titleEl ) titleEl.textContent = stash.priorEntry.title || "";
+            if ( titleEl ) titleEl.textContent = current.title || "";
             this._applyPaneSplitRatio();
             this._updateToolbarPosition();
         } else {
@@ -21978,6 +21984,8 @@ class NotificationsUI {
             // flex-grow values aren't left at the action-required 50/50 (which would
             // then leak into the next abstract/doc open), THEN close the pane.
             this._applyPaneSplitRatio();
+            // Clear the flag first: with it set, _closeContentPane keeps the pane for the card.
+            this._actionRequiredInPane = false;
             this._closeContentPane();
         }
 
@@ -22024,6 +22032,16 @@ class NotificationsUI {
         const titleEl = document.getElementById( "content-pane-title" );
         const backBtn = document.getElementById( "content-pane-back" );
         const shell   = document.querySelector( ".content-shell" );
+
+        // Row 0c23fb54: while an action-required card is in the pane, close clears only the
+        // content below it. The card and the pane stay.
+        if ( this._actionRequiredInPane ) {
+            if ( body ) { body.innerHTML = ""; body.hidden = true; }
+            if ( titleEl ) titleEl.textContent = "Action Required";
+            if ( backBtn ) backBtn.disabled = true;
+            this._contentPaneHistory = [];
+            return;
+        }
 
         // Obverse of the open-time preservation (2026-06-06, Rick): closing removes
         // .pane-open, handing scroll back from .left-column to the WINDOW — whose

@@ -125,14 +125,34 @@ test("open: depth-caps the history stack at 10 (oldest dropped)", () => {
   assert.equal(hist[hist.length - 1]?.payload, "a11");
 });
 
-test("open: suppressed (returns false, no push) while AR owns the pane", () => {
+test("open: accepted while AR is in the pane; the entry sits below the card (row 0c23fb54)", () => {
   const { store, changes } = setup((s) => s.setJSON(LAYOUT_MODE_KEY, { mode: "horizontal" }, 1));
   store.enterActionRequiredPane();
   changes.length = 0;
-  const ok = store.open("abstract", "blocked", "x");
-  assert.equal(ok, false);
+  const ok = store.open("abstract", "below", "x");
+  assert.equal(ok, true);
+  assert.equal(store.currentEntry()?.payload, "below");
+  assert.equal(store.isActionRequiredInPane(), true);
+  assert.deepEqual(changes, ["opened"]);
+});
+
+test("close: with AR in the pane, clears the entry but the pane stays open for the card", () => {
+  const { store } = setup((s) => s.setJSON(LAYOUT_MODE_KEY, { mode: "horizontal" }, 1));
+  store.enterActionRequiredPane();
+  store.open("abstract", "below", "x");
+  store.close();
   assert.equal(store.currentEntry(), null);
-  assert.deepEqual(changes, []);
+  assert.equal(store.isActionRequiredInPane(), true);
+  assert.equal(store.isPaneOpen(), true);
+});
+
+test("exit AR: the entry opened below the card stays and the pane stays open", () => {
+  const { store } = setup((s) => s.setJSON(LAYOUT_MODE_KEY, { mode: "horizontal" }, 1));
+  store.enterActionRequiredPane();
+  store.open("abstract", "below", "x");
+  store.exitActionRequiredPane();
+  assert.equal(store.currentEntry()?.payload, "below");
+  assert.equal(store.isPaneOpen(), true);
 });
 
 // ===========================================================================
@@ -308,12 +328,12 @@ test("isAbstractShown: false when pane empty", () => {
   assert.equal(store.isAbstractShown("anything"), false);
 });
 
-test("isAbstractShown: false while AR owns the pane (falls through to open)", () => {
+test("isAbstractShown: still true with AR in the pane, since the entry shows below the card", () => {
   const { store } = setup((s) => s.setJSON(LAYOUT_MODE_KEY, { mode: "horizontal" }, 1));
   store.open("abstract", "A", "t");
   store.exitActionRequiredPane();   // not in AR yet → no-op
   store.enterActionRequiredPane();
-  assert.equal(store.isAbstractShown("A"), false);
+  assert.equal(store.isAbstractShown("A"), true);
 });
 
 // ===========================================================================

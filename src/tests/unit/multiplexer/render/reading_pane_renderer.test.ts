@@ -128,6 +128,7 @@ function buildShell(): HTMLElement {
         <button id="content-pane-bustout" type="button">⤢</button>
         <button id="content-pane-close" type="button">×</button>
       </div>
+      <div id="content-pane-action-slot" hidden></div>
       <div id="content-pane-body"></div>
     </aside>`;
   document.body.appendChild(shell);
@@ -309,7 +310,7 @@ test("toggle to horizontal WITH action-required active lifts AR into pane", () =
   clickEl($("#layout-mode-toggle"));   // → horizontal, AR count > 0 → lift
   assert.equal(store.isActionRequiredInPane(), true);
   assert.equal($("#content-pane-title").textContent, "Action Required");
-  assert.ok($("#content-pane-body").querySelector(".ar-widget"));
+  assert.ok($("#content-pane-action-slot").querySelector(".ar-widget"));
 });
 
 // ===========================================================================
@@ -325,8 +326,8 @@ test("AR change to count>0 in horizontal lifts the live section into the pane", 
     source: "test", ts: 0,
   });
   assert.equal(store.isActionRequiredInPane(), true);
-  assert.ok($("#content-pane-body").querySelector(".ar-widget"));
-  assert.equal($("#content-pane-body .ar-widget").parentElement?.id, "action-required-section");
+  assert.ok($("#content-pane-action-slot").querySelector(".ar-widget"));
+  assert.equal($("#content-pane-action-slot .ar-widget").parentElement?.id, "action-required-section");
   assert.equal($("#action-required-section").classList.contains("in-reading-pane"), true);
 });
 
@@ -416,11 +417,80 @@ test("AR drains when the item flips to terminal but STAYS in list (real respond 
   assert.equal($("#action-required-section").parentElement?.id, "notifications-pane");
 });
 
-test("close click is inert while AR owns the pane", () => {
+test("close click with the card in the pane clears only the content below it (row 0c23fb54)", () => {
   const { store } = setup({ seed: HORIZ, arCount: 1 });
-  assert.equal(store.isActionRequiredInPane(), true);
+  store.open("abstract", "BELOW-THE-CARD", "Below");
   clickEl($("#content-pane-close"));
   assert.equal(store.isActionRequiredInPane(), true);
+  assert.equal(store.currentEntry(), null);
+  assert.equal($("#content-pane").hasAttribute("hidden"), false);
+  assert.ok($("#content-pane-action-slot").querySelector(".ar-widget"));
+  assert.equal($("#content-pane-body").innerHTML, "");
+  assert.equal($("#content-pane-body").hidden, true);
+  assert.equal($("#content-pane-title").textContent, "Action Required");
+});
+
+// ===========================================================================
+// Row 0c23fb54 — the card sits above the abstract or document, both visible
+// ===========================================================================
+
+test("card arriving over an open abstract: card in the slot on top, abstract kept in the body below", () => {
+  const { bus, ar, store } = setup({ seed: HORIZ, arCount: 0 });
+  store.open("abstract", "ABSTRACT-KEPT", "Kept");
+  const bodyBefore = $("#content-pane-body").firstChild;
+  ar.set(1);
+  bus.emit<StoreActionRequiredChangedPayload>({
+    type: "store_action_required_changed",
+    payload: { changeKind: "added", id_hash: "p1" },
+    source: "test", ts: 0,
+  });
+  assert.equal(store.isActionRequiredInPane(), true);
+  assert.equal($("#content-pane-action-slot").hidden, false);
+  assert.ok($("#content-pane-action-slot").querySelector(".ar-widget"));
+  assert.equal($("#content-pane-body").hidden, false);
+  assert.match($("#content-pane-body").innerHTML, /ABSTRACT-KEPT/);
+  // The body was not repainted: the same node is still there, so an iframe would not reload.
+  assert.equal($("#content-pane-body").firstChild, bodyBefore);
+  // The slot comes before the body, so the card renders on top.
+  const slot = $("#content-pane-action-slot");
+  assert.equal(slot.compareDocumentPosition($("#content-pane-body")) & Node.DOCUMENT_POSITION_FOLLOWING, Node.DOCUMENT_POSITION_FOLLOWING);
+  assert.equal($("#content-pane-title").textContent, "Action Required · Kept");
+});
+
+test("card alone in the pane: the empty body is hidden so the card takes the area", () => {
+  const { store } = setup({ seed: HORIZ, arCount: 1 });
+  assert.equal(store.isActionRequiredInPane(), true);
+  assert.equal($("#content-pane-body").hidden, true);
+  assert.equal($("#content-pane-title").textContent, "Action Required");
+});
+
+test("opening another abstract while the card shows loads it below, card untouched", () => {
+  const { store } = setup({ seed: HORIZ, arCount: 1 });
+  const widget = $("#content-pane-action-slot .ar-widget");
+  clickEl($(".abstract-indicator"));
+  assert.equal(store.isActionRequiredInPane(), true);
+  assert.equal($("#content-pane-action-slot .ar-widget"), widget);
+  assert.equal($("#content-pane-body").hidden, false);
+  assert.match($("#content-pane-body").innerHTML, /details/);
+});
+
+test("card answered: slot hidden, the content below takes the whole pane without a repaint", () => {
+  const { bus, ar, store } = setup({ seed: HORIZ, arCount: 1 });
+  store.open("doc", "/app/docs?path=lupin/x.md", "Doc X");
+  const frame = $("#content-pane-body").querySelector("iframe");
+  assert.ok(frame);
+  ar.set(0);
+  bus.emit<StoreActionRequiredChangedPayload>({
+    type: "store_action_required_changed",
+    payload: { changeKind: "responded", id_hash: "p1" },
+    source: "test", ts: 0,
+  });
+  assert.equal(store.isActionRequiredInPane(), false);
+  assert.equal($("#content-pane-action-slot").hidden, true);
+  assert.equal($("#content-pane-action-slot").children.length, 0);
+  assert.equal($("#content-pane-body").hidden, false);
+  assert.equal($("#content-pane-body").querySelector("iframe"), frame);
+  assert.equal($("#content-pane-title").textContent, "Doc X");
   assert.equal($("#content-pane").hasAttribute("hidden"), false);
 });
 
@@ -428,7 +498,7 @@ test("moveArIntoPane is idempotent (second lift no-op)", () => {
   const { store, renderer } = setup({ seed: HORIZ, arCount: 1 });
   assert.equal(store.isActionRequiredInPane(), true);
   renderer.forceRenderForTesting();   // re-applyState while still lifted
-  assert.equal($("#content-pane-body .ar-widget").parentElement?.id, "action-required-section");
+  assert.equal($("#content-pane-action-slot .ar-widget").parentElement?.id, "action-required-section");
 });
 
 test("AR lift tolerates a missing #action-required-section", () => {

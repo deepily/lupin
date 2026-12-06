@@ -98,6 +98,7 @@ function setup( approveSender?: ApproveSender, taskReader?: TaskReader, layout: 
     <aside class="content-pane" id="content-pane" hidden>
       <button id="content-pane-back" type="button" disabled>←</button><span id="content-pane-title"></span>
       <button id="content-pane-bustout" type="button">⤢</button><button id="content-pane-close" type="button">×</button>
+      <div id="content-pane-action-slot" hidden></div>
       <div id="content-pane-body"></div>
     </aside>`;
   document.body.appendChild( shell );
