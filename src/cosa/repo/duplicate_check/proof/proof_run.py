@@ -6,7 +6,7 @@ import random
 
 from cosa.repo.duplicate_check import cluster, errors as err, extract, pipeline
 from cosa.repo.duplicate_check import config as cfg_mod
-from cosa.repo.duplicate_check.proof import proof_bar
+from cosa.repo.duplicate_check.proof import plant, proof_bar
 
 # The passing record 2.json lives under the old names: io/semdup/proof-official-2026.10.31/.
 # New runs use io/duplicate-check/.
@@ -136,6 +136,7 @@ def proof_run( spec, wiring, trial=False ):
 
     Requires:
         - spec is as build_pool needs, plus seed, labels ( { pair key: bool } ), plant_failures ( pair keys both reviewers ruled not equivalent ), provenance and unsure_pairs
+        - spec may add excluded ( { pair key: { reason, leanings } } ), the unresolved pairs left out
         - wiring is as pipeline.judge_all needs, plus frozen_path, live, data_dir and clock ( a callable giving the time as text )
 
     Ensures:
@@ -146,7 +147,9 @@ def proof_run( spec, wiring, trial=False ):
         - status is "complete" with the bar figures, "incomplete" when a definition is unjudged, "labels_pending" with the pairs the reviewers still owe,
           "no_true_pairs" when no pair is labelled true, "no_common_pairs" when no pair is judged in both passes, or "no_flags" when the checker raised none
         - found, correct and the strata come from slot 0; agreement compares the two slots; slot 1's found count is reported beside slot 0's
+        - with Dart originals the record also holds dart_kinds ( planted, plant_failures, surviving per judged kind ) and the kinds with no surviving plant
         - a planted pair in plant_failures is left out of every denominator and counted, with its rate
+        - an excluded pair is left out of every denominator, flagged or not, is never owed a label, and the record's excluded holds the count and the map
         - the record carries the pool sizes as built, before any drop, and the count and ids of the server definitions left out of the candidate pool
           for carrying a scrub token
         - with trial: the record and the ledger line go to <data>/duplicate-check/proof-trial and are marked trial, so they never
@@ -168,16 +171,23 @@ def proof_run( spec, wiring, trial=False ):
     folder   = pathlib.Path( wiring[ "data_dir" ] ).joinpath( *( TRIAL_FOLDER if trial else PROOF_FOLDER ) )
     folder.mkdir( parents=True, exist_ok=True )
     failures = set( spec[ "plant_failures" ] )
+    excluded = spec.get( "excluded", {} )
+    left_out = failures | set( excluded )
     known    = {}
-    for p in spec[ "planted" ]:
-        key = label_key( p[ "rewrite" ][ "id" ], p[ "original" ][ "id" ] )
-        if key not in failures: known[ key ] = p[ "stratum" ]
+    for p in spec[ "planted" ]: known[ label_key( p[ "rewrite" ][ "id" ], p[ "original" ][ "id" ] ) ] = p[ "stratum" ]
     for p in spec[ "monolith_pairs" ]: known[ label_key( *p[ "ids" ] ) ] = f"monolith:{p[ 'source' ]}"
-    flags    = [ _flags( outcome, pool[ "canon" ] ) - failures for outcome in passes ]
-    labels   = spec[ "labels" ]
+    known    = { k: stratum for k, stratum in known.items() if k not in left_out }
+    flags    = [ _flags( outcome, pool[ "canon" ] ) - left_out for outcome in passes ]
+    labels   = { k: v for k, v in spec[ "labels" ].items() if k not in excluded }
     record   = { "config_sha": cfg[ "config_sha" ], "provenance": spec[ "provenance" ], "pool": pool[ "sizes" ], "plant_failures": { "count": len( failures ), "of": len( spec[ "planted" ] ),
                  "rate": len( failures ) / len( spec[ "planted" ] ) if spec[ "planted" ] else None, "pairs": sorted( failures ) },
                  "unjudged": [ outcome[ "unjudged" ] for outcome in passes ], "dropped_from_pool": passes[ 0 ][ "dropped" ] }
+    if excluded: record[ "excluded" ] = { "count": len( excluded ), "pairs": excluded }
+    originals = [ ( p[ "original" ], label_key( p[ "rewrite" ][ "id" ], p[ "original" ][ "id" ] ) ) for p in spec[ "planted" ] ]
+    if any( o[ "lang" ] == "dart" for o, _ in originals ):
+        table = plant.dart_kind_report( { "planted": [ o for o, _ in originals ], "plant_failures": [ o for o, k in originals if k in failures ],
+                                          "surviving": [ o for o, k in originals if k not in left_out ] } )
+        record.update( dart_kinds=table, dart_kinds_without_a_surviving_plant=[ kind for kind, row in table.items() if not row[ "surviving" ] ] )
     owed     = sorted( ( set( known ) | flags[ 0 ] ) - set( labels ) )
     scored   = flags[ 0 ] & set( labels )
     if trial: record.update( trial=True, owed=owed )
@@ -199,7 +209,7 @@ def proof_run( spec, wiring, trial=False ):
         else:
             try:
                 record.update( status="complete", bar=proof_bar.evaluate_bar( counts ) )
-                record[ "bar_without_unsure" ] = bar_without_unsure( counts, true, flags[ 0 ], labels, spec[ "unsure_pairs" ] )
+                record[ "bar_without_unsure" ] = bar_without_unsure( counts, true, flags[ 0 ], labels, [ k for k in spec[ "unsure_pairs" ] if k not in excluded ] )
             except err.DuplicateCheckError as e:
                 if e.code != err.NO_FLAGS: raise
                 record.update( status="no_flags", bar=None, detail=e.detail )

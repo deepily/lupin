@@ -177,6 +177,8 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 
 **Plan**: [**Code health in a second repo: both waves specified (2026-11-29)**](v0.2.4/2026.11.29-code-health/2026.11.29-code-health-second-repo-plan.md) — row `0e4cc1c1`, Rick's voice request. Rick's six rulings, wave 1 (duplicate check with Dart, and the librarian, on the mobile app) and wave 2 (reuse lookup), with acceptance tests, open questions and the review intake. Cheech; awaiting cascaded review, nothing built.
 
+**Review**: [**Code health in a second repo: cascade revision handoff (2026-11-29)**](v0.2.4/2026.11.29-code-health/2026.11.29-code-health-second-repo-cascade-revision-handoff.md) — row `0e4cc1c1`. What the cascaded review of the plan above changed, Rick's rulings, and the task-stub manifest. Clayton.
+
 **Plan**: [**Retiring the trust system: impact report and plan (2026-11-29)**](v0.2.4/2026.11.29-trust-system-retirement-plan.md) — row `e78c8f7f`, Rick's voice request. What goes, what must stay, the order of work and Rick's five rulings. Obsolete as of v0.2.4, removed on a v0.2.5 branch after the PR. Mr. Radio; checked by Cheech.
 
 **Explainer**: [**The trust data, and your options for fewer prompts (2026-11-29)**](v0.2.4/2026.11.29-trust-data-survey-and-automation-options.md) — row `bee4f5db`, Rick's voice request. What the trust tables hold and which of it is dead, why all six trust categories lack data, which of Rick's repeating cards could stop asking, and five options. Mr. Radio; not yet reviewed.
@@ -184,6 +186,16 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 **Explainer**: [**From online learning to principle learning: how the whole system works (2026-11-28)**](v0.2.4/2026.11.28-online-to-principle-learning-explainer.md) — Rick's broadcast `6f85356d`. One question from ask to forecast to recorded answer, the trust subsystem and how it relates, the principle learner on top, and the challenges met and ahead. Mr. Radio wrote part 1 and Cheech and Sam part 2; Chloé reviewed both parts against the code at `4ca22b82a`.
 
 **Negative result paper**: [**Learned principles did not improve forecasts of one owner's answers (2026-11-21)**](v0.2.4/2026.11.17-principle-learner-research/2026.11.21-principle-learner-negative-result-paper.md) — row `e8a6241a`. Run 2 (1,926 cards) and the four-model sample (400 cards) with Wilson intervals, exact McNemar tests and paired bootstrap intervals, the re-spin misapplication case, the lookup engine's selection effect, and a direct test of the recommended-option hypothesis.
+
+**Plan**: [**Shadow audit: empty the queue this weekend, and give random samples a fair share (2026-12-04)**](v0.2.5/2026.12.04-shadow-audit-weekend-drain-proposal.md) — row `ee2b9faf`, Rick's voice request. Four limits stop the drain (weekly cap, per-drain ceiling, lifetime limit, the local Jev ledger cap) plus a known-miss-first order. Proposes wider settings and one manual drain today, alternating random and known items, and a seeded backfill of recent lookups as random samples. Cheech.
+
+**Plan**: [**The AGY and Maria notification bridge (2026-12-03)**](v0.2.5/2026.12.03-agy-maria-notification-bridge-plan.md) — rows `d3859f8b`, `9d6f0110` and `9c1d4c6a`, Rick's voice request. AGY reaches one seat through `notify-claude-async --job-id`, and a `BaseWebSocketListener` subclass writes Maria's replies to a JSON-lines inbox that AGY polls. Cheech.
+
+**Plan**: [**The approved-job door, replacing podcast_for_rick (2026-12-02)**](v0.2.5/2026.12.02-approved-job-door-plan.md) — row `0e0e1dac`, Rick's voice request and rulings R1 to R10. One door for any registered job kind, podcasts first; the session only proposes, and a yes on a login (or a timed-out yes) starts the job on the server. Status reports become text only unless a podcast is asked for. Mr. Radio; for cascaded review.
+
+**Review**: [**The approved-job door: cascade revision handoff (2026-12-02)**](v0.2.5/2026.12.02-approved-job-door-plan-handoff.md) — row `0e0e1dac`. What the cascaded review of the plan above changed, Rick's R10, the shared-state watch pairs and the task-stub manifest. Pocholo for Mr. Radio.
+
+**Code reuse review**: [**One writer for a single session-bridge field (2026-11-30)**](v0.2.5/2026.11.30-bridge-single-field-writer-reuse-review.md) — row `951be672`. The outcome line for `set_bridge_field`.
 
 **Code reuse review**: [**The whole-card batch comparator (2026-11-27)**](v0.2.4/2026.11.27-whole-card-batch-comparator-reuse-review.md) — row `e47f63bf`. The card-text builder moved into the comparators, and the whole-card comparison that uses it.
 
@@ -205,8 +217,91 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 
 **Code reuse review**: [**The trust-subsystem defects (2026-11-28)**](v0.2.4/2026.11.28-trust-subsystem-defects-reuse-review.md) — row `3f92d0e8`. The outcome line for the ratification skip rule.
 
+**Code reuse review**: [**One submit core for answering and dismissing a prompt (2026-11-29)**](v0.2.4/2026.11.29-prompt-submit-core-reuse-review.md) — row `45f99859`. The outcome line for the one new method.
+
 **Code reuse review**: [**Run now hands the job to the host (2026-11-29)**](v0.2.4/2026.11.29-run-now-host-handoff-reuse-review.md) — row `fd3f32ce`. The outcome lines for the three new definitions.
+
+**Code reuse review**: [**Definitions with the same body in fetch_similar (2026-11-30)**](v0.2.4/2026.11.30-same-body-twins-reuse-review.md) — row `fe1e2930`. The outcome lines for the three new definitions.
+
+**Code reuse review**: [**Shared steps of the two bundle checks (2026-11-29)**](v0.2.4/2026.11.29-check-bundle-share-reuse-review.md) — row `33edaef2`. The outcome lines for the two new helpers.
+
+**Code reuse review**: [**Fleet map report reminder hook (2026-11-29)**](v0.2.4/2026.11.29-fleet-map-reminder-hook-reuse-review.md) — row `e6b902ca`. The outcome lines for the two new definitions.
+
+**Code reuse review**: [**Fleet map server side (2026-11-29)**](v0.2.4/2026.11.29-fleet-map-server-reuse-review.md) — row `e6b902ca`. The outcome lines for the new server definitions.
+
+**Code reuse review**: [**The fleet map overlay (2026-11-29)**](v0.2.4/2026.11.29-fleet-map-overlay-reuse-review.md) — row `e6b902ca`. The outcome lines for the twenty-two new definitions.
 
 **Code reuse review**: [**The test-made rows clean-up script (2026-11-28)**](v0.2.4/2026.11.28-test-made-rows-cleanup-reuse-review.md) — row `6c0cb734`. The outcome lines for the eleven new definitions.
 
 **Code reuse review**: [**The ratio gate's free creates (2026-11-28)**](v0.2.4/2026.11.28-ratio-gate-free-creates-reuse-review.md) — row `57dd9288`. The outcome line for the new setting's getter.
+
+**Code reuse review**: [**Seat teardown waits with the shared poll loop (2026-11-30)**](v0.2.5/2026.11.30-teardown-poll-until-reuse-review.md) — row `36ef872e`. The outcome line for reusing `poll_until`.
+
+**Code reuse review**: [**One access-token getter in bootMultiplexer (2026-11-30)**](v0.2.5/2026.11.30-boot-token-getter-reuse-review.md) — row `10298363`. The ruling and outcome line for `readCachedAccessToken`.
+
+**Code reuse review**: [**The secret scan reads a bare camelCase name as a name (2026-12-01)**](v0.2.5/2026.12.01-secret-scan-camelcase-name-reuse-review.md) — row `88fc8593`. The ruling and outcome line for `_is_bare_code_name`.
+
+**Code reuse review**: [**One save-and-transcribe step for the v2 audio routes (2026-11-30)**](v0.2.5/2026.11.30-v2-save-and-transcribe-reuse-review.md) — row `e2877024`. The ruling and outcome line for `_save_and_transcribe`.
+
+**Code reuse review**: [**The Python reuse follow-ups (2026-11-30)**](v0.2.5/2026.11.30-reuse-followups-python-reuse-review.md) — rows `b0d12e59`, `8329f2b6`, `fff869fa`. The rulings and outcome lines for the shared bodies.
+
+**Code reuse review**: [**Fleet map pop-up history entry, drag and resize (2026-11-30)**](v0.2.5/2026.11.30-fleet-map-popup-reuse-review.md) — row `1b006469`. The rulings and outcome lines for the four new definitions.
+
+**Code reuse review**: [**Sent messages stay in the history after a reload (2026-11-30)**](v0.2.5/2026.11.30-sent-messages-survive-reload-reuse-review.md) — row `b889f62b`. The rulings and outcome lines for the six new definitions.
+
+**Code reuse review**: [**Muted workers are sent to their manager (2026-11-30)**](v0.2.5/2026.11.30-muted-worker-routing-reuse-review.md) — row `550ee39a`. The outcome line for `_may_ask_user`.
+
+**Code reuse review**: [**Dev-database test runs take turns (2026-11-30)**](v0.2.5/2026.11.30-dev-database-run-lock-reuse-review.md) — row `b563f888`. The outcome lines for the run lock's three functions.
+
+**Code reuse review**: [**The gcloud login check (2026-12-01)**](v0.2.5/2026.12.01-gcloud-login-check-reuse-review.md) — row `505b707a`. The rulings on the new job's functions.
+
+**Code reuse review**: [**Test VM promotion at fixed windows (2026-12-04)**](v0.2.5/2026.12.04-test-promotion-windows-reuse-review.md) — row `f9a7a31a`. The rulings and outcome lines for the promotion windows and the branch pin.
+
+**Code reuse review**: [**The ascending DM inbox cursor (2026-12-05)**](v0.2.5/2026.12.05-dm-list-order-cursor-reuse-review.md) — row `8b070e4b`. The ruling and outcome line for the order and cursor check of GET /api/dm/list.
+
+**Code reuse review**: [**The task origin_ref lookup, the repeat-copy 409 and the ticket copier (2026-12-05)**](v0.2.5/2026.12.05-task-origin-ref-reuse-review.md) — row `a6d74da7`. The rulings and outcome lines for steps 1 and 2 of the VM-to-dev ticket copier.
+**Code reuse review**: [**The per-repo model transport (2026-12-05)**](v0.2.5/2026.12.05-model-transport-agy-reuse-review.md) — row `b6f06600`. The rulings and outcome lines for routing the judge and the purpose writer through AGY, and for the docstring-presence merge gate (step C0).
+
+**Code reuse review**: [**The onboarder's two parts and the cron generator's absent-checkout skip (2026-12-05)**](v0.2.5/2026.12.05-onboarder-split-and-cron-skip-reuse-review.md) — row `b6f06600`. The outcome lines for the eight new functions of step A2.
+
+**Code reuse review**: [**One builder for the operator's typed message (2026-12-01)**](v0.2.5/2026.12.01-operator-message-builder-reuse-review.md) — row `dffdb225`. The rulings and outcome lines for the shared notify-request builder.
+
+**Code reuse review**: [**One operator-account lookup for two ask doors (2026-12-02)**](v0.2.5/2026.12.02-operator-account-lookup-reuse-review.md) — row `ae386163`. The ruling and outcome line for `resolve_operator_account`.
+
+**Code reuse review**: [**One window query for the two sender-conversation loads (2026-12-02)**](v0.2.5/2026.12.02-conversation-window-query-reuse-review.md) — row `32b92878`. The rulings and outcome lines for `_resolve_conversation_anchor` and `_conversation_window_rows`.
+
+**Code reuse review**: [**One anchor parser and row dict for the two sender-conversation endpoints (2026-12-02)**](v0.2.5/2026.12.02-conversation-endpoint-helpers-reuse-review.md) — row `448810a3`. The rulings and outcome lines for `_parse_conversation_anchor` and `_notification_row`.
+
+**Code reuse review**: [**One transcribe core for the legacy and v2 audio doors (2026-12-02)**](v0.2.5/2026.12.02-legacy-transcribe-core-reuse-review.md) — row `7925b6c9`. The rulings and outcome lines for `transcribe_upload` and `save_and_transcribe`.
+
+**Code reuse review**: [**The split answer judge and its tag checks (2026-12-02)**](v0.2.5/2026.12.02-answer-split-judge-reuse-review.md) — row `bcaf9569`. The rulings and outcome lines for `answer_tagger` and `tag_checks`.
+
+**Code reuse review**: [**The duplicate check's run lock delegates to the job lock (2026-12-02)**](v0.2.5/2026.12.02-run-lock-delegation-reuse-review.md) — row `3ece6477`. Why the lock stays, on its own file, and the outcome line.
+
+**Code reuse review**: [**One reply rule for the three operator-message senders (2026-12-02)**](v0.2.5/2026.12.02-operator-message-receipt-reuse-review.md) — row `25755c00`. The ruling and outcome line for `operatorMessageReceipt`.
+
+**Code reuse review**: [**Ten definitions of the scheduled-job resilience fix (2026-12-02)**](v0.2.5/2026.12.02-job-resilience-reuse-review.md) — row `014b5287`. The rulings and outcome lines for the eight new `job_run` functions, `catch_up_schedule` and `LiveDeps.lock_since`.
+
+**Code reuse review**: [**The VM fleet settings file and the promotion throttle (2026-12-02)**](v0.2.5/2026.12.02-vm-fleet-settings-and-promotion-throttle-reuse-review.md) — row `1d07177b`. The outcome lines for the seven `fleet_operator_settings` definitions and the two new `daily_test_promotion` definitions.
+
+**Code reuse review**: [**Reading a reference condition written as text (2026-12-02)**](v0.2.5/2026.12.02-reference-conditions-reuse-review.md) — row `8a901fc7`. The ruling and outcome line for `condition_fields` in the judge validation report.
+
+**Code reuse review**: [**One TTS preview limiter for both clients (2026-12-02)**](v0.2.5/2026.12.02-tts-preview-shared-module-reuse-review.md) — row `49c239e2`. The rulings and outcome lines for `computeTtsPreview`, `truncateAtBoundary` and `publishOnWindow` in `shared/tts-preview.js`.
+
+**Code reuse review**: [**The MP3 upload answers 502 when the model server fails (2026-12-02)**](v0.2.5/2026.12.02-transcribe-upstream-502-reuse-review.md) — row `2521aaeb`. The rulings and outcome lines for `ModelServerHTTPError` in `speech_to_text_provider.py`.
+
+**Code reuse review**: [**Shadow audit parts B and C (2026-12-04)**](v0.2.5/2026.12.04-shadow-audit-parts-b-c-reuse-review.md) — row `ee2b9faf`. Rulings and outcome lines for the eight definitions parts B and C added; the backfill's own draw is folded into `duplicate_check_self_consistency.draw`.
+
+**Code reuse review**: [**Five duplicate-check rows of 4 December (2026-12-04)**](v0.2.5/2026.12.04-duplicate-check-five-rows-reuse-review.md) — rows `dfbdaf0b`, `617b2098`, `4ef40594`, `0cefc937`, `1a084710`. Rulings on 26 flagged functions; the podcast and un-park card finders now share one live-card helper.
+
+**Code reuse review**: [**The merge gate checks SEARCHED lines against the receipt's shortlist (2026-12-04)**](v0.2.5/2026.12.04-reuse-shortlist-gate-review.md) — row `39c88d5c`. The ruling and outcome line for `reuse_exit_gate.receipt_shortlist`.
+
+**Code reuse review**: [**One age helper for the arbiter (2026-12-04)**](v0.2.5/2026.12.04-arbiter-age-helper-reuse-review.md) — row `4541fbbd`. The ruling and outcome line for `fleet_data_model._age_seconds`, which `fleet_render` and `idle_roster` now call in place of their own copies.
+
+**Code reuse review**: [**The VM test server checks that its tester signs in (2026-12-02)**](v0.2.5/2026.12.02-test-vm-tester-login-reuse-review.md) — row `114e469a`. The rulings and outcome lines for `check_credentials` and `check_test_login.py`.
+
+**Code reuse review**: [**cron-job.sh picks the interpreter that can import what job_run needs (2026-12-04)**](v0.2.5/2026.12.04-cron-job-interpreter-reuse-review.md) — row `264a6318`. The ruling and outcome line for `load_runtime`.
+
+**Code reuse review**: [**Clearing a conversation keeps approval cards (2026-12-05)**](v0.2.5/2026.12.05-approval-card-clear-reuse-review.md) — bug `cfb44e86`. The rulings and outcome lines for `_hide_cards_and_delete_the_rest` and `_is_approval_card`.
+
+**Code reuse review**: [**The markdown scope lookup finds a clone by its origin remote (2026-12-05)**](v0.2.5/2026.12.05-scope-lookup-origin-name-reuse-review.md) — row `a5d550c2`. The rulings and outcome lines for `origin_repo_name` and `checkout_repo_name`.

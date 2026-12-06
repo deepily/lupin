@@ -1,13 +1,14 @@
 ---
 capability: reuse-search-terms-and-grep
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - lupin_mcp.reuse_search.SearchError@a48cf878c8
   - lupin_mcp.reuse_search.derive_terms@69c04083f6
   - lupin_mcp.reuse_search.git_grep@3e0b4afbda
   - lupin_mcp.reuse_search.run_search@cb9c58d459
   - lupin_mcp.reuse_search.receipt_source@5e24c02939
-  - lupin_mcp.reuse_search.entry_source@412a5c0b1f
+  - lupin_mcp.reuse_search.entry_source@c7de0e7bda
+  - lupin_mcp.reuse_tools.unknown_entry@e3c5857183
 ---
 # Reuse search: terms, grep and sources
 
@@ -27,4 +28,4 @@ The parts of `reuse_search.py` that [[reuse-record-search]] does not pin: how te
 ## Where the text comes from
 - `receipt_source` reads the need, language, excluded id and index hash from a stored receipt and its own snapshot, never from the live index. A receipt with no language searches every language.
 - A `fetch_similar` receipt gives its stored need text, else the entry text its snapshot holds. A receipt of any other tool raises `BAD_SEARCH_KEY`.
-- `entry_source` reads the id, signature and first docstring line of an indexed entry, public or private, with the generation's search hash. An id the generation lacks raises `UNKNOWN_ENTRY`.
+- `entry_source` reads the id, signature and first docstring line of an indexed entry, public or private, with the generation's search hash. An id the generation lacks raises `UNKNOWN_ENTRY`. When the id has no repo prefix and the generation's ids carry one, the detail names the id to send, such as `lupin-mobile:lib.app.f`. `reuse_tools.unknown_entry` builds that refusal, and `fetch_similar` and a sweep's exclude id give it too.

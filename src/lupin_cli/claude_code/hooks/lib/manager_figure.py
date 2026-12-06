@@ -136,6 +136,20 @@ def is_manager_figure( session_id, environ=None, _find_path=find_session_path_by
     """
     role, persona_name, implicit_flag = _read_bridge_fields( session_id, _find_path=_find_path )
 
+    return figure_from_fields( role, persona_name, implicit_flag, environ )
+
+
+def figure_from_fields( role, persona_name, implicit_flag, environ=None ) -> bool:
+    """
+    The manager-figure predicate over bridge fields a caller has already read.
+
+    Requires:
+        - role, persona_name and implicit_flag are the bridge's values, or None where absent
+
+    Ensures:
+        - returns True iff role is "manager" or the implicit source holds, as is_manager_figure says
+        - reads no file and never raises
+    """
     if role == MANAGER_ROLE:
         return True
 

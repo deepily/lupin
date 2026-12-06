@@ -14,6 +14,9 @@ from tests.unit.test_duplicate_check_score_run import FakeBackend
 from tests.unit.test_librarian_tick import cron   # noqa: F401  (fixture: the fake crontab and the fake lock)
 
 
+# Lupin's repo context, the three fields the filing reads.
+CONTEXT = { "task_project": "lupin", "title_prefix": "[LUPIN]", "accountable_manager": "cheech" }
+
 class LimitedBackend( FakeBackend ):
     """A backend whose service refuses every call for its rate limit."""
 
@@ -284,8 +287,8 @@ class Board:
         return self.held_ok, 200, { "tasks": self.held if not params[ "offset" ] else [], "has_more": len( self.held ) > 0 and not params[ "offset" ] }
 
 
-def row( rid, status, key="epic:dupcheck-run-0123456789abcdef", by="cheech (duplicate-check-daily)" ):
-    return { "id": rid, "status": status, "created_by": by, "correlation_key": key }
+def row( rid, status, key="epic:dupcheck-run-0123456789abcdef", by="cheech (duplicate-check-daily)", project="lupin" ):
+    return { "id": rid, "status": status, "created_by": by, "correlation_key": key, "project": project }
 
 
 def test_the_store_count_finds_the_rows_that_carry_the_mark_held_ones_included_and_counts_the_open_ones():
@@ -299,10 +302,29 @@ def test_the_store_count_finds_the_rows_that_carry_the_mark_held_ones_included_a
     assert set( other.keys ) == { "own" }, "no key given: the client's own key is read once and used for every read"
 
 
+
+def test_the_held_rows_are_read_through_the_shared_pager( monkeypatch ):
+    from lupin_cli.claude_code.hooks.lib import task_store_client as tsc
+    seen = [ ]
+    real = tsc.query_all_pages
+    monkeypatch.setattr( tsc, "query_all_pages", lambda *a, **k: seen.append( ( a[ 2 ], k[ "query" ].__self__ ) ) or real( *a, **k ) )
+    board = Board( [ ], [ row( "d", "not_approved" ) ] )
+    assert dd.live_rows_by_mark( { }, "k", board ) == { "found": 1, "open": 1 }
+    assert seen == [ ( { "status": "not_approved", "project": "lupin" }, board ) ]
+
 def test_the_store_count_is_none_when_the_store_cannot_be_read_in_full( monkeypatch ):
     assert dd.live_rows_by_mark( { }, "k", Board( [ ], [ ], cut=True ) ) is None, "a truncated board is no answer"
     assert dd.live_rows_by_mark( { }, "k", Board( [ ], [ ], held_ok=False ) ) is None
     assert dd.live_rows_by_mark( { }, "k", Board( [ ], [ ], boom=True ) ) is None
+    stalled, calls = Board( [ ], [ ] ), [ ]
+    def stalled_page( settings, api_key, params ):
+        """Ensures: answers "more pages, no rows" and records the call; a second call raises."""
+        calls.append( params )
+        if len( calls ) > 1: raise AssertionError( "the held read was asked twice: the pager is looping on a stalled page" )
+        return True, 200, { "tasks": [ ], "has_more": True }
+    stalled.query_tasks = stalled_page
+    assert dd.live_rows_by_mark( { }, "k", stalled ) is None, "a held page that says has_more with no rows is a short read, not a count"
+    assert len( calls ) == 1, "the pager stops at the stalled page; the function swallows exceptions, so the count of calls is the witness"
     from lupin_cli.claude_code.hooks.lib import task_store_settings
     monkeypatch.setattr( task_store_settings, "load_task_store_settings", lambda: { } )
     assert dd.live_rows_by_mark( None, None, Board( [ ], [ ], boom=True ) ) is None, "settings are loaded when none are given, and a failing read gives no count"
@@ -320,7 +342,7 @@ def test_the_job_summary_is_rewritten_after_each_invocation_with_the_store_count
     assert dd.main( argv, parts=parts_of( tmp_path, rows_by_mark=broken ), now=NOW + datetime.timedelta( hours=1 ), out=lambda t: None ) == 0
     fix = json.loads( ( folder / "job-summary.json" ).read_text() )[ "fix_debt" ]
     assert ( fix[ "found_by_mark" ], fix[ "gap" ] ) == ( None, None ), "an unread store is a null, never a zero"
-    monkeypatch.setattr( dd.status_mod, "write_job_summary", lambda f, n, r: ( _ for _ in () ).throw( OSError( "disk full" ) ) )
+    monkeypatch.setattr( dd.status_mod, "write_job_summary", lambda f, n, r, own_mark: ( _ for _ in () ).throw( OSError( "disk full" ) ) )
     assert dd.main( argv, parts=parts_of( tmp_path ), now=NOW + datetime.timedelta( hours=2 ), out=lambda t: None ) == 0
     assert "the job summary was not written: OSError: disk full" in capsys.readouterr().err
 
@@ -433,8 +455,8 @@ def test_the_mark_is_the_filers_key_prefix_so_a_persona_stamped_row_still_counts
     import lupin_mcp.duplicate_check_status as ds
     assert ds.OWN_MARK == "prefix:" + ff.KEY_PREFIX == "prefix:epic:dupcheck-"
     stamped = ff.triage_payload( [ { "id": "d-1", "name": "a1", "file": "a.py", "line": 3, "text": "def a1(): pass", "others": [ ],
-                                     "window": { "start": "aaa", "end": "bbb" } } ], { "owner": "cheech", "note": "n" }, datetime.date( 2026, 11, 9 ) )
-    board = Board( [ { "id": "x", "status": "queued", "created_by": stamped[ "created_by" ], "correlation_key": stamped[ "correlation_key" ] } ], [ ] )
+                                     "window": { "start": "aaa", "end": "bbb" } } ], { "owner": "cheech", "note": "n" }, datetime.date( 2026, 11, 9 ), { "task_project": "lupin", "title_prefix": "[LUPIN]", "accountable_manager": "cheech" } )
+    board = Board( [ { "id": "x", "status": "queued", "created_by": stamped[ "created_by" ], "correlation_key": stamped[ "correlation_key" ], "project": stamped[ "project" ] } ], [ ] )
     assert dd.live_rows_by_mark( { }, "k", board ) == { "found": 1, "open": 1 }
 
 
@@ -527,3 +549,118 @@ def test_the_live_limit_of_13_nov_through_the_real_transport_backs_the_run_off_w
     assert doc[ "rate_limited" ] == 1 and doc[ "judge_calls" ] == 1 and doc[ "backoff_until" ] is not None
     skipped = dd.run( repo, NOW + datetime.timedelta( hours=1 ), "cron", 10, "/bin/claude", parts_of( tmp_path ) )
     assert skipped[ "status" ] == "skipped"
+
+
+def test_the_count_for_another_repo_reads_its_project_and_leaves_out_other_projects_rows_with_the_same_prefix():
+    board = Board( [ row( "a", "queued", key="epic:dupcheck-app-run-1", project="app" ), row( "b", "queued", key="epic:dupcheck-app-run-2" ) ], [ ] )
+    assert dd.live_rows_by_mark( { }, "k", board, project="app", prefix="epic:dupcheck-app-" ) == { "found": 1, "open": 1 }
+    assert board.asked[ 0 ][ "project" ] == "app"
+    lupins = Board( [ row( "a", "queued" ), row( "m", "queued", key="epic:dupcheck-lupin-mobile-run-1", project="lupin-mobile" ) ], [ ] )
+    assert dd.live_rows_by_mark( { }, "k", lupins ) == { "found": 1, "open": 1 }, "the mobile rows share Lupin's prefix and are not Lupin's"
+
+
+def test_every_notice_after_a_run_names_the_folders_repo_and_links_its_status_page( tmp_path ):
+    folder = tmp_path / "app" / "code-health" / "duplicate-check-daily"
+    folder.mkdir( parents=True )
+    hooks = Hooks()
+    parts = { "urgent": hooks.hook( "urgent" ), "noter": hooks.hook( "noter" ) }
+    docs  = [ { "status": "failed", "stage": "judging", "error": "x", "trigger": "cron", "mode": "daily", "started_at": NOW.isoformat(), "judge_calls": 20, "judged": 0 },
+              { "status": "carried", "trigger": "cron", "mode": "daily", "started_at": NOW.isoformat(), "judge_calls": 3, "judged": 1, "left_to_judge": [ "a" ],
+                "rate_limited": 1, "backoff_until": "2026-11-07T13:30:00+00:00" },
+              { "status": "skipped", "note": "budget spent", "trigger": "cron", "mode": "daily", "started_at": NOW.isoformat() } ]
+    dd.announce( parts, folder, docs, NOW, "2020-01-01" )
+    spoken = [ s[ 1 ] for s in hooks.sent ]
+    for kind in ( "run on app failed", "run on app hit the rate limit", "run on app made 20 calls and judged none", "on app: slot skipped: budget spent", "backlog of app now reaches zero" ):
+        assert any( kind in s for s in spoken ), kind
+    assert all( "/app/duplicate-check?repo=app" in s[ 2 ] for s in hooks.sent )
+
+
+@pytest.mark.parametrize( "refusal, previous", [ ( dd.BRANCH_CHANGED, "old" ), ( dd.COMMIT_NOT_ON_BRANCH, None ), ( dd.STALE_BRANCH, None ), ( dd.MISSING_BRANCH, None ) ] )
+def test_every_refusal_alert_names_the_repo_and_the_job_row_to_edit( refusal, previous ):
+    doc = { "refusal": refusal, "branch": "wip-1", "previous": previous, "idle_days": 4, "newest": "wip-2", "newest_at": "t" }
+    command = dd.reinstall_command( "/main", "/py", 1, "c", "wip-2", job="duplicate-check-app" )
+    spoken, abstract = dd.refusal_message( doc, command, "app", "duplicate-check-app", "/main/app" )
+    assert "on app refused to run" in spoken and "/app/duplicate-check?repo=app" in abstract and "duplicate-check-app" in abstract
+    if refusal in dd.CONTINUITY: assert "--to-commit <commit> --root /main/app`" in abstract
+
+
+def test_the_rising_alert_names_the_repo( repo, tmp_path ):
+    folder = tmp_path / "rise"
+    folder.mkdir()
+    dd.history.append_line( folder, dd.history.line_of( { "status": "carried", "trigger": "cron", "mode": "daily", "started_at": NOW.isoformat(), "left_to_judge": [ 1 ] }, "" ) )
+    sent = []
+    dd.rising_guard( folder, { "status": "carried", "trigger": "cron", "mode": "daily", "left_to_judge": [ 1, 2 ] }, NOW + datetime.timedelta( hours=1 ), 1, lambda s, a: sent.append( ( s, a ) ), "app" )
+    assert "on app is falling behind" in sent[ 0 ][ 0 ] and "?repo=app" in sent[ 0 ][ 1 ]
+
+
+def test_the_live_notice_is_sent_from_the_repos_sender():
+    seen = []
+    def query( base, key, path, params ): seen.append( params ); return 200, ""
+    assert dd.live_notifier( "s", "a", environ={ }, query=query, api_key=lambda: "k", target_of=lambda e: "rick@x", repo="app" ) is True
+    assert seen[ 0 ][ "sender_id" ] == "claude.code@app.deepily.ai#duplicate-check-daily"
+
+
+def owner_notice( monkeypatch, delivered=True, rick=True ):
+    """Ensures: stands in for both senders and the context, and returns what each was sent."""
+    sent = { "dm": [], "rick": [] }
+    monkeypatch.setattr( dd.chs, "repo_context", lambda root: { "triage_owner": "Sam" } )
+    monkeypatch.setattr( dd.lt, "notify_owner", lambda persona, text, environ, **kw: sent[ "dm" ].append( ( persona, text, kw ) ) or delivered )
+    monkeypatch.setattr( dd, "live_notifier", lambda spoken, abstract, **kw: sent[ "rick" ].append( kw ) or rick )
+    return sent
+
+
+def test_another_repos_note_goes_to_its_triage_owner_only_and_a_failure_to_rick_too( monkeypatch ):
+    sent = owner_notice( monkeypatch )
+    assert dd.live_owner_notice( "s", "a", "/main/app", "app" ) is True
+    assert sent[ "rick" ] == [] and sent[ "dm" ] == [ ( "Sam", "s\na", { "project": "app", "sender": dd.DM_SENDER } ) ]
+    assert dd.live_owner_notice( "s", "a", "/main/app", "app", priority="urgent" ) is True
+    assert sent[ "rick" ] == [ { "priority": "urgent", "repo": "app" } ] and len( sent[ "dm" ] ) == 2
+
+
+def test_an_alert_one_side_did_not_get_is_not_reported_as_delivered( monkeypatch ):
+    owner_notice( monkeypatch, delivered=False )
+    assert dd.live_owner_notice( "s", "a", "/main/app", "app", priority="high" ) is False
+    sent = owner_notice( monkeypatch, rick=False )
+    assert dd.live_owner_notice( "s", "a", "/main/app", "app", priority="high" ) is False and len( sent[ "dm" ] ) == 1
+
+
+def test_a_repo_with_no_readable_owner_still_alerts_rick( monkeypatch ):
+    sent = owner_notice( monkeypatch )
+    def unreadable( root ): raise ValueError( "no owner" )
+    monkeypatch.setattr( dd.chs, "repo_context", unreadable )
+    assert dd.live_owner_notice( "s", "a", "/main/app", "app", priority="high" ) is False and len( sent[ "rick" ] ) == 1 and sent[ "dm" ] == []
+
+
+APP_ROW = { "job": "duplicate-check-app", "repo": "app", "correlation_key": "epic:dupcheck-app-" }
+
+
+def test_another_repos_live_parts_file_count_and_notify_under_its_row( tmp_path, monkeypatch ):
+    monkeypatch.setenv( "DEEPILY_DATA_DIR", str( tmp_path / "data" ) )
+    root = tmp_path / "app"
+    root.mkdir()
+    parts = dd.live_parts( root, APP_ROW )
+    assert ( parts[ "repo" ], parts[ "job" ], parts[ "key_prefix" ] ) == ( "app", "duplicate-check-app", "epic:dupcheck-app-" )
+    assert parts[ "filer" ].func is dd.live_filer and parts[ "filer" ].keywords == { "root": root, "prefix": "epic:dupcheck-app-" }
+    assert parts[ "rows_by_mark" ].keywords == { "project": "app", "prefix": "epic:dupcheck-app-" }
+    assert { parts[ k ].func for k in ( "notifier", "urgent", "noter" ) } == { dd.live_owner_notice }
+    assert [ parts[ k ].keywords.get( "priority" ) for k in ( "notifier", "urgent", "noter" ) ] == [ "high", "urgent", None ]
+
+
+@pytest.mark.parametrize( "row", [ { "job": "j", "repo": "app" }, { "job": "j", "repo": "app", "correlation_key": "" } ] )
+def test_a_row_of_another_repo_with_no_key_prefix_is_refused( row ):
+    with pytest.raises( ValueError, match="no correlation_key" ):
+        dd.live_parts( None, row )
+
+
+@pytest.mark.parametrize( "name, jobs, reason", [ ( None, [ ], "no LUPIN_JOB_NAME" ), ( "duplicate-check-app", [ { "job": "duplicate-check-app", "repo": "app" } ], "no correlation_key" ) ] )
+def test_the_command_refuses_a_run_it_cannot_name_and_runs_nothing( tmp_path, monkeypatch, name, jobs, reason ):
+    monkeypatch.setenv( "DEEPILY_DATA_DIR", str( tmp_path / "data" ) )
+    root = tmp_path / "app"
+    root.mkdir()
+    dd.git( root, "init", "-q" )
+    monkeypatch.setattr( dd.model_transport, "configure", lambda path=None: None )
+    monkeypatch.setattr( dd.jr, "load_registry", lambda code: { "jobs": jobs } )
+    said = []
+    environ = {} if name is None else { "LUPIN_JOB_NAME": name }
+    assert dd.main( [ "--root", str( root ), "--cap", "1", "--claude-cli-path", "c" ], environ=environ, err=said.append, out=lambda t: None ) == 1
+    assert reason in said[ 0 ] and not ( tmp_path / "data" ).exists()

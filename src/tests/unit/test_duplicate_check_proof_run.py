@@ -466,3 +466,26 @@ def test_a_record_with_no_bar_has_no_second_bar(tmp_path):
     toy.spec[ "labels" ] = { k: False for k in toy.all_labels() }
     record = pr.proof_run( toy.spec, toy.wiring )
     assert record[ "status" ] == "no_true_pairs" and "bar_without_unsure" not in record
+
+
+def test_an_excluded_pair_leaves_every_denominator_and_is_recorded(tmp_path):
+    toy             = Toy( tmp_path )
+    toy.spec[ "labels" ] = toy.all_labels()
+    whole           = pr.proof_run( toy.spec, toy.wiring )
+    out             = toy.key( "r1", "o1" )
+    entry           = { "reason": "excluded: unresolved, a test ruling", "leanings": { "a": True, "b": False } }
+    toy.spec.update( excluded={ out: entry }, unsure_pairs=[ out ] )
+    record          = pr.proof_run( toy.spec, toy.wiring )
+    assert record[ "status" ] == "complete" and record[ "excluded" ] == { "count": 1, "pairs": { out: entry } }
+    assert record[ "counts" ][ "true_pairs" ] == whole[ "counts" ][ "true_pairs" ] - 1 and record[ "counts" ][ "flags" ] == whole[ "counts" ][ "flags" ] - 1
+    assert record[ "bar_without_unsure" ][ "unsure_pairs" ] == 0 and "excluded" not in whole
+
+
+def test_an_excluded_pair_is_not_owed_a_label_and_one_left_in_without_a_label_is(tmp_path):
+    toy    = Toy( tmp_path )
+    out    = toy.key( "r1", "d3" )
+    toy.spec[ "labels" ] = { k: v for k, v in toy.all_labels().items() if k != out }
+    owing  = pr.proof_run( toy.spec, toy.wiring )
+    assert owing[ "status" ] == "labels_pending" and owing[ "owed" ] == [ out ]
+    toy.spec[ "excluded" ] = { out: { "reason": "r", "leanings": {} } }
+    assert pr.proof_run( toy.spec, toy.wiring )[ "status" ] == "complete"

@@ -1208,6 +1208,57 @@ print( "OK", end="" )
 PY
 }
 
+# ── pfv_cc_hooks_status ──────────────────────────────────────────────────────
+# Does a Claude Code settings file hold every hook the repo's template carries?
+#
+# Row 264a6318: the VM held all 8 hook event types and still lacked the template's SessionStart hook
+# that installs the context tick, so nobody was told when a session passed its budget. Counting event
+# types was not enough. Shared by preflight D8 and install-voice's post-install readback, so the two
+# cannot disagree about what "installed" means.
+#
+# Requires:
+#   - $1 is the settings.json path, $2 the hooks template path, $3 the directory holding merge_cc_hooks.py
+# Ensures:
+#   - prints OK and returns 0 when all 8 event types are present and every template hook command is
+#     present under its event (compared by merge_cc_hooks.normalise_command, so the interpreter
+#     spelling is no difference)
+#   - prints the missing event types, comma-separated, and returns 1 when any type is missing
+#   - prints ABSENT:<event> <script>, ... and returns 1 when a template hook command is missing
+#   - prints UNREADABLE and returns 2 when the settings file cannot be read
+#   - prints ERR and returns 3 when it is not parseable JSON
+#   - prints NOTEMPLATE and returns 4 when the template or the helper cannot be read: never a pass
+pfv_cc_hooks_status() {
+    local settings="$1" template="$2" libdir="$3"
+    [ -r "$settings" ] || { printf 'UNREADABLE'; return 2; }
+    python3 - "$settings" "$template" "$libdir" <<'PY'
+import sys, json, os
+want = {"SessionStart","SessionEnd","UserPromptSubmit","PreToolUse","PostToolUse","Stop","Notification","PermissionRequest"}
+try:
+    hooks = json.load( open( sys.argv[1] ) ).get( "hooks", {} ) or {}
+except Exception:
+    print( "ERR", end="" ); raise SystemExit( 3 )
+types = ",".join( sorted( want - set( hooks ) ) )
+if types:
+    print( types, end="" ); raise SystemExit( 1 )
+try:
+    sys.path.insert( 0, sys.argv[3] )
+    from merge_cc_hooks import commands_by_event, normalise_command
+    template = json.load( open( sys.argv[2] ) )[ "hooks" ]
+except Exception:
+    print( "NOTEMPLATE", end="" ); raise SystemExit( 4 )
+def script_of( command ):
+    # The first word naming a .py file, by its base name; the whole command when there is none.
+    words = [ w.strip( '"' ) for w in command.split() ]
+    return next( ( os.path.basename( w ) for w in words if w.endswith( ".py" ) ), command )
+live   = { event: { normalise_command( c ) for c in cmds } for event, cmds in commands_by_event( hooks ).items() }
+absent = [ f"{event} {script_of( c )}" for event, cmds in sorted( commands_by_event( template ).items() )
+           for c in cmds if normalise_command( c ) not in live.get( event, set() ) ]
+if absent:
+    print( "ABSENT:" + ", ".join( absent ), end="" ); raise SystemExit( 1 )
+print( "OK", end="" )
+PY
+}
+
 # ── pfv_flow_ratio_status ────────────────────────────────────────────────────
 # The test host's closed-vs-new ratio gate values, as RULED 2026-09-30 ~19:58 EDT (row 08691779,
 # Mr. Radio's call, Rick delegated it): window 24h, allow_below 2.0. A near-empty store needs the
@@ -1452,6 +1503,34 @@ pfv_compose_service() {
     printf '%s\n' "$found"
 }
 
+# ── pfv_compose_container_block ─────────────────────────────────────────────
+# Name the INI block the compose file gives a container.
+#   pfv_compose_container_block <compose_file> <container_name>
+# Finds the service through pfv_compose_service, then reads the config_block_id token of the
+# LUPIN_CONFIG_MGR_CLI_ARGS line inside that service. Plain awk, because the VM host has no
+# PyYAML for preflight to lean on. Both environment forms compose accepts are read:
+# `KEY: "value"` and `- KEY=value`.
+#
+# Ensures:
+#   - prints the block id with no newline and returns 0
+#   - returns 1 and prints nothing when the file cannot be read or no service has that container_name
+#   - returns 2 and prints nothing when the service sets no LUPIN_CONFIG_MGR_CLI_ARGS, sets it twice,
+#     or sets it with no config_block_id token
+pfv_compose_container_block() {
+    local file="$1" container="$2" service lines
+    service="$( pfv_compose_service "$file" "$container" )" || return 1
+    lines="$( awk -v want="$service" '
+        /^services:/                                   { in_services = 1; next }
+        in_services && /^[^ #]/                        { in_services = 0 }
+        in_services && /^  [A-Za-z0-9_.-]+:[ ]*(#.*)?$/ { s = $1; sub( /:$/, "", s ); here = ( s == want ); next }
+        in_services && here && /^[ \t]*-?[ \t]*LUPIN_CONFIG_MGR_CLI_ARGS[ \t]*[:=]/ { print }' "$file" )"
+    [ "$( printf '%s' "$lines" | grep -c . )" -eq 1 ] || return 2
+    lines="${lines#*LUPIN_CONFIG_MGR_CLI_ARGS}"
+    lines="${lines#*[:=]}"
+    lines="$( printf '%s' "$lines" | tr -d "\"'" )"
+    pfv_config_block_id "$lines" || return 2
+}
+
 # ── pfv_test_login_env_status ────────────────────────────────────────────────
 # Does the VM's env file supply the test role's password?
 #
@@ -1500,10 +1579,10 @@ pfv_jev_key_status() {
 }
 
 # ── pfv_cron_status ──────────────────────────────────────────────────────────
-# Is the reuse-vector-refresh cron line in the crontab text? (row c22e5ec1)
+# Is the reuse-vector-refresh-lupin cron line in the crontab text? (row c22e5ec1)
 # `lupin-vm.sh install-refresh-cron vm` is a separate by-hand step and nothing said whether it had run.
-# cron_generate writes `<schedule> <entry script> vector-refresh cron >> <log> 2>&1 # reuse-vector-refresh`;
-# the predicate is a line that is not a comment, runs `vector-refresh cron`, and ends in that tag.
+# cron_generate writes `<schedule> <entry script> vector-refresh-lupin cron >> <log> 2>&1 # reuse-vector-refresh-lupin`;
+# the predicate is a line that is not a comment, runs `vector-refresh-lupin cron`, and ends in that tag.
 #
 # Requires:
 #   - $1 is the output of `crontab -l` (empty when there is no crontab)
@@ -1511,10 +1590,31 @@ pfv_jev_key_status() {
 #   - prints PRESENT and returns 0 when such a line exists
 #   - prints ABSENT and returns 1 otherwise, including for empty text and for a commented-out line
 pfv_cron_status() {
-    if grep -Eq '^[[:space:]]*[^#[:space:]].* vector-refresh cron .*# reuse-vector-refresh[[:space:]]*$' <<< "${1:-}"; then
+    if grep -Eq '^[[:space:]]*[^#[:space:]].* vector-refresh-lupin cron .*# reuse-vector-refresh-lupin[[:space:]]*$' <<< "${1:-}"; then
         printf 'PRESENT'; return 0
     fi
     printf 'ABSENT'; return 1
+}
+
+# ── pfv_cron_python_status ───────────────────────────────────────────────────
+# Which interpreter does cron-job.sh run a job with, and is there one at all? (row 264a6318)
+# Every cron job goes through cron-job.sh, which uses the first candidate venv that can import what job_run needs.
+# On the test VM the checkout's .venv is the arbiter venv, which lacks requests, so the context tick crashed on
+# every run until the script learned to skip it. This asks the script itself (`--which-python`) rather than
+# restating its rule, and runs it the way cron does: without LUPIN_ROOT or PYTHONPATH.
+#
+# Requires:
+#   - $1 is the path of a cron-job.sh
+# Ensures:
+#   - prints OK:<interpreter> and returns 0 when the script names an interpreter
+#   - prints NONE:<the script's last stderr line> and returns 1 when no candidate qualifies
+#   - prints OLD and returns 2 when the file is unreadable or predates --which-python, so nothing was asked
+pfv_cron_python_status() {
+    local script="${1:-}" out rc
+    if [ ! -r "$script" ] || ! grep -Fq -- '--which-python' "$script"; then printf 'OLD'; return 2; fi
+    out="$( env -u LUPIN_ROOT -u PYTHONPATH bash "$script" --which-python 2>&1 )"; rc=$?
+    if [ "$rc" -eq 0 ]; then printf 'OK:%s' "$( tail -n 1 <<< "$out" )"; return 0; fi
+    printf 'NONE:%s' "$( tail -n 1 <<< "$out" )"; return 1
 }
 
 # ── pfv_overlay_present ──────────────────────────────────────────────────────
@@ -1527,6 +1627,70 @@ pfv_cron_status() {
 #   - returns 0 when a line equals $2 exactly (a longer name that merely contains it does not count), else 1
 pfv_overlay_present() {
     grep -Fxq -- "$2" <<< "${1:-}"
+}
+
+# ── pfv_kernel_check_verdict ─────────────────────────────────────────────────
+# Read the Lupin kernel's settings checker by its exit code AND its own words (row a863ee87). Python exits 1 on a
+# crash too, so the code alone cannot tell a named fault from a broken checker.
+#
+# Requires:
+#   - $1 is the checker's exit code; $2 is its output
+# Ensures:
+#   - prints CLEAN and returns 0 for exit 0 whose last count line reads "0 faults"
+#   - prints FAULT and returns 1 for exit 1 whose last count line reads "N faults" with N above 0 and whose output
+#     has at least one line starting "fault"
+#   - prints UNCHECKED and returns 3 for anything else: a traceback, no count line, or a count that disagrees with
+#     the exit code
+pfv_kernel_check_verdict() {
+    local rc="$1" out="${2:-}" n
+    n="$( printf '%s\n' "$out" | sed -n 's/^\([0-9][0-9]*\) faults\{0,1\} in .*/\1/p' | tail -n 1 )"
+    if [ "$rc" = "0" ] && [ "$n" = "0" ]; then printf 'CLEAN'; return 0; fi
+    if [ "$rc" = "1" ] && [ -n "$n" ] && [ "$(( 10#$n ))" -gt 0 ] && grep -q '^fault' <<< "$out"; then
+        printf 'FAULT'; return 1
+    fi
+    printf 'UNCHECKED'; return 3
+}
+
+# ── pfv_login_pair_fingerprint ───────────────────────────────────────────────
+# Fingerprint the login pair a shell file exports, without printing, exporting or passing on either value.
+#
+# Requires:
+#   - $1 is a path; $2 is a variable prefix, so the file's `export <prefix>_EMAIL=` and `export <prefix>_PASSWORD=`
+#     lines are read
+# Ensures:
+#   - prints "<email fingerprint> <password fingerprint>", each the first 12 characters of a sha256, and returns 0
+#     when both lines are there and neither value is empty
+#   - the last line of each wins, as it does when the file is sourced
+#   - the two lines are evaluated in a subshell with an empty environment, and the values reach sha256sum on a pipe,
+#     never on a command line
+#   - returns 1 printing nothing when the file is unreadable or either value is missing or empty
+pfv_login_pair_fingerprint() {
+    local file="$1" prefix="$2"
+    [ -r "$file" ] || return 1
+    {
+        grep -E "^[[:space:]]*export[[:space:]]+${prefix}_EMAIL=" "$file" 2>/dev/null | tail -1
+        grep -E "^[[:space:]]*export[[:space:]]+${prefix}_PASSWORD=" "$file" 2>/dev/null | tail -1
+    } | env -i PATH="$PATH" PFV_PREFIX="$prefix" bash -c '
+        eval "$( cat )" >/dev/null 2>&1
+        em="${PFV_PREFIX}_EMAIL"; pw="${PFV_PREFIX}_PASSWORD"
+        [ -n "${!em:-}" ] && [ -n "${!pw:-}" ] || exit 1
+        printf "%s %s" "$( printf %s "${!em}" | sha256sum | cut -c1-12 )" "$( printf %s "${!pw}" | sha256sum | cut -c1-12 )"
+    '
+}
+
+# ── pfv_login_pair_match ─────────────────────────────────────────────────────
+# Compare two pairs pfv_login_pair_fingerprint printed.
+#
+# Requires:
+#   - $1 and $2 are "<email fingerprint> <password fingerprint>"
+# Ensures:
+#   - prints SAME, EMAIL, PASSWORD or BOTH (what differs) and returns 0 only for SAME
+pfv_login_pair_match() {
+    local a_em="${1%% *}" a_pw="${1#* }" b_em="${2%% *}" b_pw="${2#* }"
+    if [ "$a_em" = "$b_em" ] && [ "$a_pw" = "$b_pw" ]; then printf 'SAME'; return 0; fi
+    if [ "$a_em" != "$b_em" ] && [ "$a_pw" != "$b_pw" ]; then printf 'BOTH'; return 1; fi
+    [ "$a_em" != "$b_em" ] && printf 'EMAIL' || printf 'PASSWORD'
+    return 1
 }
 
 # ── pfv_test_login_email ─────────────────────────────────────────────────────

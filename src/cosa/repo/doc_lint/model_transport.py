@@ -5,6 +5,9 @@ Bounded Claude Code: in-process sdk_query with tools=[], so the Max plan covers 
 model can only emit text. The firewalled per-token SDK is never used here. Bounded CC has no
 temperature setting, so callers get determinism from strict parsing and repeat-run checks.
 
+The SDK is imported on the first Claude call, never at load. So a host with agy and no SDK can
+still import this module and call agy.
+
 Every call is hermetic. The Claude Code subprocess otherwise loads the operator's CLAUDE.md, MCP
 servers, hooks and memory. A measured model would then answer under instructions that are not
 in the prompt. The isolation profile below turns each of those off. It is hashed into every
@@ -33,11 +36,45 @@ import threading
 import time
 import uuid
 
-from claude_agent_sdk import ClaudeAgentOptions, AssistantMessage, ResultMessage, TextBlock, query as sdk_query
-
 import cosa.utils.util as cu
 from cosa.agents.shared.sdk_error_result import LOGIN_MARKERS, login_hint
 from cosa.orchestration.agy import runtime as agy_runtime
+
+# The SDK names this module uses, mapped to their names in claude_agent_sdk. The SDK is loaded only on
+# the Claude route, so a host with agy and no SDK can still import this module and call agy.
+SDK_NAMES = { "ClaudeAgentOptions": "ClaudeAgentOptions", "AssistantMessage": "AssistantMessage", "ResultMessage": "ResultMessage",
+              "TextBlock": "TextBlock", "sdk_query": "query" }
+
+
+def load_claude_sdk():
+    """
+    Import claude_agent_sdk and bind the names in SDK_NAMES as module globals.
+
+    Ensures:
+        - every name in SDK_NAMES is a module global after the call
+        - a name a test has already set, such as a patched sdk_query, is kept, not replaced
+
+    Raises:
+        - ImportError when claude_agent_sdk is not installed
+    """
+    import claude_agent_sdk
+    for local, remote in SDK_NAMES.items(): globals().setdefault( local, getattr( claude_agent_sdk, remote ) )
+
+
+def __getattr__( name ):
+    """
+    Load the SDK the first time another module reads one of its names from this one.
+
+    Ensures:
+        - returns the SDK object for a name in SDK_NAMES, binding all of them
+    Raises:
+        - AttributeError for any other missing name
+        - ImportError when claude_agent_sdk is not installed
+    """
+    if name not in SDK_NAMES: raise AttributeError( f"module {__name__!r} has no attribute {name!r}" )
+    load_claude_sdk()
+    return globals()[ name ]
+
 
 # With tools=[] there is nothing to permit. "plan" would put the model in plan mode and change
 # what it writes (podcast_generator/api_client.py documents the failure), so it is "default".
@@ -128,7 +165,12 @@ AGY_SCRATCH_PARENT = None
 # With agy's default agent a model can answer by trying a tool, such as a shell command to look at a
 # file the docstring names; print mode refuses it and the answer comes back blank. It also carries
 # about 13,000 input tokens of agent instructions and tool definitions a call, against about 3,400 here
-# (both measured on agy 1.2.17 with a one-line prompt).
+# (both measured on agy 1.2.17 with a one-line prompt). Under this agent agy 1.5.25 reported 1,952
+# input tokens for a one-line prompt to gemini-4-neon-low on the test VM. agy's changelog says
+# `excludeDefaultComponents: true` opts a custom agent out of default prompt sections and built-in tools.
+# With it and runtime.LOCKDOWN_SETTINGS the same prompt cost 417 input tokens. A prompt asking for a file
+# got the reply that the model has no tools, with no tool step and no file written. The init event still
+# listed about sixty tools.
 AGY_AGENT_NAME = "lupin-text-only"
 AGY_AGENT_PATH = os.path.join( ".agents", "agents", AGY_AGENT_NAME + ".md" )
 AGY_AGENT_TEXT = (
@@ -136,6 +178,7 @@ AGY_AGENT_TEXT = (
     f"name: {AGY_AGENT_NAME}\n"
     "description: Answers from the text of the prompt only. Has no tools.\n"
     "tools: []\n"
+    "excludeDefaultComponents: true\n"
     "---\n"
     "You answer from the text you are given and nothing else. You have no tools.\n"
 )
@@ -145,8 +188,9 @@ AGY_AGENT_TEXT = (
 AGY_SCRATCH_ENTRIES = sorted( [ ".agents", os.path.join( ".agents", "agents" ), AGY_AGENT_PATH ] )
 
 # What an agy call runs under, for a report. It is not the Claude isolation profile above. The agent
-# definition is hashed in, so a report made under another agent text names another profile.
-AGY_CALL_PROFILE     = "agy-print-2|new-project|disable-slash-commands|stream-json|scratch-cwd|no-edit-grant|agent=" + AGY_AGENT_NAME + "-" + hashlib.sha256( AGY_AGENT_TEXT.encode( "utf-8" ) ).hexdigest()[ :10 ]
+# definition and the lockdown settings are hashed in, so a report made under another agent text or other
+# settings names another profile.
+AGY_CALL_PROFILE     = "agy-print-3|new-project|disable-slash-commands|stream-json|settings=" + hashlib.sha256( json.dumps( agy_runtime.LOCKDOWN_SETTINGS, sort_keys=True ).encode( "utf-8" ) ).hexdigest()[ :10 ] + "|scratch-cwd|no-edit-grant|agent=" + AGY_AGENT_NAME + "-" + hashlib.sha256( AGY_AGENT_TEXT.encode( "utf-8" ) ).hexdigest()[ :10 ]
 AGY_RESIDUAL_CONTEXT = [ "agy's own framing around the custom agent, about 3,400 input tokens a call on agy 1.2.17" ]
 
 AGY_USAGE_FIELDS = ( "input_tokens", "output_tokens", "thinking_tokens", "cache_read_tokens", "total_tokens" )
@@ -428,9 +472,11 @@ def configure_agy( agy_bin=agy_runtime.DEFAULT_AGY_BIN, runner=None ):
           the call profile. A ledger written under one binary, or under another call profile such
           as another agent definition, is refused
         - a binary that changes later stops the run: complete raises AgyBinaryChanged
+        - a version outside agy_runtime.KNOWN_AGY_VERSIONS is refused before anything is pinned
 
     Raises:
-        - ValueError if the binary cannot be found or does not report a version
+        - ValueError if the binary cannot be found, does not report a version, or reports a version
+          outside agy_runtime.KNOWN_AGY_VERSIONS
     """
     global TRANSPORT, AGY_BIN, AGY_PIN, AGY_VERSION, AGY_RUNNER, AGY_STOP
     try:
@@ -438,6 +484,8 @@ def configure_agy( agy_bin=agy_runtime.DEFAULT_AGY_BIN, runner=None ):
         pin     = agy_runtime.binary_fingerprint( agy_bin )
     except agy_runtime.AgyCallError as e:
         raise ValueError( f"agy binary {agy_bin!r} is not usable: {e}" ) from e
+    if version not in agy_runtime.KNOWN_AGY_VERSIONS:
+        raise ValueError( f"agy binary {agy_bin!r} reports version {version!r}, whose output shapes have not been read; known versions: {', '.join( agy_runtime.KNOWN_AGY_VERSIONS )}" )
     AGY_WAKE.clear()
     TRANSPORT   = "agy"
     AGY_BIN     = agy_bin
@@ -872,6 +920,7 @@ async def complete( model, system_prompt, user_prompt, query_fn=None, timeout_se
         text, seconds = await asyncio.to_thread( _agy_call, model, system_prompt + AGY_PROMPT_JOIN + user_prompt, limit )
         if scope is not None: scope.calls.append( ( stage, seconds ) )
         return text
+    load_claude_sdk()
     _charge( model )
     query_fn = sdk_query if query_fn is None else query_fn
     tag      = uuid.uuid4().hex[ :16 ]

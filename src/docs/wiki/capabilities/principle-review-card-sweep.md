@@ -1,6 +1,6 @@
 ---
 capability: principle-review-card-sweep
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.agents.principle_learner.extractor_prompt.extractor_version_of@229a644ae0
   - cosa.agents.principle_learner.review_card_sweep.DetachedDispatcher@925b395a5b

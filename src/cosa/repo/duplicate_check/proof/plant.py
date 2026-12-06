@@ -1,16 +1,19 @@
 """Planted rewrites: pick originals, name the banned words and check a rewrite."""
 import ast
+import collections
 import pathlib
 import random
 import re
 import textwrap
 
+from cosa.repo.doc_lint.quota_split import quotas
 from cosa.repo.symindex import dups, need_input, py_index
 from cosa.repo.symindex import spec as sp
 from cosa.repo.symindex.candidates.identifier_split import split_identifier
 from cosa.repo.symindex.need_writer import name_hits
 
 SCRIPT_SHARE    = 0.6
+DART_KINDS      = ( "function", "method", "generative constructor", "factory constructor", "getter", "setter", "operator" )
 MIN_NAME_LEN    = 3
 MIN_WORD_LEN    = 4
 SAME_SHAPE      = dups.DEFAULT_THRESH
@@ -19,16 +22,53 @@ FAILURE_KINDS   = ( "banned_word", "unparsable", "same_shape" )
 SYSTEM_PROMPT   = "You rewrite one function so it does the same job in a different way. Reply with the rewritten function source only, in the language it was given in."
 
 
-def select_originals( pool, count, seed, min_nodes, script_share=SCRIPT_SHARE ):
+def dart_kind( rec ):
     """
-    Draw the definitions to rewrite, with a fixed share of script definitions.
+    Name which judged kind a Dart definition is.
 
     Requires:
-        - pool is a list of definition records with id, lang ("py" or a script language) and nodes
+        - rec is a definition record; a Dart one holds name, text and kind, as extraction makes it
+
+    Ensures:
+        - returns one of DART_KINDS, or None for a record that is not Dart
+        - a getter or setter is told by its name label, an operator by a member name that is not an identifier
+        - a constructor whose source starts with factory, const or not, is a factory constructor
+    """
+    if rec[ "lang" ] != "dart": return None
+    last = rec[ "name" ].split( "." )[ -1 ]
+    if last.startswith( "get " ): return "getter"
+    if last.startswith( "set " ): return "setter"
+    if rec[ "kind" ] == "constructor": return "factory constructor" if re.match( r"(const\s+)?factory\b", rec[ "text" ] ) else "generative constructor"
+    if rec[ "kind" ] == "method" and not re.match( r"[A-Za-z_$]", last ): return "operator"
+    return rec[ "kind" ]
+
+
+def dart_kind_report( columns ):
+    """
+    Count Dart definitions by judged kind in each of several lists.
+
+    Requires:
+        - columns is { column name: list of definition records }
+
+    Ensures:
+        - returns { kind: { column name: count } } with every kind of DART_KINDS and every column, zeros included
+        - records that are not Dart are not counted
+    """
+    counted = { name: collections.Counter( dart_kind( r ) for r in records ) for name, records in columns.items() }
+    return { kind: { name: count[ kind ] for name, count in counted.items() } for kind in DART_KINDS }
+
+
+def select_originals( pool, count, seed, min_nodes, script_share=SCRIPT_SHARE ):
+    """
+    Draw the definitions to rewrite, by a fixed script share or, with Dart, the pool's own.
+
+    Requires:
+        - pool is a list of definition records with id, lang ("py", "dart" or a script language) and nodes
         - count is a positive int; seed is an int; min_nodes is the frozen minimum
 
     Ensures:
         - returns count records sorted by id: round( count * script_share ) script ones and the rest Python, all with at least min_nodes nodes
+        - when an eligible definition is Dart, script_share is not used: each language gets the share it holds of the eligible pool, split by quota_split.quotas
         - the same seed gives the same draw whatever order the pool arrives in
         - the draw is made from the ids in sorted order, so a pool in another order cannot move it
 
@@ -37,14 +77,36 @@ def select_originals( pool, count, seed, min_nodes, script_share=SCRIPT_SHARE ):
     """
     if count < 1: raise ValueError( f"count must be 1 or more, got {count}" )
     eligible = sorted( ( d for d in pool if d[ "nodes" ] >= min_nodes ), key=lambda d: d[ "id" ] )
-    script   = [ d for d in eligible if d[ "lang" ] != "py" ]
+    dart     = [ d for d in eligible if d[ "lang" ] == "dart" ]
+    script   = [ d for d in eligible if d[ "lang" ] not in ( "py", "dart" ) ]
     python   = [ d for d in eligible if d[ "lang" ] == "py" ]
+    if dart:
+        groups = { "script": script, "python": python, "dart": dart }
+        if len( eligible ) < count: raise ValueError( f"need {count} definitions, found {len( eligible )} with {min_nodes} nodes or more" )
+        wants  = quotas( count, { name: len( members ) / len( eligible ) for name, members in groups.items() } )
+        rng    = random.Random( seed )
+        return sorted( ( d for name, members in groups.items() for d in rng.sample( members, wants[ name ] ) ), key=lambda d: d[ "id" ] )
     want     = round( count * script_share )
     if len( script ) < want or len( python ) < count - want:
         raise ValueError( f"need {want} script and {count - want} Python definitions, found {len( script )} and {len( python )} with {min_nodes} nodes or more" )
     rng    = random.Random( seed )
     chosen = rng.sample( script, want ) + rng.sample( python, count - want )
     return sorted( chosen, key=lambda d: d[ "id" ] )
+
+
+def wrap_dart( text, name ):
+    """
+    Return Dart source that parses on its own: a member inside a class named for its owner.
+
+    Requires:
+        - text is the source of one definition; name is its dotted name, "Owner.member" for a member
+
+    Ensures:
+        - a member comes back inside `class Owner { ... }`, so a constructor parses as one
+        - a top-level definition, whose name has no dot, comes back bare
+    """
+    if "." not in name: return text + "\n"
+    return f"class {name.split( '.' )[ 0 ]} {{\n{text}\n}}\n"
 
 
 def python_need( rec, root ):

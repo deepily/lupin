@@ -1,6 +1,6 @@
 ---
 capability: rest-core-podcast-door
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.rest.podcast_proxy.DoorRefusal@3ecda4611b
   - cosa.rest.podcast_proxy.refusal_detail@799cdd1eb5
@@ -13,7 +13,7 @@ pins:
 ---
 # Podcast proxy: the document door
 
-A seat asks for a podcast of a document on the operator's behalf. The server judges the file named as `<scope>/<path>`, with the doc viewer's own read rules, before any card is shown. The card side is [[rest-core-podcast-cards]].
+A session asks for a job of a document through [[approved-job-door]], or a person clicks the doc viewer's podcast button. Either way the server judges the file named as `<scope>/<path>` first. It uses the doc viewer's own read rules. The card side is [[rest-core-podcast-cards]].
 
 ## Door check
 - `check_source( scope_path )` returns `{scope, rel, name, server_path, size, sha256}` or raises `DoorRefusal`. It opens the file first and judges that handle, so a link swapped in later cannot redirect the read.

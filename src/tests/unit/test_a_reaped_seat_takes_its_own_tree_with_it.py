@@ -210,6 +210,29 @@ def test_the_wait_gives_up_at_the_deadline():
     assert now[ 0 ] == 1.0
 
 
+def test_a_zero_wait_checks_once_without_sleeping_and_says_still_alive():
+    checks, sleeps = [], []
+    def alive( name, path ): checks.append( ( name, path ) ); return True
+    assert st._wait_until_gone( SEAT, "/t", alive, 0, sleeps.append, lambda: 0.0 ) is False
+    assert checks == [ ( SEAT, "/t" ) ]
+    assert sleeps == []
+
+
+@pytest.mark.parametrize( "answer, gone", [ ( True, True ), ( None, False ) ] )
+def test_the_wait_is_the_shared_poll_until( monkeypatch, answer, gone ):
+    seen = {}
+    def fake( probe, timeout_s, interval_s, sleep, clock ):
+        seen.update( probed=probe(), timeout_s=timeout_s, interval_s=interval_s, sleep=sleep, clock=clock )
+        return answer
+    monkeypatch.setattr( st, "poll_until", fake )
+    now = [ 0.0 ]
+    def sleep( s ): now[ 0 ] += s
+    def clock(): return now[ 0 ]
+    # ALIVE, so only the faked answer can make the first case read as gone
+    assert st._wait_until_gone( SEAT, "/t", ALIVE, 7.0, sleep, clock ) is gone
+    assert seen == { "probed": False, "timeout_s": 7.0, "interval_s": st.POLL_SECONDS, "sleep": sleep, "clock": clock }
+
+
 # ---------------------------------------------------------------------------
 # Scripted git — every failure keeps the tree
 # ---------------------------------------------------------------------------

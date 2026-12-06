@@ -338,6 +338,14 @@ if "${SCRIPT_DIR}/lib/wait-for-health.sh" "${health_args[@]}"; then
         source "${SCRIPT_DIR}/lib/claude-login-probe.sh"
         probe_claude_login "$CONTAINER"
     fi
+    # Can `docker logs` still read the whole log? Warn only (row 4b99211e: NUL bytes from a host crash broke it).
+    # LUPIN_CONTAINER_LOG_CHECK=skip turns the step off.
+    say_ok()   { if [ "$QUIET" -eq 0 ]; then echo "$1"; fi; }
+    say_warn() { echo "WARNING: $1" >&2; }
+    remedy()   { echo "         remedy: $1" >&2; }
+    # shellcheck source=lib/check-container-logs.sh
+    source "${SCRIPT_DIR}/lib/check-container-logs.sh"
+    probe_container_logs "$CONTAINER"
     # The database roles' grants: check, and repair once when LUPIN_DB_GRANTS_REPAIR=on (off until the one-time
     # apply has been run by hand). The server is already up, so this never undoes the bounce: a red answer is
     # reported, and it sets the exit code only after a repair attempt that left the roles short.

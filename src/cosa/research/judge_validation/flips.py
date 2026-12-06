@@ -16,7 +16,7 @@ import json
 import pathlib
 import sys
 
-from cosa.agents.prediction_engine import answer_judge
+from cosa.agents.prediction_engine import answer_judge, answer_tagger
 from cosa.agents.prediction_engine.accuracy_comparators import asked_text
 from cosa.research.judge_validation import scoring
 from cosa.utils.file_hash import file_sha256
@@ -107,17 +107,19 @@ def run_pair( judge, pair ):
     Judge one minimal pair, once each side.
 
     Requires:
-        - judge is as answer_judge.make_judge builds it; pair is one row of read_pairs
+        - judge is as answer_judge.make_judge or answer_tagger.make_split_judge builds it; pair is one row of read_pairs
 
     Ensures:
+        - the judge is given the pair's stance, or None in the first set, whose pairs have none
         - returns { id, kind, matching, altered, flipped, error }
         - flipped is True only when the matching text passes and the altered text fails
         - an unreadable reply is not a flip, and error holds its reason
     """
     row = { "id": pair[ "id" ], "kind": pair[ "kind" ], "matching": None, "altered": None, "flipped": False, "error": None }
     try:
-        row[ "matching" ] = judge( pair[ "matching_text" ], pair[ "actual_text" ], pair[ "asked" ] )
-        row[ "altered" ]  = judge( pair[ "altered_text" ], pair[ "actual_text" ], pair[ "altered_asked" ] )
+        stance            = pair[ "stance" ] if "stance" in pair else None
+        row[ "matching" ] = judge( pair[ "matching_text" ], pair[ "actual_text" ], pair[ "asked" ], stance=stance )
+        row[ "altered" ]  = judge( pair[ "altered_text" ], pair[ "actual_text" ], pair[ "altered_asked" ], stance=stance )
     except answer_judge.JudgeReplyError as error:
         row[ "error" ] = str( error )
         return row
@@ -131,37 +133,43 @@ def result_path( folder, identity, set_sha256 ):
 
     Ensures:
         - the name changes with any identity field or with the set
+        - a judge-only identity keeps the name it had before the split judge, whose extra fields follow in name order
     """
-    text = "|".join( [ identity[ field ] for field in answer_judge.IDENTITY_FIELDS ] + [ set_sha256 ] )
+    fields = list( answer_judge.IDENTITY_FIELDS ) + sorted( set( identity ) - set( answer_judge.IDENTITY_FIELDS ) )
+    text   = "|".join( [ identity[ field ] for field in fields ] + [ set_sha256 ] )
     return pathlib.Path( folder ) / f"minimal-pairs-{hashlib.sha256( text.encode( 'utf-8' ) ).hexdigest()[ :16 ]}.json"
 
 
-def run_set( set_path, folder, judge, identity ):
+def run_set( set_path, folder, judge, identity, read=None, run_row=None, row_key="flipped", count_key="flipped", prefix="" ):
     """
     Run the whole set once and write its result.
 
     Requires:
         - judge answers under identity; folder is the validation folder
+        - read and run_row are None for read_pairs and run_pair, or a set reader and a row runner of the same shapes;
+          row_key names the boolean each row passes on and count_key the field that counts them
 
     Ensures:
-        - returns the result: identity, set_sha256, total, flipped, passed and one row per pair
-        - passed is True only when every pair flipped
-        - the result file is opened before the first call, so a second run is refused and calls nothing
+        - returns the result: identity, set_sha256, total, the count under count_key, passed and one row per pair
+        - passed is True only when every row's row_key is True
+        - the file is named by result_path with prefix in front, and opened before the first call, so a second run is
+          refused and calls nothing
 
     Raises:
         - FileExistsError when this identity has already run this set
-        - ValueError as read_pairs raises it
+        - ValueError as the reader raises it
         - whatever a model call raises: the claimed file is then removed, so the run can be made
     """
-    pairs      = read_pairs( set_path )
+    pairs      = ( read or read_pairs )( set_path )
     set_sha256 = file_sha256( str( set_path ) )
-    path       = result_path( folder, identity, set_sha256 )
+    named      = result_path( folder, identity, set_sha256 )
+    path       = named.with_name( prefix + named.name )
     path.parent.mkdir( parents=True, exist_ok=True )
     handle     = open( path, "x", encoding="utf-8" )
     try:
-        rows   = [ run_pair( judge, pair ) for pair in pairs ]
+        rows   = [ ( run_row or run_pair )( judge, pair ) for pair in pairs ]
         result = { "identity": identity, "set_sha256": set_sha256, "total": len( rows ),
-                   "flipped": sum( 1 for row in rows if row[ "flipped" ] ), "passed": all( row[ "flipped" ] for row in rows ), "pairs": rows }
+                   count_key: sum( 1 for row in rows if row[ row_key ] ), "passed": all( row[ row_key ] for row in rows ), "pairs": rows }
         json.dump( result, handle, indent=2, sort_keys=True )
     except BaseException:
         handle.close()
@@ -171,11 +179,12 @@ def run_set( set_path, folder, judge, identity ):
     return result
 
 
-def main( argv=None, make_judge=answer_judge.make_judge ):
+def main( argv=None, make_judge=answer_judge.make_judge, make_split_judge=answer_tagger.make_split_judge ):
     """
     Run the minimal pairs from the command line.
 
     Ensures:
+        - --split runs answer_tagger's split judge in --split-mode under its identity; without it, answer_judge alone
         - records the identity in the folder, runs the set once and prints the counts and the misses
         - returns 0 when every pair flipped, EXIT_FAILED when one did not, and EXIT_REFUSED when refused
     """
@@ -183,10 +192,14 @@ def main( argv=None, make_judge=answer_judge.make_judge ):
     parser.add_argument( "--pairs", required=True )
     parser.add_argument( "--folder", required=True )
     parser.add_argument( "--model", help="default: the configured judge model" )
+    parser.add_argument( "--split", action="store_true", help="tag a bare yes first and apply the rule in code (answer_tagger)" )
+    parser.add_argument( "--split-mode", choices=answer_tagger.MODES, default=answer_tagger.DEFAULT_MODE, help="with --split: hybrid (default) or the full split" )
     args = parser.parse_args( argv )
     try:
-        identity = scoring.record_identity( args.folder, answer_judge.judge_identity( args.model ) )
-        result   = run_set( args.pairs, args.folder, make_judge( args.model, expected_identity=identity ), identity )
+        current  = answer_tagger.split_identity( args.model, mode=args.split_mode ) if args.split else answer_judge.judge_identity( args.model )
+        identity = scoring.record_identity( args.folder, current )
+        judge    = make_split_judge( args.model, expected_identity=identity, mode=args.split_mode ) if args.split else make_judge( args.model, expected_identity=identity )
+        result   = run_set( args.pairs, args.folder, judge, identity )
     except ( answer_judge.JudgeHashMismatch, ValueError, FileExistsError ) as error:
         print( error, file=sys.stderr )
         return EXIT_REFUSED

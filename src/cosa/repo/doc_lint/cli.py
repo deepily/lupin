@@ -183,7 +183,7 @@ def build_parser( description ):
     return parser
 
 
-def run_linter( description, suffixes, lint_source, argv, out=None, footer=None ):
+def run_linter( description, suffixes, lint_source, argv, out=None, footer=None, words_root=None, keep=None, paths_of=None, lint_batch=None ):
     """
     Run one linter over the chosen files and print its findings.
 
@@ -191,11 +191,16 @@ def run_linter( description, suffixes, lint_source, argv, out=None, footer=None 
         - lint_source( path, source, root ) returns a list of Finding; root is the repo working tree
         - suffixes is a tuple of file suffixes
         - footer is a callable returning one extra report line, or None
+        - words_root is a checkout that holds the word list, or None for the linted repo itself
+        - keep is a callable from a list of Finding to the ones to report, or None to report them all
+        - paths_of( root, given ) returns the paths to lint from the command-line paths, or is None for the suffix filter
+        - lint_batch( paths, root ) returns the findings of every path at once, or is None to read and lint each file
 
     Ensures:
         - returns 0, or 1 when --strict is given and findings remain
         - --changed and --staged keep only findings on touched lines
-        - a file that cannot be read as UTF-8 is reported as one finding, not skipped
+        - keep runs after that filter, and a finding it drops is neither printed nor counted
+        - a file that cannot be read as UTF-8 is reported as one finding, not skipped; with lint_batch, no file is read here
         - the text report ends with the footer line; --json output carries no footer
 
     Raises:
@@ -204,10 +209,11 @@ def run_linter( description, suffixes, lint_source, argv, out=None, footer=None 
     out  = out if out is not None else sys.stdout
     args = build_parser( description ).parse_args( argv )
     root = args.repo_root
-    configure_root( root )
-    paths = [ p for p in args.paths if p.endswith( suffixes ) ] if args.paths else tracked_files( root, suffixes )
-    findings = []
-    for path in paths:
+    configure_root( root if words_root is None else words_root )
+    if paths_of is not None: paths = paths_of( root, args.paths )
+    else: paths = [ p for p in args.paths if p.endswith( suffixes ) ] if args.paths else tracked_files( root, suffixes )
+    findings = [] if lint_batch is None else lint_batch( paths, root )
+    for path in paths if lint_batch is None else []:
         try:
             with open( f"{root}/{path}", encoding="utf-8" ) as handle: source = handle.read()
         except ( OSError, UnicodeDecodeError ) as err:
@@ -216,6 +222,7 @@ def run_linter( description, suffixes, lint_source, argv, out=None, footer=None 
         findings += lint_source( path, source, root )
     if args.changed is not None or args.staged:
         findings = filter_findings( findings, changed_line_ranges( root, args.changed, cached=args.staged ) )
+    if keep is not None: findings = keep( findings )
     if args.json:
         json.dump( [ f._asdict() for f in findings ], out, indent=2 )
         out.write( "\n" )

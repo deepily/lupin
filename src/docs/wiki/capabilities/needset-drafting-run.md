@@ -1,6 +1,6 @@
 ---
 capability: needset-drafting-run
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - lupin_mcp.reuse_needset.run.Env@d04eb9bd2c
   - lupin_mcp.reuse_needset.run.cell_name@4346c0b38c
@@ -12,7 +12,7 @@ pins:
   - lupin_mcp.reuse_needset.run.job_maker@f2d0b02da6
   - lupin_mcp.reuse_needset.run.to_need@15491aa892
   - lupin_mcp.reuse_needset.run.cell_specs@15214c71c2
-  - lupin_mcp.reuse_needset.run.run_needset@d34812f1b1
+  - lupin_mcp.reuse_needset.run.run_needset@294d4d36db
   - lupin_mcp.reuse_needset.run.seed_job@51c49ab06f
 ---
 # Need set: drafting run

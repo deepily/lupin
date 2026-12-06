@@ -19,11 +19,14 @@
   },
   "jobs": [
     {
-      "job": "duplicate-check",
-      "enabled_key": "cron job duplicate-check enabled",
+      "job": "duplicate-check-lupin",
+      "former_names": [
+        "duplicate-check"
+      ],
+      "enabled_key": "cron job duplicate-check-lupin enabled",
       "catalog": "L5",
-      "title": "Duplicate check",
-      "description": "Several times a day this looks at the new functions and classes added to the code and asks a model whether the same thing already exists elsewhere. It keeps a count of how many are still waiting to be judged and files a task when it finds a real duplicate.",
+      "title": "Duplicate check (Lupin)",
+      "description": "Several times a day this looks at the new functions and classes added to the Lupin repository's code and asks a model whether the same thing already exists elsewhere in it. It keeps a count of how many are still waiting to be judged and files a task when it finds a real duplicate.",
       "owner": "cheech",
       "schedule": [
         {
@@ -78,18 +81,87 @@
         ],
         "env": {}
       },
-      "cron_tag": "duplicate-check-daily",
+      "cron_tag": "duplicate-check-daily-lupin",
+      "cron_replaces": [
+        " duplicate-check cron ",
+        " duplicate-check boot "
+      ],
       "cron_managed": true,
       "cron_log": "{code_health}/duplicate-check-daily/daily.log",
       "own_summary": true,
-      "owner_confirmed": true
+      "owner_confirmed": true,
+      "green_rule": "duplicate_check"
     },
     {
-      "job": "wiki-librarian",
-      "enabled_key": "cron job wiki-librarian enabled",
+      "job": "duplicate-check-lupin-mobile",
+      "enabled_key": "cron job duplicate-check-lupin-mobile enabled",
+      "catalog": "L5",
+      "title": "Duplicate check (mobile app)",
+      "description": "Several times a day this looks at the new functions and classes added to the mobile app and asks a model whether the same thing already exists elsewhere in it. It keeps a count of how many are still waiting to be judged and files a task when it finds a real duplicate.",
+      "owner": "tiffany",
+      "schedule": [
+        {
+          "cron": "30 10-22 * * *"
+        },
+        {
+          "after_boot_seconds": 600
+        }
+      ],
+      "summary_path": "{code_health}/duplicate-check-daily/job-summary.json",
+      "scan_debt": true,
+      "fix_debt": true,
+      "fix_debt_key": "prefix:epic:dupcheck-lupin-mobile-",
+      "detail_link": "/app/duplicate-check?repo=lupin-mobile",
+      "lock_path": "{code_health}/duplicate-check-daily/run.lock",
+      "rows": [],
+      "evidence": [
+        {
+          "label": "Run ledger",
+          "path": "code-health/duplicate-check-daily/runs.jsonl",
+          "href": null
+        },
+        {
+          "label": "Daily log",
+          "path": "code-health/duplicate-check-daily/daily.log",
+          "href": null
+        }
+      ],
+      "run": {
+        "argv": [
+          "{python}",
+          "-m",
+          "lupin_mcp.duplicate_check_daily",
+          "--adaptive",
+          "--branch",
+          "auto",
+          "--claude-cli-path",
+          "{home}/.local/bin/claude",
+          "--trigger",
+          "hand"
+        ],
+        "env": {
+          "COSA_VOICE_MANAGERS__LUPIN_MOBILE": "tiffany"
+        }
+      },
+      "cron_tag": "duplicate-check-daily-lupin-mobile",
+      "cron_managed": true,
+      "cron_log": "{code_health}/duplicate-check-daily/daily.log",
+      "own_summary": true,
+      "owner_confirmed": false,
+      "green_rule": "duplicate_check",
+      "repo": "lupin-mobile",
+      "repo_root": "/mnt/DATA01/include/www.deepily.ai/projects/lupin-mobile",
+      "correlation_key": "epic:dupcheck-lupin-mobile-"
+    },
+    {
+      "job": "wiki-librarian-lupin",
+      "former_names": [
+        "wiki-librarian"
+      ],
+      "enabled_key": "cron job wiki-librarian-lupin enabled",
       "catalog": "L1",
-      "title": "Wiki librarian",
-      "description": "Each morning this checks the documentation pages against the code and flags pages that have fallen out of step. It turns what it finds into tasks and saves a list of searches that found nothing.",
+      "title": "Wiki librarian (Lupin)",
+      "description": "Each morning this checks the Lupin repository's documentation pages against its code and flags pages that have fallen out of step. It turns what it finds into tasks and saves a list of searches that found nothing.",
       "owner": "cheech",
       "schedule": [
         {
@@ -129,11 +201,118 @@
         ],
         "env": {}
       },
-      "cron_tag": "wiki-librarian-tick",
+      "cron_tag": "wiki-librarian-tick-lupin",
+      "cron_replaces": [
+        " wiki-librarian cron ",
+        " wiki-librarian boot "
+      ],
       "cron_managed": true,
       "cron_log": "{data}/librarian/librarian.log",
       "own_summary": true,
-      "owner_confirmed": true
+      "owner_confirmed": true,
+      "green_rule": "librarian"
+    },
+    {
+      "job": "wiki-librarian-lupin-mobile",
+      "enabled_key": "cron job wiki-librarian-lupin-mobile enabled",
+      "catalog": "L1",
+      "title": "Wiki librarian (mobile app)",
+      "description": "Each morning this checks the mobile app's documentation pages against its code and flags pages that have fallen out of step. It turns what it finds into tasks.",
+      "owner": "tiffany",
+      "schedule": [
+        {
+          "cron": "47 10 * * *"
+        },
+        {
+          "after_boot_seconds": 240
+        }
+      ],
+      "summary_path": "{data}/librarian/job-summary.json",
+      "scan_debt": true,
+      "fix_debt": true,
+      "rows": [],
+      "evidence": [
+        {
+          "label": "Log",
+          "path": "librarian/librarian.log",
+          "href": null
+        },
+        {
+          "label": "Tick state",
+          "path": "librarian/tick-state.json",
+          "href": null
+        }
+      ],
+      "run": {
+        "argv": [
+          "{python}",
+          "-m",
+          "cosa.repo.symindex.librarian_tick"
+        ],
+        "env": {
+          "COSA_VOICE_MANAGERS__LUPIN_MOBILE": "tiffany"
+        }
+      },
+      "cron_tag": "wiki-librarian-tick-lupin-mobile",
+      "cron_managed": true,
+      "cron_log": "{data}/librarian/librarian.log",
+      "own_summary": true,
+      "owner_confirmed": false,
+      "green_rule": "librarian",
+      "repo": "lupin-mobile",
+      "repo_root": "/mnt/DATA01/include/www.deepily.ai/projects/lupin-mobile",
+      "correlation_key": "epic:wiki-librarian-lupin-mobile",
+      "rollup_prefix": "[LUPIN] wiki-librarian rollup (lupin-mobile): "
+    },
+    {
+      "job": "vector-refresh-lupin-mobile",
+      "enabled_key": "cron job vector-refresh-lupin-mobile enabled",
+      "catalog": "L2",
+      "title": "Vector refresh (mobile app)",
+      "description": "Each day this keeps the code search of the mobile app up to date: it writes a plain-English purpose line for any function or class that lacks one and rebuilds the search data when something changed. Without it, a search of the mobile app goes stale.",
+      "owner": "tiffany",
+      "schedule": [
+        {
+          "cron": "17 11 * * *"
+        },
+        {
+          "after_boot_seconds": 360
+        }
+      ],
+      "summary_path": "{data}/refresh/job-summary.json",
+      "scan_debt": true,
+      "lock_path": "{data}/vector-build.lock",
+      "lock_stale_seconds": 86400,
+      "evidence": [
+        {
+          "label": "Log",
+          "path": "refresh/refresh.log",
+          "href": null
+        },
+        {
+          "label": "State",
+          "path": "refresh/refresh-state.json",
+          "href": null
+        }
+      ],
+      "run": {
+        "argv": [
+          "{root}/src/scripts/reuse-vector-refresh.sh"
+        ],
+        "env": {
+          "REUSE_VECTOR_REFRESH_PYTHON": "{python}",
+          "REUSE_VECTOR_REFRESH_ENV": "{home}/.lupin/reuse-vector-refresh.env",
+          "COSA_VOICE_MANAGERS__LUPIN_MOBILE": "tiffany"
+        }
+      },
+      "cron_tag": "reuse-vector-refresh-lupin-mobile",
+      "cron_managed": true,
+      "cron_log": "{data}/refresh/refresh.log",
+      "own_summary": true,
+      "owner_confirmed": false,
+      "green_rule": "vector_refresh",
+      "repo": "lupin-mobile",
+      "repo_root": "/mnt/DATA01/include/www.deepily.ai/projects/lupin-mobile"
     },
     {
       "job": "reuse-behaviour",
@@ -182,11 +361,11 @@
       "owner_confirmed": true
     },
     {
-      "job": "vector-refresh",
-      "enabled_key": "cron job vector-refresh enabled",
+      "job": "vector-refresh-lupin",
+      "enabled_key": "cron job vector-refresh-lupin enabled",
       "catalog": "L2",
-      "title": "Vector refresh (also rebuilds the symbol index)",
-      "description": "Each day this keeps the code search up to date: it refreshes the list of functions and classes, writes a plain-English purpose line for any that lacks one, and rebuilds the search data when something changed. Without it, the \"does this already exist?\" search goes stale.",
+      "title": "Vector refresh (Lupin; also rebuilds the symbol index)",
+      "description": "Each day this keeps the code search of Lupin up to date: it refreshes the list of functions and classes, writes a plain-English purpose line for any that lacks one, and rebuilds the search data when something changed. Without it, the \"does this already exist?\" search goes stale.",
       "owner": "cheech",
       "schedule": [
         {
@@ -199,6 +378,7 @@
       "summary_path": "{data}/refresh/job-summary.json",
       "scan_debt": true,
       "lock_path": "{data}/vector-build.lock",
+      "lock_stale_seconds": 86400,
       "evidence": [
         {
           "label": "Log",
@@ -221,17 +401,25 @@
         }
       },
       "owner_confirmed": true,
-      "cron_tag": "reuse-vector-refresh",
+      "cron_tag": "reuse-vector-refresh-lupin",
+      "cron_replaces": [
+        " vector-refresh cron ",
+        " vector-refresh boot "
+      ],
       "cron_managed": true,
       "cron_log": "{data}/refresh/refresh.log",
-      "own_summary": true
+      "own_summary": true,
+      "green_rule": "vector_refresh"
     },
     {
-      "job": "shadow-audit",
-      "enabled_key": "cron job shadow-audit enabled",
+      "job": "shadow-audit-lupin",
+      "former_names": [
+        "shadow-audit"
+      ],
+      "enabled_key": "cron job shadow-audit-lupin enabled",
       "catalog": "L3",
-      "title": "Shadow audit",
-      "description": "Each day this takes the audits that are waiting and re-runs those past reuse lookups through the full search, to check the quick answer was right. It stops at a limit per run, a weekly limit and a lifetime limit on how much it may spend, and does nothing while switched off.",
+      "title": "Shadow audit (Lupin)",
+      "description": "Each day this takes the audits that are waiting and re-runs those past reuse lookups of Lupin through the full search, to check the quick answer was right. It stops at a limit per run, a weekly limit and a lifetime limit on how much it may spend, and does nothing while switched off.",
       "owner": "cheech",
       "schedule": [
         {
@@ -260,9 +448,260 @@
         }
       },
       "owner_confirmed": true,
-      "cron_tag": "reuse-shadow-audit",
+      "cron_tag": "reuse-shadow-audit-lupin",
+      "cron_replaces": [
+        " shadow-audit cron ",
+        " shadow-audit boot "
+      ],
       "cron_managed": true,
       "cron_log": "{data}/shadow-audit/shadow-audit.log"
+    },
+    {
+      "job": "shadow-audit-lupin-mobile",
+      "enabled_key": "cron job shadow-audit-lupin-mobile enabled",
+      "catalog": "L3",
+      "title": "Shadow audit (mobile app)",
+      "description": "Each day this takes the audits that are waiting and re-runs those past reuse lookups of the mobile app through the full search, to check the quick answer was right. It stops at a limit per run, a weekly limit and a lifetime limit on how much it may spend, and does nothing while switched off.",
+      "owner": "tiffany",
+      "schedule": [
+        {
+          "cron": "41 11 * * *"
+        },
+        {
+          "after_boot_seconds": 420
+        }
+      ],
+      "summary_path": "{data}/shadow-audit/job-summary.json",
+      "scan_debt": true,
+      "evidence": [
+        {
+          "label": "Log",
+          "path": "shadow-audit/shadow-audit.log",
+          "href": null
+        }
+      ],
+      "run": {
+        "argv": [
+          "{root}/src/scripts/reuse-shadow-audit.sh"
+        ],
+        "env": {
+          "LUPIN_REUSE_JEV_PACK_SIZE": "50",
+          "REUSE_SHADOW_AUDIT_PYTHON": "{python}",
+          "REUSE_SHADOW_AUDIT_ROOT": "/mnt/DATA01/include/www.deepily.ai/projects/lupin-mobile",
+          "COSA_VOICE_MANAGERS__LUPIN_MOBILE": "tiffany"
+        }
+      },
+      "owner_confirmed": false,
+      "cron_tag": "reuse-shadow-audit-lupin-mobile",
+      "cron_managed": true,
+      "cron_log": "{data}/shadow-audit/shadow-audit.log",
+      "repo": "lupin-mobile",
+      "repo_root": "/mnt/DATA01/include/www.deepily.ai/projects/lupin-mobile"
+    },
+    {
+      "job": "duplicate-check-unified-headless-wrapper-builder",
+      "enabled_key": "cron job duplicate-check-unified-headless-wrapper-builder enabled",
+      "catalog": "L5",
+      "title": "Duplicate check (unified-headless-wrapper-builder)",
+      "description": "Several times a day this looks at the new functions and classes added to unified-headless-wrapper-builder and asks a model whether the same thing already exists elsewhere in it. It keeps a count of how many are still waiting to be judged and files a task when it finds a real duplicate.",
+      "owner": "maria",
+      "schedule": [
+        {
+          "cron": "30 10-22 * * *"
+        },
+        {
+          "after_boot_seconds": 600
+        }
+      ],
+      "summary_path": "{code_health}/duplicate-check-daily/job-summary.json",
+      "scan_debt": true,
+      "fix_debt": true,
+      "fix_debt_key": "prefix:epic:dupcheck-unified-headless-wrapper-builder-",
+      "detail_link": "/app/duplicate-check?repo=unified-headless-wrapper-builder",
+      "lock_path": "{code_health}/duplicate-check-daily/run.lock",
+      "rows": [],
+      "evidence": [
+        {
+          "label": "Run ledger",
+          "path": "code-health/duplicate-check-daily/runs.jsonl",
+          "href": null
+        },
+        {
+          "label": "Daily log",
+          "path": "code-health/duplicate-check-daily/daily.log",
+          "href": null
+        }
+      ],
+      "run": {
+        "argv": [
+          "{python}",
+          "-m",
+          "lupin_mcp.duplicate_check_daily",
+          "--adaptive",
+          "--branch",
+          "auto",
+          "--claude-cli-path",
+          "{home}/.local/bin/claude",
+          "--trigger",
+          "hand"
+        ],
+        "env": {
+          "COSA_VOICE_MANAGERS__UNIFIED_HEADLESS_WRAPPER_BUILDER": "maria"
+        }
+      },
+      "cron_tag": "duplicate-check-daily-unified-headless-wrapper-builder",
+      "cron_managed": true,
+      "cron_log": "{code_health}/duplicate-check-daily/daily.log",
+      "own_summary": true,
+      "owner_confirmed": false,
+      "green_rule": "duplicate_check",
+      "repo": "unified-headless-wrapper-builder",
+      "repo_root": "/mnt/lupin-data/unified-headless-wrapper-builder",
+      "correlation_key": "epic:dupcheck-unified-headless-wrapper-builder-"
+    },
+    {
+      "job": "wiki-librarian-unified-headless-wrapper-builder",
+      "enabled_key": "cron job wiki-librarian-unified-headless-wrapper-builder enabled",
+      "catalog": "L1",
+      "title": "Wiki librarian (unified-headless-wrapper-builder)",
+      "description": "Each morning this checks unified-headless-wrapper-builder's documentation pages against its code and flags pages that have fallen out of step. It turns what it finds into tasks.",
+      "owner": "maria",
+      "schedule": [
+        {
+          "cron": "47 10 * * *"
+        },
+        {
+          "after_boot_seconds": 240
+        }
+      ],
+      "summary_path": "{data}/librarian/job-summary.json",
+      "scan_debt": true,
+      "fix_debt": true,
+      "rows": [],
+      "evidence": [
+        {
+          "label": "Log",
+          "path": "librarian/librarian.log",
+          "href": null
+        },
+        {
+          "label": "Tick state",
+          "path": "librarian/tick-state.json",
+          "href": null
+        }
+      ],
+      "run": {
+        "argv": [
+          "{python}",
+          "-m",
+          "cosa.repo.symindex.librarian_tick"
+        ],
+        "env": {
+          "COSA_VOICE_MANAGERS__UNIFIED_HEADLESS_WRAPPER_BUILDER": "maria"
+        }
+      },
+      "cron_tag": "wiki-librarian-tick-unified-headless-wrapper-builder",
+      "cron_managed": true,
+      "cron_log": "{data}/librarian/librarian.log",
+      "own_summary": true,
+      "owner_confirmed": false,
+      "green_rule": "librarian",
+      "repo": "unified-headless-wrapper-builder",
+      "repo_root": "/mnt/lupin-data/unified-headless-wrapper-builder",
+      "correlation_key": "epic:wiki-librarian-unified-headless-wrapper-builder",
+      "rollup_prefix": "[LUPIN] wiki-librarian rollup (unified-headless-wrapper-builder): "
+    },
+    {
+      "job": "vector-refresh-unified-headless-wrapper-builder",
+      "enabled_key": "cron job vector-refresh-unified-headless-wrapper-builder enabled",
+      "catalog": "L2",
+      "title": "Vector refresh (unified-headless-wrapper-builder)",
+      "description": "Each day this keeps the code search of unified-headless-wrapper-builder up to date: it writes a plain-English purpose line for any function or class that lacks one and rebuilds the search data when something changed. Without it, a search of unified-headless-wrapper-builder goes stale.",
+      "owner": "maria",
+      "schedule": [
+        {
+          "cron": "27 11 * * *"
+        },
+        {
+          "after_boot_seconds": 360
+        }
+      ],
+      "summary_path": "{data}/refresh/job-summary.json",
+      "scan_debt": true,
+      "lock_path": "{data}/vector-build.lock",
+      "lock_stale_seconds": 86400,
+      "evidence": [
+        {
+          "label": "Log",
+          "path": "refresh/refresh.log",
+          "href": null
+        },
+        {
+          "label": "State",
+          "path": "refresh/refresh-state.json",
+          "href": null
+        }
+      ],
+      "run": {
+        "argv": [
+          "{root}/src/scripts/reuse-vector-refresh.sh"
+        ],
+        "env": {
+          "REUSE_VECTOR_REFRESH_PYTHON": "{python}",
+          "REUSE_VECTOR_REFRESH_ENV": "{home}/.lupin/reuse-vector-refresh.env",
+          "COSA_VOICE_MANAGERS__UNIFIED_HEADLESS_WRAPPER_BUILDER": "maria"
+        }
+      },
+      "cron_tag": "reuse-vector-refresh-unified-headless-wrapper-builder",
+      "cron_managed": true,
+      "cron_log": "{data}/refresh/refresh.log",
+      "own_summary": true,
+      "owner_confirmed": false,
+      "green_rule": "vector_refresh",
+      "repo": "unified-headless-wrapper-builder",
+      "repo_root": "/mnt/lupin-data/unified-headless-wrapper-builder"
+    },
+    {
+      "job": "shadow-audit-unified-headless-wrapper-builder",
+      "enabled_key": "cron job shadow-audit-unified-headless-wrapper-builder enabled",
+      "catalog": "L3",
+      "title": "Shadow audit (unified-headless-wrapper-builder)",
+      "description": "Each day this takes the audits that are waiting and re-runs those past reuse lookups of unified-headless-wrapper-builder through the full search, to check the quick answer was right. It stops at a limit per run, a weekly limit and a lifetime limit on how much it may spend, and does nothing while switched off.",
+      "owner": "maria",
+      "schedule": [
+        {
+          "cron": "41 11 * * *"
+        },
+        {
+          "after_boot_seconds": 420
+        }
+      ],
+      "summary_path": "{data}/shadow-audit/job-summary.json",
+      "scan_debt": true,
+      "evidence": [
+        {
+          "label": "Log",
+          "path": "shadow-audit/shadow-audit.log",
+          "href": null
+        }
+      ],
+      "run": {
+        "argv": [
+          "{root}/src/scripts/reuse-shadow-audit.sh"
+        ],
+        "env": {
+          "LUPIN_REUSE_JEV_PACK_SIZE": "50",
+          "REUSE_SHADOW_AUDIT_PYTHON": "{python}",
+          "REUSE_SHADOW_AUDIT_ROOT": "/mnt/lupin-data/unified-headless-wrapper-builder",
+          "COSA_VOICE_MANAGERS__UNIFIED_HEADLESS_WRAPPER_BUILDER": "maria"
+        }
+      },
+      "owner_confirmed": false,
+      "cron_tag": "reuse-shadow-audit-unified-headless-wrapper-builder",
+      "cron_managed": true,
+      "cron_log": "{data}/shadow-audit/shadow-audit.log",
+      "repo": "unified-headless-wrapper-builder",
+      "repo_root": "/mnt/lupin-data/unified-headless-wrapper-builder"
     },
     {
       "job": "context-tick",
@@ -471,7 +910,7 @@
       "owner": "mr-radio",
       "schedule": [
         {
-          "cron": "0 18 * * *"
+          "cron": "0 19 * * *"
         },
         {
           "after_boot_seconds": 600
@@ -488,7 +927,7 @@
           "-m",
           "lupin_mcp.daily_test_promotion",
           "--branch",
-          "auto",
+          "current",
           "--trigger",
           "hand"
         ],
@@ -687,6 +1126,25 @@
       "owner_confirmed": true
     },
     {
+      "job": "approved-job-start",
+      "enabled_key": "cron job approved-job-start enabled",
+      "switch_reader": "lupin_app.main:approved_job_start_loop",
+      "catalog": "L34",
+      "title": "Approved job start",
+      "description": "Every ten seconds this starts the jobs that a person approved on a card, or that started by default after a minute of silence. Without it a card left unanswered would never start its job.",
+      "owner": "mr-radio",
+      "reporting": "off",
+      "reporting_off_reason": "no run record: runs inside a server",
+      "schedule": [
+        {
+          "every_seconds": 10
+        }
+      ],
+      "summary_path": "{root}/io/jobs/approved-job-start/job-summary.json",
+      "grace_seconds": 60,
+      "owner_confirmed": true
+    },
+    {
       "job": "commons-archival",
       "enabled_key": "cron job commons-archival enabled",
       "switch_reader": "lupin_mcp.commons_archival:CommonsArchiver._run_loop",
@@ -794,6 +1252,82 @@
       "schedule": [],
       "summary_path": "{root}/io/jobs/pokes/job-summary.json",
       "owner_confirmed": true
+    },
+    {
+      "job": "gcloud-login-check",
+      "enabled_key": "cron job gcloud-login-check enabled",
+      "catalog": "L33",
+      "title": "Cloud login check",
+      "description": "At start-up and every half hour this checks that this computer is still signed in to the cloud account. When it is not, it sends an urgent message naming the command that fixes it, and it sends an all-clear once the sign-in works again. It then restarts the daily test promotion if that failed for this reason and is switched on.",
+      "owner": "mr-radio",
+      "schedule": [
+        {
+          "cron": "*/30 * * * *"
+        },
+        {
+          "after_boot_seconds": 300
+        }
+      ],
+      "summary_path": "{root}/io/jobs/gcloud-login-check/job-summary.json",
+      "run": {
+        "argv": [
+          "{python}",
+          "-m",
+          "lupin_mcp.gcloud_login_check"
+        ],
+        "env": {}
+      },
+      "owner_confirmed": false,
+      "cron_managed": true,
+      "cron_log": "{home}/.lupin/logs/gcloud-login-check.log",
+      "cron_tag": "gcloud-login-check",
+      "clean_exit_codes": [
+        0,
+        2,
+        4
+      ]
+    },
+    {
+      "job": "vm-ticket-copier",
+      "enabled_key": "cron job vm-ticket-copier enabled",
+      "catalog": "L35",
+      "title": "Test VM ticket copier",
+      "description": "Every hour this copies the open Lupin tickets filed on the cloud test machine into this server's task list, each one once, held for Rick's approval and with its priority unchanged. Without it, tickets filed on the test machine have to be copied across by hand.",
+      "owner": "mr-radio",
+      "schedule": [
+        {
+          "cron": "7 10-22 * * *"
+        },
+        {
+          "after_boot_seconds": 420
+        }
+      ],
+      "summary_path": "{root}/io/jobs/vm-ticket-copier/job-summary.json",
+      "lock_path": "{data}/ticket-copier/run.lock",
+      "clean_exit_codes": [
+        0,
+        3,
+        4
+      ],
+      "evidence": [
+        {
+          "label": "Cursor",
+          "path": "ticket-copier/state.json",
+          "href": null
+        }
+      ],
+      "run": {
+        "argv": [
+          "{python}",
+          "-m",
+          "lupin_mcp.vm_ticket_copier"
+        ],
+        "env": {}
+      },
+      "owner_confirmed": false,
+      "cron_managed": true,
+      "cron_log": "{home}/.lupin/logs/vm-ticket-copier.log",
+      "cron_tag": "vm-ticket-copier"
     }
   ]
 }

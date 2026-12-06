@@ -74,21 +74,23 @@ def partner_map( pairs ):
     return { i: list( dict.fromkeys( ids ) ) for i, ids in partners.items() }
 
 
-def _keep( d, ids, pool, depth ):
+def _keep( d, ids, pool, depth, same_language=False ):
     """
     Take the first depth ids that are in the pool and are not d or a redefinition of it.
 
     Requires:
-        - ids are definition ids in rank order
+        - ids are definition ids in rank order; with same_language, d and the pool's definitions carry `lang`
 
     Ensures:
         - returns at most depth ids, in the order given
         - an id that is not in the pool, such as the partner of a clone that a filter took out, is passed over
+        - with same_language, a definition in another language is passed over too
     """
     out = []
     for i in ids:
         if i not in pool[ "position" ]: continue
-        if same_slot( d, pool[ "defs" ][ pool[ "position" ][ i ] ] ): continue
+        other = pool[ "defs" ][ pool[ "position" ][ i ] ]
+        if same_slot( d, other ) or ( same_language and other[ "lang" ] != d[ "lang" ] ): continue
         out.append( i )
         if len( out ) == depth: break
     return out
@@ -107,7 +109,7 @@ def outside_pool( d, pool, partners ):
     return sum( 1 for i in partners.get( d[ "id" ], [] ) if i not in pool[ "position" ] )
 
 
-def embedding_list( d, pool, depth ):
+def embedding_list( d, pool, depth, same_language=False ):
     """
     List the nearest definitions by cosine of their body vectors.
 
@@ -117,7 +119,7 @@ def embedding_list( d, pool, depth ):
     Ensures:
         - returns at most depth ids, best first, never d and never a redefinition of d
         - scores are rounded to SCORE_DIGITS places before the sort and ties go to the smaller id
-        - a pair in different languages is allowed
+        - a pair in different languages is allowed unless same_language
 
     Raises:
         - KeyError if d is not in the pool
@@ -125,10 +127,10 @@ def embedding_list( d, pool, depth ):
     row    = pool[ "position" ][ d[ "id" ] ]
     scores = np.round( pool[ "matrix" ] @ pool[ "matrix" ][ row ], SCORE_DIGITS )
     order  = np.lexsort( ( np.arange( len( scores ) ), -scores ) )
-    return _keep( d, [ pool[ "defs" ][ i ][ "id" ] for i in order ], pool, depth )
+    return _keep( d, [ pool[ "defs" ][ i ][ "id" ] for i in order ], pool, depth, same_language )
 
 
-def word_list( d, pool, index, depth ):
+def word_list( d, pool, index, depth, same_language=False ):
     """
     List the definitions sharing the most words with d, by BM25.
 
@@ -140,10 +142,10 @@ def word_list( d, pool, index, depth ):
         - only definitions that share a word with d are listed
     """
     ranked = bm25.rank( index, " ".join( [ d[ "name" ], d[ "sig" ], d[ "text" ] ] ) )
-    return _keep( d, ranked, pool, depth )
+    return _keep( d, ranked, pool, depth, same_language )
 
 
-def structural_list( d, pool, partners, depth ):
+def structural_list( d, pool, partners, depth, same_language=False ):
     """
     List the structural clones of d, closest first.
 
@@ -154,7 +156,7 @@ def structural_list( d, pool, partners, depth ):
         - returns at most depth ids in clone order, never d and never a redefinition of d
         - a definition with no clone gets an empty list
     """
-    return _keep( d, partners.get( d[ "id" ], [] ), pool, depth )
+    return _keep( d, partners.get( d[ "id" ], [] ), pool, depth, same_language )
 
 
 def candidates_for( d, pool, lists, cfg ):
@@ -178,12 +180,13 @@ def candidates_for( d, pool, lists, cfg ):
     return { "id": d[ "id" ], "short": len( rows ) < cfg[ "min_candidates" ], "candidates": rows }
 
 
-def candidate_rows( new_defs, pool, index, partners, cfg ):
+def candidate_rows( new_defs, pool, index, partners, cfg, same_language=False ):
     """
     Build the candidate row of every new definition.
 
     Requires:
         - new_defs are definitions of the pool with origin "new"; the other arguments are as for the list builders
+        - same_language is True to offer each definition candidates in its own language only
 
     Ensures:
         - returns one row per definition, in the order given, each with outside_pool: the clone partners that were not in the pool
@@ -196,6 +199,7 @@ def candidate_rows( new_defs, pool, index, partners, cfg ):
     for d in new_defs:
         if d[ "origin" ] != "new": raise ValueError( f"{d[ 'id' ]} has origin {d[ 'origin' ]!r}, only new definitions get candidate rows" )
         if d[ "id" ] not in pool[ "position" ]: raise ValueError( f"{d[ 'id' ]} is not in the pool" )
-        lists = { "embedding": embedding_list( d, pool, depth ), "words": word_list( d, pool, index, depth ), "structural": structural_list( d, pool, partners, depth ) }
+        lists = { "embedding": embedding_list( d, pool, depth, same_language ), "words": word_list( d, pool, index, depth, same_language ),
+                  "structural": structural_list( d, pool, partners, depth, same_language ) }
         rows.append( { **candidates_for( d, pool, lists, cfg ), "outside_pool": outside_pool( d, pool, partners ) } )
     return rows

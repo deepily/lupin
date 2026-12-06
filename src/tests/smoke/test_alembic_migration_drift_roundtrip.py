@@ -40,6 +40,9 @@ import tests.helpers.template_database as td
 # e5f6a7b8c9d0 with the drift objects still present — a false failure.
 _DRIFT_REVISION = "e5f6a7b8c9d0"   # the migration under test (stable id, not "head")
 _PRIOR_REVISION = "d4e5f6a7b8c9"   # its down_revision
+_DROP_REVISION  = "c91e4f7a2d38"   # drops the two trust tables
+_BEFORE_DROP    = "a1f5c7d9e2b4"   # its down_revision
+_RETIRED_TABLES = [ "proxy_decisions", "trust_states" ]
 _DRIFT_TABLES   = [ "proxy_decisions", "trust_states", "prediction_log", "server_lifecycle" ]
 _NOTIF_COLUMNS  = [ "job_id", "progress_group_id", "abstract", "response_options", "is_hidden" ]
 
@@ -157,6 +160,36 @@ def test_full_drift_roundtrip( throwaway_db_url ):
     tables = _table_names( throwaway_db_url )
     for t in _DRIFT_TABLES:
         assert t in tables, f"re-upgrade head did not re-create table {t!r}"
+
+
+def _shape( url, table ):
+    eng = create_engine( url )
+    try:
+        insp = inspect( eng )
+        return (
+            sorted( ( c[ "name" ], str( c[ "type" ] ), c[ "nullable" ], str( c[ "default" ] ) ) for c in insp.get_columns( table ) ),
+            sorted( ( i[ "name" ], tuple( i[ "column_names" ] ), i[ "unique" ] ) for i in insp.get_indexes( table ) ),
+            insp.get_pk_constraint( table )[ "constrained_columns" ],
+        )
+    finally:
+        eng.dispose()
+
+
+def test_drop_trust_tables_roundtrip( throwaway_db_url ):
+    """The drop removes both tables, and the downgrade rebuilds the shape the chain had built."""
+    config = build_alembic_config( database_url=throwaway_db_url )
+    command.downgrade( config, "base" )
+    command.upgrade( config, _BEFORE_DROP )
+    before = { t: _shape( throwaway_db_url, t ) for t in _RETIRED_TABLES }
+
+    command.upgrade( config, _DROP_REVISION )
+    assert not _table_names( throwaway_db_url ) & set( _RETIRED_TABLES )
+
+    command.downgrade( config, _BEFORE_DROP )
+    assert { t: _shape( throwaway_db_url, t ) for t in _RETIRED_TABLES } == before
+
+    command.upgrade( config, "head" )
+    assert not _table_names( throwaway_db_url ) & set( _RETIRED_TABLES )
 
 
 def test_prediction_log_fk_targets_notifications( throwaway_db_url ):

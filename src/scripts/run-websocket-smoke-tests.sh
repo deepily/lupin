@@ -391,6 +391,9 @@ main() {
     fi
     
     log_success "All pre-flight checks passed"
+    # fails the run if it leaves test-account rows in the development database
+    source "$SCRIPT_DIR/lib/test-row-growth.sh"
+    row_growth_begin
     echo ""
     
     # Configure runner args based on mode

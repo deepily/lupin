@@ -240,3 +240,28 @@ def test_a_switch_that_cannot_be_built_leaves_the_flusher_startable( tmp_path, m
     with pytest.raises( ImportError ):
         notify_outbox.start_flusher( lambda r: True, str( tmp_path ), 10, 30 )
     assert notify_outbox._flusher_started is False
+
+
+def test_the_approved_job_start_pass_does_no_work_while_its_switch_is_false( tmp_path, monkeypatch ):
+    ini, work = _Ini( tmp_path, "approved-job-start" ), []
+    ini.set( "false" )
+    ini.wire( monkeypatch )
+    shim, naps = _shim( [ "true" ], ini, work )
+    async def to_thread( fn, *args ):
+        work.append( fn.__name__ )
+        return { "scanned": 0, "ready": 0, "started": 0, "outcomes": [] }
+    shim.to_thread = to_thread
+    with mock.patch.object( main, "asyncio", shim ), mock.patch.object( main, "config_mgr", _Config() ):
+        asyncio.run( main.approved_job_start_loop() )
+    assert naps == [ 10, 10 ] and work == [ "run_start_pass" ]      # tick 1 skipped (false), tick 2 ran the pass (true)
+    assert any( "is false" in line for line in ini.logged ) and any( "ticks run again" in line for line in ini.logged )
+
+
+def test_the_approved_job_start_pass_refuses_a_missing_key( tmp_path, monkeypatch ):
+    ini, work = _Ini( tmp_path, "approved-job-start" ), []
+    ini.path.write_text( "[Lupin]\n" )
+    ini.wire( monkeypatch )
+    shim, naps = _shim( [], ini, work )
+    with mock.patch.object( main, "asyncio", shim ), mock.patch.object( main, "config_mgr", _Config() ):
+        asyncio.run( main.approved_job_start_loop() )
+    assert work == [] and naps == [ 10 ] and any( "ERROR" in line for line in ini.logged )

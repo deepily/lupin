@@ -47,6 +47,8 @@
     <link rel="stylesheet" href="/static/css/multiplexer/persona-modal.css">
     <link rel="stylesheet" href="/static/css/multiplexer/sender-card-recorder.css">
     <link rel="stylesheet" href="/static/css/multiplexer/session-strip.css">
+    <!-- The fleet map overlay and its globe button, shared with the legacy client. -->
+    <link rel="stylesheet" href="/static/css/shared/fleet-map.css">
     <link rel="stylesheet" href="/static/css/multiplexer/reading-pane.css">
     <link rel="stylesheet" href="/static/css/multiplexer/podcast-overlay.css">
     <link rel="stylesheet" href="/static/css/multiplexer/session-transcript.css">
@@ -251,6 +253,9 @@
                             data-testid="multiplexer-cc-keep-place-toggle"
                             data-phase6-pending="true" data-keep-place="false"
                             title="Keep place: stop new cards from scrolling the list back to the top while you read">📌 Keep place</button>
+                    <button id="fleet-map-globe-btn" type="button" class="fleet-map-globe"
+                            data-testid="fleet-map-globe-btn" aria-label="Open the fleet map" disabled
+                            title="Fleet map: who is doing what, and what waits on you">🌐</button>
                 </div>
             </div>
 
@@ -440,6 +445,10 @@
                     type="button"
                     title="Close pane">×</button>
         </div>
+        <!-- Row 0c23fb54: the action-required card is lifted here, above the body, so the
+             abstract or document stays visible below it. Hidden while no card is lifted. -->
+        <div class="content-pane-action-slot" id="content-pane-action-slot"
+             data-testid="multiplexer-content-pane-action-slot" hidden></div>
         <div class="content-pane-body" id="content-pane-body"
              data-testid="multiplexer-content-pane-body">
             <!-- Dynamic: rendered markdown for abstracts, or an iframe for doc-links -->

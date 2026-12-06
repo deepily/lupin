@@ -182,27 +182,53 @@ def handoff_dir( root, config=None, environ=None ):
     return pathlib.Path( value )
 
 
-def container_path( host_path, root, config=None, environ=None ):
+def registered_checkout( root, config=None ):
     """
-    Translate a host path under the main checkout to the path the container sees.
+    Return where the containers mount a second repo's checkout.
 
     Requires:
-        - host_path is a path under the main checkout of root
+        - root is a checkout of the repo or one of its worktrees
+        - config is a ConfigurationManager, or None to build one
 
     Ensures:
-        - returns the container root joined to the path relative to the main checkout, as a string
+        - returns the `external repo <name> path` value, the name being the main checkout's folder name
+        - returns None for Lupin, whose container root is its own key, and for a repo with no such value
+    """
+    name = main_checkout( root ).name
+    if name == chs.DEFAULT_REPO: return None
+    config = build_config() if config is None else config
+    return chs.read_text( config, chs.repo_key( name, "path" ) ) or None
+
+
+def container_path( host_path, root, config=None, environ=None ):
+    """
+    Translate a host path of one repo to the path the container sees.
+
+    Requires:
+        - host_path is under the main checkout of root, or under that repo's reuse-review data folder
+
+    Ensures:
+        - a path under the main checkout answers with the checkout's container folder joined to its relative path:
+          registered_checkout( root ) for a second repo, the container root key otherwise
+        - a path under the reuse-review data folder of Lupin or a registered second repo is returned as it is,
+          because the containers mount that folder at the host's own path
 
     Raises:
-        - CandidateError HANDOFF_NOT_IN_CONTAINER when host_path is outside the main checkout
-        - CandidateError STORAGE_KEY_MISSING when the container root key is absent
+        - CandidateError HANDOFF_NOT_IN_CONTAINER for any other path
+        - CandidateError STORAGE_KEY_MISSING when a key that is needed is absent
     """
-    container_root = _read( "container_root", config, os.environ if environ is None else environ )[ 0 ]
-    main           = main_checkout( root )
-    try:
-        rel = pathlib.Path( host_path ).relative_to( main )
-    except ValueError:
-        raise CandidateError( HANDOFF_NOT_IN_CONTAINER, f"{host_path} is outside {main}, which is what the container mounts" )
-    return str( pathlib.PurePosixPath( container_root ) / rel.as_posix() )
+    environ = os.environ if environ is None else environ
+    main    = main_checkout( root )
+    other   = registered_checkout( root, config )
+    path    = pathlib.Path( host_path )
+    if path == main or main in path.parents:
+        container_root = other or _read( "container_root", config, environ )[ 0 ]
+        return str( pathlib.PurePosixPath( container_root ) / path.relative_to( main ).as_posix() )
+    if other is not None or main.name == chs.DEFAULT_REPO:
+        from lupin_cli.claude_code.hooks.lib.heartbeat_hold import fleet_data_root
+        data = pathlib.Path( fleet_data_root( main ) ) / data_subdir( config, environ )
+        if data in path.parents: return str( path )
+    raise CandidateError( HANDOFF_NOT_IN_CONTAINER, f"{host_path} is outside {main}, which is what the container mounts" )
 
 
 def shortlist_arm( default, config=None, environ=None ):

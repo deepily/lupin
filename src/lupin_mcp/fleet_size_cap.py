@@ -578,9 +578,16 @@ def default_disk_cap_reader() -> Optional[ int ]:
     the configuration manager loaded — just later. Two sources would be a value
     stored somewhere else that has to be kept in step; this is one value read at a
     fresher moment.
+
+    One exception, added 2 December 2026: the operator file wins when it holds a cap.
+    On the test VM the panel writes the cap there as well as here. A deploy resets
+    this file to dev's copy and leaves that one alone. Where the file does not exist,
+    this reads the INI as before. See `fleet_operator_settings`.
     """
     try:
-        from lupin_mcp import fleet_cap_ini_io
+        from lupin_mcp import fleet_cap_ini_io, fleet_operator_settings
+        from_operator = fleet_operator_settings.read_cap()
+        if from_operator is not None: return from_operator
         return fleet_cap_ini_io.read_int_from_disk( config_file_path(), FLEET_CAP_KEY )
     except Exception:
         return None

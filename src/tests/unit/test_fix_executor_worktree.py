@@ -18,13 +18,13 @@ import inspect
 from unittest.mock import MagicMock, patch
 
 import pytest
-from tests.helpers.fake_database import fake_trust_store
+from tests.helpers.fake_database import fake_database
 
 
 @pytest.fixture( autouse=True )
 def trust_store( monkeypatch ):
     """The orchestrator reads stored trust answers when it is built; answer from memory."""
-    yield from fake_trust_store( monkeypatch )
+    yield from fake_database( monkeypatch )
 
 
 # ===========================================================================
@@ -95,15 +95,13 @@ class TestBFEOrchestratorCwdPlumbing:
     """When orchestrator._worktree_cwd is set, SDK options use that path."""
 
     def _make_bfe_orchestrator( self ):
-        """Construct a BFEOrchestrator without live config/proxy dependencies."""
+        """Construct a BFEOrchestrator without live config dependencies."""
         from cosa.agents.bug_fix_expediter.orchestrator import BFEOrchestrator
         cfg = MagicMock(
             worker_model          = "claude-sonnet-4-6",
             max_fix_attempts      = 2,
             budget_usd            = 1.0,
-            trust_mode            = "shadow",
         )
-        # Bypass __init__ proxy init (ignore ImportError/Exception branches)
         orch = BFEOrchestrator(
             dead_job_context = MagicMock(),
             extra_context    = "",

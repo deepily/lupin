@@ -63,8 +63,8 @@ entries live in `src/conf/lupin-app-splainer.ini`.
 | `test fix expediter max fix attempts` | `2` | Per-cluster Phase 3 Coder-Tester retry loop cap |
 | `test fix expediter cost cap usd` | `15.00` | Per-run USD ceiling (aliased as `budget_usd` for the shared `FixExecutor`) |
 | `test fix expediter wall clock timeout secs` | `2400` | Whole-pipeline timeout (40 min covers cluster → diagnose → propose → fix → git → rerun dispatch) |
-| `test fix expediter trust mode` | `inherit` | Trust proxy mode: `inherit`, `fixed_l1`, `fixed_l3`, `shadow` |
-| `test fix expediter push fix branch enabled` | `false` | Whether trust level 3 and above pushes the fix branch (only `fix/<name>`, never forced) and opens the PR. Off, the commits stay on a local branch and the run says nothing was pushed. |
+| `test fix expediter git strategy` | `commit` | `commit` or `branch_and_pr`; any other value raises when the job starts |
+| `test fix expediter push fix branch enabled` | `false` | Whether `branch_and_pr` pushes the fix branch (only `fix/<name>`, never forced) and opens the PR. Off, the commits stay on a local branch and the run says nothing was pushed. |
 | `test fix expediter rerun scope` | `affected` | Phase 6 rerun scope: `affected` (original suites) or `full` (all) |
 | `test fix expediter continue on cluster failure` | `true` | Phase 3: continue remaining clusters after a failure (`true`) or abort whole batch (`false`) |
 | `test fix expediter voice gate mode` | `aggregate` | Phase 1+2 gate UX: `aggregate` (2 total gates, multi-select for Phase 2) or `per_cluster` (K+1 gates) |
@@ -133,13 +133,13 @@ INI file.
 Leave these at their defaults for your first few TFE runs:
 
 ```ini
-test fix expediter trust mode       = inherit   # uses global SWE proxy, defaults to L1
+test fix expediter git strategy     = commit    # commits on your current branch
 test fix expediter voice gate mode  = aggregate # 2 gates, you stay in control
 test fix expediter rerun scope      = affected  # fast validation
 ```
 
-This gives you BFE-equivalent trust semantics: commit on your current branch, no
-auto-branching, no auto-PR. Watch a few runs in the Activity Log before escalating.
+This commits on your current branch, with no
+auto-branching and no auto-PR. Watch a few runs in the Activity Log before escalating.
 
 ### Step 3: Monitor the first few runs
 
@@ -162,27 +162,16 @@ Check the plan document at
 `io/swe-team/plans/{your_email}/YYYY.MM.DD-tfe-{slug}-plan.md` for the full audit
 trail.
 
-### Step 4: Graduate to active mode (optional)
+### Step 4: Branch and open a PR (optional)
 
-Once you trust TFE's behavior in shadow (trust level 1) mode, graduate to `active` — real
-branch creation + PR via `gh`:
-
-```ini
-test fix expediter trust mode = inherit  # leave at inherit; SWE proxy manages the level
-```
-
-The SWE Team Trust Proxy must be populated with level 3+ earned trust via the
-ratification workflow. See the
-[Decision Proxy Admin Guide](../../proxy-admin-guide.md) for how to earn trust levels.
-
-Alternatively, for testing only: force level 3 via
+Once you trust TFE's commits, have it branch and open a PR via `gh`:
 
 ```ini
-test fix expediter trust mode = fixed_l3
+test fix expediter git strategy = branch_and_pr
+test fix expediter push fix branch enabled = true
 ```
 
-This bypasses the proxy and unconditionally uses branch+PR. **Do not use
-`fixed_l3` in production** — it skips the earned-trust safety check.
+The second line is what allows the push. With it `false`, TFE branches and commits locally and pushes nothing.
 
 ### Step 5: Disable the aggregate gate for overnight runs
 

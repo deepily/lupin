@@ -52,7 +52,7 @@ class Deps:
         self.calls.append( ( "lock", str( path ) ) )
         return str( path ) in self.locks
 
-    def store_counts( self, key, now, days ):
+    def store_counts( self, key, now, days, project=None ):
         self.calls.append( ( "store", key, days ) )
         return self.store
 
@@ -65,13 +65,13 @@ def summary_file( root, name, outcome="clean", when=None, **kw ):
     return path
 
 
-def test_the_shipped_registry_loads_and_holds_the_26_jobs_of_the_design_with_seat_owners():
+def test_the_shipped_registry_loads_and_holds_the_37_jobs_of_the_design_with_seat_owners():
     reg = jr.load_registry( REAL_ROOT )
-    assert len( reg[ "jobs" ] ) == 26 and reg[ "defaults" ][ "grace_minutes" ] == 30 and reg[ "defaults" ][ "notify_interval_minutes" ] == 30
+    assert len( reg[ "jobs" ] ) == 37 and reg[ "defaults" ][ "grace_minutes" ] == 30 and reg[ "defaults" ][ "notify_interval_minutes" ] == 30
     assert {  j[ "catalog" ] for j in reg[ "jobs" ] if "catalog" in j } >= { "L1", "L2", "L3", "L4", "L5", "P1", "P3", "P4", "L28", "L30" }
-    dup = next( j for j in reg[ "jobs" ] if j[ "job" ] == "duplicate-check" )
-    assert dup[ "fix_debt_key" ] == "prefix:epic:dupcheck-" and dup[ "schedule" ] == [ { "cron": "0 10-22 * * *" }, { "after_boot_seconds": 300 } ] and dup[ "cron_tag" ] == "duplicate-check-daily"
-    vec = next( j for j in reg[ "jobs" ] if j[ "job" ] == "vector-refresh" )
+    dup = next( j for j in reg[ "jobs" ] if j[ "job" ] == "duplicate-check-lupin" )
+    assert dup[ "fix_debt_key" ] == "prefix:epic:dupcheck-" and dup[ "schedule" ] == [ { "cron": "0 10-22 * * *" }, { "after_boot_seconds": 300 } ] and dup[ "cron_tag" ] == "duplicate-check-daily-lupin"
+    vec = next( j for j in reg[ "jobs" ] if j[ "job" ] == "vector-refresh-lupin" )
     assert "symbol index" in vec[ "title" ]
 
 
@@ -84,6 +84,17 @@ def test_the_registry_refuses_a_role_label_owner_a_double_listing_a_missing_fiel
     with pytest.raises( ValueError, match="schema" ): jr.load_registry( tmp_path )
     write_registry( tmp_path, [ job( owner="rick" ) ] )
     assert jr.load_registry( tmp_path )[ "jobs" ][ 0 ][ "owner" ] == "rick"
+
+
+def test_every_seconds_of_returns_the_one_interval_and_refuses_none_two_or_an_unknown_job():
+    registry = { "jobs": [ { "job": "tick", "schedule": [ { "every_seconds": 10 } ] },
+                           { "job": "nightly", "schedule": [ { "cron": "0 3 * * *" } ] },
+                           { "job": "twice", "schedule": [ { "every_seconds": 5 }, { "every_seconds": 7 } ] },
+                           { "job": "bare" } ] }
+    assert jr.every_seconds_of( registry, "tick" ) == 10
+    for name, found in ( ( "nightly", 0 ), ( "twice", 2 ), ( "bare", 0 ), ( "nobody", 0 ) ):
+        with pytest.raises( ValueError, match=f"{name!r} needs exactly one every_seconds entry, found {found}" ):
+            jr.every_seconds_of( registry, name )
 
 
 def test_overrides_are_read_each_time_win_over_the_registry_and_bad_edits_are_ignored(tmp_path):
@@ -169,10 +180,11 @@ def test_the_registry_refuses_a_bad_reporting_value_and_an_off_job_without_a_rea
     assert jr.reporting_on( { "job": "a" } ) is True and jr.reporting_on( { "reporting": "on" } ) is True and jr.reporting_on( { "reporting": "off" } ) is False
 
 
-def test_the_shipped_registry_switches_off_exactly_the_eight_jobs_rick_ruled_each_with_its_reason():
+def test_the_shipped_registry_switches_off_exactly_the_nine_jobs_without_a_run_record_each_with_its_reason():
+    # Rick ruled the first eight. approved-job-start (4 Dec) joins on notification-expiry's own reason: it runs inside a server.
     reg = jr.load_registry( REAL_ROOT )
     off = { j[ "job" ]: j[ "reporting_off_reason" ] for j in reg[ "jobs" ] if not jr.reporting_on( j ) }
-    assert sorted( off ) == sorted( [ "yearly-reminders", "worktree-janitor", "notification-expiry", "commons-archival", "notify-outbox", "socket-housekeeping", "side-services", "pokes" ] )
+    assert sorted( off ) == sorted( [ "yearly-reminders", "worktree-janitor", "notification-expiry", "approved-job-start", "commons-archival", "notify-outbox", "socket-housekeeping", "side-services", "pokes" ] )
     assert set( off.values() ) <= { "no run record: runs inside a server", "runs once a year", "no schedule" }
     assert off[ "yearly-reminders" ] == "runs once a year" and off[ "pokes" ] == "no schedule" and off[ "side-services" ] == "no schedule"
 
@@ -217,7 +229,9 @@ def test_live_deps_unit_state_lock_probe_and_boot_time(tmp_path, monkeypatch):
     monkeypatch.setattr( svc.subprocess, "run", boom ); assert live.unit_state( "u" ) is None
     import fcntl
     lock = tmp_path / "x.lock"
-    assert live.lock_held( lock ) is False and lock.exists()                                       # free: the probe creates and releases it
+    assert live.lock_held( lock ) is False and not lock.exists()                                   # no file is free, and the probe makes none
+    lock.touch()
+    assert live.lock_held( lock ) is False
     with open( lock, "a" ) as held:
         fcntl.flock( held, fcntl.LOCK_EX )
         assert live.lock_held( lock ) is True
@@ -253,7 +267,7 @@ def test_live_store_counts_wraps_the_repository_and_answers_none_when_the_store_
 
 def test_the_registry_mark_for_duplicate_check_is_the_key_prefix_the_filer_writes():
     from lupin_mcp import duplicate_check_filing as filing
-    dup = next( j for j in jr.load_registry( REAL_ROOT )[ "jobs" ] if j[ "job" ] == "duplicate-check" )
+    dup = next( j for j in jr.load_registry( REAL_ROOT )[ "jobs" ] if j[ "job" ] == "duplicate-check-lupin" )
     assert dup[ "fix_debt_key" ] == svc.MARK_PREFIX + filing.KEY_PREFIX
     assert filing.RUN_KEY_PREFIX.startswith( filing.KEY_PREFIX ) and filing.correlation_key( "d", "t" ).startswith( filing.KEY_PREFIX )
 
@@ -467,7 +481,8 @@ def test_cron_is_read_in_the_hosts_zone_when_the_container_runs_in_another(tmp_p
 
 READER_FILES = ( "src/cosa/rest/job_registry.py", "src/cosa/rest/job_service.py", "src/cosa/rest/job_health.py", "src/cosa/rest/job_cron.py",
                  "src/cosa/rest/routers/job_summary.py", "src/lupin_mcp/job_summary.py", "src/lupin_mcp/cron_generate.py", "src/lupin_mcp/job_run.py",
-                 "src/cosa/rest/cron_job_switches.py" )     # reads switch_reader to decide honoured (row c38a49bd)
+                 "src/cosa/rest/cron_job_switches.py", "src/cosa/repo/code_health_settings.py",     # cron_job_switches reads switch_reader to decide honoured (row c38a49bd)
+                 "src/lupin_mcp/duplicate_check_daily.py", "src/cosa/repo/symindex/librarian_tick.py" )   # each reads its own row's correlation_key; the librarian also its rollup_prefix
 
 
 NOTE_KEYS        = ( "catalog", "owner_confirmed", "owner_note", "schedule_note" )     # for people reading the file; no code is meant to read them
@@ -590,3 +605,34 @@ def test_run_now_in_the_testing_server_starts_no_host_job( tmp_path, monkeypatch
 def test_the_test_promotion_job_names_its_lock_so_run_now_refuses_during_a_live_run():
     entry = next( j for j in jr.load_registry( REAL_ROOT )[ "jobs" ] if j[ "job" ] == "test-promotion" )
     assert entry[ "lock_path" ] == "{root}/io/jobs/test-promotion/run.lock"
+
+
+def test_a_held_lock_is_seen_through_a_file_the_probe_cannot_open_for_writing( tmp_path ):
+    # The dev server mounts the lock's folder read-only; a file without write permission refuses the same open.
+    import fcntl
+    lock = tmp_path / "vector-build.lock"
+    lock.touch()
+    live = svc.LiveDeps( tmp_path, tmp_path )
+    with open( lock, "a" ) as held:
+        fcntl.flock( held, fcntl.LOCK_EX )
+        lock.chmod( 0o444 )
+        assert live.lock_held( lock ) is True
+    assert live.lock_held( lock ) is False
+
+
+@pytest.mark.parametrize( "repo, project", [ ( None, "lupin" ), ( "scratch-app", "scratch-app" ) ] )
+def test_the_jobs_page_counts_a_jobs_marked_rows_under_the_job_rows_repo( tmp_path, repo, project ):
+    asked = []
+    class Deps:
+        """Ensures: records the project the store is asked for and answers nothing else."""
+        def store_counts( self, key, now, days, project ): asked.append( project )
+        def boot_time( self ): return NOW
+        def lock_held( self, path ): return False
+    entry = { "job": "x", "title": "X", "fix_debt": True, "fix_debt_key": "prefix:epic:x-", "summary_path": str( tmp_path / "s.json" ), **( { "repo": repo, "repo_root": str( tmp_path ) } if repo else {} ) }
+    ( tmp_path / "s.json" ).write_text( "{}" )
+    seen = {}
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr( svc.js, "read_summary", lambda path: { "last_attempt": None } )
+        patch.setattr( svc.jh, "assess", lambda *a, **k: seen )
+        svc.assess_target( entry, None, { "window_days": 7 }, { "root": tmp_path, "data": tmp_path, "now": NOW, "deps": Deps() } )
+    assert asked == [ project ]

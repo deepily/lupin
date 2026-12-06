@@ -1,10 +1,8 @@
 ---
 capability: rest-services-fleet-tables
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.rest.postgres_models.Notification@74eecfa097
-  - cosa.rest.postgres_models.ProxyDecision@c3bdc0f76e
-  - cosa.rest.postgres_models.TrustState@99b54483eb
   - cosa.rest.postgres_models.PredictionLog@7ffb077f49
   - cosa.rest.postgres_models.JobHistory@9040d3c885
   - cosa.rest.postgres_models.ServerLifecycle@dc6a76b380
@@ -13,15 +11,15 @@ pins:
   - cosa.rest.postgres_models.TaskItem@65a21ee90e
   - cosa.rest.postgres_models.TaskEvent@db2b5a9cc5
   - cosa.rest.postgres_models.TaskPromotionTicket@cb0bf5b83e
+  - cosa.rest.postgres_models.SeatReport@e3296cf304
 ---
 # Notification, job and task-store tables
 
-The models in `cosa.rest.postgres_models` behind notifications, the decision proxy, CJ Flow persistence and the unified task store. Read [[task-store]] for the rules that sit on top of `TaskItem`, and [[decision-proxy]] for the proxy tables.
+The models in `cosa.rest.postgres_models` behind notifications, CJ Flow persistence, seat reports and the unified task store. Read [[task-store]] for the rules that sit on top of `TaskItem`. The decision proxy's two tables were dropped in v0.2.5.
 
 ## What it does
 - `Notification` is sender-aware: `sender_id`, `recipient_id` (a user UUID), `message`, and a `state` that defaults to `created`. Deleting the recipient cascades.
-- `ProxyDecision` logs every decision the proxy classified and acted on or shadowed; `ratification_state` defaults to `not_required` and extra data goes in JSONB. Its nullable `rule_agreement` is True when the human answer agrees with what `action` implies (act and suggest imply approval). It is False when it does not, and NULL for a shadow or defer row and for a row nobody answered. It is separate from `success`, which is the answer agreeing with `decision_value`.
-- `TrustState` holds the per-user, per-domain, per-category trust level and statistics, with the circuit breaker stored as JSONB. `decision_history` holds per-day approved and rejected counts as JSONB. `blr_state` holds the BLR trust model's saved state as JSONB. Both are NULL on rows written before they existed. `blr_state` also stays NULL unless the BLR model wrote it.
+- `SeatReport` is the latest report one seat published about itself, one row per stable session id ([[fleet-report-routes]]).
 - `PredictionLog` pairs one prediction with the human's later answer. `accuracy_match` stays null until the outcome is recorded. `draft_at_reveal` holds the answer controls' state when the fold first opened, or NULL. `field_forecasts` holds the per-header forecast of a multiple-choice card, or NULL when the per-field predictor made none. `three_way_shadow` holds the three-way challenger's stance for a yes/no ask, recorded beside the live forecast and never shown, or NULL when it did not run.
 - `JobHistory` is the CJ Flow job record. Its primary key is the scoped `id_hash` string, not a UUID, and `user_id` is a string with no foreign key.
 - `ServerLifecycle` is one row, key `singleton`. The heartbeat stamps `last_available_at`; startup reads it to catch up scheduled jobs inside the downtime.

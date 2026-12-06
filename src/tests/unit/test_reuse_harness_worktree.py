@@ -147,3 +147,45 @@ def test_remove_deletes_the_tree_and_refuses_a_path_that_is_not_one( repo ):
     repo[ "trees" ].remove( path )
     assert os.path.exists( path ) is False
     with pytest.raises( RuntimeError ): repo[ "trees" ].remove( path )
+
+
+PLUGIN_SKILL = "plugins/lupin-reuse/skills/reuse-reviewer"
+
+
+@pytest.fixture
+def linked_repo( tmp_path ):
+    """Build a repository whose skill path is a symlink to the plugin's copy, as in Lupin."""
+    ( tmp_path / PLUGIN_SKILL ).mkdir( parents=True )
+    ( tmp_path / PLUGIN_SKILL / "SKILL.md" ).write_text( "plugin skill" )
+    ( tmp_path / arms.SKILL_PATH ).parent.mkdir( parents=True )
+    os.symlink( "../../" + PLUGIN_SKILL, tmp_path / arms.SKILL_PATH )
+    ( tmp_path / "outside-target" ).mkdir()
+    ( tmp_path / "outside-target" / "keep.txt" ).write_text( "keep" )
+    git_in( tmp_path, "init", "-q", "-b", "main" )
+    git_in( tmp_path, "add", "." )
+    git_in( tmp_path, "commit", "-q", "-m", "linked" )
+    return { "root" : tmp_path, "frozen" : git_in( tmp_path, "rev-parse", "HEAD" ),
+             "trees" : worktree.Worktrees( str( tmp_path ), venv=Provisioner(), artifacts=Provisioner() ) }
+
+
+def test_removing_the_skill_through_its_symlink_removes_the_link_and_keeps_the_plugin_copy( linked_repo ):
+    path = linked_repo[ "trees" ].create( "run1", linked_repo[ "frozen" ], [ arms.SKILL_PATH ] )
+    assert os.path.lexists( os.path.join( path, arms.SKILL_PATH ) ) is False
+    assert open( os.path.join( path, PLUGIN_SKILL, "SKILL.md" ) ).read() == "plugin skill"
+
+
+def test_removing_a_symlink_that_points_out_of_the_tree_removes_only_the_link( linked_repo ):
+    outside = str( linked_repo[ "root" ] / "outside-target" )
+    tree    = linked_repo[ "trees" ].create( "run1", linked_repo[ "frozen" ], [] )
+    os.symlink( outside, os.path.join( tree, "escape" ) )
+    linked_repo[ "trees" ]._remove( tree, "escape" )
+    assert ( os.path.lexists( os.path.join( tree, "escape" ) ), open( os.path.join( outside, "keep.txt" ) ).read() ) == ( False, "keep" )
+
+
+def test_a_remove_path_through_a_symlinked_folder_that_leaves_the_tree_is_refused( linked_repo ):
+    outside = str( linked_repo[ "root" ] / "outside-target" )
+    tree    = linked_repo[ "trees" ].create( "run1", linked_repo[ "frozen" ], [] )
+    os.symlink( outside, os.path.join( tree, "escape" ) )
+    with pytest.raises( err.HarnessError ) as caught: linked_repo[ "trees" ]._remove( tree, "escape/keep.txt" )
+    assert caught.value.code == err.WORKTREE_NOT_READY
+    assert open( os.path.join( outside, "keep.txt" ) ).read() == "keep"

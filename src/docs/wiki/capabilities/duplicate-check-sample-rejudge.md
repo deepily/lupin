@@ -1,13 +1,13 @@
 ---
 capability: duplicate-check-sample-rejudge
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - lupin_mcp.duplicate_check_sample_rejudge.population_pairs@aaa16698cd
   - lupin_mcp.duplicate_check_sample_rejudge.frame_ids@b8ef9be3ba
   - lupin_mcp.duplicate_check_sample_rejudge.matched_pairs@437e530571
   - lupin_mcp.duplicate_check_sample_rejudge.estimate@08f0aaa7c2
   - lupin_mcp.duplicate_check_sample_rejudge.render@61a842c74b
-  - lupin_mcp.duplicate_check_sample_rejudge.main@29d76b19f1
+  - lupin_mcp.duplicate_check_sample_rejudge.main@59172c7d9c
 ---
 # Duplicate check sample re-judge
 When the reference model returns, this corrects the interim judge's flag rate. It draws a seeded sample of the definitions the interim model ruled itself. The reference model judges them again on a slot of its own. The average gap between the two models is added to the interim rate. Without `--go` it prints the sample and the plan and makes no call. It runs through the live path of [[duplicate-check-self-consistency]]. The weekly rates it corrects are in [[duplicate-check-drift-report]].
@@ -21,7 +21,7 @@ When the reference model returns, this corrects the interim judge's flag rate. I
 - Its variance adds the interim rate's variance to a ratio variance of the gap. That one treats each definition as a unit, because the pairs of one definition are not independent.
 - With fewer than two definitions, or fewer than two in any stratum, it gives no interval. With no matched pair it gives no rate.
 - The reference model's slot must be 2 or more, and `main` refuses a lower one. Slots 0 and 1 hold the interim model's rulings. A saved ruling of any model is reused on its slot before any call.
-- `render` prints the plan, or the table with the estimate, the interval, the gap, the unmatched count, the calls made and the definitions left out. `main` returns 0, or 3 with the reason when the slot, the size, a file, the sample, the lock or the day's budget refuses. `--ruled-by`, `--rejudge-with` and `--size` have no default.
+- `render` prints the plan, or the table with the estimate, the interval, the gap, the unmatched count, the calls made and the definitions left out. `main` returns 0, or 3 with the reason when the slot, the size, a file, the sample, the lock or the day's budget refuses. `--ruled-by`, `--rejudge-with` and `--size` have no default. With `--root`, the folder, the ledger, the lock and the day's calls are that checkout's, under its code-health folder.
 
 ## Limits
 - The reference model needs its own entry in the INI key `duplicate check daily call budget`. A model with no entry does not run.

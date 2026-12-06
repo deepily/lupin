@@ -51,7 +51,7 @@ class TestActionRequiredInPane:
         info = page.evaluate(
             """() => {
                 const content = document.getElementById( 'action-required-content' );
-                const body    = document.getElementById( 'content-pane-body' );
+                const body    = document.getElementById( 'content-pane-action-slot' );
                 const shell   = document.querySelector( '.content-shell' );
                 const section = document.getElementById( 'action-required-section' );
                 return {
@@ -63,7 +63,7 @@ class TestActionRequiredInPane:
                 };
             }"""
         )
-        assert info[ "inPane" ] is True, "action-required-content must move into the pane body"
+        assert info[ "inPane" ] is True, "action-required-content must move into the slot at the top of the pane"
         assert info[ "paneOpen" ] is True, "pane must open"
         assert info[ "homeHidden" ] is True, "home section hidden while content is in the pane"
         assert info[ "ratio" ] == 0.5, "split forced to 50/50"
@@ -77,7 +77,7 @@ class TestActionRequiredInPane:
         in_pane = page.evaluate(
             """() => {
                 const content = document.getElementById( 'action-required-content' );
-                const body    = document.getElementById( 'content-pane-body' );
+                const body    = document.getElementById( 'content-pane-action-slot' );
                 return ( content && body ) ? ( content.parentNode === body ) : false;
             }"""
         )

@@ -14,41 +14,41 @@
             padding: 0 24px 48px;
         }
 
-        /* Ticket 668aa0a3 — the raw-file Download control, FLOATING over the content.
-           Rick, 2026-09-24: it must not take a row of its own; the document starts at
-           the top and the button sits as a layer above it, top right.
-
-           ⚠️ HEIGHT 0 IS THE WHOLE TRICK. The bar is still a sticky block in the flow —
-           that is what keeps it pinned while a long document scrolls — but it occupies
-           no vertical space, so the content below starts exactly where it would without
-           it. Its children overflow the zero-height box and paint over the content.
-           `top` clears the fixed 56px nav bar (lupin-nav.css) plus an 8px gap. */
-        /* 🔴 THE BAR MUST BE AN EMPTY BLOCK, NOT A FLEX BOX. A zero-height FLEX container
-           still sits between the page's container and the document and stops the
-           document's top margin from collapsing into the container's — measured live: the
-           document landed 32px lower with the bar than without it. An empty zero-height
-           block lets that margin collapse through it, so its content lives in an
-           absolutely positioned inner box instead. */
-        .doc-viewer-toolbar {
-            position: sticky;
-            top: 64px;
-            z-index: 5;
-            display: block;
-            height: 0;
-            overflow: visible;
-        }
-
+        /* Row e6496dd8 — Rick, 2026-11-29: the viewer's buttons belong in the black fixed
+           header, never over a title, a file name or a size. dockToolbarInHeader() moves the
+           bar into #lupin-nav, which then grows a second row to hold it. This replaces the
+           floating zero-height bar of ticket 668aa0a3. With no nav the bar stays here, in
+           the normal flow, so it still covers nothing. */
         .doc-viewer-toolbar-inner {
-            position: absolute;
-            top: 0;
-            right: 0;
             display: flex;
             flex-direction: column;
             align-items: flex-end;
             gap: 4px;
         }
 
-        .doc-viewer-toolbar[hidden] {
+        #lupin-nav {
+            height: auto;
+        }
+
+        #lupin-nav .lupin-nav-inner {
+            height: 56px;
+        }
+
+        /* The narrow menu drops over the buttons' row, so it has to paint above them. */
+        #lupin-nav .lupin-nav-links.lupin-nav-open {
+            z-index: 1;
+        }
+
+        #lupin-nav .doc-viewer-toolbar {
+            max-width: 1400px;
+            max-height: 50vh;
+            overflow-y: auto;
+            margin: 0 auto;
+            padding: 0 16px 8px;
+        }
+
+        .doc-viewer-toolbar[hidden],
+        #lupin-nav .doc-viewer-toolbar[hidden] {
             display: none;
         }
 
@@ -95,6 +95,8 @@
            own: 📁 Folder and ⬇ Download on a file, ⬆ Upload on a folder (admins only). */
         .doc-toolbar-buttons {
             display: flex;
+            flex-wrap: wrap;
+            justify-content: flex-end;
             gap: 6px;
         }
 
@@ -425,6 +427,9 @@
                     <button type="button" id="doc-upload-btn" class="doc-download-btn"
                             data-testid="doc-upload-btn" hidden
                             title="Upload a file into this folder (or drop one on the listing)">⬆ Upload</button>
+                    <button type="button" id="doc-refresh-btn" class="doc-download-btn"
+                            data-testid="doc-refresh-btn" hidden
+                            title="List this folder again">↻ Refresh</button>
                     <button type="button" id="doc-copy-btn" class="doc-download-btn"
                             data-testid="doc-copy-btn" hidden
                             title="Copy the raw text of this file to the clipboard">📋 Copy</button>
@@ -500,6 +505,25 @@
         via the legacy-fallback branch below.
     -->
     <script>
+        // Row e6496dd8 — move the button bar into the black fixed header and keep the page
+        // padded by the header's real height, which changes as buttons, the podcast question
+        // or an upload message appear. lupin-nav.js is deferred, so its nav exists by
+        // DOMContentLoaded.
+        //
+        // Requires: nothing; either element may be missing
+        // Ensures:
+        //     - with both present, the bar is the nav's last child and body's top padding
+        //       follows the nav's height
+        //     - otherwise the page is left as it was
+        function dockToolbarInHeader() {
+            const nav = document.getElementById( 'lupin-nav' );
+            const bar = document.getElementById( 'doc-viewer-toolbar' );
+            if ( !nav || !bar ) return;
+            nav.appendChild( bar );
+            new ResizeObserver( () => { document.body.style.paddingTop = nav.offsetHeight + 'px'; } ).observe( nav );
+        }
+        document.addEventListener( 'DOMContentLoaded', dockToolbarInHeader );
+
         ( async function() {
             const target = document.getElementById( 'doc-viewer-target' );
             const params = new URLSearchParams( window.location.search );
@@ -699,6 +723,7 @@
                     if ( payload && Array.isArray( payload.entries ) && !/\.json$/i.test( filename ) ) {
                         await renderDirectoryListing( payload, target );
                         wireUpload( payload, fetchUrl );
+                        wireRefresh( fetchUrl );
                     } else {
                         renderPlainText( JSON.stringify( payload, null, 2 ), target );
                     }
@@ -1140,6 +1165,41 @@
                 send( files[ 0 ], 'refuse' );
             } );
 
+            btn.hidden = false;
+            bar.hidden = false;
+        }
+
+        // Row 71f83fa2 — ↻ Refresh: fetch the listed folder again and redraw it, with no navigation.
+        //
+        // Requires:
+        //     - listingUrl is the API URL that produced the listing on screen
+        // Ensures:
+        //     - the button is shown to every signed-in user, admin or not, and wired once
+        //     - a click re-fetches that URL past the HTTP cache and redraws only the listing
+        //     - the button is disabled while the fetch is in flight
+        //     - a failed or non-listing answer is said beside the button; the old listing stays
+        function wireRefresh( listingUrl ) {
+            const bar    = document.getElementById( 'doc-viewer-toolbar' );
+            const btn    = document.getElementById( 'doc-refresh-btn' );
+            const status = document.getElementById( 'doc-download-status' );
+            const target = document.getElementById( 'doc-viewer-target' );
+            if ( !bar || !btn || btn.dataset.wired === 'true' ) return;
+            btn.dataset.wired = 'true';
+            btn.addEventListener( 'click', async () => {
+                btn.disabled       = true;
+                status.textContent = '';
+                try {
+                    const resp = await window.__docViewerAuthedFetch( listingUrl, { cache: 'no-store' } );
+                    if ( !resp.ok ) throw new Error( 'HTTP ' + resp.status );
+                    const listing = await resp.json();
+                    if ( !Array.isArray( listing.entries ) ) throw new Error( 'the folder listing did not come back' );
+                    await renderDirectoryListing( listing, target );
+                } catch ( err ) {
+                    status.textContent = 'Refresh failed: ' + err.message;
+                } finally {
+                    btn.disabled = false;
+                }
+            } );
             btn.hidden = false;
             bar.hidden = false;
         }

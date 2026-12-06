@@ -8,10 +8,14 @@ Isolation contract:
 
 `REAL_STDOUT` was captured from agy 1.2.17 on 2026-10-05 (model gemini-3.6-flash-low,
 one user message on standard input). Only the long `init` event is shortened.
+`REAL_STDOUT_1_5_25` is the same kind of call made later through agy 1.5.25.
+`REAL_STDOUT_LOCKED` is a 1.5.25 call made with LOCKDOWN_SETTINGS. Only its init event
+reports "strict", so the success-path tests run it.
 """
 import hashlib
 import json
 import os
+import re
 import stat
 import subprocess
 
@@ -34,7 +38,29 @@ REAL_STDOUT = (
     '{"event":"result","result":{"conversation_id":"fb9042c1-7483-414f-b9d7-172700471998","status":"SUCCESS","response":"PONG 2\\n","duration_seconds":12.488912804,"num_turns":1,"usage":{"input_tokens":5140,"output_tokens":203,"thinking_tokens":199,"cache_read_tokens":8138,"total_tokens":5343}}}\n'
 )
 
-# Captured the same day: the result agy prints when the stdin message is malformed.
+# Captured from agy 1.5.25 on 2026-12-05 on the test VM (model gemini-4-neon-low, agent
+# lupin-text-only, the argv build_argv makes and the stdin build_stdin makes). Only the init
+# event's tool list, about sixty names, is shortened.
+REAL_STDOUT_1_5_25 = (
+    '{"event":"init","conversation_id":"05fe79c4-a1db-4e2e-bcee-35c522499dbb","init":{"model":"gemini-4-neon-low","cwd":"/tmp/agy-repin-probe.wjGiAI","agent":"lupin-text-only","tools":["ask_permission","run_command","write_to_file"],"permission_mode":"always-proceed"}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"05fe79c4-a1db-4e2e-bcee-35c522499dbb","step_index":0,"state":"DONE","step_type":"user_input"}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"05fe79c4-a1db-4e2e-bcee-35c522499dbb","step_index":1,"state":"ACTIVE","step_type":"agent_response","text_delta":"pong"}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"05fe79c4-a1db-4e2e-bcee-35c522499dbb","step_index":1,"state":"DONE","step_type":"agent_response","text_delta":"\\n","duration_seconds":2.091254336,"usage":{"input_tokens":1952,"output_tokens":22,"thinking_tokens":20,"cache_read_tokens":0,"total_tokens":1974}}}\n'
+    '{"event":"result","result":{"conversation_id":"05fe79c4-a1db-4e2e-bcee-35c522499dbb","status":"SUCCESS","response":"pong\\n","duration_seconds":2.147425045,"num_turns":1,"usage":{"input_tokens":1952,"output_tokens":22,"thinking_tokens":20,"cache_read_tokens":0,"total_tokens":1974}}}\n'
+)
+
+# Captured from agy 1.5.25 on the test VM with LOCKDOWN_SETTINGS and the lupin-text-only agent
+# carrying excludeDefaultComponents (model gemini-4-neon-low). Only the init event's tool list is
+# shortened. Its init event reports the permission mode "strict", so parse_result accepts it.
+REAL_STDOUT_LOCKED = (
+    '{"event":"init","conversation_id":"fad31bc6-609e-4b8c-8f8b-a2fce833fb74","init":{"model":"gemini-4-neon-low","cwd":"/tmp/agy-lockdown-pong.3z3wOk","agent":"lupin-text-only","tools":["ask_permission","run_command","write_to_file"],"permission_mode":"strict"}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"fad31bc6-609e-4b8c-8f8b-a2fce833fb74","step_index":0,"state":"DONE","step_type":"user_input"}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"fad31bc6-609e-4b8c-8f8b-a2fce833fb74","step_index":1,"state":"ACTIVE","step_type":"agent_response","text_delta":"pong"}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"fad31bc6-609e-4b8c-8f8b-a2fce833fb74","step_index":1,"state":"DONE","step_type":"agent_response","text_delta":"\\n","duration_seconds":2.379231537,"usage":{"input_tokens":417,"output_tokens":23,"thinking_tokens":21,"cache_read_tokens":0,"total_tokens":440}}}\n'
+    '{"event":"result","result":{"conversation_id":"fad31bc6-609e-4b8c-8f8b-a2fce833fb74","status":"SUCCESS","response":"pong\\n","duration_seconds":2.459826185,"num_turns":1,"usage":{"input_tokens":417,"output_tokens":23,"thinking_tokens":21,"cache_read_tokens":0,"total_tokens":440}}}\n'
+)
+
+# Captured on 2026-10-05 from 1.2.17: the result agy prints when the stdin message is malformed.
 REAL_ERROR_STDOUT = (
     '{"event":"result","result":{"conversation_id":"2892ed58-1326-47fd-b0a4-0c336c2be369","status":"ERROR","response":"","error":"stream input \\"user\\" message is missing the \\"message\\" field","duration_seconds":0,"num_turns":0,"usage":{"input_tokens":0,"output_tokens":0,"thinking_tokens":0,"cache_read_tokens":0,"total_tokens":0}}}\n'
 )
@@ -62,10 +88,11 @@ class _FakeRunner:
 
 
 def _result_stdout( **overrides ):
-    """One result event with the real event's fields, selectively overridden."""
-    result = json.loads( REAL_STDOUT.splitlines()[ -1 ] )[ "result" ]
+    """The locked-down capture's init event, then its result event, selectively overridden."""
+    lines  = REAL_STDOUT_LOCKED.splitlines()
+    result = json.loads( lines[ -1 ] )[ "result" ]
     result.update( overrides )
-    return json.dumps( { "event" : "result", "result" : result } ) + "\n"
+    return lines[ 0 ] + "\n" + json.dumps( { "event" : "result", "result" : result } ) + "\n"
 
 
 @pytest.fixture
@@ -194,8 +221,17 @@ def test_argv_without_effort_is_exact():
         "--new-project",
         "--disable-slash-commands",
         "--input-format", "stream-json",
-        "--output-format", "stream-json"
+        "--output-format", "stream-json",
+        "--settings", '{"agentMode": "", "toolPermission": "strict"}'
     ]
+
+
+@pytest.mark.parametrize( "kwargs", [ {}, { "effort" : "max" }, { "agent" : "text-only" }, { "effort" : "low", "agent" : "text-only" } ] )
+def test_every_argv_carries_the_lockdown_settings_once( kwargs ):
+    argv = build_argv( model="m", timeout_seconds=1, **kwargs )
+
+    assert argv.count( "--settings" ) == 1
+    assert json.loads( argv[ argv.index( "--settings" ) + 1 ] ) == { "agentMode" : "", "toolPermission" : "strict" }
 
 
 def test_argv_with_effort_and_binary_appends_effort():
@@ -243,11 +279,11 @@ def test_stdin_blank_prompt_raises( prompt ):
 # parse_result
 # =========================================================================== #
 def test_parse_real_capture_returns_the_result_object():
-    result = parse_result( REAL_STDOUT )
+    result = parse_result( REAL_STDOUT_LOCKED )
 
     assert result[ "status" ] == "SUCCESS"
-    assert result[ "response" ] == "PONG 2\n"
-    assert result[ "usage" ][ "thinking_tokens" ] == 199
+    assert result[ "response" ] == "pong\n"
+    assert result[ "usage" ][ "thinking_tokens" ] == 21
 
 
 def test_parse_takes_the_last_result_and_skips_noise():
@@ -271,7 +307,7 @@ def test_parse_skips_a_line_json_refuses_for_size_or_depth( noise ):
 
 def test_parse_keeps_an_answer_holding_unicode_line_separators_on_one_line():
     answer = "first\u2028second\u0085third"
-    stdout = json.dumps( { "event" : "result", "result" : { "status" : "SUCCESS", "response" : answer } }, ensure_ascii=False ) + "\n"
+    stdout = REAL_STDOUT_LOCKED.splitlines()[ 0 ] + "\n" + json.dumps( { "event" : "result", "result" : { "status" : "SUCCESS", "response" : answer } }, ensure_ascii=False ) + "\n"
 
     assert "\u2028" in stdout
     assert parse_result( stdout )[ "response" ] == answer
@@ -288,16 +324,56 @@ def test_parse_result_event_without_a_result_object_raises( line ):
         parse_result( _result_stdout() + line + "\n" )
 
 
+LOCKED_INIT = REAL_STDOUT_LOCKED.splitlines()[ 0 ]
+
+
+@pytest.mark.parametrize( "init, shown", [
+    ( '{"event":"init","init":{"permission_mode":"always-proceed"}}', "'always-proceed'" ),
+    ( '{"event":"init","init":{"permission_mode":"STRICT"}}',         "'STRICT'" ),
+    ( '{"event":"init","init":{}}',                                   "None" ),
+    ( '{"event":"init","init":"strict"}',                             "None" ),
+    ( '{"event":"init"}',                                             "None" ),
+] )
+def test_parse_refuses_an_init_event_that_is_not_strict( init, shown ):
+    with pytest.raises( AgyCallError, match=f"agy ran with permission mode {re.escape( shown )}, not 'strict'" ):
+        parse_result( init + "\n" + _result_stdout() )
+
+
+def test_parse_refuses_when_any_one_of_several_init_events_is_not_strict():
+    stdout = LOCKED_INIT + "\n" + '{"event":"init","init":{"permission_mode":"always-proceed"}}' + "\n" + _result_stdout()
+
+    with pytest.raises( AgyCallError, match="permission mode 'always-proceed'" ):
+        parse_result( stdout )
+
+
+def test_parse_refuses_a_successful_result_with_no_init_event():
+    result_only = _result_stdout().splitlines()[ -1 ] + "\n"
+
+    with pytest.raises( AgyCallError, match="agy printed no init event, so the permission mode of a successful run is unknown" ):
+        parse_result( result_only )
+
+
+def test_parse_returns_a_failed_result_with_no_init_event_so_its_error_is_reported():
+    result = parse_result( REAL_ERROR_STDOUT )
+
+    assert ( result[ "status" ], "init" in REAL_ERROR_STDOUT ) == ( "ERROR", False )
+
+
+def test_parse_accepts_the_locked_down_capture():
+    assert json.loads( LOCKED_INIT )[ "init" ][ "permission_mode" ] == "strict"
+    assert parse_result( REAL_STDOUT_LOCKED )[ "conversation_id" ] == "fad31bc6-609e-4b8c-8f8b-a2fce833fb74"
+
+
 # =========================================================================== #
 # check_success_fields
 # =========================================================================== #
 def test_success_fields_accepts_the_real_result():
-    assert check_success_fields( parse_result( REAL_STDOUT ) ) is None
+    assert check_success_fields( parse_result( REAL_STDOUT_LOCKED ) ) is None
 
 
 @pytest.mark.parametrize( "name", [ "response", "conversation_id", "num_turns", "duration_seconds", "usage" ] )
 def test_success_fields_names_a_missing_field( name ):
-    result = parse_result( REAL_STDOUT )
+    result = parse_result( REAL_STDOUT_LOCKED )
     del result[ name ]
 
     with pytest.raises( AgyCallError, match=f"missing the field '{name}'" ):
@@ -309,7 +385,7 @@ def test_success_fields_names_a_missing_field( name ):
     ( "num_turns", True ), ( "duration_seconds", False ),
 ] )
 def test_success_fields_names_a_field_of_the_wrong_type( name, value ):
-    result         = parse_result( REAL_STDOUT )
+    result         = parse_result( REAL_STDOUT_LOCKED )
     result[ name ] = value
 
     with pytest.raises( AgyCallError, match=f"field '{name}' has the wrong type" ):
@@ -317,7 +393,7 @@ def test_success_fields_names_a_field_of_the_wrong_type( name, value ):
 
 
 def test_success_fields_accepts_a_whole_number_duration():
-    result                       = parse_result( REAL_STDOUT )
+    result                       = parse_result( REAL_STDOUT_LOCKED )
     result[ "duration_seconds" ] = 0
 
     assert check_success_fields( result ) is None
@@ -333,25 +409,33 @@ def test_parse_without_result_event_raises( stdout ):
 # run_agy
 # =========================================================================== #
 def test_run_returns_the_real_answer_with_its_measurements( fake_bin, scratch, monkeypatch ):
-    runner = _FakeRunner( _Completed( stdout=REAL_STDOUT ) )
+    runner = _FakeRunner( _Completed( stdout=REAL_STDOUT_LOCKED ) )
     clock  = iter( [ 100.0, 114.7734 ] )
     monkeypatch.setattr( runtime.time, "monotonic", lambda: next( clock ) )
 
-    result = run_agy( "Count the lines.", model="gemini-3.6-flash-low", workspace_dir=scratch, agy_bin=fake_bin, runner=runner )
+    result = run_agy( "Reply with exactly the word: pong", model="gemini-4-neon-low", workspace_dir=scratch, agent="lupin-text-only", agy_bin=fake_bin, runner=runner )
 
     assert isinstance( result, AgyResult )
-    assert result.response         == "PONG 2\n"
-    assert result.model            == "gemini-3.6-flash-low"
+    assert result.response         == "pong\n"
+    assert result.model            == "gemini-4-neon-low"
     assert result.effort           is None
-    assert result.conversation_id  == "fb9042c1-7483-414f-b9d7-172700471998"
+    assert result.conversation_id  == "fad31bc6-609e-4b8c-8f8b-a2fce833fb74"
     assert result.num_turns        == 1
-    assert result.duration_seconds == 12.488912804
-    assert result.usage            == { "input_tokens" : 5140, "output_tokens" : 203, "thinking_tokens" : 199, "cache_read_tokens" : 8138, "total_tokens" : 5343 }
+    assert result.duration_seconds == 2.459826185
+    assert result.usage            == { "input_tokens" : 417, "output_tokens" : 23, "thinking_tokens" : 21, "cache_read_tokens" : 0, "total_tokens" : 440 }
     assert result.denied_actions   == []
-    assert result.response_bytes   == 7
-    assert result.response_sha     == hashlib.sha256( b"PONG 2\n" ).hexdigest()
+    assert result.response_bytes   == 5
+    assert result.response_sha     == hashlib.sha256( b"pong\n" ).hexdigest()
     assert result.fingerprint      == binary_fingerprint( fake_bin )
     assert result.wall_seconds     == 14.773
+
+
+@pytest.mark.parametrize( "stdout, mode", [ ( REAL_STDOUT_1_5_25, "always-proceed" ), ( REAL_STDOUT, "request-review" ) ] )
+def test_run_refuses_a_real_capture_whose_init_event_is_not_strict( fake_bin, scratch, stdout, mode ):
+    runner = _FakeRunner( _Completed( stdout=stdout ) )
+
+    with pytest.raises( AgyCallError, match=f"agy ran with permission mode '{mode}', not 'strict': the --settings lockdown did not take" ):
+        run_agy( "Reply with exactly the word: pong", model="gemini-4-neon-low", workspace_dir=scratch, agent="lupin-text-only", agy_bin=fake_bin, runner=runner )
 
 
 def test_run_counts_bytes_not_characters_and_reports_the_model_it_was_given( fake_bin, scratch ):
@@ -365,7 +449,7 @@ def test_run_counts_bytes_not_characters_and_reports_the_model_it_was_given( fak
 
 
 def test_run_passes_prompt_on_stdin_and_runs_in_the_scratch_dir( fake_bin, scratch ):
-    runner = _FakeRunner( _Completed( stdout=REAL_STDOUT ) )
+    runner = _FakeRunner( _Completed( stdout=REAL_STDOUT_LOCKED ) )
 
     run_agy( "the prompt text", model="m", workspace_dir=scratch, timeout_seconds=40, effort="low", agy_bin=fake_bin, runner=runner )
 
@@ -384,7 +468,7 @@ def test_run_passes_prompt_on_stdin_and_runs_in_the_scratch_dir( fake_bin, scrat
 
 
 def test_run_passes_the_agent_name_to_agy( fake_bin, scratch ):
-    runner = _FakeRunner( _Completed( stdout=REAL_STDOUT ) )
+    runner = _FakeRunner( _Completed( stdout=REAL_STDOUT_LOCKED ) )
 
     run_agy( "p", model="m", workspace_dir=scratch, agent="text-only", agy_bin=fake_bin, runner=runner )
 
@@ -396,11 +480,11 @@ def test_run_defaults_to_subprocess_run( fake_bin, scratch, monkeypatch ):
 
     def fake_run( argv, **kwargs ):
         seen.append( kwargs[ "timeout" ] )
-        return _Completed( stdout=REAL_STDOUT )
+        return _Completed( stdout=REAL_STDOUT_LOCKED )
 
     monkeypatch.setattr( runtime.subprocess, "run", fake_run )
 
-    assert run_agy( "p", model="m", workspace_dir=scratch, agy_bin=fake_bin ).response == "PONG 2\n"
+    assert run_agy( "p", model="m", workspace_dir=scratch, agy_bin=fake_bin ).response == "pong\n"
     assert seen == [ 360 ]
 
 
@@ -449,14 +533,14 @@ def test_run_prompt_that_cannot_be_encoded_raises_call_error_with_a_real_process
 
 
 def test_run_accepts_a_matching_pin( fake_bin, scratch ):
-    runner = _FakeRunner( _Completed( stdout=REAL_STDOUT ) )
+    runner = _FakeRunner( _Completed( stdout=REAL_STDOUT_LOCKED ) )
     pinned = binary_fingerprint( fake_bin )
 
     assert run_agy( "p", model="m", workspace_dir=scratch, agy_bin=fake_bin, pinned_fingerprint=pinned, runner=runner ).fingerprint == pinned
 
 
 def test_run_refuses_a_replaced_binary_before_calling( fake_bin, scratch ):
-    runner = _FakeRunner( _Completed( stdout=REAL_STDOUT ) )
+    runner = _FakeRunner( _Completed( stdout=REAL_STDOUT_LOCKED ) )
     pinned = binary_fingerprint( fake_bin )
 
     with open( fake_bin, "wb" ) as handle: handle.write( b"#!/bin/sh\n# updated itself\n" )
@@ -476,7 +560,7 @@ def test_run_refuses_the_answer_when_the_binary_changed_during_the_call( fake_bi
             os.remove( fake_bin )
         else:
             with open( fake_bin, "wb" ) as handle: handle.write( replace_with )
-        return _Completed( stdout=REAL_STDOUT )
+        return _Completed( stdout=REAL_STDOUT_LOCKED )
 
     with pytest.raises( AgyBinaryChanged, match="agy binary changed while the call ran" ):
         run_agy( "p", model="m", workspace_dir=scratch, agy_bin=fake_bin, pinned_fingerprint=pinned, runner=runner )
@@ -487,7 +571,7 @@ def test_run_without_a_pin_returns_the_answer_even_if_the_binary_changed( fake_b
 
     def runner( argv, **kwargs ):
         with open( fake_bin, "wb" ) as handle: handle.write( b"#!/bin/sh\n# updated itself mid-call\n" )
-        return _Completed( stdout=REAL_STDOUT )
+        return _Completed( stdout=REAL_STDOUT_LOCKED )
 
     assert run_agy( "p", model="m", workspace_dir=scratch, agy_bin=fake_bin, runner=runner ).fingerprint == before
 
@@ -526,7 +610,7 @@ def test_run_binary_that_cannot_be_started_raises_call_error( fake_bin, scratch,
 
 @pytest.mark.parametrize( "timeout_seconds", [ 0, -100, True, 1.5, "300", None ] )
 def test_run_bad_timeout_raises_before_calling( fake_bin, scratch, timeout_seconds ):
-    runner = _FakeRunner( _Completed( stdout=REAL_STDOUT ) )
+    runner = _FakeRunner( _Completed( stdout=REAL_STDOUT_LOCKED ) )
 
     with pytest.raises( ValueError, match="timeout_seconds is not a positive integer" ):
         run_agy( "p", model="m", workspace_dir=scratch, timeout_seconds=timeout_seconds, agy_bin=fake_bin, runner=runner )
@@ -536,7 +620,7 @@ def test_run_bad_timeout_raises_before_calling( fake_bin, scratch, timeout_secon
 
 @pytest.mark.parametrize( "prompt", [ None, 7, b"bytes" ] )
 def test_run_non_string_prompt_raises_before_calling( fake_bin, scratch, prompt ):
-    runner = _FakeRunner( _Completed( stdout=REAL_STDOUT ) )
+    runner = _FakeRunner( _Completed( stdout=REAL_STDOUT_LOCKED ) )
 
     with pytest.raises( ValueError, match="prompt is not a string" ):
         run_agy( prompt, model="m", workspace_dir=scratch, agy_bin=fake_bin, runner=runner )
@@ -545,9 +629,9 @@ def test_run_non_string_prompt_raises_before_calling( fake_bin, scratch, prompt 
 
 
 def test_run_success_result_missing_a_field_raises_call_error( fake_bin, scratch ):
-    result = parse_result( REAL_STDOUT )
+    result = parse_result( REAL_STDOUT_LOCKED )
     del result[ "usage" ]
-    runner = _FakeRunner( _Completed( stdout=json.dumps( { "event" : "result", "result" : result } ) + "\n" ) )
+    runner = _FakeRunner( _Completed( stdout=REAL_STDOUT_LOCKED.splitlines()[ 0 ] + "\n" + json.dumps( { "event" : "result", "result" : result } ) + "\n" ) )
 
     with pytest.raises( AgyCallError, match="missing the field 'usage'" ):
         run_agy( "p", model="m", workspace_dir=scratch, agy_bin=fake_bin, runner=runner )
@@ -568,7 +652,7 @@ def test_run_result_without_a_status_raises_call_error( fake_bin, scratch ):
 
 
 def test_run_missing_workspace_raises_before_calling( fake_bin, tmp_path ):
-    runner = _FakeRunner( _Completed( stdout=REAL_STDOUT ) )
+    runner = _FakeRunner( _Completed( stdout=REAL_STDOUT_LOCKED ) )
 
     with pytest.raises( ValueError, match="workspace_dir is not a directory" ):
         run_agy( "p", model="m", workspace_dir=str( tmp_path / "absent" ), agy_bin=fake_bin, runner=runner )
@@ -577,7 +661,7 @@ def test_run_missing_workspace_raises_before_calling( fake_bin, tmp_path ):
 
 
 def test_run_blank_prompt_raises_before_calling( fake_bin, scratch ):
-    runner = _FakeRunner( _Completed( stdout=REAL_STDOUT ) )
+    runner = _FakeRunner( _Completed( stdout=REAL_STDOUT_LOCKED ) )
 
     with pytest.raises( ValueError, match="prompt is empty" ):
         run_agy( "  ", model="m", workspace_dir=scratch, agy_bin=fake_bin, runner=runner )
@@ -594,7 +678,7 @@ def test_run_timeout_raises_with_the_outer_limit( fake_bin, scratch ):
 
 def test_run_nonzero_exit_raises_with_the_stderr_tail_even_when_a_result_is_present( fake_bin, scratch ):
     stderr = "x" * 3000 + "AGY_ERROR: {\"status\":\"UNAVAILABLE\"}"
-    runner = _FakeRunner( _Completed( returncode=3, stdout=REAL_STDOUT, stderr=stderr ) )
+    runner = _FakeRunner( _Completed( returncode=3, stdout=REAL_STDOUT_LOCKED, stderr=stderr ) )
 
     with pytest.raises( AgyCallError ) as raised:
         run_agy( "p", model="m", workspace_dir=scratch, agy_bin=fake_bin, runner=runner )
@@ -637,7 +721,7 @@ def test_run_exit_without_the_503_mark_is_not_unavailable( fake_bin, scratch, re
 
 
 def test_a_successful_exit_is_not_unavailable_whatever_standard_error_says( fake_bin, scratch ):
-    runner = _FakeRunner( _Completed( returncode=0, stdout=REAL_STDOUT, stderr=UNAVAILABLE_STDERR[ 0 ] ) )
+    runner = _FakeRunner( _Completed( returncode=0, stdout=REAL_STDOUT_LOCKED, stderr=UNAVAILABLE_STDERR[ 0 ] ) )
 
     assert run_agy( "p", model="m", workspace_dir=scratch, agy_bin=fake_bin, runner=runner ).response
 

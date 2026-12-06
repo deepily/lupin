@@ -25,7 +25,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 import numpy as np
 
-from cosa.agents.decision_proxy.proxy_decision_embeddings import ProxyDecisionEmbeddings
+from cosa.agents.prediction_engine.proxy_decision_embeddings import ProxyDecisionEmbeddings
 from cosa.rest.db.repositories.prediction_decision_repository import refuse_unusable_cosine_query
 
 # The record shape the wrapper returns. Taken from the wrapper so the two cannot drift apart.

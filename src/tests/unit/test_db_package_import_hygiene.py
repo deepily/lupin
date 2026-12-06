@@ -225,12 +225,11 @@ def test_db_package_unknown_attr_raises_attributeerror():
 
 
 def test_repositories_package_reexports_resolve():
-    from cosa.rest.db.repositories import UserRepository, TrustStateRepository, ProxyDecisionRepository
+    from cosa.rest.db.repositories import UserRepository, ApiKeyRepository, BaseRepository
     from cosa.rest.db.repositories.user_repository import UserRepository as DirectUserRepo
     assert UserRepository is DirectUserRepo
-    # Two names sourced from the SAME submodule both resolve (proxy_decision_repository)
-    assert TrustStateRepository.__name__ == "TrustStateRepository"
-    assert ProxyDecisionRepository.__name__ == "ProxyDecisionRepository"
+    assert ApiKeyRepository.__name__ == "ApiKeyRepository"
+    assert BaseRepository.__name__ == "BaseRepository"
 
 
 def test_repositories_package_unknown_attr_raises_attributeerror():

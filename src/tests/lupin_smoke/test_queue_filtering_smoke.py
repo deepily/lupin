@@ -12,6 +12,8 @@ import pytest
 import requests
 from typing import Dict
 
+from scripts.test_row_growth import removing_new_rows
+
 # Admin credentials come from their OWN env pair, deliberately NOT the shared
 # LUPIN_TEST_INTERACTIVE_MOCK_JOBS_* tester. That account holds roles ["user"], and
 # promoting it to admin would quietly gut test_regular_user_wildcard_blocked and
@@ -36,6 +38,12 @@ ADMIN_SKIP_REASON = (
 )
 
 requires_admin = pytest.mark.skipif( bool( _missing_admin_vars ), reason=ADMIN_SKIP_REASON )
+
+
+@pytest.fixture( scope="module", autouse=True )
+def leaves_no_rows():
+    """Remove the dev-database rows this file's tests make."""
+    with removing_new_rows(): yield
 
 
 class TestQueueFilteringSmoke:

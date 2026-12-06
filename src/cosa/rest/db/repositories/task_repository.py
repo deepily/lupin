@@ -166,6 +166,19 @@ class TaskRepository( BaseRepository[TaskItem] ):
             .all()
         )
 
+    def find_by_origin_ref( self, origin_ref: str ) -> Optional[TaskItem]:
+        """
+        Find the row copied from a given source row.
+
+        Requires:
+            - origin_ref is a non-empty string such as "vm:<uuid>"
+
+        Ensures:
+            - returns the row whose origin_ref equals origin_ref exactly, or None
+            - at most one row can match, because the column is unique where set
+        """
+        return self.session.query( TaskItem ).filter( TaskItem.origin_ref == origin_ref ).one_or_none()
+
     def statuses_for_ids( self, ref_ids ) -> dict:
         """
         Resolve blocker ids to statuses in one query for the whole page.
@@ -247,6 +260,7 @@ class TaskRepository( BaseRepository[TaskItem] ):
         source_qid          : Optional[str] = None,
         correlation_key     : Optional[str] = None,
         flag_suffix         : Optional[str] = None,
+        origin_ref          : Optional[str] = None,
         title_trimmed       : bool = False,
     ) -> TaskItem:
         """
@@ -262,6 +276,7 @@ class TaskRepository( BaseRepository[TaskItem] ):
             - title, project and created_by are non-empty strings
             - flag_suffix is an optional advisory marker (such as the persona flag "[persona_flag: ... off-roster]")
               the router folds into the creation event's reason; None means no marker
+            - origin_ref names the row this one was copied from, or None; the router has already checked that no row carries it
 
         Ensures:
             - item created with the given status (default 'queued'). Per-status field consistency is
@@ -309,6 +324,7 @@ class TaskRepository( BaseRepository[TaskItem] ):
             urgency             = urgency,
             source_qid          = source_qid,
             correlation_key     = correlation_key,
+            origin_ref          = origin_ref,
             # A RECORD of what soft_guard_title did on THIS write, never a
             # read-time re-derivation from length (bug 769b3574). The CREATE
             # router passes `title_guard is not None`; it defaults False so every
@@ -893,6 +909,8 @@ class TaskRepository( BaseRepository[TaskItem] ):
         now                 : Optional[datetime] = None,
         updated_since       : Optional[datetime] = None,
         updated_until       : Optional[datetime] = None,
+        origin_ref          : Optional[str] = None,
+        created_since       : Optional[datetime] = None,
         correlation_key_prefix : Optional[str] = None,
     ) -> List[TaskItem]:
         """
@@ -958,7 +976,7 @@ class TaskRepository( BaseRepository[TaskItem] ):
             # query still meets the guard, exactly as it did before.
             non_terminal = self.count_tasks(
                 include_terminal=False, owed_only=owed_only, hide_parked=hide_parked, now=now,
-                updated_since=updated_since, updated_until=updated_until, **filters
+                updated_since=updated_since, updated_until=updated_until, origin_ref=origin_ref, created_since=created_since, **filters
             )
             if non_terminal > UNSCOPED_QUERY_THRESHOLD:
                 raise UnscopedQueryError( non_terminal, UNSCOPED_QUERY_THRESHOLD )
@@ -968,7 +986,7 @@ class TaskRepository( BaseRepository[TaskItem] ):
         query = self._apply_scalar_filters(
             query, owner_persona, status, gate_class, urgency,
             accountable_manager, project, item_class, correlation_key, id_prefix,
-            updated_since=updated_since, updated_until=updated_until,
+            updated_since=updated_since, updated_until=updated_until, origin_ref=origin_ref, created_since=created_since,
             blocked_by_persona=blocked_by_persona, correlation_key_prefix=correlation_key_prefix
         )
         query = self._apply_owed_filter( query, owed_only, hide_parked, status, include_terminal, now )
@@ -979,7 +997,8 @@ class TaskRepository( BaseRepository[TaskItem] ):
     def _apply_scalar_filters( query, owner_persona, status, gate_class, urgency,
                                accountable_manager, project, item_class, correlation_key,
                                id_prefix, updated_since=None, updated_until=None,
-                               blocked_by_persona=None, correlation_key_prefix=None ):
+                               blocked_by_persona=None, correlation_key_prefix=None,
+                               origin_ref=None, created_since=None ):
         """
         Apply the exact-match filters in one place, shared by every count and page query.
 
@@ -1001,6 +1020,8 @@ class TaskRepository( BaseRepository[TaskItem] ):
               `hyphenate_compact_prefix` rule, so a prefix spanning a hyphen still matches
             - updated_since and updated_until bound updated_ts inclusively; they filter on
               updated_ts and not created_ts, so a row closed inside the window is included
+            - origin_ref matches the copied row's back-reference exactly, never as a prefix
+            - created_since bounds created_ts inclusively, so the copier can count its own creates on the server
             - never raises
         """
         if owner_persona is not None:       query = query.filter( TaskItem.owner_persona == owner_persona )
@@ -1040,6 +1061,10 @@ class TaskRepository( BaseRepository[TaskItem] ):
         # its behaviour before this block existed.
         if updated_since is not None:       query = query.filter( TaskItem.updated_ts >= updated_since )
         if updated_until is not None:       query = query.filter( TaskItem.updated_ts <= updated_until )
+        # Step 7.1 of the VM-to-dev copier plan (row a6d74da7): find a copy by its origin, and count the
+        # copier's creates in a window. That count keys on created_ts, unlike the activity window above.
+        if origin_ref is not None:          query = query.filter( TaskItem.origin_ref == origin_ref )
+        if created_since is not None:       query = query.filter( TaskItem.created_ts >= created_since )
         return query
 
     @staticmethod
@@ -1149,7 +1174,7 @@ class TaskRepository( BaseRepository[TaskItem] ):
         Requires:
             - column is a mapped TaskItem column
             - filters carries every key the public grouped counts take: the ten scalar filters,
-              `updated_since`, `updated_until`, `include_terminal`, `owed_only`, `hide_parked` and `now`
+              `updated_since`, `updated_until`, `origin_ref`, `created_since`, `include_terminal`, `owed_only`, `hide_parked` and `now`
 
         Ensures:
             - returns { column value: count } over only the values present, never zero-filled
@@ -1164,6 +1189,7 @@ class TaskRepository( BaseRepository[TaskItem] ):
             filters[ "accountable_manager" ], filters[ "project" ], filters[ "item_class" ],
             filters[ "correlation_key" ], filters[ "id_prefix" ],
             updated_since=filters[ "updated_since" ], updated_until=filters[ "updated_until" ],
+            origin_ref=filters[ "origin_ref" ], created_since=filters[ "created_since" ],
             blocked_by_persona=filters[ "blocked_by_persona" ]
         )
         query = self._apply_owed_filter( query, filters[ "owed_only" ], filters[ "hide_parked" ], filters[ "status" ],
@@ -1185,6 +1211,8 @@ class TaskRepository( BaseRepository[TaskItem] ):
         blocked_by_persona  : Optional[str] = None,
         updated_since       : Optional[datetime] = None,
         updated_until       : Optional[datetime] = None,
+        origin_ref          : Optional[str] = None,
+        created_since       : Optional[datetime] = None,
         include_terminal    : bool = False,
         owed_only           : bool = False,
         hide_parked         : bool = False,
@@ -1212,7 +1240,7 @@ class TaskRepository( BaseRepository[TaskItem] ):
             owner_persona=owner_persona, status=status, gate_class=gate_class, urgency=urgency,
             accountable_manager=accountable_manager, project=project, item_class=item_class,
             correlation_key=correlation_key, id_prefix=id_prefix, blocked_by_persona=blocked_by_persona,
-            updated_since=updated_since, updated_until=updated_until, include_terminal=include_terminal,
+            updated_since=updated_since, updated_until=updated_until, origin_ref=origin_ref, created_since=created_since, include_terminal=include_terminal,
             owed_only=owed_only, hide_parked=hide_parked, now=now
         )
 
@@ -1230,6 +1258,8 @@ class TaskRepository( BaseRepository[TaskItem] ):
         blocked_by_persona  : Optional[str] = None,
         updated_since       : Optional[datetime] = None,
         updated_until       : Optional[datetime] = None,
+        origin_ref          : Optional[str] = None,
+        created_since       : Optional[datetime] = None,
         include_terminal    : bool = False,
         owed_only           : bool = False,
         hide_parked         : bool = False,
@@ -1256,7 +1286,7 @@ class TaskRepository( BaseRepository[TaskItem] ):
             owner_persona=owner_persona, status=status, gate_class=gate_class, urgency=urgency,
             accountable_manager=accountable_manager, project=project, item_class=item_class,
             correlation_key=correlation_key, id_prefix=id_prefix, blocked_by_persona=blocked_by_persona,
-            updated_since=updated_since, updated_until=updated_until, include_terminal=include_terminal,
+            updated_since=updated_since, updated_until=updated_until, origin_ref=origin_ref, created_since=created_since, include_terminal=include_terminal,
             owed_only=owed_only, hide_parked=hide_parked, now=now
         )
 
@@ -1273,6 +1303,8 @@ class TaskRepository( BaseRepository[TaskItem] ):
         blocked_by_persona  : Optional[str] = None,
         updated_since       : Optional[datetime] = None,
         updated_until       : Optional[datetime] = None,
+        origin_ref          : Optional[str] = None,
+        created_since       : Optional[datetime] = None,
         include_terminal    : bool = False,
         owed_only           : bool = False,
         hide_parked         : bool = False,
@@ -1294,16 +1326,14 @@ class TaskRepository( BaseRepository[TaskItem] ):
             - sum( result.values() ) == count_tasks( <same filters, project=None> )
             - a row whose project is NULL lands under the None key rather than being dropped, since a row with no project is the case a census must see
         """
-        query = self.session.query( TaskItem.project, func.count( TaskItem.id ) )
-        query = self._apply_scalar_filters(
-            query, owner_persona, status, gate_class, urgency,
-            accountable_manager, None, item_class, correlation_key, id_prefix,
-            updated_since=updated_since, updated_until=updated_until,
-            blocked_by_persona=blocked_by_persona
+        return self._count_grouped_by(
+            TaskItem.project,
+            owner_persona=owner_persona, status=status, gate_class=gate_class, urgency=urgency,
+            accountable_manager=accountable_manager, project=None, item_class=item_class,
+            correlation_key=correlation_key, id_prefix=id_prefix, blocked_by_persona=blocked_by_persona,
+            updated_since=updated_since, updated_until=updated_until, origin_ref=origin_ref, created_since=created_since, include_terminal=include_terminal,
+            owed_only=owed_only, hide_parked=hide_parked, now=now
         )
-        query = self._apply_owed_filter( query, owed_only, hide_parked, status, include_terminal, now )
-
-        return { row_project : row_count for row_project, row_count in query.group_by( TaskItem.project ).all() }
 
     def count_tasks(
         self,
@@ -1319,6 +1349,8 @@ class TaskRepository( BaseRepository[TaskItem] ):
         blocked_by_persona  : Optional[str] = None,
         updated_since       : Optional[datetime] = None,
         updated_until       : Optional[datetime] = None,
+        origin_ref          : Optional[str] = None,
+        created_since       : Optional[datetime] = None,
         include_terminal    : bool = False,
         owed_only           : bool = False,
         hide_parked         : bool = False,
@@ -1348,7 +1380,7 @@ class TaskRepository( BaseRepository[TaskItem] ):
         query = self._apply_scalar_filters(
             query, owner_persona, status, gate_class, urgency,
             accountable_manager, project, item_class, correlation_key, id_prefix,
-            updated_since=updated_since, updated_until=updated_until,
+            updated_since=updated_since, updated_until=updated_until, origin_ref=origin_ref, created_since=created_since,
             blocked_by_persona=blocked_by_persona
         )
         # The SAME helper query_tasks uses — this is the COUNT(*)/page parity seam

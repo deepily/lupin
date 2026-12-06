@@ -53,7 +53,7 @@ CREATE TABLE IF NOT EXISTS notifications (
     -- Content (title/message split for voice-first UX)
     title                   TEXT NOT NULL,     -- Terse, technical, specific (e.g., "JWT Token Refresh Failed")
     message                 TEXT NOT NULL,     -- Prose, no acronyms/abbrevs, TTS-friendly
-    type                    TEXT NOT NULL,     -- task, progress, alert, custom
+    type                    TEXT NOT NULL,     -- task, progress, alert, custom, info
     priority                TEXT NOT NULL,     -- urgent, high, medium, low
 
     -- Timestamps

@@ -41,10 +41,11 @@ def route_table( lists, seed ):
 
     Ensures:
         - returns { seed id: route } over both stages; the two stages share no id
+        - the languages are the ones each stage lists, so a repo that writes Dart routes its Dart seeds
     """
     out = {}
     for name in ( stages.ATTRIBUTION, stages.YIELD ):
-        for lang in stage_seeds.LANGS: out.update( keys.assign_routes( lists[ name ][ lang ], f"{seed}|{name}|{lang}" ) )
+        for lang in stage_seeds.langs_listed( lists[ name ] ): out.update( keys.assign_routes( lists[ name ][ lang ], f"{seed}|{name}|{lang}" ) )
     return out
 
 

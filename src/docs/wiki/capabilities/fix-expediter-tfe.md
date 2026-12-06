@@ -1,12 +1,12 @@
 ---
 capability: fix-expediter-tfe
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - cosa.agents.test_fix_expediter.job.TestFixExpediterJob@f4f1e9429f
+  - cosa.agents.test_fix_expediter.job.TestFixExpediterJob@0f784aa95d
   - cosa.agents.test_fix_expediter.job.TestFixExpediterJob.do_all@14c1dab6f0
-  - cosa.agents.test_fix_expediter.orchestrator.TFEOrchestrator@98c28da0d9
+  - cosa.agents.test_fix_expediter.orchestrator.TFEOrchestrator@a4220f3fe6
   - cosa.agents.test_fix_expediter.orchestrator.TFEOrchestrator.run_phase2_propose@a9dcce6363
-  - cosa.agents.test_fix_expediter.orchestrator.TFEOrchestrator.run_phase5_git@6ee1c150b3
+  - cosa.agents.test_fix_expediter.orchestrator.TFEOrchestrator.run_phase5_git@dc456fc70a
   - cosa.agents.test_fix_expediter.orchestrator.TFEOrchestrator.run_phase6_validation@b7f67e93c3
   - cosa.agents.test_fix_expediter.cluster.llm_refine@a616338366
   - cosa.agents.test_fix_expediter.resume_resolver.resolve_resume_target@a22583b016
@@ -31,7 +31,7 @@ TFE takes the failures from one finished test-suite run, groups them into cluste
 
 ## Fix, git, rerun
 - `run_phase3_fix` hands each selected fix to the shared `FixExecutor` with prompt key `tfe`. With `continue on cluster failure` false, one failed cluster stops the rest; shipped value is true.
-- `run_phase5_git` makes one commit per fixed cluster. At trust level 1 or 2 they go on the current branch and no pull request is opened. At 3 and above it creates a branch and commits per cluster. It pushes and runs `gh pr create` only when `test fix expediter push fix branch enabled` is true; the shipped value is false. The push is `GitOps.push_branch`, which pushes only a branch named `fix/<name>`. With the key false the commits stay local, the original branch is restored, no pull request opens and the error names the key. If the PR step fails the branch is left. `trust mode` `inherit` (shipped) gives level 1 because TFE wires no proxy, so shipped TFE opens no PR; `fixed_l3` gives 3.
+- `run_phase5_git` makes one commit per fixed cluster. The INI key `test fix expediter git strategy` is `commit` by default: the commits go on the current branch and no pull request is opened. Under `branch_and_pr` it creates a branch and commits per cluster. It pushes and runs `gh pr create` only when `test fix expediter push fix branch enabled` is true; the shipped value is false. The push is `GitOps.push_branch`, which pushes only a branch named `fix/<name>`. With the key false the commits stay local, the original branch is restored, no pull request opens and the error names the key. If the PR step fails the branch is left.
 - `run_phase6_validation` queues a `TestSuiteJob` only if a fix succeeded, and does not wait for it. `rerun scope` `affected` (shipped) reruns the original suites; `full` runs all.
 - The rerun carries `triggered_by_tfe`, and `test_suite_completion_watchdog` skips such jobs, so a rerun does not start another TFE.
 

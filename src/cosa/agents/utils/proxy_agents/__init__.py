@@ -14,7 +14,7 @@ Modules:
     - base_cli: Shared CLI argument parser helpers.
 
 Dependency Rule:
-    This package never imports from notification_proxy, decision_proxy, or swe_team.
+    This package never imports from notification_proxy or swe_team.
 """
 
 from cosa.agents.utils.proxy_agents.base_strategy import BaseStrategy

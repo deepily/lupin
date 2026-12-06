@@ -1,6 +1,6 @@
 ---
 capability: multiplexer-cron-jobs-pane
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - src.lupin_app.static.js.multiplexer.jobs.cronFormat.cronFlipPath@5e9b58965a
   - src.lupin_app.static.js.multiplexer.jobs.cronFormat.cronStateText@07332344b6

@@ -20,8 +20,13 @@ Requires:
 """
 
 import json
+import uuid
+
+import requests
 
 from .conftest import BASE_URL
+from .sender_set import clean_sender_set  # noqa: F401 -- autouse: every test here starts from an empty sender set
+from .sender_set import TEST_USER_EMAIL, clear_sender_set
 
 
 # ---------------------------------------------------------------------------
@@ -60,54 +65,57 @@ class TestConversationModeCacheHydration:
 
     def test_pre_seeded_cache_hydrates_toggle_visual( self, logged_in_page ):
         """
-        Pre-seeding localStorage with conversation_mode_active=True for a session
-        causes the toggle widget to render in the active state on page load.
+        Pre-seeding localStorage with conversation_mode_active=False for a session
+        causes the toggle widget to render in the quiet state on page load.
 
         This is the "instant render" promise: before the WebSocket conversation_mode_changed
         event arrives, the widget reflects last-known state from cache.
 
         Requires:
-            - Authenticated session with at least one sender card visible
+            - Authenticated session; the test stores its own send, so it needs no earlier sender
 
         Ensures:
-            - When a session_id has cached active=True, its .sender-conversation-mode-btn
-              renders 📞 + .is-active class
-            - When cache active=False, renders 🔔 without .is-active class
+            - When a session_id has cached active=False, its .sender-conversation-mode-btn
+              has no .is-active class and shows the quiet icon of the page's mode:
+              🔔 in solo mode, 🤭 in chorus mode. A session with no cache entry is active,
+              so only a cache that was read can turn it quiet
+            - fails, rather than returning, when the planted card or its toggle is missing
         """
-        # Seed cache for an arbitrary session_id BEFORE first navigation
-        logged_in_page.goto( f"{BASE_URL}/app/notifications?classic=1" )
-        logged_in_page.wait_for_load_state( "networkidle" )
+        page = logged_in_page
+        page.goto( f"{BASE_URL}/app/notifications?classic=1" )
+        page.wait_for_load_state( "networkidle" )
 
-        # Find any rendered sender card with a session_id
-        cards = logged_in_page.locator( '[data-session-id]' ).all()
-        cards_with_id = [ c for c in cards if c.get_attribute( "data-session-id" ) ]
-        if not cards_with_id:
-            # No sessions visible in clean test DB — nothing to assert against
-            # This is a best-effort test; real assertions live in unit tests
-            return
+        # Store one send from the test user to a session, so the page draws a card for it.
+        job   = uuid.uuid4().hex[ :8 ]
+        token = page.evaluate( "() => window.localStorage.getItem( 'lupin_access_token' )" )
+        sent  = requests.post(
+            f"{BASE_URL}/api/notify",
+            params  = { "message": "a send to hydrate", "type": "user_initiated_message", "direction": "human_to_ai",
+                        "priority": "medium", "target_user": "claude.code@lupin.deepily.ai", "sender_id": TEST_USER_EMAIL,
+                        "job_id": job },
+            headers = { "Authorization": f"Bearer {token}" },
+            timeout = 10,
+        ).json()
+        assert sent.get( "notification_id" ), f"the plant stored nothing: {sent}"
+        try:
+            page.evaluate(
+                f"() => localStorage.setItem( 'notifications_conversation_modes', JSON.stringify( {json.dumps( {job: False} )} ) )"
+            )
+            page.reload()
+            page.wait_for_load_state( "networkidle" )
 
-        sample_session_id = cards_with_id[ 0 ].get_attribute( "data-session-id" )
-        cache = { sample_session_id: True }
-        logged_in_page.evaluate(
-            f"() => localStorage.setItem( 'notifications_conversation_modes', JSON.stringify( {json.dumps( cache )} ) )"
-        )
+            toggle = page.locator( f'.sender-conversation-mode-btn[data-session-id="{job}"]' ).first
+            toggle.wait_for( state="attached", timeout=5_000 )
 
-        # Reload to apply cache hydration
-        logged_in_page.reload()
-        logged_in_page.wait_for_load_state( "networkidle" )
-
-        toggle = logged_in_page.locator(
-            f'.sender-conversation-mode-btn[data-session-id="{sample_session_id}"]'
-        ).first
-        if toggle.count() == 0:
-            # Sender card may have been re-rendered without the session — skip
-            return
-
-        # Active state: 📞 icon + is-active class
-        text = toggle.text_content().strip()
-        classes = toggle.get_attribute( "class" ) or ""
-        assert "📞" in text
-        assert "is-active" in classes
+            # Quiet state: the mode's quiet icon and no is-active class (solo 🔔, chorus 🤭)
+            mode     = page.evaluate( "() => window.notificationsUI.ttsInteractionMode" )
+            expected = { "solo": "🔔", "chorus": "🤭" }[ mode ]
+            text     = toggle.text_content().strip()
+            classes  = toggle.get_attribute( "class" ) or ""
+            assert expected in text, f"quiet icon in {mode} mode is {expected}, shown {text!r}"
+            assert "is-active" not in classes, "the cached quiet setting was not read"
+        finally:
+            clear_sender_set()
 
 
 # ---------------------------------------------------------------------------

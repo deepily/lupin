@@ -24,7 +24,7 @@ class TestDefaults:
         assert config.max_fix_attempts == 2
         assert config.cost_cap_usd == 15.00
         assert config.wall_clock_timeout_secs == 2400
-        assert config.trust_mode == "inherit"
+        assert config.git_strategy == "commit"
         assert config.rerun_scope == "affected"
         assert config.continue_on_cluster_failure is True
         assert config.voice_gate_mode == "aggregate"
@@ -71,7 +71,7 @@ class TestFromConfig:
         assert config.min_diagnosis_confidence == 0.65
         assert config.cost_cap_usd == 15.00
         assert config.wall_clock_timeout_secs == 2400
-        assert config.trust_mode == "inherit"
+        assert config.git_strategy == "commit"
         assert config.rerun_scope == "affected"
         assert config.continue_on_cluster_failure is True
         assert config.voice_gate_mode == "aggregate"

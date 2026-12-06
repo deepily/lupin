@@ -1,6 +1,6 @@
 ---
 capability: preference-replay-service-embeddings
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.research.preference_replay.service_embeddings.CachedServiceEmbedder@b4806664ef
   - cosa.research.preference_replay.service_embeddings.CachedServiceEmbedder.flush@1cd5942d48

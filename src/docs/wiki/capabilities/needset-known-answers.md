@@ -1,6 +1,6 @@
 ---
 capability: needset-known-answers
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - lupin_mcp.reuse_needset.known_answers.load_known_answers@b1b4c51199
 ---

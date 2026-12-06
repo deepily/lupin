@@ -1,6 +1,6 @@
 ---
 capability: proxy-agent-base
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.agents.utils.proxy_agents.base_listener.BaseWebSocketListener@4e50b0aaba
   - cosa.agents.utils.proxy_agents.base_listener.BaseWebSocketListener.run@4b6bdc5716
@@ -14,12 +14,12 @@ pins:
 ---
 # Proxy agent base
 
-The shared layer under the proxy agents: a WebSocket listener, a responder base class, a strategy protocol, a REST submitter, connection settings and command-line flags. Its modules import nothing from `notification_proxy`, `decision_proxy` or `swe_team`. [[decision-proxy]] builds on most of it. [[notification-proxy]] has its own responder. Its listener extends `BaseWebSocketListener`, and its responder prints through `print_stats_table`. It also takes the connection defaults, four reconnect constants, `get_credentials` and `get_anthropic_api_key`.
+The shared layer under the proxy agents: a WebSocket listener, a responder base class, a strategy protocol, a REST submitter, connection settings and command-line flags. Its modules import nothing from `notification_proxy` or `swe_team`. [[notification-proxy]] has its own responder. Its listener extends `BaseWebSocketListener`, and its responder prints through `print_stats_table`. It also takes the connection defaults, four reconnect constants, `get_credentials` and `get_anthropic_api_key`.
 
 ## Who uses what
-- `DecisionResponder` extends `BaseResponder`, and `DecisionListener` extends `BaseWebSocketListener`. The decision proxy's entry point also uses `add_common_args`.
+- No class under `src/cosa` extends `BaseResponder` since the decision proxy was removed in v0.2.5, and `submit_response` has no caller outside the tests.
 - Three other classes extend the listener: `OrchestratorNotificationClient` in `swe_team`, `CCNotificationListener` in the Claude Code hooks library and the notification proxy's `WebSocketListener`.
-- `BaseStrategy` and the two `route_to_strategies` methods have no caller outside the tests. Neither proxy's responder uses them.
+- `BaseStrategy` and the two `route_to_strategies` methods have no caller outside the tests. The notification proxy's responder does not use them.
 
 ## The listener
 - `run` logs in with `POST /auth/login` and opens `/ws/queue/<session id>`. It sends an `auth_request` with the bearer token and its subscribed events, then waits up to 10 seconds for `auth_success`.
@@ -30,7 +30,7 @@ The shared layer under the proxy agents: a WebSocket listener, a responder base 
 
 ## The responder and submitter
 - `BaseResponder` keeps a stats dict, prints it under its `STATS_TITLE`, and leaves `handle_event` to the subclass. `route_to_strategies` skips an unavailable strategy and returns the first answer that is not `None`; the async variant also awaits a coroutine result.
-- `submit_response` calls `submit_notification_response` with the token from `authorization_fn`. The entry points set that function to read the listener's token when the answer is posted.
+- `submit_response` calls `submit_notification_response` with the token from `authorization_fn`. An entry point sets that function to read the listener's token when the answer is posted.
 - `submit_notification_response` posts `notification_id` and `response_value` to `/api/notify/response` with a 30 second timeout. Only HTTP 200 returns `True`; every other outcome is logged and returns `False`.
 
 ## Settings and flags

@@ -52,8 +52,8 @@ class BugFixExpediterConfig:
     auto_retry_on_fix         : bool  = False
     require_user_confirm      : bool  = True
 
-    # === Decision Proxy (Phase 5) ===
-    trust_mode                : str   = "shadow"   # "shadow" | "suggest" | "active"
+    # === Git (Phase 5) ===
+    git_strategy              : str   = "commit"   # "commit" | "branch_and_pr", checked when the job starts
     push_fix_branch_enabled   : bool  = False      # false: nothing is pushed, no PR is opened
 
     # === Feature Flags ===
@@ -91,7 +91,7 @@ class BugFixExpediterConfig:
             "narrate_progress"         : "bug fix expediter narrate progress",
             "auto_retry_on_fix"        : "bug fix expediter auto retry on fix",
             "require_user_confirm"     : "bug fix expediter require user confirm",
-            "trust_mode"               : "bug fix expediter trust mode",
+            "git_strategy"             : "bug fix expediter git strategy",
             "push_fix_branch_enabled"  : "bug fix expediter push fix branch enabled",
             "enabled"                  : "bug fix expediter enabled",
         }
@@ -112,8 +112,8 @@ def quick_smoke_test():
         assert config.worker_model.startswith( "claude-" )
         assert config.max_fix_attempts == 2
         assert config.enabled == False
-        assert config.trust_mode == "shadow"
-        print( "✓ Default config values correct (trust_mode=shadow)" )
+        assert config.git_strategy == "commit"
+        print( "✓ Default config values correct (git_strategy=commit)" )
 
         # 2: Custom values
         config = BugFixExpediterConfig( lead_model="custom-model", budget_usd=10.0, enabled=True )

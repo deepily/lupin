@@ -925,7 +925,7 @@ class ConfigurationManager():
             - self.splainer is initialized
             
         Ensures:
-            - Prints explanation if key found in splainer
+            - Prints the explanation when the splainer's [default] section has the key
             - Prints error message if key not found
             - Uses specified line ending for formatting
             
@@ -933,7 +933,7 @@ class ConfigurationManager():
             - None
         """
 
-        if key in self.splainer.sections():
+        if self.splainer.has_option( "default", key ):
 
             definition = self.splainer.get( "default", key )
             print()
@@ -953,8 +953,8 @@ class ConfigurationManager():
             - Splainer file is in valid INI format
             
         Ensures:
-            - self.splainer is populated with ConfigParser object
-            - Splainer definitions are available for use
+            - self.splainer holds every entry of the file at self.splainer_path
+            - a value is read as written, so a "%" in an explanation is only a character
             - Status message is printed
             
         Raises:
@@ -963,8 +963,10 @@ class ConfigurationManager():
         """
 
         du.print_banner( f"Loading splainer file [{self.splainer_path}]..." )
-        splainer = configparser.ConfigParser()
-        splainer.read( du.get_project_root() + self.splainer_path )
+        splainer = configparser.ConfigParser( interpolation=None )
+        # read_file on an open handle: ConfigParser.read() skips a missing file without a word
+        with open( self.splainer_path, encoding="utf-8" ) as handle:
+            splainer.read_file( handle )
         
         self.splainer = splainer
     

@@ -31,7 +31,7 @@ import pytest
 from .conftest import BASE_URL
 
 FIXTURE = json.loads( ( Path( __file__ ).resolve().parents[1] / "fixtures" / "jobs" / "jobs-summary.fixture.json" ).read_text( encoding="utf-8" ) )
-STARTED = { "job": "duplicate-check", "target": None, "status": "started", "trigger": "hand", "pid": 4242, "started_at": "2026-11-07T20:31:00-05:00" }
+STARTED = { "job": "duplicate-check-lupin", "target": None, "status": "started", "trigger": "hand", "pid": 4242, "started_at": "2026-11-07T20:31:00-05:00" }
 
 CLIENTS = {
     "legacy"      : { "url": "/app/notifications?classic=1", "section": "#section-background-jobs", "accordion": "#background-jobs-container",
@@ -48,7 +48,7 @@ def client( request ):
 
 
 SWITCHES = { "caller_is_admin": True, "jobs": [
-    { "job": "duplicate-check", "title": "Duplicate check", "schedule": "cron 0 10-22 * * *", "key": "k", "enabled": True,  "honoured": True, "drift": False, "last_changed_by": None, "last_changed_at": None },
+    { "job": "duplicate-check-lupin", "title": "Duplicate check", "schedule": "cron 0 10-22 * * *", "key": "k", "enabled": True,  "honoured": True, "drift": False, "last_changed_by": None, "last_changed_at": None },
     { "job": "reporting-off",   "title": "Reporting off",   "schedule": "cron 0 1 * * *",     "key": "k", "enabled": False, "honoured": True, "drift": False, "last_changed_by": None, "last_changed_at": None },
 ] }
 
@@ -80,7 +80,7 @@ def _open( page, client ):
 
 
 def _dup( accordion ):
-    return accordion.locator( "[data-testid=jobs-item][data-job=duplicate-check]" )
+    return accordion.locator( "[data-testid=jobs-item][data-job=duplicate-check-lupin]" )
 
 
 def test_the_section_shows_all_24_rows_by_service_name_a_to_z_each_collapsed( logged_in_page, client ):
@@ -161,7 +161,7 @@ def test_run_now_posts_once_with_the_login_token_and_shows_the_outcome( logged_i
     item.get_by_test_id( "jobs-run-now" ).dblclick()
     item.get_by_test_id( "jobs-run-status" ).filter( has_text="pid 4242" ).wait_for( timeout=5_000 )
     assert len( runs ) == 1, f"a double click on a disabled button is one post; saw {len( runs )}"
-    assert runs[ 0 ][ "method" ] == "POST" and runs[ 0 ][ "url" ].endswith( "/api/jobs/duplicate-check/run" )
+    assert runs[ 0 ][ "method" ] == "POST" and runs[ 0 ][ "url" ].endswith( "/api/jobs/duplicate-check-lupin/run" )
     assert runs[ 0 ][ "auth" ].startswith( "Bearer " )
 
 

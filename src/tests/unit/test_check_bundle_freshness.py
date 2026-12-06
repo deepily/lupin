@@ -1043,3 +1043,79 @@ def test_remedy_names_the_driver_stem_when_it_differs_from_the_bundle_name( tmp_
 
     assert mod.remedy( tmp_path, "accordion-harness", "parity-harness" ) == "Run: npm run build (or bash src/scripts/build-parity-harness.sh)"
     assert mod.remedy( tmp_path, "accordion-harness" ) == "Run: bash src/scripts/build-accordion-harness.sh (`npm run build` does not build it)"
+
+
+def test_stale_drivers_prints_only_each_stale_bundles_build_script_once( tmp_path, monkeypatch, capsys ):
+    def row( name, status, script=None ):
+        return { **_row( status ), "name": name, "script": f"build-{script or name}.sh" }
+    bundles = { "build-a": row( "a", "FRESH" ), "build-nav": row( "nav", "STALE" ) }
+    harnesses = [ row( "one-harness", "STALE", "parity-harness" ), row( "two-harness", "STALE", "parity-harness" ), row( "old", "DORMANT", "other" ) ]
+    monkeypatch.setattr( mod, "PROJECT_ROOT", tmp_path )
+    monkeypatch.setattr( mod, "discover_bundles", lambda root: list( bundles ) )
+    monkeypatch.setattr( mod, "discover_harness_bundles", lambda root: harnesses )
+    monkeypatch.setattr( mod, "check_bundle", lambda root, script, esbuild: bundles[ script ] )
+    monkeypatch.setattr( mod, "check_harness_bundle", lambda root, bundle, esbuild: bundle )
+    assert mod.main( [ "--stale-drivers" ] ) == mod.EXIT_STALE
+    assert capsys.readouterr().out.splitlines() == [ "src/scripts/build-nav.sh", "src/scripts/build-parity-harness.sh" ]
+
+
+def test_stale_drivers_names_the_build_script_of_a_missing_bundle_that_something_loads( tmp_path, monkeypatch, capsys ):
+    tree = _make_tree( tmp_path )
+    ( tree / "src" / "scripts" / "build-side.sh" ).write_text(
+        BUILD_SCRIPT.split( "cat > " )[ 0 ].replace( "dist/probe", "dist/side" ), encoding="utf-8" )
+    monkeypatch.setattr( mod, "PROJECT_ROOT", tree )
+    monkeypatch.setattr( mod, "consumers_of", lambda root, outdir: [ "page.html" ] )
+    monkeypatch.setattr( mod.os, "access", lambda path, mode: True )      # nothing is built, so esbuild never runs
+    assert mod.main( [ "--stale-drivers" ] ) == mod.EXIT_REFUSED
+    assert capsys.readouterr().out.splitlines() == [ "src/scripts/build-probe.sh", "src/scripts/build-side.sh" ]
+
+
+def test_stale_drivers_names_nothing_for_a_bundle_refused_for_another_reason( tmp_path, monkeypatch, capsys ):
+    tree = _make_tree( tmp_path )
+    monkeypatch.setattr( mod, "PROJECT_ROOT", tree )
+    monkeypatch.setattr( mod, "consumers_of", lambda root, outdir: None )      # git cannot say who loads it
+    monkeypatch.setattr( mod.os, "access", lambda path, mode: True )
+    assert mod.main( [ "--stale-drivers" ] ) == mod.EXIT_REFUSED
+    assert capsys.readouterr().out == ""
+
+
+# ── the two shared steps: each caller hands them its own output ─────────────────
+@needs_esbuild
+@pytest.mark.parametrize( "kind", [ "manifest", "harness" ] )
+def test_each_check_asks_who_loads_its_own_output_when_never_built_and_when_drifted( tmp_path, monkeypatch, kind ):
+    """A manifest bundle is loaded by its dist directory, a harness bundle by its shipped file."""
+    asked = []
+    monkeypatch.setattr( mod, "consumers_of", lambda root, target: asked.append( target ) or [] )
+    if kind == "manifest":
+        tree   = _make_tree( tmp_path )
+        build  = _build
+        target = "src/lupin_app/static/dist/probe"
+        check  = lambda: mod.check_bundle( tree, tree / "src" / "scripts" / "build-probe.sh", str( ESBUILD ) )
+    else:
+        tree   = _make_harness_tree( tmp_path )
+        build  = _build_harness
+        bundle = mod.discover_harness_bundles( tree )[ 0 ]
+        target = bundle[ "outfile" ]
+        check  = lambda: mod.check_harness_bundle( tree, bundle, str( ESBUILD ) )
+
+    never = check()
+    build( tree )
+    _mutate_emitted_string( tree )
+    drifted = check()
+
+    assert ( never[ "status" ], drifted[ "status" ], asked ) == ( mod.NOT_BUILT, mod.DORMANT, [ target, target ] )
+    assert never[ "reason" ].startswith( f"{target} has never been built" )
+    assert drifted[ "reason" ].startswith( f"{target} has drifted" )
+
+
+@needs_esbuild
+def test_a_harness_rebuild_with_no_metafile_is_judged_with_an_unknown_source_count( tmp_path, monkeypatch ):
+    """The harness check shares the manifest check's guard, so a missing metafile is not a crash."""
+    tree = _make_harness_tree( tmp_path )
+    _build_harness( tree )
+    real_isfile = mod.os.path.isfile
+    monkeypatch.setattr( mod.os.path, "isfile", lambda p: False if str( p ).endswith( "meta.json" ) else real_isfile( p ) )
+
+    result = mod.check_harness_bundle( tree, mod.discover_harness_bundles( tree )[ 0 ], str( ESBUILD ) )
+
+    assert ( result[ "status" ], result[ "sources" ] ) == ( mod.FRESH, None )

@@ -81,7 +81,7 @@ Not preflight checks: they happen before the preflight can run, or are an instan
 
 | check | what must exist | level | symptom when missing |
 |---|---|---|---|
-| **A3b** | every `cosa-voice` entry in `~/.claude.json` (the user-scope one and any local-scope one under `projects`) has `LUPIN_CONFIG_MGR_CLI_ARGS` in its `env`, and each value is words separated by single spaces that name a settings file, a splainer file and a block that exist under the preflight's `LUPIN_ROOT`. A `cosa-voice` entry in the repo's `.mcp.json` is held to the same rule | block when an entry exists without it or with a value that does not resolve; block when a file is the wrong shape or cannot be read; warn when `~/.claude.json` has no entry; silent when `.mcp.json` is absent or has none | Every spawned worker gets no `--model` and runs on the user's default model. The spawn result shows `"model": null`. No error anywhere |
+| **A3b** | every `cosa-voice` entry in `~/.claude.json` (the user-scope one and any local-scope one under `projects`) has `LUPIN_CONFIG_MGR_CLI_ARGS` in its `env`, and each value is words separated by single spaces that name settings and splainer files under the preflight's `LUPIN_ROOT` and the block `docker-compose.cloud-gpu.yml` gives `lupin-rest-cloud-gpu`. A `cosa-voice` entry in the repo's `.mcp.json` is held to the same rule | block when an entry lacks it or its value does not resolve or names another block; block when a file is the wrong shape or unreadable; warn when `~/.claude.json` has no entry; silent when `.mcp.json` is absent or has none | Spawned workers run on the user's default model (`"model": null`), or the host spawn gate enforces another block's fleet cap and skeleton setting. No error anywhere |
 
 **How it is fixed.** The entry is written by `src/scripts/install-cosa-voice.sh`. It is per user and
 per host, so a bundle push does not deliver it. From the dev box:
@@ -97,8 +97,9 @@ installer stops and names what is missing.
 It is safe to re-run, and a re-run does more than register:
 
 - It removes and re-adds the entry, so any `env` added to it by hand is dropped.
-- The settings block defaults to `Lupin:+Development`. To register another, set it on the dev box:
-  `LUPIN_MCP_CONFIG_BLOCK=Lupin:+Testing-GCS src/scripts/lupin-vm.sh install-voice`.
+- The settings block defaults to the block `docker-compose.cloud-gpu.yml` gives the :7999 container.
+  To register another, set it on the dev box:
+  `LUPIN_MCP_CONFIG_BLOCK=Lupin:+Development src/scripts/lupin-vm.sh install-voice`.
 - It overwrites the `hooks` key of `~/.claude/settings.json` from `src/conf/claude-code-hooks.json`
   and keeps a `.bak-<epoch>` copy of the old file each run.
 - It may build `~/.venv-lupin-mcp`, add its export to `~/.bashrc`, and send one test notification.

@@ -54,7 +54,7 @@ import pytest
 REPO_ROOT = Path( __file__ ).resolve().parents[ 3 ]
 
 # The lupin-mobile repo, which sits BESIDE the Lupin checkout (`<parent>/lupin-mobile`), the same
-# place `librarian_tick.read_mobile_corpus` looks. It used to be nested at `src/lupin-mobile`;
+# place the old librarian tick's mobile lint used to look. It used to be nested at `src/lupin-mobile`;
 # that path no longer exists, and pointing at it made every test here skip silently.
 # `MOBILE_MARKER` is deliberately a DIFFERENT file from the fixture: it answers "is the mobile
 # repo checked out here at all", which is the only question that may legitimately end in a skip.

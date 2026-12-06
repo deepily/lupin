@@ -2,6 +2,7 @@
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import types
@@ -64,11 +65,23 @@ def test_lines_for_job_cover_cron_boot_with_and_without_a_wait_and_skip_the_rest
     script = f"{tree}/src/scripts/cron-job.sh"
     assert cg.lines_for_job( alpha, str( tree ), tmp_path / "data", {} ) == [
         f"0 10 * * * {script} alpha cron >> {tmp_path}/data/alpha.log 2>&1 # alpha-tag",
+        f"0 0-9,11-23 * * * {script} alpha cron --catch-up-hours 24 >> {tmp_path}/data/alpha.log 2>&1 # alpha-tag",
         f"@reboot sleep 120 && {script} alpha boot >> {tmp_path}/data/alpha.log 2>&1 # alpha-tag" ]
     assert cg.lines_for_job( beta, str( tree ), tmp_path / "data", {} ) == [
         f"5 * * * * {script} beta cron >> {tree}/io/jobs/beta/cron.log 2>&1 # beta-tag",
         f"@reboot {script} beta boot >> {tree}/io/jobs/beta/cron.log 2>&1 # beta-tag" ]
     assert cg.lines_for_job( gamma, str( tree ), tmp_path / "data", {} ) == [], "a disabled job writes nothing"
+
+
+def test_a_daily_entry_gets_an_hourly_catch_up_line_for_every_other_hour_and_no_other_entry_does():
+    """A daily job missed while the host was off runs at the next hour, not the next day."""
+    assert cg.catch_up_schedule( "17 10 * * *" ) == "17 0-9,11-23 * * *"
+    assert cg.catch_up_schedule( "5 0 * * *" ) == "5 1-23 * * *"
+    assert cg.catch_up_schedule( "5 23 * * *" ) == "5 0-22 * * *"
+    assert cg.catch_up_schedule( "5 1 * * *" ) == "5 0,2-23 * * *"
+    assert cg.catch_up_schedule( "5 22 * * *" ) == "5 0-21,23 * * *"
+    for hourly_or_weekly in ( "0 10-22 * * *", "5 * * * *", "0 13 * * 1", "*/5 * * * *", "0 19 * * 0", "2,12 * * * *", "30 7 1 * *" ):
+        assert cg.catch_up_schedule( hourly_or_weekly ) is None, hourly_or_weekly
 
 
 def test_a_path_with_a_space_is_quoted_in_the_line( tree, tmp_path ):
@@ -79,7 +92,7 @@ def test_a_path_with_a_space_is_quoted_in_the_line( tree, tmp_path ):
 
 def test_generate_returns_the_block_its_tags_and_the_legacy_words_and_keeps_a_disabled_jobs_tag( tree ):
     lines, tags, legacy = cg.generate( str( tree ), {} )
-    assert lines[ 0 ] == cg.HEADER and len( lines ) == 1 + 2 + 2
+    assert lines[ 0 ] == cg.HEADER and len( lines ) == 1 + 3 + 2, "alpha has its daily line, its catch-up line and its boot line"
     assert tags == ( cg.BLOCK_TAG, "# alpha-tag", "# beta-tag", "# gamma-tag" ) and legacy == ( "beta-old.sh", )
     assert not any( "delta" in line for line in lines ), "an unmanaged job is left alone"
 
@@ -116,7 +129,7 @@ def test_install_replaces_old_tagged_and_legacy_lines_keeps_the_rest_and_a_secon
     code, out, err = run_main( tree, [ "--install" ], cron )
     after = cron[ "file" ].read_text().splitlines()
     assert code == 0 and not err
-    assert after[ 0 ] == "0 0 * * * keep" and after[ 1 ] == cg.HEADER and len( after ) == 1 + 1 + 4
+    assert after[ 0 ] == "0 0 * * * keep" and after[ 1 ] == cg.HEADER and len( after ) == 1 + 1 + 5
     assert not any( word in "\n".join( after ) for word in ( "old alpha", "beta-old.sh", "old gamma", "stale header" ) )
     assert out[ 0 ].startswith( "backup of the old crontab: " ) and "-0 9 * * * old alpha # alpha-tag" in out[ 1 ]
     assert len( list( ( tree / "io" / "jobs" / "crontab-backups" ).glob( "crontab-*.txt" ) ) ) == 1
@@ -135,10 +148,10 @@ def test_install_replaces_old_tagged_and_legacy_lines_keeps_the_rest_and_a_secon
 
 def test_status_counts_the_block_and_uninstall_removes_only_our_lines( tree, cron ):
     code, out, _ = run_main( tree, [ "--status" ], cron )
-    assert out == [ "not installed; 0 of 4 job lines" ]
+    assert out == [ "not installed; 0 of 5 job lines" ]
     cron[ "file" ].write_text( "0 0 * * * keep\n" )
     run_main( tree, [ "--install" ], cron )
-    assert run_main( tree, [ "--status" ], cron )[ 1 ] == [ "installed: 1 lines; 4 of 4 job lines" ]
+    assert run_main( tree, [ "--status" ], cron )[ 1 ] == [ "installed: 1 lines; 5 of 5 job lines" ]
     code, out, _ = run_main( tree, [ "--uninstall" ], cron )
     assert code == 0 and cron[ "file" ].read_text() == "0 0 * * * keep\n"
 
@@ -187,13 +200,13 @@ REAL_ROOT = str( __import__( "pathlib" ).Path( __file__ ).resolve().parents[ 3 ]
 def test_the_real_registry_generates_a_line_set_with_the_gates_demands():
     registry = jr.load_registry( REAL_ROOT )
     managed  = { j[ "job" ]: j for j in cg.managed_jobs( registry ) }
-    assert set( managed ) >= { "duplicate-check", "wiki-librarian", "reuse-behaviour", "vector-refresh", "shadow-audit", "host-snapshot", "hook-link-tick" }
+    assert set( managed ) >= { "duplicate-check-lupin", "wiki-librarian-lupin", "reuse-behaviour", "vector-refresh-lupin", "shadow-audit-lupin", "host-snapshot", "hook-link-tick" }
     assert managed[ "hook-link-tick" ][ "clean_exit_codes" ] == [ 0, 2, 4, 5 ], "its exit codes 2, 4 and 5 are outcomes, not failures; 1 and 3 stay failures"
     assert registry[ "defaults" ][ "run_env" ][ "LUPIN_CONFIG_MGR_CLI_ARGS" ] and registry[ "defaults" ][ "run_env" ][ "COSA_VOICE_MANAGERS__LUPIN" ]
-    dup = managed[ "duplicate-check" ][ "run" ][ "argv" ]
+    dup = managed[ "duplicate-check-lupin" ][ "run" ][ "argv" ]
     assert "--ceiling" not in dup and "--adaptive" in dup and dup[ dup.index( "--branch" ) + 1 ] == "auto", "the ceiling is the INI key, not a registry argument"
-    assert managed[ "duplicate-check" ].get( "cron_enabled", True ) is True, "filing fixes D3 and D4 merged on 9 Nov, so the hourly adaptive line ships enabled"
-    assert managed[ "duplicate-check" ][ "schedule" ] == [ { "cron": "0 10-22 * * *" }, { "after_boot_seconds": 300 } ]
+    assert managed[ "duplicate-check-lupin" ].get( "cron_enabled", True ) is True, "filing fixes D3 and D4 merged on 9 Nov, so the hourly adaptive line ships enabled"
+    assert managed[ "duplicate-check-lupin" ][ "schedule" ] == [ { "cron": "0 10-22 * * *" }, { "after_boot_seconds": 300 } ]
     assert managed[ "host-snapshot" ][ "schedule" ] == [ { "cron": "*/5 * * * *" } ]
     for j in managed.values(): assert j[ "cron_tag" ] and j[ "schedule" ], f"{j[ 'job' ]} has no tag or schedule"
     assert len( { j[ "cron_tag" ] for j in managed.values() } ) == len( managed ), "tags are unique, so a tag-replace never removes another job's line"
@@ -318,10 +331,13 @@ def test_cron_job_sh_under_env_i_gets_past_environment_loading_and_runs_the_job(
     ( tree / "src" / "conf" ).mkdir( parents=True )
     for child in ( real / "src" ).iterdir():
         if child.name != "conf": ( tree / "src" / child.name ).symlink_to( child )
-    for name in ( "lupin-app.ini", "lupin-app-splainer.ini" ): ( tree / "src" / "conf" / name ).symlink_to( real / "src" / "conf" / name )
+    ( tree / "src" / "conf" / "lupin-app-splainer.ini" ).symlink_to( real / "src" / "conf" / "lupin-app-splainer.ini" )
+    ini, hits = re.subn( r"(?m)^(cron job wiki-librarian-lupin enabled\s*=).*$", r"\1 true", ( real / "src" / "conf" / "lupin-app.ini" ).read_text() )
+    assert hits == 1, "the probe's switch is on in the scratch copy, whatever the operator's is"
+    ( tree / "src" / "conf" / "lupin-app.ini" ).write_text( ini )
     ( tree / ".venv" ).symlink_to( sys.prefix )
     shipped = jr.load_registry( REAL_ROOT )
-    probe   = { "job": "probe", "enabled_key": "cron job wiki-librarian enabled", "title": "probe", "description": "Does a small thing.", "owner": "cheech", "schedule": [], "summary_path": "{root}/io/jobs/probe/job-summary.json",
+    probe   = { "job": "probe", "enabled_key": "cron job wiki-librarian-lupin enabled", "title": "probe", "description": "Does a small thing.", "owner": "cheech", "schedule": [], "summary_path": "{root}/io/jobs/probe/job-summary.json",
                 "run": { "argv": [ "{python}", "-c", "import os; print( 'ran', os.environ[ 'COSA_VOICE_MANAGERS__LUPIN' ] )" ], "env": {} } }
     ( tree / "src" / "conf" / "job-registry.json" ).write_text( json.dumps( { "schema": "job-registry/1", "defaults": shipped[ "defaults" ], "jobs": [ probe ] } ) )
     done = subprocess.run( [ "env", "-i", f"HOME={tmp_path}", f"DEEPILY_DATA_DIR={tmp_path / 'data'}", f"LUPIN_ROOT={tree}", str( real / "src/scripts/cron-job.sh" ), "probe", "cron" ],
@@ -336,8 +352,8 @@ def test_cron_job_sh_with_no_job_or_no_interpreter_or_an_unreadable_secrets_file
     script = str( pathlib.Path( REAL_ROOT ) / "src/scripts/cron-job.sh" )
     bare   = lambda *args, **env: subprocess.run( [ "env", "-i", f"HOME={tmp_path}", *[ f"{k}={v}" for k, v in env.items() ], script, *args ], capture_output=True, text=True, timeout=60 )
     none   = bare()
-    assert none.returncode == 64 and "usage" in none.stderr
-    gone   = bare( "x", LUPIN_ROOT=tmp_path )
+    assert none.returncode == 64 and "usage: cron-job.sh <job> [cron|boot|hand|landing] [job_run flags]" in none.stderr
+    gone  = bare( "x", LUPIN_ROOT=tmp_path )
     assert gone.returncode == 1 and "no interpreter" in gone.stderr
     ( tmp_path / ".venv" / "bin" ).mkdir( parents=True )
     ( tmp_path / ".venv" / "bin" / "python" ).write_text( "#!/bin/sh\necho ran \"$@\"\n" )
@@ -374,9 +390,11 @@ def test_main_passes_own_summary_through_as_no_record_written( tree, monkeypatch
     assert code == 0 and not ( tree / "io" / "jobs" / "alpha" / "job-summary.json" ).exists()
 
 
-def test_the_six_jobs_that_write_their_own_record_are_marked_so_in_the_shipped_registry():
+def test_the_twelve_jobs_that_write_their_own_record_are_marked_so_in_the_shipped_registry():
     own = { j[ "job" ] for j in jr.load_registry( REAL_ROOT )[ "jobs" ] if j.get( "own_summary" ) }
-    assert own == { "duplicate-check", "wiki-librarian", "vector-refresh", "reuse-behaviour", "test-promotion", "judge-revalidation" }
+    assert own == { "duplicate-check-lupin", "wiki-librarian-lupin", "vector-refresh-lupin", "reuse-behaviour", "test-promotion", "judge-revalidation",
+                    "duplicate-check-lupin-mobile", "wiki-librarian-lupin-mobile", "vector-refresh-lupin-mobile",
+                    "duplicate-check-unified-headless-wrapper-builder", "wiki-librarian-unified-headless-wrapper-builder", "vector-refresh-unified-headless-wrapper-builder" }
 
 
 def test_exit_codes_a_job_lists_as_clean_are_recorded_clean_and_the_rest_failed( tmp_path, monkeypatch ):
@@ -507,7 +525,7 @@ def test_with_the_shared_override_set_no_tool_touches_the_real_crontab( cron, tm
                 rs.main( [ "--uninstall", "--root", root ], environ=env, now=now, out=io.StringIO(), err=io.StringIO() ),
                 dd.main( [ "--uninstall", "--root", root ], environ=env, now=now, out=sink, err=sink ),
                 hs.main( [ "--uninstall", "--root", root ], environ=env, now=now, out=sink, err=sink ) ]
-    assert results == [ 0, 1, 0, 0, 0, 0 ], results                     # the kept vector-refresh install refuses: the scratch crontab now holds cron_generate's block, which it read through the override
+    assert results == [ 0, 1, 0, 0, 0, 0 ], results                     # the kept vector-refresh-lupin install refuses: the scratch crontab now holds cron_generate's block, which it read through the override
     assert not ( tmp_path / "real-crontab-calls" ).exists(), "the crontab on PATH was never run"
     assert cron[ "log" ].read_text().count( "lock-enter" ) >= 5, "every writer went through the scratch crontab's lock path"
     assert cg.HEADER in cron[ "file" ].read_text() and "0 * * * * x" in cron[ "file" ].read_text()
@@ -555,7 +573,107 @@ def test_cron_job_sh_falls_back_to_the_vm_interpreter_when_the_checkout_has_no_v
     assert "checkout-python" in run().stdout, "the checkout's own venv still wins"
 
 
+def _venv_without_requests( tmp_path, home ):
+    """
+    Build the test VM's two interpreters from this one.
+
+    The checkout venv runs but cannot import requests; the fallback can.
+
+    Requires:
+        - tmp_path and home are empty folders
+    Ensures:
+        - returns ( checkout, blocked, good ): checkout has src linked to this repo's src and .venv/bin/python is the blocked
+          interpreter, a real Python whose import of requests raises ModuleNotFoundError; home/.venv-lupin-mcp/bin/python is a real Python
+    """
+    checkout = tmp_path / "checkout"
+    ( checkout / ".venv" / "bin" ).mkdir( parents=True )
+    ( checkout / "src" ).symlink_to( pathlib.Path( REAL_ROOT ) / "src" )
+    blocker = tmp_path / "blocker"
+    blocker.mkdir()
+    ( blocker / "requests.py" ).write_text( "raise ModuleNotFoundError( \"No module named 'requests'\" )\n" )
+    blocked = checkout / ".venv" / "bin" / "python"
+    blocked.write_text( f'#!/bin/sh\nPYTHONPATH="{blocker}:$PYTHONPATH" exec "{sys.executable}" "$@"\n' )
+    blocked.chmod( 0o755 )
+    good = home / ".venv-lupin-mcp" / "bin" / "python"
+    good.parent.mkdir( parents=True )
+    good.write_text( f'#!/bin/sh\nexec "{sys.executable}" "$@"\n' )
+    good.chmod( 0o755 )
+    return checkout, blocked, good
+
+
+def test_cron_job_sh_skips_a_checkout_venv_that_cannot_import_requests_and_uses_the_one_that_can( tmp_path ):
+    """Ensures: a checkout venv that lacks requests is skipped for the one that has it."""
+    # The test VM's fault (row 264a6318), with real imports.
+    home = tmp_path / "home"
+    checkout, blocked, good = _venv_without_requests( tmp_path, home )
+    script = str( pathlib.Path( REAL_ROOT ) / "src/scripts/cron-job.sh" )
+    which  = lambda: subprocess.run( [ "env", "-i", f"HOME={home}", f"LUPIN_ROOT={checkout}", script, "--which-python" ], capture_output=True, text=True, timeout=120 )
+    lacks  = subprocess.run( [ str( blocked ), "-c", "import requests" ], capture_output=True, text=True, timeout=60 )
+    assert lacks.returncode == 1 and "No module named 'requests'" in lacks.stderr, "the blocked interpreter reproduces the VM's arbiter venv"
+    chose = which()
+    assert chose.returncode == 0 and chose.stdout.strip() == str( good ), chose.stderr[ -600: ]
+    good.unlink()
+    none = which()
+    assert none.returncode == 1 and "no interpreter that can import what job_run needs" in none.stderr
+    assert f"{blocked}: ModuleNotFoundError: No module named 'requests'" in none.stderr and f"{good}: absent" in none.stderr, "each candidate is named with its reason"
+
+
+def test_cron_job_sh_puts_the_chosen_interpreter_first_so_a_jobs_own_python3_is_that_one( tmp_path ):
+    """
+    Ensures: a job's own `python3` is the interpreter cron-job.sh chose.
+
+    On the test VM the context tick ran its body with /usr/bin/python3, which cannot import cosa.utils.util.
+    So its operator warning found no target user and never reached a person.
+    """
+    # The test VM's fault (row f2ba07b9).
+    home = tmp_path / "home"
+    venv = home / ".venv-lupin-mcp" / "bin"
+    venv.mkdir( parents=True )
+    ( tmp_path / "checkout" ).mkdir()
+    # The chosen `python` stands in for job_run: it looks up `python3` the way the tick's shell does.
+    ( venv / "python" ).write_text( "#!/bin/sh\ncommand -v python3\n" )
+    ( venv / "python3" ).write_text( "#!/bin/sh\nexit 0\n" )
+    for exe in ( "python", "python3" ): ( venv / exe ).chmod( 0o755 )
+    script = str( pathlib.Path( REAL_ROOT ) / "src/scripts/cron-job.sh" )
+    run    = lambda: subprocess.run( [ "env", "-i", f"HOME={home}", f"LUPIN_ROOT={tmp_path / 'checkout'}", script, "x" ], capture_output=True, text=True, timeout=60 )
+    ran    = run()
+    assert ran.returncode == 0, ran.stderr
+    assert ran.stdout.strip().splitlines()[ -1 ] == str( venv / "python3" ), ran.stdout
+    # The dev host's secrets file sets PATH outright; the chosen interpreter must still come first after it.
+    cron_env = home / ".lupin" / "cron.env"
+    cron_env.parent.mkdir()
+    cron_env.write_text( "PATH=/usr/local/bin:/usr/bin:/bin\n" )
+    cron_env.chmod( 0o600 )
+    ran    = run()
+    assert ran.returncode == 0, ran.stderr
+    assert ran.stdout.strip().splitlines()[ -1 ] == str( venv / "python3" ), "a secrets file that sets PATH must not undo the choice"
+
+
+def test_job_run_main_imports_exactly_what_load_runtime_imports( monkeypatch ):
+    """Ensures: main imports through load_runtime, so cron-job.sh's probe asks main's imports."""
+    assert sorted( vars( jrun.load_runtime() ) ) == [ "configuration_manager", "job_service", "paths" ]
+    monkeypatch.setattr( jrun, "load_runtime", lambda: ( _ for _ in () ).throw( ModuleNotFoundError( "No module named 'requests'" ) ) )
+    registry = { "jobs": [ { "job": "j", "run": { "argv": [ "x" ] } } ] }
+    monkeypatch.setattr( jrun.jr, "load_registry", lambda root: registry )
+    with pytest.raises( ModuleNotFoundError ):
+        jrun.main( [ "--job", "j", "--from-registry" ], {}, None, config=None )
+
+
 def test_backup_dir_prints_the_folder_and_does_nothing_else( tree, cron ):
     code, out, err = run_main( tree, [ "--backup-dir" ], cron )
     assert code == 0 and out == [ cg.BACKUP_DIR ] and err == []
     assert not ( tree / cg.BACKUP_DIR ).exists()
+
+
+def test_two_installs_inside_one_second_keep_two_backups_and_each_prints_its_own_path( tree, cron ):
+    cron[ "file" ].write_text( "0 0 * * * keep\n" )
+    now    = cg.datetime.datetime( 2026, 11, 30, 19, 16, 6 )
+    out    = []
+    states = [ cron[ "file" ].read_text() ]
+    for job in ( "alpha", "beta" ):
+        assert cg.main( [ "--root", str( tree ), "--only", job, "--install" ], environ=cron[ "env" ], now=now, out=out.append, crontab_cmd=cron[ "cmd" ] ) == 0
+        states.append( cron[ "file" ].read_text() )
+    printed = [ line.split( ": ", 1 )[ 1 ] for line in out if line.startswith( "backup of the old crontab: " ) ]
+    assert len( printed ) == 2 and printed[ 0 ] != printed[ 1 ]
+    assert [ pathlib.Path( p ).read_text() for p in printed ] == states[ :2 ], "each backup holds the crontab as it stood before its own install"
+    assert sorted( str( p ) for p in ( tree / "io" / "jobs" / "crontab-backups" ).iterdir() ) == printed, "the later backup sorts after the earlier one"

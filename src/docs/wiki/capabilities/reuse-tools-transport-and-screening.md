@@ -1,6 +1,6 @@
 ---
 capability: reuse-tools-transport-and-screening
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - lupin_mcp.reuse_tools.append_call_log@13cbe4da35
   - lupin_mcp.reuse_tools.LiveJevTransport@d0ae5c8966

@@ -107,16 +107,40 @@ def test_control_the_same_regex_without_the_lookahead_is_quadratic( name ):
     assert False, f"{name}: no round over the bound for 4x: {rounds}"
 
 
+def _scripted_seconds( monkeypatch, readings ):
+    """
+    Put scripted readings in place of the timer, so no result depends on how busy the box is.
+
+    Ensures:
+        - each _seconds call returns the next reading and runs nothing
+        - returns the list of readings handed out, in order
+    """
+    taken, left = [ ], list( readings )
+    def scripted( call, seconds=20 ):
+        taken.append( left.pop( 0 ) )
+        return taken[ -1 ]
+    monkeypatch.setattr( sys.modules[ __name__ ], "_seconds", scripted )
+    return taken
+
+
+# One round of the control is three small timings, then one large one.
+_SLOWED_ROUND = [ 0.051, 0.051, 0.051, 0.016 ]                   # small samples 50 ms slow: the ratio reads 0.3
+_CLEAN_ROUND  = [ 0.001, 0.001, 0.001, 0.016 ]                   # a quadratic regex: 4x the input, 16x the time
+
+
 def test_control_survives_a_loaded_first_round( monkeypatch ):
     """A first round whose small samples are slowed by 50 ms must not fail the control."""
-    real  = _seconds
-    calls = { "n": 0 }
-    def slowed_first_round( call, seconds=20 ):
-        calls[ "n" ] += 1
-        return real( call, seconds ) + ( 0.05 if calls[ "n" ] <= 3 else 0.0 )
-    monkeypatch.setattr( sys.modules[ __name__ ], "_seconds", slowed_first_round )
+    taken = _scripted_seconds( monkeypatch, _SLOWED_ROUND + _CLEAN_ROUND )
     test_control_the_same_regex_without_the_lookahead_is_quadratic( "branch_lock_guard._GIT_CONFIG_RE" )
-    assert calls[ "n" ] > 4, "the control stopped after the slowed round"
+    assert len( taken ) == 8, "the control did not go on to a second round"
+
+
+def test_the_control_fails_when_no_round_of_three_is_over_the_bound( monkeypatch ):
+    """The retries end: three slowed rounds are a failure, not a pass."""
+    taken = _scripted_seconds( monkeypatch, _SLOWED_ROUND * 3 )
+    with pytest.raises( AssertionError, match="no round over the bound" ):
+        test_control_the_same_regex_without_the_lookahead_is_quadratic( "branch_lock_guard._GIT_CONFIG_RE" )
+    assert len( taken ) == 12
 
 
 # ---------------------------------------------------------------------------

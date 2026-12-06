@@ -79,6 +79,36 @@ def create_user( email: str, password: str, roles: Optional[List[str]] = None ) 
         return False, f"Database error: {e}", None
 
 
+def check_credentials( user_repo, email: str, password: str ):
+    """
+    Decide whether an email and password would be accepted at sign-in, writing nothing.
+
+    The three checks `authenticate_user` makes before it records the sign-in. The post-deploy
+    check of the VM's test server calls this too, so it asks the sign-in rule itself.
+
+    Requires:
+        - user_repo is a UserRepository bound to an open session
+        - email and password are strings
+
+    Ensures:
+        - returns ( True, "Credentials accepted", user ) for an active user whose password matches
+        - returns ( False, "Invalid email or password", None ) for an unknown email or a wrong password
+        - returns ( False, "Account is inactive", None ) for an inactive user
+        - writes nothing
+
+    Raises:
+        - whatever the repository raises; authenticate_user turns it into a failed tuple
+    """
+    user = user_repo.get_by_email( email )
+    if not user:
+        return False, "Invalid email or password", None
+    if not user.is_active:
+        return False, "Account is inactive", None
+    if not verify_password( password, user.password_hash ):
+        return False, "Invalid email or password", None
+    return True, "Credentials accepted", user
+
+
 def authenticate_user( email: str, password: str ) -> Tuple[bool, str, Optional[Dict]]:
     """
     Authenticate user with email and password.
@@ -110,19 +140,9 @@ def authenticate_user( email: str, password: str ) -> Tuple[bool, str, Optional[
         with get_db() as session:
             user_repo = UserRepository( session )
 
-            # Fetch user by email
-            user = user_repo.get_by_email( email )
-
-            if not user:
-                return False, "Invalid email or password", None
-
-            # Check if account is active
-            if not user.is_active:
-                return False, "Account is inactive", None
-
-            # Verify password
-            if not verify_password( password, user.password_hash ):
-                return False, "Invalid email or password", None
+            ok, message, user = check_credentials( user_repo, email, password )
+            if not ok:
+                return False, message, None
 
             # Update last login timestamp
             user_repo.update_last_login( user.id )
@@ -243,6 +263,40 @@ def get_user_by_email( email: str ) -> Optional[Dict]:
 
     except Exception:
         return None
+
+
+OPERATOR_EMAIL_NOT_CONFIGURED = "The operator's email is not configured on this server"
+OPERATOR_ACCOUNT_NOT_FOUND    = "The operator's account was not found"
+
+
+def resolve_operator_account() -> Tuple[Optional[Dict], Optional[str]]:
+    """
+    Find the operator's account: resolve the operator's email, then look up its account.
+
+    Requires:
+        - Database is initialized
+
+    Ensures:
+        - returns ( account, None ) when an email resolves and an account has it
+        - returns ( None, OPERATOR_EMAIL_NOT_CONFIGURED ) when no source gives an email,
+          so a door can say the server lacks the setting rather than raise a bare 500
+        - returns ( None, OPERATOR_ACCOUNT_NOT_FOUND ) when the email has no account
+        - the cause ends without a period, so a door can append its own consequence
+
+    Raises:
+        - None (a missing email is a returned cause, never a ValueError)
+
+    Returns:
+        Tuple[Optional[Dict], Optional[str]]: the account or None, and the cause when None
+    """
+    from lupin_cli.notifications.notification_models import resolve_target_user
+    try:
+        email = resolve_target_user()
+    except ValueError:
+        return None, OPERATOR_EMAIL_NOT_CONFIGURED
+    account = get_user_by_email( email )
+    if not account: return None, OPERATOR_ACCOUNT_NOT_FOUND
+    return account, None
 
 
 def update_user_password( user_id: str, old_password: str, new_password: str ) -> Tuple[bool, str]:

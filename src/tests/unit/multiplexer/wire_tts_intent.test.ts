@@ -139,3 +139,36 @@ test("wire: P0 — settings are read at EACH arrival, so a slider move applies t
 
   assert.deepEqual(recorder.items.map(i => [ i.id_hash, i.ttsText ]), [ [ "m1", LONG ] ]);
 });
+
+// Row cca07fd3 — the three cases through the wire itself: urgent at 0 speaks at the floor,
+// high/medium/low at 0 stay silent, and a slider above 0 is unchanged for every priority.
+const SENTENCES = "First sentence ends here. Second sentence follows on after it. Third sentence goes on further still. "
+                + "Fourth sentence closes it out now.";
+const ZERO_WITH_FLOOR: () => TtsPreviewSettings = () => ( { fraction: 0, enabled: true, minChars: 50, urgentFloorFraction: 0.1 } );
+
+test("wire: urgent at slider 0 enqueues the floor cut; high, medium and low enqueue nothing", () => {
+  const bus      = createEventBusForTesting();
+  const recorder = makeRecorder();
+  wireNotificationTtsIntent(bus, recorder, () => 1, ZERO_WITH_FLOOR);
+
+  for ( const priority of [ "high", "medium", "low" ] ) {
+    emitIntent(bus, { id_hash: priority, ttsText: SENTENCES, priority, action_required: false });
+  }
+  assert.deepEqual(recorder.items, [], "non-urgent priorities stay silent at 0");
+
+  emitIntent(bus, { id_hash: "u", ttsText: SENTENCES, priority: "urgent", action_required: false });
+  assert.equal(recorder.items.length, 1);
+  assert.equal(recorder.items[0]!.id_hash, "u");
+  assert.equal(recorder.items[0]!.ttsText, "First sentence ends here.");
+});
+
+test("wire: with the slider above 0 every priority is spoken as before, the floor unused", () => {
+  const bus      = createEventBusForTesting();
+  const recorder = makeRecorder();
+  wireNotificationTtsIntent(bus, recorder, () => 1, () => ( { fraction: 1, enabled: true, minChars: 50, urgentFloorFraction: 0.1 } ));
+
+  for ( const priority of [ "urgent", "high", "medium", "low" ] ) {
+    emitIntent(bus, { id_hash: priority, ttsText: SENTENCES, priority, action_required: false });
+  }
+  assert.deepEqual(recorder.items.map((i) => i.ttsText), [ SENTENCES, SENTENCES, SENTENCES, SENTENCES ]);
+});

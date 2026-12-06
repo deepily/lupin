@@ -42,9 +42,7 @@ if __name__ == "__main__":
     from lupin_mcp.jsonrpc_stdout import reserve_stdout_for_jsonrpc
     reserve_stdout_for_jsonrpc()
 
-import anyio
 import functools
-import importlib
 import logging
 import os
 import re
@@ -54,13 +52,16 @@ import sys
 import time
 import threading
 from pathlib import Path
-from typing import List, Optional, Union
+from typing import List, Optional
 
 from pydantic import ValidationError
 from fastmcp import FastMCP
 
 from lupin_mcp.persona_normalization import dm_topic_for as _derive_dm_topic
+from lupin_mcp.fleet_report_tools import mark_fleet_report_tool, publish_fleet_report_impl
 from lupin_mcp import validation_alert_throttle
+from lupin_mcp import reuse_mcp_server
+from lupin_mcp.offloaded_tool import offloaded_tool as _offloaded_tool
 
 # Import from lupin_cli.notifications (the notification library)
 from lupin_cli.notifications.notification_models import (
@@ -586,6 +587,11 @@ def _watch_bridge_for_changes( stop_event=None, poll_interval=2.0, max_iteration
             file_id = _read_session_file( bridge_path )
             if not file_id:
                 continue
+
+            # The fleet map's reminder and refresh ask only a seat whose bridge says it has the
+            # report tool. A guessed bridge is a colleague's, so it is never marked.
+            if resolution_source != SOURCE_CWD_FALLBACK:
+                mark_fleet_report_tool( file_id )
 
             new_suffix = file_id[:8]
             if new_suffix != last_session_id:
@@ -1437,67 +1443,6 @@ def _with_idempotency_key( request ):
     return request
 
 
-def _offloaded_tool( fn ):
-    """
-    Register a BLOCKING sync handler as an ASYNC tool that runs off the event loop.
-
-    THE DEFECT THIS CLOSES (row 97ff4426, Rick's ruling 2026-09-05). FastMCP calls
-    a sync tool INLINE on the event loop — `func_metadata.py:92-95` is literally
-    `if fn_is_async: await fn(...) else: fn(...)`, with no `anyio.to_thread`
-    anywhere on the tool path. cosa-voice is registered STDIO, so a session has ONE
-    subprocess serving every verb. While a human-waiting ask is in flight — up to
-    `timeout_seconds + 10`, i.e. 610s at the fleet's 600 — that subprocess services
-    NOTHING: not a second tool call, not a read of stdin, not a keepalive. From the
-    caller's side the wait looks unbounded while every bound inside the ask still
-    holds.
-
-    🔴 `async def` ALONE IS A MEASURED NO-OP, AND THAT IS THE TRAP THIS HELPER
-    EXISTS TO REMOVE. Heartbeats counted during a 1s call, real `Tool.run`
-    dispatch, one variable:
-
-        def  (the old shape)                ->   0
-        async def, body still blocking      ->   0     <- IDENTICAL TO THE DEFECT
-        async def + to_thread (this helper) ->  19
-
-    An `async def` that calls a blocking function still owns the loop, and every
-    test passes either way. So the offload is the fix and the keyword is not; the
-    two are welded together here so a future edit cannot keep one and drop the
-    other.
-
-    SCOPE — the five handlers that block pending a HUMAN, and deliberately not the
-    other 25, which block for milliseconds on an HTTP call. Harm scales with
-    DURATION, and 30 handlers of blast radius against a defect that bites on five
-    is the trade Rick declined.
-
-    ⚠️ THE WAIT IS UNCHANGED. Same duration, same answer, same blocking for the
-    caller — a purposely-blocking call must keep blocking. The ONLY thing that
-    changes is that OTHER calls in the session stop sitting unread.
-
-    Requires:
-        - fn is a synchronous callable (never a coroutine function)
-
-    Ensures:
-        - returns a coroutine function whose __doc__, __name__ and signature are
-          fn's, so FastMCP's schema and tool description are byte-identical to
-          what the un-wrapped handler produced
-        - awaiting it runs fn in a worker thread and returns fn's return value
-        - exceptions raised by fn propagate to the awaiting caller unchanged
-        - the wrapper carries `.sync`, the original callable, for the IN-PROCESS
-          callers that must not spin an event loop to ask a question
-
-    ⚠️ Cancellation is UNCHANGED, not improved: `to_thread.run_sync` defaults to
-    non-cancellable, exactly as an inline sync call was. A client that walks away
-    still leaves the ask running to its own timeout.
-    """
-    @functools.wraps( fn )
-    async def _async( *args, **kwargs ):
-        return await anyio.to_thread.run_sync( functools.partial( fn, *args, **kwargs ) )
-
-    # Explicit escape hatch, not an attribute-fishing fallback: an in-process caller
-    # already on a thread (self_respin_core._default_ask) needs the sync callable and
-    # must fail loudly if this helper ever stops providing it.
-    _async.sync = fn
-    return _async
 
 
 @mcp.tool
@@ -1778,7 +1723,7 @@ def _notify_send(
 
     Args:
         message: What to announce to the user
-        notification_type: "task", "progress", "alert", "custom", or "session_topic"
+        notification_type: "task", "progress", "alert", "custom", "info", or "session_topic"
         priority: "low", "medium", "high", or "urgent"
         abstract: Optional supplementary context (plan details, URLs, markdown)
         job_id: Optional agentic job ID for routing to job cards (e.g., "dr-a1b2c3d4")
@@ -1909,7 +1854,7 @@ def notify(
 
     Args:
         message: What to announce to the user
-        notification_type: "task", "progress", "alert", "custom", or "session_topic"
+        notification_type: "task", "progress", "alert", "custom", "info", or "session_topic"
         priority: "low", "medium", "high", or "urgent"
         abstract: Optional supplementary context (plan details, URLs, markdown)
         job_id: Optional agentic job ID for routing to job cards (e.g., "dr-a1b2c3d4")
@@ -3158,6 +3103,8 @@ def _arm_respin_wake_watch( spawn_result, manager_persona, fired_at ):
             alert_fn     = lambda message: _dm_send_fn( recipient=manager_persona, body=message ),
             fired_at     = fired_at,
             base_dir_for = _data_root_of_spawn_record,
+            # A text-blob seed names no file, so a successor that resolves none is not an alarm.
+            expect_memento = bool( spawn_result.get( "seed_expects_memento" ) ),
         )
     except Exception as e:
         logger.warning( f"[spawn] re-spin wake watch not armed: {e}" )
@@ -4186,7 +4133,7 @@ def dm_list(
 # workflow/task-store-discipline.md.
 
 from lupin_mcp.task_store_tools import task_create_impl, task_transition_impl, task_correlate_impl, task_query_impl, task_reassign_impl, task_amend_impl, task_request_impl, task_ask_unpark_impl, task_edit_impl, task_get_impl, task_approve_line_impl, task_approve_batch_line_impl, task_promotion_status_impl
-from lupin_mcp.podcast_for_rick import podcast_for_rick_impl
+from lupin_mcp.approved_job_tools import job_request_status_impl, request_job_impl
 
 
 def _task_store_identity() -> str:
@@ -4791,67 +4738,81 @@ def _podcast_actor() -> str:
 
 
 @mcp.tool
-@_offloaded_tool
-def podcast_for_rick(
-    path        : str = "",
-    card_id     : str = "",
-    script_type : str = "",
-    languages   : Union[ list[ str ], str ] = "",
-    review      : str = "",
-    length      : str = "",
+def request_job(
+    kind    : str,
+    path    : str,
+    options : Optional[ dict ] = None,
 ) -> dict:
     """
-    Ask Rick about a podcast of one file, wait for his answer, and start it on a yes.
+    Propose a job of one file to this session's own recipient; their yes starts it, as them.
 
-    The server makes the card. This tool polls it until Rick answers or it expires, then starts the job.
-    It blocks up to about 15 minutes, and only a person's yes starts anything. To resume after an error
-    such as queue_failed, pass the card_id: the ask is skipped, and the path refuses a card for another file.
+    The server checks the file and options, and sends a yes/no card to this session's notification account.
+    It returns at once, and never waits or starts anything. A yes on the recipient's login starts the job.
+    So does 60 seconds of silence; an API key's yes is refused. Read the card with `job_request_status`.
 
     Args:
-        path: Absolute path to a file in the main checkout of a registered repo. A file inside a
-            git worktree is refused: the server cannot see it, so write it to the main checkout's io/tmp.
-        card_id: A card from an earlier call, to resume instead of asking again.
-        script_type: "research_critical" (the default when empty); "status_report", a five minute spoken status report;
-            or "explainer", a walkthrough of how a system works from beginning to end, which stops for script review.
-            It is recorded on the card Rick answers, so it cannot change after his yes.
-        languages: Empty for English only, or a list or comma string of codes such as ["en", "es-MX"].
-        review: Empty for the script type's own default, "ask" to stop for script review, or "one_shot" to run without any stop.
-            A status report defaults to one_shot. It is recorded on the card, so it cannot change after Rick's yes.
-        length: "short" (about 5 minutes), "medium" (about 10) or "long" (15 to 30); empty for the script type's own default,
-            which is medium, or short for a status report. It is recorded on the card, so it cannot change after Rick's yes.
+        kind: The job kind, a name in the server's registry, for example "podcast".
+        path: Absolute path to a file in the main checkout of a registered repo. A file inside a git
+            worktree is refused: the server cannot see it, so write it to the main checkout's io/tmp.
+        options: The kind's choices, checked by the server against its registry entry; omit for the defaults.
+            For a podcast: script_type, languages, review and length. They are recorded on the card,
+            so they cannot change after the yes.
 
     Returns:
-        { status: "started", card_id, job_id, ... } after a yes and a successful start;
-        { status: "dry run", card_id, job_id } when the server's dry-run switch is on: the yes is spent and nothing was queued;
-        { status: "declined", card_id } for a no or neither;
-        { status: "default_used", card_id } when the card timed out on its default;
-        { status: "expired", card_id } when nobody answered in time;
-        or { status: "error", reason, detail, stage? }. The reason is the server's own code
-        (too_old, hash_mismatch, queue_failed and so on) or one of path_not_absolute, file_not_found,
-        outside_any_repo, inside_a_worktree, path_or_card_required, card_for_a_different_file,
-        card_already_waiting, card_already_spent, claimed_no_job, ask_answer_malformed, card_unreadable.
-        A queue_failed error carries a retry hint: the card is still valid.
-        A claimed_no_job error means a start is under way or did not finish: do not start it again.
+        { status: "asked", card_id, expires_at } from one request;
+        or { status: "error", reason, detail, stage? }. The reason is the server's own code (unknown_kind,
+        unknown_option, bad_option, no_recipient, waiting_card with the waiting card_id beside it, and the
+        file door's codes) or one of path_not_absolute, file_not_found, outside_any_repo, inside_a_worktree,
+        no_recipient (no recipient set on this machine), ask_answer_malformed.
 
     The actor is not a parameter: it is stamped from the session bridge, bound to the stable session id.
 
     Example:
-        podcast_for_rick(path="/mnt/DATA01/include/www.deepily.ai/projects/lupin/io/tmp/2026.10.08-summary.md")
-        podcast_for_rick(path="/mnt/DATA01/include/www.deepily.ai/projects/lupin/io/tmp/status.md", script_type="status_report")
+        request_job( kind="podcast", path="/mnt/DATA01/include/www.deepily.ai/projects/lupin/io/tmp/status.md",
+                     options={ "script_type": "status_report" } )
     """
-    refusal = _refuse_borrowed_identity( "podcast_for_rick" )
+    refusal = _refuse_borrowed_identity( "request_job" )
     if refusal is not None: return refusal
 
-    return podcast_for_rick_impl(
+    return request_job_impl(
         api_base_url = _get_server_url(),
         api_key      = _mcp_outbound_api_key(),
         actor        = _podcast_actor(),
+        kind         = kind,
         host_path    = path,
+        options      = options,
+    )
+
+
+@mcp.tool
+def job_request_status( card_id: str ) -> dict:
+    """
+    **[Read tier, always allowed]** Where does the card from `request_job` stand?
+
+    One read of the card door, returned as the server sent it; the server decides every word.
+
+    Args:
+        card_id: the id `request_job` returned.
+
+    Returns:
+        { card_id, job_kind, scope_path, name, size, sha256, asked_by_session, state, code, expires_at, spent, job_id },
+        or the error the server sent (404 no_card for an id that names no approved-job card).
+        state is one of these words:
+        - waiting: no answer yet, or a yes whose job is being started
+        - started: the job runs, and job_id names it
+        - declined: the recipient said no or neither
+        - expired: nobody answered, and the card's default did not start it
+        - refused: nothing will start, and code says why
+        A refused code is api_key_yes, not_recipient, timeout_needs_person, recipient_inactive, no_recipient, too_old or start_lost.
+        Or it is a recorded start refusal: hash_mismatch, not_found, unreadable, wrong_kind, credential, bad_path or queue_failed.
+
+    Example:
+        job_request_status( card_id="4288dd53-6779-460a-88bd-a7365fb734b2" )
+    """
+    return job_request_status_impl(
+        api_base_url = _get_server_url(),
+        api_key      = _mcp_outbound_api_key(),
         card_id      = card_id,
-        script_type  = script_type,
-        languages    = languages,
-        review       = review,
-        length       = length,
     )
 
 
@@ -4900,133 +4861,71 @@ def task_edit(
 
 
 # ============================================================================
-# Reuse-review tools: check_exists, fetch_similar, read_capability, replay
+# Reuse-review tools: check_exists, fetch_similar, read_capability, record_search, replay
 # ============================================================================
 #
-# The logic lives in lupin_mcp/reuse_tools.py and is imported INSIDE each wrapper, never at
-# module level, so a failure in that module cannot stop the voice tools from loading. A
-# wrapper that cannot import it answers with an error dict. Design of record:
-# src/rnd/v0.2.2/2026.09.30-wiki-and-jev-for-code-reuse-review/ (implementation plan, section 5).
-# A fix to these tools reaches a seat only when its MCP server restarts; /clear does not reload it.
+# They live in lupin_mcp/reuse_mcp_server.py, which a seat can also run on its own. The voice
+# server registers the same tool objects so every seat keeps them.
 
-
-def _reuse_unavailable( e ) -> dict:
-    """Ensures: returns the error dict a reuse wrapper answers with when reuse_tools cannot be used."""
-    return { "status": "error", "error": "REUSE_TOOLS_UNAVAILABLE", "detail": f"{type( e ).__name__}: {e}" }
-
-
-def _reuse_call( impl_name, root, *args, module="reuse_tools", **kw ) -> dict:
-    """
-    Run one reuse_tools implementation for a wrapper, or say why it cannot run.
-
-    Requires:
-        - impl_name names a function in lupin_mcp.<module>, reuse_tools unless module says otherwise, that takes ( *args, ctx, **kw )
-    Ensures:
-        - imports reuse_tools and builds its context for root; if either fails, returns _reuse_unavailable
-        - otherwise returns <module>.<impl_name>( *args, ctx, **kw )
-    """
-    try:
-        from lupin_mcp import reuse_tools
-        ctx = reuse_tools.context_from_environment( root )
-    except Exception as e:
-        return _reuse_unavailable( e )
-    home = reuse_tools if module == "reuse_tools" else importlib.import_module( f"lupin_mcp.{module}" )
-    return getattr( home, impl_name )( *args, ctx, **kw )
+for _reuse_tool in reuse_mcp_server.TOOLS: mcp.add_tool( _reuse_tool )
 
 
 @mcp.tool
 @_offloaded_tool
-def check_exists( need: str, language: Optional[ str ] = None, root: Optional[ str ] = None, include_tests: bool = False ) -> dict:
+def publish_fleet_report(
+    headline      : str,
+    work_state    : str,
+    now           : Optional[ dict ] = None,
+    just_finished : Optional[ list ] = None,
+    up_next       : Optional[ list ] = None,
+    blocked_on    : Optional[ list ] = None,
+    depends_on    : Optional[ list ] = None,
+) -> dict:
     """
-    Should this be built? Gives a verdict and the existing symbols that may do it.
+    **[SELF-DISCLOSURE]** Report what you are doing, for the fleet map.
 
-    Describe the need in one or two sentences before writing new code. The answer carries a
-    shortlist of existing symbols, the nearest entries, and a receipt_id to cite. UNCERTAIN_READ_SOURCE
-    always carries a `cause`; it means read the source of the shortlist and nearest entries, and is
-    never a guess. The cause NO_MATCH (nothing relevant found) does not rule the need distinct: read the nearest entries first.
+    Call it after every task-store write you make, and whenever asked for a report.
 
-    The language argument is mandatory: py, ts, dart, or all. The search covers that language only,
-    and all is the explicit choice to look across languages. A call without it answers LANGUAGE_REQUIRED.
+    Your report replaces your last one. Your session, persona and project are read from your session bridge, so you do not give them. Row ids are the full 36 characters. An unknown field is refused.
 
     Args:
-        need: what the new code would do
-        language: py, ts, dart or all (required; there is no default)
-        root: repository root to check; default is the git root of the working directory
-        include_tests: also ask the test files (default false); the call then sweeps every record, so it is slower and dearer
+        headline: One sentence, at most 15 words
+        work_state: working | waiting_on_user | waiting_on_peer | blocked_on_task | idle
+        now: {summary (required), row, started, estimate_remaining_min, confidence: low | medium | high}
+        just_finished: At most 3 of {summary, row, finished}
+        up_next: At most 3 of {summary, row}
+        blocked_on: At most 5 of {kind: item | persona | user, id, why}
+        depends_on: At most 5 of {row, why}
+
+    Returns:
+        The stored record, or { status: "error", ... } carrying the server's refusal verbatim.
+
+    Example:
+        publish_fleet_report(headline="Writing the join tests.", work_state="working", now={"summary": "Join unit tests", "estimate_remaining_min": 40})
     """
-    return _reuse_call( "check_exists_impl", root, need, language=language, include_tests=include_tests )
+    refusal = _refuse_borrowed_identity( "publish_fleet_report" )
+    if refusal is not None: return refusal
 
+    meta    = _get_cc_metadata()
+    persona = ( meta.get( "voice_persona" ) or { } ).get( "name" )
 
-@mcp.tool
-@_offloaded_tool
-def fetch_similar( entry: str, language: Optional[ str ] = None, root: Optional[ str ] = None, include_tests: bool = False ) -> dict:
-    """
-    What does this symbol resemble? Returns the shortlist of similar existing symbols and a receipt_id.
-
-    Use it on each new definition in a diff. `entry` is the symbol id as listed in the index, for
-    example "cosa.rest.task_store_owed.park_reason_is_stale". The symbol itself is excluded.
-
-    The language argument is mandatory: py, ts, dart, or all. It is never inferred from the entry,
-    so a language other than the entry's own is a deliberate cross-language look. A call without it answers LANGUAGE_REQUIRED.
-
-    Args:
-        entry: symbol id
-        language: py, ts, dart or all (required; there is no default)
-        root: repository root; default is the git root of the working directory
-        include_tests: also look among the test files (default false), and accept a test definition as the entry
-    """
-    return _reuse_call( "fetch_similar_impl", root, entry, language=language, include_tests=include_tests )
-
-
-@mcp.tool
-@_offloaded_tool
-def read_capability( names: list, root: Optional[ str ] = None ) -> dict:
-    """
-    Read capability pages from the code wiki by slug. No model call; returns the page text and a receipt_id.
-
-    Args:
-        names: capability slugs, for example ["task-store"]
-        root: repository root; default is the git root of the working directory
-    """
-    return _reuse_call( "read_capability_impl", root, names )
-
-
-@mcp.tool
-@_offloaded_tool
-def record_search( receipt_id: Optional[ str ] = None, entry: Optional[ str ] = None, extra_terms: Optional[ list ] = None,
-                   language: Optional[ str ] = None, root: Optional[ str ] = None ) -> dict:
-    """
-    Search the tree for the nearest existing code and record the search. No model call.
-
-    Run it before ruling that new code is distinct. It searches the working tree for three to six terms
-    and returns the five nearest definitions and a search_id to cite. Read each candidate's source.
-    Give exactly one of receipt_id and entry. An entry has no receipt, so it needs a language: py, ts, dart or all, with no default.
-
-    Args:
-        receipt_id: id returned by check_exists or fetch_similar
-        entry: symbol id, when there is no receipt
-        extra_terms: terms to add to the derived ones, three to six in all
-        language: for an entry search only; py, ts, dart or all
-        root: repository root; default is the git root of the working directory
-    """
-    return _reuse_call( "record_search_impl", root, receipt_id, entry, extra_terms, language, module="reuse_search" )
-
-
-@mcp.tool
-@_offloaded_tool
-def replay( receipt_id: str, root: Optional[ str ] = None ) -> dict:
-    """
-    Re-check a receipt_id: the stored result, a re-run against the frozen index, and a re-run at HEAD.
-
-    The frozen re-run tests that the receipt's inputs reproduce its result. The HEAD re-run tests
-    whether the code or the model still agrees. A damaged or missing input answers with a named
-    error and never a verdict.
-
-    Args:
-        receipt_id: id returned by another reuse tool
-        root: repository root; default is the git root of the working directory
-    """
-    return _reuse_call( "replay_impl", root, receipt_id )
+    return publish_fleet_report_impl(
+        api_base_url      = _get_server_url(),
+        api_key           = _mcp_outbound_api_key(),
+        session_id        = meta[ "session_id" ],
+        # The CLAUDE_SESSION_ID tier of the metadata has no stable id, and no persona either,
+        # so the implementation refuses that seat before the missing id is sent.
+        stable_session_id = meta.get( "stable_session_id" ),
+        persona           = persona,
+        project           = CANONICAL_PROJECT,
+        headline          = headline,
+        work_state        = work_state,
+        now               = now,
+        just_finished     = just_finished,
+        up_next           = up_next,
+        blocked_on        = blocked_on,
+        depends_on        = depends_on,
+    )
 
 
 # The server-side call log is a second FastMCP middleware beside BridgeLivenessMiddleware. A failure

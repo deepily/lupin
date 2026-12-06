@@ -1,0 +1,13 @@
+{
+ "captured": "2026-12-05 from dart_extractor.extract_dart( bodies=True ) on lupin-mobile ce5019d0f, lib/core/logging/error_summary.dart",
+ "def": {
+  "file": "lib/core/logging/error_summary.dart",
+  "name": "describeFailure",
+  "line": 8,
+  "text": "String describeFailure( Object error ) {\n  if ( error is FormatException ) {\n    final offset = error.offset;\n    return offset == null ? \"FormatException\" : \"FormatException at offset $offset\";\n  }\n  return error.runtimeType.toString();\n}",
+  "declared": [
+   "error",
+   "offset"
+  ]
+ }
+}

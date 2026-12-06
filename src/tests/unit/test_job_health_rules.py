@@ -253,3 +253,43 @@ def test_the_strip_keeps_only_the_newest_fourteen_entries():
     hourly = entry( schedule=[ { "cron": "0 * * * *" } ] )
     got = run( hourly, record( "clean", at( 5, 10, 1 ), previous=first ), at( 5, 12 ) )
     assert len( got[ "strip" ] ) == jh.STRIP_MAX == 14 and got[ "strip" ][ -1 ][ "at" ] > got[ "strip" ][ 0 ][ "at" ]
+
+
+# The wiki librarian's scan points as its job summary held them on 2 Dec 2026, copied from the live
+# reuse-review/librarian/job-summary.json. It files rows and clears them, so the count rises and falls.
+LIBRARIAN_POINTS = [
+    { "at": "2026-11-27T17:18:22-05:00", "count": 34,  "drained": 104 },
+    { "at": "2026-11-28T10:17:09-05:00", "count": 57,  "drained": 0 },
+    { "at": "2026-11-29T11:01:31-05:00", "count": 104, "drained": 0 },
+    { "at": "2026-11-30T10:11:36-05:00", "count": 250, "drained": 0 },
+    { "at": "2026-12-01T10:17:10-05:00", "count": 232, "drained": 18 },
+    { "at": "2026-12-02T10:18:00-05:00", "count": 100, "drained": 132 },
+]
+
+
+def scan_summary( points ):
+    """Ensures: returns a real summary whose scan debt carries the given points."""
+    last    = points[ -1 ]
+    summary = record( "carried", jh.parse_time( last[ "at" ] ), scan={ "unit": "findings", "count": last[ "count" ], "drained_last_run": last[ "drained" ] } )
+    summary[ "scan_debt" ][ "points" ] = [ dict( p ) for p in points ]
+    return summary
+
+
+def test_the_librarians_rise_and_fall_is_not_behind():
+    now = datetime.datetime( 2026, 12, 2, 19, 18, tzinfo=NY )
+    assert jh.scan_grew( LIBRARIAN_POINTS, TUNE ) is None
+    assert "scan_grew" not in rules( run( entry( scan_debt=True ), scan_summary( LIBRARIAN_POINTS ), now ) )
+
+
+def test_a_debt_that_rises_more_than_it_ever_falls_is_still_behind():
+    points = [ { "at": at( d, 10 ).isoformat(), "count": c, "drained": 10 } for d, c in ( ( 1, 34 ), ( 2, 120 ), ( 3, 110 ), ( 4, 200 ), ( 5, 190 ), ( 6, 300 ) ) ]
+    assert jh.scan_grew( points, TUNE ) == ( 34, 300 )
+    assert rules( run( entry( scan_debt=True ), scan_summary( points ), at( 6, 11 ) ) ) == [ "scan_grew" ]
+
+
+def test_a_fall_as_large_as_the_rise_means_the_job_keeps_up():
+    def series( fall ):
+        top = 40 + fall
+        return [ { "at": at( d, 10 ).isoformat(), "count": c } for d, c in ( ( 1, 10 ), ( 2, top ), ( 3, top - fall ) ) ]
+    assert jh.scan_grew( series( 30 ), TUNE ) is None                  # a fall of 30 equals the rise of 30: not behind
+    assert jh.scan_grew( series( 29 ), TUNE ) == ( 10, 40 )            # one item less and the rise is larger than any fall

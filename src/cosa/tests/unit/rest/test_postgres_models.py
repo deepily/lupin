@@ -60,14 +60,6 @@ class TestModelReprs( unittest.TestCase ):
         r = repr( pm.AuthAuditLog( id=1, event_type="login", user_id=_UID, success=True ) )
         self.assertIn( "AuthAuditLog(", r )
 
-    def test_proxy_decision_repr( self ):
-        r = repr( pm.ProxyDecision( id=_UID, domain="swe", category="cat", action="shadow" ) )
-        self.assertIn( "ProxyDecision(", r )
-
-    def test_trust_state_repr( self ):
-        r = repr( pm.TrustState( user_email="a@b.com", domain="swe", category="cat", trust_level=2 ) )
-        self.assertIn( "TrustState(", r )
-
     def test_prediction_log_repr( self ):
         r = repr( pm.PredictionLog( id=_UID, response_type="yes_no", category="cat", accuracy_match=True ) )
         self.assertIn( "PredictionLog(", r )

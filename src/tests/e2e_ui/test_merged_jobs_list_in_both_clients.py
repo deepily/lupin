@@ -40,7 +40,7 @@ CRON_ROW = { "schedule": "cron 0 10-22 * * *", "key": "k", "enabled": True, "hon
 STUBBED_SWITCHES = {
     "caller_is_admin": True,
     "jobs": [
-        { **CRON_ROW, "job": "duplicate-check", "title": "Duplicate check" },
+        { **CRON_ROW, "job": "duplicate-check-lupin", "title": "Duplicate check" },
         { **CRON_ROW, "job": "fleet-arbiter",   "title": "Fleet arbiter (:8001)", "alarm": True, "reads": "tick" },
         { **CRON_ROW, "job": "reporting-off",   "title": "Reporting off", "enabled": False },     # a switch the summary does not report on
     ],
@@ -64,7 +64,7 @@ def _row( page, client, job ):
     return page.locator( f"{client[ 'list' ]} > [data-testid=jobs-item][data-job={job}]" )
 
 
-def _open( page, client, job="duplicate-check" ):
+def _open( page, client, job="duplicate-check-lupin" ):
     page.goto( f"{BASE_URL}{client[ 'url' ]}" )
     row = _row( page, client, job )
     row.wait_for( state="visible", timeout=PAINT_MS )
@@ -134,13 +134,13 @@ def test_a_switch_flip_from_line_2_changes_the_ini_file_and_the_row_stays_open( 
     flip.click()
     # A selector, never a handle: the repaint replaces the element, so a handle taken before the click keeps reading the old one.
     page.wait_for_function( "( sel ) => document.querySelector( sel ).textContent === 'OFF'",
-                            arg=f"{client[ 'list' ]} > [data-testid=jobs-item][data-job=duplicate-check] [data-testid=cron-state]", timeout=PAINT_MS )
+                            arg=f"{client[ 'list' ]} > [data-testid=jobs-item][data-job=duplicate-check-lupin] [data-testid=cron-state]", timeout=PAINT_MS )
     assert _on_disk( scratch_ini ) == "false", "the page said OFF but the file did not change"
     assert item.get_by_test_id( "jobs-panel" ).is_visible(), "the row the reader flipped from stays open after its repaint"
     assert item.get_by_test_id( "jobs-line2" ).get_by_test_id( "cron-flip" ).inner_text() == "Turn on"
     item.get_by_test_id( "jobs-line2" ).get_by_test_id( "cron-flip" ).click()
     page.wait_for_function( "( sel ) => document.querySelector( sel ).textContent === 'ON'",
-                            arg=f"{client[ 'list' ]} > [data-testid=jobs-item][data-job=duplicate-check] [data-testid=cron-state]", timeout=PAINT_MS )
+                            arg=f"{client[ 'list' ]} > [data-testid=jobs-item][data-job=duplicate-check-lupin] [data-testid=cron-state]", timeout=PAINT_MS )
     assert _on_disk( scratch_ini ) == "true"
 
 
@@ -156,7 +156,7 @@ def test_the_clipboard_emoji_opens_the_abstract_and_the_long_text_is_not_in_the_
     for expected in ( "Duplicate check", "Reasons", "Last attempts", "Scan debt", "Fix debt", "Schedule", "People", "Not reported" ):
         assert expected in text, f"{expected!r} missing from the abstract: {text[ :300 ]!r}"
     assert "Open the detail page" in text, "the detail link is carried by the abstract"
-    description = next( j for j in FIXTURE[ "jobs" ] if j[ "job" ] == "duplicate-check" )[ "description" ]
+    description = next( j for j in FIXTURE[ "jobs" ] if j[ "job" ] == "duplicate-check-lupin" )[ "description" ]
     flat        = " ".join( text.split() )
     assert description in flat, f"the plain description is missing from the abstract (row 98df60ff): {text[ :300 ]!r}"
     assert flat.index( description ) < flat.index( "Reasons" ), "the description comes before every section (row 98df60ff)"

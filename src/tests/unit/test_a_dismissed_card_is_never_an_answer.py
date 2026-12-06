@@ -51,6 +51,7 @@ class _Row:
         self.state, self.response_value, self.response_default = state, response_value, response_default
         self.recipient_id, self.job_id, self.sender_id, self.sender_persona = RECIPIENT, "J", "S#abcd1234", "P"
         self.response_options, self.expires_at, self.responded_at = None, None, None
+        self.payload = None   # the answer door reads the card's kind from it
 
 
 class _Repo( NotificationRepository ):

@@ -1,9 +1,9 @@
 ---
 capability: rest-job-health-debts
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.rest.job_health.window_points@82a2986f40
-  - cosa.rest.job_health.scan_grew@318047b2c5
+  - cosa.rest.job_health.scan_grew@dff9761c6b
   - cosa.rest.job_health.no_drain@7646ad05fa
   - cosa.rest.job_health.clears_in@056e341aa2
   - cosa.rest.job_health.freshness_of@ebcceecfb0
@@ -17,7 +17,7 @@ The debt tests and blocks behind the behind state of a job. The state rules are 
 
 ## Scan debt
 - `window_points` keeps the points no older than the window, oldest first.
-- `scan_grew` (test A) returns the earliest and latest counts when the count rose by at least the item minimum and the percent minimum. It returns `None` with fewer than two points.
+- `scan_grew` (test A) returns the earliest and latest counts when the rise meets the item minimum and the percent minimum. The rise must also exceed every fall from one point to the next. A debt that rises and falls as the job clears it is keeping up. It returns `None` with fewer than two points.
 - `no_drain` (test B) is true only when debts remain and each of the last two points says it drained zero. A missing figure is not a zero.
 - `clears_in` says when the debt clears at the rate of the window. It answers not enough runs, zero days when the count is 0 or never at this rate when the debt did not fall. Otherwise it answers the days left.
 - `freshness_of` builds the freshness block of a refresh job. The age in hours comes from `age_hours` of the vector status check. It is worked out at read time and never stored.

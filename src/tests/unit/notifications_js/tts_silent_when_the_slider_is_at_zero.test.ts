@@ -38,8 +38,10 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 const HERE             = dirname( fileURLToPath( import.meta.url ) );
 const NOTIFICATIONS_JS = resolve( HERE, "../../../lupin_app/static/js/notifications.js" );
 
-before( () => {
+before( async () => {
   if ( typeof globalThis.document === "undefined" ) GlobalRegistrator.register();
+  // Imported after the window exists, so the limiter publishes itself as it does on the page.
+  await import( "../../../lupin_app/static/js/shared/tts-preview.js" );
   const fullSource = readFileSync( NOTIFICATIONS_JS, "utf8" );
   const initIdx    = fullSource.indexOf( "// Initialize when DOM is ready" );
   assert.ok( initIdx > 0, "bottom-of-file init marker must be found" );
@@ -218,7 +220,7 @@ test( "every playTTS call site is deliberately on one side of the gate", () => {
 } );
 
 test( "the gate reads the same field the slider writes", () => {
-  assert.match( SOURCE, /if \( this\.ttsPreviewFraction === 0 && !userInitiated \)/,
+  assert.match( SOURCE, /if \( this\.ttsPreviewFraction === 0 && !userInitiated && !urgentFloor \)/,
     "the gate must key on ttsPreviewFraction, the field the slider and the shared " +
     "localStorage key both drive — a separate flag would be a second setting nobody moves" );
 } );

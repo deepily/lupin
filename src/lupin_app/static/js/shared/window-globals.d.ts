@@ -55,6 +55,10 @@ interface Window {
     LUPIN_TASK_VERBS?: typeof import( "./task-verbs.js" ).TASK_VERBS;
     // Row 8eb71f8e: the task-list status filter chips, for the legacy page.
     // Row 009d2d53: the one-click approve and view links, for the legacy page.
+    // The operator's typed message to a seat, for the legacy page.
+    LUPIN_OPERATOR_MESSAGE?: Omit< typeof import( "./operator-message.js" ), "publishOnWindow" >;
+    // The TTS preview limiter, for the legacy page.
+    LUPIN_TTS_PREVIEW?: Omit< typeof import( "./tts-preview.js" ), "publishOnWindow" >;
     LUPIN_APPROVE_LINK?: Omit< typeof import( "./approve-link.js" ), "publishOnWindow" >;
     // The forecast fold's draft-at-reveal rules, for the legacy page.
     LUPIN_DRAFT_AT_REVEAL?: Omit< typeof import( "./draft-at-reveal.js" ), "publishOnWindow" >;

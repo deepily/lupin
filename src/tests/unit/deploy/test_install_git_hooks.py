@@ -301,10 +301,12 @@ def test_the_main_checkout_of_a_repository_with_a_linked_worktree_still_installs
     assert _run( repo ).returncode == 0
 
 
-# ── nothing can point a link elsewhere ───────────────────────────────────────
+# ── nothing but --target and --chain-dir can point a link elsewhere ──────────
+# The two named options are the code-health onboarding's door (plan §6.3 step 3); they are tested below with
+# folders that exist. Every other spelling, including a bare path and an `=` form, must refuse.
 
 @pytest.mark.parametrize( "args", [
-    [ "/etc/passwd" ], [ "pre-push=/tmp/x" ], [ "--replace=/tmp/x" ], [ "--target", "/tmp/x" ], [ "--replace", "/tmp/x" ],
+    [ "/etc/passwd" ], [ "pre-push=/tmp/x" ], [ "--replace=/tmp/x" ], [ "--target=/tmp" ], [ "--chain-dir=/tmp" ], [ "--replace", "/tmp/x" ],
 ] )
 def test_no_argument_can_name_a_target( tmp_path, args ):
     repo = _scratch( tmp_path )
@@ -330,7 +332,7 @@ def test_no_environment_variable_can_name_a_target_or_move_the_folder( tmp_path 
 # ── lupin-vm.sh ──────────────────────────────────────────────────────────────
 
 def _vm( *args ):
-    env = { **os.environ, "LUPIN_GCP_PROJECT_ID": "dry-run-project", "LUPIN_SKIP_PREFLIGHT": "1" }
+    env = { **os.environ, "LUPIN_GCP_PROJECT_ID": "dry-run-project", "LUPIN_VM_DEV_EMAIL": "operator@example.com", "LUPIN_SKIP_PREFLIGHT": "1" }
     return subprocess.run( [ "bash", LUPIN_VM, "--dry-run", *args ], capture_output=True, text=True, timeout=60, env=env )
 
 
@@ -353,3 +355,75 @@ def test_deploy_dry_run_prints_the_installer_step_before_the_post_deploy_preflig
 def test_usage_lists_the_verb():
     r = subprocess.run( [ "bash", LUPIN_VM ], capture_output=True, text=True, timeout=30 )
     assert "install-hooks" in r.stdout + r.stderr
+
+
+# ── --target and --chain-dir: another repository's hooks, linked to another chain folder ──
+
+def _chain_folder( tmp_path ):
+    """A chain folder outside the scratch tree, holding both stub chain scripts."""
+    chains = tmp_path / "chains"
+    chains.mkdir()
+    for _, script in HOOKS:
+        ( chains / script ).write_text( "#!/usr/bin/env bash\nexit 0\n" )
+        ( chains / script ).chmod( 0o755 )
+    return chains
+
+
+def _other_repo( tmp_path, name="other" ):
+    repo = tmp_path / name
+    subprocess.run( [ "git", "init", "-q", str( repo ) ], check=True )
+    return repo
+
+
+def test_target_and_chain_dir_link_the_other_repository_to_the_other_folder( tmp_path ):
+    repo, chains, other = _scratch( tmp_path ), _chain_folder( tmp_path ), _other_repo( tmp_path )
+    r = _run( repo, "--target", str( other ), "--chain-dir", str( chains ) )
+    assert r.returncode == 0, r.stdout + r.stderr
+    for hook, script in HOOKS: assert os.readlink( _hooks_dir( other ) / hook ) == f"{chains}/{script}"
+    assert not ( _hooks_dir( repo ) / "pre-commit" ).exists()
+    assert f"the scripts in {chains}" in r.stdout
+
+
+def test_chain_dir_without_a_script_refuses_and_names_the_folder( tmp_path ):
+    repo, chains, other = _scratch( tmp_path ), _chain_folder( tmp_path ), _other_repo( tmp_path )
+    ( chains / "pre-push-chain.sh" ).unlink()
+    r = _run( repo, "--target", str( other ), "--chain-dir", str( chains ) )
+    assert r.returncode == 2 and f"{chains} has no pre-push-chain.sh" in r.stderr
+    assert not ( _hooks_dir( other ) / "pre-commit" ).exists()
+
+
+def test_a_tracked_hooks_path_is_refused_and_the_tracked_hook_is_left_alone( tmp_path ):
+    repo, chains, other = _scratch( tmp_path ), _chain_folder( tmp_path ), _other_repo( tmp_path )
+    ( other / "tool" / "hooks" ).mkdir( parents=True )
+    tracked = other / "tool" / "hooks" / "pre-commit"
+    tracked.write_text( "#!/bin/bash\nexit 0\n" )
+    _git( other, "add", "tool/hooks/pre-commit" )
+    _git( other, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-qm", "own hook" )
+    _git( other, "config", "core.hooksPath", "tool/hooks" )
+    r = _run( repo, "--target", str( other ), "--chain-dir", str( chains ), "--replace" )
+    assert r.returncode == 1
+    assert "core.hooksPath names tool/hooks" in r.stdout and f"{chains}/pre-commit-chain.sh" in r.stdout
+    assert not tracked.is_symlink() and tracked.read_text() == "#!/bin/bash\nexit 0\n"
+    assert _git( other, "status", "--porcelain" ) == ""
+
+
+def test_an_untracked_hooks_path_is_used_as_the_hooks_folder( tmp_path ):
+    repo, chains, other = _scratch( tmp_path ), _chain_folder( tmp_path ), _other_repo( tmp_path )
+    _git( other, "config", "core.hooksPath", "local-hooks" )
+    r = _run( repo, "--target", str( other ), "--chain-dir", str( chains ) )
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert os.readlink( other / "local-hooks" / "pre-commit" ) == f"{chains}/pre-commit-chain.sh"
+
+
+@pytest.mark.parametrize( "args, words", [
+    ( ( "--target", ), "--target needs a folder" ),
+    ( ( "--chain-dir", ), "--chain-dir needs a folder" ),
+    ( ( "--target", "/no/such/folder" ), "--target names /no/such/folder, which is not a folder" ),
+    ( ( "--chain-dir", "/no/such/folder" ), "--chain-dir names /no/such/folder, which is not a folder" ),
+    ( ( "--bogus", ), "unknown argument '--bogus'" ),
+] )
+def test_a_bad_option_exits_2_and_says_which( tmp_path, args, words ):
+    repo = _scratch( tmp_path )
+    r    = _run( repo, *args )
+    assert r.returncode == 2 and words in r.stderr
+    assert not ( _hooks_dir( repo ) / "pre-commit" ).exists()

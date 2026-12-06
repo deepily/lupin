@@ -1591,7 +1591,7 @@ class TFEOrchestrator:
 
         Each successful fix that changed files gets a commit message keyed on
         `fix(tfe): {cluster_id} {title}`; the batch goes to `GitStrategist.commit_and_pr_multi()`.
-        Trust level comes from `_resolve_tfe_trust_level`, as TFE wires no proxy. Dry-run skips git.
+        The config's git_strategy picks commit only, or branch and PR. Dry-run skips git.
 
         Requires:
             - self.fix_results is populated (the fix phase ran)
@@ -1681,17 +1681,13 @@ class TFEOrchestrator:
         git_ops    = GitOps( cwd=( self._worktree_cwd or cu.get_project_root() ), debug=self.debug )
         strategist = GitStrategist( debug=self.debug, verbose=self.verbose )
 
-        # TFE doesn't wire a trust proxy yet; rely on L1 fallback unless the
-        # config forces a level via trust_mode.
-        trust_level = self._resolve_tfe_trust_level()
-
         async def _notify_fn( msg, priority="low" ):
             await self._notify( msg, priority=priority )
 
         git_result = await strategist.commit_and_pr_multi(
             git_ops          = git_ops,
             clusters         = cluster_commits,
-            trust_level      = trust_level,
+            git_strategy     = self.config.git_strategy,
             notify_fn        = _notify_fn,
             pr_title         = pr_title,
             pr_body          = pr_body,
@@ -1783,27 +1779,6 @@ class TFEOrchestrator:
         lines.append( "🤖 Generated with [TestFixExpediter]" )
 
         return "\n".join( lines )
-
-    def _resolve_tfe_trust_level( self ) -> int:
-        """
-        Resolve the trust level for the TFE git phase from `self.config.trust_mode`.
-
-        Mapping:
-          - "inherit" gives level 1, the conservative default, because TFE wires no proxy yet
-          - "fixed_l1" gives 1
-          - "fixed_l3" gives 3
-          - "shadow" gives 1 (passive mode: compute but do not escalate)
-          - anything else gives 1 (safe fallback)
-        """
-        mode = self.config.trust_mode
-        if mode == "fixed_l3":
-            return 3
-        if mode == "fixed_l1":
-            return 1
-        if mode == "shadow":
-            return 1
-        # "inherit" or unknown
-        return 1
 
     @staticmethod
     def _render_git_summary( git_result: dict ) -> str:

@@ -435,11 +435,16 @@ PERSONA_ENV_FLAGS+=(
 # COSA_VOICE_PERSONA_CHAIN carries a manager's spawn persona_preference;
 # it must cross the tmux boundary here or the spawner's injection is lost
 # (the original transport bug, one layer down — 2026-06-11).
-for _v in COSA_VOICE_SPAWNED_BY COSA_VOICE_HEADLESS COSA_VOICE_ROLE COSA_VOICE_PERSONA_CHAIN; do
+for _v in COSA_VOICE_SPAWNED_BY COSA_VOICE_SPAWNED_BY_PERSONA COSA_VOICE_HEADLESS COSA_VOICE_ROLE \
+          COSA_VOICE_PERSONA_CHAIN COSA_VOICE_WORKER_VOICE_MODE; do
     if [[ -n "${!_v:-}" ]]; then
         PERSONA_ENV_FLAGS+=( -e "$_v=${!_v}" )
     fi
 done
+
+# The memento file a re-spun seat was seeded with. Passed even when empty: a tmux server born by
+# a seeded spawn holds that value globally, and a seat given no seed would otherwise inherit it.
+PERSONA_ENV_FLAGS+=( -e "COSA_VOICE_SEED_MEMENTO=${COSA_VOICE_SEED_MEMENTO:-}" )
 
 # Forward the declared-manager roster (sourced from fleet-roster.env above)
 # across the same tmux boundary. Generic glob so a future

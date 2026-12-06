@@ -228,8 +228,10 @@ class AccountLedger:
         if row[ "kind" ] == "limit":
             self._limit = row[ "tokens" ]
             return
-        run = self._runs.setdefault( row[ "run" ], { "ceiling": 0, "spent": 0, "closed": False, "began": None } )
-        if row[ "kind" ] == "begin": run[ "ceiling" ], run[ "began" ] = row[ "tokens" ], row.get( "at" )
+        run = self._runs.setdefault( row[ "run" ], { "ceiling": 0, "spent": 0, "closed": False, "began": None, "pid": None } )
+        if row[ "kind" ] == "begin":
+            pid = row.get( "pid" )
+            run[ "ceiling" ], run[ "began" ], run[ "pid" ] = row[ "tokens" ], row.get( "at" ), pid if _whole( pid ) and pid > 0 else None
         elif row[ "kind" ] == "spend": run[ "spent" ] += row[ "tokens" ]
         else: run[ "closed" ] = True
 
@@ -314,13 +316,14 @@ class AccountLedger:
         List the runs that began and have no end row yet.
 
         Ensures:
-            - returns one { run, ceiling, spent, began } dict per open run, in the order the runs began
+            - returns one { run, ceiling, spent, began, pid } dict per open run, in the order the runs began
             - began is the begin row's time stamp, or None for a hand-typed row that carries none
+            - pid is the begin row's process id, or None for a row that carries no positive whole number
         Raises:
             - LedgerUnreadable as snapshot does
         """
         with self._locked() as f: runs = self._state( f )[ 2 ]
-        return [ { "run": name, "ceiling": r[ "ceiling" ], "spent": r[ "spent" ], "began": r[ "began" ] } for name, r in runs.items() if not r[ "closed" ] ]
+        return [ { "run": name, "ceiling": r[ "ceiling" ], "spent": r[ "spent" ], "began": r[ "began" ], "pid": r[ "pid" ] } for name, r in runs.items() if not r[ "closed" ] ]
 
     def limit_tokens( self ):
         """Ensures: returns the latest account limit in tokens."""
@@ -347,6 +350,7 @@ class AccountLedger:
 
         Ensures:
             - appends a begin row only when the total plus the ceiling fits the limit
+            - the begin row carries this process's id, so a run named by hand can still be found when its process is gone
         Raises:
             - AccountLimitReached when it would not fit
             - ValueError when the run name was used before
@@ -357,7 +361,7 @@ class AccountLedger:
                 raise ValueError( f"run {run!r} already began in this ledger" )
             if total + ceiling_tokens > limit:
                 raise AccountLimitReached( f"{total} already held plus a ceiling of {ceiling_tokens} passes the account limit of {limit}" )
-            self._append( f, { "kind": "begin", "run": run, "tokens": ceiling_tokens } )
+            self._append( f, { "kind": "begin", "run": run, "tokens": ceiling_tokens, "pid": os.getpid() } )
 
     def spend( self, run, tokens ):
         """Ensures: appends one settled attempt's tokens; ValueError for a run that never began."""

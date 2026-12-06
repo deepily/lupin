@@ -521,6 +521,7 @@ class PodcastConfig:
 def quick_smoke_test():
     """Quick smoke test for PodcastConfig."""
     import cosa.utils.util as cu
+    from cosa.agents.podcast_generator.length import DEFAULT_LENGTH, TIERS
 
     cu.print_banner( "PodcastConfig Smoke Test", prepend_nl=True )
 
@@ -529,7 +530,7 @@ def quick_smoke_test():
         print( "Testing default config..." )
         config = PodcastConfig()
         assert config.script_model.startswith( "claude-" )
-        assert config.target_duration_minutes == 10
+        assert config.length == DEFAULT_LENGTH
         print( "✓ Default config created" )
 
         # Test 2: Host personalities
@@ -667,14 +668,18 @@ def quick_smoke_test():
             assert config_from_ini.host_a_personality.name == "Maria"
             assert config_from_ini.host_b_personality.name == "Mr. Radio"
             assert len( config_from_ini.host_a_personality.typical_phrases ) > 0
-            assert config_from_ini.target_duration_minutes == 10
+            assert config_from_ini.length in TIERS
             assert isinstance( config_from_ini.include_intro, bool )
             print( f"✓ from_config loaded successfully (hosts={config_from_ini.host_a_personality.name}/{config_from_ini.host_b_personality.name})" )
+        except ( AssertionError, AttributeError ):
+            raise
         except Exception as e:
             print( f"⚠ from_config test skipped (config not available): {e}" )
 
         print( "\n✓ PodcastConfig smoke test completed successfully" )
 
+    except ( AssertionError, AttributeError ):
+        raise
     except Exception as e:
         print( f"\n✗ Smoke test failed: {e}" )
         import traceback

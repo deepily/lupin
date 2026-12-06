@@ -309,31 +309,18 @@ def test_the_submit_command_hands_length_to_both_jobs_and_refuses_an_unknown_one
             factory.create_agentic_job( command, { **args, "length": "huge" }, "u1", "u@t.com", "s1" )
 
 
-def test_the_card_records_the_length_and_shows_it_and_an_old_card_has_none():
-    from cosa.rest import podcast_proxy as pp
+def test_the_card_records_the_length_and_shows_it_and_a_card_without_one_has_none():
+    from cosa.rest import approved_jobs as aj
+    from cosa.rest.podcast_proxy import StartRefusal
     facts   = { "scope": "lupin", "rel": "a.md", "server_path": "/p/a.md", "name": "a.md", "size": 10, "sha256": "0" * 64 }
-    payload = pp.card_payload( facts, "Rio", "s", length="short" )
-    assert pp.payload_shape_ok( payload ) and pp.card_options( payload ) == ( None, None, None, "short" )
-    assert "- length: short" in pp.card_text( payload )[ 1 ]
-    old = pp.card_payload( facts, "Rio", "s" )
-    assert "length" not in old and "- length:" not in pp.card_text( old )[ 1 ]
-    with pytest.raises( ValueError ):
-        pp.card_payload( facts, "Rio", "s", length="huge" )
-
-
-def test_podcast_for_rick_sends_the_length_only_when_given():
-    from lupin_mcp.podcast_for_rick import podcast_for_rick_impl
-    sent = []
-
-    def _request( method, path, url, key, json_body=None ):
-        sent.append( json_body )
-        return { "status": "error", "reason": "stop here" }
-
-    run = lambda *a, **k: None
-    for chosen in ( "long", "" ):
-        with patch( "lupin_mcp.podcast_for_rick.translate_host_path", return_value={ "status": "ok", "path": "lupin/a.md" } ):
-            podcast_for_rick_impl( "u", "k", "Rio s", host_path="/h/a.md", length=chosen, request_fn=_request, run_fn=run )
-    assert sent[ 0 ][ "length" ] == "long" and "length" not in sent[ 1 ]
+    podcast = aj.REGISTRY[ "podcast" ]
+    payload = aj.approved_card_payload( facts, "Rio", "s", podcast, aj.validated_options( "podcast", { "length": "short" } ) )
+    assert aj.approved_payload_shape_ok( payload ) and payload[ "length" ] == "short"
+    assert "- length: short" in aj.approved_card_text( payload, { "roles": [ ] } )[ 1 ]
+    plain = aj.approved_card_payload( facts, "Rio", "s", podcast, { } )
+    assert "length" not in plain and "- length:" not in aj.approved_card_text( plain, { "roles": [ ] } )[ 1 ]
+    with pytest.raises( StartRefusal ):
+        aj.validated_options( "podcast", { "length": "huge" } )
 
 
 def test_the_cli_takes_length_and_refuses_an_unknown_one( monkeypatch, capsys ):

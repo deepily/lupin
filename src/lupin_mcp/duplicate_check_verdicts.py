@@ -180,6 +180,7 @@ def main( argv=None, out=None, amender=None ):
         - takes the line as its one argument; --row names the triage row to amend, or --file-only writes the file alone, one of the two being needed
         - --correct writes the line as a correction of the finding's earlier verdict
         - --data-dir holds the check's folder, as reuse_behaviour's flag does
+        - --root names the checkout of the repo whose run is ruled on; the line goes to that repo's history; the default is the project root, and --data-dir with --root is refused
         - the live row amend carries the seat's actor, as task_amend does; the store refuses one with none
         - returns 0 with the written line printed; 3 with the reason printed and nothing written
     """
@@ -188,11 +189,13 @@ def main( argv=None, out=None, amender=None ):
     ap.add_argument( "--row", default=None, help="the triage row's uuid, amended with the line" )
     ap.add_argument( "--file-only", action="store_true", help="write verdicts.jsonl without amending a row, for a back-fill" )
     ap.add_argument( "--correct", action="store_true", help="replace the finding's earlier verdict: appends the line and records the verdict it replaces" )
-    ap.add_argument( "--data-dir", default=None )
+    where = ap.add_mutually_exclusive_group()
+    where.add_argument( "--data-dir", default=None )
+    where.add_argument( "--root", default=None, help="the checkout of the repo whose run this is; the default is the project root" )
     a   = ap.parse_args( argv )
     if ( a.row is None ) == ( not a.file_only ): ap.error( "give --row <uuid> or --file-only, not both and not neither" )
     out = out if out is not None else sys.stdout
-    folder = pathlib.Path( a.data_dir ) / rb.CHECK_FOLDER if a.data_dir else dcs.folder_of( cu.get_project_root() )
+    folder = pathlib.Path( a.data_dir ) / rb.CHECK_FOLDER if a.data_dir else dcs.folder_of( a.root or cu.get_project_root() )
     try:
         rec = write_verdict( a.line, folder, a.row, amender if amender is not None or a.row is None else SeatStore( seat_actor() ), a.correct )
     except ValueError as e:

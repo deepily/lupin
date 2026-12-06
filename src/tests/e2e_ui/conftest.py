@@ -669,7 +669,6 @@ def clean_test_db():
         conn.execute( text( "DELETE FROM users WHERE NOT is_protected" ) )
         conn.execute( text(
             "TRUNCATE TABLE auth_audit_log, failed_login_attempts, "
-            "proxy_decisions, trust_states, "
             "task_items, task_events, task_promotion_tickets, fcm_tokens, refresh_tokens"
         ) )
         clean_job_history( conn )   # keeps pending jobs scheduled in the future (row a80630a4)
@@ -770,8 +769,6 @@ PAGE_URLS = {
     "admin-dashboard" : "/app/admin",
     "admin-snapshots" : "/app/admin/snapshots",
     "admin-users"     : "/app/admin/users",
-    "admin-ratify"    : "/app/admin/proxy-ratify",
-    "admin-trust"     : "/app/admin/proxy-dashboard",
     "dev-tools"       : "/app/admin/dev-tools",
 }
 
@@ -785,7 +782,7 @@ AUTH_PAGES = [ "change-password", "profile", "notifications" ]
 HYBRID_PAGES = [ "landing" ]
 
 # Pages requiring admin role
-ADMIN_PAGES = [ "admin-dashboard", "admin-snapshots", "admin-users", "admin-ratify", "admin-trust", "dev-tools" ]
+ADMIN_PAGES = [ "admin-dashboard", "admin-snapshots", "admin-users", "dev-tools" ]
 
 
 # ---------------------------------------------------------------------------

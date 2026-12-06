@@ -1,6 +1,6 @@
 ---
 capability: solution-memory
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.memory.solution_snapshot.SolutionSnapshot@d344daeddd
   - cosa.memory.snapshot_manager_interface.SolutionSnapshotManagerInterface@4420372f1f
@@ -9,7 +9,7 @@ pins:
   - cosa.memory.two_tier_question_search.TwoTierQuestionSearch.lookup@2fbb24d57b
   - cosa.memory.two_tier_question_search.CacheLookup@ce53ddc2b7
   - cosa.memory.two_tier_question_search.pg_hierarchical_search@1c023a232c
-  - cosa.memory.input_and_output_table.InputAndOutputTable.insert_io_row@cb5ac04827
+  - cosa.memory.input_and_output_table.InputAndOutputTable.insert_io_row@7f05667735
   - cosa.memory.query_log_table.QueryLogTable.log_query@b3ad025a7f
 ---
 # Solution memory
@@ -22,7 +22,7 @@ Solution memory stores answered questions as snapshots, finds a cached snapshot 
 - `PostgresSolutionManager` saves, fetches, deletes and searches snapshots through `SolutionSnapshotRepository`. It keeps no in-memory lookup, so every search goes to Postgres: exact synonym probes first, then pgvector.
 - `TwoTierQuestionSearch.lookup` is the v2 flow's read-only lookup. Tier 1 is exact SQL, verbatim and then normalized. Tier 2 embeds the question and probes nearest-neighbour.
 - `pg_hierarchical_search` is the manager's own two-tier lookup. It returns `(percent, snapshot)` pairs and deletes ghost synonyms.
-- `InputAndOutputTable.insert_io_row` stores an input and output pair. It generates the missing embeddings only when the INI key `io table capture embeddings` is true. When the key is false, the row is stored at once on the caller's thread, with only the embeddings the caller passed. The key read false in `lupin-app.ini` on 7 Nov 2026. `QueryLogTable.log_query` appends one row per query.
+- `InputAndOutputTable.insert_io_row` stores an input and output pair, with `user_id`, the account the row is written for, or None when the caller has none. Every insert path stores it. It generates the missing embeddings only when the INI key `io table capture embeddings` is true. When the key is false, the row is stored at once on the caller's thread, with only the embeddings the caller passed. The key read false in `lupin-app.ini` on 7 Nov 2026. `QueryLogTable.log_query` appends one row per query.
 
 ## Don't
 - Don't add a write to `TwoTierQuestionSearch.lookup`. The v2 flow relies on its reads staying free of side effects.

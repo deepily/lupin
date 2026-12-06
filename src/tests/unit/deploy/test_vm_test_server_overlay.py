@@ -36,6 +36,8 @@ if [ "$1" = "compute" ] && [ "$2" = "ssh" ]; then
     printf '\n@@CMD@@%s@@END@@\n' "$cmd" >> "$STUB_CALLS"
     cmd="${cmd//\/mnt\/lupin-data\/lupin\/cloud-gpu.env/$STUB_ENV}"
     cmd="${cmd//\/etc\/lupin\/secrets/$STUB_SECRETS}"
+    [ -n "$STUB_KERNEL" ] && cmd="${cmd//\/mnt\/lupin-data\/unified-headless-wrapper/$STUB_KERNEL}"
+    if [ -n "$STUB_REMOTE_ONLY" ]; then case "$cmd" in *"$STUB_REMOTE_ONLY"*) bash -c "$cmd"; exit $? ;; *) exit 0 ;; esac; fi
     [ -n "$STUB_RUN_REMOTE" ] && { bash -c "$cmd"; exit $?; }
 fi
 exit 0
@@ -67,7 +69,7 @@ def vm( tmp_path ):
         e = { "PATH": f"{tmp_path}:{os.environ[ 'PATH' ]}", "HOME": str( tmp_path ), "STUB_CALLS": str( calls ),
               "STUB_ENV": str( env ), "STUB_SECRETS": str( secrets ), "STUB_SECRET": FAKE, "STUB_RAND": "a1b2c3",
               "STUB_SECRET_FAILS": "", "STUB_SECRET_EMPTY": "", "STUB_SECRET_BAD": "", "STUB_BAD_VALUE": "",
-              "STUB_RUN_REMOTE": "1" if remote else "" }
+              "STUB_RUN_REMOTE": "1" if remote else "", "STUB_KERNEL": "", "STUB_REMOTE_ONLY": "" }
         e.update( { k.upper(): v for k, v in stub.items() } )
         if project is not None: e[ "LUPIN_GCP_PROJECT_ID" ] = project
         done = subprocess.run( [ "bash", str( script ), *args ], capture_output=True, text=True, env=e, input=stdin )
@@ -174,9 +176,11 @@ def test_the_init_sql_makes_the_test_database_and_the_extensions_and_no_tables()
 def test_the_compose_actions_name_both_files_and_the_right_services( vm, action, expect ):
     done, calls = vm( SCRIPT, "test-server", action )
     assert done.returncode == 0, done.stderr
-    cmd = _ssh_command( calls )
+    # `up` makes a second call after the compose one, to copy the companions in, so look at every call.
+    cmds = [ c.split( "@@END@@", 1 )[ 0 ] for c in calls.split( "@@CMD@@" )[ 1: ] ]
+    cmd = [ c for c in cmds if "docker compose" in c ][ 0 ]
     assert "-f docker-compose.cloud-gpu.yml -f docker-compose.vm-test-overlay.yml --env-file cloud-gpu.env " + expect in cmd
-    assert "docker compose" in cmd and cmd.startswith( "cd /mnt/lupin-data/lupin && sudo " )
+    assert cmd.startswith( "cd /mnt/lupin-data/lupin && sudo " )
 
 
 def test_prep_makes_both_host_folders_group_writable_and_setgid( vm ):
@@ -383,10 +387,12 @@ def test_seed_companions_refuses_any_other_argument( vm ):
 
 # Keys the dev host's lupin-rest-test sets that the VM overlay deliberately leaves out, each with its reason.
 OVERLAY_ENV_EXEMPT = {
-    "LUPIN_DEV_EMAIL"                        : "2026-11-16 — a dev-host owner address; the VM test server has no dev-only settings.",
+    "LUPIN_DART"                             : "2026-12-04 — the dev host's Flutter SDK under /var/external-projects, which the VM does not mount.",
+    "LUPIN_DART_SCRATCH_DIR"                 : "2026-12-04 — goes with LUPIN_DART; the VM runs no Dart repo's reuse gate.",
     "LUPIN_DM_CORPUS_DIR"                    : "2026-11-16 — the dev and test servers share one corpus folder on the dev host; the VM has none.",
     "LUPIN_MODEL_SERVER_API_KEY_FILE"        : "2026-11-16 — the overlay names the Cloud Run key through LUPIN_MODEL_SERVER_API_KEY_NAME instead.",
     "LUPIN_REUSE_REVIEW_DATA_ROOT"           : "2026-11-16 — a dev-host path the VM does not mount.",
+    "LUPIN_REUSE_REVIEW_EXTRA_ROOTS"         : "2026-11-29 — the mobile app's dev-host folder, which the VM does not mount.",
     "LUPIN_SERVER_COVERAGE"                  : "2026-11-16 — optional coverage switch, empty by default; not used on the VM.",
     "LUPIN_TEST_ADMIN_EMAIL"                 : "2026-11-16 — optional admin sign-in for smoke helpers, empty by default.",
     "LUPIN_TEST_ADMIN_PASSWORD"              : "2026-11-16 — optional, empty by default, like the admin email above it.",

@@ -21,7 +21,6 @@
 | Topic | Document |
 |-------|----------|
 | Notification system | [`notification-api.md`](../notification-api.md) |
-| Decision proxy | [`proxy-admin-guide.md`](../proxy-admin-guide.md) |
 | WebSocket architecture | [`websocket-architecture.md`](../websocket-architecture.md) |
 | WebSocket events | [`websocket-events.md`](../websocket-events.md) |
 | CC transcript console | [`websocket-events.md`](../websocket-events.md) § CC Transcript Console Events |
@@ -70,3 +69,18 @@ Failures:
 - 404: an unknown reviewer, pair or position.
 - 422: a bad reviewer name, or a note over 2,000 characters.
 - 500: a packet or labels file that fails validation.
+
+## 32. Fleet Map Seat Reports (`/api/fleet/*`)
+
+Each seat reports what it is doing through a fixed form, published by the `publish_fleet_report` MCP tool. One latest report is kept per stable session id, in the `seat_reports` table.
+The form and its limits are in `src/cosa/rest/fleet_report_schema.py`.
+
+| Method | Path | Auth | Summary |
+|---|---|---|---|
+| POST | `/api/fleet/reports` | API key or JWT | Body `{ session_id, stable_session_id, persona, project, report }`. 200 the stored record; 409 `persona_mismatch` when the fleet state names another persona for the stable id; 422 a bad form |
+| GET | `/api/fleet/reports` | API key or JWT | `{ count, reports }`; `?session_id=` matches the stable id or the id at publish time |
+| GET | `/api/fleet/map` | API key or JWT | `{ snapshot_age, as_of, refresh, seats }`, one card per fleet session |
+| POST | `/api/fleet/refresh` | API key or JWT | Asks each seat that has the report tool and an old or missing report, then answers as the map does. Inside the cooldown it is 200 and sends nothing |
+
+A record carries `as_of` (server time, UTC) and `identity_verified`. The latter is false while the fleet state cannot confirm the persona. That check catches mistakes, not spoofing.
+Each answer or miss during a refresh is pushed as the `fleet_report_update` WebSocket event.

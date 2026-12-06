@@ -16,6 +16,9 @@ from tests.helpers.fake_database import fake_database
 @pytest.fixture( autouse=True )
 def database( monkeypatch, request ):
     """Ensures: no test here opens a database, and the writes the code makes are recorded."""
+    # the queue smoke test looks up the account its rows belong to
+    monkeypatch.setenv( "LUPIN_TEST_INTERACTIVE_MOCK_JOBS_EMAIL", "smoke@test.com" )
+    monkeypatch.setattr( "cosa.rest.user_service.get_user_by_email", lambda email: { "id": "smoke-account-id" } )
     for store in fake_database( monkeypatch ):
         store.fake( "cosa.rest.db.repositories.input_and_output_repository.InputAndOutputRepository.insert_io_row" )
         if request.instance is not None: request.instance.database = store

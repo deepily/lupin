@@ -1321,6 +1321,32 @@ def filer_created_by( persona, tool ):
     return f"{key} ({tool.strip()})"
 
 
+# The tool name the VM-to-dev ticket copier files under, as filer_created_by( persona, VM_PROPAGATOR_TOOL ).
+VM_PROPAGATOR_TOOL = "vm-propagator"
+VM_ORIGIN_PREFIX   = "vm:"
+
+
+def is_vm_propagation( created_by, origin_ref, status ):
+    """
+    Say whether a create is the ticket copier bringing a test-VM row across.
+
+    Rick ruled on 5 Dec 2026 that a copied row keeps its priority exactly, P0 included, and skips the ratio
+    gate. Mr. Radio and Chloé narrowed it to the shape a copy already has; the claim is not checked further.
+
+    Requires:
+        - created_by is the caller-declared creator string; origin_ref is the create's origin_ref or None
+        - status is the status the create asks for, or None
+
+    Ensures:
+        - True only when origin_ref starts with "vm:" and names something after it, created_by ends with
+          "(vm-propagator)", and status is not_approved
+        - False for every other create, so the firewall and the ratio gate apply to it unchanged
+    """
+    if not isinstance( origin_ref, str ) or not origin_ref.startswith( VM_ORIGIN_PREFIX ) or not origin_ref[ len( VM_ORIGIN_PREFIX ): ].strip(): return False
+    if status != "not_approved": return False
+    return isinstance( created_by, str ) and created_by.strip().endswith( f"({VM_PROPAGATOR_TOOL})" )
+
+
 def creator_refusal( created_by, known_keys=None, approver_keys=None ):
     """
     Why a row's creator is not a persona, or None when it is.

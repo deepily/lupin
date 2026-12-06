@@ -1,6 +1,6 @@
 ---
 capability: reuse-tools-request-and-context
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - lupin_mcp.reuse_tools.canonical@667fb38877
   - lupin_mcp.reuse_tools.sha@4706b44864
@@ -13,7 +13,7 @@ pins:
   - lupin_mcp.reuse_tools.write_once@2bf4318ae9
   - lupin_mcp.reuse_tools.call_budget_cap_for@ac99c25d0c
   - lupin_mcp.reuse_tools.ReuseError@d93dd15bda
-  - lupin_mcp.reuse_tools.ReuseContext@ecdbadf63a
+  - lupin_mcp.reuse_tools.ReuseContext@62c4f66645
   - lupin_mcp.reuse_tools.context_from_environment@1a79681883
 ---
 # Reuse tools: request identity and context
@@ -35,6 +35,6 @@ The helpers at the top of `reuse_tools.py` fix what one Jev question is and how 
 
 ## Context
 - `ReuseError` carries a name and detail. Callers get it back as an error dict, never as a verdict.
-- `ReuseContext` holds the root, the data directory and the injected parts: transport, sweeper, candidate stage and policy. It raises `BAD_BUDGET` for a call budget that is not a whole number in range. It raises `BAD_DATA_DIR` for a relative data path, which would write under the starting directory. It also holds `tests_gen`, `dropped` and `notes`, all set by `prepare`, and a `purposes_path` for the purpose lines.
+- `ReuseContext` holds the root, the data directory and the injected parts: transport, sweeper, candidate stage and policy. It raises `BAD_BUDGET` for a call budget that is not a whole number in range. It raises `BAD_DATA_DIR` for a relative data path, which would write under the starting directory. It also holds `tests_gen`, `dropped` and `notes`, all set by `prepare`, and a `purposes_path` for the purpose lines. With no wiki folder given, it reads the repo's wiki folder through `paths.wiki_root`.
 - `context_from_environment` builds one for the git toplevel and excludes no module. A set `LUPIN_REUSE_DATA_DIR` must name an existing absolute directory, or it raises `BAD_DATA_DIR`. A directory that is not a repository is used as it is, and the tools then answer `NOT_LUPIN_TREE`. A packed context also reads the candidate stage's purpose lines, and records whether the override variable or the default chose each folder.
 - `LUPIN_REUSE_DATA_DIR` and `LUPIN_REUSE_OUT_DIR` relocate the data directory and the generated index. A `LUPIN_REUSE_JEV_CALL_BUDGET` above the cap is refused, not clamped.

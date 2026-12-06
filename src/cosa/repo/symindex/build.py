@@ -17,12 +17,12 @@ import sys
 import time
 
 from cosa.repo.symindex import routes as routes_mod
-from cosa.repo.symindex.errors import DependencyMissing
+from cosa.repo.symindex.errors import DependencyMissing, StaleExtractorLogic
 from cosa.repo.symindex.extractor_contract import validate_record
 from cosa.repo.symindex.js_index import extract_js, find_node, find_typescript, typescript_version
 from cosa.repo.symindex.paths import default_out_dir
 from cosa.repo.symindex.py_index import extract_python
-from cosa.repo.symindex.spec import SCRIPT_SUFFIXES, is_lupin_tree, is_test_path, iter_files, manifest, spec_for
+from cosa.repo.symindex.spec import SCRIPT_SUFFIXES, is_lupin_tree, is_test_path, iter_files, manifest, repo_keys, spec_for
 
 KEEP_GENERATIONS = 3
 SEARCH_SCOPES    = ( "public", "private" )          # the scopes a search may ask about; `test` only on request, `nested` never
@@ -54,10 +54,21 @@ def _hash_text( text ):
     return hashlib.sha1( text.encode( "utf-8" ) ).hexdigest()[ :10 ]
 
 
-EXTRACTOR_LOGIC = logic_version( ( pathlib.Path( __file__ ).with_name( "py_index.py" ) ).read_text( encoding="utf-8" ),
-                                 ( pathlib.Path( __file__ ).with_name( "ts_extract.js" ) ).read_text( encoding="utf-8" )
-                                 + "\n" + ( pathlib.Path( __file__ ).with_name( "ts_kind_names.cjs" ) ).read_text( encoding="utf-8" ),
-                                 ( pathlib.Path( __file__ ).with_name( "dart_extract.dart" ) ).read_text( encoding="utf-8" ) )
+def logic_on_disk():
+    """
+    Compute the extractor-logic id of the extractor sources as they are on disk now.
+
+    Ensures:
+        - returns logic_version over py_index.py, ts_extract.js with ts_kind_names.cjs, and dart_extract.dart, read now
+        - equals EXTRACTOR_LOGIC unless an extractor's code changed after this module was imported
+    """
+    here = pathlib.Path( __file__ )
+    return logic_version( here.with_name( "py_index.py" ).read_text( encoding="utf-8" ),
+                          here.with_name( "ts_extract.js" ).read_text( encoding="utf-8" ) + "\n" + here.with_name( "ts_kind_names.cjs" ).read_text( encoding="utf-8" ),
+                          here.with_name( "dart_extract.dart" ).read_text( encoding="utf-8" ) )
+
+
+EXTRACTOR_LOGIC = logic_on_disk()                   # the logic this process loaded; logic_on_disk() moves on when the code does
 
 
 def _assign_ids( spec, records ):
@@ -276,7 +287,7 @@ def build( root=None, out_dir=None, spec=None ):
 
     Requires:
         - root is a repository root (default: the git toplevel of the current directory)
-        - spec is None for the repository's own index spec, or an IndexSpec such as spec.tests_spec( root ) with its own out_dir
+        - spec is None for the repository's own index spec, with its configured index keys, or an IndexSpec such as spec.tests_spec( root ) with its own out_dir
     Ensures:
         - out_dir/current points at a complete generation for the tree as it is now
         - a generation that already exists for the same manifest, pin algorithm and missing-tool list is kept
@@ -284,10 +295,17 @@ def build( root=None, out_dir=None, spec=None ):
         - two processes building at once serialize on out_dir/.build.lock; neither publishes a torn index
         - only the newest KEEP_GENERATIONS generations are kept
         - returns { "gen_dir": Path, "header": dict }
+    Raises:
+        - StaleExtractorLogic, before anything is written, when this process loaded older extractor code than the code
+          on disk; a seat's tool server started before a fix would otherwise relink `current` to an index of the old code
     """
     from cosa.repo.symindex.spec import git_toplevel
-    if spec is None: spec = spec_for( git_toplevel() if root is None else root )
+    if spec is None:
+        top  = git_toplevel() if root is None else root
+        spec = spec_for( top, *repo_keys( top ) )
     out  = pathlib.Path( out_dir ) if out_dir is not None else default_out_dir( spec.root )
+    on_disk = logic_on_disk()
+    if on_disk != EXTRACTOR_LOGIC: raise StaleExtractorLogic( EXTRACTOR_LOGIC, on_disk )
     out.mkdir( parents=True, exist_ok=True )
     with open( out / ".build.lock", "w" ) as lock:
         fcntl.flock( lock, fcntl.LOCK_EX )
@@ -416,7 +434,9 @@ def ensure( root=None, out_dir=None, spec=None ):
         - returns the live generation Path, building it first when the index is missing or stale
     """
     from cosa.repo.symindex.spec import git_toplevel
-    if spec is None: spec = spec_for( git_toplevel() if root is None else root )
+    if spec is None:
+        top  = git_toplevel() if root is None else root
+        spec = spec_for( top, *repo_keys( top ) )
     out  = pathlib.Path( out_dir ) if out_dir is not None else default_out_dir( spec.root )
     if not is_fresh( spec, out ): return build( spec.root, out, spec )[ "gen_dir" ]
     return current_generation( out )

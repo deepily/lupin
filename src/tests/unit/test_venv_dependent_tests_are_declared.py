@@ -136,12 +136,31 @@ BREAKS_WITHOUT_VENV = {
 # Detected, but measured GREEN without a venv. Each entry states why it survives, so the next
 # reader can refute the classification instead of re-deriving it.
 DETECTED_BUT_DOES_NOT_BREAK = {
+    "test_lupin_reuse_plugin_manifest.py":
+        "the `${LUPIN_ROOT}/.venv/bin/python` string is an EXPECTED VALUE: the command the plugin manifest "
+        "is asserted to name. Nothing starts that interpreter. Measured both ways on 4 Dec 2026 at 1478f35f2: "
+        "10 passed in a detached worktree with no `.venv`, 10 passed in a seat tree with one.",
+    "test_code_home_apart_from_target.py":
+        "the `.venv/bin/python` strings are EXPECTED VALUES: the argv the job service is asserted to build "
+        "for Lupin's rows and for a second repo's row. Nothing starts that interpreter. Measured both ways at "
+        "67af13cba plus this change, the `.venv` symlink moved aside and restored between the runs, the "
+        "interpreter pinned to the main checkout: 38 passed with, 38 passed without, 38 passed with again.",
     "test_preflight_bundle_probe.py":
         "the `.venv/bin` path is BUILT inside a tmp_path tree the test plants itself (a "
         "mkdir plus a symlink to the system python3), so the file never walks this tree's "
         "own venv. Measured BOTH ways at 1dc52d187 in this worktree, the `.venv` symlink "
         "moved aside and restored between the runs: 19 passed with, 19 passed without, "
         "19 passed after the restore.",
+    "test_bounce_watcher_promotes_landings.py":
+        "the one `.venv/bin` path is BUILT inside the throwaway git repo `TestAGateThatAnswersNonsense` makes, "
+        "where it plants a stub interpreter that answers the landing gate with nonsense, to prove "
+        "`bounce-watcher.sh` prefers `$LUPIN_ROOT/.venv/bin/python` over `python3` from PATH. It never walks the "
+        "tree's own venv. Every test's setUp also puts a `python3` that execs `sys.executable` first on PATH, so "
+        "the 20 tests that reach `python3` do not depend on the host's PATH either (row a98b55b9). "
+        "Measured BOTH ways at c85e22f52 plus this change in seat-cc-author-mr-radio-4, the interpreter pinned to "
+        "the main checkout: 21 passed with a venv; 21 passed with the seat's `.venv` link moved aside AND every "
+        "venv entry removed from PATH (PATH `python3` = miniconda, which cannot import the module bare); the link "
+        "read back identical after the restore. Before the setUp shim, that second arm was 18 failed, 3 passed.",
     "test_purge_pycache_args.py":
         "the two `.venv/bin/python` strings are ASSERTION SUBJECTS, not paths this file "
         "walks. One is the literal the drift check greps for inside both shell scripts "
@@ -236,6 +255,10 @@ DETECTED_BUT_DOES_NOT_BREAK = {
         "does spawn PROJECT_ROOT/.venv/bin/python, but skips first when the pinned baseline "
         "worktree is absent — which it is. Reaching the spawn again in an unprovisioned tree "
         "WOULD break it, so this entry is a live hazard, not a permanent exemption.",
+    "test_w16_lupin_pins.py":
+        "the `.venv/bin/python` strings are pinned argv literals compared with what "
+        "run_command builds; nothing opens or runs them. Measured both ways on 29 November: "
+        "the file passes in a tree with a `.venv` and in a detached worktree without one.",
 }
 
 KNOWN_VENV_PATH_BUILDERS = BREAKS_WITHOUT_VENV | set( DETECTED_BUT_DOES_NOT_BREAK )

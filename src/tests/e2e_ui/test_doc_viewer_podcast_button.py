@@ -32,24 +32,28 @@ STARTED  = { "job_id": "pg-1a2b3c4d", "status": "waiting", "name": "summary.md",
 
 def _stub( page, check_status=200, check_body=None, start_status=200, start_body=None ):
     """Stub the file, the scope list and both podcast doors, and return the recorded requests."""
-    seen = { "check": [ ], "start": [ ] }
+    seen = { "check": [ ], "start": [ ], "stray": [ ] }
     page.route( "**/api/docs/scopes*", lambda r: r.fulfill(
         status=200, content_type="application/json", body=json.dumps( SCOPES ) ) )
     page.route( "**/api/docs/file*", lambda r: r.fulfill(
         status=200, headers={ "content-type": "text/markdown; charset=utf-8" }, body=MARKDOWN ) )
 
+    # Any call to the old podcast-proxy URLs is recorded, so a test can prove the page used only the new pair.
+    # It is registered first, because a later route wins, so the two stubs below take precedence over it.
+    page.route( "**/api/podcast-proxy/**", lambda r: ( seen[ "stray" ].append( r.request.url ), r.abort() ) )
+
     def _check( route ):
         seen[ "check" ].append( route.request.url )
         route.fulfill( status=check_status, content_type="application/json",
                        body=json.dumps( CHECK_OK if check_body is None else check_body ) )
-    page.route( "**/api/podcast-proxy/from-viewer/check*", _check )
+    page.route( "**/api/approved-jobs/from-viewer/check*", _check )
 
     def _start( route ):
         seen[ "start" ].append( { "body": json.loads( route.request.post_data or "{}" ),
                                   "auth": route.request.headers.get( "authorization", "" ) } )
         route.fulfill( status=start_status, content_type="application/json",
                        body=json.dumps( STARTED if start_body is None else start_body ) )
-    page.route( "**/api/podcast-proxy/from-viewer", _start )
+    page.route( "**/api/approved-jobs/from-viewer", _start )
     return seen
 
 
@@ -81,6 +85,7 @@ def _drive_the_button( viewer, seen ):
     assert seen[ "start" ][ 0 ][ "body" ] == { "path": PATH }
     assert seen[ "start" ][ 0 ][ "auth" ].startswith( "Bearer " )
     assert len( seen[ "check" ] ) == 1, "the check runs once per file view"
+    assert seen[ "stray" ] == [ ], f"the page called an old podcast-proxy URL: {seen[ 'stray' ]}"
 
 
 def test_the_viewer_page_opened_directly_offers_and_starts_a_podcast( logged_in_page ):

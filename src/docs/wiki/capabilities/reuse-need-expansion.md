@@ -1,6 +1,6 @@
 ---
 capability: reuse-need-expansion
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - lupin_mcp.reuse_expansion.ask_model@5043be54d3
   - lupin_mcp.reuse_expansion.make_expander@24aab46aa1

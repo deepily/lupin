@@ -46,7 +46,6 @@ function makeUI( zone: string | null ): UI {
     debug: false, log: noop, warn: noop, error: noop, appTimezone: zone,
     escapeHtml:          ( t: string ) => t,
     renderMarkdownInline: ( t: string ) => t,
-    createProxyRatifyLink: () => null,
     expandedJobCards:    new Set<string>( [ "j1" ] ),
     senderGroups:        new Map(),
   } );

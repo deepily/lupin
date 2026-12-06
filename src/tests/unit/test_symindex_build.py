@@ -16,7 +16,7 @@ from cosa.repo.symindex import extractor_contract as ec
 from cosa.repo.symindex import js_index as ji
 from cosa.repo.symindex import paths as pa
 from cosa.repo.symindex import spec as sp
-from cosa.repo.symindex.errors import DependencyMissing
+from cosa.repo.symindex.errors import DependencyMissing, StaleExtractorLogic
 from tests.unit.symindex_helpers import make_repo
 
 REPO_ROOT = sp.git_toplevel( pathlib.Path( __file__ ).resolve().parent )
@@ -240,12 +240,12 @@ def test_installing_a_missing_tool_makes_a_published_index_stale_and_ensure_rebu
     """An index built while typescript was absent must not stay fresh once it is installed."""
     root = make_repo( tmp_path ); spec = sp.spec_for( root ); out = tmp_path / "out"
     monkeypatch.delenv( "LUPIN_ROOT" )                                                   # no typescript reachable
-    g1 = bd.ensure( root, out )
+    g1 = bd.ensure( root, out, spec )                                                    # passing the spec: ensure builds no ConfigurationManager, which needs LUPIN_ROOT
     assert bd.read_header( g1 )[ "missing_dependencies" ] == [ "typescript" ] and not any( r[ "lang" ] == "ts" for r in bd.read_symbols( g1 ) )
     assert bd.is_fresh( spec, out ) is True                                              # nothing changed yet
     monkeypatch.setenv( "LUPIN_ROOT", str( REPO_ROOT ) )                                 # typescript appears
     assert bd.is_fresh( spec, out ) is False
-    g2 = bd.ensure( root, out )
+    g2 = bd.ensure( root, out, spec )
     assert g2 != g1                                                                      # a new generation, not the stale one renamed
     assert bd.read_header( g2 )[ "missing_dependencies" ] == [] and any( r[ "lang" ] == "ts" for r in bd.read_symbols( g2 ) )
     assert bd.is_fresh( spec, out ) is True
@@ -270,8 +270,32 @@ def test_a_change_of_extractor_logic_version_is_a_pin_algorithm_change( tmp_path
     bd.build( root, out )
     assert bd.is_fresh( spec, out ) is True
     monkeypatch.setattr( bd, "EXTRACTOR_LOGIC", "999" )                                   # someone edited extract_python and bumped it
+    monkeypatch.setattr( bd, "logic_on_disk", lambda: "999" )                              # and the process runs that code
     assert bd.is_fresh( spec, out ) is False
     assert ".x999" in bd.read_header( bd.ensure( root, out ) )[ "pin_algorithm" ]
+
+
+def test_a_process_running_older_extractor_code_than_the_disk_refuses_to_build( tmp_path, monkeypatch ):
+    """
+    A server started before an extractor fix must not point `current` at an old index.
+
+    On 2 Dec a stale seat's server rebuilt the mobile index and named the generation from its old logic id.
+    That old folder was already there, so the build kept it and pointed `current` back at it.
+    """
+    root = make_repo( tmp_path ); spec = sp.spec_for( root ); out = tmp_path / "out"
+    new  = bd.EXTRACTOR_LOGIC
+    monkeypatch.setattr( bd, "EXTRACTOR_LOGIC", "0ld000" ); monkeypatch.setattr( bd, "logic_on_disk", lambda: "0ld000" )
+    old_gen = bd.build( root, out )[ "gen_dir" ].name                                     # the index the old code built, still on disk
+    monkeypatch.undo()                                                                    # the process now runs the code on disk
+    new_gen = bd.build( root, out )[ "gen_dir" ].name                                     # the fix lands and someone rebuilds
+    assert new_gen != old_gen and os.readlink( out / "current" ) == new_gen
+    monkeypatch.setattr( bd, "EXTRACTOR_LOGIC", "0ld000" )                                # a process that loaded the old code
+    assert bd.is_fresh( spec, out ) is False                                              # so its search asks for a build
+    with pytest.raises( StaleExtractorLogic, match=f"loaded extractor logic x0ld000, but the code on disk is x{new}; restart it" ) as refused:
+        bd.ensure( root, out )
+    assert ( refused.value.loaded, refused.value.on_disk ) == ( "0ld000", new )
+    assert os.readlink( out / "current" ) == new_gen                                      # `current` still names the new code's index
+    assert sorted( g.name for g in out.glob( "gen-*" ) ) == sorted( [ old_gen, new_gen ] ) and not list( out.glob( ".tmp-*" ) )
 
 
 def test_prune_removes_only_old_tmp_directories( tmp_path ):

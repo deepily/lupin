@@ -59,6 +59,9 @@ def parse_args( argv ):
     p.add_argument( "--base-url",     default=os.environ.get( "LUPIN_SCHEDULE_BASE_URL", "http://localhost:8000" ) )
     p.add_argument( "--auto-fix",     action="store_true", help="enable TFE auto-dispatch for this run" )
     p.add_argument( "--dry-run",      action="store_true", help="queue the job but skip the pytest subprocess" )
+    p.add_argument( "--repo",         default=None,  help="a registered repo other than lupin: run its merge gates (doclint, reuse, repo-command, docstring-presence) in a detached copy" )
+    p.add_argument( "--repo-ref",     default=None,  help="with --repo, the commit to measure; default HEAD of its checkout" )
+    p.add_argument( "--repo-base",    default=None,  help="with --repo, the branch the work merges into; default main or origin/main" )
     p.add_argument( "--env",          action="append", default=[], metavar="KEY=VALUE",
                     help="environment variable for this run's pytest process; repeatable; "
                          f"the name must start with one of {', '.join( TestSuiteJob._ENV_VAR_ALLOWED_PREFIXES )}" )
@@ -101,6 +104,7 @@ def build_payload( args ):
     Ensures:
         - returns the JSON body for /api/v2/submit, omitting unset optional fields
         - --env pairs travel as args.env_vars; with none given the field is absent
+        - --repo, --repo-ref and --repo-base travel only when given
 
     Raises:
         - ValueError from parse_env for a malformed or refused --env pair
@@ -113,6 +117,9 @@ def build_payload( args ):
         auto_fix_on_failure = args.auto_fix,
         env_vars            = parse_env( args.env ),
         scheduled_at        = args.scheduled_at,
+        repo                = args.repo,
+        repo_ref            = args.repo_ref,
+        repo_base           = args.repo_base,
     )
 
 

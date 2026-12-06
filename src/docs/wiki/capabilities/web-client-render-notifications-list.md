@@ -1,10 +1,9 @@
 ---
 capability: web-client-render-notifications-list
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - src.lupin_app.static.js.multiplexer.render.NotificationsListRenderer.DEFAULT_SENDER_SORT@8a10989f41
   - src.lupin_app.static.js.multiplexer.render.NotificationsListRenderer.defaultReportFailure@b2faad76d3
-  - src.lupin_app.static.js.multiplexer.render.NotificationsListRenderer.defaultProxyRatifyOpener@7608551fa4
   - src.lupin_app.static.js.multiplexer.render.NotificationsListRenderer.cardSignature@ea206aa28a
   - src.lupin_app.static.js.multiplexer.render.NotificationsListRenderer.paintVolatileHeader@2b2a1eba34
   - src.lupin_app.static.js.multiplexer.render.NotificationsListRenderer.paintVolatileState@a5ee21e139
@@ -23,7 +22,7 @@ pins:
 These two renderers draw the sender cards and the section header controls of the notifications pane.
 
 - `DEFAULT_SENDER_SORT` orders sender cards by newest activity first. A boot-time comparator option replaces it.
-- `defaultReportFailure` writes an error line to the debug sink, which feeds the console and panel, then raises an alert. `defaultProxyRatifyOpener` opens `/app/admin/proxy-ratify` in the tab named `lupin-proxy-ratify`.
+- `defaultReportFailure` writes an error line to the debug sink, which feeds the console and panel, then raises an alert.
 - `createNotificationsListRenderer` needs `eventBus` and `stores`. Timezone, sort, API and confirm hooks are optional. It returns the renderer.
 - `cardSignature` returns the card's HTML with the active class, active dot and status glyph blanked, then restores them.
 - `paintVolatileHeader` copies those three parts from a fresh card. `paintVolatileState` sets them from an active flag and the last-active time.

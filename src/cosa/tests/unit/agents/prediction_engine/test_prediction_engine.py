@@ -268,7 +268,7 @@ def test_get_embedding_store_success( engine, monkeypatch ):
         def __init__( self, **kwargs ):
             captured.update( kwargs )
     monkeypatch.setattr(
-        "cosa.agents.decision_proxy.proxy_decision_embeddings.ProxyDecisionEmbeddings",
+        "cosa.agents.prediction_engine.proxy_decision_embeddings.ProxyDecisionEmbeddings",
         FakeProxy,
     )
     store = engine._get_embedding_store()
@@ -283,7 +283,7 @@ def test_get_embedding_store_failure_returns_none( engine, monkeypatch ):
     def boom( **kwargs ):
         raise RuntimeError( "no store" )
     monkeypatch.setattr(
-        "cosa.agents.decision_proxy.proxy_decision_embeddings.ProxyDecisionEmbeddings",
+        "cosa.agents.prediction_engine.proxy_decision_embeddings.ProxyDecisionEmbeddings",
         boom,
     )
     engine.debug = True

@@ -23,6 +23,9 @@ _MISSING_CODE = "3D000"
 _DENIED_CODE  = "42501"
 _BUSY_CODE    = "55006"
 
+# ends the one backend named by :pid and waits up to 5 s for it, for a test that must lose its own connection
+TERMINATE_ONE_BACKEND_SQL = "SELECT pg_terminate_backend( :pid, 5000 )"
+
 
 def clone_server_url():
     """

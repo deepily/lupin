@@ -11,12 +11,13 @@
          this slice (monolith de-duplication is a later, separately-verified pass).
          See src/rnd/v0.1.9/2026.06.19-multiplexer-layout-parity-methodology/. -->
     <link rel="stylesheet" href="/static/css/shared/notifications-surface.css">
-    <link rel="stylesheet" href="/static/css/notifications.css?v=f5a3a9e1f50c">
+    <link rel="stylesheet" href="/static/css/notifications.css?v=81aef42bd838">
     <link rel="stylesheet" href="/static/css/lupin-nav.css">
     <link rel="stylesheet" href="/static/css/broadcast-panel.css?v=1faeb24503c1">
     <link rel="stylesheet" href="/static/css/task-list.css?v=3e4a2517086b">
     <link rel="stylesheet" href="/static/css/epic-board.css?v=864498666830">
     <link rel="stylesheet" href="/static/css/background-jobs-legacy.css?v=ace323a918be">
+    <link rel="stylesheet" href="/static/css/shared/fleet-map.css?v=6d9ad9959114">
 </head>
 <body>
     <!-- Master-detail two-pane shell (2026-05-21 — see
@@ -720,6 +721,13 @@
                                 title="Keep place: stop new cards from scrolling the list back to the top while you read">
                             📌 Keep place
                         </button>
+                        <button type="button"
+                                class="fleet-map-globe"
+                                id="fleet-map-globe-btn"
+                                data-testid="fleet-map-globe-btn"
+                                disabled
+                                aria-label="Open the fleet map"
+                                title="Fleet map: who is doing what, and what waits on you">🌐</button>
                     </div>
                 </div>
 
@@ -1553,6 +1561,10 @@
                     type="button"
                     title="Close pane">×</button>
         </div>
+        <!-- Row 0c23fb54: the action-required card is lifted here, above the body, so the
+             abstract or document stays visible below it. Hidden while no card is lifted. -->
+        <div class="content-pane-action-slot" id="content-pane-action-slot"
+             data-testid="notifications-content-pane-action-slot" hidden></div>
         <div class="content-pane-body" id="content-pane-body" data-testid="notifications-content-pane-body">
             <!-- Dynamic content: rendered markdown for abstracts, or an iframe for doc-links -->
         </div>
@@ -1612,6 +1624,15 @@
     <script type="module" src="/static/js/shared/task-create.js?v=675efde3d576"></script>
     <script type="module" src="/static/js/shared/agent-select.js?v=a3e0634d210d"></script>
     <script type="module" src="/static/js/shared/arg-interview.js?v=a49bb916b20f"></script>
+    <!-- The operator's typed message to a seat, shared with the multiplexer. Publishes
+         window.LUPIN_OPERATOR_MESSAGE, read by notifications.js when Send is clicked. -->
+    <script type="module" src="/static/js/shared/operator-message.js?v=e3cd85f339eb"></script>
+    <!-- The TTS preview limiter, shared with the multiplexer. Publishes window.LUPIN_TTS_PREVIEW,
+         read by notifications.js when a notification is queued for speech. -->
+    <script type="module" src="/static/js/shared/tts-preview.js?v=21bffbcc400a"></script>
+    <!-- The fleet map overlay, shared with the multiplexer. Publishes window.LUPIN_FLEET_MAP,
+         read by notifications.js when the globe is clicked. -->
+    <script type="module" src="/static/js/shared/fleet-map.js?v=528dd141b5f7"></script>
     <!-- 🔴 CACHE TOKENS PICKED BY THE MERGER, BY HAND, 2026-09-04 (john) — per the
          standing ruling in 0da963f4: this value belongs to whoever merges, not to
          either author, because two authors both bumping it is what produced that
@@ -1640,14 +1661,14 @@
          that is commit 2033c006 from this morning, and 1a958c49 before it, the
          SAME defect twice in one day. Nothing enforces this yet; the stale-bundle
          gate on row 75044ab5 is the fix. Until it lands, this line is the fix. -->
-    <script src="/static/js/notifications.js?v=1331439b5cad"></script>
+    <script src="/static/js/notifications.js?v=eec31850427f"></script>
     <!-- broadcast-panel.js 20260904d → 20260926a: row 319c57a3 (merged 29ae2d0ab) changed
          its bytes — a chip click now inserts exactly `@name`. Bumped by the merger. -->
     <script src="/static/js/broadcast-panel.js?v=02bdb607cf2a"></script>
     <!-- cron-jobs.js: rows 063fc1a8, c80ef763. Loads BEFORE background-jobs.js, which calls it. Token = first 12 hex of the file's sha256; bump it whenever the bytes change. -->
     <script src="/static/js/cron-jobs.js?v=37c6784b8770"></script>
     <!-- background-jobs.js: rows d540113f, c80ef763. Token = first 12 hex of the file's sha256; bump it whenever the bytes change. -->
-    <script src="/static/js/background-jobs.js?v=2b1b0946b3b1"></script>
+    <script src="/static/js/background-jobs.js?v=4dc2251cd77f"></script>
     <script>
         // Accordion sections whose open/closed state survives page reloads.
         // Design: src/rnd/v0.1.7/2026.05.21-recent-activity-filter-and-focus-bar-chronological-lock.md

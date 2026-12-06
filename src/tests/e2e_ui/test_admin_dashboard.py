@@ -39,13 +39,13 @@ class TestAdminDashboardLayout:
 
     def test_dashboard_shows_all_cards( self, admin_page ):
         """
-        Admin dashboard renders all four management cards.
+        Admin dashboard renders both management cards.
 
         Requires:
             - Admin-authenticated session
 
         Ensures:
-            - Users, Snapshots, Ratify, and Trust cards are all visible
+            - Users and Snapshots cards are both visible
         """
         admin_page.goto( f"{BASE_URL}/app/admin" )
         admin_page.wait_for_load_state( "networkidle" )
@@ -53,8 +53,6 @@ class TestAdminDashboardLayout:
         card_ids = [
             "admin-dash-card-users",
             "admin-dash-card-snapshots",
-            "admin-dash-card-ratify",
-            "admin-dash-card-trust",
         ]
 
         for card_id in card_ids:
@@ -118,40 +116,6 @@ class TestAdminDashboardNavigation:
         admin_page.get_by_test_id( "admin-dash-card-snapshots" ).click()
         admin_page.wait_for_url( "**/snapshots**", timeout=5000 )
         assert "/snapshots" in admin_page.url
-
-    def test_ratify_card_navigates( self, admin_page ):
-        """
-        Clicking Ratify card navigates to ratification page.
-
-        Requires:
-            - Admin-authenticated session
-
-        Ensures:
-            - Navigation goes to /app/admin/proxy-ratify
-        """
-        admin_page.goto( f"{BASE_URL}/app/admin" )
-        admin_page.wait_for_load_state( "networkidle" )
-
-        admin_page.get_by_test_id( "admin-dash-card-ratify" ).click()
-        admin_page.wait_for_url( "**/proxy-ratify**", timeout=5000 )
-        assert "/proxy-ratify" in admin_page.url
-
-    def test_trust_card_navigates( self, admin_page ):
-        """
-        Clicking Trust card navigates to trust dashboard page.
-
-        Requires:
-            - Admin-authenticated session
-
-        Ensures:
-            - Navigation goes to /app/admin/proxy-dashboard
-        """
-        admin_page.goto( f"{BASE_URL}/app/admin" )
-        admin_page.wait_for_load_state( "networkidle" )
-
-        admin_page.get_by_test_id( "admin-dash-card-trust" ).click()
-        admin_page.wait_for_url( "**/proxy-dashboard**", timeout=5000 )
-        assert "/proxy-dashboard" in admin_page.url
 
 
 # ---------------------------------------------------------------------------

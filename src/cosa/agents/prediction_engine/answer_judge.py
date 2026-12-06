@@ -198,15 +198,16 @@ def check_identity( recorded, current ):
     Refuse a judge that is not the recorded one.
 
     Requires:
-        - recorded and current carry IDENTITY_FIELDS
+        - recorded and current carry IDENTITY_FIELDS, and may carry more, as a split judge's identity does
 
     Ensures:
-        - returns None when all three agree
+        - returns None when both carry the same fields with the same values
 
     Raises:
-        - JudgeHashMismatch naming every field that differs
+        - JudgeHashMismatch naming every field that differs or that only one of them carries
     """
-    differs = [ field for field in IDENTITY_FIELDS if recorded[ field ] != current[ field ] ]
+    fields  = list( IDENTITY_FIELDS ) + sorted( ( set( recorded ) | set( current ) ) - set( IDENTITY_FIELDS ) )
+    differs = [ field for field in fields if field not in recorded or field not in current or recorded[ field ] != current[ field ] ]
     if differs: raise JudgeHashMismatch( "refusing to score: the judge differs from the recorded one in " + ", ".join( differs ) )
 
 
@@ -233,7 +234,7 @@ def request_settings( options ):
 
 def make_judge( model=None, complete=model_transport.complete_sync, query_fn=None, rubric_path=None, expected_identity=None ):
     """
-    Build the judge( predicted_text, actual_text, asked ) that the comparators call.
+    Build the judge that the comparators call, which takes a stance it ignores.
 
     Requires:
         - model is a model id, or None for judge_model()
@@ -242,8 +243,9 @@ def make_judge( model=None, complete=model_transport.complete_sync, query_fn=Non
         - expected_identity is None, or a recorded judge_identity
 
     Ensures:
-        - returns judge( predicted_text, actual_text, asked ), each a string or None; asked has no default, so a
-          caller with no question says so
+        - returns judge( predicted_text, actual_text, asked, stance=None ), each a string or None; asked has no
+          default, so a caller with no question says so; stance is accepted so a caller can treat this judge and
+          answer_tagger's split judge alike, and it changes nothing here
         - the judge returns parse_verdict's dict plus raw_reply, identity and request_settings
         - two empty texts pass with no model call, and then raw_reply and request_settings are None
         - request_settings is read from the request the transport sent, and is None when complete sent none
@@ -260,7 +262,7 @@ def make_judge( model=None, complete=model_transport.complete_sync, query_fn=Non
     if expected_identity is not None: check_identity( expected_identity, identity )
     send     = sdk_query if query_fn is None else query_fn
 
-    def judge( predicted_text, actual_text, asked ):
+    def judge( predicted_text, actual_text, asked, stance=None ):
         """Ask the model about one pair of texts, shown what was asked, and read its verdict."""
         predicted, actual = predicted_text or "", actual_text or ""
         if not predicted.strip() and not actual.strip():

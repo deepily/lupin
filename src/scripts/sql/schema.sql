@@ -174,63 +174,14 @@ CREATE INDEX IF NOT EXISTS idx_job_history_job_type ON job_history(job_type);
 CREATE INDEX IF NOT EXISTS idx_job_history_created_at ON job_history(created_at DESC);
 
 -- ============================================================================
--- Decision-proxy + prediction + server-lifecycle tables.
--- Added by migration e5f6a7b8c9d0 (migration<->ORM drift fix). These four
+-- Prediction and server-lifecycle tables.
+-- Added by migration e5f6a7b8c9d0 (migration<->ORM drift fix). These
 -- tables previously existed in deployed DBs only because the app-boot
 -- auto-migrator bootstraps via Base.metadata.create_all; the migration chain
 -- now creates them so a pure `alembic upgrade head` reaches ORM parity.
--- Maps to ProxyDecision / TrustState / PredictionLog / ServerLifecycle in
+-- Maps to PredictionLog / ServerLifecycle in
 -- src/cosa/rest/postgres_models.py.
 -- ============================================================================
-
--- Table: proxy_decisions
-CREATE TABLE IF NOT EXISTS proxy_decisions (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    notification_id VARCHAR(255) NOT NULL,
-    domain VARCHAR(50) NOT NULL,
-    category VARCHAR(100) NOT NULL,
-    question TEXT NOT NULL,
-    sender_id VARCHAR(255),
-    action VARCHAR(50) NOT NULL,
-    decision_value TEXT,
-    confidence FLOAT,
-    trust_level INTEGER NOT NULL,
-    reason TEXT,
-    ratification_state VARCHAR(50) NOT NULL DEFAULT 'not_required',
-    ratified_by VARCHAR(255),
-    ratified_at TIMESTAMP WITH TIME ZONE,
-    ratification_feedback TEXT,
-    metadata_json JSONB,
-    data_origin VARCHAR(50) NOT NULL DEFAULT 'organic',
-    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
-);
-
-CREATE INDEX IF NOT EXISTS idx_proxy_decisions_domain ON proxy_decisions(domain);
-CREATE INDEX IF NOT EXISTS idx_proxy_decisions_category ON proxy_decisions(category);
-CREATE INDEX IF NOT EXISTS idx_proxy_decisions_action ON proxy_decisions(action);
-CREATE INDEX IF NOT EXISTS idx_proxy_decisions_ratification ON proxy_decisions(ratification_state);
-CREATE INDEX IF NOT EXISTS idx_proxy_decisions_created_at ON proxy_decisions(created_at);
-CREATE INDEX IF NOT EXISTS idx_proxy_decisions_domain_category ON proxy_decisions(domain, category);
-CREATE INDEX IF NOT EXISTS idx_proxy_decisions_data_origin ON proxy_decisions(data_origin);
-
--- Table: trust_states
-CREATE TABLE IF NOT EXISTS trust_states (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    user_email VARCHAR(255) NOT NULL,
-    domain VARCHAR(50) NOT NULL,
-    category VARCHAR(100) NOT NULL,
-    trust_level INTEGER NOT NULL,
-    total_decisions INTEGER NOT NULL,
-    successful_decisions INTEGER NOT NULL,
-    rejected_decisions INTEGER NOT NULL,
-    circuit_breaker_state JSONB,
-    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
-    updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
-);
-
-CREATE INDEX IF NOT EXISTS idx_trust_states_user_domain ON trust_states(user_email, domain);
-CREATE INDEX IF NOT EXISTS idx_trust_states_category ON trust_states(category);
-CREATE UNIQUE INDEX IF NOT EXISTS idx_trust_states_user_domain_category ON trust_states(user_email, domain, category);
 
 -- Table: prediction_log
 CREATE TABLE IF NOT EXISTS prediction_log (

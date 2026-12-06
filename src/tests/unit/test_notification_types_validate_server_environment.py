@@ -1,7 +1,7 @@
 """
 Unit tests for validate_server_environment.
 
-It is the one URL check that notify_user and notify_user_async both delegate to.
+It is the one URL check that the notify_user_async wrapper delegates to.
 """
 
 from unittest.mock import patch
@@ -9,7 +9,7 @@ from unittest.mock import patch
 import pytest
 
 from lupin_cli.notifications import notification_types as nt
-from lupin_cli.notifications import notify_user, notify_user_async
+from lupin_cli.notifications import notify_user_async
 
 
 def run( monkeypatch, url, capsys ):
@@ -55,11 +55,10 @@ class TestValidateServerEnvironment:
         assert "  - Error parsing server URL: URL parsing failed\n" in out
 
 
-class TestBothCliWrappersDelegate:
+class TestCliWrapperDelegates:
 
-    @pytest.mark.parametrize( "module", [ notify_user, notify_user_async ] )
     @pytest.mark.parametrize( "answer", [ True, False ] )
-    def test_validate_environment_returns_the_shared_helpers_answer( self, module, answer ):
-        with patch.object( module, "validate_server_environment", return_value=answer ) as helper:
-            assert module.validate_environment() is answer
+    def test_validate_environment_returns_the_shared_helpers_answer( self, answer ):
+        with patch.object( notify_user_async, "validate_server_environment", return_value=answer ) as helper:
+            assert notify_user_async.validate_environment() is answer
         helper.assert_called_once_with()

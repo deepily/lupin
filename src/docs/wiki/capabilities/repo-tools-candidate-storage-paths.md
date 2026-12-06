@@ -1,6 +1,6 @@
 ---
 capability: repo-tools-candidate-storage-paths
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.repo.symindex.candidates.storage_paths.build_config@2edbd2a3b5
   - cosa.repo.symindex.candidates.storage_paths.data_subdir@7c43fa990b
@@ -8,7 +8,8 @@ pins:
   - cosa.repo.symindex.candidates.storage_paths.search_interpreter@728770d5c6
   - cosa.repo.symindex.candidates.storage_paths.main_checkout@5967b0a20d
   - cosa.repo.symindex.candidates.storage_paths.handoff_dir@0c6e18e1da
-  - cosa.repo.symindex.candidates.storage_paths.container_path@d87be61ec8
+  - cosa.repo.symindex.candidates.storage_paths.container_path@f6dabefdc8
+  - cosa.repo.symindex.candidates.storage_paths.registered_checkout@af2853383a
   - cosa.repo.symindex.candidates.storage_paths.purpose_label@8981cc9f26
   - cosa.repo.symindex.candidates.storage_paths.shortlist_arm@70d5d06fa0
   - cosa.repo.symindex.candidates.storage_paths.need_expansion_enabled@093009df42
@@ -31,10 +32,9 @@ Every location of the candidate stage comes from an INI key, and an environment 
 ## Handoff to a container
 - `main_checkout( root )` resolves a worktree to its parent checkout, which the containers mount.
 - `handoff_dir( root )` is where the purpose-line job's request and response files are exchanged. An INI value is relative to the main checkout; an override must be absolute.
-- `container_path( host_path, root )` translates a host path under the main checkout to the container's path, or raises `HANDOFF_NOT_IN_CONTAINER`.
+- `container_path( host_path, root )` translates a host path under the main checkout to the container's path. A path under the reuse-review data folder of Lupin or a registered second repo is returned as it is. Any other path raises `HANDOFF_NOT_IN_CONTAINER`.
+- `registered_checkout( root )` returns the `external repo <name> path` value of a second repo, and `None` for Lupin or a repo with no such value.
 
-## Shortlist arm
+## Shortlist arm and need expansion
 - `shortlist_arm( default, config=None, environ=None )` returns the search arm the shipped stage runs. `LUPIN_REUSE_CANDIDATE_ARM` wins when set and not blank. Otherwise the INI key `reuse candidate shortlist arm` is used, and otherwise `default`. The name is stripped and not checked here, because the stage refuses an unknown arm. It raises `DEPENDENCY_MISSING` when the INI must be read and no manager can be built.
-
-## Need expansion
 - `need_expansion_enabled( config=None, environ=None )` says whether the stage expands each need first. `LUPIN_REUSE_CANDIDATE_NEED_EXPANSION` decides alone when set. Otherwise the INI key `reuse candidate need expansion enabled` is used, and only `true`, `1`, `yes` or `on` turn it on. The shipped key is `true`. `need_expansion_protected_head( config=None, environ=None )` returns how many of the plain need's top ids an expanded shortlist keeps. `LUPIN_REUSE_CANDIDATE_NEED_EXPANSION_PROTECTED_HEAD`, then the INI key `reuse candidate need expansion protected head`, then 64. A value that is not a whole number of 0 or more raises `PROTECTED_HEAD_INVALID`.

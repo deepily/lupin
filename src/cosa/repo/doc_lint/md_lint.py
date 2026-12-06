@@ -13,7 +13,8 @@ import sys
 from .cli import run_linter
 from .links import design_path_findings, markdown_link_findings
 from .marker_counts import FRONTMATTER, HTML_COMMENT, WORD_REGEX, count_markers, rates_per_thousand
-from .text_rules import Finding, defined_labels, defined_steps, lint_text
+from .text_rules import CODE_SPAN, Finding, defined_labels, defined_steps, lint_text
+from .waivers import REASON_WORD
 
 REFERENCE_MAX_WORDS = 1500
 CAPABILITY_MAX_LINES = 40
@@ -25,6 +26,7 @@ BARE_SECTION_MESSAGE = re.compile( "^section reference '\u00a7(.*)' has no path$
 NUMBERED_PART      = re.compile( r"^\d{2}-.+\.md$" )
 NUMBERED_HEADING     = re.compile( r"^#{1,6}[ \t]+(\d+(?:\.\d+)*)\.?(?:[ \t]|$)", re.MULTILINE )
 FENCE_OPENER        = re.compile( r"^[ \t]*(`{3,}|~{3,})" )
+PAGE_WAIVER         = re.compile( r"<!--\s*doc-lint:\s*waive\s+(?P<rule>[a-z0-9-]+)\s*--\s*(?P<reason>.*?)\s*-->" )   # the marker an onboarded repo's own Markdown gate reads
 
 
 def _blank( match ):
@@ -200,6 +202,48 @@ def sibling_resolved( findings, prose, siblings ):
         if section is not None and section.group( 1 ) in numbers: continue
         kept.append( finding )
     return kept
+
+
+def page_waivers( source ):
+    """
+    Read a page's same-line waiver markers, as an onboarded repo's Markdown gate reads them.
+
+    waivers.waiver_state reads the bare Python form; this reads the HTML-comment form, with free spacing.
+
+    Requires:
+        - source is markdown text
+
+    Ensures:
+        - returns { ( line, rule ): reason } for each `<!-- doc-lint: waive <rule> -- <reason> -->` whose reason holds a word of three letters or more
+        - a marker with no such word is not returned, so it waives nothing
+        - a marker inside a closed fenced block or a code span is text, not a waiver
+
+    Raises:
+        - nothing
+    """
+    found = {}
+    for number, text in enumerate( blank_fences( source ).split( "\n" ), 1 ):
+        for m in PAGE_WAIVER.finditer( CODE_SPAN.sub( lambda span: " " * len( span.group( 0 ) ), text ) ):
+            if REASON_WORD.search( m.group( "reason" ) ): found[ ( number, m.group( "rule" ) ) ] = m.group( "reason" )
+    return found
+
+
+def lint_source_with_waivers( path, source, root=None ):
+    """
+    Lint one markdown page of an onboarded repo, dropping each finding its own line waives.
+
+    Requires:
+        - the arguments are those of lint_source
+
+    Ensures:
+        - returns lint_source's findings less each one whose ( line, rule ) a page_waivers marker names
+        - a marker covers its own line and its own rule, and nothing else
+
+    Raises:
+        - nothing
+    """
+    found = page_waivers( source )
+    return [ f for f in lint_source( path, source, root ) if ( f.line, f.rule ) not in found ]
 
 
 def lint_source( path, source, root=None, stats=None ):

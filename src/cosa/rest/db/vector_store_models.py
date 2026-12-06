@@ -106,6 +106,8 @@ class InputAndOutput( Base ):
     output_final:           Mapped[Optional[str]]  = mapped_column( Text )
     output_final_embedding: Mapped[Optional[list]] = mapped_column( Vector( EMBEDDING_DIM ) )
     solution_path_wo_root:  Mapped[Optional[str]]  = mapped_column( Text )
+    # The account the row was written for; NULL when the caller has no signed-in user, and on rows older than the column.
+    user_id:                Mapped[Optional[str]]  = mapped_column( Text )
 
     # NO vector index — EXACT-scan ruling (Rick, 2026-07-07 cutover; migration
     # e1f2a3b4c5d6): the live table is 97.2% duplicate vectors, which traps HNSW
@@ -233,12 +235,11 @@ class QueryLog( Base ):
 
 
 # =========================================================================== #
-# 7. prediction_decisions — decision-proxy VECTOR store (the proxy_decisions
-#    table is a SEPARATE relational log with no vector search). question_embedding IS ANN-searched (HNSW dot). Mirrored 1:1 — NOT
-#    folded into proxy_decisions (that unification is a future Lane C decision).
+# 7. prediction_decisions — the forecaster's vector store. question_embedding is ANN-searched (HNSW dot).
 # =========================================================================== #
 class PredictionDecision( Base ):
-    """decision-proxy embedding store; question_embedding ANN-searched (HNSW dot)."""
+    """Forecaster embedding store; question_embedding ANN-searched (HNSW dot)."""
+
     __tablename__ = "prediction_decisions"
 
     id:                 Mapped[str]            = mapped_column( String( 255 ), primary_key=True )

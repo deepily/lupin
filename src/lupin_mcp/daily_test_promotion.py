@@ -1,7 +1,11 @@
 """
-Promote the newest merged build to the cloud test VM once a day, then smoke it.
+Promote the newest merged build to the cloud test VM, then smoke it.
 
-One run goes in this order. It picks the head of the working branch. A stored last-promoted sha equal to the
+The host watcher starts a run for a new tip of the working branch at the next promotion window. The windows are the
+`test promotion windows` key: 10:00, 13:00, 16:00 and 19:00 in the app time zone. A daily cron entry is the backstop.
+
+One run goes in this order. It picks the head of the working branch, the branch the main checkout has out
+(`--branch current`). It never guesses one from the wip-* names. A stored last-promoted sha equal to the
 pick ends the run with no VM contact. Otherwise it starts the VM if it is not running and reads the sha the
 VM runs. An equal sha ends the run. A busy test server on the VM defers the run. Anything else is a deploy
 through `lupin-vm.sh` deploy, then a short smoke. A failed deploy or smoke rolls back to the sha the VM ran
@@ -12,12 +16,20 @@ schema at head, the roles and a tester login. The login is checked on the VM fro
 job holds no credential, passes none on a command line and sends none over the network.
 
 A row is filed only when a person must decide. The cases are a failed promotion, a rollback that also failed and a VM that cannot be reached.
-Another is a VM that stayed behind the branch for STALE_DAYS days. Deferrals count toward those days.
+A lapsed gcloud login on this host is named as that, not as an unreachable VM or a busy one. A failed rollback keeps
+its own name, and its detail adds that the login had lapsed.
+A deploy the VM refused because its tree has local changes is named as that: nothing changed there, so nothing is rolled back.
+Another is a VM that answers and holds no readable sha stamp. A run that finds that is not retried, since only a person can restore the stamp.
+The last case is a VM that stayed behind the branch for STALE_DAYS days. Deferrals count toward those days.
 
 Every wrapper call that fails writes its two output streams to a new file under FAILURE_DIR. The result line,
 the job summary and the filed row name that file.
 
-Usage:  python -m lupin_mcp.daily_test_promotion [--branch auto] [--trigger cron|reboot|hand] [--check]
+The deploy goes from DEPLOY_REF, one fixed ref outside refs/heads. No branch is made. So a hook that refuses
+new branches has nothing to judge.
+
+Usage:  python -m lupin_mcp.daily_test_promotion [--branch current|<name>] [--trigger cron|reboot|hand|landing] [--check | --tip | --landing-gate [--now N]]
+
 Exit codes: 0 for promoted, up to date, deferred or skipped; 1 for any failure.
 """
 import argparse
@@ -32,8 +44,11 @@ import sys
 
 import cosa.utils.util as cu
 from cosa.config import app_timezone
+from cosa.config.configuration_manager import MissingConfigKeyError
 from cosa.rest import job_cron
 from cosa.rest import job_registry as jr
+from cosa.utils import csv_text
+from cosa.utils import gcloud_login
 from cosa.utils import secret_redaction
 from cosa.utils.atomic_json import load_json_dict, write_json_atomic
 from lupin_mcp import duplicate_check_daily as dcd
@@ -44,30 +59,56 @@ from lupin_mcp.reuse_harness import commands
 from cosa.rest.task_store_rules import filer_created_by
 
 JOB            = "test-promotion"
-SLOT_HOUR      = 18
+SLOT_HOUR      = 19      # the last promotion window, so the daily backstop never deploys outside the windows (row f9a7a31a)
 SLOT_CRON      = f"0 {SLOT_HOUR} * * *"      # the registry's cron line; job_cron finds the last firing of it
 STALE_DAYS     = 3
 VM_SCRIPT      = "src/scripts/lupin-vm.sh"
 VM_DEPLOYED    = "/mnt/lupin-data/lupin/.deployed-ref"      # first field: the sha the last completed deploy left on the VM
-REF_PREFIX     = "promote/test-"
+DEPLOY_REF     = "refs/promote/test"      # one fixed name, moved by this job; the VM checks it out as promote/test
 KEY_PREFIX     = "epic:daily-test-promotion-"
 FAILURE_DIR    = f"io/jobs/{JOB}/failures"      # one new file for each failed step; nothing here is rewritten or pruned
+DEFERRED_TIP   = "deferred-tip"      # in the job's folder: the sha the host watcher should run again later
+UNREACHABLE_MARK = "unreachable"    # second word of that mark when the VM did not answer: the watcher then waits longer each time
 STEP_NAMES     = { "preflight": "post-preflight", "idle": "idle-read" }      # other kinds are their own step name
 SECRET_ENV     = ( "JEV_API_TOASTER", )         # deploy handles this key and its name does not read as a credential
 ROW_PRIORITY   = "P5"      # the store lets a worker file only at P5, and a stamp with no session id reads as a worker; a manager raises the row
 RUNNING        = "RUNNING"
+SAVED_MARK     = "VM_DIRTY_SAVED: patch at "      # lupin-vm.sh deploy --discard-vm-changes prints this, then the path, then "; discarding ..."
+DISCARD_FLAG   = "--discard-vm-changes"      # the promotion's deploy always passes it
+DIRTY_MARK     = "VM_DIRTY_REFUSED:"      # lupin-vm.sh deploy prints this and stops before the VM's reset
+PUSH_DIST_WARNING = "WARN: push-dist FAILED"      # lupin-vm.sh deploy warns with this on stdout and still exits 0
+STEP_FAILED_EXIT  = 6      # lupin-vm.sh deploy exits with this when a required step failed after the restart, which ran
+STEP_FAILED_MARK  = "DEPLOY FINISHED WITH FAILURES: "      # and prints this on stdout, then the failed steps
 SHA_LINE       = re.compile( r"^([0-9a-f]{40})(?:\s|$)" )      # the stamp's first field: a full sha, never the wrapper's own "[lupin-vm] + ..." log line
-TRIGGER_NAMES  = { "cron": "cron", "reboot": "boot", "hand": "hand" }
+TRIGGER_NAMES  = { "cron": "cron", "reboot": "boot", "hand": "hand", "landing": "landing" }
 TIMEOUTS       = { "status": 120, "start": 900, "suspend": 300, "stop": 300, "sha": 300, "idle": 300, "deploy": 3600, "preflight": 900 }
 
 PROMOTED       = "promoted"
+PROMOTED_STEP_FAILED = "promoted-step-failed"      # the VM took the build, but a required deploy step failed; not rolled back
 UP_TO_DATE     = "up-to-date"
 DEFERRED       = "deferred"
 CAUGHT_UP      = "already-run-this-slot"      # a boot that finds the slot served records a skipped attempt (mode caught-up), so the silence rule sees the boot ran; a failed last_attempt stays as it was, so the job still reads failing; state.json stays as it was
 ROLLED_BACK    = "rolled-back"
 ROLLBACK_FAIL  = "rollback-failed"
 VM_FAILED      = "vm-unreachable"
-SUMMARY_OF     = { PROMOTED: "clean", UP_TO_DATE: "clean", DEFERRED: "carried", ROLLED_BACK: "failed", ROLLBACK_FAIL: "failed", VM_FAILED: "failed" }
+NO_STAMP       = "vm-no-stamp"      # the VM answered and holds no readable sha stamp: nothing is deployed and the run is not retried
+LOGIN_EXPIRED  = "gcloud-login-expired"      # not retried by the watcher: gcloud_login_check starts it again once the login works
+DIRTY_REFUSED  = "refused-vm-tree-dirty"      # the VM refused the deploy and nothing changed there
+SUMMARY_OF     = { PROMOTED: "clean", PROMOTED_STEP_FAILED: "failed", UP_TO_DATE: "clean", DEFERRED: "carried", ROLLED_BACK: "failed", ROLLBACK_FAIL: "failed", VM_FAILED: "failed", NO_STAMP: "failed", LOGIN_EXPIRED: "failed", DIRTY_REFUSED: "failed" }
+
+# The promotion windows (Rick, 2 Dec 2026: fixed times instead of hourly, row f9a7a31a). The host watcher asks
+# landing_gate before it starts a run for a new tip. Run now, the 19:00 cron entry and boot never ask it.
+WINDOWS_KEY       = "test promotion windows"      # comma-separated HH:MM times in the app time zone
+WINDOW_TIME       = re.compile( r"^([01]?[0-9]|2[0-3]):([0-5][0-9])$" )
+REFLOG_STAMP      = re.compile( r"@\{(\d+)\}$" )      # `%gd` under --date=unix ends in @{<epoch>}
+BRANCH_CURRENT    = "current"      # --branch current: the branch the checkout has out
+DOCS_ONLY_DIRS    = ( "src/docs/", "src/rnd/", "src/cosa/rnd/", "io/", "history/", "todo-history/", "src/cosa/history/" )
+DOCS_ONLY_FILES   = ( "history.md", "TODO.md", "src/cosa/history.md" )
+GATE_PROMOTE      = "promote"
+GATE_WAIT         = "wait"
+GATE_SKIP         = "skip"
+GATE_REFUSE       = "refuse"      # the gate could not decide: no branch to name, or an unreadable key
+CONFIG_ENV        = "LUPIN_CONFIG_MGR_CLI_ARGS"      # names the INI files; the --landing-gate path fills it from the registry when the caller did not
 
 
 def run_command( argv, timeout ):
@@ -103,6 +144,7 @@ class Vm:
         Ensures:
             - nothing is called until a method is used
             - sha is None and phase is empty until a run sets them; they label a failure file
+            - login_lapsed and refused are False until a call shows a lapsed gcloud login or a dirty-tree refusal
         """
         self.root   = pathlib.Path( root )
         self.script = str( self.root / VM_SCRIPT )
@@ -110,6 +152,10 @@ class Vm:
         self.sha    = None
         self.phase  = ""
         self.saved  = []
+        self.patches = []
+        self.login_lapsed = False
+        self.refused      = False
+        self.step_failed  = None
 
     def call( self, kind, *args, good=None ):
         """
@@ -140,7 +186,9 @@ class Vm:
             - replaces, before writing, what secret_redaction.redact_output covers: this host's credential and SECRET_ENV values,
               values under credential names, and URL passwords
             - appends the file's path, relative to the root, to saved; a write that fails appends the reason instead and raises nothing, so the rollback goes on
+            - sets login_lapsed when err reads as a lapsed gcloud login
         """
+        if gcloud_login.login_expired( err ): self.login_lapsed = True
         step   = f"{self.phase}{STEP_NAMES.get( kind, kind )}"
         now    = datetime.datetime.now().astimezone()
         name   = f"{FAILURE_DIR}/{now:%Y%m%dT%H%M%S%f}-{step}-{( self.sha or 'no-sha' )[ :12 ]}.log"
@@ -188,23 +236,42 @@ class Vm:
         Ensures:
             - returns the first field of the first output line that starts with a 40-digit hex sha
             - skips the wrapper's own "[lupin-vm] + ..." echo, which comes first on stdout
-            - returns None when the call failed or no line carries a sha
+            - returns None when the call failed, so the VM was not reached
+            - returns "" when the call exited 0 and no line carries a sha: the VM answered and its stamp is missing or unreadable
+            - the remote command ends in `|| true`, so a missing file exits 0 and only an unreached VM exits non-zero
         """
-        code, out = self.call( "sha", "run", f"cat {VM_DEPLOYED}",
+        code, out = self.call( "sha", "run", f"cat {VM_DEPLOYED} || true",
                                good=lambda code, out: code == 0 and any( SHA_LINE.match( line.strip() ) for line in out.splitlines() ) )
         if code != 0: return None
         for line in out.splitlines():
             found = SHA_LINE.match( line.strip() )
             if found: return found.group( 1 )
-        return None
+        return ""
 
     def idle( self ):
         """Ensures: returns venue_idle's exit code there: 0 idle, 1 busy, 2 unknown, 127 not reached."""
         return self.call( "idle", "test-server", "idle", good=lambda code, out: code in ( 0, 1 ) )[ 0 ]
 
     def deploy( self, ref ):
-        """Ensures: returns True when `deploy <ref>` exited 0."""
-        return self.call( "deploy", "deploy", ref )[ 0 ] == 0
+        """
+        Deploy one ref.
+
+        Ensures:
+            - returns True when `deploy <ref>` exited 0
+            - always passes --discard-vm-changes: dev leads, so the VM's local changes are disposable, and the wrapper saves them as a patch first
+            - adds to patches the paths this deploy's output names after VM_DIRTY_SAVED, so a rollback's deploy does not erase the first one; nothing is added when the VM had no local changes
+            - sets refused when this deploy stopped because the VM's tree has local changes
+            - keeps the call's output also when it exited 0 after warning that push-dist failed, since the post
+              preflight then fails and only the deploy's own output says why the bundles were not sent
+            - sets step_failed to the steps named after STEP_FAILED_MARK when the deploy exited STEP_FAILED_EXIT and printed it, else None
+            - returns True for that exit too: the servers restarted on the new build, so a rollback would undo good code
+        """
+        code, out    = self.call( "deploy", "deploy", ref, DISCARD_FLAG, good=lambda code, out: code == 0 and PUSH_DIST_WARNING not in out )
+        self.patches += [ line.split( SAVED_MARK, 1 )[ 1 ].split( ";", 1 )[ 0 ].strip() for line in out.splitlines() if line.startswith( SAVED_MARK ) ]
+        self.refused = code != 0 and any( line.startswith( DIRTY_MARK ) for line in out.splitlines() )
+        named        = [ line.split( STEP_FAILED_MARK, 1 )[ 1 ].strip() for line in out.splitlines() if STEP_FAILED_MARK in line ]
+        self.step_failed = named[ -1 ] if code == STEP_FAILED_EXIT and named else None
+        return code == 0 or self.step_failed is not None
 
     def smoke( self ):
         """
@@ -217,6 +284,18 @@ class Vm:
         if self.call( "preflight", "preflight", "post" )[ 0 ] != 0: return "post preflight"
         if self.idle() not in ( 0, 1 ): return "test server idle read"
         return None
+
+
+def config_manager( config=None ):
+    """
+    The configuration this job reads.
+
+    Ensures:
+        - returns config when it is given, else a configuration manager built from CONFIG_ENV
+    """
+    if config is not None: return config
+    from cosa.config.configuration_manager import ConfigurationManager
+    return ConfigurationManager( env_var_name=CONFIG_ENV, silent=True, mute_splainer=True )
 
 
 def app_zone( config=None ):
@@ -233,10 +312,7 @@ def app_zone( config=None ):
         - MissingConfigKeyError when the key is absent or blank
         - InvalidAppTimezoneError when it names no zone
     """
-    if config is None:
-        from cosa.config.configuration_manager import ConfigurationManager
-        config = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS", silent=True, mute_splainer=True )
-    return app_timezone.get_app_zone( config )
+    return app_timezone.get_app_zone( config_manager( config ) )
 
 
 def due( trigger, state, now, zone ):
@@ -244,11 +320,11 @@ def due( trigger, state, now, zone ):
     Whether this entry should run.
 
     Requires:
-        - trigger is cron, boot or hand; state is the stored dict; now is aware; zone is a ZoneInfo
+        - trigger is cron, boot, hand or landing; state is the stored dict; now is aware; zone is a ZoneInfo
 
     Ensures:
-        - returns True for cron and hand
-        - returns True for boot only when no attempt is recorded since the latest 18:00 slot in zone, so a
+        - returns True for cron, hand and landing
+        - returns True for boot only when no attempt is recorded since the latest SLOT_HOUR slot (19:00) in zone, so a
           reboot never repeats a day that already ran and never skips a day the host slept through
     """
     if trigger != "boot": return True
@@ -261,13 +337,14 @@ def row_payload( kind, sha, detail, owner, extra_key=None ):
     Build the store row for one decision.
 
     Requires:
-        - kind is failed, rollback-failed, vm-unreachable or stale; sha is the picked sha; owner is a persona
+        - kind is step-failed, failed, rollback-failed, vm-unreachable, vm-no-stamp, login-expired, vm-dirty or stale; sha is the picked sha; owner is a persona
 
     Ensures:
         - returns a payload at ROW_PRIORITY whose correlation key names the kind and the sha (or extra_key), so a repeat of the same fault is one row
     """
-    titles = { "failed": "the daily promotion failed and was rolled back", "rollback-failed": "URGENT, the daily promotion failed and its rollback failed too",
-               "vm-unreachable": "the daily promotion could not reach the test VM", "stale": f"the test VM has been behind the branch for {STALE_DAYS} days" }
+    titles = { "step-failed": "a deploy step failed; the VM runs the build, not rolled back", "failed": "the daily promotion failed and was rolled back", "rollback-failed": "URGENT, the daily promotion failed and its rollback failed too",
+               "vm-unreachable": "the daily promotion could not reach the test VM", "vm-no-stamp": "the test VM has no sha stamp",
+               "login-expired": "the gcloud login on the dev host has expired", "vm-dirty": "the deploy was refused because the test VM tree has local changes", "stale": f"the test VM has been behind the branch for {STALE_DAYS} days" }
     return { "item_class": "task", "title": f"[LUPIN] Daily test promotion: {titles[ kind ]} ({sha[ :12 ]})", "project": "lupin", "body": detail, "owner_persona": owner,
              "accountable_manager": owner, "priority": ROW_PRIORITY, "created_by": filer_created_by( owner, JOB ),
              "correlation_key": f"{KEY_PREFIX}{kind}-{extra_key or sha[ :12 ]}" }
@@ -278,39 +355,49 @@ def pick_sha( root, branch ):
     The commit to promote.
 
     Requires:
-        - branch is a branch name or auto
+        - branch is BRANCH_CURRENT or a branch name
 
     Ensures:
         - returns ( branch name, full sha of its tip )
+        - current names the branch the checkout at root has out, so a newer stray wip-* branch is never taken
 
     Raises:
-        - RuntimeError when git cannot resolve the branch
+        - RuntimeError for auto, which would guess the newest wip-* branch
+        - RuntimeError when current finds no branch checked out
+        - RuntimeError naming the branch when it does not exist
     """
-    name = dcd.resolve_branch( root, branch )
-    return name, dcd.git( root, "rev-parse", f"refs/heads/{name}" )
+    if branch == dcd.BRANCH_AUTO:
+        raise RuntimeError( f"--branch {dcd.BRANCH_AUTO} guesses the newest wip-* branch; name the branch or use --branch {BRANCH_CURRENT}" )
+    name = branch
+    if branch == BRANCH_CURRENT:
+        try:
+            name = dcd.git( root, "symbolic-ref", "--short", "-q", "HEAD" )
+        except RuntimeError:
+            raise RuntimeError( f"the checkout at {root} has no current branch (HEAD is detached, or it is not a git checkout), so nothing is promoted" ) from None
+    try:
+        return name, dcd.git( root, "rev-parse", "--verify", "-q", f"refs/heads/{name}^{{commit}}" )
+    except RuntimeError:
+        raise RuntimeError( f"branch {name} does not exist in {root}, so nothing is promoted" ) from None
 
 
 def with_ref( root, sha, action ):
     """
-    Run action on a temporary branch at sha, then delete the branch.
+    Point the deploy ref at sha, then run action on it.
 
     Requires:
-        - action takes the temporary branch name and returns a value
+        - action takes the ref name and returns a value
+        - the caller holds the run lock, so no other run moves the ref during the action
 
     Ensures:
+        - DEPLOY_REF holds sha when action starts, and is left there afterwards
         - returns whatever action returns
-        - deletes the temporary branch whether action returns or raises
     """
-    name = f"{REF_PREFIX}{sha[ :12 ]}"
-    dcd.git( root, "update-ref", f"refs/heads/{name}", sha )
-    try:
-        return action( name )
-    finally:
-        dcd.git( root, "update-ref", "-d", f"refs/heads/{name}" )
+    dcd.git( root, "update-ref", DEPLOY_REF, sha )
+    return action( DEPLOY_REF )
 
 
 def holds_commit( root, sha ):
-    """Ensures: returns True when this checkout holds the commit, so it can be put on a branch."""
+    """Ensures: returns True when this checkout holds the commit, so the deploy ref can take it."""
     try:
         dcd.git( root, "cat-file", "-e", f"{sha}^{{commit}}" )
     except RuntimeError:
@@ -319,7 +406,7 @@ def holds_commit( root, sha ):
 
 
 def deploy_and_smoke( vm ):
-    """Ensures: returns a function that deploys a branch, smokes it and gives None or the stage."""
+    """Ensures: returns a function that deploys a ref, smokes it and gives None or the stage."""
     return lambda name: "deploy" if not vm.deploy( name ) else vm.smoke()
 
 
@@ -356,14 +443,21 @@ def promote( root, vm, sha, previous ):
         - previous is the sha the VM ran before the deploy, or None
 
     Ensures:
-        - returns ( result, stage, detail ) where result is promoted, rolled-back or rollback-failed
+        - returns ( result, stage, detail ) where result is promoted, promoted-step-failed, rolled-back, rollback-failed or refused-vm-tree-dirty
+        - a deploy whose required step failed after the restart, and whose smoke passed, is promoted-step-failed and not rolled back
+        - a deploy refused for local changes on the VM is not rolled back, since nothing changed there, and the detail names the fix
         - a failure rolls back to previous and smokes again; with no previous or a previous this checkout does not hold, the rollback fails and says why
-        - every temporary branch is deleted
         - labels the VM's failure files with the sha being deployed, and the rollback's with a rollback- step
     """
     vm.sha = sha
     failed = with_ref( root, sha, deploy_and_smoke( vm ) )
+    if failed is None and vm.step_failed is not None:
+        return PROMOTED_STEP_FAILED, "deploy", f"the VM now runs {sha[ :12 ]}, but the deploy reported a failed step: {vm.step_failed}"
     if failed is None: return PROMOTED, None, f"the VM now runs {sha[ :12 ]}"
+    if failed == "deploy" and vm.refused:
+        return DIRTY_REFUSED, failed, ( f"refused: VM tree has local changes, so {sha[ :12 ]} was not deployed and nothing changed on the VM; "
+                                        f"the promotion already passes {DISCARD_FLAG}, so a refusal means the wrapper did not take it; "
+                                        "commit or discard the files the output names on the VM" )
     if previous is None or not holds_commit( root, previous ):
         return ROLLBACK_FAIL, failed, f"{failed} failed on {sha[ :12 ]}; the sha the VM ran before ({previous}) is unknown here, so no rollback was possible"
     vm.sha, vm.phase = previous, "rollback-"
@@ -384,6 +478,7 @@ def settle( root, vm, sha, state, found ):
 
     Ensures:
         - returns ( result, stage, detail ); updates state with last_promoted_sha when the VM ends on sha
+        - a deploy that saved a patch of the VM's local changes names its path in detail, which the job summary and the printed line carry
     """
     if found != RUNNING and not vm.start(): return VM_FAILED, "vm-start", f"the instance was {found} and could not be started"
     current = vm.deployed_sha()
@@ -391,10 +486,32 @@ def settle( root, vm, sha, state, found ):
         state[ "last_promoted_sha" ] = sha
         return UP_TO_DATE, None, f"the VM already runs {sha[ :12 ]} (read)"
     if current is None: return VM_FAILED, "vm-sha", "the sha the VM runs could not be read"
+    if current == "": return NO_STAMP, "vm-sha", ( f"the VM answered but {VM_DEPLOYED} holds no sha, so nothing was deployed; "
+                                                   f"restore it with {VM_SCRIPT} deploy <branch>" )
     if vm.idle() != 0: return DEFERRED, "venue", f"the VM's test server is busy or unknown, so {sha[ :12 ]} waits for the next run"
     result, stage, detail = promote( root, vm, sha, current )
-    if result == PROMOTED: state[ "last_promoted_sha" ] = sha
+    if vm.patches: detail = f"{detail}; the VM had local changes, saved as a patch before the reset: {', '.join( vm.patches )}"
+    if result in ( PROMOTED, PROMOTED_STEP_FAILED ): state[ "last_promoted_sha" ] = sha
     return result, stage, detail
+
+
+def name_login( vm, result, stage, detail ):
+    """
+    Name a lapsed gcloud login as the cause of a run it stopped.
+
+    Requires:
+        - the run's calls have been made, so vm.login_lapsed is settled
+
+    Ensures:
+        - turns vm-unreachable and deferred into gcloud-login-expired when a call showed a lapsed login, keeping the old detail in brackets
+        - leaves rollback-failed as it is and adds the lapse to its detail: the VM may run the build that failed, so a person must
+          decide, and nothing may restart the run and record that build as promoted
+        - returns any other result, and any run with a working login, as it was
+    """
+    fix = f"gcloud login expired; run `{gcloud_login.FIX_COMMAND}` on the dev host"
+    if vm.login_lapsed and result == ROLLBACK_FAIL: return result, stage, f"{detail}; {fix}"
+    if not vm.login_lapsed or result not in ( VM_FAILED, DEFERRED ): return result, stage, detail
+    return LOGIN_EXPIRED, stage, f"{fix} ({detail})"
 
 
 def decide( root, vm, sha, state ):
@@ -410,13 +527,14 @@ def decide( root, vm, sha, state ):
         - any other case starts the VM when needed, reads the sha it runs and settles the run when equal
         - a busy or unknown test server defers the run
         - the VM's power state is restored before returning, in every case that started it
+        - a run stopped by a lapsed gcloud login is named so, by `name_login`
     """
     if state.get( "last_promoted_sha" ) == sha: return UP_TO_DATE, None, f"the VM already runs {sha[ :12 ]} (stored)"
     vm.sha = sha
     found  = vm.power()
-    if found is None: return VM_FAILED, "vm-status", "the instance state could not be read"
+    if found is None: return name_login( vm, VM_FAILED, "vm-status", "the instance state could not be read" )
     try:
-        return settle( root, vm, sha, state, found )
+        return name_login( vm, *settle( root, vm, sha, state, found ) )
     finally:
         if found != RUNNING: vm.restore( found )
 
@@ -429,22 +547,28 @@ def conclude( parts, now, trigger, result, stage, detail, started, state ):
         - parts holds root, store, owner, the picked sha and saved, the failure files of this run
 
     Ensures:
-        - writes the job summary and the state file
+        - writes the job summary and the state file; a promoted result also records last_promoted_at, in epoch seconds
+        - keys the vm-no-stamp, login-expired and vm-dirty rows by the day the VM fell behind, so later tips in that stretch file no second row
         - files at most one row: the failure row, else the stale row; a row that cannot be sent is named in the evidence
         - names every failure file in the row's body, the evidence and the printed line
+        - a deferred result writes the sha to DEFERRED_TIP, and a vm-unreachable result writes the sha and UNREACHABLE_MARK there
+        - any other result removes that file when it names this sha
         - returns the exit code, 0 unless the result is a failure
     """
     root, store, owner, sha = parts[ "root" ], parts[ "store" ], parts[ "owner" ], parts[ "sha" ]
     state[ "last_attempt_at" ] = js.iso_now( now )
     state[ "last_result" ]     = result
-    behind_state( state, now, result in ( DEFERRED, ROLLED_BACK, ROLLBACK_FAIL, VM_FAILED ) )
-    kind  = { ROLLED_BACK: "failed", ROLLBACK_FAIL: "rollback-failed", VM_FAILED: "vm-unreachable" }.get( result )
+    if result in ( PROMOTED, PROMOTED_STEP_FAILED ): state[ "last_promoted_at" ] = int( now.timestamp() )      # when the VM last took a build, whatever started it; the gate reads windows, not this
+    behind_state( state, now, result in ( DEFERRED, ROLLED_BACK, ROLLBACK_FAIL, VM_FAILED, NO_STAMP, LOGIN_EXPIRED, DIRTY_REFUSED ) )
+    kind  = { PROMOTED_STEP_FAILED: "step-failed", ROLLED_BACK: "failed", ROLLBACK_FAIL: "rollback-failed", VM_FAILED: "vm-unreachable", NO_STAMP: "vm-no-stamp",
+              LOGIN_EXPIRED: "login-expired", DIRTY_REFUSED: "vm-dirty" }.get( result )
     since = None if kind else stale_due( state, now )
     if since is not None: kind = "stale"
+    day   = state[ "behind_since" ][ :10 ] if result in ( NO_STAMP, LOGIN_EXPIRED, DIRTY_REFUSED ) else since[ :10 ] if since else None
     if parts[ "saved" ]: detail = f"{detail}; output: {', '.join( parts[ 'saved' ] )}"
     note = detail
     if kind is not None:
-        sent = filing.send_row( row_payload( kind, sha, detail, owner, since[ :10 ] if since else None ), store )
+        sent = filing.send_row( row_payload( kind, sha, detail, owner, day ), store )
         note = f"{detail}; row {sent[ 'outcome' ]}"
         if since is not None and sent[ "outcome" ] in ( filing.FILED, filing.ALREADY ): state[ "stale_filed_for" ] = since
     outcome = SUMMARY_OF[ result ]
@@ -452,8 +576,131 @@ def conclude( parts, now, trigger, result, stage, detail, started, state ):
                 "stage": stage if outcome == "failed" else None, "failure": result if outcome == "failed" else None, "evidence": note, "mode": result }
     js.write_summary( parts[ "summary" ], JOB, attempt, now=now )
     write_json_atomic( parts[ "state_path" ], state )
+    mark = parts[ "state_path" ].parent / DEFERRED_TIP
+    if result == DEFERRED: mark.write_text( f"{sha}\n" )
+    elif result == VM_FAILED: mark.write_text( f"{sha} {UNREACHABLE_MARK}\n" )
+    elif mark.exists() and mark.read_text().split()[ :1 ] == [ sha ]: mark.unlink()      # settled, or failed on the VM: neither is run again by itself
     print( f"test-promotion: {result}: {note}" )
     return 1 if outcome == "failed" else 0
+
+
+def is_docs_only( path ):
+    """
+    Whether one changed path is documentation that a deploy never needs.
+
+    Requires:
+        - path is repo-relative with forward slashes, as git prints it
+
+    Ensures:
+        - True for a path under one of DOCS_ONLY_DIRS, or equal to one of DOCS_ONLY_FILES
+        - False for anything else, including a markdown file elsewhere in the tree
+    """
+    return path in DOCS_ONLY_FILES or path.startswith( DOCS_ONLY_DIRS )
+
+
+def parse_windows( text ):
+    """
+    Read the promotion windows from the `test promotion windows` value.
+
+    Requires:
+        - text is the key's value: comma-separated H:MM or HH:MM times
+
+    Ensures:
+        - returns the windows as ( hour, minute ) pairs, sorted, at least one
+
+    Raises:
+        - ValueError naming the key when the list names no time, a time does not read, or a time repeats; blank entries are dropped, as split_csv does
+    """
+    times = []
+    for part in csv_text.split_csv( text ):
+        found = WINDOW_TIME.match( part )
+        if found is None: raise ValueError( f"{WINDOWS_KEY} holds {part!r} in {text!r}, which is not an HH:MM time" )
+        times.append( ( int( found.group( 1 ) ), int( found.group( 2 ) ) ) )
+    if not times: raise ValueError( f"{WINDOWS_KEY} names no time in {text!r}" )
+    if len( set( times ) ) != len( times ): raise ValueError( f"{WINDOWS_KEY} names a time twice in {text!r}" )
+    return tuple( sorted( times ) )
+
+
+def window_bounds( now_epoch, zone, windows ):
+    """
+    The promotion windows on either side of now.
+
+    Requires:
+        - windows is what parse_windows returns; zone is a ZoneInfo
+
+    Ensures:
+        - returns ( last, next ) in epoch seconds: the latest window at or before now, and the earliest after it
+        - before the day's first window, last is yesterday's final one; after the final one, next is tomorrow's first
+    """
+    today = datetime.datetime.fromtimestamp( now_epoch, zone ).date()
+    times = [ int( datetime.datetime( day.year, day.month, day.day, hour, minute, tzinfo=zone ).timestamp() )
+              for day in ( today + datetime.timedelta( days=offset ) for offset in ( -1, 0, 1 ) ) for hour, minute in windows ]
+    return max( t for t in times if t <= now_epoch ), min( t for t in times if t > now_epoch )
+
+
+def landed_at( root, branch, sha ):
+    """
+    When the branch's tip landed there.
+
+    Requires:
+        - sha is the branch's tip, as pick_sha returned it
+
+    Ensures:
+        - returns the epoch seconds of the branch's newest reflog entry when that entry moved the branch to sha: when
+          the ref moved, since a fast-forward keeps a seat's older commit date
+        - returns the commit date of sha when the reflog cannot be read or its newest entry names another commit
+    """
+    try:
+        newest, stamp = dcd.git( root, "log", "-g", "-1", "--date=unix", "--format=%H %gd", f"refs/heads/{branch}" ).split( " ", 1 )
+    except ( RuntimeError, ValueError ):
+        newest, stamp = None, ""
+    found = REFLOG_STAMP.search( stamp )
+    if newest == sha and found: return int( found.group( 1 ) )
+    return int( dcd.git( root, "log", "-1", "--format=%ct", sha ) )
+
+
+def clock( epoch, zone ):
+    """Ensures: returns epoch as HH:MM in zone, for a detail line."""
+    return datetime.datetime.fromtimestamp( epoch, zone ).strftime( "%H:%M" )
+
+
+def landing_gate( root, branch, state, now_epoch, zone, windows, changed_fn=None ):
+    """
+    Decide whether the watcher starts a landing run for the branch's tip now.
+
+    Requires:
+        - state is the job's stored dict; zone is the app zone; windows is what parse_windows returns
+        - changed_fn( root, base, head ) returns the changed paths, or None for the git diff of docs_only_diff
+
+    Ensures:
+        - returns ( verdict, sha, wait_seconds, detail ); verdict is GATE_SKIP, GATE_WAIT or GATE_PROMOTE
+        - skip: a promoted sha is stored and every path changed since it is docs-only, and at least one changed
+        - wait: the tip landed after the latest window at or before now; wait_seconds runs to the next window
+        - promote otherwise, including when no sha is stored or the diff against it fails
+        - skip is decided before wait, so a docs-only tip is set aside at once
+
+    Raises:
+        - RuntimeError from pick_sha when there is no branch to name
+    """
+    name, sha = pick_sha( root, branch )
+    last   = state.get( "last_promoted_sha" )
+    if last and last != sha:
+        if changed_fn is None:
+            from cosa.repo.doc_lint.docs_only_diff import changed_files as changed_fn
+        try:
+            paths = list( changed_fn( root, last, sha ) )
+        except RuntimeError:
+            paths = None
+        if paths and all( is_docs_only( p ) for p in paths ):
+            return GATE_SKIP, sha, 0, f"only docs changed since {last[ :12 ]} ({len( paths )} path(s))"
+    last_window, next_window = window_bounds( now_epoch, zone, windows )
+    landed = landed_at( root, name, sha )
+    if landed > last_window:
+        left = next_window - now_epoch
+        return GATE_WAIT, sha, left, ( f"{sha[ :12 ]} landed at {clock( landed, zone )}, after the {clock( last_window, zone )} window; "
+                                       f"the next window opens at {clock( next_window, zone )}, in {left}s" )
+    return GATE_PROMOTE, sha, 0, f"code changed, or nothing is stored to compare with, and it landed by the {clock( last_window, zone )} window"
+
 
 
 def run( root, now, trigger, branch, vm, store, owner, zone, check=False ):
@@ -461,19 +708,28 @@ def run( root, now, trigger, branch, vm, store, owner, zone, check=False ):
     One entry of the job.
 
     Requires:
-        - trigger is cron, boot or hand; vm is a Vm; zone is a ZoneInfo; store has query and create as the filer's store does
+        - trigger is cron, boot, hand or landing; vm is a Vm; zone is a ZoneInfo; store has query and create as the filer's store does
 
     Ensures:
         - returns the exit code
-        - holds the run lock, and a second run that finds it held exits 0 at once
+        - holds the run lock; a second run that finds it held writes its sha to DEFERRED_TIP and exits 0 at once
         - with check, prints what would happen and changes nothing, VM and files alike
+        - a branch pick_sha refuses ends the run with exit 1 and no VM contact; the job summary records it as failed at
+          pick-branch, except under check, and the printed line names why
     """
     folder     = pathlib.Path( root ) / "io" / "jobs" / JOB
     folder.mkdir( parents=True, exist_ok=True )
     state_path = folder / "state.json"
     state      = load_json_dict( state_path )
     started    = js.iso_now( now )
-    name, sha  = pick_sha( root, branch )
+    try:
+        name, sha = pick_sha( root, branch )
+    except RuntimeError as error:
+        attempt = { "started_at": started, "finished_at": js.iso_now(), "trigger": trigger, "outcome": "failed", "stage": "pick-branch",
+                    "failure": "no-branch", "evidence": str( error ), "mode": "refused" }
+        if not check: js.write_summary( str( folder / "job-summary.json" ), JOB, attempt, now=now )
+        print( f"test-promotion: refused: {error}" )
+        return 1
     if check:
         print( f"test-promotion --check: branch {name} at {sha[ :12 ]}; stored last promoted {state.get( 'last_promoted_sha' )}; "
                f"{'due' if due( trigger, state, now, zone ) else 'not due'} for {trigger}; the VM is not contacted" )
@@ -482,6 +738,7 @@ def run( root, now, trigger, branch, vm, store, owner, zone, check=False ):
         try:
             fcntl.flock( lock, fcntl.LOCK_EX | fcntl.LOCK_NB )
         except OSError:
+            ( folder / DEFERRED_TIP ).write_text( f"{sha}\n" )      # the holder may have picked an older commit
             print( "test-promotion: another run holds the lock, so this one exits" )
             return 0
         parts = { "root": root, "store": store, "owner": owner, "sha": sha, "summary": str( folder / "job-summary.json" ), "state_path": state_path, "saved": vm.saved }
@@ -511,6 +768,26 @@ def registry_owner( root ):
     return canonical_persona_key( owners[ 0 ] )
 
 
+def gate_line( root, args, now, config ):
+    """
+    The landing gate's answer for the command line.
+
+    Requires:
+        - args carries branch and now ( epoch seconds or None ); now is a datetime seam or None; config is as main takes it
+
+    Ensures:
+        - returns landing_gate's ( verdict, sha, wait, detail ) at the caller's clock, with the windows and the zone from the configuration
+        - returns ( GATE_REFUSE, "-", 0, why ) when there is no branch to name, or the windows or the zone key is missing or unreadable
+    """
+    now_s = args.now if args.now is not None else int( ( now or datetime.datetime.now().astimezone() ).timestamp() )
+    state = load_json_dict( pathlib.Path( root ) / "io" / "jobs" / JOB / "state.json" )
+    try:
+        config = config_manager( config )
+        return landing_gate( root, args.branch, state, now_s, app_zone( config ), parse_windows( config.get_required( WINDOWS_KEY ) ) )
+    except ( RuntimeError, ValueError, MissingConfigKeyError ) as error:
+        return GATE_REFUSE, "-", 0, str( error )
+
+
 def main( argv=None, environ=None, runner=run_command, store=None, now=None, config=None ):
     """
     Run the job from the command line.
@@ -520,16 +797,32 @@ def main( argv=None, environ=None, runner=run_command, store=None, now=None, con
 
     Ensures:
         - returns the exit code of run
+        - with --tip, prints the picked sha on one line and returns 0; no config, store, VM or file is touched
+        - with --landing-gate, prints gate_line's verdict, sha, wait and detail on one line and returns 0; it reads
+          state.json and the configuration and writes nothing; when environ lacks CONFIG_ENV it first adds the
+          registry bootstrap settings, as job_run does, because the watcher passes only LUPIN_ROOT
         - store None builds the live store and config None builds the configuration manager; runner and now are test seams
     """
     environ = os.environ if environ is None else environ
     parser  = argparse.ArgumentParser( description="Promote the newest merged build to the cloud test VM, then smoke it." )
-    parser.add_argument( "--branch", default=dcd.BRANCH_AUTO )
+    parser.add_argument( "--branch", default=BRANCH_CURRENT, help="current (the branch the checkout has out) or a branch name; auto is refused" )
     parser.add_argument( "--trigger", default="cron", choices=sorted( TRIGGER_NAMES ) )
     parser.add_argument( "--owner", default=None, help="the persona the failure rows are filed for; default is this job's owner in the job registry" )
     parser.add_argument( "--check", action="store_true", help="print what would happen and change nothing" )
+    parser.add_argument( "--tip", action="store_true", help="print the full sha a run would pick, and do nothing else" )
+    parser.add_argument( "--landing-gate", action="store_true", help="print the watcher's decision for the tip: verdict, sha, seconds to wait, detail" )
+    parser.add_argument( "--now", type=int, default=None, help="the caller's epoch seconds, so the gate uses the caller's clock" )
     args    = parser.parse_args( argv )
     root    = environ.get( "LUPIN_ROOT" ) or cu.get_project_root()
+    if args.tip:
+        print( pick_sha( root, args.branch )[ 1 ] )
+        return 0
+    if args.landing_gate:
+        if CONFIG_ENV not in environ:                       # the watcher's unit sets only LUPIN_ROOT; job_run fills the rest the same way
+            from cosa.rest.job_service import bootstrap_env
+            environ.update( bootstrap_env( jr.load_registry( root ), root ) )
+        print( " ".join( str( part ) for part in gate_line( root, args, now, config ) ) )
+        return 0
     now     = now or datetime.datetime.now().astimezone()
     trigger = TRIGGER_NAMES[ args.trigger ]
     owner   = args.owner or ( None if args.check else registry_owner( root ) )      # a check files no row, so it needs no owner

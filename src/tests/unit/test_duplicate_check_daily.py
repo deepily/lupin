@@ -156,7 +156,7 @@ def test_a_new_definition_is_never_paired_with_its_own_earlier_version( repo, tm
     commit( repo, { "client/a1.py": function( "a1", [ "MARKA", "MARKD" ], 3 ) }, "change a1", 2 )
     dropped = []
     real    = dd.pool_without_earlier_versions
-    monkeypatch.setattr( dd, "pool_without_earlier_versions", lambda tree, fresh, left=None: dropped.append( [ d[ "name" ] for d in fresh ] ) or real( tree, fresh, left ) )
+    monkeypatch.setattr( dd, "pool_without_earlier_versions", lambda tree, fresh, left=None, config=None: dropped.append( [ d[ "name" ] for d in fresh ] ) or real( tree, fresh, left, config ) )
     ledgers = []
     real_led = proof_cli.proof_ledger
     monkeypatch.setattr( dd.proof_cli, "proof_ledger", lambda *a, **k: ledgers.append( real_led( *a, **k ) ) or ledgers[ -1 ] )
@@ -282,7 +282,9 @@ def test_main_runs_with_the_given_parts_prints_the_json_and_returns_one_on_a_fai
     monkeypatch.setattr( dd.model_transport, "configure", lambda path=None: configured.append( path ) )
     out = []
     rc  = dd.main( [ "--cap", "10", "--root", str( repo ), "--trigger", "cron", "--claude-cli-path", "/bin/claude" ], parts=parts_of( tmp_path ), now=NOW, out=out.append )
-    assert rc == 0 and json.loads( out[ 0 ] )[ "trigger" ] == "cron"
+    first = json.loads( out[ 0 ] )
+    assert rc == 0 and first[ "trigger" ] == "cron"
+    assert first[ "changed_files" ] == dd.changed_files( str( repo ), { "start": first[ "window" ][ "start" ], "end": first[ "window" ][ "end" ] } ) != []
     bad = dd.main( [ "--cap", "10", "--root", str( repo ) ], parts=parts_of( tmp_path ), now=NOW + datetime.timedelta( hours=1 ), out=out.append )
     assert bad == 1 and json.loads( out[ 1 ] )[ "prerequisite" ] == "claude_binary" and configured == [ "/bin/claude", None ]
 
@@ -316,7 +318,9 @@ def test_git_names_the_command_when_it_fails( tmp_path ):
 
 def test_the_live_parts_are_built_without_a_call():
     parts = dd.live_parts()
-    assert set( parts ) == { "client", "backend", "data_dir", "version_fn", "verify", "structural", "filer", "auditor", "notifier", "urgent", "noter", "rows_by_mark", "cron_has_baseline" } and callable( parts[ "structural" ] )
+    assert set( parts ) == { "client", "backend", "data_dir", "version_fn", "verify", "structural", "filer", "auditor", "notifier", "urgent", "noter", "rows_by_mark", "cron_has_baseline", "repo", "job", "key_prefix", "server_wait" } and callable( parts[ "structural" ] )
+    assert ( parts[ "repo" ], parts[ "job" ], parts[ "key_prefix" ] ) == ( "lupin", "duplicate-check-lupin", "epic:dupcheck-" )
+    assert parts[ "filer" ] is dd.live_filer and parts[ "notifier" ] is dd.live_notifier and parts[ "rows_by_mark" ] is dd.live_rows_by_mark
 
 
 def lines_of( **over ):
@@ -327,7 +331,7 @@ def lines_of( **over ):
 
 def test_the_daily_line_runs_at_ten_every_day_with_trigger_cron_and_the_reboot_line_waits_after_a_boot_with_trigger_reboot():
     daily, reboot = lines_of()
-    tail = "cd /main && LUPIN_ROOT=/main PYTHONPATH=/main/src /py -m lupin_mcp.duplicate_check_daily --cap 40 --claude-cli-path /bin/claude --trigger {} >> /log/daily.log 2>&1 # duplicate-check-daily"
+    tail = "cd /main && LUPIN_ROOT=/main PYTHONPATH=/main/src /py -m lupin_mcp.duplicate_check_daily --cap 40 --claude-cli-path /bin/claude --trigger {} >> /log/daily.log 2>&1 # duplicate-check-daily-lupin"
     assert daily == "0 10 * * * " + tail.format( "cron" ) and reboot == "@reboot sleep 300 && " + tail.format( "reboot" )
 
 
@@ -344,7 +348,7 @@ def test_the_default_branch_adds_nothing_to_the_cron_lines():
 
 def test_a_given_branch_goes_into_every_cron_line_after_the_trigger():
     daily, reboot = lines_of( branch="wip-v0.2.2" )
-    tail = "cd /main && LUPIN_ROOT=/main PYTHONPATH=/main/src /py -m lupin_mcp.duplicate_check_daily --cap 40 --claude-cli-path /bin/claude --trigger {} --branch wip-v0.2.2 >> /log/daily.log 2>&1 # duplicate-check-daily"
+    tail = "cd /main && LUPIN_ROOT=/main PYTHONPATH=/main/src /py -m lupin_mcp.duplicate_check_daily --cap 40 --claude-cli-path /bin/claude --trigger {} --branch wip-v0.2.2 >> /log/daily.log 2>&1 # duplicate-check-daily-lupin"
     assert daily == "0 10 * * * " + tail.format( "cron" ) and reboot == "@reboot sleep 300 && " + tail.format( "reboot" )
 
 
@@ -494,23 +498,36 @@ def test_a_run_with_no_filer_still_writes_every_finding_with_the_eight_fields_th
         assert f[ "correlation_key" ].startswith( "epic:dupcheck-" ) and "text" not in f
 
 
-def test_the_live_filer_files_with_the_configured_manager_the_roster_and_the_live_store( monkeypatch, tmp_path ):
-    import cosa.config.configuration_manager as cm
-    import cosa.rest.voice_persona_helpers as vh
+def live_filer_calls( monkeypatch ):
+    """Ensures: stands in for the store, context and filing, and returns what was asked."""
     seen = {}
-    class Cfg:
-        def __init__( self, env_var_name ): seen[ "env" ] = env_var_name
-        def get( self, key, default=None ):
-            seen[ "key" ] = key
-            return seen.get( "value" )
-    monkeypatch.setattr( cm, "ConfigurationManager", Cfg )
-    monkeypatch.setattr( vh, "pick_declared_managers_from_env", lambda project: [ "roster-" + project ] )
+    def context( root, config=None ):
+        seen[ "root" ] = root
+        return { "triage_owner": "sam", "manager_roster": [ "Sam" ] }
+    monkeypatch.setattr( dd.chs, "repo_context", context )
     monkeypatch.setattr( dd.filing, "LiveStore", lambda: "store" )
-    monkeypatch.setattr( dd.filing, "file_findings", lambda findings, folder, store, declared, roster: ( findings, folder, store, declared, roster ) )
-    assert dd.live_filer( [ "f" ], tmp_path ) == ( [ "f" ], tmp_path, "store", "", [ "roster-lupin" ] ), "an empty setting is passed on empty, so the filer refuses it rather than guessing"
-    seen[ "value" ] = "real-manager"
-    assert dd.live_filer( [ "f" ], tmp_path )[ 3 ] == "real-manager"
-    assert seen[ "env" ] == "LUPIN_CONFIG_MGR_CLI_ARGS" and seen[ "key" ] == "duplicate check triage owner"
+    monkeypatch.setattr( dd.filing, "file_findings", lambda findings, folder, store, declared, roster, **kw: seen.update( args=( findings, folder, store, declared, roster ), **kw ) or "answer" )
+    return seen
+
+
+def test_the_live_filer_files_with_the_checked_repos_context_and_key_prefix( monkeypatch, tmp_path ):
+    seen = live_filer_calls( monkeypatch )
+    assert dd.live_filer( [ "f" ], tmp_path, root="/checkout", prefix="epic:dupcheck-x-" ) == "answer"
+    assert seen[ "args" ] == ( [ "f" ], tmp_path, "store", "sam", [ "Sam" ] )
+    assert seen[ "root" ] == "/checkout" and seen[ "prefix" ] == "epic:dupcheck-x-" and seen[ "context" ][ "triage_owner" ] == "sam"
+
+
+def test_the_live_filer_with_no_root_reads_the_project_roots_context( monkeypatch, tmp_path ):
+    seen = live_filer_calls( monkeypatch )
+    dd.live_filer( [ "f" ], tmp_path / "lupin" / "code-health" / "duplicate-check-daily" )
+    assert seen[ "root" ] == dd.cu.get_project_root() and seen[ "prefix" ] == "epic:dupcheck-"
+
+
+def test_the_live_filer_with_no_root_refuses_another_registered_repos_folder( monkeypatch, tmp_path ):
+    seen = live_filer_calls( monkeypatch )
+    with pytest.raises( ValueError, match="'lupin-mobile'" ):
+        dd.live_filer( [ "f" ], tmp_path / "lupin-mobile" / "code-health" / "duplicate-check-daily" )
+    assert seen == {}
 
 
 def test_a_filer_that_raises_is_recorded_and_the_run_still_writes_its_file_and_advances_last_success( repo, tmp_path ):
@@ -562,7 +579,7 @@ def test_a_run_with_an_auditor_records_its_answer_and_a_raising_auditor_is_recor
 def test_the_live_auditor_ties_each_finding_with_the_lookup_tools_logs_and_queues_in_its_data_folder( tmp_path, monkeypatch ):
     class Ctx: root, data, ledger = tmp_path / "root", tmp_path / "data", type( "L", ( ), { "path": tmp_path / "no-ledger.jsonl" } )()
     seen = {}
-    monkeypatch.setattr( dd.rt, "context_from_environment", lambda: Ctx )
+    monkeypatch.setattr( dd.rt, "context_from_environment", lambda root=None: Ctx )
     monkeypatch.setattr( dd.eg, "merge_call_logs", lambda folder: ( seen.setdefault( "logs", folder ) and [ "rec" ], [] ) )
     monkeypatch.setattr( dd.behaviour, "read_refusals", lambda data: [ "row" ] )
     monkeypatch.setattr( dd.tie_mod, "find_tie", lambda sid, rows, records, root, sha, heuristic: ( sid, rows, records, root, sha, heuristic ) )
@@ -582,7 +599,7 @@ def test_the_live_auditor_ties_each_finding_with_the_lookup_tools_logs_and_queue
 def test_a_baseline_finding_is_tied_without_the_heuristic_and_a_daily_one_with_it( tmp_path, monkeypatch ):
     class Ctx: root, data, ledger = tmp_path / "root", tmp_path / "data", type( "L", ( ), { "path": tmp_path / "no-ledger.jsonl" } )()
     asked = []
-    monkeypatch.setattr( dd.rt, "context_from_environment", lambda: Ctx )
+    monkeypatch.setattr( dd.rt, "context_from_environment", lambda root=None: Ctx )
     monkeypatch.setattr( dd.eg, "merge_call_logs", lambda folder: ( [], [] ) )
     monkeypatch.setattr( dd.behaviour, "read_refusals", lambda data: [] )
     monkeypatch.setattr( dd.rt, "prepare", lambda ctx: ( set(), [], "sha", "gen" ) )
@@ -698,6 +715,7 @@ def test_a_pinned_branch_idle_three_days_with_a_newer_branch_beside_it_is_refuse
     assert len( results( tmp_path ) ) == 1 and json.loads( results( tmp_path )[ 0 ].read_text() )[ "refusal" ] == dd.STALE_BRANCH
     assert not ( tmp_path / "io" / "duplicate-check-daily" / dd.LAST_SUCCESS ).exists(), "a refusal never moves last-success"
     assert len( worktrees( repo ) ) == 1, "nothing was judged, so no worktree was made"
+    assert "external repo repo duplicate check ceiling" in doc[ "reinstall" ], "the text names the key of the repo the run was on"
 
 
 def test_the_guard_runs_before_the_prerequisites_so_a_dead_endpoint_does_not_hide_a_stale_branch( repo, tmp_path ):
@@ -784,6 +802,15 @@ def test_the_live_notifier_posts_one_high_priority_alert_and_is_true_only_on_200
     assert dd.live_notifier( "s", "a", { }, query=lambda *a: ( 500, "" ), api_key=lambda: "k", target_of=lambda e: "rick@x" ) is False
 
 
+def test_the_live_notifier_names_the_job_that_sends():
+    seen  = [ ]
+    query = lambda base, key, path, params: seen.append( params[ "sender_id" ] ) or ( 200, "" )
+    seams = { "query": query, "api_key": lambda: "k", "target_of": lambda e: "rick@x" }
+    dd.live_notifier( "s", "a", { }, **seams )
+    dd.live_notifier( "s", "a", { }, job="another-job", **seams )
+    assert seen == [ "claude.code@lupin.deepily.ai#duplicate-check-daily", "claude.code@lupin.deepily.ai#another-job" ]
+
+
 def test_the_live_notifier_never_raises_on_a_missing_key_or_recipient():
     def broken( *a ): raise OSError( "no key" )
     assert dd.live_notifier( "s", "a", { }, query=lambda *a: ( 200, "" ), api_key=broken, target_of=lambda e: "r" ) is False
@@ -802,7 +829,7 @@ def test_the_live_notifier_falls_back_to_the_live_post_key_recipient_and_environ
 
 def test_the_reinstall_command_quotes_the_branch_for_the_shell():
     command = dd.reinstall_command( "/main", "/py", 300, "/bin/claude", "wip; rm -rf x" )
-    assert "set \"--branch\" to 'wip; rm -rf x' in the duplicate-check entry" in command
+    assert "set \"--branch\" to 'wip; rm -rf x' in the duplicate-check-lupin entry" in command
 
 
 def test_an_idle_pinned_branch_with_only_older_branches_beside_it_is_not_refused( repo, tmp_path ):
@@ -1004,6 +1031,15 @@ def test_the_run_lock_is_refused_while_another_process_holds_it_and_is_free_once
     with dd.run_lock( tmp_path ) as again: assert again is True, "and the lock is let go when the block ends"
 
 
+def test_a_cron_run_holding_job_runs_own_lock_still_takes_the_run_lock_and_a_second_run_is_refused( tmp_path ):
+    from lupin_mcp import job_run
+    folder = tmp_path / "duplicate-check-daily"
+    with job_run.job_lock( folder / "job-summary.json" ) as wrapper:
+        with dd.run_lock( tmp_path ) as first:
+            with dd.run_lock( tmp_path ) as second: assert ( wrapper, first, second ) == ( True, True, False )
+    assert sorted( p.name for p in folder.iterdir() ) == sorted( [ job_run.LOCK_FILE, dd.RUN_LOCK ] ), "two files, so the wrapper's lock never refuses the check it started"
+
+
 def test_a_second_run_exits_cleanly_without_running_while_one_holds_the_lock( repo, tmp_path, monkeypatch ):
     monkeypatch.setattr( dd.model_transport, "configure", lambda path=None: None )
     calls = []
@@ -1036,7 +1072,7 @@ def test_a_branch_guard_refusal_appends_a_failed_history_line_and_the_file_holds
 
 def test_a_failure_while_judging_appends_a_failed_history_line_naming_the_stage_and_the_error_and_keeps_the_window( repo, tmp_path, monkeypatch ):
     history( repo )
-    monkeypatch.setattr( dd, "pool_without_earlier_versions", lambda tree, fresh, left=None: ( _ for _ in () ).throw( RuntimeError( "pool broke" ) ) )
+    monkeypatch.setattr( dd, "pool_without_earlier_versions", lambda tree, fresh, left=None, config=None: ( _ for _ in () ).throw( RuntimeError( "pool broke" ) ) )
     doc  = dd.run( repo, NOW, "cron", 10, "/bin/claude", parts_of( tmp_path ) )
     line = failed_line( tmp_path )
     assert line[ "failure" ] == "judging: RuntimeError: pool broke" and line[ "window_end" ] == doc[ "window" ][ "end" ] and line[ "left_to_judge" ] is None
@@ -1105,7 +1141,7 @@ def test_the_reinstall_text_is_the_same_whatever_the_baseline_or_limit_a_run_had
     text = dd.reinstall_command( "/m", "/py", 40, "/c", "b" )
     first, second, third = text.split( "\n" )
     assert third == dd.ceiling_note(), "no config means no printed value"
-    assert first == "In /m/src/conf/job-registry.json, set \"--branch\" to b in the duplicate-check entry's run.argv; the cron lines read it at run time."
+    assert first == "In /m/src/conf/job-registry.json, set \"--branch\" to b in the duplicate-check-lupin entry's run.argv; the cron lines read it at run time."
     assert second.startswith( "If the schedule changed too, run: cd /m && LUPIN_ROOT=/m PYTHONPATH=/m/src " ) and second.endswith( " -m lupin_mcp.cron_generate --install" )
 
 
@@ -1146,7 +1182,7 @@ def test_the_rising_alert_fires_on_the_first_crossing_only_and_a_fall_resets_it(
 def test_baseline_definitions_include_the_client_script_files_under_the_pools_client_directory( repo ):
     history( repo )
     js = "function widgetTotal( items ) {\n    let total = 0;\n    for ( const item of items ) { total += item.price * item.count; }\n    return total;\n}\n"
-    commit( repo, { f"{dd.label_prep.CLIENT_DIR}/widget.js": js }, "a client script", 1 )
+    commit( repo, { f"{dd.label_prep.CLIENT_DIR}/widget.js": js, "src/cosa/marker.txt": "x\n", "src/lupin_mcp/marker.txt": "x\n" }, "a client script", 1 )      # a Lupin layout, which alone has a client folder
     got = dd.baseline_definitions( repo, dd.baseline_window( repo ) )
     mine = [ d for d in got[ "defs" ] if d[ "file" ] == f"{dd.label_prep.CLIENT_DIR}/widget.js" ]
     assert [ d[ "name" ] for d in mine ] == [ "widgetTotal" ] and mine[ 0 ][ "origin" ] == "new" and mine[ 0 ][ "id" ] in got[ "commit_of" ]
@@ -1263,7 +1299,7 @@ def test_a_baseline_run_leaves_test_code_out_and_counts_it( repo ):
 
 def test_the_reinstall_text_is_pinned_to_a_literal():
     assert dd.reinstall_command( "/m", "/py", 40, "/c", "b" ) == (
-        "In /m/src/conf/job-registry.json, set \"--branch\" to b in the duplicate-check entry's run.argv; the cron lines read it at run time.\n"
+        "In /m/src/conf/job-registry.json, set \"--branch\" to b in the duplicate-check-lupin entry's run.argv; the cron lines read it at run time.\n"
         "If the schedule changed too, run: cd /m && LUPIN_ROOT=/m PYTHONPATH=/m/src .venv/bin/python -m lupin_mcp.cron_generate --install\n"
         "The judge-call ceiling is not in the registry: it is the INI key `external repo lupin duplicate check ceiling` in src/conf/lupin-app.ini." )
 
@@ -1417,3 +1453,31 @@ def test_with_no_config_part_the_budget_comes_from_the_live_ini( repo, tmp_path,
     parts[ "verify" ] = lambda: { **real, "model_id": "claude-opus-5-5" }
     doc = dd.run( repo, NOW, "cron", 10, "/bin/claude", parts )
     assert doc[ "judge_model" ] == "claude-opus-5-5" and doc[ "status" ] == "ok", "the real INI lists claude-opus-5-5"
+
+
+def test_the_result_file_carries_the_job_rows_key_prefix_and_not_lupins( repo, tmp_path ):
+    history( repo )
+    doc = dd.run( repo, NOW, "hand", 10, "/bin/claude", parts_of( tmp_path, key_prefix="epic:dupcheck-app-" ) )
+    saved = json.loads( results( tmp_path )[ 0 ].read_text() )
+    assert saved[ "findings" ] == doc[ "findings" ] and len( saved[ "findings" ] ) == 1
+    assert saved[ "findings" ][ 0 ][ "correlation_key" ].startswith( "epic:dupcheck-app-" )
+
+
+def test_the_job_summary_a_run_writes_carries_the_job_rows_mark_and_not_lupins( repo, tmp_path, monkeypatch ):
+    monkeypatch.setattr( dd.model_transport, "configure", lambda path: None )
+    history( repo )
+    parts = parts_of( tmp_path, key_prefix="epic:dupcheck-app-" )
+    assert dd.main( [ "--cap", "10", "--root", str( repo ), "--claude-cli-path", "/bin/claude" ], parts=parts, now=NOW, out=lambda text: None ) == 0
+    summary = json.loads( ( tmp_path / "io" / "duplicate-check-daily" / "job-summary.json" ).read_text() )
+    assert summary[ "fix_debt" ][ "own_mark" ] == "prefix:epic:dupcheck-app-"
+
+
+def test_only_a_daily_run_records_the_windows_changed_files( repo, tmp_path, monkeypatch ):
+    history( repo )
+    monkeypatch.setattr( dd.model_transport, "configure", lambda path=None: None )
+    out  = []
+    args = [ "--cap", "10", "--root", str( repo ), "--trigger", "cron", "--claude-cli-path", "/bin/claude" ]
+    assert dd.main( [ *args, "--baseline" ], parts=parts_of( tmp_path ), now=NOW, out=out.append ) == 0
+    assert dd.main( args, parts=parts_of( tmp_path ), now=NOW + datetime.timedelta( hours=1 ), out=out.append ) == 0
+    baseline, daily = json.loads( out[ 0 ] ), json.loads( out[ 1 ] )
+    assert baseline[ "mode" ] != daily[ "mode" ] and "changed_files" not in baseline and daily[ "changed_files" ]

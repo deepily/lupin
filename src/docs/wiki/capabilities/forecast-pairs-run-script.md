@@ -1,6 +1,6 @@
 ---
 capability: forecast-pairs-run-script
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - scripts.arm_forecast_pairs.add_missing_columns@81c1da4734
   - scripts.arm_forecast_pairs.archive_ids@f0114b6c7e

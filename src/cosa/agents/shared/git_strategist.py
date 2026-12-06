@@ -1,8 +1,8 @@
 """
 Shared git strategy engine for agentic repair agents.
 
-Shared by BugFixExpediter and TestFixExpediter so both use the same mapping from
-trust level to git strategy and the same commit, branch and PR machinery.
+Shared by BugFixExpediter and TestFixExpediter so both read the same two git
+strategies and use the same commit, branch and PR machinery.
 Extracted from cosa.agents.bug_fix_expediter.orchestrator.
 
 This module is a peer of the agent packages and does not import from any
@@ -13,7 +13,7 @@ specific agent. The caller (orchestrator) is responsible for:
   - Updating their own agent-specific plan docs via PlanWriter
 
 GitStrategist owns:
-  - Trust-level resolution from a decision proxy
+  - The list of allowed git strategies and the check on a configured one
   - Branch slug generation (fix/YYYY-MM-DD-{words})
   - `commit_and_pr_single` — BFE path (one commit or one branch+PR)
   - `commit_and_pr_multi` — TFE path (one branch, N commits, one PR)
@@ -31,13 +31,33 @@ import cosa.utils.util as cu
 logger = logging.getLogger( __name__ )
 
 
+GIT_STRATEGIES = ( "commit", "branch_and_pr" )
+
+
+def require_git_strategy( value, ini_key ):
+    """
+    Return a configured git strategy, or refuse it by name.
+
+    Requires:
+        - ini_key is the name of the setting the value came from
+
+    Ensures:
+        - returns value unchanged when it is one of GIT_STRATEGIES
+
+    Raises:
+        - ValueError naming ini_key, the allowed values and the value, for anything else
+    """
+    if value not in GIT_STRATEGIES:
+        raise ValueError( f"'{ini_key}' must be one of {', '.join( GIT_STRATEGIES )}; got {value!r}" )
+    return value
+
+
 class GitStrategist:
     """
-    Shared engine that maps a trust level to a git strategy.
+    Shared engine that runs a configured git strategy.
 
-    Trust 1-2 (shadow, suggest): commit_only on the current branch.
-    Trust 3+ (active): branch_and_pr via the gh CLI, or branch_only without gh.
-    A missing or erroring proxy gives commit_only (conservative fallback).
+    "commit": commit_only on the current branch.
+    "branch_and_pr": a new fix branch, then a push and a PR via the gh CLI, or branch_only without gh.
 
     Requires:
         - debug / verbose are bool flags
@@ -54,53 +74,6 @@ class GitStrategist:
         self.verbose = verbose
 
     # ───── static helpers (pure — no state dependencies) ─────
-
-    @staticmethod
-    def resolve_trust_level( proxy, fix_text: Optional[ str ] = None ) -> int:
-        """
-        Return trust level 1-5 from the proxy, falling back to level 1 on failure.
-
-        Requires:
-            - proxy is None or has a `trust_tracker` attribute with `get_level()` or `level`
-            - when fix_text is given, proxy also has `trust_mode`, `classifier`, `circuit_breaker` and `get_trust_level()`
-
-        Ensures:
-            - Always returns int between 1 and 5
-            - with fix_text, the level is the one held by the category the proxy's classifier gives that text
-            - with fix_text, classifying records no confidence in the circuit breaker
-            - with fix_text, a proxy in shadow trust mode answers 1
-            - with fix_text, only a proxy in active trust mode answers more than 2
-            - with fix_text, a category the circuit breaker refuses answers 1, whatever level its demotion leaves
-            - without fix_text, the tracker is asked for "engineering", which is no category, so it answers 1
-            - Trust level 1 on any error (conservative default)
-
-        Args:
-            proxy: Optional decision proxy (SWE EngineeringStrategy or equivalent)
-            fix_text: What the fix does; None keeps the category-less lookup
-
-        Returns:
-            int: Trust level (1=shadow, 2=suggest, 3+=active)
-        """
-        if proxy is None:
-            return 1
-        try:
-            tracker = getattr( proxy, "trust_tracker", None )
-            if tracker is None:
-                return 1
-            if fix_text is not None:
-                if proxy.trust_mode == "shadow": return 1
-                category, _confidence = proxy.classifier.classify( fix_text )
-                if not proxy.circuit_breaker.check( category ): return 1
-                level = int( proxy.get_trust_level( category ) )
-                return level if proxy.trust_mode == "active" else min( level, 2 )
-            if hasattr( tracker, "get_level" ):
-                return int( tracker.get_level( "engineering" ) )
-            if hasattr( tracker, "level" ):
-                lvl = tracker.level
-                return int( lvl() if callable( lvl ) else lvl )
-        except Exception as e:
-            logger.debug( f"[GitStrategist] trust level resolution failed: {e} — defaulting to L1" )
-        return 1
 
     @staticmethod
     def generate_slug( text: str ) -> str:
@@ -129,19 +102,19 @@ class GitStrategist:
         commit_message: str,
         pr_title: str,
         pr_body: str,
-        trust_level: int,
+        git_strategy: str,
         notify_fn: Callable,
         push_enabled: bool = False,
         push_flag_key: str = "bug fix expediter push fix branch enabled",
     ) -> dict:
         """
-        Single-fix git strategy: commit_only (trust 1-2) or branch plus PR (trust 3+).
+        Single-fix git strategy: commit on the current branch, or branch plus PR.
 
         Requires:
             - git_ops is a GitOps instance (async git/gh wrapper)
             - files_changed is a non-empty list of paths
             - commit_message, pr_title, pr_body are non-empty strings
-            - trust_level is 1-5
+            - git_strategy is one of GIT_STRATEGIES
             - notify_fn is async callable(message, priority="low"|"medium"|"high"|"urgent")
 
         Ensures:
@@ -149,17 +122,18 @@ class GitStrategist:
             - git_strategy in {"commit_only", "branch_and_pr", "branch_only", None}
             - Any key may be None on failure
             - Never raises
-            - On a trust level 3 and above error, checks out original branch before returning
-            - Trust 3 and above with push_enabled false (the default): commits on the fix branch, pushes nothing,
+            - Any other git_strategy value runs no git command and returns the refusal in error
+            - On a branch_and_pr error, checks out original branch before returning
+            - branch_and_pr with push_enabled false (the default): commits on the fix branch, pushes nothing,
               opens no PR, restores the original branch; the error says so and names push_flag_key
 
         Args:
             git_ops: GitOps instance
             files_changed: List of files modified
             commit_message: Commit message subject+body
-            pr_title: PR title (used only in the trust level 3 and above path)
-            pr_body: PR body markdown (used only in the trust level 3 and above path)
-            trust_level: Resolved trust level (from resolve_trust_level)
+            pr_title: PR title (used only by branch_and_pr)
+            pr_body: PR body markdown (used only by branch_and_pr)
+            git_strategy: "commit" or "branch_and_pr"
             notify_fn: Async notification callable
 
         Returns:
@@ -172,10 +146,12 @@ class GitStrategist:
             "pr_url"       : None,
             "error"        : None,
         }
+        original_branch = None   # set once branch_and_pr has read it; the error path goes back to it
 
         try:
-            if trust_level < 3:
-                # L1-L2: commit on current branch
+            require_git_strategy( git_strategy, "git_strategy" )
+
+            if git_strategy == "commit":
                 commit_result = await git_ops.commit_on_branch( files_changed, commit_message )
                 if commit_result[ "success" ]:
                     result[ "git_strategy" ] = "commit_only"
@@ -186,7 +162,7 @@ class GitStrategist:
                     await notify_fn( f"Commit failed: {commit_result[ 'error' ]}", priority="high" )
                 return result
 
-            # L3+: create fix branch + push + PR
+            # branch_and_pr: create fix branch + push + PR
             original_branch = await git_ops.get_current_branch()
             slug = self.generate_slug( commit_message )
 
@@ -225,30 +201,10 @@ class GitStrategist:
             result[ "commit_hash" ] = push_result[ "commit_hash" ]
             await notify_fn( f"Pushed to {slug}", priority="low" )
 
-            pr_result = await git_ops.create_pr( slug, pr_title, pr_body )
-            if pr_result[ "success" ]:
-                result[ "git_strategy" ] = "branch_and_pr"
-                result[ "pr_url" ]       = pr_result[ "pr_url" ]
-                await notify_fn( f"PR created: {pr_result[ 'pr_url' ]}", priority="low" )
-            else:
-                # gh missing or PR creation failed — degrade to branch_only
-                result[ "git_strategy" ] = "branch_only"
-                result[ "error" ]        = pr_result[ "error" ]
-                await notify_fn(
-                    f"PR creation failed: {pr_result[ 'error' ]} (branch left for manual PR)",
-                    priority="high",
-                )
-
-            if original_branch:
-                await git_ops.checkout_branch( original_branch )
+            await self._open_pr_and_restore( git_ops, slug, pr_title, pr_body, original_branch, notify_fn, result )
 
         except Exception as e:
-            logger.error( f"Git strategy error: {e}" )
-            result[ "error" ] = str( e )
-            try:
-                await notify_fn( f"Git error: {e}", priority="urgent" )
-            except Exception:
-                pass  # notify_fn itself errored — swallow
+            await self._report_git_error( "Git strategy error", e, git_ops, original_branch, notify_fn, result )
 
         return result
 
@@ -258,7 +214,7 @@ class GitStrategist:
         self,
         git_ops,
         clusters: list,
-        trust_level: int,
+        git_strategy: str,
         notify_fn: Callable,
         pr_title: str,
         pr_body: str,
@@ -269,17 +225,17 @@ class GitStrategist:
         """
         Multi-cluster git strategy: one branch, N commits (one per cluster), one PR.
 
-        Used by TFE, with the same trust mapping as commit_and_pr_single. Trust 1-2 makes
-        N commits on the current branch; trust 3+ makes a new fix branch, N commits,
+        Used by TFE, with the same two strategies as commit_and_pr_single. "commit" makes
+        N commits on the current branch; "branch_and_pr" makes a new fix branch, N commits,
         a push and a PR. Without gh it degrades to branch_only (no PR).
 
         Requires:
             - git_ops is a GitOps instance
             - clusters is a non-empty list of tuples:
                 (cluster_id, cluster_title, files_list, commit_message)
-            - trust_level is 1-5
+            - git_strategy is one of GIT_STRATEGIES
             - notify_fn is async callable(message, priority)
-            - pr_title and pr_body are non-empty strings (used only in the trust level 3 and above path)
+            - pr_title and pr_body are non-empty strings (used only by branch_and_pr)
             - branch_slug_hint is optional; when absent the slug source is "multi-cluster-" plus the cluster count
 
         Ensures:
@@ -290,17 +246,18 @@ class GitStrategist:
             - git_strategy in {"commit_only", "branch_and_pr", "branch_only", None}
             - Any field may be None on failure; error is set
             - Never raises
-            - On a trust level 3 and above error, checks out original branch before returning
+            - Any other git_strategy value runs no git command and returns the refusal in error
+            - On a branch_and_pr error, checks out original branch before returning
             - No successful push (push_enabled false, no push_branch, or it failed): commit_only, error set, no PR
             - push_enabled is false by default; the error then says nothing was pushed and names push_flag_key
 
         Args:
             git_ops: GitOps instance (async git/gh wrapper)
             clusters: List of (cluster_id, title, files, commit_message) tuples
-            trust_level: Resolved trust level (from resolve_trust_level)
+            git_strategy: "commit" or "branch_and_pr"
             notify_fn: Async notification callable
-            pr_title: PR title (trust level 3 and above path only)
-            pr_body: PR body markdown (trust level 3 and above path only)
+            pr_title: PR title (branch_and_pr only)
+            pr_body: PR body markdown (branch_and_pr only)
             branch_slug_hint: Optional slug hint for branch naming
 
         Returns:
@@ -318,9 +275,13 @@ class GitStrategist:
             result[ "error" ] = "commit_and_pr_multi called with empty clusters list"
             return result
 
+        original_branch = None   # set once branch_and_pr has read it; the error path goes back to it
+
         try:
-            if trust_level < 3:
-                # L1-L2: commit_only — N sequential commits on the current branch
+            require_git_strategy( git_strategy, "git_strategy" )
+
+            if git_strategy == "commit":
+                # N sequential commits on the current branch
                 for cluster_id, _title, files, commit_message in clusters:
                     if not files:
                         await notify_fn(
@@ -350,7 +311,7 @@ class GitStrategist:
                     result[ "git_strategy" ] = "commit_only"
                 return result
 
-            # L3+: branch_and_pr — create branch, N commits, push, PR
+            # branch_and_pr: create branch, N commits, push, PR
             original_branch = await git_ops.get_current_branch()
 
             slug_source = branch_slug_hint or f"multi-cluster-{len( clusters )}"
@@ -435,35 +396,68 @@ class GitStrategist:
 
             await notify_fn( f"Pushed {len( result[ 'commit_hashes' ] )} commit(s) to {slug}", priority="low" )
 
-            # Create the PR
-            pr_result = await git_ops.create_pr( slug, pr_title, pr_body )
-            if pr_result[ "success" ]:
-                result[ "git_strategy" ] = "branch_and_pr"
-                result[ "pr_url" ]       = pr_result[ "pr_url" ]
-                await notify_fn(
-                    f"PR created: {pr_result[ 'pr_url' ]}", priority="low"
-                )
-            else:
-                # gh missing or PR failed — degrade to branch_only
-                result[ "git_strategy" ] = "branch_only"
-                result[ "error" ]        = pr_result.get( "error" )
-                await notify_fn(
-                    f"PR creation failed: {pr_result.get( 'error' )} (branch left for manual PR)",
-                    priority="high",
-                )
-
-            if original_branch:
-                await git_ops.checkout_branch( original_branch )
+            await self._open_pr_and_restore( git_ops, slug, pr_title, pr_body, original_branch, notify_fn, result )
 
         except Exception as e:
-            logger.error( f"commit_and_pr_multi error: {e}" )
-            result[ "error" ] = str( e )
-            try:
-                await notify_fn( f"Git error: {e}", priority="urgent" )
-            except Exception:
-                pass
+            await self._report_git_error( "commit_and_pr_multi error", e, git_ops, original_branch, notify_fn, result )
 
         return result
+
+    # ───── the end both strategies share ─────
+
+    async def _open_pr_and_restore( self, git_ops, slug: str, pr_title: str, pr_body: str, original_branch: str, notify_fn: Callable, result: dict ) -> None:
+        """
+        Open the pull request for a pushed fix branch, then go back to the original branch.
+
+        Requires:
+            - the branch named by slug is already pushed
+            - result holds git_strategy, pr_url and error
+
+        Ensures:
+            - on success result holds branch_and_pr and the PR URL
+            - on failure result holds branch_only and the error, and the branch is left for a manual PR
+            - the original branch is checked out when its name is not empty
+
+        Raises:
+            - whatever git_ops or notify_fn raises
+        """
+        pr_result = await git_ops.create_pr( slug, pr_title, pr_body )
+        if pr_result[ "success" ]:
+            result[ "git_strategy" ] = "branch_and_pr"
+            result[ "pr_url" ]       = pr_result[ "pr_url" ]
+            await notify_fn( f"PR created: {pr_result[ 'pr_url' ]}", priority="low" )
+        else:
+            # gh missing or PR creation failed — degrade to branch_only
+            result[ "git_strategy" ] = "branch_only"
+            result[ "error" ]        = pr_result.get( "error" )
+            await notify_fn( f"PR creation failed: {pr_result.get( 'error' )} (branch left for manual PR)", priority="high" )
+
+        if original_branch:
+            await git_ops.checkout_branch( original_branch )
+
+    async def _report_git_error( self, label: str, error: Exception, git_ops, original_branch: Optional[ str ], notify_fn: Callable, result: dict ) -> None:
+        """
+        Record an unexpected git error, go back to the original branch, notify urgently.
+
+        Ensures:
+            - result[ "error" ] is the error's text and the log line starts with label
+            - original_branch is checked out when its name is not empty, before the notification
+            - a checkout that raises or reports failure is logged; result[ "error" ] keeps the first error
+            - never raises: errors from git_ops and notify_fn are caught
+        """
+        logger.error( f"{label}: {error}" )
+        result[ "error" ] = str( error )
+        if original_branch:
+            try:
+                restored = await git_ops.checkout_branch( original_branch )
+                if not restored[ "success" ]:
+                    logger.error( f"{label}: could not go back to {original_branch}: {restored[ 'error' ]}" )
+            except Exception as restore_error:
+                logger.error( f"{label}: could not go back to {original_branch}: {restore_error}" )
+        try:
+            await notify_fn( f"Git error: {error}", priority="urgent" )
+        except Exception:
+            pass  # notify_fn itself errored — swallow
 
 
 def quick_smoke_test():
@@ -471,21 +465,15 @@ def quick_smoke_test():
     cu.print_banner( "Shared GitStrategist Smoke Test", prepend_nl=True )
 
     try:
-        # 1: Static helpers — resolve_trust_level
-        class FakeTracker:
-            def get_level( self, role ): return 3
-
-        class FakeProxy:
-            trust_tracker = FakeTracker()
-
-        assert GitStrategist.resolve_trust_level( None ) == 1, "None proxy → L1"
-        assert GitStrategist.resolve_trust_level( FakeProxy() ) == 3, "L3 tracker → L3"
-
-        class BrokenProxy:
-            trust_tracker = None
-
-        assert GitStrategist.resolve_trust_level( BrokenProxy() ) == 1, "No tracker → L1"
-        print( "✓ resolve_trust_level works" )
+        # 1: require_git_strategy
+        assert require_git_strategy( "commit", "k" ) == "commit"
+        assert require_git_strategy( "branch_and_pr", "k" ) == "branch_and_pr"
+        try:
+            require_git_strategy( "push", "k" )
+            raise AssertionError( "an unknown git strategy was accepted" )
+        except ValueError as e:
+            assert "'k'" in str( e ) and "'push'" in str( e )
+        print( "✓ require_git_strategy works" )
 
         # 2: generate_slug
         slug = GitStrategist.generate_slug( "Fix null pointer in auth module" )
@@ -511,14 +499,14 @@ def quick_smoke_test():
         import asyncio
         async def test_multi_empty():
             gs2 = GitStrategist( debug=False )
-            return await gs2.commit_and_pr_multi( None, [], 1, None, "", "" )
+            return await gs2.commit_and_pr_multi( None, [], "commit", None, "", "" )
 
         empty = asyncio.run( test_multi_empty() )
         assert empty[ "git_strategy" ] is None and empty[ "commit_hashes" ] == [], "empty clusters → nothing done"
         assert "empty clusters" in empty[ "error" ], "empty clusters → error names the cause"
         print( "✓ commit_and_pr_multi empty clusters returns an error dict" )
 
-        # 5: commit_and_pr_multi at trust 1 — one commit per cluster on the current branch
+        # 5: commit_and_pr_multi with "commit" — one commit per cluster on the current branch
         class FakeGitOps:
             def __init__( self ): self.committed = []
             async def commit_on_branch( self, files, message ):
@@ -527,17 +515,17 @@ def quick_smoke_test():
 
         async def fake_notify( message, priority="low" ): pass
 
-        async def test_multi_l1():
+        async def test_multi_commit():
             ops = FakeGitOps()
             clusters = [ ( "c1", "one", [ "a.py" ], "msg one" ), ( "c2", "two", [ "b.py" ], "msg two" ) ]
-            res = await GitStrategist( debug=False ).commit_and_pr_multi( ops, clusters, 1, fake_notify, "", "" )
+            res = await GitStrategist( debug=False ).commit_and_pr_multi( ops, clusters, "commit", fake_notify, "", "" )
             return ops, res
 
-        ops, res = asyncio.run( test_multi_l1() )
+        ops, res = asyncio.run( test_multi_commit() )
         assert res[ "git_strategy" ] == "commit_only" and res[ "error" ] is None
         assert res[ "commit_hashes" ] == [ "hash100000000", "hash200000000" ], "one hash per cluster, in order"
         assert [ m for _f, m in ops.committed ] == [ "msg one", "msg two" ]
-        print( "✓ commit_and_pr_multi trust 1 commits each cluster in order" )
+        print( "✓ commit_and_pr_multi \"commit\" commits each cluster in order" )
 
         print( "\n✓ Shared GitStrategist smoke test completed successfully" )
 

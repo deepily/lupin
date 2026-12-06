@@ -1,13 +1,13 @@
 ---
 capability: podcast-script-types
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - cosa.agents.podcast_generator.script_types.ScriptTypeProfile@7c8320c896
+  - cosa.agents.podcast_generator.script_types.ScriptTypeProfile@97caedb7a9
   - cosa.agents.podcast_generator.script_types.get_profile@dba44bd84b
   - cosa.agents.podcast_generator.script_types.validate_review@99a65763a1
   - cosa.agents.podcast_generator.script_types.effective_review@3dc5e36c63
-  - cosa.agents.podcast_generator.script_types.apply_script_type@db37c25d6f
-  - cosa.agents.podcast_generator.script_types.resolve_podcast_config@2e4fb69ec1
+  - cosa.agents.podcast_generator.script_types.apply_script_type@b14ed32c12
+  - cosa.agents.podcast_generator.script_types.resolve_podcast_config@e4d6271c4c
   - cosa.agents.podcast_generator.orchestrator.one_shot_notice@34aef7462e
   - cosa.agents.podcast_generator.prompts.status_report.get_status_analysis_prompt@23f1326503
   - cosa.agents.podcast_generator.prompts.status_report.get_status_script_prompt@76236e6eac

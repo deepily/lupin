@@ -268,6 +268,107 @@ def discover_bundles( root ):
     return [ s for s in scripts if "manifest.json" in s.read_text( encoding="utf-8" ) ]
 
 
+def _judge_never_built( root, target, result ):
+    """
+    Answer for a bundle that has never been built, by whether anything loads it.
+
+    Requires:
+        - root is the project root as a Path
+        - target is the repo-relative output a page would load: a dist directory or one shipped file
+        - result is a report row whose "status" is still `REFUSED`
+
+    Ensures:
+        - returns result, changed in place
+        - `NOT-BUILT` only when git answers that no tracked file loads target
+        - otherwise stays `REFUSED` with a "reason"; "missing" is True when something loads target
+    """
+    loaders = consumers_of( root, target )
+    if loaders is None:
+        result[ "reason" ] = (
+            f"{target} has never been built and git could not be asked who "
+            f"references it — refusing rather than assuming nobody does"
+        )
+    elif loaders:
+        result[ "missing" ] = True      # building it answers this refusal
+        result[ "reason" ] = (
+            f"{target} has never been built, but {len( loaders )} file(s) "
+            f"reference it — that is a live 404: {', '.join( loaders[ :3 ] )}"
+        )
+    else:
+        result[ "status" ] = NOT_BUILT
+        result[ "reason" ] = (
+            f"{target} has never been built in this tree, and no tracked file "
+            f"loads it — a dormant driver, not a delivery gap"
+        )
+    return result
+
+
+def _rebuild_and_judge( root, entry, flags, out_basename, target, esbuild, result ):
+    """
+    Rebuild one entry into a temp directory and compare it with the shipped hash.
+
+    Nothing is written inside `root`: the rebuild lands in a TemporaryDirectory that is removed
+    on the way out.
+
+    Requires:
+        - root is the project root as a Path
+        - entry is the repo-relative entry file, and flags are the driver's production esbuild flags
+        - out_basename is the shipped file's name
+        - target is the repo-relative output a page would load: a dist directory or one shipped file
+        - esbuild is a path to an executable esbuild binary
+        - result is a report row whose "shipped_hash" is set and "status" is still `REFUSED`
+
+    Ensures:
+        - returns result, changed in place
+        - a failed build stays `REFUSED` with a "reason"
+        - "rebuilt_hash" is set after a build, and "sources" when esbuild wrote a metafile
+        - `FRESH` when the hashes match, without asking who loads target
+        - otherwise `DORMANT` only when git answers that nothing loads target, else `STALE`
+
+    Notes:
+        - The output basename is preserved because esbuild embeds a `//# sourceMappingURL=<basename>.map`
+          comment, so a different filename changes the bytes and would manufacture a false `STALE`.
+    """
+    with tempfile.TemporaryDirectory( prefix="bundle-freshness-" ) as scratch:
+        out_path  = os.path.join( scratch, out_basename )
+        meta_path = os.path.join( scratch, "meta.json" )
+
+        command = [ esbuild, entry ] + flags + [
+            f"--outfile={out_path}",
+            f"--metafile={meta_path}",
+            "--log-level=warning",
+        ]
+
+        completed = subprocess.run(
+            command, cwd=root, capture_output=True, text=True, check=False
+        )
+
+        if completed.returncode != 0 or not os.path.isfile( out_path ):
+            detail = ( completed.stderr or completed.stdout or "" ).strip().splitlines()
+            result[ "reason" ] = (
+                f"dry-run build failed (exit {completed.returncode}): "
+                f"{detail[ 0 ] if detail else 'no output produced'}"
+            )
+            return result
+
+        with open( out_path, "rb" ) as handle:
+            result[ "rebuilt_hash" ] = short_sha( handle.read() )
+
+        if os.path.isfile( meta_path ):
+            with open( meta_path, encoding="utf-8" ) as handle:
+                result[ "sources" ] = len( json.load( handle ).get( "inputs", {} ) )
+
+    if result[ "rebuilt_hash" ] == result[ "shipped_hash" ]:
+        result[ "status" ] = FRESH
+    elif consumers_of( root, target ) == []:
+        # Built once, drifted since, and nothing loads it: the delivered bytes are not delivered to anyone.
+        result[ "status" ] = DORMANT
+        result[ "reason" ] = f"{target} has drifted from its source, but no tracked file loads it, so no page serves the old bytes"
+    else:
+        result[ "status" ] = STALE      # a loader exists, or git could not say: stay loud
+    return result
+
+
 def check_bundle( root, script_path, esbuild ):
     """
     Dry-run one bundle into a temp directory and compare its hash to the shipped manifest.
@@ -288,9 +389,6 @@ def check_bundle( root, script_path, esbuild ):
         - a question that cannot be answered returns `REFUSED` with a "reason", never `FRESH`
 
     Notes:
-        - The output basename is preserved because esbuild embeds a `//# sourceMappingURL=<basename>.map`
-          comment, so a different filename changes the bytes and would manufacture a false `STALE`.
-
         What it checks: it rebuilds each bundle into a temporary directory using the production flags read
         out of the build script itself. It compares the output's short sha256 to the hash the shipped
         `manifest.json` records. Nothing is written into the repository.
@@ -322,25 +420,7 @@ def check_bundle( root, script_path, esbuild ):
 
     manifest_path = root / spec[ "outdir" ] / "manifest.json"
     if not manifest_path.is_file():
-        # Never built. Whether that matters depends entirely on whether anything LOADS it.
-        loaders = consumers_of( root, spec[ "outdir" ] )
-        if loaders is None:
-            result[ "reason" ] = (
-                f"{spec['outdir']} has never been built and git could not be asked who "
-                f"references it — refusing rather than assuming nobody does"
-            )
-        elif loaders:
-            result[ "reason" ] = (
-                f"{spec['outdir']} has never been built, but {len( loaders )} file(s) "
-                f"reference it — that is a live 404: {', '.join( loaders[ :3 ] )}"
-            )
-        else:
-            result[ "status" ] = NOT_BUILT
-            result[ "reason" ] = (
-                f"{spec['outdir']} has never been built in this tree, and no tracked file "
-                f"loads it — a dormant driver, not a delivery gap"
-            )
-        return result
+        return _judge_never_built( root, spec[ "outdir" ], result )
 
     try:
         shipped_hash = json.loads( manifest_path.read_text( encoding="utf-8" ) )[ "hash" ]
@@ -350,46 +430,7 @@ def check_bundle( root, script_path, esbuild ):
 
     result[ "shipped_hash" ] = shipped_hash
 
-    with tempfile.TemporaryDirectory( prefix="bundle-freshness-" ) as scratch:
-        out_path  = os.path.join( scratch, spec[ "out_basename" ] )
-        meta_path = os.path.join( scratch, "meta.json" )
-
-        command = [ esbuild, spec[ "entry" ] ] + spec[ "flags" ] + [
-            f"--outfile={out_path}",
-            f"--metafile={meta_path}",
-            "--log-level=warning",
-        ]
-
-        completed = subprocess.run(
-            command, cwd=root, capture_output=True, text=True, check=False
-        )
-
-        if completed.returncode != 0 or not os.path.isfile( out_path ):
-            detail = ( completed.stderr or completed.stdout or "" ).strip().splitlines()
-            result[ "reason" ] = (
-                f"dry-run build failed (exit {completed.returncode}): "
-                f"{detail[ 0 ] if detail else 'no output produced'}"
-            )
-            return result
-
-        with open( out_path, "rb" ) as handle:
-            result[ "rebuilt_hash" ] = short_sha( handle.read() )
-
-        if os.path.isfile( meta_path ):
-            with open( meta_path, encoding="utf-8" ) as handle:
-                result[ "sources" ] = len( json.load( handle ).get( "inputs", {} ) )
-
-    if result[ "rebuilt_hash" ] == shipped_hash:
-        result[ "status" ] = FRESH
-        return result
-    loaders = consumers_of( root, spec[ "outdir" ] )
-    if loaders == []:
-        # Built once, drifted since, and nothing loads it: the delivered bytes are not delivered to anyone.
-        result[ "status" ] = DORMANT
-        result[ "reason" ] = f"{spec['outdir']} has drifted from its source, but no tracked file loads it, so no page serves the old bytes"
-    else:
-        result[ "status" ] = STALE      # a loader exists, or git could not say: stay loud
-    return result
+    return _rebuild_and_judge( root, spec[ "entry" ], spec[ "flags" ], spec[ "out_basename" ], spec[ "outdir" ], esbuild, result )
 
 
 def discover_harness_bundles( root ):
@@ -461,41 +502,10 @@ def check_harness_bundle( root, bundle, esbuild ):
 
     shipped = root / bundle[ "outfile" ]
     if not shipped.is_file():
-        loaders = consumers_of( root, bundle[ "outfile" ] )
-        if loaders is None:
-            result[ "reason" ] = f"{bundle['outfile']} has never been built and git could not be asked who references it — refusing rather than assuming nobody does"
-        elif loaders:
-            result[ "reason" ] = f"{bundle['outfile']} has never been built, but {len( loaders )} file(s) reference it — that is a live 404: {', '.join( loaders[ :3 ] )}"
-        else:
-            result[ "status" ] = NOT_BUILT
-            result[ "reason" ] = f"{bundle['outfile']} has never been built in this tree, and no tracked file loads it — a dormant driver, not a delivery gap"
-        return result
+        return _judge_never_built( root, bundle[ "outfile" ], result )
 
     result[ "shipped_hash" ] = short_sha( shipped.read_bytes() )
-
-    with tempfile.TemporaryDirectory( prefix="bundle-freshness-" ) as scratch:
-        out_path  = os.path.join( scratch, os.path.basename( bundle[ "outfile" ] ) )
-        meta_path = os.path.join( scratch, "meta.json" )
-        command   = [ esbuild, bundle[ "entry" ] ] + bundle[ "flags" ] + [ f"--outfile={out_path}", f"--metafile={meta_path}", "--log-level=warning" ]
-        completed = subprocess.run( command, cwd=root, capture_output=True, text=True, check=False )
-        if completed.returncode != 0 or not os.path.isfile( out_path ):
-            detail = ( completed.stderr or completed.stdout or "" ).strip().splitlines()
-            result[ "reason" ] = f"dry-run build failed (exit {completed.returncode}): {detail[ 0 ] if detail else 'no output produced'}"
-            return result
-        with open( out_path, "rb" ) as handle:
-            result[ "rebuilt_hash" ] = short_sha( handle.read() )
-        with open( meta_path, encoding="utf-8" ) as handle:
-            result[ "sources" ] = len( json.load( handle ).get( "inputs", {} ) )
-
-    if result[ "rebuilt_hash" ] == result[ "shipped_hash" ]:
-        result[ "status" ] = FRESH
-        return result
-    if consumers_of( root, bundle[ "outfile" ] ) == []:
-        result[ "status" ] = DORMANT
-        result[ "reason" ] = f"{bundle['outfile']} has drifted from its source, but no tracked file loads it, so no page serves the old bytes"
-    else:
-        result[ "status" ] = STALE
-    return result
+    return _rebuild_and_judge( root, bundle[ "entry" ], bundle[ "flags" ], os.path.basename( bundle[ "outfile" ] ), bundle[ "outfile" ], esbuild, result )
 
 
 def current_sha( root, short=True ):
@@ -617,6 +627,8 @@ def main( argv=None ):
 
     Ensures:
         - returns EXIT_FRESH only when at least one bundle was judged and all were `FRESH`
+        - with --stale-drivers, prints in place of the report the build script of each `STALE` bundle, and of each never-built
+          bundle that something loads, each script once; the exit code is the same as without it
         - returns EXIT_STALE when any judged bundle was `STALE`, even if another could not be judged
         - returns EXIT_REFUSED when a bundle could not be judged and none was stale, and when none were found
         - returns EXIT_CRASHED, with a traceback on stderr, when the checker itself raises
@@ -637,6 +649,7 @@ def main( argv=None ):
         description="Would a rebuild change the delivered bundle bytes? ($LUPIN_ROOT is NOT consulted.)"
     )
     parser.add_argument( "--quiet", action="store_true", help="print only the verdict lines" )
+    parser.add_argument( "--stale-drivers", action="store_true", help="print only the build script of each bundle a build would repair (STALE, or missing and loaded), one per line" )
     args = parser.parse_args( argv )
 
     try:
@@ -657,7 +670,9 @@ def main( argv=None ):
         lines = format_report( root, results, current_sha( root ) )
         if args.quiet:
             lines = [ line for line in lines if line.strip() ]
-        print( "\n".join( lines ) )
+        if args.stale_drivers:
+            lines = list( dict.fromkeys( f"src/scripts/{entry[ 'script' ]}" for entry in results if entry[ "status" ] == STALE or entry.get( "missing" ) ) )
+        if lines: print( "\n".join( lines ) )
 
         if any( entry[ "status" ] == STALE   for entry in results ): return EXIT_STALE
         if any( entry[ "status" ] == REFUSED for entry in results ): return EXIT_REFUSED

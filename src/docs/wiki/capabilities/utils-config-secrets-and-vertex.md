@@ -1,6 +1,6 @@
 ---
 capability: utils-config-secrets-and-vertex
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.utils.config_loader.get_api_config@f203b10f56
   - cosa.utils.config_loader.load_api_key@fa98e2e3d1
@@ -10,6 +10,7 @@ pins:
   - cosa.utils.secret_redaction.redact_report@c7181a52b2
   - cosa.utils.vertex_spend_ceiling.binding_daily_usd@2e48f049b0
   - cosa.utils.vertex_spend_ceiling.clamp_tpm_for_daily_budget@547ff5492e
+  - cosa.utils.secret_redaction.redact_output@da3306fd23
 ---
 # Config loader, secret redaction and Vertex spend ceiling
 
@@ -28,6 +29,7 @@ Three helpers in `cosa.utils`. The first two are widely used. The third has no c
 - `credential_env_values` keeps environment values of 6 or more characters whose variable name contains a credential word, such as password, secret, token or api key. The match is a substring, and the longest values come first.
 - `redact_text` replaces those values wherever they appear. It then masks quoted values assigned to a key that holds a credential word. Unquoted values and empty quotes are left alone.
 - A function argument named like a credential has its whole value replaced, whatever it holds. The report's locals, crash message, chained exceptions and captured sections are all walked.
+- `redact_output( text, values, names=() )` is the rule for command output, used by the daily test promotion. It replaces every given value, then the value after `=` or `:` that follows a credential-looking name or one of `names`, quoted or not. A Bearer, Basic, Token or ApiKey word is kept. It also replaces the password in a URL's user part. Apart from that URL password, a secret with neither such a name nor a listed value stays.
 - The module catches nothing itself. The run-report hook catches a failure, prints a warning and leaves the report unredacted. The collection hook has no guard, so a failure there propagates.
 
 ## Vertex spend ceiling

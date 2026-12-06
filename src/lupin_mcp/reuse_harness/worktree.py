@@ -80,11 +80,19 @@ class Worktrees:
         for relative in remove_paths: self._remove( path, relative )
 
     def _remove( self, path, relative ):
-        """Delete one path of the tree, a file or a folder; a path already absent stays absent."""
-        target = os.path.realpath( os.path.join( path, relative ) )
-        if not target.startswith( os.path.realpath( path ) + os.sep ): raise err.HarnessError( err.WORKTREE_NOT_READY, f"{relative} leaves the worktree" )
-        if os.path.isdir( target ): shutil.rmtree( target )
-        elif os.path.exists( target ): os.remove( target )
+        """
+        Delete one path of the tree: a file, a folder or a symlink. An absent path stays absent.
+
+        Ensures:
+            - the path's folder is resolved, its last name is not, so a symlink is removed and what it names is kept
+            - a path whose resolved folder is outside the tree is refused before anything is deleted
+        """
+        joined   = os.path.normpath( os.path.join( path, relative ) )
+        location = os.path.join( os.path.realpath( os.path.dirname( joined ) ), os.path.basename( joined ) )
+        if not location.startswith( os.path.realpath( path ) + os.sep ): raise err.HarnessError( err.WORKTREE_NOT_READY, f"{relative} leaves the worktree" )
+        if os.path.islink( location ): os.remove( location )
+        elif os.path.isdir( location ): shutil.rmtree( location )
+        elif os.path.exists( location ): os.remove( location )
 
     def remove( self, path ):
         """

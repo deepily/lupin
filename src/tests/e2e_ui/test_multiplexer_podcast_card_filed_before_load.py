@@ -5,9 +5,9 @@ The multiplexer took response cards only from a live push, so a card filed while
 drawn. At boot the page now asks `GET /api/notifications/awaiting-response` and the store adds
 each waiting card as a push would. This file seeds a waiting row for the test account, opens the page, and taps.
 
-The title, question and abstract come from the podcast door's own builders.
-A builder that drops the file's name or size reddens the page asserts.
-The row is written with the door's own repository call.
+The question and abstract come from the file's measured name and size (`podcast_card.build_card`).
+The card has the old podcast door's kind, which nothing starts. A page that drops the name or size reddens the asserts.
+The row is written with the notification repository's own call.
 
 Not covered: a card pushed to the open multiplexer page by the real notify route. Nothing here starts a podcast:
 the page only posts to `/api/notify/response`, so no job is queued and no audio is bought.

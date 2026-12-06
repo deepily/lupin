@@ -350,7 +350,7 @@ class TestIniIsNeverWritten:
             config_path   = os.path.join( tmp, "main.ini" )
             splainer_path = os.path.join( tmp, "splainer.ini" )
             with open( config_path, "w" ) as f:   f.write( ini )
-            with open( splainer_path, "w" ) as f: f.write( "[default]\napp debug = Debug switch.\n\n[app debug]\n" )
+            with open( splainer_path, "w" ) as f: f.write( "[default]\napp debug = Debug switch.\n" )
             before = open( config_path, "rb" ).read()
             try:
                 config = ConfigurationManager( config_path=config_path, splainer_path=splainer_path,

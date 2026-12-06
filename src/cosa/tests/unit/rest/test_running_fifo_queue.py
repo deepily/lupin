@@ -395,6 +395,100 @@ class TestTransitionToStalled( _RFQBase ):
         self.emit.assert_called_once()
 
 
+# ── what the shared done/stalled body keeps different ──────────────────────
+class TestDoneAndStalledDiffer( _RFQBase ):
+
+    ARTIFACTS = { "abstract": "a", "checkpoint": { "step": 2 }, "plan_path": "/p.md" }
+
+    def _run( self, method ):
+        rq  = self.build()
+        job = _AgenticFake( id_hash="x1", artifacts=dict( self.ARTIFACTS ), is_cache_hit=True ); self._enqueue( rq, job )
+        watchdog = MagicMock()
+        with patch( "cosa.rest.test_suite_completion_watchdog.get_watchdog", return_value=watchdog ):
+            getattr( rq, method )( job, "f" )
+        _, _, from_state, to_state, _, metadata = self.emit.call_args.args
+        self.assertEqual( from_state, JobState.RUNNING )
+        return job, watchdog, to_state, metadata
+
+    def test_done_metadata_and_watchdog( self ):
+        job, watchdog, to_state, metadata = self._run( "_transition_to_done" )
+        self.assertEqual( to_state, JobState.COMPLETED )
+        self.assertEqual( metadata[ "status" ], JobState.COMPLETED.value )
+        self.assertIs( metadata[ "is_cache_hit" ], True )
+        self.assertNotIn( "checkpoint", metadata )
+        self.assertNotIn( "plan_path", metadata )
+        watchdog.evaluate.assert_called_once_with( job )
+
+    def test_stalled_metadata_and_no_watchdog( self ):
+        job, watchdog, to_state, metadata = self._run( "_transition_to_stalled" )
+        self.assertEqual( to_state, JobState.STALLED )
+        self.assertEqual( metadata[ "status" ], JobState.STALLED.value )
+        self.assertIs( metadata[ "is_cache_hit" ], False )
+        self.assertEqual( metadata[ "checkpoint" ], { "step": 2 } )
+        self.assertEqual( metadata[ "plan_path" ], "/p.md" )
+        watchdog.evaluate.assert_not_called()
+
+
+# ── the account each input/output row is written for ────────────────────────
+class TestIoRowNamesTheAccount( _RFQBase ):
+    """
+    One test per insert_io_row call of the queue, each asserting the user_id value.
+    """
+
+    ASKER = "asker-7"
+
+    def _written_user_id( self, rq ):
+        rq.io_tbl.insert_io_row.assert_called_once()
+        return rq.io_tbl.insert_io_row.call_args.kwargs[ "user_id" ]
+
+    def _agentic( self, **kw ):
+        rq  = self.build()
+        job = _AgenticFake( user_id=self.ASKER, **kw ); self._enqueue( rq, job )
+        return rq, job
+
+    def test_transition_to_done_writes_the_jobs_user( self ):
+        rq, job = self._agentic( id_hash="io1" )
+        with patch( "cosa.rest.test_suite_completion_watchdog.get_watchdog", return_value=None ):
+            rq._transition_to_done( job, "f" )
+        self.assertEqual( self._written_user_id( rq ), self.ASKER )
+
+    def test_transition_to_stalled_writes_the_jobs_user( self ):
+        rq, job = self._agentic( id_hash="io2" )
+        rq._transition_to_stalled( job, "out" )
+        self.assertEqual( self._written_user_id( rq ), self.ASKER )
+
+    def test_handled_agentic_job_that_stalls_writes_the_jobs_user( self ):
+        rq, job = self._agentic( id_hash="io3", state=JobState.STALLED )
+        rq._handle_agentic_job( job, "q", rfq.sw.Stopwatch( "t" ) )
+        self.assertEqual( self._written_user_id( rq ), self.ASKER )
+
+    def test_handled_agentic_job_that_completes_writes_the_jobs_user( self ):
+        rq, job = self._agentic( id_hash="io4" )
+        with patch( "cosa.rest.test_suite_completion_watchdog.get_watchdog", return_value=None ):
+            rq._handle_agentic_job( job, "q", rfq.sw.Stopwatch( "t" ) )
+        self.assertEqual( self._written_user_id( rq ), self.ASKER )
+
+    def test_handled_agent_writes_the_jobs_user( self ):
+        rq  = self.build()
+        job = _AgentBaseFake( id_hash="io5", user_id=self.ASKER ); self._enqueue( rq, job )
+        rq._confirm_correctness = MagicMock()
+        rq._handle_base_agent( job, "q", rfq.sw.Stopwatch( "t" ) )
+        self.assertEqual( self._written_user_id( rq ), self.ASKER )
+
+    def test_handled_snapshot_writes_the_jobs_user( self ):
+        rq   = self.build()
+        snap = _SnapFake( id_hash="io6", user_id=self.ASKER ); self._enqueue( rq, snap )
+        rq._handle_solution_snapshot( snap, "q", rfq.sw.Stopwatch( "t" ) )
+        self.assertEqual( self._written_user_id( rq ), self.ASKER )
+
+    def test_cache_hit_writes_who_asked_and_not_the_snapshots_creator( self ):
+        rq       = self.build()
+        cached   = _SnapFake( id_hash="io7", user_id="creator-1", runtime_stats={ "first_run_ms": 1000 } )
+        original = _AgentBaseFake( id_hash="orig-io7", user_id=self.ASKER )
+        rq._format_cached_result( cached, original, "q", rfq.sw.Stopwatch( "t" ) )
+        self.assertEqual( self._written_user_id( rq ), self.ASKER )
+
+
 # ── _transition_to_dead ─────────────────────────────────────────────────────
 class TestTransitionToDead( _RFQBase ):
 

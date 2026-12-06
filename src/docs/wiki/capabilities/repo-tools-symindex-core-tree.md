@@ -1,6 +1,6 @@
 ---
 capability: repo-tools-symindex-core-tree
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.repo.symindex.spec.IndexSpec@8cb186ff48
   - cosa.repo.symindex.spec.NotARepo@51835f1312
@@ -15,6 +15,8 @@ pins:
   - cosa.repo.symindex.paths.index_readable@7cb2af5d9a
   - cosa.repo.symindex.paths.registered_repo_names@9ff11b29de
   - cosa.repo.symindex.errors.DependencyMissing@0301641e93
+  - cosa.repo.symindex.errors.StaleExtractorLogic@966c06e0ce
+  - cosa.repo.symindex.build.logic_on_disk@3c33268bad
 ---
 # Symbol index: which files, where output goes
 
@@ -34,5 +36,5 @@ pins:
 
 ## Output and failures
 - `data_dir( index_root )` returns the reuse-review data folder of the repository: the fleet data root of that repo plus the `reuse review data subdir` setting. A worktree resolves to its parent checkout. The folder is not created. It raises `CandidateError` `STORAGE_KEY_MISSING` when neither the INI key nor its override is set.
-- `DependencyMissing( what, detail="" )` is raised for an absent node, typescript, dart or analyzer. Its `what` attribute names the tool, and the build records it in `missing_dependencies`.
+- `DependencyMissing( what, detail="" )` is raised for an absent node, typescript, dart or analyzer. Its `what` attribute names the tool, and the build records it in `missing_dependencies`. `build` raises `StaleExtractorLogic` and writes nothing when the extractor logic the process loaded differs from `logic_on_disk()`. A tool server started before an extractor fix so cannot point `current` back at an old index; restart it.
 - `index_readable( root )` is the test every `NOT_LUPIN_TREE` site shares. It is true for a lupin tree, or a registered repo with a built, published index. `registered_repo_names` reads the `external repos` list. `is_test_path` is true for a path with a `tests` folder.

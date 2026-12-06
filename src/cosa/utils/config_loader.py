@@ -60,7 +60,7 @@ def get_api_config( env: Optional[str] = None ) -> Dict[str, str]:
         # (common in Docker where the server posts notifications to itself)
         result = {
             'api_url'      : api_url or 'http://localhost:7999',
-            'api_key_file' : api_key_file or '__direct__'
+            'api_key_file' : os.path.expanduser( api_key_file ) if api_key_file else '__direct__'
         }
         # Add global_notification_recipient if configured
         if notification_recipient:
@@ -106,7 +106,7 @@ def get_api_config( env: Optional[str] = None ) -> Dict[str, str]:
 
     result = {
         'api_url'      : env_config['api_url'],
-        'api_key_file' : env_config['api_key_file']
+        'api_key_file' : os.path.expanduser( env_config['api_key_file'] )     # a config may write ~/.lupin/... (the test VM does)
     }
 
     # Add global_notification_recipient if configured
@@ -160,7 +160,7 @@ def load_api_key( api_key_file: str ) -> str:
     Load API key from file.
 
     Requires:
-        - api_key_file is path to valid key file
+        - api_key_file is path to valid key file; a leading ~ is expanded to the home folder
 
     Ensures:
         - returns stripped API key string
@@ -180,7 +180,7 @@ def load_api_key( api_key_file: str ) -> str:
     if direct_key and re.match( r'^ck_live_[A-Za-z0-9_-]{64,}$', direct_key ):
         return direct_key
 
-    key_file = Path( api_key_file )
+    key_file = Path( api_key_file ).expanduser()
 
     if not key_file.exists():
         raise ValueError( f"API key file not found: {key_file}" )
@@ -236,7 +236,7 @@ def validate_api_config( config: Dict[str, str] ) -> None:
     if not key_file_path:
         raise ValueError( "Missing 'api_key_file' in config" )
 
-    key_file = Path( key_file_path )
+    key_file = Path( key_file_path ).expanduser()
     if not key_file.exists():
         raise ValueError( f"API key file not found: {key_file}" )
 

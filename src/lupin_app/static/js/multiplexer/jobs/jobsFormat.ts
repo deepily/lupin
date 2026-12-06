@@ -190,6 +190,9 @@ export function lastRunText( job: JobEntry, todayIso: string ): string {
   if ( attempt.outcome === "failed" ) {
     return attempt.failure === null ? `${ at } failed` : `${ at } failed (${ attempt.failure })`;
   }
+  if ( attempt.outcome === "auth_failed" ) {
+    return attempt.failure === null ? `${ at } login refused, log in again` : `${ at } login refused (${ attempt.failure }), log in again`;
+  }
   if ( attempt.outcome === "skipped" ) return `${ at } skipped`;
   if ( attempt.outcome === "clean" && job.work_found_last_run === 0 ) return `ran ${ at }, found nothing`;
   return `${ at } ${ attempt.outcome }`;

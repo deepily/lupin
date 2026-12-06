@@ -137,38 +137,23 @@ def test_io_audio_hands_off_to_the_existing_player( logged_in_page ):
     page.locator( "a.audio-player-download" ).wait_for( state="attached", timeout=5_000 )
 
 
-def test_the_button_floats_and_takes_no_vertical_space( logged_in_page ):
+def test_the_button_sits_in_the_header_and_covers_nothing( logged_in_page ):
     """
-    Rick, 2026-09-24: the button is a layer OVER the document, not a row above it.
+    The button is inside the black header, and the document starts below it.
 
-    Measured by geometry, not by class: the bar is zero-height, the document starts at the
-    top of its container exactly as if the button were absent, and the button itself is on
-    screen and overlaps the document's band.
+    Measured by geometry. A floating bar hid the page title.
     """
     page = logged_in_page
     _stub( page, ( MARKDOWN + "\n" + "para\n\n" * 400 ).encode(), "text/markdown; charset=utf-8" )
     page.goto( f"{BASE_URL}/app/docs?path=lupin/src/rnd/notes.md" )
     page.locator( "#doc-viewer-target h1" ).wait_for( timeout=5_000 )
     page.get_by_test_id( "doc-download-btn" ).wait_for( state="visible", timeout=5_000 )
-
-    # Two arms off one page: the document's top WITH the bar, then with the bar removed
-    # from layout. A floating bar leaves the document where it is; a row pushes it down.
-    g = page.evaluate( """() => {
-        const bar = document.getElementById( 'doc-viewer-toolbar' );
-        const doc = document.getElementById( 'doc-viewer-target' );
+    page.wait_for_function( """() => {
+        const nav = document.getElementById( 'lupin-nav' ).getBoundingClientRect();
         const btn = document.getElementById( 'doc-download-btn' ).getBoundingClientRect();
-        const withBar = doc.getBoundingClientRect().top;
-        const barH    = bar.getBoundingClientRect().height;
-        bar.style.display = 'none';
-        const withoutBar = doc.getBoundingClientRect().top;
-        bar.style.display = '';
-        return { barH, withBar, withoutBar, btnTop: btn.top, btnBottom: btn.bottom };
-    }""" )
-    assert g[ "barH" ] == 0, f"the bar takes { g[ 'barH' ] }px — it must float, not occupy a row"
-    assert abs( g[ "withBar" ] - g[ "withoutBar" ] ) < 1, \
-        f"the button pushes the document down by { g[ 'withBar' ] - g[ 'withoutBar' ] }px"
-    assert g[ "btnBottom" ] > g[ "withBar" ] and g[ "btnTop" ] < g[ "withBar" ] + 60, \
-        f"the button should sit over the top of the document: { g }"
+        const doc = document.getElementById( 'doc-viewer-target' ).getBoundingClientRect();
+        return btn.top >= nav.top && btn.bottom <= nav.bottom && doc.top >= nav.bottom;
+    }""", timeout=5_000 )
 
 
 def test_the_button_stays_pinned_below_the_nav_while_scrolling( logged_in_page ):
@@ -179,7 +164,7 @@ def test_the_button_stays_pinned_below_the_nav_while_scrolling( logged_in_page )
     page.evaluate( "() => window.scrollTo( 0, 2000 )" )
     page.wait_for_timeout( 200 )
     top = page.evaluate( "() => document.getElementById( 'doc-download-btn' ).getBoundingClientRect().top" )
-    assert 56 <= top <= 80, f"after scrolling, the button is at { top }px — hidden under the 56px nav or scrolled away"
+    assert 56 <= top <= 80, f"after scrolling, the button is at { top }px — not in the header's second row"
     assert page.get_by_test_id( "doc-download-btn" ).is_visible()
 
 

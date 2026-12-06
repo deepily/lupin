@@ -1,5 +1,5 @@
 """
-Guards for routes that name a user in the URL path or in a query parameter.
+Guard for routes that name a user in the URL path.
 
 `require_api_key_or_jwt` answers whether a caller may come in at all. A route such as
 `DELETE /api/notifications/bulk/{user_email}` needs a second answer: is the user named in the
@@ -11,25 +11,6 @@ or, compared without regard to case, the caller's account email. An API key is r
 user who owns it, so a key and a login token for the same person are treated alike. No caller
 needs an admin bypass: the admin "Not Mine" mode sends the admin's own email plus
 `exclude_own_jobs`, never another user's email.
-
-Where the name sits is not a different rule, so both guards live here and share `_key_is_owned`.
-They differ in what they read and what they return:
-
-  `require_path_identity_owner`   reads `request.path_params`, returns the caller's user id.
-  `require_query_identity_owner`  reads `request.query_params`, returns the caller's account
-                                  email, which is the audit identity.
-
-The query guard returns the email so the audit column records a fact, not a claim. This serves
-`POST /api/proxy/ratify/{decision_id}` and `DELETE /api/proxy/decision/{decision_id}`.
-They write `ratified_by` and `deleted_by` from it. Passing the ownership check does not make a
-typed string the right thing to store. `_key_is_owned` also accepts the bare user id and compares
-email without regard to case. So one person could write two different strings into one column.
-The credential is the one source that cannot disagree with itself.
-
-A route-level `Depends` that raises 401 preempts the handler's own 422, with or without the
-query parameter present. The query guard depends on that ordering. An uncredentialed call would
-otherwise answer 422 for the missing `user_email`, which reads like a refusal and is not one.
-With the guard, the credential answers first.
 """
 
 import asyncio
@@ -43,13 +24,6 @@ from cosa.rest.middleware.api_key_auth import require_api_key_or_jwt
 # The path parameter names that name a user. A route carrying any of them must use the guard;
 # the router-enumerating unit test reads this tuple, so a new spelling is added here, once.
 PATH_IDENTITY_PARAMS = ( "user_id", "user_email" )
-
-# The same, for a user named in the QUERY STRING. Kept as its own tuple rather than shared with
-# the tuple above: the path tuple is read by a router-enumerating test whose denominator is
-# "routes that must carry the path guard", and a query spelling added to it would enlarge that
-# population with routes the path guard deliberately refuses to serve (it raises 500 for a route
-# naming no user in its path).
-QUERY_IDENTITY_PARAMS = ( "user_id", "user_email" )
 
 
 def _key_is_owned( key, user_id, email ):
@@ -106,44 +80,3 @@ async def require_path_identity_owner(
             detail      = "The user named in this path is not the authenticated caller"
         )
     return authenticated_user_id
-
-
-async def require_query_identity_owner(
-    request: Request,
-    authenticated_user_id: Annotated[ str, Depends( require_api_key_or_jwt ) ]
-) -> str:
-    """
-    Refuse a caller who is not the user named in the query; return the caller's account email.
-
-    Requires:
-        - authenticated_user_id comes from `require_api_key_or_jwt`, which has already rejected
-          an absent or bad credential (FastAPI caches it, so the credential is checked once)
-
-    Ensures:
-        - returns the caller's account email when every identity key in the query names the caller
-        - raises 403 when any key names someone else, or the caller's user record is gone
-        - returns the email when the query names no user, leaving the handler's own required-
-          parameter validation to answer 422. A missing query parameter is a malformed request.
-          In the path case a route with no identity parameter is a wiring error and gets a 500,
-          so this guard has no 500 arm and must not invent one
-        - never trusts the key it was given as the identity: the email comes from the user record
-          the credential resolved to, so a caller who passes the check by sending their bare user
-          id, or their email in different case, still writes one canonical string to the audit
-          column
-
-    Raises:
-        - HTTPException 403 as above
-    """
-    keys = [ request.query_params[ name ] for name in QUERY_IDENTITY_PARAMS if name in request.query_params ]
-
-    # Unlike the path guard there is no "every key already equals the caller's id" shortcut: the
-    # email is the return value, not just the comparand, so the lookup happens either way.
-    from cosa.rest.user_service import get_user_by_id
-    user = await asyncio.to_thread( get_user_by_id, authenticated_user_id )
-
-    if user is None or not all( _key_is_owned( key, authenticated_user_id, user[ "email" ] ) for key in keys ):
-        raise HTTPException(
-            status_code = status.HTTP_403_FORBIDDEN,
-            detail      = "The user named in this request is not the authenticated caller"
-        )
-    return user[ "email" ]

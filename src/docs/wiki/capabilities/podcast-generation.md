@@ -1,18 +1,18 @@
 ---
 capability: podcast-generation
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - cosa.agents.podcast_generator.job.PodcastGeneratorJob@d2da877bd3
-  - cosa.agents.podcast_generator.orchestrator.PodcastOrchestratorAgent@1037e1a7bb
-  - cosa.agents.podcast_generator.orchestrator.PodcastOrchestratorAgent.do_all_async@abdf9f3367
+  - cosa.agents.podcast_generator.job.PodcastGeneratorJob@94a1f88cec
+  - cosa.agents.podcast_generator.orchestrator.PodcastOrchestratorAgent@9434ebcddd
+  - cosa.agents.podcast_generator.orchestrator.PodcastOrchestratorAgent.do_all_async@be2a724273
   - cosa.agents.podcast_generator.orchestrator.PodcastOrchestratorAgent.from_saved_script@c8ab07d7ed
   - cosa.agents.podcast_generator.orchestrator.PodcastOrchestratorAgent.pause@f6228a01d2
   - cosa.agents.podcast_generator.orchestrator.PodcastGenerationError@0a67abdebe
   - cosa.agents.podcast_generator.orchestrator.auto_approval_notice@4fc01a1320
-  - cosa.agents.podcast_generator.state.PodcastScript@2bd4d3d944
+  - cosa.agents.podcast_generator.state.PodcastScript@a6b53cc5cb
   - cosa.agents.podcast_generator.tts_client.PodcastTTSClient@120b5ef7f6
   - cosa.agents.podcast_generator.audio_stitcher.PodcastAudioStitcher@7a56300067
-  - cosa.agents.podcast_generator.config.PodcastConfig@aed8c2aebd
+  - cosa.agents.podcast_generator.config.PodcastConfig@4f8c3f6e28
   - cosa.agents.podcast_generator.config.read_owner_email@5549eda88a
 ---
 # Podcast generation
@@ -20,7 +20,7 @@ pins:
 `PodcastGeneratorJob` turns a research document into a two-host podcast: a script, then one MP3 per language, written under `io/podcasts/{user}`. The job runs `PodcastOrchestratorAgent`; the Claude calls are `PodcastAPIClient` in [[generator-sdk-clients]]. The job lifecycle is in [[agentic-job-contract]].
 
 ## What it does
-- Order: load the document, analyze topics, generate the script, review it, translate and review each extra language, make audio per language, stitch. The state is an `OrchestratorState` (`get_state()` reports it).
+- Order: load the document, analyze topics, generate the script, review it, translate and review each extra language, make audio per language, stitch. The state is an `OrchestratorState` (`get_state()` reports it). A script over its length's word ceiling gets one revision before review or audio; still over, the job fails and names the saved script ([[podcast-length-tiers]]). A script under the floor is kept with a warning. The job takes `length`, and its card shows the band beside the measured audio. Word count and duration come from counted spoken words, never from the model's estimate. `PodcastConfig.length` replaced the duration and exchange-count settings.
 - `PodcastTTSClient` streams each segment from ElevenLabs as 24 kHz PCM; `PodcastAudioStitcher` joins them with silence between speakers into an MP3 (192k by default). The key is `ELEVENLABS_API_KEY`, else the key file `eleven11`. The cost in the completion summary is an estimate at 0.30 per 1,000 characters.
 - `target_languages` defaults to `["en"]`; The English script is always generated, reviewed and saved; English audio is made only if "en" is listed. `max_segments` limits TTS to the first N segments. A language whose translation fails is not produced, and the card names it.
 - `from_saved_script` with `do_review_only_async` or `do_audio_only_async` resumes from a script file; only the CLI uses them. A saved script records its type; an untyped one needs `script_type` and review-only refuses it.

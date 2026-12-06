@@ -8,6 +8,7 @@ Fires after every tool call. Applies smart filtering:
 - Default (name only): MCP/unknown tools
 
 After TTS, drains the voice buffer and acknowledges any buffered messages.
+It also adds the fleet report reminder (lib/fleet_report_reminder.py) when one is due.
 
 Known defect: this hook announces a long blocking ask as finished too early.
 A cosa-voice blocking verb can declare a timeout well above 120 seconds. It is
@@ -48,6 +49,7 @@ from lupin_cli.claude_code.hooks.lib.hook_common import (
     build_additional_context, enrich_voice_context,
     TOOLS_SILENT, TOOLS_ANNOUNCE
 )
+from lupin_cli.claude_code.hooks.lib.fleet_report_reminder import reminder_for
 from lupin_cli.claude_code.hooks.lib.session_bridge import (
     get_claude_session_id, resolve_stable_session_id,
     kill_idle_waiter, set_idle_detection_field, touch_bridge_mtime,
@@ -152,8 +154,9 @@ def main():
     # Drain voice buffer, acknowledge, and inject as additionalContext
     messages  = drain_and_acknowledge( session_id )
     voice_ctx = format_voice_context( messages )
-    emit_json( build_additional_context( enrich_voice_context( voice_ctx, messages ), "PostToolUse" ) )
-    # enrich returns "" when empty → build_additional_context returns {} → passthrough
+    parts     = ( enrich_voice_context( voice_ctx, messages ), reminder_for( payload, session_id ) )
+    emit_json( build_additional_context( "\n\n".join( p for p in parts if p ), "PostToolUse" ) )
+    # both parts "" → build_additional_context returns {} → passthrough
 
 
 if __name__ == "__main__":

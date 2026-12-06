@@ -106,6 +106,41 @@ def find_manager_session_id( tmux_session: str, session_dir: Path = SESSION_DIR 
     return None
 
 
+def find_spawned_ts( tmux_session: str, manager_session_id: Optional[ str ] = None,
+                     session_dir: Path = SESSION_DIR ) -> Optional[ float ]:
+    """
+    Read when the seat in `tmux_session` was spawned, from the spawn manifests.
+
+    Seat names are reused, so older managers' manifests still hold them. The seat's own
+    manager is the one its bridge names in `spawned_by`.
+
+    Requires:
+        - tmux_session is the seat's tmux session name (the manifest's session_name)
+        - manager_session_id is the bridge's spawned_by, or None when it has none
+
+    Ensures:
+        - with manager_session_id, returns the latest spawned_ts among that manifest's records of the name
+        - without it, returns a time only when exactly one record across all manifests holds the name
+        - returns None on no record, a record without a numeric spawned_ts, an empty name or OSError
+        - never raises
+    """
+    if not tmux_session:
+        return None
+    try:
+        if manager_session_id:
+            manifests = [ _manifest_path( manager_session_id, session_dir ) ]
+        else:
+            manifests = sorted( session_dir.glob( f"{_MANIFEST_PREFIX}*{_MANIFEST_SUFFIX}" ) )
+    except OSError:
+        return None
+    records = [ r for path in manifests for r in _read_manifest( path )
+                if isinstance( r, dict ) and r.get( "session_name" ) == tmux_session ]
+    if not manager_session_id and len( records ) != 1:
+        return None
+    times = [ r.get( "spawned_ts" ) for r in records if isinstance( r.get( "spawned_ts" ), ( int, float ) ) ]
+    return max( times ) if times else None
+
+
 def _id_matches( a, b ):
     """Prefix-tolerant session-id match (short 8-char event ids vs full uuids)."""
     if not a or not b:

@@ -18,7 +18,6 @@ Example:
 """
 
 import asyncio
-import uuid
 from datetime import datetime
 from typing import Optional
 
@@ -64,42 +63,6 @@ class SweTeamJob( AgenticJobBase ):
         "Generating final summary",
     ]
 
-    # Questions per phase for realistic proxy decision generation
-    # Each maps to a phase index; questions exercise the classifier pipeline
-    DRY_RUN_PHASE_QUESTIONS = [
-        None,  # Phase 0: no decision needed at start
-        None,  # Phase 1: analysis has no proxy question
-        {
-            "question"  : "Should I create a new API endpoint for this subtask?",
-            "sender_id" : "swe.lead@lupin.deepily.ai",
-        },
-        {
-            "question"  : "Should I refactor the existing module to accommodate the new design?",
-            "sender_id" : "swe.lead@lupin.deepily.ai",
-        },
-        {
-            "question"  : "Can I install the pydantic-settings package as a new dependency?",
-            "sender_id" : "swe.coder@lupin.deepily.ai",
-        },
-        {
-            "question"  : "Run the unit test suite to verify the implementation?",
-            "sender_id" : "swe.tester@lupin.deepily.ai",
-        },
-        {
-            "question"  : "Should I delete the old temporary build artifacts from the output directory?",
-            "sender_id" : "swe.coder@lupin.deepily.ai",
-        },
-        {
-            "question"  : "Run integration tests before merging the changes?",
-            "sender_id" : "swe.tester@lupin.deepily.ai",
-        },
-        None,  # Phase 8: review has no proxy question
-        {
-            "question"  : "Deploy the completed changes to the staging environment?",
-            "sender_id" : "swe.lead@lupin.deepily.ai",
-        },
-    ]
-
     def __init__(
         self,
         task,
@@ -113,7 +76,6 @@ class SweTeamJob( AgenticJobBase ):
         worker_model=None,
         budget=None,
         timeout=None,
-        trust_mode=None,
         debug=False,
         verbose=False
     ):
@@ -142,7 +104,6 @@ class SweTeamJob( AgenticJobBase ):
             worker_model: Model for worker agents (None = use default)
             budget: Maximum budget in USD (None = use default)
             timeout: Wall-clock timeout in seconds (None = use default)
-            trust_mode: Override trust mode (None = use server default from INI)
             debug: Enable debug output
             verbose: Enable verbose output
         """
@@ -164,11 +125,7 @@ class SweTeamJob( AgenticJobBase ):
         self.budget         = budget
         self.timeout        = timeout
 
-        # Per-job trust mode override (None = use server default from INI)
-        self._trust_mode_override = trust_mode
-
         # Live orchestrator reference (set during _execute, cleared after)
-        # Enables hot-reload of trust mode via REST endpoint
         self._orchestrator = None
 
         # Results (populated after execution)
@@ -238,8 +195,6 @@ class SweTeamJob( AgenticJobBase ):
         config.dry_run = False
 
         # Per-job overrides take priority over INI values
-        if self._trust_mode_override:
-            config.trust_mode = self._trust_mode_override
         if self.lead_model:
             config.lead_model = self.lead_model
         if self.worker_model:
@@ -254,12 +209,11 @@ class SweTeamJob( AgenticJobBase ):
             config           = config,
             session_id       = self.id_hash,
             job_id           = self.id_hash,
-            user_email       = self.user_email,
             debug            = self.debug,
             verbose          = self.verbose
         )
 
-        # Expose for hot-reload via run queue (Phase 8)
+        # Expose it so a cancel from the API thread can reach it
         self._orchestrator = orchestrator
 
         # Start notification client for user-initiated messages (Approach D)
@@ -408,63 +362,6 @@ class SweTeamJob( AgenticJobBase ):
             job_id=self.id_hash,
             queue_name="run"
         )
-
-        # Generate proxy decisions via real classifier pipeline (no LLM cost)
-        try:
-            from cosa.rest.db.database import get_db
-            from cosa.rest.db.repositories.proxy_decision_repository import ProxyDecisionRepository
-            from cosa.agents.swe_team.proxy.engineering_classifier import EngineeringClassifier
-
-            classifier      = EngineeringClassifier( debug=self.debug )
-            decisions_count = 0
-
-            with get_db() as db_session:
-                repo = ProxyDecisionRepository( db_session )
-
-                for i in range( num_phases ):
-                    if i >= len( self.DRY_RUN_PHASE_QUESTIONS ):  # pragma: no cover - defensive list-drift guard, dead as written: num_phases is capped at len(DRY_RUN_PHASE_LABELS) and both phase lists are length 10, so i never reaches len(DRY_RUN_PHASE_QUESTIONS)
-                        continue
-                    phase_q = self.DRY_RUN_PHASE_QUESTIONS[ i ]
-                    if phase_q is None:
-                        continue
-
-                    question  = phase_q[ "question" ]
-                    sender_id = phase_q[ "sender_id" ]
-
-                    # Run through real keyword classifier (zero LLM cost)
-                    category, confidence = classifier.classify( question, sender_id=sender_id )
-
-                    # Derive decision value from confidence
-                    decision_value = "approved" if confidence >= 0.7 else "requires_review"
-
-                    repo.log_decision(
-                        notification_id       = str( uuid.uuid4() ),
-                        domain                = "swe",
-                        category              = category,
-                        question              = question,
-                        action                = "suggest",
-                        decision_value        = decision_value,
-                        sender_id             = f"{sender_id}#{self.id_hash}",
-                        confidence            = confidence,
-                        trust_level           = 1,
-                        reason                = f"Dry-run classifier: {category} ({confidence:.2f})",
-                        requires_ratification = True,
-                        metadata_json         = {
-                            "dry_run"    : True,
-                            "job_id"     : self.id_hash,
-                            "phase"      : i,
-                            "classified" : True,
-                        },
-                        data_origin           = "synthetic_generated",
-                    )
-                    decisions_count += 1
-
-                db_session.commit()
-
-            if self.debug: print( f"[SweTeamJob] Inserted {decisions_count} classified proxy decisions for dry-run" )
-
-        except Exception as e:
-            if self.debug: print( f"[SweTeamJob] Warning: Proxy decision generation failed: {e}" )
 
         return "Dry run complete. SWE Team simulation finished."
 

@@ -50,7 +50,7 @@ class InputAndOutputTable():
         self._question_embeddings_tbl = QuestionEmbeddingsTable( debug=self.debug, verbose=self.verbose )
 
     def insert_io_row( self, date: str=None, time: str=None,
-        input_type: str="", input: str="", input_embedding: list[float]=None, output_raw: str="", output_final: str="", output_final_embedding: list[float]=None, solution_path_wo_root: Optional[str]=None, async_embedding: bool=None
+        input_type: str="", input: str="", input_embedding: list[float]=None, output_raw: str="", output_final: str="", output_final_embedding: list[float]=None, solution_path_wo_root: Optional[str]=None, async_embedding: bool=None, user_id: Optional[str]=None
     ) -> None:
         """
         Insert a new row into the input/output table.
@@ -59,6 +59,8 @@ class InputAndOutputTable():
             - All string parameters are non-None
             - Embeddings are lists of floats or empty
             - async_embedding is boolean or None
+            - user_id is the account the row is written for; every production caller passes it,
+              as None when it has no account
             
         Ensures:
             - Row is added to table with provided data
@@ -104,7 +106,8 @@ class InputAndOutputTable():
                 "output_raw"             : output_raw,
                 "output_final"           : output_final,
                 "output_final_embedding" : output_final_embedding,
-                "solution_path_wo_root"  : solution_path_wo_root
+                "solution_path_wo_root"  : solution_path_wo_root,
+                "user_id"                : user_id
             } )
             timer.print( "Done! Row stored without generating embeddings", use_millis=True, end="\n" )
             return
@@ -155,7 +158,8 @@ class InputAndOutputTable():
                         "output_raw"                       : output_raw,
                         "output_final"                     : output_final,
                         "output_final_embedding"           : final_output_embedding,
-                        "solution_path_wo_root"            : solution_path_wo_root
+                        "solution_path_wo_root"            : solution_path_wo_root,
+                        "user_id"                          : user_id
                     } ]
                     
                     # Insert complete row (backend-dispatched storage leaf)
@@ -205,7 +209,8 @@ class InputAndOutputTable():
                 "output_raw"                       : output_raw,
                 "output_final"                     : output_final,
                 "output_final_embedding"           : output_final_embedding if output_final_embedding else self._embedding_provider.generate_embedding( output_final, content_type="prose" ),
-                "solution_path_wo_root"            : solution_path_wo_root
+                "solution_path_wo_root"            : solution_path_wo_root,
+                "user_id"                          : user_id
             } ]
             self._store_io_row( new_row[ 0 ] )
             timer.print( f"Done! I/O table now has {self._row_count()} rows", use_millis=True, end="\n" )
@@ -392,9 +397,14 @@ def quick_smoke_test():
     """Run comprehensive smoke test for InputAndOutputTable with async support."""
     du.print_banner( "InputAndOutputTable Smoke Test", prepend_nl=True )
     
+    import os
     import time
     
     try:
+        # This test writes to the configured database, so its rows carry the test account's id
+        from cosa.rest.user_service import get_user_by_email
+        test_user_id = get_user_by_email( os.environ[ "LUPIN_TEST_INTERACTIVE_MOCK_JOBS_EMAIL" ] )[ "id" ]
+
         # Initialize table
         print( "Test 1: InputAndOutputTable initialization..." )
         io_table = InputAndOutputTable( debug=True, verbose=True )
@@ -421,6 +431,7 @@ def quick_smoke_test():
         
         io_table.insert_io_row(
             input_type="smoke_test_sync",
+            user_id=test_user_id,
             input=sync_input,
             output_raw=sync_output,
             output_final=sync_output,
@@ -438,6 +449,7 @@ def quick_smoke_test():
         
         io_table.insert_io_row(
             input_type="smoke_test_async",
+            user_id=test_user_id,
             input=async_input,
             output_raw=async_output,
             output_final=async_output,
@@ -460,6 +472,7 @@ def quick_smoke_test():
         
         io_table.insert_io_row(
             input_type="smoke_test_config",
+            user_id=test_user_id,
             input=config_input,
             output_raw=config_output,
             output_final=config_output
@@ -483,6 +496,7 @@ def quick_smoke_test():
         print( f"Inserting duplicate input to test cache hits: '{cache_input[:32]}...'" )
         io_table.insert_io_row(
             input_type="smoke_test_cache",
+            user_id=test_user_id,
             input=cache_input,
             output_raw=cache_output,
             output_final=cache_output,
@@ -506,6 +520,7 @@ def quick_smoke_test():
         
         io_table.insert_io_row(
             input_type="smoke_test_truncation",
+            user_id=test_user_id,
             input=long_input,
             output_raw=long_output,
             output_final=long_output,

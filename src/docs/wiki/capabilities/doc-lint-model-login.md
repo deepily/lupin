@@ -1,6 +1,6 @@
 ---
 capability: doc-lint-model-login
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.repo.doc_lint.model_transport.ModelLoginExpired@2d5510f717
   - cosa.repo.doc_lint.model_transport.login_reply@7f35523b16

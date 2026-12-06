@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 SCRIPT = Path( os.environ.get( "LUPIN_ROOT", os.getcwd() ) ) / "src" / "scripts" / "lupin-vm.sh"
+ADDRESS = "operator@example.com"   # given explicitly, so no run reads the git-ignored cloud-run.env
 
 
 @pytest.fixture
@@ -27,7 +28,7 @@ def gcloud_stub( tmp_path ):
 def _dry_run_deploy( gcloud_stub, **extra_env ):
     tmp_path, calls = gcloud_stub
     env = { "PATH": f"{tmp_path}:{os.environ[ 'PATH' ]}", "STUB_CALLS": str( calls ),
-            "LUPIN_GCP_PROJECT_ID": "a-real-looking-project", "HOME": str( tmp_path ), **extra_env }
+            "LUPIN_GCP_PROJECT_ID": "a-real-looking-project", "LUPIN_VM_DEV_EMAIL": ADDRESS, "HOME": str( tmp_path ), **extra_env }
     out  = subprocess.run( [ "bash", str( SCRIPT ), "--dry-run", "deploy" ], capture_output=True, text=True, env=env )
     seen = calls.read_text().splitlines() if calls.exists() else [ ]
     return out, seen
@@ -61,6 +62,13 @@ def test_a_dry_run_deploy_says_it_would_write_the_project_id_to_the_vm_env_file(
     assert seen == [ ], seen
 
 
+def _writing_ssh_calls( seen ):
+    """Count the stub log's ssh calls, less the read-only kernel check that runs first."""
+    calls = [ line for line in seen.splitlines() if line.startswith( "compute ssh" ) ]
+    assert sum( "KERNEL-CHECK" in line for line in calls ) == 1 and "KERNEL-CHECK" in calls[ 0 ], seen
+    return len( calls ) - 1
+
+
 def test_a_failed_project_id_push_stops_the_deploy_before_anything_else_runs( gcloud_stub ):
     # Only the push-project-id ssh command mentions the variable. Make it fail, and the deploy must
     # exit non-zero having made that one call: no preflight, no bundle, no compose.
@@ -68,9 +76,33 @@ def test_a_failed_project_id_push_stops_the_deploy_before_anything_else_runs( gc
     ( tmp_path / "gcloud" ).write_text(
         '#!/bin/bash\necho "$*" >> "$STUB_CALLS"\ncase "$*" in *"set -e"*LUPIN_GCP_PROJECT_ID*) exit 1 ;; esac\nexit 0\n' )
     env  = { "PATH": f"{tmp_path}:{os.environ[ 'PATH' ]}", "STUB_CALLS": str( calls ),
-             "LUPIN_GCP_PROJECT_ID": "a-real-looking-project", "HOME": str( tmp_path ) }
+             "LUPIN_GCP_PROJECT_ID": "a-real-looking-project", "LUPIN_VM_DEV_EMAIL": ADDRESS, "HOME": str( tmp_path ) }
     out  = subprocess.run( [ "bash", str( SCRIPT ), "deploy" ], capture_output=True, text=True, env=env )
     seen = calls.read_text()
     assert out.returncode != 0, out.stdout + out.stderr
-    assert seen.count( "compute ssh" ) == 1 and "LUPIN_GCP_PROJECT_ID" in seen, seen
+    # The read-only kernel settings check (row a863ee87) is the one ssh call allowed before the writes.
+    assert _writing_ssh_calls( seen ) == 1 and "LUPIN_GCP_PROJECT_ID" in seen, seen
+    assert not any( w in seen for w in ( "preflight", "compose", "bundle", "compute scp" ) ), seen
+
+
+def test_a_dry_run_deploy_says_it_would_write_the_operator_address_and_never_prints_it( gcloud_stub ):
+    # The cloud-gpu compose file requires LUPIN_DEV_EMAIL (row 5f745612), so the deploy writes it
+    # before the preflight, as it does the project id. The address goes on stdin, never in the output.
+    out, seen = _dry_run_deploy( gcloud_stub )
+    text = out.stdout + out.stderr
+    assert "would set LUPIN_DEV_EMAIL" in text, text
+    assert text.index( "would set LUPIN_DEV_EMAIL" ) < text.index( "PRE-deploy preflight" )
+    assert ADDRESS not in text and seen == [ ], text
+
+
+def test_a_failed_operator_address_push_stops_the_deploy_before_the_preflight( gcloud_stub ):
+    tmp_path, calls = gcloud_stub
+    ( tmp_path / "gcloud" ).write_text(
+        '#!/bin/bash\necho "$*" >> "$STUB_CALLS"\ncase "$*" in *"set -e"*LUPIN_DEV_EMAIL*) exit 1 ;; esac\nexit 0\n' )
+    env  = { "PATH": f"{tmp_path}:{os.environ[ 'PATH' ]}", "STUB_CALLS": str( calls ),
+             "LUPIN_GCP_PROJECT_ID": "a-real-looking-project", "LUPIN_VM_DEV_EMAIL": ADDRESS, "HOME": str( tmp_path ) }
+    out  = subprocess.run( [ "bash", str( SCRIPT ), "deploy" ], capture_output=True, text=True, env=env )
+    seen = calls.read_text()
+    assert out.returncode != 0 and "could not put LUPIN_DEV_EMAIL" in out.stderr, out.stdout + out.stderr
+    assert _writing_ssh_calls( seen ) == 2, seen
     assert not any( w in seen for w in ( "preflight", "compose", "bundle", "compute scp" ) ), seen

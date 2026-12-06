@@ -232,6 +232,9 @@ source = [
     # the script "so coverage can target it", and all 603 of its covered statements were
     # being discarded because this directory was not listed here.
     "src/scripts",
+    # src/code_health entered the frame 2026-12-04 (plan v0.2.3 code-health abstraction, step 3b): the package an
+    # onboarded repo's hooks import. It is an import package, so its doc_lint subpackage is walked too.
+    "src/code_health",
     # ⚠️ THE SUBDIRECTORIES ARE LISTED SEPARATELY AND MUST STAY THAT WAY — see the
     # comment on `source` above about paths-not-names. That comment claimed a directory
     # path makes coverage "enter every .py at 0%". MEASURED 2026-08-29: IT DOES NOT.

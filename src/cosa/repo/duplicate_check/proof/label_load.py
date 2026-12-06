@@ -96,7 +96,7 @@ def supplement_rows( supplement, key_path ):
     return rows
 
 
-def resolved_labels( first_path, second_path, key_path, rulings=None, third_path=None, supplement=None ):
+def resolved_labels( first_path, second_path, key_path, rulings=None, third_path=None, supplement=None, excluded=() ):
     """
     Settle every pair of the key from the reviewers' labels files.
 
@@ -107,17 +107,20 @@ def resolved_labels( first_path, second_path, key_path, rulings=None, third_path
         - third_path is None or the third rater's labels file, covering the disputed pairs of the run's key and no others
         - supplement is None or as supplement_rows takes it; its pairs must be labelled by both reviewers like any other
         - a supplement may add third: the third rater's labels file for the supplement's disputed pairs, and for no others
+        - excluded holds pair keys to leave out, each a disagreement that neither a majority nor a ruling settles
 
     Ensures:
         - returns { pair key: bool }, as proof_run takes in spec[ "labels" ], from proof_run.resolve_label
         - a disputed pair the third rater labels without "unsure" takes that label, the 2-to-1 majority, over any ruling;
           every other disputed pair takes Rick's ruling
         - a disputed supplement pair settles like any other: the supplement's third file if it names one, else Rick's ruling
+        - an excluded pair is not in the result; an unsettled disagreement that is not excluded still refuses
 
     Raises:
         - ValueError naming the pair keys either reviewer has not labelled, the pairs the third rater labels that are not disputed,
           the disputed pairs the third rater has not labelled, or the disagreements that have no majority and no ruling;
           the same two checks apply to the supplement's third file against the supplement's disputed pairs
+        - ValueError naming the excluded pairs that are not unsettled disagreements
     """
     rows     = key_rows( key_path )
     every    = sorted( proof_run.label_key( r[ "a" ], r[ "b" ] ) for r in rows.values() )
@@ -145,9 +148,12 @@ def resolved_labels( first_path, second_path, key_path, rulings=None, third_path
         if absent: raise ValueError( f"the supplement's third rater has not labelled {len( absent )} disputed pairs: {', '.join( absent )}" )
         votes = { **votes, **extra_votes }
     calls    = { **( rulings or {} ), **{ k: v for k, v in votes.items() if v is not None } }
-    owed     = [ k for k in disputed if k not in calls ]
+    open_    = [ k for k in disputed if k not in calls ]
+    settled  = sorted( set( excluded ) - set( open_ ) )
+    if settled: raise ValueError( f"only an unresolved disagreement can be excluded; {len( settled )} excluded pairs are not: {', '.join( settled )}" )
+    owed     = [ k for k in open_ if k not in excluded ]
     if owed: raise ValueError( f"{len( owed )} disagreements have no ruling: {', '.join( owed )}" )
-    return { k: proof_run.resolve_label( mine[ 0 ][ k ], mine[ 1 ][ k ], calls.get( k ) ) for k in every }
+    return { k: proof_run.resolve_label( mine[ 0 ][ k ], mine[ 1 ][ k ], calls.get( k ) ) for k in every if k not in excluded }
 
 
 def fingerprints( labels_paths, rulings_path, third_path, key_path, tree_root, supplement=None ):

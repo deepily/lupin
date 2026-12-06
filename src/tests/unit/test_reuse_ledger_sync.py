@@ -39,7 +39,7 @@ def make_ledger( tmp_path, tokens ):
 
 
 def test_the_real_ini_key_holds_lupins_limit( limit ):
-    assert limit == 1428571428
+    assert limit == 1900000000        # Rick raised it for the weekend drain (commit af91c8d8f, row ee2b9faf); this pin moves with it
 
 
 def test_sync_creates_a_missing_ledger_with_the_keys_limit( tmp_path, limit ):
@@ -107,12 +107,6 @@ def test_check_repo_finds_the_repos_own_ledger_when_no_path_is_given( config, tm
     assert roots == [ cu.get_project_root() ]
 
 
-def test_repo_root_uses_the_path_key_for_another_repo_and_refuses_it_blank( config, tmp_path ):
-    config.set_config( chs.repo_key( "other", sync_mod.PATH_KIND ), str( tmp_path ) )
-    assert sync_mod.repo_root( config, "other" ) == str( tmp_path )
-    with pytest.raises( chs.CodeHealthSettingError, match="external repo blank path" ): sync_mod.repo_root( config, "blank" )
-
-
 def test_the_command_syncs_then_checks_and_reports_drift_and_refusals( config, tmp_path, limit, capsys ):
     path = str( tmp_path / "ledger.jsonl" )
     assert sync_mod.main( [ "sync", "--ledger", path ], config ) == sync_mod.EXIT_OK and f"created: {path} limit {limit}" in capsys.readouterr().out
@@ -178,3 +172,12 @@ def test_a_ledger_named_by_the_variable_that_matches_the_key_is_admitted( config
     _pack_env( monkeypatch )
     monkeypatch.setenv( "LUPIN_REUSE_LEDGER_PATH", str( led.path ) )
     assert rt.context_from_environment( make_lupin_repo( tmp_path ) ).ledger.path == led.path
+
+
+def test_repo_name_of_answers_lupin_for_the_lupin_layout_and_the_data_folder_name_otherwise( tmp_path, monkeypatch ):
+    monkeypatch.setenv( "DEEPILY_DATA_DIR", str( tmp_path / "projects-data" ) )
+    lupin_shaped = make_lupin_repo( tmp_path, "anything" )                         # named otherwise, so only the layout can answer lupin
+    other        = tmp_path / "lupin-mobile"
+    other.mkdir()
+    assert sync_mod.repo_name_of( lupin_shaped ) == chs.DEFAULT_REPO
+    assert sync_mod.repo_name_of( other ) == "lupin-mobile"

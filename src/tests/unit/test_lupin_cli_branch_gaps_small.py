@@ -1,5 +1,5 @@
 """
-Tests for the last uncovered branches in five small lupin_cli modules.
+Tests for the last uncovered branches in four small lupin_cli modules.
 
 :7999-eligible: no network, no DB. Each test names the branch it reaches and asserts the behaviour on it.
 """
@@ -8,7 +8,7 @@ import asyncio
 import os
 import sys
 from datetime import datetime, timezone
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 _src_path = os.path.join( os.environ.get( "LUPIN_ROOT", os.getcwd() ), "src" )
 if _src_path not in sys.path:
@@ -19,7 +19,6 @@ from lupin_cli.claude_code.hooks.lib import heartbeat_work_owed as owed
 from lupin_cli.claude_code.hooks.lib import task_store_drain as drain
 from lupin_cli.claude_code.hooks.lib.cc_notification_listener import CCNotificationListener
 from cosa.rest.task_store_owed import PARK_STATUS
-from lupin_cli.notifications.notify_user import notify_user
 
 
 def _listener():
@@ -62,17 +61,6 @@ class TestDrainParityDefaultClock:
             _query              = lambda s, k, ck: None,
         )
         assert ( res[ "transcript_owed" ], res[ "store_owed" ], res[ "parity" ] ) == ( 0, 0, True )
-
-
-class TestNotifyUserEmptyErrorBody:
-
-    def test_http_error_with_empty_body_prints_no_error_line( self ):
-        resp = MagicMock( status_code=500, text="" )
-        with patch( "lupin_cli.notifications.notify_user.requests.post", return_value=resp ), \
-             patch( "builtins.print" ) as pr:
-            assert notify_user( "hi", target_user="a@b.c", server_url="http://x" ) is False
-        printed = [ c.args[ 0 ] for c in pr.call_args_list ]
-        assert printed == [ "✗ Failed to send notification: HTTP 500" ]
 
 
 class TestDrainParityExplicitClock:

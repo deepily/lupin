@@ -21,9 +21,6 @@ from cosa.repo.symindex.wiki_lint import package_of
 CORRELATION_KEY = "epic:wiki-librarian"
 ROLLUP_PREFIX   = "[LUPIN] wiki-librarian rollup: "
 
-MOBILE_CORRELATION_KEY = "epic:wiki-librarian-lupin-mobile"
-MOBILE_ROLLUP_PREFIX   = "[LUPIN] wiki-librarian rollup (lupin-mobile): "
-
 MISS_PREFIX     = "[LUPIN] wiki-librarian miss: "
 FINGERPRINT_TAG = "rollup-fingerprint:"
 CLEARED_TAG     = "rollup-cleared:"
@@ -309,6 +306,7 @@ class Librarian:
             - a rollup whose package has no findings is amended once with a clear notice and is never closed here
             - a rollup that already carries its clear notice is counted as waiting
             - the manager is notified once about refused creates and once about newly cleared rollups
+            - every notice names the project the rows belong to
             - a run that finds rollups still waiting for their close notifies the manager again, so a daily run tells once a day
             - a notice the notifier reports as not delivered is logged
             - miss rows are never amended here
@@ -359,9 +357,9 @@ class Librarian:
             else: self.log( f"clear notice failed: {title}: status {status}: {reply}" )
         write_pending( self.pending_path, held )
         counts[ "pending" ] = len( held )
-        if self._refused: self._tell( f"{len( held )} wiki-librarian rows were not created and are pending" )
-        if cleared: self._tell( f"{len( cleared )} wiki-librarian rollups are clear; close each with a manager_attestation receipt" )
-        if counts[ "waiting" ]: self._tell( f"{counts[ 'waiting' ]} wiki-librarian rollup(s) are still clear and wait for a manager_attestation close" )
+        if self._refused: self._tell( f"{len( held )} wiki-librarian rows for {self.project} were not created and are pending" )
+        if cleared: self._tell( f"{len( cleared )} wiki-librarian rollups for {self.project} are clear; close each with a manager_attestation receipt" )
+        if counts[ "waiting" ]: self._tell( f"{counts[ 'waiting' ]} wiki-librarian rollup(s) for {self.project} are still clear and wait for a manager_attestation close" )
         return counts
 
     def _tell( self, text ):

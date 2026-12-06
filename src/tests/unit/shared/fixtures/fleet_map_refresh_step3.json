@@ -1,0 +1,668 @@
+{
+ "refresh_reply": {
+  "snapshot_age": "4 min ago",
+  "as_of": "2026-11-29T23:35:00+00:00",
+  "refresh": {
+   "in_progress": true,
+   "asked": 3,
+   "answered": 0,
+   "cooldown_remaining_s": 180
+  },
+  "seats": [
+   {
+    "session_id": "11111111-1111-4111-8111-111111111111",
+    "persona": "cheech",
+    "icon": "🌿",
+    "project": "lupin",
+    "manager_session_id": null,
+    "liveness": "live",
+    "spawned_at": null,
+    "spawned_text": "spawn time unknown",
+    "work_state": "working",
+    "headline": "Merging 1.3 and 1.5.",
+    "report_age": "3 min old",
+    "no_report_text": null,
+    "refresh_state": "asking",
+    "refresh_text": "asking",
+    "waiting_on_user": false,
+    "flags": [],
+    "now": null,
+    "just_finished": [],
+    "up_next": [],
+    "blocked_on": [],
+    "depends_on": [],
+    "questions": [],
+    "changes_since_report": [],
+    "timeline": []
+   },
+   {
+    "session_id": "22222222-2222-4222-8222-222222222222",
+    "persona": "tiberius",
+    "icon": "🦁",
+    "project": "lupin",
+    "manager_session_id": "11111111-1111-4111-8111-111111111111",
+    "liveness": "live",
+    "spawned_at": "2026-11-29T21:35:00+00:00",
+    "spawned_text": "spawned 2 h ago",
+    "as_of": "2026-11-29T23:13:00+00:00",
+    "work_state": "waiting_on_user",
+    "headline": "Writing tests for 1.6.",
+    "report_age": "22 min old",
+    "no_report_text": null,
+    "refresh_state": "asking",
+    "refresh_text": "asking",
+    "waiting_on_user": true,
+    "flags": [
+     {
+      "code": "blocked_on_finished_work",
+      "text": "says blocked on 1.2, but 1.2 is done"
+     }
+    ],
+    "now": {
+     "summary": "Unit tests for section 1.6",
+     "row": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+     "age": "40 min",
+     "estimate_text": "about 40 min left, medium confidence"
+    },
+    "just_finished": [
+     {
+      "summary": "Schema drafted",
+      "row": null,
+      "age": "10 min ago"
+     }
+    ],
+    "up_next": [
+     {
+      "summary": "Ready file",
+      "row": null
+     }
+    ],
+    "blocked_on": [
+     {
+      "kind": "item",
+      "id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "why": "needs 1.2"
+     },
+     {
+      "kind": "persona",
+      "id": "rio",
+      "why": "waiting for the route"
+     }
+    ],
+    "depends_on": [
+     {
+      "row": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      "why": "shares the schema"
+     }
+    ],
+    "questions": [
+     {
+      "text": "Approve the migration row?",
+      "expired": false,
+      "row": "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+      "approvable": true
+     },
+     {
+      "text": "Which port?",
+      "expired": true,
+      "row": null,
+      "approvable": false
+     }
+    ],
+    "changes_since_report": [
+     "changed by cheech since this report"
+    ],
+    "timeline": [
+     {
+      "label": "Draft the schema",
+      "minutes": 35,
+      "text": "35 min",
+      "kind": "done"
+     },
+     {
+      "label": "Writing tests",
+      "minutes": 22,
+      "text": "22 min so far",
+      "kind": "current"
+     },
+     {
+      "label": "estimate",
+      "minutes": 40,
+      "text": "about 40 min left",
+      "kind": "estimate"
+     }
+    ]
+   },
+   {
+    "session_id": "33333333-3333-4333-8333-333333333333",
+    "persona": "pocholo",
+    "icon": "🐢",
+    "project": "lupin",
+    "manager_session_id": "11111111-1111-4111-8111-111111111111",
+    "liveness": "idle",
+    "spawned_at": null,
+    "spawned_text": "spawn time unknown",
+    "work_state": null,
+    "headline": null,
+    "report_age": null,
+    "no_report_text": "no report: needs a restart",
+    "refresh_state": "no_reply",
+    "refresh_text": "request not sent",
+    "waiting_on_user": false,
+    "flags": [],
+    "now": null,
+    "just_finished": [],
+    "up_next": [],
+    "blocked_on": [],
+    "depends_on": [],
+    "questions": [],
+    "changes_since_report": [],
+    "timeline": []
+   }
+  ]
+ },
+ "push_send_failed": {
+  "type": "fleet_report_update",
+  "timestamp": "t",
+  "seat": {
+   "session_id": "33333333-3333-4333-8333-333333333333",
+   "persona": "pocholo",
+   "icon": "🐢",
+   "project": "lupin",
+   "manager_session_id": "11111111-1111-4111-8111-111111111111",
+   "liveness": "idle",
+   "spawned_at": null,
+   "spawned_text": "spawn time unknown",
+   "work_state": null,
+   "headline": null,
+   "report_age": null,
+   "no_report_text": "no report: needs a restart",
+   "refresh_state": "no_reply",
+   "refresh_text": "request not sent",
+   "waiting_on_user": false,
+   "flags": [],
+   "now": null,
+   "just_finished": [],
+   "up_next": [],
+   "blocked_on": [],
+   "depends_on": [],
+   "questions": [],
+   "changes_since_report": [],
+   "timeline": []
+  },
+  "refresh": {
+   "in_progress": true,
+   "asked": 3,
+   "answered": 0,
+   "cooldown_remaining_s": 180
+  }
+ },
+ "push_answered": {
+  "type": "fleet_report_update",
+  "timestamp": "t",
+  "seat": {
+   "session_id": "11111111-1111-4111-8111-111111111111",
+   "persona": "cheech",
+   "icon": "🌿",
+   "project": "lupin",
+   "manager_session_id": null,
+   "liveness": "live",
+   "spawned_at": null,
+   "spawned_text": "spawn time unknown",
+   "work_state": "working",
+   "headline": "Merging 1.3 and 1.5.",
+   "report_age": "3 min old",
+   "no_report_text": null,
+   "refresh_state": "answered",
+   "refresh_text": "answered 0s ago",
+   "waiting_on_user": false,
+   "flags": [],
+   "now": null,
+   "just_finished": [],
+   "up_next": [],
+   "blocked_on": [],
+   "depends_on": [],
+   "questions": [],
+   "changes_since_report": [],
+   "timeline": []
+  },
+  "refresh": {
+   "in_progress": true,
+   "asked": 3,
+   "answered": 1,
+   "cooldown_remaining_s": 168
+  }
+ },
+ "push_no_reply": {
+  "type": "fleet_report_update",
+  "timestamp": "t",
+  "seat": {
+   "session_id": "22222222-2222-4222-8222-222222222222",
+   "persona": "tiberius",
+   "icon": "🦁",
+   "project": "lupin",
+   "manager_session_id": "11111111-1111-4111-8111-111111111111",
+   "liveness": "live",
+   "spawned_at": "2026-11-29T21:35:00+00:00",
+   "spawned_text": "spawned 2 h ago",
+   "as_of": "2026-11-29T23:13:00+00:00",
+   "work_state": "waiting_on_user",
+   "headline": "Writing tests for 1.6.",
+   "report_age": "22 min old",
+   "no_report_text": null,
+   "refresh_state": "no_reply",
+   "refresh_text": "no reply after 90s",
+   "waiting_on_user": true,
+   "flags": [
+    {
+     "code": "blocked_on_finished_work",
+     "text": "says blocked on 1.2, but 1.2 is done"
+    }
+   ],
+   "now": {
+    "summary": "Unit tests for section 1.6",
+    "row": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    "age": "40 min",
+    "estimate_text": "about 40 min left, medium confidence"
+   },
+   "just_finished": [
+    {
+     "summary": "Schema drafted",
+     "row": null,
+     "age": "10 min ago"
+    }
+   ],
+   "up_next": [
+    {
+     "summary": "Ready file",
+     "row": null
+    }
+   ],
+   "blocked_on": [
+    {
+     "kind": "item",
+     "id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+     "why": "needs 1.2"
+    },
+    {
+     "kind": "persona",
+     "id": "rio",
+     "why": "waiting for the route"
+    }
+   ],
+   "depends_on": [
+    {
+     "row": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+     "why": "shares the schema"
+    }
+   ],
+   "questions": [
+    {
+     "text": "Approve the migration row?",
+     "expired": false,
+     "row": "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+     "approvable": true
+    },
+    {
+     "text": "Which port?",
+     "expired": true,
+     "row": null,
+     "approvable": false
+    }
+   ],
+   "changes_since_report": [
+    "changed by cheech since this report"
+   ],
+   "timeline": [
+    {
+     "label": "Draft the schema",
+     "minutes": 35,
+     "text": "35 min",
+     "kind": "done"
+    },
+    {
+     "label": "Writing tests",
+     "minutes": 22,
+     "text": "22 min so far",
+     "kind": "current"
+    },
+    {
+     "label": "estimate",
+     "minutes": 40,
+     "text": "about 40 min left",
+     "kind": "estimate"
+    }
+   ]
+  },
+  "refresh": {
+   "in_progress": false,
+   "asked": 3,
+   "answered": 1,
+   "cooldown_remaining_s": 78
+  }
+ },
+ "refused_in_cooldown": {
+  "snapshot_age": "4 min ago",
+  "as_of": "2026-11-29T23:35:00+00:00",
+  "refresh": {
+   "in_progress": false,
+   "asked": 3,
+   "answered": 1,
+   "cooldown_remaining_s": 78
+  },
+  "seats": [
+   {
+    "session_id": "11111111-1111-4111-8111-111111111111",
+    "persona": "cheech",
+    "icon": "🌿",
+    "project": "lupin",
+    "manager_session_id": null,
+    "liveness": "live",
+    "spawned_at": null,
+    "spawned_text": "spawn time unknown",
+    "work_state": "working",
+    "headline": "Merging 1.3 and 1.5.",
+    "report_age": "3 min old",
+    "no_report_text": null,
+    "refresh_state": "answered",
+    "refresh_text": "answered 1m ago",
+    "waiting_on_user": false,
+    "flags": [],
+    "now": null,
+    "just_finished": [],
+    "up_next": [],
+    "blocked_on": [],
+    "depends_on": [],
+    "questions": [],
+    "changes_since_report": [],
+    "timeline": []
+   },
+   {
+    "session_id": "22222222-2222-4222-8222-222222222222",
+    "persona": "tiberius",
+    "icon": "🦁",
+    "project": "lupin",
+    "manager_session_id": "11111111-1111-4111-8111-111111111111",
+    "liveness": "live",
+    "spawned_at": "2026-11-29T21:35:00+00:00",
+    "spawned_text": "spawned 2 h ago",
+    "as_of": "2026-11-29T23:13:00+00:00",
+    "work_state": "waiting_on_user",
+    "headline": "Writing tests for 1.6.",
+    "report_age": "22 min old",
+    "no_report_text": null,
+    "refresh_state": "no_reply",
+    "refresh_text": "no reply after 90s",
+    "waiting_on_user": true,
+    "flags": [
+     {
+      "code": "blocked_on_finished_work",
+      "text": "says blocked on 1.2, but 1.2 is done"
+     }
+    ],
+    "now": {
+     "summary": "Unit tests for section 1.6",
+     "row": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+     "age": "40 min",
+     "estimate_text": "about 40 min left, medium confidence"
+    },
+    "just_finished": [
+     {
+      "summary": "Schema drafted",
+      "row": null,
+      "age": "10 min ago"
+     }
+    ],
+    "up_next": [
+     {
+      "summary": "Ready file",
+      "row": null
+     }
+    ],
+    "blocked_on": [
+     {
+      "kind": "item",
+      "id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "why": "needs 1.2"
+     },
+     {
+      "kind": "persona",
+      "id": "rio",
+      "why": "waiting for the route"
+     }
+    ],
+    "depends_on": [
+     {
+      "row": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      "why": "shares the schema"
+     }
+    ],
+    "questions": [
+     {
+      "text": "Approve the migration row?",
+      "expired": false,
+      "row": "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+      "approvable": true
+     },
+     {
+      "text": "Which port?",
+      "expired": true,
+      "row": null,
+      "approvable": false
+     }
+    ],
+    "changes_since_report": [
+     "changed by cheech since this report"
+    ],
+    "timeline": [
+     {
+      "label": "Draft the schema",
+      "minutes": 35,
+      "text": "35 min",
+      "kind": "done"
+     },
+     {
+      "label": "Writing tests",
+      "minutes": 22,
+      "text": "22 min so far",
+      "kind": "current"
+     },
+     {
+      "label": "estimate",
+      "minutes": 40,
+      "text": "about 40 min left",
+      "kind": "estimate"
+     }
+    ]
+   },
+   {
+    "session_id": "33333333-3333-4333-8333-333333333333",
+    "persona": "pocholo",
+    "icon": "🐢",
+    "project": "lupin",
+    "manager_session_id": "11111111-1111-4111-8111-111111111111",
+    "liveness": "idle",
+    "spawned_at": null,
+    "spawned_text": "spawn time unknown",
+    "work_state": null,
+    "headline": null,
+    "report_age": null,
+    "no_report_text": "no report: needs a restart",
+    "refresh_state": "no_reply",
+    "refresh_text": "request not sent",
+    "waiting_on_user": false,
+    "flags": [],
+    "now": null,
+    "just_finished": [],
+    "up_next": [],
+    "blocked_on": [],
+    "depends_on": [],
+    "questions": [],
+    "changes_since_report": [],
+    "timeline": []
+   }
+  ]
+ },
+ "nothing_due": {
+  "snapshot_age": "4 min ago",
+  "as_of": "2026-11-29T23:35:00+00:00",
+  "refresh": {
+   "in_progress": false,
+   "asked": 0,
+   "answered": 0,
+   "cooldown_remaining_s": 0
+  },
+  "seats": [
+   {
+    "session_id": "11111111-1111-4111-8111-111111111111",
+    "persona": "cheech",
+    "icon": "🌿",
+    "project": "lupin",
+    "manager_session_id": null,
+    "liveness": "live",
+    "spawned_at": null,
+    "spawned_text": "spawn time unknown",
+    "work_state": "working",
+    "headline": "Merging 1.3 and 1.5.",
+    "report_age": "3 min old",
+    "no_report_text": null,
+    "refresh_state": "idle",
+    "refresh_text": "",
+    "waiting_on_user": false,
+    "flags": [],
+    "now": null,
+    "just_finished": [],
+    "up_next": [],
+    "blocked_on": [],
+    "depends_on": [],
+    "questions": [],
+    "changes_since_report": [],
+    "timeline": []
+   },
+   {
+    "session_id": "22222222-2222-4222-8222-222222222222",
+    "persona": "tiberius",
+    "icon": "🦁",
+    "project": "lupin",
+    "manager_session_id": "11111111-1111-4111-8111-111111111111",
+    "liveness": "live",
+    "spawned_at": "2026-11-29T21:35:00+00:00",
+    "spawned_text": "spawned 2 h ago",
+    "as_of": "2026-11-29T23:13:00+00:00",
+    "work_state": "waiting_on_user",
+    "headline": "Writing tests for 1.6.",
+    "report_age": "22 min old",
+    "no_report_text": null,
+    "refresh_state": "idle",
+    "refresh_text": "",
+    "waiting_on_user": true,
+    "flags": [
+     {
+      "code": "blocked_on_finished_work",
+      "text": "says blocked on 1.2, but 1.2 is done"
+     }
+    ],
+    "now": {
+     "summary": "Unit tests for section 1.6",
+     "row": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+     "age": "40 min",
+     "estimate_text": "about 40 min left, medium confidence"
+    },
+    "just_finished": [
+     {
+      "summary": "Schema drafted",
+      "row": null,
+      "age": "10 min ago"
+     }
+    ],
+    "up_next": [
+     {
+      "summary": "Ready file",
+      "row": null
+     }
+    ],
+    "blocked_on": [
+     {
+      "kind": "item",
+      "id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "why": "needs 1.2"
+     },
+     {
+      "kind": "persona",
+      "id": "rio",
+      "why": "waiting for the route"
+     }
+    ],
+    "depends_on": [
+     {
+      "row": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      "why": "shares the schema"
+     }
+    ],
+    "questions": [
+     {
+      "text": "Approve the migration row?",
+      "expired": false,
+      "row": "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+      "approvable": true
+     },
+     {
+      "text": "Which port?",
+      "expired": true,
+      "row": null,
+      "approvable": false
+     }
+    ],
+    "changes_since_report": [
+     "changed by cheech since this report"
+    ],
+    "timeline": [
+     {
+      "label": "Draft the schema",
+      "minutes": 35,
+      "text": "35 min",
+      "kind": "done"
+     },
+     {
+      "label": "Writing tests",
+      "minutes": 22,
+      "text": "22 min so far",
+      "kind": "current"
+     },
+     {
+      "label": "estimate",
+      "minutes": 40,
+      "text": "about 40 min left",
+      "kind": "estimate"
+     }
+    ]
+   },
+   {
+    "session_id": "33333333-3333-4333-8333-333333333333",
+    "persona": "pocholo",
+    "icon": "🐢",
+    "project": "lupin",
+    "manager_session_id": "11111111-1111-4111-8111-111111111111",
+    "liveness": "idle",
+    "spawned_at": null,
+    "spawned_text": "spawn time unknown",
+    "work_state": null,
+    "headline": null,
+    "report_age": null,
+    "no_report_text": "no report: needs a restart",
+    "refresh_state": "idle",
+    "refresh_text": "",
+    "waiting_on_user": false,
+    "flags": [],
+    "now": null,
+    "just_finished": [],
+    "up_next": [],
+    "blocked_on": [],
+    "depends_on": [],
+    "questions": [],
+    "changes_since_report": [],
+    "timeline": []
+   }
+  ]
+ }
+}

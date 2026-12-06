@@ -17,7 +17,7 @@ import pytest
 _SCRIPTS = os.path.join( os.environ[ "LUPIN_ROOT" ], "src", "scripts" )
 
 
-@pytest.mark.parametrize( "rel", [ "capture_proxy_decisions_fixture.py", "derive_cc_memory_peak.py" ] )
+@pytest.mark.parametrize( "rel", [ "derive_cc_memory_peak.py" ] )
 def test_a_script_refuses_to_start_when_lupin_root_is_unset( monkeypatch, rel ):
     """An unset root stops each script by name."""
     monkeypatch.delenv( "LUPIN_ROOT", raising=False )

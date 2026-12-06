@@ -19,7 +19,7 @@
 1. [Why the Shared Package Exists](#1-why-the-shared-package-exists)
 2. [Package Layout](#2-package-layout)
 3. [`PlanWriter` — Markdown Plan Docs](#3-planwriter--markdown-plan-docs)
-4. [`GitStrategist` — Trust-Aware Git Operations](#4-gitstrategist--trust-aware-git-operations)
+4. [`GitStrategist` — Git Operations](#4-gitstrategist--git-operations)
 5. [`FixExecutor` — Polymorphic Coder+Tester Loop](#5-fixexecutor--polymorphic-codertester-loop)
 6. [`FIX_PROMPT_BUILDERS` Registry](02-prompt-registry-new-agent-and-tests.md#6-fix_prompt_builders-registry)
 7. [How to Add a New Expediter Agent](02-prompt-registry-new-agent-and-tests.md#7-how-to-add-a-new-expediter-agent)
@@ -31,7 +31,7 @@
 
 The Bug Fix Expediter (BFE) and Test Fix Expediter (TFE) both apply code changes.
 They do it through a **Coder → Tester → Retry** loop using the Claude Agent SDK. Both write
-structured Markdown plan documents. Both commit changes via a trust-level-aware
+structured Markdown plan documents. Both commit changes via a configured
 git strategy. These concerns are **agent-agnostic** — the only parts that differ
 between BFE and TFE are:
 
@@ -70,7 +70,7 @@ src/cosa/agents/shared/
 | Symbol | Type | Purpose |
 |--------|------|---------|
 | `PlanWriter` | class | Markdown plan doc writer |
-| `GitStrategist` | class | Trust-level → git strategy dispatcher |
+| `GitStrategist` | class | Runs the configured git strategy |
 | `FixExecutor` | class | Coder+Tester retry loop engine |
 | `FIX_PROMPT_BUILDERS` | dict | Polymorphic prompt registry keyed by agent string |
 | `register_fix_prompts()` | function | Helper for agent packages to self-register |
@@ -157,9 +157,9 @@ those attributes works — BFE passes a `DeadJobContext`, TFE passes a synthesiz
 
 ---
 
-## 4. `GitStrategist` — Trust-Aware Git Operations
+## 4. `GitStrategist` — Git Operations
 
-`GitStrategist` encapsulates the trust-level → git-strategy mapping. It executes the
+`GitStrategist` runs a configured git strategy. It executes the
 actual commit / branch / push / PR operations via an injected `GitOps` instance
 (from `src/cosa/agents/bug_fix_expediter/git_ops.py`). It has **two entry points**:
 
@@ -168,28 +168,21 @@ actual commit / branch / push / PR operations via an injected `GitOps` instance
 
 **Source**: `src/cosa/agents/shared/git_strategist.py`
 
-### Trust-to-git mapping
+### Git strategies
 
-Same table for both entry points:
+Same table for both entry points. The caller passes `git_strategy`, read from its own INI key.
 
-| Trust Level | Mode | Git Strategy | Notes |
-|-------------|------|--------------|-------|
-| **Level 1 Shadow** | passive | `commit_only` on current branch | Baseline, no auto-branching |
-| **Level 2 Suggest** | passive | `commit_only` on current branch | Reviewing mode |
-| **Level 3+ Active** | active | `branch_and_pr` via `gh` CLI | Full auto: branch, push, PR |
-| `gh` missing | — | Degrade level 3+ → `branch_only` | Branch + push succeed; PR step skipped |
-| Proxy unavailable | — | `commit_only` | Conservative fallback |
+| `git_strategy` | Result | Notes |
+|---|---|---|
+| `commit` (default) | `commit_only` on current branch | No auto-branching |
+| `branch_and_pr` | `branch_and_pr` via `gh` CLI | Branch, push, PR |
+| `branch_and_pr`, `gh` missing | `branch_only` | Branch + push succeed; PR step skipped |
+| any other value | refused | `require_git_strategy` names the key |
 
 ### Static helpers
 
 ```python
-# Both are callable without constructing a GitStrategist instance.
-
-trust_level = GitStrategist.resolve_trust_level( proxy )   # Returns int 1-5
-#  - None proxy → L1
-#  - proxy.trust_tracker.get_level("engineering") → int
-#  - Any exception → L1
-
+# Callable without constructing a GitStrategist instance.
 slug = GitStrategist.generate_slug( "Fix null pointer in auth module" )
 # Returns "fix/2026-04-10-fix-null-pointer"
 #  - Strips non-alphanumeric, joins first 3 words, prefixes with fix/YYYY-MM-DD-
@@ -197,12 +190,11 @@ slug = GitStrategist.generate_slug( "Fix null pointer in auth module" )
 
 ### `commit_and_pr_single()` (BFE path)
 
-Used when one fix produces one commit. If trust is level 1 or 2, it commits on the current
-branch. At level 3 or above, it creates a new `fix/...` branch, pushes, and opens a PR via `gh`.
+Used when one fix produces one commit. Under `commit` it commits on the current
+branch. Under `branch_and_pr` it creates a new `fix/...` branch, pushes, and opens a PR via `gh`.
 
 ```python
 strategist = GitStrategist( debug=False, verbose=False )
-trust_level = GitStrategist.resolve_trust_level( bfe.proxy )
 
 result = await strategist.commit_and_pr_single(
     git_ops        = git_ops_instance,
@@ -210,7 +202,7 @@ result = await strategist.commit_and_pr_single(
     commit_message = "[BFE] Fix: return new token instead of None",
     pr_title       = "[BFE] Fix null token refresh",
     pr_body        = "Automated fix from Bug Fix Expediter...",
-    trust_level    = trust_level,
+    git_strategy   = config.git_strategy,
     notify_fn      = async_notify_fn,
 )
 # result = {
@@ -236,7 +228,7 @@ result = await strategist.commit_and_pr_multi(
         ( "C2", "Fix auth token race",      [ "src/cosa/auth/tokens.py" ],    "fix(tfe): C2 ..." ),
         ( "C3", "Fix queue counter",        [ "src/cosa/rest/queue.py" ],     "fix(tfe): C3 ..." ),
     ],
-    trust_level      = 1,
+    git_strategy     = "commit",
     notify_fn        = async_notify_fn,
     pr_title         = "TFE fix: 3 clusters from unit test run",
     pr_body          = "## Summary...",
@@ -255,7 +247,7 @@ result = await strategist.commit_and_pr_multi(
 commit successfully. `commit_hashes` comes back with fewer entries than clusters, and
 `error` is set to the first failure message. Callers decide whether to proceed.
 
-**Trust 3 and above pushes only when the caller's flag is on.**
+**`branch_and_pr` pushes only when the caller's flag is on.**
 
 `commit_and_pr_multi` takes `push_enabled`, `False`
 by default, and TFE passes `test fix expediter push fix branch enabled`. After the N commits the strategist pushes once,
@@ -268,7 +260,7 @@ new local branch, `create_pr` is not called, and the original branch is checked 
 
 `commit_and_pr_single` follows the same rule for BFE. It takes `push_enabled`, `False` by default, and BFE passes
 `bug fix expediter push fix branch enabled`. Off, it commits on the fix branch, skips `commit_and_push` and `create_pr`,
-and restores the original branch. Trust levels 1 and 2 never push.
+and restores the original branch. The `commit` strategy never pushes.
 
 ### Never raises
 
@@ -281,7 +273,7 @@ git errors never propagate up to crash the orchestrator.
 ## 5. `FixExecutor` — Polymorphic Coder+Tester Loop
 
 `FixExecutor.execute_fix()` implements the retry loop: initial Coder delegation, Tester
-verification, redelegation on failure, escalation on max iterations. It is the shared
+verification, redelegation on failure, auto-reject on max iterations. It is the shared
 engine that both BFE and TFE delegate to for the actual code-change work.
 
 **Source**: `src/cosa/agents/shared/fix_executor.py`
@@ -317,8 +309,8 @@ their Coder/Tester SDK delegation because:
    while sharing the retry loop.
 
 **What stays in the executor**: the `for iteration in range(max_fix_attempts)` loop,
-SafetyGuard construction, prompt building via the registered builders, escalation via
-`cosa_interface.present_choices()` on max-iteration failure.
+SafetyGuard construction, prompt building via the registered builders, and the
+auto-reject on max-iteration failure.
 
 ### The retry loop
 
@@ -328,7 +320,7 @@ Iteration 1:
     → delegate_to_coder_fn → (coder_output, files_changed)
     → verify_fix_fn → (passed, tester_output)
     if passed → SUCCESS, return
-    if iteration >= max_fix_attempts → escalation via present_choices()
+    if iteration >= max_fix_attempts → auto-reject, return
     else:
         build_redelegate_prompt(selected_fix, coder_output, tester_output, iteration+1)
         → delegate_to_coder_fn → (new_coder_output, new_files)
@@ -337,13 +329,12 @@ Iteration 2:
     ...
 ```
 
-**Escalation**: When the Tester rejects the fix on the last iteration, the executor
-presents the user a multiple-choice gate via `cosa_interface.present_choices()`:
+**Auto-reject**: When the Tester rejects the fix on the last iteration, the executor
+rejects it. No operator is asked.
 
-- **Accept without tests** → `FixResult(applied=True, success=False, retry_eligible=True)`
-- **Reject fix** → `FixResult(applied=False, success=False)`
-
-On timeout or proxy unavailable, the gate treats the absence of a response as "reject."
+- The result is `FixResult(applied=False, success=False)` with `attempts` set.
+- `last_stderr` holds the tail of the tester output: at most 12 lines and 2000 characters.
+- A low-priority notification names the fix and shows that tail.
 
 ### Return value
 
@@ -362,6 +353,8 @@ fix_result, files_changed = await executor.execute_fix(
 #   commit_hash: str | None
 #   branch_name: str | None
 #   pr_url: str | None
+#   attempts: int            # Verification attempts made
+#   last_stderr: str | None  # Tail of the tester output on auto-reject
 ```
 
 **Shared `FixResult` type**: Both BFE and TFE reuse the same Pydantic model defined

@@ -22,7 +22,7 @@ class TestFixExpediterConfig:
 
     Requires:
         - All numeric values are positive
-        - trust_mode in {"inherit", "shadow", "fixed_l1", "fixed_l3"}
+        - git_strategy in {"commit", "branch_and_pr"}, checked when the job starts
         - push_fix_branch_enabled is false unless the INI turns it on; false means nothing is pushed
         - rerun_scope in {"affected", "full"}
         - voice_gate_mode in {"aggregate", "per_cluster"}
@@ -77,8 +77,8 @@ class TestFixExpediterConfig:
     cost_cap_usd                  : float = 15.00
     wall_clock_timeout_secs       : int   = 2400
 
-    # === Trust / Git ===
-    trust_mode                    : str   = "inherit"
+    # === Git ===
+    git_strategy                  : str   = "commit"
     push_fix_branch_enabled       : bool  = False
 
     # === Phase 6 validation ===
@@ -148,7 +148,7 @@ class TestFixExpediterConfig:
             "coder_budget_large_turns"    : "test fix expediter coder budget large turns",
             "cost_cap_usd"                : "test fix expediter cost cap usd",
             "wall_clock_timeout_secs"     : "test fix expediter wall clock timeout secs",
-            "trust_mode"                  : "test fix expediter trust mode",
+            "git_strategy"                : "test fix expediter git strategy",
             "push_fix_branch_enabled"     : "test fix expediter push fix branch enabled",
             "rerun_scope"                 : "test fix expediter rerun scope",
             "continue_on_cluster_failure" : "test fix expediter continue on cluster failure",
@@ -196,7 +196,7 @@ def quick_smoke_test():
         assert config.max_fix_attempts == 2
         assert config.cost_cap_usd == 15.00
         assert config.wall_clock_timeout_secs == 2400
-        assert config.trust_mode == "inherit"
+        assert config.git_strategy == "commit"
         assert config.rerun_scope == "affected"
         assert config.continue_on_cluster_failure == True
         assert config.voice_gate_mode == "aggregate"

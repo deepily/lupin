@@ -462,34 +462,12 @@ class ActionRequiredStoreImpl implements ActionRequiredStore {
    * Posts the user's answer for a prompt and waits for the server to accept it.
    */
   async respondAndAwait(idHash: string, response: ActionRequiredResponse, route?: ActionRequiredRoute): Promise<void> {
-    const entry = this.entries.get(idHash);
-    if (!entry) throw new Error(`Unknown action_required id: ${idHash}`);
-    if (entry.data.state !== "pending" && entry.data.state !== "failed") {
-      throw new Error(`Cannot respondAndAwait in state ${entry.data.state}: ${idHash}`);
-    }
-
-    entry.data = { ...entry.data, state: "submitting" };
-    this.stopInterval(entry);
-    this.emitWithDetails("responded-pending", idHash, { response });
-
-    // 360de81b: the server may expire the card while the POST is in flight. Once the card is no
-    // longer this submission's (expired, or already gone), the late result changes nothing —
-    // a failure still re-throws to the caller, but no "failed" or "responded" is emitted.
-    const stillOurs = (): boolean => this.entries.get(idHash) === entry && entry.data.state === "submitting";
-    try {
-      await this.api.post<unknown>("/api/notify/response", {
-        notification_id : idHash,
-        response_value  : toWireResponseValue(response),
-        ...(route === undefined ? {} : { input_route: route }),
-      });
-    } catch (err) {
-      if (stillOurs()) {
-        entry.data = { ...entry.data, state: "failed" };
-        this.emitWithDetails("failed", idHash, { response, error: err });
-      }
-      throw err;
-    }
-    if (!stillOurs()) return;
+    const entry = await this.submitAndAwait("respondAndAwait", idHash, { response }, () => ({
+      notification_id : idHash,
+      response_value  : toWireResponseValue(response),
+      ...(route === undefined ? {} : { input_route: route }),
+    }));
+    if (entry === null) return;
 
     entry.data = { ...entry.data, state: "responded", response };
     entry.actor.send({ type: "RESPOND" });
@@ -498,29 +476,55 @@ class ActionRequiredStoreImpl implements ActionRequiredStore {
   }
 
   async dismissAndAwait(idHash: string): Promise<void> {
+    const entry = await this.submitAndAwait("dismissAndAwait", idHash, {}, () => ({ notification_id : idHash, dismissed : true }));
+    if (entry === null) return;
+    this.expireEntry(entry, false);
+  }
+
+  /**
+   * Posts one submission for a prompt: the part an answer and a dismissal share.
+   *
+   * Requires:
+   *   - verb names the public method, for the refusal text
+   *   - details goes on the "responded-pending" and "failed" events
+   *   - buildBody returns the POST body; a throw from it fails the card as a refused POST does
+   * Ensures:
+   *   - returns the entry, still "submitting", once the server accepts the POST
+   *   - returns null when the card expired or left while the POST was in flight
+   * Raises:
+   *   - Error for an unknown id or a card that is neither pending nor failed; nothing is posted
+   *   - the POST's own error, after marking the card "failed" if it is still this submission's
+   */
+  private async submitAndAwait(
+    verb      : "respondAndAwait" | "dismissAndAwait",
+    idHash    : string,
+    details   : { response?: ActionRequiredResponse },
+    buildBody : () => Record<string, unknown>,
+  ): Promise<ActorEntry | null> {
     const entry = this.entries.get(idHash);
     if (!entry) throw new Error(`Unknown action_required id: ${idHash}`);
     if (entry.data.state !== "pending" && entry.data.state !== "failed") {
-      throw new Error(`Cannot dismissAndAwait in state ${entry.data.state}: ${idHash}`);
+      throw new Error(`Cannot ${verb} in state ${entry.data.state}: ${idHash}`);
     }
 
     entry.data = { ...entry.data, state: "submitting" };
     this.stopInterval(entry);
-    this.emitWithDetails("responded-pending", idHash, {});
+    this.emitWithDetails("responded-pending", idHash, details);
 
-    // The server's own `notification_expired` may arrive first and finish the card.
+    // 360de81b: the server may expire the card while the POST is in flight, and its own
+    // `notification_expired` may arrive first. Once the card is no longer this submission's, the
+    // late result changes nothing — a failure still re-throws, but no event is emitted.
     const stillOurs = (): boolean => this.entries.get(idHash) === entry && entry.data.state === "submitting";
     try {
-      await this.api.post<unknown>("/api/notify/response", { notification_id : idHash, dismissed : true });
+      await this.api.post<unknown>("/api/notify/response", buildBody());
     } catch (err) {
       if (stillOurs()) {
         entry.data = { ...entry.data, state: "failed" };
-        this.emitWithDetails("failed", idHash, { error: err });
+        this.emitWithDetails("failed", idHash, { ...details, error: err });
       }
       throw err;
     }
-    if (!stillOurs()) return;
-    this.expireEntry(entry, false);
+    return stillOurs() ? entry : null;
   }
 
   /**

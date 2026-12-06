@@ -1,6 +1,6 @@
 ---
 capability: preference-replay-retune
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.research.preference_replay.retune.eligible_asks@148d7a005c
   - cosa.research.preference_replay.retune.frozen_settings@b9e88a9667

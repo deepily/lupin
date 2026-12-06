@@ -99,11 +99,12 @@ function stubFetch( fn: FetchStub ): () => void {
 // Minimal Response stand-in carrying only the fields the renderer reads
 // (ok / status / text). `text` defaults to resolving "" — pass a REJECTING impl
 // to exercise the `.text().catch(() => "")` arm (→ "" → "HTTP <status>").
-function fakeResp( opts: { ok: boolean; status?: number; text?: () => Promise<string> } ): Response {
+function fakeResp( opts: { ok: boolean; status?: number; text?: () => Promise<string>; json?: () => Promise<unknown> } ): Response {
   return {
     ok     : opts.ok,
     status : opts.status ?? ( opts.ok ? 200 : 500 ),
     text   : opts.text ?? ( async () => "" ),
+    json   : opts.json ?? ( async () => ( {} ) ),
   } as unknown as Response;
 }
 
@@ -467,6 +468,7 @@ test("send success POSTs /api/notify with the legacy query shape + Bearer header
   assert.equal(qs.get("sender_id"),   "me@x");
   assert.equal(qs.get("job_id"),      "abc");
   assert.equal(qs.get("priority"),    "medium");
+  assert.equal(qs.get("direction"),   "human_to_ai");
   assert.equal(captured!.init?.method, "POST");
   assert.equal((captured!.init?.headers as Record<string, string>)["Authorization"], "Bearer tok123");
   assert.equal(input(vi).value, "");
@@ -662,3 +664,46 @@ test("conv-mode network rejection is caught and surfaced", async () => {
 
   assert.match(vi.querySelector(".cc-voice-input-error")!.textContent ?? "", /conv offline/);
 });
+
+// Row 1b006469 — a sent message joins the card's history.
+for ( const [ name, ok, expected ] of [
+  [ "a successful send announces the message for this card's history", true, [ { sender_ids : [ "user@x#abc" ], message : "for the history" } ] ],
+  [ "a failed send announces nothing", false, [] ],
+] as const ) test( name, async () => {
+  const bus  = createEventBusForTesting();
+  const root = makeRootWithCards([ "user@x#abc" ]);
+  const r = createSenderCardRecorderRenderer({ eventBus: bus, currentUserEmail: "me@x" });
+  r.mount(root);
+  const vi = root.querySelector(".cc-voice-input")!;
+  input(vi).value = "  for the history  ";
+  const filed: unknown[] = [];
+  bus.on( "operator_message_sent", ( e ) => filed.push( e.payload ) );
+  const restore = stubFetch( async () => fakeResp({ ok }) );
+  try { send(vi).click(); await flush(); } finally { restore(); }
+  assert.deepEqual( filed, expected );
+});
+
+// ── Row b889f62b: what the response says decides what joins the history ──
+
+for ( const [ name, json, filed, value, error ] of [
+  [ "a delivered send announces the stored row's id", async () => ( { delivered : true, notification_id : "row-1" } ), [ { sender_ids : [ "user@x#abc" ], message : "m", notification_id : "row-1" } ], "", "" ],
+  [ "a stored send nobody received is announced as undelivered", async () => ( { delivered : false, notification_id : "row-1" } ), [ { sender_ids : [ "user@x#abc" ], message : "m", notification_id : "row-1", delivered : false } ], "", "" ],
+  [ "a send nobody received and nothing stored fails with the server's reason", async () => ( { delivered : false, message : "User is not connected" } ), [], "m", "User is not connected" ],
+  [ "a send nobody received with no reason still fails", async () => ( { delivered : false } ), [], "m", "nobody received it." ],
+  [ "a 200 whose body cannot be read is still a send", async () => { throw new Error( "not json" ); }, [ { sender_ids : [ "user@x#abc" ], message : "m" } ], "", "" ],
+] as const ) test( name, async () => {
+  const bus  = createEventBusForTesting();
+  const root = makeRootWithCards([ "user@x#abc" ]);
+  const r = createSenderCardRecorderRenderer({ eventBus: bus, currentUserEmail: "me@x" });
+  r.mount(root);
+  const vi = root.querySelector(".cc-voice-input")!;
+  input(vi).value = "m";
+  const seen: unknown[] = [];
+  bus.on( "operator_message_sent", ( e ) => seen.push( e.payload ) );
+  const restore = stubFetch( async () => fakeResp({ ok: true, json }) );
+  try { send(vi).click(); await flush(); } finally { restore(); }
+  assert.deepEqual( seen, filed );
+  assert.equal( input(vi).value, value );
+  const shown = vi.querySelector(".cc-voice-input-error")?.textContent ?? "";
+  assert.ok( error === "" ? shown === "" : shown.includes( error ), shown );
+} );

@@ -16,6 +16,7 @@ def judge_all( judged, all_defs, cfg, wiring, slot, max_calls=None, skip_breachi
         - max_calls is None for no cap, or judge_run's cap on backend calls
         - skip_breaching is judge_run's: True leaves a new definition that carries a scrub token unjudged and counted
         - wiring may also hold redact_tools, judge_run's flag; without it the tool names are refused as before
+        - wiring may also hold same_language_only, the repo's setting; without it a candidate may be in another language
 
     Ensures:
         - returns judge_run's { verdicts, unjudged } for the judged definitions, each ruled against its fused candidates, and dropped:
@@ -32,7 +33,8 @@ def judge_all( judged, all_defs, cfg, wiring, slot, max_calls=None, skip_breachi
     vectors  = body_vectors.ensure_vectors( all_defs, wiring[ "client" ], wiring[ "cache_dir" ], cfg[ "body_chars" ] )[ "vectors" ]
     pool     = candidates.build_pool( all_defs, vectors )
     partners = candidates.partner_map( wiring[ "structural_pairs" ]( all_defs ) )
-    rows     = candidates.candidate_rows( judged, pool, candidates.word_index( pool ), partners, cfg )
+    same     = "same_language_only" in wiring and wiring[ "same_language_only" ]
+    rows     = candidates.candidate_rows( judged, pool, candidates.word_index( pool ), partners, cfg, same )
     by_id    = { d[ "id" ]: d for d in pool[ "defs" ] }
     cands    = { row[ "id" ]: [ by_id[ c[ "id" ] ] for c in row[ "candidates" ] ] for row in rows }
     outcome  = asyncio.run( judge.judge_run( judged, cands, wiring[ "backend" ], wiring[ "ledger" ], slot, cfg, wiring[ "scrub" ], wiring[ "parallel" ], max_calls, skip_breaching, redact ) )

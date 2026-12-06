@@ -50,6 +50,7 @@ from cosa.rest.voice_persona_helpers import (
     _find_persona_in_pool,
     pick_requested_persona,
     allocate_requested_persona_for_session,
+    allocate_persona_chain_for_session,
     pick_persona_chain_from_env
 )
 
@@ -1019,3 +1020,90 @@ class TestPersonaChainQueryParam:
             )
 
         assert resp.status_code == 500
+
+
+# ── Overflow names asked for by name (bug 45951930) ──────────────────────────
+
+EXTRA_COLORS = [ "#111111", "#222222" ]
+
+
+def _overflow_config_mgr( overflow_name="arnold" ):
+    """The six-name pool without Arnold, plus Arnold as the configured overflow persona."""
+    pool = copy.deepcopy( [ p for p in POOL_6 if p[ "name" ] != "Arnold" ] )
+    base = _make_mock_config_mgr( pool=pool )
+    keys = {
+        "cc session voice persona overflow name"    : overflow_name,
+        "cc session voice persona arnold voice id"  : "v_arnold",
+        "cc session voice persona arnold icon"      : "🪨",
+        "cc session voice persona arnold color"     : "#FFD600",
+        "cc session voice persona arnold profile"   : "gravelly male",
+        "cc session voice persona extra colors"     : ", ".join( EXTRA_COLORS ),
+    }
+    inner = base.get
+
+    def get( key, default=None, silent=False, return_type="string" ):
+        if key in keys: return keys[ key ]
+        return inner( key, default=default, silent=silent, return_type=return_type )
+
+    base.get = get
+    return base
+
+
+def _held( name, sid="sid-other" ):
+    return ( f"/tmp/cc-{sid}.json", sid, { "name": name, "voice_id": "v", "icon": "x", "color": "#000000" } )
+
+
+@patch( "lupin_cli.claude_code.hooks.lib.session_bridge.find_active_voice_persona_sessions" )
+class TestRequestOverflowName:
+
+    @pytest.mark.parametrize( "asked, name", [ ( "arnold", "arnold" ), ( "Arnold", "arnold" ), ( "extra 2", "extra 2" ), ( "Extra 2", "extra 2" ), ( "EXTRA_2", "extra 2" ) ] )
+    def test_a_free_overflow_name_is_allocated( self, active, asked, name ):
+        active.return_value = []
+        result = allocate_requested_persona_for_session( _overflow_config_mgr(), "sid-mine", asked )
+        persona = result[ "persona" ]
+        assert result[ "status" ] == "ok"
+        assert ( persona[ "name" ], persona[ "overflow" ], persona[ "borrowed" ], persona[ "voice_id" ] ) == ( name, True, False, "v_arnold" )
+        assert "assigned_at" in persona
+        assert "arnold" not in result[ "available" ]
+
+    @pytest.mark.parametrize( "name", [ "arnold", "extra 2" ] )
+    def test_an_overflow_name_held_by_another_is_occupied( self, active, name ):
+        active.return_value = [ _held( name ) ]
+        result = allocate_requested_persona_for_session( _overflow_config_mgr(), "sid-mine", name )
+        assert ( result[ "status" ], result[ "holding_session_id" ], result[ "holding_persona_name" ] ) == ( "occupied", "sid-other", name )
+        assert result[ "persona" ] is None
+
+    def test_an_overflow_name_held_by_the_asker_is_allocated( self, active ):
+        active.return_value = [ _held( "arnold", sid="sid-mine" ) ]
+        assert allocate_requested_persona_for_session( _overflow_config_mgr(), "sid-mine", "arnold" )[ "status" ] == "ok"
+
+    def test_an_extra_gets_the_colour_the_random_path_would_give( self, active ):
+        active.return_value = []
+        for n, colour in ( ( 1, "#111111" ), ( 2, "#222222" ), ( 3, "#111111" ) ):
+            assert allocate_requested_persona_for_session( _overflow_config_mgr(), "sid-mine", f"extra {n}" )[ "persona" ][ "color" ] == colour
+
+    @pytest.mark.parametrize( "asked", [ "extra 0", "extra x", "extra", "extra 02", "extra 2 more", "Bogus" ] )
+    def test_other_names_stay_not_in_pool( self, active, asked ):
+        active.return_value = []
+        assert allocate_requested_persona_for_session( _overflow_config_mgr(), "sid-mine", asked )[ "status" ] == "not_in_pool"
+
+    @pytest.mark.parametrize( "asked", [ "arnold", "extra 1" ] )
+    def test_with_the_overflow_disabled_neither_is_in_the_pool( self, active, asked ):
+        active.return_value = []
+        assert allocate_requested_persona_for_session( _overflow_config_mgr( overflow_name="" ), "sid-mine", asked )[ "status" ] == "not_in_pool"
+
+    def test_a_chain_naming_an_extra_allocates_it( self, active ):
+        active.return_value = []
+        result = allocate_persona_chain_for_session( _overflow_config_mgr(), "sid-mine", "extra 1" )
+        assert ( result[ "status" ], result[ "persona" ][ "name" ], result[ "wildcard_used" ] ) == ( "ok", "extra 1", False )
+
+    @pytest.mark.parametrize( "held, status", [ ( [], 200 ), ( [ _held( "extra 1" ) ], 409 ) ] )
+    def test_the_route_answers_for_an_extra( self, active, test_app, held, status ):
+        active.return_value = held
+        _setup_overrides( test_app, config_mgr=_overflow_config_mgr() )
+        with patch( "cosa.rest.routers.voice_persona.find_session_path_by_id", return_value="/tmp/cc-1.json" ), \
+             patch( "cosa.rest.routers.voice_persona.get_voice_persona", return_value=None ), \
+             patch( "cosa.rest.routers.voice_persona.set_voice_persona", return_value=True ):
+            resp = TestClient( test_app ).post( "/api/cosa-voice/voice-persona/sid-mine/allocate?requested_persona_name=extra%201" )
+        assert resp.status_code == status
+        if status == 200: assert resp.json()[ "voice_persona" ][ "name" ] == "extra 1"

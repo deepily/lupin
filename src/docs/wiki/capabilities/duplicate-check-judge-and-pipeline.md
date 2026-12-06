@@ -1,6 +1,6 @@
 ---
 capability: duplicate-check-judge-and-pipeline
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.repo.duplicate_check.judge.MaxPlanBackend@5cd98e2615
   - cosa.repo.duplicate_check.judge.WorkServerBackend@b57813f170
@@ -10,7 +10,7 @@ pins:
   - cosa.repo.duplicate_check.judge.parse_reply@a4690fda14
   - cosa.repo.duplicate_check.judge.rehomed@0bd68846c1
   - cosa.repo.duplicate_check.judge.prompt_parts@a14ac429b6
-  - cosa.repo.duplicate_check.pipeline.judge_all@6ac6b9eb10
+  - cosa.repo.duplicate_check.pipeline.judge_all@35a247a7eb
   - cosa.repo.duplicate_check.score_run.aggregate_runs@3ebf5a13a3
   - cosa.repo.duplicate_check.score_run.main@a728498f59
   - cosa.repo.duplicate_check.score_run.score_run@cd812d42a2
@@ -28,6 +28,7 @@ The judge makes one blind, ledgered model call per new definition and rules on e
 - `ledger_binding` names what a ledger is bound to, so another binary or server is refused.
 - `MaxPlanBackend` uses bounded Claude Code, which has no temperature setting. `WorkServerBackend` uses Rick's work server and passes temperature 0.
 - With `skip_breaching`, `judge_run` and `judge_all` leave a definition with a scrub token unjudged as `BLINDNESS_BREACH`. They also leave out a candidate that carries one. The cap is tested before a definition is blinded and before each prompt is built. The daily check sets it, and also sets `redact_tools` in the wiring for `judge_all`. A definition naming `check_exists` is then judged with the name replaced by `TOOLNAME`, and no longer stops the run.
+- The wiring may hold `same_language_only`, the repo's setting, which `judge_all` passes to the candidate stage; without it a candidate may be in another language ([[duplicate-check-candidates]]).
 - `judge_all` drops server definitions that carry a scrub token, then embeds the pool, picks each definition's candidates and judges them once. `breaching_ids` finds those definitions and returns only their sorted ids, with no count. `judge_all` returns the count and ids under `dropped`. The scorer and the proof both call `judge_all`.
 - `score_run` scores one run's client and reports the dropped definitions as `dropped_from_pool`. `aggregate_runs` hands the reports to the named unscorable-run policy and refuses when none is named.
 - `main` scores the run directory named on the command line and writes its report there.

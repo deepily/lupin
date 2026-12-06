@@ -44,7 +44,7 @@ OLD_CONTROL       = { "final_all": 177, "final_yes_no": 163, "final_mc": 14, "fi
 SWITCHES          = ( "prediction engine full answer reply enabled", "prediction engine per field multiple choice enabled",
                       "prediction engine complete action scoring enabled", "prediction engine lookup neither forecast enabled",
                       "prediction engine failure visibility enabled", "prediction engine calibration enabled",
-                      "prediction engine three way enabled", "decision proxy neither means reframe enabled" )
+                      "prediction engine three way enabled" )
 
 
 def columns_of( record_ids, second_ids, old_ids, replayable_ids ):

@@ -6,7 +6,7 @@ Provides common argparse arguments used by all proxy agent CLI entry points:
 connection settings, credentials, debugging flags, and dry-run mode.
 
 Dependency Rule:
-    This module never imports from notification_proxy, decision_proxy, or swe_team.
+    This module never imports from notification_proxy or swe_team.
 """
 
 from cosa.agents.utils.proxy_agents.base_config import (

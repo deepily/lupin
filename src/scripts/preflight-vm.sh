@@ -53,6 +53,9 @@ source "$LIB"
 REPO_ROOT="${LUPIN_ROOT:-$( cd "$SCRIPT_DIR/../.." && pwd )}"
 MANIFEST="$REPO_ROOT/src/conf/vm-unversioned-manifest.tsv"
 CONTRACT="$REPO_ROOT/src/conf/env-contract.tsv"
+# Every remedy that re-registers the voice server names the dev-box verb, never the bare installer.
+# The bare installer registers Lupin:+Development; the verb passes the block the :7999 container reads.
+VOICE_INSTALL="from the dev box: src/scripts/lupin-vm.sh install-voice"
 
 PHASE="full"
 VERBOSE=false
@@ -231,7 +234,7 @@ if [ -e "$CC_VENV" ]; then
     case $rc in
         0) report pass BLOCK "CC venv $CC_VENV is not a foreign symlink" ;;
         1) report fail BLOCK "CC venv $CC_VENV is a SYMLINK owned by uid $venv_uid (not $my_uid) — this is the arbiter's venv" \
-                        "export LUPIN_CC_VENV=\$HOME/.venv-lupin-mcp && LUPIN_CC_VENV=\$HOME/.venv-lupin-mcp bash $REPO_ROOT/src/scripts/install-cosa-voice.sh" ;;
+                        "$VOICE_INSTALL (it registers against \$HOME/.venv-lupin-mcp)" ;;
         2) report fail WARN "CC venv $CC_VENV is a symlink (owned by you) — verify it points where you think" \
                         "readlink -f $CC_VENV" ;;
     esac
@@ -254,7 +257,7 @@ if [ -e "$CC_VENV" ]; then
         report unknown BLOCK "no python at $py" "provision it: uv venv --python 3.13 $CC_VENV"
     fi
 else
-    report unknown BLOCK "CC venv $CC_VENV does not exist" "lupin-vm.sh push-env, then install-cosa-voice.sh on the VM"
+    report unknown BLOCK "CC venv $CC_VENV does not exist" "from the dev box: src/scripts/lupin-vm.sh push-env, then src/scripts/lupin-vm.sh install-voice"
 fi
 
 # A3b — the voice server's registration carries the settings pointer (row c9252819).
@@ -265,7 +268,12 @@ fi
 # LUPIN_CC_VENV set, and a non-login ssh shell sets neither.
 CLAUDE_JSON="${PREFLIGHT_VM_CLAUDE_JSON:-$HOME/.claude.json}"
 PROJECT_MCP_JSON="${PREFLIGHT_VM_PROJECT_MCP_JSON:-$REPO_ROOT/.mcp.json}"
-VOICE_INSTALL="from the dev box: src/scripts/lupin-vm.sh install-voice"
+# The block every registration must name: the one the compose file gives the :7999 app container.
+# A registration that resolves but names another block makes the host spawn gate read that block's
+# fleet cap and skeleton setting while the app reads this one. Its own variable, not $CONTAINER,
+# because the container the other checks inspect can be pointed elsewhere.
+APP_CONTAINER="${PREFLIGHT_VM_APP_CONTAINER:-lupin-rest-cloud-gpu}"
+APP_BLOCK="$( pfv_compose_container_block "$COMPOSE_FILE" "$APP_CONTAINER" )"; APP_BLOCK_RC=$?
 # install-voice rewrites the user-scope entry only. The other two scopes are fixed by hand.
 VOICE_REMEDY="$VOICE_INSTALL; a local-scope entry is removed with: claude mcp remove cosa-voice -s local (run in that project directory); an entry in a project .mcp.json is removed by hand"
 
@@ -276,17 +284,28 @@ VOICE_REMEDY="$VOICE_INSTALL; a local-scope entry is removed with: claude mcp re
 # pass does: a missing variable, a value that names nothing, a file of the wrong shape,
 # and a file or reader that could not be read at all.
 voice_registration_check() {
-    local file="$1" when_none="$2" top="$3" out rc scope value why bad=""
+    local file="$1" when_none="$2" top="$3" out rc scope value why bad="" drift="" block
     out="$( pfv_mcp_registration_env "$file" cosa-voice LUPIN_CONFIG_MGR_CLI_ARGS "$top" )"; rc=$?
     case $rc in
         0) while IFS=$'\t' read -r scope value; do
-               why="$( pfv_config_mgr_args_resolve "$value" "$REPO_ROOT" )" || bad="$bad[$scope: $why] "
+               if why="$( pfv_config_mgr_args_resolve "$value" "$REPO_ROOT" )"; then
+                   block="$( pfv_config_block_id "$value" )"
+                   [ "$APP_BLOCK_RC" -eq 0 ] && [ "$block" != "$APP_BLOCK" ] && drift="$drift[$scope: $block] "
+               else
+                   bad="$bad[$scope: $why] "
+               fi
            done <<< "$out"
-           if [ -z "$bad" ]; then
-               report pass BLOCK "cosa-voice registration in $file carries LUPIN_CONFIG_MGR_CLI_ARGS and it resolves ($( printf '%s' "$out" | tr '\t\n' ' ;' ))"
-           else
+           if [ -n "$bad" ]; then
                report fail BLOCK "cosa-voice registration in $file carries LUPIN_CONFIG_MGR_CLI_ARGS but it does not resolve: $bad— spawned workers get no model" \
                             "$VOICE_REMEDY"
+           elif [ "$APP_BLOCK_RC" -ne 0 ]; then
+               report unknown BLOCK "cosa-voice registration in $file resolves, but $( basename "$COMPOSE_FILE" ) gives $APP_CONTAINER no readable config_block_id (rc=$APP_BLOCK_RC; 1 = no such container_name, 2 = no single block), so the block it must match is unknown" \
+                              "grep -n 'container_name: $APP_CONTAINER\|LUPIN_CONFIG_MGR_CLI_ARGS' $COMPOSE_FILE"
+           elif [ -n "$drift" ]; then
+               report fail BLOCK "cosa-voice registration in $file names another block than $APP_CONTAINER reads ($APP_BLOCK): $drift— the host spawn gate enforces that block's fleet cap and skeleton setting" \
+                            "$VOICE_REMEDY"
+           else
+               report pass BLOCK "cosa-voice registration in $file carries LUPIN_CONFIG_MGR_CLI_ARGS and it resolves to $APP_BLOCK, the block $APP_CONTAINER reads ($( printf '%s' "$out" | tr '\t\n' ' ;' ))"
            fi ;;
         1) report fail BLOCK "cosa-voice is registered in $file without a usable LUPIN_CONFIG_MGR_CLI_ARGS (scope: $( printf '%s' "$out" | tr '\n' ';' )) — spawned workers get no model and run on the user default" \
                         "$VOICE_REMEDY" ;;
@@ -701,19 +720,33 @@ else
     report pass WARN ".mcp.json is not tracked"
 fi
 
-# B10 — the vector-refresh cron is installed for THIS user (row c22e5ec1). `install-refresh-cron vm` is a separate
+# B10 — the vector-refresh-lupin cron is installed for THIS user (row c22e5ec1). `install-refresh-cron vm` is a separate
 # step that nothing reported on. WARN: a missing cron stops no deploy. Assert-only: the remedy is a line a person runs.
 cron_text="$( crontab -l 2>/dev/null || printf '' )"
 if pfv_cron_status "$cron_text" >/dev/null; then
-    report pass WARN "the reuse-vector-refresh cron line is in this user's crontab"
+    report pass WARN "the reuse-vector-refresh-lupin cron line is in this user's crontab"
 else
-    report fail WARN "the reuse-vector-refresh cron line is NOT in this user's crontab, so the vector index is never refreshed" \
+    report fail WARN "the reuse-vector-refresh-lupin cron line is NOT in this user's crontab, so the vector index is never refreshed" \
                   "from the dev box: src/scripts/lupin-vm.sh install-refresh-cron vm"
 fi
 
+# B14 — every cron job runs through cron-job.sh, and it needs an interpreter that can import what job_run needs
+# (row 264a6318). The VM's checkout .venv is the arbiter venv, which lacks requests, and the context tick crashed on
+# every run for two days with nothing saying so. PHASE-AWARE TIER like B7's bundles: BLOCK once the deploy has run,
+# WARN in pre, where the old script may predate --which-python.
+cron_py_tier="BLOCK"; [ "$PHASE" = "pre" ] && cron_py_tier="WARN"
+cron_py="$( pfv_cron_python_status "$REPO_ROOT/src/scripts/cron-job.sh" )"
+case "$cron_py" in
+    OK:*)  report pass "$cron_py_tier" "cron jobs have an interpreter that imports what job_run needs: ${cron_py#OK:}" ;;
+    NONE:*) report fail "$cron_py_tier" "NO interpreter can run a cron job, so the context tick and every other job crash: ${cron_py#NONE:}" \
+                  "$VOICE_INSTALL (it builds ~/.venv-lupin-mcp with requests, which cron-job.sh falls back to)" ;;
+    *)     report unknown "$cron_py_tier" "cannot ask $REPO_ROOT/src/scripts/cron-job.sh which interpreter it uses (unreadable, or older than --which-python)" \
+                  "from the dev box: src/scripts/lupin-vm.sh deploy" ;;
+esac
+
 # B11 — the overlay test server (lupin-rest-test on :8000), only when its container exists (row c22e5ec1).
 # Absent is a legal state (a VM without the overlay), so it prints a skip line and counts nothing.
-# Present, it must answer /health, sit at the tree's head schema, hold its database roles and a tester login.
+# Present, it must answer /health, sit at the tree's head schema, hold its database roles and a tester login that signs in.
 OVERLAY_APP="${PREFLIGHT_VM_OVERLAY_APP:-lupin-rest-test}"
 OVERLAY_DB="${PREFLIGHT_VM_OVERLAY_DB:-lupin-pgvector-test}"
 OVERLAY_PORT="${PREFLIGHT_VM_OVERLAY_PORT:-8000}"
@@ -748,16 +781,62 @@ if pfv_overlay_present "$( docker ps -a --format '{{.Names}}' 2>/dev/null || pri
     if [ -z "$ov_email" ]; then
         report unknown WARN "the overlay's tester address could not be read from $OVERLAY_SECRETS/test_env.sh" "lupin-vm.sh push-test-server-secrets"
     else
-        ov_count="$( docker exec -i "$OVERLAY_DB" psql -U lupin_dev -d lupin_db_test -tAc "select count(*) from users where email = '$ov_email'" 2>/dev/null || printf '' )"
-        case "$( pfv_count_status "$ov_count" )" in
-            PRESENT) report pass WARN "the overlay's lupin_db_test holds the tester login (address not shown)" ;;
-            ABSENT)  report fail WARN "the overlay's lupin_db_test has no tester login, so submit-test-suite.py cannot log in" \
-                                   "create the tester user in lupin_db_test (known gap in src/docs/vm-test-server.md)" ;;
-            *)       report unknown WARN "could not query lupin_db_test for the tester login" "docker exec -i $OVERLAY_DB psql -U lupin_dev -d lupin_db_test -c 'select count(*) from users'" ;;
+        # Row 114e469a. Ask sign-in's own checks (check_credentials), not a row count: on 2 Dec 2026 the tester row
+        # existed while every pair a person held was refused. No real sign-in, so a failing check cannot lock the account.
+        ov_login="$( docker exec "$OVERLAY_APP" bash -c '. /home/rruiz/.lupin/test-env.sh && cd /var/lupin && LUPIN_ROOT=/var/lupin python3 src/scripts/check_test_login.py' 2>/dev/null )"; ov_login_rc=$?
+        ov_login="$( printf '%s' "$ov_login" | tail -n 1 )"
+        case "$ov_login_rc:$ov_login" in
+            0:SIGNS_IN)  report pass BLOCK "the overlay's tester login signs in (sign-in's own checks, address not shown)" ;;
+            1:REFUSED*)  report fail BLOCK "the overlay's tester login is refused: ${ov_login#REFUSED }" \
+                                       "lupin-vm.sh test-server seed-companions   # copies the tester from :7999; then check its password: lupin-vm.sh push-test-server-secrets" ;;
+            *)           report unknown BLOCK "could not check the overlay's tester login (exit $ov_login_rc): ${ov_login:-no answer}" \
+                                       "docker exec $OVERLAY_APP bash -c '. /home/rruiz/.lupin/test-env.sh && cd /var/lupin && LUPIN_ROOT=/var/lupin python3 src/scripts/check_test_login.py'" ;;
         esac
+    fi
+
+    # Row 23d7026f. The check above signs in with the test-env pair; the kernel's probe reads LUPIN_TEST_EMAIL and
+    # LUPIN_TEST_PASSWORD from ~/.bashrc, the pair that stands (row 114e469a). If the two drift apart the check stays
+    # green while the probe is refused. Fingerprints only: no value is printed, exported or passed on.
+    ov_env_fp="$( pfv_login_pair_fingerprint "$OVERLAY_SECRETS/test_env.sh" LUPIN_TEST_INTERACTIVE_MOCK_JOBS )"
+    ov_rc_fp="$( pfv_login_pair_fingerprint "$HOME/.bashrc" LUPIN_TEST )"
+    if [ -z "$ov_env_fp" ] || [ -z "$ov_rc_fp" ]; then
+        report unknown WARN "could not compare the ~/.bashrc LUPIN_TEST_* pair with the overlay's tester pair (test-env: ${ov_env_fp:+read}${ov_env_fp:-not read}; ~/.bashrc: ${ov_rc_fp:+read}${ov_rc_fp:-not read})" \
+                            "export LUPIN_TEST_EMAIL and LUPIN_TEST_PASSWORD in ~/.bashrc, holding the tester pair from $OVERLAY_SECRETS/test_env.sh"
+    else
+        ov_differs=""
+        case "$( pfv_login_pair_match "$ov_env_fp" "$ov_rc_fp" )" in
+            SAME)     report pass BLOCK "the ~/.bashrc LUPIN_TEST_* pair is the overlay's tester pair (fingerprints compared, values not shown)" ;;
+            EMAIL)    ov_differs="the email differs" ;;
+            PASSWORD) ov_differs="the password differs" ;;
+            *)        ov_differs="the email and the password differ" ;;
+        esac
+        if [ -n "${ov_differs:-}" ]; then
+            report fail BLOCK "the ~/.bashrc LUPIN_TEST_* pair is not the overlay's tester pair: $ov_differs, so the kernel's probe signs in with a pair this check did not test" \
+                              "copy the LUPIN_TEST_INTERACTIVE_MOCK_JOBS_* values from $OVERLAY_SECRETS/test_env.sh onto LUPIN_TEST_EMAIL and LUPIN_TEST_PASSWORD in ~/.bashrc, on the VM itself"
+        fi
     fi
 else
     printf "[SKIP]  overlay test server %s is not on this host; its checks did not run\n" "$OVERLAY_APP"
+fi
+
+# B12. Row a863ee87. The deployed tree carries every setting the Lupin kernel requires; the kernel's own checker, from
+# its checkout beside this one, decides. Post and full only: in pre the tree is about to change, and `deploy` has
+# already sent the incoming commit to the same checker. A checker that is missing or cannot run is a warning.
+KERNEL_CHECKOUT="${PREFLIGHT_VM_KERNEL_CHECKOUT:-$( dirname "$REPO_ROOT" )/unified-headless-wrapper}"
+KERNEL_CHECKER="src/captures/t15_kernel_settings_for_lupin_files.py"
+if [ -f "$KERNEL_CHECKOUT/$KERNEL_CHECKER" ]; then
+    kc_out="$( cd "$KERNEL_CHECKOUT" && python3 "$KERNEL_CHECKER" --check --lupin "$REPO_ROOT" --block "Lupin: Testing" 2>&1 )"; kc_rc=$?
+    # A crash exits 1 too, so the verdict reads the checker's own count line as well as its code (Sam's review).
+    case "$( pfv_kernel_check_verdict "$kc_rc" "$kc_out" )" in
+        CLEAN) report pass BLOCK "the deployed settings carry every key the Lupin kernel requires (its checker: $( printf '%s\n' "$kc_out" | tail -n 1 ))" ;;
+        FAULT) printf '%s\n' "$kc_out" | grep '^fault' | sed 's/^/        /'
+           report fail BLOCK "the deployed settings lack a key the Lupin kernel requires (faults above); the kernel will refuse to start" \
+                             "add the key to src/conf/lupin-app.ini and the splainer, commit, and deploy; lupin-vm.sh kernel-settings-check checks a commit first" ;;
+        *) report unknown WARN "the Lupin kernel's settings checker could not run, or gave no fault count (exit $kc_rc)" \
+                               "cd $KERNEL_CHECKOUT && python3 $KERNEL_CHECKER --check --lupin $REPO_ROOT --block 'Lupin: Testing'" ;;
+    esac
+else
+    printf "[SKIP]  no Lupin kernel checker at %s; the kernel's settings were not checked\n" "$KERNEL_CHECKOUT/$KERNEL_CHECKER"
 fi
 else note_skip B; fi
 
@@ -1347,26 +1426,30 @@ else
 fi
 
 # D8 — the installer once COUNTED the hooks and never wrote them (0/8 installed).
+# Event types alone are not enough (row 264a6318): the VM held all 8 types and still lacked the
+# template's SessionStart entry for install_context_pressure_tick.py, so the context tick never got its
+# crontab line and no session over its budget was ever reported. Every template hook command must be
+# present under its event, compared through merge_cc_hooks' own command normaliser (interpreter dropped).
 SETTINGS="$HOME/.claude/settings.json"
+HOOKS_TEMPLATE="$REPO_ROOT/src/conf/claude-code-hooks.json"
 if [ -r "$SETTINGS" ] && command -v python3 >/dev/null 2>&1; then
-    got="$( python3 - "$SETTINGS" <<'PY' 2>/dev/null
-import sys, json
-want = {"SessionStart","SessionEnd","UserPromptSubmit","PreToolUse","PostToolUse","Stop","Notification","PermissionRequest"}
-try:
-    hooks = json.load( open( sys.argv[1] ) ).get( "hooks", {} ) or {}
-except Exception:
-    print( "ERR" ); raise SystemExit
-print( ",".join( sorted( want - set( hooks ) ) ) or "OK" )
-PY
-)"
+    # The check lives in the lib, shared with install-voice's post-install readback (pfv_cc_hooks_status).
+    got="$( pfv_cc_hooks_status "$SETTINGS" "$HOOKS_TEMPLATE" "$REPO_ROOT/src/scripts/lib" 2>/dev/null )" || true
     case "$got" in
-        OK)  report pass BLOCK "all 8 CC hook event-types present in settings.json" ;;
+        OK)  report pass BLOCK "all 8 CC hook event-types present in settings.json, and every template hook command" ;;
         ERR) report unknown BLOCK "settings.json unparseable" "python3 -m json.tool $SETTINGS" ;;
+        NOTEMPLATE) report unknown BLOCK "cannot compare settings.json with the hooks template $HOOKS_TEMPLATE" \
+                       "git -C $REPO_ROOT status -- src/conf/claude-code-hooks.json src/scripts/lib/merge_cc_hooks.py" ;;
+        # A plain install refuses exactly here when a live entry groups template hooks differently, so the
+        # remedy names the force. The force replaces the whole hooks key (a .bak copy is kept), so it also
+        # drops any live hook the template lacks; the remedy says to check for one first.
+        ABSENT:*) report fail BLOCK "CC hooks STALE: settings.json lacks template hooks: ${got#ABSENT:}" \
+                       "from the dev box: LUPIN_INSTALL_FORCE_HOOKS=1 src/scripts/lupin-vm.sh install-voice (a plain install refuses when a live entry groups the hooks differently; the force keeps a .bak copy and drops any live hook the template lacks, so check for one first)" ;;
         *)   report fail BLOCK "CC hooks MISSING: $got" \
-                       "bash $REPO_ROOT/src/scripts/install-cosa-voice.sh   # merges src/conf/claude-code-hooks.json" ;;
+                       "$VOICE_INSTALL (it writes the hooks from src/conf/claude-code-hooks.json)" ;;
     esac
 else
-    report unknown BLOCK "cannot read $SETTINGS" "run install-cosa-voice.sh on this VM"
+    report unknown BLOCK "cannot read $SETTINGS" "$VOICE_INSTALL"
 fi
 else note_skip D; fi
 

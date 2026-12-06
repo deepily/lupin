@@ -33,10 +33,11 @@ from cosa.repo.symindex.candidates import purpose_lines as pl
 from cosa.repo.symindex.candidates import storage_paths as sp
 from cosa.repo.symindex.candidates import vector_store as vs
 from cosa.repo.symindex.candidates.errors import CandidateError, BUILD_LOCK_HELD
-from cosa.repo.symindex.paths import data_dir
+from cosa.repo.symindex.paths import data_dir, default_out_dir
+from lupin_mcp import job_summary as js
 from lupin_mcp import job_summary_adapters as jsa
 
-CRON_TAG       = "# reuse-vector-refresh"
+CRON_TAG       = "# reuse-vector-refresh-lupin"
 CRON_SCHEDULE  = "47 10 * * *"
 ENABLED_KEY    = "reuse vector refresh enabled"
 FOLDER         = "refresh"
@@ -98,7 +99,7 @@ def check_fresh( live, header, entries, purpose_store, client, screen ):
     Ensures:
         - returns ( True, "fresh" ) only when the set records an index manifest equal to the index's,
           its manifest is readable, its engines match what the server reports, and every sendable pin
-          has a stored purpose line or is listed in the set's unwritten_pins for this index
+          has a stored purpose line or is listed in the set's settled_pins for this index
         - otherwise returns ( False, reason ) with the first reason found
         - an engine mismatch or an engine that is not loaded is a reason, not an error
     """
@@ -111,9 +112,31 @@ def check_fresh( live, header, entries, purpose_store, client, screen ):
         vs.check_engines( manifest, client.info() )
     except CandidateError as e:
         return False, f"engines: {e.code}"
-    missing = missing_purpose_lines( entries, purpose_store, screen, info.get( "unwritten_pins", [] ) )
+    missing = missing_purpose_lines( entries, purpose_store, screen, info.get( "settled_pins", [] ) )
     if missing: return False, f"{missing} pins have no purpose line"
     return True, "fresh"
+
+
+def set_counts( root, config=None, environ=None, screen=None ):
+    """
+    Count the rows of the live vector set and of the index, from disk.
+
+    Requires:
+        - root is the checkout whose set is meant
+    Ensures:
+        - returns { vector_rows, index_rows }: the live manifest's row count, and the distinct ids of the current index that pass the screen
+        - a count that cannot be read is None; nothing is built, written or raised
+    """
+    out = { "vector_rows": None, "index_rows": None }
+    try:
+        manifest           = fr.read_manifest( sp.candidate_dir( "vectors", data_dir( root ), config, environ ) )
+        out[ "vector_rows" ] = None if manifest is None else manifest.get( "rows" )
+        gen                = sx_build.current_generation( default_out_dir( root ) )
+        screen             = screen if screen is not None else pl.default_screen()
+        if gen is not None: out[ "index_rows" ] = len( { e[ "id" ] for e in screen.sendable( sx_build.read_searchable( gen ) )[ 0 ] } )
+    except ( CandidateError, OSError, ValueError, KeyError ) as error:
+        print( f"vector refresh could not count its rows: {error}", file=sys.stderr )
+    return out
 
 
 def _finish( state_path, state, now ):
@@ -267,7 +290,7 @@ def write_status( root, now, environ, log ):
     except ( OSError, ValueError, CandidateError ) as error: log( f"vector status check failed: {error}" )
 
 
-def main( argv=None, environ=None, now=None, out=sys.stdout, err=sys.stderr, crontab_cmd=None, writer_factory=None, client=None, enabled_fn=None ):
+def main( argv=None, environ=None, now=None, out=sys.stdout, err=sys.stderr, crontab_cmd=None, writer_factory=None, client=None, enabled_fn=None, counts_fn=None ):
     """
     Run the command line.
 
@@ -276,12 +299,14 @@ def main( argv=None, environ=None, now=None, out=sys.stdout, err=sys.stderr, cro
 
     Ensures:
         - with no mode flag, runs one refresh and returns its exit code
+        - a run started by hand (--force, or LUPIN_JOB_TRIGGER "hand" as Run now sets it) skips the not-due check
         - a job that is switched off logs one line and returns EXIT_DISABLED before the index is built
         - --print-install prints the cron lines and changes nothing
         - --install is retired: it prints the cron_generate command and returns 1
         - --uninstall and --status go through the librarian's locked crontab editor with this job's tag
         - an InstallRefused or a RuntimeError prints one line to err and returns 1
-        - a worktree root or a missing credential prints the named error as JSON and returns EXIT_NAMED
+        - a worktree root or a missing credential prints the named error as JSON, records the failed run and returns EXIT_NAMED
+        - every run record carries set_counts' row counts; counts_fn is a callable () standing in for it
         - writes vector-status.json beside the state file and files no row on every exit past the folder lookup: a run, a switched-off exit, a worktree or credential refusal, and a run_refresh exception (written before it is re-raised); a check that fails is logged and leaves the exit code alone
         - the one exit that writes nothing is a refresh_dir refusal, because the status file's folder is what failed
     """
@@ -307,7 +332,7 @@ def main( argv=None, environ=None, now=None, out=sys.stdout, err=sys.stderr, cro
         print( "\n".join( lines ), file=out )
         return EXIT_OK
     if args.install:
-        print( lt.install_moved_text( root ), file=err )                # every cron line is cron_generate's now; the VM runs it with --only vector-refresh
+        print( lt.install_moved_text( root ), file=err )                # every cron line is cron_generate's now; the VM runs it with --only vector-refresh-lupin
         return 1
     try:
         if args.uninstall:
@@ -323,30 +348,33 @@ def main( argv=None, environ=None, now=None, out=sys.stdout, err=sys.stderr, cro
         return EXIT_FAILED
     log         = lt.make_logger( os.path.join( folder, LOG_NAME ) )
     read_errors = []
+    counted     = counts_fn or ( lambda: set_counts( root, environ=environ ) )
     if not ( enabled_fn or ( lambda: lt.read_enabled( errors=read_errors, key=ENABLED_KEY ) ) )():
         log( f"refresh could not read {ENABLED_KEY}, so it stays off: {read_errors[ 0 ]}" if read_errors else f"refresh is switched off: {ENABLED_KEY} is not true" )
         print( json.dumps( { "ran": False, "reason": "switched off" }, sort_keys=True ), file=out )
-        jsa.record_refresh( folder, { "ran": False, "reason": "switched off" }, EXIT_DISABLED, {}, now, environ )
+        jsa.record_refresh( folder, { "ran": False, "reason": "switched off" }, EXIT_DISABLED, {}, now, environ, counted() )
         write_status( root, now, environ, log )
         return EXIT_DISABLED
     try:
-        writer = ( writer_factory or ( lambda a: cb.make_job_writer( root, a.base_url, environ ) ) )( args )
+        writer = ( writer_factory or ( lambda a: cb.make_writer( root, a.base_url, environ ) ) )( args )
     except ValueError as error:
         print( json.dumps( { "error": "WORKTREE_ROOT", "detail": str( error ) } ), file=out )
+        jsa.record_refresh( folder, { "ran": False, "reason": f"WORKTREE_ROOT: {error}" }, EXIT_NAMED, lt.read_state( os.path.join( folder, STATE_NAME ) ), now, environ, counted() )
         write_status( root, now, environ, log )
         return EXIT_NAMED
     except CandidateError as error:
         print( json.dumps( { "error": error.code, "detail": error.detail } ), file=out )
+        jsa.record_refresh( folder, { "ran": False, "reason": f"{error.code}: {error.detail}" }, EXIT_NAMED, lt.read_state( os.path.join( folder, STATE_NAME ) ), now, environ, counted() )
         write_status( root, now, environ, log )
         return EXIT_NAMED
     try:
         code, summary = run_refresh( root, writer, client if client is not None else cb.vb.EndpointClient(),
-                                     os.path.join( folder, STATE_NAME ), now, force=args.force, log=log, environ=environ )
+                                     os.path.join( folder, STATE_NAME ), now, force=args.force or js.trigger_from_env( "cron", environ ) == "hand", log=log, environ=environ )
     except Exception as error:                                         # the job's own record says it failed; the exception still ends the run
-        jsa.record_refresh( folder, { "ran": False, "reason": f"{type( error ).__name__}: {error}" }, EXIT_FAILED, lt.read_state( os.path.join( folder, STATE_NAME ) ), now, environ )
+        jsa.record_refresh( folder, { "ran": False, "reason": f"{type( error ).__name__}: {error}" }, EXIT_FAILED, lt.read_state( os.path.join( folder, STATE_NAME ) ), now, environ, counted() )
         write_status( root, now, environ, log )
         raise
-    jsa.record_refresh( folder, summary, code, lt.read_state( os.path.join( folder, STATE_NAME ) ), now, environ )
+    jsa.record_refresh( folder, summary, code, lt.read_state( os.path.join( folder, STATE_NAME ) ), now, environ, counted() )
     write_status( root, now, environ, log )
     print( json.dumps( summary, sort_keys=True ), file=out )
     return code

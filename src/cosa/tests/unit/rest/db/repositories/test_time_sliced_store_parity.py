@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from cosa.agents.decision_proxy.proxy_decision_embeddings import ProxyDecisionEmbeddings
+from cosa.agents.prediction_engine.proxy_decision_embeddings import ProxyDecisionEmbeddings
 from cosa.research.preference_replay.time_sliced_store import RECORD_FIELDS, TimeSlicedDecisionStore
 from cosa.rest.db.repositories.prediction_decision_repository import PredictionDecisionRepository
 from cosa.rest.db.vector_errors import QueryVectorRefused

@@ -249,6 +249,11 @@ services:
         target: /var/external-projects/unified-headless-wrapper
         read_only: false
         bind: { create_host_path: false }
+      - type: bind
+        source: /mnt/lupin-data/unified-headless-wrapper-builder
+        target: /var/external-projects/unified-headless-wrapper-builder
+        read_only: false
+        bind: { create_host_path: false }
     environment:
       LUPIN_ROOT: /var/lupin
       LUPIN_ENV: testing
@@ -264,6 +269,10 @@ services:
       LUPIN_TEST_DB_USER: ${LUPIN_TEST_DB_USER:-lupin_test}
       LUPIN_TEST_DB_PASSWORD: ${LUPIN_TEST_DB_PASSWORD:-}
       LUPIN_CONFIG_MGR_CLI_ARGS: "config_path=/src/conf/lupin-app.ini splainer_path=/src/conf/lupin-app-splainer.ini config_block_id=Lupin:+Testing-GCS"
+      # The operator's address (row 5f745612). resolve_target_user reads it to find the operator's account;
+      # without it the podcast ask door answered 500. The value lives in the VM's git-ignored cloud-gpu.env,
+      # written by `lupin-vm.sh push-dev-email`, never here. `:?` aborts `up` if it is missing.
+      LUPIN_DEV_EMAIL: ${LUPIN_DEV_EMAIL:?set LUPIN_DEV_EMAIL in the VM's cloud-gpu.env}
       # JWT signing secret (row adce3547 / bug 8df98a96, 2026-08-18). REQUIRED, and
       # `:?` rather than a default for a reason. HISTORY, because it explains the shape:
       # jwt_service.py used to raise only when ENVIRONMENT=production — which no service
@@ -289,7 +298,7 @@ services:
       # git's env config, which — unlike `git config --global` run in the container —
       # survives a recreate. KEEP IN STEP with the external-projects binds above (a unit
       # test compares the two). ⚠️ Env resolves at container CREATE: --force-recreate.
-      GIT_CONFIG_COUNT: "8"
+      GIT_CONFIG_COUNT: "9"
       GIT_CONFIG_KEY_0: safe.directory
       GIT_CONFIG_VALUE_0: /var/external-projects/lupin
       GIT_CONFIG_KEY_1: safe.directory
@@ -306,6 +315,8 @@ services:
       GIT_CONFIG_VALUE_6: /var/external-projects/google/weil-ge-mcp-server
       GIT_CONFIG_KEY_7: safe.directory
       GIT_CONFIG_VALUE_7: /var/external-projects/unified-headless-wrapper
+      GIT_CONFIG_KEY_8: safe.directory
+      GIT_CONFIG_VALUE_8: /var/external-projects/unified-headless-wrapper-builder
       # ── THE ENV SWITCH ─────────────────────────────────────────────────────
       # Cloud Run model-server URL. The provider resolvers read this env var
       # FIRST (before the INI `model server url` key), so flipping local→cloud

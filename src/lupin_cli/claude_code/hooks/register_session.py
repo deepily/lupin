@@ -807,13 +807,13 @@ def _allocate_voice_persona_via_http(
           (the global default voice). Never raises exceptions
         - Retries transport failures on the _ALLOCATE_TIMEOUT_LADDER_SECONDS budget
           (5s, 10s, 15s per rung). Each attempt makes two calls, login then /allocate, both
-          on the rung's timeout, so the worst case is 60s. A wrong or empty answer is not retried
+          on the rung's timeout, so the worst case is 60s. A 5xx is retried
+        - A wrong or empty answer is not retried, nor is a 4xx from /allocate (stage "refused")
         - When previous_persona_name is non-empty, sends it as a query param so the
           server announces the re-assignment after the assigned broadcast
         - When persona_chain is non-empty, sends it as a query param so the server
           walks the chain strictly: the first free element wins, `*` means take anything free,
-          and exhaustion without `*` is a 409 that the fail-soft except path turns into None (persona-less).
-          The chain is mutually exclusive with the strict swap endpoint
+          and exhaustion without `*` is a 409 (persona-less). It excludes the strict swap endpoint
         - When declared_managers is a non-empty list, sends it as a CSV query param on every
           allocate call, with or without a chain, so the server reserves those names out of random and
           `*` draws; named elements still claim them
@@ -900,8 +900,15 @@ def _allocate_voice_persona_via_http(
                     "Authorization" : f"Bearer {access_token}"
                 }
             )
-            with urllib.request.urlopen( alloc_req, timeout=timeout_seconds ) as resp:
-                alloc_data = json.loads( resp.read().decode() )
+            try:
+                with urllib.request.urlopen( alloc_req, timeout=timeout_seconds ) as resp:
+                    alloc_data = json.loads( resp.read().decode() )
+            except urllib.error.HTTPError as e:
+                # A 4xx is the server's answer, not a transport fault. Asking again repeats
+                # its conflict notice and cannot change it. A 5xx falls through to the retry.
+                if 400 <= e.code < 500:
+                    return _fail( "refused", type( e ).__name__, e, attempt )
+                raise
             persona = alloc_data.get( "voice_persona" )
             if persona is None:
                 # Mr Radio enumerated every 200-return site on /allocate
@@ -1215,11 +1222,11 @@ def _persona_of( path, header ):
 
 def _resolve_memento_path( stable_session_id, persona_name, repo_root ):
     """
-    Find this seat's memento at the repo root, trying three matches in order.
+    Find this seat's memento, trying four matches in order.
 
-    The order is the design. First comes an exact session-id match, because a self-re-spin
-    keeps its id. Second is the live slot `io/mementos/<slug>.md` in this repo. Third is the
-    best-ranked record for this persona, which survives dismiss-then-spawn.
+    The order is the design. First an exact session-id match, then the live slot
+    `io/mementos/<slug>.md`, then the best-ranked record for this persona. A seat
+    with no persona then tries the seed file the spawner named.
 
     Requires:
         - stable_session_id is a string (full uuid) or None
@@ -1231,7 +1238,10 @@ def _resolve_memento_path( stable_session_id, persona_name, repo_root ):
         - The session-id match uses `session_id=<sid8>` in the header or a `-<sid8>.md`
           filename suffix. It needs no header and does not check persona; the id is the identity
         - Never returns a record belonging to a different persona, except by session-id match,
-          where the id is the identity: handing a seat another persona's state is worse than none
+          where the id is the identity: handing a seat another persona's state is worse than none.
+          The seed file is the other exception: the manager chose it for this seat
+        - A seat with a persona never reads the seed variable. A nameless seat gets the seed file
+          only when it still exists
         - Those two matches accept a header-less file: real records often start with a
           human heading, and the live slot is a bare name that often has no header
         - The live slot beats any historical sibling, including one with a `written_at` the
@@ -1250,7 +1260,6 @@ def _resolve_memento_path( stable_session_id, persona_name, repo_root ):
     slugs = _persona_slugs( persona_name )
 
     candidates = _memento_candidates( repo_root, sid8=sid8, slugs=slugs )
-    if not candidates: return None
 
     # 1. Exact session-id match — a self-re-spin keeps its id, so a record
     #    naming it is unambiguously ours. Match on the header when there is
@@ -1289,6 +1298,11 @@ def _resolve_memento_path( stable_session_id, persona_name, repo_root ):
         for path, header, _ in candidates:
             if _persona_of( path, header ) == slug:
                 return path
+
+    # 3. A nameless seat has nothing above to match on. The spawner names the seed file.
+    seed = os.environ.get( "COSA_VOICE_SEED_MEMENTO" )
+    if not persona_name and seed and os.path.isfile( seed ):
+        return seed
 
     return None
 
@@ -2030,7 +2044,7 @@ def main():
                     if old_session_id and old_session_id != session_id:
                         is_context_clear = True
                         _cleanup_old_listener( old_data, session_id )  # session_id = new transient UUID, keep its listener alive
-                except ( json.JSONDecodeError, OSError ):
+                except ( ValueError, OSError ):    # ValueError: not JSON, or not text at all
                     pass
         except OSError as e:
             # Cannot create lockfile at all (permissions, disk full).
@@ -2216,7 +2230,7 @@ def main():
                     existing = json.load( f )
                 if not isinstance( existing, dict ):
                     existing = { }
-            except ( json.JSONDecodeError, OSError ):
+            except ( ValueError, OSError ):    # ValueError: not JSON, or not text at all
                 existing = { }
         merged = { **existing, **session_data }
         # 🔴 REBIND, not decoration (row from Clayton 😎's measurement, 2026-08-30).
@@ -2331,34 +2345,20 @@ def main():
         # to the allocate endpoint on EVERY call — chain or plain random —
         # so neither draw can squat a declared manager's name.
         declared_managers = pick_declared_managers_from_env( project, os.environ )
-        # ── TEMPORARY DEBUG (2026-05-19, Tiberius session 4e724860) ─────────
-        # Investigating why LookML hook never successfully allocates a persona
-        # despite the backend chain working when called manually via curl.
-        # Remove once root cause identified.
-        _env_key   = f"COSA_VOICE_PREFERRED_PERSONA__{project.upper().replace( '-', '_' )}"
-        _env_raw   = os.environ.get( _env_key, "<UNSET>" )
-        print( f"[LOOKML-DEBUG] phase4.5 entry — project={project!r} env_key={_env_key!r} env_raw={_env_raw!r} spawned_chain_env={os.environ.get( 'COSA_VOICE_PERSONA_CHAIN', '<UNSET>' )!r} chain={chain!r}",
-               file=sys.stderr )
         try:
             voice_persona_server_url = os.getenv( "LUPIN_APP_SERVER_URL", "http://localhost:7999" )
-            print( f"[LOOKML-DEBUG] calling _allocate_voice_persona_via_http — server={voice_persona_server_url!r} sid={stable_session_id!r} chain={chain!r}",
-                   file=sys.stderr )
             allocated, voice_persona_failure = _allocate_voice_persona_via_http(
                 voice_persona_server_url, project, stable_session_id,
                 previous_persona_name = previous_persona_name,
                 persona_chain         = chain,
                 declared_managers     = declared_managers
             )
-            print( f"[LOOKML-DEBUG] _allocate_voice_persona_via_http returned — allocated={allocated!r}",
-                   file=sys.stderr )
             if allocated is not None:
                 # The /allocate endpoint already wrote the persona to the
                 # bridge file; no further write needed here.
                 session_data[ "voice_persona" ] = allocated
         except Exception as e:
             print( f"[register_session] WARNING: voice persona phase failed ({type( e ).__name__}: {e})",
-                   file=sys.stderr )
-            print( f"[LOOKML-DEBUG] exception in phase4.5 — type={type( e ).__name__} msg={e}",
                    file=sys.stderr )
             voice_persona_failure = {
                 "stage"      : "phase",

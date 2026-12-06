@@ -1,6 +1,6 @@
 ---
 capability: principle-retrieval
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.agents.prediction_engine.principle_retrieval.PrincipleBoundExceeded@0853c3b241
   - cosa.agents.prediction_engine.principle_retrieval.embedding_text@8749c729ea

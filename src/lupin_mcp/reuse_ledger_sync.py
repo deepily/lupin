@@ -4,6 +4,7 @@ Write a repo's Jev ledger limit from its INI key, and fail loud when the two dif
 The key `external repo <name> jev token limit` is the single source of a repo's Jev limit.
 The sync writes the ledger's latest limit row from it, never by hand.
 The drift check compares the two at the start of a Jev run.
+A second repo's checkout on this host is the `repo_root` of its rows in the job registry.
 Nothing here sends anything.
 
 Usage:
@@ -14,6 +15,7 @@ import argparse
 import sys
 
 from cosa.repo import code_health_settings as chs
+from cosa.rest import job_registry
 from lupin_mcp import reuse_ledger as rl
 
 CREATED   = "created"
@@ -22,7 +24,6 @@ UNCHANGED = "unchanged"
 EXIT_OK   = 0
 EXIT_DRIFT = 1
 EXIT_REFUSED = 2
-PATH_KIND = "path"
 
 
 class LedgerDrift( Exception ):
@@ -68,22 +69,53 @@ def sync( path, key_tokens, by, why ):
     return SET
 
 
-def repo_root( config, name ):
+def host_checkout( registry, name ):
     """
-    Find the checkout root of a registered repo.
+    Find a second repo's checkout on this host from its job rows.
+
+    Requires:
+        - registry is the dict job_registry.load_registry returns
+    Ensures:
+        - returns the one `repo_root` that the rows with repo == name give
+    Raises:
+        - CodeHealthSettingError naming the repo when its rows give no repo_root or more than one
+    """
+    roots = sorted( { job[ "repo_root" ] for job in registry[ "jobs" ] if chs.repo_of( job ) == name and job.get( "repo_root" ) } )
+    if len( roots ) != 1:
+        raise chs.CodeHealthSettingError( f"{name}: the job registry rows give {len( roots )} checkouts {roots}, so its ledger cannot be located; pass --ledger" )
+    return roots[ 0 ]
+
+
+def repo_root( name ):
+    """
+    Find the host checkout of a repo.
 
     Ensures:
-        - lupin resolves to the project root; any other repo to its `external repo <name> path` key
+        - lupin resolves to the project root; any other repo to the checkout its job rows name, never the INI path,
+          which is a container path
     Raises:
-        - CodeHealthSettingError naming the key when another repo's path key is blank or absent
+        - CodeHealthSettingError as host_checkout does
     """
-    if name == chs.DEFAULT_REPO:
-        import cosa.utils.util as cu
-        return cu.get_project_root()
-    key  = chs.repo_key( name, PATH_KIND )
-    path = chs.read_text( config, key )
-    if not path: raise chs.CodeHealthSettingError( f"{key} is blank, so the ledger of {name} cannot be located" )
-    return path
+    import cosa.utils.util as cu
+    root = cu.get_project_root()
+    if name == chs.DEFAULT_REPO: return root
+    return host_checkout( job_registry.load_registry( root ), name )
+
+
+def repo_name_of( root ):
+    """
+    Name the registered repo a checkout belongs to, the inverse of repo_root.
+
+    Requires:
+        - root is a repo checkout or one of its worktrees
+
+    Ensures:
+        - returns lupin for a directory with the Lupin source layout, whatever its folder is called
+        - otherwise returns the name of the checkout's fleet data folder, so a worktree answers with its main repo's name
+    """
+    from cosa.repo.symindex.spec import is_lupin_tree
+    from lupin_cli.claude_code.hooks.lib.heartbeat_hold import fleet_data_root
+    return chs.DEFAULT_REPO if is_lupin_tree( root ) else fleet_data_root( root ).name
 
 
 def check_repo( config, name, path=None ):
@@ -100,7 +132,7 @@ def check_repo( config, name, path=None ):
     """
     key    = chs.repo_key( name, chs.JEV_LIMIT_KIND )
     tokens = chs.jev_token_limit( config, name )
-    check_drift( rl.AccountLedger( path or rl.ledger_path( repo_root( config, name ) ) ), tokens, key )
+    check_drift( rl.AccountLedger( path or rl.ledger_path( repo_root( name ) ) ), tokens, key )
 
 
 def main( argv=None, config=None ):
@@ -126,7 +158,7 @@ def main( argv=None, config=None ):
             print( f"ok: the ledger limit of {args.repo} equals its INI key" )
             return EXIT_OK
         tokens = chs.jev_token_limit( config, args.repo )
-        path   = args.ledger or rl.ledger_path( repo_root( config, args.repo ) )
+        path   = args.ledger or rl.ledger_path( repo_root( args.repo ) )
         print( f"{sync( path, tokens, args.by, args.why )}: {path} limit {tokens}" )
         return EXIT_OK
     except LedgerDrift as e:

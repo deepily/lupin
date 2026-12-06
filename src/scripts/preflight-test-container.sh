@@ -242,6 +242,12 @@ case "$bundle_rc" in
        remedy "run src/scripts/check_bundle_freshness.py by hand" ;;
 esac
 
+# ── 11. Container log is readable end to end (WARN-only) ────────────────
+# A NUL-damaged json log breaks `docker logs` while `--tail` still works (row 4b99211e).
+# shellcheck source=lib/check-container-logs.sh
+source "$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" && pwd )/lib/check-container-logs.sh"
+probe_container_logs "${CONTAINER}"
+
 # ── Summary ──────────────────────────────────────────────────────────────
 echo
 if [ "$failures" -eq 0 ]; then

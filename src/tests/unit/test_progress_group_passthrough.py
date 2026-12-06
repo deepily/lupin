@@ -34,13 +34,13 @@ import uuid
 from unittest.mock import AsyncMock, MagicMock, patch, call
 
 import pytest
-from tests.helpers.fake_database import fake_trust_store
+from tests.helpers.fake_database import fake_database
 
 
 @pytest.fixture( autouse=True )
 def trust_store( monkeypatch ):
     """The orchestrator reads stored trust answers when it is built; answer from memory."""
-    yield from fake_trust_store( monkeypatch )
+    yield from fake_database( monkeypatch )
 
 
 # =============================================================================
@@ -347,7 +347,7 @@ class TestSweTeamDelegationLoopGroupIds:
 
         orch = SweTeamOrchestrator(
             task_description = "Build X",
-            config           = SweTeamConfig( trust_mode="disabled", enable_checkins=False ),
+            config           = SweTeamConfig( enable_checkins=False ),
             job_id           = "swe-pg",
         )
         notify = AsyncMock()
@@ -357,11 +357,10 @@ class TestSweTeamDelegationLoopGroupIds:
              patch.object( orch_mod, "FeatureList", MagicMock() ), \
              patch.object( orch_mod.cu, "get_project_root", MagicMock( return_value="/tmp" ) ), \
              patch.object( orch, "_decompose_task", AsyncMock( return_value=specs ) ), \
-             patch.object( orch, "_gated_confirmation", AsyncMock( return_value=True ) ), \
              patch.object( orch, "_delegate_task", AsyncMock( side_effect=coder ) ), \
              patch.object( orch, "_verify_result", AsyncMock( side_effect=verds ) ), \
              patch.object( orch, "_check_in_with_user", AsyncMock( return_value=None ) ):
-            asyncio.run( orch._execute_live( MagicMock() ) )
+            asyncio.run( orch._execute_live( MagicMock( ask_confirmation=AsyncMock( return_value=True ) ) ) )
         return notify
 
     def test_one_delegation_group_id_covers_every_task( self ):
@@ -432,7 +431,7 @@ def _run_stream( method_name, call_args, result_message_count=3 ):
 
     orch = SweTeamOrchestrator(
         task_description = "Build X",
-        config           = SweTeamConfig( trust_mode="disabled" ),
+        config           = SweTeamConfig(),
         job_id           = "swe-pg",
     )
     hook = AsyncMock()

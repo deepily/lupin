@@ -46,7 +46,7 @@ _BY           = { "user_id": _RECIPIENT, "account_email": None, "method": "jwt" 
 
 
 class _Row:
-    """A Notification row whose four handed-back fields are all DIFFERENT."""
+    """A Notification row whose handed-back fields are all DIFFERENT."""
 
     def __init__( self, state="delivered", expires_at=None ):
         self.state          = state
@@ -57,6 +57,7 @@ class _Row:
         self.sender_persona = "PERSONA-VALUE"
         self.response_options = { "questions": [ { "header": "OPTIONS-VALUE" } ] }
         self.response_value   = None
+        self.payload          = { "kind": "KIND-VALUE" }
 
 
 class _Repo:
@@ -252,8 +253,8 @@ class TestTheResponseWrapping:
 
 class TestTheHandback:
 
-    def test_all_five_fields_come_back_under_their_own_keys( self, wire ):
-        # 🔴 five DIFFERENT values, so a dict built from the wrong attribute is visible.
+    def test_all_six_fields_come_back_under_their_own_keys( self, wire ):
+        # 🔴 six DIFFERENT values, so a dict built from the wrong attribute is visible.
         wire( _Row() )
         out = notif._submit_response_sync( _NID, "yes", _BY )
         assert out == {
@@ -262,7 +263,15 @@ class TestTheHandback:
             "sender_id"        : "SENDER-VALUE",
             "sender_persona"   : "PERSONA-VALUE",
             "response_options" : { "questions": [ { "header": "OPTIONS-VALUE" } ] },
+            "card_kind"        : "KIND-VALUE",
         }
+
+    @pytest.mark.parametrize( "payload", [ None, "not a dict", { } ] )
+    def test_a_card_with_no_payload_kind_hands_back_none( self, wire, payload ):
+        row = _Row()
+        row.payload = payload
+        wire( row )
+        assert notif._submit_response_sync( _NID, "yes", _BY )[ "card_kind" ] is None
 
     def test_the_recipient_id_is_stringified( self, wire ):
         class _Weird:

@@ -257,6 +257,22 @@ KNOWN_DIVERGENT_MOUNTS = {
         "cloud-gpu" : "2026-11-13 — the duplicate check runs on the dev host and :7999/:8000; the VM "
                       "has no Run-now caller and no job-summary writer (row 6fd6fc0c, found by row d2a18b64).",
     },
+    # ── the mobile app's code-health data (row 2d8cf252) ─────────────────────
+    # Both are written by host jobs on the dev host and only read by :7999 and :8000. The VM runs no
+    # job for the mobile app, so it mounts neither.
+    "/mnt/DATA01/include/www.deepily.ai/projects-data/lupin-mobile/code-health": {
+        "cloud-gpu" : "2026-11-29 — the mobile app's check runs on the dev host; the VM has no job for it (row 2d8cf252).",
+    },
+    "/mnt/DATA01/include/www.deepily.ai/projects-data/lupin-mobile/reuse-review": {
+        "cloud-gpu" : "2026-11-29 — the mobile app's vectors and librarian files live on the dev host (row 2d8cf252).",
+    },
+    # ── the Dart package cache for a Dart repo's reuse gate (row c8b7ce14) ──
+    # Only :8000 runs the merge pyramid's reuse gate for a Dart repo, whose extractor resolves the analyzer
+    # package from this cache. LUPIN_DART and LUPIN_DART_SCRATCH_DIR below are its partners and carry the same scope.
+    "/home/rruiz/.pub-cache": {
+        "dev-dev"   : "2026-12-05 — only the :8000 container runs a Dart repo's reuse gate (row c8b7ce14).",
+        "cloud-gpu" : "2026-12-05 — same; the VM runs no reuse gate and has no Dart SDK.",
+    },
 }
 
 # ── KNOWN_DIVERGENT_ENV ───────────────────────────────────────────────────
@@ -296,6 +312,17 @@ KNOWN_DIVERGENT_ENV = {
     },
     "LUPIN_REUSE_REVIEW_DATA_ROOT": {
         "cloud-gpu" : "2026-10-15 — the partner of the reuse-review mount, which the VM does not take (row d3f71441).",
+    },
+    "LUPIN_REUSE_REVIEW_EXTRA_ROOTS": {
+        "cloud-gpu" : "2026-11-29 — the partner of the mobile reuse-review mount, which the VM does not take (row cd346217).",
+    },
+    "LUPIN_DART": {
+        "dev-dev"   : "2026-12-05 — the partner of the /home/rruiz/.pub-cache mount: only the :8000 container runs a Dart repo's reuse gate (row c8b7ce14).",
+        "cloud-gpu" : "2026-12-05 — same.",
+    },
+    "LUPIN_DART_SCRATCH_DIR": {
+        "dev-dev"   : "2026-12-05 — see LUPIN_DART.",
+        "cloud-gpu" : "2026-12-05 — see LUPIN_DART.",
     },
     "DEEPILY_DATA_DIR": {
         "cloud-gpu" : "2026-11-13 — the partner of the code-health mount, which the VM does not take "
@@ -404,25 +431,10 @@ KNOWN_DIVERGENT_ENV = {
         "dev-dev"  : "2026-07-26 — dev uses the host's OAuth login via the credentials bind.",
         "dev-test" : "2026-07-26 — same.",
     },
-    # The dev-dev exemption here was REMOVED 2026-09-04, and which of the two ways matters.
-    # It was not a waiver being withdrawn — it was an UNCLASSIFIED entry recording an OPEN
-    # QUESTION: "set on lupin-rest-test but NOT lupin-rest-dev … not yet determined whether
-    # dev-dev needs it." THE QUESTION IS NOW ANSWERED, by somebody setting the variable:
-    # LUPIN_DEV_EMAIL is present in BOTH services in docker-compose.yml. The asymmetry it
-    # described no longer exists, so the entry documented a world that is gone.
-    #
-    # ⚠️ THAT IS THE ONLY REASON IT WAS SAFE TO DELETE. An UNCLASSIFIED entry is a question,
-    # and deleting a question DISCARDS it rather than resolving it. What separates this
-    # deletion from a bad one is that the answer was read out of docker-compose.yml, not
-    # assumed from the guard going red.
-    "LUPIN_DEV_EMAIL": {
-        "cloud-gpu" : "2026-07-26 UNCLASSIFIED — absent on cloud-gpu while both dev services "
-                      "set it. notify() reads this for target-user resolution (401 without "
-                      "it). Whether cloud-gpu needs it has NOT been determined. Records an "
-                      "open question, not a ruling. (Made self-contained 2026-09-04: this "
-                      "read 'see above' and pointed at the dev-dev entry deleted that day — "
-                      "a cross-reference outlives the text it points at.)",
-    },
+    # LUPIN_DEV_EMAIL has no entry. The dev-dev exemption went on 2026-09-04, when both dev
+    # services were found to set it. The cloud-gpu one went on 2026-12-02 (row 5f745612),
+    # when its open question was answered: the podcast ask door answered 500 in the cloud-gpu
+    # container because nothing gave it the operator's address, so cloud-gpu now sets it too.
     "LUPIN_SERVER_COVERAGE": {
         "dev-dev"   : "2026-10-26 TEST-ONLY BY DESIGN (row e1a36bb4, option A) — runs the :8000 "
                       "test server under `coverage run` so the coverage gate can count "
@@ -444,7 +456,7 @@ KNOWN_DIVERGENT_ENV = {
 # differs from the host owner, so git needs a safe.directory entry per mount. Dev binds the
 # whole projects dir as the same user, so git never objects there and needs none.
 # test_preflight_vm_host_test_fixes.py pins this env to cloud-gpu's own bind table.
-for _n in range( 8 ):
+for _n in range( 9 ):
     KNOWN_DIVERGENT_ENV[ f"GIT_CONFIG_KEY_{_n}" ] = KNOWN_DIVERGENT_ENV[ f"GIT_CONFIG_VALUE_{_n}" ] = {
         "dev-dev"  : "2026-09-30 — dev binds the whole projects dir as the owning user; git never objects.",
         "dev-test" : "2026-09-30 — same.",

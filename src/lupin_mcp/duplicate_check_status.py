@@ -17,11 +17,11 @@ from cosa.repo import code_health_settings as chs
 from cosa.rest import job_cron
 from cosa.rest import job_registry
 from lupin_mcp import duplicate_check_history as history
+from lupin_mcp.job_summary import job_name_from_env
 
-JOB             = "duplicate-check"
-REPO            = "lupin"
+JOB             = "duplicate-check-lupin"
 UNIT            = "functions"
-CRON_JOB_TAG    = "duplicate-check-daily"   # the marker comment the installer ends each crontab line with (duplicate_check_daily.CRON_TAG, without its "# ")
+CRON_JOB_TAG    = "duplicate-check-daily-lupin"   # the marker comment the installer ends each crontab line with (duplicate_check_daily.CRON_TAG, without its "# ")
 GRACE_MINUTES   = 30                    # a run is late when it has not started this long after its slot
 SUMMARY_SCHEMA  = "job-summary/1"       # section 1.1 of the fleet's background job reporting format
 SUMMARY_FILE    = "job-summary.json"
@@ -130,18 +130,18 @@ def slipped( before, after, days=SLIP_DAYS ):
     return ( datetime.date.fromisoformat( after ) - datetime.date.fromisoformat( before ) ).days > days
 
 
-def installed_crons( crontab_text ):
+def installed_crons( crontab_text, cron_tag=CRON_JOB_TAG ):
     """
     Read the job's five-field schedules off the installed crontab.
 
     Requires:
-        - crontab_text is the text of crontab -l, or None when it could not be read
+        - crontab_text is the text of crontab -l, or None when it could not be read; cron_tag is the job row's tag, Lupin's by default
     Ensures:
         - returns the cron expressions of the lines that end with this job's tag, in crontab order
         - an @reboot line adds none, since its time is not on a clock
         - returns [] for None, for a crontab with no tagged line, and for one with only @reboot lines
     """
-    found = [] if crontab_text is None else job_registry.crontab_schedule( crontab_text, CRON_JOB_TAG )
+    found = [] if crontab_text is None else job_registry.crontab_schedule( crontab_text, cron_tag )
     return [ entry[ "cron" ] for entry in found if "cron" in entry ]
 
 
@@ -196,15 +196,17 @@ def health_of( lines, backlog, drain, inflow, now, crons ):
     return HEALTHY
 
 
-def snapshot( folder, now, crontab_text=None ):
+def snapshot( folder, now, crontab_text=None, cron_tag=CRON_JOB_TAG, job=JOB, own_mark=OWN_MARK ):
     """
     Work out everything the page, the note and the accordion show.
 
     Requires:
         - folder holds runs.jsonl; now is a timezone-aware datetime in the zone the crontab's hours are written in
         - crontab_text is the installed crontab's text, or None when it could not be read
+        - cron_tag, job and own_mark are the job row's; the defaults are Lupin's
     Ensures:
-        - returns { job, as_of, backlog { left_to_judge, baseline_remaining, total, inflow_per_day }, drain { judged_per_day }, projected_zero, health, schedule { cron, verified }, runs, days, summary, unreadable_lines }
+        - repo is the folder's repo, and Lupin for a folder outside the fleet data layout
+        - returns { repo, job, as_of, backlog { left_to_judge, baseline_remaining, total, inflow_per_day }, drain { judged_per_day }, projected_zero, health, schedule { cron, verified }, runs, days, summary, unreadable_lines }
         - schedule.cron is installed_crons' answer and schedule.verified is False when it is empty, so the page says the schedule is unknown rather than showing one that is not installed
         - runs are the last RECENT_RUNS lines, newest first, each with its drained count (judged), calls, tokens, calls an hour and the branch it judged
         - summary is job_summary's record, the fleet's job-summary/1 format
@@ -218,13 +220,15 @@ def snapshot( folder, now, crontab_text=None ):
     inflow  = inflow_per_day( lines, now )
     drain   = judged_per_day( lines, now )
     zero    = projected_zero( total, drain, inflow, now.date() )
-    crons   = installed_crons( crontab_text )
+    crons   = installed_crons( crontab_text, cron_tag )
     health  = health_of( lines, total, drain, inflow, now, crons )
     last    = lines[ -1 ] if lines else None
     runs    = [ { **{ k: l.get( k ) for k in ( "started_at", "mode", "trigger", "status", "branch", "left_to_judge", "backlog_total", "judged", "judge_calls", "elapsed_seconds", "calls_per_hour",
                                               "rate_limited", "cost_usd", *TOKEN_FIELDS ) }, "failure": l.get( "failure" ) } for l in reversed( lines[ -RECENT_RUNS: ] ) ]
-    return { "job": JOB, "as_of": now.isoformat(), "backlog": { "left_to_judge": left, "baseline_remaining": remains, "total": total, "inflow_per_day": inflow },
-             "drain": { "judged_per_day": drain }, "projected_zero": zero, "health": health, "schedule": { "cron": crons, "verified": bool( crons ) }, "runs": runs, "days": per_day_usage( lines )[ -INFLOW_DAYS: ], "summary": job_summary( lines, now, subdir=subdir_of( folder ) ),
+    path    = pathlib.Path( folder )
+    repo    = path.parents[ 1 ].name if path.name == history.FOLDER else chs.DEFAULT_REPO
+    return { "repo": repo, "job": job, "as_of": now.isoformat(), "backlog": { "left_to_judge": left, "baseline_remaining": remains, "total": total, "inflow_per_day": inflow },
+             "drain": { "judged_per_day": drain }, "projected_zero": zero, "health": health, "schedule": { "cron": crons, "verified": bool( crons ) }, "runs": runs, "days": per_day_usage( lines )[ -INFLOW_DAYS: ], "summary": job_summary( lines, now, subdir=subdir_of( folder ), job=job, own_mark=own_mark ),
              "unreadable_lines": read[ "bad" ] }
 
 
@@ -244,12 +248,13 @@ def _points( key, finished ):
     return [ { "at": at, key: value } for at, value in finished if value is not None ][ -POINTS: ]
 
 
-def job_summary( lines, now, rows=None, subdir=chs.DATA_SUBDIR ):
+def job_summary( lines, now, rows=None, subdir=chs.DATA_SUBDIR, job=JOB, own_mark=OWN_MARK ):
     """
     Build the job's summary record in the fleet's job-summary/1 format.
 
     Requires:
         - lines are history lines in time order; now is a timezone-aware datetime; subdir names the code-health folder the evidence lines cite
+        - job is the job registry name the record carries, and own_mark the correlation_key prefix of the rows it files; the defaults are Lupin's
     Ensures:
         - returns the record of section 1.1 of the reporting format, with None for what the ledger cannot give, never an omitted key and never a made-up zero
         - last_attempt is the newest line; outcome maps ok to clean; stage and failure are the two halves of the failure text before and after its first ": "; a boot trigger is named boot
@@ -274,7 +279,7 @@ def job_summary( lines, now, rows=None, subdir=chs.DATA_SUBDIR ):
     for _, l in finished:
         opened += l.get( "filed" ) or 0
         fix_pts.append( ( l[ "started_at" ], opened ) )
-    return { "schema": SUMMARY_SCHEMA, "job": JOB, "target": None, "written_at": now.isoformat(),
+    return { "schema": SUMMARY_SCHEMA, "job": job, "target": None, "written_at": now.isoformat(),
              "last_attempt": None if last is None else { "started_at": last[ "started_at" ], "finished_at": ended( last ), "trigger": SHAPE_TRIGGER.get( last[ "trigger" ], last[ "trigger" ] ),
                                                          "outcome": OUTCOME.get( last[ "status" ], last[ "status" ] ), "stage": stage or None, "failure": failure or None,
                                                          "evidence": _evidence( lines, len( lines ) - 1, subdir ), "mode": last[ "mode" ] },
@@ -284,23 +289,26 @@ def job_summary( lines, now, rows=None, subdir=chs.DATA_SUBDIR ):
              "scan_debt": { "unit": "definitions", "count": daily[ -1 ][ "left_to_judge" ] if daily else None, "never_checked": baseline_remaining( lines ),
                             "drained_last_run": fin[ 1 ][ "judged" ] if fin else None, "arrived_last_interval": arrived, "as_of": ended( fin[ 1 ] ) or fin[ 1 ][ "started_at" ] if fin else None,
                             "freshness": None, "points": [ { "at": l[ "started_at" ], "count": l[ "left_to_judge" ], "drained": l[ "judged" ] } for l in daily ][ -POINTS: ] },
-             "fix_debt": { "unit": "rows", "kind": "rows", "own_mark": OWN_MARK, "unfiled": fin[ 1 ][ "queued_for_retry" ] if fin else None, "opened_in_run": fin[ 1 ][ "filed" ] if fin else None,
+             "fix_debt": { "unit": "rows", "kind": "rows", "own_mark": own_mark, "unfiled": fin[ 1 ][ "queued_for_retry" ] if fin else None, "opened_in_run": fin[ 1 ][ "filed" ] if fin else None,
                            "filed_in_ledger": opened, "found_by_mark": rows[ "found" ] if rows else None, "open_by_mark": rows[ "open" ] if rows else None, "open_reported": rows[ "open" ] if rows else None,
                            "gap": opened - rows[ "found" ] if rows else None, "points": _points( "opened_total", fix_pts ) },
              "recent": [ { "at": l[ "started_at" ], "outcome": OUTCOME.get( l[ "status" ], l[ "status" ] ), "mode": l[ "mode" ] } for l in lines[ -RECENT_ATTEMPTS: ] ] }
 
 
-def write_job_summary( folder, now, rows=None ):
+def write_job_summary( folder, now, rows=None, own_mark=OWN_MARK ):
     """
     Write the summary record beside the ledger, whole, by rename.
 
     Ensures:
         - returns the path of <folder>/job-summary.json, holding job_summary of the folder's history
+        - the record's job is LUPIN_JOB_NAME when the run set it, else Lupin's name
+        - own_mark is the correlation_key mark of the rows the run files, Lupin's by default
         - a reader sees the old file or the new one, never half of either
     """
     path = pathlib.Path( folder ) / SUMMARY_FILE
     tmp  = path.with_name( f".{SUMMARY_FILE}.{os.getpid()}.tmp" )
-    tmp.write_text( json.dumps( job_summary( history.read_lines( folder ), now, rows, subdir_of( folder ) ), indent=2, sort_keys=True ), encoding="utf-8" )
+    record = job_summary( history.read_lines( folder ), now, rows, subdir_of( folder ), job=job_name_from_env( JOB ), own_mark=own_mark )
+    tmp.write_text( json.dumps( record, indent=2, sort_keys=True ), encoding="utf-8" )
     os.replace( tmp, path )
     return path
 
@@ -331,14 +339,14 @@ def note_of( line, snap ):
         - line is the run's history line; snap is snapshot's answer taken after it
     Ensures:
         - returns None for a quiet run: one that judged nothing, made no call and left no backlog
-        - otherwise returns a sentence naming the calls, the definitions judged, the number left to judge and the projected zero date
+        - otherwise returns a sentence naming the repo, the calls, the definitions judged, the number left to judge and the projected zero date
     """
     total = snap[ "backlog" ][ "total" ]
     if not line.get( "judge_calls" ) and not total and line[ "status" ] != "failed": return None
     left  = "unknown" if total is None else f"{total:,}"
     zero  = zero_text( snap )
     tail  = "stalled, no zero at the present rates" if zero == "stalled" else f"zero by {zero}"
-    return f"Duplicate check {line['mode']} run: {line.get( 'judged' ) or 0} judged in {line.get( 'judge_calls' ) or 0} calls; {left} left to judge; {tail}."
+    return f"Duplicate check {line['mode']} run on {snap[ 'repo' ]}: {line.get( 'judged' ) or 0} judged in {line.get( 'judge_calls' ) or 0} calls; {left} left to judge; {tail}."
 
 
 def number( value, spec="," ):
@@ -361,10 +369,10 @@ def render_html( snap ):
                       number( r[ "rate_limited" ] ), number( r[ "input_tokens" ] ), number( r[ "output_tokens" ] ), number( r[ "cache_creation_tokens" ] ), number( r[ "cache_read_tokens" ] ) ) ) + "</tr>" for r in snap[ "runs" ] )
     days   = "".join( "<tr>" + "".join( f"<td>{esc( str( v ) )}</td>" for v in ( d[ "day" ], d[ "runs" ], number( d[ "judge_calls" ] ), number( d[ "input_tokens" ] ), number( d[ "output_tokens" ] ),
                       number( d[ "cache_creation_tokens" ] ), number( d[ "cache_read_tokens" ] ), number( d[ "cost_usd" ], ".2f" ) ) ) + "</tr>" for d in reversed( snap[ "days" ] ) )
-    return ( "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Duplicate check status</title>"
+    return ( f"<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Duplicate check status: {esc( snap[ 'repo' ] )}</title>"
              "<style>body{font-family:sans-serif;margin:2rem}table{border-collapse:collapse;margin:1rem 0}td,th{border:1px solid #ccc;padding:.25rem .6rem;text-align:right}"
              ".big{font-size:1.4rem}</style></head><body>"
-             f"<h1>Duplicate check <small>({esc( snap[ 'health' ] )})</small></h1><p class=\"big\">Projected zero: <b>{esc( zero_text( snap ) )}</b></p>"
+             f"<h1>Duplicate check: {esc( snap[ 'repo' ] )} <small>({esc( snap[ 'health' ] )})</small></h1><p class=\"big\">Projected zero: <b>{esc( zero_text( snap ) )}</b></p>"
              f"<table><tr><th>left to judge (daily)</th><th>baseline remaining</th><th>total left to judge</th><th>inflow / day</th><th>cleared / day</th></tr><tr><td>{number( b[ 'left_to_judge' ] )}</td><td>{number( b[ 'baseline_remaining' ] )}</td>"
              f"<td>{number( b[ 'total' ] )}</td><td>{number( b[ 'inflow_per_day' ] )}</td><td>{number( snap[ 'drain' ][ 'judged_per_day' ] )}</td></tr></table>"
              f"<h2>Recent runs</h2><table><tr>{head}</tr>{runs}</table>"

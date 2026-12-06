@@ -15,9 +15,14 @@ Requires:
     - Standard E2E UI conftest fixtures (logged_in_page, BASE_URL).
 """
 
+import uuid
+
 import pytest
+import requests
 
 from .conftest import BASE_URL
+from .sender_set import clean_sender_set  # noqa: F401 -- autouse: every test here starts from an empty sender set
+from .sender_set import TEST_USER_EMAIL, clear_sender_set
 
 
 # ---------------------------------------------------------------------------
@@ -1301,3 +1306,79 @@ class TestKeepPlaceToggle:
         page.reload()
         page.wait_for_load_state( "networkidle" )
         assert page.locator( "#cc-keep-place-toggle" ).get_attribute( "data-keep-place" ) == "true"
+
+
+# ---------------------------------------------------------------------------
+# A sender left by an earlier step (row da86b561)
+# ---------------------------------------------------------------------------
+
+def _visible_sender_ids( page ):
+    """The sender ids the notifications page would draw cards for, read from the server."""
+    token = page.evaluate( "() => window.localStorage.getItem( 'lupin_access_token' )" )
+    reply = requests.get( f"{BASE_URL}/api/notifications/senders-visible/{TEST_USER_EMAIL}",
+                          headers={ "Authorization": f"Bearer {token}" }, timeout=10 )
+    assert reply.status_code == 200, f"the sender list answered {reply.status_code}: {reply.text[ :200 ]}"
+    return [ s[ "sender_id" ] for s in reply.json() ]
+
+
+def _plant_a_leftover_send( page ):
+    """
+    Store a send like the ones half A left: from the test user to a session with no listener.
+
+    Ensures:
+        - returns the card id the sender list now names, `claude.code@lupin.deepily.ai#<job>`
+        - the sender list holds that card, or the calling test fails here
+    """
+    job   = uuid.uuid4().hex[ :8 ]
+    card  = f"claude.code@lupin.deepily.ai#{job}"
+    token = page.evaluate( "() => window.localStorage.getItem( 'lupin_access_token' )" )
+    sent  = requests.post(
+        f"{BASE_URL}/api/notify",
+        params  = { "message": "a send left behind", "type": "user_initiated_message", "direction": "human_to_ai",
+                    "priority": "medium", "target_user": "claude.code@lupin.deepily.ai", "sender_id": TEST_USER_EMAIL,
+                    "job_id": job },
+        headers = { "Authorization": f"Bearer {token}" },
+        timeout = 10,
+    ).json()
+    assert sent.get( "notification_id" ), f"the plant stored nothing: {sent}"
+    assert card in _visible_sender_ids( page ), "the planted send is not in the sender list"
+    return card
+
+
+def _strip_on_a_fresh_load( page, card ):
+    """Load the notifications page; say whether the strip is hidden and the card drawn."""
+    page.goto( f"{BASE_URL}/app/notifications?classic=1" )
+    page.wait_for_load_state( "networkidle" )
+    hidden = page.evaluate( "() => document.getElementById( 'cc-session-strip' ).hasAttribute( 'hidden' )" )
+    return hidden, page.locator( f".sender-card[data-sender-id='{card}']" ).count()
+
+
+def test_without_the_clean_a_leftover_send_shows_in_the_strip( logged_in_page ):
+    """
+    The control arm: a leftover send with no clean reaches the strip.
+
+    This is what broke the strip and screenshot tests. If it ever passes with no card drawn,
+    the clean arm below proves nothing.
+    """
+    page = logged_in_page
+    try:
+        card = _plant_a_leftover_send( page )
+        assert _strip_on_a_fresh_load( page, card ) == ( False, 1 ), "the leftover send did not reach the strip"
+    finally:
+        clear_sender_set()
+
+
+def test_with_the_clean_a_leftover_send_does_not_reach_the_strip( logged_in_page ):
+    """
+    The clean arm: the same leftover send, then the clean every test here runs first.
+
+    The strip stays hidden and the card is not drawn.
+    """
+    page = logged_in_page
+    try:
+        card = _plant_a_leftover_send( page )
+        assert clear_sender_set() >= 1
+        assert _visible_sender_ids( page ) == []
+        assert _strip_on_a_fresh_load( page, card ) == ( True, 0 ), "the strip shows a sender an earlier step left"
+    finally:
+        clear_sender_set()

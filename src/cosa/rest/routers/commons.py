@@ -179,7 +179,7 @@ def _load_bridge_fields( bridge_path: Any ) -> Optional[ Dict[ str, Any ] ]:
     try:
         with open( bridge_path ) as f:
             return json.load( f )
-    except ( json.JSONDecodeError, OSError ):
+    except ( ValueError, OSError ):    # ValueError: not JSON, or not text at all
         return None
 
 

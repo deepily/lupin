@@ -132,16 +132,7 @@ Client handling:
 
 ### `proxy_decision_new`
 
-Real-time notification when the SWE Team decision proxy logs a new pending ratification decision. Enables the Trust Dashboard to update without polling.
-
-**Payload**:
-```json
-{
-  "type": "proxy_decision_new",
-  "decision_id": "dec-789",
-  "timestamp": "2026-03-20T10:30:00Z"
-}
-```
+Retired in v0.2.5. Nothing in the server emits it. The name is still listed in `websocket available events`.
 
 ---
 

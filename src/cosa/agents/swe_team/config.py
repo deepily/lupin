@@ -53,8 +53,6 @@ class SweTeamConfig:
     checkin_timeout      : int  = 30     # Seconds before auto-continue
     enable_user_messages : bool = True   # Accept user messages via WebSocket during execution
 
-    # === Decision Proxy ===
-    trust_mode : str = "shadow"    # "disabled", "shadow", "suggest", "active"
 
     # === Feature Flags ===
     enabled  : bool = False
@@ -98,7 +96,6 @@ class SweTeamConfig:
             "enable_checkins"           : "swe team enable checkins",
             "checkin_timeout"           : "swe team checkin timeout",
             "enable_user_messages"      : "swe team enable user messages",
-            "trust_mode"                : "swe team trust mode",
             "enabled"                   : "swe team enabled",
         }
 

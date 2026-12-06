@@ -84,7 +84,7 @@ But they differ on every other axis:
 | **Recursion guard** | `metadata["triggered_by_bfe"]` | `metadata["triggered_by_tfe"]` |
 
 The **shared** pieces are Phase 3 (the Coder+Tester retry loop) and Phase 5 (the
-trust-level → git-strategy mapping). Both live in
+git strategy). Both live in
 [`src/cosa/agents/shared/`](../shared-fix-primitives-reference.md).
 
 ---

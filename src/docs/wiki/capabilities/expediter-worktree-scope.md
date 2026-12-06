@@ -1,6 +1,6 @@
 ---
 capability: expediter-worktree-scope
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.agents.shared.worktree_context.worktree_scope@96a8b9a478
   - cosa.agents.shared.worktree_context.run_command_in@192ba63655

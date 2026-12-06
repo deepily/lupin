@@ -57,8 +57,10 @@ beforeEach( () => { localStorage.clear(); } );
 const FIXED_DATE = (): Date => new Date( "2026-09-23T18:30:07Z" );
 const NOW        = Date.parse( "2026-09-23T18:30:07Z" );
 
-/** Far enough ahead that no clock skew in the runner can expire it. */
-const FUTURE = "2026-12-01T00:00:00Z";
+/** A month past FIXED_DATE, the renderer's injected clock, so it never expires. */
+const FUTURE = "2026-10-23T18:30:07Z";
+/** A day past FIXED_DATE and before the real clock: parked only under the injected one. */
+const DAY_AFTER_FIXED = "2026-09-24T18:30:07Z";
 const PAST   = "2026-01-01T00:00:00Z";
 
 function makeStore(): TaskListStoreLike & { setComposite( c: TaskListComposite | null ): void } {
@@ -268,6 +270,34 @@ test( "unreachable AFTER a good fetch: the count is the last-known rows' own spl
     countText(), "Live: 1 · Parked: 1 · Total: 2",
     "the replayed rows keep their split — a bare '2' here would disagree with what is on screen",
   );
+} );
+
+/** A live row, and a row parked until DAY_AFTER_FIXED. */
+function clockSensitiveBoard( store: ReturnType<typeof makeStore> ): void {
+  store.setComposite( {
+    tasks: [
+      { id: "1", title: "live",   status: "in_progress", owner_persona: "amy" },
+      { id: "2", title: "parked", status: "parked", owner_persona: "amy", next_chase_ts: DAY_AFTER_FIXED },
+    ],
+    count: 2,
+  } );
+}
+
+test( "ok path: the header counts a parked row against the renderer's injected clock, not the real one", () => {
+  // Read against the real clock, the chase has passed and the row counts as live (row 709ab1f1).
+  const { store, emit, countText } = setup();
+  clockSensitiveBoard( store );
+  emit();
+  assert.equal( countText(), "Live: 1 · Parked: 1 · Total: 2" );
+} );
+
+test( "unreachable path: the replayed rows are counted against the injected clock too", () => {
+  const { store, emit, countText } = setup();
+  clockSensitiveBoard( store );
+  emit();
+  store.setComposite( { status: "unreachable", tasks: null } );
+  emit();
+  assert.equal( countText(), "Live: 1 · Parked: 1 · Total: 2" );
 } );
 
 // ---------------------------------------------------------------------------

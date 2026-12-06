@@ -14,7 +14,7 @@
 
 `FastAPI` | `Voice I/O` | `PEFT/LoRA` | `PostgreSQL + pgvector` | `Claude Agent SDK` | `MCP Protocol`
 
-Current version: **v0.2.4** (dev) | License: Apache 2.0 (the `LICENSE` file)
+Current version: **v0.2.5** (dev) | License: Apache 2.0 (the `LICENSE` file)
 
 ---
 
@@ -34,7 +34,7 @@ I can't type. That constraint is why this isn't a position paper. Since March 20
 
 - **The workflow corpus** -- 51 canonical workflow documents in [planning-is-prompting](https://github.com/deepily/planning-is-prompting/tree/main/workflow), the methodology repo this one runs on. In-repo: [agentic-voice-workflow.md](src/workflow/agentic-voice-workflow.md).
 - **The SWE team role definitions** -- `.claude/skills/spin-up-swe-team/SKILL.md` is the activation. The per-role charters it slices from are [workflow/swe-team-roles.md](https://github.com/deepily/planning-is-prompting/blob/main/workflow/swe-team-roles.md).
-- **Escalation and human-in-the-loop** -- two different ladders. The agent one is the Decision Proxy's five trust levels, in the [Decision Proxy Admin Guide](src/docs/proxy-admin-guide.md). The fleet one -- what a manager may do without asking me, and what it may never do -- is [workflow/manager-autonomy.md](https://github.com/deepily/planning-is-prompting/blob/main/workflow/manager-autonomy.md).
+- **Escalation and human-in-the-loop** -- two different ladders. The agent one is each agent's voice gates, which ask me before it acts. The fleet one -- what a manager may do without asking me, and what it may never do -- is [workflow/manager-autonomy.md](https://github.com/deepily/planning-is-prompting/blob/main/workflow/manager-autonomy.md).
 - **The cascade reviews** -- [plan-review-cascaded.md](.claude/commands/plan-review-cascaded.md) is the procedure; the transcripts of real cascades, findings and all, are in [src/rnd/v0.2.0/](src/rnd/v0.2.0/).
 
 ---
@@ -90,8 +90,7 @@ flowchart TD
     end
 
     SYNC --> TTS
-    ASYNC --> PROXY["Decision Proxy"]
-    PROXY --> TTS
+    ASYNC --> TTS
 
     TTS --> WS["WebSocket<br/>(queue + audio channels)"]
     WS --> BROWSER["Browser UI"]
@@ -109,9 +108,9 @@ Voice flows end-to-end: browser microphone through agent execution into Claude C
 
 ---
 
-## What's New in v0.2.4
+## What's New in v0.2.5
 
-v0.2.4 ran from 17 to 29 November 2026. It measured whether the decision proxy can forecast Rick's answers well enough to act on them. Most added context did not help, and on yes/no questions always answering yes still beats the predictor. Haiku forecasts whole answers better than the old baseline. A principle learner was built, with frozen gold labels and a judge that scores forecasts by meaning. Those results are the case for retiring the trust system in v0.2.5. The test VM can now be promoted from the jobs page with Run now. All 15 rows of the merge pyramid passed on 29 November.
+v0.2.5 ran from 29 November to 6 December 2026. Lupin's code-health tools now run on the lupin-mobile app and the kernel repos, with Dart support. They are the duplicate check, reuse review, wiki librarian, search vectors, shadow audit and doc lint. They are also an installable package that any registered repo can take on with one command. Each seat now publishes what it is doing to a fleet map in both web clients. The trust system is gone, and one approved-job door replaces the podcast-for-Rick doors. All 15 rows of the merge pyramid passed on 6 December.
 
 Full highlights: [WHATS-NEW.md](WHATS-NEW.md) · per-version summaries: [VERSION-HISTORY.md](VERSION-HISTORY.md) · per-feature detail: [CHANGELOG.md](CHANGELOG.md)
 
@@ -147,7 +146,7 @@ One counting note, because the articles use a different unit. The 23 below are a
 | PresentationGeneratorAgent | Multi-phase pipeline: outline → elaborate → render → deliver (eight phases) |
 | ResearchToPresentationAgent | Chained research-to-presentation pipeline |
 | ClaudeCodeAgent | Claude Agent SDK tasks (bounded or interactive mode) |
-| SWETeamAgent | 4-phase dev team: Lead, Coder, Tester, Trust Proxy |
+| SWETeamAgent | Dev team: Lead, Coder, Tester |
 
 ### Auto-recovery agents (self-healing via Claude Agent SDK + worktree isolation)
 
@@ -162,7 +161,6 @@ One counting note, because the articles use a different unit. The 23 below are a
 | Agent | Purpose |
 |-------|---------|
 | NotificationProxyAgent | Phi-4 fuzzy script matching for automated interactive testing |
-| DecisionProxyAgent | Bayesian trust decision proxy with five-level escalation and a circuit breaker |
 | HeartbeatArbiter | Fleet liveness detectors — session staleness, tap-ACK, whole-fleet stall — with per-family advisory cooldown |
 | DMQualityJudge | Scores peer-to-peer session messages to drive down cross-session token burn |
 
@@ -211,9 +209,9 @@ Local GPU embeddings (CodeRankEmbed + nomic-embed-text-v1.5) vs OpenAI API:
 | Batch (3) | prose | 8 ms | 2,989 ms | **374x** |
 | Batch (3) | code | 8 ms | 3,183 ms | **398x** |
 
-### Decision proxy -- fixed in v0.2.3, not replaced
+### Decision proxy -- fixed in v0.2.3, removed in v0.2.5
 
-v0.2.3 fixed the decision proxy instead of replacing it. All 18 of its numbered defects are closed. The Beta and Bayesian logistic regression trust models can now be selected, but the default is still plain counting. Accuracy has not been re-measured since the fixes, so no post-fix figure is claimed here. The full account is the [online preference-learning explainer](src/rnd/v0.2.3/2026.11.16-online-preference-learning-pm-explainer.md). The admin guide is linked under [For operators](#for-operators).
+v0.2.3 fixed the decision proxy instead of replacing it. It closed all 18 of its numbered defects. v0.2.5 removed the proxy and its trust models ([decision record](src/docs/decisions/2026.11.29-trust-system-removed.md)). The full account of the v0.2.3 work is the [online preference-learning explainer](src/rnd/v0.2.3/2026.11.16-online-preference-learning-pm-explainer.md).
 
 ### Coming Soon: Context-Aware Online Preference Learning
 
@@ -300,7 +298,6 @@ Bug Fix Expediter (dead-job auto-recovery), Test Fix Expediter (test-failure aut
 
 ### For operators
 
-- [Decision Proxy Admin Guide](src/docs/proxy-admin-guide.md) — Trust Dashboard and ratification how-to
 - [Automated Interactive Testing](src/docs/automated-interactive-testing.md) — proxy auto-answer testing guide
 - [WebSocket Troubleshooting](src/docs/websocket-troubleshooting.md) — common issues and debugging procedures
 

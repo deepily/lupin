@@ -23,6 +23,32 @@
 #   bounce.inprogress   epoch seconds, present only while a bounce is running
 #   run-now.<job>.request  written by POST /api/jobs/<job>/run; claimed + deleted here
 #
+# PROMOTE EACH LANDING (row 459a500d)
+#   On a host whose crontab holds the daily test promotion, this watcher also asks every PROMOTE_POLL_SECS what the
+#   working branch's tip is. A tip it has not started a run for starts `cron-job.sh test-promotion landing`. It asks
+#   the branch rather than a git hook, so a merge, a fast forward and a cherry-pick are all seen. While a run holds
+#   the job's lock it starts nothing, and the next poll takes whatever the tip is then. So runs never overlap and
+#   landings made during one collapse into one run. A run that fails or rolls back on the VM is not retried until
+#   the tip moves again, so a broken commit does not reach the VM over and over; the 19:00 cron entry is the
+#   backstop. A VM that answers with no sha stamp is not retried either. Two kinds of run are retried. A
+#   deferred run is one: the job names its sha in deferred-tip (the VM test server was busy or unknown, or
+#   another run held the lock), and the same tip is started again PROMOTE_RETRY_SECS after that. A run that did not
+#   reach the VM is the other (row f8f602cb): deferred-tip then holds "<sha> unreachable", and the wait doubles
+#   with each retry already made for that tip, up to PROMOTE_BACKOFF_MAX_SECS. One tip is
+#   retried at most PROMOTE_RETRY_MAX times; deferred-retries holds the number of retries started for the sha in watched-tip. At the cap the
+#   watcher logs one line and removes deferred-tip, and the 19:00 cron entry is the backstop. A new tip starts at 0.
+#
+# AT FIXED WINDOWS, CODE CHANGES ONLY (Rick, 2 Dec 2026, row f9a7a31a)
+#   Before it starts a run for a new tip, the watcher asks `daily_test_promotion --landing-gate`. A tip whose changes
+#   since the last promoted sha are all docs (DOCS_ONLY_DIRS and DOCS_ONLY_FILES there) is set aside: it is written to
+#   watched-tip and nothing starts. Otherwise a new tip is promoted only at the promotion windows, the INI key
+#   `test promotion windows` (10:00, 13:00, 16:00 and 19:00 in the app timezone): it waits when it landed on the branch
+#   (the branch's reflog time) after the latest window at or before now, and the first poll at or after the next
+#   window starts the newest tip. A host that was off at a window promotes at its first poll after boot.
+#   The branch is the one the main checkout has out (`--branch current`), never a guess among the wip-* branches. A gate
+#   that cannot decide (a detached HEAD, a missing branch, an unreadable key) answers refuse, logged once, and nothing
+#   starts. Retries of the same tip, run now, boot and the 19:00 cron entry do not ask the gate.
+#
 # RUN NOW (row fd3f32ce)
 #   A server in a container cannot run a host job: it has no host interpreter, no gcloud and no
 #   host checkout. So it drops run-now.<job>.request here, and this watcher runs
@@ -54,6 +80,19 @@ JOB_RUNNER="${BOUNCE_WATCHER_RUNNER:-${LUPIN_ROOT}/src/scripts/cron-job.sh}"
 JOB_DETACH="${BOUNCE_WATCHER_DETACH:-systemd}"
 RUN_NOW_LOG="${LUPIN_ROOT}/io/jobs/run-now.log"
 RUN_NOW_MAX_AGE_SECS=300        # longer than a bounce, which holds the loop for up to 90 s
+PROMOTE_JOB="test-promotion"
+PROMOTE_POLL_SECS="${BOUNCE_WATCHER_PROMOTE_SECS:-60}"      # longer than a started run takes to hold its lock
+PROMOTE_DIR="${LUPIN_ROOT}/io/jobs/${PROMOTE_JOB}"
+PROMOTE_SEEN="${PROMOTE_DIR}/watched-tip"      # the last tip a run was started for; outlives a restart of this watcher
+PROMOTE_DEFERRED="${PROMOTE_DIR}/deferred-tip"      # written by the job; removed here when the retry starts
+PROMOTE_RETRY_SECS="${BOUNCE_WATCHER_PROMOTE_RETRY_SECS:-300}"
+PROMOTE_RETRY_MAX="${BOUNCE_WATCHER_PROMOTE_RETRY_MAX:-24}"      # two hours at 300 s
+PROMOTE_BACKOFF_MAX_SECS="${BOUNCE_WATCHER_PROMOTE_BACKOFF_MAX_SECS:-3600}"      # longest wait before retrying an unreachable VM
+PROMOTE_RETRIES="${PROMOTE_DIR}/deferred-retries"
+promote_checked_at=0
+promote_tip_unread=0
+promote_held_tip=""      # the tip last logged as held or skipped, so each is said once
+promote_refused=""      # the last refusal logged, so each is said once
 
 # THE SWITCH (row c38a49bd). `cron job side-services enabled` in the main configuration file is read
 # fresh, at most once every SWITCH_RECHECK_SECS, through lupin_mcp.cron_switch_read.read_switch, the
@@ -103,6 +142,100 @@ refresh_switch() {
     esac
 }
 
+# Start one job's run, detached, so restarting this watcher does not kill it. The trigger is hand unless named.
+start_job() {
+    local job="$1" trigger="${2:-hand}"
+    mkdir -p "$( dirname "${RUN_NOW_LOG}" )"
+    log "run now: starting ${job} (output in ${RUN_NOW_LOG})"
+    if [ "${JOB_DETACH}" = "systemd" ] && command -v systemd-run >/dev/null 2>&1; then
+        systemd-run --user --collect --quiet --unit="lupin-run-now-${job}-$( date +%s )" \
+            --property="StandardOutput=append:${RUN_NOW_LOG}" --property="StandardError=append:${RUN_NOW_LOG}" \
+            "${JOB_RUNNER}" "${job}" "${trigger}" || log "run now FAILED to start ${job} through systemd-run"
+    else
+        setsid "${JOB_RUNNER}" "${job}" "${trigger}" >>"${RUN_NOW_LOG}" 2>&1 </dev/null &
+    fi
+}
+
+# Start a promotion when the working branch has a tip no run was started for, or its run is to be retried. See PROMOTE EACH LANDING above.
+promote_landings() {
+    local now tip why cron_lines retries counted marked reason wait doubled how gate verdict left detail
+    now="$( date +%s )"
+    if [ $(( now - promote_checked_at )) -lt "${PROMOTE_POLL_SECS}" ]; then return; fi
+    promote_checked_at="${now}"
+    # Only the host that runs the daily promotion: a copy of this watcher anywhere else must not deploy.
+    cron_lines="$( crontab -l 2>/dev/null | grep -v '^[[:space:]]*#' )"
+    grep -q "# ${PROMOTE_JOB}\$" <<< "${cron_lines}" || return 0
+    gate="$( PYTHONPATH="${LUPIN_ROOT}/src" LUPIN_ROOT="${LUPIN_ROOT}" "${SWITCH_PYTHON}" -m lupin_mcp.daily_test_promotion --landing-gate --now "${now}" 2>/dev/null | tail -n 1 )"
+    verdict="" tip="" left="" detail=""
+    read -r verdict tip left detail <<< "${gate}"
+    if [ "${verdict}" = "refuse" ]; then
+        if [ "${promote_refused}" != "${detail}" ]; then log "ERROR: not promoting any landing: ${detail}"; fi
+        promote_refused="${detail}"
+        return 0
+    fi
+    promote_refused=""
+    if [[ ! "${tip}" =~ ^[0-9a-f]{40}$ ]]; then
+        if [ "${promote_tip_unread}" -eq 0 ]; then log "ERROR: could not read the working branch tip, so no landing is promoted; run python -m lupin_mcp.daily_test_promotion --tip"; fi
+        promote_tip_unread=1
+        return 0
+    fi
+    promote_tip_unread=0
+    why="the working branch is at ${tip:0:12}: promoting it"
+    retries=0
+    if [ "${tip}" = "$( cat "${PROMOTE_SEEN}" 2>/dev/null )" ]; then
+        marked="" reason=""
+        if [ -f "${PROMOTE_DEFERRED}" ]; then read -r marked reason < "${PROMOTE_DEFERRED}"; fi
+        [ "${tip}" = "${marked}" ] || return 0
+        counted=""
+        if [ -f "${PROMOTE_RETRIES}" ]; then read -r counted < "${PROMOTE_RETRIES}"; fi
+        if [[ "${counted}" =~ ^[0-9]+$ ]]; then retries=$(( 10#${counted} )); fi
+        wait="${PROMOTE_RETRY_SECS}" how="was deferred"
+        if [ "${reason}" = "unreachable" ]; then
+            how="did not reach the VM" doubled=0
+            while [ "${doubled}" -lt "${retries}" ] && [ "${wait}" -lt "${PROMOTE_BACKOFF_MAX_SECS}" ]; do
+                wait=$(( wait * 2 )) doubled=$(( doubled + 1 ))
+            done
+            if [ "${wait}" -gt "${PROMOTE_BACKOFF_MAX_SECS}" ]; then wait="${PROMOTE_BACKOFF_MAX_SECS}"; fi
+        fi
+        [ $(( now - $( stat -c %Y "${PROMOTE_DEFERRED}" ) )) -ge "${wait}" ] || return 0
+        if [ "${retries}" -ge "${PROMOTE_RETRY_MAX}" ]; then
+            log "the run for ${tip:0:12} ${how} after ${retries} retries too: giving up; the next landing or the 19:00 cron entry runs again"
+            rm -f "${PROMOTE_DEFERRED}"      # so this is said once
+            return 0
+        fi
+        retries=$(( retries + 1 ))
+        why="the run for ${tip:0:12} ${how}: trying it again (retry ${retries} of ${PROMOTE_RETRY_MAX})"
+    else
+        # A new tip goes through the landing gate: docs-only is set aside, and a tip that landed after the latest
+        # promotion window waits for the next one. A retry above is the same tip's run, so the gate does not hold it.
+        case "${verdict}" in
+            skip)
+                if [ "${promote_held_tip}" != "${tip}" ]; then log "not promoting ${tip:0:12}: ${detail}"; fi
+                promote_held_tip="${tip}"
+                mkdir -p "${PROMOTE_DIR}"
+                printf '%s\n' "${tip}" > "${PROMOTE_SEEN}"      # set aside; a later code landing is diffed against the last promoted sha
+                printf '0\n' > "${PROMOTE_RETRIES}"
+                rm -f "${PROMOTE_DEFERRED}"
+                return 0 ;;
+            wait)
+                if [ "${promote_held_tip}" != "${tip}" ]; then log "holding ${tip:0:12}: ${detail}"; fi
+                promote_held_tip="${tip}"
+                return 0 ;;
+            promote) ;;
+            *)
+                log "ERROR: the landing gate answered '${gate}'; no landing is promoted"
+                return 0 ;;
+        esac
+    fi
+    mkdir -p "${PROMOTE_DIR}"
+    flock -n "${PROMOTE_DIR}/run.lock" true || return 0      # a run is going: ask again at the next poll
+    log "${why}"
+    printf '%s\n' "${tip}" > "${PROMOTE_SEEN}"
+    printf '%s\n' "${retries}" > "${PROMOTE_RETRIES}"      # a new tip writes 0
+    rm -f "${PROMOTE_DEFERRED}"      # the run writes it again if it is to be retried again
+    start_job "${PROMOTE_JOB}" landing
+}
+
 # Start every requested job and delete its request. The file name is the only input: it must be a
 # plain job name, and cron-job.sh refuses a name the job registry does not hold.
 run_requests() {
@@ -115,15 +248,7 @@ run_requests() {
         rm -f "${request}"
         if [ "${age}" -gt "${RUN_NOW_MAX_AGE_SECS}" ]; then log "discarded a stale run-now request (${age}s old): ${job}"; continue; fi
         if [[ ! "${job}" =~ ^[a-z0-9][a-z0-9-]*$ ]]; then log "refused a run-now request with a bad job name"; continue; fi
-        mkdir -p "$( dirname "${RUN_NOW_LOG}" )"
-        log "run now: starting ${job} (output in ${RUN_NOW_LOG})"
-        if [ "${JOB_DETACH}" = "systemd" ] && command -v systemd-run >/dev/null 2>&1; then
-            systemd-run --user --collect --quiet --unit="lupin-run-now-${job}-$( date +%s )" \
-                --property="StandardOutput=append:${RUN_NOW_LOG}" --property="StandardError=append:${RUN_NOW_LOG}" \
-                "${JOB_RUNNER}" "${job}" hand || log "run now FAILED to start ${job} through systemd-run"
-        else
-            setsid "${JOB_RUNNER}" "${job}" hand >>"${RUN_NOW_LOG}" 2>&1 </dev/null &
-        fi
+        start_job "${job}"
     done
 }
 
@@ -143,6 +268,7 @@ while true; do
     date +%s > "${HEARTBEAT}"
 
     run_requests
+    promote_landings
 
     if [ -f "${TRIGGER}" ]; then
         # Claim the trigger by deleting it BEFORE running, so a duplicate press

@@ -19,6 +19,7 @@ import cosa.utils.util as cu
 
 from cosa.agents.shared.config_loader import load_kwargs_from_ini
 from cosa.agents.podcast_generator.config import (
+    quick_smoke_test,
     HostPersonality,
     VoiceProfile,
     PodcastConfig,
@@ -371,3 +372,8 @@ def test_podcast_keys_exist_in_the_real_ini():
     ini_text = open( cu.get_project_root() + "/src/conf/lupin-app.ini" ).read()
     for ini_key in EXPECTED_PODCAST_KEYS.values():
         assert re.search( r"^" + re.escape( ini_key ) + r"\s*=", ini_text, re.M ), ini_key
+
+
+def test_the_inline_smoke_test_runs_to_the_end():
+    # a stale assertion or a removed field raises out of it
+    quick_smoke_test()

@@ -16,8 +16,9 @@ the timeout lands in **kwargs and is dropped in silence — the original defect,
 different file, with both unit suites still green. So this reads the real config with
 no mock on the config seam, and asserts the bound arrives at the socket layer.
 
-The wire is stubbed, never opened: `requests.post` is patched. No network, no spend,
-:7999-safe.
+The wire is stubbed, never opened: `requests.post` is patched. The token counter is
+a stand-in too, because the real one downloads a tiktoken encoding file when the cache
+is cold. No network, no spend, :7999-safe.
 """
 
 from unittest.mock import MagicMock, patch
@@ -37,10 +38,15 @@ def real_factory():
     A factory over the REAL ConfigurationManager. Both singletons are reset going in,
     so a mocked factory from another module cannot leak in, and on the way out, so
     this real one cannot leak into a later test.
+
+    The completion client counts tokens around the post, only to report usage. The
+    real counter fetches its tiktoken encoding over the network on a cold cache, so
+    it is replaced here with a fixed count.
     """
     ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS", _reset_singleton=True )
     LlmClientFactory._instance = None
-    yield LlmClientFactory()
+    with patch( "cosa.agents.completion_client.TokenCounter.count_tokens", return_value=10 ):
+        yield LlmClientFactory()
     LlmClientFactory._instance = None
     ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS", _reset_singleton=True )
 
@@ -100,7 +106,7 @@ def test_a_real_transport_timeout_reaches_the_disambiguator_as_a_fallback( real_
     both suites green.
 
     So: real disambiguator, real config, real factory, real CompletionClient, real
-    LlmCompletion. Only the socket is a stub.
+    LlmCompletion. Only the socket and the token counts are stubs.
 
     Ensures:
         - a transport-level ConnectTimeout comes out as None, not an exception

@@ -21,9 +21,10 @@ import argparse
 import concurrent.futures
 import json
 import pathlib
+import re
 import sys
 
-from cosa.agents.prediction_engine import answer_judge
+from cosa.agents.prediction_engine import answer_judge, answer_tagger
 from cosa.repo.doc_lint import harness_report, judge_comparison
 from cosa.repo.duplicate_check.proof import ledger_agreement
 from cosa.repo.labelling import errors as er
@@ -42,6 +43,8 @@ WORKERS         = 4
 IDENTITY_FILE   = "judge-identity.json"
 ATOM_FIELDS     = ( "atom", "span" )
 ATOM_NOTE       = "Both match rules were chosen after seeing the counts, and neither is a pass line."
+# One condition written as text: <atom> [<source>: "<span>"], as reader-2 of validation-merged-v2 wrote 122 of its conditions.
+CONDITION_TEXT  = re.compile( r'(?P<atom>.+?) \[(?P<source>[a-z ]+): "(?P<span>.*)"\]', re.S )
 EXIT_FAILED     = 1
 EXIT_REFUSED    = 2
 
@@ -100,9 +103,11 @@ def judge_row( judge, pair ):
     Judge one sampled pair and shape the row the verdict file keeps.
 
     Requires:
-        - judge is as answer_judge.make_judge builds it; pair has pair_id, predicted_text, actual_text and asked
+        - judge is as answer_judge.make_judge or answer_tagger.make_split_judge builds it; pair has pair_id,
+          predicted_text, actual_text and asked, and stance when it is a yes/no pair
 
     Ensures:
+        - the judge is given the pair's stance, or None when the pair has none
         - returns the verdict with pair_id and material
         - an unreadable reply gives material None with the reason and the raw reply
 
@@ -110,7 +115,7 @@ def judge_row( judge, pair ):
         - whatever the model call raises: an outage is not a verdict, so nothing is recorded for it
     """
     try:
-        verdict = judge( pair[ "predicted_text" ], pair[ "actual_text" ], pair[ "asked" ] )
+        verdict = judge( pair[ "predicted_text" ], pair[ "actual_text" ], pair[ "asked" ], stance=pair[ "stance" ] if "stance" in pair else None )
     except answer_judge.JudgeReplyError as error:
         return { "pair_id": pair[ "pair_id" ], "material": None, "error": str( error ), "raw_reply": error.raw_reply }
     return dict( verdict, pair_id=pair[ "pair_id" ], material=says_material( verdict ) )
@@ -577,13 +582,33 @@ def build_report( sample, verdicts, labels, key, recorded, current, floor_unit, 
     }
 
 
+def condition_fields( condition, where ):
+    """
+    Read one condition of a reference row as a dict, in either of its two written shapes.
+
+    Requires:
+        - where names the file and pair, for the error
+
+    Ensures:
+        - a dict is returned unchanged
+        - a string written <atom> [<source>: "<span>"] returns { atom, source, span }, each exactly as written
+    Raises:
+        - LabellingError BAD_LABEL for a string of any other shape, or a value that is neither a dict nor a string
+    """
+    if isinstance( condition, dict ): return condition
+    found = CONDITION_TEXT.fullmatch( condition ) if isinstance( condition, str ) else None
+    if found is None: raise er.LabellingError( er.BAD_LABEL, f"{where}: a condition is neither {{ atom, span }} nor text written <atom> [<source>: \"<span>\"]" )
+    return found.groupdict()
+
+
 def atom_figures( pair_ids, files ):
     """
     Measure how two readers agree on the conditions they named.
 
     Requires:
         - files is { reader name: path }; each file has one JSON line per pair: pair_id and conditions, a list
-          of { atom, span }, the atom in the reader's words and the span quoted from the answer
+          of { atom, span }, the atom in the reader's words and the span quoted from the answer, or of text
+          written <atom> [<source>: "<span>"], read by condition_fields
 
     Ensures:
         - returns { note, reference, other, atom, span }: the first name in order is the reference, and note is ATOM_NOTE
@@ -593,7 +618,8 @@ def atom_figures( pair_ids, files ):
 
     Raises:
         - ValueError unless there are two readers, each holding every pair id once and no other, with both fields
-        - LabellingError BAD_LABEL as atom_agreement raises it, for a blank atom or span
+        - LabellingError BAD_LABEL as atom_agreement raises it, for a blank atom or span, and as condition_fields
+          raises it, for a condition of neither shape
     """
     if len( files ) != 2: raise ValueError( "atom agreement needs two readers' reference files" )
     names, held = sorted( files ), {}
@@ -605,7 +631,8 @@ def atom_figures( pair_ids, files ):
     out = { "note": ATOM_NOTE, "reference": names[ 0 ], "other": names[ 1 ] }
     for field in ATOM_FIELDS:
         try:
-            sides = [ { pair_id: [ " ".join( c[ field ].lower().split() ).strip( " .,;:\"'" ) for c in held[ name ][ pair_id ][ "conditions" ] ]
+            sides = [ { pair_id: [ " ".join( condition_fields( c, f"{files[ name ]} pair {pair_id}" )[ field ].lower().split() ).strip( " .,;:\"'" )
+                                   for c in held[ name ][ pair_id ][ "conditions" ] ]
                         for pair_id in pair_ids } for name in names ]
         except KeyError as error:
             raise ValueError( f"a reference row lacks the field {error}" ) from error
@@ -613,11 +640,12 @@ def atom_figures( pair_ids, files ):
     return out
 
 
-def main( argv=None, make_judge=answer_judge.make_judge ):
+def main( argv=None, make_judge=answer_judge.make_judge, make_split_judge=answer_tagger.make_split_judge ):
     """
     Judge a drawn sample ( run ) or report it ( report ) from the command line.
 
     Ensures:
+        - --split judges with answer_tagger's split judge in --split-mode and records its identity; without it, answer_judge alone
         - run records the identity, judges what is missing, and returns 0
         - report writes the report file with the sha256 of each input, prints it, and returns 0 only when every
           unit named by --adopt is validated, else EXIT_FAILED
@@ -630,6 +658,8 @@ def main( argv=None, make_judge=answer_judge.make_judge ):
     parser.add_argument( "--folder", required=True, help="holds sample.jsonl, the identity, the verdicts and the report" )
     parser.add_argument( "--model", help="default: the configured judge model" )
     parser.add_argument( "--workers", type=int, default=WORKERS )
+    parser.add_argument( "--split", action="store_true", help="tag a bare yes first and apply the rule in code (answer_tagger)" )
+    parser.add_argument( "--split-mode", choices=answer_tagger.MODES, default=answer_tagger.DEFAULT_MODE, help="with --split: hybrid (default) or the full split" )
     parser.add_argument( "--cards", help="run only: cards.jsonl, to write asked into a sample drawn without it" )
     parser.add_argument( "--labels" )
     parser.add_argument( "--key" )
@@ -640,11 +670,11 @@ def main( argv=None, make_judge=answer_judge.make_judge ):
     folder = pathlib.Path( args.folder )
     sample = jsonl_file.read_jsonl( folder / "sample.jsonl" )
     try:
-        current = answer_judge.judge_identity( args.model )
+        current = answer_tagger.split_identity( args.model, mode=args.split_mode ) if args.split else answer_judge.judge_identity( args.model )
         if args.step == "run":
             if args.cards: sample = draw.with_asked( sample, draw.card_rows( args.cards, sorted( { row[ "notification_id" ] for row in sample } ) ) )
             identity = record_identity( folder, current )
-            judge    = make_judge( args.model, expected_identity=identity )
+            judge    = make_split_judge( args.model, expected_identity=identity, mode=args.split_mode ) if args.split else make_judge( args.model, expected_identity=identity )
             print( f"judged {run_judge( sample, judge, identity, folder / 'verdicts.jsonl', args.workers )} pairs" )
             return 0
         if None in ( args.labels, args.key, args.floor_unit, args.adopt ): raise ValueError( "report needs --labels, --key, --floor-unit and --adopt" )

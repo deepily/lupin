@@ -1,0 +1,368 @@
+/* The fleet map overlay and its globe button, shared by both clients.
+   The overlay is mounted on <body>, so no ancestor's stacking context can trap it. */
+
+/* The globe sits at the right end of the focus bar's toggle row. It takes the pills' padding and
+   line height, so the row is no taller with it than without it. */
+.fleet-map-globe {
+    margin-inline-start : auto;
+    padding             : var(--persona-badge-padding);
+    background          : transparent;
+    border              : 1px solid rgb(128, 128, 128, 0.5);
+    border-radius       : 999px;
+    cursor              : pointer;
+    font-size           : var(--persona-badge-font-size);
+    line-height         : calc(var(--persona-badge-icon-size) * var(--persona-badge-line-height));
+}
+
+/* The multiplexer hides its focus bar while there are no sender icons. The globe stays reachable:
+   the bar is then only as tall as the globe, which sits at its right end. It stays in the page flow
+   and does not stick, so the globe never covers another control (bug 3fd014d6).
+   The legacy bar is never hidden, empty or not, so these rules name the multiplexer's bar only. */
+#cc-session-strip[data-testid="multiplexer-cc-session-strip"][hidden]:has(.fleet-map-globe) {
+    display    : block;
+    position   : static;
+    margin     : 0;
+    padding    : 0;
+    border     : 0;
+    background : none;
+    box-shadow : none;
+}
+
+#cc-session-strip[data-testid="multiplexer-cc-session-strip"][hidden] #cc-strip-icons,
+#cc-session-strip[data-testid="multiplexer-cc-session-strip"][hidden] #cc-strip-toggles > :not(.fleet-map-globe) {
+    display : none;
+}
+
+/* Disabled until the page's script has wired it. */
+.fleet-map-globe:disabled {
+    opacity : 0.45;
+    cursor  : default;
+}
+
+.fleet-map-overlay {
+    position        : fixed;
+    inset           : 0;
+    z-index         : 9000;
+    display         : flex;
+    align-items     : center;
+    justify-content : center;
+    background      : rgb(0, 0, 0, 0.45);
+}
+
+.fleet-map-panel {
+    position       : relative;
+    color-scheme   : light;
+    display        : flex;
+    flex-direction : column;
+    inline-size    : min(96vw, 1200px);
+    block-size     : 90vh;
+    overflow       : hidden;
+    background     : #fff;
+    color          : #000;
+    border         : 1px solid rgb(0, 0, 0, 0.25);
+    border-radius  : 10px;
+    text-align     : start;
+}
+
+.fleet-map-header {
+    display       : flex;
+    flex-wrap     : wrap;
+    align-items   : center;
+    gap           : 0.75rem;
+    padding       : 0.6rem 1rem;
+    border-bottom : 1px solid rgb(0, 0, 0, 0.15);
+}
+
+.fleet-map-header h2 {
+    margin    : 0;
+    font-size : 1.1rem;
+    color     : inherit;
+}
+
+.fleet-map-age {
+    opacity : 0.7;
+}
+
+.fleet-map-waiting-count {
+    margin-inline-start : auto;
+    font-weight         : 700;
+}
+
+.fleet-map-overlay button {
+    padding       : 0.25rem 0.6rem;
+    background    : #f1f2f4;
+    color         : inherit;
+    border        : 1px solid rgb(0, 0, 0, 0.25);
+    border-radius : 6px;
+    cursor        : pointer;
+}
+
+.fleet-map-overlay button:disabled {
+    opacity : 0.45;
+    cursor  : default;
+}
+
+.fleet-map-overlay [hidden] {
+    display : none;
+}
+
+.fleet-map-overlay :focus-visible,
+.fleet-map-globe:focus-visible {
+    outline        : 2px solid #1a56c4;
+    outline-offset : 2px;
+}
+
+.fleet-map-card:focus-within {
+    border-color : #1a56c4;
+}
+
+.fleet-map-error {
+    margin  : 0;
+    padding : 0.5rem 1rem;
+    color   : #a40000;
+}
+
+.fleet-map-body {
+    display    : flex;
+    flex       : 1 1 auto;
+    min-height : 0;
+}
+
+.fleet-map-cards {
+    flex       : 1 1 auto;
+    margin     : 0;
+    padding    : 0.5rem;
+    overflow-y : auto;
+    list-style : none;
+}
+
+.fleet-map-card {
+    display             : flex;
+    flex-wrap           : wrap;
+    align-items         : center;
+    gap                 : 0.25rem 0.75rem;
+    margin-block-end    : 0.35rem;
+    margin-inline-start : calc(var(--fleet-depth, 0) * 1.5rem);
+    padding             : 0.4rem 0.6rem;
+    border              : 1px solid rgb(0, 0, 0, 0.15);
+    border-radius       : 6px;
+}
+
+.fleet-map-card[data-waiting-on-user="true"] {
+    border-color : #9a6200;
+    background   : #fff4db;
+}
+
+.fleet-map-who {
+    font-weight : 700;
+}
+
+.fleet-map-headline {
+    flex : 1 1 20rem;
+}
+
+.fleet-map-claim {
+    padding       : 0 0.3rem;
+    border        : 1px dashed rgb(0, 0, 0, 0.4);
+    border-radius : 4px;
+    font-size     : 0.7rem;
+    opacity       : 0.75;
+}
+
+.fleet-map-identity {
+    font-style : italic;
+    opacity    : 0.75;
+}
+
+.fleet-map-identity:empty {
+    display : none;
+}
+
+.fleet-map-flag {
+    color : #7a4b00;
+}
+
+.fleet-map-clipboard {
+    margin-inline-start : auto;
+}
+
+/* One line per topic that waits on the operator, on its own row under the card's header. */
+.fleet-map-topics {
+    flex       : 1 0 100%;
+    margin     : 0;
+    padding    : 0;
+    list-style : none;
+}
+
+.fleet-map-topic {
+    margin-block-start : 0.25rem;
+    overflow-wrap      : anywhere;
+}
+
+.fleet-map-topic a {
+    color : #0b57d0;
+}
+
+.fleet-map-answer-where {
+    opacity : 0.75;
+}
+
+.fleet-map-row-link {
+    color : #0b57d0;
+}
+
+.fleet-map-notice {
+    margin  : 0;
+    padding : 0.5rem 1rem;
+    color   : #0f6b3f;
+}
+
+/* The message pop-up sits on top of the overlay's panel, about a quarter of its width. */
+.fleet-map-popup {
+    position        : absolute;
+    inset-block-start : 50%;
+    inset-inline-start : 50%;
+    transform       : translate(-50%, -50%);
+    z-index         : 1;
+    box-sizing      : border-box;
+    display         : flex;
+    flex-direction  : column;
+    gap             : 0.5rem;
+    resize          : both;
+    /* Border box, so the padding and border are added back: it opens as wide as 25% (at least 16rem) of content. */
+    inline-size     : calc(25% + 1.5rem + 2px);
+    min-inline-size : calc(17.5rem + 2px);
+    max-block-size  : 90%;
+    overflow        : auto;
+    padding         : 0.75rem;
+    background      : #fff;
+    color           : #000;
+    border          : 1px solid rgb(0, 0, 0, 0.4);
+    border-radius   : 10px;
+    box-shadow      : 0 8px 32px rgb(0, 0, 0, 0.35);
+}
+
+.fleet-map-popup header,
+.fleet-map-popup footer {
+    display         : flex;
+    justify-content : space-between;
+    align-items     : center;
+    gap             : 0.5rem;
+}
+
+/* The header is the drag handle. */
+.fleet-map-popup header {
+    cursor       : move;
+    touch-action : none;
+    user-select  : none;
+}
+
+.fleet-map-popup h3 {
+    margin    : 0;
+    font-size : 1rem;
+    color     : inherit;
+}
+
+/* The text box takes the room the pop-up is given when it is made larger. */
+.fleet-map-popup textarea {
+    box-sizing  : border-box;
+    flex        : 1 0 auto;
+    inline-size : 100%;
+    padding     : 0.4rem;
+    font        : inherit;
+    resize      : none;
+    background  : #fff;
+    color       : #000;
+    border      : 1px solid rgb(0, 0, 0, 0.4);
+    border-radius : 6px;
+}
+
+.fleet-map-popup-mic.recording {
+    border-color : #a40000;
+    color        : #a40000;
+}
+
+.fleet-map-popup-error {
+    margin : 0;
+    color  : #a40000;
+}
+
+.fleet-map-drawer {
+    flex                : 0 0 min(26rem, 100%);
+    padding             : 0.75rem 1rem;
+    overflow-y          : auto;
+    border-inline-start : 1px solid rgb(0, 0, 0, 0.2);
+    overflow-wrap       : anywhere;
+}
+
+.fleet-map-drawer header {
+    display         : flex;
+    justify-content : space-between;
+    align-items     : center;
+}
+
+.fleet-map-drawer h3,
+.fleet-map-drawer h4 {
+    margin : 0.4rem 0;
+    color  : inherit;
+}
+
+.fleet-map-drawer ul {
+    margin  : 0;
+    padding : 0 0 0 1rem;
+}
+
+.fleet-map-drawer a {
+    color : #0b57d0;
+}
+
+.fleet-map-row-text {
+    max-block-size : 14rem;
+    overflow       : auto;
+    white-space    : pre-wrap;
+    background     : #f3f4f6;
+    padding        : 0.5rem;
+}
+
+.fleet-map-timeline {
+    display    : flex;
+    gap        : 2px;
+    block-size : 0.8rem;
+}
+
+.fleet-map-segment {
+    flex-basis      : 0;
+    min-inline-size : 4px;
+    background      : #2f6fd6;
+}
+
+.fleet-map-segment[data-kind="current"] {
+    background : #137a4a;
+}
+
+.fleet-map-segment[data-kind="estimate"] {
+    background : transparent;
+    border     : 1px dashed #137a4a;
+}
+
+@media (max-width: 700px) {
+    .fleet-map-panel {
+        inline-size : 100vw;
+        block-size  : 100vh;
+    }
+
+    .fleet-map-body {
+        position : relative;
+    }
+
+    /* The drawer covers the cards here, so they must not take focus behind it. */
+    .fleet-map-body:has(.fleet-map-drawer:not([hidden])) .fleet-map-cards {
+        visibility : hidden;
+    }
+
+    .fleet-map-drawer {
+        position   : absolute;
+        inset      : 0;
+        background : #fff;
+    }
+}

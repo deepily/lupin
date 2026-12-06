@@ -20,7 +20,7 @@ Three categories exist:
 
 | Category | Values | UI behavior |
 |---|---|---|
-| **User-facing messages** | `task`, `progress`, `alert`, `custom`, `user_initiated_message` | Render as a notification card; may speak via TTS |
+| **User-facing messages** | `task`, `progress`, `alert`, `custom`, `info`, `user_initiated_message` | Render as a notification card; may speak via TTS |
 | **Session-scoped control** | `session_topic` | Header span update only — no notification card |
 | **Custom state-update** | `voice_persona_assigned`, `voice_persona_released`, `speakerphone_changed`, `commons_broadcast_ack` | Dispatch through a `switch` in `notifications.js:5332` that handles the state mutation and returns before the message-render path |
 
@@ -36,11 +36,12 @@ WebSocket events. New control signals must extend this category, not invent new
 
 ## Catalogue
 
-### `task` / `progress` / `alert` / `custom`
+### `task` / `progress` / `alert` / `custom` / `info`
 
 User-facing notification cards. Differ only in priority defaults and the icon
 rendered in the card chrome. `custom` is the catch-all for ad-hoc messages from
-agentic jobs or MCP shims.
+agentic jobs or MCP shims. `info` is news that asks nothing of the reader;
+`progress` stays for work that completes by increments.
 
 ### `user_initiated_message`
 

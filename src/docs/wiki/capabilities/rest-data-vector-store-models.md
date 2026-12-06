@@ -1,8 +1,8 @@
 ---
 capability: rest-data-vector-store-models
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - cosa.rest.db.vector_store_models.InputAndOutput@6bccfe1654
+  - cosa.rest.db.vector_store_models.InputAndOutput@7a1dd8d380
   - cosa.rest.db.vector_store_models.QuestionEmbedding@13408158ca
   - cosa.rest.db.vector_store_models.EmbeddingCache@ff2aa39221
   - cosa.rest.db.vector_store_models.GistCache@b1cd39113b
@@ -18,13 +18,13 @@ Eight SQLAlchemy models for the pgvector tables, registered on the same `Base` a
 ## What it does
 | Model | Table | Key | Holds |
 |---|---|---|---|
-| `InputAndOutput` | `input_and_output` | `id`, bigint | one input with its `output_raw` and `output_final` text, and the vectors `input_embedding` and `output_final_embedding` |
+| `InputAndOutput` | `input_and_output` | `id`, bigint | one input with its `output_raw` and `output_final` text, the vectors `input_embedding` and `output_final_embedding`, and a nullable text `user_id`, the account the row was written for (null for a caller with no signed-in user and for rows older than the column) |
 | `QuestionEmbedding` | `question_embeddings` | `id`, bigint | question text and one vector; btree on `question` |
 | `EmbeddingCache` | `embedding_cache` | `id`, bigint | `normalized_text` and one vector; btree on the text |
 | `GistCache` | `gist_cache` | `id`, bigint | verbatim, normalized and gist questions, no vector |
 | `CanonicalSynonym` | `canonical_synonyms` | `id`, string | three embeddings and a confidence for exact-match lookup |
 | `QueryLog` | `query_log` | `id`, string | query telemetry with three unsearched vectors and cache-hit flags |
-| `PredictionDecision` | `prediction_decisions` | `id`, string | the decision proxy's question, category, value and `question_embedding` |
+| `PredictionDecision` | `prediction_decisions` | `id`, string | the forecaster's question, category, value and `question_embedding` |
 | `SolutionSnapshot` | `solution_snapshots` | `id_hash`, string | answer, code and summary text with seven vectors |
 
 ## Don't

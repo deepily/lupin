@@ -12,8 +12,7 @@ builders, _apply_voice_gate_timeout_policy / _delegate_to_predictor, the
 render helpers (_render_proposal_abstract / _render_single_proposal /
 _render_git_summary / _render_validation_abstract / render_worktree_artifacts_abstract),
 _derive_budget_tier, _suite_abbrev,
-_build_tfe_commit_message / _build_tfe_pr_body, _resolve_tfe_trust_level,
-_resolve_rerun_test_types.
+_build_tfe_commit_message / _build_tfe_pr_body, _resolve_rerun_test_types.
 
 ALL boundaries mocked — no SDK calls, no LLM, no git, no network. The SDK
 ClaudeAgentOptions ctor is real (cheap dataclass); build_can_use_tool is
@@ -582,16 +581,9 @@ class TestGitTextHelpers:
 
 
 # ============================================================================
-# _resolve_tfe_trust_level / _resolve_rerun_test_types
+# _resolve_rerun_test_types
 # ============================================================================
 class TestResolvers:
-    @pytest.mark.parametrize( "mode,expected", [
-        ( "fixed_l3", 3 ), ( "fixed_l1", 1 ), ( "shadow", 1 ), ( "inherit", 1 ), ( "bogus", 1 ),
-    ] )
-    def test_trust_level( self, mode, expected ):
-        o = _orch( config=TestFixExpediterConfig( trust_mode=mode ) )
-        assert o._resolve_tfe_trust_level() == expected
-
     def test_rerun_test_types_full( self ):
         o = _orch( config=TestFixExpediterConfig( rerun_scope="full" ) )
         assert o._resolve_rerun_test_types() == [ "all" ]

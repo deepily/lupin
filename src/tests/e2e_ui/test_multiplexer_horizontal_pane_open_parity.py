@@ -19,7 +19,7 @@ cross-client, checked against the legacy golden's structural facts):
   1. pane-open center-shift — `.content-shell.pane-open .container` insets from the
      shell left edge (dx > 0), matching the legacy golden's pane-open sub-state.
   2. AR widget rendered IN the pane — the lifted `#action-required-section`
-     (marked `.in-reading-pane`) moves into `#content-pane-body` and holds a
+     (marked `.in-reading-pane`) moves into `#content-pane-action-slot` and holds a
      `.action-required-widget` (legacy golden: ar_widget `.section-content
      .in-reading-pane`; the mux renames to `.action-required-widget`).
   3. the AR prompt is visible + non-empty — carries the legacy golden's
@@ -83,7 +83,7 @@ AR_NOTIFICATION = {
 
 # Pane-open probe — the mux surfaces frame (c) asserts. The lifted
 # `#action-required-section` (marked .in-reading-pane) is moved into
-# `#content-pane-body`; the mux AR widget is `.action-required-widget`, whose visible
+# `#content-pane-action-slot`; the mux AR widget is `.action-required-widget`, whose visible
 # content node is `.action-required-prompt` (the abstract structural equivalent).
 PANE_OPEN_JS = r"""
 () => {
@@ -95,10 +95,10 @@ PANE_OPEN_JS = r"""
     };
     const shell         = document.querySelector( '.content-shell' );
     const section       = document.getElementById( 'action-required-section' );
-    const paneBody      = document.getElementById( 'content-pane-body' );
+    const paneBody      = document.getElementById( 'content-pane-action-slot' );
     const paneContainer = document.querySelector( '.content-shell.pane-open .container' );
-    const arWidget      = document.querySelector( '#content-pane-body .action-required-widget' );
-    const prompt        = document.querySelector( '#content-pane-body .action-required-prompt' );
+    const arWidget      = document.querySelector( '#content-pane-action-slot .action-required-widget' );
+    const prompt        = document.querySelector( '#content-pane-action-slot .action-required-prompt' );
     const shellRect     = shell ? shell.getBoundingClientRect() : null;
     const contRect      = paneContainer ? paneContainer.getBoundingClientRect() : null;
     return {
@@ -185,7 +185,7 @@ class TestMultiplexerHorizontalPaneOpenParity:
         # AND hold a rendered widget — an empty pane = a silently-dropped synthetic.
         page.wait_for_function(
             "() => { const s = document.getElementById('action-required-section');"
-            " const b = document.getElementById('content-pane-body');"
+            " const b = document.getElementById('content-pane-action-slot');"
             " const shell = document.querySelector('.content-shell');"
             " return !!shell && shell.classList.contains('pane-open')"
             " && !!s && !!b && s.parentNode === b"
@@ -202,7 +202,7 @@ class TestMultiplexerHorizontalPaneOpenParity:
         #     golden's pane_open sub-state).
         assert mux[ "layout_mode" ] == "horizontal", "must be horizontal for the pane-open frame"
         assert mux[ "pane_open" ] is True, "the content-shell must be pane-open (AR lifted into the reader pane)"
-        assert mux[ "section_in_pane" ] is True, "#action-required-section must move into #content-pane-body"
+        assert mux[ "section_in_pane" ] is True, "#action-required-section must move into #content-pane-action-slot"
         assert mux[ "section_marked" ] is True, "the lifted section must carry the .in-reading-pane marker"
         assert mux[ "pane_body_has_content" ] is True, \
             "the pane body must hold rendered AR content (not a dropped synthetic)"

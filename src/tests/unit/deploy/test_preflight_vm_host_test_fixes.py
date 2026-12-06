@@ -13,6 +13,7 @@ The compose half pins the durable safe.directory env to the bind table it must m
 
 Venue: :7999-eligible. No SSH, no network, no real docker.
 """
+import collections
 import json
 import os
 import re
@@ -195,8 +196,8 @@ def test_an_ambient_roster_override_cannot_hide_a_missing_roster( request, monke
     assert "[FAIL]" in _line( _run( venue ), "fleet-roster.env is missing" )
 
 
-def _run( venue ):
-    r = subprocess.run( [ "bash", SCRIPT, "--phase", "pre" ], env=venue[ "env" ], capture_output=True, text=True, timeout=120 )
+def _run( venue, phase="pre" ):
+    r = subprocess.run( [ "bash", SCRIPT, "--phase", phase ], env=venue[ "env" ], capture_output=True, text=True, timeout=120 )
     return r.stdout
 
 
@@ -229,13 +230,153 @@ def test_A8_unparseable_settings_is_blocking_unknown( venue ):
     assert "treated as blocking" in _line( _run( venue ), "cannot read the heartbeat block" )
 
 
+# ── Remedies that re-register the voice server name the dev-box verb ─────────
+# The bare installer registers Lupin:+Development, which the VM's :7999 container does not read.
+# So a remedy telling the VM operator to run it re-creates the drift install-voice exists to prevent.
+
+def _remedy_after( out, needle ):
+    """Ensures: returns the remedy line printed right after the one line containing needle."""
+    lines = out.split( "\n" )
+    hits  = [ i for i, l in enumerate( lines ) if needle in l ]
+    assert len( hits ) == 1, f"want one line containing {needle!r} in:\n{out}"
+    after = lines[ hits[ 0 ] + 1 ]
+    assert "remedy:" in after, f"no remedy after {needle!r}:\n{out}"
+    return after
+
+
+def test_the_missing_hooks_remedy_names_the_dev_box_verb( venue ):
+    ( venue[ "home" ] / ".claude" / "settings.json" ).write_text( "{}" )
+    remedy = _remedy_after( _run( venue, phase="post" ), "CC hooks MISSING" )                  # the hooks check is layer D, which pre skips
+    assert "src/scripts/lupin-vm.sh install-voice" in remedy and "install-cosa-voice.sh" not in remedy
+
+
+# ── D8: every template hook command, not just the 8 event types (row 264a6318) ──
+# The VM held all 8 event types and lacked the SessionStart hook that installs the context tick, so the
+# tick never got a crontab line and nobody was told when a session passed its budget. These run the
+# assembled script against the real template; the planted settings drop exactly what the VM lacked.
+
+TEMPLATE      = f"{ROOT}/src/conf/claude-code-hooks.json"
+TICK_INSTALL  = "install_context_pressure_tick.py"
+
+
+def _template_hooks():
+    """Ensures: returns a fresh copy of the `hooks` dict of the repo's hooks template."""
+    with open( TEMPLATE, encoding="utf-8" ) as handle:
+        return json.load( handle )[ "hooks" ]
+
+
+def _without( hooks, script ):
+    """
+    Copy hooks without any hook whose command names script.
+
+    Ensures:
+        - returns a new dict; an entry left with no hooks is dropped
+    """
+    out = {}
+    for event, entries in hooks.items():
+        kept = []
+        for entry in entries:
+            inner = [ h for h in entry[ "hooks" ] if script not in h[ "command" ] ]
+            if inner: kept.append( { **entry, "hooks": inner } )
+        out[ event ] = kept
+    return out
+
+
+def _settings_with_hooks( venue, hooks ):
+    """Ensures: the venue's settings.json holds the good heartbeat block and exactly these hooks."""
+    ( venue[ "home" ] / ".claude" / "settings.json" ).write_text( json.dumps( { **GOOD_SETTINGS, "hooks": hooks } ) )
+
+
+def test_D8_the_template_names_the_tick_installer():
+    # The fixtures below remove this hook by name; a template without it would make them vacuous.
+    assert any( TICK_INSTALL in c for entries in _template_hooks().values() for e in entries for c in [ h[ "command" ] for h in e[ "hooks" ] ] )
+
+
+def test_D8_settings_holding_the_whole_template_pass( venue ):
+    _settings_with_hooks( venue, _template_hooks() )
+    hit = _line( _run( venue, phase="post" ), "CC hook event-types present" )
+    assert "[OK]" in hit and "every template hook command" in hit
+
+
+def test_D8_settings_without_the_tick_installer_block_naming_it( venue ):
+    _settings_with_hooks( venue, _template_hooks() )
+    before = _run( venue, phase="post" )
+    _settings_with_hooks( venue, _without( _template_hooks(), TICK_INSTALL ) )
+    out = _run( venue, phase="post" )
+    hit = _line( out, "CC hooks STALE" )
+    assert "[FAIL]" in hit and f"SessionStart {TICK_INSTALL}" in hit
+    assert "register_session.py" not in hit, "a hook that is present is not named"
+    # A plain install refuses this very case (the VM's SessionStart entry groups one of the template's two hooks),
+    # so a remedy without the force would send the operator to a command that changes nothing.
+    assert "from the dev box: LUPIN_INSTALL_FORCE_HOOKS=1 src/scripts/lupin-vm.sh install-voice" in _remedy_after( out, "CC hooks STALE" )
+    _assert_one_blocking_line_added( before, out, "CC hooks STALE" )
+
+
+def test_D8_the_vm_as_measured_names_all_three_missing_hooks( venue ):
+    hooks = _template_hooks()
+    for script in ( TICK_INSTALL, "worktree_creation_guard.py", "rnd_write_guard.py" ):
+        hooks = _without( hooks, script )
+    _settings_with_hooks( venue, hooks )
+    hit = _line( _run( venue, phase="post" ), "CC hooks STALE" )
+    assert hit.split( "lacks template hooks: " )[ 1 ].strip() == (
+        f"PreToolUse worktree_creation_guard.py, PreToolUse rnd_write_guard.py, SessionStart {TICK_INSTALL}" )
+
+
+def test_D8_another_interpreter_spelling_still_passes( venue ):
+    # The comparison drops the interpreter, as the installer's does, so /usr/bin/python3 for python3 is no drift.
+    hooks = _template_hooks()
+    for entries in hooks.values():
+        for entry in entries:
+            for h in entry[ "hooks" ]:
+                if h[ "command" ].startswith( "python3 " ): h[ "command" ] = "/usr/bin/python3.11 " + h[ "command" ][ len( "python3 " ): ]
+    _settings_with_hooks( venue, hooks )
+    assert "[OK]" in _line( _run( venue, phase="post" ), "CC hook event-types present" )
+
+
+def test_D8_a_missing_template_is_blocking_unknown_never_a_pass( venue, tmp_path ):
+    _settings_with_hooks( venue, _template_hooks() )
+    venue[ "env" ][ "LUPIN_ROOT" ] = str( tmp_path / "no-such-repo" )
+    hit = _line( _run( venue, phase="post" ), "cannot compare settings.json with the hooks template" )
+    assert "[UNKN]" in hit and "treated as blocking" in hit
+
+
+def test_the_unreadable_settings_remedy_names_the_dev_box_verb( venue ):
+    ( venue[ "home" ] / ".claude" / "settings.json" ).unlink()
+    remedy = _remedy_after( _run( venue, phase="post" ), "cannot read " + str( venue[ "home" ] / ".claude" / "settings.json" ) )
+    assert "src/scripts/lupin-vm.sh install-voice" in remedy and "install-cosa-voice.sh" not in remedy
+
+
+def test_the_absent_cc_venv_remedy_names_the_dev_box_verb( venue, tmp_path ):
+    venue[ "env" ][ "LUPIN_CC_VENV" ] = str( tmp_path / "no-such-venv" )
+    remedy = _remedy_after( _run( venue ), "does not exist" )
+    assert "src/scripts/lupin-vm.sh install-voice" in remedy and "install-cosa-voice.sh" not in remedy
+
+
+@pytest.mark.skipif( not ( os.path.islink( "/bin" ) and os.lstat( "/bin" ).st_uid != os.getuid() ),
+                     reason="needs a symlink owned by another user; /bin is one on a merged-usr host" )
+def test_the_foreign_cc_venv_remedy_names_the_dev_box_verb( venue ):
+    venue[ "env" ][ "LUPIN_CC_VENV" ] = "/bin"
+    remedy = _remedy_after( _run( venue ), "is a SYMLINK owned by uid" )
+    assert "src/scripts/lupin-vm.sh install-voice" in remedy and "install-cosa-voice.sh" not in remedy
+
+
+def test_no_preflight_remedy_names_the_bare_installer():
+    # The whole-file sweep behind the four tests above: a remedy added later is held to the same rule.
+    with open( SCRIPT, encoding="utf-8" ) as handle:
+        hits = [ f"{n}: {l.strip()}" for n, l in enumerate( handle, 1 ) if "install-cosa-voice.sh" in l and not l.lstrip().startswith( "#" ) ]
+    assert hits == [], hits
+
+
 # ── A3b: the voice server's registration (row c9252819) ──────────────────────
 # The venue starts with no ~/.claude.json, which is a host nobody runs Claude Code on,
 # and with no project .mcp.json.
 
 VOICE_VAR   = "LUPIN_CONFIG_MGR_CLI_ARGS"
-VOICE_VALUE = "config_path=/src/conf/lupin-app.ini splainer_path=/src/conf/lupin-app-splainer.ini config_block_id=Lupin:+Development"
-VOICE_BAD   = VOICE_VALUE.replace( "Lupin:+Development", "Lupin:+No-Such" )
+# The venue reads the real docker-compose.cloud-gpu.yml, so a good registration names the block it gives
+# lupin-rest-cloud-gpu. Pinned as a literal; test_compose_container_block_reads_the_real_vm_compose_file holds the file to it.
+VOICE_VALUE = "config_path=/src/conf/lupin-app.ini splainer_path=/src/conf/lupin-app-splainer.ini config_block_id=Lupin:+Testing-GCS"
+VOICE_BAD   = VOICE_VALUE.replace( "Lupin:+Testing-GCS", "Lupin:+No-Such" )
+VOICE_DEV   = VOICE_VALUE.replace( "Lupin:+Testing-GCS", "Lupin:+Development" )   # resolves, but is not the app's block
 VOICE_VERB  = "from the dev box: src/scripts/lupin-vm.sh install-voice"
 
 
@@ -251,6 +392,71 @@ def _blocking( out ):
     hits = re.findall( r"blocking=(\d+)", out )
     assert len( hits ) == 1, out
     return int( hits[ 0 ] )
+
+
+ANSI = re.compile( r"\x1b\[[0-9;]*m" )
+
+
+def _blocking_lines( out ):
+    """
+    The script's blocking lines, each counted as often as it is printed.
+
+    A line is blocking when it is a failure, or an unknown the script treats as blocking.
+
+    Ensures:
+        - returns a Counter of the lines with colour codes removed, so a line printed twice counts twice
+        - its total equals the script's own blocking= count; a line this parser misses fails here, so a
+          comparison of two runs can never pass over lines it did not see
+    """
+    plain = [ ANSI.sub( "", line ).strip() for line in out.split( "\n" ) ]
+    lines = collections.Counter( line for line in plain
+                                 if line.startswith( "[FAIL]" ) or ( line.startswith( "[UNKN]" ) and line.endswith( "treated as blocking)" ) ) )
+    assert sum( lines.values() ) == _blocking( out ), f"parsed {sum( lines.values() )} blocking lines, the script counted {_blocking( out )}"
+    return lines
+
+
+def _assert_one_blocking_line_added( before, after, needle ):
+    """
+    Assert that the second run adds one blocking line, the one naming needle.
+
+    It must also remove none.
+
+    Ensures:
+        - on failure, the message lists every blocking line added and every one removed, so a line that a
+          peer's state put there is named rather than counted
+    """
+    first, second = _blocking_lines( before ), _blocking_lines( after )
+    added, removed = sorted( ( second - first ).elements() ), sorted( ( first - second ).elements() )
+    detail = "blocking lines added:\n  " + "\n  ".join( added or [ "(none)" ] ) + "\nblocking lines removed:\n  " + "\n  ".join( removed or [ "(none)" ] )
+    assert len( added ) == 1 and needle in added[ 0 ] and not removed, detail
+
+
+def _fake_run( *lines ):
+    """
+    Build output shaped like the script's, for the helper tests.
+
+    Ensures:
+        - returns lines followed by the summary line, holding the blocking count the script would print
+    """
+    blocking = sum( 1 for line in lines if ANSI.sub( "", line ).startswith( "[FAIL]" ) or line.endswith( "treated as blocking)" ) )
+    return "\n".join( lines ) + f"\nsummary: passed=1 blocking={blocking} warned=0\n"
+
+
+def test_a_planted_extra_blocking_line_is_named_in_the_failure_message():
+    before = _fake_run( "[OK]    a check that passes", "\x1b[0;31m[FAIL]\x1b[0m  a failure present in both runs" )
+    after  = _fake_run( "[OK]    a check that passes", "\x1b[0;31m[FAIL]\x1b[0m  a failure present in both runs",
+                        "[FAIL]  CC hooks STALE: SessionStart is missing a hook",
+                        "[UNKN]  a planted peer-state item (could not determine — treated as blocking)" )
+    with pytest.raises( AssertionError ) as raised:
+        _assert_one_blocking_line_added( before, after, "CC hooks STALE" )
+    assert "[UNKN]  a planted peer-state item (could not determine — treated as blocking)" in str( raised.value )
+    assert "a failure present in both runs" not in str( raised.value ), "a line in both runs is not reported"
+    _assert_one_blocking_line_added( before, _fake_run( *after.split( "\n" )[ :3 ] ), "CC hooks STALE" )
+
+
+def test_a_blocking_line_the_parser_misses_fails_the_count_check():
+    with pytest.raises( AssertionError, match="parsed 0 blocking lines, the script counted 1" ):
+        _blocking_lines( "[ERR]  a shape the parser does not know\nsummary: blocking=1\n" )
 
 
 def test_A3b_no_registration_warns_and_does_not_block( venue ):
@@ -386,6 +592,55 @@ def test_A3b_project_mcp_json_is_held_to_the_same_rule( venue ):
     project.write_text( "{oops" )
     out = _run( venue )
     assert "treated as blocking" in _line( out, "project.mcp.json, or a cosa-voice entry in it, is not the shape" )
+    assert _blocking( out ) == baseline + 1
+
+
+# ── A3b: the registered block must be the one the :7999 container reads ───────
+
+def test_A3b_a_registration_naming_another_block_than_the_app_blocks_with_the_dev_box_verb( venue ):
+    # The defect as it was on the VM on 2 Dec 2026: the host entry named Development, the app Testing-GCS.
+    baseline = _blocking( _run( venue ) )
+    _register( venue, { VOICE_VAR: VOICE_DEV } )
+    out = _run( venue )
+    hit = _line( out, "names another block than lupin-rest-cloud-gpu reads (Lupin:+Testing-GCS)" )
+    assert "[FAIL]" in hit and "[user: Lupin:+Development]" in hit
+    assert VOICE_VERB in out
+    assert _blocking( out ) == baseline + 1
+
+
+def test_A3b_a_local_entry_naming_another_block_blocks_beside_a_matching_user_entry( venue ):
+    baseline = _blocking( _run( venue ) )
+    _register( venue, { VOICE_VAR: VOICE_VALUE }, local={ VOICE_VAR: VOICE_DEV } )
+    out = _run( venue )
+    hit = _line( out, "names another block than" )
+    assert "[FAIL]" in hit and "[local:/mnt/lupin-data/lupin: Lupin:+Development]" in hit and "[user:" not in hit
+    assert "claude mcp remove cosa-voice -s local" in out
+    assert _blocking( out ) == baseline + 1
+
+
+def test_A3b_a_project_entry_naming_another_block_blocks( venue ):
+    baseline = _blocking( _run( venue ) )
+    venue[ "project_mcp" ].write_text( json.dumps( { "mcpServers": { "cosa-voice": { "env": { VOICE_VAR: VOICE_DEV } } } } ) )
+    out = _run( venue )
+    hit = _line( out, "project.mcp.json names another block than" )
+    assert "[FAIL]" in hit and "[project: Lupin:+Development]" in hit
+    assert _blocking( out ) == baseline + 1
+
+
+def test_A3b_a_matching_registration_passes_and_names_the_block( venue ):
+    _register( venue, { VOICE_VAR: VOICE_VALUE } )
+    hit = _line( _run( venue ), "carries LUPIN_CONFIG_MGR_CLI_ARGS and it resolves" )
+    assert "[OK]" in hit and "resolves to Lupin:+Testing-GCS, the block lupin-rest-cloud-gpu reads" in hit
+
+
+def test_A3b_an_app_block_the_compose_file_does_not_give_is_blocking_unknown_not_a_pass( venue ):
+    baseline = _blocking( _run( venue ) )
+    _register( venue, { VOICE_VAR: VOICE_VALUE } )
+    venue[ "env" ][ "PREFLIGHT_VM_APP_CONTAINER" ] = "no-such-container"
+    out = _run( venue )
+    hit = _line( out, "gives no-such-container no readable config_block_id (rc=1" )
+    assert "[UNKN]" in hit and "treated as blocking" in hit
+    assert "[OK]" not in _line( out, "cosa-voice registration in" )
     assert _blocking( out ) == baseline + 1
 
 

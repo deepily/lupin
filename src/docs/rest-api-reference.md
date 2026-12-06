@@ -31,7 +31,7 @@ This page is an index. The reference itself is in the parts below, in document o
 - [17a. Bug Fix Expediter (`/api/v2/ask` with BFE command)](rest-api-reference/04-agents-and-expediters.md#17a-bug-fix-expediter-apiv2ask-with-bfe-command)
 - [17b. Test Fix Expediter (`/api/v2/ask` with TFE command)](rest-api-reference/04-agents-and-expediters.md#17b-test-fix-expediter-apiv2ask-with-tfe-command)
 - [17c. Inter-Session Commons (`/api/commons/*`)](rest-api-reference/05-commons-proxy-mock-job.md#17c-inter-session-commons-apicommons)
-- [18. Decision Proxy (`/api/proxy/*`)](rest-api-reference/05-commons-proxy-mock-job.md#18-decision-proxy-apiproxy)
+- [18. Decision Proxy (`/api/proxy/*`) — retired](rest-api-reference/05-commons-proxy-mock-job.md#18-decision-proxy-apiproxy--retired)
 - [19. Mock Job (`/api/mock-job/*`)](rest-api-reference/05-commons-proxy-mock-job.md#19-mock-job-apimock-job)
 - [20. I/O Files (`/api/io/*`)](rest-api-reference/06-files-websockets-pages-push.md#20-io-files-apiio)
 - [21. WebSocket Admin (`/api/websocket-sessions/*`)](rest-api-reference/06-files-websockets-pages-push.md#21-websocket-admin-apiwebsocket-sessions)
@@ -49,6 +49,7 @@ This page is an index. The reference itself is in the parts below, in document o
 - [29. Pair Labelling (`/api/pair-labelling/*`)](rest-api-reference/09-job-ids-and-cross-reference.md#29-pair-labelling-apipair-labelling)
 - [30. Background Jobs (`/api/jobs/*`)](rest-api-reference/09-job-ids-and-cross-reference.md#30-background-jobs-apijobs)
 - [31. Scheduled Jobs (`/api/cron-jobs`)](rest-api-reference/09-job-ids-and-cross-reference.md#31-scheduled-jobs-apicron-jobs)
+- [32. Fleet Map Seat Reports (`/api/fleet/*`)](rest-api-reference/09-job-ids-and-cross-reference.md#32-fleet-map-seat-reports-apifleet)
 - [Job ID Prefixes](rest-api-reference/09-job-ids-and-cross-reference.md#job-id-prefixes)
 - [Cross-Reference: Deep-Dive Documentation](rest-api-reference/09-job-ids-and-cross-reference.md#cross-reference-deep-dive-documentation)
 
@@ -64,4 +65,4 @@ This page is an index. The reference itself is in the parts below, in document o
 | [06-files-websockets-pages-push.md](rest-api-reference/06-files-websockets-pages-push.md) | routes 20 to 25a: files, WebSockets, pages, push |
 | [07-podcast-proxy-and-skeleton-crew.md](rest-api-reference/07-podcast-proxy-and-skeleton-crew.md) | routes 25b to 25d: podcast proxy, skeleton crew switch, fleet cap, phone Drive |
 | [08-task-store-and-cc-transcript.md](rest-api-reference/08-task-store-and-cc-transcript.md) | routes 26 to 28: task store, CC transcript, reuse candidate search |
-| [09-job-ids-and-cross-reference.md](rest-api-reference/09-job-ids-and-cross-reference.md) | job id prefixes, cross-reference, and routes 29 to 31: blind pair labelling, background jobs, scheduled jobs |
+| [09-job-ids-and-cross-reference.md](rest-api-reference/09-job-ids-and-cross-reference.md) | job id prefixes, cross-reference, and routes 29 to 31: blind pair labelling, background jobs, scheduled jobs, and route 32: fleet map seat reports |

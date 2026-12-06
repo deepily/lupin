@@ -11,7 +11,7 @@ SCRIPT = Path( os.environ.get( "LUPIN_ROOT", os.getcwd() ) ) / "src" / "scripts"
 
 
 def vm( *args, env=None ):
-    base = { "PATH": os.environ[ "PATH" ], "HOME": "/nonexistent", "LUPIN_GCP_PROJECT_ID": "proj-x" }
+    base = { "PATH": os.environ[ "PATH" ], "HOME": "/nonexistent", "LUPIN_GCP_PROJECT_ID": "proj-x", "LUPIN_VM_DEV_EMAIL": "operator@example.com" }
     return subprocess.run( [ "bash", str( SCRIPT ), "--dry-run", *args ], capture_output=True, text=True, env={ **base, **( env or {} ) } )
 
 
@@ -21,7 +21,7 @@ def test_the_vm_install_sets_all_three_variables_from_the_known_vm_paths_and_not
     assert "export LUPIN_ROOT='/mnt/lupin-data/lupin' DEEPILY_DATA_DIR='/mnt/lupin-data/projects-data' PLANNING_IS_PROMPTING_ROOT='/mnt/lupin-data/planning-is-prompting'" in done.stderr + done.stdout
     assert "/dev/box" not in done.stdout + done.stderr
     text = done.stdout + done.stderr
-    assert "lupin_mcp.cron_generate --only vector-refresh --install" in text and "reuse-vector-refresh.sh --status" in text
+    assert "lupin_mcp.cron_generate --only vector-refresh-lupin --install" in text and "reuse-vector-refresh.sh --status" in text
     assert "reuse-vector-refresh.sh --install" not in text and ".venv-lupin-mcp/bin/python" in text
 
 
@@ -48,7 +48,7 @@ def test_the_vm_install_creates_the_handoff_folder_for_both_users_before_install
     text = vm( "install-refresh-cron", "vm" ).stderr + vm( "install-refresh-cron", "vm" ).stdout
     create = 'sudo install -d -m 2775 -o 1001 -g "$( id -g )" "/mnt/lupin-data/lupin/$HANDOFF"'
     assert create in text and "reuse candidate purpose handoff subdir" in text
-    assert text.index( create ) < text.index( "cron_generate --only vector-refresh --install" )
+    assert text.index( create ) < text.index( "cron_generate --only vector-refresh-lupin --install" )
 
 
 def _backup_step():
@@ -61,7 +61,7 @@ def _backup_step():
 def test_the_vm_install_creates_the_crontab_backup_folders_before_cron_generate_installs():
     text = vm( "install-refresh-cron", "vm" ).stdout
     assert "cron_generate --backup-dir" in text and "cron-generate" not in _backup_step()
-    assert text.index( "cron_generate --backup-dir" ) < text.index( "sudo install -d -m 2775 -o 1001", text.index( "BPARTS" ) ) < text.index( "cron_generate --only vector-refresh --install" )
+    assert text.index( "cron_generate --backup-dir" ) < text.index( "sudo install -d -m 2775 -o 1001", text.index( "BPARTS" ) ) < text.index( "cron_generate --only vector-refresh-lupin --install" )
 
 
 def test_the_backup_step_creates_each_level_below_io_group_writable_and_setgid( tmp_path ):
@@ -116,13 +116,19 @@ def _numpy_step():
     return start, "\n".join( l.strip() for l in lines[ start : end + 1 ] )
 
 
-def _run_numpy_step( tmp_path, with_numpy, with_uv ):
-    """Run the printed numpy step against fake pythons; return the log of what it called."""
+def _run_numpy_step( tmp_path, with_numpy, with_uv, with_scipy=True ):
+    """Run the printed numpy step against fake pythons; return the log of what it called.
+
+    The fake python's -c fails when the code it is given names a package it lacks. So a check that
+    imports only one package cannot see the other missing.
+    """
     home, log = tmp_path / "home", tmp_path / "log"
     ( home / ".venv-lupin-mcp" / "bin" ).mkdir( parents=True )
     ( home / ".local" / "bin" ).mkdir( parents=True )
     py = home / ".venv-lupin-mcp" / "bin" / "python"
-    py.write_text( f'#!/bin/bash\nif [ "$1" = "-c" ]; then exit {0 if with_numpy else 1}; fi\necho "PY $*" >> {log}\n' )
+    lacks = [ name for name, present in ( ( "numpy", with_numpy ), ( "scipy", with_scipy ) ) if not present ]
+    tests = "".join( f'case "$2" in *{name}*) exit 1;; esac; ' for name in lacks )
+    py.write_text( f'#!/bin/bash\nif [ "$1" = "-c" ]; then {tests}exit 0; fi\necho "PY $*" >> {log}\n' )
     py.chmod( 0o755 )
     if with_uv:
         uv = home / ".local" / "bin" / "uv"
@@ -134,7 +140,7 @@ def _run_numpy_step( tmp_path, with_numpy, with_uv ):
 
 def test_the_vm_install_puts_numpy_in_the_venv_before_installing_the_cron_lines():
     text = vm( "install-refresh-cron", "vm" ).stdout
-    assert text.index( "requirements-reuse-vector-refresh.txt" ) < text.index( "cron_generate --only vector-refresh --install" )
+    assert text.index( "requirements-reuse-vector-refresh.txt" ) < text.index( "cron_generate --only vector-refresh-lupin --install" )
 
 
 def test_the_numpy_step_uses_uv_with_the_pinned_file_when_the_venv_lacks_numpy( tmp_path ):
@@ -148,6 +154,11 @@ def test_the_numpy_step_falls_back_to_ensurepip_and_pip_when_there_is_no_uv( tmp
     assert done.returncode == 0 and "PY -m ensurepip --upgrade" in log and "PY -m pip install -r /mnt/lupin-data/lupin/src/scripts/requirements-reuse-vector-refresh.txt" in log
 
 
+def test_the_step_installs_the_pinned_file_when_only_scipy_is_missing( tmp_path ):
+    done, log = _run_numpy_step( tmp_path, with_numpy=True, with_uv=True, with_scipy=False )
+    assert done.returncode == 0 and "UV pip install --python" in log and "requirements-reuse-vector-refresh.txt" in log
+
+
 def test_the_numpy_step_does_nothing_when_numpy_is_already_importable( tmp_path ):
     done, log = _run_numpy_step( tmp_path, with_numpy=True, with_uv=True )
     assert done.returncode == 0 and log == ""
@@ -159,9 +170,18 @@ def test_the_numpy_step_skips_a_host_with_no_venv( tmp_path ):
     assert done.returncode == 0 and done.stdout == ""
 
 
-def test_the_pinned_requirements_file_names_numpy():
+def test_the_pinned_requirements_file_names_numpy_and_scipy():
     req = SCRIPT.parent / "requirements-reuse-vector-refresh.txt"
-    assert [ l for l in req.read_text().splitlines() if l and not l.startswith( "#" ) ] == [ "numpy>=2.0,<3" ]
+    assert [ l for l in req.read_text().splitlines() if l and not l.startswith( "#" ) ] == [ "numpy>=2.0,<3", "scipy>=1.15,<2" ]
+
+
+def test_the_pinned_scipy_range_admits_the_docker_images_scipy():
+    from packaging.specifiers import SpecifierSet
+    image = [ l.split( "==" )[ 1 ] for l in ( SCRIPT.parent.parent / "cosa" / "requirements.txt" ).read_text().splitlines() if l.startswith( "scipy==" ) ]
+    req   = SCRIPT.parent / "requirements-reuse-vector-refresh.txt"
+    pin   = [ l[ len( "scipy" ): ] for l in req.read_text().splitlines() if l.startswith( "scipy" ) ]
+    assert len( image ) == 1 and len( pin ) == 1, "one scipy line in each file"
+    assert SpecifierSet( pin[ 0 ] ).contains( image[ 0 ] ), f"the image's scipy {image[ 0 ]} is outside the VM range {pin[ 0 ]}"
 
 
 def test_the_local_install_has_no_numpy_step():
@@ -219,8 +239,14 @@ def test_deploy_skips_the_refresh_on_request( tmp_path ):
     assert "planning-is-prompting sync SKIPPED" in done.stdout + done.stderr and "archiving" not in done.stdout + done.stderr
 
 
-def test_deploy_carries_on_to_the_restart_when_the_planning_is_prompting_sync_fails( tmp_path ):
-    # A real (not dry) run in a tiny scratch repo, with a gcloud stub that fails only the planning-is-prompting copy.
+def real_deploy( tmp_path, pip_push_fails, **extra_env ):
+    """
+    Run a real deploy in a scratch repo, with a gcloud stub that answers success.
+
+    Ensures:
+        - with pip_push_fails, the stub fails every call that names the planning-is-prompting archive
+        - returns ( the finished process, its stdout and stderr together, the stub's call log )
+    """
     repo = tmp_path / "lupin"
     ( repo / "src" / "scripts" ).mkdir( parents=True )
     ( repo / "src" / "scripts" / "lupin-vm.sh" ).write_text( SCRIPT.read_text() )
@@ -230,13 +256,33 @@ def test_deploy_carries_on_to_the_restart_when_the_planning_is_prompting_sync_fa
     subprocess.run( [ *git, "commit", "-q", "-m", "x" ], check=True )
     bindir, calls = tmp_path / "bin", tmp_path / "calls.log"
     bindir.mkdir()
-    ( bindir / "gcloud" ).write_text( '#!/bin/bash\necho "$*" >> "$STUB_CALLS"\ncase "$*" in *planning-is-prompting.tar.gz*) exit 1;; esac\nexit 0\n' )
+    fail = 'case "$*" in *planning-is-prompting.tar.gz*) exit 1;; esac\n' if pip_push_fails else ""
+    ( bindir / "gcloud" ).write_text( '#!/bin/bash\necho "$*" >> "$STUB_CALLS"\n' + fail + 'exit 0\n' )
     ( bindir / "gcloud" ).chmod( 0o755 )
-    env = { "PATH": f"{bindir}:{os.environ[ 'PATH' ]}", "HOME": str( tmp_path ), "LUPIN_GCP_PROJECT_ID": "proj-x", "LUPIN_SKIP_PREFLIGHT": "1",
-            "PLANNING_IS_PROMPTING_ROOT": str( pip_repo( tmp_path ) ), "STUB_CALLS": str( calls ) }
+    env = { "PATH": f"{bindir}:{os.environ[ 'PATH' ]}", "HOME": str( tmp_path ), "LUPIN_GCP_PROJECT_ID": "proj-x", "LUPIN_VM_DEV_EMAIL": "operator@example.com", "LUPIN_SKIP_PREFLIGHT": "1",
+            "PLANNING_IS_PROMPTING_ROOT": str( pip_repo( tmp_path ) ), "STUB_CALLS": str( calls ), **extra_env }
     done = subprocess.run( [ "bash", str( repo / "src" / "scripts" / "lupin-vm.sh" ), "deploy", "main" ], capture_output=True, text=True, env=env )
-    text = done.stdout + done.stderr
-    assert "WARN: the planning-is-prompting refresh FAILED" in text
-    assert done.returncode == 0 and "restarting :7999 rest" in text
-    assert "docker compose" in calls.read_text()
+    return done, done.stdout + done.stderr, calls
+
+
+def test_a_failed_planning_is_prompting_sync_restarts_the_servers_then_fails_the_deploy( tmp_path ):
+    done, text, calls = real_deploy( tmp_path, pip_push_fails=True )
+    assert "FAILED: the planning-is-prompting refresh" in text
+    assert "restarting :7999 rest" in text and "docker compose" in calls.read_text(), "the restart still runs"
+    assert "WARN: push-dist FAILED" in text, "the later steps still run"
+    assert "DEPLOY FINISHED WITH FAILURES: the planning-is-prompting refresh (step 1b)" in text
+    assert done.returncode == 6, "6 is used by no other path of lupin-vm.sh"
+
+
+def test_a_deploy_whose_planning_is_prompting_sync_succeeds_exits_zero( tmp_path ):
+    """The control: push-dist fails here too but stays a warning, so the deploy exits 0."""
+    done, text, calls = real_deploy( tmp_path, pip_push_fails=False )
+    assert "FAILED: the planning-is-prompting refresh" not in text and "FINISHED WITH FAILURES" not in text
     assert "WARN: push-dist FAILED" in text
+    assert done.returncode == 0, text[ -2000: ]
+
+
+def test_a_skipped_planning_is_prompting_sync_is_not_a_failure( tmp_path ):
+    done, text, calls = real_deploy( tmp_path, pip_push_fails=True, LUPIN_SKIP_PIP_SYNC="1" )
+    assert "planning-is-prompting sync SKIPPED" in text and "FINISHED WITH FAILURES" not in text
+    assert done.returncode == 0, text[ -2000: ]

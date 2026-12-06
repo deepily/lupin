@@ -1,6 +1,6 @@
 ---
 capability: web-client-task-board-panes
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - src.lupin_app.static.js.multiplexer.render.TaskListRenderer.TaskListRendererImpl@de8b8ecf5b
   - src.lupin_app.static.js.multiplexer.render.HoldingAreaRenderer.HoldingAreaRendererImpl@39d9a8dbaa

@@ -16,12 +16,10 @@ import re
 import subprocess
 import sys
 
-from .changed_ranges import changed_line_ranges, filter_findings
-from .cli import build_parser, shown, split_names
+from .cli import run_linter, shown, split_names
 from .links import design_path_findings
 from .rule_lists import DOCSTRING_MAX_LINES
 from .text_rules import Finding, emphasis_findings, history_findings, lint_text, rhetoric_findings, summary_findings
-from .word_list import configure_root
 
 SUFFIXES          = ( ".ts", ".js", ".mjs" )
 EXCLUDED_SEGMENTS = frozenset( { "node_modules", ".venv", "dist" } )
@@ -361,24 +359,24 @@ def main( argv=None, out=None ):
     Raises:
         - RuntimeError from git or from the extractor
     """
-    out  = out if out is not None else sys.stdout
-    args = build_parser( "Lint TypeScript and JavaScript comments against the text rules." ).parse_args( sys.argv[ 1: ] if argv is None else argv )
-    root = args.repo_root
-    configure_root( root )
-    paths   = sorted( p for p in args.paths if in_scope( p ) ) if args.paths else tracked_files( root )
-    by_file = run_extractor( root, paths )
-    findings, skipped = [], []
-    for path in paths: findings += lint_comments( path, by_file[ path ], root, skipped )
-    if args.changed is not None or args.staged:
-        findings = filter_findings( findings, changed_line_ranges( root, args.changed, cached=args.staged ) )
-    if args.json:
-        json.dump( [ f._asdict() for f in findings ], out, indent=2 )
-        out.write( "\n" )
-    else:
-        for f in findings: out.write( f"{f.path}:{f.line}: {f.rule}: {f.message}\n" )
-        out.write( f"{len( findings )} findings in {len( paths )} files\n" )
-        if skipped: out.write( f"Design paths not checked: {len( skipped )}\n" )
-    return 1 if args.strict and findings else 0
+    skipped = []
+
+    def paths_of( root, given ):
+        """Ensures: returns the given paths in scope, sorted, or every tracked one in scope."""
+        return sorted( p for p in given if in_scope( p ) ) if given else tracked_files( root )
+
+    def lint_batch( paths, root ):
+        """Ensures: runs the extractor once over all paths and returns every finding."""
+        by_file, findings = run_extractor( root, paths ), []
+        for path in paths: findings += lint_comments( path, by_file[ path ], root, skipped )
+        return findings
+
+    def footer():
+        """Ensures: counts the design paths not checked, or returns nothing for none."""
+        return f"Design paths not checked: {len( skipped )}\n" if skipped else ""
+
+    return run_linter( "Lint TypeScript and JavaScript comments against the text rules.", SUFFIXES, None,
+                       sys.argv[ 1: ] if argv is None else argv, out=out, footer=footer, paths_of=paths_of, lint_batch=lint_batch )
 
 
 if __name__ == "__main__":

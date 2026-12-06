@@ -12,8 +12,14 @@ Design:
       returned unparsed; the caller decides what the text means.
     - agy is an agent with tools and it runs unsandboxed. The subprocess starts with its
       working directory set to a caller-supplied scratch directory. No flag that grants
-      edits is passed, so print mode refuses tool actions that need approval. Point
-      `workspace_dir` at a disposable directory, never at a repository.
+      edits is passed. Point `workspace_dir` at a disposable directory, never at a
+      repository.
+    - Every call passes `--settings` with LOCKDOWN_SETTINGS. agy reads it for that call
+      only and saves nothing. `"agentMode": ""` turns off Auto mode, which agy 1.5.25
+      starts headless runs in and which approves edits and safe commands without asking.
+      `"toolPermission": "strict"` overrides a user settings file, such as the test VM's,
+      that says `always-proceed`. `parse_result` refuses a run whose `init` event reports
+      any other permission mode, so a future agy that ignores `--settings` fails loudly.
     - With its default agent, a model can answer a prompt by trying a tool instead of
       writing text. Print mode refuses the action and the answer comes back blank.
       `agent` names a custom agent for the call. agy finds custom agents as Markdown
@@ -27,7 +33,11 @@ Design:
     - There is no retry here. A timeout, a non-zero exit, a missing or failed result, and
       an empty answer all raise `AgyCallError`; the caller owns the retry policy.
 
-The message shape and the result shape were read from agy 1.2.17.
+The message shape and the result shape were read from agy 1.2.17. They were read again from
+agy 1.5.25 on the test VM and had not changed. The 503 text below was read from 1.2.17 only.
+
+Under LOCKDOWN_SETTINGS on 1.5.25, agy denied a `write_file` the model tried and listed it in
+`denied_actions`. Allow rules in the user's settings file still apply under `strict`.
 """
 
 import hashlib
@@ -41,6 +51,14 @@ from dataclasses import dataclass
 
 
 DEFAULT_AGY_BIN         = "agy"
+
+# The settings every call passes with --settings, for that call only. See the module docstring.
+LOCKDOWN_SETTINGS = { "agentMode" : "", "toolPermission" : "strict" }
+
+# The agy versions a run may use. model_transport.configure_agy refuses any other before the first
+# call. 1.2.17 is left out: its only capture reports the permission mode "request-review", which
+# parse_result refuses, so it would fail at its first call instead.
+KNOWN_AGY_VERSIONS = ( "1.5.25", )
 DEFAULT_TIMEOUT_SECONDS = 300
 
 # The outer subprocess timeout exceeds agy's own --print-timeout by this many seconds, so
@@ -190,6 +208,7 @@ def build_argv( *, model, timeout_seconds, effort=None, agent=None, agy_bin=DEFA
         - the time limit carries a unit ("300s"); agy rejects a bare integer
         - carries --new-project so calls share no conversation state
         - carries --disable-slash-commands so a prompt beginning with "/" is sent as text
+        - carries --settings with LOCKDOWN_SETTINGS as JSON, on every call
         - never carries --mode accept-edits, --sandbox or --dangerously-skip-permissions
         - carries --effort only when effort is given, and --agent only when agent is given
     """
@@ -201,7 +220,8 @@ def build_argv( *, model, timeout_seconds, effort=None, agent=None, agy_bin=DEFA
         "--new-project",
         "--disable-slash-commands",
         "--input-format", "stream-json",
-        "--output-format", "stream-json"
+        "--output-format", "stream-json",
+        "--settings", json.dumps( LOCKDOWN_SETTINGS )
     ]
 
     if effort is not None: argv.extend( [ "--effort", effort ] )
@@ -237,7 +257,7 @@ def build_stdin( prompt ):
 
 def parse_result( stdout ):
     """
-    Find the final result event in agy's stream-json output.
+    Find the final result event in agy's stream-json output; refuse a run not locked down.
 
     Requires:
         - stdout is the captured standard output of a print-mode call, or None
@@ -247,13 +267,19 @@ def parse_result( stdout ):
         - lines that are not JSON objects are skipped
         - lines are split on the newline character only, so an answer holding another
           Unicode line separator stays on one line
+        - every `init` event must report the permission mode LOCKDOWN_SETTINGS asks for
+        - a `SUCCESS` result needs at least one `init` event. A result with another status
+          and no `init` event is returned, so the caller can report agy's own error
 
     Raises:
         - AgyCallError if no result event is present, or the last one carries no
           result object
+        - AgyCallError if an `init` event reports another permission mode or none, or a
+          `SUCCESS` result comes with no `init` event
     """
     found = None
     seen  = False
+    modes = []
 
     for line in ( stdout or "" ).split( "\n" ):
         # json.loads raises ValueError for bad JSON and for an over-long integer, and
@@ -263,15 +289,29 @@ def parse_result( stdout ):
         except ( ValueError, RecursionError ):
             continue
 
-        if isinstance( event, dict ) and event.get( "event" ) == "result":
+        if not isinstance( event, dict ): continue
+
+        if event.get( "event" ) == "result":
             seen  = True
             found = event.get( "result" )
+        elif event.get( "event" ) == "init":
+            init = event.get( "init" )
+            modes.append( init.get( "permission_mode" ) if isinstance( init, dict ) else None )
 
     if not seen:
         raise AgyCallError( "agy printed no result event" )
 
     if not isinstance( found, dict ):
         raise AgyCallError( f"agy result event carries no result object: {found!r}" )
+
+    # agy reads --settings for the call; if it ever stops honouring it, the run is refused here.
+    wanted = LOCKDOWN_SETTINGS[ "toolPermission" ]
+    for mode in modes:
+        if mode != wanted:
+            raise AgyCallError( f"agy ran with permission mode {mode!r}, not {wanted!r}: the --settings lockdown did not take" )
+
+    if not modes and found.get( "status" ) == "SUCCESS":
+        raise AgyCallError( "agy printed no init event, so the permission mode of a successful run is unknown" )
 
     return found
 

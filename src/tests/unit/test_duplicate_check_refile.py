@@ -19,11 +19,14 @@ from tests.unit.test_duplicate_check_filing import Store
 LATER = NOW + datetime.timedelta( hours=3 )
 
 
+# Lupin's repo context, the three fields the filing reads.
+CONTEXT = { "task_project": "lupin", "title_prefix": "[LUPIN]", "accountable_manager": "cheech" }
+
 def working_filer( store, folder_seen=None ):
     """Ensures: returns a filer that files with the real file_findings against this store."""
     def filer( findings, folder ):
         if folder_seen is not None: folder_seen.append( folder )
-        return ff.file_findings( findings, folder, store, "Cheech", [ "Cheech", "Tiberius" ] )
+        return ff.file_findings( findings, folder, store, "Cheech", [ "Cheech", "Tiberius" ], context=CONTEXT )
     return filer
 
 
@@ -178,7 +181,7 @@ def test_a_finding_with_a_key_and_no_text_makes_the_same_row_as_one_with_its_tex
     found  = { "id": "d-1", "name": "a1", "file": "client/a1.py", "line": 3, "text": "def a1(): pass", "window": { "start": "a", "end": "b", "commits": 1 }, "others": [ { "id": "d-9", "name": "twin", "file": "s/t.py" } ] }
     owner = { "owner": "cheech", "note": "n" }
     day   = datetime.date( 2026, 11, 7 )
-    assert ff.triage_payload( [ ff.for_record( found ) ], owner, day ) == ff.triage_payload( [ found ], owner, day )
+    assert ff.triage_payload( [ ff.for_record( found ) ], owner, day, CONTEXT ) == ff.triage_payload( [ found ], owner, day, CONTEXT )
     assert "text" in found and "text" not in ff.for_record( found ) and ff.for_record( found )[ "correlation_key" ] == ff.correlation_key( "d-1", "def a1(): pass" )
 
 
@@ -275,3 +278,45 @@ def test_a_retired_shape_or_oversize_row_left_in_the_spool_makes_the_exit_non_ze
     answer[ left ] = [ { "key": "epic:dupcheck-x" } ]
     out = io.StringIO()
     assert rf.main( [ str( path ) ], out=out, filer=lambda findings, folder: answer, now=LATER ) == rf.EXIT_LEFT
+
+
+def a_second_repos_result_file( tmp_path, monkeypatch ):
+    """Ensures: writes a second repo's result file; returns root, file and filer calls."""
+    monkeypatch.setenv( "DEEPILY_DATA_DIR", str( tmp_path / "data" ) )
+    root = tmp_path / "app"
+    root.mkdir()
+    folder = tmp_path / "data" / "app" / "code-health" / "duplicate-check-daily"
+    folder.mkdir( parents=True )
+    key   = ff.correlation_key( "d-1", "def a(): pass", "epic:dupcheck-app-" )
+    found = { "id": "d-1", "name": "a", "file": "a.py", "line": 1, "others": [], "window": { "start": "a", "end": "b" }, "correlation_key": key }
+    path  = folder / "2026-11-09-100000-cron.json"
+    path.write_text( json.dumps( { "date": "2026-11-09", "findings": [ found ] } ), encoding="utf-8" )
+    seen  = []
+    def live( findings, folder, root=None, prefix=ff.KEY_PREFIX ):
+        seen.append( ( [ f[ "id" ] for f in findings ], root, prefix ) )
+        return { ff.FILED: [], ff.ALREADY: [], ff.QUEUED: [], ff.REFUSED: [], ff.RETIRED: [], ff.OVERSIZE: [] }
+    monkeypatch.setattr( rf.daily, "live_filer", live )
+    return root, path, seen
+
+
+def test_a_second_repos_file_is_refiled_with_its_root_and_its_own_key_prefix( tmp_path, monkeypatch, capsys ):
+    root, path, seen = a_second_repos_result_file( tmp_path, monkeypatch )
+    assert rf.main( [ str( path ), "--root", str( root ) ] ) == 0
+    assert seen == [ ( [ "d-1" ], str( root ), "epic:dupcheck-app-" ) ]
+
+
+def test_a_root_that_does_not_own_the_file_is_refused_and_nothing_is_filed( tmp_path, monkeypatch ):
+    root, path, seen = a_second_repos_result_file( tmp_path, monkeypatch )
+    other = tmp_path / "other"
+    other.mkdir()
+    before = path.read_bytes()
+    out    = io.StringIO()
+    assert rf.main( [ str( path ), "--root", str( other ) ], out=out ) == rf.EXIT_NONE
+    assert "not in the check folder" in out.getvalue() and seen == [] and path.read_bytes() == before
+
+
+def test_a_second_repos_file_with_no_findings_still_goes_to_its_own_filer( tmp_path, monkeypatch, capsys ):
+    root, path, seen = a_second_repos_result_file( tmp_path, monkeypatch )
+    path.write_text( json.dumps( { "findings": [] } ), encoding="utf-8" )
+    assert rf.main( [ str( path ), "--root", str( root ) ] ) == 0
+    assert seen == [ ( [], str( root ), ff.KEY_PREFIX ) ]

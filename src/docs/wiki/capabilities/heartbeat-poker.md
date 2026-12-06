@@ -1,6 +1,6 @@
 ---
 capability: heartbeat-poker
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.agents.heartbeat_poker_job.HeartbeatPokerJob@500b5e39dd
   - cosa.agents.heartbeat_poker_job.RecipientSpec@0ff47d7734

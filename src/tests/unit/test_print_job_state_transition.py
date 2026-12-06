@@ -1,7 +1,7 @@
 """
-Tests for print_job_state_transition, the job state line both proxy responders print.
+Tests for print_job_state_transition, the job state line the proxy responder prints.
 
-Each test pins one behaviour. Both responders are driven through handle_event so the line
+Each test pins one behaviour. The responder is driven through handle_event so the line
 is checked where a caller meets it.
 """
 
@@ -46,15 +46,6 @@ def test_nothing_is_returned():
     assert print_job_state_transition( EVENT, "[T]" ) is None
 
 
-def test_decision_responder_prints_it_with_its_own_tag_and_arrow( capsys ):
-    from cosa.agents.decision_proxy.responder import DecisionResponder
-    responder = DecisionResponder.__new__( DecisionResponder )
-    responder.verbose = True
-    responder.stats   = { "events_received": 0 }
-    asyncio.run( responder.handle_event( "job_state_transition", EVENT ) )
-    assert capsys.readouterr().out == f"{DecisionResponder.LOG_PREFIX} Job state: j1 queued -> running\n"
-
-
 def test_notification_responder_prints_it_with_its_own_tag_and_arrow( capsys ):
     from cosa.agents.notification_proxy.responder import NotificationResponder
     responder = NotificationResponder.__new__( NotificationResponder )
@@ -63,11 +54,8 @@ def test_notification_responder_prints_it_with_its_own_tag_and_arrow( capsys ):
     assert capsys.readouterr().out == "[Responder] Job state: j1 queued → running\n"
 
 
-def test_both_responders_stay_silent_when_not_verbose( capsys ):
-    from cosa.agents.decision_proxy.responder import DecisionResponder
+def test_the_responder_stays_silent_when_not_verbose( capsys ):
     from cosa.agents.notification_proxy.responder import NotificationResponder
-    d = DecisionResponder.__new__( DecisionResponder ); d.verbose = False; d.stats = { "events_received": 0 }
     n = NotificationResponder.__new__( NotificationResponder ); n.verbose = False
-    asyncio.run( d.handle_event( "job_state_transition", EVENT ) )
     asyncio.run( n.handle_event( "job_state_transition", EVENT ) )
     assert capsys.readouterr().out == ""

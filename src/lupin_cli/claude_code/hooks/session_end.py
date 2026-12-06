@@ -110,7 +110,7 @@ def _find_all_listener_pids( session_id, session_dir=None ):
                 try:
                     with open( fpath ) as f:
                         data = json.load( f )
-                except ( json.JSONDecodeError, OSError ):
+                except ( ValueError, OSError ):    # ValueError: not JSON, or not text at all
                     continue
                 if data.get( "session_id" ) != session_id:
                     continue

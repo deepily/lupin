@@ -1491,3 +1491,14 @@ li.is-playing-current .notification-corner-stop-btn,
     background: #e9ecef;
     font-weight: 600;
 }
+
+/* A sent message the server stored but nobody received. */
+.sender-message .not-delivered-badge {
+    display: inline-block;
+    margin-left: 6px;
+    padding: 0 5px;
+    border-radius: 3px;
+    background-color: #dc3545;
+    color: white;
+    font-size: 10px;
+}

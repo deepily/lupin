@@ -30,7 +30,8 @@ def test_a_successful_run_flattens_to_one_line_with_counts_group_sizes_and_findi
                     "ceiling": None, "judge_calls": 300, "findings": 3, "groups": 2, "group_sizes": [ 2, 3 ], "findings_by_commit": { "c1": 2, "unknown": 1 },
                     "filed": 2, "already_filed": 0, "queued_for_retry": 1, "refused": 0, "unreadable": 1, "backfilled": False,
                     "branch": None, "judge_model": None, "backlog_total": None, "rate_limited": None, "backoff_until": None, "input_tokens": None, "output_tokens": None, "cache_creation_tokens": None,
-                    "cache_read_tokens": None, "cost_usd": None, "usage_calls": None, "calls_per_hour": 1038 }
+                    "cache_read_tokens": None, "cost_usd": None, "usage_calls": None, "calls_per_hour": 1038,
+                    "changed_files": None, "changed_file_count": None }
 
 
 def test_a_run_that_recorded_usage_carries_the_branch_the_tokens_and_the_calls_an_hour():
@@ -44,6 +45,13 @@ def test_a_run_that_recorded_usage_carries_the_branch_the_tokens_and_the_calls_a
 def test_a_run_with_no_calls_or_no_time_has_no_calls_an_hour():
     assert hist.line_of( { **ok_doc(), "judge_calls": 0 }, "f.json" )[ "calls_per_hour" ] is None
     assert hist.line_of( { **ok_doc(), "elapsed_seconds": None }, "f.json" )[ "calls_per_hour" ] is None
+
+
+def test_a_run_that_recorded_its_changed_files_keeps_the_list_and_counts_it():
+    some = hist.line_of( { **ok_doc(), "changed_files": [ "a.py", "b.ts" ] }, "f.json" )
+    none = hist.line_of( { **ok_doc(), "changed_files": [] }, "f.json" )
+    assert ( some[ "changed_files" ], some[ "changed_file_count" ] ) == ( [ "a.py", "b.ts" ], 2 )
+    assert ( none[ "changed_files" ], none[ "changed_file_count" ] ) == ( [], 0 ), "an empty list is a recorded one, not a missing one"
 
 
 def test_a_failed_run_has_the_same_keys_and_none_for_what_it_never_measured():

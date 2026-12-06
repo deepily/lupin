@@ -26,12 +26,18 @@ def _v( **kw ):
     return base
 
 
-# ── _quiet_for_seconds ────────────────────────────────────────────────────────
+# ── quiet age: the data model's _age_seconds (row 4541fbbd) ───────────────────
+
+def test_quiet_age_is_the_data_model_helper():
+    from cosa.agents.heartbeat_arbiter import fleet_data_model as m
+    assert r._age_seconds is m._age_seconds
+    assert not hasattr( r, "_quiet_for_seconds" )
+
 
 def test_quiet_for_seconds():
-    assert r._quiet_for_seconds( None, NOW ) is None
-    assert r._quiet_for_seconds( "bad", NOW ) is None                       # TypeError path
-    assert r._quiet_for_seconds( NOW - datetime.timedelta( seconds=10 ), NOW ) == 10
+    assert r._age_seconds( None, NOW ) is None
+    assert r._age_seconds( "bad", NOW ) is None                             # TypeError path
+    assert r._age_seconds( NOW - datetime.timedelta( seconds=10 ), NOW ) == 10
 
 
 # ── classify_idle ─────────────────────────────────────────────────────────────

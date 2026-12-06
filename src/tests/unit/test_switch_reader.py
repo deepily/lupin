@@ -1,11 +1,10 @@
 """
-Tests of the shared switch reader and of the two readers that call it.
+Tests of the shared switch reader and of the forecaster's reader that calls it.
 
-The first two tests read a switch and an unreadable switch. The last two tests check both callers.
+The first two tests read a switch and an unreadable switch. The last two tests check that caller.
 """
 import inspect
 
-from cosa.agents.decision_proxy import config as proxy_config
 from cosa.agents.prediction_engine import principles_forecast as pf
 from cosa.config import switch_reader as sr
 
@@ -49,7 +48,7 @@ def test_a_manager_that_cannot_be_built_is_also_off( capsys ):
     assert capsys.readouterr().out == "OSError\n"
 
 
-def test_the_two_callers_read_through_the_shared_reader_and_keep_their_own_lines( monkeypatch, capsys ):
+def test_the_caller_reads_through_the_shared_reader_and_keeps_its_own_line( monkeypatch, capsys ):
     monkeypatch.setattr( pf, "ConfigurationManager", Manager )
     fresh( value=True )
     assert pf.switch_enabled( "a key" ) is True
@@ -58,17 +57,7 @@ def test_the_two_callers_read_through_the_shared_reader_and_keep_their_own_lines
     assert pf.switch_enabled( "a key" ) is False
     assert capsys.readouterr().out == "[PRINCIPLES] ⚠️ Switch 'a key' unreadable, treated as off: boom\n"
 
-    import cosa.config.configuration_manager as cm
-    monkeypatch.setattr( cm, "ConfigurationManager", Manager )
-    fresh( value=True )
-    assert proxy_config.shadow_forecast_recording_enabled() is True
-    assert Manager.asked[ 1 ] == ( proxy_config.SHADOW_FORECAST_RECORDING_KEY, "False", "boolean" )
-    fresh( error=RuntimeError( "boom" ) )
-    assert proxy_config.shadow_forecast_recording_enabled() is False
-    assert capsys.readouterr().out == "[DECISION-PROXY] shadow forecast switch unreadable, recording no forecast: RuntimeError: boom\n"
 
-
-def test_neither_caller_repeats_the_try_and_the_manager_call():
-    for fn in ( pf.switch_enabled, proxy_config.shadow_forecast_recording_enabled ):
-        body = inspect.getsource( fn )
-        assert "read_switch(" in body and "except Exception" not in body, fn.__name__
+def test_the_caller_repeats_no_try_and_no_manager_call():
+    body = inspect.getsource( pf.switch_enabled )
+    assert "read_switch(" in body and "except Exception" not in body

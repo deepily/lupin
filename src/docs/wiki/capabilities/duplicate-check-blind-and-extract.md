@@ -1,6 +1,6 @@
 ---
 capability: duplicate-check-blind-and-extract
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.repo.duplicate_check.blind.assert_blind@44209a6a27
   - cosa.repo.duplicate_check.blind.redact_tool_names@03c8a313df
@@ -11,18 +11,20 @@ pins:
   - cosa.repo.duplicate_check.blind.scrub_tokens@8f47aa59e9
   - cosa.repo.duplicate_check.blind.strip_comment_lines@1add6a8e41
   - cosa.repo.duplicate_check.errors.DuplicateCheckError@e28f044c60
-  - cosa.repo.duplicate_check.extract.completeness@1b706b6a4d
+  - cosa.repo.duplicate_check.extract.completeness@365de72b11
   - cosa.repo.duplicate_check.extract.definition_id@02d329f84e
-  - cosa.repo.duplicate_check.extract.extract_python@0fae25e2f4
+  - cosa.repo.duplicate_check.extract.extract_python@754ecf32d2
   - cosa.repo.duplicate_check.extract.extract_script@38a377efc8
-  - cosa.repo.duplicate_check.extract.extract_tree@e9eefcff81
+  - cosa.repo.duplicate_check.extract.extract_tree@3803986534
   - cosa.repo.duplicate_check.blind.breaching_ids@fae4d8bccc
+  - cosa.repo.duplicate_check.extract.extract_dart_definitions@7257b5aa6f
 ---
 # Duplicate checker: blinding and extraction
 The semantic duplicate checker counts surplus copies a run wrote. This page covers what goes in: every definition, and the blinding of what the judge sees.
-- `extract_tree` extracts every definition of the given files and accounts for what could not be read. `extract_python` and `extract_script` read one file kind each.
-- `extract_python` includes nested and private definitions. `extract_script` takes the compiler's own node count.
-- `completeness` refuses a partial extraction of script files. `definition_id` is `d-` and ten hex digits of a sha256.
+- `extract_tree( root, files, origin, data_root=None )` extracts every definition of the given Python, script and Dart files, in that order. It also accounts for what could not be read: `skipped_python`, `skipped_script`, `skipped_dart`, `script_accounts` and `dart_accounts`. A Dart file without `data_root`, the target repo's data folder, raises `ValueError`. `extract_python` and `extract_script` read one file kind each.
+- `extract_dart_definitions` reads Dart files through the analyzer, one record per definition with a body, with its `kind`. A missing dart or analyzer raises `DEPENDENCY_MISSING`.
+- `extract_python` includes nested and private definitions. It reads the repo's `index *` keys for its spec. A configured source dir that does not exist counts as empty, since the root may be an older commit. `extract_script` takes the compiler's own node count.
+- `completeness` refuses a partial extraction of script or Dart files. It refuses a skipped file, and a file whose reported plus anonymous count differs from the parser's own. `definition_id` is `d-` and ten hex digits of a sha256.
 - `blind_definition` returns what the judge may see of a definition. With `redact_tools` it swaps each reuse-tool name left in a field for the word `TOOLNAME` (`redact_tool_names`), longest name first. A definition that names a reuse tool is then still judged. Without it the name is a breach. `opaque_id` replaces its id with `x-` and ten hex digits.
 - `scrub_tokens` builds the list of reuse-tool tokens and arm labels. `strip_comment_lines` removes comment lines that hold one.
 - `assert_blind` refuses text that still carries a scrub token. `relative_path` drops a worktree prefix.

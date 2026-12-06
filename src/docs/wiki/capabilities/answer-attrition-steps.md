@@ -1,6 +1,6 @@
 ---
 capability: answer-attrition-steps
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - scripts.answer_attrition_table.derived_units@fa7b890338
   - scripts.answer_attrition_table.writer_units@0390a7bc09

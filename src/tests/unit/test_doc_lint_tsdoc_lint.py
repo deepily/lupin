@@ -496,6 +496,22 @@ def test_main_reports_text_json_strict_exit_and_filters_the_paths_it_is_given( r
     assert [ ( f[ "line" ], f[ "rule" ] ) for f in json.loads( js.getvalue() ) ] == [ ( 6, "caps" ) ]
 
 
+def test_main_ends_its_text_report_with_the_count_of_design_paths_it_could_not_check( repo, monkeypatch ):
+    _commit( repo, { "src/a.ts": "x\n", "src/b.ts": "x\n" } )
+    outside = _comment( "\nSummary.\n\nDesign: ../x.md\n" )
+    _canned( monkeypatch, { "src/a.ts": [ _file_record(), outside ], "src/b.ts": [ _file_record(), outside ] } )
+    out = io.StringIO()
+    assert tsdoc_lint.main( [ "--repo-root", str( repo ) ], out ) == 0
+    assert out.getvalue().splitlines() == [ "0 findings in 2 files", "Design paths not checked: 2" ]
+    js = io.StringIO()
+    tsdoc_lint.main( [ "--repo-root", str( repo ), "--json" ], js )
+    assert json.loads( js.getvalue() ) == [], "the JSON report carries no footer"
+    _canned( monkeypatch, { } )
+    out = io.StringIO()
+    tsdoc_lint.main( [ "--repo-root", str( repo ) ], out )
+    assert out.getvalue().splitlines() == [ "0 findings in 2 files" ], "no line when nothing was skipped"
+
+
 def test_main_changed_and_staged_keep_only_touched_lines( repo, monkeypatch ):
     _commit( repo, { "src/a.ts": "".join( f"line {i}\n" for i in range( 1, 11 ) ) } )
     ( repo / "src" / "a.ts" ).write_text( "".join( f"line {i}\n" if i != 5 else "changed\n" for i in range( 1, 11 ) ), encoding="utf-8" )

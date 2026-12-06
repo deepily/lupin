@@ -67,7 +67,6 @@ The following table maps each component to its implementation file:
 | API key auth | `src/cosa/rest/middleware/api_key_auth.py`                      | ~200 | Dual auth middleware (API key or JWT) |
 | Sync CLI client | `src/cosa/cli/notify_user_sync.py`                              | ~400 | SSE blocking client with retry |
 | Async CLI client | `src/cosa/cli/notify_user_async.py`                             | ~300 | Fire-and-forget with adaptive retry |
-| Generic CLI client | `src/cosa/cli/notify_user.py`                                   | ~300 | Legacy/fallback notification sender |
 | Type enums | `src/cosa/cli/notification_types.py`                            | 102 | NotificationType, NotificationPriority enums |
 | Voice I/O layer | `src/cosa/agents/utils/voice_io.py`                             | ~820 | Voice-first with CLI fallback |
 | Deep Research interface| `src/cosa/agents/deep_research/cosa_interface.py`               | ~490 | Async notification wrappers for DR agent |

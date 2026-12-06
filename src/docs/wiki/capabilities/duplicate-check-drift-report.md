@@ -1,6 +1,6 @@
 ---
 capability: duplicate-check-drift-report
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - lupin_mcp.duplicate_check_drift.week_of_text@c70029b17f
   - lupin_mcp.duplicate_check_drift.run_documents@e84ad53d76
@@ -13,7 +13,7 @@ pins:
   - lupin_mcp.duplicate_check_drift.finding_judges@f0dd924e5f
   - lupin_mcp.duplicate_check_drift.triage_table@de0e826237
   - lupin_mcp.duplicate_check_drift.report@06e510ff97
-  - lupin_mcp.duplicate_check_drift.main@04569b9cc9
+  - lupin_mcp.duplicate_check_drift.main@fd16dd90e1
   - lupin_mcp.duplicate_check_daily.pair_counts@93cea221b7
   - lupin_mcp.duplicate_check_drift.run_pairs@905acf9d60
 ---
@@ -30,7 +30,7 @@ A weekly report on the interim judge. It shows a shift in what the model flags w
 - `finding_judges` reads each finding's `judge_model` from the result files. `triage_table` counts each finding once, by the last verdict logged for it in `verdicts.jsonl`.
 - It gives one row for each judge model: duplicate, extend, distinct, not ruled yet, real of ruled, and how many came from a saved ruling.
 - A finding written before result files named their judge goes in the row `no model recorded`, and the report adds a line saying so.
-- `report` joins the tables. `main` prints it and returns 0. It prints a refusal and returns 3 when the model key, the folder, a date or a file cannot be read. `--baseline-model` has no default; `--model` defaults to the `duplicate check judge model` key.
+- `report` joins the tables. `main` prints it and returns 0. It prints a refusal and returns 3 when the model key, the folder, a date or a file cannot be read. `--baseline-model` has no default; `--model` defaults to the `duplicate check judge model` key. The folder is `--check-dir`, or the one under the checkout named by `--root` (default: the project root). Giving both is refused.
 
 ## Limits
 - The model's own weekly history starts with the first run that records `pairs`. Before that its table has no rows.

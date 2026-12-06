@@ -1076,6 +1076,14 @@ class NotificationsUI {
         // ========================================
         this.QUEUE_EXPAND_STATE_KEY = 'lupin_queue_expand_state';
 
+        // The globe is on the page from the first paint, so its click is wired before start-up,
+        // which takes seconds. The fleet map's requests wait for authentication.
+        this._authReady = new Promise( ( resolve ) => { this._markAuthReady = resolve; } );
+        document.addEventListener( "click", ( ev ) => this._handleFleetMapGlobeClick( ev ) );
+        // The page ships the globe disabled, so no click can land before this listener.
+        const globe = document.getElementById( "fleet-map-globe-btn" );
+        if ( globe ) globe.disabled = false;
+
         // Initialize
         this.init();
     }
@@ -1090,17 +1098,13 @@ class NotificationsUI {
     async init() {
         this.log( "NotificationsUI initializing..." );
 
-        // Run TTS boundary-scan self-test (no-op unless this.debug is truthy).
-        // Covers the 2026-05-22 _truncateAtBoundary rewrite — newline-boundary
-        // truncation for punctuation-free technical lists.
-        this._tts_quick_self_test();
-
         try {
             // Check and clear old cache if needed
             this.validateCache();
             
             // Setup user and authentication
             await this.setupAuthentication();
+            this._markAuthReady();
 
             // Initialize filter UI based on user role
             this.initializeFilterUI();
@@ -1218,6 +1222,8 @@ class NotificationsUI {
         } catch ( error ) {
             this.error( "Initialization failed:", error );
             this.updateStatus( "auth-status", "Initialization failed", "error" );
+            // Release a waiting fleet map: its read then succeeds or shows its own error.
+            this._markAuthReady();
         }
     }
     
@@ -1521,6 +1527,7 @@ class NotificationsUI {
                 this.ttsPreviewEnabled  = !!config.tts_preview_enabled;
                 this.ttsPreviewFraction = config.tts_preview_fraction || 0.25;
                 this.ttsPreviewMinChars = config.tts_preview_min_chars || 100;
+                this.ttsUrgentFloorFraction = config.tts_urgent_floor_fraction || 0;   // row cca07fd3: urgent speaks at this fraction when the slider is 0
 
                 // tts_interaction_mode drives mode-conditional icon rendering for the
                 // per-session DND toggle on each sender card. Added 2026-05-14 evening
@@ -1587,6 +1594,7 @@ class NotificationsUI {
             this.ttsPreviewEnabled  = false;
             this.ttsPreviewFraction = 0.25;
             this.ttsPreviewMinChars = 100;
+            this.ttsUrgentFloorFraction = 0;
 
             this.log( "⚠️ Using default client config (server fetch failed)" );
         }
@@ -2756,20 +2764,14 @@ class NotificationsUI {
             }
             const listenerEmail = ccSenderId.split( '#' )[ 0 ];
 
-            const params = new URLSearchParams( {
-                message     : message,
-                type        : 'user_initiated_message',
-                // Phase 3 §4 — provenance/direction axis (orthogonal to `type`): a
-                // voice/text-in message from the human to a CC session is human_to_ai.
-                // Completes the direction model on the frontend send path.
-                direction   : 'human_to_ai',
-                priority    : 'medium',
-                target_user : listenerEmail,
-                sender_id   : this.currentUserEmail,
-                job_id      : sessionHash,
+            const path = window.LUPIN_OPERATOR_MESSAGE.operatorMessagePath( {
+                text       : message,
+                targetUser : listenerEmail,
+                from       : this.currentUserEmail,
+                jobId      : sessionHash,
             } );
 
-            const response = await this.authedFetch( `/api/notify?${params.toString()}`, {
+            const response = await this.authedFetch( path, {
                 method  : 'POST',
             } );
 
@@ -2778,19 +2780,14 @@ class NotificationsUI {
                 throw new Error( errData.detail || `HTTP ${response.status}` );
             }
 
+            // A 200 can still say nobody got it; the shared rule says which replies are failures.
+            const reply = await response.json().catch( () => ( {} ) );
+            const { failure } = window.LUPIN_OPERATOR_MESSAGE.operatorMessageReceipt( reply );
+            if ( failure !== null ) throw new Error( failure );
+
             this.log( `[CC-VOICE] Sent to session ${sessionHash}: ${message.substring( 0, 80 )}` );
 
-            if ( ccSenderId ) {
-                const outgoing = {
-                    id           : `cc-voice-${sessionHash}-${Date.now()}`,
-                    sender_id    : ccSenderId,
-                    message      : message,
-                    timestamp    : new Date().toISOString(),
-                    time_display : this.getLocalTimeDisplay(),
-                    state        : 'delivered'
-                };
-                this.addNotificationToSenderGroup( outgoing, true );
-            }
+            this._addSentMessageToHistory( [ ccSenderId ], message, reply );
 
             success = true;
 
@@ -2812,6 +2809,31 @@ class NotificationsUI {
                 input.focus();
             }
         }
+    }
+
+    /**
+     * Files the operator's own message on a seat's history card, as an outgoing entry.
+     *
+     * Requires:
+     *     - senderIds holds at least one `email#hash` id, the likelier one first
+     *     - reply, when given, is the send's response body
+     *
+     * Ensures:
+     *     - the entry goes to the first id that already has a card, else to the first id
+     *     - the entry carries the stored row's id, so a history load does not add it again
+     *     - a reply with `delivered: false` marks the entry as not delivered
+     */
+    _addSentMessageToHistory( senderIds, message, reply = {} ) {
+        const senderId = senderIds.find( ( id ) => this.senderGroups.has( id ) ) || senderIds[ 0 ];
+        this.addNotificationToSenderGroup( {
+            id           : reply.notification_id || `cc-voice-${senderId.split( '#' )[ 1 ]}-${Date.now()}`,
+            sender_id    : senderId,
+            message      : message,
+            timestamp    : new Date().toISOString(),
+            time_display : this.getLocalTimeDisplay(),
+            state        : 'delivered',
+            not_delivered: reply.delivered === false
+        }, true );
     }
 
     // ========================================
@@ -3412,6 +3434,8 @@ class NotificationsUI {
                 "cron_job_switch_changed",
                 // Phase 6: the late Haiku forecast of a card. Queue socket only.
                 "prediction_hint_updated",
+                // Fleet map: one seat's card as its answer arrives. Queue socket only.
+                "fleet_report_update",
                 "auth_success",
                 "auth_error",
                 "connect",
@@ -3752,6 +3776,11 @@ class NotificationsUI {
                 case "prediction_hint_updated":
                     // Phase 6: the background Haiku forecast of a card finished.
                     this.handlePredictionHintUpdated( envelope );
+                    break;
+
+                case "fleet_report_update":
+                    // Only an overlay that has been opened takes it; opening reads the snapshot again.
+                    if ( this._fleetMapInstance ) this._fleetMapInstance.handleEvent( envelope );
                     break;
 
                 case "notification_responded":
@@ -5155,7 +5184,7 @@ class NotificationsUI {
      * Returns without speaking when the preview slider is at 0% and the call is not user initiated.
      * An error during playback is logged, not thrown.
      */
-    async playTTS( text, mode, voiceId = null, userInitiated = false ) {
+    async playTTS( text, mode, voiceId = null, userInitiated = false, urgentFloor = false ) {
         // 🔴 ROW aa13fdd7 — 0% MEANS SILENT, AND THIS IS THE SHARED POINT THAT DECIDES IT.
         //
         // Rick, ruling on af01bd4b (2026-09-26): "The only thing that is an issue is
@@ -5178,7 +5207,7 @@ class NotificationsUI {
         // also what the multiplexer does with its `user_initiated` item flag, so the
         // two clients match. DEFAULTING TO FALSE is the point: a new automatic path
         // is silent at 0% without its author having to know this argument exists.
-        if ( this.ttsPreviewFraction === 0 && !userInitiated ) {
+        if ( this.ttsPreviewFraction === 0 && !userInitiated && !urgentFloor ) {
             this.log( `TTS suppressed: slider at 0% and this utterance was not user-initiated — "${text.substring( 0, 40 )}..."` );
             return;
         }
@@ -8350,12 +8379,6 @@ class NotificationsUI {
                 headDiv.appendChild( entry.firstChild );
             }
             entry.appendChild( headDiv );
-
-            // Add proxy ratification link for proxy progress groups
-            const proxyLink = this.createProxyRatifyLink( groupId );
-            if ( proxyLink ) {
-                headDiv.appendChild( proxyLink );
-            }
         }
 
         // Insert at top (newest first)
@@ -8464,60 +8487,6 @@ class NotificationsUI {
         head.classList.remove( 'progress-group-updated' );
         void head.offsetWidth;
         head.classList.add( 'progress-group-updated' );
-    }
-
-    /**
-     * Create a proxy ratification link element for proxy progress group notifications.
-     *
-     * @param {string} groupId - The progress group ID (must start with 'pr-')
-     * @returns {HTMLAnchorElement} - The link element, or null if not a proxy group
-     */
-    createProxyRatifyLink( groupId ) {
-        if ( !groupId || !groupId.startsWith( 'pr-' ) ) return null;
-
-        const link = document.createElement( 'a' );
-        link.className = 'proxy-ratify-link';
-        link.href = '#';
-        link.textContent = 'Open Ratification →';
-        link.setAttribute( 'data-batch-id', groupId );
-
-        const self = this;
-        link.onclick = async function( e ) {
-            e.preventDefault();
-
-            // 1. Call acknowledge endpoint to retire this batch
-            try {
-                const response = await fetch( '/api/proxy/acknowledge', {
-                    method  : 'POST',
-                    headers : self.getAuthHeaders()
-                });
-                if ( !response.ok ) {
-                    console.warn( '[PROXY] Acknowledge response not OK:', response.status );
-                }
-            } catch ( err ) {
-                console.warn( '[PROXY] Acknowledge failed:', err );
-            }
-
-            // 2. Gray out this element + add checkmark
-            const entry = this.closest( '.progress-group-entry' );
-            if ( entry ) {
-                entry.classList.add( 'progress-batch-retired' );
-                const head = entry.querySelector( '.progress-group-head' );
-                if ( head ) {
-                    const check = document.createElement( 'span' );
-                    check.className = 'batch-retired-indicator';
-                    check.textContent = ' ✅';
-                    head.appendChild( check );
-                }
-                // Remove the link itself
-                this.remove();
-            }
-
-            // 3. Open (or focus) ratification page in single tab
-            window.open( '/app/admin/proxy-ratify', 'lupin-proxy-ratify' );
-        };
-
-        return link;
     }
 
     /**
@@ -9956,7 +9925,8 @@ class NotificationsUI {
             'task'    : '📋',
             'progress': '⏳',
             'alert'   : '⚠️',
-            'custom'  : '💬'
+            'custom'  : '💬',
+            'info'    : 'ℹ️'
         };
         const typeIcon = typeIcons[ interaction.type ] || '📋';
 
@@ -18735,7 +18705,7 @@ class NotificationsUI {
      *     - anchorEl is the clicked element; the tooltip is placed beside it
      *     - abstract is markdown text; it is rendered by renderMarkdown, never as raw HTML
      *     - titleOverride is a string, or null to derive the title from the card's message
-     *     - tooltipWhenPaneBlocked is true to use the tooltip while an action-required card owns the pane
+     *     - tooltipWhenPaneBlocked is accepted for its callers and no longer changes the route (row 0c23fb54)
      *
      * Ensures:
      *     - horizontal layout, not inside the action-required card: the pane opens, or closes on a
@@ -18757,8 +18727,10 @@ class NotificationsUI {
         // (center-column cards) still route to the pane, where the guard holds.
         // A link inside the open tooltip also stays in the tooltip, and the 📋 link falls back to it while a
         // card owns the pane, because the pane guard would drop it silently.
-        const isOwnActionRequired = !!indicator.closest( "#action-required-content, .abstract-tooltip" )
-                                    || ( tooltipWhenPaneBlocked && this._actionRequiredInPane === true );
+        // Row 0c23fb54: the card now sits in its own slot above the pane body, so another
+        // notification's abstract opens below it instead of falling back to the tooltip. The
+        // card's own content still uses the tooltip, as before.
+        const isOwnActionRequired = !!indicator.closest( "#action-required-content, .abstract-tooltip" );
 
         // Horizontal layout mode: route to Reading Pane instead of the
         // legacy fixed-position tooltip. Design:
@@ -21258,6 +21230,72 @@ class NotificationsUI {
     }
 
     /**
+     * The shared fleet map overlay, built on first use with this client's own calls.
+     *
+     * Ensures: returns null, with one console error, when the module did not load.
+     */
+    _fleetMap() {
+        if ( this._fleetMapInstance ) return this._fleetMapInstance;
+        const lib = window.LUPIN_FLEET_MAP;
+        if ( !lib ) {
+            console.error( "shared/fleet-map.js did not load: window.LUPIN_FLEET_MAP is missing" );
+            return null;
+        }
+        this._fleetMapInstance = lib.createFleetMap( {
+            doc          : document,
+            request      : ( method, path ) => this._fleetMapRequest( method, path ),
+            approveLinks : () => this._approveLinkLib(),
+            sender       : this._approveLinkSender(),
+            reader       : this._approveLinkReader(),
+            messaging    : this._fleetMapMessaging()
+        } );
+        return this._fleetMapInstance;
+    }
+
+    /**
+     * What the fleet map's message pop-up borrows from this client: sign-in and mic.
+     *
+     * Ensures: `cancelDictation` cancels only the pop-up's own recording, and says whether it did.
+     */
+    _fleetMapMessaging() {
+        const inputId = "fleet-map-message-text";
+        return {
+            from            : () => this.currentUserEmail,
+            sent            : ( senderIds, message, reply ) => this._addSentMessageToHistory( senderIds, message, reply ),
+            dictate         : ( button ) => this.handleSTTButtonClick( inputId, button ),
+            cancelDictation : () => {
+                const active = this.recordingManager.activeRecording;
+                if ( !active || active.contextId !== inputId ) return false;
+                this.recordingManager.cancelRecording();
+                return true;
+            }
+        };
+    }
+
+    /**
+     * One fleet map read, refresh or message.
+     *
+     * Requires: nothing of the caller. A call made during start-up waits for authentication.
+     *
+     * Ensures: resolves with the decoded body on a 2xx answer, and rejects otherwise,
+     * with the HTTP status on the error. A request unanswered for 10 seconds rejects too,
+     * so the overlay never waits on it for good.
+     */
+    async _fleetMapRequest( method, path ) {
+        await this._authReady;
+        const response = await this.authedFetch( path, { method, signal : AbortSignal.timeout( 10_000 ) } );
+        if ( !response.ok ) throw Object.assign( new Error( `HTTP ${response.status}` ), { status : response.status } );
+        return response.json();
+    }
+
+    /** Opens the fleet map when the click landed on the globe button. */
+    _handleFleetMapGlobeClick( ev ) {
+        if ( !ev.target.closest( "#fleet-map-globe-btn" ) ) return;
+        const map = this._fleetMap();
+        if ( map ) map.open();
+    }
+
+    /**
      * Document-level click handler for /api/io/file links (the PPTX download
      * button and any markdown abstract link that points at the same endpoint).
      * Every other click is left untouched. Split out from the listener so the
@@ -21750,9 +21788,8 @@ class NotificationsUI {
         const backBtn = document.getElementById( "content-pane-back" );
         const shell   = document.querySelector( ".content-shell" );
         if ( !pane || !body ) return;
-        // While action-required owns the pane (horizontal mode), suppress abstract/doc
-        // opens — the response card is blocking and keeps the pane (Rick 2026-06-08).
-        if ( this._actionRequiredInPane ) return;
+        // Row 0c23fb54: with an action-required card in the pane, the entry opens in the
+        // body below the card; the card keeps its slot at the top.
 
         // Scroll-position preservation across the closed→open scroll-container
         // handoff (2026-06-06, Rick). When the pane is CLOSED in horizontal mode
@@ -21775,6 +21812,7 @@ class NotificationsUI {
         if ( this._contentPaneHistory.length > 10 ) this._contentPaneHistory.shift();
 
         this._renderContentPaneEntry( { type, payload, title: title || "" } );
+        body.hidden = false;
         pane.hidden = false;
         // Activate the 2-pane split (CSS gates the flex layout on .pane-open).
         // Without this, .content-shell stays block-layout and .container stays
@@ -21876,27 +21914,26 @@ class NotificationsUI {
         const body    = document.getElementById( "content-pane-body" );
         const shell   = document.querySelector( ".content-shell" );
         const titleEl = document.getElementById( "content-pane-title" );
-        if ( !content || !pane || !body || !shell ) return;
+        const slot    = document.getElementById( "content-pane-action-slot" );
+        if ( !content || !pane || !body || !shell || !slot ) return;
 
-        // Stash prior pane state (content entry + divider) so dismiss restores it.
-        const priorEntry = this._contentPaneHistory.length
-            ? this._contentPaneHistory[ this._contentPaneHistory.length - 1 ]
-            : null;
+        // Stash the divider and the card's home so dismiss restores them.
         this._arPaneStash = {
             paneWasOpen   : shell.classList.contains( "pane-open" ),
-            priorEntry    : priorEntry,
             priorRatio    : this._paneSplitRatio,
             homeParent    : content.parentNode,
             homeNextSib   : content.nextSibling,
             sectionDisplay: section ? section.style.display : "",
         };
 
-        // Move the LIVE element into the pane (preserves its handlers + state); clear
-        // any rendered abstract/doc first (stashed above); hide the now-empty home.
-        body.innerHTML = "";
-        body.appendChild( content );
+        // Move the LIVE element (handlers + state intact) into the slot at the top of the
+        // pane. Row 0c23fb54: the body is left alone, so an abstract or document already
+        // showing stays visible below the card. Hide the now-empty home.
+        slot.appendChild( content );
+        slot.hidden = false;
         content.classList.add( "in-reading-pane" );
         if ( section ) section.style.display = "none";
+        body.hidden = this._contentPaneHistory.length === 0;
 
         // Open the pane + force the 50/50 split.
         pane.hidden = false;
@@ -21926,15 +21963,20 @@ class NotificationsUI {
             stash.homeParent.insertBefore( content, stash.homeNextSib || null );
         }
         if ( section ) section.style.display = stash.sectionDisplay || "";
+        const slot = document.getElementById( "content-pane-action-slot" );
+        if ( slot ) slot.hidden = true;
+        const body = document.getElementById( "content-pane-body" );
+        if ( body ) body.hidden = false;
 
         // Restore the divider position (split ratio) FIRST, then the content.
         if ( typeof stash.priorRatio === "number" ) this._paneSplitRatio = stash.priorRatio;
 
-        if ( stash.priorEntry ) {
-            // Re-show whatever abstract/doc was in the pane before, at the restored ratio.
-            this._renderContentPaneEntry( stash.priorEntry );
+        const current = this._contentPaneHistory[ this._contentPaneHistory.length - 1 ];
+        if ( current ) {
+            // Row 0c23fb54: the entry below the card is already rendered; it takes the
+            // whole pane again, at the restored ratio, with no iframe reload.
             const titleEl = document.getElementById( "content-pane-title" );
-            if ( titleEl ) titleEl.textContent = stash.priorEntry.title || "";
+            if ( titleEl ) titleEl.textContent = current.title || "";
             this._applyPaneSplitRatio();
             this._updateToolbarPosition();
         } else {
@@ -21942,6 +21984,8 @@ class NotificationsUI {
             // flex-grow values aren't left at the action-required 50/50 (which would
             // then leak into the next abstract/doc open), THEN close the pane.
             this._applyPaneSplitRatio();
+            // Clear the flag first: with it set, _closeContentPane keeps the pane for the card.
+            this._actionRequiredInPane = false;
             this._closeContentPane();
         }
 
@@ -21988,6 +22032,16 @@ class NotificationsUI {
         const titleEl = document.getElementById( "content-pane-title" );
         const backBtn = document.getElementById( "content-pane-back" );
         const shell   = document.querySelector( ".content-shell" );
+
+        // Row 0c23fb54: while an action-required card is in the pane, close clears only the
+        // content below it. The card and the pane stay.
+        if ( this._actionRequiredInPane ) {
+            if ( body ) { body.innerHTML = ""; body.hidden = true; }
+            if ( titleEl ) titleEl.textContent = "Action Required";
+            if ( backBtn ) backBtn.disabled = true;
+            this._contentPaneHistory = [];
+            return;
+        }
 
         // Obverse of the open-time preservation (2026-06-06, Rick): closing removes
         // .pane-open, handing scroll back from .left-column to the WINDOW — whose
@@ -22412,18 +22466,25 @@ class NotificationsUI {
      */
     async pushSessionTopicNotification( sessionId, topic ) {
         try {
-            await this.authedFetch( '/api/notify', {
-                method  : 'POST',
-                headers : { 'Content-Type': 'application/json' },
-                body    : JSON.stringify( {
-                    message       : topic,
-                    type          : 'custom',
-                    title         : 'action:set_session_topic',
-                    job_id        : sessionId,
-                    priority      : 'low',
-                    suppress_ding : true
-                } )
+            // /api/notify reads every parameter from the query string, and target_user is required:
+            // the listener's account, taken from the seat's voice input as the Send path does.
+            const voiceDiv   = document.querySelector( `.cc-voice-input[data-session-hash="${sessionId}"]` );
+            const ccSenderId = voiceDiv?.getAttribute( 'data-sender-id' ) || '';
+            if ( !ccSenderId.includes( '#' ) ) {
+                this.log( `No listener account for ${sessionId}; session topic not pushed` );
+                return;
+            }
+            const params = new URLSearchParams( {
+                message       : topic,
+                type          : 'custom',
+                title         : 'action:set_session_topic',
+                job_id        : sessionId,
+                priority      : 'low',
+                suppress_ding : 'true',
+                target_user   : ccSenderId.split( '#' )[ 0 ]
             } );
+            const response = await this.authedFetch( `/api/notify?${params.toString()}`, { method : 'POST' } );
+            if ( !response.ok ) throw new Error( `HTTP ${response.status}` );
             this.log( `Pushed session topic notification for ${sessionId}: ${topic}` );
         } catch ( error ) {
             this.log( `Failed to push session topic: ${error.message}` );
@@ -23645,6 +23706,7 @@ class NotificationsUI {
 
         // Add expired badge if applicable
         const expiredBadge = isExpired ? '<span class="expired-badge">EXPIRED</span>' : '';
+        const undeliveredBadge = notification.not_delivered === true ? '<span class="not-delivered-badge">not delivered</span>' : '';
 
         // Build abstract indicator if present and non-empty (for incoming messages only)
         const hasAbstract = !isResponse && notification.abstract && notification.abstract.trim().length > 0;
@@ -23666,19 +23728,13 @@ class NotificationsUI {
             messageDiv.innerHTML = `
                 <div class="progress-group-head">
                     <span class="message-time">${timeStr}</span>
-                    <span class="message-text">${this.renderMarkdownInline( cleanMessage )}${expiredBadge}${abstractIndicator}</span>
+                    <span class="message-text">${this.renderMarkdownInline( cleanMessage )}${expiredBadge}${undeliveredBadge}${abstractIndicator}</span>
                 </div>
             `;
-
-            // Add proxy ratification link for proxy progress groups
-            const proxyLink = this.createProxyRatifyLink( groupId );
-            if ( proxyLink ) {
-                messageDiv.querySelector( '.progress-group-head' ).appendChild( proxyLink );
-            }
         } else {
             messageDiv.innerHTML = `
                 <span class="message-time">${timeStr}</span>
-                <span class="message-text">${this.renderMarkdownInline( cleanMessage )}${expiredBadge}${abstractIndicator}</span>
+                <span class="message-text">${this.renderMarkdownInline( cleanMessage )}${expiredBadge}${undeliveredBadge}${abstractIndicator}</span>
             `;
         }
 
@@ -24199,6 +24255,12 @@ class NotificationsUI {
             for ( const dateString of sortedDates ) {
                 const notifications = dateGroupedData[ dateString ];
                 for ( const notification of notifications ) {
+                    // The user's own stored message: outgoing, and never counted as new.
+                    if ( notification.operator_sent ) {
+                        this.addNotificationToSenderGroup( { ...notification, state: 'delivered' }, true );
+                        continue;
+                    }
+
                     // Always render original notification as incoming (left-aligned)
                     this.addNotificationToSenderGroup( notification, false );
 
@@ -24447,6 +24509,9 @@ class NotificationsUI {
                 break;
             case "custom":
                 typeEmoji = "💡";
+                break;
+            case "info":
+                typeEmoji = "ℹ️";
                 break;
         }
         
@@ -26233,255 +26298,38 @@ class NotificationsUI {
      * @param {object} item - TTS queue item: {id, type, notification, ttsText, addedAt}
      */
     /**
-     * Truncate `text` to roughly `fraction` of its length, extending forward
-     * from the fraction mark to the next natural boundary.
-     *
-     * Algorithm (2026-05-22 — replaces the old sentence-count splitter):
-     *   1. targetPos = ceil( text.length * fraction ) — the character index of
-     *      the desired fraction (e.g. 25% of the message).
-     *   2. Scan FORWARD from targetPos for the first boundary:
-     *        - '\n' newline       — always a boundary. THE TWIST: a list item
-     *                               ends at a newline even with no sentence
-     *                               punctuation, so a newline-separated
-     *                               technical list is cut cleanly instead of
-     *                               read whole.
-     *        - em/en-dash         — always a boundary.
-     *        - '.', '!', '?', ';' — a boundary ONLY when the next char is
-     *                               whitespace or end-of-string. This rejects
-     *                               the internal periods in "3.14", "v0.1.7",
-     *                               "file.py" (followed by a digit/letter).
-     *   3. Cut inclusive of the marker character.
-     *   4. No boundary found → fall back to the next word boundary after
-     *      targetPos, so the preview is never silently expanded to 100%.
-     *
-     * Hyphen-minus '-' is deliberately NOT a boundary — it is ubiquitous
-     * inside compound words and file names (bug-fix-queue, end-to-end) and
-     * would shred list items mid-term.
-     *
-     * Common abbreviations (Mr., e.g., a.m., etc.) are pre-masked with a
-     * length-preserving U+0001 placeholder so their periods never become
-     * false boundaries; the placeholder is restored after slicing. Masking is
-     * length-preserving, so every character index stays valid.
-     *
-     * See: src/rnd/v0.1.7/2026.05.22-tts-limiter-boundary-scan.md
-     *
-     * @param   {string} text     - the full TTS message
-     * @param   {number} fraction - desired fraction in (0, 1)
-     * @returns {string} the truncated, trimmed preview slice
-     */
-    _truncateAtBoundary( text, fraction ) {
-        if ( !text || typeof text !== 'string' ) return '';
-        if ( fraction >= 1 ) return text.trim();
-
-        // Pre-mask common abbreviations so their periods don't become false
-        // boundaries. The placeholder is U+0001 (SOH control char) — never
-        // appears in real TTS text. Masking is length-preserving ("Mr." and
-        // its masked form are the same length), so character indices stay valid.
-        const ABBREVIATIONS = [
-            // Personal titles
-            "Mr.", "Mrs.", "Ms.", "Mx.", "Dr.", "Prof.", "Sr.", "Jr.", "Rev.",
-            // Geographic
-            "St.", "Mt.", "Ft.", "Ave.", "Blvd.", "Rd.",
-            // Discourse
-            "vs.", "e.g.", "i.e.", "etc.", "viz.", "cf.", "No.",
-            // Time
-            "a.m.", "p.m.", "A.M.", "P.M."
-        ];
-        const ABBR_MASK = "";
-
-        let masked = text;
-        ABBREVIATIONS.forEach( abbr => {
-            masked = masked.split( abbr ).join( abbr.replace( /\./g, ABBR_MASK ) );
-        } );
-
-        const targetPos = Math.ceil( masked.length * fraction );
-
-        // Forward scan from the fraction mark for the first boundary.
-        const SENTENCE_TERMINALS = ".!?;";
-        const DASHES             = "—–";   // em-dash, en-dash (NOT hyphen-minus '-')
-        let cut = -1;
-        for ( let i = targetPos; i < masked.length; i++ ) {
-            const ch   = masked[ i ];
-            const next = masked[ i + 1 ];            // undefined at end-of-string
-            if ( ch === "\n" || DASHES.includes( ch ) ) {
-                cut = i;
-                break;
-            }
-            if ( SENTENCE_TERMINALS.includes( ch ) && ( next === undefined || /\s/.test( next ) ) ) {
-                cut = i;
-                break;
-            }
-        }
-
-        let slice;
-        if ( cut !== -1 ) {
-            slice = masked.slice( 0, cut + 1 );
-        } else {
-            // No natural boundary after the fraction mark — fall back to the
-            // next word boundary so the verbosity cut is still honored and the
-            // preview never silently expands back to the full message.
-            const ws = masked.indexOf( " ", targetPos );
-            slice = ( ws === -1 ) ? masked : masked.slice( 0, ws );
-        }
-
-        // Restore the masked abbreviation periods, then trim edge whitespace.
-        return slice.split( ABBR_MASK ).join( "." ).trim();
-    }
-
-    /**
-     * Inline self-test for _truncateAtBoundary. Runs only when this.debug is
-     * truthy. Logs `[TTS-SELFTEST] N/N passed` on success or fails loudly via
-     * console.assert with the offending case. Intended to fire once at init().
-     *
-     * Covers the 2026-05-22 boundary-scan rewrite:
-     *   - newline boundary for punctuation-free technical lists (the twist)
-     *   - sentence-terminal boundary in plain prose
-     *   - decimal / version internal periods are NOT false boundaries
-     *   - em-dash IS a boundary; hyphen-minus is NOT
-     *   - abbreviation periods (Mr.) are NOT false boundaries
-     *   - no-boundary run-on falls back to a word boundary
-     *   - fraction >= 1 returns the whole text
-     */
-    _tts_quick_self_test() {
-        if ( !this.debug ) return;
-
-        const list = "Affected modules below:\nrunning_fifo_queue\ntodo_fifo_queue\nqueue_consumer\nagentic_job_factory\napi_resource_manager";
-
-        const cases = [
-            {
-                name   : "Newline boundary — punctuation-free list cuts at a newline",
-                input  : list,
-                frac   : 0.25,
-                expect : ( got ) => got === "Affected modules below:\nrunning_fifo_queue"
-            },
-            {
-                name   : "Sentence terminal — prose cuts at a period",
-                input  : "First sentence here. Second sentence here. Third sentence here. Fourth one here.",
-                frac   : 0.25,
-                expect : ( got ) => got.endsWith( "." ) && got.length < 80
-            },
-            {
-                name   : "Decimal is not a false boundary",
-                input  : "The value of pi is 3.14159 and it matters here. Next part follows after now.",
-                frac   : 0.25,
-                expect : ( got ) => got.includes( "3.14159" )
-            },
-            {
-                name   : "Em-dash is a boundary",
-                input  : "Alpha beta gamma delta — epsilon zeta eta theta iota kappa lambda mu now.",
-                frac   : 0.25,
-                expect : ( got ) => got.endsWith( "—" )
-            },
-            {
-                name   : "Hyphen-minus is NOT a boundary",
-                input  : "The bug-fix-queue and end-to-end pipeline ran fine. Second sentence here now.",
-                frac   : 0.1,
-                expect : ( got ) => got.indexOf( "-" ) !== -1 && got.endsWith( "." )
-            },
-            {
-                name   : "Abbreviation period is not a false boundary",
-                input  : "Mr. Radio reviewed the plan. Then the team shipped it after lunch today.",
-                frac   : 0.1,
-                expect : ( got ) => got.startsWith( "Mr. Radio" )
-            },
-            {
-                name   : "No-boundary run-on falls back to a word boundary",
-                input  : "one two three four five six seven eight nine ten eleven twelve thirteen",
-                frac   : 0.25,
-                expect : ( got ) => got.split( " " ).length >= 2 && got.length < 30 && !/\s$/.test( got )
-            },
-            {
-                name   : "Fraction >= 1 returns the whole text",
-                input  : "Alpha. Beta. Gamma.",
-                frac   : 1,
-                expect : ( got ) => got === "Alpha. Beta. Gamma."
-            }
-        ];
-
-        let passed = 0;
-        let failed = 0;
-        cases.forEach( ( c, idx ) => {
-            const got = this._truncateAtBoundary( c.input, c.frac );
-            const ok  = c.expect( got );
-            if ( ok ) {
-                passed += 1;
-            } else {
-                failed += 1;
-                console.assert( false, `[TTS-SELFTEST] Case ${idx + 1} "${c.name}" FAILED. Got:`, JSON.stringify( got ) );
-            }
-        } );
-
-        if ( failed === 0 ) {
-            this.log( `[TTS-SELFTEST] ${passed}/${cases.length} passed` );
-        } else {
-            this.log( `[TTS-SELFTEST] ${passed}/${cases.length} passed, ${failed} FAILED — see console.assert output above` );
-        }
-    }
-
-    /**
      * Compute the preview slice for a TTS queue item.
      *
-     * Mutates the item in-place by adding two fields:
-     *   - previewText: text to send for playback (may equal ttsText)
-     *   - stage:       "full" | "preview" | "skip"
+     * The rule and the boundary cut are shared/tts-preview.js, read through
+     * `window.LUPIN_TTS_PREVIEW`, the same code the multiplexer runs.
      *
-     * stage values:
-     *   - "full"    — play the entire ttsText (slider at 100%, opt-out, or short message)
-     *   - "preview" — play the boundary-scan slice (slider at 25/50/75%, message long enough to truncate)
-     *   - "skip"    — slider at 0%, no TTS dispatch; handled upstream in activateNextTTS
+     * Requires:
+     *     - item.ttsText is the text to speak, or empty
+     *     - window.LUPIN_TTS_PREVIEW is published (shared/tts-preview.js loads before init)
      *
-     * Opt-out (stage = "full"):
-     *   - this.ttsPreviewEnabled is false
-     *   - this.ttsPreviewFraction >= 1 (slider at 100%)
-     *   - item.ttsText.length < this.ttsPreviewMinChars (too short to bother)
-     *   - the boundary scan consumes the whole message
-     *
-     * 2026-05-14 evening: preview-and-pause was superseded by preview-and-advance.
-     * `remainderText` is no longer populated — the preview is the only audio that
-     * plays. Runtime slider in `#cc-session-strip` controls the fraction.
-     *
-     * 2026-05-22: sentence-count truncation replaced by a character-position
-     * forward-scan — see _truncateAtBoundary and
-     * src/rnd/v0.1.7/2026.05.22-tts-limiter-boundary-scan.md.
-     *
-     * Logs cost-savings telemetry (per Q10) when a preview cut happens.
+     * Ensures:
+     *     - sets item.stage to "full", "preview" or "skip" and item.previewText to the text to play
+     *       ("" for "skip")
+     *     - sets item.urgentFloor to true when the slider is at 0 and an urgent item still speaks at
+     *       the floor, which lets playTTS past its 0% gate
+     *     - logs cost-savings telemetry to the console when a preview cut happens
+     *     - returns the same item
      */
     _computeTTSPreview( item ) {
-        const text = item.ttsText || '';
+        const text     = item.ttsText || '';
+        const priority = item.notification ? item.notification.priority : undefined;
+        const result   = window.LUPIN_TTS_PREVIEW.computeTtsPreview( text, {
+            fraction            : this.ttsPreviewFraction,
+            enabled             : this.ttsPreviewEnabled,
+            minChars            : this.ttsPreviewMinChars,
+            urgentFloorFraction : this.ttsUrgentFloorFraction,
+        }, priority );
 
-        // Slider at 0%: skip TTS entirely. The notification still appears in
-        // the visible list, but no audio dispatches for this item.
-        if ( this.ttsPreviewFraction === 0 ) {
-            item.previewText = '';
-            item.stage       = 'skip';
-            return item;
-        }
-
-        // Opt-out paths — play the message in full:
-        //   - feature disabled
-        //   - slider at 100% (fraction >= 1) — nothing to truncate
-        //   - message too short to be worth truncating
-        if ( !this.ttsPreviewEnabled
-             || this.ttsPreviewFraction >= 1
-             || text.length < this.ttsPreviewMinChars ) {
-            item.previewText = text;
-            item.stage       = 'full';
-            return item;
-        }
-
-        // Character-position boundary scan (2026-05-22 — replaces the old
-        // sentence-count splitter). See _truncateAtBoundary.
-        const previewText = this._truncateAtBoundary( text, this.ttsPreviewFraction );
-
-        if ( previewText.length >= text.trim().length ) {
-            // The forward scan reached the end of the message — play in full.
-            item.previewText = text;
-            item.stage       = 'full';
-            return item;
-        }
-
-        item.previewText = previewText;
-        item.stage       = 'preview';
+        item.previewText = result.text;
+        item.stage       = result.stage;
+        // At 0 only an urgent item at its floor gets past "skip".
+        if ( this.ttsPreviewFraction === 0 && result.stage !== 'skip' ) item.urgentFloor = true;
+        if ( result.stage !== 'preview' ) return item;
 
         // Cost-savings telemetry (browser console only — Q10 chose local-only)
         this.ttsCostSavings = this.ttsCostSavings || { saved: 0, total: 0, previewsFired: 0 };
@@ -26644,7 +26492,7 @@ class NotificationsUI {
             textToPlay = item.ttsText;
         }
 
-        this.playTTS( textToPlay, this.getCurrentTTSMode(), ttsVoiceId ).catch( error => {
+        this.playTTS( textToPlay, this.getCurrentTTSMode(), ttsVoiceId, false, item.urgentFloor === true ).catch( error => {
             this.error( 'TTS queue: Playback failed:', error );
             this.onTTSPlaybackComplete();  // Move to next item even on error
         } );

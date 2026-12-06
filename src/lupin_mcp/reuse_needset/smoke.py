@@ -1,7 +1,10 @@
 """
-The ten-need drafting smoke: a small live run that measures and sets no pass bar.
+The drafting smoke: a live run that measures and sets no pass bar.
+
+It drafts ten needs unless --total says otherwise.
 
 It takes a test-only kind split and a named commit as arguments and marks every need smoke.
+It runs on Lupin or on any registered repo; --langs names the repo's two languages, the first taking --ts-share.
 It writes the date, host, commit, seconds per call and failure rate beside the drafts.
 A live run goes ahead at any hour.
 """
@@ -16,13 +19,12 @@ import time
 
 from cosa.repo import code_health_settings as chs
 from cosa.repo.doc_lint import model_transport
-from cosa.repo.symindex import build, dups, spec as sp
+from cosa.repo.symindex import build, dups, paths, spec as sp
 from cosa.repo.symindex.candidates import candidate_stage, vector_build, vector_store
 from lupin_mcp.reuse_needset import draft, keys, pool, quota, run, strip
 from lupin_mcp.reuse_needset import errors as er
 
 TOTAL        = 10
-MATCHED      = 8
 NONE         = 2
 SECOND_SYSTEM = "You answer with one JSON object and nothing else."
 CALLS_FILE   = "ledger-calls.jsonl"
@@ -38,6 +40,7 @@ def parse_args( argv ):
         - the root, out dir, source commit, seed, vector folders and the three matched-kind counts are required
         - the kind split is whatever is passed; no default stands in for the real split
         - partner_floor is None, for no screen, unless the caller names the cosine a seed's nearest candidate must reach
+        - total and none default to ten and two; langs defaults to "ts,py"
     """
     ap = argparse.ArgumentParser( description=__doc__ )
     ap.add_argument( "--root",             required=True )
@@ -49,7 +52,10 @@ def parse_args( argv ):
     ap.add_argument( "--near-copy",        required=True, type=int )
     ap.add_argument( "--work-alike",       required=True, type=int )
     ap.add_argument( "--cross-language",   required=True, type=int )
-    ap.add_argument( "--ts-share",         type=float, default=0.6 )
+    ap.add_argument( "--ts-share",         type=float, default=0.6, help="the share of the first of --langs" )
+    ap.add_argument( "--langs",            default="ts,py", help="the repo's two languages, comma-separated; the first takes --ts-share" )
+    ap.add_argument( "--total",            type=int, default=TOTAL )
+    ap.add_argument( "--none",             type=int, default=NONE, help="how many of --total are nothing needs" )
     ap.add_argument( "--parallel",         type=int, default=3 )
     ap.add_argument( "--partner-floor",    type=float, default=None )
     ap.add_argument( "--server",           default="max-plan" )
@@ -116,28 +122,35 @@ class Timed:
         return { "calls": len( rows ), "errors": sum( 1 for c in rows if c[ 2 ] ), "seconds": { "mean": sum( secs ) / len( secs ), "min": min( secs ), "max": max( secs ) } if secs else None }
 
 
-def index_parts( root, index_dir ):
+def index_parts( root, index_dir, context=chs.repo_context ):
     """
     Build the index of a tree and everything the run reads from it.
 
     Requires:
-        - root is a repository root and index_dir a folder to publish the index in
+        - root is a repository root, Lupin's or a registered repo's, and index_dir a folder to publish the index in
+        - context( root ) is chs.repo_context, or a stand-in that raises CodeHealthSettingError for a repo that is not registered
 
     Ensures:
         - returns ( by_id, kept, measures, twins, bodies ) with by_id holding every searchable record
-        - twin ids are the index's own ids, which carry no prefix in the lupin tree
+        - twin ids are the index's own ids, which carry no prefix in the lupin tree and the "<repo>:" prefix in any other
+        - the duplicate finder reads the repo's Dart files too, so a Dart seed can have twins
     Raises:
-        - NeedsetError NOT_LUPIN_TREE when root lacks the lupin layout
+        - NeedsetError NOT_LUPIN_TREE when root is neither the lupin tree nor a registered repo
     """
     root    = pathlib.Path( root )
-    if not build.is_lupin_tree( root ): raise er.NeedsetError( er.NOT_LUPIN_TREE, f"{root}: the strip step resolves ids of the lupin layout only" )
+    lupin   = build.is_lupin_tree( root )
+    if not lupin:
+        try: context( root )
+        except chs.CodeHealthSettingError as e: raise er.NeedsetError( er.NOT_LUPIN_TREE, f"{root}: neither the lupin tree nor a registered repo: {e}" ) from e
     built   = build.build( root, index_dir )
     records, _reader = pool.read_pool_symbols( built[ "gen_dir" ] )
     measures = pool.measure( root, records )
     kept, _dropped = pool.eligible( records, measures )
-    spec    = sp.spec_for( root )
-    found   = dups.find_duplicates( spec, sp.iter_files( spec, spec.py_roots, { ".py" } ), js_files=sp.iter_files( spec, spec.js_roots, set( sp.SCRIPT_SUFFIXES ) ) )
-    twins   = pool.twin_map( found )
+    config, name = sp.repo_keys( root )
+    spec    = sp.spec_for( root, config, name )
+    found   = dups.find_duplicates( spec, sp.iter_files( spec, spec.py_roots, { ".py" } ), js_files=sp.iter_files( spec, spec.js_roots, set( sp.SCRIPT_SUFFIXES ) ),
+                                    dart_files=sp.iter_files( spec, spec.dart_roots, { ".dart" } ), data_root=paths.data_dir( root ) )
+    twins   = pool.twin_map( found, "" if lupin else f"{name}:" )
     return { r[ "id" ]: r for r in records }, kept, measures, twins, strip.bodies_for( kept, root )
 
 
@@ -209,7 +222,7 @@ def smoke_report( args, timed, result, started, finished, host, extras ):
     Summarise one smoke run as measurements.
 
     Ensures:
-        - returns the date, host, source commit, split, seed, extras, and the calls of both models: totals, errors, seconds per call and the same for each model
+        - returns the date, host, source commit, split, languages, seed, extras, and the calls of both models: totals, errors, seconds per call and the same for each model
         - failure_rate is the failed seeds over the seeds tried, with failed seeds listed by reason
         - says in a note that it is a measurement and not a pass bar
     """
@@ -220,7 +233,7 @@ def smoke_report( args, timed, result, started, finished, host, extras ):
     reasons = {}
     for f in failed: reasons[ f[ "reason" ] ] = reasons.get( f[ "reason" ], 0 ) + 1
     return { "format": SMOKE_FORMAT, "smoke": True, "date": finished.isoformat(), "host": host, "source_commit": args.source_commit, "seed": args.seed,
-             "kind_split": kind_split( args ), "ts_share": args.ts_share, "needs": len( result[ "needs" ] ), "model_calls": total[ "calls" ], "call_errors": total[ "errors" ],
+             "kind_split": kind_split( args ), "ts_share": args.ts_share, "langs": args.langs, "needs": len( result[ "needs" ] ), "model_calls": total[ "calls" ], "call_errors": total[ "errors" ],
              "seconds_per_call": total[ "seconds" ], "by_model": { label: timed.summary( label ) for label in ( "draft", "second" ) },
              "seeds_tried": tried, "seeds_failed": len( failed ), "failure_rate": len( failed ) / tried if tried else None, "failed_by_reason": reasons,
              "elapsed_seconds": ( finished - started ).total_seconds(), "extras": extras, "note": "a measurement, not a pass bar" }
@@ -228,7 +241,7 @@ def smoke_report( args, timed, result, started, finished, host, extras ):
 
 def main( argv=None, build_env=None, now=None, clock=time.monotonic, host=None ):
     """
-    Run the smoke: draft ten needs and measure.
+    Run the smoke: draft --total needs, ten by default, and measure.
 
     Requires:
         - build_env( args, set_at, timed ) returns a run.Env whose model calls go through timed.wrap; None means the live env
@@ -240,13 +253,13 @@ def main( argv=None, build_env=None, now=None, clock=time.monotonic, host=None )
         - a live run goes ahead at any hour; no clock check is made
 
     Raises:
-        - NeedsetError KIND_SPLIT_UNSET or QUOTA_INVALID from the split the arguments name
+        - NeedsetError KIND_SPLIT_UNSET or QUOTA_INVALID from the split, the counts or the languages the arguments name
     """
     args  = parse_args( argv )
     now   = ( lambda: datetime.datetime.now( datetime.timezone.utc ) ) if now is None else now
     live  = build_env is None
     start = now()
-    table = quota.plan_quota( TOTAL, MATCHED, NONE, args.ts_share, kind_split( args ) )
+    table = quota.plan_quota( args.total, args.total - args.none, args.none, args.ts_share, kind_split( args ), tuple( args.langs.split( "," ) ) )
     pathlib.Path( args.out_dir ).mkdir( parents=True, exist_ok=True )
     timed = Timed( clock )
     env   = ( live_build_env if live else build_env )( args, start.isoformat(), timed )

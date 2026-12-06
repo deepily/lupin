@@ -1,13 +1,13 @@
 ---
 capability: reuse-merge-gate
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - lupin_mcp.reuse_merge_gate.read_names@7b792933ba
   - lupin_mcp.reuse_merge_gate.read_since@3dca802f66
   - lupin_mcp.reuse_merge_gate.resolve_base@e7a487a057
   - lupin_mcp.reuse_merge_gate.effective_base@4be5903d55
   - lupin_mcp.reuse_merge_gate.added_text_by_file@9ee8144d1c
-  - lupin_mcp.reuse_merge_gate.added_definition_ids@6ba288dc97
+  - lupin_mcp.reuse_merge_gate.added_definition_ids@120bbdb719
   - lupin_mcp.reuse_merge_gate.run@e9dfee2c8e
   - lupin_mcp.reuse_merge_gate.summary@c915c6ed8e
   - lupin_mcp.reuse_merge_gate.main@e350b519c2

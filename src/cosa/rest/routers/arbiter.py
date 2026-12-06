@@ -426,6 +426,8 @@ def put_fleet_size_cap(
           in the response is what the file says, never what the request said
         - a refusal by the INI writer (key absent, or defined twice) surfaces as a
           409 carrying the writer's own message verbatim
+        - where the loaded block sets `cc session fleet operator settings persist`, the
+          value is also kept in the operator file, which a deploy does not reset
 
     The response is a re-read, not an echo, which is what the endpoint exists for. An echo
     makes the response unfalsifiable. It looks identical whether the write reached the
@@ -442,6 +444,7 @@ def put_fleet_size_cap(
     from cosa.rest.dependencies.config import get_config_manager
     from lupin_mcp import fleet_size_cap
     from lupin_mcp import fleet_cap_ini_io
+    from lupin_mcp import fleet_operator_settings
 
     try:
         config_mgr = get_config_manager()
@@ -462,6 +465,9 @@ def put_fleet_size_cap(
     try:
         persisted = fleet_cap_ini_io.write_int_to_disk(
             fleet_size_cap.config_file_path(), fleet_size_cap.FLEET_CAP_KEY, body.cap )
+        fleet_operator_settings.write_value(
+            fleet_size_cap.config_file_path(), fleet_operator_settings.CAP_FIELD, persisted,
+            user.get( "email" ) or user.get( "uid" ) or "unknown" )
     except ( fleet_cap_ini_io.KeyNotFound, fleet_cap_ini_io.KeyDefinedTwice ) as refusal:
         raise HTTPException( status_code=409, detail=str( refusal ) )
     except OSError as failure:
@@ -558,19 +564,23 @@ async def put_skeleton_crew(
     Ensures:
         - the attribution record is written first and the configuration file second
         - a missing key is inserted after the cap maximum line instead of refused
+        - where the loaded block sets `cc session fleet operator settings persist`, the value
+          is also kept in the operator file, which a deploy does not reset
         - a key defined twice answers 409 with the writer's own message, writing nothing
         - an OS error answers 500 naming the cause, and nothing is announced
         - on success the live sessions are told, and a failed broadcast does not fail the flip
         - returns { cap, ceiling, live, skeleton_crew } read back from the file
         - never copies the value into the configuration manager. The file is the one value
     """
-    from lupin_mcp import fleet_cap_ini_io, fleet_size_cap, skeleton_crew
+    from lupin_mcp import fleet_cap_ini_io, fleet_operator_settings, fleet_size_cap, skeleton_crew
     who = user.get( "email" ) or user.get( "uid" ) or "unknown"
     try:
         skeleton_crew.write_state_file( body.on, who )
         fleet_cap_ini_io.write_bool_to_disk(
             skeleton_crew.ini_path(), skeleton_crew.SKELETON_CREW_KEY, body.on,
             insert_after=fleet_size_cap.FLEET_CEILING_KEY )
+        fleet_operator_settings.write_value(
+            skeleton_crew.ini_path(), fleet_operator_settings.SKELETON_FIELD, body.on, who )
     except ( fleet_cap_ini_io.KeyNotFound, fleet_cap_ini_io.KeyDefinedTwice ) as refusal:
         raise HTTPException( status_code=409, detail=str( refusal ) )
     except OSError as failure:

@@ -6,7 +6,7 @@ total, and `urllib.request.urlopen` has none either, so one wedged peer hangs th
 forever and the failure looks like "the server stopped answering", not like a missing argument.
 
 MEASURED 2026-09-30 at 8420e8b0a by an AST census (not a text grep, so multi-line calls and the
-`import requests as http_requests` alias in swe_team/orchestrator.py are read): 18 requests and
+`import requests as ...` alias are read): 18 requests and
 ClientSession sites, plus 3 urlopen sites. The nine untimed sites the row listed already carried
 timeouts at that sha, and the two bare `aiohttp.ClientSession()` in rest/routers/peer.py were the
 only untimed ones left; they now carry a session-level default. Literal numbers were also moved
@@ -48,7 +48,6 @@ _REQUESTS_VERBS = frozenset( { "get", "post", "put", "delete", "patch", "head", 
 # has gone blind, and an empty scan passes every assertion in it.
 _EXPECTED_SITE_FILES = frozenset( {
     "src/cosa/agents/llm_completion.py",               # requests.post + aiohttp.ClientSession
-    "src/cosa/agents/swe_team/orchestrator.py",        # `import requests as http_requests` alias
     "src/cosa/agents/model_window.py",                 # urllib.request.urlopen
     "src/cosa/rest/routers/peer.py",                   # bare-session defaults
 } )

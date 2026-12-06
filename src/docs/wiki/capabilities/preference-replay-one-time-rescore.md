@@ -1,6 +1,6 @@
 ---
 capability: preference-replay-one-time-rescore
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.research.preference_replay.replay_loop.complete_action_summary@f38d9832d6
   - cosa.research.preference_replay.one_time_rescore.read_switches@d54c31e172

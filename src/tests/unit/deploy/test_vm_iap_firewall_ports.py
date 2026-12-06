@@ -60,7 +60,7 @@ def world( tmp_path ):
 
     def run( *args, dry=False, **extra ):
         env = { "PATH": f"{tmp_path}:{os.environ[ 'PATH' ]}", "STUB_CALLS": str( calls ), "STUB_RULES": str( rules ),
-                "LUPIN_GCP_PROJECT_ID": "a-real-looking-project", "HOME": str( tmp_path ), **extra }
+                "LUPIN_GCP_PROJECT_ID": "a-real-looking-project", "LUPIN_VM_DEV_EMAIL": "operator@example.com", "HOME": str( tmp_path ), **extra }
         argv = [ "bash", str( SCRIPT ) ] + ( [ "--dry-run" ] if dry else [] ) + list( args )
         return subprocess.run( argv, capture_output=True, text=True, env=env )
 
@@ -194,7 +194,7 @@ def test_check_dies_when_the_port_list_is_unreadable( world, tmp_path ):
     out = subprocess.run( [ "bash", str( work / "src" / "scripts" / "lupin-vm.sh" ), "firewall", "check" ],
                           capture_output=True, text=True,
                           env={ "PATH": f"{tmp_path}:{os.environ[ 'PATH' ]}", "STUB_CALLS": str( world.calls ),
-                                "STUB_RULES": str( world.rules ), "LUPIN_GCP_PROJECT_ID": "p", "HOME": str( tmp_path ) } )
+                                "STUB_RULES": str( world.rules ), "LUPIN_GCP_PROJECT_ID": "p", "LUPIN_VM_DEV_EMAIL": "operator@example.com", "HOME": str( tmp_path ) } )
     assert out.returncode != 0 and "IAP port list not readable" in out.stderr
 
 
@@ -207,7 +207,7 @@ def test_check_dies_when_the_lib_is_unreadable( world, tmp_path ):
     out = subprocess.run( [ "bash", str( work / "src" / "scripts" / "lupin-vm.sh" ), "firewall", "check" ],
                           capture_output=True, text=True,
                           env={ "PATH": f"{tmp_path}:{os.environ[ 'PATH' ]}", "STUB_CALLS": str( world.calls ),
-                                "STUB_RULES": str( world.rules ), "LUPIN_GCP_PROJECT_ID": "p", "HOME": str( tmp_path ) } )
+                                "STUB_RULES": str( world.rules ), "LUPIN_GCP_PROJECT_ID": "p", "LUPIN_VM_DEV_EMAIL": "operator@example.com", "HOME": str( tmp_path ) } )
     assert out.returncode != 0 and "preflight lib not readable" in out.stderr
 
 
@@ -221,7 +221,7 @@ def test_check_dies_on_a_malformed_port_list( world, tmp_path ):
     out = subprocess.run( [ "bash", str( work / "src" / "scripts" / "lupin-vm.sh" ), "firewall", "check" ],
                           capture_output=True, text=True,
                           env={ "PATH": f"{tmp_path}:{os.environ[ 'PATH' ]}", "STUB_CALLS": str( world.calls ),
-                                "STUB_RULES": str( world.rules ), "LUPIN_GCP_PROJECT_ID": "p", "HOME": str( tmp_path ) } )
+                                "STUB_RULES": str( world.rules ), "LUPIN_GCP_PROJECT_ID": "p", "LUPIN_VM_DEV_EMAIL": "operator@example.com", "HOME": str( tmp_path ) } )
     assert out.returncode != 0 and "could not read the IAP port list" in out.stderr
 
 

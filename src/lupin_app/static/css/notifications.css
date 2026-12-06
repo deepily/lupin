@@ -5121,41 +5121,6 @@
 }
 
 /* ==========================================================================
-   Proxy Ratification Link + Retired Batch (Phase 7)
-   ========================================================================== */
-
-/* Proxy ratification link in progress group */
-.proxy-ratify-link {
-    display: inline-flex;
-    align-items: center;
-    margin-left: 8px;
-    padding: 2px 8px;
-    background: #3b82f6;
-    color: white;
-    text-decoration: none;
-    border-radius: 4px;
-    font-size: 12px;
-    font-weight: 500;
-    cursor: pointer;
-    transition: background 0.2s;
-}
-.proxy-ratify-link:hover {
-    background: #2563eb;
-}
-
-/* Retired batch — grayed out with checkmark */
-.progress-batch-retired .progress-group-head {
-    opacity: 0.5;
-}
-.progress-batch-retired {
-    border-left: 3px solid #a0aec0;
-}
-.batch-retired-indicator {
-    margin-left: 6px;
-    font-size: 14px;
-}
-
-/* ==========================================================================
    CJ Flow Phase 5: Paused / Scheduled / Monopolize States
    ========================================================================== */
 
@@ -5451,11 +5416,26 @@ body[data-layout-mode="horizontal"] .layout-mode-btn {
     padding: 0;
 }
 
-/* Action-required content lifted into the reader pane (Rick 2026-06-08): the pane
-   body already supplies gutters + its own vertical scroll, so drop the section's
-   inner padding and its overflow:hidden clip (and any collapse transition) so the
-   pending-items list flows and scrolls naturally inside the pane. */
-.content-pane-body .section-content.in-reading-pane {
+/* Row 0c23fb54: the lifted action-required card sits in its own slot at the top of the
+   pane, and the abstract or document stays visible in the body below it. Each scrolls on
+   its own; the card may take at most 60% of the pane's height. */
+.content-pane-action-slot[hidden] {
+    display: none;
+}
+.content-pane-action-slot {
+    flex         : 0 1 auto;
+    max-height   : 60%;
+    min-height   : 0;
+    overflow-y   : auto;
+    padding      : 12px 22px;
+    border-bottom: 2px solid #dee2e6;
+    background   : #fff;
+}
+/* Action-required content lifted into the reader pane (Rick 2026-06-08): its slot
+   supplies gutters + its own vertical scroll, so drop the section's inner padding
+   and its overflow:hidden clip (and any collapse transition) so the pending-items
+   list flows and scrolls naturally inside the slot. */
+.content-pane-action-slot .section-content.in-reading-pane {
     padding   : 0;
     max-height: none;
     overflow  : visible;

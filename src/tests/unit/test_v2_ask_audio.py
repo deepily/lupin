@@ -137,7 +137,7 @@ def _pin_stt_ms( monkeypatch, span_seconds=0.2714 ):
     # Replace the module's `time` name, not time.perf_counter itself: the server stack under
     # TestClient calls the real perf_counter too, and a global patch would starve it.
     ticks = iter( [ 100.0, 100.0 + span_seconds ] )
-    monkeypatch.setattr( v2_ask, "time", types.SimpleNamespace( perf_counter=lambda: next( ticks ) ) )
+    monkeypatch.setattr( speech, "time", types.SimpleNamespace( perf_counter=lambda: next( ticks ) ) )
 
 
 # ────────────────────────────────────────────────────────────── the contract
@@ -202,7 +202,7 @@ def test_websocket_id_in_the_form_body_is_ignored( tmp_path, io_rows ):
 def test_io_row_is_written_through_the_shared_speech_helper( tmp_path, io_rows ):
     client = TestClient( _app( FakeFlow(), FakeProvider(), str( tmp_path ) ) )
     _post( client )
-    assert io_rows == [ { "input_type": "stt_wav_ask", "input": TRANSCRIPT, "output_raw": TRANSCRIPT, "output_final": TRANSCRIPT } ]
+    assert io_rows == [ { "input_type": "stt_wav_ask", "input": TRANSCRIPT, "output_raw": TRANSCRIPT, "output_final": TRANSCRIPT, "user": USER } ]
 
 
 # ────────────────────────────────────────────────────────────── statuses before the stream
@@ -234,11 +234,28 @@ def test_422_on_empty_transcript_and_the_flow_is_never_called( tmp_path, io_rows
     assert os.listdir( tmp_path ) == []
 
 
+def test_empty_upload_is_not_refused_here( tmp_path, io_rows ):
+    resp = _post( TestClient( _app( FakeFlow(), FakeProvider(), str( tmp_path ) ) ), content=b"" )
+    assert resp.status_code == 200
+
+
 def test_503_with_retry_after_on_gpu_oom( tmp_path, io_rows ):
     flow = FakeFlow()
     resp = _post( TestClient( _app( flow, FakeProvider( raises=torch.cuda.OutOfMemoryError( "oom" ) ), str( tmp_path ) ) ) )
     assert resp.status_code == 503 and resp.headers[ "retry-after" ] == "5"
     assert resp.json()[ "detail" ] == "Server GPU memory temporarily unavailable. Please retry in a few seconds."
+    assert flow.ask_calls == [] and os.listdir( tmp_path ) == []
+
+
+def test_502_naming_the_upstream_when_the_model_server_answers_a_5xx( tmp_path, io_rows ):
+    """An upstream 5xx is a 502 that names the upstream status and reason."""
+    from cosa.memory.speech_to_text_provider import ModelServerHTTPError
+    upstream = ModelServerHTTPError( "SpeechToTextProvider HTTP returned 500 from x: Internal Server Error",
+                                     status_code=500, reason="Internal Server Error" )
+    flow = FakeFlow()
+    resp = _post( TestClient( _app( flow, FakeProvider( raises=upstream ), str( tmp_path ) ) ) )
+    assert resp.status_code == 502
+    assert resp.json() == { "detail": "The speech model server failed: it answered 500 (Internal Server Error)." }
     assert flow.ask_calls == [] and os.listdir( tmp_path ) == []
 
 
@@ -276,7 +293,7 @@ def test_500_when_the_io_row_insert_fails_and_nothing_is_asked( tmp_path, monkey
 
 
 def test_500_when_reading_the_upload_fails( tmp_path, monkeypatch, io_rows ):
-    """The read is inside the try too; the finally then removes a path that was never set."""
+    """The read is inside the try too; nothing was saved, so nothing is removed."""
     removed = []
     monkeypatch.setattr( speech, "remove_audio_upload", lambda p: removed.append( p ) )
     upload = _upload()
@@ -285,7 +302,7 @@ def test_500_when_reading_the_upload_fails( tmp_path, monkeypatch, io_rows ):
     with pytest.raises( HTTPException ) as caught:
         asyncio.run( _call( FakeFlow(), FakeProvider(), str( tmp_path ), file=upload ) )
     assert caught.value.status_code == 500
-    assert removed == [ None ]
+    assert removed == [], "a failed read saves nothing, so there is no file to remove"
 
 
 # ────────────────────────────────────────────────────────────── line 2 variants
@@ -350,6 +367,8 @@ def test_transcribe_and_ask_both_run_through_run_in_threadpool( tmp_path, monkey
     async def _spy( fn, *a, **k ):
         called.append( threading.current_thread().name )
         return await real( fn, *a, **k )
+    # transcribe and the io row now live in speech.save_and_transcribe; the ask stays in v2_ask
+    monkeypatch.setattr( speech, "run_in_threadpool", _spy )
     monkeypatch.setattr( v2_ask, "run_in_threadpool", _spy )
     provider, flow = FakeProvider(), FakeFlow()
     _post( TestClient( _app( flow, provider, str( tmp_path ) ) ) )
@@ -527,3 +546,13 @@ def test_d4_cancelled_generator_reraises_cancellation( tmp_path, io_rows ):
                 await asyncio.sleep( 0.01 )
             return "cancelled-ask-stuck"
     assert asyncio.run( scenario() ) == "cancelled-ask-finished"
+
+
+@pytest.mark.parametrize( "raises, line", [
+    ( torch.cuda.OutOfMemoryError( "oom" ), "[ERROR] ask-audio transcription failed: CUDA out of memory (after retry)" ),
+    ( RuntimeError( "boom" ),               "[ERROR] ask-audio failed before the ask: boom" ),
+] )
+def test_server_log_line_names_this_door( tmp_path, io_rows, capsys, raises, line ):
+    """The two doors share one step; each keeps its own log lines."""
+    _post( TestClient( _app( FakeFlow(), FakeProvider( raises=raises ), str( tmp_path ) ) ) )
+    assert line in capsys.readouterr().out.splitlines()

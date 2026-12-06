@@ -355,29 +355,6 @@ contract names them.
 - [ ] `"immediately"` / `"now"` / `"none"` normalise to no schedule — a user who says
       "immediately" must keep meaning it.
 
-### Shadow mode — during the migration window, a new command runs shadowed first
-
-A newly registered command is **not flipped live on its first day**. It goes through
-shadow first: the path is exercised and logged, and what it would have done is
-recorded rather than executed. The INI keys carry it per-agent, e.g.
-`swe team trust mode = shadow`, `bug fix expediter trust mode = shadow` in
-`src/conf/lupin-app.ini`, with the ladder documented in `lupin-app-splainer.ini`:
-
-| mode | what happens |
-|---|---|
-| `disabled` | no proxy at all |
-| **`shadow`** | **observe and log only — compute the decision, do not execute it** |
-| `suggest` | surface the suggestion to the user, who still decides |
-| `active` | act automatically at the trust level the agent has earned |
-
-**Default is `shadow` for a reason**: observability first. You get a real trace of
-what the command would have done, on real traffic, before it can do it.
-
-- [ ] New command's trust mode starts at `shadow` in `lupin-app.ini`.
-- [ ] Flip to `suggest`/`active` only after the shadow trace shows the decisions were
-      the ones you wanted — that trace is the evidence, and without it the flip is a
-      guess.
-
 ### Queue Consumer Behavior
 
 - `scheduled_at = None` → immediate execution (default)

@@ -88,7 +88,7 @@ export function renderNotificationItem(
     const head = html`
       <div class="progress-group-head">
         <span class="message-time">${timeText}</span>
-        <span class="message-text">${renderMarkdownInline(notification.message)}${expired ? expiredBadge() : null}${hasAbstract ? abstractIndicator(notification.abstract as string, { title: null }) : null}</span>
+        <span class="message-text">${renderMarkdownInline(notification.message)}${expired ? expiredBadge() : null}${notification.not_delivered === true ? notDeliveredBadge() : null}${hasAbstract ? abstractIndicator(notification.abstract as string, { title: null }) : null}</span>
         <span class="progress-group-toggle" aria-expanded="false" role="button" tabindex="0">▶</span>
       </div>
       <div class="progress-group-history" hidden></div>
@@ -98,12 +98,12 @@ export function renderNotificationItem(
     /* c8 ignore next 4 */ // tagged-template literal: c8 reports phantom branches on each $-interpolation; the runtime path is straight-line and exercised by every test that renders a non-progress-group notification (the inProgressGrp=true branch above is the alternate, also covered).
     const flat = html`
       <span class="message-time">${timeText}</span>
-      <span class="message-text">${renderMarkdownInline(notification.message)}${expired ? expiredBadge() : null}${hasAbstract ? abstractIndicator(notification.abstract as string, { title: null }) : null}</span>
+      <span class="message-text">${renderMarkdownInline(notification.message)}${expired ? expiredBadge() : null}${notification.not_delivered === true ? notDeliveredBadge() : null}${hasAbstract ? abstractIndicator(notification.abstract as string, { title: null }) : null}</span>
     ` as DocumentFragment;
     root.appendChild(flat);
   }
 
-  // B4 (01-D) — per-message active-TTS corner controls (⏸/⏹) + proxy-ratify-link.
+  // B4 (01-D) — per-message active-TTS corner controls (⏸/⏹).
   // Rendered on EVERY incoming bubble (flat + progress-group) but CSS-gated to
   // display:none by default; the active-TTS class driver (NotificationsListRenderer)
   // lights exactly the actively-spoken bubble via `.sender-message.tts-playing`
@@ -115,14 +115,6 @@ export function renderNotificationItem(
     root.appendChild(cornerPauseButton(notification.id_hash));
     root.appendChild(cornerStopButton(notification.id_hash));
   }
-  // Proxy-ratify-link — ONLY for proxy batches (progress_group_id starts with
-  // `pr-`; legacy createProxyRatifyLink gate notifications.js:7168). The click
-  // (delegated, renderer-side) calls apiClient.acknowledgeProxy() + opens the
-  // ratify page via window.open (F-Krishna-BD3 / F-Sam-BD3).
-  if (inProgressGrp && (notification.progress_group_id as string).startsWith("pr-")) {
-    root.appendChild(proxyRatifyLink(notification.progress_group_id as string));
-  }
-
   // WP14 (F8) — prediction-hint thumbs vote. Presence is PURE-DATA: a
   // notification carrying a `prediction_hint` whose confidence clears the gate
   // (≥ PREDICTION_VOTE_MIN_PCT, enforced inside renderPredictionVoteControls)
@@ -147,6 +139,13 @@ export function renderNotificationItem(
   }
 
   return root;
+}
+
+/**
+ * Returns a small badge for a sent message that nobody received.
+ */
+function notDeliveredBadge(): Value {
+  return html`<span class="not-delivered-badge">not delivered</span>` as DocumentFragment;
 }
 
 /**
@@ -178,6 +177,7 @@ function cornerPauseButton(idHash: string): HTMLButtonElement {
 /**
  * Builds a notification's corner stop button, carrying its ID.
  */
+/* c8 ignore next */ // tsx phantom-branch artifact on the declaration line of the file's last function; every line of the body runs.
 function cornerStopButton(idHash: string): HTMLButtonElement {
   const btn = document.createElement("button");
   btn.type                     = "button";
@@ -190,17 +190,3 @@ function cornerStopButton(idHash: string): HTMLButtonElement {
   btn.setAttribute("aria-label", "Stop notification audio");
   return btn;
 }
-
-/**
- * Builds the Open Ratification link for a progress group.
- */
-/* c8 ignore next */ // tsx phantom-branch artifact on the function declaration line: c8 put the only uncovered arm on the function name once the function above it was removed, while every line of the body runs.
-function proxyRatifyLink(groupId: string): HTMLAnchorElement {
-  const link = document.createElement("a");
-  link.className       = "proxy-ratify-link";
-  link.href            = "#";
-  link.textContent     = "Open Ratification →";
-  link.dataset.batchId = groupId;
-  return link;
-}
-

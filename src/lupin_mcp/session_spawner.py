@@ -37,7 +37,8 @@ from lupin_mcp import reap_memento
 from lupin_mcp import reap_branch
 from lupin_mcp import worker_voice_mode
 from cosa.agents.shared import seat_teardown
-from lupin_cli.claude_code.hooks.lib.sessions_dir import sessions_dir
+from lupin_cli.claude_code.hooks.lib.sessions_dir import sessions_dir, iter_bridge_paths
+from lupin_cli.claude_code.hooks.lib.persona_name_hold import write_name_holds
 from cosa.agents.utils.sender_id import detect_project
 from cosa.utils.main_checkout import main_checkout_of, run_git
 from cosa.utils.worktree_venv import provision_worktree_venv
@@ -901,6 +902,12 @@ def spawn_sessions(
     # A one-for-one re-spin may go on while skeleton crew is on. The credit is looked for
     # only when the default gate is in use, so an injected gate keeps its own signature.
     respin_slug = respin_credit.respin_slug( persona_preference, seed_memento, count )
+    seed_text   = ( seed_memento or "" ).strip()
+    seed_file   = os.path.expanduser( seed_text )
+    seed_path   = os.path.abspath( seed_file ) if os.path.isfile( seed_file ) else ""
+    # One line ending ".md" is meant as a path even when no file is there, so a successor that
+    # resolves no memento must still alarm. Any other text is a blob and names no file.
+    seed_expects_memento = bool( seed_path ) or ( seed_text.endswith( ".md" ) and "\n" not in seed_text )
     gate_extra  = {}
     if respin_slug is not None and fleet_gate_fn is default_fleet_gate:
         gate_extra[ "respin_credit_fn" ] = (
@@ -1158,11 +1165,11 @@ def spawn_sessions(
         # IS NOW (spawn time) so the child can stamp it onto its bridge. The
         # arbiter then resolves a finished/dead worker's manager from this frozen
         # SNAPSHOT, never re-deriving the manager session's CURRENT persona (which
-        # drifts as personas recycle). Only set when known (managers may spawn
-        # without a resolved persona — then the child has no snapshot and the
-        # resolver falls back to re-derivation, the legacy behavior).
-        if manager_persona:
-            env[ "COSA_VOICE_SPAWNED_BY_PERSONA" ] = manager_persona
+        # drifts as personas recycle). A manager may spawn without a resolved
+        # persona: the value is then blank, which the launcher does not forward and
+        # the child's hook ignores. Blank rather than absent, because this env is laid
+        # over the manager's own, which holds its parent's persona when it was spawned.
+        env[ "COSA_VOICE_SPAWNED_BY_PERSONA" ] = manager_persona or ""
         # Transport the persona chain to the child — THE missing link that
         # made spawn_sessions(persona_preference=...) a silent no-op for a
         # month (Rio→Krishna repros, root-caused 2026-06-11). The child's
@@ -1171,6 +1178,9 @@ def spawn_sessions(
         chain_csv = persona_chain_csv( persona_preference )
         if chain_csv:
             env[ "COSA_VOICE_PERSONA_CHAIN" ] = chain_csv
+        # A seat with no persona cannot look its memento up, so name the seed file for its
+        # SessionStart. Blank for a text blob, for the same reason as the persona above.
+        env[ "COSA_VOICE_SEED_MEMENTO" ] = seed_path
         # A re-spin hands the launcher the credit it will spend. A spawn that is not a
         # re-spin carries nothing, so the launcher has nothing to spend.
         if respin_slug is not None:
@@ -1240,6 +1250,7 @@ def spawn_sessions(
         "manager_persona"    : manager_persona,
         "collection_topic"   : collection_topic,
         "persona_preference" : persona_preference,
+        "seed_expects_memento" : seed_expects_memento,
         "requested"          : count,
         "dry_run"            : dry_run,
         "model"              : model,
@@ -1269,6 +1280,36 @@ def spawn_sessions(
     }
 
 
+def _iter_session_bridges( session_dir ):
+    """
+    Yield ( path, data ) for each bridge in `session_dir` that holds a JSON object.
+
+    A reap and a persona lookup need bridges whose process is already dead, so no pid is
+    checked here. `session_bridge.iter_live_bridges` drops those.
+
+    Requires:
+        - session_dir is a Path, or any object with a `glob( pattern )` method
+
+    Ensures:
+        - buffer and listener sidecar files are skipped
+        - a file that is unreadable, not text, not JSON or not a JSON object is skipped
+        - yields in glob order
+        - a directory that cannot be listed yields nothing
+        - never raises
+    """
+    from lupin_cli.claude_code.hooks.lib.session_bridge import _load_bridge_object
+    try:
+        candidates = list( iter_bridge_paths( session_dir ) )
+    except OSError:
+        return
+    for path in candidates:
+        try:
+            data = _load_bridge_object( path )
+        except ( ValueError, OSError ):    # ValueError: not a JSON object, or not text at all
+            continue
+        yield path, data
+
+
 def _capture_reap_identity( session_dir: Path, tmux_session: str ) -> Optional[ Dict[ str, Any ] ]:
     """
     Capture { bridge_path, persona, sender_id, session_id } for a soon-to-be-
@@ -1277,17 +1318,7 @@ def _capture_reap_identity( session_dir: Path, tmux_session: str ) -> Optional[ 
     (sender_id + persona both derive from the bridge). Returns None when no
     bridge matches or is unreadable. Never raises.
     """
-    try:
-        candidates = list( session_dir.glob( "cc-*.json" ) )
-    except OSError:
-        return None
-    for path in candidates:
-        if "buffer" in path.name or "listener" in path.name:
-            continue
-        try:
-            data = json.loads( path.read_text() )
-        except ( json.JSONDecodeError, OSError ):
-            continue
+    for path, data in _iter_session_bridges( session_dir ):
         if data.get( "tmux_session" ) != tmux_session:
             continue
         session_id = data.get( "stable_session_id" ) or data.get( "session_id" )
@@ -1435,17 +1466,7 @@ def _resolve_session_persona_name( session_dir, session_id ):
     """
     if not session_id:
         return None
-    try:
-        candidates = list( session_dir.glob( "cc-*.json" ) )
-    except OSError:
-        return None
-    for path in candidates:
-        if "buffer" in path.name or "listener" in path.name:
-            continue
-        try:
-            data = json.loads( path.read_text() )
-        except ( json.JSONDecodeError, OSError ):
-            continue
+    for _path, data in _iter_session_bridges( session_dir ):
         if data.get( "stable_session_id" ) == session_id or data.get( "session_id" ) == session_id:
             persona = data.get( "voice_persona" )
             return persona.get( "name" ) if isinstance( persona, dict ) else persona
@@ -1722,7 +1743,10 @@ def dismiss_sessions(
                     memento_outcomes, branch_alarm, branch_outcomes, seat_trees,
                     seat_tree_notice, remaining,
                     bridges_deleted, holds_cleared,
-                    reconciliation, retained_owner_personas, retained_unmatched }
+                    reconciliation, retained_owner_personas, retained_unmatched,
+                    respin_credits_minted, respin_names_held }
+        - each re-spin persona whose seat this call killed has its name held for 900 seconds,
+          so no draw gives it away before the successor asks for it; `respin_names_held` lists them
         - RE-SPIN RETENTION (4dfb2f3b): a persona named in `respin_personas` is
           reaped normally (tmux kill, bridge unlink, tombstone, hold-clear) but
           its store rows are NOT reconciled — the reconciler is not called for it
@@ -2014,6 +2038,10 @@ def dismiss_sessions(
     except Exception:
         pass
 
+    # The name itself is held too (row 45951930). The bridge unlink below frees it, and the
+    # successor has not booted yet. The credit cannot carry this: the launcher spends it first.
+    respin_names_held = write_name_holds( session_dir, sorted( killed_slugs ), manager_session_id )
+
     for name in reaped_names:
         ident = identities.get( name )
         if not ident:
@@ -2083,7 +2111,8 @@ def dismiss_sessions(
         "reconciliation"     : reconciliation,
         "retained_owner_personas" : sorted( set( retained_slugs ) ),
         "retained_unmatched"      : retained_unmatched,
-        "respin_credits_minted"   : respin_credits_minted
+        "respin_credits_minted"   : respin_credits_minted,
+        "respin_names_held"       : respin_names_held
     }
 
 
@@ -2320,7 +2349,7 @@ def _scan_persona_by_tmux_session( session_dir: Path ) -> Tuple[ Dict[ str, Dict
         if "buffer" in path.name or "listener" in path.name: continue
         try:
             raw = path.read_text()
-        except OSError:
+        except ( OSError, UnicodeDecodeError ):
             unattributable += 1
             continue
         try:

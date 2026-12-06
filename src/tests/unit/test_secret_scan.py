@@ -85,6 +85,22 @@ POSITIVES = [
     ( "short low-entropy password",
       "conf/app.ini",
       "password = hunterdog\n" ),
+
+    # the other arm of the camelCase-name exemption — each of these must still be found
+    ( "unquoted mixed-case token with digits in typescript",
+      "boot.ts",   "    authToken : eyKx7Qm2VbT9rLpWd4sN,\n" ),
+    ( "unquoted mixed-case letters with no word shape in typescript",
+      "boot.ts",   "    authToken : qzKfTbWmRvLdNa,\n" ),
+    ( "quoted camelCase literal in typescript",
+      "boot.ts",   "    authToken : 'readCachedAccessToken',\n" ),
+    ( "unquoted camelCase value in an .ini file",
+      "conf/app.ini", "password = correctHorseBattery\n" ),
+    ( "camelCase value in a URL query string",
+      "boot.ts",   "const u = `${base}?token=readCachedAccessToken`;\n" ),
+    ( "plain lowercase value in typescript",
+      "boot.ts",   "    password : hunterdog,\n" ),
+    ( "camelCase value ending in a digit in typescript",
+      "boot.ts",   "    password : correctHorseBattery9,\n" ),
 ]
 
 
@@ -129,6 +145,10 @@ NEGATIVES = [
     ( "js property wiring",     "queue.js",     "                api_key: notificationState.apiKey\n" ),
     ( "this-property wiring",   "notif.js",     "                authToken: this.authToken,\n" ),
     ( "secret manager NAME",    "history.md",   "  - Secret: `lupin-notification-api-key`\n" ),
+
+    ( "bare camelCase name in typescript", "boot.ts", "    authToken : readCachedAccessToken,\n" ),
+    ( "bare camelCase name in javascript", "queue.js", "    authToken: readCachedAccessToken\n" ),
+    ( "bare camelCase name in python",     "svc.py",   "    auth_token = readCachedAccessToken\n" ),
 ]
 
 
@@ -211,6 +231,45 @@ def _scan_once( ref, root ):
     if key not in _SCAN_MEMO:
         _SCAN_MEMO[ key ] = secret_scan.scan_ref( ref, cwd=root )
     return _SCAN_MEMO[ key ]
+
+
+def _scan_recorded_tip( recorded, root ):
+    """
+    Scan the commit the record was made from, labelled with the ref name the record used.
+
+    The recorded commit never moves, so the fingerprint and the counts change only when the
+    detector or the record does. The fingerprint hashes each finding's origin, which holds the
+    ref name, so the sha prefix is put back to that name.
+
+    Requires:
+        - recorded holds scanned_ref and scanned_ref_sha, and the sha is readable under root
+
+    Ensures:
+        - returns the masked findings of scanned_ref_sha, each origin reading <scanned_ref>:<path>
+    """
+    sha, name = recorded[ "scanned_ref_sha" ], recorded[ "scanned_ref" ]
+    return [ ( name + origin.removeprefix( sha ), lineno, key, length, digest ) for origin, lineno, key, length, digest in _scan_once( sha, root ) ]
+
+
+def _assert_published_tip_is_triaged( recorded, root ):
+    """
+    Refuse a published tip that carries a finding nobody has triaged.
+
+    Requires:
+        - recorded holds scanned_ref and branch_accepted, a mapping of masked row to reason
+
+    Ensures:
+        - passes when every finding at scanned_ref, as it stands now, is a key of branch_accepted
+        - skips when the ref cannot be read
+
+    Raises:
+        - AssertionError naming each untriaged row, masked
+    """
+    _require_ref( recorded[ "scanned_ref" ], root )
+    accepted, _unjustified = accepted_rows_and_unjustified( recorded )
+    untriaged = sorted( _masked_rows( secret_scan.scan_ref( recorded[ "scanned_ref" ], cwd=root ) ) - accepted )
+    steps = _clear_the_red_steps( recorded, root )
+    assert not untriaged, _branch_triage_message( untriaged, steps, recorded, recorded[ "scanned_ref" ] )
 
 
 # 🔴 THE HOLD IS A DECLARED FACT, NOT A DERIVED ONE — set False only when the postgres
@@ -434,16 +493,16 @@ def _rescan_red_message( what, steps, detector_now, ref_now, measured, recorded 
     )
 
 
-def _branch_triage_message( untriaged, steps, recorded ):
+def _branch_triage_message( untriaged, steps, recorded, ref=None ):
     """
-    The branch-triage red's message.
+    The triage red's message, for the working branch, or for ref when one is given.
 
     ⚠️ Its TRIAGE instruction is deliberately NOT gated: adding a triaged row with a
     one-line reason is triage, which the hold asks for. The hold separates TRIAGE from
     RECORDING A SCAN, not writes from reads (Mr Radio's ruling, 2026-08-30).
     """
     return (
-        f"{len( untriaged )} finding(s) on {recorded[ 'branch_ref' ]} have never been triaged. "
+        f"{len( untriaged )} finding(s) on {ref or recorded[ 'branch_ref' ]} have never been triaged. "
         "Values are masked — key, path and a truncated digest, never the secret:\n"
         + chr( 10 ).join( "    " + row for row in untriaged )
         + "\n\nIf one is real, remove it and read it from the environment or the secret store. "
@@ -512,6 +571,8 @@ def _render_every_red_under_a_hold():
                 "THE DETECTOR CHANGED", steps, "sha-a", "sha-b", "sha-c", recorded ),
             "test_the_branch_we_commit_to_carries_no_untriaged_finding" : _branch_triage_message(
                 [ "a|masked|row" ], steps, recorded ),
+            "_assert_published_tip_is_triaged" : _branch_triage_message(
+                [ "a|masked|row" ], steps, recorded, recorded[ "scanned_ref" ] ),
         }
 
 
@@ -653,15 +714,16 @@ def test_a_detector_change_forces_a_full_rescan():
     WHY IT IS NOT AN HONOUR SYSTEM. "What stops someone updating the pinned hash without
     running the scan?" — Mr Radio, and he was right to ask. A recorded hash proves nothing
     on its own. So this test does not compare hashes at all: it RE-RUNS the scan over the
-    published ref every time and checks the recorded fingerprint against what it just
+    recorded commit every time and checks the recorded fingerprint against what it just
     measured. The only way to write a fingerprint that passes is to have scanned.
 
     An earlier version of this test skipped the scan when the recorded detector hash still
     matched. That was the hole: paste the new hash and the skip fires. It was removed
     rather than argued with, and the cost is the ~5s this test spends re-scanning.
 
-    It goes red whenever origin/main moves, by design. Pushes here are rare and gated, and
-    a moved public tip is exactly when somebody should look again.
+    A moved origin/main does not redden it. It once did, by scanning the moving ref against
+    line numbers. Each push and each older base then went red with nothing new to look at.
+    The moved tip is watched by test_the_published_tip_carries_no_untriaged_finding.
 
     The planted positives above are the other half: a detector change that BLINDS the
     scanner turns several of them red regardless of what is recorded here. This test is
@@ -670,18 +732,16 @@ def test_a_detector_change_forces_a_full_rescan():
     """
     import hashlib
     import json
-    import subprocess
 
     root     = cu.get_project_root()
     scanner  = root + "/src/scripts/secret_scan.py"
     record   = root + "/src/tests/unit/fixtures/secret_scan_last_full_scan.json"
     recorded = json.load( open( record ) )
 
-    _require_ref( recorded[ "scanned_ref" ], root )
+    _require_ref( recorded[ "scanned_ref_sha" ], root )
 
     detector_now = hashlib.sha256( open( scanner, "rb" ).read() ).hexdigest()
-    ref_now      = subprocess.run( [ "git", "rev-parse", recorded[ "scanned_ref" ] ], cwd=root,
-                                   capture_output=True, text=True ).stdout.strip()
+    ref_now      = recorded[ "scanned_ref_sha" ]
 
     steps = _clear_the_red_steps( recorded, root )
 
@@ -700,12 +760,9 @@ def test_a_detector_change_forces_a_full_rescan():
     # the other — one is about WHAT the red says, the other about whether its FIX may be
     # acted on — so both are kept. The helper degrades to the plain recorded steps now that
     # the hold is gone, which is exactly what its docstring promises.
-    causes = [ ]
-    if detector_now != recorded[ "detector_sha256" ]: causes.append( "THE DETECTOR CHANGED" )
-    if ref_now      != recorded[ "scanned_ref_sha" ]: causes.append( "THE PUBLISHED TIP MOVED" )
-    what = " AND ".join( causes ) or "THE RECORDED SCAN DOES NOT MATCH WHAT THIS SCANNER MEASURES"
+    what = "THE DETECTOR CHANGED" if detector_now != recorded[ "detector_sha256" ] else "THE RECORDED SCAN DOES NOT MATCH WHAT THIS SCANNER MEASURES"
 
-    findings = _scan_once( recorded[ "scanned_ref" ], root )
+    findings = _scan_recorded_tip( recorded, root )
     measured = _scan_fingerprint( findings )
     assert measured == recorded.get( "scan_fingerprint" ), _rescan_red_message(
         what, steps, detector_now, ref_now, measured, recorded )
@@ -714,6 +771,58 @@ def test_a_detector_change_forces_a_full_rescan():
     # test_the_recorded_counts_are_derived_from_the_same_scan below. It was moved because
     # an assertion placed behind this one never runs while this one is red, and the failing
     # SET reads identically whether the guard passed, failed, or was never reached.
+
+
+def test_the_published_tip_carries_no_untriaged_finding():
+    """
+    What a stranger can read right now holds no finding outside the accepted set.
+
+    This is the check that follows origin/main as it moves. A push that adds no new
+    credential-shaped value stays green; one that does goes red and names the row, masked.
+    """
+    _assert_published_tip_is_triaged( _recorded_for_gate(), cu.get_project_root() )
+
+
+def _tip_after_a_newer_commit( tmp_path, line ):
+    """
+    Build a scratch repo, record its first commit, then add a newer commit holding line.
+
+    Ensures:
+        - returns ( recorded, root ): the record names the first commit and the ref `published`, which is at the newer one
+    """
+    import subprocess
+
+    def git( *args ):
+        return subprocess.run( [ "git", "-C", str( tmp_path ), "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                                 "-c", "core.hooksPath=/dev/null", *args ], check=True, capture_output=True, text=True ).stdout.strip()
+
+    git( "init", "-q", "-b", "published" )
+    ( tmp_path / "first.py" ).write_text( "x = 1\n" )
+    git( "add", "-A" ); git( "commit", "-q", "-m", "recorded" )
+    first = git( "rev-parse", "HEAD" )
+    ( tmp_path / "later.py" ).write_text( line + "\n" )
+    git( "add", "-A" ); git( "commit", "-q", "-m", "newer" )
+    recorded = { "scanned_ref": "published", "scanned_ref_sha": first, "branch_ref": "published", "branch_accepted": {}, "_how_to_clear_the_red": [ "triage it" ] }
+    return recorded, str( tmp_path )
+
+
+def test_an_untriaged_finding_on_a_commit_newer_than_the_record_reddens_the_tip_check( tmp_path ):
+    # assembled from pieces, so this file's own text carries no finding for the branch scan
+    key, value     = "DB_PASS" + "WORD", "Zq9x7" + "Lm2Pv8Kd4"
+    recorded, root = _tip_after_a_newer_commit( tmp_path, f'{key} = "{value}"' )
+    with pytest.raises( AssertionError ) as red:
+        _assert_published_tip_is_triaged( recorded, root )
+    assert f"later.py|{key}|" in str( red.value ) and value not in str( red.value )
+
+
+def test_a_newer_commit_with_no_finding_leaves_the_tip_check_green( tmp_path ):
+    recorded, root = _tip_after_a_newer_commit( tmp_path, "y = 2" )
+    _assert_published_tip_is_triaged( recorded, root )
+
+
+def test_the_record_scan_reads_the_recorded_commit_not_the_moved_ref( tmp_path ):
+    recorded, root = _tip_after_a_newer_commit( tmp_path, "DB_PASS" + "WORD = " + '"Zq9x7' + 'Lm2Pv8Kd4"' )
+    assert _scan_recorded_tip( recorded, root ) == []
 
 
 def test_the_recorded_counts_are_derived_from_the_same_scan():
@@ -738,8 +847,8 @@ def test_the_recorded_counts_are_derived_from_the_same_scan():
     record   = root + "/src/tests/unit/fixtures/secret_scan_last_full_scan.json"
     recorded = json.load( open( record ) )
 
-    _require_ref( recorded[ "scanned_ref" ], root )
-    findings = _scan_once( recorded[ "scanned_ref" ], root )
+    _require_ref( recorded[ "scanned_ref_sha" ], root )
+    findings = _scan_recorded_tip( recorded, root )
 
     # 🔴 THE FINGERPRINT PROVES A RE-SCAN HAPPENED. IT PROVES NOTHING ABOUT A TRIAGE.
     # Measured 2026-08-30 (row d8683a66): `distinct_values_at_tip` and

@@ -1,6 +1,6 @@
 ---
 capability: answer-history-arm
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.agents.prediction_engine.answer_history_forecast.answer_history_enabled@9bc9af68c9
   - cosa.agents.prediction_engine.answer_history_forecast.approx_tokens@9a2d98df73

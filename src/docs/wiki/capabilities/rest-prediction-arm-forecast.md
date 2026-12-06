@@ -1,6 +1,6 @@
 ---
 capability: rest-prediction-arm-forecast
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.rest.postgres_models.PredictionArmForecast@93545840d9
   - cosa.rest.db.repositories.arm_forecast_repository.displayed_arm_for@7f4ce09bae

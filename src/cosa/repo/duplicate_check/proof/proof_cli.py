@@ -16,11 +16,13 @@ import time
 
 import cosa.utils.util as cu
 from cosa.repo.doc_lint import harness_runner, model_transport
+from cosa.utils.file_hash import file_sha256
 from cosa.repo.labelling import packets as lb_packets
 from cosa.repo.duplicate_check import blind, extract, frozen, judge, structural
 from cosa.repo import code_health_settings as chs
 from cosa.repo.duplicate_check import config as cfg_mod
 from cosa.repo.duplicate_check.proof import label_load, label_prep, proof_run
+from cosa.repo.symindex import paths as sx_paths
 from cosa.repo.symindex import spec as sp
 
 KEY_DIR          = "key"
@@ -213,6 +215,8 @@ def staged_pairs( root, defs, rewrites, cfg, jscpd=structural.run_jscpd ):
 
     Ensures:
         - runs jscpd over the staged script files, and dups over the staged Python and script files, once each, and merges them with clone_pairs
+        - with Dart in the pool, jscpd also reads the dart format, dups also runs over the staged Dart files, and the analyzer's scratch
+          project is under the data folder of root, never under the staged tree
         - dups gets every staged definition, not only those of min_nodes nodes or more, because it numbers a repeated name ~2 before its own cut
         - returns those pairs with each id mapped back to its pool id; a pair touching a staged definition the pool does not hold is left out
 
@@ -224,7 +228,9 @@ def staged_pairs( root, defs, rewrites, cfg, jscpd=structural.run_jscpd ):
         base   = pathlib.Path( tmp.name )
         files  = sorted( { rel for rel, _, _ in where } )
         paths  = [ base / f for f in files ]
-        report = extract.extract_tree( tmp.name, paths, "server" )
+        dart_at = [ p for p in paths if p.name.endswith( extract.DART_SUFFIXES ) ]
+        data    = sx_paths.data_dir( root ) if dart_at else None
+        report  = extract.extract_tree( tmp.name, paths, "server", data )
         every  = report[ "definitions" ]
         staged = [ d for d in every if d[ "nodes" ] >= cfg[ "min_nodes" ] ]
         found  = { ( d[ "file" ], d[ "line" ], d[ "end_line" ] ) for d in staged }
@@ -235,9 +241,15 @@ def staged_pairs( root, defs, rewrites, cfg, jscpd=structural.run_jscpd ):
         js_all = [ d for d in every if d[ "file" ].endswith( extract.SCRIPT_SUFFIXES ) ]
         py_at  = [ p for p in paths if p.name.endswith( ".py" ) ]
         js_at  = [ p for p in paths if p.name.endswith( extract.SCRIPT_SUFFIXES ) ]
-        merged = structural.clone_pairs( structural.parse_jscpd( jscpd( tmp.name, [ TREE_PREFIX, NEW_PREFIX ], cfg ), js, cfg[ "clone_cover" ] ),
-                                         structural.python_clones( spec, py_at, py, cfg[ "min_nodes" ], repeated=report[ "repeated_ids" ] ),
-                                         structural.script_clones( spec, js_at, js_all, cfg[ "min_nodes" ], repeated=report[ "repeated_ids" ] ) )
+        dart   = [ d for d in staged if d[ "file" ].endswith( extract.DART_SUFFIXES ) ]
+        formats = { "formats": structural.JSCPD_DART } if dart_at else {}
+        found_by = [ structural.parse_jscpd( jscpd( tmp.name, [ TREE_PREFIX, NEW_PREFIX ], cfg, **formats ), js + dart, cfg[ "clone_cover" ] ),
+                     structural.python_clones( spec, py_at, py, cfg[ "min_nodes" ], repeated=report[ "repeated_ids" ] ),
+                     structural.script_clones( spec, js_at, js_all, cfg[ "min_nodes" ], repeated=report[ "repeated_ids" ] ) ]
+        if dart_at:
+            dart_all = [ d for d in every if d[ "file" ].endswith( extract.DART_SUFFIXES ) ]
+            found_by.append( structural.dart_clones( spec, dart_at, dart_all, data, cfg[ "min_nodes" ], repeated=report[ "repeated_ids" ] ) )
+        merged = structural.clone_pairs( *found_by )
     to_pool = { d[ "id" ]: where.get( ( d[ "file" ], d[ "line" ], d[ "end_line" ] ) ) for d in every }
     out     = []
     for p in merged:
@@ -263,16 +275,17 @@ def structural_source( root, rewrites, cfg, jscpd=structural.run_jscpd ):
     return pairs
 
 
-def build_spec( run, mono_defs, distractors, labels, failures, provenance, unsure_pairs ):
+def build_spec( run, mono_defs, distractors, labels, failures, provenance, unsure_pairs, excluded=None ):
     """
     Assemble the spec proof_run takes.
 
     Requires:
         - run is load_run's result; labels is { pair key: bool }; failures is plant_failures' list
         - provenance is label_load.fingerprints' result; unsure_pairs is label_load.unsure_pair_keys' list
+        - excluded is None or label_state's excluded map
 
     Ensures:
-        - returns { planted, monolith_defs, monolith_pairs, distractors, seed, labels, plant_failures, provenance, unsure_pairs }, the seed being the key's
+        - returns { planted, monolith_defs, monolith_pairs, distractors, seed, labels, plant_failures, provenance, unsure_pairs, excluded }, the seed being the key's
 
     Raises:
         - ValueError from monolith_spec or check_originals
@@ -280,10 +293,10 @@ def build_spec( run, mono_defs, distractors, labels, failures, provenance, unsur
     check_originals( run[ "planted" ], distractors )
     return { "planted": run[ "planted" ], "monolith_defs": mono_defs, "monolith_pairs": monolith_spec( run[ "items" ], mono_defs ),
              "distractors": distractors, "seed": run[ "seed" ], "labels": labels, "plant_failures": failures,
-             "provenance": provenance, "unsure_pairs": unsure_pairs }
+             "provenance": provenance, "unsure_pairs": unsure_pairs, "excluded": excluded or {} }
 
 
-def label_state( labels_paths, key_path, rulings, third_path=None, supplement=None ):
+def label_state( labels_paths, key_path, rulings, third_path=None, supplement=None, exclusions=None ):
     """
     Read the reviewers' labels and say whether the proof can use them.
 
@@ -291,10 +304,12 @@ def label_state( labels_paths, key_path, rulings, third_path=None, supplement=No
         - labels_paths is a list of zero, one or two labels files; rulings is None or { pair key: bool }
         - third_path is None or the third rater's labels file, read only when there are two files
         - supplement is None or as label_load.supplement_rows takes it, read only when there are two files
+        - exclusions is None or { pair key: reason } of unresolved pairs to leave out
 
     Ensures:
         - returns { counts, labels, failures, owed }: counts per file, the supplement's files included; labels is resolved_labels' dict, or None with the reason in owed
         - failures is plant_failures' list when there are two files, else []
+        - with exclusions and labels resolved, also excluded: { pair key: { reason, leanings } }, leanings being { labels file: same job or not } of every rater of the pair
     """
     run      = load_run( pathlib.Path( key_path ).parent.parent )
     each     = [ label_load.pair_key_labels( p, key_path ) for p in labels_paths ]
@@ -304,10 +319,16 @@ def label_state( labels_paths, key_path, rulings, third_path=None, supplement=No
     try:
         if supplement is not None: counts.update( { str( p ): len( label_load.pair_key_labels( p, supplement[ "key" ] ) ) for p in supplement[ "labels" ] } )
         if supplement is not None and supplement.get( "third" ) is not None: counts[ str( supplement[ "third" ] ) ] = len( label_load.third_votes( supplement[ "third" ], supplement[ "key" ] ) )
-        labels = label_load.resolved_labels( labels_paths[ 0 ], labels_paths[ 1 ], key_path, rulings, third_path, supplement )
+        labels = label_load.resolved_labels( labels_paths[ 0 ], labels_paths[ 1 ], key_path, rulings, third_path, supplement, exclusions or () )
     except ValueError as e:
         return { "counts": counts, "labels": None, "failures": failures, "owed": str( e ) }
-    return { "counts": counts, "labels": labels, "failures": failures, "owed": None }
+    state = { "counts": counts, "labels": labels, "failures": failures, "owed": None }
+    if exclusions:
+        files = [ ( p, key_path ) for p in [ *labels_paths, third_path ] if p is not None ]
+        if supplement is not None: files += [ ( p, supplement[ "key" ] ) for p in [ *supplement[ "labels" ], supplement.get( "third" ) ] if p is not None ]
+        said  = [ ( str( p ), label_load.pair_key_labels( p, key ) ) for p, key in files ]
+        state[ "excluded" ] = { k: { "reason": why, "leanings": { path: of[ k ] for path, of in said if k in of } } for k, why in exclusions.items() }
+    return state
 
 
 def trial_state( labels_paths, key_path ):
@@ -348,21 +369,26 @@ def read_supplement( key, labels, trial=False, third=None ):
     return { "key": key, "labels": list( labels ), **( { "third": third } if third is not None else {} ) }
 
 
-def base_wiring( cache_dir, structural_pairs, parallel, client ):
+def base_wiring( cache_dir, structural_pairs, parallel, client, root=None ):
     """
     Build the wiring the proof and the daily check share, short of the ledger.
 
     Requires:
         - cache_dir is the vectors folder; structural_pairs is the callable judge_all takes; parallel is an int of 1 or more; client embeds bodies
+        - root is None for the project root, or the checkout of the repo being judged
 
     Ensures:
         - returns { client, cache_dir, scrub, structural_pairs, backend, parallel, frozen_path, live, data_dir, clock }
-        - the backend is the Claude Code one, the scrub list is the frozen arm labels' own, and the data root is the code-health data folder under the fleet data root
-        - writes nothing
+        - the backend follows root's repo's `model transport` setting: the Claude Code one for claude, the default, and the agy one for agy
+        - the scrub list is the frozen arm labels' own, and the data root is root's code-health data folder under the fleet data root
+        - writes nothing; an agy backend pins the agy binary for the process
+
+    Raises:
+        - CodeHealthSettingError naming the key for a model transport other than claude or agy
     """
     return { "client": client, "cache_dir": pathlib.Path( cache_dir ), "scrub": blind.scrub_tokens( frozen.ARM_LABELS ), "structural_pairs": structural_pairs,
-             "backend": judge.MaxPlanBackend(), "parallel": parallel, "frozen_path": frozen.frozen_path(), "live": frozen.live_config(),
-             "data_dir": str( chs.data_dir( cu.get_project_root() ) ), "clock": lambda: time.strftime( "%Y-%m-%dT%H:%M:%S%z" ) }
+             "backend": judge.backend_for( chs.checkout_model_transport( root ) ), "parallel": parallel, "frozen_path": frozen.frozen_path(), "live": frozen.live_config(),
+             "data_dir": str( chs.data_dir( cu.get_project_root() if root is None else root ) ), "clock": lambda: time.strftime( "%Y-%m-%dT%H:%M:%S%z" ) }
 
 
 def live_parts( root, run_dir, cfg, parallel, prep_wiring=label_prep.live_wiring, monolith=label_prep.monolith_definitions, jscpd=structural.run_jscpd ):
@@ -376,13 +402,17 @@ def live_parts( root, run_dir, cfg, parallel, prep_wiring=label_prep.live_wiring
     Ensures:
         - returns { run, mono_defs, distractors, wiring }; wiring holds every key judge_all and proof_run read except labels, which live in the spec, and ledger, which proof_ledger makes on a real run
         - the distractors are label_prep's server and client definitions
+        - mono_defs is empty and no monolith is read when root is not a Lupin checkout
+        - the data folder is root's own
         - writes nothing: no folder, no ledger
     """
     run       = load_run( run_dir )
     prep      = prep_wiring( root, pathlib.Path( run_dir ) / VECTORS_DIR )
-    tmp, mono = monolith( root, cfg[ "min_nodes" ] )
-    tmp.cleanup()
-    wiring    = base_wiring( pathlib.Path( run_dir ) / VECTORS_DIR, structural_source( root, rewrite_sources( run_dir, run[ "planted" ] ), cfg, jscpd ), parallel, prep[ "client" ] )
+    mono      = []
+    if sp.is_lupin_tree( root ):                    # the monolith is Lupin's own file; no other repo has that stratum
+        tmp, mono = monolith( root, cfg[ "min_nodes" ] )
+        tmp.cleanup()
+    wiring    = base_wiring( pathlib.Path( run_dir ) / VECTORS_DIR, structural_source( root, rewrite_sources( run_dir, run[ "planted" ] ), cfg, jscpd ), parallel, prep[ "client" ], root )
     return { "run": run, "mono_defs": mono, "distractors": [ *prep[ "server_defs" ], *prep[ "client_defs" ] ], "wiring": wiring }
 
 
@@ -496,6 +526,7 @@ def main( argv=None, make_parts=live_parts, run_proof=proof_run.proof_run ):
 
     Requires:
         - argv holds --run-dir, up to two --labels files, optionally --rulings (a JSON file of { pair key: bool }), --third-labels,
+          --exclusions (a JSON file of { pair key: reason }, each pair an unresolved disagreement, left out of the proof and written to its record),
           --export-third, --trial, --parallel, --claude-cli-path and --check
         - --reuse-fixtures-from-other-judge accepts a run folder planted under another config_sha, so the same fixtures and labels are judged under the live config;
           the record's provenance then names the config the fixtures were planted under; without it such a folder is refused
@@ -526,8 +557,10 @@ def _main( argv, make_parts, run_proof, out ):
     """Do main's work, printing each JSON record to out."""
     parser = argparse.ArgumentParser( description="Check or run the Phase 2 semantic duplicate proof." )
     parser.add_argument( "--run-dir", required=True )
+    parser.add_argument( "--root", default=None )          # the checkout of the repo to prove; None is the project root
     parser.add_argument( "--labels", action="append", default=[] )
     parser.add_argument( "--rulings", default=None )
+    parser.add_argument( "--exclusions", default=None )
     parser.add_argument( "--third-labels", default=None )
     parser.add_argument( "--supplement-key", default=None )
     parser.add_argument( "--supplement-labels", action="append", default=[] )
@@ -554,15 +587,17 @@ def _main( argv, make_parts, run_proof, out ):
         path  = lb_packets.export_subset_packet( run_dir / PACKETS_DIR, items, args.export_third, load_run( run_dir )[ "seed" ] )
         print( json.dumps( { "status": "exported", "packet": str( path ), "items": len( items ) }, indent=2, sort_keys=True ), file=out )
         return 0
-    if args.trial and ( args.rulings is not None or args.third_labels is not None ):
-        raise ValueError( "--trial takes one reviewer's labels only, so --rulings and --third-labels do not apply" )
+    if args.trial and ( args.rulings is not None or args.third_labels is not None or args.exclusions is not None ):
+        raise ValueError( "--trial takes one reviewer's labels only, so --rulings, --third-labels and --exclusions do not apply" )
     rulings = json.loads( pathlib.Path( args.rulings ).read_text( encoding="utf-8" ) ) if args.rulings is not None else None
     key     = run_dir / KEY_DIR / KEY_FILE
-    root    = cu.get_project_root()
+    root    = cu.get_project_root() if args.root is None else str( pathlib.Path( args.root ).resolve() )
     supp    = read_supplement( args.supplement_key, args.supplement_labels, args.trial, args.supplement_third )
     prints  = label_load.fingerprints( args.labels, args.rulings, args.third_labels, key, root, supp )
     if foreign: prints = { **prints, "fixtures_planted_under_config": key_sha }
-    state   = trial_state( args.labels, key ) if args.trial else label_state( args.labels, key, rulings, args.third_labels, supp )
+    left_out = json.loads( pathlib.Path( args.exclusions ).read_text( encoding="utf-8" ) ) if args.exclusions is not None else None
+    if left_out is not None: prints = { **prints, "exclusions": file_sha256( args.exclusions ) }
+    state   = trial_state( args.labels, key ) if args.trial else label_state( args.labels, key, rulings, args.third_labels, supp, left_out )
     if not args.check and state[ "labels" ] is None:
         print( json.dumps( { "status": "refused", "owed": state[ "owed" ], "counts": state[ "counts" ] }, indent=2, sort_keys=True ), file=out )
         return 2
@@ -571,8 +606,10 @@ def _main( argv, make_parts, run_proof, out ):
         return 2
     parts   = make_parts( root, run_dir, cfg, args.parallel )
     spec    = build_spec( parts[ "run" ], parts[ "mono_defs" ], parts[ "distractors" ], state[ "labels" ] or {}, state[ "failures" ],
-                          prints, label_load.unsure_pair_keys( args.labels, key, supp ) )
-    if { **label_load.fingerprints( args.labels, args.rulings, args.third_labels, key, root, supp ), **( { "fixtures_planted_under_config": key_sha } if foreign else {} ) } != prints:
+                          prints, label_load.unsure_pair_keys( args.labels, key, supp ), state.get( "excluded" ) )
+    now     = { **label_load.fingerprints( args.labels, args.rulings, args.third_labels, key, root, supp ), **( { "fixtures_planted_under_config": key_sha } if foreign else {} ),
+                **( { "exclusions": file_sha256( args.exclusions ) } if args.exclusions is not None else {} ) }
+    if now != prints:
         raise ValueError( "a labels, rulings or key file changed while the proof was being prepared; run it again" )
     if args.check:
         pool  = proof_run.build_pool( spec, spec[ "seed" ] )

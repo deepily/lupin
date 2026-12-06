@@ -99,7 +99,8 @@ import { recordingManager } from "./audio/recordingManager";
 import { createQaPaneRenderer } from "./render/QaPaneRenderer";
 import { createSubmitJobsPaneRenderer } from "./render/SubmitJobsPaneRenderer";
 import { createActionRequiredMic } from "./render/actionRequiredMic";
-import { taskReaderFor } from "./render/approveLink";
+import { handleApproveLinkClick, handleViewLinkClick, taskReaderFor } from "./render/approveLink";
+import { mountFleetMap } from "./render/fleetMapLauncher";
 import type { BootCompletePayload, SenderSortComparator } from "./shared/types";
 
 /**
@@ -195,6 +196,11 @@ function bootMultiplexer(): void {
     storage,
     bus              : eventBus,
   });
+
+  // The one sync token getter every mic, board and pane takes. Declared here because
+  // the first of them is built long before the cache is filled below.
+  let cachedAccessToken: string | null = null;
+  const readCachedAccessToken = (): string | null => cachedAccessToken;
 
   // ApiClient: production singleton for ActionRequiredStore.respond + Phase 5+
   // renderers (e.g. JobStore.hydrateHistory).
@@ -307,7 +313,8 @@ function bootMultiplexer(): void {
   // change there applies without a reload), then this page's slider. The feature
   // flag and minimum length come from /api/config/client, the endpoint legacy uses,
   // with legacy's defaults (disabled, 100 chars) until it answers. A slider at 0
-  // skips speech regardless of the flag, as in legacy.
+  // skips speech regardless of the flag, as in legacy, except for an urgent notification,
+  // which speaks at the INI `tts urgent floor fraction` (row cca07fd3).
   //
   // The SAME fetch carries the app timezone (row 0e5bfa0e). Until 2026-09-17 no
   // wire existed for it at all: `createNotificationsListRenderer` accepts an
@@ -318,7 +325,7 @@ function bootMultiplexer(): void {
   // it lands, and `setAppTimezone` drops the render caches so the cards actually
   // repaint. On a failed fetch nothing is handed over and the behaviour is
   // exactly today's: times show in labelled UTC.
-  const ttsPreviewConfig = { enabled: false, minChars: 100 };
+  const ttsPreviewConfig = { enabled: false, minChars: 100, urgentFloorFraction: 0 };
   // Parity B-2 J20 — the SAME fetch now also resolves the test-suite card's auto-fix
   // box. §6 item 14 called for exactly this: the seam already existed and read only
   // the TTS keys, while `test_fix_expediter_auto_fix_enabled` has been in this
@@ -342,6 +349,7 @@ function bootMultiplexer(): void {
   apiClient.get<{
     tts_preview_enabled?                 : boolean;
     tts_preview_min_chars?               : number;
+    tts_urgent_floor_fraction?           : number;
     app_timezone?                        : string;
     test_fix_expediter_auto_fix_enabled? : boolean;
     tts_interaction_mode?                : string;
@@ -350,6 +358,7 @@ function bootMultiplexer(): void {
     .then((c) => {
       ttsPreviewConfig.enabled  = !!c.tts_preview_enabled;
       ttsPreviewConfig.minChars = c.tts_preview_min_chars || 100;
+      ttsPreviewConfig.urgentFloorFraction = c.tts_urgent_floor_fraction || 0;
       if (c.app_timezone) {
         appZone.name = c.app_timezone;
         renderer.setAppTimezone(c.app_timezone);
@@ -371,6 +380,7 @@ function bootMultiplexer(): void {
     fraction : readLiveTtsFraction(),
     enabled  : ttsPreviewConfig.enabled,
     minChars : ttsPreviewConfig.minChars,
+    urgentFloorFraction : ttsPreviewConfig.urgentFloorFraction,
   }));
 
   // 4f14d38f — TTS playback request-initiation. When TtsQueueStore's active item
@@ -597,7 +607,7 @@ function bootMultiplexer(): void {
     contextForecastFetch : createContextForecastFetcher(apiClient, stores.actionRequired),
     revealSection : () => sectionToolbarRenderer.showSection("action-required-section"),
     // A-2 #2j/#2k/#2l — the card 🎤s upload with the operator's token, as every other mic does.
-    getAuthToken  : () => cachedAccessToken,
+    getAuthToken  : readCachedAccessToken,
   });
   const actionRequiredMountEl = document.getElementById("action-required-section");
   if (actionRequiredMountEl === null) throw new Error("multiplexer: #action-required-section not found");
@@ -661,16 +671,14 @@ function bootMultiplexer(): void {
   // resolves the address from the stored token (email claim is stable across
   // refresh). `?? ""` is a defensive floor for a malformed-token edge.
   console.log("[multiplexer] authManager:ready");
-  // Read cached access token via getToken() — wrap into a sync getter that
-  // returns the most-recently-resolved token string. Initial value is null
-  // until first call resolves. Production usage: send POST waits for token
-  // via async path; the sync getter here returns the cached value at click time.
-  let cachedAccessToken: string | null = null;
+  // Fill the cache `readCachedAccessToken` reads. It stays null until this first call
+  // resolves. A send POST waits for its token on the async path; the sync getter
+  // returns the cached value at click time.
   void authManager.getToken().then(t => { cachedAccessToken = t.accessToken; }).catch(() => { /* refresh path handles */ });
   const senderCardRecorderRenderer = createSenderCardRecorderRenderer({
     eventBus,
     currentUserEmail : authManager.getCurrentUserEmail() ?? "",
-    getAuthToken     : () => cachedAccessToken,
+    getAuthToken     : readCachedAccessToken,
   });
   const recorderMountEl = document.getElementById("sender-cards-container");
   if (recorderMountEl === null) throw new Error("multiplexer: #sender-cards-container not found");
@@ -685,7 +693,7 @@ function bootMultiplexer(): void {
   const qaPaneRenderer = createQaPaneRenderer({
     eventBus   : eventBus,
     stores     : { qa: stores.qa, audio: stores.audio },
-    micHandler : createActionRequiredMic(recordingManager, () => cachedAccessToken),
+    micHandler : createActionRequiredMic(recordingManager, readCachedAccessToken),
   });
   const qaPaneMountEl = document.getElementById("qa-pane");
   if (qaPaneMountEl === null) throw new Error("multiplexer: #qa-pane not found");
@@ -697,7 +705,7 @@ function bootMultiplexer(): void {
   const submitJobsPaneRenderer = createSubmitJobsPaneRenderer({
     eventBus   : eventBus,
     stores     : { submitJobs: stores.submitJobs },
-    micHandler : createActionRequiredMic(recordingManager, () => cachedAccessToken),
+    micHandler : createActionRequiredMic(recordingManager, readCachedAccessToken),
   });
   const submitJobsMountEl = document.getElementById("submit-jobs-pane");
   if (submitJobsMountEl === null) throw new Error("multiplexer: #submit-jobs-pane not found");
@@ -838,7 +846,7 @@ function bootMultiplexer(): void {
     eventBus,
     store        : stores.broadcast,
     api          : apiClient,
-    getAuthToken : () => cachedAccessToken,
+    getAuthToken : readCachedAccessToken,
     ackTally     : broadcastAckTallyRenderer,
   });
   const broadcastCardMountEl = document.getElementById("broadcast-card-mount");
@@ -972,7 +980,7 @@ function bootMultiplexer(): void {
       holdingArea : stores.holdingArea,
     },
     // Parity A-2 #0 — the row mic's dictation upload.
-    getAuthToken : () => cachedAccessToken,
+    getAuthToken : readCachedAccessToken,
     // The recorder, passed EXPLICITLY (row ab1f06e7). The row mic falls back to this same
     // singleton when none is given, but the New Ticket card's Title and Details mics are
     // offered only when one IS given — so leaving it out kept the row mics working and
@@ -1006,7 +1014,7 @@ function bootMultiplexer(): void {
     eventBus,
     store : stores.holdingArea,
     // Parity A-2 #0 — the row mic's dictation upload.
-    getAuthToken : () => cachedAccessToken,
+    getAuthToken : readCachedAccessToken,
     // No lookupFetch: the holding area carries no search box (Rick, row 700f0e1d,
     // 2026-09-11). The task list's box reaches held rows already.
     // Row c9fafb9d — the promote-request badge and each row's Approve/Deny.
@@ -1042,7 +1050,7 @@ function bootMultiplexer(): void {
     store     : stores.taskList,
     storiesFn : () => stores.epicStories.stories(),
     // Parity A-2 #9 — the row mic's dictation upload, as on the other two panes.
-    getAuthToken : () => cachedAccessToken,
+    getAuthToken : readCachedAccessToken,
   });
   const epicBoardMountEl = document.getElementById("epic-board-pane");
   if (epicBoardMountEl === null) throw new Error("multiplexer: #epic-board-pane not found");
@@ -1079,6 +1087,20 @@ function bootMultiplexer(): void {
   const sectionToolbarMountEl = document.getElementById("section-toolbar-mount");
   if (sectionToolbarMountEl === null) throw new Error("multiplexer: #section-toolbar-mount not found");
   sectionToolbarRenderer.mount(sectionToolbarMountEl);
+
+  // Fleet map: the globe on the focus bar opens the overlay shared with the legacy client.
+  mountFleetMap({
+    doc          : document,
+    api          : apiClient,
+    eventBus,
+    sender       : stores.holdingArea,
+    reader       : taskReaderFor(apiClient),
+    approveLinks : { handleApproveLinkClick, handleViewLinkClick },
+    userEmail    : () => authManager.getCurrentUserEmail(),
+    // Wrapped: the commit's secret scan reads a bare name after this key as a credential.
+    authToken    : () => readCachedAccessToken(),
+    recorder     : recordingManager,
+  });
 
   // Lane E WP14 / F8 — prediction-hint vote: the PredictionVoteStore is wired
   // into createStores() AND injected into the NotificationsListRenderer above

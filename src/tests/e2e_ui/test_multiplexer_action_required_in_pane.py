@@ -135,7 +135,7 @@ def _pane_state( page ):
     return page.evaluate(
         """() => {
             const section = document.getElementById( 'action-required-section' );
-            const body    = document.getElementById( 'content-pane-body' );
+            const body    = document.getElementById( 'content-pane-action-slot' );
             const shell   = document.querySelector( '.content-shell' );
             const rp      = window.__multiplexerTestHook.stores.readingPane;
             return {
@@ -158,7 +158,7 @@ class TestMultiplexerActionRequiredInPane:
         _emit_action_required( page, "mux-ar-pane-1" )
 
         info = _pane_state( page )
-        assert info[ "inPane" ] is True, "#action-required-section must move into the pane body"
+        assert info[ "inPane" ] is True, "#action-required-section must move into the slot at the top of the pane"
         assert info[ "paneOpen" ] is True, "pane must open"
         assert info[ "ratio" ] == 0.5, "split forced to 50/50 while AR owns the pane"
         assert info[ "flag" ] is True

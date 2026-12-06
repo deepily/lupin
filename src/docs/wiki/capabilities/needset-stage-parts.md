@@ -1,8 +1,8 @@
 ---
 capability: needset-stage-parts
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - lupin_mcp.reuse_needset.stage_parts.route_table@28c12f9bc9
+  - lupin_mcp.reuse_needset.stage_parts.route_table@28c3c6ac37
   - lupin_mcp.reuse_needset.stage_parts.final_need_fn@3e78263f0a
   - lupin_mcp.reuse_needset.stage_parts.mark@c43da76f40
   - lupin_mcp.reuse_needset.stage_parts.counted@b290dae039

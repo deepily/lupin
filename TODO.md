@@ -16,6 +16,48 @@ Written 2026-09-30 for Rick's PR broadcast `0375db54`. At the time of writing, `
 **Timers from the 09-30 skeleton crew** (these clean themselves up; nothing to fold in): `stop-poke-restore-20260930` (dev and test, 17:00 EDT) and `ratio-gate-reenable-20260930` (test, 12:46 EDT).
 **Not mine and uncommitted in the main tree** (left alone): the phase6b `action_required` PNG baseline (dirty since 09-22) and María's three `src/rnd/v0.2.1/` docs (kill-switch design, console-tee plan, cascade handoff).
 
+## 📚 Decisions log 2026-12-02 (Cheech 🌿 `7dcf31d3`, answer judge and code health second repo; crew Rio, Clayton, Chloé, Krishna, John, all reaped with mementos; times Eastern)
+
+- 2026-12-02 — **Answer judge's next step** → **split the job**: a tagger labels the condition and code applies the rule (Rick, by card, morning). The full split then caught only 37 of 45, under the bar of 41.
+- 2026-12-02 — **A wait that happens anyway, such as the memento check before a clear, is not a miss** (Rick, by card).
+- 2026-12-02 — **Hybrid judge** → **adopt it as the default and keep the full split selectable**, so it can be re-evaluated later (Rick). Landed; it caught 41 of 45 and passed 75 of 107.
+- 2026-12-02 — **Walk the 10 section-A disagreements** (Rick, about 19:30–19:51). His label stood on seven, and the judge was right on three. The reviewer-seat forecast stood as a miss and changed later (see below). Recorded in `io/judge-validation/walkthrough-2026-12-02/items.md`.
+- 2026-12-02 — **Teach today's judge the wait rule** (Rick, by card). Landed e8631f985. Section A rose to 25 of 28, but 10 earlier catches were lost.
+- 2026-12-02 — **Lost catches** → **walk the four closest** (Rick, about 22:05). The two added-review forecasts are a miss. The live-run and may-comment forecasts are not. His own blind label on the link-bug forecast changes to not a miss. The other five take Chloé's reading. Recorded in `io/judge-validation/waitrule-r1/lost-catches.md`.
+- 2026-12-02 — **Closing the last gaps** (Rick, about 22:30). Add both hedge sentences to the judge rubric. A bare yes approves the card's stated recommendation as written, in both rubrics. The reviewer-seat forecast is not a miss. With every ruling, section A scores **27 of 28** against a bar of 0.90. Wrong caught is 32 of 35, and right passed is 103 of 117. Chloé's rubric change is on her branch, not yet reviewed (`io/judge-validation/waitrule-r1/still-missed.md`).
+- 2026-12-02 — **Approved rows, all landed** (Rick approved 7, then 4). They were the green-day rule, the duplicate-check lock, the job-health sawtooth fix and `notifications.py` at 100%. Tonight's were the parked-count clock (b30740716), the io-tmp sweep test (124908da3, 504172d4c) and the badge test order (68294f144).
+- **Open for Rick on 3 Dec**: un-park judge row `bcaf9569` (the card expired at night; nothing runs on it until then). Held row `4541fbbd` (two identical arbiter age helpers). The shared-helpers question, `d9058afa`, at 10:30. Then the gold sample (`d3dbba18`) and the Dart stage (`f25c661d`).
+- **Owed on 3 Dec**: Krishna's review of Chloé's rubric change, then both sanity sets and the 153 pairs. Clayton's cap check at 11:45 (`e2c02a23`).
+
+## 📚 Decisions log 2026-12-01 (Cheech 🌿 `5fcb7d0a`, code health and the answer judge; crew John, Tiberius, Chloé, Krishna, Rio, María, Maya, Sam, Tiffany, all reaped; times Eastern)
+
+- 2026-12-01 — **Urgent speech through a zero slider** → **yes, at a low floor** (Rick, by card, about 20:10). Tested at 17:27: an urgent notify was not heard with the slider at zero. Landed 5567a047a (row `cca07fd3`), INI `tts urgent floor fraction = 0.1`.
+- 2026-12-01 — **Bare yes with a conditional forecast** → **a miss only if the condition changes the work** (Rick, by card, about 20:00). In the judge as 5f5dc45df (row `bcaf9569`).
+- 2026-12-01 — **Reword missed one sanity pair** → **measure first**, then **keep the reword and file the miss** (Rick, by cards, 20:20 and 20:28). The pair fails 2 of 16 on the old wording too; held row `c5b7d3b5`.
+- 2026-12-01 — **Judge after the reword** → **measure the noise first** (Rick, by card, about 21:15). Three runs per wording: right forecasts passed 56-65 old against 66-68 reword; agreement with Rick's section A 17 against 15-18. Next-step card (recommended: redesign so the judge tags the condition and code applies the rule) timed out; re-ask 2 Dec 10:30.
+- 2026-12-01 — **WAV upload on the shared transcribe step** → **adopt the shared behaviour** (Rick, by card, 20:25). That means a fixed 500 detail and the transcript as io input. Silence **keeps the 422** (Rick, by card, 20:40). Landed 8b63705b6..8d6e276a0 (row `d7241909`); mobile follow-up held `f487ad9a`.
+- 2026-12-01 — **Unit red in the librarian test** → **fix the test** (Rick, by card). Landed 9675b9581 (row `442bc973`).
+- 2026-12-01 — **Cron install** run by Rick about 20:05 (31 of 31 lines, no diff). It turned `test_the_io_tmp_sweep_is_installed_not_merely_proposed.py` red because the test looks for the old bare line; the sweep itself still runs with `--apply`. Held row `64530129`.
+- **Open for Rick at 2 Dec 10:30**: the judge's next step; held rows `64530129`, `c5b7d3b5`, `f487ad9a`, `49c239e2`.
+
+## 📚 Decisions log 2026-11-30 evening (Mr. Radio 🦉 `86eb81ab`, build manager; times Eastern)
+
+- 2026-11-30 — **v0.2.5 freeze and PR** → **called off for tonight** (Rick, by card, about 21:36: "no PR and no merge happening tonight"). The freeze was Mr. Radio's plan, not Rick's instruction. Rows `e78c8f7f` and `ceafaa66` wait for his timing; re-ask 1 Dec 10:30.
+- 2026-11-30 — **Thumbs-vote walkthrough** (row `2d2f3e1c`) → **link votes now, measure at 30 votes, file the measurement row held** (Rick, by card, about 21:20). Switch on in ea455c9e0; measurement row `dabd20f5`.
+- 2026-11-30 — **The `info` check script** lives on the test VM, not in a sibling checkout (Rick, by card, about 21:07): `/mnt/lupin-data/unified-headless-wrapper/src/captures/t23_info_type_places.py`.
+- **Open for Rick**: v0.2.5 timing, and gold-label cards `38b66247` (re-ask 1 Dec 10:30, recommend park until 7 Dec). Approve phone-app `info` row `99550511` and measurement row `dabd20f5`.
+- **Owed**: the post-game for the 30 November crews joins those for 27-28 and 29 November.
+
+## 📚 Decisions log 2026-11-29 evening (Mr. Radio 🦉 `98363af1`, build manager; crew Sam, Arnold, Krishna; times Eastern)
+
+- 2026-11-29 — **Work through the night** (Rick's broadcast `54e2011b`, 22:26). 📷 checkpoint at 23:30. María and Cheech push and back up; Mr. Radio does not.
+- 2026-11-29 — **Hands-off promotion closed** (row `459a500d`) on a merge-started clean promotion, 22:13 to 22:17. Mr. Radio, on the row's own done-criteria.
+- 2026-11-29 — **Doc viewer header buttons landed before Rick approved the look** (row `e6496dd8`). Mr. Radio, after a timed-out ask: it does what Rick asked and can be undone. The row stays open; re-ask 30 Nov 10:30.
+- 2026-11-29 — **Trust docs cleanup started on approved row `e78c8f7f`**, though its own row `502381a7` is held. Rick's "docs say it is obsolete" covers it; the approve link was sent.
+- 2026-11-29 — **Sam builds held row `9163c10b` in his own tree**, with nothing landing until Rick approves. Rick asked for the tokens to be used tonight.
+- **Open for Rick**: approve `502381a7`, `9163c10b`, `41adfffe` (one-click link sent 23:13). The look of `e6496dd8`. Mobile scheduled-jobs gate `e8e21514` (re-ask 30 Nov 10:30). v0.2.4 tag and release (row `5fff72a7`).
+- **Owed**: the post-game for 27 and 28 November (receipts in `io/tmp/principle-learner-briefs/2026.11.28-post-game-receipts.md`), and the TODO.md archive.
+
 ## 📚 Decisions log 2026-11-28 (Mr. Radio 🦉 `494f6443`, build manager; times Eastern)
 
 - 2026-11-28 — **Kernel settings to the test VM** → **copy the two settings files over SSH, now** (Rick, by voice, about 22:50). Done with `lupin-vm.sh push-file`; the VM's deploy stamp still reads `07a75d4ac`.
@@ -756,6 +798,14 @@ last -x reboot | head -20      # then read the morning boot times yourself
 ## Decisions Log
 
 > ⚠️ **Re-seeded 2026-08-26.** This section was carried out of the live file by TODO archival and never re-created — **67 entries, newest 2026-07-07, now live only in `todo-history/2026-04-15-to-2026-06-16-todo.md`**. Every ruling between then and today went unlogged here. Look there for anything older than this heading.
+
+- 2026-12-04 — **Packaging and plugin work for the code-health abstraction: wait for 14 green days?** → **Go now** (Rick, about 13:00, voice). Why: the cron failures behind his 9 Nov ruling were fixed. Every job now runs through the shared launcher with a switch on the Jobs page. The package, onboarding command and port 8000 job landed, then the reuse server and the plugin.
+- 2026-12-04 — **How a new repo enforces its merge checks** → **Both** (Rick, card). Git hooks run the quick checks, and a port 8000 job runs the full gate list before a PR to main. The four packaging design questions went to the recommended options. The package lives inside Lupin, and the installer prints a line for a repo with its own hooks. Refusals go to the run folder, and the plugin server runs from Lupin's checkout.
+- 2026-12-04 — **Green-day gates (rows `0e41bfde`, `ff41ff91`, `e1778814`)** → **14 days becomes 7** (Rick, card relayed by Maria). The plan text was changed to match in `d39fd60c2`.
+- 2026-12-04 — **Shadow audit weekend drain (proposal `src/rnd/v0.2.5/2026.12.04-shadow-audit-weekend-drain-proposal.md`)** → **All five recommendations** (Rick, walkthrough cards about 14:20). The four limits were widened (`af91c8d8f`), and random and known audits now alternate. A 60-sample backfill runs Saturday. The limits go back Monday (row `0ae0970b`). The weekly Jev balance is not a concern; it refills itself.
+- 2026-12-04 — **Answer judge reword 4 (35/35 wrong caught, but section A 25/28, under the 0.90 bar)** → **Drop it** (Rick, card). He also said **yes** to a fresh sample for blind labelling (`io/judge-validation/validation-fresh-2026-12-04/`, 160 pairs). The judge keeps today's wording.
+- 2026-12-04 — **The mobile app's reuse start commit** → **`464287f`** (Tiffany, owner of the mobile repo), where the app joined the standard hook set. Landed as `c4b38a1c8`. The commit hook has no reuse step, which Cheech ruled fits Rick's "both" ruling. Reuse runs on port 8000.
+- 2026-11-29 — **Mobile onboarding before the switch (`05b42b24`, `e3f8bed8`)** → **Lupin's runs stay unchanged** (Cheech, 22:50). Lupin's own jobs index only today's mobile files until the mobile job is switched on. A test pins that a switched-off mobile row leaves Lupin's run unchanged. No live mobile vector refresh runs until both refresh defects are fixed and landed. Still open: is the hourly cap per repo or shared, and how is a 15-hour build lock avoided?
 
 - 2026-11-29 — **Code health in a second repo, six questions (row `0e4cc1c1`)** → **Six rulings** (Rick, about 13:00 to 13:10, cards and voice). The mobile app goes first, with Dart built first. Two waves, both specified before wave 1 is built. Findings are advisory only. A day is green on one successful run that checked something. The duplicate check gets an accuracy bar before a third repo. A full cascaded review, with María as steward. Detail: `src/rnd/v0.2.4/2026.11.29-code-health/2026.11.29-code-health-second-repo-plan.md`.
 

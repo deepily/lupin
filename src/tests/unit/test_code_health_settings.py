@@ -32,19 +32,19 @@ def test_repo_key_follows_the_external_repo_pattern():
 
 def test_the_real_ini_yields_lupins_values( config ):
     """Field by field against the table's defaults."""
-    assert chs.repo_settings( config, "lupin" ) == { "index_languages": [], "index_source_dirs": [], "index_test_dirs": [], "index_exclude": [],
-                                                      "wiki_dir": None, "filed_title_prefix": "[LUPIN]" }
+    assert chs.repo_settings( config, "lupin" ) == { "index_languages": [], "index_source_dirs": [], "index_test_dirs": [], "index_exclude": [], "index_exclude_files": [],
+                                                      "index_module_base": None, "wiki_dir": None, "filed_title_prefix": "[LUPIN]" }
     # Rick tunes the ceiling, so the test sets the value it reads back.
     put( config, chs.CEILING_KIND, "1234", name="lupin" )
     assert chs.duplicate_check_ceiling( config, "lupin" ) == 1234
-    assert chs.jev_token_limit( config, "lupin" ) == 1428571428
+    assert chs.jev_token_limit( config, "lupin" ) == 1900000000        # Rick raised it for the weekend drain (commit af91c8d8f, row ee2b9faf); this pin moves with it
     assert chs.data_subdir( config ) == "code-health"
 
 
 def test_a_repo_with_no_keys_gets_defaults_and_detection( config ):
     """Missing keys give the default or the blank detection answer."""
-    assert chs.repo_settings( config, "none-such" ) == { "index_languages": [], "index_source_dirs": [], "index_test_dirs": [], "index_exclude": [],
-                                                          "wiki_dir": None, "filed_title_prefix": "[NONE-SUCH]" }
+    assert chs.repo_settings( config, "none-such" ) == { "index_languages": [], "index_source_dirs": [], "index_test_dirs": [], "index_exclude": [], "index_exclude_files": [],
+                                                          "index_module_base": None, "wiki_dir": None, "filed_title_prefix": "[NONE-SUCH]" }
 
 
 def test_the_data_subdir_defaults_when_the_key_is_gone( config ):
@@ -61,8 +61,9 @@ def test_values_are_read_stripped_and_split( config ):
     put( config, chs.EXCLUDE_KIND, "vendor, build" )
     put( config, chs.WIKI_DIR_KIND, "docs/wiki" )
     put( config, chs.TITLE_KIND, "[T]" )
+    put( config, chs.MODULE_BASE_KIND, " src " )
     assert chs.repo_settings( config, "t" ) == { "index_languages": [ "py", "ts", "dart" ], "index_source_dirs": [ "src/a", "lib" ], "index_test_dirs": [ "tests" ],
-                                                  "index_exclude": [ "vendor", "build" ], "wiki_dir": "docs/wiki", "filed_title_prefix": "[T]" }
+                                                  "index_exclude": [ "vendor", "build" ], "index_exclude_files": [], "index_module_base": "src", "wiki_dir": "docs/wiki", "filed_title_prefix": "[T]" }
 
 
 @pytest.mark.parametrize( "func", [ chs.duplicate_check_ceiling, chs.jev_token_limit ] )
@@ -109,6 +110,14 @@ def test_an_absolute_or_climbing_wiki_dir_is_refused( config, bad ):
         chs.wiki_dir( config, "t" )
 
 
+@pytest.mark.parametrize( "bad", [ "/abs/test_*.py", "../elsewhere/*.py" ] )
+def test_an_absolute_or_climbing_exclude_files_pattern_is_refused( config, bad ):
+    """Refusal test."""
+    put( config, chs.EXCLUDE_FILES_KIND, f"tool/test_*.py, {bad}" )
+    with pytest.raises( chs.CodeHealthSettingError, match="index exclude files" ):
+        chs.index_exclude_files( config, "t" )
+
+
 @pytest.mark.parametrize( "bad", [ "a/b", "a\\b" ] )
 def test_a_path_in_the_exclude_list_is_refused( config, bad ):
     """Refusal test."""
@@ -125,7 +134,7 @@ def test_a_data_subdir_that_is_a_path_is_refused( config, bad ):
 
 
 def test_the_registry_has_lupin_and_a_job_with_a_repo_key_counts():
-    assert chs.registry_repo_names( load_registry( cu.get_project_root() ) ) == [ "lupin" ]
+    assert chs.registry_repo_names( load_registry( cu.get_project_root() ) ) == [ "lupin", "lupin-mobile", "unified-headless-wrapper-builder" ]
     assert chs.registry_repo_names( { "jobs": [ { "id": 1 }, { "repo": "other" } ] } ) == [ "lupin", "other" ]
 
 
@@ -147,14 +156,14 @@ def scratch_registry( tmp_path, repo ):
 def test_the_real_registry_passes_the_name_check_and_names_lupin( config ):
     """Positive control: the live registry names lupin and every name matches its directory."""
     registry = load_registry( cu.get_project_root() )
-    assert chs.registry_repo_names( registry ) == [ "lupin" ]
-    assert chs.check_registry_names( registry, config ) == [ "lupin" ]
+    assert chs.registry_repo_names( registry ) == [ "lupin", "lupin-mobile", "unified-headless-wrapper-builder" ]
+    assert chs.check_registry_names( registry, config ) == [ "lupin", "lupin-mobile", "unified-headless-wrapper-builder" ]
 
 
 def test_a_row_whose_repo_differs_from_its_directory_name_fails_naming_the_repo( config, tmp_path ):
     """Negative control: par-pacific lives in a differently named directory, so its row fails."""
     registry = scratch_registry( tmp_path, "par-pacific" )
-    assert chs.registry_repo_names( registry ) == [ "lupin", "par-pacific" ]
+    assert chs.registry_repo_names( registry ) == [ "lupin", "lupin-mobile", "par-pacific", "unified-headless-wrapper-builder" ]
     with pytest.raises( chs.CodeHealthSettingError ) as raised:
         chs.check_registry_names( registry, config )
     assert str( raised.value ) == "repo name must equal its checkout's directory name; failing: par-pacific"
@@ -163,7 +172,7 @@ def test_a_row_whose_repo_differs_from_its_directory_name_fails_naming_the_repo(
 def test_a_row_whose_repo_matches_its_directory_name_passes( config, tmp_path ):
     """A row whose repo name equals its directory name passes."""
     registry = scratch_registry( tmp_path, "cosa-voice" )
-    assert chs.check_registry_names( registry, config ) == [ "cosa-voice", "lupin" ]
+    assert chs.check_registry_names( registry, config ) == [ "cosa-voice", "lupin", "lupin-mobile", "unified-headless-wrapper-builder" ]
 
 
 def test_a_row_for_a_repo_with_no_path_key_fails_naming_it( config, tmp_path ):
@@ -277,3 +286,100 @@ def test_a_blank_malformed_repeated_or_unlisted_budget_is_refused_naming_the_key
     config.set_config( BUDGET, value )
     with pytest.raises( chs.CodeHealthSettingError, match = BUDGET ) as caught: chs.daily_call_budget( config, "claude-opus-5-5" )
     assert why in str( caught.value )
+
+
+CAP = "external repo t duplicate check daily cap"
+
+
+def test_a_repos_daily_cap_is_read_and_blank_or_absent_means_no_cap( config ):
+    assert chs.duplicate_check_daily_cap( config, "none-such" ) is None
+    assert chs.duplicate_check_daily_cap( config, "lupin" ) is None
+    config.set_config( CAP, "  " )
+    assert chs.duplicate_check_daily_cap( config, "t" ) is None
+    config.set_config( CAP, " 800 " )
+    assert chs.duplicate_check_daily_cap( config, "t" ) == 800
+
+
+@pytest.mark.parametrize( "value", [ "0", "-1", "many", "8.5" ] )
+def test_a_bad_daily_cap_is_refused_naming_the_key( config, value ):
+    config.set_config( CAP, value )
+    with pytest.raises( chs.CodeHealthSettingError, match = CAP ): chs.duplicate_check_daily_cap( config, "t" )
+
+
+OPTIONAL = "external repo t optional number"
+
+
+@pytest.mark.parametrize( "value, answer", [ ( None, None ), ( "", None ), ( "  ", None ), ( "1", 1 ), ( " 800 ", 800 ) ] )
+def test_an_optional_positive_int_is_none_when_blank_or_absent_and_the_number_otherwise( config, value, answer ):
+    if value is not None: config.set_config( OPTIONAL, value )
+    assert chs.read_optional_positive_int( config, OPTIONAL ) == answer
+
+
+@pytest.mark.parametrize( "value", [ "0", "-1", "many", "8.5" ] )
+def test_a_bad_optional_positive_int_is_refused_naming_the_key( config, value ):
+    config.set_config( OPTIONAL, value )
+    with pytest.raises( chs.CodeHealthSettingError, match = OPTIONAL ): chs.read_optional_positive_int( config, OPTIONAL )
+
+
+@pytest.mark.parametrize( "reader, kind", [ ( chs.duplicate_check_daily_cap, "duplicate check daily cap" ), ( chs.purpose_jobs_per_hour, "purpose jobs per hour" ) ] )
+def test_each_optional_number_setting_reads_its_own_key_through_the_shared_reader( config, monkeypatch, reader, kind ):
+    seen = []
+    monkeypatch.setattr( chs, "read_optional_positive_int", lambda got_config, key: seen.append( ( got_config, key ) ) or 7 )
+    assert reader( config, "t" ) == 7
+    assert seen == [ ( config, f"external repo t {kind}" ) ]
+
+
+def test_the_check_languages_default_to_python_and_script_and_follow_the_key( config ):
+    assert chs.duplicate_check_languages( config, "none-such" ) == [ "py", "ts" ]
+    assert chs.duplicate_check_languages( config, "lupin" ) == [ "py", "ts" ]
+    put( config, chs.CHECK_LANGUAGES_KIND, " py , dart " )
+    assert chs.duplicate_check_languages( config, "t" ) == [ "py", "dart" ]
+    put( config, chs.CHECK_LANGUAGES_KIND, "py,script" )
+    with pytest.raises( chs.CodeHealthSettingError, match = "external repo t duplicate check languages" ): chs.duplicate_check_languages( config, "t" )
+
+
+@pytest.mark.parametrize( "value, answer", [ ( "", False ), ( "false", False ), ( "FALSE", False ), ( "true", True ), ( " True ", True ) ] )
+def test_same_language_only_reads_true_and_false_and_blank_is_false( config, value, answer ):
+    assert chs.duplicate_check_same_language_only( config, "none-such" ) is False
+    put( config, chs.SAME_LANGUAGE_KIND, value )
+    assert chs.duplicate_check_same_language_only( config, "t" ) is answer
+
+
+def test_another_word_for_same_language_only_is_refused_naming_the_key( config ):
+    put( config, chs.SAME_LANGUAGE_KIND, "yes" )
+    with pytest.raises( chs.CodeHealthSettingError, match = "external repo t duplicate check same language only" ): chs.duplicate_check_same_language_only( config, "t" )
+
+
+# ── which registered repo a checkout is ─────────────────────────────────────
+
+def _origin_repo( tmp_path, folder, url ):
+    """A git checkout in tmp_path/folder whose origin is url, or with no origin when url is None."""
+    import subprocess
+    root = tmp_path / folder
+    subprocess.run( [ "git", "init", "-q", str( root ) ], check=True )
+    if url is not None: subprocess.run( [ "git", "-C", str( root ), "remote", "add", "origin", url ], check=True )
+    return root
+
+
+@pytest.mark.parametrize( "url, name", [
+    ( "git@github.com:deepily/lupin-mobile.git", "lupin-mobile" ),
+    ( "https://github.com/deepily/lupin.git", "lupin" ),
+    ( "https://example.com/team/plain/", "plain" ),
+    ( "/srv/checkouts/lupin-mobile", "lupin-mobile" ),
+] )
+def test_origin_repo_name_reads_every_url_form( tmp_path, url, name ):
+    assert chs.origin_repo_name( _origin_repo( tmp_path, "x", url ) ) == name
+
+
+def test_origin_repo_name_is_none_without_an_origin_or_without_git( tmp_path, monkeypatch ):
+    assert chs.origin_repo_name( _origin_repo( tmp_path, "bare", None ) ) is None
+    def no_git( *a, **k ): raise FileNotFoundError( "git" )
+    monkeypatch.setattr( chs, "run_git", no_git )
+    assert chs.origin_repo_name( tmp_path ) is None
+
+
+def test_checkout_repo_name_prefers_a_registered_folder_then_a_registered_origin( tmp_path ):
+    renamed = _origin_repo( tmp_path, "elsewhere", "git@github.com:deepily/lupin-mobile.git" )
+    assert chs.checkout_repo_name( renamed, { "lupin-mobile" } ) == "lupin-mobile", "a clone in a renamed folder"
+    assert chs.checkout_repo_name( renamed, { "elsewhere", "lupin-mobile" } ) == "elsewhere", "a registered folder name wins"
+    assert chs.checkout_repo_name( renamed, { "lupin" } ) == "elsewhere", "neither registered reads as the folder, as before"

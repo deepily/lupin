@@ -3,7 +3,7 @@
 Shared Synchronous REST Notification Helper for Proxy Agents.
 
 Provides a fire-and-forget notify() function that sends status notifications
-via the Lupin REST API. Used by proxy agents (decision_proxy, notification_proxy)
+via the Lupin REST API. Used by proxy agents (notification_proxy)
 that run in synchronous contexts (no asyncio event loop).
 
 This is intentionally simple — proxy agents only need fire-and-forget progress
@@ -26,8 +26,7 @@ from cosa.utils.config_loader import get_api_config, load_api_key
 #
 # Exposed via CLI mode. `_fire_notification` in peer.py reaches this helper inside `:7999`,
 # where a reload tears the caller down too and a budget buys nothing. But
-# `python -m cosa.agents.notification_proxy` and `python -m
-# cosa.agents.decision_proxy` reach it in a SEPARATE OS process, and that mode
+# `python -m cosa.agents.notification_proxy` reaches it in a separate OS process, and that mode
 # is the documented, actually-exercised one. Exposure is a property of the
 # INVOCATION, not of the call site — a per-site in/out classification cannot
 # express that, and an earlier pass excluded this helper because of it.

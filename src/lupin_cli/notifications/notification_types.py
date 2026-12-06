@@ -31,6 +31,7 @@ class NotificationType(Enum):
     PROGRESS = "progress"                               # Progress updates during long operations
     ALERT = "alert"                                     # Warnings and important messages
     CUSTOM = "custom"                                   # User-defined messages
+    INFO = "info"                                       # News that asks nothing of the reader
     USER_INITIATED_MESSAGE = "user_initiated_message"   # User-to-session voice/text input
     
     @classmethod
@@ -44,7 +45,7 @@ class NotificationType(Enum):
         Ensures:
             - Returns list of all enum values as strings
             - Order matches enum declaration order
-            - List contains exactly 5 elements
+            - List contains exactly 6 elements
 
         Raises:
             - None

@@ -3,6 +3,8 @@ Per-repo code-health settings, read from Lupin's INI through ConfigurationManage
 
 Each setting is a key named on the pattern `external repo <name> <kind>`, plus one global key for the data subdirectory.
 A blank detection key means detect. The ceiling and the Jev token limit have no code default and are refused when blank.
+The triage owner and the accountable manager are refused when blank too.
+repo_context joins everything a service needs to know about one checkout.
 Every bad value raises CodeHealthSettingError, and the message names the key.
 
 Usage:
@@ -11,19 +13,44 @@ Usage:
 """
 import pathlib
 import re
+import subprocess
 
 from lupin_cli.claude_code.hooks.lib.heartbeat_hold import fleet_data_root
 from cosa.utils.csv_text import split_csv
+from cosa.utils.main_checkout import run_git
 
 LANGUAGES_KIND   = "index languages"
 SOURCE_DIRS_KIND = "index source dirs"
 TEST_DIRS_KIND   = "index test dirs"
 EXCLUDE_KIND     = "index exclude"
+EXCLUDE_FILES_KIND   = "index exclude files"
+MODULE_BASE_KIND     = "index module base"
 WIKI_DIR_KIND    = "wiki dir"
 TITLE_KIND       = "filed title prefix"
 CEILING_KIND     = "duplicate check ceiling"
 JEV_LIMIT_KIND   = "jev token limit"
-PER_REPO_KINDS   = ( LANGUAGES_KIND, SOURCE_DIRS_KIND, TEST_DIRS_KIND, EXCLUDE_KIND, WIKI_DIR_KIND, TITLE_KIND, CEILING_KIND, JEV_LIMIT_KIND )
+OWNER_KIND       = "triage owner"
+MANAGER_KIND     = "accountable manager"
+DAILY_CAP_KIND   = "duplicate check daily cap"
+CHECK_LANGUAGES_KIND = "duplicate check languages"
+SAME_LANGUAGE_KIND   = "duplicate check same language only"
+PURPOSE_RATE_KIND    = "purpose jobs per hour"
+MERGE_GATES_KIND     = "merge gates"
+MERGE_COMMAND_KIND   = "merge gate command"
+MARKDOWN_SCOPE_KIND  = "markdown scope file"
+REUSE_SINCE_KIND     = "reuse merge gate since"
+SHORTLIST_SINCE_KIND = "reuse shortlist since"
+MODEL_TRANSPORT_KIND = "model transport"
+SHADOW_ENABLED_KIND  = "reuse shadow audit enabled"                # read by lupin_mcp.reuse_shadow, through librarian_tick's disk reader
+SHADOW_CEILING_KIND  = "reuse shadow audit max tokens per drain"
+SHADOW_LIFETIME_KIND = "reuse shadow audit lifetime token limit"
+SHADOW_WEEKLY_KIND   = "reuse shadow audit weekly cap"
+SHADOW_BUDGETS_KIND  = "reuse shadow audit budgets enabled"
+SHADOW_KINDS     = ( SHADOW_ENABLED_KIND, SHADOW_CEILING_KIND, SHADOW_LIFETIME_KIND, SHADOW_WEEKLY_KIND, SHADOW_BUDGETS_KIND )
+PER_REPO_KINDS   = ( LANGUAGES_KIND, SOURCE_DIRS_KIND, TEST_DIRS_KIND, EXCLUDE_KIND, EXCLUDE_FILES_KIND, MODULE_BASE_KIND, WIKI_DIR_KIND, TITLE_KIND, CEILING_KIND, JEV_LIMIT_KIND, OWNER_KIND, MANAGER_KIND, DAILY_CAP_KIND, CHECK_LANGUAGES_KIND, SAME_LANGUAGE_KIND, PURPOSE_RATE_KIND, MERGE_GATES_KIND, MERGE_COMMAND_KIND, MARKDOWN_SCOPE_KIND, REUSE_SINCE_KIND, SHORTLIST_SINCE_KIND, *SHADOW_KINDS, MODEL_TRANSPORT_KIND )
+MODEL_TRANSPORTS = ( "claude", "agy" )     # the same words as model_transport.TRANSPORTS, which this module does not import because it loads the Claude SDK
+DEFAULT_MODEL_TRANSPORT = "claude"
+MERGE_GATE_MENU  = ( "doclint", "reuse", "repo-command", "docstring-presence" )
 CHECKOUT_PATH_WORD = "path"
 DATA_SUBDIR_KEY  = "code health data subdir"
 DATA_SUBDIR      = "code-health"
@@ -39,6 +66,7 @@ ALIKE_MODEL_KEY   = "duplicate check proof alike model"
 NEED_WRITER_MODEL_KEY = "symindex need writer model"
 SECOND_MODEL_KEY  = "reuse need second model"
 DAILY_BUDGET_KEY  = "duplicate check daily call budget"
+PURPOSE_AGY_MODEL_KEY = "symindex purpose writer agy model"
 
 
 class CodeHealthSettingError( ValueError ):
@@ -51,7 +79,7 @@ def repo_key( name, kind ):
 
     Requires:
         - name is a repo name from `external repos`
-        - kind is one of the eight per-repo kinds
+        - kind is one of PER_REPO_KINDS
 
     Ensures:
         - returns `external repo <name> <kind>`
@@ -84,6 +112,21 @@ def read_entries( config, key ):
     return split_csv( read_text( config, key ) )
 
 
+def read_required_text( config, key ):
+    """
+    Read one key that has no default, as stripped text.
+
+    Ensures:
+        - returns the stripped value
+
+    Raises:
+        - CodeHealthSettingError naming the key when the value is blank or absent
+    """
+    text = read_text( config, key )
+    if not text: raise CodeHealthSettingError( f"{key}: no value is set; this key has no default" )
+    return text
+
+
 def read_positive_int( config, key ):
     """
     Read one key as a positive whole number.
@@ -98,6 +141,19 @@ def read_positive_int( config, key ):
     if WHOLE_NUMBER.fullmatch( text ) is None or int( text ) < 1:
         raise CodeHealthSettingError( f"{key}: {text!r} is not a positive whole number; this key has no default" )
     return int( text )
+
+
+def read_optional_positive_int( config, key ):
+    """
+    Read one key as a positive whole number that may be left unset.
+
+    Ensures:
+        - returns the number as an int, at least 1, or None when the key is blank or absent
+
+    Raises:
+        - CodeHealthSettingError naming the key when a set value is zero, negative or not a whole number
+    """
+    return read_positive_int( config, key ) if read_text( config, key ) else None
 
 
 def check_relative( key, entry ):
@@ -116,6 +172,22 @@ def check_relative( key, entry ):
     return entry
 
 
+def read_languages( config, key ):
+    """
+    Read one key as a list of language tokens.
+
+    Ensures:
+        - returns the entries, each one of py, ts and dart, or an empty list for a blank or absent key
+
+    Raises:
+        - CodeHealthSettingError naming the key for an entry outside py, ts and dart
+    """
+    entries = read_entries( config, key )
+    for entry in entries:
+        if entry not in LANGUAGES: raise CodeHealthSettingError( f"{key}: {entry!r} is not one of {', '.join( LANGUAGES )}" )
+    return entries
+
+
 def index_languages( config, name ):
     """
     Read the languages the index covers.
@@ -126,16 +198,12 @@ def index_languages( config, name ):
     Raises:
         - CodeHealthSettingError naming the key for an entry outside py, ts and dart
     """
-    key     = repo_key( name, LANGUAGES_KIND )
-    entries = read_entries( config, key )
-    for entry in entries:
-        if entry not in LANGUAGES: raise CodeHealthSettingError( f"{key}: {entry!r} is not one of {', '.join( LANGUAGES )}" )
-    return entries
+    return read_languages( config, repo_key( name, LANGUAGES_KIND ) )
 
 
 def relative_paths( config, name, kind ):
     """
-    Read a list of repo-relative directories, for the source or test dirs.
+    Read a list of paths relative to the repo root: the source or test dirs, or file patterns.
 
     Ensures:
         - returns the entries, or an empty list, which means detection
@@ -165,6 +233,49 @@ def index_exclude( config, name ):
     return entries
 
 
+def index_exclude_files( config, name ):
+    """
+    Read the path patterns the index skips, such as `tool/test_*.py`, from the repo root.
+
+    Ensures:
+        - returns the patterns, or an empty list, which skips no file by its path
+        - `*` stays inside one folder and `**` crosses folders, as pathlib's full_match reads them
+
+    Raises:
+        - CodeHealthSettingError naming the key for an absolute pattern or one with `..`
+    """
+    return relative_paths( config, name, EXCLUDE_FILES_KIND )
+
+
+def optional_relative_path( config, name, kind ):
+    """
+    Read one per-repo key that holds a single path relative to the repo root, or nothing.
+
+    Ensures:
+        - returns the relative path, or None when the key is blank or absent
+
+    Raises:
+        - CodeHealthSettingError naming the key for an absolute path or one with `..`
+    """
+    key  = repo_key( name, kind )
+    text = read_text( config, key )
+    return check_relative( key, text ) if text else None
+
+
+def index_module_base( config, name ):
+    """
+    Read the folder, relative to the repo root, that dotted module names start from.
+
+    Ensures:
+        - returns the relative path, such as "src" for a repo whose packages sit in src/
+        - a blank or absent key returns None, which keeps the detected base: src/ for a lupin tree, the root for any other
+
+    Raises:
+        - CodeHealthSettingError naming the key for an absolute path or one with `..`
+    """
+    return optional_relative_path( config, name, MODULE_BASE_KIND )
+
+
 def wiki_dir( config, name ):
     """
     Read the wiki directory, relative to the repo root.
@@ -175,9 +286,7 @@ def wiki_dir( config, name ):
     Raises:
         - CodeHealthSettingError naming the key for an absolute path or one with `..`
     """
-    key  = repo_key( name, WIKI_DIR_KIND )
-    text = read_text( config, key )
-    return check_relative( key, text ) if text else None
+    return optional_relative_path( config, name, WIKI_DIR_KIND )
 
 
 def filed_title_prefix( config, name ):
@@ -201,6 +310,233 @@ def duplicate_check_ceiling( config, name ):
         - CodeHealthSettingError naming the key when the value is blank, absent or not a positive whole number
     """
     return read_positive_int( config, repo_key( name, CEILING_KIND ) )
+
+
+def duplicate_check_daily_cap( config, name ):
+    """
+    Read the most judge calls the duplicate check may make for one repo in one calendar day.
+
+    Ensures:
+        - returns a positive int, or None when the key is blank or absent, which means the repo has no cap of its own
+
+    Raises:
+        - CodeHealthSettingError naming the key for a value that is not a positive whole number
+    """
+    return read_optional_positive_int( config, repo_key( name, DAILY_CAP_KIND ) )
+
+
+def purpose_jobs_per_hour( config, name ):
+    """
+    Read the most purpose-line jobs one repo's vector build may submit in an hour.
+
+    Ensures:
+        - returns a positive int, or None when the key is blank or absent, which means the repo's jobs are not held back
+
+    Raises:
+        - CodeHealthSettingError naming the key for a value that is not a positive whole number
+    """
+    return read_optional_positive_int( config, repo_key( name, PURPOSE_RATE_KIND ) )
+
+
+def duplicate_check_languages( config, name ):
+    """
+    Read the languages the duplicate check judges for one repo; `ts` means any script file.
+
+    Ensures:
+        - returns a list of entries from py, ts and dart; a blank or absent key returns py and ts, which is Python and script
+
+    Raises:
+        - CodeHealthSettingError naming the key for an entry outside py, ts and dart
+    """
+    return read_languages( config, repo_key( name, CHECK_LANGUAGES_KIND ) ) or [ "py", "ts" ]
+
+
+def duplicate_check_same_language_only( config, name ):
+    """
+    Say whether the duplicate check compares definitions only within one language.
+
+    Ensures:
+        - returns True for `true`, in any case, and False for `false` or a blank or absent key
+
+    Raises:
+        - CodeHealthSettingError naming the key for any other word
+    """
+    key  = repo_key( name, SAME_LANGUAGE_KIND )
+    text = read_text( config, key ).lower()
+    if text not in ( "", "true", "false" ): raise CodeHealthSettingError( f"{key}: {text!r} is not true or false" )
+    return text == "true"
+
+
+def merge_gates( config, name ):
+    """
+    Read the gates the `:8000` per-repo job runs for one repo, in the order given.
+
+    Ensures:
+        - returns a list of entries from MERGE_GATE_MENU, each once; a blank or absent key returns an empty list, which means the repo has no per-repo gate job
+
+    Raises:
+        - CodeHealthSettingError naming the key for an entry outside MERGE_GATE_MENU or one given twice
+        - CodeHealthSettingError naming both keys when `repo-command` is listed and the command key is blank
+    """
+    key   = repo_key( name, MERGE_GATES_KIND )
+    gates = read_entries( config, key )
+    bad   = [ g for g in gates if g not in MERGE_GATE_MENU ]
+    if bad: raise CodeHealthSettingError( f"{key}: {', '.join( bad )} is not on the menu; the gates are {', '.join( MERGE_GATE_MENU )}" )
+    if len( set( gates ) ) != len( gates ): raise CodeHealthSettingError( f"{key}: a gate is listed twice" )
+    if "repo-command" in gates and not merge_gate_command( config, name ):
+        raise CodeHealthSettingError( f"{key}: repo-command is listed and {repo_key( name, MERGE_COMMAND_KIND )} is blank" )
+    return gates
+
+
+def merge_gate_command( config, name ):
+    """
+    Read the one command the `repo-command` gate runs in a copy of the repo.
+
+    Ensures:
+        - returns the stripped command text, or an empty string when the key is blank or absent
+        - the text may hold `{base}`, which the gate replaces with the merge base it measured from
+    """
+    return read_text( config, repo_key( name, MERGE_COMMAND_KIND ) )
+
+
+def markdown_scope_file( config, name ):
+    """
+    Read the file that gives each markdown page of the repo a class, for the doclint gates.
+
+    Ensures:
+        - returns the path relative to the repo root, or None when the key is blank or absent, which means every page is a reference page
+
+    Raises:
+        - CodeHealthSettingError naming the key for an absolute path or one with `..`
+    """
+    return optional_relative_path( config, name, MARKDOWN_SCOPE_KIND )
+
+
+def optional_commit( config, name, kind ):
+    """
+    Read one per-repo key that holds a commit, or nothing.
+
+    Ensures:
+        - returns the stripped commit text, or None when the key is blank or absent
+        - a commit is 7 to 40 lowercase hexadecimal characters; whether git knows it is the reader's caller to check
+
+    Raises:
+        - CodeHealthSettingError naming the key for a value that is not a commit
+    """
+    key  = repo_key( name, kind )
+    text = read_text( config, key )
+    if not text: return None
+    if not re.fullmatch( r"[0-9a-f]{7,40}", text ): raise CodeHealthSettingError( f"{key}: {text!r} is not a commit" )
+    return text
+
+
+def reuse_merge_gate_since( config, name ):
+    """
+    Read the commit after which the :8000 reuse gate checks the repo's lines and definitions.
+
+    Ensures:
+        - returns the commit, or None, which checks everything since the merge base
+        - plays the part of Lupin's own `reuse merge gate since` for another repo
+
+    Raises:
+        - CodeHealthSettingError naming the key for a value that is not a commit
+    """
+    return optional_commit( config, name, REUSE_SINCE_KIND )
+
+
+def reuse_shortlist_since( config, name ):
+    """
+    Read the commit after which the :8000 reuse gate judges searched lines on the shortlist.
+
+    Ensures:
+        - returns the commit, or None, which leaves the shortlist check off
+
+    Raises:
+        - CodeHealthSettingError naming the key for a value that is not a commit
+    """
+    return optional_commit( config, name, SHORTLIST_SINCE_KIND )
+
+
+def repo_model_transport( config, name ):
+    """
+    Read which tool the repo's judge and purpose-line writer send their model calls through.
+
+    Ensures:
+        - returns "claude" for bounded Claude Code or "agy" for the Antigravity command-line agent
+        - a blank or absent key returns "claude"
+
+    Raises:
+        - CodeHealthSettingError naming the key for any other word, so an unknown value never falls back to Claude
+    """
+    key  = repo_key( name, MODEL_TRANSPORT_KIND )
+    text = read_text( config, key )
+    if not text: return DEFAULT_MODEL_TRANSPORT
+    if text not in MODEL_TRANSPORTS: raise CodeHealthSettingError( f"{key}: {text!r} is not one of {', '.join( MODEL_TRANSPORTS )}" )
+    return text
+
+
+def origin_repo_name( root ):
+    """
+    Name the repo a checkout's origin remote points at.
+
+    Requires:
+        - root is a directory
+
+    Ensures:
+        - returns the last path part of `remote.origin.url` with any `.git` removed, for a URL, an scp form or a local path
+        - returns None when root is not a git checkout, has no origin, or git cannot run
+
+    Raises:
+        - nothing
+    """
+    try:
+        url = run_git( [ "git", "-C", str( root ), "remote", "get-url", "origin" ] ).stdout.strip()
+    except ( OSError, subprocess.TimeoutExpired ):
+        return None
+    name = re.split( r"[/:\\]", url.rstrip( "/" ) )[ -1 ]
+    name = name[ :-len( ".git" ) ] if name.endswith( ".git" ) else name
+    return name or None
+
+
+def checkout_repo_name( root, registered ):
+    """
+    Say which registered repo a checkout is, even when its folder has another name.
+
+    Requires:
+        - root is a repo checkout or one of its worktrees; registered is a collection of registered repo names
+
+    Ensures:
+        - returns the fleet data folder name when it is registered, as every caller did before
+        - otherwise returns the origin remote's repo name when that is registered, so a clone in a renamed folder is found
+        - otherwise returns the folder name, so an unregistered checkout reads as it did before
+
+    Raises:
+        - nothing
+    """
+    folder = fleet_data_root( root ).name
+    if folder in registered: return folder
+    origin = origin_repo_name( root )
+    return origin if origin in registered else folder
+
+
+def checkout_model_transport( root=None, config=None ):
+    """
+    Read the model transport of the repo one checkout belongs to.
+
+    Requires:
+        - root is a repo checkout or one of its worktrees, or None for the project root
+        - config has a ConfigurationManager `get` method, or None to build the process's own
+
+    Ensures:
+        - returns repo_model_transport for the checkout's fleet data folder name, the name repo_context uses
+
+    Raises:
+        - CodeHealthSettingError naming the key for a value other than claude or agy
+    """
+    if config is None:
+        from cosa.config.configuration_manager import ConfigurationManager
+        config = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
+    return repo_model_transport( config, fleet_data_root( root ).name )
 
 
 def jev_token_limit( config, name ):
@@ -315,14 +651,55 @@ def repo_settings( config, name ):
 
     Ensures:
         - returns a dict with one entry per detection or text kind, under the kind's name with spaces as underscores
-        - the ceiling and the Jev limit are not read here, because a repo may run without either
+        - the ceiling, the daily cap and the Jev limit are not read here, because a repo may run without them
 
     Raises:
         - CodeHealthSettingError naming the key for the first bad value
     """
     return { "index_languages": index_languages( config, name ), "index_source_dirs": relative_paths( config, name, SOURCE_DIRS_KIND ),
              "index_test_dirs": relative_paths( config, name, TEST_DIRS_KIND ), "index_exclude": index_exclude( config, name ),
+             "index_exclude_files": index_exclude_files( config, name ), "index_module_base": index_module_base( config, name ),
              "wiki_dir": wiki_dir( config, name ), "filed_title_prefix": filed_title_prefix( config, name ) }
+
+
+def repo_context( root, config=None, environ=None ):
+    """
+    Answer "which repo is this" for one checkout on the host.
+
+    Requires:
+        - root is a repo checkout or one of its worktrees
+        - config has a ConfigurationManager `get` method, or is None to build the process's own
+        - environ is a mapping that may hold the manager roster variable, or None for os.environ
+
+    Ensures:
+        - returns a dict of name, registered, settings, code_health_dir, reuse_review_dir, task_project, title_prefix, triage_owner, accountable_manager and manager_roster
+        - name is the checkout's fleet data folder name, so a worktree answers with its main repo's name and keys
+        - task_project is the name, and registered is True because an unregistered checkout is refused
+        - manager_roster is the list of names in `COSA_VOICE_MANAGERS__<NAME>`, empty when unset
+        - code_health_dir follows config, and reuse_review_dir follows the process's own data subdir setting
+
+    Raises:
+        - CodeHealthSettingError naming the repo and the checkout when the name is not in `external repos`
+        - CodeHealthSettingError naming the key for a blank triage owner or accountable manager, or any bad setting
+    """
+    from cosa.repo.symindex import paths                                          # imported here: symindex imports this module
+    from cosa.rest.voice_persona_helpers import pick_declared_managers_from_env
+    if config is None:
+        from cosa.config.configuration_manager import ConfigurationManager
+        config = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
+    name = fleet_data_root( root ).name
+    if name not in paths.registered_repo_names( config ): raise CodeHealthSettingError( f"{name}: the checkout {root} is not registered; add {name!r} to `external repos`" )
+    settings = repo_settings( config, name )
+    return { "name"                : name,
+             "registered"          : True,
+             "settings"            : settings,
+             "code_health_dir"     : data_dir( root, config ),
+             "reuse_review_dir"    : paths.data_dir( root ),
+             "task_project"        : name,
+             "title_prefix"        : settings[ "filed_title_prefix" ],
+             "triage_owner"        : read_required_text( config, repo_key( name, OWNER_KIND ) ),
+             "accountable_manager" : read_required_text( config, repo_key( name, MANAGER_KIND ) ),
+             "manager_roster"      : pick_declared_managers_from_env( name, environ ) }
 
 
 def repo_of( job ):

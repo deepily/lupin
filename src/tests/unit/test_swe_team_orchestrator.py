@@ -8,7 +8,6 @@ Tests for the notification gap analysis implementation plan:
     - Tier 2a: job_id passthrough to all notification calls
     - Tier 2b: CJ Flow-compatible artifacts packaging
     - Tier 2c: on_state_change callback at state transitions
-    - Tier 3b: _gated_confirmation via decision proxy
     - Tier 3c: ProgressLog on_log callback
 
 All SDK calls mocked via unittest.mock. No server required.
@@ -25,7 +24,6 @@ from unittest.mock import AsyncMock, MagicMock, patch, call
 import pytest
 
 from cosa.agents.swe_team.config import SweTeamConfig
-from cosa.agents.utils.agent_notification_dispatcher import ConfirmationAnswer
 from cosa.agents.swe_team.safety_limits import SafetyGuard
 from cosa.agents.swe_team.state import (
     OrchestratorState,
@@ -36,34 +34,16 @@ from cosa.agents.swe_team.state import (
 )
 from cosa.agents.swe_team.state_files import ProgressLog
 from cosa.agents.swe_team.orchestrator import SweTeamOrchestrator, MAX_VERIFICATION_ITERATIONS
-from tests.helpers.fake_database import fake_trust_store
+from tests.helpers.fake_database import fake_database
 
 
 @pytest.fixture( autouse=True )
 def database( monkeypatch, request ):
     """Ensures: no test here opens a database, and the writes the code makes are recorded."""
-    for store in fake_trust_store( monkeypatch ):
-        store.fake( "cosa.rest.db.repositories.proxy_decision_repository.TrustStateRepository.update_after_ratification" )
-        store.fake( "cosa.rest.db.repositories.proxy_decision_repository.TrustStateRepository.update_trust_level" )
-        store.fake( "cosa.rest.db.repositories.proxy_decision_repository.TrustStateRepository.update_circuit_breaker_state" )
+    for store in fake_database( monkeypatch ):
         if request.instance is not None: request.instance.database = store
         yield store
 
-
-
-@pytest.fixture
-def fake_proxy_server():
-    """
-    Fake the two proxy calls a pending decision makes, so nothing reaches a live server.
-
-    Ensures:
-        - requests.get answers a batch id and requests.post records the broadcast
-        - at teardown, requires that the broadcast was posted
-    """
-    with patch( "requests.get" ) as get, patch( "requests.post" ) as post:
-        get.return_value.json.return_value = { "batch_id": "pr-deadbeef-1" }
-        yield post
-    assert post.call_args.args[ 0 ].endswith( "/api/ws/emit" )
 
 # =============================================================================
 # Fixtures
@@ -86,7 +66,7 @@ def mock_team_io():
     """Mock cosa_interface module with all 4 functions."""
     team_io = MagicMock()
     team_io.notify_progress = AsyncMock()
-    team_io.ask_confirmation_answer = AsyncMock( return_value=ConfirmationAnswer( "yes" if True else "no", None, "yes" if True else "no", source="human" ) )
+    team_io.ask_confirmation = AsyncMock( return_value=True )
     team_io.request_decision = AsyncMock( return_value={ "answers": { "Escalation": "Continue to next task" } } )
     team_io.get_feedback = AsyncMock( return_value=None )
     team_io.SESSION_ID = None
@@ -399,7 +379,6 @@ class TestStateChangeCallback:
 
         monkeypatch.setattr( cosa_interface, "notify_progress",  AsyncMock() )
         monkeypatch.setattr( cosa_interface, "ask_confirmation", AsyncMock( return_value=True ) )
-        monkeypatch.setattr( cosa_interface, "ask_confirmation_answer", AsyncMock( return_value=ConfirmationAnswer( "yes", None, "yes", source="human" ) ) )
         monkeypatch.setattr( cosa_interface, "request_decision", AsyncMock( return_value={ "answers": { "Escalation": "Continue to next task" } } ) )
         monkeypatch.setattr( cosa_interface, "get_feedback",     AsyncMock( return_value=None ) )
         monkeypatch.setattr( MockAgentSDKSession, "DELAY_MULTIPLIER", 0.0 )
@@ -417,188 +396,6 @@ class TestStateChangeCallback:
         assert result is not None
         # Should have at least INITIALIZING and DELEGATING transitions + COMPLETED
         assert callback.call_count >= 3
-
-
-# =============================================================================
-# Tier 3b: _gated_confirmation via Decision Proxy
-# =============================================================================
-
-class TestGatedConfirmation:
-    """Test _gated_confirmation routing through decision proxy."""
-
-    def test_no_proxy_falls_through_to_ask_confirmation( self ):
-        """Without proxy, _gated_confirmation delegates to team_io.ask_confirmation."""
-        orch = SweTeamOrchestrator(
-            task_description = "test",
-            config           = SweTeamConfig( trust_mode="disabled" ),
-        )
-        assert orch.proxy is None
-
-        team_io = MagicMock()
-        team_io.ask_confirmation_answer = AsyncMock( return_value=ConfirmationAnswer( "yes" if True else "no", None, "yes" if True else "no", source="human" ) )
-        team_io.notify_progress = AsyncMock()
-
-        result = asyncio.run( orch._gated_confirmation(
-            question = "Proceed?",
-            role     = "lead",
-            default  = "yes",
-            timeout  = 60,
-            abstract = "test abstract",
-            team_io  = team_io,
-        ) )
-
-        assert result is True
-        team_io.ask_confirmation_answer.assert_called_once()
-
-    def test_proxy_act_mode_auto_approves( self ):
-        """When proxy returns action='act' and value='approved', should auto-approve."""
-        config = SweTeamConfig( trust_mode="disabled" )
-        orch = SweTeamOrchestrator(
-            task_description = "test",
-            config           = config,
-        )
-
-        # Manually set up proxy mock
-        mock_proxy = MagicMock()
-        mock_proxy.trust_mode = "active"
-        mock_result = MagicMock()
-        mock_result.action     = "act"
-        mock_result.value      = "approved"
-        mock_result.confidence = 0.95
-        mock_result.category   = "testing"
-        mock_proxy.evaluate = MagicMock( return_value=mock_result )
-        mock_proxy.trust_tracker = MagicMock()
-        orch.proxy = mock_proxy
-
-        team_io = MagicMock()
-        team_io.notify_progress = AsyncMock()
-        team_io.ask_confirmation_answer = AsyncMock( return_value=ConfirmationAnswer( "yes" if False else "no", None, "yes" if False else "no", source="human" ) )
-
-        result = asyncio.run( orch._gated_confirmation(
-            question = "Proceed with deployment?",
-            role     = "lead",
-            default  = "no",
-            timeout  = 60,
-            abstract = None,
-            team_io  = team_io,
-        ) )
-
-        assert result is True
-        # ask_confirmation should NOT be called (auto-approved)
-        team_io.ask_confirmation_answer.assert_not_called()
-        # Auto-approval notification should fire
-        team_io.notify_progress.assert_called_once()
-        msg = team_io.notify_progress.call_args[ 1 ][ "message" ]
-        assert "Auto-approved by proxy" in msg
-        # No human answered, so the auto-approval earns no trust credit (row 0bba595e)
-        mock_proxy.trust_tracker.record_decision.assert_not_called()
-
-    def test_proxy_shadow_mode_falls_through( self, database ):
-        """Shadow mode should evaluate but still fall through to ask_confirmation."""
-        config = SweTeamConfig( trust_mode="disabled" )
-        orch = SweTeamOrchestrator(
-            task_description = "test",
-            config           = config,
-        )
-
-        mock_proxy = MagicMock()
-        mock_proxy.trust_mode = "shadow"
-        mock_result = MagicMock()
-        mock_result.action     = "shadow"
-        mock_result.value      = "approved"
-        mock_result.category   = "general"
-        mock_result.confidence = 0.9
-        mock_proxy.evaluate = MagicMock( return_value=mock_result )
-        mock_proxy.trust_tracker = MagicMock()
-        orch.proxy = mock_proxy
-
-        team_io = MagicMock()
-        team_io.ask_confirmation_answer = AsyncMock( return_value=ConfirmationAnswer( "yes" if True else "no", None, "yes" if True else "no", source="human" ) )
-
-        result = asyncio.run( orch._gated_confirmation(
-            question = "Proceed?",
-            role     = "lead",
-            default  = "yes",
-            timeout  = 60,
-            abstract = None,
-            team_io  = team_io,
-        ) )
-
-        assert result is True
-        team_io.ask_confirmation_answer.assert_called_once()
-        # Shadow mode now DOES evaluate (for trust feedback recording)
-        mock_proxy.evaluate.assert_called_once()
-        # Trust feedback should be recorded
-        mock_proxy.trust_tracker.record_decision.assert_called_once()
-        assert database.called( "update_after_ratification" )
-
-    def test_proxy_suggest_appends_to_abstract( self, database, fake_proxy_server ):
-        """When proxy returns action='suggest', suggestion appended to abstract."""
-        config = SweTeamConfig( trust_mode="disabled" )
-        orch = SweTeamOrchestrator(
-            task_description = "test",
-            config           = config,
-        )
-
-        mock_proxy = MagicMock()
-        mock_proxy.trust_mode = "suggest"
-        mock_result = MagicMock()
-        mock_result.action     = "suggest"
-        mock_result.value      = "approved"
-        mock_result.confidence = 0.85
-        mock_result.category   = "general"
-        mock_proxy.evaluate = MagicMock( return_value=mock_result )
-        mock_proxy.trust_tracker = MagicMock()
-        orch.proxy = mock_proxy
-
-        team_io = MagicMock()
-        team_io.ask_confirmation_answer = AsyncMock( return_value=ConfirmationAnswer( "yes" if True else "no", None, "yes" if True else "no", source="human" ) )
-
-        result = asyncio.run( orch._gated_confirmation(
-            question = "Proceed?",
-            role     = "lead",
-            default  = "yes",
-            timeout  = 60,
-            abstract = "Original context",
-            team_io  = team_io,
-        ) )
-
-        assert result is True
-        # The abstract passed to ask_confirmation should include suggestion
-        call_args = team_io.ask_confirmation_answer.call_args
-        abstract_arg = call_args[ 0 ][ 4 ] if len( call_args[ 0 ] ) > 4 else call_args[ 1 ].get( "abstract", "" )
-        assert "Proxy suggestion" in abstract_arg
-        # Trust feedback should be recorded
-        mock_proxy.trust_tracker.record_decision.assert_called_once()
-        assert database.called( "update_after_ratification" )
-
-    def test_proxy_evaluation_error_falls_through( self ):
-        """If proxy.evaluate raises, should fall through to ask_confirmation."""
-        config = SweTeamConfig( trust_mode="disabled" )
-        orch = SweTeamOrchestrator(
-            task_description = "test",
-            config           = config,
-        )
-
-        mock_proxy = MagicMock()
-        mock_proxy.trust_mode = "active"
-        mock_proxy.evaluate = MagicMock( side_effect=RuntimeError( "classify failed" ) )
-        orch.proxy = mock_proxy
-
-        team_io = MagicMock()
-        team_io.ask_confirmation_answer = AsyncMock( return_value=ConfirmationAnswer( "yes" if True else "no", None, "yes" if True else "no", source="human" ) )
-
-        result = asyncio.run( orch._gated_confirmation(
-            question = "Proceed?",
-            role     = "lead",
-            default  = "yes",
-            timeout  = 60,
-            abstract = None,
-            team_io  = team_io,
-        ) )
-
-        assert result is True
-        team_io.ask_confirmation_answer.assert_called_once()
 
 
 # =============================================================================
@@ -659,47 +456,6 @@ class TestProgressLogCallback:
 # Config: trust_mode field
 # =============================================================================
 
-class TestConfigTrustMode:
-    """Test trust_mode configuration field."""
-
-    def test_default_trust_mode_shadow( self ):
-        """Default trust_mode should be 'shadow'."""
-        config = SweTeamConfig()
-        assert config.trust_mode == "shadow"
-
-    def test_trust_mode_shadow( self ):
-        """trust_mode can be set to 'shadow'."""
-        config = SweTeamConfig( trust_mode="shadow" )
-        assert config.trust_mode == "shadow"
-
-    def test_trust_mode_suggest( self ):
-        """trust_mode can be set to 'suggest'."""
-        config = SweTeamConfig( trust_mode="suggest" )
-        assert config.trust_mode == "suggest"
-
-    def test_trust_mode_active( self ):
-        """trust_mode can be set to 'active'."""
-        config = SweTeamConfig( trust_mode="active" )
-        assert config.trust_mode == "active"
-
-    def test_proxy_not_created_when_disabled( self ):
-        """Orchestrator should not create proxy when trust_mode='disabled'."""
-        orch = SweTeamOrchestrator(
-            task_description = "test",
-            config           = SweTeamConfig( trust_mode="disabled" ),
-        )
-        assert orch.proxy is None
-
-    def test_shadow_default_creates_proxy( self ):
-        """Default SweTeamConfig (shadow) should create proxy on orchestrator."""
-        orch = SweTeamOrchestrator(
-            task_description = "test",
-            config           = SweTeamConfig(),  # trust_mode defaults to "shadow"
-        )
-        assert orch.proxy is not None
-        assert orch.proxy.trust_mode == "shadow"
-
-
 # =============================================================================
 # Dry-Run Smoke Regression
 # =============================================================================
@@ -742,7 +498,6 @@ class TestDryRunRegression:
 
         monkeypatch.setattr( cosa_interface, "notify_progress",  notify_mock )
         monkeypatch.setattr( cosa_interface, "ask_confirmation", ask_mock )
-        monkeypatch.setattr( cosa_interface, "ask_confirmation_answer", AsyncMock( return_value=ConfirmationAnswer( "yes", None, "yes", source="human" ) ) )
         monkeypatch.setattr( cosa_interface, "request_decision", decide_mock )
         monkeypatch.setattr( cosa_interface, "get_feedback",     feed_mock )
         monkeypatch.setattr( MockAgentSDKSession, "DELAY_MULTIPLIER", 0.0 )
@@ -881,142 +636,6 @@ class TestEscalationDecision:
 # Trust Feedback Loop Tests
 # =============================================================================
 
-class TestTrustFeedbackLoop:
-    """Test trust feedback recording in _gated_confirmation."""
-
-    def _make_orch_with_mock_proxy( self, trust_mode="shadow", proxy_action="shadow", proxy_value="approved", proxy_category="general" ):
-        """Helper: create orchestrator with mock proxy for feedback tests."""
-        config = SweTeamConfig( trust_mode="disabled" )
-        orch = SweTeamOrchestrator(
-            task_description = "test",
-            config           = config,
-        )
-
-        mock_proxy = MagicMock()
-        mock_proxy.trust_mode = trust_mode
-        mock_result = MagicMock()
-        mock_result.action     = proxy_action
-        mock_result.value      = proxy_value
-        mock_result.category   = proxy_category
-        mock_result.confidence = 0.9
-        mock_proxy.evaluate = MagicMock( return_value=mock_result )
-        mock_proxy.trust_tracker = MagicMock()
-        orch.proxy = mock_proxy
-
-        return orch, mock_proxy
-
-    def test_shadow_mode_evaluates_and_records_agreement( self, database ):
-        """Shadow: proxy would approve, user approves → record success=True."""
-        orch, mock_proxy = self._make_orch_with_mock_proxy(
-            trust_mode="shadow", proxy_action="shadow", proxy_value="approved", proxy_category="testing"
-        )
-
-        team_io = MagicMock()
-        team_io.ask_confirmation_answer = AsyncMock( return_value=ConfirmationAnswer( "yes" if True else "no", None, "yes" if True else "no", source="human" ) )
-
-        result = asyncio.run( orch._gated_confirmation(
-            question="Proceed?", role="lead", default="yes",
-            timeout=60, abstract=None, team_io=team_io,
-        ) )
-
-        assert result is True
-        mock_proxy.evaluate.assert_called_once()
-        mock_proxy.trust_tracker.record_decision.assert_called_once_with( "testing", success=True )
-        assert database.called( "update_after_ratification" )
-
-    def test_shadow_mode_records_disagreement( self, database ):
-        """Shadow: proxy would approve, user rejects → record success=False."""
-        orch, mock_proxy = self._make_orch_with_mock_proxy(
-            trust_mode="shadow", proxy_action="shadow", proxy_value="approved", proxy_category="deployment"
-        )
-
-        team_io = MagicMock()
-        team_io.ask_confirmation_answer = AsyncMock( return_value=ConfirmationAnswer( "yes" if False else "no", None, "yes" if False else "no", source="human" ) )
-
-        result = asyncio.run( orch._gated_confirmation(
-            question="Deploy now?", role="lead", default="no",
-            timeout=60, abstract=None, team_io=team_io,
-        ) )
-
-        assert result is False
-        mock_proxy.trust_tracker.record_decision.assert_called_once_with( "deployment", success=False )
-        assert database.called( "update_after_ratification" )
-
-    def test_active_act_records_nothing( self ):
-        """Active mode auto-approve records no trust feedback; ask_confirmation NOT called."""
-        orch, mock_proxy = self._make_orch_with_mock_proxy(
-            trust_mode="active", proxy_action="act", proxy_value="approved", proxy_category="testing"
-        )
-
-        team_io = MagicMock()
-        team_io.notify_progress = AsyncMock()
-        team_io.ask_confirmation_answer = AsyncMock( return_value=ConfirmationAnswer( "yes" if False else "no", None, "yes" if False else "no", source="human" ) )
-
-        result = asyncio.run( orch._gated_confirmation(
-            question="Run tests?", role="lead", default="yes",
-            timeout=60, abstract=None, team_io=team_io,
-        ) )
-
-        assert result is True
-        team_io.ask_confirmation_answer.assert_not_called()
-        mock_proxy.trust_tracker.record_decision.assert_not_called()
-
-    def test_suggest_mode_records_agreement( self, database, fake_proxy_server ):
-        """Suggest: proxy suggests approve, user follows → record success=True."""
-        orch, mock_proxy = self._make_orch_with_mock_proxy(
-            trust_mode="suggest", proxy_action="suggest", proxy_value="approved", proxy_category="general"
-        )
-
-        team_io = MagicMock()
-        team_io.ask_confirmation_answer = AsyncMock( return_value=ConfirmationAnswer( "yes" if True else "no", None, "yes" if True else "no", source="human" ) )
-
-        result = asyncio.run( orch._gated_confirmation(
-            question="Continue?", role="lead", default="yes",
-            timeout=60, abstract="context", team_io=team_io,
-        ) )
-
-        assert result is True
-        mock_proxy.trust_tracker.record_decision.assert_called_once_with( "general", success=True )
-        assert database.called( "update_after_ratification" )
-
-    def test_suggest_mode_records_disagreement( self, database, fake_proxy_server ):
-        """Suggest: proxy suggests approve, user overrides → record success=False."""
-        orch, mock_proxy = self._make_orch_with_mock_proxy(
-            trust_mode="suggest", proxy_action="suggest", proxy_value="approved", proxy_category="architecture"
-        )
-
-        team_io = MagicMock()
-        team_io.ask_confirmation_answer = AsyncMock( return_value=ConfirmationAnswer( "yes" if False else "no", None, "yes" if False else "no", source="human" ) )
-
-        result = asyncio.run( orch._gated_confirmation(
-            question="Refactor module?", role="lead", default="no",
-            timeout=60, abstract=None, team_io=team_io,
-        ) )
-
-        assert result is False
-        mock_proxy.trust_tracker.record_decision.assert_called_once_with( "architecture", success=False )
-        assert database.called( "update_after_ratification" )
-
-    def test_feedback_error_does_not_propagate( self ):
-        """trust_tracker.record_decision raising should not break _gated_confirmation."""
-        orch, mock_proxy = self._make_orch_with_mock_proxy(
-            trust_mode="shadow", proxy_action="shadow", proxy_value="approved", proxy_category="testing"
-        )
-        mock_proxy.trust_tracker.record_decision.side_effect = RuntimeError( "tracker broke" )
-
-        team_io = MagicMock()
-        team_io.ask_confirmation_answer = AsyncMock( return_value=ConfirmationAnswer( "yes" if True else "no", None, "yes" if True else "no", source="human" ) )
-
-        result = asyncio.run( orch._gated_confirmation(
-            question="Proceed?", role="lead", default="yes",
-            timeout=60, abstract=None, team_io=team_io,
-        ) )
-
-        # Should still return user's answer despite tracker error
-        assert result is True
-        mock_proxy.trust_tracker.record_decision.assert_called_once()
-
-
 # =============================================================================
 # Approach D: User Message Queue Tests
 # =============================================================================
@@ -1077,7 +696,7 @@ class TestUserMessageQueue:
         assert len( first_drain ) == 1
         assert len( second_drain ) == 0
 
-    def test_check_in_drains_messages_when_present( self, database ):
+    def test_check_in_drains_messages_when_present( self ):
         """_check_in_with_user should drain queued messages and call _analyze_user_messages."""
         orch = SweTeamOrchestrator(
             task_description = "test",
@@ -1089,7 +708,7 @@ class TestUserMessageQueue:
 
         team_io = MagicMock()
         team_io.notify_progress  = AsyncMock()
-        team_io.ask_confirmation_answer = AsyncMock( return_value=ConfirmationAnswer( "yes" if True else "no", None, "yes" if True else "no", source="human" ) )
+        team_io.ask_confirmation = AsyncMock( return_value=True )
         team_io.get_feedback     = AsyncMock( return_value=None )
         team_io.is_approval      = MagicMock( return_value=False )
 
@@ -1104,7 +723,6 @@ class TestUserMessageQueue:
             mock_analyze.assert_called_once()
             # Feedback should be the analysis (user approved incorporation)
             assert feedback == "User wants to use existing auth module"
-        assert database.called( "update_after_ratification" )
 
     def test_check_in_no_messages_proceeds_normally( self ):
         """_check_in_with_user with empty queue proceeds to normal get_feedback."""
@@ -1115,7 +733,7 @@ class TestUserMessageQueue:
 
         team_io = MagicMock()
         team_io.notify_progress  = AsyncMock()
-        team_io.ask_confirmation_answer = AsyncMock( return_value=ConfirmationAnswer( "yes" if True else "no", None, "yes" if True else "no", source="human" ) )
+        team_io.ask_confirmation = AsyncMock( return_value=True )
         team_io.get_feedback     = AsyncMock( return_value=None )
 
         feedback = asyncio.run( orch._check_in_with_user(
@@ -1141,7 +759,7 @@ class TestUserMessageQueue:
         orch._urgent_interrupt.clear()
         assert not orch._urgent_interrupt.is_set()
 
-    def test_check_in_clears_urgent_interrupt( self, database ):
+    def test_check_in_clears_urgent_interrupt( self ):
         """_check_in_with_user clears the urgent interrupt after processing."""
         orch = SweTeamOrchestrator(
             task_description = "test",
@@ -1154,7 +772,7 @@ class TestUserMessageQueue:
 
         team_io = MagicMock()
         team_io.notify_progress  = AsyncMock()
-        team_io.ask_confirmation_answer = AsyncMock( return_value=ConfirmationAnswer( "yes" if False else "no", None, "yes" if False else "no", source="human" ) )  # User declines
+        team_io.ask_confirmation = AsyncMock( return_value=False )  # User declines
         team_io.get_feedback     = AsyncMock( return_value=None )
 
         with patch.object( orch, '_analyze_user_messages', new_callable=AsyncMock ) as mock_analyze:
@@ -1166,7 +784,6 @@ class TestUserMessageQueue:
 
         # Urgent interrupt should be cleared regardless of approval
         assert not orch._urgent_interrupt.is_set()
-        assert database.called( "update_after_ratification" )
 
     def test_enable_user_messages_config_default_true( self ):
         """enable_user_messages defaults to True."""
@@ -1180,366 +797,11 @@ class TestUserMessageQueue:
 
 
 # =============================================================================
-# get_state() — Proxy Fields (Phase 4 Light-Up)
+# The job's reference to its running orchestrator
 # =============================================================================
 
-class TestGetStateProxyFields:
-    """Tests for proxy-related fields in get_state() return dict."""
-
-    def test_get_state_includes_proxy_fields_when_proxy_active( self ):
-        """get_state() includes proxy trust data when proxy is not None."""
-        config = SweTeamConfig( trust_mode="shadow" )
-        orch = SweTeamOrchestrator(
-            task_description = "Test proxy fields",
-            config           = config,
-            session_id       = "test-proxy",
-        )
-
-        state = orch.get_state()
-
-        # Core fields still present
-        assert "orchestrator_state" in state
-        assert "session_id" in state
-        assert state[ "session_id" ] == "test-proxy"
-
-        # Proxy fields present
-        assert state[ "proxy_trust_mode" ] == "shadow"
-        assert isinstance( state[ "proxy_trust_levels" ], dict )
-        assert isinstance( state[ "proxy_trust_stats" ], dict )
-        assert isinstance( state[ "proxy_circuit_breaker" ], dict )
-
-        # Trust levels should have the 6 engineering categories
-        assert len( state[ "proxy_trust_levels" ] ) == 6
-
-    def test_get_state_proxy_disabled_returns_empty_dicts( self ):
-        """get_state() returns empty dicts when proxy is disabled."""
-        config = SweTeamConfig( trust_mode="disabled" )
-        orch = SweTeamOrchestrator(
-            task_description = "Test no proxy",
-            config           = config,
-            session_id       = "test-no-proxy",
-        )
-
-        state = orch.get_state()
-
-        assert state[ "proxy_trust_mode" ] == "disabled"
-        assert state[ "proxy_trust_levels" ] == {}
-        assert state[ "proxy_trust_stats" ] == {}
-        assert state[ "proxy_circuit_breaker" ] == {}
-
-    def test_get_state_proxy_trust_stats_contain_expected_keys( self ):
-        """Proxy trust stats contain per-category detail dicts."""
-        config = SweTeamConfig( trust_mode="shadow" )
-        orch = SweTeamOrchestrator(
-            task_description = "Test stats shape",
-            config           = config,
-            session_id       = "test-stats",
-        )
-
-        state = orch.get_state()
-        stats = state[ "proxy_trust_stats" ]
-
-        # Each category should have a stats dict from CategoryTrust.to_dict()
-        for cat_name, cat_stats in stats.items():
-            assert "level" in cat_stats
-            assert "total_decisions" in cat_stats
-            assert "success_rate" in cat_stats
-
-
-# =============================================================================
-# Phase 7: Proxy Notification Emission
-# =============================================================================
-
-class TestProxyNotificationEmission:
-    """Tests for proxy summary notification emission in _gated_confirmation."""
-
-    def _make_orchestrator_with_suggest_proxy( self ):
-        """Helper: create orchestrator with a mock proxy in suggest mode."""
-        config = SweTeamConfig( trust_mode="disabled" )
-        orch = SweTeamOrchestrator(
-            task_description = "test proxy notifications",
-            config           = config,
-            session_id       = "test-proxy-notif",
-        )
-
-        mock_proxy = MagicMock()
-        mock_proxy.trust_mode = "suggest"
-        mock_result = MagicMock()
-        mock_result.action      = "suggest"
-        mock_result.value       = "approved"
-        mock_result.confidence  = 0.85
-        mock_result.category    = "testing"
-        mock_result.trust_level = 2
-        mock_proxy.evaluate = MagicMock( return_value=mock_result )
-        mock_proxy.trust_tracker = MagicMock()
-        orch.proxy = mock_proxy
-
-        return orch, mock_result
-
-    def test_pending_ratification_emits_progress_notification( self ):
-        """Suggest action should trigger _emit_proxy_summary_notification."""
-        orch, _ = self._make_orchestrator_with_suggest_proxy()
-
-        team_io = MagicMock()
-        team_io.ask_confirmation_answer = AsyncMock( return_value=ConfirmationAnswer( "yes" if True else "no", None, "yes" if True else "no", source="human" ) )
-        team_io.notify_progress = AsyncMock()
-
-        with patch.object( orch, "_emit_proxy_summary_notification" ) as mock_emit, \
-             patch.object( orch, "_persist_trust_feedback" ):
-            asyncio.run( orch._gated_confirmation(
-                question = "Run tests?",
-                role     = "lead",
-                default  = "yes",
-                timeout  = 60,
-                abstract = None,
-                team_io  = team_io,
-            ) )
-
-            mock_emit.assert_called_once()
-            call_kwargs = mock_emit.call_args[ 1 ]
-            assert call_kwargs[ "category" ] == "testing"
-            assert call_kwargs[ "action" ] == "suggest"
-
-    def test_shadow_mode_does_not_emit_notification( self ):
-        """Shadow mode (action='shadow') does NOT emit proxy notification."""
-        config = SweTeamConfig( trust_mode="disabled" )
-        orch = SweTeamOrchestrator(
-            task_description = "test shadow no emit",
-            config           = config,
-            session_id       = "test-shadow",
-        )
-
-        mock_proxy = MagicMock()
-        mock_proxy.trust_mode = "shadow"
-        mock_result = MagicMock()
-        mock_result.action      = "shadow"
-        mock_result.value       = "approved"
-        mock_result.confidence  = 0.9
-        mock_result.category    = "general"
-        mock_result.trust_level = 1
-        mock_proxy.evaluate = MagicMock( return_value=mock_result )
-        mock_proxy.trust_tracker = MagicMock()
-        orch.proxy = mock_proxy
-
-        team_io = MagicMock()
-        team_io.ask_confirmation_answer = AsyncMock( return_value=ConfirmationAnswer( "yes" if True else "no", None, "yes" if True else "no", source="human" ) )
-
-        with patch.object( orch, "_emit_proxy_summary_notification" ) as mock_emit, \
-             patch.object( orch, "_persist_trust_feedback" ):
-            asyncio.run( orch._gated_confirmation(
-                question = "Proceed?",
-                role     = "lead",
-                default  = "yes",
-                timeout  = 60,
-                abstract = None,
-                team_io  = team_io,
-            ) )
-
-            mock_emit.assert_not_called()
-
-    def test_notification_includes_progress_group_id( self ):
-        """_emit_proxy_summary_notification fetches batch_id and passes it to _notify."""
-        orch, _ = self._make_orchestrator_with_suggest_proxy()
-
-        team_io = MagicMock()
-        team_io.notify_progress = AsyncMock()
-
-        mock_batch_response = MagicMock()
-        mock_batch_response.json.return_value = { "batch_id": "pr-a1b2c3d4-1" }
-
-        async def _run():
-            with patch( "requests.get", return_value=mock_batch_response ) as mock_get, \
-                 patch( "requests.post" ), \
-                 patch.object( orch, "_notify", new_callable=AsyncMock ) as mock_notify:
-                orch._proxy_pending_count = 3
-                orch._emit_proxy_summary_notification(
-                    category    = "testing",
-                    action      = "suggest",
-                    trust_level = 2,
-                    confidence  = 0.85,
-                    question    = "Run integration tests?",
-                    team_io     = team_io,
-                )
-
-                # Let ensure_future run
-                await asyncio.sleep( 0 )
-
-                mock_get.assert_called_once()
-                assert "/api/proxy/batch-id" in mock_get.call_args[ 0 ][ 0 ]
-
-                # _notify should be called via ensure_future
-                mock_notify.assert_called_once()
-                call_kwargs = mock_notify.call_args[ 1 ]
-                assert call_kwargs[ "progress_group_id" ] == "pr-a1b2c3d4-1"
-
-        asyncio.run( _run() )
-
-    def test_pending_count_increments( self ):
-        """Second suggest decision should increment _proxy_pending_count to 2."""
-        orch, _ = self._make_orchestrator_with_suggest_proxy()
-
-        team_io = MagicMock()
-        team_io.ask_confirmation_answer = AsyncMock( return_value=ConfirmationAnswer( "yes" if True else "no", None, "yes" if True else "no", source="human" ) )
-
-        assert orch._proxy_pending_count == 0
-
-        with patch.object( orch, "_emit_proxy_summary_notification" ) as mock_emit, \
-             patch.object( orch, "_persist_trust_feedback" ):
-            # First decision
-            asyncio.run( orch._gated_confirmation(
-                question = "Run tests?", role="lead", default="yes",
-                timeout=60, abstract=None, team_io=team_io,
-            ) )
-            assert orch._proxy_pending_count == 1
-
-            # Second decision
-            asyncio.run( orch._gated_confirmation(
-                question = "Deploy?", role="lead", default="yes",
-                timeout=60, abstract=None, team_io=team_io,
-            ) )
-            assert orch._proxy_pending_count == 2
-            assert mock_emit.call_count == 2
-
-    def test_circuit_breaker_trip_emits_alert( self ):
-        """Circuit breaker trip callback should POST an alert notification."""
-        config = SweTeamConfig( trust_mode="disabled" )
-        orch = SweTeamOrchestrator(
-            task_description = "test CB alert",
-            config           = config,
-            session_id       = "test-cb",
-            job_id           = "swe-test1234",
-        )
-
-        with patch( "requests.post" ) as mock_post:
-            orch._on_circuit_breaker_trip( "testing", "error_rate exceeded 15%" )
-
-            mock_post.assert_called_once()
-            call_kwargs = mock_post.call_args[ 1 ] if mock_post.call_args[ 1 ] else {}
-            call_json = mock_post.call_args[ 1 ].get( "json", {} ) if mock_post.call_args[ 1 ] else mock_post.call_args[ 0 ][ 0 ] if mock_post.call_args[ 0 ] else {}
-
-            # Check via positional or keyword args
-            if "json" in ( mock_post.call_args[ 1 ] or {} ):
-                payload = mock_post.call_args[ 1 ][ "json" ]
-            else:
-                payload = mock_post.call_args.kwargs.get( "json", {} )
-
-            assert "Circuit breaker TRIPPED" in payload[ "message" ]
-            assert payload[ "notification_type" ] == "alert"
-            assert payload[ "priority" ] == "high"
-            assert "testing" in payload[ "message" ]
-
-    def test_acknowledge_increments_batch( self ):
-        """acknowledge_batch() should increment generation and return new batch ID."""
-        from cosa.rest.routers.decision_proxy import (
-            get_current_batch_id,
-            acknowledge_batch,
-            _proxy_batch_state,
-        )
-
-        # Save original state
-        original_gen = _proxy_batch_state[ "generation" ]
-        original_hex = _proxy_batch_state[ "hex" ]
-
-        try:
-            batch_before = get_current_batch_id()
-            assert batch_before == f"pr-{original_hex}-{original_gen}"
-
-            result = acknowledge_batch()
-            assert result[ "retired_batch" ] == batch_before
-            assert _proxy_batch_state[ "generation" ] == original_gen + 1
-
-            batch_after = get_current_batch_id()
-            assert batch_after == result[ "new_batch" ]
-            assert batch_after == f"pr-{original_hex}-{original_gen + 1}"
-
-        finally:
-            # Restore original state for test isolation
-            _proxy_batch_state[ "generation" ] = original_gen
-
-
-# =============================================================================
-# Row 44d8e89c: /api/proxy/batch-id now demands a credential, so this caller sends one
-# =============================================================================
-
-class TestBatchIdCallCarriesACredential:
-    """
-    The orchestrator's proxy-summary fetch of `/api/proxy/batch-id` sends its API key.
-
-    WHY THIS NEEDS A TEST OF ITS OWN. This call site is exactly why row 2d6f2221 left that
-    route ungated — it was the one uncredentialed server-to-server caller. Gating the route
-    without fixing the caller would not break any test here: the fetch is inside a
-    `try/except` that logs a warning and moves on, so a 401 would surface as a proxy summary
-    whose `progress_group_id` is None and whose notification quietly stops updating in place.
-    A defect whose only symptom is a missing in-place DOM update is one nothing catches.
-    """
-
-    def test_the_header_is_sent_when_a_key_loads( self ):
-        """Ensures: the X-API-Key header carries the loaded key on the batch-id GET."""
-        from cosa.agents.swe_team import orchestrator as orch_mod
-
-        with patch.object( orch_mod, "_service_api_key_headers",
-                           return_value={ "X-API-Key": "ck_live_" + "A" * 64 } ), \
-             patch( "requests.get" ) as mock_get, \
-             patch( "requests.post" ) as mock_post:
-            mock_get.return_value.json.return_value = { "batch_id": "pr-deadbeef-1" }
-            orch = SweTeamOrchestrator( task_description="t", config=SweTeamConfig( trust_mode="disabled" ) )
-            orch._proxy_pending_count = 1
-            with patch.object( orch, "_notify", new_callable=AsyncMock ):
-                asyncio.run( self._emit( orch ) )
-
-        assert mock_get.call_args.kwargs[ "headers" ] == { "X-API-Key": "ck_live_" + "A" * 64 }
-        assert mock_post.call_args.args[ 0 ].endswith( "/api/ws/emit" )
-
-    def test_an_unloadable_key_degrades_rather_than_raising( self ):
-        """
-        Ensures: a failing key load sends no header and does not take the run down.
-
-        The header helper's contract is "never raise", because its caller is a fire-and-forget
-        notification path. The cost of that is real and is asserted here as a fact rather than
-        excused: with no key the call WILL be refused 401 and the progress group WILL be lost.
-        The test pins the degradation, not an absence of one.
-        """
-        from cosa.agents.swe_team import orchestrator as orch_mod
-
-        with patch( "cosa.utils.config_loader.get_api_config", side_effect=RuntimeError( "no config" ) ):
-            assert orch_mod._service_api_key_headers() == {}
-
-    def test_the_loader_path_actually_runs( self ):
-        """
-        Ensures: the helper's SUCCESS body executes — config loaded, key read, header built.
-
-        🔴 ITS SIBLINGS ABOVE BOTH PATCH THIS BODY OUT. The header-sent arm replaces the whole
-        helper with a stub, and the degradation arm makes `get_api_config` raise, so between them
-        the `try` body's three statements never ran and a typo in any of them would have shipped
-        green. Covering a function is not the same as covering the branch that does the work.
-        """
-        from cosa.agents.swe_team import orchestrator as orch_mod
-
-        with patch( "cosa.utils.config_loader.get_api_config",
-                    return_value={ "api_key_file": "/nonexistent/key" } ) as cfg, \
-             patch( "cosa.utils.config_loader.load_api_key", return_value="ck_live_XYZ" ) as loader:
-            assert orch_mod._service_api_key_headers() == { "X-API-Key": "ck_live_XYZ" }
-
-        # The key file path is taken FROM the config, not hardcoded at the call site.
-        assert loader.call_args[ 0 ][ 0 ] == "/nonexistent/key"
-        cfg.assert_called_once()
-
-    @staticmethod
-    async def _emit( orch ):
-        """Ensures: drives _emit_proxy_summary_notification and lets its ensure_future run."""
-        orch._emit_proxy_summary_notification(
-            category="testing", action="suggest", trust_level=2,
-            confidence=0.85, question="q", team_io=MagicMock(),
-        )
-        await asyncio.sleep( 0 )
-
-
-# =============================================================================
-# Phase 8: Trust Mode Hot-Reload
-# =============================================================================
-
-class TestTrustModeHotReload:
-    """Tests for Phase 8: hot-reload of trust mode on running orchestrators."""
+class TestOrchestratorReference:
+    """The job holds its orchestrator only while it runs, so a cancel can reach it."""
 
     def test_orchestrator_reference_initialized_to_none( self ):
         """SweTeamJob._orchestrator should be None after __init__."""
@@ -1553,121 +815,3 @@ class TestTrustModeHotReload:
             dry_run    = True,
         )
         assert job._orchestrator is None
-
-    def test_trust_mode_attribute_is_plain_read( self ):
-        """EngineeringStrategy.gate() reads self.trust_mode on each call — not cached."""
-        from cosa.agents.swe_team.proxy import EngineeringStrategy
-        from cosa.agents.decision_proxy.trust_tracker import TrustTracker
-        from cosa.agents.decision_proxy.circuit_breaker import CircuitBreaker
-
-        tracker  = TrustTracker()
-        cb       = CircuitBreaker( trust_tracker=tracker )
-        strategy = EngineeringStrategy(
-            trust_tracker   = tracker,
-            circuit_breaker = cb,
-            trust_mode      = "shadow",
-        )
-
-        # In shadow mode, gate always returns "shadow"
-        action1 = strategy.gate( "testing", trust_level=3, confidence=0.9 )
-        assert action1 == "shadow"
-
-        # Hot-reload: change to active
-        strategy.trust_mode = "active"
-
-        # Now gate returns trust-level-based action (L3 in active → "act")
-        action2 = strategy.gate( "testing", trust_level=3, confidence=0.9 )
-        assert action2 == "act"
-
-    def test_mode_change_shadow_to_suggest( self ):
-        """Changing trust_mode from shadow to suggest changes gate behavior."""
-        from cosa.agents.swe_team.proxy import EngineeringStrategy
-        from cosa.agents.decision_proxy.trust_tracker import TrustTracker
-        from cosa.agents.decision_proxy.circuit_breaker import CircuitBreaker
-
-        tracker  = TrustTracker()
-        cb       = CircuitBreaker( trust_tracker=tracker )
-        strategy = EngineeringStrategy(
-            trust_tracker   = tracker,
-            circuit_breaker = cb,
-            trust_mode      = "shadow",
-        )
-
-        # Shadow always returns "shadow"
-        assert strategy.gate( "deployment", trust_level=2, confidence=0.8 ) == "shadow"
-
-        # Hot-reload to suggest
-        strategy.trust_mode = "suggest"
-
-        # Suggest at L2+ returns "suggest"
-        assert strategy.gate( "deployment", trust_level=2, confidence=0.8 ) == "suggest"
-
-    def test_active_mode_trust_level_gating( self ):
-        """Active mode gates by trust level: L1=shadow, L2=suggest, L3+=act."""
-        from cosa.agents.swe_team.proxy import EngineeringStrategy
-        from cosa.agents.decision_proxy.trust_tracker import TrustTracker
-        from cosa.agents.decision_proxy.circuit_breaker import CircuitBreaker
-
-        tracker  = TrustTracker()
-        cb       = CircuitBreaker( trust_tracker=tracker )
-        strategy = EngineeringStrategy(
-            trust_tracker   = tracker,
-            circuit_breaker = cb,
-            trust_mode      = "active",
-        )
-
-        assert strategy.gate( "testing", trust_level=1, confidence=0.9 ) == "shadow"
-        assert strategy.gate( "testing", trust_level=2, confidence=0.9 ) == "suggest"
-        assert strategy.gate( "testing", trust_level=3, confidence=0.9 ) == "act"
-        assert strategy.gate( "testing", trust_level=5, confidence=0.9 ) == "act"
-
-    def test_find_running_swe_job_returns_none_when_no_jobs( self ):
-        """_find_running_swe_job returns None when no SWE jobs are running."""
-        from cosa.rest.routers.decision_proxy import _find_running_swe_job
-
-        mock_queue = MagicMock()
-        mock_queue.get_all_jobs.return_value = []
-
-        result = _find_running_swe_job( mock_queue )
-        assert result is None
-
-    def test_find_running_swe_job_returns_job_with_orchestrator( self ):
-        """_find_running_swe_job returns SweTeamJob that has a live _orchestrator."""
-        from cosa.rest.routers.decision_proxy import _find_running_swe_job
-        from cosa.agents.swe_team.job import SweTeamJob
-
-        job = SweTeamJob(
-            task       = "test",
-            user_id    = "u1",
-            user_email = "t@t.com",
-            session_id = "s1",
-            dry_run    = True,
-        )
-        # Simulate _execute() setting the orchestrator
-        job._orchestrator = MagicMock()
-
-        mock_queue = MagicMock()
-        mock_queue.get_all_jobs.return_value = [ job ]
-
-        result = _find_running_swe_job( mock_queue )
-        assert result is job
-
-    def test_find_running_swe_job_skips_jobs_without_orchestrator( self ):
-        """_find_running_swe_job skips SweTeamJob with _orchestrator=None."""
-        from cosa.rest.routers.decision_proxy import _find_running_swe_job
-        from cosa.agents.swe_team.job import SweTeamJob
-
-        job = SweTeamJob(
-            task       = "test",
-            user_id    = "u1",
-            user_email = "t@t.com",
-            session_id = "s1",
-            dry_run    = True,
-        )
-        # _orchestrator is None (default)
-
-        mock_queue = MagicMock()
-        mock_queue.get_all_jobs.return_value = [ job ]
-
-        result = _find_running_swe_job( mock_queue )
-        assert result is None

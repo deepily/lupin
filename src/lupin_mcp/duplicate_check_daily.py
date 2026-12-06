@@ -10,7 +10,7 @@ definition of the tree, and the ones left to judge are drained over several runs
 import argparse
 import contextlib
 import datetime
-import fcntl
+import functools
 import json
 import math
 import os
@@ -20,6 +20,7 @@ import subprocess
 import sys
 import time
 
+import cosa.utils.util as cu
 from cosa.repo import code_health_settings as chs
 from cosa.repo.doc_lint import model_transport
 from cosa.repo.duplicate_check import cluster, extract, judge, pipeline
@@ -27,14 +28,21 @@ from cosa.repo.duplicate_check import config as cfg_mod
 from cosa.repo.duplicate_check import errors as err
 from cosa.repo.duplicate_check.proof import label_prep, proof_cli
 from cosa.repo.symindex import librarian_tick as lt
+from cosa.repo.symindex import paths as sx_paths
 from cosa.repo.symindex import spec as symindex_spec
 from cosa.repo.symindex.candidates import vector_build
+from lupin_cli.claude_code.hooks.lib.heartbeat_hold import fleet_data_root
+from cosa.rest import job_registry as jr
+from cosa.utils.polling import wait_for_server
 from lupin_mcp import duplicate_check_audit as audit
 from lupin_mcp import duplicate_check_filing as filing
 from lupin_mcp import duplicate_check_history as history
 from lupin_mcp import duplicate_check_status as status_mod
+from lupin_mcp import job_run
+from lupin_mcp import job_summary as job_summary_mod
 from lupin_mcp import reuse_behaviour as behaviour
 from lupin_mcp import reuse_exit_gate as eg
+from lupin_mcp import reuse_outcome
 from lupin_mcp import reuse_shadow as rs
 from lupin_mcp import reuse_tie as tie_mod
 from lupin_mcp import reuse_tools as rt
@@ -57,7 +65,7 @@ PREREQ_BINARY     = "claude_binary"
 PREREQ_FROZEN     = "frozen_config"
 STAGE_JUDGING     = "judging"                                   # the stage named in a result file when the pool build, the embeddings or the judge failed
 UNREADABLE        = "unreadable"
-CRON_TAG          = "# duplicate-check-daily"
+CRON_TAG          = "# duplicate-check-daily-lupin"
 CRON_SCHEDULE     = "0 10 * * *"      # 10:00 every day, weekends included; nothing runs after last call, when the server is turned off
 HOURLY_SCHEDULE   = "0 10-22 * * *"   # the adaptive slots: every hour from 10:00 to 22:00, while the host is on
 HOUR_SECONDS      = 3600
@@ -79,6 +87,7 @@ BASELINE_OPEN     = "in_progress"
 BOOT_DELAY        = 300               # seconds the host waits after a boot before the reboot line runs
 LOG_NAME          = "daily.log"
 LOCK_OWNER        = "duplicate-check-daily"
+DM_SENDER         = ( "duplicate-check-daily", "duplicate check", "🔁" )     # who a message to another repo's triage owner comes from: sender id, persona, icon
 STALE_DAYS        = 3                 # a pinned branch whose tip is this old, with a newer branch beside it, is refused
 STALE_BRANCH      = "stale_branch"
 MISSING_BRANCH    = "missing_branch"
@@ -94,6 +103,7 @@ CARRY_RUNNING     = "run_in_flight"              # another run holds the run loc
 STAGE_GUARD       = "branch_guard"
 STAGE_BASELINE    = "baseline"        # the stage named in a result file when the baseline part of an hourly slot raised after the daily part had finished
 STAGE_SETUP       = "setup"           # the stage named in a result file when the configuration, the window or the worktree failed
+STAGE_SERVER      = "server_wait"     # the stage named in a result file when the server never answered, so nothing ran
 REFUSED_EXIT      = 3                 # distinct from 0 ok, 1 failed and argparse's 2
 UNREACHED         = ( "window", "judged", "left_to_judge", "advanced_to", "clusters", "findings", "unreadable", "backlog_total", "usage", "rate_limited", "backoff_until", "pairs" )     # keys a run that stopped early never measured; filing and audit stay absent without a hook
 CARRIED           = behaviour.CARRIED     # names copied into the cron lines from the installer's environment
@@ -247,11 +257,13 @@ def is_test_code( file, name ):
     Ensures:
         - returns True where symindex.spec.is_test_path is: a directory of the path is named tests (src/tests/, src/cosa/tests/, agents/x/tests/)
         - returns True for a file named conftest.py, *.test.ts or *.test.js
+        - for a .dart file only, returns True for *_test.dart and for a file under a directory named test or integration_test
         - returns True for any definition inside a quick_smoke_test (the function and its locals) in any module
         - a file name beginning test_ is not matched on its own, so production files such as test_runner.py are judged
         - returns False for everything else
     """
-    if symindex_spec.is_test_path( file ) or file.endswith( ( "/conftest.py", ".test.ts", ".test.js" ) ) or file == "conftest.py": return True
+    if symindex_spec.is_test_path( file ) or file.endswith( ( "/conftest.py", ".test.ts", ".test.js", "_test.dart" ) ) or file == "conftest.py": return True
+    if file.endswith( ".dart" ) and { "test", "integration_test" } & set( file.split( "/" )[ :-1 ] ): return True
     return "quick_smoke_test" in name.split( "." )
 
 
@@ -261,14 +273,23 @@ def without_test_code( defs ):
     return kept, len( defs ) - len( kept )
 
 
-def changed_files( root, window ):
+def changed_files( root, window, config=None ):
     """
-    List the Python and script files the window added, changed or renamed.
+    List the files of the repo's judged languages that the window added, changed or renamed.
+
+    Requires:
+        - config has a ConfigurationManager `get` method, or is None to build the process's own
 
     Ensures:
-        - returns the sorted new paths
+        - returns the sorted new paths; blank `duplicate check languages` keeps Python and script
+        - with `index source dirs`, `index exclude` or `index exclude files` set, keeps only the files the symbol index holds; blank keys keep all
     """
-    return sorted( new for old, new in changes( root, window ) if new.endswith( extract.PY_SUFFIXES + extract.SCRIPT_SUFFIXES ) )
+    config, name = symindex_spec.repo_keys( root, config )
+    judged       = chs.duplicate_check_languages( config, name )
+    suffixes     = tuple( suffix for suffix, lang in symindex_spec.SUFFIX_LANG.items() if lang in judged )
+    files        = sorted( new for old, new in changes( root, window ) if new.endswith( suffixes ) )
+    if not ( chs.relative_paths( config, name, chs.SOURCE_DIRS_KIND ) or chs.index_exclude( config, name ) or chs.index_exclude_files( config, name ) ): return files
+    return [ f for f in files if reuse_outcome.is_indexed( f, root, config, name ) ]
 
 
 def old_paths( root, window ):
@@ -298,11 +319,11 @@ def definitions_held_at_start( root, window, files, start_sha, path, key ):
     was  = old_paths( root, window )
     back = { was.get( f, f ): f for f in files }
     old  = source_at.ensure_worktree( root, start_sha, path )
-    try: return { key( back[ d[ "file" ] ], d ) for d in extract.extract_tree( old, [ pathlib.Path( old ) / o for o in back if ( pathlib.Path( old ) / o ).exists() ], "new" )[ "definitions" ] }
+    try: return { key( back[ d[ "file" ] ], d ) for d in extract.extract_tree( old, [ pathlib.Path( old ) / o for o in back if ( pathlib.Path( old ) / o ).exists() ], "new", sx_paths.data_dir( root ) )[ "definitions" ] }
     finally: release( root, old )
 
 
-def new_definitions( tree, root, window ):
+def new_definitions( tree, root, window, config=None ):
     """
     List the definitions the window added or changed, oldest commit first.
 
@@ -314,9 +335,14 @@ def new_definitions( tree, root, window ):
         - a definition whose file, name and text the window's start already held is left out, so only a function that changed or is new is judged
         - a renamed file is compared with the path it had at the start, so a rename alone leaves its functions out
         - test code (is_test_code) is left out, and test_dropped counts the definitions it removed
+
+    Raises:
+        - DuplicateCheckError EXTRACT_INCOMPLETE naming a changed Dart file that did not parse or whose account does not close
     """
-    files = changed_files( root, window )
-    found = extract.extract_tree( tree, [ pathlib.Path( tree ) / f for f in files ], "new" )[ "definitions" ] if files else []
+    files  = changed_files( root, window, config )
+    report = extract.extract_tree( tree, [ pathlib.Path( tree ) / f for f in files ], "new", sx_paths.data_dir( root ) ) if files else None
+    if report: extract.completeness( { **report, "skipped_script": [], "script_accounts": [] } )          # Dart only: script keeps its lenient daily reading
+    found  = report[ "definitions" ] if report else []
     held  = definitions_held_at_start( root, window, files, window[ "start" ], pathlib.Path( tree ).parent / f"{pathlib.Path( tree ).name}-start", lambda f, d: ( f, d[ "name" ], d[ "text" ] ) ) if files else set()
     rank  = { c: i for i, c in enumerate( window[ "commits" ] ) }
     touch = { f: git( root, "log", "-1", "--first-parent", "--format=%H", f"{window[ 'start' ]}..{window[ 'end' ]}", "--", f ) for f in files }
@@ -331,7 +357,7 @@ def release( root, tree ):
     subprocess.run( [ "git", "-C", str( root ), "worktree", "remove", "--force", str( tree ) ], capture_output=True, text=True )
 
 
-def pool_without_earlier_versions( tree, fresh, dropped=None ):
+def pool_without_earlier_versions( tree, fresh, dropped=None, config=None ):
     """
     Build the server pool of a tree without the earlier versions of the new definitions.
 
@@ -340,7 +366,7 @@ def pool_without_earlier_versions( tree, fresh, dropped=None ):
         - so no new definition can be paired with its own earlier version
         - test code (is_test_code) is left out, so a definition is never paired with a test fake; when dropped is a list, the number left out is appended to it
     """
-    parts = label_prep.tree_definitions( tree )
+    parts = label_prep.tree_definitions( tree, config )
     taken = { ( d[ "file" ], d[ "name" ] ) for d in fresh }
     kept, left = without_test_code( [ *parts[ "server_defs" ], *parts[ "client_defs" ] ] )
     if dropped is not None: dropped.append( left )
@@ -377,7 +403,7 @@ def baseline_window( root, branch=BRANCH ):
     return { "start": git( root, "rev-list", "--max-parents=0", branch ).split()[ -1 ], "end": git( root, "rev-parse", branch ), "commits": [] }
 
 
-def baseline_definitions( tree, window ):
+def baseline_definitions( tree, window, config=None ):
     """
     List every definition of the files the pool is built from.
 
@@ -388,9 +414,9 @@ def baseline_definitions( tree, window ):
         - the files are those label_prep.tree_definitions reads for the pool, so a file the pool cannot read is not asked for
         - test code (is_test_code) is left out, and test_dropped counts the definitions it removed
     """
-    parts = label_prep.tree_definitions( tree )
+    parts = label_prep.tree_definitions( tree, config )
     files = sorted( { d[ "file" ] for d in [ *parts[ "server_defs" ], *parts[ "client_defs" ] ] } )
-    found, dropped = without_test_code( extract.extract_tree( tree, [ pathlib.Path( tree ) / f for f in files ], "new" )[ "definitions" ] if files else [] )
+    found, dropped = without_test_code( extract.extract_tree( tree, [ pathlib.Path( tree ) / f for f in files ], "new", sx_paths.data_dir( tree ) )[ "definitions" ] if files else [] )
     found.sort( key=lambda d: ( d[ "file" ], d[ "line" ] ) )
     return { "defs": found, "commit_of": { d[ "id" ]: window[ "end" ] for d in found }, "test_dropped": dropped }
 
@@ -401,12 +427,13 @@ def read_baseline( folder ):
     return json.loads( path.read_text( encoding="utf-8" ) ) if path.exists() else None
 
 
-def rising_guard( folder, doc, now, runs, notifier ):
+def rising_guard( folder, doc, now, runs, notifier, repo=chs.DEFAULT_REPO ):
     """
     Tell Rick when the count left to judge has risen on several daily runs in a row.
 
     Requires:
         - doc is the finished result document of a daily run; notifier takes ( spoken, abstract ) and returns whether it was sent, or is None
+        - repo is the repo the run judged, named in the alert and in its status page link
     Ensures:
         - returns None unless this run's left-to-judge count, with the history's, rose on each of the last runs measured daily runs
         - otherwise returns { runs, series, notified }; a notifier that is missing or raises gives notified False
@@ -420,8 +447,8 @@ def rising_guard( folder, doc, now, runs, notifier ):
     shown  = ", ".join( str( n ) for n in rising[ "series" ] )
     sent   = False
     if notifier is not None:
-        try: sent = notifier( f"The daily duplicate check is falling behind: its count left to judge rose on {runs} runs in a row, to {rising[ 'series' ][ -1 ]}.",
-                              f"Definitions left to judge, oldest run first: {shown}. Raise the ceiling or add a slot; the history is `python -m lupin_mcp.duplicate_check_history`." )
+        try: sent = notifier( f"The daily duplicate check on {repo} is falling behind: its count left to judge rose on {runs} runs in a row, to {rising[ 'series' ][ -1 ]}.",
+                              f"Definitions left to judge, oldest run first: {shown}. Raise the ceiling or add a slot; the history is `python -m lupin_mcp.duplicate_check_history`.\n\n[Open the status page](/app/duplicate-check?repo={repo})" )
         except Exception: sent = False       # a broken notifier must not stop the run from advancing
     return { **rising, "notified": sent }
 
@@ -526,10 +553,12 @@ def findings_of( groups, fresh, pool, window, parts, commit_of=None, settled=() 
         - the finding is the cluster's new definition with the lowest id, whichever side the judge ruled from, so a pair of new definitions that repeat each other is one finding
         - others is the rest of the cluster, the other new definitions included
         - without session_of the session is None, so the finding is unresolved to a seat
+        - the correlation keys carry parts' key_prefix, the job row's, or Lupin's when parts has none
     """
+    prefix = parts[ "key_prefix" ] if "key_prefix" in parts else filing.KEY_PREFIX
     by_id  = { d[ "id" ]: d for d in [ *fresh, *pool ] }
     new    = { d[ "id" ] for d in fresh }
-    keyed  = { i: filing.correlation_key( i, by_id[ i ][ "text" ] ) for i in new }
+    keyed  = { i: filing.correlation_key( i, by_id[ i ][ "text" ], prefix ) for i in new }
     return [ { "id": i, "name": by_id[ i ][ "name" ], "file": by_id[ i ][ "file" ], "line": by_id[ i ][ "line" ], "text": by_id[ i ][ "text" ],
                "session_id": parts[ "session_of" ]( by_id[ i ] ) if "session_of" in parts else None, "commit": commit_of[ i ] if commit_of is not None else None, "window": window,
                "others": [ { "id": o, "name": by_id[ o ][ "name" ], "file": by_id[ o ][ "file" ] } for o in g if o != i ] }
@@ -676,55 +705,60 @@ def limit_flag( cap, ceiling ):
     return f"--ceiling {ceiling}" if ceiling is not None else f"--cap {cap}"
 
 
-def ceiling_note( config=None ):
+def ceiling_note( config=None, repo=chs.DEFAULT_REPO ):
     """
     Say where the duplicate check's judge-call ceiling comes from.
 
     Requires:
         - config is None, or an object with the ConfigurationManager get method
+        - repo is the target repo's name, the one whose ceiling a run reads
 
     Ensures:
         - returns one sentence naming the INI key; the registry holds no ceiling
         - with a config, the sentence also says the key's current value, or that it is blank or invalid and a run with no --ceiling refuses
         - without a config, no value is printed, so the text can never go stale
     """
-    head = f"The judge-call ceiling is not in the registry: it is the INI key `{chs.repo_key( chs.DEFAULT_REPO, chs.CEILING_KIND )}` in src/conf/lupin-app.ini"
+    head = f"The judge-call ceiling is not in the registry: it is the INI key `{chs.repo_key( repo, chs.CEILING_KIND )}` in src/conf/lupin-app.ini"
     if config is None: return head + "."
-    try: value = chs.duplicate_check_ceiling( config, chs.DEFAULT_REPO )
+    try: value = chs.duplicate_check_ceiling( config, repo )
     except chs.CodeHealthSettingError: return head + ", which is blank or invalid now, so a run with no --ceiling refuses until it is set."
     return head + f" and is {value} now."
 
 
-def reinstall_command( root, python, cap, cli_path, branch, ceiling=None, with_baseline=False, config=None ):
+def reinstall_command( root, python, cap, cli_path, branch, ceiling=None, with_baseline=False, config=None, repo=chs.DEFAULT_REPO, job=status_mod.JOB ):
     """
     Say how to move the check to another branch.
 
     Ensures:
         - returns the registry edit, the generator command and the ceiling note; the limit, binary and baseline arguments are kept so callers need no change, because the registry now holds them
-        - the cron lines read the registry's duplicate-check entry when they run, so the branch edit needs no reinstall; the generator command is for a changed schedule
-        - the ceiling is named as an INI key, never printed as a literal flag (see ceiling_note)
+        - the cron lines read the job's registry entry when they run, so the branch edit needs no reinstall; the generator command is for a changed schedule
+        - the ceiling is named as the INI key of repo, never printed as a literal flag (see ceiling_note)
+        - job is the name of the registry entry to edit, Lupin's by default
     """
-    return ( f"In {root}/src/conf/job-registry.json, set \"--branch\" to {shlex.quote( branch )} in the duplicate-check entry's run.argv; the cron lines read it at run time.\n"
+    return ( f"In {root}/src/conf/job-registry.json, set \"--branch\" to {shlex.quote( branch )} in the {job} entry's run.argv; the cron lines read it at run time.\n"
              f"If the schedule changed too, run: {lt.install_command( root )}\n"
-             f"{ceiling_note( config )}" )
+             f"{ceiling_note( config, repo )}" )
 
 
-def refusal_message( refusal, command ):
+def refusal_message( refusal, command, repo=chs.DEFAULT_REPO, job=status_mod.JOB, root=None ):
     """
     Say what a refusal means and what to run.
 
     Ensures:
-        - returns ( spoken, abstract ): spoken is short and holds no path; abstract names the branch and carries the registry edit, or says no other branch exists
+        - returns ( spoken, abstract ): spoken is short, names the repo and holds no path; abstract names the branch and carries the registry edit, or says no other branch exists
+        - job is the registry entry the abstract says to edit; root is the judged checkout, added to the carry command for a repo other than Lupin
     """
-    name = refusal[ "branch" ]
+    name  = refusal[ "branch" ]
+    where = "" if repo == chs.DEFAULT_REPO else f" --root {shlex.quote( str( root ) )}"
+    link  = f"[Open the status page](/app/duplicate-check?repo={repo})"
     if refusal[ "refusal" ] in CONTINUITY:
         what = f"it last judged `{refusal['previous']}` and now chooses `{name}`" if refusal[ "refusal" ] == BRANCH_CHANGED else f"its last judged commit is not on `{name}`"
-        return ( f"The duplicate check refused to run: {what.replace('`', '')}.",
-                 f"Progress is recorded per branch, and {what}.\n\nTo keep going on the old branch, set `--branch {refusal['previous']}` on the duplicate-check entry in src/conf/job-registry.json. To carry the recorded progress to `{name}` when the content is unchanged, as after a squash merge, run `python -m lupin_mcp.duplicate_check_daily --carry-progress --branch {name} --to-commit <commit>`; it refuses unless that commit's tree equals the last judged commit's tree. To start `{name}` fresh instead, delete last-success.json and baseline.json in the check's folder." )
-    if refusal[ "refusal" ] == STALE_BRANCH: spoken, why = f"The daily duplicate check refused to run: its branch {name} has been idle {refusal[ 'idle_days' ]} days.", f"Pinned branch `{name}` has not moved in {refusal[ 'idle_days' ]} days and `{refusal[ 'newest' ]}` has a newer commit ({refusal[ 'newest_at' ]})."
-    else:                                      spoken, why = f"The daily duplicate check refused to run: its branch {name} no longer exists.", f"Pinned branch `{name}` does not resolve to a commit."
+        return ( f"The duplicate check on {repo} refused to run: {what.replace('`', '')}.",
+                 f"Progress is recorded per branch, and {what}.\n\nTo keep going on the old branch, set `--branch {refusal['previous']}` on the {job} entry in src/conf/job-registry.json. To carry the recorded progress to `{name}` when the content is unchanged, as after a squash merge, run `python -m lupin_mcp.duplicate_check_daily --carry-progress --branch {name} --to-commit <commit>{where}`; it refuses unless that commit's tree equals the last judged commit's tree. To start `{name}` fresh instead, delete last-success.json and baseline.json in the check's folder.\n\n{link}" )
+    if refusal[ "refusal" ] == STALE_BRANCH: spoken, why = f"The daily duplicate check on {repo} refused to run: its branch {name} has been idle {refusal[ 'idle_days' ]} days.", f"Pinned branch `{name}` has not moved in {refusal[ 'idle_days' ]} days and `{refusal[ 'newest' ]}` has a newer commit ({refusal[ 'newest_at' ]})."
+    else:                                      spoken, why = f"The daily duplicate check on {repo} refused to run: its branch {name} no longer exists.", f"Pinned branch `{name}` does not resolve to a commit."
     fix = f"Move the check to the newest branch:\n\n    {command}" if command is not None else "No other local branch exists, so there is nothing to reinstall for; restore the branch or pin another."
-    return spoken, f"{why}\n\n{fix}"
+    return spoken, f"{why}\n\n{fix}\n\n{link}"
 
 
 def baseline_installed( cmd=None ):
@@ -742,7 +776,7 @@ def baseline_installed( cmd=None ):
     return read.returncode == 0 and any( line.rstrip().endswith( CRON_TAG ) and " --baseline" in line for line in read.stdout.splitlines() )
 
 
-def live_notifier( message, abstract, environ=None, query=None, api_key=None, target_of=None, priority="high", kind="alert" ):
+def live_notifier( message, abstract, environ=None, query=None, api_key=None, target_of=None, priority="high", kind="alert", repo=chs.DEFAULT_REPO, job="duplicate-check-daily" ):
     """
     Send Rick one notification, a high-priority alert unless told otherwise.
 
@@ -750,13 +784,14 @@ def live_notifier( message, abstract, environ=None, query=None, api_key=None, ta
         - query is a callable ( base, key, path, params ) returning ( status, text ), or None for the live one; api_key and target_of likewise
     Ensures:
         - returns True when the server answered 200
+        - the sender names the repo the run judged, Lupin by default, and the job, the duplicate check by default
         - never raises: no key, no recipient or a failed post returns False
     """
     from cosa.utils import hook_link_tick as hlt
     environ = os.environ if environ is None else environ
     try: base, key, target = hlt.notify_route( environ, "LUPIN_API_BASE", lt.DEFAULT_API_BASE, api_key=api_key, target_of=target_of )
     except Exception: return False
-    status, _ = hlt.send_notify( base, key, target, message, abstract, "claude.code@lupin.deepily.ai#duplicate-check-daily", priority=priority, kind=kind, query=query or hlt.post_query )
+    status, _ = hlt.send_notify( base, key, target, message, abstract, f"claude.code@{repo}.deepily.ai#{job}", priority=priority, kind=kind, query=query or hlt.post_query )
     return status == 200
 
 
@@ -770,29 +805,80 @@ def live_noter( message, abstract, **kwargs ):
     return live_notifier( message, abstract, priority="low", kind="progress", **kwargs )
 
 
-def calls_left( folder, parts, model, now ):
+def live_owner_notice( message, abstract, root, repo, priority=None ):
     """
-    Say how many judge calls the day's budget leaves for one model.
+    Send another repo's notice to its triage owner, and a failure to Rick too.
 
     Requires:
-        - folder is the job's data folder; model is the judge model id; now is the run's start time
-        - parts may hold config, an object with the ConfigurationManager get method; without it the process's own manager is built
+        - root is that repo's checkout; repo is its name; priority is None for the low note, else the priority of Rick's alert
     Ensures:
-        - returns the model's `duplicate check daily call budget` minus the calls the history shows started today on it, at least 1
+        - the owner gets one direct message, the spoken line then the abstract, from the duplicate check, as the project repo
+        - with a priority, Rick also gets one alert at it, from the repo's sender
+        - returns True when everything asked for was delivered; a failed send to one does not stop the other
+        - never raises: a repo with no readable owner counts as not delivered
+    """
+    rick = priority is None or live_notifier( message, abstract, priority=priority, repo=repo )
+    try: owner = chs.repo_context( root )[ "triage_owner" ]
+    except Exception: return False
+    return lt.notify_owner( owner, f"{message}\n{abstract}", os.environ, project=repo, sender=DM_SENDER ) and rick
+
+
+def settings_of( parts ):
+    """Ensures: returns parts' config, else the process's own, its banner on stderr."""
+    if parts.get( "config" ) is not None: return parts[ "config" ]
+    from cosa.config.configuration_manager import ConfigurationManager
+    with contextlib.redirect_stdout( sys.stderr ): return ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
+
+
+def history_folders( folder, config ):
+    """
+    List the run-history folders of every registered repo, this run's own first.
+
+    One model account serves every repo, so the day's budget and the rate-limit back-off are read across all of them.
+    Each repo still writes only its own folder.
+
+    Requires:
+        - folder is this repo's check folder, <fleet data>/<repo>/<code-health subdir>/duplicate-check-daily
+        - config has a ConfigurationManager `get` method
+
+    Ensures:
+        - returns [ folder ], then for each other name in `external repos` the folder of the same shape beside it; one that does not exist reads as no history
+    """
+    folder = pathlib.Path( folder )
+    repo   = folder.parent.parent
+    others = [ n for n in chs.read_entries( config, "external repos" ) if n != repo.name ]
+    return [ folder, *( repo.parent / n / folder.parent.name / folder.name for n in others ) ]
+
+
+def calls_left( folder, parts, model, now ):
+    """
+    Say how many judge calls the day's budget and the repo's cap leave for one model.
+
+    Requires:
+        - folder is this repo's check folder; model is the judge model id; now is the run's start time
+        - parts may hold config, an object with the ConfigurationManager get method; without it the process's own manager is built
+
+    Ensures:
+        - the shared budget is the model's `duplicate check daily call budget` minus the calls started today on it in every registered repo's history
+        - the repo's cap is its `external repo <name> duplicate check daily cap` minus every call its own history shows started today; a blank key is no cap
+        - returns the smaller of the two, at least 1
         - the history counts every call started, failed or not, and a line that names no model counts against every model
 
     Raises:
-        - SpendRefused naming the model, the calls used and the budget when the day's budget is spent
-        - CodeHealthSettingError naming the key when the key is blank or malformed, or lists no budget for the model
+        - SpendRefused naming the model, the calls used and the budget when the day's budget is spent, or naming the repo, its calls and the cap key when the cap is spent
+        - CodeHealthSettingError naming the key when the budget key is blank or malformed or lists no budget for the model, or the cap key is not a positive whole number
     """
-    config = parts.get( "config" )
-    if config is None:
-        from cosa.config.configuration_manager import ConfigurationManager
-        with contextlib.redirect_stdout( sys.stderr ): config = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
+    config = settings_of( parts )
+    day    = now.date().isoformat()
     budget = chs.daily_call_budget( config, model )
-    used   = history.calls_on( history.read_lines( folder ), now.date().isoformat(), model )
+    used   = sum( history.calls_on( history.read_lines( f ), day, model ) for f in history_folders( folder, config ) )
     if used >= budget: raise SpendRefused( f"the daily call budget for {model} is spent: {used} calls started today of {budget}; the key `{chs.DAILY_BUDGET_KEY}` sets it, and the count restarts at midnight" )
-    return budget - used
+    repo   = pathlib.Path( folder ).parent.parent.name
+    cap    = chs.duplicate_check_daily_cap( config, repo )
+    if cap is None: return budget - used
+    own    = sum( line[ "judge_calls" ] or 0 for line in history.read_lines( folder ) if line[ "started_at" ][ :10 ] == day )
+    if own >= cap: raise SpendRefused( f"the daily cap for {repo} is spent: {own} calls started today of {cap}; the key `{chs.repo_key( repo, chs.DAILY_CAP_KIND )}` sets it, and the count restarts at midnight" )
+    return min( budget - used, cap - own )
 
 
 def run( root, now, trigger, cap, cli_path, parts, branch=BRANCH, parallel=proof_cli.DEFAULT_PARALLEL, clock=time.monotonic, ceiling=None, baseline=False, rise_limit=RISE_LIMIT ):
@@ -811,7 +897,9 @@ def run( root, now, trigger, cap, cli_path, parts, branch=BRANCH, parallel=proof
         - a continuity refusal that repeats the previous run's is recorded with repeat true and sends no second alert, until a run ends differently
         - then branch_guard runs: a pinned branch that is stale or gone writes that file with status failed, stage branch_guard, the refusal, the reinstall command and notified (the notifier hook's answer, False without one); nothing else changes and last-success does not move
         - a failed prerequisite writes that file with status failed, the prerequisite named, and changes nothing else
-        - after the frozen configuration is verified and before any pool, embedding or worktree work, calls_left checks the judge model's daily call budget: a spent budget writes that file with status skipped, a note, judge_calls 0 and judge_model, and nothing else changes; a missing or malformed budget fails the run at stage setup naming the key; otherwise the run's cap is lowered to the calls left
+        - a rate limit recorded by any registered repo's history holds this run back, and the result file is written in this repo's folder only
+        - the target repo's `duplicate check same language only` key goes to the judging pipeline; a bad word fails the run at stage setup naming the key
+        - after the frozen configuration is verified and before any pool, embedding or worktree work, calls_left checks the judge model's daily call budget and the repo's daily cap: a spent budget writes that file with status skipped, a note, judge_calls 0 and judge_model, and nothing else changes; a missing or malformed budget fails the run at stage setup naming the key; otherwise the run's cap is lowered to the calls left
         - an exception while building the pool, embedding or judging writes that file with status failed, stage judging and the error, and last-success does not move
         - an exception while reading the frozen configuration, choosing the window or making the worktree writes that file with status failed, stage setup and the error, removes a worktree it began, and moves nothing
         - the result holds backlog_total, the new definitions the run was given, and left_to_judge, the ids of those it did not reach (a result file before schema 3 called them owed and carried)
@@ -829,6 +917,8 @@ def run( root, now, trigger, cap, cli_path, parts, branch=BRANCH, parallel=proof
     """
     if trigger not in TRIGGERS: raise ValueError( f"trigger must be one of {TRIGGERS}, got {trigger!r}" )
     started = clock()
+    repo    = parts[ "repo" ] if "repo" in parts else chs.DEFAULT_REPO
+    prefix  = parts[ "key_prefix" ] if "key_prefix" in parts else filing.KEY_PREFIX
     folder  = pathlib.Path( parts[ "data_dir" ] ).joinpath( *FOLDER )
     stem    = f"{now.date().isoformat()}-{now.strftime( '%H%M%S' )}-{trigger}"
     base    = { "date": now.date().isoformat(), "trigger": trigger, "cap": cap, "ceiling": ceiling, "mode": history.MODE_BASELINE if baseline else history.MODE_DAILY, "branch": branch }
@@ -837,19 +927,21 @@ def run( root, now, trigger, cap, cli_path, parts, branch=BRANCH, parallel=proof
     refused = branch_guard( root, branch, now ) or ( continuity_guard( root, branch, marked.get( "branch" ), None ) if marked else continuity_guard( root, branch, last.get( "branch" ), last[ "commit" ] ) if last and not baseline else None )
     if refused is not None:
         again   = baseline or ( "cron_has_baseline" in parts and parts[ "cron_has_baseline" ]() )       # the reinstall replaces every tagged line, so it must name the baseline line
-        command = reinstall_command( root, sys.executable, cap, cli_path, refused[ "newest" ], ceiling, again ) if refused[ "newest" ] is not None else None
+        job     = parts[ "job" ] if "job" in parts else status_mod.JOB
+        command = reinstall_command( root, sys.executable, cap, cli_path, refused[ "newest" ], ceiling, again, repo=fleet_data_root( root ).name, job=job ) if refused[ "newest" ] is not None else None
         sent    = False
         hook    = "urgent" if refused[ "refusal" ] in CONTINUITY else "notifier"
         before  = ( history.read_lines( folder ) or [ { "failure": None } ] )[ -1 ][ "failure" ]
         repeated = refused[ "refusal" ] in CONTINUITY and before == f"{STAGE_GUARD}: {refused[ 'refusal' ]}"       # the same refusal as the last slot's: Rick was told then
         if hook in parts and not repeated:
-            try: sent = parts[ hook ]( *refusal_message( refused, command ) )
+            try: sent = parts[ hook ]( *refusal_message( refused, command, repo, job, root ) )
             except Exception: sent = False       # a broken notifier must not hide the refusal: the file and the exit code still say it
         doc = { **base, "status": "failed", "stage": STAGE_GUARD, **refused, "reinstall": command, "notified": sent, "repeat": repeated, "judge_calls": 0, "elapsed_seconds": round( clock() - started, 3 ) }
         return record( folder, stem, doc, now )
     if baseline and ( read_baseline( folder ) or { } ).get( "status" ) == BASELINE_DONE:
         return record( folder, stem, { **base, "status": "ok", "note": "baseline complete", "judged": 0, "judge_calls": 0, "left_to_judge": [], "elapsed_seconds": round( clock() - started, 3 ) }, now )
-    until    = backoff_until( folder, now )
+    held     = [ backoff_until( f, now ) for f in history_folders( folder, settings_of( parts ) ) ]       # one account: a limit any repo hit holds every repo
+    until    = max( ( h for h in held if h is not None ), key=datetime.datetime.fromisoformat, default=None )
     if until is not None:
         return record( folder, stem, { **base, "status": SKIPPED, "note": f"backing off after a rate limit until {until}", "judge_calls": 0, "elapsed_seconds": round( clock() - started, 3 ) }, now )
     miss    = failed_prerequisite( parts[ "client" ], cli_path, parts[ "verify" ], parts[ "version_fn" ] )
@@ -860,6 +952,7 @@ def run( root, now, trigger, cap, cli_path, parts, branch=BRANCH, parallel=proof
     try:
         cfg    = parts[ "verify" ]()
         budget_left = calls_left( folder, parts, cfg[ "model_id" ], now )
+        same_only   = chs.duplicate_check_same_language_only( settings_of( parts ), fleet_data_root( root ).name )
         window = baseline_window( root, branch ) if baseline else window_of( root, last, now, branch )
         doc    = { **base, "judge_model": cfg[ "model_id" ], "window": { "start": window[ "start" ], "end": window[ "end" ], "commits": len( window[ "commits" ] ) } }
         target = pathlib.Path( root ) / source_at.WORKTREES / f"{WORKTREE_PREFIX}{window[ 'end' ][ :9 ]}"
@@ -875,17 +968,19 @@ def run( root, now, trigger, cap, cli_path, parts, branch=BRANCH, parallel=proof
     spend = parts.get( "usage", model_transport.claude_usage_summary )
     used0 = spend()
     try:
-        fresh = baseline_definitions( tree, window ) if baseline else new_definitions( tree, root, window )
+        config = settings_of( parts )
+        if not baseline: doc[ "changed_files" ] = changed_files( root, window, config )       # an empty list proves a quiet window; the history line carries it
+        fresh  = baseline_definitions( tree, window, config ) if baseline else new_definitions( tree, root, window, config )
         doc[ "backlog_total" ] = len( fresh[ "defs" ] )
         left  = []
-        pool  = pool_without_earlier_versions( tree, fresh[ "defs" ], left )
+        pool  = pool_without_earlier_versions( tree, fresh[ "defs" ], left, config )
         doc[ "test_code_dropped" ] = { "backlog": fresh[ "test_dropped" ], "pool": left[ 0 ] }
         if ceiling is not None: cap = min( ceiling, len( fresh[ "defs" ] ) )
         cap = min( cap, budget_left )        # the day's budget bounds the run, not only the start of it
         out   = { "verdicts": [], "unjudged": [], "dropped": { "count": 0, "ids": [] } }
         if fresh[ "defs" ]:
             ledger = proof_cli.daily_ledger( parts[ "data_dir" ], cli_path, parts[ "backend" ], FOLDER )
-            wiring = { **proof_cli.base_wiring( folder / VECTORS_DIR, parts[ "structural" ]( tree, cfg ), parallel, parts[ "client" ] ), "backend": count, "ledger": ledger, "redact_tools": True }
+            wiring = { **proof_cli.base_wiring( folder / VECTORS_DIR, parts[ "structural" ]( tree, cfg ), parallel, parts[ "client" ] ), "backend": count, "ledger": ledger, "redact_tools": True, "same_language_only": same_only }
             out    = pipeline.judge_all( fresh[ "defs" ], [ *fresh[ "defs" ], *pool ], cfg, wiring, 0, max_calls=cap, skip_breaching=True )
     except Exception as exc:               # the pool build, the embeddings or the judge failed: leave a record and change nothing else
         doc.update( status="failed", stage=STAGE_JUDGING, error=f"{type( exc ).__name__}: {exc}", judge_calls=count.calls, usage=usage_since( used0, spend(), count.calls ), rate_limited=count.limited, elapsed_seconds=round( clock() - started, 3 ) )
@@ -907,7 +1002,7 @@ def run( root, now, trigger, cap, cli_path, parts, branch=BRANCH, parallel=proof
     except ValueError as e: settled, doc[ "settled_error" ] = set(), str( e )       # a damaged verdicts file must not lose the judged run, so nothing is left out and the record says why
     found = findings_of( groups, fresh[ "defs" ], pool, doc[ "window" ], parts, fresh[ "commit_of" ], settled )
     found = [ { **f, "day": doc[ "date" ], "run_file": f"{stem}.json", **finding_judges( f, out[ "verdicts" ], cfg[ "model_id" ] ) } for f in found ]       # the row names the run's day and the file that lists every finding
-    doc[ "findings" ] = [ filing.for_record( f ) for f in found ]       # kept on every run, filer or not: the weekly page counts them, and duplicate_check_refile files them again after a filing error
+    doc[ "findings" ] = [ filing.for_record( f, prefix ) for f in found ]       # kept on every run, filer or not: the weekly page counts them, and duplicate_check_refile files them again after a filing error
     for hook, key in ( ( "filer", "filing" ), ( "auditor", "audit" ) ):
         if hook not in parts: continue
         try: doc[ key ] = parts[ hook ]( found, folder )
@@ -915,7 +1010,7 @@ def run( root, now, trigger, cap, cli_path, parts, branch=BRANCH, parallel=proof
     if baseline: write_json( folder / BASELINE, { "status": BASELINE_OPEN if moved[ "carried" ] else BASELINE_DONE, "end": window[ "end" ], "left_to_judge": len( moved[ "carried" ] ), "at": now.isoformat(), "branch": branch } )
     else:
         write_json( folder / LAST_SUCCESS, { "commit": moved[ "advanced_to" ], "at": now.isoformat(), "branch": branch } )
-        rising = rising_guard( folder, doc, now, rise_limit, parts.get( "notifier" ) )
+        rising = rising_guard( folder, doc, now, rise_limit, parts.get( "notifier" ), repo )
         if rising is not None: doc[ "rising" ] = rising
     doc[ "cap" ] = cap
     return record( folder, stem, doc, now )
@@ -945,20 +1040,22 @@ def announce( parts, folder, docs, now, zero_before ):
         - a run that hit the rate limit, or made twenty calls and judged none, gets an urgent alert; a skipped slot's note says it is backing off and until when
         - a projected zero date that moved later by more than a day gets one urgent alert
         - a run that did something, or left a backlog, gets one low-priority note; a quiet run gets none
+        - every notice names the folder's repo, and every link opens that repo's status page
         - a missing hook sends nothing and a hook that raises is ignored, so a broken notifier never changes a run's outcome
     """
     snap = status_mod.snapshot( folder, now )
     send = lambda hook, spoken, abstract: parts[ hook ]( spoken, abstract ) if hook in parts else None
-    link = f"[Open the status page](/app/duplicate-check)\n\n{snap[ 'backlog' ][ 'total' ]} definitions left; health {snap[ 'health' ]}."
+    repo = snap[ "repo" ]
+    link = f"[Open the status page](/app/duplicate-check?repo={repo})\n\n{snap[ 'backlog' ][ 'total' ]} definitions left; health {snap[ 'health' ]}."
     todo = []
     for doc in docs:
         line = history.line_of( doc, "" )
-        if line[ "failure" ] is not None and "refusal" not in doc: todo.append( ( "urgent", f"The duplicate check {line[ 'mode' ]} run failed: {line[ 'failure' ]}.", link ) )
-        if line[ "rate_limited" ]: todo.append( ( "urgent", f"The duplicate check {line[ 'mode' ]} run hit the rate limit; it is backing off until {datetime.datetime.fromisoformat( line[ 'backoff_until' ] ).strftime( '%H:%M' )}.", link ) )
-        elif ( line[ "judge_calls" ] or 0 ) >= ALL_FAILED_CALLS and not line[ "judged" ]: todo.append( ( "urgent", f"The duplicate check {line[ 'mode' ]} run made {line[ 'judge_calls' ]} calls and judged none.", link ) )
-        note = f"Duplicate check slot skipped: {doc[ 'note' ]}." if line[ "status" ] == SKIPPED else status_mod.note_of( line, snap )
+        if line[ "failure" ] is not None and "refusal" not in doc: todo.append( ( "urgent", f"The duplicate check {line[ 'mode' ]} run on {repo} failed: {line[ 'failure' ]}.", link ) )
+        if line[ "rate_limited" ]: todo.append( ( "urgent", f"The duplicate check {line[ 'mode' ]} run on {repo} hit the rate limit; it is backing off until {datetime.datetime.fromisoformat( line[ 'backoff_until' ] ).strftime( '%H:%M' )}.", link ) )
+        elif ( line[ "judge_calls" ] or 0 ) >= ALL_FAILED_CALLS and not line[ "judged" ]: todo.append( ( "urgent", f"The duplicate check {line[ 'mode' ]} run on {repo} made {line[ 'judge_calls' ]} calls and judged none.", link ) )
+        note = f"Duplicate check on {repo}: slot skipped: {doc[ 'note' ]}." if line[ "status" ] == SKIPPED else status_mod.note_of( line, snap )
         if note is not None: todo.append( ( "noter", note, link ) )
-    if status_mod.slipped( zero_before, snap[ "projected_zero" ] ): todo.append( ( "urgent", f"The duplicate check backlog now reaches zero on {snap[ 'projected_zero' ]}, after {zero_before}.", link ) )
+    if status_mod.slipped( zero_before, snap[ "projected_zero" ] ): todo.append( ( "urgent", f"The duplicate check backlog of {repo} now reaches zero on {snap[ 'projected_zero' ]}, after {zero_before}.", link ) )
     for hook, spoken, abstract in todo:
         try: send( hook, spoken, abstract )
         except Exception: pass       # a broken notifier must not change what the run recorded
@@ -996,15 +1093,18 @@ def adaptive_run( root, now, trigger, cli_path, parts, branch, parallel, ceiling
     return docs
 
 
-def live_rows_by_mark( settings=None, api_key=None, client=None, max_rows=ROW_SCAN_LIMIT ):
+def live_rows_by_mark( settings=None, api_key=None, client=None, max_rows=ROW_SCAN_LIMIT, project=chs.DEFAULT_REPO, prefix=filing.KEY_PREFIX ):
     """
     Count the rows in the store that carry the job's mark.
 
     Requires:
-        - the mark is a correlation_key starting with the filer's KEY_PREFIX; the creator is "<persona> (duplicate-check-daily)"
+        - the mark is a project and a correlation_key starting with prefix; the creator is "<persona> (duplicate-check-daily)"
     Ensures:
+        - a row of another project is not counted, even when its key starts with prefix
         - returns { found, open }: found counts every row the mark names, held ones included; open those not done, dropped or wont_fix
-        - returns None when the store cannot be read in full: any failed read or a board longer than max_rows is no answer, never a short count
+        - returns None when the store cannot be read in full: any failed read, a board longer than max_rows, or a held
+          page that says has_more with no rows is no answer, never a short count
+        - the held rows are read through the shared pager, task_store_client.query_all_pages, over client's query_tasks
     """
     try:
         from lupin_cli.claude_code.hooks.lib import task_store_client as client_mod, task_store_settings
@@ -1012,16 +1112,11 @@ def live_rows_by_mark( settings=None, api_key=None, client=None, max_rows=ROW_SC
         settings = settings or task_store_settings.load_task_store_settings()
         token    = client.read_api_key() if api_key is None else api_key
         board, cut = client.fetch_board( settings, token, max_rows )
-        held, offset = [], 0
-        while True:
-            ok, status, page = client.query_tasks( settings, token, { "status": "not_approved", "project": filing.PROJECT, "limit": 500, "offset": offset } )
-            if not ok: return None
-            held.extend( page[ "tasks" ] )
-            offset += len( page[ "tasks" ] )
-            if not page.get( "has_more" ) or not page[ "tasks" ]: break
+        ok, _status, page = client_mod.query_all_pages( settings, token, { "status": "not_approved", "project": project }, query=client.query_tasks )
     except Exception: return None
-    if cut: return None
-    mine = { r[ "id" ]: r for r in [ *board, *held ] if ( r[ "correlation_key" ] or "" ).startswith( filing.KEY_PREFIX ) }
+    if cut or not ok or page[ "stalled_at" ] is not None: return None
+    held = page[ "tasks" ]
+    mine = { r[ "id" ]: r for r in [ *board, *held ] if r[ "project" ] == project and ( r[ "correlation_key" ] or "" ).startswith( prefix ) }
     return { "found": len( mine ), "open": sum( 1 for r in mine.values() if r[ "status" ] not in TERMINAL ) }
 
 
@@ -1035,7 +1130,7 @@ def finish( parts, folder, now ):
     """
     try: rows = parts[ "rows_by_mark" ]() if "rows_by_mark" in parts else None
     except Exception: rows = None
-    try: status_mod.write_job_summary( folder, now, rows )
+    try: status_mod.write_job_summary( folder, now, rows, own_mark=f"prefix:{parts[ 'key_prefix' ] if 'key_prefix' in parts else filing.KEY_PREFIX}" )
     except Exception as exc: print( f"duplicate-check-daily: the job summary was not written: {type( exc ).__name__}: {exc}", file=sys.stderr )
 
 
@@ -1094,40 +1189,72 @@ def install_mode( args, environ, now, out, err, crontab_cmd ):
                            lambda: "\n".join( cron_lines( root, args.python, f"{log_dir}/{LOG_NAME}", args.cap, args.claude_cli_path, carried, args.branch, args.ceiling, args.with_baseline, args.adaptive ) ) )
 
 
-def live_parts():
+def live_parts( root=None, row=None ):
     """
     Build the parts a real run uses.
 
+    Requires:
+        - root is None for the project root, or the checkout the run judges
+        - row is the job registry row of the run, or None for Lupin's names
+
     Ensures:
-        - returns the embedding client, the Claude Code backend, the staged structural source, verify_frozen over the live file, cli_version, the data root and the filer
-        - the filer files the run's one triage row over HTTP; it builds its store client, reads the roster and the configured manager only when it is called
+        - the data root is that checkout's code-health folder, and the auditor reads and writes that checkout's lookup data
+        - returns the embedding client, the judge backend of the checkout's `model transport` setting, the staged structural source, verify_frozen over the live file, cli_version, the data root and the filer
+        - returns the row's repo, job and key_prefix; a Lupin row with no correlation_key keeps the filer's KEY_PREFIX
+        - the filer files the run's one triage row over HTTP; it builds its store client, reads the roster and the repo's settings only when it is called
+        - for a repo other than Lupin the note goes to its triage owner, and each alert to Rick and to that owner
         - the auditor queues known-miss audits in the lookup tool's data folder, reading it only when it is called
+        - server_wait waits for the server the filer and the notices call
         - the notifier sends the branch guard's alert, urgent the failure and slip alerts and noter the note after a run, each only when it is called
         - cron_has_baseline reads the crontab, only when a branch guard refusal needs the reinstall command
         - writes nothing and makes no call
+    Raises:
+        - ValueError for a row of a repo other than Lupin that has no correlation_key, so it cannot file under Lupin's keys
     """
-    base = proof_cli.base_wiring( ".", lambda defs: [], 1, vector_build.EndpointClient() )
-    return { "client": base[ "client" ], "backend": base[ "backend" ], "data_dir": base[ "data_dir" ], "version_fn": model_transport.cli_version,
-             "verify": lambda: cfg_mod.verify_frozen( base[ "frozen_path" ], base[ "live" ] ),
-             "structural": lambda tree, cfg: proof_cli.structural_source( tree, {}, cfg ), "filer": live_filer, "auditor": live_auditor, "notifier": live_notifier,
-             "urgent": live_urgent, "noter": live_noter, "rows_by_mark": live_rows_by_mark, "cron_has_baseline": baseline_installed }
+    repo   = chs.DEFAULT_REPO if row is None else chs.repo_of( row )
+    prefix = row[ "correlation_key" ] if row is not None and "correlation_key" in row and row[ "correlation_key" ] else None
+    if prefix is None:
+        if repo != chs.DEFAULT_REPO: raise ValueError( f"the job row {row[ 'job' ]!r} names the repo {repo!r} and has no correlation_key" )
+        prefix = filing.KEY_PREFIX
+    base   = proof_cli.base_wiring( ".", lambda defs: [], 1, vector_build.EndpointClient(), root=root )
+    mine   = repo == chs.DEFAULT_REPO and prefix == filing.KEY_PREFIX
+    parts  = { "client": base[ "client" ], "backend": base[ "backend" ], "data_dir": base[ "data_dir" ], "version_fn": model_transport.cli_version,
+               "repo": repo, "job": status_mod.JOB if row is None else row[ "job" ], "key_prefix": prefix,
+               "verify": lambda: cfg_mod.verify_frozen( base[ "frozen_path" ], base[ "live" ] ),
+               "structural": lambda tree, cfg: proof_cli.structural_source( tree, {}, cfg ),
+               "filer": live_filer if root is None and mine else functools.partial( live_filer, root=root, prefix=prefix ),
+               "auditor": live_auditor if root is None else functools.partial( live_auditor, root=root ),
+               "notifier": live_notifier, "urgent": live_urgent, "noter": live_noter, "server_wait": wait_for_server,
+               "rows_by_mark": live_rows_by_mark if mine else functools.partial( live_rows_by_mark, project=repo, prefix=prefix ), "cron_has_baseline": baseline_installed }
+    if repo != chs.DEFAULT_REPO:
+        send = functools.partial( live_owner_notice, root=root, repo=repo )
+        parts.update( notifier=functools.partial( send, priority="high" ), urgent=functools.partial( send, priority="urgent" ), noter=send )
+    return parts
 
 
-def live_filer( findings, folder ):
+def live_filer( findings, folder, root=None, prefix=filing.KEY_PREFIX ):
     """
     File the run's one triage row in the live store.
 
     Requires:
-        - the environment holds LUPIN_ROOT, the configuration manager's argument and the project's declared manager roster
+        - the environment holds LUPIN_ROOT, the configuration manager's argument and the checked repo's declared manager roster
+        - root is the checkout that was checked, or None for the project root; prefix is the job row's key prefix
     Ensures:
-        - returns file_findings' answer, made with the HTTP store, the configured triage owner (empty when unset) and the roster
+        - returns file_findings' answer, made with the HTTP store, the repo context's triage owner and roster, and the prefix
+        - the row's project, title prefix and accountable manager are that context's
     Raises:
-        - NoTriageOwner when there are findings and the owner is unset or not on the roster; the findings stay in the run's result file for a refile; run records that as the filer's error
+        - ValueError when no root is given and folder is the check folder of another registered repo, so its findings are never filed as Lupin's
+        - NoTriageOwner when there are findings and the owner is not on the roster; the findings stay in the run's result file for a refile; run records that as the filer's error
+        - CodeHealthSettingError naming the key for a blank triage owner or accountable manager
     """
-    from cosa.rest.voice_persona_helpers import pick_declared_managers_from_env
     from cosa.config.configuration_manager import ConfigurationManager
-    declared = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" ).get( "duplicate check triage owner", default="" ) or ""
-    return filing.file_findings( findings, folder, filing.LiveStore(), declared, pick_declared_managers_from_env( filing.PROJECT ) )
+    config = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
+    if root is None:
+        path = pathlib.Path( folder )
+        if path.name == FOLDER[ 0 ] and len( path.parents ) > 1 and path.parents[ 1 ].name != chs.DEFAULT_REPO and path.parents[ 1 ].name in chs.read_entries( config, "external repos" ):
+            raise ValueError( f"{path} holds the findings of the repo {path.parents[ 1 ].name!r}; file them through that repo's run, with its root and key prefix" )
+    context = chs.repo_context( root or cu.get_project_root(), config )
+    return filing.file_findings( findings, folder, filing.LiveStore(), context[ "triage_owner" ], context[ "manager_roster" ], context=context, prefix=prefix )
 
 
 def is_baseline_finding( finding ):
@@ -1142,12 +1269,13 @@ def is_baseline_finding( finding ):
     return finding[ "window" ][ "commits" ] == 0
 
 
-def live_auditor( findings, folder ):
+def live_auditor( findings, folder, root=None ):
     """
     Queue a known-miss audit for each finding that ties to a lookup receipt.
 
     Requires:
         - the environment is the lookup tool's: its data folder holds the receipts, the call log and refusals.jsonl
+        - root is None for the working directory's checkout, or the checkout the run judged
     Ensures:
         - returns queue_audits' answer, made with find_tie over the refusal pairs and the merged call logs
         - a baseline finding is tied by a ruling line only: its commit is the sweep's end, not the one that added the definition, so the heuristic would tie every one of them to one lookup
@@ -1155,7 +1283,7 @@ def live_auditor( findings, folder ):
         - the audit queue and the receipts are read from and written to the lookup tool's own data folder
         - makes no model call
     """
-    ctx = rt.context_from_environment()
+    ctx = rt.context_from_environment( root )
     entries = rt.prepare( ctx )[ 1 ]
     records, _bad = eg.merge_call_logs( ctx.data / "call-log" )
     rows = behaviour.read_refusals( ctx.data )
@@ -1164,7 +1292,6 @@ def live_auditor( findings, folder ):
                               max_pending=rs.pending_cap_for( ctx ) )
 
 
-@contextlib.contextmanager
 def run_lock( data_dir ):
     """
     Hold the run lock for the length of one run, or say another run holds it.
@@ -1173,32 +1300,24 @@ def run_lock( data_dir ):
         - data_dir is the fleet data folder the result files go under
 
     Ensures:
-        - yields True when this process took an exclusive lock on RUN_LOCK in the check's folder, and keeps it until the block ends
-        - yields False at once, waiting for nothing, when another live process holds it
-        - the operating system drops the lock when its holder ends, so a run that was killed leaves nothing behind
-        - the lock file is never removed, which keeps two processes from locking two different files
+        - returns job_run.job_lock on RUN_LOCK in the check's folder, so it yields True while this process holds it and False at once when another does
+        - RUN_LOCK is not job_run's own lock file beside it: a cron run already holds that one, and the check it starts must still take this one
+        - hand runs, the carry command and the self-consistency pass take only this lock, so it is the one that keeps them off a cron run
     """
-    folder = pathlib.Path( data_dir ).joinpath( *FOLDER )
-    folder.mkdir( parents=True, exist_ok=True )
-    with open( folder / RUN_LOCK, "a" ) as handle:
-        try: fcntl.flock( handle, fcntl.LOCK_EX | fcntl.LOCK_NB )
-        except BlockingIOError:
-            yield False
-            return
-        try: yield True
-        finally: fcntl.flock( handle, fcntl.LOCK_UN )
+    return job_run.job_lock( pathlib.Path( data_dir ).joinpath( *FOLDER, RUN_LOCK ), name=RUN_LOCK )
 
 
-def resolve_ceiling( ceiling, cap, config=None ):
+def resolve_ceiling( ceiling, cap, config=None, repo=chs.DEFAULT_REPO ):
     """
     Give the run its judge-call ceiling when the command line named no limit.
 
     Requires:
         - config is None for the live ConfigurationManager, or an object with the same get method
+        - repo is the target repo's name
 
     Ensures:
         - returns ceiling unchanged when a ceiling or a cap was given, so a hand-run flag wins over the key
-        - otherwise returns the lupin repo's `duplicate check ceiling` key as a positive int
+        - otherwise returns that repo's `duplicate check ceiling` key as a positive int
 
     Raises:
         - CodeHealthSettingError naming the key when the key is blank, missing or not a positive whole number
@@ -1207,7 +1326,7 @@ def resolve_ceiling( ceiling, cap, config=None ):
     if config is None:
         from cosa.config.configuration_manager import ConfigurationManager
         config = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
-    return chs.duplicate_check_ceiling( config, chs.DEFAULT_REPO )
+    return chs.duplicate_check_ceiling( config, repo )
 
 
 def main( argv=None, parts=None, now=None, out=print, environ=None, err=None, crontab_cmd=None, config=None ):
@@ -1216,7 +1335,8 @@ def main( argv=None, parts=None, now=None, out=print, environ=None, err=None, cr
 
     Requires:
         - argv holds at most one of --cap ( a fixed number of judge calls ) and --ceiling ( the most judge calls an adaptive run may make )
-        - with neither, the ceiling is the lupin `duplicate check ceiling` INI key, and a blank or missing key refuses the run naming the key
+        - a run's job row is the one LUPIN_JOB_NAME names, or Lupin's duplicate-check-lupin row when the name and --root say Lupin
+        - with neither, the ceiling is the `duplicate check ceiling` INI key of --root's repo, lupin's without --root, and a blank or missing key refuses the run naming the key
         - config is None for the live ConfigurationManager, or an object with the same get method
         - --adaptive ( with --ceiling ) runs the hourly slot: the day's new definitions, then the baseline with the rest of the chunk, then a note to Rick
         - --branch auto judges the newest local wip-* branch
@@ -1227,7 +1347,9 @@ def main( argv=None, parts=None, now=None, out=print, environ=None, err=None, cr
         - with --carry-progress prints carry_progress's answer as JSON and returns 0 when the progress moved, else REFUSED_EXIT; it makes no model call
         - prints the result document as JSON (a list of them, daily first, with --adaptive) and returns 0, REFUSED_EXIT (3) when the branch guard refused, or 1 when anything else failed
         - the cron modes never run the check
+        - a run with no job name whose --root is another repo, or a row of another repo with no correlation_key, prints the reason on err, returns 1 and runs nothing; given parts are used as they are
         - after a run the job summary is rewritten beside the ledger, with the count of store rows that carry the job's mark
+        - before the lock, a run waits for the server when parts has server_wait ( live parts do ); a server that never answers writes a failed result and history line naming the seconds waited, and returns 1 with nothing judged
         - a run takes run_lock first; when another run holds it, prints a skipped document and returns 0 without running anything, so a boot near 10:00 that starts the cron line and the reboot line together runs the check once
     """
     ap = argparse.ArgumentParser( description="Judge the day's new definitions for duplicates." )
@@ -1254,17 +1376,39 @@ def main( argv=None, parts=None, now=None, out=print, environ=None, err=None, cr
     if args.carry_progress and ( cron or args.adaptive or args.baseline or args.to_commit is None ): ap.error( "--carry-progress needs --to-commit and cannot be combined with a cron mode, --adaptive or --baseline" )
     if ( args.to_commit is not None or args.allow_tree_change ) and not args.carry_progress: ap.error( "--to-commit and --allow-tree-change belong to --carry-progress" )
     if not ( args.uninstall or args.status or args.carry_progress ):
-        try: args.ceiling = resolve_ceiling( args.ceiling, args.cap, config )
+        target = fleet_data_root( args.root ).name if args.root else chs.DEFAULT_REPO       # a worktree answers with its main repo's name
+        try: args.ceiling = resolve_ceiling( args.ceiling, args.cap, config, target )
         except chs.CodeHealthSettingError as error: ap.error( str( error ) )
     if args.adaptive and ( args.ceiling is None or args.baseline ) and not ( args.uninstall or args.status ): ap.error( "--adaptive needs --ceiling and cannot be combined with --baseline: the slot drains the baseline itself" )
     if cron: return install_mode( args, os.environ if environ is None else environ, now or datetime.datetime.now(), out, err or ( lambda line: print( line, file=sys.stderr ) ), crontab_cmd )
     root = args.root or git( ".", "rev-parse", "--show-toplevel" )
     if args.carry_progress:
-        with contextlib.redirect_stdout( sys.stderr ): parts = parts or live_parts()
+        with contextlib.redirect_stdout( sys.stderr ): parts = parts or live_parts( root )
         return carry_mode( root, parts, resolve_branch( root, args.branch ), args.to_commit, now or datetime.datetime.now().astimezone(), args.allow_tree_change, out )
     model_transport.configure( args.claude_cli_path )
+    row = None
+    if parts is None:
+        try:
+            name = ( os.environ if environ is None else environ ).get( job_summary_mod.JOB_NAME_ENV )
+            row  = jr.row_of_run( jr.load_registry( cu.get_project_root() ), status_mod.JOB, name, args.root )
+        except ValueError as error:
+            ( err or ( lambda line: print( line, file=sys.stderr ) ) )( f"duplicate-check-daily: {error}" )
+            return 1
     with contextlib.redirect_stdout( sys.stderr ):
-        parts = parts or live_parts()
+        try: parts = parts or live_parts( root, row )
+        except ValueError as error:
+            ( err or ( lambda line: print( line, file=sys.stderr ) ) )( f"duplicate-check-daily: {error}" )
+            return 1
+        answered, waited = parts[ "server_wait" ]() if "server_wait" in parts else ( True, 0 )
+        if not answered:
+            when   = now or datetime.datetime.now().astimezone()
+            folder = pathlib.Path( parts[ "data_dir" ] ).joinpath( *FOLDER )
+            doc    = { "date": when.date().isoformat(), "trigger": args.trigger, "cap": args.cap, "ceiling": args.ceiling, "mode": history.MODE_BASELINE if args.baseline else history.MODE_DAILY, "branch": args.branch,
+                       "status": "failed", "stage": STAGE_SERVER, "error": f"the server did not answer: waited {waited} seconds", "judge_calls": 0, "elapsed_seconds": waited }
+            docs   = [ record( folder, f"{when.date().isoformat()}-{when.strftime( '%H%M%S' )}-{args.trigger}", doc, when ) ]
+            finish( parts, folder, when )
+            out( json.dumps( docs if args.adaptive else docs[ 0 ], indent=2, sort_keys=True ) )
+            return exit_code( docs )
         with run_lock( parts[ "data_dir" ] ) as held:
             if not held:
                 out( json.dumps( { "status": "skipped", "trigger": args.trigger, "note": "another run holds the run lock" }, indent=2, sort_keys=True ) )

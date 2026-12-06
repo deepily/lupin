@@ -1,6 +1,6 @@
 ---
 capability: cc-session-bridge-lookup
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - lupin_cli.claude_code.hooks.lib.session_bridge.get_claude_session_id@39e9635908
   - lupin_cli.claude_code.hooks.lib.session_bridge.get_claude_session_id_with_source@f5070bc230
@@ -11,7 +11,7 @@ pins:
   - lupin_cli.claude_code.hooks.lib.session_bridge.get_session_metadata@ff874f3620
   - lupin_cli.claude_code.hooks.lib.session_bridge.find_session_by_id@0b84a7f618
   - lupin_cli.claude_code.hooks.lib.session_bridge.find_session_by_tmux@2fa7a3da69
-  - lupin_cli.claude_code.hooks.lib.session_bridge.iter_live_bridges@dac8bc6cc0
+  - lupin_cli.claude_code.hooks.lib.session_bridge.iter_live_bridges@0c04d18785
   - lupin_cli.claude_code.hooks.lib.session_bridge.build_live_bridge_index@4a8bd7a59d
   - lupin_cli.claude_code.hooks.lib.session_bridge.find_in_bridge_index@41052aef07
   - lupin_cli.claude_code.hooks.lib.session_bridge.project_from_bridge_cwd@1e59bc3d38
@@ -28,7 +28,7 @@ How a hook or server finds its own session id, finds another seat's bridge, and 
 - `resolve_stable_session_id()` swaps a transient id for the bridge's `stable_session_id`, and returns the input when none is found. `get_session_metadata()` returns the whole bridge dict.
 - `find_session_by_id()` matches a full id or an 8-character prefix; `exact=True` demands the full id. `check_pid=False` skips liveness and picks the newest file.
 - `find_session_by_tmux()` matches the `tmux_session` field and skips dead pids.
-- `iter_live_bridges()` yields each live bridge once; `build_live_bridge_index()` snapshots them and `find_in_bridge_index()` matches against that list.
+- `iter_live_bridges()` yields each live bridge once. It counts a `session_ids` value that is not a list as empty. `build_live_bridge_index()` snapshots the bridges and `find_in_bridge_index()` matches against that list.
 - `project_from_bridge_cwd()` and `resolve_project_name()` take the project from the cwd stored at SessionStart, resolving worktrees to their owner repo.
 - `build_sender_id_for_cc()` builds `claude.code@<project>.deepily.ai#<8 hex>` and returns `None` on any failure.
 ## Don't
@@ -36,4 +36,4 @@ How a hook or server finds its own session id, finds another seat's bridge, and 
 - Do not use a prefix match for an irreversible self-aimed action such as a clear. Pass `exact=True`.
 ## Invariants
 - Every function here returns a fallback value and never raises.
-- A bridge whose JSON is not an object is skipped like an unparseable one, so lookups and the index never return it. `get_session_metadata()` then returns its generated fallback id.
+- A bridge that is not UTF-8 text, or whose JSON is not an object, is skipped like an unparseable one. Lookups and the index never return it. `get_session_metadata()` then returns its generated fallback id.

@@ -569,7 +569,7 @@ class FifoQueue:
             msg: The message to send (will be spoken via TTS)
             job: Job object for context-based routing (optional)
             priority: Notification priority ('urgent', 'high', 'medium', 'low')
-            notification_type: Type of notification ('task', 'progress', 'alert', 'custom')
+            notification_type: Type of notification ('task', 'progress', 'alert', 'custom', 'info')
             target_user: Email address for TTS routing (uses job.user_email if not provided)
             abstract: Explicit abstract override. When None, auto-reads from job.artifacts["abstract"].
 

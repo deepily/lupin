@@ -1,6 +1,6 @@
 ---
 capability: solution-manager-backend
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.memory.postgres_solution_manager.PostgresSolutionManager@c3a5f3f131
   - cosa.memory.solution_manager_factory.SolutionSnapshotManagerFactory@75ad062323
@@ -12,7 +12,7 @@ pins:
   - cosa.memory.two_tier_question_search.snapshot_to_pg_record@49cf1d5417
   - cosa.memory.two_tier_question_search.pg_similarity_search@0574a1359f
   - cosa.memory.two_tier_question_search.update_canonical_synonyms@0c89bbc823
-  - cosa.memory.input_and_output_table.InputAndOutputTable@de2d09aedd
+  - cosa.memory.input_and_output_table.InputAndOutputTable@fe7efeb771
   - cosa.memory.query_log_table.QueryLogTable@a12e28a77c
 ---
 # Solution manager backend
@@ -28,7 +28,7 @@ The Postgres snapshot manager, its factory and converters, and the two logging t
 - `snapshot_to_pg_record` and `pg_record_to_snapshot` convert between a snapshot and a database record. `update_canonical_synonyms` indexes a snapshot's questions in the synonyms table.
 - `PerformanceMonitor` times an operation with `start` and `stop`. `get_metrics` returns a `PerformanceMetrics`, which `to_dict` serializes.
 - `TwoTierQuestionSearch` is the read-only lookup, and `pg_hierarchical_search` is the manager's own.
-- `InputAndOutputTable` also answers `get_knn_by_input`, `get_all_io`, `get_io_stats_by_input_type` and `get_all_qnr`, each bounded by `k` or `max_rows`. Its constructor sets `debug`, `verbose`, the config manager and the embedding dimension through the shared `init_embedding_table_config` helper.
+- `InputAndOutputTable` also answers `get_knn_by_input`, `get_all_io`, `get_io_stats_by_input_type` and `get_all_qnr`, each bounded by `k` or `max_rows`. Its rows carry the `user_id` of the account they were written for, which is nullable. Its constructor sets `debug`, `verbose`, the config manager and the embedding dimension through the shared `init_embedding_table_config` helper.
 - `QueryLogTable` reads back with `get_recent_queries`, newest first, and `get_cache_hit_stats` for the last N days.
 
 ## Don't

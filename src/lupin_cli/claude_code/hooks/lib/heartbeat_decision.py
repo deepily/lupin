@@ -93,7 +93,8 @@ def _result( outcome, hook_output, should_increment=False, should_notify_cap=Fal
     }
 
 
-def decide_heartbeat( hold, oracle_verdict, poke_count, cap, now=None, goal_line="", sweep_line="" ):
+def decide_heartbeat( hold, oracle_verdict, poke_count, cap, now=None, goal_line="", sweep_line="",
+                      may_ask_user=False ):
     """
     Pure five-step Stop-hook decision over fetched leaf state.
 
@@ -102,7 +103,7 @@ def decide_heartbeat( hold, oracle_verdict, poke_count, cap, now=None, goal_line
         - oracle_verdict is the heartbeat_work_owed.evaluate_work_owed dict or None
         - poke_count is the current heartbeat poke count (int >= 0)
         - cap is the per-session poke cap (int > 0)
-        - now is an aware datetime or None (forwarded to freshness check)
+        - now is an aware datetime or None (freshness check); may_ask_user is a bool picking the USER-BLOCKED text
         - goal_line is the role-selected north-star goal echo (role-goals phases two and three) or "", an
           injected string the IO shell reads from config; when non-empty it is appended as a trailing
           blank-line-separated block to the poke reason (both the oracle-owed and the self-declared paths).
@@ -193,7 +194,8 @@ def decide_heartbeat( hold, oracle_verdict, poke_count, cap, now=None, goal_line
     # (the non-override path already returned OUTCOME_HONORED for any honored hold,
     # so hold_overridden is False there).
     hold_overridden = obligation_overrides and is_honored( hold, now=now )
-    reason = build_poke_reason( oracle_verdict, goal_line=goal_line, hold_overridden=hold_overridden, sweep_line=sweep_line )
+    reason = build_poke_reason( oracle_verdict, goal_line=goal_line, hold_overridden=hold_overridden, sweep_line=sweep_line,
+                                may_ask_user=may_ask_user )
     return _result( OUTCOME_POKE, { "decision": "block", "reason": reason }, should_increment=True )
 
 

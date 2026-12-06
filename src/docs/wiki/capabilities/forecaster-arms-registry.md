@@ -1,6 +1,6 @@
 ---
 capability: forecaster-arms-registry
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.agents.prediction_engine.forecaster_arms.opus_parse@51989acd62
   - cosa.agents.prediction_engine.forecaster_arms.own_parse@ce0addb2f9

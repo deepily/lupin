@@ -1,13 +1,14 @@
 """
 Pins the behaviour of the manual notification CLI in test_notifications.py.
 
-That CLI sends canned notifications through notify_user to a live server.
-Every notify_user call is replaced by a recording fake and time.sleep by a no-op,
+That CLI sends canned notifications through notify_user_async to a live server.
+Every notify_user_async call is replaced by a recording fake and time.sleep by a no-op,
 so nothing here reaches a server.
 """
 
 import sys
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -60,22 +61,22 @@ SUITES = [
 
 
 class RecordingNotify:
-    """Fake notify_user: records each call, fails the call numbers listed in fail_on."""
+    """Fake notify_user_async: records each request, fails the call numbers in fail_on."""
 
     def __init__( self, fail_on=() ):
         self.calls   = []
         self.fail_on = set( fail_on )
 
-    def __call__( self, message, notification_type, priority ):
-        self.calls.append( ( message, notification_type, priority ) )
-        return len( self.calls ) not in self.fail_on
+    def __call__( self, request ):
+        self.calls.append( ( request.message, request.notification_type.value, request.priority.value ) )
+        return SimpleNamespace( success=len( self.calls ) not in self.fail_on )
 
 
 def run_suite( method, fail_on=(), delay=0.0 ):
     """Runs one suite method against the fake; returns ( passed, calls, lines, suite )."""
     fake  = RecordingNotify( fail_on=fail_on )
     suite = tn.NotificationTestSuite( debug=False, delay=delay )
-    with patch( f"{MODULE}.notify_user", fake ), patch( f"{MODULE}.time.sleep" ), \
+    with patch( f"{MODULE}.notify_user_async", fake ), patch( f"{MODULE}.time.sleep" ), \
          patch( "builtins.print" ) as mock_print:
         passed = getattr( suite, method )()
     lines = [ c.args[0] if c.args else "" for c in mock_print.call_args_list ]
@@ -87,7 +88,8 @@ class TestRunSuites:
     @pytest.mark.parametrize( "method, rows, banner", SUITES )
     def test_each_suite_sends_its_rows_in_order( self, method, rows, banner ):
         passed, calls, _, suite = run_suite( method )
-        assert calls == [ ( msg, kind, prio ) for _, msg, kind, prio in rows ]
+        # a row with an empty message fails request validation and never reaches the sender; the model strips trailing spaces
+        assert calls == [ ( msg.strip(), kind, prio ) for _, msg, kind, prio in rows if msg ]
         assert passed == len( rows )
         assert [ r["test_name"] for r in suite.results ] == [ name for name, *_ in rows ]
 
@@ -106,7 +108,7 @@ class TestRunSuites:
 
     def test_error_scenarios_count_every_row_even_when_notify_fails( self ):
         passed, calls, _, _ = run_suite( "run_error_scenarios", fail_on={ 1, 2, 3, 4 } )
-        assert len( calls ) == 4
+        assert len( calls ) == 3     # the empty-message row fails validation and is never sent
         assert passed == 4
 
 
@@ -116,7 +118,7 @@ class TestRunTable:
         rows = [ ( "a", "ma", "task", "low" ), ( "b", "mb", "alert", "high" ), ( "c", "mc", "custom", "medium" ) ]
         fake = RecordingNotify( fail_on={ 2 } )
         suite = tn.NotificationTestSuite( delay=0 )
-        with patch( f"{MODULE}.notify_user", fake ), patch( "builtins.print" ) as mock_print:
+        with patch( f"{MODULE}.notify_user_async", fake ), patch( "builtins.print" ) as mock_print:
             passed = suite._run_table( "BANNER", rows )
         assert passed == 2
         assert fake.calls == [ ( "ma", "task", "low" ), ( "mb", "alert", "high" ), ( "mc", "custom", "medium" ) ]
@@ -150,13 +152,13 @@ class TestRunTest:
 
     def test_the_delay_is_slept_after_each_test_only_when_positive( self ):
         suite = tn.NotificationTestSuite( debug=False, delay=0.25 )
-        with patch( f"{MODULE}.notify_user", RecordingNotify() ), patch( f"{MODULE}.time.sleep" ) as sleep, \
+        with patch( f"{MODULE}.notify_user_async", RecordingNotify() ), patch( f"{MODULE}.time.sleep" ) as sleep, \
              patch( "builtins.print" ):
             suite.run_quick_tests()
         assert [ c.args[ 0 ] for c in sleep.call_args_list ] == [ 0.25 ] * 3
 
         suite = tn.NotificationTestSuite( debug=False, delay=0 )
-        with patch( f"{MODULE}.notify_user", RecordingNotify() ), patch( f"{MODULE}.time.sleep" ) as sleep, \
+        with patch( f"{MODULE}.notify_user_async", RecordingNotify() ), patch( f"{MODULE}.time.sleep" ) as sleep, \
              patch( "builtins.print" ):
             suite.run_quick_tests()
         sleep.assert_not_called()
@@ -173,7 +175,7 @@ class TestRunTest:
 
     def test_debug_mode_logs_each_test( self ):
         suite = tn.NotificationTestSuite( debug=True, delay=0 )
-        with patch( f"{MODULE}.notify_user", RecordingNotify() ), patch( "builtins.print" ) as mock_print:
+        with patch( f"{MODULE}.notify_user_async", RecordingNotify() ), patch( "builtins.print" ) as mock_print:
             suite.run_quick_tests()
         text = "\n".join( str( c ) for c in mock_print.call_args_list )
         assert "INFO: Running test: Basic Notification" in text
@@ -270,8 +272,26 @@ class TestMain:
         with patch.object( tn.NotificationTestSuite, "print_summary", return_value=False ), \
              patch.object( sys, "argv", [ "x", "--quick", "--delay", "0" ] ), \
              patch( f"{MODULE}.validate_environment", return_value=True ), \
-             patch( f"{MODULE}.notify_user", RecordingNotify() ), \
+             patch( f"{MODULE}.notify_user_async", RecordingNotify() ), \
              patch( "builtins.print" ):
             with pytest.raises( SystemExit ) as exc:
                 tn.main()
         assert exc.value.code == 1
+
+
+class TestRunTestSendsThroughTheAsyncSender:
+
+    def test_success_flag_comes_from_the_async_response( self ):
+        suite = tn.NotificationTestSuite( delay=0 )
+        for flag in ( True, False ):
+            with patch( f"{MODULE}.notify_user_async", return_value=MagicMock( success=flag ) ) as sender, patch( "builtins.print" ):
+                assert suite.run_test( "t", "hi", "task", "high" ) is flag
+            request = sender.call_args.args[ 0 ]
+            assert ( request.message, request.notification_type.value, request.priority.value ) == ( "hi", "task", "high" )
+
+    def test_an_empty_message_fails_validation_and_never_sends( self ):
+        suite = tn.NotificationTestSuite( delay=0 )
+        with patch( f"{MODULE}.notify_user_async" ) as sender, patch( "builtins.print" ) as mock_print:
+            assert suite.run_test( "t", "", "custom", "medium" ) is False
+        sender.assert_not_called()
+        assert any( c.args and str( c.args[ 0 ] ).startswith( "✗ Invalid notification: 1 validation error" ) for c in mock_print.call_args_list )

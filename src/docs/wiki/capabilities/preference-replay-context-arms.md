@@ -1,6 +1,6 @@
 ---
 capability: preference-replay-context-arms
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.research.preference_replay.context_arms.arm_text@7cd0ed823e
   - cosa.research.preference_replay.context_arms.build_arm_texts@a18ca7c7b5

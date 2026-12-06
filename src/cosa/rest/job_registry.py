@@ -13,6 +13,7 @@ import re
 from cosa.agents.dm_tutor.sentences import count_sentences
 from cosa.repo import code_health_settings as chs
 from cosa.utils.atomic_json import load_json_dict
+from lupin_cli.claude_code.hooks.lib.heartbeat_hold import fleet_data_root
 
 REGISTRY_SCHEMA  = "job-registry/1"
 REGISTRY_FILE    = "src/conf/job-registry.json"
@@ -21,6 +22,8 @@ TUNABLE          = ( "grace_minutes", "notify_interval_minutes" )
 SCHEDULE_KEYS    = ( "cron", "after_boot_seconds", "every_seconds" )
 PERSONA_OWNER    = re.compile( r"^[a-z][a-z0-9-]*$" )                  # a seat name or "rick", never a role label such as "manager on duty"
 MAX_SENTENCES    = 3
+WRAPPER_LOCK     = "job-run.lock"                                      # lupin_mcp.job_run holds it beside a job's summary for the whole run
+CATCH_UP_FLAG    = "--catch-up-hours"                                 # marks the hourly catch-up line cron_generate adds beside a daily entry; it is a retry, not a schedule
 
 
 def load_registry( root ):
@@ -55,6 +58,25 @@ def load_registry( root ):
         for entry in job.get( "schedule", [] ):
             if sum( key in entry for key in SCHEDULE_KEYS ) != 1: raise ValueError( f"job {job[ 'job' ]}: a schedule entry needs exactly one of {SCHEDULE_KEYS}" )
     return { "defaults": doc[ "defaults" ], "jobs": doc[ "jobs" ] }
+
+
+def every_seconds_of( registry, job_name ):
+    """
+    The one `every_seconds` interval a registered job runs on.
+
+    An in-server loop sleeps this value, so the registry is the only place its interval is written.
+
+    Requires:
+        - registry is what load_registry returned
+    Ensures:
+        - returns the interval of the job's single every_seconds schedule entry
+    Raises:
+        - ValueError when the job is not registered, or holds no every_seconds entry or more than one
+    """
+    intervals = [ entry[ "every_seconds" ] for job in registry[ "jobs" ] if job[ "job" ] == job_name
+                  for entry in job.get( "schedule", [] ) if "every_seconds" in entry ]
+    if len( intervals ) != 1: raise ValueError( f"job {job_name!r} needs exactly one every_seconds entry, found {len( intervals )}" )
+    return intervals[ 0 ]
 
 
 def reporting_on( job ):
@@ -116,11 +138,12 @@ def crontab_schedule( text, tag ):
         - returns one entry per line that ends with "# <tag>": { cron } for a five-field line, { after_boot_seconds } for an @reboot line (its leading sleep, else 0)
         - returns [] when no line carries the tag, so the caller falls back to the registry
         - a commented-out line and a line that merely mentions the tag are ignored
+        - a catch-up line (one carrying CATCH_UP_FLAG) is ignored: it runs only when the daily run was missed, so counting it would make the job look due every hour
     """
     out = []
     for line in text.splitlines():
         line = line.strip()
-        if line.startswith( "#" ) or not line.endswith( f"# {tag}" ): continue
+        if line.startswith( "#" ) or not line.endswith( f"# {tag}" ) or CATCH_UP_FLAG in line: continue
         if line.startswith( "@reboot" ):
             m = re.match( r"@reboot\s+sleep\s+(\d+)\b", line )
             out.append( { "after_boot_seconds": int( m.group( 1 ) ) if m else 0 } )
@@ -146,16 +169,44 @@ def with_installed_schedule( job, crontab_text ):
     return { **job, "schedule": installed, "schedule_unverified": False } if installed else { **job, "schedule_unverified": True }
 
 
-def resolve_path( template, root, data ):
+def resolve_path( template, root, data, target=None ):
     """
     Turn a registry path into a real one.
 
     Requires:
         - template may start with {root} (the Lupin root), {data} (the reuse-review data folder) or {code_health} (the code-health data folder under the fleet data root)
+        - target is None, or the checkout of the repo the job works on; data is then that repo's reuse-review data folder
     Ensures:
         - returns a pathlib.Path; a template with none of the three prefixes is taken as relative to root
+        - {code_health} is the target's folder when a target is given, else root's; {root} and a relative template stay under root
     """
-    if template.startswith( "{code_health}" ): return chs.data_dir( root ) / template[ 14: ]
+    if template.startswith( "{code_health}" ): return chs.data_dir( root if target is None else target ) / template[ 14: ]
     if template.startswith( "{data}" ): return pathlib.Path( data ) / template[ 7: ]
     if template.startswith( "{root}" ): return pathlib.Path( root ) / template[ 7: ]
     return pathlib.Path( root ) / template
+
+
+def row_of_run( registry, default_job, name, root ):
+    """
+    Find the registry row one scheduled run belongs to.
+
+    Requires:
+        - registry is the dict load_registry returns; default_job is the job's own Lupin row name
+        - name is the value of LUPIN_JOB_NAME, or None or blank when the run was not told its row
+        - root is the run's --root value, or None when it was given none
+    Ensures:
+        - returns the row named by name, when there is one
+        - with no name, returns Lupin's row (default_job) when root is None or a Lupin checkout, and a worktree counts as its main checkout
+    Raises:
+        - ValueError for a name no row carries
+        - ValueError for a run with no name whose root is another repo, so it cannot take Lupin's key and mark Lupin's rows cleared
+        - ValueError when the registry has no row for default_job
+    """
+    wanted = name or default_job
+    if not name and root is not None:
+        repo = fleet_data_root( root ).name
+        if repo != chs.DEFAULT_REPO:
+            raise ValueError( f"this run has no LUPIN_JOB_NAME and its --root is the repo {repo!r}; run it through its job row so it takes that repo's settings" )
+    row = next( ( j for j in registry[ "jobs" ] if j[ "job" ] == wanted ), None )
+    if row is None: raise ValueError( f"the job registry has no row named {wanted!r}" )
+    return row

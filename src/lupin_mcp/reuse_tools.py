@@ -35,15 +35,17 @@ import zlib
 
 from cosa.repo.doc_lint import jev_transport
 from cosa.repo.symindex import build as sx_build
+from cosa.repo.symindex import dups
 from cosa.repo.symindex import verdict as vd
 from cosa.repo.symindex import wiki_lint as wl
 from cosa.repo.symindex.paths import data_dir, default_out_dir
-from cosa.repo.symindex.paths import index_readable
-from cosa.repo.symindex.spec import NotARepo, git_toplevel, spec_for, tests_spec
+from cosa.repo.symindex.paths import index_readable, wiki_root
+from cosa.repo.symindex.spec import NotARepo, git_toplevel, repo_keys, spec_for, tests_spec
 from cosa.repo.symindex.candidates import freshness as fr
 from lupin_mcp.reuse_needset import errors as ne
 from cosa.repo.symindex.candidates.errors import CandidateError
 from cosa.repo.symindex.candidates.search import read_purposes
+from cosa.repo.symindex.errors import StaleExtractorLogic
 from lupin_mcp import reuse_redact
 
 TOOL_VERSION = "1"                                              # receipts of the one-request-per-entry path
@@ -76,7 +78,9 @@ INDEX_REFRESH_BOUND_SECONDS = 30                            # 30 s proposed by t
 JEV_PAYMENT_REQUIRED       = "JEV_PAYMENT_REQUIRED"         # note: Jev answered 402, so the account needs paying; the cause stays CALL_FAILED
 PAYMENT_NOTE               = { "note": JEV_PAYMENT_REQUIRED, "detail": "Jev answered 402 Payment Required during this call: the TypeSafe account needs paying, and every lookup fails until it is" }
 PURPOSE_LINE_TORN          = "PURPOSE_LINE_TORN"         # note: the purpose file ends in a line that is still being written, so it was skipped
+EXTRACTOR_LOGIC_STALE      = "EXTRACTOR_LOGIC_STALE"     # note: this server loaded older extractor code than the disk holds, so it may not build; restart it
 DROPPED_IDS_SHOWN          = 10                             # ids of each dropped reason a result and a receipt name
+MISSING_IDS_SHOWN          = 10                             # unchecked ids a result names; the receipt keeps them all, and replay reads them
 SYMBOL_FIELDS = ( "id", "sig", "doc", "file", "lang" )
 
 PROMPT_TEMPLATE = {
@@ -266,7 +270,7 @@ class ReuseContext:
         self.root             = pathlib.Path( root )
         self.data             = pathlib.Path( data )
         self.out_dir          = pathlib.Path( out_dir ) if out_dir is not None else default_out_dir( self.root )
-        self.wiki_dir         = pathlib.Path( wiki_dir ) if wiki_dir is not None else self.root / "src" / "docs" / "wiki"
+        self.wiki_dir         = pathlib.Path( wiki_dir ) if wiki_dir is not None else wiki_root( self.root )
         self.transport        = transport
         self.exclude_prefixes = tuple( exclude_prefixes )
         self.template         = template if template is not None else PROMPT_TEMPLATE
@@ -368,27 +372,34 @@ def _packed_settings( top ):
         raise ReuseError( "BAD_SPEND_LIMIT", f"a packed live run needs {CEILING_VARIABLE} (a positive whole number of tokens)" )
     run  = os.environ.get( RUN_NAME_VARIABLE ) or reuse_ledger.make_run_name( LOOKUP_RUN_PREFIX )
     path = os.environ.get( LEDGER_VARIABLE ) or reuse_ledger.ledger_path( top )
-    _refuse_drifted_ledger( path )
+    _refuse_drifted_ledger( path, top )
     return { "pack_size": size, "sweeper": reuse_pack.packed_sweeper( size, shape=reuse_pack.SHAPE_WHOLE ), "request_shape": reuse_pack.SHAPE_WHOLE, "token_ceiling": ceiling,
              "run_name": run, "ledger": reuse_ledger.AccountLedger( path ), "single_use": True, "candidate_stage": _candidate_stage( top ) }
 
 
-def _refuse_drifted_ledger( path ):
+def _refuse_drifted_ledger( path, top ):
     """
-    Refuse a run whose ledger limit differs from the INI key.
+    Refuse a run whose ledger limit differs from its repo's INI key.
+
+    Requires:
+        - top is the repository root the run is about
 
     Ensures:
+        - the key is Lupin's for a Lupin tree, else the one of the repo whose data folder top belongs to
         - returns None when the key and the ledger agree; runs before the run asks the ledger to admit it, so nothing is spent
         - returns None for a ledger that does not exist, so begin_run refuses it with LedgerUnreadable as before
     Raises:
         - ReuseError LEDGER_DRIFT naming the key and both numbers when they differ
+        - ReuseError BAD_SPEND_LIMIT naming the key when it is blank or not a positive whole number
     """
     if not os.path.exists( path ): return
     from cosa.config.configuration_manager import ConfigurationManager
     from cosa.repo import code_health_settings as chs
     from lupin_mcp import reuse_ledger_sync
-    try: reuse_ledger_sync.check_repo( ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" ), chs.DEFAULT_REPO, path )
+    name = reuse_ledger_sync.repo_name_of( top )
+    try: reuse_ledger_sync.check_repo( ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" ), name, path )
     except reuse_ledger_sync.LedgerDrift as e: raise ReuseError( "LEDGER_DRIFT", str( e ) ) from e
+    except chs.CodeHealthSettingError as e: raise ReuseError( "BAD_SPEND_LIMIT", str( e ) ) from e
 
 
 def _candidate_stage( top ):
@@ -735,6 +746,24 @@ def dropped_view( dropped ):
         - returns {} when nothing was dropped, so a clean call writes nothing
     """
     return { k: { "count": len( ids ), "first_ids": ids[ :DROPPED_IDS_SHOWN ] } for k, ids in dropped.items() if ids }
+
+
+def unknown_entry( entry, ids ):
+    """
+    Build the UNKNOWN_ENTRY refusal for an id the index does not hold.
+
+    Requires:
+        - entry is the id the caller sent, and ids are the ids of the index it was looked up in
+
+    Ensures:
+        - returns { status: error, error: UNKNOWN_ENTRY, entry }
+        - when entry has no repo prefix and the index's ids carry one, as a non-Lupin repo's do, adds a detail naming
+          each prefix and the entry written with it, because an entry sent without its prefix is never found
+    """
+    refusal  = { "status": "error", "error": "UNKNOWN_ENTRY", "entry": entry }
+    prefixes = sorted( { i.split( ":", 1 )[ 0 ] for i in ids if ":" in i } ) if ":" not in entry else []
+    if prefixes: refusal[ "detail" ] = "the ids of this index start with a repo prefix; try " + " or ".join( f"{p}:{entry}" for p in prefixes )
+    return refusal
 
 
 def entry_text( rec ):
@@ -1267,8 +1296,13 @@ def prepare( ctx, include_tests=False ):
           index symbols to ask about, as sendable() leaves them (defaults blanked, backstop drops removed), sha the index_sha, gen the live generation or None
         - a tree that is neither lupin nor a registered repo with a built index (index_readable) gives NOT_LUPIN_TREE and no entries
         - a stale index that cannot be rebuilt gives INDEX_STALE and no entries
+        - when the build refused because this process loaded older extractor code than the disk holds, ctx.notes also
+          gains an EXTRACTOR_LOGIC_STALE note whose detail says to restart the tool server
         - a tool missing from the index header gives DEPENDENCY_MISSING; the sweep still runs on what was indexed
         - no transport and no JEV_API_TOASTER in the environment gives KEY_UNREADABLE; the entries are still returned
+
+    Raises:
+        - ReuseError TESTS_NOT_OFFERED when include_tests is asked of a repo whose index reads Dart; nothing is built or sent
     """
     flags = set()
     ctx.tests_gen = None
@@ -1276,10 +1310,15 @@ def prepare( ctx, include_tests=False ):
     ctx.notes     = []
     ctx.started   = ctx.clock()
     if not index_readable( ctx.root ): return { "NOT_LUPIN_TREE" }, [], "none", None
-    spec = spec_for( ctx.root )
+    spec = spec_for( ctx.root, *repo_keys( ctx.root ) )
+    if include_tests and spec.dart_roots:                                    # the test index reads no Dart, so an answer would leave those tests out unsaid
+        raise ReuseError( "TESTS_NOT_OFFERED", "test lookups are not offered for this repo: its test code is not indexed; call again without include_tests" )
     try:
         gen = sx_build.ensure( ctx.root, ctx.out_dir )
-        if include_tests: ctx.tests_gen = sx_build.ensure( ctx.root, ctx.out_dir / "tests", tests_spec( ctx.root ) )
+        if include_tests: ctx.tests_gen = sx_build.ensure( ctx.root, ctx.out_dir / "tests", tests_spec( ctx.root, *repo_keys( ctx.root ) ) )
+    except StaleExtractorLogic as e:                                         # the caller can fix this one: a restart loads the new code
+        ctx.notes.append( { "note": EXTRACTOR_LOGIC_STALE, "detail": str( e ) } )
+        return { "INDEX_STALE" }, [], "none", None
     except Exception:                                                        # a build that cannot finish leaves the index stale
         return { "INDEX_STALE" }, [], "none", None
     header    = sx_build.read_header( gen )
@@ -1672,10 +1711,13 @@ def _public( receipt, extra=None ):
         - entries_total, entries_asked and entries_not_asked are the candidate stage's counts
         - a verdict of no match therefore says how many entries were not asked
         - all three counts are None when no candidate stage ran
+        - missing is at most MISSING_IDS_SHOWN of the unchecked ids and missing_total counts them all
+        - the receipt passed in keeps its whole list
     """
     keep = ( "verdict", "cause", "causes", "shortlist", "shortlist_total", "nearest", "doubtful", "malformed", "missing", "index_sha", "stats" )
     out  = { "status": "ok", "tool": receipt[ "tool" ], "receipt_id": receipt[ "id" ] }
     out.update( { k: receipt[ k ] for k in keep } )
+    out[ "missing" ], out[ "missing_total" ] = receipt[ "missing" ][ :MISSING_IDS_SHOWN ], len( receipt[ "missing" ] )
     out[ "need_redactions" ] = receipt[ "need_redactions" ] if "need_redactions" in receipt else []
     out[ "unscreened_entry_paths" ] = receipt[ "unscreened_entry_paths" ] if "unscreened_entry_paths" in receipt else 0
     out[ "dropped" ] = receipt[ "dropped" ] if "dropped" in receipt else {}
@@ -1717,14 +1759,16 @@ def _queue_shadow_audit( ctx, receipt ):
     Offer a served lookup to the shadow audit queue.
 
     Ensures:
-        - nothing happens while the INI key `reuse shadow audit enabled` is not true
+        - nothing happens while the checkout's repo has its audit switched off: `external repo <name> reuse shadow audit enabled` is not true
+        - so a second repo's lookups queue exactly when its own switch is on, and its own drain job empties that queue
         - a queue failure is printed to stderr and never changes or fails the lookup's answer
         - the queue holds no more audits than the ledger's headroom pays for at the mean sweep (reuse_shadow.pending_cap)
     """
     from lupin_mcp import reuse_shadow                                          # imported here: the audit reads the INI file, and a lookup with the audit off needs none of it
+    from lupin_mcp.reuse_ledger_sync import repo_name_of
     try:
         cap = reuse_shadow.pending_cap_for( ctx )
-        reuse_shadow.queue_lookup( ctx.data, receipt, datetime.date.today().isoformat(), max_pending=cap )
+        reuse_shadow.queue_lookup( ctx.data, receipt, datetime.date.today().isoformat(), max_pending=cap, repo=repo_name_of( ctx.root ) )
     except ( CandidateError, OSError ) as e:
         print( f"shadow audit queue failed: {e}", file=sys.stderr )
 
@@ -1771,7 +1815,7 @@ def _need_impl( need, exclude_id, ctx, question, sweep_only, write=True, *, lang
     try:
         prepared = prepare( ctx )
         if exclude_id is not None and not any( e[ "id" ] == exclude_id for e in prepared[ 1 ] ) and not prepared[ 0 ] & { "NOT_LUPIN_TREE", "INDEX_STALE" }:
-            return { "status": "error", "error": "UNKNOWN_ENTRY", "entry": exclude_id }
+            return unknown_entry( exclude_id, [ e[ "id" ] for e in prepared[ 1 ] ] )
         return _public( run_question( ctx, "check_exists", need.strip(), need.strip(), exclude_id=exclude_id, prepared=prepared, sweep_only=sweep_only, question=question, write=write, language=language ) )
     except ReuseError as e:
         return { "status": "error", "error": e.name, "detail": e.detail }
@@ -1795,13 +1839,38 @@ def fetch_similar_impl( entry, ctx, language=None, include_tests=False ):
         - the entry is looked up among every definition, `_private` and nested ones included
         - a definition that sendable() would not send answers { status: error, error, entry, detail }
           with error EXCLUDED_PREFIX or EXCLUDED_SENSITIVE_CONTENT, and no receipt
-        - an id that is in no healthy index returns { status: error, error: UNKNOWN_ENTRY } and no receipt
+        - an id that is in no healthy index returns { status: error, error: UNKNOWN_ENTRY } and no receipt, with a
+          detail naming the repo prefix when the entry lacks the one the index's ids carry
         - a single-use context closes its ledger run on every exit, an early error return and an exception included
+        - a refusal while the index is prepared, such as TESTS_NOT_OFFERED, returns { status: error, error, detail }
     """
     bad = language_error( language )
     if bad is not None: return bad
     try: return _fetch_similar( entry, ctx, language, include_tests )
+    except ReuseError as e: return { "status": "error", "error": e.name, "detail": e.detail }
     finally: _finish( ctx )                                                    # prepare opens the run, so every exit before run_question ends it too
+
+
+def _same_body( ctx, hit, known, language ):
+    """
+    Compare the entry's body with every indexed Python definition, with no model call.
+
+    Requires:
+        - hit is the entry's record or None, and known are the records of the generation the call read
+
+    Ensures:
+        - stores nothing in the receipt
+        - returns rows { id, file, line } of the definitions whose body is the same as the entry's, names and docstrings aside
+        - returns None when nothing was compared: no record, an entry that is not Python, a language that leaves Python out,
+          a class, or a body below dups.DEFAULT_MIN_NODE
+    """
+    if hit is None or hit[ "lang" ] != "py" or language not in ( "py", "all" ): return None
+    spec = spec_for( ctx.root, *repo_keys( ctx.root ) )
+    by_id = { r[ "id" ]: r for r in known if r[ "lang" ] == "py" }
+    paths = sorted( { spec.root / r[ "file" ] for r in by_id.values() } )
+    found = dups.same_body( spec, hit[ "id" ], spec.root / hit[ "file" ], paths )
+    if found is None: return None
+    return [ { "id": i, "file": by_id[ i ][ "file" ], "line": by_id[ i ][ "line" ] } for i in found if i in by_id ]
 
 
 def _fetch_similar( entry, ctx, language, include_tests ):
@@ -1811,7 +1880,7 @@ def _fetch_similar( entry, ctx, language, include_tests ):
     known    = ( sx_build.read_symbols( gen, all_symbols=True ) + ( sx_build.read_symbols( ctx.tests_gen, all_symbols=True ) if ctx.tests_gen is not None else [] ) ) if gen else []
     hit      = next( ( r for r in known if r[ "id" ] == entry ), None )
     if hit is None and not flags & { "NOT_LUPIN_TREE", "INDEX_STALE" }:
-        return { "status": "error", "error": "UNKNOWN_ENTRY", "entry": entry }
+        return unknown_entry( entry, [ r[ "id" ] for r in known ] )
     if hit is not None:
         kept, dropped = sendable( [ hit ], ctx.exclude_prefixes )
         if not kept:
@@ -1823,7 +1892,7 @@ def _fetch_similar( entry, ctx, language, include_tests ):
         rec = run_question( ctx, "fetch_similar", entry, entry_text( hit ) if hit else entry, exclude_id=entry, prepared=prepared, language=language, include_tests=include_tests )
     except ReuseError as e:
         return { "status": "error", "error": e.name, "detail": e.detail }
-    out = _public( rec, { "uncertain": rec[ "cause" ] } )
+    out = _public( rec, { "uncertain": rec[ "cause" ], "same_body": _same_body( ctx, hit, known, language ) } )
     out.pop( "verdict" )
     return out
 

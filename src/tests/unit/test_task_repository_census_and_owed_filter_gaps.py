@@ -171,6 +171,30 @@ def test_count_by_project_groups_on_PROJECT_and_never_filters_by_project( monkey
     assert scalar[ "project" ] is None
 
 
+def test_count_by_project_is_one_call_of_the_shared_grouped_count_with_every_filter_forwarded( monkeypatch ):
+    """The project census is the shared grouped count, with no project filter."""
+    seen = { }
+    def grouped( self, column, **filters ):
+        seen.update( column=column, filters=filters )
+        return { "lupin": 3 }
+    monkeypatch.setattr( TaskRepository, "_count_grouped_by", grouped )
+    since, until, created = NOW.replace( day=1 ), NOW.replace( day=2 ), NOW.replace( day=3 )
+
+    result = TaskRepository( MagicMock() ).count_tasks_by_project(
+        owner_persona="maria", status="queued", gate_class="none", urgency="normal", accountable_manager="cheech",
+        item_class="task", correlation_key="epic:x", id_prefix="12fc", blocked_by_persona="krishna",
+        updated_since=since, updated_until=until, origin_ref="ref", created_since=created,
+        include_terminal=True, owed_only=True, hide_parked=True, now=NOW )
+
+    assert result == { "lupin": 3 }
+    assert seen[ "column" ] is TaskItem.project
+    assert seen[ "filters" ] == dict(
+        owner_persona="maria", status="queued", gate_class="none", urgency="normal", accountable_manager="cheech",
+        project=None, item_class="task", correlation_key="epic:x", id_prefix="12fc", blocked_by_persona="krishna",
+        updated_since=since, updated_until=until, origin_ref="ref", created_since=created,
+        include_terminal=True, owed_only=True, hide_parked=True, now=NOW )
+
+
 # ---------------------------------------------------------------------------
 # count_admissions_since
 # ---------------------------------------------------------------------------

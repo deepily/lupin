@@ -6,7 +6,8 @@ When the switch is on, managers plan and implement their own work and no spawn i
 When it is off, managers spawn the seats they need inside the fleet cap.
 
 The state lives in the main configuration file, next to the fleet cap, under the key
-`cc session skeleton crew enabled`. Every reader takes the value from the file at call time.
+`cc session skeleton crew enabled`. On the test VM the operator's value is also kept in
+`fleet_operator_settings`' file, which wins when present, so a deploy does not reset it. Every reader takes the value from the file at call time.
 The configuration manager is a process-lifetime singleton, so it would keep a stale value in
 a long-running process.
 
@@ -29,7 +30,7 @@ import sys
 from typing import Any, Callable, Dict, Optional
 
 from cosa.utils import atomic_json
-from lupin_mcp import config_write_lock, fleet_cap_ini_io, fleet_size_cap
+from lupin_mcp import config_write_lock, fleet_cap_ini_io, fleet_operator_settings, fleet_size_cap
 
 
 SKELETON_CREW_KEY = "cc session skeleton crew enabled"
@@ -79,7 +80,13 @@ def read_state_from_disk( path: Optional[ str ] = None, quiet: bool = False ) ->
         - prints one tagged line to stderr for every answer that is not a clean boolean,
           unless quiet is true. The Stop hook asks quietly
         - never raises
+        - when path is None, a value in the operator file wins over the configuration file,
+          so a value set on the test VM survives a deploy. An explicit path
+          reads that file alone
     """
+    if path is None:
+        from_operator = fleet_operator_settings.read_skeleton( quiet=quiet )
+        if from_operator is not None: return from_operator
     target = path if path is not None else ini_path()
     raw    = fleet_cap_ini_io.read_value_from_disk( target, SKELETON_CREW_KEY )
     if raw is None:

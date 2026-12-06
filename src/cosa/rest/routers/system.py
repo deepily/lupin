@@ -882,6 +882,10 @@ async def get_client_config( user_id: str = Depends( get_current_user_id ) ):
         "tts preview min chars",
         default=100, return_type="int"
     )
+    tts_urgent_floor_fraction = config_mgr.get(
+        "tts urgent floor fraction",
+        default=0.1, return_type="float"
+    )
 
     # Podcast auto-play: a finished podcast job starts in the Play Here player by itself (row 802c94d3)
     podcast_auto_play_here_on_finish = config_mgr.get(
@@ -945,6 +949,8 @@ async def get_client_config( user_id: str = Depends( get_current_user_id ) ):
         "tts_preview_enabled"            : bool( tts_preview_enabled ),
         "tts_preview_fraction"           : float( tts_preview_fraction ),
         "tts_preview_min_chars"          : int( tts_preview_min_chars ),
+        # Urgent notifications speak at this fraction when the slider is at 0 (row cca07fd3)
+        "tts_urgent_floor_fraction"      : float( tts_urgent_floor_fraction ),
 
         # Podcast auto-play: the page starts a finished podcast's audio in the Play Here player when true
         "podcast_auto_play_here_on_finish"                : bool( podcast_auto_play_here_on_finish ),

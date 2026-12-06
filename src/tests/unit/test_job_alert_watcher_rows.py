@@ -49,7 +49,7 @@ class Deps:
 
     def lock_held( self, path ): return False
 
-    def store_counts( self, key, now, days ): return None
+    def store_counts( self, key, now, days, project=None ): return None
 
 
 class Store:
@@ -175,10 +175,10 @@ def test_a_job_that_missed_its_run_is_silent_and_gets_a_row_naming_the_missed_ti
     record_attempt( root, *PROMOTION_RECORD[ 0 ] )            # its last attempt is 16 Nov; nothing since
     store = Store()
     loop, clock = make_loop( root, store )
-    clock.t = datetime.datetime( 2026, 11, 19, 18, 31, tzinfo=NY )
+    clock.t = datetime.datetime( 2026, 11, 19, 19, 31, tzinfo=NY )
     loop.poll_once()
     row = next( iter( store.rows.values() ) )
-    assert row[ "title" ].endswith( "is silent" ) and "Due 2026-11-19T18:00-05:00, nothing since." in row[ "body" ]
+    assert row[ "title" ].endswith( "is silent" ) and "Due 2026-11-19T19:00-05:00, nothing since." in row[ "body" ]
 
 
 def test_behind_unknown_and_unlisted_states_are_left_alone_and_cost_no_store_call():
@@ -327,3 +327,62 @@ def test_the_app_wires_the_row_sync_to_the_arbiters_own_store_and_the_registry_o
     assert loop.row_sync_fn( [ red ], datetime.datetime( 2026, 11, 17, tzinfo=NY ) ) == []
     assert store.rows[ "row-1" ][ "owner" ] == "mr radio" and store.rows[ "row-1" ][ "priority" ] == "P5"
     assert json.loads( ( pathlib.Path( root ) / jaw.ROW_STATE_FILE ).read_text() ) == { "test-promotion": "failing|bad|never" }
+
+
+# ── a switched-off job is not meant to run (row df7cfc99) ───────────────────
+
+def switch_job( name, **over ):
+    """Ensures: returns the test-promotion entry under another id, with its own key and summary."""
+    return promotion_entry( job=name, title=name, enabled_key=f"cron job {name} enabled", summary_path="{root}/io/jobs/" + name + "/job-summary.json", targets=[], **over )
+
+
+def failed_record( root, job ):
+    """Ensures: writes one failed attempt for job."""
+    when = "2026-11-17T18:00:00-05:00"
+    js.write_summary( pathlib.Path( root ) / "io" / "jobs" / job / "job-summary.json", job,
+                      { "started_at": when, "finished_at": when, "trigger": "cron", "outcome": "failed", "stage": "smoke", "failure": "boom", "evidence": "boom", "mode": "cron" },
+                      now=datetime.datetime.fromisoformat( when ) )
+
+
+def switches( tmp_path, monkeypatch, **values ):
+    """Ensures: points the switch reader at a temporary INI, one key per job; _ becomes -."""
+    path = tmp_path / "switches.ini"
+    path.write_text( "[default]\n" + "".join( f"cron job {k.replace( '_', '-' )} enabled = {v}\n" for k, v in values.items() ) )
+    monkeypatch.setenv( "LUPIN_CRON_SWITCH_INI", str( path ) )
+
+
+def test_a_switched_off_job_is_never_alerted_or_filed_and_an_on_job_still_is( tmp_path, monkeypatch ):
+    root = tree( tmp_path, [ switch_job( "off-job" ), switch_job( "on-job" ) ] )
+    switches( tmp_path, monkeypatch, off_job="false", on_job="true" )
+    for job in ( "off-job", "on-job" ): failed_record( root, job )
+    store, alerts = Store(), []
+    loop, clock = make_loop( root, store, alerts=alerts )
+    loop.off_fn = lambda: jaw.switched_off_jobs( root )
+    for _ in range( 2 ):
+        loop.poll_once()
+        clock.t += datetime.timedelta( days=2 )
+    assert len( alerts ) == 2 and all( "on-job" in a for a in alerts )
+    assert [ r[ "correlation_key" ] for r in store.rows.values() ] == [ "job-health:on-job" ]
+    switches( tmp_path, monkeypatch, off_job="true", on_job="true" )
+    alerts.clear()
+    loop.poll_once()
+    assert any( "off-job" in a for a in alerts ), "switched on again, it is flagged at the next poll"
+    assert "job-health:off-job" in [ r[ "correlation_key" ] for r in store.rows.values() ]
+
+
+def test_only_a_switch_that_the_job_reads_and_that_says_false_counts_as_off( tmp_path, monkeypatch ):
+    unread = switch_job( "unread-job", cron_managed=False )
+    unread.pop( "switch_reader", None )
+    root = tree( tmp_path, [ switch_job( "off-job" ), switch_job( "odd-job" ), switch_job( "gone-job" ), unread ] )
+    switches( tmp_path, monkeypatch, off_job="false", odd_job="maybe", unread_job="false" )
+    assert jaw.switched_off_jobs( root ) == { "off-job" }
+
+
+def test_the_app_wires_the_watcher_to_the_switches( tmp_path, monkeypatch ):
+    import cosa.utils.util as cu
+    from lupin_arbiter_app.app import assemble_app
+    root = tree( tmp_path, [ switch_job( "off-job" ) ] )
+    switches( tmp_path, monkeypatch, off_job="false" )
+    monkeypatch.setattr( cu, "get_project_root", lambda: root )
+    monkeypatch.setattr( wst, "RepositoryStragglerStore", Store )
+    assert assemble_app( Cfg(), Gateway() ).state.job_alert_loop.off_fn() == { "off-job" }

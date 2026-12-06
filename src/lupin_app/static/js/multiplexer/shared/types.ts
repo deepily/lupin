@@ -5,6 +5,8 @@
 //        + Notification / Job / SenderRecord / ActionRequiredItem / AudioPlaybackState
 //        + BootCompletePayload (per D-C ratification).
 
+import { operatorMessageReceipt } from "../../shared/operator-message.js";
+
 // ---------------------------------------------------------------------------
 // LupinEventType — string-literal union (hybrid policy per Phase 2 OQ3).
 // Phase 2 emissions + BroadcastChannel whitelist references.
@@ -90,11 +92,16 @@ export type LupinEventType =
   | "cron_job_switch_changed"
   // Phase 6 — the background Haiku forecast of a card finished; the payload is { notification_id, context_forecast }.
   | "prediction_hint_updated"
+  // Fleet map — one seat's card as its answer arrives; the payload is { seat, refresh }.
+  | "fleet_report_update"
   // R5 (2026-07-01) — session-name/topic control event. NotificationStore
   // intercepts a `session_topic` notification (raw notification_type), skips
   // carding it (legacy notifications.js:5862 "skip history card"), and re-emits
   // it on this bus event; SenderStore consumes it to set SenderRecord.session_name.
   | "session_topic"
+  // The operator's typed message reached a seat. NotificationStore files it as an outgoing entry on
+  // that seat's card. Payload: OperatorMessageSentPayload.
+  | "operator_message_sent"
   // Row 4f320c27 M1 — a seat's acknowledgement of a user broadcast. Like
   // `session_topic` this is CONTROL METADATA, NOT A MESSAGE: the server sends it
   // with `message: ""` and the whole identity in `payload`, so NotificationStore
@@ -663,6 +670,7 @@ export interface Notification {
   // which expands one responded notification into an incoming prompt + a
   // synthetic `{id}-response` outgoing reply (mirrors legacy notifications.js).
   direction?        : "incoming" | "outgoing";
+  not_delivered?    : boolean;        // true: the user's own message shows a "not delivered" badge
 }
 
 /**
@@ -812,6 +820,36 @@ export interface SenderRecord {
 // R5 (2026-07-01) — payload of the `session_topic` bus event (NotificationStore
 // → SenderStore). Both fields required at the emit site (NotificationStore only
 // emits when raw sender_id + session_name are present).
+/**
+ * The payload of `operator_message_sent`.
+ */
+export interface OperatorMessageSentPayload {
+  /** The ids the seat's card may be filed under, the likelier one first; at least one. */
+  sender_ids       : string[];
+  message          : string;
+  /** The stored row's id, when kept. A history load returns the row under it. */
+  notification_id ?: string;
+  /** `false` when the server kept the message but nobody received it. */
+  delivered       ?: boolean;
+}
+
+/** The part of a send's response body that the history entry needs. */
+export type SentReceipt = Pick<OperatorMessageSentPayload, "notification_id" | "delivered">;
+
+/**
+ * Reads the stored row's id and the delivery verdict out of a send's response body.
+ *
+ * Requires:
+ *   - `body` is any parsed response body
+ *
+ * Ensures:
+ *   - `notification_id` is present only when the body names one
+ *   - `delivered` is present, and `false`, only when the body says nobody got the message
+ */
+export function sentReceipt(body: unknown): SentReceipt {
+  return operatorMessageReceipt(body).receipt;
+}
+
 /**
  * Payload of `session_topic`.
  *

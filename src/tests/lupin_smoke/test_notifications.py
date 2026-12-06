@@ -33,6 +33,7 @@ import asyncio
 import json
 import time
 
+from scripts.test_row_growth import removing_new_rows
 from tests.lupin_smoke.utilities import (
     LupinTestClient, TestValidator, NotificationTestHelper,
     print_test_banner, run_test_with_error_handling, email_to_system_id
@@ -95,7 +96,7 @@ class NotificationSmokeTests:
     
     async def test_notify_endpoint_all_types( self ):
         """Test /api/notify endpoint with all notification types."""
-        types = [ "task", "progress", "alert", "custom" ]
+        types = [ "task", "progress", "alert", "custom", "info" ]
 
         for notification_type in types:
             response = await self.notification_helper.send_notification(
@@ -503,6 +504,12 @@ def smoke_suite():
     return NotificationSmokeTests( debug=False )
 
 
+@pytest.fixture( scope="module", autouse=True )
+def leaves_no_rows():
+    """Remove the dev-database rows this file's tests make."""
+    with removing_new_rows(): yield
+
+
 @pytest.mark.parametrize( "method_name", _SMOKE_METHODS )
 def test_lupin_smoke( smoke_suite, method_name ):
     """Run one smoke method under pytest. Named per method so a failure points at it."""
@@ -523,7 +530,8 @@ async def main():
     tests = NotificationSmokeTests(debug=debug)
     
     try:
-        success = await tests.run_all_tests()
+        with removing_new_rows():
+            success = await tests.run_all_tests()
         
         if success:
             print("✅ All notification tests passed!")

@@ -976,7 +976,7 @@ Dispatch notification to a user via WebSocket. Supports fire-and-forget or SSE b
 | Name | Type | Required | Description |
 |------|------|----------|-------------|
 | message | string | True | Notification message text |
-| type | string | False | Notification type (task, progress, alert, custom) |
+| type | string | False | Notification type (task, progress, alert, custom, info) |
 | direction | string | False | Communication direction (provenance axis, orthogonal to type): human_to_ai | ai_to_ai | ai_to_human. Defaults to ai_to_human (AI speaking to the user). |
 | priority | string | False | Priority level (low, medium, high, urgent) |
 | target_user | string | True | Target user email address (required - configure in CLI config or pass explicitly) |
@@ -2706,37 +2706,11 @@ GONE (410). Use /api/v2/ask. REMOVE BY 2026-12-31.
 | Status Code | Description | Component |
 |-------------|-------------|-----------|
 | 410 | Successful Response | ... |
-## POST `/api/podcast-proxy/ask`
+## POST `/api/approved-jobs/ask`
 
-> **Ask Rick to approve a podcast of a document**
+> **Propose a job of a document; the recipient's yes starts it**
 
-A seat names a document as <scope>/<path>. The server judges the file with the doc viewer's whole read check, then makes the yes/no card itself, from the file's measured name, size and SHA-256, and pushes it to the operator. After the operator answers yes, the seat calls start with the card id. One waiting card per file and content. Auth: X-API-Key or Bearer JWT.
-
-
-
-### 🔗 Parameters
-
-| Name | Type | Required | Description |
-|------|------|----------|-------------|
-| x-api-key |  | False |  |
-| authorization |  | False |  |
-
-
-### 📦 Request Body 
-
-[AskIn](#askin)
-
-### ✅ Responses
-
-| Status Code | Description | Component |
-|-------------|-------------|-----------|
-| 200 | Successful Response | ... |
-| 422 | Validation Error | [HTTPValidationError](#httpvalidationerror) |
-## POST `/api/podcast-proxy/start`
-
-> **Start the podcast Rick said yes to**
-
-The seat that asked cites the card id. The server re-reads the stored card (a question, answered yes by a person on the operator's own login, written by the server, asked by this session, not older than the INI age), re-reads the file and refuses if its bytes changed, spends the card once, copies the judged bytes, and builds the podcast job for the operator through the v2 submit path. Auth: X-API-Key or Bearer JWT.
+A session names a job kind, a document as <scope>/<path> and the account its notifications go to. The server judges the file, checks the options against the kind's registry entry, writes the yes/no card itself and pushes it to that account. It returns the card id at once; the session never starts the job. One waiting card per kind, file and content. Auth: X-API-Key or Bearer JWT.
 
 
 
@@ -2750,7 +2724,7 @@ The seat that asked cites the card id. The server re-reads the stored card (a qu
 
 ### 📦 Request Body 
 
-[StartIn](#startin)
+[AskJobIn](#askjobin)
 
 ### ✅ Responses
 
@@ -2758,11 +2732,11 @@ The seat that asked cites the card id. The server re-reads the stored card (a qu
 |-------------|-------------|-----------|
 | 200 | Successful Response | ... |
 | 422 | Validation Error | [HTTPValidationError](#httpvalidationerror) |
-## GET `/api/podcast-proxy/card/{card_id}`
+## GET `/api/approved-jobs/card/{card_id}`
 
-> **Where a podcast card stands**
+> **Where an approved-job card stands**
 
-A client that holds only a card id reads the file it was made for, whether Rick has answered, and whether it already started a job. The client compares scope_path with the path it expects. Auth: X-API-Key or Bearer JWT.
+A session that holds only a card id reads the job kind and the file it was made for. It also reads the state word and, when refused, the code. Auth: X-API-Key or Bearer JWT.
 
 
 
@@ -2781,7 +2755,7 @@ A client that holds only a card id reads the file it was made for, whether Rick 
 |-------------|-------------|-----------|
 | 200 | Successful Response | ... |
 | 422 | Validation Error | [HTTPValidationError](#httpvalidationerror) |
-## GET `/api/podcast-proxy/from-viewer/check`
+## GET `/api/approved-jobs/from-viewer/check`
 
 > **Can the doc viewer offer a podcast for this file?**
 
@@ -2804,11 +2778,11 @@ Runs the same judgement the start does (viewer read check, size, credential, ext
 |-------------|-------------|-----------|
 | 200 | Successful Response | ... |
 | 422 | Validation Error | [HTTPValidationError](#httpvalidationerror) |
-## POST `/api/podcast-proxy/from-viewer`
+## POST `/api/approved-jobs/from-viewer`
 
 > **Start a podcast of a document the signed-in person is viewing**
 
-The click, confirmed in the page, is the yes. The server judges the file as the start door does, claims one job per person, file and bytes inside the card max age, and queues the job for the caller. Auth: Bearer JWT of a signed-in person.
+The click, confirmed in the page, is the yes. The server checks the choices against the podcast registry entry and judges the file as the ask door does. It claims one job per person, file, bytes and choices inside the card max age, and queues the job for the caller. Auth: Bearer JWT of a signed-in person.
 
 
 
@@ -2822,7 +2796,7 @@ The click, confirmed in the page, is the yes. The server judges the file as the 
 
 ### 📦 Request Body 
 
-[ViewerIn](#viewerin)
+[ViewerJobIn](#viewerjobin)
 
 ### ✅ Responses
 
@@ -2920,221 +2894,6 @@ GONE (410). Use /api/v2/submit. REMOVE BY 2026-12-31.
 | Status Code | Description | Component |
 |-------------|-------------|-----------|
 | 410 | Successful Response | ... |
-## POST `/api/proxy/acknowledge`
-
-> **Acknowledge proxy batch**
-
-Retire current proxy notification batch and start a new one. Requires a credential.
-
-
-
-### 🔗 Parameters
-
-| Name | Type | Required | Description |
-|------|------|----------|-------------|
-| x-api-key |  | False |  |
-| authorization |  | False |  |
-
-
-### ✅ Responses
-
-| Status Code | Description | Component |
-|-------------|-------------|-----------|
-| 200 | Successful Response | ... |
-| 401 | Unauthorized — no valid credential |  |
-| 422 | Validation Error | [HTTPValidationError](#httpvalidationerror) |
-## GET `/api/proxy/batch-id`
-
-> **Get proxy batch ID**
-
-Return the current proxy batch progress_group_id. Requires a credential.
-
-
-
-### 🔗 Parameters
-
-| Name | Type | Required | Description |
-|------|------|----------|-------------|
-| x-api-key |  | False |  |
-| authorization |  | False |  |
-
-
-### ✅ Responses
-
-| Status Code | Description | Component |
-|-------------|-------------|-----------|
-| 200 | Successful Response | ... |
-| 401 | Unauthorized — no valid credential |  |
-| 422 | Validation Error | [HTTPValidationError](#httpvalidationerror) |
-## GET `/api/proxy/pending/{user_email}`
-
-> **Get pending decisions**
-
-Retrieve pending decisions awaiting ratification for a user with optional domain/category filter.
-
-
-
-### 🔗 Parameters
-
-| Name | Type | Required | Description |
-|------|------|----------|-------------|
-| user_email | string | True |  |
-| domain |  | False | Filter by domain (e.g., 'swe') |
-| category |  | False | Filter by category |
-| limit | integer | False | Maximum number of decisions to return |
-| x-api-key |  | False |  |
-| authorization |  | False |  |
-
-
-### ✅ Responses
-
-| Status Code | Description | Component |
-|-------------|-------------|-----------|
-| 200 | Successful Response | ... |
-| 401 | Unauthorized — no valid credential |  |
-| 403 | Forbidden — the path names a different user |  |
-| 422 | Validation Error | [HTTPValidationError](#httpvalidationerror) |
-## POST `/api/proxy/ratify/{decision_id}`
-
-> **Ratify decision**
-
-Approve or reject a pending decision. Updates ratification state and trust counters. Owner-only.
-
-
-
-### 🔗 Parameters
-
-| Name | Type | Required | Description |
-|------|------|----------|-------------|
-| decision_id | string | True |  |
-| approved | boolean | True | True to approve, False to reject |
-| feedback | string | False | Optional feedback text |
-| user_email | string | True | Email of the ratifying user — must be the authenticated caller |
-| x-api-key |  | False |  |
-| authorization |  | False |  |
-
-
-### ✅ Responses
-
-| Status Code | Description | Component |
-|-------------|-------------|-----------|
-| 200 | Successful Response | ... |
-| 401 | Unauthorized — no valid credential |  |
-| 403 | Forbidden — the query names a different user |  |
-| 422 | Validation Error | [HTTPValidationError](#httpvalidationerror) |
-## DELETE `/api/proxy/decision/{decision_id}`
-
-> **Delete pending decision**
-
-Hard-delete a decision in pending state. Approved/rejected decisions are protected. Owner-only.
-
-
-
-### 🔗 Parameters
-
-| Name | Type | Required | Description |
-|------|------|----------|-------------|
-| decision_id | string | True |  |
-| user_email | string | True | Email of the user performing deletion — must be the authenticated caller |
-| x-api-key |  | False |  |
-| authorization |  | False |  |
-
-
-### ✅ Responses
-
-| Status Code | Description | Component |
-|-------------|-------------|-----------|
-| 200 | Successful Response | ... |
-| 401 | Unauthorized — no valid credential |  |
-| 403 | Forbidden — the query names a different user |  |
-| 422 | Validation Error | [HTTPValidationError](#httpvalidationerror) |
-## GET `/api/proxy/trust/{user_email}`
-
-> **Get trust state**
-
-Return all trust state records for a user across domains and categories.
-
-
-
-### 🔗 Parameters
-
-| Name | Type | Required | Description |
-|------|------|----------|-------------|
-| user_email | string | True |  |
-| domain |  | False | Filter by domain |
-| x-api-key |  | False |  |
-| authorization |  | False |  |
-
-
-### ✅ Responses
-
-| Status Code | Description | Component |
-|-------------|-------------|-----------|
-| 200 | Successful Response | ... |
-| 401 | Unauthorized — no valid credential |  |
-| 403 | Forbidden — the path names a different user |  |
-| 422 | Validation Error | [HTTPValidationError](#httpvalidationerror) |
-## GET `/api/proxy/decisions/{domain}/{category}`
-
-> **Get decisions by domain**
-
-Return decision history for a specific domain and category combination. Requires a credential.
-
-
-
-### 🔗 Parameters
-
-| Name | Type | Required | Description |
-|------|------|----------|-------------|
-| domain | string | True |  |
-| category | string | True |  |
-| limit | integer | False | Maximum number of decisions to return |
-| x-api-key |  | False |  |
-| authorization |  | False |  |
-
-
-### ✅ Responses
-
-| Status Code | Description | Component |
-|-------------|-------------|-----------|
-| 200 | Successful Response | ... |
-| 401 | Unauthorized — no valid credential |  |
-| 422 | Validation Error | [HTTPValidationError](#httpvalidationerror) |
-## GET `/api/proxy/mode`
-
-> **Get trust mode**
-
-Return current effective trust mode from INI config and any running job orchestrator.
-
-
-
-
-
-### ✅ Responses
-
-| Status Code | Description | Component |
-|-------------|-------------|-----------|
-| 200 | Successful Response | ... |
-## PUT `/api/proxy/mode`
-
-> **Update trust mode**
-
-Hot-reload trust mode at runtime. Persists to INI and updates running proxy if available.
-
-
-
-
-
-### 📦 Request Body 
-
-[TrustModeUpdateRequest](#trustmodeupdaterequest)
-
-### ✅ Responses
-
-| Status Code | Description | Component |
-|-------------|-------------|-----------|
-| 200 | Successful Response | ... |
-| 422 | Validation Error | [HTTPValidationError](#httpvalidationerror) |
 ## GET `/api/admin/peer-queue/{queue_name}`
 
 > **Proxy a queue read to a peer Lupin server**
@@ -4084,13 +3843,12 @@ Fleet-wide audit (design backlog): the append-only event trail across ALL items,
 
 > **Closed-vs-new ratio over a rolling window**
 
-Returns { created, closed, ratio, verdict, room_for, close_needed, headroom, window_hours, allow_below, window_start, project } counted in SQL. The board's header and the creation gate are both thin consumers of this ONE payload, which is what stops them disagreeing with each other.
+Returns { created, closed, ratio, verdict, room_for, close_needed, headroom, window_hours, allow_below, free_creates, window_start, project } counted in SQL. The board's header and the creation gate are both thin consumers of this one payload, which is what stops them disagreeing with each other.
 
 **TWO CAPACITY NUMBERS, AND THEY DIFFER BY EXACTLY ONE. RENDER `room_for`.**
 
-- `free_creates`: below this many creates in the window the gate admits any ratio. 0 turns it off. A 0 threshold stays shut.
-- An empty window reads `free_creates` minus 1 as `room_for`, or `null` when that would be 0.
-- `room_for` — **the display number, and the ruled one.** How many more creates leave the ratio still under the threshold AFTER they land (LOOP semantics). `0` means AT CAPACITY BUT STILL LEGAL and is rendered as the word `FULL`. `null` when the gate already refuses — that case is `close_needed`, not zero.
+- `room_for` — **the display number, and the ruled one**. It is how many more creates leave the ratio under the threshold after they land (loop semantics). `0` means at capacity but still legal; it is rendered as the word `FULL`. When the gate already refuses, `room_for` is `null`; that case is `close_needed`, not zero. An idle window (0 created, 0 closed) is never `0`. With `free_creates` N above 1 it is N − 1; otherwise it is `null`, which the board renders as `idle`.
+- `free_creates` — while the window holds fewer creates than this, the gate admits whatever the ratio; `0` turns it off. A threshold of 0 stays shut regardless.
 - `headroom` — **the gate boundary. Diagnostic only, do NOT display.** The exact count the gate would admit, which is ALWAYS EXACTLY ONE MORE than `room_for` wherever there is any room, because the gate judges each create against the counts BEFORE it lands.
 - `close_needed` — closures required before the gate would admit again; `0` when it already admits, `null` when no number of closures opens it (a zero threshold).
 
@@ -4101,7 +3859,9 @@ Returns { created, closed, ratio, verdict, room_for, close_needed, headroom, win
 | `room_for` | **2** | render this: `· Room for 2 more` |
 | `headroom` | **3** | the gate really would admit 3 |
 
-The gate takes 3 because it judges create #3 at 12/13 = 0.92 BEFORE that row lands; only create #4, judged at 13/13 = 1.00, is refused. The display says 2 because after 3 creates the ratio is no longer under the threshold. **`headroom` is always `room_for` + 1 wherever there is any room** — they agree only when both are 0.
+The gate takes 3 because it judges create #3 at 12/13 = 0.92 before that row lands. Only create #4, judged at 13/13 = 1.00, is refused. The display says 2 because after 3 creates the ratio is no longer under the threshold.
+
+**`headroom` is always `room_for` + 1 wherever `room_for` is a number**. An idle window with no free creates is the exception: `headroom` is 1 and `room_for` is `null`.
 The one-lower display is Rick's ruling of 2026-09-05 13:11:13 EDT, by keypress, on the option labelled "Keep your three states - badge under-reports by one" (receipt: notifications row `819dc891`, `state = responded`, `source = ui`, and the time above is **`responded_at`** — that table also carries `created_at` (when the question went out) and `expires_at`, and reading either as the answer time is how this stamp got mis-stated twice). It is deliberate: the display errs toward saying there is no room while the gate would still accept one, which is the safer error for a moratorium. A consumer that renders `headroom` to "fix" the off-by-one also destroys the `FULL` state, which he ratified separately — the number and the word are one choice, not two.
 
 Auth: X-API-Key or Bearer JWT (same guard as /api/tasks).
@@ -4128,7 +3888,7 @@ Auth: X-API-Key or Bearer JWT (same guard as /api/tasks).
 
 > **Read the operator's live ratio window + threshold**
 
-Returns the live { window_hours, allow_below } and, for each, whether it comes from an operator override or from config. Same auth as /api/tasks.
+Returns the live { window_hours, allow_below, free_creates } and, for each, whether it comes from an operator override or from config. Same auth as /api/tasks.
 
 
 
@@ -4150,7 +3910,7 @@ Returns the live { window_hours, allow_below } and, for each, whether it comes f
 
 > **Set the operator's ratio window + threshold**
 
-Persists an override for either value. ADMIN ONLY — this moves the threshold the CREATE gate refuses on, fleet-wide, so it is a policy change and not a display preference.
+Persists an override for any of window_hours, allow_below and free_creates. Admin only: this moves the threshold the create gate refuses on, fleet-wide. It is a policy change, not a display preference.
 
 
 
@@ -4509,7 +4269,7 @@ Returns one direction='ai_to_ai' DM by its message id, scoped to the caller. 404
 
 > **List or poll peer DMs — a thread (thread_id) or the inbox**
 
-With `thread_id`, returns that conversation oldest-first; without it, returns peer DMs newest-first. SCOPING: the credential authenticates a USER (a per-project service account), NOT a session — pass `session_id` (your 8-char session hash) to narrow to DMs actually ADDRESSED to you. WITHOUT it the read is ACCOUNT-WIDE and returns every DM sent by any session on that account, including conversations you are not party to. `scope=account` explicitly requests that wide read. The response echoes the `scope` actually applied. `session_id` may be a FULL session id OR its 8-char prefix — it is normalized server-side, so the `recipient_session` from a send receipt can be fed straight back. `since` (ISO 8601) tails only newer messages (poll); `limit` is clamped to [1, 200]. 400 if `since` is malformed; 422 if `scope` is not session|account.
+With `thread_id`, returns that conversation oldest-first; without it, returns peer DMs newest-first. Scoping: the credential authenticates a user (a per-project service account), not a session. Pass `session_id` (your 8-char session hash) to narrow the read to DMs addressed to you. Without it the read is account-wide: every DM sent by any session on that account, including conversations you are not party to. `scope=account` requests that wide read explicitly. The response echoes the `scope` actually applied. `session_id` may be a full session id or its 8-char prefix. It is normalized server-side, so the `recipient_session` from a send receipt can be fed straight back. `since` (ISO 8601) tails only newer messages; `limit` is clamped to [1, 200]. Order applies to the inbox view only. `order=desc` (default) returns the newest `limit` rows newer than `since`. `order=asc` returns the oldest `limit` rows newer than `since`, ordered by (created_at, message_id). To page forward, send the last row's `created_at` as `since` and its `message_id` as `after_id`. The pair is a cursor, so rows sharing a created_at at a page edge are neither skipped nor repeated. Stop when a page returns fewer than `limit` rows. `since` alone is a strict 'newer than' and can skip rows that share the boundary created_at. The response echoes the `order` applied; the thread view is always `asc`. Errors: 400 if `since` is malformed or `order` is not desc|asc. 400 if `after_id` is not a UUID, or is sent without order=asc and `since`, or with `thread_id`. 422 if `scope` is not session|account.
 
 
 
@@ -4522,6 +4282,8 @@ With `thread_id`, returns that conversation oldest-first; without it, returns pe
 | limit | integer | False |  |
 | session_id |  | False |  |
 | scope | string | False |  |
+| order | string | False |  |
+| after_id |  | False |  |
 | x-api-key |  | False |  |
 | authorization |  | False |  |
 
@@ -4694,14 +4456,15 @@ Requires:
 
 Ensures:
     - a non-200 means nothing was asked: 401 identity, 503 flow disabled or GPU OOM,
-      500 any other failure reading, saving or transcribing the audio, 422 empty speech
+      502 the model server answered a 5xx, 500 any other failure reading, saving or
+      transcribing the audio, 422 empty speech
     - a 200 body is NDJSON: a transcript line, then exactly one ask or error line
     - the ask is started before the response exists, so a client that disconnects after
       line 1 does not cancel it; its answer still reaches the session's WebSocket
     - the uploaded audio is removed on every path
 
 Raises:
-    - HTTPException 401 / 422 / 500 / 503 as above
+    - HTTPException 401 / 422 / 500 / 502 / 503 as above
 
 
 
@@ -4737,12 +4500,13 @@ Requires:
 Ensures:
     - 200 body is { transcription, trace: { stt_ms, upload_bytes } }, the transcript stripped
     - 401 identity; 422 a missing file part, an empty upload, or no speech recognised;
-      503 with Retry-After on GPU OOM; 500 with one fixed detail for any other failure
+      503 with Retry-After on GPU OOM; 502 naming the upstream status and reason when the
+      model server answered a 5xx; 500 with one fixed detail for any other failure
       reading, saving, transcribing or logging — never the exception text
     - the uploaded audio is removed on every path, and one io row is written on success
 
 Raises:
-    - HTTPException 401 / 422 / 500 / 503 as above
+    - HTTPException 401 / 422 / 500 / 502 / 503 as above
 
 This serves a client that must show the transcript before deciding to send it, such as
 the phone's Quick Ask review and its focus-mode voice reply. It is /api/v2/ask-audio with
@@ -4982,10 +4746,15 @@ object
 
 > **Get Status**
 
-Ensures: returns status.snapshot of the run history as of now.
+Ensures: returns the repo's status.snapshot as of now, or 404 as source_of says.
 
 
 
+### 🔗 Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| repo |  | False |  |
 
 
 ### ✅ Responses
@@ -4993,14 +4762,20 @@ Ensures: returns status.snapshot of the run history as of now.
 | Status Code | Description | Component |
 |-------------|-------------|-----------|
 | 200 | Successful Response | ... |
+| 422 | Validation Error | [HTTPValidationError](#httpvalidationerror) |
 ## GET `/api/duplicate-check/job-summary`
 
 > **Get Job Summary**
 
-Ensures: returns the job-summary/1 record of the run history as of now.
+Ensures: returns the repo's job-summary/1 record, or 404 as source_of says.
 
 
 
+### 🔗 Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| repo |  | False |  |
 
 
 ### ✅ Responses
@@ -5008,6 +4783,7 @@ Ensures: returns the job-summary/1 record of the run history as of now.
 | Status Code | Description | Component |
 |-------------|-------------|-----------|
 | 200 | Successful Response | ... |
+| 422 | Validation Error | [HTTPValidationError](#httpvalidationerror) |
 ## GET `/api/pair-labelling/state`
 
 > **Progress of one reviewer**
@@ -5191,6 +4967,99 @@ Body { on: bool }. Writes `cron job <job> enabled` to the configuration file and
 |-------------|-------------|-----------|
 | 200 | Successful Response | ... |
 | 422 | Validation Error | [HTTPValidationError](#httpvalidationerror) |
+## GET `/api/fleet/map`
+
+> **The joined fleet map**
+
+One card per fleet session: records, the seat's own report, mismatch flags and refresh state.
+
+
+
+### 🔗 Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| x-api-key |  | False |  |
+| authorization |  | False |  |
+
+
+### ✅ Responses
+
+| Status Code | Description | Component |
+|-------------|-------------|-----------|
+| 200 | Successful Response | ... |
+| 422 | Validation Error | [HTTPValidationError](#httpvalidationerror) |
+## POST `/api/fleet/refresh`
+
+> **Ask the seats whose report is old**
+
+Returns the map at once with the asked seats marked. Inside the cooldown it answers 200, sends nothing and says how long is left.
+
+
+
+### 🔗 Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| x-api-key |  | False |  |
+| authorization |  | False |  |
+
+
+### ✅ Responses
+
+| Status Code | Description | Component |
+|-------------|-------------|-----------|
+| 200 | Successful Response | ... |
+| 422 | Validation Error | [HTTPValidationError](#httpvalidationerror) |
+## POST `/api/fleet/reports`
+
+> **Publish this seat's latest report**
+
+Replaces the seat's previous report. 409 when the fleet state names another persona for the stable session id.
+
+
+
+### 🔗 Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| x-api-key |  | False |  |
+| authorization |  | False |  |
+
+
+### 📦 Request Body 
+
+[SeatReportPublish](#seatreportpublish)
+
+### ✅ Responses
+
+| Status Code | Description | Component |
+|-------------|-------------|-----------|
+| 200 | Successful Response | ... |
+| 422 | Validation Error | [HTTPValidationError](#httpvalidationerror) |
+## GET `/api/fleet/reports`
+
+> **Read the latest seat reports**
+
+Every seat's latest report, or with ?session_id= the one whose stable or publish-time session id matches.
+
+
+
+### 🔗 Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| session_id |  | False |  |
+| x-api-key |  | False |  |
+| authorization |  | False |  |
+
+
+### ✅ Responses
+
+| Status Code | Description | Component |
+|-------------|-------------|-----------|
+| 200 | Successful Response | ... |
+| 422 | Validation Error | [HTTPValidationError](#httpvalidationerror) |
 ---
 
 # 📋 Components
@@ -5258,22 +5127,23 @@ failure mode this file documents at length.
 | sword_of_damocles_active |  | True makes an admit request name a deletion ticket the requester owns (row ab8c5728). |
 
 
-## AskIn
+## AskJobIn
 
 
-Body for POST /api/podcast-proxy/ask.
+Body for POST /api/approved-jobs/ask.
 
-`path` is the document in the doc viewer's form, `<scope>/<path within scope>`. `actor` is the
-caller's persona and session id; only the id is used, and the card names the seat from the bridge.
+`kind` names a registry entry. `path` is the document as `<scope>/<path within scope>`. `recipient`
+is the email address the session's notifications already go to. `actor` is the caller's persona and
+session id; only the id is used. `options` holds the kind's choices, checked against its registry entry.
 
 
 | Field | Type | Description |
 |-------|------|-------------|
+| kind | string |  |
 | path | string |  |
+| recipient | string |  |
 | actor | string |  |
-| script_type |  |  |
-| languages |  |  |
-| review |  |  |
+| options |  |  |
 
 
 ## AskRequest
@@ -5387,6 +5257,19 @@ Response model for batch user deletion.
 | results | array |  |
 | total_deleted | integer |  |
 | total_failed | integer |  |
+
+
+## BlockedOn
+
+
+One thing the seat waits on, in the task store's own blocked_by kinds.
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| kind | string |  |
+| id | string |  |
+| why |  |  |
 
 
 ## Body_ask_audio_api_v2_ask_audio_post
@@ -5518,6 +5401,16 @@ Request model for admin user deletion.
 | Field | Type | Description |
 |-------|------|-------------|
 | reason |  | Reason for audit trail |
+
+
+## DependsOn
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| row | string |  |
+| why | string |  |
 
 
 ## DmRespondRequest
@@ -5653,6 +5546,17 @@ Contains:
 | error_code |  | Error code for client handling |
 
 
+## FinishedWork
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| summary | string |  |
+| row |  |  |
+| finished |  |  |
+
+
 ## FleetSizeCapIn
 
 
@@ -5700,6 +5604,7 @@ partial update rather than a replace.
 |-------|------|-------------|
 | window_hours |  | Rolling window the ratio is counted over, in hours. |
 | allow_below |  | The gate opens on a ratio STRICTLY BELOW this number. |
+| free_creates |  | The ratio rule applies only once a window holds this many creates; 0 turns it off. |
 
 
 ## HTTPValidationError
@@ -5874,6 +5779,29 @@ properties on the JSON object that `boot.ts` reads via
 |-------|------|-------------|
 | multiplexer_max_meta_display_bytes | integer |  |
 | tts_preview_fraction | number |  |
+
+
+## NextWork
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| summary | string |  |
+| row |  |  |
+
+
+## NowWork
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| summary | string |  |
+| row |  |  |
+| started |  |  |
+| estimate_remaining_min |  |  |
+| confidence |  |  |
 
 
 ## PeerQueueResponse
@@ -6160,6 +6088,46 @@ Response model for snapshot search endpoint.
 | query | string |  |
 
 
+## SeatReportForm
+
+
+The answer form.
+
+Requires:
+    - headline is one sentence of at most HEADLINE_MAX_WORDS words
+    - work_state is one of WORK_STATES
+
+Ensures:
+    - an unknown field, an unknown work_state, a short row id, a long headline or an
+      over-long list raises pydantic.ValidationError
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| headline | string |  |
+| work_state | string |  |
+| now |  |  |
+| just_finished | array |  |
+| up_next | array |  |
+| blocked_on | array |  |
+| depends_on | array |  |
+
+
+## SeatReportPublish
+
+
+The publish body: who the seat is, as its MCP server read it, and the report.
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| session_id | string |  |
+| stable_session_id | string |  |
+| persona | string |  |
+| project | string |  |
+| report |  |  |
+
+
 ## SimilarSnapshotsResponse
 
 
@@ -6277,21 +6245,6 @@ The entries of one index, its purpose lines and fusion constants, under the call
 | entries | array |  |
 | purposes |  |  |
 | fusion |  |  |
-
-
-## StartIn
-
-
-Body for POST /api/podcast-proxy/start.
-
-`card_id` is the id the ask door returned. `actor` is the caller's persona and session id; only the id
-is used, and it must be the session that asked.
-
-
-| Field | Type | Description |
-|-------|------|-------------|
-| card_id | string |  |
-| actor | string |  |
 
 
 ## SubmitRequest
@@ -6502,18 +6455,6 @@ The transcript line of /api/v2/ask-audio, without its `type` and without an ask.
 | upload_bytes | integer |  |
 
 
-## TrustModeUpdateRequest
-
-
-Request body for updating trust mode at runtime.
-
-
-| Field | Type | Description |
-|-------|------|-------------|
-| mode | string |  |
-| domain | string | Domain (currently only 'swe') |
-
-
 ## UnparkAskIn
 
 
@@ -6643,10 +6584,14 @@ Request to verify email address with token.
 | token | string | Email verification token from email |
 
 
-## ViewerIn
+## ViewerJobIn
 
 
-Body for POST /api/podcast-proxy/from-viewer: the document as `<scope>/<path>`.
+Body for POST /api/approved-jobs/from-viewer: the document and the click's choices.
+
+`path` is the document as `<scope>/<path>`. The choices are the podcast registry entry's options.
+They are typed as any value, because the registry checks them. So a bad value is a 400 bad_option,
+like the ask door's, and not a 422 from this model.
 
 
 | Field | Type | Description |
@@ -6655,6 +6600,7 @@ Body for POST /api/podcast-proxy/from-viewer: the document as `<scope>/<path>`.
 | script_type |  |  |
 | languages |  |  |
 | review |  |  |
+| length |  |  |
 
 
 ## VoicePersonaSampleRequest

@@ -1,5 +1,6 @@
 """The duplicate check status: backlog by kind, rates, projected zero, health and the page."""
 import datetime
+import json
 import pathlib
 
 import pytest
@@ -79,10 +80,10 @@ def test_the_earliest_of_several_schedules_decides_and_no_schedule_means_no_late
 
 
 def test_the_installed_crons_are_the_tagged_five_field_lines_and_nothing_else():
-    tab = ( "0 10 * * * cd /x && run >> /log 2>&1 # duplicate-check-daily\n@reboot sleep 300 && cd /x && run # duplicate-check-daily\n7 11 * * * other # a-different-job\n"
-            "# 0 9 * * * cd /x && commented # duplicate-check-daily\n" )
+    tab = ( "0 10 * * * cd /x && run >> /log 2>&1 # duplicate-check-daily-lupin\n@reboot sleep 300 && cd /x && run # duplicate-check-daily-lupin\n7 11 * * * other # a-different-job\n"
+            "# 0 9 * * * cd /x && commented # duplicate-check-daily-lupin\n" )
     assert st.installed_crons( tab ) == [ "0 10 * * *" ] and st.installed_crons( None ) == [] and st.installed_crons( "" ) == []
-    assert st.installed_crons( "@reboot sleep 300 && run # duplicate-check-daily\n" ) == []
+    assert st.installed_crons( "@reboot sleep 300 && run # duplicate-check-daily-lupin\n" ) == []
 
 
 def test_the_days_total_the_calls_and_tokens_and_leave_none_where_nothing_was_recorded():
@@ -139,7 +140,7 @@ def test_the_snapshot_reports_the_backlog_by_kind_the_rates_the_projection_and_t
 
 def test_the_summary_is_the_fleets_v1_record_with_a_null_for_what_the_ledger_cannot_give( tmp_path ):
     s = snapshot_of( tmp_path )[ "summary" ]
-    assert ( s[ "schema" ], s[ "job" ], s[ "target" ], s[ "written_at" ], "health" in s ) == ( "job-summary/1", "duplicate-check", None, NOW.isoformat(), False )
+    assert ( s[ "schema" ], s[ "job" ], s[ "target" ], s[ "written_at" ], "health" in s ) == ( "job-summary/1", "duplicate-check-lupin", None, NOW.isoformat(), False )
     assert s[ "last_attempt" ] == { "started_at": at( 8, 11 ), "finished_at": datetime.datetime.fromisoformat( at( 8, 11 ) ).replace( minute=16, second=40 ).isoformat(), "trigger": "cron",
                                     "outcome": "clean", "stage": None, "failure": None, "evidence": "code-health/duplicate-check-daily/runs.jsonl:5", "mode": "baseline" }
     assert s[ "last_finished" ] == { "started_at": at( 8, 11 ), "outcome": "clean", "evidence": "code-health/duplicate-check-daily/runs.jsonl:5" } and s[ "consecutive_failures" ] == 0
@@ -183,7 +184,7 @@ def test_an_empty_history_gives_a_snapshot_of_nothing_known( tmp_path ):
 def test_the_note_says_what_a_run_did_and_is_none_for_a_quiet_one( tmp_path ):
     snap = snapshot_of( tmp_path )
     busy = row( 8, 11, calls=300, judged=290 )
-    assert st.note_of( busy, snap ) == "Duplicate check daily run: 290 judged in 300 calls; 700 left to judge; zero by 2026-11-09."
+    assert st.note_of( busy, snap ) == "Duplicate check daily run on lupin: 290 judged in 300 calls; 700 left to judge; zero by 2026-11-09."
     assert st.note_of( row( 8, 12 ), { **snap, "backlog": { **snap[ "backlog" ], "total": 0 } } ) is None, "no calls and nothing left"
     quiet_but_owing = st.note_of( row( 8, 12 ), snap )
     assert quiet_but_owing is not None and "0 judged in 0 calls" in quiet_but_owing
@@ -256,7 +257,7 @@ def test_recent_holds_the_last_seven_attempts_oldest_first_with_their_modes():
 
 
 def test_a_snapshot_reads_the_schedule_off_the_crontab_it_is_given_and_the_page_names_it( tmp_path ):
-    tab  = "0 10 * * * cd /x && run >> /log 2>&1 # duplicate-check-daily\n"
+    tab  = "0 10 * * * cd /x && run >> /log 2>&1 # duplicate-check-daily-lupin\n"
     snap = st.snapshot( folder_with( tmp_path, row( 8, 10 ) ), NOW, tab )
     assert snap[ "schedule" ] == { "cron": [ "0 10 * * *" ], "verified": True } and snap[ "health" ] == st.HEALTHY
     assert "Schedule read from the crontab: 0 10 * * *." in st.render_html( snap )
@@ -289,3 +290,31 @@ def test_real_schema_2_history_lines_give_the_snapshot_and_the_summary_their_cou
     assert [ r[ "backlog_total" ] for r in snap[ "runs" ] ] == [ 283, 12347, 487 ]
     assert "left to judge" in st.note_of( hist.read_lines( tmp_path )[ -1 ], snap )
     assert snap[ "summary" ][ "scan_debt" ][ "count" ] == 0 and snap[ "summary" ][ "scan_debt" ][ "never_checked" ] == 6935
+
+
+def test_the_summary_carries_the_job_name_the_run_set_and_lupins_without_one( tmp_path, monkeypatch ):
+    import datetime as dt
+    now = dt.datetime( 2026, 11, 8, 12, 0, tzinfo=dt.timezone.utc )
+    assert st.job_summary( [], now )[ "job" ] == "duplicate-check-lupin" and st.job_summary( [], now, job="x" )[ "job" ] == "x"
+    monkeypatch.delenv( "LUPIN_JOB_NAME", raising=False )
+    assert json.loads( st.write_job_summary( tmp_path, now ).read_text() )[ "job" ] == "duplicate-check-lupin"
+    monkeypatch.setenv( "LUPIN_JOB_NAME", "duplicate-check-scratch-app" )
+    assert json.loads( st.write_job_summary( tmp_path, now ).read_text() )[ "job" ] == "duplicate-check-scratch-app"
+
+
+def test_a_note_and_a_page_name_the_repo_of_the_folder_they_were_read_from( tmp_path ):
+    folder = tmp_path / "scratch-app" / "code-health" / "duplicate-check-daily"
+    hist.append_line( folder, hist.read_lines( folder_with( tmp_path / "seed", row( 8, 11, judged=3, calls=3 ) ) )[ 0 ] )
+    snap = st.snapshot( folder, NOW )
+    assert snap[ "repo" ] == "scratch-app"
+    assert st.note_of( hist.read_lines( folder )[ -1 ], snap ).startswith( "Duplicate check daily run on scratch-app: " )
+    assert "Duplicate check: scratch-app " in st.render_html( snap )
+    assert "<title>Duplicate check status: scratch-app</title>" in st.render_html( snap )
+    assert st.snapshot( tmp_path / "elsewhere", NOW )[ "repo" ] == "lupin"
+
+
+def test_a_job_rows_own_tag_name_and_mark_reach_the_snapshot( tmp_path ):
+    tab  = "0 10 * * * run # duplicate-check-daily-lupin\n30 11 * * * run # duplicate-check-daily-scratch-app\n"
+    snap = st.snapshot( tmp_path, NOW, tab, cron_tag="duplicate-check-daily-scratch-app", job="duplicate-check-scratch-app", own_mark="prefix:epic:dupcheck-scratch-app-" )
+    assert snap[ "schedule" ][ "cron" ] == [ "30 11 * * *" ] and snap[ "job" ] == "duplicate-check-scratch-app"
+    assert ( snap[ "summary" ][ "job" ], snap[ "summary" ][ "fix_debt" ][ "own_mark" ] ) == ( "duplicate-check-scratch-app", "prefix:epic:dupcheck-scratch-app-" )

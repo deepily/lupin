@@ -12,6 +12,7 @@ it trustworthy rather than merely present:
   - it can never break a boot. A diagnostic that takes down SessionStart is
     worse than the failure it was built to report.
 """
+import datetime
 import json
 import os
 
@@ -220,3 +221,56 @@ def test_a_blank_rehydrate_declares_no_persona( tmp_path, receipts, monkeypatch 
     body = json.loads( ( receipts / f"{rwc.RECEIPT_PREFIX}bbbbbbbb-1111-2222-3333-444444444444.json" ).read_text() )
     assert body[ "memento_path" ]    is None
     assert body[ "memento_persona" ] is None
+
+
+NAMELESS = "dddddddd-1111-2222-3333-444444444444"
+
+
+@pytest.fixture
+def seeded( tmp_path, monkeypatch ):
+    """A repo and an unrelated seed file named by the spawner's variable."""
+    monkeypatch.setenv( "HOME", str( tmp_path / "home" ) )
+    repo = tmp_path / "repo"
+    ( repo / "io" / "mementos" ).mkdir( parents=True )
+    seed = repo / "io" / "mementos" / "arnold.md"
+    seed.write_text( "<!-- memento-record: session_id=eeeeeeee persona=arnold written_at=2026-08-21T21:00:00+00:00 -->\n\n# body\n" )
+    monkeypatch.setenv( "COSA_VOICE_SEED_MEMENTO", str( seed ) )
+    return repo, seed
+
+
+def _receipt( receipts, sid=NAMELESS ):
+    return json.loads( ( receipts / f"{rwc.RECEIPT_PREFIX}{sid}.json" ).read_text() )
+
+
+def test_a_nameless_seat_stamps_its_seed_file_and_the_wake_check_calls_it_returned( seeded, receipts ):
+    repo, seed = seeded
+    fired      = datetime.datetime.fromisoformat( "2026-08-21T21:00:30+00:00" )
+
+    rs._build_memento_block( NAMELESS, None, repo_root=str( repo ) )
+
+    body = _receipt( receipts )
+    assert body[ "memento_path" ] == str( seed )
+    assert body[ "memento_slot" ] == rwc.SLOT_REPO_IO
+    assert body[ "persona" ] is None
+    body[ "booted_at" ] = "2026-08-21T21:01:00+00:00"
+    got = rwc.classify_wake( body, fired_at=fired, now=fired + datetime.timedelta( seconds=60 ),
+                             session_id=NAMELESS )
+    assert got.verdict is rwc.WakeVerdict.RETURNED
+
+
+def test_a_session_id_record_still_wins_over_the_seed( seeded ):
+    repo, _ = seeded
+    own     = _memento( repo, sid8="dddddddd" )
+    assert rs._resolve_memento_path( NAMELESS, None, str( repo ) ) == str( own )
+
+
+def test_a_named_seat_never_reads_the_seed( seeded ):
+    repo, _ = seeded
+    assert rs._resolve_memento_path( NAMELESS, "maya", str( repo ) ) is None
+
+
+def test_a_seed_variable_pointing_nowhere_leaves_a_none_receipt( seeded, receipts, monkeypatch ):
+    repo, seed = seeded
+    seed.unlink()
+    assert rs._build_memento_block( NAMELESS, None, repo_root=str( repo ) ) == ""
+    assert _receipt( receipts )[ "memento_slot" ] == rwc.SLOT_NONE

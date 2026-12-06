@@ -15,6 +15,7 @@ assertion in this file is one that cannot fail.
 
 The Python in this file is itself 100%-covered when the suite runs.
 """
+import json
 import os
 import shutil
 import subprocess
@@ -1188,9 +1189,14 @@ def test_resolve_does_not_expand_a_word_of_the_value_against_the_working_directo
 # Check A3b itself is driven end to end, through the real preflight script, in
 # test_preflight_vm_host_test_fixes.py beside A8 and A9.
 
-def _install_voice_dry_run( **extra ):
-    vm = os.path.join( PROJECT_ROOT, "src/scripts/lupin-vm.sh" )
-    env = { k: v for k, v in os.environ.items() if k != "LUPIN_MCP_CONFIG_BLOCK" }
+# With no block named on the dev box, install-voice passes the block the VM's :7999 container reads (row 0b043102).
+_INSTALLER_LINE = "bash /mnt/lupin-data/lupin/src/scripts/install-cosa-voice.sh --config-block=Lupin:+Testing-GCS"
+
+
+def _install_voice_dry_run( vm=None, **extra ):
+    """Ensures: dry-runs install-voice on lupin-vm.sh, or the copy at vm, with no ambient block."""
+    vm = vm or os.path.join( PROJECT_ROOT, "src/scripts/lupin-vm.sh" )
+    env = { k: v for k, v in os.environ.items() if k not in ( "LUPIN_MCP_CONFIG_BLOCK", "LUPIN_INSTALL_FORCE_HOOKS" ) }
     env.update( LUPIN_GCP_PROJECT_ID="example-project", **extra )
     return subprocess.run( [ "bash", vm, "--dry-run", "install-voice" ], capture_output=True, text=True, env=env )
 
@@ -1205,17 +1211,146 @@ def test_the_vm_script_has_a_dry_runnable_step_that_runs_the_installer_on_the_vm
     assert 'export PATH="$HOME/.local/bin:$PATH"' in lines
     assert "export LUPIN_ROOT=/mnt/lupin-data/lupin" in lines
     assert 'export LUPIN_CC_VENV="$HOME/.venv-lupin-mcp"' in lines
-    assert "bash /mnt/lupin-data/lupin/src/scripts/install-cosa-voice.sh" in lines
+    assert _INSTALLER_LINE in lines
     assert "gcloud" not in out, "a dry run must not show or run the ssh call"
-    assert "LUPIN_MCP_CONFIG_BLOCK" not in out, "unset on the dev box means the installer's default applies"
+    assert "LUPIN_MCP_CONFIG_BLOCK" not in out, "unset on the dev box means the block comes from the compose file"
 
 
-def _readback( tmp_path, claude_json ):
+_FORCE_LINE = "export LUPIN_INSTALL_FORCE_HOOKS=1"
+
+
+def test_install_voice_passes_no_force_unless_the_dev_box_sets_it():
+    r = _install_voice_dry_run()
+    assert r.returncode == 0, r.stderr
+    assert not [ l for l in r.stderr.split( "\n" ) if l.startswith( "export LUPIN_INSTALL_FORCE_HOOKS" ) ]
+
+
+def test_install_voice_passes_the_hook_force_to_the_vm_just_before_the_installer():
+    # Row 264a6318: the VM's hook merge refused a differently grouped entry, so the preflight remedy names
+    # the force; it must reach the installer on the VM, not stop on the dev box.
+    r = _install_voice_dry_run( LUPIN_INSTALL_FORCE_HOOKS="1" )
+    assert r.returncode == 0, r.stderr
+    lines = r.stderr.split( "\n" )
+    assert lines.count( _FORCE_LINE ) == 1
+    assert lines.index( _FORCE_LINE ) + 1 == lines.index( _INSTALLER_LINE )
+
+
+def test_install_voice_passes_no_force_for_an_explicit_zero():
+    r = _install_voice_dry_run( LUPIN_INSTALL_FORCE_HOOKS="0" )
+    assert r.returncode == 0, r.stderr
+    assert _FORCE_LINE not in r.stderr.split( "\n" )
+
+
+def test_install_voice_refuses_a_force_value_other_than_0_or_1():
+    r = _install_voice_dry_run( LUPIN_INSTALL_FORCE_HOOKS="yes" )
+    assert r.returncode != 0
+    assert "LUPIN_INSTALL_FORCE_HOOKS must be 0 or 1 (got 'yes')" in r.stdout + r.stderr
+    assert _INSTALLER_LINE not in r.stderr.split( "\n" )
+
+
+TEMPLATE_PATH = os.path.join( PROJECT_ROOT, "src/conf/claude-code-hooks.json" )
+LIB_DIR       = os.path.join( PROJECT_ROOT, "src/scripts/lib" )
+TICK_INSTALL  = "install_context_pressure_tick.py"
+
+with open( TEMPLATE_PATH, encoding="utf-8" ) as _handle:
+    _FULL_HOOKS = { "hooks": json.load( _handle )[ "hooks" ] }
+
+
+def _hooks_without( script ):
+    """
+    The template's hooks as a settings dict, less every hook whose command names script.
+
+    Ensures:
+        - returns a new dict; an entry left with no hooks is dropped
+    """
+    out = {}
+    for event, entries in _FULL_HOOKS[ "hooks" ].items():
+        kept = [ { **e, "hooks": [ h for h in e[ "hooks" ] if script not in h[ "command" ] ] } for e in entries ]
+        out[ event ] = [ e for e in kept if e[ "hooks" ] ]
+    return { "hooks": out }
+
+
+# ═════════════════════════════════════════════════════════════
+# pfv_cc_hooks_status (row 264a6318)
+# ═════════════════════════════════════════════════════════════
+
+def _hooks_status( tmp_path, settings, template=TEMPLATE_PATH, libdir=LIB_DIR ):
+    """Ensures: runs pfv_cc_hooks_status on settings (a dict, a raw string, or None for no file)."""
+    path = tmp_path / "settings.json"
+    if settings is not None: path.write_text( settings if isinstance( settings, str ) else json.dumps( settings ) )
+    return _run( f"pfv_cc_hooks_status '{path}' '{template}' '{libdir}'" )
+
+
+def test_hooks_status_passes_settings_holding_the_whole_template( tmp_path ):
+    r = _hooks_status( tmp_path, _FULL_HOOKS )
+    assert ( r.returncode, r.stdout ) == ( 0, "OK" )
+
+
+def test_hooks_status_names_the_missing_tick_installer_and_nothing_present( tmp_path ):
+    r = _hooks_status( tmp_path, _hooks_without( TICK_INSTALL ) )
+    assert ( r.returncode, r.stdout ) == ( 1, f"ABSENT:SessionStart {TICK_INSTALL}" )
+
+
+def test_hooks_status_names_a_template_hook_filed_under_another_event( tmp_path ):
+    # Each hook must sit under its own event: a tick installer under Stop never runs at session start.
+    # Sam's review mutant compared against every event's commands at once and passed this.
+    settings = _hooks_without( TICK_INSTALL )
+    tick     = [ e for e in _FULL_HOOKS[ "hooks" ][ "SessionStart" ] for h in e[ "hooks" ] if TICK_INSTALL in h[ "command" ] ]
+    assert len( tick ) == 1, tick
+    settings[ "hooks" ][ "Stop" ] = settings[ "hooks" ][ "Stop" ] + [ { "hooks": [ h for h in tick[ 0 ][ "hooks" ] if TICK_INSTALL in h[ "command" ] ] } ]
+    r = _hooks_status( tmp_path, settings )
+    assert ( r.returncode, r.stdout ) == ( 1, f"ABSENT:SessionStart {TICK_INSTALL}" )
+
+
+def test_hooks_status_names_missing_event_types_first( tmp_path ):
+    r = _hooks_status( tmp_path, { "hooks": { "Stop": [] } } )
+    assert r.returncode == 1
+    assert r.stdout == "Notification,PermissionRequest,PostToolUse,PreToolUse,SessionEnd,SessionStart,UserPromptSubmit"
+
+
+@pytest.mark.parametrize( "settings, rc, word", [ ( None, 2, "UNREADABLE" ), ( "{oops", 3, "ERR" ) ] )
+def test_hooks_status_unreadable_and_unparseable( tmp_path, settings, rc, word ):
+    r = _hooks_status( tmp_path, settings )
+    assert ( r.returncode, r.stdout ) == ( rc, word )
+
+
+@pytest.mark.parametrize( "which", [ "template", "libdir" ] )
+def test_hooks_status_cannot_compare_is_4_never_a_pass( tmp_path, which ):
+    kwargs = { which: str( tmp_path / "nowhere" ) }
+    r = _hooks_status( tmp_path, _FULL_HOOKS, **kwargs )
+    assert ( r.returncode, r.stdout ) == ( 4, "NOTEMPLATE" )
+
+
+def test_the_hook_readback_after_install_passes_when_every_template_hook_is_there( tmp_path ):
+    r = _readback( tmp_path, json.dumps( { "mcpServers": { "cosa-voice": _entry( _GOOD_VALUE ) } } ) )
+    assert r.returncode == 0, r.stderr
+    assert "hooks: every template hook command is in settings.json" in r.stdout.split( "\n" )
+    assert r.stdout.rstrip().endswith( "REACHED-THE-END" )
+
+
+def test_the_hook_readback_after_install_fails_loudly_naming_the_missing_hook( tmp_path ):
+    # The VM as measured: a refused merge left settings.json without the tick installer, and install-voice said nothing.
+    r = _readback( tmp_path, json.dumps( { "mcpServers": { "cosa-voice": _entry( _GOOD_VALUE ) } } ), settings=_hooks_without( TICK_INSTALL ) )
+    assert r.returncode == 1
+    assert f"HOOK READBACK FAILED (rc=1; 1 = a hook type or template hook is missing, 2 = unreadable, 3 = unparseable, 4 = cannot compare): ABSENT:SessionStart {TICK_INSTALL}" in r.stderr
+    assert "re-run from the dev box with LUPIN_INSTALL_FORCE_HOOKS=1" in r.stderr
+    assert "REACHED-THE-END" not in r.stdout
+
+
+def test_the_hook_readback_after_install_fails_when_settings_json_is_absent( tmp_path ):
+    r = _readback( tmp_path, json.dumps( { "mcpServers": { "cosa-voice": _entry( _GOOD_VALUE ) } } ), settings=None )
+    assert r.returncode == 2
+    assert "HOOK READBACK FAILED (rc=2" in r.stderr
+
+
+def _readback( tmp_path, claude_json, settings=_FULL_HOOKS ):
     """
     Run the part of the remote command that follows the installer, here.
 
     Requires:
         - claude_json is the text of the fake home's .claude.json, or None for no file
+        - settings is the dict written as the fake home's .claude/settings.json, or None for no file;
+          by default it holds every template hook, so the hook readback passes
 
     Ensures:
         - takes the lines after the installer line from the real dry run, points the VM
@@ -1223,13 +1358,16 @@ def _readback( tmp_path, claude_json ):
         - returns the CompletedProcess
     """
     lines     = _install_voice_dry_run().stderr.rstrip( "\n" ).split( "\n" )
-    installer = lines.index( "bash /mnt/lupin-data/lupin/src/scripts/install-cosa-voice.sh" )
+    installer = lines.index( _INSTALLER_LINE )
     assert lines[ 0 ] == "set -e"    # the remote command is the whole of stderr; the log line goes to stdout
     tail = "\n".join( lines[ installer + 1 : ] )
-    assert tail.count( "/mnt/lupin-data/lupin" ) == 2, tail
+    assert tail.count( "/mnt/lupin-data/lupin" ) == 4, tail    # the registration reader, the resolver, the template, the lib dir
     script = "set -e\n" + tail.replace( "/mnt/lupin-data/lupin", PROJECT_ROOT ) + "\necho REACHED-THE-END\n"
     home = tmp_path / "home"; home.mkdir()
     if claude_json is not None: ( home / ".claude.json" ).write_text( claude_json )
+    if settings is not None:
+        ( home / ".claude" ).mkdir()
+        ( home / ".claude" / "settings.json" ).write_text( json.dumps( settings ) )
     return subprocess.run( [ "bash", "-c", script ], capture_output=True, text=True, env=dict( os.environ, HOME=str( home ) ) )
 
 
@@ -1293,11 +1431,11 @@ def test_install_voice_refuses_a_block_name_this_checkouts_settings_file_does_no
 
 
 def test_install_voice_passes_the_settings_block_through_when_the_dev_box_sets_one():
-    r = _install_voice_dry_run( LUPIN_MCP_CONFIG_BLOCK="Lupin:+Testing-GCS" )
+    # Development, not the compose file's block, so the pass-through cannot be mistaken for the default.
+    r = _install_voice_dry_run( LUPIN_MCP_CONFIG_BLOCK="Lupin:+Development" )
     lines = ( r.stdout + r.stderr ).split( "\n" )
     assert r.returncode == 0
-    block = lines.index( "export LUPIN_MCP_CONFIG_BLOCK=Lupin:+Testing-GCS" )
-    assert block < lines.index( "bash /mnt/lupin-data/lupin/src/scripts/install-cosa-voice.sh" )
+    assert "bash /mnt/lupin-data/lupin/src/scripts/install-cosa-voice.sh --config-block=Lupin:+Development" in lines
 
 
 @pytest.mark.parametrize( "block", [ "x; touch /tmp/owned", "a b", "$(id)", "a'b", 'a"b' ] )
@@ -1317,8 +1455,70 @@ def test_the_usage_text_and_the_checklist_name_what_install_voice_needs_and_chan
     doc   = open( os.path.join( PROJECT_ROOT, "src/docs/vm-new-host-checklist.md" ), encoding="utf-8" ).read()
     doc   = " ".join( doc[ doc.index( "## The voice-server registration" ) : doc.index( "## Adding a new item" ) ].split() )
     for needed in ( "install-cli", "push-env (writes ~/.lupin/config)", "push-unversioned (delivers the notification key)",
-                    "LUPIN_MCP_CONFIG_BLOCK", "defaults to Lupin:+Development", ".bak-<epoch>", "reading" ):
+                    "LUPIN_MCP_CONFIG_BLOCK", "defaults to the block docker-compose.cloud-gpu.yml gives the :7999 container",
+                    ".bak-<epoch>", "reading" ):
         assert needed in entry, needed
         assert needed in doc.replace( "`", "" ), needed
     assert "any hand-added env on that entry is dropped" in entry
     assert "any `env` added to it by hand is dropped" in doc
+
+
+# ── pfv_compose_container_block ─────────────────────────────────────────────
+# The block the compose file gives a container, read without PyYAML. Two services each carry a
+# block, so a reader that takes the first line in the file, not the one in the right service, fails.
+
+_TWO_SERVICES = """services:
+  other:
+    container_name: other-box
+    environment:
+      LUPIN_CONFIG_MGR_CLI_ARGS: "config_path=/a splainer_path=/b config_block_id=Lupin:+Development"
+  app:
+    image: x
+    environment:
+      LUPIN_ENV: testing
+      LUPIN_CONFIG_MGR_CLI_ARGS: "config_path=/a splainer_path=/b config_block_id=Lupin:+Testing-GCS"
+    container_name: app-box
+volumes:
+  data:
+"""
+
+
+def _container_block( tmp_path, text, container="app-box" ):
+    """Ensures: writes text as a compose file; returns ( rc, stdout ) for container."""
+    compose = tmp_path / "compose.yml"
+    compose.write_text( text, encoding="utf-8" )
+    r = _run( f"pfv_compose_container_block '{compose}' '{container}'" )
+    return r.returncode, r.stdout
+
+
+def test_compose_container_block_reads_the_named_containers_service_not_the_first_block( tmp_path ):
+    assert _container_block( tmp_path, _TWO_SERVICES ) == ( 0, "Lupin:+Testing-GCS" )
+    assert _container_block( tmp_path, _TWO_SERVICES, "other-box" ) == ( 0, "Lupin:+Development" )
+
+
+def test_compose_container_block_reads_the_list_form_of_environment( tmp_path ):
+    text = _TWO_SERVICES.replace( '      LUPIN_CONFIG_MGR_CLI_ARGS: "config_path=/a splainer_path=/b config_block_id=Lupin:+Testing-GCS"',
+                                  "      - LUPIN_CONFIG_MGR_CLI_ARGS=config_path=/a splainer_path=/b config_block_id=Lupin:+Testing" )
+    assert _container_block( tmp_path, text ) == ( 0, "Lupin:+Testing" )
+
+
+def test_compose_container_block_returns_1_for_an_unknown_container_or_an_unreadable_file( tmp_path ):
+    assert _container_block( tmp_path, _TWO_SERVICES, "no-such-box" ) == ( 1, "" )
+    r = _run( f"pfv_compose_container_block '{tmp_path / 'absent.yml'}' app-box" )
+    assert ( r.returncode, r.stdout ) == ( 1, "" )
+
+
+@pytest.mark.parametrize( "edit", [
+    ( '      LUPIN_CONFIG_MGR_CLI_ARGS: "config_path=/a splainer_path=/b config_block_id=Lupin:+Testing-GCS"\n', "" ),
+    ( "config_block_id=Lupin:+Testing-GCS", "nothing=here" ),
+    ( "      LUPIN_ENV: testing\n", '      LUPIN_CONFIG_MGR_CLI_ARGS: "config_path=/a splainer_path=/b config_block_id=Lupin:+Testing"\n' ),
+], ids=[ "no-variable", "no-block-token", "set-twice" ] )
+def test_compose_container_block_returns_2_unless_the_service_names_exactly_one_block( tmp_path, edit ):
+    text = _TWO_SERVICES.replace( *edit )
+    assert text != _TWO_SERVICES, "the edit must apply"
+    assert _container_block( tmp_path, text ) == ( 2, "" )
+
+
+def test_compose_container_block_reads_the_real_vm_compose_file():
+    r = _run( f"pfv_compose_container_block '{PROJECT_ROOT}/docker-compose.cloud-gpu.yml' lupin-rest-cloud-gpu" )
+    assert ( r.returncode, r.stdout ) == ( 0, "Lupin:+Testing-GCS" )

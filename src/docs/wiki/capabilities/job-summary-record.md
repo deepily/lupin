@@ -1,6 +1,6 @@
 ---
 capability: job-summary-record
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - lupin_mcp.job_summary.iso_now@79805f657a
   - lupin_mcp.job_summary.read_summary@197f9caef9
@@ -24,7 +24,7 @@ The shared writer of the `job-summary/1` file each background job leaves after a
 - `read_summary` returns None for a file that is missing, unreadable or of another schema.
 
 ## Attempts
-- `check_attempt` fills every key; outcome must be clean, carried, failed, skipped or disabled. Trigger must be cron, boot or hand, and a start time is required. Otherwise ValueError.
+- `check_attempt` fills every key; outcome must be clean, carried, failed, skipped or disabled. Trigger must be cron, boot, hand or landing, and a start time is required. Otherwise ValueError.
 - `trigger_from_env` returns the value of `LUPIN_JOB_TRIGGER` when it names a trigger (Run now sets hand), else the default.
 - `iso_now` gives local time with an offset, to the second.
 

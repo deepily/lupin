@@ -26,13 +26,17 @@ Z_ONE_SIDED_95 = 1.6448536269514722
 CONFIDENCE     = 0.95
 MATCHING       = ( "REUSE", "EXTEND" )
 NO_MATCH       = "NO_MATCH"
-OUTCOMES       = ( "miss", "ok", "inconclusive" )
+LOW_CONFIDENCE = "LOW_CONFIDENCE"
+UNCERTAIN      = "UNCERTAIN_READ_SOURCE"
+FULL_OUTCOMES  = ( "miss", "ok" )                                  # verdicts on a full-confidence sweep; only these feed the bound
+SHORTLIST_OUTCOMES = ( "uncertain_miss", "uncertain_ok" )          # verdicts on a LOW_CONFIDENCE sweep's shortlist, by Rick's ruling of 4 Dec 2026 (row ee2b9faf)
+OUTCOMES       = FULL_OUTCOMES + SHORTLIST_OUTCOMES + ( "inconclusive", )
 ITEM_FIELDS    = ( "id", "need", "language", "generation", "index_sha", "live", "queued_on", "attempts", "known_miss", "exclude_id", "tie" )
 TEMP_PREFIX    = ".tmp-"
 RECEIPT_FIELDS = ( "kind", "id", "need_hash", "language", "generation", "index_sha", "live_verdict", "full_verdict",
-                   "candidate_count", "causal_ids", "outcome", "missed_ids", "audited_on", "known_miss", "exclude_id", "tie" )
+                   "candidate_count", "causal_ids", "outcome", "missed_ids", "audited_on", "known_miss", "exclude_id", "tie", "cause", "causes" )
 NEW_FIELD            = "known_miss"                                  # added after the first files were written; a file without it reads as False
-LATER_FIELDS         = { "exclude_id": None, "tie": None }           # added after known_miss; a file without one reads as the default shown
+LATER_FIELDS         = { "exclude_id": None, "tie": None, "cause": None, "causes": None }    # added after known_miss; a file without one reads as the default shown
 OLD_ITEM_FIELDS      = tuple( f for f in ITEM_FIELDS if f != NEW_FIELD and f not in LATER_FIELDS )
 OLD_RECEIPT_FIELDS   = tuple( f for f in RECEIPT_FIELDS if f != NEW_FIELD and f not in LATER_FIELDS )
 TIES                 = ( "ruling", "heuristic" )
@@ -92,23 +96,28 @@ def is_sampled( need, generation, rate=SAMPLE_RATE ):
     return int( digest[ :8 ], 16 ) % SAMPLE_BUCKETS < round( rate * SAMPLE_BUCKETS )
 
 
-def compare( live_verdict, full_verdict, causal_ids, candidate_ids, full_cause=None ):
+def compare( live_verdict, full_verdict, causal_ids, candidate_ids, full_cause=None, full_causes=None ):
     """
     Compare the full sweep with the shortlist the stage kept.
 
     Requires:
-        - causal_ids is the full sweep's ids that made it a reuse or an extend, empty for any other verdict
+        - causal_ids is the full sweep's shortlist ids in the sweep's own order, best first
         - candidate_ids is every id the stage kept
         - full_cause is the cause the full sweep reported, or None; the cause `NO_MATCH` is how the shipped policy says nothing matched
+        - full_causes is every cause the full sweep reported, or None
 
     Ensures:
         - returns "inconclusive" when the full sweep could not decide, so the audit is not counted; a sweep that found no match is decided, whether it says `NEW` (a policy before `no_new`) or `UNCERTAIN_READ_SOURCE` with the cause `NO_MATCH`
         - returns "inconclusive" when the full sweep matched but named no causal id, since that answer is malformed
+        - an UNCERTAIN_READ_SOURCE sweep whose only cause is LOW_CONFIDENCE is scored on its shortlist: "uncertain_miss" when the
+          stage did not keep the shortlist's first id, "uncertain_ok" when it did; an empty shortlist, or any other cause beside it, stays "inconclusive"
         - returns "miss" when the full sweep matched and none of its causal ids was kept
         - returns "ok" otherwise, including when the judge disagreed with itself about a kept id
         - live_verdict does not change the outcome: the stage is judged on what it kept
     """
-    no_match = full_verdict == "NEW" or ( full_verdict == "UNCERTAIN_READ_SOURCE" and full_cause == NO_MATCH )
+    no_match = full_verdict == "NEW" or ( full_verdict == UNCERTAIN and full_cause == NO_MATCH )
+    if full_verdict == UNCERTAIN and full_causes is not None and list( full_causes ) == [ LOW_CONFIDENCE ] and causal_ids:
+        return "uncertain_ok" if causal_ids[ 0 ] in set( candidate_ids ) else "uncertain_miss"
     if full_verdict not in MATCHING and not no_match: return "inconclusive"
     if full_verdict in MATCHING and not causal_ids: return "inconclusive"
     if full_verdict in MATCHING and not set( causal_ids ) & set( candidate_ids ): return "miss"
@@ -132,7 +141,7 @@ def audit_receipt( need, language, generation, index_sha, live, sweep, today, kn
 
     Requires:
         - live holds verdict and candidate_ids of the lookup that was served
-        - sweep holds verdict and causal_ids of the full sweep, and the cause when it has one
+        - sweep holds verdict and causal_ids of the full sweep, and the cause and causes when it has them
         - today is an ISO date string
         - known_miss is True for an audit of a lookup behind a found duplicate, False for a random-sample audit
         - exclude_id is the id the sweep left out, or None; tie is "ruling" or "heuristic" for a known-miss audit, else None
@@ -141,15 +150,20 @@ def audit_receipt( need, language, generation, index_sha, live, sweep, today, kn
         - returns a dict whose keys are RECEIPT_FIELDS, with known_miss, exclude_id and tie as given
         - the id is a 16 character hash of the need hash, generation, index sha and excluded id, so a repeat is one receipt
         - the need's words are not kept, only its hash
+        - cause and causes are the sweep's own, or None when it gave none, so an inconclusive receipt says why
+        - missed_ids holds the full sweep's causal ids the stage did not keep on a "miss", the shortlist's first id on an "uncertain_miss", else nothing
     """
     candidates = set( live[ "candidate_ids" ] )
-    outcome    = compare( live[ "verdict" ], sweep[ "verdict" ], sweep[ "causal_ids" ], candidates, sweep[ "cause" ] if "cause" in sweep else None )
+    cause      = sweep[ "cause" ] if "cause" in sweep else None
+    causes     = list( sweep[ "causes" ] ) if "causes" in sweep else None
+    outcome    = compare( live[ "verdict" ], sweep[ "verdict" ], sweep[ "causal_ids" ], candidates, cause, causes )
     digest     = need_hash( need )
     rid        = _receipt_id( digest, generation, index_sha, exclude_id )
-    missed     = sorted( set( sweep[ "causal_ids" ] ) - candidates ) if outcome == "miss" else []
+    missed     = sorted( set( sweep[ "causal_ids" ] ) - candidates ) if outcome == "miss" else [ sweep[ "causal_ids" ][ 0 ] ] if outcome == "uncertain_miss" else []
     return { "kind": KIND, "id": rid, "need_hash": digest, "language": language, "generation": generation, "index_sha": index_sha,
              "live_verdict": live[ "verdict" ], "full_verdict": sweep[ "verdict" ], "candidate_count": len( candidates ),
-             "causal_ids": sorted( sweep[ "causal_ids" ] ), "outcome": outcome, "missed_ids": missed, "audited_on": today, "known_miss": known_miss, "exclude_id": exclude_id, "tie": tie }
+             "causal_ids": sorted( sweep[ "causal_ids" ] ), "outcome": outcome, "missed_ids": missed, "audited_on": today, "known_miss": known_miss, "exclude_id": exclude_id, "tie": tie,
+             "cause": cause, "causes": causes }
 
 
 def _folder( data_dir, name ):
@@ -252,8 +266,9 @@ def tally( receipts, language, generation, known_miss=False, tie=None ):
     Count audits for one language and one vector-set generation.
 
     Ensures:
-        - returns { audits, misses, inconclusive, bound, generation, language }
-        - audits counts conclusive audits only, and the bound is audit_bound( misses, audits )
+        - returns { audits, misses, inconclusive, bound, uncertain_audits, uncertain_misses, generation, language }
+        - audits counts full-confidence audits only ("miss" and "ok"), and the bound is audit_bound( misses, audits )
+        - audits scored on a LOW_CONFIDENCE shortlist are counted apart, in uncertain_audits and uncertain_misses, and never reach the bound
         - a receipt of another language or generation is not counted
         - only receipts whose known_miss equals the argument are counted, so the random-sample bound is never mixed with the audits of found duplicates
         - with tie given, only known-miss receipts of that tie are counted, so a heuristic tie has its own figures
@@ -261,9 +276,11 @@ def tally( receipts, language, generation, known_miss=False, tie=None ):
     held         = [ r for r in receipts if r[ "language" ] == language and r[ "generation" ] == generation and r[ NEW_FIELD ] == known_miss and ( tie is None or r[ "tie" ] == tie ) ]
     inconclusive = sum( 1 for r in held if r[ "outcome" ] == "inconclusive" )
     misses       = sum( 1 for r in held if r[ "outcome" ] == "miss" )
-    audits       = len( held ) - inconclusive
+    audits       = sum( 1 for r in held if r[ "outcome" ] in FULL_OUTCOMES )
+    shortlisted  = sum( 1 for r in held if r[ "outcome" ] in SHORTLIST_OUTCOMES )
+    short_misses = sum( 1 for r in held if r[ "outcome" ] == "uncertain_miss" )
     return { "audits": audits, "misses": misses, "inconclusive": inconclusive, "bound": audit_bound( misses, audits ),
-             "generation": generation, "language": language }
+             "uncertain_audits": shortlisted, "uncertain_misses": short_misses, "generation": generation, "language": language }
 
 
 def bound_for_verdict( data_dir, language, generation ):
@@ -293,6 +310,23 @@ def pending_count( data_dir ):
     return sum( 1 for p in _folder( data_dir, "shadow-pending" ).glob( "*.json" ) if not p.name.startswith( TEMP_PREFIX ) )
 
 
+def is_held( data_dir, need, generation, index_sha, exclude_id=None ):
+    """
+    Say whether a lookup is already queued for audit or already audited.
+
+    Requires:
+        - need, generation, index_sha and exclude_id are as enqueue_pending takes them
+
+    Ensures:
+        - returns True when shadow-pending/ holds the lookup's queue file or receipts/ holds its audit receipt, else False
+        - the key is the one enqueue_pending and run_pending use, so a held lookup is the same lookup they would write
+        - creates no folder: it only reads
+    """
+    key  = _receipt_id( need_hash( need ), generation, index_sha, exclude_id )
+    root = pathlib.Path( data_dir )
+    return ( root / "shadow-pending" / f"{key}.json" ).exists() or ( root / "receipts" / f"shadow-{key}.json" ).exists()
+
+
 def enqueue_pending( data_dir, need, language, generation, index_sha, live, today, known_miss=False, exclude_id=None, tie=None, max_pending=None ):
     """
     Put one lookup in the audit queue, without counting it and without sampling.
@@ -308,7 +342,7 @@ def enqueue_pending( data_dir, need, language, generation, index_sha, live, toda
         - otherwise returns the queue id, a hash of the need, generation and index sha, and of the excluded id when there is one
         - a file in shadow-pending/ holds the item with attempts 0 and the known_miss, exclude_id and tie given, and the same lookup queues once
         - the same lookup queued with and without an excluded id is two items, because the sweeps ask different questions
-        - a known-miss call for a lookup already queued as a random-sample item upgrades that item to known-miss, keeping its attempts, so it drains first
+        - a known-miss call for a lookup already queued as a random-sample item upgrades that item to known-miss, keeping its attempts, so it drains in the known-miss turn
         - the day's lookup count does not change
     """
     key  = _receipt_id( need_hash( need ), generation, index_sha, exclude_id )
@@ -372,12 +406,37 @@ def audits_in_week( data_dir, today ):
     return sum( v[ "audits" ] for day, v in daily_volume( data_dir ).items() if first <= datetime.date.fromisoformat( day ) <= end )
 
 
+def drain_order( queued ):
+    """
+    Order the queue so that random samples and known misses take turns.
+
+    A run cut short by a cap then spends at least half its audits on random samples.
+    Those are the only audits the miss-rate bound counts.
+    Rick ruled the alternation on 4 December 2026 (src/rnd/v0.2.5/2026.12.04-shadow-audit-weekend-drain-proposal.md, part B).
+
+    Requires:
+        - queued is a list of ( item, path ) pairs whose items all carry known_miss, attempts, queued_on and id
+
+    Ensures:
+        - returns a new list: a random-sample item, then a known-miss item, and so on, while both kinds remain
+        - once one kind runs out, the rest of the other kind follows
+        - within each kind the order is fewest attempts, then oldest queued date, then queue id
+    """
+    def by_age( pair ): return ( pair[ 0 ][ "attempts" ], pair[ 0 ][ "queued_on" ], pair[ 0 ][ "id" ] )
+    randoms = sorted( ( pair for pair in queued if not pair[ 0 ][ NEW_FIELD ] ), key=by_age )
+    knowns  = sorted( ( pair for pair in queued if pair[ 0 ][ NEW_FIELD ] ), key=by_age )
+    turns   = []
+    for i in range( max( len( randoms ), len( knowns ) ) ):
+        turns.extend( kind[ i ] for kind in ( randoms, knowns ) if i < len( kind ) )
+    return turns
+
+
 def run_pending( data_dir, sweep_fn, today, limit=None, max_tokens=None, pass_language=False, weekly_cap=None, on_failure=None ):
     """
     Drain the audit queue through the full-sweep transport.
 
     Requires:
-        - sweep_fn takes a need and returns { verdict, causal_ids }, and the cause when the verdict is uncertain
+        - sweep_fn takes a need and returns { verdict, causal_ids }, and the cause and causes when the verdict is uncertain
 
     Ensures:
         - returns { audited, failed, corrupt, dropped, receipts }
@@ -388,7 +447,7 @@ def run_pending( data_dir, sweep_fn, today, limit=None, max_tokens=None, pass_la
         - that check comes before the sweep, so a damaged receipt file never spends a sweep
         - a sweep answer that lacks verdict or causal_ids counts as a failure of that item, like a raised error
         - a temporary file of a write in progress is never read
-        - at most limit items are taken, known-miss items first, then fewest attempts, then oldest queued date, then queue id
+        - at most limit items are taken, in drain_order: random and known-miss items in turn, a random one first
         - an item whose sweep raises a CandidateError whose detail is exactly UNKNOWN_ENTRY, the code the sweep gives, stays queued like any failure, until its third failed attempt; then its file is removed and it counts as dropped
         - an item queued before known_miss existed is read as known_miss False
         - with weekly_cap, the run stops before the audit that would make the audits stored in the seven days ending today pass the cap; the rest stay queued
@@ -409,7 +468,7 @@ def run_pending( data_dir, sweep_fn, today, limit=None, max_tokens=None, pass_la
             corrupt += 1
             continue
         queued.append( ( { NEW_FIELD: False, **LATER_FIELDS, **item }, path ) )
-    queued.sort( key=lambda pair: ( not pair[ 0 ][ NEW_FIELD ], pair[ 0 ][ "attempts" ], pair[ 0 ][ "queued_on" ], pair[ 0 ][ "id" ] ) )
+    queued = drain_order( queued )
     if limit is not None: queued = queued[ :limit ]
     receipts, failed, dropped, spent, biggest, stopped = [], 0, 0, 0, 0, None
     room = None if weekly_cap is None else weekly_cap - audits_in_week( data_dir, today )

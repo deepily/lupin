@@ -11,7 +11,7 @@ import subprocess
 from cosa.repo.symindex import build as sx_build
 from cosa.repo.symindex.candidates.identifier_split import split_identifier
 from cosa.repo.symindex.paths import index_readable
-from cosa.repo.symindex.spec import spec_for
+from cosa.repo.symindex.spec import repo_keys, spec_for
 from lupin_mcp import reuse_tools as rt
 
 MIN_TERMS  = 3                                                  # a search needs at least this many terms in all
@@ -125,7 +125,7 @@ def run_search( ctx, terms, paths, grep=git_grep, fresh=sx_build.is_fresh ):
         - SearchError INDEX_STALE when the index is no longer fresh after the last grep, so the spans may not match the hits
     """
     hits = [ ( path, line, term ) for term in terms for path, line in grep( ctx.root, term, paths ) ] if paths else []
-    if not fresh( spec_for( ctx.root ), ctx.out_dir ): raise SearchError( "INDEX_STALE", "a file changed while the search ran" )
+    if not fresh( spec_for( ctx.root, *repo_keys( ctx.root ) ), ctx.out_dir ): raise SearchError( "INDEX_STALE", "a file changed while the search ran" )
     return hits
 
 
@@ -134,11 +134,12 @@ def map_hits( hits, records ):
     Give every hit to the definition whose lines hold it.
 
     Requires:
-        - records are index records with file and line, and end_line when the extractor knows it
+        - records are index records with file and line, and end_line and start_line when the extractor knows them
 
     Ensures:
         - returns ( found, dropped ): found maps a definition id to { rec, terms, lines }, dropped counts the hit lines in no definition
-        - a hit goes to the innermost definition whose line to end_line span holds it
+        - a hit goes to the innermost definition whose span holds it; the span starts at start_line when the record has
+          one, so the doc comment above a Dart definition is part of it, and at line otherwise
         - a hit outside every span, or in a file whose records have no end_line, is dropped and counted, never given to a neighbour
     """
     spans = {}
@@ -146,7 +147,7 @@ def map_hits( hits, records ):
         if "end_line" in r: spans.setdefault( r[ "file" ], [] ).append( r )
     found, lost = {}, set()
     for path, line, term in hits:
-        inside = [ r for r in spans[ path ] if r[ "line" ] <= line <= r[ "end_line" ] ] if path in spans else []
+        inside = [ r for r in spans[ path ] if ( r[ "start_line" ] if "start_line" in r else r[ "line" ] ) <= line <= r[ "end_line" ] ] if path in spans else []
         if not inside:
             lost.add( ( path, line ) ); continue
         best = max( inside, key=lambda r: ( r[ "line" ], -r[ "end_line" ] ) )
@@ -201,10 +202,14 @@ def entry_source( gen, entry ):
     Ensures:
         - returns ( text, index_sha ): the entry's id, signature and first docstring line, and the generation's search hash
     Raises:
-        - SearchError UNKNOWN_ENTRY when the generation holds no public or private definition of that id
+        - SearchError UNKNOWN_ENTRY when the generation holds no public or private definition of that id; its detail is
+          the entry, followed by the repo prefix to add when the entry lacks the one the generation's ids carry
     """
-    hit = next( ( r for r in sx_build.read_searchable( gen ) if r[ "id" ] == entry ), None )
-    if hit is None: raise SearchError( "UNKNOWN_ENTRY", entry )
+    records = sx_build.read_searchable( gen )
+    hit     = next( ( r for r in records if r[ "id" ] == entry ), None )
+    if hit is None:
+        refusal = rt.unknown_entry( entry, [ r[ "id" ] for r in records ] )
+        raise SearchError( "UNKNOWN_ENTRY", f"{entry}: {refusal[ 'detail' ]}" if "detail" in refusal else entry )
     return rt.entry_text( hit ), sx_build.read_header( gen )[ "search_sha" ]
 
 

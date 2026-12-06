@@ -125,8 +125,10 @@ def test_both_verbs_are_no_ops_when_the_table_is_absent( monkeypatch ):
         eng.dispose()
 
 
-def test_the_revision_follows_the_evidence_columns_and_is_the_single_head():
-    """The chain stays linear: this revision follows the evidence-columns one and is the head."""
+def test_the_revision_follows_the_evidence_columns_on_a_linear_chain():
+    """This revision follows the evidence-columns one, and a later one may only sit on top of it."""
     script = _script()
     assert script.get_revision( _REVISION ).down_revision == _PARENT
-    assert script.get_heads() == [ _REVISION ]
+    heads  = script.get_heads()
+    assert len( heads ) == 1
+    assert _REVISION in { r.revision for r in script.iterate_revisions( heads[ 0 ], "base" ) }

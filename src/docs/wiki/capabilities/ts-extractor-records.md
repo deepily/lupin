@@ -1,6 +1,6 @@
 ---
 capability: ts-extractor-records
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - src.cosa.repo.symindex.ts_extract.scriptKind@f2d9a2be27
   - src.cosa.repo.symindex.ts_extract.emit@78a1a8a072

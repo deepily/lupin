@@ -189,6 +189,7 @@ def test_iso_now_and_trigger_from_env():
     assert js.iso_now( datetime.datetime( 2026, 11, 7, 10, 0, 0, 5, tzinfo=datetime.timezone.utc ) ) == "2026-11-07T10:00:00+00:00"
     assert js.iso_now().endswith( ( "+00:00", ) ) or "-" in js.iso_now()[ 10: ] or "+" in js.iso_now()
     assert js.trigger_from_env( "cron", { "LUPIN_JOB_TRIGGER": "hand" } ) == "hand"
+    assert js.trigger_from_env( "cron", { "LUPIN_JOB_TRIGGER": "landing" } ) == "landing"
     assert js.trigger_from_env( "cron", { "LUPIN_JOB_TRIGGER": "weird" } ) == "cron" and js.trigger_from_env( "boot", {} ) == "boot"
     import os
     assert js.trigger_from_env( "cron" ) in js.TRIGGERS and os is not None

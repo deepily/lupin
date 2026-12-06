@@ -1,7 +1,7 @@
 # Podcast Generator: length tiers
 
 Every podcast has a `length`: `short`, `medium` (the default) or `long`. The same word works on the
-podcast job, the research-to-podcast job, the submit command, `podcast_for_rick`, the doc-viewer
+podcast job, the research-to-podcast job, the submit command, `request_job`'s podcast options, the doc-viewer
 start door and the podcast CLI (`--length`).
 
 ## The tiers

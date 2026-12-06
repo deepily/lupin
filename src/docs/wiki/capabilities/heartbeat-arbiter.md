@@ -1,14 +1,14 @@
 ---
 capability: heartbeat-arbiter
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - lupin_arbiter_app.fleet_arbiter_loop.FleetArbiterLoop@f658361fd6
-  - cosa.agents.heartbeat_arbiter.arbiter_job.ArbiterConsumerJob@fcfaee9fca
+  - cosa.agents.heartbeat_arbiter.arbiter_job.ArbiterConsumerJob@0b14326ffd
   - cosa.agents.heartbeat_arbiter.arbiter_routing.tier_for@810e74e825
   - cosa.rest.arbiter_bootstrap.submit_arbiter_if_enabled@23da8f20f5
   - cosa.rest.routers.arbiter.get_fleet_state@10c8ded44d
   - cosa.rest.routers.arbiter.get_context_pressure@76c4b0c5de
-  - cosa.rest.routers.arbiter.put_fleet_size_cap@328e788dfb
+  - cosa.rest.routers.arbiter.put_fleet_size_cap@b16f900f85
   - lupin_arbiter_app.fleet_arbiter_loop.make_follow_through_watcher_factory@f8105d8a1d
   - cosa.rest.routers.heartbeat.put_poke_mute@3a91d11f2d
 ---
@@ -17,7 +17,7 @@ pins:
 The arbiter polls the fleet's heartbeat events and tells Rick or the managers when a session is stuck, silent or waiting. It runs as the standalone `lupin_arbiter_app` on port 8001. The REST side reads that app's `/state`. [[cc-hooks-heartbeat]] covers the hook side.
 
 ## How it runs
-- `FleetArbiterLoop` builds an `ArbiterConsumerJob`, runs it, and builds a fresh one when the job reaches its time cap or crashes. The job reads each seat's project from that seat's bridge cwd and hands it to the fleet snapshot. `ArbiterConsumerJob` takes an optional `switch`. A tick where `switch.allowed()` is false skips the poll, and so the janitor and pokes inside it, and still sleeps. The error streak is left as it was.
+- `FleetArbiterLoop` builds an `ArbiterConsumerJob`, runs it, and builds a fresh one when the job reaches its time cap or crashes. The job hands three values per seat to the fleet snapshot. The project comes from the seat's bridge cwd. The spawn time comes from the bridge's tmux session joined to its manager's spawn manifest. What an honoured hold waits for comes from the hold file. `ArbiterConsumerJob` takes an optional `switch`. A tick where `switch.allowed()` is false skips the poll, and so the janitor and pokes inside it, and still sleeps. The error streak is left as it was.
 - Among the switches that ship `false` are in-process bootstrap, follow-through escalation, hwm and bookmark deletion and the orphan-bridge sweep. `submit_arbiter_if_enabled` reads the first and, when it is `false`, logs and returns.
 - `/health` always says `ok`. Its `loops` map marks each loop alive, `DEAD` or not started, and `degraded` is true when any loop is `DEAD`.
 
@@ -36,5 +36,5 @@ The arbiter polls the fleet's heartbeat events and tells Rick or the managers wh
 ## REST routes
 - The `/api/arbiter` reads accept an API key or a JWT. The two writes, `put_fleet_size_cap` and `put_skeleton_crew`, need an admin login and refuse an API key alone with 403. `get_fleet_state` and `get_context_pressure` pull the app's `/state` and answer `unreachable` when that fails. `get_fleet_state` also adds a top-level `app_timezone` field from the INI key `app timezone`, and leaves it out of the unreachable answer.
 - Nothing calls the `fleet-snapshot` pair. Its GET answers `awaiting`, and the app keeps its snapshot locally.
-- `put_fleet_size_cap` needs an admin login, refuses a cap above the maximum with 422 and writes the INI file. It ships at 14 with a maximum of 18, and the spawner reads it.
+- `put_fleet_size_cap` needs an admin login, refuses a cap above the maximum with 422 and writes the INI file. It also keeps the cap in [[fleet-operator-settings]] where the block asks. It ships at 14 with a maximum of 18, and the spawner reads it.
 - `put_poke_mute`, under `/api/heartbeat`, needs an admin login and refuses API keys. It mutes the Stop-hook poke, not the arbiter. Its answer, and the GET beside it, carry `source`: `file`, `skeleton_crew`, `both` or `none`, because skeleton crew mutes the poke too.

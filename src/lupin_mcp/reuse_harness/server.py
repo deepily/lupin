@@ -7,12 +7,12 @@ fails after the database exists, the database and the container are removed, and
 """
 import hashlib
 import os
-import socket
 import time
 import urllib.error
 import urllib.request
 
 import cosa.utils.dotenv_password as dp
+from cosa.utils.local_port import port_is_free
 from lupin_mcp.reuse_harness import commands
 from lupin_mcp.reuse_harness import errors as err
 from lupin_mcp.reuse_harness import measure
@@ -29,12 +29,6 @@ MOUNT_AT        = "/var/lupin"
 PASSED_THROUGH  = ( "JWT_SECRET_KEY", )
 LOGIN_VARIABLES = ( "DB_USER", "DB_PASSWORD" )
 COMMAND         = "cd /var/lupin/src && exec python3 -m lupin_app.main"
-
-
-def port_is_free( port ):
-    """Say whether nothing on this host is listening on the port."""
-    with socket.socket( socket.AF_INET, socket.SOCK_STREAM ) as probe:
-        return probe.connect_ex( ( "127.0.0.1", port ) ) != 0
 
 
 def answers_health( url, path="/health", timeout=5, opener=urllib.request.urlopen ):

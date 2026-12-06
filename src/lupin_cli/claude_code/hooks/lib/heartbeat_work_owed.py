@@ -120,6 +120,26 @@ ARBITER_POKE_SENTINEL = "Heartbeat arbiter ("
 # a PREFIX (it opens the injected text, like POKE_PROMPT_SENTINEL).
 MUTE_PROMPT_SENTINEL = "[heartbeat: pokes muted]"
 
+# Option 3 of the poke has two texts. Rick, 30 Nov: a worker may contact him directly only in
+# speakerphone mode. The direct ask goes to a manager, or to a worker with speakerphone on.
+# Everyone else, and any seat the hook cannot read, is sent to their manager.
+USER_BLOCKED_DIRECT_ASK = (
+    "3. USER-BLOCKED — fire ask_yes_no / ask_multiple_choice / converse THIS turn. Not buried in a "
+    "notify, not a hold. Re-ask until answered."
+)
+USER_BLOCKED_VIA_MANAGER = (
+    "3. USER-BLOCKED — DM your manager the question (dm_send); your manager asks Rick. "
+    "Do not call ask_* yourself while speakerphone is off. "
+    "Then hold with the verb, --awaiting peer:<manager>."
+)
+
+# The open-gate lines follow the same rule as the USER-BLOCKED option.
+USER_GATE_DIRECT_ASK = "the manager MUST fire a dedicated HIGH-PRIORITY 'action-required' notification (a targeted ask_*) to the user the moment it's raised — NOT a line buried in a status notify — AND mint the typed operator gate"
+USER_GATE_VIA_MANAGER = (
+    "DM your manager the question (dm_send); your manager asks Rick. "
+    "Do not call ask_* yourself while speakerphone is off."
+)
+
 # Poke reason template (rides the top-level `reason` field — NEVER systemMessage;
 # see 01-…-seam-analysis.md §ERRATA). The hold-write instruction names the FULL
 # hyphenated session id explicitly (c121037b facet 2): get_session_info hands an
@@ -133,10 +153,12 @@ MUTE_PROMPT_SENTINEL = "[heartbeat: pokes muted]"
 # fresh hold" is FALSE — the hold is fresh, just overridden. The override clause
 # states the true state so the pokee isn't told to declare a hold it already has.
 NO_FRESH_HOLD_CLAUSE   = "No fresh hold. "
-HOLD_OVERRIDDEN_CLAUSE = (
-    "Your fresh hold is HONORED but OVERRIDDEN by a due obligation (a user-gate re-ask "
+HOLD_OVERRIDDEN_TEMPLATE = (
+    "Your fresh hold is HONORED but OVERRIDDEN by a due obligation ({gate_obligation} "
     "or a worker-verification debt) — owed work a declared hold cannot suppress. "
 )
+HOLD_OVERRIDDEN_CLAUSE      = HOLD_OVERRIDDEN_TEMPLATE.format( gate_obligation="a user-gate re-ask" )
+HOLD_OVERRIDDEN_VIA_MANAGER = HOLD_OVERRIDDEN_TEMPLATE.format( gate_obligation="your manager owes Rick the question" )
 
 # COMPRESSED 2026-07-27 (Rick): 1,099 -> 650 chars rendered, 41% shorter. Every
 # MECHANICAL detail is retained verbatim, because each one is a thing that silently
@@ -172,8 +194,7 @@ POKE_REASON_TEMPLATE = (
     "--session-id <stable id> --persona <you> --reason <why> --awaiting peer:<name>\n"
     "   <stable id> is claude_code.stable_session_id from get_session_info(), NOT the post-/clear id "
     "or the 8-char form. It must print \"honored yes\".\n"
-    "3. USER-BLOCKED — fire ask_yes_no / ask_multiple_choice / converse THIS turn. Not buried in a "
-    "notify, not a hold. Re-ask until answered.\n"
+    "{user_blocked_option}\n"
     "4. NOTHING OWED — prove it: the same verb with --no-work-owed (work_owed: false)."
 )
 
@@ -561,7 +582,8 @@ def evaluate_work_owed( todo_items=None, pending_decisions=None,
                         open_user_gates=None,
                         needs_question_surface=False,
                         needs_spinup_check=False,
-                        owed_summary=None ):
+                        owed_summary=None,
+                        may_ask_user=False ):
     """
     Return the pure work-owed verdict over injected state (the work-owed decision step).
 
@@ -572,6 +594,7 @@ def evaluate_work_owed( todo_items=None, pending_decisions=None,
         - needs_verification is a bool, the inward twin's debounce verdict (computed by the IO shell via manager_needs_verification)
         - needs_question_surface / needs_spinup_check are bools, the Face B / Face A debounce verdicts
           (manager_needs_question_surface / manager_needs_spinup_check, computed by the IO shell)
+        - may_ask_user is a bool picking the open-gate wording; the default sends the seat to its manager
 
     Ensures:
         - Returns a verdict dict: { "work_owed": bool, "signals": [str, ...] strongest-first and only those that fired, "specifics": str for the poke reason }
@@ -585,11 +608,11 @@ def evaluate_work_owed( todo_items=None, pending_decisions=None,
           The IO shell computes the bool; this oracle only routes it to a signal.
         - outstanding_user_gate fires iff >= 1 truthy open-gate entry is injected (the outward twin). An open direct user gate
           must be re-surfaced (re-asked), never parked. The IO shell filters to open gates, so an answered gate clears it.
-          Its specifics carries the Face B obligation verbatim (see manager-autonomy.md and role-goals.md): the manager must fire
-          a dedicated high-priority action-required ask the moment a user blocker is raised, never buried, and mint the typed operator gate.
+          With may_ask_user its specifics carries the Face B obligation verbatim (see manager-autonomy.md and role-goals.md).
+          Without it the specifics send the seat to its manager.
         - surface_operator_gates fires iff the injected bool is truthy: the per-manager re-surface debounce has elapsed
           while >= 1 operator gate is open. The IO shell computes the bool; this oracle only routes it.
-          Its specifics carries the same Face B obligation wording.
+          Its specifics picks the same wording the same way.
         - spinup_nudge fires iff the injected bool is truthy: a backlog >= N with idle crew capacity and the spin-up-check
           debounce elapsed. The manager then decides and acts of its own accord (a nudge, never an auto-spin).
         - Never fetches live data; never raises on well-formed list input
@@ -647,10 +670,14 @@ def evaluate_work_owed( todo_items=None, pending_decisions=None,
         specifics.append( "worker-verification overdue — look in on your workers (stamp last_looked_in_on_workers_ts)" )
     if open_gates:
         signals.append( "outstanding_user_gate" )
-        specifics.append( f"{len( open_gates )} open user-gate(s) awaiting Rick — the manager MUST fire a dedicated HIGH-PRIORITY 'action-required' notification (a targeted ask_*) to the user the moment it's raised — NOT a line buried in a status notify — AND mint the typed operator gate (re-ask now, stamp last_asked_ts)" )
+        ask = USER_GATE_DIRECT_ASK if may_ask_user else USER_GATE_VIA_MANAGER
+        now = "re-ask now, " if may_ask_user else ""
+        specifics.append( f"{len( open_gates )} open user-gate(s) awaiting Rick — {ask} ({now}stamp last_asked_ts)" )
     if needs_question_surface:
         signals.append( "surface_operator_gates" )
-        specifics.append( "operator-gate re-surface overdue — the manager MUST fire a dedicated HIGH-PRIORITY 'action-required' notification (a targeted ask_*) to the user the moment it's raised — NOT a line buried in a status notify — AND mint the typed operator gate (re-surface your open operator-gate asks now, stamp last_surfaced_questions_ts)" )
+        ask = USER_GATE_DIRECT_ASK if may_ask_user else USER_GATE_VIA_MANAGER
+        now = "re-surface your open operator-gate asks now, " if may_ask_user else ""
+        specifics.append( f"operator-gate re-surface overdue — {ask} ({now}stamp last_surfaced_questions_ts)" )
     if needs_spinup_check:
         signals.append( "spinup_nudge" )
         # Compressed 2026-07-27 (Rick): 196 -> 117 chars. The redline and the stamp
@@ -674,7 +701,7 @@ def evaluate_work_owed( todo_items=None, pending_decisions=None,
     }
 
 
-def build_poke_reason( verdict, goal_line="", hold_overridden=False, sweep_line="" ):
+def build_poke_reason( verdict, goal_line="", hold_overridden=False, sweep_line="", may_ask_user=False ):
     """
     Compose the self-poke `reason` string from a work-owed verdict.
 
@@ -693,16 +720,22 @@ def build_poke_reason( verdict, goal_line="", hold_overridden=False, sweep_line=
           override while a hold is honored (the caller passes obligation_overrides and
           is_honored). Selects the honest hold clause so the reason never asserts
           "no fresh hold" against a fresh honored hold. Default False gives the byte-identical "and no fresh hold" clause.
+        - may_ask_user is a bool the IO shell reads from the seat: True for a manager or a
+          seat with speakerphone on. The default False is the safe side
 
     Ensures:
         - Returns the `POKE_REASON_TEMPLATE` filled with verdict["specifics"] and the
-          hold clause (`NO_FRESH_HOLD_CLAUSE` by default, `HOLD_OVERRIDDEN_CLAUSE` when
-          hold_overridden), with goal_line appended as a trailing blank-line-separated
+          hold clause (`NO_FRESH_HOLD_CLAUSE` by default; when hold_overridden,
+          `HOLD_OVERRIDDEN_CLAUSE` if may_ask_user, else `HOLD_OVERRIDDEN_VIA_MANAGER`) and the USER-BLOCKED text (`USER_BLOCKED_DIRECT_ASK` when may_ask_user, else
+          `USER_BLOCKED_VIA_MANAGER`), with goal_line appended as a trailing blank-line-separated
           block when goal_line is non-empty
         - Rides the top-level Stop-hook `reason` field, never systemMessage
     """
-    hold_clause = HOLD_OVERRIDDEN_CLAUSE if hold_overridden else NO_FRESH_HOLD_CLAUSE
-    reason = POKE_REASON_TEMPLATE.format( specifics=verdict[ "specifics" ], hold_clause=hold_clause )
+    overridden  = HOLD_OVERRIDDEN_CLAUSE if may_ask_user else HOLD_OVERRIDDEN_VIA_MANAGER
+    hold_clause = overridden if hold_overridden else NO_FRESH_HOLD_CLAUSE
+    option_three = USER_BLOCKED_DIRECT_ASK if may_ask_user else USER_BLOCKED_VIA_MANAGER
+    reason = POKE_REASON_TEMPLATE.format( specifics=verdict[ "specifics" ], hold_clause=hold_clause,
+                                          user_blocked_option=option_three )
     if goal_line:
         reason = reason + "\n\n" + goal_line
     # LAST, deliberately. The sweep gate is the most specific instruction the seat has —

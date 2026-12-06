@@ -128,7 +128,7 @@ async def _run_multi( git_ops, notes, **kwargs ):
     async def _notify( msg, priority="low" ):
         notes.append( msg )
     return await GitStrategist().commit_and_pr_multi(
-        git_ops=git_ops, clusters=[ ( "C1", "t", [ "a.py" ], "m" ) ], trust_level=3,
+        git_ops=git_ops, clusters=[ ( "C1", "t", [ "a.py" ], "m" ) ], git_strategy="branch_and_pr",
         notify_fn=_notify, pr_title="T", pr_body="B", **kwargs )
 
 
@@ -233,12 +233,12 @@ def _bfe_git_ops_mock():
     return mock
 
 
-async def _run_single( git_ops, notes, trust=3, **kwargs ):
+async def _run_single( git_ops, notes, strategy="branch_and_pr", **kwargs ):
     async def _notify( msg, priority="low" ):
         notes.append( msg )
     return await GitStrategist().commit_and_pr_single(
         git_ops=git_ops, files_changed=[ "a.py" ], commit_message="m", pr_title="T", pr_body="B",
-        trust_level=trust, notify_fn=_notify, **kwargs )
+        git_strategy=strategy, notify_fn=_notify, **kwargs )
 
 
 class TestBfeFlag:
@@ -281,10 +281,10 @@ class TestBfeFlag:
         git_ops.create_pr.assert_called_once()
         assert result[ "git_strategy" ] == "branch_and_pr"
 
-    def test_trust_one_and_two_never_push_either_way( self ):
+    def test_the_commit_strategy_never_pushes_either_way( self ):
         git_ops = _bfe_git_ops_mock()
 
-        result = asyncio.run( _run_single( git_ops, [], trust=2, push_enabled=True ) )
+        result = asyncio.run( _run_single( git_ops, [], strategy="commit", push_enabled=True ) )
 
         git_ops.commit_and_push.assert_not_called()
         assert result[ "git_strategy" ] == "commit_only"

@@ -78,7 +78,7 @@ def db_context():
     return _Ctx()
 
 
-def _post( app, db_context, *, connected ):
+def _post( app, db_context, *, connected, job_id=None ):
     """Drive POST /api/notify once with the user either connected or not, and
     return the parsed JSON body.
 
@@ -91,6 +91,7 @@ def _post( app, db_context, *, connected ):
     ws.user_sessions       = {}
     ws.active_connections  = {}
     ws.user_to_email       = {}
+    ws.emit_to_user_or_listener_sync.return_value = { "listener_delivered": job_id is not None }
 
     queue = Mock()
     queue.push_notification.return_value = { "id": "notif-123" }
@@ -115,14 +116,16 @@ def _post( app, db_context, *, connected ):
                 repo.create_notification.return_value = notification
                 MockRepo.return_value = repo
 
+                params = {
+                    "message"     : "Test notification",
+                    "type"        : "task",
+                    "priority"    : "medium",
+                    "target_user" : "test@example.com",
+                }
+                if job_id is not None: params[ "job_id" ] = job_id
                 response = TestClient( app ).post(
                     "/api/notify",
-                    params={
-                        "message"     : "Test notification",
-                        "type"        : "task",
-                        "priority"    : "medium",
-                        "target_user" : "test@example.com",
-                    },
+                    params=params,
                     headers={ "X-API-Key": "claude_code_simple_key" },
                 )
                 assert response.status_code == 200, response.text
@@ -243,3 +246,21 @@ class TestTheForensicRowIsStillWritten:
 
 if __name__ == "__main__":
     print( "Run with: pytest src/tests/unit/test_notify_delivered_field.py -v" )
+
+
+class TestTheStoredRowsIdIsReturned:
+    """A sender that shows its own message needs the stored row's id, delivered or not."""
+
+    @pytest.mark.parametrize( "connected", [ True, False ] )
+    def test_the_response_names_the_row( self, app, db_context, connected ):
+        body = _post( app, db_context, connected=connected )
+
+        assert body[ "notification_id" ] == "550e8400-e29b-41d4-a716-446655440001"
+
+    def test_the_listener_reply_names_the_row( self, app, db_context ):
+        """The user's own socket is away, and the session's listener takes the message."""
+        with patch( "cosa.rest.routers.notifications._update_notification_state_sync" ):
+            body = _post( app, db_context, connected=False, job_id="cc-12345678" )
+
+        assert body[ "delivery_path" ]   == "cc-listener"
+        assert body[ "notification_id" ] == "550e8400-e29b-41d4-a716-446655440001"

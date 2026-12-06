@@ -21,7 +21,7 @@ import re
 from types import SimpleNamespace
 
 # Import dependencies and services
-from cosa.config.app_timezone import get_app_timezone, process_config_mgr
+from cosa.config.app_timezone import get_app_timezone, get_app_zone, process_config_mgr
 from cosa.config.switch_reader import read_switch
 from cosa.utils.notification_utils import DISMISSED_SOURCE, is_dismissed, normalize_input_route, sender_session_suffix
 from ..notification_fifo_queue import NotificationFifoQueue, NOTIFICATION_PRIORITIES
@@ -570,6 +570,26 @@ def resolve_sender_id( explicit_sender_id: Optional[str], message: str ) -> str:
 # Internally, the config system uses 'global_notification_recipient' to support
 # future multi-recipient routing. This naming mismatch is intentional.
 # API stability takes precedence over naming consistency.
+def _session_account_id( card_sender_id ):
+    """
+    Look up the account a sender card's session receives messages on.
+
+    Requires:
+        - card_sender_id is a sender identifier
+
+    Ensures:
+        - returns the UUID of the account named before the "#" of an "email#suffix" id
+        - returns None when there is no suffix or no such account
+    """
+    from cosa.rest.user_service import get_user_by_email
+
+    email, hash_mark, _ = card_sender_id.partition( "#" )
+    if not hash_mark:
+        return None
+    user_data = get_user_by_email( email )
+    return uuid.UUID( str( user_data[ "id" ] ) ) if user_data else None
+
+
 def _persist_notification_sync(
     resolved_sender_id, target_system_id, message, type, priority, title,
     abstract, parsed_response_options, job_id, progress_group_id, is_connected,
@@ -851,13 +871,13 @@ def _submit_response_sync( notification_id, response_value, answered_by=None, in
         - a card already dismissed takes no later answer, and an expired card takes no dismissal
         - an answer is written only onto the state it read. A card that moved is read once more, so an answered or
           dismissed card refuses it and a timed-out card takes it as a late answer
-        - returns a dict with recipient_id, job_id, sender_id, sender_persona and the stored
-          response_options (the card's schema, or None), for the broadcast and the outcome hook
+        - returns a dict with recipient_id, job_id, sender_id, sender_persona, the stored
+          response_options (the card's schema, or None) and card_kind (the payload's "kind", or None),
+          for the broadcast and the post-answer hooks
 
     Raises:
-        - HTTPException 422 if notification_id is not a well-formed UUID. This
-          case used to be a 500, a client error reported as a server error,
-          and is the reason the parse now happens before the DB is opened.
+        - HTTPException 403 api_key_yes_refused for an API-key yes on an approved_job card; nothing is stored
+        - HTTPException 422 if notification_id is not a well-formed UUID, parsed before the DB is opened
         - HTTPException 404 if the notification does not exist
         - HTTPException 403 if the caller is not the notification's addressee
           (`recipient_id`); nothing is written. This runs after the 404 and before the
@@ -967,6 +987,13 @@ def _submit_response_sync( notification_id, response_value, answered_by=None, in
         sender_id           = notification.sender_id
         sender_persona      = notification.sender_persona
         response_options    = notification.response_options
+        card_kind           = notification.payload.get( "kind" ) if isinstance( notification.payload, dict ) else None
+
+        if not dismissed:
+            from cosa.rest.approved_jobs import answer_door_refusal
+            refusal = answer_door_refusal( card_kind, response_value, answered_by )
+            if refusal is not None:
+                raise HTTPException( status_code=403, detail=refusal )
 
         if dismissed:
             # Settled here, not by the client staying silent: a pending card would time out and take its default.
@@ -993,6 +1020,7 @@ def _submit_response_sync( notification_id, response_value, answered_by=None, in
                 "sender_id"        : sender_id,
                 "sender_persona"   : sender_persona,
                 "response_options" : response_options,
+                "card_kind"        : card_kind,
             }
 
         # The held object is stale; only a refresh shows whether another writer moved the card.
@@ -1042,7 +1070,7 @@ def _mark_answer_delivered_sync( notification_id ):
 async def notify_user(
     authenticated_user_id: Annotated[str, Depends(require_api_key_or_jwt)],
     message: str = Query(..., description="Notification message text"),
-    type: str = Query("custom", description="Notification type (task, progress, alert, custom)"),
+    type: str = Query("custom", description="Notification type (task, progress, alert, custom, info)"),
     direction: str = Query("ai_to_human", description="Communication direction (provenance axis, orthogonal to type): human_to_ai | ai_to_ai | ai_to_human. Defaults to ai_to_human (AI speaking to the user)."),
     priority: str = Query("medium", description="Priority level (low, medium, high, urgent)"),
     target_user: str = Query(..., description="Target user email address (required - configure in CLI config or pass explicitly)"),
@@ -1076,7 +1104,7 @@ async def notify_user(
     Requires:
         - Valid API key (X-API-Key) or Bearer JWT (validated by require_api_key_or_jwt)
         - message is non-empty after stripping whitespace
-        - type is one of: task, progress, alert, custom
+        - type is one of: task, progress, alert, custom, info
         - priority is one of: low, medium, high, urgent
         - target_user is a valid email address
         - If response_requested=True: response_type must be "yes_no" or "open_ended"
@@ -1117,7 +1145,7 @@ async def notify_user(
     # subsystem rather than as ad-hoc top-level WS events. See:
     # src/rnd/v0.1.7/2026.04.29-ws-event-cleanup-to-custom-notification-types/01-design.md
     valid_types = [
-        "task", "progress", "alert", "custom", "user_initiated_message", "session_topic",
+        "task", "progress", "alert", "custom", "info", "user_initiated_message", "session_topic",
         "voice_persona_assigned", "voice_persona_released", "speakerphone_changed",
         "commons_broadcast_ack", "commons_answer_received", "commons_activity",
         "commons_question_received",
@@ -1432,6 +1460,7 @@ async def notify_user(
                         "connection_count"   : 1,
                         "delivered"          : True,
                         "delivery_path"      : "cc-listener",
+                        "notification_id"    : db_notification_id,
                         "listener_session"   : listener_sid,
                     }
                     # Cache for idempotency
@@ -1467,6 +1496,9 @@ async def notify_user(
                     # caller had no cheap way to tell. This field is that way.
                     "delivered"          : False,
                     "delivery_path"      : None,
+                    # The row above is stored all the same. A sender that shows its own message needs
+                    # the id, so that entry and the one a reload loads are the same entry.
+                    "notification_id"    : db_notification_id,
                 }
                 # Cache for idempotency (retries will get the same response without re-persisting)
                 if idempotency_key:
@@ -1538,6 +1570,7 @@ async def notify_user(
                 # question a caller actually has; the offline path returns False.
                 "delivered"          : True,
                 "delivery_path"      : "queue",
+                "notification_id"    : db_notification_id,
             }
             # Cache for idempotency
             if idempotency_key:
@@ -2074,7 +2107,7 @@ async def submit_notification_response(
     Raises:
         - HTTPException with 401 if the caller sent no credential or a bad one
         - HTTPException with 404 if notification not found
-        - HTTPException with 403 if the caller's user is not the notification's addressee
+        - HTTPException with 403 for a caller not the addressee, or api_key_yes_refused for an approved_job key yes
         - HTTPException with 400 if notification already responded/expired (outside grace period)
         - HTTPException with 500 for update failures
 
@@ -2219,6 +2252,14 @@ async def submit_notification_response(
                 print( f"[MEANING] {notification_id}: queued" )
         except Exception as meaning_error:
             print( f"[MEANING] ⚠️ Labelling enqueue error (non-fatal): {meaning_error}" )
+
+        # ---- Approved-job door: a yes on an approved_job card starts its job on its own thread ----
+        try:
+            from cosa.rest.approved_jobs import start_after_answer
+            started = start_after_answer( notification_id, submit_result.get( "card_kind" ) )
+            if started[ "queued" ]: print( f"[APPROVED-JOBS] {notification_id}: start queued" )
+        except Exception as start_error:
+            print( f"[APPROVED-JOBS] ⚠️ Start hook error for card {notification_id} (non-fatal): {start_error}" )
 
         # Task 2: Signal waiting SSE stream (if it exists)
         if notification_id in pending_responses:
@@ -3553,6 +3594,73 @@ async def get_senders_with_activity(
         )
 
 
+def _parse_conversation_anchor( anchor: Optional[str] ) -> Optional[datetime]:
+    """
+    Parse the optional ISO anchor of a conversation window.
+
+    Requires:
+        - anchor is an ISO timestamp, with an optional trailing Z, or empty or None
+
+    Ensures:
+        - Returns None when anchor is empty or None
+        - Otherwise returns the parsed datetime, reading a trailing Z as UTC
+
+    Raises:
+        - HTTPException with 400 when the stamp does not parse
+    """
+    if not anchor:
+        return None
+    try:
+        return datetime.fromisoformat( anchor.replace( 'Z', '+00:00' ) )
+    except ValueError:
+        raise HTTPException(
+            status_code = 400,
+            detail      = f"Invalid anchor timestamp format: {anchor}"
+        )
+
+
+def _notification_row( notif, tz ) -> Dict[ str, Any ]:
+    """
+    Turn one notification into the 19-field dict the conversation endpoints return.
+
+    Requires:
+        - notif is a Notification
+        - tz is a tzinfo, the configured app zone
+
+    Ensures:
+        - Returns the same 19 keys, in the same order, for every notification
+        - each time is converted to tz and given as ISO-8601 text, or None when unset
+        - created_at and timestamp are the same value; time_display is created_at as "HH:MM TZ" in tz, or None
+
+    Returns:
+        The row dict
+    """
+    def format_ts( dt ):
+        return None if dt is None else dt.astimezone( tz ).isoformat()
+
+    return {
+        "id"                 : str( notif.id ),
+        "sender_id"          : notif.sender_id,
+        "message"            : notif.message,
+        "title"              : notif.title,
+        "type"               : notif.type,
+        "priority"           : notif.priority,
+        "state"              : notif.state,
+        "is_hidden"          : notif.is_hidden,
+        "abstract"           : notif.abstract,
+        "created_at"         : format_ts( notif.created_at ),
+        "delivered_at"       : format_ts( notif.delivered_at ),
+        "responded_at"       : format_ts( notif.responded_at ),
+        "response_requested" : notif.response_requested,
+        "response_type"      : notif.response_type,
+        "response_value"     : notif.response_value,
+        "job_id"             : notif.job_id,
+        "progress_group_id"  : notif.progress_group_id,
+        "timestamp"          : format_ts( notif.created_at ),
+        "time_display"       : None if notif.created_at is None else notif.created_at.astimezone( tz ).strftime( '%H:%M %Z' )
+    }
+
+
 @router.get(
     "/notifications/conversation/{sender_id}/{user_email}",
     summary      = "Get sender conversation",
@@ -3611,32 +3719,10 @@ async def get_sender_conversation(
 
         user_id = uuid.UUID( user_data["id"] ) if isinstance( user_data["id"], str ) else user_data["id"]
 
-        # Parse anchor timestamp if provided
-        anchor_dt = None
-        if anchor:
-            try:
-                anchor_dt = datetime.fromisoformat( anchor.replace( 'Z', '+00:00' ) )
-            except ValueError:
-                raise HTTPException(
-                    status_code = 400,
-                    detail      = f"Invalid anchor timestamp format: {anchor}"
-                )
+        anchor_dt = _parse_conversation_anchor( anchor )
 
-        # Get timezone from configuration for consistent timestamp serialization
-        config_mgr = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
-        timezone_name = get_app_timezone( config_mgr )
-        tz = zoneinfo.ZoneInfo( timezone_name )
-
-        # Helper to convert timestamp to local timezone before serialization
-        def format_ts( dt ):
-            if dt is None:
-                return None
-            return dt.astimezone( tz ).isoformat()
-
-        def format_time_display( dt ):
-            if dt is None:
-                return None
-            return dt.astimezone( tz ).strftime( '%H:%M %Z' )
+        # The configured zone, so every time in the rows is serialized the same way
+        tz = get_app_zone( ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" ) )
 
         with get_db() as session:
             repo = NotificationRepository( session )
@@ -3648,29 +3734,7 @@ async def get_sender_conversation(
             )
 
             # Convert to dict for JSON serialization
-            result = []
-            for notif in notifications:
-                result.append( {
-                    "id"                 : str( notif.id ),
-                    "sender_id"          : notif.sender_id,
-                    "message"            : notif.message,
-                    "title"              : notif.title,
-                    "type"               : notif.type,
-                    "priority"           : notif.priority,
-                    "state"              : notif.state,
-                    "is_hidden"          : notif.is_hidden,
-                    "abstract"           : notif.abstract,
-                    "created_at"         : format_ts( notif.created_at ),
-                    "delivered_at"       : format_ts( notif.delivered_at ),
-                    "responded_at"       : format_ts( notif.responded_at ),
-                    "response_requested" : notif.response_requested,
-                    "response_type"      : notif.response_type,
-                    "response_value"     : notif.response_value,
-                    "job_id"             : notif.job_id,
-                    "progress_group_id"  : notif.progress_group_id,
-                    "timestamp"          : format_ts( notif.created_at ),
-                    "time_display"       : format_time_display( notif.created_at )
-                } )
+            result = [ _notification_row( notif, tz ) for notif in notifications ]
 
             print( f"[NOTIFY] Returning {len( result )} notifications for {sender_id} → {user_email}" )
 
@@ -3737,6 +3801,8 @@ async def delete_sender_conversation( sender_id: str, user_email: str ):
         with get_db() as session:
             repo = NotificationRepository( session )
             deleted_count = repo.delete_by_sender(
+                operator_email       = user_email,
+                session_recipient_id = _session_account_id( sender_id ),
                 sender_id    = sender_id,
                 recipient_id = user_id
             )
@@ -3814,32 +3880,10 @@ async def get_sender_conversation_by_date(
 
         user_id = uuid.UUID( user_data["id"] ) if isinstance( user_data["id"], str ) else user_data["id"]
 
-        # Parse anchor timestamp if provided
-        anchor_dt = None
-        if anchor:
-            try:
-                anchor_dt = datetime.fromisoformat( anchor.replace( 'Z', '+00:00' ) )
-            except ValueError:
-                raise HTTPException(
-                    status_code = 400,
-                    detail      = f"Invalid anchor timestamp format: {anchor}"
-                )
+        anchor_dt = _parse_conversation_anchor( anchor )
 
-        # Get timezone from configuration
-        config_mgr = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
-        timezone_name = get_app_timezone( config_mgr )
-        tz = zoneinfo.ZoneInfo( timezone_name )
-
-        # Helper to convert timestamp to local timezone before serialization
-        def format_ts( dt ):
-            if dt is None:
-                return None
-            return dt.astimezone( tz ).isoformat()
-
-        def format_time_display( dt ):
-            if dt is None:
-                return None
-            return dt.astimezone( tz ).strftime( '%H:%M %Z' )
+        # The configured zone: it groups the rows by day and serializes their times
+        tz = get_app_zone( ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" ) )
 
         with get_db() as session:
             repo = NotificationRepository( session )
@@ -3849,7 +3893,9 @@ async def get_sender_conversation_by_date(
                 anchor        = anchor_dt,
                 window_hours  = hours,
                 include_hidden = include_hidden,
-                timezone_name = timezone_name
+                timezone_name = tz.key,
+                operator_email       = user_email,
+                session_recipient_id = _session_account_id( sender_id )
             )
 
             # Convert to dict for JSON serialization
@@ -3857,27 +3903,11 @@ async def get_sender_conversation_by_date(
             for date_key, notifications in date_groups.items():
                 result[ date_key ] = []
                 for notif in notifications:
-                    result[ date_key ].append( {
-                        "id"                 : str( notif.id ),
-                        "sender_id"          : notif.sender_id,
-                        "message"            : notif.message,
-                        "title"              : notif.title,
-                        "type"               : notif.type,
-                        "priority"           : notif.priority,
-                        "state"              : notif.state,
-                        "is_hidden"          : notif.is_hidden,
-                        "abstract"           : notif.abstract,
-                        "created_at"         : format_ts( notif.created_at ),
-                        "delivered_at"       : format_ts( notif.delivered_at ),
-                        "responded_at"       : format_ts( notif.responded_at ),
-                        "response_requested" : notif.response_requested,
-                        "response_type"      : notif.response_type,
-                        "response_value"     : notif.response_value,
-                        "job_id"             : notif.job_id,
-                        "progress_group_id"  : notif.progress_group_id,
-                        "timestamp"          : format_ts( notif.created_at ),
-                        "time_display"       : format_time_display( notif.created_at )
-                    } )
+                    result[ date_key ].append( _notification_row( notif, tz ) )
+                    # A row from anyone but the card's sender is the operator's own message to it. It is
+                    # handed back on the card it belongs to, marked so the client draws it as sent.
+                    if notif.sender_id != sender_id:
+                        result[ date_key ][ -1 ].update( sender_id=sender_id, operator_sent=True, not_delivered=notif.state == "created" )
 
             total_count = sum( len( v ) for v in result.values() )
             print( f"[NOTIFY] Returning {total_count} notifications in {len( result )} date groups for {sender_id} → {user_email}" )
@@ -3958,6 +3988,8 @@ async def soft_delete_by_date( sender_id: str, user_email: str, date_string: str
         with get_db() as session:
             repo = NotificationRepository( session )
             hidden_count = repo.soft_delete_by_date(
+                operator_email       = user_email,
+                session_recipient_id = _session_account_id( sender_id ),
                 sender_id     = sender_id,
                 recipient_id  = user_id,
                 date_string   = date_string,
@@ -4221,7 +4253,8 @@ def _visible_senders_sync( user_email, hours, include_hidden, exclude_own_jobs )
             activities = repo.get_sender_last_activities_visible(
                 recipient_id   = user_id,
                 include_hidden = include_hidden,
-                exclude_job_ids = exclude_job_ids
+                exclude_job_ids = exclude_job_ids,
+                operator_email  = user_email
             )
 
             # Apply hours filter if specified

@@ -12,11 +12,14 @@
 // the server's answer is the list.
 //
 // All logic is here and takes its browser pieces as arguments, so a test can drive every branch.
+//
+// The two doors are the approved-job door's viewer pair. The old `/api/podcast-proxy/from-viewer` URLs
+// are deleted.
 
 /** The two server doors the page calls. */
-export const CHECK_URL = "/api/podcast-proxy/from-viewer/check";
+export const CHECK_URL = "/api/approved-jobs/from-viewer/check";
 /** The endpoint a confirmed click posts the path and the chosen options to. */
-export const START_URL = "/api/podcast-proxy/from-viewer";
+export const START_URL = "/api/approved-jobs/from-viewer";
 
 /** The event the page fires, with `detail.path`, once it knows it is showing a FILE (not a listing). */
 export const FILE_EVENT = "doc-viewer-file";

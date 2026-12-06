@@ -1,16 +1,16 @@
 ---
 capability: fix-shared-primitives
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.agents.shared.fix_executor.FixExecutor@5dcfbbea82
   - cosa.agents.shared.fix_executor.FixExecutor.execute_fix@4a060ae1d4
   - cosa.agents.shared.fix_executor.register_fix_prompts@1eec1c5893
-  - cosa.agents.shared.git_strategist.GitStrategist.resolve_trust_level@d0d72d8ff8
-  - cosa.agents.shared.git_strategist.GitStrategist.commit_and_pr_single@736ee613a2
-  - cosa.agents.shared.git_strategist.GitStrategist.commit_and_pr_multi@2faed2d084
+  - cosa.agents.shared.git_strategist.GitStrategist.commit_and_pr_single@95bcb7ef56
+  - cosa.agents.shared.git_strategist.GitStrategist.commit_and_pr_multi@9cf0e8e8ff
   - cosa.agents.shared.plan_writer.PlanWriter.write_plan@7642a07cc3
   - cosa.agents.shared.report_writer.ReportWriter.write@a665de39e7
   - cosa.agents.shared.tool_use_summary.summarize_tool_use@dd0edceb77
+  - cosa.agents.shared.git_strategist.require_git_strategy@4cb76dd70d
 ---
 # Shared fix primitives
 
@@ -29,9 +29,9 @@ Both [[fix-expediter-bfe]] and [[fix-expediter-tfe]] use these: a coder and test
 - Any other error comes back as a failed result; a safety-limit error also sends an urgent notification.
 
 ## GitStrategist
-- `resolve_trust_level` returns 1 when the proxy is missing or anything goes wrong; otherwise it returns the level read from the proxy's trust tracker.
-- Below level 3, the commits stay on the current branch (`commit_only`). At 3 and above, `commit_and_pr_single` makes a fix branch. Its `push_enabled` flag is false unless the caller passes it. With it false the fix is committed on the branch and nothing is pushed. No pull request opens, the original branch is restored and `error` names the INI key. With it true it commits and pushes, then opens a pull request through `gh`, and after any PR failure the result is `branch_only`.
-- `commit_and_pr_single` makes one commit. `commit_and_pr_multi` is what TFE uses: one commit per cluster, and a pull request only at level 3 and above after a successful push. It pushes with `GitOps.push_branch`, only when `push_enabled` is true. Otherwise it returns `commit_only` with `error` set, restores the original branch and opens no pull request.
+- The caller passes `git_strategy`, one of `commit` or `branch_and_pr`. BFE and TFE read it from their own INI key, `bug fix expediter git strategy` and `test fix expediter git strategy`, default `commit`. `require_git_strategy` refuses any other value by key name when the job starts.
+- `commit` keeps the commits on the current branch (`commit_only`). With `branch_and_pr`, `commit_and_pr_single` makes a fix branch. Its `push_enabled` flag is false unless the caller passes it. With it false the fix is committed on the branch and nothing is pushed. No pull request opens, the original branch is restored and `error` names the INI key. With it true it commits and pushes, then opens a pull request through `gh`, and after any PR failure the result is `branch_only`.
+- `commit_and_pr_single` makes one commit. `commit_and_pr_multi` is what TFE uses: one commit per cluster, and a pull request only under `branch_and_pr` after a successful push. It pushes with `GitOps.push_branch`, only when `push_enabled` is true. Otherwise it returns `commit_only` with `error` set, restores the original branch and opens no pull request.
 - Both return a dict with an `error` field instead of raising.
 
 ## Plan and report files

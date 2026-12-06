@@ -10,11 +10,15 @@ from datetime import datetime, timedelta, timezone
 import uuid
 
 from sqlalchemy.orm import Session, aliased
-from sqlalchemy import func, desc, case
+from sqlalchemy import func, desc, case, and_, or_
 
-from cosa.rest.postgres_models import Notification
+from cosa.rest.postgres_models import Notification, User
 from cosa.rest.db.repositories.base import BaseRepository
 from cosa.utils.notification_utils import is_dismissed
+
+# Cards a later request reads back by id: the task store reads an un-park card when a manager cites it, and the
+# approved-job door reads its card to start the job. Clearing a conversation hides these and keeps the row (bug cfb44e86).
+APPROVAL_CARD_KINDS = ( "unpark_ask", "approved_job" )
 
 
 class NotificationRepository( BaseRepository[Notification] ):
@@ -117,7 +121,7 @@ class NotificationRepository( BaseRepository[Notification] ):
             - sender_id: Sender identifier (e.g., claude.code@lupin.deepily.ai)
             - recipient_id: Valid user UUID
             - message: Notification message text
-            - type: Notification type (task, progress, alert, custom)
+            - type: Notification type (task, progress, alert, custom, info)
             - priority: Priority level (urgent, high, medium, low)
 
         Ensures:
@@ -180,35 +184,54 @@ class NotificationRepository( BaseRepository[Notification] ):
             - an answered, expired or older-park card is not returned
             - returns None when there is none
         """
-        return self.session.query( Notification ).filter(
+        return self._newest_live_card(
+            now,
             Notification.payload[ "kind" ].astext    == "unpark_ask",
             Notification.payload[ "task_id" ].astext == str( task_id ),
             Notification.created_at                  >  parked_since,
+        )
+
+    def _newest_live_card( self, now: datetime, *filters ) -> Optional[Notification]:
+        """
+        The newest card that matches filters and is still waiting for an answer.
+
+        Requires:
+            - filters are the caller's own column conditions naming which card; now is aware
+
+        Ensures:
+            - a card is live while it asked a question, is created or delivered, has not expired and is not hidden
+            - a card hidden by a clear is never live, so it cannot block a new ask the operator would see
+            - the caller's filters and the four live conditions go to one filter call, the caller's first
+            - returns the newest such card by created_at, or None when there is none
+        """
+        return self.session.query( Notification ).filter(
+            *filters,
             Notification.response_requested.is_( True ),
             Notification.state.in_( ( "created", "delivered" ) ),
-            Notification.expires_at                  >  now,
+            Notification.expires_at > now,
+            Notification.is_hidden.is_( False ),
         ).order_by( desc( Notification.created_at ) ).first()
 
-    def find_live_podcast_card( self, kind: str, scope_path: str, sha256: str, now: datetime ) -> Optional[Notification]:
+    def find_live_podcast_card( self, kind: str, scope_path: str, sha256: str, now: datetime, job_kind: str ) -> Optional[Notification]:
         """
         The newest podcast card for this file and these bytes that is still waiting for an answer.
 
         Requires:
             - kind is the card kind the server writes; scope_path and sha256 name the file as the card stored them; now is aware
+            - job_kind is the registry kind an approved-job card stores
 
         Ensures:
-            - matches only a card whose server-written payload carries this kind, path and hash
+            - matches only a card whose server-written payload carries this kind, job kind, path and hash
             - a card is live while it asked a question, is created or delivered, and has not expired
             - an answered or expired card is not returned; returns None when there is none
         """
-        return self.session.query( Notification ).filter(
+        return self._newest_live_card(
+            now,
             Notification.payload[ "kind" ].astext       == kind,
+            Notification.payload[ "job_kind" ].astext   == job_kind,
             Notification.payload[ "scope_path" ].astext == scope_path,
             Notification.payload[ "sha256" ].astext     == sha256,
-            Notification.response_requested.is_( True ),
-            Notification.state.in_( ( "created", "delivered" ) ),
-            Notification.expires_at                     >  now,
-        ).order_by( desc( Notification.created_at ) ).first()
+        )
 
     def get_by_recipient( self, recipient_id: uuid.UUID, limit: int = 100, offset: int = 0 ) -> List[Notification]:
         """
@@ -229,6 +252,27 @@ class NotificationRepository( BaseRepository[Notification] ):
         ).order_by(
             desc( Notification.created_at )
         ).limit( limit ).offset( offset ).all()
+
+    def _dm_base_query( self, recipient_id, recipient_session ):
+        """
+        Build the query both peer-DM reads start from: this account's visible peer DMs.
+
+        Requires:
+            - recipient_id is a user UUID; recipient_session is None or an 8-character session hash
+
+        Ensures:
+            - returns a Notification query filtered to this account, direction 'ai_to_ai' and not hidden
+            - when recipient_session is given, also to rows whose job_id equals it
+            - the job_id clause is only ever added beside the ai_to_ai clause, because job_id names a recipient session only on peer DMs
+        """
+        query = self.session.query( Notification ).filter(
+            Notification.recipient_id == recipient_id,
+            Notification.direction    == "ai_to_ai",
+            Notification.is_hidden    == False
+        )
+        if recipient_session is not None:
+            query = query.filter( Notification.job_id == recipient_session )
+        return query
 
     def get_dm_thread(
         self,
@@ -264,14 +308,7 @@ class NotificationRepository( BaseRepository[Notification] ):
         Returns:
             List of Notification instances in chronological order
         """
-        query = self.session.query( Notification ).filter(
-            Notification.recipient_id == recipient_id,
-            Notification.thread_id    == thread_id,
-            Notification.direction    == "ai_to_ai",
-            Notification.is_hidden    == False
-        )
-        if recipient_session is not None:
-            query = query.filter( Notification.job_id == recipient_session )
+        query = self._dm_base_query( recipient_id, recipient_session ).filter( Notification.thread_id == thread_id )
         if since is not None:
             query = query.filter( Notification.created_at > since )
         return query.order_by(
@@ -283,10 +320,12 @@ class NotificationRepository( BaseRepository[Notification] ):
         recipient_id: uuid.UUID,
         since: Optional[datetime] = None,
         limit: int = 50,
-        recipient_session: Optional[str] = None
+        recipient_session: Optional[str] = None,
+        order: str = "desc",
+        after_id: Optional[uuid.UUID] = None
     ) -> List[Notification]:
         """
-        Load the peer-DM inbox, newest first (the `/api/dm/list` no-thread read and poll).
+        Load the peer-DM inbox for the `/api/dm/list` read and poll, newest first by default.
 
         `recipient_id` scopes to a service account, not an addressee: routers/dm.py stores every DM under the sender's own
         account, so one pool holds the whole fleet. Only `recipient_session` narrows, by matching `job_id`.
@@ -299,26 +338,41 @@ class NotificationRepository( BaseRepository[Notification] ):
               session hash restricting rows to those addressed to it. `job_id` holds a recipient session only for
               direction 'ai_to_ai', so never reuse this filter without that clause. It is cut to 8 characters, so it is
               a prefix match and two sessions sharing 8 hex characters are indistinguishable, an accepted limit
+            - order: "desc" (default, newest first) or "asc" (oldest first); the caller validates it
+            - after_id: None, or the id of the last row of the previous ascending page. Honoured only
+              with order="asc" and a `since`, where ( since, after_id ) is a cursor
 
         Ensures:
             - returns ai_to_ai, non-hidden rows for this account
             - when recipient_session is given, only rows whose job_id equals it
             - when recipient_session is None, behavior is unchanged (account-wide),
               which is what keeps the existing client-side-filtering hook working
-            - when since is set, only rows strictly newer than `since`
-            - ordered by created_at descending (newest first — inbox order)
+            - when since is set and after_id is not, only rows strictly newer than `since`
+            - order="desc": ordered by created_at descending (newest first — inbox order), as before
+            - order="asc": ordered by ( created_at, id ) ascending. With both since and after_id, a row
+              is returned when created_at > since, or created_at == since and id > after_id, so rows
+              sharing the boundary created_at are neither skipped nor repeated across pages
             - honors limit
 
         Returns:
-            List of Notification instances, newest first
+            List of Notification instances, newest first (desc) or oldest first (asc)
+
+        A `since` on its own is a strict "newer than". Paging forward with it alone loses every row that shares the
+        last row's created_at but fell past the page edge, and a ">=" would repeat them instead. The id breaks the tie,
+        so ( created_at, id ) is a total order and the pair is an exact cursor into it.
         """
-        query = self.session.query( Notification ).filter(
-            Notification.recipient_id == recipient_id,
-            Notification.direction    == "ai_to_ai",
-            Notification.is_hidden    == False
-        )
-        if recipient_session is not None:
-            query = query.filter( Notification.job_id == recipient_session )
+        query = self._dm_base_query( recipient_id, recipient_session )
+        if order == "asc":
+            if since is not None and after_id is not None:
+                query = query.filter( or_(
+                    Notification.created_at > since,
+                    and_( Notification.created_at == since, Notification.id > after_id )
+                ) )
+            elif since is not None:
+                query = query.filter( Notification.created_at > since )
+            return query.order_by(
+                Notification.created_at, Notification.id
+            ).limit( limit ).all()
         if since is not None:
             query = query.filter( Notification.created_at > since )
         return query.order_by(
@@ -403,33 +457,99 @@ class NotificationRepository( BaseRepository[Notification] ):
                 window_hours = 24
             )
         """
-        # If no anchor provided, find sender's last activity
+        anchor = self._resolve_conversation_anchor( sender_id, recipient_id, anchor )
         if anchor is None:
-            last_activity = self.session.query(
-                func.max( Notification.created_at )
-            ).filter(
-                Notification.sender_id == sender_id,
-                Notification.recipient_id == recipient_id,
-                Notification.type.notin_( self.NON_CONVERSATION_TYPES )
-            ).scalar()
+            return []  # No notifications from this sender
 
-            if last_activity is None:
-                return []  # No notifications from this sender
+        return self._conversation_window_rows( sender_id, recipient_id, anchor, window_hours, include_hidden=True )
 
-            anchor = last_activity
+    def _resolve_conversation_anchor(
+        self,
+        sender_id: str,
+        recipient_id: uuid.UUID,
+        anchor: Optional[datetime],
+        sent: Optional[list] = None
+    ) -> Optional[datetime]:
+        """
+        Resolve the anchor of a conversation window.
 
-        # Calculate window start
+        Requires:
+            - sender_id, recipient_id: the conversation's sender and the viewing user
+            - anchor: a timestamp to use as given, or None to find one
+            - sent: criteria from _operator_message_criteria, or None
+
+        Ensures:
+            - A given anchor is returned unchanged
+            - Otherwise returns the sender's last activity; with sent, the later of that and the operator's last send
+            - Returns None when there is no such activity
+
+        Returns:
+            The anchor, or None
+        """
+        if anchor is not None:
+            return anchor
+
+        last_activity = self.session.query(
+            func.max( Notification.created_at )
+        ).filter(
+            Notification.sender_id == sender_id,
+            Notification.recipient_id == recipient_id,
+            Notification.type.notin_( self.NON_CONVERSATION_TYPES )
+        ).scalar()
+
+        if sent is not None:
+            last_sent     = self.session.query( func.max( Notification.created_at ) ).filter( *sent ).scalar()
+            last_activity = max( ( t for t in ( last_activity, last_sent ) if t is not None ), default=None )
+
+        return last_activity
+
+    def _conversation_window_rows(
+        self,
+        sender_id: str,
+        recipient_id: uuid.UUID,
+        anchor: datetime,
+        window_hours: int,
+        include_hidden: bool,
+        sent: Optional[list] = None
+    ) -> List[Notification]:
+        """
+        Load the rows of a conversation window, oldest first.
+
+        Requires:
+            - anchor: a resolved timestamp
+            - sent: criteria from _operator_message_criteria, or None
+
+        Ensures:
+            - Returns the sender's rows in [anchor - window_hours, anchor]
+            - With sent, adds the operator's sends from the window start with no upper bound,
+              because the anchor is the session's last message and a send can follow it
+            - Hidden rows are left out unless include_hidden
+            - Ordered by created_at ascending
+
+        Returns:
+            List of Notification instances
+        """
         window_start = anchor - timedelta( hours=window_hours )
 
-        return self.session.query( Notification ).filter(
+        query = self.session.query( Notification ).filter(
             Notification.sender_id == sender_id,
             Notification.recipient_id == recipient_id,
             Notification.type.notin_( self.NON_CONVERSATION_TYPES ),
             Notification.created_at >= window_start,
             Notification.created_at <= anchor
-        ).order_by(
-            Notification.created_at.asc()  # Oldest first - insertBefore prepends newest to top
-        ).all()
+        )
+        if not include_hidden:
+            query = query.filter( Notification.is_hidden == False )
+
+        notifications = query.order_by( Notification.created_at.asc() ).all()  # Oldest first - insertBefore prepends newest to top
+
+        if sent is not None:
+            sent_query = self.session.query( Notification ).filter( *sent, Notification.created_at >= window_start )
+            if not include_hidden:
+                sent_query = sent_query.filter( Notification.is_hidden == False )
+            notifications = sorted( notifications + sent_query.all(), key=lambda n: n.created_at )
+
+        return notifications
 
     def update_state( self, notification_id: uuid.UUID, new_state: str ) -> Optional[Notification]:
         """
@@ -904,7 +1024,7 @@ class NotificationRepository( BaseRepository[Notification] ):
         # Ensure every input job_id is in the result, even with zero count
         return { job_id: counts.get( job_id, 0 ) for job_id in job_ids }
 
-    def delete_by_sender( self, sender_id: str, recipient_id: uuid.UUID ) -> int:
+    def delete_by_sender( self, sender_id: str, recipient_id: uuid.UUID, operator_email: Optional[str] = None, session_recipient_id: Optional[uuid.UUID] = None ) -> int:
         """
         Delete all notifications from a sender for a recipient.
 
@@ -913,8 +1033,10 @@ class NotificationRepository( BaseRepository[Notification] ):
             - recipient_id: Valid user UUID
 
         Ensures:
-            - All notifications matching sender_id and recipient_id deleted
-            - Returns count of deleted notifications
+            - All notifications matching sender_id and recipient_id are deleted, except approval cards
+            - an approval card (a payload kind in APPROVAL_CARD_KINDS) is hidden instead, so its id still resolves
+            - With operator_email and session_recipient_id, the operator's messages to that session are deleted too
+            - Returns the count of rows taken out of the conversation, hidden or deleted
 
         Returns:
             Number of notifications deleted
@@ -928,13 +1050,72 @@ class NotificationRepository( BaseRepository[Notification] ):
                 )
                 print( f"Deleted {count} notifications" )
         """
-        deleted = self.session.query( Notification ).filter(
-            Notification.sender_id == sender_id,
-            Notification.recipient_id == recipient_id
-        ).delete()
+        deleted = self._hide_cards_and_delete_the_rest(
+            self.session.query( Notification ).filter(
+                Notification.sender_id == sender_id,
+                Notification.recipient_id == recipient_id
+            )
+        )
+
+        sent = self._operator_message_criteria( sender_id, operator_email, session_recipient_id )
+        if sent is not None:
+            deleted += self.session.query( Notification ).filter( *sent ).delete()
 
         self.session.flush()
         return deleted
+
+    @staticmethod
+    def _is_approval_card():
+        """
+        The condition that picks out an approval card.
+
+        Ensures:
+            - true for a row whose payload kind is in APPROVAL_CARD_KINDS
+            - false, never NULL, for a row with no payload or no kind, so negating it selects that row
+        """
+        return func.coalesce( Notification.payload[ "kind" ].astext, "" ).in_( APPROVAL_CARD_KINDS )
+
+    def _hide_cards_and_delete_the_rest( self, query ):
+        """
+        Take every row of a query out of view: hide the approval cards and delete the others.
+
+        Requires:
+            - query selects Notification rows
+
+        Ensures:
+            - each approval card in it has is_hidden set and is kept
+            - every other row in it is deleted
+            - returns the number of rows hidden plus the number deleted
+        """
+        hidden  = query.filter( self._is_approval_card() ).update( { Notification.is_hidden: True }, synchronize_session="fetch" )
+        deleted = query.filter( ~self._is_approval_card() ).delete( synchronize_session="fetch" )
+        return hidden + deleted
+
+    @staticmethod
+    def _operator_message_criteria( card_sender_id: str, operator_email: Optional[str], session_recipient_id: Optional[uuid.UUID] ) -> Optional[list]:
+        """
+        Build the filter for the messages an operator sent to the session behind a sender card.
+
+        Such a row is filed the other way round. Its sender is the operator and its recipient is the
+        session's account. Its job_id is the card's 8-character suffix.
+
+        Requires:
+            - card_sender_id is a sender identifier, with or without a "#suffix"
+
+        Ensures:
+            - returns None when there is no operator, no session account or no suffix
+            - otherwise returns filter criteria that match only that operator's messages to that session
+            - a row that never reached anyone (state 'created') matches too
+        """
+        suffix = card_sender_id.partition( "#" )[ 2 ]
+        if not operator_email or session_recipient_id is None or not suffix:
+            return None
+        return [
+            Notification.type == "user_initiated_message",
+            Notification.sender_id == operator_email,
+            Notification.recipient_id == session_recipient_id,
+            Notification.job_id == suffix
+        ]
 
     def get_sender_conversations_by_date(
         self,
@@ -944,7 +1125,9 @@ class NotificationRepository( BaseRepository[Notification] ):
         window_hours: int = 168,  # Default 7 days
         include_hidden: bool = False,
         *,
-        timezone_name: str
+        timezone_name: str,
+        operator_email: Optional[str] = None,
+        session_recipient_id: Optional[uuid.UUID] = None
     ) -> Dict[str, List[Notification]]:
         """
         Load conversation grouped by date (ISO format).
@@ -956,8 +1139,11 @@ class NotificationRepository( BaseRepository[Notification] ):
             - window_hours: Hours before anchor to include (default: 168 = 7 days)
             - include_hidden: Whether to include hidden notifications (default: False)
             - timezone_name: IANA timezone for date grouping, required: the caller passes the configured zone
+            - operator_email, session_recipient_id: give both to include what the operator sent to this session
 
         Ensures:
+            - The operator's messages are included from the window start with no upper bound, because
+              the anchor is the session's last message and a send can follow it
             - Returns dict of date_string -> list of notifications
             - Date keys sorted descending (newest first)
             - Each date key is ISO format (YYYY-MM-DD) in specified timezone
@@ -976,38 +1162,13 @@ class NotificationRepository( BaseRepository[Notification] ):
         """
         import zoneinfo
 
-        # If no anchor provided, find sender's last activity
+        sent = self._operator_message_criteria( sender_id, operator_email, session_recipient_id )
+
+        anchor = self._resolve_conversation_anchor( sender_id, recipient_id, anchor, sent )
         if anchor is None:
-            last_activity = self.session.query(
-                func.max( Notification.created_at )
-            ).filter(
-                Notification.sender_id == sender_id,
-                Notification.recipient_id == recipient_id,
-                Notification.type.notin_( self.NON_CONVERSATION_TYPES )
-            ).scalar()
+            return {}  # No notifications from this sender
 
-            if last_activity is None:
-                return {}  # No notifications from this sender
-
-            anchor = last_activity
-
-        # Calculate window start
-        window_start = anchor - timedelta( hours=window_hours )
-
-        # Build query
-        query = self.session.query( Notification ).filter(
-            Notification.sender_id == sender_id,
-            Notification.recipient_id == recipient_id,
-            Notification.type.notin_( self.NON_CONVERSATION_TYPES ),
-            Notification.created_at >= window_start,
-            Notification.created_at <= anchor
-        )
-
-        # Filter hidden unless explicitly requested
-        if not include_hidden:
-            query = query.filter( Notification.is_hidden == False )
-
-        notifications = query.order_by( Notification.created_at.asc() ).all()
+        notifications = self._conversation_window_rows( sender_id, recipient_id, anchor, window_hours, include_hidden, sent )
 
         # Group by date in specified timezone
         tz = zoneinfo.ZoneInfo( timezone_name )
@@ -1031,7 +1192,9 @@ class NotificationRepository( BaseRepository[Notification] ):
         recipient_id: uuid.UUID,
         date_string: str,
         *,
-        timezone_name: str
+        timezone_name: str,
+        operator_email: Optional[str] = None,
+        session_recipient_id: Optional[uuid.UUID] = None
     ) -> int:
         """
         Soft delete all notifications for a sender on a specific date.
@@ -1044,6 +1207,7 @@ class NotificationRepository( BaseRepository[Notification] ):
 
         Ensures:
             - Sets is_hidden=True for all matching notifications
+            - With operator_email and session_recipient_id, hides that day's messages to the session too
             - Uses timezone-aware date boundaries
             - Returns count of hidden notifications
 
@@ -1078,6 +1242,15 @@ class NotificationRepository( BaseRepository[Notification] ):
             Notification.created_at <= day_end,
             Notification.is_hidden == False  # Only hide visible ones
         ).update( { "is_hidden": True }, synchronize_session="fetch" )
+
+        sent = self._operator_message_criteria( sender_id, operator_email, session_recipient_id )
+        if sent is not None:
+            updated += self.session.query( Notification ).filter(
+                *sent,
+                Notification.created_at >= day_start,
+                Notification.created_at <= day_end,
+                Notification.is_hidden == False
+            ).update( { "is_hidden": True }, synchronize_session="fetch" )
 
         self.session.flush()
         return updated
@@ -1154,7 +1327,8 @@ class NotificationRepository( BaseRepository[Notification] ):
         self,
         recipient_id: uuid.UUID,
         include_hidden: bool = False,
-        exclude_job_ids: Optional[List[str]] = None
+        exclude_job_ids: Optional[List[str]] = None,
+        operator_email: Optional[str] = None
     ) -> List[Dict]:
         """
         Get last activity timestamp per sender for a recipient (excluding hidden).
@@ -1163,8 +1337,11 @@ class NotificationRepository( BaseRepository[Notification] ):
             - recipient_id: Valid user UUID
             - include_hidden: Whether to include hidden notifications in counts
             - exclude_job_ids: Optional list of job IDs to exclude (for "not mine" filtering)
+            - operator_email: give it to count what the user sent to sessions
 
         Ensures:
+            - With operator_email, a session the user sent to is listed even with no row of its own
+            - A send is never counted as new, and the "not mine" filter leaves sends out
             - Returns list of {sender_id, last_activity, notification_count, new_count}
             - Excludes NON_CONVERSATION_TYPES, so a seat never appears in the operator
               focus bar purely for having acked a broadcast
@@ -1238,7 +1415,7 @@ class NotificationRepository( BaseRepository[Notification] ):
             desc( func.max( Notification.created_at ) )
         ).all()
 
-        return [
+        senders = [
             {
                 "sender_id"     : row.sender_id,
                 "last_activity" : row.last_activity,
@@ -1247,6 +1424,59 @@ class NotificationRepository( BaseRepository[Notification] ):
             }
             for row in results
         ]
+        if operator_email is None or exclude_job_ids is not None:
+            return senders
+
+        return self._with_operator_sends( senders, recipient_id, operator_email, include_hidden )
+
+    def _with_operator_sends( self, senders: List[Dict], recipient_id: uuid.UUID, operator_email: str, include_hidden: bool ) -> List[Dict]:
+        """
+        Merge the sessions a user has sent to into that user's sender list.
+
+        A stored send names its session by the receiving account and the job_id. The card id is that
+        account's email, "#" and the job_id.
+
+        Requires:
+            - senders is the list built from the sessions' own rows
+            - recipient_id and operator_email name the same user
+
+        Ensures:
+            - a listed session gains the sends in its count and its last activity
+            - an unlisted one is added with no new rows
+            - a reaped session is not added
+            - returns the list ordered by last_activity, most recent first
+        """
+        query = self.session.query(
+            User.email,
+            Notification.job_id,
+            func.max( Notification.created_at ).label( "last_activity" ),
+            func.count( Notification.id ).label( "notification_count" )
+        ).join( User, User.id == Notification.recipient_id ).filter(
+            Notification.type == "user_initiated_message",
+            Notification.sender_id == operator_email,
+            Notification.job_id.isnot( None )
+        )
+        if not include_hidden:
+            query = query.filter( Notification.is_hidden == False )
+
+        reaped = { row.sender_id for row in self.session.query( Notification.sender_id ).filter(
+            Notification.recipient_id == recipient_id,
+            Notification.type == "session_reaped"
+        ) }
+
+        by_sender = { entry[ "sender_id" ]: entry for entry in senders }
+        for row in query.group_by( User.email, Notification.job_id ).all():
+            card_id = f"{row.email}#{row.job_id}"
+            if card_id in reaped:
+                continue
+            entry = by_sender.get( card_id )
+            if entry is None:
+                by_sender[ card_id ] = { "sender_id": card_id, "last_activity": row.last_activity, "count": row.notification_count, "new_count": 0 }
+            else:
+                entry[ "count" ]        += row.notification_count
+                entry[ "last_activity" ] = max( entry[ "last_activity" ], row.last_activity )
+
+        return sorted( by_sender.values(), key=lambda entry: entry[ "last_activity" ], reverse=True )
 
     def get_active_conversation( self, recipient_id: uuid.UUID ) -> Optional[ str ]:
         """
@@ -1297,8 +1527,9 @@ class NotificationRepository( BaseRepository[Notification] ):
               and whose job_id is not NULL (system notifications are "mine", not deleted)
 
         Ensures:
-            - All notifications matching filters are permanently deleted
-            - Returns count of deleted notifications
+            - All notifications matching filters are permanently deleted, except approval cards, which are hidden
+            - Without exclude_job_ids, the messages the user sent to sessions are deleted too
+            - Returns the count of rows hidden or deleted
 
         Returns:
             Number of notifications deleted
@@ -1315,10 +1546,12 @@ class NotificationRepository( BaseRepository[Notification] ):
         """
         from datetime import timezone
 
-        # Build base query
-        query = self.session.query( Notification ).filter(
-            Notification.recipient_id == recipient_id
-        )
+        # Build base query. The user's own sent messages are filed under the session's account, so a
+        # plain bulk delete matches them by sender. The "not mine" mode leaves them alone.
+        owned = Notification.recipient_id == recipient_id
+        if exclude_job_ids is None:
+            owned = or_( owned, and_( Notification.sender_id == user_email, Notification.type == "user_initiated_message" ) )
+        query = self.session.query( Notification ).filter( owned )
 
         # Apply time filter if specified
         if hours is not None:
@@ -1336,7 +1569,7 @@ class NotificationRepository( BaseRepository[Notification] ):
         count_before = query.count()
 
         # Delete matching notifications
-        deleted = query.delete( synchronize_session="fetch" )
+        deleted = self._hide_cards_and_delete_the_rest( query )
 
         self.session.flush()
 

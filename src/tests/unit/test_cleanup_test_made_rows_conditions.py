@@ -28,14 +28,6 @@ RULE = { rule.table : rule for rule in cl.RULES }
 UID  = "46d9bd4a-fefb-48e1-bfaa-f21806327797"
 
 
-def proxy( job="swe-0a1b2c3d", meta=None, **changes ):
-    """A proxy_decisions row as the dry run writes it, with the named fields changed."""
-    metadata = { "dry_run" : "true", "classified" : "true", "job_id" : job, **( meta or {} ) }
-    return { "domain" : "swe", "data_origin" : "synthetic_generated", "action" : "suggest", "ratification_state" : "pending",
-             "ratified_by" : None, "metadata_json" : json.dumps( metadata ), "sender_id" : f"swe.lead@lupin.deepily.ai#{job}",
-             "reason" : "Dry-run classifier: testing (0.95)", **changes }
-
-
 def audit( **changes ):
     return { "event_type" : "admin_user_delete", "email" : "admin@test.com", "ip_address" : "127.0.0.1", "success" : 1,
              "details" : json.dumps( { "message" : f"Admin deleted user regular@test.com (ID: {UID})" } ), **changes }
@@ -46,26 +38,8 @@ def smoke( kind="task/medium", message="[LUPIN] Normal priority test message", *
              "output_raw" : message, "output_final" : f"[claude_code] {message}", **changes }
 
 
-def trust( **changes ):
-    return { "domain" : "swe", "user_email" : "st-0a1b2c3d@swe.deepily.ai", "total_decisions" : 1,
-             "successful_decisions" : 1, "rejected_decisions" : 0, "trust_level" : 1, **changes }
-
-
 # table : ( rows the rule selects, rows each left out by one condition )
 ROWS = {
-    "proxy_decisions" : ( { "dry" : proxy() }, {
-        "domain"          : proxy( domain="devops" ),
-        "origin"          : proxy( data_origin="organic" ),
-        "action"          : proxy( action="shadow" ),
-        "answered"        : proxy( ratification_state="approved" ),
-        "ratified_by"     : proxy( ratified_by="someone@deepily.ai" ),
-        "not_dry_run"     : proxy( meta={ "dry_run" : "false" } ),
-        "not_classified"  : proxy( meta={ "classified" : "false" } ),
-        "queued_job"      : proxy( job="swe-0a1b2c3d::50c73ba7-36dd-4eaf-a7e2-63256252c84f" ),
-        "other_sender"    : proxy( sender_id="swe.lead@lupin.deepily.ai#swe-ffffffff" ),
-        "other_reason"    : proxy( reason="Looks like testing" ),
-        "in_job_history"  : proxy( job="swe-11111111" ),
-    } ),
     "auth_audit_log" : ( { "deleted" : audit() }, {
         "event"   : audit( event_type="admin_user_update" ),
         "email"   : audit( email="admin@deepily.ai" ),
@@ -81,14 +55,6 @@ ROWS = {
         "type"     : smoke( input_type="go to math" ),
         "solution" : smoke( solution_path_wo_root="/src/conf/x.json" ),
         "pairing"  : smoke( "alert/high" ),
-    } ),
-    "trust_states" : ( { "approved" : trust(), "rejected" : trust( successful_decisions=0, rejected_decisions=1 ) }, {
-        "domain"    : trust( domain="devops" ),
-        "address"   : trust( user_email="someone@deepily.ai" ),
-        "two_total" : trust( total_decisions=2 ),
-        "two_sum"   : trust( rejected_decisions=1 ),
-        "level"     : trust( trust_level=2 ),
-        "real_user" : trust( user_email="st-99999999@swe.deepily.ai" ),
     } ),
 }
 OTHER_TABLES = { "job_history" : [ { "id_hash" : "swe-11111111::50c73ba7" } ], "users" : [ { "email" : "st-99999999@swe.deepily.ai" } ] }

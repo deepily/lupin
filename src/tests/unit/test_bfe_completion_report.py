@@ -58,7 +58,7 @@ class TestBfeCompletionReport:
              patch( "cosa.agents.bug_fix_expediter.config.BugFixExpediterConfig" ) as MockCfg, \
              patch( "cosa.config.configuration_manager.ConfigurationManager" ):
             mock_pkg.return_value = MagicMock( job_type="deep_research", status="failed", model_dump=lambda: {} )
-            MockCfg.from_config.return_value = MagicMock()
+            MockCfg.from_config.return_value = MagicMock( git_strategy="commit" )
 
             result = await bfe._execute()
 
@@ -116,7 +116,7 @@ class TestBfeCompletionReport:
              patch( "cosa.agents.bug_fix_expediter.config.BugFixExpediterConfig" ) as MockCfg, \
              patch( "cosa.config.configuration_manager.ConfigurationManager" ):
             mock_pkg.return_value = MagicMock( job_type="deep_research", status="failed", model_dump=lambda: {} )
-            MockCfg.from_config.return_value = MagicMock()
+            MockCfg.from_config.return_value = MagicMock( git_strategy="commit" )
 
             await bfe._execute()
 
@@ -158,7 +158,7 @@ class TestBfeCompletionReport:
              patch( "cosa.agents.bug_fix_expediter.config.BugFixExpediterConfig" ) as MockCfg, \
              patch( "cosa.config.configuration_manager.ConfigurationManager" ):
             mock_pkg.return_value = MagicMock( job_type="deep_research", status="failed", model_dump=lambda: {} )
-            MockCfg.from_config.return_value = MagicMock()
+            MockCfg.from_config.return_value = MagicMock( git_strategy="commit" )
 
             await bfe._execute()
 
@@ -204,7 +204,7 @@ class TestBfeCompletionReport:
              patch( "cosa.agents.bug_fix_expediter.config.BugFixExpediterConfig" ) as MockCfg, \
              patch( "cosa.config.configuration_manager.ConfigurationManager" ):
             mock_pkg.return_value = MagicMock( job_type="deep_research", status="failed", model_dump=lambda: {} )
-            MockCfg.from_config.return_value = MagicMock()
+            MockCfg.from_config.return_value = MagicMock( git_strategy="commit" )
 
             await bfe._execute()
 

@@ -1,6 +1,6 @@
 ---
 capability: cc-git-guard-envelopes
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - lupin_cli.claude_code.hooks.lib.branch_lock_guard.configured_hooks_dirs@037a3c1155
   - lupin_cli.claude_code.hooks.lib.commit_scope_guard.git_commit_start@d81ee8867a

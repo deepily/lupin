@@ -32,6 +32,7 @@ src/tests/e2e_ui/test_holding_area_plan_approve_both_clients.py
 src/tests/e2e_ui/test_holding_area_group_by_toggle_both_clients.py
 src/tests/e2e_ui/test_layout_mode_toolbar_centering.py
 src/tests/e2e_ui/test_manager_badge_strip.py
+src/tests/e2e_ui/test_multiplexer_action_required_above_content_pane.py
 src/tests/e2e_ui/test_multiplexer_action_required_in_pane.py
 src/tests/e2e_ui/test_multiplexer_auth_bounce.py
 src/tests/e2e_ui/test_multiplexer_broadcast_card.py
@@ -83,7 +84,6 @@ src/tests/e2e_ui/test_selector_altitude_control.py
 src/tests/e2e_ui/test_holding_area_accordion_and_cj_flow_toggles.py
 src/tests/e2e_ui/test_doc_link_pane_is_in_the_viewport_in_vertical.py
 src/tests/e2e_ui/test_doc_link_renders_in_app_without_a_new_page.py
-src/tests/e2e_ui/test_legacy_podcast_card_yes_and_no.py
 src/tests/e2e_ui/test_multiplexer_focus_bar_toggles_row.py
 src/tests/e2e_ui/test_multiplexer_keep_place_toggle_style.py
 src/tests/e2e_ui/test_task_list_status_chips.py

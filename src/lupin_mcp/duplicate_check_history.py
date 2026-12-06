@@ -118,6 +118,7 @@ def line_of( doc, run_file, backfilled=False ):
         - a number the run could not measure is None
         - findings_by_commit counts findings per commit, under "unknown" for a finding with none
         - a result file written before schema 3 names the two counts owed and carried; either name is read, and the line always gets backlog_total (the new definitions the run was given) and left_to_judge (how many of them it did not reach)
+        - changed_files and changed_file_count are the window's changed files, None when the run did not record them; an empty list is a recorded one
         - judge_model, the model the run's calls went to, is copied when the run reached the point of naming it (None before that, and on every line written before this key existed)
         - branch, backlog_total, rate_limited, backoff_until and the usage of the run's judge calls (input, output, cache write and cache read tokens, notional cost, calls the SDK reported) are copied when the run measured them, else None
         - calls_per_hour is the judge calls over the elapsed time scaled to an hour, None for a run that made no call
@@ -135,6 +136,7 @@ def line_of( doc, run_file, backfilled=False ):
     usage   = doc.get( "usage" ) or { }
     calls   = doc.get( "judge_calls" )
     secs    = doc.get( "elapsed_seconds" )
+    changed = doc.get( "changed_files" )
     return { "schema_version": SCHEMA_VERSION, "run_file": run_file, "started_at": doc[ "started_at" ], "elapsed_seconds": doc.get( "elapsed_seconds" ),
              "trigger": doc[ "trigger" ], "mode": doc.get( "mode", MODE_DAILY ), "status": doc[ "status" ], "failure": failure_of( doc ),
              "window_start": window[ "start" ] if window else None, "window_end": window[ "end" ] if window else None, "commits": window[ "commits" ] if window else None,
@@ -142,6 +144,7 @@ def line_of( doc, run_file, backfilled=False ):
              "judge_calls": doc.get( "judge_calls" ), "findings": len( found ) if found is not None else None, "groups": len( clusters ) if clusters is not None else None,
              "group_sizes": sorted( len( g ) for g in clusters ) if clusters is not None else None, "findings_by_commit": by_commit,
              **counts_of( doc.get( "filing" ) ), "unreadable": len( doc[ "unreadable" ] ) if doc.get( "unreadable" ) is not None else None, "backfilled": backfilled,
+             "changed_files": changed, "changed_file_count": None if changed is None else len( changed ),
              "branch": doc.get( "branch" ), "judge_model": doc.get( "judge_model" ), "backlog_total": either( doc, "backlog_total" ), "rate_limited": doc.get( "rate_limited" ), "backoff_until": doc.get( "backoff_until" ),
              "input_tokens": usage.get( "input_tokens" ), "output_tokens": usage.get( "output_tokens" ), "cache_creation_tokens": usage.get( "cache_creation_input_tokens" ),
              "cache_read_tokens": usage.get( "cache_read_input_tokens" ), "cost_usd": usage.get( "cost_usd" ), "usage_calls": usage.get( "calls" ),
@@ -273,16 +276,18 @@ def main( argv=None, out=print ):
     Print the run history or backfill it, from the command line.
 
     Requires:
-        - argv holds at most one of --backfill and --table ( the default ), and optionally --folder
+        - argv holds at most one of --backfill and --table ( the default ), and optionally one of --folder and --root, the checkout of the repo whose history is meant
     Ensures:
         - --table prints the series, then the numbers of any unreadable lines it skipped; --backfill adds the missing lines and prints the file names it added
         - returns 0
     """
     ap = argparse.ArgumentParser( description="The run history of the daily duplicate check." )
-    ap.add_argument( "--folder", default=None )
+    where = ap.add_mutually_exclusive_group()
+    where.add_argument( "--folder", default=None )
+    where.add_argument( "--root", default=None )
     ap.add_argument( "--backfill", action="store_true" )
     args   = ap.parse_args( argv )
-    folder = args.folder or f"{chs.data_dir( cu.get_project_root() )}/{FOLDER}"
+    folder = args.folder or f"{chs.data_dir( args.root or cu.get_project_root() )}/{FOLDER}"
     if args.backfill:
         done = backfill( folder )
         out( f"added {len( done[ 'added' ] )}, skipped {len( done[ 'skipped' ] )}" )

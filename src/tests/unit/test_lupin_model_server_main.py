@@ -645,3 +645,133 @@ def test_library_versions_returns_none_for_a_missing_package( monkeypatch ):
 
     monkeypatch.setattr( metadata, "version", fake_version )
     assert ms._library_versions() == { "torch": "1.0", "transformers": "1.0", "sentence-transformers": "1.0", "numpy": None }
+
+
+# ── a CUDA fault ends the process so Cloud Run replaces the instance (row 19a91f2d) ──────────────
+
+
+CUDA_FAULT = "CUDA error: unspecified launch failure\nCUDA kernel errors might be asynchronously reported"
+
+
+@pytest.fixture( autouse=True )
+def exit_timer():
+    """Mock the exit timer for every test here, so none can end the process; yields it."""
+    with patch( "lupin_model_server.main.threading.Timer" ) as timer:
+        yield timer
+
+
+def _ready_all():
+    from lupin_model_server import main as ms
+    ms._state.models_loaded = [ "whisper", "code_rank_embed", "nomic_embed_text_v1_5" ]
+    return ms
+
+
+def test_a_cuda_fault_in_transcribe_answers_503_turns_health_red_and_schedules_the_exit( client, exit_timer ):
+    """The incident of 2 Dec 2026: every /transcribe failed and /health stayed 200 for two hours."""
+    import os
+
+    pipeline = MagicMock( side_effect=RuntimeError( CUDA_FAULT ) )
+    key      = _ready_state_with_pipeline( pipeline )
+    assert client.get( "/health" ).status_code == 200
+
+    resp = client.post( "/transcribe", headers={ "x-api-key": key }, files={ "audio": ( "a.wav", b"RIFF", "audio/wav" ) } )
+
+    assert resp.status_code == 503
+    assert "GPU fault, this instance is exiting: CUDA error: unspecified launch failure" in resp.json()[ "detail" ]
+    health = client.get( "/health" )
+    assert health.status_code == 503
+    assert health.json()[ "status" ] == "faulted"
+    assert health.json()[ "cuda_fault" ].startswith( "CUDA error: unspecified launch failure" )
+    exit_timer.assert_called_once_with( 1.0, os._exit, args=( 3, ) )
+    assert exit_timer.return_value.daemon is True
+    exit_timer.return_value.start.assert_called_once_with()
+
+
+def test_a_cuda_fault_in_an_embedding_answers_503_and_schedules_the_exit( client, exit_timer ):
+    import os
+
+    class FaultingEncoder( FakeEncoder ):
+        def encode( self, *a, **k ):
+            raise RuntimeError( CUDA_FAULT )
+
+    ms  = _loaded( prose=FaultingEncoder() )
+    _ready_all()
+    key = _set_valid_api_key_hash()
+
+    resp = _post( client, "/embeddings/batch", key, texts=[ "a" ], content_type="prose", role="query" )
+
+    assert resp.status_code == 503
+    assert ms._state.cuda_fault.startswith( "CUDA error: unspecified launch failure" )
+    exit_timer.assert_called_once_with( 1.0, os._exit, args=( 3, ) )
+
+
+def test_a_second_cuda_fault_schedules_no_second_exit_and_keeps_the_first_reason( exit_timer ):
+    from lupin_model_server import main as ms
+
+    for message in [ CUDA_FAULT, "CUDA error: an illegal memory access was encountered" ]:
+        with pytest.raises( HTTPException ) as caught:
+            with ms._exit_on_cuda_fault():
+                raise RuntimeError( message )
+        assert caught.value.status_code == 503
+
+    assert exit_timer.call_count == 1
+    assert ms._state.cuda_fault.startswith( "CUDA error: unspecified launch failure" )
+
+
+def test_the_fault_reason_is_cut_to_200_characters( exit_timer ):
+    from lupin_model_server import main as ms
+
+    with pytest.raises( HTTPException ):
+        with ms._exit_on_cuda_fault():
+            raise RuntimeError( "CUDA error: " + "x" * 500 )
+
+    assert len( ms._state.cuda_fault ) == 200
+
+
+def test_a_runtime_error_that_is_not_a_cuda_error_passes_through_and_schedules_nothing( exit_timer ):
+    from lupin_model_server import main as ms
+
+    with pytest.raises( RuntimeError, match="shape mismatch" ):
+        with ms._exit_on_cuda_fault():
+            raise RuntimeError( "shape mismatch" )
+
+    assert ms._state.cuda_fault is None
+    exit_timer.assert_not_called()
+
+
+def test_a_faulted_state_is_not_ready_even_with_all_models_loaded():
+    ms = _ready_all()
+    assert ms._state.is_ready() is True
+    ms._state.cuda_fault = CUDA_FAULT
+    assert ms._state.is_ready() is False
+
+
+@pytest.mark.parametrize( "error", [
+    torch.cuda.OutOfMemoryError( "CUDA out of memory. Tried to allocate 2.00 GiB" ),
+    RuntimeError( "CUDA error: out of memory\nCUDA kernel errors might be asynchronously reported" ),
+], ids=[ "allocator", "runtime-call" ] )
+def test_an_out_of_memory_error_passes_through_and_schedules_no_exit( exit_timer, error ):
+    """Out of memory can be one oversized request, not a broken GPU, so the instance stays."""
+    from lupin_model_server import main as ms
+
+    with pytest.raises( RuntimeError ) as caught:
+        with ms._exit_on_cuda_fault():
+            raise error
+
+    assert caught.value is error
+    assert ms._state.cuda_fault is None
+    exit_timer.assert_not_called()
+
+
+def test_an_error_that_names_cuda_but_is_not_a_cuda_error_schedules_no_exit( exit_timer ):
+    """The check is the phrase "CUDA error", not any mention of CUDA."""
+    from lupin_model_server import main as ms
+
+    error = RuntimeError( "Attempting to deserialize object on a CUDA device but torch.cuda.is_available() is False." )
+    with pytest.raises( RuntimeError ) as caught:
+        with ms._exit_on_cuda_fault():
+            raise error
+
+    assert caught.value is error
+    assert ms._state.cuda_fault is None
+    exit_timer.assert_not_called()

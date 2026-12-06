@@ -431,6 +431,25 @@ def start_notification_sweep_task( config_mgr, sweep_loop_fn, create_task_fn=asy
     return None
 
 
+def start_approved_job_start_task( start_loop_fn, create_task_fn=asyncio.create_task ):
+    """
+    Start the approved-job door's timed start pass.
+
+    The loop has one switch, `cron job approved-job-start enabled`, read fresh before every pass.
+    So the task always starts, and the switch turns the work on and off with no restart. A second
+    boot flag would be a second setting that must agree with the first.
+
+    Requires:
+        - start_loop_fn is a coroutine function
+
+    Ensures:
+        - creates the task once, prints that it started, and returns it
+    """
+    task = create_task_fn( start_loop_fn() )
+    print( "[APPROVED-JOBS] Timed start pass task started" )
+    return task
+
+
 def schedule_all_clear( config_mgr, commons_store, label_fn, root_fn, run_fn, startup_began, now_fn,
                         create_task_fn=asyncio.create_task ):
     """

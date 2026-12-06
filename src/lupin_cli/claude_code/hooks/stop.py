@@ -241,6 +241,28 @@ def _select_goal_role( session_id, bridge_role ):
     return "agnostic"
 
 
+def _may_ask_user( session_id ):
+    """
+    Decide whether this seat's poke may tell it to ask the user directly.
+
+    A manager figure may, and so may a seat whose bridge says speakerphone is on. The manager read is
+    `is_manager_figure`, because a standing manager can be spawned with another role.
+
+    Requires:
+        - session_id is a string
+
+    Ensures:
+        - returns True for a manager figure, or for a seat whose speakerphone reads on
+        - returns False for everyone else, including a bridge with no speakerphone field in any mode
+        - returns False when either read raises; never raises
+    """
+    try:
+        from lupin_cli.claude_code.hooks.lib.manager_figure import is_manager_figure
+        return is_manager_figure( session_id ) or get_speakerphone( session_id, missing_field=False )
+    except Exception:
+        return False
+
+
 def _heartbeat_goal_line( session_id, bridge_role ):
     """
     Read the goal line for the session's role from the configuration manager.
@@ -1879,6 +1901,7 @@ def _resolve_owed_state( session_id, transcript_path=None, cwd=None ):
     # count sentences. Empty on the transcript-replay path (no store breakdown),
     # where evaluate_work_owed falls back to its own wording.
     owed_summary = format_owed_summary( store_breakdown, store_priorities ) if store_ok else ""
+    may_ask_user = _may_ask_user( session_id )
     verdict    = evaluate_work_owed(
         todo_items                   = owed_items,
         unanswered_inbound_questions = open_inbound,
@@ -1888,6 +1911,7 @@ def _resolve_owed_state( session_id, transcript_path=None, cwd=None ):
         needs_question_surface       = needs_question_surface,
         needs_spinup_check           = needs_spinup_check,
         owed_summary                 = owed_summary,
+        may_ask_user                 = may_ask_user,
     )
     # Role-selected north-star goal echo (role-goals Phase 2-3) — APPENDED to the
     # poke reason so the session re-anchors on its goal every tick. Role comes from
@@ -1922,7 +1946,8 @@ def _resolve_owed_state( session_id, transcript_path=None, cwd=None ):
         sweep_line = f"{sweep_line}\n{memento_line}" if sweep_line else memento_line
 
     result     = decide_heartbeat( hold, verdict, poke_count, settings[ "poke_cap" ],
-                                   goal_line=goal_line, sweep_line=sweep_line )
+                                   goal_line=goal_line, sweep_line=sweep_line,
+                                   may_ask_user=may_ask_user )
 
     return {
         "config_error"       : False,

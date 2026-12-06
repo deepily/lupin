@@ -85,16 +85,17 @@ class TestNotificationTypes( unittest.TestCase ):
         self.assertEqual( NotificationType.PROGRESS.value, "progress" )
         self.assertEqual( NotificationType.ALERT.value, "alert" )
         self.assertEqual( NotificationType.CUSTOM.value, "custom" )
+        self.assertEqual( NotificationType.INFO.value, "info" )
         
         self.assertEqual( NotificationType.USER_INITIATED_MESSAGE.value, "user_initiated_message" )
 
         # Test enum completeness
-        expected_types = {"task", "progress", "alert", "custom", "user_initiated_message"}
+        expected_types = {"task", "progress", "alert", "custom", "info", "user_initiated_message"}
         actual_types = {item.value for item in NotificationType}
         self.assertEqual( actual_types, expected_types )
 
         # Verify enum count
-        self.assertEqual( len( NotificationType ), 5 )
+        self.assertEqual( len( NotificationType ), 6 )
     
     def test_notification_type_values_method( self ):
         """
@@ -103,17 +104,17 @@ class TestNotificationTypes( unittest.TestCase ):
         Ensures:
             - Returns list of all enum values as strings
             - Order matches enum declaration order
-            - Contains exactly 4 elements
+            - Contains exactly 6 elements
             - All values are strings
         """
         values = NotificationType.values()
         
         # Test return type and content
         self.assertIsInstance( values, list )
-        self.assertEqual( len( values ), 5 )
+        self.assertEqual( len( values ), 6 )
 
         # Test expected values in order
-        expected_values = ["task", "progress", "alert", "custom", "user_initiated_message"]
+        expected_values = ["task", "progress", "alert", "custom", "info", "user_initiated_message"]
         self.assertEqual( values, expected_values )
         
         # Test all values are strings
@@ -273,9 +274,10 @@ class TestNotificationTypes( unittest.TestCase ):
         self.assertIn( "progress", valid_types )
         self.assertIn( "alert", valid_types )
         self.assertIn( "custom", valid_types )
+        self.assertIn( "info", valid_types )
         
         # Test invalid types are not in enum
-        invalid_types = ["invalid", "error", "debug", "info", "warning"]
+        invalid_types = ["invalid", "error", "debug", "warning"]
         for invalid_type in invalid_types:
             self.assertNotIn( invalid_type, valid_types )
         

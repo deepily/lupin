@@ -11,19 +11,22 @@ from cosa.repo.symindex import build as sx_build
 from cosa.repo.symindex import paths
 from cosa.repo.symindex import wiki_lint
 from lupin_mcp import reuse_tools as rt
+from tests.unit.second_repo_helpers import blank_mobile_index_keys
+from tests.unit.test_reuse_ledger_sync import config                                      # noqa: F401  (fixture)
 from tests.unit.symindex_helpers import make_lupin_repo, make_repo
 
 REGISTERED = [ "lupin", "lupin-mobile" ]
 
 
 @pytest.fixture
-def data( monkeypatch, tmp_path ):
+def data( config, monkeypatch, tmp_path ):   # noqa: F811
     """One data directory for every non-lupin repo.
 
     A published index is then found by default_out_dir.
     """
     monkeypatch.setattr( paths, "data_dir", lambda root: tmp_path / "data" )
     monkeypatch.setattr( paths, "registered_repo_names", lambda config=None: REGISTERED )
+    blank_mobile_index_keys( config )
     return tmp_path / "data"
 
 

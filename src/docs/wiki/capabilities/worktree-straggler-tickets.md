@@ -1,6 +1,6 @@
 ---
 capability: worktree-straggler-tickets
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.agents.shared.worktree_straggler_tickets.RepositoryStragglerStore@adbd026326
   - cosa.agents.shared.worktree_straggler_tickets.compose_archive_row@0fafdae820

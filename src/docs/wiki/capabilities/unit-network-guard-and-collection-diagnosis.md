@@ -1,6 +1,6 @@
 ---
 capability: unit-network-guard-and-collection-diagnosis
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.utils.unit_network_guard.arm@f1cff19eb9
   - cosa.utils.unit_network_guard.caller_frames@3ab6212010

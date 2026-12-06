@@ -17,11 +17,10 @@
 src/tests/e2e_ui/test_a_legacy_bubble_renders_a_markdown_table.py
 src/tests/e2e_ui/test_abstract_indicator_toggle.py
 src/tests/e2e_ui/test_action_required.py
+src/tests/e2e_ui/test_action_required_above_content_pane.py
 src/tests/e2e_ui/test_action_required_in_pane.py
 src/tests/e2e_ui/test_action_required_self_content_pane.py
 src/tests/e2e_ui/test_admin_dashboard.py
-src/tests/e2e_ui/test_admin_proxy_dashboard.py
-src/tests/e2e_ui/test_admin_proxy_ratify.py
 src/tests/e2e_ui/test_admin_users.py
 src/tests/e2e_ui/test_change_password.py
 src/tests/e2e_ui/test_cj_flow_pause_schedule.py
@@ -90,3 +89,7 @@ src/tests/e2e_ui/test_legacy_keep_place_toggle_style.py
 src/tests/e2e_ui/test_legacy_quiet_worker_priority.py
 src/tests/e2e_ui/test_capture_fields_round_trip.py
 src/tests/e2e_ui/test_the_x_dismisses_without_approving.py
+src/tests/e2e_ui/test_duplicate_check_page_takes_a_repo.py
+src/tests/e2e_ui/test_fleet_map_overlay_in_both_clients.py
+src/tests/e2e_ui/test_fleet_map_message_a_blocked_manager.py
+src/tests/e2e_ui/test_sent_messages_survive_a_reload_in_both_clients.py

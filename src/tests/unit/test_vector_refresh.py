@@ -404,7 +404,7 @@ def test_a_worktree_root_and_a_missing_credential_are_named_errors_with_exit_two
 
 def test_the_default_writer_and_client_come_from_the_driver( world, monkeypatch ):
     seen = {}
-    monkeypatch.setattr( cb, "make_job_writer", lambda root, url, environ: seen.update( root=root, url=url ) or "WRITER" )
+    monkeypatch.setattr( cb, "make_writer", lambda root, url, environ: seen.update( root=root, url=url ) or "WRITER" )
     monkeypatch.setattr( vr, "run_refresh", lambda root, writer, client, state, now, **kw: seen.update( writer=writer, client=client ) or ( 0, { "ran": False } ) )
     rc, _, _ = run_main( world, [ "--base-url", "http://t:8000" ], enabled_fn=lambda: True )
     assert rc == 0 and seen[ "writer" ] == "WRITER" and seen[ "url" ] == "http://t:8000" and seen[ "root" ] == str( world[ "root" ] )
@@ -473,11 +473,11 @@ def test_a_new_pin_after_a_settled_one_still_forces_a_rebuild( world ):
     assert summary[ "outcome" ] == "built" and summary[ "reason" ] == "1 pins have no purpose line"
 
 
-def test_a_set_whose_build_info_lacks_unwritten_pins_counts_every_missing_pin( world ):
+def test_a_set_whose_build_info_lacks_settled_pins_counts_every_missing_pin( world ):
     go( world, writer=omitting( { "m.b" } ) )
     path = world[ "data" ] / "vec" / fr.BUILD_INFO_FILE
     info = json.loads( path.read_text() )
-    del info[ "unwritten_pins" ]
+    del info[ "settled_pins" ]
     path.write_text( json.dumps( info ) )
     assert go( world, writer=answering_writer( [] ), now=TOMORROW )[ 1 ][ "reason" ] == "1 pins have no purpose line"
 
@@ -608,7 +608,7 @@ def test_a_failing_status_check_is_logged_and_never_changes_the_exit_code( world
 
 def test_main_leaves_a_job_summary_for_a_switched_off_run_a_finished_run_and_a_crash( world, monkeypatch ):
     run_main( world, [], enabled_fn=lambda: False )
-    assert _summaries( world )[ 0 ][ "job" ] == "vector-refresh" and _summaries( world )[ 0 ][ "last_attempt" ][ "outcome" ] == "skipped"
+    assert _summaries( world )[ 0 ][ "job" ] == "vector-refresh-lupin" and _summaries( world )[ 0 ][ "last_attempt" ][ "outcome" ] == "skipped"
     monkeypatch.setattr( vr, "run_refresh", lambda *a, **k: ( 0, { "ran": True, "outcome": "built", "rows": 5, "built_at": "2026-11-07T17:16:08+00:00" } ) )
     run_main( world, [], enabled_fn=lambda: True, writer_factory=lambda a: answering_writer( [] ), client=tvb.FakeClient() )
     got = _summaries( world )[ 0 ]
@@ -627,4 +627,36 @@ def test_no_script_calls_the_retired_install_verb_and_lupin_vm_sh_runs_cron_gene
     root  = pathlib.Path( __file__ ).resolve().parents[ 3 ]
     named = subprocess.run( [ "git", "-C", str( root ), "grep", "-lF", "reuse-vector-refresh.sh --install", "--", "src/scripts" ], capture_output=True, text=True ).stdout.split()
     assert "src/scripts/lupin-vm.sh" not in named and named == [], "nothing under src/scripts runs the retired verb"
-    assert "cron_generate --only vector-refresh --install" in ( root / "src/scripts/lupin-vm.sh" ).read_text()
+    assert "cron_generate --only vector-refresh-lupin --install" in ( root / "src/scripts/lupin-vm.sh" ).read_text()
+
+
+@pytest.mark.parametrize( "trigger, forced", [ ( "hand", True ), ( "cron", False ), ( "boot", False ), ( None, False ) ] )
+def test_a_run_now_press_forces_the_refresh_and_a_scheduled_run_does_not( world, monkeypatch, trigger, forced ):
+    seen = []
+    monkeypatch.setattr( vr, "run_refresh", lambda *a, **k: seen.append( k[ "force" ] ) or ( 0, { "ran": False, "reason": "not due" } ) )
+    environ = {} if trigger is None else { "LUPIN_JOB_TRIGGER": trigger }
+    run_main( world, [], environ=environ, enabled_fn=lambda: True, writer_factory=lambda a: answering_writer( [] ), client=tvb.FakeClient() )
+    assert seen == [ forced ]
+
+
+def test_a_set_built_without_asking_settles_no_pin_so_the_daily_job_writes_its_lines( world ):
+    # The run-time refresh and a first onboarding build use purposes="skip": nothing was asked, so nothing is settled.
+    cb.run( world[ "root" ], None, tvb.FakeClient(), config=ConfigFor(), environ={}, purposes="skip" )
+    info = fr.read_build_info( world[ "data" ] / "vec" )
+    assert sorted( info[ "unwritten_pins" ] ) == [ "pa", "pb" ] and info[ "settled_pins" ] == []
+    calls = []
+    summary = go( world, writer=answering_writer( calls ) )[ 1 ]
+    assert ( summary[ "outcome" ], summary[ "reason" ] ) == ( "built", "2 pins have no purpose line" )
+    assert [ sorted( batch ) for batch in calls ] == [ [ "m.a", "m.b" ] ]
+
+
+def test_a_lookup_refresh_after_a_code_change_leaves_the_new_pin_for_the_daily_job( world ):
+    # Lupin's path: the job has built once, code changes, a seat's lookup rebuilds the vectors with no purpose lines.
+    go( world )
+    world[ "symbols" ].append( symbol( "c", "pc" ) )
+    world[ "header" ][ "manifest" ] = { "m.py": [ 7, 7 ] }
+    report = cb.run( world[ "root" ], None, tvb.FakeClient(), config=ConfigFor(), environ={}, skip_if_current=True, purposes="skip" )
+    assert report[ "unwritten_pins" ] == [ "pc" ]
+    calls = []
+    summary = go( world, writer=answering_writer( calls ), now=TOMORROW )[ 1 ]
+    assert ( summary[ "outcome" ], calls ) == ( "built", [ [ "m.c" ] ] )

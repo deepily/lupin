@@ -1,6 +1,6 @@
 ---
 capability: preference-replay-archive-inputs
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.research.preference_replay.archive_replay.load_archive@b6bbbea759
   - cosa.research.preference_replay.archive_replay.fixture_ids@94a3549c48

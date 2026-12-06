@@ -3037,3 +3037,50 @@ def test_the_operator_passes_the_door_but_a_blocked_mint_still_meets_the_manager
     assert "holding area" not in r.text, f"refused by the gate, which the operator passes: {r.text}"
     assert "only a manager may mint" in r.text, f"refused, but not by the manager guard: {r.text}"
     repo.create_item.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# Step 7.1 of the VM-to-dev copier plan (row a6d74da7): `origin_ref` and `created_since`.
+# Like the activity window above, both must reach every seam, or a count describes another set.
+
+_ORIGIN_PARAMS = { "origin_ref": "vm:2f6c1a8e", "created_since": "2026-12-04T18:00:00Z" }
+
+
+def _seams_called( repo ):
+    """Ensures: returns ( name, kwargs ) for every call made to a filtered repository seam."""
+    names = ( "query_tasks", "count_tasks", "count_tasks_by_status", "count_tasks_by_priority", "count_tasks_by_project" )
+    return [ ( name, call.kwargs ) for name in names for call in getattr( repo, name ).call_args_list ]
+
+
+@pytest.mark.parametrize( "extra, expected", [
+    ( { "count_only": "true" },  { "count_tasks", "count_tasks_by_status", "count_tasks_by_priority" } ),
+    ( { "project": "lupin" },    { "query_tasks", "count_tasks", "count_tasks_by_project" } ),
+] )
+def test_origin_ref_and_created_since_reach_every_seam_a_request_calls( client, repo, extra, expected ):
+    repo.count_tasks_by_status.return_value   = { }
+    repo.count_tasks_by_priority.return_value = { }
+    repo.count_tasks_by_project.return_value  = { }
+    r = client.get( "/api/tasks", params={ "owner_persona": "mr radio", **extra, **_ORIGIN_PARAMS } )
+    assert r.status_code == 200, r.text
+    seen = _seams_called( repo )
+    assert expected <= { name for name, _ in seen }, seen
+    for name, kwargs in seen:
+        assert kwargs[ "origin_ref" ] == "vm:2f6c1a8e", f"{name} lost origin_ref"
+        assert kwargs[ "created_since" ] == datetime( 2026, 12, 4, 18, 0, tzinfo=timezone.utc ), f"{name} lost created_since"
+
+
+def test_omitting_origin_ref_and_created_since_forwards_none( client, repo ):
+    client.get( "/api/tasks", params={ "owner_persona": "mr radio" } )
+    for name, kwargs in _seams_called( repo ):
+        assert kwargs[ "origin_ref" ] is None and kwargs[ "created_since" ] is None, name
+
+
+@pytest.mark.parametrize( "params", [
+    { "origin_ref": "" },
+    { "origin_ref": "v" * 65 },
+    { "created_since": "yesterday" },
+] )
+def test_an_empty_or_overlong_origin_or_a_malformed_created_since_is_refused_422( client, repo, params ):
+    r = client.get( "/api/tasks", params={ "owner_persona": "mr radio", **params } )
+    assert r.status_code == 422, r.text
+    assert not repo.query_tasks.called

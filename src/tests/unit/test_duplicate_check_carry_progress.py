@@ -162,7 +162,7 @@ def test_main_carry_progress_runs_the_carry_with_no_limit_and_no_binary_and_reso
 
 def test_main_carry_progress_builds_the_live_parts_when_none_are_given( squashed, monkeypatch, capsys ):
     repo, tmp_path, folder, ( c1, c3, target ) = squashed
-    monkeypatch.setattr( dd, "live_parts", lambda: parts_of( tmp_path ) )
+    monkeypatch.setattr( dd, "live_parts", lambda root=None: parts_of( tmp_path ) )
     assert dd.main( [ "--carry-progress", "--branch", NEW, "--to-commit", target, "--root", str( repo ) ] ) == 0
     assert json.loads( capsys.readouterr().out )[ "carried" ] is True
 

@@ -2,9 +2,9 @@
 Coverage ramp for `src/scripts/swe_workload_runner.py` — 163 statements, 44 branches,
 previously zero (row ba6df71e, fourth file off the 29-file zero set).
 
-WHAT THIS FILE IS AND IS NOT. The runner is a THIN ORCHESTRATOR over four seams it
-does not own: HTTP (`requests`), the clock (`time.sleep`), PostgreSQL, and argv.
-Every one of them is injected here — no server, no database, no sleeping. What is
+WHAT THIS FILE IS AND IS NOT. The runner is a THIN ORCHESTRATOR over three seams it
+does not own: HTTP (`requests`), the clock (`time.sleep`) and argv.
+Every one of them is injected here — no server, no sleeping. What is
 worth pinning in a file like this is not "does HTTP work" but the DECISIONS it makes
 around those seams: which failures it swallows, which it reports, what it writes to
 the manifest, and what exit code it leaves behind. Those are the parts a refactor
@@ -21,8 +21,6 @@ suite lies most easily:
   · `get_websocket_session_id` swallows EVERY exception and returns a fallback — so a
     test that only checks the happy path would pass against a function that had
     silently stopped calling the server at all.
-  · `capture_decisions_for_job` returns `[]` on any failure, which is indistinguishable
-    from "the job genuinely made no decisions". Both are asserted separately.
   · `poll_done_queue` prints and CONTINUES on a transport error. A test that asserted
     only the timeout would not notice if it started raising instead.
 """
@@ -31,9 +29,6 @@ import importlib
 import json
 import os
 import sys
-import uuid
-from datetime import datetime
-from types import ModuleType, SimpleNamespace
 
 import pytest
 import requests
@@ -236,15 +231,6 @@ class TestSubmitTask:
         assert "websocket_id" not in seen[ "json" ][ "args" ]
         assert seen[ "headers" ] == { "Authorization": "Bearer t" }
 
-    def test_trust_mode_when_given_rides_in_args_and_is_absent_otherwise( self, monkeypatch ):
-        seen = self._capture( monkeypatch, _Resp( payload={ "job_id": "j" } ) )
-
-        swr.submit_task( _task(), {}, "ws", dry_run=False, trust_mode="shadow" )
-        assert seen[ "json" ][ "args" ] == { "task": "do the thing", "dry_run": False, "trust_mode": "shadow" }
-
-        swr.submit_task( _task(), {}, "ws", trust_mode=None )
-        assert "trust_mode" not in seen[ "json" ][ "args" ]
-
     def test_a_timeout_is_named_as_a_timeout_not_folded_into_the_generic_error( self, monkeypatch ):
         """
         `requests.exceptions.Timeout` has its own except arm ahead of the bare one.
@@ -373,173 +359,36 @@ class TestPollDoneQueue:
         assert swr.poll_done_queue( "j", {}, timeout=0 ) == ( None, "Timeout after 0s" )
 
 
-# ── capture_decisions_for_job ─────────────────────────────────────────────────
-
-class _FakeSession:
-    def __init__( self, rows ):
-        self.rows = rows
-        self.seen = {}
-
-    def execute( self, statement, params ):
-        self.seen[ "sql" ]    = str( statement )
-        self.seen[ "params" ] = params
-        return iter( self.rows )
-
-
-class _FakeGetDb:
-    """Stands in for `cosa.rest.db.database.get_db` — a context manager, not a call."""
-    def __init__( self, session ):
-        self.session = session
-        self.exited  = False
-
-    def __call__( self ):
-        return self
-
-    def __enter__( self ):
-        return self.session
-
-    def __exit__( self, *exc ):
-        self.exited = True
-        return False
-
-
-def _row( **over ):
-    base = {
-        "id"                 : uuid.UUID( "00000000-0000-0000-0000-0000000000aa" ),
-        "notification_id"    : "n-1",
-        "domain"             : "swe",
-        "category"           : "testing",
-        "question"           : "run it?",
-        "action"             : "approve",
-        "decision_value"     : "yes",
-        "confidence"         : 0.91,
-        "trust_level"        : "high",
-        "reason"             : "because",
-        "ratification_state" : "pending",
-        "data_origin"        : "proxy",
-        "metadata_json"      : { "job_id": "j-1" },
-        "created_at"         : datetime( 2026, 8, 29, 12, 0, 0 ),
-    }
-    base.update( over )
-    return SimpleNamespace( **base )
-
-
-@pytest.fixture
-def _fake_db( monkeypatch ):
-    """Injects a stand-in for the PG module the function imports lazily."""
-    def _install( rows ):
-        session = _FakeSession( rows )
-        getdb   = _FakeGetDb( session )
-        module  = ModuleType( "cosa.rest.db.database" )
-        module.get_db = getdb
-        monkeypatch.setitem( sys.modules, "cosa.rest.db.database", module )
-        return getdb
-    return _install
-
-
-class TestCaptureDecisions:
-
-    def test_maps_every_column_and_stringifies_the_uuid_for_jsonl( self, _fake_db ):
-        getdb = _fake_db( [ _row() ] )
-
-        decisions = swr.capture_decisions_for_job( "j-1" )
-
-        assert len( decisions ) == 1
-        d = decisions[ 0 ]
-        # The id must be a str, not a UUID — this row is json.dumps'd into the manifest.
-        assert d[ "id" ] == "00000000-0000-0000-0000-0000000000aa"
-        assert isinstance( d[ "id" ], str )
-        assert d[ "created_at" ] == "2026-08-29T12:00:00"
-        assert d[ "category" ] == "testing"
-        assert d[ "confidence" ] == 0.91
-        assert d[ "metadata_json" ] == { "job_id": "j-1" }
-        assert getdb.exited, "the session must be closed even on the happy path"
-        assert getdb.session.seen[ "params" ] == { "job_id": "j-1" }
-
-    def test_scopes_the_query_to_the_job_via_the_metadata_json_key( self, _fake_db ):
-        """
-        The WHERE clause is the whole point: proxy_decisions holds every job's rows,
-        so a query that lost its filter would attribute the fleet's decisions to one job.
-        """
-        getdb = _fake_db( [] )
-        swr.capture_decisions_for_job( "j-9" )
-
-        sql = getdb.session.seen[ "sql" ]
-        assert "metadata_json->>'job_id' = :job_id" in sql
-        assert "ORDER BY created_at ASC" in sql
-        assert getdb.session.seen[ "params" ] == { "job_id": "j-9" }
-
-    def test_a_null_created_at_becomes_none_rather_than_raising_on_isoformat( self, _fake_db ):
-        _fake_db( [ _row( created_at=None ) ] )
-        assert swr.capture_decisions_for_job( "j-1" )[ 0 ][ "created_at" ] is None
-
-    def test_a_job_with_no_decisions_returns_an_empty_list( self, _fake_db ):
-        _fake_db( [] )
-        assert swr.capture_decisions_for_job( "j-1" ) == []
-
-    def test_a_database_failure_warns_and_returns_empty_rather_than_killing_the_run( self, monkeypatch, capsys ):
-        """
-        THE AMBIGUOUS EMPTY. This returns [] on failure, which is byte-identical to the
-        legitimate no-decisions case above — so both are asserted, and this one is
-        distinguished by the warning it must print. Drop the print and an unreachable
-        database becomes indistinguishable from a quiet job.
-        """
-        module = ModuleType( "cosa.rest.db.database" )
-        def _boom():
-            raise RuntimeError( "could not connect to lupin_db_test" )
-        module.get_db = _boom
-        monkeypatch.setitem( sys.modules, "cosa.rest.db.database", module )
-
-        assert swr.capture_decisions_for_job( "j-1" ) == []
-
-        out = capsys.readouterr().out
-        assert "Warning: Failed to capture decisions" in out
-        assert "could not connect to lupin_db_test" in out
-
-
-# ── run_workload ──────────────────────────────────────────────────────────────
-
 @pytest.fixture
 def _wired( monkeypatch ):
     """
-    Wires the four collaborators run_workload calls, each already pinned by its own
+    Wires the collaborators run_workload calls, each already pinned by its own
     class above. What is under test here is the ORCHESTRATION — which failures end a
     task, what lands in the manifest, and what the summary counts.
     """
     state = {
         "submits" : [],
         "polls"   : [],
-        "captures": [],
     }
     monkeypatch.setattr( swr, "login", lambda: ( "tok", { "Authorization": "Bearer tok" } ) )
     monkeypatch.setattr( swr, "get_websocket_session_id", lambda headers: "ws-1" )
 
-    def _submit( task, headers, ws_id, dry_run=True, trust_mode=None ):
-        state[ "submits" ].append( { "task": task, "dry_run": dry_run, "trust_mode": trust_mode, "ws_id": ws_id } )
+    def _submit( task, headers, ws_id, dry_run=True ):
+        state[ "submits" ].append( { "task": task, "dry_run": dry_run, "ws_id": ws_id } )
         return state[ "submit_returns" ].pop( 0 )
     def _poll( job_id, headers, timeout=swr.DEFAULT_TIMEOUT ):
         state[ "polls" ].append( job_id )
         return state[ "poll_returns" ].pop( 0 )
-    def _capture( job_id ):
-        state[ "captures" ].append( job_id )
-        return state[ "capture_returns" ].pop( 0 )
-
     monkeypatch.setattr( swr, "submit_task", _submit )
     monkeypatch.setattr( swr, "poll_done_queue", _poll )
-    monkeypatch.setattr( swr, "capture_decisions_for_job", _capture )
     return state
-
-
-def _decision( category="testing", confidence=0.5, value="yes" ):
-    return { "category": category, "confidence": confidence, "decision_value": value }
 
 
 class TestRunWorkload:
 
-    def test_a_completed_task_writes_one_jsonl_line_carrying_its_decisions( self, _wired, tmp_path ):
+    def test_a_completed_task_writes_one_jsonl_line_with_its_job_id( self, _wired, tmp_path ):
         _wired[ "submit_returns" ]  = [ ( "job-1", None ) ]
         _wired[ "poll_returns" ]    = [ ( { "job_id": "job-1", "status": "done" }, None ) ]
-        _wired[ "capture_returns" ] = [ [ _decision( confidence=0.75 ) ] ]
         manifest = tmp_path / "m.jsonl"
 
         results, path = swr.run_workload( [ _task() ], manifest_path=str( manifest ) )
@@ -552,7 +401,6 @@ class TestRunWorkload:
         assert len( lines ) == 1
         written = json.loads( lines[ 0 ] )
         assert written[ "job_id" ] == "job-1"
-        assert written[ "decisions" ][ 0 ][ "confidence" ] == 0.75
 
     def test_a_submit_failure_records_it_and_moves_to_the_next_task( self, _wired, tmp_path ):
         """
@@ -562,7 +410,6 @@ class TestRunWorkload:
         """
         _wired[ "submit_returns" ]  = [ ( None, "HTTP 500: boom" ), ( "job-2", None ) ]
         _wired[ "poll_returns" ]    = [ ( { "status": "done" }, None ) ]
-        _wired[ "capture_returns" ] = [ [] ]
         manifest = tmp_path / "m.jsonl"
 
         results, _ = swr.run_workload( [ _task( "T1" ), _task( "T2" ) ], manifest_path=str( manifest ) )
@@ -570,10 +417,8 @@ class TestRunWorkload:
         assert [ r[ "status" ] for r in results ] == [ "submit_failed", "completed" ]
         assert results[ 0 ][ "job_id" ] is None
         assert results[ 0 ][ "error" ] == "HTTP 500: boom"
-        assert results[ 0 ][ "decisions" ] == []
-        # The failed task must never have been polled or queried for decisions.
+        # The failed task must never have been polled.
         assert _wired[ "polls" ]    == [ "job-2" ]
-        assert _wired[ "captures" ] == [ "job-2" ]
         assert len( manifest.read_text().strip().splitlines() ) == 2
 
     def test_a_poll_timeout_keeps_the_job_id_so_the_run_can_be_traced_afterwards( self, _wired, tmp_path ):
@@ -591,20 +436,17 @@ class TestRunWorkload:
         assert results[ 0 ][ "status" ] == "timeout"
         assert results[ 0 ][ "job_id" ] == "job-3"
         assert results[ 0 ][ "error" ]  == "Timeout after 120s"
-        assert _wired[ "captures" ] == []
 
-    def test_the_summary_counts_only_completed_tasks_and_dedupes_categories( self, _wired, tmp_path, capsys ):
+    def test_the_summary_counts_only_completed_tasks( self, _wired, tmp_path, capsys ):
         _wired[ "submit_returns" ]  = [ ( "job-a", None ), ( None, "nope" ) ]
         _wired[ "poll_returns" ]    = [ ( { "status": "done" }, None ) ]
-        _wired[ "capture_returns" ] = [ [ _decision( "testing" ), _decision( "testing" ), _decision( "docs" ) ] ]
         manifest = tmp_path / "m.jsonl"
 
         swr.run_workload( [ _task( "T1" ), _task( "T2" ) ], manifest_path=str( manifest ) )
 
         out = capsys.readouterr().out
-        assert "Total: 1/2 completed, 3 proxy decisions captured" in out
-        # Two "testing" decisions collapse to one label in the categories column.
-        assert "—" in out, "the failed row's empty-categories placeholder"
+        assert "Total: 1/2 completed\n" in out
+        assert "—" in out, "the failed row has no job id"
 
     def test_a_generated_manifest_path_names_the_mode_and_category_under_lupin_root( self, _wired, tmp_path, monkeypatch ):
         """
@@ -614,7 +456,6 @@ class TestRunWorkload:
         monkeypatch.setattr( swr, "lupin_root", str( tmp_path ) )
         _wired[ "submit_returns" ]  = [ ( "j", None ) ]
         _wired[ "poll_returns" ]    = [ ( { "status": "done" }, None ) ]
-        _wired[ "capture_returns" ] = [ [] ]
 
         _, path = swr.run_workload( [ _task() ], dry_run=False, category="testing" )
 
@@ -627,28 +468,24 @@ class TestRunWorkload:
         monkeypatch.setattr( swr, "lupin_root", str( tmp_path ) )
         _wired[ "submit_returns" ]  = [ ( "j", None ) ]
         _wired[ "poll_returns" ]    = [ ( { "status": "done" }, None ) ]
-        _wired[ "capture_returns" ] = [ [] ]
 
         _, path = swr.run_workload( [ _task() ] )
 
         assert "workload-manifest-swe-team-catalog-all-dry-run-" in path
 
-    def test_dry_run_and_trust_mode_reach_submit_task_unchanged( self, _wired, tmp_path ):
+    def test_dry_run_reaches_submit_task_unchanged( self, _wired, tmp_path ):
         _wired[ "submit_returns" ]  = [ ( "j", None ) ]
         _wired[ "poll_returns" ]    = [ ( { "status": "done" }, None ) ]
-        _wired[ "capture_returns" ] = [ [] ]
 
-        swr.run_workload( [ _task() ], dry_run=False, trust_mode="active",
+        swr.run_workload( [ _task() ], dry_run=False,
                           manifest_path=str( tmp_path / "m.jsonl" ) )
 
         assert _wired[ "submits" ][ 0 ][ "dry_run" ]    is False
-        assert _wired[ "submits" ][ 0 ][ "trust_mode" ] == "active"
         assert _wired[ "submits" ][ 0 ][ "ws_id" ]      == "ws-1"
 
     def test_a_job_whose_metadata_omits_status_still_prints_rather_than_raising( self, _wired, tmp_path, capsys ):
         _wired[ "submit_returns" ]  = [ ( "j", None ) ]
         _wired[ "poll_returns" ]    = [ ( {}, None ) ]
-        _wired[ "capture_returns" ] = [ [] ]
 
         swr.run_workload( [ _task() ], manifest_path=str( tmp_path / "m.jsonl" ) )
 
@@ -664,8 +501,8 @@ class TestMain:
         self.seen = {}
         monkeypatch.setattr( swr, "get_tasks_by_category",
                              lambda cat: self.catalog_returns( cat ) )
-        def _run( tasks, dry_run=True, trust_mode=None, manifest_path=None, category=None ):
-            self.seen.update( { "tasks": tasks, "dry_run": dry_run, "trust_mode": trust_mode,
+        def _run( tasks, dry_run=True, manifest_path=None, category=None ):
+            self.seen.update( { "tasks": tasks, "dry_run": dry_run,
                                 "manifest_path": manifest_path, "category": category } )
             return self.run_returns, "/tmp/m.jsonl"
         monkeypatch.setattr( swr, "run_workload", _run )
@@ -684,7 +521,6 @@ class TestMain:
         assert excinfo.value.code == 0
         assert self.seen[ "dry_run" ]    is True
         assert self.seen[ "category" ]   is None
-        assert self.seen[ "trust_mode" ] is None
         assert len( self.seen[ "tasks" ] ) == 3
 
     def test_the_live_flag_inverts_dry_run( self, monkeypatch ):
@@ -719,11 +555,10 @@ class TestMain:
             swr.main()
         assert len( self.seen[ "tasks" ] ) == 3
 
-    def test_trust_mode_and_manifest_reach_the_runner( self, monkeypatch ):
-        self._argv( monkeypatch, "--trust-mode", "shadow", "--manifest", "/tmp/out.jsonl" )
+    def test_the_manifest_reaches_the_runner( self, monkeypatch ):
+        self._argv( monkeypatch, "--manifest", "/tmp/out.jsonl" )
         with pytest.raises( SystemExit ):
             swr.main()
-        assert self.seen[ "trust_mode" ]    == "shadow"
         assert self.seen[ "manifest_path" ] == "/tmp/out.jsonl"
 
     def test_an_empty_selection_exits_one_before_authenticating( self, monkeypatch, capsys ):

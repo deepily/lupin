@@ -80,7 +80,7 @@ class TestCommitAndPrMultiL1:
         result = await strategist.commit_and_pr_multi(
             git_ops=git_ops,
             clusters=clusters,
-            trust_level=1,
+            git_strategy="commit",
             notify_fn=_noop_notify,
             pr_title="x", pr_body="y",
         )
@@ -108,7 +108,7 @@ class TestCommitAndPrMultiL1:
         ]
 
         result = await strategist.commit_and_pr_multi(
-            git_ops=git_ops, clusters=clusters, trust_level=1,
+            git_ops=git_ops, clusters=clusters, git_strategy="commit",
             notify_fn=_noop_notify, pr_title="x", pr_body="y",
         )
 
@@ -138,7 +138,7 @@ class TestCommitAndPrMultiL1:
         ]
 
         result = await strategist.commit_and_pr_multi(
-            git_ops=mock, clusters=clusters, trust_level=1,
+            git_ops=mock, clusters=clusters, git_strategy="commit",
             notify_fn=_noop_notify, pr_title="x", pr_body="y",
         )
 
@@ -153,7 +153,7 @@ class TestCommitAndPrMultiL1:
         result = await strategist.commit_and_pr_multi(
             git_ops=_make_git_ops_mock(),
             clusters=[],
-            trust_level=1,
+            git_strategy="commit",
             notify_fn=_noop_notify,
             pr_title="x", pr_body="y",
         )
@@ -175,7 +175,7 @@ class TestCommitAndPrMultiL3:
         ]
 
         result = await strategist.commit_and_pr_multi(
-            git_ops=git_ops, clusters=clusters, trust_level=3,
+            git_ops=git_ops, clusters=clusters, git_strategy="branch_and_pr",
             notify_fn=_noop_notify, push_enabled=True,
             pr_title="TFE Fix Title", pr_body="TFE Fix Body",
             branch_slug_hint="tfe-unit-2-clusters",
@@ -203,7 +203,7 @@ class TestCommitAndPrMultiL3:
 
         clusters = [ ( "C1", "x", [ "a" ], "m" ) ]
         result = await strategist.commit_and_pr_multi(
-            git_ops=git_ops, clusters=clusters, trust_level=3,
+            git_ops=git_ops, clusters=clusters, git_strategy="branch_and_pr",
             notify_fn=_noop_notify, push_enabled=True, pr_title="x", pr_body="y",
         )
 
@@ -222,7 +222,7 @@ class TestCommitAndPrMultiL3:
 
         clusters = [ ( "C1", "x", [ "a" ], "m" ) ]
         result = await strategist.commit_and_pr_multi(
-            git_ops=git_ops, clusters=clusters, trust_level=3,
+            git_ops=git_ops, clusters=clusters, git_strategy="branch_and_pr",
             notify_fn=_noop_notify, push_enabled=True, pr_title="x", pr_body="y",
         )
 
@@ -240,7 +240,7 @@ class TestCommitAndPrMultiL3:
 
         clusters = [ ( "C1", "x", [ "a" ], "m" ) ]
         result = await strategist.commit_and_pr_multi(
-            git_ops=git_ops, clusters=clusters, trust_level=3,
+            git_ops=git_ops, clusters=clusters, git_strategy="branch_and_pr",
             notify_fn=_noop_notify, push_enabled=True, pr_title="x", pr_body="y",
         )
 
@@ -255,7 +255,7 @@ class TestCommitAndPrMultiL3:
 # ─────────────────────────────────────────────────────────────────────────
 
 
-def _make_orchestrator( dry_run: bool = True, trust_mode: str = "inherit" ):
+def _make_orchestrator( dry_run: bool = True, git_strategy: str = "commit" ):
     ctx = TestRemediationContext(
         source_test_suite_job_id = "ts-abc12345",
         snapshot_path            = "p",
@@ -281,7 +281,7 @@ def _make_orchestrator( dry_run: bool = True, trust_mode: str = "inherit" ):
         user_email               = "t@t.com",
         session_id               = "s1",
     )
-    config = TestFixExpediterConfig( trust_mode=trust_mode )
+    config = TestFixExpediterConfig( git_strategy=git_strategy )
     return TFEOrchestrator(
         remediation_context=ctx,
         config=config,
@@ -353,18 +353,6 @@ class TestPhase5GitHelpers:
         assert "Risk: low" in msg
         assert "Longer description" in msg
 
-    def test_resolve_tfe_trust_level( self ):
-        orch = _make_orchestrator( trust_mode="inherit" )
-        assert orch._resolve_tfe_trust_level() == 1
-        orch = _make_orchestrator( trust_mode="fixed_l1" )
-        assert orch._resolve_tfe_trust_level() == 1
-        orch = _make_orchestrator( trust_mode="fixed_l3" )
-        assert orch._resolve_tfe_trust_level() == 3
-        orch = _make_orchestrator( trust_mode="shadow" )
-        assert orch._resolve_tfe_trust_level() == 1
-        orch = _make_orchestrator( trust_mode="unknown" )
-        assert orch._resolve_tfe_trust_level() == 1
-
     def test_render_git_summary( self ):
         summary = TFEOrchestrator._render_git_summary( {
             "git_strategy": "branch_and_pr",
@@ -419,7 +407,7 @@ class TestPhase5GitOrchestrator:
     @pytest.mark.asyncio
     async def test_real_git_l1_path_mocked( self ):
         """Non-dry-run path with mocked GitOps + GitStrategist."""
-        orch = _make_orchestrator( dry_run=False, trust_mode="fixed_l1" )
+        orch = _make_orchestrator( dry_run=False, git_strategy="commit" )
         _setup_phase5_state( orch, k=2 )
 
         mock_git_ops = _make_git_ops_mock( commit_success=True )
@@ -433,3 +421,24 @@ class TestPhase5GitOrchestrator:
         assert result[ "git_strategy" ] == "commit_only"
         assert len( result[ "commit_hashes" ] ) == 2
         assert orch.commit_hashes == result[ "commit_hashes" ]
+
+
+class TestTheConfiguredGitStrategyReachesTheStrategist:
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize( "strategy", [ "commit", "branch_and_pr" ] )
+    async def test_phase_5_hands_over_the_configured_value( self, strategy ):
+        orch = _make_orchestrator( dry_run=False, git_strategy=strategy )
+        _setup_phase5_state( orch, k=1 )
+        multi = AsyncMock( return_value={ "git_strategy": None, "branch_name": None, "commit_hashes": [], "pr_url": None, "error": None } )
+        with patch( "cosa.agents.shared.git_strategist.GitStrategist.commit_and_pr_multi", multi ), \
+             patch( "cosa.agents.bug_fix_expediter.git_ops.GitOps" ):
+            await orch.run_phase5_git()
+        assert multi.await_args.kwargs[ "git_strategy" ] == strategy
+
+    def test_from_config_reads_the_git_strategy_key( self ):
+        values     = { "test fix expediter git strategy": "branch_and_pr" }
+        config_mgr = MagicMock()
+        config_mgr.get.side_effect          = lambda key, default=None, **kw: values.get( key, default )
+        config_mgr.get_required.side_effect = lambda key, **kw: "claude-test-model"
+        assert TestFixExpediterConfig.from_config( config_mgr ).git_strategy == "branch_and_pr"

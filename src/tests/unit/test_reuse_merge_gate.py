@@ -76,6 +76,7 @@ def run( repo, data, tmp_path, *extra, value="true", lines="" ):
     """Ensures: returns ( exit code, text ) of the command on repo, with a since unless given."""
     if "reuse merge gate since" not in lines: lines = f"reuse merge gate since = {default_since( repo )}\n{lines}"
     if "reuse searched since" not in lines: lines = f"reuse searched since = {default_since( repo )}\n{lines}"
+    if "reuse shortlist since" not in lines: lines = f"reuse shortlist since = {default_since( repo )}\n{lines}"
     out  = io.StringIO()
     code = mg.main( [ "--root", str( repo ), "--data-dir", str( data ), "--ini", ini( tmp_path, value, lines ), *extra ], out=out )
     return code, out.getvalue()
@@ -220,14 +221,14 @@ def test_a_git_that_cannot_start_answers_127(  repo, monkeypatch ):
 def test_the_data_folder_and_the_flag_default_to_the_shared_choices( repo, data, tmp_path, monkeypatch ):
     commit_doc( repo, "review.md", GOOD )
     monkeypatch.setenv( "LUPIN_REUSE_DATA_DIR", str( data ) )
-    monkeypatch.setenv( gate.INI_OVERRIDE, ini( tmp_path, extra=f"reuse merge gate since = {default_since( repo )}\nreuse searched since = {default_since( repo )}\n" ) )
+    monkeypatch.setenv( gate.INI_OVERRIDE, ini( tmp_path, extra=f"reuse merge gate since = {default_since( repo )}\nreuse searched since = {default_since( repo )}\nreuse shortlist since = {default_since( repo )}\n" ) )
     out = io.StringIO()
     assert mg.main( [ "--root", str( repo ) ], out=out ) == 0 and ( data / rr.REFUSALS_NAME ).exists()
 
 
 def test_the_command_prints_to_standard_output_by_default( repo, data, tmp_path, capsys ):
     commit_doc( repo, "review.md", GOOD )
-    assert mg.main( [ "--root", str( repo ), "--data-dir", str( data ), "--ini", ini( tmp_path, extra=f"reuse merge gate since = {default_since( repo )}\nreuse searched since = {default_since( repo )}\n" ) ] ) == 0
+    assert mg.main( [ "--root", str( repo ), "--data-dir", str( data ), "--ini", ini( tmp_path, extra=f"reuse merge gate since = {default_since( repo )}\nreuse searched since = {default_since( repo )}\nreuse shortlist since = {default_since( repo )}\n" ) ] ) == 0
     assert "REUSE GATE PASSED" in capsys.readouterr().out
 
 
@@ -312,9 +313,9 @@ def test_a_given_diff_replaces_the_definitions_found_from_git( repo, data, tmp_p
 
 def test_a_script_file_gets_the_file_stem_id( repo, data, tmp_path, monkeypatch ):
     commit_code( repo, "static/js/a.ts", "export function foo() {}\n" )
-    def fake( root, files, origin ):
+    def fake( root, files, origin, data_root=None ):
         return { "definitions": [] if root.name.endswith( "-base" ) else [ { "lang": "ts", "file": "static/js/a.ts", "name": "foo", "line": 1 } ],
-                 "skipped_python": [], "skipped_script": [], "script_accounts": [], "repeated_ids": [] }
+                 "skipped_python": [], "skipped_script": [], "skipped_dart": [], "dart_accounts": [], "script_accounts": [], "repeated_ids": [] }
     monkeypatch.setattr( mg.extract, "extract_tree", fake )
     code, text = run( repo, data, tmp_path )
     assert code == 1 and "MISSING repo:static.js.a.foo is new in the diff" in text
@@ -337,7 +338,7 @@ def test_a_window_git_cannot_build_could_not_be_checked( repo, data, tmp_path, m
 def test_a_script_extraction_that_does_not_close_could_not_be_checked( repo, data, tmp_path, monkeypatch ):
     commit_code( repo, "static/js/a.ts", "export function foo() {}\n" )
     account = { "file": "static/js/a.ts", "reported": 1, "anonymous_walked": 0, "function_like_total": 2 }
-    monkeypatch.setattr( mg.extract, "extract_tree", lambda root, files, origin: { "definitions": [], "skipped_python": [], "skipped_script": [], "script_accounts": [ account ], "repeated_ids": [] } )
+    monkeypatch.setattr( mg.extract, "extract_tree", lambda root, files, origin, data_root=None: { "definitions": [], "skipped_python": [], "skipped_script": [], "skipped_dart": [], "dart_accounts": [], "script_accounts": [ account ], "repeated_ids": [] } )
     code, text = run( repo, data, tmp_path )
     assert code == 3 and "DuplicateCheckError" in text and "1 reported + 0 anonymous != 2 function-like nodes" in text
 
@@ -456,10 +457,11 @@ def test_a_renamed_file_makes_only_its_new_functions_new( repo, data, tmp_path )
 FLIP_SINCE  = "2e91a63f2d26ee2645030da6304aaef39d418eeb"                                     # Rick, 10 Nov 2026 (row 5f8fc615): moved from d0180365c, the v0.2.2 squash merge, to the branch tip that night; the older definitions are back-filled by row
 FLIP_BASE   = "main"                                                                       # the branch v0.2.3 merges into
 SEARCHED_FLIP = "f20d11273013611a585dacd41be92a58d56245a8"                                 # Cheech, 14 Nov 2026 (row 7571c610): the tip the SEARCHED check starts after
-FLIP_VALUES = { mg.SINCE_KEY: FLIP_SINCE, mg.BASE_KEY: FLIP_BASE, mg.SEARCHED_SINCE_KEY: SEARCHED_FLIP }
+SHORTLIST_FLIP = "f20d11273013611a585dacd41be92a58d56245a8"                                # Mr. Radio, 4 Dec 2026 (row e5f664ad): moved from fe487ef88 to the SEARCHED flip once the older rulings were back-filled
+FLIP_VALUES = { mg.SINCE_KEY: FLIP_SINCE, mg.BASE_KEY: FLIP_BASE, mg.SEARCHED_SINCE_KEY: SEARCHED_FLIP, mg.SHORTLIST_SINCE_KEY: SHORTLIST_FLIP }
 
 
-@pytest.mark.parametrize( "key", [ mg.SINCE_KEY, mg.BASE_KEY, mg.SEARCHED_SINCE_KEY ] )
+@pytest.mark.parametrize( "key", [ mg.SINCE_KEY, mg.BASE_KEY, mg.SEARCHED_SINCE_KEY, mg.SHORTLIST_SINCE_KEY ] )
 def test_the_shipped_ini_defines_each_new_key_once_with_its_flip_value_and_the_explainer_describes_it( key ):
     root = pathlib.Path( mg.__file__ ).resolve().parents[ 2 ]
     for name in ( "lupin-app.ini", "lupin-app-splainer.ini" ):
@@ -470,7 +472,7 @@ def test_the_shipped_ini_defines_each_new_key_once_with_its_flip_value_and_the_e
         else: assert "Keep it defined exactly once." in rows[ 0 ] and len( rows[ 0 ] ) > 200
     ini_path = str( root / "src" / "conf" / "lupin-app.ini" )
     assert mg.read_since( ini_path ) == FLIP_SINCE and mg.read_names( ini_path ) == [ FLIP_BASE ]
-    assert mg.read_since( ini_path, mg.SEARCHED_SINCE_KEY ) == SEARCHED_FLIP
+    assert mg.read_since( ini_path, mg.SEARCHED_SINCE_KEY ) == SEARCHED_FLIP and mg.read_since( ini_path, mg.SHORTLIST_SINCE_KEY ) == SHORTLIST_FLIP
     assert gate.read_gating( ini_path, quiet=True ) is True, "gating is on, and the longer key names do not make the gating key read as doubled"
 
 
@@ -521,6 +523,60 @@ def test_a_ruling_with_no_searched_line_is_refused_naming_the_definition_and_a_s
     git( repo, "commit", "-q", "-am", "searched" )
     code, text = run( repo, data, tmp_path )
     assert "no SEARCHED line" not in text
+
+
+def test_searched_lines_must_cover_the_cited_receipts_shortlist_not_only_the_word_match_search( repo, data, tmp_path ):
+    ( data / "receipts" ).mkdir()
+    ( data / "receipts" / f"{RID}.json" ).write_text( json.dumps( { "tool": "check_exists", "shortlist": [ { "id": "lupin_mcp.reuse_shadow.sweep_of" } ] } ), encoding="utf-8" )
+    word = json.loads( REAL_RECORD.read_text( encoding="utf-8" ) )[ "candidates" ][ 0 ][ "id" ]
+    commit_doc( repo, "review.md", GOOD, rulings=False )
+    ( repo / "bare.md" ).write_text( f"RULING repo:pkg.mod.bare :: DUPLICATE :: reuse-receipt: {RID}\nSEARCHED repo:pkg.mod.bare :: {SID} :: {word} :: UNRELATED :: read it\n", encoding="utf-8" )
+    git( repo, "add", "bare.md" )
+    git( repo, "commit", "-q", "-m", "word match only" )
+    code, text = run( repo, data, tmp_path )
+    assert code == 1 and f"MISSING repo:pkg.mod.bare: lupin_mcp.reuse_shadow.sweep_of is on the shortlist of receipt {RID} and has no SEARCHED line" in text
+    with open( repo / "bare.md", "a", encoding="utf-8" ) as fh: fh.write( f"SEARCHED repo:pkg.mod.bare :: {SID} :: lupin_mcp.reuse_shadow.sweep_of :: SAME_JOB :: it does the work\n" )
+    git( repo, "commit", "-q", "-am", "shortlist covered" )
+    code, text = run( repo, data, tmp_path )
+    assert "repo:pkg.mod.bare" not in text, "the shortlisted line and the recorded search line both hold up"
+
+
+def test_a_searched_candidate_found_only_by_an_entry_keyed_search_is_allowed( repo, data, tmp_path ):
+    entry_sid = "rs-2222222222"                                                                       # a search keyed by entry, with no receipt
+    ( data / "receipts" ).mkdir()
+    ( data / "receipts" / f"{RID}.json" ).write_text( json.dumps( { "tool": "check_exists", "shortlist": [ { "id": "lupin_mcp.reuse_shadow.sweep_of" } ] } ), encoding="utf-8" )
+    ( data / "search-records" / f"{entry_sid}.json" ).write_text( json.dumps( { "id": entry_sid, "entry": "repo:pkg.mod.bare", "receipt_id": None, "candidates": [ { "id": "pkg.only.by_entry" } ] } ), encoding="utf-8" )
+    with open( data / "call-log" / "real.jsonl", "a", encoding="utf-8" ) as fh: fh.write( json.dumps( { "tool": "record_search", "search_id": entry_sid } ) + "\n" )
+    commit_doc( repo, "review.md", GOOD, rulings=False )
+    ( repo / "bare.md" ).write_text( f"RULING repo:pkg.mod.bare :: DUPLICATE :: reuse-receipt: {RID}\n"
+                                     f"SEARCHED repo:pkg.mod.bare :: {entry_sid} :: lupin_mcp.reuse_shadow.sweep_of :: SAME_JOB :: it does the work\n"
+                                     f"SEARCHED repo:pkg.mod.bare :: {entry_sid} :: pkg.only.by_entry :: UNRELATED :: read it\n", encoding="utf-8" )
+    git( repo, "add", "bare.md" )
+    git( repo, "commit", "-q", "-m", "entry search" )
+    code, text = run( repo, data, tmp_path )
+    assert "repo:pkg.mod.bare" not in text, "the entry search recorded the candidate, so its line is legal"
+
+
+def test_a_ruling_from_before_shortlist_since_keeps_only_the_presence_check_and_a_later_one_is_judged_on_its_shortlist( repo, data, tmp_path ):
+    ( data / "receipts" ).mkdir()
+    ( data / "receipts" / f"{RID}.json" ).write_text( json.dumps( { "tool": "check_exists", "shortlist": [ { "id": "lupin_mcp.reuse_shadow.sweep_of" } ] } ), encoding="utf-8" )
+    commit_doc( repo, "review.md", GOOD, rulings=False )
+    for name in ( "early", "late" ):
+        ( repo / f"{name}.md" ).write_text( f"RULING repo:pkg.mod.{name} :: DUPLICATE :: reuse-receipt: {RID}\nSEARCHED repo:pkg.mod.{name} :: {SID} :: none :: nothing near it\n", encoding="utf-8" )
+        git( repo, "add", f"{name}.md" )
+        git( repo, "commit", "-q", "-m", name )
+        if name == "early": flip = sha_of( repo )
+    code, text = run( repo, data, tmp_path, lines=f"reuse shortlist since = {flip}\n" )
+    assert code == 1 and "repo:pkg.mod.late: lupin_mcp.reuse_shadow.sweep_of is on the shortlist" in text and "repo:pkg.mod.early" not in text
+    code, text = run( repo, data, tmp_path, lines=f"reuse shortlist since = {sha_of( repo )}\n" )
+    assert "is on the shortlist" not in text, "a flip at HEAD exempts both"
+
+
+@pytest.mark.parametrize( "lines", [ "reuse shortlist since =\n", "reuse shortlist since = aaaaaaa\nreuse shortlist since = bbbbbbb\n" ] )
+def test_gating_on_with_an_empty_shortlist_since_could_not_be_checked_and_says_why( repo, data, tmp_path, lines ):
+    commit_doc( repo, "review.md", GOOD )
+    code, text = run( repo, data, tmp_path, lines=lines )
+    assert code == 3 and "`reuse shortlist since` is empty" in text and "Total Tests" not in text
 
 
 def test_a_ruling_with_no_searched_line_from_before_since_is_exempt( repo, data, tmp_path ):
@@ -686,3 +742,91 @@ def test_a_registry_that_cannot_be_read_could_not_be_checked( repo, fleet, tmp_p
     monkeypatch.setattr( mg.sym_paths, "registered_repo_names", boom )
     code, text = run( repo, own, tmp_path )
     assert code == 3 and "other registered repos' call logs could not be found" in text and "Total Tests" not in text
+
+
+def test_a_refusals_folder_takes_the_records_and_a_read_only_data_folder_is_only_read( repo, data, tmp_path ):
+    """The per-repo job writes refusals to its run folder; the data folder stays read-only."""
+    commit_doc( repo, "review.md", GOOD, NOT_IN_LOG )
+    run_dir = tmp_path / "run" / "folder"
+    data.chmod( 0o555 )
+    try: code, text = run( repo, data, tmp_path, "--refusals-dir", str( run_dir ) )
+    finally: data.chmod( 0o755 )
+    assert code == 1 and "REFUSED review.md" in text
+    assert len( ( run_dir / rr.REFUSALS_NAME ).read_text( encoding="utf-8" ).splitlines() ) == 2
+    assert not ( data / rr.REFUSALS_NAME ).exists()
+
+
+def test_without_a_refusals_folder_a_read_only_data_folder_could_not_be_checked( repo, data, tmp_path ):
+    """The control: with the records in the data folder, the same run cannot write."""
+    commit_doc( repo, "review.md", GOOD, NOT_IN_LOG )
+    data.chmod( 0o555 )
+    try: code, text = run( repo, data, tmp_path )
+    finally: data.chmod( 0o755 )
+    assert code == 3 and "PermissionError" in text and "Total Tests" not in text
+
+
+def test_since_merge_base_ignores_since_keys_that_name_commits_another_repo_has( repo, data, tmp_path ):
+    """Lupin's since keys name Lupin commits; another repo measures from its merge base."""
+    commit_doc( repo, "review.md", GOOD )
+    lines = "reuse merge gate since = deadbee\nreuse searched since = deadbee\n"
+    code, text = run( repo, data, tmp_path, lines=lines )
+    assert code == 3 and "deadbee, which git does not know" in text, "the control: without the flag the unknown commit refuses"
+    code, text = run( repo, data, tmp_path, "--since-merge-base", lines=lines )
+    assert code == 0 and "REUSE GATE PASSED" in text
+
+
+def test_since_merge_base_runs_with_gating_on_and_every_since_key_empty( repo, data, tmp_path ):
+    commit_doc( repo, "review.md", GOOD )
+    out = io.StringIO()
+    assert mg.main( [ "--root", str( repo ), "--data-dir", str( data ), "--ini", ini( tmp_path ), "--since-merge-base" ], out=out ) == 0
+    assert "REUSE GATE PASSED" in out.getvalue()
+
+
+# ── another repo's own start commits, passed on the command line (row 9369bc30) ──
+
+def two_rulings( repo, data ):
+    """Ensures: commits two rulings that miss the shortlisted line; returns the first one's sha."""
+    ( data / "receipts" ).mkdir()
+    ( data / "receipts" / f"{RID}.json" ).write_text( json.dumps( { "tool": "check_exists", "shortlist": [ { "id": "lupin_mcp.reuse_shadow.sweep_of" } ] } ), encoding="utf-8" )
+    commit_doc( repo, "review.md", GOOD, rulings=False )
+    for name in ( "early", "late" ):
+        ( repo / f"{name}.md" ).write_text( f"RULING repo:pkg.mod.{name} :: DUPLICATE :: reuse-receipt: {RID}\nSEARCHED repo:pkg.mod.{name} :: {SID} :: none :: nothing near it\n", encoding="utf-8" )
+        git( repo, "add", f"{name}.md" )
+        git( repo, "commit", "-q", "-m", name )
+        if name == "early": flip = sha_of( repo )
+    return flip
+
+
+def test_shortlist_since_on_the_command_line_turns_the_shortlist_check_on_under_since_merge_base( repo, data, tmp_path ):
+    flip = two_rulings( repo, data )
+    code, text = run( repo, data, tmp_path, "--since-merge-base" )
+    assert "is on the shortlist" not in text and "MISSING" not in text, "the control: no start commit leaves the check off"
+    code, text = run( repo, data, tmp_path, "--since-merge-base", "--shortlist-since", flip )
+    assert code == 1 and "repo:pkg.mod.late: lupin_mcp.reuse_shadow.sweep_of is on the shortlist" in text and "repo:pkg.mod.early" not in text
+
+
+def test_since_on_the_command_line_exempts_what_came_before_it_under_since_merge_base( repo, data, tmp_path ):
+    ( repo / "old.md" ).write_text( f"RULING repo:pkg.mod.bare :: DUPLICATE :: reuse-receipt: {RID}\n", encoding="utf-8" )
+    git( repo, "add", "old.md" )
+    git( repo, "commit", "-q", "-m", "old ruling" )
+    since = sha_of( repo )
+    commit_doc( repo, "new.md", GOOD )
+    code, text = run( repo, data, tmp_path, "--since-merge-base" )
+    assert code == 1 and "repo:pkg.mod.bare has a RULING line and no SEARCHED line" in text
+    code, text = run( repo, data, tmp_path, "--since-merge-base", "--since", since )
+    assert code == 0 and "no SEARCHED line" not in text
+
+
+@pytest.mark.parametrize( "flag", [ "--since", "--shortlist-since" ] )
+def test_a_command_line_start_that_is_not_a_commit_is_not_checked_and_names_the_flag( repo, data, tmp_path, flag ):
+    commit_doc( repo, "review.md", GOOD )
+    code, text = run( repo, data, tmp_path, "--since-merge-base", flag, "main~1" )
+    assert code == 3 and f"`{flag}` holds 'main~1', which is not a commit" in text and "Total Tests" not in text
+
+
+def test_a_shortlist_start_git_cannot_diff_is_not_checked_and_names_the_commit( repo, data, tmp_path, monkeypatch ):
+    flip = two_rulings( repo, data )
+    real = mg.added_text_by_file
+    monkeypatch.setattr( mg, "added_text_by_file", lambda root, sha: None if sha == flip else real( root, sha ) )
+    code, text = run( repo, data, tmp_path, "--since-merge-base", "--shortlist-since", flip )
+    assert code == 3 and f"git could not diff {flip} against HEAD" in text and "Total Tests" not in text

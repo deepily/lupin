@@ -64,13 +64,12 @@ failures. Possible causes:
 2. **Fix is correct but tests depend on side effects** — fixture state, cached
    objects, flaky timing. Consider if the test itself should be marked `@pytest.mark.flaky`.
 3. **`pytest -k` filter too narrow** — the fix affects tests outside the cluster.
-   Broaden the filter manually via a redelegation prompt, or accept the
-   "Accept without tests" escalation.
+   A fix that still fails on the last attempt is auto-rejected; no operator is asked.
 
 ### Phase 5 commits succeeded but no PR appeared
 
 `commit_and_pr_multi()` degrades to `branch_only` when `gh` CLI is missing or
-fails. The commits + branch exist; the PR just wasn't opened. At trust 3 and above it
+fails. The commits + branch exist; the PR just wasn't opened. Under `branch_and_pr` it
 also stops at `commit_only` while `test fix expediter push fix branch enabled` is `false`, its default.
 The error reads "push disabled (test fix expediter push fix branch enabled is false): nothing was pushed and no
 pull request was opened". The branch then exists only on this machine. Set the key to `true` for the next run, or push it
@@ -184,5 +183,4 @@ pytest src/tests/unit/test_tfe_*.py src/tests/unit/test_test_suite_completion_wa
 - **[Shared Fix Primitives Reference](../shared-fix-primitives-reference.md)** — `PlanWriter`, `GitStrategist.commit_and_pr_multi`, `FixExecutor`, `FIX_PROMPT_BUILDERS`
 - **[Bug Fix Expediter Guide](../bug-fix-expediter-guide.md)** — sister agent for dead-job recovery
 - **[Test-Suite Scheduling Guide](../test-suite-scheduling-guide.md)** — how TestSuiteJob produces the remediation snapshots TFE consumes
-- **[Decision Proxy Admin Guide](../../proxy-admin-guide.md)** — SWE Team Trust Proxy that Phase 5 reads
 - **[REST API Reference](../../rest-api-reference.md)** — `/api/push` with `"agent router go to test fix expediter"` command

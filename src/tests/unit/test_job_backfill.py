@@ -36,7 +36,7 @@ def test_the_librarian_after_a_failed_tick_gets_its_last_good_tick_then_the_fail
     put( tmp_path / "librarian" / "tick-state.json", json.dumps( { "last_run_date": "2026-10-20", "findings": 526, "deferred": 137, "created": 10, "cleared": 3 } ) )
     steps = bf.librarian_steps( tmp_path )
     assert [ s[ "attempt" ][ "outcome" ] for s in steps ] == [ "clean", "failed" ] and steps[ 1 ][ "attempt" ][ "failure" ] == "export query failed: 200" and steps[ 1 ][ "attempt" ][ "stage" ] == "tick"
-    doc = bf.replay( tmp_path / "s.json", "wiki-librarian", steps )
+    doc = bf.replay( tmp_path / "s.json", "wiki-librarian-lupin", steps )
     assert doc[ "last_finished" ][ "started_at" ].startswith( "2026-10-20T00:00:00" ) and doc[ "scan_debt" ][ "count" ] == 526 and doc[ "fix_debt" ][ "unfiled" ] == 137 and doc[ "consecutive_failures" ] == 1
 
 
@@ -108,7 +108,7 @@ def build_world( tmp_path ):
     """Ensures: returns ( root, data, home ) with a registry and a record for every source."""
     root, data, home = tmp_path / "root", tmp_path / "data", tmp_path / "home"
     jobs = [ { "job": j, "title": j, "owner": "cheech", "description": "A test job.", "summary_path": f"{{root}}/s/{j}.json" } for j in
-             ( "duplicate-check", "wiki-librarian", "vector-refresh", "reuse-behaviour", "shadow-audit", "io-tmp-sweep", "hook-log-sweep", "disk-report", "worktree-census", "context-tick" ) ]
+             ( "duplicate-check-lupin", "wiki-librarian-lupin", "vector-refresh-lupin", "reuse-behaviour", "shadow-audit-lupin", "io-tmp-sweep", "hook-log-sweep", "disk-report", "worktree-census", "context-tick" ) ]
     put( root / "src/conf/job-registry.json", json.dumps( { "schema": "job-registry/1", "defaults": {}, "jobs": jobs } ) )
     put( data / "librarian/librarian.log", '{"ran": true, "findings": 1}\n', T )
     put( data / "refresh/refresh-state.json", json.dumps( { "last_outcome": "built", "last_attempt_at": "2026-11-07T12:13:52", "built_at": "2026-11-07T17:16:08+00:00" } ) )
@@ -125,27 +125,27 @@ def build_world( tmp_path ):
 
 def test_backfill_writes_every_source_skips_what_has_a_summary_and_force_rewrites(tmp_path):
     root, data, home = build_world( tmp_path )
-    ( root / "s" / "duplicate-check.json" ).parent.mkdir( parents=True, exist_ok=True )
+    ( root / "s" / "duplicate-check-lupin.json" ).parent.mkdir( parents=True, exist_ok=True )
     calls = []
     first = dict( ( j, s ) for j, s, _ in bf.backfill( root, data, home, now=T.astimezone(), duplicate_writer=lambda folder, now: calls.append( folder ) ) )
-    assert first == { "disk-report": "written", "duplicate-check": "no-record", "hook-log-sweep": "written", "io-tmp-sweep": "written", "reuse-behaviour": "written", "shadow-audit": "written",
-                      "vector-refresh": "written", "wiki-librarian": "written", "worktree-census": "written" } and calls == []                     # no runs.jsonl in the world yet
-    assert read( root / "s" / "wiki-librarian.json" )[ "schema" ] == "job-summary/1"
+    assert first == { "disk-report": "written", "duplicate-check-lupin": "no-record", "hook-log-sweep": "written", "io-tmp-sweep": "written", "reuse-behaviour": "written", "shadow-audit-lupin": "written",
+                      "vector-refresh-lupin": "written", "wiki-librarian-lupin": "written", "worktree-census": "written" } and calls == []                     # no runs.jsonl in the world yet
+    assert read( root / "s" / "wiki-librarian-lupin.json" )[ "schema" ] == "job-summary/1"
     assert not ( root / "s" / "context-tick.json" ).exists()                                                                                     # no record: left unknown
     again = dict( ( j, s ) for j, s, _ in bf.backfill( root, data, home ) )
-    assert set( again.values() ) == { "skipped", "no-record" } and again[ "wiki-librarian" ] == "skipped"
+    assert set( again.values() ) == { "skipped", "no-record" } and again[ "wiki-librarian-lupin" ] == "skipped"
     forced = dict( ( j, s ) for j, s, _ in bf.backfill( root, data, home, force=True ) )
-    assert forced[ "wiki-librarian" ] == "written"
+    assert forced[ "wiki-librarian-lupin" ] == "written"
 
 
 def test_backfill_dry_run_writes_nothing_and_the_duplicate_check_uses_its_own_writer(tmp_path):
     root, data, home = build_world( tmp_path )
     put( root / "s" / "runs.jsonl", "" )
     dry = bf.backfill( root, data, home, dry_run=True )
-    assert not ( root / "s" / "wiki-librarian.json" ).exists() and [ s for j, s, _ in dry if j == "duplicate-check" ] == [ "would-write" ] and {s for _, s, _ in dry} == { "would-write" }
+    assert not ( root / "s" / "wiki-librarian-lupin.json" ).exists() and [ s for j, s, _ in dry if j == "duplicate-check-lupin" ] == [ "would-write" ] and {s for _, s, _ in dry} == { "would-write" }
     calls = []
     got = bf.backfill( root, data, home, now=T.astimezone(), duplicate_writer=lambda folder, now: calls.append( ( folder, now ) ) )
-    assert calls == [ ( root / "s", T.astimezone() ) ] and [ s for j, s, _ in got if j == "duplicate-check" ] == [ "written" ]
+    assert calls == [ ( root / "s", T.astimezone() ) ] and [ s for j, s, _ in got if j == "duplicate-check-lupin" ] == [ "written" ]
 
 
 def test_the_real_duplicate_writer_is_used_by_default(tmp_path, monkeypatch):
@@ -161,16 +161,16 @@ def test_the_real_duplicate_writer_is_used_by_default(tmp_path, monkeypatch):
 def test_a_source_that_cannot_be_written_reports_no_record(tmp_path):
     root, data, home = build_world( tmp_path )
     ( root / "s" ).mkdir( exist_ok=True )
-    ( root / "s" / "wiki-librarian.json" ).mkdir()                                                   # a folder where the file should go
+    ( root / "s" / "wiki-librarian-lupin.json" ).mkdir()                                                   # a folder where the file should go
     got = { j: ( s, d ) for j, s, d in bf.backfill( root, data, home, force=True ) }
-    assert got[ "wiki-librarian" ] == ( "no-record", "could not write" )
+    assert got[ "wiki-librarian-lupin" ] == ( "no-record", "could not write" )
 
 
 def test_main_prints_one_line_per_job(tmp_path, monkeypatch):
     root, data, home = build_world( tmp_path )
     lines = []
     assert bf.main( [ "--dry-run", "--root", str( root ) ], { "LUPIN_REUSE_REVIEW_DATA_ROOT": str( data ), "HOME": str( home ) }, lines.append ) == 0
-    assert any( l.startswith( "wiki-librarian" ) and "would-write" in l for l in lines ) and len( lines ) == 9
+    assert any( l.startswith( "wiki-librarian-lupin" ) and "would-write" in l for l in lines ) and len( lines ) == 9
     import cosa.repo.symindex.paths as paths
     monkeypatch.setattr( paths, "data_dir", lambda r: data )
     lines.clear()
@@ -230,8 +230,8 @@ def test_one_corrupt_record_is_reported_and_the_others_still_run(tmp_path):
     put( data / "librarian/tick-state.json", "{corrupt" )
     put( data / "librarian/librarian.log", '{"ran": false, "reason": "x"}\n', T )
     got = { j: ( s, d ) for j, s, d in bf.backfill( root, data, home ) }
-    assert got[ "vector-refresh" ][ 0 ] == "no-record" and got[ "vector-refresh" ][ 1 ].startswith( "unreadable: JSONDecodeError" ) and got[ "wiki-librarian" ][ 0 ] == "no-record"
-    assert got[ "shadow-audit" ][ 0 ] == "written" and got[ "io-tmp-sweep" ][ 0 ] == "written"
+    assert got[ "vector-refresh-lupin" ][ 0 ] == "no-record" and got[ "vector-refresh-lupin" ][ 1 ].startswith( "unreadable: JSONDecodeError" ) and got[ "wiki-librarian-lupin" ][ 0 ] == "no-record"
+    assert got[ "shadow-audit-lupin" ][ 0 ] == "written" and got[ "io-tmp-sweep" ][ 0 ] == "written"
 
 
 def test_a_refresh_state_with_no_attempt_time_is_dated_by_the_file(tmp_path):
@@ -249,4 +249,4 @@ def test_records_of_the_wrong_type_are_reported_not_raised(tmp_path):
     put( data / "librarian/tick-state.json", "[1]" )                                                                            # a list where an object belongs: AttributeError
     put( data / "librarian/librarian.log", '{"ran": false, "reason": "x"}\n', T )
     got = { j: d for j, s, d in bf.backfill( root, data, home ) }
-    assert got[ "vector-refresh" ].startswith( "unreadable: TypeError" ) and got[ "wiki-librarian" ].startswith( "unreadable: AttributeError" )
+    assert got[ "vector-refresh-lupin" ].startswith( "unreadable: TypeError" ) and got[ "wiki-librarian-lupin" ].startswith( "unreadable: AttributeError" )

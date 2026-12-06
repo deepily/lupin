@@ -45,7 +45,7 @@ def test_overlay_present_survives_pipefail_when_grep_matches_early():
 
 
 def test_cron_status_survives_pipefail_when_grep_matches_early():
-    line = "0 3 * * * x vector-refresh cron y # reuse-vector-refresh"
+    line = "0 3 * * * x vector-refresh-lupin cron y # reuse-vector-refresh-lupin"
     done = _bash( BIG_SETUP + f'set -o pipefail; source "$LIB"; T="{line}\n$BIG"; pfv_cron_status "$T"; echo " rc=$?"' )
     assert done.stdout.strip() == "PRESENT rc=0", done.stdout + done.stderr
 

@@ -12,6 +12,10 @@
 // element (#action-required-content descendant), NOT a class a foreign card could
 // carry. These tests assert BOTH directions: self→through, foreign→still blocked.
 //
+// Row 0c23fb54: the card now sits in its own slot above the pane body, so opening an
+// abstract no longer wipes it, and a foreign 📋 opens in the pane below the card. The
+// card's own 📋 and doc links keep their non-pane routes.
+//
 // Run via:
 //   npx tsx --test src/tests/unit/notifications_js/action_required_self_content_click.test.ts
 
@@ -143,12 +147,12 @@ test( "self 📋 → in-tab tooltip, NOT the pane (self→through)", () => {
   click( selfIndicator );
 
   assert.equal( ( ui._openContentPaneCalls as unknown[] ).length, 0,
-    "self 📋 must NOT route to _openContentPane (would wipe the response buttons)" );
+    "self 📋 keeps the in-tab tooltip" );
   const tip = document.querySelector( "#abstract-tooltip .abstract-tooltip-content" ) as HTMLElement;
   assert.equal( tip.innerHTML, "**self abstract**", "self abstract rendered into the in-tab tooltip" );
 } );
 
-test( "foreign 📋 → still routed to the pane where the guard holds (foreign→blocked)", () => {
+test( "foreign 📋 → routed to the pane, below the card", () => {
   const { foreignIndicator } = buildDOM();
   click( foreignIndicator );
 
@@ -250,13 +254,14 @@ test( "doc-link INSIDE the tooltip → a new tab via explicit window.open, NOT t
 
 // ── Guard intact (control) — the real _openContentPane still blocks foreign ──
 
-test( "control: real _openContentPane still returns early while the card owns the pane", () => {
+test( "real _openContentPane opens below the card while the card is in the pane (row 0c23fb54)", () => {
   buildDOM();
-  // Give the real method the DOM + stashed history state it inspects.
   const shell = document.createElement( "div" ); shell.className = "content-shell";
-  const pane  = document.createElement( "div" ); pane.id = "content-pane"; pane.hidden = true;
-  const body  = document.createElement( "div" ); body.id = "content-pane-body";
-  shell.appendChild( pane ); shell.appendChild( body );
+  const pane  = document.createElement( "div" ); pane.id = "content-pane"; pane.hidden = false;
+  const slot  = document.createElement( "div" ); slot.id = "content-pane-action-slot";
+  const card  = document.createElement( "div" ); card.className = "card-still-here"; slot.appendChild( card );
+  const body  = document.createElement( "div" ); body.id = "content-pane-body"; body.hidden = true;
+  pane.appendChild( slot ); pane.appendChild( body ); shell.appendChild( pane );
   document.body.appendChild( shell );
 
   const Ctor = ( globalThis as Record<string, unknown> ).NotificationsUI as { prototype: Record<string, unknown> };
@@ -265,13 +270,7 @@ test( "control: real _openContentPane still returns early while the card owns th
   ui._actionRequiredInPane = true;
   ui._contentPaneHistory   = [];
   realOpen.call( ui, "abstract", "**foreign**", "T" );
-  assert.equal( pane.hidden, true, "guard held: pane stays hidden" );
-  assert.equal( ( ui._contentPaneHistory as unknown[] ).length, 0, "guard held: no history push" );
-
-  // Control's control: with the guard clear, the same call DOES open — proving the
-  // guard is the only thing blocking, not a broken precondition.
-  ui._actionRequiredInPane = false;
-  realOpen.call( ui, "abstract", "**foreign**", "T" );
-  assert.equal( pane.hidden, false, "guard clear → pane opens" );
-  assert.equal( ( ui._contentPaneHistory as unknown[] ).length, 1, "guard clear → history push" );
+  assert.equal( ( ui._contentPaneHistory as unknown[] ).length, 1, "history push" );
+  assert.equal( body.hidden, false, "the body below the card is shown" );
+  assert.ok( slot.contains( card ), "the card is untouched" );
 } );

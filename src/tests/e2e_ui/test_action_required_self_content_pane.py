@@ -163,7 +163,7 @@ def _pane_signature( page ):
     """
     return page.evaluate(
         """() => {
-            const body    = document.getElementById( 'content-pane-body' );
+            const body    = document.getElementById( 'content-pane-action-slot' );
             const content = document.getElementById( 'action-required-content' );
             return {
                 lifted  : !!( body && content && content.parentNode === body ),
@@ -188,7 +188,7 @@ def _lifted_into_pane( page ):
     return page.evaluate(
         """() => {
             const content = document.getElementById( 'action-required-content' );
-            const body    = document.getElementById( 'content-pane-body' );
+            const body    = document.getElementById( 'content-pane-action-slot' );
             return ( content && body ) ? ( content.parentNode === body ) : false;
         }"""
     )

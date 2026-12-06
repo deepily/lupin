@@ -33,7 +33,7 @@ The agent must pass all five questions. If any answer is no, it stays on Path B,
 4. One to three seconds of start-up per call is acceptable. That means at most about 10 calls per second and a latency budget over about 2 seconds.
 5. The caller needs no token-by-token streaming.
 
-Agents that stay on Path B for these reasons: `notification_proxy/strategies/llm_fallback.py` (per-message classification, so start-up would dominate) and `decision_proxy/` (latency budget).
+Agents that stay on Path B for these reasons: `notification_proxy/strategies/llm_fallback.py` (per-message classification, so start-up would dominate).
 
 ## Steps to follow
 

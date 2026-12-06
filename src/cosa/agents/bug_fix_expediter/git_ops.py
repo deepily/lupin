@@ -63,9 +63,15 @@ class GitOps:
 
     async def get_current_branch( self ) -> str:
         """
-        Return current git branch name (empty string on failure).
+        Return what to check out to get back here (empty string on failure).
+
+        Ensures:
+            - on a branch, its name
+            - on a detached HEAD, the full commit sha, because "HEAD" would name wherever git is later
         """
         result = await self._run_git( "rev-parse", "--abbrev-ref", "HEAD" )
+        if result[ "success" ] and result[ "stdout" ] == "HEAD":
+            result = await self._run_git( "rev-parse", "HEAD" )
         return result[ "stdout" ] if result[ "success" ] else ""
 
     async def commit_on_branch( self, files_changed: list, commit_message: str ) -> dict:

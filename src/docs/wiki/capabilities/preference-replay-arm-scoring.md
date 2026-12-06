@@ -1,6 +1,6 @@
 ---
 capability: preference-replay-arm-scoring
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.research.preference_replay.arm_scoring.load_frozen@fd23241614
   - cosa.research.preference_replay.arm_scoring.final_window@f7f953b1dd

@@ -1,6 +1,6 @@
 ---
 capability: admin-users-paging-and-selection
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - src.lupin_app.static.html.auth.admin.js.admin-users.formatDate@6bb26dd851
   - src.lupin_app.static.html.auth.admin.js.admin-users.escapeHtml@edf11c97ec
@@ -32,5 +32,5 @@ The paging, filter, helper and selection functions of the admin users script. Th
 - `updateBatchActionBar` shows "N user(s) selected" and the bar when anything is selected. `clearSelection` empties the set and the checkboxes.
 
 ## Helpers
-- `formatDate` gives "Just now", "N min ago", hours or days up to a week, then the date in the server zone, else labelled UTC. "N/A" means no value. It differs from [[admin-time-formatter]].
+- `formatDate` gives "Just now", "N min ago", hours or days up to a week, then the date in the server zone, else labelled UTC. "N/A" means no value.
 - `escapeHtml` escapes text for markup. `showElement` and `hideElement` set display by id and ignore a missing element.

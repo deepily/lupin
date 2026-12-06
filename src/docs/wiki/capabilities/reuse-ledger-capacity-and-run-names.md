@@ -1,6 +1,6 @@
 ---
 capability: reuse-ledger-capacity-and-run-names
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - lupin_mcp.reuse_ledger.make_run_name@010c4514b5
   - lupin_mcp.reuse_ledger.ceiling_for@71b8f985fb
@@ -9,7 +9,7 @@ pins:
   - lupin_mcp.reuse_ledger.AccountLedger.snapshot@c080178f3b
   - lupin_mcp.reuse_ledger.AccountLedger.total@f850976d2e
   - lupin_mcp.reuse_ledger.AccountLedger.held_by_prefix@bb8b8556d1
-  - lupin_mcp.reuse_ledger.AccountLedger.open_runs@6edb2b1158
+  - lupin_mcp.reuse_ledger.AccountLedger.open_runs@5be9e8f93e
   - lupin_mcp.reuse_ledger.AccountLedger.limit_tokens@089d7aa396
 ---
 # Reuse ledger: run names, ceilings, capacity and reads
@@ -27,7 +27,7 @@ The rest of `lupin_mcp.reuse_ledger`. The file, its rows and `begin_run` are in 
 ## Reads on the ledger
 - `snapshot()` returns the limit and the total from one read. `total()` and `limit_tokens()` each return one half of it.
 - `held_by_prefix( prefix )` sums what the runs whose name starts with `prefix` hold against the account. A closed run counts at its spend and an open one at the larger of ceiling and spend.
-- `open_runs()` lists `{ run, ceiling, spent, began }` for each run with no end row, in the order they began. `began` is None for a hand-typed row with no time stamp.
+- `open_runs()` lists `{ run, ceiling, spent, began, pid }` for each run with no end row, in the order they began. `began` is None for a hand-typed row with no time stamp.
 - Each read parses only the rows appended since this instance last read. It reads from the start when the file was replaced, shrank or no longer holds the bytes read last time.
 - Each read raises `LedgerUnreadable` as `snapshot` does.
 

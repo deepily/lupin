@@ -231,6 +231,7 @@ def monolith_root( tmp_path, monkeypatch, text ):
     """Write a monolith file under a temporary root and pin the module to its blob sha."""
     path = tmp_path / lp.MONOLITH_FILE
     path.parent.mkdir( parents=True )
+    for part in ( "src/cosa", "src/lupin_mcp" ): ( tmp_path / part ).mkdir( parents=True )       # a Lupin layout, which alone has a monolith
     path.write_text( text, encoding="utf-8" )
     monkeypatch.setattr( lp, "MONOLITH_BLOB", mp.blob_sha( path ) )
     return tmp_path
@@ -625,7 +626,8 @@ def test_a_resumed_run_tops_up_the_work_alikes_saves_the_document_and_then_asks_
 # ---- the wiring and the command ---------------------------------------------------------------------------------
 
 def test_live_wiring_extracts_the_server_and_client_trees_without_the_monolith_and_builds_three_asks( tmp_path, monkeypatch ):
-    py = tmp_path / "mod.py"
+    for part in ( "src/cosa", "src/lupin_mcp" ): ( tmp_path / part ).mkdir( parents=True )       # a Lupin layout, which alone has a client folder
+    py = tmp_path / "src" / "mod.py"
     py.write_text( PY_FIT, encoding="utf-8" )
     js = tmp_path / "src/lupin_app/static/js/a.ts"
     js.parent.mkdir( parents=True )
@@ -644,7 +646,8 @@ def test_live_wiring_extracts_the_server_and_client_trees_without_the_monolith_a
     client = FakeEmbed()
     got = lp.live_wiring( tmp_path, tmp_path / "vec", complete=complete, client=client )
     assert [ d[ "name" ] for d in got[ "server_defs" ] ] == [ "fit" ] and [ d[ "name" ] for d in got[ "client_defs" ] ] == [ "a" ]
-    assert got[ "client" ] is client and got[ "cache_dir" ] == tmp_path / "vec" and got[ "shape_of" ] == { "py": plant.python_shape, "ts": lp.script_shape }
+    assert got[ "client" ] is client and got[ "cache_dir" ] == tmp_path / "vec" and sorted( got[ "shape_of" ] ) == [ "dart", "py", "ts" ]
+    assert ( got[ "shape_of" ][ "py" ], got[ "shape_of" ][ "ts" ] ) == ( plant.python_shape, lp.script_shape )
     for name in ( "rewrite", "sentence", "alike" ): got[ "asks" ][ name ]( "s", "u" )
     assert models == [ "ini:duplicate check proof rewrite model", "ini:symindex need writer model", "ini:duplicate check proof alike model" ]
     default = lp.live_wiring( tmp_path, tmp_path / "vec", complete=complete )
@@ -764,3 +767,17 @@ def test_run_takes_the_provenance_from_the_tree_when_none_is_given_and_refuses_b
     wiring = resume_wiring( tmp_path )
     with pytest.raises( lb_errors.LabellingError ) as e: lp.run( tmp_path / "repo", tmp_path / "out", CFG, wiring, seed=3 )
     assert e.value.code == lb_errors.PROVENANCE_MISSING and not ( tmp_path / "out" ).exists()
+
+
+@pytest.mark.parametrize( "lupin, expected", [ ( True, [ "widget" ] ), ( False, [ "widget", "helper" ] ) ] )
+def test_lupins_client_folder_is_the_only_script_read_in_a_lupin_checkout( tmp_path, lupin, expected ):
+    root = tmp_path / "repo"
+    ( root / lp.CLIENT_DIR ).mkdir( parents=True )
+    if lupin:
+        for part in ( "src/cosa", "src/lupin_mcp" ): ( root / part ).mkdir( parents=True )
+    ( root / lp.CLIENT_DIR / "widget.js" ).write_text( js_function( "widget", [ "alpha" ] ), encoding="utf-8" )
+    ( root / "tools" ).mkdir()
+    ( root / "tools" / "helper.js" ).write_text( js_function( "helper", [ "beta" ] ), encoding="utf-8" )
+    subprocess.run( [ "git", "init", "-q" ], cwd=root, check=True )
+    subprocess.run( [ "git", "add", "-A" ], cwd=root, check=True )
+    assert [ d[ "name" ] for d in lp.tree_definitions( root )[ "client_defs" ] ] == expected

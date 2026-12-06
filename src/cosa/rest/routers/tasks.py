@@ -34,6 +34,7 @@ import uuid
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
+from sqlalchemy.exc import IntegrityError
 
 from cosa.rest.middleware.api_key_auth import require_api_key_or_jwt, authenticated_account_email
 from cosa.rest.task_actor_identity import identity_for_account, recorded_actor
@@ -48,7 +49,7 @@ from cosa.rest import task_promotion_gate as promotion_gate
 from cosa.rest import task_promotion_resolver as promotion_resolver
 from cosa.rest.db.repositories.notification_repository import NotificationRepository
 from cosa.rest.routers.notifications import get_notification_queue, get_websocket_manager
-from cosa.rest.postgres_models import TaskItem, TaskPromotionTicket
+from cosa.rest.postgres_models import ORIGIN_REF_MAX_LENGTH, ORIGIN_REF_UNIQUE_INDEX, TaskItem, TaskPromotionTicket
 from cosa.rest import task_request_lifecycle as request_lifecycle
 from cosa.rest import task_request_pledge as pledge_rules
 from cosa.rest.task_store_owed import blocker_is_terminal, item_blocker_ids, park_reason_is_stale
@@ -211,6 +212,7 @@ class TaskCreateIn( BaseModel ):
     next_chase_ts       : Optional[datetime] = Field( default=None, description="ISO-8601 chase time — REQUIRED for a blocked mint whose blocked_by names a {kind:persona} ref (I3)" )
     source_qid          : Optional[str]      = Field( default=None, max_length=64 )
     correlation_key     : Optional[str]      = Field( default=None, max_length=255 )
+    origin_ref          : Optional[str]      = Field( default=None, min_length=1, max_length=ORIGIN_REF_MAX_LENGTH, description="the row this one copies, e.g. vm:<uuid>; a second create naming it is refused 409" )
     # max_length values mirror the VARCHAR widths in postgres_models.TaskItem
     # (cold-review N5): overlong input is a 422 at the wire, never a DB
     # DataError surfacing as an authenticated 500.
@@ -409,6 +411,7 @@ def _serialize_item( item, blocker_statuses=None ) -> dict:
         "urgency"             : item.urgency,
         "source_qid"          : item.source_qid,
         "correlation_key"     : item.correlation_key,
+        "origin_ref"          : item.origin_ref,
         # The manager's promote/demote request, riding on the ticket by ruling (row
         # c9fafb9d). All three or none — three CHECKs enforce that below Pydantic.
         # NULL request_state means NO REQUEST, which is where almost every row stays.
@@ -858,6 +861,40 @@ def _raise_create_refusals( priority_denial, status_errors, live_mint_refusal, e
         raise HTTPException( status_code=403, detail=live_mint_refusal + _also_refused( trailing[ 1: ] ) )
 
 
+def _refuse_duplicate_origin( repo, origin_ref ):
+    """
+    Refuse a create whose origin_ref another row already carries.
+
+    Requires:
+        - repo is a TaskRepository in the create's session; origin_ref is a string or None
+
+    Ensures:
+        - returns None when origin_ref is None or no row carries it
+        - never reads the store when origin_ref is None
+
+    Raises:
+        - HTTPException 409 naming the existing row's id when a row already carries origin_ref
+    """
+    if origin_ref is None: return None
+    existing = repo.find_by_origin_ref( origin_ref )
+    if existing is None: return None
+    raise HTTPException( status_code=409, detail=f"origin_ref {origin_ref!r} was already copied as task {existing.id}" )
+
+
+def _is_origin_ref_conflict( error, origin_ref ):
+    """
+    Say whether a create's IntegrityError is the origin_ref index refusing a second copy.
+
+    Requires:
+        - error is a sqlalchemy IntegrityError; origin_ref is the create's origin_ref or None
+
+    Ensures:
+        - True only when origin_ref is set and the database message names uq_task_items_origin_ref
+        - any other integrity failure (a check constraint, another key) is False, so the caller re-raises it unchanged
+    """
+    return origin_ref is not None and ORIGIN_REF_UNIQUE_INDEX in str( error.orig )
+
+
 def _blocked_mint_denial_detail( reason: str ) -> str:
     """
     Build the 403 detail for a rejected blocked mint, keyed on the classifier reason.
@@ -962,7 +999,10 @@ def create_task(
     # ⚠️ RUNS AFTER `validate_create`, on the shape-first-policy-second ordering every
     # other gate on this router follows. A caller sending an unknown priority should be
     # told it is unknown, not told they lack authority for a value that does not exist.
-    priority_refusal = priority_firewall.refusal_for_priority_create(
+    # The ticket copier keeps a test-VM row's priority exactly, P0 included (Rick, 5 Dec 2026).
+    # Only a create naming the row it copies under the copier's tool name; the use is logged below.
+    propagation      = rules.is_vm_propagation( payload.created_by, payload.origin_ref, payload.status )
+    priority_refusal = None if propagation else priority_firewall.refusal_for_priority_create(
         requested     = payload.priority,
         # `created_by` is the caller-declared "persona + session id" — the same string
         # shape every other gate here reads as `actor`. It buys the BRIDGE LOOKUP, not
@@ -1165,6 +1205,11 @@ def create_task(
     with get_db() as session:
         repo = TaskRepository( session )
 
+        # One copy per source row. Asked first, before any gate, so a
+        # repeat copy is told "already copied" rather than about throughput. The unique
+        # index on origin_ref is the backstop for two copies racing past this read.
+        _refuse_duplicate_origin( repo, payload.origin_ref )
+
         # Closed-vs-new ratio gate (María's design; Rick's mechanical replacement for the
         # ticket moratorium). Shares this chokepoint with the epic-key guard above — one
         # door, so the two cannot be reasoned about separately by mistake.
@@ -1210,7 +1255,7 @@ def create_task(
         # to meter. Keyed on `caller_is_operator` — a validated login, never a typed name —
         # so no seat can claim it. The logging is the condition, as it is for P0 below.
         operator_exempt = priority_firewall.caller_is_operator( account_email )
-        ratio_refusal   = None if operator_exempt else rules.ratio_gate_advisory(
+        ratio_refusal   = None if ( operator_exempt or propagation ) else rules.ratio_gate_advisory(
             created         = ratio_counts[ "created" ],
             closed          = ratio_counts[ "closed" ],
             priority        = effective_priority,
@@ -1232,6 +1277,13 @@ def create_task(
             print(
                 f"[task WARN] ratio gate on {payload.item_class} create: {ratio_refusal} "
                 f"(enforcement OFF — set 'task flow ratio enforcement active'; write NOT blocked)"
+            )
+        elif propagation:
+            # Rick, 5 Dec 2026: "Don't count them Just let them in". The log line is the record of each use.
+            print(
+                f"[task INFO] vm-propagator exemption used by {payload.created_by}: {payload.item_class} "
+                f"'{payload.title[ :60 ]}' at {effective_priority}, copied from {payload.origin_ref} "
+                f"(priority firewall and ratio gate skipped; window created={ratio_counts[ 'created' ]} closed={ratio_counts[ 'closed' ]})"
             )
         elif operator_exempt:
             print(
@@ -1279,32 +1331,40 @@ def create_task(
         # Inside the transaction, and BEFORE create_item, so a rejected mint writes
         # nothing at all.
         _reject_unsatisfiable_blockers( repo, blocked_by )
-        item = repo.create_item(
-            item_class          = payload.item_class,
-            title               = guarded_title,
-            project             = _canon_project( payload.project ),
-            created_by          = recorded_actor( payload.created_by, account_email ),
-            authority           = payload.authority,
-            body                = guarded_body,
-            owner_persona       = owner_persona,
-            accountable_manager = accountable_manager,
-            gate_class          = payload.gate_class,
-            # `effective_priority`, not `payload.priority` — a petition mints at P1 and
-            # is raised to P0 only by Rick's answer, inside the resolver's transaction.
-            priority            = effective_priority,
-            urgency             = payload.urgency,
-            status              = mint_status,
-            blocked_by          = blocked_by,
-            next_chase_ts       = payload.next_chase_ts,
-            source_qid          = payload.source_qid,
-            correlation_key     = payload.correlation_key,
-            flag_suffix         = flag_marker,
-            # RECORD the trim rather than re-deriving it from length later
-            # (bug 769b3574). The guard's third return value is None exactly
-            # when it did not cut, so this is the guard's own verdict rather
-            # than a second opinion that can drift from it.
-            title_trimmed       = title_guard is not None,
-        )
+        try:
+            item = repo.create_item(
+                item_class          = payload.item_class,
+                title               = guarded_title,
+                project             = _canon_project( payload.project ),
+                created_by          = recorded_actor( payload.created_by, account_email ),
+                authority           = payload.authority,
+                body                = guarded_body,
+                owner_persona       = owner_persona,
+                accountable_manager = accountable_manager,
+                gate_class          = payload.gate_class,
+                # `effective_priority`, not `payload.priority` — a petition mints at P1 and
+                # is raised to P0 only by Rick's answer, inside the resolver's transaction.
+                priority            = effective_priority,
+                urgency             = payload.urgency,
+                status              = mint_status,
+                blocked_by          = blocked_by,
+                next_chase_ts       = payload.next_chase_ts,
+                source_qid          = payload.source_qid,
+                correlation_key     = payload.correlation_key,
+                origin_ref          = payload.origin_ref,
+                flag_suffix         = flag_marker,
+                # Record the trim rather than re-deriving it from length later
+                # (bug 769b3574). The guard's third return value is None exactly
+                # when it did not cut, so this is the guard's own verdict rather
+                # than a second opinion that can drift from it.
+                title_trimmed       = title_guard is not None,
+            )
+        except IntegrityError as e:
+            # The race the read above cannot see: two copies of one source row both passed
+            # _refuse_duplicate_origin, and the unique index refused the second at flush.
+            if _is_origin_ref_conflict( e, payload.origin_ref ):
+                raise HTTPException( status_code=409, detail=f"origin_ref {payload.origin_ref!r} was already copied by a concurrent create" )
+            raise
         result = _serialize_item( item )
         result[ "title_guard" ]  = title_guard
         result[ "persona_flag" ] = persona_flag
@@ -2126,6 +2186,8 @@ def ask_to_unpark(
 
     Ensures:
         - 403 when the caller is not a manager; 404 for an unknown row; 409 when the row is not parked
+        - 404 when the operator's email is not configured on this server, or its account is not found;
+          the detail names which
         - 409 when the row has no recorded park time, before any card is made
         - 409, naming the waiting card, when an unanswered card for this row and park already exists
         - otherwise inserts one card whose `payload` is `unpark_ask_payload( row )`, whose default
@@ -2145,11 +2207,10 @@ def ask_to_unpark(
     if refusal is not None:
         raise HTTPException( status_code=403, detail=refusal )
 
-    from cosa.rest.user_service import get_user_by_email
-    from lupin_cli.notifications.notification_models import resolve_target_user
-    operator = get_user_by_email( resolve_target_user() )
-    if not operator:
-        raise HTTPException( status_code=404, detail="The operator's account was not found, so no card can be sent." )
+    from cosa.rest.user_service import resolve_operator_account
+    operator, missing = resolve_operator_account()
+    if operator is None:
+        raise HTTPException( status_code=404, detail=f"{missing}, so no card can be sent." )
 
     now = datetime.now( timezone.utc )
     with get_db() as session:
@@ -3150,6 +3211,9 @@ def query_tasks(
     # hours", and keying on creation would answer a different question.
     updated_since       : Optional[datetime] = None,
     updated_until       : Optional[datetime] = None,
+    # Step 7.1 of the VM-to-dev copier plan (row a6d74da7): an exact origin, and a creation window.
+    origin_ref          : Optional[str] = Query( default=None, min_length=1, max_length=ORIGIN_REF_MAX_LENGTH ),
+    created_since       : Optional[datetime] = None,
     limit               : int = Query( default=100, ge=0, le=500 ),
     offset              : int = Query( default=0, ge=0 ),
     char_budget         : Optional[int] = Query( default=None, ge=0 ),
@@ -3261,6 +3325,8 @@ def query_tasks(
                 hide_parked         = hide_parked,
                 updated_since       = updated_since,
                 updated_until       = updated_until,
+                origin_ref          = origin_ref,
+                created_since       = created_since,
             )
             # PER-STATUS BREAKDOWN (c191be39, 2026-07-20) — ALWAYS returned, no
             # opt-in flag: a flag a caller can forget is the same failure shape
@@ -3296,6 +3362,8 @@ def query_tasks(
                 hide_parked         = hide_parked,
                 updated_since       = updated_since,
                 updated_until       = updated_until,
+                origin_ref          = origin_ref,
+                created_since       = created_since,
             )
             # Priority breakdown rides the SAME count_only branch as `breakdown`
             # (Rick 2026-07-27): the poke needs to say WHICH rows matter, not only
@@ -3318,6 +3386,8 @@ def query_tasks(
                 hide_parked         = hide_parked,
                 updated_since       = updated_since,
                 updated_until       = updated_until,
+                origin_ref          = origin_ref,
+                created_since       = created_since,
             )
             return { "count": count, "breakdown": breakdown,
                      "priority_breakdown": priority_breakdown }
@@ -3345,6 +3415,8 @@ def query_tasks(
                 hide_parked         = hide_parked,
                 updated_since       = updated_since,
                 updated_until       = updated_until,
+                origin_ref          = origin_ref,
+                created_since       = created_since,
             )
         except rules.UnscopedQueryError as e:
             raise HTTPException(
@@ -3397,6 +3469,8 @@ def query_tasks(
             hide_parked         = hide_parked,
             updated_since       = updated_since,
             updated_until       = updated_until,
+            origin_ref          = origin_ref,
+            created_since       = created_since,
         )
         warnings = [ ]
 
@@ -3455,6 +3529,8 @@ def query_tasks(
                 # would count held rows outside the window the page and `total` describe.
                 updated_since       = updated_since,
                 updated_until       = updated_until,
+                origin_ref          = origin_ref,
+                created_since       = created_since,
             )
             if held:
                 holding_notice = (
@@ -3506,6 +3582,8 @@ def query_tasks(
                 hide_parked         = hide_parked,
                 updated_since       = updated_since,
                 updated_until       = updated_until,
+                origin_ref          = origin_ref,
+                created_since       = created_since,
             )
             # Compare on the CANONICAL form so an alias that legitimately resolves to
             # the queried project is NOT reported as unmatched — `_canon_project` is
@@ -3786,17 +3864,17 @@ RATIO_DEFAULT_WINDOW_HOURS = frs.FALLBACK_WINDOW_HOURS   # retained for existing
     description = (
         "Returns { created, closed, ratio, verdict, room_for, close_needed, headroom, "
         "window_hours, allow_below, free_creates, window_start, project } counted in SQL. The board's "
-        "header and the creation gate are both thin consumers of this ONE payload, which "
+        "header and the creation gate are both thin consumers of this one payload, which "
         "is what stops them disagreeing with each other."
         "\n\n"
         "**TWO CAPACITY NUMBERS, AND THEY DIFFER BY EXACTLY ONE. RENDER `room_for`.**"
         "\n\n"
-        "- `room_for` — **the display number, and the ruled one.** How many more creates "
-        "leave the ratio still under the threshold AFTER they land (LOOP semantics). "
-        "`0` means AT CAPACITY BUT STILL LEGAL and is rendered as the word `FULL`. "
-        "`null` when the gate already refuses — that case is `close_needed`, not zero. "
-        "An idle window (0 created, 0 closed) is never `0`: with `free_creates` N above 1 it is "
-        "N − 1, otherwise `null`, which the board renders as `idle`.\n"
+        "- `room_for` — **the display number, and the ruled one**. It is how many more creates "
+        "leave the ratio under the threshold after they land (loop semantics). "
+        "`0` means at capacity but still legal; it is rendered as the word `FULL`. "
+        "When the gate already refuses, `room_for` is `null`; that case is `close_needed`, not zero. "
+        "An idle window (0 created, 0 closed) is never `0`. With `free_creates` N above 1 "
+        "it is N − 1; otherwise it is `null`, which the board renders as `idle`.\n"
         "- `free_creates` — while the window holds fewer creates than this, the gate admits "
         "whatever the ratio; `0` turns it off. A threshold of 0 stays shut regardless.\n"
         "- `headroom` — **the gate boundary. Diagnostic only, do NOT display.** The exact "
@@ -3812,10 +3890,10 @@ RATIO_DEFAULT_WINDOW_HOURS = frs.FALLBACK_WINDOW_HOURS   # retained for existing
         "| `room_for` | **2** | render this: `\u00b7 Room for 2 more` |\n"
         "| `headroom` | **3** | the gate really would admit 3 |\n"
         "\n"
-        "The gate takes 3 because it judges create #3 at 12/13 = 0.92 BEFORE that row "
-        "lands; only create #4, judged at 13/13 = 1.00, is refused. The display says 2 "
-        "because after 3 creates the ratio is no longer under the threshold. "
-        "**`headroom` is always `room_for` + 1 wherever `room_for` is a number.** An idle "
+        "The gate takes 3 because it judges create #3 at 12/13 = 0.92 before that row "
+        "lands. Only create #4, judged at 13/13 = 1.00, is refused. The display says 2 "
+        "because after 3 creates the ratio is no longer under the threshold.\n\n"
+        "**`headroom` is always `room_for` + 1 wherever `room_for` is a number**. An idle "
         "window with no free creates is the exception: `headroom` is 1 and `room_for` is `null`."
         "\n"
         "The one-lower display is Rick's ruling of 2026-09-05 13:11:13 EDT, by keypress, on "
@@ -4021,9 +4099,9 @@ def get_flow_ratio_settings(
 @router.patch(
     "/tasks/flow-ratio/settings",
     summary     = "Set the operator's ratio window + threshold",
-    description = "Persists an override for any of window_hours, allow_below and free_creates. ADMIN ONLY — this moves the "
-                  "threshold the CREATE gate refuses on, fleet-wide, so it is a policy "
-                  "change and not a display preference."
+    description = "Persists an override for any of window_hours, allow_below and free_creates. Admin only: this "
+                  "moves the threshold the create gate refuses on, fleet-wide. It is a policy change, "
+                  "not a display preference."
 )
 def patch_flow_ratio_settings(
     request_body : FlowRatioSettingsRequest,

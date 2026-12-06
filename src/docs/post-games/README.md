@@ -6,6 +6,12 @@ Rick ruled this home on 3 Oct 2026: "Let's keep that under src/docs/post-games/v
 
 File naming: `yyyy.mm.dd-<slug>-post-game.md`. Frontmatter names the manager. The local, untracked folder `io/post-games/` that held earlier post-games was deleted on 3 Oct 2026 on Rick's word (14 files). Nothing written before that date is kept here.
 
+## v0.2.5
+
+| Date | Retro | Manager | Tier | Tags |
+|---|---|---|---|---|
+| 29 Nov 2026 | [The code-health second-repo cascaded review: four sections, 83 findings, the skipped classification step and the squash trap](v0.2.5/2026.11.29-code-health-second-repo-cascade-post-game.md) | Clayton 😎 (steward María 🌸) | full | cascade-review · roundtable-on-commons · deposits-with-provenance · classification-skipped-under-speed · foundational-not-escalated · steward-probe-missed-section-topics · topic-only-harvest-unanswered · tool-error-read-as-absence · read-around-every-fix-held · squash-trap-caught-before-merge · not-graduated |
+
 ## v0.2.3
 
 | Date | Retro | Manager | Tier | Tags |

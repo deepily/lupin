@@ -288,6 +288,21 @@ def test_sweep_task_fails_closed_when_the_key_is_absent():
     assert task is None and created == []
 
 
+
+# ── start_approved_job_start_task ────────────────────────────────────────────
+
+def test_the_approved_job_start_task_always_starts_because_its_loop_reads_the_switch( capsys ):
+    """There is no boot flag: the task starts, and the loop's switch turns the work on and off."""
+    created = []
+    async def start_pass(): return None
+    def create( coro ):
+        created.append( coro.cr_code.co_name )
+        coro.close()
+        return "start-task"
+    assert steps.start_approved_job_start_task( start_pass, create_task_fn=create ) == "start-task"
+    assert created == [ "start_pass" ]
+    assert "[APPROVED-JOBS] Timed start pass task started" in capsys.readouterr().out
+
 def test_the_fcm_token_lookup_reads_the_asked_user_through_a_session_it_closes( monkeypatch ):
     """The lookup asks the repository for that user, inside a session that is closed afterwards."""
     from cosa.rest.db import database

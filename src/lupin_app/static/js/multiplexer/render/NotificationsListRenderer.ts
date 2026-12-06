@@ -109,11 +109,6 @@ interface AudioControlsLike {
   resume(): void;
   stop(): void;
 }
-// Narrow apiClient surface for the proxy-ratify-link acknowledge call (the
-// page-open is a separate injected opener). The production ApiClient satisfies it.
-interface ProxyRatifierLike {
-  acknowledgeProxy(): Promise<unknown>;
-}
 // S2b/S2d/S3 (2026-09-10) — narrow api surface for the sender-card header
 // controls: the ✨ gist POST, the × conversation DELETE, the per-date × DELETE.
 // The production ApiClient satisfies it (auth header included).
@@ -189,11 +184,6 @@ export interface NotificationsListRendererOptions {
   // senders above activity-based ordering. Per F-Arnold-D3: signature is
   // sender-level, NOT entry-level.
   senderSortComparator? : SenderSortComparator;
-  // B4 (01-D) — proxy-ratify-link wiring. `proxyRatifier` is the apiClient
-  // acknowledge surface (optional — harness may omit); `proxyRatifyOpener` opens
-  // the ratify admin page renderer-side (F-Sam-BD3), defaulted to window.open.
-  proxyRatifier?        : ProxyRatifierLike;
-  proxyRatifyOpener?    : () => void;
   // S2a–d / S3 (2026-09-10) — sender-card header controls. `api` absent (some
   // harnesses) → gist / delete-all / per-date delete are inert. `getUserEmail`
   // is read at click time for the DELETE paths (boot: AuthManager). The other
@@ -256,11 +246,9 @@ class NotificationsListRendererImpl implements NotificationsListRenderer {
   private readonly predictionVoteIntegration : PredictionVoteIntegration | undefined;
   // Section-toolbar / accordion-collapse parity (2026-06-23).
   private readonly viewState                 : ViewStateStoreLike | undefined;
-  // B4 (01-D) — active-TTS seam + audio controls + proxy-ratify wiring.
+  // B4 (01-D) — active-TTS seam + audio controls.
   private readonly ttsQueue                  : TtsQueueStoreLike | undefined;
   private readonly audio                     : AudioControlsLike | undefined;
-  private readonly proxyRatifier             : ProxyRatifierLike | undefined;
-  private readonly proxyRatifyOpener         : () => void;
   // S2a–d / S3 (2026-09-10) — sender-card header controls.
   private readonly api                       : SenderCardApiLike | undefined;
   private readonly getUserEmail              : () => string | null;
@@ -303,8 +291,6 @@ class NotificationsListRendererImpl implements NotificationsListRenderer {
     this.viewState            = opts.stores.viewState;
     this.ttsQueue             = opts.stores.ttsQueue;
     this.audio                = opts.stores.audio;
-    this.proxyRatifier        = opts.proxyRatifier;
-    this.proxyRatifyOpener    = opts.proxyRatifyOpener ?? defaultProxyRatifyOpener;
     this.api                  = opts.api;
     this.getUserEmail         = opts.getUserEmail ?? (() => null);
     /* c8 ignore next */ // production-default fallback: globalThis.confirm is the runtime guard; tests always inject confirmFn.
@@ -856,7 +842,7 @@ class NotificationsListRendererImpl implements NotificationsListRenderer {
       const target = e.target as Element | null;
       if (target === null) return;  // covered by null-target click test
 
-      // 0. B4 (01-D) — per-message active-TTS corner controls + proxy-ratify-link.
+      // 0. B4 (01-D) — per-message active-TTS corner controls.
       //    The corner buttons live in the .sender-message BODY, so the collapse
       //    closest() lookups below resolve null for these clicks — NO
       //    stopPropagation needed (F-Krishna-BD4). All early-return.
@@ -877,18 +863,6 @@ class NotificationsListRendererImpl implements NotificationsListRenderer {
         this.audio?.stop();
         return;
       }
-      const ratifyLink = target.closest(".proxy-ratify-link");
-      if (ratifyLink !== null) {
-        e.preventDefault();   // <a href="#"> — suppress hash navigation
-        // Acknowledge call (apiClient) + page-open (renderer-side), per
-        // F-Krishna-BD3 / F-Sam-BD3. Fire-and-forget; legacy swallows errors too.
-        if (this.proxyRatifier !== undefined) {
-          void this.proxyRatifier.acknowledgeProxy().catch(() => { /* swallow — non-blocking acknowledge */ });
-        }
-        this.proxyRatifyOpener();
-        return;
-      }
-
       // 1. Progress-group lazy-expand toggle (Q-G + F14).
       const toggle = target.closest(".progress-group-toggle") as HTMLElement | null;
       if (toggle !== null) {
@@ -1369,17 +1343,6 @@ const COPY_FLASH_MS = 1200;
 function defaultReportFailure(message: string): void {
   debugSink.error(`[NotificationsListRenderer] ${message}`);
   globalThis.alert(message);
-}
-
-// B4 (01-D) — default proxy-ratify page opener. Opens (or focuses) the single
-// ratify admin tab, verbatim to legacy notifications.js:7203. Tests inject a
-// recording opener via options.proxyRatifyOpener (mirrors ApiClient.fetcher).
-/**
- * Opens, or focuses, the single proxy ratification admin tab.
- */
-/* c8 ignore next 3 */ // production-default browser page-open; never exercised under node:test (a recording opener is injected).
-function defaultProxyRatifyOpener(): void {
-  window.open("/app/admin/proxy-ratify", "lupin-proxy-ratify");
 }
 
 // P0 8cb5c22e — the sender-card header parts that change WITHOUT the card's own

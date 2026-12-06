@@ -196,6 +196,11 @@ class TestFlagsReachTheRequest:
         assert request.priority.value          == "urgent"
         assert request.title                   == "deploy gate"
 
+    def test_the_info_type_is_an_accepted_choice( self ):
+        code, send = _run( _ANSWERED + [ "--type", "info" ] )
+        assert code == 0
+        assert send.call_args.kwargs[ "request" ].notification_type.value == "info"
+
     def test_server_and_debug_are_passed_beside_the_request_not_inside_it( self ):
         """They configure the transport, not the notification — a --server that
         arrived as a request field would be sent to the server as data."""

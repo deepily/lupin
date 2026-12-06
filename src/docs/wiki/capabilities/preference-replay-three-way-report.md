@@ -1,6 +1,6 @@
 ---
 capability: preference-replay-three-way-report
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.research.preference_replay.three_way_report.make_three_way_arm@d62940e1e0
   - cosa.research.preference_replay.three_way_report.build_report@6a4d91141c

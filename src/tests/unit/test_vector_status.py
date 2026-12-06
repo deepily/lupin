@@ -60,7 +60,7 @@ def world( tmp_path, monkeypatch ):
 
 def put_set( world, built_at, header=None, unwritten=() ):
     world[ "live" ].mkdir( parents=True, exist_ok=True )
-    fr.write_build_info( world[ "live" ], header if header is not None else HEADER, built_at, unwritten )
+    fr.write_build_info( world[ "live" ], header if header is not None else HEADER, built_at, unwritten, unwritten )
 
 
 def put_state( world, **fields ):
@@ -422,3 +422,10 @@ def test_the_command_takes_its_root_from_the_environment_then_the_working_folder
     monkeypatch.setenv( "LUPIN_ROOT", "/from/process" )
     vs.main( [], now=NOON, out=io.StringIO() )
     assert seen == [ "/from/env", str( tmp_path ), "/from/process" ]
+
+
+def test_pins_a_build_never_asked_for_are_still_counted_as_missing( world ):
+    world[ "live" ].mkdir( parents=True, exist_ok=True )
+    fr.write_build_info( world[ "live" ], HEADER, utc( 5 ), unwritten_pins=[ "pb" ] )      # a build that asked nothing settles nothing
+    put_lines( world, "pa" )
+    assert compute( world )[ "missing_purpose_lines" ] == 1

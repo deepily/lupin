@@ -15,6 +15,7 @@ import datetime
 import cosa.rest.job_cron as jc
 from cosa.agents.heartbeat_arbiter.ping_throttle import prune_window
 from cosa.repo.symindex.vector_status import age_hours
+from lupin_mcp.job_summary import FAILURES
 from lupin_mcp.reap_memento import _parse_iso_aware as parse_time
 
 STATE_ORDER = ( "unknown", "silent", "failing", "behind", "healthy" )
@@ -104,15 +105,22 @@ def scan_grew( points, tune ):
     """
     Test A: the scan debt grew over the window.
 
+    A debt that rises and falls as the job files work and clears it is keeping up. So a rise counts only
+    when it is larger than every fall between neighbouring points in the window. No run has cleared that much.
+
     Requires:
         - points are the window's scan points, oldest first
     Ensures:
-        - returns ( earliest, latest ) counts when there are two points and the rise is at least growth_min_items and at least growth_min_percent of the earlier count; else None
+        - returns ( earliest, latest ) counts when there are two points, the rise is at least growth_min_items and at least growth_min_percent of the earlier count,
+          and the rise is larger than every fall from one point to the next; else None
     """
     if len( points ) < 2: return None
-    first, last = points[ 0 ][ "count" ], points[ -1 ][ "count" ]
-    if last - first >= tune[ "growth_min_items" ] and last - first >= first * tune[ "growth_min_percent" ] / 100: return first, last
-    return None
+    counts      = [ p[ "count" ] for p in points ]
+    first, last = counts[ 0 ], counts[ -1 ]
+    rise        = last - first
+    if rise < tune[ "growth_min_items" ] or rise < first * tune[ "growth_min_percent" ] / 100: return None
+    if max( before - after for before, after in zip( counts, counts[ 1: ] ) ) >= rise: return None
+    return first, last
 
 
 def no_drain( scan, points ):
@@ -232,12 +240,16 @@ def reasons_for( entry, summary, now, sil, store, tune ):
         - sil is the result of silence(); store is the store's counts or None
     Ensures:
         - returns [ { state, rule, text } ] in the order silent, failing, then behind A to D
+        - a last attempt of outcome failed or auth_failed is failing; an auth_failed one says the login was refused and that a person logs in again
     """
     reasons, attempt = [], summary[ "last_attempt" ]
     if sil[ "silent" ]:
         why = " Missed while the machine was off." if sil[ "machine_off" ] else ""
         reasons.append( { "state": "silent", "rule": "silent", "text": f"Due {sil[ 'last_due' ].isoformat( timespec='minutes' )}, nothing since.{why}" } )
-    if attempt[ "outcome" ] == "failed":
+    if attempt[ "outcome" ] == "auth_failed":
+        reasons.append( { "state": "failing", "rule": "failing", "text": f"The model service refused the login {summary[ 'consecutive_failures' ]} time(s) in a row"
+                          f"{': ' + attempt[ 'failure' ] if attempt[ 'failure' ] else ''}. Rick needs to log in again; the job retries at its next slot." } )
+    elif attempt[ "outcome" ] in FAILURES:
         done = summary[ "last_finished" ]
         reasons.append( { "state": "failing", "rule": "failing", "text": f"Failed {summary[ 'consecutive_failures' ]} time(s) in a row at {attempt[ 'stage' ] or 'an unnamed stage'}"
                           f"{': ' + attempt[ 'failure' ] if attempt[ 'failure' ] else ''}; last finished {done[ 'started_at' ] if done else 'never reported'}." } )

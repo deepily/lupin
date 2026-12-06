@@ -31,6 +31,12 @@ from typing import Optional, List
 import uuid
 
 
+# Width of task_items.origin_ref: "vm:" plus a 36-character uuid is 39, with room for another source's prefix.
+ORIGIN_REF_MAX_LENGTH   = 64
+# Name of the unique index over task_items.origin_ref; the create door reads it in a refusal to tell a repeat copy from another failure.
+ORIGIN_REF_UNIQUE_INDEX = "uq_task_items_origin_ref"
+
+
 class Base( DeclarativeBase ):
     """Base class for all ORM models."""
     pass
@@ -793,265 +799,6 @@ class AuthAuditLog( Base ):
         return f"<AuthAuditLog(id={self.id}, event_type='{self.event_type}', user_id={self.user_id}, success={self.success})>"
 
 
-# ============================================================================
-# Decision Proxy Models (Phase 4)
-# ============================================================================
-
-class ProxyDecision( Base ):
-    """
-    Decision proxy decision log — every decision classified and acted on (or shadowed).
-
-    Requires:
-        - notification_id: UUID of the original notification
-        - domain: Domain identifier (e.g., "swe", "devops")
-        - category: Decision category within the domain
-        - question: Original question text
-        - action: Action taken (shadow, suggest, act, defer)
-
-    Ensures:
-        - id is automatically generated UUID
-        - created_at defaults to current timestamp
-        - ratification_state defaults to "not_required"
-        - metadata stored as JSONB for extensibility
-        - rule_agreement is True when the human answer agrees with what `action` implies (act and suggest imply approval),
-          False when it does not, and NULL for a shadow or defer row and for a row nobody answered. It is separate from
-          success, which is the human answer agreeing with `decision_value`. This is Mr. Radio's reading of "rule", for Rick to confirm.
-    """
-    __tablename__ = "proxy_decisions"
-
-    # Primary Key
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID( as_uuid=True ),
-        primary_key=True,
-        default=uuid.uuid4,
-        server_default=func.gen_random_uuid()
-    )
-
-    # Decision context
-    notification_id: Mapped[str] = mapped_column(
-        String( 255 ),
-        nullable=False,
-        index=True
-    )
-    domain: Mapped[str] = mapped_column(
-        String( 50 ),
-        nullable=False,
-        index=True
-    )
-    category: Mapped[str] = mapped_column(
-        String( 100 ),
-        nullable=False,
-        index=True
-    )
-    question: Mapped[str] = mapped_column(
-        Text,
-        nullable=False
-    )
-    sender_id: Mapped[Optional[str]] = mapped_column(
-        String( 255 ),
-        nullable=True,
-        index=True
-    )
-
-    # Decision outcome
-    action: Mapped[str] = mapped_column(
-        String( 50 ),
-        nullable=False,
-        index=True
-    )
-    decision_value: Mapped[Optional[str]] = mapped_column(
-        Text,
-        nullable=True
-    )
-    confidence: Mapped[Optional[float]] = mapped_column(
-        nullable=True
-    )
-    trust_level: Mapped[int] = mapped_column(
-        nullable=False,
-        default=1
-    )
-    reason: Mapped[Optional[str]] = mapped_column(
-        Text,
-        nullable=True
-    )
-
-    # Ratification
-    ratification_state: Mapped[str] = mapped_column(
-        String( 50 ),
-        nullable=False,
-        default="not_required",
-        server_default="not_required",
-        index=True
-    )
-    ratified_by: Mapped[Optional[str]] = mapped_column(
-        String( 255 ),
-        nullable=True
-    )
-    ratified_at: Mapped[Optional[datetime]] = mapped_column(
-        DateTime( timezone=True ),
-        nullable=True
-    )
-    ratification_feedback: Mapped[Optional[str]] = mapped_column(
-        Text,
-        nullable=True
-    )
-
-    # Extensible metadata
-    metadata_json: Mapped[Optional[dict]] = mapped_column(
-        JSONB,
-        nullable=True
-    )
-
-    # Data provenance (organic, proxy, uncarded, synthetic_seed, synthetic_generated)
-    data_origin: Mapped[str] = mapped_column(
-        String( 50 ),
-        nullable=False,
-        default="organic",
-        server_default="organic",
-        index=True
-    )
-
-    # Rule agreement, kept apart from "success" (phase 12). This is Mr. Radio's reading, for Rick to confirm:
-    # True when the human answer agrees with what `action` implies (act or suggest imply approval), False when it
-    # does not, NULL for a shadow or defer row and for a row nobody answered. Success is separate: the human
-    # answer agreeing with `decision_value`. The human answer itself stays on notifications.response_value.
-    rule_agreement: Mapped[Optional[bool]] = mapped_column(
-        Boolean,
-        nullable=True
-    )
-
-    # Timestamps
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime( timezone=True ),
-        nullable=False,
-        default=func.now(),
-        server_default=func.now()
-    )
-
-    # Indexes
-    __table_args__ = (
-        Index( 'idx_proxy_decisions_domain', 'domain' ),
-        Index( 'idx_proxy_decisions_category', 'category' ),
-        Index( 'idx_proxy_decisions_action', 'action' ),
-        Index( 'idx_proxy_decisions_ratification', 'ratification_state' ),
-        Index( 'idx_proxy_decisions_created_at', 'created_at' ),
-        Index( 'idx_proxy_decisions_domain_category', 'domain', 'category' ),
-        Index( 'idx_proxy_decisions_data_origin', 'data_origin' ),
-    )
-
-    def __repr__( self ) -> str:
-        return f"<ProxyDecision(id={self.id}, domain='{self.domain}', category='{self.category}', action='{self.action}')>"
-
-
-class TrustState( Base ):
-    """
-    Trust state snapshot — per-user, per-domain, per-category trust tracking.
-
-    Stores the current trust level and aggregate decision statistics for
-    a specific domain+category combination. Updated after each ratification.
-
-    Requires:
-        - user_email: User email for multi-user trust isolation
-        - domain: Domain identifier
-        - category: Decision category
-
-    Ensures:
-        - id is automatically generated UUID
-        - updated_at tracks last modification
-        - circuit_breaker_state stored as JSONB
-        - decision_history holds per-day approved/rejected counts as JSONB (NULL before the column existed)
-        - blr_state holds the BLR trust model's serialized posterior as JSONB (NULL unless the "blr" trust model wrote it)
-    """
-    __tablename__ = "trust_states"
-
-    # Primary Key
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID( as_uuid=True ),
-        primary_key=True,
-        default=uuid.uuid4,
-        server_default=func.gen_random_uuid()
-    )
-
-    # Trust context
-    user_email: Mapped[str] = mapped_column(
-        String( 255 ),
-        nullable=False,
-        index=True
-    )
-    domain: Mapped[str] = mapped_column(
-        String( 50 ),
-        nullable=False,
-        index=True
-    )
-    category: Mapped[str] = mapped_column(
-        String( 100 ),
-        nullable=False,
-        index=True
-    )
-
-    # Trust metrics
-    trust_level: Mapped[int] = mapped_column(
-        nullable=False,
-        default=1
-    )
-    total_decisions: Mapped[int] = mapped_column(
-        nullable=False,
-        default=0
-    )
-    successful_decisions: Mapped[int] = mapped_column(
-        nullable=False,
-        default=0
-    )
-    rejected_decisions: Mapped[int] = mapped_column(
-        nullable=False,
-        default=0
-    )
-
-    # Circuit breaker
-    circuit_breaker_state: Mapped[Optional[dict]] = mapped_column(
-        JSONB,
-        nullable=True
-    )
-
-    # Per-day decision buckets {"YYYY-MM-DD": [approved, rejected]} (UTC days). NULL on a row written
-    # before the column existed: restore then stamps its decisions with updated_at, as it used to.
-    decision_history: Mapped[Optional[dict]] = mapped_column(
-        JSONB,
-        nullable=True
-    )
-
-    # BayesianLogisticRegression.to_dict() for the category (weights, covariance, counters). NULL for the
-    # "count" and "beta" trust models, which keep no such state. Row 5bb93a7b.
-    blr_state: Mapped[Optional[dict]] = mapped_column(
-        JSONB,
-        nullable=True
-    )
-
-    # Timestamps
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime( timezone=True ),
-        nullable=False,
-        default=func.now(),
-        server_default=func.now()
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime( timezone=True ),
-        nullable=False,
-        default=func.now(),
-        server_default=func.now()
-    )
-
-    # Indexes
-    __table_args__ = (
-        Index( 'idx_trust_states_user_domain', 'user_email', 'domain' ),
-        Index( 'idx_trust_states_category', 'category' ),
-        Index( 'idx_trust_states_user_domain_category', 'user_email', 'domain', 'category', unique=True ),
-    )
-
-    def __repr__( self ) -> str:
-        return f"<TrustState(user={self.user_email}, domain='{self.domain}', category='{self.category}', level={self.trust_level})>"
-
-
 class PredictionLog( Base ):
     """
     Prediction log — tracks prediction engine predictions alongside actual human responses.
@@ -1666,6 +1413,31 @@ class PodcastProxySpentCard( Base ):
     job_id     = Column( String( 64 ), nullable=True )
 
 
+class SeatReport( Base ):
+    """
+    The latest report one seat published about itself, for the fleet map.
+
+    Requires:
+        - stable_session_id is the seat's id that survives a clear, which is the id the fleet state lists
+
+    Ensures:
+        - one row per seat: the primary key is stable_session_id, so a publish replaces the last one
+        - session_id is the id at publish time and is for display only
+        - report is the validated answer form; as_of is the server's time of the publish
+        - identity_verified is True only when the fleet state confirmed the persona at publish time
+    """
+
+    __tablename__ = "seat_reports"
+
+    stable_session_id = Column( String( 64 ), primary_key=True )
+    session_id        = Column( String( 64 ), nullable=False, index=True )
+    persona           = Column( String( 64 ), nullable=False )
+    project           = Column( String( 64 ), nullable=False )
+    report            = Column( JSON().with_variant( JSONB(), "postgresql" ), nullable=False )
+    identity_verified = Column( Boolean, nullable=False, default=False )
+    as_of             = Column( DateTime( timezone=True ), nullable=False, server_default=func.now() )
+
+
 class TaskItem( Base ):
     """
     Task-store item: one row per obligation in the unified task store.
@@ -1869,6 +1641,10 @@ class TaskItem( Base ):
         String( 255 ),
         nullable=True
     )  # harness TodoWrite/TaskList <-> store uuid correlation (C1 upsert key); indexed via __table_args__
+    origin_ref: Mapped[Optional[str]] = mapped_column(
+        String( ORIGIN_REF_MAX_LENGTH ),
+        nullable=True
+    )  # the row this one was copied from, e.g. "vm:<uuid>" for a test-VM row (row a6d74da7); unique where set, via __table_args__
 
     # ── A MANAGER'S REQUEST TO PROMOTE OR DEMOTE (row c9fafb9d, rules 3 and 4) ──
     #
@@ -1936,6 +1712,12 @@ class TaskItem( Base ):
     __table_args__ = (
         Index( 'idx_task_items_owner_status', 'owner_persona', 'status' ),  # the oracle query shape
         Index( 'idx_task_items_correlation_key', 'correlation_key' ),
+        # One copy per source row (row a6d74da7): the database itself refuses a second row
+        # copied from the same VM row, even from two copier runs at once. Partial, so the
+        # many rows that were never copied (NULL) are not compared at all. The predicate
+        # must match the migration's ORIGIN_REF_INDEX_WHERE verbatim; a parity test checks it.
+        Index( ORIGIN_REF_UNIQUE_INDEX, 'origin_ref', unique=True,
+               postgresql_where=text( "origin_ref IS NOT NULL" ), sqlite_where=text( "origin_ref IS NOT NULL" ) ),
         # I3 kind-aware chase requirement (eab1d7da, 2026-07-20). A chase time is
         # required only when a PERSONA blocks (a peer is chaseable); a user/item-only
         # block needs none — you cannot schedule Rick, and an item resolves on its
@@ -2345,7 +2127,7 @@ def quick_smoke_test():
         print( "Testing model class definitions..." )
         models = [User, RefreshToken, ApiKey, EmailVerificationToken,
                   PasswordResetToken, FailedLoginAttempt, Notification, AuthAuditLog,
-                  ProxyDecision, TrustState, PredictionLog, JobHistory, ServerLifecycle,
+                  PredictionLog, JobHistory, ServerLifecycle,
                   TaskItem, TaskEvent, FcmToken]
         for model in models:
             assert hasattr( model, '__tablename__' ), f"{model.__name__} missing __tablename__"
@@ -2357,7 +2139,7 @@ def quick_smoke_test():
         table_names = list( Base.metadata.tables.keys() )
         expected_tables = ['users', 'refresh_tokens', 'api_keys', 'email_verification_tokens',
                           'password_reset_tokens', 'failed_login_attempts', 'notifications', 'auth_audit_log',
-                          'proxy_decisions', 'trust_states', 'prediction_log', 'job_history',
+                          'prediction_log', 'job_history',
                           'server_lifecycle', 'task_items', 'task_events', 'fcm_tokens']
         assert set( table_names ) == set( expected_tables ), f"Table mismatch: {table_names}"
         print( f"✓ Base metadata contains {len( table_names )} tables" )

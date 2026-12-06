@@ -5,14 +5,10 @@ Integration tests for SWE Team pipeline — end-to-end dry-run validation.
 Submits catalog tasks via POST /api/v2/submit with dry_run=true, polls
 for completion, and validates:
     1. CJ Flow lifecycle (todo → running → done)
-    2. Proxy decisions are created with correct data_origin
-    3. Classifications map to expected categories
-    4. Decision metadata contains expected fields
 
 Requires:
     - FastAPI server running on localhost:8000 (:8000 test venue; override via LUPIN_TEST_BASE_URL)
     - LUPIN_TEST_INTERACTIVE_MOCK_JOBS_EMAIL and _PASSWORD set
-    - PostgreSQL running with proxy_decisions table
 
 Session 268: Work Item 2, Step 2.4.
 """
@@ -218,37 +214,12 @@ def submit_and_wait( task_text, auth_headers, ws_session_id, timeout=None ):
     pytest.fail( f"Timeout after {timeout}s waiting for job_id={job_id}" )
 
 
-def get_decisions_for_job( job_id ):
-    """
-    Query PostgreSQL for proxy decisions created by a specific job.
-
-    Returns:
-        list of decision row dicts
-    """
-    from cosa.rest.db.database import get_db
-    from sqlalchemy import text
-
-    with get_db() as session:
-        result = session.execute(
-            text( """
-                SELECT id, category, question, action, decision_value,
-                       confidence, trust_level, data_origin, metadata_json,
-                       created_at
-                FROM proxy_decisions
-                WHERE metadata_json->>'job_id' = :job_id
-                ORDER BY created_at ASC
-            """ ),
-            { "job_id": job_id }
-        )
-        return [ dict( row._mapping ) for row in result ]
-
-
 # =============================================================================
 # Tests
 # =============================================================================
 
 class TestSweTeamDryRunPipeline:
-    """End-to-end tests for SWE team dry-run pipeline with proxy decisions."""
+    """End-to-end tests for the SWE team dry-run pipeline."""
 
     def test_dry_run_completes_successfully( self, auth_headers, ws_session_id ):
         """A dry-run task should complete and appear in the done queue."""
@@ -259,62 +230,6 @@ class TestSweTeamDryRunPipeline:
 
         assert job_data is not None
         assert job_data.get( "agent_type" ) == "swe_team"
-
-    def test_dry_run_produces_proxy_decisions( self, auth_headers, ws_session_id ):
-        """Dry-run should generate proxy decisions via the real classifier pipeline."""
-        job_id, job_data = submit_and_wait(
-            "Run the pytest test suite before merging changes",
-            auth_headers, ws_session_id
-        )
-
-        decisions = get_decisions_for_job( job_id )
-        assert len( decisions ) > 0, "Expected at least 1 proxy decision from dry-run"
-
-    def test_dry_run_decisions_have_synthetic_generated_origin( self, auth_headers, ws_session_id ):
-        """All dry-run proxy decisions should have data_origin='synthetic_generated'."""
-        job_id, job_data = submit_and_wait(
-            "Deploy the authentication service to staging",
-            auth_headers, ws_session_id
-        )
-
-        decisions = get_decisions_for_job( job_id )
-        assert len( decisions ) > 0
-
-        for dec in decisions:
-            assert dec[ "data_origin" ] == "synthetic_generated", \
-                f"Expected synthetic_generated, got {dec[ 'data_origin' ]} for {dec[ 'category' ]}"
-
-    def test_dry_run_decisions_have_classified_metadata( self, auth_headers, ws_session_id ):
-        """Decisions should have metadata indicating they were classified by the pipeline."""
-        job_id, job_data = submit_and_wait(
-            "Refactor the notification module using the observer pattern",
-            auth_headers, ws_session_id
-        )
-
-        decisions = get_decisions_for_job( job_id )
-        assert len( decisions ) > 0
-
-        for dec in decisions:
-            meta = dec[ "metadata_json" ]
-            assert meta is not None
-            assert meta.get( "dry_run" ) is True
-            assert meta.get( "job_id" ) == job_id
-            assert meta.get( "classified" ) is True
-            assert "phase" in meta
-
-    def test_dry_run_decisions_span_multiple_categories( self, auth_headers, ws_session_id ):
-        """Dry-run should produce decisions across at least 2 different categories."""
-        job_id, job_data = submit_and_wait(
-            "Add input validation and deploy to staging",
-            auth_headers, ws_session_id
-        )
-
-        decisions = get_decisions_for_job( job_id )
-        categories = set( dec[ "category" ] for dec in decisions )
-
-        # The phase questions exercise testing, deployment, architecture, deps, destructive
-        assert len( categories ) >= 2, \
-            f"Expected at least 2 categories, got {categories}"
 
     def test_dry_run_cj_flow_lifecycle( self, auth_headers, ws_session_id ):
         """Job should go through CJ Flow: submit returns queued, poll returns done."""
@@ -353,18 +268,3 @@ class TestSweTeamDryRunPipeline:
             elapsed += 2
 
         pytest.fail( f"Job {job_id} never appeared in done queue within {budget}s" )
-
-    def test_dry_run_confidence_values_are_valid( self, auth_headers, ws_session_id ):
-        """All proxy decision confidence values should be between 0.0 and 1.0."""
-        job_id, job_data = submit_and_wait(
-            "Upgrade the requests package to the latest version",
-            auth_headers, ws_session_id
-        )
-
-        decisions = get_decisions_for_job( job_id )
-        assert len( decisions ) > 0
-
-        for dec in decisions:
-            conf = dec[ "confidence" ]
-            assert 0.0 <= conf <= 1.0, \
-                f"Confidence {conf} out of range for {dec[ 'category' ]}"

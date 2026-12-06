@@ -25,6 +25,8 @@ from cosa.agents.heartbeat_arbiter.manager_resolver import SOURCE_LINEAGE
 # rendered holding_on agrees with peer-EDGE inference (single source of truth —
 # do NOT re-implement a second staleness predicate).
 from cosa.agents.heartbeat_arbiter.dependency_graph import PEER_PREFIX, session_is_stale
+# row 4541fbbd: the event-ts age is the data model's own helper, not a second copy of it.
+from cosa.agents.heartbeat_arbiter.fleet_data_model import _age_seconds
 # F-B: THE one persona-equivalence normalizer (allocation/DM path's own).
 from lupin_mcp.persona_normalization import canonical_persona_key
 
@@ -68,16 +70,6 @@ def _bridge_age( bridge_mtime, now ):
     try:
         return now.timestamp() - float( bridge_mtime )
     except ( TypeError, ValueError, OSError, OverflowError ):
-        return None
-
-
-def _event_age( last_event_ts, now ):
-    """Seconds since the last heartbeat-event ts (aware datetime), or None."""
-    if last_event_ts is None:
-        return None
-    try:
-        return ( now - last_event_ts ).total_seconds()
-    except ( TypeError, AttributeError ):
         return None
 
 
@@ -137,13 +129,13 @@ def compute_liveness( view, bridge_mtime, now,
     """
     is_view         = isinstance( view, dict )
     bridge_age      = _bridge_age( bridge_mtime, now )
-    event_age       = _event_age( view.get( "last_event_ts" )  if is_view else None, now )
-    commons_age     = _event_age( view.get( "commons_ts" )     if is_view else None, now )
-    idle_prompt_age = _event_age( view.get( "idle_prompt_ts" ) if is_view else None, now )
+    event_age       = _age_seconds( view.get( "last_event_ts" )  if is_view else None, now )
+    commons_age     = _age_seconds( view.get( "commons_ts" )     if is_view else None, now )
+    idle_prompt_age = _age_seconds( view.get( "idle_prompt_ts" ) if is_view else None, now )
     # dm_age is ALWAYS computed (auditable column) but joins the freshest-of
     # union ONLY when the toggle is on — so count_dm=False is byte-identical to
     # the prior 4-signal verdict (the reversibility guarantee).
-    dm_age          = _event_age( view.get( "dm_ts" )          if is_view else None, now )
+    dm_age          = _age_seconds( view.get( "dm_ts" )          if is_view else None, now )
     # hold_age (task 70be69f2): the hold-file mtime is an epoch float (same shape
     # as bridge_mtime), so _bridge_age reads it. UNCONDITIONAL in the union — a
     # fresh hold mtime is an unambiguous sign of life. None hold_mtime ⇒ None age.
@@ -225,24 +217,43 @@ def _iso_or_none( value ):
     return value.isoformat() if isinstance( value, datetime.datetime ) else None
 
 
-def _project_or_none( project_fn, sid ):
+def _spawned_at_or_none( spawned_at_fn, sid ):
     """
-    Ask the project seam for one seat's project name.
+    Ask the spawn-time seam when one seat was spawned.
 
     Requires:
-        - project_fn is a callable taking a session id, or None
+        - spawned_at_fn is a callable taking a session id and returning epoch seconds, or None
 
     Ensures:
-        - returns the string project_fn returns for sid
-        - returns None when project_fn is None, returns anything but a non-empty string, or raises
+        - returns the time as ISO-8601 UTC text
+        - returns None when spawned_at_fn is None, returns a non-number, or raises
     """
-    if project_fn is None:
+    if spawned_at_fn is None:
         return None
     try:
-        project = project_fn( sid )
+        return datetime.datetime.fromtimestamp( spawned_at_fn( sid ), tz=datetime.timezone.utc ).isoformat()
     except Exception:
         return None
-    return project if isinstance( project, str ) and project else None
+
+
+def _seat_text_or_none( seam_fn, sid ):
+    """
+    Ask a seam for one seat's text value, such as its project name or hold wait.
+
+    Requires:
+        - seam_fn is a callable taking a session id, or None
+
+    Ensures:
+        - returns the non-empty string seam_fn returns for sid
+        - returns None when seam_fn is None, returns anything but a non-empty string, or raises
+    """
+    if seam_fn is None:
+        return None
+    try:
+        text = seam_fn( sid )
+    except Exception:
+        return None
+    return text if isinstance( text, str ) and text else None
 
 
 def build_snapshot( fleet_view, bridge_mtimes, now,
@@ -258,7 +269,9 @@ def build_snapshot( fleet_view, bridge_mtimes, now,
                     hold_mtimes          = None,
                     transcript_mtimes    = None,
                     alive_threshold_seconds = None,
-                    project_fn           = None ):
+                    project_fn           = None,
+                    spawned_at_fn        = None,
+                    hold_awaiting_fn     = None ):
     """
     Build the JSON-able fleet snapshot with per-session hierarchy, live rows only by default.
 
@@ -277,9 +290,11 @@ def build_snapshot( fleet_view, bridge_mtimes, now,
         - hold_mtimes (default None) is { session_id: epoch-float|None }; each row's hold mtime is passed to compute_liveness(hold_mtime=...), so its hold_age_s joins the freshest-of union unconditionally (an interactive manager that only refreshes its hold at Stop reads `LIVE`, not stale). None or a missing sid means hold_age_s is None for that row, byte-identical to the prior block. Hold mtime feeds liveness only, never state or the progress signature
         - transcript_mtimes (default None) is { session_id: epoch-float|None }; each row's transcript mtime is passed to compute_liveness(transcript_mtime=...), so its transcript_age_s joins the freshest-of union unconditionally (a manager mid-plan, appending its transcript on every tool call but emitting no Stop, reads `LIVE`, not stale). None or a missing sid means transcript_age_s is None for that row, byte-identical to the prior block; a missing or unreadable transcript is no signal, so a dark session is never masked. Transcript mtime feeds liveness only, never state or the progress signature
         - alive_threshold_seconds (default None) gates display sanitization: a row whose holder session is beyond the alive threshold (dependency_graph.session_is_stale, the same predicate the peer-edge gate uses) shows its `peer:X` holding_on as the neutral "none", so the displayed hold agrees with edge inference. None means no gate, byte-identical to the prior render. Only peer-prefixed holds are gated (user: and commons: holds are untouched). Fail-safe: a missing or unparseable last_activity_ts is not stale, so the raw value is kept and a live hold is never hidden. Display only: edge inference and the deadlock escalation are untouched
-        - each row keeps state and liveness as separate keys plus the two hierarchy keys and the last activity time (ISO text or None): { session_id, persona, state, holding_on, stuck, liveness{...}, role, manager, last_activity_ts }
+        - each row keeps state and liveness as separate keys plus the two hierarchy keys and the last activity time (ISO text or None): { session_id, persona, state, holding_on, stuck, liveness{...}, role, manager, last_activity_ts, project, spawned_at, hold_awaiting }
         - role = "manager" if the session id (prefix-tolerantly) belongs to the injected manager set (list_managers_fn) or its persona is in the declared roster (`declared_managers`, compared case-insensitively through canonical_persona_key, from `COSA_VOICE_MANAGERS__<PROJECT>`; a declared manager badges as manager even before its first spawn), else "worker"
         - manager = resolve_manager_fn(sid).manager_persona only when its source is "lineage"; for declared, unresolved or error sources it is None; a guessed manager is never shown, and None lands the row in the "Unmanaged" group rather than mis-parenting a worker
+        - spawned_at_fn (default None) is called with a session id and returns epoch seconds; a row's `spawned_at` is that time as ISO-8601 UTC text, or None when there is no record
+        - hold_awaiting_fn (default None) is called with a session id; a row's `hold_awaiting` is what an honoured hold waits for, or None
         - project_fn (default None) is called with a session id and returns that seat's project name; a row's `project` is its answer, or None when project_fn is None, returns a non-string, or raises
         - the seams list_managers_fn and resolve_manager_fn (both default None) keep this function pure and fully testable with fakes; with neither injected every row is role="worker", manager=None (flat, back-compatible)
         - session_count reflects the emitted rows (post-prune), not the input size
@@ -373,7 +388,9 @@ def build_snapshot( fleet_view, bridge_mtimes, now,
             "role"       : role,
             "manager"    : manager,
             "last_activity_ts" : _iso_or_none( view.get( "last_activity_ts" ) ),
-            "project"    : _project_or_none( project_fn, sid ),
+            "project"    : _seat_text_or_none( project_fn, sid ),
+            "spawned_at" : _spawned_at_or_none( spawned_at_fn, sid ),
+            "hold_awaiting" : _seat_text_or_none( hold_awaiting_fn, sid ),
         } )
     return {
         "generated_at"  : now.isoformat(),

@@ -210,6 +210,18 @@ class TestLupinScope:
         assert b"#" in body[ :200 ]
 
 
+def served_plans_path():
+    """
+    Give the folder the server lists for the claude-plans scope, from the configuration file.
+
+    Ensures:
+        - returns the value of `external repo claude-plans path` in this tree's configuration file, or None when it is absent
+    """
+    from lupin_mcp import fleet_cap_ini_io as ini_io
+    import cosa.utils.util as cu
+    return ini_io.read_value_from_disk( cu.get_project_root() + "/src/conf/lupin-app" + ".ini", "external repo claude-plans path" )
+
+
 class TestExternalScopes:
     """Each registered external scope should at minimum list its root."""
 
@@ -218,6 +230,11 @@ class TestExternalScopes:
             pytest.skip( "claude-plans scope not registered" )
         # The test makes its own folder in the mounted source, so the listing has a known entry however empty the source is.
         plans = os.path.expanduser( "~/.claude/plans" )
+        served = served_plans_path()
+        if served and os.path.isdir( served ) and os.path.realpath( served ) != os.path.realpath( plans ):
+            # Inside a server container the served folder is a read-only mount of the host's ~/.claude/plans, and this
+            # process's ~/.claude is a separate volume, so a probe written here never reaches the listing (row 12fcc617).
+            pytest.skip( f"runs only on the host: {served} is a read-only mount of the host's plans, not {plans}" )
         os.makedirs( plans, exist_ok=True )
         with tempfile.TemporaryDirectory( prefix="smoke-scope-probe-", dir=plans ) as probe:
             os.chmod( probe, 0o755 )

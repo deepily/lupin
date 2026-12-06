@@ -55,49 +55,10 @@ When `require_ack=false`, the first three steps still happen. No acks fan back t
 
 Paired splainer entries are in `src/conf/lupin-app-splainer.ini`.
 
-## 18. Decision Proxy (`/api/proxy/*`)
+## 18. Decision Proxy (`/api/proxy/*`) — retired
 
-> **Deep-dive**: See [`proxy-admin-guide.md`](../proxy-admin-guide.md)
-
-| Method | Path | Auth | Summary |
-|--------|------|------|---------|
-| POST | `/api/proxy/acknowledge` | Credential | Retire current batch, start new one. Gated; no owner check — see the note below |
-| GET | `/api/proxy/batch-id` | Credential | Get current proxy batch ID. Gated |
-| GET | `/api/proxy/pending/{user_email}` | Owner | Get pending decisions. Owner-only — 401 without a credential, 403 if the path names another user. It was `Public`, and an uncredentialed call really did return 200 |
-| POST | `/api/proxy/ratify/{decision_id}` | Owner (query) | Approve or reject decision. Owner-only — 401 without a credential, 403 if `?user_email=` names another user. `ratified_by` is taken from the credential, not from that parameter |
-| DELETE | `/api/proxy/decision/{decision_id}` | Owner (query) | Hard-delete decision. Same gate as `/ratify`; `deleted_by` likewise comes from the credential |
-| GET | `/api/proxy/trust/{user_email}` | Owner | Get trust state for user. Owner-only — same gate as `/pending` |
-| GET | `/api/proxy/decisions/{domain}/{category}` | Credential | Decision history by domain/category. Gated |
-| GET | `/api/proxy/mode` | JWT | Get current trust mode |
-| PUT | `/api/proxy/mode` | JWT | Update trust mode |
-
-✅ **All nine rows are gated, measured at the path**.
-Driving the real router with no credential, every one of the nine now answers **401**.
-Five did not before: `batch-id`, `acknowledge`, `ratify`, `decision` and `decisions/{domain}/{category}`.
-Two of those five had reached the **database**.
-A bare call to `ratify` or `decision` answered 422 for the missing `user_email`, which reads like a refusal and is not one.
-A well-formed call returned "Decision … not found".
-So an uncredentialed caller could ratify or hard-delete any decision by id, naming any victim's email in a **query** parameter.
-
-Two things had to change together.
-`require_path_identity_owner` reads `path_params` and raises 500 for a route naming no user in its path.
-It cannot cover a `user_email` that arrives in the query string.
-`require_query_identity_owner` is its sibling in the same module, with the same 401/403 semantics, reading `request.query_params`.
-And `batch-id` had been left open because of one uncredentialed server-to-server caller in `swe_team/orchestrator.py`.
-That caller now sends its API key, so the route could be gated.
-
-Warning: **`acknowledge` carries no owner check, and that is a residue rather than a completed fix**.
-It takes no identity parameter anywhere.
-`_proxy_batch_state` is one process-global counter, not a per-user record, so nothing in the request can be owned.
-Any credentialed caller can still retire another user's displayed batch.
-Making the batch per-user is a design change.
-
-Warning: **the `ratified_by` and `deleted_by` columns were writing a claim, not a fact**.
-The ownership check alone does not repair that.
-The guard accepts the caller's bare user id and compares email without regard to case.
-So one person could write three different strings into the same column, and into the trust-state key.
-A counter split across two spellings of one user is a wrong answer, not a cosmetic one.
-Both handlers now take the audit identity from the credential.
+The `/api/proxy` routes were retired in v0.2.5, together with the trust dashboard and ratification pages.
+Nothing replaces them.
 
 ## 19. Mock Job (`/api/mock-job/*`)
 

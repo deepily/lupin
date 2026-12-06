@@ -1,6 +1,6 @@
 ---
 capability: prediction-zero-model-proof
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - scripts.zero_model_proof.install_guards@38024a4c0a
   - scripts.zero_model_proof.pick_slice@f11d36f5f9

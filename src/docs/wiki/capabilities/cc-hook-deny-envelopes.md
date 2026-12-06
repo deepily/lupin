@@ -1,6 +1,6 @@
 ---
 capability: cc-hook-deny-envelopes
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - lupin_cli.claude_code.hooks.lib.hook_common.build_deny_response@691d431e89
   - lupin_cli.claude_code.hooks.lib.subagent_governance.subagent_deny_reason@d3bc6f3964

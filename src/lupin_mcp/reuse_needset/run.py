@@ -194,9 +194,9 @@ def run_needset( env, quota_table, out_dir ):
     drawn     = quota.draw( cells, quota_table, env.seed )
     results   = asyncio.run( draft.draft_cells( cell_specs( env, drawn, quota_table ), env.parallel ) )
     needs     = [ to_need( rec, *r[ "cell" ].split( "/" ), env ) for r in results for rec in r[ "accepted" ] ]
-    report    = { "format": REPORT_FORMAT, "smoke": env.smoke, "census": quota.census( cells ), "replacements": draft.replacement_report( results ),
+    report    = { "format": REPORT_FORMAT, "smoke": env.smoke, "census": quota.census( cells, quota.langs_of( quota_table ) ), "replacements": draft.replacement_report( results ),
                   "failed": { r[ "cell" ]: r[ "failed" ] for r in results }, "counts": { r[ "cell" ]: len( r[ "accepted" ] ) for r in results }, "frozen": frozen,
-                  "screen": None if screen is None else { "floor": env.screen_floor, "before": quota.census( pool.cell_pool( env.kept, env.twins, ids ) ) } }
+                  "screen": None if screen is None else { "floor": env.screen_floor, "before": quota.census( pool.cell_pool( env.kept, env.twins, ids ), quota.langs_of( quota_table ) ) } }
     ( out / DRAFTS_FILE ).write_text( "".join( json.dumps( n, sort_keys=True ) + "\n" for n in needs ), encoding="utf-8" )
     ( out / REPORT_FILE ).write_text( json.dumps( report, sort_keys=True, indent=4 ) + "\n", encoding="utf-8" )
     return { "plan": plan, "census": report[ "census" ], "cells": results, "needs": needs, "report": report, "frozen": frozen }

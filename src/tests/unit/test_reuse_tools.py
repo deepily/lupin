@@ -19,6 +19,7 @@ import pytest
 from cosa.repo.doc_lint import jev_transport
 from cosa.repo.symindex import build as sx_build
 from cosa.repo.symindex import verdict as vd
+from cosa.repo.symindex.errors import StaleExtractorLogic
 from cosa.repo.symindex.spec import git_toplevel
 from lupin_mcp import reuse_tools as rt
 from tests.unit.symindex_helpers import make_lupin_repo
@@ -135,6 +136,26 @@ def test_each_uncertain_path_asserts_its_cause_not_only_the_verdict( env, tmp_pa
     assert r[ "cause" ] == "NOT_LUPIN_TREE" and r[ "stats" ][ "entries" ] == 0
     monkeypatch.setattr( rt.sx_build, "ensure", lambda *a, **k: ( _ for _ in () ).throw( RuntimeError( "cannot build" ) ) )
     assert rt.check_exists_impl( N( "stale" ), ctx_for( env, FakeJev( need=N( "stale" ) ) ), language="all" )[ "cause" ] == "INDEX_STALE"
+
+
+def _stale_server( monkeypatch ):
+    """Make this process look like a server that loaded older extractor code than the disk."""
+    monkeypatch.setattr( sx_build, "EXTRACTOR_LOGIC", "0ld000" )
+    return [ { "note": rt.EXTRACTOR_LOGIC_STALE, "detail": str( StaleExtractorLogic( "0ld000", sx_build.logic_on_disk() ) ) } ]
+
+
+def test_check_exists_on_a_stale_server_answers_index_stale_with_the_restart_instruction( env, monkeypatch ):
+    notes = _stale_server( monkeypatch )
+    r = rt.check_exists_impl( N( "stale server" ), ctx_for( env, FakeJev( need=N( "stale server" ) ) ), language="all" )
+    assert r[ "cause" ] == "INDEX_STALE" and r[ "notes" ] == notes and "restart it" in notes[ 0 ][ "detail" ]
+    assert not ( env[ 2 ] / "current" ).exists()                                                   # nothing was published
+
+
+def test_fetch_similar_on_a_stale_server_answers_index_stale_with_the_restart_instruction( env, monkeypatch ):
+    notes = _stale_server( monkeypatch )
+    r = rt.fetch_similar_impl( "cosa.feeds.parse_feed", ctx_for( env, FakeJev() ), language="all" )
+    assert r[ "uncertain" ] == "INDEX_STALE" and r[ "notes" ] == notes and "restart it" in notes[ 0 ][ "detail" ]
+    assert not ( env[ 2 ] / "current" ).exists()
 
 
 def test_an_incomplete_receipt_never_shadows_the_complete_one_for_the_same_question( env, tmp_path ):

@@ -1,6 +1,6 @@
 ---
 capability: prediction-accuracy-comparators
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.agents.prediction_engine.accuracy_comparators.compare_yes_no@4c818a6d76
   - cosa.agents.prediction_engine.accuracy_comparators.score_field@646437df13

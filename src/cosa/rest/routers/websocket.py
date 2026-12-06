@@ -190,7 +190,7 @@ def is_valid_session_id(session_id: str) -> bool:
         return True
 
     # Format 2: programmatic sessions — lowercase alphanumeric with hyphens
-    # e.g., "cc-listener-72116632", "proxy-ratify"
+    # e.g., "cc-listener-72116632", "doc-viewer"
     programmatic_pattern = r'^[a-z][a-z0-9]*-[a-z0-9-]{1,47}$'
     return bool( re.match( programmatic_pattern, session_id.lower() ) )
 
@@ -1023,7 +1023,7 @@ def quick_smoke_test():
         print( "Testing session ID validation logic..." )
         try:
             # Test valid session IDs
-            valid_test_cases = [ "wise penguin", "happy cat", "smart dog", "cc-listener-72116632", "proxy-ratify" ]
+            valid_test_cases = [ "wise penguin", "happy cat", "smart dog", "cc-listener-72116632", "doc-viewer" ]
             invalid_test_cases = [ "", "   ", "too many words here", "a", "ab" ]
             
             valid_passed = 0

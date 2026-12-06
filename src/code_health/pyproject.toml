@@ -1,0 +1,21 @@
+# The installable form of the code-health package (plan §6.3 step 3).
+# Step 3b: code_health.doc_lint re-exports cosa.repo.doc_lint, so an install still needs a Lupin
+# checkout's src on the import path; the hook scripts set it from their own location. Step 3d moves
+# the rule modules here, and only then does an install stand alone.
+[build-system]
+requires      = [ "setuptools>=68" ]
+build-backend = "setuptools.build_meta"
+
+[project]
+name            = "lupin-code-health"
+version         = "0.1.0"
+description     = "Code-health gates for a repository that Lupin onboarded"
+requires-python = ">=3.11"
+dependencies    = []
+
+[tool.setuptools]
+package-dir = { "code_health" = "." }
+packages    = [ "code_health", "code_health.doc_lint" ]
+
+[tool.setuptools.package-data]
+code_health = [ "hooks/*.sh" ]

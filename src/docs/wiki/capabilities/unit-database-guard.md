@@ -1,6 +1,6 @@
 ---
 capability: unit-database-guard
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.utils.testing_server.in_testing_server@cc7fb5e108
   - cosa.utils.unit_db_guard.RealDatabaseCommandRefused@076c4a0272

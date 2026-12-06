@@ -21,7 +21,6 @@ import json
 import os
 import queue
 import re
-import signal
 import subprocess
 import threading
 import time
@@ -36,6 +35,7 @@ from cosa.agents.agentic_job_base import AgenticJobBase
 from cosa.rest.job_state import JobState
 from cosa.rest.pytest_args_policy import validate_pytest_args, validate_timeout_against_suite_budget
 import cosa.utils.util as cu
+from cosa.utils.process_group import stop_process_group
 from cosa.utils.container_env import running_in_container
 
 
@@ -315,7 +315,7 @@ def unknown_suite_names( test_types: List[ str ] ) -> List[ str ]:
     return unknown
 
 
-def _expand_all( test_types: List[ str ], in_container: bool = False ) -> List[ str ]:
+def _expand_all( test_types: List[ str ], in_container: bool = False, components: Optional[ List[ str ] ] = None ) -> List[ str ]:
     """
     Expand "all" in `test_types` into ALL_SUITE_COMPONENTS, keeping order and deduping.
 
@@ -327,13 +327,15 @@ def _expand_all( test_types: List[ str ], in_container: bool = False ) -> List[ 
     Ensures:
         - returns a new list; never mutates the input
         - "all" is replaced in place by ALL_SUITE_COMPONENTS, minus HOST_ONLY_SUITES when in_container
+        - with components given, "all" is replaced by components instead, which is how a repo's merge gates expand
         - a host-only suite named on its own still runs, so a row persisted earlier keeps its meaning
         - duplicates (e.g. test_types=["all","unit"]) are removed, first wins
     """
     expanded = []
     seen     = set()
     for t in test_types:
-        candidates = [ c for c in ALL_SUITE_COMPONENTS if not ( in_container and c in HOST_ONLY_SUITES ) ] if t == "all" else [ t ]
+        pyramid    = [ c for c in ALL_SUITE_COMPONENTS if not ( in_container and c in HOST_ONLY_SUITES ) ] if components is None else components
+        candidates = pyramid if t == "all" else [ t ]
         for c in candidates:
             if c not in seen:
                 seen.add( c )
@@ -387,6 +389,52 @@ class _StdoutReaderCrash:
         self.tb  = tb
 
 
+# The :8000 per-repo job. A job whose repo is not lupin runs that repo's own
+# gates, listed in `external repo <name> merge gates`, each through this one runner in a detached copy of the commit.
+DEFAULT_REPO     = "lupin"
+REPO_GATE_SCRIPT = "src/tests/run-repo-gate.sh"
+
+
+def repo_suite_refusal( repo, test_types, gates ):
+    """
+    Say why a per-repo request cannot run, or None.
+
+    Requires:
+        - repo is not DEFAULT_REPO; test_types is the list as submitted; gates is the repo's list from code_health_settings.merge_gates
+
+    Ensures:
+        - returns None when every name is "all" or one of gates, and gates is not empty
+        - otherwise returns a message naming the repo, the names refused and the gates the repo lists
+    """
+    if not gates: return f"{repo} lists no merge gates, so it has no per-repo gate job; set `external repo {repo} merge gates`"
+    bad = [ t for t in test_types if t != "all" and t not in gates ]
+    if bad: return f"{', '.join( bad )} is not a merge gate of {repo}. Its gates are {', '.join( gates )}, or all"
+    return None
+
+
+def repo_merge_gates( repo, config=None ):
+    """
+    Read a registered repo's merge gates for the per-repo job.
+
+    Requires:
+        - config has a ConfigurationManager `get` method, or is None to build the process's own
+
+    Ensures:
+        - returns code_health_settings.merge_gates for repo
+
+    Raises:
+        - ValueError naming `external repos` when repo is not registered
+        - CodeHealthSettingError, a ValueError, naming the key for a bad value
+    """
+    from cosa.repo import code_health_settings as chs
+    from cosa.repo.symindex import paths as sym_paths
+    if config is None:
+        from cosa.config.configuration_manager import ConfigurationManager
+        config = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
+    if repo not in sym_paths.registered_repo_names( config ): raise ValueError( f"{repo} is not a registered repo; it is not in `external repos`" )
+    return chs.merge_gates( config, repo )
+
+
 class TestSuiteJob( AgenticJobBase ):
     """
     Background job for running test suites in CJ Flow.
@@ -418,6 +466,9 @@ class TestSuiteJob( AgenticJobBase ):
         dry_run: bool = False,
         auto_fix_on_failure: Optional[ bool ] = None,
         env_vars: Optional[ Dict[ str, str ] ] = None,
+        repo: str = DEFAULT_REPO,
+        repo_ref: str = "HEAD",
+        repo_base: Optional[ str ] = None,
         debug: bool = False,
         verbose: bool = False
     ) -> None:
@@ -448,6 +499,10 @@ class TestSuiteJob( AgenticJobBase ):
                 False → force-disable TFE auto-dispatch for this run only
                 The override is read by TestSuiteCompletionWatchdog Gate 1 and
                 does not mutate the INI file.
+            repo: the repository whose gates run; DEFAULT_REPO runs Lupin's suites by name, any other registered
+                repo runs its `merge gates` in a detached copy
+            repo_ref: the commit of repo to measure, for a repo other than DEFAULT_REPO; default HEAD of its checkout
+            repo_base: the branch the work merges into, for a repo other than DEFAULT_REPO; None means main or origin/main
             debug: Enable debug output
             verbose: Enable verbose output
         """
@@ -494,6 +549,9 @@ class TestSuiteJob( AgenticJobBase ):
         self.dry_run             = dry_run
         self.auto_fix_on_failure = auto_fix_on_failure
         self.env_vars            = self._filter_env_vars( env_vars or {} )
+        self.repo                = repo
+        self.repo_ref            = repo_ref
+        self.repo_base           = repo_base
         self._suite_token        = None  # set per real run by _execute; None when the INI switch is off
 
         # Results (populated after execution)
@@ -864,8 +922,11 @@ class TestSuiteJob( AgenticJobBase ):
             # unchanged so the report filename ("all-results.md") and the
             # user-visible label in notifications/snapshots remain meaningful.
             in_container        = running_in_container()
-            suites_to_run       = _expand_all( self.test_types, in_container )
-            self.suites_not_run = suites_left_out( self.test_types, in_container )
+            if self.repo == DEFAULT_REPO:
+                suites_to_run       = _expand_all( self.test_types, in_container )
+                self.suites_not_run = suites_left_out( self.test_types, in_container )
+            else:
+                suites_to_run       = _expand_all( self.test_types, components=repo_merge_gates( self.repo ) )
             if self.debug and suites_to_run != list( self.test_types ):
                 print( f"[TestSuiteJob] Expanded {self.test_types} -> {suites_to_run}" )
 
@@ -881,9 +942,10 @@ class TestSuiteJob( AgenticJobBase ):
             # a unique key). A suite present as a key opens a seam; the first
             # suite never is → no reset before it, none after the last, none at
             # all for a single-suite run.
+            # A per-repo job touches no database, so it opens no seam.
             reset_predecessor = {
                 nxt: prev for prev, nxt in self._between_suite_pairs( suites_to_run )
-            }
+            } if self.repo == DEFAULT_REPO else {}
 
             for suite_type in suites_to_run:
                 if self._cancel_requested:
@@ -988,6 +1050,11 @@ class TestSuiteJob( AgenticJobBase ):
             total_skipped      = sum( r[ "skipped" ]                    for r in self.suite_results.values() )
             total_errors       = sum( r[ "errors" ]                     for r in self.suite_results.values() )
             total_not_executed = sum( r.get( "not_executed", 0 )        for r in self.suite_results.values() )
+            # A cancel between suites leaves later ones with no entry at all, so the totals above cannot see them and
+            # the run would read as a full pass. Each counts as not executed and is named with the reason.
+            unstarted = [ s for s in suites_to_run if s not in self.suite_results ] if self._cancel_requested else []
+            total_not_executed += len( unstarted )
+            self.suites_not_run.update( { s: "cancelled before it started" for s in unstarted } )
             total_deselected   = sum( r.get( "deselected", 0 )          for r in self.suite_results.values() )
             # A filtered run (any deselected test) is a SLICE, not a full-suite
             # gate (row f3beb6d5). This does NOT touch _classify_outcome —
@@ -1315,7 +1382,7 @@ class TestSuiteJob( AgenticJobBase ):
     # test enforce that.
     _BETWEEN_SUITE_TRUNCATE_TABLES = (
         "auth_audit_log", "failed_login_attempts",
-        "proxy_decisions", "trust_states", "task_items", "task_events",
+        "task_items", "task_events",
         "fcm_tokens", "refresh_tokens", "task_promotion_tickets",
     )
 
@@ -1578,27 +1645,30 @@ class TestSuiteJob( AgenticJobBase ):
         if self._ARTIFACT_DIR is None: return None
         return self._ARTIFACT_DIR
 
-    def _run_suite( self, suite_type: str, project_root: str ) -> Dict:
+    def _repo_gate_command( self, suite_type: str, project_root: str ):
         """
-        Run a single test suite via subprocess.
-
-        Uses subprocess.Popen with a poll loop to support cancellation.
-        Does not use the --bg flag, because the AgenticJob is the background runner.
+        Build the command that runs one gate of a repo other than Lupin.
 
         Requires:
-            - suite_type is "integration" or "e2e"
-            - project_root is a valid directory path
+            - self.repo is not DEFAULT_REPO; suite_type is one of its merge gates
 
         Ensures:
-            - Returns dict with passed/failed/skipped/errors/exit_code/log_path/duration
-            - Subprocess is terminated if cancellation requested
+            - returns ( cmd, None ): run-repo-gate.sh with the repo, the gate, the commit, the base when set, and a
+              run folder of this job's own under the artifact root, where the reuse gate writes refusals.jsonl
+            - pytest_args are not passed, and no junit file is asked for, because no gate is a pytest run
+        """
+        run_dir = self._artifact_path( f"{self.id_hash}-{self.repo}-{suite_type}" )
+        cmd     = [ "bash", os.path.join( project_root, REPO_GATE_SCRIPT ), "--repo", self.repo, "--gate", suite_type,
+                    "--run-dir", run_dir, "--ref", self.repo_ref ] + ( [ "--base", self.repo_base ] if self.repo_base else [] )
+        return cmd, None
 
-        Args:
-            suite_type: Type of test suite ("integration" or "e2e")
-            project_root: Absolute path to project root
+    def _suite_command( self, suite_type: str, project_root: str ):
+        """
+        Build the command that runs one of Lupin's own suites.
 
-        Returns:
-            dict: Test results with keys: passed, failed, skipped, errors, exit_code, log_path, duration
+        Ensures:
+            - returns ( cmd, junit_xml_path ), junit_xml_path None for a runner that is not pytest
+            - returns the result dict of a failed run when the suite name or its script is unknown
         """
         script_rel = SUITE_SCRIPTS.get( suite_type )
         if not script_rel:
@@ -1680,6 +1750,33 @@ class TestSuiteJob( AgenticJobBase ):
             junit_xml_path = None  # _parse_junit_xml(None) returns zero-counts without raising
 
         cmd = [ "bash", script_path ] + sanitized_args
+        return cmd, junit_xml_path
+
+    def _run_suite( self, suite_type: str, project_root: str ) -> Dict:
+        """
+        Run a single test suite via subprocess.
+
+        Uses subprocess.Popen with a poll loop to support cancellation.
+        Does not use the --bg flag, because the AgenticJob is the background runner.
+
+        Requires:
+            - suite_type is "integration" or "e2e"
+            - project_root is a valid directory path
+
+        Ensures:
+            - Returns dict with passed/failed/skipped/errors/exit_code/log_path/duration
+            - Subprocess is terminated if cancellation requested
+
+        Args:
+            suite_type: Type of test suite ("integration" or "e2e")
+            project_root: Absolute path to project root
+
+        Returns:
+            dict: Test results with keys: passed, failed, skipped, errors, exit_code, log_path, duration
+        """
+        built = self._suite_command( suite_type, project_root ) if self.repo == DEFAULT_REPO else self._repo_gate_command( suite_type, project_root )
+        if isinstance( built, dict ): return built
+        cmd, junit_xml_path = built
 
         if self.debug: print( f"[TestSuiteJob] Running: {' '.join( cmd )}" )
 
@@ -2400,26 +2497,7 @@ class TestSuiteJob( AgenticJobBase ):
         budget stops governing the machine. Popen is started with start_new_session=True, which gives the child its own
         process group, so one signal reaches the whole tree.
         """
-        def _signal_group( sig ):
-            try:
-                os.killpg( os.getpgid( process.pid ), sig )
-            except ( ProcessLookupError, PermissionError, AttributeError, OSError ):
-                # Group unavailable — fall back to the direct child so the kill
-                # still happens, just without the descendants.
-                try:
-                    process.kill() if sig == signal.SIGKILL else process.terminate()
-                except ProcessLookupError:
-                    pass
-
-        _signal_group( signal.SIGTERM )
-        try:
-            process.wait( timeout=10 )
-        except subprocess.TimeoutExpired:
-            _signal_group( signal.SIGKILL )
-            try:
-                process.wait( timeout=10 )
-            except subprocess.TimeoutExpired:
-                pass
+        stop_process_group( process )
 
     @staticmethod
     def _parse_deselected( stdout: str ) -> int:
@@ -2584,7 +2662,9 @@ class TestSuiteJob( AgenticJobBase ):
         # "reuse" (Plan 3 step C3) prints the same lines, and its unit is checks. With gating off it prints
         # "Failed: 0" and its would-be refusals under "Report-only:", so the suite reads as passed.
         # A run that could not check exits 3 with no summary, so it reads not executed, never passed.
-        if suite_type not in ( "websocket", "typescript", "presentation", "v2_eval", "typecheck", "stylelint", "doclint", "reuse", "docker_smoke" ):
+        # "repo-command" and "docstring-presence" are per-repo gates from repo_gates.py, which prints the same
+        # lines. The docstring unit is checks: one for the scan, one per new definition, one per file that does not parse.
+        if suite_type not in ( "websocket", "typescript", "presentation", "v2_eval", "typecheck", "stylelint", "doclint", "reuse", "docker_smoke", "repo-command", "docstring-presence" ):
             return None
         if not stdout:
             return None

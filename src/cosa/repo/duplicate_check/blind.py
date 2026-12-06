@@ -5,7 +5,7 @@ import re
 from cosa.repo.duplicate_check import errors as err
 
 REUSE_TOOL_TOKENS = ( "check_exists", "fetch_similar", "read_capability", "record_search", "reuse-reviewer", "reuse-receipt", "SEARCHED" )
-COMMENT_STARTS    = { "py": ( "#", ), "ts": ( "//", "/*", "*" ) }
+COMMENT_STARTS    = { "py": ( "#", ), "ts": ( "//", "/*", "*" ), "dart": ( "//", "/*", "*" ) }
 WORKTREE_PREFIX   = re.compile( r"^(?:[^/]+/)*?\.claude/worktrees/[^/]+/" )
 PLACEHOLDER       = "TOOLNAME"      # stands for a reuse-tool name left in a definition; it holds no scrub token itself
 
@@ -101,7 +101,7 @@ def strip_comment_lines( text, lang, scrub ):
     Remove every whole comment line that holds a scrub token.
 
     Requires:
-        - text is the source of one definition; lang is "py" or "ts"
+        - text is the source of one definition; lang is "py", "ts" or "dart"
         - scrub is the scrub list
 
     Ensures:
@@ -110,7 +110,7 @@ def strip_comment_lines( text, lang, scrub ):
         - a token in a trailing comment, a string or code is left alone for assert_blind to refuse
 
     Raises:
-        - KeyError if lang is neither "py" nor "ts"
+        - KeyError if lang is not "py", "ts" or "dart"
     """
     starts = COMMENT_STARTS[ lang ]
     tokens = _check_scrub( scrub )

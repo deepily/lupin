@@ -1,6 +1,6 @@
 ---
 capability: principle-status-derivation
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.agents.prediction_engine.principle_status.derive_statuses@d693b5534b
   - cosa.agents.prediction_engine.principle_status.rows_by_principle@05ba6912a8

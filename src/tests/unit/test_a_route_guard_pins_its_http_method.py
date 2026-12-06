@@ -235,7 +235,6 @@ def _classify():
 # a listed file has been fixed or deleted, so the list cannot quietly rot into a
 # permanent exemption — the one way a ratchet stops ratcheting.
 BASELINE_UNPINNED = frozenset( {
-    "test_decision_store.py",
     "test_dm_sender_project_required.py",
     "test_epic_stories_endpoint.py",
     "test_late_answer_reattach.py",

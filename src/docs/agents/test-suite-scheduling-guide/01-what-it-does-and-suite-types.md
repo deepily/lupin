@@ -101,10 +101,41 @@ timeout. In a container it runs the pyramid without `unit`, `reuse` and `docker_
 Each left-out suite gets a note such as `unit: not run here, host tier`, likewise for `reuse` and `docker_smoke`.
 The notes appear in the summary, the abstract, the report and `cost_summary["suites_not_run"]`.
 The reuse gate is a host tier too (`src/tests/run-reuse-gate.sh`).
-It reads the call log under `/projects-data`, which the container does not mount.
+It appends to `refusals.jsonl` in Lupin's `reuse-review` folder, which the container mounts read-only.
 A pyramid without them is not the full pyramid, so read that note before reading the verdict.
 The job also tells the coverage gate (`LUPIN_TEST_TIERS_NOT_RUN`), which then answers exit 2, inconclusive,
 because the data file holds no unit tier. Run unit on the host, and run the coverage gate there.
+
+### Another repository's merge gates
+
+A job submitted with `args.repo` set to a registered repo other than `lupin` runs that repo's own gates, not Lupin's
+suites. This is the second layer of an onboarded repo's merge gate; the first is its git hooks. The gates are listed in
+`external repo <name> merge gates`, from a fixed menu:
+
+| Gate | What it runs |
+|---|---|
+| `doclint` | the package's Dart and Markdown linters, on the lines the branch changed since its merge base, with Lupin's word list |
+| `reuse` | `lupin_mcp.reuse_merge_gate` against the repo's own call log, from the merge base |
+| `repo-command` | the one command in `external repo <name> merge gate command`; `{base}` in it becomes the merge base |
+| `docstring-presence` | refuses a Python function or class the branch adds under `index source dirs` without a docstring |
+
+`doclint` holds Markdown findings to the page classes in `external repo <name> markdown scope file`.
+
+`test_types` names gates from that list, or `all` for the whole list. The door refuses any other name, an unregistered
+repo, and a repo whose list is blank. So `lupin` itself, and an onboarded repo left blank, have no per-repo job.
+`args.repo_ref` is the commit to measure (default `HEAD` of the repo's checkout), and `args.repo_base` is the branch
+the work merges into (default `main`, else `origin/main`). `src/scripts/submit-test-suite.py` takes them as `--repo`,
+`--repo-ref` and `--repo-base`.
+
+Each gate runs through `src/tests/run-repo-gate.sh` (module `cosa.agents.test_suite.repo_gates`), in a detached
+worktree of the commit under the job's own run folder, removed afterwards. The live checkout is never measured, and the output names the commit that was. The reuse gate writes
+`refusals.jsonl` to that run folder, on Rick's ruling of 4 December 2026. So the repo's data folder stays read-only
+in the test container. The checkouts are under the read-write `/var/external-projects` mount, and each onboarded
+repo's `reuse-review` folder is mounted read-only. The onboarding command copies both mounts from `lupin-mobile`'s.
+
+`lupin-mobile` lists `doclint,reuse` and no `repo-command`. Its own `tool/merge_gate.py` needs the Dart SDK and its
+real checkout, and the test container has neither, so it stays the mobile manager's host check. Lupin's own `reuse`
+suite stays a host tier as described above.
 
 ### Cancellation
 

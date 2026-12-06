@@ -1,6 +1,6 @@
 ---
 capability: answer-attrition-reading
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - scripts.answer_attrition_table.norm_id@0d83671af6
   - scripts.answer_attrition_table.as_json@babb5c0bd2

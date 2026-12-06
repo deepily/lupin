@@ -62,6 +62,19 @@ TEST_SERVICES="lupin-pgvector-test lupin-rest-test"
 TEST_REST_SERVICE="lupin-rest-test"
 TEST_PGVECTOR_CONTAINER="lupin-pgvector-test"
 TEST_PORT=8000                                   # in-VM port of the test server (host side of 8000:7999)
+# Copy the companion accounts (the tester among them) from the :7999 database into the test database. The export runs
+# where the :7999 credentials already are; its output is credential hashes, so it is only ever piped, and psql runs
+# quiet in one transaction. `test-server seed-companions`, `test-server up` and `deploy` all run this one line, so a
+# rebuilt test database gets its accounts back from whichever door rebuilt it (row 114e469a).
+TEST_SEED_EXPORT="sudo docker exec -e LUPIN_ROOT=/var/lupin $REST_CONTAINER python3 /var/lupin/src/scripts/export_test_companions.py"
+TEST_SEED_PIPE="set -o pipefail; $TEST_SEED_EXPORT | sudo docker exec -i $TEST_PGVECTOR_CONTAINER psql -U lupin_dev -d lupin_db_test -v ON_ERROR_STOP=1 -q && echo 'companions copied'"
+# The Lupin kernel (built in unified-headless-wrapper) refuses to start on a host whose lupin settings lack a key it
+# requires, and its own checker knows which keys those are. `kernel-settings-check` sends the settings files of the
+# commit about to be deployed to that checker on the VM; `deploy` runs it before anything is touched (row a863ee87).
+KERNEL_CHECKOUT="$VM_DEEPILY_PROJECTS_DIR/unified-headless-wrapper"
+KERNEL_SETTINGS_CHECKER="src/captures/t15_kernel_settings_for_lupin_files.py"
+KERNEL_SETTINGS_BLOCK="Lupin: Testing"
+KERNEL_SETTINGS_FILES="src/conf/lupin-app.ini src/conf/lupin-app-splainer.ini src/cosa/config/configuration_manager.py"
 TEST_SECRETS_DIR="/etc/lupin/secrets"            # compose secret files; root:<host gid> 0440
 TEST_STATE_DIR="/mnt/lupin-data/projects-data/lupin"   # holds flow-ratio and sessions-test
 APP_PORT=7999                                    # in-VM app port (docker compose lupin-rest)
@@ -122,7 +135,7 @@ Destructive-test server (overlay $TEST_COMPOSE_FILE: lupin-rest-test on VM :$TES
                          logins work on :8000. Runs inside $REST_CONTAINER and pipes into the pgvector container; the :7999
                          password never enters the test container. --check only counts and names missing companions
   test-server up-db      up -d the pgvector container alone; do this before roles, which needs it running
-  test-server up         up -d the pgvector container and lupin-rest-test
+  test-server up         up -d the pgvector container and lupin-rest-test, wait for /health, then copy the companions in
   test-server recreate   up -d --force-recreate --no-deps lupin-rest-test (env, groups or mounts changed)
   test-server down       stop both containers; the database volume stays
   test-server status     docker compose ps for both
@@ -166,6 +179,10 @@ Deployment contract (task 47c4801b):
   secrets-check          which Secret Manager secrets this script's verbs read (derived from the script itself), and
                          does each have an enabled version? Prints names and the gcloud line you run; never a value.
                          Exit 0 all present, 1 one missing, 2 could not ask. 'deploy' runs it first, as a warning.
+  kernel-settings-check [ref]
+                         send the ref's lupin settings files (default HEAD) to the kernel's own checker on the VM, in a
+                         temporary folder. Exit 0 no fault, 1 a fault named, 3 not checked. 'deploy' runs it first: a
+                         fault stops the deploy, a missing or broken checker only warns.
   install-hooks          link the two git hooks (pre-commit, pre-push) on the VM's checkout; 'deploy' runs it
                          after the checkout. Safe to re-run. Leaves a file in the way alone and says so.
   push-unversioned       ship the payloads git cannot deliver (gitignored keys, personal-data maps),
@@ -217,12 +234,14 @@ Dev-box CLI parity (make the VM host feel like your dev box) — RUN FROM THE DE
                           back. It removes and re-adds the cosa-voice entry in the VM user's Claude
                           Code config, so any hand-added env on that entry is dropped. It also
                           overwrites the "hooks" key of ~/.claude/settings.json from the repo's
-                          template (a .bak-<epoch> copy is kept each run), may build ~/.venv-lupin-mcp and
+                          template (a .bak-<epoch> copy is kept each run; LUPIN_INSTALL_FORCE_HOOKS=1 on the
+                          dev box is passed through, for when the merge refuses), may build ~/.venv-lupin-mcp and
                           add its export to ~/.bashrc, and sends one test notification when the
                           server is up. Needs, in order: a checkout, install-cli, push-env (writes
                           ~/.lupin/config) and push-unversioned (delivers the notification key).
-                          The settings block defaults to Lupin:+Development; set
-                          LUPIN_MCP_CONFIG_BLOCK here to register another, e.g. Lupin:+Testing-GCS.
+                          The settings block defaults to the block docker-compose.cloud-gpu.yml gives
+                          the :7999 container, read from this checkout, so the host spawn gate and
+                          the app read one block; set LUPIN_MCP_CONFIG_BLOCK here to register another.
                           It ends by reading the entry back and stops, saying why, if any scope
                           lacks the variable or carries a value that names no settings block.
                           Sessions pick the entry up when they next start. Safe to re-run.
@@ -236,6 +255,11 @@ Dev-box CLI parity (make the VM host feel like your dev box) — RUN FROM THE DE
                           line LUPIN_GCP_PROJECT_ID=. The cloud-gpu compose file requires it and the VM
                           runs compose with --env-file, so without it every svc verb aborts. Keeps the
                           file's owner and mode; says written / unchanged. Recreate the container to apply.
+  push-dev-email          put LUPIN_DEV_EMAIL (the operator's address, from LUPIN_VM_DEV_EMAIL as push-env reads
+                          it) into the VM's cloud-gpu.env. The cloud-gpu compose file requires it, so the
+                          container can name the operator. The address goes on ssh's stdin, never in a
+                          command line or this verb's output. Keeps the file's owner and mode; says set /
+                          replaced / unchanged. Recreate the container to apply.
   push-test-login         put the test role's password into the VM's cloud-gpu.env as the line
                           LUPIN_TEST_DB_PASSWORD=. Reads Secret Manager lupin-db-test-password with your
                           own gcloud login and sends the value to the VM on stdin: it is never in a
@@ -257,10 +281,11 @@ Dev-box CLI parity (make the VM host feel like your dev box) — RUN FROM THE DE
                           on the VM starts every seat without the key and the reuse tools answer KEY_UNREADABLE.
                           The value travels on stdin: it is never in a command line, a log or this verb's output.
                           It says only set / replaced / unchanged. deploy runs it after the code sync.
-  push-dist             ship the built static/dist bundles (multiplexer, console, doc-podcast) from this
-                          checkout to the VM checkout, which git cannot carry. Prints each bundle's build time beside the newest
-                          source time, warning only. Refuses, sending nothing, naming
-                          any bundle not built here (npm run build). deploy runs it after the code sync.
+  push-dist [commit]    ship the built static/dist bundles (multiplexer, console, doc-podcast) to the
+                          VM checkout, which git cannot carry. With a commit, build them from it in a
+                          detached tree and stamp it; deploy does this with the commit it bundled.
+                          With none, ship this checkout's own: prints each bundle's build time beside
+                          the newest source time (warning only) and refuses any bundle not built here.
   install-refresh-cron [local|vm]
                           install the daily reuse-vector refresh cron lines on this host (local, the
                           default) or on the VM (vm), with nothing set by hand. On the VM it sets
@@ -300,6 +325,26 @@ require_project() {
         log "LUPIN_GCP_PROJECT_ID is not set; showing a placeholder because this is a --dry-run"
     fi
     : "${LUPIN_GCP_PROJECT_ID:?LUPIN_GCP_PROJECT_ID is not set. Export it first: export LUPIN_GCP_PROJECT_ID=<your-project-id>}"
+}
+
+# ---- the operator's address for the VM (push-env and push-dev-email) --------
+# The owner's address is NOT in any committed file (Rick, 16 Nov 2026): it comes from LUPIN_VM_DEV_EMAIL in the
+# git-ignored src/scripts/cloud-run.env. A variable already exported wins over the file. No fallback. The value is
+# checked to be a plain address, because push-env pastes it into a remote shell line and push-dev-email into an
+# env file that compose reads. $1 names the verb, so the refusal says what to re-run.
+resolve_vm_dev_email() {
+    local verb="$1"
+    local cloud_file
+    cloud_file="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )/cloud-run.env"
+    if [ -z "${LUPIN_VM_DEV_EMAIL:-}" ] && [ -r "$cloud_file" ]; then
+        LUPIN_VM_DEV_EMAIL="$( sed -n 's/^LUPIN_VM_DEV_EMAIL=//p' "$cloud_file" | tail -1 | tr -d "\"'\r" )"
+    fi
+    [ -n "${LUPIN_VM_DEV_EMAIL:-}" ] || die "LUPIN_VM_DEV_EMAIL is not set. Add the line LUPIN_VM_DEV_EMAIL=<the notify target address> to $cloud_file (git-ignored) or export it, then re-run $verb."
+    case "$LUPIN_VM_DEV_EMAIL" in
+        *[!A-Za-z0-9._%+@-]*|*@*@*|@*|*@) die "LUPIN_VM_DEV_EMAIL is not a plain address (letters, digits and . _ % + - around one @); it is pasted into a remote shell line or an env file, so it is refused." ;;
+        *@*) ;;
+        *)   die "LUPIN_VM_DEV_EMAIL has no @ in it." ;;
+    esac
 }
 
 # ---- run-or-echo ---------------------------------------------------------
@@ -377,6 +422,48 @@ remote_test_compose() {
         --command "cd $VM_ROOT && sudo docker compose -f $COMPOSE_FILE -f $TEST_COMPOSE_FILE --env-file $ENV_FILE $compose_args"
 }
 
+# ---- the kernel's settings check, against a commit of this checkout --------
+# $1 = the ref about to be deployed. Sends that ref's settings files (never the working tree) to a temporary folder on
+# the VM and runs the kernel's own checker on it, then removes the folder. Nothing in the VM's checkout is touched.
+# Exit 0 no fault, 1 the checker named a fault (the deploy stops), 3 not checked: no kernel checker on the VM, or it
+# could not run. A breakage in the other repository must not stall every lupin deploy, so 3 only warns.
+vm_kernel_settings_check() {
+    local ref="${1:-HEAD}" rc rc_ssh out kc_root
+    require_project
+    # The ref and the paths are read from the checkout this script lives in, as the bundle step does, not the caller's directory.
+    kc_root="$( git -C "$( dirname "${BASH_SOURCE[0]}" )" rev-parse --show-toplevel 2>/dev/null )" \
+        || die "kernel-settings-check must run from a lupin checkout"
+    if [ "$DRY_RUN" -eq 1 ]; then
+        log "(dry-run) PRE-deploy kernel settings check: git archive $ref $KERNEL_SETTINGS_FILES | on $VM_NAME, $KERNEL_SETTINGS_CHECKER --check --block \"$KERNEL_SETTINGS_BLOCK\" in $KERNEL_CHECKOUT, against a temporary folder"
+        return 0
+    fi
+    rc_ssh=0   # set -e: the status is read here, not allowed to end the script
+    # The archive is written to a temporary file and fed to gcloud from it, never piped. A pipe's writer dies of
+    # SIGPIPE when gcloud exits without reading, and pipefail then fails a check that ran (row d3945885). Each command
+    # keeps its own exit code: a failed archive is not sent. The file lives in this command substitution's subshell,
+    # whose own EXIT trap removes it however that subshell ends, so the caller's traps are untouched.
+    out="$(
+        ka_tmp="$( mktemp -t lupin-kernel-check.XXXXXX )" || { echo "KERNEL-CHECK: could not make a temporary file"; exit 3; }
+        trap 'rm -f "$ka_tmp"' EXIT
+        trap 'exit 130' INT TERM HUP
+        git -C "$kc_root" archive "$ref" $KERNEL_SETTINGS_FILES > "$ka_tmp" || exit
+        gcloud compute ssh "$VM_NAME" \
+            --zone="$VM_ZONE" --project="$LUPIN_GCP_PROJECT_ID" --tunnel-through-iap $SSH_KEEPALIVE \
+            --command "[ -f $KERNEL_CHECKOUT/$KERNEL_SETTINGS_CHECKER ] || { cat >/dev/null; echo 'KERNEL-CHECK: no kernel checker at $KERNEL_CHECKOUT/$KERNEL_SETTINGS_CHECKER'; exit 3; }; d=\$(mktemp -d) && tar -C \$d -xf - && cd $KERNEL_CHECKOUT && python3 $KERNEL_SETTINGS_CHECKER --check --lupin \$d --block '$KERNEL_SETTINGS_BLOCK' 2>&1; rc=\$?; rm -rf \$d; exit \$rc" \
+            < "$ka_tmp"
+    )" || rc_ssh=$?
+    printf '%s\n' "$out"
+    # A crash exits 1 too, so the verdict reads the checker's own count line as well as its code (Sam's review).
+    . "$kc_root/src/scripts/lib/preflight-vm-lib.sh"
+    rc=0; pfv_kernel_check_verdict "$rc_ssh" "$out" >/dev/null || rc=$?
+    case "$rc" in
+        0) log "[OK]    the kernel's settings check found no fault in $ref" ;;
+        1) log "[FAIL]  the kernel's settings check found a fault in $ref (above): the kernel would refuse to start on this deploy" ;;
+        *) log "[WARN]  the kernel's settings check did NOT run, or gave no fault count (exit $rc_ssh); $ref is unchecked for the kernel's keys" ;;
+    esac
+    return "$rc"
+}
+
 # ---- run one script on the VM, or print it under --dry-run ----------------
 # $1 = label for the dry-run line, $2 = the remote command. Optional stdin is passed through.
 remote_script() {
@@ -422,21 +509,28 @@ do_push_bundle() {
     repo_root="$( git -C "$( dirname "${BASH_SOURCE[0]}" )" rev-parse --show-toplevel 2>/dev/null )" \
         || die "must run from inside the lupin git checkout (bundle is built here, on the dev box)"
     [ -n "$branch" ] || branch="$( git -C "$repo_root" rev-parse --abbrev-ref HEAD )"
+    # A full ref such as refs/promote/test is fetched by that name; the VM's local branch drops the refs/ prefix.
+    local vm_branch="${branch#refs/heads/}"
+    vm_branch="${vm_branch#refs/}"
     local vm_bundle="/mnt/lupin-data/lupin-wip.bundle"
     local safe="-c safe.directory=$VM_ROOT"        # root's gitconfig lacks the 1001-owned-repo exception
     log "bundling branch '$branch' from $repo_root"
     local move_desc=""
     case "$mode" in
-        checkout) move_desc="; sudo git checkout -B $branch FETCH_HEAD; purge __pycache__ + *.pyc; chown 1001 tree; stamp $VM_ROOT/.deployed-ref = '<vm HEAD sha> <utc ts> push-bundle-checkout'" ;;
-        reset)    move_desc="; refuse if the VM tree has uncommitted tracked edits (unless --discard-vm-changes: save patch under $VM_DISCARD_DIR); sudo git reset --hard FETCH_HEAD; sudo git checkout -B $branch FETCH_HEAD; purge __pycache__ + *.pyc; chown 1001 tree; stamp $VM_ROOT/.deployed-ref = '<vm HEAD sha> <utc ts> push-bundle-reset'" ;;
+        checkout) move_desc="; sudo git checkout -B $vm_branch FETCH_HEAD; purge __pycache__ + *.pyc; chown 1001 tree; stamp $VM_ROOT/.deployed-ref = '<vm HEAD sha> <utc ts> push-bundle-checkout'" ;;
+        reset)    move_desc="; refuse if the VM tree has uncommitted tracked edits (unless --discard-vm-changes: save patch under $VM_DISCARD_DIR); sudo git reset --hard FETCH_HEAD; sudo git checkout -B $vm_branch FETCH_HEAD; purge __pycache__ + *.pyc; chown 1001 tree; stamp $VM_ROOT/.deployed-ref = '<vm HEAD sha> <utc ts> push-bundle-reset'" ;;
     esac
     if [ "$DRY_RUN" -eq 1 ]; then
+        BUNDLED_SHA="$( git -C "$repo_root" rev-parse --verify --quiet "$branch^{commit}" || true )"
         log "(dry-run) git bundle create <tmp> $branch; scp -> VM:/tmp; cp -> $vm_bundle; sudo git fetch origin $branch; chown 1001 .git$move_desc"
         return 0
     fi
     local bundle_tmp
     bundle_tmp="$( mktemp -t lupin-bundle-XXXXXX.bundle )"
     git -C "$repo_root" bundle create "$bundle_tmp" "$branch" || die "git bundle failed"
+    # Read the sha from the bundle itself: the ref may move again before the next step, the bundle cannot.
+    BUNDLED_SHA="$( git -C "$repo_root" bundle list-heads "$bundle_tmp" | awk 'NR == 1 { print $1 }' )"
+    [ -n "$BUNDLED_SHA" ] || die "could not read the bundled commit from $bundle_tmp"
     log "scp bundle -> $VM_NAME:/tmp/lupin-wip.bundle"
     gcloud compute scp "$bundle_tmp" "$VM_NAME:/tmp/lupin-wip.bundle" \
         --zone="$VM_ZONE" --project="$LUPIN_GCP_PROJECT_ID" --tunnel-through-iap
@@ -492,18 +586,48 @@ do_push_bundle() {
     local rcmd="cp /tmp/lupin-wip.bundle $vm_bundle && rm -f /tmp/lupin-wip.bundle && cd $VM_ROOT && sudo git $safe fetch origin $branch && sudo chown -R 1001:1001 .git && echo FETCHED && git $safe log --oneline -1 FETCH_HEAD"
     case "$mode" in
         checkout)
-            rcmd="$rcmd && sudo git $safe checkout -B $branch FETCH_HEAD && $purge_pyc && sudo chown -R 1001:1001 . && $stamp_ref && echo CHECKED_OUT && git $safe rev-parse --abbrev-ref HEAD" ;;
+            rcmd="$rcmd && sudo git $safe checkout -B $vm_branch FETCH_HEAD && $purge_pyc && sudo chown -R 1001:1001 . && $stamp_ref && echo CHECKED_OUT && git $safe rev-parse --abbrev-ref HEAD" ;;
         reset)
             # DRIFT-PROOF: reset --hard forces the tracked tree to FETCH_HEAD (discards local
             # tracked edits, overwrites colliding untracked), then checkout -B relabels HEAD onto
             # the branch (now clean, so it can't abort). No `git clean` — untracked non-colliding
             # files (data/env/keys) survive.
-            rcmd="$rcmd && $dirty_guard && sudo git $safe reset --hard FETCH_HEAD && sudo git $safe checkout -B $branch FETCH_HEAD && $purge_pyc && sudo chown -R 1001:1001 . && $stamp_ref && echo RESET_CHECKED_OUT && git $safe rev-parse --abbrev-ref HEAD" ;;
+            rcmd="$rcmd && $dirty_guard && sudo git $safe reset --hard FETCH_HEAD && sudo git $safe checkout -B $vm_branch FETCH_HEAD && $purge_pyc && sudo chown -R 1001:1001 . && $stamp_ref && echo RESET_CHECKED_OUT && git $safe rev-parse --abbrev-ref HEAD" ;;
     esac
     log "refreshing bundle + fetch on VM$( [ -n "$mode" ] && echo " (+$mode)" )"
     gcloud compute ssh "$VM_NAME" \
         --zone="$VM_ZONE" --project="$LUPIN_GCP_PROJECT_ID" --tunnel-through-iap \
         --command "$rcmd"
+}
+
+# ---- push-dist helpers ----------------------------------------------------
+# Cron's PATH holds no npm when node is installed by nvm, so a scheduled promotion could not build (row 459a500d,
+# 29 Nov 2026: "npm: command not found"). With none on PATH, put the highest nvm node version's bin folder first.
+resolve_npm_path() {
+    command -v npm >/dev/null 2>&1 && return 0
+    local dir
+    dir="$( ls -d "${HOME:-}"/.nvm/versions/node/v*/bin 2>/dev/null | sort -V | tail -n 1 || true )"
+    [ -n "$dir" ] && [ -x "$dir/npm" ] || return 0
+    log "npm is not on PATH; using $dir"
+    PATH="$dir:$PATH"
+}
+
+# Run `npm run build` in a tree, once more if it fails. Both attempts write to this script's own streams, so a
+# caller that saves them (the daily promotion's failure file) holds the whole output.
+pd_npm_build() {
+    local tree="$1" attempt
+    resolve_npm_path
+    for attempt in 1 2; do
+        log "running npm run build in $tree (attempt $attempt of 2)"
+        ( cd "$tree" && npm run build ) && return 0
+        log "npm run build failed on attempt $attempt"
+    done
+    return 1
+}
+
+# Remove the detached tree push-dist built in. Runs on every exit of that verb.
+pd_remove_tree() {
+    git -C "$PD_MAIN" worktree remove --force "$PD_TREE" >/dev/null 2>&1 || rm -rf "$PD_TREE"
 }
 
 # ---- resolve_pip_root ----------------------------------------------------
@@ -794,26 +918,42 @@ case "$SUBCMD" in
         # (the same auth-free pattern lupin itself was deployed with). The VM has no git creds /
         # SSH key, so a direct `git clone` of a private repo can't work there — this side-steps that.
         # Captures tracked files at HEAD (no .git, no untracked). Lands at /mnt/lupin-data/<name>.
+        # The folder is emptied IN PLACE and the archive extracted into it, never removed and remade:
+        # a running container's bind mount holds the folder's inode, so a new folder leaves every
+        # container that mounts it reading the old, deleted, empty one until it is recreated
+        # (5 Dec 2026: the 16:00 promotion's preflight found planning-is-prompting mounted but empty).
         LOCAL_PATH="${1:-}"
         [ -n "$LOCAL_PATH" ] || die "push-repo needs a local repo path:  lupin-vm.sh push-repo /path/to/repo [dest-name]"
         [ -d "$LOCAL_PATH/.git" ] || die "$LOCAL_PATH is not a git checkout (no .git)"
-        DEST_NAME="${2:-$( basename "$LOCAL_PATH" )}"
+        DEST_NAME="$( basename "$LOCAL_PATH" )"
+        [ $# -ge 2 ] && DEST_NAME="$2"
+        # The name becomes $DATA_ROOT/<name>, which the remote command empties. Refuse, before any remote
+        # command, anything but one plain folder name: "." would empty the whole data root, Lupin's checkout
+        # included, and "..", a slash, a blank or a shell character would reach outside it or into the command.
+        case "$DEST_NAME" in
+            ""|.|..|*[!A-Za-z0-9._-]*) die "push-repo: destination '$DEST_NAME' is not one plain folder name (letters, digits, '.', '_' or '-'; not '.' or '..'), so nothing was sent" ;;
+        esac
         DATA_ROOT="/mnt/lupin-data"
         require_project
         TARBALL="$( mktemp -t "lupin-pushrepo-XXXXXX.tar.gz" )"
         log "archiving $LOCAL_PATH @ HEAD -> $DEST_NAME.tar.gz"
         if [ "$DRY_RUN" -eq 1 ]; then
-            log "(dry-run) would: git archive HEAD | gzip; gcloud compute scp -> VM:/tmp; sudo tar -xz -C $DATA_ROOT; chown 1001"
+            log "(dry-run) would: git archive HEAD | gzip; gcloud compute scp -> VM:/tmp; sudo tar -xz into $DATA_ROOT/.push-staging-$DEST_NAME; only then empty $DATA_ROOT/$DEST_NAME in place and move the staged entries in; chown 1001"
         else
             git -C "$LOCAL_PATH" archive --format=tar --prefix="$DEST_NAME/" HEAD | gzip > "$TARBALL" \
                 || die "git archive failed"
             log "scp -> $VM_NAME:/tmp/$DEST_NAME.tar.gz"
             gcloud compute scp "$TARBALL" "$VM_NAME:/tmp/$DEST_NAME.tar.gz" \
                 --zone="$VM_ZONE" --project="$LUPIN_GCP_PROJECT_ID" --tunnel-through-iap
-            log "extracting on VM -> $DATA_ROOT/$DEST_NAME (owner 1001)"
+            # The archive is extracted into a staging folder beside the destination first. Only a clean extract empties
+            # the destination (in place, so its inode survives) and moves the staged entries in, each a rename on one
+            # disk. A bad archive therefore leaves the existing copy as it was, where it used to leave it empty.
+            STAGE="$DATA_ROOT/.push-staging-$DEST_NAME"
+            DEST="$DATA_ROOT/$DEST_NAME"
+            log "extracting on VM into $STAGE, then into $DEST, emptied in place so its inode survives (owner 1001)"
             gcloud compute ssh "$VM_NAME" \
                 --zone="$VM_ZONE" --project="$LUPIN_GCP_PROJECT_ID" --tunnel-through-iap \
-                --command "sudo mkdir -p $DATA_ROOT && sudo rm -rf $DATA_ROOT/$DEST_NAME && sudo tar -xzf /tmp/$DEST_NAME.tar.gz -C $DATA_ROOT && sudo chown -R 1001:1001 $DATA_ROOT/$DEST_NAME && rm -f /tmp/$DEST_NAME.tar.gz && echo INSTALLED $DATA_ROOT/$DEST_NAME && ls -ld $DATA_ROOT/$DEST_NAME"
+                --command "sudo rm -rf $STAGE && sudo mkdir -p $STAGE && if ! sudo tar -xzf /tmp/$DEST_NAME.tar.gz -C $STAGE --strip-components=1; then sudo rm -rf $STAGE; rm -f /tmp/$DEST_NAME.tar.gz; echo 'EXTRACT FAILED $DEST: the existing copy was left as it was'; exit 1; fi && sudo mkdir -p $DEST && sudo find $DEST -mindepth 1 -delete && sudo find $STAGE -mindepth 1 -maxdepth 1 -exec mv -t $DEST {} + && sudo rmdir $STAGE && sudo chown -R 1001:1001 $DEST && rm -f /tmp/$DEST_NAME.tar.gz && echo INSTALLED $DEST && ls -ld $DEST"
             rm -f "$TARBALL"
         fi
         ;;
@@ -899,6 +1039,10 @@ case "$SUBCMD" in
         ;;
 
     deploy)
+        # A step listed here failed without stopping the deploy; the deploy then exits DEPLOY_EXIT_STEP_FAILED at its end.
+        # 6 is used by no other path of this script: 1 is die, 2 usage, and 3, 4 and 5 are remote refusals of other verbs.
+        DEPLOY_FAILURES=()
+        DEPLOY_EXIT_STEP_FAILED=6
         # FULL deploy — the one-shot code-and-restart cycle. Runs FROM THE DEV BOX (it builds a
         # local `git bundle`, which needs the checkout + GitHub that live here). Steps:
         #   1. bundle THIS branch -> ship -> git fetch + checkout on the VM (moves the bind-mounted
@@ -931,6 +1075,13 @@ case "$SUBCMD" in
         elif [ "${LUPIN_SKIP_PREFLIGHT:-0}" != "1" ]; then
             vm_secrets_check || log "WARN: the Secret Manager check above found a problem; the deploy goes on. Fix it before push-test-server-secrets."
         fi
+        # 0-kernel. The commit about to be deployed carries every setting the kernel requires (row a863ee87). A fault the
+        #     kernel's checker names stops the deploy; a checker that is missing or cannot run warns and the deploy goes on.
+        if [ "${LUPIN_SKIP_PREFLIGHT:-0}" != "1" ]; then
+            kc_rc=0; vm_kernel_settings_check "${DEPLOY_BRANCH:-HEAD}" || kc_rc=$?
+            [ "$kc_rc" -eq 1 ] && die "PRE-deploy kernel settings check FAILED — add the key it names to src/conf, commit, and re-run; or re-run with LUPIN_SKIP_PREFLIGHT=1 to override."
+            if [ "$kc_rc" -eq 3 ]; then log "WARN: the kernel's settings were NOT checked (above); the deploy goes on."; fi
+        fi
         # 0a. The cloud-gpu compose file requires LUPIN_GCP_PROJECT_ID and the VM runs compose with
         #     --env-file, which drops the shell's environment. A VM whose cloud-gpu.env lacks the line aborts
         #     every compose call, the preflight's own included, so write it before anything else runs.
@@ -939,6 +1090,12 @@ case "$SUBCMD" in
         [ "$DRY_RUN" -eq 1 ] && PP_ARGS=( --dry-run push-project-id )
         bash "${BASH_SOURCE[0]}" "${PP_ARGS[@]}" \
             || die "could not put LUPIN_GCP_PROJECT_ID in the VM's $ENV_FILE; every compose call there would abort. Fix that, then re-run."
+        # 0a'. The same holds for LUPIN_DEV_EMAIL, which the compose file requires too (row 5f745612). Fatal for the
+        #      same reason: without the line every compose call on the VM aborts.
+        DE_ARGS=( push-dev-email )
+        [ "$DRY_RUN" -eq 1 ] && DE_ARGS=( --dry-run push-dev-email )
+        bash "${BASH_SOURCE[0]}" "${DE_ARGS[@]}" \
+            || die "could not put LUPIN_DEV_EMAIL in the VM's $ENV_FILE; every compose call there would abort. Fix that, then re-run."
         # 0b. The dev-side IAP firewall check (read-only): a VM whose :7999 rule is gone cannot be reached or tunnelled.
         if [ "$DRY_RUN" -eq 1 ]; then
             log "(dry-run) PRE-deploy IAP firewall check: lupin-vm.sh firewall check"
@@ -967,7 +1124,8 @@ case "$SUBCMD" in
         do_push_bundle "$DEPLOY_BRANCH" "reset"
         # 1b. The VM's planning-is-prompting copy is a push-repo snapshot, and the refresh cron's lock module
         #     (workflow/scripts/crontab_lock.py) arrived in it after the first snapshot. Refresh it from the
-        #     local checkout at its HEAD. A failure is a loud warning, not a stop: the app deploy is unaffected.
+        #     local checkout at its HEAD. A failure does not stop the deploy, because the code is already reset and
+        #     the servers restart below; it is recorded, and the deploy exits DEPLOY_EXIT_STEP_FAILED at its end.
         #     LUPIN_SKIP_PIP_SYNC=1 skips it.
         PLANNING_IS_PROMPTING_ROOT="$( resolve_pip_root "$( cd "$( dirname "${BASH_SOURCE[0]}" )/../.." && pwd )" )"
         if [ "${LUPIN_SKIP_PIP_SYNC:-0}" = "1" ]; then
@@ -978,7 +1136,10 @@ case "$SUBCMD" in
             log "refreshing the VM's planning-is-prompting from $PLANNING_IS_PROMPTING_ROOT @ $( git -C "$PLANNING_IS_PROMPTING_ROOT" rev-parse --short HEAD )"
             PIP_SYNC_ARGS=( push-repo "$PLANNING_IS_PROMPTING_ROOT" "$( basename "$VM_PIP_ROOT" )" )
             [ "$DRY_RUN" -eq 1 ] && PIP_SYNC_ARGS=( --dry-run "${PIP_SYNC_ARGS[@]}" )
-            bash "${BASH_SOURCE[0]}" "${PIP_SYNC_ARGS[@]}" || log "WARN: the planning-is-prompting refresh FAILED; the VM copy may be stale (the refresh cron needs its crontab_lock.py)"
+            bash "${BASH_SOURCE[0]}" "${PIP_SYNC_ARGS[@]}" || {
+                log "FAILED: the planning-is-prompting refresh; the VM copy may be stale (the refresh cron needs its crontab_lock.py)"
+                DEPLOY_FAILURES+=( "the planning-is-prompting refresh (step 1b)" )
+            }
         fi
         # 1b2. The VM's seats read ~/.claude/CLAUDE.md, so it must be the global CLAUDE.md of the planning-is-prompting
         #      checkout this deploy just refreshed (Rick, 21 Nov 2026, row 138c1c8f). Same loud-warning rule as 1b.
@@ -1005,8 +1166,9 @@ case "$SUBCMD" in
             || log "WARN: push-jev-key FAILED; seats started on the VM will have no Jev key and the reuse tools will answer KEY_UNREADABLE"
         # 1c. The pages load gitignored bundles from static/dist/, and the VM's bind mount hides the image's copy,
         #     so ship them from the local build. A failure is a loud warning: the app deploy is unaffected, the pages are not.
-        DIST_SYNC_ARGS=( push-dist )
-        [ "$DRY_RUN" -eq 1 ] && DIST_SYNC_ARGS=( --dry-run push-dist )
+        #     Built from the commit that was bundled, never from the checkout's live HEAD, which can move mid-run.
+        DIST_SYNC_ARGS=( push-dist "$BUNDLED_SHA" )
+        [ "$DRY_RUN" -eq 1 ] && DIST_SYNC_ARGS=( --dry-run push-dist "$BUNDLED_SHA" )
         bash "${BASH_SOURCE[0]}" "${DIST_SYNC_ARGS[@]}" \
             || log "WARN: push-dist FAILED; pages that load a bundle from static/dist (the doc viewer's podcast button) may be missing on the VM"
         # 2-4. restart both servers, then verify. `systemctl --user` needs XDG_RUNTIME_DIR wired
@@ -1050,6 +1212,8 @@ if grep -Fxq $TEST_REST_SERVICE <<< \"\$all_names\"; then
     if python3 -c \"import urllib.request; urllib.request.urlopen('http://localhost:$TEST_PORT/health', timeout=2)\" 2>/dev/null; then echo \"$TEST_REST_SERVICE healthy after \$i poll(s)\"; break; fi
     sleep 2
   done
+  # Row 114e469a: put the companion accounts back on every deploy, so a rebuilt test database is never left without them.
+  ( $TEST_SEED_PIPE ) || echo 'WARN: the companion copy into lupin_db_test failed (above); the post arm below checks the tester login'
 else
   echo 'overlay $TEST_REST_SERVICE is not on this VM; skipped'
 fi
@@ -1073,6 +1237,11 @@ bash src/scripts/preflight-vm.sh --phase post || echo 'POST-deploy preflight rep
             log "POST-deploy IAP firewall check"
             bash "${BASH_SOURCE[0]}" firewall check \
                 || log "POST-deploy IAP firewall check reported a blocking port with no rule (above). Nothing was rolled back. Run the remedy line."
+        fi
+        # A required step that failed did not stop the deploy, so the servers were restarted; it fails the deploy here.
+        if [ "${#DEPLOY_FAILURES[@]}" -gt 0 ]; then
+            log "DEPLOY FINISHED WITH FAILURES: ${DEPLOY_FAILURES[*]}; the servers were restarted, nothing was rolled back"
+            exit "$DEPLOY_EXIT_STEP_FAILED"
         fi
         ;;
 
@@ -1375,38 +1544,65 @@ echo 'NEXT (manual, interactive): open a fresh shell, run  claude  once, complet
         # so a bundle push does not deliver it. The installer removes and re-adds the entry, so
         # the settings block must be passed through or a re-run resets it to the default.
         require_project
-        VOICE_BLOCK_EXPORT=""
+        VOICE_CHECKOUT="$( cd "$( dirname "${BASH_SOURCE[0]}" )/../.." && pwd )"
         if [ -n "${LUPIN_MCP_CONFIG_BLOCK:-}" ]; then
-            case "$LUPIN_MCP_CONFIG_BLOCK" in
-                *[!A-Za-z0-9:+_-]*) die "LUPIN_MCP_CONFIG_BLOCK may hold only letters, digits and : + _ - (got '$LUPIN_MCP_CONFIG_BLOCK')" ;;
-            esac
-            # A misspelled block passes the character check and would be registered as typed.
-            # This checkout's settings file is the one the bundle ships, so ask it first.
-            VOICE_LOCAL_INI="$( cd "$( dirname "${BASH_SOURCE[0]}" )/../.." && pwd )/src/conf/lupin-app.ini"
-            # The same header match the preflight uses on the VM, so the two cannot disagree.
-            PFV_HEADER="[${LUPIN_MCP_CONFIG_BLOCK//+/ }]" awk '
-                { sub( /[ \t\r]+$/, "" ); if ( $0 == ENVIRON[ "PFV_HEADER" ] ) found = 1 }
-                END { exit !found }' "$VOICE_LOCAL_INI" \
-                || die "LUPIN_MCP_CONFIG_BLOCK names no block in $VOICE_LOCAL_INI: [${LUPIN_MCP_CONFIG_BLOCK//+/ }]"
-            VOICE_BLOCK_EXPORT="export LUPIN_MCP_CONFIG_BLOCK=$LUPIN_MCP_CONFIG_BLOCK"
+            VOICE_BLOCK="$LUPIN_MCP_CONFIG_BLOCK"
+            VOICE_BLOCK_FROM="LUPIN_MCP_CONFIG_BLOCK"
+        else
+            # Row 0b043102. With no block named, the installer registered Lupin:+Development while
+            # the VM's :7999 container read Lupin:+Testing-GCS, so the host spawn gate enforced the
+            # wrong fleet cap and skeleton setting. Take the block from the compose file the VM runs,
+            # so the two cannot drift. Exactly one config_block_id in that file, or refuse.
+            VOICE_COMPOSE="$VOICE_CHECKOUT/$COMPOSE_FILE"
+            [ -r "$VOICE_COMPOSE" ] || die "cannot read $VOICE_COMPOSE to find the :7999 settings block; set LUPIN_MCP_CONFIG_BLOCK"
+            VOICE_BLOCK_LINES="$( grep -o 'config_block_id=[^" ]*' "$VOICE_COMPOSE" || true )"
+            [ "$( printf '%s' "$VOICE_BLOCK_LINES" | grep -c . )" -eq 1 ] \
+                || die "$VOICE_COMPOSE must name exactly one config_block_id (found: ${VOICE_BLOCK_LINES:-none}); set LUPIN_MCP_CONFIG_BLOCK"
+            VOICE_BLOCK="${VOICE_BLOCK_LINES#config_block_id=}"
+            VOICE_BLOCK_FROM="$COMPOSE_FILE"
         fi
+        case "$VOICE_BLOCK" in
+            ""|*[!A-Za-z0-9:+_-]*) die "$VOICE_BLOCK_FROM may hold only letters, digits and : + _ - (got '$VOICE_BLOCK')" ;;
+        esac
+        # A misspelled block passes the character check and would be registered as typed.
+        # This checkout's settings file is the one the bundle ships, so ask it first.
+        VOICE_LOCAL_INI="$VOICE_CHECKOUT/src/conf/lupin-app.ini"
+        # The same header match the preflight uses on the VM, so the two cannot disagree.
+        PFV_HEADER="[${VOICE_BLOCK//+/ }]" awk '
+            { sub( /[ \t\r]+$/, "" ); if ( $0 == ENVIRON[ "PFV_HEADER" ] ) found = 1 }
+            END { exit !found }' "$VOICE_LOCAL_INI" \
+            || die "$VOICE_BLOCK_FROM names no block in $VOICE_LOCAL_INI: [${VOICE_BLOCK//+/ }]"
+        log "settings block for the host cosa-voice entry: $VOICE_BLOCK (from $VOICE_BLOCK_FROM)"
         # After the installer, the entry is read back with the preflight's own reader and each
         # value is checked to resolve: the installer hides the CLI's stderr and its own verify
         # step is a notification, not a readback. A failed read says why before it stops; a
         # bare non-zero exit after the installer's "complete" banner explains nothing.
+        # The hooks are read back too, with the same check as preflight D8 (pfv_cc_hooks_status, row
+        # 264a6318): a refused hook merge is only a warning inside the installer, and it left the VM
+        # without the context-tick installer hook.
+        # LUPIN_INSTALL_FORCE_HOOKS=1 on the dev box is passed to the VM (row 264a6318): the hook merge
+        # refuses a live entry that groups template hooks differently, which is how the VM kept stale hooks.
+        VOICE_FORCE=""
+        case "${LUPIN_INSTALL_FORCE_HOOKS:-0}" in
+            0) ;;
+            1) VOICE_FORCE="export LUPIN_INSTALL_FORCE_HOOKS=1
+" ;;
+            *) die "LUPIN_INSTALL_FORCE_HOOKS must be 0 or 1 (got '$LUPIN_INSTALL_FORCE_HOOKS')" ;;
+        esac
         RCMD_VOICE="set -e
 export PATH=\"\$HOME/.local/bin:\$PATH\"
 export LUPIN_ROOT=$VM_ROOT
 export LUPIN_CC_VENV=\"\$HOME/.venv-lupin-mcp\"
-$VOICE_BLOCK_EXPORT
-bash $VM_ROOT/src/scripts/install-cosa-voice.sh
+${VOICE_FORCE}bash $VM_ROOT/src/scripts/install-cosa-voice.sh --config-block=$VOICE_BLOCK
 . $VM_ROOT/src/scripts/lib/preflight-vm-lib.sh
 registered=\"\$( pfv_mcp_registration_env \"\$HOME/.claude.json\" cosa-voice LUPIN_CONFIG_MGR_CLI_ARGS )\" || { rc=\$?; echo \"READBACK FAILED (reader rc=\$rc; 1 = these scopes lack the variable, 2 = not registered, 3 = wrong shape, 4 = unreadable): \$registered\" >&2; exit \$rc; }
 echo \"registered LUPIN_CONFIG_MGR_CLI_ARGS, as scope then value:\"
 echo \"\$registered\"
 echo \"\$registered\" | while IFS=\$'\\t' read -r scope value; do
     why=\"\$( pfv_config_mgr_args_resolve \"\$value\" $VM_ROOT )\" || { echo \"READBACK FAILED: the \$scope registration does not resolve: \$why\" >&2; exit 1; }
-done"
+done
+hooks=\"\$( pfv_cc_hooks_status \"\$HOME/.claude/settings.json\" $VM_ROOT/src/conf/claude-code-hooks.json $VM_ROOT/src/scripts/lib )\" || { rc=\$?; echo \"HOOK READBACK FAILED (rc=\$rc; 1 = a hook type or template hook is missing, 2 = unreadable, 3 = unparseable, 4 = cannot compare): \$hooks\" >&2; echo \"  a refused hook merge leaves the old hooks: check settings.json holds no hook the template lacks, then re-run from the dev box with LUPIN_INSTALL_FORCE_HOOKS=1\" >&2; exit \$rc; }
+echo \"hooks: every template hook command is in settings.json\""
         if [ "$DRY_RUN" -eq 1 ]; then
             log "(dry-run) register cosa-voice on VM:"
             printf '%s\n' "$RCMD_VOICE" >&2
@@ -1460,18 +1656,8 @@ done"
         # shellcheck source=lib/preflight-vm-lib.sh
         source "$PFV_LIB"
 
-        # The owner's address is NOT in this file (Rick, 16 Nov 2026): it comes from LUPIN_VM_DEV_EMAIL in the
-        # git-ignored src/scripts/cloud-run.env. A variable already exported wins over the file. No fallback.
-        PUSH_ENV_CLOUD_FILE="$DEV_ROOT/src/scripts/cloud-run.env"
-        if [ -z "${LUPIN_VM_DEV_EMAIL:-}" ] && [ -r "$PUSH_ENV_CLOUD_FILE" ]; then
-            LUPIN_VM_DEV_EMAIL="$( sed -n 's/^LUPIN_VM_DEV_EMAIL=//p' "$PUSH_ENV_CLOUD_FILE" | tail -1 | tr -d "\"'\r" )"
-        fi
-        [ -n "${LUPIN_VM_DEV_EMAIL:-}" ] || die "LUPIN_VM_DEV_EMAIL is not set. Add the line LUPIN_VM_DEV_EMAIL=<the notify target address> to $PUSH_ENV_CLOUD_FILE (git-ignored) or export it, then re-run push-env."
-        case "$LUPIN_VM_DEV_EMAIL" in
-            *[!A-Za-z0-9._%+@-]*|*@*@*|@*|*@) die "LUPIN_VM_DEV_EMAIL is not a plain address (letters, digits and . _ % + - around one @); it is pasted into a remote shell line, so it is refused." ;;
-            *@*) ;;
-            *)   die "LUPIN_VM_DEV_EMAIL has no @ in it." ;;
-        esac
+        # The owner's address comes from LUPIN_VM_DEV_EMAIL, never from a committed file (resolve_vm_dev_email).
+        resolve_vm_dev_email push-env
 
         # VM-side VALUES, keyed by contract var name. Single-quoted entries stay
         # LITERAL all the way to the VM (\$HOME must expand THERE, not here).
@@ -1594,6 +1780,45 @@ PPEOF
         fi
         ;;
 
+    push-dev-email)
+        # Row 5f745612. docker-compose.cloud-gpu.yml requires LUPIN_DEV_EMAIL in lupin-rest-cloud-gpu, so the app can
+        # find the operator's account (a podcast card answered 500 without it). The VM runs compose with --env-file,
+        # which drops the shell's environment, so the line must be in the VM's env file. push-env's ~/.bashrc export
+        # reaches seats on the VM, not the container. The address rides on ssh's stdin, as push-test-login's password
+        # does, so it is in no command line, log or dry-run output.
+        require_project
+        resolve_vm_dev_email push-dev-email
+        DE_ENV_PATH="$VM_ROOT/$ENV_FILE"
+        read -r -d '' RCMD_DE <<DEEOF || true
+set -e
+f='$DE_ENV_PATH'
+sudo test -f "\$f" || { echo "no \$f on the VM; create it first" >&2; exit 3; }
+IFS= read -r addr
+[ -n "\$addr" ] || { echo "no value arrived on stdin" >&2; exit 4; }
+owner=\$(sudo stat -c '%u:%g' "\$f"); mode=\$(sudo stat -c '%a' "\$f")
+new=\$(mktemp); cur=\$(mktemp)
+trap 'rm -f "\$new" "\$cur"' EXIT
+sudo cat "\$f" > "\$cur"
+ADDR="\$addr" awk 'BEGIN { addr = ENVIRON["ADDR"]; done = 0 }
+    index(\$0, "LUPIN_DEV_EMAIL=") == 1 { if (!done) { print "LUPIN_DEV_EMAIL=" addr; done = 1 } next }
+    { print }
+    END { if (!done) print "LUPIN_DEV_EMAIL=" addr }' "\$cur" > "\$new"
+if sudo cmp -s "\$new" "\$f"; then echo "LUPIN_DEV_EMAIL: unchanged"; exit 0; fi
+had=no; if sudo grep -q '^LUPIN_DEV_EMAIL=' "\$f"; then had=yes; fi
+sudo install -o "\${owner%:*}" -g "\${owner#*:}" -m "\$mode" "\$new" "\$f"
+if [ "\$had" = yes ]; then echo "LUPIN_DEV_EMAIL: replaced"; else echo "LUPIN_DEV_EMAIL: set"; fi
+DEEOF
+        if [ "$DRY_RUN" -eq 1 ]; then
+            log "(dry-run) would set LUPIN_DEV_EMAIL in $DE_ENV_PATH on $VM_NAME, the address sent on stdin over IAP ssh. The remote command, which holds no address:"
+            printf '%s\n' "$RCMD_DE" | sed 's/^/    /'
+        else
+            gcloud compute ssh "$VM_NAME" \
+                --zone="$VM_ZONE" --project="$LUPIN_GCP_PROJECT_ID" --tunnel-through-iap \
+                $SSH_KEEPALIVE --command "$RCMD_DE" <<< "$LUPIN_VM_DEV_EMAIL"
+            log "done. The container reads the env file at create: recreate it to apply (lupin-vm.sh deploy, or svc up -d --force-recreate)."
+        fi
+        ;;
+
     push-test-login)
         # Row 80513825. The VM's env file is VM-local and hand-written (see vm-unversioned-manifest.tsv), so
         # push-env, which writes ~/.bashrc exports, is the wrong door. The value rides on ssh's stdin; the
@@ -1631,9 +1856,9 @@ TLEOF
             case "$tl_value" in
                 *[!A-Za-z0-9._~@%+=/-]*) die "the value of $TL_SECRET has characters an env file may misread; use letters, digits and . _ ~ @ % + = / -" ;;
             esac
-            printf '%s\n' "$tl_value" | gcloud compute ssh "$VM_NAME" \
+            gcloud compute ssh "$VM_NAME" \
                 --zone="$VM_ZONE" --project="$LUPIN_GCP_PROJECT_ID" --tunnel-through-iap \
-                $SSH_KEEPALIVE --command "$RCMD_TL"
+                $SSH_KEEPALIVE --command "$RCMD_TL" <<< "$tl_value"
             unset tl_value
             log "done. The container reads the env file at create: recreate it to apply (lupin-vm.sh deploy, or svc up -d --force-recreate)."
         fi
@@ -1682,9 +1907,9 @@ $RCMD_TM"
                 *\'*) die "a value of $TM_EMAIL_SECRET or $TM_PASSWORD_SECRET holds a single quote, which the env file cannot carry" ;;
             esac
             if [ "$TM_WHERE" = vm ]; then
-                { printf '%s\n' "$tm_email"; printf '%s\n' "$tm_password"; } | gcloud compute ssh "$VM_NAME" \
+                gcloud compute ssh "$VM_NAME" \
                     --zone="$VM_ZONE" --project="$LUPIN_GCP_PROJECT_ID" --tunnel-through-iap \
-                    $SSH_KEEPALIVE --command "$RCMD_TM"
+                    $SSH_KEEPALIVE --command "$RCMD_TM" <<< "$tm_email"$'\n'"$tm_password"
             else
                 { printf '%s\n' "$tm_email"; printf '%s\n' "$tm_password"; } | bash -c "$RCMD_TM"
             fi
@@ -1737,9 +1962,9 @@ $RCMD_JK"
             log "(dry-run) would send JEV_API_TOASTER from this shell on stdin and write ~/$JK_REL on $VM_NAME (mode 600). The command, which holds no secret:"
             printf '%s\n' "$RCMD_JK" | sed 's/^/    /'
         else
-            printf '%s\n' "$jk_key" | gcloud compute ssh "$VM_NAME" \
+            gcloud compute ssh "$VM_NAME" \
                 --zone="$VM_ZONE" --project="$LUPIN_GCP_PROJECT_ID" --tunnel-through-iap \
-                $SSH_KEEPALIVE --command "$RCMD_JK"
+                $SSH_KEEPALIVE --command "$RCMD_JK" <<< "$jk_key"
             log "done. A new interactive shell on the VM has the key; cctmx started from it hands the key to the seat."
         fi
         unset jk_key
@@ -1748,40 +1973,86 @@ $RCMD_JK"
     push-dist)
         # The VM bind-mounts its checkout's ./src over the image, so the bundles baked into the image are hidden and the
         # gitignored static/dist/ must be on the VM checkout itself. Ship the locally built folders by archive+SCP.
+        #
+        #   push-dist [commit]
+        #     With a commit (deploy passes the one it bundled): build in a detached tree at that commit, so a
+        #     landing in this checkout during the run changes neither the bytes nor the stamp. node_modules is
+        #     borrowed from this checkout. Without one: ship what is built here, rebuilding what is stale.
         require_project
-        PD_LOCAL="$( cd "$( dirname "${BASH_SOURCE[0]}" )/../.." && pwd )/src/lupin_app/static/dist"
-        PD_MISSING=""
-        for PD_B in $DIST_BUNDLES; do
-            [ -f "$PD_LOCAL/$PD_B/manifest.json" ] || PD_MISSING="$PD_MISSING $PD_B"
-        done
-        [ -z "$PD_MISSING" ] || die "push-dist: not built in $PD_LOCAL:$PD_MISSING (run: npm run build). Nothing was sent."
-        # Say how fresh each bundle is beside the newest TypeScript source (a warning only, never a refusal: a file's
-        # modified time says when it was saved, not whether the bundle matches it).
-        PD_SRC_NEWEST="$( find "$PD_LOCAL/../js" -name '*.ts' -printf '%T@\n' 2>/dev/null | sort -n | tail -1 || true )"
-        PD_SRC_TIME="$( [ -n "$PD_SRC_NEWEST" ] && date -u -d "@${PD_SRC_NEWEST%.*}" +%Y-%m-%dT%H:%M:%SZ || echo unknown )"
-        for PD_B in $DIST_BUNDLES; do
-            PD_BUILT="$( sed -n 's/.*"built"[^"]*"\([^"]*\)".*/\1/p' "$PD_LOCAL/$PD_B/manifest.json" )"
-            PD_NOTE=""
-            [ -n "$PD_BUILT" ] && [ "$PD_SRC_TIME" != unknown ] && [[ "$PD_BUILT" < "$PD_SRC_TIME" ]] && PD_NOTE="  WARN: older than the newest source; run npm run build"
-            log "bundle $PD_B: built ${PD_BUILT:-unknown}, newest source $PD_SRC_TIME$PD_NOTE"
-        done
+        PD_SHA="${1:-}"
+        if [ -n "$PD_SHA" ]; then
+            PD_MAIN="$( cd "$( dirname "${BASH_SOURCE[0]}" )/../.." && pwd )"
+            PD_SHA="$( git -C "$PD_MAIN" rev-parse --verify --quiet "$PD_SHA^{commit}" )" \
+                || die "push-dist: '$1' is not a commit in $PD_MAIN. Nothing was sent."
+            if [ "$DRY_RUN" -eq 1 ]; then
+                log "(dry-run) would build the bundles from $PD_SHA in a detached tree, then: tar -czf dist.tar.gz $DIST_BUNDLES .dist-stamp; gcloud compute scp -> VM:/tmp; sudo tar -xzf -C $VM_ROOT/src/lupin_app/static/dist; chown 1001"
+                exit 0
+            fi
+            PD_TREE="$PD_MAIN/.claude/worktrees/promote-build-$$"
+            mkdir -p "$( dirname "$PD_TREE" )"
+            trap pd_remove_tree EXIT
+            git -C "$PD_MAIN" worktree add --detach --quiet "$PD_TREE" "$PD_SHA" \
+                || die "push-dist: could not check out $PD_SHA for the build. Nothing was sent."
+            ln -s "$PD_MAIN/node_modules" "$PD_TREE/node_modules"
+            PD_ROOT="$PD_TREE"
+            PD_LOCAL="$PD_TREE/src/lupin_app/static/dist"
+            pd_npm_build "$PD_ROOT" || die "push-dist: npm run build failed twice at $PD_SHA. Nothing was sent."
+        else
+            PD_LOCAL="$( cd "$( dirname "${BASH_SOURCE[0]}" )/../.." && pwd )/src/lupin_app/static/dist"
+            PD_MISSING=""
+            for PD_B in $DIST_BUNDLES; do
+                [ -f "$PD_LOCAL/$PD_B/manifest.json" ] || PD_MISSING="$PD_MISSING $PD_B"
+            done
+            [ -z "$PD_MISSING" ] || die "push-dist: not built in $PD_LOCAL:$PD_MISSING (run: npm run build). Nothing was sent."
+            # Say how fresh each bundle is beside the newest TypeScript source (a warning only, never a refusal: a file's
+            # modified time says when it was saved, not whether the bundle matches it).
+            PD_SRC_NEWEST="$( find "$PD_LOCAL/../js" -name '*.ts' -printf '%T@\n' 2>/dev/null | sort -n | tail -1 || true )"
+            PD_SRC_TIME="$( [ -n "$PD_SRC_NEWEST" ] && date -u -d "@${PD_SRC_NEWEST%.*}" +%Y-%m-%dT%H:%M:%SZ || echo unknown )"
+            for PD_B in $DIST_BUNDLES; do
+                PD_BUILT="$( sed -n 's/.*"built"[^"]*"\([^"]*\)".*/\1/p' "$PD_LOCAL/$PD_B/manifest.json" )"
+                PD_NOTE=""
+                [ -n "$PD_BUILT" ] && [ "$PD_SRC_TIME" != unknown ] && [[ "$PD_BUILT" < "$PD_SRC_TIME" ]] && PD_NOTE="  WARN: older than the newest source; run npm run build"
+                log "bundle $PD_B: built ${PD_BUILT:-unknown}, newest source $PD_SRC_TIME$PD_NOTE"
+            done
+            PD_ROOT="$( cd "$( dirname "$PD_LOCAL" )/../../.." && pwd )"
+        fi
         # Judge the bundles by bytes, not by file times (row 8d67e474): check_bundle_freshness.py rebuilds into a temp
-        # directory and compares. STALE (exit 1) -> npm run build, then judge again. Anything but FRESH after that
+        # directory and compares. STALE (exit 1) -> npm run build, then the drivers still stale or missing. Anything but FRESH after that
         # refuses, because a stale bundle shipped to the VM serves old code over new source (measured 16 Nov 2026).
-        PD_ROOT="$( dirname "$PD_LOCAL" )/../../.."
-        PD_ROOT="$( cd "$PD_ROOT" && pwd )"
         PD_FRESH=( python3 "$PD_ROOT/src/scripts/check_bundle_freshness.py" --quiet )
         PD_RC=0; "${PD_FRESH[@]}" || PD_RC=$?
-        if [ "$PD_RC" -eq 1 ]; then
+        # 1 is STALE. 2 is REFUSED, which a build repairs only when the check names a driver (a missing harness file).
+        PD_WOULD=0      # a dry run that would have built something does not refuse
+        if [ "$PD_RC" -eq 1 ] || [ "$PD_RC" -eq 2 ]; then
             if [ "$DRY_RUN" -eq 1 ]; then
-                log "(dry-run) bundles are STALE; would run: npm run build, then judge them again"
+                if [ "$PD_RC" -eq 1 ]; then
+                    log "(dry-run) bundles are STALE; would run: npm run build, then judge them again"
+                    PD_WOULD=1
+                else
+                    PD_DRIVERS="$( "${PD_FRESH[@]}" --stale-drivers || true )"
+                    if [ -n "$PD_DRIVERS" ]; then
+                        log "(dry-run) bundles are missing; would run: $( echo $PD_DRIVERS ), then judge them again"
+                        PD_WOULD=1
+                    fi
+                fi
             else
-                log "bundles are STALE against the source; running npm run build"
-                ( cd "$PD_ROOT" && npm run build ) || die "push-dist: npm run build failed. Nothing was sent."
-                PD_RC=0; "${PD_FRESH[@]}" || PD_RC=$?
+                if [ "$PD_RC" -eq 1 ]; then
+                    log "bundles are STALE against the source; running npm run build"
+                    pd_npm_build "$PD_ROOT" || die "push-dist: npm run build failed twice. Nothing was sent."
+                    PD_RC=0; "${PD_FRESH[@]}" || PD_RC=$?
+                fi
+                # `npm run build` does not run every driver the check judges (the harness drivers, for one), so
+                # what is still STALE or missing is built by the drivers the check itself names, then judged once more.
+                if [ "$PD_RC" -eq 1 ] || [ "$PD_RC" -eq 2 ]; then
+                    for PD_DRIVER in $( "${PD_FRESH[@]}" --stale-drivers || true ); do
+                        log "still not FRESH; running $PD_DRIVER"
+                        bash "$PD_ROOT/$PD_DRIVER" || die "push-dist: $PD_DRIVER failed. Nothing was sent."
+                    done
+                    PD_RC=0; "${PD_FRESH[@]}" || PD_RC=$?
+                fi
             fi
         fi
-        if [ "$DRY_RUN" -ne 1 ] || [ "$PD_RC" -ne 1 ]; then
+        if [ "$PD_WOULD" -eq 0 ]; then
             [ "$PD_RC" -eq 0 ] || die "push-dist: the bundles are not FRESH against the source (check_bundle_freshness.py exit $PD_RC). Nothing was sent."
         fi
         # The stamp says which commit the bundles were judged FRESH at; the VM preflight compares it to the VM's HEAD.
@@ -1828,10 +2099,11 @@ IFS=/ read -ra BPARTS <<< \"\$BDIR\"
 BPATH=\"$IR_ROOT/\${BPARTS[0]}\"
 for BPART in \"\${BPARTS[@]:1}\"; do BPATH=\"\$BPATH/\$BPART\"; sudo install -d -m 2775 -o 1001 -g \"\$( id -g )\" \"\$BPATH\"; done"
             # The vector build imports numpy late, and ~/.venv-lupin-mcp has none and no pip (cron runs died at
-            # vector_build.py on 2026-10-29 and 10-30). Install the pinned file with uv, else ensurepip plus pip.
+            # vector_build.py on 2026-10-29 and 10-30). The doc-lint judge's report imports scipy. Install the pinned
+            # file with uv, else ensurepip plus pip, when either is missing.
             IR_PREP="$IR_PREP
 VENVPY=\"\$HOME/.venv-lupin-mcp/bin/python\"
-if [ -x \"\$VENVPY\" ] && ! \"\$VENVPY\" -c 'import numpy' 2>/dev/null; then
+if [ -x \"\$VENVPY\" ] && ! \"\$VENVPY\" -c 'import numpy, scipy' 2>/dev/null; then
   NUMPY_REQ=\"$IR_ROOT/src/scripts/requirements-reuse-vector-refresh.txt\"
   if [ -x \"\$HOME/.local/bin/uv\" ]; then \"\$HOME/.local/bin/uv\" pip install --python \"\$VENVPY\" -r \"\$NUMPY_REQ\"
   else \"\$VENVPY\" -m ensurepip --upgrade && \"\$VENVPY\" -m pip install -r \"\$NUMPY_REQ\"; fi
@@ -1854,7 +2126,7 @@ $IR_PREP
 # cron_generate writes the one job's lines (--only leaves every other crontab line alone). The VM has no .venv.
 CGPY=\"\$LUPIN_ROOT/.venv/bin/python\"; [ -x \"\$CGPY\" ] || CGPY=\"\$HOME/.venv-lupin-mcp/bin/python\"
 $IR_BACKUP
-PYTHONPATH=\"\$LUPIN_ROOT/src\" \"\$CGPY\" -m lupin_mcp.cron_generate --only vector-refresh --install
+PYTHONPATH=\"\$LUPIN_ROOT/src\" \"\$CGPY\" -m lupin_mcp.cron_generate --only vector-refresh-lupin --install
 bash src/scripts/reuse-vector-refresh.sh --status"
         if [ "$DRY_RUN" -eq 1 ]; then
             log "(dry-run) would run on the $IR_WHERE host:"
@@ -1866,6 +2138,12 @@ bash src/scripts/reuse-vector-refresh.sh --status"
         else
             bash -c "$RCMD_IR"
         fi
+        ;;
+
+    kernel-settings-check)
+        # Row a863ee87. Exit 0 no fault, 1 a fault named, 3 not checked. Optional ref, default HEAD.
+        [ "$#" -le 1 ] || die "kernel-settings-check takes at most one ref"
+        vm_kernel_settings_check "${1:-HEAD}"
         ;;
 
     secrets-check)
@@ -1926,9 +2204,10 @@ $RCMD_TS"
                 esac
                 ts_vals="${ts_vals}${ts_one}"$'\n'
             done
-            printf '%s' "$ts_vals" | gcloud compute ssh "$VM_NAME" \
+            # ts_vals ends in a newline and a here-string adds one, so the last is dropped here: the bytes sent are unchanged.
+            gcloud compute ssh "$VM_NAME" \
                 --zone="$VM_ZONE" --project="$LUPIN_GCP_PROJECT_ID" --tunnel-through-iap \
-                $SSH_KEEPALIVE --command "$RCMD_TS"
+                $SSH_KEEPALIVE --command "$RCMD_TS" <<< "${ts_vals%$'\n'}"
             unset ts_vals ts_one
             log "done. Next: test-server prep, then test-server up, then test-server roles --apply."
         fi
@@ -1954,18 +2233,21 @@ $RCMD_TS"
                 shift
                 TS_SEED_ARG="${1:-}"
                 case "$TS_SEED_ARG" in ""|--check) ;; *) die "test-server seed-companions takes --check or nothing, not '$TS_SEED_ARG'" ;; esac
-                # Row 8d67e474. The export runs where the :7999 credentials already are; its output is credential hashes, so it
-                # is only ever piped (never echoed) and psql runs quiet. One transaction: all rows or none.
-                TS_EXPORT="sudo docker exec -e LUPIN_ROOT=/var/lupin $REST_CONTAINER python3 /var/lupin/src/scripts/export_test_companions.py"
+                # Row 8d67e474: TEST_SEED_PIPE, at the top of this file.
                 if [ "$TS_SEED_ARG" = "--check" ]; then
-                    remote_script "count the companions in the :7999 database (read-only, no value printed)" "$TS_EXPORT --check"
+                    remote_script "count the companions in the :7999 database (read-only, no value printed)" "$TEST_SEED_EXPORT --check"
                 else
-                    remote_script "copy the companions from the :7999 database into $TEST_PGVECTOR_CONTAINER (lupin_db_test)" \
-                        "set -o pipefail; $TS_EXPORT | sudo docker exec -i $TEST_PGVECTOR_CONTAINER psql -U lupin_dev -d lupin_db_test -v ON_ERROR_STOP=1 -q && echo 'companions copied'"
+                    remote_script "copy the companions from the :7999 database into $TEST_PGVECTOR_CONTAINER (lupin_db_test)" "$TEST_SEED_PIPE"
                 fi
                 ;;
             up-db)    remote_test_compose "up -d $TEST_PGVECTOR_CONTAINER" ;;   # roles needs this container running, before the app
-            up)       remote_test_compose "up -d $TEST_SERVICES" ;;
+            # up is how a rebuilt test database comes back, so it waits for /health (the app migrates the schema at start)
+            # and then copies the companions in (row 114e469a).
+            up)
+                remote_test_compose "up -d $TEST_SERVICES" || die "test-server up failed; companions not copied"
+                remote_script "wait for /health on :$TEST_PORT, then copy the companions" \
+                    "for i in \$(seq 1 180); do if python3 -c \"import urllib.request; urllib.request.urlopen('http://localhost:$TEST_PORT/health', timeout=2)\" 2>/dev/null; then echo \"$TEST_REST_SERVICE healthy after \$i poll(s)\"; break; fi; [ \$i -eq 180 ] && { echo 'ERROR: /health did not answer within 180s; companions not copied' >&2; exit 1; }; sleep 1; done && ( $TEST_SEED_PIPE )"
+                ;;
             # --no-deps: the database container is already up and a recreate of the app must not touch it.
             recreate) remote_test_compose "up -d --force-recreate --no-deps $TEST_REST_SERVICE" ;;
             down)     remote_test_compose "stop $TEST_SERVICES" ;;

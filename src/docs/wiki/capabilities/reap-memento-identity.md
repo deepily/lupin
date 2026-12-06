@@ -1,6 +1,6 @@
 ---
 capability: reap-memento-identity
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - lupin_mcp.reap_memento.identity_bits@0135dd5f9d
 ---

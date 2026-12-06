@@ -1,6 +1,6 @@
 ---
 capability: prediction-calibration
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.agents.prediction_engine.calibration.calibrate@f03cd87455
   - cosa.agents.prediction_engine.calibration.cell_key@9178e96dcf

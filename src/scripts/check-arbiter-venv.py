@@ -50,6 +50,7 @@ ALWAYS_REQUIRED = [
     "lupin_arbiter_app.health_watcher",
     "lupin_arbiter_app.job_alert_watcher",
     "cosa.rest.job_service",                       # the job alert watcher reads the job summary in-process; stdlib and the Lupin tree only
+    "cosa.rest.cron_job_switches",                  # imported lazily by the job alert watcher to skip switched-off jobs (row df7cfc99); stdlib and the Lupin tree only
     "cosa.repo.symindex.paths",
     "lupin_arbiter_app.context_pressure_writer",
     "lupin_mcp.cron_switch_read",                  # each arbiter loop checks its scheduled-job switch every tick (row c38a49bd)

@@ -1,6 +1,6 @@
 ---
 capability: duplicate-check-daily-carry
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - lupin_mcp.duplicate_check_daily.carry_mode@907a727389
   - lupin_mcp.duplicate_check_daily.carry_progress@b96651528d

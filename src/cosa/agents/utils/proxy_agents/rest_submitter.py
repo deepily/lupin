@@ -6,7 +6,7 @@ Standalone function for POSTing responses to the Lupin notification API.
 Shared by notification proxy, decision proxy, and any future proxy agents.
 
 Dependency Rule:
-    This module never imports from notification_proxy, decision_proxy, or swe_team.
+    This module never imports from notification_proxy or swe_team.
 
 References:
     - src/cosa/rest/routers/notifications.py (POST /api/notify/response)
@@ -28,8 +28,8 @@ from cosa.agents.utils.proxy_agents.base_config import (
 # instead of getting a fast ConnectionRefused. The prior 10s sat under the
 # 18.76s observed max (measured n=143: min 6.59s, median 6.91s).
 #
-# 🔴 SHARED LAYER, BOTH PROXIES. This module sits under `notification_proxy`
-# AND `decision_proxy`, so it rides both `python -m` entry points into a
+# This module is a shared layer. It sits under `notification_proxy`, so it rides that
+# package's `python -m` entry point into a
 # separate OS process. It was invisible to a per-package grep precisely
 # because it lives in `utils/` rather than in either package: entry-point
 # enumeration finds the packages, but only the transitive walk from them

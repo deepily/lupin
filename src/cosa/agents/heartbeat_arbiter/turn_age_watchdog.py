@@ -31,8 +31,9 @@ False, [Lupin: Baseline]), a defense-in-depth rollout gate sibling to
 
 The session lister, transcript reader, pane-activity oracle, advisory sink and
 clock are all injectable. The detection logic and flood guard are therefore fully
-unit-tested with fakes. Only the external IO readers (the `_default_*` boundaries)
-are marked no-cover, the same convention as the arbiter's other `_default_*` seams.
+unit-tested with fakes. The transcript and pane readers are marked no-cover, the
+same convention as the arbiter's other `_default_*` seams. The session lister has its
+own tests over a stand-in sessions folder.
 """
 
 import json
@@ -318,34 +319,17 @@ class TurnAgeWatchdog( StoppableDaemonMixin ):
 
     # -- default IO boundaries (pragma'd — injected fakes exercise the logic) --
 
-    def _default_session_lister( self ):   # pragma: no cover - live bridge-scan IO boundary
+    def _default_session_lister( self ):
         """
-        Default session lister: scan live persona'd session bridges for the sweep.
+        Default session lister: read the live session bridges for the sweep.
 
-        It projects the fields the sweep needs and skips buffer and listener
-        bridges and dead PIDs. It never raises, because a malformed bridge is
-        skipped. Unit tests inject a fake. It is exercised at the :8001
-        integration tier, like the arbiter's other `_default_*` readers.
+        It projects the fields the sweep needs from `session_bridge.iter_live_bridges`,
+        which skips buffer and listener bridges and unreadable files. That walk skips
+        dead PIDs only where host PIDs can be trusted, so not inside a container.
         """
-        from lupin_cli.claude_code.hooks.lib.session_bridge import (
-            SESSION_DIR, _extract_pid_from_filename, _is_pid_alive,
-        )
+        from lupin_cli.claude_code.hooks.lib.session_bridge import iter_live_bridges
         results = [ ]
-        if not SESSION_DIR.exists():
-            return results
-        for path in SESSION_DIR.glob( "cc-*.json" ):
-            if "buffer" in path.name or "listener" in path.name:
-                continue
-            file_pid = _extract_pid_from_filename( path.name )
-            if file_pid is not None and not _is_pid_alive( file_pid ):
-                continue
-            try:
-                with open( path ) as f:
-                    data = json.load( f )
-            except ( json.JSONDecodeError, OSError ):
-                continue
-            if not isinstance( data, dict ):
-                continue
+        for _path, data, _all_ids in iter_live_bridges():
             persona = ( data.get( "voice_persona" ) or { } ).get( "name" )
             results.append( {
                 "session_id"      : data.get( "session_id" ) or data.get( "stable_session_id" ),

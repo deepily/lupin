@@ -353,14 +353,20 @@ class TestInsertSttIoRow( unittest.TestCase ):
     def test_builds_the_table_with_the_flags_and_inserts_one_row_unchanged( self ):
         with patch( f"{P}.InputAndOutputTable" ) as Iot:
             speech.insert_stt_io_row( input_type="stt_wav_ask", input="in", output_raw="raw", output_final="final",
-                                      debug=True, verbose=False )
+                                      user={ "uid": "u-1" }, debug=True, verbose=False )
         Iot.assert_called_once_with( debug=True, verbose=False )
         Iot.return_value.insert_io_row.assert_called_once_with(
-            input_type="stt_wav_ask", input="in", output_raw="raw", output_final="final" )
+            input_type="stt_wav_ask", input="in", output_raw="raw", output_final="final",
+            user_id="u-1" )
+
+    def test_a_row_without_a_signed_in_user_names_nobody( self ):
+        with patch( f"{P}.InputAndOutputTable" ) as Iot:
+            speech.insert_stt_io_row( "stt_wav", "a", "b", "c", None )
+        self.assertEqual( Iot.return_value.insert_io_row.call_args.kwargs[ "user_id" ], None )
 
     def test_flags_default_to_quiet( self ):
         with patch( f"{P}.InputAndOutputTable" ) as Iot:
-            speech.insert_stt_io_row( "stt_wav", "a", "b", "c" )
+            speech.insert_stt_io_row( "stt_wav", "a", "b", "c", None )
         Iot.assert_called_once_with( debug=False, verbose=False )
 
     def test_an_insert_failure_is_raised_to_the_caller_unchanged( self ):
@@ -370,7 +376,7 @@ class TestInsertSttIoRow( unittest.TestCase ):
         with patch( f"{P}.InputAndOutputTable" ) as Iot:
             Iot.return_value.insert_io_row.side_effect = boom
             with self.assertRaises( RuntimeError ) as c:
-                speech.insert_stt_io_row( "stt_wav", "a", "b", "c" )
+                speech.insert_stt_io_row( "stt_wav", "a", "b", "c", None )
         self.assertIs( c.exception, boom )
 
 
@@ -579,7 +585,8 @@ class TestUploadAndTranscribeMp3( unittest.IsolatedAsyncioTestCase ):
         # I/O table insert fired for non-agent request — through the shared helper (F5),
         # with the MP3 door's own type and the munger's special result as the final output.
         self._iot.return_value.insert_io_row.assert_called_once_with(
-            input_type="stt_mp3", input="transcribed", output_raw="transcribed", output_final="special-result" )
+            input_type="stt_mp3", input="transcribed", output_raw="transcribed", output_final="special-result",
+            user_id=self._USER[ "uid" ] )
 
     async def test_non_agent_without_results( self ):
         munger = MagicMock()
@@ -604,6 +611,38 @@ class TestUploadAndTranscribeMp3( unittest.IsolatedAsyncioTestCase ):
             await self._call( munger=MagicMock(), provider=provider )
         self.assertEqual( ctx.exception.status_code, 500 )
         self._assert_upload_seen_then_removed( "u1234567" )
+
+    async def test_a_model_server_5xx_is_a_502_naming_the_upstream( self ):
+        """An upstream 5xx is a 502 whose detail names the upstream status and reason.
+
+        The model server's CUDA fault answered /transcribe with 500.
+        This route passed on a bare 500, which read as Lupin's own failure.
+        """
+        # Row 2521aaeb, test VM, 2 Dec 2026.
+        from cosa.memory.speech_to_text_provider import ModelServerHTTPError
+        upstream = ModelServerHTTPError( "SpeechToTextProvider HTTP returned 500 from x: Internal Server Error",
+                                         status_code=500, reason="Internal Server Error" )
+        provider = _RecordingProvider( raises=upstream )
+        with self.assertRaises( HTTPException ) as ctx:
+            await self._call( munger=MagicMock(), provider=provider )
+        self.assertEqual( ctx.exception.status_code, 502 )
+        self.assertEqual( ctx.exception.detail,
+                          "The speech model server failed: it answered 500 (Internal Server Error)." )
+        self._assert_upload_seen_then_removed( "u1234567" )
+
+    async def test_a_model_server_4xx_stays_the_transcription_500( self ):
+        """An upstream 4xx stays this route's transcription 500, not a 502.
+
+        A 4xx, for example a refused key, means this server sent a bad request.
+        """
+        from cosa.memory.speech_to_text_provider import ModelServerHTTPError
+        upstream = ModelServerHTTPError( "SpeechToTextProvider HTTP returned 401 from x: no key",
+                                         status_code=401, reason="no key" )
+        provider = _RecordingProvider( raises=upstream )
+        with self.assertRaises( HTTPException ) as ctx:
+            await self._call( munger=MagicMock(), provider=provider )
+        self.assertEqual( ctx.exception.status_code, 500 )
+        self.assertIn( "Audio transcription failed", ctx.exception.detail )
 
     async def test_an_io_row_insert_failure_is_the_post_processing_500_it_was_before( self ):
         """
@@ -853,6 +892,9 @@ class TestGetTtsAudioElevenlabs( unittest.IsolatedAsyncioTestCase ):
 # ── upload_and_transcribe_wav_file ──────────────────────────────────────────────
 
 
+WAV_500_DETAIL = "WAV transcription failed. Please try again."
+
+
 class TestUploadAndTranscribeWav( unittest.IsolatedAsyncioTestCase ):
 
     def _file( self, read_side=b"wavbytes" ):
@@ -889,19 +931,30 @@ class TestUploadAndTranscribeWav( unittest.IsolatedAsyncioTestCase ):
         self.assertEqual( self.provider.content, b"wavbytes" )
         self.assertEqual( os.listdir( self.upload_dir ), [ ] )
 
+    async def test_a_model_server_5xx_is_a_502_naming_the_upstream( self ):
+        """An upstream 5xx is a 502 naming the upstream status and reason, and the upload is removed."""
+        from cosa.memory.speech_to_text_provider import ModelServerHTTPError
+        upstream = ModelServerHTTPError( "SpeechToTextProvider HTTP returned 500 from x: Internal Server Error",
+                                         status_code=500, reason="Internal Server Error" )
+        with self.assertRaises( HTTPException ) as c:
+            await self._call( provider=_RecordingProvider( raises=upstream ) )
+        self.assertEqual( c.exception.status_code, 502 )
+        self.assertEqual( c.exception.detail, "The speech model server failed: it answered 500 (Internal Server Error)." )
+        self._assert_upload_seen_then_removed( "w9876543" )
+
     async def test_success_returns_text_and_cleans_up( self ):
         result = await self._call( provider=_RecordingProvider( text="  hello wav " ) )
         self.assertEqual( result, "hello wav" )
         self._assert_upload_seen_then_removed( "w9876543" )
         self.assertNotIn( "t@t.com", self.provider.path )
-        # Through the shared helper (F5), with the WAV door's type and its debug flag.
-        self._iot.assert_called_once_with( debug=True, verbose=True )
+        # Through the shared helper (F5), with the WAV door's type.
+        self._iot.assert_called_once_with( debug=False, verbose=False )
         row = self._iot.return_value.insert_io_row.call_args.kwargs
         self.assertEqual( ( row[ "input_type" ], row[ "output_raw" ], row[ "output_final" ] ), ( "stt_wav", "hello wav", "hello wav" ) )
-        self.assertTrue( row[ "input" ].startswith( "WAV file: " ) )
+        self.assertEqual( row[ "input" ], "hello wav" )
+        self.assertEqual( row[ "user_id" ], self._USER[ "uid" ] )
 
     async def test_success_debug_off( self ):
-        # app_debug False → covers the False arcs of the two `if app_debug:` prints.
         result = await self._call( provider=_RecordingProvider( text="quiet wav" ), debug=False )
         self.assertEqual( result, "quiet wav" )
         self._assert_upload_seen_then_removed( "w9876543" )
@@ -924,15 +977,16 @@ class TestUploadAndTranscribeWav( unittest.IsolatedAsyncioTestCase ):
         with self.assertRaises( HTTPException ) as c:
             await self._call( file=self._file( read_side=ValueError( "early" ) ) )
         self.assertEqual( c.exception.status_code, 500 )
-        self.assertIn( "early", c.exception.detail )
+        self.assertEqual( c.exception.detail, WAV_500_DETAIL )
+        self.assertNotIn( "early", c.exception.detail )
         self.assertIsNone( self.provider.path )
         self.assertEqual( os.listdir( self.upload_dir ), [ ] )
 
     async def test_an_io_row_insert_failure_is_the_500_it_was_before( self ):
         """
-        A5-ii / JB-1: what this door returns when the io-row insert raises. The WAV door's
-        generic handler still puts the exception text in its 500 body — unlike the MP3 door
-        and the new spoken-ask door — and this pins that it is unchanged, not that it is right.
+        A5-ii / JB-1: what this door returns when the io-row insert raises. Rick ruled on
+        1 Dec 2026 that the WAV door follows the shared step: a fixed 500 detail, no
+        exception text, as the MP3 door and the spoken-ask door already do.
 
         RED ON: a helper that swallows the error (John's M9) — the door would return the text.
         """
@@ -940,8 +994,41 @@ class TestUploadAndTranscribeWav( unittest.IsolatedAsyncioTestCase ):
             await self._call( provider=_RecordingProvider( text="hello wav" ),
                               io_insert_raises=RuntimeError( "db down" ) )
         self.assertEqual( c.exception.status_code, 500 )
-        self.assertEqual( c.exception.detail, "WAV transcription failed: db down" )
+        self.assertEqual( c.exception.detail, WAV_500_DETAIL )
+        self.assertNotIn( "db down", c.exception.detail )
         self._iot.return_value.insert_io_row.assert_called_once()
+        self._assert_upload_seen_then_removed( "w9876543" )
+
+    async def test_pin_oom_503_body_and_retry_after( self ):
+        """Pin: the WAV door's 503 body and Retry-After, exactly."""
+        with self.assertRaises( HTTPException ) as c:
+            await self._call( provider=_RecordingProvider( raises=torch_oom() ) )
+        self.assertEqual( c.exception.status_code, 503 )
+        self.assertEqual( c.exception.detail, "Server GPU memory temporarily unavailable. Please retry in a few seconds." )
+        self.assertEqual( c.exception.headers, { "Retry-After": "5" } )
+
+    async def test_pin_provider_failure_500_detail_has_no_exception_text( self ):
+        """Pin: the WAV door's 500 detail for a provider failure, exactly (Rick, 1 Dec 2026)."""
+        with self.assertRaises( HTTPException ) as c:
+            await self._call( provider=_RecordingProvider( raises=ValueError( "bad audio" ) ) )
+        self.assertEqual( c.exception.status_code, 500 )
+        self.assertEqual( c.exception.detail, WAV_500_DETAIL )
+        self.assertNotIn( "bad audio", c.exception.detail )
+
+    async def test_pin_io_row_input_is_the_transcript( self ):
+        """Pin: the io-row input is the stripped transcript, not the file name (Rick, 1 Dec 2026)."""
+        await self._call( provider=_RecordingProvider( text="  hello wav " ) )
+        row = self._iot.return_value.insert_io_row.call_args.kwargs
+        self.assertEqual( row[ "input" ], "hello wav" )
+        self.assertNotIn( "rec.wav", row[ "input" ] )
+
+    async def test_pin_an_empty_transcript_is_a_422_with_no_io_row( self ):
+        """Pin: no speech is a 422 and writes no io row, as in the shared step (Rick, 1 Dec 2026)."""
+        with self.assertRaises( HTTPException ) as c:
+            await self._call( provider=_RecordingProvider( text="   " ) )
+        self.assertEqual( c.exception.status_code, 422 )
+        self.assertEqual( c.exception.detail, "No speech was recognised in the WAV file." )
+        self._iot.return_value.insert_io_row.assert_not_called()
         self._assert_upload_seen_then_removed( "w9876543" )
 
     async def test_the_client_filename_never_reaches_the_path( self ):

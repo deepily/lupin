@@ -19,8 +19,12 @@ import argparse
 from typing import List, Tuple, Dict, Any
 
 # Import notification functionality
-from lupin_cli.notifications.notify_user import notify_user, validate_environment
+from pydantic import ValidationError
+
+from lupin_cli.notifications.notify_user_async import notify_user_async, validate_environment
+from lupin_cli.notifications.notification_models import AsyncNotificationRequest
 from lupin_cli.notifications.notification_types import NotificationType, NotificationPriority
+
 
 
 class NotificationTestSuite:
@@ -32,7 +36,7 @@ class NotificationTestSuite:
     realistic workflows, and error handling.
     
     Requires:
-        - notify_user function is available and functional
+        - notify_user_async function is available and functional
         - NotificationType and NotificationPriority enums are accessible
         - time module is available for timing and delays
         
@@ -98,7 +102,7 @@ class NotificationTestSuite:
             - message is the notification message to send
             - notification_type is a valid notification type
             - priority is a valid priority level
-            - notify_user function is available
+            - notify_user_async function is available
             
         Ensures:
             - Executes notification test with timing
@@ -129,7 +133,13 @@ class NotificationTestSuite:
         print( f"   Message: \"{message}\"" )
         
         start_time = time.time()
-        success = notify_user( message, notification_type, priority )
+        try:
+            request = AsyncNotificationRequest( message=message, notification_type=notification_type, priority=priority )
+            success = notify_user_async( request ).success
+        except ValidationError as e:
+            # an invalid request, such as an empty message, is reported as a failed send and never reaches the server
+            print( f"✗ Invalid notification: {e.error_count()} validation error(s)" )
+            success = False
         duration = time.time() - start_time
         
         # Record result

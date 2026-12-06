@@ -41,20 +41,33 @@ def planted_ids( pairs, records ):
     return ids
 
 
-def interleave( by_lang ):
+def interleave( by_lang, langs=LANGS ):
     """
     Merge the per-language lists into one order that alternates languages while both last.
 
+    Requires:
+        - by_lang holds a list for each of langs; langs is LANGS, ts then py, unless the repo writes other languages
+
     Ensures:
-        - returns every id once, ts first, then py, then ts again, until one language is spent and the rest follow in order
+        - returns every id once, the first language first, then the next, then the first again, until one is spent and the rest follow in order
         - a run that is stopped part-way still holds both languages
     """
-    ts, py = list( by_lang[ "ts" ] ), list( by_lang[ "py" ] )
+    queues = [ list( by_lang[ lang ] ) for lang in langs ]
     out    = []
-    while ts or py:
-        if ts: out.append( ts.pop( 0 ) )
-        if py: out.append( py.pop( 0 ) )
+    while any( queues ):
+        for queue in queues:
+            if queue: out.append( queue.pop( 0 ) )
     return out
+
+
+def langs_listed( stage ):
+    """
+    Name the languages one stage of the seed lists holds.
+
+    Ensures:
+        - returns the stage's keys other than order, sorted, so the routes do not depend on the file's key order
+    """
+    return sorted( key for key in stage if key != "order" )
 
 
 def sample_lang( ids, seed, stage_name, lang, count ):

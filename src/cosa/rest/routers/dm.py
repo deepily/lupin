@@ -3477,6 +3477,9 @@ _DM_LIST_MAX_LIMIT = 200
 
 DM_LIST_SCOPES = ( "session", "account" )
 
+# Inbox order. "desc" is the default and today's behaviour; "asc" lets a caller page forward past the limit.
+DM_LIST_ORDERS = ( "desc", "asc" )
+
 # The persisted addressee is `target_session_id[ :8 ]`, so every predicate built
 # from a caller-supplied id must be cut to the same width before it is compared.
 _SESSION_HASH_WIDTH = 8
@@ -3535,8 +3538,50 @@ def resolve_dm_list_scope( session_id, scope ):
     return cleaned[ :_SESSION_HASH_WIDTH ], "session", None
 
 
+def resolve_dm_list_order( thread_id, since, order, after_id ):
+    """
+    Check the inbox order and the cursor's second half for a /api/dm/list read.
+
+    Requires:
+        - thread_id: a conversation id or None/""
+        - since: None or the caller's ISO-8601 string
+        - order: the requested order, expected one of DM_LIST_ORDERS
+        - after_id: None, or the message_id of the last row of the previous ascending inbox page
+
+    Ensures:
+        - Returns ( after_uuid|None, error|None ); never raises
+        - an `order` outside DM_LIST_ORDERS is an error, never silently read as "desc"
+        - an `after_id` is an error unless order="asc", `since` is given and thread_id is not,
+          and unless it parses as a UUID; a cursor half that cannot apply is refused, not ignored
+
+    Args:
+        thread_id: requested thread, if any
+        since: requested lower bound, if any
+        order: requested order label
+        after_id: requested cursor half, if any
+
+    Returns:
+        tuple: ( uuid.UUID|None, str|None )
+
+    The inbox is newest first and capped, so a caller catching up after an absence could reach only the newest page.
+    `order="asc"` pages forward. The caller sends the last row's `created_at` as `since` and its `message_id` as
+    `after_id`. The pair is a cursor over ( created_at, id ), so rows sharing the boundary created_at are neither
+    skipped nor repeated, which a strict `since` alone cannot promise.
+    """
+    if order not in DM_LIST_ORDERS:
+        return None, f"invalid 'order': {order!r} (expected one of {list( DM_LIST_ORDERS )})"
+    if after_id is None: return None, None
+    if thread_id or order != "asc" or since is None:
+        return None, ( "'after_id' is the second half of an ascending inbox cursor: send it only with "
+                       "order=asc, a 'since', and no thread_id" )
+    try:
+        return uuid.UUID( after_id ), None
+    except ValueError:
+        return None, f"invalid 'after_id': {after_id!r} (expected a message_id UUID)"
+
+
 def execute_dm_list( *, thread_id, since, limit, authenticated_user_id, thread_fn, inbox_fn,
-                     session_id=None, scope="session" ):
+                     session_id=None, scope="session", order="desc", after_id=None ):
     """
     Pure-logic core for GET /api/dm/list: list or poll a thread or the inbox.
 
@@ -3546,26 +3591,26 @@ def execute_dm_list( *, thread_id, since, limit, authenticated_user_id, thread_f
         - limit: requested row cap (clamped to [1, 200])
         - authenticated_user_id: the caller's user uuid (string)
         - thread_fn(thread_id, recipient_id, since, limit, recipient_session) (asc)
-        - inbox_fn(recipient_id, since, limit, recipient_session) (desc)
+        - inbox_fn(recipient_id, since, limit, recipient_session, order, after_id)
         - session_id: caller's 8-char session hash, or None
         - scope: "session" (default) or "account" (explicit wide read)
+        - order, after_id: the inbox order and cursor half, see resolve_dm_list_order
 
     Ensures:
         - 400 if `since` is a non-ISO string
         - thread view when thread_id is truthy, else inbox view
-        - 400 if `session_id` is too short to ever match an addressee: a filter
-          that cannot match must say so, not return an empty list that reads as
-          "no messages"
-        - 400 if `scope` is not one of DM_LIST_SCOPES: an unrecognised scope is
-          rejected, never silently treated as "session". A caller who spells the
-          wide read "all" must not receive a narrow one under a label saying
-          "session"; that would be a quiet wrong answer to a well-formed request
+        - 400 if `session_id` is too short to ever match an addressee: a filter that cannot match must say so,
+          not return an empty list that reads as "no messages"
+        - 400 if `scope` is not one of DM_LIST_SCOPES: an unrecognised scope is rejected, never silently treated
+          as "session". A caller who spells the wide read "all" must not receive a narrow one under a label
+          saying "session"; that would be a quiet wrong answer to a well-formed request
         - the addressee filter is resolved by resolve_dm_list_scope; an
           account-wide read requires either scope="account" or an absent
           session_id, so a wide view is never the silent outcome of a session read
         - the response echoes the scope actually applied, so a caller can tell
           whether it was narrowed rather than assuming it was
-        - 200 with {thread_id, since, count, scope, recipient_session_hash8,
+        - 400 when resolve_dm_list_order refuses; the response echoes the order applied ("asc" for a thread)
+        - 200 with {thread_id, since, count, scope, order, recipient_session_hash8,
           messages}
 
     Raises:
@@ -3581,6 +3626,9 @@ def execute_dm_list( *, thread_id, since, limit, authenticated_user_id, thread_f
     if scope is not None and scope not in DM_LIST_SCOPES:
         return { "http_status": 400,
                  "detail": f"invalid 'scope': {scope!r} (expected one of {list( DM_LIST_SCOPES )})" }
+    after_uuid, order_error = resolve_dm_list_order( thread_id, since, order, after_id )
+    if order_error is not None:
+        return { "http_status": 400, "detail": order_error }
 
     since_dt = None
     if since is not None:
@@ -3610,6 +3658,8 @@ def execute_dm_list( *, thread_id, since, limit, authenticated_user_id, thread_f
             since             = since_dt,
             limit             = effective_limit,
             recipient_session = recipient_session,
+            order             = order,
+            after_id          = after_uuid,
         )
 
     messages = [ _serialize_dm( row ) for row in rows ]
@@ -3619,6 +3669,7 @@ def execute_dm_list( *, thread_id, since, limit, authenticated_user_id, thread_f
         "since"                   : since,
         "count"                   : len( messages ),
         "scope"                   : effective_scope,
+        "order"                   : "asc" if thread_id else order,
         "recipient_session_hash8" : recipient_session,
         "messages"                : messages,
     }
@@ -3629,14 +3680,22 @@ def execute_dm_list( *, thread_id, since, limit, authenticated_user_id, thread_f
     summary     = "List or poll peer DMs — a thread (thread_id) or the inbox",
     description = (
         "With `thread_id`, returns that conversation oldest-first; without it, returns peer DMs newest-first. "
-        "SCOPING: the credential authenticates a USER (a per-project service account), NOT a session — pass "
-        "`session_id` (your 8-char session hash) to narrow to DMs actually ADDRESSED to you. WITHOUT it the read "
-        "is ACCOUNT-WIDE and returns every DM sent by any session on that account, including conversations you "
-        "are not party to. `scope=account` explicitly requests that wide read. The response echoes the `scope` "
-        "actually applied. `session_id` may be a FULL session id OR its 8-char prefix — it is normalized "
-        "server-side, so the `recipient_session` from a send receipt can be fed straight back. `since` "
-        "(ISO 8601) tails only newer messages (poll); `limit` is clamped to [1, 200]. "
-        "400 if `since` is malformed; 422 if `scope` is not session|account."
+        "Scoping: the credential authenticates a user (a per-project service account), not a session. "
+        "Pass `session_id` (your 8-char session hash) to narrow the read to DMs addressed to you. "
+        "Without it the read is account-wide: every DM sent by any session on that account, including "
+        "conversations you are not party to. `scope=account` requests that wide read explicitly. "
+        "The response echoes the `scope` actually applied. `session_id` may be a full session id or its "
+        "8-char prefix. It is normalized server-side, so the `recipient_session` from a send receipt can be "
+        "fed straight back. `since` (ISO 8601) tails only newer messages; `limit` is clamped to [1, 200]. "
+        "Order applies to the inbox view only. `order=desc` (default) returns the newest `limit` rows newer "
+        "than `since`. `order=asc` returns the oldest `limit` rows newer than `since`, ordered by "
+        "(created_at, message_id). To page forward, send the last row's `created_at` as `since` and its "
+        "`message_id` as `after_id`. The pair is a cursor, so rows sharing a created_at at a page edge are "
+        "neither skipped nor repeated. Stop when a page returns fewer than `limit` rows. `since` alone is a "
+        "strict 'newer than' and can skip rows that share the boundary created_at. The response echoes the "
+        "`order` applied; the thread view is always `asc`. "
+        "Errors: 400 if `since` is malformed or `order` is not desc|asc. 400 if `after_id` is not a UUID, "
+        "or is sent without order=asc and `since`, or with `thread_id`. 422 if `scope` is not session|account."
     ),
 )
 async def list_dms(   # pragma: no cover
@@ -3646,6 +3705,8 @@ async def list_dms(   # pragma: no cover
     limit: int = 50,
     session_id: Optional[ str ] = None,
     scope: Literal[ "session", "account" ] = "session",
+    order: str = "desc",
+    after_id: Optional[ str ] = None,
 ) -> JSONResponse:
     def _work():
         with get_db() as session:
@@ -3659,6 +3720,8 @@ async def list_dms(   # pragma: no cover
                 inbox_fn              = repo.get_dm_inbox,
                 session_id            = session_id,
                 scope                 = scope,
+                order                 = order,
+                after_id              = after_id,
             )
 
     result = await asyncio.to_thread( _work )

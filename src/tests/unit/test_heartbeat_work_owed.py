@@ -152,7 +152,7 @@ def test_needs_verification_false_owes_nothing():
 # ── outstanding_user_gate signal (outward twin, 6929f4ac §9) ──────────────────
 
 def test_open_user_gate_owes_work():
-    v = o.evaluate_work_owed( open_user_gates=[ { "id": "g1" } ] )
+    v = o.evaluate_work_owed( open_user_gates=[ { "id": "g1" } ], may_ask_user=True )
     assert v[ "work_owed" ] is True
     assert v[ "signals" ] == [ "outstanding_user_gate" ]
     assert "awaiting Rick" in v[ "specifics" ]
@@ -323,7 +323,7 @@ def test_surface_custom_threshold():
 
 
 def test_surface_operator_gates_signal_routes():
-    v = o.evaluate_work_owed( needs_question_surface=True )
+    v = o.evaluate_work_owed( needs_question_surface=True, may_ask_user=True )
     assert v[ "work_owed" ] is True and v[ "signals" ] == [ "surface_operator_gates" ]
     assert o.evaluate_work_owed( needs_question_surface=False )[ "work_owed" ] is False
     # Face-B canonical wording, applied VERBATIM (Rick-locked; manager-autonomy.md
@@ -426,7 +426,7 @@ def test_poke_reason_step1_tells_managers_to_delegate_not_build():
 
 def test_poke_reason_has_blocked_on_user_option_three():
     v      = o.evaluate_work_owed( todo_items=[ { "status": o.TODO_IN_PROGRESS, "owned_by_me": True } ] )
-    reason = o.build_poke_reason( v )
+    reason = o.build_poke_reason( v, may_ask_user=True )
     assert "\n3. USER-BLOCKED" in reason
     assert "ask_yes_no" in reason and "ask_multiple_choice" in reason and "converse" in reason
     assert "Re-ask until answered" in reason

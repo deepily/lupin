@@ -86,8 +86,6 @@ file_key = file_value
 _SPLAINER_INI = """\
 [default]
 my_int = An integer configuration value.
-
-[my_int]
 """
 
 
@@ -323,11 +321,6 @@ class TestOverrideAndSplainAndPrint( _CfgBase ):
         self.assertEqual( self.mgr.get( "my_int" ), before )
 
     def test_splain_me_found_and_missing( self ):
-        # Reassign splainer to a parser carrying the documented key.
-        import configparser
-        sp = configparser.ConfigParser()
-        sp.read_string( _SPLAINER_INI )
-        self.mgr.splainer = sp
         found = _capture( self.mgr.splain_me, "my_int" )
         self.assertIn( "'Splainer says", found )
         self.assertIn( "An integer configuration value.", found )

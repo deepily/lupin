@@ -1,6 +1,6 @@
 ---
 capability: web-client-render-dictation-toggle
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - src.lupin_app.static.js.multiplexer.render.dictationToggle.startDictation@e58e81191d
   - src.lupin_app.static.js.multiplexer.render.dictationToggle.toggleDictation@4f6a0f095c

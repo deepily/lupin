@@ -91,6 +91,7 @@ function buildDOM(): void {
       </div>
       <div id="content-pane-splitter" role="separator"></div>
       <aside class="content-pane" id="content-pane" hidden>
+        <div id="content-pane-action-slot" hidden></div>
         <div id="content-pane-body"></div>
       </aside>
     </div>`;

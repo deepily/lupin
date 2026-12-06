@@ -112,6 +112,7 @@ class _Row:
     sender_persona    = "PERSONA"
     response_options  = { "questions": [ { "header": "DB", "options": [ { "label": "PostgreSQL" } ] } ] }
     response_value    = None
+    payload           = None   # the answer door reads the card's kind from it
 
 
 class _Repo:

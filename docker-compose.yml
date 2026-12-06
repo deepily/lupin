@@ -170,6 +170,16 @@ services:
     # chromium-1208 present. Rollback: lupin:1.1.5-gdrive-candidate plus a force-recreate.
     image: lupin:1.1.7-candidate  # rollback: lupin:1.1.6-candidate
     container_name: lupin-rest-dev
+    # Row 4b99211e (2026-11-30): with no options the one json log grows without bound, and the NUL bytes a host
+    # crash left in it broke every `docker logs` read until the container was recreated. Rotation bounds it: a
+    # damaged file drops out after five newer ones. json-file keeps the format this host already uses; the `local`
+    # driver was not tried against a damaged file here. About 30 MB a day was seen, so this holds about 8 days.
+    # Resolves at container CREATE: needs --force-recreate, not a restart (the bounce script does not detect it).
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "5"
     # Row 3c86391e (2026-09-30): the server is PID 1 here, so without an init the Playwright
     # chrome and pytest orphans of a finished test-suite job reparent to it and sit as
     # zombies forever (48 measured on lupin-rest-test). `init: true` puts Docker's tini at
@@ -275,6 +285,11 @@ services:
       # ./io to projects-data/<repo>/code-health (Q2, step 11): read-write, because :7999 and :8000 run the
       # check's Run-now button and the job-summary writer. Same host path inside, so fleet_data_root resolves to it.
       - /mnt/DATA01/include/www.deepily.ai/projects-data/lupin/code-health:/mnt/DATA01/include/www.deepily.ai/projects-data/lupin/code-health
+      # The mobile app's code-health and reuse-review data, read-only at the host's own paths (R16 of the
+      # second-repo plan): the servers read them, and every write is a host job's. Create both host folders
+      # as the host user before a recreate, or Docker makes them owned by root and no host run can write.
+      - /mnt/DATA01/include/www.deepily.ai/projects-data/lupin-mobile/code-health:/mnt/DATA01/include/www.deepily.ai/projects-data/lupin-mobile/code-health:ro
+      - /mnt/DATA01/include/www.deepily.ai/projects-data/lupin-mobile/reuse-review:/mnt/DATA01/include/www.deepily.ai/projects-data/lupin-mobile/reuse-review:ro
       - ./pytest.ini:/var/lupin/pytest.ini:ro
       # Repo-root deploy artifacts the unit suite ASSERTS ABOUT (bug b5b6d252).
       # Without these, 19 unit tests fail in-container with FileNotFoundError
@@ -375,6 +390,9 @@ services:
       # every search answered 403 PATH_REFUSED. ⚠️ Env + mounts resolve at container CREATE: picking this
       # up needs `docker compose up -d --force-recreate`, never a plain restart.
       LUPIN_REUSE_REVIEW_DATA_ROOT: /mnt/DATA01/include/www.deepily.ai/projects-data/lupin/reuse-review
+      # Further folders the candidate search may read vectors from, separated by ":": the mobile app's, mounted
+      # read-only above. Only the search reads it. ⚠️ Picking this up needs `docker compose up -d --force-recreate`.
+      LUPIN_REUSE_REVIEW_EXTRA_ROOTS: /mnt/DATA01/include/www.deepily.ai/projects-data/lupin-mobile/reuse-review
       # The base the fleet data root derives from. WITHOUT THIS fleet_data_root() inside the container resolves to
       # /projects-data/lupin, which is not mounted, and the jobs page and the duplicate-check page read nothing.
       # ⚠️ Env + mounts resolve at container CREATE: picking this up needs `docker compose up -d --force-recreate`.
@@ -491,6 +509,12 @@ services:
     # receipts). Rollback: lupin:1.1.4-pptx-candidate plus a force-recreate.
     image: lupin:1.1.7-candidate  # rollback: lupin:1.1.6-candidate
     container_name: lupin-rest-test
+    # Log rotation, as on lupin-rest-dev (row 4b99211e). Resolves at container CREATE: needs --force-recreate.
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "5"
     # Row 3c86391e (2026-09-30): the server is PID 1 here, so without an init the Playwright
     # chrome and pytest orphans of a finished test-suite job reparent to it and sit as
     # zombies forever (48 measured on lupin-rest-test). `init: true` puts Docker's tini at
@@ -582,6 +606,14 @@ services:
       # ./io to projects-data/<repo>/code-health (Q2, step 11): read-write, because :7999 and :8000 run the
       # check's Run-now button and the job-summary writer. Same host path inside, so fleet_data_root resolves to it.
       - /mnt/DATA01/include/www.deepily.ai/projects-data/lupin/code-health:/mnt/DATA01/include/www.deepily.ai/projects-data/lupin/code-health
+      # The mobile app's code-health and reuse-review data, read-only at the host's own paths (R16 of the
+      # second-repo plan): the servers read them, and every write is a host job's. Create both host folders
+      # as the host user before a recreate, or Docker makes them owned by root and no host run can write.
+      - /mnt/DATA01/include/www.deepily.ai/projects-data/lupin-mobile/code-health:/mnt/DATA01/include/www.deepily.ai/projects-data/lupin-mobile/code-health:ro
+      - /mnt/DATA01/include/www.deepily.ai/projects-data/lupin-mobile/reuse-review:/mnt/DATA01/include/www.deepily.ai/projects-data/lupin-mobile/reuse-review:ro
+      # The host's Dart package cache, read-only at the host's own path (row c8b7ce14). The Dart extractor of the
+      # per-repo reuse gate resolves the analyzer package from it, offline. It holds downloaded packages, no secrets.
+      - /home/rruiz/.pub-cache:/home/rruiz/.pub-cache:ro
       - ./pytest.ini:/var/lupin/pytest.ini:ro
       # Repo-root deploy artifacts the unit suite ASSERTS ABOUT (bug b5b6d252).
       # Without these, 19 unit tests fail in-container with FileNotFoundError
@@ -689,6 +721,15 @@ services:
       # every search answered 403 PATH_REFUSED. ⚠️ Env + mounts resolve at container CREATE: picking this
       # up needs `docker compose up -d --force-recreate`, never a plain restart.
       LUPIN_REUSE_REVIEW_DATA_ROOT: /mnt/DATA01/include/www.deepily.ai/projects-data/lupin/reuse-review
+      # Further folders the candidate search may read vectors from, separated by ":": the mobile app's, mounted
+      # read-only above. Only the search reads it. ⚠️ Picking this up needs `docker compose up -d --force-recreate`.
+      LUPIN_REUSE_REVIEW_EXTRA_ROOTS: /mnt/DATA01/include/www.deepily.ai/projects-data/lupin-mobile/reuse-review
+      # The Dart SDK for the per-repo reuse gate of a Dart repo (row c8b7ce14). It is the SDK binary that
+      # /var/external-projects already shows, not the flutter/bin/dart wrapper, which writes its own cache lock.
+      # The scratch pub project goes to a writable folder, because the repo's data folder is mounted read-only.
+      # ⚠️ Picking these up needs `docker compose up -d --force-recreate`.
+      LUPIN_DART: /var/external-projects/lupin-mobile/flutter/bin/cache/dart-sdk/bin/dart
+      LUPIN_DART_SCRATCH_DIR: /tmp/lupin-dart-scratch
       # The base the fleet data root derives from. WITHOUT THIS fleet_data_root() inside the container resolves to
       # /projects-data/lupin, which is not mounted, and the jobs page and the duplicate-check page read nothing.
       # ⚠️ Env + mounts resolve at container CREATE: picking this up needs `docker compose up -d --force-recreate`.

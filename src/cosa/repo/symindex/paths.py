@@ -8,8 +8,9 @@ and a reap never deletes it.
 """
 import pathlib
 
+from cosa.repo import code_health_settings as chs
 from cosa.repo.symindex.candidates import storage_paths
-from cosa.repo.symindex.spec import is_lupin_tree
+from cosa.repo.symindex.spec import is_lupin_tree, repo_keys
 
 
 def data_dir( index_root ):
@@ -40,6 +41,24 @@ def default_out_dir( index_root ):
     root = pathlib.Path( index_root )
     if is_lupin_tree( root ): return root / "src" / "docs" / "index"
     return data_dir( root ) / "index" / root.name
+
+
+def wiki_root( root, config=None ):
+    """
+    Return the capability wiki folder of one checkout.
+
+    Requires:
+        - root is a repository checkout or one of its worktrees
+        - config is a ConfigurationManager, or None to build one
+
+    Ensures:
+        - returns root joined to the repo's `external repo <name> wiki dir` key, else root/src/docs/wiki (not created)
+
+    Raises:
+        - CodeHealthSettingError naming the key for an absolute path or one with `..`
+        - CandidateError DEPENDENCY_MISSING when no manager can be built
+    """
+    return pathlib.Path( root ) / ( chs.wiki_dir( *repo_keys( root, config ) ) or "src/docs/wiki" )
 
 
 def registered_repo_names( config=None ):

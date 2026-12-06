@@ -25,24 +25,26 @@ def _invalid( why ):
     raise er.NeedsetError( er.QUOTA_INVALID, why )
 
 
-def plan_quota( total, matched, none, ts_share, kind_split=None ):
+def plan_quota( total, matched, none, ts_share, kind_split=None, langs=LANGS ):
     """
     Fill the kind-by-language table so the language margins are exact.
 
     Requires:
         - total, matched and none are whole numbers with matched + none == total
-        - ts_share is a number from 0 to 1
+        - ts_share is a number from 0 to 1, the share of the first of langs
+        - langs is two distinct language names; LANGS, ts then py, unless the repo writes other languages
         - kind_split maps each of MATCHED_KINDS to a whole number, and the three sum to matched
 
     Ensures:
-        - returns { kind: { "ts": n, "py": m } } for the three matched kinds and nothing
-        - the ts cells sum to the largest-remainder share of total, and the py cells to the rest
-        - the nothing kind takes its own largest-remainder language split, and the matched kinds share the ts total left
-        - each matched kind's ts count is at most its size
+        - returns { kind: { first: n, second: m } } for the three matched kinds and nothing, first and second being langs in order
+        - the first language's cells sum to the largest-remainder share of total, and the second's to the rest
+        - the nothing kind takes its own largest-remainder language split, and the matched kinds share the first language's total left
+        - each matched kind's first-language count is at most its size
 
     Raises:
         - NeedsetError KIND_SPLIT_UNSET when kind_split is None
-        - NeedsetError QUOTA_INVALID for a split with the wrong keys, a negative or non-integer count, a wrong sum, or numbers that do not add up
+        - NeedsetError QUOTA_INVALID for a split with the wrong keys, a negative or non-integer count, a wrong sum, numbers that do not add up,
+          or langs that are not two distinct names
     """
     if kind_split is None: raise er.NeedsetError( er.KIND_SPLIT_UNSET, "no kind_split supplied: the split of the matched needs by kind is Rick's to fill in" )
     for name, n in ( ( "total", total ), ( "matched", matched ), ( "none", none ) ):
@@ -53,30 +55,46 @@ def plan_quota( total, matched, none, ts_share, kind_split=None ):
     for kind, n in kind_split.items():
         if not isinstance( n, int ) or isinstance( n, bool ) or n < 0: _invalid( f"kind_split[{kind!r}] must be a whole number of 0 or more, got {n!r}" )
     if sum( kind_split.values() ) != matched: _invalid( f"kind_split sums to {sum( kind_split.values() )}, not matched {matched}" )
-    mix        = { "ts": ts_share, "py": 1 - ts_share }
-    ts_total   = quotas( total, mix )[ "ts" ]
+    if len( langs ) != 2 or langs[ 0 ] == langs[ 1 ]: _invalid( f"langs must be two distinct language names, got {langs!r}" )
+    first, second = langs
+    mix        = { first: ts_share, second: 1 - ts_share }
+    ts_total   = quotas( total, mix )[ first ]
     none_split = quotas( none, mix )
-    ts_matched = ts_total - none_split[ "ts" ]
+    ts_matched = ts_total - none_split[ first ]
     table      = { NONE_KIND: none_split }
     shares     = { k: ( n / matched if matched else 0 ) for k, n in kind_split.items() }
     ts_by_kind = quotas( ts_matched, shares )
-    for kind in MATCHED_KINDS: table[ kind ] = { "ts": ts_by_kind[ kind ], "py": kind_split[ kind ] - ts_by_kind[ kind ] }
-    if sum( row[ "ts" ] for row in table.values() ) != ts_total or any( n < 0 for row in table.values() for n in row.values() ):  # pragma: no cover - each kind's ts count is its size times a share of at most 1
+    for kind in MATCHED_KINDS: table[ kind ] = { first: ts_by_kind[ kind ], second: kind_split[ kind ] - ts_by_kind[ kind ] }
+    if sum( row[ first ] for row in table.values() ) != ts_total or any( n < 0 for row in table.values() for n in row.values() ):  # pragma: no cover - each kind's ts count is its size times a share of at most 1
         _invalid( f"the language margins do not hold for total {total}, none {none}, ts_share {ts_share}" )
     return { kind: table[ kind ] for kind in ALL_KINDS }
 
 
-def census( pool ):
+def langs_of( table ):
+    """
+    Name the languages of a quota table.
+
+    Requires:
+        - table comes from plan_quota
+
+    Ensures:
+        - returns the table's languages, sorted
+    """
+    return tuple( sorted( { lang for row in table.values() for lang in row } ) )
+
+
+def census( pool, langs=LANGS ):
     """
     Count the eligible seeds in every cell before any model call.
 
     Requires:
         - pool maps ( kind, lang ) to a list of seed ids; a missing cell counts as 0
+        - langs names the languages to count, LANGS unless the run writes others
 
     Ensures:
-        - returns { kind: { "ts": n, "py": m } } counting distinct ids
+        - returns { kind: { lang: n } } for each of langs, counting distinct ids
     """
-    return { kind: { lang: len( set( pool.get( ( kind, lang ), [] ) ) ) for lang in LANGS } for kind in ALL_KINDS }
+    return { kind: { lang: len( set( pool.get( ( kind, lang ), [] ) ) ) for lang in langs } for kind in ALL_KINDS }
 
 
 def _assign( slots, eligible, rng ):
@@ -122,7 +140,7 @@ def draw( pool, quota, seed ):
         - seed is any value random.Random accepts
 
     Ensures:
-        - returns { ( kind, lang ): { "primary": [ids], "spares": [ids] } } for every cell in sorted cell order
+        - returns { ( kind, lang ): { "primary": [ids], "spares": [ids] } } for every cell in sorted cell order, over the quota's languages
         - the result is the same for the same seed whatever order the pool lists its ids in
         - a seed id is the primary of at most one cell, and a valid assignment is found whenever one exists, even when cells share their ids
         - a spare is an id no cell took as a primary, listed under exactly one cell that finds it eligible
@@ -132,7 +150,7 @@ def draw( pool, quota, seed ):
         - NeedsetError QUOTA_UNFILLABLE naming the first cell, in sorted order, whose seeds cannot all be found
     """
     rng      = random.Random( seed )
-    cells    = sorted( ( kind, lang ) for kind in ALL_KINDS for lang in LANGS )
+    cells    = sorted( ( kind, lang ) for kind in ALL_KINDS for lang in langs_of( quota ) )
     eligible = { cell: sorted( set( pool.get( cell, [] ) ) ) for cell in cells }
     slots    = [ cell for cell in cells for _ in range( quota[ cell[ 0 ] ][ cell[ 1 ] ] ) ]
     owner, failed = _assign( slots, eligible, rng )

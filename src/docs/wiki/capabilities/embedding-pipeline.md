@@ -1,6 +1,6 @@
 ---
 capability: embedding-pipeline
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.memory.embedding_provider.EmbeddingProvider@7dde559138
   - cosa.memory.embedding_provider.EmbeddingProvider.generate_embedding@0b32f677e5

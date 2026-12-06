@@ -39,7 +39,7 @@ The plan is `src/rnd/v0.2.1/2026.09.27-console-tee-live-stream-plan.md`. They mu
 | `notification_responded` | Notifications | Server → Client | Yes |
 | `commons_activity` | Notifications (notification_queue_update wrapper, `type="commons_activity"`) | Server → Client | Yes |
 | `speakerphone_changed` | Notifications (notification_queue_update wrapper, `type="speakerphone_changed"`) | Server → Client | Yes |
-| `proxy_decision_new` | Proxy / Ratification | Server → Client | Yes |
+| `proxy_decision_new` | Retired in v0.2.5, nothing emits it | Server → Client | Yes |
 | `cc_transcript_watch` | CC transcript console | Client → Server | N/A (admin-gated) |
 | `cc_transcript_unwatch` | CC transcript console | Client → Server | N/A (admin-gated) |
 | `cc_transcript_append` | CC transcript console | Server → Client | No — per **watching browser session**, via `emit_to_session` |
@@ -47,6 +47,7 @@ The plan is `src/rnd/v0.2.1/2026.09.27-console-tee-live-stream-plan.md`. They mu
 | `task_store_changed` | Task store | Server → Client | No — broadcast to every connected session subscribed to it, via `emit` |
 | `cron_job_switch_changed` | Scheduled jobs | Server → Client | No — broadcast to every connected session subscribed to it, via `emit_to_all`. Payload: the job's row from `GET /api/cron-jobs`, plus `type` and `timestamp` |
 | `prediction_hint_updated` | Forecast hint | Server → Client | No — sent to the asking user (and a job's listener) via `emit_to_user_or_listener_sync`. Payload: `notification_id` and `context_forecast`, the card's current Haiku forecast payload (`forecasting`, `ready`, `unavailable` or `forecast_timed_out`); sent only while `prediction engine context display enabled` is true |
+| `fleet_report_update` | Fleet map | Server → Client | No — broadcast to every connected session subscribed to it, via `emit`. Payload: `seat`, one card of `GET /api/fleet/map`, and `refresh`, the refresh summary |
 | `sys_time_update` | System | Server → Client | No (broadcast) |
 | `status` | System | Server → Client | Varies |
 | `error` | System | Server → Client | Varies |

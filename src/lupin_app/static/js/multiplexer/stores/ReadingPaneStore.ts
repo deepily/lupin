@@ -234,10 +234,11 @@ class ReadingPaneStoreImpl implements ReadingPaneStore {
   /**
    * Reports whether the given abstract text is the entry now shown in the pane.
    *
-   * Returns false while the action-required card or console holds the pane.
+   * Returns false while the console holds the pane. An action-required card does not
+   * hide the entry, because the card sits above it.
    */
   isAbstractShown(abstract: string): boolean {
-    if (this.arInPane || this.consoleTitleValue !== null) return false;
+    if (this.consoleTitleValue !== null) return false;
     const current = this.currentEntry();
     return current !== null && current.type === "abstract" && current.payload === abstract;
   }
@@ -249,12 +250,10 @@ class ReadingPaneStoreImpl implements ReadingPaneStore {
   /**
    * Pushes an entry onto the pane history and leaves the console, trimming to the cap.
    *
-   * Returns false and changes nothing while the action-required card owns the pane.
+   * Always returns true. With the action-required card in the pane, the entry shows
+   * below the card and the card stays.
    */
   open(type: ContentPaneEntry["type"], payload: string, title: string): boolean {
-    // While AR owns the pane, abstract/doc opens are suppressed (the blocking
-    // response card keeps the pane — legacy `_openContentPane` AR guard).
-    if (this.arInPane) return false;
     // Opening a document leaves the console: the pane shows one thing at a time.
     this.consoleTitleValue = null;
     this.history.push({ type, payload, title: title || "" });

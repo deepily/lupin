@@ -34,16 +34,20 @@ L2  = "Raises ValueError if the id is blank."
 L3  = "The window is ten minutes long."
 OLD = "\n".join( [ L1, L2, L3 ] )
 
-# The call profile written out, hash included, so a change to the agent text has to change this line too.
-PROFILE    = "agy-print-2|new-project|disable-slash-commands|stream-json|scratch-cwd|no-edit-grant|agent=lupin-text-only-d7c8834864"
+# The call profile written out, hashes included, so a change to the agent text or the lockdown settings has to change this line too.
+PROFILE    = "agy-print-3|new-project|disable-slash-commands|stream-json|settings=feceda57ff|scratch-cwd|no-edit-grant|agent=lupin-text-only-972b6a7495"
 AGENT_TEXT = (
     "---\n"
     "name: lupin-text-only\n"
     "description: Answers from the text of the prompt only. Has no tools.\n"
     "tools: []\n"
+    "excludeDefaultComponents: true\n"
     "---\n"
     "You answer from the text you are given and nothing else. You have no tools.\n"
 )
+
+# The init event a locked-down agy prints first; runtime.parse_result refuses a successful answer without it.
+STRICT_INIT = '{"event":"init","init":{"permission_mode":"strict"}}\n'
 
 USAGE = { "input_tokens" : 100, "output_tokens" : 7, "thinking_tokens" : 3, "cache_read_tokens" : 50, "total_tokens" : 110 }
 
@@ -69,7 +73,7 @@ class FakeAgy:
     FakeModel does for Claude, and records every model call it receives.
     """
 
-    def __init__( self, version="1.2.17", answer=None, result_overrides=None, exit_code=0, usage=None, on_call=None ):
+    def __init__( self, version="1.5.25", answer=None, result_overrides=None, exit_code=0, usage=None, on_call=None ):
         if usage is None: usage = copy.deepcopy( USAGE )
         self.version          = version
         self.answer           = answer
@@ -91,7 +95,7 @@ class FakeAgy:
         if self.exit_code != 0: return Done( returncode=self.exit_code, stderr="AGY_ERROR: {\"status\":\"UNAVAILABLE\"}" )
         result = { "conversation_id" : "c-1", "status" : "SUCCESS", "response" : self.reply( prompt ), "duration_seconds" : 1.5, "num_turns" : 1, "usage" : self.usage }
         result.update( self.result_overrides )
-        return Done( stdout=json.dumps( { "event" : "result", "result" : result } ) + "\n" )
+        return Done( stdout=STRICT_INIT + json.dumps( { "event" : "result", "result" : result } ) + "\n" )
 
     def reply( self, prompt ):
         if self.answer is not None: return self.answer
@@ -134,15 +138,15 @@ def complete( *args, **kwargs ):
 # ---- configure_agy and configure_claude ---------------------------------------------------------
 
 def test_configure_agy_pins_the_binary_and_returns_the_ledger_binding( agy_bin ):
-    fake    = FakeAgy( version="1.2.17" )
+    fake    = FakeAgy( version="1.5.25" )
     binding = mt.configure_agy( agy_bin, runner=fake )
 
     info = os.stat( agy_bin )
-    assert binding == f"agy={os.path.realpath( agy_bin )}|size=10|mtime_ns={info.st_mtime_ns}|version=1.2.17|profile={PROFILE}"
+    assert binding == f"agy={os.path.realpath( agy_bin )}|size=10|mtime_ns={info.st_mtime_ns}|version=1.5.25|profile={PROFILE}"
     assert mt.TRANSPORT   == "agy"
     assert mt.AGY_BIN     == agy_bin
     assert mt.AGY_PIN     == agy_runtime.binary_fingerprint( agy_bin )
-    assert mt.AGY_VERSION == "1.2.17"
+    assert mt.AGY_VERSION == "1.5.25"
     assert mt.AGY_RUNNER  is fake
 
 
@@ -167,6 +171,26 @@ def test_configure_agy_refuses_a_binary_that_reports_no_version( agy_bin ):
         mt.configure_agy( agy_bin, runner=FakeAgy( version="" ) )
 
     assert mt.TRANSPORT == "claude"
+
+
+@pytest.mark.parametrize( "version", [ "1.2.17", "1.5.26", "9.9.9" ] )
+def test_configure_agy_refuses_a_version_whose_shapes_were_never_read( agy_bin, version ):
+    fake = FakeAgy( version=version )
+
+    with pytest.raises( ValueError, match=f"reports version '{re.escape( version )}', whose output shapes have not been read; known versions: 1.5.25" ):
+        mt.configure_agy( agy_bin, runner=fake )
+
+    assert mt.TRANSPORT == "claude"
+    assert mt.AGY_PIN   is None
+    assert fake.calls   == []
+
+
+@pytest.mark.parametrize( "version", [ "1.5.25" ] )
+def test_configure_agy_accepts_each_known_version( agy_bin, version ):
+    binding = mt.configure_agy( agy_bin, runner=FakeAgy( version=version ) )
+
+    assert binding.endswith( f"|version={version}|profile={PROFILE}" )
+    assert mt.AGY_VERSION == version
 
 
 def test_configure_claude_forgets_the_agy_pin( agy_bin ):
@@ -734,8 +758,9 @@ def write_stand_in( path ):
     """A real executable that answers --version, and otherwise echoes the prompt it read on stdin."""
     path.write_text(
         "#!/bin/sh\n"
-        "if [ \"$1\" = \"--version\" ]; then echo 9.9.9; exit 0; fi\n"
+        "if [ \"$1\" = \"--version\" ]; then echo 1.5.25; exit 0; fi\n"
         "python3 -c 'import json,sys; p=json.loads(sys.stdin.readline())[\"message\"][\"content\"]; "
+        "print(json.dumps({\"event\":\"init\",\"init\":{\"permission_mode\":\"strict\"}})); "
         "print(json.dumps({\"event\":\"result\",\"result\":{\"conversation_id\":\"c\",\"status\":\"SUCCESS\","
         "\"response\":\"echo: \"+p,\"duration_seconds\":0.1,\"num_turns\":1,\"usage\":{\"total_tokens\":4}}}))'\n"
     )
@@ -748,7 +773,7 @@ def test_with_a_real_process_the_version_is_read_and_the_joined_prompt_arrives_o
 
     binding = mt.configure_agy( str( binary ) )
 
-    assert binding.endswith( "|version=9.9.9|profile=" + PROFILE )
+    assert binding.endswith( "|version=1.5.25|profile=" + PROFILE )
     assert complete( "m", "système", "user \"text\"\nline two" ) == "echo: système\n\nuser \"text\"\nline two"
     assert mt.agy_usage_summary()[ "m" ][ "total_tokens" ] == 4
 
@@ -781,7 +806,7 @@ def test_the_command_line_runs_the_pairs_through_agy_and_reports_it( tmp_path, a
     assert code == 0
     report  = json.loads( ( tmp_path / "out.json" ).read_text() )
     info    = os.stat( agy_bin )
-    binding = f"agy={os.path.realpath( agy_bin )}|size=10|mtime_ns={info.st_mtime_ns}|version=1.2.17|profile={PROFILE}"
+    binding = f"agy={os.path.realpath( agy_bin )}|size=10|mtime_ns={info.st_mtime_ns}|version=1.5.25|profile={PROFILE}"
     assert report[ "transport" ]   == "agy"
     assert report[ "agy_binding" ] == binding
     assert report[ "call_profile" ]          == mt.AGY_CALL_PROFILE
@@ -879,12 +904,14 @@ def test_a_binary_that_changes_during_the_run_ends_it_with_a_refusal( tmp_path, 
     assert mt.TRANSPORT == "claude"
 
 
-def test_a_ledger_written_under_one_agy_binary_is_refused_under_another( tmp_path, agy_bin, capsys ):
+def test_a_ledger_written_under_one_agy_binary_is_refused_under_another( tmp_path, agy_bin, capsys, monkeypatch ):
+    # Two accepted versions are needed to tell the ledger check from the version check.
+    monkeypatch.setattr( agy_runtime, "KNOWN_AGY_VERSIONS", ( "1.5.25", "1.5.26" ) )
     write_pairs( tmp_path )
     argv = cli_args( tmp_path, "--transport", "agy", "--agy-bin", agy_bin )
-    assert cli.main( argv, agy_runner=FakeAgy( version="1.2.17" ) ) == 0
+    assert cli.main( argv, agy_runner=FakeAgy( version="1.5.25" ) ) == 0
     capsys.readouterr()
-    second = FakeAgy( version="1.2.18" )
+    second = FakeAgy( version="1.5.26" )
 
     assert cli.main( argv, agy_runner=second ) == 2
 

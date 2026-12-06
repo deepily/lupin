@@ -214,6 +214,25 @@ def test_pub_get_runs_offline_first_then_online_and_is_skipped_when_nothing_chan
     assert de.prepare_scratch( "dart", tmp_path, again ) == scratch and again.calls == []
 
 
+
+def test_the_scratch_project_goes_to_lupin_dart_scratch_dir_when_set_and_nothing_to_the_data_root( tmp_path, monkeypatch ):
+    """The test container sets it, because the repo's data folder is mounted read-only there."""
+    ok = SimpleNamespace( returncode=0, stdout="", stderr="" )
+    data, writable = tmp_path / "data", tmp_path / "writable"
+    data.mkdir()
+    monkeypatch.setenv( "LUPIN_DART_SCRATCH_DIR", str( writable ) )
+    scratch = de.prepare_scratch( "dart", data, _runner( [ ok ] ) )
+    assert scratch == str( writable / de.SCRATCH_NAME ) and ( writable / de.SCRATCH_NAME / "pubspec.yaml" ).is_file()
+    assert list( data.iterdir() ) == []
+
+
+def test_the_scratch_project_stays_in_the_data_root_when_lupin_dart_scratch_dir_is_unset_or_empty( tmp_path, monkeypatch ):
+    ok = SimpleNamespace( returncode=0, stdout="", stderr="" )
+    monkeypatch.delenv( "LUPIN_DART_SCRATCH_DIR", raising=False )
+    assert de.prepare_scratch( "dart", tmp_path / "a", _runner( [ ok ] ) ) == str( tmp_path / "a" / de.SCRATCH_NAME )
+    monkeypatch.setenv( "LUPIN_DART_SCRATCH_DIR", "" )
+    assert de.prepare_scratch( "dart", tmp_path / "b", _runner( [ ok ] ) ) == str( tmp_path / "b" / de.SCRATCH_NAME )
+
 def test_pub_get_failing_both_ways_raises_dependency_missing_naming_the_analyzer( tmp_path ):
     bad = SimpleNamespace( returncode=1, stdout="", stderr="no network" )
     with pytest.raises( errors.DependencyMissing ) as caught:
@@ -235,6 +254,32 @@ def test_records_failing_the_contract_are_rejected( monkeypatch, tmp_path ):
     out = SimpleNamespace( returncode=0, stdout='{"records": [{"file": "a.dart", "name": "x"}], "parse_errors": {}}', stderr="" )
     with pytest.raises( ValueError ):
         de.extract_dart( tmp_path, [ tmp_path / "a.dart" ], tmp_path, _runner( [ out ] ) )
+
+
+def test_every_record_carries_the_last_line_of_its_declaration( mobile ):
+    records = _by_name( de.extract_dart( mobile.root, [ mobile.file ], mobile.data ) )
+    assert ( records[ "Box" ][ "line" ], records[ "Box" ][ "end_line" ] ) == ( 2, 13 )             # a class spans its members
+    assert ( records[ "Box.twice" ][ "line" ], records[ "Box.twice" ][ "end_line" ] ) == ( 9, 9 )
+    assert all( r[ "line" ] <= r[ "end_line" ] for r in records.values() )
+
+
+def test_a_record_starts_at_its_doc_comment_and_its_line_stays_at_the_declaration( mobile ):
+    records = _by_name( de.extract_dart( mobile.root, [ mobile.file ], mobile.data ) )
+    assert ( records[ "Box" ][ "start_line" ], records[ "Box" ][ "line" ] ) == ( 1, 2 )                 # /// A generic box.
+    assert ( records[ "Box.twice" ][ "start_line" ], records[ "Box.twice" ][ "line" ] ) == ( 8, 9 )     # /// Doubles it.
+    assert ( records[ "Loud" ][ "start_line" ], records[ "Loud" ][ "line" ] ) == ( 15, 15 )               # no doc comment
+    assert all( r[ "start_line" ] <= r[ "line" ] for r in records.values() )
+
+
+def test_a_dart_record_without_an_end_line_is_refused( monkeypatch, tmp_path ):
+    monkeypatch.setattr( de, "find_dart", lambda root: "dart" )
+    monkeypatch.setattr( de, "prepare_scratch", lambda dart, data_root, runner: str( tmp_path ) )
+    record = '{"file": "lib/a.dart", "name": "f", "kind": "function", "sig": "()", "doc": "", "pin_text": "void f ( ) { }", "line": 1, "public": true}'
+    out    = SimpleNamespace( returncode=0, stdout='{"records": [' + record + '], "parse_errors": {}}', stderr="" )
+    with pytest.raises( ValueError, match="lib/a.dart: f has no end_line" ):
+        de.extract_dart( tmp_path, [ tmp_path / "a.dart" ], tmp_path, _runner( [ out ] ) )
+    kept = SimpleNamespace( returncode=0, stdout='{"records": [' + record[ :-1 ] + ', "end_line": 1}], "parse_errors": {}}', stderr="" )
+    assert de.extract_dart( tmp_path, [ tmp_path / "a.dart" ], tmp_path, _runner( [ kept ] ) )[ 0 ][ "end_line" ] == 1
 
 
 def test_write_if_changed_reports_whether_it_wrote( tmp_path ):

@@ -223,7 +223,7 @@ def _show_card_multiplexer( page, rows, horizontal=False, abstract=None ):
     if horizontal:
         expect( card ).to_be_visible( timeout=TIMEOUT_MS )
         page.locator( "#layout-mode-toggle" ).click()
-        card = page.locator( f'#content-pane-body [data-testid="multiplexer-action-required"][data-id-hash="{CARD_ID}"]' )
+        card = page.locator( f'#content-pane-action-slot [data-testid="multiplexer-action-required"][data-id-hash="{CARD_ID}"]' )
     return card
 
 

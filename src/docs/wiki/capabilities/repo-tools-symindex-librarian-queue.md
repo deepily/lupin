@@ -1,6 +1,6 @@
 ---
 capability: repo-tools-symindex-librarian-queue
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.repo.symindex.librarian_queue.finding_package@1124d49614
   - cosa.repo.symindex.librarian_queue.group_by_package@5db6e7f9bd
@@ -12,7 +12,7 @@ pins:
   - cosa.repo.symindex.librarian_queue.clear_note@50a9c2fb3e
   - cosa.repo.symindex.librarian_queue.read_pending@cd24118452
   - cosa.repo.symindex.librarian_queue.write_pending@964e71e16c
-  - cosa.repo.symindex.librarian_queue.Librarian@f5130823a8
+  - cosa.repo.symindex.librarian_queue.Librarian@e2e5ed07b8
   - cosa.repo.symindex.wiki_lint.package_of@696be45858
 ---
 # Wiki librarian queue
@@ -26,6 +26,7 @@ Turns wiki lint findings into task-store rows. The daily tick ([[repo-tools-symi
 
 ## `Librarian.sync( findings, index_sha )`
 - The store object needs `query( key )`, `create( payload )` and `amend( id, note )`, each returning `( ok, status, body )`. Rows carry the key `epic:wiki-librarian`, priority P5 by default and the owner and manager personas given. A second corpus passes its own `correlation_key` and `rollup_prefix`, so neither sync touches the other's rows.
+- Every notice the librarian tells names the project the rows belong to.
 - A package with findings and no row gets a row. A changed fingerprint gets one amendment. An unchanged one is counted as unchanged.
 - A rollup whose package has no findings left is amended once with `clear_note`, which starts with `rollup-cleared:` and the index sha. The tick never closes it. `is_cleared` is true when the last clear notice sits after the last fingerprint, so findings that come back reopen the amendment path.
 - `closing_receipt( package, index_sha )` builds the `manager_attestation` receipt, at most 255 characters, the accountable manager closes the row with.

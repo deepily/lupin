@@ -64,6 +64,7 @@ SCAN_ROOTS = [ REPO_ROOT / "src" / "cosa",
                REPO_ROOT / "src" / "lupin_cli",
                REPO_ROOT / "src" / "lupin_arbiter_app",
                REPO_ROOT / "src" / "lupin_model_server",
+               REPO_ROOT / "src" / "code_health",
                # src/scripts joined on Mr Radio's ruling (2026-08-30): 74 first-party sources
                # that were outside the scan for the same reason lupin_mcp was — nobody added
                # them. It is operational fleet code, not scaffolding (v2_eval.py is a registered
@@ -378,7 +379,7 @@ def test_the_scan_covers_every_first_party_package_not_just_three():
     scanned = { root.name for root in SCAN_ROOTS }
 
     for package in ( "cosa", "tests", "lupin_app", "lupin_mcp",
-                     "lupin_cli", "lupin_arbiter_app", "lupin_model_server", "scripts" ):
+                     "lupin_cli", "lupin_arbiter_app", "lupin_model_server", "scripts", "code_health" ):
         assert package in scanned, f"{package} is first-party source and is not scanned"
 
 

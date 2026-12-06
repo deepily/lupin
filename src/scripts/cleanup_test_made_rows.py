@@ -5,13 +5,9 @@ Delete the rows that unit and smoke tests wrote into the development database.
 Dry run by default: it counts the rows each rule matches, inside a read-only transaction, and writes nothing.
 Only `--apply` writes. It works on `lupin_db_dev` and refuses any other database.
 
-The four rules:
-    - proxy_decisions: pending swe dry-run rows whose job id has no `::<user>` suffix. The queue adds that
-      suffix to every job it takes, so such a job ran inside a test process.
+The two rules:
     - auth_audit_log: `admin_user_delete` by admin@test.com from 127.0.0.1, deleting regular@test.com.
     - input_and_output: the three literal messages of `NotificationFifoQueue.quick_smoke_test`.
-    - trust_states: one-decision rows for an `st-<8 hex>@swe.deepily.ai` address that no user holds,
-      the address an orchestrator built without a session id or a user email makes up.
 
 With `--apply`, each table gets one transaction:
     1. Select the matching ids.
@@ -23,8 +19,7 @@ A failed check rolls that table back and stops the run. Tables already committed
 Each backup line is `to_jsonb(row)`. To put one row back:
     `INSERT INTO <table> SELECT * FROM jsonb_populate_record( NULL::<table>, '<line>'::jsonb );`
 
-A swe dry run or a trust write that a person made from the command line has the same marks and is deleted too.
-The backup is the way back.
+A row a person made from the command line with the same marks is deleted too. The backup is the way back.
 
 Usage, from the repository root:
     LUPIN_ROOT="$PWD" PYTHONPATH=src python3 src/scripts/cleanup_test_made_rows.py [--apply [--backup-dir <new folder>]]
@@ -76,15 +71,6 @@ class Rule:
 
 
 RULES = (
-    Rule( "proxy_decisions", "uuid", r"""
-        t.domain = 'swe' AND t.data_origin = 'synthetic_generated' AND t.action = 'suggest'
-        AND t.ratification_state = 'pending' AND t.ratified_by IS NULL
-        AND t.metadata_json->>'dry_run' = 'true' AND t.metadata_json->>'classified' = 'true'
-        AND t.metadata_json->>'job_id' ~ '^swe-[0-9a-f]{8}$'
-        AND t.sender_id LIKE '%#' || ( t.metadata_json->>'job_id' )
-        AND t.reason LIKE 'Dry-run classifier: %'
-        AND NOT EXISTS ( SELECT 1 FROM job_history h WHERE h.id_hash LIKE ( t.metadata_json->>'job_id' ) || '%' )
-    """ ),
     Rule( "auth_audit_log", "bigint", r"""
         t.event_type = 'admin_user_delete' AND t.email = 'admin@test.com' AND t.ip_address = '127.0.0.1' AND t.success
         AND t.details->>'message' ~ '^Admin deleted user regular@test\.com \(ID: [0-9a-f-]{36}\)$'
@@ -95,11 +81,6 @@ RULES = (
             ( 'NOTIFICATION: task/medium', '[LUPIN] Normal priority test message', '[claude_code] [LUPIN] Normal priority test message' ),
             ( 'NOTIFICATION: alert/high', 'High priority urgent message', '[claude_code] High priority urgent message' ),
             ( 'NOTIFICATION: progress/medium', '[COSA] Another normal message', '[claude_code] [COSA] Another normal message' ) )
-    """ ),
-    Rule( "trust_states", "uuid", r"""
-        t.domain = 'swe' AND t.user_email ~ '^st-[0-9a-f]{8}@swe\.deepily\.ai$'
-        AND t.total_decisions = 1 AND t.successful_decisions + t.rejected_decisions = 1 AND t.trust_level = 1
-        AND NOT EXISTS ( SELECT 1 FROM users u WHERE u.email = t.user_email )
     """ ),
 )
 

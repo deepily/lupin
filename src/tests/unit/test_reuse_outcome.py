@@ -331,7 +331,81 @@ def test_a_ruled_definition_with_no_searched_line_is_named_in_ruling_order():
     rulings  = { "a.x": [ { "ruling": "DUPLICATE", "receipt": "r1", "search": None } ], "a.y": [ { "ruling": "DUPLICATE", "receipt": "r2", "search": None } ],
                  "a.z": [ { "ruling": "DUPLICATE", "receipt": "r3", "search": None } ] }
     searched = { "a.y": { "rs-0123456789": { "none": { "value": None, "why": "nothing near it" } } }, "a.z": {} }
-    out      = ro.missing_searched_refusals( rulings, searched )
+    out      = ro.missing_searched_refusals( rulings, searched, {}, {} )
     assert [ m[ "symbol" ] for m in out ] == [ "a.x", "a.z" ], "a `none` line counts; an empty search map does not"
     assert "a.x has a RULING line and no SEARCHED line" in out[ 0 ][ "reason" ]
-    assert ro.missing_searched_refusals( {}, {} ) == []
+    assert ro.missing_searched_refusals( {}, {}, {}, {} ) == []
+
+
+RECEIPT_S = "aaaaaaaaaaaaaaa1"                                                   # a receipt whose shortlist is the sign-in pair
+SEARCH_W  = "rs-1111111111"                                                       # a word-match search on it that found other code
+SHORTLIST = { RECEIPT_S: [ "auth.sign_in", "auth.check_password" ] }
+WORD_HITS = { SEARCH_W: [ "routers.notify_user", "ws.send_event" ] }
+
+
+def searched_lines( sym, *cands ):
+    """Ensures: returns the parsed search lines of sym, one per candidate, all under SEARCH_W."""
+    return eg.parse_searched( "\n".join( f"SEARCHED {sym} :: {SEARCH_W} :: {c} :: UNRELATED :: read it" for c in cands ) )
+
+
+def one_ruling( sym, receipt=RECEIPT_S ):
+    """Ensures: returns a rulings map with one duplicate ruling of sym on receipt."""
+    return { sym: [ { "ruling": "DUPLICATE", "receipt": receipt, "search": None } ] }
+
+
+def test_searched_lines_written_only_from_a_word_match_search_are_refused_for_each_shortlisted_candidate():
+    out = ro.missing_searched_refusals( one_ruling( "m.new" ), searched_lines( "m.new", "routers.notify_user", "ws.send_event" ), SHORTLIST, WORD_HITS )
+    assert [ r[ "reason" ] for r in out ] == [ f"m.new: auth.sign_in is on the shortlist of receipt {RECEIPT_S} and has no SEARCHED line",
+                                               f"m.new: auth.check_password is on the shortlist of receipt {RECEIPT_S} and has no SEARCHED line" ], \
+        "the lines name the search's own candidates, which it did record, so only the two missing shortlist lines are refused"
+
+
+def test_lines_covering_the_shortlist_and_the_recorded_search_pass():
+    lines = searched_lines( "m.new", "auth.sign_in", "auth.check_password", "routers.notify_user", "ws.send_event" )
+    assert ro.missing_searched_refusals( one_ruling( "m.new" ), lines, SHORTLIST, WORD_HITS ) == []
+
+
+def test_a_searched_candidate_from_neither_the_shortlist_nor_its_search_is_refused():
+    lines = searched_lines( "m.new", "auth.sign_in", "auth.check_password", "made.up_name" )
+    out   = ro.missing_searched_refusals( one_ruling( "m.new" ), lines, SHORTLIST, WORD_HITS )
+    assert [ r[ "reason" ] for r in out ] == [ f"m.new: SEARCHED names made.up_name, which is neither on the shortlist of receipt {RECEIPT_S} nor a recorded candidate of {SEARCH_W}" ]
+    assert ro.missing_searched_refusals( one_ruling( "m.new" ), lines, SHORTLIST, { SEARCH_W: [ "made.up_name" ] } ) == [], "the same name recorded by its search passes"
+
+
+def test_a_none_line_does_not_cover_a_nonempty_shortlist_and_does_cover_an_empty_one():
+    none = eg.parse_searched( f"SEARCHED m.new :: {SEARCH_W} :: none :: nothing near it" )
+    out  = ro.missing_searched_refusals( one_ruling( "m.new" ), none, SHORTLIST, {} )
+    assert [ r[ "reason" ].split( " is on" )[ 0 ] for r in out ] == [ "m.new: auth.sign_in", "m.new: auth.check_password" ]
+    assert ro.missing_searched_refusals( one_ruling( "m.new" ), none, { RECEIPT_S: [] }, {} ) == []
+
+
+def test_a_ruling_with_no_readable_receipt_is_judged_on_presence_alone():
+    lines = searched_lines( "m.new", "anything.at_all" )
+    for receipt, shortlists in ( ( "excluded", {} ), ( RECEIPT_S, { RECEIPT_S: None } ), ( RECEIPT_S, {} ) ):
+        assert ro.missing_searched_refusals( one_ruling( "m.new", receipt ), lines, shortlists, {} ) == [], receipt
+
+
+def test_the_ruled_definition_on_its_own_shortlist_is_owed_no_line():
+    lists = { RECEIPT_S: [ "m.new", "auth.sign_in" ] }
+    assert ro.missing_searched_refusals( one_ruling( "m.new" ), searched_lines( "m.new", "auth.sign_in" ), lists, {} ) == []
+    assert ro.missing_searched_refusals( one_ruling( "m.other" ), searched_lines( "m.other", "auth.sign_in" ), lists, {} )[ 0 ][ "reason" ].startswith( "m.other: m.new is on the shortlist" ), "another definition still owes it"
+
+
+def test_two_receipts_on_one_definition_pool_their_shortlists():
+    rulings = { "m.new": [ { "ruling": "DUPLICATE", "receipt": RECEIPT_S, "search": None }, { "ruling": "DUPLICATE", "receipt": "bbbbbbbbbbbbbbb2", "search": None } ] }
+    lists   = { **SHORTLIST, "bbbbbbbbbbbbbbb2": [ "auth.sign_in", "auth.sign_out" ] }
+    out     = ro.missing_searched_refusals( rulings, searched_lines( "m.new", "auth.sign_in", "auth.check_password" ), lists, {} )
+    assert [ r[ "reason" ] for r in out ] == [ f"m.new: auth.sign_out is on the shortlist of receipt {RECEIPT_S}, bbbbbbbbbbbbbbb2 and has no SEARCHED line" ]
+
+
+def test_receipt_shortlist_reads_the_ids_of_a_lookup_receipt_and_nothing_else( tmp_path ):
+    ( tmp_path / "receipts" ).mkdir()
+    def put( rid, doc ): ( tmp_path / "receipts" / f"{rid}.json" ).write_text( json.dumps( doc ), encoding="utf-8" )
+    put( "aaaaaaaaaaaaaaa1", { "tool": "fetch_similar", "shortlist": [ { "id": "a.one" }, "junk", { "no": "id" }, { "id": "a.two" } ] } )
+    put( "aaaaaaaaaaaaaaa2", { "tool": "check_exists", "shortlist": [] } )
+    put( "aaaaaaaaaaaaaaa3", { "tool": "read_capability", "shortlist": [ { "id": "a.one" } ] } )
+    put( "aaaaaaaaaaaaaaa4", { "tool": "fetch_similar" } )
+    ( tmp_path / "receipts" / "aaaaaaaaaaaaaaa5.json" ).write_text( "{not json", encoding="utf-8" )
+    got = { rid: eg.receipt_shortlist( tmp_path, rid ) for rid in [ f"aaaaaaaaaaaaaaa{i}" for i in range( 1, 7 ) ] + [ "../receipts/x", "excluded" ] }
+    assert got == { "aaaaaaaaaaaaaaa1": [ "a.one", "a.two" ], "aaaaaaaaaaaaaaa2": [], "aaaaaaaaaaaaaaa3": None, "aaaaaaaaaaaaaaa4": None,
+                    "aaaaaaaaaaaaaaa5": None, "aaaaaaaaaaaaaaa6": None, "../receipts/x": None, "excluded": None }

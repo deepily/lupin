@@ -24,7 +24,6 @@ from typing import Optional, Callable
 import cosa.utils.util as cu
 
 from cosa.agents.shared.sdk_error_result import raise_error_result
-from cosa.agents.decision_proxy.errors import InvalidTrustModelError
 from cosa.agents.bug_fix_expediter.state import BFEPhase, BFE_PHASE_ORDINALS, DiagnosisResult, ProposedFix, FixResult
 from cosa.agents.bug_fix_expediter.prompts.diagnosis import (
     DIAGNOSIS_SYSTEM_PROMPT,
@@ -43,7 +42,6 @@ from cosa.agents.bug_fix_expediter.prompts.fix import (
 )
 from cosa.agents.bug_fix_expediter.plan_writer import PlanWriter
 from cosa.agents.shared.git_strategist import GitStrategist
-from cosa.agents.decision_proxy.config import earned_trust_enabled
 from cosa.agents.shared.resume_guard import resume_covers
 from cosa.agents.shared.fix_executor import FixExecutor
 from cosa.agents.shared.edit_agent_options import build_edit_agent_options
@@ -160,31 +158,14 @@ class BFEOrchestrator:
         # Progress tracking
         self._diagnosis_group_id = f"pg-{uuid.uuid4().hex[ :8 ]}"
 
-        # Phase 5: Trust proxy + last-files tracking
+        # Phase 5: last-files tracking
         self.last_files_changed: list = []
-        self.proxy = None
-        self._earned_trust = earned_trust_enabled()    # Read once, so loading and level lookup agree
 
         # Bug 9 (2026-04-16): worktree isolation state. Populated inside
         # `worktree_scope()` context manager during Phase 3+5; used by
         # `_build_coder_options`, `_build_tester_options`, and `run_git_strategy`
         # to route git / SDK operations into an isolated sandbox.
         self._worktree_cwd: Optional[ str ] = None
-        try:
-            from cosa.agents.swe_team.strategy_builder import build_ini_engineering_strategy, load_trust_state
-            self.proxy, _ = build_ini_engineering_strategy(
-                trust_mode = self.config.trust_mode,
-                debug      = self.debug,
-            )
-            if self._earned_trust: load_trust_state( self.proxy, self.dead_job_context.user_email )
-            if self.debug: print( f"[BFEOrchestrator] Trust proxy initialized (mode={self.config.trust_mode})" )
-        except InvalidTrustModelError:
-            # An unknown trust model is refused at startup, not run on defaults (same rule as the SWE team orchestrator)
-            raise
-        except ImportError as e:
-            if self.debug: print( f"[BFEOrchestrator] Trust proxy import failed: {e} — defaulting to L1/commit_only" )
-        except Exception as e:
-            if self.debug: print( f"[BFEOrchestrator] Trust proxy init failed: {e} — defaulting to L1/commit_only" )
 
     # =========================================================================
     # Checkpoint-resume (Session 9056c113 Phase E.2)
@@ -1009,7 +990,7 @@ class BFEOrchestrator:
 
         Natural break point where user selects from proposals and approves.
         Auto-selects if single high-confidence fix. Supports feedback-driven
-        retry on rejection. A later phase is meant to add trust proxy gating here.
+        retry on rejection.
 
         Args:
             fixes: List of ProposedFix proposals
@@ -1250,8 +1231,8 @@ class BFEOrchestrator:
         """
         Run git operations after the fix: commit only, or branch plus pull request.
 
-        Trust levels 1-2 (shadow, suggest) commit only, on the current branch.
-        Level 3 and above (active) use branch_and_pr via gh. An unavailable proxy commits only.
+        The config's git_strategy decides: "commit" commits on the current branch,
+        "branch_and_pr" uses a fix branch and gh.
 
         Requires:
             - fix_result is a FixResult
@@ -1288,7 +1269,6 @@ class BFEOrchestrator:
         # is active — see worktree_scope() context manager.
         git_ops       = GitOps( cwd=( self._worktree_cwd or cu.get_project_root() ), debug=self.debug )
         strategist    = GitStrategist( debug=self.debug, verbose=self.verbose )
-        trust_level   = GitStrategist.resolve_trust_level( self.proxy, self._trust_fix_text( fix_result ) )
 
         commit_message = f"[BFE] Fix: {fix_result.details[ :60 ]}" if fix_result.details else "[BFE] Fix"
         pr_title       = f"[BFE] {fix_result.details[ :60 ]}" if fix_result.details else "[BFE] Automated fix"
@@ -1307,7 +1287,7 @@ class BFEOrchestrator:
             commit_message=commit_message,
             pr_title=pr_title,
             pr_body=pr_body,
-            trust_level=trust_level,
+            git_strategy=self.config.git_strategy,
             notify_fn=_notify_fn,
             push_enabled=self.config.push_fix_branch_enabled,
         )
@@ -1332,35 +1312,6 @@ class BFEOrchestrator:
         except Exception as e:
             logger.warning( f"Plan git references update failed: {e}" )
         return fix_result
-
-    def _resolve_trust_level( self ) -> int:
-        """
-        Return trust level 1-5 from the proxy, falling back to level 1 on failure.
-
-        Thin shim delegating to shared GitStrategist. Kept on BFEOrchestrator for
-        backwards compatibility with existing unit tests that call `orch._resolve_trust_level()`.
-
-        Ensures:
-            - Always returns int between 1 and 5
-            - Level 1 on any error (conservative default)
-        """
-        return GitStrategist.resolve_trust_level( self.proxy )
-
-    def _trust_fix_text( self, fix_result: FixResult ) -> Optional[ str ]:
-        """
-        Return the text whose category decides the git trust level, or None with earned trust off.
-
-        Requires:
-            - fix_result is a FixResult
-
-        Ensures:
-            - None when the earned-trust switch is off
-            - the selected fix's title and description when a fix is selected
-            - otherwise fix_result.details, since a verified fix's details name only the iteration
-        """
-        if not self._earned_trust: return None
-        if self.selected_fix is None: return fix_result.details
-        return f"{self.selected_fix.title}\n{self.selected_fix.description}"
 
     @staticmethod
     def _generate_slug( text: str ) -> str:

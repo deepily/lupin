@@ -279,11 +279,15 @@ def _load_bridge_object( path ):
           caller's existing parse-failure branch handles it
 
     Raises:
-        - json.JSONDecodeError for malformed JSON or JSON that is not an object
+        - json.JSONDecodeError for bytes that do not decode, malformed JSON or JSON that is not an object
         - OSError if the file cannot be read
     """
-    with open( path ) as f:
-        data = json.load( f )
+    try:
+        with open( path ) as f:
+            data = json.load( f )
+    except UnicodeDecodeError as e:
+        # A ValueError that no caller's ( JSONDecodeError, OSError ) branch catches.
+        raise json.JSONDecodeError( f"bridge is not text: {e.reason}", "", 0 ) from e
     if not isinstance( data, dict ):
         raise json.JSONDecodeError( "bridge JSON is not an object", "", 0 )
     return data
@@ -907,6 +911,7 @@ def iter_live_bridges():
         - skips a cc-{pid}.json whose pid is dead, when host pids can be trusted
         - skips a file that is unreadable or not JSON
         - all_ids = session_ids, then session_id, then stable_session_id, de-duplicated
+        - a session_ids value that is not a list counts as empty
         - yields in glob order
     """
     trust_host_pids = _can_trust_host_pids()
@@ -920,7 +925,8 @@ def iter_live_bridges():
         try:
             data = _load_bridge_object( path )
 
-            all_ids = list( data.get( "session_ids", [] ) )
+            known   = data.get( "session_ids" )
+            all_ids = list( known ) if isinstance( known, list ) else []
             for field in ( "session_id", "stable_session_id" ):
                 val = data.get( field, "" )
                 if val and val not in all_ids:
@@ -1302,7 +1308,7 @@ def find_active_speakerphone_sessions( exclude_session_id=None ):
     return results
 
 
-def get_speakerphone( session_id ):
+def get_speakerphone( session_id, missing_field=None ):
     """
     Read the `speakerphone_on` flag from the bridge file for a given session_id.
 
@@ -1311,16 +1317,18 @@ def get_speakerphone( session_id ):
 
     Requires:
         - session_id is a non-empty string (full UUID or 8-char prefix)
+        - missing_field is a bool or None
 
     Ensures:
         - Returns True only if bridge file exists and speakerphone_on is truthy
-        - Returns mode-aware default if bridge exists but field is missing
-          (v1 bridges, freshly-created bridges)
+        - If the bridge exists but the field is missing (v1 bridges, freshly-created bridges),
+          returns missing_field, or the mode-aware default when missing_field is None
         - Returns False on any failure (missing bridge, parse error)
         - Never raises exceptions
 
     Args:
         session_id: Session ID to look up
+        missing_field: What a bridge with no `speakerphone_on` field reads as
 
     Returns:
         bool: True if speakerphone is on, False otherwise
@@ -1331,8 +1339,39 @@ def get_speakerphone( session_id ):
 
     try:
         data = _load_bridge_object( path )
-        return bool( data.get( "speakerphone_on", _get_default_speakerphone() ) )
+        if "speakerphone_on" in data: return bool( data[ "speakerphone_on" ] )
+        return _get_default_speakerphone() if missing_field is None else missing_field
     except ( json.JSONDecodeError, OSError ):
+        return False
+
+
+def set_bridge_field( session_id, key, value, skip_unchanged=False ):
+    """
+    Write one field to a session's bridge file, keeping every other field.
+
+    Requires:
+        - session_id is a string (full UUID or 8-char prefix)
+        - key is the bridge field name
+        - value is JSON-serializable and is stored as given
+
+    Ensures:
+        - returns True when the bridge was found and atomic_write_json succeeded
+        - returns False for a missing bridge, a parse error, an unreadable file or a failed write
+        - never creates a bridge and never raises
+        - with skip_unchanged, a field already holding this value in this type is not written
+          again, so the file's mtime does not move, and the answer is True
+    """
+    try:
+        # Inside the try: the lookup reads every bridge, and one that is not UTF-8 raises there.
+        path = find_session_path_by_id( session_id )
+        if not path:
+            return False
+        data = _load_bridge_object( path )
+        if skip_unchanged and key in data and type( data[ key ] ) is type( value ) and data[ key ] == value:
+            return True
+        data[ key ] = value
+        return atomic_write_json( path, data )
+    except ( ValueError, OSError ):
         return False
 
 
@@ -1402,16 +1441,7 @@ def set_manager_figure_implicit( session_id, flag ):
     Returns:
         bool: True on successful write, False otherwise
     """
-    path = find_session_path_by_id( session_id )
-    if not path:
-        return False
-
-    try:
-        data = _load_bridge_object( path )
-        data[ MANAGER_FIGURE_BRIDGE_FIELD ] = bool( flag )
-        return atomic_write_json( path, data )
-    except ( json.JSONDecodeError, OSError ):
-        return False
+    return set_bridge_field( session_id, MANAGER_FIGURE_BRIDGE_FIELD, bool( flag ) )
 
 
 def get_last_autonarrated_turn_id( session_id ):
@@ -1468,15 +1498,7 @@ def set_last_autonarrated_turn_id( session_id, turn_id ):
     Returns:
         bool: True on successful write
     """
-    path = find_session_path_by_id( session_id )
-    if not path:
-        return False
-    try:
-        data = _load_bridge_object( path )
-        data[ "last_autonarrated_turn_id" ] = str( turn_id )
-        return atomic_write_json( path, data )
-    except ( json.JSONDecodeError, OSError ):
-        return False
+    return set_bridge_field( session_id, "last_autonarrated_turn_id", str( turn_id ) )
 
 
 def _get_dict_field( session_id, key ):
@@ -1521,15 +1543,7 @@ def _set_str_field( session_id, key, value ):
     """
     if not session_id or not value:
         return False
-    path = find_session_path_by_id( session_id )
-    if not path:
-        return False
-    try:
-        data = _load_bridge_object( path )
-        data[ key ] = str( value )
-        return atomic_write_json( path, data )
-    except ( json.JSONDecodeError, OSError ):
-        return False
+    return set_bridge_field( session_id, key, str( value ) )
 
 
 def set_owner_user_id( session_id, owner_user_id ):
@@ -1645,16 +1659,7 @@ def set_voice_persona( session_id, persona ):
     Returns:
         bool: True on successful write, False otherwise
     """
-    path = find_session_path_by_id( session_id )
-    if not path:
-        return False
-
-    try:
-        data = _load_bridge_object( path )
-        data[ "voice_persona" ] = persona
-        return atomic_write_json( path, data )
-    except ( json.JSONDecodeError, OSError ):
-        return False
+    return set_bridge_field( session_id, "voice_persona", persona )
 
 
 def get_idle_detection( session_id ):

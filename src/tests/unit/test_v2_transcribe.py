@@ -79,7 +79,7 @@ def _post( client, filename="reply.ogg", content=b"\1" * UPLOAD_BYTES ):
 
 def _pin_stt_ms( monkeypatch, span_seconds=0.1234 ):
     ticks = iter( [ 50.0, 50.0 + span_seconds ] )
-    monkeypatch.setattr( v2_ask, "time", types.SimpleNamespace( perf_counter=lambda: next( ticks ) ) )
+    monkeypatch.setattr( speech, "time", types.SimpleNamespace( perf_counter=lambda: next( ticks ) ) )
 
 
 # ────────────────────────────────────────────────────────────── the body
@@ -107,7 +107,7 @@ def test_no_ask_flow_is_needed_so_a_disabled_v2_flow_does_not_block_it( tmp_path
 
 def test_io_row_names_this_door( tmp_path, io_rows ):
     _post( TestClient( _app( FakeProvider(), str( tmp_path ) ) ) )
-    assert io_rows == [ { "input_type": "stt_transcribe", "input": TRANSCRIPT, "output_raw": TRANSCRIPT, "output_final": TRANSCRIPT } ]
+    assert io_rows == [ { "input_type": "stt_transcribe", "input": TRANSCRIPT, "output_raw": TRANSCRIPT, "output_final": TRANSCRIPT, "user": USER } ]
 
 
 # ────────────────────────────────────────────────────────────── the file
@@ -178,6 +178,17 @@ def test_503_with_retry_after_on_gpu_oom( tmp_path, io_rows ):
     assert os.listdir( tmp_path ) == []
 
 
+def test_502_naming_the_upstream_when_the_model_server_answers_a_5xx( tmp_path, io_rows ):
+    """An upstream 5xx is a 502 that names the upstream status and reason."""
+    from cosa.memory.speech_to_text_provider import ModelServerHTTPError
+    upstream = ModelServerHTTPError( "SpeechToTextProvider HTTP returned 500 from x: Internal Server Error",
+                                     status_code=500, reason="Internal Server Error" )
+    resp = _post( TestClient( _app( FakeProvider( raises=upstream ), str( tmp_path ) ) ) )
+    assert resp.status_code == 502
+    assert resp.json() == { "detail": "The speech model server failed: it answered 500 (Internal Server Error)." }
+    assert os.listdir( tmp_path ) == []
+
+
 def test_500_on_a_transcribe_failure_sends_the_fixed_detail_and_no_exception_text( tmp_path, io_rows ):
     resp = _post( TestClient( _app( FakeProvider( raises=RuntimeError( "model server said secret-xyz" ) ), str( tmp_path ) ) ) )
     assert resp.status_code == 500
@@ -217,10 +228,20 @@ def test_500_when_reading_the_upload_fails( tmp_path, io_rows ):
 
 def test_transcribe_runs_through_run_in_threadpool( tmp_path, monkeypatch, io_rows ):
     calls = []
-    real  = v2_ask.run_in_threadpool
+    real  = speech.run_in_threadpool
     async def _spy( fn, *a, **k ):
         calls.append( fn )
         return await real( fn, *a, **k )
-    monkeypatch.setattr( v2_ask, "run_in_threadpool", _spy )
+    monkeypatch.setattr( speech, "run_in_threadpool", _spy )
     assert _post( TestClient( _app( FakeProvider(), str( tmp_path ) ) ) ).status_code == 200
     assert len( calls ) == 2, "transcribe and the io-row insert must both leave the event loop"
+
+
+@pytest.mark.parametrize( "raises, line", [
+    ( torch.cuda.OutOfMemoryError( "oom" ), "[ERROR] transcribe failed: CUDA out of memory (after retry)" ),
+    ( RuntimeError( "boom" ),               "[ERROR] transcribe failed: boom" ),
+] )
+def test_server_log_line_names_this_door( tmp_path, io_rows, capsys, raises, line ):
+    """The two doors share one step; each keeps its own log lines."""
+    _post( TestClient( _app( FakeProvider( raises=raises ), str( tmp_path ) ) ) )
+    assert line in capsys.readouterr().out.splitlines()

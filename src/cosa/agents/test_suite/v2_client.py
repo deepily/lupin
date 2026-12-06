@@ -20,7 +20,8 @@ TEST_SUITE_COMMAND = "agent router go to test suite"
 
 
 def submit_body( test_types, pytest_args=None, dry_run=False, auto_fix_on_failure=None,
-                 env_vars=None, scheduled_at=None, websocket_id=None, parent_id_hash=None ):
+                 env_vars=None, scheduled_at=None, websocket_id=None, parent_id_hash=None,
+                 repo=None, repo_ref=None, repo_base=None ):
     """
     Build the /api/v2/submit body for the test-suite command.
 
@@ -31,11 +32,15 @@ def submit_body( test_types, pytest_args=None, dry_run=False, auto_fix_on_failur
         - returns a /api/v2/submit body for the test-suite command
         - optional fields that are None or empty are omitted, exactly as the old callers did
         - auto_fix_on_failure False is kept, because False means "force off" and None means "INI default"
+        - repo, repo_ref and repo_base travel only when set; a repo other than lupin asks for its per-repo merge gate job
     """
     args = { "test_types": test_types, "dry_run": dry_run }
     if pytest_args:                       args[ "pytest_args" ]          = pytest_args
     if auto_fix_on_failure is not None:   args[ "auto_fix_on_failure" ]  = auto_fix_on_failure
     if env_vars:                          args[ "env_vars" ]             = env_vars
+    if repo:                              args[ "repo" ]                 = repo
+    if repo_ref:                          args[ "repo_ref" ]             = repo_ref
+    if repo_base:                         args[ "repo_base" ]            = repo_base
     body = { "command": TEST_SUITE_COMMAND, "args": args, "speak": False }
     if scheduled_at:    body[ "scheduled_at" ]    = scheduled_at
     if websocket_id:    body[ "websocket_id" ]    = websocket_id

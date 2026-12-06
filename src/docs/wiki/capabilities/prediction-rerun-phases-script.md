@@ -1,6 +1,6 @@
 ---
 capability: prediction-rerun-phases-script
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - scripts.rerun_phases_7_to_11.columns_of@a6abd7ddc5
   - scripts.rerun_phases_7_to_11.split_by_time@c463d499a5

@@ -14,7 +14,6 @@ import cosa.repo.symindex.spec as spec
 import cosa.utils.hook_link_tick as hlt
 from lupin_cli.claude_code.hooks.lib import heartbeat_hold
 from lupin_mcp import duplicate_check_daily as dcd
-from lupin_mcp import duplicate_check_filing as dcf
 
 REAL_ROOT = pathlib.Path( __file__ ).resolve().parents[ 3 ]
 
@@ -30,7 +29,7 @@ def test_index_spec_of_a_lupin_tree_keeps_its_package_script_and_skip_defaults( 
     assert found.dart_roots == ()
     assert found.module_base == found.root / "src"
     assert found.skip_parts == frozenset( { "tests", "migrations", ".venv", "vendor", "node_modules", "rnd", "__pycache__", ".git" } )
-    assert spec.LUPIN_PY_PACKAGES == ( "cosa", "lupin_cli", "lupin_mcp", "lupin_app", "lupin_arbiter_app", "lupin_model_server", "scripts" )
+    assert spec.LUPIN_PY_PACKAGES == ( "cosa", "lupin_cli", "lupin_mcp", "lupin_app", "lupin_arbiter_app", "lupin_model_server", "scripts", "code_health" )
     assert spec.LUPIN_JS_DIRS == ( "src/lupin_app/static/js", "src/scripts", "src/cosa/repo/symindex", "src/conf", "src/lupin_app/static/html" )
 
 
@@ -60,8 +59,7 @@ def test_the_duplicate_check_judge_model_is_read_from_its_ini_key_and_has_no_cod
 
 
 def test_task_store_adapter_callers_stamp_lupin_as_the_project():
-    """TaskStoreAdapter: the filing project and the librarian sender_project."""
-    assert dcf.PROJECT == "lupin"
+    """TaskStoreAdapter: the librarian's default sender_project."""
     seen = { }
     def post( base, key, path, payload ):
         seen.update( base=base, path=path, payload=payload )

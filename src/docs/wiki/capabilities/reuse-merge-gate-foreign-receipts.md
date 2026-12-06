@@ -1,6 +1,6 @@
 ---
 capability: reuse-merge-gate-foreign-receipts
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - lupin_mcp.reuse_merge_gate.sibling_data_dirs@3a551af2db
   - lupin_mcp.reuse_merge_gate.foreign_receipts@c8073ceb17

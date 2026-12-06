@@ -54,6 +54,7 @@ BASE_CANDIDATES  = ( "main", "origin/main" )                    # the branches a
 LOCALS_MARK      = "<locals>"                                # the index's mark of a function nested in a function; the gate does not count such a definition
 SINCE_KEY        = "reuse merge gate since"                  # a commit; only definitions and lines added after it are checked
 SEARCHED_SINCE_KEY = "reuse searched since"                     # a commit; only rulings added after it need a `SEARCHED` line
+SHORTLIST_SINCE_KEY = "reuse shortlist since"                   # a commit; only rulings added after it need a `SEARCHED` line per shortlisted candidate
 BASE_KEY         = "reuse merge gate base"                   # the branches to measure from, separated by spaces; the nearest merge base wins
 SHA_RE           = re.compile( r"[0-9a-f]{7,40}" )
 HUNK_RE          = re.compile( r"^@@ -\S+ \+(\d+)(?:,\d+)? @@" )          # the first line a hunk adds, in the new file
@@ -95,16 +96,28 @@ def read_since( ini, key=SINCE_KEY ):
 
     Requires:
         - ini is a configuration file path, or None for the default file
-        - key is SINCE_KEY or SEARCHED_SINCE_KEY
+        - key is SINCE_KEY, SEARCHED_SINCE_KEY or SHORTLIST_SINCE_KEY
     Ensures:
         - returns the commit text the key holds, or None when the key is absent, doubled, unreadable or empty
     Raises:
         - ValueError when the key holds something that is not a hexadecimal commit
     """
-    raw = fleet_cap_ini_io.read_value_from_disk( ini if ini is not None else gate.ini_path(), key )
-    if raw is None or not raw.strip(): return None
-    if not SHA_RE.fullmatch( raw.strip() ): raise ValueError( f"`{key}` holds {raw!r}, which is not a commit" )
-    return raw.strip()
+    return given_commit( key, fleet_cap_ini_io.read_value_from_disk( ini if ini is not None else gate.ini_path(), key ) )
+
+
+def given_commit( flag, text ):
+    """
+    Check a commit given on the command line or held by a key.
+
+    Ensures:
+        - returns None for None or blank text, else the stripped commit
+
+    Raises:
+        - ValueError naming the flag or key when the text is not a hexadecimal commit
+    """
+    if text is None or not text.strip(): return None
+    if not SHA_RE.fullmatch( text.strip() ): raise ValueError( f"`{flag}` holds {text!r}, which is not a commit" )
+    return text.strip()
 
 
 def resolve_base( root, names=None ):
@@ -201,17 +214,17 @@ def added_definition_ids( root, base_sha ):
     tree   = source_at.ensure_worktree( root, window[ "end" ], stem )
     try:
         held = daily.definitions_held_at_start( root, window, files, base_sha, stem.with_name( f"{stem.name}-base" ), lambda f, d: ( f, d[ "name" ] ) )
-        report = extract.extract_tree( tree, [ pathlib.Path( tree ) / f for f in files ], "new" )
+        report = extract.extract_tree( tree, [ pathlib.Path( tree ) / f for f in files ], "new", sym_paths.data_dir( root ) )
         if report[ "skipped_python" ]: raise ValueError( f"{', '.join( report[ 'skipped_python' ] )} did not parse, so its definitions cannot be listed" )
         extract.completeness( report )
         found = report[ "definitions" ]
         scripts = [ pathlib.Path( tree ) / f for f in files if f.endswith( sp.SCRIPT_SUFFIXES ) ]
         in_index = { ( d[ "file" ], d[ "name" ] ) for d in js_index.extract_js( tree, scripts ) }
     finally: daily.release( root, tree )
-    spec    = sp.spec_for( root )
+    spec    = sp.spec_for( root, *sp.repo_keys( root ) )
     records = [ { "lang": d[ "lang" ], "file": d[ "file" ], "name": d[ "name" ], "line": d[ "line" ],
                   "module": py_index.module_name( spec, spec.root / d[ "file" ] ) if d[ "lang" ] == "py" else "" }
-                for d in found if ( d[ "file" ], d[ "name" ] ) not in held and LOCALS_MARK not in d[ "name" ] and ( d[ "lang" ] == "py" or ( d[ "file" ], d[ "name" ] ) in in_index ) ]
+                for d in found if ( d[ "file" ], d[ "name" ] ) not in held and LOCALS_MARK not in d[ "name" ] and ( d[ "lang" ] != "ts" or ( d[ "file" ], d[ "name" ] ) in in_index ) ]
     records.sort( key=lambda r: ( r[ "file" ], r[ "line" ] ) )
     build._assign_ids( spec, records )
     return sorted( r[ "id" ] for r in records )
@@ -279,20 +292,23 @@ def name_foreign_receipts( verdicts, receipts, foreign, root ):
         v[ "reasons" ].append( f"receipt {m[ 'receipt' ]} was logged in {foreign[ m[ 'receipt' ] ]}'s call log, so it searched that repo; re-run check_exists with root set to {root}" )
 
 
-def run( root, base, diff_path, data_dir, log_dir, gating, since=None, searched_since=None, sibling_dirs=() ):
+def run( root, base, diff_path, data_dir, log_dir, gating, since=None, searched_since=None, sibling_dirs=(), shortlist_since=None, refusals_dir=None ):
     """
     Judge the outcome lines the branch adds, and the new definitions of a given diff.
 
     Requires:
-        - gating is True or False; since and searched_since are each a commit text or None
+        - gating is True or False; since, searched_since and shortlist_since are each a commit text or None
         - base is a branch name, a list of names, or None
         - diff_path is a symbol index diff file, or None for the definitions added_definition_ids finds
     Ensures:
         - a ruling on a definition with no `SEARCHED` line for it, in any added document, is one more entry of "missing"
+        - for a ruling added after `shortlist_since` (inside the `searched_since` stretch), so is each shortlisted candidate of a cited receipt with no `SEARCHED` line,
+          and each `SEARCHED` candidate that is neither shortlisted nor recorded by its search; with shortlist_since None no ruling is judged on its shortlist
         - only rulings and `SEARCHED` lines added after `searched_since` are read for that check, when it lies inside the stretch `since` leaves
         - returns { "refusals": [ { path, n, line, reasons } ], "missing": [ { symbol, reason } ], "lines": int, "definitions": int, "appended": int }
         - returns { "error": text } when the gate could not check: an unreadable or ill-shaped diff file, an unreadable call log, a diff with `algorithm_changed`, no base, or a record that could not be written
-        - refusals.jsonl in data_dir gains one record per judged line, once per document text
+        - refusals.jsonl in refusals_dir, or in data_dir when refusals_dir is None, gains one record per judged line, once per document text
+        - nothing is written to data_dir when refusals_dir is given, so a read-only data folder can be judged
         - the call log, searches and exclusions are read once for all documents
         - a refused line whose receipt is in the call log of a folder of sibling_dirs gains a reason naming that repo; sibling_dirs never makes a line pass
         - with `since` inside the branch, lines and definitions added before it are not read
@@ -302,6 +318,7 @@ def run( root, base, diff_path, data_dir, log_dir, gating, since=None, searched_
     try:
         sha     = effective_base( root, sha, since )
         s_sha   = effective_base( root, sha, searched_since, SEARCHED_SINCE_KEY )
+        l_sha   = effective_base( root, s_sha, shortlist_since, SHORTLIST_SINCE_KEY ) if shortlist_since is not None else None
         diff = json.loads( pathlib.Path( diff_path ).read_text( encoding="utf-8" ) ) if diff_path else { "added": added_definition_ids( root, sha ) }
         if not isinstance( diff, dict ) or not isinstance( diff.get( "added", [] ), list ): raise ValueError( f"{diff_path} is not a symbol index diff" )
         if "algorithm_changed" in diff: raise ValueError( f"{diff_path}: the pin algorithm changed, so the diff lists no definitions to check" )
@@ -318,7 +335,7 @@ def run( root, base, diff_path, data_dir, log_dir, gating, since=None, searched_
         name_foreign_receipts( verdicts, receipts, foreign, root )
         lines       += len( verdicts )
         try:
-            if verdicts: appended += rr.record( data_dir, text, verdicts )
+            if verdicts: appended += rr.record( refusals_dir or data_dir, text, verdicts )
         except OSError as e: return { "error": f"{type( e ).__name__}: {e}" }
         outcomes    += ro.parse_outcomes( text )
         for sym, rows in file_rulings.items(): rulings.setdefault( sym, [] ).extend( rows )
@@ -329,7 +346,16 @@ def run( root, base, diff_path, data_dir, log_dir, gating, since=None, searched_
     for text in s_files.values():
         for sym, rows in eg.parse_rulings( text ).items(): s_rulings.setdefault( sym, [] ).extend( rows )
         for sym, by_search in eg.parse_searched( text ).items(): searched.setdefault( sym, {} ).update( by_search )
-    missing = ro.missing_outcome_refusals( diff.get( "added", [] ), outcomes, rulings ) + ro.missing_searched_refusals( s_rulings, searched )
+    l_files = {} if l_sha is None else s_files if l_sha == s_sha else added_text_by_file( root, l_sha )
+    if l_files is None: return { "error": f"git could not diff {l_sha} against HEAD" }
+    l_rulings = {}
+    for text in l_files.values():
+        for sym, rows in eg.parse_rulings( text ).items(): l_rulings.setdefault( sym, [] ).extend( rows )
+    shortlists = { row[ "receipt" ]: eg.receipt_shortlist( data_dir, row[ "receipt" ] ) for rows in l_rulings.values() for row in rows }
+    candidates = { sid: found for grouped in ( eg.searches_by_symbol( records, data_dir ), searches ) for by_search in grouped.values() for sid, found in by_search.items() }   # by symbol finds an entry search, by receipt a check_exists one
+    missing    = ro.missing_outcome_refusals( diff.get( "added", [] ), outcomes, rulings )
+    missing   += ro.missing_searched_refusals( { sym: rows for sym, rows in s_rulings.items() if sym not in l_rulings }, searched, {}, {} )
+    missing   += ro.missing_searched_refusals( l_rulings, searched, shortlists, candidates )
     return { "refusals": refusals, "missing": missing, "lines": lines, "definitions": len( diff.get( "added", [] ) ), "appended": appended }
 
 
@@ -366,6 +392,9 @@ def main( argv=None, out=None ):
         - prints the summary block on `out` and returns 0, 1 or 3
         - returns 3 with the reason on `out`, and no summary block, when the gate could not check, so the job reads the run as not executed
         - returns 1 only when gating is true and a line is refused or a definition has no outcome line
+        - with --since-merge-base the since keys are not read, so every line and definition since the merge base is checked; the shortlist check needs a since commit, so it is off
+        - --since and --shortlist-since take the place of their keys, with or without --since-merge-base; that is how another repo's own commits reach the gate
+        - with --refusals-dir refusals.jsonl is written there, and the data folder is only read
     """
     ap = argparse.ArgumentParser( description="Judge the REUSE-OUTCOME lines a branch adds, for the merge pyramid." )
     ap.add_argument( "--root", default="." )
@@ -374,6 +403,10 @@ def main( argv=None, out=None ):
     ap.add_argument( "--data-dir", default=None )
     ap.add_argument( "--log-dir", default=None )
     ap.add_argument( "--ini", default=None, help="the configuration file holding `reuse review gating`" )
+    ap.add_argument( "--since-merge-base", action="store_true", help="check every line and definition the branch adds since its merge base, ignoring the since keys, which name Lupin commits. The :8000 per-repo job passes it for another repo" )
+    ap.add_argument( "--since", default=None, help="a commit after which lines and definitions are checked; read even with --since-merge-base. The :8000 per-repo job passes the repo's own key" )
+    ap.add_argument( "--shortlist-since", default=None, help="a commit after which SEARCHED lines are judged on the receipt's shortlist; read even with --since-merge-base. The :8000 per-repo job passes the repo's own key" )
+    ap.add_argument( "--refusals-dir", default=None, help="the folder refusals.jsonl is written to; default is the data folder. The :8000 per-repo job passes its run folder" )
     a    = ap.parse_args( argv )
     out  = out if out is not None else sys.stdout
     root = pathlib.Path( a.root ).resolve()
@@ -381,20 +414,28 @@ def main( argv=None, out=None ):
     if flag is None:
         print( f"REFUSING: `{gate.GATING_KEY}` could not be read. Nothing was checked.", file=out )
         return EXIT_NOT_CHECKED
-    try: since, searched_since = read_since( a.ini ), read_since( a.ini, SEARCHED_SINCE_KEY )
+    try:
+        since, searched_since, shortlist_since = ( None, None, None ) if a.since_merge_base else ( read_since( a.ini ), read_since( a.ini, SEARCHED_SINCE_KEY ), read_since( a.ini, SHORTLIST_SINCE_KEY ) )
+        since           = given_commit( "--since", a.since ) or since
+        shortlist_since = given_commit( "--shortlist-since", a.shortlist_since ) or shortlist_since
     except ValueError as e:
         print( f"REFUSING: {e}. Nothing was checked.", file=out )
         return EXIT_NOT_CHECKED
-    if flag and since is None:
+    if flag and since is None and not a.since_merge_base:
         print( f"REFUSING: `{gate.GATING_KEY}` is true and `{SINCE_KEY}` is empty, so the gate would check every definition back to the merge base."
                f" Set both in one commit. Nothing was checked.", file=out )
         return EXIT_NOT_CHECKED
-    if flag and searched_since is None:
+    if flag and searched_since is None and not a.since_merge_base:
         print( f"REFUSING: `{gate.GATING_KEY}` is true and `{SEARCHED_SINCE_KEY}` is empty, so the gate would demand a SEARCHED line of every ruling back to the merge base."
                f" Set it to the commit where the SEARCHED check starts. Nothing was checked.", file=out )
         return EXIT_NOT_CHECKED
-    data = pathlib.Path( a.data_dir or rr.default_data_dir( root ) )
-    try: data.mkdir( parents=True, exist_ok=True )
+    if flag and shortlist_since is None and not a.since_merge_base:
+        print( f"REFUSING: `{gate.GATING_KEY}` is true and `{SHORTLIST_SINCE_KEY}` is empty, so the gate would demand a SEARCHED line per shortlisted candidate of every ruling back to the merge base."
+               f" Set it to the commit where the shortlist check starts. Nothing was checked.", file=out )
+        return EXIT_NOT_CHECKED
+    data    = pathlib.Path( a.data_dir or rr.default_data_dir( root ) )
+    written = pathlib.Path( a.refusals_dir ) if a.refusals_dir else data
+    try: written.mkdir( parents=True, exist_ok=True )
     except OSError as e:
         print( f"REFUSING: {type( e ).__name__}: {e}. Nothing was checked.", file=out )
         return EXIT_NOT_CHECKED
@@ -402,7 +443,7 @@ def main( argv=None, out=None ):
     except ( *UNREADABLE, cand_errors.CandidateError ) as e:
         print( f"REFUSING: the other registered repos' call logs could not be found: {type( e ).__name__}: {e}. Nothing was checked.", file=out )
         return EXIT_NOT_CHECKED
-    result = run( root, a.base or read_names( a.ini ), a.diff, data, a.log_dir or data / "call-log", flag, since, searched_since, siblings )
+    result = run( root, a.base or read_names( a.ini ), a.diff, data, a.log_dir or data / "call-log", flag, since, searched_since, siblings, shortlist_since, written )
     if "error" in result:
         print( f"REFUSING: {result[ 'error' ]}. Nothing was checked.", file=out )
         return EXIT_NOT_CHECKED

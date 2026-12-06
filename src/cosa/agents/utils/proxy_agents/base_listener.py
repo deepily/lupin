@@ -10,7 +10,7 @@ Subclasses (notification proxy, decision proxy) pass their own
 subscribed_events list and on_event callback.
 
 Dependency Rule:
-    This module never imports from notification_proxy, decision_proxy, or swe_team.
+    This module never imports from notification_proxy or swe_team.
 
 References:
     - src/scripts/debug/debug_websocket_auth_validation.py (client pattern)
@@ -338,7 +338,6 @@ class BaseWebSocketListener:
                 print( f"  Email      : {self.email}" )
                 print( f"  User ID    : {self._user_id}" )
                 print( f"  Session ID : {self.session_id}" )
-                print( f"  Token      : {self._token}" )
                 print( "  " + "-" * 54 )
                 print( "" )
 

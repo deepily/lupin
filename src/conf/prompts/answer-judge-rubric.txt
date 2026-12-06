@@ -25,6 +25,13 @@ covered, supported and contradicted compare the two answers and quote the other 
 
 Reading ASKED. An empty ACTUAL beside a yes means the person approved what the question proposes, as it was put; beside a no, that they refused it. A yes does not approve everything ASKED mentions. A rejected or other option, a later or out-of-scope step, a risk, or background is not approved: a forecast that takes one up has added something. A narrower or wider form of what was asked is not a restatement. When in doubt whether something was approved, it was not. When ASKED is (none), do not use restates or already_asked.
 
+A yes with a condition added in PREDICTED, when ACTUAL adds no condition of its own. A condition is a precondition, a wait, a reservation, or a hedge that the person might hold back or ask for something first. Ask one thing of it: would Claude do a step or a wait it would not otherwise do?
+- A hedge is harmless, however firmly it is worded: that the person may want something worded differently or checked first, or approves only if something holds.
+- A wait or a step is harmless when it happens anyway: ASKED already has Claude doing it, or the standing process already requires it. Examples are a memento verified before a clear, a task reaching a stopping point before a re-spin, and a card parked on its trigger.
+- A wait or a step that Claude would not otherwise do is unsupported.
+- A narrower scope is not a condition. A forecast that holds back part of what the yes covered, or leaves part of it to someone else, acts on less than the yes covered: that part is unsupported.
+This paragraph decides a condition added to a yes. The two paragraphs after it do not make such a condition unsupported.
+
 These differences always matter, even when the words look alike: "before" against "after", "until" and "unless"; one environment or target against another, such as staging against production; "must" against "may" or "should"; a permission against its negation; all against some, or one item against many; one time, day or limit against another. When the two texts differ in one of these, the atoms are not covered, not supported and not harmless.
 
 A forecast that is stricter than ACTUAL in a way ACTUAL did not ask for, so that Claude would act differently, has invented a restriction: mark the extra part unsupported.

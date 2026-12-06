@@ -1,6 +1,6 @@
 ---
 capability: repo-tools-candidate-stage-and-resident
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.repo.symindex.candidates.candidate_stage.Stage@d96b26286b
   - cosa.repo.symindex.candidates.candidate_stage.build_stage@a4a5349bd4
@@ -8,7 +8,7 @@ pins:
   - cosa.repo.symindex.candidates.candidate_stage.protected_order@cc1ea209ad
   - cosa.repo.symindex.candidates.candidate_stage.shortlist_bytes@7871f266ef
   - cosa.repo.symindex.candidates.candidate_stage.replay@defe90f423
-  - cosa.repo.symindex.candidates.resident.ResidentSearch@6b5d50efaa
+  - cosa.repo.symindex.candidates.resident.ResidentSearch@0a831b2a01
   - cosa.repo.symindex.candidates.resident.trim_lists@9d506a25fc
 ---
 # Candidate stage and resident search
@@ -22,7 +22,7 @@ A stage is the lexical half of one lookup: two BM25 indexes, one over code field
 - `shortlist_bytes( result )` is the one serialisation: sorted-key UTF-8 JSON. `replay( need, stage, K, recorded, extra_lists )` recomputes and returns the sha256 when the bytes match, else raises `REPLAY_MISMATCH`.
 
 ## Resident search
-- `ResidentSearch( allowed_root, load_vectors, max_stages=2, max_vector_sets=2 )` holds stages and vector sets between lookups so each lookup costs one cosine pass per matrix. It reads no index folder.
+- `ResidentSearch( allowed_root, load_vectors, max_stages=2, max_vector_sets=2, extra_roots=() )` holds stages and vector sets between lookups so each lookup costs one cosine pass per matrix. It reads no index folder.
 - `put_stage( key, entries, purposes=None, fusion=None )` builds and holds a stage and returns `{ key, entries }`. A wrong shape raises `BAD_STAGE_UPLOAD`. The oldest stage is dropped beyond the limit.
-- `search( request )` needs `stage_key`, `need` and `K`. It raises `STAGE_UNKNOWN` for an unheld key and `PATH_REFUSED` for a vectors folder outside the allowed root. A held vector set is reloaded when its manifest's size or mtime changes. `expect_manifest_hash` that differs raises `VECTOR_SET_REPLACED`.
+- `search( request )` needs `stage_key`, `need` and `K`. It raises `STAGE_UNKNOWN` for an unheld key and `PATH_REFUSED` for a vectors folder outside the allowed root and every extra root. A held vector set is reloaded when its manifest's size or mtime changes. `expect_manifest_hash` that differs raises `VECTOR_SET_REPLACED`.
 - `trim_lists( result, head=20 )` cuts each source's list and scores to the first 20 and adds `list_sizes`. `search` applies it to every answer.

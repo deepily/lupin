@@ -34,8 +34,8 @@ const g = globalThis as unknown as G;
 const byId  = ( id: string ) => document.getElementById( id ) as HTMLElement;
 const flush = () => new Promise( ( r ) => setImmediate( r ) );
 
-const ROW_A = { job : "duplicate-check", title : "Duplicate check", schedule : "cron 0 10-22 * * *", key : "k-a", enabled : true,  honoured : true,  drift : false, last_changed_by : null, last_changed_at : null };
-const ROW_B = { job : "wiki-librarian",  title : "Wiki librarian",  schedule : "cron 17 10 * * *",   key : "k-b", enabled : false, honoured : true,  drift : false, last_changed_by : "rick@example.com", last_changed_at : "2026-11-13T19:30:00-05:00" };
+const ROW_A = { job : "duplicate-check-lupin", title : "Duplicate check", schedule : "cron 0 10-22 * * *", key : "k-a", enabled : true,  honoured : true,  drift : false, last_changed_by : null, last_changed_at : null };
+const ROW_B = { job : "wiki-librarian-lupin",  title : "Wiki librarian",  schedule : "cron 17 10 * * *",   key : "k-b", enabled : false, honoured : true,  drift : false, last_changed_by : "rick@example.com", last_changed_at : "2026-11-13T19:30:00-05:00" };
 const ROW_C = { job : "disk-report",     title : "Disk report",     schedule : "cron 0 19 * * 0",    key : "k-c", enabled : null,  honoured : true,  drift : false, last_changed_by : null, last_changed_at : null };
 
 const clone = <T,>( v: T ): T => JSON.parse( JSON.stringify( v ) );
@@ -106,12 +106,12 @@ test( "on load the list asks both doors, draws a switch on each job's second lin
   await load();
   assert.deepEqual( calls.map( ( c ) => c.url ).sort(), [ "/api/cron-jobs", "/api/jobs/summary" ] );
   assert.equal( items().length, 3 );
-  assert.deepEqual( [ "duplicate-check", "wiki-librarian", "disk-report" ].map( stateOf ), [ "ON", "OFF", "UNKNOWN" ] );
+  assert.deepEqual( [ "duplicate-check-lupin", "wiki-librarian-lupin", "disk-report" ].map( stateOf ), [ "ON", "OFF", "UNKNOWN" ] );
   assert.equal( byId( "background-jobs-count" ).textContent, "23 (1 off)" );
-  assert.equal( item( "duplicate-check" ).querySelector( "[data-testid=cron-schedule]" )!.textContent, "cron 0 10-22 * * *" );
-  assert.equal( item( "duplicate-check" ).querySelector( "[data-testid=cron-changed]" )!.textContent, "not reported" );
-  assert.equal( item( "wiki-librarian" ).querySelector( "[data-testid=cron-changed]" )!.textContent, "rick@example.com, 2026-11-13 19:30" );
-  assert.equal( item( "duplicate-check" ).parentElement!.getAttribute( "data-testid" ), "jobs-line2", "the switch is on line 2" );
+  assert.equal( item( "duplicate-check-lupin" ).querySelector( "[data-testid=cron-schedule]" )!.textContent, "cron 0 10-22 * * *" );
+  assert.equal( item( "duplicate-check-lupin" ).querySelector( "[data-testid=cron-changed]" )!.textContent, "not reported" );
+  assert.equal( item( "wiki-librarian-lupin" ).querySelector( "[data-testid=cron-changed]" )!.textContent, "rick@example.com, 2026-11-13 19:30" );
+  assert.equal( item( "duplicate-check-lupin" ).parentElement!.getAttribute( "data-testid" ), "jobs-line2", "the switch is on line 2" );
   assert.equal( errorOf().hidden, true );
   assert.equal( timers.length, 1 );
   timers[ 0 ]!(); await flush();
@@ -120,9 +120,9 @@ test( "on load the list asks both doors, draws a switch on each job's second lin
 
 test( "an administrator sees live buttons; an unknown switch has none to flip", async () => {
   await load();
-  assert.equal( flipButton( "duplicate-check" ).disabled, false );
-  assert.equal( flipButton( "duplicate-check" ).textContent, "Turn off" );
-  assert.equal( flipButton( "wiki-librarian" ).textContent, "Turn on" );
+  assert.equal( flipButton( "duplicate-check-lupin" ).disabled, false );
+  assert.equal( flipButton( "duplicate-check-lupin" ).textContent, "Turn off" );
+  assert.equal( flipButton( "wiki-librarian-lupin" ).textContent, "Turn on" );
   assert.equal( flipButton( "disk-report" ).disabled, true );
   assert.match( byId( "background-jobs-container" ).querySelector( "[data-testid=cron-note]" )!.textContent as string, /^Flipping a switch takes effect/ );
 } );
@@ -132,24 +132,24 @@ test( "anyone who is not an administrator sees every button disabled and a read-
   await load();
   assert.ok( items().every( ( i ) => ( i.querySelector( "[data-testid=cron-flip]" ) as HTMLButtonElement ).disabled ) );
   assert.match( byId( "background-jobs-container" ).querySelector( "[data-testid=cron-note]" )!.textContent as string, /^Read-only/ );
-  flipButton( "duplicate-check" ).click(); await flush();
+  flipButton( "duplicate-check-lupin" ).click(); await flush();
   assert.equal( calls.filter( ( c ) => c.opts?.method === "PUT" ).length, 0 );
 } );
 
 test( "a click sends PUT with the opposite state and the bearer token, then draws the row the server returned, with its second line still open", async () => {
   await load();
-  ( byId( "background-jobs-container" ).querySelector( "[data-job=duplicate-check] [data-testid=jobs-disclose]" ) as HTMLElement ).click();
-  flipButton( "duplicate-check" ).click(); await flush();
+  ( byId( "background-jobs-container" ).querySelector( "[data-job=duplicate-check-lupin] [data-testid=jobs-disclose]" ) as HTMLElement ).click();
+  flipButton( "duplicate-check-lupin" ).click(); await flush();
   const put = calls.find( ( c ) => c.opts?.method === "PUT" )!;
-  assert.equal( put.url, "/api/cron-jobs/duplicate-check/enabled" );
+  assert.equal( put.url, "/api/cron-jobs/duplicate-check-lupin/enabled" );
   assert.deepEqual( JSON.parse( put.opts!.body as string ), { on : false } );
   assert.equal( put.opts!.headers![ "Authorization" ], "Bearer tok" );
   assert.equal( put.opts!.headers![ "Content-Type" ], "application/json" );
-  assert.equal( stateOf( "duplicate-check" ), "OFF" );
+  assert.equal( stateOf( "duplicate-check-lupin" ), "OFF" );
   assert.equal( byId( "background-jobs-count" ).textContent, "23 (2 off)" );
-  assert.equal( item( "duplicate-check" ).querySelector( "[data-testid=cron-changed]" )!.textContent, "rick@example.com, 2026-11-13 20:00" );
-  assert.equal( ( item( "duplicate-check" ).closest( "[data-testid=jobs-panel]" ) as HTMLElement ).hidden, false, "the row flipped from stays open" );
-  flipButton( "wiki-librarian" ).click(); await flush();
+  assert.equal( item( "duplicate-check-lupin" ).querySelector( "[data-testid=cron-changed]" )!.textContent, "rick@example.com, 2026-11-13 20:00" );
+  assert.equal( ( item( "duplicate-check-lupin" ).closest( "[data-testid=jobs-panel]" ) as HTMLElement ).hidden, false, "the row flipped from stays open" );
+  flipButton( "wiki-librarian-lupin" ).click(); await flush();
   assert.deepEqual( JSON.parse( calls.filter( ( c ) => c.opts?.method === "PUT" )[ 1 ]!.opts!.body as string ), { on : true } );
 } );
 
@@ -160,22 +160,22 @@ test( "a refused flip says why on the row and leaves the state alone", async () 
     [ 422, "on must be a boolean", /^on must be a boolean/ ], [ 422, null, /HTTP 422/ ], [ 500, null, /HTTP 500/ ],
   ] as Array<[ number, string | null, RegExp ]> ) {
     putReply = () => ( { ok : false, status, json : async () => ( detail === null ? {} : { detail } ) } );
-    flipButton( "duplicate-check" ).click(); await flush();
-    const note = item( "duplicate-check" ).querySelector( "[data-testid=cron-error]" ) as HTMLElement;
+    flipButton( "duplicate-check-lupin" ).click(); await flush();
+    const note = item( "duplicate-check-lupin" ).querySelector( "[data-testid=cron-error]" ) as HTMLElement;
     assert.match( note.textContent as string, expected );
     assert.equal( note.hidden, false );
-    assert.equal( stateOf( "duplicate-check" ), "ON" );
+    assert.equal( stateOf( "duplicate-check-lupin" ), "ON" );
   }
   putReply = () => ( { ok : false, status : 500, json : async () => { throw new Error( "not json" ); } } );
-  flipButton( "duplicate-check" ).click(); await flush();
-  assert.match( item( "duplicate-check" ).querySelector( "[data-testid=cron-error]" )!.textContent as string, /HTTP 500/ );
+  flipButton( "duplicate-check-lupin" ).click(); await flush();
+  assert.match( item( "duplicate-check-lupin" ).querySelector( "[data-testid=cron-error]" )!.textContent as string, /HTTP 500/ );
 } );
 
 test( "a network failure on a flip is shown on the row", async () => {
   await load();
   g.fetch = async () => { throw new Error( "offline" ); };
-  flipButton( "duplicate-check" ).click(); await flush();
-  assert.match( item( "duplicate-check" ).querySelector( "[data-testid=cron-error]" )!.textContent as string, /^Flip failed: Error: offline/ );
+  flipButton( "duplicate-check-lupin" ).click(); await flush();
+  assert.match( item( "duplicate-check-lupin" ).querySelector( "[data-testid=cron-error]" )!.textContent as string, /^Flip failed: Error: offline/ );
 } );
 
 test( "a socket frame for a listed job redraws that row; a frame for an unknown job or a malformed frame changes nothing", async () => {
@@ -242,25 +242,25 @@ test( "text goes in through textContent: markup in a schedule is shown as text",
   listReply = () => ( { ok : true, status : 200, json : async () => ( { jobs : [ { ...ROW_A, schedule : "<img src=x onerror=alert(1)>" } ], caller_is_admin : true } ) } );
   await load();
   assert.equal( byId( "background-jobs-container" ).querySelectorAll( "img" ).length, 0 );
-  assert.equal( item( "duplicate-check" ).querySelector( "[data-testid=cron-schedule]" )!.textContent, "<img src=x onerror=alert(1)>" );
+  assert.equal( item( "duplicate-check-lupin" ).querySelector( "[data-testid=cron-schedule]" )!.textContent, "<img src=x onerror=alert(1)>" );
 } );
 
 test( "a job that does not read its switch says so and has its button disabled; a drifted row is marked", async () => {
   listReply = () => ( { ok : true, status : 200, json : async () => ( { jobs : [ { ...ROW_A, honoured : false }, { ...ROW_B, drift : true } ], caller_is_admin : true } ) } );
   await load();
-  assert.equal( item( "duplicate-check" ).querySelector( "[data-testid=cron-honoured]" )!.textContent, "does not read its switch yet" );
-  assert.equal( flipButton( "duplicate-check" ).disabled, true );
-  assert.equal( item( "duplicate-check" ).querySelectorAll( "[data-testid=cron-drift]" ).length, 0 );
-  assert.equal( item( "wiki-librarian" ).querySelector( "[data-testid=cron-honoured]" )!.textContent, "reads its switch" );
-  assert.equal( item( "wiki-librarian" ).querySelector( "[data-testid=cron-drift]" )!.textContent, "changed outside the endpoint" );
-  assert.equal( flipButton( "wiki-librarian" ).disabled, false );
+  assert.equal( item( "duplicate-check-lupin" ).querySelector( "[data-testid=cron-honoured]" )!.textContent, "does not read its switch yet" );
+  assert.equal( flipButton( "duplicate-check-lupin" ).disabled, true );
+  assert.equal( item( "duplicate-check-lupin" ).querySelectorAll( "[data-testid=cron-drift]" ).length, 0 );
+  assert.equal( item( "wiki-librarian-lupin" ).querySelector( "[data-testid=cron-honoured]" )!.textContent, "reads its switch" );
+  assert.equal( item( "wiki-librarian-lupin" ).querySelector( "[data-testid=cron-drift]" )!.textContent, "changed outside the endpoint" );
+  assert.equal( flipButton( "wiki-librarian-lupin" ).disabled, false );
 } );
 
 test( "a 409 that names the unread switch shows the server's words", async () => {
   await load();
   putReply = () => ( { ok : false, status : 409, json : async () => ( { detail : "'x' does not read its switch yet, so a flip would change nothing; nothing was written" } ) } );
-  flipButton( "duplicate-check" ).click(); await flush();
-  assert.match( item( "duplicate-check" ).querySelector( "[data-testid=cron-error]" )!.textContent as string, /^'x' does not read its switch yet/ );
+  flipButton( "duplicate-check-lupin" ).click(); await flush();
+  assert.match( item( "duplicate-check-lupin" ).querySelector( "[data-testid=cron-error]" )!.textContent as string, /^'x' does not read its switch yet/ );
 } );
 
 test( "a switch whose job the summary leaves out still gets its own row, marked NOT REPORTING", async () => {
@@ -282,7 +282,7 @@ const putCount = () => calls.filter( ( c ) => c.opts?.method === "PUT" ).length;
 test( "a row says whether its job reads the switch at each run or every tick", async () => {
   listReply = () => ( { ok : true, status : 200, json : async () => ( { jobs : [ { ...ROW_A, reads : "run" }, { ...ARBITER } ], caller_is_admin : true } ) } );
   await load();
-  assert.equal( item( "duplicate-check" ).querySelector( "[data-testid=cron-honoured]" )!.textContent, "reads its switch at each run" );
+  assert.equal( item( "duplicate-check-lupin" ).querySelector( "[data-testid=cron-honoured]" )!.textContent, "reads its switch at each run" );
   assert.equal( item( "fleet-arbiter" ).querySelector( "[data-testid=cron-honoured]" )!.textContent, "reads its switch every tick" );
 } );
 
@@ -291,8 +291,8 @@ test( "a switch the server could not read is a red row that says so, with no but
   assert.equal( item( "disk-report" ).classList.contains( "cron-unreadable" ), true );
   assert.match( item( "disk-report" ).querySelector( "[data-testid=cron-unreadable]" )!.textContent as string, /^switch unreadable: / );
   assert.equal( flipButton( "disk-report" ).disabled, true );
-  assert.equal( item( "duplicate-check" ).classList.contains( "cron-unreadable" ), false );
-  assert.equal( item( "duplicate-check" ).querySelectorAll( "[data-testid=cron-unreadable]" ).length, 0 );
+  assert.equal( item( "duplicate-check-lupin" ).classList.contains( "cron-unreadable" ), false );
+  assert.equal( item( "duplicate-check-lupin" ).querySelectorAll( "[data-testid=cron-unreadable]" ).length, 0 );
 } );
 
 test( "turning off an alarm job takes a confirming second click; the first sends nothing", async () => {

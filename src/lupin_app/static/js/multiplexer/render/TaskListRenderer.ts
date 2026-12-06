@@ -514,7 +514,7 @@ class TaskListRendererImpl implements TaskListRenderer {
 
     // The chips narrow what is on screen; `openTasks` stays whole (see `statusChips`).
     const shownTasks = filterTasksByChips( openTasks, this.statusChips );
-    this.setCountText( taskListCountText( shownTasks ) );
+    this.setCountText( taskListCountText( shownTasks, this.nowDateFn().getTime() ) );
 
     // Parity A-2 #7 — a query that came back short says so. Placed BEFORE the
     // rows are painted so the two never disagree about the same poll, and given
@@ -723,7 +723,7 @@ class TaskListRendererImpl implements TaskListRenderer {
     if ( this.lastGoodTasks !== null && this.lastGoodTasks.length > 0 ) {
       const model = groupTasksByOwner( this.lastGoodTasks );
       this.paintRows( indicator, renderTaskListTable( model, undefined, loadCollapsedOwners(), this.reassignTargets() ) );
-      this.setCountText( taskListCountText( this.lastGoodTasks ) );
+      this.setCountText( taskListCountText( this.lastGoodTasks, this.nowDateFn().getTime() ) );
     } else {
       this.container.replaceChildren( indicator, messageEl( "task-list", "task-list-empty", "No tasks loaded yet." ) );
       this.setCountText( "Live: 0" );

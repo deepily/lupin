@@ -1,6 +1,6 @@
 ---
 capability: question-vector-backfill-run
-pin_algorithm: py3.13.xaad549/ts5.9.3
+pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - scripts.backfill_missing_question_vectors.apply_plan@b258ed9909
   - scripts.backfill_missing_question_vectors.read_back@176c0635f6

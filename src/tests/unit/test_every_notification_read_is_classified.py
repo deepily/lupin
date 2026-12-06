@@ -34,8 +34,9 @@ WHAT EACH BUCKET ASSERTS
 🔴 THE DENOMINATOR IS `NotificationRepository`, AND THAT IS NOT EVERY NOTIFICATION READ
 IN THE TREE. `_query_bearing_methods` introspects this one class, so a read that goes
 straight to the ORM is invisible to it — not excused, just out of frame, and a guard that
-cannot state what it does not cover is telling you about its corpus. Three such reads
-exist (María, 2026-09-23), and each is immune for a reason of its own:
+cannot state what it does not cover is telling you about its corpus. Four such reads
+exist (María counted three; Rachel added the approved-job pass's), and each is
+immune for a reason of its own:
 
   routers/queues.py           `Notification.job_id == job_id`  — an ack is created with
                               no job_id, and `= NULL` matches nothing in SQL.
@@ -43,8 +44,11 @@ exist (María, 2026-09-23), and each is immune for a reason of its own:
                               NULL job_id joins no IN list.
   agents/heartbeat_arbiter/   `Notification.direction == "ai_to_ai"` — an ack is saved
   arbiter_job.py              ai_to_human, the create_notification default.
+  approved_jobs.py            `payload ->> 'kind' = 'approved_job'` (`startable_cards`) —
+                              only the approved-job ask door writes that kind, and an ack
+                              is not written by it.
 
-Two of the three lean on the SAME fact (an ack carries no job_id), so they fail together
+Two of the first three lean on the SAME fact (an ack carries no job_id), so they fail together
 or not at all. If a future ack ever carries a job_id, these three are where to look, and
 nothing in this file will point you there.
 
@@ -92,7 +96,7 @@ CLASSIFICATION = {
     "get_dm_inbox"                      : ( STRUCTURALLY_IMMUNE, "direction == ai_to_ai; an ack is saved ai_to_human (the create_notification default)" ),
     "get_answers_owed_for_persona"      : ( STRUCTURALLY_IMMUNE, "response_requested AND responded_at IS NOT NULL; an ack requests no response" ),
     "find_live_unpark_card"             : ( STRUCTURALLY_IMMUNE, "payload kind == unpark_ask, a column only the un-park mint writes on a question; AND response_requested, which an ack never sets. An ack carries neither" ),
-    "find_live_podcast_card"            : ( STRUCTURALLY_IMMUNE, "not shown to the user as messages, correspondents or a count: the ask door reads it once to name a card still waiting for the same file, and the 409 carries only the card id. Its own filters exclude acks too: payload kind == podcast_proxy_start, a column only the podcast proxy's ask door writes on a question; AND response_requested, which an ack never sets" ),
+    "find_live_podcast_card"            : ( STRUCTURALLY_IMMUNE, "not shown to the user as messages, correspondents or a count: the approved-job ask door reads it once to name a card still waiting for the same file, and the 409 carries only the card id. Its own filters exclude acks too: payload kind == approved_job with a job_kind, columns only that ask door writes on a question; AND response_requested, which an ack never sets" ),
     "get_pending_for_recipient"         : ( STRUCTURALLY_IMMUNE, "response-pending states an ack never enters" ),
     "get_expired_notifications"         : ( STRUCTURALLY_IMMUNE, "expires_at IS NOT NULL; an ack carries no expiry" ),
     "mark_expired"                      : ( STRUCTURALLY_IMMUNE, "acts on the expired set, which an ack never joins" ),
@@ -115,14 +119,27 @@ def _query_bearing_methods():
     The DENOMINATOR, derived rather than typed. Every public method DEFINED ON this class
     whose body touches `session.query`. Inherited BaseRepository methods are out of scope:
     they are generic CRUD over any model and carry no notification semantics.
+
+    A public read can also hand its query to a private helper it calls as `self._name(`.
+    The two conversation loads do this. Such a read stays in the frame, or the exclusion
+    would leave the guard's sight.
+    It records its own source plus each helper's, and `_renders_the_exclusion` wants the
+    clause in each def that queries. One helper cannot vouch for another.
     """
+    helpers = {
+        name : inspect.getsource( fn ) for name, fn in vars( NotificationRepository ).items()
+        if name.startswith( "_" ) and inspect.isfunction( fn ) and "session.query" in inspect.getsource( fn )
+    }
     found = {}
     for name, fn in vars( NotificationRepository ).items():
         if name.startswith( "_" ) or not inspect.isfunction( fn ):
             continue
-        source = inspect.getsource( fn )
+        source  = inspect.getsource( fn )
+        called  = [ helper for helper in helpers if f"self.{helper}(" in source ]
         if "session.query" in source:
             found[ name ] = source
+        elif called:
+            found[ name ] = "\n".join( [ textwrap.dedent( source ) ] + [ textwrap.dedent( helpers[ h ] ) for h in called ] )
     return found
 
 
@@ -145,7 +162,13 @@ def _renders_the_exclusion( source ):
     — which a docstring cannot contain and a comment cannot be.
     """
     tree = ast.parse( textwrap.dedent( source ) )
-    for node in ast.walk( tree ):
+    defs = [ n for n in tree.body if isinstance( n, ast.FunctionDef ) and "session.query" in ast.unparse( n ) ]
+    return bool( defs ) and all( _def_carries_the_call( node ) for node in defs )
+
+
+def _def_carries_the_call( func ):
+    """Say whether this def calls the ack exclusion on `type`."""
+    for node in ast.walk( func ):
         if not isinstance( node, ast.Call ):
             continue
         fn = node.func
@@ -331,4 +354,11 @@ class TestTheseChecksCanSeeAPositive:
         assert "update_state" not in _query_bearing_methods()
 
     def test_the_denominator_finder_finds_a_method_that_does_query( self ):
-        assert "get_sender_conversation" in _query_bearing_methods()
+        assert "get_sender_last_activities" in _query_bearing_methods()
+
+    def test_the_denominator_finder_follows_a_private_helper_and_carries_its_clause( self ):
+        """The conversation loads hold no `session.query` of their own; the helper they call does."""
+        found = _query_bearing_methods()
+        assert "session.query" not in inspect.getsource( NotificationRepository.get_sender_conversation )
+        assert _renders_the_exclusion( found[ "get_sender_conversation" ] )
+        assert _renders_the_exclusion( found[ "get_sender_conversations_by_date" ] )
