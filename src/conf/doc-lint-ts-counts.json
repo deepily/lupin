@@ -488,7 +488,7 @@
     "src/tests/unit/notifications_js/abstract_markdown_tables.test.ts": 43,
     "src/tests/unit/notifications_js/accordion_state_survives_the_trip_between_clients.test.ts": 253,
     "src/tests/unit/notifications_js/action_required_pane.test.ts": 4,
-    "src/tests/unit/notifications_js/action_required_self_content_click.test.ts": 33,
+    "src/tests/unit/notifications_js/action_required_self_content_click.test.ts": 32,
     "src/tests/unit/notifications_js/an_admin_page_load_counts_each_notification_once.test.ts": 4,
     "src/tests/unit/notifications_js/batch_prediction_prefill.test.ts": 7,
     "src/tests/unit/notifications_js/both_clients_issue_the_same_request_for_every_control.test.ts": 418,

@@ -450,7 +450,7 @@ test("card arriving over an open abstract: card in the slot on top, abstract kep
   assert.equal($("#content-pane-body").hidden, false);
   assert.match($("#content-pane-body").innerHTML, /ABSTRACT-KEPT/);
   // The body was not repainted: the same node is still there, so an iframe would not reload.
-  assert.equal($("#content-pane-body").firstChild, bodyBefore);
+  assert.ok($("#content-pane-body").firstChild === bodyBefore, "the body was not repainted");
   // The slot comes before the body, so the card renders on top.
   const slot = $("#content-pane-action-slot");
   assert.equal(slot.compareDocumentPosition($("#content-pane-body")) & Node.DOCUMENT_POSITION_FOLLOWING, Node.DOCUMENT_POSITION_FOLLOWING);
@@ -469,7 +469,7 @@ test("opening another abstract while the card shows loads it below, card untouch
   const widget = $("#content-pane-action-slot .ar-widget");
   clickEl($(".abstract-indicator"));
   assert.equal(store.isActionRequiredInPane(), true);
-  assert.equal($("#content-pane-action-slot .ar-widget"), widget);
+  assert.ok($("#content-pane-action-slot .ar-widget") === widget, "the card is the same node");
   assert.equal($("#content-pane-body").hidden, false);
   assert.match($("#content-pane-body").innerHTML, /details/);
 });
@@ -489,7 +489,7 @@ test("card answered: slot hidden, the content below takes the whole pane without
   assert.equal($("#content-pane-action-slot").hidden, true);
   assert.equal($("#content-pane-action-slot").children.length, 0);
   assert.equal($("#content-pane-body").hidden, false);
-  assert.equal($("#content-pane-body").querySelector("iframe"), frame);
+  assert.ok($("#content-pane-body").querySelector("iframe") === frame, "the iframe was not reloaded");
   assert.equal($("#content-pane-title").textContent, "Doc X");
   assert.equal($("#content-pane").hasAttribute("hidden"), false);
 });

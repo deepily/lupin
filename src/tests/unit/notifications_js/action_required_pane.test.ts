@@ -100,7 +100,7 @@ test( "enter over an open abstract: the body keeps it, visible below the card (r
 
   assert.ok( content.parentNode === slot );
   assert.equal( body.hidden, false );
-  assert.equal( body.firstChild, kept, "the body was not cleared or repainted" );
+  assert.ok( body.firstChild === kept, "the body was not cleared or repainted" );
   assert.equal( ui._renderedEntry, undefined );
   assert.equal( slot.compareDocumentPosition( body ) & 4, 4, "the slot comes before the body" );
 } );
@@ -152,7 +152,7 @@ test( "exit: the abstract below the card takes the whole pane, unrepainted, at t
   assert.ok( content.parentNode === section, "content back home" );
   assert.equal( slot.hidden, true );
   assert.equal( body.hidden, false );
-  assert.equal( body.firstChild, kept, "the entry was not repainted" );
+  assert.ok( body.firstChild === kept, "the entry was not repainted" );
   assert.equal( ( document.getElementById( "content-pane-title" ) as HTMLElement ).textContent, "Prior" );
   assert.equal( ui._paneSplitRatio, 0.72, "divider/ratio restored EXACTLY" );
   assert.equal( ui._closeCalled, undefined, "pane NOT closed (prior content restored instead)" );
