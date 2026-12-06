@@ -220,10 +220,21 @@ class TestCountByJobIds( _NRBase ):
 
 
 class TestDeleteBySender( _NRBase ):
-    def test_returns_deleted_count( self ):
-        self.session.query.return_value = _fq( delete=4 )
-        self.assertEqual( self.repo.delete_by_sender( "s", _RID ), 4 )
+    def test_returns_hidden_plus_deleted_count( self ):
+        q = _fq( update=2, delete=4 )
+        self.session.query.return_value = q
+        self.assertEqual( self.repo.delete_by_sender( "s", _RID ), 6 )
+        q.update.assert_called_once_with( { Notification.is_hidden: True }, synchronize_session="fetch" )
+        q.delete.assert_called_once_with( synchronize_session="fetch" )
         self.session.flush.assert_called_once_with()
+
+
+class TestApprovalCardKinds( unittest.TestCase ):
+    def test_the_kinds_kept_on_a_clear_are_the_kinds_the_card_makers_write( self ):
+        from cosa.rest.approved_jobs import APPROVED_CARD_KIND
+        from cosa.rest.db.repositories.notification_repository import APPROVAL_CARD_KINDS
+        from cosa.rest.task_promotion_gate import UNPARK_ASK_KIND
+        self.assertEqual( set( APPROVAL_CARD_KINDS ), { UNPARK_ASK_KIND, APPROVED_CARD_KIND } )
 
 
 class TestGetSenderConversationsByDate( _NRBase ):
@@ -339,19 +350,21 @@ class TestGetActiveConversation( _NRBase ):
 
 class TestBulkDeleteByUser( _NRBase ):
     def test_no_hours_no_exclude( self ):
-        self.session.query.return_value = _fq( count=3, delete=3 )
+        q = _fq( count=3, update=1, delete=2 )
+        self.session.query.return_value = q
         with patch( "builtins.print" ):
             self.assertEqual( self.repo.bulk_delete_by_user( "u@e.com", _RID ), 3 )
+        q.update.assert_called_once_with( { Notification.is_hidden: True }, synchronize_session="fetch" )
 
     def test_hours_and_exclude_truthy( self ):
-        self.session.query.return_value = _fq( count=2, delete=2 )
+        self.session.query.return_value = _fq( count=2, update=0, delete=2 )
         with patch( "builtins.print" ):
             self.assertEqual(
                 self.repo.bulk_delete_by_user( "u@e.com", _RID, hours=168, exclude_job_ids=[ "j1" ] ), 2
             )
 
     def test_exclude_empty_list_true_branch( self ):
-        self.session.query.return_value = _fq( count=0, delete=0 )
+        self.session.query.return_value = _fq( count=0, update=0, delete=0 )
         with patch( "builtins.print" ):
             self.assertEqual(
                 self.repo.bulk_delete_by_user( "u@e.com", _RID, exclude_job_ids=[] ), 0

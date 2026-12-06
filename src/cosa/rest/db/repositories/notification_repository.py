@@ -16,6 +16,10 @@ from cosa.rest.postgres_models import Notification, User
 from cosa.rest.db.repositories.base import BaseRepository
 from cosa.utils.notification_utils import is_dismissed
 
+# Cards a later request reads back by id: the task store reads an un-park card when a manager cites it, and the
+# approved-job door reads its card to start the job. Clearing a conversation hides these and keeps the row (bug cfb44e86).
+APPROVAL_CARD_KINDS = ( "unpark_ask", "approved_job" )
+
 
 class NotificationRepository( BaseRepository[Notification] ):
     """
@@ -1019,9 +1023,10 @@ class NotificationRepository( BaseRepository[Notification] ):
             - recipient_id: Valid user UUID
 
         Ensures:
-            - All notifications matching sender_id and recipient_id deleted
+            - All notifications matching sender_id and recipient_id are deleted, except approval cards
+            - an approval card (a payload kind in APPROVAL_CARD_KINDS) is hidden instead, so its id still resolves
             - With operator_email and session_recipient_id, the operator's messages to that session are deleted too
-            - Returns count of deleted notifications
+            - Returns the count of rows taken out of the conversation, hidden or deleted
 
         Returns:
             Number of notifications deleted
@@ -1035,10 +1040,12 @@ class NotificationRepository( BaseRepository[Notification] ):
                 )
                 print( f"Deleted {count} notifications" )
         """
-        deleted = self.session.query( Notification ).filter(
-            Notification.sender_id == sender_id,
-            Notification.recipient_id == recipient_id
-        ).delete()
+        deleted = self._hide_cards_and_delete_the_rest(
+            self.session.query( Notification ).filter(
+                Notification.sender_id == sender_id,
+                Notification.recipient_id == recipient_id
+            )
+        )
 
         sent = self._operator_message_criteria( sender_id, operator_email, session_recipient_id )
         if sent is not None:
@@ -1046,6 +1053,33 @@ class NotificationRepository( BaseRepository[Notification] ):
 
         self.session.flush()
         return deleted
+
+    @staticmethod
+    def _is_approval_card():
+        """
+        The condition that picks out an approval card.
+
+        Ensures:
+            - true for a row whose payload kind is in APPROVAL_CARD_KINDS
+            - false, never NULL, for a row with no payload or no kind, so negating it selects that row
+        """
+        return func.coalesce( Notification.payload[ "kind" ].astext, "" ).in_( APPROVAL_CARD_KINDS )
+
+    def _hide_cards_and_delete_the_rest( self, query ):
+        """
+        Take every row of a query out of view: hide the approval cards and delete the others.
+
+        Requires:
+            - query selects Notification rows
+
+        Ensures:
+            - each approval card in it has is_hidden set and is kept
+            - every other row in it is deleted
+            - returns the number of rows hidden plus the number deleted
+        """
+        hidden  = query.filter( self._is_approval_card() ).update( { Notification.is_hidden: True }, synchronize_session="fetch" )
+        deleted = query.filter( ~self._is_approval_card() ).delete( synchronize_session="fetch" )
+        return hidden + deleted
 
     @staticmethod
     def _operator_message_criteria( card_sender_id: str, operator_email: Optional[str], session_recipient_id: Optional[uuid.UUID] ) -> Optional[list]:
@@ -1483,9 +1517,9 @@ class NotificationRepository( BaseRepository[Notification] ):
               and whose job_id is not NULL (system notifications are "mine", not deleted)
 
         Ensures:
-            - All notifications matching filters are permanently deleted
+            - All notifications matching filters are permanently deleted, except approval cards, which are hidden
             - Without exclude_job_ids, the messages the user sent to sessions are deleted too
-            - Returns count of deleted notifications
+            - Returns the count of rows hidden or deleted
 
         Returns:
             Number of notifications deleted
@@ -1525,7 +1559,7 @@ class NotificationRepository( BaseRepository[Notification] ):
         count_before = query.count()
 
         # Delete matching notifications
-        deleted = query.delete( synchronize_session="fetch" )
+        deleted = self._hide_cards_and_delete_the_rest( query )
 
         self.session.flush()
 
