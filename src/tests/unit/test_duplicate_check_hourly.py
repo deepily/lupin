@@ -316,9 +316,15 @@ def test_the_store_count_is_none_when_the_store_cannot_be_read_in_full( monkeypa
     assert dd.live_rows_by_mark( { }, "k", Board( [ ], [ ], cut=True ) ) is None, "a truncated board is no answer"
     assert dd.live_rows_by_mark( { }, "k", Board( [ ], [ ], held_ok=False ) ) is None
     assert dd.live_rows_by_mark( { }, "k", Board( [ ], [ ], boom=True ) ) is None
-    stalled = Board( [ ], [ ] )
-    stalled.query_tasks = lambda settings, api_key, params: ( True, 200, { "tasks": [ ], "has_more": True } )
+    stalled, calls = Board( [ ], [ ] ), [ ]
+    def stalled_page( settings, api_key, params ):
+        """Ensures: answers "more pages, no rows" and records the call; a second call raises."""
+        calls.append( params )
+        if len( calls ) > 1: raise AssertionError( "the held read was asked twice: the pager is looping on a stalled page" )
+        return True, 200, { "tasks": [ ], "has_more": True }
+    stalled.query_tasks = stalled_page
     assert dd.live_rows_by_mark( { }, "k", stalled ) is None, "a held page that says has_more with no rows is a short read, not a count"
+    assert len( calls ) == 1, "the pager stops at the stalled page; the function swallows exceptions, so the count of calls is the witness"
     from lupin_cli.claude_code.hooks.lib import task_store_settings
     monkeypatch.setattr( task_store_settings, "load_task_store_settings", lambda: { } )
     assert dd.live_rows_by_mark( None, None, Board( [ ], [ ], boom=True ) ) is None, "settings are loaded when none are given, and a failing read gives no count"
