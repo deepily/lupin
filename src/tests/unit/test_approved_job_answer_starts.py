@@ -9,6 +9,7 @@ flow.submit. The periodic pass is not running: TestClient is used without its li
 answer door can start a card here.
 """
 
+import sys
 import threading
 import time
 import uuid
@@ -144,6 +145,9 @@ def world( monkeypatch, tmp_path ):
 
 def _world( monkeypatch, tmp_path ):
     from lupin_app.main import app
+    # NOW is read when the file is imported, but a card's expiry comes from the live clock. A run that
+    # reaches this file more than max_age (900 s) after collection would read every card as too old.
+    monkeypatch.setattr( sys.modules[ __name__ ], "NOW", datetime.now( timezone.utc ).replace( microsecond=0 ) )
     for _ in fake_no_forecast_row( monkeypatch ):
         root = tmp_path / "repo"
         ( root / "io" / "tmp" ).mkdir( parents=True )

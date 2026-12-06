@@ -992,7 +992,8 @@ def _submit_response_sync( notification_id, response_value, answered_by=None, in
         if not dismissed:
             from cosa.rest.approved_jobs import answer_door_refusal
             refusal = answer_door_refusal( card_kind, response_value, answered_by )
-            if refusal is not None: raise HTTPException( status_code=403, detail=refusal )
+            if refusal is not None:
+                raise HTTPException( status_code=403, detail=refusal )
 
         if dismissed:
             # Settled here, not by the client staying silent: a pending card would time out and take its default.
