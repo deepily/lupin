@@ -169,6 +169,26 @@ def test_configure_agy_refuses_a_binary_that_reports_no_version( agy_bin ):
     assert mt.TRANSPORT == "claude"
 
 
+@pytest.mark.parametrize( "version", [ "1.5.26", "9.9.9" ] )
+def test_configure_agy_refuses_a_version_whose_shapes_were_never_read( agy_bin, version ):
+    fake = FakeAgy( version=version )
+
+    with pytest.raises( ValueError, match=f"reports version '{re.escape( version )}', whose output shapes have not been read; known versions: 1.2.17, 1.5.25" ):
+        mt.configure_agy( agy_bin, runner=fake )
+
+    assert mt.TRANSPORT == "claude"
+    assert mt.AGY_PIN   is None
+    assert fake.calls   == []
+
+
+@pytest.mark.parametrize( "version", [ "1.2.17", "1.5.25" ] )
+def test_configure_agy_accepts_each_known_version( agy_bin, version ):
+    binding = mt.configure_agy( agy_bin, runner=FakeAgy( version=version ) )
+
+    assert binding.endswith( f"|version={version}|profile={PROFILE}" )
+    assert mt.AGY_VERSION == version
+
+
 def test_configure_claude_forgets_the_agy_pin( agy_bin ):
     mt.configure_agy( agy_bin, runner=FakeAgy() )
 
@@ -734,7 +754,7 @@ def write_stand_in( path ):
     """A real executable that answers --version, and otherwise echoes the prompt it read on stdin."""
     path.write_text(
         "#!/bin/sh\n"
-        "if [ \"$1\" = \"--version\" ]; then echo 9.9.9; exit 0; fi\n"
+        "if [ \"$1\" = \"--version\" ]; then echo 1.5.25; exit 0; fi\n"
         "python3 -c 'import json,sys; p=json.loads(sys.stdin.readline())[\"message\"][\"content\"]; "
         "print(json.dumps({\"event\":\"result\",\"result\":{\"conversation_id\":\"c\",\"status\":\"SUCCESS\","
         "\"response\":\"echo: \"+p,\"duration_seconds\":0.1,\"num_turns\":1,\"usage\":{\"total_tokens\":4}}}))'\n"
@@ -748,7 +768,7 @@ def test_with_a_real_process_the_version_is_read_and_the_joined_prompt_arrives_o
 
     binding = mt.configure_agy( str( binary ) )
 
-    assert binding.endswith( "|version=9.9.9|profile=" + PROFILE )
+    assert binding.endswith( "|version=1.5.25|profile=" + PROFILE )
     assert complete( "m", "système", "user \"text\"\nline two" ) == "echo: système\n\nuser \"text\"\nline two"
     assert mt.agy_usage_summary()[ "m" ][ "total_tokens" ] == 4
 
@@ -884,7 +904,7 @@ def test_a_ledger_written_under_one_agy_binary_is_refused_under_another( tmp_pat
     argv = cli_args( tmp_path, "--transport", "agy", "--agy-bin", agy_bin )
     assert cli.main( argv, agy_runner=FakeAgy( version="1.2.17" ) ) == 0
     capsys.readouterr()
-    second = FakeAgy( version="1.2.18" )
+    second = FakeAgy( version="1.5.25" )
 
     assert cli.main( argv, agy_runner=second ) == 2
 

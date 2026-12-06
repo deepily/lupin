@@ -37,4 +37,4 @@ pins:
 - A non-zero exit whose last 2,000 error characters carry `(code 503)` raises `AgyUnavailable`, a subclass. The match is on that text, not on the exit code.
 - With `pinned_fingerprint`, a changed binary raises `AgyBinaryChanged` before the call, and again after it when the binary changed while it ran.
 - `denied_actions` is always a list, empty when print mode refused nothing.
-- The fingerprint hashes no content, so a replacement with the same path, size and modification time goes unseen. The message and result shapes were read from agy 1.2.17 and again, unchanged, from 1.5.25; the `(code 503)` text from 1.2.17 only.
+- The fingerprint hashes no content, so a replacement with the same path, size and modification time goes unseen. The message and result shapes were read from agy 1.2.17 and again, unchanged, from 1.5.25; the `(code 503)` text from 1.2.17 only. `model_transport.configure_agy` refuses any version outside `KNOWN_AGY_VERSIONS`.

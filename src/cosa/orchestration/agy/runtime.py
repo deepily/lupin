@@ -48,6 +48,10 @@ from dataclasses import dataclass
 
 
 DEFAULT_AGY_BIN         = "agy"
+
+# The agy versions whose message and result shapes have been read. A run on any other version
+# is refused by model_transport.configure_agy until someone reads the shapes again.
+KNOWN_AGY_VERSIONS = ( "1.2.17", "1.5.25" )
 DEFAULT_TIMEOUT_SECONDS = 300
 
 # The outer subprocess timeout exceeds agy's own --print-timeout by this many seconds, so

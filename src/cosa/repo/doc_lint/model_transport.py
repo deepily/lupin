@@ -466,9 +466,11 @@ def configure_agy( agy_bin=agy_runtime.DEFAULT_AGY_BIN, runner=None ):
           the call profile. A ledger written under one binary, or under another call profile such
           as another agent definition, is refused
         - a binary that changes later stops the run: complete raises AgyBinaryChanged
+        - a version outside agy_runtime.KNOWN_AGY_VERSIONS is refused before anything is pinned
 
     Raises:
-        - ValueError if the binary cannot be found or does not report a version
+        - ValueError if the binary cannot be found, does not report a version, or reports a version
+          outside agy_runtime.KNOWN_AGY_VERSIONS
     """
     global TRANSPORT, AGY_BIN, AGY_PIN, AGY_VERSION, AGY_RUNNER, AGY_STOP
     try:
@@ -476,6 +478,8 @@ def configure_agy( agy_bin=agy_runtime.DEFAULT_AGY_BIN, runner=None ):
         pin     = agy_runtime.binary_fingerprint( agy_bin )
     except agy_runtime.AgyCallError as e:
         raise ValueError( f"agy binary {agy_bin!r} is not usable: {e}" ) from e
+    if version not in agy_runtime.KNOWN_AGY_VERSIONS:
+        raise ValueError( f"agy binary {agy_bin!r} reports version {version!r}, whose output shapes have not been read; known versions: {', '.join( agy_runtime.KNOWN_AGY_VERSIONS )}" )
     AGY_WAKE.clear()
     TRANSPORT   = "agy"
     AGY_BIN     = agy_bin
