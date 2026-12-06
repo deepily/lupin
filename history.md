@@ -8,6 +8,24 @@
 >
 > **Measure it, never quote this line**: `python3 -c "import io;n=len(io.open('history.md',encoding='utf-8').read());print(f'{n/4/1000:.1f}k tokens')"` · thresholds **17k WARNING · 19k CRITICAL · 25k limit**.
 
+## 2026.12.06 - Session c7ed636d (Cheech 🌿, build manager; skeleton crew, Tiberius reaped with memento) | v0.2.5 release: last fix, coverage at 100%, release notes, PR to main
+
+All on wip-v0.2.5. Rick approved the plan, the highlights and a conditional push go by card.
+- Overnight pyramid ts-929b4680 on f5f14bb95: 21,646 passed, 0 failed.
+- Coverage gate was inconclusive overnight (exit 2): no test-server coverage of `main.py`, and 7 unit failures in one file.
+- Server coverage captured: test container recreated with coverage on, websocket ts-d9282a6d 50/50, verdict ok.
+- The 7 failures: `test_approved_job_answer_starts.py` froze its clock at import; more than 900 s after collection every card read as too old.
+- Fix (Tiberius, `f03643dbc`): a fresh clock per test, and the 403 raise in `notifications.py` on its own line (Rick approved the app line).
+- Fix proven both ways: under a clock aged 1,000 s, the old code fails 7 and the fix passes 30.
+- Coverage by sum, no full re-run: last night's data, fresh `notifications.py` data (1,563 tests) and server data. Gate passed at 100.00%.
+- Quick gates on the tip passed: typecheck 3, stylelint 43, doclint 1,204, reuse 945. Census guards 2,595 passed.
+- Release notes for v0.2.5: README, WHATS-NEW, VERSION-HISTORY (v0.2.4 archived).
+- Onboarding guide `src/docs/code-health-onboarding.md` (`33f503654`), also copied to the test VM; hash verified.
+- Test promotion watched for Rick: clean in 3m26s; the VM runs `33f503654`.
+- Rick's INI changes committed alone: fleet size cap 14 → 3 (`f8aa46bd0`), skeleton crew on (`90575da3a`).
+- Next branch, Rick's name: `wip-v0.2.6-2026.12.06-dev-to-test-integrations`.
+- Files: history.md, README.md, WHATS-NEW.md, VERSION-HISTORY.md, src/docs/code-health-onboarding.md, src/docs/README.md, src/conf/lupin-app.ini.
+
 ## 2026.12.05 - Session c7ed636d (Cheech 🌿, build manager; crew Tiberius, Clayton, Krishna) | Mobile shadow audit built and measured; 51 test-setup failures fixed; branch frozen for the PR to main
 
 All on wip-v0.2.5, landed by cherry-pick of reviewed commits. The PR to main is tomorrow, after tonight's overnight pyramid.
