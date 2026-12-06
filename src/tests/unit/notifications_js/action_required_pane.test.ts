@@ -174,3 +174,42 @@ test( "enter: no-op when the slot is missing from the page", () => {
   assert.equal( ui._actionRequiredInPane, false );
   assert.ok( content.parentNode === section );
 } );
+
+test( "real _closeContentPane with the card in the pane clears only the content below; the pane stays open", () => {
+  const ui = newUI();
+  const { content, shell, pane, body, slot } = buildDOM();
+  ui._contentPaneHistory = [ { type: "abstract", payload: "**hi**", title: "Prior" } ];
+  ( ui._enterActionRequiredPaneMode as () => void ).call( ui );
+  body.innerHTML = "<p>ABSTRACT-BELOW</p>";
+  body.hidden    = false;
+
+  const Ctor = ( globalThis as Record<string, unknown> ).NotificationsUI as { prototype: Record<string, unknown> };
+  ( Ctor.prototype._closeContentPane as () => void ).call( ui );
+
+  assert.equal( pane.hidden, false, "the pane must stay open: the blocking card is in it" );
+  assert.ok( shell.classList.contains( "pane-open" ), "the split stays on" );
+  assert.ok( content.parentNode === slot, "the card stays in its slot" );
+  assert.equal( slot.hidden, false );
+  assert.equal( body.innerHTML, "", "the content below the card is cleared" );
+  assert.equal( body.hidden, true );
+  assert.equal( ( ui._contentPaneHistory as unknown[] ).length, 0 );
+  assert.equal( ( document.getElementById( "content-pane-title" ) as HTMLElement ).textContent, "Action Required" );
+  assert.equal( ui._actionRequiredInPane, true );
+} );
+
+test( "real exit with nothing below the card closes the pane through the real _closeContentPane", () => {
+  const ui = newUI();
+  const Ctor = ( globalThis as Record<string, unknown> ).NotificationsUI as { prototype: Record<string, unknown> };
+  ui._closeContentPane = Ctor.prototype._closeContentPane;   // the real method, not the stub
+  const { section, content, shell, pane, slot } = buildDOM();
+  ( ui._enterActionRequiredPaneMode as () => void ).call( ui );
+  assert.equal( pane.hidden, false );
+
+  ( ui._exitActionRequiredPaneMode as () => void ).call( ui );
+
+  assert.ok( content.parentNode === section, "the card is back home" );
+  assert.equal( slot.hidden, true );
+  assert.equal( pane.hidden, true, "no empty Action Required pane is left behind" );
+  assert.equal( shell.classList.contains( "pane-open" ), false );
+  assert.equal( ui._actionRequiredInPane, false );
+} );
