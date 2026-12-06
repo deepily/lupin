@@ -65,8 +65,8 @@ class TestConversationModeCacheHydration:
 
     def test_pre_seeded_cache_hydrates_toggle_visual( self, logged_in_page ):
         """
-        Pre-seeding localStorage with conversation_mode_active=True for a session
-        causes the toggle widget to render in the active state on page load.
+        Pre-seeding localStorage with conversation_mode_active=False for a session
+        causes the toggle widget to render in the quiet state on page load.
 
         This is the "instant render" promise: before the WebSocket conversation_mode_changed
         event arrives, the widget reflects last-known state from cache.
@@ -75,9 +75,10 @@ class TestConversationModeCacheHydration:
             - Authenticated session; the test stores its own send, so it needs no earlier sender
 
         Ensures:
-            - When a session_id has cached active=True, its .sender-conversation-mode-btn
-              has the .is-active class and the active icon of the page's mode:
-              📞 in solo mode, 🔊 in chorus mode
+            - When a session_id has cached active=False, its .sender-conversation-mode-btn
+              has no .is-active class and shows the quiet icon of the page's mode:
+              🔔 in solo mode, 🤭 in chorus mode. A session with no cache entry is active,
+              so only a cache that was read can turn it quiet
             - fails, rather than returning, when the planted card or its toggle is missing
         """
         page = logged_in_page
@@ -98,7 +99,7 @@ class TestConversationModeCacheHydration:
         assert sent.get( "notification_id" ), f"the plant stored nothing: {sent}"
         try:
             page.evaluate(
-                f"() => localStorage.setItem( 'notifications_conversation_modes', JSON.stringify( {json.dumps( {job: True} )} ) )"
+                f"() => localStorage.setItem( 'notifications_conversation_modes', JSON.stringify( {json.dumps( {job: False} )} ) )"
             )
             page.reload()
             page.wait_for_load_state( "networkidle" )
@@ -106,13 +107,13 @@ class TestConversationModeCacheHydration:
             toggle = page.locator( f'.sender-conversation-mode-btn[data-session-id="{job}"]' ).first
             toggle.wait_for( state="attached", timeout=5_000 )
 
-            # Active state: the mode's active icon + is-active class (solo 📞, chorus 🔊)
+            # Quiet state: the mode's quiet icon and no is-active class (solo 🔔, chorus 🤭)
             mode     = page.evaluate( "() => window.notificationsUI.ttsInteractionMode" )
-            expected = { "solo": "📞", "chorus": "🔊" }[ mode ]
+            expected = { "solo": "🔔", "chorus": "🤭" }[ mode ]
             text     = toggle.text_content().strip()
             classes  = toggle.get_attribute( "class" ) or ""
-            assert expected in text, f"active icon in {mode} mode is {expected}, shown {text!r}"
-            assert "is-active" in classes
+            assert expected in text, f"quiet icon in {mode} mode is {expected}, shown {text!r}"
+            assert "is-active" not in classes, "the cached quiet setting was not read"
         finally:
             clear_sender_set()
 
