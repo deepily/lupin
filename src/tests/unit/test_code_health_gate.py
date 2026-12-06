@@ -76,6 +76,32 @@ def test_a_finding_on_a_staged_markdown_line_refuses_with_3( tmp_path ):
     assert rc == gate.EXIT_REFUSED and "docs/page.md:3: caps:" in out
 
 
+VERY_LINE = "This is VERY important."
+
+
+@pytest.mark.parametrize( "marker, refused", [
+    ( "<!-- doc-lint: waive caps -- the vendor's heading is quoted as written -->", False ),
+    ( "<!--doc-lint:waive caps--quoted heading-->", False ),
+    ( "<!-- doc-lint: waive caps -- ok -->", True ),                                   # no word of three letters: waives nothing
+    ( "<!-- doc-lint: waive rhetoric -- the vendor's heading -->", True ),             # names another rule
+    ( "`<!-- doc-lint: waive caps -- the vendor's heading -->`", True ),               # in a code span it is text
+] )
+def test_a_staged_markdown_finding_is_dropped_only_by_a_same_line_waiver_with_a_reason( tmp_path, marker, refused ):
+    rc, out, _ = _gate( _repo( tmp_path, { "docs/page.md": f"# Page\n\n{VERY_LINE} {marker}\n" } ) )
+    assert ( rc == gate.EXIT_REFUSED ) is refused and ( "docs/page.md:3: caps:" in out ) is refused
+
+
+def test_a_waiver_covers_its_own_line_only( tmp_path ):
+    page = f"# Page\n\n{VERY_LINE} <!-- doc-lint: waive caps -- the vendor's heading -->\n\n{VERY_LINE}\n"
+    rc, out, _ = _gate( _repo( tmp_path, { "docs/page.md": page } ) )
+    assert rc == gate.EXIT_REFUSED and "docs/page.md:5: caps:" in out and "docs/page.md:3:" not in out
+
+
+def test_both_onboarded_repo_paths_lint_markdown_with_the_waivers_honoured():
+    from code_health.doc_lint import md_lint
+    assert dict( ( d, f ) for d, _, f in gate.LINTERS )[ "Markdown" ] is md_lint.lint_source_with_waivers
+
+
 def test_clean_files_other_kinds_out_of_scope_paths_and_deletions_pass( tmp_path ):
     repo = _repo( tmp_path, { "gone.md": "VERY\n", "lib/a.dart": GOOD_DART } )
     _git( repo, "commit", "-qm", "add" )

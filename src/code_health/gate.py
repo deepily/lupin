@@ -2,7 +2,8 @@
 Run the cheap commit gate inside a repository that Lupin onboarded.
 
 The installed pre-commit hook calls this module. It runs Lupin's own Dart and Markdown linters,
-through `cli.run_linter --staged --strict`, over the staged files of each kind. The word list
+through `cli.run_linter --staged --strict`, over the staged files of each kind.
+A Markdown finding whose line carries a `<!-- doc-lint: waive <rule> -- <reason> -->` marker is dropped. The word list
 comes from the Lupin checkout that holds this package, because the onboarded repo has none.
 
 Usage:
@@ -26,7 +27,7 @@ EXIT_OK        = 0
 EXIT_UNCHECKED = 2
 EXIT_REFUSED   = 3
 LINTERS        = ( ( "Dart doc comments", ( ".dart", ), dartdoc_lint.lint_source ),
-                   ( "Markdown", ( ".md", ), md_lint.lint_source ) )
+                   ( "Markdown", ( ".md", ), md_lint.lint_source_with_waivers ) )   # the repo's own Markdown gate honours its waive markers, so this one does too
 INI_REL        = "src/conf/lupin-app.ini"
 
 

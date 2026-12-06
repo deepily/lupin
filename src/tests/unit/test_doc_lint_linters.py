@@ -343,6 +343,31 @@ def test_md_lint_blanks_code_and_frontmatter_keeps_line_numbers_and_checks_prose
     assert [ f.rule for f in md_lint.lint_source( "docs/p.md", source ) ] == [ "caps" ]
 
 
+def test_md_lint_page_waivers_reads_the_onboarded_repo_marker_and_ignores_it_in_code():
+    page = "\n".join( [
+        "Line one. <!-- doc-lint: waive caps -- the vendor heading -->",
+        "Line two. <!-- doc-lint: waive caps -- ok -->",
+        "Line three. `<!-- doc-lint: waive caps -- quoted in code -->`",
+        "```",
+        "<!-- doc-lint: waive caps -- inside a fence -->",
+        "```",
+        "Line seven. <!-- doc-lint: waive rhetoric -- first --> <!-- doc-lint: waive caps -- second one -->",
+    ] )
+    assert md_lint.page_waivers( page ) == { ( 1, "caps" ): "the vendor heading", ( 7, "rhetoric" ): "first", ( 7, "caps" ): "second one" }
+
+
+def test_md_lint_with_waivers_drops_only_the_named_rule_on_the_marked_line( monkeypatch ):
+    page  = "# Page\n\nThis is VERY important. <!-- doc-lint: waive caps -- quoted heading -->\n\nThis is VERY important.\n"
+    found = [ Finding( "p.md", 3, "caps", "x" ), Finding( "p.md", 3, "rhetoric", "x" ), Finding( "p.md", 5, "caps", "x" ) ]
+    seen  = []
+    def lint( path, source, root=None, stats=None ):
+        seen.append( ( path, source, root ) )
+        return found
+    monkeypatch.setattr( md_lint, "lint_source", lint )
+    kept = md_lint.lint_source_with_waivers( "p.md", page, "/root" )
+    assert [ ( f.line, f.rule ) for f in kept ] == [ ( 3, "rhetoric" ), ( 5, "caps" ) ] and seen == [ ( "p.md", page, "/root" ) ]
+
+
 def test_md_lint_template_caps_by_page_kind():
     capability = "\n".join( [ "Line." ] * 41 )
     assert [ f.rule for f in md_lint.lint_source( "src/docs/wiki/capabilities/x.md", capability ) ] == [ "capability-length" ]
