@@ -43,6 +43,7 @@ from __future__ import annotations
 import time
 
 from .conftest import BASE_URL
+from .sender_set import clean_sender_set  # noqa: F401 -- autouse: every test here starts from an empty sender set
 
 
 # ---------------------------------------------------------------------------

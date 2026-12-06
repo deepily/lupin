@@ -17,6 +17,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 
 from .conftest import BASE_URL
+from .sender_set import clean_sender_set  # noqa: F401 -- autouse: every test here starts from an empty sender set
 
 PAINT_MS = 15_000
 

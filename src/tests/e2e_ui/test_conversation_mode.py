@@ -71,8 +71,8 @@ class TestConversationModeCacheHydration:
 
         Ensures:
             - When a session_id has cached active=True, its .sender-conversation-mode-btn
-              renders 📞 + .is-active class
-            - When cache active=False, renders 🔔 without .is-active class
+              has the .is-active class and the active icon of the page's mode:
+              📞 in solo mode, 🔊 in chorus mode
         """
         # Seed cache for an arbitrary session_id BEFORE first navigation
         logged_in_page.goto( f"{BASE_URL}/app/notifications?classic=1" )
@@ -103,10 +103,12 @@ class TestConversationModeCacheHydration:
             # Sender card may have been re-rendered without the session — skip
             return
 
-        # Active state: 📞 icon + is-active class
-        text = toggle.text_content().strip()
-        classes = toggle.get_attribute( "class" ) or ""
-        assert "📞" in text
+        # Active state: the mode's active icon + is-active class (solo 📞, chorus 🔊)
+        mode     = logged_in_page.evaluate( "() => window.notificationsUI.ttsInteractionMode" )
+        expected = { "solo": "📞", "chorus": "🔊" }[ mode ]
+        text     = toggle.text_content().strip()
+        classes  = toggle.get_attribute( "class" ) or ""
+        assert expected in text, f"active icon in {mode} mode is {expected}, shown {text!r}"
         assert "is-active" in classes
 
 
