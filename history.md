@@ -8,6 +8,24 @@
 >
 > **Measure it, never quote this line**: `python3 -c "import io;n=len(io.open('history.md',encoding='utf-8').read());print(f'{n/4/1000:.1f}k tokens')"` · thresholds **17k WARNING · 19k CRITICAL · 25k limit**.
 
+## 2026.12.05 - Session c7ed636d (Cheech 🌿, build manager; crew Tiberius, Clayton, Krishna) | Mobile shadow audit built and measured; 51 test-setup failures fixed; branch frozen for the PR to main
+
+All on wip-v0.2.5, landed by cherry-pick of reviewed commits. The PR to main is tomorrow, after tonight's overnight pyramid.
+- Shared shadow audit: per-repo settings and switch, a mobile job row, written by onboarding (`de6a2af47`).
+- Rick installed the mobile audit cron; its first run audited 4 lookups.
+- Mobile reuse measurement: the needs harness reads Dart (`253ba50b5`); the judge accepted 434 of 512 mobile test cases, against Lupin's 502 (`41703ed82..fd22ab701`).
+- Old mobile wiki lint removed (`0d73551b1`), leftover mobile constants removed (`dbdf3a522`).
+- Mobile shadow-audit limits raised on Rick's word: weekly cap 4 → 100, per-drain tokens 5M → 50M (`d1db760c4`).
+- Pyramid ts-4275e50e: 51 failures, all test setup, confirmed fixed by runs ts-b51c649e and ts-4f9aff80.
+- Setup fixes: E2E settings reseed, cosa reset stand-in, scopes test host-only (`46bc227f4`, `bc7111208`, `885fcd9a0`).
+- Leaked sender rows cleaned, with a proof test (`0d1c0dded..c8666e9fe`).
+- Last four: cosa embedding stand-in (`452eaba49`); three E2E tests start with no senders (`0ed04581a..bb7f080d9`).
+- Unpark cards: clearing a conversation hides approval cards instead of deleting them (`f71d02122`).
+- Reuse fixes from the duplicate check: four rows (`5644e76a6..69847f2a2`); folder-name repo lookup (`7e4db1485`); Markdown waive markers (`b0f864b15`).
+- Compose parity exemptions for the Dart test setup (`4a66322c1`); unit stand-in fix (`af83fdc76`).
+- Four archived crew branches checked and dropped; seven duplicate-check rows ruled.
+- Files: history.md; the rest arrived by cherry-pick of reviewed crew commits.
+
 ## 2026.12.04 - Session 0227ceb8 (Mr. Radio 🦉, build manager; crew Arnold, Maya, Pocholo, Rachel, Sam, all reaped with mementos) | AGY-to-Maria bridge live on the test VM; approved-job door finished; fixed promotion times; reuse shortlist gate; kernel sign-in setting
 
 All on wip-v0.2.5, landed by cherry-pick of reviewed commits, not pushed.
