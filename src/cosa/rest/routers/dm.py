@@ -3100,6 +3100,9 @@ def execute_dm_send(
 
     target_session_id = resolution[ "session_id" ]
     target_persona    = resolution.get( "persona_name" )
+    # A host-qualified address bound for another host is stored in the relay mailbox, not delivered.
+    # The 201 says so with `relayed: "pending"`; the relay reports how far it got (row 3529bce2).
+    relayed           = resolution.get( "relayed" ) is True
     # The CALLER's project drives the stamp when it sent one (row 12b5a766).
     # `build_sender_id` takes it as a second argument rather than resolving it:
     # asking the server to resolve the caller's project is the defect, not the
@@ -3136,7 +3139,7 @@ def execute_dm_send(
     # the experiment path (gate + suppressed grade + crash-safe corpus row).
     assignment = dm_experiment.assignment_at( arrival_utc )
     if assignment is not None:
-        return _execute_experiment(
+        return _mark_relayed( relayed, _execute_experiment(
             body                  = body,
             assignment            = assignment,
             arrival_utc           = arrival_utc,
@@ -3150,7 +3153,7 @@ def execute_dm_send(
             now_fn                = now_fn,
             grade_quality_fn      = grade_quality_fn,
             defer_grade_fn        = defer_grade_fn,
-        )
+        ) )
 
     # ── BASELINE (outside the experiment window) — and, since the two-arm pilot is
     # suspended, the ONLY live path. This is where the tutor runs.
@@ -3225,7 +3228,59 @@ def execute_dm_send(
         },
     )
 
+    return _mark_relayed( relayed, result )
+
+
+def _mark_relayed( relayed, result ):
+    """
+    Mark a successful send that went to the relay mailbox.
+
+    Ensures:
+        - when relayed is True and the result's http_status is below 400, sets result["relayed"] = "pending"
+        - returns the same result dict, otherwise unchanged
+    """
+    if relayed and result.get( "http_status", 500 ) < 400: result[ "relayed" ] = "pending"
     return result
+
+
+def make_dm_recipient_resolver( *, resolve_fn, settings ):
+    """
+    Route a host-qualified recipient before any name matching runs.
+
+    Requires:
+        - resolve_fn( recipient_session_id, recipient_persona, authenticated_user_id, allow_guess ) returns
+          the `_resolve_dm_recipient` result shape
+        - settings is the dict `dm_address.read_relay_settings` returns
+
+    Ensures:
+        - returns resolve( recipient_session_id, recipient_persona, authenticated_user_id )
+        - a supplied recipient_session_id keeps its precedence: resolve_fn is called as before
+        - a persona with no "@" is resolved exactly as before (allow_guess=True)
+        - a persona naming a remote host returns 200 addressed to the relay mailbox tag, with the address
+          kept whole as persona_name and `relayed: True`; resolve_fn is not called
+        - a persona naming this host is resolved by exact name only (allow_guess=False)
+        - any other "@" persona returns the 422 refusal from `route_recipient`; resolve_fn is not called
+    """
+    from cosa.rest.dm_address import route_recipient, ROUTE_RELAY, ROUTE_LOCAL
+
+    def _resolve( recipient_session_id, recipient_persona, authenticated_user_id ):
+        if recipient_session_id is not None:
+            return resolve_fn( recipient_session_id, recipient_persona, authenticated_user_id, True )
+        # Known limitation (Rick, 5 Dec 2026, row b05af934 ruling D1; the rethink is row 8b6b837e).
+        # "<persona>@<host label>" is a two-host stopgap: one remote host, the test VM, and one relay.
+        # A third host needs the addressing rethought: label allocation, chained or per-pair relays,
+        # and replies across more than one hop. This parser is not to grow a third host before that.
+        route = route_recipient( recipient_persona, settings )
+        if route is None:
+            return resolve_fn( None, recipient_persona, authenticated_user_id, True )
+        if route[ "route" ] == ROUTE_RELAY:
+            return { "http_status": 200, "session_id": route[ "session_id" ],
+                     "persona_name": route[ "persona_name" ], "relayed": True }
+        if route[ "route" ] == ROUTE_LOCAL:
+            return resolve_fn( None, route[ "persona" ], authenticated_user_id, False )
+        return { "http_status": route[ "http_status" ], "detail": route[ "detail" ] }
+
+    return _resolve
 
 
 async def _run_dm_send( body, authenticated_user_id, notification_queue ) -> JSONResponse:
@@ -3252,11 +3307,14 @@ async def _run_dm_send( body, authenticated_user_id, notification_queue ) -> JSO
         find_active_sessions, build_sender_id_for_cc,
     )
 
-    def _resolve( recipient_session_id, recipient_persona, authenticated_user_id ):
+    from cosa.rest.dm_address import read_relay_settings
+
+    def _resolve_here( recipient_session_id, recipient_persona, authenticated_user_id, allow_guess ):
         return _commons._resolve_dm_recipient(
             recipient_session_id             = recipient_session_id,
             recipient_persona                = recipient_persona,
             authenticated_user_id            = authenticated_user_id,
+            allow_guess                      = allow_guess,
             # require_persona=False so a null-persona worker (pool exhausted /
             # allocation raced) is still addressable by its session_id — it has
             # no persona name to resolve by, so excluding it makes it a black
@@ -3274,7 +3332,7 @@ async def _run_dm_send( body, authenticated_user_id, notification_queue ) -> JSO
         authenticated_user_id = authenticated_user_id,
         body                  = body,
         notification_queue    = notification_queue,
-        resolve_recipient_fn  = _resolve,
+        resolve_recipient_fn  = make_dm_recipient_resolver( resolve_fn=_resolve_here, settings=read_relay_settings() ),
         build_sender_id       = _make_sender_id_builder( build_sender_id_for_cc ),
         persist_fn            = _persist_dm_send_sync,
     )

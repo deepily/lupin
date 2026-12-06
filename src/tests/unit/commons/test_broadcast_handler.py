@@ -1040,3 +1040,40 @@ def test_unresolved_token_named_on_the_BOGUS_path(
     assert "UNRESOLVED @-MENTION" in announcement
     assert "@bogus" in announcement, "the failing mention must be NAMED, not merely flagged"
     assert result[ "status" ] == "completed-with-withheld"
+
+
+# ── Host-qualified mentions address nobody on this host (row 3529bce2) ──────────
+
+def test_directive_mentions_keeps_a_host_qualified_address_whole():
+    """An "@" glued to the name before it is part of the address, not a second mention."""
+    assert _directive_mentions( "@maria@test-vm: sync" ) == [ "maria@test-vm" ]
+    assert _directive_mentions( "@maria @test-vm: sync" ) == [ "maria", "test-vm" ]
+    assert _directive_mentions( "@mr radio@dev @Rio: sync" ) == [ "mr radio@dev", "Rio" ]
+    assert _directive_mentions( "@maria@: sync" ) is None
+
+
+def test_parse_body_host_qualified_directive_is_withheld_not_delivered_to_local_maria():
+    """Leak 2: "@maria@test-vm: sync" used to split in two and reach the local Maria."""
+    diagnostics = [ ]
+    default, matched, non_match = _parse_body( "@maria@test-vm: sync", "Maria", _ROSTER, diagnostics )
+    assert matched   == [ ]
+    assert default   == [ ]          # not read as prose and fanned out to everyone either
+    assert non_match == 1
+    assert diagnostics == [ { "kind": "host_qualified_mention", "line": "@maria@test-vm: sync",
+                              "mentions": [ "maria@test-vm" ] } ]
+
+
+def test_parse_body_host_qualified_directive_is_withheld_without_a_roster():
+    """The roster-blind legacy parse withholds it too."""
+    default, matched, non_match = _parse_body( "@maria@test-vm: sync", "Maria" )
+    assert ( default, matched, non_match ) == ( [ ], [ ], 1 )
+
+
+def test_parse_body_mixed_run_drops_only_the_qualified_mention():
+    """A bare local mention beside a qualified one is judged as before."""
+    default, matched, non_match = _parse_body( "@maria@test-vm @Tiberius: sync", "Tiberius", _ROSTER )
+    assert matched   == [ "@maria@test-vm @Tiberius: sync" ]
+    assert non_match == 0
+    default, matched, non_match = _parse_body( "@maria@test-vm @Tiberius: sync", "Maria", _ROSTER )
+    assert matched   == [ ]
+    assert non_match == 1

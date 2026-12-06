@@ -95,6 +95,7 @@ the listener does NOT trust the endpoint. Match → ack with
 where none match the local persona → ack with `status="skipped"` + no injection.
 """
 
+import re
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from lupin_mcp.commons_persona_matcher import match_persona
@@ -136,8 +137,9 @@ def _directive_mentions( stripped: str ) -> Optional[ List[ str ] ]:
     Return the persona-mention tokens of a persona-directive line, or None.
 
     A persona-directive is a leading PURE run of @-mention tokens terminated by a
-    colon: `@a @b @c: message`. Tokens are split on "@" (NOT whitespace) so
-    multi-word personas like "mr radio" survive. Anything else → None, so the
+    colon: `@a @b @c: message`. Tokens are split at each "@" that follows whitespace.
+    So multi-word personas like "mr radio" survive, and a host-qualified address like
+    "maria@test-vm" stays one token. Anything else → None, so the
     caller treats the line as a default (inject-to-all) — bias toward delivery.
 
     Requires:
@@ -150,6 +152,8 @@ def _directive_mentions( stripped: str ) -> Optional[ List[ str ] ]:
         - "ping foo@bar.com: x"             → None  (does not start with "@")
         - "@x" (no colon)                   → None
         - "@@x:" / "@ @x:"                  → None  (empty mention segment ⇒ malformed)
+        - "@maria@test-vm: x"               → ["maria@test-vm"]  (one host-qualified mention: an "@" with no
+          whitespace before it joins the address; a mention starts only at "@" after whitespace)
         - returns None whenever ANY candidate exceeds `_MAX_PERSONA_TOKEN_LEN`
           or contains `_SENTENCE_PUNCT` (treat as prose → DEFAULT delivery)
     """
@@ -159,8 +163,11 @@ def _directive_mentions( stripped: str ) -> Optional[ List[ str ] ]:
     if colon_idx == -1:
         return None
     pre        = stripped[ 1:colon_idx ]                       # drop leading "@", take up to first colon
-    candidates = [ seg.strip() for seg in pre.split( "@" ) ]   # split on "@" preserves multi-word names
-    if any( not c for c in candidates ):                      # empty segment ⇒ malformed mention run
+    # A new mention begins at an "@" that follows whitespace, so "@mr radio @rio:" is two mentions
+    # and multi-word names survive. An "@" glued to the text before it belongs to a host-qualified
+    # address, "maria@test-vm", which is one mention for another host (row 3529bce2).
+    candidates = [ seg.strip() for seg in re.split( r"\s@", pre ) ]
+    if any( not c or c.startswith( "@" ) or c.endswith( "@" ) for c in candidates ):   # an empty or stray "@" is malformed
         return None
     for c in candidates:
         if len( c ) > _MAX_PERSONA_TOKEN_LEN:                 # prose, not a persona token
@@ -278,6 +285,20 @@ def _parse_body(
         if any( m.lower() in _ALL_ALIASES for m in mentions ):
             default_lines.append( line )
             continue
+        # Host-qualified mentions (row 3529bce2). "@maria@test-vm: sync" names a seat on another host.
+        # A broadcast never crosses hosts, and this listener cannot know its own host label, so a
+        # qualified mention addresses nobody here. It must neither resolve to a local "maria" (the old
+        # split did exactly that) nor be read as prose and fanned out to everyone. A run of only
+        # qualified mentions is withheld and disclosed; in a mixed run they are dropped and the bare
+        # mentions are judged as before.
+        qualified = [ m for m in mentions if "@" in m ]
+        if qualified:
+            if diagnostics is not None:
+                diagnostics.append( { "kind": "host_qualified_mention", "line": line, "mentions": qualified } )
+            mentions = [ m for m in mentions if "@" not in m ]
+            if not mentions:
+                non_matching_directive_count += 1
+                continue
         # PROSE-CONTAMINATION GATE (bug ddd98ff2 / parent 841b3d21, 2026-07-18).
         # A mention token that STARTS WITH a real roster persona and then continues
         # into prose was never a directive — `find(":")` grabbed a colon further down
