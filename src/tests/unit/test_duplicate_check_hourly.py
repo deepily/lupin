@@ -302,10 +302,23 @@ def test_the_store_count_finds_the_rows_that_carry_the_mark_held_ones_included_a
     assert set( other.keys ) == { "own" }, "no key given: the client's own key is read once and used for every read"
 
 
+
+def test_the_held_rows_are_read_through_the_shared_pager( monkeypatch ):
+    from lupin_cli.claude_code.hooks.lib import task_store_client as tsc
+    seen = [ ]
+    real = tsc.query_all_pages
+    monkeypatch.setattr( tsc, "query_all_pages", lambda *a, **k: seen.append( ( a[ 2 ], k[ "query" ].__self__ ) ) or real( *a, **k ) )
+    board = Board( [ ], [ row( "d", "not_approved" ) ] )
+    assert dd.live_rows_by_mark( { }, "k", board ) == { "found": 1, "open": 1 }
+    assert seen == [ ( { "status": "not_approved", "project": "lupin" }, board ) ]
+
 def test_the_store_count_is_none_when_the_store_cannot_be_read_in_full( monkeypatch ):
     assert dd.live_rows_by_mark( { }, "k", Board( [ ], [ ], cut=True ) ) is None, "a truncated board is no answer"
     assert dd.live_rows_by_mark( { }, "k", Board( [ ], [ ], held_ok=False ) ) is None
     assert dd.live_rows_by_mark( { }, "k", Board( [ ], [ ], boom=True ) ) is None
+    stalled = Board( [ ], [ ] )
+    stalled.query_tasks = lambda settings, api_key, params: ( True, 200, { "tasks": [ ], "has_more": True } )
+    assert dd.live_rows_by_mark( { }, "k", stalled ) is None, "a held page that says has_more with no rows is a short read, not a count"
     from lupin_cli.claude_code.hooks.lib import task_store_settings
     monkeypatch.setattr( task_store_settings, "load_task_store_settings", lambda: { } )
     assert dd.live_rows_by_mark( None, None, Board( [ ], [ ], boom=True ) ) is None, "settings are loaded when none are given, and a failing read gives no count"

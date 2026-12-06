@@ -1102,7 +1102,9 @@ def live_rows_by_mark( settings=None, api_key=None, client=None, max_rows=ROW_SC
     Ensures:
         - a row of another project is not counted, even when its key starts with prefix
         - returns { found, open }: found counts every row the mark names, held ones included; open those not done, dropped or wont_fix
-        - returns None when the store cannot be read in full: any failed read or a board longer than max_rows is no answer, never a short count
+        - returns None when the store cannot be read in full: any failed read, a board longer than max_rows, or a held
+          page that says has_more with no rows is no answer, never a short count
+        - the held rows are read through the shared pager, task_store_client.query_all_pages, over client's query_tasks
     """
     try:
         from lupin_cli.claude_code.hooks.lib import task_store_client as client_mod, task_store_settings
@@ -1110,15 +1112,10 @@ def live_rows_by_mark( settings=None, api_key=None, client=None, max_rows=ROW_SC
         settings = settings or task_store_settings.load_task_store_settings()
         token    = client.read_api_key() if api_key is None else api_key
         board, cut = client.fetch_board( settings, token, max_rows )
-        held, offset = [], 0
-        while True:
-            ok, status, page = client.query_tasks( settings, token, { "status": "not_approved", "project": project, "limit": 500, "offset": offset } )
-            if not ok: return None
-            held.extend( page[ "tasks" ] )
-            offset += len( page[ "tasks" ] )
-            if not page.get( "has_more" ) or not page[ "tasks" ]: break
+        ok, _status, page = client_mod.query_all_pages( settings, token, { "status": "not_approved", "project": project }, query=client.query_tasks )
     except Exception: return None
-    if cut: return None
+    if cut or not ok or page[ "stalled_at" ] is not None: return None
+    held = page[ "tasks" ]
     mine = { r[ "id" ]: r for r in [ *board, *held ] if r[ "project" ] == project and ( r[ "correlation_key" ] or "" ).startswith( prefix ) }
     return { "found": len( mine ), "open": sum( 1 for r in mine.values() if r[ "status" ] not in TERMINAL ) }
 
