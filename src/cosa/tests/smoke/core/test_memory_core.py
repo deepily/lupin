@@ -43,6 +43,8 @@ def no_model_server( monkeypatch ):
     Ensures:
         - every client the factory hands out returns one fixed gist response and sends nothing
         - every OpenAI client returns one fixed vector of the asked length and sends nothing
+        - the embedding provider's HTTP route returns one fixed vector of the configured length per text and sends nothing
+        - so a container that holds the model-server key never reaches the embedding service on port 7998
     """
     class CannedClient:
         def run( self, prompt, **kwargs ): return "<response><gist>a canned gist</gist></response>"
@@ -53,6 +55,9 @@ def no_model_server( monkeypatch ):
 
     monkeypatch.setattr( "cosa.agents.llm_client_factory.LlmClientFactory.get_client", lambda self, *args, **kwargs: CannedClient() )
     monkeypatch.setattr( "openai.OpenAI", CannedEmbeddings )
+    provider = "cosa.memory.embedding_provider.EmbeddingProvider"
+    monkeypatch.setattr( f"{provider}._generate_embedding_via_http", lambda self, text, *args, **kwargs: [ 0.1 ] * self.dimensions )
+    monkeypatch.setattr( f"{provider}._generate_embeddings_batch_via_http", lambda self, texts, *args, **kwargs: [ [ 0.1 ] * self.dimensions for _ in texts ] )
 
 
 @pytest.fixture( autouse=True )
@@ -156,6 +161,28 @@ def test_memory_modules():
         })
     
     return results
+
+
+def test_the_embedding_route_sends_nothing_even_when_the_model_server_key_is_there( monkeypatch ):
+    """
+    Prove the HTTP embedding route posts nothing, even with the model-server key present.
+
+    In the test container that key exists, so without the stand-in the route posts to port 7998.
+
+    Ensures:
+        - with a key supplied and the provider on its HTTP route, an embedding is the canned vector and nothing is posted
+    """
+    import cosa.memory.embedding_provider as ep
+    posted = []
+    monkeypatch.setattr( ep.EmbeddingProvider, "_http_api_key", staticmethod( lambda: "a-key" ) )
+    monkeypatch.setattr( "requests.post", lambda url, *args, **kwargs: posted.append( url ) )   # the provider imports requests inside the call
+    provider = ep.EmbeddingProvider()
+    monkeypatch.setattr( provider, "_provider", "model-server" )
+    monkeypatch.setattr( provider, "_is_in_process_engine_owner", False )
+
+    assert provider.generate_embedding( "what time is it" ) == [ 0.1 ] * provider.dimensions
+    assert provider.generate_embeddings_batch( [ "a", "b" ] ) == [ [ 0.1 ] * provider.dimensions ] * 2
+    assert posted == [], "the HTTP embedding route reached the network"
 
 
 def test_cli_system():
