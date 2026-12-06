@@ -222,15 +222,32 @@ class AgyBackend:
     name               = "agy"
     temperature_record = "unsettable:agy"
 
-    def __init__( self, agy_bin=agy_runtime.DEFAULT_AGY_BIN, runner=None ):
+    def __init__( self, agy_bin=agy_runtime.DEFAULT_AGY_BIN, runner=None, who="the agy judge backend" ):
         """
         Pin the agy binary and switch the process's model calls to it.
+
+        Requires:
+            - who names the caller in the refusal a later call raises when the transport has moved off agy
 
         Raises:
             - ValueError naming the binary when it is not usable, from configure_agy
         """
         self.binding      = model_transport.configure_agy( agy_bin, runner=runner )
         self.server_label = f"agy:{model_transport.AGY_VERSION}"
+        self.who          = who
+
+    def _require_agy( self ):
+        """
+        Refuse a call when the process's model transport is no longer agy.
+
+        Ensures:
+            - returns None while the transport is agy
+
+        Raises:
+            - RuntimeError naming who and the transport otherwise, so a call never goes to Claude under an agy ledger
+        """
+        if model_transport.TRANSPORT != "agy":
+            raise RuntimeError( f"{self.who} found the model transport set to {model_transport.TRANSPORT!r}; it was switched after the backend was built" )
 
     async def complete( self, model, system_prompt, user_prompt ):
         """
@@ -246,8 +263,25 @@ class AgyBackend:
             - RuntimeError when the process's transport is no longer agy, so a call never goes to Claude under an agy ledger
             - whatever model_transport.complete raises
         """
-        if model_transport.TRANSPORT != "agy": raise RuntimeError( f"the agy judge backend found the model transport set to {model_transport.TRANSPORT!r}; it was switched after the backend was built" )
+        self._require_agy()
         return await model_transport.complete( model, system_prompt, user_prompt )
+
+    def complete_sync( self, model, system_prompt, user_prompt ):
+        """
+        Send one prompt through the agy path from synchronous code and return the reply text.
+
+        Requires:
+            - model is an agy model identifier
+
+        Ensures:
+            - returns the reply text of model_transport.complete_sync
+
+        Raises:
+            - RuntimeError when the process's transport is no longer agy
+            - whatever model_transport.complete_sync raises
+        """
+        self._require_agy()
+        return model_transport.complete_sync( model, system_prompt, user_prompt )
 
 
 def backend_for( transport, query_fn=None, agy_bin=agy_runtime.DEFAULT_AGY_BIN, agy_runner=None ):

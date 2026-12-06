@@ -173,9 +173,20 @@ def test_the_agy_backend_refuses_once_the_transport_was_switched_back_to_claude(
     fake    = FakeAgy()
     backend = judge.AgyBackend( agy_bin, runner=fake )
     mt.configure_claude()
-    with pytest.raises( RuntimeError, match="found the model transport set to 'claude'" ):
+    with pytest.raises( RuntimeError, match="the agy judge backend found the model transport set to 'claude'" ):
         asyncio.run( backend.complete( "gemini-3.5-flash", "s", "u" ) )
     assert fake.calls == []
+
+
+def test_the_agy_backend_answers_from_synchronous_code_and_refuses_the_same_way( agy_bin ):
+    fake    = FakeAgy( "agy said" )
+    backend = judge.AgyBackend( agy_bin, runner=fake, who="a named caller" )
+    assert backend.complete_sync( "gemini-3.5-flash", "the system", "the user" ) == "agy said"
+    assert fake.calls == [ { "model": "gemini-3.5-flash", "prompt": "the system" + mt.AGY_PROMPT_JOIN + "the user" } ]
+    mt.configure_claude()
+    with pytest.raises( RuntimeError, match="a named caller found the model transport set to 'claude'" ):
+        backend.complete_sync( "gemini-3.5-flash", "s", "u" )
+    assert len( fake.calls ) == 1
 
 
 def test_an_unusable_agy_binary_is_refused_and_the_transport_stays_claude( tmp_path ):
@@ -422,7 +433,7 @@ def test_the_agy_writer_refuses_to_call_once_the_transport_was_switched_back_to_
     fake   = FakeAgy()
     writer = cb.make_agy_writer( tree, index=str( write_index( tmp_path / "gen", [ entry( "first", "pkg/mod.py", 4 ) ] ) ), runner=fake, config=config, agy_bin=agy_bin )
     mt.configure_claude()
-    with pytest.raises( RuntimeError, match="found the model transport set to 'claude'" ):
+    with pytest.raises( RuntimeError, match="the agy purpose-line writer found the model transport set to 'claude'" ):
         writer( [ "first" ] )
     assert fake.calls == []
 

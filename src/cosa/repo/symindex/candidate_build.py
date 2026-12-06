@@ -49,6 +49,38 @@ POLL_SECONDS   = 10
 SUBMIT_LOG     = "submit-times.json"    # in the hand-off folder: when each of the last hour's jobs was submitted
 
 
+def read_purpose_reply( send, where, tag="", strip=None ):
+    """
+    Read a purpose-line writer's reply as a list of { id, purpose }, asking twice at most.
+
+    Requires:
+        - send() asks the model once and returns the reply text; where names the reply in messages
+        - tag goes before the word attempt in the printed line; strip is None or a function applied to the text before parsing
+
+    Ensures:
+        - a reply that is not valid JSON is saved in full under io/json-recovery-failures, a line naming it is printed, and send is called once more
+        - returns the parsed list when every item is a dict holding id and purpose
+
+    Raises:
+        - ValueError naming where when the second reply is not valid JSON, or the parsed reply is not a list of { id, purpose } objects
+        - whatever send raises
+    """
+    attempt = 0
+    while True:   # ends by the break on good JSON or the raise on the second bad one, so there is no third exit
+        attempt += 1
+        text = send()
+        try:
+            answers = json.loads( text if strip is None else strip( text ) )
+            break
+        except json.JSONDecodeError as e:
+            saved = jor.save_raw_response( text, sp.purpose_label() )
+            print( f"purpose lines: {tag}attempt {attempt} wrote unparseable JSON ({e}); raw response saved to {saved}" )
+            if attempt == 2: raise ValueError( f"{where} is not valid JSON after a retry ({e}); raw response saved to {saved}" ) from e
+    if not isinstance( answers, list ) or not all( isinstance( a, dict ) and "id" in a and "purpose" in a for a in answers ):
+        raise ValueError( f"{where} is not a list of {{id, purpose}} objects" )
+    return answers
+
+
 class BoundedJobWriter:
     """
     Write purpose lines through a bounded Claude Code job.
@@ -136,9 +168,8 @@ class BoundedJobWriter:
         if self.checkout: where += f" The files it names are under {self.checkout}."
         prompt = ( f"{pl.PROMPT_TEXT} The ids are in {self.to_container( request )}.{where} "
                    f"Write the JSON list to {self.to_container( response )}, then reply with the word done." )
-        attempt = 0
-        while True:   # ends by the break on good JSON or the raise on the second bad one, so there is no third exit
-            attempt += 1
+        def send():
+            """Submit the job once, after a free hourly slot, and return the response file's text."""
             if response.exists(): response.unlink()
             self._take_hourly_slot()
             self.submit( { "command": harness_schedule.COMMAND, "args": { "prompt": prompt, "task_type": "BOUNDED" } } )
@@ -146,16 +177,8 @@ class BoundedJobWriter:
             while not response.is_file():
                 if self.clock() > deadline: raise TimeoutError( f"no response file {response} within {self.timeout} s" )
                 self.sleep( self.poll )
-            text = response.read_text( encoding="utf-8" )
-            try:
-                answers = json.loads( text )
-                break
-            except json.JSONDecodeError as e:
-                saved = jor.save_raw_response( text, sp.purpose_label() )
-                print( f"purpose lines: attempt {attempt} wrote unparseable JSON ({e}); raw response saved to {saved}" )
-                if attempt == 2: raise ValueError( f"{response} is not valid JSON after a retry ({e}); raw response saved to {saved}" ) from e
-        if not isinstance( answers, list ) or not all( isinstance( a, dict ) and "id" in a and "purpose" in a for a in answers ):
-            raise ValueError( f"{response} is not a list of {{id, purpose}} objects" )
+            return response.read_text( encoding="utf-8" )
+        answers = read_purpose_reply( send, str( response ) )
         return { a[ "id" ]: a[ "purpose" ] for a in answers }
 
 
@@ -253,19 +276,7 @@ class AgyPurposeWriter:
         if not bodies: return {}
         suffix = mt.new_suffix( *bodies.values() )
         user   = "\n\n".join( mt.wrap( "entry", suffix, body ) for body in bodies.values() )
-        attempt = 0
-        while True:
-            attempt += 1
-            reply = self.ask( AGY_PROMPT_TEXT, user )
-            try:
-                answers = json.loads( jor.strip_json_fence( reply ) )
-                break
-            except json.JSONDecodeError as e:
-                saved = jor.save_raw_response( reply, sp.purpose_label() )
-                print( f"purpose lines: agy attempt {attempt} wrote unparseable JSON ({e}); raw response saved to {saved}" )
-                if attempt == 2: raise ValueError( f"the agy reply is not valid JSON after a retry ({e}); raw response saved to {saved}" ) from e
-        if not isinstance( answers, list ) or not all( isinstance( a, dict ) and "id" in a and "purpose" in a for a in answers ):
-            raise ValueError( "the agy reply is not a list of {id, purpose} objects" )
+        answers = read_purpose_reply( lambda: self.ask( AGY_PROMPT_TEXT, user ), "the agy reply", tag="agy ", strip=jor.strip_json_fence )
         return { a[ "id" ]: a[ "purpose" ] for a in answers if a[ "id" ] in bodies }
 
 
@@ -466,21 +477,15 @@ def make_agy_writer( root, index=None, runner=None, config=None, agy_bin=None ):
         - CandidateError DEPENDENCY_MISSING naming the cause when the model key is blank or the agy binary is not usable
         - at call time, RuntimeError when the process's transport is no longer agy, so a line is never written by Claude under the agy version
     """
-    from cosa.repo.doc_lint import model_transport as mt          # imported here: it loads the Claude SDK, which a Claude Code writer never needs
+    from cosa.repo.duplicate_check import judge                   # imported here: the judge's imports are not needed by a Claude Code writer
     from cosa.orchestration.agy import runtime as agy_runtime
     try:
-        model = chs.model_id( chs.PURPOSE_AGY_MODEL_KEY, sp.build_config() if config is None else config )
-        mt.configure_agy( agy_runtime.DEFAULT_AGY_BIN if agy_bin is None else agy_bin, runner=runner )
+        model   = chs.model_id( chs.PURPOSE_AGY_MODEL_KEY, sp.build_config() if config is None else config )
+        backend = judge.AgyBackend( agy_runtime.DEFAULT_AGY_BIN if agy_bin is None else agy_bin, runner=runner, who="the agy purpose-line writer" )
     except ValueError as e:
         raise CandidateError( DEPENDENCY_MISSING, f"the agy purpose-line writer cannot start: {e}" ) from e
     gen     = sx_build.ensure( pathlib.Path( root ) ) if index is None else pathlib.Path( index ).parent
-
-    def ask( system_prompt, user_prompt ):
-        """Send one prompt to the agy model, refusing when the transport is no longer agy."""
-        if mt.TRANSPORT != "agy": raise RuntimeError( f"the agy purpose-line writer found the model transport set to {mt.TRANSPORT!r}" )
-        return mt.complete_sync( model, system_prompt, user_prompt )
-
-    return AgyPurposeWriter( root, sx_build.read_searchable( gen ), ask )
+    return AgyPurposeWriter( root, sx_build.read_searchable( gen ), functools.partial( backend.complete_sync, model ) )
 
 
 def make_writer( root, base_url, environ, index=None, out_dir=None, agy_runner=None, config=None, agy_bin=None ):
