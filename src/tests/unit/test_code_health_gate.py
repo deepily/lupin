@@ -243,3 +243,24 @@ def test_the_hook_reads_the_setting_end_to_end_from_the_lupin_root_it_is_given( 
     ( lupin / WORD_LIST_REL.lstrip( "/" ) ).write_bytes( open( words, "rb" ).read() )
     rc, out, err = _gate( repo, lupin )
     assert rc == gate.EXIT_OK, out + err
+
+
+def _clone_elsewhere( tmp_path ):
+    """A clone of the scoped repo in a renamed folder, with the dated pages staged."""
+    source = _scoped_repo( tmp_path )
+    clone  = tmp_path / "elsewhere"
+    subprocess.run( [ "git", "clone", "-q", str( source ), str( clone ) ], check=True )
+    for path in ( "TODO.md", "history.md" ):
+        ( clone / path ).write_text( DATED )
+        _git( clone, "add", path )
+    return clone
+
+
+def test_a_clone_in_a_folder_with_another_name_still_finds_its_scope_file( tmp_path ):
+    """The clone's folder is not a registered name; its origin names the registered repo."""
+    clone = _clone_elsewhere( tmp_path )
+    lupin = _lupin_with_ini( tmp_path, f"[Lupin: Baseline]\nexternal repos = lupin, repo\nexternal repo repo markdown scope file = {SCOPE_REL}\n" )
+    ( lupin / WORD_LIST_REL.lstrip( "/" ) ).write_bytes( open( f"{ROOT}{WORD_LIST_REL}", "rb" ).read() )
+    assert gate.scope_file_of( str( clone ), str( lupin ) ) == SCOPE_REL
+    rc, out, err = _gate( clone, lupin )
+    assert rc == gate.EXIT_OK and "0 findings in 2 files" in out, out + err

@@ -348,3 +348,38 @@ def test_same_language_only_reads_true_and_false_and_blank_is_false( config, val
 def test_another_word_for_same_language_only_is_refused_naming_the_key( config ):
     put( config, chs.SAME_LANGUAGE_KIND, "yes" )
     with pytest.raises( chs.CodeHealthSettingError, match = "external repo t duplicate check same language only" ): chs.duplicate_check_same_language_only( config, "t" )
+
+
+# ── which registered repo a checkout is ─────────────────────────────────────
+
+def _origin_repo( tmp_path, folder, url ):
+    """A git checkout in tmp_path/folder whose origin is url, or with no origin when url is None."""
+    import subprocess
+    root = tmp_path / folder
+    subprocess.run( [ "git", "init", "-q", str( root ) ], check=True )
+    if url is not None: subprocess.run( [ "git", "-C", str( root ), "remote", "add", "origin", url ], check=True )
+    return root
+
+
+@pytest.mark.parametrize( "url, name", [
+    ( "git@github.com:deepily/lupin-mobile.git", "lupin-mobile" ),
+    ( "https://github.com/deepily/lupin.git", "lupin" ),
+    ( "https://example.com/team/plain/", "plain" ),
+    ( "/srv/checkouts/lupin-mobile", "lupin-mobile" ),
+] )
+def test_origin_repo_name_reads_every_url_form( tmp_path, url, name ):
+    assert chs.origin_repo_name( _origin_repo( tmp_path, "x", url ) ) == name
+
+
+def test_origin_repo_name_is_none_without_an_origin_or_without_git( tmp_path, monkeypatch ):
+    assert chs.origin_repo_name( _origin_repo( tmp_path, "bare", None ) ) is None
+    def no_git( *a, **k ): raise FileNotFoundError( "git" )
+    monkeypatch.setattr( chs.subprocess, "run", no_git )
+    assert chs.origin_repo_name( tmp_path ) is None
+
+
+def test_checkout_repo_name_prefers_a_registered_folder_then_a_registered_origin( tmp_path ):
+    renamed = _origin_repo( tmp_path, "elsewhere", "git@github.com:deepily/lupin-mobile.git" )
+    assert chs.checkout_repo_name( renamed, { "lupin-mobile" } ) == "lupin-mobile", "a clone in a renamed folder"
+    assert chs.checkout_repo_name( renamed, { "elsewhere", "lupin-mobile" } ) == "elsewhere", "a registered folder name wins"
+    assert chs.checkout_repo_name( renamed, { "lupin" } ) == "elsewhere", "neither registered reads as the folder, as before"

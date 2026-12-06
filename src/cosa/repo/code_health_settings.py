@@ -13,6 +13,7 @@ Usage:
 """
 import pathlib
 import re
+import subprocess
 
 from lupin_cli.claude_code.hooks.lib.heartbeat_hold import fleet_data_root
 from cosa.utils.csv_text import split_csv
@@ -471,6 +472,50 @@ def repo_model_transport( config, name ):
     if not text: return DEFAULT_MODEL_TRANSPORT
     if text not in MODEL_TRANSPORTS: raise CodeHealthSettingError( f"{key}: {text!r} is not one of {', '.join( MODEL_TRANSPORTS )}" )
     return text
+
+
+def origin_repo_name( root ):
+    """
+    Name the repo a checkout's origin remote points at.
+
+    Requires:
+        - root is a directory
+
+    Ensures:
+        - returns the last path part of `remote.origin.url` with any `.git` removed, for a URL, an scp form or a local path
+        - returns None when root is not a git checkout, has no origin, or git cannot run
+
+    Raises:
+        - nothing
+    """
+    try:
+        url = subprocess.run( [ "git", "-C", str( root ), "remote", "get-url", "origin" ], capture_output=True, text=True, timeout=10 ).stdout.strip()
+    except ( OSError, subprocess.TimeoutExpired ):
+        return None
+    name = re.split( r"[/:\\]", url.rstrip( "/" ) )[ -1 ]
+    name = name[ :-len( ".git" ) ] if name.endswith( ".git" ) else name
+    return name or None
+
+
+def checkout_repo_name( root, registered ):
+    """
+    Say which registered repo a checkout is, even when its folder has another name.
+
+    Requires:
+        - root is a repo checkout or one of its worktrees; registered is a collection of registered repo names
+
+    Ensures:
+        - returns the fleet data folder name when it is registered, as every caller did before
+        - otherwise returns the origin remote's repo name when that is registered, so a clone in a renamed folder is found
+        - otherwise returns the folder name, so an unregistered checkout reads as it did before
+
+    Raises:
+        - nothing
+    """
+    folder = fleet_data_root( root ).name
+    if folder in registered: return folder
+    origin = origin_repo_name( root )
+    return origin if origin in registered else folder
 
 
 def checkout_model_transport( root=None, config=None ):

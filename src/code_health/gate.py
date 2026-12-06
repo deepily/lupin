@@ -19,7 +19,7 @@ from code_health.doc_lint import cli, dartdoc_lint, md_lint
 from cosa.repo import code_health_settings as chs
 from cosa.repo.doc_lint import markdown_scope
 from cosa.repo.doc_lint.gate import staged_paths
-from lupin_cli.claude_code.hooks.lib.heartbeat_hold import fleet_data_root
+from cosa.utils.csv_text import split_csv
 from lupin_mcp import fleet_cap_ini_io as ini_io
 
 EXIT_OK        = 0
@@ -38,7 +38,8 @@ def scope_file_of( repo_root, lupin_root ):
         - repo_root is the onboarded repo or one of its worktrees; lupin_root is the Lupin checkout
 
     Ensures:
-        - reads `external repo <name> markdown scope file`, name being the repo's fleet data folder name
+        - reads `external repo <name> markdown scope file`; name is the registered repo checkout_repo_name finds, so a clone
+          in a folder with another name still reads its repo's key
         - returns the relative path, or None when the key is blank, absent, or defined twice
         - reads the file, not a configuration manager, because a hook's shell may not name a settings block
 
@@ -47,7 +48,7 @@ def scope_file_of( repo_root, lupin_root ):
     """
     ini    = os.path.join( lupin_root, INI_REL )
     config = types.SimpleNamespace( get=lambda key, default="", silent=True: ini_io.read_value_from_disk( ini, key ) or default )
-    return chs.markdown_scope_file( config, fleet_data_root( repo_root ).name )
+    return chs.markdown_scope_file( config, chs.checkout_repo_name( repo_root, split_csv( config.get( "external repos" ) ) ) )
 
 
 def markdown_keep( root, rev, scope_file, out ):
