@@ -39,6 +39,7 @@ from cosa.utils.gcp_project import resolve_gcp_project_id
 from cosa.utils.local_port import port_is_free
 from cosa.utils.process_group import stop_process_group
 from cosa.rest import task_store_rules as rules
+from cosa.utils.csv_text import split_csv
 from lupin_cli.claude_code.hooks.lib import task_store_client
 
 ENABLED_KEY      = "cron job vm-ticket-copier enabled"
@@ -117,8 +118,8 @@ def parse_projects( text ):
         - returns list( DEFAULT_PROJECTS ) when no name is left
     """
     names = [ ]
-    for name in ( part.strip() for part in text.split( "," ) ):
-        if name and name not in names: names.append( name )
+    for name in split_csv( text ):
+        if name not in names: names.append( name )
     return names or list( DEFAULT_PROJECTS )
 
 
