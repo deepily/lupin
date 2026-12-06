@@ -46,6 +46,9 @@ AGENT_TEXT = (
     "You answer from the text you are given and nothing else. You have no tools.\n"
 )
 
+# The init event a locked-down agy prints first; runtime.parse_result refuses a successful answer without it.
+STRICT_INIT = '{"event":"init","init":{"permission_mode":"strict"}}\n'
+
 USAGE = { "input_tokens" : 100, "output_tokens" : 7, "thinking_tokens" : 3, "cache_read_tokens" : 50, "total_tokens" : 110 }
 
 
@@ -92,7 +95,7 @@ class FakeAgy:
         if self.exit_code != 0: return Done( returncode=self.exit_code, stderr="AGY_ERROR: {\"status\":\"UNAVAILABLE\"}" )
         result = { "conversation_id" : "c-1", "status" : "SUCCESS", "response" : self.reply( prompt ), "duration_seconds" : 1.5, "num_turns" : 1, "usage" : self.usage }
         result.update( self.result_overrides )
-        return Done( stdout=json.dumps( { "event" : "result", "result" : result } ) + "\n" )
+        return Done( stdout=STRICT_INIT + json.dumps( { "event" : "result", "result" : result } ) + "\n" )
 
     def reply( self, prompt ):
         if self.answer is not None: return self.answer
@@ -757,6 +760,7 @@ def write_stand_in( path ):
         "#!/bin/sh\n"
         "if [ \"$1\" = \"--version\" ]; then echo 1.5.25; exit 0; fi\n"
         "python3 -c 'import json,sys; p=json.loads(sys.stdin.readline())[\"message\"][\"content\"]; "
+        "print(json.dumps({\"event\":\"init\",\"init\":{\"permission_mode\":\"strict\"}})); "
         "print(json.dumps({\"event\":\"result\",\"result\":{\"conversation_id\":\"c\",\"status\":\"SUCCESS\","
         "\"response\":\"echo: \"+p,\"duration_seconds\":0.1,\"num_turns\":1,\"usage\":{\"total_tokens\":4}}}))'\n"
     )

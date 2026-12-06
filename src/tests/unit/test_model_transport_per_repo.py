@@ -52,7 +52,7 @@ class FakeAgy:
         self.calls.append( { "model": argv[ argv.index( "--model" ) + 1 ], "prompt": json.loads( kwargs[ "input" ] )[ "message" ][ "content" ] } )
         result = { "conversation_id": "c-1", "status": "SUCCESS", "response": self.answer, "duration_seconds": 1.0, "num_turns": 1,
                    "usage": { "input_tokens": 1, "output_tokens": 1, "total_tokens": 2 } }
-        return Done( stdout=json.dumps( { "event": "result", "result": result } ) + "\n" )
+        return Done( stdout='{"event":"init","init":{"permission_mode":"strict"}}\n' + json.dumps( { "event": "result", "result": result } ) + "\n" )
 
 
 def claude_query( calls, text="claude said" ):

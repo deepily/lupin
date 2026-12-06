@@ -5,7 +5,7 @@ pins:
   - cosa.orchestration.agy.runtime.run_agy@43d915113f
   - cosa.orchestration.agy.runtime.build_argv@779c0e7e22
   - cosa.orchestration.agy.runtime.build_stdin@b3f14c6fa5
-  - cosa.orchestration.agy.runtime.parse_result@97061628e5
+  - cosa.orchestration.agy.runtime.parse_result@a46e4e7521
   - cosa.orchestration.agy.runtime.check_success_fields@117fc9e710
   - cosa.orchestration.agy.runtime.binary_fingerprint@5c1103f679
   - cosa.orchestration.agy.runtime.agy_version@e95ea20cd0
@@ -21,7 +21,7 @@ pins:
 ## What it does
 - `build_stdin` encodes the prompt as one stream-json line on standard input. The command line never carries it, so quotes, newlines and the kernel's argument cap do not matter.
 - `build_argv` builds the print-mode command: an empty `-p=`, `--model`, a `--print-timeout` with a unit such as `300s`, `--new-project`, `--disable-slash-commands` and `--settings` carrying `LOCKDOWN_SETTINGS`. `--effort` and `--agent` appear only when given.
-- `parse_result` returns the `result` of the last `result` event on standard output and skips lines that are not JSON objects. `check_success_fields` then checks the five fields `AgyResult` is built from.
+- `parse_result` returns the `result` of the last `result` event on standard output and skips lines that are not JSON objects. It refuses a run whose `init` event reports a permission mode other than `strict`, and a successful run with no `init` event. `check_success_fields` then checks the five fields `AgyResult` is built from.
 - `run_agy` returns an `AgyResult` only for exit 0, a `SUCCESS` status and a non-blank answer. The answer comes back unparsed.
 - `binary_fingerprint` reads the binary's real path, size and modification time without starting it. `agy_version` does start agy, and returns the first line of `--version`.
 - The subprocess timeout is the call's limit plus 60 seconds, so agy reports its own timeout first.
