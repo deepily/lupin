@@ -8,6 +8,7 @@ Isolation contract:
 
 `REAL_STDOUT` was captured from agy 1.2.17 on 2026-10-05 (model gemini-3.6-flash-low,
 one user message on standard input). Only the long `init` event is shortened.
+`REAL_STDOUT_1_5_25` is the same kind of call made later through agy 1.5.25.
 """
 import hashlib
 import json
@@ -34,7 +35,18 @@ REAL_STDOUT = (
     '{"event":"result","result":{"conversation_id":"fb9042c1-7483-414f-b9d7-172700471998","status":"SUCCESS","response":"PONG 2\\n","duration_seconds":12.488912804,"num_turns":1,"usage":{"input_tokens":5140,"output_tokens":203,"thinking_tokens":199,"cache_read_tokens":8138,"total_tokens":5343}}}\n'
 )
 
-# Captured the same day: the result agy prints when the stdin message is malformed.
+# Captured from agy 1.5.25 on 2026-12-05 on the test VM (model gemini-4-neon-low, agent
+# lupin-text-only, the argv build_argv makes and the stdin build_stdin makes). Only the init
+# event's tool list, about sixty names, is shortened.
+REAL_STDOUT_1_5_25 = (
+    '{"event":"init","conversation_id":"05fe79c4-a1db-4e2e-bcee-35c522499dbb","init":{"model":"gemini-4-neon-low","cwd":"/tmp/agy-repin-probe.wjGiAI","agent":"lupin-text-only","tools":["ask_permission","run_command","write_to_file"],"permission_mode":"always-proceed"}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"05fe79c4-a1db-4e2e-bcee-35c522499dbb","step_index":0,"state":"DONE","step_type":"user_input"}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"05fe79c4-a1db-4e2e-bcee-35c522499dbb","step_index":1,"state":"ACTIVE","step_type":"agent_response","text_delta":"pong"}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"05fe79c4-a1db-4e2e-bcee-35c522499dbb","step_index":1,"state":"DONE","step_type":"agent_response","text_delta":"\\n","duration_seconds":2.091254336,"usage":{"input_tokens":1952,"output_tokens":22,"thinking_tokens":20,"cache_read_tokens":0,"total_tokens":1974}}}\n'
+    '{"event":"result","result":{"conversation_id":"05fe79c4-a1db-4e2e-bcee-35c522499dbb","status":"SUCCESS","response":"pong\\n","duration_seconds":2.147425045,"num_turns":1,"usage":{"input_tokens":1952,"output_tokens":22,"thinking_tokens":20,"cache_read_tokens":0,"total_tokens":1974}}}\n'
+)
+
+# Captured on 2026-10-05 from 1.2.17: the result agy prints when the stdin message is malformed.
 REAL_ERROR_STDOUT = (
     '{"event":"result","result":{"conversation_id":"2892ed58-1326-47fd-b0a4-0c336c2be369","status":"ERROR","response":"","error":"stream input \\"user\\" message is missing the \\"message\\" field","duration_seconds":0,"num_turns":0,"usage":{"input_tokens":0,"output_tokens":0,"thinking_tokens":0,"cache_read_tokens":0,"total_tokens":0}}}\n'
 )
@@ -352,6 +364,20 @@ def test_run_returns_the_real_answer_with_its_measurements( fake_bin, scratch, m
     assert result.response_sha     == hashlib.sha256( b"PONG 2\n" ).hexdigest()
     assert result.fingerprint      == binary_fingerprint( fake_bin )
     assert result.wall_seconds     == 14.773
+
+
+def test_run_returns_the_answer_agy_1_5_25_printed( fake_bin, scratch ):
+    runner = _FakeRunner( _Completed( stdout=REAL_STDOUT_1_5_25 ) )
+
+    result = run_agy( "Reply with exactly the word: pong", model="gemini-4-neon-low", workspace_dir=scratch, agent="lupin-text-only", agy_bin=fake_bin, runner=runner )
+
+    assert result.response         == "pong\n"
+    assert result.conversation_id  == "05fe79c4-a1db-4e2e-bcee-35c522499dbb"
+    assert result.num_turns        == 1
+    assert result.duration_seconds == 2.147425045
+    assert result.usage            == { "input_tokens" : 1952, "output_tokens" : 22, "thinking_tokens" : 20, "cache_read_tokens" : 0, "total_tokens" : 1974 }
+    assert result.denied_actions   == []
+    assert result.response_sha     == hashlib.sha256( b"pong\n" ).hexdigest()
 
 
 def test_run_counts_bytes_not_characters_and_reports_the_model_it_was_given( fake_bin, scratch ):

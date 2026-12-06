@@ -27,7 +27,14 @@ Design:
     - There is no retry here. A timeout, a non-zero exit, a missing or failed result, and
       an empty answer all raise `AgyCallError`; the caller owns the retry policy.
 
-The message shape and the result shape were read from agy 1.2.17.
+The message shape and the result shape were read from agy 1.2.17. They were read again from
+agy 1.5.25 on the test VM and had not changed. The 503 text below was read from 1.2.17 only.
+
+agy also obeys its user settings file. On the test VM, `~/.gemini/antigravity-cli/settings.json`
+sets `"toolPermission": "always-proceed"`. Under 1.5.25 the init event reports that permission
+mode; the 1.2.17 capture reported `request-review`. The same init event listed about sixty
+tools, although the custom agent says `tools: []`. Whether print mode still refuses a tool
+action under that setting has not been measured.
 """
 
 import hashlib

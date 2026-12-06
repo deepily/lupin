@@ -27,7 +27,7 @@ pins:
 - The subprocess timeout is the call's limit plus 60 seconds, so agy reports its own timeout first.
 
 ## Don't
-- Don't point `workspace_dir` at a repository. agy runs unsandboxed with that directory as its working directory. No flag that grants edits is passed, so print mode refuses tool actions that need approval.
+- Don't point `workspace_dir` at a repository. agy runs unsandboxed with that directory as its working directory. No flag that grants edits is passed, so print mode refuses tool actions that need approval. The test VM's agy settings file sets `"toolPermission": "always-proceed"`, and whether print mode still refuses under it is not measured.
 - Don't expect the call to retry. The caller owns the retry policy.
 - Don't take the fingerprint before `agy_version`. Starting agy can trigger its updater, so ask for the version first.
 - Don't expect a model to always write text. With the default agent it may try a tool, and print mode refuses it, so the answer is blank. Name a custom agent whose front matter says `tools: []`.
@@ -37,4 +37,4 @@ pins:
 - A non-zero exit whose last 2,000 error characters carry `(code 503)` raises `AgyUnavailable`, a subclass. The match is on that text, not on the exit code.
 - With `pinned_fingerprint`, a changed binary raises `AgyBinaryChanged` before the call, and again after it when the binary changed while it ran.
 - `denied_actions` is always a list, empty when print mode refused nothing.
-- The fingerprint hashes no content, so a replacement with the same path, size and modification time goes unseen.
+- The fingerprint hashes no content, so a replacement with the same path, size and modification time goes unseen. The message and result shapes were read from agy 1.2.17 and again, unchanged, from 1.5.25; the `(code 503)` text from 1.2.17 only.

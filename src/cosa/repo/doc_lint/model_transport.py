@@ -165,7 +165,8 @@ AGY_SCRATCH_PARENT = None
 # With agy's default agent a model can answer by trying a tool, such as a shell command to look at a
 # file the docstring names; print mode refuses it and the answer comes back blank. It also carries
 # about 13,000 input tokens of agent instructions and tool definitions a call, against about 3,400 here
-# (both measured on agy 1.2.17 with a one-line prompt).
+# (both measured on agy 1.2.17 with a one-line prompt). Under this agent agy 1.5.25 reported 1,952
+# input tokens for a one-line prompt to gemini-4-neon-low on the test VM.
 AGY_AGENT_NAME = "lupin-text-only"
 AGY_AGENT_PATH = os.path.join( ".agents", "agents", AGY_AGENT_NAME + ".md" )
 AGY_AGENT_TEXT = (
