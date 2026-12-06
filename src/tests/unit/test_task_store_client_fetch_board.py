@@ -109,9 +109,14 @@ def test_a_page_size_argument_caps_the_limit_of_the_first_request():
 # ── query_all_pages: the filtered pager shared by the VM copier and the librarian ──
 
 def _filtered( pages ):
-    """Return ( query, sent ): a query_tasks stand-in answering by offset and recording params."""
+    """
+    Return ( query, sent ): a query_tasks stand-in answering by offset and recording params.
+
+    It refuses an offset asked for twice, so a pager that stops advancing fails at once rather than hanging.
+    """
     sent = [ ]
     def query( settings, api_key, params ):
+        if any( p[ "offset" ] == params[ "offset" ] for _, _, p in sent ): raise AssertionError( f"offset {params[ 'offset' ]} asked twice: the pager is looping" )
         sent.append( ( settings, api_key, dict( params ) ) )
         return pages[ params[ "offset" ] ]
     return query, sent

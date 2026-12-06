@@ -176,8 +176,12 @@ def test_the_pinned_requirements_file_names_numpy_and_scipy():
 
 
 def test_the_pinned_scipy_range_admits_the_docker_images_scipy():
-    image = [ l for l in ( SCRIPT.parent.parent / "cosa" / "requirements.txt" ).read_text().splitlines() if l.startswith( "scipy==" ) ]
-    assert image == [ "scipy==1.15.2" ], "the image's scipy pin moved: re-check the range in requirements-reuse-vector-refresh.txt"
+    from packaging.specifiers import SpecifierSet
+    image = [ l.split( "==" )[ 1 ] for l in ( SCRIPT.parent.parent / "cosa" / "requirements.txt" ).read_text().splitlines() if l.startswith( "scipy==" ) ]
+    req   = SCRIPT.parent / "requirements-reuse-vector-refresh.txt"
+    pin   = [ l[ len( "scipy" ): ] for l in req.read_text().splitlines() if l.startswith( "scipy" ) ]
+    assert len( image ) == 1 and len( pin ) == 1, "one scipy line in each file"
+    assert SpecifierSet( pin[ 0 ] ).contains( image[ 0 ] ), f"the image's scipy {image[ 0 ]} is outside the VM range {pin[ 0 ]}"
 
 
 def test_the_local_install_has_no_numpy_step():
