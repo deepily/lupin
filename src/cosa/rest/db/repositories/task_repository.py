@@ -1326,16 +1326,14 @@ class TaskRepository( BaseRepository[TaskItem] ):
             - sum( result.values() ) == count_tasks( <same filters, project=None> )
             - a row whose project is NULL lands under the None key rather than being dropped, since a row with no project is the case a census must see
         """
-        query = self.session.query( TaskItem.project, func.count( TaskItem.id ) )
-        query = self._apply_scalar_filters(
-            query, owner_persona, status, gate_class, urgency,
-            accountable_manager, None, item_class, correlation_key, id_prefix,
-            updated_since=updated_since, updated_until=updated_until, origin_ref=origin_ref, created_since=created_since,
-            blocked_by_persona=blocked_by_persona
+        return self._count_grouped_by(
+            TaskItem.project,
+            owner_persona=owner_persona, status=status, gate_class=gate_class, urgency=urgency,
+            accountable_manager=accountable_manager, project=None, item_class=item_class,
+            correlation_key=correlation_key, id_prefix=id_prefix, blocked_by_persona=blocked_by_persona,
+            updated_since=updated_since, updated_until=updated_until, origin_ref=origin_ref, created_since=created_since, include_terminal=include_terminal,
+            owed_only=owed_only, hide_parked=hide_parked, now=now
         )
-        query = self._apply_owed_filter( query, owed_only, hide_parked, status, include_terminal, now )
-
-        return { row_project : row_count for row_project, row_count in query.group_by( TaskItem.project ).all() }
 
     def count_tasks(
         self,
