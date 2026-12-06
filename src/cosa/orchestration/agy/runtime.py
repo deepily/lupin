@@ -12,8 +12,13 @@ Design:
       returned unparsed; the caller decides what the text means.
     - agy is an agent with tools and it runs unsandboxed. The subprocess starts with its
       working directory set to a caller-supplied scratch directory. No flag that grants
-      edits is passed, so print mode refuses tool actions that need approval. Point
-      `workspace_dir` at a disposable directory, never at a repository.
+      edits is passed. Point `workspace_dir` at a disposable directory, never at a
+      repository.
+    - Every call passes `--settings` with LOCKDOWN_SETTINGS. agy reads it for that call
+      only and saves nothing. `"agentMode": ""` turns off Auto mode, which agy 1.5.25
+      starts headless runs in and which approves edits and safe commands without asking.
+      `"toolPermission": "strict"` overrides a user settings file, such as the test VM's,
+      that says `always-proceed`.
     - With its default agent, a model can answer a prompt by trying a tool instead of
       writing text. Print mode refuses the action and the answer comes back blank.
       `agent` names a custom agent for the call. agy finds custom agents as Markdown
@@ -30,11 +35,10 @@ Design:
 The message shape and the result shape were read from agy 1.2.17. They were read again from
 agy 1.5.25 on the test VM and had not changed. The 503 text below was read from 1.2.17 only.
 
-agy also obeys its user settings file. On the test VM, `~/.gemini/antigravity-cli/settings.json`
-sets `"toolPermission": "always-proceed"`. Under 1.5.25 the init event reports that permission
-mode; the 1.2.17 capture reported `request-review`. The same init event listed about sixty
-tools, although the custom agent says `tools: []`. Whether print mode still refuses a tool
-action under that setting has not been measured.
+On the test VM under 1.5.25, a call without `--settings` reported the permission mode
+`always-proceed`, from the VM's settings file. With LOCKDOWN_SETTINGS the same call reported
+`strict`. The init event lists about sixty tools in both cases, so the list is not evidence
+either way.
 """
 
 import hashlib
@@ -48,6 +52,9 @@ from dataclasses import dataclass
 
 
 DEFAULT_AGY_BIN         = "agy"
+
+# The settings every call passes with --settings, for that call only. See the module docstring.
+LOCKDOWN_SETTINGS = { "agentMode" : "", "toolPermission" : "strict" }
 
 # The agy versions whose message and result shapes have been read. A run on any other version
 # is refused by model_transport.configure_agy until someone reads the shapes again.
@@ -201,6 +208,7 @@ def build_argv( *, model, timeout_seconds, effort=None, agent=None, agy_bin=DEFA
         - the time limit carries a unit ("300s"); agy rejects a bare integer
         - carries --new-project so calls share no conversation state
         - carries --disable-slash-commands so a prompt beginning with "/" is sent as text
+        - carries --settings with LOCKDOWN_SETTINGS as JSON, on every call
         - never carries --mode accept-edits, --sandbox or --dangerously-skip-permissions
         - carries --effort only when effort is given, and --agent only when agent is given
     """
@@ -212,7 +220,8 @@ def build_argv( *, model, timeout_seconds, effort=None, agent=None, agy_bin=DEFA
         "--new-project",
         "--disable-slash-commands",
         "--input-format", "stream-json",
-        "--output-format", "stream-json"
+        "--output-format", "stream-json",
+        "--settings", json.dumps( LOCKDOWN_SETTINGS )
     ]
 
     if effort is not None: argv.extend( [ "--effort", effort ] )

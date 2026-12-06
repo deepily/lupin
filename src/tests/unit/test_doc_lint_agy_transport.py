@@ -34,13 +34,14 @@ L2  = "Raises ValueError if the id is blank."
 L3  = "The window is ten minutes long."
 OLD = "\n".join( [ L1, L2, L3 ] )
 
-# The call profile written out, hash included, so a change to the agent text has to change this line too.
-PROFILE    = "agy-print-2|new-project|disable-slash-commands|stream-json|scratch-cwd|no-edit-grant|agent=lupin-text-only-d7c8834864"
+# The call profile written out, hashes included, so a change to the agent text or the lockdown settings has to change this line too.
+PROFILE    = "agy-print-3|new-project|disable-slash-commands|stream-json|settings=feceda57ff|scratch-cwd|no-edit-grant|agent=lupin-text-only-972b6a7495"
 AGENT_TEXT = (
     "---\n"
     "name: lupin-text-only\n"
     "description: Answers from the text of the prompt only. Has no tools.\n"
     "tools: []\n"
+    "excludeDefaultComponents: true\n"
     "---\n"
     "You answer from the text you are given and nothing else. You have no tools.\n"
 )

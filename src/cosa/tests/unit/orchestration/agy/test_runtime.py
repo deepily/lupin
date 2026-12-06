@@ -206,8 +206,17 @@ def test_argv_without_effort_is_exact():
         "--new-project",
         "--disable-slash-commands",
         "--input-format", "stream-json",
-        "--output-format", "stream-json"
+        "--output-format", "stream-json",
+        "--settings", '{"agentMode": "", "toolPermission": "strict"}'
     ]
+
+
+@pytest.mark.parametrize( "kwargs", [ {}, { "effort" : "max" }, { "agent" : "text-only" }, { "effort" : "low", "agent" : "text-only" } ] )
+def test_every_argv_carries_the_lockdown_settings_once( kwargs ):
+    argv = build_argv( model="m", timeout_seconds=1, **kwargs )
+
+    assert argv.count( "--settings" ) == 1
+    assert json.loads( argv[ argv.index( "--settings" ) + 1 ] ) == { "agentMode" : "", "toolPermission" : "strict" }
 
 
 def test_argv_with_effort_and_binary_appends_effort():

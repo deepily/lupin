@@ -166,7 +166,11 @@ AGY_SCRATCH_PARENT = None
 # file the docstring names; print mode refuses it and the answer comes back blank. It also carries
 # about 13,000 input tokens of agent instructions and tool definitions a call, against about 3,400 here
 # (both measured on agy 1.2.17 with a one-line prompt). Under this agent agy 1.5.25 reported 1,952
-# input tokens for a one-line prompt to gemini-4-neon-low on the test VM.
+# input tokens for a one-line prompt to gemini-4-neon-low on the test VM. agy's changelog says
+# `excludeDefaultComponents: true` opts a custom agent out of default prompt sections and built-in tools.
+# With it and runtime.LOCKDOWN_SETTINGS the same prompt cost 417 input tokens. A prompt asking for a file
+# got the reply that the model has no tools, with no tool step and no file written. The init event still
+# listed about sixty tools.
 AGY_AGENT_NAME = "lupin-text-only"
 AGY_AGENT_PATH = os.path.join( ".agents", "agents", AGY_AGENT_NAME + ".md" )
 AGY_AGENT_TEXT = (
@@ -174,6 +178,7 @@ AGY_AGENT_TEXT = (
     f"name: {AGY_AGENT_NAME}\n"
     "description: Answers from the text of the prompt only. Has no tools.\n"
     "tools: []\n"
+    "excludeDefaultComponents: true\n"
     "---\n"
     "You answer from the text you are given and nothing else. You have no tools.\n"
 )
@@ -183,8 +188,9 @@ AGY_AGENT_TEXT = (
 AGY_SCRATCH_ENTRIES = sorted( [ ".agents", os.path.join( ".agents", "agents" ), AGY_AGENT_PATH ] )
 
 # What an agy call runs under, for a report. It is not the Claude isolation profile above. The agent
-# definition is hashed in, so a report made under another agent text names another profile.
-AGY_CALL_PROFILE     = "agy-print-2|new-project|disable-slash-commands|stream-json|scratch-cwd|no-edit-grant|agent=" + AGY_AGENT_NAME + "-" + hashlib.sha256( AGY_AGENT_TEXT.encode( "utf-8" ) ).hexdigest()[ :10 ]
+# definition and the lockdown settings are hashed in, so a report made under another agent text or other
+# settings names another profile.
+AGY_CALL_PROFILE     = "agy-print-3|new-project|disable-slash-commands|stream-json|settings=" + hashlib.sha256( json.dumps( agy_runtime.LOCKDOWN_SETTINGS, sort_keys=True ).encode( "utf-8" ) ).hexdigest()[ :10 ] + "|scratch-cwd|no-edit-grant|agent=" + AGY_AGENT_NAME + "-" + hashlib.sha256( AGY_AGENT_TEXT.encode( "utf-8" ) ).hexdigest()[ :10 ]
 AGY_RESIDUAL_CONTEXT = [ "agy's own framing around the custom agent, about 3,400 input tokens a call on agy 1.2.17" ]
 
 AGY_USAGE_FIELDS = ( "input_tokens", "output_tokens", "thinking_tokens", "cache_read_tokens", "total_tokens" )
