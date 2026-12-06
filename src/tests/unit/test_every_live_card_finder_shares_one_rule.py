@@ -17,7 +17,7 @@ from cosa.rest.db.repositories.notification_repository import NotificationReposi
 
 NOW        = datetime( 2026, 12, 4, 20, 0, tzinfo=timezone.utc )
 PARKED_AT  = datetime( 2026, 12, 4, 19, 0, tzinfo=timezone.utc )
-LIVE_WORDS = ( "response_requested", "expires_at", "\"delivered\"" )
+LIVE_WORDS = ( "response_requested", "expires_at", "\"delivered\"", "is_hidden" )
 
 
 def _finders():
@@ -47,15 +47,16 @@ def test_every_live_card_finder_calls_the_shared_helper_and_restates_no_live_con
 
 def test_the_unpark_finder_still_filters_on_every_live_condition():
     sql = _compiled( lambda repo: repo.find_live_unpark_card( uuid.UUID( int=7 ), PARKED_AT, NOW ) )
-    assert len( sql ) == 6
+    assert len( sql ) == 7
     assert "'unpark_ask'" in sql[ 0 ] and "00000000-0000-0000-0000-000000000007" in sql[ 1 ]
     assert "response_requested IS true" in sql[ 3 ]
     assert "'created'" in sql[ 4 ] and "'delivered'" in sql[ 4 ]
     assert "expires_at >" in sql[ 5 ] and "2026-12-04 20:00:00" in sql[ 5 ]
+    assert "is_hidden IS false" in sql[ 6 ], "a card hidden by a clear is not live"
 
 
 def test_the_podcast_finder_still_filters_on_every_live_condition():
     sql = _compiled( lambda repo: repo.find_live_podcast_card( "approved_job", "demo/a.md", "abc", NOW, job_kind="podcast" ) )
-    assert len( sql ) == 7
+    assert len( sql ) == 8
     assert "'approved_job'" in sql[ 0 ] and "'podcast'" in sql[ 1 ] and "'demo/a.md'" in sql[ 2 ] and "'abc'" in sql[ 3 ]
-    assert "response_requested IS true" in sql[ 4 ] and "'delivered'" in sql[ 5 ] and "expires_at >" in sql[ 6 ]
+    assert "response_requested IS true" in sql[ 4 ] and "'delivered'" in sql[ 5 ] and "expires_at >" in sql[ 6 ] and "is_hidden IS false" in sql[ 7 ]

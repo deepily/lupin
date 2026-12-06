@@ -294,7 +294,7 @@ def _compiled( job_kind ):
 
 def test_the_waiting_card_query_always_filters_on_the_job_kind():
     with_kind, count_with = _compiled( "podcast" )
-    assert "'job_kind'" in with_kind and "'podcast'" in with_kind and "'approved_job'" in with_kind and count_with == 7
+    assert "'job_kind'" in with_kind and "'podcast'" in with_kind and "'approved_job'" in with_kind and count_with == 8
 
 
 # ---- the assembled application ----

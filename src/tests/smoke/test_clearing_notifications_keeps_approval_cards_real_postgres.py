@@ -132,3 +132,27 @@ def test_clearing_all_notifications_hides_the_approval_cards_and_deletes_the_res
         session.commit()
     assert _state( sessions, rows ) == { "unpark": "hidden", "approved": "hidden", "plain": "gone", "other": "gone" }
     assert removed == 4
+
+
+def test_a_live_card_hidden_by_a_clear_no_longer_blocks_a_new_ask( sessions ):
+    with sessions() as session:
+        operator, _ = _operator( session )
+        session.flush()
+        task_id = uuid.uuid4()
+        card    = Notification( id=uuid.uuid4(), sender_id=ASKER, recipient_id=operator, message="un-park?", type="custom",
+                                priority="high", response_requested=True, state="delivered",
+                                created_at=NOW - timedelta( seconds=60 ), expires_at=NOW + timedelta( seconds=540 ),
+                                payload={ "kind": UNPARK_ASK_KIND, "task_id": str( task_id ), "move": "parked->queued" } )
+        session.add( card )
+        session.commit()
+        card_id = card.id
+    parked_since = NOW - timedelta( hours=1 )
+    with sessions() as session:
+        before = NotificationRepository( session ).find_live_unpark_card( task_id, parked_since, NOW )
+        assert before is not None and before.id == card_id, "the live card blocks a second ask before the clear"
+        NotificationRepository( session ).delete_by_sender( ASKER, operator )
+        session.commit()
+    with sessions() as session:
+        repo = NotificationRepository( session )
+        assert repo.find_live_unpark_card( task_id, parked_since, NOW ) is None, "a card the operator cannot see does not block a new ask"
+        assert repo.get_by_id( card_id ) is not None, "its id still resolves"

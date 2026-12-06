@@ -199,8 +199,9 @@ class NotificationRepository( BaseRepository[Notification] ):
             - filters are the caller's own column conditions naming which card; now is aware
 
         Ensures:
-            - a card is live while it asked a question, is created or delivered, and has not expired
-            - the caller's filters and the three live conditions go to one filter call, the caller's first
+            - a card is live while it asked a question, is created or delivered, has not expired and is not hidden
+            - a card hidden by a clear is never live, so it cannot block a new ask the operator would see
+            - the caller's filters and the four live conditions go to one filter call, the caller's first
             - returns the newest such card by created_at, or None when there is none
         """
         return self.session.query( Notification ).filter(
@@ -208,6 +209,7 @@ class NotificationRepository( BaseRepository[Notification] ):
             Notification.response_requested.is_( True ),
             Notification.state.in_( ( "created", "delivered" ) ),
             Notification.expires_at > now,
+            Notification.is_hidden.is_( False ),
         ).order_by( desc( Notification.created_at ) ).first()
 
     def find_live_podcast_card( self, kind: str, scope_path: str, sha256: str, now: datetime, job_kind: str ) -> Optional[Notification]:
