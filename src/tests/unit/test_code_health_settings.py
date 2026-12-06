@@ -374,7 +374,7 @@ def test_origin_repo_name_reads_every_url_form( tmp_path, url, name ):
 def test_origin_repo_name_is_none_without_an_origin_or_without_git( tmp_path, monkeypatch ):
     assert chs.origin_repo_name( _origin_repo( tmp_path, "bare", None ) ) is None
     def no_git( *a, **k ): raise FileNotFoundError( "git" )
-    monkeypatch.setattr( chs.subprocess, "run", no_git )
+    monkeypatch.setattr( chs, "run_git", no_git )
     assert chs.origin_repo_name( tmp_path ) is None
 
 

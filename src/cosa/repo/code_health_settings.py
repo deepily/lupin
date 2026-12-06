@@ -17,6 +17,7 @@ import subprocess
 
 from lupin_cli.claude_code.hooks.lib.heartbeat_hold import fleet_data_root
 from cosa.utils.csv_text import split_csv
+from cosa.utils.main_checkout import run_git
 
 LANGUAGES_KIND   = "index languages"
 SOURCE_DIRS_KIND = "index source dirs"
@@ -489,7 +490,7 @@ def origin_repo_name( root ):
         - nothing
     """
     try:
-        url = subprocess.run( [ "git", "-C", str( root ), "remote", "get-url", "origin" ], capture_output=True, text=True, timeout=10 ).stdout.strip()
+        url = run_git( [ "git", "-C", str( root ), "remote", "get-url", "origin" ] ).stdout.strip()
     except ( OSError, subprocess.TimeoutExpired ):
         return None
     name = re.split( r"[/:\\]", url.rstrip( "/" ) )[ -1 ]
