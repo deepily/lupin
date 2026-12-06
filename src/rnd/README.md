@@ -301,3 +301,5 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 **Code reuse review**: [**The VM test server checks that its tester signs in (2026-12-02)**](v0.2.5/2026.12.02-test-vm-tester-login-reuse-review.md) — row `114e469a`. The rulings and outcome lines for `check_credentials` and `check_test_login.py`.
 
 **Code reuse review**: [**cron-job.sh picks the interpreter that can import what job_run needs (2026-12-04)**](v0.2.5/2026.12.04-cron-job-interpreter-reuse-review.md) — row `264a6318`. The ruling and outcome line for `load_runtime`.
+
+**Code reuse review**: [**Clearing a conversation keeps approval cards (2026-12-05)**](v0.2.5/2026.12.05-approval-card-clear-reuse-review.md) — bug `cfb44e86`. The rulings and outcome lines for `_hide_cards_and_delete_the_rest` and `_is_approval_card`.
