@@ -259,6 +259,35 @@ def query_tasks( settings, api_key, params ):
     return _request( "GET", f"{settings['api_base_url']}/api/tasks?{urllib.parse.urlencode( params )}", api_key, settings[ "timeout_seconds" ] )
 
 
+def query_all_pages( settings, api_key, params, query=None, page_size=FETCH_BOARD_PAGE_SIZE ):
+    """
+    Read every page of one filtered GET /api/tasks query, following offsets until none remain.
+
+    Requires:
+        - params is a dict of query filters without limit and offset; it is not changed
+        - query has query_tasks' signature and ( ok, status, body ) return, or is None for query_tasks itself
+        - page_size is a positive int no larger than the router's 500 cap
+
+    Ensures:
+        - returns ( True, status, { "tasks": rows, "stalled_at": None } ) with every row, in page order
+        - a page that says has_more but holds no rows ends the read: stalled_at names its offset, so a caller
+          that needs every row can refuse the short read instead of looping
+        - a page the store cut short for size is followed to the next offset, since has_more stays true
+        - returns the first failed page's ( False, status, body ) as it came
+        - never raises
+    """
+    if query is None: query = query_tasks
+    rows, offset = [ ], 0
+    while True:
+        ok, status, body = query( settings, api_key, { **params, "limit": page_size, "offset": offset } )
+        if not ok: return False, status, body
+        page  = body.get( "tasks", [ ] )
+        rows += page
+        if not body.get( "has_more" ): return True, status, { "tasks": rows, "stalled_at": None }
+        if not page: return True, status, { "tasks": rows, "stalled_at": offset }
+        offset += len( page )
+
+
 def query_by_correlation_key( settings, api_key, correlation_key, every_state=False ):
     """
     GET /api/tasks?correlation_key=... (spool-replay idempotency probe).

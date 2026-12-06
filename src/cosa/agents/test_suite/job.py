@@ -21,7 +21,6 @@ import json
 import os
 import queue
 import re
-import signal
 import subprocess
 import threading
 import time
@@ -36,6 +35,7 @@ from cosa.agents.agentic_job_base import AgenticJobBase
 from cosa.rest.job_state import JobState
 from cosa.rest.pytest_args_policy import validate_pytest_args, validate_timeout_against_suite_budget
 import cosa.utils.util as cu
+from cosa.utils.process_group import stop_process_group
 from cosa.utils.container_env import running_in_container
 
 
@@ -2497,26 +2497,7 @@ class TestSuiteJob( AgenticJobBase ):
         budget stops governing the machine. Popen is started with start_new_session=True, which gives the child its own
         process group, so one signal reaches the whole tree.
         """
-        def _signal_group( sig ):
-            try:
-                os.killpg( os.getpgid( process.pid ), sig )
-            except ( ProcessLookupError, PermissionError, AttributeError, OSError ):
-                # Group unavailable — fall back to the direct child so the kill
-                # still happens, just without the descendants.
-                try:
-                    process.kill() if sig == signal.SIGKILL else process.terminate()
-                except ProcessLookupError:
-                    pass
-
-        _signal_group( signal.SIGTERM )
-        try:
-            process.wait( timeout=10 )
-        except subprocess.TimeoutExpired:
-            _signal_group( signal.SIGKILL )
-            try:
-                process.wait( timeout=10 )
-            except subprocess.TimeoutExpired:
-                pass
+        stop_process_group( process )
 
     @staticmethod
     def _parse_deselected( stdout: str ) -> int:

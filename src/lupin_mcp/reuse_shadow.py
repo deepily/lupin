@@ -97,7 +97,7 @@ def _read_positive( key, code, reader ):
         - CandidateError with the given code when the key is absent, blank, unreadable, not a whole number, or below 1
     """
     errors = []
-    raw    = ( lt.read_value( key, reader, errors ) or "" ).strip()
+    raw    = lt.read_stripped( key, reader=reader, errors=errors )
     if not raw.isdigit() or int( raw ) < 1:
         raise CandidateError( code, f"{key} must be a positive whole number, got {raw!r}" + ( f" ({errors[ 0 ]})" if errors else "" ) )
     return int( raw )
@@ -153,7 +153,7 @@ def read_budgets_enabled( reader=None, repo=chs.DEFAULT_REPO ):
     """
     key    = chs.repo_key( repo, chs.SHADOW_BUDGETS_KIND )
     errors = []
-    raw    = ( lt.read_value( key, reader, errors ) or "" ).strip().lower()
+    raw    = lt.read_stripped( key, reader=reader, errors=errors ).lower()
     if raw not in ( "true", "false" ):
         raise CandidateError( AUDIT_BUDGETS_SWITCH, f"{key} must be true or false, got {raw!r}" + ( f" ({errors[ 0 ]})" if errors else "" ) )
     return raw == "true"

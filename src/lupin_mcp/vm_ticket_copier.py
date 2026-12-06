@@ -25,8 +25,6 @@ import contextlib
 import fcntl
 import os
 import shlex
-import signal
-import socket
 import subprocess
 import sys
 import time
@@ -35,7 +33,10 @@ from datetime import datetime, timedelta, timezone
 from cosa.repo.symindex import librarian_tick as config_io
 from cosa.utils.atomic_json import load_json_dict, write_json_atomic
 from cosa.utils.gcp_project import resolve_gcp_project_id
+from cosa.utils.local_port import port_is_free
+from cosa.utils.process_group import stop_process_group
 from cosa.rest import task_store_rules as rules
+from lupin_cli.claude_code.hooks.lib import task_store_client
 
 ENABLED_KEY      = "cron job vm-ticket-copier enabled"
 FILER_KEY        = "vm ticket copier filer persona"
@@ -91,16 +92,13 @@ def read_settings( reader=None ):
         - returns { enabled, filer, project, port, key_file }
         - a blank or absent value takes its default; a port that is not a positive integer takes DEFAULT_PORT
     """
-    def text( key, default ):
-        """Ensures: returns the stripped value of key, or default when it is blank or absent."""
-        return ( config_io.read_value( key, reader ) or "" ).strip() or default
-    port = text( PORT_KEY, str( DEFAULT_PORT ) )
+    port = config_io.read_stripped( PORT_KEY, str( DEFAULT_PORT ), reader )
     return {
         "enabled" : config_io.read_enabled( reader, key=ENABLED_KEY ),
-        "filer"   : text( FILER_KEY, DEFAULT_FILER ),
-        "project" : text( PROJECT_KEY, DEFAULT_PROJECT ),
+        "filer"   : config_io.read_stripped( FILER_KEY, DEFAULT_FILER, reader ),
+        "project" : config_io.read_stripped( PROJECT_KEY, DEFAULT_PROJECT, reader ),
         "port"    : int( port ) if port.isdigit() and int( port ) > 0 else DEFAULT_PORT,
-        "key_file": text( KEY_FILE_KEY, DEFAULT_KEY_FILE ),
+        "key_file": config_io.read_stripped( KEY_FILE_KEY, DEFAULT_KEY_FILE, reader ),
     }
 
 
@@ -155,81 +153,38 @@ def to_create( row, filer, now ):
     }
 
 
-class Api:
-    """One task-store server, reached over HTTP with an X-API-Key."""
-
-    def __init__( self, base_url, key, http=None ):
-        """
-        Hold the server's address, its key and the HTTP module.
-
-        Requires:
-            - http has `get` and `post` like the requests module, or is None for requests itself
-        """
-        if http is None:
-            import requests as http
-        self.base_url = base_url.rstrip( "/" )
-        self.key      = key
-        self.http     = http
-
-    def get_json( self, path, params ):
-        """
-        Read one JSON answer.
-
-        Ensures:
-            - returns the decoded body of a 200
-
-        Raises:
-            - CopierError naming the path and the status, or the transport error, for anything else
-        """
-        try: r = self.http.get( self.base_url + path, params=params, headers={ "X-API-Key": self.key }, timeout=HTTP_TIMEOUT )
-        except Exception as e: raise CopierError( f"GET {path} failed: {e}" )
-        if r.status_code != 200: raise CopierError( f"GET {path} answered {r.status_code}: {r.text[ :200 ]}" )
-        return r.json()
-
-    def post( self, path, body ):
-        """
-        Send one JSON create.
-
-        Ensures:
-            - returns ( status code, response text ) whatever the status
-
-        Raises:
-            - CopierError naming the path and the transport error when no answer came back
-        """
-        try: r = self.http.post( self.base_url + path, json=body, headers={ "X-API-Key": self.key }, timeout=HTTP_TIMEOUT )
-        except Exception as e: raise CopierError( f"POST {path} failed: {e}" )
-        return r.status_code, r.text
-
-
-def fetch_vm_rows( vm, project, since ):
+def fetch_vm_rows( vm, project, since, client=task_store_client ):
     """
     Read every open VM row of project that changed since a time.
 
     Requires:
-        - since is an ISO-8601 string, or None for every row
+        - vm is a ( settings, key ) pair: the task-store client's settings dict and that server's key; since is an ISO-8601 string, or None for every row
+        - client is the task-store client module, or a stand-in with its query_all_pages
 
     Ensures:
-        - pages by offset, PAGE_LIMIT at a time, until the answer says has_more is false
+        - pages by offset, PAGE_LIMIT at a time, through the shared pager, until the answer says has_more is false
         - parked rows are included (hide_parked=false); terminal rows are not
         - a row that moves between pages mid-read may be read twice; the dev store's 409 absorbs that
 
     Raises:
-        - CopierError from get_json, or when a page says has_more but holds no rows
+        - CopierError when the VM cannot be reached, answers a page with an error, or says has_more on a page with no rows
     """
-    params = { "project": project, "hide_parked": "false", "limit": PAGE_LIMIT }
+    params = { "project": project, "hide_parked": "false" }
     if since: params[ "updated_since" ] = since
-    rows, offset = [], 0
-    while True:
-        page = vm.get_json( "/api/tasks", dict( params, offset=offset ) )
-        rows.extend( page[ "tasks" ] )
-        if not page.get( "has_more" ): return rows
-        if not page[ "tasks" ]: raise CopierError( f"the VM said has_more at offset {offset} but sent no rows" )
-        offset += len( page[ "tasks" ] )
+    ok, status, body = client.query_all_pages( vm[ 0 ], vm[ 1 ], params, page_size=PAGE_LIMIT )
+    if not ok:
+        if status is None: raise CopierError( f"GET /api/tasks failed: {body.get( 'error' )}" )
+        raise CopierError( f"GET /api/tasks answered {status}: {str( body )[ :200 ]}" )
+    if body[ "stalled_at" ] is not None: raise CopierError( f"the VM said has_more at offset {body[ 'stalled_at' ]} but sent no rows" )
+    return body[ "tasks" ]
 
 
-def copy_rows( rows, dev, filer, now, out ):
+def copy_rows( rows, dev, filer, now, out, client=task_store_client ):
     """
     File each VM row on the dev server once.
+
+    Requires:
+        - dev is a ( settings, key ) pair: the task-store client's settings dict and that server's key; client is the task-store client module, or a stand-in with its create_task
 
     Ensures:
         - returns { copied, already, refused }: a 201, a 409, and any other answer
@@ -240,7 +195,8 @@ def copy_rows( rows, dev, filer, now, out ):
     """
     counts = { "copied": 0, "already": 0, "refused": 0 }
     for row in rows:
-        status, text = dev.post( "/api/tasks", to_create( row, filer, now ) )
+        ok, status, body = client.create_task( dev[ 0 ], dev[ 1 ], to_create( row, filer, now ) )
+        if status is None: raise CopierError( f"POST /api/tasks failed: {body.get( 'error' )}" )
         if status == 201:
             counts[ "copied" ] += 1
             out.write( f"copied {origin_ref_for( row )} ({row[ 'priority' ]}) {row[ 'title' ][ :60 ]}\n" )
@@ -248,16 +204,17 @@ def copy_rows( rows, dev, filer, now, out ):
             counts[ "already" ] += 1
         else:
             counts[ "refused" ] += 1
-            out.write( f"REFUSED {origin_ref_for( row )}: {status} {text[ :300 ]}\n" )
+            out.write( f"REFUSED {origin_ref_for( row )}: {status} {str( body.get( 'detail', body ) )[ :300 ]}\n" )
     return counts
 
 
-def run( settings, vm, dev, state_path, now, out ):
+def run( settings, vm, dev, state_path, now, out, client=task_store_client ):
     """
     Copy once: read the VM rows changed since the cursor and file the copyable ones on dev.
 
     Requires:
         - now is the run's start, an aware datetime
+        - vm and dev are ( settings, key ) pairs: the task-store client's settings dict and each server's key; client is the task-store client module or a stand-in
 
     Ensures:
         - the cursor moves to now minus CURSOR_MARGIN only when no row was refused, so a refused row is read again
@@ -268,16 +225,16 @@ def run( settings, vm, dev, state_path, now, out ):
         - CopierError when the VM or the dev server cannot be reached
     """
     state  = load_json_dict( state_path )
-    rows   = fetch_vm_rows( vm, settings[ "project" ], state.get( "cursor" ) )
+    rows   = fetch_vm_rows( vm, settings[ "project" ], state.get( "cursor" ), client )
     chosen = [ r for r in rows if is_copyable( r, settings[ "project" ] ) ]
-    counts = copy_rows( chosen, dev, settings[ "filer" ], now, out )
+    counts = copy_rows( chosen, dev, settings[ "filer" ], now, out, client )
     out.write( f"vm ticket copier: read {len( rows )}, copied {counts[ 'copied' ]}, already {counts[ 'already' ]}, refused {counts[ 'refused' ]}\n" )
     if counts[ "refused" ]: return EXIT_REFUSALS
     write_json_atomic( state_path, indent=2, data=dict( state, cursor=( now - CURSOR_MARGIN ).isoformat(), last_clean_run=now.isoformat() ) )
     return EXIT_OK
 
 
-def preview( settings, vm, state_path, out ):
+def preview( settings, vm, state_path, out, client=task_store_client ):
     """
     Read the VM rows a run would copy and list them, writing nothing anywhere.
 
@@ -291,7 +248,7 @@ def preview( settings, vm, state_path, out ):
     Raises:
         - CopierError when the VM cannot be reached
     """
-    rows   = fetch_vm_rows( vm, settings[ "project" ], load_json_dict( state_path ).get( "cursor" ) )
+    rows   = fetch_vm_rows( vm, settings[ "project" ], load_json_dict( state_path ).get( "cursor" ), client )
     chosen = [ r for r in rows if is_copyable( r, settings[ "project" ] ) ]
     for row in chosen: out.write( f"would copy {origin_ref_for( row )} ({row[ 'priority' ]}) {row[ 'title' ][ :80 ]}\n" )
     out.write( f"vm ticket copier (dry run): read {len( rows )}, would copy {len( chosen )}; nothing was written\n" )
@@ -330,27 +287,26 @@ def port_open( port ):
     Say whether something accepts connections on localhost:port.
 
     Ensures:
-        - True when a TCP connect succeeds within one second, else False
+        - True when a TCP connect succeeds within one second, else False; the negation of the shared port_is_free
     """
-    try:
-        with socket.create_connection( ( "127.0.0.1", port ), timeout=1 ): return True
-    except OSError:
-        return False
+    return not port_is_free( port )
 
 
 @contextlib.contextmanager
-def open_tunnel( port, script, env=None, popen=subprocess.Popen, ready=port_open, sleep=time.sleep, timeout=TUNNEL_TIMEOUT, killpg=os.killpg ):
+def open_tunnel( port, script, env=None, popen=subprocess.Popen, ready=port_open, sleep=time.sleep, timeout=TUNNEL_TIMEOUT, killpg=os.killpg, getpgid=os.getpgid ):
     """
     Hold an IAP tunnel from localhost:port to the VM's app port for the length of the block.
 
     Requires:
         - script is the path of src/scripts/lupin-vm.sh
         - env is the tunnel's environment, which carries LUPIN_GCP_PROJECT_ID, or None to inherit this one
+        - killpg and getpgid are the os functions, or stand-ins, handed to the shared group stop
 
     Ensures:
         - starts `lupin-vm.sh tunnel <port> 7999` and yields once the port accepts connections
         - the tunnel runs in its own process group, and the whole group is stopped when the block ends, however it
-          ends, so the gcloud child of the script cannot outlive it and keep the port
+          ends, so the gcloud child of the script cannot outlive it and keep the port; the stop is the shared
+          stop_process_group: SIGTERM, a 10 s wait, then SIGKILL
 
     Raises:
         - CopierError when the port is already taken, or the tunnel exits or does not come up within timeout
@@ -365,29 +321,10 @@ def open_tunnel( port, script, env=None, popen=subprocess.Popen, ready=port_open
             sleep( 1 ); waited += 1
         yield
     finally:
-        stop_group( proc, killpg )
+        stop_process_group( proc, killpg=killpg, getpgid=getpgid )
 
 
-def stop_group( proc, killpg=os.killpg ):
-    """
-    Stop a process and every process in its group.
-
-    Requires:
-        - proc was started with start_new_session=True, so its pid is its group id
-
-    Ensures:
-        - sends SIGTERM to the group and waits up to 10 s, then SIGKILL to the group
-        - a group that is already gone is not an error
-    """
-    try: killpg( proc.pid, signal.SIGTERM )
-    except ProcessLookupError: return
-    try: proc.wait( timeout=10 )
-    except subprocess.TimeoutExpired:
-        try: killpg( proc.pid, signal.SIGKILL )
-        except ProcessLookupError: pass
-
-
-def main( argv=None, out=None, environ=None, reader=None, root=None, http=None, runner=subprocess.run, tunnel=open_tunnel, dev_key=None, clock=None ):
+def main( argv=None, out=None, environ=None, reader=None, root=None, client=task_store_client, runner=subprocess.run, tunnel=open_tunnel, dev_key=None, clock=None ):
     """
     Command line: copy once, if switched on and no other run holds the lock.
 
@@ -398,6 +335,7 @@ def main( argv=None, out=None, environ=None, reader=None, root=None, http=None, 
         - returns EXIT_UNREACHABLE with the reason printed when the dev key, the GCP project, the secret or the tunnel fails
         - the GCP project comes from the environment, else from src/scripts/cloud-run.env, because cron runs no login shell
         - otherwise returns run's exit code
+        - every task-store call goes through client, the shared task-store client module unless a stand-in is given
 
     Raises:
         - SystemExit from argparse for a bad argument
@@ -430,13 +368,13 @@ def main( argv=None, out=None, environ=None, reader=None, root=None, http=None, 
             env    = dict( environ, **{ GCP_PROJECT_ENV: gcp } )
             key    = vm_key( settings[ "key_file" ], script, env, runner )
             with tunnel( settings[ "port" ], script, env ):
-                vm  = Api( f"http://127.0.0.1:{settings[ 'port' ]}", key, http )
+                vm         = ( { "api_base_url": f"http://127.0.0.1:{settings[ 'port' ]}", "timeout_seconds": HTTP_TIMEOUT }, key )
                 state_path = os.path.join( folder, STATE_NAME )
                 if args.dry_run:
-                    code = preview( settings, vm, state_path, out )
+                    code = preview( settings, vm, state_path, out, client )
                 else:
                     now  = clock() if clock else datetime.now( timezone.utc )
-                    code = run( settings, vm, Api( DEV_API_BASE, dev_key, http ), state_path, now, out )
+                    code = run( settings, vm, ( { "api_base_url": DEV_API_BASE, "timeout_seconds": HTTP_TIMEOUT }, dev_key ), state_path, now, out, client )
             return code
         except CopierError as e:
             out.write( f"vm ticket copier: could not copy: {e}\n" )

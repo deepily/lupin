@@ -415,7 +415,7 @@ def test_live_builders_wire_the_client_the_store_the_settings_and_the_exporter( 
     monkeypatch.setattr( task_store_settings, "load_task_store_settings", lambda: { "api_base_url": "http://x", "timeout_seconds": 1.0 } )
     monkeypatch.setattr( task_store_client, "read_api_key", lambda: "k" )
     values = { lt.CAP_KEY: "4" }
-    monkeypatch.setattr( lt, "read_value", lambda key, reader=None: values.get( key ) )
+    monkeypatch.setattr( lt, "read_value", lambda key, reader=None, errors=None: values.get( key ) )
     lib = lt._live_librarian( {}, str( tmp_path / "p.jsonl" ), lambda line: None, context( triage_owner="Tiffany", accountable_manager="Rio" ), { "job": "wiki-librarian-lupin" } )
     assert isinstance( lib, lq.Librarian ) and lib.owner == "tiffany" and lib.manager == "rio" and lib.max_creates == 4
     assert isinstance( lib.store, lt.LiveStore )
@@ -645,6 +645,16 @@ def test_read_value_is_the_public_reader_and_gives_the_raw_text_the_reader_retur
     def broken( key ): raise OSError( "ini gone" )
     assert lt.read_value( "some key", reader=broken, errors=errors ) is None and errors == [ "ini gone" ]
 
+
+
+def test_read_stripped_strips_the_value_and_falls_back_to_the_default_when_blank_absent_or_unreadable():
+    assert lt.read_stripped( "k", "d", reader=lambda k: "  v  " ) == "v"
+    assert lt.read_stripped( "k", "d", reader=lambda k: "   " ) == "d"
+    assert lt.read_stripped( "k", "d", reader=lambda k: None ) == "d"
+    assert lt.read_stripped( "k", reader=lambda k: None ) == ""
+    errors = []
+    def broken( key ): raise OSError( "ini gone" )
+    assert lt.read_stripped( "k", "d", reader=broken, errors=errors ) == "d" and errors == [ "ini gone" ]
 
 def test_status_text_takes_the_number_or_numbers_of_lines_that_count_as_a_full_install():
     three = "\n".join( f"{n} {lt.CRON_TAG}" for n in range( 3 ) )

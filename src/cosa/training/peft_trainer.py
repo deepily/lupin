@@ -52,6 +52,7 @@ from cosa.training.conf.model_config_loader import load_model_config
 
 import cosa.utils.util as du
 import cosa.utils.util_pytorch as dupt
+from cosa.utils.process_group import stop_process_group
 
 import cosa.agents.llm_client as llmc
 from cosa.training.quantizer import Quantizer
@@ -2065,33 +2066,8 @@ class PeftTrainer:
         
         du.print_banner( "Stopping vLLM server...", prepend_nl=True )
         
-        try:
-            # Process was started with start_new_session=True, so its PID is the group ID
-            # Send SIGTERM to the child's own process group
-            if self.debug: print( f"Sending SIGTERM to process group {process.pid}" )
-            os.killpg( process.pid, 15 )  # SIGTERM
-            
-            # Wait for a clean exit, but not too long
-            try:
-                process.wait( timeout=10 )
-                if self.debug: print( "vLLM server exited cleanly" )
-            except subprocess.TimeoutExpired:
-                if self.debug: print( "vLLM server did not exit after SIGTERM, sending SIGKILL" )
-                # If it didn't exit cleanly, force kill
-                try:
-                    os.killpg( process.pid, 9 )  # SIGKILL
-                except ProcessLookupError:
-                    # Process is already gone
-                    pass
-        except (ProcessLookupError, OSError) as e:
-            if self.debug: print( f"Error stopping vLLM server: {str( e )}" )
-            # Process is already gone or we can't send signal
-            # Just ensure we kill the direct process
-            try:
-                process.terminate()
-            except:
-                pass
-        
+        stop_process_group( process )
+
         if self.debug: print( "vLLM server has been stopped" )
         return True
 

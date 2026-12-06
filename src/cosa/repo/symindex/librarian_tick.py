@@ -117,6 +117,21 @@ def read_value( key, reader=None, errors=None ):
         return None
 
 
+def read_stripped( key, default="", reader=None, errors=None ):
+    """
+    Read one value from the configuration file, fresh, as stripped text.
+
+    Requires:
+        - the arguments other than default are read_value's
+
+    Ensures:
+        - returns the stripped value, or default when the value is blank, absent or unreadable
+        - a read failure appends its message to errors when errors is a list
+        - never raises
+    """
+    return ( read_value( key, reader, errors ) or "" ).strip() or default
+
+
 def read_create_cap( environ, reader=None ):
     """
     Read how many rows one tick may create.
@@ -129,7 +144,7 @@ def read_create_cap( environ, reader=None ):
     """
     raw = environ.get( CAP_ENV, "" ).strip()
     if raw.isdigit() and int( raw ) > 0: return int( raw )
-    value = ( read_value( CAP_KEY, reader ) or "" ).strip()
+    value = read_stripped( CAP_KEY, reader=reader )
     return int( value ) if value.isdigit() and int( value ) > 0 else DEFAULT_CAP
 
 
@@ -232,15 +247,10 @@ class LiveStore( TaskStoreAdapter ):
             - returns ( False, status, body ) for a failed page
             - a page the store cut short for size ("truncated") is followed to the next offset, since has_more stays true and the cut page holds at least one row
         """
-        rows, offset = [], 0
-        while True:
-            params = { "correlation_key": correlation_key, "limit": PAGE_LIMIT, "offset": offset, **extra }
-            ok, status, body = self.client.query_tasks( self.settings, self.api_key, params )
-            if not ok: return False, status, body
-            page  = body.get( "tasks", [] )
-            rows += page
-            if not body.get( "has_more" ) or not page: return True, status, { "tasks": rows }
-            offset += len( page )
+        from lupin_cli.claude_code.hooks.lib.task_store_client import query_all_pages
+        ok, status, body = query_all_pages( self.settings, self.api_key, { "correlation_key": correlation_key, **extra },
+                                            query=self.client.query_tasks, page_size=PAGE_LIMIT )
+        return ( True, status, { "tasks": body[ "tasks" ] } ) if ok else ( False, status, body )
 
     def _merged( self, correlation_key, passes ):
         """Run each filtered query and merge the rows by id; the first failure is returned as it is."""

@@ -104,3 +104,42 @@ def test_a_page_size_argument_caps_the_limit_of_the_first_request():
     request, calls = _pager( [ _page( [ "a" ] ) ] )
     tsc.fetch_board( SETTINGS, "key", 1000, request=request, page_size=100 )
     assert "limit=100&" in calls[ 0 ][ 1 ]
+
+
+# ── query_all_pages: the filtered pager shared by the VM copier and the librarian ──
+
+def _filtered( pages ):
+    """Return ( query, sent ): a query_tasks stand-in answering by offset and recording params."""
+    sent = [ ]
+    def query( settings, api_key, params ):
+        sent.append( ( settings, api_key, dict( params ) ) )
+        return pages[ params[ "offset" ] ]
+    return query, sent
+
+
+def test_query_all_pages_follows_offsets_until_has_more_is_false_and_leaves_the_filters_alone():
+    params      = { "project": "lupin" }
+    query, sent = _filtered( { 0: ( True, 200, { "tasks": [ 1, 2 ], "has_more": True } ), 2: ( True, 200, { "tasks": [ 3 ], "has_more": False } ) } )
+    assert tsc.query_all_pages( SETTINGS, "k", params, query=query, page_size=2 ) == ( True, 200, { "tasks": [ 1, 2, 3 ], "stalled_at": None } )
+    assert [ p for _, _, p in sent ] == [ { "project": "lupin", "limit": 2, "offset": 0 }, { "project": "lupin", "limit": 2, "offset": 2 } ]
+    assert { ( s[ "api_base_url" ], k ) for s, k, _ in sent } == { ( "http://store.test", "k" ) }
+    assert params == { "project": "lupin" }, "the caller's filters must not gain limit or offset"
+
+
+def test_query_all_pages_reports_where_an_empty_has_more_page_stalled_rather_than_looping():
+    query, sent = _filtered( { 0: ( True, 200, { "tasks": [ 1 ], "has_more": True } ), 1: ( True, 200, { "tasks": [ ], "has_more": True } ) } )
+    assert tsc.query_all_pages( SETTINGS, "k", { }, query=query, page_size=5 ) == ( True, 200, { "tasks": [ 1 ], "stalled_at": 1 } )
+    assert len( sent ) == 2
+
+
+def test_query_all_pages_returns_the_first_failed_page_as_it_came():
+    query, sent = _filtered( { 0: ( True, 200, { "tasks": [ 1 ], "has_more": True } ), 1: ( False, None, { "error": "refused" } ) } )
+    assert tsc.query_all_pages( SETTINGS, "k", { }, query=query ) == ( False, None, { "error": "refused" } )
+    assert sent[ 0 ][ 2 ][ "limit" ] == tsc.FETCH_BOARD_PAGE_SIZE
+
+
+def test_query_all_pages_defaults_to_the_real_query_tasks( monkeypatch ):
+    seen = [ ]
+    monkeypatch.setattr( tsc, "query_tasks", lambda s, k, p: seen.append( p ) or ( True, 200, { "tasks": [ ] } ) )
+    assert tsc.query_all_pages( SETTINGS, "k", { "a": 1 } ) == ( True, 200, { "tasks": [ ], "stalled_at": None } )
+    assert seen == [ { "a": 1, "limit": tsc.FETCH_BOARD_PAGE_SIZE, "offset": 0 } ]

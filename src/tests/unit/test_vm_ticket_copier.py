@@ -1,9 +1,9 @@
 """
 Tests of lupin_mcp.vm_ticket_copier, which copies open test-VM tickets into the dev store.
 
-No test opens a real tunnel, calls gcloud or reaches a server. The HTTP fake records every request.
-It answers by the path and body it was sent. A wrong path, parameter or body changes
-what the copier sees.
+No test opens a real tunnel, calls gcloud or reaches a server. The client fake stands in for the shared
+task-store client's two HTTP calls and records every request; the shared pager runs for real over it.
+It answers by the offset and body it was sent. A wrong parameter or body changes what the copier sees.
 """
 import fcntl
 import io
@@ -19,6 +19,8 @@ import pytest
 
 from cosa.rest import task_store_rules as rules
 from cosa.utils import atomic_json
+from cosa.utils import process_group
+from lupin_cli.claude_code.hooks.lib import task_store_client as tsc
 from lupin_mcp import vm_ticket_copier as vc
 
 NOW = datetime( 2026, 12, 5, 19, 0, tzinfo=timezone.utc )
@@ -33,44 +35,41 @@ def vm_row( n, **extra ):
     return row
 
 
-class Answer:
-    """One HTTP answer, shaped like a requests Response."""
-
-    def __init__( self, status_code, body ):
-        """Ensures: holds the status and the body, JSON or text."""
-        self.status_code = status_code
-        self.body        = body
-        self.text        = body if isinstance( body, str ) else json.dumps( body )
-
-    def json( self ):
-        """Ensures: returns the body."""
-        return self.body
-
-
-class FakeHttp:
+class FakeClient:
     """
-    An HTTP module that serves VM pages and answers dev creates, recording each request.
+    The shared task-store client, faked at its two HTTP calls, recording each request.
 
     The VM side serves `pages` by offset. The dev side answers each create by its origin_ref from `answers`,
-    201 by default. So a create that names the wrong row gets the wrong answer.
+    201 by default. So a create that names the wrong row gets the wrong answer. query_all_pages is the real
+    shared pager, run over this fake's query_tasks.
     """
 
     def __init__( self, pages=None, answers=None, raise_on=None ):
-        """Ensures: holds the pages by offset, the answers by origin_ref, and a method to fail."""
+        """Ensures: holds pages by offset, answers by origin_ref, and the call to fail."""
         self.pages, self.answers, self.raise_on, self.calls = pages or {}, answers or {}, raise_on, []
 
-    def get( self, url, params, headers, timeout ):
-        """Ensures: records the request and returns the page held for its offset."""
-        self.calls.append( ( "GET", url, dict( params ), headers[ "X-API-Key" ] ) )
-        if self.raise_on == "get": raise ConnectionError( "refused" )
+    def query_tasks( self, settings, api_key, params ):
+        """Ensures: records the request and returns ( ok, status, body ) for its offset."""
+        self.calls.append( ( "GET", settings[ "api_base_url" ] + "/api/tasks", dict( params ), api_key ) )
+        if self.raise_on == "get": return False, None, { "error": "refused" }
         page = self.pages.get( params[ "offset" ] )
-        return Answer( 200, page ) if page is not None else Answer( 500, "no such page" )
+        return ( True, 200, page ) if page is not None else ( False, 500, { "detail": "no such page" } )
 
-    def post( self, url, json, headers, timeout ):
-        """Ensures: records the request and returns the answer held for its origin_ref."""
-        self.calls.append( ( "POST", url, json, headers[ "X-API-Key" ] ) )
-        if self.raise_on == "post": raise ConnectionError( "refused" )
-        return Answer( self.answers.get( json[ "origin_ref" ], 201 ), "server says no" )
+    def create_task( self, settings, api_key, payload ):
+        """Ensures: records the request and returns ( ok, status, body ) for its origin_ref."""
+        self.calls.append( ( "POST", settings[ "api_base_url" ] + "/api/tasks", payload, api_key ) )
+        if self.raise_on == "post": return False, None, { "error": "refused" }
+        status = self.answers.get( payload[ "origin_ref" ], 201 )
+        return ( True, status, { "id": "new" } ) if status == 201 else ( False, status, { "detail": "server says no" } )
+
+    def query_all_pages( self, settings, api_key, params, page_size ):
+        """Ensures: runs the real shared pager over this fake's query_tasks."""
+        return tsc.query_all_pages( settings, api_key, params, query=self.query_tasks, page_size=page_size )
+
+
+def store( base, key ):
+    """Ensures: returns the ( settings, key ) pair the copier hands the client for one server."""
+    return { "api_base_url": base, "timeout_seconds": vc.HTTP_TIMEOUT }, key
 
 
 def page( rows, has_more=False ):
@@ -138,35 +137,22 @@ def test_a_row_with_no_body_or_urgency_gets_the_header_alone_and_normal_urgency(
     assert "\n" not in create[ "body" ] and create[ "urgency" ] == "normal"
 
 
-# ── the HTTP client ─────────────────────────────────────────────────────────
+# ── the task-store client ───────────────────────────────────────────────────
 
-def test_get_json_returns_a_200_body_and_sends_the_key():
-    http = FakeHttp( pages={ 0: page( [] ) } )
-    assert vc.Api( "http://vm/", "k1", http ).get_json( "/api/tasks", { "offset": 0 } ) == page( [] )
-    assert http.calls == [ ( "GET", "http://vm/api/tasks", { "offset": 0 }, "k1" ) ]
-
-
-def test_get_json_refuses_a_non_200_and_a_transport_failure():
-    with pytest.raises( vc.CopierError, match="answered 500" ): vc.Api( "http://vm", "k", FakeHttp() ).get_json( "/api/tasks", { "offset": 0 } )
-    with pytest.raises( vc.CopierError, match="GET /api/tasks failed: refused" ): vc.Api( "http://vm", "k", FakeHttp( raise_on="get" ) ).get_json( "/api/tasks", { "offset": 0 } )
-
-
-def test_post_returns_any_status_and_refuses_only_a_transport_failure():
-    assert vc.Api( "http://dev", "k", FakeHttp( answers={ "vm:x": 422 } ) ).post( "/api/tasks", { "origin_ref": "vm:x" } ) == ( 422, "server says no" )
-    with pytest.raises( vc.CopierError, match="POST /api/tasks failed" ): vc.Api( "http://dev", "k", FakeHttp( raise_on="post" ) ).post( "/api/tasks", { "origin_ref": "vm:x" } )
-
-
-def test_the_default_http_module_is_requests():
-    import requests
-    assert vc.Api( "http://dev", "k" ).http is requests
+def test_every_task_store_call_goes_through_the_shared_client_by_default():
+    import inspect
+    for fn in ( vc.fetch_vm_rows, vc.copy_rows, vc.run, vc.preview, vc.main ):
+        assert inspect.signature( fn ).parameters[ "client" ].default is tsc, fn.__name__
+    assert not hasattr( vc, "Api" ), "the copier's own HTTP client is gone; the shared client replaced it"
 
 
 # ── reading the VM ──────────────────────────────────────────────────────────
 
 def test_fetch_pages_by_offset_until_has_more_is_false_and_asks_for_parked_rows():
     rows = [ vm_row( n ) for n in range( 3 ) ]
-    http = FakeHttp( pages={ 0: page( rows[ :2 ], has_more=True ), 2: page( rows[ 2: ] ) } )
-    assert vc.fetch_vm_rows( vc.Api( "http://vm", "k", http ), "lupin", "2026-12-05T10:00:00+00:00" ) == rows
+    http = FakeClient( pages={ 0: page( rows[ :2 ], has_more=True ), 2: page( rows[ 2: ] ) } )
+    assert vc.fetch_vm_rows( store( "http://vm", "k" ), "lupin", "2026-12-05T10:00:00+00:00", http ) == rows
+    assert { ( c[ 1 ], c[ 3 ] ) for c in http.calls } == { ( "http://vm/api/tasks", "k" ) }
     params = [ c[ 2 ] for c in http.calls ]
     assert [ p[ "offset" ] for p in params ] == [ 0, 2 ]
     assert all( p[ "project" ] == "lupin" and p[ "hide_parked" ] == "false" and p[ "limit" ] == vc.PAGE_LIMIT for p in params )
@@ -174,28 +160,42 @@ def test_fetch_pages_by_offset_until_has_more_is_false_and_asks_for_parked_rows(
 
 
 def test_fetch_with_no_cursor_reads_every_row():
-    http = FakeHttp( pages={ 0: page( [ vm_row( 1 ) ] ) } )
-    vc.fetch_vm_rows( vc.Api( "http://vm", "k", http ), "lupin", None )
+    http = FakeClient( pages={ 0: page( [ vm_row( 1 ) ] ) } )
+    vc.fetch_vm_rows( store( "http://vm", "k" ), "lupin", None, http )
     assert "updated_since" not in http.calls[ 0 ][ 2 ]
 
 
 def test_a_page_that_says_has_more_but_holds_nothing_is_refused_rather_than_looped():
-    http = FakeHttp( pages={ 0: page( [], has_more=True ) } )
-    with pytest.raises( vc.CopierError, match="has_more at offset 0" ): vc.fetch_vm_rows( vc.Api( "http://vm", "k", http ), "lupin", None )
+    http = FakeClient( pages={ 0: page( [], has_more=True ) } )
+    with pytest.raises( vc.CopierError, match="has_more at offset 0" ): vc.fetch_vm_rows( store( "http://vm", "k" ), "lupin", None, http )
+    assert len( http.calls ) == 1
+
+
+def test_a_vm_page_that_fails_or_never_answers_is_refused():
+    with pytest.raises( vc.CopierError, match="GET /api/tasks answered 500: .*no such page" ):
+        vc.fetch_vm_rows( store( "http://vm", "k" ), "lupin", None, FakeClient() )
+    with pytest.raises( vc.CopierError, match="GET /api/tasks failed: refused" ):
+        vc.fetch_vm_rows( store( "http://vm", "k" ), "lupin", None, FakeClient( raise_on="get" ) )
 
 
 # ── copying, state and one run ──────────────────────────────────────────────
 
 def test_copy_counts_each_answer_and_prints_copied_and_refused_rows():
     rows = [ vm_row( 1 ), vm_row( 2 ), vm_row( 3 ) ]
-    http = FakeHttp( answers={ f"vm:{rows[ 1 ][ 'id' ]}": 409, f"vm:{rows[ 2 ][ 'id' ]}": 422 } )
+    http = FakeClient( answers={ f"vm:{rows[ 1 ][ 'id' ]}": 409, f"vm:{rows[ 2 ][ 'id' ]}": 422 } )
     out  = io.StringIO()
-    assert vc.copy_rows( rows, vc.Api( "http://dev", "k", http ), "mr radio", NOW, out ) == { "copied": 1, "already": 1, "refused": 1 }
+    assert vc.copy_rows( rows, store( "http://dev", "k" ), "mr radio", NOW, out, http ) == { "copied": 1, "already": 1, "refused": 1 }
     text = out.getvalue()
     assert f"copied vm:{rows[ 0 ][ 'id' ]} (P2) bug 1" in text
     assert f"REFUSED vm:{rows[ 2 ][ 'id' ]}: 422 server says no" in text
     assert rows[ 1 ][ "id" ] not in text
     assert [ c[ 2 ][ "origin_ref" ] for c in http.calls ] == [ f"vm:{r[ 'id' ]}" for r in rows ]
+    assert { ( c[ 1 ], c[ 3 ] ) for c in http.calls } == { ( "http://dev/api/tasks", "k" ) }
+
+
+def test_a_create_that_never_reaches_the_dev_store_stops_the_copy():
+    with pytest.raises( vc.CopierError, match="POST /api/tasks failed: refused" ):
+        vc.copy_rows( [ vm_row( 1 ) ], store( "http://dev", "k" ), "mr radio", NOW, io.StringIO(), FakeClient( raise_on="post" ) )
 
 
 def test_the_state_file_is_read_and_written_by_the_shared_atomic_json_helpers():
@@ -206,13 +206,15 @@ def test_a_clean_run_copies_the_copyable_rows_and_moves_the_cursor_to_its_start_
     state = str( tmp_path / vc.STATE_NAME )
     atomic_json.write_json_atomic( state, { "cursor": "2026-12-05T10:00:00+00:00" } )
     rows  = [ vm_row( 1 ), vm_row( 2, origin_ref="vm:elsewhere" ), vm_row( 3, project="cosa" ) ]
-    vm    = FakeHttp( pages={ 0: page( rows ) } )
-    dev   = FakeHttp()
+    http  = FakeClient( pages={ 0: page( rows ) } )
     out   = io.StringIO()
-    assert vc.run( SETTINGS, vc.Api( "http://vm", "vk", vm ), vc.Api( "http://dev", "dk", dev ), state, NOW, out ) == vc.EXIT_OK
-    assert vm.calls[ 0 ][ 2 ][ "updated_since" ] == "2026-12-05T10:00:00+00:00"
-    assert [ c[ 2 ][ "origin_ref" ] for c in dev.calls ] == [ f"vm:{rows[ 0 ][ 'id' ]}" ]
-    assert { c[ 3 ] for c in vm.calls } == { "vk" } and { c[ 3 ] for c in dev.calls } == { "dk" }
+    assert vc.run( SETTINGS, store( "http://vm", "vk" ), store( "http://dev", "dk" ), state, NOW, out, http ) == vc.EXIT_OK
+    vm    = [ c for c in http.calls if c[ 0 ] == "GET" ]
+    dev   = [ c for c in http.calls if c[ 0 ] == "POST" ]
+    assert vm[ 0 ][ 2 ][ "updated_since" ] == "2026-12-05T10:00:00+00:00"
+    assert [ c[ 2 ][ "origin_ref" ] for c in dev ] == [ f"vm:{rows[ 0 ][ 'id' ]}" ]
+    assert { ( c[ 1 ], c[ 3 ] ) for c in vm } == { ( "http://vm/api/tasks", "vk" ) }
+    assert { ( c[ 1 ], c[ 3 ] ) for c in dev } == { ( "http://dev/api/tasks", "dk" ) }
     assert atomic_json.load_json_dict( state ) == { "cursor": "2026-12-05T18:55:00+00:00", "last_clean_run": NOW.isoformat() }
     assert out.getvalue().endswith( "vm ticket copier: read 3, copied 1, already 0, refused 0\n" )
 
@@ -221,8 +223,8 @@ def test_a_run_with_a_refused_row_keeps_the_cursor_so_the_row_is_read_again( tmp
     state = str( tmp_path / vc.STATE_NAME )
     atomic_json.write_json_atomic( state, { "cursor": "old" } )
     row   = vm_row( 1 )
-    dev   = FakeHttp( answers={ f"vm:{row[ 'id' ]}": 422 } )
-    code  = vc.run( SETTINGS, vc.Api( "http://vm", "k", FakeHttp( pages={ 0: page( [ row ] ) } ) ), vc.Api( "http://dev", "k", dev ), state, NOW, io.StringIO() )
+    http  = FakeClient( pages={ 0: page( [ row ] ) }, answers={ f"vm:{row[ 'id' ]}": 422 } )
+    code  = vc.run( SETTINGS, store( "http://vm", "k" ), store( "http://dev", "k" ), state, NOW, io.StringIO(), http )
     assert code == vc.EXIT_REFUSALS
     assert atomic_json.load_json_dict( state ) == { "cursor": "old" }
 
@@ -293,6 +295,17 @@ class FakeProc:
         if self.wait_times_out: raise subprocess.TimeoutExpired( "tunnel", timeout )
         return 0
 
+    def terminate( self ):
+        """Ensures: nothing; the group stop calls this only when the group cannot be signalled."""
+
+    def kill( self ):
+        """Ensures: nothing; the group stop calls this only when the group cannot be signalled."""
+
+
+def own_group( pid ):
+    """Ensures: a getpgid stand-in: the tunnel leads its own group, so the group id is its pid."""
+    return pid
+
 
 def tunnel_parts( proc, ready_after=1, busy=False ):
     """Ensures: returns ( popen, ready, kills, started ); the port opens after ready_after polls."""
@@ -315,7 +328,7 @@ def tunnel_parts( proc, ready_after=1, busy=False ):
 def test_the_tunnel_starts_the_script_in_its_own_group_waits_for_the_port_and_stops_the_group():
     proc = FakeProc()
     popen, ready, kills, started = tunnel_parts( proc, ready_after=2 )
-    with vc.open_tunnel( 18799, "/r/src/scripts/lupin-vm.sh", popen=popen, ready=ready, sleep=lambda s: None, killpg=killpg_of( kills ) ):
+    with vc.open_tunnel( 18799, "/r/src/scripts/lupin-vm.sh", popen=popen, ready=ready, sleep=lambda s: None, killpg=killpg_of( kills ), getpgid=own_group ):
         assert kills == [], "the group must still be alive inside the block"
     argv, kwargs = started[ 0 ]
     assert argv == [ "/r/src/scripts/lupin-vm.sh", "tunnel", "18799", "7999" ]
@@ -331,7 +344,7 @@ def killpg_of( kills ):
 def test_a_port_already_in_use_is_refused_before_anything_starts():
     popen, ready, kills, started = tunnel_parts( FakeProc(), busy=True )
     with pytest.raises( vc.CopierError, match="already in use" ):
-        with vc.open_tunnel( 18799, "s", popen=popen, ready=ready, sleep=lambda s: None, killpg=killpg_of( kills ) ): pass
+        with vc.open_tunnel( 18799, "s", popen=popen, ready=ready, sleep=lambda s: None, killpg=killpg_of( kills ), getpgid=own_group ): pass
     assert started == [] and kills == []
 
 
@@ -339,7 +352,7 @@ def test_a_tunnel_that_exits_is_refused_with_its_message_and_the_group_is_still_
     proc = FakeProc( exits_with=1, stderr="ERROR: 4003 failed to connect to backend\n" )
     popen, ready, kills, _ = tunnel_parts( proc, ready_after=None )
     with pytest.raises( vc.CopierError, match="exited with 1: ERROR: 4003" ):
-        with vc.open_tunnel( 18799, "s", popen=popen, ready=ready, sleep=lambda s: None, killpg=killpg_of( kills ) ): pass
+        with vc.open_tunnel( 18799, "s", popen=popen, ready=ready, sleep=lambda s: None, killpg=killpg_of( kills ), getpgid=own_group ): pass
     assert kills == [ ( 4242, signal.SIGTERM ) ]
 
 
@@ -347,29 +360,28 @@ def test_a_tunnel_that_never_opens_is_refused_after_the_timeout():
     popen, ready, kills, _ = tunnel_parts( FakeProc(), ready_after=None )
     slept = []
     with pytest.raises( vc.CopierError, match="within 3s" ):
-        with vc.open_tunnel( 18799, "s", popen=popen, ready=ready, sleep=slept.append, timeout=3, killpg=killpg_of( kills ) ): pass
+        with vc.open_tunnel( 18799, "s", popen=popen, ready=ready, sleep=slept.append, timeout=3, killpg=killpg_of( kills ), getpgid=own_group ): pass
     assert slept == [ 1, 1, 1 ] and kills == [ ( 4242, signal.SIGTERM ) ]
 
 
 def test_an_error_inside_the_block_still_stops_the_group():
     popen, ready, kills, _ = tunnel_parts( FakeProc() )
     with pytest.raises( RuntimeError, match="boom" ):
-        with vc.open_tunnel( 18799, "s", popen=popen, ready=ready, sleep=lambda s: None, killpg=killpg_of( kills ) ): raise RuntimeError( "boom" )
+        with vc.open_tunnel( 18799, "s", popen=popen, ready=ready, sleep=lambda s: None, killpg=killpg_of( kills ), getpgid=own_group ): raise RuntimeError( "boom" )
     assert kills == [ ( 4242, signal.SIGTERM ) ]
 
 
-def test_stopping_a_group_that_will_not_die_sends_sigkill_and_a_vanished_group_is_not_an_error():
-    kills = []
-    vc.stop_group( FakeProc( wait_times_out=True ), killpg_of( kills ) )
-    assert kills == [ ( 4242, signal.SIGTERM ), ( 4242, signal.SIGKILL ) ]
-    def gone( pid, sig ):
-        """Ensures: the group has already exited."""
-        raise ProcessLookupError()
-    vc.stop_group( FakeProc(), gone )
-    def dies_before_kill( pid, sig ):
-        """Ensures: the first signal lands, and the group is gone by the time the second is sent."""
-        if sig == signal.SIGKILL: raise ProcessLookupError()
-    vc.stop_group( FakeProc( wait_times_out=True ), dies_before_kill )
+def test_the_tunnel_stops_its_group_through_the_shared_helper_with_the_os_defaults():
+    import inspect
+    assert vc.stop_process_group is process_group.stop_process_group and not hasattr( vc, "stop_group" )
+    parameters = inspect.signature( vc.open_tunnel ).parameters
+    assert parameters[ "killpg" ].default is os.killpg and parameters[ "getpgid" ].default is os.getpgid
+
+
+def test_port_open_is_the_negation_of_the_shared_port_probe( monkeypatch ):
+    asked = []
+    monkeypatch.setattr( vc, "port_is_free", lambda port: asked.append( port ) or False )
+    assert vc.port_open( 18799 ) is True and asked == [ 18799 ]
 
 
 # ── the command line ────────────────────────────────────────────────────────
@@ -392,7 +404,7 @@ def run_main( tmp_path, reader=ON.get, environ=None, **kwargs ):
     """Ensures: runs main with everything faked and returns ( code, printed text )."""
     out      = io.StringIO()
     environ  = { "LUPIN_GCP_PROJECT_ID": "proj", "LUPIN_ROOT": "/r" } if environ is None else environ
-    defaults = dict( http=FakeHttp( pages={ 0: page( [ vm_row( 1 ) ] ) } ), runner=runner_answering( stdout=marked( "vk" ) ),
+    defaults = dict( client=FakeClient( pages={ 0: page( [ vm_row( 1 ) ] ) } ), runner=runner_answering( stdout=marked( "vk" ) ),
                      tunnel=null_tunnel( [] ), dev_key="dk", clock=lambda: NOW )
     defaults.update( kwargs )
     code = vc.main( [], out=out, environ=environ, reader=reader, root=str( tmp_path ), **defaults )
@@ -400,8 +412,8 @@ def run_main( tmp_path, reader=ON.get, environ=None, **kwargs ):
 
 
 def test_main_copies_through_the_tunnel_with_both_keys( tmp_path ):
-    http, tunnels = FakeHttp( pages={ 0: page( [ vm_row( 1 ) ] ) } ), []
-    code, text = run_main( tmp_path, http=http, tunnel=null_tunnel( tunnels ) )
+    http, tunnels = FakeClient( pages={ 0: page( [ vm_row( 1 ) ] ) } ), []
+    code, text = run_main( tmp_path, client=http, tunnel=null_tunnel( tunnels ) )
     assert code == vc.EXIT_OK, text
     assert tunnels == [ ( 18799, "/r/src/scripts/lupin-vm.sh", "proj" ) ]
     assert [ ( c[ 0 ], c[ 1 ].split( "/api" )[ 0 ], c[ 3 ] ) for c in http.calls ] == [ ( "GET", "http://127.0.0.1:18799", "vk" ), ( "POST", "http://localhost:7999", "dk" ) ]
@@ -441,8 +453,8 @@ def test_main_with_a_tunnel_that_fails_returns_unreachable( tmp_path ):
 def test_main_loads_the_dev_key_from_the_outbound_key_file_and_refuses_without_it( tmp_path, monkeypatch ):
     from lupin_mcp import outbound_api_key
     monkeypatch.setattr( outbound_api_key, "load_outbound_api_key", lambda: "from-file" )
-    http = FakeHttp( pages={ 0: page( [ vm_row( 1 ) ] ) } )
-    assert run_main( tmp_path, http=http, dev_key=None )[ 0 ] == vc.EXIT_OK
+    http = FakeClient( pages={ 0: page( [ vm_row( 1 ) ] ) } )
+    assert run_main( tmp_path, client=http, dev_key=None )[ 0 ] == vc.EXIT_OK
     assert http.calls[ -1 ][ 3 ] == "from-file"
     monkeypatch.setattr( outbound_api_key, "load_outbound_api_key", lambda: None )
     monkeypatch.setattr( outbound_api_key, "outbound_key_failure_detail", lambda endpoint: f"no key for {endpoint}" )
@@ -487,7 +499,7 @@ def test_under_cron_the_gcp_project_is_read_from_cloud_run_env_and_handed_to_the
 
 def test_the_tunnel_hands_its_environment_to_the_script():
     popen, ready, kills, started = tunnel_parts( FakeProc() )
-    with vc.open_tunnel( 18799, "s", { "LUPIN_GCP_PROJECT_ID": "p" }, popen=popen, ready=ready, sleep=lambda s: None, killpg=killpg_of( kills ) ): pass
+    with vc.open_tunnel( 18799, "s", { "LUPIN_GCP_PROJECT_ID": "p" }, popen=popen, ready=ready, sleep=lambda s: None, killpg=killpg_of( kills ), getpgid=own_group ): pass
     assert started[ 0 ][ 1 ][ "env" ] == { "LUPIN_GCP_PROJECT_ID": "p" }
 
 
@@ -521,9 +533,9 @@ def test_a_dry_run_lists_the_rows_a_run_would_copy_and_writes_nothing( tmp_path 
     atomic_json.write_json_atomic( state, { "cursor": "c0" } )
     before = open( state ).read()
     rows   = [ vm_row( 1, priority="P0" ), vm_row( 2, status="done" ), vm_row( 3, origin_ref="vm:x" ) ]
-    vm     = FakeHttp( pages={ 0: page( rows ) } )
+    vm     = FakeClient( pages={ 0: page( rows ) } )
     out    = io.StringIO()
-    assert vc.preview( SETTINGS, vc.Api( "http://vm", "k", vm ), state, out ) == vc.EXIT_OK
+    assert vc.preview( SETTINGS, store( "http://vm", "k" ), state, out, vm ) == vc.EXIT_OK
     assert vm.calls[ 0 ][ 2 ][ "updated_since" ] == "c0"
     assert out.getvalue() == f"would copy vm:{rows[ 0 ][ 'id' ]} (P0) bug 1\nvm ticket copier (dry run): read 3, would copy 1; nothing was written\n"
     assert open( state ).read() == before
@@ -533,10 +545,10 @@ def test_main_dry_run_reads_the_vm_with_the_switch_off_and_never_touches_the_dev
     import lupin_mcp.outbound_api_key as oak
     def no_dev_key(): raise AssertionError( "a dry run must not load the dev key" )
     monkeypatch.setattr( oak, "load_outbound_api_key", no_dev_key )
-    http = FakeHttp( pages={ 0: page( [ vm_row( 1 ) ] ) } )
+    http = FakeClient( pages={ 0: page( [ vm_row( 1 ) ] ) } )
     out  = io.StringIO()
     code = vc.main( [ "--dry-run" ], out=out, environ={ "LUPIN_GCP_PROJECT_ID": "proj", "LUPIN_ROOT": "/r" }, reader=lambda key: None,
-                    root=str( tmp_path ), http=http, runner=runner_answering( stdout=marked( "vk" ) ), tunnel=null_tunnel( [] ), dev_key=None, clock=lambda: NOW )
+                    root=str( tmp_path ), client=http, runner=runner_answering( stdout=marked( "vk" ) ), tunnel=null_tunnel( [] ), dev_key=None, clock=lambda: NOW )
     assert code == vc.EXIT_OK, out.getvalue()
     assert [ c[ 0 ] for c in http.calls ] == [ "GET" ], "a dry run sends no POST"
     assert "would copy 1; nothing was written" in out.getvalue()
