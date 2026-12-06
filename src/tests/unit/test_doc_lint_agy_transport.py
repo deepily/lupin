@@ -73,7 +73,7 @@ class FakeAgy:
     FakeModel does for Claude, and records every model call it receives.
     """
 
-    def __init__( self, version="1.2.17", answer=None, result_overrides=None, exit_code=0, usage=None, on_call=None ):
+    def __init__( self, version="1.5.25", answer=None, result_overrides=None, exit_code=0, usage=None, on_call=None ):
         if usage is None: usage = copy.deepcopy( USAGE )
         self.version          = version
         self.answer           = answer
@@ -138,15 +138,15 @@ def complete( *args, **kwargs ):
 # ---- configure_agy and configure_claude ---------------------------------------------------------
 
 def test_configure_agy_pins_the_binary_and_returns_the_ledger_binding( agy_bin ):
-    fake    = FakeAgy( version="1.2.17" )
+    fake    = FakeAgy( version="1.5.25" )
     binding = mt.configure_agy( agy_bin, runner=fake )
 
     info = os.stat( agy_bin )
-    assert binding == f"agy={os.path.realpath( agy_bin )}|size=10|mtime_ns={info.st_mtime_ns}|version=1.2.17|profile={PROFILE}"
+    assert binding == f"agy={os.path.realpath( agy_bin )}|size=10|mtime_ns={info.st_mtime_ns}|version=1.5.25|profile={PROFILE}"
     assert mt.TRANSPORT   == "agy"
     assert mt.AGY_BIN     == agy_bin
     assert mt.AGY_PIN     == agy_runtime.binary_fingerprint( agy_bin )
-    assert mt.AGY_VERSION == "1.2.17"
+    assert mt.AGY_VERSION == "1.5.25"
     assert mt.AGY_RUNNER  is fake
 
 
@@ -173,11 +173,11 @@ def test_configure_agy_refuses_a_binary_that_reports_no_version( agy_bin ):
     assert mt.TRANSPORT == "claude"
 
 
-@pytest.mark.parametrize( "version", [ "1.5.26", "9.9.9" ] )
+@pytest.mark.parametrize( "version", [ "1.2.17", "1.5.26", "9.9.9" ] )
 def test_configure_agy_refuses_a_version_whose_shapes_were_never_read( agy_bin, version ):
     fake = FakeAgy( version=version )
 
-    with pytest.raises( ValueError, match=f"reports version '{re.escape( version )}', whose output shapes have not been read; known versions: 1.2.17, 1.5.25" ):
+    with pytest.raises( ValueError, match=f"reports version '{re.escape( version )}', whose output shapes have not been read; known versions: 1.5.25" ):
         mt.configure_agy( agy_bin, runner=fake )
 
     assert mt.TRANSPORT == "claude"
@@ -185,7 +185,7 @@ def test_configure_agy_refuses_a_version_whose_shapes_were_never_read( agy_bin, 
     assert fake.calls   == []
 
 
-@pytest.mark.parametrize( "version", [ "1.2.17", "1.5.25" ] )
+@pytest.mark.parametrize( "version", [ "1.5.25" ] )
 def test_configure_agy_accepts_each_known_version( agy_bin, version ):
     binding = mt.configure_agy( agy_bin, runner=FakeAgy( version=version ) )
 
@@ -806,7 +806,7 @@ def test_the_command_line_runs_the_pairs_through_agy_and_reports_it( tmp_path, a
     assert code == 0
     report  = json.loads( ( tmp_path / "out.json" ).read_text() )
     info    = os.stat( agy_bin )
-    binding = f"agy={os.path.realpath( agy_bin )}|size=10|mtime_ns={info.st_mtime_ns}|version=1.2.17|profile={PROFILE}"
+    binding = f"agy={os.path.realpath( agy_bin )}|size=10|mtime_ns={info.st_mtime_ns}|version=1.5.25|profile={PROFILE}"
     assert report[ "transport" ]   == "agy"
     assert report[ "agy_binding" ] == binding
     assert report[ "call_profile" ]          == mt.AGY_CALL_PROFILE
@@ -904,12 +904,14 @@ def test_a_binary_that_changes_during_the_run_ends_it_with_a_refusal( tmp_path, 
     assert mt.TRANSPORT == "claude"
 
 
-def test_a_ledger_written_under_one_agy_binary_is_refused_under_another( tmp_path, agy_bin, capsys ):
+def test_a_ledger_written_under_one_agy_binary_is_refused_under_another( tmp_path, agy_bin, capsys, monkeypatch ):
+    # Two accepted versions are needed to tell the ledger check from the version check.
+    monkeypatch.setattr( agy_runtime, "KNOWN_AGY_VERSIONS", ( "1.5.25", "1.5.26" ) )
     write_pairs( tmp_path )
     argv = cli_args( tmp_path, "--transport", "agy", "--agy-bin", agy_bin )
-    assert cli.main( argv, agy_runner=FakeAgy( version="1.2.17" ) ) == 0
+    assert cli.main( argv, agy_runner=FakeAgy( version="1.5.25" ) ) == 0
     capsys.readouterr()
-    second = FakeAgy( version="1.5.25" )
+    second = FakeAgy( version="1.5.26" )
 
     assert cli.main( argv, agy_runner=second ) == 2
 

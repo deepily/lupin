@@ -48,7 +48,7 @@ class FakeAgy:
         self.calls  = []
 
     def __call__( self, argv, **kwargs ):
-        if argv[ 1: ] == [ "--version" ]: return Done( stdout="1.2.17\n" )
+        if argv[ 1: ] == [ "--version" ]: return Done( stdout="1.5.25\n" )
         self.calls.append( { "model": argv[ argv.index( "--model" ) + 1 ], "prompt": json.loads( kwargs[ "input" ] )[ "message" ][ "content" ] } )
         result = { "conversation_id": "c-1", "status": "SUCCESS", "response": self.answer, "duration_seconds": 1.0, "num_turns": 1,
                    "usage": { "input_tokens": 1, "output_tokens": 1, "total_tokens": 2 } }
@@ -162,11 +162,11 @@ def test_agy_builds_the_agy_backend_and_its_call_goes_to_agy_not_claude( agy_bin
     claude, fake = [], FakeAgy( answer="agy said" )
     backend = judge.backend_for( "agy", query_fn=claude_query( claude ), agy_bin=agy_bin, agy_runner=fake )
     assert isinstance( backend, judge.AgyBackend ) and mt.TRANSPORT == "agy"
-    assert ( backend.name, backend.server_label, backend.temperature_record ) == ( "agy", "agy:1.2.17", "unsettable:agy" )
+    assert ( backend.name, backend.server_label, backend.temperature_record ) == ( "agy", "agy:1.5.25", "unsettable:agy" )
     assert backend.binding.startswith( f"agy={agy_bin}|" )
     assert asyncio.run( backend.complete( "gemini-3.5-flash", "the system", "the user" ) ) == "agy said"
     assert fake.calls == [ { "model": "gemini-3.5-flash", "prompt": "the system" + mt.AGY_PROMPT_JOIN + "the user" } ] and claude == []
-    assert judge.ledger_binding( "2.1 (Claude Code)", backend ) == "2.1 (Claude Code)|agy|agy:1.2.17"
+    assert judge.ledger_binding( "2.1 (Claude Code)", backend ) == "2.1 (Claude Code)|agy|agy:1.5.25"
 
 
 def test_the_agy_backend_refuses_once_the_transport_was_switched_back_to_claude( agy_bin ):

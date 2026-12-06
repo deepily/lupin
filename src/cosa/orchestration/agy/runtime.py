@@ -55,9 +55,10 @@ DEFAULT_AGY_BIN         = "agy"
 # The settings every call passes with --settings, for that call only. See the module docstring.
 LOCKDOWN_SETTINGS = { "agentMode" : "", "toolPermission" : "strict" }
 
-# The agy versions whose message and result shapes have been read. A run on any other version
-# is refused by model_transport.configure_agy until someone reads the shapes again.
-KNOWN_AGY_VERSIONS = ( "1.2.17", "1.5.25" )
+# The agy versions a run may use. model_transport.configure_agy refuses any other before the first
+# call. 1.2.17 is left out: its only capture reports the permission mode "request-review", which
+# parse_result refuses, so it would fail at its first call instead.
+KNOWN_AGY_VERSIONS = ( "1.5.25", )
 DEFAULT_TIMEOUT_SECONDS = 300
 
 # The outer subprocess timeout exceeds agy's own --print-timeout by this many seconds, so
