@@ -41,8 +41,8 @@ class TestGetDmThread( _Base ):
         self.session.query.return_value = q
         out = self.repo.get_dm_thread( "th-1", _RID )
         self.assertEqual( out, [ "n1", "n2" ] )
-        # base filter (recipient+thread+direction+is_hidden) called once; no since filter
-        self.assertEqual( q.filter.call_count, 1 )
+        # shared base filter (recipient+direction+is_hidden), then the thread; no since filter
+        self.assertEqual( q.filter.call_count, 2 )
         q.limit.assert_called_once_with( 200 )
         q.order_by.assert_called_once()  # ascending
 
@@ -51,7 +51,7 @@ class TestGetDmThread( _Base ):
         self.session.query.return_value = q
         out = self.repo.get_dm_thread( "th-1", _RID, since=_SINCE, limit=10 )
         self.assertEqual( out, [ "n1" ] )
-        self.assertEqual( q.filter.call_count, 2 )   # base + since
+        self.assertEqual( q.filter.call_count, 3 )   # base + thread + since
         q.limit.assert_called_once_with( 10 )
 
 
@@ -103,13 +103,13 @@ class TestRecipientSessionPredicate( _Base ):
         q = _fq( rows=[ "mine" ] )
         self.session.query.return_value = q
         self.repo.get_dm_thread( "th-1", _RID, recipient_session="d43421a6" )
-        self.assertEqual( q.filter.call_count, 2 )
+        self.assertEqual( q.filter.call_count, 3 )        # base + addressee + thread
 
     def test_thread_without_it_is_unchanged( self ):
         q = _fq( rows=[ "all" ] )
         self.session.query.return_value = q
         self.repo.get_dm_thread( "th-1", _RID )
-        self.assertEqual( q.filter.call_count, 1 )
+        self.assertEqual( q.filter.call_count, 2 )        # base + thread
 
     def test_addressee_and_since_stack( self ):
         q = _fq( rows=[] )
@@ -125,6 +125,44 @@ class TestRecipientSessionPredicate( _Base ):
         self.session.query.return_value = q
         self.repo.get_dm_inbox( _RID, recipient_session="" )
         self.assertEqual( q.filter.call_count, 2 )
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# One base query for both reads: the clauses, not only how many there are
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _clauses( q ):
+    """Ensures: returns each filter call's clauses rendered as SQL text, in call order."""
+    return [ [ str( c ) for c in call.args ] for call in q.filter.call_args_list ]
+
+
+BASE = [ str( Notification.recipient_id == _RID ), str( Notification.direction == "ai_to_ai" ), str( Notification.is_hidden == False ) ]   # noqa: E712
+TO   = [ str( Notification.job_id == "d43421a6" ) ]
+
+
+class TestSharedBaseQuery( _Base ):
+
+    def test_the_inbox_and_the_thread_start_from_the_same_clauses( self ):
+        inbox, thread = _fq(), _fq()
+        self.session.query.return_value = inbox
+        self.repo.get_dm_inbox( _RID, recipient_session="d43421a6" )
+        self.session.query.return_value = thread
+        self.repo.get_dm_thread( "th-1", _RID, recipient_session="d43421a6" )
+        self.assertEqual( _clauses( inbox ), [ BASE, TO ] )
+        self.assertEqual( _clauses( thread ), [ BASE, TO, [ str( Notification.thread_id == "th-1" ) ] ] )
+        self.session.query.assert_called_with( Notification )
+
+    def test_the_addressee_clause_is_never_added_without_the_peer_dm_clause( self ):
+        q = _fq()
+        self.session.query.return_value = q
+        self.assertIs( self.repo._dm_base_query( _RID, "d43421a6" ), q )
+        self.assertEqual( _clauses( q ), [ BASE, TO ] )
+
+    def test_no_session_means_the_base_clauses_alone( self ):
+        q = _fq()
+        self.session.query.return_value = q
+        self.repo._dm_base_query( _RID, None )
+        self.assertEqual( _clauses( q ), [ BASE ] )
 
 
 if __name__ == "__main__":

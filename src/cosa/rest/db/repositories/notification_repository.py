@@ -253,6 +253,27 @@ class NotificationRepository( BaseRepository[Notification] ):
             desc( Notification.created_at )
         ).limit( limit ).offset( offset ).all()
 
+    def _dm_base_query( self, recipient_id, recipient_session ):
+        """
+        Build the query both peer-DM reads start from: this account's visible peer DMs.
+
+        Requires:
+            - recipient_id is a user UUID; recipient_session is None or an 8-character session hash
+
+        Ensures:
+            - returns a Notification query filtered to this account, direction 'ai_to_ai' and not hidden
+            - when recipient_session is given, also to rows whose job_id equals it
+            - the job_id clause is only ever added beside the ai_to_ai clause, because job_id names a recipient session only on peer DMs
+        """
+        query = self.session.query( Notification ).filter(
+            Notification.recipient_id == recipient_id,
+            Notification.direction    == "ai_to_ai",
+            Notification.is_hidden    == False
+        )
+        if recipient_session is not None:
+            query = query.filter( Notification.job_id == recipient_session )
+        return query
+
     def get_dm_thread(
         self,
         thread_id: str,
@@ -287,14 +308,7 @@ class NotificationRepository( BaseRepository[Notification] ):
         Returns:
             List of Notification instances in chronological order
         """
-        query = self.session.query( Notification ).filter(
-            Notification.recipient_id == recipient_id,
-            Notification.thread_id    == thread_id,
-            Notification.direction    == "ai_to_ai",
-            Notification.is_hidden    == False
-        )
-        if recipient_session is not None:
-            query = query.filter( Notification.job_id == recipient_session )
+        query = self._dm_base_query( recipient_id, recipient_session ).filter( Notification.thread_id == thread_id )
         if since is not None:
             query = query.filter( Notification.created_at > since )
         return query.order_by(
@@ -347,13 +361,7 @@ class NotificationRepository( BaseRepository[Notification] ):
         last row's created_at but fell past the page edge, and a ">=" would repeat them instead. The id breaks the tie,
         so ( created_at, id ) is a total order and the pair is an exact cursor into it.
         """
-        query = self.session.query( Notification ).filter(
-            Notification.recipient_id == recipient_id,
-            Notification.direction    == "ai_to_ai",
-            Notification.is_hidden    == False
-        )
-        if recipient_session is not None:
-            query = query.filter( Notification.job_id == recipient_session )
+        query = self._dm_base_query( recipient_id, recipient_session )
         if order == "asc":
             if since is not None and after_id is not None:
                 query = query.filter( or_(
