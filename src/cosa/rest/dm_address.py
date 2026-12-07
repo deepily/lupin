@@ -12,6 +12,8 @@ A third host needs the addressing rethought: how labels are allocated, and wheth
 It also needs a way for a reply to cross more than one hop.
 """
 
+from cosa.utils.csv_text import split_csv
+
 LABEL_KEY         = "dm relay host label"
 REMOTE_HOSTS_KEY  = "dm relay remote hosts"
 MAILBOX_TAG_KEY   = "dm relay mailbox tag"
@@ -62,7 +64,7 @@ def read_relay_settings( reader=None ):
             cm     = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
             reader = lambda key, default: cm.get( key, default=default )
         own     = ( reader( LABEL_KEY, "" ) or "" ).strip().lower()
-        remotes = { r.strip().lower() for r in ( reader( REMOTE_HOSTS_KEY, "" ) or "" ).split( "," ) if r.strip() }
+        remotes = set( split_csv( reader( REMOTE_HOSTS_KEY, "" ), lower=True ) )
         tag     = ( reader( MAILBOX_TAG_KEY, DEFAULT_RELAY_TAG ) or DEFAULT_RELAY_TAG ).strip()
     except Exception as e:
         print( f"[dm-address] WARNING: relay settings unreadable, every qualified address is refused: {e}" )
