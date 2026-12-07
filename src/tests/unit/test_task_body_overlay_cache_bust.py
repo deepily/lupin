@@ -65,6 +65,7 @@ EXPECTED_VERSIONED_ASSETS = frozenset( {
     "/static/js/shared/approve-link.js",
     "/static/js/shared/draft-at-reveal.js",
     "/static/js/shared/pane-title.js",
+    "/static/js/shared/card-splitter.js",
     "/static/js/background-jobs.js",
     "/static/css/background-jobs-legacy.css",
     "/static/css/shared/fleet-map.css",
