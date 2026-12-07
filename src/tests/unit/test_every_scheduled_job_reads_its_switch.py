@@ -27,7 +27,7 @@ from lupin_mcp import cron_switch_read as csr
 ROOT          = pathlib.Path( os.environ.get( "LUPIN_ROOT", os.getcwd() ) )
 REGISTRY      = json.loads( ( ROOT / "src/conf/job-registry.json" ).read_text() )[ "jobs" ]
 INI           = str( ROOT / "src/conf/lupin-app.ini" )
-REGISTRY_SIZE = 37      # counted by hand from src/conf/job-registry.json on 5 Dec (vm-ticket-copier, then the kernel builder's 4 jobs, row b6f06600); change it only with the registry
+REGISTRY_SIZE = 38      # counted by hand from src/conf/job-registry.json on 7 Dec (vm-dm-relay, row 3529bce2); change it only with the registry
 
 # Jobs that do not read their switch yet. Remove a job in the commit that makes it read its switch.
 NOT_YET = frozenset()      # empty since side-services, the last job, read its switch (row c38a49bd)
@@ -58,7 +58,7 @@ def _resolve( reader ):
     return target
 
 
-def test_the_registry_holds_the_37_jobs_this_census_was_written_for():
+def test_the_registry_holds_the_38_jobs_this_census_was_written_for():
     assert len( JOBS ) == REGISTRY_SIZE
     assert len( set( JOBS ) ) == REGISTRY_SIZE
 

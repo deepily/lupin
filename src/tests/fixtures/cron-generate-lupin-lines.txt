@@ -26,3 +26,4 @@
 @reboot sleep 300 && <ROOT>/src/scripts/cron-job.sh gcloud-login-check boot >> /HOME/.lupin/logs/gcloud-login-check.log 2>&1 # gcloud-login-check
 7 10-22 * * * <ROOT>/src/scripts/cron-job.sh vm-ticket-copier cron >> /HOME/.lupin/logs/vm-ticket-copier.log 2>&1 # vm-ticket-copier
 @reboot sleep 420 && <ROOT>/src/scripts/cron-job.sh vm-ticket-copier boot >> /HOME/.lupin/logs/vm-ticket-copier.log 2>&1 # vm-ticket-copier
+* * * * * <ROOT>/src/scripts/cron-job.sh vm-dm-relay cron >> /HOME/.lupin/logs/vm-dm-relay.log 2>&1 # vm-dm-relay

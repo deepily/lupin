@@ -1328,6 +1328,47 @@
       "cron_managed": true,
       "cron_log": "{home}/.lupin/logs/vm-ticket-copier.log",
       "cron_tag": "vm-ticket-copier"
+    },
+    {
+      "job": "vm-dm-relay",
+      "enabled_key": "cron job vm-dm-relay enabled",
+      "catalog": "L36",
+      "title": "Test VM message relay",
+      "description": "Every minute this carries direct messages addressed to a person on the other machine between this server and the cloud test machine, and tells each sender how far the message got. Without it, those messages wait undelivered.",
+      "owner": "mr-radio",
+      "schedule": [
+        {
+          "cron": "* * * * *"
+        }
+      ],
+      "summary_path": "{root}/io/jobs/vm-dm-relay/job-summary.json",
+      "lock_path": "{data}/vm-dm-relay/run.lock",
+      "clean_exit_codes": [
+        0,
+        2,
+        3,
+        4,
+        6
+      ],
+      "evidence": [
+        {
+          "label": "Message ledger",
+          "path": "vm-dm-relay/state.json",
+          "href": null
+        }
+      ],
+      "run": {
+        "argv": [
+          "{python}",
+          "-m",
+          "lupin_mcp.vm_dm_relay"
+        ],
+        "env": {}
+      },
+      "owner_confirmed": false,
+      "cron_managed": true,
+      "cron_log": "{home}/.lupin/logs/vm-dm-relay.log",
+      "cron_tag": "vm-dm-relay"
     }
   ]
 }
