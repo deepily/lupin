@@ -94,14 +94,16 @@ class _GuesserCase( unittest.TestCase ):
         configure_llm_disambiguator( self.guesser )
         self.addCleanup( configure_llm_disambiguator, None )
 
-    def resolve( self, recipient, settings=DEV_SETTINGS, session_id=None ):
+    def resolve( self, recipient, settings=None, session_id=None ):
         """
         Resolve a recipient through the production wrapper.
 
         Ensures:
             - returns make_dm_recipient_resolver( _resolve_here, settings )( session_id, recipient, "u" )
+            - settings of None means DEV_SETTINGS
         """
         from cosa.rest.routers.dm import make_dm_recipient_resolver
+        if settings is None: settings = DEV_SETTINGS
         return make_dm_recipient_resolver( resolve_fn=_resolve_here, settings=settings )( session_id, recipient, "u" )
 
 
