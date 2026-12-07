@@ -54,6 +54,7 @@ def _layout( page ):
                 bodyBox    : box( body ),
                 paneBox    : box( pane ),
                 bodyText   : body ? body.textContent : "",
+                titleText  : document.getElementById( 'content-pane-title' ).textContent,
                 cardText   : content ? content.textContent : "",
             };
         }"""
@@ -73,6 +74,7 @@ class TestActionRequiredAboveContentPane:
         assert info[ "cardInSlot" ] is True, "the card must sit in the slot at the top of the pane"
         assert info[ "slotHidden" ] is False and info[ "bodyHidden" ] is False
         assert ABSTRACT_ONE in info[ "bodyText" ], "the abstract must stay in the body below the card"
+        assert info[ "titleText" ] == "Action Required · First"
         assert "Deploy to prod?" in info[ "cardText" ]
         assert info[ "slotBox" ][ "height" ] > 0 and info[ "bodyBox" ][ "height" ] > 0, "both must have a visible height"
         assert info[ "slotBox" ][ "bottom" ] <= info[ "bodyBox" ][ "top" ] + 1, "the card must render above the abstract"
@@ -82,6 +84,7 @@ class TestActionRequiredAboveContentPane:
         _open_abstract( page, ABSTRACT_TWO, "Second" )
         info = _layout( page )
         assert ABSTRACT_TWO in info[ "bodyText" ]
+        assert info[ "titleText" ] == "Action Required · Second"
         assert info[ "cardInSlot" ] is True, "opening another abstract must not dismiss the card"
 
         # Answer the card: the abstract takes the whole pane again.
@@ -92,6 +95,7 @@ class TestActionRequiredAboveContentPane:
         info = _layout( page )
         assert info[ "slotHidden" ] is True and info[ "cardInSlot" ] is False
         assert info[ "paneHidden" ] is False, "the pane stays open with the abstract"
+        assert info[ "titleText" ] == "Second"
         assert ABSTRACT_TWO in info[ "bodyText" ]
 
     def test_tall_card_is_shown_in_full( self, notifications_page ):

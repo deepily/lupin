@@ -21824,7 +21824,7 @@ class NotificationsUI {
         // 50/50 split (see _enterActionRequiredPaneMode) would persist and render the
         // abstract at 50%. Action-required keeps its own 50/50; only the accordion is half-width.
         this._applyPaneSplitRatio();
-        if ( titleEl ) titleEl.textContent = title || "";
+        this._setContentPaneTitle( title );
         if ( backBtn ) backBtn.disabled = this._contentPaneHistory.length <= 1;
         // Pane just opened → left column shrank; re-center the toolbar over it.
         this._updateToolbarPosition();
@@ -21900,6 +21900,29 @@ class NotificationsUI {
     }
 
     /**
+     * Write the reading pane's header, by the rule both clients share (shared/pane-title.js).
+     *
+     * Requires:
+     *     - entryTitle is the title of the entry in the pane body, or null when there is none
+     *     - cardInPane defaults to whether an action-required card is in the pane now
+     *
+     * Ensures:
+     *     - #content-pane-title reads paneTitle( cardInPane, entryTitle )
+     *     - with the shared module missing, logs an error and writes the entry title alone
+     */
+    _setContentPaneTitle( entryTitle, cardInPane = this._actionRequiredInPane === true ) {
+        const titleEl = document.getElementById( "content-pane-title" );
+        if ( !titleEl ) return;
+        const shared = window.LUPIN_PANE_TITLE;
+        if ( !shared ) {
+            console.error( "shared/pane-title.js did not load: window.LUPIN_PANE_TITLE is missing" );
+            titleEl.textContent = entryTitle || "";
+            return;
+        }
+        titleEl.textContent = shared.paneTitle( cardInPane, entryTitle );
+    }
+
+    /**
      * Enter "action-required in reading pane" mode (Rick 2026-06-08). In HORIZONTAL
      * layout, LIFT-AND-MOVE the live #action-required-content element into the reader
      * pane at a forced 50/50 split. Stashes the prior pane content + divider position
@@ -21913,7 +21936,6 @@ class NotificationsUI {
         const pane    = document.getElementById( "content-pane" );
         const body    = document.getElementById( "content-pane-body" );
         const shell   = document.querySelector( ".content-shell" );
-        const titleEl = document.getElementById( "content-pane-title" );
         const slot    = document.getElementById( "content-pane-action-slot" );
         if ( !content || !pane || !body || !shell || !slot ) return;
 
@@ -21938,11 +21960,11 @@ class NotificationsUI {
         // Open the pane + force the 50/50 split.
         pane.hidden = false;
         shell.classList.add( "pane-open" );
-        if ( titleEl ) titleEl.textContent = "Action Required";
         this._paneSplitRatio = 0.5;
         this._applyPaneSplitRatio();
         this._updateToolbarPosition();
         this._actionRequiredInPane = true;
+        this._setContentPaneTitle( this._contentPaneHistory[ this._contentPaneHistory.length - 1 ]?.title );
     }
 
     /**
@@ -21975,8 +21997,7 @@ class NotificationsUI {
         if ( current ) {
             // Row 0c23fb54: the entry below the card is already rendered; it takes the
             // whole pane again, at the restored ratio, with no iframe reload.
-            const titleEl = document.getElementById( "content-pane-title" );
-            if ( titleEl ) titleEl.textContent = current.title || "";
+            this._setContentPaneTitle( current.title, false );
             this._applyPaneSplitRatio();
             this._updateToolbarPosition();
         } else {
@@ -22037,7 +22058,7 @@ class NotificationsUI {
         // content below it. The card and the pane stay.
         if ( this._actionRequiredInPane ) {
             if ( body ) { body.innerHTML = ""; body.hidden = true; }
-            if ( titleEl ) titleEl.textContent = "Action Required";
+            this._setContentPaneTitle( null );
             if ( backBtn ) backBtn.disabled = true;
             this._contentPaneHistory = [];
             return;
@@ -22137,8 +22158,7 @@ class NotificationsUI {
         const prev = this._contentPaneHistory[ this._contentPaneHistory.length - 1 ];
         if ( prev ) {
             this._renderContentPaneEntry( prev );
-            const titleEl = document.getElementById( "content-pane-title" );
-            if ( titleEl ) titleEl.textContent = prev.title || "";
+            this._setContentPaneTitle( prev.title );
         }
         const backBtn = document.getElementById( "content-pane-back" );
         if ( backBtn ) backBtn.disabled = this._contentPaneHistory.length <= 1;

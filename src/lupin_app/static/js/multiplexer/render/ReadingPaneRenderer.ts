@@ -38,6 +38,7 @@ import { countLiveActionRequired } from "../stores/ActionRequiredStore";
 import { normalizeDocLinkHref, isDocLinkHref, isPaneResidentAnchor, DOC_LINK_PREFIX } from "./docLink";
 import { handleApproveLinkClick, handleApprovePriorityLinkClick, handleBatchApproveLinkClick, handleBatchViewLinkClick, handleViewLinkClick, observeApproveLinks, type ApproveSender, type TaskReader } from "./approveLink";
 import { isNewTabAnchor } from "../../shared/doc-new-tab-link.js";
+import { paneTitle } from "../../shared/pane-title.js";
 import { buildConsolePageHref } from "../console/consolePageUrl";
 import { bindPodcastLinks } from "./podcastLinks";
 import { scrollByDelta } from "./keepPlace";
@@ -373,11 +374,10 @@ class ReadingPaneRendererImpl implements ReadingPaneRenderer {
 
     this.pane.hidden = !willOpen;
     this.shell.classList.toggle("pane-open", willOpen);
-    this.titleEl.textContent = arInPane
-      ? (entry === null ? "Action Required" : "Action Required · " + entry.title)
-      : showConsole
-        ? (this.store.consoleTitle() as string)
-        : (this.store.currentEntry()?.title ?? "");
+    // showConsole is false while the card is in the pane, so the card's title always wins.
+    this.titleEl.textContent = showConsole
+      ? (this.store.consoleTitle() as string)
+      : paneTitle(arInPane, entry?.title);
     this.backBtn.disabled = !this.store.canGoBack();
     // Bust-out POPS the console out to its own page (Rick's ruling 2026-09-28) — which needs a
     // seat to name, so a pane built without the seat reader keeps it disabled. The seat is read
