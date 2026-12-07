@@ -144,6 +144,39 @@ def route_recipient( recipient, settings ):
                      "Use this host's label or one of the remote host labels listed here." )
 
 
+def relay_state_path( root=None ):
+    """
+    Name the relay's state file under the fleet data root.
+
+    Requires:
+        - root is None (this checkout) or the path of a repository
+
+    Ensures:
+        - returns the same path for the relay that writes it and for every reader
+    """
+    from lupin_cli.claude_code.hooks.lib.heartbeat_hold import fleet_data_root
+    return os.path.join( str( fleet_data_root( root ) ), RELAY_STATE_DIR, RELAY_STATE_NAME )
+
+
+def read_relay_entry( message_id, path=None ):
+    """
+    Read what the relay has recorded about one message.
+
+    Requires:
+        - message_id is the id the sending server gave the DM
+        - path is None (the relay's state file) or a file path
+
+    Ensures:
+        - returns the entry stored under message_id in the file's "ledger" object
+        - returns None when there is no such entry, or the file is missing, unreadable or not that shape
+
+    Raises:
+        - nothing
+    """
+    entry = load_json_section( path or relay_state_path(), "ledger" ).get( message_id )
+    return entry if isinstance( entry, dict ) else None
+
+
 def read_remote_rosters( path=None ):
     """
     Read the seat names the relay last saw on each remote host.
@@ -159,9 +192,7 @@ def read_remote_rosters( path=None ):
         - nothing
     """
     try:
-        if path is None:
-            from lupin_cli.claude_code.hooks.lib.heartbeat_hold import fleet_data_root
-            path = os.path.join( str( fleet_data_root() ), RELAY_STATE_DIR, RELAY_STATE_NAME )
+        if path is None: path = relay_state_path()
         return { label: [ str( name ) for name in names ] for label, names in load_json_section( path, "rosters" ).items() }
     except ( OSError, ValueError, TypeError ):
         return {}
