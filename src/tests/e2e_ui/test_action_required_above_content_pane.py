@@ -6,6 +6,8 @@ of the reading pane. The abstract that was showing stays in the pane body below 
 abstract while the card shows loads it below the card. When the card is answered, the slot
 empties and the abstract takes the whole pane again. Vertical layout is unchanged.
 
+A card too tall for the pane keeps its answer controls in view, and the bar under it changes the split.
+
 Drives the real `handleNotificationUpdate` → `_enterActionRequiredPaneMode` path, the real
 `_openContentPane` that a 📋 click calls, and the real `showConfirmation` that an accepted
 answer calls.
@@ -13,7 +15,13 @@ answer calls.
 Venue: :8000 (scheduled monopolize-mode via /api/v2/submit), half `e2e_a`.
 """
 
-from .tall_action_card import TALL_QUESTIONS, assert_card_shown_in_full
+import pytest
+
+from .tall_action_card import (
+    LONG_CARDS, TALL_QUESTIONS, assert_bar_changes_split, assert_card_overflows,
+    assert_card_shown_in_full, assert_control_in_view, assert_controls_usable,
+    assert_controls_usable_at_top_limit, long_card,
+)
 from .test_action_required_in_pane import _click_layout_toggle, _emit_action_required
 
 ABSTRACT_ONE = "E2E-ABOVE-ONE first abstract"
@@ -100,7 +108,7 @@ class TestActionRequiredAboveContentPane:
 
     def test_tall_card_is_shown_in_full( self, notifications_page ):
         page = notifications_page
-        page.set_viewport_size( { "width": 1280, "height": 720 } )
+        page.set_viewport_size( { "width": 1280, "height": 1060 } )
         _click_layout_toggle( page )                       # → horizontal
         _open_abstract( page, ABSTRACT_ONE, "First" )
         page.evaluate(
@@ -115,6 +123,45 @@ class TestActionRequiredAboveContentPane:
         page.wait_for_function( "() => document.querySelectorAll( '#content-pane-action-slot button' ).length > 0", timeout=5000 )
         page.wait_for_timeout( 500 )
         assert_card_shown_in_full( page )
+
+    @pytest.mark.parametrize( "response_type, options, controls, _mux_controls", LONG_CARDS )
+    def test_long_card_keeps_its_answer_control_in_view_and_the_bar_resizes( self, notifications_page, response_type, options, controls, _mux_controls ):
+        page = notifications_page
+        page.set_viewport_size( { "width": 1280, "height": 720 } )
+        _click_layout_toggle( page )                       # → horizontal
+        _open_abstract( page, ABSTRACT_ONE, "First" )
+        page.evaluate(
+            "( n ) => window.notificationsUI.handleNotificationUpdate( { notification: n } )",
+            long_card( "ar-long-1", response_type, options ),
+        )
+        page.wait_for_selector( f"#content-pane-action-slot {controls[ 0 ]}" )
+        page.wait_for_timeout( 500 )
+        assert_card_overflows( page )
+        assert_controls_usable( page, controls )
+        assert_bar_changes_split( page )
+        assert_controls_usable( page, controls )
+        assert_controls_usable_at_top_limit( page, controls )
+
+    def test_long_card_can_be_answered_by_clicking_yes( self, notifications_page ):
+        page = notifications_page
+        page.set_viewport_size( { "width": 1280, "height": 720 } )
+        _click_layout_toggle( page )                       # → horizontal
+        _open_abstract( page, ABSTRACT_ONE, "First" )
+        page.route(
+            "**/api/notify/response",
+            lambda route: route.fulfill( status=200, content_type="application/json", body='{"status": "success"}' ),
+        )
+        page.evaluate(
+            "( n ) => window.notificationsUI.handleNotificationUpdate( { notification: n } )",
+            long_card( "ar-long-yes-1" ),
+        )
+        page.wait_for_selector( "#content-pane-action-slot .response-button.yes" )
+        page.wait_for_timeout( 500 )
+        assert_control_in_view( page, ".response-button.yes" )
+        with page.expect_request( "**/api/notify/response" ) as sent:
+            page.click( "#content-pane-action-slot .response-button.yes" )
+        assert "yes" in sent.value.post_data
+        page.wait_for_function( "() => window.notificationsUI._actionRequiredInPane === false", timeout=8000 )
 
     def test_vertical_layout_is_unchanged( self, notifications_page ):
         page = notifications_page

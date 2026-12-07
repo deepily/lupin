@@ -21024,6 +21024,9 @@ class NotificationsUI {
 
         // Splitter — draggable divider between .left-column and .content-pane.
         this._initPaneSplitter();
+        const cardPane = document.getElementById( "content-pane" );
+        if ( window.LUPIN_CARD_SPLITTER && cardPane ) window.LUPIN_CARD_SPLITTER.initCardSplitter( cardPane );
+        else this.error( "Card splitter module or pane missing; the card cannot be resized" );
         // Apply persisted ratio on init so the geometry is right from the first open.
         this._applyPaneSplitRatio();
 

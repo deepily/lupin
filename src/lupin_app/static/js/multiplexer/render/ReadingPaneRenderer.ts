@@ -39,6 +39,7 @@ import { normalizeDocLinkHref, isDocLinkHref, isPaneResidentAnchor, DOC_LINK_PRE
 import { handleApproveLinkClick, handleApprovePriorityLinkClick, handleBatchApproveLinkClick, handleBatchViewLinkClick, handleViewLinkClick, observeApproveLinks, type ApproveSender, type TaskReader } from "./approveLink";
 import { isNewTabAnchor } from "../../shared/doc-new-tab-link.js";
 import { paneTitle } from "../../shared/pane-title.js";
+import { initCardSplitter } from "../../shared/card-splitter.js";
 import { buildConsolePageHref } from "../console/consolePageUrl";
 import { bindPodcastLinks } from "./podcastLinks";
 import { scrollByDelta } from "./keepPlace";
@@ -188,6 +189,7 @@ class ReadingPaneRendererImpl implements ReadingPaneRenderer {
   private closeBtn  !: HTMLButtonElement;
   private bustBtn   !: HTMLButtonElement;
   private splitter  !: HTMLElement;
+  private unbindCardSplitter: (() => void) | null = null;
   private toggleBtn !: HTMLButtonElement;
   private rootsBtn  !: HTMLButtonElement;
   // Row 27760534 — the console's host, shown INSTEAD of the body while the pane's content
@@ -279,6 +281,7 @@ class ReadingPaneRendererImpl implements ReadingPaneRenderer {
     this.backBtn.addEventListener("click", this.onBackClick);
     this.bustBtn.addEventListener("click", this.onBustClick);
     this.splitter.addEventListener("mousedown", this.onSplitterDown);
+    this.unbindCardSplitter = initCardSplitter(this.pane);
     document.addEventListener("click", this.onDocClick);
     this.unbindPodcast = bindPodcastLinks();
     if (this.taskReader !== null) this.stopApproveWatch = observeApproveLinks(document.body, this.taskReader);
@@ -323,6 +326,8 @@ class ReadingPaneRendererImpl implements ReadingPaneRenderer {
     this.stopApproveWatch?.();
     this.stopApproveWatch = null;
     this.detachDragListeners();
+    this.unbindCardSplitter?.();
+    this.unbindCardSplitter = null;
 
     // Surrender any lifted AR widget back home so unmount leaves the DOM clean.
     this.moveArHome();
