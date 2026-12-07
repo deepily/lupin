@@ -276,6 +276,8 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 
 **Code reuse review**: [**The VM ticket copier's close-back (2026-12-07)**](v0.2.6/2026.12.07-vm-copier-close-back-reuse-review.md) — row `311aac51`. The rulings and outcome lines for its five new definitions.
 
+**Code reuse review**: [**The stale MCP check compares content (2026-12-07)**](v0.2.6/2026.12.07-stale-mcp-content-reuse-review.md) — row `61d66e04`. The rulings and outcome lines for its two new definitions.
+
 **Code reuse review**: [**The drag bar under the action-required card (2026-12-07)**](v0.2.6/2026.12.07-card-splitter-reuse-review.md) — row `06da3b65`. The rulings and outcome lines for its four new definitions.
 
 **Code reuse review**: [**One builder for the operator's typed message (2026-12-01)**](v0.2.5/2026.12.01-operator-message-builder-reuse-review.md) — row `dffdb225`. The rulings and outcome lines for the shared notify-request builder.
