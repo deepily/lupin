@@ -181,8 +181,38 @@ def test_fetch_pages_by_offset_until_has_more_is_false_and_asks_for_parked_rows(
     assert { ( c[ 1 ], c[ 3 ] ) for c in http.calls } == { ( "http://vm/api/tasks", "k" ) }
     params = [ c[ 2 ] for c in http.calls ]
     assert [ p[ "offset" ] for p in params ] == [ 0, 2 ]
-    assert all( p[ "project" ] == "lupin" and p[ "hide_parked" ] == "false" and p[ "limit" ] == vc.PAGE_LIMIT for p in params )
+    assert all( p[ "project" ] == "lupin" and p[ "include_terminal" ] == "true" and p[ "hide_parked" ] == "false" and p[ "limit" ] == vc.PAGE_LIMIT for p in params )
     assert all( p[ "updated_since" ] == "2026-12-05T10:00:00+00:00" for p in params )
+
+
+class HidingClient( FakeClient ):
+    """
+    A VM store that hides rows as the real one does on a list read with no status filter.
+
+    Held (not_approved) and closed rows are left out unless the request says include_terminal=true.
+    """
+
+    def __init__( self, rows ):
+        """Ensures: holds the store's rows."""
+        super().__init__()
+        self.rows = rows
+
+    def query_tasks( self, settings, api_key, params ):
+        """Ensures: returns one page of the rows this request is allowed to see."""
+        hidden = () if params.get( "include_terminal" ) == "true" else ( "not_approved", "done", "dropped", "wont_fix" )
+        return True, 200, page( [ r for r in self.rows if r[ "status" ] not in hidden ] )
+
+
+def test_a_vm_ticket_still_awaiting_approval_is_read_and_copied( tmp_path ):
+    rows   = [ vm_row( 1, status="not_approved" ), vm_row( 2, status="queued" ), vm_row( 3, status="done" ),
+               vm_row( 4, status="dropped" ), vm_row( 5, status="wont_fix" ) ]
+    client = HidingClient( rows )
+    copied = [ ]
+    client.create_task = lambda settings, key, payload: ( copied.append( payload[ "origin_ref" ] ) or ( True, 201, { "id": "new" } ) )
+
+    assert vc.run( SETTINGS, store( "http://vm", "k" ), store( "http://dev", "d" ), str( tmp_path / "state.json" ), NOW, io.StringIO(), client ) == vc.EXIT_OK
+
+    assert copied == [ vc.origin_ref_for( rows[ 0 ] ), vc.origin_ref_for( rows[ 1 ] ) ]
 
 
 def test_fetch_with_no_cursor_reads_every_row():
