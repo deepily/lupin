@@ -21,9 +21,9 @@
 #   · node_modules is a named volume (node-modules-test), filled once by
 #     `lupin-vm.sh test-server node-modules` (npm ci --ignore-scripts in the image's own
 #     node). The dev host binds ./node_modules instead, which the VM checkout lacks.
-#   · Not mounted: the dev host's dm-corpus, reuse-review, lora and worktree folders, and five of the
+#   · Not mounted: the dev host's dm-corpus, lupin reuse-review, lora and worktree folders, and five of the
 #     seven external-project scopes (only lupin and planning-is-prompting). The VM's own kernel builder
-#     clone is mounted too, for its per-repo merge gates (row 2f1c159e).
+#     clone and its reuse-review folder (read-only) are mounted too, for its per-repo merge gates (row 2f1c159e).
 #
 # Secrets are files under /etc/lupin/secrets, written by `lupin-vm.sh
 # push-test-server-secrets` from Secret Manager over ssh stdin. No value is in this
@@ -155,6 +155,12 @@ services:
         source: /mnt/lupin-data/unified-headless-wrapper-builder
         target: /var/external-projects/unified-headless-wrapper-builder
         read_only: false
+        bind: { create_host_path: false }
+      # The builder's reuse call log, where its reuse gate looks. The gate only reads it.
+      - type: bind
+        source: /mnt/lupin-data/projects-data/unified-headless-wrapper-builder/reuse-review
+        target: /var/projects-data/unified-headless-wrapper-builder/reuse-review
+        read_only: true
         bind: { create_host_path: false }
     environment:
       LUPIN_ROOT: /var/lupin
