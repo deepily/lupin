@@ -7,8 +7,12 @@
 # standalone check-claude-login.sh and the dev bounce.
 #
 # A container keeps its own Claude Code login in its own volume. Once it expires every Claude Code job in
-# that container fails, and the SDK's own text for it is the word "success". This reads the expiry field and
-# nothing else: the one-line python in the container prints that number, never a token.
+# that container fails, and the SDK's own text for it is the word "success". The one-line python in the container
+# prints two numbers, the length of the refresh token and the expiry, never a token.
+#
+# An expiry of 0 with a blank refresh token is what the CLI writes after the server rejects that token (measured
+# 7 Dec 2026, CLI 2.1.317). It makes no network call in that state, so only a browser login helps. An expiry of 0
+# with a refresh token it treats as lapsed.
 #
 # That field is the short-lived access token, about 8 hours. A lapsed one is not a lost login: the CLI renews it
 # from the refresh token on its next call. So a lapsed expiry gets one cheap `claude -p` call and a second read,
@@ -23,11 +27,12 @@ CLAUDE_LOGIN_PROBE_DIR="$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" && pwd )"
 # _claude_login_verdict
 #
 # Requires:  $1 = container name; run_cmd defined by the caller
-# Ensures:   prints the helper's one-line verdict ( valid | expired | unreadable, then a detail ) for the expiry now on disk
+# Ensures:   prints the helper's one-line verdict ( valid | expired | signed-out | unreadable, then a detail ) for the login now on disk
 _claude_login_verdict() {
-    local expires_ms
-    expires_ms="$( run_cmd docker exec "$1" python3 -c "import json; print( json.load( open( '/home/rruiz/.claude/.credentials.json' ) )[ 'claudeAiOauth' ][ 'expiresAt' ] )" 2>/dev/null )" || expires_ms=""
-    python3 "${CLAUDE_LOGIN_PROBE_DIR}/claude_login_expiry.py" "${expires_ms}" || true
+    local fields refresh_len="" expires_ms=""
+    fields="$( run_cmd docker exec "$1" python3 -c "import json; v = json.load( open( '/home/rruiz/.claude/.credentials.json' ) )[ 'claudeAiOauth' ]; print( len( v.get( 'refreshToken' ) or '' ), v[ 'expiresAt' ] )" 2>/dev/null )" || fields=""
+    read -r refresh_len expires_ms <<< "${fields}" || true
+    python3 "${CLAUDE_LOGIN_PROBE_DIR}/claude_login_expiry.py" "${expires_ms}" "${refresh_len}" || true
 }
 
 # probe_claude_login
@@ -35,9 +40,9 @@ _claude_login_verdict() {
 # Requires:  $1 = container name; run_cmd, say_ok, say_fail and remedy defined by the caller
 # Ensures:   calls say_ok for a valid login, or for one that a single renewing call made valid; say_fail plus
 #            remedy for an expired one that stays expired (including a renewing call that hangs past
-#            CLAUDE_LOGIN_RENEW_TIMEOUT seconds, default 60) and for an unreadable one; returns 0
+#            CLAUDE_LOGIN_RENEW_TIMEOUT seconds, default 60), for a signed-out one and for an unreadable one; returns 0
 #            always, so a caller that exits on error is never ended by an expired login
-#            an unreadable expiry is never renewed: only a lapsed one is
+#            only a lapsed login is renewed: never an unreadable or a signed-out one
 probe_claude_login() {
     local container="$1" verdict status detail renewed=""
     verdict="$( _claude_login_verdict "${container}" )"
@@ -56,6 +61,10 @@ probe_claude_login() {
             ;;
         expired)
             say_fail "claude login in ${container} expired ${detail}; every Claude Code job there fails until it is renewed"
+            remedy "docker exec -it ${container} claude /login   (needs a browser login by the account owner)"
+            ;;
+        signed-out)
+            say_fail "claude login in ${container} is signed out (${detail}); every Claude Code job there fails until someone logs in"
             remedy "docker exec -it ${container} claude /login   (needs a browser login by the account owner)"
             ;;
         *)

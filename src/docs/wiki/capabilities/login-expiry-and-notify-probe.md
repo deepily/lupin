@@ -14,11 +14,13 @@ pins:
 Two small helpers the installer, preflight and login-tick scripts call. Each sets its exit code from what it found.
 
 ## Claude login expiry
-- The test container keeps its own Claude Code login, and when it expires every Claude Code job there fails. The preflight reads one number from the credentials file, the expiry in milliseconds since the epoch.
-- That number is the only part of the file the module sees, so no token is ever read.
+- The test container keeps its own Claude Code login, and when it expires every Claude Code job there fails. The preflight reads two numbers from the credentials file: the expiry in milliseconds since the epoch and the refresh token's length.
+- The module sees nothing else of the file, so no token is ever read.
 - `claude_login_expiry.classify` returns `expired` or `valid` with an ISO time, by comparing the expiry with the current time. An expiry at or before now is expired.
-- It returns `unreadable` with a reason unless the text is a positive whole number after trimming.
-- `claude_login_expiry.main` prints exactly one line and returns 0 for valid, and 1 for expired or unreadable.
+- An expiry of 0 with a refresh token length of 0 is `signed-out`. The CLI leaves the file that way after its refresh token is rejected, and only `claude /login` helps.
+- An expiry of 0 with a refresh token still stored is `expired`, so the probe makes its one renewing call.
+- Otherwise it returns `unreadable` with a reason unless the expiry is a positive whole number after trimming.
+- `claude_login_expiry.main` prints exactly one line and returns 0 for valid, and 1 for any other verdict.
 - The refresh token has its own expiry, and `claude-login-tick.sh` checks it for the dev container. It passes only the token's length and expiry number, and calls no model.
 - `classify_refresh` returns `blank` for an empty token, `lapsed` at or past the expiry, `soon` within `warn_days` (7), else `ok`. A token with no recorded expiry is `ok`.
 - `refresh_main` runs for `--refresh <container> <length> <expiry>`. It is silent and returns 0 when ok. Otherwise it prints the finding and the login command, returning 2 for blank or lapsed and 3 for soon. `CLAUDE_LOGIN_WARN_DAYS` changes the window.
