@@ -19,7 +19,7 @@ from lupin_mcp.job_summary import FAILURES
 from lupin_mcp.reap_memento import _parse_iso_aware as parse_time
 
 STATE_ORDER = ( "unknown", "silent", "failing", "behind", "healthy" )
-FINISHED    = ( "clean", "carried" )
+FINISHED    = ( "clean", "warned", "carried" )
 STRIP_MAX   = 14
 
 

@@ -16,8 +16,8 @@ import type { CronJobRow } from "./cronFormat";
 /** The five health states, worst first. */
 export type JobState = "unknown" | "silent" | "failing" | "behind" | "healthy";
 
-/** The five outcomes of one attempt. */
-export type JobOutcome = "clean" | "carried" | "failed" | "auth_failed" | "skipped" | "disabled";
+/** The outcomes of one attempt. */
+export type JobOutcome = "clean" | "warned" | "carried" | "failed" | "auth_failed" | "skipped" | "disabled";
 
 /** A reference to a task-store row, shown as a titled link and never as a bare id. */
 export interface JobRowRef {
@@ -51,7 +51,7 @@ export interface JobAttempt {
   evidence    : string | null;
 }
 
-/** The last attempt that finished with `clean` or `carried`. */
+/** The last attempt that finished with `clean`, `warned` or `carried`. */
 export interface JobFinished {
   started_at : string;
   outcome    : JobOutcome;

@@ -76,6 +76,10 @@ RUNNING        = "RUNNING"
 SAVED_MARK     = "VM_DIRTY_SAVED: patch at "      # lupin-vm.sh deploy --discard-vm-changes prints this, then the path, then "; discarding ..."
 DISCARD_FLAG   = "--discard-vm-changes"      # the promotion's deploy always passes it
 DIRTY_MARK     = "VM_DIRTY_REFUSED:"      # lupin-vm.sh deploy prints this and stops before the VM's reset
+FLIPS_MARK     = "switch flips: "      # cron_job_switches reapply starts each line with this, during the deploy
+FLIPS_WARNING  = "WARN: the recorded switch flips"      # and lupin-vm.sh warns with this when that command failed, still exiting 0
+FLIPS_QUIET    = ( "kept ", "nothing to re-apply: no flips" )
+FLIPS_ALARM    = ( "WARNING", "FAILED", "WARN:" )      # a flip line a person must hear about
 PUSH_DIST_WARNING = "WARN: push-dist FAILED"      # lupin-vm.sh deploy warns with this on stdout and still exits 0
 STEP_FAILED_EXIT  = 6      # lupin-vm.sh deploy exits with this when a required step failed after the restart, which ran
 STEP_FAILED_MARK  = "DEPLOY FINISHED WITH FAILURES: "      # and prints this on stdout, then the failed steps
@@ -153,6 +157,7 @@ class Vm:
         self.phase  = ""
         self.saved  = []
         self.patches = []
+        self.flips   = []
         self.login_lapsed = False
         self.refused      = False
         self.step_failed  = None
@@ -260,6 +265,7 @@ class Vm:
             - returns True when `deploy <ref>` exited 0
             - always passes --discard-vm-changes: dev leads, so the VM's local changes are disposable, and the wrapper saves them as a patch first
             - adds to patches the paths this deploy's output names after VM_DIRTY_SAVED, so a rollback's deploy does not erase the first one; nothing is added when the VM had no local changes
+            - adds to flips each switch flip this deploy re-applied, skipped or failed on; a flip git already agrees with adds nothing
             - sets refused when this deploy stopped because the VM's tree has local changes
             - keeps the call's output also when it exited 0 after warning that push-dist failed, since the post
               preflight then fails and only the deploy's own output says why the bundles were not sent
@@ -268,6 +274,9 @@ class Vm:
         """
         code, out    = self.call( "deploy", "deploy", ref, DISCARD_FLAG, good=lambda code, out: code == 0 and PUSH_DIST_WARNING not in out )
         self.patches += [ line.split( SAVED_MARK, 1 )[ 1 ].split( ";", 1 )[ 0 ].strip() for line in out.splitlines() if line.startswith( SAVED_MARK ) ]
+        said         = [ line[ len( FLIPS_MARK ): ].strip() for line in out.splitlines() if line.startswith( FLIPS_MARK ) ]
+        self.flips  += [ line for line in said if not line.startswith( FLIPS_QUIET ) ]
+        self.flips  += [ line.strip() for line in out.splitlines() if line.startswith( FLIPS_WARNING ) ]
         self.refused = code != 0 and any( line.startswith( DIRTY_MARK ) for line in out.splitlines() )
         named        = [ line.split( STEP_FAILED_MARK, 1 )[ 1 ].strip() for line in out.splitlines() if STEP_FAILED_MARK in line ]
         self.step_failed = named[ -1 ] if code == STEP_FAILED_EXIT and named else None
@@ -479,6 +488,7 @@ def settle( root, vm, sha, state, found ):
     Ensures:
         - returns ( result, stage, detail ); updates state with last_promoted_sha when the VM ends on sha
         - a deploy that saved a patch of the VM's local changes names its path in detail, which the job summary and the printed line carry
+        - the switch flips a deploy re-applied, warned about or failed on are named in detail too
     """
     if found != RUNNING and not vm.start(): return VM_FAILED, "vm-start", f"the instance was {found} and could not be started"
     current = vm.deployed_sha()
@@ -491,6 +501,7 @@ def settle( root, vm, sha, state, found ):
     if vm.idle() != 0: return DEFERRED, "venue", f"the VM's test server is busy or unknown, so {sha[ :12 ]} waits for the next run"
     result, stage, detail = promote( root, vm, sha, current )
     if vm.patches: detail = f"{detail}; the VM had local changes, saved as a patch before the reset: {', '.join( vm.patches )}"
+    if vm.flips: detail = f"{detail}; switch flips on the VM: {' | '.join( vm.flips )}"
     if result in ( PROMOTED, PROMOTED_STEP_FAILED ): state[ "last_promoted_sha" ] = sha
     return result, stage, detail
 
@@ -544,13 +555,15 @@ def conclude( parts, now, trigger, result, stage, detail, started, state ):
     Write the run's record and the state, and file the row the result calls for.
 
     Requires:
-        - parts holds root, store, owner, the picked sha and saved, the failure files of this run
+        - parts holds root, store, owner, the picked sha, saved (the failure files of this run) and flips, its switch flip lines
 
     Ensures:
         - writes the job summary and the state file; a promoted result also records last_promoted_at, in epoch seconds
         - keys the vm-no-stamp, login-expired and vm-dirty rows by the day the VM fell behind, so later tips in that stretch file no second row
         - files at most one row: the failure row, else the stale row; a row that cannot be sent is named in the evidence
         - names every failure file in the row's body, the evidence and the printed line
+        - a flip line that warns or says it failed sends Rick one notification, and a run that would read clean reads warned;
+          a notification that cannot be sent is said in the evidence
         - a deferred result writes the sha to DEFERRED_TIP, and a vm-unreachable result writes the sha and UNREACHABLE_MARK there
         - any other result removes that file when it names this sha
         - returns the exit code, 0 unless the result is a failure
@@ -572,6 +585,11 @@ def conclude( parts, now, trigger, result, stage, detail, started, state ):
         note = f"{detail}; row {sent[ 'outcome' ]}"
         if since is not None and sent[ "outcome" ] in ( filing.FILED, filing.ALREADY ): state[ "stale_filed_for" ] = since
     outcome = SUMMARY_OF[ result ]
+    alarms  = [ line for line in parts[ "flips" ] if line.startswith( FLIPS_ALARM ) ]
+    if alarms:
+        told = dcd.live_notifier( "The test VM promotion raised a warning about your switch flips. Details are attached.", "\n".join( alarms ), job=JOB )
+        if not told: note = f"{note}; notification not sent"
+        if outcome == "clean": outcome = "warned"
     attempt = { "started_at": started, "finished_at": js.iso_now(), "trigger": trigger, "outcome": outcome,
                 "stage": stage if outcome == "failed" else None, "failure": result if outcome == "failed" else None, "evidence": note, "mode": result }
     js.write_summary( parts[ "summary" ], JOB, attempt, now=now )
@@ -741,7 +759,7 @@ def run( root, now, trigger, branch, vm, store, owner, zone, check=False ):
             ( folder / DEFERRED_TIP ).write_text( f"{sha}\n" )      # the holder may have picked an older commit
             print( "test-promotion: another run holds the lock, so this one exits" )
             return 0
-        parts = { "root": root, "store": store, "owner": owner, "sha": sha, "summary": str( folder / "job-summary.json" ), "state_path": state_path, "saved": vm.saved }
+        parts = { "root": root, "store": store, "owner": owner, "sha": sha, "summary": str( folder / "job-summary.json" ), "state_path": state_path, "saved": vm.saved, "flips": vm.flips }
         if not due( trigger, state, now, zone ):
             note    = f"an attempt is already recorded since the {SLOT_HOUR}:00 slot"
             attempt = { "started_at": started, "finished_at": js.iso_now(), "trigger": trigger, "outcome": "skipped", "stage": None, "failure": None, "evidence": note, "mode": "caught-up" }

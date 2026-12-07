@@ -111,6 +111,14 @@ def vm_root( tmp_path, monkeypatch ):
     return tmp_path / "vm-root"
 
 
+@pytest.fixture( autouse=True )
+def sent_notices( monkeypatch ):
+    """Ensures: no test here can notify a person; returns what would have been sent."""
+    sent = []
+    monkeypatch.setattr( dtp.dcd, "live_notifier", lambda message, abstract, **kwargs: sent.append( ( message, abstract, kwargs ) ) or True )
+    return sent
+
+
 def vm_of( runner, *, root=None ):
     return dtp.Vm( root, runner )
 
@@ -879,7 +887,7 @@ def test_a_real_smoke_failure_then_a_lapsed_rollback_stays_a_failed_rollback( re
     assert ( result, stage ) == ( dtp.ROLLBACK_FAIL, "post preflight" )
     assert "also failed at deploy" in detail and detail.endswith( "gcloud login expired; run `gcloud auth login` on the dev host" )
     parts = { "root": str( repo ), "store": store, "owner": "mr radio", "sha": repo.new, "summary": str( state_dir / "job-summary.json" ),
-              "state_path": state_dir / "state.json", "saved": vm.saved }
+              "state_path": state_dir / "state.json", "saved": vm.saved, "flips": vm.flips }
     dtp.conclude( parts, NOW, "cron", result, stage, detail, js.iso_now( NOW ), state )
     ( row, ), stored = store.rows.values(), load_json_dict( state_dir / "state.json" )
     assert "URGENT" in row[ "title" ] and stored[ "last_result" ] == "rollback-failed" and "last_promoted_sha" not in stored
@@ -930,7 +938,7 @@ def test_each_new_result_is_recorded_as_failed_and_files_one_row_for_the_stretch
         vm    = dtp.Vm( str( repo ), Runner( **replies ) )
         state = load_json_dict( state_dir / "state.json" )
         parts = { "root": str( repo ), "store": store, "owner": "mr radio", "sha": repo.new, "summary": str( state_dir / "job-summary.json" ),
-                  "state_path": state_dir / "state.json", "saved": vm.saved }
+                  "state_path": state_dir / "state.json", "saved": vm.saved, "flips": vm.flips }
         got   = dtp.decide( str( repo ), vm, repo.new, state )
         assert dtp.conclude( parts, NOW, "cron", *got, js.iso_now( NOW ), state ) == 1
     ( key, row ), = store.rows.items()
@@ -1022,3 +1030,57 @@ def test_a_failed_step_files_one_step_failed_row_and_stores_the_sha_as_promoted(
     assert ( record[ "outcome" ], record[ "stage" ], record[ "mode" ] ) == ( "failed", "deploy", dtp.PROMOTED_STEP_FAILED )
     runner = Runner()
     assert _run( repo, runner, store ) == 0 and runner.calls == [ ], "the next run finds the sha already promoted"
+
+
+# ── the deploy writes recorded switch flips back (row c2eb0a11) ─────────
+
+FLIPS = ( "== switch flips made on this server panel ==\n"
+          "switch flips: kept a: off, the file already says so\n"
+          "switch flips: re-applied b: on in [Lupin: Testing-GCS], flipped 2026-12-07T17:38:00\n"
+          "switch flips: WARNING re-applied c: off in [Lupin: Testing-GCS], flipped 2026-12-07T17:39:00; it overrides the deployed value on\n" )
+FLIPS_FAILED = "switch flips: FAILED, read-only file system\nWARN: the recorded switch flips were not re-applied (above), so the panel shows the deployed values\n"
+
+
+def test_a_successful_deploys_summary_names_what_it_reapplied_and_warned_about( repo, capsys ):
+    _run( repo, Runner( **{ "vm-status": ( 0, "RUNNING" ), "run": ( 0, repo.old ), "deploy": ( 0, FLIPS ) } ), Store() )
+    evidence = js.read_summary( _folder( repo ) / "job-summary.json" )[ "last_attempt" ][ "evidence" ]
+    assert "re-applied b: on" in evidence and "WARNING re-applied c: off" in evidence
+    assert "kept a" not in evidence
+    assert "WARNING re-applied c: off" in capsys.readouterr().out
+
+
+def test_a_failed_reapply_is_named_though_the_deploy_exited_0_and_a_quiet_one_adds_nothing():
+    vm = vm_of( Runner( deploy=[ ( 0, FLIPS_FAILED ), ( 0, "switch flips: nothing to re-apply: no flips are recorded\n" ) ] ) )
+    assert vm.deploy( "r" ) is True
+    assert vm.flips == [ "FAILED, read-only file system", "WARN: the recorded switch flips were not re-applied (above), so the panel shows the deployed values" ]
+    assert vm.deploy( "r" ) is True and len( vm.flips ) == 2
+
+
+def _flip_run( repo, deploy ):
+    _run( repo, Runner( **{ "vm-status": ( 0, "RUNNING" ), "run": ( 0, repo.old ), "deploy": ( 0, deploy ) } ), Store() )
+    return js.read_summary( _folder( repo ) / "job-summary.json" )[ "last_attempt" ]
+
+
+@pytest.mark.parametrize( "deploy, says", [ ( FLIPS, "WARNING re-applied c: off" ), ( FLIPS_FAILED, "FAILED, read-only file system" ) ] )
+def test_a_warned_or_failed_flip_notifies_rick_and_the_run_reads_warned_not_clean( repo, sent_notices, deploy, says ):
+    attempt = _flip_run( repo, deploy )
+    assert attempt[ "outcome" ] == "warned" and attempt[ "failure" ] is None and attempt[ "mode" ] == dtp.PROMOTED
+    [ ( message, abstract, kwargs ) ] = sent_notices
+    assert says in abstract and kwargs == { "job": "test-promotion" } and "switch" in message and len( message ) < 200
+    assert js.read_summary( _folder( repo ) / "job-summary.json" )[ "last_finished" ][ "outcome" ] == "warned"
+
+
+def test_a_flip_reapplied_without_a_warning_stays_clean_and_notifies_nobody( repo, sent_notices ):
+    assert _flip_run( repo, "switch flips: re-applied b: on in [x], flipped t\n" )[ "outcome" ] == "clean"
+    assert sent_notices == []
+
+
+def test_a_notification_that_cannot_be_sent_is_said_in_the_evidence( repo, monkeypatch ):
+    monkeypatch.setattr( dtp.dcd, "live_notifier", lambda message, abstract, **kwargs: False )
+    assert "notification not sent" in _flip_run( repo, FLIPS )[ "evidence" ]
+
+
+def test_a_failed_run_with_a_flip_warning_stays_failed_and_still_notifies( repo, sent_notices ):
+    _run( repo, Runner( **{ "vm-status": ( 0, "RUNNING" ), "run": ( 0, repo.old ), "deploy": ( 6, FLIPS + STEP_FAILED ) } ), Store() )
+    assert js.read_summary( _folder( repo ) / "job-summary.json" )[ "last_attempt" ][ "outcome" ] == "failed"
+    assert len( sent_notices ) == 1
