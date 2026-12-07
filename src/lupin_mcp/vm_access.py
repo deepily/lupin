@@ -18,6 +18,7 @@ KEY_MARK        = "VM_ACCESS_KEY="
 VM_APP_PORT     = 7999
 GCP_PROJECT_ENV = "LUPIN_GCP_PROJECT_ID"
 TUNNEL_TIMEOUT  = 60
+STOPPED_STATES  = ( "SUSPENDED", "TERMINATED", "STOPPED" )      # GCE calls a stopped instance `TERMINATED`
 
 
 class VmAccessError( RuntimeError ):
@@ -69,6 +70,28 @@ def vm_key( key_file, script, env, runner=subprocess.run ):
     if done.returncode != 0 or not marked or not marked[ 0 ]:
         raise VmAccessError( f"could not read the VM key file {key_file}: {done.stderr.strip()[ -200: ] or 'no value'}" )
     return marked[ 0 ]
+
+
+def vm_state( script, env, runner=subprocess.run ):
+    """
+    Ask GCE what state the test VM's instance is in, through `lupin-vm.sh vm-status`.
+
+    Requires:
+        - script is lupin-vm.sh and env carries LUPIN_GCP_PROJECT_ID
+
+    Ensures:
+        - returns the last word of the output, upper-cased, such as `RUNNING` or `SUSPENDED`; the script's own
+          `[lupin-vm]` lines, which echo the command, are not read
+        - returns None when the state cannot be read: the script is missing or cannot run, times out,
+          exits non-zero (an expired gcloud login does) or prints nothing
+
+    Raises:
+        - nothing
+    """
+    try: done = runner( [ script, "vm-status" ], capture_output=True, text=True, timeout=TUNNEL_TIMEOUT, env=env )
+    except ( OSError, subprocess.TimeoutExpired ): return None
+    words = " ".join( line for line in done.stdout.splitlines() if not line.startswith( "[lupin-vm]" ) ).split()
+    return words[ -1 ].upper() if done.returncode == 0 and words else None
 
 
 def port_open( port ):

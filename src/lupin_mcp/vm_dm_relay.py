@@ -30,8 +30,9 @@ Usage:
 Exit codes: 0 finished clean; 1 a server could not be used this pass; 2 a message was refused for good.
 3 means switched off (`cron job vm-dm-relay enabled` is not true); 4 means another run holds the lock.
 5 means the state file is there but cannot be read; nothing is posted until a person repairs it.
-6 means only the test VM could not be reached, such as while it is stopped. The job counts that as a clean
-run, because it starts every minute; each waiting sender is still told why.
+6 means the test VM's instance is stopped or suspended and nothing else went wrong. The job counts that as a
+clean run, because it starts every minute; each waiting sender is still told why. Any other failure to reach
+the VM, and a state that cannot be read, is 1.
 """
 import argparse
 import http.client
@@ -52,7 +53,7 @@ from cosa.utils.http_json import send_json
 from lupin_mcp import vm_ticket_copier as copier
 from lupin_mcp.commons_persona_matcher import match_persona_exact
 from lupin_mcp.job_run import job_lock
-from lupin_mcp.vm_access import VmAccessError, open_tunnel, vm_env, vm_key
+from lupin_mcp.vm_access import STOPPED_STATES, VmAccessError, open_tunnel, vm_env, vm_key, vm_state
 
 ENABLED_KEY      = "cron job vm-dm-relay enabled"
 PORT_KEY         = "vm dm relay tunnel port"
@@ -320,14 +321,18 @@ def deliver( state, hosts, problems, tag, now, save, out, call=call_api ):
         - the state is saved with the entry marked attempted before each post, and again after a 201
         - an attempted entry with no remote id is searched for on the destination before it is posted again
         - rung 2 needs the 201 and then GET /api/dm/get answering 200 for that id
-        - a 422 is final: the entry is marked failed and the sender is told, with the destination's seat names
-        - a 422 detail that is neither an object nor a sentence is not copied, because it can echo the body
+        - a 422 whose detail is an object naming an error is a refusal and is final: the entry is marked failed and
+          the sender is told, with the destination's seat names
+        - any other answer, including a 422 about the request's shape, and a failed search for an earlier post,
+          leave the message queued; after UNREACHABLE_PASSES passes its sender is told why
+        - nothing from the body of such an answer is recorded, logged or sent, because it can echo the message
         - a delivered reply moves the message it answers to rung 4
-        - returns the number of messages refused for good in this pass
+        - returns ( messages refused for good, messages left queued by a bad answer ) for this pass
     """
     ledger  = state.setdefault( "ledger", { } )
     usable  = { label: None if label in problems else server for label, server in hosts.items() }
     refused = 0
+    stuck   = 0
     for origin_id, entry in list( ledger.items() ):
         sender = usable[ entry[ "source" ] ]
         target = usable[ entry[ "destination" ] ]
@@ -337,20 +342,18 @@ def deliver( state, hosts, problems, tag, now, save, out, call=call_api ):
                 if entry[ "passes" ] >= UNREACHABLE_PASSES:
                     tell_sender( origin_id, entry, "waiting", f"still queued, not delivered. {problems[ entry[ 'destination' ] ]}.", sender, tag, call )
                 continue
+            why = None
             try:
                 found = find_delivered( target, origin_id, entry, call ) if entry.get( "attempted" ) and "remote_id" not in entry else None
             except RelayError as e:
-                out.write( f"{origin_id}: left queued, could not check for an earlier post: {e}\n" )
-                continue
+                found, why = None, f"could not check for an earlier post: {e}"
             if found: entry.update( remote_id=found[ "message_id" ], remote_session=found[ "recipient_session_hash8" ] )
-            if "remote_id" not in entry:
+            if "remote_id" not in entry and why is None:
                 entry[ "attempted" ] = True
                 save()
                 status, body = post_message( ledger, origin_id, entry, target, tag, call )
-                if status == 422:
-                    detail = body.get( "detail" )
-                    if isinstance( detail, str ):    detail = { "error": detail }
-                    if not isinstance( detail, dict ): detail = { "error": "the other server rejected the request" }
+                detail = body.get( "detail" )
+                if status == 422 and isinstance( detail, dict ) and detail.get( "error" ):
                     names  = ", ".join( c[ "persona" ] for c in detail.get( "candidate_alternatives" ) or [ ] ) or "none"
                     entry.update( failed=f"{detail.get( 'error' )}; seats there: {names}", settled_at=now.isoformat() )
                     refused += 1
@@ -359,7 +362,14 @@ def deliver( state, hosts, problems, tag, now, save, out, call=call_api ):
                     entry.update( remote_id=body[ "message_id" ], remote_session=body[ "recipient_session_hash8" ] )
                     save()
                 else:
-                    out.write( f"{origin_id}: left queued, {entry[ 'destination' ]} answered {status}: {str( body )[ :200 ]}\n" )
+                    said = "the other server rejected the request" if status == 422 else body.get( "error" ) if status is None else "no receipt"
+                    why  = f"{entry[ 'destination' ]} answered {status}: {said}"
+            if why is not None:
+                stuck += 1
+                entry[ "passes" ] += 1
+                out.write( f"{origin_id}: left queued, {why}\n" )
+                if entry[ "passes" ] >= UNREACHABLE_PASSES:
+                    tell_sender( origin_id, entry, "waiting", f"still queued, not delivered. {why}.", sender, tag, call )
             if "remote_id" in entry and call( target, "GET", "/api/dm/get", params={ "message_id": entry[ "remote_id" ] } )[ 0 ] == 200:
                 entry.update( rung=2, settled_at=now.isoformat() )
                 entry.pop( "body" )
@@ -370,7 +380,7 @@ def deliver( state, hosts, problems, tag, now, save, out, call=call_api ):
             tell_sender( origin_id, entry, "failed", f"not delivered, and it will not be retried. {entry[ 'failed' ]}.", sender, tag, call )
         elif entry[ "rung" ] == 2:
             tell_sender( origin_id, entry, "stored", f"stored on {entry[ 'destination' ]} for seat {entry[ 'remote_session' ]}. That does not mean it was read.", sender, tag, call )
-    return refused
+    return refused, stuck
 
 
 def read_seen( session, message_ids, seen_dir, script, env, runner=subprocess.run ):
@@ -451,7 +461,7 @@ def run_pass( hosts, vm_reason, state_path, seen_fn, tag, now, out, call=call_ap
     Requires:
         - hosts is { DEV: server, VM: server or None }; vm_reason says why VM is None
         - now is the pass's start, an aware datetime
-        - vm_away is True when VM is None because its key or tunnel failed
+        - vm_away is True when VM is None and its instance was read as stopped or suspended
 
     Ensures:
         - a state file that exists but is not a JSON object returns EXIT_BAD_STATE with the file left as it is;
@@ -460,9 +470,9 @@ def run_pass( hosts, vm_reason, state_path, seen_fn, tag, now, out, call=call_ap
         - the VM's seat names are written to the state's "rosters", which the dev server reads for its hint
         - the state file is written before and after every post
         - prints `vm dm relay: queued N, refused N` and each unusable server's reason
-        - returns EXIT_VM_AWAY when vm_away and the VM was the only server that could not be used; else
-          EXIT_UNREACHABLE when a server could not be used, else EXIT_REFUSALS when a message was refused for
-          good, else EXIT_OK
+        - returns EXIT_UNREACHABLE when a message was left queued by a bad answer; else EXIT_VM_AWAY when vm_away
+          and the VM was the only server that could not be used; else EXIT_UNREACHABLE when a server could not be
+          used, else EXIT_REFUSALS when a message was refused for good, else EXIT_OK
     """
     state = load_json_dict( state_path, default=None )
     if state is None and os.path.lexists( state_path ):
@@ -485,13 +495,14 @@ def run_pass( hosts, vm_reason, state_path, seen_fn, tag, now, out, call=call_ap
     state.setdefault( "ledger", { } )
     save = lambda: write_json_atomic( state_path, indent=2, data=state )
     save()
-    refused = deliver( state, hosts, problems, tag, now, save, out, call )
+    refused, stuck = deliver( state, hosts, problems, tag, now, save, out, call )
     if VM not in problems:
         check_receipts( state, None if DEV in problems else hosts[ DEV ], seen_fn, tag, now, out, call )
     forget_old( state, now )
     save()
     for reason in problems.values(): out.write( f"vm dm relay: {reason}\n" )
     out.write( f"vm dm relay: queued {sum( 1 for e in state[ 'ledger' ].values() if e[ 'rung' ] == 1 and 'failed' not in e )}, refused {refused}\n" )
+    if stuck: return EXIT_UNREACHABLE
     if problems: return EXIT_VM_AWAY if vm_away and list( problems ) == [ VM ] else EXIT_UNREACHABLE
     return EXIT_REFUSALS if refused else EXIT_OK
 
@@ -505,7 +516,7 @@ def main( argv=None, out=None, environ=None, reader=None, root=None, call=call_a
         - returns EXIT_LOCKED when another pass holds the lock
         - returns EXIT_UNREACHABLE with the reason printed when there is no dev key
         - when the VM's environment, key or tunnel fails, still runs a dev-only pass, so senders learn why
-          their messages are waiting; a failed key read or tunnel is EXIT_VM_AWAY, a missing GCP project is not
+          their messages are waiting; that pass is EXIT_VM_AWAY only when the instance reads stopped or suspended
         - otherwise returns run_pass's exit code
 
     Raises:
@@ -531,16 +542,16 @@ def main( argv=None, out=None, environ=None, reader=None, root=None, call=call_a
                 return EXIT_UNREACHABLE
         dev   = ( copier.DEV_API_BASE, dev_key )
         now = clock() if clock else datetime.now( timezone.utc )
-        away = False
+        script = env = None
         try:
             script, env = vm_env( environ, root )
-            away        = True
             key         = vm_key( settings[ "key_file" ], script, env, runner )
             with tunnel( settings[ "port" ], script, env ):
                 hosts   = { DEV: dev, VM: ( f"http://127.0.0.1:{settings[ 'port' ]}", key ) }
                 seen_fn = lambda session, ids: read_seen( session, ids, settings[ "seen_dir" ], script, env, runner )
                 return run_pass( hosts, None, state_path, seen_fn, settings[ "tag" ], now, out, call )
         except VmAccessError as e:
+            away = script is not None and vm_state( script, env, runner ) in STOPPED_STATES
             return run_pass( { DEV: dev, VM: None }, f"{VM} cannot be reached: {e}", state_path, None, settings[ "tag" ], now, out, call, vm_away=away )
 
 

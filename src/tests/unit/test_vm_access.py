@@ -184,3 +184,20 @@ def test_the_tunnel_hands_its_environment_to_the_script():
     popen, ready, kills, started = tunnel_parts( FakeProc() )
     with va.open_tunnel( 18799, "s", { "LUPIN_GCP_PROJECT_ID": "p" }, popen=popen, ready=ready, sleep=lambda s: None, killpg=killpg_of( kills ), getpgid=own_group ): pass
     assert started[ 0 ][ 1 ][ "env" ] == { "LUPIN_GCP_PROJECT_ID": "p" }
+
+
+@pytest.mark.parametrize( "word, expected", [ ( "RUNNING", "RUNNING" ), ( "suspended", "SUSPENDED" ), ( "", None ) ] )
+def test_vm_state_reads_the_status_through_the_real_vm_script( tmp_path, word, expected ):
+    gcloud = tmp_path / "gcloud"
+    gcloud.write_text( f"#!/bin/bash\necho {word}\n" )
+    gcloud.chmod( 0o755 )
+    script = os.path.join( os.environ[ "LUPIN_ROOT" ], "src/scripts/lupin-vm.sh" )
+    env    = { "PATH": f"{tmp_path}:/usr/bin:/bin", "HOME": str( tmp_path ), "LUPIN_GCP_PROJECT_ID": "fake-project" }
+    assert va.vm_state( script, env ) == expected
+
+
+@pytest.mark.parametrize( "runner", [ runner_answering( returncode=1, stdout="RUNNING" ), runner_answering(),
+                                      runner_answering( raises=OSError( "no script" ) ),
+                                      runner_answering( raises=subprocess.TimeoutExpired( "vm.sh", 60 ) ) ] )
+def test_vm_state_is_none_when_the_state_cannot_be_read( runner ):
+    assert va.vm_state( "vm.sh", { }, runner ) is None

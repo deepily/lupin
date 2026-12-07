@@ -21,7 +21,7 @@ from cosa.rest import dm_address
 from cosa.rest.routers import dm
 from lupin_mcp import vm_dm_relay as relay
 from lupin_mcp.job_run import job_lock
-from lupin_mcp.vm_access import VmAccessError
+from lupin_mcp.vm_access import VmAccessError, open_tunnel
 from tests.helpers.dm_relay_fakes import TAG, FakeServer
 from tests.helpers.vm_access_fakes import marked, runner_answering
 
@@ -170,11 +170,26 @@ def test_an_unknown_seat_is_final_and_the_sender_sees_the_vm_roster( world ):
     assert ( len( world.vm.posts ), len( world.statuses() ) ) == ( posts, 1 )
 
 
-def test_a_422_without_a_structured_detail_is_still_reported( world ):
+@pytest.mark.parametrize( "answer", [
+    ( 422, { "detail": [ { "loc": [ "body", "sender_icon" ], "msg": "Extra inputs are not permitted" } ] } ),
+    ( 422, { "detail": "sender_project is REQUIRED" } ),
+    ( 422, { "detail": { "message": "no error name" } } ),
+    ( 500, { "detail": "boom" } ),
+    ( None, { "error": "timed out" } ),
+] )
+def test_an_answer_that_is_not_a_refusal_keeps_the_message_queued_and_fails_the_pass( world, answer ):
     sent = _send( world )
-    world.vm.fail[ "/api/dm/send" ] = ( 422, { "detail": "body too long" } )
-    world.run()
-    assert world.entry( sent[ "message_id" ] )[ "failed" ] == "body too long; seats there: none"
+    world.vm.fail[ "/api/dm/send" ] = answer
+    codes = [ world.run() for _ in range( relay.UNREACHABLE_PASSES ) ]
+    entry = world.entry( sent[ "message_id" ] )
+    assert codes == [ relay.EXIT_UNREACHABLE ] * relay.UNREACHABLE_PASSES
+    assert entry[ "rung" ] == 1 and "failed" not in entry and entry[ "told" ] == [ "waiting" ]
+    assert "still queued, not delivered" in world.statuses()[ 0 ]
+    said = world.out.getvalue() + world.statuses()[ 0 ]
+    assert all( word not in said for word in ( "boom", "REQUIRED", "Extra inputs", "no error name" ) )
+    del world.vm.fail[ "/api/dm/send" ]
+    assert world.run() == relay.EXIT_OK
+    assert world.entry( sent[ "message_id" ] )[ "rung" ] == 2 and len( world.vm.inbox_of( "maria" ) ) == 1
 
 
 def test_a_rejected_request_shape_never_puts_the_body_in_the_ledger_the_log_or_a_status( world ):
@@ -188,9 +203,10 @@ def test_a_rejected_request_shape_never_puts_the_body_in_the_ledger_the_log_or_a
     world.vm.call = call
     sent = _send( world, "the secret words" )
     assert "the secret words" in json.dumps( call( "POST", "/api/dm/send", payload={ "body": "the secret words" } )[ 1 ] ), "the refusal no longer echoes, so this proves nothing"
-    world.run()
+    codes = [ world.run() for _ in range( relay.UNREACHABLE_PASSES ) ]
     entry = world.entry( sent[ "message_id" ] )
-    assert entry[ "failed" ] == "the other server rejected the request; seats there: none"
+    assert codes == [ relay.EXIT_UNREACHABLE ] * relay.UNREACHABLE_PASSES and "failed" not in entry
+    assert "the other server rejected the request" in world.out.getvalue() and "the other server rejected the request" in world.statuses()[ 0 ]
     entry.pop( "body" )
     assert "the secret words" not in json.dumps( entry ) + world.out.getvalue() + " ".join( world.statuses() )
     assert len( world.statuses() ) == 1
@@ -502,25 +518,86 @@ def test_main_still_runs_a_dev_only_pass_when_the_vm_cannot_be_reached( tmp_path
     def call( server, method, path, params=None, payload=None ):
         return world.dev.call( method, path, params, payload )
     def tunnel( port, script, env ): raise VmAccessError( "the tunnel did not open" )
-    assert _main( tmp_path, monkeypatch, out, call=call, tunnel=tunnel ) == relay.EXIT_VM_AWAY
+    assert _main( tmp_path, monkeypatch, out, call=call, tunnel=tunnel ) == relay.EXIT_UNREACHABLE
     assert "test-vm cannot be reached: the tunnel did not open" in out.getvalue() and "queued 1" in out.getvalue()
 
 
-def test_a_stopped_vm_is_a_clean_job_run_and_any_other_fault_is_not( tmp_path, monkeypatch ):
+def test_the_registry_counts_a_stopped_vm_clean_and_neither_an_unreachable_server_nor_a_bad_state_file():
     registry = json.loads( ( pathlib.Path( relay.__file__ ).parents[ 1 ] / "conf" / "job-registry.json" ).read_text() )
     clean    = next( j for j in registry[ "jobs" ] if j[ "job" ] == "vm-dm-relay" )[ "clean_exit_codes" ]
     assert clean == [ 0, relay.EXIT_REFUSALS, relay.EXIT_DISABLED, relay.EXIT_LOCKED, relay.EXIT_VM_AWAY ]
     assert relay.EXIT_UNREACHABLE not in clean and relay.EXIT_BAD_STATE not in clean
+
+
+def _answer( returncode=0, stdout="", stderr="" ):
+    return SimpleNamespace( returncode=returncode, stdout=stdout, stderr=stderr )
+
+
+def _vm_script( status, run ):
+    """A lupin-vm.sh stand-in answering `vm-status` and `run`; an exception is raised."""
+    def runner( args, **kwargs ):
+        answer = status if args[ 1 ] == "vm-status" else run
+        if isinstance( answer, Exception ): raise answer
+        return answer
+    return runner
+
+
+def _state( word ):
+    return _answer( stdout=f"[lupin-vm] + gcloud compute instances describe lupin-host-test\n{word}\n" )
+
+
+KEY_OK  = _answer( stdout=marked( "vmkey" ) )
+EXPIRED = _answer( returncode=1, stderr="Reauthentication failed" )
+
+
+def _held_tunnel( port, script, env ):
+    return open_tunnel( port, script, env, ready=lambda port: True )
+
+
+def _reach_the_vm( tmp_path, monkeypatch, status, run, tunnel=_held_tunnel ):
     world = World( tmp_path )
-    def dev_up( server, method, path, params=None, payload=None ): return world.dev.call( method, path, params, payload )
+    def call( server, method, path, params=None, payload=None ): return world.dev.call( method, path, params, payload )
+    return _main( tmp_path, monkeypatch, io.StringIO(), call=call, runner=_vm_script( status, run ), tunnel=tunnel )
+
+
+@pytest.mark.parametrize( "status, run", [
+    pytest.param( _state( "RUNNING" ), _answer( returncode=1, stderr="No such file or directory" ), id="key file missing" ),
+    pytest.param( _state( "RUNNING" ), _answer( stdout=marked( "" ) ), id="key file empty" ),
+    pytest.param( EXPIRED, EXPIRED, id="gcloud login expired" ),
+    pytest.param( _state( "RUNNING" ), _answer( returncode=255, stderr="IAP: permission denied" ), id="IAP permission denied" ),
+    pytest.param( OSError( "no such script" ), OSError( "no such script" ), id="lupin-vm.sh missing" ),
+    pytest.param( _state( "RUNNING" ), KEY_OK, id="tunnel port held" ),
+    pytest.param( subprocess.TimeoutExpired( "vm.sh", 60 ), EXPIRED, id="state read times out" ),
+    pytest.param( _answer(), EXPIRED, id="state read prints nothing" ),
+    pytest.param( _state( "STOPPING" ), EXPIRED, id="still stopping" ),
+    pytest.param( _state( "SUSPENDING" ), EXPIRED, id="still suspending" ),
+] )
+def test_a_vm_not_read_as_stopped_is_an_unreachable_pass( tmp_path, monkeypatch, status, run ):
+    assert _reach_the_vm( tmp_path, monkeypatch, status, run ) == relay.EXIT_UNREACHABLE
+
+
+@pytest.mark.parametrize( "word", [ "SUSPENDED", "TERMINATED", "STOPPED" ] )
+def test_a_vm_read_as_stopped_or_suspended_is_a_vm_away_pass( tmp_path, monkeypatch, word ):
+    assert _reach_the_vm( tmp_path, monkeypatch, _state( word ), EXPIRED ) == relay.EXIT_VM_AWAY
+
+
+def test_a_stopped_vm_does_not_hide_a_dev_fault_or_a_missing_gcp_project( tmp_path, monkeypatch ):
     def dev_down( server, method, path, params=None, payload=None ): return None, { "error": "down" }
-    def no_tunnel( port, script, env ): raise VmAccessError( "no" )
-    stopped = runner_answering( returncode=1, stderr="instance is not running" )
-    assert _main( tmp_path, monkeypatch, io.StringIO(), call=dev_up, runner=stopped ) == relay.EXIT_VM_AWAY
-    assert _main( tmp_path, monkeypatch, io.StringIO(), call=dev_down, tunnel=no_tunnel ) == relay.EXIT_UNREACHABLE
+    runner = _vm_script( _state( "SUSPENDED" ), EXPIRED )
+    assert _main( tmp_path, monkeypatch, io.StringIO(), call=dev_down, runner=runner ) == relay.EXIT_UNREACHABLE
     def no_project( environ, root=None ): raise VmAccessError( "no GCP project" )
     monkeypatch.setattr( relay, "vm_env", no_project )
-    assert _main( tmp_path, monkeypatch, io.StringIO(), call=dev_up ) == relay.EXIT_UNREACHABLE
+    assert _reach_the_vm( tmp_path, monkeypatch, _state( "SUSPENDED" ), EXPIRED ) == relay.EXIT_UNREACHABLE
+
+
+def test_a_stopped_vm_does_not_hide_a_post_that_dev_would_not_take( world ):
+    world.vm.seat_send( "maria", "mr radio@dev", "from the vm" )
+    world.dev.fail[ "/api/dm/send" ] = ( 500, { } )
+    world.run()
+    hosts = { "dev": ( "dev", "k" ), "test-vm": None }
+    assert relay.run_pass( hosts, "test-vm cannot be reached", world.path, None, TAG, NOW, world.out, world.call, vm_away=True ) == relay.EXIT_UNREACHABLE
+    del world.dev.fail[ "/api/dm/send" ]
+    assert relay.run_pass( hosts, "test-vm cannot be reached", world.path, None, TAG, NOW, world.out, world.call, vm_away=True ) == relay.EXIT_VM_AWAY
 
 
 def test_main_loads_the_dev_key_and_says_why_when_there_is_none( tmp_path, monkeypatch ):
