@@ -266,6 +266,11 @@ KNOWN_DIVERGENT_MOUNTS = {
     "/mnt/DATA01/include/www.deepily.ai/projects-data/lupin-mobile/reuse-review": {
         "cloud-gpu" : "2026-11-29 — the mobile app's vectors and librarian files live on the dev host (row 2d8cf252).",
     },
+    # ── the VM DM relay's state (row 3529bce2) ──
+    # The relay runs on the dev host and only the dev host's servers read its roster of VM seats.
+    "/mnt/DATA01/include/www.deepily.ai/projects-data/lupin/vm-dm-relay": {
+        "cloud-gpu" : "2026-12-07 — the relay's state lives on the dev host; the VM gives no hint (row 3529bce2).",
+    },
     # ── the Dart package cache for a Dart repo's reuse gate (row c8b7ce14) ──
     # Only :8000 runs the merge pyramid's reuse gate for a Dart repo, whose extractor resolves the analyzer
     # package from this cache. LUPIN_DART and LUPIN_DART_SCRATCH_DIR below are its partners and carry the same scope.

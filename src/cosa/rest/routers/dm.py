@@ -3276,13 +3276,14 @@ def make_dm_recipient_resolver( *, resolve_fn, settings ):
     Ensures:
         - returns resolve( recipient_session_id, recipient_persona, authenticated_user_id )
         - a supplied recipient_session_id keeps its precedence: resolve_fn is called as before
-        - a persona with no "@" is resolved exactly as before (allow_guess=True)
+        - a persona with no "@" is resolved exactly as before (allow_guess=True); when it is not found,
+          `add_remote_hint` may suggest the same name on a remote host
         - a persona naming a remote host returns 200 addressed to the relay mailbox tag, with the address
           kept whole as persona_name and `relayed: True`; resolve_fn is not called
         - a persona naming this host is resolved by exact name only (allow_guess=False)
         - any other "@" persona returns the 422 refusal from `route_recipient`; resolve_fn is not called
     """
-    from cosa.rest.dm_address import route_recipient, ROUTE_RELAY, ROUTE_LOCAL
+    from cosa.rest.dm_address import route_recipient, add_remote_hint, read_remote_rosters, ROUTE_RELAY, ROUTE_LOCAL
 
     def _resolve( recipient_session_id, recipient_persona, authenticated_user_id ):
         if recipient_session_id is not None:
@@ -3293,7 +3294,9 @@ def make_dm_recipient_resolver( *, resolve_fn, settings ):
         # and replies across more than one hop. This parser is not to grow a third host before that.
         route = route_recipient( recipient_persona, settings )
         if route is None:
-            return resolve_fn( None, recipient_persona, authenticated_user_id, True )
+            # A bare name never crosses hosts (ruling D7); a miss can still say where the name does exist.
+            local = resolve_fn( None, recipient_persona, authenticated_user_id, True )
+            return add_remote_hint( local, recipient_persona, settings, read_remote_rosters )
         if route[ "route" ] == ROUTE_RELAY:
             return { "http_status": 200, "session_id": route[ "session_id" ],
                      "persona_name": route[ "persona_name" ], "relayed": True }

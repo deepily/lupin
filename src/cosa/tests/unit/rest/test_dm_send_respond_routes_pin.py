@@ -118,7 +118,7 @@ class TestRoute:
     def test_the_threshold_falls_back_to_600_seconds_when_commons_has_none( self, client, monkeypatch, path, payload, model ):
         from cosa.rest.routers import commons
         seen = {}
-        monkeypatch.setattr( commons, "_resolve_dm_recipient", lambda **kw: seen.update( kw ) )
+        monkeypatch.setattr( commons, "_resolve_dm_recipient", lambda **kw: seen.update( kw ) or { "http_status": 200 } )
         monkeypatch.delattr( commons, "_active_session_threshold_seconds", raising=False )
         _, rec = post( client, monkeypatch, path, payload, { "http_status": 201 } )
         rec.calls[ 0 ][ "resolve_recipient_fn" ]( None, "p", USER )

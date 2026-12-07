@@ -290,6 +290,9 @@ services:
       # as the host user before a recreate, or Docker makes them owned by root and no host run can write.
       - /mnt/DATA01/include/www.deepily.ai/projects-data/lupin-mobile/code-health:/mnt/DATA01/include/www.deepily.ai/projects-data/lupin-mobile/code-health:ro
       - /mnt/DATA01/include/www.deepily.ai/projects-data/lupin-mobile/reuse-review:/mnt/DATA01/include/www.deepily.ai/projects-data/lupin-mobile/reuse-review:ro
+      # The VM DM relay's state: the seat names last seen on the VM, for the "did you mean name@test-vm"
+      # hint (row 3529bce2). Read-only. Create the host folder as the host user before a recreate.
+      - /mnt/DATA01/include/www.deepily.ai/projects-data/lupin/vm-dm-relay:/mnt/DATA01/include/www.deepily.ai/projects-data/lupin/vm-dm-relay:ro
       - ./pytest.ini:/var/lupin/pytest.ini:ro
       # Repo-root deploy artifacts the unit suite ASSERTS ABOUT (bug b5b6d252).
       # Without these, 19 unit tests fail in-container with FileNotFoundError
@@ -611,6 +614,9 @@ services:
       # as the host user before a recreate, or Docker makes them owned by root and no host run can write.
       - /mnt/DATA01/include/www.deepily.ai/projects-data/lupin-mobile/code-health:/mnt/DATA01/include/www.deepily.ai/projects-data/lupin-mobile/code-health:ro
       - /mnt/DATA01/include/www.deepily.ai/projects-data/lupin-mobile/reuse-review:/mnt/DATA01/include/www.deepily.ai/projects-data/lupin-mobile/reuse-review:ro
+      # The VM DM relay's state: the seat names last seen on the VM, for the "did you mean name@test-vm"
+      # hint (row 3529bce2). Read-only. Create the host folder as the host user before a recreate.
+      - /mnt/DATA01/include/www.deepily.ai/projects-data/lupin/vm-dm-relay:/mnt/DATA01/include/www.deepily.ai/projects-data/lupin/vm-dm-relay:ro
       # The host's Dart package cache, read-only at the host's own path (row c8b7ce14). The Dart extractor of the
       # per-repo reuse gate resolves the analyzer package from it, offline. It holds downloaded packages, no secrets.
       - /home/rruiz/.pub-cache:/home/rruiz/.pub-cache:ro
