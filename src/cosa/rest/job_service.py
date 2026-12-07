@@ -228,21 +228,22 @@ def target_folders( ent, root, data, target=None ):
     return target, data_dir( target )
 
 
-def expand( value, root, data, home, pip, deepily_data, target=None ):
+def expand( value, root, data, home, pip, deepily_data, target=None, python=None ):
     """
     Fill the placeholders of a run command.
 
     Ensures:
         - returns value with {root}, {data}, {home}, {pip}, {deepily_data}, {code_health} and {python} replaced, inside lists and dicts too
-        - {code_health} is the target checkout's folder when target is given, else root's; {root} and {python} are always root's
+        - {code_health} is the target checkout's folder when target is given, else root's; {root} is always root's
+        - {python} is python when given, else root's .venv
     """
     if isinstance( value, str ):
         if "{code_health}" in value: value = value.replace( "{code_health}", str( chs.data_dir( root if target is None else target ) ) )
-        for name, real in ( ( "root", root ), ( "data", data ), ( "home", home ), ( "pip", pip ), ( "deepily_data", deepily_data ), ( "python", f"{root}/.venv/bin/python" ) ):
+        for name, real in ( ( "root", root ), ( "data", data ), ( "home", home ), ( "pip", pip ), ( "deepily_data", deepily_data ), ( "python", python or f"{root}/.venv/bin/python" ) ):
             value = value.replace( "{" + name + "}", str( real ) )
         return value
-    if isinstance( value, list ): return [ expand( v, root, data, home, pip, deepily_data, target ) for v in value ]
-    if isinstance( value, dict ): return { k: expand( v, root, data, home, pip, deepily_data, target ) for k, v in value.items() }
+    if isinstance( value, list ): return [ expand( v, root, data, home, pip, deepily_data, target, python ) for v in value ]
+    if isinstance( value, dict ): return { k: expand( v, root, data, home, pip, deepily_data, target, python ) for k, v in value.items() }
     return value
 
 
@@ -398,7 +399,7 @@ def on_host_block( values, environ ):
     return { **values, CONFIG_ENV: " ".join( [ *kept, f"config_block_id={block}" ] ) }
 
 
-def run_command( registry, ent, root, data, trigger, base_env=None, target=None ):
+def run_command( registry, ent, root, data, trigger, base_env=None, target=None, python=None ):
     """
     Build the argv and the environment of one run of a registry job.
 
@@ -408,13 +409,14 @@ def run_command( registry, ent, root, data, trigger, base_env=None, target=None 
     Ensures:
         - returns ( argv, env ): argv is run.argv expanded; env is base_env (default os.environ), then the registry's run_env, then the job's run.env, then LUPIN_JOB_TRIGGER set to trigger and LUPIN_JOB_NAME to the row's job
         - a LUPIN_HOST_CONFIG_BLOCK in that environment decides the settings block, over the registry's
-        - {data} and {code_health} are the target repo's folders (target_folders); {root}, {python} and {home} stay Lupin's
+        - {data} and {code_health} are the target repo's folders (target_folders); {root} and {home} stay Lupin's
+        - {python} is python when given, else Lupin's .venv: job_run gives the interpreter cron-job.sh chose for it
         - argv ends with --root and the checkout for a named target, else for a row that has a repo_root; a Lupin row has none, so its argv is unchanged
         - this is the one place Run now and the cron entry script both read a job's command from
     """
     checkout, target_data = target_folders( ent, root, data, target )
     _root, _data, home, pip, deepily = paths_of( root, data )
-    values = ( root, target_data, home, pip, deepily, checkout )
+    values = ( root, target_data, home, pip, deepily, checkout, python )
     env    = { **( os.environ if base_env is None else base_env ), **expand( registry[ "defaults" ][ "run_env" ], *values ), **expand( ent[ "run" ].get( "env", {} ), *values ),
                js.TRIGGER_ENV: trigger, js.JOB_NAME_ENV: ent[ "job" ] }
     env  = on_host_block( env, env )

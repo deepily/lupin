@@ -398,7 +398,8 @@ def main( argv=None, environ=None, runner=stream_run, config=None ):
         - config is the ConfigurationManager the switch is read from; None builds one from LUPIN_CONFIG_MGR_CLI_ARGS
         - with --from-registry, the command ends with --root for --root's value, else for the row's repo_root (run_command)
         - a run with no --trigger is recorded as hand
-        - the summary path, {data} and {code_health} follow --root, else the row's repo_root; {root}, {python} and {home} stay the Lupin root's
+        - the summary path, {data} and {code_health} follow --root, else the row's repo_root; {root} and {home} stay the Lupin root's
+        - {python} is the interpreter running this process, the one cron-job.sh found able to import what a run needs
         - the command's environment names the job in LUPIN_JOB_NAME
         - a former name runs as the renamed job, under its new name, switch and record, so cron lines written before a rename still run
         - with --catch-up-hours, a job whose last success is newer than that returns 0 with one line and writes no record (an hourly slot that is not due is not a run); otherwise it runs
@@ -448,7 +449,7 @@ def main( argv=None, environ=None, runner=stream_run, config=None ):
     data = data_dir( root )
     checkout, target_data = target_folders( entry, root, data, args.root )
     if args.from_registry and not command:
-        command, environ = run_command( registry, entry, root, data, args.trigger, environ, args.root )
+        command, environ = run_command( registry, entry, root, data, args.trigger, environ, args.root, sys.executable )
         command = with_trigger( command, args.trigger )
     path    = jr.resolve_path( entry[ "summary_path" ], root, target_data, checkout )
     if args.catch_up_hours is not None and not catch_up_due( path, args.catch_up_hours ):
