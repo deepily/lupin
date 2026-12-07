@@ -22469,7 +22469,6 @@ class NotificationsUI {
      * Save a session name to localStorage.
      * @param {string} sessionId - Session ID (hex string)
      * @param {string} name - Session name to save
-     * @param {object} options - Optional flags: { fromServer: true } to skip push-back
      */
     saveSessionName( sessionId, name ) {
         this.sessionNames[ sessionId ] = name;

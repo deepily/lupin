@@ -516,9 +516,8 @@ test("R5: a fresh store over an empty backend seeds nothing (getJSON null path)"
   assert.equal(store.get("fresh@x")!.session_name, undefined, "no persisted name → session_name stays unset");
 });
 
-// S2b/S2c (2026-09-10) — the card controls (✨ gist, click-to-rename) name a
-// session through setSessionName: same map, same localStorage mirror, same emit
-// as a session_topic event.
+// setSessionName is the one way a session is named: same map, same
+// localStorage mirror, same emit as a session_topic event.
 test("setSessionName names an existing sender, emits updated, and a fresh store restores it", () => {
   const bus     = createEventBusForTesting();
   const backend = new InMemoryStorage();

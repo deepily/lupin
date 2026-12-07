@@ -155,9 +155,9 @@ export function renderSenderCard(
   // WS4/G4 (2026-06-22) — CC-session sender-card HEADER CHROME (Category-3
   // structure parity; legacy notifications.js:13523-13542). Legacy emits a
   // richer header than the mux did: a status dot, the project label, a session
-  // block (id + copy + gist + editable name), a delete button and a collapse
+  // block (id + copy + read-only name), a delete button and a collapse
   // toggle. Re-expressed here in mux idioms: NO inline onclick / globals — the
-  // copy / gist / rename / delete / toggle handlers are wired via delegated
+  // copy / delete / toggle handlers are wired via delegated
   // listeners in NotificationsListRenderer. All values come from the typed
   // SenderRecord (no senderId string-parsing for content).
   //
