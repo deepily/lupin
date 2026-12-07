@@ -109,8 +109,11 @@ class TestRoute:
         assert seen[ "active_session_threshold_seconds" ] == 123.5
         assert seen[ "raw_sessions_fn" ]() == [ "S" ]
         assert sessions_asked == [ { "require_persona": False } ]
+        # A bare persona keeps the guesser; a host-qualified one never gets here with allow_guess True (row 3529bce2).
+        assert seen[ "allow_guess" ] is True
         assert sorted( seen ) == sorted( [ "recipient_session_id", "recipient_persona", "authenticated_user_id",
-                                           "raw_sessions_fn", "bridge_loader", "active_session_threshold_seconds" ] )
+                                           "raw_sessions_fn", "bridge_loader", "active_session_threshold_seconds",
+                                           "allow_guess" ] )
 
     def test_the_threshold_falls_back_to_600_seconds_when_commons_has_none( self, client, monkeypatch, path, payload, model ):
         from cosa.rest.routers import commons

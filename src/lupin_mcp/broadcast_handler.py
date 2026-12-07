@@ -95,8 +95,10 @@ the listener does NOT trust the endpoint. Match → ack with
 where none match the local persona → ack with `status="skipped"` + no injection.
 """
 
+import re
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from cosa.rest.dm_address import HOST_LABELS
 from lupin_mcp.commons_persona_matcher import match_persona
 from lupin_mcp.commons_store import (
     DEFAULT_PERSONA_COLOR,
@@ -131,13 +133,20 @@ def _contains_reminder_framing( body: str ) -> bool:
     return _SYSTEM_REMINDER_OPEN in lowered or _SYSTEM_REMINDER_CLOSE in lowered
 
 
+# An "@" starts a new mention unless it glues a known host label onto a word: "maria@test-vm".
+_MENTION_SPLIT = re.compile(
+    r"@(?!(?<=\w@)(?:" + "|".join( re.escape( label ) for label in HOST_LABELS ) + r")(?![\w-]))", re.IGNORECASE
+)
+
+
 def _directive_mentions( stripped: str ) -> Optional[ List[ str ] ]:
     """
     Return the persona-mention tokens of a persona-directive line, or None.
 
     A persona-directive is a leading PURE run of @-mention tokens terminated by a
-    colon: `@a @b @c: message`. Tokens are split on "@" (NOT whitespace) so
-    multi-word personas like "mr radio" survive. Anything else → None, so the
+    colon: `@a @b @c: message`. Tokens are split on "@", not on whitespace, so multi-word
+    personas like "mr radio" survive. The one exception is a host-qualified address such as
+    "maria@test-vm", which stays one token. Anything else → None, so the
     caller treats the line as a default (inject-to-all) — bias toward delivery.
 
     Requires:
@@ -150,6 +159,8 @@ def _directive_mentions( stripped: str ) -> Optional[ List[ str ] ]:
         - "ping foo@bar.com: x"             → None  (does not start with "@")
         - "@x" (no colon)                   → None
         - "@@x:" / "@ @x:"                  → None  (empty mention segment ⇒ malformed)
+        - "@maria@test-vm: x"               → ["maria@test-vm"]  (one host-qualified mention: a known host
+          label glued to a name; "@maria@rio:" is still the two mentions "maria" and "rio")
         - returns None whenever ANY candidate exceeds `_MAX_PERSONA_TOKEN_LEN`
           or contains `_SENTENCE_PUNCT` (treat as prose → DEFAULT delivery)
     """
@@ -159,8 +170,8 @@ def _directive_mentions( stripped: str ) -> Optional[ List[ str ] ]:
     if colon_idx == -1:
         return None
     pre        = stripped[ 1:colon_idx ]                       # drop leading "@", take up to first colon
-    candidates = [ seg.strip() for seg in pre.split( "@" ) ]   # split on "@" preserves multi-word names
-    if any( not c for c in candidates ):                      # empty segment ⇒ malformed mention run
+    candidates = [ seg.strip() for seg in _MENTION_SPLIT.split( pre ) ]   # split on "@" preserves multi-word names
+    if any( not c for c in candidates ):                      # an empty segment is a malformed mention run
         return None
     for c in candidates:
         if len( c ) > _MAX_PERSONA_TOKEN_LEN:                 # prose, not a persona token
@@ -278,6 +289,20 @@ def _parse_body(
         if any( m.lower() in _ALL_ALIASES for m in mentions ):
             default_lines.append( line )
             continue
+        # Host-qualified mentions (row 3529bce2). "@maria@test-vm: sync" names a seat on another host.
+        # A broadcast never crosses hosts, and this listener cannot know its own host label, so a
+        # qualified mention addresses nobody here. It must neither resolve to a local "maria" (the old
+        # split did exactly that) nor be read as prose and fanned out to everyone. A run of only
+        # qualified mentions is withheld and disclosed; in a mixed run they are dropped and the bare
+        # mentions are judged as before.
+        qualified = [ m for m in mentions if "@" in m ]
+        if qualified:
+            if diagnostics is not None:
+                diagnostics.append( { "kind": "host_qualified_mention", "line": line, "mentions": qualified } )
+            mentions = [ m for m in mentions if "@" not in m ]
+            if not mentions:
+                non_matching_directive_count += 1
+                continue
         # PROSE-CONTAMINATION GATE (bug ddd98ff2 / parent 841b3d21, 2026-07-18).
         # A mention token that STARTS WITH a real roster persona and then continues
         # into prose was never a directive — `find(":")` grabbed a colon further down
@@ -480,13 +505,17 @@ def handle_broadcast(
         body, local_persona_name, persona_roster, diagnostics
     )
 
+    # A host-qualified mention reaches nobody on this host, so both acks below name it to the sender.
+    elsewhere = "; ".join( f"@{m}" for d in diagnostics if d[ "kind" ] == "host_qualified_mention" for m in d[ "mentions" ] )
+    not_sent  = f"[NOT DELIVERED — broadcasts do not cross hosts: {elsewhere}] " if elsewhere else ""
+
     if not default_lines and not matched_directive_lines:
         # Empty body or all-non-matching directives → A6 skip-with-ack
         ack = _post_ack(
             store             = store,
             broadcast_id      = broadcast_id,
             status            = "skipped",
-            body_summary      = "no applicable directive for this persona",
+            body_summary      = f"{not_sent}no applicable directive for this persona",
             sender_session_id = sender_session_id,
             local_persona     = local_persona,
         )
@@ -509,7 +538,7 @@ def handle_broadcast(
         d for d in diagnostics
         if d[ "kind" ] in ( "prose_contaminated_mention", "unresolved_mention" )
     ]
-    status     = "completed-with-withheld" if ( withheld_count or unresolved ) else "completed"
+    status     = "completed-with-withheld" if ( withheld_count or unresolved or elsewhere ) else "completed"
 
     summary = effective_body if len( effective_body ) <= 200 else effective_body[ :197 ] + "..."
     if withheld_count:
@@ -519,6 +548,7 @@ def handle_broadcast(
         summary = (
             f"[UNRESOLVED @-MENTION(S) — delivered to ALL as prose: {tokens}] {summary}"
         )
+    summary = f"{not_sent}{summary}"
 
     ack = _post_ack(
         store             = store,

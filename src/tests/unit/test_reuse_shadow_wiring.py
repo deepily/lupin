@@ -158,11 +158,11 @@ class TestReadCeiling:
         assert caught.value.code == rs.AUDIT_CEILING_UNSET and "disk gone" in caught.value.detail
 
     def test_the_shipped_ini_holds_the_switch_on_and_the_limits_rick_set( self ):
-        # Rick widened these limits for the weekend drain (commit af91c8d8f, row ee2b9faf); when they go back, this pin moves with them.
+        # Rick set the ceiling and the weekly cap on 7 Dec 2026 (row 0ae0970b), and put the lifetime limit back the same day (row efe616c6).
         import cosa.utils.util as cu
         lines = { line.split( "=", 1 )[ 0 ].strip(): line.split( "=", 1 )[ 1 ].strip() for line in open( cu.get_project_root() + "/src/conf/lupin-app.ini", encoding="utf-8" )
                   if line.startswith( "external repo lupin reuse shadow audit" ) }
-        assert lines == { ENABLED_KEY: "true", CEILING_KEY: "300000000", LIFETIME_KEY: "500000000", WEEKLY_CAP_KEY: "100", BUDGETS_KEY: "true" }
+        assert lines == { ENABLED_KEY: "true", CEILING_KEY: "10000000", LIFETIME_KEY: "100000000", WEEKLY_CAP_KEY: "10", BUDGETS_KEY: "true" }
 
     def test_the_global_keys_kept_for_old_processes_equal_lupins_own( self ):
         # Cheech, 5 Dec 2026 (row ffe91497): a process started before the per-repo keys reads the global names, so they must not drift apart
