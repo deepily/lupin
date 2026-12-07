@@ -109,6 +109,15 @@ def test_the_census_finds_literals_before_it_compares_them():
     assert literal_count( source ) == 0 and literal_count( source.replace( MARKER, "# marker removed:" ) ) >= 10
 
 
+def test_the_walk_counts_a_planted_literal( tmp_path, monkeypatch ):
+    """
+    Positive control on the walk: a planted literal in a one-file population is counted.
+    """
+    ( tmp_path / "planted.py" ).write_text( 'a = "claude-opus-5-5"\n', encoding="utf-8" )  # model-literal: the planted id this control must find
+    monkeypatch.setattr( sys.modules[ __name__ ], "population", lambda root: [ "planted.py" ] )
+    assert current_counts( str( tmp_path ) ) == { "planted.py": 1 }
+
+
 def test_no_file_holds_more_literals_than_its_baseline():
     root     = _root()
     baseline = _baseline( root )

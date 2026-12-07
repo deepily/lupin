@@ -264,7 +264,7 @@ class ResearchToPresentationLiveSmokeTest( InteractiveSmokeTest ):
             "--lead-model",
             type=str,
             default=None,
-            help="Override DR lead model (e.g. haiku for cheap testing). Default: INI config."
+            help="Override DR lead model (a cheaper model for testing). Default: INI config."
         )
         parser.add_argument(
             "--timeout",

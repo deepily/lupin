@@ -122,7 +122,7 @@ class TestSharedAddUsage:
 
     def test_any_other_name_is_priced_as_sonnet( self ):
         ce = _Cost()
-        ce.add_usage( "claude-haiku-4-5", 1_000_000, 1_000_000 )  # model-literal: price table keyed on one specific id
+        ce.add_usage( "stub-haiku-a", 1_000_000, 1_000_000 )
         assert ce.estimated_cost_usd == pytest.approx( 18.0 )
 
     def test_tokens_calls_and_cost_accumulate_over_calls( self ):
