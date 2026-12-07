@@ -3790,7 +3790,7 @@ def _dm_send_fn(
         thread_id: conversation id. Omit to start a fresh thread.
         recipient_session_id: precise session addressing; takes precedence over `recipient`.
 
-    A `name@host` send is only queued for the relay, so its receipt names the relay mailbox and no seat. Check it with `dm_status(message_id)`.
+    A `name@host` send is only queued for the relay, so its receipt names the relay mailbox and no seat. Check it with `dm_status(message_id)`. Until the rollout lists that host in this server's `dm relay remote hosts`, the send is refused as `unknown_host_label`; that is expected, not a fault.
 
     Returns:
         {"status":"sent","message_id","thread_id","recipient_session","recipient_session_hash8","recipient_persona","dispatched":True}, or {"status":"error","reason":"recipient_unresolved","detail":...}, or a transport/auth error {"status":"error","reason":...,"detail":...}. `recipient_session` is the FULL session id (feed it back as `recipient_session_id` for precise addressing); `recipient_session_hash8` is the persisted 8-character form that `dm_list` reports as the addressee. They are deliberately NOT the same value, so they will not compare equal (`dm_list`'s `session_id` filter accepts either).

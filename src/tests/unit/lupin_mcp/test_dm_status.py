@@ -129,3 +129,10 @@ def test_the_registered_tool_reads_the_ledger_and_asks_the_server_only_when_it_m
 def test_the_send_tool_tells_a_seat_how_to_address_and_check_another_host():
     text = m.dm_send.description
     assert "`name@host`" in text and "dm_status(message_id)" in text
+    assert "refused as `unknown_host_label`; that is expected, not a fault" in text
+
+
+def test_the_refusal_the_send_text_names_is_the_one_a_server_with_no_remote_hosts_gives( world ):
+    world.dev.settings[ "remote_labels" ] = set()
+    got = world.dev.seat_send( "rio", "maria@test-vm", "hello" )
+    assert got[ "http_status" ] == 422 and got[ "detail" ][ "error" ] == "unknown_host_label" and world.dev.rows == [ ]
