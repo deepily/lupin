@@ -2,10 +2,10 @@
 capability: rest-job-service-run-now
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - cosa.rest.job_service.expand@e379930db9
+  - cosa.rest.job_service.expand@f3aec5a417
   - cosa.rest.job_service.home_and_pip@4fa2e3db51
   - cosa.rest.job_service.paths_of@6a2f351cb1
-  - cosa.rest.job_service.run_command@2de49cf68f
+  - cosa.rest.job_service.run_command@91cacaadde
   - cosa.rest.job_service.bootstrap_env@2e2542fcf4
   - cosa.rest.job_service.run_now@e3e877f681
   - cosa.rest.job_service.send_to_host@2775171871
@@ -16,7 +16,7 @@ pins:
 Starts a registry job outside its schedule. It is the only management action the operator allowed. The assessing half is in [[rest-job-service-assessment]]; the registry is in [[rest-job-registry]].
 
 ## Building the command
-- `expand` fills `{root}`, `{data}`, `{home}`, `{pip}`, `{deepily_data}`, `{code_health}` and `{python}` in a string, and inside lists and dicts. `{code_health}` is the target checkout's folder when a target is given, else the root's; `{root}` and `{python}` are always Lupin's.
+- `expand` fills `{root}`, `{data}`, `{home}`, `{pip}`, `{deepily_data}`, `{code_health}` and `{python}` in a string, and inside lists and dicts. `{code_health}` is the target checkout's folder when a target is given, else the root's; `{root}` is always Lupin's. `{python}` is the interpreter the caller passes, else Lupin's `.venv`; `job_run` passes its own, the one `cron-job.sh` chose.
 - `home_and_pip` returns the home folder and the planning-is-prompting root from the environment, with defaults.
 - `paths_of` returns the placeholder values for a run, adding the deepily data folder from the environment.
 - `run_command` returns the argument list and the environment. The environment layers the base, the registry's default run settings, the job's own, then `LUPIN_JOB_TRIGGER` (cron, boot, hand or landing) and `LUPIN_JOB_NAME`. For another repo's job, or a named `target`, the argument list ends with `--root` and that checkout; a Lupin job's list is unchanged. Run now and the cron entry script both read the command from here.

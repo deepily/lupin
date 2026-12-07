@@ -251,7 +251,7 @@ def test_from_registry_runs_the_registry_command_with_the_registry_environment_a
 
     monkeypatch.setattr( jrun.hs, "refresh_best_effort", lambda environ=None: None )
     code = jrun.main( [ "--job", "alpha", "--from-registry", "--trigger", "boot" ], { "LUPIN_ROOT": str( tree ) }, fake, config=ON )
-    assert code == 0 and seen[ "command" ] == [ str( tree / ".venv" / "bin" / "python" ), "-m", "x", "--trigger", "reboot" ]
+    assert code == 0 and seen[ "command" ] == [ sys.executable, "-m", "x", "--trigger", "reboot" ]
     assert seen[ "env" ][ "JOB_VAR" ] == f"{tree}/j" and seen[ "env" ][ "LUPIN_JOB_TRIGGER" ] == "boot"
     record = json.loads( ( tree / "io" / "jobs" / "alpha" / "job-summary.json" ).read_text() )
     assert record[ "last_attempt" ][ "trigger" ] == "boot" and record[ "last_attempt" ][ "outcome" ] == "clean"

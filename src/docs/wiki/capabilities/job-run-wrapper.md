@@ -8,7 +8,7 @@ pins:
   - lupin_mcp.job_run.run_and_report@195bc7781e
   - lupin_mcp.job_run.with_trigger@3bf3b60abf
   - lupin_mcp.job_run.switched_on@289b08f82b
-  - lupin_mcp.job_run.main@0e40f8e0b5
+  - lupin_mcp.job_run.main@8e0c0afcab
   - lupin_mcp.job_run.load_runtime@7d68923953
   - lupin_mcp.job_run.add_run_line@d1ac6f4707
 ---

@@ -154,3 +154,39 @@ def test_run_now_builds_its_command_on_the_hosts_block( tree, host, expected ):
 def test_the_settings_loaded_before_the_switch_is_read_are_on_the_hosts_block( tree, host, expected ):
     registry = json.loads( ( tree / "src/conf/job-registry.json" ).read_text() )
     assert service.bootstrap_env( registry, str( tree ), environ=host )[ "LUPIN_CONFIG_MGR_CLI_ARGS" ] == args_for( expected )
+
+
+def test_a_job_command_runs_under_the_interpreter_that_runs_job_run( tree ):
+    # The test VM's checkout .venv is the arbiter venv, which lacks requests. cron-job.sh starts job_run with
+    # a python that has it, so {python} in a job's command and environment must be that python.
+    wrong = tree / ".venv/bin/python"
+    wrong.parent.mkdir( parents=True )
+    wrong.write_text( "#!/bin/sh\necho \"ModuleNotFoundError: No module named 'requests'\" >&2\nexit 1\n", encoding="utf-8" )
+    wrong.chmod( 0o755 )
+    path     = tree / "src/conf/job-registry.json"
+    registry = json.loads( path.read_text() )
+    registry[ "jobs" ][ 0 ][ "run" ] = { "argv": [ "{python}", "-c", "import os, sys; open( 'ran', 'w' ).write( sys.executable + chr( 10 ) + os.environ[ 'JOB_PYTHON' ] )" ],
+                                         "env": { "JOB_PYTHON": "{python}" } }
+    path.write_text( json.dumps( registry ), encoding="utf-8" )
+    done = run_job( tree )
+    assert done.returncode == 0, done.stdout[ -800: ] + done.stderr[ -800: ]
+    assert ( tree / "ran" ).read_text().split( "\n" ) == [ sys.executable, sys.executable ]
+
+
+def test_every_registry_job_that_uses_python_gets_the_chosen_interpreter( tmp_path, monkeypatch ):
+    # Some jobs name {python} in their command and some pass it to a shell wrapper in the environment.
+    monkeypatch.setenv( "DEEPILY_DATA_DIR", str( tmp_path ) )
+    registry = json.loads( ( SRC / "conf/job-registry.json" ).read_text( encoding="utf-8" ) )
+    in_argv, in_env = [], []
+    for ent in registry[ "jobs" ]:
+        run   = ent.get( "run" ) or {}
+        slots = [ i for i, word in enumerate( run.get( "argv", [] ) ) if word == "{python}" ]
+        names = [ name for name, value in run.get( "env", {} ).items() if value == "{python}" ]
+        if not slots and not names: continue
+        argv, env = service.run_command( registry, ent, str( SRC.parent ), tmp_path / "a/b", "cron", base_env={}, python="/chosen/python" )
+        assert [ argv[ i ] for i in slots ] == [ "/chosen/python" ] * len( slots ), ent[ "job" ]
+        assert [ env[ name ] for name in names ] == [ "/chosen/python" ] * len( names ), ent[ "job" ]
+        assert not [ word for word in [ *argv, *env.values() ] if word.endswith( ".venv/bin/python" ) ], ent[ "job" ]
+        if slots: in_argv.append( ent[ "job" ] )
+        if names: in_env.append( ent[ "job" ] )
+    assert len( in_argv ) >= 14 and len( in_env ) >= 6, ( in_argv, in_env )
