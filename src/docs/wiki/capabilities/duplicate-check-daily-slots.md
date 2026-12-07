@@ -9,7 +9,7 @@ pins:
   - lupin_mcp.duplicate_check_daily.usage_since@b98940389b
   - lupin_mcp.duplicate_check_daily.live_noter@616613f854
   - lupin_mcp.duplicate_check_daily.live_urgent@6453f12e3d
-  - lupin_mcp.duplicate_check_daily.live_rows_by_mark@89ca80f58d
+  - lupin_mcp.duplicate_check_daily.live_rows_by_mark@69ea7f6f79
   - lupin_mcp.duplicate_check_daily.finish@35c37689a9
   - lupin_mcp.duplicate_check_daily.run_lock@3d2197dd29
   - lupin_mcp.duplicate_check_daily.exit_code@5ef0282ce7
@@ -29,7 +29,7 @@ The hourly mode of `lupin_mcp.duplicate_check_daily` (`--adaptive`), the alerts 
 - `announce` sends an urgent alert for a failed run (a branch-guard refusal sent its own). It sends one for a rate limit and one for 20 or more calls that judged nothing. It sends one more when the projected zero date moves later by more than a day. A run that did something or left a backlog gets one low-priority note.
 - A hook that is missing sends nothing, and one that raises is ignored, so a broken notifier never changes what a run recorded.
 - `live_urgent` and `live_noter` send through `live_notifier` ([[duplicate-check-branch-guard]]) as an urgent alert and as a low-priority progress note.
-- `live_rows_by_mark( ..., project, prefix )` counts the store rows of that project whose key starts with that prefix, Lupin's by default. A row of another project is not counted even when its key matches. It returns `found`, held rows included, and `open`, those not done, dropped or wont_fix. It returns None when the store cannot be read in full, never a short count.
+- `live_rows_by_mark( ..., project, prefix )` counts the store rows of that project whose key starts with that prefix, Lupin's by default. A row of another project is not counted even when its key matches. It returns `found`, held rows included, and `open`, those not done, dropped or wont_fix. It reads the held rows through `task_store_client.query_all_pages`. It returns None when the store cannot be read in full, never a short count.
 - `finish` rewrites the job summary after a run, using that count when the hook gives one. It marks its own rows by the run's key prefix. A failed write is printed to stderr and never fails the job ([[duplicate-check-status-snapshot]]).
 
 ## Lock and exit code

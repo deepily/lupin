@@ -5,7 +5,7 @@ pins:
   - lupin_mcp.reuse_search.SearchError@a48cf878c8
   - lupin_mcp.reuse_search.derive_terms@69c04083f6
   - lupin_mcp.reuse_search.git_grep@3e0b4afbda
-  - lupin_mcp.reuse_search.run_search@cb9c58d459
+  - lupin_mcp.reuse_search.run_search@b18d4283f0
   - lupin_mcp.reuse_search.receipt_source@5e24c02939
   - lupin_mcp.reuse_search.entry_source@c7de0e7bda
   - lupin_mcp.reuse_tools.unknown_entry@e3c5857183
@@ -23,7 +23,7 @@ The parts of `reuse_search.py` that [[reuse-record-search]] does not pin: how te
 - `git_grep` searches for one fixed string, ignoring case, in tracked files with their uncommitted edits and in untracked files. It returns the path and line number of each hit.
 - It passes arguments as a list and reads paths literally, so a glob character names that path only. It asks about 500 paths at a time and starts no git run for an empty list.
 - Any git exit code other than 0 or 1 raises `GREP_FAILED`.
-- `run_search` greps every term, then checks that the index is still fresh. A file that changed during the search raises `INDEX_STALE`, because the spans may no longer match the hits.
+- `run_search` greps every term, then checks that the index is still fresh under the repo's own index settings. A file that changed during the search raises `INDEX_STALE`, because the spans may no longer match the hits.
 
 ## Where the text comes from
 - `receipt_source` reads the need, language, excluded id and index hash from a stored receipt and its own snapshot, never from the live index. A receipt with no language searches every language.
