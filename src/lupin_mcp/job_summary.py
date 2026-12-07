@@ -22,8 +22,8 @@ from cosa.utils.atomic_json import write_json_atomic
 
 SCHEMA          = "job-summary/1"
 MAX_POINTS      = 14
-OUTCOMES        = ( "clean", "carried", "failed", "auth_failed", "skipped", "disabled" )     # disabled: the job's INI switch was off, so the run did nothing
-FINISHED        = ( "clean", "carried" )                              # outcomes that count as "ran to the end"
+OUTCOMES        = ( "clean", "warned", "carried", "failed", "auth_failed", "skipped", "disabled" )     # disabled: the job's INI switch was off, so the run did nothing
+FINISHED        = ( "clean", "warned", "carried" )                    # outcomes that count as "ran to the end"; warned: it did, and a person was told something
 FAILURES        = ( "failed", "auth_failed" )                         # outcomes that count as a failure; auth_failed: the model service refused the login
 TRIGGERS        = ( "cron", "boot", "hand", "landing" )
 ATTEMPT_KEYS    = ( "started_at", "finished_at", "trigger", "outcome", "stage", "failure", "evidence", "mode" )
@@ -176,8 +176,8 @@ def build_summary( job, attempt, scan_debt=None, fix_debt=None, previous=None, w
     Ensures:
         - returns a dict with schema job-summary/1 and no health field
         - recent holds the last MAX_RECENT attempts as { at, outcome, mode }, oldest first
-        - last_finished moves only on a clean or carried attempt
-        - consecutive_failures grows on failed and auth_failed, resets on clean or carried, and holds on skipped and disabled
+        - last_finished moves only on a clean, warned or carried attempt
+        - consecutive_failures grows on failed and auth_failed, resets on those three, and holds on skipped and disabled
         - work_found_last_run holds its previous value on a failed, skipped or disabled run
     Raises:
         - ValueError from check_attempt
