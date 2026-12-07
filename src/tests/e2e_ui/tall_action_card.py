@@ -19,13 +19,17 @@ TALL_QUESTIONS = [
 LONG_MESSAGE  = "Which store should the copier use, and why? " * 40
 LONG_ABSTRACT = "\n".join( f"- option {i}: pros, cons and the recommended choice" for i in range( 40 ) )
 
-# One long card per response type: its options, and the answer control that must stay in view in each client.
+# One long card per response type: its options, then the answer controls of each client (notifications, multiplexer).
 LONG_CARDS = [
-    pytest.param( "yes_no", None, ".response-button.yes", ".action-required-btn-yes", id="yes_no" ),
-    pytest.param( "open_ended", None, ".response-text-input", ".action-required-input", id="open_ended" ),
-    pytest.param( "multiple_choice", { "questions": TALL_QUESTIONS }, ".mc-next", ".action-required-btn-next", id="multiple_choice" ),
+    pytest.param( "yes_no", None,
+                  [ ".response-button.yes", ".response-button.no", ".response-button.neither" ],
+                  [ ".action-required-btn-yes", ".action-required-btn-no", ".action-required-btn-neither" ], id="yes_no" ),
+    pytest.param( "open_ended", None,
+                  [ ".response-text-input", ".response-submit-button" ],
+                  [ ".action-required-input", ".action-required-btn-submit" ], id="open_ended" ),
+    pytest.param( "multiple_choice", { "questions": TALL_QUESTIONS }, [ ".mc-next" ], [ ".action-required-btn-next" ], id="multiple_choice" ),
     pytest.param( "open_ended_batch", { "questions": [ { "header": f"h{i}", "question": "Long batch question? " * 20 } for i in range( 4 ) ] },
-                  ".batch-submit-all", ".action-required-btn-submit-all", id="open_ended_batch" ),
+                  [ ".batch-submit-all" ], [ ".action-required-btn-submit-all" ], id="open_ended_batch" ),
 ]
 
 
@@ -156,3 +160,38 @@ def assert_bar_changes_split( page ):
     down = _split( page )
     assert down[ "slot" ] > up[ "slot" ] + 100, f"dragging down did not grow the card: {up} {down}"
     assert abs( down[ "body" ] - 120 ) <= 2, f"the content did not keep its minimum height: {down}"
+
+
+def assert_controls_usable( page, controls ):
+    """
+    Assert every answer control is in view as the slot stands, and can be clicked.
+
+    Requires:
+        - controls are selectors inside the slot; a text input among them comes first
+
+    Ensures:
+        - a text input is given a value first, so a Submit that waits for text is enabled
+        - fails if any control is out of view, covered or disabled
+    """
+    for selector in controls:
+        if selector.endswith( "input" ): page.fill( f"#content-pane-action-slot {selector}", "an answer" )
+        assert_control_in_view( page, selector )
+        page.click( f"#content-pane-action-slot {selector}", trial=True, timeout=3000 )
+
+
+def assert_controls_usable_at_top_limit( page, controls ):
+    """
+    Drag the bar as far up as it goes and assert the answer controls are still usable.
+
+    Requires:
+        - horizontal layout, an overflowing card in the slot and content open below it
+
+    Ensures:
+        - fails unless the drag shortened the card
+        - fails if any control is out of view, covered or disabled at that height
+    """
+    before = _split( page )
+    _drag_bar( page, -2000 )
+    top = _split( page )
+    assert top[ "slot" ] < before[ "slot" ] - 100, f"dragging to the top did not shorten the card: {before} {top}"
+    assert_controls_usable( page, controls )

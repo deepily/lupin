@@ -9,8 +9,11 @@ export const MIN_CARD: number;
 /** The least height a drag leaves the content below the card, in pixels. */
 export const MIN_BODY: number;
 
+/** Measure the least height the card's slot can have with the answer row wholly in view. */
+export function answerFloor( slot: HTMLElement ): number;
+
 /** Say how tall the card's slot is when the bar is dragged to a pointer position. */
-export function cardHeight( pointerY: number, slotTop: number, paneBottom: number, barHeight: number ): number;
+export function cardHeight( pointerY: number, slotTop: number, paneBottom: number, barHeight: number, floor?: number ): number;
 
 /** Wire the bar inside one reading pane; returns the function that unwires it. */
 export function initCardSplitter( pane: HTMLElement ): () => void;

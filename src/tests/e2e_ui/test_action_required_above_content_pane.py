@@ -19,7 +19,8 @@ import pytest
 
 from .tall_action_card import (
     LONG_CARDS, TALL_QUESTIONS, assert_bar_changes_split, assert_card_overflows,
-    assert_card_shown_in_full, assert_control_in_view, long_card,
+    assert_card_shown_in_full, assert_control_in_view, assert_controls_usable,
+    assert_controls_usable_at_top_limit, long_card,
 )
 from .test_action_required_in_pane import _click_layout_toggle, _emit_action_required
 
@@ -123,8 +124,8 @@ class TestActionRequiredAboveContentPane:
         page.wait_for_timeout( 500 )
         assert_card_shown_in_full( page )
 
-    @pytest.mark.parametrize( "response_type, options, control, _mux_control", LONG_CARDS )
-    def test_long_card_keeps_its_answer_control_in_view_and_the_bar_resizes( self, notifications_page, response_type, options, control, _mux_control ):
+    @pytest.mark.parametrize( "response_type, options, controls, _mux_controls", LONG_CARDS )
+    def test_long_card_keeps_its_answer_control_in_view_and_the_bar_resizes( self, notifications_page, response_type, options, controls, _mux_controls ):
         page = notifications_page
         page.set_viewport_size( { "width": 1280, "height": 720 } )
         _click_layout_toggle( page )                       # → horizontal
@@ -133,12 +134,13 @@ class TestActionRequiredAboveContentPane:
             "( n ) => window.notificationsUI.handleNotificationUpdate( { notification: n } )",
             long_card( "ar-long-1", response_type, options ),
         )
-        page.wait_for_selector( f"#content-pane-action-slot {control}" )
+        page.wait_for_selector( f"#content-pane-action-slot {controls[ 0 ]}" )
         page.wait_for_timeout( 500 )
         assert_card_overflows( page )
-        assert_control_in_view( page, control )
+        assert_controls_usable( page, controls )
         assert_bar_changes_split( page )
-        assert_control_in_view( page, control )
+        assert_controls_usable( page, controls )
+        assert_controls_usable_at_top_limit( page, controls )
 
     def test_long_card_can_be_answered_by_clicking_yes( self, notifications_page ):
         page = notifications_page
