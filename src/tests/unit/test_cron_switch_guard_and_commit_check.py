@@ -15,6 +15,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+import cosa.utils.util as cu
+from cosa.rest import cron_job_switches as switches
 from lupin_cli.claude_code.hooks import pre_tool_use as ptu
 from lupin_cli.claude_code.hooks.lib import cron_switch_commit_check as cc
 from lupin_cli.claude_code.hooks.lib import cron_switch_guard as cg
@@ -415,3 +417,124 @@ def test_a_bash_append_of_one_registry_line_is_allowed_and_every_other_form_is_d
         assert cg.cron_switch_deny_reason( "Bash", { "command": command } ) is not None, command
     os.remove( tmp_path / "job-registry.json" )
     assert cg.cron_switch_deny_reason( "Bash", { "command": ok } ) is not None
+
+
+# ---------------------------------------------------------------- a false line in one server's own section
+
+BLOCKS = (
+    "[base]\n"
+    "cron job alpha enabled = true\n"
+    "[dev]\n"
+    "inherits = base\n"
+    "dev key = 1\n"
+    "[test]\n"
+    "inherits = dev\n"
+    "test key = 1\n"
+    "[vm]\n"
+    "inherits = dev\n"
+    "vm key = 1\n"
+)
+VM_OFF = BLOCKS + "cron job alpha enabled = false\n"
+
+
+def _under( key, line ):
+    """The blocks text with one line added under the section that holds key."""
+    return BLOCKS.replace( f"{key} = 1\n", f"{key} = 1\n{line}\n" )
+
+
+def _edit( path, key, line ):
+    return { "file_path": path, "old_string": f"{key} = 1", "new_string": f"{key} = 1\n{line}" }
+
+
+def _committed( tmp_path, before, after, **record ):
+    root = _repo( tmp_path, ini=before )
+    _stage( root, after )
+    return cc.check( str( root ), env=_record( tmp_path, **record ) )
+
+
+def test_the_sections_that_are_one_servers_own():
+    assert cg.own_sections( BLOCKS ) == { "test", "vm" }
+
+
+def test_the_shipped_config_counts_the_vm_block_as_its_own_and_no_shared_block():
+    with open( cu.get_project_root() + "/src/conf/lupin-app.ini", encoding="utf-8" ) as handle: own = cg.own_sections( handle.read() )
+    assert "Lupin: Testing-GCS" in own
+    assert own.isdisjoint( { "Lupin: Baseline", "Lupin: Development" } )
+
+
+@pytest.mark.parametrize( "record", [ {}, { "alpha": True } ], ids=[ "never_flipped", "flipped_on" ] )
+def test_a_false_line_in_a_servers_own_section_is_allowed_by_both( tmp_path, record ):
+    path = _ini( tmp_path, BLOCKS )
+    assert cg.cron_switch_deny_reason( "Edit", _edit( path, "vm key", "cron job alpha enabled = false" ) ) is None
+    assert cg.cron_switch_deny_reason( "Bash", { "command": f"echo 'cron job alpha enabled = false' >> {path}" } ) is None
+    assert _committed( tmp_path, BLOCKS, VM_OFF, **record ) == ( cc.EXIT_ALLOW, "" )
+
+
+@pytest.mark.parametrize( "key, line", [
+    ( "vm key",  "cron job alpha enabled = true" ),    # turning a job on
+    ( "vm key",  "cron job gamma enabled = true" ),    # even a job's first line, in a server's own section
+    ( "dev key", "cron job alpha enabled = false" ),   # a section others inherit from
+], ids=[ "true_override", "true_first_line", "shared_section" ] )
+def test_any_other_added_line_is_refused_by_both( tmp_path, key, line ):
+    path = _ini( tmp_path, BLOCKS )
+    assert cg.cron_switch_deny_reason( "Edit", _edit( path, key, line ) ) is not None
+    code, message = _committed( tmp_path, BLOCKS, _under( key, line ) )
+    assert code == cc.EXIT_REFUSE and line.split()[ 2 ] in message
+
+
+def test_a_second_line_in_the_same_section_is_refused_by_both( tmp_path ):
+    path  = _ini( tmp_path, VM_OFF )
+    again = VM_OFF + "cron job alpha enabled = false\n"
+    assert cg.cron_switch_deny_reason( "Write", { "file_path": path, "content": again } ) is not None
+    assert cg.cron_switch_deny_reason( "Bash", { "command": f"echo 'cron job alpha enabled = false' >> {path}" } ) is not None
+    code, message = _committed( tmp_path, VM_OFF, again )
+    assert code == cc.EXIT_REFUSE and "defined 2 times" in message
+
+
+@pytest.mark.parametrize( "after", [
+    BLOCKS + "cron job alpha enabled = true\n",                                          # turned on
+    BLOCKS,                                                                              # removed
+    _under( "test key", "cron job alpha enabled = false" ),                              # moved to another server
+], ids=[ "turned_on", "removed", "moved" ] )
+def test_an_existing_server_line_stays_ricks( tmp_path, after ):
+    path = _ini( tmp_path, VM_OFF )
+    assert cg.cron_switch_deny_reason( "Write", { "file_path": path, "content": after } ) is not None
+    assert _committed( tmp_path, VM_OFF, after, alpha=True )[ 0 ] == cc.EXIT_REFUSE
+
+
+def test_a_flip_recorded_for_that_servers_line_may_be_committed( tmp_path ):
+    root = _repo( tmp_path, ini=VM_OFF )
+    _stage( root, BLOCKS + "cron job alpha enabled = true\n" )
+    state = tmp_path / "flip.json"
+    state.write_text( json.dumps( { "alpha": { "on": True, "at": "t", "by": "rick", "section": "vm" } } ) )
+    assert cc.check( str( root ), env={ cc.STATE_ENV: str( state ) } ) == ( cc.EXIT_ALLOW, "" )
+
+
+def test_a_jobs_first_line_and_its_server_override_may_arrive_together( tmp_path ):
+    both = BLOCKS.replace( "[base]\n", "[base]\ncron job gamma enabled = true\n" ) + "cron job gamma enabled = false\n"
+    path = _ini( tmp_path, BLOCKS )
+    assert cg.cron_switch_deny_reason( "Write", { "file_path": path, "content": both } ) is None
+    assert _committed( tmp_path, BLOCKS, both ) == ( cc.EXIT_ALLOW, "" )
+
+
+def test_a_first_line_may_not_be_added_to_two_shared_sections_at_once( tmp_path ):
+    two  = BLOCKS.replace( "[base]\n", "[base]\ncron job gamma enabled = true\n" ).replace( "dev key = 1\n", "dev key = 1\ncron job gamma enabled = true\n" )
+    path = _ini( tmp_path, BLOCKS )
+    assert cg.cron_switch_deny_reason( "Write", { "file_path": path, "content": two } ) is not None
+    assert _committed( tmp_path, BLOCKS, two )[ 0 ] == cc.EXIT_REFUSE
+
+
+def test_the_endpoint_records_which_servers_line_it_wrote( tmp_path, monkeypatch ):
+    path = tmp_path / "lupin-app.ini"
+    path.write_text( VM_OFF )
+    monkeypatch.setattr( switches, "ini_path", lambda: str( path ) )
+    monkeypatch.setattr( switches, "state_path", lambda: str( tmp_path / "state.json" ) )
+    monkeypatch.setenv( "LUPIN_CONFIG_MGR_CLI_ARGS", "config_block_id=vm" )
+    switches.write_switch( "alpha", True, "rick" )
+    assert switches.read_attribution()[ "alpha" ][ "section" ] == "vm"
+
+
+def test_a_bash_append_to_a_file_that_cannot_be_read_is_denied( tmp_path ):
+    os.makedirs( tmp_path / "lupin-app.ini" )          # unreadable as a file
+    ( tmp_path / "job-registry.json" ).write_text( json.dumps( { "jobs": [ { "job": "alpha" } ] } ) )
+    assert cg.cron_switch_deny_reason( "Bash", { "command": f"echo 'cron job alpha enabled = false' >> {tmp_path}/lupin-app.ini" } ) is not None

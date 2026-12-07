@@ -40,7 +40,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from cosa.utils import atomic_json
 from cosa.utils.main_checkout import run_git
-from lupin_cli.claude_code.hooks.lib.cron_switch_guard import INI_BASENAME, switch_lines
+from lupin_cli.claude_code.hooks.lib.cron_switch_guard import INI_BASENAME, changed_places, new_line_problem, own_sections, switch_places
 
 STATE_ENV      = "LUPIN_CRON_SWITCH_STATE"
 STATE_FILENAME = "cron-job-switches-state.json"
@@ -141,44 +141,54 @@ def violations_for( before, after, record, registry=None ) -> List[ str ]:
 
     Requires:
         - before is the HEAD text and after is the index text of one lupin-app.ini
-        - record is the switch record, { job: { "on": bool, ... } }
+        - record is the switch record, { job: { "on": bool, "section": str, ... } }
         - registry is the set of job ids the registry lists, or None when it could not be read
 
     Ensures:
         - returns [] when every changed switch matches the record, or no switch changed
-        - each line names the job, the change, and what the record says
+        - a new line in a server's own section needs no record, and may only be false
+        - each line names the job, its section and the change
     """
-    old      = switch_lines( before )
-    new      = switch_lines( after )
+    old      = switch_places( before )
+    new      = switch_places( after )
     problems = []
-    for job in sorted( set( old ) | set( new ) ):
-        if old.get( job ) == new.get( job ):
+    for place in changed_places( before, after ):
+        section, job = place
+        where        = f"{job} in [{section}]"
+        if place not in new:
+            problems.append( f"{where}: the switch line was removed" )
             continue
-        if job not in new:
-            problems.append( f"{job}: the switch line was removed" )
-            continue
-        values = new[ job ]
+        values = new[ place ]
         if len( values ) != 1:
-            problems.append( f"{job}: the switch is defined {len( values )} times" )
+            problems.append( f"{where}: the switch is defined {len( values )} times" )
             continue
         value = _as_bool( values[ 0 ] )
         if value is None:
-            problems.append( f"{job}: the value {values[ 0 ]!r} is neither true nor false" )
+            problems.append( f"{where}: the value {values[ 0 ]!r} is neither true nor false" )
             continue
-        noted = record.get( job )
-        if job not in old:
+        noted    = record.get( job )
+        recorded = isinstance( noted, dict ) and isinstance( noted.get( "on" ), bool )
+        own      = section in own_sections( after )
+        if place not in old:
+            why = new_line_problem( place, before, after )
             if registry is None or job not in registry:
-                problems.append( f"{job}: a new switch line for a job the registry does not list" )
-            elif isinstance( noted, dict ) and isinstance( noted.get( "on" ), bool ) and noted[ "on" ] is not value:
-                problems.append( f"{job}: a new switch line set to {values[ 0 ]}, but the record says {noted[ 'on' ]}" )
+                problems.append( f"{where}: a new switch line for a job the registry does not list" )
+            elif why is not None:
+                problems.append( f"{where}: {why}" )
+            elif not own and recorded and noted[ "on" ] is not value:
+                problems.append( f"{where}: a new switch line set to {values[ 0 ]}, but the record says {noted[ 'on' ]}" )
             continue
-        if not isinstance( noted, dict ) or not isinstance( noted.get( "on" ), bool ):
-            problems.append( f"{job}: set to {values[ 0 ]}, but the endpoint has no record of a flip" )
+        if not recorded:
+            problems.append( f"{where}: set to {values[ 0 ]}, but the endpoint has no record of a flip" )
+            continue
+        override = own and sum( 1 for other in new if other[ 1 ] == job ) > 1
+        if override and noted.get( "section" ) != section:
+            problems.append( f"{where}: set to {values[ 0 ]}, but the record shows no flip of this server's line" )
             continue
         if noted[ "on" ] is not value:
             said = "true" if noted[ "on" ] else "false"
             problems.append(
-                f"{job}: set to {values[ 0 ]}, but the last flip through the endpoint set it to {said}"
+                f"{where}: set to {values[ 0 ]}, but the last flip through the endpoint set it to {said}"
                 f" ({noted.get( 'by', 'unknown' )}, {noted.get( 'at', 'unknown time' )})"
             )
     return problems
