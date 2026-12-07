@@ -3,10 +3,13 @@ Copy open tickets from the test VM's task store into the dev server's task store
 
 The test VM's Lupin writes to its own Cloud SQL store, which dev-server managers do not read. Rick copied
 tickets across by hand. This tool does it for him. It opens an IAP tunnel to the VM's `:7999`.
-It reads the open rows of one project changed since its last clean run, and files each on the dev server once.
+It reads the open rows of each configured project changed since that project's last clean read. It files each on
+the dev server once, under the project it has on the VM.
 
 Rick's rulings of 5 Dec 2026 decide the shape:
-- only open rows of the project that were created on the VM itself; VM to dev only; copy once, no status sync
+- only open rows of the configured projects that were created on the VM itself; VM to dev only; copy once, no status sync
+- the projects are lupin and unified-headless-wrapper-builder, where the kernel builder files; each copy keeps its
+  VM project name (Rick's later ruling of 5 Dec 2026)
 - each copy names its source row in `origin_ref` ("vm:<uuid>"), and the dev store refuses a second copy (409)
 - the priority is copied exactly, P0 included, and the copy is not counted by the ratio gate; the create door
   grants both to a create that names its origin and files as "<persona> (vm-propagator)"
@@ -36,6 +39,7 @@ from cosa.utils.gcp_project import resolve_gcp_project_id
 from cosa.utils.local_port import port_is_free
 from cosa.utils.process_group import stop_process_group
 from cosa.rest import task_store_rules as rules
+from cosa.utils.csv_text import split_csv
 from lupin_cli.claude_code.hooks.lib import task_store_client
 
 ENABLED_KEY      = "cron job vm-ticket-copier enabled"
@@ -44,7 +48,7 @@ PROJECT_KEY      = "vm ticket copier project"
 PORT_KEY         = "vm ticket copier tunnel port"
 KEY_FILE_KEY     = "vm ticket copier vm key file"
 DEFAULT_FILER    = "mr radio"
-DEFAULT_PROJECT  = "lupin"
+DEFAULT_PROJECTS = ( "lupin", "unified-headless-wrapper-builder" )
 DEFAULT_PORT     = 18799
 DEFAULT_KEY_FILE = "/mnt/lupin-data/lupin/src/conf/keys/notification-api-claude-code-dev"
 KEY_MARK         = "VM_TICKET_COPIER_KEY="
@@ -89,17 +93,54 @@ def read_settings( reader=None ):
         - reader is a callable ( key ) returning a string or None, or None for the live disk reader
 
     Ensures:
-        - returns { enabled, filer, project, port, key_file }
+        - returns { enabled, filer, projects, port, key_file }; projects is a list, from parse_projects
         - a blank or absent value takes its default; a port that is not a positive integer takes DEFAULT_PORT
     """
     port = config_io.read_stripped( PORT_KEY, str( DEFAULT_PORT ), reader )
     return {
         "enabled" : config_io.read_enabled( reader, key=ENABLED_KEY ),
         "filer"   : config_io.read_stripped( FILER_KEY, DEFAULT_FILER, reader ),
-        "project" : config_io.read_stripped( PROJECT_KEY, DEFAULT_PROJECT, reader ),
+        "projects": parse_projects( config_io.read_stripped( PROJECT_KEY, "", reader ) ),
         "port"    : int( port ) if port.isdigit() and int( port ) > 0 else DEFAULT_PORT,
         "key_file": config_io.read_stripped( KEY_FILE_KEY, DEFAULT_KEY_FILE, reader ),
     }
+
+
+def parse_projects( text ):
+    """
+    Read the comma-separated project list of the project key.
+
+    Requires:
+        - text is a string
+
+    Ensures:
+        - returns the names in order, each stripped, blanks and repeats dropped
+        - returns list( DEFAULT_PROJECTS ) when no name is left
+    """
+    names = [ ]
+    for name in split_csv( text ):
+        if name not in names: names.append( name )
+    return names or list( DEFAULT_PROJECTS )
+
+
+def read_all_projects( settings, vm, cursors, client ):
+    """
+    Read every configured project's changed rows from the VM, before anything is written.
+
+    Requires:
+        - cursors maps a project to its ISO-8601 cursor; a project absent from it is read from the start
+
+    Ensures:
+        - returns [ ( project, rows read, copyable rows ) ], one per project, in the configured order
+
+    Raises:
+        - CopierError when any project's read fails, so a run copies nothing unless every read succeeded
+    """
+    read = [ ]
+    for project in settings[ "projects" ]:
+        rows = fetch_vm_rows( vm, project, cursors.get( project ), client )
+        read.append( ( project, rows, [ r for r in rows if is_copyable( r, project ) ] ) )
+    return read
 
 
 def origin_ref_for( row ):
@@ -210,28 +251,38 @@ def copy_rows( rows, dev, filer, now, out, client=task_store_client ):
 
 def run( settings, vm, dev, state_path, now, out, client=task_store_client ):
     """
-    Copy once: read the VM rows changed since the cursor and file the copyable ones on dev.
+    Copy once: read each project's changed VM rows and file the copyable ones on dev.
 
     Requires:
         - now is the run's start, an aware datetime
         - vm and dev are ( settings, key ) pairs: the task-store client's settings dict and each server's key; client is the task-store client module or a stand-in
 
     Ensures:
-        - the cursor moves to now minus CURSOR_MARGIN only when no row was refused, so a refused row is read again
-        - prints the summary line `vm ticket copier: read N, copied N, already N, refused N`
+        - each project has its own cursor in the state's "cursors"; a project with no cursor is read from the start
+        - a project's cursor moves to now minus CURSOR_MARGIN only when none of its rows was refused, so a refused
+          row is read again; last_clean_run moves only when no row of any project was refused
+        - the state's single-project "cursor" of earlier versions is dropped; its project is read again from the
+          start once, and the dev store's 409 absorbs the rows already copied
+        - prints the summary line `vm ticket copier: read N, copied N, already N, refused N`, totalled over projects
         - returns EXIT_REFUSALS when any row was refused, else EXIT_OK
 
     Raises:
         - CopierError when the VM or the dev server cannot be reached
     """
-    state  = load_json_dict( state_path )
-    rows   = fetch_vm_rows( vm, settings[ "project" ], state.get( "cursor" ), client )
-    chosen = [ r for r in rows if is_copyable( r, settings[ "project" ] ) ]
-    counts = copy_rows( chosen, dev, settings[ "filer" ], now, out, client )
-    out.write( f"vm ticket copier: read {len( rows )}, copied {counts[ 'copied' ]}, already {counts[ 'already' ]}, refused {counts[ 'refused' ]}\n" )
-    if counts[ "refused" ]: return EXIT_REFUSALS
-    write_json_atomic( state_path, indent=2, data=dict( state, cursor=( now - CURSOR_MARGIN ).isoformat(), last_clean_run=now.isoformat() ) )
-    return EXIT_OK
+    state   = load_json_dict( state_path )
+    cursors = dict( state.get( "cursors" ) or { } )
+    totals  = { "read": 0, "copied": 0, "already": 0, "refused": 0 }
+    for project, rows, chosen in read_all_projects( settings, vm, cursors, client ):
+        counts = copy_rows( chosen, dev, settings[ "filer" ], now, out, client )
+        totals[ "read" ] += len( rows )
+        for name in counts: totals[ name ] += counts[ name ]
+        if not counts[ "refused" ]: cursors[ project ] = ( now - CURSOR_MARGIN ).isoformat()
+    out.write( f"vm ticket copier: read {totals[ 'read' ]}, copied {totals[ 'copied' ]}, already {totals[ 'already' ]}, refused {totals[ 'refused' ]}\n" )
+    state = { k: v for k, v in state.items() if k != "cursor" }
+    state[ "cursors" ] = cursors
+    if not totals[ "refused" ]: state[ "last_clean_run" ] = now.isoformat()
+    write_json_atomic( state_path, indent=2, data=state )
+    return EXIT_REFUSALS if totals[ "refused" ] else EXIT_OK
 
 
 def preview( settings, vm, state_path, out, client=task_store_client ):
@@ -239,7 +290,7 @@ def preview( settings, vm, state_path, out, client=task_store_client ):
     Read the VM rows a run would copy and list them, writing nothing anywhere.
 
     Ensures:
-        - reads from the same cursor a run would; the state file is read and never written
+        - reads each project from the same cursor a run would; the state file is read and never written
         - prints one line per row a run would send: its origin_ref, priority and title
         - prints the summary line `vm ticket copier (dry run): read N, would copy N; nothing was written`
         - sends nothing to the dev store, so a row already copied there is still listed
@@ -248,10 +299,10 @@ def preview( settings, vm, state_path, out, client=task_store_client ):
     Raises:
         - CopierError when the VM cannot be reached
     """
-    rows   = fetch_vm_rows( vm, settings[ "project" ], load_json_dict( state_path ).get( "cursor" ), client )
-    chosen = [ r for r in rows if is_copyable( r, settings[ "project" ] ) ]
-    for row in chosen: out.write( f"would copy {origin_ref_for( row )} ({row[ 'priority' ]}) {row[ 'title' ][ :80 ]}\n" )
-    out.write( f"vm ticket copier (dry run): read {len( rows )}, would copy {len( chosen )}; nothing was written\n" )
+    read = read_all_projects( settings, vm, load_json_dict( state_path ).get( "cursors" ) or { }, client )
+    for _, _, chosen in read:
+        for row in chosen: out.write( f"would copy {origin_ref_for( row )} ({row[ 'project' ]}, {row[ 'priority' ]}) {row[ 'title' ][ :80 ]}\n" )
+    out.write( f"vm ticket copier (dry run): read {sum( len( r ) for _, r, _ in read )}, would copy {sum( len( c ) for _, _, c in read )}; nothing was written\n" )
     return EXIT_OK
 
 
