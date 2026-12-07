@@ -29,7 +29,6 @@ FROZEN = {
     "src/cosa/agents/model_registry.py"                    : 2,
     "src/cosa/agents/podcast_generator/api_client.py"      : 3,
     "src/cosa/agents/presentation_generator/api_client.py" : 3,
-    "src/cosa/utils/model_spec.py"                         : 1,
     "src/cosa/utils/vertex_env.py"                         : 5,
     "src/cosa/utils/vertex_spend_ceiling.py"               : 1,
     "src/scripts/tfe_to_cc_phase1_smoke.py"                : 1,
