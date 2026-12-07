@@ -62,8 +62,9 @@ def test_the_registry_names_the_new_job_and_both_ini_files_hold_its_switch():
         parser.read( root / "src" / "conf" / name )
         keys = { key for section in parser.sections() for key in parser.options( section ) }
         assert f"cron job {NEW} enabled" in keys, name
-    text = ( root / "src" / "conf" / "lupin-app.ini" ).read_text().splitlines()
-    assert [ line.split( "=" )[ 1 ].strip() for line in text if line.startswith( f"cron job {NEW} enabled" ) ] == [ "true" ]
+    parser = configparser.ConfigParser( interpolation=None, strict=False )
+    parser.read( root / "src" / "conf" / "lupin-app.ini" )
+    assert parser[ "Lupin: Baseline" ][ f"cron job {NEW} enabled" ] == "true"              # one server's own section may override it
 
 
 def test_history_written_under_the_old_name_is_still_read_under_the_new_one( tmp_path ):

@@ -8,6 +8,7 @@ installed under the old name, the switch, the run history and the backfill sourc
 
 Venue: :7999-eligible. Reads tracked files and writes only under tmp_path.
 """
+import configparser
 import copy
 import pathlib
 
@@ -177,8 +178,9 @@ def test_no_former_name_is_a_current_name_or_claimed_twice():
 
 @pytest.mark.parametrize( "former", RENAMED )
 def test_each_switch_stays_on_under_its_new_key( former ):
-    lines = ( pathlib.Path( cu.get_project_root() ) / "src" / "conf" / "lupin-app.ini" ).read_text().splitlines()
-    assert [ line.split( "=" )[ 1 ].strip() for line in lines if line.startswith( f"cron job {former}-lupin enabled " ) ] == [ "true" ]
+    parser = configparser.ConfigParser( interpolation=None, strict=False )
+    parser.read( pathlib.Path( cu.get_project_root() ) / "src" / "conf" / "lupin-app.ini" )
+    assert parser[ "Lupin: Baseline" ][ f"cron job {former}-lupin enabled" ] == "true"     # one server's own section may override it
 
 
 @pytest.mark.parametrize( "former", RENAMED )

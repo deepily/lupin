@@ -148,3 +148,9 @@ def test_run_now_builds_its_command_on_the_hosts_block( tree, host, expected ):
     registry = json.loads( ( tree / "src/conf/job-registry.json" ).read_text() )
     _, env   = service.run_command( registry, registry[ "jobs" ][ 0 ], str( tree ), str( tree / "data" ), "hand", base_env={ **host } )
     assert env[ "LUPIN_CONFIG_MGR_CLI_ARGS" ] == args_for( expected )
+
+
+@pytest.mark.parametrize( "host, expected", [ ( {}, DEV ), ( { "LUPIN_HOST_CONFIG_BLOCK": VM }, VM ) ], ids=[ "no_host_block", "vm_host" ] )
+def test_the_settings_loaded_before_the_switch_is_read_are_on_the_hosts_block( tree, host, expected ):
+    registry = json.loads( ( tree / "src/conf/job-registry.json" ).read_text() )
+    assert service.bootstrap_env( registry, str( tree ), environ=host )[ "LUPIN_CONFIG_MGR_CLI_ARGS" ] == args_for( expected )
