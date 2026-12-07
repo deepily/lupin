@@ -35,6 +35,7 @@ from cosa.rest import dm_experiment
 # Import dependencies and services
 from ..notification_fifo_queue import NotificationFifoQueue
 from ..middleware.api_key_auth import require_api_key_or_jwt
+from ..dm_address import DEFAULT_RELAY_TAG
 from ..db.database import get_db
 from ..db.repositories.notification_repository import NotificationRepository
 # Central EDT-stamp formatter (2026-06-24): the ONE owner of Rick's bracketed
@@ -3044,6 +3045,7 @@ def execute_dm_send(
     arrival_utc_fn   = None,
     defer_grade_fn   = None,
     deliver_grade_fn = None,
+    relay_tag        = DEFAULT_RELAY_TAG,
 ):
     """
     Pure-logic core for POST /api/dm/send: a notification-native AI to AI DM.
@@ -3180,7 +3182,10 @@ def execute_dm_send(
     # rewrite that nobody received — the corpus would then describe a treatment the
     # fleet never got.
     submitted_text     = body.body
-    delivered_text, tutor_meta = _apply_dm_tutor( submitted_text )
+    # Rick's ruling D6 (row 3529bce2): a send from the cross-host relay skips the tutor, because the
+    # sending host already ran its own. The sender id is caller-supplied: not an authentication boundary.
+    from_relay         = body.sender_session_id == relay_tag
+    delivered_text, tutor_meta = ( submitted_text, None ) if from_relay else _apply_dm_tutor( submitted_text )
     if delivered_text != submitted_text:
         # Mutating the request model is deliberate: _prepare_outbound and
         # _dispatch_outbound both read body.body, and threading a separate text
@@ -3324,6 +3329,7 @@ async def _run_dm_send( body, authenticated_user_id, notification_queue ) -> JSO
     )
 
     from cosa.rest.dm_address import read_relay_settings
+    settings = read_relay_settings()
 
     def _resolve_here( recipient_session_id, recipient_persona, authenticated_user_id, allow_guess ):
         return _commons._resolve_dm_recipient(
@@ -3348,7 +3354,8 @@ async def _run_dm_send( body, authenticated_user_id, notification_queue ) -> JSO
         authenticated_user_id = authenticated_user_id,
         body                  = body,
         notification_queue    = notification_queue,
-        resolve_recipient_fn  = make_dm_recipient_resolver( resolve_fn=_resolve_here, settings=read_relay_settings() ),
+        resolve_recipient_fn  = make_dm_recipient_resolver( resolve_fn=_resolve_here, settings=settings ),
+        relay_tag             = settings[ "relay_tag" ],
         build_sender_id       = _make_sender_id_builder( build_sender_id_for_cc ),
         persist_fn            = _persist_dm_send_sync,
     )

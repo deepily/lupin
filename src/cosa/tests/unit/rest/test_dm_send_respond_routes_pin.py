@@ -73,7 +73,7 @@ class TestRoute:
         _, rec = post( client, monkeypatch, path, payload, { "http_status": 201 } )
         assert len( rec.calls ) == 1
         call = rec.calls[ 0 ]
-        assert sorted( call ) == sorted( [ "authenticated_user_id", "body", "notification_queue", "resolve_recipient_fn", "build_sender_id", "persist_fn" ] )
+        assert sorted( call ) == sorted( [ "authenticated_user_id", "body", "notification_queue", "resolve_recipient_fn", "build_sender_id", "persist_fn", "relay_tag" ] )
         assert call[ "authenticated_user_id" ] == USER
         assert call[ "notification_queue" ] is QUEUE
         assert isinstance( call[ "body" ], model ) and call[ "body" ].body == "hello"
