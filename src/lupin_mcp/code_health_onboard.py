@@ -29,7 +29,12 @@ It composes what exists. It checks every input before it writes anything, then w
   5. the Jev ledger, seeded through reuse_ledger_sync, then its drift check
   6. the git hooks, through install-git-hooks.sh --target --chain-dir. A repo whose hooks folder it tracks is left alone, and the
      command prints the chain script that repo's own hook should call
-  7. a final check through the real readers, then the commands a person runs next: the cron install and the two recreates
+  7. a final check through the real readers, then the commands a person runs next: the commit, the cron install and the two recreates
+
+Where this host holds the checkout, it also prints `note:` lines.
+They say what the index reads. They warn of a wiki with no capability page and of a reuse gate with no `since` commit.
+With no capability page, the `all` part writes the wiki-librarian switch false.
+The `all` part also refuses when the compose file mounts another data folder than the one this host's jobs write.
 
 Exit codes: 0 done, 1 refused before any write, 2 stopped partway (the output names the steps done and the step that failed).
 """
@@ -46,10 +51,12 @@ import tempfile
 import types
 
 from cosa.repo import code_health_settings as chs
+from cosa.repo.symindex import paths as sym_paths
 from cosa.repo.symindex import spec as sym_spec
 from cosa.repo.symindex.candidates.errors import CandidateError
 from cosa.rest import job_registry
 from cosa.utils.main_checkout import main_checkout_of
+from cosa.utils.pytest_collection_diagnosis import _strip_ansi
 from lupin_cli.claude_code.hooks.lib.heartbeat_hold import fleet_data_root
 from lupin_mcp import cron_generate
 from lupin_mcp import fleet_cap_ini_io as ini_io
@@ -71,7 +78,8 @@ SERVICES        = ( "lupin-rest-dev", "lupin-rest-test" )
 EXTRA_ROOTS     = "LUPIN_REUSE_REVIEW_EXTRA_ROOTS"
 NAME_FORM       = re.compile( r"[a-z0-9][a-z0-9-]*" )
 REQUIRED        = { chs.JEV_LIMIT_KIND: "jev_token_limit", chs.CEILING_KIND: "ceiling", chs.OWNER_KIND: "owner", chs.MANAGER_KIND: "manager" }
-SHADOW_JOB      = "shadow-audit-"                                          # the prefix of the one job whose switch is written false
+SHADOW_JOB      = "shadow-audit-"                                          # the prefix of the job whose switch is always written false
+LIBRARIAN_JOB   = "wiki-librarian-"                                        # written false by --part all when the wiki has no capability page
 COPIED_KINDS    = ( chs.SHADOW_CEILING_KIND, chs.SHADOW_LIFETIME_KIND, chs.SHADOW_WEEKLY_KIND, chs.SHADOW_BUDGETS_KIND )   # copied from the template unless --set
 EXIT_OK         = 0
 EXIT_REFUSED    = 1
@@ -330,6 +338,70 @@ def settings_checkout( name, checkout ):
     return checkout
 
 
+def voice_failure( result ):
+    """
+    Say which of the voice check's own checks failed.
+
+    Requires:
+        - result is the CompletedProcess of install-cosa-voice.sh --check-only
+
+    Ensures:
+        - returns the text of each line the script marked with a cross, colour codes removed, joined by "; "
+        - with no marked line, returns the last three lines it printed, or "it printed nothing"
+    """
+    lines  = [ line.strip() for line in _strip_ansi( result.stdout + result.stderr ).split( "\n" ) if line.strip() ]
+    failed = [ line[ 1: ].strip() for line in lines if line.startswith( "\u2717" ) ]
+    return "; ".join( failed or lines[ -3: ] ) or "it printed nothing"
+
+
+def missing_wiki( checkout, read ):
+    """
+    Name the wiki folder of a checkout when it holds no capability page.
+
+    Requires:
+        - checkout is the repo's checkout on this host; read is a callable from a key to its text, "" for an absent key
+
+    Ensures:
+        - returns None when <wiki>/capabilities holds a markdown page, which the librarian tick needs to run
+        - else returns the wiki folder, from the repo's `wiki dir` key or the librarian's default
+    """
+    config = types.SimpleNamespace( get=lambda key, default="", silent=True: read( key ) )
+    wiki   = sym_paths.wiki_root( checkout, config )
+    return None if any( ( wiki / "capabilities" ).glob( "*.md" ) ) else wiki
+
+
+def checkout_notes( name, checkout, read, librarian_on ):
+    """
+    List what a person should know about this checkout before its first scheduled run.
+
+    Requires:
+        - checkout is the repo's checkout on this host; read is a callable from a key to its text, "" for an absent key
+        - librarian_on says whether the wiki-librarian job's switch is, or will be, true
+        - check_values passed for the same values
+
+    Ensures:
+        - the first note names the folders the index reads and the folder module names start at, both relative to the checkout
+        - a note follows when the index reads the whole tree and Python under src/ would take `src.` module names
+        - a note follows when the wiki has no capability page, saying whether the librarian job is off or will fail
+        - a note follows when the reuse gate is listed and its `since` key is blank
+    """
+    config = types.SimpleNamespace( get=lambda key, default="", silent=True: read( key ) )
+    index  = sym_spec.override_spec( sym_spec.detected_spec( checkout ), chs.repo_settings( config, name ), name, on_disk=False )
+    within = lambda path: os.path.relpath( path, index.root )
+    roots  = sorted( { within( path ) for path in ( *index.py_roots, *index.js_roots, *index.dart_roots ) } )
+    notes  = [ f"the index reads {', '.join( roots )}; module names start at {within( index.module_base )}" ]
+    if index.module_base == index.root and index.root in index.py_roots and any( ( index.root / "src" ).rglob( "*.py" ) ):
+        notes.append( f"Python under src/ is named src.<package>; to name it from src/, set `{chs.SOURCE_DIRS_KIND}` and `{chs.MODULE_BASE_KIND}=src`" )
+    wiki = missing_wiki( checkout, read )
+    if wiki is not None:
+        then = "the wiki-librarian job fails every run until one exists or its switch is false" if librarian_on else "the wiki-librarian job is therefore written switched off; switch it on when a page exists"
+        notes.append( f"no capability page under {wiki}: {then}" )
+    since = chs.repo_key( name, chs.REUSE_SINCE_KIND )
+    if "reuse" in chs.merge_gates( config, name ) and chs.reuse_merge_gate_since( config, name ) is None:
+        notes.append( f"`{since}` is blank, so the first reuse gate run reports every definition added since the merge base; set it to the commit where gating starts" )
+    return notes
+
+
 def host_checks( root, name, checkout, run ):
     """
     Run the checks of every part that touches this host.
@@ -349,7 +421,7 @@ def host_checks( root, name, checkout, run ):
     checkout = os.path.realpath( checkout or os.path.join( os.path.dirname( os.path.realpath( root ) ), name ) )
     chain    = os.path.join( root, CHAIN_DIR_REL )
     voice    = run( [ "bash", os.path.join( root, VOICE_CHECK_REL ), "--check-only" ] )
-    if voice.returncode != 0: raise OnboardRefused( f"{VOICE_CHECK_REL} --check-only exited {voice.returncode}: register the cosa-voice MCP server first" )
+    if voice.returncode != 0: raise OnboardRefused( f"{VOICE_CHECK_REL} --check-only exited {voice.returncode}: {voice_failure( voice )}" )
     if os.path.realpath( main_checkout_of( root ) or "" ) != os.path.realpath( root ): raise OnboardRefused( f"{root} is not a main checkout; the hooks would link into a tree that is removed" )
     if not all( os.path.isfile( os.path.join( chain, script ) ) for script in CHAIN_SCRIPTS ): raise OnboardRefused( f"{chain} lacks {' or '.join( CHAIN_SCRIPTS )}; update the checkout first" )
     if os.path.realpath( main_checkout_of( checkout ) or "" ) != checkout or chs.name_mismatches( { name: checkout } ): raise OnboardRefused( f"{checkout} must be the main checkout of a git repo whose folder is named {name}" )
@@ -366,7 +438,7 @@ def plan_host( root, args, run ):
         - root is the Lupin tree that holds the committed settings; args are main's parsed arguments with args.part "host"
 
     Ensures:
-        - returns a namespace for apply_host and final_check: the name, checkout, root, INI path, Jev limit, ledger, data root and hook command
+        - returns a namespace for apply_host and final_check: the name, checkout, root, INI path, Jev limit, ledger, data root, hook command and notes
         - host_checks passed; every per-repo key reads back from the INI on disk through the real readers; the registry has rows for the
           repo, each with this checkout as its repo_root, and every registry repo name matches its checkout
         - the folder that holds the data root exists, so the run never creates a data base on the wrong disk
@@ -388,8 +460,10 @@ def plan_host( root, args, run ):
     data_root = fleet_data_root( checkout )
     if not data_root.parent.is_dir(): raise OnboardRefused( f"{data_root.parent} does not exist, so the data root {data_root} would land on the wrong disk; set DEEPILY_DATA_DIR to the data folder of this host" )
     chain    = os.path.join( root, CHAIN_DIR_REL )
+    librarian_on = any( read( row[ "enabled_key" ] ) == "true" for row in rows if row[ "job" ].startswith( LIBRARIAN_JOB ) )
     return types.SimpleNamespace(
         name=name, part="host", no_hooks=args.no_hooks, checkout=checkout, root=root, ini=ini, folders=[], data_root=str( data_root ),
+        compose_text=None, notes=checkout_notes( name, checkout, read, librarian_on ),
         jev_limit=int( read( chs.repo_key( name, chs.JEV_LIMIT_KIND ) ) ), ledger=str( rl.ledger_path( checkout ) ),
         hooks=[ "bash", os.path.join( root, HOOKS_REL ), "--target", checkout, "--chain-dir", chain ],
     )
@@ -405,11 +479,13 @@ def plan( root, args, run ):
 
     Ensures:
         - returns a namespace of everything apply writes: values, ini and splainer pairs, the registry text, the compose text, the folders,
-          the ledger path and the hook command
+          the ledger path, the hook command and the notes (empty for part "settings")
         - with part "all": the voice check has exited 0; root is a main checkout holding both chain scripts; the checkout is a main checkout named name
         - with part "settings": the checkout is an absolute path whose folder is named name, which need not exist on this host; no command
           is run, and the compose text is None and the folders empty, so the compose file is not edited
-        - with args.switches "off" every new job's switch is false; otherwise only the shadow-audit job's is
+        - with args.switches "off" every new job's switch is false; otherwise the shadow-audit job's is, and with part "all" the
+          wiki-librarian job's when the checkout has no capability page
+        - with part "all", every compose folder lies under the data folder this host's jobs write
         - the repo has no per-repo key and no registry row yet, and every planned value passes the real readers
 
     Raises:
@@ -436,11 +512,18 @@ def plan( root, args, run ):
     compose_text, folders = None, []
     if args.part == "all":
         with open( compose, encoding="utf-8" ) as handle: compose_text, folders = compose_edit( handle.read(), name )
+        data_base = os.path.realpath( fleet_data_root( checkout ).parent )
+        stray     = [ folder for folder in folders if os.path.realpath( os.path.dirname( os.path.dirname( folder ) ) ) != data_base ]
+        if stray: raise OnboardRefused( f"{COMPOSE_REL} would mount {stray[ 0 ]}, but this host's jobs write under {data_base}, so the servers would read a folder no job writes. Set DEEPILY_DATA_DIR to the data folder the compose file mounts, or use --part settings and --part host" )
+    planned  = lambda key: values.get( key, "" )
+    off      = [ SHADOW_JOB ] + ( [ LIBRARIAN_JOB ] if args.part == "all" and missing_wiki( checkout, planned ) is not None else [ ] )
     keep     = lambda path: [ ( key, text ) for key, text in values.items() if ini_io.read_value_from_disk( path, key ) is None ]
-    switches = [ ( f"cron job {row[ 'job' ]} enabled", "false" if args.switches == "off" or row[ "job" ].startswith( SHADOW_JOB ) else "true" ) for row in rows ]
+    switches = [ ( f"cron job {row[ 'job' ]} enabled", "false" if args.switches == "off" or row[ "job" ].startswith( tuple( off ) ) else "true" ) for row in rows ]
+    notes    = checkout_notes( name, checkout, planned, args.switches == "on" and LIBRARIAN_JOB not in off ) if args.part == "all" else [ ]
     repos    = [ r.strip() for r in ( ini_io.read_value_from_disk( ini, REPOS_KEY ) or "" ).split( "," ) if r.strip() ]
     return types.SimpleNamespace(
         name=name, part=args.part, no_hooks=args.no_hooks, checkout=checkout, root=root, ini=ini, splainer=splainer, compose=compose, values=values, rows=rows, folders=folders,
+        notes=notes,
         repos_text=", ".join( repos + [ name ] ) if name not in repos else None,
         ini_pairs=keep( ini ), splainer_pairs=[ ( key, SPLAINER_TEXT[ key[ len( f"external repo {name} " ): ] ].format( name=name ) ) for key, _ in keep( splainer ) ],
         ini_switches=switches, splainer_switches=[ ( key, SWITCH_TEXT.format( job=key.split()[ 2 ], value=value ) ) for key, value in switches ],
@@ -645,9 +728,11 @@ def main( argv=None, root=None, run=None, out=None ):
         return EXIT_REFUSED
     if args.dry_run and args.part == "host":
         out.write( f"dry run, host part for {p.name} at {p.checkout}: data root {p.data_root}, ledger {p.ledger}, hooks {'skipped' if p.no_hooks else 'installed'}; nothing was written\n" )
+        out.writelines( f"note: {note}\n" for note in p.notes )
         return EXIT_OK
     if args.dry_run:
         out.write( f"dry run for {p.name} at {p.checkout}: {len( p.ini_pairs )} INI keys, {len( p.rows )} registry rows, {len( p.folders )} mounts in each server, ledger {p.ledger}; nothing was written\n" )
+        out.writelines( f"note: {note}\n" for note in p.notes )
         return EXIT_OK
     try:
         action = apply( p, run, out )
@@ -661,8 +746,13 @@ def main( argv=None, root=None, run=None, out=None ):
         out.write( host_command( p ) )
         return EXIT_OK
     import cosa.repo.symindex.librarian_tick as librarian_tick
+    out.writelines( f"note: {note}\n" for note in p.notes )
     out.write( "next, by a person (a seat installs nothing in cron):\n" )
+    if p.compose_text is not None: out.write( f"  commit: {INI_REL}, {SPLAINER_REL}, {job_registry.REGISTRY_FILE} and {COMPOSE_REL} in {p.root}\n" )
     out.write( f"  cron:   {librarian_tick.install_command( p.root )}\n" )
+    if p.compose_text is None:
+        out.write( f"  servers: this part edits no compose file; they read {p.data_root} only if compose already mounts it\n" )
+        return EXIT_OK
     out.write( "  :7999:  docker compose up -d --force-recreate lupin-rest-dev\n" )
     out.write( "  :8000:  docker compose up -d --force-recreate lupin-rest-test, once `python -m cosa.rest.venue_idle --port 8000` exits 0\n" )
     return EXIT_OK

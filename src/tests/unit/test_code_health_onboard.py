@@ -26,6 +26,7 @@ from lupin_mcp import fleet_cap_ini_io as ini_io
 from lupin_mcp import reuse_ledger as rl
 
 REAL = cu.get_project_root()
+LIVE_DATA = "/mnt/DATA01/include/www.deepily.ai/projects-data"     # the data folder the committed compose file mounts
 ARGS = ( "demo", "--owner", "Tiffany", "--manager", "tiffany", "--jev-token-limit", "1000", "--ceiling", "800" )
 
 
@@ -49,8 +50,16 @@ def world( tmp_path, monkeypatch ):
     for rel in ( ob.INI_REL, ob.SPLAINER_REL, job_registry.REGISTRY_FILE, ob.COMPOSE_REL, ob.HOOKS_REL ) + tuple( f"{ob.CHAIN_DIR_REL}/{s}" for s in ob.CHAIN_SCRIPTS ):
         ( lupin / rel ).parent.mkdir( parents=True, exist_ok=True )
         shutil.copy2( f"{REAL}/{rel}", lupin / rel )
+    compose = ( lupin / ob.COMPOSE_REL ).read_text()
+    assert LIVE_DATA in compose
+    ( lupin / ob.COMPOSE_REL ).write_text( compose.replace( LIVE_DATA, str( tmp_path / "projects-data" ) ) )     # no test makes a folder in the live one
     _init( lupin )
     demo = _init( tmp_path / "projects" / "demo" )
+    page = demo / "src" / "docs" / "wiki" / "capabilities" / "one.md"
+    page.parent.mkdir( parents=True )
+    page.write_text( "# One\n" )
+    _git( demo, "add", "src" )
+    _git( demo, "commit", "-qm", "one capability page" )
     monkeypatch.setenv( "DEEPILY_DATA_DIR", str( tmp_path / "projects-data" ) )
     monkeypatch.setenv( "LUPIN_CONFIG_LOCK_DIR", str( tmp_path ) )
     return lupin, demo
@@ -117,9 +126,10 @@ def test_onboarding_writes_a_complete_repo_and_only_composes_hooks_and_cron( wor
 
     # compose: the template's two data mounts copied in both servers, and the search root appended
     compose = ( lupin / ob.COMPOSE_REL ).read_text().split( "\n" )
+    data    = demo.parent.parent / "projects-data"
     for leaf in ( "code-health", "reuse-review" ):
         assert len( [ l for l in compose if l.strip().startswith( "- " ) and f"projects-data/demo/{leaf}:" in l and l.endswith( ":ro" ) ] ) == 2
-    assert len( [ l for l in compose if l.strip().startswith( ob.EXTRA_ROOTS ) and l.endswith( "lupin-mobile/reuse-review:/mnt/DATA01/include/www.deepily.ai/projects-data/demo/reuse-review" ) ] ) == 2
+    assert len( [ l for l in compose if l.strip().startswith( ob.EXTRA_ROOTS ) and l.endswith( f"lupin-mobile/reuse-review:{data}/demo/reuse-review" ) ] ) == 2
 
     # host folders, and the ledger seeded with a limit row equal to the key
     ledger = rl.AccountLedger( rl.ledger_path( demo ) )
@@ -407,7 +417,7 @@ def test_onboarding_demo_with_mobile_values_matches_the_hand_made_mobile_commits
         assert after[ "repo" ] == "demo" and after[ "run.env.COSA_VOICE_MANAGERS__DEMO" ] == "tiffany"
 
     # compose: each mount line the hand commit added, renamed, is in both servers; each server's search root names demo
-    compose = ( lupin / ob.COMPOSE_REL ).read_text().split( "\n" )
+    compose = ( lupin / ob.COMPOSE_REL ).read_text().replace( str( demo.parent.parent / "projects-data" ), LIVE_DATA ).split( "\n" )
     mounts  = { l[ 1: ] for l in _git_show( f"{HAND_MOUNTS} -- {ob.COMPOSE_REL}" ).split( "\n" ) if l.startswith( "+ " ) and l[ 1: ].strip().startswith( "- " ) }
     assert len( mounts ) == 2
     for line in mounts: assert compose.count( line.replace( "lupin-mobile", "demo" ) ) == 2, line
@@ -577,3 +587,102 @@ def test_the_printed_host_command_has_no_no_hooks_when_the_settings_run_had_none
     rc, out = _settings( lupin, away )
     line    = next( l for l in out.splitlines() if "--part host" in l )
     assert rc == ob.EXIT_OK and line.endswith( f"--part host --checkout {away}" ) and "DEEPILY_DATA_DIR=<data-root>" in line
+
+
+# ── what the rehearsal on the dev host's kernel copy found (row 4172e89b) ──
+
+def test_a_failed_voice_check_names_the_check_that_failed( world ):
+    lupin, _ = world
+    said = "  \x1b[0;32m\u2713\x1b[0m venv found\n  \x1b[0;31m\u2717\x1b[0m outbound API key not found: /k\n    Copy the key\n"
+    out  = io.StringIO()
+    rc   = ob.main( list( ARGS ), root=str( lupin ), run=lambda argv: subprocess.CompletedProcess( argv, 1, said, "" ), out=out )
+    assert rc == ob.EXIT_REFUSED and "--check-only exited 1: outbound API key not found: /k" in out.getvalue()
+    assert "venv found" not in out.getvalue()
+
+
+def test_a_voice_check_with_no_marked_line_shows_its_last_lines_or_says_it_printed_nothing():
+    assert ob.voice_failure( subprocess.CompletedProcess( [], 1, "a\n\nb\nc\n", "d\n" ) ) == "b; c; d"
+    assert ob.voice_failure( subprocess.CompletedProcess( [], 1, "", "" ) ) == "it printed nothing"
+
+
+@pytest.mark.parametrize( "extra", [ (), ( "--dry-run", ) ] )
+def test_the_all_part_refuses_when_compose_mounts_another_data_folder_than_this_host_uses( world, tmp_path, monkeypatch, extra ):
+    lupin, _ = world
+    monkeypatch.setenv( "DEEPILY_DATA_DIR", str( tmp_path / "elsewhere" ) )
+    before  = _snapshot( lupin )
+    rc, out = _onboard( lupin, list( ARGS ) + list( extra ) )
+    assert rc == ob.EXIT_REFUSED and "DEEPILY_DATA_DIR" in out and str( tmp_path / "elsewhere" ) in out and str( tmp_path / "projects-data" / "demo" ) in out
+    assert _snapshot( lupin ) == before and not ( tmp_path / "projects-data" ).exists() and not ( tmp_path / "elsewhere" ).exists()
+
+
+def _switch( lupin, job ):
+    return ini_io.read_value_from_disk( str( lupin / ob.INI_REL ), f"cron job {job}-demo enabled" )
+
+
+def test_a_repo_with_no_capability_page_gets_its_librarian_switched_off_and_is_told( world ):
+    lupin, demo = world
+    shutil.rmtree( demo / "src" )
+    rc, out = _onboard( lupin, list( ARGS ) + [ "--dry-run" ] )
+    assert rc == ob.EXIT_OK and f"note: no capability page under {demo}/src/docs/wiki" in out
+    rc, out = _onboard( lupin )
+    assert rc == ob.EXIT_OK, out
+    assert [ _switch( lupin, j ) for j in ( "duplicate-check", "wiki-librarian", "vector-refresh" ) ] == [ "true", "false", "true" ]
+    assert "wiki-librarian job is therefore written switched off" in out
+
+
+def test_the_wiki_dir_key_decides_where_the_capability_pages_are_looked_for( world ):
+    lupin, demo = world
+    rc, out = _onboard( lupin, list( ARGS ) + [ "--set", "wiki dir=docs/wiki" ] )
+    assert rc == ob.EXIT_OK and f"no capability page under {demo}/docs/wiki" in out and _switch( lupin, "wiki-librarian" ) == "false"
+
+
+def test_a_repo_with_a_capability_page_keeps_its_librarian_on_and_hears_nothing_of_it( world ):
+    lupin, _ = world
+    rc, out = _onboard( lupin )
+    assert rc == ob.EXIT_OK and _switch( lupin, "wiki-librarian" ) == "true" and "capability page" not in out
+
+
+def test_the_host_part_warns_that_a_switched_on_librarian_will_fail_without_a_page( world, tmp_path ):
+    lupin, demo = world
+    assert _settings( lupin, demo )[ 0 ] == ob.EXIT_OK
+    shutil.rmtree( demo / "src" )
+    ( tmp_path / "projects-data" ).mkdir()
+    for extra in ( ( "--dry-run", ), () ):
+        rc, out = _host( lupin, demo, *extra )
+        assert rc == ob.EXIT_OK and "the wiki-librarian job fails every run until one exists" in out, extra
+    assert _switch( lupin, "wiki-librarian" ) == "true", "the host part writes nothing in the Lupin tree"
+
+
+def test_the_run_says_what_the_index_reads_and_warns_when_module_names_start_with_src( world ):
+    lupin, demo = world
+    ( demo / "src" / "pkg" ).mkdir()
+    ( demo / "src" / "pkg" / "a.py" ).write_text( "x = 1\n" )
+    rc, out = _onboard( lupin, list( ARGS ) + [ "--dry-run" ] )
+    assert rc == ob.EXIT_OK and "note: the index reads .; module names start at ." in out and "Python under src/ is named src." in out
+    named   = ( "--set", "index languages=py", "--set", "index source dirs=src/pkg", "--set", "index module base=src" )
+    rc, out = _onboard( lupin, list( ARGS ) + [ "--dry-run", *named ] )
+    assert rc == ob.EXIT_OK and "note: the index reads src/pkg; module names start at src" in out and "is named src." not in out
+
+
+def test_a_reuse_gate_with_no_since_commit_is_warned( world ):
+    lupin, _ = world
+    key = chs.repo_key( "demo", chs.REUSE_SINCE_KIND )
+    for extra, warned in ( ( ( "--set", "merge gates=reuse" ), True ), ( ( "--set", "merge gates=reuse", "--set", "reuse merge gate since=abc1234" ), False ),
+                           ( ( "--set", "merge gates=doclint" ), False ) ):
+        rc, out = _onboard( lupin, list( ARGS ) + [ "--dry-run", *extra ] )
+        assert rc == ob.EXIT_OK and ( f"`{key}` is blank" in out ) is warned, ( extra, out )
+
+
+def test_only_a_run_that_edited_the_compose_file_asks_for_a_recreate( world, tmp_path ):
+    lupin, demo = world
+    assert _settings( lupin, demo )[ 0 ] == ob.EXIT_OK
+    ( tmp_path / "projects-data" ).mkdir()
+    rc, out = _host( lupin, demo )
+    assert rc == ob.EXIT_OK and "--force-recreate" not in out and f"edits no compose file; they read {tmp_path / 'projects-data' / 'demo'} only if" in out
+
+
+def test_the_all_part_asks_for_the_commit_and_both_recreates( world ):
+    lupin, _ = world
+    rc, out = _onboard( lupin )
+    assert rc == ob.EXIT_OK and out.count( "--force-recreate" ) == 2
+    assert f"commit: {ob.INI_REL}, {ob.SPLAINER_REL}, {job_registry.REGISTRY_FILE} and {ob.COMPOSE_REL} in {lupin}" in out
