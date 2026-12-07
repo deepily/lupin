@@ -2,7 +2,7 @@
 capability: rest-cron-job-switches
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - cosa.rest.cron_job_switches.write_switch@a3609e949b
+  - cosa.rest.cron_job_switches.write_switch@3f838427d3
   - cosa.rest.cron_job_switches.read_enabled@9bb5246673
   - cosa.rest.cron_job_switches.read_attribution@4a8668291c
   - cosa.rest.cron_job_switches.is_honoured@b6664817f8
@@ -21,7 +21,7 @@ Each job in `src/conf/job-registry.json` has one on/off key in `src/conf/lupin-a
 ## Reading and writing
 - `cosa.rest.cron_job_switches` reads the key fresh from disk on every call. The configuration manager is a singleton and would keep a stale value. A key that is absent, defined twice or neither true nor false reads as `None`, shown as unknown and never as off. `read_enabled` passes the file to `read_switch`, so it applies the same rule as every other reader.
 - `write_switch` is the only function that writes a key. A census test in the unit tier fails on any other writer. It locates the key first, so a key the file lacks or defines twice is refused with nothing written. It then records who flipped it and replaces the line. It never inserts a key.
-- The record is `cron-job-switches-state.json` in the folder of the configuration write lock. It holds attribution only: `on`, `at` and `by` for each job. The switch itself is the key in the INI. `read_attribution` reads it with `atomic_json.load_json_dict`.
+- The record is `cron-job-switches-state.json` in the folder of the configuration write lock. It holds attribution only: `on`, `at`, `by` and the `section` whose line was written, for each job. The switch itself is the key in the INI. `read_attribution` reads it with `atomic_json.load_json_dict`.
 - `LUPIN_CRON_SWITCH_INI` points the module at another file, and the record then sits beside it. Tests use it so the live file is never touched.
 
 ## The endpoint

@@ -75,14 +75,14 @@ def read_attribution() -> Dict[ str, Any ]:
     The record of who flipped which switch.
 
     Ensures:
-        - returns { job: { "on", "at", "by" } }
+        - returns { job: { "on", "at", "by", "section" } }, section absent in an older entry
         - returns {} when the file is missing, is not valid JSON, or is not an object
         - never raises
     """
     return atomic_json.load_json_dict( state_path() )
 
 
-def _write_attribution( job: str, on: bool, who: str, moment: datetime.datetime ) -> None:
+def _write_attribution( job: str, on: bool, who: str, moment: datetime.datetime, section: str ) -> None:
     """
     Replace the attribution file with one more entry.
 
@@ -93,7 +93,7 @@ def _write_attribution( job: str, on: bool, who: str, moment: datetime.datetime 
         - OSError when the folder or the file cannot be written
     """
     record      = read_attribution()
-    record[ job ] = { "on": bool( on ), "at": moment.astimezone().isoformat(), "by": who }
+    record[ job ] = { "on": bool( on ), "at": moment.astimezone().isoformat(), "by": who, "section": section }
     atomic_json.write_json_atomic( state_path(), record, fsync=True )
 
 
@@ -118,8 +118,8 @@ def write_switch( job: str, on: bool, who: str, now: Optional[ datetime.datetime
         - OSError when either file cannot be written
     """
     moment = now if now is not None else datetime.datetime.now( datetime.timezone.utc )
-    fleet_cap_ini_io.locate_key( ini_path(), switch_key( job ) )
-    _write_attribution( job, on, who, moment )
+    definition = fleet_cap_ini_io.locate_key( ini_path(), switch_key( job ) )
+    _write_attribution( job, on, who, moment, definition.section )
     fleet_cap_ini_io.write_bool_to_disk( ini_path(), switch_key( job ), on )
 
 
