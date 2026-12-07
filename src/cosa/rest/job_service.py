@@ -20,10 +20,12 @@ import cosa.rest.job_health as jh
 import cosa.rest.job_registry as jr
 from cosa.rest.task_store_rules import TERMINAL_STATUSES
 from lupin_mcp import host_snapshot as hs
+from lupin_mcp.fleet_cap_ini_io import BLOCK_ENV as CONFIG_ENV
 from lupin_mcp import job_summary as js
 from lupin_mcp.reuse_needset.stage_c_score import lowest
 
 SCHEMA          = "jobs-summary/1"
+HOST_BLOCK_ENV  = "LUPIN_HOST_CONFIG_BLOCK"        # the settings block this host runs its jobs under
 MARK_PREFIX     = "prefix:"
 RUN_NOW_LOG     = "io/jobs/run-now.log"
 NOT_RUNNABLE    = "not_runnable"
@@ -376,6 +378,26 @@ def build_response( root, data, now, deps ):
     return { "schema": SCHEMA, "generated_at": now.isoformat(), "jobs": jobs, "reporting_off": off, "reporting_off_line": line }
 
 
+def on_host_block( values, environ ):
+    """
+    Put the host's settings block into the configuration arguments of a job's environment.
+
+    The registry names the Development block. A host that runs its jobs under another block says so in
+    LUPIN_HOST_CONFIG_BLOCK, in its cron.env.
+
+    Requires:
+        - values and environ are mappings of environment names to strings
+    Ensures:
+        - with LUPIN_HOST_CONFIG_BLOCK set in environ and configuration arguments in values, returns a
+          copy of values whose arguments name that block as config_block_id, the rest unchanged
+        - otherwise returns values itself
+    """
+    block = environ.get( HOST_BLOCK_ENV, "" ).strip()
+    if not block or CONFIG_ENV not in values: return values
+    kept = [ part for part in values[ CONFIG_ENV ].split() if not part.startswith( "config_block_id=" ) ]
+    return { **values, CONFIG_ENV: " ".join( [ *kept, f"config_block_id={block}" ] ) }
+
+
 def run_command( registry, ent, root, data, trigger, base_env=None, target=None ):
     """
     Build the argv and the environment of one run of a registry job.
@@ -385,6 +407,7 @@ def run_command( registry, ent, root, data, trigger, base_env=None, target=None 
         - target is None, or a checkout named on the command line, which wins over the row
     Ensures:
         - returns ( argv, env ): argv is run.argv expanded; env is base_env (default os.environ), then the registry's run_env, then the job's run.env, then LUPIN_JOB_TRIGGER set to trigger and LUPIN_JOB_NAME to the row's job
+        - a LUPIN_HOST_CONFIG_BLOCK in that environment decides the settings block, over the registry's
         - {data} and {code_health} are the target repo's folders (target_folders); {root}, {python} and {home} stay Lupin's
         - argv ends with --root and the checkout for a named target, else for a row that has a repo_root; a Lupin row has none, so its argv is unchanged
         - this is the one place Run now and the cron entry script both read a job's command from
@@ -394,12 +417,13 @@ def run_command( registry, ent, root, data, trigger, base_env=None, target=None 
     values = ( root, target_data, home, pip, deepily, checkout )
     env    = { **( os.environ if base_env is None else base_env ), **expand( registry[ "defaults" ][ "run_env" ], *values ), **expand( ent[ "run" ].get( "env", {} ), *values ),
                js.TRIGGER_ENV: trigger, js.JOB_NAME_ENV: ent[ "job" ] }
+    env  = on_host_block( env, env )
     flag = target if target is not None else ent.get( "repo_root" )
     argv = expand( ent[ "run" ][ "argv" ], *values )
     return argv if flag is None else [ *argv, "--root", flag ], env
 
 
-def bootstrap_env( registry, root ):
+def bootstrap_env( registry, root, environ=None ):
     """
     Pick the registry settings a process needs before it can find the data folder.
 
@@ -408,9 +432,11 @@ def bootstrap_env( registry, root ):
     Ensures:
         - returns the defaults.run_env entries whose value names neither {data} nor {deepily_data}, expanded with the root, home and planning-is-prompting paths
         - these are the settings (for example LUPIN_CONFIG_MGR_CLI_ARGS) the configuration manager reads when data_dir runs, so cron needs no copy of them in the shell
+        - a LUPIN_HOST_CONFIG_BLOCK in environ (default os.environ) decides the settings block
     """
     home, pip = home_and_pip( root )
-    return { name: expand( value, root, "", home, pip, "" ) for name, value in registry[ "defaults" ][ "run_env" ].items() if "{data}" not in value and "{deepily_data}" not in value }
+    values    = { name: expand( value, root, "", home, pip, "" ) for name, value in registry[ "defaults" ][ "run_env" ].items() if "{data}" not in value and "{deepily_data}" not in value }
+    return on_host_block( values, os.environ if environ is None else environ )
 
 
 def send_to_host( root, job, target, deps, now ):

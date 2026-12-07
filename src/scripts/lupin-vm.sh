@@ -1217,6 +1217,8 @@ if grep -Fxq $TEST_REST_SERVICE <<< \"\$all_names\"; then
 else
   echo 'overlay $TEST_REST_SERVICE is not on this VM; skipped'
 fi
+echo '== settings block the host cron jobs read =='
+bash src/scripts/lib/set-host-config-block.sh $COMPOSE_FILE || echo 'WARN: the host settings block was not written (above), so cron jobs keep reading the Development switches'
 echo '== install git hooks (pre-commit, pre-push) =='
 bash src/scripts/install-git-hooks.sh || echo 'WARN: git hook install reported a problem (above); the post-deploy preflight below will say which hook is missing'
 echo '== [4/4] POST-deploy preflight (--phase post) =='

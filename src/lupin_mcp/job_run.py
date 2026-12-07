@@ -432,7 +432,8 @@ def main( argv=None, environ=None, runner=stream_run, config=None ):
     data_dir    = runtime.paths.data_dir
     if config is None:
         ConfigurationManager = runtime.configuration_manager.ConfigurationManager
-        if "LUPIN_CONFIG_MGR_CLI_ARGS" not in environ: environ.update( bootstrap_env( registry, root ) )
+        if "LUPIN_CONFIG_MGR_CLI_ARGS" not in environ: environ.update( bootstrap_env( registry, root, environ ) )
+        environ.update( runtime.job_service.on_host_block( environ, environ ) )    # a cron line may carry the registry's block: the host's own wins, or its switch is never read
         with contextlib.redirect_stdout( io.StringIO() ):      # the manager prints a startup banner that silent=True does not cover, and it would fill every cron log
             config = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS", silent=True, mute_splainer=True )
     if not switched_on( entry, config ):
@@ -443,7 +444,7 @@ def main( argv=None, environ=None, runner=stream_run, config=None ):
         js.write_summary( jr.resolve_path( entry[ "summary_path" ], root, target_data, checkout ), args.job, attempt )      # a disabled run is a run: the job reads as off, never overdue
         print( f"job_run: job {args.job} is switched off: INI key '{entry[ 'enabled_key' ]}' is false, so nothing ran" )
         return 0
-    if args.from_registry and not command: environ.update( bootstrap_env( registry, root ) )    # data_dir reads the configuration manager's settings, so they come first
+    if args.from_registry and not command: environ.update( bootstrap_env( registry, root, environ ) )    # data_dir reads the configuration manager's settings, so they come first
     data = data_dir( root )
     checkout, target_data = target_folders( entry, root, data, args.root )
     if args.from_registry and not command:
