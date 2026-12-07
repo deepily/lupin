@@ -61,7 +61,7 @@ import subprocess
 import sys
 import uuid
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from cosa.agents.heartbeat_arbiter.self_respin_observer import (
     build_marker_dict, missing_marker_fields, _parse_iso )
@@ -118,13 +118,19 @@ class SelfRespinResult:
     `warnings` carries the SELF-DIAGNOSIS lines (row b5035039): things that are wrong
     with the PROCESS that just scheduled the clear, not with the clear itself. They
     never change `status` — see stale_module_warning for why the failure mode here is
-    warn-and-proceed, never refuse."""
+    warn-and-proceed, never refuse.
+
+    `manager_model` is what a spawned manager would get (None for a worker seat) and
+    `running_model` is what wrote this seat's latest turn. Reporting only: the seat
+    keeps the model it is running."""
     status             : str                 # "scheduled" | "declined" | "aborted"
     reason             : str
     marker_path        : "str | None" = None
     fire_token_path    : "str | None" = None
     expected_return_by : "str | None" = None
     warnings           : list         = field( default_factory=list )
+    manager_model      : "str | None" = None
+    running_model      : "str | None" = None
 
 
 # ---------------------------------------------------------------------------
@@ -1290,6 +1296,7 @@ def self_respin_from_bridge(
     pressure_fn,
     wake_nonce_fn        = None,
     perform_fn           = perform_self_respin,
+    models_fn            = None,
 ):
     """
     Resolve THIS seat's own identity + pre-clear pressure, then run the verb.
@@ -1305,12 +1312,16 @@ def self_respin_from_bridge(
           own context-pressure `status`/pct at fire time (best-effort; the caller's
           live default is fine when the sensor is unreachable)
         - perform_fn is perform_self_respin (or a test double)
+        - models_fn( session_id ) returns ( manager_model, running_model ), either may be
+          None; with models_fn None neither is reported
 
     Ensures:
         - returns a SelfRespinResult
         - a bridge that yields no session id ⇒ aborted (never a blind clear)
         - session_id is NEVER read from a caller argument
         - never raises on an identity/pressure seam that returns cleanly
+        - the result of a run that reached perform_fn carries both models; they are reported
+          only, and change nothing about what is scheduled
     """
     session_id, persona = identity_fn()
     if not session_id:
@@ -1318,7 +1329,8 @@ def self_respin_from_bridge(
 
     pre_clear_status, pre_clear_pct = pressure_fn( persona )
     wake_nonce = ( wake_nonce_fn or ( lambda: str( uuid.uuid4() ) ) )()   # mint the proof nonce THIS cycle
-    return perform_fn(
+    manager_model, running_model = models_fn( session_id ) if models_fn is not None else ( None, None )
+    result = perform_fn(
         session_id,
         persona              = persona,
         memento_path         = memento_path,
@@ -1329,6 +1341,7 @@ def self_respin_from_bridge(
         cycle_window_seconds = cycle_window_seconds,
         wake_nonce           = wake_nonce,   # the seat must echo this in its wake proof (GAP 1 + consumer proof)
     )
+    return replace( result, manager_model=manager_model, running_model=running_model )
 
 
 def resolve_identity_from_cc_meta( cc_meta, fallback_sid ):
