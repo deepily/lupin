@@ -30,6 +30,8 @@ Usage:
 Exit codes: 0 finished clean; 1 a server could not be used this pass; 2 a message was refused for good.
 3 means switched off (`cron job vm-dm-relay enabled` is not true); 4 means another run holds the lock.
 5 means the state file is there but cannot be read; nothing is posted until a person repairs it.
+6 means only the test VM could not be reached, such as while it is stopped. The job counts that as a clean
+run, because it starts every minute; each waiting sender is still told why.
 """
 import argparse
 import http.client
@@ -78,6 +80,7 @@ EXIT_REFUSALS    = 2
 EXIT_DISABLED    = 3
 EXIT_LOCKED      = 4
 EXIT_BAD_STATE   = 5
+EXIT_VM_AWAY     = 6
 
 
 class RelayError( RuntimeError ):
@@ -441,13 +444,14 @@ def forget_old( state, now ):
     state[ "ledger" ] = dict( prune_window( state[ "ledger" ].items(), now, RETENTION.total_seconds(), stamp=stamp, strict=True ) )
 
 
-def run_pass( hosts, vm_reason, state_path, seen_fn, tag, now, out, call=call_api ):
+def run_pass( hosts, vm_reason, state_path, seen_fn, tag, now, out, call=call_api, vm_away=False ):
     """
     One pass: check both servers, take their mail, deliver it, then check receipts.
 
     Requires:
         - hosts is { DEV: server, VM: server or None }; vm_reason says why VM is None
         - now is the pass's start, an aware datetime
+        - vm_away is True when VM is None because its key or tunnel failed
 
     Ensures:
         - a state file that exists but is not a JSON object returns EXIT_BAD_STATE with the file left as it is;
@@ -456,8 +460,9 @@ def run_pass( hosts, vm_reason, state_path, seen_fn, tag, now, out, call=call_ap
         - the VM's seat names are written to the state's "rosters", which the dev server reads for its hint
         - the state file is written before and after every post
         - prints `vm dm relay: queued N, refused N` and each unusable server's reason
-        - returns EXIT_UNREACHABLE when a server could not be used, else EXIT_REFUSALS when a message was
-          refused for good, else EXIT_OK
+        - returns EXIT_VM_AWAY when vm_away and the VM was the only server that could not be used; else
+          EXIT_UNREACHABLE when a server could not be used, else EXIT_REFUSALS when a message was refused for
+          good, else EXIT_OK
     """
     state = load_json_dict( state_path, default=None )
     if state is None and os.path.lexists( state_path ):
@@ -487,7 +492,7 @@ def run_pass( hosts, vm_reason, state_path, seen_fn, tag, now, out, call=call_ap
     save()
     for reason in problems.values(): out.write( f"vm dm relay: {reason}\n" )
     out.write( f"vm dm relay: queued {sum( 1 for e in state[ 'ledger' ].values() if e[ 'rung' ] == 1 and 'failed' not in e )}, refused {refused}\n" )
-    if problems: return EXIT_UNREACHABLE
+    if problems: return EXIT_VM_AWAY if vm_away and list( problems ) == [ VM ] else EXIT_UNREACHABLE
     return EXIT_REFUSALS if refused else EXIT_OK
 
 
@@ -500,7 +505,7 @@ def main( argv=None, out=None, environ=None, reader=None, root=None, call=call_a
         - returns EXIT_LOCKED when another pass holds the lock
         - returns EXIT_UNREACHABLE with the reason printed when there is no dev key
         - when the VM's environment, key or tunnel fails, still runs a dev-only pass, so senders learn why
-          their messages are waiting
+          their messages are waiting; a failed key read or tunnel is EXIT_VM_AWAY, a missing GCP project is not
         - otherwise returns run_pass's exit code
 
     Raises:
@@ -526,15 +531,17 @@ def main( argv=None, out=None, environ=None, reader=None, root=None, call=call_a
                 return EXIT_UNREACHABLE
         dev   = ( copier.DEV_API_BASE, dev_key )
         now = clock() if clock else datetime.now( timezone.utc )
+        away = False
         try:
             script, env = vm_env( environ, root )
+            away        = True
             key         = vm_key( settings[ "key_file" ], script, env, runner )
             with tunnel( settings[ "port" ], script, env ):
                 hosts   = { DEV: dev, VM: ( f"http://127.0.0.1:{settings[ 'port' ]}", key ) }
                 seen_fn = lambda session, ids: read_seen( session, ids, settings[ "seen_dir" ], script, env, runner )
                 return run_pass( hosts, None, state_path, seen_fn, settings[ "tag" ], now, out, call )
         except VmAccessError as e:
-            return run_pass( { DEV: dev, VM: None }, f"{VM} cannot be reached: {e}", state_path, None, settings[ "tag" ], now, out, call )
+            return run_pass( { DEV: dev, VM: None }, f"{VM} cannot be reached: {e}", state_path, None, settings[ "tag" ], now, out, call, vm_away=away )
 
 
 if __name__ == "__main__":  # pragma: no cover - thin process entry, main() is tested

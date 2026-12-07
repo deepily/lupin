@@ -1345,8 +1345,10 @@
       "lock_path": "{data}/vm-dm-relay/run.lock",
       "clean_exit_codes": [
         0,
+        2,
         3,
-        4
+        4,
+        6
       ],
       "evidence": [
         {

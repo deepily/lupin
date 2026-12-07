@@ -9,6 +9,7 @@ import http.client
 import io
 import json
 import os
+import pathlib
 import subprocess
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -501,8 +502,25 @@ def test_main_still_runs_a_dev_only_pass_when_the_vm_cannot_be_reached( tmp_path
     def call( server, method, path, params=None, payload=None ):
         return world.dev.call( method, path, params, payload )
     def tunnel( port, script, env ): raise VmAccessError( "the tunnel did not open" )
-    assert _main( tmp_path, monkeypatch, out, call=call, tunnel=tunnel ) == relay.EXIT_UNREACHABLE
+    assert _main( tmp_path, monkeypatch, out, call=call, tunnel=tunnel ) == relay.EXIT_VM_AWAY
     assert "test-vm cannot be reached: the tunnel did not open" in out.getvalue() and "queued 1" in out.getvalue()
+
+
+def test_a_stopped_vm_is_a_clean_job_run_and_any_other_fault_is_not( tmp_path, monkeypatch ):
+    registry = json.loads( ( pathlib.Path( relay.__file__ ).parents[ 1 ] / "conf" / "job-registry.json" ).read_text() )
+    clean    = next( j for j in registry[ "jobs" ] if j[ "job" ] == "vm-dm-relay" )[ "clean_exit_codes" ]
+    assert clean == [ 0, relay.EXIT_REFUSALS, relay.EXIT_DISABLED, relay.EXIT_LOCKED, relay.EXIT_VM_AWAY ]
+    assert relay.EXIT_UNREACHABLE not in clean and relay.EXIT_BAD_STATE not in clean
+    world = World( tmp_path )
+    def dev_up( server, method, path, params=None, payload=None ): return world.dev.call( method, path, params, payload )
+    def dev_down( server, method, path, params=None, payload=None ): return None, { "error": "down" }
+    def no_tunnel( port, script, env ): raise VmAccessError( "no" )
+    stopped = runner_answering( returncode=1, stderr="instance is not running" )
+    assert _main( tmp_path, monkeypatch, io.StringIO(), call=dev_up, runner=stopped ) == relay.EXIT_VM_AWAY
+    assert _main( tmp_path, monkeypatch, io.StringIO(), call=dev_down, tunnel=no_tunnel ) == relay.EXIT_UNREACHABLE
+    def no_project( environ, root=None ): raise VmAccessError( "no GCP project" )
+    monkeypatch.setattr( relay, "vm_env", no_project )
+    assert _main( tmp_path, monkeypatch, io.StringIO(), call=dev_up ) == relay.EXIT_UNREACHABLE
 
 
 def test_main_loads_the_dev_key_and_says_why_when_there_is_none( tmp_path, monkeypatch ):
