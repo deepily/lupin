@@ -88,7 +88,7 @@ class TestFixExpediterJob( AgenticJobBase ):
             original_pytest_args: Original pytest args (for the validation rerun)
             dry_run: Simulate execution without making changes
             lead_model_override:   Optional per-invocation override of the TFE
-                                   lead model (e.g. "claude-sonnet-4-6" for E2E
+                                   lead model (e.g. "sonnet" for E2E
                                    --cheap runs). Applied after config.from_config
                                    loads INI defaults. None = use INI value.
             worker_model_override: Optional per-invocation override of the TFE

@@ -43,7 +43,7 @@ from cosa.agents.tfe_to_cc.prompts.output_contract import (
 
 
 CONTAINER        = "lupin-rest-test"
-DEFAULT_MODEL    = "claude-sonnet-4-6"    # production default (matrix 23-* winner 2026-04-20: 5× Opus on this workload); override via --model
+DEFAULT_MODEL    = "claude-sonnet-4-6"    # production default (matrix 23-* winner: 5× Opus on this workload); override via --model  # model-literal: measured live-run harness pinned to one model
 DEFAULT_EFFORT   = "high"                 # extended-thinking effort; override via --effort (low/medium/high/xhigh/max/none)
 MAX_TURNS        = 200                    # coordinator budget; subagents have their own internal budgets
 WALL_CLOCK_LIMIT = 3600                   # 1 hour — user is watching a movie
@@ -706,7 +706,7 @@ def main() -> int:
         "--model",
         default=DEFAULT_MODEL,
         help=f"Claude model for coordinator + subagents (default: {DEFAULT_MODEL}). "
-             "Accepts full IDs (claude-opus-4-7) or aliases (opus / sonnet / haiku).",
+             "Accepts full IDs (claude-opus-4-7) or aliases (opus / sonnet / haiku).",  # model-literal: measured live-run harness pinned to one model
     )
     parser.add_argument(
         "--effort",

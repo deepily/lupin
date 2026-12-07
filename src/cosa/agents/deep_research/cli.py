@@ -94,14 +94,14 @@ Examples:
         "--lead-model",
         type=str,
         default=None,
-        help="Model for lead agent (default: claude-opus-4-6)"
+        help="Model for lead agent (default: INI `deep research lead model`)"
     )
 
     parser.add_argument(
         "--subagent-model",
         type=str,
         default=None,
-        help="Model for subagents (default: claude-sonnet-4-6)"
+        help="Model for subagents (default: INI `deep research subagent model`)"
     )
 
     parser.add_argument(

@@ -120,7 +120,7 @@ def print_emit( project_id, vertex_location, dataset ):
         - prints the subject command before the canary command, because the subject must be fired before the canary
     """
     subject = mint_sentinel()     # L0 — gpt-oss-120b-maas. FIRED FIRST.
-    canary  = mint_sentinel()     # L2 — claude-opus-4-8 @ global. Fired second.
+    canary  = mint_sentinel()     # L2 — claude-opus-4-8 @ global. Fired second.  # model-literal: canary is defined by the model Vertex serves
     control = mint_sentinel()     # L1 — the readout positive control.
 
     # The two publishers are reached by DIFFERENT surfaces, and conflating them would emit a runbook
@@ -153,11 +153,11 @@ def print_emit( project_id, vertex_location, dataset ):
     print( "             this one observation cannot separate. Report the privacy answer; leave the" )
     print( "             mechanism OPEN rather than inventing which of the two explained it.\n" )
 
-    print( "=== L2 — CANARY: claude-opus-4-8 @ global. FIRE THIS SECOND. (~$0.01) ===" )
+    print( "=== L2 — CANARY: claude-opus-4-8 @ global. FIRE THIS SECOND. (~$0.01) ===" )  # model-literal: canary is defined by the model Vertex serves
     print( "Proves AC-D7 (DATA ARRIVES), and is the canary that makes L0's silence admissible.\n" )
     print( f"  sentinel : {canary}" )
     print( f"  prompt   : {PROBE_PROMPT.format( sentinel=canary )}" )
-    print( f"  endpoint : {raw_predict.format( publisher='anthropic', model='claude-opus-4-8' )}" )
+    print( f"  endpoint : {raw_predict.format( publisher='anthropic', model='claude-opus-4-8' )}" )  # model-literal: canary is defined by the model Vertex serves
     print( "  NOTE     : :rawPredict is the ONLY certified region oracle. The publisher-model metadata" )
     print( "             GET and the MaaS openapi path are BOTH region-blind — neither may certify.\n" )
 

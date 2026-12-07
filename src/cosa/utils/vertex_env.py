@@ -38,7 +38,7 @@ VERTEX_REGION_ENV_KEY = "LUPIN_VERTEX_REGION"
 #
 # This module's docstring claimed it "enforces a constant certified once." It did
 # not. LUPIN_VERTEX_REGION=us-central1 composed cleanly and exited 0 — the DEAD
-# region, where claude-opus-4-8 is NOT SERVABLE (rawPredict -> 400). I wrote the
+# region, where claude-opus-4-8 is not servable (rawPredict -> 400). I wrote the  # model-literal: ids Vertex was measured to serve
 # certify-vs-enforce doctrine and then shipped a module that did neither.
 #
 # A region may appear here ONLY after a rawPredict returned 200 from it. Not a
@@ -123,7 +123,7 @@ VERTEX_REGION_CERTIFICATIONS = {
         "oracle"   : "rawPredict",
         "evidence" : (
             "POST .../locations/global/publishers/anthropic/models/"
-            "claude-opus-4-8:rawPredict -> 200 (2026-07-13)"
+            "claude-opus-4-8:rawPredict -> 200 (2026-07-13)"  # model-literal: ids Vertex was measured to serve
         ),
     },
 }
@@ -337,10 +337,10 @@ VERTEX_SESSION_KEYS = (
 )
 
 # Model pins. Each id was tried once with `claude -p --model <id>` on the test VM (region global).
-# Served: claude-opus-4-8, claude-opus-5, claude-sonnet-5-5.
-# Answered 404: claude-sonnet-4-6, claude-sonnet-4-5, claude-sonnet-4-5@20250929,
-# claude-sonnet-4@20250514, claude-haiku-4-5, claude-haiku-4-5@20251001, claude-haiku-5-5,
-# claude-opus-4-5, claude-opus-4-6 and claude-opus-4-7.
+# Served: claude-opus-4-8, claude-opus-5, claude-sonnet-5-5.  # model-literal: ids Vertex was measured to serve
+# Answered 404: claude-sonnet-4-6, claude-sonnet-4-5, claude-sonnet-4-5@20250929,  # model-literal: ids Vertex was measured to serve
+# claude-sonnet-4@20250514, claude-haiku-4-5, claude-haiku-4-5@20251001, claude-haiku-5-5,  # model-literal: ids Vertex was measured to serve
+# claude-opus-4-5, claude-opus-4-6 and claude-opus-4-7.  # model-literal: ids Vertex was measured to serve
 # No haiku id is served, so the haiku slot uses the served sonnet.
 # Dated snapshots use an "@" version separator on Vertex — not the
 # hyphenated first-party form. Without the pins, the `opus` alias resolves to an
@@ -348,9 +348,9 @@ VERTEX_SESSION_KEYS = (
 # is why ASSERTABLE_MODEL_OVERRIDES is compared against it. A pin you can override
 # from the environment is a preference, not a pin.
 MODEL_PINS = {
-    "ANTHROPIC_DEFAULT_OPUS_MODEL"   : "claude-opus-4-8",
-    "ANTHROPIC_DEFAULT_SONNET_MODEL" : "claude-sonnet-5-5",
-    "ANTHROPIC_DEFAULT_HAIKU_MODEL"  : "claude-sonnet-5-5",
+    "ANTHROPIC_DEFAULT_OPUS_MODEL"   : "claude-opus-4-8",  # model-literal: ids Vertex was measured to serve
+    "ANTHROPIC_DEFAULT_SONNET_MODEL" : "claude-sonnet-5-5",  # model-literal: ids Vertex was measured to serve
+    "ANTHROPIC_DEFAULT_HAIKU_MODEL"  : "claude-sonnet-5-5",  # model-literal: ids Vertex was measured to serve
 }
 
 # P0 — THE SCRUB ATE THE FEATURE. The set a pane must be cleansed of DEPENDS ON THE PATH,
@@ -622,7 +622,7 @@ def assert_model_pin_agreement( env ):
     """
     Refuse to launch when a model override disagrees with the pin it would defeat.
 
-    An override that agrees with its pin is harmless (ANTHROPIC_MODEL=claude-opus-4-8 is what the pin asks for). Banning it outright would be a guard that fires on a valid configuration, the same defect as for the project variables.
+    An override that agrees with its pin is harmless (an ANTHROPIC_MODEL equal to the pinned Opus id is what the pin asks for). Banning it outright would be a guard that fires on a valid configuration, the same defect as for the project variables.
 
     Requires:
         - env is a mapping
@@ -869,7 +869,7 @@ def quick_smoke_test():
     composed = compose_vertex_env( env=base )
     assert composed[ "CLOUD_ML_REGION" ]             == "global"
     assert composed[ "ANTHROPIC_VERTEX_PROJECT_ID" ] == "proj-x"
-    assert composed[ "ANTHROPIC_DEFAULT_HAIKU_MODEL" ] == "claude-sonnet-5-5"
+    assert composed[ "ANTHROPIC_DEFAULT_HAIKU_MODEL" ] == "claude-sonnet-5-5"  # model-literal: ids Vertex was measured to serve
     print( "✓ composes the happy path" )
 
     for hostile in ( "VERTEX_REGION_CLAUDE_4_8_OPUS", "GOOGLE_APPLICATION_CREDENTIALS", "ANTHROPIC_MODEL" ):

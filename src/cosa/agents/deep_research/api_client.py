@@ -599,7 +599,7 @@ def quick_smoke_test():
         print( "Testing APIResponse dataclass..." )
         response = APIResponse(
             content       = "Test content",
-            model         = "claude-sonnet-4-6",
+            model         = "claude-sonnet-4-6",  # model-literal: smoke-test fixture naming a response model
             input_tokens  = 100,
             output_tokens = 50,
             stop_reason   = "end_turn",
