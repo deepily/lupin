@@ -1520,6 +1520,9 @@ def _apply_transition_under_lock( session, repo, item, task_id, payload, backgro
     # validated is the value persisted.
     blocked_by = _canon_blocked_by( payload.blocked_by )
 
+    # The ticket copier closing a test-VM original (row 311aac51). Asked once; it skips the approval gates below.
+    vm_close = rules.is_vm_propagator_close( payload.actor, payload.to_status, payload.receipt_refs, item.origin_ref, payload.reason )
+
     # Structural rules first (shape), then the DB-backed liveness gate below (row
     # 00a6bde2). Order matters: a malformed ref must report as malformed, not as
     # an unresolvable id — the shape error is the one the caller can act on.
@@ -1539,7 +1542,14 @@ def _apply_transition_under_lock( session, repo, item, task_id, payload, backgro
         # item) keeps task_store_rules free of any model import.
         current_blocked_by    = item.blocked_by,
         current_next_chase_ts = item.next_chase_ts,
+        vm_close              = vm_close,
     ) )
+
+    if not vm_close and isinstance( payload.receipt_refs, dict ) and rules.DEV_ROW_RECEIPT_KEY in payload.receipt_refs:
+        raise HTTPException(
+            status_code = 403,
+            detail      = f"The '{rules.DEV_ROW_RECEIPT_KEY}' receipt belongs to the ticket copier closing a test-VM original, and to nothing else.",
+        )
 
     # ->blocked onto a dead edge (row 00a6bde2). Runs on the SAME row-locked
     # transaction as the status validation, so the blocker statuses read here are
@@ -1676,7 +1686,7 @@ def _apply_transition_under_lock( session, repo, item, task_id, payload, backgro
         # The server's own resolved id replaces whatever the caller typed, like the attestations above.
         recorded_receipt_refs = { **recorded_receipt_refs, rules.APPROVAL_CARD_KEY: str( unpark_card_id ) }
 
-    approval_refusal = approval.refusal_for_admission(
+    approval_refusal = None if vm_close else approval.refusal_for_admission(
         from_status       = item.status,
         to_status         = payload.to_status,
         actor             = payload.actor,
@@ -1745,7 +1755,7 @@ def _apply_transition_under_lock( session, repo, item, task_id, payload, backgro
     if ( admission_window > 0
          and item.status == approval.NOT_APPROVED_STATUS
          and payload.to_status != approval.NOT_APPROVED_STATUS
-         and not manager_close ):
+         and not manager_close and not vm_close ):
         batch_refusal = approval.refusal_for_batch(
             actor             = payload.actor,
             account_persona   = approval.approver_persona_for_account( account_email ),
@@ -1798,7 +1808,7 @@ def _apply_transition_under_lock( session, repo, item, task_id, payload, backgro
     if ( approval.get_enforcement_active()
          and item.status == approval.NOT_APPROVED_STATUS
          and payload.to_status != approval.NOT_APPROVED_STATUS
-         and not manager_close ):
+         and not manager_close and not vm_close ):
         # 🔴 THE ACCOUNT REACHES BOTH DOORS, NOT JUST THE FIRST (row 998c7529).
         # Handing it only to the approver allowlist is what left Rick refused by
         # THIS gate after that one had already let him through: a browser resolves
@@ -1930,6 +1940,10 @@ def _apply_transition_under_lock( session, repo, item, task_id, payload, backgro
         transition_reason = ( f"promoted to {payload.promote_priority} (was {item.priority}) by the operator login "
                               f"{identity_for_account( account_email )}" + ( f" · {transition_reason}" if transition_reason else "" ) )
         item.priority = payload.promote_priority
+
+    if vm_close:
+        print( f"[task-store] vm-propagator close used by {payload.actor}: {task_id} {item.status}->{payload.to_status}, "
+               f"dev row {payload.receipt_refs[ rules.DEV_ROW_RECEIPT_KEY ]}" )
 
     event = repo.apply_transition(
         item          = item,
