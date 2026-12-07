@@ -6,7 +6,7 @@ pins:
   - lupin_mcp.duplicate_check_daily.read_last_success@0ce5369a97
   - lupin_mcp.duplicate_check_daily.window_of@b87fc88823
   - lupin_mcp.duplicate_check_daily.changes@69474b63bc
-  - lupin_mcp.duplicate_check_daily.changed_files@a3d0333339
+  - lupin_mcp.duplicate_check_daily.changed_files@e103693e35
   - lupin_mcp.duplicate_check_daily.old_paths@44460499c8
   - lupin_mcp.duplicate_check_daily.new_definitions@a67248217d
   - lupin_mcp.duplicate_check_daily.definitions_held_at_start@08bf9ed360
@@ -24,7 +24,7 @@ The first half of `lupin_mcp.duplicate_check_daily`: which commits a run judges,
 ## What it does
 - `git( root, *args )` returns the stripped stdout. It raises `RuntimeError` naming the command when git fails.
 - `read_last_success( folder )` returns the parsed `last-success.json`, or None when there is none.
-- `window_of( root, last, now, branch, hours )` ends at the tip of `main`. It starts at the last good commit, else at the newest commit older than 24 hours, else at the first commit.
+- `window_of( root, last, now, branch, hours )` ends at the tip of `branch`. It starts at the last good commit, else at the newest commit older than 24 hours, else at the first commit.
 - Its `commits` are those after the start up to the end on the first-parent line, oldest first.
 - `changes( root, window )` returns `( old path, new path )` for each added, modified or renamed file. Old is None for an added file. A deleted file is not listed.
 - `changed_files( root, window, config=None )` is the sorted new paths of the files in the repo's judged languages. The INI key is `duplicate check languages`, and blank keeps Python and script. With `index source dirs`, `index exclude` or `index exclude files` set it keeps only the files the symbol index holds. `old_paths` maps each renamed file to the path it had at the start.
