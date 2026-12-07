@@ -2,7 +2,7 @@
 capability: reuse-run-harness-worktree
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - lupin_mcp.reuse_harness.worktree.Worktrees@1508294a96
+  - lupin_mcp.reuse_harness.worktree.Worktrees@a8ce108910
   - lupin_mcp.reuse_harness.worktree.Worktrees.create@1f8b63b0d8
   - lupin_mcp.reuse_harness.worktree.Worktrees.remove@0d83c693c1
   - lupin_mcp.reuse_harness.worktree.Worktrees.client_entries@f5937877a2
@@ -16,7 +16,7 @@ This page covers the tree each run builds in. See [[reuse-run-harness]] for the 
 ## What a run is given
 - `create` cuts a detached tree at the frozen sha under `.claude/worktrees/`.
 - It runs the shared venv and artifact provisioners. A provisioner that does not answer `ok` removes the tree and refuses with `WORKTREE_NOT_READY`.
-- It empties `src/lupin_app/static`, the client folder, then removes the arm's paths. A remove path that leaves the tree is refused.
+- It empties `src/lupin_app/static`, the client folder, then removes the arm's paths. A remove path that leaves the tree is refused. A remove path that is a symlink is deleted itself, and what it names is kept.
 - The arm without the tools has no `.claude/skills/reuse-reviewer` folder.
 
 ## What it keeps
