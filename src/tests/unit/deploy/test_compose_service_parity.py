@@ -242,12 +242,18 @@ KNOWN_DIVERGENT_MOUNTS = {
         "cloud-gpu" : "2026-09-28 — same; the VM has no gcloud user login to mount.",
     },
     # ── the reuse-review data folder (row d3f71441, 2026-10-15) ──────────────
-    # The candidate search reads vectors that the build driver writes on the dev host. The cloud leg
-    # has no such folder and no caller that sends a host path to it, so it neither mounts the folder
-    # nor names it. LUPIN_REUSE_REVIEW_DATA_ROOT below is this mount's partner and carries the same scope.
+    # The candidate search reads vectors at the HOST's own path, so each machine mounts its own folder:
+    # the dev services under /mnt/DATA01, the cloud service under /mnt/lupin-data (row da98554a).
     "/mnt/DATA01/include/www.deepily.ai/projects-data/lupin/reuse-review": {
-        "cloud-gpu" : "2026-10-15 — the vectors live on the dev host, which the VM cannot see; "
-                      "no caller sends it a host vectors path (row d3f71441).",
+        "cloud-gpu" : "2026-10-15 — the dev host's path; the VM mounts its own below (rows d3f71441, da98554a).",
+    },
+    "/mnt/lupin-data/projects-data/lupin/reuse-review": {
+        "dev-dev"   : "2026-12-07 — the VM's own path; dev mounts its own above (row da98554a).",
+        "dev-test"  : "2026-12-07 — same.",
+    },
+    "/mnt/lupin-data/projects-data/unified-headless-wrapper-builder/reuse-review": {
+        "dev-dev"   : "2026-12-07 — the builder kernel's code health runs on the VM only (row da98554a).",
+        "dev-test"  : "2026-12-07 — same.",
     },
     # ── the code-health data folder (row 6fd6fc0c, b9d881a53, 2026-11-11) ────
     # The duplicate check's run history, job summary, lock and daily log live here, written by the
@@ -309,12 +315,6 @@ KNOWN_DIVERGENT_ENV = {
     "ANTHROPIC_DEFAULT_HAIKU_MODEL": {
         "dev-dev"   : "2026-10-28 — see CLAUDE_CODE_USE_VERTEX (row 3ed25e12).",
         "dev-test"  : "2026-10-28 — same.",
-    },
-    "LUPIN_REUSE_REVIEW_DATA_ROOT": {
-        "cloud-gpu" : "2026-10-15 — the partner of the reuse-review mount, which the VM does not take (row d3f71441).",
-    },
-    "LUPIN_REUSE_REVIEW_EXTRA_ROOTS": {
-        "cloud-gpu" : "2026-11-29 — the partner of the mobile reuse-review mount, which the VM does not take (row cd346217).",
     },
     "LUPIN_DART": {
         "dev-dev"   : "2026-12-05 — the partner of the /home/rruiz/.pub-cache mount: only the :8000 container runs a Dart repo's reuse gate (row c8b7ce14).",
