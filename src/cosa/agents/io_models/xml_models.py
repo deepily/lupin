@@ -2407,7 +2407,7 @@ class ConfirmationResponse( BaseXMLModel ):
         <decision>yes</decision>
     </response>
     
-    Used by confirmation-yes-no.txt template.
+    No prompt template uses it.
     """
     
     decision: Literal["yes", "no", "ambiguous"] = Field( 
@@ -2420,8 +2420,8 @@ class ConfirmationResponse( BaseXMLModel ):
         """
         Get example instance for prompt templates.
         
-        Returns a confirmation response example that matches the expected
-        XML structure for the confirmation-yes-no.txt template.
+        Returns a confirmation response example that matches the model's
+        XML structure.
         
         Shows all three valid options in XML comments.
         """

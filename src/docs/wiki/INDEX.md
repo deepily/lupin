@@ -613,7 +613,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[rest-data-v2-routing]] — the command registry, router client and prompt generator, and the request bearer token. `cosa.rest.v2` (registry, router_client, router_prompt_generator, request_context)
 - [[rest-data-v2-cache-and-sources]] — V2Cache, StageTrace, the near-match guard and source-document validation. `cosa.rest.v2` (cache, trace, near_match_guard, source_document)
 - [[agent-feedback-and-project-utils]] — Approval and rejection reading, project detection, Claude Code job notifications. `cosa.agents` (claude_code, utils)
-- [[agent-small-agents-and-helpers]] — Calendar, date-time and todo agents, runnable code, confirmation dialog, id generator. `cosa.agents` (agent_base, calendaring_agent, confirmation_dialog, date_and_time_agent, receptionist_agent, runnable_code, todo_list_agent, two_word_id_generator)
+- [[agent-small-agents-and-helpers]] — Calendar, date-time and todo agents, runnable code, id generator. `cosa.agents` (agent_base, calendaring_agent, date_and_time_agent, receptionist_agent, runnable_code, todo_list_agent, two_word_id_generator)
 - [[agent-voice-io-functions]] — Voice-first questions with terminal fallback, mode and job id switches. `cosa.agents` (utils)
 - [[bfe-data-model]] — Bug fix expediter state records, dead-job packaging and config. `cosa.agents` (bug_fix_expediter)
 - [[bfe-prompts-and-voice]] — Bug fix expediter agent prompts and voice and notify wrappers. `cosa.agents` (bug_fix_expediter)
