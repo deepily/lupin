@@ -5,7 +5,7 @@ pins:
   - cosa.agents.heartbeat_arbiter.fleet_data_model.build_fleet_view@9ec632a963
   - cosa.agents.heartbeat_arbiter.fleet_render.build_snapshot@f05340d995
   - cosa.agents.heartbeat_arbiter.fleet_render.carry_forward_lineage@4587d703b1
-  - cosa.agents.heartbeat_arbiter.fleet_render.compute_liveness@edf8ce8862
+  - cosa.agents.heartbeat_arbiter.fleet_render.compute_liveness@2788724a12
   - cosa.agents.heartbeat_arbiter.fleet_render.frame_signature@454cbc6423
   - cosa.agents.heartbeat_arbiter.fleet_render.prune_offline_rows@2d7979e886
   - cosa.agents.heartbeat_arbiter.fleet_render.render_fleet_table@808b4fd2ed

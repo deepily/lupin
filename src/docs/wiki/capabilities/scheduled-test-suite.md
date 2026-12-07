@@ -2,11 +2,11 @@
 capability: scheduled-test-suite
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - cosa.agents.test_suite.job.TestSuiteJob@acd2c0f815
+  - cosa.agents.test_suite.job.TestSuiteJob@13c0ffc7d1
   - cosa.agents.test_suite.job.TestSuiteJob.do_all@e22090c710
   - cosa.agents.test_suite.job.unknown_suite_names@9f548f8b52
   - cosa.agents.test_suite.job.BetweenSuiteResetError@d5be6190f9
-  - cosa.agents.test_suite.v2_client.submit_body@44eb514dad
+  - cosa.agents.test_suite.v2_client.submit_body@9c49240042
   - cosa.agents.test_suite.v2_client.read_reply@977acafd19
   - cosa.agents.test_suite.attestation.append_attestation@ea206219ee
   - cosa.agents.test_suite.attestation.verify_chain@8888b25752
@@ -16,7 +16,7 @@ pins:
 `TestSuiteJob` (`JOB_TYPE` `test_suite`) runs the project's test suites as a queue job. It starts each suite's shell script as a subprocess. The failures of a finished run are what [[fix-expediter-tfe]] repairs. Guide: `src/docs/agents/test-suite-scheduling-guide.md`.
 
 ## Submitting
-- The one door is `POST /api/v2/submit` with the command `agent router go to test suite`. `submit_body` builds the request, and `read_reply` reads the answer. The old `/api/test-suite/submit` door answers 410.
+- The one door is `POST /api/v2/submit` with the command `agent router go to test suite`. `submit_body` builds the request, and `read_reply` reads the answer. A `repo` other than lupin asks for [[test-suite-per-repo-merge-gates]]. The old `/api/test-suite/submit` door answers 410.
 - A refused submit is HTTP 200 with `status` `failed` and the cause in `error`. Only `status` `waiting` on a 2xx answer counts as accepted.
 - `unknown_suite_names` lists names that are not keys of `SUITE_SCRIPTS`. `e2e_ui` is a directory, not a suite.
 - `all` expands to `ALL_SUITE_COMPONENTS`: typecheck, stylelint, doclint, reuse, unit, cosa, coverage, typescript, smoke, docker_smoke, websocket, integration, e2e_a, e2e_b. Duplicates are dropped, first one wins.

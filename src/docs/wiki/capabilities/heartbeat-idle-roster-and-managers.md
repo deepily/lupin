@@ -3,7 +3,7 @@ capability: heartbeat-idle-roster-and-managers
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.agents.heartbeat_arbiter.idle_roster.build_roster@f5c5f5d63a
-  - cosa.agents.heartbeat_arbiter.idle_roster.classify_idle@8fc0fd18ad
+  - cosa.agents.heartbeat_arbiter.idle_roster.classify_idle@748c5c10ba
   - cosa.agents.heartbeat_arbiter.manager_resolver.find_manager_session_id@9ae0412872
   - cosa.agents.heartbeat_arbiter.manager_resolver.list_manager_session_ids@a9dbcd4471
   - cosa.agents.heartbeat_arbiter.manager_resolver.resolve_active_managers@d53e5628eb
