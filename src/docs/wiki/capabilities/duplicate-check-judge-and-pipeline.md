@@ -19,6 +19,8 @@ pins:
   - cosa.repo.duplicate_check.smoke.percentile@eb31d21753
   - cosa.repo.duplicate_check.smoke.write_record@1932406a34
   - cosa.repo.duplicate_check.smoke.configure_cli@7e271974b4
+  - cosa.repo.duplicate_check.judge.AgyBackend@8cd8807d2f
+  - cosa.repo.duplicate_check.judge.backend_for@bca7c6aa51
 ---
 # Duplicate checker: judge and scoring
 The judge makes one blind, ledgered model call per new definition and rules on each of its candidates.
@@ -27,6 +29,7 @@ The judge makes one blind, ledgered model call per new definition and rules on e
 - `rehomed( value, records )` points a ledgered ruling's candidates at the definitions the run holds now. The ledger key holds the candidates' text, not their ids, and an id carries its origin. So a function a daily run ruled on as `server` has a different id in the baseline run, where it is new. A candidate id the run holds stays. One that is that record's id under the other origin becomes the record's id. A ruling whose candidate is neither is dropped, because it names a definition the run does not hold. A value with no `rulings` comes back unchanged.
 - `ledger_binding` names what a ledger is bound to, so another binary or server is refused.
 - `MaxPlanBackend` uses bounded Claude Code, which has no temperature setting. `WorkServerBackend` uses Rick's work server and passes temperature 0.
+- `AgyBackend` sends the same prompts through agy and pins the binary when built. A call after the process left the agy transport raises `RuntimeError`. `backend_for( transport )` returns `MaxPlanBackend` for `claude`, `AgyBackend` for `agy`, and raises `ValueError` otherwise.
 - With `skip_breaching`, `judge_run` and `judge_all` leave a definition with a scrub token unjudged as `BLINDNESS_BREACH`. They also leave out a candidate that carries one. The cap is tested before a definition is blinded and before each prompt is built. The daily check sets it, and also sets `redact_tools` in the wiring for `judge_all`. A definition naming `check_exists` is then judged with the name replaced by `TOOLNAME`, and no longer stops the run.
 - The wiring may hold `same_language_only`, the repo's setting, which `judge_all` passes to the candidate stage; without it a candidate may be in another language ([[duplicate-check-candidates]]).
 - `judge_all` drops server definitions that carry a scrub token, then embeds the pool, picks each definition's candidates and judges them once. `breaching_ids` finds those definitions and returns only their sorted ids, with no count. `judge_all` returns the count and ids under `dropped`. The scorer and the proof both call `judge_all`.

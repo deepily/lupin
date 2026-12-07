@@ -2,7 +2,7 @@
 capability: repo-tools-symindex-vectors-status
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - cosa.repo.symindex.vector_status.read_stale_hours@6e7b2229bf
+  - cosa.repo.symindex.vector_status.read_stale_hours@1424cc7813
   - cosa.repo.symindex.vector_status.age_hours@7805d161b6
   - cosa.repo.symindex.vector_status.compute@b17f3dabb6
   - cosa.repo.symindex.vector_status.stale_row@0b455e1d02

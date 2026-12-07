@@ -2,7 +2,7 @@
 capability: repo-tools-seam-contracts
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - cosa.repo.symindex.spec.IndexSpec@8cb186ff48
+  - cosa.repo.symindex.spec.IndexSpec@4c5716a55d
   - cosa.repo.symindex.spec.detected_spec@7a0be26984
   - lupin_cli.claude_code.hooks.lib.heartbeat_hold.fleet_data_root@f42b2cc795
   - cosa.memory.embedding_provider.EmbeddingProvider@7dde559138
@@ -16,7 +16,7 @@ pins:
 The code-health tools share eight seams. A seam is a name and a contract for something that already exists, never a new class; Lupin's code is the first implementation of each. Each default below is pinned by a test in `src/tests/unit/test_seam_contract_defaults.py` against a literal taken from the base sha, so a changed default fails that test. See [[repo-tools-code-health-settings]] for the INI keys that override these defaults, and [[job-cron-generate]] for the lines the `Scheduler` seam writes.
 
 ## IndexSpec
-Answers which files, languages and branch an index covers. `IndexSpec` holds `py_roots`, `js_roots`, `dart_roots`, `module_base` and `skip_parts`. `detected_spec` fills them from the tree. A lupin layout indexes the lupin packages and script roots, with `module_base` set to `src`. A Flutter tree indexes `lib/` as Dart. Any other tree indexes every Python and script file under its root. The INI keys override detection field by field, and a blank key keeps the detected value. The default skip set is `tests`, `migrations`, `.venv`, `vendor`, `node_modules`, `rnd`, `__pycache__` and `.git`.
+Answers which files, languages and branch an index covers. `IndexSpec` holds `py_roots`, `js_roots`, `dart_roots`, `module_base`, `skip_parts`, `scopes` and `skip_globs`. `detected_spec` fills them from the tree. A lupin layout indexes the lupin packages and script roots, with `module_base` set to `src`. A Flutter tree indexes `lib/` as Dart. Any other tree indexes every Python and script file under its root. The INI keys override detection field by field, and a blank key keeps the detected value. The default skip set is `tests`, `migrations`, `.venv`, `vendor`, `node_modules`, `rnd`, `__pycache__` and `.git`.
 ## DataRoot
 Answers where one repo keeps its state. `fleet_data_root` returns `<DEEPILY_DATA_DIR>/<repo-name>`, named for the checkout, and a worktree resolves to its parent checkout. With the variable unset it derives the sibling `projects-data/<repo-name>` rather than falling back to the repo root. INI `... subdir` keys are relative to this folder.
 ## EmbeddingProvider
