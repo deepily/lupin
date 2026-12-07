@@ -245,6 +245,20 @@ def amend_task( settings, api_key, item_id, payload ):
     return _request( "POST", f"{settings['api_base_url']}/api/tasks/{item_id}/amend", api_key, settings[ "timeout_seconds" ], body=payload )
 
 
+def task_events( settings, api_key, item_id ):
+    """
+    GET /api/tasks/{item_id}/events.
+
+    Requires:
+        - item_id is the store item uuid string
+
+    Ensures:
+        - Returns ( ok, status_code, body ) — body is { events, count } on 200, oldest event first
+        - Never raises
+    """
+    return _request( "GET", f"{settings['api_base_url']}/api/tasks/{item_id}/events", api_key, settings[ "timeout_seconds" ] )
+
+
 def query_tasks( settings, api_key, params ):
     """
     GET /api/tasks with the given query parameters.

@@ -7,7 +7,7 @@ It reads the open rows of each configured project changed since that project's l
 the dev server once, under the project it has on the VM.
 
 Rick's rulings of 5 Dec 2026 decide the shape:
-- only open rows of the configured projects that were created on the VM itself; VM to dev only; copy once, no status sync
+- only open rows of the configured projects that were created on the VM itself; copied VM to dev only, once each
 - the lupin project only; tickets of other projects, the kernel builder's included, stay on the VM
   (Rick's ruling of 7 Dec 2026); each copy keeps its VM project name
 - each copy names its source row in `origin_ref` ("vm:<uuid>"), and the dev store refuses a second copy (409)
@@ -16,9 +16,14 @@ Rick's rulings of 5 Dec 2026 decide the shape:
 - every copy lands not_approved, so Rick still approves it
 - the VM is read with its own existing key, from its key file over the IAP login the tunnel uses
 
+Close-back (Rick's ruling of 7 Dec 2026): the one thing written back to the VM. When a dev
+copy is done, dropped or wont_fix, a run closes its VM original the same way, once, and notes it in closes.json. The
+close names the dev row in a `dev_row` receipt and quotes that row's own receipts in its reason. A VM store
+that refuses it (one not yet deployed with that door) is counted as refused and asked again next run.
+
 Usage:
     python -m lupin_mcp.vm_ticket_copier
-    python -m lupin_mcp.vm_ticket_copier --dry-run      # list what a run would copy, write nothing
+    python -m lupin_mcp.vm_ticket_copier --dry-run      # list what a run would copy and close, write nothing
 
 Exit codes: 0 finished clean; 1 could not reach the VM or the dev key; 2 finished with rows refused.
 3 means switched off (`cron job vm-ticket-copier enabled` is not true); 4 means another run holds the lock.
@@ -26,6 +31,7 @@ Exit codes: 0 finished clean; 1 could not reach the VM or the dev key; 2 finishe
 import argparse
 import contextlib
 import fcntl
+import json
 import os
 import shlex
 import subprocess
@@ -57,6 +63,9 @@ VM_APP_PORT      = 7999
 GCP_PROJECT_ENV  = "LUPIN_GCP_PROJECT_ID"
 STATE_NAME       = "state.json"
 LOCK_NAME        = "run.lock"
+LEDGER_NAME      = "closes.json"
+CLOSE_ON         = rules.TERMINAL_STATUSES
+REASON_LIMIT     = 4000
 PAGE_LIMIT       = 500
 CURSOR_MARGIN    = timedelta( minutes=5 )
 TUNNEL_TIMEOUT   = 60
@@ -250,9 +259,100 @@ def copy_rows( rows, dev, filer, now, out, client=task_store_client ):
     return counts
 
 
+def find_closes( settings, vm, dev, ledger, client=task_store_client ):
+    """
+    Pair each unrecorded VM original with its dev copy, when that copy is closed.
+
+    Requires:
+        - vm and dev are ( settings, key ) pairs; ledger maps a VM row id to its record
+        - client is the task-store client module, or a stand-in with its query_all_pages and query_tasks
+
+    Ensures:
+        - returns [ ( VM row, dev row ) ] over the configured projects, VM rows read from the start
+        - a VM row that is itself a copy (it has an origin_ref) is left alone
+        - the dev copy is the row whose origin_ref equals "vm:<VM id>" exactly
+
+    Raises:
+        - CopierError when either store cannot be read
+    """
+    pairs = [ ]
+    for project in settings[ "projects" ]:
+        for row in fetch_vm_rows( vm, project, None, client ):
+            if row.get( "origin_ref" ) or row[ "id" ] in ledger: continue
+            ref = origin_ref_for( row )
+            ok, status, body = client.query_tasks( dev[ 0 ], dev[ 1 ], { "origin_ref": ref, "include_terminal": "true", "hide_parked": "false" } )
+            if not ok: raise CopierError( f"GET /api/tasks on dev failed: {status} {str( body )[ :200 ]}" )
+            copy = next( ( r for r in body[ "tasks" ] if r.get( "origin_ref" ) == ref ), None )
+            if copy is not None and copy[ "status" ] in CLOSE_ON: pairs.append( ( row, copy ) )
+    return pairs
+
+
+def close_reason( copy, events ):
+    """
+    Say why a VM row is being closed, naming the dev row and quoting its closing receipts.
+
+    Requires:
+        - copy is the closed dev row; events is its event list, oldest first
+
+    Ensures:
+        - quotes the receipts and reason of the newest event that moved the row to its status
+        - says "none" for either one the event lacks, or when there is no such event
+        - at most REASON_LIMIT characters
+    """
+    closing  = [ e for e in events if str( e.get( "transition" ) ).endswith( f"->{copy[ 'status' ]}" ) ]
+    event    = closing[ -1 ] if closing else { }
+    receipts = event.get( "receipt_refs" )
+    return ( rules.DEV_CLOSE_PREFIX.format( dev_row=copy[ "id" ], status=copy[ "status" ] )
+             + f"{json.dumps( receipts, sort_keys=True ) if receipts else 'none'}. "
+             f"Dev reason: {event.get( 'reason' ) or 'none'}" )[ :REASON_LIMIT ]
+
+
+def close_rows( pairs, vm, dev, filer, ledger_path, now, out, client=task_store_client ):
+    """
+    Close each VM original the way its dev copy was closed, and record it.
+
+    Requires:
+        - pairs is find_closes' answer; client has the task-store client's task_events and transition_task
+
+    Ensures:
+        - returns { closed, already, refused }: a 200, a VM row already closed, and any other answer
+        - closed and already-closed rows are written to the ledger one at a time, so they are not sent again
+        - a refused row is left out of the ledger, so the next run asks again
+        - the close names the dev row in a `dev_row` receipt and files as "<filer> (vm-propagator)"
+
+    Raises:
+        - CopierError when either server cannot be reached, or dev does not give the row's events
+    """
+    counts = { "closed": 0, "already": 0, "refused": 0 }
+    ledger = load_json_dict( ledger_path )
+    for row, copy in pairs:
+        if row[ "status" ] in rules.TERMINAL_STATUSES:
+            outcome = "already"
+        else:
+            ok, status, body = client.task_events( dev[ 0 ], dev[ 1 ], copy[ "id" ] )
+            if not ok: raise CopierError( f"GET /api/tasks/{copy[ 'id' ]}/events failed: {status} {str( body )[ :200 ]}" )
+            ok, status, body = client.transition_task( vm[ 0 ], vm[ 1 ], row[ "id" ], {
+                "to_status"    : copy[ "status" ],
+                "actor"        : rules.filer_created_by( filer, rules.VM_PROPAGATOR_TOOL ),
+                "authority"    : "standing",
+                "receipt_refs" : { rules.DEV_ROW_RECEIPT_KEY: copy[ "id" ] },
+                "reason"       : close_reason( copy, body[ "events" ] ),
+            } )
+            if status is None: raise CopierError( f"POST /api/tasks/{row[ 'id' ]}/transition failed: {body.get( 'error' )}" )
+            outcome = "closed" if status == 200 else "refused"
+        counts[ outcome ] += 1
+        if outcome == "refused":
+            out.write( f"REFUSED close of {origin_ref_for( row )}: {status} {str( body.get( 'detail', body ) )[ :300 ]}\n" )
+            continue
+        if outcome == "closed": out.write( f"closed {origin_ref_for( row )} as {copy[ 'status' ]} (dev row {copy[ 'id' ]})\n" )
+        ledger[ row[ "id" ] ] = { "dev_id": copy[ "id" ], "status": copy[ "status" ], "outcome": outcome, "at": now.isoformat() }
+        write_json_atomic( ledger_path, indent=2, data=ledger )
+    return counts
+
+
 def run( settings, vm, dev, state_path, now, out, client=task_store_client ):
     """
-    Copy once: read each project's changed VM rows and file the copyable ones on dev.
+    Copy once, then close back: file new VM rows on dev, close those whose copy is closed.
 
     Requires:
         - now is the run's start, an aware datetime
@@ -265,7 +365,10 @@ def run( settings, vm, dev, state_path, now, out, client=task_store_client ):
         - the state's single-project "cursor" of earlier versions is dropped; its project is read again from the
           start once, and the dev store's 409 absorbs the rows already copied
         - prints the summary line `vm ticket copier: read N, copied N, already N, refused N`, totalled over projects
-        - returns EXIT_REFUSALS when any row was refused, else EXIT_OK
+        - the ledger of closes sits beside the state file; prints `vm ticket copier close-back: closed N,
+          already closed N, refused N`
+        - a refused close counts as a refusal for the exit code and for last_clean_run, and moves no cursor
+        - returns EXIT_REFUSALS when any copy or close was refused, else EXIT_OK
 
     Raises:
         - CopierError when the VM or the dev server cannot be reached
@@ -281,20 +384,26 @@ def run( settings, vm, dev, state_path, now, out, client=task_store_client ):
     out.write( f"vm ticket copier: read {totals[ 'read' ]}, copied {totals[ 'copied' ]}, already {totals[ 'already' ]}, refused {totals[ 'refused' ]}\n" )
     state = { k: v for k, v in state.items() if k != "cursor" }
     state[ "cursors" ] = cursors
-    if not totals[ "refused" ]: state[ "last_clean_run" ] = now.isoformat()
     write_json_atomic( state_path, indent=2, data=state )
-    return EXIT_REFUSALS if totals[ "refused" ] else EXIT_OK
+    ledger_path = os.path.join( os.path.dirname( state_path ), LEDGER_NAME )
+    pairs       = find_closes( settings, vm, dev, load_json_dict( ledger_path ), client )
+    closes      = close_rows( pairs, vm, dev, settings[ "filer" ], ledger_path, now, out, client )
+    out.write( f"vm ticket copier close-back: closed {closes[ 'closed' ]}, already closed {closes[ 'already' ]}, refused {closes[ 'refused' ]}\n" )
+    refused = totals[ "refused" ] + closes[ "refused" ]
+    if not refused: write_json_atomic( state_path, indent=2, data={ **state, "last_clean_run": now.isoformat() } )
+    return EXIT_REFUSALS if refused else EXIT_OK
 
 
-def preview( settings, vm, state_path, out, client=task_store_client ):
+def preview( settings, vm, state_path, out, client=task_store_client, dev=None ):
     """
-    Read the VM rows a run would copy and list them, writing nothing anywhere.
+    List the VM rows a run would copy and close, writing nothing anywhere.
 
     Ensures:
         - reads each project from the same cursor a run would; the state file is read and never written
         - prints one line per row a run would send: its origin_ref, priority and title
         - prints the summary line `vm ticket copier (dry run): read N, would copy N; nothing was written`
-        - sends nothing to the dev store, so a row already copied there is still listed
+        - writes nothing to the dev store, so a row already copied there is still listed
+        - with dev, also lists each open VM row a run would close; without it, says close-back is not listed
         - returns EXIT_OK
 
     Raises:
@@ -304,6 +413,12 @@ def preview( settings, vm, state_path, out, client=task_store_client ):
     for _, _, chosen in read:
         for row in chosen: out.write( f"would copy {origin_ref_for( row )} ({row[ 'project' ]}, {row[ 'priority' ]}) {row[ 'title' ][ :80 ]}\n" )
     out.write( f"vm ticket copier (dry run): read {sum( len( r ) for _, r, _ in read )}, would copy {sum( len( c ) for _, _, c in read )}; nothing was written\n" )
+    if dev is None:
+        out.write( "vm ticket copier (dry run): close-back not listed, because there is no dev key\n" )
+        return EXIT_OK
+    ledger = load_json_dict( os.path.join( os.path.dirname( state_path ), LEDGER_NAME ) )
+    for row, copy in find_closes( settings, vm, dev, ledger, client ):
+        if row[ "status" ] not in rules.TERMINAL_STATUSES: out.write( f"would close {origin_ref_for( row )} as {copy[ 'status' ]} (dev row {copy[ 'id' ]})\n" )
     return EXIT_OK
 
 
@@ -382,7 +497,8 @@ def main( argv=None, out=None, environ=None, reader=None, root=None, client=task
 
     Ensures:
         - returns EXIT_DISABLED without reading anything when the switch is off and --dry-run is not given
-        - with --dry-run, runs whatever the switch says, loads no dev key and returns preview's code
+        - with --dry-run, runs whatever the switch says and returns preview's code; a missing dev key only
+          leaves close-back out of the list
         - returns EXIT_LOCKED when another run holds the lock
         - returns EXIT_UNREACHABLE with the reason printed when the dev key, the GCP project, the secret or the tunnel fails
         - the GCP project comes from the environment, else from src/scripts/cloud-run.env, because cron runs no login shell
@@ -409,10 +525,10 @@ def main( argv=None, out=None, environ=None, reader=None, root=None, client=task
             out.write( "vm ticket copier: another run holds the lock\n" )
             return EXIT_LOCKED
         try:
-            if dev_key is None and not args.dry_run:
+            if dev_key is None:
                 from lupin_mcp.outbound_api_key import load_outbound_api_key, outbound_key_failure_detail
                 dev_key = load_outbound_api_key()
-                if dev_key is None: raise CopierError( outbound_key_failure_detail( DEV_API_BASE ) )
+                if dev_key is None and not args.dry_run: raise CopierError( outbound_key_failure_detail( DEV_API_BASE ) )
             checkout = environ.get( "LUPIN_ROOT", "" ) or root or ""
             try: gcp = resolve_gcp_project_id( environ, os.path.join( checkout, "src", "scripts", "cloud-run.env" ) )
             except RuntimeError as e: raise CopierError( str( e ) )
@@ -422,11 +538,12 @@ def main( argv=None, out=None, environ=None, reader=None, root=None, client=task
             with tunnel( settings[ "port" ], script, env ):
                 vm         = ( { "api_base_url": f"http://127.0.0.1:{settings[ 'port' ]}", "timeout_seconds": HTTP_TIMEOUT }, key )
                 state_path = os.path.join( folder, STATE_NAME )
+                dev        = None if dev_key is None else ( { "api_base_url": DEV_API_BASE, "timeout_seconds": HTTP_TIMEOUT }, dev_key )
                 if args.dry_run:
-                    code = preview( settings, vm, state_path, out, client )
+                    code = preview( settings, vm, state_path, out, client, dev )
                 else:
                     now  = clock() if clock else datetime.now( timezone.utc )
-                    code = run( settings, vm, ( { "api_base_url": DEV_API_BASE, "timeout_seconds": HTTP_TIMEOUT }, dev_key ), state_path, now, out, client )
+                    code = run( settings, vm, dev, state_path, now, out, client )
             return code
         except CopierError as e:
             out.write( f"vm ticket copier: could not copy: {e}\n" )

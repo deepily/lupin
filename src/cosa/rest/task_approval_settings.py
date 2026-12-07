@@ -69,6 +69,7 @@ STORE_LABEL = "the approval_settings table"
 
 INI_KEY_APPROVERS   = "task approval approver personas"
 INI_KEY_ENFORCEMENT = "task approval enforcement active"
+INI_KEY_VM_PROPAGATOR_CLOSE = "task store vm propagator close enabled"
 
 # 🔨 THE BROWSER'S DOOR (Rick, 2026-09-04, row 9d3a975e): "clear the bug that I can't
 # approve a ticket sitting in the holding area."
@@ -493,6 +494,19 @@ def _resolve_bool_setting( override_key, ini_key, fallback ):
     if value is not None: return value
 
     return fallback
+
+
+def get_vm_propagator_close_enabled():
+    """
+    Whether this host's store lets the ticket copier close an original.
+
+    Ensures:
+        - True only when the INI key parses to true; on the test VM's block and nowhere else
+        - there is no stored override: which host this is does not change at run time
+        - absent or unparseable config is False
+    """
+    return _as_bool_or_none( _ini_value( INI_KEY_VM_PROPAGATOR_CLOSE, "string", None ),
+                             f"config key '{INI_KEY_VM_PROPAGATOR_CLOSE}'" ) is True
 
 
 def get_enforcement_active():

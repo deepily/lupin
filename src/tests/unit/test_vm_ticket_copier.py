@@ -37,25 +37,44 @@ def vm_row( n, **extra ):
 
 class FakeClient:
     """
-    The shared task-store client, faked at its two HTTP calls, recording each request.
+    The shared task-store client, faked at its HTTP calls, recording each request.
 
     The VM side serves `pages` by offset. The dev side answers each create by its origin_ref from `answers`,
     201 by default. So a create that names the wrong row gets the wrong answer. query_all_pages is the real
     shared pager, run over this fake's query_tasks.
     """
 
-    def __init__( self, pages=None, answers=None, raise_on=None, by_project=None ):
-        """Ensures: holds pages by offset or by project, answers by origin_ref, and the call to fail."""
+    def __init__( self, pages=None, answers=None, raise_on=None, by_project=None, copies=None, events=None, closes=None ):
+        """Ensures: holds the VM pages, answers, the failing call, dev copies and events."""
         self.pages, self.answers, self.raise_on, self.calls = pages or {}, answers or {}, raise_on, []
         self.by_project = by_project
+        self.copies, self.events, self.closes = copies or {}, events or {}, closes or {}
+
+    def task_events( self, settings, api_key, item_id ):
+        """Ensures: records the request and returns the events held for that dev row."""
+        self.calls.append( ( "GET", settings[ "api_base_url" ] + f"/api/tasks/{item_id}/events", {}, api_key ) )
+        if self.raise_on == "events": return False, 500, { "detail": "no events" }
+        return True, 200, { "events": self.events.get( item_id, [] ) }
+
+    def transition_task( self, settings, api_key, item_id, payload ):
+        """Ensures: records the request and answers 200, or the status held for that VM row."""
+        self.calls.append( ( "POST", settings[ "api_base_url" ] + f"/api/tasks/{item_id}/transition", payload, api_key ) )
+        if self.raise_on == "transition": return False, None, { "error": "refused" }
+        status = self.closes.get( item_id, 200 )
+        return ( True, 200, {} ) if status == 200 else ( False, status, { "detail": "the VM says no" } )
 
     def query_tasks( self, settings, api_key, params ):
         """Ensures: records the request and returns ( ok, status, body ) for its offset."""
         self.calls.append( ( "GET", settings[ "api_base_url" ] + "/api/tasks", dict( params ), api_key ) )
         if self.raise_on == "get": return False, None, { "error": "refused" }
+        if "origin_ref" in params:
+            if self.raise_on == "lookup": return False, 500, { "detail": "lookup broke" }
+            copy = self.copies.get( params[ "origin_ref" ] )
+            if copy and copy[ "status" ] in rules.TERMINAL_STATUSES and params.get( "include_terminal" ) != "true": copy = None
+            return True, 200, page( [ copy ] if copy else [] )
         book = self.pages if self.by_project is None else self.by_project.get( params[ "project" ], {} )
-        page = book.get( params[ "offset" ] )
-        return ( True, 200, page ) if page is not None else ( False, 500, { "detail": "no such page" } )
+        found = book.get( params[ "offset" ] )
+        return ( True, 200, found ) if found is not None else ( False, 500, { "detail": "no such page" } )
 
     def create_task( self, settings, api_key, payload ):
         """Ensures: records the request and returns ( ok, status, body ) for its origin_ref."""
@@ -81,6 +100,7 @@ def page( rows, has_more=False ):
 
 SETTINGS = { "enabled": True, "filer": "mr radio", "projects": [ "lupin" ], "port": 18799, "key_file": "/k" }
 BUILDER  = "unified-headless-wrapper-builder"
+NO_DEV   = "vm ticket copier (dry run): close-back not listed, because there is no dev key\n"
 
 
 # ── settings and selection ──────────────────────────────────────────────────
@@ -265,14 +285,14 @@ def test_a_clean_run_copies_the_copyable_rows_and_moves_the_cursor_to_its_start_
     http  = FakeClient( pages={ 0: page( rows ) } )
     out   = io.StringIO()
     assert vc.run( SETTINGS, store( "http://vm", "vk" ), store( "http://dev", "dk" ), state, NOW, out, http ) == vc.EXIT_OK
-    vm    = [ c for c in http.calls if c[ 0 ] == "GET" ]
+    vm    = [ c for c in http.calls if c[ 0 ] == "GET" and "project" in c[ 2 ] ]
     dev   = [ c for c in http.calls if c[ 0 ] == "POST" ]
     assert vm[ 0 ][ 2 ][ "updated_since" ] == "2026-12-05T10:00:00+00:00"
     assert [ c[ 2 ][ "origin_ref" ] for c in dev ] == [ f"vm:{rows[ 0 ][ 'id' ]}" ]
     assert { ( c[ 1 ], c[ 3 ] ) for c in vm } == { ( "http://vm/api/tasks", "vk" ) }
     assert { ( c[ 1 ], c[ 3 ] ) for c in dev } == { ( "http://dev/api/tasks", "dk" ) }
     assert atomic_json.load_json_dict( state ) == { "cursors": { "lupin": "2026-12-05T18:55:00+00:00" }, "last_clean_run": NOW.isoformat() }
-    assert out.getvalue().endswith( "vm ticket copier: read 3, copied 1, already 0, refused 0\n" )
+    assert "vm ticket copier: read 3, copied 1, already 0, refused 0\n" in out.getvalue()
 
 
 def test_a_run_with_a_refused_row_keeps_the_cursor_so_the_row_is_read_again( tmp_path ):
@@ -294,14 +314,14 @@ def test_each_project_is_read_with_its_own_cursor_and_each_copy_keeps_its_vm_pro
     both   = dict( SETTINGS, projects=[ "lupin", BUILDER ] )
     out    = io.StringIO()
     assert vc.run( both, store( "http://vm", "k" ), store( "http://dev", "k" ), state, NOW, out, http ) == vc.EXIT_OK
-    gets   = [ c[ 2 ] for c in http.calls if c[ 0 ] == "GET" ]
+    gets   = [ c[ 2 ] for c in http.calls if c[ 0 ] == "GET" and "project" in c[ 2 ] ][ :2 ]   # the copy reads; close-back reads after
     assert [ ( g[ "project" ], g.get( "updated_since" ) ) for g in gets ] == [ ( "lupin", "c-lupin" ), ( BUILDER, None ) ]
     posts  = [ c[ 2 ] for c in http.calls if c[ 0 ] == "POST" ]
     assert [ ( p[ "origin_ref" ], p[ "project" ], p[ "priority" ] ) for p in posts ] == [
         ( f"vm:{mine[ 'id' ]}", "lupin", "P2" ), ( f"vm:{theirs[ 'id' ]}", BUILDER, "P0" ) ]
     moved = "2026-12-05T18:55:00+00:00"
     assert atomic_json.load_json_dict( state ) == { "cursors": { "lupin": moved, BUILDER: moved }, "last_clean_run": NOW.isoformat() }
-    assert out.getvalue().endswith( "vm ticket copier: read 2, copied 2, already 0, refused 0\n" )
+    assert "vm ticket copier: read 2, copied 2, already 0, refused 0\n" in out.getvalue()
 
 
 def test_a_refused_row_holds_only_its_own_projects_cursor( tmp_path ):
@@ -333,7 +353,7 @@ def test_the_single_cursor_of_earlier_versions_is_dropped_and_its_project_read_f
     assert vc.run( SETTINGS, store( "http://vm", "k" ), store( "http://dev", "k" ), state, NOW, out, http ) == vc.EXIT_OK
     assert "updated_since" not in http.calls[ 0 ][ 2 ]
     assert atomic_json.load_json_dict( state ) == { "cursors": { "lupin": "2026-12-05T18:55:00+00:00" }, "last_clean_run": NOW.isoformat() }
-    assert out.getvalue().endswith( "read 1, copied 0, already 1, refused 0\n" )
+    assert "read 1, copied 0, already 1, refused 0\n" in out.getvalue()
 
 
 # ── the VM key ──────────────────────────────────────────────────────────────
@@ -524,8 +544,9 @@ def test_main_copies_through_the_tunnel_with_both_keys( tmp_path ):
     assert code == vc.EXIT_OK, text
     assert tunnels == [ ( 18799, "/r/src/scripts/lupin-vm.sh", "proj" ) ]
     assert [ ( c[ 0 ], c[ 1 ].split( "/api" )[ 0 ], c[ 3 ] ) for c in http.calls ] == [
-        ( "GET", "http://127.0.0.1:18799", "vk" ), ( "POST", "http://localhost:7999", "dk" ) ]
-    assert [ c[ 2 ][ "project" ] for c in http.calls if c[ 0 ] == "GET" ] == [ "lupin" ], "with the key unset, only lupin is read"
+        ( "GET", "http://127.0.0.1:18799", "vk" ), ( "POST", "http://localhost:7999", "dk" ),
+        ( "GET", "http://127.0.0.1:18799", "vk" ), ( "GET", "http://localhost:7999", "dk" ) ]
+    assert { c[ 2 ][ "project" ] for c in http.calls if c[ 0 ] == "GET" and "project" in c[ 2 ] } == { "lupin" }, "with the key unset, only lupin is read"
     assert os.path.exists( os.path.join( vc.data_dir( str( tmp_path ) ), vc.STATE_NAME ) )
 
 
@@ -647,7 +668,7 @@ def test_a_dry_run_lists_the_rows_a_run_would_copy_and_writes_nothing( tmp_path 
     out    = io.StringIO()
     assert vc.preview( SETTINGS, store( "http://vm", "k" ), state, out, vm ) == vc.EXIT_OK
     assert vm.calls[ 0 ][ 2 ][ "updated_since" ] == "c0"
-    assert out.getvalue() == f"would copy vm:{rows[ 0 ][ 'id' ]} (lupin, P0) bug 1\nvm ticket copier (dry run): read 3, would copy 1; nothing was written\n"
+    assert out.getvalue() == f"would copy vm:{rows[ 0 ][ 'id' ]} (lupin, P0) bug 1\nvm ticket copier (dry run): read 3, would copy 1; nothing was written\n" + NO_DEV
     assert open( state ).read() == before
 
 
@@ -658,20 +679,19 @@ def test_a_dry_run_reads_and_lists_every_project( tmp_path ):
     assert vc.preview( dict( SETTINGS, projects=[ "lupin", BUILDER ] ), store( "http://vm", "k" ), str( tmp_path / "none.json" ), out, vm ) == vc.EXIT_OK
     assert [ c[ 2 ][ "project" ] for c in vm.calls ] == [ "lupin", BUILDER ]
     assert out.getvalue() == ( f"would copy vm:{rows[ 0 ][ 'id' ]} (lupin, P2) bug 1\nwould copy vm:{rows[ 1 ][ 'id' ]} ({BUILDER}, P2) bug 2\n"
-                               "vm ticket copier (dry run): read 2, would copy 2; nothing was written\n" )
+                               "vm ticket copier (dry run): read 2, would copy 2; nothing was written\n" + NO_DEV )
 
 
-def test_main_dry_run_reads_the_vm_with_the_switch_off_and_never_touches_the_dev_store( tmp_path, monkeypatch ):
+def test_main_dry_run_runs_with_the_switch_off_and_without_a_dev_key_leaves_close_back_out( tmp_path, monkeypatch ):
     import lupin_mcp.outbound_api_key as oak
-    def no_dev_key(): raise AssertionError( "a dry run must not load the dev key" )
-    monkeypatch.setattr( oak, "load_outbound_api_key", no_dev_key )
+    monkeypatch.setattr( oak, "load_outbound_api_key", lambda: None )
     http = FakeClient( pages={ 0: page( [ vm_row( 1 ) ] ) } )
     out  = io.StringIO()
     code = vc.main( [ "--dry-run" ], out=out, environ={ "LUPIN_GCP_PROJECT_ID": "proj", "LUPIN_ROOT": "/r" }, reader=lambda key: None,
                     root=str( tmp_path ), client=http, runner=runner_answering( stdout=marked( "vk" ) ), tunnel=null_tunnel( [] ), dev_key=None, clock=lambda: NOW )
     assert code == vc.EXIT_OK, out.getvalue()
     assert [ c[ 0 ] for c in http.calls ] == [ "GET" ], "a dry run reads the one default project and sends no POST"
-    assert "would copy 1; nothing was written" in out.getvalue()
+    assert "would copy 1; nothing was written" in out.getvalue() and "close-back not listed" in out.getvalue()
     assert not os.path.exists( os.path.join( vc.data_dir( str( tmp_path ) ), vc.STATE_NAME ) )
 
 
@@ -683,3 +703,133 @@ def test_a_refusal_in_the_first_project_still_lets_a_later_clean_project_move_it
     both  = dict( SETTINGS, projects=[ "lupin", BUILDER ] )
     assert vc.run( both, store( "http://vm", "k" ), store( "http://dev", "k" ), state, NOW, io.StringIO(), http ) == vc.EXIT_REFUSALS
     assert atomic_json.load_json_dict( state ) == { "cursors": { "lupin": "c-lupin", BUILDER: "2026-12-05T18:55:00+00:00" } }, "each cursor follows its own project's refusals, not the run's"
+
+
+# ── close-back (row 311aac51) ────────────────────────────────────────────────
+
+REAL    = json.load( open( os.path.join( os.path.dirname( __file__ ), "fixtures", "vm-copier-dev-store.json" ) ) )
+DEV_ID  = "11111111-2222-4333-8444-555555555555"
+VM, DEV = store( "http://vm", "k" ), store( "http://dev", "d" )
+
+
+def dev_copy( row, status="done", **extra ):
+    """Ensures: returns a hand-built dev copy of a VM row; dev held no real copy."""
+    return { "id": DEV_ID, "origin_ref": vc.origin_ref_for( row ), "status": status, **extra }
+
+
+def closing_client( rows, status="done", **kwargs ):
+    """Ensures: a client whose VM holds rows and whose dev holds a closed copy of the first."""
+    return FakeClient( pages={ 0: page( rows ) }, copies={ vc.origin_ref_for( rows[ 0 ] ): dev_copy( rows[ 0 ], status ) }, **kwargs )
+
+
+def posts( client ):
+    """Ensures: returns the transition requests the client was sent."""
+    return [ c for c in client.calls if c[ 0 ] == "POST" and c[ 1 ].endswith( "/transition" ) ]
+
+
+def close( client, tmp_path ):
+    """Ensures: runs the close-back pass and returns ( counts, printed text, ledger )."""
+    out, path = io.StringIO(), str( tmp_path / vc.LEDGER_NAME )
+    pairs     = vc.find_closes( SETTINGS, VM, DEV, atomic_json.load_json_dict( path ), client )
+    counts    = vc.close_rows( pairs, VM, DEV, "mr radio", path, NOW, out, client )
+    return counts, out.getvalue(), atomic_json.load_json_dict( path )
+
+
+@pytest.mark.parametrize( "status", [ "done", "dropped", "wont_fix" ] )
+@pytest.mark.parametrize( "vm_status", [ "not_approved", "queued", "parked" ] )
+def test_a_closed_dev_copy_closes_its_vm_original_once( tmp_path, status, vm_status ):
+    row    = vm_row( 1, status=vm_status )
+    client = closing_client( [ row ], status, events={ DEV_ID: [ { "transition": f"queued->{status}", "receipt_refs": { "commit": "abc1234" }, "reason": "fixed" } ] } )
+    counts, text, ledger = close( client, tmp_path )
+    assert counts == { "closed": 1, "already": 0, "refused": 0 }
+    ( _, url, payload, key ), = posts( client )
+    assert ( url, key ) == ( f"http://vm/api/tasks/{row[ 'id' ]}/transition", "k" )
+    assert payload == { "to_status": status, "actor": "mr radio (vm-propagator)", "authority": "standing", "receipt_refs": { "dev_row": DEV_ID },
+                        "reason": f'Closed on dev: row {DEV_ID} is {status}. Dev receipts: {{"commit": "abc1234"}}. Dev reason: fixed' }
+    assert rules.is_vm_propagator_close( payload[ "actor" ], status, payload[ "receipt_refs" ], row[ "origin_ref" ], payload[ "reason" ] )
+    assert ledger == { row[ "id" ]: { "dev_id": DEV_ID, "status": status, "outcome": "closed", "at": NOW.isoformat() } }
+    assert f"closed vm:{row[ 'id' ]} as {status}" in text
+    assert close( client, tmp_path )[ 0 ] == { "closed": 0, "already": 0, "refused": 0 } and len( posts( client ) ) == 1
+
+
+@pytest.mark.parametrize( "vm_status", [ "done", "dropped", "wont_fix" ] )
+def test_a_vm_row_already_closed_is_recorded_and_not_sent( tmp_path, vm_status ):
+    row    = vm_row( 1, status=vm_status )
+    client = closing_client( [ row ] )
+    counts, text, ledger = close( client, tmp_path )
+    assert counts[ "already" ] == 1 and not posts( client ) and text == ""
+    assert ledger[ row[ "id" ] ][ "outcome" ] == "already"
+
+
+def test_a_refused_close_is_printed_left_out_of_the_ledger_and_asked_again( tmp_path ):
+    row    = vm_row( 1 )
+    client = closing_client( [ row ], closes={ row[ "id" ]: 422 } )
+    counts, text, ledger = close( client, tmp_path )
+    assert counts[ "refused" ] == 1 and ledger == {}
+    assert text == f"REFUSED close of vm:{row[ 'id' ]}: 422 the VM says no\n"
+    close( client, tmp_path )
+    assert len( posts( client ) ) == 2
+
+
+@pytest.mark.parametrize( "rows, copy_status", [
+    ( [ vm_row( 1 ) ],                      "in_progress" ),
+    ( [ vm_row( 1, origin_ref="vm:else" ) ], "done" ),
+] )
+def test_an_open_dev_copy_or_a_vm_row_that_is_itself_a_copy_closes_nothing( rows, copy_status ):
+    assert vc.find_closes( SETTINGS, VM, DEV, {}, closing_client( rows, copy_status ) ) == []
+
+
+def test_only_the_dev_row_naming_exactly_this_origin_counts_as_its_copy():
+    row    = vm_row( 1 )
+    client = FakeClient( pages={ 0: page( [ row ] ) }, copies={ vc.origin_ref_for( row ): dict( dev_copy( row ), origin_ref="vm:another" ) } )
+    assert vc.find_closes( SETTINGS, VM, DEV, {}, client ) == []
+
+
+def test_the_real_empty_origin_ref_page_from_dev_means_no_copy():
+    client = FakeClient( pages={ 0: page( [ vm_row( 1 ) ] ) } )
+    client.query_tasks = lambda settings, key, params: ( True, 200, REAL[ "origin_ref_page" ] if "origin_ref" in params else page( [ vm_row( 1 ) ] ) )
+    assert REAL[ "origin_ref_page" ][ "tasks" ] == [] and vc.find_closes( SETTINGS, VM, DEV, {}, client ) == []
+
+
+def test_the_reason_quotes_the_closing_event_of_a_real_dev_event_list():
+    events = REAL[ "events" ][ "events" ]
+    reason = vc.close_reason( { "id": DEV_ID, "status": "done" }, events )
+    assert 'Dev receipts: {"commit": "9e6a2b632"}' in reason and "Merged by Mr. Radio" in reason
+
+
+def test_the_reason_says_none_without_a_closing_event_and_is_cut_at_the_stores_limit():
+    copy = { "id": DEV_ID, "status": "dropped" }
+    assert vc.close_reason( copy, [] ).endswith( "Dev receipts: none. Dev reason: none" )
+    assert len( vc.close_reason( copy, [ { "transition": "queued->dropped", "reason": "x" * 9000 } ] ) ) == vc.REASON_LIMIT
+
+
+@pytest.mark.parametrize( "raise_on, message", [ ( "lookup", "on dev failed" ), ( "events", "/events failed" ), ( "transition", "/transition failed" ) ] )
+def test_a_store_that_cannot_be_used_stops_the_close_back( tmp_path, raise_on, message ):
+    with pytest.raises( vc.CopierError, match=message ):
+        close( closing_client( [ vm_row( 1 ) ], raise_on=raise_on ), tmp_path )
+
+
+@pytest.mark.parametrize( "answer, code", [ ( 200, vc.EXIT_OK ), ( 403, vc.EXIT_REFUSALS ) ] )
+def test_a_run_closes_back_and_a_refused_close_is_a_refusal( tmp_path, answer, code ):
+    row, out, state = vm_row( 1 ), io.StringIO(), str( tmp_path / vc.STATE_NAME )
+    client = closing_client( [ row ], answers={ vc.origin_ref_for( row ): 409 }, closes={ row[ "id" ]: answer } )
+    assert vc.run( SETTINGS, VM, DEV, state, NOW, out, client ) == code
+    assert f"close-back: closed {int( answer == 200 )}, already closed 0, refused {int( answer != 200 )}" in out.getvalue()
+    saved = atomic_json.load_json_dict( state )
+    assert "lupin" in saved[ "cursors" ] and ( "last_clean_run" in saved ) is ( answer == 200 )
+
+
+def test_a_dry_run_lists_only_open_rows_it_would_close_and_writes_nothing( tmp_path ):
+    rows   = [ vm_row( 1 ), vm_row( 2, status="done" ) ]
+    client = FakeClient( pages={ 0: page( rows ) }, copies={ vc.origin_ref_for( r ): dev_copy( r ) for r in rows } )
+    out    = io.StringIO()
+    assert vc.preview( SETTINGS, VM, str( tmp_path / vc.STATE_NAME ), out, client, DEV ) == vc.EXIT_OK
+    assert [ l for l in out.getvalue().splitlines() if l.startswith( "would close" ) ] == [ f"would close vm:{rows[ 0 ][ 'id' ]} as done (dev row {DEV_ID})" ]
+    assert not [ c for c in client.calls if c[ 0 ] == "POST" ] and list( tmp_path.iterdir() ) == []
+
+
+def test_the_events_call_reads_the_rows_event_list( monkeypatch ):
+    seen = [ ]
+    monkeypatch.setattr( tsc, "_request", lambda *a, **k: seen.append( a ) or ( True, 200, { "events": [] } ) )
+    assert tsc.task_events( DEV[ 0 ], "d", DEV_ID )[ 0 ] is True
+    assert seen == [ ( "GET", f"http://dev/api/tasks/{DEV_ID}/events", "d", vc.HTTP_TIMEOUT ) ]
