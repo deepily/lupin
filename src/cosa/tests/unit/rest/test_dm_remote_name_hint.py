@@ -80,7 +80,7 @@ def test_the_default_path_is_under_the_fleet_data_root( monkeypatch, tmp_path ):
     from lupin_cli.claude_code.hooks.lib import heartbeat_hold
     ( tmp_path / "vm-dm-relay" ).mkdir()
     ( tmp_path / "vm-dm-relay" / "state.json" ).write_text( '{"rosters": {"test-vm": ["maria"]}}' )
-    monkeypatch.setattr( heartbeat_hold, "fleet_data_root", lambda: tmp_path )
+    monkeypatch.setattr( heartbeat_hold, "fleet_data_root", lambda root=None: tmp_path )
     assert dm_address.read_remote_rosters() == { "test-vm": [ "maria" ] }
 
 
