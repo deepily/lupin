@@ -10,6 +10,7 @@ Venue: :7999-eligible. No server, no network, every write under tmp_path.
 import importlib
 import io
 import os
+import shutil
 import subprocess
 import sys
 
@@ -177,19 +178,65 @@ def test_the_installed_pre_push_hook_says_there_is_no_gate_yet( tmp_path ):
     assert r.returncode == 0 and "no pre-push gate for this repository yet" in r.stderr
 
 
-def test_a_gate_that_gives_no_verdict_lets_the_commit_through_loudly( tmp_path ):
-    repo = _repo( tmp_path )
-    assert _install( repo ).returncode == 0
-    ( repo / "lib" ).mkdir()
-    ( repo / "lib" / "a.dart" ).write_text( BAD_DART )
-    _git( repo, "add", "lib/a.dart" )
-    env = { **os.environ, "PATH": f"{tmp_path / 'bin'}:{os.environ[ 'PATH' ]}" }
-    ( tmp_path / "bin" ).mkdir()
-    ( tmp_path / "bin" / "python3" ).write_text( "#!/bin/sh\nexit 9\n" )
-    ( tmp_path / "bin" / "python3" ).chmod( 0o755 )
-    r = subprocess.run( [ "git", "-C", str( repo ), "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-qm", "x" ],
-                        capture_output=True, text=True, env=env )
-    assert r.returncode == 0 and "exited 9 without a verdict" in r.stderr
+def _lupin_copy( tmp_path ):
+    """A Lupin checkout with its own hook copy and no .venv; the rest of src is the real one."""
+    lupin = tmp_path / "lupin"
+    hooks = lupin / "src" / "code_health" / "hooks"
+    hooks.mkdir( parents=True )
+    for entry in os.listdir( f"{ROOT}/src" ):
+        if entry != "code_health": os.symlink( f"{ROOT}/src/{entry}", lupin / "src" / entry )
+    for entry in os.listdir( f"{ROOT}/src/code_health" ):
+        if entry != "hooks": os.symlink( f"{ROOT}/src/code_health/{entry}", lupin / "src" / "code_health" / entry )
+    shutil.copy( f"{CHAINS}/pre-commit-chain.sh", hooks / "pre-commit-chain.sh" )
+    return lupin
+
+
+def _script( path, text ):
+    path.parent.mkdir( parents=True, exist_ok=True )
+    path.write_text( f"#!/bin/sh\n{text}\n" )
+    path.chmod( 0o755 )
+
+
+BARE = f'exec "{sys.executable}" -S "$@"'     # a real Python with no site-packages, so the gate's modules are missing
+FULL = f'exec "{sys.executable}" "$@"'
+
+
+def _commit_through_copy( tmp_path, source, path_python, checkout_python=None, voice_python=None ):
+    """Commit one staged Dart file through the copied hook, with only the interpreters given."""
+    lupin = _lupin_copy( tmp_path )
+    repo  = _repo( tmp_path, { "lib/a.dart": source } )
+    os.symlink( lupin / "src/code_health/hooks/pre-commit-chain.sh", repo / ".git" / "hooks" / "pre-commit" )
+    _script( tmp_path / "bin" / "python3", path_python )
+    if checkout_python: _script( lupin / ".venv/bin/python", checkout_python )
+    if voice_python:    _script( tmp_path / "home/.venv-lupin-mcp/bin/python", voice_python )
+    env = { "PATH": f"{tmp_path / 'bin'}:/usr/bin:/bin", "HOME": str( tmp_path / "home" ) }
+    return subprocess.run( [ "git", "-C", str( repo ), "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-qm", "x" ],
+                           capture_output=True, text=True, env=env )
+
+
+def test_a_python_that_cannot_load_the_gate_refuses_the_commit_and_says_why( tmp_path ):
+    r = _commit_through_copy( tmp_path, GOOD_DART, BARE )
+    assert r.returncode == 1 and "nothing was checked, because no Python here can load the gate" in r.stderr
+    assert f"{tmp_path / 'bin' / 'python3'}: ModuleNotFoundError" in r.stderr and "install-cosa-voice.sh" in r.stderr
+
+
+@pytest.mark.parametrize( "which", [ "checkout_python", "voice_python" ] )
+def test_a_venv_that_can_load_the_gate_is_used_over_python3_on_path( tmp_path, which ):
+    r = _commit_through_copy( tmp_path, BAD_DART, "exit 9", **{ which: FULL } )     # running python3 at all would show as exit 9
+    assert r.returncode == 1 and "lib/a.dart:1: caps:" in r.stdout + r.stderr and "fix each finding" in r.stderr
+
+
+def test_python3_on_path_is_used_when_no_venv_exists( tmp_path ):
+    assert _commit_through_copy( tmp_path, GOOD_DART, FULL ).returncode == 0
+
+
+def test_a_venv_that_cannot_load_the_gate_is_passed_over( tmp_path ):
+    assert _commit_through_copy( tmp_path, GOOD_DART, FULL, checkout_python=BARE ).returncode == 0
+
+
+def test_a_gate_that_gives_no_verdict_refuses_the_commit( tmp_path ):
+    r = _commit_through_copy( tmp_path, GOOD_DART, '[ "$1" = "-c" ] && exit 0\nexit 9' )
+    assert r.returncode == 1 and "nothing was checked, because the gate exited 9" in r.stderr
 
 
 # ── the markdown scope file ──────────────────────────────────────────────────
