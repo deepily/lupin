@@ -2573,7 +2573,8 @@ def self_respin( memento_path: str, memento_nonce: str, delay_seconds: int = 20,
     Requires: your memento, written this cycle with the nonce line (`memento_path`; `memento_nonce` is its uuid); `delay_seconds`, the detached sleep before the clear; `cycle_window_seconds`, the oldest nonce allowed.
 
     Ensures:
-        - returns { status: scheduled|declined|aborted, reason, marker_path, fire_token_path, expected_return_by }
+        - returns { status: scheduled|declined|aborted, reason, marker_path, fire_token_path, expected_return_by, manager_model, running_model }
+        - the two models are reported only: the seat keeps the model it is running
         - makes NO task-store calls (the observer owns done-state)
     """
     refusal = _refuse_borrowed_identity( "self_respin" )
@@ -2581,6 +2582,7 @@ def self_respin( memento_path: str, memento_nonce: str, delay_seconds: int = 20,
 
     from dataclasses import asdict
     from lupin_mcp.self_respin_core import self_respin_from_bridge, _live_own_pressure, resolve_own_identity
+    from lupin_mcp.respin_model import manager_respin_model, running_model
 
     result = self_respin_from_bridge(
         memento_path, memento_nonce,
@@ -2588,6 +2590,7 @@ def self_respin( memento_path: str, memento_nonce: str, delay_seconds: int = 20,
         cycle_window_seconds = cycle_window_seconds,
         identity_fn          = lambda: resolve_own_identity( _get_cc_metadata, SESSION_ID ),
         pressure_fn          = _live_own_pressure,
+        models_fn            = lambda sid: ( manager_respin_model( sid, _spawn_config_mgr ), running_model( sid ) ),
     )
     return asdict( result )
 
