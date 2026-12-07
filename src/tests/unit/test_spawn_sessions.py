@@ -559,15 +559,15 @@ class TestSpawnSessionsModel:
     def test_model_threads_into_argv_before_prompt( self, tmp_path ):
         runner = FakeRunner( returncode=0 )
         res = spawn_sessions( 1, "t", "sid-m", script_path="/s.sh", manager_persona="Rio",
-                              model="claude-opus-5", runner=runner, session_dir=tmp_path )
+                              model="stub-opus-a", runner=runner, session_dir=tmp_path )
         argv = self._argv_of( runner )
         # --model <id> present, and inserted BEFORE --prompt (the claude_args seam)
         assert "--model" in argv
-        assert argv[ argv.index( "--model" ) + 1 ] == "claude-opus-5"
+        assert argv[ argv.index( "--model" ) + 1 ] == "stub-opus-a"
         assert argv.index( "--model" ) < argv.index( "--prompt" )
         # echoed on the roster entry AND the top-level result
-        assert res[ "spawned" ][ 0 ][ "model" ] == "claude-opus-5"
-        assert res[ "model" ] == "claude-opus-5"
+        assert res[ "spawned" ][ 0 ][ "model" ] == "stub-opus-a"
+        assert res[ "model" ] == "stub-opus-a"
 
     def test_model_none_omits_flag_and_echoes_none( self, tmp_path ):
         runner = FakeRunner( returncode=0 )
@@ -589,16 +589,16 @@ class TestSpawnSessionsModel:
     def test_model_on_every_child_in_a_batch( self, tmp_path ):
         runner = FakeRunner( returncode=0 )
         res = spawn_sessions( 3, "t", "sid-mb", script_path="/s.sh", manager_persona="Rio",
-                              model="claude-opus-5", runner=runner, session_dir=tmp_path,
+                              model="stub-opus-a", runner=runner, session_dir=tmp_path,
                               **_stated_fleet() )
-        assert all( s[ "model" ] == "claude-opus-5" for s in res[ "spawned" ] )
+        assert all( s[ "model" ] == "stub-opus-a" for s in res[ "spawned" ] )
         for i in range( 3 ):
             assert "--model" in self._argv_of( runner, i )
 
     def test_model_coexists_with_dry_run( self, tmp_path ):
         runner = FakeRunner( returncode=0 )
         spawn_sessions( 1, "t", "sid-md", script_path="/s.sh", dry_run=True,
-                        model="claude-opus-5", runner=runner, session_dir=tmp_path )
+                        model="stub-opus-a", runner=runner, session_dir=tmp_path )
         argv = self._argv_of( runner )
         # both flags present; --dry-run precedes the session name, --model follows it
         assert "--dry-run" in argv and "--model" in argv
@@ -621,13 +621,13 @@ class TestListSpawnedSessionsModel:
         # two DIFFERENT model ids prove the row echoes the PERSISTED value,
         # not a hardcoded opus default.
         self._seed( tmp_path, [
-            { "session_name": "cc-author-rio",  "requested_role": "author", "model": "claude-opus-5" },
-            { "session_name": "cc-tester-clay", "requested_role": "tester", "model": "claude-sonnet-5"  },
+            { "session_name": "cc-author-rio",  "requested_role": "author", "model": "stub-opus-a" },
+            { "session_name": "cc-tester-clay", "requested_role": "tester", "model": "stub-sonnet-a"  },
         ] )
         res  = list_spawned_sessions( "mgr", runner=FakeRunner( returncode=0 ), session_dir=tmp_path )
         rows = { r[ "session_name" ]: r for r in res[ "sessions" ] }
-        assert rows[ "cc-author-rio"  ][ "model" ] == "claude-opus-5"
-        assert rows[ "cc-tester-clay" ][ "model" ] == "claude-sonnet-5"
+        assert rows[ "cc-author-rio"  ][ "model" ] == "stub-opus-a"
+        assert rows[ "cc-tester-clay" ][ "model" ] == "stub-sonnet-a"
         # contract: EVERY row carries the key, not just the asserted ones
         assert all( "model" in r for r in res[ "sessions" ] )
 
@@ -1402,17 +1402,17 @@ class TestResolveSpawnConfig:
             "cc session spawn max reviewers"                 : 5,
             "cc session spawn reviewer ack timeout seconds"  : 90,
             "cc session spawn write memento default"         : False,
-            "cc session spawn model reviewer"                : "claude-opus-5",
-            "cc session spawn model author"                  : "claude-opus-5",
-            "cc session spawn model observer"                : "claude-opus-5",
-            "cc session spawn model manager"                 : "claude-opus-5",
-            "cc session spawn model default"                 : "claude-opus-5",
+            "cc session spawn model reviewer"                : "stub-opus-a",
+            "cc session spawn model author"                  : "stub-opus-a",
+            "cc session spawn model observer"                : "stub-opus-a",
+            "cc session spawn model manager"                 : "stub-opus-a",
+            "cc session spawn model default"                 : "stub-opus-a",
         } )
         cfg = resolve_spawn_config( mgr )
         assert cfg == { "spawn_cap": 5, "ack_timeout_seconds": 90, "write_memento_default": False,
-                        "spawn_models": { "reviewer": "claude-opus-5", "author": "claude-opus-5",
-                                          "observer": "claude-opus-5", "manager": "claude-opus-5",
-                                          "default": "claude-opus-5" },
+                        "spawn_models": { "reviewer": "stub-opus-a", "author": "stub-opus-a",
+                                          "observer": "stub-opus-a", "manager": "stub-opus-a",
+                                          "default": "stub-opus-a" },
                         **self._MEM_DEFAULTS }
 
     def test_missing_keys_fall_back_to_defaults( self ):
@@ -1424,9 +1424,9 @@ class TestResolveSpawnConfig:
     def test_partial_model_keys_only_configured_roles_set( self ):
         # A role key present but others absent → only the present one resolves;
         # the rest stay None (fail-open per un-keyed role).
-        mgr = _FakeConfigMgr( { "cc session spawn model author": "claude-fable-5" } )
+        mgr = _FakeConfigMgr( { "cc session spawn model author": "stub-fable-a" } )
         cfg = resolve_spawn_config( mgr )
-        assert cfg[ "spawn_models" ] == { "reviewer": None, "author": "claude-fable-5",
+        assert cfg[ "spawn_models" ] == { "reviewer": None, "author": "stub-fable-a",
                                           "observer": None, "manager": None, "default": None }
 
     def test_a_tier_name_resolves_through_its_tier_key( self ):
@@ -1709,37 +1709,37 @@ class TestSpawnSessionsWrapperResolution:
         monkeypatch.setattr( ss, "spawn_sessions", _spy_spawn )
         return ss
 
-    _ALL_OPUS = { "reviewer": "claude-opus-5", "author": "claude-opus-5",
-                  "observer": "claude-opus-5", "default": "claude-opus-5" }
+    _ALL_OPUS = { "reviewer": "stub-opus-a", "author": "stub-opus-a",
+                  "observer": "stub-opus-a", "default": "stub-opus-a" }
 
     def test_explicit_param_wins_over_ini( self, cv_mcp, monkeypatch ):
         captured = {}
         self._patch( cv_mcp, monkeypatch, captured, self._ALL_OPUS )
-        cv_mcp.spawn_sessions.fn( 1, "t", model="claude-fable-5" )
-        assert captured[ "model" ] == "claude-fable-5"   # explicit beats the opus INI
+        cv_mcp.spawn_sessions.fn( 1, "t", model="stub-fable-a" )
+        assert captured[ "model" ] == "stub-fable-a"   # explicit beats the opus INI
 
     def test_role_key_used_when_no_explicit( self, cv_mcp, monkeypatch ):
         captured = {}
         self._patch( cv_mcp, monkeypatch, captured,
-                     { "reviewer": "claude-opus-5", "author": None, "observer": None, "default": None } )
+                     { "reviewer": "stub-opus-a", "author": None, "observer": None, "default": None } )
         cv_mcp.spawn_sessions.fn( 1, "t", role="reviewer" )
-        assert captured[ "model" ] == "claude-opus-5"  # from the reviewer role key
+        assert captured[ "model" ] == "stub-opus-a"  # from the reviewer role key
 
     def test_role_specific_beats_default( self, cv_mcp, monkeypatch ):
         captured = {}
         self._patch( cv_mcp, monkeypatch, captured,
-                     { "reviewer": "claude-opus-5", "author": None, "observer": None,
-                       "default": "claude-fable-5" } )
+                     { "reviewer": "stub-opus-a", "author": None, "observer": None,
+                       "default": "stub-fable-a" } )
         cv_mcp.spawn_sessions.fn( 1, "t", role="reviewer" )
-        assert captured[ "model" ] == "claude-opus-5"  # role key beats the default key
+        assert captured[ "model" ] == "stub-opus-a"  # role key beats the default key
 
     def test_falls_to_default_key_for_unkeyed_role( self, cv_mcp, monkeypatch ):
         captured = {}
         self._patch( cv_mcp, monkeypatch, captured,
-                     { "reviewer": None, "author": None, "observer": None, "default": "claude-opus-5" } )
+                     { "reviewer": None, "author": None, "observer": None, "default": "stub-opus-a" } )
         # an unknown/new role has no map entry → .get(role) is None → the default key
         cv_mcp.spawn_sessions.fn( 1, "t", role="manager" )
-        assert captured[ "model" ] == "claude-opus-5"
+        assert captured[ "model" ] == "stub-opus-a"
 
     def test_all_none_resolves_to_none_no_flag( self, cv_mcp, monkeypatch ):
         captured = {}

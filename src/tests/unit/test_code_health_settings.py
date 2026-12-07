@@ -223,24 +223,24 @@ MODEL_KEYS = ( chs.JUDGE_MODEL_KEY, chs.REWRITE_MODEL_KEY, chs.DRAFTER_MODEL_KEY
 
 
 def test_the_real_ini_names_opus_for_the_judge_and_the_rewrite_and_sonnet_for_the_drafter( config ):
-    assert [ chs.model_id( key, config ) for key in MODEL_KEYS[ :3 ] ] == [ "claude-opus-5-5", "claude-opus-5-5", "claude-sonnet-5-5" ], "no key names Fable; the drafter differs from the need checker"
+    assert [ chs.model_id( key, config ) for key in MODEL_KEYS[ :3 ] ] == [ "claude-opus-5-5", "claude-opus-5-5", "claude-sonnet-5-5" ], "no key names Fable; the drafter differs from the need checker"  # model-literal: asserts the INI-pinned ids
 
 
 def test_the_real_ini_names_opus_for_the_need_expander_while_the_drafter_stays_sonnet( config ):
-    assert chs.model_id( chs.EXPANSION_MODEL_KEY, config ) == "claude-opus-5-5"
-    assert chs.model_id( chs.DRAFTER_MODEL_KEY, config ) == "claude-sonnet-5-5"
+    assert chs.model_id( chs.EXPANSION_MODEL_KEY, config ) == "claude-opus-5-5"  # model-literal: asserts the INI-pinned ids
+    assert chs.model_id( chs.DRAFTER_MODEL_KEY, config ) == "claude-sonnet-5-5"  # model-literal: asserts the INI-pinned ids
 
 
 def test_the_real_ini_holds_the_four_ids_that_moved_out_of_code_in_row_a3ecd4ea_with_the_values_the_code_held( config ):
-    moved = { chs.ALIKE_MODEL_KEY: "claude-opus-5-5", chs.NEED_WRITER_MODEL_KEY: "claude-sonnet-5-5", chs.SECOND_MODEL_KEY: "claude-opus-5-5",
-              "notification proxy llm fallback model": "claude-sonnet-4-5-20250929" }
+    moved = { chs.ALIKE_MODEL_KEY: "claude-opus-5-5", chs.NEED_WRITER_MODEL_KEY: "claude-sonnet-5-5", chs.SECOND_MODEL_KEY: "claude-opus-5-5",  # model-literal: asserts the INI-pinned ids
+              "notification proxy llm fallback model": "claude-sonnet-4-5-20250929" }  # model-literal: asserts the INI-pinned ids
     assert { key: chs.model_id( key, config ) for key in moved } == moved
 
 
 @pytest.mark.parametrize( "key", MODEL_KEYS )
 def test_a_model_key_follows_the_ini_and_is_read_stripped( config, key ):
-    config.set_config( key, "  claude-opus-5-5 " )
-    assert chs.model_id( key, config ) == "claude-opus-5-5"
+    config.set_config( key, "  claude-opus-5-5 " )  # model-literal: asserts the INI-pinned ids
+    assert chs.model_id( key, config ) == "claude-opus-5-5"  # model-literal: asserts the INI-pinned ids
 
 
 @pytest.mark.parametrize( "bad", [ "", "   ", "claude opus" ] )
@@ -251,15 +251,15 @@ def test_a_blank_or_spaced_model_key_is_refused_naming_the_key_with_no_code_defa
 
 
 def test_model_id_builds_the_process_config_when_none_is_given( config ):
-    config.set_config( chs.JUDGE_MODEL_KEY, "claude-opus-5-5" )
-    assert chs.model_id( chs.JUDGE_MODEL_KEY ) == "claude-opus-5-5"
+    config.set_config( chs.JUDGE_MODEL_KEY, "claude-opus-5-5" )  # model-literal: asserts the INI-pinned ids
+    assert chs.model_id( chs.JUDGE_MODEL_KEY ) == "claude-opus-5-5"  # model-literal: asserts the INI-pinned ids
 
 
 def test_building_the_process_config_for_a_model_id_keeps_stdout_clean( config, capsys ):
     """A first construction's banner goes to stderr, keeping the tools' JSON stdout clean."""
     ConfigurationManager.reset_for_testing()
     capsys.readouterr()
-    assert chs.model_id( chs.JUDGE_MODEL_KEY ) == "claude-opus-5-5"
+    assert chs.model_id( chs.JUDGE_MODEL_KEY ) == "claude-opus-5-5"  # model-literal: asserts the INI-pinned ids
     seen = capsys.readouterr()
     assert seen.out == "" and "Using environment variables" in seen.err
 
@@ -268,23 +268,23 @@ BUDGET = "duplicate check daily call budget"
 
 
 def test_a_listed_model_has_its_daily_call_budget( config ):
-    config.set_config( BUDGET, " claude-opus-5-5 = 2400 , claude-sonnet-5-5=100" )
+    config.set_config( BUDGET, " claude-opus-5-5 = 2400 , claude-sonnet-5-5=100" )  # model-literal: asserts the INI-pinned ids
     assert chs.DAILY_BUDGET_KEY == BUDGET
-    assert ( chs.daily_call_budget( config, "claude-opus-5-5" ), chs.daily_call_budget( config, "claude-sonnet-5-5" ) ) == ( 2400, 100 )
+    assert ( chs.daily_call_budget( config, "claude-opus-5-5" ), chs.daily_call_budget( config, "claude-sonnet-5-5" ) ) == ( 2400, 100 )  # model-literal: asserts the INI-pinned ids
 
 
 def test_a_budget_the_test_sets_for_opus_is_read_and_fable_has_none( config ):
-    config.set_config( BUDGET, "claude-opus-5-5=3333" )
-    assert chs.daily_call_budget( config, "claude-opus-5-5" ) == 3333
-    with pytest.raises( chs.CodeHealthSettingError, match = "no daily budget is listed for 'claude-fable-5-1'" ): chs.daily_call_budget( config, "claude-fable-5-1" )
+    config.set_config( BUDGET, "claude-opus-5-5=3333" )  # model-literal: asserts the INI-pinned ids
+    assert chs.daily_call_budget( config, "claude-opus-5-5" ) == 3333  # model-literal: asserts the INI-pinned ids
+    with pytest.raises( chs.CodeHealthSettingError, match = "no daily budget is listed for 'claude-fable-5-1'" ): chs.daily_call_budget( config, "claude-fable-5-1" )  # model-literal: asserts the INI-pinned ids
 
 
-@pytest.mark.parametrize( "value, why", [ ( "", "no daily budget is listed" ), ( "claude-opus-5-5", "is not <model id>=" ), ( "claude-opus-5-5=0", "is not <model id>=" ),
-                                           ( "claude-opus-5-5=-3", "is not <model id>=" ), ( "claude-opus-5-5=many", "is not <model id>=" ), ( "=5", "is not <model id>=" ),
-                                           ( "claude-opus-5-5=5, claude-opus-5-5=6", "is listed twice" ), ( "claude-sonnet-5-5=5", "no daily budget is listed" ) ] )
+@pytest.mark.parametrize( "value, why", [ ( "", "no daily budget is listed" ), ( "claude-opus-5-5", "is not <model id>=" ), ( "claude-opus-5-5=0", "is not <model id>=" ),  # model-literal: asserts the INI-pinned ids
+                                           ( "claude-opus-5-5=-3", "is not <model id>=" ), ( "claude-opus-5-5=many", "is not <model id>=" ), ( "=5", "is not <model id>=" ),  # model-literal: asserts the INI-pinned ids
+                                           ( "claude-opus-5-5=5, claude-opus-5-5=6", "is listed twice" ), ( "claude-sonnet-5-5=5", "no daily budget is listed" ) ] )  # model-literal: asserts the INI-pinned ids
 def test_a_blank_malformed_repeated_or_unlisted_budget_is_refused_naming_the_key( config, value, why ):
     config.set_config( BUDGET, value )
-    with pytest.raises( chs.CodeHealthSettingError, match = BUDGET ) as caught: chs.daily_call_budget( config, "claude-opus-5-5" )
+    with pytest.raises( chs.CodeHealthSettingError, match = BUDGET ) as caught: chs.daily_call_budget( config, "claude-opus-5-5" )  # model-literal: asserts the INI-pinned ids
     assert why in str( caught.value )
 
 

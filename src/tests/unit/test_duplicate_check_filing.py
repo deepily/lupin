@@ -560,10 +560,10 @@ def test_the_configured_triage_owner_is_on_the_rosters_the_cron_jobs_and_the_ser
 
 def test_a_row_carries_one_judge_line_for_each_model_that_ruled_on_its_findings_and_none_when_no_finding_names_one():
     owner = { "owner": "cheech", "note": "n" }
-    one   = ff.triage_payload( [ { **finding(), "judge_model": "claude-opus-5-5" }, { **finding( "d-2", "b2", "def b2(): pass" ), "judge_model": "claude-opus-5-5" } ], owner, DAY, CONTEXT )[ "body" ]
-    assert one.count( "judge: claude-opus-5-5\n" ) == 1 and one.index( "judge: claude-opus-5-5" ) < one.index( "- a1 (" ) and one.index( "judge:" ) > one.index( "Correlation:" )
-    mixed = ff.triage_payload( [ { **finding(), "judge_model": "claude-opus-5-5" }, { **finding( "d-2", "b2", "def b2(): pass" ), "judge_model": "claude-fable-5-1" } ], owner, DAY, CONTEXT )[ "body" ]
-    assert mixed.index( "judge: claude-fable-5-1" ) < mixed.index( "judge: claude-opus-5-5" )
+    one   = ff.triage_payload( [ { **finding(), "judge_model": "stub-opus-a" }, { **finding( "d-2", "b2", "def b2(): pass" ), "judge_model": "stub-opus-a" } ], owner, DAY, CONTEXT )[ "body" ]
+    assert one.count( "judge: stub-opus-a\n" ) == 1 and one.index( "judge: stub-opus-a" ) < one.index( "- a1 (" ) and one.index( "judge:" ) > one.index( "Correlation:" )
+    mixed = ff.triage_payload( [ { **finding(), "judge_model": "stub-opus-a" }, { **finding( "d-2", "b2", "def b2(): pass" ), "judge_model": "stub-fable-a" } ], owner, DAY, CONTEXT )[ "body" ]
+    assert mixed.index( "judge: stub-fable-a" ) < mixed.index( "judge: stub-opus-a" )
     assert "judge:" not in ff.triage_payload( [ finding() ], owner, DAY, CONTEXT )[ "body" ]
 
 

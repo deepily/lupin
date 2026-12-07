@@ -41,24 +41,24 @@ class TestTfeModelOverride:
 
     def test_lead_override_stored( self ):
         """Passing lead_model_override stores the string on the instance."""
-        tfe = _make_tfe_job( lead_override="claude-sonnet-4-6" )
-        assert tfe.lead_model_override   == "claude-sonnet-4-6"
+        tfe = _make_tfe_job( lead_override="stub-sonnet-a" )
+        assert tfe.lead_model_override   == "stub-sonnet-a"
         assert tfe.worker_model_override is None
 
     def test_worker_override_stored( self ):
         """Passing worker_model_override stores the string on the instance."""
-        tfe = _make_tfe_job( worker_override="claude-haiku-4-5" )
+        tfe = _make_tfe_job( worker_override="stub-haiku-a" )
         assert tfe.lead_model_override   is None
-        assert tfe.worker_model_override == "claude-haiku-4-5"
+        assert tfe.worker_model_override == "stub-haiku-a"
 
     def test_both_overrides_stored( self ):
         """Passing both overrides stores both on the instance."""
         tfe = _make_tfe_job(
-            lead_override   = "claude-sonnet-4-6",
-            worker_override = "claude-sonnet-4-6",
+            lead_override   = "stub-sonnet-a",
+            worker_override = "stub-sonnet-a",
         )
-        assert tfe.lead_model_override   == "claude-sonnet-4-6"
-        assert tfe.worker_model_override == "claude-sonnet-4-6"
+        assert tfe.lead_model_override   == "stub-sonnet-a"
+        assert tfe.worker_model_override == "stub-sonnet-a"
 
     def test_factory_wires_through_override_args( self ):
         """agentic_job_factory should pass override args from args_dict to constructor."""
@@ -69,8 +69,8 @@ class TestTfeModelOverride:
             args_dict  = {
                 "remediation_snapshot_path" : "io/test-suite/fake.json",
                 "source_test_suite_job_id"  : "ts-fake",
-                "lead_model_override"       : "claude-sonnet-4-6",
-                "worker_model_override"     : "claude-sonnet-4-6",
+                "lead_model_override"       : "stub-sonnet-a",
+                "worker_model_override"     : "stub-sonnet-a",
             },
             user_id    = "user1",
             user_email = "factory-test@test.com",
@@ -78,8 +78,8 @@ class TestTfeModelOverride:
         )
 
         assert job is not None
-        assert job.lead_model_override   == "claude-sonnet-4-6"
-        assert job.worker_model_override == "claude-sonnet-4-6"
+        assert job.lead_model_override   == "stub-sonnet-a"
+        assert job.worker_model_override == "stub-sonnet-a"
 
     def test_factory_leaves_overrides_none_when_absent( self ):
         """args_dict without override keys → overrides are None on the job."""

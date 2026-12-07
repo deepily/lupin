@@ -1336,12 +1336,12 @@ def test_append_manifest_writes_nothing_and_makes_no_file_for_an_empty_list( tmp
 
 
 def test_the_manifest_names_the_model_that_ruled_a_definition_ruled_from_saved_rulings_and_the_run_model_for_the_others( tmp_path ):
-    cfg  = { "model_id": "claude-opus-5-5", "config_sha": "s" }
+    cfg  = { "model_id": "claude-opus-5-5", "config_sha": "s" }  # model-literal: ledger rows record exact judge model ids
     defs = [ { "id": "d-1", "file": "a.py" }, { "id": "d-2", "file": "b.py" } ]
-    dd.append_manifest( tmp_path / "io" / "duplicate-check-daily", defs, cfg, "r.json", NOW, reused={ "d-1": [ "claude-fable-5-1" ] } )
+    dd.append_manifest( tmp_path / "io" / "duplicate-check-daily", defs, cfg, "r.json", NOW, reused={ "d-1": [ "claude-fable-5-1" ] } )  # model-literal: ledger rows record exact judge model ids
     lines = { l[ "id" ]: l for l in manifest_of( tmp_path ) }
-    assert lines[ "d-1" ][ "model_id" ] == lines[ "d-1" ][ "reused_from_model" ] == "claude-fable-5-1", "a Fable ruling is not filed under Opus"
-    assert lines[ "d-2" ][ "model_id" ] == "claude-opus-5-5" and "reused_from_model" not in lines[ "d-2" ]
+    assert lines[ "d-1" ][ "model_id" ] == lines[ "d-1" ][ "reused_from_model" ] == "claude-fable-5-1", "a Fable ruling is not filed under Opus"  # model-literal: ledger rows record exact judge model ids
+    assert lines[ "d-2" ][ "model_id" ] == "claude-opus-5-5" and "reused_from_model" not in lines[ "d-2" ]  # model-literal: ledger rows record exact judge model ids
 
 
 def row( a, b, model, verdict="near_duplicate", reused=False ):
@@ -1351,13 +1351,13 @@ def row( a, b, model, verdict="near_duplicate", reused=False ):
 
 def test_a_finding_names_the_models_of_the_rows_that_flag_its_cluster_not_the_run_model_and_marks_a_reused_ruling( ):
     finding = { "id": "d-1", "others": [ { "id": "d-2", "name": "n", "file": "f" } ] }
-    saved   = [ row( "d-1", "d-2", "claude-fable-5-1", reused=True ), row( "d-1", "d-9", "claude-opus-5-5" ), row( "d-9", "d-1", "claude-opus-5-5" ) ]
-    assert dd.finding_judges( finding, saved, "claude-opus-5-5" ) == { "judge_model": "claude-fable-5-1", "reused_from_model": "claude-fable-5-1" }, "a Fable ruling is not filed as Opus"
-    mixed   = [ *saved, row( "d-2", "d-1", "claude-opus-5-5" ) ]
-    assert dd.finding_judges( finding, mixed, "claude-opus-5-5" ) == { "judge_model": "claude-fable-5-1+claude-opus-5-5", "reused_from_model": "claude-fable-5-1" }
-    fresh   = [ row( "d-2", "d-1", "claude-opus-5-5" ), row( "d-1", "d-2", "claude-opus-5-5", verdict="related" ) ]
-    assert dd.finding_judges( finding, fresh, "claude-opus-5-5" ) == { "judge_model": "claude-opus-5-5" }, "a related row flags nothing, and a new ruling has no reused_from_model"
-    assert dd.finding_judges( finding, [], "claude-opus-5-5" ) == { "judge_model": "claude-opus-5-5" }
+    saved   = [ row( "d-1", "d-2", "claude-fable-5-1", reused=True ), row( "d-1", "d-9", "claude-opus-5-5" ), row( "d-9", "d-1", "claude-opus-5-5" ) ]  # model-literal: ledger rows record exact judge model ids
+    assert dd.finding_judges( finding, saved, "claude-opus-5-5" ) == { "judge_model": "claude-fable-5-1", "reused_from_model": "claude-fable-5-1" }, "a Fable ruling is not filed as Opus"  # model-literal: ledger rows record exact judge model ids
+    mixed   = [ *saved, row( "d-2", "d-1", "claude-opus-5-5" ) ]  # model-literal: ledger rows record exact judge model ids
+    assert dd.finding_judges( finding, mixed, "claude-opus-5-5" ) == { "judge_model": "claude-fable-5-1+claude-opus-5-5", "reused_from_model": "claude-fable-5-1" }  # model-literal: ledger rows record exact judge model ids
+    fresh   = [ row( "d-2", "d-1", "claude-opus-5-5" ), row( "d-1", "d-2", "claude-opus-5-5", verdict="related" ) ]  # model-literal: ledger rows record exact judge model ids
+    assert dd.finding_judges( finding, fresh, "claude-opus-5-5" ) == { "judge_model": "claude-opus-5-5" }, "a related row flags nothing, and a new ruling has no reused_from_model"  # model-literal: ledger rows record exact judge model ids
+    assert dd.finding_judges( finding, [], "claude-opus-5-5" ) == { "judge_model": "claude-opus-5-5" }  # model-literal: ledger rows record exact judge model ids
 
 
 def test_a_run_under_another_model_files_findings_from_saved_rulings_as_judged_by_the_model_that_ruled_them( repo, tmp_path ):
@@ -1365,26 +1365,26 @@ def test_a_run_under_another_model_files_findings_from_saved_rulings_as_judged_b
     folder = tmp_path / "io" / "duplicate-check-daily"
     fable  = parts_of( tmp_path )
     cfg    = fable[ "verify" ]()
-    budget = KeyConfig( { chs.DAILY_BUDGET_KEY: "claude-fable-5-1=100000, claude-opus-5-5=100000" } )      # the spend guard refuses a model with no budget, so both judges get one
-    fable[ "verify" ] = lambda: { **cfg, "model_id": "claude-fable-5-1" }
+    budget = KeyConfig( { chs.DAILY_BUDGET_KEY: "claude-fable-5-1=100000, claude-opus-5-5=100000" } )      # the spend guard refuses a model with no budget, so both judges get one  # model-literal: ledger rows record exact judge model ids
+    fable[ "verify" ] = lambda: { **cfg, "model_id": "claude-fable-5-1" }  # model-literal: ledger rows record exact judge model ids
     fable[ "config" ] = budget
     first  = dd.run( repo, NOW, "hand", 10, "/bin/claude", fable )
-    assert first[ "judge_calls" ] == 3 and { f[ "judge_model" ] for f in first[ "findings" ] } == { "claude-fable-5-1" }
+    assert first[ "judge_calls" ] == 3 and { f[ "judge_model" ] for f in first[ "findings" ] } == { "claude-fable-5-1" }  # model-literal: ledger rows record exact judge model ids
     ( folder / dd.LAST_SUCCESS ).unlink()
     opus   = parts_of( tmp_path )
-    opus[ "verify" ] = lambda: { **cfg, "model_id": "claude-opus-5-5" }
+    opus[ "verify" ] = lambda: { **cfg, "model_id": "claude-opus-5-5" }  # model-literal: ledger rows record exact judge model ids
     opus[ "config" ] = budget
     second = dd.run( repo, NOW + datetime.timedelta( minutes=1 ), "hand", 10, "/bin/claude", opus )
     assert second[ "judge_calls" ] == 0 and second[ "judged" ] == 3 and second[ "findings" ], "every ruling was read from the saved Fable ones"
-    assert all( f[ "judge_model" ] == f[ "reused_from_model" ] == "claude-fable-5-1" for f in second[ "findings" ] ), "a Fable ruling is not filed as Opus"
-    assert { l[ "model_id" ] for l in manifest_of( tmp_path )[ 3: ] } == { "claude-fable-5-1" }
+    assert all( f[ "judge_model" ] == f[ "reused_from_model" ] == "claude-fable-5-1" for f in second[ "findings" ] ), "a Fable ruling is not filed as Opus"  # model-literal: ledger rows record exact judge model ids
+    assert { l[ "model_id" ] for l in manifest_of( tmp_path )[ 3: ] } == { "claude-fable-5-1" }  # model-literal: ledger rows record exact judge model ids
 
 
 def test_a_judge_model_with_no_frozen_file_fails_the_frozen_prerequisite_by_name_and_judges_nothing( repo, tmp_path ):
     history( repo )
-    def verify(): raise FileNotFoundError( 2, "No such file", "/conf/semdup-frozen-claude-opus-5-5.json" )
+    def verify(): raise FileNotFoundError( 2, "No such file", "/conf/semdup-frozen-claude-opus-5-5.json" )  # model-literal: ledger rows record exact judge model ids
     doc = dd.run( repo, NOW, "hand", 10, "/bin/claude", parts_of( tmp_path, verify=verify ) )
-    assert doc[ "status" ] == "failed" and doc[ "prerequisite" ] == dd.PREREQ_FROZEN and "semdup-frozen-claude-opus-5-5.json" in doc[ "detail" ] and doc[ "judge_calls" ] == 0
+    assert doc[ "status" ] == "failed" and doc[ "prerequisite" ] == dd.PREREQ_FROZEN and "semdup-frozen-claude-opus-5-5.json" in doc[ "detail" ] and doc[ "judge_calls" ] == 0  # model-literal: ledger rows record exact judge model ids
 
 
 # ---- the daily call budget per model (row 40049d7f) ----
@@ -1438,7 +1438,7 @@ def test_only_todays_calls_on_this_model_are_charged_except_lines_that_name_no_m
 
 def test_a_model_the_budget_key_does_not_list_fails_the_run_at_setup_naming_the_key( repo, tmp_path ):
     history( repo )
-    parts = parts_of( tmp_path, config=KeyConfig( { chs.DAILY_BUDGET_KEY: "claude-sonnet-5-5=10" } ) )
+    parts = parts_of( tmp_path, config=KeyConfig( { chs.DAILY_BUDGET_KEY: "claude-sonnet-5-5=10" } ) )  # model-literal: ledger rows record exact judge model ids
     doc   = dd.run( repo, NOW, "cron", 10, "/bin/claude", parts )
     assert doc[ "status" ] == "failed" and doc[ "stage" ] == dd.STAGE_SETUP and doc[ "judge_calls" ] == 0 and chs.DAILY_BUDGET_KEY in doc[ "error" ]
     assert not ( tmp_path / "io" / "duplicate-check-daily" / dd.LAST_SUCCESS ).exists()
@@ -1450,9 +1450,9 @@ def test_with_no_config_part_the_budget_comes_from_the_live_ini( repo, tmp_path,
     parts = parts_of( tmp_path )
     del parts[ "config" ]
     real = parts[ "verify" ]()
-    parts[ "verify" ] = lambda: { **real, "model_id": "claude-opus-5-5" }
+    parts[ "verify" ] = lambda: { **real, "model_id": "claude-opus-5-5" }  # model-literal: ledger rows record exact judge model ids
     doc = dd.run( repo, NOW, "cron", 10, "/bin/claude", parts )
-    assert doc[ "judge_model" ] == "claude-opus-5-5" and doc[ "status" ] == "ok", "the real INI lists claude-opus-5-5"
+    assert doc[ "judge_model" ] == "claude-opus-5-5" and doc[ "status" ] == "ok", "the real INI lists claude-opus-5-5"  # model-literal: ledger rows record exact judge model ids
 
 
 def test_the_result_file_carries_the_job_rows_key_prefix_and_not_lupins( repo, tmp_path ):
