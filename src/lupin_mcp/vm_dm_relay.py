@@ -39,6 +39,7 @@ import sys
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode
 
+from cosa.agents.heartbeat_arbiter.ping_throttle import prune_window
 from cosa.repo.symindex import librarian_tick as config_io
 from cosa.rest.dm_address import ( DEFAULT_RELAY_TAG, HOST_LABELS, MAILBOX_TAG_KEY, RELAY_RULE_VERSION,
                                    RELAY_STATE_DIR, RELAY_STATE_NAME, split_qualified )
@@ -428,8 +429,8 @@ def forget_old( state, now ):
     Ensures:
         - an entry with no settled_at is queued mail and is always kept
     """
-    state[ "ledger" ] = { k: e for k, e in state[ "ledger" ].items()
-                          if "settled_at" not in e or now - datetime.fromisoformat( e[ "settled_at" ] ) < RETENTION }
+    stamp = lambda item: datetime.fromisoformat( item[ 1 ][ "settled_at" ] ) if "settled_at" in item[ 1 ] else now
+    state[ "ledger" ] = dict( prune_window( state[ "ledger" ].items(), now, RETENTION.total_seconds(), stamp=stamp, strict=True ) )
 
 
 def run_pass( hosts, vm_reason, state_path, seen_fn, tag, now, out, call=call_api ):
