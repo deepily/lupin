@@ -3,7 +3,7 @@
 # check-claude-login.sh — say whether a container's Claude Code login has expired.
 #
 # A container keeps its own login, and an expired one fails every Claude Code job in it. This reads the
-# expiry field only (never a token). A lapsed expiry gets one renewing `claude -p` call before it is called expired; the remedy line prints only if that does not move it.
+# expiry and the refresh token's length (never a token). A lapsed expiry gets one renewing `claude -p` call before it is called expired; the remedy line prints only if that does not move it.
 #
 # Usage:
 #   src/scripts/check-claude-login.sh                    # lupin-rest-dev, the :7999 server
@@ -11,7 +11,7 @@
 #
 # Exit codes:
 #   0 — the login is valid
-#   1 — expired, or the expiry could not be read (the remedy line is printed)
+#   1 — expired, signed out, or the expiry could not be read (the remedy line is printed)
 #   2 — docker is unreachable or the container is not running, so nothing was checked
 
 set -u
