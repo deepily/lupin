@@ -5417,24 +5417,25 @@ body[data-layout-mode="horizontal"] .layout-mode-btn {
 }
 
 /* Row 0c23fb54: the lifted action-required card sits in its own slot at the top of the
-   pane, and the abstract or document stays visible in the body below it. Each scrolls on
-   its own; the card may take at most 60% of the pane's height. */
+   pane, and the abstract or document stays visible in the body below it.
+   Row e4b9496a: the slot is always as tall as the card. It has no height limit and no
+   scroll of its own; a card taller than the pane scrolls with the whole pane. */
 .content-pane-action-slot[hidden] {
     display: none;
 }
 .content-pane-action-slot {
-    flex         : 0 1 auto;
-    max-height   : 60%;
-    min-height   : 0;
-    overflow-y   : auto;
+    flex         : 0 0 auto;
     padding      : 12px 22px;
     border-bottom: 2px solid #dee2e6;
     background   : #fff;
 }
+/* Below a tall card the abstract or document keeps a readable height. */
+.content-pane-action-slot:not( [ hidden ] ) ~ .content-pane-body {
+    min-height: 240px;
+}
 /* Action-required content lifted into the reader pane (Rick 2026-06-08): its slot
-   supplies gutters + its own vertical scroll, so drop the section's inner padding
-   and its overflow:hidden clip (and any collapse transition) so the pending-items
-   list flows and scrolls naturally inside the slot. */
+   supplies gutters, so drop the section's inner padding and its overflow:hidden clip
+   (and any collapse transition) so the pending-items list flows at its full height. */
 .content-pane-action-slot .section-content.in-reading-pane {
     padding   : 0;
     max-height: none;

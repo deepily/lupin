@@ -13,6 +13,7 @@ answer calls.
 Venue: :8000 (scheduled monopolize-mode via /api/v2/submit), half `e2e_a`.
 """
 
+from .tall_action_card import TALL_QUESTIONS, assert_card_shown_in_full
 from .test_action_required_in_pane import _click_layout_toggle, _emit_action_required
 
 ABSTRACT_ONE = "E2E-ABOVE-ONE first abstract"
@@ -92,6 +93,24 @@ class TestActionRequiredAboveContentPane:
         assert info[ "slotHidden" ] is True and info[ "cardInSlot" ] is False
         assert info[ "paneHidden" ] is False, "the pane stays open with the abstract"
         assert ABSTRACT_TWO in info[ "bodyText" ]
+
+    def test_tall_card_is_shown_in_full( self, notifications_page ):
+        page = notifications_page
+        page.set_viewport_size( { "width": 1280, "height": 720 } )
+        _click_layout_toggle( page )                       # → horizontal
+        _open_abstract( page, ABSTRACT_ONE, "First" )
+        page.evaluate(
+            """( questions ) => window.notificationsUI.handleNotificationUpdate( { notification: {
+                id: 'ar-tall-1', id_hash: 'ar-tall-1', type: 'custom', message: 'Which ones?',
+                response_requested: true, response_type: 'multiple_choice', timeout_seconds: 300,
+                response_options: { questions },
+                sender_id: 'claude.code@lupin.deepily.ai#artall1'
+            } } )""",
+            TALL_QUESTIONS,
+        )
+        page.wait_for_function( "() => document.querySelectorAll( '#content-pane-action-slot button' ).length > 0", timeout=5000 )
+        page.wait_for_timeout( 500 )
+        assert_card_shown_in_full( page )
 
     def test_vertical_layout_is_unchanged( self, notifications_page ):
         page = notifications_page

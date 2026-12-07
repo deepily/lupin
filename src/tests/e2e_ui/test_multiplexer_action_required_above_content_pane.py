@@ -12,6 +12,7 @@ through the real ActionRequiredStore, with the answer door stubbed as in the sib
 Venue: :8000 (scheduled monopolize-mode via /api/v2/submit), half `e2e_b`.
 """
 
+from .tall_action_card import TALL_QUESTIONS, assert_card_shown_in_full
 from .test_multiplexer_action_required_in_pane import _click_layout_toggle, _emit_action_required, _open_multiplexer
 
 ABSTRACT_ONE = "E2E-MUX-ABOVE-ONE first abstract"
@@ -98,6 +99,25 @@ class TestMultiplexerActionRequiredAboveContentPane:
         assert info[ "slotHidden" ] is True and info[ "cardInSlot" ] is False
         assert info[ "paneHidden" ] is False, "the pane stays open with the abstract"
         assert ABSTRACT_TWO in info[ "bodyText" ]
+
+    def test_tall_card_is_shown_in_full( self, logged_in_page ):
+        page = logged_in_page
+        page.set_viewport_size( { "width": 1280, "height": 720 } )
+        _open_multiplexer( page )
+        _click_layout_toggle( page )                       # → horizontal
+        _open_abstract( page, ABSTRACT_ONE, "First" )
+        page.evaluate(
+            """( questions ) => window.__multiplexerTestHook.eventBus.emit( { type: 'notification_queue_update', payload: { notification: {
+                id_hash: 'mux-ar-tall-1', message: 'Which ones?', timestamp: '2026-12-07T12:00:00.000Z',
+                response_requested: true, response_type: 'multiple_choice', timeout_seconds: 300,
+                response_options: { questions },
+                sender_id: 'claude.code@lupin.deepily.ai#artall1'
+            } } } )""",
+            TALL_QUESTIONS,
+        )
+        page.wait_for_function( "() => document.querySelectorAll( '#content-pane-action-slot button' ).length > 0", timeout=5000 )
+        page.wait_for_timeout( 500 )
+        assert_card_shown_in_full( page )
 
     def test_vertical_layout_is_unchanged( self, logged_in_page ):
         page = logged_in_page
