@@ -254,6 +254,21 @@ services:
         target: /var/external-projects/unified-headless-wrapper-builder
         read_only: false
         bind: { create_host_path: false }
+      # ── Reuse-review vectors for the candidate search (row da98554a, 2026-12-07) ──
+      # The caller (cosa-voice, on the VM host) sends `vectors_dir` as a HOST path, and the search reads it only
+      # under LUPIN_REUSE_REVIEW_DATA_ROOT or LUPIN_REUSE_REVIEW_EXTRA_ROOTS below. So each folder is mounted at the
+      # host's own path, read-only: every write is a host job's. Both folders must pre-exist, made by the login user
+      # (`mkdir -p`), or `up` stops here. ⚠️ Mounts and env resolve at container CREATE: --force-recreate.
+      - type: bind
+        source: /mnt/lupin-data/projects-data/lupin/reuse-review
+        target: /mnt/lupin-data/projects-data/lupin/reuse-review
+        read_only: true
+        bind: { create_host_path: false }
+      - type: bind
+        source: /mnt/lupin-data/projects-data/unified-headless-wrapper-builder/reuse-review
+        target: /mnt/lupin-data/projects-data/unified-headless-wrapper-builder/reuse-review
+        read_only: true
+        bind: { create_host_path: false }
     environment:
       LUPIN_ROOT: /var/lupin
       LUPIN_ENV: testing
@@ -292,6 +307,10 @@ services:
       # (setgid, NOT chown 1001 — that mount comment says why, with the measurement.)
       # ⚠️ Env resolves at container CREATE: needs `up -d --force-recreate`.
       LUPIN_FLOW_RATIO_DIR: /var/lupin/flow-ratio
+      # The folders the candidate search may read vectors from, the partners of the two reuse-review binds above
+      # (row da98554a). The extra roots are separated by ":".
+      LUPIN_REUSE_REVIEW_DATA_ROOT: /mnt/lupin-data/projects-data/lupin/reuse-review
+      LUPIN_REUSE_REVIEW_EXTRA_ROOTS: /mnt/lupin-data/projects-data/unified-headless-wrapper-builder/reuse-review
       # git safe.directory for every external-project bind (row 31344c5f, 2026-09-30).
       # The container runs as uid 1001 while the host owner differs, so git answers
       # "dubious ownership" and receipt commits read as "not found". Set per mount via
