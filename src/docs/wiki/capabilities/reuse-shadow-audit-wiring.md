@@ -2,18 +2,20 @@
 capability: reuse-shadow-audit-wiring
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - lupin_mcp.reuse_shadow.read_ceiling@392d981e88
-  - lupin_mcp.reuse_shadow.read_lifetime_limit@a903473f1b
-  - lupin_mcp.reuse_shadow.read_weekly_cap@9fb313d7f5
-  - lupin_mcp.reuse_shadow.read_budgets_enabled@8b9dd2715f
-  - lupin_mcp.reuse_shadow.check_lifetime_limit@e6b8f02438
-  - lupin_mcp.reuse_shadow.live_capacity@3f7d917b5c
+  - lupin_mcp.reuse_shadow.read_ceiling@f9a3749c69
+  - lupin_mcp.reuse_shadow.read_lifetime_limit@e0a5bac976
+  - lupin_mcp.reuse_shadow.read_weekly_cap@e3582909d5
+  - lupin_mcp.reuse_shadow.read_budgets_enabled@4468582317
+  - lupin_mcp.reuse_shadow.read_switched_on@ba94dc218a
+  - lupin_mcp.reuse_shadow.check_lifetime_limit@398d8ce680
+  - lupin_mcp.reuse_shadow.live_capacity@2f5d41e0db
   - lupin_mcp.reuse_shadow.audit_inputs@d02f6f2200
-  - lupin_mcp.reuse_shadow.queue_lookup@1ecdb22511
+  - lupin_mcp.reuse_shadow.queue_lookup@3d662b9b07
   - lupin_mcp.reuse_shadow.sweep_of@d90e92afdd
   - lupin_mcp.reuse_shadow.drain@cf41c6dca6
-  - lupin_mcp.reuse_shadow.cron_lines@074a604b39
-  - lupin_mcp.reuse_shadow.main@abd4608179
+  - lupin_mcp.reuse_shadow.cron_lines@590f5bc496
+  - lupin_mcp.reuse_shadow.cron_tag@2c9ef413d8
+  - lupin_mcp.reuse_shadow.main@114d976d02
 ---
 # Reuse shadow audit wiring
 
@@ -24,7 +26,6 @@ pins:
 - `queue_lookup( …, repo )` returns the queue id. It returns None when that repo's audit is off, the lookup is not sampled, or it is not a plain shortlist answer. Sweep-only, test-including, pair and excluded lookups are never queued. Neither is a lookup whose candidate stage failed.
 - `audit_inputs( receipt )` reads the queue's fields from a stored receipt: need, language, generation, index sha and the live verdict with its candidate ids. It returns None for anything but a plain `check_exists` shortlist answer, which is how `queue_lookup` decides.
 - The queued need is the receipt's query, which the redactor has already cleaned.
-
 ## Draining
 - Each reader takes the repo. `read_ceiling` returns the token ceiling from `… reuse shadow audit max tokens per drain`. A missing, blank, non-numeric or zero value raises `AUDIT_CEILING_UNSET`. `read_lifetime_limit` (`… reuse shadow audit lifetime token limit`) and `read_weekly_cap` (`… reuse shadow audit weekly cap`) read the same way through `_read_positive`. They raise `AUDIT_LIFETIME_UNSET` and `AUDIT_WEEKLY_CAP_UNSET`.
 - `read_budgets_enabled` reads `… reuse shadow audit budgets enabled`, exactly true or false. True applies the lifetime limit and the weekly cap. False reads and checks neither, the drain logs one line saying the budgets are off, and the per-drain ceiling still applies. Anything else raises `AUDIT_BUDGETS_SWITCH`.
@@ -33,7 +34,6 @@ pins:
 - `sweep_of( ctx_factory, ask )` builds the sweep function. Each sweep gets a fresh packed context and its own run name. It returns the verdict, the shortlist ids in the sweep's order, and the tokens in plus out. An uncertain verdict also carries its cause and every cause. An error answer raises `AUDIT_SWEEP_REFUSED`.
 - `drain` runs the queue through `run_pending` under that ceiling and returns its result with `spent_tokens` and `stopped_by`. An `on_failure` callback, when given, gets the item id and the exception of each failed item. It also stops at the weekly cap it is given. That is the INI value, or none when the budgets are off. The cap counts the last seven days, and `stopped_by` then reads `weekly_cap`. Known-miss items drain first, so a week with four known misses leaves no sample audits.
 - The live drain needs the pack size variable, or it raises `AUDIT_NEEDS_PACKED`.
-
 ## Command and cron
 - `cron_lines` builds a daily line at 11:37 and a reboot line. Both run `src/scripts/reuse-shadow-audit.sh` and end with the repo's tag, `cron_tag( repo )`. That is `# reuse-shadow-audit-lupin` for Lupin and `# reuse-shadow-audit-lupin-mobile` for the mobile app. Each equals its registry row's `cron_tag`. Crontab matching compares line endings, so neither repo's `--status` or `--uninstall` touches the other's lines.
 - `main` names the repo from `--root` and reads only that repo's keys. Registry job `shadow-audit-lupin-mobile` runs it on the mobile checkout (`REUSE_SHADOW_AUDIT_ROOT`), switched off until a person installs its line. `main` drains once by default and logs the cause of each failed item. `--print-install` shows the lines. `--install` is retired and prints the `cron_generate` command; `--uninstall` and `--status` use the librarian's locked crontab editor.
