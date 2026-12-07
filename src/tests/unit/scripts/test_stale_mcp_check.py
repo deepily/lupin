@@ -544,3 +544,86 @@ class TestProcessIdentityAcrossTicks:
         with pytest.raises( SystemExit ) as exc:
             runpy.run_path( SCRIPT_PATH, run_name="__main__" )
         assert exc.value.code == 2
+
+
+# ---------------------------------------------------------------------------
+# a newer file time with unchanged content is not a change
+# ---------------------------------------------------------------------------
+
+COMMIT_TIME = BOOT_TIME + 5_000    # the modules are committed
+START_TIME  = BOOT_TIME + 20_000   # the MCP starts on that commit
+TOUCH_TIME  = BOOT_TIME + 30_000   # something writes a module afterwards
+
+
+def _git( root, *args, when=COMMIT_TIME ):
+    """Run git in root, dating any commit and its reflog entry at `when`."""
+    env = { k: v for k, v in os.environ.items() if not k.startswith( "GIT_" ) }
+    env.update( { "GIT_COMMITTER_DATE": f"{when} +0000", "GIT_AUTHOR_DATE": f"{when} +0000", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull } )
+    subprocess.run( [ "git", "-C", root, "-c", "user.name=t", "-c", "user.email=t@example.com", *args ], env=env, check=True, capture_output=True )
+
+
+def _write( src, text, mtime=TOUCH_TIME, rel=smc.WATCHED_MODULES[ 0 ] ):
+    """Write one watched module and stamp its file time."""
+    path = os.path.join( src, rel )
+    with open( path, "w" ) as fh: fh.write( text )
+    os.utime( path, ( mtime, mtime ) )
+
+
+@pytest.fixture
+def committed( world ):
+    """The world's tree as a git checkout committed before the MCP started."""
+    root = os.path.dirname( world[ "src" ] )
+    for rel in smc.WATCHED_MODULES: os.utime( os.path.join( world[ "src" ], rel ), ( COMMIT_TIME, COMMIT_TIME ) )
+    _git( root, "init", "-q" )
+    _git( root, "add", "-A" )
+    _git( root, "commit", "-q", "-m", "watched" )
+    _add_pid( world[ "proc" ], 500, 1, _mcp_argv( world[ "src" ] ), START_TIME )
+    world[ "root" ] = root
+    return world
+
+
+class TestContentNotJustFileTime:
+
+    def test_a_same_content_rewrite_is_not_stale( self, committed ):
+        _write( committed[ "src" ], "# watched\n" )
+        record = _census( committed )[ 0 ]
+        assert record[ "stale" ] is False and record[ "newer_modules" ] == []
+
+    def test_one_changed_byte_is_stale( self, committed ):
+        _write( committed[ "src" ], "# watcheD\n" )
+        record = _census( committed )[ 0 ]
+        assert record[ "stale" ] is True and [ m[ "rel" ] for m in record[ "newer_modules" ] ] == [ smc.WATCHED_MODULES[ 0 ] ]
+
+    def test_a_change_committed_after_the_start_is_stale( self, committed ):
+        _write( committed[ "src" ], "# new code\n" )
+        _git( committed[ "root" ], "commit", "-q", "-am", "later", when=TOUCH_TIME )
+        assert _census( committed )[ 0 ][ "stale" ] is True
+
+    def test_a_change_and_its_revert_after_the_start_is_not_stale( self, committed ):
+        _write( committed[ "src" ], "# new code\n" )
+        _git( committed[ "root" ], "commit", "-q", "-am", "later", when=TOUCH_TIME - 100 )
+        _write( committed[ "src" ], "# watched\n" )
+        _git( committed[ "root" ], "commit", "-q", "-am", "revert", when=TOUCH_TIME )
+        assert _census( committed )[ 0 ][ "stale" ] is False
+
+    def test_a_commit_in_the_same_second_as_the_start_is_not_trusted( self, committed ):
+        _write( committed[ "src" ], "# new code\n" )
+        _git( committed[ "root" ], "commit", "-q", "-am", "same second", when=START_TIME )
+        assert _census( committed )[ 0 ][ "stale" ] is True
+
+    def test_a_tree_with_no_history_from_before_the_start_stays_stale( self, committed ):
+        _add_pid( committed[ "proc" ], 501, 1, _mcp_argv( committed[ "src" ] ), COMMIT_TIME - 100 )
+        _write( committed[ "src" ], "# watched\n" )
+        assert { r[ "pid" ]: r[ "stale" ] for r in _census( committed ) } == { 500: False, 501: True }
+
+    def test_a_module_git_does_not_track_stays_stale( self, committed ):
+        _git( committed[ "root" ], "rm", "-q", "--cached", "src/" + smc.WATCHED_MODULES[ 0 ], when=COMMIT_TIME )
+        _git( committed[ "root" ], "commit", "-q", "-m", "untrack" )
+        _write( committed[ "src" ], "# watched\n" )
+        assert _census( committed )[ 0 ][ "stale" ] is True
+
+    def test_when_git_cannot_run_the_newer_file_time_decides( self, committed, monkeypatch ):
+        _write( committed[ "src" ], "# watched\n" )
+        def broken( *args, **kwargs ): raise FileNotFoundError( "git" )
+        monkeypatch.setattr( smc.subprocess, "run", broken )
+        assert _census( committed )[ 0 ][ "stale" ] is True
