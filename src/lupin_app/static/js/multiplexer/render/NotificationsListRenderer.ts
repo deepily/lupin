@@ -105,11 +105,10 @@ interface AudioControlsLike {
   resume(): void;
   stop(): void;
 }
-// S2b/S2d/S3 (2026-09-10) — narrow api surface for the sender-card header
-// controls: the ✨ gist POST, the × conversation DELETE, the per-date × DELETE.
+// S2d/S3 (2026-09-10) — narrow api surface for the sender-card header
+// controls: the × conversation DELETE and the per-date × DELETE.
 // The production ApiClient satisfies it (auth header included).
 interface SenderCardApiLike {
-  post<T>(path: string, body: unknown): Promise<T>;
   delete<T>(path: string): Promise<T>;
 }
 
