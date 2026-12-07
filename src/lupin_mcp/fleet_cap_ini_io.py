@@ -307,21 +307,75 @@ def _replace_value_line( path: str, key: str, value_text: str, insert_after: Opt
             padding = " " * max( 1, column - len( key ) )
             lines.insert( anchor.index + 1, f"{key}{padding}= {value_text}".rstrip() )
 
-        directory = os.path.dirname( os.path.abspath( path ) ) or "."
-        handle_fd, temp_path = tempfile.mkstemp( dir=directory, prefix=".fleet-cap-", suffix=".ini" )
+        _replace_file( path, lines )
+
+
+def _replace_file( path: str, lines: List[ str ] ) -> None:
+    """
+    Move the lines into path atomically.
+
+    Requires:
+        - the caller holds the write lock
+
+    Ensures:
+        - the replacement is a temp file in the same folder moved in with os.replace, mode 0644
+        - the temp file is removed when the replacement fails
+
+    Raises:
+        - OSError when the replacement fails
+    """
+    directory = os.path.dirname( os.path.abspath( path ) ) or "."
+    handle_fd, temp_path = tempfile.mkstemp( dir=directory, prefix=".fleet-cap-", suffix=".ini" )
+    try:
+        with os.fdopen( handle_fd, "w", encoding="utf-8" ) as temp:
+            temp.write( "\n".join( lines ) )
+            temp.flush()
+            os.fsync( temp.fileno() )
+        os.chmod( temp_path, 0o644 )
+        os.replace( temp_path, path )
+    except BaseException:
         try:
-            with os.fdopen( handle_fd, "w", encoding="utf-8" ) as temp:
-                temp.write( "\n".join( lines ) )
-                temp.flush()
-                os.fsync( temp.fileno() )
-            os.chmod( temp_path, 0o644 )
-            os.replace( temp_path, path )
-        except BaseException:
-            try:
-                os.unlink( temp_path )
-            except OSError:
-                pass
-            raise
+            os.unlink( temp_path )
+        except OSError:
+            pass
+        raise
+
+
+def write_bool_in_section( path: str, key: str, section: str, value: bool ) -> None:
+    """
+    Write true or false for key in one named section, adding the line there when it has none.
+
+    Requires:
+        - path names a writable INI file; section is a section name without brackets
+
+    Ensures:
+        - only that section changes: its own line for key is replaced, or one is added after its last setting
+        - an added line is aligned to the column of the line it follows
+        - the replacement is atomic and taken under the write lock
+
+    Raises:
+        - KeyNotFound when the file has no such section
+        - KeyDefinedTwice when the section defines the key twice
+        - OSError when the lock or the replacement fails
+    """
+    text = "true" if value else "false"
+    with config_write_lock.write_lock():
+        with open( path, "r", encoding="utf-8" ) as handle:
+            lines = handle.read().split( "\n" )
+        header = next( ( i for i, line in enumerate( lines ) if line.strip() == f"[{section}]" ), None )
+        if header is None:
+            raise KeyNotFound( f"{path} has no section [{section}], so nothing was written" )
+        end  = next( ( i for i in range( header + 1, len( lines ) ) if lines[ i ].startswith( "[" ) ), len( lines ) )
+        here = [ i for i in range( header + 1, end ) if _key_pattern( key ).match( lines[ i ] ) ]
+        if len( here ) > 1:
+            raise KeyDefinedTwice( f"[{section}] of {path} defines `{key}` {len( here )} times, so nothing was written" )
+        if here:
+            lines[ here[ 0 ] ] = f"{key}{_key_pattern( key ).match( lines[ here[ 0 ] ] ).group( 1 )}= {text}"
+        else:
+            last   = max( ( i for i in range( header + 1, end ) if re.match( r"^[^#;\s][^=]*=", lines[ i ] ) ), default=header )
+            column = lines[ last ].find( "=" )
+            lines.insert( last + 1, f"{key}{' ' * max( 1, column - len( key ) )}= {text}" )
+        _replace_file( path, lines )
 
 
 def write_int_to_disk( path: str, key: str, value: int ) -> int:

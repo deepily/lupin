@@ -1217,6 +1217,8 @@ if grep -Fxq $TEST_REST_SERVICE <<< \"\$all_names\"; then
 else
   echo 'overlay $TEST_REST_SERVICE is not on this VM; skipped'
 fi
+echo '== switch flips made on this server panel =='
+sudo docker exec -w /var/lupin -e PYTHONPATH=/var/lupin/src $REST_CONTAINER python -m cosa.rest.cron_job_switches reapply || echo 'WARN: the recorded switch flips were not re-applied (above), so the panel shows the deployed values'
 echo '== settings block the host cron jobs read =='
 bash src/scripts/lib/set-host-config-block.sh $COMPOSE_FILE || echo 'WARN: the host settings block was not written (above), so cron jobs keep reading the Development switches'
 echo '== install git hooks (pre-commit, pre-push) =='
