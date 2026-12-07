@@ -73,7 +73,7 @@ class TestRoute:
         _, rec = post( client, monkeypatch, path, payload, { "http_status": 201 } )
         assert len( rec.calls ) == 1
         call = rec.calls[ 0 ]
-        assert sorted( call ) == sorted( [ "authenticated_user_id", "body", "notification_queue", "resolve_recipient_fn", "build_sender_id", "persist_fn" ] )
+        assert sorted( call ) == sorted( [ "authenticated_user_id", "body", "notification_queue", "resolve_recipient_fn", "build_sender_id", "persist_fn", "relay_tag" ] )
         assert call[ "authenticated_user_id" ] == USER
         assert call[ "notification_queue" ] is QUEUE
         assert isinstance( call[ "body" ], model ) and call[ "body" ].body == "hello"
@@ -118,7 +118,7 @@ class TestRoute:
     def test_the_threshold_falls_back_to_600_seconds_when_commons_has_none( self, client, monkeypatch, path, payload, model ):
         from cosa.rest.routers import commons
         seen = {}
-        monkeypatch.setattr( commons, "_resolve_dm_recipient", lambda **kw: seen.update( kw ) )
+        monkeypatch.setattr( commons, "_resolve_dm_recipient", lambda **kw: seen.update( kw ) or { "http_status": 200 } )
         monkeypatch.delattr( commons, "_active_session_threshold_seconds", raising=False )
         _, rec = post( client, monkeypatch, path, payload, { "http_status": 201 } )
         rec.calls[ 0 ][ "resolve_recipient_fn" ]( None, "p", USER )

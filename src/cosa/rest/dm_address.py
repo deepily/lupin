@@ -12,6 +12,9 @@ A third host needs the addressing rethought: how labels are allocated, and wheth
 It also needs a way for a reply to cross more than one hop.
 """
 
+import json
+import os
+
 from cosa.utils.csv_text import split_csv
 
 LABEL_KEY         = "dm relay host label"
@@ -22,6 +25,15 @@ DEFAULT_RELAY_TAG = "dmrelay0"
 # The host labels that exist. The broadcast parser needs them: only a glued "@<one of these>" is an address,
 # and any other "@" run is read as separate persona names. The INI's labels must come from this list.
 HOST_LABELS = ( "dev", "test-vm" )
+
+# The version of the server rule this code serves. The relay posts to a server only when the server
+# reports at least the version the relay needs; raise it when a change makes an older server unsafe.
+RELAY_RULE_VERSION = 1
+
+# Where the relay keeps the seat names it last saw on each remote host, under this repo's fleet data root.
+# The relay writes { "rosters": { "<host label>": [ "<persona>", ... ] } }; the DM server only reads it.
+RELAY_STATE_DIR  = "vm-dm-relay"
+RELAY_STATE_NAME = "state.json"
 
 ROUTE_RELAY  = "relay"
 ROUTE_LOCAL  = "local"
@@ -130,6 +142,58 @@ def route_recipient( recipient, settings ):
         return { "route": ROUTE_RELAY, "session_id": settings[ "relay_tag" ], "persona_name": f"{persona}@{label}" }
     return _refusal( "unknown_host_label", recipient, settings,
                      "Use this host's label or one of the remote host labels listed here." )
+
+
+def read_remote_rosters( path=None ):
+    """
+    Read the seat names the relay last saw on each remote host.
+
+    Requires:
+        - path is None (the relay's state file under the fleet data root) or a file path
+
+    Ensures:
+        - returns { host label: [ persona names ] } from the file's "rosters" object
+        - returns {} when the file is missing, unreadable or not that shape
+
+    Raises:
+        - nothing
+    """
+    try:
+        if path is None:
+            from lupin_cli.claude_code.hooks.lib.heartbeat_hold import fleet_data_root
+            path = os.path.join( str( fleet_data_root() ), RELAY_STATE_DIR, RELAY_STATE_NAME )
+        with open( path, encoding="utf-8" ) as handle: rosters = json.load( handle )[ "rosters" ]
+        return { label: [ str( name ) for name in names ] for label, names in rosters.items() }
+    except ( OSError, ValueError, KeyError, TypeError, AttributeError ):
+        return {}
+
+
+def add_remote_hint( resolution, recipient, settings, rosters_fn ):
+    """
+    Add "did you mean <name>@<host>?" to a failed bare-name lookup.
+
+    Requires:
+        - resolution is a `_resolve_dm_recipient` result for the bare name recipient
+        - settings is the dict read_relay_settings returns
+        - rosters_fn() returns the dict read_remote_rosters returns
+
+    Ensures:
+        - returns resolution unchanged unless it is a 422 recipient_not_found and a configured remote
+          host's roster holds the name (exact normalized match)
+        - otherwise puts the question in front of detail["suggested_next_action"]; nothing is sent anywhere
+        - rosters_fn is called only for such a 422
+    """
+    if resolution[ "http_status" ] != 422 or resolution[ "detail" ].get( "error" ) != "recipient_not_found":
+        return resolution
+    from lupin_mcp.commons_persona_matcher import match_persona_exact
+    rosters = rosters_fn()
+    for label in sorted( settings[ "remote_labels" ] ):
+        name = match_persona_exact( recipient, rosters.get( label, [] ) )
+        if name is None: continue
+        detail = resolution[ "detail" ]
+        detail[ "suggested_next_action" ] = f"Did you mean {name}@{label}? {detail[ 'suggested_next_action' ]}"
+        break
+    return resolution
 
 
 def quick_smoke_test():
