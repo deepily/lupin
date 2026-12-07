@@ -1128,3 +1128,9 @@ def test_a_warning_that_could_not_be_sent_is_sent_by_the_next_promotion( repo, m
     monkeypatch.setattr( dtp.dcd, "live_notifier", lambda message, abstract, **kwargs: tried.append( abstract ) or answers.pop( 0 ) )
     for day in ( 1, 2, 3 ): _next_promotion( repo, day, WARNED_C )
     assert len( tried ) == 2
+
+
+def test_a_reapply_that_keeps_failing_notifies_at_every_promotion( repo, sent_notices ):
+    for day in ( 1, 2, 3 ): _next_promotion( repo, day, FLIPS_FAILED )
+    assert len( sent_notices ) == 3
+    assert all( "FAILED, read-only file system" in notice[ 1 ] for notice in sent_notices )
