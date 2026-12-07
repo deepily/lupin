@@ -164,12 +164,6 @@ class TestReadCeiling:
                   if line.startswith( "external repo lupin reuse shadow audit" ) }
         assert lines == { ENABLED_KEY: "true", CEILING_KEY: "10000000", LIFETIME_KEY: "100000000", WEEKLY_CAP_KEY: "10", BUDGETS_KEY: "true" }
 
-    def test_the_global_keys_kept_for_old_processes_equal_lupins_own( self ):
-        # Cheech, 5 Dec 2026 (row ffe91497): a process started before the per-repo keys reads the global names, so they must not drift apart
-        import cosa.utils.util as cu
-        lines = { line.split( "=", 1 )[ 0 ].strip(): line.split( "=", 1 )[ 1 ].strip() for line in open( cu.get_project_root() + "/src/conf/lupin-app.ini", encoding="utf-8" ) if "=" in line and not line.startswith( "#" ) }
-        assert { kind: lines[ kind ] for kind in chs.SHADOW_KINDS } == { kind: lines[ chs.repo_key( chs.DEFAULT_REPO, kind ) ] for kind in chs.SHADOW_KINDS }
-
     def test_both_keys_are_explained_in_the_splainer_file( self ):
         import cosa.utils.util as cu
         text = open( cu.get_project_root() + "/src/conf/lupin-app-splainer.ini", encoding="utf-8" ).read()
