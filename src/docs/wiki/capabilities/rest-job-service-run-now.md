@@ -5,8 +5,8 @@ pins:
   - cosa.rest.job_service.expand@e379930db9
   - cosa.rest.job_service.home_and_pip@4fa2e3db51
   - cosa.rest.job_service.paths_of@6a2f351cb1
-  - cosa.rest.job_service.run_command@afdaf33a69
-  - cosa.rest.job_service.bootstrap_env@af5e0ff32e
+  - cosa.rest.job_service.run_command@2de49cf68f
+  - cosa.rest.job_service.bootstrap_env@2e2542fcf4
   - cosa.rest.job_service.run_now@e3e877f681
   - cosa.rest.job_service.send_to_host@2775171871
   - cosa.rest.job_service.target_folders@dada6c55d5
@@ -20,6 +20,7 @@ Starts a registry job outside its schedule. It is the only management action the
 - `home_and_pip` returns the home folder and the planning-is-prompting root from the environment, with defaults.
 - `paths_of` returns the placeholder values for a run, adding the deepily data folder from the environment.
 - `run_command` returns the argument list and the environment. The environment layers the base, the registry's default run settings, the job's own, then `LUPIN_JOB_TRIGGER` (cron, boot, hand or landing) and `LUPIN_JOB_NAME`. For another repo's job, or a named `target`, the argument list ends with `--root` and that checkout; a Lupin job's list is unchanged. Run now and the cron entry script both read the command from here.
+- A host may name its own settings block in `LUPIN_HOST_CONFIG_BLOCK`. `on_host_block` then puts that block into the configuration arguments of `run_command` and `bootstrap_env`, over the registry's. The VM deploy writes it into the host's `cron.env`.
 - `bootstrap_env` picks the default run settings that do not name the data folders. So the process can find its data folder with no copy of them in the shell.
 
 ## Starting a run

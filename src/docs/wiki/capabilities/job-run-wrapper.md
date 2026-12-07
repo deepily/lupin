@@ -8,7 +8,7 @@ pins:
   - lupin_mcp.job_run.run_and_report@195bc7781e
   - lupin_mcp.job_run.with_trigger@3bf3b60abf
   - lupin_mcp.job_run.switched_on@289b08f82b
-  - lupin_mcp.job_run.main@635f08c647
+  - lupin_mcp.job_run.main@0e40f8e0b5
   - lupin_mcp.job_run.load_runtime@7d68923953
   - lupin_mcp.job_run.add_run_line@d1ac6f4707
 ---
@@ -36,5 +36,5 @@ Runs a shell job and leaves it a job-summary record; the record format is in [[j
 - A job whose registry entry has no `enabled_key` has no switch and runs as before. Only the cron-managed jobs have one, because a key that controls nothing misleads.
 ## `main`
 - `load_runtime` imports what a registered run needs beyond this file. `cron-job.sh` runs the job with the first interpreter for which it returns, not just the first venv that exists.
-- `--from-registry` takes the command and environment from the job's registry entry, as Run now does; `--trigger` says how the run began.
+- `--from-registry` takes the command and environment from the job's registry entry, as Run now does; `--trigger` says how the run began. A host that names `LUPIN_HOST_CONFIG_BLOCK` has its switch read from that block, over the cron line's.
 - It returns the command's exit code, or 64 when the job is not in the registry or no command was given. A name in a row's `former_names` runs as that row, and prints a line asking for the cron lines to be reinstalled. With `--catch-up-hours`, a job whose last success is newer than that returns 0 with one line and writes no record. The command's environment names the job in `LUPIN_JOB_NAME`.
