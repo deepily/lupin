@@ -141,3 +141,10 @@ def test_the_cloud_compose_file_names_one_block_and_the_deploy_hands_it_to_the_w
     assert ( tmp_path / "cron.env" ).read_text() == f"export LUPIN_HOST_CONFIG_BLOCK={VM}\n"
     deploy = ( SRC / "scripts/lupin-vm.sh" ).read_text( encoding="utf-8" )
     assert "bash src/scripts/lib/set-host-config-block.sh $COMPOSE_FILE ||" in deploy
+
+
+@pytest.mark.parametrize( "host, expected", [ ( {}, DEV ), ( { "LUPIN_HOST_CONFIG_BLOCK": VM }, VM ) ], ids=[ "no_host_block", "vm_host" ] )
+def test_run_now_builds_its_command_on_the_hosts_block( tree, host, expected ):
+    registry = json.loads( ( tree / "src/conf/job-registry.json" ).read_text() )
+    _, env   = service.run_command( registry, registry[ "jobs" ][ 0 ], str( tree ), str( tree / "data" ), "hand", base_env={ **host } )
+    assert env[ "LUPIN_CONFIG_MGR_CLI_ARGS" ] == args_for( expected )
