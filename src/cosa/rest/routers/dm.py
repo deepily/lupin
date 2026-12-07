@@ -83,7 +83,7 @@ class DmSendRequest( BaseModel ):
 
 def _persist_dm_send_sync(
     sender_id, recipient_user_id, message, direction,
-    sender_persona, sender_icon, reply_to, thread_id, job_id
+    sender_persona, sender_icon, reply_to, thread_id, job_id, payload=None
 ):
     """
     Persist a peer DM to the notifications table, synchronously.
@@ -97,6 +97,7 @@ def _persist_dm_send_sync(
 
     Ensures:
         - creates the Notification row with direction='ai_to_ai' + DM fields
+        - stores payload as given; a relayed DM keeps its address there as {"relay_to": ...}
         - returns the new notification id (str)
 
     Raises:
@@ -116,6 +117,7 @@ def _persist_dm_send_sync(
             sender_icon    = sender_icon,
             reply_to       = reply_to,
             thread_id      = thread_id,
+            payload        = payload,
         )
         return str( db_notification.id )
 
@@ -2792,6 +2794,8 @@ def _dispatch_outbound( *, prep, body, authenticated_user_id, notification_queue
 
     Ensures:
         - persists the DM (direction='ai_to_ai', stamped body inline) and pushes it
+        - for a target_persona holding "@" (a relayed send), persist_fn also gets
+          payload={"relay_to": target_persona}: the row's job_id names only the relay mailbox
         - returns the 201 result dict (message_id, thread_id, recipient_session,
           recipient_session_hash8, recipient_persona, dispatched,
           delivery_confirmed)
@@ -2807,7 +2811,11 @@ def _dispatch_outbound( *, prep, body, authenticated_user_id, notification_queue
     paths share it verbatim.
     """
     sender_id, job_id, message_id, thread_id, stamped_body = prep
+    # The mailbox tag says "for the relay", not for whom. Without the address on the row no relay
+    # could deliver it. Passed only when relayed, so a local send is persisted exactly as before.
+    relay_fields = { "payload": { "relay_to": target_persona } } if "@" in ( target_persona or "" ) else { }
     db_id = persist_fn(
+        **relay_fields,
         sender_id         = sender_id,
         recipient_user_id = authenticated_user_id,
         message           = stamped_body,
@@ -3444,8 +3452,10 @@ def _serialize_dm( notification ):
           consumers may rely on.
         - `job_id` is retained unchanged for the existing consumers that already
           filter on it; this is an added name, not a rename.
+        - a relayed DM also carries `relay_to`, the "<persona>@<host label>" the relay
+          must deliver to; no other row has the key
     """
-    return {
+    wire = {
         "message_id"              : str( notification.id ),
         "thread_id"               : notification.thread_id,
         "reply_to"                : notification.reply_to,
@@ -3459,6 +3469,9 @@ def _serialize_dm( notification ):
         "recipient_session_hash8" : notification.job_id,
         "created_at"              : notification.created_at.isoformat() if notification.created_at is not None else None,
     }
+    if isinstance( notification.payload, dict ) and "relay_to" in notification.payload:
+        wire[ "relay_to" ] = notification.payload[ "relay_to" ]
+    return wire
 
 
 # ─────────────────────────────────────────────────────────────────────────────

@@ -19,6 +19,10 @@ REMOTE_HOSTS_KEY  = "dm relay remote hosts"
 MAILBOX_TAG_KEY   = "dm relay mailbox tag"
 DEFAULT_RELAY_TAG = "dmrelay0"
 
+# The host labels that exist. The broadcast parser needs them: only a glued "@<one of these>" is an address,
+# and any other "@" run is read as separate persona names. The INI's labels must come from this list.
+HOST_LABELS = ( "dev", "test-vm" )
+
 ROUTE_RELAY  = "relay"
 ROUTE_LOCAL  = "local"
 ROUTE_REFUSE = "refuse"

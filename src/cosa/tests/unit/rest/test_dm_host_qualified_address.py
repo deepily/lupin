@@ -14,13 +14,14 @@ A guesser never consulted and one that answered None give the same 422; only the
 import unittest
 from unittest.mock import MagicMock, patch
 
-from cosa.rest.dm_address import DEFAULT_RELAY_TAG
+from cosa.rest.dm_address import DEFAULT_RELAY_TAG, HOST_LABELS
 from cosa.rest.routers.commons import _resolve_dm_recipient
 from lupin_mcp.commons_persona_matcher import configure_llm_disambiguator
 
 
 DEV_SETTINGS = { "own_label": "dev", "remote_labels": { "test-vm" }, "relay_tag": DEFAULT_RELAY_TAG }
 LOCAL_MARIA  = "aaaaaaaa-1111-2222-3333-444444444444"
+USER         = "11111111-2222-4333-8444-555555555555"
 
 
 class RecordingGuesser:
@@ -213,6 +214,79 @@ class TestMarkRelayed( unittest.TestCase ):
             )
         self.assertEqual( out[ "relayed" ], "pending" )
 
+
+
+class TestTheRouteItself( _GuesserCase ):
+    """
+    `_run_dm_send`, which both routes call, with the real resolver and persist function.
+
+    Only the edges are faked: the bridge scan, the INI settings and the database repository.
+    """
+
+    def send( self, recipient ):
+        """
+        Send through `_run_dm_send` and capture the stored row.
+
+        Ensures:
+            - returns ( response, the keyword arguments of every create_notification call )
+        """
+        import asyncio
+        import cosa.rest.routers.commons as commons
+        import cosa.rest.routers.dm as dm
+        repo = MagicMock()
+        repo.create_notification.return_value.id = "db-1"
+        with patch.object( dm, "NotificationRepository", return_value=repo ), \
+             patch.object( dm, "get_db", MagicMock() ), \
+             patch.object( dm, "get_dm_quality_judgment_enabled", lambda: False ), \
+             patch.object( dm.dm_experiment, "assignment_at", lambda when: None ), \
+             patch.object( commons, "_load_bridge_fields", lambda p: { "owner_user_id": USER } ), \
+             patch( "lupin_cli.claude_code.hooks.lib.session_bridge.find_active_sessions",
+                    lambda require_persona: [ ( MagicMock(), LOCAL_MARIA, { "name": "maria" } ) ] ), \
+             patch( "cosa.rest.dm_address.read_relay_settings", lambda: DEV_SETTINGS ):
+            response = asyncio.run( dm._run_dm_send( _body( recipient ), USER, MagicMock() ) )
+        return response, [ c.kwargs for c in repo.create_notification.call_args_list ]
+
+    def test_remote_address_is_stored_with_the_address_the_relay_must_deliver_to( self ):
+        import json
+        response, rows = self.send( "maria@test-vm" )
+        self.assertEqual( self.guesser.calls, [] )
+        self.assertEqual( response.status_code, 201 )
+        self.assertEqual( json.loads( response.body )[ "relayed" ], "pending" )
+        self.assertEqual( [ ( r[ "job_id" ], r[ "payload" ] ) for r in rows ],
+                          [ ( DEFAULT_RELAY_TAG, { "relay_to": "maria@test-vm" } ) ] )
+
+    def test_unknown_label_is_refused_by_the_route_and_stores_nothing( self ):
+        from fastapi import HTTPException
+        with self.assertRaises( HTTPException ) as caught:
+            self.send( "maria@nowhere" )
+        self.assertEqual( self.guesser.calls, [] )
+        self.assertEqual( caught.exception.detail[ "error" ], "unknown_host_label" )
+
+
+class TestStoredAddressIsReadable( unittest.TestCase ):
+    """The relay reads the mailbox through get and list, so the wire shape carries the address."""
+
+    def test_only_a_relayed_row_has_relay_to( self ):
+        from cosa.rest.routers.dm import _serialize_dm
+        relayed = MagicMock( created_at=None, payload={ "relay_to": "maria@test-vm" } )
+        self.assertEqual( _serialize_dm( relayed )[ "relay_to" ], "maria@test-vm" )
+        for payload in ( None, { "kind": "other" } ):
+            self.assertNotIn( "relay_to", _serialize_dm( MagicMock( created_at=None, payload=payload ) ) )
+
+
+class TestShippedConfig( unittest.TestCase ):
+    """What lupin-app.ini ships while no relay process exists."""
+
+    def test_no_block_names_a_remote_host_and_every_label_is_a_known_one( self ):
+        import configparser
+        import cosa.utils.util as cu
+        ini = configparser.ConfigParser( interpolation=None, strict=False )
+        ini.read( cu.get_project_root() + "/src/conf/lupin-app.ini" )
+        remotes = { s: ini[ s ][ "dm relay remote hosts" ] for s in ini.sections() if "dm relay remote hosts" in ini[ s ] }
+        labels  = [ ini[ s ][ "dm relay host label" ] for s in ini.sections() if "dm relay host label" in ini[ s ] ]
+        self.assertIn( "Lupin: Development", remotes )
+        self.assertEqual( { v for v in remotes.values() }, { "" } )
+        self.assertEqual( sorted( { v for v in labels if v } ), sorted( HOST_LABELS ) )
 
 if __name__ == "__main__":
     unittest.main()

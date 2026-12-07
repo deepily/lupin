@@ -98,6 +98,7 @@ where none match the local persona → ack with `status="skipped"` + no injectio
 import re
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from cosa.rest.dm_address import HOST_LABELS
 from lupin_mcp.commons_persona_matcher import match_persona
 from lupin_mcp.commons_store import (
     DEFAULT_PERSONA_COLOR,
@@ -132,14 +133,20 @@ def _contains_reminder_framing( body: str ) -> bool:
     return _SYSTEM_REMINDER_OPEN in lowered or _SYSTEM_REMINDER_CLOSE in lowered
 
 
+# An "@" starts a new mention unless it glues a known host label onto a word: "maria@test-vm".
+_MENTION_SPLIT = re.compile(
+    r"@(?!(?<=\w@)(?:" + "|".join( re.escape( label ) for label in HOST_LABELS ) + r")(?![\w-]))", re.IGNORECASE
+)
+
+
 def _directive_mentions( stripped: str ) -> Optional[ List[ str ] ]:
     """
     Return the persona-mention tokens of a persona-directive line, or None.
 
     A persona-directive is a leading PURE run of @-mention tokens terminated by a
-    colon: `@a @b @c: message`. Tokens are split at each "@" that follows whitespace.
-    So multi-word personas like "mr radio" survive, and a host-qualified address like
-    "maria@test-vm" stays one token. Anything else → None, so the
+    colon: `@a @b @c: message`. Tokens are split on "@", not on whitespace, so multi-word
+    personas like "mr radio" survive. The one exception is a host-qualified address such as
+    "maria@test-vm", which stays one token. Anything else → None, so the
     caller treats the line as a default (inject-to-all) — bias toward delivery.
 
     Requires:
@@ -152,8 +159,8 @@ def _directive_mentions( stripped: str ) -> Optional[ List[ str ] ]:
         - "ping foo@bar.com: x"             → None  (does not start with "@")
         - "@x" (no colon)                   → None
         - "@@x:" / "@ @x:"                  → None  (empty mention segment ⇒ malformed)
-        - "@maria@test-vm: x"               → ["maria@test-vm"]  (one host-qualified mention: an "@" with no
-          whitespace before it joins the address; a mention starts only at "@" after whitespace)
+        - "@maria@test-vm: x"               → ["maria@test-vm"]  (one host-qualified mention: a known host
+          label glued to a name; "@maria@rio:" is still the two mentions "maria" and "rio")
         - returns None whenever ANY candidate exceeds `_MAX_PERSONA_TOKEN_LEN`
           or contains `_SENTENCE_PUNCT` (treat as prose → DEFAULT delivery)
     """
@@ -163,11 +170,8 @@ def _directive_mentions( stripped: str ) -> Optional[ List[ str ] ]:
     if colon_idx == -1:
         return None
     pre        = stripped[ 1:colon_idx ]                       # drop leading "@", take up to first colon
-    # A new mention begins at an "@" that follows whitespace, so "@mr radio @rio:" is two mentions
-    # and multi-word names survive. An "@" glued to the text before it belongs to a host-qualified
-    # address, "maria@test-vm", which is one mention for another host (row 3529bce2).
-    candidates = [ seg.strip() for seg in re.split( r"\s@", pre ) ]
-    if any( not c or c.startswith( "@" ) or c.endswith( "@" ) for c in candidates ):   # an empty or stray "@" is malformed
+    candidates = [ seg.strip() for seg in _MENTION_SPLIT.split( pre ) ]   # split on "@" preserves multi-word names
+    if any( not c for c in candidates ):                      # an empty segment is a malformed mention run
         return None
     for c in candidates:
         if len( c ) > _MAX_PERSONA_TOKEN_LEN:                 # prose, not a persona token
@@ -501,13 +505,17 @@ def handle_broadcast(
         body, local_persona_name, persona_roster, diagnostics
     )
 
+    # A host-qualified mention reaches nobody on this host, so both acks below name it to the sender.
+    elsewhere = "; ".join( f"@{m}" for d in diagnostics if d[ "kind" ] == "host_qualified_mention" for m in d[ "mentions" ] )
+    not_sent  = f"[NOT DELIVERED — broadcasts do not cross hosts: {elsewhere}] " if elsewhere else ""
+
     if not default_lines and not matched_directive_lines:
         # Empty body or all-non-matching directives → A6 skip-with-ack
         ack = _post_ack(
             store             = store,
             broadcast_id      = broadcast_id,
             status            = "skipped",
-            body_summary      = "no applicable directive for this persona",
+            body_summary      = f"{not_sent}no applicable directive for this persona",
             sender_session_id = sender_session_id,
             local_persona     = local_persona,
         )
@@ -530,7 +538,7 @@ def handle_broadcast(
         d for d in diagnostics
         if d[ "kind" ] in ( "prose_contaminated_mention", "unresolved_mention" )
     ]
-    status     = "completed-with-withheld" if ( withheld_count or unresolved ) else "completed"
+    status     = "completed-with-withheld" if ( withheld_count or unresolved or elsewhere ) else "completed"
 
     summary = effective_body if len( effective_body ) <= 200 else effective_body[ :197 ] + "..."
     if withheld_count:
@@ -540,6 +548,7 @@ def handle_broadcast(
         summary = (
             f"[UNRESOLVED @-MENTION(S) — delivered to ALL as prose: {tokens}] {summary}"
         )
+    summary = f"{not_sent}{summary}"
 
     ack = _post_ack(
         store             = store,

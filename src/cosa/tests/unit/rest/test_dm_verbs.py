@@ -235,6 +235,7 @@ def _notif( **kw ):
         direction      = "ai_to_ai",
         state          = "created",
         job_id         = "abcd1234",
+        payload        = None,
         recipient_id   = uuid.UUID( "11111111-1111-1111-1111-111111111111" ),
         created_at     = datetime( 2026, 6, 17, 1, 0, 0, tzinfo=timezone.utc ),
     )
