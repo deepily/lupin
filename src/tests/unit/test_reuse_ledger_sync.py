@@ -39,7 +39,7 @@ def make_ledger( tmp_path, tokens ):
 
 
 def test_the_real_ini_key_holds_lupins_limit( limit ):
-    assert limit == 1900000000        # Rick raised it for the weekend drain (commit af91c8d8f, row ee2b9faf); this pin moves with it
+    assert limit == 1428571428        # Rick put it back after the weekend drain (row efe616c6); this pin moves with it
 
 
 def test_sync_creates_a_missing_ledger_with_the_keys_limit( tmp_path, limit ):
