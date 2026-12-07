@@ -5,8 +5,10 @@ The two servers are `tests.helpers.dm_relay_fakes.FakeServer`, which run the rea
 No test opens a socket, a tunnel or an SSH session.
 """
 import contextlib
+import http.client
 import io
 import json
+import os
 import subprocess
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -284,6 +286,36 @@ def test_a_status_dm_that_fails_is_retried_and_one_to_a_gone_session_is_not( wor
     assert world.entry( sent[ "message_id" ] )[ "told" ] == [ "stored" ]
 
 
+def test_a_read_receipt_sends_nothing_to_a_dev_server_that_lost_the_rule( world ):
+    sent = _send( world )
+    world.run()
+    world.shown, world.dev.version = { world.entry( sent[ "message_id" ] )[ "remote_id" ] }, 0
+    posted = len( world.dev.posts )
+    world.run( now=NOW + timedelta( minutes=1 ) )
+    assert world.entry( sent[ "message_id" ] )[ "rung" ] == 3 and len( world.dev.posts ) == posted
+    world.dev.version = 1
+    world.run( now=NOW + timedelta( minutes=2 ) )
+    assert world.entry( sent[ "message_id" ] )[ "told" ] == [ "stored", "read" ]
+
+
+@pytest.mark.parametrize( "damage", [ "not json", "[]", "" ] )
+def test_a_state_file_that_cannot_be_read_stops_the_pass_and_is_left_alone( world, damage ):
+    _send( world )
+    world.run()
+    posted = ( len( world.dev.posts ), len( world.vm.posts ) )
+    with open( world.path, "w" ) as handle: handle.write( damage )
+    assert world.run() == relay.EXIT_BAD_STATE
+    assert ( len( world.dev.posts ), len( world.vm.posts ) ) == posted and world.path in world.out.getvalue()
+    with open( world.path ) as handle: assert handle.read() == damage
+
+
+@pytest.mark.parametrize( "failure", [ OSError( "refused" ), http.client.BadStatusLine( "junk" ), http.client.IncompleteRead( b"x" ) ] )
+def test_a_request_with_no_usable_answer_is_an_error_not_a_crash( failure ):
+    def send( *args, **kwargs ): raise failure
+    status, body = relay.call_api( ( "http://h", "k" ), "GET", "/p", send=send )
+    assert status is None and body[ "error" ].startswith( type( failure ).__name__ )
+
+
 def test_a_settled_entry_is_forgotten_after_the_retention_time( world ):
     sent = _send( world )
     world.run()
@@ -352,13 +384,31 @@ def test_a_server_that_does_not_answer_is_named_as_such():
     assert problem == "test-vm did not answer: timed out"
 
 
-def test_read_seen_greps_the_seats_own_file_and_returns_only_asked_ids():
+def test_read_seen_greps_the_seats_own_file_and_reads_only_the_marked_lines():
     ran = [ ]
     def runner( args, **kwargs ):
         ran.append( args )
-        return SimpleNamespace( returncode=0, stdout="[lupin-vm] connecting\nid-1\n", stderr="" )
+        return SimpleNamespace( returncode=0, stdout="[lupin-vm] + gcloud --command grep -e id-1 -e id-2 file\nSEEN=id-1\nid-2\n", stderr="" )
     assert relay.read_seen( "cccccccc", [ "id-1", "id-2" ], "/d ir", "vm.sh", { }, runner ) == { "id-1" }
-    assert ran == [ [ "vm.sh", "run", "grep -s -o -F -e id-1 -e id-2 '/d ir/.dm-inbox-hwm-cccccccc.json'; true" ] ]
+    assert ran == [ [ "vm.sh", "run", "grep -s -o -F -e id-1 -e id-2 '/d ir/.dm-inbox-hwm-cccccccc.json' | sed 's/^/SEEN=/'; true" ] ]
+
+
+@pytest.mark.parametrize( "surfaced, expected", [ ( [ ], set() ), ( [ "id-2" ], { "id-2" } ), ( None, set() ) ] )
+def test_read_seen_through_the_real_vm_script_reports_only_what_the_file_holds( tmp_path, surfaced, expected ):
+    # The real lupin-vm.sh echoes the command, ids included. The stand-in gcloud runs that command here.
+    gcloud = tmp_path / "gcloud"
+    gcloud.write_text( '#!/bin/bash\nwhile [ $# -gt 0 ]; do case "$1" in --command=*) exec bash -c "${1#--command=}";; '
+                       '--command) exec bash -c "$2";; esac; shift; done\nexit 9\n' )
+    gcloud.chmod( 0o755 )
+    if surfaced is not None: ( tmp_path / ".dm-inbox-hwm-cccccccc.json" ).write_text( json.dumps( { "surfaced_ids": surfaced } ) )
+    script = os.path.join( os.environ[ "LUPIN_ROOT" ], "src/scripts/lupin-vm.sh" )
+    env    = { "PATH": f"{tmp_path}:/usr/bin:/bin", "HOME": str( tmp_path ), "LUPIN_GCP_PROJECT_ID": "test-project" }
+    ran    = [ ]
+    def runner( args, **kwargs ):
+        ran.append( subprocess.run( args, **kwargs ) )
+        return ran[ -1 ]
+    assert relay.read_seen( "cccccccc", [ "id-1", "id-2" ], str( tmp_path ), script, env, runner ) == expected
+    assert "-e id-1 -e id-2" in ran[ 0 ].stdout, "the script no longer echoes the command, so this test proves nothing"
 
 
 @pytest.mark.parametrize( "failure", [ OSError( "no script" ), subprocess.TimeoutExpired( "vm.sh", 60 ), None ] )

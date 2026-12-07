@@ -29,8 +29,10 @@ Usage:
 
 Exit codes: 0 finished clean; 1 a server could not be used this pass; 2 a message was refused for good.
 3 means switched off (`cron job vm-dm-relay enabled` is not true); 4 means another run holds the lock.
+5 means the state file is there but cannot be read; nothing is posted until a person repairs it.
 """
 import argparse
+import http.client
 import json
 import os
 import shlex
@@ -62,6 +64,7 @@ LOCK_NAME        = "run.lock"
 PAGE_LIMIT       = 200
 HTTP_TIMEOUT     = 30
 SEEN_TIMEOUT     = 60
+SEEN_MARK        = "SEEN="      # lupin-vm.sh echoes the command, ids included, so only marked lines count
 
 UNREACHABLE_PASSES = 5
 UNREAD_AFTER       = timedelta( minutes=10 )
@@ -74,6 +77,7 @@ EXIT_UNREACHABLE = 1
 EXIT_REFUSALS    = 2
 EXIT_DISABLED    = 3
 EXIT_LOCKED      = 4
+EXIT_BAD_STATE   = 5
 
 
 class RelayError( RuntimeError ):
@@ -117,7 +121,7 @@ def call_api( server, method, path, params=None, payload=None, send=send_json ):
     url = server[ 0 ] + path + ( "?" + urlencode( params ) if params else "" )
     try:
         status, text, _ = send( url, payload, headers={ "X-API-Key": server[ 1 ] }, timeout=HTTP_TIMEOUT, method=method )
-    except OSError as e:
+    except ( OSError, http.client.HTTPException ) as e:
         return None, { "error": f"{type( e ).__name__}: {e}" }
     try: body = json.loads( text )
     except ValueError: body = None
@@ -374,6 +378,7 @@ def read_seen( session, message_ids, seen_dir, script, env, runner=subprocess.ru
 
     Ensures:
         - runs one read-only grep on the VM over the seat's .dm-inbox-hwm-<session>.json
+        - reads only the stdout lines that start with SEEN_MARK, never the script's echo of the command
         - returns the set of ids found; a seat with no such file yet has seen nothing
 
     Raises:
@@ -381,13 +386,14 @@ def read_seen( session, message_ids, seen_dir, script, env, runner=subprocess.ru
     """
     wanted  = " ".join( f"-e {shlex.quote( i )}" for i in message_ids )
     path    = shlex.quote( f"{seen_dir}/.dm-inbox-hwm-{session}.json" )
-    command = f"grep -s -o -F {wanted} {path}; true"
+    command = f"grep -s -o -F {wanted} {path} | sed 's/^/{SEEN_MARK}/'; true"
     try:
         done = runner( [ script, "run", command ], capture_output=True, text=True, timeout=SEEN_TIMEOUT, env=env )
     except ( OSError, subprocess.TimeoutExpired ) as e:
         raise VmAccessError( f"could not read what seat {session} has seen: {e}" )
     if done.returncode != 0: raise VmAccessError( f"could not read what seat {session} has seen: {done.stderr.strip()[ -200: ]}" )
-    return set( done.stdout.split() ) & set( message_ids )
+    found = { line[ len( SEEN_MARK ): ].strip() for line in done.stdout.splitlines() if line.startswith( SEEN_MARK ) }
+    return found & set( message_ids )
 
 
 def check_receipts( state, dev, seen_fn, tag, now, out, call=call_api ):
@@ -442,6 +448,8 @@ def run_pass( hosts, vm_reason, state_path, seen_fn, tag, now, out, call=call_ap
         - now is the pass's start, an aware datetime
 
     Ensures:
+        - a state file that exists but is not a JSON object returns EXIT_BAD_STATE with the file left as it is;
+          read as empty, it would send both mailboxes again from the start
         - each reachable server's relay rule is checked first, and nothing is posted to one that lacks it
         - the VM's seat names are written to the state's "rosters", which the dev server reads for its hint
         - the state file is written before and after every post
@@ -449,7 +457,11 @@ def run_pass( hosts, vm_reason, state_path, seen_fn, tag, now, out, call=call_ap
         - returns EXIT_UNREACHABLE when a server could not be used, else EXIT_REFUSALS when a message was
           refused for good, else EXIT_OK
     """
-    state    = load_json_dict( state_path )
+    state = load_json_dict( state_path, default=None )
+    if state is None and os.path.lexists( state_path ):
+        out.write( f"vm dm relay: {state_path} cannot be read, so nothing was sent; repair or move it\n" )
+        return EXIT_BAD_STATE
+    state    = state or { }
     problems = { VM: vm_reason } if hosts[ VM ] is None else { }
     for label, server in hosts.items():
         if server is None: continue
