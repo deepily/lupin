@@ -3803,6 +3803,32 @@ async def list_dms(   # pragma: no cover
 
 
 @router.get(
+    "/relay-capability",
+    summary     = "Say which host this server is and which relay rule it serves",
+    description = (
+        "Returns `{host_label, rule_version}`. The cross-host DM relay reads it on both servers before posting: "
+        "a server without the rule would hand `maria@test-vm` to its persona guesser instead of refusing it. "
+        "`host_label` is empty where cross-host addressing is off. Read-only."
+    ),
+)
+async def get_dm_relay_capability(
+    authenticated_user_id: Annotated[ str, Depends( require_api_key_or_jwt ) ],
+) -> JSONResponse:
+    """
+    Report this server's host label and relay rule version.
+
+    Ensures:
+        - returns 200 with {"host_label": <this server's label or "">, "rule_version": <int>}
+        - writes nothing
+    """
+    from cosa.rest.dm_address import read_relay_settings, RELAY_RULE_VERSION
+    return JSONResponse( status_code=200, content={
+        "host_label"   : read_relay_settings()[ "own_label" ],
+        "rule_version" : RELAY_RULE_VERSION,
+    } )
+
+
+@router.get(
     "/project-audit",
     summary     = "Read the un-projected-DM audit — the step-2 gate evidence",
     description = (

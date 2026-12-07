@@ -23,6 +23,10 @@ DEFAULT_RELAY_TAG = "dmrelay0"
 # and any other "@" run is read as separate persona names. The INI's labels must come from this list.
 HOST_LABELS = ( "dev", "test-vm" )
 
+# The version of the server rule this code serves. The relay posts to a server only when the server
+# reports at least the version the relay needs; raise it when a change makes an older server unsafe.
+RELAY_RULE_VERSION = 1
+
 ROUTE_RELAY  = "relay"
 ROUTE_LOCAL  = "local"
 ROUTE_REFUSE = "refuse"
