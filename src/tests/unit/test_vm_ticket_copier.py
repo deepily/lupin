@@ -70,6 +70,7 @@ class FakeClient:
         if "origin_ref" in params:
             if self.raise_on == "lookup": return False, 500, { "detail": "lookup broke" }
             copy = self.copies.get( params[ "origin_ref" ] )
+            if copy and copy[ "status" ] in rules.TERMINAL_STATUSES and params.get( "include_terminal" ) != "true": copy = None
             return True, 200, page( [ copy ] if copy else [] )
         book = self.pages if self.by_project is None else self.by_project.get( params[ "project" ], {} )
         found = book.get( params[ "offset" ] )

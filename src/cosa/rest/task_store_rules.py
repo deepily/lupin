@@ -1351,6 +1351,11 @@ def is_vm_propagation( created_by, origin_ref, status ):
     return isinstance( created_by, str ) and created_by.strip().endswith( f"({VM_PROPAGATOR_TOOL})" )
 
 
+# The opening of the copier's close reason. The copier writes it and the door requires it, so a close
+# always says which dev row it follows and what that row's receipts were.
+DEV_CLOSE_PREFIX = "Closed on dev: row {dev_row} is {status}. Dev receipts: "
+
+
 def is_vm_propagator_close( actor, to_status, receipt_refs, origin_ref, reason ):
     """
     Say whether a transition is the ticket copier closing a VM original for its dev copy.
@@ -1365,14 +1370,20 @@ def is_vm_propagator_close( actor, to_status, receipt_refs, origin_ref, reason )
 
     Ensures:
         - True only when to_status is done, dropped or wont_fix, actor ends with "(vm-propagator)", receipt_refs
-          names a `dev_row` UUID, reason is not blank, and the target is an original (no origin_ref)
+          names a `dev_row` UUID, and the target is an original (no origin_ref)
+        - reason opens with DEV_CLOSE_PREFIX for that dev row and status, followed by a non-empty
+          receipts object; dropped and wont_fix may say "none", because they close without receipts
         - False for every other transition, so today's rules apply to it unchanged
     """
     if to_status not in TERMINAL_STATUSES or origin_ref: return False
     if not isinstance( actor, str ) or not actor.strip().endswith( f"({VM_PROPAGATOR_TOOL})" ): return False
-    if not isinstance( reason, str ) or not reason.strip(): return False
     dev_row = receipt_refs.get( DEV_ROW_RECEIPT_KEY ) if isinstance( receipt_refs, dict ) else None
-    return isinstance( dev_row, str ) and QID_PATTERN.fullmatch( dev_row ) is not None
+    if not isinstance( dev_row, str ) or QID_PATTERN.fullmatch( dev_row ) is None: return False
+    prefix = DEV_CLOSE_PREFIX.format( dev_row=dev_row, status=to_status )
+    if not isinstance( reason, str ) or not reason.startswith( prefix ): return False
+    quoted = reason[ len( prefix ): ]
+    if quoted.startswith( '{"' ): return True
+    return to_status != "done" and quoted.startswith( "none" )
 
 
 def creator_refusal( created_by, known_keys=None, approver_keys=None ):

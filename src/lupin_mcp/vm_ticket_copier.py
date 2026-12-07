@@ -302,8 +302,8 @@ def close_reason( copy, events ):
     closing  = [ e for e in events if str( e.get( "transition" ) ).endswith( f"->{copy[ 'status' ]}" ) ]
     event    = closing[ -1 ] if closing else { }
     receipts = event.get( "receipt_refs" )
-    return ( f"Closed on dev: row {copy[ 'id' ]} is {copy[ 'status' ]}. "
-             f"Dev receipts: {json.dumps( receipts, sort_keys=True ) if receipts else 'none'}. "
+    return ( rules.DEV_CLOSE_PREFIX.format( dev_row=copy[ "id" ], status=copy[ "status" ] )
+             + f"{json.dumps( receipts, sort_keys=True ) if receipts else 'none'}. "
              f"Dev reason: {event.get( 'reason' ) or 'none'}" )[ :REASON_LIMIT ]
 
 

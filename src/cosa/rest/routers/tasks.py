@@ -1521,7 +1521,8 @@ def _apply_transition_under_lock( session, repo, item, task_id, payload, backgro
     blocked_by = _canon_blocked_by( payload.blocked_by )
 
     # The ticket copier closing a test-VM original (row 311aac51). Asked once; it skips the approval gates below.
-    vm_close = rules.is_vm_propagator_close( payload.actor, payload.to_status, payload.receipt_refs, item.origin_ref, payload.reason )
+    vm_close = ( approval.get_vm_propagator_close_enabled()
+                 and rules.is_vm_propagator_close( payload.actor, payload.to_status, payload.receipt_refs, item.origin_ref, payload.reason ) )
 
     # Structural rules first (shape), then the DB-backed liveness gate below (row
     # 00a6bde2). Order matters: a malformed ref must report as malformed, not as
