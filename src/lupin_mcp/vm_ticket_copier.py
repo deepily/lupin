@@ -61,7 +61,6 @@ PAGE_LIMIT       = 500
 CURSOR_MARGIN    = timedelta( minutes=5 )
 TUNNEL_TIMEOUT   = 60
 HTTP_TIMEOUT     = 30
-TERMINAL         = ( "done", "dropped" )
 
 EXIT_OK          = 0
 EXIT_UNREACHABLE = 1
@@ -158,9 +157,9 @@ def is_copyable( row, project ):
     Say whether a VM row is one Rick ruled should be copied.
 
     Ensures:
-        - True for an open row (not done or dropped) of project that is not itself a copy (no origin_ref)
+        - True for an open row (not done, dropped or wont_fix) of project that is not itself a copy (no origin_ref)
     """
-    return row.get( "project" ) == project and row.get( "status" ) not in TERMINAL and not row.get( "origin_ref" )
+    return row.get( "project" ) == project and row.get( "status" ) not in rules.TERMINAL_STATUSES and not row.get( "origin_ref" )
 
 
 def to_create( row, filer, now ):
@@ -196,7 +195,7 @@ def to_create( row, filer, now ):
 
 def fetch_vm_rows( vm, project, since, client=task_store_client ):
     """
-    Read every open VM row of project that changed since a time.
+    Read every VM row of project that changed since a time, held rows included.
 
     Requires:
         - vm is a ( settings, key ) pair: the task-store client's settings dict and that server's key; since is an ISO-8601 string, or None for every row
@@ -204,13 +203,15 @@ def fetch_vm_rows( vm, project, since, client=task_store_client ):
 
     Ensures:
         - pages by offset, PAGE_LIMIT at a time, through the shared pager, until the answer says has_more is false
-        - parked rows are included (hide_parked=false); terminal rows are not
+        - held (not_approved), parked and closed rows are all included (include_terminal=true, hide_parked=false);
+          is_copyable drops the closed ones
         - a row that moves between pages mid-read may be read twice; the dev store's 409 absorbs that
 
     Raises:
         - CopierError when the VM cannot be reached, answers a page with an error, or says has_more on a page with no rows
     """
-    params = { "project": project, "hide_parked": "false" }
+    # include_terminal is what makes the store send held (not_approved) rows too, and new VM tickets start held.
+    params = { "project": project, "include_terminal": "true", "hide_parked": "false" }
     if since: params[ "updated_since" ] = since
     ok, status, body = client.query_all_pages( vm[ 0 ], vm[ 1 ], params, page_size=PAGE_LIMIT )
     if not ok:
