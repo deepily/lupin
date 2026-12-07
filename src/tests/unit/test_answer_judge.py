@@ -137,7 +137,7 @@ def test_request_settings_reads_a_temperature_the_options_class_has():
 
 
 def test_the_model_is_read_from_the_ini_file():
-    assert aj.judge_identity()[ "model" ] == aj.judge_model() == "claude-opus-5-5"
+    assert aj.judge_identity()[ "model" ] == aj.judge_model() == "claude-opus-5-5"  # model-literal: pins the committed INI value, a full id
 
 
 def test_two_empty_texts_pass_without_a_model_call():

@@ -7,14 +7,15 @@ Session 1cfcdf73 (2026-04-10): Phase 2 scaffolding tests.
 import pytest
 
 from cosa.agents.test_fix_expediter.config import TestFixExpediterConfig
+from cosa.utils.model_spec import tier_model_id
 
 
 class TestDefaults:
 
     def test_default_instantiation( self ):
         config = TestFixExpediterConfig()
-        assert config.lead_model == "claude-opus-5"
-        assert config.worker_model == "claude-sonnet-4-6"
+        assert config.lead_model == tier_model_id( "opus" )      # the INI key names the opus tier
+        assert config.worker_model == tier_model_id( "sonnet" )  # the INI key names the sonnet tier
         # Session 1cfcdf73 (2026-04-10): default flipped from False to True.
         assert config.auto_fix_enabled is True
         assert config.max_clusters == 8

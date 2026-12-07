@@ -96,8 +96,17 @@ def test_the_population_is_the_tracked_python_tree():
 
 
 def test_the_census_finds_literals_before_it_compares_them():
-    counts = current_counts( _root() )
-    assert sum( counts.values() ) > 0, "no literal found anywhere; the counter or the population is broken"
+    """
+    Positive control: the walk finds marked ids, and the pattern sees them unmarked.
+    """
+    root   = _root()
+    known  = "src/cosa/agents/deep_research/cost_tracker.py"
+    assert known in population( root )
+    with open( os.path.join( root, known ), encoding="utf-8" ) as handle:
+        source = handle.read()
+    marked = [ line for line in source.splitlines() if MARKER in line and MODEL_ID.search( line ) ]
+    assert len( marked ) >= 10, f"only {len( marked )} marked model ids in {known}; the pattern or the walk is broken"
+    assert literal_count( source ) == 0 and literal_count( source.replace( MARKER, "# marker removed:" ) ) >= 10
 
 
 def test_no_file_holds_more_literals_than_its_baseline():

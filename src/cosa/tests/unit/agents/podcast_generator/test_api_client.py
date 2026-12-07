@@ -102,13 +102,13 @@ class TestCostEstimate:
 
     def test_add_usage_opus_pricing( self ):
         ce = CostEstimate()
-        ce.add_usage( "claude-opus-4-6", 1_000_000, 1_000_000 )
+        ce.add_usage( "claude-opus-4-6", 1_000_000, 1_000_000 )  # model-literal: price table keyed on one specific id
         assert ce.estimated_cost_usd == pytest.approx( 90.0 )   # 15 + 75
         assert ce.total_api_calls == 1
 
     def test_add_usage_sonnet_pricing( self ):
         ce = CostEstimate()
-        ce.add_usage( "claude-sonnet-4-6", 1_000_000, 1_000_000 )
+        ce.add_usage( "claude-sonnet-4-6", 1_000_000, 1_000_000 )  # model-literal: price table keyed on one specific id
         assert ce.estimated_cost_usd == pytest.approx( 18.0 )   # 3 + 15
 
     def test_add_sdk_cost_accumulates( self ):
@@ -119,7 +119,7 @@ class TestCostEstimate:
 
     def test_get_summary_format_and_disclaimer( self ):
         ce = CostEstimate()
-        ce.add_usage( "claude-opus-4-6", 1000, 500 )
+        ce.add_usage( "claude-opus-4-6", 1000, 500 )  # model-literal: price table keyed on one specific id
         ce.add_sdk_cost( 0.2051 )
         summary = ce.get_summary()
         assert "API Calls: 1" in summary
@@ -234,7 +234,7 @@ class TestCallApi:
                                 total_cost_usd=0.2051, stop_reason="end_turn" ),
         ]
         with _patch_sdk_types(), patch.object( ac, "sdk_query", _fake_sdk_query( messages, capture ) ):
-            out = _run( c._call_api( model="claude-opus-4-6", system_prompt="SYS",
+            out = _run( c._call_api( model="stub-opus-a", system_prompt="SYS",
                                      user_message="hi", call_type="script_generation", temperature=0.8 ) )
         assert out.content       == "Hello world"
         assert out.input_tokens  == 100
@@ -255,7 +255,7 @@ class TestCallApi:
         assert c.cost_estimate.total_api_calls == 1
         assert c.cost_estimate.total_sdk_cost_usd == pytest.approx( 0.2051 )
         printed = capsys.readouterr().out
-        assert "sdk_query claude-opus-4-6 for script_generation" in printed
+        assert "sdk_query stub-opus-a for script_generation" in printed
         assert "Response: 100 in, 50 out" in printed
 
     def test_mid_temp_keeps_system_prompt_unchanged( self ):
@@ -318,7 +318,7 @@ class TestSummaryAndClose:
 
     def test_get_cost_summary( self ):
         c = _make_client()
-        c.cost_estimate.add_usage( "claude-opus-4-6", 100, 50 )
+        c.cost_estimate.add_usage( "claude-opus-4-6", 100, 50 )  # model-literal: price table keyed on one specific id
         assert "API Calls: 1" in c.get_cost_summary()
 
     def test_close_is_noop( self ):

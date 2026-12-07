@@ -348,7 +348,7 @@ class TestVerifyResult:
             text_block = TextBlock( text="All tests pass." )
             msg = AssistantMessage(
                 content = [ tool_block, text_block ],
-                model   = "claude-sonnet-4-6",
+                model   = "stub-sonnet-a",
             )
             yield msg
 

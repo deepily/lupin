@@ -29,7 +29,7 @@ def _make_config_mgr( overrides=None ):
     overrides = overrides or { }
     defaults = {
         "llm spec key for commons persona disambiguator"  : "kaitchup/phi_4_14b",
-        "commons llm disambiguator fallback model name"   : "claude-haiku-4-5",
+        "commons llm disambiguator fallback model name"   : "stub-haiku-a",
         "commons llm disambiguator timeout seconds"       : 5,
         "commons llm disambiguator confidence floor"      : 0.7,
         "commons llm disambiguator log decisions"         : False,

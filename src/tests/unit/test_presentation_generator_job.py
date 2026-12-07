@@ -350,12 +350,12 @@ class TestApplyJobOverrides:
         cfg = PresentationConfig()
         self._job(
             target_duration_minutes = 60, audience = "expert", theme = "dark",
-            content_model = "claude-opus-5", audience_context = "PhD physicists",
+            content_model = "stub-opus-a", audience_context = "PhD physicists",
         )._apply_job_overrides( cfg )
         assert cfg.target_duration_minutes == 60
         assert cfg.audience              == "expert"
         assert cfg.default_theme         == "dark"
-        assert cfg.content_model         == "claude-opus-5"
+        assert cfg.content_model         == "stub-opus-a"
         assert cfg.audience_context      == "PhD physicists"
 
     @pytest.mark.parametrize( "sentinel", [ "none", "None", "  NONE  ", "", "   " ] )

@@ -399,7 +399,7 @@ class TestCallSdk:
             ]
             with _patch_sdk_types(), patch.object( ac, "sdk_query", _fake_sdk_query( messages, capture ) ):
                 out = _run( client._call_sdk(
-                    model="claude-opus-4-6", system_prompt="SYS", user_message="hi",
+                    model="stub-opus-a", system_prompt="SYS", user_message="hi",
                     call_type="research", tools=SUBAGENT_TOOLS, subquery_index=3, temperature=1.0,
                 ) )
         assert out.content       == "Hello world"
@@ -407,7 +407,7 @@ class TestCallSdk:
         assert out.output_tokens == 50
         assert out.sdk_cost_usd  == pytest.approx( 0.21 )
         assert out.stop_reason   == "end_turn"
-        assert out.model         == "claude-opus-4-6"
+        assert out.model         == "stub-opus-a"
         assert capture[ "prompt" ] == "hi"
         opts = capture[ "options" ]
         assert opts.system_prompt.startswith( "SYS" )
@@ -417,7 +417,7 @@ class TestCallSdk:
         assert opts.max_turns       == client.config.max_research_turns
         cost_tracker.record_from_response.assert_called_once()
         printed = capsys.readouterr().out
-        assert "sdk_query claude-opus-4-6 for research" in printed
+        assert "sdk_query stub-opus-a for research" in printed
         assert "Response: 100 in, 50 out" in printed
 
     def test_mid_temp_keeps_system_prompt_default_tools( self ):

@@ -229,4 +229,4 @@ def test_the_shipped_ini_holds_both_twins_off_each_capped_at_one_call_and_names_
     assert shipped.get( ot.PRINCIPLES_SWITCH_KEY, default=True, return_type="boolean" ) is False
     assert shipped.get_required( ot.BASELINE_CAP_KEY, return_type="int" ) == 1
     assert shipped.get_required( ot.PRINCIPLES_CAP_KEY, return_type="int" ) == 1
-    assert shipped.get_required( ot.MODEL_KEY, return_type="str" ) == "claude-opus-5-5"
+    assert shipped.get_required( ot.MODEL_KEY, return_type="str" ) == "claude-opus-5-5"  # model-literal: pins the committed INI value, a full id

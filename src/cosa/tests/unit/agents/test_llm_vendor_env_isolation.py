@@ -120,7 +120,7 @@ def test_anthropic_client_does_not_leak_into_openai_env( make_factory ):
     os.environ.pop( "OPENAI_API_KEY",  None )
     os.environ.pop( "ANTHROPIC_API_KEY", None )
 
-    f._get_vendor_specific_client( "anthropic:claude-3-5-sonnet" )
+    f._get_vendor_specific_client( "anthropic:stub-sonnet-a" )
 
     assert "OPENAI_API_KEY" not in os.environ, \
         "anthropic leaked a credential into OPENAI_API_KEY"

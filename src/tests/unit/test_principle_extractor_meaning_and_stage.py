@@ -3,7 +3,7 @@ Tests for the extractor meaning-record input, answer_read and stage prompt (rows
 
 Each switch is off by default. The first tests pin that, with every switch off, the prompt, summary, version
 and stored rows are unchanged. The stage replies in fixtures/principle_stage/real_stage_replies.json came from the
-real model (claude-sonnet-5-5, through model_transport.complete and parse_reply) on 24 Nov 2026.
+real model (Sonnet 5.5, through model_transport.complete and parse_reply) on 24 Nov 2026.
 """
 
 import asyncio

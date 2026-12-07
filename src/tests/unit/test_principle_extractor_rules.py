@@ -312,7 +312,7 @@ def test_an_entry_marked_unread_stance_carries_the_flag_in_the_prompt_and_no_oth
 
 
 def _real( case ):
-    """Load a real model reply (claude-sonnet-5-5, 24 Nov 2026) through parse_reply."""
+    """Load a real model reply (Sonnet 5.5, 24 Nov 2026) through parse_reply."""
     import pathlib
     path    = pathlib.Path( __file__ ).resolve().parents[ 1 ] / "fixtures" / "principle_extractor" / f"real-reply-{case}.json"
     fixture = json.loads( path.read_text() )

@@ -6,7 +6,7 @@ from claude_agent_sdk import AssistantMessage, ResultMessage, TextBlock
 
 from cosa.repo.doc_lint import model_transport as mt
 
-MODEL = "claude-haiku-5-5"
+MODEL = "stub-haiku-a"
 
 
 @pytest.fixture( autouse=True )

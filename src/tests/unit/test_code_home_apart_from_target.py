@@ -285,7 +285,7 @@ def test_the_store_counts_are_read_in_the_project_they_are_asked_for( tmp_path, 
 
 # ---- row 4: one shared budget, one cap per repo, one back-off -----------------------------------------------------
 
-MODEL = "claude-opus-5-5"
+MODEL = "stub-opus-a"
 DAY   = "2026-11-03"
 
 
