@@ -26,6 +26,7 @@ SEATS_AT_ONCE               = 5            # seats expected to look up at the sa
 WORST_FAST_LOOKUP_TOKENS    = 42_360       # the largest of five fast lookups measured on 2 November 2026 (io/cascade-plan3-s12/d4-report-2026.11.02.json: 37,937 to 42,360)
 CEILING_MARGIN              = 1.5          # the final ceiling is the worst measured lookup times this
 LOOKUP_CEILING_TOKENS       = 64_000       # 42,360 x 1.5 = 63,540, rounded up to the next thousand: 51 percent above the worst lookup measured
+LOOKUP_PACK_SIZE            = 50           # symbols in one packed call, written to the voice server's registration when none is set
 ANCHOR_BYTES                = 256          # the last bytes read, compared on the next read to catch a rewrite in place
 
 

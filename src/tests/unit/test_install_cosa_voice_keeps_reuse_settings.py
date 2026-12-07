@@ -28,13 +28,17 @@ def home( tmp_path ):
     """Ensures: a throwaway home and tree that pass the installer's checks."""
     root = tmp_path / "root"
     ( root / ".venv/bin" ).mkdir( parents=True )
-    ( root / ".venv/bin/python" ).write_text( "", encoding="utf-8" )
+    venv_python = root / ".venv/bin/python"
+    venv_python.write_text( f'#!/bin/sh\necho "$@" >> "{tmp_path}/venv-calls"\nexit 0\n', encoding="utf-8" )     # records what the installer asks pip for
+    venv_python.chmod( 0o755 )
+    ( root / "pyproject.toml" ).symlink_to( SRC.parent / "pyproject.toml" )
     ( root / "src" ).mkdir( parents=True )
     ( root / "src/lupin_mcp" ).symlink_to( SRC / "lupin_mcp" )                 # the real package, so the constant the installer reads is the real one
     ( root / "src/conf/keys" ).mkdir( parents=True )
     ( root / "src/conf/keys/notification-api-claude-code-dev" ).write_text( "key\n", encoding="utf-8" )
     ( root / "src/scripts/lib" ).mkdir( parents=True )
     ( root / "src/scripts/lib/installer-notify-step.sh" ).write_text( "run_test_notification() { :; }\n", encoding="utf-8" )
+    ( root / "src/scripts/lib/preflight-vm-lib.sh" ).symlink_to( SRC / "scripts/lib/preflight-vm-lib.sh" )
     ( tmp_path / "home/.lupin" ).mkdir( parents=True )
     ( tmp_path / "home/.lupin/config" ).write_text( "[local]\napi_url = http://127.0.0.1:9\n", encoding="utf-8" )
     ( tmp_path / "bin" ).mkdir()
@@ -69,7 +73,7 @@ def test_the_settings_in_the_shell_are_written_to_the_entry_beside_the_usual_thr
 def test_the_ceiling_it_writes_by_default_is_the_ledger_constant_the_capacity_check_reads( home ):
     assert install( home ).returncode == 0
     assert registered( home )[ CEILING ] == str( rl.LOOKUP_CEILING_TOKENS ), "the two cannot drift: the installer reads the constant, not a typed number"
-    assert PACK not in registered( home ), "a pack size is never invented"
+    assert registered( home )[ PACK ] == str( rl.LOOKUP_PACK_SIZE ), "with none set anywhere, the pack size is the ledger's"
 
 
 def test_the_installer_writes_whatever_the_constant_says_not_a_number_of_its_own( home ):
@@ -80,8 +84,10 @@ def test_the_installer_writes_whatever_the_constant_says_not_a_number_of_its_own
     ( package / "cosa_voice_mcp.py" ).write_text( "", encoding="utf-8" )
     source = ( SRC / "lupin_mcp/reuse_ledger.py" ).read_text( encoding="utf-8" )
     line   = next( l for l in source.splitlines() if l.startswith( "LOOKUP_CEILING_TOKENS" ) )
-    ( package / "reuse_ledger.py" ).write_text( source.replace( line, "LOOKUP_CEILING_TOKENS = 123_456" ), encoding="utf-8" )
+    pack   = next( l for l in source.splitlines() if l.startswith( "LOOKUP_PACK_SIZE" ) )
+    ( package / "reuse_ledger.py" ).write_text( source.replace( line, "LOOKUP_CEILING_TOKENS = 123_456" ).replace( pack, "LOOKUP_PACK_SIZE = 7" ), encoding="utf-8" )
     assert install( home ).returncode == 0 and registered( home )[ CEILING ] == "123456", "a copy of the ledger with another constant gives another ceiling"
+    assert registered( home )[ PACK ] == "7"
 
 
 def test_running_it_again_with_nothing_set_keeps_the_pack_size_and_takes_the_ceiling_from_the_constant( home ):
@@ -106,6 +112,7 @@ def test_an_installer_that_cannot_read_the_constant_warns_and_writes_no_ceiling(
     ( home / "root/src/lupin_mcp/cosa_voice_mcp.py" ).write_text( "", encoding="utf-8" )
     done = install( home )
     assert done.returncode == 0 and "could not read reuse_ledger.LOOKUP_CEILING_TOKENS" in done.stdout and CEILING not in registered( home )
+    assert "could not read reuse_ledger.LOOKUP_PACK_SIZE" in done.stdout and PACK not in registered( home )
 
 
 @pytest.mark.parametrize( "bad", [ "0", "-5", "fifty", "5.5", "50 000", "007x" ] )
@@ -115,3 +122,31 @@ def test_a_wrong_value_stops_the_install_before_anything_is_removed( home, bad )
     done   = install( home, **{ CEILING: bad } )
     assert done.returncode == 1 and "must be a positive whole number" in done.stdout and CEILING in done.stdout
     assert registered( home ) == before, "the old entry is whole"
+
+
+def pinned_sdk():
+    """Ensures: returns the claude-agent-sdk requirement pyproject.toml pins."""
+    return next( line.strip().strip( ',"' ) for line in ( SRC.parent / "pyproject.toml" ).read_text( encoding="utf-8" ).splitlines() if line.strip().startswith( '"claude-agent-sdk==' ) )
+
+
+@pytest.mark.skipif( shutil.which( "uv", path="/usr/bin:/bin" ) is not None, reason="a system uv would run instead of the stub venv's pip" )
+def test_an_existing_venv_is_asked_for_the_sdk_version_pyproject_pins( home ):
+    assert install( home ).returncode == 0
+    assert pinned_sdk() in ( home / "venv-calls" ).read_text( encoding="utf-8" )
+
+
+@pytest.mark.skipif( shutil.which( "uv", path="/usr/bin:/bin" ) is not None, reason="a system uv would run instead of the stub venv's pip" )
+def test_a_failed_dependency_install_stops_the_install_and_registers_nothing( home ):
+    ( home / "root/.venv/bin/python" ).write_text( "#!/bin/sh\nexit 1\n", encoding="utf-8" )
+    done = install( home )
+    assert done.returncode == 1 and "CC venv dependency install failed" in done.stdout
+    assert registered( home ) is None
+
+
+@pytest.mark.parametrize( "text", [ "[project]\n", '  "claude-agent-sdk==1.0",\n  "claude-agent-sdk==2.0",\n' ], ids=[ "none", "two" ] )
+def test_without_one_pinned_version_the_install_is_refused( home, text ):
+    ( home / "root/pyproject.toml" ).unlink()
+    ( home / "root/pyproject.toml" ).write_text( text, encoding="utf-8" )
+    done = install( home )
+    assert done.returncode == 1 and "no single claude-agent-sdk" in done.stdout
+    assert registered( home ) is None

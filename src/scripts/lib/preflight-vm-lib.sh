@@ -1797,3 +1797,19 @@ pfv_iap_port_states() {
     done <<< "$rows"
     return $rc
 }
+
+# ── pfv_pinned_version ───────────────────────────────────────────────────────
+# Print the exact version a pyproject.toml pins for one package.
+#
+# Requires:
+#   - $1 = path to a pyproject.toml, $2 = a package name of letters, digits and dashes
+# Ensures:
+#   - returns 0 and prints the version when exactly one line is `"<name>==<version>"`
+#   - returns 1 and prints nothing when the file is unreadable or has no such line, or more than one
+pfv_pinned_version() {
+    local file="$1" name="$2" found
+    [ -r "$file" ] || return 1
+    found="$( sed -n "s/^[[:space:]]*\"${name}==\([0-9][0-9A-Za-z.+!-]*\)\",\{0,1\}[[:space:]]*\(#.*\)\{0,1\}\$/\1/p" "$file" )"
+    [ -n "$found" ] && [ "$( printf '%s\n' "$found" | wc -l )" -eq 1 ] || return 1
+    printf '%s' "$found"
+}
