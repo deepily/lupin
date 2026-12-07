@@ -1084,3 +1084,47 @@ def test_a_failed_run_with_a_flip_warning_stays_failed_and_still_notifies( repo,
     _run( repo, Runner( **{ "vm-status": ( 0, "RUNNING" ), "run": ( 0, repo.old ), "deploy": ( 6, FLIPS + STEP_FAILED ) } ), Store() )
     assert js.read_summary( _folder( repo ) / "job-summary.json" )[ "last_attempt" ][ "outcome" ] == "failed"
     assert len( sent_notices ) == 1
+
+
+def _next_promotion( repo, day, deploy, code=0 ):
+    """One more daily run, `day` days on, with a new tip so that it deploys again."""
+    ( repo / "a.txt" ).write_text( f"day {day}" )
+    _git( repo, "commit", "-q", "-am", f"day {day}" )
+    _run( repo, Runner( **{ "vm-status": ( 0, "RUNNING" ), "run": ( 0, repo.old ), "deploy": [ ( code, deploy ), ( 0, deploy ) ] } ), Store(), now=NOW + datetime.timedelta( days=day ) )
+    return js.read_summary( _folder( repo ) / "job-summary.json" )[ "last_attempt" ]
+
+
+WARNED_C = "switch flips: WARNING re-applied c: off in [x], flipped t; it overrides the deployed value on\n"
+WARNED_D = "switch flips: WARNING re-applied d: on in [x], flipped u; it overrides the deployed value off\n"
+
+
+def test_the_same_flip_warning_notifies_once_and_every_such_run_still_reads_warned( repo, sent_notices ):
+    outcomes = [ _next_promotion( repo, day, WARNED_C )[ "outcome" ] for day in ( 1, 2, 3 ) ]
+    assert outcomes == [ "warned" ] * 3 and len( sent_notices ) == 1
+
+
+def test_only_a_new_warning_is_sent_when_an_old_one_is_still_standing( repo, sent_notices ):
+    _next_promotion( repo, 1, WARNED_C )
+    _next_promotion( repo, 2, WARNED_C + WARNED_D )
+    assert len( sent_notices ) == 2
+    assert "re-applied d: on" in sent_notices[ 1 ][ 1 ] and "re-applied c: off" not in sent_notices[ 1 ][ 1 ]
+
+
+def test_a_warning_that_went_away_and_came_back_notifies_again( repo, sent_notices ):
+    for day, deploy in ( ( 1, WARNED_C ), ( 2, "switch flips: kept c: off, the file already says so\n" ), ( 3, WARNED_C ) ):
+        _next_promotion( repo, day, deploy )
+    assert len( sent_notices ) == 2
+
+
+def test_a_run_that_did_not_promote_forgets_no_warning( repo, sent_notices ):
+    _next_promotion( repo, 1, WARNED_C )
+    assert _next_promotion( repo, 2, "", code=1 )[ "outcome" ] == "failed"
+    _next_promotion( repo, 3, WARNED_C )
+    assert len( sent_notices ) == 1
+
+
+def test_a_warning_that_could_not_be_sent_is_sent_by_the_next_promotion( repo, monkeypatch ):
+    answers, tried = [ False, True, True ], []
+    monkeypatch.setattr( dtp.dcd, "live_notifier", lambda message, abstract, **kwargs: tried.append( abstract ) or answers.pop( 0 ) )
+    for day in ( 1, 2, 3 ): _next_promotion( repo, day, WARNED_C )
+    assert len( tried ) == 2

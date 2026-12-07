@@ -562,8 +562,10 @@ def conclude( parts, now, trigger, result, stage, detail, started, state ):
         - keys the vm-no-stamp, login-expired and vm-dirty rows by the day the VM fell behind, so later tips in that stretch file no second row
         - files at most one row: the failure row, else the stale row; a row that cannot be sent is named in the evidence
         - names every failure file in the row's body, the evidence and the printed line
-        - a flip line that warns or says it failed sends Rick one notification, and a run that would read clean reads warned;
-          a notification that cannot be sent is said in the evidence
+        - a run with a flip line that warns or says it failed reads warned where it would read clean
+        - sends Rick one notification for the warnings not already in state flips_told, and records them there once sent;
+          a notification that cannot be sent is said in the evidence and tried again by the next run that raises it
+        - a promoted result drops from flips_told any warning its deploy no longer raised, so one that returns is sent again
         - a deferred result writes the sha to DEFERRED_TIP, and a vm-unreachable result writes the sha and UNREACHABLE_MARK there
         - any other result removes that file when it names this sha
         - returns the exit code, 0 unless the result is a failure
@@ -586,10 +588,14 @@ def conclude( parts, now, trigger, result, stage, detail, started, state ):
         if since is not None and sent[ "outcome" ] in ( filing.FILED, filing.ALREADY ): state[ "stale_filed_for" ] = since
     outcome = SUMMARY_OF[ result ]
     alarms  = [ line for line in parts[ "flips" ] if line.startswith( FLIPS_ALARM ) ]
-    if alarms:
-        told = dcd.live_notifier( "The test VM promotion raised a warning about your switch flips. Details are attached.", "\n".join( alarms ), job=JOB )
-        if not told: note = f"{note}; notification not sent"
-        if outcome == "clean": outcome = "warned"
+    heard   = state.get( "flips_told", [] )
+    fresh   = [ line for line in dict.fromkeys( alarms ) if line not in heard ]
+    if fresh:
+        if dcd.live_notifier( "The test VM promotion raised a warning about your switch flips. Details are attached.", "\n".join( fresh ), job=JOB ): heard = heard + fresh
+        else: note = f"{note}; notification not sent"
+    if result in ( PROMOTED, PROMOTED_STEP_FAILED ): heard = [ line for line in heard if line in alarms ]      # only a finished deploy shows a warning is gone
+    state[ "flips_told" ] = heard
+    if alarms and outcome == "clean": outcome = "warned"
     attempt = { "started_at": started, "finished_at": js.iso_now(), "trigger": trigger, "outcome": outcome,
                 "stage": stage if outcome == "failed" else None, "failure": result if outcome == "failed" else None, "evidence": note, "mode": result }
     js.write_summary( parts[ "summary" ], JOB, attempt, now=now )
