@@ -50,3 +50,31 @@ def test_a_missing_or_other_sdk_blocks_after_a_deploy_and_warns_before_one( venu
 @pytest.mark.parametrize( "pack, needle", [ ( None, f"registered without {PACK}" ), ( "fifty", "not a positive whole number" ), ( "0", "not a positive whole number" ) ] )
 def test_a_missing_or_bad_pack_size_blocks_after_a_deploy( venue, pack, needle ):
     assert "[FAIL]" in _line( _run( provision( venue, PIN, pack ), "post" ), needle )
+
+
+def tree_with( venue, pyproject ):
+    """Ensures: points the preflight at a repository root holding only that pyproject.toml."""
+    root = venue[ "home" ] / "other-root"
+    root.mkdir()
+    ( root / "pyproject.toml" ).write_text( pyproject )
+    venue[ "env" ] = { **venue[ "env" ], "LUPIN_ROOT": str( root ) }
+    return venue
+
+
+def test_the_version_expected_is_read_from_pyproject_not_typed_into_the_preflight( venue ):
+    tree_with( provision( venue, "9.8.7", "25" ), '  "claude-agent-sdk==9.8.7",\n' )
+    assert "[OK]" in _line( _run( venue, "post" ), "CC venv claude-agent-sdk is 9.8.7" )
+
+
+def test_a_pyproject_with_no_pin_is_not_reported_as_a_pass( venue ):
+    tree_with( provision( venue, PIN, "25" ), "[project]\n" )
+    out = _run( venue, "post" )
+    hit = _line( out, "no single claude-agent-sdk pin" )
+    assert "[OK]" not in hit and "treated as blocking" in hit
+    assert "CC venv claude-agent-sdk is" not in out
+
+
+@pytest.mark.parametrize( "pack, needle", [ ( None, f"registered without {PACK}" ), ( "fifty", "not a positive whole number" ) ] )
+def test_a_missing_or_bad_pack_size_only_warns_before_a_deploy( venue, pack, needle ):
+    hit = _line( _run( provision( venue, PIN, pack ), "pre" ), needle )
+    assert "[WARN]" in hit and "[FAIL]" not in hit

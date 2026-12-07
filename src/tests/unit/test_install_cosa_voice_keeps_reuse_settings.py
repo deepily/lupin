@@ -62,10 +62,10 @@ def registered( home ):
 
 
 def test_the_settings_in_the_shell_are_written_to_the_entry_beside_the_usual_three( home ):
-    done = install( home, **{ PACK: "50", CEILING: "70000" } )
+    done = install( home, **{ PACK: "25", CEILING: "70000" } )
     env  = registered( home )
     assert done.returncode == 0, done.stdout[ -600: ]
-    assert env[ PACK ] == "50" and env[ CEILING ] == "70000"
+    assert env[ PACK ] == "25" and env[ CEILING ] == "70000"
     assert set( env ) == { "PYTHONPATH", "LUPIN_ROOT", "LUPIN_CONFIG_MGR_CLI_ARGS", PACK, CEILING }, "the three usual settings are still there"
     assert str( home / "root" ) in env[ "LUPIN_ROOT" ], "the run used the throwaway tree, not the real one"
 
@@ -91,19 +91,19 @@ def test_the_installer_writes_whatever_the_constant_says_not_a_number_of_its_own
 
 
 def test_running_it_again_with_nothing_set_keeps_the_pack_size_and_takes_the_ceiling_from_the_constant( home ):
-    assert install( home, **{ PACK: "50", CEILING: "70000" } ).returncode == 0
+    assert install( home, **{ PACK: "25", CEILING: "70000" } ).returncode == 0
     again = install( home )
     assert again.returncode == 0
-    assert registered( home )[ PACK ] == "50", "re-running used to drop it"
+    assert registered( home )[ PACK ] == "25", "re-running used to drop it"
     assert registered( home )[ CEILING ] == str( rl.LOOKUP_CEILING_TOKENS ), "an older ceiling in the old entry is not carried over"
     assert "kept in the registration" in again.stdout
 
 
 def test_a_value_in_the_shell_replaces_the_old_one_and_the_pack_size_is_kept( home ):
-    assert install( home, **{ PACK: "50" } ).returncode == 0
+    assert install( home, **{ PACK: "25" } ).returncode == 0
     assert install( home, **{ CEILING: "70000" } ).returncode == 0
-    assert registered( home )[ PACK ] == "50" and registered( home )[ CEILING ] == "70000"
-    assert install( home, **{ PACK: "25" } ).returncode == 0 and registered( home )[ PACK ] == "25" and registered( home )[ CEILING ] == str( rl.LOOKUP_CEILING_TOKENS )
+    assert registered( home )[ PACK ] == "25" and registered( home )[ CEILING ] == "70000"
+    assert install( home, **{ PACK: "7" } ).returncode == 0 and registered( home )[ PACK ] == "7" and registered( home )[ CEILING ] == str( rl.LOOKUP_CEILING_TOKENS )
 
 
 def test_an_installer_that_cannot_read_the_constant_warns_and_writes_no_ceiling( home ):
@@ -117,7 +117,7 @@ def test_an_installer_that_cannot_read_the_constant_warns_and_writes_no_ceiling(
 
 @pytest.mark.parametrize( "bad", [ "0", "-5", "fifty", "5.5", "50 000", "007x" ] )
 def test_a_wrong_value_stops_the_install_before_anything_is_removed( home, bad ):
-    assert install( home, **{ PACK: "50" } ).returncode == 0
+    assert install( home, **{ PACK: "25" } ).returncode == 0
     before = registered( home )
     done   = install( home, **{ CEILING: bad } )
     assert done.returncode == 1 and "must be a positive whole number" in done.stdout and CEILING in done.stdout
@@ -150,3 +150,38 @@ def test_without_one_pinned_version_the_install_is_refused( home, text ):
     done = install( home )
     assert done.returncode == 1 and "no single claude-agent-sdk" in done.stdout
     assert registered( home ) is None
+
+
+def pin_made_up( home, version ):
+    """Ensures: the throwaway tree's pyproject pins claude-agent-sdk at version."""
+    ( home / "root/pyproject.toml" ).unlink()
+    ( home / "root/pyproject.toml" ).write_text( f'[project]\ndependencies = [\n  "claude-agent-sdk=={version}",\n]\n', encoding="utf-8" )
+
+
+def fake_uv( home, code ):
+    """Ensures: a uv found before any other, which records its arguments and exits with code."""
+    uv = home / "bin/uv"
+    uv.write_text( f'#!/bin/sh\necho "$@" >> "{home}/uv-calls"\nexit {code}\n', encoding="utf-8" )
+    uv.chmod( 0o755 )
+
+
+def test_the_version_asked_for_is_read_from_pyproject_not_typed_into_the_installer( home ):
+    pin_made_up( home, "9.8.7" )
+    fake_uv( home, 0 )
+    assert install( home ).returncode == 0
+    assert "claude-agent-sdk==9.8.7" in ( home / "uv-calls" ).read_text( encoding="utf-8" )
+
+
+def test_a_failed_uv_install_stops_the_install_and_registers_nothing( home ):
+    fake_uv( home, 1 )
+    done = install( home )
+    assert done.returncode == 1 and "CC venv dependency install failed" in done.stdout
+    assert registered( home ) is None
+
+
+def test_a_check_only_run_asks_for_no_sdk_and_survives_a_failing_uv( home ):
+    pin_made_up( home, "9.8.7" )
+    fake_uv( home, 1 )
+    done = install( home, "--check-only" )
+    assert "CC venv dependency install failed" not in done.stdout
+    assert "claude-agent-sdk" not in ( home / "uv-calls" ).read_text( encoding="utf-8" )
