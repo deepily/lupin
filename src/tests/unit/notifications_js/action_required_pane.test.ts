@@ -284,5 +284,5 @@ test( "title: a page with no title element is left alone", () => {
   const ui = newUI();
   document.body.replaceChildren();
   ( ui._setContentPaneTitle as ( t: string ) => void ).call( ui, "x" );
-  assert.equal( document.getElementById( "content-pane-title" ), null );
+  assert.ok( document.getElementById( "content-pane-title" ) === null, "nothing was added to the page" );
 } );
