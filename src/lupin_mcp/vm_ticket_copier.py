@@ -8,8 +8,8 @@ the dev server once, under the project it has on the VM.
 
 Rick's rulings of 5 Dec 2026 decide the shape:
 - only open rows of the configured projects that were created on the VM itself; VM to dev only; copy once, no status sync
-- the projects are lupin and unified-headless-wrapper-builder, where the kernel builder files; each copy keeps its
-  VM project name (Rick's later ruling of 5 Dec 2026)
+- the lupin project only; tickets of other projects, the kernel builder's included, stay on the VM
+  (Rick's ruling of 7 Dec 2026); each copy keeps its VM project name
 - each copy names its source row in `origin_ref` ("vm:<uuid>"), and the dev store refuses a second copy (409)
 - the priority is copied exactly, P0 included, and the copy is not counted by the ratio gate; the create door
   grants both to a create that names its origin and files as "<persona> (vm-propagator)"
@@ -48,7 +48,7 @@ PROJECT_KEY      = "vm ticket copier project"
 PORT_KEY         = "vm ticket copier tunnel port"
 KEY_FILE_KEY     = "vm ticket copier vm key file"
 DEFAULT_FILER    = "mr radio"
-DEFAULT_PROJECTS = ( "lupin", "unified-headless-wrapper-builder" )
+DEFAULT_PROJECTS = ( "lupin", )
 DEFAULT_PORT     = 18799
 DEFAULT_KEY_FILE = "/mnt/lupin-data/lupin/src/conf/keys/notification-api-claude-code-dev"
 KEY_MARK         = "VM_TICKET_COPIER_KEY="

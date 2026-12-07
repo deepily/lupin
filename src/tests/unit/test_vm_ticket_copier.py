@@ -90,33 +90,33 @@ def test_data_dir_is_the_ticket_copier_folder_under_the_fleet_data_root( tmp_pat
 
 
 def test_settings_default_when_absent_and_read_each_key_when_set():
-    assert vc.read_settings( lambda key: None ) == { "enabled": False, "filer": "mr radio", "projects": [ "lupin", BUILDER ],
+    assert vc.read_settings( lambda key: None ) == { "enabled": False, "filer": "mr radio", "projects": [ "lupin" ],
                                                       "port": 18799, "key_file": vc.DEFAULT_KEY_FILE }
     values = { vc.ENABLED_KEY: "true", vc.FILER_KEY: " maria ", vc.PROJECT_KEY: "cosa", vc.PORT_KEY: "18800", vc.KEY_FILE_KEY: "/k" }
     assert vc.read_settings( values.get ) == { "enabled": True, "filer": "maria", "projects": [ "cosa" ], "port": 18800, "key_file": "/k" }
 
 
-def test_the_default_projects_are_lupin_and_the_kernel_builders_project():
-    assert vc.DEFAULT_PROJECTS == ( "lupin", "unified-headless-wrapper-builder" )
+def test_the_default_project_is_lupin_only():
+    assert vc.DEFAULT_PROJECTS == ( "lupin", )
 
 
 @pytest.mark.parametrize( "raw, expected", [
     ( "lupin, unified-headless-wrapper-builder", [ "lupin", BUILDER ] ),
     ( " cosa ,lupin,, cosa ",                    [ "cosa", "lupin" ] ),
     ( "lupin",                                   [ "lupin" ] ),
-    ( "",                                        [ "lupin", BUILDER ] ),
-    ( " , ,",                                    [ "lupin", BUILDER ] ),
+    ( "",                                        [ "lupin" ] ),
+    ( " , ,",                                    [ "lupin" ] ),
 ] )
 def test_the_project_key_is_a_comma_separated_list_stripped_and_without_repeats( raw, expected ):
     assert vc.parse_projects( raw ) == expected
     assert vc.read_settings( { vc.PROJECT_KEY: raw }.get )[ "projects" ] == expected
 
 
-def test_the_shipped_ini_copies_both_projects():
+def test_the_shipped_ini_copies_lupin_only():
     import cosa.utils.util as cu
     from lupin_mcp import fleet_cap_ini_io
     shipped = fleet_cap_ini_io.read_value_from_disk( cu.get_project_root() + "/src/conf/lupin-app.ini", vc.PROJECT_KEY )
-    assert vc.parse_projects( shipped ) == [ "lupin", BUILDER ]
+    assert shipped.strip() == "lupin"
 
 
 @pytest.mark.parametrize( "raw", [ "0", "abc", "-3", "  " ] )
@@ -494,8 +494,8 @@ def test_main_copies_through_the_tunnel_with_both_keys( tmp_path ):
     assert code == vc.EXIT_OK, text
     assert tunnels == [ ( 18799, "/r/src/scripts/lupin-vm.sh", "proj" ) ]
     assert [ ( c[ 0 ], c[ 1 ].split( "/api" )[ 0 ], c[ 3 ] ) for c in http.calls ] == [
-        ( "GET", "http://127.0.0.1:18799", "vk" ), ( "GET", "http://127.0.0.1:18799", "vk" ), ( "POST", "http://localhost:7999", "dk" ) ]
-    assert [ c[ 2 ][ "project" ] for c in http.calls if c[ 0 ] == "GET" ] == [ "lupin", BUILDER ], "with the key unset, both projects are read"
+        ( "GET", "http://127.0.0.1:18799", "vk" ), ( "POST", "http://localhost:7999", "dk" ) ]
+    assert [ c[ 2 ][ "project" ] for c in http.calls if c[ 0 ] == "GET" ] == [ "lupin" ], "with the key unset, only lupin is read"
     assert os.path.exists( os.path.join( vc.data_dir( str( tmp_path ) ), vc.STATE_NAME ) )
 
 
@@ -547,7 +547,7 @@ def test_main_uses_the_real_clock_and_the_root_for_the_script_when_lupin_root_is
     assert code == vc.EXIT_OK
     assert tunnels == [ ( 18799, os.path.join( str( tmp_path ), "src", "scripts", "lupin-vm.sh" ), "proj" ) ]
     cursors = atomic_json.load_json_dict( os.path.join( vc.data_dir( str( tmp_path ) ), vc.STATE_NAME ) )[ "cursors" ]
-    assert sorted( cursors ) == sorted( [ "lupin", BUILDER ] )
+    assert sorted( cursors ) == [ "lupin" ]
     assert all( c.startswith( str( datetime.now( timezone.utc ).year ) ) for c in cursors.values() )
 
 
@@ -640,7 +640,7 @@ def test_main_dry_run_reads_the_vm_with_the_switch_off_and_never_touches_the_dev
     code = vc.main( [ "--dry-run" ], out=out, environ={ "LUPIN_GCP_PROJECT_ID": "proj", "LUPIN_ROOT": "/r" }, reader=lambda key: None,
                     root=str( tmp_path ), client=http, runner=runner_answering( stdout=marked( "vk" ) ), tunnel=null_tunnel( [] ), dev_key=None, clock=lambda: NOW )
     assert code == vc.EXIT_OK, out.getvalue()
-    assert [ c[ 0 ] for c in http.calls ] == [ "GET", "GET" ], "a dry run reads both default projects and sends no POST"
+    assert [ c[ 0 ] for c in http.calls ] == [ "GET" ], "a dry run reads the one default project and sends no POST"
     assert "would copy 1; nothing was written" in out.getvalue()
     assert not os.path.exists( os.path.join( vc.data_dir( str( tmp_path ) ), vc.STATE_NAME ) )
 
