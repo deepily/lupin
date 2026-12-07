@@ -2,26 +2,24 @@
 """
 Find live cosa-voice MCP processes that are running code older than the tree.
 
-This runs outside the MCP because the in-process guard lives inside the process it
-judges. A stale process runs a stale guard and sees nothing. Only an outside reader can
-hold the process start time and the module mtimes side by side. Prior art compared /proc
-start time with the mtimes of cosa_voice_mcp.py, self_respin_observer.py and self_respin_core.py.
+This runs outside the MCP: a stale process runs a stale in-process guard and sees nothing.
 
-The rule. A process is stale when it started before any watched module last changed.
+The rule. A process is stale when a watched module's content changed after it started.
+A newer file time alone is not a change: the file is compared with what the checkout's
+HEAD held at the start. When git cannot answer, the newer file time decides.
 Modules are resolved the way that process would import them. The script path comes from
 its own argv (against its own cwd). The two imported modules come from its own PYTHONPATH,
 then the script's tree, then its own LUPIN_ROOT. A module found nowhere is reported
 unresolved, never counted fresh.
 
 What it does not claim:
+    - Start content comes from git, so a loaded edit that was later put back reads as fresh.
     - A newer mtime means the file changed after the process started, not that the process
       imported the changed code. self_respin_core is imported lazily, so a process that never
       called self_respin would load current code on first call. It still flags, since the
       check cannot see sys.modules from outside and flagging is the safe side.
-    - Boot time is now minus /proc/uptime (10ms resolution), not /proc/stat btime. The btime
-      is truncated to whole seconds, so a start built on it reads up to 1s early. A live decoy
-      launched 0.2s after its modules were written was falsely flagged stale that way. The
-      residual error is a clock tick plus the gap between reading clock and uptime.
+    - Boot time is now minus /proc/uptime (10ms resolution); /proc/stat btime is truncated to
+      whole seconds. The residual error is a clock tick plus the gap between the two reads.
     - A process is recognised by argv shape only: a python interpreter whose script (the
       first argument after its own options) is a path named cosa_voice_mcp.py, or whose `-m`
       module is lupin_mcp.cosa_voice_mcp. The name as an argument to another program
@@ -30,7 +28,8 @@ What it does not claim:
 
 Remedy: a seat restart. Exit claude in that pane and relaunch it. A /clear does not reload
 the MCP, a child of the pane's claude process, which survives the clear. Read-only: it reads
-/proc, stats files and asks tmux to list panes, and never signals, kills or restarts anything.
+/proc, stats files, reads git history and asks tmux to list panes, and never signals, kills
+or restarts anything.
 
 Exit codes (the interface a sweep or cron reads):
     0  every live MCP process measured, none stale. Zero processes is also 0.
@@ -294,6 +293,53 @@ def resolve_modules( script_path, environ ):
 
 
 # ---------------------------------------------------------------------------
+# did the content change, or only the file time?
+# ---------------------------------------------------------------------------
+
+def git_output( folder, *args ):
+    """
+    Run one read-only git command in a folder.
+
+    Requires:
+        - folder is a directory path; args name a command that writes nothing
+    Ensures:
+        - returns stdout without surrounding blanks, or None when git is missing, times out or fails
+        - GIT_* variables of the caller are left out, so the folder decides the repository
+    """
+    env = { k: v for k, v in os.environ.items() if not k.startswith( "GIT_" ) }
+    try:
+        result = subprocess.run( [ "git", "-C", folder, *args ], capture_output=True, text=True, timeout=10, env=env )
+    except ( OSError, subprocess.SubprocessError ):
+        return None
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
+def content_unchanged_since( path, start_epoch ):
+    """
+    Say whether a file holds what its checkout's HEAD held when a process started.
+
+    A rewrite with the same bytes moves the file time and changes nothing a process runs.
+
+    Requires:
+        - path is an existing file; start_epoch is the process start as an epoch
+    Ensures:
+        - True only when the HEAD reflog names a commit from an earlier second than the start,
+          and that commit's blob for the file equals the file's blob now
+        - False when git cannot answer, the file is not in that commit, or the reflog does not
+          reach back that far, so the newer file time still decides
+        - a reflog entry from the same second as the start is not used, as its order is unknown
+    """
+    folder, name = os.path.split( path )
+    log          = git_output( folder, "log", "-g", "--date=unix", "--format=%gd %H", "HEAD" )
+    for line in ( log or "" ).splitlines():
+        selector, commit = line.split()
+        if int( selector[ selector.index( "{" ) + 1 : -1 ] ) < int( start_epoch ):
+            then = git_output( folder, "rev-parse", "--verify", "--quiet", f"{commit}:./{name}" )
+            return then is not None and then == git_output( folder, "hash-object", "--", name )
+    return False
+
+
+# ---------------------------------------------------------------------------
 # the census
 # ---------------------------------------------------------------------------
 
@@ -316,7 +362,8 @@ def census( proc_root="/proc", self_pid=None, pane_lister=None, clk_tck=None, no
         - excludes self_pid (default: this process) and all of its ancestors, so the
           census never counts itself or the shell that launched it
         - a process that exits mid-census is skipped
-        - stale is True iff some resolved module's mtime is later than start_epoch
+        - a module is newer when its mtime is later than start_epoch and content_unchanged_since
+          cannot show the same content; stale is True iff some resolved module is newer
     Raises:
         - OSError / ValueError if proc_root carries no readable uptime
     """
@@ -349,7 +396,8 @@ def census( proc_root="/proc", self_pid=None, pane_lister=None, clk_tck=None, no
         modules = []
         for mod in resolved:
             mtime = os.stat( mod[ "path" ] ).st_mtime
-            modules.append( { "rel": mod[ "rel" ], "path": mod[ "path" ], "mtime": mtime, "newer": mtime > start_epoch } )
+            newer = mtime > start_epoch and not content_unchanged_since( mod[ "path" ], start_epoch )
+            modules.append( { "rel": mod[ "rel" ], "path": mod[ "path" ], "mtime": mtime, "newer": newer } )
 
         if panes is None: panes = pane_lister()
         pane_pid = next( ( a for a in ancestors( pid, proc_root ) if a in panes ), None )

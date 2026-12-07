@@ -12,7 +12,7 @@ pins:
 ---
 # Stale MCP check: census and exit codes
 
-A process is stale when it started before any watched module last changed. Modules are resolved the way that process would import them, and a module found nowhere is reported unresolved, never fresh. The process reading is on [[stale-mcp-process-reading]].
+A process is stale when a watched module's content changed after it started. Modules are resolved the way that process would import them, and a module found nowhere is reported unresolved, never fresh. The process reading is on [[stale-mcp-process-reading]].
 
 ## Finding the launch
 - `mcp_launch` decides whether an argument list launches the MCP. A python interpreter whose script is `cosa_voice_mcp.py`, or whose `-m` module is `lupin_mcp.cosa_voice_mcp`, counts.
@@ -21,8 +21,10 @@ A process is stale when it started before any watched module last changed. Modul
 
 ## Census
 - `census` measures every live MCP process against the files it loaded. It excludes itself and its ancestors, and skips a process that exits mid-census.
-- A record is stale only if a resolved module's mtime is later than the process start. The pair of process id and start ticks names one process across runs. The derived start time drifts, so it is never a key.
-- A newer mtime does not prove the process imported the changed code. The check flags anyway, as the safe side.
+- A record is stale only if a resolved module changed after the process started: its mtime is later, and `content_unchanged_since` cannot show the same content. The pair of process id and start ticks names one process across runs. The derived start time drifts, so it is never a key.
+- `content_unchanged_since` compares the file's blob with the one the checkout's HEAD held at the start, read from the reflog through `git_output`. A rewrite with the same bytes is therefore not stale. When git cannot answer, the newer mtime decides.
+- The start content comes from git, so an uncommitted edit loaded at the start and later put back reads as fresh.
+- A changed file does not prove the process imported the change. The check flags anyway, as the safe side.
 
 ## Output
 - `format_epoch` renders an epoch as local wall-clock time.
