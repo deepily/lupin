@@ -43,6 +43,7 @@ from cosa.agents.utils.sender_id import detect_project
 from cosa.utils.main_checkout import main_checkout_of, run_git
 from cosa.utils.worktree_venv import provision_worktree_venv
 from cosa.utils.worktree_artifacts import provision_worktree_artifacts
+from cosa.utils.model_spec import TIER_NAMES
 from cosa.utils.seat_worktree  import provision_seat_worktree, drift_disclosure
 
 
@@ -2582,6 +2583,28 @@ def resolve_manager_identity(
     return sid, persona
 
 
+def _spawn_model_id( value: Optional[ str ], config_mgr: Any ) -> Optional[ str ]:
+    """
+    Turn one spawn-role model setting into the id passed to `claude --model`.
+
+    Requires:
+        - value is the role key's string, or None when the key is absent
+        - config_mgr exposes .get( key, default=, return_type=, silent= )
+
+    Ensures:
+        - None, or a blank string, returns None (no --model flag)
+        - a tier name (haiku / sonnet / opus / fable, any case) returns the id in
+          `model tier <name>`, or the lowercase tier name when that key is absent
+        - any other value returns itself without surrounding space
+        - never raises
+    """
+    if value is None or not value.strip(): return None
+    name = value.strip()
+    if name.lower() not in TIER_NAMES: return name
+    tier_id = config_mgr.get( f"model tier {name.lower()}", default=None, return_type="string", silent=True )
+    return tier_id.strip() if tier_id and tier_id.strip() else name.lower()
+
+
 def resolve_spawn_config( config_mgr: Any ) -> Dict[ str, Any ]:
     """
     Resolve spawn-related INI keys via a ConfigurationManager, with defaults.
@@ -2595,8 +2618,11 @@ def resolve_spawn_config( config_mgr: Any ) -> Dict[ str, Any ]:
           spawn_models } with documented defaults (8, 120, True, all-None model
           map) when config_mgr is None or a key is absent
         - spawn_models maps each spawn role (reviewer / author / observer /
-          default) to its configured model id, or None when the key is absent
+          manager / default) to its configured model id, or None when the key is absent
           (absent → no --model flag → child inherits the user default, fail-open).
+        - a role key that holds a tier name (haiku / sonnet / opus / fable) maps to
+          the id in `model tier <name>`; when that key is absent too, the bare tier
+          name is kept, which `claude --model` reads as an alias (fail-open).
           The MCP wrapper resolves a child's model as explicit-param → role key →
           the "default" key (covers unknown/new roles) → None.
         - Never raises
@@ -2610,7 +2636,7 @@ def resolve_spawn_config( config_mgr: Any ) -> Dict[ str, Any ]:
     cap    = DEFAULT_SPAWN_CAP
     ack    = 120
     wm     = True
-    models = { "reviewer": None, "author": None, "observer": None, "default": None }
+    models = { "reviewer": None, "author": None, "observer": None, "manager": None, "default": None }
     # Reap-memento coordination knobs (row 0a36d83d) — defaults track reap_memento's.
     mem_window   = reap_memento.DEFAULT_WINDOW_SECONDS
     mem_bytes    = reap_memento.DEFAULT_MIN_BYTES
@@ -2624,8 +2650,8 @@ def resolve_spawn_config( config_mgr: Any ) -> Dict[ str, Any ]:
         wm  = config_mgr.get( "cc session spawn write memento default",
                               default=True, return_type="boolean", silent=True )
         for spawn_role in models:
-            models[ spawn_role ] = config_mgr.get( f"cc session spawn model {spawn_role}",
-                                                   default=None, return_type="string", silent=True )
+            models[ spawn_role ] = _spawn_model_id( config_mgr.get( f"cc session spawn model {spawn_role}",
+                                                                    default=None, return_type="string", silent=True ), config_mgr )
         mem_window   = config_mgr.get( "cc session reap memento freshness window seconds",
                                        default=reap_memento.DEFAULT_WINDOW_SECONDS, return_type="int", silent=True )
         mem_bytes    = config_mgr.get( "cc session reap memento min bytes",

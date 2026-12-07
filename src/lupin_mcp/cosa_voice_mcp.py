@@ -2995,9 +2995,9 @@ def spawn_sessions(
     cfg          = session_spawner.resolve_spawn_config( config_mgr )
     # Resolve the child's model: explicit param wins; else the per-role INI key;
     # else the INI `default` key (covers unknown/new roles); else None (no flag →
-    # inherit the user default, fail-open). See ruling #2 (2026-07-02): managers
-    # inherit Rick's user default (Opus 5.5 on 13 Nov 2026), zero code — no `manager` INI key ships;
-    # the cost goal is met entirely by the worker-side flag.
+    # inherit the user default, fail-open). A role key may hold a tier name, which
+    # resolve_spawn_config has already turned into that tier's id. Managers are
+    # explicit since 6 Dec 2026 (row e569ab55): `cc session spawn model manager`.
     spawn_models   = cfg[ "spawn_models" ]
     resolved_model = model or spawn_models.get( role ) or spawn_models.get( "default" )
     # Stamp the re-spin's fire time BEFORE the launch, not after it. The wake

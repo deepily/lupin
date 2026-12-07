@@ -15,6 +15,7 @@ import pytest
 import cosa.utils.util as cu
 from cosa.agents.presentation_generator import config as config_mod
 from cosa.agents.presentation_generator.config import PresentationConfig
+from cosa.utils.model_spec import tier_model_id
 
 
 EXPECTED_PRESENTATION_KEYS = {
@@ -40,8 +41,8 @@ EXPECTED_PRESENTATION_KEYS = {
 class TestDefaults:
     def test_default_fields( self ):
         cfg = PresentationConfig()
-        assert cfg.content_model           == "claude-opus-5"      # read from the INI, not from code
-        assert cfg.automated_content_model == "claude-sonnet-4-6"
+        assert cfg.content_model           == tier_model_id( "opus" )    # the INI key holds the tier name; the tier key holds the id
+        assert cfg.automated_content_model == tier_model_id( "sonnet" )
         assert cfg.target_duration_minutes == 15
         assert cfg.slides_per_minute       == 1.0
         assert cfg.title_style             == "assertion"
@@ -108,7 +109,8 @@ class TestFromConfig:
     def test_each_field_is_read_with_the_type_of_its_annotation( self ):
         types = {}
         mgr   = MagicMock()
-        mgr.get.side_effect = lambda key, default=None, return_type="str": types.setdefault( key, return_type ) and default
+        mgr.get.side_effect          = lambda key, default=None, return_type="str": types.setdefault( key, return_type ) and default
+        mgr.get_required.return_value = "a-full-model-id"
         PresentationConfig.from_config( mgr )
         assert types[ "presentation generator pptx export enabled" ]   == "boolean"
         assert types[ "presentation generator slides per minute" ]     == "float"

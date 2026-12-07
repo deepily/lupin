@@ -21,6 +21,7 @@ from contextlib import redirect_stdout
 from unittest.mock import Mock
 
 from cosa.agents.bug_fix_expediter.config import BugFixExpediterConfig
+from cosa.utils.model_spec import tier_model_id
 
 
 class TestDefaults( unittest.TestCase ):
@@ -28,8 +29,8 @@ class TestDefaults( unittest.TestCase ):
 
     def test_default_instantiation( self ):
         c = BugFixExpediterConfig()
-        self.assertEqual( c.lead_model,               "claude-opus-5" )      # read from the INI, not from code
-        self.assertEqual( c.worker_model,             "claude-sonnet-4-6" )
+        self.assertEqual( c.lead_model,               tier_model_id( "opus" ) )      # the INI key names the tier; `model tier opus` holds the id
+        self.assertEqual( c.worker_model,             tier_model_id( "sonnet" ) )
         self.assertIsNone( c.thinking_effort )
         self.assertEqual( c.max_diagnosis_iterations, 3 )
         self.assertEqual( c.min_diagnosis_confidence, 0.7 )

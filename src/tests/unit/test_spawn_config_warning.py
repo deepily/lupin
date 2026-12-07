@@ -45,7 +45,7 @@ def test_unavailable_manager_returns_none_and_records_the_cause( cv_mcp, monkeyp
     assert "LUPIN_CONFIG_MGR_CLI_ARGS" in cv_mcp._spawn_config_error
 
 
-def test_resolved_manager_yields_the_sonnet_pin_and_clears_the_cause( cv_mcp, monkeypatch ):
+def test_resolved_manager_yields_the_tier_pins_and_clears_the_cause( cv_mcp, monkeypatch ):
     import lupin_mcp.session_spawner as ss
     monkeypatch.setenv( "LUPIN_ROOT", str( REPO_ROOT ) )
     monkeypatch.setenv( "LUPIN_CONFIG_MGR_CLI_ARGS", DEV_ARGS )
@@ -53,8 +53,11 @@ def test_resolved_manager_yields_the_sonnet_pin_and_clears_the_cause( cv_mcp, mo
     mgr = cv_mcp._spawn_config_mgr()
     assert mgr is not None and cv_mcp._spawn_config_error is None
     models = ss.resolve_spawn_config( mgr )[ "spawn_models" ]
-    assert models == { "reviewer": "claude-sonnet-5-5", "author": "claude-sonnet-5-5",
-                       "observer": "claude-sonnet-5-5", "default": "claude-sonnet-5-5" }
+    sonnet = mgr.get_required( "model tier sonnet" )
+    opus   = mgr.get_required( "model tier opus" )
+    assert sonnet.startswith( "claude-sonnet-" ) and opus.startswith( "claude-opus-" )
+    assert models == { "reviewer": sonnet, "author": sonnet, "observer": sonnet,
+                       "manager": opus, "default": sonnet }
 
 
 def _patch_wrapper( cv_mcp, monkeypatch, mgr, error ):

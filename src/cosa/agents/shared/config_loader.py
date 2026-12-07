@@ -20,17 +20,20 @@ def required_model_id( key, config_mgr=None ):
         - config_mgr has a ConfigurationManager `get_required` method, or is None to use the process's own
 
     Ensures:
-        - returns the value of the key, read when called, so an INI edit needs no code change
+        - returns the model id the key names, read when called, so an INI edit needs no code change
+        - a key holding a tier name (haiku, sonnet, opus, fable) returns that tier's id from `model tier <name>`
+        - a key holding a full model id returns it unchanged
         - there is no default in code: the INI file is the only place a model id is set
         - building the process's own manager writes its start-up banner to stderr, never stdout
 
     Raises:
-        - MissingConfigKeyError naming the key, the block and the file when the key is absent or blank
+        - MissingConfigKeyError naming the key, the block and the file when the key, or its tier's key, is absent or blank
     """
     from cosa.config.configuration_manager import ConfigurationManager
+    from cosa.utils.model_spec import resolve_model
     if config_mgr is None:
         with contextlib.redirect_stdout( sys.stderr ): config_mgr = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
-    return config_mgr.get_required( key, silent=True )
+    return resolve_model( config_mgr.get_required( key, silent=True ), config_mgr )
 
 
 def required_positive_int( key, config_mgr=None ):
@@ -89,7 +92,8 @@ def load_kwargs_from_ini( cls, config_mgr, key_map, debug=False, label=None, sil
           where return_type is "boolean" for bool, "int" for int, "float" for float and
           "string" for anything else (a string annotation such as "bool" counts too)
         - a field absent from the INI takes its dataclass default
-        - a model_field field is read with config_mgr.get_required( ini_key ), so a missing or blank key raises MissingConfigKeyError
+        - a model_field field is read with config_mgr.get_required( ini_key ), so a missing or blank key raises MissingConfigKeyError,
+          and a tier name it holds is turned into that tier's model id by resolve_model
         - with debug, prints one line per field naming the INI key
 
     Raises:
@@ -115,7 +119,8 @@ def load_kwargs_from_ini( cls, config_mgr, key_map, debug=False, label=None, sil
             return_type = "string"
 
         if isinstance( dc_field.default_factory, functools.partial ) and dc_field.default_factory.func is required_model_id:
-            value = config_mgr.get_required( ini_key, return_type=return_type, **get_extra )
+            from cosa.utils.model_spec import resolve_model
+            value = resolve_model( config_mgr.get_required( ini_key, return_type=return_type, **get_extra ), config_mgr )
         else:
             value = config_mgr.get( ini_key, default=default, return_type=return_type, **get_extra )
         kwargs[ field_name ] = value

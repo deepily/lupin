@@ -25,6 +25,7 @@ import cosa.agents.test_fix_expediter.voice_io as tfe_vio
 import cosa.agents.test_fix_expediter.cosa_interface as tfe_ci
 import cosa.agents.test_fix_expediter.config as tfe_config
 from cosa.agents.bug_fix_expediter import voice_io as bfe_vio
+from cosa.utils.model_spec import tier_model_id
 
 # Alias under a non-"Test" name: a module global literally named
 # TestFixExpediterConfig would trip pytest's test-class collection
@@ -121,7 +122,7 @@ class TestConfig( unittest.TestCase ):
 
     def test_defaults_and_budget_mirror( self ):
         c = _Config()
-        self.assertEqual( c.lead_model, "claude-opus-5" )     # read from the INI, not from code
+        self.assertEqual( c.lead_model, tier_model_id( "opus" ) )     # the INI key names the tier; `model tier opus` holds the id
         self.assertTrue( c.auto_fix_enabled )
         self.assertEqual( c.max_clusters, 8 )
         self.assertEqual( c.min_diagnosis_confidence, 0.65 )

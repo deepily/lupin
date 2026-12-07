@@ -200,7 +200,8 @@ class TestExecute( unittest.TestCase ):
         self.es.enter_context( patch.object( pkg_mod, "package_dead_job", self.pkg ) )
         # ConfigurationManager → echo defaults
         cfg_inst = MagicMock()
-        cfg_inst.get.side_effect = lambda key, default=None, return_type=None: default
+        cfg_inst.get.side_effect          = lambda key, default=None, return_type=None: default
+        cfg_inst.get_required.side_effect = lambda key, **_: f"model-for[{key}]"
         self.es.enter_context( patch.object( cfgmgr_mod, "ConfigurationManager", MagicMock( return_value=cfg_inst ) ) )
         # Isolate report writing + resubmit
         self.job._write_final_report  = MagicMock( return_value="/tmp/report.md" )
@@ -395,6 +396,7 @@ class TestResubmit( unittest.TestCase ):
             inst.get.side_effect = RuntimeError( "cfg boom" )
         else:
             inst.get.return_value = auto_enabled
+        inst.get_required.side_effect = lambda key, **_: f"model-for[{key}]"
         self.es.enter_context( patch.object( cfgmgr_mod, "ConfigurationManager", MagicMock( return_value=inst ) ) )
 
     def test_no_dead_job_context_returns_none( self ):

@@ -333,7 +333,8 @@ class _DRGraph:
 
     def _cfg_mgr( self ):
         cm = MagicMock()
-        cm.get.side_effect = lambda key, default=None: self.cfg_values.get( key, default )
+        cm.get.side_effect          = lambda key, default=None: self.cfg_values.get( key, default )
+        cm.get_required.side_effect = lambda key, **_: self.cfg_values.get( key, f"model-for[{key}]" )
         return cm
 
     def patcher( self ):

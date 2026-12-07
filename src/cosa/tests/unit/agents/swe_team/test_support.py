@@ -21,6 +21,7 @@ import cosa.agents.swe_team.config as swe_config
 import cosa.agents.swe_team.mock_clients as mock_clients
 import cosa.agents.swe_team.voice_io as swe_voice_io
 from cosa.agents.utils import voice_io as core_voice_io
+from cosa.utils.model_spec import tier_model_id
 
 
 def _run( coro ):
@@ -40,8 +41,8 @@ class TestSweTeamConfigDefaults( unittest.TestCase ):
 
     def test_default_values( self ):
         c = swe_config.SweTeamConfig()
-        self.assertEqual( c.lead_model,   "claude-opus-5" )      # read from the INI, not from code
-        self.assertEqual( c.worker_model, "claude-sonnet-4-6" )
+        self.assertEqual( c.lead_model,   tier_model_id( "opus" ) )      # the INI key names the tier; `model tier opus` holds the id
+        self.assertEqual( c.worker_model, tier_model_id( "sonnet" ) )
         self.assertEqual( c.max_iterations_per_task, 10 )
         self.assertEqual( c.max_tokens_per_session, 500_000 )
         self.assertEqual( c.budget_usd, 5.00 )

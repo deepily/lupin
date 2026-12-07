@@ -303,6 +303,7 @@ class ChainedDeepResearchAgent:
 
         # Import Deep Research components
         from cosa.agents.deep_research.config import ResearchConfig
+        from cosa.agents.shared.config_loader import required_model_id
         from cosa.agents.deep_research.cost_tracker import CostTracker, BudgetExceededError
         from cosa.agents.deep_research.seed_context import query_with_seed_context
         from cosa.agents.deep_research.cli import run_research
@@ -326,8 +327,8 @@ class ChainedDeepResearchAgent:
 
         # Create research configuration
         config = ResearchConfig(
-            lead_model     = self.lead_model if self.lead_model else config_mgr.get_required( "deep research lead model" ),
-            subagent_model = config_mgr.get_required( "deep research subagent model" ),
+            lead_model     = self.lead_model if self.lead_model else required_model_id( "deep research lead model", config_mgr ),
+            subagent_model = required_model_id( "deep research subagent model", config_mgr ),
             audience = self.audience or config_mgr.get(
                 "deep research audience",
                 default="academic"
