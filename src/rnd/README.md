@@ -266,6 +266,8 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 
 **Code reuse review**: [**The model-tier resolver and the spawn path's tier lookup (2026-12-07)**](v0.2.6/2026.12.07-model-tier-resolver-reuse-review.md) — row `e569ab55`. The rulings and outcome lines for the five phase-1 definitions the reuse gate refused at `20584e86e`.
 
+**Code reuse review**: [**The shared reading-pane title (2026-12-07)**](v0.2.6/2026.12.07-pane-title-reuse-review.md) — row `22318a0c`. The rulings and outcome lines for its three new definitions.
+
 **Code reuse review**: [**One builder for the operator's typed message (2026-12-01)**](v0.2.5/2026.12.01-operator-message-builder-reuse-review.md) — row `dffdb225`. The rulings and outcome lines for the shared notify-request builder.
 
 **Code reuse review**: [**One operator-account lookup for two ask doors (2026-12-02)**](v0.2.5/2026.12.02-operator-account-lookup-reuse-review.md) — row `ae386163`. The ruling and outcome line for `resolve_operator_account`.
