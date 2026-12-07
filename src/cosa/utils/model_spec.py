@@ -86,7 +86,7 @@ def quick_smoke_test():
         ok       = model_id.startswith( f"claude-{tier}-" )
         passed   = passed and ok
         print( f"{'✓' if ok else '✗'} {tier} → {model_id}" )
-    ok     = resolve_model( " claude-opus-4-8 ", config_mgr ) == "claude-opus-4-8"  # model-literal: a full id passes through
+    ok     = resolve_model( " some-pinned-model-id ", config_mgr ) == "some-pinned-model-id"
     passed = passed and ok
     print( f"{'✓' if ok else '✗'} a full id passes through unchanged" )
     return passed
