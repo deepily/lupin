@@ -734,7 +734,7 @@ def close( client, tmp_path ):
     return counts, out.getvalue(), atomic_json.load_json_dict( path )
 
 
-@pytest.mark.parametrize( "status", [ "done", "dropped" ] )
+@pytest.mark.parametrize( "status", [ "done", "dropped", "wont_fix" ] )
 @pytest.mark.parametrize( "vm_status", [ "not_approved", "queued", "parked" ] )
 def test_a_closed_dev_copy_closes_its_vm_original_once( tmp_path, status, vm_status ):
     row    = vm_row( 1, status=vm_status )

@@ -17,7 +17,7 @@ Rick's rulings of 5 Dec 2026 decide the shape:
 - the VM is read with its own existing key, from its key file over the IAP login the tunnel uses
 
 Close-back (Rick's ruling of 7 Dec 2026): the one thing written back to the VM. When a dev
-copy is done or dropped, a run closes its VM original the same way, once, and notes it in closes.json. The
+copy is done, dropped or wont_fix, a run closes its VM original the same way, once, and notes it in closes.json. The
 close names the dev row in a `dev_row` receipt and quotes that row's own receipts in its reason. A VM store
 that refuses it (one not yet deployed with that door) is counted as refused and asked again next run.
 
@@ -64,7 +64,7 @@ GCP_PROJECT_ENV  = "LUPIN_GCP_PROJECT_ID"
 STATE_NAME       = "state.json"
 LOCK_NAME        = "run.lock"
 LEDGER_NAME      = "closes.json"
-CLOSE_ON         = ( "done", "dropped" )
+CLOSE_ON         = rules.TERMINAL_STATUSES
 REASON_LIMIT     = 4000
 PAGE_LIMIT       = 500
 CURSOR_MARGIN    = timedelta( minutes=5 )
@@ -261,7 +261,7 @@ def copy_rows( rows, dev, filer, now, out, client=task_store_client ):
 
 def find_closes( settings, vm, dev, ledger, client=task_store_client ):
     """
-    Pair each unrecorded VM original with its dev copy, when that copy is done or dropped.
+    Pair each unrecorded VM original with its dev copy, when that copy is closed.
 
     Requires:
         - vm and dev are ( settings, key ) pairs; ledger maps a VM row id to its record

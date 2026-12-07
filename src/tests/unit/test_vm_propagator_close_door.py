@@ -2,7 +2,7 @@
 """
 The test VM's store lets the ticket copier close an original, and nothing else.
 
-Mr. Radio ruled the door on 7 Dec 2026. It allows done or dropped from any open status.
+Mr. Radio ruled the door on 7 Dec 2026. It allows any closed status from any open one.
 The actor ends "(vm-propagator)" and a `dev_row` receipt names the dev row.
 The target is not itself a copy. These
 tests drive HTTP, because the gates the door skips are all called from the transition route. The
@@ -26,7 +26,7 @@ def send( repo, item, **overrides ):
     return _client().post( f"/api/tasks/{item.id}/transition", json=body )
 
 
-@pytest.mark.parametrize( "to_status", [ "done", "dropped" ] )
+@pytest.mark.parametrize( "to_status", [ "done", "dropped", "wont_fix" ] )
 @pytest.mark.parametrize( "from_status", [ "not_approved", "queued", "in_progress", "blocked", "parked" ] )
 def test_the_copier_closes_an_original_from_any_open_status( repo, settings, seats, asks, capsys, from_status, to_status ):
     item     = _item( status=from_status, origin_ref=None )
@@ -70,6 +70,7 @@ def test_without_the_door_a_held_row_is_still_refused_to_the_same_actor( repo, s
 @pytest.mark.parametrize( "actor, to_status, receipts, origin_ref, reason, expected", [
     ( COPIER, "done",    { "dev_row": DEV_ID },        None,   "why", True ),
     ( COPIER, "dropped", { "dev_row": DEV_ID },        "",     "why", True ),
+    ( COPIER, "wont_fix", { "dev_row": DEV_ID },       None,   "why", True ),
     ( COPIER, "parked",  { "dev_row": DEV_ID },        None,   "why", False ),
     ( COPIER, "done",    { "dev_row": DEV_ID },        "vm:x", "why", False ),
     ( None,   "done",    { "dev_row": DEV_ID },        None,   "why", False ),

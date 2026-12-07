@@ -1364,11 +1364,11 @@ def is_vm_propagator_close( actor, to_status, receipt_refs, origin_ref, reason )
         - origin_ref is the target row's origin_ref or None
 
     Ensures:
-        - True only when to_status is done or dropped, actor ends with "(vm-propagator)", receipt_refs
+        - True only when to_status is done, dropped or wont_fix, actor ends with "(vm-propagator)", receipt_refs
           names a `dev_row` UUID, reason is not blank, and the target is an original (no origin_ref)
         - False for every other transition, so today's rules apply to it unchanged
     """
-    if to_status not in ( "done", "dropped" ) or origin_ref: return False
+    if to_status not in TERMINAL_STATUSES or origin_ref: return False
     if not isinstance( actor, str ) or not actor.strip().endswith( f"({VM_PROPAGATOR_TOOL})" ): return False
     if not isinstance( reason, str ) or not reason.strip(): return False
     dev_row = receipt_refs.get( DEV_ROW_RECEIPT_KEY ) if isinstance( receipt_refs, dict ) else None
