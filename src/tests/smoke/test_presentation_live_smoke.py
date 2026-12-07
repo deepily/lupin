@@ -40,7 +40,7 @@ Scenarios:
 
 Usage:
     # Run with Sonnet (automated/CI default, ~$0.49/run)
-    python src/tests/smoke/test_presentation_live_smoke.py --auto-proxy --content-model claude-sonnet-4-6 --cost-cap-usd 2.00
+    python src/tests/smoke/test_presentation_live_smoke.py --auto-proxy --content-model sonnet --cost-cap-usd 2.00
 
     # Run with Opus (production default, ~$2.43/run)
     python src/tests/smoke/test_presentation_live_smoke.py --auto-proxy --cost-cap-usd 5.00
@@ -357,7 +357,7 @@ class PresentationLiveSmokeTest( InteractiveSmokeTest ):
             "--content-model",
             type=str,
             default=None,
-            help="Override Claude model (e.g. claude-sonnet-4-6). Default: INI config (Opus)."
+            help="Override Claude model (e.g. sonnet). Default: INI config (Opus)."
         )
         parser.add_argument(
             "--timeout",

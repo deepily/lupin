@@ -19,8 +19,8 @@ from lupin_mcp.reuse_harness import errors as err
 from lupin_mcp.reuse_harness import session
 
 HANDLE = { "url" : "http://127.0.0.1:18267", "container" : "rrun-server-aaaa", "db_name" : "rrun_aaaa" }
-WITH    = arms.build_session_config( arms.ARM_WITH, "claude-opus-5-5" )
-WITHOUT = arms.build_session_config( arms.ARM_WITHOUT, "claude-opus-5-5" )
+WITH    = arms.build_session_config( arms.ARM_WITH, "stub-opus-a" )
+WITHOUT = arms.build_session_config( arms.ARM_WITHOUT, "stub-opus-a" )
 
 
 def tool_use( name, call_id="t1", **input ):
@@ -303,7 +303,7 @@ def fake_claude( tmp_path ):
 def test_the_arm_proof_of_the_harness_passes_through_the_port_against_a_real_subprocess( fake_claude, arm ):
     sessions = session.Sessions( "k", claude=fake_claude, environ=dict( os.environ ) )
     sessions.bind( os.getcwd(), HANDLE )
-    config   = arms.build_session_config( arm, "claude-opus-5-5" )
+    config   = arms.build_session_config( arm, "stub-opus-a" )
     answers  = arms.verify_arm( arm, config, sessions )
     assert answers == { surface : arm == arms.ARM_WITH for surface in arms.SURFACES }
 

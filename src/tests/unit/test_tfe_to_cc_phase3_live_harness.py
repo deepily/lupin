@@ -79,7 +79,7 @@ def _result_block( clusters ):
     return "All done.\n```tfe-result\n" + json.dumps( { "clusters": clusters } ) + "\n```\n"
 
 
-def _stream( text="", model="claude-sonnet-4-6", tools=( "Edit", "Edit", "Bash" ), result=None ):
+def _stream( text="", model="claude-sonnet-4-6", tools=( "Edit", "Edit", "Bash" ), result=None ):  # model-literal: test depends on this exact id
     events = [ json.dumps( { "type": "system", "subtype": "init", "apiKeySource": "none", "model": model } ),
                json.dumps( { "type": "rate_limit_event", "rate_limit_info": { "status": "allowed" } } ) ]
     content = [ { "type": "text", "text": text } ] + [ { "type": "tool_use", "name": n } for n in tools ]
@@ -192,7 +192,7 @@ def test_parse_stream_summarises_a_realistic_event_stream( harness, tmp_path ):
     path = tmp_path / "s.jsonl"
     path.write_text( "\n".join( lines ) + "\n" )
     summary = harness._parse_stream( path )
-    assert summary[ "api_key_source" ] == "none" and summary[ "model" ] == "claude-sonnet-4-6"
+    assert summary[ "api_key_source" ] == "none" and summary[ "model" ] == "claude-sonnet-4-6"  # model-literal: test depends on this exact id
     assert summary[ "assistant_text" ] == "first\nsecond"
     assert summary[ "tool_use_count" ] == 4
     assert summary[ "tool_use_names" ] == { "Edit": 2, "Bash": 1, "?": 1 }
@@ -219,7 +219,7 @@ def test_parse_stream_reads_model_and_key_source_from_a_real_captured_init_event
 
     summary = harness._parse_stream( path )
 
-    assert summary[ "model" ] == event[ "model" ] == "claude-haiku-5-5"
+    assert summary[ "model" ] == event[ "model" ] == "claude-haiku-5-5"  # model-literal: test depends on this exact id
     assert summary[ "api_key_source" ] == event[ "apiKeySource" ] == "<scrubbed>"
     assert summary[ "raw_event_count" ] == 1 and summary[ "parse_errors" ] == 0
     assert summary[ "result" ] is None and summary[ "tool_use_count" ] == 0
@@ -374,7 +374,7 @@ def test_main_primary_parser_path_returns_0_and_writes_every_artifact( harness, 
     assert changes[ "overall" ] == { "clusters_total": len( harness.SELECTED_FIXES ), "fixed": 1, "already_clean": 0,
                                      "unclear": 1, "failed": 0, "unknown": len( harness.SELECTED_FIXES ) - 2 }
     assert changes[ "possibly_leaked_to_submodules" ] == { "src/cosa/": [ "C1" ] }
-    assert changes[ "model" ] == "opus" and changes[ "model_reported" ] == "claude-sonnet-4-6"
+    assert changes[ "model" ] == "opus" and changes[ "model_reported" ] == "claude-sonnet-4-6"  # model-literal: test depends on this exact id
     assert changes[ "worktree_commits" ] == [ { "sha": "abc1234", "subject": "fix(tfe): C1 x" } ]
 
     log = harness.EXECUTION_LOG.read_text()

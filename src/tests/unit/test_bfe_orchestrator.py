@@ -264,7 +264,7 @@ class TestAgentOptions:
     def test_build_lead_options_read_only( self, orchestrator ):
         opts = orchestrator._build_lead_options()
         assert opts.permission_mode == "plan"
-        assert opts.model == "claude-opus-5"
+        assert opts.model == "claude-opus-5-5"  # model-literal: pins the id the INI tier resolves to today
         assert "Read" in opts.tools
         assert "Glob" in opts.tools
         assert "Grep" in opts.tools
@@ -284,7 +284,7 @@ class TestSDKDelegation:
         from claude_agent_sdk import AssistantMessage, TextBlock
 
         mock_messages = [
-            AssistantMessage( content=[ TextBlock( text=VALID_DIAGNOSIS_JSON ) ], model="claude-opus-4-6" ),
+            AssistantMessage( content=[ TextBlock( text=VALID_DIAGNOSIS_JSON ) ], model="stub-opus-a" ),
         ]
 
         mock_voice_io = MagicMock()
@@ -320,7 +320,7 @@ class TestSDKDelegation:
         async def mock_gen( prompt, options ):
             call_count[ 0 ] += 1
             text = low_conf if call_count[ 0 ] == 1 else high_conf
-            yield AssistantMessage( content=[ TextBlock( text=text ) ], model="claude-opus-4-6" )
+            yield AssistantMessage( content=[ TextBlock( text=text ) ], model="stub-opus-a" )
 
         with patch( "cosa.agents.bug_fix_expediter.orchestrator.sdk_query", side_effect=mock_gen ):
             with patch( "cosa.agents.bug_fix_expediter.orchestrator.BFEOrchestrator._voice_gate_diagnosis", new_callable=AsyncMock ) as mock_gate:
@@ -343,7 +343,7 @@ class TestSDKDelegation:
 
         async def mock_gen( prompt, options ):
             call_count[ 0 ] += 1
-            yield AssistantMessage( content=[ TextBlock( text=low_conf ) ], model="claude-opus-4-6" )
+            yield AssistantMessage( content=[ TextBlock( text=low_conf ) ], model="stub-opus-a" )
 
         orchestrator.config.max_diagnosis_iterations = 2
 

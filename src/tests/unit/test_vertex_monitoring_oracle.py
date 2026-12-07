@@ -31,7 +31,7 @@ from cosa.utils.vertex_monitoring_oracle import (
 
 PROJECT = "unit-test-project-0000"   # NEVER the real sandbox id: a tracked .py is an EXECUTABLE surface (my own guard caught this)
 REGION  = "global"
-MODEL   = "claude-opus-4-8"
+MODEL   = "stub-opus-a"
 
 
 def _series( location=REGION, model=MODEL, container=None, code="200", points=None ):
@@ -90,7 +90,7 @@ def test_ac_d4b_FAILS_when_traffic_went_to_a_different_region_than_configured():
 
 
 def test_ac_d4_FAILS_when_the_model_pin_was_defeated():
-    oracle, _ = _oracle( [ { "timeSeries": [ _series( model="claude-opus-4-1" ) ] } ] )
+    oracle, _ = _oracle( [ { "timeSeries": [ _series( model="stub-opus-b" ) ] } ] )
     verdict, detail = oracle.verify_ran_on_vertex( REGION, MODEL, 0, 100 )
     assert verdict == Verdict.FAIL
     assert "pin was defeated" in detail
@@ -402,8 +402,8 @@ def test_the_canary_is_found_among_OTHER_traffic_in_the_same_window():
     works only in the lab.
     """
     payload = { "timeSeries": [
-        _series( model="claude-sonnet-4-6" ),      # somebody else's traffic
-        _series( model="claude-opus-4-8" ),        # and more of it
+        _series( model="stub-sonnet-a" ),      # somebody else's traffic
+        _series( model="stub-opus-a" ),        # and more of it
         _series( model="CANARY" ),                 # ...ours, third in the list
     ] }
     oracle, _ = _oracle( [ payload ], now=[ 0.0, 1.0, 2.0 ] )

@@ -30,7 +30,7 @@ def final_need( n, kind="near_copy", lang="py", route=None, source="twin" ):
     """Return a final matched need whose key is the single symbol k<n>."""
     rec = schema.new_need( kind, lang, f"seed.s{n}", route, [ f"k{n}" ], lang, source, f"{SENTENCE} Number {n}.", COMMIT, DRAFTER )
     rec = copy.deepcopy( rec )
-    rec[ "check" ], rec[ "status" ] = { "model": "claude-opus-5-5", "result": "agree", "note": "n", "mechanical": [] }, "checked"
+    rec[ "check" ], rec[ "status" ] = { "model": "stub-opus-a", "result": "agree", "note": "n", "mechanical": [] }, "checked"
     return finalize.final_row( rec, AGREED )
 
 
@@ -38,7 +38,7 @@ def final_nothing( n, lang="py" ):
     """Return a final nothing need."""
     rec = schema.new_need( "nothing", lang, None, None, [], None, None, f"A function that does job number {n} and returns its answer to the caller.", COMMIT, DRAFTER )
     rec = copy.deepcopy( rec )
-    rec[ "check" ], rec[ "status" ] = { "model": "claude-opus-5-5", "result": "agree", "note": "n", "mechanical": [] }, "checked"
+    rec[ "check" ], rec[ "status" ] = { "model": "stub-opus-a", "result": "agree", "note": "n", "mechanical": [] }, "checked"
     return finalize.final_row( rec, AGREED )
 
 
@@ -69,7 +69,7 @@ class World:
         return { "rulings": s[ "rulings" ], "reads": s[ "reads" ], "reply": "", "transcript": [ { "type": "text", "text": receipt[ "id" ] } ] }
 
 
-def trace( world, need ): return asyncio.run( LT.trace_need( need, None, world.probe, ROOT, "claude-opus-5-5", ask=world.ask, where=where ) )
+def trace( world, need ): return asyncio.run( LT.trace_need( need, None, world.probe, ROOT, "stub-opus-a", ask=world.ask, where=where ) )
 
 
 def matched_set():
@@ -168,7 +168,7 @@ def test_the_items_for_the_reviewers_are_built_for_alternatives_and_false_matche
 def make_ledger( tmp_path ): return harness_runner.Ledger( str( tmp_path / "trace.jsonl" ) )
 
 
-def run_all( needs, w, ledger, model="claude-opus-5-5", parallel=3, commit="c1", sha="idx1" ):
+def run_all( needs, w, ledger, model="stub-opus-a", parallel=3, commit="c1", sha="idx1" ):
     return asyncio.run( LT.trace_all( needs, None, ledger, ROOT, model, commit, FROZEN, FROZEN, index_sha=sha, probe=w.probe, ask=w.ask, where=where, parallel=parallel ) )
 
 
@@ -185,7 +185,7 @@ def test_a_changed_probe_model_or_prompt_version_is_a_ledger_miss( tmp_path, mon
     needs, w = matched_set()
     ledger   = make_ledger( tmp_path )
     run_all( needs, w, ledger )
-    run_all( needs, w, ledger, model="claude-opus-5-6" )
+    run_all( needs, w, ledger, model="stub-opus-b" )
     assert len( w.asks ) == 16
     monkeypatch.setattr( agent_probe, "INSTRUCTION", agent_probe.INSTRUCTION + "!" )
     run_all( needs, w, ledger )
@@ -363,7 +363,7 @@ def test_the_report_prints_the_figures_before_and_after_the_confirmations( tmp_p
     recs   = records_for_summary()
     before = LT.summarize( recs )
     after  = LT.summarize( [ dict( r, lost_at=LT.FOUND ) if r[ "lost_at" ] == LT.NOT_READ else r for r in recs ] )
-    meta   = { "checker_commit": COMMIT, "index_sha": "idx1", "probe_model": "claude-opus-5-5", "date": "2026-10-25" }
+    meta   = { "checker_commit": COMMIT, "index_sha": "idx1", "probe_model": "stub-opus-a", "date": "2026-10-25" }
     LT.write_report( tmp_path, before, after, [ dict( r, transcript=[ "t" ] ) for r in recs ], meta )
     data = json.loads( ( tmp_path / "loss-report.json" ).read_text() )
     assert data[ "meta" ] == meta and data[ "before" ][ "misses" ] == 3 and data[ "after" ][ "misses" ] == 2 and len( data[ "rows" ] ) == 9 and all( "transcript" not in r for r in data[ "rows" ] )

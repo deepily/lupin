@@ -411,7 +411,7 @@ def test_end_to_end_an_agent_seat_quoting_the_command_does_not_refuse_a_real_run
     rate is. It is written down so the next reader inherits an open question instead of
     re-deriving it, and so nobody later mistakes the guess for a finding.
     """
-    briefing = ( 'claude --model claude-opus-5 PROVE THE GATE GREEN: '
+    briefing = ( 'claude --model stub-opus-a PROVE THE GATE GREEN: '
                  'LUPIN_ROOT="$PWD" .venv/bin/python -m pytest src/tests/unit/test_x.py -q' )
     seat = subprocess.Popen( [ "bash", "-c", f'exec -a {shlex.quote( briefing )} sleep 30' ] )
     try:
@@ -545,7 +545,7 @@ def test_a_seat_whose_brief_quotes_a_pytest_command_is_not_a_running_suite():
     # test_venv_dependent_tests_are_declared.py reddens on a unit test naming a path into
     # a repo-local virtualenv (only 5 of 29 trees have one). Nothing is lost — the
     # discriminating property is the `-m pytest` token, not which interpreter precedes it.
-    brief = ( "/home/rruiz/.local/bin/claude --model claude-opus-5 You own row c89cec9b. "
+    brief = ( "/home/rruiz/.local/bin/claude --model stub-opus-a You own row c89cec9b. "
               "Run: python3 -B -m pytest src/tests/unit/foo.py -q" )
     assert cc.looks_like_pytest( brief ) is True          # argv cannot tell
     assert cc.comm_could_be_pytest( "claude" ) is False    # comm can

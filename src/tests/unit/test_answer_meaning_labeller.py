@@ -63,7 +63,7 @@ def test_a_labelled_field_keeps_spans_conditions_and_uncertainty( model ):
     assert result[ "conditions" ] == [ { "text": "only on Monday", "modifies_option_id": None, "field_key": "answer" } ]
     assert result[ "supporting_spans" ] == [ { "field_key": "answer", "text": "only on Monday" } ]
     assert result[ "uncertainty" ] == 0.2
-    assert model.calls[ 0 ][ 0 ] == "claude-sonnet-5-5"        # the INI value
+    assert model.calls[ 0 ][ 0 ] == "claude-sonnet-5-5"        # the INI value  # model-literal: test depends on this exact id
     assert model.calls[ 0 ][ 3 ][ "timeout_seconds" ] == lb.TIMEOUT_SECONDS
 
 
@@ -215,7 +215,7 @@ def test_a_given_model_wins_over_the_ini( model ):
 def test_the_sdk_query_reaches_the_real_transport():
     async def query( prompt, options ):
         assert options.tools == []
-        yield AssistantMessage( content=[ TextBlock( text=json.dumps( { "fields": [ entry() ] } ) ) ], model="claude-sonnet-5-5" )
+        yield AssistantMessage( content=[ TextBlock( text=json.dumps( { "fields": [ entry() ] } ) ) ], model="claude-sonnet-5-5" )  # model-literal: test depends on this exact id
     result = lb.label( draft(), query_fn=query )
     assert result[ "native_answer" ][ "answer" ][ "relation" ] == "support"
 
@@ -250,9 +250,9 @@ def test_every_card_has_a_captured_reply_that_names_its_provenance():
     cards, replies = load( "cards" ), load( "replies" )[ "replies" ]
     assert set( cards ) == set( replies ) == set( CAPTURED )
     for captured in replies.values():
-        assert captured[ "model" ] == "claude-sonnet-5-5"
+        assert captured[ "model" ] == "claude-sonnet-5-5"  # model-literal: test depends on this exact id
         assert captured[ "captured" ] == "2026-11-27"
-        assert captured[ "annotator" ].startswith( "claude-sonnet-5-5:meaning-labeller-" )
+        assert captured[ "annotator" ].startswith( "claude-sonnet-5-5:meaning-labeller-" )  # model-literal: test depends on this exact id
 
 
 def test_the_captures_cover_every_relation_the_model_may_give():

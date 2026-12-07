@@ -10,7 +10,7 @@ from cosa.repo.doc_lint import harness_runner
 from lupin_mcp.reuse_needset import check, draft, schema
 from lupin_mcp.reuse_needset import errors as er
 
-CHECKER  = "claude-opus-5-5"
+CHECKER  = "stub-opus-a"
 SENTENCE = "A function that adds up a list of numbers but stops once a ceiling has been reached."
 COMMIT   = "0123456789abcdef0123456789abcdef01234567"
 DRAFTER  = { "model": draft.drafter_model(), "prompt_version": "v1", "server": "max-plan" }
@@ -103,7 +103,7 @@ def test_the_mechanical_findings_given_are_kept_on_the_check( tmp_path ):
     assert got[ "check" ][ "mechanical" ] == [ "twin_text_run" ]
 
 
-@pytest.mark.parametrize( "model, drafter_model", [ ( draft.drafter_model(), draft.drafter_model() ), ( "claude-haiku-5-5", "claude-haiku-5-5" ), ( draft.drafter_model(), "claude-haiku-5-5" ) ] )
+@pytest.mark.parametrize( "model, drafter_model", [ ( draft.drafter_model(), draft.drafter_model() ), ( "stub-haiku-a", "stub-haiku-a" ), ( draft.drafter_model(), "stub-haiku-a" ) ] )
 def test_the_checker_may_not_be_the_drafter_and_nothing_is_asked_first( tmp_path, model, drafter_model ):
     ask = Asker( [ reply() ] )
     with pytest.raises( er.NeedsetError ) as e:
@@ -136,7 +136,7 @@ def test_another_key_text_or_checker_model_is_another_question( tmp_path ):
     book = ledger( tmp_path )
     need = matched()
     check.second_check( need, Asker( [ reply() ] ), book, CHECKER, key_texts=[ "x" ] )
-    for kwargs, model in ( ( { "key_texts": [ "y" ] }, CHECKER ), ( { "key_texts": [ "x" ] }, "claude-haiku-5-5" ) ):
+    for kwargs, model in ( ( { "key_texts": [ "y" ] }, CHECKER ), ( { "key_texts": [ "x" ] }, "stub-haiku-a" ) ):
         ask = Asker( [ reply() ] )
         check.second_check( need, ask, book, model, **kwargs )
         assert len( ask.prompts ) == 1

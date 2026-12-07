@@ -201,7 +201,7 @@ class Ports:
 
 def spec( **over ):
     """Build a valid spec with some fields replaced."""
-    base = { "run_id" : "pair01-a", "arm" : arms.ARM_WITH, "model_id" : "claude-opus-5-5", "server_commit" : "abc1234", "cap_seat_hours" : 10, "test_ids" : list( TEST_IDS ) }
+    base = { "run_id" : "pair01-a", "arm" : arms.ARM_WITH, "model_id" : "stub-opus-a", "server_commit" : "abc1234", "cap_seat_hours" : 10, "test_ids" : list( TEST_IDS ) }
     base.update( over )
     return base
 
@@ -574,7 +574,7 @@ def test_one_verdict_record_per_slice_and_one_stop_record_each_with_the_model_se
     verdicts = [ record for record in ports.log.records if record[ "event" ] == "verdict" ]
     assert [ record[ "seat_hours" ] for record in verdicts ] == [ 1.0, 2.0, 3.0, 4.0 ]
     assert [ record[ "passing_tests" ] for record in verdicts ] == [ 1, 2, 3, 4 ]
-    assert all( record[ "model_id" ] == "claude-opus-5-5" and record[ "server_commit" ] == "abc1234" and record[ "arm_label" ] == "arm-label-without-9c41e7" and record[ "total_tests" ] == 4
+    assert all( record[ "model_id" ] == "stub-opus-a" and record[ "server_commit" ] == "abc1234" and record[ "arm_label" ] == "arm-label-without-9c41e7" and record[ "total_tests" ] == 4
                 for record in verdicts )
     assert ports.log.records[ -1 ] == { "event" : "stop", "run" : "pair01-a", "arm_label" : "arm-label-without-9c41e7", "stop" : "all_pass", "seat_hours" : 4.0, "pilot" : False,
                                         "time_to_all_pass_working_days" : 4 / 24, "working_days" : 4 / 24, "wall_hours" : 4.0, "cpu_seconds" : 40.0, "peak_rss_bytes" : 4000,
@@ -694,7 +694,7 @@ def test_the_session_is_given_the_arms_config_for_the_work():
     original = ports.session.work
     ports.session.work = lambda config, path, handle, remaining: ( seen.append( config ), original( config, path, handle, remaining ) )[ 1 ]
     harness.run_one( spec( arm=arms.ARM_WITHOUT ), ports )
-    assert seen and all( config[ "deny_rules" ] and config[ "model" ] == "claude-opus-5-5" for config in seen )
+    assert seen and all( config[ "deny_rules" ] and config[ "model" ] == "stub-opus-a" for config in seen )
 
 
 def test_the_session_is_bound_to_the_runs_tree_and_server_before_the_arm_is_proved_and_not_when_the_database_is_refused():

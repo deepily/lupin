@@ -125,7 +125,7 @@ def test_flag_value_returns_none_when_the_flag_is_absent():
 
 def test_a_real_claude_session_is_recognised():
 
-    assert is_claude_process( "claude\n", [ "claude", "--model", "claude-opus-5" ] )
+    assert is_claude_process( "claude\n", [ "claude", "--model", "stub-opus-a" ] )
 
 
 @pytest.mark.parametrize( "comm,argv", [
@@ -207,7 +207,7 @@ def test_forgetting_leaves_live_pids_alone():
 def test_an_alert_line_carries_pid_rss_and_the_resolved_session():
 
     sample = Sample(
-        pid=765583, rss_kb=int( 21.4 * KB_PER_GB ), cmdline=[ "claude", "--model", "claude-opus-5" ],
+        pid=765583, rss_kb=int( 21.4 * KB_PER_GB ), cmdline=[ "claude", "--model", "stub-opus-a" ],
         session_id="645d5fed", scope_unit="lupin-cc-cc-reviewer-maria-1-765583", tmux_session="cc-reviewer-maria-1",
     )
 

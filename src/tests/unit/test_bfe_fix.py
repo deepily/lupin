@@ -135,7 +135,7 @@ class TestAgentOptions:
 
         opts = orchestrator._build_coder_options( guard, mock_cosa )
         assert opts.permission_mode == "acceptEdits"
-        assert opts.model == "claude-sonnet-4-6"
+        assert opts.model == "claude-sonnet-5-5"  # model-literal: pins the id the INI tier resolves to today
         assert "Edit" in opts.tools
 
     @pytest.mark.skipif( not SDK_AVAILABLE, reason="Claude Agent SDK not installed" )
@@ -147,7 +147,7 @@ class TestAgentOptions:
 
         opts = orchestrator._build_tester_options( guard, mock_cosa )
         assert opts.permission_mode == "acceptEdits"
-        assert opts.model == "claude-sonnet-4-6"
+        assert opts.model == "claude-sonnet-5-5"  # model-literal: pins the id the INI tier resolves to today
 
 
 # =============================================================================

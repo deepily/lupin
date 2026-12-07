@@ -96,9 +96,9 @@ def test_a_read_of_another_file_or_a_relative_path_is_judged_by_the_file_it_name
 
 
 def test_the_options_hold_the_read_tool_only_and_the_isolation_the_transport_gives_every_call():
-    options = ap.probe_options( "/t", "claude-opus-5-5" )
+    options = ap.probe_options( "/t", "stub-opus-a" )
     assert options.tools == [ "Read" ] and options.setting_sources == [] and options.extra_args == dict( mt.ISOLATION_ARGS ) and options.cwd == "/t"
-    assert options.permission_mode == mt.PERMISSION_MODE and options.max_turns == ap.MAX_TURNS and options.model == "claude-opus-5-5" and options.cli_path == mt.CLI_PATH
+    assert options.permission_mode == mt.PERMISSION_MODE and options.max_turns == ap.MAX_TURNS and options.model == "stub-opus-a" and options.cli_path == mt.CLI_PATH
     assert options.system_prompt == ap.SYSTEM and "strict-mcp-config" in options.extra_args and "disable-slash-commands" in options.extra_args
 
 
@@ -113,7 +113,7 @@ def test_the_prompt_version_changes_with_the_instruction_the_tools_and_the_turn_
 
 def test_a_readable_reply_returns_the_rulings_the_reads_and_the_transcript():
     query = stream_of( [ assistant( read( "/t/pkg/a.py" ) ), assistant( TextBlock( text=GOOD ) ), done() ] )
-    out   = asyncio.run( ap.run_probe( "Add up numbers.", RESULT, "/t", "claude-opus-5-5", query_fn=query ) )
+    out   = asyncio.run( ap.run_probe( "Add up numbers.", RESULT, "/t", "stub-opus-a", query_fn=query ) )
     assert out[ "rulings" ] == { "pkg.a.f": "DUPLICATE", "pkg.b.g": "DISTINCT" } and out[ "reply" ] == GOOD
     assert out[ "reads" ] == [ { "path": "/t/pkg/a.py", "offset": None, "limit": None } ] and out[ "transcript" ][ 0 ][ "type" ] == "tool_use" and len( query.calls ) == 1
     assert query.calls[ 0 ][ 0 ] == ap.build_prompt( "Add up numbers.", RESULT ) and query.calls[ 0 ][ 1 ].tools == [ "Read" ]

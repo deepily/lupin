@@ -13,7 +13,7 @@ from cosa.repo.duplicate_check import ledger_merge as lm
 BINDING = "claude_cli=/bin/claude|version={}|max-plan|max-plan"
 
 
-def key_of( old, model="claude-fable-5-1" ):
+def key_of( old, model="stub-fable-a" ):
     """Build a ledger key for a definition, as the judge does, under the given model."""
     return harness_runner.ledger_key( "semdup", { "old": old, "new": "def f(): pass" }, "p1", model, 0 )
 
@@ -29,11 +29,11 @@ def value( verdict ): return { "rulings": [ { "candidate": "d-1", "verdict": ver
 
 
 def test_merge_adds_every_missing_ruling_keeps_the_model_id_and_stamps_the_source_version( tmp_path ):
-    fable, opus = key_of( "a" ), key_of( "b", "claude-opus-5-5" )
+    fable, opus = key_of( "a" ), key_of( "b", "stub-opus-a" )
     make( tmp_path, "judge-ledger.jsonl", "2.1.325 (Claude Code)", { opus: value( "related" ) } )
     make( tmp_path, "judge-ledger.claude-2.1.317.jsonl", "2.1.317 (Claude Code)", { fable: value( "near_duplicate" ) } )
     report = lm.merge_rotated( tmp_path, apply=True )
-    assert report == { "files": 1, "entries": 1, "distinct": 1, "added": 1, "already_held": 0, "conflicts": 0, "models": { "claude-fable-5-1": 1 } }
+    assert report == { "files": 1, "entries": 1, "distinct": 1, "added": 1, "already_held": 0, "conflicts": 0, "models": { "stub-fable-a": 1 } }
     lines = [ json.loads( l ) for l in ( tmp_path / "judge-ledger.jsonl" ).read_text( encoding="utf-8" ).splitlines() ]
     assert [ l for l in lines if l.get( "key" ) == fable ] == [ { "key": fable, "value": value( "near_duplicate" ), "cli": "2.1.317" } ]
     assert harness_runner.Ledger( tmp_path / "judge-ledger.jsonl" ).get( opus ) == value( "related" ), "the live ruling is kept"

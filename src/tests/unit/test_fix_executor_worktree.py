@@ -98,7 +98,7 @@ class TestBFEOrchestratorCwdPlumbing:
         """Construct a BFEOrchestrator without live config dependencies."""
         from cosa.agents.bug_fix_expediter.orchestrator import BFEOrchestrator
         cfg = MagicMock(
-            worker_model          = "claude-sonnet-4-6",
+            worker_model          = "stub-sonnet-a",
             max_fix_attempts      = 2,
             budget_usd            = 1.0,
         )
@@ -165,7 +165,7 @@ class TestTFEOrchestratorCwdPlumbing:
     def _make_tfe_orchestrator( self ):
         from cosa.agents.test_fix_expediter.orchestrator import TFEOrchestrator
         cfg = MagicMock(
-            worker_model       = "claude-sonnet-4-6",
+            worker_model       = "stub-sonnet-a",
             max_fix_attempts   = 2,
             budget_usd         = 1.0,
         )

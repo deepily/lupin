@@ -137,7 +137,7 @@ def wire( repo, spec, session_stub, tmp_path ):
 
 def make_spec( repo, arm=arms.ARM_WITH, run_id="run1", cap=10 ):
     """Build a run spec over the frozen test ids."""
-    return { "run_id" : run_id, "arm" : arm, "model_id" : "claude-opus-5-5", "server_commit" : repo[ "commit" ], "cap_seat_hours" : cap, "test_ids" : [ f"{TEST_FILE}::test_a", f"{TEST_FILE}::test_b" ] }
+    return { "run_id" : run_id, "arm" : arm, "model_id" : "stub-opus-a", "server_commit" : repo[ "commit" ], "cap_seat_hours" : cap, "test_ids" : [ f"{TEST_FILE}::test_a", f"{TEST_FILE}::test_b" ] }
 
 
 def test_a_run_ends_at_the_first_verdict_where_every_test_passes_and_leaves_nothing_running( repo, tmp_path ):
@@ -278,7 +278,7 @@ def test_build_ports_reads_the_process_environment_by_default( repo, monkeypatch
 
 def argv_of( repo, *extra, arm="with", sha=None ):
     """Return the command line of one driver call."""
-    return [ "--repo-root", str( repo[ "root" ] ), "--data-root", str( repo[ "data" ] ), "--run-id", "run1", "--arm", arm, "--model-id", "claude-opus-5-5",
+    return [ "--repo-root", str( repo[ "root" ] ), "--data-root", str( repo[ "data" ] ), "--run-id", "run1", "--arm", arm, "--model-id", "stub-opus-a",
              "--frozen-sha", sha or repo[ "commit" ], "--cap-seat-hours", "5", *extra ]
 
 
@@ -335,7 +335,7 @@ def test_build_ports_tells_the_test_port_which_paths_the_arm_removed( repo, monk
 
 def pilot_argv( repo, *extra ):
     """Return the command line of a pilot: --pilot in place of --cap-seat-hours."""
-    return [ "--repo-root", str( repo[ "root" ] ), "--data-root", str( repo[ "data" ] ), "--run-id", "run1", "--arm", "with", "--model-id", "claude-opus-5-5",
+    return [ "--repo-root", str( repo[ "root" ] ), "--data-root", str( repo[ "data" ] ), "--run-id", "run1", "--arm", "with", "--model-id", "stub-opus-a",
              "--frozen-sha", repo[ "commit" ], *extra ]
 
 

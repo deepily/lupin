@@ -158,7 +158,7 @@ async def test_the_research_leg_takes_both_model_ids_from_the_ini():
     with ExitStack() as stack:
         for patched in _research_leg_patches( seen, cost, gister ): stack.enter_context( patched )
         await DeepResearchToPodcastAgent( query="q", user_email="u@x.com", no_confirm=True )._run_deep_research()
-    assert ( seen[ 0 ].lead_model, seen[ 0 ].subagent_model ) == ( "claude-opus-5", "claude-sonnet-4-6" )
+    assert ( seen[ 0 ].lead_model, seen[ 0 ].subagent_model ) == ( "claude-opus-5-5", "claude-sonnet-5-5" )  # model-literal: pins the id the INI tier resolves to today
 
 
 @pytest.mark.asyncio
