@@ -6,6 +6,7 @@ pins:
   - lupin_mcp.job_summary_adapters.outcome_of@2e31777aef
   - lupin_mcp.job_summary_adapters.report@38e195b2d2
   - lupin_mcp.job_summary_adapters.record_librarian@fdb9906554
+  - lupin_mcp.job_summary_adapters.librarian_line@1b412c2078
   - lupin_mcp.job_summary_adapters.record_refresh@12c570c2e0
   - lupin_mcp.job_summary_adapters.record_behaviour@6277c6f449
 ---
@@ -21,7 +22,7 @@ Turn the result of three jobs into a record; the writer is [[job-summary-record]
 - `aware` takes a naive time as local.
 
 ## Per job
-- `record_librarian`: scan debt is the open findings, drained is the cleared count. Fix debt is the rows created, with deferred rows as unfiled.
+- `record_librarian`: scan debt is the open findings, drained is the cleared count. Fix debt is the rows created, with deferred rows as unfiled. `librarian_line` adds the rows held and the pages linted to the run line, both None for an unfinished run.
 - `record_refresh`: the debt is staleness. It carries `built_at` (from the run, else the state file) and a 36 hour limit; the reader computes the age. This record also covers the symbol index, which the refresh rebuilds.
 - `record_behaviour`: clean, skipped or failed with a reason. It names no debt.
 - A failed run carries the old debts forward.
