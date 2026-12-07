@@ -264,7 +264,7 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 
 **Code reuse review**: [**The onboarder's two parts and the cron generator's absent-checkout skip (2026-12-05)**](v0.2.5/2026.12.05-onboarder-split-and-cron-skip-reuse-review.md) — row `b6f06600`. The outcome lines for the eight new functions of step A2.
 
-**Code reuse review**: [**The model-tier resolver and the spawn path's tier lookup (2026-12-07)**](v0.2.5/2026.12.07-model-tier-resolver-reuse-review.md) — row `e569ab55`. The rulings and outcome lines for the five phase-1 definitions the reuse gate refused at `20584e86e`.
+**Code reuse review**: [**The model-tier resolver and the spawn path's tier lookup (2026-12-07)**](v0.2.6/2026.12.07-model-tier-resolver-reuse-review.md) — row `e569ab55`. The rulings and outcome lines for the five phase-1 definitions the reuse gate refused at `20584e86e`.
 
 **Code reuse review**: [**One builder for the operator's typed message (2026-12-01)**](v0.2.5/2026.12.01-operator-message-builder-reuse-review.md) — row `dffdb225`. The rulings and outcome lines for the shared notify-request builder.
 
