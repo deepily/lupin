@@ -27,6 +27,7 @@ import torch
 from openai import OpenAI
 import cosa.utils.util as du
 from cosa.utils.speech_text import strip_markdown_links_for_speech
+from cosa.utils.testing_server import in_testing_server
 from cosa.rest.websocket_manager import WebSocketManager
 from cosa.memory.input_and_output_table import InputAndOutputTable
 from cosa.memory.speech_to_text_provider import ModelServerHTTPError, SpeechToTextProvider
@@ -815,15 +816,16 @@ async def get_tts_audio(
         
     Raises:
         - HTTPException with 400 status if session_id or text missing
+        - HTTPException with 403 status on the testing server, which starts no paid OpenAI speech
         - HTTPException with 404 status if WebSocket connection not found
         - HTTPException with 500 status if TTS generation setup fails
-        
+
     Args:
         request: FastAPI request containing JSON with session_id and text
         ws_manager: WebSocket manager for connection handling
         active_tasks: Dictionary for background task management
         current_user_id: Authenticated user identifier
-        
+
     Returns:
         JSONResponse: Immediate status confirmation with session details
     """
@@ -853,6 +855,9 @@ async def get_tts_audio(
         if app_debug and app_verbose: print(f"[TTS-DEBUG] Extracted - session_id: '{session_id}', text: '{msg}'")
 
         session_id, msg = validate_tts_request( session_id, msg, "TTS" )
+
+        if in_testing_server():
+            raise HTTPException( status_code=403, detail="OpenAI speech is switched off on the testing server." )
 
         require_live_session( ws_manager, session_id, current_user_id, "TTS", app_debug and app_verbose )
 

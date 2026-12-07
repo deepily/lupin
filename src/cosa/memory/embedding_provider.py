@@ -30,6 +30,7 @@ from typing import List, Dict, Any, Optional
 import cosa.utils.util as du
 import cosa.utils.util_stopwatch as sw
 from cosa.config.configuration_manager import ConfigurationManager
+from cosa.utils.testing_server import in_testing_server
 
 
 EMBEDDING_ROLES = ( "query", "document" )
@@ -198,8 +199,18 @@ class EmbeddingProvider:
         self._initialized = True
 
     def _get_openai_engine( self ):
-        """Lazy-load the OpenAI embedding manager."""
+        """
+        Lazy-load the OpenAI embedding manager.
+
+        Ensures:
+            - returns the one cached EmbeddingManager
+
+        Raises:
+            - RuntimeError on the testing server, which makes no paid OpenAI call
+        """
         if self._openai_engine is None:
+            if in_testing_server():
+                raise RuntimeError( "OPENAI_REFUSED_ON_TESTING_SERVER: the openai embedding provider is switched off here; use 'embedding provider = local'." )
             from cosa.memory.embedding_manager import EmbeddingManager
             self._openai_engine = EmbeddingManager( debug=self.debug, verbose=self.verbose )
         return self._openai_engine

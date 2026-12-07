@@ -717,13 +717,14 @@ class TestGetTtsAudio( unittest.IsolatedAsyncioTestCase ):
         req.headers = { }
         return req
 
-    async def _call( self, data, *, ws_connected=True, debug=True, active_tasks=None ):
+    async def _call( self, data, *, ws_connected=True, debug=True, active_tasks=None, testing=False ):
         ws = MagicMock()
         ws.is_connected.return_value = ws_connected
         ws.active_connections = { }
         main = MagicMock(); main.app_debug = debug; main.app_verbose = True
         active_tasks = active_tasks if active_tasks is not None else { }
         with _patch_fastapi_main( main ), \
+             patch( f"{P}.in_testing_server", return_value=testing ), \
              patch( f"{P}.stream_tts_hybrid", new=MagicMock( return_value="CORO" ) ), \
              patch.object( speech.asyncio, "create_task", return_value="TASK" ):
             return await get_tts_audio(
@@ -778,6 +779,13 @@ class TestGetTtsAudio( unittest.IsolatedAsyncioTestCase ):
         self.assertEqual( resp.status_code, 200 )
         self.assertIn( "s", tasks )
         ws.register_session_user.assert_called_once_with( "s", "u1" )
+
+    async def test_the_testing_server_refuses_with_403_and_starts_no_task( self ):
+        tasks = { }
+        with self.assertRaises( HTTPException ) as c:
+            await self._call( { "session_id": "s", "text": "hi" }, active_tasks=tasks, testing=True )
+        self.assertEqual( c.exception.status_code, 403 )
+        self.assertEqual( tasks, { } )
 
     async def test_generic_error_500( self ):
         with self.assertRaises( HTTPException ) as c:
@@ -1458,6 +1466,7 @@ class TestSpeechDoorsPassTheUtteranceIdOn( unittest.IsolatedAsyncioTestCase ):
         self.streamer = streamer
         self.tasks    = { }
         with _patch_fastapi_main( main ), \
+             patch( f"{P}.in_testing_server", return_value=False ), \
              patch( f"{P}.{streamer_name}", new=streamer ), \
              patch.object( speech.asyncio, "create_task", return_value="TASK" ) as self.create_task:
             resp = await door( request=req, ws_manager=ws, active_tasks=self.tasks, current_user_id="u1", **extra )
