@@ -75,6 +75,32 @@ def disambiguate_via_llm( input_str: str, candidate_personas: List[ str ] ) -> O
     return _disambiguator_singleton.disambiguate( personas, input_str )
 
 
+def match_persona_exact( input_str: str, candidate_personas: List[ str ] ) -> Optional[ str ]:
+    """
+    Match a persona reference by normalized equality only, never through the LLM guesser.
+
+    Requires:
+        - input_str is a string (may be empty — returns None)
+        - candidate_personas is a list of display-name strings (may be empty — returns None)
+
+    Ensures:
+        - Returns the first candidate whose normalized form equals the input's normalized form
+        - Returns None on a miss, on empty input, on all-punctuation input, or on an empty candidate list
+        - Never calls `disambiguate_via_llm`
+    """
+    if not input_str or not candidate_personas:
+        return None
+
+    normalized_input = _normalize_for_match( input_str )
+    if not normalized_input:
+        return None  # Input was all-punctuation (e.g., "..." or "   ")
+
+    for candidate in candidate_personas:
+        if _normalize_for_match( candidate ) == normalized_input:
+            return candidate
+    return None
+
+
 def match_persona( input_str: str, candidate_personas: List[ str ] ) -> Optional[ str ]:
     """
     Match a user-input persona reference to a canonical persona from candidate_personas.
@@ -92,18 +118,15 @@ def match_persona( input_str: str, candidate_personas: List[ str ] ) -> Optional
         - Returns the canonical display name from candidate_personas on mechanical match
         - Returns None when mechanical match misses AND the LLM fallback returns None
           (including when no disambiguator is installed)
+        - An input containing "@" is a host-qualified address (`maria@test-vm`) and is matched
+          by `match_persona_exact` alone: it never reaches the LLM guesser, which could pick a
+          local `maria` for it (see `cosa.rest.dm_address`)
         - "Mr. Radio" / "mr radio" / "mrradio" / "MR.RADIO" all match candidate "Mr. Radio"
         - Empty input or empty candidate list → returns None
     """
-    if not input_str or not candidate_personas:
-        return None
-
-    normalized_input = _normalize_for_match( input_str )
-    if not normalized_input:
+    matched = match_persona_exact( input_str, candidate_personas )
+    if matched is not None or not input_str or not candidate_personas or "@" in input_str:
+        return matched
+    if not _normalize_for_match( input_str ):
         return None  # Input was all-punctuation (e.g., "..." or "   ")
-
-    for candidate in candidate_personas:
-        if _normalize_for_match( candidate ) == normalized_input:
-            return candidate
-
     return disambiguate_via_llm( input_str, candidate_personas )

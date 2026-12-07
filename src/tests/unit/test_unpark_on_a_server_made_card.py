@@ -621,13 +621,15 @@ def _create_notification_calls_that_pass_a_payload():
 @pytest.mark.census
 def test_the_files_that_write_a_notification_payload_are_pinned():
     """
-    Three files write a payload on a card.
+    Four files write a payload on a notification.
 
-    They are the ack watcher, the un-park door and the approved-job door.
+    They are the ack watcher, the un-park door, the approved-job door and the DM door.
+    The DM door's payload holds only the fixed key relay_to, on a row that asks no question.
+    So a caller cannot use it to make an un-park card.
     """
     found, walked = _create_notification_calls_that_pass_a_payload()
     assert walked > 200, "the sweep found too few files to mean anything"
-    assert found == { "rest/commons_ack_watcher.py", "rest/routers/approved_jobs.py", "rest/routers/tasks.py" }, found
+    assert found == { "rest/commons_ack_watcher.py", "rest/routers/approved_jobs.py", "rest/routers/dm.py", "rest/routers/tasks.py" }, found
 
 
 def test_a_podcast_card_the_server_wrote_is_refused_as_an_un_park_card():
