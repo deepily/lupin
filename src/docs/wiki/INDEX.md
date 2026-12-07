@@ -187,6 +187,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[cc-hook-context-clear-marker]] — writing one context-cleared marker line at SessionStart when the payload's source is clear. `lupin_cli.claude_code.hooks` (register_session)
 - [[research-chained-pipelines]] — the two jobs that run deep research and hand its report to podcast or presentation generation. `cosa.agents` (deep_research_to_podcast, deep_research_to_presentation)
 - [[doc-lint-gate]] — the pre-commit gate that lints docstrings, comments and markdown on staged files. `cosa.repo.doc_lint` (gate, cli, changed_ranges, text_rules)
+- [[code-health-commit-gate]] — the commit gate of a repository Lupin onboarded: staged Dart and Markdown lines linted with Lupin's rules. Its pre-push hook has no gate. `code_health.gate`
 - [[cosa-voice-mcp-server]] — the FastMCP server a seat uses to speak, ask blocking questions and read or change its session state. `lupin_mcp` (cosa_voice_mcp)
 - [[db-session-and-schema]] — the Postgres engine, session manager, ORM base, boot-time Alembic upgrade and schema drift check. `cosa.rest.db` (database, auto_migrate, schema_drift)
 - [[branch-and-directory-loc-analysis]] — counting lines of code by branch change, by directory and by day. `cosa.repo` (branch_analyzer, directory_analyzer, git_loc_delta)
@@ -443,7 +444,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[web-client-experimental-tts]] — the experimental TTS scripts. `src/lupin_app/static/js`
 - [[deep-research-door]] — the deep-research router: it serves finished reports and a health check, and no longer accepts jobs. `cosa.rest.routers` (deep_research, _retired_doors)
 - [[app-bootstrap-and-static]] — how `lupin_app` builds the FastAPI app: startup root check, `/static` serving and cache-busting asset tokens. `lupin_app` (main, bootstrap_helpers, versioned_static, asset_tokens)
-- [[app-startup-tasks-and-asset-tools]] — the speech model loader and background loops `lifespan` starts, and the static-file helpers of the asset token check. `lupin_app.main`, `lupin_app.asset_tokens`
+- [[app-startup-tasks-and-asset-tools]] — the speech model loader and background loops `lifespan` starts, and the static-file helpers of the asset token check. `lupin_app.main`, `lupin_app.asset_tokens`, `lupin_app.lifespan_steps`
 - [[lifespan-steps]] — the startup and shutdown steps `lifespan` calls: model loading, commons start, background tasks, boot recovery and teardown. `lupin_app.lifespan_steps`
 - [[dm-rewrite-model-study]] — the one-off package that compares Phi-4 14B on a local vLLM host with `gemini-3.1-flash-lite` on Vertex for the DM Tutor rewrite task. It replays frozen DM bodies. `cosa.research.phi4_flash_lite_study` (freeze_corpus, replay_harness)
 - [[dm-rewrite-study-freeze]] — the helpers that checksum, filter, sample and verify the frozen DM replay set. `cosa.research.phi4_flash_lite_study` (freeze_corpus)

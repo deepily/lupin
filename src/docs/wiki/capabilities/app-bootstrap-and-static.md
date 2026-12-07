@@ -2,7 +2,7 @@
 capability: app-bootstrap-and-static
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - lupin_app.main.lifespan@9f9e286e6b
+  - lupin_app.main.lifespan@8db5a4e392
   - lupin_app.main.add_security_headers@d838bf9587
   - lupin_app.bootstrap_helpers.assert_lupin_root_valid@d54a4c870a
   - lupin_app.bootstrap_helpers.register_sigusr1_faulthandler@fafd1bc4ad
@@ -24,7 +24,7 @@ pins:
 - `lifespan` runs the database migrations to head before it builds the queues. Nothing catches a migration error, so boot stops. `lifespan` hands `FcmWakeService` the token lookup `lupin_app.lifespan_steps.fcm_tokens_for_user`. It opens a database session of its own and returns a user's registered device tokens.
 
 ## Middleware and routes
-- The app mounts 38 routers with `include_router`, and then mounts `/static` last.
+- The app mounts 45 routers with `include_router`, and then mounts `/static` last.
 - It adds an upload size guard, CORS and a security-header function. CORS allows every origin with credentials, and none of the three checks a token.
 - The header function sets `nosniff`, `X-Frame-Options: SAMEORIGIN`, `X-XSS-Protection` and `Strict-Transport-Security` on every response that passes through it. A 500 from an unhandled exception carries none of them.
 
