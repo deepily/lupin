@@ -975,7 +975,7 @@ class TestConfirmAndIterate:
         args = {
             "query"      : "quantum computing",
             "budget"     : "10",
-            "lead_model" : "claude-opus-4-6",
+            "lead_model" : "stub-opus-a",
             "debug"      : True,
         }
 
@@ -998,7 +998,7 @@ class TestConfirmAndIterate:
         mock_confirm.return_value = "yes"
         args = {
             "query"      : "quantum computing",
-            "lead_model" : "claude-opus-4-6",
+            "lead_model" : "stub-opus-a",
         }
 
         result = self.expeditor._confirm_and_iterate( args, _spec( self.agent_entry ), self.DR_COMMAND_KEY, "test@test.com" )

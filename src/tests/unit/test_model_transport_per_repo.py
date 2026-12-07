@@ -154,8 +154,8 @@ def test_claude_builds_the_max_plan_backend_and_its_call_goes_to_claude_not_agy(
     claude, fake = [], FakeAgy()
     backend = judge.backend_for( "claude", query_fn=claude_query( claude ), agy_bin=agy_bin, agy_runner=fake )
     assert isinstance( backend, judge.MaxPlanBackend ) and mt.TRANSPORT == "claude"
-    assert asyncio.run( backend.complete( "claude-opus-5-5", "sys", "user" ) ) == "claude said"
-    assert claude == [ { "model": "claude-opus-5-5", "prompt": "user" } ] and fake.calls == []
+    assert asyncio.run( backend.complete( "stub-opus-a", "sys", "user" ) ) == "claude said"
+    assert claude == [ { "model": "stub-opus-a", "prompt": "user" } ] and fake.calls == []
 
 
 def test_agy_builds_the_agy_backend_and_its_call_goes_to_agy_not_claude( agy_bin ):

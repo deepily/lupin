@@ -170,14 +170,14 @@ def test_emit_prints_the_subject_BEFORE_the_canary( capsys ):
 
     assert out.index( "L0 — SUBJECT" ) < out.index( "L2 — CANARY" )
     assert "FIRE THIS FIRST" in out and "FIRE THIS SECOND" in out
-    assert "gpt-oss-120b-maas" in out and "claude-opus-4-8" in out
+    assert "gpt-oss-120b-maas" in out and "claude-opus-4-8" in out  # model-literal: the canary is defined by the model Vertex serves
     assert "harness_readout_canary" in out                      # L1 is emitted too
     assert "RUN THIS BEFORE TRUSTING ANY NULL" in out
     assert "locations/global" in out
 
     # The two publishers ride DIFFERENT surfaces. Emitting :rawPredict for a MaaS model would 404 —
     # a runbook that cannot be run is worse than no runbook, because somebody debugs the wrong thing.
-    assert "publishers/anthropic/models/claude-opus-4-8:rawPredict" in out
+    assert "publishers/anthropic/models/claude-opus-4-8:rawPredict" in out  # model-literal: the canary is defined by the model Vertex serves
     assert "endpoints/openapi/chat/completions" in out
     assert "publishers/openai" not in out
 

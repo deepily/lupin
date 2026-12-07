@@ -39,7 +39,7 @@ class LiveSession( StubSession ):
 
 def argv_of( repo, tmp_path, *extra ):
     """Return the command line of one live check."""
-    return [ "--repo-root", str( repo[ "root" ] ), "--data-root", str( tmp_path / "data" ), "--frozen-sha", repo[ "commit" ], "--model-id", "claude-opus-5-5", *extra ]
+    return [ "--repo-root", str( repo[ "root" ] ), "--data-root", str( tmp_path / "data" ), "--frozen-sha", repo[ "commit" ], "--model-id", "stub-opus-a", *extra ]
 
 
 def factory_of( repo, tmp_path, session_stub, seen=None, docker_after_stop=True ):
@@ -57,7 +57,7 @@ def test_without_execute_it_prints_the_plan_with_the_exact_command_and_starts_no
     code = live_check.main( argv_of( repo, tmp_path, "--mcp-config", "/cfg/m.json" ), factory=factory )
     text = capsys.readouterr().out
     assert code == 0 and text.startswith( "PLAN (nothing has been started):" )
-    assert f"--frozen-sha {repo[ 'commit' ]} --model-id claude-opus-5-5 --mcp-config /cfg/m.json --execute" in text
+    assert f"--frozen-sha {repo[ 'commit' ]} --model-id stub-opus-a --mcp-config /cfg/m.json --execute" in text
     assert f"LUPIN_ROOT={repo[ 'root' ]} PYTHONPATH={repo[ 'root' ]}/src" in text and "8 short probe sessions" in text
     assert not ( tmp_path / "data" ).exists()
 
