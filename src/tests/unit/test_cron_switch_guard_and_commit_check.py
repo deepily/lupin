@@ -538,3 +538,48 @@ def test_a_bash_append_to_a_file_that_cannot_be_read_is_denied( tmp_path ):
     os.makedirs( tmp_path / "lupin-app.ini" )          # unreadable as a file
     ( tmp_path / "job-registry.json" ).write_text( json.dumps( { "jobs": [ { "job": "alpha" } ] } ) )
     assert cg.cron_switch_deny_reason( "Bash", { "command": f"echo 'cron job alpha enabled = false' >> {tmp_path}/lupin-app.ini" } ) is not None
+
+
+def _flipped( tmp_path, before, after, section, on ):
+    """The commit check's answer when the record says the endpoint last wrote section's line."""
+    root = _repo( tmp_path, ini=before )
+    _stage( root, after )
+    state = tmp_path / "flip.json"
+    state.write_text( json.dumps( { "alpha": { "on": on, "at": "t", "by": "rick", "section": section } } ) )
+    return cc.check( str( root ), env={ cc.STATE_ENV: str( state ) } )
+
+
+def test_a_flip_of_one_servers_line_does_not_account_for_a_change_to_a_shared_line( tmp_path ):
+    before = VM_OFF.replace( "alpha enabled = true", "alpha enabled = false" )
+    after  = before.replace( "[base]\ncron job alpha enabled = false", "[base]\ncron job alpha enabled = true" )
+    assert after != before
+    code, message = _flipped( tmp_path, before, after, "vm", True )
+    assert code == cc.EXIT_REFUSE and "[base]" in message and "this section's line" in message
+
+
+def test_a_flip_recorded_for_the_shared_line_may_be_committed( tmp_path ):
+    after = VM_OFF.replace( "alpha enabled = true", "alpha enabled = false" )
+    assert _flipped( tmp_path, VM_OFF, after, "base", False ) == ( cc.EXIT_ALLOW, "" )
+
+
+def test_an_existing_server_line_may_not_be_turned_off_by_hand( tmp_path ):
+    before = BLOCKS + "cron job alpha enabled = true\n"
+    path   = _ini( tmp_path, before )
+    assert cg.cron_switch_deny_reason( "Write", { "file_path": path, "content": VM_OFF } ) is not None
+    assert _committed( tmp_path, before, VM_OFF )[ 0 ] == cc.EXIT_REFUSE
+
+
+def test_a_job_held_only_by_a_server_may_not_gain_a_shared_line( tmp_path ):
+    before = VM_OFF.replace( "[base]\ncron job alpha enabled = true\n", "[base]\n" )
+    after  = before.replace( "[base]\n", "[base]\ncron job alpha enabled = true\n" )
+    path   = _ini( tmp_path, before )
+    assert cg.cron_switch_deny_reason( "Write", { "file_path": path, "content": after } ) is not None
+    assert _committed( tmp_path, before, after )[ 0 ] == cc.EXIT_REFUSE
+
+
+def test_removing_the_children_does_not_make_a_shared_section_a_servers_own( tmp_path ):
+    after = BLOCKS.replace( "inherits = dev\n", "" ).replace( "dev key = 1\n", "dev key = 1\ncron job alpha enabled = false\n" )
+    assert "dev" in cg.own_sections( after ) and "dev" not in cg.own_sections( BLOCKS )
+    path = _ini( tmp_path, BLOCKS )
+    assert cg.cron_switch_deny_reason( "Write", { "file_path": path, "content": after } ) is not None
+    assert _committed( tmp_path, BLOCKS, after )[ 0 ] == cc.EXIT_REFUSE

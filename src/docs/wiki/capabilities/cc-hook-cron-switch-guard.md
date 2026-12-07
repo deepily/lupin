@@ -11,7 +11,7 @@ pins:
   - lupin_cli.claude_code.hooks.lib.cron_switch_guard.refused_changes@259b5a7725
   - lupin_cli.claude_code.hooks.lib.cron_switch_guard.registry_jobs_beside@09a8e00c95
   - lupin_cli.claude_code.hooks.lib.cron_switch_commit_check.check@5d79f63bf5
-  - lupin_cli.claude_code.hooks.lib.cron_switch_commit_check.violations_for@ac9c8a4449
+  - lupin_cli.claude_code.hooks.lib.cron_switch_commit_check.violations_for@81a4f1191b
   - lupin_cli.claude_code.hooks.lib.cron_switch_commit_check.registry_job_ids@6784c17e3f
   - lupin_cli.claude_code.hooks.lib.cron_switch_commit_check.staged_ini_paths@703defb018
   - lupin_cli.claude_code.hooks.lib.cron_switch_commit_check.read_state@e7de00ef31
@@ -33,6 +33,6 @@ Two controls stop a hand edit of a `cron job <job> enabled` line in `lupin-app.i
 ## The pre-commit check
 - `cron_switch_commit_check` is gate 4 of `src/scripts/pre-commit-chain.sh`. For each staged `lupin-app.ini` it compares HEAD with the index.
 - A changed value passes only when the record holds the new value, so a seat can commit the file after Rick flips a switch. A removed or moved line, a duplicate in one section and a value other than true or false are refused.
-- A change to a server's own line passes only when the record names that section. The endpoint records the section it wrote.
+- A change to a server's own line passes only when the record names that section. A record naming one section passes no change to another. The endpoint records the section it wrote.
 - A new line passes only for a registry job: a first line with no contradicting record, or a false line in a server's own section. Exit 3 refuses the commit. An internal error prints a loud line and allows it.
 - `LUPIN_CRON_SWITCH_STATE` points the check at another record, for tests. `git commit --no-verify` skips every gate and is out of scope.

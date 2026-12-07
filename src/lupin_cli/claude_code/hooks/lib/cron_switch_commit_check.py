@@ -147,6 +147,7 @@ def violations_for( before, after, record, registry=None ) -> List[ str ]:
     Ensures:
         - returns [] when every changed switch matches the record, or no switch changed
         - a new line in a server's own section needs no record, and may only be false
+        - a record that names a section accounts for a change to that section's line only
         - each line names the job, its section and the change
     """
     old      = switch_places( before )
@@ -181,9 +182,9 @@ def violations_for( before, after, record, registry=None ) -> List[ str ]:
         if not recorded:
             problems.append( f"{where}: set to {values[ 0 ]}, but the endpoint has no record of a flip" )
             continue
-        override = own and sum( 1 for other in new if other[ 1 ] == job ) > 1
-        if override and noted.get( "section" ) != section:
-            problems.append( f"{where}: set to {values[ 0 ]}, but the record shows no flip of this server's line" )
+        override = section in own_sections( before ) | own_sections( after ) and sum( 1 for other in new if other[ 1 ] == job ) > 1
+        if noted.get( "section" ) != section and ( override or noted.get( "section" ) is not None ):
+            problems.append( f"{where}: set to {values[ 0 ]}, but the record shows no flip of this section's line" )
             continue
         if noted[ "on" ] is not value:
             said = "true" if noted[ "on" ] else "false"
