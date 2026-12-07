@@ -469,7 +469,8 @@ def test_A3b_no_registration_warns_and_does_not_block( venue ):
 
 def test_A3b_good_registration_passes_and_prints_the_scope_and_value( venue ):
     baseline = _blocking( _run( venue ) )
-    _register( venue, { "LUPIN_ROOT": "/r", VOICE_VAR: VOICE_VALUE }, local={ VOICE_VAR: VOICE_VALUE } )
+    pack = { "LUPIN_REUSE_JEV_PACK_SIZE": "50" }     # a good registration also sets the reuse pack size
+    _register( venue, { "LUPIN_ROOT": "/r", VOICE_VAR: VOICE_VALUE, **pack }, local={ VOICE_VAR: VOICE_VALUE, **pack } )
     out = _run( venue )
     hit = _line( out, "carries LUPIN_CONFIG_MGR_CLI_ARGS and it resolves" )
     assert "[OK]" in hit and f"user {VOICE_VALUE};local:/mnt/lupin-data/lupin {VOICE_VALUE}" in hit

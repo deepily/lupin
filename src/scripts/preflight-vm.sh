@@ -253,6 +253,17 @@ if [ -e "$CC_VENV" ]; then
             && report pass BLOCK "CC venv host closure importable (fastmcp requests pydantic regex pytz)" \
             || report fail BLOCK "CC venv missing:$missing" \
                           "$py -m pip install fastmcp==2.14.2 requests pydantic regex pytz"
+        # The reuse lookups import the SDK inside the voice server, so a venv without it fails each lookup.
+        # A warning before a deploy, which may be bringing the first installer that provides it.
+        sdk_tier="BLOCK"; [ "$PHASE" = "pre" ] && sdk_tier="WARN"
+        if sdk_want="$( pfv_pinned_version "$REPO_ROOT/pyproject.toml" claude-agent-sdk )"; then
+            sdk_got="$( "$py" -c 'import claude_agent_sdk, importlib.metadata as m; print( m.version( "claude-agent-sdk" ) )' 2>/dev/null )"
+            [ "$sdk_got" = "$sdk_want" ] \
+                && report pass "$sdk_tier" "CC venv claude-agent-sdk is $sdk_want" \
+                || report fail "$sdk_tier" "CC venv claude-agent-sdk is '${sdk_got:-not importable}', pyproject.toml pins $sdk_want" "$VOICE_INSTALL"
+        else
+            report unknown "$sdk_tier" "no single claude-agent-sdk pin in $REPO_ROOT/pyproject.toml" "restore the pin line, then $VOICE_INSTALL"
+        fi
     else
         report unknown BLOCK "no python at $py" "provision it: uv venv --python 3.13 $CC_VENV"
     fi
@@ -320,6 +331,18 @@ voice_registration_check() {
 }
 voice_registration_check "$CLAUDE_JSON" warn user
 voice_registration_check "$PROJECT_MCP_JSON" silent project
+
+# The reuse lookups are packed only when the registration sets a pack size; install-voice writes one.
+# A missing or unreadable file is already reported above, so only a registration that exists is judged here.
+pack_tier="BLOCK"; [ "$PHASE" = "pre" ] && pack_tier="WARN"
+pack_out="$( pfv_mcp_registration_env "$CLAUDE_JSON" cosa-voice LUPIN_REUSE_JEV_PACK_SIZE user )"; pack_rc=$?
+case $pack_rc in
+    0) pack_bad="$( printf '%s\n' "$pack_out" | awk -F'\t' '$2 !~ /^[1-9][0-9]*$/ { printf "[%s: %s] ", $1, $2 }' )"
+       [ -z "$pack_bad" ] \
+           && report pass "$pack_tier" "cosa-voice registration sets the reuse pack size" \
+           || report fail "$pack_tier" "cosa-voice registration has a reuse pack size that is not a positive whole number: $pack_bad" "$VOICE_REMEDY" ;;
+    1) report fail "$pack_tier" "cosa-voice is registered without LUPIN_REUSE_JEV_PACK_SIZE (scope: $( printf '%s' "$pack_out" | tr '\n' ';' ))" "$VOICE_REMEDY" ;;
+esac
 
 # A4/A5 — the CC session-bridge surface (persona-404's two halves).
 SESSIONS_DIR="${LUPIN_HOST_SESSIONS_DIR:-$HOME/.claude/lupin-sessions}"

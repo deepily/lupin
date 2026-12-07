@@ -333,7 +333,7 @@ def test_cron_job_sh_under_env_i_gets_past_environment_loading_and_runs_the_job(
         if child.name != "conf": ( tree / "src" / child.name ).symlink_to( child )
     ( tree / "src" / "conf" / "lupin-app-splainer.ini" ).symlink_to( real / "src" / "conf" / "lupin-app-splainer.ini" )
     ini, hits = re.subn( r"(?m)^(cron job wiki-librarian-lupin enabled\s*=).*$", r"\1 true", ( real / "src" / "conf" / "lupin-app.ini" ).read_text() )
-    assert hits == 1, "the probe's switch is on in the scratch copy, whatever the operator's is"
+    assert hits >= 1, "every copy of the probe's switch is on in the scratch copy, whatever the operator's is"
     ( tree / "src" / "conf" / "lupin-app.ini" ).write_text( ini )
     ( tree / ".venv" ).symlink_to( sys.prefix )
     shipped = jr.load_registry( REAL_ROOT )
