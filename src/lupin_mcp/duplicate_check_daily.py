@@ -653,6 +653,7 @@ def carry_progress( root, folder, branch, commit, now, allow_tree_change=False )
         - the same when the target commit is not an ancestor of the branch tip (target_not_on_branch), or the commit last judged, or the baseline's end commit when there is no last judgment, is not in this checkout (unknown_recorded_commit): no flag overrides these three
         - the same when that recorded commit's tree differs from the target commit's tree (tree_differs), unless allow_tree_change; a squash merge leaves the tree as it was, so equal trees mean nothing has gone unjudged
         - the same when both files exist and the baseline's end commit is not an ancestor of, or equal to, the commit last judged (baseline_off_lineage), unless allow_tree_change; the baseline's coverage then does not lie under the daily frontier
+        - that check is skipped when the baseline holds carried_from and the same branch as last-success.json: an earlier carry moved both, and the end stays on the old lineage
         - otherwise last-success.json holds { commit: the target's full sha, at, branch, carried_from }, baseline.json keeps its status, end and left_to_judge and takes the new branch and carried_from, and the result is { carried: True, branch, commit, carried_from, overridden }
         - carried_from is { branch, commit } of the record that was moved, so the move can be read afterwards
         - a refusal changes neither file
@@ -671,7 +672,8 @@ def carry_progress( root, folder, branch, commit, now, allow_tree_change=False )
     if seen != wanted:
         if not allow_tree_change: return carry_refusal( CARRY_TREE, recorded=frontier, target=target )
         overridden.append( CARRY_TREE )
-    if last is not None and held is not None:
+    moved = held is not None and last is not None and "carried_from" in held and held[ "branch" ] == last.get( "branch" )     # an earlier carry moved both files, and end stays on the old lineage
+    if last is not None and held is not None and not moved:
         try: git( root, "merge-base", "--is-ancestor", held[ "end" ], last[ "commit" ] )
         except RuntimeError:
             if not allow_tree_change: return carry_refusal( CARRY_LINEAGE, baseline_end=held[ "end" ], judged=last[ "commit" ] )
