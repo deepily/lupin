@@ -465,7 +465,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[claude-process-memory-watch]] — samples live Claude Code process memory and writes one alert line per runaway, naming the session. `cosa.utils` (cc_memory_watch)
 - [[gcloud-login-check]] — timed check that the host's gcloud login works; urgent notification, all-clear and a restart of the promotion. `lupin_mcp` (gcloud_login_check), `cosa.utils` (gcloud_login)
 - [[daily-test-promotion]] — the daily job that deploys the newest build to the cloud test VM, smokes it and rolls back on failure. `lupin_mcp` (daily_test_promotion)
-- [[daily-test-promotion-landing-gate]] — the watcher's hourly, code-only gate for landing runs: docs-only tips set aside, a second run inside the hour held. `lupin_mcp.daily_test_promotion` (daily_test_promotion)
+- [[daily-test-promotion-landing-gate]] — the watcher's code-only gate for landing runs at fixed windows: docs-only tips set aside. A tip landed since the last window waits for the next. `lupin_mcp.daily_test_promotion` (daily_test_promotion)
 - [[cc-memory-watch-switch]] — the side-services on/off key that gates each memory-watch pass, read fresh with a vendored parse rule. `cosa.utils` (cc_memory_watch)
 - [[model-server-liveness-and-transcript-tail]] — refusing a run when a vLLM endpoint is dead, and byte-offset JSONL transcript reads for the console. `cosa.utils` (model_server_liveness, transcript_tail)
 - [[tree-state-and-import-origin]] — the tree-state line, start sha and bundle hash, and the imports= origin token. `cosa.utils` (tree_state, import_origin)

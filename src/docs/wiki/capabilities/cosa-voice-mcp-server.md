@@ -7,23 +7,23 @@ pins:
   - lupin_mcp.cosa_voice_mcp.ask_multiple_choice@7035439097
   - lupin_mcp.cosa_voice_mcp.request_persona@e0e76c751e
   - lupin_mcp.cosa_voice_mcp.install_sigterm_handler@0d07116470
+  - lupin_mcp.offloaded_tool.offloaded_tool@cd8cac2bb1
 ---
 # cosa-voice MCP server
-
 `src/lupin_mcp/cosa_voice_mcp.py` is the FastMCP server (`mcp`) of a Claude Code seat. The seat uses it to speak to the user, ask blocking questions and read or change its own session state. It runs on the host as a stdio subprocess of the seat and talks to the Lupin server over HTTP.
 
 ## Tools covered here
 - `notify` announces and returns at once; `converse`, `ask_yes_no`, `ask_multiple_choice` and `ask_open_ended_batch` block until the user answers or the timeout passes.
 - `get_session_info` reads project, session id, sender id, server URL, speakerphone flag, voice persona and bridge metadata. `set_session_topic` writes the topic into the session bridge file and pushes it to the UI.
 - `enable_speakerphone`, `disable_speakerphone` and `request_persona` change speakerphone and voice-persona state through the Lupin server. The two speakerphone verbs fall back to writing the bridge file when the server is unreachable or refuses the login or toggle. They also fall back when no credentials are found. `request_persona` has no fallback. Their docstrings say to call them only on a user's instruction; the function bodies check nothing of the kind.
-- Other families live in the same file. They have their own pages: commons and DM ([[mcp-commons-and-dm]]), spawn, dismiss and `self_respin` ([[mcp-session-spawn-and-reap]]), task store ([[mcp-task-store-tools]]), and reuse search ([[reuse-search-tools]]). `install_sigterm_handler` makes SIGTERM exit the server with code 0; the `__main__` block calls it, and importing the module does not.
+- Other families are served by the same server. They have their own pages: commons and DM ([[mcp-commons-and-dm]]), spawn, dismiss and `self_respin` ([[mcp-session-spawn-and-reap]]), task store ([[mcp-task-store-tools]]), and reuse search ([[reuse-search-tools]]). `install_sigterm_handler` makes SIGTERM exit the server with code 0; the `__main__` block calls it, and importing the module does not.
 
 ## How a call reaches the Lupin server
 - `notify` goes through `notify_user_async` and the asking verbs through `notify_user_sync`. Both POST to `/api/notify` on the Lupin server; the sync client streams the reply as server-sent events.
 - Each ask stamps an `idempotency_key` if it has none, so a re-POST of the same ask is de-duplicated by the server. `notify` stamps one before it sends.
 
 ## Offload decorator
-- `_offloaded_tool` runs a blocking sync handler on a worker thread, so a long ask does not stop the subprocess serving other calls. It is applied to the four blocking ask verbs, `commons_ask_sync` and the four reuse tools; `notify` and the session verbs are not wrapped.
+- `offloaded_tool` (`src/lupin_mcp/offloaded_tool.py`, imported here as `_offloaded_tool`) turns a blocking sync handler into an async one that runs on a worker thread. So a long ask does not stop the subprocess serving other calls. The wrapper keeps the name, docstring and signature, and carries the original as `.sync`. A cancelled call does not stop the thread. Here it wraps the four blocking ask verbs, `commons_ask_sync` and `publish_fleet_report`; `notify` and the session verbs are not wrapped. `reuse_mcp_server` wraps its five reuse tools with it, and this server registers those.
 
 ## Rules the bodies enforce
 - **Spoken length.** `notify` and the four ask verbs call `_enforce_spoken_brevity` first. A spoken field over the configured cap (500 in the INI) raises `ValueError`, unless `override_size_limitation=True` or the enforce flag is off. The code default is on; the shipped INI sets it `False` in `[Lupin: Baseline]`.
