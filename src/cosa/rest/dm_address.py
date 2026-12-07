@@ -12,9 +12,9 @@ A third host needs the addressing rethought: how labels are allocated, and wheth
 It also needs a way for a reply to cross more than one hop.
 """
 
-import json
 import os
 
+from cosa.utils.atomic_json import load_json_section
 from cosa.utils.csv_text import split_csv
 
 LABEL_KEY         = "dm relay host label"
@@ -162,9 +162,8 @@ def read_remote_rosters( path=None ):
         if path is None:
             from lupin_cli.claude_code.hooks.lib.heartbeat_hold import fleet_data_root
             path = os.path.join( str( fleet_data_root() ), RELAY_STATE_DIR, RELAY_STATE_NAME )
-        with open( path, encoding="utf-8" ) as handle: rosters = json.load( handle )[ "rosters" ]
-        return { label: [ str( name ) for name in names ] for label, names in rosters.items() }
-    except ( OSError, ValueError, KeyError, TypeError, AttributeError ):
+        return { label: [ str( name ) for name in names ] for label, names in load_json_section( path, "rosters" ).items() }
+    except ( OSError, ValueError, TypeError ):
         return {}
 
 
