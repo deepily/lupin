@@ -1022,3 +1022,27 @@ def test_a_failed_step_files_one_step_failed_row_and_stores_the_sha_as_promoted(
     assert ( record[ "outcome" ], record[ "stage" ], record[ "mode" ] ) == ( "failed", "deploy", dtp.PROMOTED_STEP_FAILED )
     runner = Runner()
     assert _run( repo, runner, store ) == 0 and runner.calls == [ ], "the next run finds the sha already promoted"
+
+
+# ── the deploy writes recorded switch flips back (row c2eb0a11) ─────────
+
+FLIPS = ( "== switch flips made on this server panel ==\n"
+          "switch flips: kept a: off, the file already says so\n"
+          "switch flips: re-applied b: on in [Lupin: Testing-GCS], flipped 2026-12-07T17:38:00\n"
+          "switch flips: WARNING re-applied c: off in [Lupin: Testing-GCS], flipped 2026-12-07T17:39:00; it overrides the deployed value on\n" )
+FLIPS_FAILED = "switch flips: FAILED, read-only file system\nWARN: the recorded switch flips were not re-applied (above), so the panel shows the deployed values\n"
+
+
+def test_a_successful_deploys_summary_names_what_it_reapplied_and_warned_about( repo, capsys ):
+    _run( repo, Runner( **{ "vm-status": ( 0, "RUNNING" ), "run": ( 0, repo.old ), "deploy": ( 0, FLIPS ) } ), Store() )
+    evidence = js.read_summary( _folder( repo ) / "job-summary.json" )[ "last_attempt" ][ "evidence" ]
+    assert "re-applied b: on" in evidence and "WARNING re-applied c: off" in evidence
+    assert "kept a" not in evidence
+    assert "WARNING re-applied c: off" in capsys.readouterr().out
+
+
+def test_a_failed_reapply_is_named_though_the_deploy_exited_0_and_a_quiet_one_adds_nothing():
+    vm = vm_of( Runner( deploy=[ ( 0, FLIPS_FAILED ), ( 0, "switch flips: nothing to re-apply: no flips are recorded\n" ) ] ) )
+    assert vm.deploy( "r" ) is True
+    assert vm.flips == [ "FAILED, read-only file system", "WARN: the recorded switch flips were not re-applied (above), so the panel shows the deployed values" ]
+    assert vm.deploy( "r" ) is True and len( vm.flips ) == 2

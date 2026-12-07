@@ -169,28 +169,35 @@ def reapply_flips( jobs: set ) -> List[ str ]:
         - a flip the file already agrees with, an unknown job and a job with no switch are not written
         - a line starts with `WARNING` when the flip overrides a value that changed since the flip, or
           one whose earlier value was not recorded
-        - the record file is not changed, so every later deploy applies the same flips
+        - who flipped what is never changed, so every later deploy applies the same flips
+        - a flip the deployed file already agrees with takes that value as its base, so a later change in git warns
 
     Raises:
         - fleet_cap_ini_io.KeyNotFound or KeyDefinedTwice for a section that cannot be written
-        - OSError when the file cannot be written
+        - OSError when the file or the record cannot be written
     """
     section = own_section()
     if section is None: return [ f"nothing to re-apply: `{OWN_SECTION_KEY}` is not true for {fleet_cap_ini_io.active_block()}" ]
     lines = []
     word  = { True: "on", False: "off" }
-    for job, noted in sorted( read_attribution().items() ):
+    record = read_attribution()
+    agreed = False
+    for job, noted in sorted( record.items() ):
         on  = noted.get( "on" ) is True
         now = read_enabled( job ) if job in jobs else None
         if now is None:
             lines.append( f"skipped {job}: no such job or no readable switch" )
         elif now is on:
             lines.append( f"kept {job}: {word[ on ]}, the file already says so" )
+            if noted.get( "base" ) is not on:
+                noted[ "base" ] = on
+                agreed          = True
         else:
             fleet_cap_ini_io.write_bool_in_section( ini_path(), switch_key( job ), section, on )
             said = f"re-applied {job}: {word[ on ]} in [{section}], flipped {noted.get( 'at' )}"
             if noted.get( "base" ) is not now: said = f"WARNING {said}; it overrides the deployed value {word[ now ]}, which may be newer than the flip"
             lines.append( said )
+    if agreed: atomic_json.write_json_atomic( state_path(), record, fsync=True )
     return lines or [ "nothing to re-apply: no flips are recorded" ]
 
 

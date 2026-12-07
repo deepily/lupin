@@ -187,3 +187,26 @@ def test_a_job_the_registry_dropped_is_skipped_even_when_its_line_remains( serve
     server.with_name( server.name + ".cron-state.json" ).write_text( f'{{"{JOB}": {{"on": false}}}}', encoding="utf-8" )
     assert sw.reapply_flips( { OTHER } ) == [ f"skipped {JOB}: no such job or no readable switch" ]
     assert server.read_text() == SHIPPED
+
+
+def test_once_git_agrees_with_a_flip_a_later_change_in_git_is_warned_about( server ):
+    shipped_off = SHIPPED.replace( f"{KEY} = true", f"{KEY} = false" )
+    server.write_text( shipped_off, encoding="utf-8" )
+    sw.write_switch( JOB, True, "rick" )
+    server.write_text( shipped_off, encoding="utf-8" )
+    assert sw.reapply_flips( { JOB } )[ 0 ].startswith( f"re-applied {JOB}: on" )       # deploy 1: git still says off
+    server.write_text( SHIPPED, encoding="utf-8" )
+    assert sw.reapply_flips( { JOB } )[ 0 ].startswith( f"kept {JOB}: on" )             # deploy 2: git now says on
+    server.write_text( shipped_off, encoding="utf-8" )
+    said = sw.reapply_flips( { JOB } )                                                  # deploy 3: git says off again
+    assert said[ 0 ].startswith( f"WARNING re-applied {JOB}: on" ) and "overrides the deployed value off" in said[ 0 ]
+    entry = sw.read_attribution()[ JOB ]
+    assert entry[ "on" ] is True and entry[ "by" ] == "rick", "agreeing with git must not rewrite who flipped it"
+
+
+def test_a_flip_already_marked_as_agreeing_leaves_the_record_file_alone( server ):
+    sw.write_switch( JOB, True, "rick" )
+    record = server.with_name( server.name + ".cron-state.json" )
+    before = record.stat().st_ino
+    assert sw.reapply_flips( { JOB } )[ 0 ].startswith( f"kept {JOB}: on" )
+    assert record.stat().st_ino == before, "an atomic rewrite would have replaced the file"

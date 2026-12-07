@@ -76,6 +76,9 @@ RUNNING        = "RUNNING"
 SAVED_MARK     = "VM_DIRTY_SAVED: patch at "      # lupin-vm.sh deploy --discard-vm-changes prints this, then the path, then "; discarding ..."
 DISCARD_FLAG   = "--discard-vm-changes"      # the promotion's deploy always passes it
 DIRTY_MARK     = "VM_DIRTY_REFUSED:"      # lupin-vm.sh deploy prints this and stops before the VM's reset
+FLIPS_MARK     = "switch flips: "      # cron_job_switches reapply starts each line with this, during the deploy
+FLIPS_WARNING  = "WARN: the recorded switch flips"      # and lupin-vm.sh warns with this when that command failed, still exiting 0
+FLIPS_QUIET    = ( "kept ", "nothing to re-apply: no flips" )
 PUSH_DIST_WARNING = "WARN: push-dist FAILED"      # lupin-vm.sh deploy warns with this on stdout and still exits 0
 STEP_FAILED_EXIT  = 6      # lupin-vm.sh deploy exits with this when a required step failed after the restart, which ran
 STEP_FAILED_MARK  = "DEPLOY FINISHED WITH FAILURES: "      # and prints this on stdout, then the failed steps
@@ -153,6 +156,7 @@ class Vm:
         self.phase  = ""
         self.saved  = []
         self.patches = []
+        self.flips   = []
         self.login_lapsed = False
         self.refused      = False
         self.step_failed  = None
@@ -260,6 +264,7 @@ class Vm:
             - returns True when `deploy <ref>` exited 0
             - always passes --discard-vm-changes: dev leads, so the VM's local changes are disposable, and the wrapper saves them as a patch first
             - adds to patches the paths this deploy's output names after VM_DIRTY_SAVED, so a rollback's deploy does not erase the first one; nothing is added when the VM had no local changes
+            - adds to flips each switch flip this deploy re-applied, skipped or failed on; a flip git already agrees with adds nothing
             - sets refused when this deploy stopped because the VM's tree has local changes
             - keeps the call's output also when it exited 0 after warning that push-dist failed, since the post
               preflight then fails and only the deploy's own output says why the bundles were not sent
@@ -268,6 +273,9 @@ class Vm:
         """
         code, out    = self.call( "deploy", "deploy", ref, DISCARD_FLAG, good=lambda code, out: code == 0 and PUSH_DIST_WARNING not in out )
         self.patches += [ line.split( SAVED_MARK, 1 )[ 1 ].split( ";", 1 )[ 0 ].strip() for line in out.splitlines() if line.startswith( SAVED_MARK ) ]
+        said         = [ line[ len( FLIPS_MARK ): ].strip() for line in out.splitlines() if line.startswith( FLIPS_MARK ) ]
+        self.flips  += [ line for line in said if not line.startswith( FLIPS_QUIET ) ]
+        self.flips  += [ line.strip() for line in out.splitlines() if line.startswith( FLIPS_WARNING ) ]
         self.refused = code != 0 and any( line.startswith( DIRTY_MARK ) for line in out.splitlines() )
         named        = [ line.split( STEP_FAILED_MARK, 1 )[ 1 ].strip() for line in out.splitlines() if STEP_FAILED_MARK in line ]
         self.step_failed = named[ -1 ] if code == STEP_FAILED_EXIT and named else None
@@ -479,6 +487,7 @@ def settle( root, vm, sha, state, found ):
     Ensures:
         - returns ( result, stage, detail ); updates state with last_promoted_sha when the VM ends on sha
         - a deploy that saved a patch of the VM's local changes names its path in detail, which the job summary and the printed line carry
+        - the switch flips a deploy re-applied, warned about or failed on are named in detail too
     """
     if found != RUNNING and not vm.start(): return VM_FAILED, "vm-start", f"the instance was {found} and could not be started"
     current = vm.deployed_sha()
@@ -491,6 +500,7 @@ def settle( root, vm, sha, state, found ):
     if vm.idle() != 0: return DEFERRED, "venue", f"the VM's test server is busy or unknown, so {sha[ :12 ]} waits for the next run"
     result, stage, detail = promote( root, vm, sha, current )
     if vm.patches: detail = f"{detail}; the VM had local changes, saved as a patch before the reset: {', '.join( vm.patches )}"
+    if vm.flips: detail = f"{detail}; switch flips on the VM: {' | '.join( vm.flips )}"
     if result in ( PROMOTED, PROMOTED_STEP_FAILED ): state[ "last_promoted_sha" ] = sha
     return result, stage, detail
 
