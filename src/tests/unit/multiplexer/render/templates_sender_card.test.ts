@@ -227,8 +227,8 @@ test("senderCard: CC session (sender_id with '#') emits the session block", () =
   assert.equal( idSpan.textContent, "#parity01" );
   assert.ok( idSpan.nextElementSibling?.classList.contains("sender-session-copy") === true, "the id span sits immediately before the copy button" );
   assert.ok( card.querySelector(".sender-session-copy") !== null, ".sender-session-copy present" );
-  assert.ok( card.querySelector(".sender-gist-btn") !== null, ".sender-gist-btn present" );
-  assert.ok( card.querySelector(".sender-session-name") !== null, ".sender-session-name present (empty until rename lands)" );
+  assert.ok( card.querySelector(".sender-gist-btn") === null, "no gist button" );
+  assert.ok( card.querySelector(".sender-session-name") !== null, ".sender-session-name present (empty until the session announces a topic)" );
 });
 
 test("senderCard: non-CC sender (no '#') omits the session block (legacy parity)", () => {

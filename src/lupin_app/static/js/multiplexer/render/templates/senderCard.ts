@@ -180,8 +180,7 @@ export function renderSenderCard(
   // SenderRecord.session_name is populated from `session_topic` control
   // notifications (SenderStore, localStorage-mirrored) — mirrors legacy
   // `${sessionName || ''}` (notifications.js refreshSessionNameDisplay). Empty
-  // string when no name has arrived. Click-to-rename is wired in
-  // NotificationsListRenderer (S2c, 2026-09-10).
+  // string when no name has arrived. The name is read-only.
   //
   // S1 (2026-09-10): `.sender-session-id` (`#<hash>`) is emitted again,
   // immediately before the 📋 copy button, as legacy does (notifications.js:
@@ -206,8 +205,7 @@ export function renderSenderCard(
     const sessionHash = sender.sender_id.split("#")[1] ?? "";
     sessionBlock = html`
       <span class="sender-session-id">#${sessionHash}</span><span class="sender-session-copy copy-btn" role="button" tabindex="0" title="Copy session ID">📋</span>
-      <button class="sender-gist-btn" type="button" title="Generate smart gist from conversation">✨</button>
-      <span class="sender-session-name" role="button" tabindex="0" title="Click to rename">${sender.session_name ?? ""}</span>
+      <span class="sender-session-name">${sender.session_name ?? ""}</span>
     ` as DocumentFragment;
     voiceInputRow = renderVoiceInputRow(sender, sessionHash, opts.ttsInteractionMode);
   }

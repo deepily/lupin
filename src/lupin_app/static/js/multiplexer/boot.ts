@@ -498,7 +498,7 @@ function bootMultiplexer(): void {
     // Phase 6c Node D Step D5 — inject the conversation-mode-aware sort
     // BEFORE first render so the initial paint already respects pin priority.
     senderSortComparator : phase6cSenderSort,
-    // S2a–d / S3 (2026-09-10) — sender-card header controls (📋 · ✨ · rename ·
+    // S2a–d / S3 (2026-09-10) — sender-card header controls (📋 ·
     // × delete-all) and the per-date × delete. The email is read at click time.
     api                  : apiClient,
     getUserEmail         : () => authManager.getCurrentUserEmail(),

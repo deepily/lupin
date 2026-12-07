@@ -781,7 +781,7 @@ class NotificationsUI {
         this.QUEUE_FILTER_PREF_KEY = 'notifications_filter_preference';  // Filter mode storage
         this.ACTION_REQUIRED_KEY = 'notifications_action_required';  // Persist action-required notifications
         this.TTS_QUEUE_KEY = 'notifications_tts_queue';  // Persist TTS queue across refresh
-        this.SESSION_NAMES_KEY = 'notifications_session_names';  // Persist user-edited session names
+        this.SESSION_NAMES_KEY = 'notifications_session_names';  // Persist the names sessions announce
         this.RESUME_MODEL_PREF_KEY  = 'notifications_resume_model';   // Default model for stalled-job resume (TFE/BFE)
         this.RESUME_EFFORT_PREF_KEY = 'notifications_resume_effort';  // Default thinking-effort for stalled-job resume
         this.CONVERSATION_MODES_KEY = 'notifications_conversation_modes';  // Per-session conversation/notification toggle (object keyed by session_id)
@@ -7078,7 +7078,7 @@ class NotificationsUI {
         if ( notifType === 'session_topic' && notification.session_name ) {
             const parsed = this.parseSenderId( this.resolveSenderId( notification ) );
             if ( parsed.sessionId ) {
-                this.saveSessionName( parsed.sessionId, notification.session_name, { fromServer: true } );
+                this.saveSessionName( parsed.sessionId, notification.session_name );
                 this.refreshSessionNameDisplay( parsed.sessionId, notification.session_name );
             }
             this.log( `Session topic updated for ${parsed.sessionId}: ${notification.session_name}` );
@@ -22471,47 +22471,10 @@ class NotificationsUI {
      * @param {string} name - Session name to save
      * @param {object} options - Optional flags: { fromServer: true } to skip push-back
      */
-    saveSessionName( sessionId, name, options = {} ) {
+    saveSessionName( sessionId, name ) {
         this.sessionNames[ sessionId ] = name;
         localStorage.setItem( this.SESSION_NAMES_KEY, JSON.stringify( this.sessionNames ) );
         this.log( `Saved session name for ${sessionId}: ${name}` );
-        // Only push back to server if this came from the UI (not from server)
-        if ( !options.fromServer ) {
-            this.pushSessionTopicNotification( sessionId, name );
-        }
-    }
-
-    /**
-     * Push a session topic notification so the CC listener can update the session bridge file.
-     * Uses hybrid encoding: type=custom, title=action:set_session_topic, job_id=sessionHash.
-     * @param {string} sessionId - Session ID (8-char hex hash)
-     * @param {string} topic - The session topic text
-     */
-    async pushSessionTopicNotification( sessionId, topic ) {
-        try {
-            // /api/notify reads every parameter from the query string, and target_user is required:
-            // the listener's account, taken from the seat's voice input as the Send path does.
-            const voiceDiv   = document.querySelector( `.cc-voice-input[data-session-hash="${sessionId}"]` );
-            const ccSenderId = voiceDiv?.getAttribute( 'data-sender-id' ) || '';
-            if ( !ccSenderId.includes( '#' ) ) {
-                this.log( `No listener account for ${sessionId}; session topic not pushed` );
-                return;
-            }
-            const params = new URLSearchParams( {
-                message       : topic,
-                type          : 'custom',
-                title         : 'action:set_session_topic',
-                job_id        : sessionId,
-                priority      : 'low',
-                suppress_ding : 'true',
-                target_user   : ccSenderId.split( '#' )[ 0 ]
-            } );
-            const response = await this.authedFetch( `/api/notify?${params.toString()}`, { method : 'POST' } );
-            if ( !response.ok ) throw new Error( `HTTP ${response.status}` );
-            this.log( `Pushed session topic notification for ${sessionId}: ${topic}` );
-        } catch ( error ) {
-            this.log( `Failed to push session topic: ${error.message}` );
-        }
     }
 
     /**
@@ -22614,16 +22577,6 @@ class NotificationsUI {
         // Truncate to 30 chars if needed
         const result = name || 'Session';
         return result.length > 30 ? result.substring( 0, 27 ) + '...' : result;
-    }
-
-    /**
-     * Allow user to edit a session name inline via prompt dialog.
-     * @param {string} sessionId - Session ID (hex string)
-     */
-    editSessionName( sessionId ) {
-        const currentName = this.sessionNames[ sessionId ] || '';
-        // Create voice-first edit modal instead of browser prompt
-        this.showSessionNameEditModal( sessionId, currentName );
     }
 
     /**
@@ -22845,131 +22798,6 @@ class NotificationsUI {
     }
 
     /**
-     * Show the voice-first session name edit modal.
-     * Modal auto-starts recording for audio-first UX.
-     * @param {string} sessionId - Session ID (hex string)
-     * @param {string} currentName - Current session name
-     */
-    showSessionNameEditModal( sessionId, currentName ) {
-        // Remove any existing modal
-        const existingModal = document.getElementById( 'session-name-edit-modal' );
-        if ( existingModal ) existingModal.remove();
-
-        // Create modal overlay
-        const modal = document.createElement( 'div' );
-        modal.id = 'session-name-edit-modal';
-        modal.className = 'session-name-edit-modal';
-        modal.innerHTML = `
-            <div class="session-name-edit-content">
-                <div class="session-name-edit-header">
-                    <span>Rename Session</span>
-                    <button class="session-name-edit-close" onclick="window.notificationsUI.closeSessionNameEditModal()">&times;</button>
-                </div>
-                <div class="session-name-edit-body">
-                    <div class="session-name-input-row">
-                        <button id="session-name-mic-btn" class="stt-button" title="Voice input (click to record)">🎤</button>
-                        <input type="text" id="session-name-input" class="session-name-input"
-                               value="${this.escapeHtml( currentName )}"
-                               placeholder="Enter session name..."
-                               autocomplete="off" />
-                    </div>
-                    <div class="session-name-edit-hint">Click mic to speak, or type directly</div>
-                </div>
-                <div class="session-name-edit-footer">
-                    <button class="session-name-cancel-btn" onclick="window.notificationsUI.closeSessionNameEditModal()">Cancel</button>
-                    <button class="session-name-save-btn" onclick="window.notificationsUI.saveSessionNameFromModal('${sessionId}')">Save</button>
-                </div>
-            </div>
-        `;
-
-        document.body.appendChild( modal );
-
-        // Auto-focus input
-        const input = document.getElementById( 'session-name-input' );
-        input.focus();
-        input.select();
-
-        // Wire up mic button using existing recordingManager with toggle logic
-        const micBtn = document.getElementById( 'session-name-mic-btn' );
-        const self = this;
-        micBtn.addEventListener( 'click', async () => {
-            // If already recording, stop it (toggle behavior)
-            if ( self.recordingManager.isRecording() ) {
-                await self.recordingManager.stopRecording();
-                return;
-            }
-
-            // If processing, ignore click
-            if ( self.recordingManager.isProcessing() ) {
-                return;
-            }
-
-            // Start new recording
-            await self.recordingManager.startRecording(
-                `session-name-${sessionId}`,
-                micBtn,
-                input,
-                {
-                    onTranscriptionComplete: ( text ) => {
-                        self.log( `Session name voice input: "${text}"` );
-                    }
-                }
-            );
-        } );
-
-        // Handle spacebar on mic button to stop recording (voice-first UX)
-        micBtn.addEventListener( 'keydown', async ( e ) => {
-            if ( e.key === ' ' || e.key === 'Enter' ) {
-                e.preventDefault();
-                micBtn.click();
-            }
-        } );
-
-        // Handle Enter key to save, Escape to cancel (on input field)
-        input.addEventListener( 'keydown', ( e ) => {
-            if ( e.key === 'Enter' ) {
-                self.saveSessionNameFromModal( sessionId );
-            } else if ( e.key === 'Escape' ) {
-                self.closeSessionNameEditModal();
-            }
-        } );
-
-        // Auto-start recording for voice-first UX, then focus mic button for spacebar
-        setTimeout( async () => {
-            micBtn.click();
-            // Focus mic button after recording starts so spacebar can stop it
-            setTimeout( () => {
-                micBtn.focus( { preventScroll: true } );
-            }, 100 );
-        }, 100 );
-    }
-
-    /**
-     * Close the session name edit modal.
-     */
-    closeSessionNameEditModal() {
-        const modal = document.getElementById( 'session-name-edit-modal' );
-        if ( modal ) modal.remove();
-    }
-
-    /**
-     * Save session name from the edit modal.
-     * @param {string} sessionId - Session ID (hex string)
-     */
-    saveSessionNameFromModal( sessionId ) {
-        const input = document.getElementById( 'session-name-input' );
-        const newName = input?.value?.trim() || '';
-
-        if ( newName ) {
-            this.saveSessionName( sessionId, newName );
-            this.refreshSessionNameDisplay( sessionId, newName );
-            this.log( `Session ${sessionId} renamed to: ${newName}` );
-        }
-
-        this.closeSessionNameEditModal();
-    }
-
-    /**
      * Refresh the session name display across all sender cards with this session ID.
      * @param {string} sessionId - Session ID (hex string)
      * @param {string} newName - New session name to display
@@ -22981,83 +22809,6 @@ class NotificationsUI {
             const nameSpan = card.querySelector( '.sender-session-name' );
             if ( nameSpan ) nameSpan.textContent = newName;
         } );
-    }
-
-    /**
-     * Generate a smart gist (3-4 word summary) for a session using backend LLM.
-     * Collects messages from the session and calls the gist API endpoint.
-     * @param {string} senderId - Full sender ID to generate gist for
-     */
-    async generateSessionGist( senderId ) {
-        const parsed = this.parseSenderId( senderId );
-        const sessionId = parsed.sessionId;
-        if ( !sessionId ) {
-            this.log( 'No session ID found for gist generation' );
-            return;
-        }
-
-        const group = this.senderGroups.get( senderId );
-        if ( !group?.dateGroups?.size ) {
-            this.log( 'No notifications to generate gist from' );
-            return;
-        }
-
-        // Flatten all notifications from all date groups
-        const allNotifications = Array.from( group.dateGroups.values() ).flat();
-        if ( !allNotifications.length ) {
-            this.log( 'No notifications to generate gist from' );
-            return;
-        }
-
-        // Collect both messages and abstracts for richer gist generation
-        const messages = allNotifications.map( n => n.message ).filter( Boolean );
-        const abstracts = allNotifications.map( n => n.abstract ).filter( Boolean );
-
-        if ( messages.length === 0 && abstracts.length === 0 ) {
-            this.log( 'No messages or abstracts for gist generation' );
-            return;
-        }
-
-        // Find and disable the gist button to prevent duplicate clicks
-        const gistBtn = document.querySelector( `[data-session-id="${sessionId}"] .sender-gist-btn` );
-        if ( gistBtn ) {
-            gistBtn.disabled = true;
-            gistBtn.classList.add( 'working' );
-            gistBtn.innerHTML = '⏳';
-        }
-
-        this.log( `Generating gist for session ${sessionId} from ${messages.length} messages and ${abstracts.length} abstracts...` );
-
-        try {
-            // Call backend API to generate gist (include abstracts for richer semantic signal)
-            const response = await this.authedFetch( '/api/notifications/generate-gist', {
-                method  : 'POST',
-                headers : { 'Content-Type': 'application/json' },
-                body    : JSON.stringify( { messages, abstracts } )
-            } );
-
-            if ( !response.ok ) {
-                throw new Error( `API error: ${response.status}` );
-            }
-
-            const data = await response.json();
-            const gist = data.gist;
-
-            // Save and display the generated gist
-            this.saveSessionName( sessionId, gist );
-            this.refreshSessionNameDisplay( sessionId, gist );
-            this.log( `Generated gist for ${sessionId}: ${gist}` );
-
-        } catch ( error ) {
-            this.error( 'Failed to generate gist:', error );
-        } finally {
-            // Restore button state (always runs, even on error)
-            if ( gistBtn ) {
-                gistBtn.disabled = false;
-                gistBtn.classList.remove( 'working' );
-                gistBtn.innerHTML = '✨';
-            }
-        }
     }
 
     /**
@@ -23110,7 +22861,7 @@ class NotificationsUI {
         if ( notification.session_name ) {
             const parsed = this.parseSenderId( senderId );
             if ( parsed.sessionId ) {
-                this.saveSessionName( parsed.sessionId, notification.session_name, { fromServer: true } );
+                this.saveSessionName( parsed.sessionId, notification.session_name );
             }
         }
 
@@ -23377,7 +23128,6 @@ class NotificationsUI {
         const sessionName = sessionId ? this.getSessionName( sessionId, firstMsg ) : null;
 
         // Build session display string (only if session_id present)
-        // Session name is clickable for inline editing, gist button triggers LLM summary
         //
         // Per-session DND toggle (2026-05-14 evening):
         // - `this.conversationModes` map tracks per-session speakerphone state
@@ -23407,12 +23157,7 @@ class NotificationsUI {
                      onclick="event.stopPropagation();">#${sessionId}</span><span class="sender-session-copy copy-btn"
                      onclick="event.stopPropagation(); window.notificationsUI.copySenderSessionId( this )"
                      title="Copy session ID">📋</span>
-               <button class="sender-gist-btn"
-                       onclick="event.stopPropagation(); window.notificationsUI.generateSessionGist('${escapedSenderId}')"
-                       title="Generate smart gist from conversation">✨</button>
-               <span class="sender-session-name"
-                     onclick="event.stopPropagation(); window.notificationsUI.editSessionName('${sessionId}')"
-                     title="Click to rename">${this.escapeHtml( sessionName || '' )}</span>`
+               <span class="sender-session-name">${this.escapeHtml( sessionName || '' )}</span>`
             : '';
 
         // Active indicator: filled circle for most recent sender, hollow for others

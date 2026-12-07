@@ -135,6 +135,36 @@ test( "sender card: a session name renders as text", () => {
   ui.ccFocusState            = { enabled: false, focused_sender_id: null };
   ui.createSenderCard( senderId );
   assertRenderedAsText( document.querySelector( ".sender-session-name" ), "sender-session-name" );
+  // The history bar carries no gist button, and the name is plain text with no way to rename it.
+  const name = document.querySelector( ".sender-session-name" )!;
+  assert.equal( document.querySelectorAll( ".sender-gist-btn" ).length, 0 );
+  assert.equal( name.getAttribute( "onclick" ), null );
+  assert.equal( name.getAttribute( "title" ), null );
+  for ( const gone of [ "generateSessionGist", "editSessionName", "showSessionNameEditModal", "pushSessionTopicNotification" ] ) {
+    assert.equal( typeof ui[ gone ], "undefined", gone );
+  }
+} );
+
+// The announced name still shows on the history bar, read-only: a click on it opens no editor.
+test( "sender card: the session's name shows, and clicking it opens nothing", () => {
+  const ui       = newUI();
+  const senderId = "claude.code@lupin.deepily.ai#abcdef12";
+  mount( "notifications-list" );
+  ui.senderGroups      = new Map();
+  ui.sessionNames      = { abcdef12: "Announced topic" };
+  ui.conversationModes = {};
+  ui.senderPersonaMap  = new Map();
+  ui._applyFocusHiddenToCard = (): void => {};
+  ui._applyCardWorkerFlag    = (): void => {};
+  ui._addStripIcon           = (): void => {};
+  ui.ccFocusState            = { enabled: false, focused_sender_id: null };
+  ui.createSenderCard( senderId );
+  const name = document.querySelector<HTMLElement>( ".sender-session-name" )!;
+  assert.equal( name.textContent, "Announced topic" );
+  const before = document.body.innerHTML;
+  name.click();
+  assert.equal( document.body.innerHTML, before, "the click changed the page" );
+  assert.equal( document.querySelectorAll( "#session-name-edit-modal" ).length, 0 );
 } );
 
 // ── Minimized action-required card ─────────────────────────────────────────────────────────
