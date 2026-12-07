@@ -79,6 +79,9 @@ class DmSendRequest( BaseModel ):
     # step 2, gated on every live MCP process being respawned onto a client that
     # sends it (editing the client does not reach a running one).
     sender_project       : Optional[ str ] = Field( default=None, min_length=1, max_length=64 )
+    # Set only by the cross-host relay: the message's id on the host that sent it. The relay finds a
+    # message it already delivered by this field, never by the body (row 3529bce2).
+    relay_origin_id      : Optional[ str ] = Field( default=None, min_length=1, max_length=64 )
 
 
 def _persist_dm_send_sync(
@@ -2794,8 +2797,10 @@ def _dispatch_outbound( *, prep, body, authenticated_user_id, notification_queue
 
     Ensures:
         - persists the DM (direction='ai_to_ai', stamped body inline) and pushes it
-        - for a target_persona holding "@" (a relayed send), persist_fn also gets
-          payload={"relay_to": target_persona}: the row's job_id names only the relay mailbox
+        - for a target_persona holding "@" (a relayed send), persist_fn's payload holds
+          "relay_to": target_persona, because the row's job_id names only the relay mailbox
+        - a body carrying relay_origin_id puts it in the payload under that name
+        - with neither, persist_fn gets no payload argument at all
         - returns the 201 result dict (message_id, thread_id, recipient_session,
           recipient_session_hash8, recipient_persona, dispatched,
           delivery_confirmed)
@@ -2813,7 +2818,10 @@ def _dispatch_outbound( *, prep, body, authenticated_user_id, notification_queue
     sender_id, job_id, message_id, thread_id, stamped_body = prep
     # The mailbox tag says "for the relay", not for whom. Without the address on the row no relay
     # could deliver it. Passed only when relayed, so a local send is persisted exactly as before.
-    relay_fields = { "payload": { "relay_to": target_persona } } if "@" in ( target_persona or "" ) else { }
+    payload = { }
+    if "@" in ( target_persona or "" ): payload[ "relay_to" ]        = target_persona
+    if body.relay_origin_id is not None: payload[ "relay_origin_id" ] = body.relay_origin_id
+    relay_fields = { "payload": payload } if payload else { }
     db_id = persist_fn(
         **relay_fields,
         sender_id         = sender_id,
@@ -3401,6 +3409,9 @@ class DmRespondRequest( BaseModel ):
     # core, so it must share the stamp fix or the reply path keeps stamping the
     # server's project (row 12b5a766).
     sender_project       : Optional[ str ] = Field( default=None, min_length=1, max_length=64 )
+    # Set only by the cross-host relay: the message's id on the host that sent it. The relay finds a
+    # message it already delivered by this field, never by the body (row 3529bce2).
+    relay_origin_id      : Optional[ str ] = Field( default=None, min_length=1, max_length=64 )
 
 
 @router.post(
@@ -3454,6 +3465,7 @@ def _serialize_dm( notification ):
           filter on it; this is an added name, not a rename.
         - a relayed DM also carries `relay_to`, the "<persona>@<host label>" the relay
           must deliver to; no other row has the key
+        - a DM the relay delivered carries `relay_origin_id`; no other row has the key
     """
     wire = {
         "message_id"              : str( notification.id ),
@@ -3469,8 +3481,8 @@ def _serialize_dm( notification ):
         "recipient_session_hash8" : notification.job_id,
         "created_at"              : notification.created_at.isoformat() if notification.created_at is not None else None,
     }
-    if isinstance( notification.payload, dict ) and "relay_to" in notification.payload:
-        wire[ "relay_to" ] = notification.payload[ "relay_to" ]
+    stored = notification.payload if isinstance( notification.payload, dict ) else { }
+    wire.update( { key: stored[ key ] for key in ( "relay_to", "relay_origin_id" ) if key in stored } )
     return wire
 
 

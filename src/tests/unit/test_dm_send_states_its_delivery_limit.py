@@ -23,10 +23,11 @@ class _Queue:
 
 
 class _Body:
-    sender_persona = "Tiberius"
-    sender_icon    = "👑"
-    reply_to       = None
-    body           = "KRISHNA'S 88631dc1 — APPROVED, merge by branch name."
+    sender_persona  = "Tiberius"
+    sender_icon     = "👑"
+    reply_to        = None
+    relay_origin_id = None
+    body            = "KRISHNA'S 88631dc1 — APPROVED, merge by branch name."
 
 
 def _dispatch( persist_fn=None ):

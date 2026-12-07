@@ -624,7 +624,7 @@ def test_the_files_that_write_a_notification_payload_are_pinned():
     Four files write a payload on a notification.
 
     They are the ack watcher, the un-park door, the approved-job door and the DM door.
-    The DM door's payload holds only the fixed key relay_to, on a row that asks no question.
+    The DM door's payload holds only relay_to and relay_origin_id, on a row that asks no question.
     So a caller cannot use it to make an un-park card.
     """
     found, walked = _create_notification_calls_that_pass_a_payload()
