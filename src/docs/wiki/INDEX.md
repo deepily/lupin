@@ -882,7 +882,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[audio-player-page]] — the player page's mini face and full face, and the query values it reads. `src/lupin_app/static/html`
 - [[web-client-render-items-request-chips]] — a manager's pending promote or demote request on a board row, with Approve and Deny and a header count badge. `src.lupin_app.static.js.multiplexer.render` (requestChips)
 - [[web-client-render-items-status-badges]] — poke mute switch, listener error badge, missed badge and truncated-board banner. `src.lupin_app.static.js.multiplexer.render` (pokeMuteSwitch, listenerErrorBadge, missedBadge, truncationBanner)
-- [[web-client-render-panes-modals-and-state]] — persisted open state of job buckets, the session rename dialog and the persona popover. `src.lupin_app.static.js.multiplexer.render` (jobsBucketExpand, sessionNameEditModal, personaModal)
+- [[web-client-render-panes-modals-and-state]] — persisted open state of job buckets and the persona popover. `src.lupin_app.static.js.multiplexer.render` (jobsBucketExpand, personaModal)
 - [[web-client-render-panes-section-chrome]] — section header with collapse chevron, visibility toolbar and top nav bar. `src.lupin_app.static.js.multiplexer.render` (sectionHeader, sectionToolbar, navBar)
 - [[web-client-render-panes-submit-and-qa]] — element builders for the Submit Agentic Jobs pane cards and the question pane. `src.lupin_app.static.js.multiplexer.render` (submitJobsChrome, qaChrome)
 - [[web-client-render-notifications-list]] — the notifications list and header renderers: sender cards, patch-or-replace repaint, Clear All. `src.lupin_app.static.js.multiplexer.render` (NotificationsListRenderer, NotificationsHeaderRenderer)

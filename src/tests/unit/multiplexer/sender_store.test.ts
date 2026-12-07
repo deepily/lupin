@@ -519,7 +519,7 @@ test("R5: a fresh store over an empty backend seeds nothing (getJSON null path)"
 // S2b/S2c (2026-09-10) — the card controls (✨ gist, click-to-rename) name a
 // session through setSessionName: same map, same localStorage mirror, same emit
 // as a session_topic event.
-test("S2b/S2c: setSessionName names an existing sender, emits updated, and a fresh store restores it", () => {
+test("setSessionName names an existing sender, emits updated, and a fresh store restores it", () => {
   const bus     = createEventBusForTesting();
   const backend = new InMemoryStorage();
   const store   = createSenderStore({ bus, nowFn: () => 1_000_000, storage: createStorageServiceForTesting(bus, backend) });

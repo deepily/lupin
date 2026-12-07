@@ -38,7 +38,6 @@ import { html } from "./html";
 import { keyedListMerge, cssEscape } from "./dom";
 import { formatDateKey } from "./time";
 import { projectFromSenderId } from "./senderProject";
-import { openSessionNameEditModal } from "./sessionNameEditModal";
 import { renderSenderCard, activeIndicator, senderStatusGlyph } from "./templates/senderCard";
 // A-2 #4 — the icon-set selector, defined beside the card that paints it.
 import type { TtsInteractionMode } from "./templates/senderCard";
@@ -68,9 +67,6 @@ interface NotificationStoreLike {
 }
 interface SenderStoreLike {
   list(): ReadonlyArray<SenderRecord>;
-  // S2b/S2c (2026-09-10) — persist a gist or a rename. Optional for the same
-  // harness reason as removeByIdHashes; the production SenderStore has it.
-  setSessionName?(senderId: string, name: string): void;
 }
 // WP14 (F8) — narrowed PredictionVoteStore surface this renderer consumes
 // (getVote for the highlight, setContext + vote for the cast). The production
@@ -255,9 +251,6 @@ class NotificationsListRendererImpl implements NotificationsListRenderer {
   private readonly confirmFn                 : (message: string) => boolean;
   private readonly clipboardWrite            : (text: string) => Promise<void>;
   private readonly reportFailure             : (message: string) => void;
-  // Senders whose ✨ request is in flight. Re-painted after every render: a
-  // re-render replaces the card, and with it the button showing ⏳.
-  private readonly gistPending               : Set<string> = new Set();
   // P0 8cb5c22e — see the option of the same name.
   private readonly isCardFocusHidden         : (senderId: string) => boolean;
   private readonly renderCard                : typeof renderSenderCard;
@@ -277,7 +270,6 @@ class NotificationsListRendererImpl implements NotificationsListRenderer {
   // `renderTrigger` is the latest event that asked, reported if the render throws.
   private renderPending                      : boolean = false;
   private renderTrigger                      : LupinEvent<unknown> | null = null;
-  private closeRenameModal                   : (() => void) | null = null;
 
   /**
    * Stores the bus, stores and options, filling defaults for any that are missing.
@@ -438,11 +430,8 @@ class NotificationsListRendererImpl implements NotificationsListRenderer {
 
     this.expandedGroups.clear();
     this.historyCache.clear();
-    this.gistPending.clear();
     this.renderPending = false;
     this.renderTrigger = null;
-    if (this.closeRenameModal !== null) this.closeRenameModal();
-    this.closeRenameModal = null;
     this.root = null;
     this.senderCardsMount = null;
   }
@@ -689,8 +678,6 @@ class NotificationsListRendererImpl implements NotificationsListRenderer {
     // B4 (01-D) — re-light the actively-spoken bubble after a keyed re-render
     // rebuilds the DOM (the active classes/glyph live on freshly-created nodes).
     this.refreshActiveTts();
-    // S2b — a ✨ request still in flight keeps its ⏳ on the fresh button.
-    for (const senderId of this.gistPending) this.paintGistButton(senderId, true);
   }
 
   // P0 8cb5c22e — ready a freshly rendered card for insertion: remember the
@@ -899,19 +886,18 @@ class NotificationsListRendererImpl implements NotificationsListRenderer {
 
       // 3. Sender-card header click → collapse/expand the whole sender card
       //    (carbon-copy of legacy toggleSenderCard). The header ALSO holds
-      //    interactive controls (persona badge, copy/gist/rename, delete) — a
+      //    interactive controls (persona badge, copy, delete) — a
       //    click on any of those is owned by its own handler, NOT a collapse.
       const senderHeader = target.closest(".sender-card-header");
       if (senderHeader !== null) {
-        // S2a–d (2026-09-10) — the header's own controls: 📋 copy, ✨ gist,
-        // click-to-rename, × delete-all. The persona badge is a native
-        // popovertarget <button> and falls through to the guard below.
-        const control = target.closest(".sender-session-copy, .sender-gist-btn, .sender-session-name, .sender-delete-btn") as HTMLElement | null;
+        // The header's own controls: 📋 copy and × delete-all. The persona badge is a
+        // native popovertarget <button> and falls through to the guard below.
+        const control = target.closest(".sender-session-copy, .sender-delete-btn") as HTMLElement | null;
         if (control !== null) {
           this.onSenderHeaderControl(control);
           return;
         }
-        if (target.closest("button, .copy-btn, .sender-session-name") !== null) return;
+        if (target.closest("button, .copy-btn") !== null) return;
         this.toggleSenderCard(senderHeader);
         return;
       }
@@ -1172,9 +1158,8 @@ class NotificationsListRendererImpl implements NotificationsListRenderer {
 
   // -------------------------------------------------------------------------
   // S2a–d / S3 (2026-09-10) — sender-card header controls + per-date delete.
-  // Ports of legacy copySenderSessionId / generateSessionGist / editSessionName /
-  // deleteSenderConversation / softDeleteByDate (notifications.js:1634, 18383,
-  // 18015, 20376, 19304), reached through the delegated click handler instead of
+  // Ports of legacy copySenderSessionId / deleteSenderConversation /
+  // softDeleteByDate, reached through the delegated click handler instead of
   // inline onclick. Failures go to `reportFailure` — legacy only logged them.
   // -------------------------------------------------------------------------
 
@@ -1184,8 +1169,6 @@ class NotificationsListRendererImpl implements NotificationsListRenderer {
     const senderId = card?.dataset["senderId"];
     if (senderId === undefined) return;
     if (control.classList.contains("sender-session-copy")) this.copySessionId(senderId, control);
-    else if (control.classList.contains("sender-gist-btn")) void this.generateGist(senderId);
-    else if (control.classList.contains("sender-session-name")) this.openRename(senderId, control.ownerDocument);
     else void this.deleteSenderConversation(senderId);
   }
 
@@ -1197,52 +1180,6 @@ class NotificationsListRendererImpl implements NotificationsListRenderer {
       setTimeout(() => { btn.textContent = "📋"; }, COPY_FLASH_MS);
     }).catch(() => {
       this.reportFailure("Could not copy the session ID to the clipboard.");
-    });
-  }
-
-  // ✨ — ask the server for a short gist of this sender's messages + abstracts
-  // and make it the session name. The button is disabled / `working` / ⏳ while
-  // the request is out, and back to ✨ however it ends.
-  private async generateGist(senderId: string): Promise<void> {
-    if (this.api === undefined || this.gistPending.has(senderId)) return;
-    const mine      = this.stores.notifications.list().filter(n => n.sender_id === senderId);
-    const messages  = mine.map(n => n.message).filter(Boolean);
-    const abstracts = mine.map(n => n.abstract).filter(Boolean);
-    if (messages.length === 0 && abstracts.length === 0) return;
-
-    this.gistPending.add(senderId);
-    this.paintGistButton(senderId, true);
-    try {
-      const data = await this.api.post<{ gist?: unknown } | null>("/api/notifications/generate-gist", { messages, abstracts });
-      const gist = typeof data?.gist === "string" ? data.gist.trim() : "";
-      if (gist === "") throw new Error("the server returned no gist");
-      this.stores.senders.setSessionName?.(senderId, gist);
-    } catch (err) {
-      this.reportFailure(`Could not generate a session gist: ${(err as Error).message}`);
-    } finally {
-      this.gistPending.delete(senderId);
-      this.paintGistButton(senderId, false);
-    }
-  }
-
-  private paintGistButton(senderId: string, working: boolean): void {
-    const btn = this.senderCardsMount?.querySelector<HTMLButtonElement>(
-      `.sender-card[data-sender-id="${cssEscape(senderId)}"] .sender-gist-btn`,
-    );
-    if (!btn) return;   // unmounted, or the card is gone (deleted / filtered out)
-    btn.disabled    = working;
-    btn.classList.toggle("working", working);
-    btn.textContent = working ? "⏳" : "✨";
-  }
-
-  // Click on the session name — open the Rename Session modal prefilled with the
-  // current name. Save goes through SenderStore, whose change event re-renders.
-  private openRename(senderId: string, doc: Document): void {
-    const record = this.stores.senders.list().find(s => s.sender_id === senderId);
-    this.closeRenameModal = openSessionNameEditModal({
-      doc,
-      currentName : record?.session_name ?? "",
-      onSave      : (name) => this.stores.senders.setSessionName?.(senderId, name),
     });
   }
 
@@ -1468,7 +1405,7 @@ function captureCardFocus(mount: HTMLElement): CardFocus | null {
   const senderId = card?.getAttribute("data-sender-id");
   if (card === null || senderId === null || senderId === undefined) return null;
   const row = active.closest<HTMLElement>("[data-id-hash]");
-  // The first class only: paintGistButton adds `working` to ✨ after a render.
+  // The first class only: a control may gain a state class after a render.
   const firstClass = active.classList.item(0);
   return {
     element  : active,
