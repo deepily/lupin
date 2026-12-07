@@ -254,6 +254,7 @@ class TestTheRouteItself( _GuesserCase ):
         self.assertEqual( json.loads( response.body )[ "relayed" ], "pending" )
         self.assertEqual( [ ( r[ "job_id" ], r[ "payload" ] ) for r in rows ],
                           [ ( DEFAULT_RELAY_TAG, { "relay_to": "maria@test-vm" } ) ] )
+        self.assertNotIn( "response_requested", rows[ 0 ] )   # a DM row asks no question, so it is no approval card
 
     def test_unknown_label_is_refused_by_the_route_and_stores_nothing( self ):
         from fastapi import HTTPException
