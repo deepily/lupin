@@ -6,6 +6,7 @@ pins:
   - lupin_mcp.reuse_ledger_sync.check_drift@6e320e49ac
   - lupin_mcp.reuse_ledger_sync.sync@ce22b8ba5c
   - lupin_mcp.reuse_ledger_sync.repo_root@ff2a7101c4
+  - lupin_mcp.reuse_ledger_sync.repo_name_of@b2126c5ede
   - lupin_mcp.reuse_ledger_sync.host_checkout@4bd5365d6a
   - lupin_mcp.reuse_ledger_sync.check_repo@af183071ca
   - lupin_mcp.reuse_ledger_sync.main@1e4cdc04da
@@ -20,6 +21,7 @@ pins:
 - `check_repo` reads the key through `code_health_settings` and runs the check on the repo's ledger. A blank key is refused with the key named; there is no code default.
 - `repo_root` finds lupin's root from the project root and any other repo's through `host_checkout`. The INI path key is not used, because it holds a container path.
 - `host_checkout` returns the one `repo_root` that the repo's job registry rows give. No checkout, or more than one, is refused with `CodeHealthSettingError`; pass `--ledger` then.
+- `repo_name_of( root )` is the inverse: the registered repo a checkout or worktree belongs to. A tree with the Lupin source layout is `lupin`.
 - `main` is `python -m lupin_mcp.reuse_ledger_sync sync|check --repo <name>`. Exit 0 done, 1 drift, 2 refused.
 - A packed live run checks the ledger it will read first, in `reuse_tools._packed_settings`. That is the repo's own, or the one `LUPIN_REUSE_LEDGER_PATH` names.
 - The key checked is Lupin's for a Lupin tree, else that of the repo whose data folder the tree belongs to. A blank or bad key refuses the run with `BAD_SPEND_LIMIT`.
