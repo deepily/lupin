@@ -8,6 +8,8 @@ Drafted from the symbol index built at lupin `a7f2af593` (7,240 public symbols, 
 
 - [[cj-flow-queue]] — the todo, running, done and dead queues, the agentic pool, the ghost-job sweeper and job persistence. `cosa.rest` (fifo_queue, todo_fifo_queue, running_fifo_queue, queue_consumer, queue_protocol, job_persistence, dead_queue_watchdog), `cosa.agents.agentic_job_base`
 - [[agent-llm-clients]] — the shared LLM client layer: model registry, client factory, completion and chat clients, token counting, prompt formatting, LLM exceptions. `cosa.agents` (llm_client, llm_client_factory, model_registry, base_llm_client, completion_client, token_counter, prompt_formatter, llm_exceptions)
+- [[util-process-group-and-port]] — stop a subprocess with its whole process group, and ask whether a local port has a listener. `cosa.utils` (process_group, local_port)
+- [[util-model-tiers]] — turn a tier name or a full model id from the INI into the model to call. `cosa.utils` (model_spec)
 - [[util-jsonl-file]] — the reader of JSON Lines files: skips blank lines, raises on a bad line, and can treat a missing file as empty. `cosa.utils` (jsonl_file)
 - [[util-csv-text]] — the one reading of an operator-typed comma list: strip each entry, drop blanks, optionally lowercase. `cosa.utils` (csv_text)
 - [[util-local-data-tier]] — the `local_data` test tier: a skip that names the missing file, a ledger of ran and skipped, and `--require-local-data`. `cosa.utils` (local_data_tier)
@@ -146,6 +148,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[fix-shared-primitives]] — the coder and tester retry loop, the git step and the plan and report writers both expediters use. `cosa.agents.shared` (fix_executor)
 - [[swe-team-orchestrator]] — the SWE team job: a Lead splits a task, a Coder builds each piece, a Tester checks it. `cosa.agents.swe_team` (agent_definitions)
 - [[scheduled-test-suite]] — the test suite runner as a queue job, its scheduling and attestation. `cosa.agents.test_suite` (job, attestation, v2_client)
+- [[test-suite-per-repo-merge-gates]] — running another registered repo's merge gates in a detached copy. `cosa.agents.test_suite` (repo_gates, job)
 - [[notification-proxy]] — a separate process that answers response-required notifications by following a script for a test profile. `cosa.agents.notification_proxy` (option_sentinels, scalar_answers, strategies)
 - [[proxy-agent-base]] — the shared layer under the proxy agents: WebSocket listener, responder base, strategy protocol, REST submitter, settings and flags. `cosa.agents.utils.proxy_agents` (base_cli, base_config, rest_submitter)
 - [[dev-server-lifecycle]] — small modules that say whether a server is free, announce its restarts and name the code it runs. `cosa.rest` (venue_idle, managed_bounce_broadcast, code_identity, error_envelope, pytest_args_policy)
@@ -192,6 +195,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[db-session-and-schema]] — the Postgres engine, session manager, ORM base, boot-time Alembic upgrade and schema drift check. `cosa.rest.db` (database, auto_migrate, schema_drift)
 - [[branch-and-directory-loc-analysis]] — counting lines of code by branch change, by directory and by day. `cosa.repo` (branch_analyzer, directory_analyzer, git_loc_delta)
 - [[claude-code-dispatch]] — `ClaudeCodeDispatcher`: runs one bounded or interactive Claude Code task and returns its result. `cosa.orchestration.claude_code`
+- [[agy-inbox]] — a polled mailbox for a planner that is not a fleet seat: a listener writes tagged notifications, a reader prints the new ones. `lupin_cli.agy_inbox`
 - [[agy-runtime]] — one prompt through Google's `agy` command-line agent and one raw answer back, with a pinned binary fingerprint. `cosa.orchestration.agy`
 - [[embedding-caches-and-pool]] — the question and text embedding caches, the OpenAI embedding manager, engine accessors and the bounded embedding pool. `cosa.memory`
 - [[embedding-engine-info]] — the embedding dimension read and each engine's describe report, including the remote engines block. `cosa.memory` (embedding_provider, local_embedding_engine)
@@ -830,6 +834,8 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[rest-core-persona-key-backfill]] — the sweep that canonicalizes persona keys on task-store rows. `cosa.rest` (persona_key_backfill)
 - [[rest-core-podcast-door]] — the podcast proxy's document check, refusals and judged copy. `cosa.rest` (podcast_proxy)
 - [[rest-core-podcast-cards]] — the approved-job card's payload, wording and state words, the default yes and the dry-run switch. `cosa.rest` (podcast_proxy, approved_jobs)
+- [[rest-services-vm-ticket-copier-door]] — the create and close exemptions the task store gives the test-VM ticket copier. `cosa.rest` (task_store_rules, task_approval_settings)
+- [[rest-dm-cross-host-addressing]] — routing a `<persona>@<host>` DM to the relay mailbox, this host or a refusal. `cosa.rest` (dm_address, routers.dm)
 - [[approved-job-door]] — one door for any registered job kind: a session proposes, the recipient's yes starts the job as that person. `cosa.rest` (approved_jobs, routers.approved_jobs)
 - [[approved-job-viewer-doors]] — the doc viewer's check and start, where the click is the yes; the old `/api/podcast-proxy` URLs are gone. `cosa.rest` (routers.approved_jobs)
 - [[approved-job-start]] — how a yes on an approved-job card starts its job once: the answer door's refusal, the judge, the claim and the queue. `cosa.rest` (approved_jobs)

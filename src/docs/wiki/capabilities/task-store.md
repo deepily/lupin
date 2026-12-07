@@ -2,7 +2,7 @@
 capability: task-store
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - cosa.rest.task_store_rules.validate_transition@5e11c08174
+  - cosa.rest.task_store_rules.validate_transition@593de5321e
   - cosa.rest.task_store_rules.validate_create_status@06e2c5966d
   - cosa.rest.task_store_rules.is_unscoped@b9acf708e0
   - cosa.rest.task_store_owed.owed_status_clause@e10dfec0cc
@@ -20,7 +20,7 @@ The store of owed work: one row per task, decision, review request, bug or gate,
 ## What it does
 - `routers.tasks` serves `/api/tasks`, a sync `def` surface over `get_db()`. `task_store_rules` holds the structural checks as pure functions that return error strings. The router turns those errors into HTTP 422 through `_reject_if_errors`, so the repository (`TaskRepository`, see [[db-repositories]]) never sees invalid input. A create refused for its priority answers 403. The exception is a refusal that can go to the operator as a petition: that row is held at a holding priority instead. A blocked mint by a non-manager, a live-mint refusal and an approval refusal also answer 403.
 - A create may mint only the statuses in `CREATE_ALLOWED_STATUSES`: `queued`, `blocked` or `not_approved`. Every other status is reached by a transition.
-- `validate_transition` follows an explicit legal-edge graph. `done`, `dropped` and `wont_fix` have no way out. A `->done` needs a receipt key: a `commit` or `test_run`, an operator attestation or a manager attestation. The server resolves an attestation itself: an API-key caller cannot mint the operator one, and a worker seat cannot mint the manager one. A `->blocked` needs at least one typed `blocked_by` ref. It needs a chase time only when a persona is among the blockers; a user-only or item-only block needs none. A `->dropped` or `->wont_fix` needs a reason, and so does a demotion into `->not_approved`. A `->parked` is legal only from `queued` or `in_progress`, and needs a chase time and a park reason (`validate_park`).
+- `validate_transition` follows an explicit legal-edge graph. Its `vm_close` flag lets the ticket copier close without a closing receipt ([[rest-services-vm-ticket-copier-door]]). `done`, `dropped` and `wont_fix` have no way out. A `->done` needs a receipt key: a `commit` or `test_run`, an operator attestation or a manager attestation. The server resolves an attestation itself: an API-key caller cannot mint the operator one, and a worker seat cannot mint the manager one. A `->blocked` needs at least one typed `blocked_by` ref. It needs a chase time only when a persona is among the blockers; a user-only or item-only block needs none. A `->dropped` or `->wont_fix` needs a reason, and so does a demotion into `->not_approved`. A `->parked` is legal only from `queued` or `in_progress`, and needs a chase time and a park reason (`validate_park`).
 - `task_store_change_notifier` turns each commit that appended events into one `task_store_changed` push with no delta, so the web pane re-reads. The `:7999` server installs the push. Any other process, such as the arbiter or a script, emits nothing and its rows appear on the next poll.
 
 ## Invariants

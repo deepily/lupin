@@ -2,9 +2,9 @@
 capability: utils-config-secrets-and-vertex
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - cosa.utils.config_loader.get_api_config@f203b10f56
-  - cosa.utils.config_loader.load_api_key@fa98e2e3d1
-  - cosa.utils.config_loader.validate_api_config@552b32fecc
+  - cosa.utils.config_loader.get_api_config@f13731abfb
+  - cosa.utils.config_loader.load_api_key@0a89a1bf69
+  - cosa.utils.config_loader.validate_api_config@ab990c9348
   - cosa.utils.secret_redaction.credential_env_values@a67b47cde8
   - cosa.utils.secret_redaction.redact_text@8ac443f634
   - cosa.utils.secret_redaction.redact_report@c7181a52b2
@@ -19,6 +19,7 @@ Three helpers in `cosa.utils`. The first two are widely used. The third has no c
 ## API config loader
 - `get_api_config( env )` returns the API url and key-file path. The environment branch runs only when `LUPIN_API_KEY_FILE` or `LUPIN_API_KEY` is set, and `LUPIN_API_URL` or `LUPIN_API_KEY` is set. A lone url or a lone key file falls through to `~/.lupin/config`.
 - On the environment branch the `env` argument is ignored and nothing is validated. The url defaults to `http://localhost:7999`, and the key file becomes the placeholder `__direct__` when only a key is set. `LUPIN_DEV_EMAIL` is read on this branch only.
+- Both branches, `load_api_key` and `validate_api_config` expand a leading `~` in the key-file path to the home folder.
 - The file branch reads `~/.lupin/config`, which must have an `[environments]` section or `ValueError` follows. The block is the `env` argument, else `LUPIN_ENV`, else that section's `default` key, else `local`. A missing file raises `FileNotFoundError`; a missing block or key raises `ValueError`.
 - Direct callers pass `LUPIN_ENV` with `local` as the default. The arbiter passes its INI key `arbiter live notify config env`, shipped as `development`. That file is user-local, and no shipped INI has an `[environments]` section.
 - `load_api_key( file )` returns `LUPIN_API_KEY` when it matches `ck_live_` plus 64 or more characters. A malformed one is silently ignored and the file is read. With `__direct__` that read fails as "file not found".

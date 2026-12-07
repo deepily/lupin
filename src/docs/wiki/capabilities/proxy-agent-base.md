@@ -2,7 +2,7 @@
 capability: proxy-agent-base
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - cosa.agents.utils.proxy_agents.base_listener.BaseWebSocketListener@4e50b0aaba
+  - cosa.agents.utils.proxy_agents.base_listener.BaseWebSocketListener@637c982ecc
   - cosa.agents.utils.proxy_agents.base_listener.BaseWebSocketListener.run@4b6bdc5716
   - cosa.agents.utils.proxy_agents.base_responder.BaseResponder@8a1bf94ce1
   - cosa.agents.utils.proxy_agents.base_responder.BaseResponder.submit_response@4398825b2a
