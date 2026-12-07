@@ -25,6 +25,8 @@ python -m lupin_mcp.code_health_onboard <name> \
 
 Run it with `--dry-run` first. It checks every input before it writes anything.
 
+Read the `note:` lines it prints. They say what the index will read, and what would fail later. A repository with Python only under `src/` needs `--set "index source dirs=..."` and `--set "index module base=src"`.
+
 | Argument | Meaning |
 |---|---|
 | `<name>` | The repository's name, as it will appear in `external repos` and the doc viewer |
@@ -41,9 +43,9 @@ Run it with `--dry-run` first. It checks every input before it writes anything.
 
 ## What it does, in order
 
-1. Writes the settings: the repository in `external repos`, the doc-viewer pair, each per-repo setting, and a switch for each new job. The shadow-audit settings copy lupin-mobile's budgets and start **switched off**, because the audit spends tokens.
+1. Writes the settings: the repository in `external repos`, the doc-viewer pair, each per-repo setting, and a switch for each new job. The shadow-audit settings copy lupin-mobile's budgets and start **switched off**, because the audit spends tokens. The wiki-librarian job also starts switched off when the repository has no capability page.
 2. Writes the job registry rows, copied from lupin-mobile's with the names changed.
-3. Adds the compose mounts and the extra search root to both servers.
+3. Adds the compose mounts and the extra search root to both servers. It refuses when those mounts are not under the data folder this host's jobs write.
 4. Makes the host data folders, before any container recreate, so Docker does not create them owned by root.
 5. Seeds the token ledger and checks it for drift.
 6. Links the git hooks (`src/code_health/hooks/pre-commit-chain.sh` and `pre-push-chain.sh`). If the repository tracks its own hooks folder, the script leaves it alone and prints the chain script that repository's hook should call.
@@ -51,7 +53,7 @@ Run it with `--dry-run` first. It checks every input before it writes anything.
 
 ## After it finishes
 
-The script prints three things for you to do:
+The script prints what is left for you to do:
 
 1. Install the cron lines for the new jobs.
 2. Recreate both servers so the new mounts take effect: `docker compose up -d --force-recreate <service>`. A plain restart does not pick up mounts.
