@@ -5458,8 +5458,20 @@ body.card-splitter-dragging * {
 body.card-splitter-dragging iframe {
     pointer-events: none;
 }
-/* A card taller than its slot keeps its answer buttons in view while the rest scrolls. */
+/* A card taller than its slot keeps its answer buttons in view while the rest scrolls.
+   A sticky row cannot rise above its parent's top, so the wrappers around the row make no box of their own. */
+.content-pane-action-slot .response-open-ended,
+.content-pane-action-slot .response-multiple-choice,
+.content-pane-action-slot .response-open-ended-batch {
+    display: contents;
+}
+.content-pane-action-slot .response-open-ended > :first-child,
+.content-pane-action-slot .response-multiple-choice > :first-child,
+.content-pane-action-slot .response-open-ended-batch > :first-child {
+    margin-top: 12px;
+}
 .content-pane-action-slot .response-buttons,
+.content-pane-action-slot .response-input-container,
 .content-pane-action-slot .mc-actions,
 .content-pane-action-slot .batch-submit-actions {
     position  : sticky;
