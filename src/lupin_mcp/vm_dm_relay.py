@@ -318,6 +318,7 @@ def deliver( state, hosts, problems, tag, now, save, out, call=call_api ):
         - an attempted entry with no remote id is searched for on the destination before it is posted again
         - rung 2 needs the 201 and then GET /api/dm/get answering 200 for that id
         - a 422 is final: the entry is marked failed and the sender is told, with the destination's seat names
+        - a 422 detail that is neither an object nor a sentence is not copied, because it can echo the body
         - a delivered reply moves the message it answers to rung 4
         - returns the number of messages refused for good in this pass
     """
@@ -345,7 +346,8 @@ def deliver( state, hosts, problems, tag, now, save, out, call=call_api ):
                 status, body = post_message( ledger, origin_id, entry, target, tag, call )
                 if status == 422:
                     detail = body.get( "detail" )
-                    detail = detail if isinstance( detail, dict ) else { "error": str( detail ) }
+                    if isinstance( detail, str ):    detail = { "error": detail }
+                    if not isinstance( detail, dict ): detail = { "error": "the other server rejected the request" }
                     names  = ", ".join( c[ "persona" ] for c in detail.get( "candidate_alternatives" ) or [ ] ) or "none"
                     entry.update( failed=f"{detail.get( 'error' )}; seats there: {names}", settled_at=now.isoformat() )
                     refused += 1
