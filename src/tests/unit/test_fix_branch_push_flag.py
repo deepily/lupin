@@ -194,7 +194,8 @@ class TestConfigKey:
             seen[ ini_key ] = ( default, return_type )
             return default
         mgr = MagicMock()
-        mgr.get.side_effect = _get
+        mgr.get.side_effect          = _get
+        mgr.get_required.side_effect = lambda key, **_: f"model-for[{key}]"
 
         config = TestFixExpediterConfig.from_config( mgr )
 
@@ -304,7 +305,8 @@ class TestBfeConfigKey:
             seen[ ini_key ] = ( default, return_type )
             return default
         mgr = MagicMock()
-        mgr.get.side_effect = _get
+        mgr.get.side_effect          = _get
+        mgr.get_required.side_effect = lambda key, **_: f"model-for[{key}]"
 
         config = BugFixExpediterConfig.from_config( mgr )
 

@@ -15,6 +15,7 @@ import os
 import pytest
 
 import cosa.utils.util as cu
+from cosa.utils.model_spec import tier_model_id
 
 from cosa.rest.job_state import JobState
 from cosa.agents.presentation_generator.job import PresentationGeneratorJob
@@ -260,7 +261,7 @@ class TestPresentationConfig:
 
     def test_defaults( self, default_config ):
         """Default config values are correct."""
-        assert default_config.content_model == "claude-opus-5"
+        assert default_config.content_model == tier_model_id( "opus" )   # the INI key names the opus tier
         assert default_config.target_duration_minutes == 15
         assert default_config.slides_per_minute == 1.0
         assert default_config.title_style == "assertion"
@@ -296,9 +297,9 @@ class TestPresentationConfig:
         from cosa.config.configuration_manager import ConfigurationManager
         config_mgr = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
         config = PresentationConfig.from_config( config_mgr )
-        # Tracks `presentation generator content model` in lupin-app.ini, moved to
-        # Opus 5 by 976498af along with the other five lead-model keys.
-        assert config.content_model == "claude-opus-5"
+        # `presentation generator content model` names the opus tier (6 Dec 2026);
+        # `model tier opus` holds the id it resolves to.
+        assert config.content_model == tier_model_id( "opus" )
         assert config.target_duration_minutes == 15
         assert config.slides_per_minute == 1.0
         assert config.title_style == "assertion"

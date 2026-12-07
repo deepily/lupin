@@ -315,6 +315,7 @@ class TestConfigKeys:
     def test_from_config_falls_back_to_the_defaults_when_the_keys_are_absent( self ):
         mgr = MagicMock()
         mgr.get.side_effect = _typed_get( {} )
+        mgr.get_required.side_effect = lambda key, **_: f"model-for[{key}]"
         c = PodcastConfig.from_config( mgr )
         assert [ getattr( c, f ) for f in _DRIVE_FIELDS ] == [ False, "Lupin Podcasts", False, True, "/src/conf/keys/google-drive-oauth-token.json" ]
 
@@ -323,6 +324,7 @@ class TestConfigKeys:
                    "podcast drive upload source document": False, "podcast drive token path": "/t.json" }
         mgr = MagicMock()
         mgr.get.side_effect = _typed_get( wanted )
+        mgr.get_required.side_effect = lambda key, **_: f"model-for[{key}]"
         c = PodcastConfig.from_config( mgr )
         assert [ getattr( c, f ) for f in _DRIVE_FIELDS ] == [ True, "F", True, False, "/t.json" ]
         assert set( wanted ) <= { call.args[ 0 ] for call in mgr.get.call_args_list }
@@ -618,6 +620,7 @@ class TestUploadUsersScope:
         assert podcast_drive.read_owner_email is pc.read_owner_email and podcast_drive.OWNER_KEY == pc.OWNER_EMAIL_KEY
         mgr = MagicMock()
         mgr.get.side_effect = _typed_get( { pc.OWNER_EMAIL_KEY: " o@x.com " } )
+        mgr.get_required.side_effect = lambda key, **_: f"model-for[{key}]"
         assert PodcastConfig.from_config( mgr ).drive_owner_email == "o@x.com"
 
     def test_every_reader_of_the_owner_email_key_goes_through_the_one_helper( self ):
@@ -635,6 +638,7 @@ class TestUploadUsersScope:
         assert ( c.drive_upload_users, c.drive_owner_email ) == ( "owner", "" )
         mgr = MagicMock()
         mgr.get.side_effect = _typed_get( { "podcast drive upload users": "a@x.com", "podcast drive owner email": "o@x.com" } )
+        mgr.get_required.side_effect = lambda key, **_: f"model-for[{key}]"
         c = PodcastConfig.from_config( mgr )
         assert ( c.drive_upload_users, c.drive_owner_email ) == ( "a@x.com", "o@x.com" )
 

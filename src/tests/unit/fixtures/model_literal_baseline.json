@@ -59,7 +59,7 @@
  "src/tests/unit/test_model_transport_per_repo.py": 2,
  "src/tests/unit/test_opus_twins.py": 1,
  "src/tests/unit/test_pilot_ac_instruments.py": 1,
- "src/tests/unit/test_presentation_generator_job.py": 4,
+ "src/tests/unit/test_presentation_generator_job.py": 2,
  "src/tests/unit/test_principle_extractor_job.py": 2,
  "src/tests/unit/test_principle_extractor_meaning_and_stage.py": 1,
  "src/tests/unit/test_principle_extractor_rules.py": 1,
