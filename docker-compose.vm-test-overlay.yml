@@ -21,8 +21,9 @@
 #   · node_modules is a named volume (node-modules-test), filled once by
 #     `lupin-vm.sh test-server node-modules` (npm ci --ignore-scripts in the image's own
 #     node). The dev host binds ./node_modules instead, which the VM checkout lacks.
-#   · Not mounted: the dev host's dm-corpus, reuse-review, lora and worktree folders, and five of the
-#     seven external-project scopes (only lupin and planning-is-prompting).
+#   · Not mounted: the dev host's dm-corpus, lupin reuse-review, lora and worktree folders, and five of the
+#     seven external-project scopes (only lupin and planning-is-prompting). The VM's own kernel builder
+#     clone and its reuse-review folder (read-only) are mounted too, for its per-repo merge gates (row 2f1c159e).
 #
 # Secrets are files under /etc/lupin/secrets, written by `lupin-vm.sh
 # push-test-server-secrets` from Secret Manager over ssh stdin. No value is in this
@@ -149,6 +150,18 @@ services:
         target: /var/external-projects/planning-is-prompting
         read_only: false
         bind: { create_host_path: false }
+      # Read-write: a per-repo gate adds and removes a worktree in the clone's .git.
+      - type: bind
+        source: /mnt/lupin-data/unified-headless-wrapper-builder
+        target: /var/external-projects/unified-headless-wrapper-builder
+        read_only: false
+        bind: { create_host_path: false }
+      # The builder's reuse call log, where its reuse gate looks. The gate only reads it.
+      - type: bind
+        source: /mnt/lupin-data/projects-data/unified-headless-wrapper-builder/reuse-review
+        target: /var/projects-data/unified-headless-wrapper-builder/reuse-review
+        read_only: true
+        bind: { create_host_path: false }
     environment:
       LUPIN_ROOT: /var/lupin
       LUPIN_ENV: testing
@@ -180,11 +193,13 @@ services:
       LUPIN_SKELETON_CREW_INI: /var/lupin/flow-ratio/skeleton-crew.test.ini
       # Test-only scheduled-job switch file (row 8d67e474): e2e_a's cron-jobs test refuses at setup without it.
       LUPIN_CRON_SWITCH_INI: /var/lupin/flow-ratio/cron-switches.test.ini
-      GIT_CONFIG_COUNT: "2"
+      GIT_CONFIG_COUNT: "3"
       GIT_CONFIG_KEY_0: safe.directory
       GIT_CONFIG_VALUE_0: /var/external-projects/lupin
       GIT_CONFIG_KEY_1: safe.directory
       GIT_CONFIG_VALUE_1: /var/external-projects/planning-is-prompting
+      GIT_CONFIG_KEY_2: safe.directory
+      GIT_CONFIG_VALUE_2: /var/external-projects/unified-headless-wrapper-builder
       # Claude Code on Vertex AI Model Garden, as in lupin-rest (row d3550878, row 3ed25e12).
       CLAUDE_CODE_USE_VERTEX: "1"
       CLOUD_ML_REGION: ${LUPIN_VERTEX_REGION:-global}

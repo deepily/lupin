@@ -12,6 +12,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from cosa.repo.symindex import paths as sym_paths
+
 ROOT      = Path( os.environ.get( "LUPIN_ROOT", os.getcwd() ) )
 SCRIPT    = ROOT / "src" / "scripts" / "lupin-vm.sh"
 REFRESH   = ROOT / "src" / "scripts" / "refresh-test-server.sh"
@@ -414,3 +416,24 @@ def test_every_lupin_key_the_dev_test_service_sets_is_set_by_the_overlay_or_exem
     assert missing == [], f"set on the dev lupin-rest-test, absent from the VM overlay, not exempt: {missing}"
     stale = sorted( k for k in OVERLAY_ENV_EXEMPT if k in vm_set or k not in dev_set )
     assert stale == [], f"exempt but now set by the overlay, or no longer on the dev service: {stale}"
+
+
+def test_the_test_server_mounts_the_builder_clone_where_its_settings_point_and_git_trusts_it( overlay ):
+    service = overlay[ "services" ][ "lupin-rest-test" ]
+    target  = "/var/external-projects/unified-headless-wrapper-builder"
+    ini     = ( ROOT / "src" / "conf" / "lupin-app.ini" ).read_text()
+    assert re.search( rf"^external repo unified-headless-wrapper-builder path\s*=\s*{target}$", ini, re.M )
+    mounts  = [ v for v in service[ "volumes" ] if isinstance( v, dict ) and v[ "target" ] == target ]
+    assert [ ( m[ "source" ], m[ "read_only" ], m[ "bind" ][ "create_host_path" ] ) for m in mounts ] == [ ( "/mnt/lupin-data/unified-headless-wrapper-builder", False, False ) ]
+    env     = service[ "environment" ]
+    trusted = [ env[ f"GIT_CONFIG_VALUE_{i}" ] for i in range( int( env[ "GIT_CONFIG_COUNT" ] ) ) if env[ f"GIT_CONFIG_KEY_{i}" ] == "safe.directory" ]
+    assert target in trusted
+
+
+def test_the_builder_call_log_is_mounted_read_only_where_its_reuse_gate_looks( overlay, monkeypatch ):
+    monkeypatch.delenv( "DEEPILY_DATA_DIR", raising=False )
+    service = overlay[ "services" ][ "lupin-rest-test" ]
+    assert "DEEPILY_DATA_DIR" not in service[ "environment" ]
+    looked  = str( sym_paths.data_dir( "/var/external-projects/unified-headless-wrapper-builder" ) )
+    mounts  = [ v for v in service[ "volumes" ] if isinstance( v, dict ) and v[ "target" ] == looked ]
+    assert [ ( m[ "source" ], m[ "read_only" ], m[ "bind" ][ "create_host_path" ] ) for m in mounts ] == [ ( "/mnt/lupin-data/projects-data/unified-headless-wrapper-builder/reuse-review", True, False ) ]
