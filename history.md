@@ -8,6 +8,22 @@
 >
 > **Measure it, never quote this line**: `python3 -c "import io;n=len(io.open('history.md',encoding='utf-8').read());print(f'{n/4/1000:.1f}k tokens')"` · thresholds **17k WARNING · 19k CRITICAL · 25k limit**.
 
+## 2026.12.06 (evening) - Session c7ed636d (Cheech 🌿, build manager; crew Krishna, Tiffany) | v0.2.5 released; model tiers built, landed and being swept
+
+On wip-v0.2.6-2026.12.06-dev-to-test-integrations.
+- PR #26 merged by Rick; v0.2.5 tagged and released on main's merge commit; the v0.2.6 branch tracks origin.
+- README Version history brought up to v0.2.5 (`1330ba639`).
+- Tickets filed for Tiffany (lupin-mobile) and María (planning-is-prompting): build their PRs, then cut v0.2.6 branches.
+- Token spend measured from 7 days of transcripts. Opus managers cost about $116 a day at list price; Sonnet workers cost $1,047 for the week. Cache reads are about 70% of cost. The Groq and OpenAI question moved to its own morning decision row (466254fd).
+- Model tiers, first part (row e569ab55), reviewed by Krishna:
+  - `model tier haiku|sonnet|opus|fable` keys; every agent and spawn role names a tier; spawned managers explicit on Opus (`38a52b170`).
+  - Resolver `cosa.utils.model_spec`, tier-aware config loader and spawner, ratchet census guard on hard-coded ids (`571aef38a`).
+  - Two follow-up fixes for reds that part caused: 8 unit tests with mock config managers (`1e6633fe4`), and the frozen-list census guard (`d1ddb71cd`).
+  - Census guards 2,609 passed on `d1ddb71cd`.
+- The sweep of the remaining ids started. Batch 1, the non-test files, is Krishna's `b4c9a8d20`. Batch 2, the src/tests files, is Tiffany's `332d328d9`. Both wait in their seat trees for review.
+- Rick's skeleton-crew switch off committed alone (`96c184bb0`).
+- Files: README.md, VERSION-HISTORY.md, src/conf/lupin-app.ini, src/conf/lupin-app-splainer.ini, src/cosa/utils/model_spec.py, src/cosa/agents/shared/config_loader.py, src/cosa/agents/chained_pipeline_state.py, src/lupin_mcp/session_spawner.py, src/lupin_mcp/cosa_voice_mcp.py, two new census tests and a baseline, and 15 updated test files.
+
 ## 2026.12.06 - Session c7ed636d (Cheech 🌿, build manager; skeleton crew, Tiberius reaped with memento) | v0.2.5 release: last fix, coverage at 100%, release notes, PR to main
 
 All on wip-v0.2.5. Rick approved the plan, the highlights and a conditional push go by card.
