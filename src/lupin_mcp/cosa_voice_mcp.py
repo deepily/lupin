@@ -96,6 +96,7 @@ from cosa.utils.notification_utils import (
 )
 from cosa.agents.utils.sender_id import detect_project as _detect_project_shared
 from cosa.utils.speech_text import strip_markdown_links_for_speech
+from cosa.rest.dm_address import read_relay_entry
 from lupin_cli.claude_code.hooks.lib.session_bridge import (
     get_claude_session_id, wait_for_session_id, get_session_metadata as _get_cc_metadata,
     get_claude_session_id_with_source, wait_for_session_id_with_source,
@@ -3783,11 +3784,13 @@ def _dm_send_fn(
     To answer a DM you received, call dm_send back to the sender with `reply_to` = the message_id from their system-reminder and `thread_id` = the conversation's thread_id (both in the inbound framing). A reply is just a DM; there is no separate watcher.
 
     Args:
-        recipient: Recipient persona name (case/punctuation-tolerant resolution).
+        recipient: Recipient persona name (case/punctuation-tolerant resolution). For a seat on another host write `name@host`, such as `maria@test-vm`. A DM relayed to you names its sender the same way; reply to exactly that.
         body: Message body (delivered inline, no re-fetch).
         reply_to: message_id of the DM this answers. Omit for a new DM.
         thread_id: conversation id. Omit to start a fresh thread.
         recipient_session_id: precise session addressing; takes precedence over `recipient`.
+
+    A `name@host` send is only queued for the relay, so its receipt names the relay mailbox and no seat. Check it with `dm_status(message_id)`. Until the rollout lists that host in this server's `dm relay remote hosts`, the send is refused as `unknown_host_label`; that is expected, not a fault.
 
     Returns:
         {"status":"sent","message_id","thread_id","recipient_session","recipient_session_hash8","recipient_persona","dispatched":True}, or {"status":"error","reason":"recipient_unresolved","detail":...}, or a transport/auth error {"status":"error","reason":...,"detail":...}. `recipient_session` is the FULL session id (feed it back as `recipient_session_id` for precise addressing); `recipient_session_hash8` is the persisted 8-character form that `dm_list` reports as the addressee. They are deliberately NOT the same value, so they will not compare equal (`dm_list`'s `session_id` filter accepts either).
@@ -3959,6 +3962,44 @@ def _dm_get_impl( *, message_id, api_base_url, api_key, get_fn ):
     return { "status": "error", "reason": f"http_{resp.status_code}", "detail": resp.text[ :200 ] }
 
 
+_DM_RECEIPT_STATES = { 1: "queued", 2: "stored", 3: "read", 4: "answered" }
+
+
+def _dm_status_impl( *, message_id, entry_fn, get_dm_fn ):
+    """
+    Testable core for `dm_status`: say how far a DM to another host has got.
+
+    Requires:
+        - entry_fn( message_id ) returns the relay's ledger entry or None
+        - get_dm_fn( message_id ) returns what `_dm_get_impl` returns
+
+    Ensures:
+        - with a ledger entry: state is "failed", else the word for its rung, and no body is returned
+        - without one, a DM carrying relay_to is "no_receipt" at rung 1
+        - without one, any other DM is "local" with no rung
+        - a get_dm_fn error is returned unchanged
+    """
+    entry = entry_fn( message_id )
+    if entry is None:
+        row = get_dm_fn( message_id )
+        if row[ "status" ] != "ok": return row
+        if "relay_to" not in row:
+            return { "status": "ok", "message_id": message_id, "state": "local", "rung": None,
+                     "detail": "This DM was not addressed to another host, so the relay keeps no receipt for it." }
+        return { "status": "ok", "message_id": message_id, "address": row[ "relay_to" ], "state": "no_receipt", "rung": 1,
+                 "detail": "Stored for the relay, and the relay has no record of it here. It may not have run since the send, "
+                           "it may be switched off, this host may not run it, or it finished more than seven days ago." }
+    state = "failed" if "failed" in entry else _DM_RECEIPT_STATES[ entry[ "rung" ] ]
+    if state == "failed":     detail = f"Not delivered, and it will not be retried: {entry[ 'failed' ]}."
+    elif state == "queued":   detail = f"Still queued, not delivered. Passes with the other host unusable: {entry[ 'passes' ]}."
+    elif state == "stored":   detail = f"Stored on {entry[ 'destination' ]} for seat {entry[ 'remote_session' ]}. That does not mean it was read."
+    elif state == "read":     detail = f"Read at {entry[ 'read_at' ]}, no reply yet."
+    else:                     detail = "The seat replied, and the reply was carried back."
+    known = { key: entry[ key ] for key in ( "remote_session", "read_at", "settled_at" ) if key in entry }
+    return { "status": "ok", "message_id": message_id, "address": entry[ "address" ], "state": state,
+             "rung": entry[ "rung" ], "detail": detail, **known }
+
+
 def _dm_list_impl( *, thread_id, since, limit, api_base_url, api_key, get_fn,
                    session_id=None, scope="session" ):
     """
@@ -4077,6 +4118,30 @@ def dm_get( message_id: str ) -> dict:
         api_base_url = os.environ.get( "LUPIN_API_URL", "http://localhost:7999" ),
         api_key      = _mcp_outbound_api_key(),
         get_fn       = requests.get,
+    )
+
+
+@mcp.tool
+def dm_status( message_id: str ) -> dict:
+    """
+    **[Read tier]** Say how far a DM to a seat on another host (`name@host`) has got.
+
+    The relay keeps the receipts on the host that runs it. "stored" means the other server took the
+    message for a seat; it does not mean the seat read it. Only "answered" proves the whole trip.
+
+    Args:
+        message_id: the message_id dm_send returned.
+
+    Returns:
+        {"status":"ok","message_id","state","rung","detail"} with "address" for a cross-host DM.
+        state: "queued" (1), "stored" (2), "read" (3), "answered" (4), "failed", "no_receipt" or "local".
+        "remote_session", "read_at" and "settled_at" appear once known.
+        An unknown id or a transport failure returns dm_get's error shape.
+    """
+    return _dm_status_impl(
+        message_id = message_id,
+        entry_fn   = read_relay_entry,
+        get_dm_fn  = dm_get.fn,
     )
 
 

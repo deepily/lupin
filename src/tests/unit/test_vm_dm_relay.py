@@ -14,8 +14,10 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
+from pydantic import ValidationError
 
 from cosa.rest import dm_address
+from cosa.rest.routers import dm
 from lupin_mcp import vm_dm_relay as relay
 from lupin_mcp.job_run import job_lock
 from lupin_mcp.vm_access import VmAccessError
@@ -172,6 +174,25 @@ def test_a_422_without_a_structured_detail_is_still_reported( world ):
     world.vm.fail[ "/api/dm/send" ] = ( 422, { "detail": "body too long" } )
     world.run()
     assert world.entry( sent[ "message_id" ] )[ "failed" ] == "body too long; seats there: none"
+
+
+def test_a_rejected_request_shape_never_puts_the_body_in_the_ledger_the_log_or_a_status( world ):
+    # The VM answers as FastAPI does when its request model wants a field this relay did not send.
+    class Stricter( dm.DmSendRequest ): one_more_field: str
+    plain = world.vm.call
+    def call( method, path, params=None, payload=None ):
+        if path != "/api/dm/send": return plain( method, path, params, payload )
+        try: Stricter( **payload )
+        except ValidationError as e: return 422, { "detail": json.loads( e.json() ) }
+    world.vm.call = call
+    sent = _send( world, "the secret words" )
+    assert "the secret words" in json.dumps( call( "POST", "/api/dm/send", payload={ "body": "the secret words" } )[ 1 ] ), "the refusal no longer echoes, so this proves nothing"
+    world.run()
+    entry = world.entry( sent[ "message_id" ] )
+    assert entry[ "failed" ] == "the other server rejected the request; seats there: none"
+    entry.pop( "body" )
+    assert "the secret words" not in json.dumps( entry ) + world.out.getvalue() + " ".join( world.statuses() )
+    assert len( world.statuses() ) == 1
 
 
 @pytest.mark.parametrize( "break_vm", [

@@ -60,6 +60,7 @@ EXEMPT = {
     "commons_read"          : "read-only (docstring tag READ)",
     "commons_who"           : "read-only (docstring tag READ)",
     "dm_get"                : "read-only (docstring tag READ); whether the server marks anything delivered on read was not checked",
+    "dm_status"             : "read-only (docstring tag Read tier); reads the relay's ledger and at most one DM",
     "list_spawned_sessions" : "read-only (docstring tag READ)",
     "task_get"              : "read-only (docstring tag READ)",
     "task_approve_line"     : "read-only (docstring tag READ); fetches one row and writes nothing",

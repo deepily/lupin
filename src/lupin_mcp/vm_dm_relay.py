@@ -44,7 +44,7 @@ from urllib.parse import urlencode
 from cosa.agents.heartbeat_arbiter.ping_throttle import prune_window
 from cosa.repo.symindex import librarian_tick as config_io
 from cosa.rest.dm_address import ( DEFAULT_RELAY_TAG, HOST_LABELS, MAILBOX_TAG_KEY, RELAY_RULE_VERSION,
-                                   RELAY_STATE_DIR, RELAY_STATE_NAME, split_qualified )
+                                   relay_state_path, split_qualified )
 from cosa.utils.atomic_json import load_json_dict, write_json_atomic
 from cosa.utils.http_json import send_json
 from lupin_mcp import vm_ticket_copier as copier
@@ -318,6 +318,7 @@ def deliver( state, hosts, problems, tag, now, save, out, call=call_api ):
         - an attempted entry with no remote id is searched for on the destination before it is posted again
         - rung 2 needs the 201 and then GET /api/dm/get answering 200 for that id
         - a 422 is final: the entry is marked failed and the sender is told, with the destination's seat names
+        - a 422 detail that is neither an object nor a sentence is not copied, because it can echo the body
         - a delivered reply moves the message it answers to rung 4
         - returns the number of messages refused for good in this pass
     """
@@ -345,7 +346,8 @@ def deliver( state, hosts, problems, tag, now, save, out, call=call_api ):
                 status, body = post_message( ledger, origin_id, entry, target, tag, call )
                 if status == 422:
                     detail = body.get( "detail" )
-                    detail = detail if isinstance( detail, dict ) else { "error": str( detail ) }
+                    if isinstance( detail, str ):    detail = { "error": detail }
+                    if not isinstance( detail, dict ): detail = { "error": "the other server rejected the request" }
                     names  = ", ".join( c[ "persona" ] for c in detail.get( "candidate_alternatives" ) or [ ] ) or "none"
                     entry.update( failed=f"{detail.get( 'error' )}; seats there: {names}", settled_at=now.isoformat() )
                     refused += 1
@@ -511,8 +513,7 @@ def main( argv=None, out=None, environ=None, reader=None, root=None, call=call_a
     if not settings[ "enabled" ]:
         out.write( f"vm dm relay: switched off ({ENABLED_KEY} is not true)\n" )
         return EXIT_DISABLED
-    from lupin_cli.claude_code.hooks.lib.heartbeat_hold import fleet_data_root
-    state_path = os.path.join( str( fleet_data_root( root ) ), RELAY_STATE_DIR, RELAY_STATE_NAME )
+    state_path = relay_state_path( root )
     with job_lock( state_path, name=LOCK_NAME ) as held:
         if not held:
             out.write( "vm dm relay: another pass holds the lock\n" )
