@@ -29,24 +29,19 @@ Exit codes: 0 finished clean; 1 could not reach the VM or the dev key; 2 finishe
 3 means switched off (`cron job vm-ticket-copier enabled` is not true); 4 means another run holds the lock.
 """
 import argparse
-import contextlib
 import fcntl
 import json
 import os
-import shlex
 import subprocess
 import sys
-import time
 from datetime import datetime, timedelta, timezone
 
 from cosa.repo.symindex import librarian_tick as config_io
 from cosa.utils.atomic_json import load_json_dict, write_json_atomic
-from cosa.utils.gcp_project import resolve_gcp_project_id
-from cosa.utils.local_port import port_is_free
-from cosa.utils.process_group import stop_process_group
 from cosa.rest import task_store_rules as rules
 from cosa.utils.csv_text import split_csv
 from lupin_cli.claude_code.hooks.lib import task_store_client
+from lupin_mcp.vm_access import VmAccessError, open_tunnel, vm_env, vm_key
 
 ENABLED_KEY      = "cron job vm-ticket-copier enabled"
 FILER_KEY        = "vm ticket copier filer persona"
@@ -57,10 +52,7 @@ DEFAULT_FILER    = "mr radio"
 DEFAULT_PROJECTS = ( "lupin", )
 DEFAULT_PORT     = 18799
 DEFAULT_KEY_FILE = "/mnt/lupin-data/lupin/src/conf/keys/notification-api-claude-code-dev"
-KEY_MARK         = "VM_TICKET_COPIER_KEY="
 DEV_API_BASE     = "http://localhost:7999"
-VM_APP_PORT      = 7999
-GCP_PROJECT_ENV  = "LUPIN_GCP_PROJECT_ID"
 STATE_NAME       = "state.json"
 LOCK_NAME        = "run.lock"
 LEDGER_NAME      = "closes.json"
@@ -68,7 +60,6 @@ CLOSE_ON         = rules.TERMINAL_STATUSES
 REASON_LIMIT     = 4000
 PAGE_LIMIT       = 500
 CURSOR_MARGIN    = timedelta( minutes=5 )
-TUNNEL_TIMEOUT   = 60
 HTTP_TIMEOUT     = 30
 
 EXIT_OK          = 0
@@ -78,7 +69,7 @@ EXIT_DISABLED    = 3
 EXIT_LOCKED      = 4
 
 
-class CopierError( RuntimeError ):
+class CopierError( VmAccessError ):
     """Raised when the copier cannot reach the VM or a store answers in a way it cannot use."""
 
 
@@ -422,75 +413,6 @@ def preview( settings, vm, state_path, out, client=task_store_client, dev=None )
     return EXIT_OK
 
 
-def vm_key( key_file, script, env, runner=subprocess.run ):
-    """
-    Read the VM's own API key, the one its api_keys table accepts, from its key file over IAP.
-
-    Requires:
-        - key_file is the key file's path on the VM; script is lupin-vm.sh; env carries LUPIN_GCP_PROJECT_ID
-
-    Ensures:
-        - runs `lupin-vm.sh run` with a command that prints the file's first line after KEY_MARK
-        - returns that line's text after the mark, stripped; it stays in memory and is never printed
-        - the script's own log lines on stdout are ignored; only the marked line is read
-        - a refusal names the file and quotes stderr only, never stdout, so the key cannot reach a log
-
-    Raises:
-        - CopierError when the run fails, times out, or prints no marked line with a value
-    """
-    command = f"sed -n '1s/^/{KEY_MARK}/p' {shlex.quote( key_file )}"
-    try:
-        done = runner( [ script, "run", command ], capture_output=True, text=True, timeout=TUNNEL_TIMEOUT, env=env )
-    except ( OSError, subprocess.TimeoutExpired ) as e:
-        raise CopierError( f"could not read the VM key file {key_file}: {e}" )
-    marked = [ line[ len( KEY_MARK ): ].strip() for line in done.stdout.splitlines() if line.startswith( KEY_MARK ) ]
-    if done.returncode != 0 or not marked or not marked[ 0 ]:
-        raise CopierError( f"could not read the VM key file {key_file}: {done.stderr.strip()[ -200: ] or 'no value'}" )
-    return marked[ 0 ]
-
-
-def port_open( port ):
-    """
-    Say whether something accepts connections on localhost:port.
-
-    Ensures:
-        - True when a TCP connect succeeds within one second, else False; the negation of the shared port_is_free
-    """
-    return not port_is_free( port )
-
-
-@contextlib.contextmanager
-def open_tunnel( port, script, env=None, popen=subprocess.Popen, ready=port_open, sleep=time.sleep, timeout=TUNNEL_TIMEOUT, killpg=os.killpg, getpgid=os.getpgid ):
-    """
-    Hold an IAP tunnel from localhost:port to the VM's app port for the length of the block.
-
-    Requires:
-        - script is the path of src/scripts/lupin-vm.sh
-        - env is the tunnel's environment, which carries LUPIN_GCP_PROJECT_ID, or None to inherit this one
-        - killpg and getpgid are the os functions, or stand-ins, handed to the shared group stop
-
-    Ensures:
-        - starts `lupin-vm.sh tunnel <port> 7999` and yields once the port accepts connections
-        - the tunnel runs in its own process group, and the whole group is stopped when the block ends, however it
-          ends, so the gcloud child of the script cannot outlive it and keep the port; the stop is the shared
-          stop_process_group: SIGTERM, a 10 s wait, then SIGKILL
-
-    Raises:
-        - CopierError when the port is already taken, or the tunnel exits or does not come up within timeout
-    """
-    if ready( port ): raise CopierError( f"localhost:{port} is already in use, so the tunnel cannot bind it" )
-    proc = popen( [ script, "tunnel", str( port ), str( VM_APP_PORT ) ], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, start_new_session=True, env=env )
-    try:
-        waited = 0
-        while not ready( port ):
-            if proc.poll() is not None: raise CopierError( f"the tunnel exited with {proc.returncode}: {( proc.stderr.read() or '' ).strip()[ :300 ]}" )
-            if waited >= timeout: raise CopierError( f"the tunnel did not open localhost:{port} within {timeout}s" )
-            sleep( 1 ); waited += 1
-        yield
-    finally:
-        stop_process_group( proc, killpg=killpg, getpgid=getpgid )
-
-
 def main( argv=None, out=None, environ=None, reader=None, root=None, client=task_store_client, runner=subprocess.run, tunnel=open_tunnel, dev_key=None, clock=None ):
     """
     Command line: copy once, if switched on and no other run holds the lock.
@@ -529,12 +451,8 @@ def main( argv=None, out=None, environ=None, reader=None, root=None, client=task
                 from lupin_mcp.outbound_api_key import load_outbound_api_key, outbound_key_failure_detail
                 dev_key = load_outbound_api_key()
                 if dev_key is None and not args.dry_run: raise CopierError( outbound_key_failure_detail( DEV_API_BASE ) )
-            checkout = environ.get( "LUPIN_ROOT", "" ) or root or ""
-            try: gcp = resolve_gcp_project_id( environ, os.path.join( checkout, "src", "scripts", "cloud-run.env" ) )
-            except RuntimeError as e: raise CopierError( str( e ) )
-            script = os.path.join( checkout, "src", "scripts", "lupin-vm.sh" )
-            env    = dict( environ, **{ GCP_PROJECT_ENV: gcp } )
-            key    = vm_key( settings[ "key_file" ], script, env, runner )
+            script, env = vm_env( environ, root )
+            key         = vm_key( settings[ "key_file" ], script, env, runner )
             with tunnel( settings[ "port" ], script, env ):
                 vm         = ( { "api_base_url": f"http://127.0.0.1:{settings[ 'port' ]}", "timeout_seconds": HTTP_TIMEOUT }, key )
                 state_path = os.path.join( folder, STATE_NAME )
@@ -545,7 +463,7 @@ def main( argv=None, out=None, environ=None, reader=None, root=None, client=task
                     now  = clock() if clock else datetime.now( timezone.utc )
                     code = run( settings, vm, dev, state_path, now, out, client )
             return code
-        except CopierError as e:
+        except VmAccessError as e:
             out.write( f"vm ticket copier: could not copy: {e}\n" )
             return EXIT_UNREACHABLE
 

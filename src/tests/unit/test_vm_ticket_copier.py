@@ -9,19 +9,16 @@ import fcntl
 import io
 import json
 import os
-import signal
-import socket
-import subprocess
-import types
 from datetime import datetime, timezone
 
 import pytest
 
 from cosa.rest import task_store_rules as rules
 from cosa.utils import atomic_json
-from cosa.utils import process_group
 from lupin_cli.claude_code.hooks.lib import task_store_client as tsc
+from lupin_mcp import vm_access
 from lupin_mcp import vm_ticket_copier as vc
+from tests.helpers.vm_access_fakes import marked, runner_answering
 
 NOW = datetime( 2026, 12, 5, 19, 0, tzinfo=timezone.utc )
 
@@ -356,159 +353,33 @@ def test_the_single_cursor_of_earlier_versions_is_dropped_and_its_project_read_f
     assert "read 1, copied 0, already 1, refused 0\n" in out.getvalue()
 
 
-# ── the VM key ──────────────────────────────────────────────────────────────
+def test_close_back_writes_to_the_vm_inside_the_one_tunnel_with_the_key_read_for_it( tmp_path ):
+    import contextlib
+    row    = vm_row( 1 )
+    client = FakeClient( pages={ 0: page( [ row ] ) }, copies={ vc.origin_ref_for( row ): { "id": "dev-1", "origin_ref": vc.origin_ref_for( row ), "status": "done" } } )
+    inside = []
 
-def runner_answering( returncode=0, stdout="", stderr="", raises=None ):
-    """Ensures: a subprocess.run stand-in that records its argv and answers as given."""
-    seen = []
-    def run( argv, **kwargs ):
-        """Ensures: records argv and answers, or raises."""
-        seen.append( argv )
-        if raises: raise raises
-        return types.SimpleNamespace( returncode=returncode, stdout=stdout, stderr=stderr )
-    run.seen = seen
-    return run
+    @contextlib.contextmanager
+    def tunnel( port, script, env ):
+        """Ensures: notes how many calls were made before the tunnel opened and before it closed."""
+        inside.append( len( client.calls ) )
+        yield
+        inside.append( len( client.calls ) )
 
-
-def marked( value ):
-    """Ensures: the stdout of `lupin-vm.sh run` printing the key line after the mark."""
-    return f"[lupin-vm] + gcloud compute ssh lupin-vm --command ...\n{vc.KEY_MARK}{value}\n"
-
-
-def test_the_vm_key_is_the_marked_first_line_of_the_vms_own_key_file_read_over_iap():
-    runner = runner_answering( stdout=marked( "ck_live_vm" ) )
-    assert vc.vm_key( "/mnt/k file", "/r/src/scripts/lupin-vm.sh", { "LUPIN_GCP_PROJECT_ID": "p" }, runner ) == "ck_live_vm"
-    assert runner.seen == [ [ "/r/src/scripts/lupin-vm.sh", "run", f"sed -n '1s/^/{vc.KEY_MARK}/p' '/mnt/k file'" ] ]
+    code, text = run_main( tmp_path, client=client, tunnel=tunnel )
+    assert code == vc.EXIT_OK, text
+    sent = [ n for n, c in enumerate( client.calls ) if c[ 1 ].endswith( "/transition" ) ]
+    assert len( inside ) == 2 and len( sent ) == 1 and inside[ 0 ] <= sent[ 0 ] < inside[ 1 ]
+    assert ( client.calls[ sent[ 0 ] ][ 1 ], client.calls[ sent[ 0 ] ][ 3 ] ) == ( f"http://127.0.0.1:18799/api/tasks/{row[ 'id' ]}/transition", "vk" )
 
 
-@pytest.mark.parametrize( "runner, message", [
-    ( runner_answering( returncode=1, stdout=marked( "ck_live_vm" ), stderr="Permission denied" ), "Permission denied" ),
-    ( runner_answering( stdout="[lupin-vm] + gcloud ...\n" ),                                     "no value" ),
-    ( runner_answering( stdout=marked( "  " ) ),                                                    "no value" ),
-    ( runner_answering( raises=FileNotFoundError( "lupin-vm.sh" ) ),                                "lupin-vm.sh" ),
-    ( runner_answering( raises=subprocess.TimeoutExpired( "lupin-vm.sh", 60 ) ),                    "timed out" ),
-] )
-def test_a_key_file_that_cannot_be_read_is_refused_naming_the_file_and_never_quoting_stdout( runner, message ):
-    with pytest.raises( vc.CopierError, match=f"VM key file /k: .*{message}" ) as caught: vc.vm_key( "/k", "s", {}, runner )
-    assert "ck_live_vm" not in str( caught.value )
+# ── VM access ───────────────────────────────────────────────────────────────
 
-
-# ── the tunnel ──────────────────────────────────────────────────────────────
-
-def test_port_open_tells_a_listening_port_from_a_closed_one():
-    server = socket.socket()
-    server.bind( ( "127.0.0.1", 0 ) )
-    server.listen( 1 )
-    port = server.getsockname()[ 1 ]
-    assert vc.port_open( port ) is True
-    server.close()
-    assert vc.port_open( port ) is False
-
-
-class FakeProc:
-    """A tunnel process: alive until told otherwise, with a pid and a stderr."""
-
-    def __init__( self, exits_with=None, stderr="", wait_times_out=False ):
-        """Ensures: holds how the process behaves."""
-        self.pid, self.returncode, self.stderr = 4242, exits_with, io.StringIO( stderr )
-        self.wait_times_out = wait_times_out
-
-    def poll( self ):
-        """Ensures: returns the exit code, or None while alive."""
-        return self.returncode
-
-    def wait( self, timeout ):
-        """Ensures: returns at once, or times out when told to."""
-        if self.wait_times_out: raise subprocess.TimeoutExpired( "tunnel", timeout )
-        return 0
-
-    def terminate( self ):
-        """Ensures: nothing; the group stop calls this only when the group cannot be signalled."""
-
-    def kill( self ):
-        """Ensures: nothing; the group stop calls this only when the group cannot be signalled."""
-
-
-def own_group( pid ):
-    """Ensures: a getpgid stand-in: the tunnel leads its own group, so the group id is its pid."""
-    return pid
-
-
-def tunnel_parts( proc, ready_after=1, busy=False ):
-    """Ensures: returns ( popen, ready, kills, started ); the port opens after ready_after polls."""
-    started, kills, polls = [], [], { "n": 0 }
-    def popen( argv, **kwargs ):
-        """Ensures: records the argv and keyword arguments and returns proc."""
-        started.append( ( argv, kwargs ) )
-        return proc
-    def ready( port ):
-        """Ensures: reports busy before the start, then open after ready_after polls."""
-        if not started: return busy
-        polls[ "n" ] += 1
-        return ready_after is not None and polls[ "n" ] > ready_after
-    def killpg( pid, sig ):
-        """Ensures: records the signal sent to the group."""
-        kills.append( ( pid, sig ) )
-    return popen, ready, kills, started
-
-
-def test_the_tunnel_starts_the_script_in_its_own_group_waits_for_the_port_and_stops_the_group():
-    proc = FakeProc()
-    popen, ready, kills, started = tunnel_parts( proc, ready_after=2 )
-    with vc.open_tunnel( 18799, "/r/src/scripts/lupin-vm.sh", popen=popen, ready=ready, sleep=lambda s: None, killpg=killpg_of( kills ), getpgid=own_group ):
-        assert kills == [], "the group must still be alive inside the block"
-    argv, kwargs = started[ 0 ]
-    assert argv == [ "/r/src/scripts/lupin-vm.sh", "tunnel", "18799", "7999" ]
-    assert kwargs[ "start_new_session" ] is True and kwargs[ "env" ] is None
-    assert kills == [ ( 4242, signal.SIGTERM ) ]
-
-
-def killpg_of( kills ):
-    """Ensures: a killpg stand-in that records into kills."""
-    return lambda pid, sig: kills.append( ( pid, sig ) )
-
-
-def test_a_port_already_in_use_is_refused_before_anything_starts():
-    popen, ready, kills, started = tunnel_parts( FakeProc(), busy=True )
-    with pytest.raises( vc.CopierError, match="already in use" ):
-        with vc.open_tunnel( 18799, "s", popen=popen, ready=ready, sleep=lambda s: None, killpg=killpg_of( kills ), getpgid=own_group ): pass
-    assert started == [] and kills == []
-
-
-def test_a_tunnel_that_exits_is_refused_with_its_message_and_the_group_is_still_stopped():
-    proc = FakeProc( exits_with=1, stderr="ERROR: 4003 failed to connect to backend\n" )
-    popen, ready, kills, _ = tunnel_parts( proc, ready_after=None )
-    with pytest.raises( vc.CopierError, match="exited with 1: ERROR: 4003" ):
-        with vc.open_tunnel( 18799, "s", popen=popen, ready=ready, sleep=lambda s: None, killpg=killpg_of( kills ), getpgid=own_group ): pass
-    assert kills == [ ( 4242, signal.SIGTERM ) ]
-
-
-def test_a_tunnel_that_never_opens_is_refused_after_the_timeout():
-    popen, ready, kills, _ = tunnel_parts( FakeProc(), ready_after=None )
-    slept = []
-    with pytest.raises( vc.CopierError, match="within 3s" ):
-        with vc.open_tunnel( 18799, "s", popen=popen, ready=ready, sleep=slept.append, timeout=3, killpg=killpg_of( kills ), getpgid=own_group ): pass
-    assert slept == [ 1, 1, 1 ] and kills == [ ( 4242, signal.SIGTERM ) ]
-
-
-def test_an_error_inside_the_block_still_stops_the_group():
-    popen, ready, kills, _ = tunnel_parts( FakeProc() )
-    with pytest.raises( RuntimeError, match="boom" ):
-        with vc.open_tunnel( 18799, "s", popen=popen, ready=ready, sleep=lambda s: None, killpg=killpg_of( kills ), getpgid=own_group ): raise RuntimeError( "boom" )
-    assert kills == [ ( 4242, signal.SIGTERM ) ]
-
-
-def test_the_tunnel_stops_its_group_through_the_shared_helper_with_the_os_defaults():
+def test_the_copier_reaches_the_vm_through_the_shared_access_module():
     import inspect
-    assert vc.stop_process_group is process_group.stop_process_group and not hasattr( vc, "stop_group" )
-    parameters = inspect.signature( vc.open_tunnel ).parameters
-    assert parameters[ "killpg" ].default is os.killpg and parameters[ "getpgid" ].default is os.getpgid
-
-
-def test_port_open_is_the_negation_of_the_shared_port_probe( monkeypatch ):
-    asked = []
-    monkeypatch.setattr( vc, "port_is_free", lambda port: asked.append( port ) or False )
-    assert vc.port_open( 18799 ) is True and asked == [ 18799 ]
+    assert vc.vm_key is vm_access.vm_key and vc.vm_env is vm_access.vm_env and vc.open_tunnel is vm_access.open_tunnel
+    assert inspect.signature( vc.main ).parameters[ "tunnel" ].default is vm_access.open_tunnel
+    assert issubclass( vc.CopierError, vm_access.VmAccessError )
 
 
 # ── the command line ────────────────────────────────────────────────────────
@@ -575,7 +446,7 @@ def test_main_reports_what_it_could_not_reach_and_returns_unreachable( tmp_path,
 
 
 def test_main_with_a_tunnel_that_fails_returns_unreachable( tmp_path ):
-    def broken( port, script, env ): raise vc.CopierError( "the tunnel exited with 1" )
+    def broken( port, script, env ): raise vm_access.VmAccessError( "the tunnel exited with 1" )
     code, text = run_main( tmp_path, tunnel=broken )
     assert code == vc.EXIT_UNREACHABLE and "the tunnel exited with 1" in text
 
@@ -626,12 +497,6 @@ def test_under_cron_the_gcp_project_is_read_from_cloud_run_env_and_handed_to_the
     assert code == vc.EXIT_OK, text
     assert runner.seen[ 0 ][ 1 ] == "run"
     assert tunnels[ 0 ][ 2 ] == "from-file"
-
-
-def test_the_tunnel_hands_its_environment_to_the_script():
-    popen, ready, kills, started = tunnel_parts( FakeProc() )
-    with vc.open_tunnel( 18799, "s", { "LUPIN_GCP_PROJECT_ID": "p" }, popen=popen, ready=ready, sleep=lambda s: None, killpg=killpg_of( kills ), getpgid=own_group ): pass
-    assert started[ 0 ][ 1 ][ "env" ] == { "LUPIN_GCP_PROJECT_ID": "p" }
 
 
 def test_the_switch_is_the_jobs_cron_switch_so_run_now_and_cron_read_the_same_line():
