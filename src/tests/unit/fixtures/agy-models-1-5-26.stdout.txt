@@ -1,0 +1,25 @@
+auto	Gemini Pro Next
+gemini-flash-next	Gemini Flash Next
+gemini-pro-coordinator	Gemini Pro Orchestrator
+gemini-4-neon-xhigh	Gemini 4 Neon (XHigh)
+gemini-4-neon-high	Gemini 4 Neon (High)
+gemini-4-neon-medium	Gemini 4 Neon (Medium)
+gemini-4-neon-low	Gemini 4 Neon (Low)
+hydrogen-l-tf-xhigh	Gemini 4 Hydrogen (XHigh)
+hydrogen-l-tf-high	Gemini 4 Hydrogen (High)
+hydrogen-l-tf-medium	Gemini 4 Hydrogen (Medium)
+hydrogen-l-tf-low	Gemini 4 Hydrogen (Low)
+gemini-3.5-flash-lite	Gemini 3.5 Flash Lite
+fable-5.2-max	Claude Fable 5.2 (Max)
+fable-5.2-xhigh	Claude Fable 5.2 (XHigh)
+fable-5.2-high	Claude Fable 5.2 (High)
+fable-5.2-medium	Claude Fable 5.2 (Medium)
+fable-5.2-low	Claude Fable 5.2 (Low)
+fable-5.1-max	Claude Fable 5.1 (Max)
+fable-5.1-high	Claude Fable 5.1 (High)
+fable-5.1-medium	Claude Fable 5.1 (Medium)
+fable-5.1-low	Claude Fable 5.1 (Low)
+opus-5.5-max	Claude Opus 5.5 (Max)
+opus-5.5-high	Claude Opus 5.5 (High)
+opus-5.5-medium	Claude Opus 5.5 (Medium)
+opus-5.5-low	Claude Opus 5.5 (Low)

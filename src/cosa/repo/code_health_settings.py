@@ -67,6 +67,7 @@ NEED_WRITER_MODEL_KEY = "symindex need writer model"
 SECOND_MODEL_KEY  = "reuse need second model"
 DAILY_BUDGET_KEY  = "duplicate check daily call budget"
 PURPOSE_AGY_MODEL_KEY = "symindex purpose writer agy model"
+AGY_JUDGE_MODEL_KEY   = "duplicate check agy judge model"
 
 
 class CodeHealthSettingError( ValueError ):
