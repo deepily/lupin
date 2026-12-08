@@ -470,7 +470,7 @@ test( "_epicGroupIdSlug: non-id-safe characters become dashes", () => {
 test( "renderEpicBoardTable: the shared six-cell schema — and owner is still deliberately absent", () => {
   const ui = newUI();
   const html = ui.renderEpicBoardTable( ui.groupTasksByEpic( [ R_SEAL_A ] ), {} );
-  for ( const col of [ "task-col-id", "task-col-title", "task-col-class", "task-col-status",
+  for ( const col of [ "task-col-id", "task-col-title", "task-col-created", "task-col-status",
                        "task-col-priority", "task-col-disclose" ] ) {
     assert.ok( html.includes( col ), `the epic board must render ${col}` );
   }

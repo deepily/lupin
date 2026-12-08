@@ -346,7 +346,7 @@ function bootMultiplexer(): void {
   // Row 802c94d3 — the same fetch carries `podcast_auto_play_here_on_finish`. A finished podcast starts in the Play Here
   // player by itself when it is true. It is off until the answer lands (a failed fetch leaves it off), like the other flags.
   const podcastAutoplayConfig = { enabled: false };
-  apiClient.get<{
+  const clientConfigApplied = apiClient.get<{
     tts_preview_enabled?                 : boolean;
     tts_preview_min_chars?               : number;
     tts_urgent_floor_fraction?           : number;
@@ -970,6 +970,7 @@ function bootMultiplexer(): void {
   // the WS transports; it polls /api/tasks on its own 60s timer.
   const taskListRenderer = createTaskListRenderer({
     eventBus,
+    appTimezoneFn,
     // Phase 2 — the fleet store supplies the owner-reassignment roster (active
     // personas, Sam included — Q5) from the SAME source the fleet-status card uses.
     stores : {
@@ -1012,6 +1013,7 @@ function bootMultiplexer(): void {
   // mount, off the WS transports.
   const holdingAreaRenderer = createHoldingAreaRenderer({
     eventBus,
+    appTimezoneFn,
     store : stores.holdingArea,
     // Parity A-2 #0 — the row mic's dictation upload.
     getAuthToken : readCachedAccessToken,
@@ -1047,6 +1049,7 @@ function bootMultiplexer(): void {
 
   const epicBoardRenderer = createEpicBoardRenderer({
     eventBus,
+    appTimezoneFn,
     store     : stores.taskList,
     storiesFn : () => stores.epicStories.stories(),
     // Parity A-2 #9 — the row mic's dictation upload, as on the other two panes.
@@ -1066,6 +1069,12 @@ function bootMultiplexer(): void {
   // where legacy showed the story immediately. Boot is still not blocked; the
   // load simply now has a consumer.
   void epicStoriesLoaded.then( () => epicBoardRenderer.repaint() );
+  // Rows painted before the server zone arrived show UTC; repaint them in the zone (row 43b5d3d0).
+  void clientConfigApplied.then( () => {
+    taskListRenderer.repaint();
+    holdingAreaRenderer.repaint();
+    epicBoardRenderer.repaint();
+  } );
 
   // Background jobs (row d540113f): Rick's ruling puts the accordion in this client, right after
   // the Epic Board. Row c80ef763: the list also carries each job's on/off switch, so it takes its own fetch of

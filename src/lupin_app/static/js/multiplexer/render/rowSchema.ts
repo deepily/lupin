@@ -30,8 +30,8 @@ import { ownLookup } from "../shared/ownLookup";
  * Line one is always visible. Lines two and three show only when the row's disclosure is opened.
  */
 export const ROW_SCHEMA = {
-  line1 : [ "id", "title", "class", "status", "priority" ],
-  line2 : [ "blocked", "chase", "accountable", "filer", "project" ],
+  line1 : [ "id", "title", "created", "status", "priority" ],
+  line2 : [ "class", "blocked", "chase", "accountable", "filer", "project" ],
   line3 : [ "detail", "actions" ],
 } as const;
 
@@ -45,6 +45,7 @@ export type RowField =
 export const ROW_FIELD_LABELS: Readonly<Record<RowField, string>> = {
   id          : "ID",
   title       : "Title",
+  created     : "Created",
   class       : "Class",
   status      : "Status",
   priority    : "Priority",

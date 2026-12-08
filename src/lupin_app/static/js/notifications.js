@@ -44,14 +44,15 @@ const DELETE_HANDLERS = {
 // drift this whole change exists to remove. A prototype getter is visible to every
 // caller and every harness, and there is nothing to keep in step.
 const ROW_SCHEMA = {
-    line1 : [ "id", "title", "class", "status", "priority" ],
-    line2 : [ "blocked", "chase", "accountable", "filer", "project" ],
+    line1 : [ "id", "title", "created", "status", "priority" ],
+    line2 : [ "class", "blocked", "chase", "accountable", "filer", "project" ],
     line3 : [ "detail", "actions" ]
 };
 
 const ROW_FIELD_LABELS = {
     id          : "ID",
     title       : "Title",
+    created     : "Created",
     class       : "Class",
     status      : "Status",
     priority    : "Priority",
@@ -11781,6 +11782,25 @@ class NotificationsUI {
     }
 
     /**
+     * Formats a row's created timestamp as the shortest readable date and time.
+     *
+     * Reads like "Dec 8 10:48" in the server's zone. The year shows only when it is not the current one.
+     * Without a server zone the time is in UTC and says so. A missing or unparseable value gives a dash.
+     */
+    _formatTaskCreated( iso, nowMs = Date.now() ) {
+        const date = new Date( iso || "" );
+        if ( Number.isNaN( date.getTime() ) ) return "—";
+        const format = new Intl.DateTimeFormat( "en-US", {
+            timeZone: this._displayZone(), hourCycle: "h23",
+            year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"
+        } );
+        const partsOf = at => Object.fromEntries( format.formatToParts( at ).map( p => [ p.type, p.value ] ) );
+        const stamp   = partsOf( date );
+        const year    = stamp.year === partsOf( new Date( nowMs ) ).year ? "" : ` ${stamp.year}`;
+        return `${stamp.month} ${stamp.day}${year} ${stamp.hour}:${stamp.minute}${this._zoneLabel()}`;
+    }
+
+    /**
      * Groups tasks by owner persona, with unowned tasks in a last Unassigned group.
      *
      * Within a group tasks sort by priority, then status, then title. Touches no DOM.
@@ -12148,6 +12168,7 @@ class NotificationsUI {
             // geometry value is 0 under happy-dom, while computed styles read back fine),
             // so whether the clamp actually binds is measurable ONLY in a real browser.
             title       : { html: `<span class="task-title">${this.escapeHtml( this._taskTitleLabel( task ) )}</span>`, cls: "" },
+            created     : { html: this.escapeHtml( this._formatTaskCreated( task.created_ts ) ), cls: "" },
             class       : { html: `<span class="task-class-badge task-class-${classSlug}">${this.escapeHtml( itemClass )}</span>`, cls: "" },
             status      : { html: `<span class="task-status-dot"></span>${statusWord}${parkedBadge}`, cls: "" },
             priority    : { html: this.escapeHtml( this._taskCellOrDash( task.priority ) ), cls: prioClass ? " " + prioClass : "" },

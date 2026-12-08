@@ -144,6 +144,38 @@ export function formatDateKey(ts: number, appTimezone?: string): string {
 }
 
 /**
+ * Format an ISO timestamp as the shortest readable date and time, such as "Dec 8 10:48".
+ *
+ * Requires:
+ *   - `iso` is an ISO-8601 string with an offset, or empty / null / undefined
+ *   - `nowMs` is the current time as a ms epoch
+ *
+ * Ensures:
+ *   - the display zone decides both the clock and the year, with " UTC" appended when no server zone is set
+ *   - the year appears only when it differs from the year of `nowMs`
+ *   - a missing or unparseable `iso` → "—"
+ */
+/* c8 ignore next */ // tsx phantom-branch artifact on function declaration line.
+export function formatShortStamp(iso: string | null | undefined, appTimezone: string | null | undefined, nowMs: number): string {
+  const date = new Date(iso || "");
+  if (Number.isNaN(date.getTime())) return "—";
+  const format = new Intl.DateTimeFormat("en-US", {
+    timeZone  : displayZone(appTimezone),
+    hourCycle : "h23",
+    year      : "numeric",
+    month     : "short",
+    day       : "numeric",
+    hour      : "2-digit",
+    minute    : "2-digit",
+  });
+  const partsOf = (at: Date): Record<string, string> =>
+    Object.fromEntries(format.formatToParts(at).map((p) => [p.type, p.value]));
+  const stamp = partsOf(date);
+  const year  = stamp.year === partsOf(new Date(nowMs)).year ? "" : ` ${stamp.year}`;
+  return `${stamp.month} ${stamp.day}${year} ${stamp.hour}:${stamp.minute}${zoneLabel(appTimezone)}`;
+}
+
+/**
  * Format the elapsed duration between two epoch ms timestamps for human display.
  *
  * Phase 6a Pass 2 F24 — Genuinely New formatter (sibling of formatHM/formatDateKey).

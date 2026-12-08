@@ -127,6 +127,8 @@ export interface TaskListHoldingAreaLike {
 export interface TaskListRenderer {
   mount( root: HTMLElement ): void;
   unmount(): void;
+  /** Repaint held rows without stamping the updated time, for when the server zone arrives. */
+  repaint(): void;
   forceRenderForTesting(): void;
 }
 
@@ -136,6 +138,8 @@ export interface TaskListRenderer {
  * The bus and the stores are required. The lookup, ticket post, request store and recorder hooks are optional.
  */
 export interface TaskListRendererOptions {
+  /** The server's time zone for each row's created time; undefined shows labelled UTC. */
+  appTimezoneFn? : () => string | undefined;
   eventBus   : EventBus;
   stores     : TaskListRendererStores;
   /** Test injection — the clock for the "updated" stamp. Defaults to `new Date()`. */
@@ -189,6 +193,7 @@ class TaskListRendererImpl implements TaskListRenderer {
   private readonly postTicket   : ( ( payload: NewTicketPayload ) => Promise<NewTicketTransportResult> ) | null;
   private readonly requestStore : RequestBoardStoreLike | null;
   private requests : RequestPaneWiring | null = null;
+  private readonly appTimezoneFn : () => string | undefined;
   private readonly unsubscribers: Array<() => void> = [];
 
   private root      : HTMLElement | null = null;
@@ -254,6 +259,7 @@ class TaskListRendererImpl implements TaskListRenderer {
    */
   constructor( opts: TaskListRendererOptions ) {
     this.bus    = opts.eventBus;
+    this.appTimezoneFn = opts.appTimezoneFn ?? ( () => undefined );
     this.stores = opts.stores;
     /* c8 ignore next */ // production-default fallback: `new Date()` is the runtime clock; tests inject a fixed-date fn.
     this.nowDateFn = opts.nowDateFn ?? ( () => new Date() );
@@ -461,6 +467,12 @@ class TaskListRendererImpl implements TaskListRenderer {
   /**
    * Repaints the list from the store at once, stamping the updated time; used by tests.
    */
+  repaint(): void {
+    // Before the first answer there are no rows to repaint, and painting would report an outage.
+    if ( this.mounted && this.stores.taskList.composite() !== null ) this.renderFromStore( false );
+  }
+
+  /** Repaints from the store at once, stamping the updated time; used by tests. */
   forceRenderForTesting(): void {
     if ( this.mounted ) this.renderFromStore( true );
   }
@@ -528,7 +540,7 @@ class TaskListRendererImpl implements TaskListRenderer {
       this.container.replaceChildren( messageEl( "task-list", "task-list-empty", "No tasks match the selected statuses — press All to see the whole list." ) );
     } else {
       const model = groupTasksByOwner( shownTasks );
-      this.paintRows( renderTaskListTable( model, undefined, loadCollapsedOwners(), this.reassignTargets() ) );
+      this.paintRows( renderTaskListTable( model, undefined, loadCollapsedOwners(), this.reassignTargets(), this.appTimezoneFn() ) );
     }
 
     if ( stampUpdated ) this.stampUpdated();
@@ -607,7 +619,7 @@ class TaskListRendererImpl implements TaskListRenderer {
     if ( task === null || this.container === null ) return;
 
     const model = groupTasksByOwner( [ task ] );
-    this.paintRows( renderTaskListTable( model, undefined, loadCollapsedOwners(), this.reassignTargets() ) );
+    this.paintRows( renderTaskListTable( model, undefined, loadCollapsedOwners(), this.reassignTargets(), this.appTimezoneFn() ) );
     this.setCountText( "Live: 1" );
   }
 
@@ -722,7 +734,7 @@ class TaskListRendererImpl implements TaskListRenderer {
 
     if ( this.lastGoodTasks !== null && this.lastGoodTasks.length > 0 ) {
       const model = groupTasksByOwner( this.lastGoodTasks );
-      this.paintRows( indicator, renderTaskListTable( model, undefined, loadCollapsedOwners(), this.reassignTargets() ) );
+      this.paintRows( indicator, renderTaskListTable( model, undefined, loadCollapsedOwners(), this.reassignTargets(), this.appTimezoneFn() ) );
       this.setCountText( taskListCountText( this.lastGoodTasks, this.nowDateFn().getTime() ) );
     } else {
       this.container.replaceChildren( indicator, messageEl( "task-list", "task-list-empty", "No tasks loaded yet." ) );
