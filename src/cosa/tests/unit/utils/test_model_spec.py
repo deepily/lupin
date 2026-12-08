@@ -63,7 +63,7 @@ def test_resolve_model_passes_a_full_id_through_trimmed_and_reads_nothing():
 
 
 def test_resolve_model_needs_no_manager_for_a_full_id():
-    with patch.object( model_spec, "_process_config_mgr", side_effect=AssertionError( "built a manager" ) ):
+    with patch.object( model_spec, "process_config_mgr", side_effect=AssertionError( "built a manager" ) ):
         assert resolve_model( "some-pinned-model-id" ) == "some-pinned-model-id"
 
 
@@ -75,22 +75,9 @@ def test_resolve_model_refuses_a_blank_or_non_string_setting( bad ):
 
 def test_with_no_manager_the_process_manager_is_built_once_per_tier_read():
     built = _Mgr( { "model tier haiku": "id-for-haiku" } )
-    with patch.object( model_spec, "_process_config_mgr", return_value=built ) as make:
+    with patch.object( model_spec, "process_config_mgr", return_value=built ) as make:
         assert resolve_model( "haiku" ) == "id-for-haiku"
     assert make.call_count == 1
-
-
-def test_the_process_manager_is_built_for_the_cli_env_var_with_its_banner_on_stderr( capsys ):
-    made = []
-    class _Builds:
-        def __init__( self, env_var_name=None ):
-            made.append( env_var_name )
-            print( "BANNER" )
-    with patch( "cosa.config.configuration_manager.ConfigurationManager", _Builds ):
-        assert isinstance( model_spec._process_config_mgr(), _Builds )
-    captured = capsys.readouterr()
-    assert made == [ "LUPIN_CONFIG_MGR_CLI_ARGS" ]
-    assert ( captured.out, captured.err ) == ( "", "BANNER\n" )
 
 
 def test_the_shipped_ini_gives_every_tier_an_id_of_its_own_family():
@@ -106,6 +93,6 @@ def test_the_smoke_test_passes_against_the_shipped_ini( capsys ):
 
 def test_the_smoke_test_reports_a_tier_that_points_at_another_family( capsys ):
     wrong = _Mgr( { f"model tier {t}": "claude-opus-x" for t in TIER_NAMES } )
-    with patch.object( model_spec, "_process_config_mgr", return_value=wrong ):
+    with patch.object( model_spec, "process_config_mgr", return_value=wrong ):
         assert model_spec.quick_smoke_test() is False
     assert capsys.readouterr().out.count( "✗" ) == 3

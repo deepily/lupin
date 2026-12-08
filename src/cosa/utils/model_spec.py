@@ -7,23 +7,9 @@ Moving a tier to a newer model is then a one-line INI edit. A full id is passed 
 for the few roles that must stay on one model.
 """
 
-import contextlib
-import sys
+from cosa.config.app_timezone import process_config_mgr
 
 TIER_NAMES = ( "haiku", "sonnet", "opus", "fable" )
-
-
-def _process_config_mgr():
-    """
-    Build the process's own ConfigurationManager.
-
-    Ensures:
-        - returns a ConfigurationManager for LUPIN_CONFIG_MGR_CLI_ARGS
-        - its start-up banner goes to stderr, never stdout
-    """
-    from cosa.config.configuration_manager import ConfigurationManager
-    with contextlib.redirect_stdout( sys.stderr ):
-        return ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
 
 
 def tier_model_id( tier, config_mgr=None ):
@@ -43,7 +29,7 @@ def tier_model_id( tier, config_mgr=None ):
     """
     name = tier.strip().lower()
     if name not in TIER_NAMES: raise ValueError( f"unknown model tier '{tier}'; expected one of {', '.join( TIER_NAMES )}" )
-    if config_mgr is None: config_mgr = _process_config_mgr()
+    if config_mgr is None: config_mgr = process_config_mgr( None )
     return config_mgr.get_required( f"model tier {name}", silent=True ).strip()
 
 
@@ -79,7 +65,7 @@ def quick_smoke_test():
     """
     import cosa.utils.util as du
     du.print_banner( "model_spec smoke test", prepend_nl=True )
-    config_mgr = _process_config_mgr()
+    config_mgr = process_config_mgr( None )
     passed     = True
     for tier in TIER_NAMES:
         model_id = resolve_model( tier, config_mgr )

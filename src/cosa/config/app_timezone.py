@@ -4,6 +4,8 @@ The one reader of the `app timezone` key.
 The zone comes from configuration and from nowhere else. Nothing here offers a default.
 No caller may supply one. A key that is missing, blank or not an IANA zone name stops the caller.
 """
+import contextlib
+import sys
 import zoneinfo
 
 APP_TIMEZONE_KEY             = "app timezone"
@@ -88,14 +90,15 @@ def process_config_mgr( started_config_mgr ):
 
     Ensures:
         - Returns started_config_mgr unchanged when it is not None
-        - Otherwise returns the process ConfigurationManager
+        - Otherwise returns the process ConfigurationManager, with its start-up banner on stderr, never stdout
 
     Raises:
         - ValueError if it is None and no configuration is loaded
     """
     if started_config_mgr is not None: return started_config_mgr
     from cosa.config.configuration_manager import ConfigurationManager
-    return ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
+    with contextlib.redirect_stdout( sys.stderr ):
+        return ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
 
 
 def get_arbiter_journal_timezone( config_mgr ) -> str:
