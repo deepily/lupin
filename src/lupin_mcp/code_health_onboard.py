@@ -1,8 +1,8 @@
 """
 Onboard a repository to the code-health services, as the abstraction plan describes.
 
-Run it from Lupin's main checkout. A person or a manager runs it, and it never installs cron lines.
-lupin_mcp.code_health_offboard undoes it:
+lupin_mcp.code_health_offboard undoes it.
+Run it from Lupin's main checkout. A person or a manager runs it, and it never installs cron lines:
 
     python -m lupin_mcp.code_health_onboard <name> --owner <persona> --manager <persona> --jev-token-limit <tokens> --ceiling <calls>
 
