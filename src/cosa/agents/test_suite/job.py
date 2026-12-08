@@ -1146,7 +1146,9 @@ class TestSuiteJob( AgenticJobBase ):
             now_local  = datetime.now( ZoneInfo( "America/New_York" ) )
             timestamp  = now_local.strftime( "%Y.%m.%d-at-%H:%M-%Z" )
             suites_str = "-".join( self.test_types )
-            report_rel = f"test-suite/{timestamp}-{suites_str}-results.md"
+            # The run id keeps two runs that finish in the same minute apart.
+            file_stem  = f"{timestamp}-{suites_str}-{self.id_hash.split( '::' )[ 0 ]}"
+            report_rel = f"test-suite/{file_stem}-results.md"
             report_abs = f"{io_base}/{report_rel}"
 
             # Name the scope in the header when the run was FILTERED (row f3beb6d5):
@@ -1242,7 +1244,7 @@ class TestSuiteJob( AgenticJobBase ):
                         fd_copy[ "suite" ] = suite_type
                         snapshot[ "failures" ].append( fd_copy )
 
-                snapshot_rel = f"test-suite/{timestamp}-{suites_str}-remediation.json"
+                snapshot_rel = f"test-suite/{file_stem}-remediation.json"
                 snapshot_abs = f"{io_base}/{snapshot_rel}"
                 pathlib.Path( snapshot_abs ).write_text(
                     json.dumps( snapshot, indent=2 )
