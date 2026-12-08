@@ -195,3 +195,13 @@ def test_remove_keys_from_disk_removes_every_definition_and_writes_nothing_for_n
     assert ini.read_text() == "[a]\nkeep = 1\n[b]\ngone too = 4\n"
     stamp = os.stat( ini ).st_ino
     assert ini_io.remove_keys_from_disk( str( ini ), [ "absent" ] ) == 0 and os.stat( ini ).st_ino == stamp
+
+
+def test_a_repo_onboarded_with_part_settings_leaves_compose_alone_both_ways( world ):   # noqa: F811
+    lupin, demo = world
+    before = _snapshot( lupin )
+    assert _onboard( lupin, argv=ARGS + ( "--part", "settings", "--checkout", str( demo ) ) )[ 0 ] == ob.EXIT_OK
+    rc, out = _off( lupin, "--part", "settings" )
+    assert rc == ob.EXIT_OK and ob.COMPOSE_REL + "\n" not in out.split( "next:" )[ 0 ], out
+    after = _snapshot( lupin )
+    assert [ rel for rel in before if before[ rel ] != after[ rel ] ] == []
