@@ -5,6 +5,7 @@ No test opens a real tunnel, calls gcloud or reaches a server.
 """
 import io
 import os
+import pathlib
 import signal
 import socket
 import subprocess
@@ -12,6 +13,7 @@ import subprocess
 import pytest
 
 from cosa.utils import process_group
+from lupin_mcp import daily_test_promotion as dtp
 from lupin_mcp import vm_access as va
 from tests.helpers.vm_access_fakes import marked, runner_answering
 
@@ -201,3 +203,28 @@ def test_vm_state_reads_the_status_through_the_real_vm_script( tmp_path, word, e
                                       runner_answering( raises=subprocess.TimeoutExpired( "vm.sh", 60 ) ) ] )
 def test_vm_state_is_none_when_the_state_cannot_be_read( runner ):
     assert va.vm_state( "vm.sh", { }, runner ) is None
+
+
+# ── the one vm-status parser ────────────────────────────────────────────────
+
+# stdout of a real `lupin-vm.sh vm-status` on 2026-12-08, with the project id replaced and nothing else
+REAL_OUTPUT = ( pathlib.Path( __file__ ).parent.parent / "fixtures" / "vm-status-running-2026.12.08.txt" ).read_text( encoding="utf-8" )
+LOG_ONLY    = REAL_OUTPUT.splitlines( keepends=True )[ 0 ]          # the script's echo of its command, with no status after it
+
+
+@pytest.mark.parametrize( "returncode, stdout, expected", [ ( 0, REAL_OUTPUT, "RUNNING" ), ( 0, REAL_OUTPUT.replace( "RUNNING", "suspended" ), "SUSPENDED" ),
+                                                            ( 1, REAL_OUTPUT, None ), ( 0, LOG_ONLY, None ), ( 0, "", None ) ],
+                          ids=[ "running", "lower-case", "failed-call", "echo-line-only", "empty" ] )
+def test_the_vm_status_parser_and_both_its_readers_agree_on_real_output( returncode, stdout, expected ):
+    promotion = dtp.Vm( "/r", lambda argv, timeout: ( returncode, stdout, "" ) )
+    promotion.record = lambda *args: None
+    assert va.parse_vm_state( returncode, stdout ) == expected
+    assert va.vm_state( "vm.sh", { }, runner_answering( returncode=returncode, stdout=stdout ) ) == expected
+    assert promotion.power() == expected
+
+
+def test_a_status_call_with_no_status_word_is_recorded_as_failed():
+    recorded  = [ ]
+    promotion = dtp.Vm( "/r", lambda argv, timeout: ( 0, LOG_ONLY, "" ) )
+    promotion.record = lambda *args: recorded.append( args[ 0 ] )
+    assert promotion.power() is None and recorded == [ "status" ]

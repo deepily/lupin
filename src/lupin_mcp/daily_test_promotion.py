@@ -56,6 +56,7 @@ from lupin_mcp import duplicate_check_filing as filing
 from lupin_mcp import job_summary as js
 from lupin_mcp.persona_normalization import canonical_persona_key
 from lupin_mcp.reuse_harness import commands
+from lupin_mcp.vm_access import parse_vm_state
 from cosa.rest.task_store_rules import filer_created_by
 
 JOB            = "test-promotion"
@@ -210,9 +211,7 @@ class Vm:
 
     def power( self ):
         """Ensures: returns the upper-case instance state word, or None when it cannot be read."""
-        code, out = self.call( "status", "vm-status", good=lambda code, out: code == 0 and bool( out.split() ) )
-        words = out.split()
-        return words[ -1 ].upper() if code == 0 and words else None
+        return parse_vm_state( *self.call( "status", "vm-status", good=lambda code, out: parse_vm_state( code, out ) is not None ) )
 
     def start( self ):
         """Ensures: returns True when vm-start finished with exit 0."""
