@@ -294,3 +294,69 @@ class TestEngineMethod:
             engine = PredictionEngine( config_mgr=_Cfg() )
             assert engine.three_way_enabled is True and engine.recency_half_life_days == 21.0
         finally: PredictionEngine.reset()
+
+
+# ---- the counted prior --------------------------------------------------------------------------
+
+def test_the_prior_without_the_counted_argument_is_what_it_was():
+    """Literals taken from the function before the argument existed."""
+    cases = [ _case( "a", "yes", days_ago=1 ), _case( "b", "no [comment: wait]", days_ago=3 ), _case( "c", "neither", days_ago=10 ), _case( "d", "yes [comment: only the old]" ) ]
+    prior, sizes = tw.backoff_prior( _ask(), cases, HL )
+    assert prior == { "yes": 0.5293424943685845, "no": 0.2658478833453447, "neither": 0.20480962228607064 }
+    assert sizes == { "overall": 4, "project": 4, "family": 0 }
+
+
+def test_counted_yes_no_follows_the_recommendation_level_and_the_comment_share():
+    cases = ( [ _case( f"n{i}", "no [comment: not now]", recommendation="no" ) for i in range( 6 ) ]
+              + [ _case( f"y{i}", "yes", recommendation="yes" ) for i in range( 3 ) ] )
+    against = tw.counted_prior_forecast( _ask( recommendation="no" ), cases, HL )
+    towards = tw.counted_prior_forecast( _ask( recommendation="yes" ), cases, HL )
+    assert ( against[ "value" ], against[ "condition_applies" ] ) == ( "no", True )
+    assert ( towards[ "value" ], towards[ "condition_applies" ] ) == ( "yes", False )
+    assert tw.backoff_prior( _ask( recommendation=None ), cases, HL, counted=True )[ 1 ][ "recommendation" ] == 0
+
+
+def test_counted_yes_no_leaves_out_the_ask_itself_and_every_later_answer():
+    earlier = [ _case( "a", "yes", days_ago=1, recommendation=None ) ]
+    later   = [ _case( f"l{i}", "no", days_ago=-1, recommendation=None ) for i in range( 20 ) ]
+    ask     = _ask( recommendation=None )
+    assert tw.counted_prior_forecast( ask, earlier + later, HL ) == tw.counted_prior_forecast( ask, earlier, HL )
+    assert tw.counted_prior_forecast( ask, [ _case( "a", "yes", days_ago=1, recommendation=None ) ] + [ dict( c, responded_at=NOON ) for c in later ], HL )[ "value" ] == "no"
+
+
+def _options( *labels ):
+    return { "questions": [ { "header": "H", "question": "Which?", "options": [ { "label": label } for label in labels ] } ] }
+
+
+def _choice( case_id, pick, labels=( "a (Recommended)", "b" ), **over ):
+    return _case( case_id, '{"answers": {"H": "%s"}}' % pick, response_type="multiple_choice", response_options=_options( *labels ), **over )
+
+
+def _choice_ask( *labels, **over ):
+    return _ask( response_type="multiple_choice", response_options=_options( *labels ), **over )
+
+
+def test_counted_choice_picks_the_slot_he_usually_takes():
+    mostly_second = [ _choice( f"c{i}", "b" ) for i in range( 3 ) ]
+    assert tw.counted_prior_forecast( _choice_ask( "x (Recommended)", "y" ), mostly_second, HL ) == { "answers": { "H": "y" } }
+    assert tw.counted_prior_forecast( _choice_ask( "x (Recommended)", "y" ), [], HL ) == { "answers": { "H": "x (Recommended)" } }
+
+
+def test_counted_choice_lets_the_family_outweigh_the_rest():
+    others = [ _choice( f"o{i}", "a (Recommended)" ) for i in range( 3 ) ]
+    family = [ _choice( f"f{i}", "b", title="Same" ) for i in range( 4 ) ]
+    assert tw.counted_prior_forecast( _choice_ask( "x (Recommended)", "y", title="Same" ), others + family, HL )[ "answers" ] == { "H": "y" }
+    assert tw.counted_prior_forecast( _choice_ask( "x (Recommended)", "y", title="Other" ), others + family[ :2 ], HL )[ "answers" ] == { "H": "x (Recommended)" }
+
+
+def test_counted_choice_counts_only_the_owners_earlier_human_answers():
+    bad = [ _choice( "late", "b", days_ago=-1 ), _choice( "open", "b", responded_at=None ), _choice( "proxy", "b", answer_source="proxy" ),
+            _case( "yn", "yes" ), _choice( "typed", "b", labels=() ), dict( _choice( "junk", "b" ), decision_value="not json" ),
+            dict( _choice( "otherfield", "b" ), decision_value='{"answers": {"Z": "b"}}' ) ]
+    assert tw.counted_prior_forecast( _choice_ask( "x", "y" ), bad, HL )[ "answers" ] == { "H": "x" }
+    assert tw.counted_prior_forecast( _choice_ask(), bad, HL ) == { "answers": {} }
+
+
+def test_the_counted_prior_refuses_a_free_text_card():
+    with pytest.raises( ValueError, match="open_ended" ):
+        tw.counted_prior_forecast( _ask( response_type="open_ended" ), [], HL )
