@@ -193,6 +193,37 @@ def agy_version( agy_bin=DEFAULT_AGY_BIN, runner=None ):
     return lines[ 0 ].strip()
 
 
+def agy_models( agy_bin=DEFAULT_AGY_BIN, runner=None ):
+    """
+    Ask agy which model names it accepts.
+
+    Requires:
+        - agy_bin is a command name on the search path, or a path to the binary
+        - runner (optional) is a subprocess.run-compatible callable
+
+    Ensures:
+        - returns the names in agy's order, one for each stdout line holding a name, a tab and a label
+
+    Raises:
+        - AgyCallError if agy cannot be started, exits non-zero, times out, or names no model
+    """
+    runner = runner if runner is not None else subprocess.run
+
+    try:
+        result = runner( [ agy_bin, "models" ], capture_output=True, text=True, timeout=60 )
+    except subprocess.TimeoutExpired:
+        raise AgyCallError( "agy models timed out after 60s" )
+    except OSError as error:
+        raise AgyCallError( f"agy models could not be started: {error}" )
+
+    if result.returncode != 0:
+        raise AgyCallError( f"agy models failed: exit={result.returncode}, stderr={( result.stderr or '' )[ :500 ]}" )
+    names = [ line.split( "\t" )[ 0 ].strip() for line in ( result.stdout or "" ).splitlines() if "\t" in line ]
+    if not names: raise AgyCallError( "agy models named no model" )
+
+    return names
+
+
 def build_argv( *, model, timeout_seconds, effort=None, agent=None, agy_bin=DEFAULT_AGY_BIN ):
     """
     Build the agy print-mode command line for one call.

@@ -4,6 +4,7 @@ import json
 import re
 
 from cosa.orchestration.agy import runtime as agy_runtime
+from cosa.repo import code_health_settings as chs
 from cosa.repo.doc_lint import harness_runner, model_transport
 from cosa.repo.duplicate_check import blind, errors as err, extract, ledger_reuse
 
@@ -217,24 +218,46 @@ class AgyBackend:
     Ensures:
         - building one pins the binary through model_transport.configure_agy, so every later call of the process goes to agy
         - name is "agy", server_label is "agy:<agy version>" and temperature_record is "unsettable:agy"
+        - with models given, a call for one of its keys goes to the agy name it maps to, and server_label ends ":<those names>"
     """
 
     name               = "agy"
     temperature_record = "unsettable:agy"
 
-    def __init__( self, agy_bin=agy_runtime.DEFAULT_AGY_BIN, runner=None, who="the agy judge backend" ):
+    def __init__( self, agy_bin=agy_runtime.DEFAULT_AGY_BIN, runner=None, who="the agy judge backend", models=None ):
         """
         Pin the agy binary and switch the process's model calls to it.
 
         Requires:
             - who names the caller in the refusal a later call raises when the transport has moved off agy
+            - models is None, or { model id the caller asks for : the agy name it is sent as }
 
         Raises:
             - ValueError naming the binary when it is not usable, from configure_agy
+            - ValueError when agy does not list a mapped name, or its list cannot be read; nothing is pinned
         """
+        self.models = dict( models or {} )
+        if self.models: self._require_listed( agy_bin, runner )     # before the pin: asking agy anything can start its updater
         self.binding      = model_transport.configure_agy( agy_bin, runner=runner )
-        self.server_label = f"agy:{model_transport.AGY_VERSION}"
+        self.server_label = ":".join( [ f"agy:{model_transport.AGY_VERSION}", *sorted( set( self.models.values() ) ) ] )
         self.who          = who
+
+    def _require_listed( self, agy_bin, runner ):
+        """
+        Refuse a mapped agy name that agy does not list, before any model call.
+
+        Requires:
+            - self.models is not empty
+
+        Raises:
+            - ValueError naming the unknown name, the setting that holds it and the names agy lists
+            - ValueError naming the binary when the list cannot be read
+        """
+        try: listed = agy_runtime.agy_models( agy_bin, runner=runner )
+        except agy_runtime.AgyCallError as e: raise ValueError( f"agy binary {agy_bin!r} is not usable: {e}" ) from e
+        for name in self.models.values():
+            if name not in listed:
+                raise ValueError( f"agy does not know the model {name!r}, set by `{chs.AGY_JUDGE_MODEL_KEY}` in lupin-app.ini; `agy models` lists: {', '.join( listed )}" )
 
     def _require_agy( self ):
         """
@@ -264,7 +287,7 @@ class AgyBackend:
             - whatever model_transport.complete raises
         """
         self._require_agy()
-        return await model_transport.complete( model, system_prompt, user_prompt )
+        return await model_transport.complete( self.models.get( model, model ), system_prompt, user_prompt )
 
     def complete_sync( self, model, system_prompt, user_prompt ):
         """
@@ -281,16 +304,17 @@ class AgyBackend:
             - whatever model_transport.complete_sync raises
         """
         self._require_agy()
-        return model_transport.complete_sync( model, system_prompt, user_prompt )
+        return model_transport.complete_sync( self.models.get( model, model ), system_prompt, user_prompt )
 
 
-def backend_for( transport, query_fn=None, agy_bin=agy_runtime.DEFAULT_AGY_BIN, agy_runner=None ):
+def backend_for( transport, query_fn=None, agy_bin=agy_runtime.DEFAULT_AGY_BIN, agy_runner=None, models=None ):
     """
     Build the judge backend of one repo's model transport.
 
     Requires:
         - transport is a value of the repo's `model transport` setting
         - query_fn is passed to the Max-plan backend; agy_bin and agy_runner to the AGY one; query_fn and agy_runner are stand-ins for tests
+        - models is AgyBackend's mapping of model ids to agy names; the Max-plan backend ignores it
 
     Ensures:
         - returns a MaxPlanBackend for "claude" and an AgyBackend for "agy"
@@ -299,7 +323,7 @@ def backend_for( transport, query_fn=None, agy_bin=agy_runtime.DEFAULT_AGY_BIN, 
         - ValueError naming the transport for any other value
     """
     if transport == "claude": return MaxPlanBackend( query_fn )
-    if transport == "agy": return AgyBackend( agy_bin, runner=agy_runner )
+    if transport == "agy": return AgyBackend( agy_bin, runner=agy_runner, models=models )
     raise ValueError( f"no judge backend for the model transport {transport!r}; the transports are {', '.join( model_transport.TRANSPORTS )}" )
 
 

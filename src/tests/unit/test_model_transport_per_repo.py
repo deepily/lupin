@@ -14,6 +14,7 @@ Isolation contract:
 import asyncio
 import json
 import pathlib
+import subprocess
 
 import pytest
 
@@ -40,6 +41,18 @@ class Done:
         self.stderr     = ""
 
 
+# Captured on the test VM on 8 December 2026 with `agy models` (agy 1.5.26); its "Fetching" line goes to stderr.
+AGY_MODELS = ( pathlib.Path( __file__ ).parent / "fixtures" / "agy-models-1-5-26.stdout.txt" ).read_text( encoding="utf-8" )
+
+
+class Failed( Done ):
+    """A finished call that exited 1."""
+
+    def __init__( self ):
+        super().__init__()
+        self.returncode = 1
+
+
 class FakeAgy:
     """Stand-in for subprocess.run that answers as agy does and records every model call."""
 
@@ -49,6 +62,7 @@ class FakeAgy:
 
     def __call__( self, argv, **kwargs ):
         if argv[ 1: ] == [ "--version" ]: return Done( stdout="1.5.25\n" )
+        if argv[ 1: ] == [ "models" ]: return Done( stdout=AGY_MODELS )
         self.calls.append( { "model": argv[ argv.index( "--model" ) + 1 ], "prompt": json.loads( kwargs[ "input" ] )[ "message" ][ "content" ] } )
         result = { "conversation_id": "c-1", "status": "SUCCESS", "response": self.answer, "duration_seconds": 1.0, "num_turns": 1,
                    "usage": { "input_tokens": 1, "output_tokens": 1, "total_tokens": 2 } }
@@ -206,7 +220,7 @@ def test_an_unknown_transport_has_no_backend():
 def test_the_wiring_hands_the_checked_repos_transport_to_the_backend_builder( config, checkout, monkeypatch, value, expected ):
     put_transport( config, value )
     seen = []
-    monkeypatch.setattr( proof_cli.judge, "backend_for", lambda transport: seen.append( transport ) or f"BACKEND-{transport}" )
+    monkeypatch.setattr( proof_cli.judge, "backend_for", lambda transport, models=None: seen.append( transport ) or f"BACKEND-{transport}" )
     wiring = proof_cli.base_wiring( ".", lambda defs: [], 1, object(), root=checkout )
     assert seen == [ expected ] and wiring[ "backend" ] == f"BACKEND-{expected}"
 
@@ -215,9 +229,60 @@ def test_the_wiring_with_an_agy_repo_routes_the_judge_call_to_agy( config, check
     put_transport( config, "agy" )
     fake = FakeAgy( answer="agy ruled" )
     real = judge.backend_for
-    monkeypatch.setattr( proof_cli.judge, "backend_for", lambda transport: real( transport, agy_bin=agy_bin, agy_runner=fake ) )
+    monkeypatch.setattr( proof_cli.judge, "backend_for", lambda transport, models=None: real( transport, agy_bin=agy_bin, agy_runner=fake, models=models ) )
     backend = proof_cli.base_wiring( ".", lambda defs: [], 1, object(), root=checkout )[ "backend" ]
     assert asyncio.run( backend.complete( "gemini-3.5-flash", "s", "u" ) ) == "agy ruled" and len( fake.calls ) == 1
+
+
+def _agy_wiring( config, checkout, monkeypatch, agy_bin, fake ):
+    put_transport( config, "agy" )
+    real = judge.backend_for
+    monkeypatch.setattr( proof_cli.judge, "backend_for", lambda transport, models=None: real( transport, agy_bin=agy_bin, agy_runner=fake, models=models ) )
+    return proof_cli.base_wiring( ".", lambda defs: [], 1, object(), root=checkout )[ "backend" ]
+
+
+def test_the_committed_agy_judge_model_is_the_claude_judges_model_at_medium_effort( config ):
+    assert ( chs.model_id( chs.JUDGE_MODEL_KEY, config ), chs.model_id( chs.AGY_JUDGE_MODEL_KEY, config ) ) == ( "claude-opus-5-5", "opus-5.5-medium" )     # model-literal: pins the committed pair
+
+
+def test_the_agy_wiring_sends_the_judge_model_under_agys_own_name( config, checkout, monkeypatch, agy_bin ):
+    fake    = FakeAgy( answer="ruled" )
+    backend = _agy_wiring( config, checkout, monkeypatch, agy_bin, fake )
+    asked   = chs.model_id( chs.JUDGE_MODEL_KEY, config )
+    assert asyncio.run( backend.complete( asked, "s", "u" ) ) == "ruled"
+    assert backend.complete_sync( asked, "s", "u" ) == "ruled"
+    assert [ c[ "model" ] for c in fake.calls ] == [ "opus-5.5-medium", "opus-5.5-medium" ]
+    assert backend.server_label == "agy:1.5.25:opus-5.5-medium"
+
+
+def test_an_agy_judge_model_agy_does_not_list_fails_at_start_with_no_model_call( config, checkout, monkeypatch, agy_bin ):
+    config.set_config( chs.AGY_JUDGE_MODEL_KEY, "opus-9-typo" )
+    fake = FakeAgy()
+    with pytest.raises( ValueError, match="agy does not know the model 'opus-9-typo'.*duplicate check agy judge model.*opus-5.5-medium" ):
+        _agy_wiring( config, checkout, monkeypatch, agy_bin, fake )
+    assert fake.calls == [] and mt.TRANSPORT == "claude"
+
+
+def test_a_blank_agy_judge_model_is_refused_naming_the_key( config, checkout, monkeypatch, agy_bin ):
+    config.set_config( chs.AGY_JUDGE_MODEL_KEY, "" )
+    with pytest.raises( chs.CodeHealthSettingError, match="duplicate check agy judge model" ):
+        _agy_wiring( config, checkout, monkeypatch, agy_bin, FakeAgy() )
+
+
+@pytest.mark.parametrize( "answer, words", [
+    ( Done( stdout="" ),            "named no model" ),
+    ( Done( stdout="Sign in first\n" ), "named no model" ),
+    ( Failed(),                     "agy models failed: exit=1" ),
+    ( subprocess.TimeoutExpired( "agy", 60 ), "agy models timed out" ),
+    ( OSError( "no such file" ),    "agy models could not be started" ),
+] )
+def test_a_model_list_that_cannot_be_read_fails_at_start( agy_bin, answer, words ):
+    def runner( argv, **kwargs ):
+        if isinstance( answer, BaseException ): raise answer
+        return answer
+    with pytest.raises( ValueError, match=words ):
+        judge.AgyBackend( agy_bin, runner=runner, models={ "stub-judge": "opus-5.5-medium" } )
+    assert mt.TRANSPORT == "claude"
 
 
 def test_the_wiring_refuses_an_unknown_transport( config, checkout ):

@@ -92,3 +92,8 @@ def test_rotated_files_can_be_limited_to_those_closed_before_a_day( tmp_path ):
     assert lm.rotated_files( tmp_path, closed_before="2023-11-15" ) == [ old ]
     assert lm.rotated_files( tmp_path, closed_before="2023-11-14" ) == []
     assert set( lm.rotated_files( tmp_path ) ) == { old, new }
+
+
+def test_two_bindings_that_differ_only_in_the_agy_version_compare_as_one():
+    older, newer = ( f"claude_cli=/bin/claude|agy|agy:{v}:opus-5.5-medium" for v in ( "1.5.25", "1.5.26" ) )
+    assert lm.strip_version( older ) == lm.strip_version( newer ) == "claude_cli=/bin/claude|agy|agy::opus-5.5-medium"
