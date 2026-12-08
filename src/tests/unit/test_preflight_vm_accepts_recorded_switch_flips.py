@@ -111,6 +111,13 @@ def test_a_switch_line_that_disagrees_with_the_record_blocks( repo ):
     assert not accepted( repo )
 
 
+def test_a_recorded_switch_whose_line_says_something_else_blocks( repo ):
+    sw.write_switch( JOB, True, "rick@example.invalid" )
+    sw.write_switch( OTHER, True, "rick@example.invalid" )
+    edit( repo, f"cron job {OTHER} enabled = true", f"cron job {OTHER} enabled = yes" )      # recorded on, line changed to neither git's value nor the record's
+    assert not accepted( repo )
+
+
 def test_a_recorded_line_that_was_removed_blocks( repo ):
     sw.write_switch( OTHER, True, "rick@example.invalid" )
     edit( repo, f"cron job {OTHER} enabled = true\n", "" )
