@@ -123,8 +123,8 @@ def test_a_folder_swapped_after_pinning_cannot_redirect_the_write( world, monkey
     real  = docs_files._resolve_scoped
     calls = []
 
-    def swapping( path, registry ):
-        result = real( path, registry )
+    def swapping( path, registry, **kwargs ):
+        result = real( path, registry, **kwargs )
         calls.append( path )
         if len( calls ) == 2:
             _swap_dir_for_symlink( str( world[ "repo" ] / "docs" / "up" ), str( world[ "outside" ] ) )
@@ -141,8 +141,8 @@ def test_a_folder_swapped_before_pinning_is_refused_and_nothing_is_written( worl
     real  = docs_files._resolve_scoped
     calls = []
 
-    def swapping( path, registry ):
-        result = real( path, registry )
+    def swapping( path, registry, **kwargs ):
+        result = real( path, registry, **kwargs )
         calls.append( path )
         if len( calls ) == 1:
             _swap_dir_for_symlink( str( world[ "repo" ] / "docs" / "up" ), str( world[ "outside" ] ) )
@@ -224,12 +224,12 @@ def test_a_swap_that_is_undone_after_the_pin_still_cannot_land_outside( world, m
     calls = []
     up    = world[ "repo" ] / "docs" / "up"
 
-    def swapping( path, registry ):
+    def swapping( path, registry, **kwargs ):
         calls.append( path )
         if len( calls ) == 2:                      # undo the swap BEFORE this gate looks, so it sees a clean tree
             os.unlink( up )
             os.rename( f"{up}.bak", up )
-        result = real( path, registry )
+        result = real( path, registry, **kwargs )
         if len( calls ) == 1:                      # swap AFTER the first gate, before the pin
             _swap_dir_for_symlink( str( up ), str( world[ "outside" ] ) )
         return result

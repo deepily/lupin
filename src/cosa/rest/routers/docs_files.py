@@ -140,7 +140,7 @@ def _invalidate_scope_registry() -> None:
 register_invalidator( "scope_registry", _invalidate_scope_registry )
 
 
-def _resolve_scoped( path: str, registry: dict ) -> tuple:
+def _resolve_scoped( path: str, registry: dict, writing: bool = False ) -> tuple:
     """
     Resolve a `<project>/<rel>` doc path through every guard the viewer applies.
 
@@ -151,6 +151,7 @@ def _resolve_scoped( path: str, registry: dict ) -> tuple:
     Requires:
         - path is the raw `<project>/<rel>` string (URL-decoding happens here)
         - registry maps scope name -> ScopeConfig (the caller may add built-ins)
+        - writing is True when the caller will write at the path
 
     Ensures:
         - returns ( project_name, scope_cfg, rel_path, full_path ), full_path real
@@ -208,7 +209,7 @@ def _resolve_scoped( path: str, registry: dict ) -> tuple:
             detail      = f"Unknown project: {project_name!r}"
         )
 
-    if not _is_whitelisted_in_scope( scope_cfg, rel_path ):
+    if not _is_whitelisted_in_scope( scope_cfg, rel_path, writing=writing ):
         raise HTTPException(
             status_code = 400,
             detail      = f"Path not in scope whitelist: {rel_path}"
@@ -236,7 +237,7 @@ def _resolve_scoped( path: str, registry: dict ) -> tuple:
     from cosa.rest.routers._scope_registry import _is_secrets_path_for_scope
     if _is_secrets_path_for_scope( scope_cfg, landed_rel ):   # floor + per-scope patterns
         raise HTTPException( status_code=400, detail="Path matches secrets blocklist" )
-    if not _is_whitelisted_in_scope( scope_cfg, landed_rel ):
+    if not _is_whitelisted_in_scope( scope_cfg, landed_rel, writing=writing ):
         raise HTTPException( status_code=400, detail=f"Path not in scope whitelist: {rel_path}" )
 
     return project_name, scope_cfg, rel_path, full_path
@@ -400,7 +401,7 @@ def _landed_path_of_fd( fd: int ) -> str:
         raise HTTPException( status_code=404, detail="Path not found" )
 
 
-def _judge_landed( scope_cfg: ScopeConfig, landed: str ) -> str:
+def _judge_landed( scope_cfg: ScopeConfig, landed: str, writing: bool = False ) -> str:
     """
     Apply the viewer's guards to the path an opened descriptor landed on.
 
@@ -418,7 +419,7 @@ def _judge_landed( scope_cfg: ScopeConfig, landed: str ) -> str:
     landed_rel = landed_relative_path( landed, scope_cfg.root )
     if _is_secrets_path_for_scope( scope_cfg, landed_rel ):
         raise HTTPException( status_code=400, detail="Path matches secrets blocklist" )
-    if not _is_whitelisted_in_scope( scope_cfg, landed_rel ):
+    if not _is_whitelisted_in_scope( scope_cfg, landed_rel, writing=writing ):
         raise HTTPException( status_code=400, detail=f"Path not in scope whitelist: {landed_rel}" )
     return landed_rel
 
@@ -448,7 +449,7 @@ def _pin_directory( full_dir: str, scope_cfg: ScopeConfig ) -> int:
         - on any refusal the descriptor is closed before the exception leaves
     """
     try:
-        return open_pinned( full_dir, lambda landed: _refuse_hidden_folder( _judge_landed( scope_cfg, landed ) ), directory=True )
+        return open_pinned( full_dir, lambda landed: _refuse_hidden_folder( _judge_landed( scope_cfg, landed, writing=True ) ), directory=True )
     except PinnedPathUnlinked:
         raise HTTPException( status_code=404, detail="Path not found" )
     except PinnedPathGone:
@@ -762,7 +763,7 @@ async def upload_docs_file(
     if on_conflict not in _ON_CONFLICT:
         raise HTTPException( status_code=400, detail=f"on_conflict must be one of {', '.join( _ON_CONFLICT )}" )
 
-    project_name, scope_cfg, rel_dir, full_dir = _resolve_scoped( dir.rstrip( "/" ), _upload_registry() )
+    project_name, scope_cfg, rel_dir, full_dir = _resolve_scoped( dir.rstrip( "/" ), _upload_registry(), writing=True )
     if not os.path.isdir( full_dir ):
         raise HTTPException( status_code=404, detail=f"Folder not found: {dir}" )
 
@@ -791,7 +792,7 @@ async def upload_docs_file(
 
         # The FILE's own path must pass the gate too — a folder that may be browsed can still
         # hold names the blocklist refuses (`.env`, `credentials.json`, …).
-        _resolve_scoped( f"{project_name}/{_rel( name )}", _upload_registry() )
+        _resolve_scoped( f"{project_name}/{_rel( name )}", _upload_registry(), writing=True )
 
         # A folder is never replaced by a file, whatever the mode.
         if os.path.isdir( os.path.join( full_dir, name ) ):
@@ -865,7 +866,7 @@ async def upload_docs_file(
                         if on_conflict == "refuse":
                             raise _conflict( name, "A file" )
                         name = _next_free_name( full_dir, requested )
-                        _resolve_scoped( f"{project_name}/{_rel( name )}", _upload_registry() )
+                        _resolve_scoped( f"{project_name}/{_rel( name )}", _upload_registry(), writing=True )
                         target = os.path.join( full_dir, name )
                     except OSError as e:
                         raise _upload_failure( "link the staged file into place", dir, e )

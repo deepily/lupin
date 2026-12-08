@@ -1,5 +1,5 @@
 """
-The doc viewer serves io/tmp/ in every project the settings register.
+The doc viewer serves io/tmp/ in every project the settings register, for reading only.
 
 Link policy puts one-off reports in io/tmp/. A project without a `.docview.yml` takes its whitelist from
 the `allowed prefixes` setting, and most name `src/` only, so a report link answered 400.
@@ -7,13 +7,18 @@ the `allowed prefixes` setting, and most name `src/` only, so a report link answ
 Each case builds the scopes from the real settings file and asks the viewer's own resolver. Only the
 project roots are swapped for scratch folders.
 
+Uploads write into another repository, so their allowed folders are unchanged.
+
 Venue: :7999-eligible. No server, every write under tmp_path.
 """
 import pytest
-from fastapi import HTTPException
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
 
 from cosa.config.configuration_manager import ConfigurationManager
 from cosa.rest.routers._scope_registry import build_scope_registry
+from cosa.rest.auth_middleware import require_admin
+from cosa.rest.routers import docs_files
 from cosa.rest.routers.docs_files import _resolve_scoped
 
 REPORT = "io/tmp/2026.12.08-status-short.md"
@@ -102,3 +107,42 @@ def test_a_link_in_io_tmp_cannot_reach_a_folder_the_whitelist_refuses( tmp_path 
     name     = registered_projects()[ 0 ]
     ( tmp_path / name / "io" / "tmp" / "away.md" ).symlink_to( tmp_path / name / "io" / "other" / "notes.md" )
     assert refusal( registry, f"{name}/io/tmp/away.md" ) == "Path not in scope whitelist: io/tmp/away.md"
+
+
+def upload_client( monkeypatch, registry ):
+    """Ensures: returns an admin client for the real upload route over `registry`."""
+    monkeypatch.setattr( docs_files, "_upload_registry", lambda: registry )
+    app = FastAPI()
+    app.include_router( docs_files.router )
+    app.dependency_overrides[ require_admin ] = lambda: { "email": "admin@example.com" }
+    return TestClient( app )
+
+
+def upload( client, folder ):
+    """Ensures: uploads a small markdown file into `folder` and returns the response."""
+    return client.post( "/api/docs/upload", data={ "dir": folder }, files={ "file": ( "new.md", b"# new\n", "text/markdown" ) } )
+
+
+def test_every_registered_scope_refuses_an_upload_into_io_tmp_unless_its_whitelist_names_it( tmp_path, monkeypatch ):
+    registry = scratch_registry( tmp_path, MANIFESTS[ "src only" ] )
+    client   = upload_client( monkeypatch, registry )
+    for name in registry:
+        answer = upload( client, f"{name}/io/tmp" )
+        assert ( answer.status_code, answer.json()[ "detail" ] ) == ( 400, "Path not in scope whitelist: io/tmp" ), name
+        assert not ( tmp_path / name / "io" / "tmp" / "new.md" ).exists()
+
+
+def test_an_upload_through_a_link_in_src_cannot_land_in_io_tmp( tmp_path, monkeypatch ):
+    registry = scratch_registry( tmp_path, MANIFESTS[ "src only" ] )
+    name     = registered_projects()[ 0 ]
+    ( tmp_path / name / "src" ).mkdir()
+    ( tmp_path / name / "src" / "drop" ).symlink_to( tmp_path / name / "io" / "tmp" )
+    assert upload( upload_client( monkeypatch, registry ), f"{name}/src/drop" ).status_code == 400
+    assert not ( tmp_path / name / "io" / "tmp" / "new.md" ).exists()
+
+
+def test_an_upload_into_io_tmp_still_works_where_the_whitelist_names_it( tmp_path, monkeypatch ):
+    registry = scratch_registry( tmp_path, "version: 1\nallowed_prefixes:\n  - io/tmp/\n" )
+    name     = registered_projects()[ 0 ]
+    assert upload( upload_client( monkeypatch, registry ), f"{name}/io/tmp" ).status_code == 201
+    assert ( tmp_path / name / "io" / "tmp" / "new.md" ).read_bytes() == b"# new\n"
