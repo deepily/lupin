@@ -290,6 +290,7 @@ class ReuseContext:
         self.dropped          = {}                            # set by prepare(): the ids sendable_report dropped, by reason
         self.clock            = clock
         self.started          = None                          # set by prepare(): the clock reading when the call began
+        self.unledgered       = False                         # set by prepare(): a key is set but there is no pack size, so nothing may be sent
         self.data_source      = "argument"                    # set by context_from_environment: what chose self.data
         self.out_source       = "argument"                    # and what chose self.out_dir
         self.notes            = []                            # set by prepare(): what the call tells the caller besides its verdict, as { note, detail }
@@ -906,6 +907,7 @@ def sweep( ctx, need, entries, frozen=False, template=None, model=None, gaps=Non
           counts toward it nor clears it
     Raises:
         - ReuseError CACHE_MISSING or CACHE_CORRUPT when frozen and an entry is absent or damaged
+        - ReuseError UNLEDGERED_RUN when an uncached entry would be asked on a context prepare marked unledgered
     """
     template, model = template or ctx.template, model or ctx.model
     cache, stats    = JevCache( ctx.data ), { "calls": 0, "hits": 0 }
@@ -921,6 +923,8 @@ def sweep( ctx, need, entries, frozen=False, template=None, model=None, gaps=Non
         hit  = cache.get( key )
         if hit is not None: return rec[ "id" ], hit, "hit", 0, []
         if frozen: raise ReuseError( "CACHE_MISSING", f"{rec[ 'id' ]} ({key})" )
+        if ctx.transport is None and ctx.unledgered:
+            raise ReuseError( "UNLEDGERED_RUN", f"a lookup with no pack size has no spend ledger, so nothing is sent; set {PACK_SIZE_VARIABLE} and {CEILING_VARIABLE} as the registered server does" )
         needs_probe = lambda: not breaker.has_answered or breaker.streak > 0
         row = None
         if needs_probe():
@@ -1196,17 +1200,16 @@ def _live_budget( ctx, attempts=None ):
     Build the budget of a live transport.
 
     Requires:
+        - ctx is packed; a context with no sweeper gets no live transport (prepare)
         - attempts is None for the context's own call budget, or the attempt limit a call computed for itself
 
     Ensures:
-        - the old path gets the attempt cap alone
-        - the packed path gets a TokenBudget on the run's ceiling, and the run is admitted by the ledger first
+        - returns a TokenBudget on the run's ceiling, and the run is admitted by the ledger first
     Raises:
         - ReuseError BAD_SPEND_LIMIT when a packed context has no ceiling, run name or ledger
         - ReuseError SPEND_LEDGER when the ledger is unreadable, refuses the run, or already holds the run name
     """
     attempts = ctx.call_budget if attempts is None else attempts
-    if ctx.sweeper is None: return jev_transport.CallBudget( attempts )
     from lupin_mcp import reuse_ceiling, reuse_ledger                          # imported here: both import this module
     if ctx.token_ceiling is None or not ctx.run_name or ctx.ledger is None:
         raise ReuseError( "BAD_SPEND_LIMIT", "a packed live run needs a token ceiling, a run name and a ledger" )
@@ -1300,6 +1303,8 @@ def prepare( ctx, include_tests=False ):
           gains an EXTRACTOR_LOGIC_STALE note whose detail says to restart the tool server
         - a tool missing from the index header gives DEPENDENCY_MISSING; the sweep still runs on what was indexed
         - no transport and no JEV_API_TOASTER in the environment gives KEY_UNREADABLE; the entries are still returned
+        - no transport, a key and no sweeper builds no transport and sets ctx.unledgered: that path has no spend ledger, so a
+          later sweep that needs a live answer is refused; the entries are still returned
 
     Raises:
         - ReuseError TESTS_NOT_OFFERED when include_tests is asked of a repo whose index reads Dart; nothing is built or sent
@@ -1330,8 +1335,9 @@ def prepare( ctx, include_tests=False ):
         attempts  = max( attempts, call_budget_cap_for( header[ "counts" ][ "searchable" ] + theader[ "counts" ][ "searchable" ] ) )
     if header[ "missing_dependencies" ]: flags.add( "DEPENDENCY_MISSING" )
     if ctx.transport is None:
-        if jev_transport.has_key(): ctx.transport = LiveJevTransport( budget=_live_budget( ctx, attempts ), transient=ctx.sweeper is not None )
-        else: flags.add( "KEY_UNREADABLE" )
+        if not jev_transport.has_key(): flags.add( "KEY_UNREADABLE" )
+        elif ctx.sweeper is None: ctx.unledgered = True
+        else: ctx.transport = LiveJevTransport( budget=_live_budget( ctx, attempts ), transient=True )
     torn       = []
     purposes   = read_purposes( ctx.purposes_path, torn ) if ctx.purposes_path is not None and ctx.purposes_path.is_file() else {}
     if torn: ctx.notes.append( { "note": PURPOSE_LINE_TORN, "detail": f"the last line of {ctx.purposes_path.name} is cut short and was skipped: {torn[ 0 ][ :60 ]!r}" } )
