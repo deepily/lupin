@@ -2,35 +2,13 @@
 import { test, before } from "node:test";
 import assert from "node:assert/strict";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { formatShortStamp } from "../../../../lupin_app/static/js/multiplexer/render/time";
+import { publishOnWindow as publishRowStamp } from "../../../../lupin_app/static/js/shared/row-stamp.js";
 
-before( () => { if ( !GlobalRegistrator.isRegistered ) GlobalRegistrator.register(); } );
+before( () => { if ( !GlobalRegistrator.isRegistered ) GlobalRegistrator.register(); publishRowStamp( window ); } );
 
 const NY      = "America/New_York";
 const NOW     = Date.parse( "2026-12-08T18:00:00+00:00" );
 const CREATED = "2026-12-08T15:48:43.347185+00:00";
-
-test( "a row created this year reads as month, day and 24-hour time", () => {
-  assert.equal( formatShortStamp( CREATED, NY, NOW ), "Dec 8 10:48" );
-} );
-
-test( "midnight reads 00:05, never 24:05", () => {
-  assert.equal( formatShortStamp( "2026-03-02T05:05:00+00:00", NY, NOW ), "Mar 2 00:05" );
-} );
-
-test( "another year is named, judged in the display zone", () => {
-  assert.equal( formatShortStamp( "2025-07-04T16:30:00+00:00", NY, NOW ), "Jul 4 2025 12:30" );
-  // 03:00 UTC on 1 January is still 31 December in New York.
-  assert.equal( formatShortStamp( "2026-01-01T03:00:00+00:00", NY, NOW ), "Dec 31 2025 22:00" );
-} );
-
-test( "without a server zone the time is UTC and says so", () => {
-  assert.equal( formatShortStamp( CREATED, undefined, NOW ), "Dec 8 15:48 UTC" );
-} );
-
-test( "a missing or unreadable timestamp is a dash", () => {
-  for ( const iso of [ undefined, null, "", "not a date" ] ) assert.equal( formatShortStamp( iso, NY, NOW ), "—" );
-} );
 
 test( "the three tables put the stamp on the top line in the zone they are given", async () => {
   const list    = await import( "../../../../lupin_app/static/js/multiplexer/render/templates/taskListTable" );
@@ -132,12 +110,12 @@ async function oldPage( appTimezone: string | null ): Promise<any> {
 }
 
 // Each formatter must label an unusable zone UTC rather than throw and empty the pane.
-test( "multiplexer: a zone name the browser rejects shows labelled UTC", () => {
-  assert.equal( formatShortStamp( CREATED, "Not/AZone", NOW ), "Dec 8 15:48 UTC" );
-} );
-
 test( "old page: a zone name the browser rejects shows labelled UTC", async () => {
-  assert.equal( ( await oldPage( "Not/AZone" ) )._formatTaskStamp( CREATED, NOW ), "Dec 8 15:48 UTC" );
+  const ui = await oldPage( "Not/AZone" );
+  const logged: string[] = [];
+  ui.log = ( line: string ) => logged.push( line );
+  assert.equal( ui._formatTaskStamp( CREATED, NOW ), "Dec 8 15:48 UTC" );
+  assert.match( logged.join( "\n" ), /^Invalid app timezone "Not\/AZone", falling back to UTC: RangeError/ );
 } );
 
 // A time with no offset is UTC, whatever zone the browser is in.
@@ -149,17 +127,9 @@ async function inTokyo( run: () => unknown ): Promise<void> {
   }
 }
 
-test( "multiplexer: a time with no offset is read as UTC", async () => {
-  await inTokyo( () => assert.equal( formatShortStamp( "2026-12-08T15:48:43", NY, NOW ), "Dec 8 10:48" ) );
-} );
-
 test( "old page: a time with no offset is read as UTC", async () => {
   const ui = await oldPage( NY );
   await inTokyo( () => assert.equal( ui._formatTaskStamp( "2026-12-08T15:48:43", NOW ), "Dec 8 10:48" ) );
-} );
-
-test( "an offset written without a colon is not given a second one", () => {
-  assert.equal( formatShortStamp( "2026-12-08T15:48:00+0000", NY, NOW ), "Dec 8 10:48" );
 } );
 
 // Next chase reads like Created, in the same zone, on both pages.

@@ -1640,6 +1640,8 @@
     <script type="module" src="/static/js/shared/tts-preview.js?v=21bffbcc400a"></script>
     <!-- job-format.js: row d9058afa. The jobs lists' text rules; background-jobs.js is deferred so it runs after this. Token = first 12 hex of the file's sha256. -->
     <script type="module" src="/static/js/shared/job-format.js?v=9b722214d57c"></script>
+    <!-- row-stamp.js: row 10cafac5. The task row date and time; notifications.js reads window.LUPIN_ROW_STAMP when it paints a row. Token = first 12 hex of the file's sha256. -->
+    <script type="module" src="/static/js/shared/row-stamp.js?v=09ad5bb1978e"></script>
     <!-- The fleet map overlay, shared with the multiplexer. Publishes window.LUPIN_FLEET_MAP,
          read by notifications.js when the globe is clicked. -->
     <script type="module" src="/static/js/shared/fleet-map.js?v=528dd141b5f7"></script>
@@ -1671,7 +1673,7 @@
          that is commit 2033c006 from this morning, and 1a958c49 before it, the
          SAME defect twice in one day. Nothing enforces this yet; the stale-bundle
          gate on row 75044ab5 is the fix. Until it lands, this line is the fix. -->
-    <script src="/static/js/notifications.js?v=62cef5bb84ac"></script>
+    <script src="/static/js/notifications.js?v=9ef62e7f1008"></script>
     <!-- broadcast-panel.js 20260904d → 20260926a: row 319c57a3 (merged 29ae2d0ab) changed
          its bytes — a chip click now inserts exactly `@name`. Bumped by the merger. -->
     <script src="/static/js/broadcast-panel.js?v=02bdb607cf2a"></script>

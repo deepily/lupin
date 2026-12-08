@@ -11740,37 +11740,14 @@ class NotificationsUI {
     }
 
     /**
-     * Formats a next-chase timestamp as month, day and time in the given time zone.
-     *
-     * A timestamp without a zone is read as UTC. Returns a dash when missing or unparseable.
-     */
-    /**
      * Formats a task row timestamp as the shortest readable date and time.
      *
      * Reads like "Dec 8 10:48" in the server's zone. The year shows only when it is not the current one.
      * Without a usable server zone the time is UTC and says so. No offset means UTC. Unparseable gives a dash.
      */
     _formatTaskStamp( iso, nowMs = Date.now() ) {
-        const text = iso || "";
-        const date = new Date( /[zZ]$|[+-]\d{2}:?\d{2}$/.test( text ) ? text : `${text}Z` );
-        if ( Number.isNaN( date.getTime() ) ) return "—";
-        let zone  = this._displayZone();
-        let label = this._zoneLabel();
-        try {
-            new Intl.DateTimeFormat( "en-US", { timeZone: zone } );
-        } catch ( error ) {
-            this.log( `Invalid app timezone "${zone}", falling back to UTC: ${error}` );
-            zone  = "UTC";
-            label = " UTC";
-        }
-        const format = new Intl.DateTimeFormat( "en-US", {
-            timeZone: zone, hourCycle: "h23",
-            year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"
-        } );
-        const partsOf = at => Object.fromEntries( format.formatToParts( at ).map( p => [ p.type, p.value ] ) );
-        const stamp   = partsOf( date );
-        const year    = stamp.year === partsOf( new Date( nowMs ) ).year ? "" : ` ${stamp.year}`;
-        return `${stamp.month} ${stamp.day}${year} ${stamp.hour}:${stamp.minute}${label}`;
+        return window.LUPIN_ROW_STAMP.formatShortStamp( iso, this.appTimezone, nowMs,
+            ( zone, error ) => this.log( `Invalid app timezone "${zone}", falling back to UTC: ${error}` ) );
     }
 
     /**
