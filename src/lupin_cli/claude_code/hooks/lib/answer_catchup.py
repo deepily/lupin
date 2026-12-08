@@ -77,12 +77,12 @@ def _format_answer_block( row ):
     """
     Render one replayed owed-answer as a non-interrupt context block.
 
-    The block carries the original question, the human's answer and when it was answered.
+    The block carries the card id, the original question, the human's answer and when it was answered.
     It adds the earlier-session flag when the asking session differs from the receiving one.
     A bare answer with no question attached is worse than nothing.
 
     Requires:
-        - row is an owed-answer envelope dict (question, response_value, responded_at,
+        - row is an owed-answer envelope dict (id, question, response_value, responded_at,
           from_earlier_session, sender_persona)
 
     Ensures:
@@ -96,6 +96,7 @@ def _format_answer_block( row ):
     lines = [ "[Late answer to a question you asked earlier — context only, no action required]" ]
     if row.get( "from_earlier_session" ):
         lines.append( "(This answers a question asked by an earlier session of this persona.)" )
+    lines.append( f"Card: {row.get( 'id' )}" )
     lines.append( f"Question: {question}" )
     lines.append( f"Answer: {answer}" )
     lines.append( f"Answered at: {responded_at}" )

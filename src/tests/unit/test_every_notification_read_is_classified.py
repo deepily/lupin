@@ -96,6 +96,7 @@ CLASSIFICATION = {
     "get_dm_inbox"                      : ( STRUCTURALLY_IMMUNE, "direction == ai_to_ai; an ack is saved ai_to_human (the create_notification default)" ),
     "get_answers_owed_for_persona"      : ( STRUCTURALLY_IMMUNE, "response_requested AND responded_at IS NOT NULL; an ack requests no response" ),
     "find_live_unpark_card"             : ( STRUCTURALLY_IMMUNE, "payload kind == unpark_ask, a column only the un-park mint writes on a question; AND response_requested, which an ack never sets. An ack carries neither" ),
+    "find_answered_unpark_card"         : ( STRUCTURALLY_IMMUNE, "payload kind == unpark_ask, a column only the un-park mint writes on a question; AND responded_at IS NOT NULL, which an ack never reaches" ),
     "find_live_podcast_card"            : ( STRUCTURALLY_IMMUNE, "not shown to the user as messages, correspondents or a count: the approved-job ask door reads it once to name a card still waiting for the same file, and the 409 carries only the card id. Its own filters exclude acks too: payload kind == approved_job with a job_kind, columns only that ask door writes on a question; AND response_requested, which an ack never sets" ),
     "get_pending_for_recipient"         : ( STRUCTURALLY_IMMUNE, "response-pending states an ack never enters" ),
     "get_expired_notifications"         : ( STRUCTURALLY_IMMUNE, "expires_at IS NOT NULL; an ack carries no expiry" ),
@@ -189,12 +190,12 @@ class TestTheClassificationCoversEveryRead:
     def test_the_denominator_is_what_we_think_it_is( self ):
         """
         🔴 A GUARD THAT CANNOT STATE ITS DENOMINATOR IS TELLING YOU ABOUT ITS CORPUS.
-        There are 26 reads now; there were 25 before delete_one_for_recipient (row ad10e5e4), and 24
-        before update_response gained its guarded write.
+        There are 27 reads now; there were 26 before find_answered_unpark_card, 25 before
+        delete_one_for_recipient (row ad10e5e4), and 24 before update_response gained its guarded write.
         This is a tripwire, not a constant to keep green by editing: if it moves, a read
         was added or removed and the map below must say so.
         """
-        assert len( _query_bearing_methods() ) == 26, (
+        assert len( _query_bearing_methods() ) == 27, (
             f"the number of query-bearing reads changed to {len( _query_bearing_methods() )}. "
             f"Classify the new one in CLASSIFICATION and update this count deliberately." )
 

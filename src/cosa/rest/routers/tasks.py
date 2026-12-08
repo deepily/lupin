@@ -2215,6 +2215,8 @@ def ask_to_unpark(
           the detail names which
         - 409 when the row has no recorded park time, before any card is made
         - 409, naming the waiting card, when an unanswered card for this row and park already exists
+        - 409, naming the card, when the last answer for this row and park is a yes nobody has used
+        - the card carries the asker's persona, so a late answer is found by the persona's catch-up
         - otherwise inserts one card whose `payload` is `unpark_ask_payload( row )`, whose default
           answer is "no", and returns { card_id, task_id, expires_at, pushed }
         - the card is pushed to the operator only after the insert has committed, so an answer
@@ -2251,7 +2253,12 @@ def ask_to_unpark(
         waiting = cards.find_live_unpark_card( item.id, item.park_reason_captured_at, now )
         if waiting is not None:
             raise HTTPException( status_code=409, detail=f"An un-park card for this row is already waiting for an answer: {waiting.id}. Use it, or let it expire." )
-        asker = recorded_actor( payload.actor, account_email )
+        answered = cards.find_answered_unpark_card( item.id, item.park_reason_captured_at )
+        if answered is not None and promotion_gate.unpark_card_refusal(
+                answered, item.id, item.park_reason_captured_at, repo.approval_card_ids_used( answered.id ) ) is None:
+            raise HTTPException( status_code=409, detail=f"The operator already answered yes on card {answered.id}, and it is unused. Send the transition to queued with receipt_refs approval_card set to that id." )
+        asker   = recorded_actor( payload.actor, account_email )
+        persona = get_voice_persona( session_id ) or { }
         question, abstract = promotion_gate.unpark_ask_text( asker, item.id, item.title )
         sender_id  = promotion_gate.promotion_ask_sender_id( session_id )
         expires_at = now + timedelta( seconds=promotion_gate.UNPARK_ASK_TIMEOUT_SECONDS )
@@ -2270,6 +2277,8 @@ def ask_to_unpark(
             timeout_seconds    = promotion_gate.UNPARK_ASK_TIMEOUT_SECONDS,
             expires_at         = expires_at,
             payload            = ask_payload,
+            sender_persona     = persona.get( "name" ),
+            sender_icon        = persona.get( "icon" ),
         )
         card_id = str( card.id )
         recipient_id = str( card.recipient_id )

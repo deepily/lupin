@@ -446,7 +446,7 @@ def test_a_SEAT_transition_is_recorded_exactly_as_it_declared( repo, settings ):
 # through `recorded_actor`, and the manager check behind it reads the server's session bridge.
 # An exempt door may still lock and read a row, by a named method only. The assertion below
 # fails on any repository call not listed here and on any write method.
-EXEMPT_READ_ONLY_REPO_CALLS = { "ask_to_unpark": ( "get_by_id_for_update", ) }
+EXEMPT_READ_ONLY_REPO_CALLS = { "ask_to_unpark": ( "get_by_id_for_update", "approval_card_ids_used" ) }
 
 NOT_STORE_WRITERS = { "patch_flow_ratio_settings", "delete_flow_ratio_settings",
                       "set_manager_pull", "patch_approval_settings", "ask_to_unpark" }

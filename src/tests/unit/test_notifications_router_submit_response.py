@@ -55,6 +55,7 @@ class _Row:
         self.job_id         = "JOB-VALUE"
         self.sender_id      = "SENDER-VALUE"
         self.sender_persona = "PERSONA-VALUE"
+        self.message        = "MESSAGE-VALUE"
         self.response_options = { "questions": [ { "header": "OPTIONS-VALUE" } ] }
         self.response_value   = None
         self.payload          = { "kind": "KIND-VALUE" }
@@ -253,8 +254,8 @@ class TestTheResponseWrapping:
 
 class TestTheHandback:
 
-    def test_all_six_fields_come_back_under_their_own_keys( self, wire ):
-        # 🔴 six DIFFERENT values, so a dict built from the wrong attribute is visible.
+    def test_all_seven_fields_come_back_under_their_own_keys( self, wire ):
+        # 🔴 seven DIFFERENT values, so a dict built from the wrong attribute is visible.
         wire( _Row() )
         out = notif._submit_response_sync( _NID, "yes", _BY )
         assert out == {
@@ -264,6 +265,7 @@ class TestTheHandback:
             "sender_persona"   : "PERSONA-VALUE",
             "response_options" : { "questions": [ { "header": "OPTIONS-VALUE" } ] },
             "card_kind"        : "KIND-VALUE",
+            "question"         : "MESSAGE-VALUE",
         }
 
     @pytest.mark.parametrize( "payload", [ None, "not a dict", { } ] )
