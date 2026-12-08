@@ -8,6 +8,40 @@
 >
 > **Measure it, never quote this line**: `python3 -c "import io;n=len(io.open('history.md',encoding='utf-8').read());print(f'{n/4/1000:.1f}k tokens')"` · thresholds **17k WARNING · 19k CRITICAL · 25k limit**.
 
+## 2026.12.07 - Session 19288caf (Cheech 🌿, build manager; crew Krishna, Tiffany, Tiberius, Sam, Chloé, all reaped with verified mementos) | Model tiers finished, judge adopted, Jev ledger repaired, experiment wording
+
+On wip-v0.2.6-2026.12.06-dev-to-test-integrations.
+- **Model tiers (row e569ab55):**
+  - The hard-coded model-id sweep finished with the ratchet at 0 (5c5cd0a0c).
+  - Self-respin model report (d7e4dbddf).
+  - Spawner and config reader reuse the resolver (f1f663734).
+  - Labeller and chained deep research model keys fixed (264a15ef1).
+  - Reuse review moved to `src/rnd/v0.2.6/` (c2026f9fa).
+- **Test-run costs:** Groq's `ConfirmationDialogue` removed, and the test server guarded from OpenAI (fbaed2e75).
+- **Answer judge:**
+  - Three blind readers built the 160-pair gold set.
+  - Rick walked through the 23 misses, and the judge was adopted for yes answers at a post-hoc 0.85.
+  - Stance fix and counted prior (65d011d25).
+  - Krishna's retrospective re-score report (io/write-ups/…/2026.12.07-retrospective-rescore/report.md). A bare yes beats all three model arms on complete action.
+- **Jev ledger:**
+  - Limits put back, then corrected (a71d68538, 45129f217, 6fea262a0, now 3.33B).
+  - Rick recorded 1,691,051,674 unledgered tokens by hand.
+  - A live lookup with no pack size now refuses (be4acfcac).
+- **Code health:**
+  - Onboarding rehearsal fixes (0760c8a4a).
+  - Duplicate-check carry fix (ce720cefa).
+  - Onboarder commit-time check and offboard, with the offboard name guard (264a15ef1, d79ca0ba6).
+  - Mobile shadow-audit step closed (fd22ab701).
+- **Reuse:**
+  - Rulings on 10 duplicate-check rows (4c24b32ac, 507fd228b).
+  - The gate skips unindexed rulings (809819eea).
+  - Five global shadow-audit keys removed (b99903a3a).
+- **Wiki:** 30 rollup rows across six batches (bb0438f25 … e91ed1b7e).
+- **Reuse experiment:**
+  - The build-task wording follows the legacy notifications client (264a15ef1).
+  - Dart candidate-stage plan, and the confirmation-run results page marked final (809819eea).
+- **Files:** src/cosa/utils/model_spec.py, src/lupin_mcp/ (reuse_tools, reuse_outcome, session_spawner, duplicate_check_daily), src/cosa/agents/ (prediction_engine, deep_research, chained), src/conf/lupin-app*.ini, src/docs/wiki/capabilities/*, src/rnd/v0.2.6/*, and the matching tests.
+
 ## 2026.12.06 (evening) - Session c7ed636d (Cheech 🌿, build manager; crew Krishna, Tiffany) | v0.2.5 released; model tiers built, landed and being swept
 
 On wip-v0.2.6-2026.12.06-dev-to-test-integrations.
