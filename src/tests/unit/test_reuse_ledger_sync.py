@@ -39,7 +39,7 @@ def make_ledger( tmp_path, tokens ):
 
 
 def test_the_real_ini_key_holds_lupins_limit( limit ):
-    assert limit == 1900000000        # Rick set it back to 1.9B on 7 Dec (1428571428 was below the tokens spent); this pin moves with it
+    assert limit == 3330000000        # Rick raised it to 3.33B on 7 Dec to record earlier unledgered spend (row 15f86c3d); this pin moves with it
 
 
 def test_sync_creates_a_missing_ledger_with_the_keys_limit( tmp_path, limit ):
