@@ -21,6 +21,11 @@ copy is done, dropped or wont_fix, a run closes its VM original the same way, on
 close names the dev row in a `dev_row` receipt and quotes that row's own receipts in its reason. A VM store
 that refuses it (one not yet deployed with that door) is counted as refused and asked again next run.
 
+Close-forward follows Rick's ruling of 8 Dec 2026: "a ticket closed on the VM first should be propagated to
+the Dev copy". When a VM original is closed and its dev copy is still open, a run closes the copy the same way.
+It does so once and notes it in closes.json. The close names the VM row in a `vm_row` receipt and quotes that
+row's own receipts in its reason.
+
 Usage:
     python -m lupin_mcp.vm_ticket_copier
     python -m lupin_mcp.vm_ticket_copier --dry-run      # list what a run would copy and close, write nothing
@@ -252,7 +257,7 @@ def copy_rows( rows, dev, filer, now, out, client=task_store_client ):
 
 def find_closes( settings, vm, dev, ledger, client=task_store_client ):
     """
-    Pair each unrecorded VM original with its dev copy, when that copy is closed.
+    Pair each unrecorded VM original with its dev copy, when either of the two is closed.
 
     Requires:
         - vm and dev are ( settings, key ) pairs; ledger maps a VM row id to its record
@@ -262,6 +267,8 @@ def find_closes( settings, vm, dev, ledger, client=task_store_client ):
         - returns [ ( VM row, dev row ) ] over the configured projects, VM rows read from the start
         - a VM row that is itself a copy (it has an origin_ref) is left alone
         - the dev copy is the row whose origin_ref equals "vm:<VM id>" exactly
+        - a pair is returned when the copy is closed, or when the VM row is closed (close_rows decides which
+          side to write); a VM row with no copy on dev is left alone
 
     Raises:
         - CopierError when either store cannot be read
@@ -274,18 +281,21 @@ def find_closes( settings, vm, dev, ledger, client=task_store_client ):
             ok, status, body = client.query_tasks( dev[ 0 ], dev[ 1 ], { "origin_ref": ref, "include_terminal": "true", "hide_parked": "false" } )
             if not ok: raise CopierError( f"GET /api/tasks on dev failed: {status} {str( body )[ :200 ]}" )
             copy = next( ( r for r in body[ "tasks" ] if r.get( "origin_ref" ) == ref ), None )
-            if copy is not None and copy[ "status" ] in CLOSE_ON: pairs.append( ( row, copy ) )
+            if copy is not None and ( copy[ "status" ] in CLOSE_ON or row[ "status" ] in CLOSE_ON ): pairs.append( ( row, copy ) )
     return pairs
 
 
-def close_reason( copy, events ):
+def close_reason( copy, events, side="dev" ):
     """
-    Say why a VM row is being closed, naming the dev row and quoting its closing receipts.
+    Say why a row on the other store is closed, quoting the receipts that closed its partner.
 
     Requires:
-        - copy is the closed dev row; events is its event list, oldest first
+        - copy is the closed row; events is its event list, oldest first
+        - side is "dev" when copy is the dev row (closing the VM original), "vm" when it is the VM original
+          (closing the dev copy)
 
     Ensures:
+        - opens with DEV_CLOSE_PREFIX for side "dev" and VM_CLOSE_PREFIX for side "vm", each naming copy and its status
         - quotes the receipts and reason of the newest event that moved the row to its status
         - says "none" for either one the event lacks, or when there is no such event
         - at most REASON_LIMIT characters
@@ -293,38 +303,58 @@ def close_reason( copy, events ):
     closing  = [ e for e in events if str( e.get( "transition" ) ).endswith( f"->{copy[ 'status' ]}" ) ]
     event    = closing[ -1 ] if closing else { }
     receipts = event.get( "receipt_refs" )
-    return ( rules.DEV_CLOSE_PREFIX.format( dev_row=copy[ "id" ], status=copy[ "status" ] )
-             + f"{json.dumps( receipts, sort_keys=True ) if receipts else 'none'}. "
-             f"Dev reason: {event.get( 'reason' ) or 'none'}" )[ :REASON_LIMIT ]
+    opening  = ( rules.DEV_CLOSE_PREFIX.format( dev_row=copy[ "id" ], status=copy[ "status" ] ) if side == "dev"
+                 else rules.VM_CLOSE_PREFIX.format( vm_row=copy[ "id" ], status=copy[ "status" ] ) )
+    label    = "Dev" if side == "dev" else "VM"
+    return ( opening + f"{json.dumps( receipts, sort_keys=True ) if receipts else 'none'}. "
+             f"{label} reason: {event.get( 'reason' ) or 'none'}" )[ :REASON_LIMIT ]
 
 
 def close_rows( pairs, vm, dev, filer, ledger_path, now, out, client=task_store_client ):
     """
-    Close each VM original the way its dev copy was closed, and record it.
+    Close the open side of each pair the way the other side closed, and record it.
 
     Requires:
         - pairs is find_closes' answer; client has the task-store client's task_events and transition_task
 
     Ensures:
-        - returns { closed, already, refused }: a 200, a VM row already closed, and any other answer
-        - closed and already-closed rows are written to the ledger one at a time, so they are not sent again
+        - returns { closed, already, refused, forwarded }: closed is a 200 closing a VM original; already is a
+          pair closed on both sides; forwarded is a 200 closing a dev copy whose VM original closed first;
+          refused is any other answer to either write
+        - a VM original is closed with a `dev_row` receipt naming the dev copy; a dev copy is closed with a
+          `vm_row` receipt naming the VM original; both file as "<filer> (vm-propagator)"
+        - closed, already-closed and forwarded rows are written to the ledger one at a time, so they are not sent again
         - a refused row is left out of the ledger, so the next run asks again
-        - the close names the dev row in a `dev_row` receipt and files as "<filer> (vm-propagator)"
 
     Raises:
         - CopierError when either server cannot be reached, or dev does not give the row's events
     """
-    counts = { "closed": 0, "already": 0, "refused": 0 }
+    counts = { "closed": 0, "already": 0, "refused": 0, "forwarded": 0 }
     ledger = load_json_dict( ledger_path )
+    actor  = rules.filer_created_by( filer, rules.VM_PROPAGATOR_TOOL )
     for row, copy in pairs:
-        if row[ "status" ] in rules.TERMINAL_STATUSES:
+        closed_status = copy[ "status" ]
+        if row[ "status" ] in rules.TERMINAL_STATUSES and copy[ "status" ] in rules.TERMINAL_STATUSES:
             outcome = "already"
+        elif row[ "status" ] in rules.TERMINAL_STATUSES:
+            ok, status, body = client.task_events( vm[ 0 ], vm[ 1 ], row[ "id" ] )
+            if not ok: raise CopierError( f"GET /api/tasks/{row[ 'id' ]}/events on the VM failed: {status} {str( body )[ :200 ]}" )
+            ok, status, body = client.transition_task( dev[ 0 ], dev[ 1 ], copy[ "id" ], {
+                "to_status"    : row[ "status" ],
+                "actor"        : actor,
+                "authority"    : "standing",
+                "receipt_refs" : { rules.VM_ROW_RECEIPT_KEY: row[ "id" ] },
+                "reason"       : close_reason( row, body[ "events" ], side="vm" ),
+            } )
+            if status is None: raise CopierError( f"POST /api/tasks/{copy[ 'id' ]}/transition on dev failed: {body.get( 'error' )}" )
+            outcome       = "forwarded" if status == 200 else "refused"
+            closed_status = row[ "status" ]
         else:
             ok, status, body = client.task_events( dev[ 0 ], dev[ 1 ], copy[ "id" ] )
             if not ok: raise CopierError( f"GET /api/tasks/{copy[ 'id' ]}/events failed: {status} {str( body )[ :200 ]}" )
             ok, status, body = client.transition_task( vm[ 0 ], vm[ 1 ], row[ "id" ], {
                 "to_status"    : copy[ "status" ],
-                "actor"        : rules.filer_created_by( filer, rules.VM_PROPAGATOR_TOOL ),
+                "actor"        : actor,
                 "authority"    : "standing",
                 "receipt_refs" : { rules.DEV_ROW_RECEIPT_KEY: copy[ "id" ] },
                 "reason"       : close_reason( copy, body[ "events" ] ),
@@ -336,7 +366,8 @@ def close_rows( pairs, vm, dev, filer, ledger_path, now, out, client=task_store_
             out.write( f"REFUSED close of {origin_ref_for( row )}: {status} {str( body.get( 'detail', body ) )[ :300 ]}\n" )
             continue
         if outcome == "closed": out.write( f"closed {origin_ref_for( row )} as {copy[ 'status' ]} (dev row {copy[ 'id' ]})\n" )
-        ledger[ row[ "id" ] ] = { "dev_id": copy[ "id" ], "status": copy[ "status" ], "outcome": outcome, "at": now.isoformat() }
+        if outcome == "forwarded": out.write( f"closed dev row {copy[ 'id' ]} as {row[ 'status' ]}, because {origin_ref_for( row )} closed first\n" )
+        ledger[ row[ "id" ] ] = { "dev_id": copy[ "id" ], "status": closed_status, "outcome": outcome, "at": now.isoformat() }
         write_json_atomic( ledger_path, indent=2, data=ledger )
     return counts
 
@@ -357,7 +388,7 @@ def run( settings, vm, dev, state_path, now, out, client=task_store_client ):
           start once, and the dev store's 409 absorbs the rows already copied
         - prints the summary line `vm ticket copier: read N, copied N, already N, refused N`, totalled over projects
         - the ledger of closes sits beside the state file; prints `vm ticket copier close-back: closed N,
-          already closed N, refused N`
+          already closed N, refused N, closed on dev N`, the last being dev copies whose VM original closed first
         - a refused close counts as a refusal for the exit code and for last_clean_run, and moves no cursor
         - returns EXIT_REFUSALS when any copy or close was refused, else EXIT_OK
 
@@ -379,7 +410,7 @@ def run( settings, vm, dev, state_path, now, out, client=task_store_client ):
     ledger_path = os.path.join( os.path.dirname( state_path ), LEDGER_NAME )
     pairs       = find_closes( settings, vm, dev, load_json_dict( ledger_path ), client )
     closes      = close_rows( pairs, vm, dev, settings[ "filer" ], ledger_path, now, out, client )
-    out.write( f"vm ticket copier close-back: closed {closes[ 'closed' ]}, already closed {closes[ 'already' ]}, refused {closes[ 'refused' ]}\n" )
+    out.write( f"vm ticket copier close-back: closed {closes[ 'closed' ]}, already closed {closes[ 'already' ]}, refused {closes[ 'refused' ]}, closed on dev {closes[ 'forwarded' ]}\n" )
     refused = totals[ "refused" ] + closes[ "refused" ]
     if not refused: write_json_atomic( state_path, indent=2, data={ **state, "last_clean_run": now.isoformat() } )
     return EXIT_REFUSALS if refused else EXIT_OK
@@ -394,7 +425,8 @@ def preview( settings, vm, state_path, out, client=task_store_client, dev=None )
         - prints one line per row a run would send: its origin_ref, priority and title
         - prints the summary line `vm ticket copier (dry run): read N, would copy N; nothing was written`
         - writes nothing to the dev store, so a row already copied there is still listed
-        - with dev, also lists each open VM row a run would close; without it, says close-back is not listed
+        - with dev, also lists each open VM row a run would close and each open dev copy it would close because
+          its VM original closed first; without it, says close-back is not listed
         - returns EXIT_OK
 
     Raises:
@@ -410,6 +442,7 @@ def preview( settings, vm, state_path, out, client=task_store_client, dev=None )
     ledger = load_json_dict( os.path.join( os.path.dirname( state_path ), LEDGER_NAME ) )
     for row, copy in find_closes( settings, vm, dev, ledger, client ):
         if row[ "status" ] not in rules.TERMINAL_STATUSES: out.write( f"would close {origin_ref_for( row )} as {copy[ 'status' ]} (dev row {copy[ 'id' ]})\n" )
+        elif copy[ "status" ] not in rules.TERMINAL_STATUSES: out.write( f"would close dev row {copy[ 'id' ]} as {row[ 'status' ]}, because {origin_ref_for( row )} closed first\n" )
     return EXIT_OK
 
 
