@@ -1884,3 +1884,23 @@ pfv_node_status() {
 pfv_node_install_command() {
     printf '%s' 'curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key | sudo gpg --dearmor --yes -o /usr/share/keyrings/nodesource.gpg && echo "deb [signed-by=/usr/share/keyrings/nodesource.gpg] https://deb.nodesource.com/node_22.x nodistro main" | sudo tee /etc/apt/sources.list.d/nodesource.list && sudo apt-get update && sudo apt-get install -y nodejs'
 }
+
+# ── pfv_missing_cron_lines ───────────────────────────────────────────────────
+# Ask which switched-on jobs have no crontab line (row 65cf5aec, item 4). Reads only.
+#
+# Requires:
+#   - $1 = a python that can import the checkout; $2 = the checkout; $3 = "" or --other-repos
+# Ensures:
+#   - prints cron_generate --missing's own line and returns 0 none, 1 missing, 2 unknown
+#   - anything else, a traceback included, is unknown with the exit code and none of its text
+pfv_missing_cron_lines() {
+    local out rc
+    out="$( LUPIN_ROOT="$2" PYTHONPATH="$2/src" PYTHONDONTWRITEBYTECODE=1 "$1" -m lupin_mcp.cron_generate --root "$2" --missing ${3:+"$3"} 2>/dev/null )"; rc=$?
+    out="$( tail -n 1 <<< "$out" )"
+    case "$rc:$out" in
+        "0:none")        printf '%s' "$out"; return 0 ;;
+        "1:missing: "*)  printf '%s' "$out"; return 1 ;;
+        "2:unknown: "*)  printf '%s' "$out"; return 2 ;;
+    esac
+    printf 'unknown: the check did not answer (exit %s)' "$rc"; return 2
+}

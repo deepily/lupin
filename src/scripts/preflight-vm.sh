@@ -889,6 +889,20 @@ else
     report unknown WARN "the compose drift helper is missing: $drift_lib"
 fi
 
+# B18 — every switched-on job of another repo on this host has a crontab line (row 65cf5aec, item 4). Lupin's own
+# lines here are checked one by one above, because the registry does not say which of them this host runs. A person
+# installs; this only reads. Skipped when B14 found no interpreter, which already blocks.
+if [[ "$cron_py" == OK:* ]]; then
+    cron_missing="$( pfv_missing_cron_lines "${cron_py#OK:}" "$REPO_ROOT" --other-repos )"
+    case $? in
+        0) report pass WARN "every switched-on job of another repo here has a crontab line" ;;
+        1) cron_names="${cron_missing#missing: }"
+           report fail WARN "switched-on jobs with no crontab line: $cron_names" \
+                  "a person runs, once for each: cd $REPO_ROOT && PYTHONPATH=src ${cron_py#OK:} -m lupin_mcp.cron_generate --only ${cron_names%% *} --install" ;;
+        *) report unknown WARN "cannot tell which cron lines are missing: ${cron_missing#unknown: }" ;;
+    esac
+fi
+
 # B12. Row a863ee87. The deployed tree carries every setting the Lupin kernel requires; the kernel's own checker, from
 # its checkout beside this one, decides. Post and full only: in pre the tree is about to change, and `deploy` has
 # already sent the incoming commit to the same checker. A checker that is missing or cannot run is a warning.

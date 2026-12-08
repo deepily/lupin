@@ -259,6 +259,11 @@ probe_compose_drift "${CONTAINER}"
 source "$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" && pwd )/lib/preflight-dev-sdk-probe.sh"
 probe_dev_sdk "$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )/../.." && pwd )"
 
+# ── 14. Every switched-on job has a crontab line (WARN-only) ────────────
+# shellcheck source=lib/preflight-cron-lines-probe.sh
+source "$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" && pwd )/lib/preflight-cron-lines-probe.sh"
+probe_cron_lines "$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )/../.." && pwd )"
+
 # ── Summary ──────────────────────────────────────────────────────────────
 echo
 if [ "$failures" -eq 0 ]; then
