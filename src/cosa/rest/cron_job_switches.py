@@ -201,22 +201,63 @@ def reapply_flips( jobs: set ) -> List[ str ]:
     return lines or [ "nothing to re-apply: no flips are recorded" ]
 
 
-def main( argv=None, out=None ) -> int:
+def drift_is_flips( committed: str ) -> bool:
     """
-    Command line: `reapply`, run by the deploy inside the server's container.
+    Say whether the file differs from its committed text only by this server's recorded flips.
+
+    Requires:
+        - committed is the configuration file's text as git holds it
 
     Ensures:
-        - prints each line reapply_flips returns and returns 0
+        - True only when the two texts differ, every difference is a recorded job's switch line in this
+          server's own section, and each such line that changed says what the record says
+        - False on a server with no own section, for a recorded line that was removed or written twice,
+          and for two identical texts, where whatever git reports is not a flip
+
+    Raises:
+        - OSError when the file cannot be read
+    """
+    section = own_section()
+    with open( ini_path(), "r", encoding="utf-8" ) as handle: current = handle.read()
+    if section is None or current == committed: return False
+    wanted = { switch_key( job ): "true" if noted.get( "on" ) is True else "false" for job, noted in read_attribution().items() }
+
+    def split( text ):
+        """Ensures: returns ( every other line, recorded key -> its lines in the own section )."""
+        rest, mine, inside = [], {}, False
+        for line in text.split( "\n" ):
+            if line.startswith( "[" ): inside = line.strip() == f"[{section}]"
+            key = line.split( "=", 1 )[ 0 ].strip()
+            if inside and "=" in line and key in wanted: mine.setdefault( key, [] ).append( line )
+            else: rest.append( line )
+        return rest, mine
+
+    rest_before, before = split( committed )
+    rest_now, now       = split( current )
+    if rest_before != rest_now or not set( before ) <= set( now ): return False
+    return all( len( lines ) == 1 and ( lines == before.get( key ) or lines[ 0 ].split( "=", 1 )[ 1 ].strip() == wanted[ key ] ) for key, lines in now.items() )
+
+
+def main( argv=None, out=None, committed=None ) -> int:
+    """
+    Command line in the app container: `reapply` (deploy) or `explains-drift` (preflight).
+
+    Ensures:
+        - reapply prints each line reapply_flips returns and returns 0
+        - explains-drift reads the committed file from standard input and returns 0 when drift_is_flips
+          says yes, 1 otherwise
         - returns 1 with the cause printed when the file or the registry cannot be read or written
 
     Raises:
         - SystemExit from argparse for a bad argument
     """
     out    = out if out is not None else sys.stdout
-    parser = argparse.ArgumentParser( description="Write this server's recorded switch flips back after a deploy." )
-    parser.add_argument( "command", choices=( "reapply", ) )
-    parser.parse_args( argv )
+    parser = argparse.ArgumentParser( description="Re-apply this server's recorded switch flips, or say whether they explain the file's changes." )
+    parser.add_argument( "command", choices=( "reapply", "explains-drift" ) )
+    command = parser.parse_args( argv ).command
     try:
+        if command == "explains-drift":
+            return 0 if drift_is_flips( committed if committed is not None else sys.stdin.read() ) else 1
         jobs = { entry[ "job" ] for entry in job_registry.load_registry( cu.get_project_root() )[ "jobs" ] }
         for line in reapply_flips( jobs ): out.write( f"switch flips: {line}\n" )
     except ( OSError, ValueError, fleet_cap_ini_io.KeyNotFound, fleet_cap_ini_io.KeyDefinedTwice ) as e:
