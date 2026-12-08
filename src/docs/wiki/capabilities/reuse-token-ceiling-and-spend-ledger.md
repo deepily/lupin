@@ -17,6 +17,7 @@ Two guards on live runs against Jev. A run's ceiling stops one run, and the acco
 - `input_reserve( body )` is 1.5 times the body's length over four, rounded up. `reserve_tokens( body, entries )` adds a fixed output allowance for each entry. Both price a request before it is sent.
 - `TokenBudget` holds an attempt limit and a token ceiling. Before each attempt it reserves the tokens under one lock. It refuses with `JevBudgetSpent`, making no HTTP call, if spent plus reserved plus this attempt would pass the ceiling.
 - An attempt that drew no answer is charged its input reserve. A settled request is charged its real usage and the rest is released. Closing the run records it in the ledger.
+- A context with no pack size has no ledger, so `prepare` builds it no live transport. A sweep that needs a live answer raises `UNLEDGERED_RUN` before any send; cached answers and the index are still read.
 - `ledger_path( index_root )` is `jev-spend-ledger.jsonl` under the fleet data root, the same from every worktree. It reads no `LUPIN_ROOT` and creates nothing.
 - `AccountLedger` is that file, appended under a file lock by every process. Each row is a `limit`, `begin`, `spend` or `end`. A missing file is never read as empty: `LedgerUnreadable` stops any run.
 - An open run counts at the larger of its ceiling and its spend, a closed run at its spend. `begin_run` reads and appends under one lock, so two processes cannot both pass the limit. Its row carries the process id, which [[reuse-orphaned-runs]] reads.

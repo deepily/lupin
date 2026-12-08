@@ -56,7 +56,7 @@ def test_prepare_sets_the_policy_from_the_path_in_use( env, monkeypatch, tmp_pat
     monkeypatch.setenv( jev_transport.KEY_VARIABLE, "k" )
     plain = rt.ReuseContext( root, data, out_dir=out )
     rt.prepare( plain )
-    assert plain.transport.transient is False
+    assert plain.transport is None and plain.unledgered is True                            # no ledger on that path, so no live transport is built
     packed = rt.ReuseContext( root, data, out_dir=out, pack_size=2, sweeper=lambda *a, **k: None, token_ceiling=1000, run_name="r",
                               ledger=reuse_ledger.AccountLedger.create( tmp_path / "ledger.jsonl", 1_000_000, "test", "scratch" ), single_use=True )
     rt.prepare( packed )

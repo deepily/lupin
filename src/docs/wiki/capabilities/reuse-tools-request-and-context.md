@@ -13,7 +13,7 @@ pins:
   - lupin_mcp.reuse_tools.write_once@2bf4318ae9
   - lupin_mcp.reuse_tools.call_budget_cap_for@ac99c25d0c
   - lupin_mcp.reuse_tools.ReuseError@d93dd15bda
-  - lupin_mcp.reuse_tools.ReuseContext@62c4f66645
+  - lupin_mcp.reuse_tools.ReuseContext@38e413e574
   - lupin_mcp.reuse_tools.context_from_environment@1a79681883
 ---
 # Reuse tools: request identity and context
