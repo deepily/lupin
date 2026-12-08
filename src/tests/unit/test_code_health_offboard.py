@@ -9,7 +9,6 @@ Venue: :7999-eligible. No server, no network, every write under tmp_path.
 import io
 import json
 import os
-import shutil
 import subprocess
 
 import pytest
@@ -205,3 +204,14 @@ def test_a_repo_onboarded_with_part_settings_leaves_compose_alone_both_ways( wor
     assert rc == ob.EXIT_OK and ob.COMPOSE_REL + "\n" not in out.split( "next:" )[ 0 ], out
     after = _snapshot( lupin )
     assert [ rel for rel in before if before[ rel ] != after[ rel ] ] == []
+
+
+def test_rows_that_name_two_checkouts_are_refused_unless_one_is_given( onboarded ):
+    lupin, demo, before = onboarded
+    path = lupin / job_registry.REGISTRY_FILE
+    raw  = json.loads( path.read_text() )
+    next( job for job in raw[ "jobs" ] if job.get( "repo" ) == "demo" )[ "repo_root" ] = "/somewhere/else/demo"
+    path.write_text( json.dumps( raw, indent=2, ensure_ascii=False ) + "\n" )
+    rc, out = _off( lupin )
+    assert rc == ob.EXIT_REFUSED and "give 2 checkouts" in out, out
+    assert _off( lupin, "--checkout", str( demo ) )[ 0 ] == ob.EXIT_OK

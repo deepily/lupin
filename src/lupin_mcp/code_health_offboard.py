@@ -29,6 +29,7 @@ from lupin_cli.claude_code.hooks.lib.heartbeat_hold import fleet_data_root
 from lupin_mcp import code_health_onboard as ob
 from lupin_mcp import cron_generate
 from lupin_mcp import fleet_cap_ini_io as ini_io
+from lupin_mcp import reuse_ledger_sync as ledger_sync
 
 WRITTEN_BY  = "Written by the code-health onboarding."
 HAND_EDITED = ( "docker-compose.cloud-gpu.yml", "docker-compose.vm-test-overlay.yml" )
@@ -160,9 +161,14 @@ def host_checkout_of( root, name, checkout ):
 
     Ensures:
         - returns the real path of --checkout, else of the registry rows' repo_root, else of <projects>/<name> beside root
+
+    Raises:
+        - CodeHealthSettingError when the rows name more than one checkout and no --checkout picks one
     """
-    rows = [ job for job in job_registry.load_registry( root )[ "jobs" ] if chs.repo_of( job ) == name and job.get( "repo_root" ) ]
-    return os.path.realpath( checkout or ( rows[ 0 ][ "repo_root" ] if rows else os.path.join( os.path.dirname( os.path.realpath( root ) ), name ) ) )
+    if checkout: return os.path.realpath( checkout )
+    registry = job_registry.load_registry( root )
+    if any( chs.repo_of( job ) == name and job.get( "repo_root" ) for job in registry[ "jobs" ] ): return os.path.realpath( ledger_sync.host_checkout( registry, name ) )
+    return os.path.realpath( os.path.join( os.path.dirname( os.path.realpath( root ) ), name ) )
 
 
 def remove_hooks( root, checkout, run, out ):
