@@ -2029,14 +2029,15 @@ def replay_impl( rid, ctx, repeat=0 ):
         entries, _ = sendable( entries, ctx.exclude_prefixes )
         need       = stored[ "query" ]
         language   = stored[ "language" ] if "language" in stored else "all"                  # a receipt from before the language argument searched every language
+        snapshot   = entries                                                                  # the candidate stage was uploaded with every entry of every language, exclude_id included
+        left_out   = stored[ "exclude_id" ] if "exclude_id" in stored else None                # a sweep-only receipt and a check_exists candidate receipt name it
         if stored[ "tool" ] == "fetch_similar":
-            need    = stored[ "need_text" ] if "need_text" in stored else next( ( entry_text( e ) for e in entries if e[ "id" ] == stored[ "query" ] ), stored[ "query" ] )
-            entries = [ e for e in entries if e[ "id" ] != stored[ "query" ] ]
-        snapshot = entries                                                                      # the candidate stage was uploaded with every entry of every language, exclude_id included
+            # the live run built this need from the symbol record, which carries no purpose line; the snapshot record does
+            need    = stored[ "need_text" ] if "need_text" in stored else next( ( entry_text( { k: v for k, v in e.items() if k != "purpose" } ) for e in entries if e[ "id" ] == stored[ "query" ] ), stored[ "query" ] )
+            left_out = stored[ "query" ]                                                        # a fetch_similar run leaves its own entry out, and its receipt names it only as the query
         entries  = in_language( entries, language )                                             # after the lookup above, which reads every language
         if "need_sent" in stored: need = stored[ "need_sent" ]                      # the redacted text Jev saw; a receipt from before redaction has none
         sweep_only = "sweep_only" in stored
-        left_out   = stored[ "exclude_id" ] if "exclude_id" in stored else None                  # a sweep-only receipt and a candidate receipt both name it
         if left_out is not None: entries = [ e for e in entries if e[ "id" ] != left_out ]
         hard    = set( stored[ "flags" ] ) & { "NOT_LUPIN_TREE", "INDEX_STALE", "KEY_UNREADABLE" }
         stage_failed = "candidate_stage" in stored and "error" in stored[ "candidate_stage" ]          # a failed stage swept nothing, so its verdict is the stored one
@@ -2062,14 +2063,13 @@ def replay_impl( rid, ctx, repeat=0 ):
                                              model=stored[ "model" ], policy=stored[ "policy" ], gaps=gaps )
                 d = routed[ "d" ]
             fz    = { "verdict": d[ "verdict" ], "cause": d[ "cause" ], "shortlist": d[ "shortlist" ] }
-        exclude = stored[ "query" ] if stored[ "tool" ] == "fetch_similar" else left_out
         head_ctx = ctx
         if repeat:
             from lupin_mcp import reuse_flip                                                      # imported here: it imports this module
             head_ctx        = copy.copy( ctx )
             head_ctx.sweeper = reuse_flip.replay_sweeper( ctx.pack_size, reuse_flip.rp.WORKERS_DEFAULT, repeat )
             if question == "provides": head_ctx.pair_sweeper = reuse_flip.replay_pair_sweeper( ctx.pack_size, reuse_flip.rp.WORKERS_DEFAULT, repeat )
-        head    = run_question( head_ctx, stored[ "tool" ], stored[ "query" ], need, exclude_id=exclude, write=False, sweep_only=sweep_only, question=question, language=language,
+        head    = run_question( head_ctx, stored[ "tool" ], stored[ "query" ], need, exclude_id=left_out, write=False, sweep_only=sweep_only, question=question, language=language,
                                 include_tests="include_tests" in stored )
     except ReuseError as e:
         return { "status": "error", "error": e.name, "detail": e.detail, "receipt_id": rid }
