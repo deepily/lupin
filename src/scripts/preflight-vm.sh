@@ -898,7 +898,7 @@ if [[ "$cron_py" == OK:* ]]; then
         0) report pass WARN "every switched-on job of another repo here has a crontab line" ;;
         1) cron_names="${cron_missing#missing: }"
            report fail WARN "switched-on jobs with no crontab line: $cron_names" \
-                  "a person runs, once for each: cd $REPO_ROOT && PYTHONPATH=src ${cron_py#OK:} -m lupin_mcp.cron_generate --only ${cron_names%% *} --install" ;;
+                  "a person runs: cd $REPO_ROOT && for job in $cron_names; do PYTHONPATH=src ${cron_py#OK:} -m lupin_mcp.cron_generate --only \$job --install; done" ;;
         *) report unknown WARN "cannot tell which cron lines are missing: ${cron_missing#unknown: }" ;;
     esac
 fi

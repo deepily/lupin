@@ -111,7 +111,7 @@ def test_the_dev_test_preflight_runs_the_reading():
 
 @pytest.mark.parametrize( "answer, rc, tag, words", [
     ( "none", 0, "pass", "every switched-on job of another repo here has a crontab line" ),
-    ( "missing: other", 1, "fail", "switched-on jobs with no crontab line: other" ),
+    ( "missing: other second", 1, "fail", "switched-on jobs with no crontab line: other second" ),
     ( "unknown: no", 2, "unknown", "cannot tell which cron lines are missing: no" ),
 ] )
 def test_the_vm_preflight_block_reports_each_answer_as_a_warning( answer, rc, tag, words ):
@@ -121,4 +121,4 @@ def test_the_vm_preflight_block_reports_each_answer_as_a_warning( answer, rc, ta
               'report() { printf "%s %s %s | %s\\n" "$1" "$2" "$3" "${4:-}"; }\ncron_py=OK:/venv/bin/python; REPO_ROOT=/srv/lupin\n' )
     done = subprocess.run( [ "bash", "-c", stubs + block ], capture_output=True, text=True, timeout=30 )
     assert done.stdout.startswith( f"{tag} WARN {words}" ) and done.stdout.count( "\n" ) == 1, done.stdout + done.stderr
-    if rc == 1: assert "--only other --install" in done.stdout
+    if rc == 1: assert "for job in other second; do PYTHONPATH=src /venv/bin/python -m lupin_mcp.cron_generate --only $job --install; done" in done.stdout, done.stdout
