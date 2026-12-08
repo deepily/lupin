@@ -171,6 +171,14 @@ def test_the_template_lupin_and_a_bad_name_are_refused( world, name ):   # noqa:
     assert "not a repo name" in out.getvalue() and _snapshot( lupin ) == before
 
 
+@pytest.mark.parametrize( "name", [ "projects-data", "projects", "mnt", "tmp" ] )
+def test_a_folder_on_the_way_to_the_data_is_refused_as_a_repo_name( onboarded, name ):
+    lupin, _, _ = onboarded
+    before, out = _snapshot( lupin ), io.StringIO()
+    assert off.main( [ name ], root=str( lupin ), out=out ) == ob.EXIT_REFUSED, out.getvalue()
+    assert "nothing to remove" in out.getvalue() and _snapshot( lupin ) == before
+
+
 def test_main_defaults_to_the_project_root_and_the_process_stream( world, monkeypatch, capsys ):   # noqa: F811
     lupin, _ = world
     monkeypatch.setattr( "cosa.utils.util.get_project_root", lambda: str( lupin ) )
@@ -180,10 +188,11 @@ def test_main_defaults_to_the_project_root_and_the_process_stream( world, monkey
 
 def test_compose_remove_keeps_the_other_roots_in_order():
     text = ( "      - /d/a/reuse-review:/d/a/reuse-review:ro\n      - /d/demo/reuse-review:/d/demo/reuse-review:ro\n"
-             f"      {ob.EXTRA_ROOTS}: /d/a/reuse-review:/d/demo/reuse-review:/d/demo-x/reuse-review\n" )
+             f"      {ob.EXTRA_ROOTS}: /d/{ob.TEMPLATE}/reuse-review:/d/demo/reuse-review:/d/demo-x/reuse-review\n" )
     assert off.compose_remove( text, "demo" ) == ( "      - /d/a/reuse-review:/d/a/reuse-review:ro\n"
-             f"      {ob.EXTRA_ROOTS}: /d/a/reuse-review:/d/demo-x/reuse-review\n" )
+             f"      {ob.EXTRA_ROOTS}: /d/{ob.TEMPLATE}/reuse-review:/d/demo-x/reuse-review\n" )
     assert off.compose_remove( text, "other" ) == text
+    assert off.compose_remove( text, "d" ) == text, "a folder above the data folders is not a repo"
 
 
 def test_remove_keys_from_disk_removes_every_definition_and_writes_nothing_for_none( tmp_path, monkeypatch ):

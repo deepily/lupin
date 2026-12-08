@@ -43,16 +43,20 @@ def compose_remove( text, name ):
         - text is the compose file
 
     Ensures:
+        - a data base is a folder that holds the template repo's folder on an EXTRA_ROOTS line; with none, nothing changes
         - a line is removed when it mounts a folder `<data base>/<name>/...` in the short `- source:target` form
         - the repo's folders are taken out of each EXTRA_ROOTS line, which otherwise keeps its order
         - every other line is unchanged, and a text that names none of the repo's folders comes back as it was
     """
-    kept = []
-    for line in text.split( "\n" ):
-        if re.match( rf"^\s*- /\S*/{re.escape( name )}/", line ): continue
+    lines = text.split( "\n" )
+    roots = [ r for line in lines if line.strip().startswith( f"{ob.EXTRA_ROOTS}:" ) for r in line.split( ":", 1 )[ 1 ].strip().split( ":" ) ]
+    mine  = tuple( f"{r.split( f'/{ob.TEMPLATE}/' )[ 0 ]}/{name}/" for r in roots if f"/{ob.TEMPLATE}/" in r )
+    kept  = []
+    for line in lines:
+        if line.strip().startswith( "- " ) and line.strip()[ 2: ].startswith( mine ): continue
         if line.strip().startswith( f"{ob.EXTRA_ROOTS}:" ):
             head, value = line.split( ":", 1 )
-            line = f"{head}: {':'.join( root for root in value.strip().split( ':' ) if f'/{name}/' not in root )}"
+            line = f"{head}: {':'.join( root for root in value.strip().split( ':' ) if not root.startswith( mine ) )}"
         kept.append( line )
     return "\n".join( kept )
 
