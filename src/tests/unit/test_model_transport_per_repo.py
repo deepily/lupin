@@ -242,14 +242,15 @@ def _agy_wiring( config, checkout, monkeypatch, agy_bin, fake ):
 
 
 def test_the_committed_agy_judge_model_is_the_claude_judges_model_at_medium_effort( config ):
-    assert ( chs.model_id( chs.JUDGE_MODEL_KEY, config ), chs.model_id( chs.AGY_JUDGE_MODEL_KEY, config ) ) == ( "claude-opus-5-5", "opus-5.5-medium" )
+    assert ( chs.model_id( chs.JUDGE_MODEL_KEY, config ), chs.model_id( chs.AGY_JUDGE_MODEL_KEY, config ) ) == ( "claude-opus-5-5", "opus-5.5-medium" )     # model-literal: pins the committed pair
 
 
 def test_the_agy_wiring_sends_the_judge_model_under_agys_own_name( config, checkout, monkeypatch, agy_bin ):
     fake    = FakeAgy( answer="ruled" )
     backend = _agy_wiring( config, checkout, monkeypatch, agy_bin, fake )
-    assert asyncio.run( backend.complete( "claude-opus-5-5", "s", "u" ) ) == "ruled"
-    assert backend.complete_sync( "claude-opus-5-5", "s", "u" ) == "ruled"
+    asked   = chs.model_id( chs.JUDGE_MODEL_KEY, config )
+    assert asyncio.run( backend.complete( asked, "s", "u" ) ) == "ruled"
+    assert backend.complete_sync( asked, "s", "u" ) == "ruled"
     assert [ c[ "model" ] for c in fake.calls ] == [ "opus-5.5-medium", "opus-5.5-medium" ]
     assert backend.server_label == "agy:1.5.25:opus-5.5-medium"
 
@@ -280,7 +281,7 @@ def test_a_model_list_that_cannot_be_read_fails_at_start( agy_bin, answer, words
         if isinstance( answer, BaseException ): raise answer
         return answer
     with pytest.raises( ValueError, match=words ):
-        judge.AgyBackend( agy_bin, runner=runner, models={ "claude-opus-5-5": "opus-5.5-medium" } )
+        judge.AgyBackend( agy_bin, runner=runner, models={ "stub-judge": "opus-5.5-medium" } )
     assert mt.TRANSPORT == "claude"
 
 
