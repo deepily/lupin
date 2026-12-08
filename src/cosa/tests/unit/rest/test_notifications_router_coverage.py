@@ -1192,7 +1192,7 @@ class TestSimpleEndpointErrors( unittest.IsolatedAsyncioTestCase ):
         nq = Mock(); nq.delete_by_id_hash.side_effect = Exception( "x" )
         with patch( "builtins.print" ):
             with self.assertRaises( HTTPException ) as ctx:
-                await delete_notification( notification_id="n1", notification_queue=nq )
+                await delete_notification( notification_id="n1", authenticated_user_id=UID_STR, notification_queue=nq )
         self.assertEqual( ctx.exception.status_code, 500 )
 
 
@@ -1321,8 +1321,10 @@ class TestSenderHistoryEndpoints( unittest.IsolatedAsyncioTestCase ):
         with patch( "cosa.rest.user_service.get_user_by_email", return_value={ "id": UID_STR } ), \
              patch.object( N, "get_db", _ctx_db( Mock() ) ), \
              patch.object( N, "NotificationRepository", return_value=repo ), patch( "builtins.print" ):
-            out = await delete_sender_conversation( sender_id="s", user_email=self.EMAIL )
+            nq  = Mock(); nq.get_user_notifications.return_value = []
+            out = await delete_sender_conversation( sender_id="s", user_email=self.EMAIL, notification_queue=nq )
         self.assertEqual( out[ "deleted_count" ], 2 )
+        nq.get_user_notifications.assert_called_once_with( UID_STR )
 
     async def test_delete_conversation_error_500( self ):
         with patch( "cosa.rest.user_service.get_user_by_email", side_effect=Exception( "x" ) ), patch( "builtins.print" ):

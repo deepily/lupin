@@ -760,6 +760,7 @@ class TestNotificationsRouter( unittest.TestCase ):
             with patch( 'cosa.rest.routers.notifications.get_local_timestamp', return_value=self.test_timestamp ):
                 result = await delete_notification(
                     notification_id=self.test_notification_id,
+                    authenticated_user_id="user_123",
                     notification_queue=mock_notification_queue
                 )
                 
@@ -791,6 +792,7 @@ class TestNotificationsRouter( unittest.TestCase ):
             with self.assertRaises( HTTPException ) as context:
                 await delete_notification(
                     notification_id=self.test_notification_id,
+                    authenticated_user_id="user_123",
                     notification_queue=mock_notification_queue
                 )
             

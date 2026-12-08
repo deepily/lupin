@@ -197,6 +197,8 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 
 **Code reuse review**: [**Test VM switch flips survive a deploy (2026-12-07)**](v0.2.6/2026.12.07-vm-switch-flips-reuse-review.md) — row `c2eb0a11`. Rulings and outcome lines for five new definitions.
 
+**Code reuse review**: [**Notification deletes clear the queue and the database (2026-12-08)**](v0.2.6/2026.12.08-notification-deletes-reuse-review.md) — row `ad10e5e4`. Ruling and outcome line for the one new definition, `delete_one_for_recipient`.
+
 **Code reuse review**: [**Dev-to-VM DMs, step 1: the server rule (2026-12-07)**](v0.2.6/2026.12.07-dev-to-vm-dm-step1-reuse-review.md) — row `3529bce2`. Rulings and outcome lines for the eight new definitions.
 
 **Code reuse review**: [**One writer for a single session-bridge field (2026-11-30)**](v0.2.5/2026.11.30-bridge-single-field-writer-reuse-review.md) — row `951be672`. The outcome line for `set_bridge_field`.

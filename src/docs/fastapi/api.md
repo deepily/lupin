@@ -1354,7 +1354,7 @@ Mark a notification as played with timestamp. Persists to the io_tbl database.
 
 > **Delete notification**
 
-Permanently remove a single notification from the FIFO queue and io_tbl database.
+Permanently remove a single notification from the in-memory queue and from the notifications table. The stored row is removed only when the caller is its recipient.
 
 
 
@@ -1452,7 +1452,7 @@ Retrieve time-windowed conversation thread between a specific sender and recipie
 
 > **Delete sender conversation**
 
-Permanently delete all notifications from a specific sender to a recipient.
+Permanently delete all notifications from a specific sender to a recipient, from the notifications table and from the in-memory queue.
 
 
 

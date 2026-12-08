@@ -1064,6 +1064,32 @@ class NotificationRepository( BaseRepository[Notification] ):
         self.session.flush()
         return deleted
 
+    def delete_one_for_recipient( self, notification_id: uuid.UUID, recipient_id: uuid.UUID ) -> int:
+        """
+        Delete one notification, only when it was sent to the given recipient.
+
+        Requires:
+            - notification_id: the notification's UUID
+            - recipient_id: the UUID of the user asking for the delete
+
+        Ensures:
+            - a row with that id and that recipient is deleted, unless it is an approval card
+            - an approval card (a payload kind in APPROVAL_CARD_KINDS) is hidden instead, so its id still resolves
+            - a row sent to anyone else is left alone
+            - returns 1 when a row was hidden or deleted, and 0 when no row matched
+
+        Returns:
+            Number of rows taken out of view: 0 or 1
+        """
+        deleted = self._hide_cards_and_delete_the_rest(
+            self.session.query( Notification ).filter(
+                Notification.id == notification_id,
+                Notification.recipient_id == recipient_id
+            )
+        )
+        self.session.flush()
+        return deleted
+
     @staticmethod
     def _is_approval_card():
         """
