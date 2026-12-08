@@ -151,8 +151,8 @@ test( "no chip without a pending request, and none when the shared module did no
 test( "the shared row carries the chip on the task list and holding area rows, never on the epic board", () => {
   const { ui } = newUI();
   const t = row( LIVE_ID, "queued", "demote" );
-  assert.ok( ui._renderRow( t, null, { rowClass: "task-row" } ).includes( "task-request-chip" ) );
-  assert.ok( !ui._renderRow( t, null, { rowClass: "epic-row" } ).includes( "task-request-chip" ) );
+  assert.ok( ui._renderRow( t, { rowClass: "task-row" } ).includes( "task-request-chip" ) );
+  assert.ok( !ui._renderRow( t, { rowClass: "epic-row" } ).includes( "task-request-chip" ) );
 } );
 
 // ─────────────────────────────── the holding area ───────────────────────────────

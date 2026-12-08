@@ -76,7 +76,7 @@ function renderGroupHeader( group: TaskGroup, isCollapsed: boolean, idSlug: stri
  *
  * Requires:
  *   - model is the { totalCount, groups } shape from groupTasksByOwner
- *   - ianaZone is the IANA zone for next-chase cells, or null/undefined
+ *   - ianaZone is the IANA zone for the created and next-chase times, or null/undefined
  * Ensures:
  *   - Returns a `.task-list-table` <table> element
  *   - each owner group is its OWN <tbody class="task-group" data-owner> (the
@@ -96,7 +96,6 @@ export function renderTaskListTable(
   ianaZone        : string | null | undefined,
   collapsedOwners : ReadonlySet<string> = new Set(),
   reassignTargets : ReadonlyArray<string> = [],
-  appZone         : string | undefined = undefined,
 ): HTMLTableElement {
   const table = document.createElement( "table" );
   table.className = "task-list-table";
@@ -122,7 +121,7 @@ export function renderTaskListTable(
       // THREE <tr> per task — visible line, hidden controls row, hidden error
       // stripe — all appended into this group's own <tbody> so a collapse hides
       // the disclosed row with its parent.
-      tbody.appendChild( renderDisclosedRow( task, "task-list", ianaZone, reassignTargets, undefined, appZone ) );
+      tbody.appendChild( renderDisclosedRow( task, "task-list", ianaZone, reassignTargets ) );
     }
     table.appendChild( tbody );
   }

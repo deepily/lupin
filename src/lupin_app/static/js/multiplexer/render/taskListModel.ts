@@ -429,33 +429,6 @@ export function taskPriorityClass( priority: string | null | undefined ): string
   return "task-prio-low";
 }
 
-/**
- * Format an ISO-8601 next-chase timestamp as "MM-DD HH:MM" in the given IANA
- * zone (DST-aware via Intl). Null/absent → "—"; unparseable → "—"; invalid
- * zone → UTC, labelled UTC. Pure (never throws).
- */
-/* c8 ignore next */ // tsx phantom-branch artifact on function declaration line (try/catch default-param interplay).
-export function formatChaseTime( iso: string | null | undefined, ianaZone: string | null | undefined ): string {
-  if ( !iso ) return "—";
-  const date = new Date( iso );
-  if ( Number.isNaN( date.getTime() ) ) return "—";
-  const opts: Intl.DateTimeFormatOptions = {
-    hour12 : false,
-    month  : "2-digit",
-    day    : "2-digit",
-    hour   : "2-digit",
-    minute : "2-digit",
-  };
-  if ( ianaZone ) {
-    try {
-      return new Intl.DateTimeFormat( undefined, { ...opts, timeZone: ianaZone } ).format( date );
-    } catch {
-      // Invalid IANA zone — degrade to UTC (never throw).
-    }
-  }
-  return new Intl.DateTimeFormat( undefined, { ...opts, timeZone: "UTC" } ).format( date ) + " UTC";
-}
-
 // ---------------------------------------------------------------------------
 // Phase 2 — actor derivation + reassign roster (pure)
 // ---------------------------------------------------------------------------

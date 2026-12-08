@@ -168,8 +168,7 @@ const PANES: Pane[] = [
       ui._taskListAccordionWired = false;
       ui._wireTaskListAccordion();
       const c = document.getElementById( "task-list-container" )!;
-      c.innerHTML = ui.renderTaskListTable( ui.groupTasksByOwner( [ row( status ) ] ),
-                                            undefined, ui.loadCollapsedTaskOwners() );
+      c.innerHTML = ui.renderTaskListTable( ui.groupTasksByOwner( [ row( status ) ] ), ui.loadCollapsedTaskOwners() );
       return c;
     }
   },

@@ -119,7 +119,6 @@ function renderSection(
   state           : EpicGroupState | undefined,
   ianaZone        : string | null | undefined,
   reassignTargets : ReadonlyArray<string>,
-  appZone         : string | undefined,
 ): HTMLTableSectionElement {
   const isCollapsed = !epicGroupIsExpanded( spec.epicKey, state );
   const idSlug      = epicGroupIdSlug( spec.epicKey );
@@ -144,7 +143,7 @@ function renderSection(
   }
 
   for ( const task of spec.tasks ) {
-    tbody.appendChild( renderDisclosedRow( task, "epic-board", ianaZone, reassignTargets, undefined, appZone ) );
+    tbody.appendChild( renderDisclosedRow( task, "epic-board", ianaZone, reassignTargets ) );
   }
 
   return tbody;
@@ -219,14 +218,13 @@ export function renderEpicBoardTable(
   stories         : EpicStories = {},
   ianaZone        : string | null | undefined = undefined,
   reassignTargets : ReadonlyArray<string> = [],
-  appZone         : string | undefined = undefined,
 ): HTMLTableElement {
   const table = document.createElement( "table" );
   table.className = "epic-board-table";
   table.appendChild( renderRowTableHead() );
 
   for ( const spec of epicBoardSections( model, stories ) ) {
-    table.appendChild( renderSection( spec, state, ianaZone, reassignTargets, appZone ) );
+    table.appendChild( renderSection( spec, state, ianaZone, reassignTargets ) );
   }
 
   return table;

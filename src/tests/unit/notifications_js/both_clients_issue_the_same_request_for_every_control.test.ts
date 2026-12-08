@@ -606,7 +606,7 @@ function paintLegacyTaskList( ui: Record<string, any>, status: string, id: strin
   c.innerHTML = ui.renderTaskListTable(
     ui.groupTasksByOwner( [ { id, title: "a row under the seven-verb parity walk", status,
                               owner_persona: "maya", correlation_key: "epic:parity", priority: "P2" } ] ),
-    undefined, ui.loadCollapsedTaskOwners() );
+    ui.loadCollapsedTaskOwners() );
   return c;
 }
 
@@ -792,7 +792,7 @@ function paintLegacyPane( ui: Record<string, any>, pane: string, status: string,
   if ( pane === "task list" ) {
     ui._taskListAccordionWired = false; ui._wireTaskListAccordion();
     const c = document.getElementById( "task-list-container" )!;
-    c.innerHTML = ui.renderTaskListTable( ui.groupTasksByOwner( [ task ] ), undefined, ui.loadCollapsedTaskOwners() );
+    c.innerHTML = ui.renderTaskListTable( ui.groupTasksByOwner( [ task ] ), ui.loadCollapsedTaskOwners() );
     return c;
   }
   if ( pane === "holding area" ) {

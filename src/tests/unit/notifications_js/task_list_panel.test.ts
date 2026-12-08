@@ -64,7 +64,6 @@ type TaskUI = Record<string, unknown> & {
   _taskCellOrDash: ( value: unknown ) => string;
   _taskStatusClass: ( status: unknown ) => string;
   _taskPriorityClass: ( priority: unknown ) => string;
-  _formatTaskChaseTime: ( iso: unknown, ianaZone: unknown ) => string;
   groupTasksByOwner: ( tasks: unknown ) => { totalCount: number; groups: TaskGroupModel[] };
   _renderTaskRow: ( task: Record<string, unknown>, ianaZone?: unknown ) => string;
   renderTaskListTable: ( model: { groups: TaskGroupModel[] }, ianaZone?: unknown, collapsedOwners?: Set<string> ) => string;
@@ -196,7 +195,7 @@ function buildAccordionDOM( ui: TaskUI ): void {
   buildPanelDOM();
   const model = ui.groupTasksByOwner( [ T_BLOCKED, T_ACTIVE, T_QUEUED, T_ORPHAN ] );
   document.getElementById( "task-list-container" )!.innerHTML =
-    ui.renderTaskListTable( model, undefined, ui.loadCollapsedTaskOwners() );
+    ui.renderTaskListTable( model, ui.loadCollapsedTaskOwners() );
 }
 
 // ══════════ WIRING THE PANE, BECAUSE THE FIXTURES ABOVE DO NOT ══════════
@@ -368,54 +367,6 @@ test( "_taskPriorityClass: high/mid/low bands; non-string and non-`P<n>` → ''"
   assert.equal( ui._taskPriorityClass( null ), "" );                   // non-string
 } );
 
-// ─────────────────────────── _formatTaskChaseTime (Cheech tz nit) ───────────────────────────
-
-test( "_formatTaskChaseTime: null/absent → em-dash", () => {
-  const ui = newUI();
-  assert.equal( ui._formatTaskChaseTime( null, "America/New_York" ), "—" );
-  assert.equal( ui._formatTaskChaseTime( undefined, null ), "—" );
-} );
-
-test( "_formatTaskChaseTime: offset-bearing ISO formats in the given IANA zone (MM-DD HH:MM)", () => {
-  const ui = newUI();
-  // 14:30Z → 10:30 EDT (UTC-4 in June)
-  const out = ui._formatTaskChaseTime( "2026-06-17T14:30:00+00:00", "America/New_York" );
-  assert.match( out, /06\D17/ );   // month/day, separator is locale-dependent
-  assert.match( out, /10:30/ );
-} );
-
-test( "_formatTaskChaseTime: NAIVE (tz-less) ISO is interpreted as UTC, not browser-local", () => {
-  const ui = newUI();
-  // No Z, no offset → guard appends 'Z' → 14:30 UTC → 10:30 EDT
-  const naive = ui._formatTaskChaseTime( "2026-06-17T14:30:00", "America/New_York" );
-  const zulu  = ui._formatTaskChaseTime( "2026-06-17T14:30:00Z", "America/New_York" );
-  assert.equal( naive, zulu, "naive string treated identically to an explicit Z" );
-  assert.match( naive, /10:30/ );
-} );
-
-test( "_formatTaskChaseTime: a +HHMM (no colon) offset is recognized as tz-qualified (not re-stamped)", () => {
-  const ui = newUI();
-  const out = ui._formatTaskChaseTime( "2026-06-17T14:30:00+0000", "America/New_York" );
-  assert.match( out, /10:30/ );
-} );
-
-test( "_formatTaskChaseTime: unparseable string → em-dash", () => {
-  const ui = newUI();
-  assert.equal( ui._formatTaskChaseTime( "not-a-date", "America/New_York" ), "—" );
-} );
-
-test( "_formatTaskChaseTime: invalid IANA zone degrades to labelled UTC (no throw)", () => {
-  const ui = newUI();
-  const out = ui._formatTaskChaseTime( "2026-06-17T14:30:00Z", "Not/AZone" );
-  assert.match( out, /14:30 UTC$/ );
-} );
-
-test( "_formatTaskChaseTime: absent zone shows labelled UTC", () => {
-  const ui = newUI();
-  const out = ui._formatTaskChaseTime( "2026-06-17T14:30:00Z", null );
-  assert.match( out, /14:30 UTC$/ );
-} );
-
 // ─────────────────────────── groupTasksByOwner (pure) ───────────────────────────
 
 test( "groupTasksByOwner: owner groups persona-sorted, Unassigned bucket LAST", () => {
@@ -559,7 +510,8 @@ function rowsOfHtml( html: string ): HTMLTableRowElement[] {
 
 test( "_renderTaskRow: status class on <tr>, status dot, six cells, and the moved fields still render", () => {
   const ui = newUI();
-  const html = ui._renderTaskRow( T_BLOCKED, "America/New_York" );
+  ( ui as unknown as { appTimezone: string } ).appTimezone = "America/New_York";
+  const html = ui._renderTaskRow( T_BLOCKED );
   assert.match( html, /<tr class="task-row task-status-blocked">/ );
   // UPDATED 2026-09-04: this asserted a BARE `<td class="task-col-id">t1</td>`, which
   // 046d9f52 ("Click the id cell, get the FULL id") made false — the id now rides a
@@ -633,7 +585,7 @@ test( "_renderTaskRow: item_class is slug-sanitized in the class attr (no attrib
 test( "renderTaskListTable: owner group header (owner · count) + Unassigned label, six cells, colspan 6", () => {
   const ui = newUI();
   const model = ui.groupTasksByOwner( [ T_BLOCKED, T_QUEUED, T_ORPHAN ] );
-  const html = ui.renderTaskListTable( model, undefined );
+  const html = ui.renderTaskListTable( model );
   assert.match( html, /<table class="task-list-table">/ );
   assert.match( html, /Rio · 1/ );
   assert.match( html, /Krishna · 1/ );
@@ -1241,7 +1193,7 @@ test( "_escapeTaskAttr: entity-encodes & \" < > ; coerces non-strings", () => {
 test( "renderTaskListTable: each owner is its own <tbody.task-group> with data-owner + id slug", () => {
   const ui = newUI();
   const model = ui.groupTasksByOwner( [ T_BLOCKED, T_QUEUED, T_ORPHAN ] );   // Rio, Krishna, (none)
-  const html  = ui.renderTaskListTable( model, undefined, new Set() );
+  const html  = ui.renderTaskListTable( model, new Set() );
   assert.match( html, /<tbody class="task-group" id="task-group-Rio" data-owner="Rio">/ );
   assert.match( html, /<tbody class="task-group" id="task-group-Krishna" data-owner="Krishna">/ );
   assert.match( html, /<tbody class="task-group" id="task-group-__unassigned__" data-owner="__unassigned__">/ );
@@ -1252,7 +1204,7 @@ test( "renderTaskListTable: each owner is its own <tbody.task-group> with data-o
 test( "renderTaskListTable: expanded group → ▾ + aria-expanded=true + no collapsed class", () => {
   const ui = newUI();
   const model = ui.groupTasksByOwner( [ T_BLOCKED ] );          // Rio
-  const html  = ui.renderTaskListTable( model, undefined, new Set() );
+  const html  = ui.renderTaskListTable( model, new Set() );
   assert.match( html, /<tbody class="task-group" id="task-group-Rio"/ );   // NOT "task-group collapsed"
   assert.match( html, /aria-expanded="true"/ );
   assert.match( html, /<span class="task-group-chevron" aria-hidden="true">▾<\/span>/ );
@@ -1261,7 +1213,7 @@ test( "renderTaskListTable: expanded group → ▾ + aria-expanded=true + no col
 test( "renderTaskListTable: collapsed owner → collapsed class + ▸ + aria-expanded=false", () => {
   const ui = newUI();
   const model = ui.groupTasksByOwner( [ T_BLOCKED, T_QUEUED ] );           // Rio, Krishna
-  const html  = ui.renderTaskListTable( model, undefined, new Set( [ "Rio" ] ) );
+  const html  = ui.renderTaskListTable( model, new Set( [ "Rio" ] ) );
   assert.match( html, /<tbody class="task-group collapsed" id="task-group-Rio" data-owner="Rio">/ );
   assert.match( html, /aria-expanded="false"[^>]*>\s*<td colspan="6"><span class="task-group-chevron" aria-hidden="true">▸/ );
   // Krishna (not in the set) stays expanded
@@ -1271,14 +1223,14 @@ test( "renderTaskListTable: collapsed owner → collapsed class + ▸ + aria-exp
 test( "renderTaskListTable: Unassigned collapses via the sentinel key", () => {
   const ui = newUI();
   const model = ui.groupTasksByOwner( [ T_ORPHAN ] );           // (Unassigned)
-  const html  = ui.renderTaskListTable( model, undefined, new Set( [ "__unassigned__" ] ) );
+  const html  = ui.renderTaskListTable( model, new Set( [ "__unassigned__" ] ) );
   assert.match( html, /<tbody class="task-group collapsed" id="task-group-__unassigned__" data-owner="__unassigned__">/ );
 } );
 
 test( "renderTaskListTable: missing collapsedOwners arg defaults to all-expanded (first-load default)", () => {
   const ui = newUI();
   const model = ui.groupTasksByOwner( [ T_BLOCKED ] );
-  const html  = ui.renderTaskListTable( model, undefined );    // no 3rd arg → new Set()
+  const html  = ui.renderTaskListTable( model );    // no 3rd arg → new Set()
   assert.ok( !html.includes( "collapsed" ), "no group collapsed by default" );
   assert.match( html, /aria-expanded="true"/ );
 } );
@@ -2380,7 +2332,7 @@ test( "🔴 renderTaskListTable: EVERY row ships collapsed, not just the first o
   const ui    = newUI();
   const model = ui.groupTasksByOwner( [ T_BLOCKED, T_ACTIVE, T_QUEUED, T_ORPHAN ] );
   const host  = document.createElement( "div" );
-  host.innerHTML = ui.renderTaskListTable( model, undefined, new Set<string>() );
+  host.innerHTML = ui.renderTaskListTable( model, new Set<string>() );
 
   const controls = Array.from( host.querySelectorAll( ".task-controls-row" ) ) as HTMLElement[];
   const toggles  = Array.from( host.querySelectorAll( ".task-disclose-button" ) ) as HTMLElement[];
@@ -2751,7 +2703,7 @@ test( "🔴 collapsing an owner group closes any controls disclosed inside it", 
   document.body.appendChild( host );
   ui._taskListAccordionWired = false;
   ui._wireTaskListAccordion();
-  host.innerHTML = ui.renderTaskListTable( ui.groupTasksByOwner( [ T_ACTIVE ] ), undefined, new Set<string>() );
+  host.innerHTML = ui.renderTaskListTable( ui.groupTasksByOwner( [ T_ACTIVE ] ), new Set<string>() );
 
   const toggle = host.querySelector( ".task-disclose-button" ) as HTMLElement;
   toggle.dispatchEvent( new window.MouseEvent( "click", { bubbles: true } ) );
