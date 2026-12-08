@@ -276,17 +276,17 @@ class TestStoredAddressIsReadable( unittest.TestCase ):
 
 
 class TestShippedConfig( unittest.TestCase ):
-    """What lupin-app.ini ships while no relay process exists."""
+    """What lupin-app.ini ships once the relay is rolled out."""
 
-    def test_no_block_names_a_remote_host_and_every_label_is_a_known_one( self ):
+    def test_only_dev_and_the_vm_name_a_remote_host_and_each_names_the_other( self ):
         import configparser
         import cosa.utils.util as cu
         ini = configparser.ConfigParser( interpolation=None, strict=False )
         ini.read( cu.get_project_root() + "/src/conf/lupin-app.ini" )
         remotes = { s: ini[ s ][ "dm relay remote hosts" ] for s in ini.sections() if "dm relay remote hosts" in ini[ s ] }
         labels  = [ ini[ s ][ "dm relay host label" ] for s in ini.sections() if "dm relay host label" in ini[ s ] ]
-        self.assertIn( "Lupin: Development", remotes )
-        self.assertEqual( { v for v in remotes.values() }, { "" } )
+        self.assertEqual( { s: v for s, v in remotes.items() if v }, { "Lupin: Development": "test-vm", "Lupin: Testing-GCS": "dev" } )
+        self.assertEqual( remotes[ "Lupin: Testing" ], "" )      # inherits from Development, so it must blank the value
         self.assertEqual( sorted( { v for v in labels if v } ), sorted( HOST_LABELS ) )
 
 if __name__ == "__main__":
