@@ -5,7 +5,7 @@ pins:
   - lupin_mcp.commons_xml_models.PersonaInfo@046381c0cd
   - lupin_mcp.commons_xml_models.PersonaDisambiguationRequest@481d1de3ef
   - lupin_mcp.commons_xml_models.PersonaDisambiguationResponse@a5599879bc
-  - lupin_mcp.commons_llm_disambiguator.CommonsLlmDisambiguator@cfec7d542f
+  - lupin_mcp.commons_llm_disambiguator.CommonsLlmDisambiguator@9d3fb0270d
   - lupin_mcp.commons_persona_matcher.configure_llm_disambiguator@a875952935
   - lupin_mcp.commons_persona_matcher.disambiguate_via_llm@c7fc1ae5d3
 ---
