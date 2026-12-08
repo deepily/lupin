@@ -72,6 +72,25 @@ def vm_key( key_file, script, env, runner=subprocess.run ):
     return marked[ 0 ]
 
 
+def parse_vm_state( returncode, stdout ):
+    """
+    Read the instance state from one `lupin-vm.sh vm-status` call.
+
+    Requires:
+        - returncode is the call's exit code and stdout is its output, a string
+
+    Ensures:
+        - returns the last word of the output, upper-cased, such as `RUNNING` or `SUSPENDED`; the script's own
+          `[lupin-vm]` lines, which echo the command, are not read
+        - returns None when the exit code is not 0 or no word is left
+
+    Raises:
+        - nothing
+    """
+    words = " ".join( line for line in stdout.splitlines() if not line.startswith( "[lupin-vm]" ) ).split()
+    return words[ -1 ].upper() if returncode == 0 and words else None
+
+
 def vm_state( script, env, runner=subprocess.run ):
     """
     Ask GCE what state the test VM's instance is in, through `lupin-vm.sh vm-status`.
@@ -80,8 +99,7 @@ def vm_state( script, env, runner=subprocess.run ):
         - script is lupin-vm.sh and env carries LUPIN_GCP_PROJECT_ID
 
     Ensures:
-        - returns the last word of the output, upper-cased, such as `RUNNING` or `SUSPENDED`; the script's own
-          `[lupin-vm]` lines, which echo the command, are not read
+        - returns what parse_vm_state reads from the call's exit code and output
         - returns None when the state cannot be read: the script is missing or cannot run, times out,
           exits non-zero (an expired gcloud login does) or prints nothing
 
@@ -90,8 +108,7 @@ def vm_state( script, env, runner=subprocess.run ):
     """
     try: done = runner( [ script, "vm-status" ], capture_output=True, text=True, timeout=TUNNEL_TIMEOUT, env=env )
     except ( OSError, subprocess.TimeoutExpired ): return None
-    words = " ".join( line for line in done.stdout.splitlines() if not line.startswith( "[lupin-vm]" ) ).split()
-    return words[ -1 ].upper() if done.returncode == 0 and words else None
+    return parse_vm_state( done.returncode, done.stdout )
 
 
 def port_open( port ):

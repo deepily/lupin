@@ -1,0 +1,2 @@
+[lupin-vm] + gcloud compute instances describe lupin-host-test --zone=us-central1-a --project=example-project --format=value(status)
+RUNNING
