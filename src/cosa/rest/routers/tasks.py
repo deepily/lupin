@@ -1520,9 +1520,13 @@ def _apply_transition_under_lock( session, repo, item, task_id, payload, backgro
     # validated is the value persisted.
     blocked_by = _canon_blocked_by( payload.blocked_by )
 
-    # The ticket copier closing a test-VM original (row 311aac51). Asked once; it skips the approval gates below.
-    vm_close = ( approval.get_vm_propagator_close_enabled()
-                 and rules.is_vm_propagator_close( payload.actor, payload.to_status, payload.receipt_refs, item.origin_ref, payload.reason ) )
+    # The ticket copier closing a test-VM original (row 311aac51), or, on dev, closing a copy whose VM original
+    # closed first (Rick, 8 Dec 2026). Each host's switch opens only its own direction. Asked once; it skips the
+    # approval gates below.
+    vm_close = ( ( approval.get_vm_propagator_close_enabled()
+                   and rules.is_vm_propagator_close( payload.actor, payload.to_status, payload.receipt_refs, item.origin_ref, payload.reason ) )
+                 or ( approval.get_vm_copy_close_enabled()
+                      and rules.is_vm_copy_close( payload.actor, payload.to_status, payload.receipt_refs, item.origin_ref, payload.reason ) ) )
 
     # Structural rules first (shape), then the DB-backed liveness gate below (row
     # 00a6bde2). Order matters: a malformed ref must report as malformed, not as
@@ -1550,6 +1554,11 @@ def _apply_transition_under_lock( session, repo, item, task_id, payload, backgro
         raise HTTPException(
             status_code = 403,
             detail      = f"The '{rules.DEV_ROW_RECEIPT_KEY}' receipt belongs to the ticket copier closing a test-VM original, and to nothing else.",
+        )
+    if not vm_close and isinstance( payload.receipt_refs, dict ) and rules.VM_ROW_RECEIPT_KEY in payload.receipt_refs:
+        raise HTTPException(
+            status_code = 403,
+            detail      = f"The '{rules.VM_ROW_RECEIPT_KEY}' receipt belongs to the ticket copier closing a dev copy whose VM original closed first, and to nothing else.",
         )
 
     # ->blocked onto a dead edge (row 00a6bde2). Runs on the SAME row-locked
@@ -1943,8 +1952,9 @@ def _apply_transition_under_lock( session, repo, item, task_id, payload, backgro
         item.priority = payload.promote_priority
 
     if vm_close:
-        print( f"[task-store] vm-propagator close used by {payload.actor}: {task_id} {item.status}->{payload.to_status}, "
-               f"dev row {payload.receipt_refs[ rules.DEV_ROW_RECEIPT_KEY ]}" )
+        other = ( f"dev row {payload.receipt_refs[ rules.DEV_ROW_RECEIPT_KEY ]}" if rules.DEV_ROW_RECEIPT_KEY in payload.receipt_refs
+                  else f"VM row {payload.receipt_refs[ rules.VM_ROW_RECEIPT_KEY ]}" )
+        print( f"[task-store] vm-propagator close used by {payload.actor}: {task_id} {item.status}->{payload.to_status}, {other}" )
 
     event = repo.apply_transition(
         item          = item,

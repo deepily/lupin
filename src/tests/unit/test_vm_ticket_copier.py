@@ -606,7 +606,7 @@ def test_a_closed_dev_copy_closes_its_vm_original_once( tmp_path, status, vm_sta
     row    = vm_row( 1, status=vm_status )
     client = closing_client( [ row ], status, events={ DEV_ID: [ { "transition": f"queued->{status}", "receipt_refs": { "commit": "abc1234" }, "reason": "fixed" } ] } )
     counts, text, ledger = close( client, tmp_path )
-    assert counts == { "closed": 1, "already": 0, "refused": 0 }
+    assert counts == { "closed": 1, "already": 0, "refused": 0, "forwarded": 0 }
     ( _, url, payload, key ), = posts( client )
     assert ( url, key ) == ( f"http://vm/api/tasks/{row[ 'id' ]}/transition", "k" )
     assert payload == { "to_status": status, "actor": "mr radio (vm-propagator)", "authority": "standing", "receipt_refs": { "dev_row": DEV_ID },
@@ -614,7 +614,7 @@ def test_a_closed_dev_copy_closes_its_vm_original_once( tmp_path, status, vm_sta
     assert rules.is_vm_propagator_close( payload[ "actor" ], status, payload[ "receipt_refs" ], row[ "origin_ref" ], payload[ "reason" ] )
     assert ledger == { row[ "id" ]: { "dev_id": DEV_ID, "status": status, "outcome": "closed", "at": NOW.isoformat() } }
     assert f"closed vm:{row[ 'id' ]} as {status}" in text
-    assert close( client, tmp_path )[ 0 ] == { "closed": 0, "already": 0, "refused": 0 } and len( posts( client ) ) == 1
+    assert close( client, tmp_path )[ 0 ] == { "closed": 0, "already": 0, "refused": 0, "forwarded": 0 } and len( posts( client ) ) == 1
 
 
 @pytest.mark.parametrize( "vm_status", [ "done", "dropped", "wont_fix" ] )
@@ -698,3 +698,69 @@ def test_the_events_call_reads_the_rows_event_list( monkeypatch ):
     monkeypatch.setattr( tsc, "_request", lambda *a, **k: seen.append( a ) or ( True, 200, { "events": [] } ) )
     assert tsc.task_events( DEV[ 0 ], "d", DEV_ID )[ 0 ] is True
     assert seen == [ ( "GET", f"http://dev/api/tasks/{DEV_ID}/events", "d", vc.HTTP_TIMEOUT ) ]
+
+
+# ── close-forward: the VM original closed first, so the dev copy is closed (Rick, 8 Dec 2026) ──
+
+@pytest.mark.parametrize( "copy_status", [ "not_approved", "queued", "in_progress" ] )
+@pytest.mark.parametrize( "vm_status", [ "done", "dropped", "wont_fix" ] )
+def test_a_vm_original_closed_first_closes_its_dev_copy_once( tmp_path, vm_status, copy_status ):
+    row    = vm_row( 1, status=vm_status )
+    client = closing_client( [ row ], copy_status, events={ row[ "id" ]: [ { "transition": f"queued->{vm_status}", "receipt_refs": { "commit": "def5678" }, "reason": "fixed on the VM" } ] } )
+    counts, text, ledger = close( client, tmp_path )
+    assert counts == { "closed": 0, "already": 0, "refused": 0, "forwarded": 1 }
+    assert ( "GET", f"http://vm/api/tasks/{row[ 'id' ]}/events", {}, "k" ) in client.calls
+    ( _, url, payload, key ), = posts( client )
+    assert ( url, key ) == ( f"http://dev/api/tasks/{DEV_ID}/transition", "d" )
+    assert payload == { "to_status": vm_status, "actor": "mr radio (vm-propagator)", "authority": "standing", "receipt_refs": { "vm_row": row[ "id" ] },
+                        "reason": f'Closed on the VM: row {row[ "id" ]} is {vm_status}. VM receipts: {{"commit": "def5678"}}. VM reason: fixed on the VM' }
+    assert rules.is_vm_copy_close( payload[ "actor" ], vm_status, payload[ "receipt_refs" ], vc.origin_ref_for( row ), payload[ "reason" ] )
+    assert ledger == { row[ "id" ]: { "dev_id": DEV_ID, "status": vm_status, "outcome": "forwarded", "at": NOW.isoformat() } }
+    assert text == f"closed dev row {DEV_ID} as {vm_status}, because vm:{row[ 'id' ]} closed first\n"
+    assert close( client, tmp_path )[ 0 ] == { "closed": 0, "already": 0, "refused": 0, "forwarded": 0 } and len( posts( client ) ) == 1
+
+
+def test_an_open_vm_row_with_an_open_copy_is_not_paired():
+    assert vc.find_closes( SETTINGS, VM, DEV, {}, closing_client( [ vm_row( 1 ) ], "queued" ) ) == []
+
+
+def test_a_closed_vm_row_with_an_open_copy_is_paired():
+    row = vm_row( 1, status="done" )
+    ( pair, ) = vc.find_closes( SETTINGS, VM, DEV, {}, closing_client( [ row ], "queued" ) )
+    assert pair[ 0 ][ "id" ] == row[ "id" ] and pair[ 1 ][ "id" ] == DEV_ID
+
+
+def test_a_refused_close_forward_is_printed_left_out_of_the_ledger_and_asked_again( tmp_path ):
+    row    = vm_row( 1, status="done" )
+    client = closing_client( [ row ], "queued", closes={ DEV_ID: 403 } )
+    counts, text, ledger = close( client, tmp_path )
+    assert counts[ "refused" ] == 1 and counts[ "forwarded" ] == 0 and ledger == {}
+    assert text.startswith( f"REFUSED close of vm:{row[ 'id' ]}: 403" )
+    close( client, tmp_path )
+    assert len( posts( client ) ) == 2
+
+
+@pytest.mark.parametrize( "raise_on, message", [ ( "events", "events on the VM failed" ), ( "transition", "transition on dev failed" ) ] )
+def test_a_store_that_cannot_be_used_stops_the_close_forward( tmp_path, raise_on, message ):
+    with pytest.raises( vc.CopierError, match=message ):
+        close( closing_client( [ vm_row( 1, status="dropped" ) ], "queued", raise_on=raise_on ), tmp_path )
+
+
+def test_the_vm_side_reason_says_none_without_a_closing_event():
+    assert vc.close_reason( { "id": DEV_ID, "status": "dropped" }, [], side="vm" ) == f"Closed on the VM: row {DEV_ID} is dropped. VM receipts: none. VM reason: none"
+
+
+def test_a_run_counts_a_close_forward_in_its_summary_line( tmp_path ):
+    row, out = vm_row( 1, status="done" ), io.StringIO()
+    client   = closing_client( [ row ], "queued" )
+    assert vc.run( SETTINGS, VM, DEV, str( tmp_path / vc.STATE_NAME ), NOW, out, client ) == vc.EXIT_OK
+    assert "vm ticket copier close-back: closed 0, already closed 0, refused 0, closed on dev 1\n" in out.getvalue()
+
+
+def test_a_dry_run_lists_a_dev_copy_it_would_close_and_writes_nothing( tmp_path ):
+    rows   = [ vm_row( 1, status="done" ), vm_row( 2, status="dropped" ) ]
+    client = FakeClient( pages={ 0: page( rows ) }, copies={ vc.origin_ref_for( rows[ 0 ] ): dev_copy( rows[ 0 ], "queued" ), vc.origin_ref_for( rows[ 1 ] ): dev_copy( rows[ 1 ], "done" ) } )
+    out    = io.StringIO()
+    assert vc.preview( SETTINGS, VM, str( tmp_path / vc.STATE_NAME ), out, client, DEV ) == vc.EXIT_OK
+    assert [ l for l in out.getvalue().splitlines() if l.startswith( "would close" ) ] == [ f"would close dev row {DEV_ID} as done, because vm:{rows[ 0 ][ 'id' ]} closed first" ]
+    assert not [ c for c in client.calls if c[ 0 ] == "POST" ] and list( tmp_path.iterdir() ) == []
