@@ -761,7 +761,11 @@ def _is_secrets_path( relative_path: str ) -> bool:
 # Whitelist + path resolution per scope
 # ---------------------------------------------------------------------------
 
-def _is_whitelisted_in_scope( scope_cfg: ScopeConfig, relative_path: str ) -> bool:
+# Link policy puts one-off reports here in every project, so a read needs no whitelist entry.
+ALWAYS_SERVED_DIR = "io/tmp"
+
+
+def _is_whitelisted_in_scope( scope_cfg: ScopeConfig, relative_path: str, writing: bool = False ) -> bool:
     """
     Return True iff `relative_path` is permitted by the scope's whitelist.
 
@@ -777,9 +781,14 @@ def _is_whitelisted_in_scope( scope_cfg: ScopeConfig, relative_path: str ) -> bo
         - returns True when the path passes the active whitelist (manifest or
           INI prefixes), False otherwise
         - empty relative_path returns True (root listing affordance)
+        - a read of `ALWAYS_SERVED_DIR`, or anything under it, returns True under any whitelist
+        - with `writing` True that folder gets no exception, so the whitelist alone decides
 
     """
     if not relative_path:
+        return True
+
+    if not writing and ( relative_path == ALWAYS_SERVED_DIR or relative_path.startswith( ALWAYS_SERVED_DIR + "/" ) ):
         return True
 
     # Manifest authority (Q2-C / Q3-A): when present, use it.
