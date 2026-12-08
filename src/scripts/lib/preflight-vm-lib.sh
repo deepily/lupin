@@ -1853,3 +1853,34 @@ pfv_drift_is_switch_flips() {
     printf '%s' "${committed%x}" | docker exec -i -w /var/lupin -e PYTHONPATH=/var/lupin/src "$container" \
         python -m cosa.rest.cron_job_switches explains-drift >/dev/null 2>&1 || return 1
 }
+
+# ── pfv_node_status ──────────────────────────────────────────────────────────
+# Can this host run the Node tools a cron job needs from the checkout? (row 65cf5aec, item 8)
+# The test VM had no Node at all, and Ubuntu 22.04's own package is Node 12, so the builder's duplicate check failed daily.
+#
+# Requires:
+#   - $1 = the checkout whose node_modules the jobs run from
+# Ensures:
+#   - prints MISSING and returns 1 when node or npm is not on PATH
+#   - prints OLD:<version> and returns 2 when node's major version is below 20, which the lock file's packages need
+#   - prints UNFILLED:<version> and returns 3 when the checkout holds no runnable node_modules/.bin/jscpd
+#   - prints OK:<version> and returns 0 otherwise
+pfv_node_status() {
+    local version major
+    command -v node >/dev/null 2>&1 && command -v npm >/dev/null 2>&1 || { printf 'MISSING'; return 1; }
+    version="$( node --version 2>/dev/null )"
+    major="${version#v}"; major="${major%%.*}"
+    case "$major" in ''|*[!0-9]*) major=0 ;; esac
+    [ "$major" -ge 20 ] || { printf 'OLD:%s' "$version"; return 2; }
+    [ -x "$1/node_modules/.bin/jscpd" ] || { printf 'UNFILLED:%s' "$version"; return 3; }
+    printf 'OK:%s' "$version"
+}
+
+# ── pfv_node_install_command ─────────────────────────────────────────────────
+# The one line a person runs on a host with no usable Node: NodeSource's signed apt repository, then the package.
+#
+# Ensures:
+#   - prints the command and returns 0
+pfv_node_install_command() {
+    printf '%s' 'curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key | sudo gpg --dearmor --yes -o /usr/share/keyrings/nodesource.gpg && echo "deb [signed-by=/usr/share/keyrings/nodesource.gpg] https://deb.nodesource.com/node_22.x nodistro main" | sudo tee /etc/apt/sources.list.d/nodesource.list && sudo apt-get update && sudo apt-get install -y nodejs'
+}

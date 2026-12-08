@@ -858,6 +858,15 @@ else
     printf "[SKIP]  overlay test server %s is not on this host; its checks did not run\n" "$OVERLAY_APP"
 fi
 
+# B16 — the host has Node and the checkout's packages (row 65cf5aec, item 8). WARN: it stops one daily job, not the app.
+node_state="$( pfv_node_status "$REPO_ROOT" )"
+case "$node_state" in
+    OK:*)       report pass WARN "Node ${node_state#OK:} is on the host and node_modules holds jscpd" ;;
+    UNFILLED:*) report fail WARN "node_modules holds no jscpd, so the duplicate check cannot run" "from the dev box: src/scripts/lupin-vm.sh deploy   # it runs npm ci" ;;
+    OLD:*)      report fail WARN "Node ${node_state#OLD:} is too old (20 or newer is needed)" "on this host: $( pfv_node_install_command )" ;;
+    *)          report fail WARN "Node is not installed on this host, so the duplicate check cannot run" "on this host: $( pfv_node_install_command )" ;;
+esac
+
 # B12. Row a863ee87. The deployed tree carries every setting the Lupin kernel requires; the kernel's own checker, from
 # its checkout beside this one, decides. Post and full only: in pre the tree is about to change, and `deploy` has
 # already sent the incoming commit to the same checker. A checker that is missing or cannot run is a warning.

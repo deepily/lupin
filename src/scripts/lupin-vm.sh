@@ -1223,6 +1223,10 @@ echo '== settings block the host cron jobs read =='
 bash src/scripts/lib/set-host-config-block.sh $COMPOSE_FILE || echo 'WARN: the host settings block was not written (above), so cron jobs keep reading the Development switches'
 echo '== install git hooks (pre-commit, pre-push) =='
 bash src/scripts/install-git-hooks.sh || echo 'WARN: git hook install reported a problem (above); the post-deploy preflight below will say which hook is missing'
+echo '== host tool venv: claude-agent-sdk at the pin =='
+bash src/scripts/lib/sync-host-sdk-pin.sh pyproject.toml || echo 'WARN: the tool venv was not brought to the SDK pin (above); the post-deploy preflight below says what it holds'
+echo '== host Node packages: npm ci =='
+bash src/scripts/lib/sync-host-node-modules.sh $VM_ROOT || echo 'WARN: node_modules was not filled (above), so the duplicate check cannot run until it is'
 echo '== [4/4] POST-deploy preflight (--phase post) =='
 bash src/scripts/preflight-vm.sh --phase post || echo 'POST-deploy preflight reported BLOCKING failures (above). NOT rolling back — a rollback on a half-applied deploy is more dangerous than a named failure. Fix forward.'"
         if [ "$DRY_RUN" -eq 1 ]; then
