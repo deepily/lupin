@@ -51,7 +51,7 @@ from lupin_mcp.reuse_needset import source_at
 WORKTREE_PREFIX  = "reuse-gate-"                                    # the detached worktrees of this gate, beside the daily check's
 UNREADABLE       = ( OSError, ValueError, RuntimeError, SyntaxError, needset_errors.NeedsetError, dc_errors.DuplicateCheckError )     # what makes a run "could not check"
 BASE_CANDIDATES  = ( "main", "origin/main" )                    # the branches a branch is merged into, when --base and the key `reuse merge gate base` are both absent
-LOCALS_MARK      = "<locals>"                                # the index's mark of a function nested in a function; the gate does not count such a definition
+LOCALS_MARK      = ro.LOCALS_MARK                            # the gate does not count a definition nested in a function
 SINCE_KEY        = "reuse merge gate since"                  # a commit; only definitions and lines added after it are checked
 SEARCHED_SINCE_KEY = "reuse searched since"                     # a commit; only rulings added after it need a `SEARCHED` line
 SHORTLIST_SINCE_KEY = "reuse shortlist since"                   # a commit; only rulings added after it need a `SEARCHED` line per shortlisted candidate
@@ -354,8 +354,8 @@ def run( root, base, diff_path, data_dir, log_dir, gating, since=None, searched_
     shortlists = { row[ "receipt" ]: eg.receipt_shortlist( data_dir, row[ "receipt" ] ) for rows in l_rulings.values() for row in rows }
     candidates = { sid: found for grouped in ( eg.searches_by_symbol( records, data_dir ), searches ) for by_search in grouped.values() for sid, found in by_search.items() }   # by symbol finds an entry search, by receipt a check_exists one
     missing    = ro.missing_outcome_refusals( diff.get( "added", [] ), outcomes, rulings )
-    missing   += ro.missing_searched_refusals( { sym: rows for sym, rows in s_rulings.items() if sym not in l_rulings }, searched, {}, {} )
-    missing   += ro.missing_searched_refusals( l_rulings, searched, shortlists, candidates )
+    missing   += ro.missing_searched_refusals( { sym: rows for sym, rows in s_rulings.items() if sym not in l_rulings }, searched, {}, {}, root )
+    missing   += ro.missing_searched_refusals( l_rulings, searched, shortlists, candidates, root )
     return { "refusals": refusals, "missing": missing, "lines": lines, "definitions": len( diff.get( "added", [] ) ), "appended": appended }
 
 

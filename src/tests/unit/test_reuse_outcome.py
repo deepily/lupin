@@ -409,3 +409,29 @@ def test_receipt_shortlist_reads_the_ids_of_a_lookup_receipt_and_nothing_else( t
     got = { rid: eg.receipt_shortlist( tmp_path, rid ) for rid in [ f"aaaaaaaaaaaaaaa{i}" for i in range( 1, 7 ) ] + [ "../receipts/x", "excluded" ] }
     assert got == { "aaaaaaaaaaaaaaa1": [ "a.one", "a.two" ], "aaaaaaaaaaaaaaa2": [], "aaaaaaaaaaaaaaa3": None, "aaaaaaaaaaaaaaa4": None,
                     "aaaaaaaaaaaaaaa5": None, "aaaaaaaaaaaaaaa6": None, "../receipts/x": None, "excluded": None }
+
+
+TYPE_DECLARATION = "src/lupin_app/static/js/shared/card-splitter.d.ts#answerFloor"
+NESTED_LOCAL     = "src/lupin_app/static/js/shared/card-splitter.js#initCardSplitter.<locals>.stop"
+
+
+@pytest.mark.parametrize( "sym", [ TYPE_DECLARATION, NESTED_LOCAL ], ids=[ "type declaration", "nested local" ] )
+def test_an_unindexed_ruling_that_cannot_be_searched_owes_no_searched_line( sym ):
+    assert ro.missing_searched_refusals( one_ruling( sym, ro.UNINDEXED_TOKEN ), {}, {}, {}, ROOT ) == []
+
+
+@pytest.mark.parametrize( "sym, receipts", [
+    ( "src/lupin_app/static/js/shared/card-splitter.js#answerFloor", [ ro.UNINDEXED_TOKEN ] ),
+    ( "src.lupin_app.static.js.shared.card-splitter.initCardSplitter.<locals>.stop", [ ro.UNINDEXED_TOKEN ] ),
+    ( TYPE_DECLARATION, [ "0123456789abcdef" ] ),
+    ( NESTED_LOCAL, [ ro.UNINDEXED_TOKEN, "0123456789abcdef" ] ),
+], ids=[ "indexed top level", "dotted index id", "real receipt", "mixed receipts" ] )
+def test_the_exemption_needs_the_token_and_an_id_that_cannot_be_searched( sym, receipts ):
+    rulings = { sym: [ row for rid in receipts for row in one_ruling( sym, rid )[ sym ] ] }
+    out     = ro.missing_searched_refusals( rulings, {}, {}, {}, ROOT )
+    assert [ r[ "symbol" ] for r in out ] == [ sym ] and "no SEARCHED line" in out[ 0 ][ "reason" ]
+
+
+def test_with_no_root_no_definition_is_exempt():
+    assert len( ro.missing_searched_refusals( one_ruling( TYPE_DECLARATION, ro.UNINDEXED_TOKEN ), {}, {}, {} ) ) == 1
+
