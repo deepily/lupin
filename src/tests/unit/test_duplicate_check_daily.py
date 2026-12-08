@@ -7,6 +7,7 @@ import subprocess
 
 import pytest
 
+from cosa.config import app_timezone
 from cosa.repo import code_health_settings as chs
 from cosa.repo.duplicate_check import config as cf
 from cosa.repo.duplicate_check import errors as err
@@ -1481,3 +1482,11 @@ def test_only_a_daily_run_records_the_windows_changed_files( repo, tmp_path, mon
     assert dd.main( args, parts=parts_of( tmp_path ), now=NOW + datetime.timedelta( hours=1 ), out=out.append ) == 0
     baseline, daily = json.loads( out[ 0 ] ), json.loads( out[ 1 ] )
     assert baseline[ "mode" ] != daily[ "mode" ] and "changed_files" not in baseline and daily[ "changed_files" ]
+
+
+def test_the_settings_come_from_the_shared_process_configuration_reader( monkeypatch ):
+    """The check hands its config part, or nothing, to the shared configuration reader."""
+    asked = []
+    monkeypatch.setattr( app_timezone, "process_config_mgr", lambda started: asked.append( started ) or "the-config" )
+    assert ( dd.settings_of( { "config": "a-part" } ), dd.settings_of( {} ) ) == ( "the-config", "the-config" )
+    assert asked == [ "a-part", None ]

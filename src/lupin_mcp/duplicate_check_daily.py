@@ -21,6 +21,7 @@ import sys
 import time
 
 import cosa.utils.util as cu
+from cosa.config import app_timezone
 from cosa.repo import code_health_settings as chs
 from cosa.repo.doc_lint import model_transport
 from cosa.repo.duplicate_check import cluster, extract, judge, pipeline
@@ -827,9 +828,7 @@ def live_owner_notice( message, abstract, root, repo, priority=None ):
 
 def settings_of( parts ):
     """Ensures: returns parts' config, else the process's own, its banner on stderr."""
-    if parts.get( "config" ) is not None: return parts[ "config" ]
-    from cosa.config.configuration_manager import ConfigurationManager
-    with contextlib.redirect_stdout( sys.stderr ): return ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
+    return app_timezone.process_config_mgr( parts.get( "config" ) )
 
 
 def history_folders( folder, config ):
