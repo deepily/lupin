@@ -2,9 +2,12 @@
 capability: code-health-commit-gate
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - code_health.gate.scope_file_of@b09ebc3a55
+  - code_health.gate.scope_file_of@dcdfcd9a59
   - code_health.gate.markdown_keep@e6846c20d5
-  - code_health.gate.main@b0c1f6032a
+  - code_health.gate.main@698a824224
+  - code_health.gate.settings_of@e53483bc67
+  - code_health.gate.python_findings@38ff3539f8
+  - code_health.gate.check_python@f98c7e2c14
 ---
 # Code-health commit gate
 
