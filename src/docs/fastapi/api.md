@@ -1354,7 +1354,7 @@ Mark a notification as played with timestamp. Persists to the io_tbl database.
 
 > **Delete notification**
 
-Permanently remove a single notification from the in-memory queue and from the notifications table. The stored row is removed only when the caller is its recipient.
+Permanently remove a single notification from the in-memory queue and from the notifications table. Each copy is removed only when the caller is its recipient.
 
 
 

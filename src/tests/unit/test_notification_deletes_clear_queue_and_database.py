@@ -8,7 +8,8 @@ delete, one of the two listings still showed what the user had deleted.
 
 These tests run the real router over a real NotificationFifoQueue and check two things:
   1. deleting one notification takes it out of the queue, and asks the repository to delete
-     the stored row for the caller as recipient
+     the stored row for the caller as recipient. The queue item of another user, or of
+     nobody, stays where it is and the answer is 404.
   2. deleting a conversation deletes the stored rows, and takes that sender's items for that
      user out of the queue, leaving other senders and other users alone
 
@@ -120,6 +121,24 @@ def test_an_id_that_is_not_a_uuid_never_reaches_the_database( door ):
     assert r.status_code == 200, r.text
     assert "not-a-uuid" not in door.queue.queue_dict
     door.repo.delete_one_for_recipient.assert_not_called()
+
+
+def test_a_stranger_cannot_delete_another_users_queue_item( door ):
+    door.repo.delete_one_for_recipient.return_value = 0
+
+    r = door.client.delete( f"/api/notifications/{FOURTH_ID}", headers=JWT_HEADERS )
+
+    assert r.status_code == 404, r.text
+    assert set( door.queue.queue_dict ) == { FIRST_ID, SECOND_ID, THIRD_ID, FOURTH_ID }
+
+
+def test_a_queue_item_addressed_to_nobody_is_not_deleted( door ):
+    door.queue.push( NotificationItem( "broadcast", user_id=None, id="broadcast-item", sender_id=SENDER ) )
+
+    r = door.client.delete( "/api/notifications/broadcast-item", headers=JWT_HEADERS )
+
+    assert r.status_code == 404, r.text
+    assert "broadcast-item" in door.queue.queue_dict
 
 
 # ---------------------------------------------------------------------------

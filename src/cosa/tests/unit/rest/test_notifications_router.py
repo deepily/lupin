@@ -756,6 +756,7 @@ class TestNotificationsRouter( unittest.TestCase ):
         """
         async def run_test():
             mock_notification_queue = self._create_mock_notification_queue()
+            mock_notification_queue.get_by_id_hash.return_value = Mock( user_id="user_123" )
             
             with patch( 'cosa.rest.routers.notifications.get_local_timestamp', return_value=self.test_timestamp ):
                 result = await delete_notification(
@@ -787,7 +788,7 @@ class TestNotificationsRouter( unittest.TestCase ):
             from fastapi import HTTPException
             
             mock_notification_queue = Mock()
-            mock_notification_queue.delete_by_id_hash.return_value = False
+            mock_notification_queue.get_by_id_hash.side_effect = KeyError( self.test_notification_id )
             
             with self.assertRaises( HTTPException ) as context:
                 await delete_notification(

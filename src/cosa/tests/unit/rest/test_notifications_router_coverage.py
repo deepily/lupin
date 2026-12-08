@@ -1190,6 +1190,7 @@ class TestSimpleEndpointErrors( unittest.IsolatedAsyncioTestCase ):
 
     async def test_delete_notification_error_500( self ):
         nq = Mock(); nq.delete_by_id_hash.side_effect = Exception( "x" )
+        nq.get_by_id_hash.return_value = Mock( user_id=UID_STR )
         with patch( "builtins.print" ):
             with self.assertRaises( HTTPException ) as ctx:
                 await delete_notification( notification_id="n1", authenticated_user_id=UID_STR, notification_queue=nq )

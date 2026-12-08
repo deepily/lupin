@@ -244,6 +244,8 @@ def test_a_malformed_api_key_is_refused( client, seams, validators, name, method
 
 @pytest.mark.parametrize( "name, method, url, body", ROUTES, ids=ROUTE_IDS )
 def test_a_login_token_is_admitted( client, seams, validators, name, method, url, body ):
+    # The delete of one notification removes a queue item only for its owner, so the item is the caller's.
+    seams.queue.get_by_id_hash.return_value = Mock( user_id="login-user" )
     response = _call( client, method, url, body, JWT_HEADERS )
 
     assert 200 <= response.status_code < 300, f"{name}: a valid login answered {response.status_code}: {response.text}"
@@ -252,6 +254,7 @@ def test_a_login_token_is_admitted( client, seams, validators, name, method, url
 
 @pytest.mark.parametrize( "name, method, url, body", ROUTES, ids=ROUTE_IDS )
 def test_an_api_key_is_admitted( client, seams, validators, name, method, url, body ):
+    seams.queue.get_by_id_hash.return_value = Mock( user_id="svc-user" )
     response = _call( client, method, url, body, KEY_HEADERS )
 
     assert 200 <= response.status_code < 300, f"{name}: a valid API key answered {response.status_code}: {response.text}"
