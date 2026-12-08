@@ -11744,60 +11744,33 @@ class NotificationsUI {
      *
      * A timestamp without a zone is read as UTC. Returns a dash when missing or unparseable.
      */
-    _formatTaskChaseTime( iso, ianaZone ) {
-        /**
-         * Format an ISO-8601 next-chase timestamp as "MM-DD HH:MM" in the given IANA
-         * zone (DST-aware via Intl). CHEECH NIT: the `/api/tasks` columns are
-         * `DateTime(timezone=True)` so isoformat() carries an offset — but as
-         * belt-and-suspenders, a NAIVE ISO string (no `Z` and no ±HH:MM offset) is
-         * treated as UTC before `new Date()` parses it, so a browser-local misparse
-         * can never produce a wrong time.
-         *
-         * Requires:
-         *     - iso is an ISO-8601 string, or null/undefined
-         *     - ianaZone is an IANA zone string, or null/undefined (→ UTC)
-         *
-         * Ensures:
-         *     - null/absent → "—"; unparseable → "—"
-         *     - a naive (tz-less) string is interpreted as UTC, not browser-local
-         *     - invalid IANA zone degrades to UTC (never throws)
-         *     - Pure: no DOM, no side effects
-         */
-        if ( !iso ) return "—";
-        // Naive-UTC guard: append "Z" when the string carries no timezone designator
-        // (no trailing Z, and no ±HH:MM offset after the time component).
-        const hasTz   = /[zZ]$|[+-]\d{2}:?\d{2}$/.test( iso );
-        const safeIso = hasTz ? iso : `${iso}Z`;
-        const date    = new Date( safeIso );
-        if ( Number.isNaN( date.getTime() ) ) return "—";
-        const opts = { hour12: false, month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" };
-        if ( ianaZone ) {
-            try {
-                return new Intl.DateTimeFormat( undefined, { ...opts, timeZone: ianaZone } ).format( date );
-            } catch ( error ) {
-                this.log( `Invalid task chase timezone "${ianaZone}", falling back to UTC: ${error}` );
-            }
-        }
-        return new Intl.DateTimeFormat( undefined, { ...opts, timeZone: "UTC" } ).format( date ) + " UTC";
-    }
-
     /**
-     * Formats a row's created timestamp as the shortest readable date and time.
+     * Formats a task row timestamp as the shortest readable date and time.
      *
      * Reads like "Dec 8 10:48" in the server's zone. The year shows only when it is not the current one.
-     * Without a server zone the time is in UTC and says so. A missing or unparseable value gives a dash.
+     * Without a usable server zone the time is UTC and says so. No offset means UTC. Unparseable gives a dash.
      */
-    _formatTaskCreated( iso, nowMs = Date.now() ) {
-        const date = new Date( iso || "" );
+    _formatTaskStamp( iso, nowMs = Date.now() ) {
+        const text = iso || "";
+        const date = new Date( /[zZ]$|[+-]\d{2}:?\d{2}$/.test( text ) ? text : `${text}Z` );
         if ( Number.isNaN( date.getTime() ) ) return "—";
+        let zone  = this._displayZone();
+        let label = this._zoneLabel();
+        try {
+            new Intl.DateTimeFormat( "en-US", { timeZone: zone } );
+        } catch ( error ) {
+            this.log( `Invalid app timezone "${zone}", falling back to UTC: ${error}` );
+            zone  = "UTC";
+            label = " UTC";
+        }
         const format = new Intl.DateTimeFormat( "en-US", {
-            timeZone: this._displayZone(), hourCycle: "h23",
+            timeZone: zone, hourCycle: "h23",
             year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"
         } );
         const partsOf = at => Object.fromEntries( format.formatToParts( at ).map( p => [ p.type, p.value ] ) );
         const stamp   = partsOf( date );
         const year    = stamp.year === partsOf( new Date( nowMs ) ).year ? "" : ` ${stamp.year}`;
-        return `${stamp.month} ${stamp.day}${year} ${stamp.hour}:${stamp.minute}${this._zoneLabel()}`;
+        return `${stamp.month} ${stamp.day}${year} ${stamp.hour}:${stamp.minute}${label}`;
     }
 
     /**
@@ -12089,7 +12062,7 @@ class NotificationsUI {
      *
      * Store values are escaped. Returns an object keyed by the field names of the row schema.
      */
-    _rowFieldParts( task, ianaZone ) {
+    _rowFieldParts( task ) {
         /**
          * Every field a row can show, keyed by the names ROW_SCHEMA uses.
          *
@@ -12105,7 +12078,6 @@ class NotificationsUI {
          *
          * Requires:
          *     - task is a row object (fields rendered defensively — falsy to "—")
-         *     - ianaZone is the IANA zone for the next-chase field, or null/undefined
          *
          * Ensures:
          *     - returns { <field>: { html, cls } } for every name in ROW_SCHEMA
@@ -12168,12 +12140,12 @@ class NotificationsUI {
             // geometry value is 0 under happy-dom, while computed styles read back fine),
             // so whether the clamp actually binds is measurable ONLY in a real browser.
             title       : { html: `<span class="task-title">${this.escapeHtml( this._taskTitleLabel( task ) )}</span>`, cls: "" },
-            created     : { html: this.escapeHtml( this._formatTaskCreated( task.created_ts ) ), cls: "" },
+            created     : { html: this.escapeHtml( this._formatTaskStamp( task.created_ts ) ), cls: "" },
             class       : { html: `<span class="task-class-badge task-class-${classSlug}">${this.escapeHtml( itemClass )}</span>`, cls: "" },
             status      : { html: `<span class="task-status-dot"></span>${statusWord}${parkedBadge}`, cls: "" },
             priority    : { html: this.escapeHtml( this._taskCellOrDash( task.priority ) ), cls: prioClass ? " " + prioClass : "" },
             blocked     : { html: this.escapeHtml( this._taskCellOrDash( blockedRaw ) ), cls: "" },
-            chase       : { html: this.escapeHtml( this._formatTaskChaseTime( task.next_chase_ts, ianaZone ) ), cls: "" },
+            chase       : { html: this.escapeHtml( this._formatTaskStamp( task.next_chase_ts ) ), cls: "" },
             accountable : { html: this.escapeHtml( this._taskCellOrDash( task.accountable_manager ) ), cls: "" },
             filer       : { html: this.escapeHtml( this._taskFilerLabel( task ) ), cls: "" },
             project     : { html: this.escapeHtml( this._taskCellOrDash( task.project ) ), cls: "" },
@@ -12187,7 +12159,7 @@ class NotificationsUI {
      *
      * Produces the visible line with a disclosure toggle, a hidden controls row and a hidden error stripe. The row class and time zone are parameters.
      */
-    _renderRow( task, ianaZone, opts ) {
+    _renderRow( task, opts ) {
         /**
          * THE row renderer — one implementation, all three panes.
          *
@@ -12212,7 +12184,6 @@ class NotificationsUI {
          *
          * Requires:
          *     - task is a row object (fields rendered defensively — falsy to "—")
-         *     - ianaZone is the IANA zone for next-chase, or null/undefined
          *     - opts.rowClass is the pane's row class (default "task-row")
          *
          * Ensures:
@@ -12225,7 +12196,7 @@ class NotificationsUI {
          *     - Pure: no DOM access, no side effects (object in to string out)
          */
         const rowClass  = ( opts && opts.rowClass ) ? opts.rowClass : "task-row";
-        const parts     = this._rowFieldParts( task, ianaZone );
+        const parts     = this._rowFieldParts( task );
         // Row c9fafb9d: a pending request rides the VISIBLE row's title cell, so the question
         // waiting on Rick is on screen without a disclosure. ⚠️ NOT ON THE EPIC BOARD — it
         // shows the task list's rows again and wires no verdict handler.
@@ -12263,20 +12234,20 @@ class NotificationsUI {
      *
      * A thin wrapper over the shared row renderer.
      */
-    _renderTaskRow( task, ianaZone ) {
+    _renderTaskRow( task ) {
         /**
          * The task list's and holding area's entry point — a thin wrapper over the one
          * renderer. Kept as a named method because every call site and several tests
          * address it by name; it holds no markup of its own.
          *
          * Requires:
-         *     - task is a row object; ianaZone is an IANA zone or null/undefined
+         *     - task is a row object
          *
          * Ensures:
          *     - returns `_renderRow` output with the "task-row" row class
          *     - Pure: no DOM access, no side effects (object in to string out)
          */
-        return this._renderRow( task, ianaZone, { rowClass: "task-row" } );
+        return this._renderRow( task, { rowClass: "task-row" } );
     }
 
     /**
@@ -14173,7 +14144,7 @@ class NotificationsUI {
      * Each owner gets its own tbody with a clickable header bar and that owner's rows.
      * Groups whose key is in the collapsed set render collapsed. Pure, with no DOM access.
      */
-    renderTaskListTable( model, ianaZone, collapsedOwners ) {
+    renderTaskListTable( model, collapsedOwners ) {
         /**
          * Render the owner-grouped model as a read-only table (mirrors
          * renderFleetStatusTable). Each owner becomes its OWN <tbody class="task-group"
@@ -14188,7 +14159,6 @@ class NotificationsUI {
          *
          * Requires:
          *     - model is the { totalCount, groups } shape from groupTasksByOwner
-         *     - ianaZone is the IANA zone for next-chase cells, or null/undefined
          *     - collapsedOwners is a Set of collapsed owner keys, or undefined
          *       (treated as empty → all groups expanded, the first-load default)
          *
@@ -14222,7 +14192,7 @@ class NotificationsUI {
                     <td colspan="${this._rowWidth()}">${chevron}${headerLabel}</td>
                 </tr>`;
 
-            const rows = group.tasks.map( t => this._renderTaskRow( t, ianaZone ) ).join( "" );
+            const rows = group.tasks.map( t => this._renderTaskRow( t ) ).join( "" );
             return `<tbody class="task-group${isCollapsed ? " collapsed" : ""}" id="${idSlug}" data-owner="${ownerAttr}">${groupHeaderHtml}${rows}</tbody>`;
         } ).join( "" );
 
@@ -14337,7 +14307,7 @@ class NotificationsUI {
             container.innerHTML = `<p class="task-list-message task-list-empty" data-testid="task-status-filter-empty">No tasks match the selected statuses — press All to see the whole list.</p>`;
         } else {
             const model = this.groupTasksByOwner( shownTasks );
-            container.innerHTML = this.renderTaskListTable( model, undefined, this.loadCollapsedTaskOwners() );
+            container.innerHTML = this.renderTaskListTable( model, this.loadCollapsedTaskOwners() );
         }
         this._restoreOperatorState( container, operatorState );
         this._hydrateRequestChips( container );
@@ -14380,7 +14350,7 @@ class NotificationsUI {
         if ( !container || !this._taskLookupPinned ) return;
         const model = this.groupTasksByOwner( [ this._taskLookupPinned ] );
         const operatorState = this._captureOperatorState( container );
-        container.innerHTML = this.renderTaskListTable( model, undefined, this.loadCollapsedTaskOwners() );
+        container.innerHTML = this.renderTaskListTable( model, this.loadCollapsedTaskOwners() );
         this._restoreOperatorState( container, operatorState );
         this._hydrateRequestChips( container );
         if ( countEl ) countEl.textContent = "Live: 1";
@@ -14916,7 +14886,7 @@ class NotificationsUI {
         const indicator = `<p class="task-list-message task-list-unreachable">⚠️ Store unreachable.</p>`;
         const lastGood  = this._taskListLastGoodTasks;
         if ( lastGood && lastGood.length > 0 ) {
-            container.innerHTML = indicator + this.renderTaskListTable( this.groupTasksByOwner( lastGood ), undefined, this.loadCollapsedTaskOwners() );
+            container.innerHTML = indicator + this.renderTaskListTable( this.groupTasksByOwner( lastGood ), this.loadCollapsedTaskOwners() );
             this._hydrateRequestChips( container );
             if ( countEl ) countEl.textContent = this._taskListCountText( lastGood );
         } else {
@@ -16827,8 +16797,7 @@ class NotificationsUI {
         const n        = plan.ids.length;
         const expanded = this._holdingAreaExpandedPlans instanceof Set
             && this._holdingAreaExpandedPlans.has( this._holdingPlanId( filer, plan.key ) );
-        const ianaZone = this.getResolvedTimeZone ? this.getResolvedTimeZone() : undefined;
-        const rows     = plan.tasks.map( t => this._renderTaskRow( t, ianaZone ) ).join( "" );
+        const rows     = plan.tasks.map( t => this._renderTaskRow( t ) ).join( "" );
         return `
             <div class="holding-plan-group${expanded ? "" : " collapsed"}" data-filer="${fkey}" data-plan="${pkey}">
                 <div class="holding-plan-header" role="button" tabindex="0" aria-expanded="${expanded ? "true" : "false"}"
@@ -17062,12 +17031,11 @@ class NotificationsUI {
         const label    = this.escapeHtml( assignee ? filer.slice( HOLDING_ASSIGNEE_ID_PREFIX.length ) : filer );
         // How the batch tooltips say whose rows these are: "Rachel filed", or "assigned to Rachel".
         const whose    = assignee ? `assigned to ${label}` : `${label} filed`;
-        const ianaZone = this.getResolvedTimeZone ? this.getResolvedTimeZone() : undefined;
 
         const planList = Array.isArray( plans ) ? plans : [];
         const loose    = Array.isArray( ungrouped ) ? ungrouped : tasks;
         const planHtml = planList.map( p => this._renderHoldingPlanGroup( filer, p ) ).join( "" );
-        const rows     = loose.map( t => this._renderTaskRow( t, ianaZone ) ).join( "" );
+        const rows     = loose.map( t => this._renderTaskRow( t ) ).join( "" );
         const table    = loose.length === 0 ? "" : `
                 <table class="task-list-table holding-area-table">
                     ${this._taskTableHeaderRow()}
@@ -18208,7 +18176,7 @@ class NotificationsUI {
          *     - identical cell-for-cell to the task list's row, by construction
          *     - Pure: no DOM access, no side effects (object in to string out)
          */
-        return this._renderRow( task, null, { rowClass: "epic-row" } );
+        return this._renderRow( task, { rowClass: "epic-row" } );
     }
 
     /**

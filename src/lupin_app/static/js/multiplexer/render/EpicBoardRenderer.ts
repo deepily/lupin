@@ -350,7 +350,7 @@ class EpicBoardRendererImpl implements EpicBoardRenderer {
     // 🔴 EPICS, NOT ROWS — see the file header.
     this.setCount( model.groups.length );
 
-    this.paintTable( renderEpicBoardTable( model, loadEpicGroupState(), this.storiesFn(), undefined, [], this.appTimezoneFn() ) );
+    this.paintTable( renderEpicBoardTable( model, loadEpicGroupState(), this.storiesFn(), this.appTimezoneFn() ) );
 
     if ( stampUpdated ) this.stampUpdated();
   }

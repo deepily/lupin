@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-E2E: a task row's top line shows when it was created, and its class is in the pop-up.
+E2E: a task row's created and next-chase times use the app zone; class is in the pop-up.
 
 Rick asked for this in two accordions, the holding area and the task list. Each is read by name,
 on the multiplexer and on the classic notifications page.
@@ -30,6 +30,7 @@ TIMEOUT_MS = 20_000
 HELD_ID     = "00000000-0000-0000-0000-0000000c4e01"
 LISTED_ID   = "00000000-0000-0000-0000-0000000c4e02"
 CREATED_UTC = datetime( 2026, 12, 8, 15, 48, tzinfo=timezone.utc )
+CHASE_UTC   = datetime( 2026, 12, 9, 20, 5, tzinfo=timezone.utc )
 
 PANES = {
     "legacy" : { "holding area": "#holding-area-container",
@@ -42,7 +43,7 @@ PANES = {
 def _row( task_id, status, item_class ):
     return {
         "id": task_id, "title": f"created time row {item_class}", "body": "", "owner_persona": "rachel",
-        "status": status, "item_class": item_class, "blocked_by": [ ], "next_chase_ts": None,
+        "status": status, "item_class": item_class, "blocked_by": [ ], "next_chase_ts": CHASE_UTC.isoformat(),
         "accountable_manager": "maria", "created_by": "rachel 4f98d12f", "priority": "P2",
         "project": "lupin", "correlation_key": None, "created_ts": CREATED_UTC.isoformat(),
     }
@@ -55,15 +56,20 @@ def _route_rows( page ):
         { "tasks": [ listed ], "count": 1 }, { "tasks": [ held ], "count": 1 } ) )
 
 
-def _expected_stamp():
-    """The stamp both pages should paint, in the zone the server configures."""
+def _app_zone():
+    """The zone the server hands the browser."""
     resp = requests.get( f"{BASE_URL}/api/config/client", timeout=10,
                          headers={ "Authorization": f"Bearer {_tokens()[ 'access_token' ]}" } )
     assert resp.status_code == 200, f"client config failed: {resp.status_code} {resp.text}"
     zone = resp.json()[ "app_timezone" ]
     assert zone, "the server names no app_timezone, so this test cannot tell the app zone from UTC"
-    local = CREATED_UTC.astimezone( ZoneInfo( zone ) )
-    year  = "" if local.year == datetime.now( ZoneInfo( zone ) ).year else f" {local.year}"
+    return ZoneInfo( zone )
+
+
+def _stamp( when, zone ):
+    """The stamp both pages should paint for `when`."""
+    local = when.astimezone( zone )
+    year  = "" if local.year == datetime.now( zone ).year else f" {local.year}"
     return f"{local:%b} {local.day}{year} {local:%H:%M}"
 
 
@@ -86,7 +92,7 @@ def _mux_login( page ):
     )
 
 
-def _check_accordion( page, name, pane_selector, task_id, item_class, stamp ):
+def _check_accordion( page, name, pane_selector, task_id, item_class, stamp, chase ):
     pane = page.locator( pane_selector )
     row  = pane.locator( "tr.task-row" ).filter(
         has=page.locator( f'.task-disclose-button[data-task-id="{task_id}"]' ) )
@@ -107,13 +113,16 @@ def _check_accordion( page, name, pane_selector, task_id, item_class, stamp ):
 
     controls = disclose_row( pane, task_id )
     expect( controls.locator( ".task-col-class .task-disclosed-value" ), f"{name}: class in the pop-up" ).to_have_text( item_class )
+    expect( controls.locator( ".task-col-chase .task-disclosed-value" ), f"{name}: next chase" ).to_have_text( chase )
 
 
 def _check_both_accordions( page, panes ):
-    stamp = _expected_stamp()
+    zone  = _app_zone()
+    stamp = _stamp( CREATED_UTC, zone )
+    chase = _stamp( CHASE_UTC, zone )
     open_holding_groups( page, panes[ "holding area" ] )
-    _check_accordion( page, "holding area", panes[ "holding area" ], HELD_ID, "decision", stamp )
-    _check_accordion( page, "task list", panes[ "task list" ], LISTED_ID, "bug", stamp )
+    _check_accordion( page, "holding area", panes[ "holding area" ], HELD_ID, "decision", stamp, chase )
+    _check_accordion( page, "task list", panes[ "task list" ], LISTED_ID, "bug", stamp, chase )
 
 
 def test_created_time_on_the_multiplexer_holding_area_and_task_list( page ):

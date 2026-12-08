@@ -131,7 +131,7 @@ function line1Cells( html: string ): string[] {
 function panes(): Array<{ name: string; html: string }> {
   const ui = newUI();
   return [
-    { name: "task list / holding area", html: ui._renderTaskRow( ROW, "America/New_York" ) },
+    { name: "task list / holding area", html: ui._renderTaskRow( ROW ) },
     { name: "epic board",               html: ui._renderEpicRow( ROW ) },
   ];
 }
@@ -213,7 +213,7 @@ test( "4. one renderer — the two entry points agree cell-for-cell", () => {
   const ui = newUI();
   assert.deepEqual(
     line1Cells( ui._renderEpicRow( ROW ) ),
-    line1Cells( ui._renderTaskRow( ROW, "America/New_York" ) ),
+    line1Cells( ui._renderTaskRow( ROW ) ),
     "the epic board and the task list must be the same markup, not two copies of it" );
 } );
 

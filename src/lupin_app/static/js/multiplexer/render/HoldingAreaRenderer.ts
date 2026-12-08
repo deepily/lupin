@@ -576,7 +576,7 @@ class HoldingAreaRendererImpl implements HoldingAreaRenderer {
     } else {
       this.container.replaceChildren(
         ...banner,
-        renderHoldingAreaGroups( groups, undefined, [], this.expandedFilers, this.expandedPlans, this.appTimezoneFn() ),
+        renderHoldingAreaGroups( groups, this.appTimezoneFn(), [], this.expandedFilers, this.expandedPlans ),
       );
     }
     this.hydrateRequests();

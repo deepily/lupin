@@ -540,7 +540,7 @@ class TaskListRendererImpl implements TaskListRenderer {
       this.container.replaceChildren( messageEl( "task-list", "task-list-empty", "No tasks match the selected statuses — press All to see the whole list." ) );
     } else {
       const model = groupTasksByOwner( shownTasks );
-      this.paintRows( renderTaskListTable( model, undefined, loadCollapsedOwners(), this.reassignTargets(), this.appTimezoneFn() ) );
+      this.paintRows( renderTaskListTable( model, this.appTimezoneFn(), loadCollapsedOwners(), this.reassignTargets() ) );
     }
 
     if ( stampUpdated ) this.stampUpdated();
@@ -619,7 +619,7 @@ class TaskListRendererImpl implements TaskListRenderer {
     if ( task === null || this.container === null ) return;
 
     const model = groupTasksByOwner( [ task ] );
-    this.paintRows( renderTaskListTable( model, undefined, loadCollapsedOwners(), this.reassignTargets(), this.appTimezoneFn() ) );
+    this.paintRows( renderTaskListTable( model, this.appTimezoneFn(), loadCollapsedOwners(), this.reassignTargets() ) );
     this.setCountText( "Live: 1" );
   }
 
@@ -734,7 +734,7 @@ class TaskListRendererImpl implements TaskListRenderer {
 
     if ( this.lastGoodTasks !== null && this.lastGoodTasks.length > 0 ) {
       const model = groupTasksByOwner( this.lastGoodTasks );
-      this.paintRows( indicator, renderTaskListTable( model, undefined, loadCollapsedOwners(), this.reassignTargets(), this.appTimezoneFn() ) );
+      this.paintRows( indicator, renderTaskListTable( model, this.appTimezoneFn(), loadCollapsedOwners(), this.reassignTargets() ) );
       this.setCountText( taskListCountText( this.lastGoodTasks, this.nowDateFn().getTime() ) );
     } else {
       this.container.replaceChildren( indicator, messageEl( "task-list", "task-list-empty", "No tasks loaded yet." ) );
