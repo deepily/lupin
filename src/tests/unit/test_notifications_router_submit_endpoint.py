@@ -31,6 +31,8 @@ Fixture: `tests.helpers.notifications_endpoint_harness`.
 """
 
 import asyncio
+import json
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -561,3 +563,63 @@ class TestTheMeaningLabellerHook:
         wired[ "meaning_raises" ] = RuntimeError( "boom" )
         assert harness.client.post( _URL, json={ "notification_id": _NID, "response_value": "yes" } ).status_code == 200
         assert "non-fatal): boom" in capsys.readouterr().out
+
+
+_LATE_NID = a_uuid( "an-older-card" )
+_QUESTION = "QUESTION-OF-THE-OLDER-CARD"
+
+
+def _wire_frame( data ):
+    """The frame the asking seat's socket receives, built by the real websocket manager."""
+    from cosa.rest.websocket_manager import WebSocketManager
+    manager, socket = WebSocketManager(), AsyncMock()
+    manager.active_connections[ "cc-listener-aaaa1111" ] = socket
+    asyncio.run( manager.emit_to_session( "cc-listener-aaaa1111", "notification_responded", data ) )
+    return socket.send_json.call_args.args[ 0 ]
+
+
+def _what_the_seat_buffers( frame, tmp_path, monkeypatch ):
+    """The messages the asking seat's real listener buffers for `frame`."""
+    import lupin_cli.claude_code.hooks.lib.cc_notification_listener as module
+    monkeypatch.setattr( module, "append_surfaced_id", lambda *a, **k: True )
+    buffer   = tmp_path / f"buffer-{len( list( tmp_path.iterdir() ) )}.jsonl"
+    listener = module.CCNotificationListener(
+        email="service@lupin.deepily.ai", password="x", session_id_hash="aaaa1111",
+        tmux_session="test tmux", host="localhost", port=7999, buffer_path=str( buffer ) )
+    asyncio.run( listener._handle_event( "notification_responded", frame ) )
+    return [ json.loads( line )[ "message" ] for line in buffer.read_text().splitlines() ] if buffer.exists() else [ ]
+
+
+class TestALateAnswerReachesTheAskingSeat:
+
+    def _answer( self, harness, wired, notification_id, value ):
+        wired[ "submit_result" ] = { **wired[ "submit_result" ], "question": _QUESTION }
+        response = harness.client.post( _URL, json={ "notification_id": notification_id, "response_value": value } )
+        assert response.status_code == 200, response.text
+        return harness.ws.call_to( "emit_to_user_or_listener_sync" ).kwargs[ "data" ]
+
+    def test_an_answer_nobody_waits_for_arrives_labelled_late( self, harness, wired, tmp_path, monkeypatch ):
+        data = self._answer( harness, wired, _LATE_NID, "yes" )
+
+        [ message ] = _what_the_seat_buffers( _wire_frame( data ), tmp_path, monkeypatch )
+
+        assert message.startswith( "[Late answer to a question you asked earlier" )
+        assert f"Card: {_LATE_NID}" in message
+        assert f"Question: {_QUESTION}" in message and "Answer: yes" in message
+        assert f"Answered at: {data[ 'responded_at' ]}" in message
+
+    def test_a_late_answer_never_answers_a_different_ask_that_is_waiting( self, harness, wired, tmp_path, monkeypatch ):
+        waiting = _add_waiter( wired, notification_id=_NID )
+
+        late = self._answer( harness, wired, _LATE_NID, "LATE-VALUE" )
+
+        assert not waiting[ "event" ].is_set() and "response_data" not in waiting
+        [ message ] = _what_the_seat_buffers( _wire_frame( late ), tmp_path, monkeypatch )
+        assert f"Card: {_LATE_NID}" in message and _NID not in message
+
+        harness.ws.calls.clear()
+        own = self._answer( harness, wired, _NID, "OWN-VALUE" )
+
+        assert waiting[ "event" ].is_set() and waiting[ "response_data" ] == "OWN-VALUE"
+        assert _what_the_seat_buffers( _wire_frame( own ), tmp_path, monkeypatch ) == [ ]
+

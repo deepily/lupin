@@ -986,6 +986,7 @@ def _submit_response_sync( notification_id, response_value, answered_by=None, in
         notification_job_id = notification.job_id
         sender_id           = notification.sender_id
         sender_persona      = notification.sender_persona
+        question            = notification.message
         response_options    = notification.response_options
         card_kind           = notification.payload.get( "kind" ) if isinstance( notification.payload, dict ) else None
 
@@ -1021,6 +1022,7 @@ def _submit_response_sync( notification_id, response_value, answered_by=None, in
                 "sender_persona"   : sender_persona,
                 "response_options" : response_options,
                 "card_kind"        : card_kind,
+                "question"         : question,
             }
 
         # The held object is stale; only a refresh shows whether another writer moved the card.
@@ -2262,7 +2264,8 @@ async def submit_notification_response(
             print( f"[APPROVED-JOBS] ⚠️ Start hook error for card {notification_id} (non-fatal): {start_error}" )
 
         # Task 2: Signal waiting SSE stream (if it exists)
-        if notification_id in pending_responses:
+        live_waiter = notification_id in pending_responses
+        if live_waiter:
             pending_responses[notification_id]["response_data"] = response_value
             pending_responses[notification_id][ANSWERED_BY_KEY] = answered_by   # before the wake, so the frame carries it
             pending_responses[notification_id]["event"].set()  # Wake up SSE stream!
@@ -2328,10 +2331,15 @@ async def submit_notification_response(
         # recipient_id, missing the listener registered under a shared
         # service-account user_id).
         try:
-            # §4.3 step 3 — the one-line live fix (fact 1): fall back to the asking
-            # session's #hash8 when the ask carried no job_id (every MCP ask has
-            # job_id None), so the notification_responded event reaches the asking
-            # session's cc-listener socket byte-for-byte and its :481 arm delivers it.
+            # The asking session's #hash8 routes the event to its listener socket when the ask
+            # carried no job_id. The listener also reads job_id from the frame itself, so an
+            # answer nobody waits for must carry it. A waiting ask has its own stream, so its
+            # frame carries none and the listener stays quiet.
+            late = { } if live_waiter else {
+                "job_id"       : notification_job_id or asker_hash8,
+                "question"     : submit_result.get( "question" ),
+                "responded_at" : datetime.now( timezone.utc ).isoformat(),
+            }
             ws_manager.emit_to_user_or_listener_sync(
                 user_id = recipient_id,
                 job_id  = notification_job_id or asker_hash8,
@@ -2341,7 +2349,8 @@ async def submit_notification_response(
                     "response_value"   : response_value,
                     "timestamp"        : datetime.now( timezone.utc ).isoformat(),
                     "time_display"     : get_formatted_time_display(),
-                    "date_display"     : get_formatted_date_display()
+                    "date_display"     : get_formatted_date_display(),
+                    **late
                 }
             )
             print(f"[NOTIFY] ✓ Broadcast notification_responded event for {notification_id}")

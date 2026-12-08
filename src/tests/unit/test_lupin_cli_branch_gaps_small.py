@@ -35,7 +35,7 @@ class TestListenerPlainStringAnswer:
         l = _listener()
         with patch.object( l, "_buffer_message" ) as buf, patch.object( listener_module, "append_surfaced_id" ):
             l._handle_answer_responded( { "data": { "job_id": "abc12345", "notification_id": "n1", "response_value": "maybe" } } )
-        assert buf.call_args.args[ 0 ][ "message" ].endswith( "context only] maybe" )
+        assert "\nAnswer: maybe\n" in buf.call_args.args[ 0 ][ "message" ]
 
 
 class TestJoinSeriesAndPriorityClause:

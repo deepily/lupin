@@ -45,7 +45,7 @@ from cosa.agents.utils.proxy_agents.base_config import (
 )
 from lupin_cli.claude_code.hooks.lib.session_bridge import build_sender_id_for_cc
 from lupin_cli.claude_code.hooks.lib.listener_processes import tmux_injection_lock
-from lupin_cli.claude_code.hooks.lib.answer_catchup import surface_owed_answers, append_surfaced_id
+from lupin_cli.claude_code.hooks.lib.answer_catchup import surface_owed_answers, append_surfaced_id, _format_answer_block
 from lupin_cli.claude_code.hooks.lib.sessions_dir import sessions_dir
 
 
@@ -503,11 +503,8 @@ class CCNotificationListener( BaseWebSocketListener ):
             # Cross-process ledger write: the hook folds this side-log into its dedup
             # (K-D1). O_APPEND makes it lock-free across the listener/hook boundary.
             append_surfaced_id( self.session_id_hash, nid )
-            answer = data.get( "response_value" )
-            if isinstance( answer, dict ):
-                answer = answer.get( "value", answer )
             self._buffer_message( {
-                "message"   : f"[Answer to a question you asked earlier — context only] {answer}",
+                "message"   : _format_answer_block( { **data, "id": nid } ),
                 "id"        : nid,
                 "job_id"    : self.session_id_hash,
                 "direction" : "human_to_ai",

@@ -677,8 +677,9 @@ class _MintTable( _Cards ):
 
     def __init__( self ):
         super().__init__()
-        self.waiting = None
-        self.states  = [ ]
+        self.waiting  = None
+        self.answered = None
+        self.states   = [ ]
 
     def create_notification( self, **fields ):
         self.order.append( "create" )
@@ -689,6 +690,9 @@ class _MintTable( _Cards ):
     def find_live_unpark_card( self, task_id, parked_since, now ):
         self.asked = ( task_id, parked_since )
         return self.waiting
+
+    def find_answered_unpark_card( self, task_id, parked_since ):
+        return self.answered
 
     def update_state( self, card_id, state ):
         self.states.append( ( card_id, state ) )
@@ -887,3 +891,51 @@ def test_the_card_the_server_makes_does_not_let_the_manager_un_park_before_the_o
 
     assert moved.status_code == 403 and "no answer yet" in moved.json()[ "detail" ]
     repo.apply_transition.assert_not_called()
+
+
+# ── the asker learns of an answer ───────────────────────────────────────────
+
+def test_the_card_carries_the_askers_persona_so_the_catch_up_can_find_it( repo, settings, mint ):
+    item = _item()
+    repo.get_by_id_for_update.return_value = item
+
+    response = _ask( item, mint_table=mint )
+
+    assert response.status_code == 200, response.text
+    assert mint.rows[ uuid.UUID( response.json()[ "card_id" ] ) ].sender_persona == "Mr. Radio"
+
+
+def test_asking_again_while_an_unused_yes_exists_is_refused_and_names_the_card( repo, settings, mint ):
+    item = _item()
+    repo.get_by_id_for_update.return_value = item
+    mint.answered = _card()
+
+    response = _ask( item, mint_table=mint )
+
+    assert response.status_code == 409, response.text
+    assert str( mint.answered.id ) in response.json()[ "detail" ] and "answered yes" in response.json()[ "detail" ]
+    assert mint.queue.pushed == [ ]
+
+
+@pytest.mark.parametrize( "spent", [ "used", "answered no" ] )
+def test_asking_again_is_allowed_once_the_answer_cannot_be_used( repo, settings, mint, spent ):
+    item = _item()
+    repo.get_by_id_for_update.return_value = item
+    if spent == "used":
+        mint.answered = _card()
+        repo.approval_card_ids_used.return_value = { str( mint.answered.id ) }
+    else:
+        mint.answered = _card( response_value={ "value": "no", "source": "ui" } )
+
+    assert _ask( item, mint_table=mint ).status_code == 200
+
+
+def test_the_answered_card_read_filters_on_this_row_this_park_and_an_answer():
+    session = MagicMock()
+    NotificationRepository( session ).find_answered_unpark_card( ROW_ID, PARKED_AT )
+    filters = session.query.return_value.filter.call_args.args
+    text    = " ".join( str( f.compile( dialect=postgresql.dialect(), compile_kwargs={ "literal_binds": False } ) ) for f in filters )
+    for column in ( "payload", "created_at", "responded_at" ):
+        assert column in text
+    assert session.query.return_value.filter.return_value.order_by.return_value.first.called
+
