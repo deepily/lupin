@@ -13,6 +13,7 @@ from claude_agent_sdk import AssistantMessage, TextBlock
 
 from cosa.agents.answer_meaning import labeller as lb
 from cosa.agents.answer_meaning import rules
+from cosa.config import configuration_manager
 from cosa.repo.doc_lint import model_transport as mt
 from cosa.rest.db.repositories.answer_meaning_repository import RELATIONS_V2
 
@@ -304,3 +305,14 @@ def test_a_draft_from_the_rules_layer_keeps_its_prefixed_option_id( model ):
     assert result[ "native_answer" ] == { "DB": { "kind": "write_in_text", "relation": "expands_other_option" } }
     assert result[ "conditions" ] == [ { "text": "for now", "modifies_option_id": "DB#o2", "field_key": "DB" } ]
     assert '"DB#o1"' in model.calls[ 0 ][ 2 ]
+
+
+def test_model_id_turns_a_tier_name_in_the_key_into_that_tiers_model_id( monkeypatch ):
+    values = { lb.MODEL_KEY: "opus", "model tier opus": "id-for-opus" }
+
+    class Config:
+        def __init__( self, *args, **kwargs ): pass
+        def get_required( self, key, silent=False ): return values[ key ]
+
+    monkeypatch.setattr( configuration_manager, "ConfigurationManager", Config )     # the shared reader imports it when called
+    assert lb.model_id() == "id-for-opus"
