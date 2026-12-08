@@ -1885,6 +1885,42 @@ pfv_node_install_command() {
     printf '%s' 'curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key | sudo gpg --dearmor --yes -o /usr/share/keyrings/nodesource.gpg && echo "deb [signed-by=/usr/share/keyrings/nodesource.gpg] https://deb.nodesource.com/node_22.x nodistro main" | sudo tee /etc/apt/sources.list.d/nodesource.list && sudo apt-get update && sudo apt-get install -y nodejs'
 }
 
+# ── pfv_vertex_status ────────────────────────────────────────────────────────
+# Does a container hold what Claude Code needs to reach Vertex? (row 65cf5aec, item 9)
+# The VM's test server has no browser login, so there is no expiry to read. This makes no model call: it proves
+# configuration and a credentials source, not a working call. It prints setting names only, never a value or a path.
+#
+# Requires:
+#   - $1 = a container name
+# Ensures:
+#   - prints MISSING:<names> and returns 1 when CLAUDE_CODE_USE_VERTEX is not 1, or CLOUD_ML_REGION or
+#     ANTHROPIC_VERTEX_PROJECT_ID is empty
+#   - with GOOGLE_APPLICATION_CREDENTIALS set: OK:... and 0 when that file is readable, else UNREADABLE and 2
+#   - without it: OK:... and 0 when the metadata server names a service account, else NOCRED and 3
+#   - prints UNKNOWN and returns 4 when the container cannot be asked
+pfv_vertex_status() {
+    local script answer
+    script='missing=""
+[ "${CLAUDE_CODE_USE_VERTEX:-}" = "1" ] || missing="$missing CLAUDE_CODE_USE_VERTEX"
+[ -n "${CLOUD_ML_REGION:-}" ] || missing="$missing CLOUD_ML_REGION"
+[ -n "${ANTHROPIC_VERTEX_PROJECT_ID:-}" ] || missing="$missing ANTHROPIC_VERTEX_PROJECT_ID"
+if [ -n "$missing" ]; then printf "MISSING:%s" "${missing# }"; exit 0; fi
+if [ -n "${GOOGLE_APPLICATION_CREDENTIALS:-}" ]; then
+    if [ -r "$GOOGLE_APPLICATION_CREDENTIALS" ]; then printf "OK:the file GOOGLE_APPLICATION_CREDENTIALS names"; else printf UNREADABLE; fi
+    exit 0
+fi
+if python3 -c "import urllib.request as u; u.urlopen( u.Request( \"http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/email\", headers={ \"Metadata-Flavor\": \"Google\" } ), timeout=3 )" >/dev/null 2>&1
+then printf "OK:the metadata server"; else printf NOCRED; fi'
+    answer="$( docker exec "$1" sh -c "$script" 2>/dev/null )" || answer=""
+    case "$answer" in
+        OK:*)       printf '%s' "$answer"; return 0 ;;
+        MISSING:*)  printf '%s' "$answer"; return 1 ;;
+        UNREADABLE) printf '%s' "$answer"; return 2 ;;
+        NOCRED)     printf '%s' "$answer"; return 3 ;;
+    esac
+    printf 'UNKNOWN'; return 4
+}
+
 # ── pfv_missing_cron_lines ───────────────────────────────────────────────────
 # Ask which switched-on jobs have no crontab line (row 65cf5aec, item 4). Reads only.
 #

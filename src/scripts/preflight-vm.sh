@@ -903,6 +903,22 @@ if [[ "$cron_py" == OK:* ]]; then
     esac
 fi
 
+# B19 — the test server holds what Claude Code needs to reach Vertex (row 65cf5aec, item 9). It has no browser login to
+# expire. No model is called, so a pass proves configuration, not a working call. WARN: it stops jobs, not the app.
+vertex_app="${PREFLIGHT_VM_OVERLAY_APP:-lupin-rest-test}"
+if grep -Fxq "$vertex_app" <<< "$( docker ps -a --format '{{.Names}}' 2>/dev/null )"; then
+    vertex_state="$( pfv_vertex_status "$vertex_app" )"
+    vertex_fix="set it in docker-compose.vm-test-overlay.yml or the host env file, then from the dev box: src/scripts/lupin-vm.sh deploy"
+    case "$vertex_state" in
+        OK:*)       report pass WARN "$vertex_app has the Vertex settings, credentials from ${vertex_state#OK:} (no model call made)" ;;
+        MISSING:*)  report fail WARN "$vertex_app lacks ${vertex_state#MISSING:}, so Claude Code jobs there fail" "$vertex_fix" ;;
+        UNREADABLE) report fail WARN "in $vertex_app the file GOOGLE_APPLICATION_CREDENTIALS names cannot be read" "$vertex_fix" ;;
+        NOCRED)     report fail WARN "$vertex_app has no Google credentials: no GOOGLE_APPLICATION_CREDENTIALS and no metadata service account" \
+                           "attach a service account with roles/aiplatform.user to this VM, or mount a key file and set GOOGLE_APPLICATION_CREDENTIALS" ;;
+        *)          report unknown WARN "could not read $vertex_app's Vertex settings" "docker ps -a --filter name=$vertex_app" ;;
+    esac
+fi
+
 # B12. Row a863ee87. The deployed tree carries every setting the Lupin kernel requires; the kernel's own checker, from
 # its checkout beside this one, decides. Post and full only: in pre the tree is about to change, and `deploy` has
 # already sent the incoming commit to the same checker. A checker that is missing or cannot run is a warning.
