@@ -84,7 +84,7 @@ def _preflight( venue, answer ):
 
 
 @pytest.mark.parametrize( "answer, tag, words", [
-    ( "OK:the metadata server",          "[OK]",   "Vertex settings, credentials from the metadata server (no model call made)" ),
+    ( "OK:the metadata server",          "[OK]",   "Vertex settings, credentials from the metadata server (configuration only: no model call made)" ),
     ( "MISSING:CLOUD_ML_REGION",         "[WARN]", "lacks CLOUD_ML_REGION, so Claude Code jobs there fail" ),
     ( "UNREADABLE",                      "[WARN]", "the file GOOGLE_APPLICATION_CREDENTIALS names cannot be read" ),
     ( "NOCRED",                          "[WARN]", "has no Google credentials" ),

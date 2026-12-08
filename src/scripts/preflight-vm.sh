@@ -910,7 +910,7 @@ if grep -Fxq "$vertex_app" <<< "$( docker ps -a --format '{{.Names}}' 2>/dev/nul
     vertex_state="$( pfv_vertex_status "$vertex_app" )"
     vertex_fix="set it in docker-compose.vm-test-overlay.yml or the host env file, then from the dev box: src/scripts/lupin-vm.sh deploy"
     case "$vertex_state" in
-        OK:*)       report pass WARN "$vertex_app has the Vertex settings, credentials from ${vertex_state#OK:} (no model call made)" ;;
+        OK:*)       report pass WARN "$vertex_app has the Vertex settings, credentials from ${vertex_state#OK:} (configuration only: no model call made)" ;;
         MISSING:*)  report fail WARN "$vertex_app lacks ${vertex_state#MISSING:}, so Claude Code jobs there fail" "$vertex_fix" ;;
         UNREADABLE) report fail WARN "in $vertex_app the file GOOGLE_APPLICATION_CREDENTIALS names cannot be read" "$vertex_fix" ;;
         NOCRED)     report fail WARN "$vertex_app has no Google credentials: no GOOGLE_APPLICATION_CREDENTIALS and no metadata service account" \
