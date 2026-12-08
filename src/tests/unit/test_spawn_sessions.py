@@ -56,6 +56,7 @@ from lupin_mcp.session_spawner import (
 # Imported rather than re-typed as literals: a rename of either key must reach the
 # fake through the same door the production reader uses, not leave it silently
 # answering `default`.
+from cosa.config.configuration_manager import MissingConfigKeyError
 from lupin_mcp.fleet_size_cap import FLEET_CAP_KEY, FLEET_CEILING_KEY
 
 
@@ -65,6 +66,11 @@ class _FakeConfigMgr:
         self.values = values or {}
     def get( self, key, default=None, return_type="string", silent=False ):
         return self.values.get( key, default )
+    def get_required( self, key, silent=False, return_type="string" ):
+        """Ensures: returns the value, or raises as the real manager does for an absent or blank key."""
+        value = self.values.get( key )
+        if value is None or not value.strip(): raise MissingConfigKeyError( key, "fake", "fake.ini" )
+        return value
 
 
 # ── Fake runner ───────────────────────────────────────────────────────────────

@@ -43,7 +43,7 @@ from cosa.agents.utils.sender_id import detect_project
 from cosa.utils.main_checkout import main_checkout_of, run_git
 from cosa.utils.worktree_venv import provision_worktree_venv
 from cosa.utils.worktree_artifacts import provision_worktree_artifacts
-from cosa.utils.model_spec import TIER_NAMES
+from cosa.utils.model_spec import resolve_model
 from cosa.utils.seat_worktree  import provision_seat_worktree, drift_disclosure
 
 
@@ -2589,7 +2589,7 @@ def _spawn_model_id( value: Optional[ str ], config_mgr: Any ) -> Optional[ str 
 
     Requires:
         - value is the role key's string, or None when the key is absent
-        - config_mgr exposes .get( key, default=, return_type=, silent= )
+        - config_mgr exposes .get_required( key, silent= )
 
     Ensures:
         - None, or a blank string, returns None (no --model flag)
@@ -2599,10 +2599,11 @@ def _spawn_model_id( value: Optional[ str ], config_mgr: Any ) -> Optional[ str 
         - never raises
     """
     if value is None or not value.strip(): return None
-    name = value.strip()
-    if name.lower() not in TIER_NAMES: return name
-    tier_id = config_mgr.get( f"model tier {name.lower()}", default=None, return_type="string", silent=True )
-    return tier_id.strip() if tier_id and tier_id.strip() else name.lower()
+    from cosa.config.configuration_manager import MissingConfigKeyError
+    try:
+        return resolve_model( value, config_mgr )
+    except MissingConfigKeyError:
+        return value.strip().lower()                                       # only a tier name reads a key, so this is the alias
 
 
 def resolve_spawn_config( config_mgr: Any ) -> Dict[ str, Any ]:
@@ -2611,7 +2612,7 @@ def resolve_spawn_config( config_mgr: Any ) -> Dict[ str, Any ]:
 
     Requires:
         - config_mgr is a ConfigurationManager (or test double exposing
-          .get(key, default=, return_type=, silent=)) or None
+          .get(key, default=, return_type=, silent=) and .get_required(key, silent=)) or None
 
     Ensures:
         - Returns { spawn_cap, ack_timeout_seconds, write_memento_default,

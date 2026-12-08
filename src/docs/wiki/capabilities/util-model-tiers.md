@@ -3,7 +3,7 @@ capability: util-model-tiers
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.utils.model_spec.resolve_model@4bba8f094f
-  - cosa.utils.model_spec.tier_model_id@646bb8470a
+  - cosa.utils.model_spec.tier_model_id@d879f781ed
 ---
 # Model tier names
 

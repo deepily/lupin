@@ -183,7 +183,12 @@ def test_a_repo_is_offered_to_the_shadow_audit_exactly_when_its_own_switch_is_on
     monkeypatch.setattr( rt, "_public", lambda receipt: { "status": "ok" } )
     monkeypatch.setattr( rs, "pending_cap_for", lambda ctx: 5 )
     monkeypatch.setattr( rs, "audit_inputs", lambda receipt: ( "a need", "py", "gen", "idx", {} ) )
-    monkeypatch.setattr( rs.lt, "read_value", lambda key, reader=None, errors=None: asked.append( key ) or ( "true" if key == switch else "false" ) )
+    def fake_ini( key, reader=None, errors=None ):
+        """Ensures: answers the repo list, and records every other key asked."""
+        if key == "external repos": return "lupin, lupin-mobile"
+        asked.append( key )
+        return "true" if key == switch else "false"
+    monkeypatch.setattr( rs.lt, "read_value", fake_ini )
     monkeypatch.setattr( rs.sa, "enqueue_if_sampled", lambda folder, *a, **k: offered.append( folder ) or "q1" )
     ctx = rt.ReuseContext( checkout if which == "mobile" else cu.get_project_root(), data / "reuse-review" )
     assert rt.check_exists_impl( NEED, ctx, language="py" ) == { "status": "ok" } and len( offered ) == queued

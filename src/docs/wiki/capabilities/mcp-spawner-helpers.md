@@ -10,7 +10,7 @@ pins:
   - lupin_mcp.session_spawner.reap_stale_spawned@0b676f3ac8
   - lupin_mcp.session_spawner.render_task_prompt@bed762299e
   - lupin_mcp.session_spawner.resolve_manager_identity@88ced050a2
-  - lupin_mcp.session_spawner.resolve_spawn_config@46bcd96fec
+  - lupin_mcp.session_spawner.resolve_spawn_config@f6f065d2d7
   - lupin_mcp.session_spawner.venv_alarm@4a09793409
 ---
 # Session spawner helpers
