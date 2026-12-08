@@ -8,8 +8,9 @@
 // actual notifications.html. It has no c8 number, because c8 cannot see a vm-run string. These
 // behavioural assertions are its gate. The data is the committed 23-job fixture.
 //
-// The two clients share no runtime code (ruling 87812328). The last test compares what each draws
-// for every fixture job: two independent copies that agree on 23 jobs, not one copy twice.
+// The two clients share no renderer, store, model or template (ruling 87812328). Pure helpers may be
+// shared (Rick, 7 Dec), and the text rules are one module, js/shared/job-format.js. The last test
+// compares what each renderer draws for every fixture job.
 //
 // Run via: npx tsx --test src/tests/unit/background_jobs_js/the_legacy_client_carries_the_background_jobs_section.test.ts
 
@@ -26,6 +27,7 @@ import { renderAccordion as muxRender } from "../../../lupin_app/static/js/multi
 import { mergeJobs as muxMerge } from "../../../lupin_app/static/js/multiplexer/jobs/mergedRows";
 import { abstractMarkdown as muxAbstract } from "../../../lupin_app/static/js/multiplexer/jobs/abstractText";
 import { lastRunText as muxLastRun } from "../../../lupin_app/static/js/multiplexer/jobs/jobsFormat";
+import { publishOnWindow as publishJobFormat } from "../../../lupin_app/static/js/shared/job-format.js";
 import type { JobsSummary } from "../../../lupin_app/static/js/multiplexer/jobs/types";
 
 const HERE      = dirname( fileURLToPath( import.meta.url ) );
@@ -82,6 +84,7 @@ beforeEach( () => {
 async function load(): Promise<G> {
   delete g.window.backgroundJobs;
   delete g.window.cronJobs;
+  publishJobFormat( g.window );                                       // the module tag runs before the deferred list script
   vm.runInThisContext( CRON_SRC, { filename : CRON_PATH } );        // the switch module loads first, as on the page
   vm.runInThisContext( JS_SRC, { filename : JS_PATH } );
   await flush();

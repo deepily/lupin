@@ -59,6 +59,7 @@ interface Window {
     LUPIN_OPERATOR_MESSAGE?: Omit< typeof import( "./operator-message.js" ), "publishOnWindow" >;
     // The TTS preview limiter, for the legacy page.
     LUPIN_TTS_PREVIEW?: Omit< typeof import( "./tts-preview.js" ), "publishOnWindow" >;
+    LUPIN_JOB_FORMAT?: Omit< typeof import( "./job-format.js" ), "publishOnWindow" >;
     LUPIN_APPROVE_LINK?: Omit< typeof import( "./approve-link.js" ), "publishOnWindow" >;
     // The forecast fold's draft-at-reveal rules, for the legacy page.
     LUPIN_DRAFT_AT_REVEAL?: Omit< typeof import( "./draft-at-reveal.js" ), "publishOnWindow" >;

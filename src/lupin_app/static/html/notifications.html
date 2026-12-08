@@ -1638,6 +1638,8 @@
     <!-- The TTS preview limiter, shared with the multiplexer. Publishes window.LUPIN_TTS_PREVIEW,
          read by notifications.js when a notification is queued for speech. -->
     <script type="module" src="/static/js/shared/tts-preview.js?v=21bffbcc400a"></script>
+    <!-- job-format.js: row d9058afa. The jobs lists' text rules; background-jobs.js is deferred so it runs after this. Token = first 12 hex of the file's sha256. -->
+    <script type="module" src="/static/js/shared/job-format.js?v=9b722214d57c"></script>
     <!-- The fleet map overlay, shared with the multiplexer. Publishes window.LUPIN_FLEET_MAP,
          read by notifications.js when the globe is clicked. -->
     <script type="module" src="/static/js/shared/fleet-map.js?v=528dd141b5f7"></script>
@@ -1676,7 +1678,7 @@
     <!-- cron-jobs.js: rows 063fc1a8, c80ef763. Loads BEFORE background-jobs.js, which calls it. Token = first 12 hex of the file's sha256; bump it whenever the bytes change. -->
     <script src="/static/js/cron-jobs.js?v=37c6784b8770"></script>
     <!-- background-jobs.js: rows d540113f, c80ef763. Token = first 12 hex of the file's sha256; bump it whenever the bytes change. -->
-    <script src="/static/js/background-jobs.js?v=4dc2251cd77f"></script>
+    <script defer src="/static/js/background-jobs.js?v=7c9e23d2f8e1"></script>
     <script>
         // Accordion sections whose open/closed state survives page reloads.
         // Design: src/rnd/v0.1.7/2026.05.21-recent-activity-filter-and-focus-bar-chronological-lock.md
