@@ -159,6 +159,8 @@ export interface HoldingAreaStoreLike {
 export interface HoldingAreaRenderer {
   mount( root: HTMLElement ): void;
   unmount(): void;
+  /** Repaint held rows without stamping the updated time, for when the server zone arrives. */
+  repaint(): void;
   forceRenderForTesting(): void;
 }
 
@@ -168,6 +170,8 @@ export interface HoldingAreaRenderer {
  * The bus and the store are required. The request store and flow ratio store are passed by boot and omitted only in tests.
  */
 export interface HoldingAreaRendererOptions {
+  /** The server's time zone for each row's created time; undefined shows labelled UTC. */
+  appTimezoneFn? : () => string | undefined;
   eventBus   : EventBus;
   store      : HoldingAreaStoreLike;
   /** Test injection — the clock for the "updated" stamp. Defaults to `new Date()`. */
@@ -235,6 +239,7 @@ class HoldingAreaRendererImpl implements HoldingAreaRenderer {
   private requests : RequestPaneWiring | null = null;
   // Parity A-2 #0 — the shared row controls. Null while unmounted.
   private rows : TaskRowController | null = null;
+  private readonly appTimezoneFn : () => string | undefined;
   private readonly unsubscribers: Array<() => void> = [];
 
   private root      : HTMLElement | null = null;
@@ -295,6 +300,7 @@ class HoldingAreaRendererImpl implements HoldingAreaRenderer {
    */
   constructor( opts: HoldingAreaRendererOptions ) {
     this.bus   = opts.eventBus;
+    this.appTimezoneFn = opts.appTimezoneFn ?? ( () => undefined );
     this.store = opts.store;
     /* c8 ignore next */ // production-default fallback: `new Date()` is the runtime clock; tests inject a fixed-date fn.
     this.nowDateFn = opts.nowDateFn ?? ( () => new Date() );
@@ -510,6 +516,12 @@ class HoldingAreaRendererImpl implements HoldingAreaRenderer {
   /**
    * Repaints the pane from the store right away when mounted, for tests.
    */
+  repaint(): void {
+    // Before the first answer there are no rows to repaint, and painting would report an outage.
+    if ( this.mounted && this.store.composite() !== null ) this.renderFromStore( false );
+  }
+
+  /** Repaints from the store at once, stamping the updated time; used by tests. */
   forceRenderForTesting(): void {
     if ( this.mounted ) this.renderFromStore( true );
   }
@@ -564,7 +576,7 @@ class HoldingAreaRendererImpl implements HoldingAreaRenderer {
     } else {
       this.container.replaceChildren(
         ...banner,
-        renderHoldingAreaGroups( groups, undefined, [], this.expandedFilers, this.expandedPlans ),
+        renderHoldingAreaGroups( groups, undefined, [], this.expandedFilers, this.expandedPlans, this.appTimezoneFn() ),
       );
     }
     this.hydrateRequests();

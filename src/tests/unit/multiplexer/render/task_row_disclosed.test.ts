@@ -122,7 +122,7 @@ test( "a missing status renders 'unknown', never blank", async () => {
   assert.ok( cell.textContent!.includes( "unknown" ) );
 } );
 
-test( "the class cell badges item_class, defaulting to 'task'", async () => {
+test( "the disclosed class badges item_class, defaulting to 'task'", async () => {
   const { renderDisclosedRow } = await M();
   const badge = renderDisclosedRow( {}, "task-list", "UTC" ).querySelector( ".task-col-class .task-class-badge" )!;
   assert.equal( badge.textContent, "task" );
@@ -152,7 +152,7 @@ test( "disclosedValues supplies every disclosed field, none undefined", async ()
   const { ROW_SCHEMA } = await S();
   const vals = disclosedValues( TASK, "UTC" );
   const all  = [ ...ROW_SCHEMA.line2, ...ROW_SCHEMA.line3 ];
-  assert.equal( all.length, 7 );          // positive control on the corpus
+  assert.equal( all.length, 8 );          // positive control on the corpus
   for ( const f of all ) assert.ok( vals[ f ] != null, `no value for ${ f }` );
 } );
 
@@ -163,7 +163,8 @@ test( "line2 is formatted TEXT and line3 is live CONTROLS — not both strings",
   const { disclosedValues } = await M();
   const { ROW_SCHEMA } = await S();
   const vals = disclosedValues( TASK, "UTC", [ "maria" ] );
-  for ( const f of ROW_SCHEMA.line2 ) {
+  // The class is the one line-2 field that is markup: its badge carries the class colour.
+  for ( const f of ROW_SCHEMA.line2.filter( ( name ) => name !== "class" ) ) {
     assert.equal( typeof vals[ f ], "string", `${ f } should be text` );
   }
   for ( const f of ROW_SCHEMA.line3 ) {

@@ -70,7 +70,7 @@ before( () => {
 const EXPECTED_ROW_CELLS = [
   "task-col-id",
   "task-col-title",
-  "task-col-class",
+  "task-col-created",
   "task-col-status",
   "task-col-priority",
   "task-col-disclose",

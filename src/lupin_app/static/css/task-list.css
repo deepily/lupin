@@ -1223,9 +1223,9 @@ tbody.task-group.collapsed .task-row {
 .task-list-table thead th.task-col-id,
 .epic-board-table thead th.task-col-id       { width:  8.52%; }
 .task-list-table thead th.task-col-title,
-.epic-board-table thead th.task-col-title    { width: 59.06%; }
-.task-list-table thead th.task-col-class,
-.epic-board-table thead th.task-col-class    { width:  6.77%; }
+.epic-board-table thead th.task-col-title    { width: 53.83%; }
+.task-list-table thead th.task-col-created,
+.epic-board-table thead th.task-col-created  { width: 12.00%; }
 .task-list-table thead th.task-col-status,
 .epic-board-table thead th.task-col-status   { width: 11.35%; }
 .task-list-table thead th.task-col-priority,

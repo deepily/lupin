@@ -99,6 +99,8 @@ export interface EpicBoardRenderer {
 
 /** Options for `createEpicBoardRenderer`: the bus, the shared task store and optional hooks. */
 export interface EpicBoardRendererOptions {
+  /** The server's time zone for each row's created time; undefined shows labelled UTC. */
+  appTimezoneFn? : () => string | undefined;
   eventBus   : EventBus;
   /** The TASK LIST's store — shared on purpose; this pane never fetches. */
   store      : EpicBoardTaskStoreLike;
@@ -126,6 +128,7 @@ class EpicBoardRendererImpl implements EpicBoardRenderer {
   private readonly setTimeoutFn : ( ( cb: () => void, ms: number ) => unknown ) | undefined;
   private readonly recorder     : TaskRowRecorderLike | undefined;
   private readonly getAuthToken : ( () => string | null ) | undefined;
+  private readonly appTimezoneFn : () => string | undefined;
   private readonly unsubscribers: Array<() => void> = [];
   // Parity A-2 #9 — the shared row controls. Null while unmounted.
   private rows : TaskRowController | null = null;
@@ -146,6 +149,7 @@ class EpicBoardRendererImpl implements EpicBoardRenderer {
    */
   constructor( opts: EpicBoardRendererOptions ) {
     this.bus   = opts.eventBus;
+    this.appTimezoneFn = opts.appTimezoneFn ?? ( () => undefined );
     this.store = opts.store;
     /* c8 ignore next */ // production-default fallback: an unwired stories source is an empty map (de-slugged names, no story rows).
     this.storiesFn = opts.storiesFn ?? ( () => ( {} ) );
@@ -346,7 +350,7 @@ class EpicBoardRendererImpl implements EpicBoardRenderer {
     // 🔴 EPICS, NOT ROWS — see the file header.
     this.setCount( model.groups.length );
 
-    this.paintTable( renderEpicBoardTable( model, loadEpicGroupState(), this.storiesFn() ) );
+    this.paintTable( renderEpicBoardTable( model, loadEpicGroupState(), this.storiesFn(), undefined, [], this.appTimezoneFn() ) );
 
     if ( stampUpdated ) this.stampUpdated();
   }

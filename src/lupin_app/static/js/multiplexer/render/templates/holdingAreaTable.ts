@@ -168,6 +168,7 @@ function renderRowTable(
   tasks           : ReadonlyArray<TaskItem>,
   ianaZone        : string | null | undefined,
   reassignTargets : ReadonlyArray<string>,
+  appZone         : string | undefined,
 ): HTMLTableElement {
   const table = document.createElement( "table" );
   table.className = "task-list-table holding-area-table";
@@ -175,7 +176,7 @@ function renderRowTable(
 
   const tbody = document.createElement( "tbody" );
   for ( const task of tasks ) {
-    tbody.appendChild( renderDisclosedRow( task, "holding-area", ianaZone, reassignTargets ) );
+    tbody.appendChild( renderDisclosedRow( task, "holding-area", ianaZone, reassignTargets, undefined, appZone ) );
   }
   table.appendChild( tbody );
   return table;
@@ -221,6 +222,7 @@ export function renderHoldingPlanGroup(
   ianaZone        : string | null | undefined,
   reassignTargets : ReadonlyArray<string>,
   expanded        : boolean,
+  appZone         : string | undefined = undefined,
 ): HTMLDivElement {
   const wrapper = document.createElement( "div" );
   wrapper.className     = expanded ? "holding-plan-group" : "holding-plan-group collapsed";
@@ -268,7 +270,7 @@ export function renderHoldingPlanGroup(
   header.appendChild( status );
 
   wrapper.appendChild( header );
-  wrapper.appendChild( renderRowTable( plan.tasks, ianaZone, reassignTargets ) );
+  wrapper.appendChild( renderRowTable( plan.tasks, ianaZone, reassignTargets, appZone ) );
   return wrapper;
 }
 
@@ -302,6 +304,7 @@ export function renderHoldingAreaGroup(
   reassignTargets : ReadonlyArray<string> = [],
   expanded        : boolean = false,
   expandedPlans   : ReadonlySet<string> = new Set(),
+  appZone         : string | undefined = undefined,
 ): HTMLDivElement {
   const wrapper = document.createElement( "div" );
   wrapper.className = expanded ? "holding-area-group" : "holding-area-group collapsed";
@@ -311,10 +314,10 @@ export function renderHoldingAreaGroup(
 
   for ( const plan of group.plans ) {
     wrapper.appendChild( renderHoldingPlanGroup(
-      group.filer, plan, ianaZone, reassignTargets, expandedPlans.has( holdingPlanId( group.filer, plan.key ) ) ) );
+      group.filer, plan, ianaZone, reassignTargets, expandedPlans.has( holdingPlanId( group.filer, plan.key ) ), appZone ) );
   }
   if ( group.ungrouped.length > 0 ) {
-    wrapper.appendChild( renderRowTable( group.ungrouped, ianaZone, reassignTargets ) );
+    wrapper.appendChild( renderRowTable( group.ungrouped, ianaZone, reassignTargets, appZone ) );
   }
 
   return wrapper;
@@ -339,10 +342,11 @@ export function renderHoldingAreaGroups(
   reassignTargets : ReadonlyArray<string> = [],
   expandedFilers  : ReadonlySet<string> = new Set(),
   expandedPlans   : ReadonlySet<string> = new Set(),
+  appZone         : string | undefined = undefined,
 ): DocumentFragment {
   const frag = document.createDocumentFragment();
   for ( const group of groups ) {
-    frag.appendChild( renderHoldingAreaGroup( group, ianaZone, reassignTargets, expandedFilers.has( group.filer ), expandedPlans ) );
+    frag.appendChild( renderHoldingAreaGroup( group, ianaZone, reassignTargets, expandedFilers.has( group.filer ), expandedPlans, appZone ) );
   }
   return frag;
 }

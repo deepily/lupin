@@ -432,7 +432,7 @@ test( "a populated pane paints groups, batch controls and a LABELLED table heade
   const heads = [ ...container.querySelectorAll( "thead th" ) ];
   assert.equal( heads.length, 6 );
   assert.deepEqual( heads.slice( 0, 5 ).map( th => th.textContent ),
-                    [ "ID", "Title", "Class", "Status", "Priority" ] );
+                    [ "ID", "Title", "Created", "Status", "Priority" ] );
   assert.equal( heads[ 5 ].className, "task-col-disclose" );
   assert.equal( ( document.getElementById( "holding-area-count" ) as HTMLElement ).textContent, "2" );
 } );

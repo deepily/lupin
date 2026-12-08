@@ -181,8 +181,8 @@ def test_task_list_populated_renders_grouped_table( page ):
     controls = disclose_row( pane, "2" )
     assert disclosed_value( controls, "task-col-blocked" ) == "task-1"
     assert disclosed_value( controls, "task-col-chase" ) not in ( "", "—" )
-    # Class badge color-keyed to item_class (bug).
-    assert blocked.locator( ".task-class-badge.task-class-bug" ).count() == 1
+    # Class badge color-keyed to item_class (bug), in the disclosed row (row 43b5d3d0).
+    assert controls.locator( ".task-col-class .task-class-badge.task-class-bug" ).count() == 1
     # Status-dot present in the status cell.
     assert blocked.locator( ".task-col-status .task-status-dot" ).count() == 1
     # P0 priority → high heat-tint class (presence, not pixels).

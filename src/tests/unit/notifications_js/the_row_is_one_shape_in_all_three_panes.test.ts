@@ -63,10 +63,10 @@ const NOTIFICATIONS_JS = resolve( HERE, "../../../lupin_app/static/js/notificati
 
 // The five fields Rick ruled onto the always-visible line, in his order, plus the
 // control cell. Pinned as a LITERAL on purpose — see the note on arm 5b above.
-const LINE_1_FIELDS  = [ "id", "title", "class", "status", "priority" ];
+const LINE_1_FIELDS  = [ "id", "title", "created", "status", "priority" ];
 const DISCLOSE_CELL  = "task-col-disclose";
 const LINE_1_CELLS   = [ ...LINE_1_FIELDS.map( f => `task-col-${f}` ), DISCLOSE_CELL ];
-const LINE_2_FIELDS  = [ "blocked", "chase", "accountable", "filer", "project" ];
+const LINE_2_FIELDS  = [ "class", "blocked", "chase", "accountable", "filer", "project" ];
 const LINE_3_FIELDS  = [ "detail", "actions" ];
 
 // A title longer than the retired 60-char cap AND longer than one rendered line, so the
@@ -229,8 +229,8 @@ test( "5. the line split is DATA — ROW_SCHEMA declares it and the renderer wal
 
 test( "5b. ROW_SCHEMA carries Rick's ruled membership — pinned to literals, not to itself", () => {
   const ui = newUI();
-  assert.deepEqual( ui.ROW_SCHEMA.line1, LINE_1_FIELDS, "line 1: id · title · class · status · priority" );
-  assert.deepEqual( ui.ROW_SCHEMA.line2, LINE_2_FIELDS, "line 2: blocked-by · next chase · accountable · filed-by · project" );
+  assert.deepEqual( ui.ROW_SCHEMA.line1, LINE_1_FIELDS, "line 1: id · title · created · status · priority" );
+  assert.deepEqual( ui.ROW_SCHEMA.line2, LINE_2_FIELDS, "line 2: class · blocked-by · next chase · accountable · filed-by · project" );
   assert.deepEqual( ui.ROW_SCHEMA.line3, LINE_3_FIELDS, "line 3: detail · actions" );
 } );
 

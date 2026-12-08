@@ -583,7 +583,7 @@ test( "_renderTaskRow: status class on <tr>, status dot, six cells, and the move
   const row = rowsOfHtml( html )[ 0 ];
   assert.deepEqual(
     [ ...row.querySelectorAll( "td" ) ].map( td => td.className.split( " " )[ 0 ] ),
-    [ "task-col-id", "task-col-title", "task-col-class", "task-col-status", "task-col-priority", "task-col-disclose" ] );
+    [ "task-col-id", "task-col-title", "task-col-created", "task-col-status", "task-col-priority", "task-col-disclose" ] );
 
   // …and the seven that moved are behind the disclosure, carrying the same values.
   const disclosed = rowsOfHtml( html ).find( r => r.classList.contains( "task-controls-row" ) )!;
@@ -641,7 +641,7 @@ test( "renderTaskListTable: owner group header (owner · count) + Unassigned lab
   assert.match( html, /task-group-unassigned/ );
   // UPDATED 2026-09-03: the header carries the five visible fields. The other seven are
   // labelled inside the disclosure now, so a header label for them would be a lie.
-  for ( const col of [ "ID", "Title", "Class", "Status", "Priority" ] ) {
+  for ( const col of [ "ID", "Title", "Created", "Status", "Priority" ] ) {
     assert.ok( html.includes( `>${col}</th>` ), `header "${col}" present` );
   }
   for ( const gone of [ "Blocked by", "Next chase", "Accountable", "Filed by", "Project", "Detail" ] ) {

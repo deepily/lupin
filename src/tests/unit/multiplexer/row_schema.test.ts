@@ -25,12 +25,12 @@ import {
 test( "line1 is the VISIBLE five, in the JS card's order", () => {
   // Order is observable — it is the column order the operator reads.
   assert.deepEqual( [ ...ROW_SCHEMA.line1 ],
-    [ "id", "title", "class", "status", "priority" ] );
+    [ "id", "title", "created", "status", "priority" ] );
 } );
 
 test( "line2 and line3 are the DISCLOSED fields, in the JS card's order", () => {
   assert.deepEqual( [ ...ROW_SCHEMA.line2 ],
-    [ "blocked", "chase", "accountable", "filer", "project" ] );
+    [ "class", "blocked", "chase", "accountable", "filer", "project" ] );
   assert.deepEqual( [ ...ROW_SCHEMA.line3 ], [ "detail", "actions" ] );
 } );
 
@@ -68,7 +68,7 @@ test( "rowWidth is 6 today — the one deliberate literal in this file", () => {
 test( "every field in every line has a label", () => {
   const all = [ ...ROW_SCHEMA.line1, ...ROW_SCHEMA.line2, ...ROW_SCHEMA.line3 ];
   // Positive control: a corpus that silently emptied would pass the loop.
-  assert.equal( all.length, 12 );
+  assert.equal( all.length, 13 );
   for ( const f of all ) {
     assert.equal( typeof ROW_FIELD_LABELS[ f ], "string", `no label for ${ f }` );
     assert.ok( ROW_FIELD_LABELS[ f ].length > 0, `empty label for ${ f }` );

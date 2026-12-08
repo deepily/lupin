@@ -9,7 +9,7 @@
 //
 // 🔴 THE ROW IS PROGRESSIVE-DISCLOSURE, NOT ELEVEN FLAT CELLS (Rick's keypress
 // ruling 2026-09-05: re-shape the TS row FIRST, then build the two new panes).
-// The visible line is ROW_SCHEMA.line1 — ID · Title · Class · Status · Priority
+// The visible line is ROW_SCHEMA.line1 — ID · Title · Created · Status · Priority
 // — plus the ⋯ toggle's own cell; Blocked by · Next chase · Accountable · Filed
 // by · Project and the nine controls live behind that toggle. The ELEVEN-column
 // flat row this file used to emit was a PRE-DISCLOSURE GENERATION, not an
@@ -96,6 +96,7 @@ export function renderTaskListTable(
   ianaZone        : string | null | undefined,
   collapsedOwners : ReadonlySet<string> = new Set(),
   reassignTargets : ReadonlyArray<string> = [],
+  appZone         : string | undefined = undefined,
 ): HTMLTableElement {
   const table = document.createElement( "table" );
   table.className = "task-list-table";
@@ -121,7 +122,7 @@ export function renderTaskListTable(
       // THREE <tr> per task — visible line, hidden controls row, hidden error
       // stripe — all appended into this group's own <tbody> so a collapse hides
       // the disclosed row with its parent.
-      tbody.appendChild( renderDisclosedRow( task, "task-list", ianaZone, reassignTargets ) );
+      tbody.appendChild( renderDisclosedRow( task, "task-list", ianaZone, reassignTargets, undefined, appZone ) );
     }
     table.appendChild( tbody );
   }
