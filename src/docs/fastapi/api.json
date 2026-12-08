@@ -4150,7 +4150,7 @@
                     "notifications"
                 ],
                 "summary": "Delete notification",
-                "description": "Permanently remove a single notification from the in-memory queue and from the notifications table. The stored row is removed only when the caller is its recipient.",
+                "description": "Permanently remove a single notification from the in-memory queue and from the notifications table. Each copy is removed only when the caller is its recipient.",
                 "operationId": "delete_notification_api_notifications__notification_id__delete",
                 "parameters": [
                     {

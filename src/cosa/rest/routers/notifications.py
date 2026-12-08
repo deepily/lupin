@@ -3361,7 +3361,7 @@ async def mark_notification_played(
 @router.delete(
     "/notifications/{notification_id}",
     summary      = "Delete notification",
-    description  = "Permanently remove a single notification from the in-memory queue and from the notifications table. The stored row is removed only when the caller is its recipient.",
+    description  = "Permanently remove a single notification from the in-memory queue and from the notifications table. Each copy is removed only when the caller is its recipient.",
     dependencies = [ Depends( require_api_key_or_jwt ) ]
 )
 async def delete_notification(
@@ -3378,12 +3378,13 @@ async def delete_notification(
         - notification_queue is initialized and accessible
 
     Ensures:
-        - Removes the notification from the in-memory queue when the queue holds it
+        - Removes the notification from the in-memory queue when the queue holds it and it is
+          addressed to the caller; an item addressed to another user, or to nobody, is left alone
         - Deletes the stored row when the caller is its recipient; an approval card is hidden instead
         - The database is not asked when notification_id or the caller's id is not a UUID,
           since no stored row can match
-        - Returns success when either store held the notification
-        - Raises 404 when neither store held it
+        - Returns success when either store held the notification for the caller
+        - Raises 404 when neither store held it for the caller, so a stranger learns nothing
 
     Raises:
         - HTTPException with 404 if notification not found in the queue or the database
@@ -3396,7 +3397,16 @@ async def delete_notification(
         dict: Success status and deletion info
     """
     try:
-        in_queue = notification_queue.delete_by_id_hash(notification_id)
+        # Owner only, as for the stored row below. The test is the queue's own, the equality
+        # get_user_notifications lists by, so what a user can delete is what that user is shown.
+        try:
+            held = notification_queue.get_by_id_hash( notification_id )
+        except KeyError:
+            held = None
+
+        in_queue = False
+        if held is not None and held.user_id == authenticated_user_id:
+            in_queue = notification_queue.delete_by_id_hash( notification_id )
 
         try:
             stored_id, caller_id = uuid.UUID( notification_id ), uuid.UUID( authenticated_user_id )
