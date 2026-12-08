@@ -623,6 +623,8 @@ for pair in "$REPO_ROOT" "${PLANNING_IS_PROMPTING_ROOT:-}"; do
     dirty="$(   sudo -n git -c "safe.directory=$pair" -C "$pair" status --porcelain 2>/dev/null | grep -v '^??' | head -5 )"
     if [ -z "$head_sha" ]; then
         report unknown BLOCK "cannot read HEAD of $pair" "sudo git -C $pair rev-parse HEAD"
+    elif [ -n "$dirty" ] && [ "$pair" = "$REPO_ROOT" ] && pfv_drift_is_switch_flips "$pair" "$dirty" "$CONTAINER"; then
+        report pass BLOCK "$pair at $head_sha differs only by this server's recorded switch flips"
     elif [ -n "$dirty" ]; then
         report fail BLOCK "$pair has TRACKED drift at $head_sha: $( printf '%s' "$dirty" | tr '\n' ' ' )" \
                       "lupin-vm.sh deploy   # reset --hard to the branch (untracked payloads survive)"
