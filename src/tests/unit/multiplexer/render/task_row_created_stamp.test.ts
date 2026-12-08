@@ -48,7 +48,7 @@ test( "the three tables put the stamp on the top line in the zone they are given
   ];
   for ( const node of painted ) {
     assert.equal( node.querySelector( "td.task-col-created" )!.textContent, `Dec 8${ year } 10:48` );
-    assert.equal( node.querySelector( "tr.task-row td.task-col-class" ), null );
+    assert.equal( node.querySelectorAll( "tr.task-row td.task-col-class" ).length, 0 );
     assert.equal( node.querySelector( ".task-controls-row .task-col-class .task-class-badge" )!.textContent, "bug" );
   }
 } );
