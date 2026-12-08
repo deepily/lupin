@@ -32,7 +32,7 @@ import { renderDiscloseCell, renderControlsRow, renderErrorStripe } from "./rowD
 import { taskFilerLabel } from "../holdingAreaModel";
 import { renderActionsContent, renderDetailContent } from "./taskRowControls";
 import { renderRequestChip } from "../requestChips";
-import { formatShortStamp } from "../time";
+import { formatShortStamp } from "../../../shared/row-stamp.js";
 
 /** The pane a row is rendered into — decides only the row's own extra class. */
 export type RowPane = "task-list" | "holding-area" | "epic-board";

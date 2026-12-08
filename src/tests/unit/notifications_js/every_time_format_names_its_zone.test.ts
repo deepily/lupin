@@ -99,7 +99,8 @@ test( "the .ts scan reaches a real population of files and calls", () => {
   assert.ok( files.length >= 100, `only ${files.length} .ts files were walked` );
   assert.ok( files.includes( "src/lupin_app/static/js/multiplexer/render/fleetModel.ts" ) && files.includes( "src/lupin_app/static/js/multiplexer/render/taskListModel.ts" ) );
   const checked = files.reduce( ( n, f ) => n + scan( readFileSync( resolve( ROOT, f ), "utf8" ) ).checked, 0 );
-  assert.ok( checked >= 8, `only ${checked} calls were checked in .ts files` );
+  // 8 until row 10cafac5 moved the row stamp's two calls to shared/row-stamp.js, which the .js scan walks.
+  assert.ok( checked >= 6, `only ${checked} calls were checked in .ts files` );
 } );
 
 test( "a planted bare call in a real .ts file reddens the guard", () => {
@@ -125,7 +126,7 @@ test( "no tracked .js or .html page reads the browser zone", () => {
 test( "the .js and .html scan reaches a real population of files", () => {
   const files = trackedPageFiles();
   assert.ok( files.length >= 55, `only ${files.length} .js and .html files were walked` );
-  for ( const known of [ `${STATIC}/js/notifications.js`, `${STATIC}/js/chunk-sequencer.js`, `${STATIC}/html/document-viewer.html`, `${STATIC}/html/admin/js/peer-queue-watch.js` ] ) {
+  for ( const known of [ `${STATIC}/js/notifications.js`, `${STATIC}/js/shared/row-stamp.js`, `${STATIC}/js/chunk-sequencer.js`, `${STATIC}/html/document-viewer.html`, `${STATIC}/html/admin/js/peer-queue-watch.js` ] ) {
     assert.ok( files.includes( known ), `${known} was not walked` );
   }
 } );
