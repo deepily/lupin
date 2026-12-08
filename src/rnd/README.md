@@ -276,6 +276,8 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 
 **Code reuse review**: [**The shared reading-pane title (2026-12-07)**](v0.2.6/2026.12.07-pane-title-reuse-review.md) — row `22318a0c`. The rulings and outcome lines for its three new definitions.
 
+**Plan**: [**Candidate stage for Dart (2026-12-07)**](v0.2.6/2026.12.07-dart-candidate-stage-plan.md) — row `f25c661d`. The stage already runs on the mobile app; what is left.
+
 **Code reuse review**: [**The VM ticket copier's close-back (2026-12-07)**](v0.2.6/2026.12.07-vm-copier-close-back-reuse-review.md) — row `311aac51`. The rulings and outcome lines for its five new definitions.
 
 **Code reuse review**: [**The stale MCP check compares content (2026-12-07)**](v0.2.6/2026.12.07-stale-mcp-content-reuse-review.md) — row `61d66e04`. The rulings and outcome lines for its two new definitions.
