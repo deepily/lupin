@@ -134,6 +134,7 @@ probe_claude_login "${CONTAINER}"
 # shellcheck source=lib/claude-cli-parity-probe.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/claude-cli-parity-probe.sh"
 probe_claude_cli_parity "${CONTAINER}" || true
+probe_image_sdk_pin "${CONTAINER}" "$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )/../.." && pwd )"
 
 # ── 5c. Session bridge mount resolves a live persona ─────────────────────
 # The task request door resolves a requester's persona from the host's session bridges
