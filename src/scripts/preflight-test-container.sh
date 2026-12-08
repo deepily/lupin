@@ -254,6 +254,11 @@ probe_container_logs "${CONTAINER}"
 source "$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" && pwd )/lib/preflight-compose-drift-probe.sh"
 probe_compose_drift "${CONTAINER}"
 
+# ── 13. The dev venv's SDK is the pinned one (WARN-only) ────────────────
+# shellcheck source=lib/preflight-dev-sdk-probe.sh
+source "$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" && pwd )/lib/preflight-dev-sdk-probe.sh"
+probe_dev_sdk "$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )/../.." && pwd )"
+
 # ── Summary ──────────────────────────────────────────────────────────────
 echo
 if [ "$failures" -eq 0 ]; then
