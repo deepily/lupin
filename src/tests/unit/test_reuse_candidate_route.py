@@ -355,3 +355,27 @@ def test_the_run_time_refresher_needs_no_job_credentials_so_a_lookup_never_waits
     monkeypatch.setattr( cb, "run", lambda root, writer, client, environ=None, skip_if_current=False, purposes="write": { "rows": 7, "writer": writer, "purposes": purposes } )
     stage = rt.context_from_environment( env[ 0 ] ).candidate_stage
     assert stage.freshen( "0" * 64 ) == { "state": "refreshed" }                              # the set has no build info, so it counts as behind and the refresher runs
+
+
+class HeldStage( FakeStage ):
+    """A stage keyed on the entry count, as the resident search is; a replay never uploads."""
+
+    held = None
+
+    def shortlist( self, ranking_text, entries, index_sha, pages, exclude_id=None, cache_only=False, wiki_ids=None, index_manifest=None ):
+        if self.held is None: self.held = set()
+        key = ( index_sha, len( entries ) )
+        if cache_only and key not in self.held: raise CandidateError( "CANDIDATE_SEARCH_FAILED", "STAGE_UNKNOWN: no stage under this key" )
+        self.held.add( key )
+        return super().shortlist( ranking_text, entries, index_sha, pages, exclude_id=exclude_id, cache_only=cache_only, wiki_ids=wiki_ids, index_manifest=index_manifest )
+
+
+def test_a_fetch_similar_replay_keys_the_stage_on_every_entry_and_still_leaves_the_queried_one_out( env ):
+    stage = HeldStage()
+    ctx   = ctx_with( env, PackedFake( FEEDS_TEXT ), stage )
+    r     = rt.fetch_similar_impl( FEEDS_ID, ctx, language="all" )
+    out   = rt.replay_impl( r[ "receipt_id" ], ctx )
+    assert out[ "status" ] == "ok", out
+    assert out[ "differences" ] == { "frozen": [], "head": [] }
+    live, frozen = stage.calls[ 0 ], next( c for c in stage.calls if c[ "cache_only" ] )
+    assert ( frozen[ "entries" ], frozen[ "exclude_id" ] ) == ( live[ "entries" ], live[ "exclude_id" ] ) == ( 3, FEEDS_ID )
