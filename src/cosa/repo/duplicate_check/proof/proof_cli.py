@@ -420,7 +420,7 @@ def live_parts( root, run_dir, cfg, parallel, prep_wiring=label_prep.live_wiring
     return { "run": run, "mono_defs": mono, "distractors": [ *prep[ "server_defs" ], *prep[ "client_defs" ] ], "wiring": wiring }
 
 
-_VERSION = re.compile( r"\|version=[^|]*" )     # the version part of a binding, so two bindings can be compared without it
+_VERSION = re.compile( r"\|version=[^|]*|(?<=\|agy:)[0-9]+(?:\.[0-9]+)*" )     # the Claude Code and agy versions of a binding, so two bindings can be compared without them
 
 
 def _ledger_binding( cli_path, backend ):
@@ -447,23 +447,26 @@ class StampedLedger( harness_runner.Ledger ):
 
     def settle( self, binding ):
         """
-        Bind the ledger, accepting a recorded binding that differs only in the version.
+        Bind the ledger, accepting a recorded binding that differs only in a version.
 
         Requires:
-            - binding names the binary path, backend and server, with no version
+            - binding names the binary path, backend and server, with no Claude Code version
 
         Ensures:
-            - a ledger with no binding gets binding written; a ledger bound to binding is left as it is
-            - a ledger bound with a version in it gets binding appended as its newest binding, and keeps every ruling
+            - a ledger with no binding and no ruling gets binding written; a ledger bound to binding is left as it is
+            - a ledger that differs only in the Claude Code or agy version gets binding appended, and keeps every ruling
+            - a ledger with no ruling that differs only in the server gets binding appended
 
         Raises:
-            - LedgerBindingError when the recorded binding differs in more than the version, or the file holds rulings and no binding
+            - LedgerBindingError for any other difference, or for a file that holds rulings and no binding
         """
         held = self.recorded
         if held == binding: return
         if held is None and not self.entries:
             self._append( { "binding": binding } )
-        elif held is not None and _VERSION.sub( "", held ) == binding:
+        elif held is not None and _VERSION.sub( "", held ) == _VERSION.sub( "", binding ):
+            self._append( { "binding": binding } )
+        elif held is not None and not self.entries and held.rsplit( "|", 1 )[ 0 ] == binding.rsplit( "|", 1 )[ 0 ]:
             self._append( { "binding": binding } )
         else:
             raise harness_runner.LedgerBindingError( f"ledger {self.path} was written under {held!r} and this run is {binding!r}: use a new ledger" )
@@ -472,7 +475,7 @@ class StampedLedger( harness_runner.Ledger ):
 
 def daily_ledger( data_dir, cli_path, backend, folder ):
     """
-    Make the daily check's judge ledger, which survives a Claude Code update.
+    Make the daily check's judge ledger, which survives a Claude Code or agy update.
 
     Requires:
         - data_dir, cli_path, backend and folder are as proof_ledger takes them
@@ -481,10 +484,10 @@ def daily_ledger( data_dir, cli_path, backend, folder ):
         - creates the folder if it is missing; returns the ledger at <folder>/judge-ledger.jsonl
         - the ledger is bound to the binary path, backend and server, not to the version, so an update keeps every earlier ruling
         - each ruling written from now on records the Claude Code version that wrote it as "cli"
-        - a ledger bound with a version is rebound by appending a binding record, and nothing is renamed or rewritten
+        - a ledger bound with another version is rebound by appending a binding record, and nothing is renamed or rewritten
 
     Raises:
-        - LedgerBindingError when the binary path, backend or server differs from the ledger's
+        - LedgerBindingError when the binary path or backend differs from the ledger's, or the server differs and it holds rulings
     """
     folder = pathlib.Path( data_dir ).joinpath( *folder )
     folder.mkdir( parents=True, exist_ok=True )
