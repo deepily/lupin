@@ -4,6 +4,8 @@ The Jev ledger sync and drift check (code-health plan 1, step ph1-s2).
 The sync writes the ledger's limit row from the INI key. The drift check fails on a one-token difference.
 A Jev run started on a drifted ledger is refused before it sends anything.
 """
+import subprocess
+
 import pytest
 
 from cosa.config.configuration_manager import ConfigurationManager
@@ -181,3 +183,36 @@ def test_repo_name_of_answers_lupin_for_the_lupin_layout_and_the_data_folder_nam
     other.mkdir()
     assert sync_mod.repo_name_of( lupin_shaped ) == chs.DEFAULT_REPO
     assert sync_mod.repo_name_of( other ) == "lupin-mobile"
+
+
+def _renamed_clone( tmp_path, folder ):
+    """Ensures: returns a non-Lupin checkout in folder whose origin remote is lupin-mobile."""
+    root = tmp_path / folder
+    root.mkdir()
+    for args in ( [ "init", "-q" ], [ "remote", "add", "origin", "git@github.com:deepily/lupin-mobile.git" ] ):
+        subprocess.run( [ "git", "-C", str( root ), *args ], check=True, capture_output=True )
+    return root
+
+
+def test_repo_name_of_finds_a_renamed_clone_by_its_origin_remote( config, tmp_path, monkeypatch ):
+    monkeypatch.setenv( "DEEPILY_DATA_DIR", str( tmp_path / "projects-data" ) )
+    renamed = _renamed_clone( tmp_path, "mobile-copy" )
+    assert sync_mod.repo_name_of( renamed ) == "lupin-mobile"
+
+
+def test_a_renamed_host_checkout_reads_the_ledger_its_sync_writes( config, tmp_path, monkeypatch ):
+    # the data folder keeps the folder's name, while the INI key is the registered repo's
+    monkeypatch.setenv( "DEEPILY_DATA_DIR", str( tmp_path / "projects-data" ) )
+    renamed = _renamed_clone( tmp_path, "mobile-copy" )
+    monkeypatch.setattr( sync_mod.job_registry, "load_registry", lambda root: { "jobs": [ { "repo": "lupin-mobile", "repo_root": str( renamed ) } ] } )
+    ( tmp_path / "projects-data" / "mobile-copy" ).mkdir( parents=True )
+    assert sync_mod.main( [ "sync", "--repo", "lupin-mobile" ], config ) == sync_mod.EXIT_OK
+    own = rl.ledger_path( renamed )
+    assert own == tmp_path / "projects-data" / "mobile-copy" / rl.LEDGER_NAME and own.is_file()
+    assert rt._refuse_drifted_ledger( own, renamed ) is None
+
+
+def test_a_second_renamed_clone_has_no_ledger_so_a_run_cannot_start_on_it( config, tmp_path, monkeypatch ):
+    monkeypatch.setenv( "DEEPILY_DATA_DIR", str( tmp_path / "projects-data" ) )
+    second = rl.AccountLedger( rl.ledger_path( _renamed_clone( tmp_path, "second-copy" ) ) )
+    with pytest.raises( rl.LedgerUnreadable ): second.begin_run( "r", 1 )
