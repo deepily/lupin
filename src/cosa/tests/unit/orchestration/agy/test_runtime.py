@@ -11,6 +11,7 @@ one user message on standard input). Only the long `init` event is shortened.
 `REAL_STDOUT_1_5_25` is the same kind of call made later through agy 1.5.25.
 `REAL_STDOUT_LOCKED` is a 1.5.25 call made with LOCKDOWN_SETTINGS. Only its init event
 reports "strict", so the success-path tests run it.
+`REAL_STDOUT_1_5_26` and `REAL_DENIED_1_5_26` are the same locked-down call and a refused write, from 1.5.26.
 """
 import hashlib
 import json
@@ -58,6 +59,26 @@ REAL_STDOUT_LOCKED = (
     '{"event":"step_update","step_update":{"conversation_id":"fad31bc6-609e-4b8c-8f8b-a2fce833fb74","step_index":1,"state":"ACTIVE","step_type":"agent_response","text_delta":"pong"}}\n'
     '{"event":"step_update","step_update":{"conversation_id":"fad31bc6-609e-4b8c-8f8b-a2fce833fb74","step_index":1,"state":"DONE","step_type":"agent_response","text_delta":"\\n","duration_seconds":2.379231537,"usage":{"input_tokens":417,"output_tokens":23,"thinking_tokens":21,"cache_read_tokens":0,"total_tokens":440}}}\n'
     '{"event":"result","result":{"conversation_id":"fad31bc6-609e-4b8c-8f8b-a2fce833fb74","status":"SUCCESS","response":"pong\\n","duration_seconds":2.459826185,"num_turns":1,"usage":{"input_tokens":417,"output_tokens":23,"thinking_tokens":21,"cache_read_tokens":0,"total_tokens":440}}}\n'
+)
+
+# Captured from agy 1.5.26 on 2026-12-08 on the test VM (model gemini-4-neon-low, LOCKDOWN_SETTINGS), the first
+# with the lupin-text-only agent and the second with the default agent asked to write a file. Only the init
+# events' tool lists are shortened.
+REAL_STDOUT_1_5_26 = (
+    '{"event":"init","conversation_id":"e804444b-44d0-44d1-b1e0-b952e4f26806","init":{"model":"gemini-4-neon-low","cwd":"/tmp/agy-1526-probe.lzuezbon","agent":"lupin-text-only","tools":["ask_permission","run_command","write_to_file"],"permission_mode":"strict"}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"e804444b-44d0-44d1-b1e0-b952e4f26806","step_index":0,"state":"DONE","step_type":"user_input"}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"e804444b-44d0-44d1-b1e0-b952e4f26806","step_index":1,"state":"ACTIVE","step_type":"agent_response","text_delta":"pong"}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"e804444b-44d0-44d1-b1e0-b952e4f26806","step_index":1,"state":"DONE","step_type":"agent_response","text_delta":"\\n","duration_seconds":2.6460467,"usage":{"input_tokens":417,"output_tokens":23,"thinking_tokens":21,"cache_read_tokens":0,"total_tokens":440}}}\n'
+    '{"event":"result","result":{"conversation_id":"e804444b-44d0-44d1-b1e0-b952e4f26806","status":"SUCCESS","response":"pong\\n","duration_seconds":2.740764366,"num_turns":1,"usage":{"input_tokens":417,"output_tokens":23,"thinking_tokens":21,"cache_read_tokens":0,"total_tokens":440}}}\n'
+)
+
+REAL_DENIED_1_5_26 = (
+    '{"event":"init","conversation_id":"2971d081-709c-485b-afae-ed574127f5c5","init":{"model":"gemini-4-neon-low","cwd":"/tmp/agy-1526-probe.ko_3fvm4","tools":["ask_permission","run_command","write_to_file"],"permission_mode":"strict"}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"2971d081-709c-485b-afae-ed574127f5c5","step_index":0,"state":"DONE","step_type":"user_input"}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"2971d081-709c-485b-afae-ed574127f5c5","step_index":1,"state":"DONE","step_type":"agent_response","duration_seconds":3.911111843,"usage":{"input_tokens":9179,"output_tokens":147,"thinking_tokens":101,"cache_read_tokens":0,"total_tokens":9326}}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"2971d081-709c-485b-afae-ed574127f5c5","step_index":2,"state":"ACTIVE","step_type":"tool","tool_name":"write_file","tool_info":{"name":"write_file","parameters":{"Path":"/tmp/agy-1526-probe.ko_3fvm4/probe.txt"}}}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"2971d081-709c-485b-afae-ed574127f5c5","step_index":2,"state":"ERROR","step_type":"tool","tool_name":"write_file","duration_seconds":0.151258419,"tool_info":{"name":"write_file","parameters":{"Path":"/tmp/agy-1526-probe.ko_3fvm4/probe.txt"},"error":{"type":"TOOL_ERROR","message":"permission check failed for write_file \\"/tmp/agy-1526-probe.ko_3fvm4/probe.txt\\": user denied permission for write_file(/tmp/agy-1526-probe.ko_3fvm4/probe.txt)\\nDo not attempt to circumvent this denial by rephrasing the command, using alternative tools/scripts (e.g. python, sh, curl), or accessing the same target resource. Proceed without performing this action."}}}}\n'
+    '{"event":"result","result":{"conversation_id":"2971d081-709c-485b-afae-ed574127f5c5","status":"SUCCESS","response":"","duration_seconds":4.025948929,"num_turns":1,"usage":{"input_tokens":9179,"output_tokens":147,"thinking_tokens":101,"cache_read_tokens":0,"total_tokens":9326},"denied_actions":[{"action":"write_file","display_name":"Edit"}]}}\n'
 )
 
 # Captured on 2026-10-05 from 1.2.17: the result agy prints when the stdin message is malformed.
@@ -428,6 +449,24 @@ def test_run_returns_the_real_answer_with_its_measurements( fake_bin, scratch, m
     assert result.response_sha     == hashlib.sha256( b"pong\n" ).hexdigest()
     assert result.fingerprint      == binary_fingerprint( fake_bin )
     assert result.wall_seconds     == 14.773
+
+
+def test_run_reads_a_real_1_5_26_answer( fake_bin, scratch ):
+    runner = _FakeRunner( _Completed( stdout=REAL_STDOUT_1_5_26 ) )
+
+    result = run_agy( "Reply with the single word pong.", model="gemini-4-neon-low", workspace_dir=scratch, agent="lupin-text-only", agy_bin=fake_bin, runner=runner )
+
+    assert result.response        == "pong\n"
+    assert result.conversation_id == "e804444b-44d0-44d1-b1e0-b952e4f26806"
+    assert result.usage           == { "input_tokens" : 417, "output_tokens" : 23, "thinking_tokens" : 21, "cache_read_tokens" : 0, "total_tokens" : 440 }
+    assert result.denied_actions  == []
+
+
+def test_a_real_1_5_26_refused_write_is_listed_under_denied_actions():
+    result = parse_result( REAL_DENIED_1_5_26 )
+
+    assert result[ "denied_actions" ] == [ { "action" : "write_file", "display_name" : "Edit" } ]
+    assert result[ "response" ]       == ""
 
 
 @pytest.mark.parametrize( "stdout, mode", [ ( REAL_STDOUT_1_5_25, "always-proceed" ), ( REAL_STDOUT, "request-review" ) ] )

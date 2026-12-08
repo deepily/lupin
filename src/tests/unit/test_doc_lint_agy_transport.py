@@ -173,11 +173,11 @@ def test_configure_agy_refuses_a_binary_that_reports_no_version( agy_bin ):
     assert mt.TRANSPORT == "claude"
 
 
-@pytest.mark.parametrize( "version", [ "1.2.17", "1.5.26", "9.9.9" ] )
+@pytest.mark.parametrize( "version", [ "1.2.17", "1.5.27", "9.9.9" ] )
 def test_configure_agy_refuses_a_version_whose_shapes_were_never_read( agy_bin, version ):
     fake = FakeAgy( version=version )
 
-    with pytest.raises( ValueError, match=f"reports version '{re.escape( version )}', whose output shapes have not been read; known versions: 1.5.25" ):
+    with pytest.raises( ValueError, match=f"reports version '{re.escape( version )}', whose output shapes have not been read; known versions: 1.5.25, 1.5.26" ):
         mt.configure_agy( agy_bin, runner=fake )
 
     assert mt.TRANSPORT == "claude"
@@ -185,7 +185,7 @@ def test_configure_agy_refuses_a_version_whose_shapes_were_never_read( agy_bin, 
     assert fake.calls   == []
 
 
-@pytest.mark.parametrize( "version", [ "1.5.25" ] )
+@pytest.mark.parametrize( "version", [ "1.5.25", "1.5.26" ] )
 def test_configure_agy_accepts_each_known_version( agy_bin, version ):
     binding = mt.configure_agy( agy_bin, runner=FakeAgy( version=version ) )
 
@@ -904,9 +904,8 @@ def test_a_binary_that_changes_during_the_run_ends_it_with_a_refusal( tmp_path, 
     assert mt.TRANSPORT == "claude"
 
 
-def test_a_ledger_written_under_one_agy_binary_is_refused_under_another( tmp_path, agy_bin, capsys, monkeypatch ):
-    # Two accepted versions are needed to tell the ledger check from the version check.
-    monkeypatch.setattr( agy_runtime, "KNOWN_AGY_VERSIONS", ( "1.5.25", "1.5.26" ) )
+def test_a_ledger_written_under_one_agy_binary_is_refused_under_another( tmp_path, agy_bin, capsys ):
+    # Both versions are accepted, so the refusal below comes from the ledger check, not the version check.
     write_pairs( tmp_path )
     argv = cli_args( tmp_path, "--transport", "agy", "--agy-bin", agy_bin )
     assert cli.main( argv, agy_runner=FakeAgy( version="1.5.25" ) ) == 0
