@@ -32,6 +32,11 @@ compose_drift_reading() {
         11) DRIFT_STATE="ENV" ;;
         *)  DRIFT_STATE="UNKNOWN" ;;
     esac
+    # With no verdict line the output is some other program's error, which is never repeated.
+    if [ "$DRIFT_STATE" = "UNKNOWN" ] && [[ "$out" != *"compose drift:"* ]]; then
+        words="the probe gave no verdict (exit $rc)"
+        [ -z "$as_root" ] || words="only root can read what compose needs, and sudo -n would not run the probe (exit $rc)"
+    fi
     DRIFT_DETAIL="${words:0:400}"
     DRIFT_RECREATE=""
     if [ "${#args[@]}" -gt 0 ]; then printf -v DRIFT_RECREATE '%q ' "${args[@]}"; DRIFT_RECREATE="$as_root${DRIFT_RECREATE% }"; fi

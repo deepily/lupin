@@ -239,13 +239,17 @@ def run_json( argv, env=None ):
         - returns the parsed JSON
 
     Raises:
-        - RuntimeError naming the command and its stderr when it exits non-zero
+        - RuntimeError naming the step and exit code when it exits non-zero, tagged
+          "(permission denied)" when that is the cause. It never carries stderr: compose
+          quotes the text it could not parse, and that text can be a secret from an env file
         - ValueError (json.JSONDecodeError) when stdout is not JSON
         - OSError when the executable cannot be run
     """
     result = subprocess.run( argv, capture_output=True, text=True, timeout=30, env=env )
     if result.returncode != 0:
-        raise RuntimeError( f"{' '.join( argv[ :3 ] )} exited {result.returncode}: {result.stderr.strip()[ :300 ]}" )
+        step   = "docker compose config" if argv[ :2 ] == [ "docker", "compose" ] else " ".join( argv[ :2 ] )
+        denied = " (permission denied)" if "permission denied" in result.stderr.lower() else ""
+        raise RuntimeError( f"{step} exited {result.returncode}{denied}" )
     return json.loads( result.stdout )
 
 

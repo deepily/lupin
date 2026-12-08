@@ -8,6 +8,7 @@ The probe and docker are stubs here. No ssh, no network, no real container.
 """
 import importlib.util
 import os
+import random
 import shutil
 import subprocess
 
@@ -141,3 +142,41 @@ def test_a_copy_of_the_vm_preflight_without_the_helper_warns_and_runs_to_its_end
     done = subprocess.run( [ "bash", str( scripts / "preflight-vm.sh" ), "--phase", "post" ], capture_output=True, text=True, env=venue[ "env" ], timeout=300 )
     assert "the compose drift helper is missing" in done.stdout, done.stdout + done.stderr
     assert "== C." in done.stdout
+
+
+def _on_path( tmp_path, name, body ):
+    bindir = tmp_path / "bin"; bindir.mkdir( exist_ok=True )
+    ( bindir / name ).write_text( "#!/bin/bash\n" + body ); ( bindir / name ).chmod( 0o755 )
+    return f"{bindir}{os.pathsep}{os.environ[ 'PATH' ]}"
+
+
+def test_a_refused_sudo_reads_unknown_and_names_the_reason( tmp_path ):
+    fake = tmp_path / "locked_probe.py"
+    fake.write_text( "import sys\nprint( 'compose drift: UNKNOWN for x (docker compose config exited 1 (permission denied))' )\nsys.exit( 20 )\n" )
+    path = _on_path( tmp_path, "sudo", 'echo "sudo: a password is required" >&2; exit 1\n' )
+    done = subprocess.run( [ "bash", "-c", HARNESS, "x", LIB ], capture_output=True, text=True, timeout=60,
+                           env={ **os.environ, "PATH" : path, "LUPIN_DRIFT_PROBE" : str( fake ) } )
+    assert done.stdout == ( "WARN could not compare lupin-rest-test with its compose files: "
+                            "only root can read what compose needs, and sudo -n would not run the probe (exit 1)\n" )
+
+
+# Made fresh on each run, from letters that no path or message here is likely to hold.
+PLANTED = "".join( random.choice( "QXZJKVW" ) for _ in range( 24 ) )
+
+
+@pytest.mark.parametrize( "complaint", [ "invalid value", "permission denied near" ], ids=[ "first_run", "sudo_retry" ] )
+def test_a_compose_error_that_quotes_a_secret_leaves_no_part_of_it_in_any_output( tmp_path, complaint ):
+    labels = ( '{"com.docker.compose.project":"p","com.docker.compose.service":"s",'
+               '"com.docker.compose.project.working_dir":"/srv","com.docker.compose.project.config_files":"/srv/c.yml"}' )
+    ( tmp_path / "inspect.json" ).write_text( f'[{{"Config":{{"Labels":{labels}}}}}]' )
+    ( tmp_path / "stderr.txt" ).write_text( f'error while interpolating: {complaint} "PASSWORD={PLANTED}"\n{PLANTED}\n' )
+    path = _on_path( tmp_path, "docker", f'if [ "$1" = "inspect" ]; then cat "{tmp_path}/inspect.json"; exit 0; fi\ncat "{tmp_path}/stderr.txt" >&2; exit 15\n' )
+    _on_path( tmp_path, "sudo", 'shift; exec "$@"\n' )
+    env  = { k : v for k, v in os.environ.items() if k != "LUPIN_DRIFT_PROBE" }
+    env[ "PATH" ] = path
+    read = subprocess.run( [ "bash", "-c", HARNESS, "x", LIB ], capture_output=True, text=True, env=env, timeout=60 )
+    cli  = subprocess.run( [ "python3", f"{ROOT}/src/scripts/compose_drift_probe.py", "x" ], capture_output=True, text=True, env=env, timeout=60 )
+    out  = read.stdout + read.stderr + cli.stdout + cli.stderr
+    assert cli.returncode == 20 and "docker compose config exited 15" in cli.stdout, out
+    assert read.stdout.startswith( "WARN could not compare" ) and "exited 15" in read.stdout, out
+    assert [ PLANTED[ i:i + 4 ] for i in range( len( PLANTED ) - 3 ) if PLANTED[ i:i + 4 ] in out ] == [], out
