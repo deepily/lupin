@@ -842,3 +842,47 @@ def test_the_gate_asks_no_searched_line_of_an_unindexed_ruling( repo, data, tmp_
     code, text = run( repo, data, tmp_path )
     assert code == 1 and "m.held has a RULING line and no SEARCHED line" in text
 
+
+
+def append_line( repo, name, line, above=False ):
+    """Ensures: commits `line` added to the document, at its end or at its top."""
+    old = ( repo / name ).read_text( encoding="utf-8" )
+    ( repo / name ).write_text( f"{line}\n{old}" if above else f"{old}{line}\n", encoding="utf-8" )
+    git( repo, "commit", "-q", "-a", "-m", f"line in {name}" )
+
+
+def test_an_outcome_line_added_later_pairs_with_the_ruling_the_document_already_holds( repo, data, tmp_path ):
+    """The ruling was committed before the window and the outcome line inside it."""
+    commit_doc( repo, "review.md" )
+    since = sha_of( repo )
+    append_line( repo, "review.md", GOOD )
+    code, text = run( repo, data, tmp_path, lines=f"reuse merge gate since = {since}\n" )
+    assert code == 0 and "has an outcome line and no ruling line" not in text
+    assert ( count( text, "Total Tests" ), count( text, "Failed" ) ) == ( 2, 0 )
+
+
+def test_a_second_outcome_line_for_a_ruling_already_paid_before_the_window_is_refused( repo, data, tmp_path ):
+    """Written above the old line, so document order alone would let it pass."""
+    commit_doc( repo, "review.md", GOOD )
+    since = sha_of( repo )
+    append_line( repo, "review.md", GOOD, above=True )
+    code, text = run( repo, data, tmp_path, lines=f"reuse merge gate since = {since}\n" )
+    assert code == 1 and "REFUSED review.md line 1: " in text and "already has an outcome line for each of its 1 ruling lines" in text
+
+
+def test_a_ruling_from_before_the_window_covers_a_new_function_given_its_outcome_line( repo, data, tmp_path ):
+    commit_doc( repo, "review.md", f"RULING repo:pkg.mod.fresh :: DUPLICATE :: reuse-receipt: {RID}", rulings=False )
+    since = sha_of( repo )
+    commit_code( repo, "pkg/mod.py", "def fresh():\n    return 3\n" )
+    append_line( repo, "review.md", GOOD )
+    code, text = run( repo, data, tmp_path, lines=f"reuse merge gate since = {since}\n" )
+    assert code == 0 and "MISSING" not in text and "1 outcome lines and 1 new definitions" in text
+
+
+def test_a_document_git_cannot_show_is_judged_on_its_added_lines_alone( repo, data, tmp_path, monkeypatch ):
+    commit_doc( repo, "review.md" )
+    since = sha_of( repo )
+    append_line( repo, "review.md", GOOD )
+    monkeypatch.setattr( mg, "read_at", lambda root, ref, path: None )
+    code, text = run( repo, data, tmp_path, lines=f"reuse merge gate since = {since}\n" )
+    assert code == 1 and "has an outcome line and no ruling line" in text, "the fallback refuses more, never passes more"

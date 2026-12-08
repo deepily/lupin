@@ -3,6 +3,7 @@
 The merge-pyramid reuse gate: do the outcome lines a branch adds hold up?
 
 It reads the lines a branch adds to Markdown files and judges each `REUSE-OUTCOME` line.
+A line may pair with a ruling the same document held before the branch's window.
 The checks are the reviewer's: shape, call log, token and kind pairing. Every line is recorded in refusals.jsonl.
 Every new definition the branch adds must also have an outcome line. The list comes from git (the daily check's window and
 changed files), or from a symbol index diff when one is given with --diff.
@@ -28,6 +29,7 @@ The summary block (Total Tests, Passed, Failed, Errors) is the one the test-suit
 Its unit is checks: one for the scan itself, one per outcome line, one per new definition in the diff.
 """
 import argparse
+import collections
 import json
 import pathlib
 import re
@@ -35,6 +37,7 @@ import subprocess
 import sys
 
 from cosa.repo.duplicate_check import errors as dc_errors
+from cosa.repo.doc_lint.page_pairs import read_at
 from cosa.repo.duplicate_check import extract
 from cosa.repo.symindex import build, js_index, py_index, paths as sym_paths, spec as sp
 from cosa.repo.symindex.candidates import errors as cand_errors, storage_paths
@@ -186,6 +189,24 @@ def added_text_by_file( root, base_sha ):
     return { path: "\n".join( rows.get( n, "" ) for n in range( 1, max( rows ) + 1 ) ) for path, rows in files.items() }
 
 
+def document_context( root, path, added ):
+    """
+    Read what a document at HEAD already holds beside the lines a branch adds to it.
+
+    Requires:
+        - added is the text added_text_by_file returns for path
+    Ensures:
+        - returns ( rulings, paid ): the ruling lines of the whole document, so a ruling committed before the window still pairs
+        - paid is { receipt id: count } of the outcome lines the document held outside the added ones, each having spent a ruling
+        - when git cannot show the document, returns the added lines' own rulings and nothing paid, which refuses more and never less
+    """
+    whole = read_at( root, "HEAD", path )
+    if whole is None: return eg.parse_rulings( added ), {}
+    new  = { s[ "n" ] for s in rr.scanned_lines( added ) }
+    paid = collections.Counter( s[ "outcome" ][ "receipt" ] for s in rr.scanned_lines( whole ) if s[ "outcome" ] and s[ "n" ] not in new )
+    return eg.parse_rulings( whole ), paid
+
+
 def added_definition_ids( root, base_sha ):
     """
     List the symbol ids of the definitions HEAD adds since base_sha.
@@ -301,6 +322,8 @@ def run( root, base, diff_path, data_dir, log_dir, gating, since=None, searched_
         - base is a branch name, a list of names, or None
         - diff_path is a symbol index diff file, or None for the definitions added_definition_ids finds
     Ensures:
+        - an outcome line pairs with a ruling anywhere in its own document at HEAD, so a ruling committed before the window counts
+        - a ruling already spent by an older outcome line of that document pays for no added one
         - a ruling on a definition with no `SEARCHED` line for it, in any added document, is one more entry of "missing"
         - for a ruling added after `shortlist_since` (inside the `searched_since` stretch), so is each shortlisted candidate of a cited receipt with no `SEARCHED` line,
           and each `SEARCHED` candidate that is neither shortlisted nor recorded by its search; with shortlist_since None no ruling is judged on its shortlist
@@ -330,8 +353,8 @@ def run( root, base, diff_path, data_dir, log_dir, gating, since=None, searched_
     receipts, searches, exclusions = eg.receipts_by_id( records ), eg.searches_by_receipt( records, data_dir ), eg.exclusions_by_symbol( records )
     refusals, outcomes, rulings, lines, appended = [], [], {}, 0, 0
     for path, text in files.items():
-        file_rulings = eg.parse_rulings( text )
-        verdicts     = rr.judge( text, receipts, searches, exclusions, file_rulings, root )
+        file_rulings, paid = document_context( root, path, text )
+        verdicts     = rr.judge( text, receipts, searches, exclusions, file_rulings, root, paid )
         name_foreign_receipts( verdicts, receipts, foreign, root )
         lines       += len( verdicts )
         try:
