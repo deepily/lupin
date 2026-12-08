@@ -10,6 +10,7 @@ pins:
   - cosa.rest.job_service.run_now@e3e877f681
   - cosa.rest.job_service.send_to_host@2775171871
   - cosa.rest.job_service.target_folders@dada6c55d5
+  - cosa.rest.job_service.on_host_block@c8d43f159e
 ---
 # Jobs service: Run now and run commands
 

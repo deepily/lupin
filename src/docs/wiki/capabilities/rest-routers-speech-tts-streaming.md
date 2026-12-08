@@ -2,7 +2,7 @@
 capability: rest-routers-speech-tts-streaming
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - cosa.rest.routers.speech.get_tts_audio@7a9dd69feb
+  - cosa.rest.routers.speech.get_tts_audio@ab3fed5299
   - cosa.rest.routers.speech.get_tts_audio_elevenlabs@0feababce9
   - cosa.rest.routers.speech.validate_tts_request@53e747d98d
   - cosa.rest.routers.speech.require_live_session@6cde32d44d
@@ -15,7 +15,7 @@ pins:
 Text goes in by POST, and audio comes back over the caller's already-open audio WebSocket, not in the HTTP reply. The upload helpers are on [[rest-routers-speech-upload-helpers]].
 
 ## What it does
-- `get_tts_audio` (`POST /api/get-speech`) takes `session_id` and `text`. It strips links for speech ([[utils-speech-text]]), starts OpenAI streaming in the background and replies at once with `status: success`. A user token is required.
+- `get_tts_audio` (`POST /api/get-speech`) takes `session_id` and `text`. It strips links for speech ([[utils-speech-text]]), starts OpenAI streaming in the background and replies at once with `status: success`. A user token is required. On the testing server it answers 403 and starts no paid OpenAI speech.
 - `get_tts_audio_elevenlabs` (`POST /api/get-speech-elevenlabs`) does the same through ElevenLabs, with the same link stripping. It also takes optional `voice_id`, `model_id`, `stability`, `similarity_boost`, `speed`, `style`, `use_speaker_boost` and `quality_profile`, and replies with the provider and voice.
 - `validate_tts_request` and `require_live_session` are the request check and the session check both POST doors share. The first checks the fields, the lengths and the empty text, then reduces links. The ElevenLabs door's voice-setting check runs between the length check and the trim. The second registers the session with its user and answers 404 when no audio WebSocket is open.
 - `stream_tts_hybrid` forwards each 8192-byte OpenAI MP3 chunk to the WebSocket as it arrives, then sends a completion frame with timing and chunk count. Failures go to the client as error frames.

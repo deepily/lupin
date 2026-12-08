@@ -6,7 +6,7 @@ pins:
   - cosa.agents.answer_meaning.rules.draft_of@eac6024c9c
   - cosa.agents.answer_meaning.rules.entry_of@61c99a8fcd
   - cosa.agents.answer_meaning.rules.pending_keys@fc11215d5c
-  - cosa.agents.answer_meaning.labeller.model_id@7a80644f31
+  - cosa.agents.answer_meaning.labeller.model_id@72963a4143
   - cosa.agents.answer_meaning.labeller.annotator_of@e24f2a8ea5
   - cosa.agents.answer_meaning.labeller.allowed_relations@3d72cdd2ad
   - cosa.agents.answer_meaning.labeller.build_user_prompt@49eb79b33e
@@ -21,6 +21,6 @@ Reads what one stored answer meant, field by field: plain code first, a model on
 - A field with no relation is left to the model; `pending_keys` lists them. `entry_of` builds the stored entry of a field.
 
 ## The model (`labeller`)
-- `label` makes at most one bounded Claude Code call per answer. `model_id` reads the model from the INI; `annotator_of` names model, prompt version and schema.
+- `label` makes at most one bounded Claude Code call per answer. `model_id` reads the model from the INI, and turns a tier name into that tier's model id; `annotator_of` names model, prompt version and schema.
 - `allowed_relations` limits the model by field kind. `build_user_prompt` writes only named draft keys, so no forecast or id reaches the model.
 - A failed or unusable reply leaves the field with no relation and adds `unreadable_payload`. A rate limit, dead login, unavailable service or spent cap is raised.
