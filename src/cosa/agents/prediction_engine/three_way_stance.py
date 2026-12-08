@@ -15,9 +15,10 @@ to Rick's overall answers. The qualifier is chosen apart from the stance.
 from typing import Any, Dict, List, Optional, Tuple
 
 from cosa.agents.prediction_engine.ask_family import UNKNOWN_PROJECT, classify_asks
+from cosa.agents.prediction_engine.episode_view import fields_of
 from cosa.agents.prediction_engine.prediction_engine import PredictionEngine
 from cosa.utils.iso_timestamp import aware_moment
-from cosa.utils.notification_utils import extract_qualifier_comment
+from cosa.utils.notification_utils import extract_qualifier_comment, parse_field_selections
 from cosa.utils.recency_weight import recency_weight
 
 STANCES               = ( "yes", "no", "neither" )
@@ -108,16 +109,20 @@ def _smoothed( counts: Dict[str, float], prior: Dict[str, float], strength: floa
     return { stance: ( counts[ stance ] + strength * prior[ stance ] ) / ( total + strength ) for stance in STANCES }
 
 
-def backoff_prior( ask: Dict[str, Any], cases: List[Dict[str, Any]], half_life_days: float ) -> Tuple[Dict[str, float], Dict[str, Any]]:
+def backoff_prior( ask: Dict[str, Any], cases: List[Dict[str, Any]], half_life_days: float, counted: bool = False ) -> Tuple[Dict[str, float], Dict[str, Any]]:
     """
     Estimate the stance prior by backing off from family to project to the overall answers.
 
     Requires:
         - ask has asked_at; cases are usable_cases of the ask, each with responded_at
         - half_life_days is positive
+        - with counted, the ask and each case also have recommendation, the stance the asker proposed, or None
 
     Ensures:
         - returns ( prior, levels ); prior sums to 1 over the three stances
+        - with counted off, the result is what it was before the argument existed
+        - with counted, a fourth level pulls the counts of cases with the ask's recommendation toward the family level; an ask with none skips it
+        - with counted, levels also has recommendation, its case count, and commented: per stance, how likely such an answer carries a comment, backed off through the same levels from one half
         - the overall level is the recency-weighted stance counts of all the cases, each class plus one
           pseudo count; with no cases it is uniform
         - the project level pulls its own counts toward the overall prior, and is skipped when the ask's
@@ -134,23 +139,94 @@ def backoff_prior( ask: Dict[str, Any], cases: List[Dict[str, Any]], half_life_d
     by_project        = { stance: 0.0 for stance in STANCES }
     by_family         = { stance: 0.0 for stance in STANCES }
     sizes             = { "overall": 0, "project": 0, "family": 0 }
+    recommendation    = ask[ "recommendation" ] if counted else None
+    by_recommendation = { stance: 0.0 for stance in STANCES }
+    recommended_size  = 0
+    commented         = { level: { stance: 0.0 for stance in STANCES } for level in ( "overall", "project", "family", "recommendation" ) }
     for case in cases:
-        stance, _     = extract_qualifier_comment( case[ "decision_value" ] )
+        stance, comment = extract_qualifier_comment( case[ "decision_value" ] )
         weight        = recency_weight( ( asked_at - aware_moment( case[ "responded_at" ] ) ).total_seconds(), half_life_days )
         case_family, case_project = levels_of( case )
         overall[ stance ] += weight
         sizes[ "overall" ] += 1
+        if comment: commented[ "overall" ][ stance ] += weight
         if project is not None and case_project == project:
             by_project[ stance ] += weight
             sizes[ "project" ] += 1
+            if comment: commented[ "project" ][ stance ] += weight
         if family is not None and case_family == family:
             by_family[ stance ] += weight
             sizes[ "family" ] += 1
+            if comment: commented[ "family" ][ stance ] += weight
+        if recommendation is not None and case[ "recommendation" ] == recommendation:
+            by_recommendation[ stance ] += weight
+            recommended_size += 1
+            if comment: commented[ "recommendation" ][ stance ] += weight
     uniform           = { stance: 1.0 / len( STANCES ) for stance in STANCES }
     prior             = _smoothed( overall, uniform, LAPLACE_PSEUDO_COUNT * len( STANCES ) )
     if project is not None: prior = _smoothed( by_project, prior, BACKOFF_STRENGTH )
     if family is not None:  prior = _smoothed( by_family, prior, BACKOFF_STRENGTH )
-    return prior, sizes
+    if not counted: return prior, sizes
+    if recommendation is not None: prior = _smoothed( by_recommendation, prior, BACKOFF_STRENGTH )
+    rates = { stance: ( commented[ "overall" ][ stance ] + LAPLACE_PSEUDO_COUNT ) / ( overall[ stance ] + 2 * LAPLACE_PSEUDO_COUNT ) for stance in STANCES }
+    for present, level, totals in ( ( project, "project", by_project ), ( family, "family", by_family ), ( recommendation, "recommendation", by_recommendation ) ):
+        if present is not None: rates = { stance: ( commented[ level ][ stance ] + BACKOFF_STRENGTH * rates[ stance ] ) / ( totals[ stance ] + BACKOFF_STRENGTH ) for stance in STANCES }
+    return prior, { **sizes, "recommendation": recommended_size, "commented": rates }
+
+
+def counted_prior_forecast( ask: Dict[str, Any], cases: List[Dict[str, Any]], half_life_days: float ) -> Dict[str, Any]:
+    """
+    Forecast a yes/no or multiple-choice ask by counting earlier answers, with no model.
+
+    Requires:
+        - ask has response_type, owner_user_id, asked_at and the fields levels_of reads
+        - a yes/no ask also has recommendation, and so does each yes/no case
+        - a multiple-choice ask and each multiple-choice case have response_options; each case has decision_value and responded_at
+        - half_life_days is positive
+
+    Ensures:
+        - only the owner's human answers given at or before the ask are counted, so never the ask's own or a later one
+        - yes/no: returns { value, condition_applies, confidence }; value is the likeliest stance of the counted back-off prior and a tie goes to yes, then no, then neither
+        - condition_applies says an answer with that stance is more likely than not to carry a comment; no condition is ever named
+        - multiple choice: returns { answers }, one listed option per field that has options, never a write-in
+        - an option's score is how often an option in its place, flagged the same way, was picked, recency weighted; earlier cards of the ask's family pull it, and a tie goes to the first option
+
+    Raises:
+        - ValueError for any other card type
+    """
+    if ask[ "response_type" ] == "yes_no":
+        prior, levels = backoff_prior( ask, usable_cases( ask, cases ), half_life_days, counted=True )
+        value         = max( STANCES, key=lambda stance: ( prior[ stance ], -STANCES.index( stance ) ) )
+        return { "value": value, "condition_applies": levels[ "commented" ][ value ] > 0.5, "confidence": prior[ value ] }
+    if ask[ "response_type" ] != "multiple_choice": raise ValueError( f"the counted prior reads yes_no and multiple_choice cards, not {ask[ 'response_type' ]!r}" )
+    asked_at  = aware_moment( ask[ "asked_at" ] )
+    family    = levels_of( ask )[ 0 ]
+    offered   = {}
+    taken     = {}
+    for case in cases:
+        if case[ "response_type" ] != "multiple_choice" or not is_owners_human_answer( case, str( ask[ "owner_user_id" ] ) ): continue
+        if case[ "responded_at" ] is None or aware_moment( case[ "responded_at" ] ) > asked_at: continue
+        picks  = parse_field_selections( case[ "decision_value" ] ) or {}
+        weight = recency_weight( ( asked_at - aware_moment( case[ "responded_at" ] ) ).total_seconds(), half_life_days )
+        groups = ( "all", "family" ) if family is not None and levels_of( case )[ 0 ] == family else ( "all", )
+        for field in fields_of( case[ "response_options" ], None ):
+            if field[ "key" ] not in picks: continue
+            for place, option in enumerate( field[ "options" ] ):
+                for group in groups:
+                    slot = ( group, place, option[ "recommended" ] )
+                    offered[ slot ] = offered.get( slot, 0.0 ) + weight
+                    if option[ "label" ] in picks[ field[ "key" ] ][ "selected" ]: taken[ slot ] = taken.get( slot, 0.0 ) + weight
+
+    answers = {}
+    for field in fields_of( ask[ "response_options" ], None ):
+        if not field[ "options" ]: continue
+        scores = []
+        for place, option in enumerate( field[ "options" ] ):
+            every, mine = ( "all", place, option[ "recommended" ] ), ( "family", place, option[ "recommended" ] )
+            rate        = ( taken.get( every, 0.0 ) + LAPLACE_PSEUDO_COUNT ) / ( offered.get( every, 0.0 ) + 2 * LAPLACE_PSEUDO_COUNT )
+            scores.append( ( taken.get( mine, 0.0 ) + BACKOFF_STRENGTH * rate ) / ( offered.get( mine, 0.0 ) + BACKOFF_STRENGTH ) )
+        answers[ field[ "key" ] ] = field[ "options" ][ scores.index( max( scores ) ) ][ "label" ]
+    return { "answers": answers }
 
 
 def neighbours_of( ask: Dict[str, Any], cases: List[Dict[str, Any]], half_life_days: float ) -> List[Dict[str, Any]]:
