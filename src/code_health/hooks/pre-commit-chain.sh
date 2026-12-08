@@ -3,8 +3,9 @@
 # The code-health pre-commit gate of a repository that Lupin onboarded.
 #
 # src/scripts/install-git-hooks.sh --target <repo> --chain-dir <lupin>/src/code_health/hooks links
-# this file as that repository's pre-commit hook. It lints the staged Dart and Markdown lines with
-# Lupin's rule modules (python3 -m code_health.gate). The Lupin checkout is the one this file sits
+# this file as that repository's pre-commit hook. It lints the staged Dart, Markdown and Python
+# docstring lines with Lupin's rule modules, and refuses a new Python definition with no docstring
+# (python3 -m code_health.gate). The Lupin checkout is the one this file sits
 # in, found from its own real path, the way install-git-hooks.sh finds its tree.
 #
 # The interpreter is the first of these that can load the gate: the Lupin checkout's .venv, the
