@@ -769,6 +769,20 @@ case "$cron_py" in
                   "from the dev box: src/scripts/lupin-vm.sh deploy" ;;
 esac
 
+# B15 — the context tick is running and its last run was clean (row f2ba07b9). It stopped for hours on 5 Dec when a
+# reboot removed its log folder, and nothing said so. WARN: a stopped tick stops no deploy. Read-only, so no session
+# or person is notified. Skipped when B14 found no interpreter, which already blocks.
+if [[ "$cron_py" == OK:* ]]; then
+    tick="$( pfv_job_health "${cron_py#OK:}" "$REPO_ROOT" context-tick )"
+    case $? in
+        0) report pass WARN "context tick is running: ${tick#healthy: }" ;;
+        1) report fail WARN "context tick is NOT healthy, so an over-budget session may warn nobody: $tick" \
+                      "on the VM read ~/.lupin/logs/context-pressure-tick-fleet.log and 'crontab -l'; just after a boot or resume, re-run after its next slot (every 10 minutes)" ;;
+        *) report unknown WARN "cannot tell whether the context tick is running: ${tick#unknown: }" \
+                      "check that 'crontab -l' on the VM has the context-tick line, then re-run after its next slot" ;;
+    esac
+fi
+
 # B11 — the overlay test server (lupin-rest-test on :8000), only when its container exists (row c22e5ec1).
 # Absent is a legal state (a VM without the overlay), so it prints a skip line and counts nothing.
 # Present, it must answer /health, sit at the tree's head schema, hold its database roles and a tester login that signs in.
