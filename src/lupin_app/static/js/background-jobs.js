@@ -3,8 +3,9 @@
  *
  * Rick ruled that the list belongs to the legacy client and the multiplexer, not to a page of its
  * own, and (row c80ef763) that the Scheduled Jobs list is part of it. This file is the legacy copy.
- * The multiplexer has its own (js/multiplexer/render/BackgroundJobsRenderer.ts and jobs/); the two
- * share no runtime code, by Rick's no-shared-code ruling (row 87812328).
+ * The multiplexer has its own (js/multiplexer/render/BackgroundJobsRenderer.ts and jobs/). The two
+ * share no renderer, store, model or template (row 87812328). Pure helpers may be shared (Rick,
+ * 7 Dec), so the text rules come from js/shared/job-format.js, which this script's `defer` tag runs after.
  *
  * One row per service. The collapsed line holds Service, Status, Last run and Last finished, a ⋯
  * button and a 📋. The ⋯ opens a second line (the Scan, Fix and Clears figures and the job's on/off
@@ -25,32 +26,17 @@
 
     const SUMMARY_URL   = "/api/jobs/summary";
     const POLL_MS       = 60 * 1000;
-    const NOT_REPORTED  = "not reported";
     const DRIFT_TEXT      = "changed outside the endpoint";                  // the words cron-jobs.js shows on the switch, repeated for the abstract
     const UNREADABLE_TEXT = "switch unreadable: the key is missing from the configuration file or holds neither true nor false";
-    const STATE_ORDER   = [ "healthy", "behind", "failing", "silent", "unknown" ];   // the order of the header line's counts
     const DEFAULT_SORT  = { id : null, direction : "asc" };   // no header picked: service name A to Z
-    const STATE_LABEL   = { unknown : "UNKNOWN", silent : "SILENT", failing : "FAILING", behind : "BEHIND", healthy : "healthy" };
 
     // ─── Text rules (no DOM, no clock) ─────────────────────────────────
 
-    function formatWhen( iso, todayIso ) {
-        if ( iso === null ) return NOT_REPORTED;
-        const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2})/.exec( iso );
-        if ( match === null ) return iso;
-        const day = match[ 1 ] + "-" + match[ 2 ] + "-" + match[ 3 ];
-        return todayIso.startsWith( day ) ? match[ 4 ] : match[ 2 ] + "-" + match[ 3 ] + " " + match[ 4 ];
-    }
-
-    function formatCount( n ) { return n === null ? NOT_REPORTED : String( n ).replace( /\B(?=(\d{3})+(?!\d))/g, "," ); }   // thousands commas without the locale API: a count carries no time zone
-
-    function trendArrow( points ) {
-        if ( points.length < 2 ) return "";
-        const first = points[ 0 ].value;
-        const last  = points[ points.length - 1 ].value;
-        if ( last > first ) return "▲";
-        return last < first ? "▼" : "=";
-    }
+    // Shared with the multiplexer (row d9058afa).
+    const {
+        NOT_REPORTED, formatWhen, formatCount, trendArrow, headerLine, badgeText, lastRunText, lastFinishedText,
+        scanText, fixText, clearsText, notReportedNames, graceText, notifyIntervalText, isSafeHref,
+    } = window.LUPIN_JOB_FORMAT;
 
     // The states by urgency, least urgent first (Rick, 11 Nov, row 4b807ffd): failing is the most urgent. Not STATE_ORDER, which orders the header line.
     const HEALTH_URGENCY = [ "healthy", "behind", "silent", "unknown", "failing" ];
@@ -79,137 +65,6 @@
         if ( order === undefined ) throw new Error( "unknown sort order: " + orderId );
         const sign = direction === "desc" ? -1 : 1;
         return [ ...jobs ].sort( ( a, b ) => sign * order.compare( a, b ) || defaultCompare( a, b ) );
-    }
-
-    function headerLine( jobs ) {
-        const parts = [];
-        for ( const state of STATE_ORDER ) {
-            const n = jobs.filter( ( j ) => j.state === state ).length;
-            if ( n > 0 ) parts.push( n + " " + state );
-        }
-        const noun = jobs.length === 1 ? "job" : "jobs";
-        return parts.length === 0 ? jobs.length + " " + noun : jobs.length + " " + noun + ": " + parts.join( ", " );
-    }
-
-    function badgeText( job ) {
-        if ( job.cron_only === true ) return "NOT REPORTING";      // a switch whose job the summary leaves out (reporting switched off)
-        const states = [ job.state ];
-        for ( const reason of job.reasons ) {
-            if ( !states.includes( reason.state ) && reason.state !== "healthy" ) states.push( reason.state );
-        }
-        const labels = states.map( ( s ) => STATE_LABEL[ s ] );
-        if ( job.unscheduled ) labels.push( "UNSCHEDULED" );
-        if ( job.schedule_unverified ) labels.push( "schedule unverified" );
-        return labels.join( " · " );
-    }
-
-    function lastRunText( job, todayIso ) {
-        if ( job.cron_only === true ) return NOT_REPORTED;
-        if ( job.liveness !== null ) {
-            if ( job.liveness.up === null ) return "unit " + job.liveness.unit + " is not loaded";
-            return job.liveness.up ? "up (" + job.liveness.unit + ")" : "down (" + job.liveness.unit + ")";
-        }
-        if ( job.state === "silent" ) {
-            const due = job.schedule === null ? null : job.schedule.last_due;
-            return "SILENT, due " + formatWhen( due, todayIso ) + ", nothing since";
-        }
-        const attempt = job.last_attempt;
-        if ( attempt === null ) return job.state === "unknown" ? "never reported" : "no run recorded";
-        const at = formatWhen( attempt.started_at, todayIso );
-        if ( attempt.outcome === "failed" ) {
-            return attempt.failure === null ? at + " failed" : at + " failed (" + attempt.failure + ")";
-        }
-        if ( attempt.outcome === "auth_failed" ) {      // the model service refused the login; only a new login fixes it
-            return attempt.failure === null ? at + " login refused, log in again" : at + " login refused (" + attempt.failure + "), log in again";
-        }
-        if ( attempt.outcome === "skipped" ) return at + " skipped";
-        if ( attempt.outcome === "clean" && job.work_found_last_run === 0 ) return "ran " + at + ", found nothing";
-        return at + " " + attempt.outcome;
-    }
-
-    function lastFinishedText( job, todayIso ) {
-        if ( job.last_finished === null ) return NOT_REPORTED;
-        return formatWhen( job.last_finished.started_at, todayIso );
-    }
-
-    function freshnessText( debt ) {
-        const f = debt.freshness;
-        if ( f === null || f.age_hours === null ) return "age: " + NOT_REPORTED;
-        const age = Math.round( f.age_hours );
-        return f.stale_after_hours === null ? "age " + age + " h" : "age " + age + " h of " + f.stale_after_hours;
-    }
-
-    function scanText( job ) {
-        if ( !job.applies.scan_debt ) return "";
-        const debt = job.scan_debt;
-        if ( debt === null ) return NOT_REPORTED;
-        if ( debt.freshness !== null ) return freshnessText( debt );
-        if ( debt.count === null ) return NOT_REPORTED;
-        return ( formatCount( debt.count ) + " " + trendArrow( debt.points ) ).trimEnd();
-    }
-
-    function fixText( job ) {
-        if ( !job.applies.fix_debt ) return "";
-        const debt = job.fix_debt;
-        if ( debt === null ) return "rows: " + NOT_REPORTED;
-        if ( debt.kind === "reported" ) {
-            return debt.open_reported === null ? "named: " + NOT_REPORTED : "named " + formatCount( debt.open_reported ) + ", not acted on";
-        }
-        if ( debt.unfiled === null ) return "rows: " + NOT_REPORTED;
-        return ( "unfiled " + formatCount( debt.unfiled ) + " " + trendArrow( debt.points ) ).trimEnd();
-    }
-
-    function clearsText( job ) {
-        const clears = job.scan_debt === null ? null : job.scan_debt.clears_in;
-        if ( !job.applies.scan_debt || clears === null ) return "";
-        if ( clears.kind === "never_at_this_rate" ) return "never at this rate";
-        if ( clears.kind === "not_enough_runs" ) return "not enough runs";
-        if ( clears.days === null ) return NOT_REPORTED;
-        return clears.days === 1 ? "1 day" : clears.days + " days";
-    }
-
-    function notReportedNames( job ) {
-        const names = [];
-        if ( job.last_finished === null ) names.push( "last finished run" );
-        if ( job.liveness === null && job.applies.scan_debt ) {
-            const debt = job.scan_debt;
-            if ( debt === null ) names.push( "scan debt" );
-            else {
-                if ( debt.count === null && debt.freshness === null ) names.push( "scan debt count" );
-                if ( debt.never_checked === null && debt.freshness === null ) names.push( "never checked" );
-                if ( debt.drained_last_run === null && debt.freshness === null ) names.push( "drained last run" );
-                if ( debt.arrived_last_interval === null && debt.freshness === null ) names.push( "arrived last interval" );
-            }
-        }
-        if ( job.applies.fix_debt ) {
-            const debt = job.fix_debt;
-            if ( debt === null ) names.push( "fix debt" );
-            else if ( debt.kind === "rows" ) {
-                if ( debt.unfiled === null ) names.push( "unfiled rows" );
-                if ( debt.open_now === null ) names.push( "open rows" );
-                if ( debt.closed_in_window === null ) names.push( "rows closed in window" );
-            } else if ( debt.open_reported === null ) names.push( "named pile" );
-        }
-        return names;
-    }
-
-    function graceText( job ) {
-        const s = job.schedule;
-        if ( s === null ) return NOT_REPORTED;
-        if ( s.grace_seconds !== null ) return s.grace_seconds + " seconds";
-        return s.grace_minutes === null ? NOT_REPORTED : s.grace_minutes + " minutes";
-    }
-
-    function notifyIntervalText( job ) {
-        const secs = job.notify_interval_seconds;
-        if ( secs === null ) return NOT_REPORTED;
-        if ( secs % 3600 === 0 ) return "every " + ( secs / 3600 ) + " h";
-        if ( secs % 60 === 0 ) return "every " + ( secs / 60 ) + " min";
-        return "every " + secs + " s";
-    }
-
-    function isSafeHref( href ) {
-        return href !== null && href.startsWith( "/" ) && !href.startsWith( "//" ) && !href.includes( "\\" );
     }
 
     // ─── Merge the two doors ───────────────────────────────────────────

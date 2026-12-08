@@ -195,6 +195,8 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 
 **Review**: [**The approved-job door: cascade revision handoff (2026-12-02)**](v0.2.5/2026.12.02-approved-job-door-plan-handoff.md) — row `0e0e1dac`. What the cascaded review of the plan above changed, Rick's R10, the shared-state watch pairs and the task-stub manifest. Pocholo for Mr. Radio.
 
+**Code reuse review**: [**One module for the jobs lists' text rules (2026-12-08)**](v0.2.6/2026.12.08-job-format-shared-module-reuse-review.md) — row `d9058afa`. Rulings and outcome lines for the sixteen new definitions.
+
 **Code reuse review**: [**Test VM switch flips survive a deploy (2026-12-07)**](v0.2.6/2026.12.07-vm-switch-flips-reuse-review.md) — row `c2eb0a11`. Rulings and outcome lines for five new definitions.
 
 **Code reuse review**: [**Notification deletes clear the queue and the database (2026-12-08)**](v0.2.6/2026.12.08-notification-deletes-reuse-review.md) — row `ad10e5e4`. Ruling and outcome line for the one new definition, `delete_one_for_recipient`.

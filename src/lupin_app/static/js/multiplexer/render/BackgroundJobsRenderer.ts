@@ -11,7 +11,8 @@
 // A `cron_job_switch_changed` frame (queue socket) repaints a switch flipped in another client.
 //
 // The legacy client carries its own independent copy (static/js/background-jobs.js and cron-jobs.js);
-// the two share no runtime code, by Rick's no-shared-code ruling (row 87812328).
+// the two share no renderer, store, model or template (row 87812328). Their pure text rules are one
+// module, static/js/shared/job-format.js (Rick, 7 Dec: helpers may be shared).
 
 import { ApiError } from "../api/ApiClient";
 import type { EventBus } from "../shared/EventBus";
