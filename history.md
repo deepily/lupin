@@ -8,6 +8,18 @@
 >
 > **Measure it, never quote this line**: `python3 -c "import io;n=len(io.open('history.md',encoding='utf-8').read());print(f'{n/4/1000:.1f}k tokens')"` · thresholds **17k WARNING · 19k CRITICAL · 25k limit**.
 
+## 2026.12.07 - Session 2d81425b (Mr. Radio 🦉, build manager; crew Rio, Rachel, John, mementos on disk) | Dev-to-VM messages through the rollout, VM code-health jobs, VM switch flips, notification UI cleanup
+
+On wip-v0.2.6-2026.12.06-dev-to-test-integrations. VM ends the night on 11b0fe9fc (John, 22:30: SDK 0.2.190, lists dev as a remote host, memento check false).
+- **Dev-to-VM messages (row 3529bce2, P0):** the relay (c75232673), its fixes, its schedule and the rollout of remote host names (46a07fee8) are merged. Relay switch-on and Rio's maria@test-vm live check were still open at checkpoint.
+- **Per-server switches (4cd01b02, done):** the VM runs only the builder's code-health jobs (f2c788b65).
+- **VM panel flips (c2eb0a11):** a flip survives a deploy (f4df6baa7, 13a57b79a). Its write-back then made the post-deploy preflight refuse every promotion. Rick turned both test flips off, and John's fix 38c8f8158 is unmerged for review.
+- **Builder settings (2f1c159e):** mount, start commit, audit key and call-log mount (98d34008b); scheduled jobs use cron-job.sh's Python (08963791b). First runs to check: 05:30 and 05:47 tomorrow.
+- **SDK to 0.2.190 (edc170f4):** merged (510979860); Rick installed it on dev and the VM by hand.
+- **Notification UI (f6dcd978, b18f4a2b, 06da3b65):** smart gist button and click-to-rename removed from both clients; drag bar merged with its test rewritten (9c631d31d).
+- **Memento check off (7b9e8fba, done):** value false (9b5e2cefc); the longer help text broke the kernel's settings check, so the old line came back (11b0fe9fc). Rick's sentence must first land in unified-headless-wrapper's t15 spec.
+- **Filed for John:** hand steps into the deploy and preflights (65cf5aec), VM Run now has no host watcher (6136f517).
+
 ## 2026.12.07 - Session 19288caf (Cheech 🌿, build manager; crew Krishna, Tiffany, Tiberius, Sam, Chloé, all reaped with verified mementos) | Model tiers finished, judge adopted, Jev ledger repaired, experiment wording
 
 On wip-v0.2.6-2026.12.06-dev-to-test-integrations.
