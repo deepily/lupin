@@ -1813,3 +1813,21 @@ pfv_pinned_version() {
     [ -n "$found" ] && [ "$( printf '%s\n' "$found" | wc -l )" -eq 1 ] || return 1
     printf '%s' "$found"
 }
+
+# ── pfv_drift_is_switch_flips ────────────────────────────────────────────────
+# Say whether a checkout's drift is only the server's recorded panel switch flips. A deploy writes those
+# flips back, so without this every deploy that keeps one fails its own post check (row c2eb0a11).
+#
+# Requires:
+#   - $1 = the checkout, $2 = its porcelain lines with untracked ones removed, $3 = the app container
+# Ensures:
+#   - returns 0 only when $2 is the one configuration file, unstaged, and the server in $3 says its
+#     recorded flips account for every difference from HEAD
+#   - returns 1 when HEAD cannot be read or the server cannot be asked, so the caller reports the drift
+pfv_drift_is_switch_flips() {
+    local repo="$1" dirty="$2" container="$3" ini="src/conf/lupin-app.ini" committed
+    [ "$dirty" = " M $ini" ] || return 1
+    committed="$( sudo -n git -c "safe.directory=$repo" -C "$repo" show "HEAD:$ini" 2>/dev/null && printf x )" || return 1
+    printf '%s' "${committed%x}" | docker exec -i -w /var/lupin -e PYTHONPATH=/var/lupin/src "$container" \
+        python -m cosa.rest.cron_job_switches explains-drift >/dev/null 2>&1 || return 1
+}
