@@ -1617,6 +1617,28 @@ pfv_cron_python_status() {
     printf 'NONE:%s' "$( tail -n 1 <<< "$out" )"; return 1
 }
 
+# ── pfv_job_health ───────────────────────────────────────────────────────────
+# Is one cron job running and clean on this host? (row f2ba07b9) A job that stops says nothing, so somebody has to
+# ask. The verdict is lupin_mcp.job_check's, which is the jobs page's own; this only carries it to the preflight.
+#
+# Requires:
+#   - $1 is an interpreter that can run cron jobs, $2 the checkout, $3 a job name in its registry
+# Ensures:
+#   - prints one "<state>: <why>" line, and reads only: the job is not run
+#   - returns 0 for healthy and 1 for silent, failing or behind
+#   - returns 2 and prints "unknown: ..." for anything else, a crash or a code that does not match its word included
+pfv_job_health() {
+    local out rc
+    out="$( LUPIN_ROOT="$2" PYTHONPATH="$2/src" PYTHONDONTWRITEBYTECODE=1 "$1" -m lupin_mcp.job_check --job "$3" 2>/dev/null )"; rc=$?
+    out="$( tail -n 1 <<< "$out" )"
+    case "$rc:$out" in
+        "0:healthy: "*) printf '%s' "$out"; return 0 ;;
+        "1:silent: "*|"1:failing: "*|"1:behind: "*) printf '%s' "$out"; return 1 ;;
+        "2:unknown: "*) printf '%s' "$out"; return 2 ;;
+    esac
+    printf 'unknown: the check did not answer (exit %s)' "$rc"; return 2
+}
+
 # ── pfv_overlay_present ──────────────────────────────────────────────────────
 # Does the test-server overlay exist on this host? Its checks run only when it does.
 #

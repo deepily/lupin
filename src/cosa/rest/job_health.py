@@ -86,9 +86,14 @@ def silence( entry, summary, now, boot_time, lock_age, tune ):
     if nexts: out[ "next_due" ] = min( nexts )
     dues = [ ( d, e ) for e in schedule for d in [ jc.entry_last_due( e, now, boot_time, last ) ] if d is not None ]
     if not dues: return out
-    due, chosen = max( dues, key=lambda pair: pair[ 0 ] )
-    out[ "last_due" ] = due
-    if running or now <= due + grace_of( entry ): return out
+    out[ "last_due" ] = max( d for d, _ in dues )
+    # Judge the newest due time that is a whole grace old. The newest one of all is always inside the grace when the
+    # job's period is shorter than it, so a stopped ten-minute job would never read as silent.
+    grace   = grace_of( entry )
+    overdue = [ ( d, e ) for e in schedule for d in [ jc.entry_last_due( e, now - grace, boot_time, last ) ] if d is not None ]
+    if running or not overdue: return out
+    due, chosen = max( overdue, key=lambda pair: pair[ 0 ] )
+    if now <= due + grace: return out                                  # exactly one grace old is not yet late
     if "every_seconds" not in chosen and covered( recents( summary ), due, chosen.get( "mode" ) ): return out
     offline = boot_time > due
     if offline and any( "after_boot_seconds" in e for e in schedule ): return out
