@@ -186,4 +186,6 @@ export interface JobsSummary {
   reporting_off? : number;
   /** One sentence for that count, or null. */
   reporting_off_line? : string | null;
+  /** Why this server's host has no Run now, or null where it has one. */
+  run_now_off? : string | null;
 }

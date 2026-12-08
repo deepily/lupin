@@ -23,6 +23,8 @@ export interface JobsActions {
   /** False hides every Run now button: the caller is not the operator. */
   canRun : boolean;
   runNow( job: JobEntry ): Promise<string>;
+  /** A sentence shown in place of every Run now button on a host that has none; null elsewhere. */
+  runOff : string | null;
   /** False disables every Turn on / Turn off button: the caller is not an administrator. */
   canFlip : boolean;
   /** Every switch row, so a job inside another job's tick can say the host is off. */
@@ -44,6 +46,10 @@ function el( doc: Document, tag: string, className: string | null, text: string 
 function runNowBlock( doc: Document, job: JobEntry, actions: JobsActions ): HTMLElement | null {
   if ( !actions.canRun || !job.runnable ) return null;
   const wrap   = el( doc, "div", "jobs-actions", null, null );
+  if ( actions.runOff !== null ) {
+    wrap.appendChild( el( doc, "span", "jobs-run-status", actions.runOff, "jobs-run-off" ) );
+    return wrap;
+  }
   const button = doc.createElement( "button" );
   button.type = "button";
   button.textContent = "Run now";

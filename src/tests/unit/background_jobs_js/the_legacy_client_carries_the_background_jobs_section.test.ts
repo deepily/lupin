@@ -351,7 +351,7 @@ test( "the legacy copy and the multiplexer's copy DRAW THE SAME THING for all 23
   const mux    = document.createElement( "div" );
   document.body.appendChild( mux );
   const merged = muxMerge( FIXTURE.jobs, clone( CRON_ROWS ) as never );
-  muxRender( document, mux, { ...clone( FIXTURE ), jobs : merged }, { canRun : true, runNow : async () => "", canFlip : true, cronRows : clone( CRON_ROWS ) as never, requestFlip : () => {}, open : new Set() } );
+  muxRender( document, mux, { ...clone( FIXTURE ), jobs : merged }, { canRun : true, runOff : null, runNow : async () => "", canFlip : true, cronRows : clone( CRON_ROWS ) as never, requestFlip : () => {}, open : new Set() } );
   // Heading levels differ (h2 in the multiplexer, h4 here), so compare text and test ids.
   const shape = ( root: Element ) => [ ...root.querySelectorAll( "[data-testid]" ) ].map( ( e ) => `${ e.getAttribute( "data-testid" ) }|${ e.textContent }` );
   const a = shape( legacy ), b = shape( mux );
@@ -366,6 +366,15 @@ test( "the legacy copy and the multiplexer's copy DRAW THE SAME THING for all 23
   assert.equal( api.formatWhen( "2026-11-07T19:31:02-05:00", FIXTURE.generated_at ), "19:31" );
   assert.equal( api.formatWhen( null, "" ), "not reported" );
   assert.equal( api.formatWhen( "soon", "" ), "soon" );
+} );
+
+test( "on a host with no Run now the legacy panel shows the reason and no button", async () => {
+  net.reply = () => ( { ok : true, status : 200, json : async () => ( { ...clone( FIXTURE ), caller_is_operator : true, run_now_off : "No Run now here." } ) } );
+  await load();
+  const root = byId( "background-jobs-container" );
+  assert.equal( root.querySelectorAll( "[data-testid=jobs-run-now]" ).length, 0 );
+  const shown = [ ...root.querySelectorAll( "[data-testid=jobs-run-off]" ) ];
+  assert.ok( shown.length > 0 && shown.every( ( n ) => n.textContent === "No Run now here." ) );
 } );
 
 test( "the legacy toolbar button and section header both carry 🔁, and no other toolbar button does (row 288165d6)", () => {

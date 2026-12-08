@@ -188,15 +188,16 @@ class BackgroundJobsRendererImpl implements BackgroundJobsRenderer {
     const summary: JobsSummary = this.summary ?? { schema : "jobs-summary/1", generated_at : "", caller_is_operator : false, jobs : [] };
     this.pendingConfirm = null;        // a redraw drops a half-finished confirmation, so one stale click never turns a job off
     const merged = mergeJobs( summary.jobs, this.cron.jobs );
-    renderAccordion( this.doc, mountEl, { ...summary, jobs : merged }, this.actions( summary.caller_is_operator ) );
+    renderAccordion( this.doc, mountEl, { ...summary, jobs : merged }, this.actions( summary.caller_is_operator, summary.run_now_off ?? null ) );
     const off = this.cron.jobs.filter( ( j ) => j.enabled === false ).length;
     header.countEl.textContent = `${ merged.length }${ off > 0 ? ` (${ off } off)` : "" }`;
     header.header.setAttribute( "title", headerLine( summary.jobs ) );
   }
 
-  private actions( canRun: boolean ): JobsActions {
+  private actions( canRun: boolean, runOff: string | null ): JobsActions {
     return {
       canRun,
+      runOff,
       runNow: async ( job ) => {
         try {
           const started = await this.api.post<JobRunStarted>( runNowPath( job ), undefined );
