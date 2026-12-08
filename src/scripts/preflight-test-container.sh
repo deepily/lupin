@@ -248,6 +248,12 @@ esac
 source "$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" && pwd )/lib/check-container-logs.sh"
 probe_container_logs "${CONTAINER}"
 
+# ── 12. The container still matches its compose files ───────────────────
+# A restart keeps the old mounts; see lib/preflight-compose-drift-probe.sh.
+# shellcheck source=lib/preflight-compose-drift-probe.sh
+source "$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" && pwd )/lib/preflight-compose-drift-probe.sh"
+probe_compose_drift "${CONTAINER}"
+
 # ── Summary ──────────────────────────────────────────────────────────────
 echo
 if [ "$failures" -eq 0 ]; then

@@ -55,6 +55,7 @@ LABEL_CONFIG_FILES = "com.docker.compose.project.config_files"
 LABEL_SERVICE      = "com.docker.compose.service"
 LABEL_WORKING_DIR  = "com.docker.compose.project.working_dir"
 LABEL_PROJECT      = "com.docker.compose.project"
+LABEL_ENV_FILES    = "com.docker.compose.project.environment_file"
 
 RECREATE_ARG_PREFIX = "RECREATE_ARG="
 
@@ -256,7 +257,7 @@ def compose_argv( labels ):
         - labels are the container's Config.Labels
 
     Ensures:
-        - names the project, its directory and every config file from the container's own
+        - names the project, its directory, every env file and every config file from the container's own
           labels, never the caller's tree. The probe renders with this prefix and the bounce
           script recreates with it, so both act on the same compose tree. Before this, the
           recreate used $LUPIN_ROOT: run from a worktree, that compares one tree and recreates
@@ -267,6 +268,10 @@ def compose_argv( labels ):
     """
     argv = [ "docker", "compose", "--project-name", labels[ LABEL_PROJECT ],
              "--project-directory", labels[ LABEL_WORKING_DIR ] ]
+    # Present only when the container was created with --env-file. Without it a compose file that
+    # requires a variable from that file cannot be rendered at all.
+    for env_file in ( labels.get( LABEL_ENV_FILES ) or "" ).split( "," ):
+        if env_file: argv += [ "--env-file", env_file ]
     for config_file in labels[ LABEL_CONFIG_FILES ].split( "," ):
         argv += [ "-f", config_file ]
     return argv

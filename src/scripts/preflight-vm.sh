@@ -867,6 +867,28 @@ case "$node_state" in
     *)          report fail WARN "Node is not installed on this host, so the duplicate check cannot run" "on this host: $( pfv_node_install_command )" ;;
 esac
 
+# B17 — neither app server has drifted from its compose files (row 65cf5aec, item 5). C1 above sees only a missing
+# mount on :7999; this compares source, target, read-only, tmpfs and environment, on :8000 too. WARN: a deploy
+# recreates both, and a post-deploy BLOCK would roll a good deploy back on a shell export.
+drift_lib="$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" && pwd )/lib/preflight-compose-drift-probe.sh"
+if [ -r "$drift_lib" ]; then
+# shellcheck source=lib/preflight-compose-drift-probe.sh
+source "$drift_lib"
+drift_names="$( docker ps -a --format '{{.Names}}' 2>/dev/null || printf '' )"
+for drift_app in "$CONTAINER" "${PREFLIGHT_VM_OVERLAY_APP:-lupin-rest-test}"; do
+    grep -Fxq "$drift_app" <<< "$drift_names" || continue
+    compose_drift_reading "$drift_app"
+    case "$DRIFT_STATE" in
+        SAME)   report pass WARN "$drift_app matches its compose files" ;;
+        MOUNTS) report fail WARN "$drift_app differs from its compose files: $DRIFT_DETAIL" "$DRIFT_RECREATE   # a RESTART will NOT do it" ;;
+        ENV)    report fail WARN "$drift_app differs from its compose files in its environment (this shell's exports can cause it): $DRIFT_DETAIL" "$DRIFT_RECREATE" ;;
+        *)      report unknown WARN "could not compare $drift_app with its compose files: $DRIFT_DETAIL" ;;
+    esac
+done
+else
+    report unknown WARN "the compose drift helper is missing: $drift_lib"
+fi
+
 # B12. Row a863ee87. The deployed tree carries every setting the Lupin kernel requires; the kernel's own checker, from
 # its checkout beside this one, decides. Post and full only: in pre the tree is about to change, and `deploy` has
 # already sent the incoming commit to the same checker. A checker that is missing or cannot run is a warning.
