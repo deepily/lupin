@@ -119,3 +119,29 @@ test("a store without the hydration surface keeps the old copy (harness back-com
   const { empty } = setup("idle", null, false);
   assert.match(empty()?.textContent ?? "", /No notifications yet/);
 });
+
+// Row 47df5c95 — a store event that leaves the empty state as it was keeps the
+// painted node, so a Retry button under the reader's pointer is not swapped out.
+// DOM nodes are compared with `===` inside assert.ok: a failing assert.equal on a
+// happy-dom node walks the whole Window graph while building its diff.
+for (const eventType of ["store_senders_changed", "store_notifications_changed"]) {
+  test(`${eventType} in an unchanged failed state keeps the painted node and its one Retry listener`, async () => {
+    const { bus, root, empty } = setup("failed", "down");
+    const retry = () => root.querySelector('[data-testid="multiplexer-notifications-history-retry"]') as HTMLButtonElement;
+    const firstEmpty = empty();
+    const firstRetry = retry();
+    let rendered = 0;
+    bus.on("notifications_list_rendered", () => { rendered += 1; });
+
+    bus.emit({ type: eventType, payload: {}, source: "test", ts: 0 });
+    await Promise.resolve();
+
+    assert.equal(rendered, 1, "the event must have driven a render, or nothing here was tested");
+    assert.ok(empty() === firstEmpty, "the empty-state node was repainted");
+    assert.ok(retry() === firstRetry, "the Retry button was replaced");
+    const seen: string[] = [];
+    bus.on(HISTORY_RETRY_EVENT, (e) => { seen.push(e.type); });
+    retry().click();
+    assert.deepEqual(seen, [HISTORY_RETRY_EVENT]);
+  });
+}
