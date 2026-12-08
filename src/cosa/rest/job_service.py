@@ -350,14 +350,15 @@ def assess_job( ent, defaults, ctx ):
     return base
 
 
-def build_response( root, data, now, deps ):
+def build_response( root, data, now, deps, run_off=None ):
     """
     Build the GET /api/jobs/summary response.
 
     Requires:
         - root holds src/conf/job-registry.json; now is aware; deps offers boot_time, crontab_text, host_zone, unit_state, lock_held and store_counts
     Ensures:
-        - returns { schema, generated_at, jobs, reporting_off, reporting_off_line }, one entry per registry job whose reporting is on, worst state first and then by title
+        - run_now_off carries run_off: the sentence saying why this host has no Run now, or None where it has one
+        - returns { schema, generated_at, jobs, reporting_off, reporting_off_line, run_now_off }, one entry per registry job whose reporting is on, worst state first and then by title
         - a job with "reporting": "off" is left out of jobs; reporting_off counts those jobs and reporting_off_line says so in one sentence (None when none are off)
         - cron times are read in the zone of the crontab, so a UTC container agrees with the host
         - a job with a cron_tag takes the schedule of its installed crontab lines, else the registry's
@@ -376,7 +377,7 @@ def build_response( root, data, now, deps ):
     jobs      = [ assess_job( jr.with_installed_schedule( jr.effective( j, registry[ "defaults" ], overrides ), cron ), registry[ "defaults" ], ctx ) for j in shown ]
     jobs.sort( key=lambda e: ( jh.STATE_ORDER.index( e[ "state" ] ), e[ "title" ] ) )
     line      = None if off == 0 else f"{off} {'job has' if off == 1 else 'jobs have'} reporting switched off"
-    return { "schema": SCHEMA, "generated_at": now.isoformat(), "jobs": jobs, "reporting_off": off, "reporting_off_line": line }
+    return { "schema": SCHEMA, "generated_at": now.isoformat(), "jobs": jobs, "reporting_off": off, "reporting_off_line": line, "run_now_off": run_off }
 
 
 def on_host_block( values, environ ):
@@ -468,7 +469,7 @@ def send_to_host( root, job, target, deps, now ):
     return 200, { "job": job, "target": target, "status": SENT_TO_HOST, "trigger": "hand", "started_at": now.isoformat() }
 
 
-def run_now( root, data, job, target, deps, now, spawn=subprocess.Popen ):
+def run_now( root, data, job, target, deps, now, spawn=subprocess.Popen, run_off=None ):
     """
     Start one run of a job outside its schedule.
 
@@ -479,6 +480,7 @@ def run_now( root, data, job, target, deps, now, spawn=subprocess.Popen ):
         - returns ( http status, body )
         - 404 { reason: unknown_job } when the registry has no such job
         - 422 { reason: not_runnable } when the job has no run command
+        - 422 { reason: not_runnable, detail: run_off } when run_off says this host has no Run now; nothing is started or sent
         - 409 { status: refused, reason: lock_held } when its run lock is held: Run now never queues behind or jumps a live run
         - 422 { status: refused, reason: launch_failed, detail } when the command cannot be started (for example its script is not on this machine); detail names the path the operating system could not open, and nothing is left running
         - inside a container, returns what send_to_host answers and starts nothing here
@@ -489,6 +491,7 @@ def run_now( root, data, job, target, deps, now, spawn=subprocess.Popen ):
     ent = next( ( j for j in registry[ "jobs" ] if j[ "job" ] == job ), None )
     if ent is None: return 404, { "status": "refused", "reason": UNKNOWN_JOB }
     if not ent.get( "run" ): return 422, { "status": "refused", "reason": NOT_RUNNABLE }
+    if run_off: return 422, { "status": "refused", "reason": NOT_RUNNABLE, "detail": run_off }
     checkout, target_data = target_folders( ent, root, data )
     if ent.get( "lock_path" ) and deps.lock_held( jr.resolve_path( ent[ "lock_path" ], root, target_data, checkout ) ): return 409, { "status": "refused", "reason": LOCK_HELD }
     if deps.in_container(): return send_to_host( root, job, target, deps, now )

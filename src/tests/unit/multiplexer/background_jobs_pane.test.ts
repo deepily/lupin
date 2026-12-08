@@ -45,7 +45,7 @@ const find  = ( name: string ): JobEntry => clone( FIXTURE.jobs.find( ( j ) => j
 
 /** A fresh set of list actions each time: `open` is mutable state a test must not share. */
 const mkActions = ( over: Partial<JobsActions> = {} ): JobsActions =>
-  ( { canRun : true, runNow : async () => "ok", canFlip : true, cronRows : [], requestFlip : () => {}, open : new Set<string>(), ...over } );
+  ( { canRun : true, runOff : null, runNow : async () => "ok", canFlip : true, cronRows : [], requestFlip : () => {}, open : new Set<string>(), ...over } );
 const cronRow = ( job: string, over: Partial<CronJobRow> = {} ): CronJobRow => ( {
   job, title : `Title of ${ job }`, description : `What ${ job } does. It runs for a reason.`, schedule : "*/5 * * * *", key : `key-of-${ job }`,
   enabled : true, honoured : true, drift : false, last_changed_by : null, last_changed_at : null, ...over,
@@ -430,6 +430,18 @@ test( "line 3 carries Run now, and a job with neither Run now nor targets says s
   assert.ok( live.querySelector( "[data-testid=jobs-liveness]" ) === null, "the liveness text is in the abstract, not the list" );
 } );
 
+test( "on a host with no Run now the reason stands where the button was, and only where a button was", () => {
+  const off = mkActions( { runOff : "No Run now here." } );
+  const dup = renderJob( document, find( "duplicate-check-lupin" ), TODAY, off );
+  assert.equal( dup.querySelector( "[data-testid=jobs-line3] [data-testid=jobs-run-off]" )!.textContent, "No Run now here." );
+  assert.equal( dup.querySelectorAll( "[data-testid=jobs-run-now]" ).length, 0 );
+  const live = renderJob( document, find( "fleet-arbiter" ), TODAY, off );
+  assert.equal( live.querySelectorAll( "[data-testid=jobs-run-off]" ).length, 0, "a job with no run command gets no reason" );
+  const other = renderJob( document, find( "duplicate-check-lupin" ), TODAY, mkActions( { canRun : false, runOff : "No Run now here." } ) );
+  assert.equal( other.querySelectorAll( "[data-testid=jobs-run-off]" ).length, 0, "a caller with no button gets no reason" );
+  assert.equal( renderJob( document, find( "duplicate-check-lupin" ), TODAY, mkActions() ).querySelectorAll( "[data-testid=jobs-run-off]" ).length, 0 );
+} );
+
 test( "targets draw as compact lines inside line 3, each with its own status and 📋, in the picked order", () => {
   const item = renderJob( document, find( "worktree-census" ), TODAY, mkActions( { canRun : false } ) );
   const targets = [ ...item.querySelectorAll( "[data-testid=jobs-line3] [data-testid=jobs-target]" ) ] as HTMLElement[];
@@ -746,6 +758,15 @@ test( "hides Run now when the summary says the caller is not the operator", asyn
   const { root } = await mounted( h );
   assert.equal( root.querySelectorAll( "[data-testid=jobs-item]" ).length, 24 );
   assert.equal( root.querySelectorAll( "[data-testid=jobs-run-now]" ).length, 0 );
+} );
+
+test( "the summary's run_now_off reaches the panel: the reason shows and no Run now button does", async () => {
+  const h = harness();
+  h.answer.summary = async () => ( { ...clone( FIXTURE ), caller_is_operator : true, run_now_off : "No Run now here." } );
+  const { root } = await mounted( h );
+  assert.equal( root.querySelectorAll( "[data-testid=jobs-run-now]" ).length, 0 );
+  const shown = [ ...root.querySelectorAll( "[data-testid=jobs-run-off]" ) ];
+  assert.ok( shown.length > 0 && shown.every( ( n ) => n.textContent === "No Run now here." ) );
 } );
 
 test( "the refresh button reloads; a failed summary shows the reason and keeps the last good list", async () => {

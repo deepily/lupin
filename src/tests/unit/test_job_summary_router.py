@@ -38,6 +38,7 @@ def client( tmp_path, monkeypatch ):
     registry( tmp_path, [ { "job": "r", "title": "R", "description": "Does a small thing.", "owner": "cheech", "schedule": [], "summary_path": "{root}/s.json", "run": { "argv": [ "true" ] } } ] )
     monkeypatch.setattr( router, "live_deps", lambda: ( tmp_path, tmp_path / "data", Deps() ) )
     monkeypatch.setattr( router, "clock", lambda: NOW )
+    monkeypatch.setattr( router, "run_off_reason", lambda: None )
     monkeypatch.setattr( svc.subprocess, "Popen", lambda argv, **kw: type( "P", (), { "pid": 7 } )() )
     app = FastAPI()
     app.include_router( router.router )
@@ -98,3 +99,34 @@ def test_live_deps_and_clock_are_the_real_ones( monkeypatch, tmp_path ):
     monkeypatch.setenv( "LUPIN_REUSE_REVIEW_DATA_ROOT", str( tmp_path / "mounted" ) )                  # the container's own variable wins
     assert router.live_deps()[ 1 ] == str( tmp_path / "mounted" )
     assert router.clock().tzinfo is not None
+
+
+@pytest.mark.parametrize( "block,expected", [
+    ( "Lupin:+Development", None ),
+    ( "Lupin:+Testing",     None ),
+    ( "Lupin:+Testing-GCS", "Run now is not available on this host. In a shell here: src/scripts/cron-job.sh <job> hand" ),
+] )
+def test_only_the_test_vm_block_of_the_shipped_settings_switches_run_now_off( monkeypatch, block, expected ):
+    monkeypatch.setenv( "LUPIN_CONFIG_MGR_CLI_ARGS", f"config_path=/src/conf/lupin-app.ini splainer_path=/src/conf/lupin-app-splainer.ini config_block_id={block}" )
+    router.ConfigurationManager.reset_for_testing()
+    try:
+        assert router.run_off_reason() == expected
+    finally:
+        router.ConfigurationManager.reset_for_testing()
+
+
+def test_on_a_host_with_run_now_off_the_summary_says_why_and_a_press_starts_nothing( client, monkeypatch ):
+    c, app = client
+    monkeypatch.setattr( router, "run_off_reason", lambda: "No Run now here." )
+    monkeypatch.setattr( router, "caller_is_operator", lambda email: True )
+    monkeypatch.setattr( svc.subprocess, "Popen", lambda argv, **kw: pytest.fail( "nothing may start" ) )
+    got = c.get( "/api/jobs/summary" ).json()
+    assert got[ "run_now_off" ] == "No Run now here." and got[ "jobs" ][ 0 ][ "runnable" ] is True
+    pressed = c.post( "/api/jobs/r/run" )
+    assert pressed.status_code == 422 and pressed.json() == { "status": "refused", "reason": "not_runnable", "detail": "No Run now here." }
+    assert c.post( "/api/jobs/nope/run" ).status_code == 404
+
+
+def test_on_a_host_with_run_now_the_summary_carries_no_reason( client ):
+    c, _ = client
+    assert c.get( "/api/jobs/summary" ).json()[ "run_now_off" ] is None

@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse
 
 import cosa.rest.job_service as svc
 import cosa.utils.util as cu
+from cosa.config.configuration_manager import ConfigurationManager
 from cosa.rest.middleware.api_key_auth import authenticated_account_email, require_api_key_or_jwt
 from cosa.rest.task_priority_firewall import caller_is_operator
 
@@ -43,6 +44,17 @@ def clock():
     return datetime.datetime.now().astimezone()
 
 
+def run_off_reason():
+    """
+    Read why this server's host has no Run now.
+
+    Ensures:
+        - returns the sentence under "job run now off reason" in this server's settings block, or None where the block has none
+    """
+    config = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
+    return config.get( "job run now off reason", default="", silent=True ).strip() or None
+
+
 @router.get( "/summary", summary="Health of every background job", description="One entry per registered job: state, reasons, debts, schedule, evidence. Health is computed here, never by the page." )
 def jobs_summary(
     _user: Annotated[ str, Depends( require_api_key_or_jwt ) ],
@@ -60,7 +72,7 @@ def jobs_summary(
     """
     root, data, deps = live_deps()
     try:
-        got = svc.build_response( root, data, clock(), deps )
+        got = svc.build_response( root, data, clock(), deps, run_off=run_off_reason() )
     except ( OSError, ValueError ) as error:
         raise HTTPException( status_code=500, detail=f"job registry unusable: {error}" )
     return { **got, "caller_is_operator": caller_is_operator( account_email ) }
@@ -85,5 +97,5 @@ def run_job_now(
     """
     if not caller_is_operator( account_email ): raise HTTPException( status_code=403, detail="Run now is for the operator login only." )
     root, data, deps = live_deps()
-    status, body = svc.run_now( root, data, job, target, deps, clock() )
+    status, body = svc.run_now( root, data, job, target, deps, clock(), run_off=run_off_reason() )
     return JSONResponse( status_code=status, content=body )

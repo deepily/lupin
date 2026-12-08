@@ -228,6 +228,10 @@
     function runNowBlock( job, actions ) {
         if ( !actions.canRun || !job.runnable ) return null;
         const wrap   = el( "div", "jobs-actions", null, null );
+        if ( actions.runOff ) {
+            wrap.appendChild( el( "span", "jobs-run-status", actions.runOff, "jobs-run-off" ) );
+            return wrap;
+        }
         const button = document.createElement( "button" );
         button.type = "button";
         button.textContent = "Run now";
@@ -464,7 +468,7 @@
         const summary = lastSummary ?? { generated_at : "", caller_is_operator : false, jobs : [] };
         window.cronJobs.resetConfirm();      // a redraw drops a half-finished confirmation, so one stale click never turns a job off
         const merged = mergeJobs( summary.jobs, window.cronJobs.rows() );
-        renderAccordion( mount, { ...summary, jobs : merged }, { canRun : summary.caller_is_operator, runNow } );
+        renderAccordion( mount, { ...summary, jobs : merged }, { canRun : summary.caller_is_operator, runOff : summary.run_now_off ?? null, runNow } );
         const off = window.cronJobs.rows().filter( ( j ) => j.enabled === false ).length;
         count.textContent = merged.length + ( off > 0 ? " (" + off + " off)" : "" );
         summaryEl.textContent = headerLine( summary.jobs );
