@@ -736,6 +736,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[code-health-onboarding]] — the command that onboards a repo: settings, registry rows, compose mounts, ledger and hooks. `lupin_mcp` (code_health_onboard)
 - [[code-health-offboarding]] — the command that takes a repo off code health: keys, registry rows, compose mounts and hooks; no data or cron line is deleted. `lupin_mcp` (code_health_offboard)
 - [[repo-tools-code-health-repo-context]] — the repo context of one checkout, and which languages the duplicate check judges for a repo. `cosa.repo` (code_health_settings)
+- [[repo-tools-docstring-presence]] — the functions and classes a change adds with no docstring, asked by the merge gate and the onboarded commit hook. `cosa.repo` (docstring_presence)
 - [[repo-tools-seam-contracts]] — the eight code-health seams, one contract paragraph each, with the defaults a test pins to base-sha literals. `cosa.repo` (seam_contracts)
 - [[reuse-ledger-sync-and-drift-check]] — writes a repo's Jev ledger limit row from its INI key and fails loud on any drift. A drifted key refuses a live Jev run. `lupin_mcp` (reuse_ledger_sync)
 - [[repo-tools-loc-cli-entrypoints]] — the four line-count command lines, their flags, default output paths and exit codes. `cosa.repo` (run_branch_analyzer, run_directory_analyzer, run_git_loc_delta, run_git_loc_delta_global)

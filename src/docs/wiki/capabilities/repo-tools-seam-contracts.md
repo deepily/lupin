@@ -5,7 +5,7 @@ pins:
   - cosa.repo.symindex.spec.IndexSpec@4c5716a55d
   - cosa.repo.symindex.spec.detected_spec@7a0be26984
   - lupin_cli.claude_code.hooks.lib.heartbeat_hold.fleet_data_root@f42b2cc795
-  - cosa.memory.embedding_provider.EmbeddingProvider@7dde559138
+  - cosa.memory.embedding_provider.EmbeddingProvider@180b4cb3b0
   - cosa.repo.duplicate_check.judge.judge_run@99623cea22
   - cosa.repo.symindex.task_store_adapter.TaskStoreAdapter@a788853e36
   - cosa.utils.hook_link_tick.notify_route@42195f40bf
@@ -20,7 +20,7 @@ Answers which files, languages and branch an index covers. `IndexSpec` holds `py
 ## DataRoot
 Answers where one repo keeps its state. `fleet_data_root` returns `<DEEPILY_DATA_DIR>/<repo-name>`, named for the checkout, and a worktree resolves to its parent checkout. With the variable unset it derives the sibling `projects-data/<repo-name>` rather than falling back to the repo root. INI `... subdir` keys are relative to this folder.
 ## EmbeddingProvider
-Answers text to vector. `EmbeddingProvider` owns the route and the key file. A process that does not own the engines reaches the server named by `LUPIN_APP_SERVER_URL`, read on every call. The default is `http://localhost:7999`, and a blank value counts as unset.
+Answers text to vector. `EmbeddingProvider` owns the route and the key file. A process that does not own the engines reaches the server named by `LUPIN_APP_SERVER_URL`, read on every call. The default is `http://localhost:7999`, and a blank value counts as unset. On the testing server the `openai` provider raises instead of calling out.
 
 ## Judge
 Answers whether definition A is the same job as definition B, for the duplicate check only. `judge_run` takes a backend that carries `.name`, `.server_label` and `.complete( model, system, user )`. The model is the global INI key `duplicate check judge model`, not a per-repo value. It is part of the config sha, so a new model needs its own frozen config. The doc-lint judges are a separate seam with a different shape and are not covered here.
