@@ -4150,7 +4150,7 @@
                     "notifications"
                 ],
                 "summary": "Delete notification",
-                "description": "Permanently remove a single notification from the FIFO queue and io_tbl database.",
+                "description": "Permanently remove a single notification from the in-memory queue and from the notifications table. The stored row is removed only when the caller is its recipient.",
                 "operationId": "delete_notification_api_notifications__notification_id__delete",
                 "parameters": [
                     {
@@ -4527,7 +4527,7 @@
                     "notifications"
                 ],
                 "summary": "Delete sender conversation",
-                "description": "Permanently delete all notifications from a specific sender to a recipient.",
+                "description": "Permanently delete all notifications from a specific sender to a recipient, from the notifications table and from the in-memory queue.",
                 "operationId": "delete_sender_conversation_api_notifications_conversation__sender_id___user_email__delete",
                 "parameters": [
                     {

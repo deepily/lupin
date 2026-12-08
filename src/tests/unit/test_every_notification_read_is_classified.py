@@ -109,6 +109,7 @@ CLASSIFICATION = {
     # ── writes: excluding would strand rows ───────────────────────────────────────
     "bulk_delete_by_user"               : ( WRITE_PATH, "a row you refuse to see is a row the user can never clear" ),
     "delete_by_sender"                  : ( WRITE_PATH, "clearing a sender must remove its ack rows too, or they persist with no way to reach them" ),
+    "delete_one_for_recipient"          : ( WRITE_PATH, "deleting one row by id must reach an ack row too, or the user can never clear it" ),
     "soft_delete_by_date"               : ( WRITE_PATH, "the clear-this-day action must hide that day's ack rows as well" ),
     "update_response"                   : ( WRITE_PATH, "records one answer on one card by id; its query is the guarded write, and shows nobody a message or a count" ),
 }
@@ -188,11 +189,12 @@ class TestTheClassificationCoversEveryRead:
     def test_the_denominator_is_what_we_think_it_is( self ):
         """
         🔴 A GUARD THAT CANNOT STATE ITS DENOMINATOR IS TELLING YOU ABOUT ITS CORPUS.
-        There are 25 reads now; there were 24 before update_response gained its guarded write.
+        There are 26 reads now; there were 25 before delete_one_for_recipient (row ad10e5e4), and 24
+        before update_response gained its guarded write.
         This is a tripwire, not a constant to keep green by editing: if it moves, a read
         was added or removed and the map below must say so.
         """
-        assert len( _query_bearing_methods() ) == 25, (
+        assert len( _query_bearing_methods() ) == 26, (
             f"the number of query-bearing reads changed to {len( _query_bearing_methods() )}. "
             f"Classify the new one in CLASSIFICATION and update this count deliberately." )
 

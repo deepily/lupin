@@ -284,6 +284,7 @@ class TestDeletingAConversation:
 
     def test_it_deletes_by_sender_and_reports_the_count( self, harness ):
         harness.repo.returns( "delete_by_sender", 4 )
+        harness.queue.returns( "get_user_notifications", [] )
         r = harness.client.delete( self._URL )
         assert_no_accidental_500( r )
         body = r.json()
@@ -312,6 +313,7 @@ class TestDeletingAConversation:
     def test_an_empty_conversation_is_a_success_with_zero_not_a_404( self, harness ):
         """The docstring is explicit: 404 means no such USER, never an empty result."""
         harness.repo.returns( "delete_by_sender", 0 )
+        harness.queue.returns( "get_user_notifications", [] )
         r = harness.client.delete( self._URL )
         assert r.status_code == 200
         assert r.json()[ "deleted_count" ] == 0

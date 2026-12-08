@@ -229,6 +229,20 @@ class TestDeleteBySender( _NRBase ):
         self.session.flush.assert_called_once_with()
 
 
+class TestDeleteOneForRecipient( _NRBase ):
+    def test_returns_hidden_plus_deleted_count_for_the_id_and_recipient( self ):
+        q = _fq( update=0, delete=1 )
+        self.session.query.return_value = q
+        nid = uuid.uuid4()
+        self.assertEqual( self.repo.delete_one_for_recipient( nid, _RID ), 1 )
+        # The first filter is the scope: this id AND this recipient, nothing wider.
+        scope = [ str( clause ) for clause in q.filter.call_args_list[ 0 ].args ]
+        self.assertEqual( scope, [ "notifications.id = :id_1", "notifications.recipient_id = :recipient_id_1" ] )
+        q.update.assert_called_once_with( { Notification.is_hidden: True }, synchronize_session="fetch" )
+        q.delete.assert_called_once_with( synchronize_session="fetch" )
+        self.session.flush.assert_called_once_with()
+
+
 class TestApprovalCardKinds( unittest.TestCase ):
     def test_the_kinds_kept_on_a_clear_are_the_kinds_the_card_makers_write( self ):
         from cosa.rest.approved_jobs import APPROVED_CARD_KIND

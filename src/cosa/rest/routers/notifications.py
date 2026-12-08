@@ -3361,40 +3361,54 @@ async def mark_notification_played(
 @router.delete(
     "/notifications/{notification_id}",
     summary      = "Delete notification",
-    description  = "Permanently remove a single notification from the FIFO queue and io_tbl database.",
+    description  = "Permanently remove a single notification from the in-memory queue and from the notifications table. The stored row is removed only when the caller is its recipient.",
     dependencies = [ Depends( require_api_key_or_jwt ) ]
 )
 async def delete_notification(
     notification_id: str,
+    authenticated_user_id: Annotated[ str, Depends( require_api_key_or_jwt ) ],
     notification_queue: NotificationFifoQueue = Depends(get_notification_queue)
 ):
     """
-    Delete a notification.
-    
+    Delete a notification from the in-memory queue and the database.
+
     Requires:
-        - notification_id is a non-empty valid notification ID
+        - notification_id is a non-empty notification ID
+        - authenticated_user_id is the caller's user id, from the API key or login token
         - notification_queue is initialized and accessible
-        - notification with given ID exists in the queue
-        
+
     Ensures:
-        - Removes notification from queue and io_tbl database
-        - Returns success confirmation with deletion details
-        - Raises 404 if notification not found
-        
+        - Removes the notification from the in-memory queue when the queue holds it
+        - Deletes the stored row when the caller is its recipient; an approval card is hidden instead
+        - The database is not asked when notification_id or the caller's id is not a UUID,
+          since no stored row can match
+        - Returns success when either store held the notification
+        - Raises 404 when neither store held it
+
     Raises:
-        - HTTPException with 404 if notification not found
+        - HTTPException with 404 if notification not found in the queue or the database
         - HTTPException with 500 for deletion failures
-        
+
     Args:
         notification_id: The unique notification ID
-        
+
     Returns:
         dict: Success status and deletion info
     """
     try:
-        success = notification_queue.delete_by_id_hash(notification_id)
-        
-        if success:
+        in_queue = notification_queue.delete_by_id_hash(notification_id)
+
+        try:
+            stored_id, caller_id = uuid.UUID( notification_id ), uuid.UUID( authenticated_user_id )
+        except ( ValueError, AttributeError, TypeError ):
+            stored_id = None
+
+        in_database = 0
+        if stored_id is not None:
+            with get_db() as session:
+                in_database = NotificationRepository( session ).delete_one_for_recipient( stored_id, caller_id )
+
+        if in_queue or in_database:
             return {
                 "status": "success",
                 "message": f"Notification {notification_id} deleted",
@@ -3753,10 +3767,14 @@ async def get_sender_conversation(
 @router.delete(
     "/notifications/conversation/{sender_id}/{user_email}",
     summary      = "Delete sender conversation",
-    description  = "Permanently delete all notifications from a specific sender to a recipient.",
+    description  = "Permanently delete all notifications from a specific sender to a recipient, from the notifications table and from the in-memory queue.",
     dependencies = [ Depends( require_api_key_or_jwt ), Depends( require_path_identity_owner ) ]
 )
-async def delete_sender_conversation( sender_id: str, user_email: str ):
+async def delete_sender_conversation(
+    sender_id: str,
+    user_email: str,
+    notification_queue: NotificationFifoQueue = Depends( get_notification_queue )
+):
     """
     Delete all notifications in a conversation between sender and recipient.
 
@@ -3769,8 +3787,10 @@ async def delete_sender_conversation( sender_id: str, user_email: str ):
         - User exists in auth database
 
     Ensures:
-        - All notifications matching sender_id and recipient deleted
-        - Returns count of deleted notifications
+        - All notifications matching sender_id and recipient deleted from the database
+        - That sender's notifications to that user are removed from the in-memory queue too,
+          once the database delete has succeeded
+        - Returns count of deleted notifications, as the database counted them
         - Returns 404 if user not found (not if conversation empty)
 
     Raises:
@@ -3809,12 +3829,16 @@ async def delete_sender_conversation( sender_id: str, user_email: str ):
 
             print( f"[NOTIFY] Deleted {deleted_count} notifications for {sender_id} → {user_email}" )
 
-            return {
-                "status"        : "success",
-                "sender_id"     : sender_id,
-                "user_email"    : user_email,
-                "deleted_count" : deleted_count
-            }
+        # The list endpoint reads the queue, so the conversation has to leave it as well.
+        for item in notification_queue.get_user_notifications( str( user_id ) ):
+            if item.sender_id == sender_id: notification_queue.delete_by_id_hash( item.id_hash )
+
+        return {
+            "status"        : "success",
+            "sender_id"     : sender_id,
+            "user_email"    : user_email,
+            "deleted_count" : deleted_count
+        }
 
     except HTTPException:
         raise
