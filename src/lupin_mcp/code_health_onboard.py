@@ -1,6 +1,7 @@
 """
 Onboard a repository to the code-health services, as the abstraction plan describes.
 
+lupin_mcp.code_health_offboard undoes it.
 Run it from Lupin's main checkout. A person or a manager runs it, and it never installs cron lines:
 
     python -m lupin_mcp.code_health_onboard <name> --owner <persona> --manager <persona> --jev-token-limit <tokens> --ceiling <calls>
@@ -17,7 +18,7 @@ The settings part writes the keys and the registry rows only. The checkout need 
 It edits no compose file. The host part makes the data root, seeds the ledger, links the hooks and runs the final check.
 It refuses until every key and row reads back. It also refuses when the folder that holds the data root is missing (set DEEPILY_DATA_DIR).
 It writes nothing in the Lupin tree. --no-hooks skips the hook installer and prints its command.
---switches off writes every new job's switch false.
+--switches off writes every new job's switch false. The other host's server mounts are added by hand.
 
 It composes what exists. It checks every input before it writes anything, then works in this order:
   1. the INI and splainer keys: the repo in `external repos`, the doc-viewer pair, every per-repo kind, and a switch per new job.
@@ -751,7 +752,7 @@ def main( argv=None, root=None, run=None, out=None ):
     if p.compose_text is not None: out.write( f"  commit: {INI_REL}, {SPLAINER_REL}, {job_registry.REGISTRY_FILE} and {COMPOSE_REL} in {p.root}\n" )
     out.write( f"  cron:   {librarian_tick.install_command( p.root )}\n" )
     if p.compose_text is None:
-        out.write( f"  servers: this part edits no compose file; they read {p.data_root} only if compose already mounts it\n" )
+        out.write( f"  servers: this part edits no compose file; they read {p.data_root} only if compose already mounts it (src/docs/code-health-onboarding.md, Two hosts)\n" )
         return EXIT_OK
     out.write( "  :7999:  docker compose up -d --force-recreate lupin-rest-dev\n" )
     out.write( "  :8000:  docker compose up -d --force-recreate lupin-rest-test, once `python -m cosa.rest.venue_idle --port 8000` exits 0\n" )

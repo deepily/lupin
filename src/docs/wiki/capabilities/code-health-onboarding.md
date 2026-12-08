@@ -35,3 +35,6 @@ pins:
 - `final_check` reads everything back from disk; `settings` skips it and prints `host_command`, with placeholders for that host's variables.
 - `plan_host` refuses until every key and row is there and the data root's parent folder exists. `plan` in `all` refuses a compose mount outside the data folder this host's jobs write.
 - `checkout_notes` prints what the index reads, a missing wiki and a reuse gate with no `since` commit. `missing_wiki` finds a wiki with no capability page, for which `all` writes the librarian switch `false`; `--switches off` writes every switch `false`.
+
+## Taking a repo off
+`python -m lupin_mcp.code_health_offboard <name> [--part all|settings|host] [--dry-run]` removes the keys, rows, `docker-compose.yml` mounts and hook links (`install-git-hooks.sh --remove`). It deletes no data and no cron line, and prints what is left for a person.

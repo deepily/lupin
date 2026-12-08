@@ -643,3 +643,13 @@ def test_the_docstring_gate_with_blank_source_dirs_is_not_checked_and_prints_no_
 def test_the_job_reads_the_docstring_gates_summary_block():
     counts = TestSuiteJob._parse_non_pytest_stdout( "docstring-presence", "x\nTotal Tests: 3\nPassed: 2\nFailed: 1\n" )
     assert ( counts[ "passed" ], counts[ "failed" ] ) == ( 2, 1 )
+
+
+def test_a_path_that_is_not_a_folder_here_is_named_as_such( tmp_path ):
+    out = io.StringIO()
+    code = rg.main( [ "--repo", "demo", "--gate", "doclint", "--run-dir", str( tmp_path / "run" ) ], out=out,
+                    config=settings( "demo", "/var/external-projects/no-such-repo" ) )
+    assert code == rg.EXIT_NOT_CHECKED
+    assert "/var/external-projects/no-such-repo is not a folder on this machine" in out.getvalue()
+    assert "external repo demo path holds the path inside the test server" in out.getvalue()
+    assert "no commit" not in out.getvalue() and "Total Tests" not in out.getvalue() and not ( tmp_path / "run" ).exists()

@@ -14,8 +14,11 @@
 #   src/scripts/install-git-hooks.sh --target DIR --chain-dir DIR
 #       # another repository's hooks, linked to another chain folder (the code-health onboarding uses
 #       # this for a registered repo, with the chain folder src/code_health/hooks of this checkout)
+#   src/scripts/install-git-hooks.sh --remove --target DIR --chain-dir DIR
+#       # take the two links out again (the code-health offboarding). Only a link to that chain folder, or to
+#       # any checkout's code_health/hooks scripts, is removed; anything else is left and named.
 #
-# Exit codes:  0 both links right  ·  1 something was in the way  ·  2 could not run
+# Exit codes:  0 both links right (--remove: nothing left to do)  ·  1 something was in the way or left  ·  2 could not run
 #
 # The two hook names and the two script names are fixed below. The repository and the folder
 # the scripts come from default to the tree this script sits in, and only --target and
@@ -33,17 +36,19 @@ SELF="$( readlink -f "${BASH_SOURCE[0]}" )"
 ROOT="$( cd "$( dirname "$SELF" )/../.." && pwd )"
 
 REPLACE=0
+REMOVE=0
 TARGET="$ROOT"
 CHAIN_DIR="$ROOT/src/scripts"
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --replace)   REPLACE=1; shift ;;
+        --remove)    REMOVE=1; shift ;;
         --target|--chain-dir)
             [ "$#" -ge 2 ] || { echo "install-git-hooks: $1 needs a folder" >&2; exit 2; }
             folder="$( cd "$2" 2>/dev/null && pwd )" || { echo "install-git-hooks: $1 names $2, which is not a folder. Nothing was changed." >&2; exit 2; }
             if [ "$1" = "--target" ]; then TARGET="$folder"; else CHAIN_DIR="$folder"; fi
             shift 2 ;;
-        *)           echo "install-git-hooks: unknown argument '$1' (the options are --replace, --target DIR and --chain-dir DIR)" >&2; exit 2 ;;
+        *)           echo "install-git-hooks: unknown argument '$1' (the options are --replace, --remove, --target DIR and --chain-dir DIR)" >&2; exit 2 ;;
     esac
 done
 
@@ -52,7 +57,7 @@ HOOK_SCRIPTS=( pre-commit-chain.sh pre-push-chain.sh )
 
 # 1. every chain script must exist before any link is made — no partial install.
 for script in "${HOOK_SCRIPTS[@]}"; do
-    if [ ! -f "$CHAIN_DIR/$script" ]; then
+    if [ "$REMOVE" -eq 0 ] && [ ! -f "$CHAIN_DIR/$script" ]; then
         echo "install-git-hooks: REFUSED — $CHAIN_DIR has no $script, so the checkout predates the hook. Update the checkout first. Nothing was changed." >&2
         exit 2
     fi
@@ -88,8 +93,29 @@ hooks_cfg="$( env -u GIT_DIR -u GIT_COMMON_DIR -u GIT_WORK_TREE -u GIT_CEILING_D
     git -c "safe.directory=$TARGET" -C "$TARGET" config --get core.hooksPath 2>/dev/null )" || hooks_cfg=""
 if [ -n "$hooks_cfg" ] && [ -n "$( env -u GIT_DIR -u GIT_COMMON_DIR -u GIT_WORK_TREE -u GIT_CEILING_DIRECTORIES \
         git -c "safe.directory=$TARGET" -C "$TARGET" ls-files -- "$hooks_cfg" 2>/dev/null )" ]; then
+    if [ "$REMOVE" -eq 1 ]; then
+        echo "hooks: LEFT ALONE — core.hooksPath names $hooks_cfg, a folder this repository tracks. Take any call to $CHAIN_DIR/pre-commit-chain.sh out of its pre-commit by hand."
+        exit 1
+    fi
     echo "hooks: IN THE WAY — core.hooksPath names $hooks_cfg, a folder this repository tracks, so its hooks are its own files. Make its pre-commit call $CHAIN_DIR/pre-commit-chain.sh. Nothing was changed."
     exit 1
+fi
+
+# 2b3. --remove takes out only what an install made, and creates nothing.
+if [ "$REMOVE" -eq 1 ]; then
+    left=0
+    for i in "${!HOOK_NAMES[@]}"; do
+        name="${HOOK_NAMES[$i]}"; script="${HOOK_SCRIPTS[$i]}"; path="$HOOKS_DIR/$name"
+        if [ ! -e "$path" ] && [ ! -L "$path" ]; then echo "$name: nothing to remove ($path)"; continue; fi
+        if [ -L "$path" ] && { [ "$( readlink "$path" )" = "$CHAIN_DIR/$script" ] || [[ "$( readlink "$path" )" == */code_health/hooks/"$script" ]]; }; then
+            rm "$path" || { echo "install-git-hooks: could not remove $path" >&2; exit 2; }
+            echo "$name: removed $path"
+        else
+            echo "$name: LEFT ALONE — $path is not a link an install of this chain made"
+            left=1
+        fi
+    done
+    exit "$left"
 fi
 
 # 2c. only now create the folder, so a refused run creates nothing.

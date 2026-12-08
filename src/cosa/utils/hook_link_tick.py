@@ -12,6 +12,9 @@ Delivery is recorded per channel: the notification, and the direct message when 
 A channel's fingerprint advances only after that channel arrived. A failed direct message is
 retried alone, and the notification is not sent again. The tick never repairs a link.
 
+It also looks at the repositories the job registry lists. Their hooks link into one Lupin checkout, so a moved or
+deleted checkout leaves them dangling. Only such a dangling code-health link is reported there.
+
 Exit codes, each a different fact:
     0  clean, nothing printed.
     1  the check could not run (the findings file was unreadable, or a setting is not a number).
@@ -25,6 +28,7 @@ import datetime
 import hashlib
 import json
 import os
+import subprocess
 import sys
 import urllib.error
 import urllib.parse
@@ -41,6 +45,9 @@ HTTP_TIMEOUT_SECONDS = 30
 DEFAULT_STATE_PATH   = "~/.claude/hook-link-tick-state.json"
 REMEDY               = "bash src/scripts/install-git-hooks.sh   # a person runs it in the main checkout; a Claude seat is refused"
 PROJECT              = "lupin"
+CHAIN_MARK           = "/code_health/hooks/"
+REGISTRY_REL         = "src/conf/job-registry.json"
+ONBOARDED_REMEDY     = "for a <repo>:<hook> finding: bash src/scripts/install-git-hooks.sh --replace --target <that repo> --chain-dir <lupin>/src/code_health/hooks"
 
 _SENTENCES = {
     "ABSENT"               : "is not installed, so git runs no check",
@@ -76,6 +83,51 @@ def read_findings( text ):
         if len( fields ) < 3: raise ValueError( f"not a finding line: {line!r}" )
         found.append( { "hook": fields[ 0 ], "word": fields[ 1 ], "folder": fields[ 2 ], "lands": fields[ 3 ] if len( fields ) > 3 else "" } )
     return found
+
+
+def onboarded_findings( root ):
+    """
+    Find the dangling code-health hook links of the repositories the job registry lists.
+
+    Requires:
+        - root is a Lupin checkout
+
+    Ensures:
+        - returns findings shaped as read_findings gives them, with hook `<repo>:<hook>` and the dangling state word
+        - a link counts only when its text names a code_health/hooks script and nothing exists there
+        - a repo whose checkout is not on this host, an absent hook and a repo's own hook are not findings
+        - a root with no registry file gives an empty list
+
+    Raises:
+        - ValueError or OSError when the registry file cannot be read
+    """
+    if not os.path.isfile( os.path.join( root, REGISTRY_REL ) ): return []
+    from cosa.repo import code_health_settings as chs     # imported here, so a tree with no registry needs neither package
+    from cosa.rest import job_registry
+    jobs  = job_registry.load_registry( root )[ "jobs" ]
+    repos = sorted( { ( chs.repo_of( job ), job[ "repo_root" ] ) for job in jobs if chs.repo_of( job ) != chs.DEFAULT_REPO and job.get( "repo_root" ) } )
+    found = []
+    for repo, checkout in repos:
+        if not os.path.isdir( checkout ): continue
+        asked = subprocess.run( [ "git", "-C", checkout, "rev-parse", "--path-format=absolute", "--git-path", "hooks" ], capture_output=True, text=True )
+        if asked.returncode != 0: continue
+        folder = asked.stdout.strip()
+        for hook in ( "pre-commit", "pre-push" ):
+            path = os.path.join( folder, hook )
+            if os.path.islink( path ) and CHAIN_MARK in os.readlink( path ) and not os.path.exists( path ):
+                found.append( { "hook": f"{repo}:{hook}", "word": "DANGLING", "folder": folder, "lands": os.readlink( path ) } )
+    return found
+
+
+def remedy_of( findings ):
+    """
+    Say how a person fixes a finding set.
+
+    Ensures:
+        - the own-checkout remedy for this checkout's hooks, the onboarded one for a `<repo>:<hook>` finding, both when both are there
+    """
+    onboarded = [ ":" in f[ "hook" ] for f in findings ]
+    return "; ".join( text for text, wanted in ( ( REMEDY, not all( onboarded ) ), ( ONBOARDED_REMEDY, any( onboarded ) ) ) if wanted )
 
 
 def sentence( finding ):
@@ -119,7 +171,7 @@ def report_lines( findings, stamp, drill ):
     """The lines printed when there are findings."""
     lines = [ f"=== git hook links @ {stamp.strftime( '%Y-%m-%d %H:%M:%S %Z' )}: {len( findings )} finding(s)" + ( "  [DRILL]" if drill else "" ) ]
     lines += [ f"  hook {f[ 'hook' ]} {sentence( f )} (folder read: {f[ 'folder' ]})" for f in findings ]
-    lines.append( f"  remedy: {REMEDY}" )
+    lines.append( f"  remedy: {remedy_of( findings )}" )
     return lines
 
 
@@ -140,9 +192,9 @@ def build_payload( findings, why, drill ):
                  "| hook | state | folder read | lands at |\n|---|---|---|---|\n" + rows + "\n\n"
                  "A hook that is missing, dangling, copied or pointed outside the checkout lets a commit or a push through "
                  "with no check, and git prints no error. This tick never repairs a link.  \n"
-                 f"Remedy: `{REMEDY}`" )
+                 f"Remedy: `{remedy_of( findings )}`" )
     direct = ( banner + "Git hook link check: " + "; ".join( f"{f[ 'hook' ]} {f[ 'word' ]} (read {f[ 'folder' ]})" for f in findings )
-               + f". Remedy: {REMEDY}. Nothing was repaired automatically." )
+               + f". Remedy: {remedy_of( findings )}. Nothing was repaired automatically." )
     return spoken, abstract, direct
 
 
@@ -295,6 +347,7 @@ def main( argv=None, environ=None, now=None, out=sys.stdout, err=sys.stderr, **s
 
     Requires:
         - argv is [ findings_file ]; environ carries the HOOK_LINK_* settings
+        - the onboarded repos are those of the registry under HOOK_LINK_REPO, else LUPIN_ROOT; with neither, none are read
 
     Ensures:
         - returns one of the six exit codes in the module docstring
@@ -309,6 +362,8 @@ def main( argv=None, environ=None, now=None, out=sys.stdout, err=sys.stderr, **s
         return EXIT_CANNOT_LOOK
     try:
         with open( argv[ 0 ] ) as handle: findings = read_findings( handle.read() )
+        root = environ.get( "HOOK_LINK_REPO" ) or environ.get( "LUPIN_ROOT" )
+        if root: findings += onboarded_findings( root )
     except ( OSError, ValueError ) as error:
         print( f"HOOK-LINK TICK ERROR: the findings could not be read: {error}", file=err )
         return EXIT_CANNOT_LOOK
