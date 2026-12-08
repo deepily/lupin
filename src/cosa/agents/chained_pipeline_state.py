@@ -285,6 +285,7 @@ class ChainedDeepResearchAgent:
         Ensures:
             - result.state is RUNNING_DEEP_RESEARCH
             - the per-task dispatch context names self.user_email as target_user
+            - the research settings are ResearchConfig.from_config's, with self.lead_model, audience and audience_context over them when set
             - returns {"cancelled": True} when the research made no report
             - otherwise returns a dict with report_path, abstract, cost, artifacts and cancelled False
 
@@ -303,7 +304,6 @@ class ChainedDeepResearchAgent:
 
         # Import Deep Research components
         from cosa.agents.deep_research.config import ResearchConfig
-        from cosa.agents.shared.config_loader import required_model_id
         from cosa.agents.deep_research.cost_tracker import CostTracker, BudgetExceededError
         from cosa.agents.deep_research.seed_context import query_with_seed_context
         from cosa.agents.deep_research.cli import run_research
@@ -325,19 +325,13 @@ class ChainedDeepResearchAgent:
             print( f"[DR] Semantic topic: {semantic_topic}" )
             print( f"[DR] Storage backend: {storage_backend}" )
 
-        # Create research configuration
-        config = ResearchConfig(
-            lead_model     = self.lead_model if self.lead_model else required_model_id( "deep research lead model", config_mgr ),
-            subagent_model = required_model_id( "deep research subagent model", config_mgr ),
-            audience = self.audience or config_mgr.get(
-                "deep research audience",
-                default="academic"
-            ),
-            audience_context = self.audience_context or config_mgr.get(
-                "deep research audience context",
-                default=None
-            ) or None,
-        )
+        # Create research configuration from INI, as the stand-alone research job does
+        config = ResearchConfig.from_config( config_mgr, debug=self.debug )
+
+        # The pipeline's own arguments override INI values
+        if self.lead_model:       config.lead_model       = self.lead_model
+        if self.audience:         config.audience         = self.audience
+        if self.audience_context: config.audience_context = self.audience_context
 
         # Generate unique session ID for this pipeline (needed by CostTracker)
         import uuid

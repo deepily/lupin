@@ -61,12 +61,52 @@ The script prints what is left for you to do:
 
 Then commit Lupin's changed settings files.
 
+## What the commit hook checks
+
+The pre-commit hook lints the staged Dart, Markdown and Python docstring lines. It also refuses a commit that adds a Python function or class with no docstring. The Python checks follow `index source dirs`, `index test dirs`, `index exclude` and `index exclude files`.
+
+The merge gate's `doclint` reads Dart and Markdown only. For Python at merge time, list the `docstring-presence` gate.
+
+## Taking a repository off
+
+```bash
+python -m lupin_mcp.code_health_offboard <name> --dry-run
+python -m lupin_mcp.code_health_offboard <name>
+```
+
+It removes the keys and job switches from both settings files, the registry rows, the mounts in `docker-compose.yml` and the two git hook links. The doc-viewer entry goes only when the onboarding wrote it. On two hosts, run `--part settings` where Lupin is committed and `--part host --checkout <path>` where the repository is.
+
+It leaves three things to you, and prints each:
+
+- The data folder stays, because it holds the spend ledger and the call log.
+- Cron lines stay. The generator forgets a removed job, so delete the tagged lines with `crontab -e`.
+- The test VM's compose files are edited by hand.
+
 ## Two hosts
 
 When the repository's checkout lives on a different host from the committed Lupin tree, split the run:
 
 1. Where Lupin is committed: add `--part settings --checkout <absolute path on the other host>`. This writes the settings and registry rows only; the checkout need not exist here. Commit and deploy.
 2. On the other host, after the deploy: `python -m lupin_mcp.code_health_onboard <name> --part host --checkout <path>`. This makes the data folders, seeds the ledger, links the hooks and runs the final check. It refuses until every setting and row reads back.
+
+### The other host's server mounts
+
+Neither part adds them. `--part settings` edits no compose file, so add them by hand before the deploy. On the test VM the data folder is `/mnt/lupin-data/projects-data` and the builder repository's lines are the pattern to copy.
+
+| File | Server | Add |
+|---|---|---|
+| `docker-compose.cloud-gpu.yml` | VM `:7999` | the clone at `/var/external-projects/<name>` |
+| `docker-compose.cloud-gpu.yml` | VM `:7999` | `<data folder>/<name>/reuse-review`, read-only, at the same path as on the host |
+| `docker-compose.cloud-gpu.yml` | VM `:7999` | that path in `LUPIN_REUSE_REVIEW_EXTRA_ROOTS`, separated by a colon |
+| `docker-compose.vm-test-overlay.yml` | VM `:8000` | the clone at `/var/external-projects/<name>`, read-write, because a gate adds a worktree in it |
+| `docker-compose.vm-test-overlay.yml` | VM `:8000` | `<data folder>/<name>/reuse-review`, read-only, at `/var/projects-data/<name>/reuse-review` |
+| both | both | a git `safe.directory` entry for the clone, in the `GIT_CONFIG_*` variables |
+
+Every mount there sets `create_host_path: false`. `--part host` makes the repository's data folder but not `reuse-review` in it, so run `mkdir -p <data folder>/<name>/reuse-review` as the login user first. Then recreate the services; a restart does not read new mounts.
+
+## Moved or deleted Lupin checkouts
+
+The hooks are links into the Lupin checkout that ran the tool. If that checkout moves, git runs no check and prints no error. `src/scripts/hook-link-tick.sh` reports such a dangling link for every repository in the job registry, on a host where the tick is installed.
 
 ## Exit codes
 

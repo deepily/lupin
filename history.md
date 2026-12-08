@@ -8,6 +8,52 @@
 >
 > **Measure it, never quote this line**: `python3 -c "import io;n=len(io.open('history.md',encoding='utf-8').read());print(f'{n/4/1000:.1f}k tokens')"` · thresholds **17k WARNING · 19k CRITICAL · 25k limit**.
 
+## 2026.12.07 - Session 2d81425b (Mr. Radio 🦉, build manager; crew Rio, Rachel, John, mementos on disk) | Dev-to-VM messages through the rollout, VM code-health jobs, VM switch flips, notification UI cleanup
+
+On wip-v0.2.6-2026.12.06-dev-to-test-integrations. VM ends the night on 11b0fe9fc (John, 22:30: SDK 0.2.190, lists dev as a remote host, memento check false).
+- **Dev-to-VM messages (row 3529bce2, P0):** the relay (c75232673), its fixes, its schedule and the rollout of remote host names (46a07fee8) are merged. Relay switch-on and Rio's maria@test-vm live check were still open at checkpoint.
+- **Per-server switches (4cd01b02, done):** the VM runs only the builder's code-health jobs (f2c788b65).
+- **VM panel flips (c2eb0a11):** a flip survives a deploy (f4df6baa7, 13a57b79a). Its write-back then made the post-deploy preflight refuse every promotion. Rick turned both test flips off, and John's fix 38c8f8158 is unmerged for review.
+- **Builder settings (2f1c159e):** mount, start commit, audit key and call-log mount (98d34008b); scheduled jobs use cron-job.sh's Python (08963791b). First runs to check: 05:30 and 05:47 tomorrow.
+- **SDK to 0.2.190 (edc170f4):** merged (510979860); Rick installed it on dev and the VM by hand.
+- **Notification UI (f6dcd978, b18f4a2b, 06da3b65):** smart gist button and click-to-rename removed from both clients; drag bar merged with its test rewritten (9c631d31d).
+- **Memento check off (7b9e8fba, done):** value false (9b5e2cefc); the longer help text broke the kernel's settings check, so the old line came back (11b0fe9fc). Rick's sentence must first land in unified-headless-wrapper's t15 spec.
+- **Filed for John:** hand steps into the deploy and preflights (65cf5aec), VM Run now has no host watcher (6136f517).
+
+## 2026.12.07 - Session 19288caf (Cheech 🌿, build manager; crew Krishna, Tiffany, Tiberius, Sam, Chloé, all reaped with verified mementos) | Model tiers finished, judge adopted, Jev ledger repaired, experiment wording
+
+On wip-v0.2.6-2026.12.06-dev-to-test-integrations.
+- **Model tiers (row e569ab55):**
+  - The hard-coded model-id sweep finished with the ratchet at 0 (5c5cd0a0c).
+  - Self-respin model report (d7e4dbddf).
+  - Spawner and config reader reuse the resolver (f1f663734).
+  - Labeller and chained deep research model keys fixed (264a15ef1).
+  - Reuse review moved to `src/rnd/v0.2.6/` (c2026f9fa).
+- **Test-run costs:** Groq's `ConfirmationDialogue` removed, and the test server guarded from OpenAI (fbaed2e75).
+- **Answer judge:**
+  - Three blind readers built the 160-pair gold set.
+  - Rick walked through the 23 misses, and the judge was adopted for yes answers at a post-hoc 0.85.
+  - Stance fix and counted prior (65d011d25).
+  - Krishna's retrospective re-score report (io/write-ups/…/2026.12.07-retrospective-rescore/report.md). A bare yes beats all three model arms on complete action.
+- **Jev ledger:**
+  - Limits put back, then corrected (a71d68538, 45129f217, 6fea262a0, now 3.33B).
+  - Rick recorded 1,691,051,674 unledgered tokens by hand.
+  - A live lookup with no pack size now refuses (be4acfcac).
+- **Code health:**
+  - Onboarding rehearsal fixes (0760c8a4a).
+  - Duplicate-check carry fix (ce720cefa).
+  - Onboarder commit-time check and offboard, with the offboard name guard (264a15ef1, d79ca0ba6).
+  - Mobile shadow-audit step closed (fd22ab701).
+- **Reuse:**
+  - Rulings on 10 duplicate-check rows (4c24b32ac, 507fd228b).
+  - The gate skips unindexed rulings (809819eea).
+  - Five global shadow-audit keys removed (b99903a3a).
+- **Wiki:** 30 rollup rows across six batches (bb0438f25 … e91ed1b7e).
+- **Reuse experiment:**
+  - The build-task wording follows the legacy notifications client (264a15ef1).
+  - Dart candidate-stage plan, and the confirmation-run results page marked final (809819eea).
+- **Files:** src/cosa/utils/model_spec.py, src/lupin_mcp/ (reuse_tools, reuse_outcome, session_spawner, duplicate_check_daily), src/cosa/agents/ (prediction_engine, deep_research, chained), src/conf/lupin-app*.ini, src/docs/wiki/capabilities/*, src/rnd/v0.2.6/*, and the matching tests.
+
 ## 2026.12.06 (evening) - Session c7ed636d (Cheech 🌿, build manager; crew Krishna, Tiffany) | v0.2.5 released; model tiers built, landed and being swept
 
 On wip-v0.2.6-2026.12.06-dev-to-test-integrations.

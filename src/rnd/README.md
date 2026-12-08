@@ -266,6 +266,8 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 **Code reuse review**: [**The task origin_ref lookup, the repeat-copy 409 and the ticket copier (2026-12-05)**](v0.2.5/2026.12.05-task-origin-ref-reuse-review.md) — row `a6d74da7`. The rulings and outcome lines for steps 1 and 2 of the VM-to-dev ticket copier.
 **Code reuse review**: [**The per-repo model transport (2026-12-05)**](v0.2.5/2026.12.05-model-transport-agy-reuse-review.md) — row `b6f06600`. The rulings and outcome lines for routing the judge and the purpose writer through AGY, and for the docstring-presence merge gate (step C0).
 
+**Code reuse review**: [**The commit-time Python check and the onboarder's undo (2026-12-07)**](v0.2.6/2026.12.07-commit-check-and-offboard-reuse-review.md) — rows `02e8a73a` and `8716b3ba`. The outcome lines for the sixteen new definitions.
+
 **Code reuse review**: [**The onboarder fixes from the rehearsal on the kernel copy (2026-12-07)**](v0.2.6/2026.12.07-onboarding-rehearsal-reuse-review.md) — row `4172e89b`. The outcome lines for the three new functions.
 
 **Code reuse review**: [**The onboarder's two parts and the cron generator's absent-checkout skip (2026-12-05)**](v0.2.5/2026.12.05-onboarder-split-and-cron-skip-reuse-review.md) — row `b6f06600`. The outcome lines for the eight new functions of step A2.
@@ -273,6 +275,8 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 **Code reuse review**: [**The model-tier resolver and the spawn path's tier lookup (2026-12-07)**](v0.2.6/2026.12.07-model-tier-resolver-reuse-review.md) — row `e569ab55`. The rulings and outcome lines for the five phase-1 definitions the reuse gate refused at `20584e86e`.
 
 **Code reuse review**: [**The shared reading-pane title (2026-12-07)**](v0.2.6/2026.12.07-pane-title-reuse-review.md) — row `22318a0c`. The rulings and outcome lines for its three new definitions.
+
+**Plan**: [**Candidate stage for Dart (2026-12-07)**](v0.2.6/2026.12.07-dart-candidate-stage-plan.md) — row `f25c661d`. The stage already runs on the mobile app; what is left.
 
 **Code reuse review**: [**The VM ticket copier's close-back (2026-12-07)**](v0.2.6/2026.12.07-vm-copier-close-back-reuse-review.md) — row `311aac51`. The rulings and outcome lines for its five new definitions.
 

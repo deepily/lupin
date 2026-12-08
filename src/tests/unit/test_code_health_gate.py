@@ -337,3 +337,95 @@ def test_a_clone_in_a_folder_with_another_name_still_finds_its_scope_file( tmp_p
     assert gate.scope_file_of( str( clone ), str( lupin ) ) == SCOPE_REL
     rc, out, err = _gate( clone, lupin )
     assert rc == gate.EXIT_OK and "0 findings in 2 files" in out, out + err
+
+
+# ── staged Python ────────────────────────────────────────────────────────────
+
+BARE_DEF = "def bare():\n    return 1\n"
+DOCUMENTED = 'def told():\n    """Return one."""\n    return 1\n'
+
+
+def _python_lupin( tmp_path, keys="" ):
+    """A scratch Lupin root with the real word list and the given keys for the repo named `repo`."""
+    lupin = _lupin_with_ini( tmp_path, f"[Lupin: Baseline]\nexternal repos = lupin, repo\n{keys}" )
+    ( lupin / WORD_LIST_REL.lstrip( "/" ) ).write_bytes( open( f"{ROOT}{WORD_LIST_REL}", "rb" ).read() )
+    return lupin
+
+
+def test_a_new_python_function_with_no_docstring_refuses_the_commit( tmp_path ):
+    rc, out, _ = _gate( _repo( tmp_path, { "pkg/a.py": BARE_DEF } ), _python_lupin( tmp_path ) )
+    assert rc == gate.EXIT_REFUSED and "pkg/a.py:1: bare has no docstring" in out and "1 missing docstrings in 1 new definitions" in out
+
+
+def test_a_documented_python_function_passes_both_checks( tmp_path ):
+    rc, out, _ = _gate( _repo( tmp_path, { "pkg/a.py": DOCUMENTED } ), _python_lupin( tmp_path ) )
+    assert rc == gate.EXIT_OK and "0 findings in 1 files" in out and "0 missing docstrings in 1 new definitions" in out
+
+
+def test_a_staged_docstring_line_is_linted_and_a_reasoned_waiver_drops_it( tmp_path ):
+    bad  = 'def told():\n    """This is VERY important."""\n'
+    repo = _repo( tmp_path, { "pkg/a.py": bad } )
+    rc, out, _ = _gate( repo, _python_lupin( tmp_path ) )
+    assert rc == gate.EXIT_REFUSED and "pkg/a.py:2: caps:" in out and "0 missing docstrings" in out
+    ( repo / "pkg" / "a.py" ).write_text( bad.rstrip( "\n" ) + "  # doc-lint: waive caps -- quoted vendor text\n" )
+    _git( repo, "add", "pkg/a.py" )
+    assert _gate( repo, tmp_path / "lupin" )[ 0 ] == gate.EXIT_OK
+
+
+def test_an_old_undocumented_function_in_an_edited_file_is_not_reported( tmp_path ):
+    repo = _repo( tmp_path, { "pkg/a.py": BARE_DEF } )
+    _git( repo, "commit", "-qm", "add" )
+    ( repo / "pkg" / "a.py" ).write_text( BARE_DEF + "\n\n" + DOCUMENTED )
+    _git( repo, "add", "pkg/a.py" )
+    rc, out, _ = _gate( repo, _python_lupin( tmp_path ) )
+    assert rc == gate.EXIT_OK and "in 1 new definitions" in out, out
+
+
+def test_the_staged_bytes_are_judged_not_the_working_tree( tmp_path ):
+    repo = _repo( tmp_path, { "pkg/a.py": BARE_DEF } )
+    ( repo / "pkg" / "a.py" ).write_text( DOCUMENTED )
+    assert _gate( repo, _python_lupin( tmp_path ) )[ 0 ] == gate.EXIT_REFUSED
+
+
+def test_the_first_commit_of_a_repository_is_checked_too( tmp_path ):
+    repo = tmp_path / "repo"
+    subprocess.run( [ "git", "init", "-q", str( repo ) ], check=True )
+    ( repo / "a.py" ).write_text( BARE_DEF )
+    _git( repo, "add", "a.py" )
+    rc, out, err = _gate( repo, _python_lupin( tmp_path ) )
+    assert rc == gate.EXIT_REFUSED and "a.py:1: bare has no docstring" in out, out + err
+
+
+@pytest.mark.parametrize( "keys, path", [
+    ( "external repo repo index source dirs = src\n", "tools/a.py" ),
+    ( "external repo repo index test dirs = checks\n", "checks/a.py" ),
+    ( "external repo repo index exclude = vendored\n", "vendored/a.py" ),
+    ( "external repo repo index exclude files = tool/gen_*.py\n", "tool/gen_a.py" ),
+    ( "", "pkg/test_a.py" ),
+    ( "", "tests/a.py" ),
+] )
+def test_a_python_file_the_repos_settings_leave_out_is_not_checked( tmp_path, keys, path ):
+    rc, out, err = _gate( _repo( tmp_path, { path: BARE_DEF } ), _python_lupin( tmp_path, keys ) )
+    assert rc == gate.EXIT_OK and out == "", out + err
+
+
+@pytest.mark.parametrize( "dirs", [ "src", "src/", "." ] )
+def test_a_file_under_the_configured_source_dirs_is_checked( tmp_path, dirs ):
+    lupin = _python_lupin( tmp_path, f"external repo repo index source dirs = {dirs}\n" )
+    rc, out, err = _gate( _repo( tmp_path, { "src/a.py": BARE_DEF } ), lupin )
+    assert rc == gate.EXIT_REFUSED and "src/a.py:1: bare has no docstring" in out, out + err
+
+
+def test_a_bad_index_setting_gives_no_verdict( tmp_path ):
+    lupin = _python_lupin( tmp_path, "external repo repo index source dirs = ../up\n" )
+    rc, _, err = _gate( _repo( tmp_path, { "src/a.py": DOCUMENTED } ), lupin )
+    assert rc == gate.EXIT_UNCHECKED and "index source dirs" in err
+
+
+def test_the_installed_hook_refuses_an_undocumented_python_function( tmp_path ):
+    repo = _repo( tmp_path )
+    assert _install( repo ).returncode == 0
+    ( repo / "a.py" ).write_text( BARE_DEF )
+    _git( repo, "add", "a.py" )
+    refused = _git( repo, "commit", "-qm", "bad" )
+    assert refused.returncode == 1 and "a.py:1: bare has no docstring" in refused.stdout + refused.stderr and "REFUSED" in refused.stderr

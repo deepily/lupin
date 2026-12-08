@@ -12,7 +12,6 @@ Exit codes: 0 passed, 1 failed, 3 not checked. A run that could not check prints
 so the job reads it as not executed.
 """
 import argparse
-import ast
 import os
 import pathlib
 import shlex
@@ -20,10 +19,10 @@ import subprocess
 import sys
 
 from cosa.repo import code_health_settings as chs
+from cosa.repo import docstring_presence
 from cosa.repo.doc_lint import markdown_scope
 from cosa.repo.doc_lint import range_gate
 from cosa.repo.symindex import paths as sym_paths
-from cosa.repo.symindex import py_index
 from cosa.repo.symindex import spec as sym_spec
 from cosa.repo.symindex.candidates import errors as cand_errors
 from lupin_mcp.reuse_harness.commands import run_command
@@ -79,34 +78,6 @@ def run_doclint( copy, base_sha, lupin_root, out, scope_file=None ):
     return EXIT_FAILED if failed else EXIT_OK
 
 
-def _is_test_path( path, test_dirs ):
-    """
-    Say whether a repo-relative path is a test file.
-
-    Ensures:
-        - True for a path under one of test_dirs, or a file named test_*.py, *_test.py or conftest.py
-    """
-    name = path.rsplit( "/", 1 )[ -1 ]
-    if name == "conftest.py" or name.startswith( "test_" ) or name.endswith( "_test.py" ): return True
-    return any( path == d or path.startswith( d.rstrip( "/" ) + "/" ) for d in test_dirs )
-
-
-def _definitions( source ):
-    """
-    List the functions and classes of one Python source, with whether each has a docstring.
-
-    Ensures:
-        - returns { qualified name: ( line, has docstring ) } for module-level functions and classes, and the methods and classes nested in classes
-        - the walk is the symbol index's own (py_index._walk_scope), so a definition under an if, a try or a loop is listed too
-        - a function or class nested inside a function is not listed, because it cannot be reached from another module
-        - returns None when the source does not parse
-    """
-    try: tree = ast.parse( source )
-    except SyntaxError: return None
-    return { ".".join( parts ): ( node.lineno, ast.get_docstring( node ) is not None )
-             for parts, node, _ in py_index._walk_scope( tree.body, [], False, True ) if "<locals>" not in parts }
-
-
 def run_docstring_presence( copy, base_sha, source_dirs, test_dirs, out, skip_parts=frozenset(), skip_globs=() ):
     """
     Refuse any function or class the branch adds under the source dirs without a docstring.
@@ -119,7 +90,7 @@ def run_docstring_presence( copy, base_sha, source_dirs, test_dirs, out, skip_pa
         - skip_parts and skip_globs are the repo's index skips (symindex.spec.index_skips); the defaults skip nothing
 
     Ensures:
-        - reads the `.py` files HEAD adds, changes or renames under source_dirs since base_sha; test files (_is_test_path) and files the index skips (symindex.spec.skipped) are not read
+        - reads the `.py` files HEAD adds, changes or renames under source_dirs since base_sha; test files (docstring_presence.is_test_path) and files the index skips (symindex.spec.skipped) are not read
         - a definition is new when its qualified name is absent from the file at base_sha; a renamed file is read at its old path
         - prints one line per new definition without a docstring, and one per changed file that does not parse
         - prints the summary block: one check for the scan, plus one per new definition and one per file that does not parse
@@ -130,30 +101,10 @@ def run_docstring_presence( copy, base_sha, source_dirs, test_dirs, out, skip_pa
         - RuntimeError when git fails
     """
     if not source_dirs: raise RepoGateError( "no source dirs are set (`index source dirs`), so there is nothing to check" )
-    raw     = range_gate.git( copy, "diff", "--name-status", "-z", "-M", "--diff-filter=AMR", base_sha, "HEAD", "--", *source_dirs )
-    fields  = raw.split( "\0" )
-    total   = 1
-    failed  = 0
-    i       = 0
-    while i < len( fields ) - 1:
-        status = fields[ i ]
-        if status.startswith( "R" ): old, new, i = fields[ i + 1 ], fields[ i + 2 ], i + 3
-        else:                        old, new, i = fields[ i + 1 ], fields[ i + 1 ], i + 2
-        if not new.endswith( ".py" ) or _is_test_path( new, test_dirs ) or sym_spec.skipped( new, skip_parts, skip_globs ): continue
-        now = _definitions( range_gate.git( copy, "show", f"HEAD:{new}" ) )
-        if now is None:
-            total += 1; failed += 1
-            out.write( f"{new}: does not parse, so its definitions cannot be checked\n" )
-            continue
-        held = {} if status.startswith( "A" ) else ( _definitions( range_gate.git( copy, "show", f"{base_sha}:{old}" ) ) or {} )
-        for name, ( line, documented ) in sorted( now.items(), key=lambda kv: kv[ 1 ][ 0 ] ):
-            if name in held: continue
-            total += 1
-            if not documented:
-                failed += 1
-                out.write( f"{new}:{line}: {name} has no docstring\n" )
-    out.write( "\n".join( summary( total, failed ) ) + "\n" )
-    return EXIT_FAILED if failed else EXIT_OK
+    checked, problems = docstring_presence.missing_docstrings( copy, base_sha, source_dirs, test_dirs, skip_parts, skip_globs )
+    out.writelines( f"{problem}\n" for problem in problems )
+    out.write( "\n".join( summary( 1 + checked, len( problems ) ) ) + "\n" )
+    return EXIT_FAILED if problems else EXIT_OK
 
 
 def run_reuse( copy, checkout, run_dir, base, out, since=None, shortlist_since=None ):
@@ -221,7 +172,7 @@ def run_gate( config, repo, gate, run_dir, ref="HEAD", base=None, lupin_root=Non
         - returns the gate's exit code
 
     Raises:
-        - RepoGateError when the gate is not listed for the repo, HEAD of the copy has no merge base with base, or docstring-presence has no source dirs
+        - RepoGateError when the gate is not listed for the repo, its `path` key names no folder here, HEAD of the copy has no merge base with base, or docstring-presence has no source dirs
         - NeedsetError when git does not know the commit or cannot make the worktree
         - CodeHealthSettingError naming the key for a bad or missing setting
     """
@@ -231,6 +182,9 @@ def run_gate( config, repo, gate, run_dir, ref="HEAD", base=None, lupin_root=Non
     gates = chs.merge_gates( config, repo )
     if gate not in gates: raise RepoGateError( f"{gate!r} is not in {chs.repo_key( repo, chs.MERGE_GATES_KIND )} ({', '.join( gates ) or 'blank'})" )
     checkout = chs.read_required_text( config, chs.repo_key( repo, chs.CHECKOUT_PATH_WORD ) )
+    if not os.path.isdir( checkout ):
+        raise RepoGateError( f"{checkout} is not a folder on this machine. {chs.repo_key( repo, chs.CHECKOUT_PATH_WORD )} holds the path inside the test server, "
+                             "so run this gate there, as the :8000 per-repo job" )
     run_dir  = pathlib.Path( run_dir )
     run_dir.mkdir( parents=True, exist_ok=True )
     copy     = run_dir / COPY_NAME

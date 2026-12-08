@@ -18,7 +18,8 @@
 # hooks from (core.hooksPath), and the states pfv_git_hook_status names for pre-commit and pre-push. A
 # hooks path that is not the checkout's own folder is itself a finding. A reference-transaction hook that
 # exists must be executable and carry its marker line; an absent one is not a finding, since this
-# repo's installer does not make it.
+# repo's installer does not make it. The Python half also reports a dangling code-health hook link in a
+# repository the job registry lists.
 #
 # Exit codes, each a different fact:
 #   0  clean, nothing printed

@@ -341,6 +341,29 @@ def _replace_file( path: str, lines: List[ str ] ) -> None:
         raise
 
 
+def remove_keys_from_disk( path: str, keys ) -> int:
+    """
+    Delete every line that defines one of the keys.
+
+    Requires:
+        - path names a writable configuration file; keys is a collection of key names
+
+    Ensures:
+        - each defining line of each key, in every section, is removed; every other byte is unchanged
+        - returns the number of lines removed, and writes nothing when there is none
+        - the replacement is atomic and taken under the write lock
+
+    Raises:
+        - OSError when the file cannot be read or replaced, or the lock fails
+    """
+    with config_write_lock.write_lock():
+        with open( path, "r", encoding="utf-8" ) as handle:
+            lines = handle.read().split( "\n" )
+        gone = { definition.index for key in keys for definition in find_definitions( lines, key ) }
+        if gone: _replace_file( path, [ line for index, line in enumerate( lines ) if index not in gone ] )
+        return len( gone )
+
+
 def write_bool_in_section( path: str, key: str, section: str, value: bool ) -> None:
     """
     Write true or false for key in one named section, adding the line there when it has none.

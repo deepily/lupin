@@ -93,10 +93,10 @@ class Account:
         params = { "message": message, "target_user": self.email, "sender_id": sender_id, "priority": priority, **extra }
         return requests.post( f"{self.server_url}/api/notify", params=params, headers={ "X-API-Key": self.notify_api_key }, timeout=30 )
 
-    def inbox( self ):
+    def notifications( self ):
         """Return this account's notifications as the API lists them."""
         response = requests.get( f"{self.server_url}/api/notifications/{self.user_id()}", headers=self.bearer(), timeout=10 )
-        assert response.status_code == 200, f"inbox failed: {response.status_code} {response.text}"
+        assert response.status_code == 200, f"notification list failed: {response.status_code} {response.text}"
         body = response.json()
         return body[ "notifications" ] if isinstance( body, dict ) else body
 

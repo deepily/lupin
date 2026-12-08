@@ -20,6 +20,7 @@ from cosa.repo.symindex.spec import SCRIPT_SUFFIXES, repo_keys, skipped, spec_fo
 from lupin_mcp.reuse_exit_gate import EXCLUDED_PREFIX, EXCLUDED_TOKEN, NO_CANDIDATE, unparsed_ruling_lines
 
 UNINDEXED_TOKEN  = "unindexed"                                      # the receipt and search token for a file outside the index
+LOCALS_MARK      = "<locals>"                                       # the index's mark of a function nested in a function
 KIND_PAIRS      = { "DUPLICATE": "REUSED", "EXTEND": "EXTENDED", "DISTINCT": "WROTE_NEW" }   # a ruling kind and the outcome kind that goes with it (reviewer skill, step 4)
 
 TEMPLATE_RECEIPT = "<receipt id>"                                   # the receipt slot of the skill's template line
@@ -193,7 +194,7 @@ def missing_outcome_refusals( added, outcomes, rulings ):
              for sym in added if sym not in with_outcome and not any( row[ "receipt" ] in with_outcome for row in rulings.get( sym, [] ) ) ]
 
 
-def missing_searched_refusals( rulings, searched, shortlists, search_candidates ):
+def missing_searched_refusals( rulings, searched, shortlists, search_candidates, root=None ):
     """
     Name the ruled definitions whose `SEARCHED` lines do not match the lookups they cite.
 
@@ -201,8 +202,11 @@ def missing_searched_refusals( rulings, searched, shortlists, search_candidates 
         - rulings is what reuse_exit_gate.parse_rulings returns; searched is what parse_searched returns, over the same added documents
         - shortlists is { receipt id: [ candidate ids ] or None }, what reuse_exit_gate.receipt_shortlist returns for the receipts the rulings cite
         - search_candidates is { search id: [ candidate ids ] }, the candidates each logged `record_search` call recorded
+        - root is the repository root, or None to exempt no definition
     Ensures:
         - a definition with no search under its symbol id is named once, as before; a `none` line counts as a search
+        - except that none is owed when every ruling on it cites `unindexed` and its `<file>#<name>` id cannot be searched
+        - that is a file the symbol index does not hold, or a name nested in a function (`<locals>`)
         - otherwise its shortlist is the union of the readable shortlists of the receipts its rulings cite, in order
         - each shortlisted candidate with no `SEARCHED` line under the symbol is named, so lines written only from a word-match search are refused
         - the ruled definition itself is never owed a line, since a receipt taken after the code landed can shortlist it
@@ -215,6 +219,8 @@ def missing_searched_refusals( rulings, searched, shortlists, search_candidates 
     for sym, rows in rulings.items():
         lines = searched.get( sym )
         if not lines:
+            path, mark, name = sym.partition( "#" )
+            if root is not None and mark and all( row[ "receipt" ] == UNINDEXED_TOKEN for row in rows ) and ( LOCALS_MARK in name or not is_indexed( path, root ) ): continue
             out.append( { "symbol": sym, "reason": f"{sym} has a RULING line and no SEARCHED line; the reviewer skill needs one per shortlisted candidate, or a `none` line for an empty search" } )
             continue
         cited = [ row[ "receipt" ] for row in rows if shortlists.get( row[ "receipt" ] ) is not None ]

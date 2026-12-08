@@ -8,12 +8,14 @@ pins:
 ---
 # Code-health commit gate
 
-The cheap commit gate that runs inside a repository Lupin onboarded. It lints the staged Dart and Markdown lines with Lupin's own rule modules. Lupin's own gate is [[doc-lint-gate]].
+The cheap commit gate that runs inside a repository Lupin onboarded. It lints the staged Dart, Markdown and Python docstring lines with Lupin's own rule modules. Lupin's own gate is [[doc-lint-gate]].
 
 ## What it does
 - The hook `src/code_health/hooks/pre-commit-chain.sh` runs `code_health.gate` with the repository root and the Lupin checkout that holds the script.
 - It uses the first Python that can load the gate: the checkout's `.venv`, the voice tools venv, then `python3`.
 - `main` runs the Dart and Markdown linters through `cli.run_linter --staged --strict`, each over the staged files of its kind. A kind with no staged file is not run.
+- `check_python` runs `python_findings` (the docstring linter less its waived lines) on staged `.py` lines. It also asks `docstring_presence.missing_docstrings` for each new function or class with no docstring. The repo's index settings decide which files.
+- `settings_of` reads the repo's settings from the Lupin checkout's INI file on disk.
 - The word list comes from the Lupin checkout, because the onboarded repo has none.
 - A Markdown line with a `doc-lint: waive` marker is dropped.
 - `scope_file_of` reads the repo's `external repo <name> markdown scope file` setting from the Lupin checkout's INI file on disk. A blank, absent or twice-defined key gives None.

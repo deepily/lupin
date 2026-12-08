@@ -16,6 +16,27 @@ Written 2026-09-30 for Rick's PR broadcast `0375db54`. At the time of writing, `
 **Timers from the 09-30 skeleton crew** (these clean themselves up; nothing to fold in): `stop-poke-restore-20260930` (dev and test, 17:00 EDT) and `ratio-gate-reenable-20260930` (test, 12:46 EDT).
 **Not mine and uncommitted in the main tree** (left alone): the phase6b `action_required` PNG baseline (dirty since 09-22) and María's three `src/rnd/v0.2.1/` docs (kill-switch design, console-tee plan, cascade handoff).
 
+## 📚 Decisions log 2026-12-07 (Cheech 🌿 `19288caf`, model tiers, answer judge, reuse ledger, experiment wording; crew Krishna, Tiffany, Tiberius, Sam, Chloé, all reaped with verified mementos; times Eastern)
+
+- 2026-12-07 — **Self-respin model** → **log only** (Rick, by card). A self-restarted manager reports its running model beside the INI's manager model. It never writes `~/.claude/settings.json`. Landed d7e4dbddf.
+- 2026-12-07 — **Shadow-audit limits** → **cap 10 rows, 10M tokens per drain** this week (Rick, by card). Landed da0475585.
+- 2026-12-07 — **Groq** → **remove `ConfirmationDialogue`**; **OpenAI** → **keep, guard the test server** (Rick, by card). Landed fbaed2e75.
+- 2026-12-07 — **Answer judge** → **adopt it for yes answers on a post-hoc line of 0.85**, after Rick's five walkthrough rulings. One gold label changed (`8733a836` to error). Measured: 34 of 40 real errors caught, 98 of 114 fine forecasts passed. Any report citing the judge says the line was set after the result. Rows d05b85be and bcaf9569 closed.
+- 2026-12-07 — **Reuse detection gates** → **drop all four** (Rick, by card). The 512 known answers of 23 November replaced the 400-case packet.
+- 2026-12-07 — **Jev ledger** → **record the unledgered spend and raise the limit to 3,330,000,000** (Rick, by card). Rick ran all three recordings himself, because auto mode refuses a seat's ledger write: 122,473,859 and 1,427,437,850 (both 20:36 to 20:54), then 141,139,965 (21:48). Spent 3,141,568,909 at 21:50. A live lookup with no pack size now refuses (be4acfcac).
+- 2026-12-07 — **Jev limit put-back mistake**: the 1.43B put-back sat below the 1.45B already spent, refusing every lookup from about 12:30 to 13:00. Rick restored 1.9B (45129f217), later raised to 3.33B.
+- 2026-12-07 — **Reuse experiment, the build-task phase** → **still wanted; no freeze yet; iterate on the plan**. Sign-in plus the notifications page, with both optional features. Wording comes from the legacy notifications client, keeping three stand-ins. The answer buttons copy legacy, Neither included, and the list is grouped by sender. A fresh Fable 5.2 session writes plan round 1, and the deadline is set after the pilot (Rick, cards, row c9000a20). Landed 264a15ef1.
+- 2026-12-07 — **Dart candidate stage** → **count verdict changes only**, recorded as post hoc. It gets the same treatment as Lupin, and Dart performance becomes its own later initiative (Rick, by card). Plan landed in 809819eea.
+- 2026-12-07 — **Job formatter** → **helpers may be shared** under the 2 August shared-code ruling (row 87812328) (Rick, by card).
+- **Open for Rick on 8 Dec**:
+  - The fourth re-score arm needs 21 cards ruled: 1 re-spin card and 20 principle cards, with ids in `io/write-ups/online-preference-learning/2026.12.07-retrospective-rescore/report.md`.
+  - The answer model family for any new validation draw.
+- **Owed on 8 Dec**:
+  - Mobile green days after the librarian's morning run (`0e41bfde`).
+  - Rows ba183a79 and d9058afa go to a fresh seat whose tool server has the refusal fix.
+  - Reuse gate's last pre-existing failure (`98aa75bb`).
+  - Plan round 1 for the experiment's build task (a fresh Fable 5.2 session).
+
 ## 📚 Decisions log 2026-12-02 (Cheech 🌿 `7dcf31d3`, answer judge and code health second repo; crew Rio, Clayton, Chloé, Krishna, John, all reaped with mementos; times Eastern)
 
 - 2026-12-02 — **Answer judge's next step** → **split the job**: a tagger labels the condition and code applies the rule (Rick, by card, morning). The full split then caught only 37 of 45, under the bar of 41.

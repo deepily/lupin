@@ -9,7 +9,7 @@ pins:
   - lupin_mcp.reuse_merge_gate.effective_base@4be5903d55
   - lupin_mcp.reuse_merge_gate.added_text_by_file@9ee8144d1c
   - lupin_mcp.reuse_merge_gate.added_definition_ids@1092b48b02
-  - lupin_mcp.reuse_merge_gate.run@9bd22c595b
+  - lupin_mcp.reuse_merge_gate.run@9a0e190ef7
   - lupin_mcp.reuse_merge_gate.summary@c915c6ed8e
   - lupin_mcp.reuse_merge_gate.main@f251770872
 ---

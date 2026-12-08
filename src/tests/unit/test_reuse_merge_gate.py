@@ -830,3 +830,15 @@ def test_a_shortlist_start_git_cannot_diff_is_not_checked_and_names_the_commit( 
     monkeypatch.setattr( mg, "added_text_by_file", lambda root, sha: None if sha == flip else real( root, sha ) )
     code, text = run( repo, data, tmp_path, "--since-merge-base", "--shortlist-since", flip )
     assert code == 3 and f"git could not diff {flip} against HEAD" in text and "Total Tests" not in text
+
+
+def test_the_gate_asks_no_searched_line_of_an_unindexed_ruling( repo, data, tmp_path ):
+    """The command passes its root down, for a type declaration and a nested local."""
+    ruling = "RULING {} :: DISTINCT it has no twin :: reuse-receipt: unindexed"
+    commit_doc( repo, "a.md", ruling.format( "web/a.d.ts#floor" ), ruling.format( "web/a.js#start.<locals>.stop" ), rulings=False )
+    code, text = run( repo, data, tmp_path )
+    assert code == 0 and "no SEARCHED line" not in text
+    commit_doc( repo, "b.md", ruling.format( "m.held" ), rulings=False )
+    code, text = run( repo, data, tmp_path )
+    assert code == 1 and "m.held has a RULING line and no SEARCHED line" in text
+

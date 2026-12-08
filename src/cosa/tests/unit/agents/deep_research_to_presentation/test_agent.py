@@ -390,10 +390,10 @@ class TestRunDeepResearch:
         agent = self._agent( lead_model="my-model", audience="beginner", audience_context="kids", debug=True )
         with graph.patcher(), patch( "cosa.utils.util.get_project_root", return_value="/proj" ):
             result = _run( agent._run_deep_research() )
-        kwargs = graph.modules[ "cosa.agents.deep_research.config" ].ResearchConfig.call_args.kwargs
-        assert kwargs[ "lead_model" ]       == "my-model"
-        assert kwargs[ "audience" ]         == "beginner"
-        assert kwargs[ "audience_context" ] == "kids"
+        config = graph.modules[ "cosa.agents.deep_research.config" ].ResearchConfig.from_config.return_value
+        assert config.lead_model       == "my-model"
+        assert config.audience         == "beginner"
+        assert config.audience_context == "kids"
         out = capsys.readouterr().out
         assert "[DR] Session name:" in out and "Storage backend:" in out
         assert result[ "cost" ] == 1.25
