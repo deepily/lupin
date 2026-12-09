@@ -5,7 +5,7 @@ pins:
   - lupin_cli.claude_code.hooks.lib.cc_notification_listener.read_self_rss_mb@9b99f68aad
   - lupin_cli.claude_code.hooks.lib.cc_notification_listener.read_proc_starttime@29fadc096c
   - lupin_cli.claude_code.hooks.lib.cc_notification_listener.owner_is_alive@98a34f4d6c
-  - lupin_cli.claude_code.hooks.lib.cc_notification_listener.CCNotificationListener@1b5b913fba
+  - lupin_cli.claude_code.hooks.lib.cc_notification_listener.CCNotificationListener@7233a926de
   - lupin_cli.claude_code.hooks.lib.cc_notification_listener.CCNotificationListener.run@4b82f66e1c
   - lupin_cli.claude_code.hooks.lib.cc_notification_listener.parse_args@54893ff674
   - lupin_cli.claude_code.hooks.lib.cc_notification_listener.main@042630e4cd
@@ -18,7 +18,7 @@ pins:
 # Session listener and the Anything else ask
 The background WebSocket listener for one Claude Code session, and the shared "Anything else?" prompt used when a session goes idle.
 ## What it does
-- `CCNotificationListener` receives `user_initiated_message` notices for its session. A human message is typed into the tmux pane, and a peer DM or owed answer is appended to a JSONL buffer.
+- `CCNotificationListener` receives `user_initiated_message` notices for its session. A human message is typed into the tmux pane, and a peer DM or owed answer is appended to a JSONL buffer. An answer nobody was waiting for arrives as a `notification_responded` event and is buffered as a late answer. The catch-up's `_format_answer_block` writes it: card id, question, answer and time.
 - `run` wraps the base listener in a restart loop. After the base gives up reconnecting, it waits and starts again until shutdown.
 - `parse_args` and `main` are the entry point the SessionStart hook spawns, with the session hash, buffer path and owner pid.
 - `read_proc_starttime` reads a process start-time from `/proc`. `owner_is_alive` compares it, so a recycled pid does not keep the listener alive.

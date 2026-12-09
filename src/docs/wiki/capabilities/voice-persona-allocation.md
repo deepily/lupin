@@ -11,7 +11,8 @@ pins:
   - lupin_mcp.persona_normalization.canonical_persona_key@2d2cdf3a9b
   - lupin_mcp.persona_normalization.normalize_for_match@49bc823e64
   - lupin_mcp.persona_normalization.persona_slug@b783b12a6b
-  - lupin_mcp.commons_persona_matcher.match_persona@62e4b1e574
+  - lupin_mcp.commons_persona_matcher.match_persona@9d0c3a1fca
+  - lupin_mcp.commons_persona_matcher.match_persona_exact@42b401d083
   - lupin_mcp.commons_llm_disambiguator.CommonsLlmDisambiguator.disambiguate@f7769725f8
 ---
 # Voice persona allocation
@@ -24,13 +25,12 @@ Each Claude Code session gets a named voice, so parallel sessions can be told ap
 - With no free name left in the random draw, a session gets the overflow persona (`cc session voice persona overflow name`, `arnold`). Declared-manager names are held out of that draw, so they can empty it before the pool is full. A second overflow session gets an "Extra N" persona with the lowest free N. A blank overflow name, or one with no voice id, counts as no overflow. With no overflow configured, `borrowed_persona_for_sid` picks by a sha256 of the session id, so a session borrows the same voice after a restart.
 - `routers.voice_persona` serves `GET /api/cosa-voice/voice-persona/pool`, `GET .../voice-persona/{session_id}` (reads the bridge, 404 if none), `POST .../{session_id}/allocate`, `POST .../{session_id}/release` and `POST .../sample`. `allocate` takes no request, a requested name, or a `persona_chain`.
 - `routers.speakerphone` serves `GET` and `POST /api/cosa-voice/speakerphone/{session_id}`. In solo mode an activation displaces other active sessions. In chorus mode it displaces none. The default is off in solo and on in chorus.
-- `match_persona` resolves a typed or spoken name to a candidate: mechanical match first, then the LLM disambiguator that `main.py` installs at startup.
+- `match_persona` resolves a typed or spoken name to a candidate: mechanical match first, then the LLM disambiguator that `main.py` installs at startup. A name containing `@`, such as `maria@test-vm`, is matched by `match_persona_exact` alone. So a name for another host is never guessed onto a local persona. `match_persona_exact` returns the first candidate equal to the input once both are normalised, else None. The VM message relay uses it too.
 
 ## Invariants
 - The bridge file is the single source of truth. There is no registry in memory, and the router holds one lock around the scan, pick and write.
 - `allocate` with no request returns the persona the session already holds. A requested name that is not in the pool answers 422. So does a request that sends both a name and a chain, and so does a chain with no elements. A name held by another session answers 409 and lists the free names. A chain used up without a `*` also answers 409. An empty or misconfigured pool answers 500, and so does a failed bridge write. A session with no bridge answers 404.
-- A `persona_chain` is tried in order and the first free name wins; `*` means any free name. A chain that runs out without `*` answers 409 and leaves the session without a persona. A chain never overrides an existing allocation.
-- `release` is idempotent: releasing an empty slot answers 200 with `released=False`.
+- A `persona_chain` is tried in order and the first free name wins; `*` means any free name. A chain that runs out without `*` answers 409 and leaves the session without a persona. A chain never overrides an existing allocation. `release` is idempotent: releasing an empty slot answers 200 with `released=False`.
 - Compare persona names with `canonical_persona_key`, never a bare `.lower()`: `María` and `Mr. Radio` become `maria` and `mr radio`. `normalize_for_match` is for typed text and gives `mrradio`. `persona_slug` is for file and topic names and gives `mr-radio`.
 - The disambiguator's answer must be in the active persona list, or the result is `None`.
 - `persona_key_backfill` rewrites stored persona values that are not canonical. It is a dry run unless `--apply` is passed, and a second run changes nothing.

@@ -3,7 +3,7 @@ capability: notification-delivery
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.rest.routers.notifications.notify_user@9bbf106fbe
-  - cosa.rest.routers.notifications.submit_notification_response@f5437dad6a
+  - cosa.rest.routers.notifications.submit_notification_response@40e084277f
   - cosa.rest.notification_fifo_queue.NotificationFifoQueue.push@a403944495
   - cosa.rest.notify_rate_limiter.check_notify_allowed@e189f2ade6
   - cosa.rest.notification_expiry_sweeper.sweep_once@ea08e4dc58
@@ -16,7 +16,7 @@ How a notification is created, queued, answered, expired and pushed to a phone. 
 
 ## What it does
 - `POST /api/notify` (`notify_user`) checks the per-sender rate limit, finds the target user and stores a row unless `persist` is false. With a live connection it pushes a `NotificationItem` onto the `NotificationFifoQueue`, which emits a WebSocket event. Without one, and with a `job_id` on the request, it tries that job's `cc-listener` session. Otherwise it answers `user_not_available` and queues nothing. `type` is one of task, progress, alert, custom or info (news that asks nothing of the reader), plus the internal types. A stored send's reply carries its row id as `notification_id` on every path. So a sender that shows its own message and a later history load show one entry.
-- A notification can ask for a response; `POST /api/notify/response` (`submit_notification_response`) records the answer. It stores a text answer exactly as typed, with no tag stripping. With `notification capture fields enabled` true, it also stores the request body's checked `input_route` beside the value.
+- A notification can ask for a response; `POST /api/notify/response` (`submit_notification_response`) records the answer. It stores a text answer exactly as typed, with no tag stripping. An answer no ask is waiting for is a late answer. Its `notification_responded` event carries a `job_id`, the question and the answered time. The `job_id` is the card's own, else the asking session's hash8, so the asking seat's listener gets it. A waiting ask has its own stream, so its event carries none of them. With `notification capture fields enabled` true, it also stores the request body's checked `input_route` beside the value.
 - The same route takes `dismissed: true` with no `response_value`, sent by the ✕. The row is expired with no default, no `responded_at` and a stored `response_value` whose `source` is `dismissed`. A waiting asker gets an error frame whose message is `dismissed`, and `notification_expired` is broadcast with `dismissed: true`. No outcome is recorded and no extractor is queued.
 - `notify_user` writes no forecast row for a review card, the principle learner's own question. With `prediction learner arm forecast ledger enabled` true it also stores the displayed arm's sibling row in the same commit. A card with no registered arm is written without its sibling.
 - After the forecast row is written, `notify_user` can start background tasks on the same loop. Each sits behind its own switch and none adds time to the card. The three-way challenger stores its stance in `prediction_log.three_way_shadow` for a yes/no ask. The context forecast job runs the Haiku baseline and, with its display switch on, sends `prediction_hint_updated`. The principles call and the Opus twins run quietly. All of them skip a review card and a card with a hint override. A failure to start one is printed and never fails the notify.
