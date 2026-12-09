@@ -61,7 +61,19 @@ from cosa.utils.vertex_env import (
 )
 
 
-PER_MODEL_REGION_PATTERN = re.compile( rb"VERTEX_REGION_CLAUDE_[A-Z0-9_]+" )
+# Claude Code 2.1.339 stores strings back to back, so a name is read by its shape and not by
+# where its run of capitals ends. A run that does not fit the shape is taken whole, so a new
+# family or suffix is reported as unguarded. A suffix glued on with no underscore is not seen.
+PER_MODEL_REGION_PATTERN = re.compile(
+    rb"VERTEX_REGION_CLAUDE_(?:"
+    rb"(?:(?:\d+(?:_\d+)*_(?:HAIKU|SONNET|OPUS))|(?:(?:HAIKU|FABLE|MYTHOS)(?:_\d+)+))(?!_)"
+    rb"|[A-Z0-9_]+)"
+)
+
+# Guarded names the binary honors but does not always store as text of their own.
+NOT_ALWAYS_STORED = {
+    "VERTEX_REGION_CLAUDE_FABLE_5": "8 Dec 2026, local stand-in: claude-fable-5 took this region on 2.1.337 and 2.1.340; 2.1.340 stores no such string",
+}
 
 
 def _resolve_claude_binary():
@@ -174,7 +186,7 @@ def _assert_tuple_matches_binary( binary_path, guarded ):
     version = _resolve_claude_version( binary_path )
 
     unguarded = actual - guarded
-    phantom   = guarded - actual
+    phantom   = guarded - actual - set( NOT_ALWAYS_STORED )
 
     assert not unguarded, (
         f"{binary_path} [{version}] honors per-model region overrides that vertex_env.py DOES "
@@ -227,6 +239,41 @@ def test_the_scrape_finds_keys_in_a_synthetic_binary( tmp_path ):
     found = _scrape_per_model_region_overrides( fake )
 
     assert found == { "VERTEX_REGION_CLAUDE_4_8_OPUS", "VERTEX_REGION_CLAUDE_5_OPUS" }
+
+
+def test_names_stored_back_to_back_are_read_one_at_a_time( tmp_path ):
+    """The 2.1.339 layout: a name runs straight into the next name or into unrelated text."""
+    glued = tmp_path / "glued-claude"
+    glued.write_bytes(
+        b"VERTEX_REGION_CLAUDE_4_7_OPUSVERTEX_REGION_CLAUDE_5_OPUSCLOUDSDK_PROXY_TYPE "
+        b"VERTEX_REGION_CLAUDE_FABLE_5_1VERTEX_REGION_CLAUDE_3_5_HAIKU "
+        b"VERTEX_REGION_CLAUDE_HAIKU_4_5NPM_CONFIG_HTTP_PROXY VERTEX_REGION_CLAUDE_\\w+|x"
+    )
+
+    assert _scrape_per_model_region_overrides( glued ) == {
+        "VERTEX_REGION_CLAUDE_4_7_OPUS",  "VERTEX_REGION_CLAUDE_5_OPUS",
+        "VERTEX_REGION_CLAUDE_FABLE_5_1", "VERTEX_REGION_CLAUDE_3_5_HAIKU",
+        "VERTEX_REGION_CLAUDE_HAIKU_4_5",
+    }
+
+
+@pytest.mark.parametrize( "name", [ "VERTEX_REGION_CLAUDE_OPUS_6", "VERTEX_REGION_CLAUDE_5_SONNET_V2", "VERTEX_REGION_CLAUDE_FABLE_5_X" ] )
+def test_a_name_of_an_unknown_shape_is_reported_as_unguarded( tmp_path, name ):
+    """A new family or suffix must not be cut down to a name that is already guarded."""
+    fake = _fake_binary( tmp_path, list( PER_MODEL_REGION_OVERRIDES ) + [ name ] )
+
+    with pytest.raises( AssertionError, match="DOES NOT GUARD" ) as exc:
+        _assert_tuple_matches_binary( fake, set( PER_MODEL_REGION_OVERRIDES ) )
+
+    assert name in str( exc.value )
+
+
+def test_only_the_stated_exceptions_may_be_missing_from_the_binary( tmp_path ):
+    """Each exception is a guarded name, and a binary without exactly those names passes."""
+    assert set( NOT_ALWAYS_STORED ) <= set( PER_MODEL_REGION_OVERRIDES )
+    fake = _fake_binary( tmp_path, [ key for key in PER_MODEL_REGION_OVERRIDES if key not in NOT_ALWAYS_STORED ] )
+
+    _assert_tuple_matches_binary( fake, set( PER_MODEL_REGION_OVERRIDES ) )
 
 
 def test_the_drift_guard_goes_red_when_the_binary_ships_an_unguarded_override( tmp_path ):
