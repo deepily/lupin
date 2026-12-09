@@ -215,6 +215,8 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 
 **Code reuse review**: [**Missing cron lines reading (2026-12-08)**](v0.2.6/2026.12.08-vm-hand-steps-reuse-review.md) — row `65cf5aec`. Ruling and outcome line for one new Python definition.
 
+**Code reuse review**: [**The daily dev-to-VM message test (2026-12-08)**](v0.2.6/2026.12.08-vm-dm-daily-check-reuse-review.md) — row `0788733b`. Rulings and outcome lines for six new Python definitions.
+
 **Code reuse review**: [**Dev-to-VM DMs, step 1: the server rule (2026-12-07)**](v0.2.6/2026.12.07-dev-to-vm-dm-step1-reuse-review.md) — row `3529bce2`. Rulings and outcome lines for the eight new definitions.
 
 **Code reuse review**: [**One writer for a single session-bridge field (2026-11-30)**](v0.2.5/2026.11.30-bridge-single-field-writer-reuse-review.md) — row `951be672`. The outcome line for `set_bridge_field`.

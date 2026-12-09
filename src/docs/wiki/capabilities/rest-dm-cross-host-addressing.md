@@ -25,6 +25,7 @@ A DM server resolves only seats on its own host. An address such as `maria@test-
 - `relay_state_path` names the relay's state file under the fleet data root, for its writer and every reader. `read_relay_entry` returns what the relay recorded about one message id, or None, and never raises. The `dm_status` tool reads through it.
 - `get_dm_relay_capability`, `GET /api/dm/relay-capability`, returns `host_label` and `rule_version`. The relay reads it before posting.
 - A send from the relay mailbox tag skips the DM tutor, because the sending host already ran its own.
+- The job `vm-dm-daily-check` (`python -m lupin_mcp.vm_dm_daily_check`) tests the whole path daily at 10:30. It sends to a made-up name on `test-vm` and expects `recipient_not_found` within five minutes, else alerts. It ships switched off, and a person installs its cron line with `PYTHONPATH=src python -m lupin_mcp.cron_generate --only vm-dm-daily-check --install`.
 
 ## Don't
 - Don't let a qualified address reach the persona guesser. It could match `maria@test-vm` to a local `maria`.
