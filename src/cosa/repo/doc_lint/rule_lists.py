@@ -1,4 +1,5 @@
 # Frozen at 521f36f09, ruling b42eb0de (Rick, 2026-09-30): any change to the list contents needs his word.
+# EST and EDT are in the caps exceptions on his word, row 0beb34e1.
 """
 Frozen lists for the docstring and markdown linters (documentation-standard plan).
 
@@ -15,12 +16,13 @@ import re
 # Rule 4: an ALL-CAPS word is emphasis when its lowercase form is an English word (measured
 # against the vendored word list, see word_list.py). Acronyms such as JSON or LLM are not words,
 # so they need no list. This set holds only the dictionary words that are also conventional
-# acronyms, HTTP verbs or git refs, which the word-list test would wrongly flag. A token with an
+# acronyms, time zones, HTTP verbs or git refs, which the word-list test would wrongly flag. A token with an
 # underscore (LUPIN_ROOT), a digit, a hyphen neighbour (D6-STRICT) or a quote or backtick around
 # it is exempt by predicate.
 CAPS_WORD_EXCEPTIONS = frozenset( [
     "ID", "IDS", "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "NULL", "MM", "DD", "RAM",
     "REST", "KISS", "TODO", "FIFO", "ANN", "OOM", "ORM", "SHA", "CWD", "DOM", "PEFT", "LORA", "CC", "CRUD",
+    "EST", "EDT",
 ] )
 # Spans where a capitalised word is quoted, not emphasised: "ALLOW", 'KISS', `CODE`.
 QUOTED_SPAN_REGEX = re.compile( r"\"[^\"\n]*\"|(?<![\w])'[^'\n]*'(?![\w])|`[^`\n]*`" )

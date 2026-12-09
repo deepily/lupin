@@ -81,6 +81,11 @@ def test_caps_words_keeps_dictionary_acronym_exceptions_off_the_list():
     assert mc.caps_words( "the ID and GET and NULL", frozenset( { "id", "get", "null", "the", "and" } ) ) == []
 
 
+def test_caps_words_passes_the_eastern_time_zones_and_still_flags_emphasis():
+    words = frozenset( { "est", "edt", "not" } )
+    assert mc.caps_words( "at 9 pm EST or EDT, NOT later", words ) == [ "NOT" ]
+
+
 def test_caps_words_at_text_edges_and_single_quoted_span():
     assert mc.caps_words( "NOT", WORDS ) == [ "NOT" ]
     assert mc.caps_words( "it's 'NEVER' done NOT", WORDS ) == [ "NOT" ]
@@ -93,6 +98,7 @@ def test_caps_words_skips_hyphenated_compounds_but_not_a_standalone_word():
 def test_caps_words_reads_the_vendored_list_when_none_is_given():
     wl.configure_root( __import__( "cosa.utils.util", fromlist=[ "x" ] ).get_project_root() )
     assert mc.caps_words( "NOT a JSON value" ) == [ "NOT" ]
+    assert mc.caps_words( "9 pm EST, 10 pm EDT, NOT later" ) == [ "NOT" ]
 
 
 def test_blank_code_keeps_line_numbers_and_removes_fenced_and_doctest_blocks():
