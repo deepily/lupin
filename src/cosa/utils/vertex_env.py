@@ -153,9 +153,9 @@ VERTEX_REGION_CERTIFICATIONS = {
 # configuration teaches people to disable guards (C4, one bucket over). Only DRIFT IN THE KEYS
 # is an error; a drift in the version number is merely news.
 PER_MODEL_REGION_OVERRIDES_CALIBRATION = {
-    "cc_version" : "2.1.323",
-    "harvested"  : "2026-11-13",
-    "instrument" : "strings $(readlink -f $(which claude)) | grep -oE 'VERTEX_REGION_CLAUDE_[A-Z0-9_]+'",
+    "cc_version" : "2.1.340",
+    "harvested"  : "2026-12-08",
+    "instrument" : "strings $(readlink -f $(which claude)) | grep -oP 'VERTEX_REGION_CLAUDE_(?:\\d+(?:_\\d+)*_(?:HAIKU|SONNET|OPUS)|(?:HAIKU|FABLE|MYTHOS)(?:_\\d+)+)' | sort -u",
 }
 
 # HOW THIS STAYS CALIBRATED — and why the stamp above is provenance, not the
@@ -195,6 +195,11 @@ PER_MODEL_REGION_OVERRIDES_CALIBRATION = {
 # .322 and .323; the new key is absent from .319 and present in .321, .322 and .323 (2.1.320 is
 # not on disk, so the entry says "present by"). 21 keys against 20 guarded, exactly one
 # unguarded and no phantom. Key added first, stamp moved second.
+#
+# Moved again on 8 December 2026 (row fb184c29): Claude Code 2.1.339 began storing strings back
+# to back, so the old instrument returned names glued to their neighbours. The instrument now reads
+# a name by its shape. 2.1.340 gives 20 of the 21 guarded names and no new one. FABLE_5 is not
+# stored on its own there but is still honored; the test file states that exception.
 #
 # ⚠️ AN ENTRY'S COMMENT SAYS "present by", NOT "added in", AND THE DIFFERENCE IS A
 # CLAIM NOBODY HERE CAN MAKE. A harvest reads the versions that happen to be ON
