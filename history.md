@@ -8,6 +8,17 @@
 >
 > **Measure it, never quote this line**: `python3 -c "import io;n=len(io.open('history.md',encoding='utf-8').read());print(f'{n/4/1000:.1f}k tokens')"` · thresholds **17k WARNING · 19k CRITICAL · 25k limit**.
 
+## 2026.12.08 - Session 1b054b95 (Mr. Radio 🦉, build manager; crew Rio and Maya, reaped with verified mementos) | VM deploy auto-installs, daily dev-to-VM message test, red tests fixed, VM ticket help line
+
+On wip-v0.2.6-2026.12.06-dev-to-test-integrations, ending at 77548653f. Not pushed.
+- **VM deploys auto-install the agent SDK and Node packages (row 65cf5aec, done):** Rio's chain, merged as 5e4aec579. Census 2,633 passed, 0 failed.
+- **Daily dev-to-VM message test (0788733b, done):** Rio's check sends a DM to a made-up name on the VM. The refusal must come back within 5 minutes, or Rick is alerted. Merged as e27771f2f, and the real run passed. Shipped switched off; Rick installs the cron line and switches it on.
+- **Four red unit tests fixed (fb184c29, done):** Maya's fixes, plus the venv declaration for the cron lines test, merged as 2d3b6d8ea. The full unit tier at 77548653f gave 52,756 passed, 0 failed.
+- **VM ticket 45a69c88 (dev copy 4a531ad1, done):** the help text for the memento check now says why the setting is false. Merged as 77548653f; it reaches the VM at the 9 Dec 10:00 promotion.
+- **VM Run now (6136f517, done):** stays hidden on the VM, by Rick's choice.
+- **Still open:** Row c2eb0a11 asks whether a VM switch flip survives a deploy, read at the 9 Dec 10:00 promotion. Row a6d74da7 waits for the first live close made on the VM first. Row b6f06600 is chased on 9 Dec at 10:30.
+- **Ruling:** fixing red tests on the working branch is the manager's call and needs no approval from Rick (saved to memory).
+
 ## 2026.12.07 - Session 2d81425b (Mr. Radio 🦉, build manager; crew Rio, Rachel, John, mementos on disk) | Dev-to-VM messages through the rollout, VM code-health jobs, VM switch flips, notification UI cleanup
 
 On wip-v0.2.6-2026.12.06-dev-to-test-integrations. VM ends the night on 11b0fe9fc (John, 22:30: SDK 0.2.190, lists dev as a remote host, memento check false).
