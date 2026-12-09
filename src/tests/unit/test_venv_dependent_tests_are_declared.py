@@ -269,6 +269,11 @@ DETECTED_BUT_DOES_NOT_BREAK = {
         "suffix that no built argv or environment value may end with. Neither reads this tree's `.venv`. "
         "Measured in the same three-arm run as `test_code_health_gate.py`: 21 passed with, 21 passed without, "
         "21 passed with again.",
+    "test_cron_generate_missing.py":
+        "one `.venv/bin/python` is a stub the helper `_dev` writes into its own tmp_path tree, and the other is the "
+        "expected text of the install command. Neither reads this tree's `.venv`. Measured both ways on 8 December "
+        "2026 at 223fcc853, the `.venv` symlink removed and restored, the interpreter pinned to the main checkout: "
+        "13 passed with, 13 passed without, 13 passed with again.",
 }
 
 KNOWN_VENV_PATH_BUILDERS = BREAKS_WITHOUT_VENV | set( DETECTED_BUT_DOES_NOT_BREAK )
