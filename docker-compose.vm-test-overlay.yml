@@ -164,6 +164,8 @@ services:
         bind: { create_host_path: false }
     environment:
       LUPIN_ROOT: /var/lupin
+      # The image has no .git, so sender_id would guess "src" from the path (row 4eaa3c32). Name it.
+      LUPIN_PROJECT_NAME: lupin
       LUPIN_ENV: testing
       LUPIN_SERVER_PORT: "8000"
       LUPIN_CONFIG_MGR_CLI_ARGS: "config_path=/src/conf/lupin-app.ini splainer_path=/src/conf/lupin-app-splainer.ini config_block_id=Lupin:+Testing"

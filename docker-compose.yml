@@ -360,6 +360,8 @@ services:
       - ~/.claude/plans:/var/external-claude/plans:ro
     environment:
       LUPIN_ROOT: /var/lupin
+      # The image has no .git, so sender_id would guess "src" from the path (row 4eaa3c32). Name it.
+      LUPIN_PROJECT_NAME: lupin
       LUPIN_ENV: development
       # FCM wake-ups (row 9b366409): firebase_admin needs the project with USER credentials.
       # Never a literal — it outranks ANTHROPIC_VERTEX_PROJECT_ID and could bill the wrong
@@ -697,6 +699,8 @@ services:
       - ~/.claude/plans:/var/external-claude/plans:ro
     environment:
       LUPIN_ROOT: /var/lupin
+      # The image has no .git, so sender_id would guess "src" from the path (row 4eaa3c32). Name it.
+      LUPIN_PROJECT_NAME: lupin
       LUPIN_ENV: testing
       # Option A for main.py (row e1a36bb4): "1" runs the server under `coverage run`. Env resolves at
       # container CREATE, so turning it on or off needs `up -d --force-recreate lupin-rest-test`.
