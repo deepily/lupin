@@ -116,7 +116,7 @@ def test_the_dev_test_preflight_runs_the_reading():
 ] )
 def test_the_vm_preflight_block_reports_each_answer_as_a_warning( answer, rc, tag, words ):
     text  = open( f"{ROOT}/src/scripts/preflight-vm.sh", encoding="utf-8" ).read()
-    block = text[ text.index( "# B18 " ):text.index( "# B12. Row" ) ]
+    block = text[ text.index( "# B18 " ):text.index( "# B19 " ) ]
     stubs = ( f"pfv_missing_cron_lines() {{ [ \"$3\" = --other-repos ] || return 9; printf '%s' '{answer}'; return {rc}; }}\n"
               'report() { printf "%s %s %s | %s\\n" "$1" "$2" "$3" "${4:-}"; }\ncron_py=OK:/venv/bin/python; REPO_ROOT=/srv/lupin\n' )
     done = subprocess.run( [ "bash", "-c", stubs + block ], capture_output=True, text=True, timeout=30 )
