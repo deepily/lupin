@@ -173,11 +173,11 @@ def test_configure_agy_refuses_a_binary_that_reports_no_version( agy_bin ):
     assert mt.TRANSPORT == "claude"
 
 
-@pytest.mark.parametrize( "version", [ "1.2.17", "1.5.27", "9.9.9" ] )
+@pytest.mark.parametrize( "version", [ "1.2.17", "1.5.28", "9.9.9" ] )
 def test_configure_agy_refuses_a_version_whose_shapes_were_never_read( agy_bin, version ):
     fake = FakeAgy( version=version )
 
-    with pytest.raises( ValueError, match=f"reports version '{re.escape( version )}', whose output shapes have not been read; known versions: 1.5.25, 1.5.26" ):
+    with pytest.raises( ValueError, match=f"reports version '{re.escape( version )}', whose output shapes have not been read; known versions: 1.5.25, 1.5.26, 1.5.27" ):
         mt.configure_agy( agy_bin, runner=fake )
 
     assert mt.TRANSPORT == "claude"
@@ -185,7 +185,7 @@ def test_configure_agy_refuses_a_version_whose_shapes_were_never_read( agy_bin, 
     assert fake.calls   == []
 
 
-@pytest.mark.parametrize( "version", [ "1.5.25", "1.5.26" ] )
+@pytest.mark.parametrize( "version", [ "1.5.25", "1.5.26", "1.5.27" ] )
 def test_configure_agy_accepts_each_known_version( agy_bin, version ):
     binding = mt.configure_agy( agy_bin, runner=FakeAgy( version=version ) )
 
