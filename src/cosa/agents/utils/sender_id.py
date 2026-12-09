@@ -20,6 +20,9 @@ from pathlib import Path
 from typing import Optional
 
 
+# A deployment with no .git (a container image) names its project here instead of being guessed.
+PROJECT_NAME_ENV_VAR = "LUPIN_PROJECT_NAME"
+
 # Short-name aliases applied after basename resolution.
 # Preserves legacy canonical short names (e.g. "plan" for "planning-is-prompting")
 # so sender_id routing stays stable across the substring->walk-up refactor.
@@ -179,6 +182,9 @@ def detect_project() -> str:
           src/lupin-mobile returns that repo's name, not the parent's —
           submodule gitlinks are not treated as worktrees
         - Normal repos (.git is a directory) keep a zero-subprocess fast path
+        - A non-blank `LUPIN_PROJECT_NAME` environment variable wins, with no walk
+          and no guess. A container image has no `.git`, so its compose service
+          names the project here
         - Falls back to basename of cwd if no .git ancestor is found, and says
           so on stderr
         - Applies _PROJECT_ALIASES for legacy short names (e.g.
@@ -187,6 +193,10 @@ def detect_project() -> str:
     Returns:
         str: Detected project name
     """
+    explicit = os.environ.get( PROJECT_NAME_ENV_VAR, "" ).strip().lower()
+    if explicit:
+        return _PROJECT_ALIASES.get( explicit, explicit )
+
     return detect_project_for_path( os.getcwd() )
 
 

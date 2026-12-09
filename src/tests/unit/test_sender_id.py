@@ -564,3 +564,76 @@ class TestResolveProjectForPath:
         unresolvable = str( tmp_path / "seat-x" )
         assert resolve_project_for_path( unresolvable ) is None
         assert detect_project_for_path( unresolvable ) == "seat-x"
+
+
+class TestExplicitProjectFromEnvironment:
+    """
+    The deployment names its project in `LUPIN_PROJECT_NAME` instead of being guessed.
+
+    A container image has no `.git`, so the walk-up found nothing and the guess was "src".
+    Every caller reaches the name through `detect_project()`, so one place serves all of them.
+    """
+
+    def test_env_name_wins_over_a_guess( self, tmp_path, monkeypatch, capsys ):
+        monkeypatch.setenv( "LUPIN_PROJECT_NAME", "lupin" )
+        bare = tmp_path / "src"
+        bare.mkdir()
+        with patch( "os.getcwd", return_value=str( bare ) ):
+            assert detect_project() == "lupin"
+        assert capsys.readouterr().err == "", "an explicit name must not print the UNRESOLVED PROJECT guess"
+
+    def test_env_name_is_lowercased_and_aliased( self, monkeypatch ):
+        monkeypatch.setenv( "LUPIN_PROJECT_NAME", "Planning-Is-Prompting" )
+        assert detect_project() == "plan"
+
+    def test_blank_env_name_is_treated_as_unset( self, tmp_path, monkeypatch, capsys ):
+        monkeypatch.setenv( "LUPIN_PROJECT_NAME", "   " )
+        bare = tmp_path / "src"
+        bare.mkdir()
+        with patch( "os.getcwd", return_value=str( bare ) ):
+            assert detect_project() == "src"
+        assert "UNRESOLVED PROJECT" in capsys.readouterr().err
+
+    def test_unset_env_keeps_the_announced_guess( self, tmp_path, monkeypatch, capsys ):
+        monkeypatch.delenv( "LUPIN_PROJECT_NAME", raising=False )
+        bare = tmp_path / "seat-x"
+        bare.mkdir()
+        with patch( "os.getcwd", return_value=str( bare ) ):
+            assert detect_project() == "seat-x"
+        assert "UNRESOLVED PROJECT" in capsys.readouterr().err
+
+    def test_build_sender_id_uses_env_name( self, tmp_path, monkeypatch, capsys ):
+        monkeypatch.setenv( "LUPIN_PROJECT_NAME", "lupin" )
+        bare = tmp_path / "src"
+        bare.mkdir()
+        with patch( "os.getcwd", return_value=str( bare ) ):
+            assert build_sender_id( "deep.research" ) == "deep.research@lupin.deepily.ai"
+        assert capsys.readouterr().err == ""
+
+    def test_explicit_project_argument_still_beats_env( self, monkeypatch ):
+        monkeypatch.setenv( "LUPIN_PROJECT_NAME", "lupin" )
+        assert build_sender_id( "swe.lead", project="other" ) == "swe.lead@other.deepily.ai"
+
+    def test_strict_resolver_ignores_env( self, tmp_path, monkeypatch ):
+        """The strict resolver answers for a path, never from the server's own name."""
+        monkeypatch.setenv( "LUPIN_PROJECT_NAME", "lupin" )
+        assert resolve_project_for_path( tmp_path / "nowhere" ) is None
+
+
+class TestEveryContainerServiceNamesItsProject:
+    """Each compose service that sets LUPIN_ROOT must also name its project."""
+
+    def test_each_compose_service_with_lupin_root_names_project( self ):
+        import yaml
+        root  = Path( __file__ ).resolve().parents[3]
+        found = 0
+        for name in [ "docker-compose.yml", "docker-compose.cloud-gpu.yml", "docker-compose.vm-test-overlay.yml" ]:
+            data = yaml.safe_load( ( root / name ).read_text() )
+            for svc, spec in ( data.get( "services" ) or {} ).items():
+                env = spec.get( "environment" )
+                if isinstance( env, list ):
+                    env = dict( e.split( "=", 1 ) for e in env if "=" in e )
+                if env and "LUPIN_ROOT" in env and env[ "LUPIN_ROOT" ] == "/var/lupin":
+                    found += 1
+                    assert env.get( "LUPIN_PROJECT_NAME" ) == "lupin", f"{name}:{svc} guesses its project"
+        assert found >= 4, f"expected the four known /var/lupin services, saw {found}"
