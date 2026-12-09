@@ -203,6 +203,8 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 
 **Code reuse review**: [**After-deploy check of the context tick (2026-12-08)**](v0.2.6/2026.12.08-context-tick-check-reuse-review.md) — row `f2ba07b9`. Rulings and outcome lines for three new Python definitions and one shell function.
 
+**Spec**: [**Brief for Maria: the kernel docstring burn-down through AGY on the test VM, revision 2.3 (2026-12-09)**](v0.2.6/2026.12.09-maria-agy-burn-down-brief-rev-2-3.md) — row `b6f06600`. The setup, the batch and the stop rules, with the checks run from Lupin's own modules.
+
 **Code reuse review**: [**The created time on a task row (2026-12-08)**](v0.2.6/2026.12.08-task-row-created-time-reuse-review.md) — row `43b5d3d0`. Rulings and outcome lines for five new definitions.
 
 **Code reuse review**: [**One shared date helper for task rows (2026-12-08)**](v0.2.6/2026.12.08-row-stamp-shared-helper-reuse-review.md) — row `10cafac5`. Rulings and outcome lines for two new definitions.
@@ -290,7 +292,7 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 
 **Code reuse review**: [**The onboarder fixes from the rehearsal on the kernel copy (2026-12-07)**](v0.2.6/2026.12.07-onboarding-rehearsal-reuse-review.md) — row `4172e89b`. The outcome lines for the three new functions.
 
-**Code reuse review**: [**The onboarder's two parts and the cron generator's absent-checkout skip (2026-12-05)**](v0.2.5/2026.12.05-onboarder-split-and-cron-skip-reuse-review.md) — row `b6f06600`. The outcome lines for the eight new functions of step A2.
+**Code reuse review**: [**The onboarder's two parts and the cron generator's absent-checkout skip (2026-12-05)**](v0.2.5/2026.12.05-onboarder-split-and-cron-skip-reuse-review.md) — row `b6f06600`. The outcome lines for the eight new functions of step A2, and for the fifteen definitions of the docstring burn-down modules (2026-12-09).
 
 **Code reuse review**: [**The model-tier resolver and the spawn path's tier lookup (2026-12-07)**](v0.2.6/2026.12.07-model-tier-resolver-reuse-review.md) — row `e569ab55`. The rulings and outcome lines for the five phase-1 definitions the reuse gate refused at `20584e86e`.
 
