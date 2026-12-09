@@ -1369,6 +1369,36 @@
       "cron_managed": true,
       "cron_log": "{home}/.lupin/logs/vm-dm-relay.log",
       "cron_tag": "vm-dm-relay"
+    },
+    {
+      "job": "vm-dm-daily-check",
+      "enabled_key": "cron job vm-dm-daily-check enabled",
+      "catalog": "L37",
+      "title": "Daily test VM message test",
+      "description": "Each morning this sends one test message to a made-up name on the cloud test machine and waits for that machine to refuse it. When no refusal comes back within five minutes, it alerts Rick and says where the message stopped.",
+      "owner": "mr-radio",
+      "schedule": [
+        {
+          "cron": "30 10 * * *"
+        }
+      ],
+      "summary_path": "{root}/io/jobs/vm-dm-daily-check/job-summary.json",
+      "clean_exit_codes": [
+        0,
+        4
+      ],
+      "run": {
+        "argv": [
+          "{python}",
+          "-m",
+          "lupin_mcp.vm_dm_daily_check"
+        ],
+        "env": {}
+      },
+      "owner_confirmed": false,
+      "cron_managed": true,
+      "cron_log": "{home}/.lupin/logs/vm-dm-daily-check.log",
+      "cron_tag": "vm-dm-daily-check"
     }
   ]
 }
