@@ -35,7 +35,7 @@ EXPECTED     = "recipient_not_found"
 EXIT_PASS, EXIT_TOLD, EXIT_ALERT_LOST, EXIT_VM_OFF = 0, 2, 3, 4
 
 
-def vm_stopped( environ, root, runner ):
+def read_vm_stopped( environ, root, runner ):
     """
     Say whether the test VM's instance is stopped or suspended.
 
@@ -76,12 +76,12 @@ def send_probe( server, call ):
     return None, f"HTTP {status}{named}"
 
 
-def settled( entry ):
+def has_final_answer( entry ):
     """Ensures: True once the ledger entry holds the VM's final word: refused or stored."""
     return entry is not None and ( "failed" in entry or entry[ "rung" ] >= 2 )
 
 
-def judge( entry ):
+def judge_entry( entry ):
     """
     Read the relay's ledger entry for the probe once the wait is over.
 
@@ -106,7 +106,7 @@ def judge( entry ):
     return f"it is still pending after {minutes} minutes: the relay holds it but has not sent it to the VM"
 
 
-def report( problem, notify, environ, out ):
+def send_alert( problem, notify, environ, out ):
     """
     Send Rick the alert for one failed run.
 
@@ -148,29 +148,31 @@ def main( argv=None, out=None, environ=None, call=relay.call_api, runner=subproc
     if entry_fn is None:
         entry_fn = lambda message_id: read_relay_entry( message_id, relay_state_path( root ) )
 
-    def vm_off():
+    def report_vm_off():
+        """Ensures: prints that the VM is off and returns EXIT_VM_OFF."""
         out.write( f"{JOB}: VM off, so the message path was not tested\n" )
         return EXIT_VM_OFF
 
-    if vm_stopped( environ, root, runner ): return vm_off()
+    if read_vm_stopped( environ, root, runner ): return report_vm_off()
     key = dev_key or load_outbound_api_key()
     if key is None:
-        return report( f"the send was refused on dev: {outbound_key_failure_detail( copier.DEV_API_BASE )}", notify, environ, out )
+        return send_alert( f"the send was refused on dev: {outbound_key_failure_detail( copier.DEV_API_BASE )}", notify, environ, out )
     message_id, refusal = send_probe( ( copier.DEV_API_BASE, key ), call )
     if message_id is None:
-        return report( f"the send was refused on dev: {refusal}", notify, environ, out )
+        return send_alert( f"the send was refused on dev: {refusal}", notify, environ, out )
 
-    def answered():
+    def read_answer():
+        """Ensures: returns the ledger entry once it holds the final answer, else None."""
         entry = entry_fn( message_id )
-        return entry if settled( entry ) else None
+        return entry if has_final_answer( entry ) else None
 
-    entry   = poll_until( answered, WAIT_SECONDS, POLL_SECONDS, sleep=sleep, clock=clock ) or entry_fn( message_id )
-    problem = judge( entry )
+    entry   = poll_until( read_answer, WAIT_SECONDS, POLL_SECONDS, sleep=sleep, clock=clock ) or entry_fn( message_id )
+    problem = judge_entry( entry )
     if problem is None:
         out.write( f"{JOB}: pass: {message_id} came back refused: {entry[ 'failed' ]}\n" )
         return EXIT_PASS
-    if vm_stopped( environ, root, runner ): return vm_off()
-    return report( problem, notify, environ, out )
+    if read_vm_stopped( environ, root, runner ): return report_vm_off()
+    return send_alert( problem, notify, environ, out )
 
 
 if __name__ == "__main__":  # pragma: no cover - thin process entry, main() is tested
