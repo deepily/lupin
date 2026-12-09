@@ -9,7 +9,7 @@ pins:
   - cosa.rest.job_service.assess_target@49c4e5aadf
   - cosa.rest.job_service.worst@7295d96237
   - cosa.rest.job_service.assess_job@3f0f3b8c6c
-  - cosa.rest.job_service.build_response@22d0eb1b20
+  - cosa.rest.job_service.build_response@489f642444
 ---
 # Jobs service: assessing every job
 

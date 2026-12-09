@@ -7,7 +7,7 @@ pins:
   - cosa.rest.job_service.paths_of@6a2f351cb1
   - cosa.rest.job_service.run_command@91cacaadde
   - cosa.rest.job_service.bootstrap_env@2e2542fcf4
-  - cosa.rest.job_service.run_now@e3e877f681
+  - cosa.rest.job_service.run_now@6d921f1681
   - cosa.rest.job_service.send_to_host@2775171871
   - cosa.rest.job_service.target_folders@dada6c55d5
   - cosa.rest.job_service.on_host_block@c8d43f159e

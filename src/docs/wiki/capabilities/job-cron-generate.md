@@ -9,7 +9,8 @@ pins:
   - lupin_mcp.cron_generate.lines_for_job@94e6dd8c17
   - lupin_mcp.cron_generate.generate@340ca99595
   - lupin_mcp.cron_generate.make_log_folders@484230930c
-  - lupin_mcp.cron_generate.main@4f6c50c9f7
+  - lupin_mcp.cron_generate.main@2354213d3a
+  - lupin_mcp.cron_generate.missing_jobs@4986d13603
   - lupin_mcp.cron_generate.catch_up_schedule@8e6a42e5fa
 ---
 # Job cron generator
@@ -29,9 +30,8 @@ Writes the cron lines for the background jobs; see [[job-run-wrapper]] for what 
 - `generate( root, environ, only, on_skip )` returns the lines (header first), the tags the block owns and the legacy substrings from `cron_replaces`. With `only` set to a job name, the lines hold just that job's lines with no header. The tags and legacy names are that job's alone, so a merge touches no other line. It raises `ValueError` when `only` names no managed job.
 - `make_log_folders` creates each log's parent folder, because the shell opens the log before the job starts.
 ## Modes of `main`
-- `--only JOB` limits any mode to one job. The test VM uses it for `vector-refresh-lupin`. With `--status` it counts that job's installed lines. An unknown job name prints the reason and returns 1.
-- `--backup-dir` prints the crontab backup folder, relative to the root, and does nothing else.
-- `--print` (default) writes the block and changes nothing. `--diff` writes the unified diff an install would make. `--status` says how many block lines are installed.
+- `--only JOB` limits any mode to one job. The test VM uses it for `vector-refresh-lupin`. With `--status` it counts that job's installed lines. An unknown job name prints the reason and returns 1. `--backup-dir` prints the crontab backup folder, relative to the root, and does nothing else.
+- `--print` (default) writes the block and changes nothing. `--missing` changes nothing and prints `none` (returns 0), `missing: <jobs>` (1), or `unknown: <why>` (2). `missing_jobs` names each switched-on job with a cron or boot entry and its checkout here that has no live crontab line. A commented-out line counts as none. `--other-repos` limits it to repos other than lupin, since the registry does not say which Lupin jobs a host runs. Both preflights use it. `--diff` writes the unified diff an install would make. `--status` says how many block lines are installed.
 - `--install` and `--uninstall` use the librarian's locked crontab editor, with a timestamped backup under `io/jobs/crontab-backups` first. No backup, no write. The backup file is created exclusively, so two installs in one second keep two backups: a taken name gets `_2`, `_3` and up. `--install` prints the path of the backup it wrote, which may carry such a suffix, and the diff it applied.
 - A run that would change nothing writes no backup and no crontab, leaves the earlier backup as it was, and says so.
 - It returns 0, or 1 with the reason when the install is refused or fails.

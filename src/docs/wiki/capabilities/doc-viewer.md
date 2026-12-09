@@ -3,7 +3,7 @@ capability: doc-viewer
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.rest.routers.docs_files.get_docs_file@5f50d0fe56
-  - cosa.rest.routers.docs_files.upload_docs_file@ed41be996e
+  - cosa.rest.routers.docs_files.upload_docs_file@d27d4629ac
   - cosa.rest.routers.io_files.get_io_file@3e431b3d92
   - cosa.rest.routers._pinned_open.open_pinned@4865d9e913
   - cosa.rest.routers._scope_registry.build_scope_registry@0e171d72e1
@@ -21,7 +21,7 @@ The doc viewer serves repo files and the `io/` folder to the browser, and lets a
 - `get_docs_file` (`GET /api/docs/file`) resolves the path through one gate, then returns a file or a directory listing. A person's own podcast folders are added per read, see [[doc-viewer-owner-rule]].
 - `get_io_file` (`GET /api/io/file`) is the older, separate door for `io/`. It accepts `.pptx`, which the docs door does not.
 - `build_scope_registry` reads the INI `external repos` block each time it is called. It skips names that collide with `docs` or `io`. It prints a warning for any `external repo <name>` key whose name is not listed, and does not register that scope. The docs router calls it once and caches the result.
-- A repo's `.docview.yml` (`DocviewManifest`) narrows what is served. `load_manifest_for_scope` reads it. A missing, oversized, unparsable or invalid manifest means the INI `allowed prefixes` apply, or a wildcard if there are none. The floor blocklist still applies. Every scope serves `io/tmp/` for reading regardless; an upload still needs the whitelist.
+- A repo's `.docview.yml` (`DocviewManifest`) narrows what is served. `load_manifest_for_scope` reads it. A missing, oversized, unparsable or invalid manifest means the INI `allowed prefixes` apply, or a wildcard if there are none. The floor blocklist still applies. Every scope serves `io/tmp/` for reading regardless. An upload still needs the whitelist: `upload_docs_file` resolves its folder and names for writing, where `io/tmp/` gets no exception.
 - `upload_docs_file` (`POST /api/docs/upload`, admin only) takes `on_conflict` of `refuse`, `replace` or `rename`. Files over 100 MB are refused.
 
 ## Don't

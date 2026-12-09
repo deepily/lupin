@@ -3,8 +3,8 @@ capability: duplicate-check-daily-ledger
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.repo.duplicate_check.proof.proof_cli.daily_ledger@d6cba5c36e
-  - cosa.repo.duplicate_check.proof.proof_cli.StampedLedger@21e8828a11
-  - cosa.repo.duplicate_check.proof.proof_cli.StampedLedger.settle@1937f8f032
+  - cosa.repo.duplicate_check.proof.proof_cli.StampedLedger@d6ba7f9b93
+  - cosa.repo.duplicate_check.proof.proof_cli.StampedLedger.settle@c772455ccd
   - cosa.repo.duplicate_check.ledger_merge.version_of@d501e12ccc
   - cosa.repo.duplicate_check.ledger_merge.rotated_files@3e82e2cd50
   - cosa.repo.duplicate_check.ledger_merge.strip_version@470f6f3b4e
@@ -17,9 +17,9 @@ pins:
 The judge ledger of the daily and baseline runs. It keeps every ruling when Claude Code updates itself, so an update does not make the job judge again what it already judged. It sits beside [[duplicate-check-daily-run]] and [[duplicate-check-proof-command]].
 
 ## What it does
-- `daily_ledger` opens `judge-ledger.jsonl` in the daily folder and returns a `StampedLedger`. The ledger is bound to the Claude Code path, the backend and the server, with no version in the binding.
+- `daily_ledger` opens `judge-ledger.jsonl` in the daily folder and returns a `StampedLedger`. The ledger is bound to the Claude Code path, the backend and the server, with no Claude Code version in the binding. An agy server label carries agy's version, which `settle` ignores when it compares.
 - `StampedLedger` writes each new ruling with a `cli` field holding the version that wrote it. A binding line is written as it is.
-- `settle` accepts a recorded binding that differs in the version alone and appends the version-free binding as the newest one. Nothing is renamed or rewritten.
+- `settle` accepts a recorded binding that differs only in the Claude Code or agy version. It appends the new binding as the newest one and keeps every ruling, so an agy update loses none. A ledger with no rulings may also differ in the server, which gets the same append. Any other difference, or rulings with no binding, raises `LedgerBindingError`. Nothing is renamed or rewritten.
 - A ruling is read back when its key matches. The key holds the definition and candidate hashes, the prompt version, the model id and the slot, and never the version.
 
 ## Rescuing rulings of another model

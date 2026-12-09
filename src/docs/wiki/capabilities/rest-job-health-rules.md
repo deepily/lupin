@@ -5,7 +5,7 @@ pins:
   - cosa.rest.job_health.grace_of@7d36fde368
   - cosa.rest.job_health.covered@b1d1c08698
   - cosa.rest.job_health.recents@9f1d8f3fdd
-  - cosa.rest.job_health.silence@8600d126bd
+  - cosa.rest.job_health.silence@7c39fdbc92
   - cosa.rest.job_health.strip_of@0b1216a7c5
   - cosa.rest.job_health.reasons_for@00e34c0dc5
   - cosa.rest.job_health.assess@5c6009dc72
@@ -25,7 +25,7 @@ Decides the state of one job from its registry entry and its summary record. The
 - `covered( recent, due, mode, before )` is true when some attempt began at or after the due time. Any outcome counts. With `before`, a later run does not cover an earlier hole, and an attempt of another mode does not cover a named mode.
 
 ## Rules
-- `silence` returns whether the job is silent, whether the machine was off, whether it is running, and the last and next due times. A job is silent when a due time is more than one grace old and nothing started since.
+- `silence` returns whether the job is silent, whether the machine was off, whether it is running, and the last and next due times. A job is silent when a due time is more than one grace old and nothing started since. It judges the newest due time that is already a whole grace old, not the newest of all. So a stopped job whose period is shorter than its grace still reads as silent. A due time exactly one grace old is not yet late. `last_due` is still the newest due time.
 - A live run lock younger than the stale limit means running, never silent. A boot after the due time, for a job with an `after_boot` entry, means not silent. With no `after_boot` entry it marks silent as machine off.
 - `strip_of` builds up to 14 recent attempts, oldest first, adding a `missed` hole for each cron due time that nothing covered. Holes start after the oldest recorded attempt, and a due time still inside its grace is not a hole.
 - `reasons_for` lists each true rule as state, rule and text, in the order silent, failing, then the behind rules. A last attempt of `failed` or `auth_failed` is failing; an `auth_failed` text says the login was refused and someone must log in again.

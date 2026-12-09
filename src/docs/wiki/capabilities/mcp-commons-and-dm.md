@@ -10,6 +10,7 @@ pins:
   - lupin_mcp.cosa_voice_mcp.dm_respond@013b7c91ba
   - lupin_mcp.cosa_voice_mcp.dm_list@eb21eadaed
   - lupin_mcp.cosa_voice_mcp.dm_get@cdf31216e5
+  - lupin_mcp.cosa_voice_mcp.dm_status@75191641af
 ---
 # MCP commons and direct messages
 
@@ -19,8 +20,7 @@ The cosa-voice MCP server gives a session two ways to talk to peers: a file blac
 - `CommonsStore` keeps one markdown file per topic under `io/commons/` in the main tree, even when the caller passes a worktree path. The archiver does not do this resolution.
 - `post` appends under an exclusive file lock and flushes the entry before it releases the lock. A free-form topic file is created on the first post.
 - Persona name, icon and color are stamped from the session bridge at post time. Missing values become `<unknown>`, a speech-bubble icon and `#888888`.
-- `read` returns newest first without `since`, ascending with it, capped at `limit`. A missing reserved topic raises; a missing free-form topic still consults the archive, so it returns an empty list only when the archive has nothing.
-- `read` opens archived daily files only when the active file cannot answer. Without `since`, that means fewer than `limit` entries. With `since`, it means `since` predates the oldest entry or the file is empty. It de-duplicates on timestamp, sender and body.
+- `read` returns newest first without `since`, ascending with it, capped at `limit`. A missing reserved topic raises; a missing free-form topic still consults the archive, so it returns an empty list only when the archive has nothing. `read` opens archived daily files only when the active file cannot answer. Without `since`, that means fewer than `limit` entries. With `since`, it means `since` predates the oldest entry or the file is empty. It de-duplicates on timestamp, sender and body.
 - `who` lists sessions that posted within `retention_hours` (default 24), newest first, over one topic or every topic file.
 - `CommonsArchiver` moves entries older than the retention window into `archive/<day>/<topic>.md`, where `<day>` is the UTC day of the rotation. It runs every `commons_archival_interval_seconds` and keeps `commons_retention_hours`. It takes the configured root as is, so under a seat worktree it watches that tree's `io/commons`. The server starts it from its `__main__` block, only when commons is enabled.
 - With commons disabled, `commons_post` and both ask tools return an error dict; `commons_read` and `commons_who` return `[]`.
@@ -36,5 +36,5 @@ The cosa-voice MCP server gives a session two ways to talk to peers: a file blac
 - A given `recipient_session_id` is sent instead of the recipient persona name. Replies pass `reply_to` and `thread_id`.
 - Results map from HTTP status: 201 `sent`, 422 `recipient_unresolved`, 413 `dm_too_long`, anything else `http_<code>`; a transport failure gives `request_failed`.
 - `dm_send`, `dm_respond`, `dm_list`, `commons_post` and both ask tools return `borrowed_identity` when the session id was guessed from the working directory. `dm_get` and the read tools make no such check.
-- `dm_respond` takes `reply_to` and `thread_id` as required arguments and posts to `/api/dm/respond`. `dm_get` fetches one DM by id.
+- `dm_respond` takes `reply_to` and `thread_id` as required arguments and posts to `/api/dm/respond`. `dm_get` fetches one DM by id. `dm_status` says how far a DM to `name@host` has got, from the relay's receipts. Its `state` is `queued` (rung 1), `stored` (2), `read` (3), `answered` (4), `failed`, `no_receipt` or `local`. `stored` means the other server took it, not that the seat read it. Only `answered` proves the whole trip.
 - `dm_list` sends this session's id whenever it is known, and sends `scope` only when it is `account`.
