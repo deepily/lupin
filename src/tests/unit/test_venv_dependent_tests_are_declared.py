@@ -259,6 +259,21 @@ DETECTED_BUT_DOES_NOT_BREAK = {
         "the `.venv/bin/python` strings are pinned argv literals compared with what "
         "run_command builds; nothing opens or runs them. Measured both ways on 29 November: "
         "the file passes in a tree with a `.venv` and in a detached worktree without one.",
+    "test_code_health_gate.py":
+        "the one `.venv/bin/python` it names is planted by the helper `_commit_through_copy`, which writes a "
+        "stub script into a copied checkout under tmp_path. The copy links this tree's `src` only, never its "
+        "`.venv`. Measured both ways on 8 December 2026 at a7269e751, the `.venv` symlink removed and restored, "
+        "the interpreter pinned to the main checkout: 50 passed with, 50 passed without, 50 passed with again.",
+    "test_job_run_reads_the_hosts_settings_block.py":
+        "one `.venv/bin/python` is a failing stub the test writes into its own temp tree, and the other is a "
+        "suffix that no built argv or environment value may end with. Neither reads this tree's `.venv`. "
+        "Measured in the same three-arm run as `test_code_health_gate.py`: 21 passed with, 21 passed without, "
+        "21 passed with again.",
+    "test_cron_generate_missing.py":
+        "one `.venv/bin/python` is a stub the helper `_dev` writes into its own tmp_path tree, and the other is the "
+        "expected text of the install command. Neither reads this tree's `.venv`. Measured both ways on 8 December "
+        "2026 at 223fcc853, the `.venv` symlink removed and restored, the interpreter pinned to the main checkout: "
+        "13 passed with, 13 passed without, 13 passed with again.",
 }
 
 KNOWN_VENV_PATH_BUILDERS = BREAKS_WITHOUT_VENV | set( DETECTED_BUT_DOES_NOT_BREAK )

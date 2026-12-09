@@ -15,6 +15,7 @@ class _Config:
     """Answers the spawn-model keys from a dict; every other key gets its default."""
     def __init__( self, keys ): self.keys = keys
     def get( self, key, default=None, **_ ): return self.keys.get( key, default )
+    def get_required( self, key, **_ ): return self.keys[ key ]
 
 
 _TIERS = { "model tier opus": "id-opus", "model tier sonnet": "id-sonnet" }
