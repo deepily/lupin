@@ -72,7 +72,7 @@ PER_MODEL_REGION_PATTERN = re.compile(
 
 # Guarded names the binary honors but does not always store as text of their own.
 NOT_ALWAYS_STORED = {
-    "VERTEX_REGION_CLAUDE_FABLE_5": "8 Dec 2026, local stand-in: claude-fable-5 took this region on 2.1.337 and 2.1.340; 2.1.340 stores no such string",
+    "VERTEX_REGION_CLAUDE_FABLE_5": "8 Dec 2026, local stand-in: the Fable 5 model took this region on 2.1.337 and 2.1.340; 2.1.340 stores no such string",
 }
 
 
