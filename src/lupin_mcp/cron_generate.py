@@ -9,8 +9,10 @@ The registry is shared by every host. A job of another repo whose checkout is no
 log folder. Each such job is named on stderr, in every mode, with the path that is missing.
 The command and its settings are read from the registry at run time, so changing a flag needs no reinstall.
 
-Usage:  python -m lupin_mcp.cron_generate [--only JOB] [--print | --diff | --install | --uninstall | --status]
+Usage:  python -m lupin_mcp.cron_generate [--only JOB] [--print | --diff | --install | --uninstall | --status].
+Or:     python -m lupin_mcp.cron_generate --missing [--other-repos].
 --only JOB writes just that job's lines, with no header. Every other crontab line stays as it was. The test VM uses it for vector-refresh-lupin.
+--missing only reads: it names the switched-on jobs of this host that have no line, for the preflights.
 A Claude seat never installs. A person runs --install from the main checkout.
 """
 import argparse
@@ -23,6 +25,7 @@ import re
 import shlex
 import sys
 
+import cosa.rest.cron_job_switches as cjs
 import cosa.rest.job_registry as jr
 from cosa.repo import code_health_settings as chs
 from lupin_mcp import host_snapshot as hs
@@ -191,6 +194,29 @@ def generate( root, environ, only=None, on_skip=None ):
     return lines, tags, legacy
 
 
+def missing_jobs( registry, crontab, other_repos=False ):
+    """
+    Name the switched-on jobs that should have a crontab line here and have none.
+
+    Requires:
+        - registry is the dict load_registry returns; crontab is the text of crontab -l
+
+    Ensures:
+        - returns job names in registry order
+        - a job counts only when its switch reads on, it has a cron or after-boot entry, cron_enabled is not false and its checkout is here
+        - a commented-out line is no line; see job_registry.crontab_schedule
+        - with other_repos, only jobs of a repo other than Lupin: the registry says nothing about which Lupin jobs a host runs
+
+    Raises:
+        - ValueError as managed_jobs does
+    """
+    return [ job[ "job" ] for job in managed_jobs( registry )
+             if not ( other_repos and chs.repo_of( job ) == chs.DEFAULT_REPO )
+             and absent_checkout( job ) is None and job.get( "cron_enabled", True ) is not False
+             and any( "cron" in entry or "after_boot_seconds" in entry for entry in job.get( "schedule", [] ) )
+             and cjs.read_enabled( job[ "job" ] ) is True and not jr.crontab_schedule( crontab, job[ "cron_tag" ] ) ]
+
+
 def make_log_folders( lines ):
     """
     Make the folder of each log a line appends to.
@@ -212,7 +238,7 @@ def main( argv=None, environ=None, now=None, out=print, err=None, crontab_cmd=No
     Print, diff, install, remove or report the generated block.
 
     Requires:
-        - argv holds at most one of --print, --diff, --install, --uninstall, --status; the default is --print
+        - argv holds at most one of --print, --diff, --install, --uninstall, --status, --missing; the default is --print
     Ensures:
         - --backup-dir prints the backup folder, relative to the root, and does nothing else
         - --print writes the block and changes nothing; --diff writes the unified diff the install would make and changes nothing
@@ -220,6 +246,7 @@ def main( argv=None, environ=None, now=None, out=print, err=None, crontab_cmd=No
         - --install and --uninstall go through the librarian's locked crontab editor: a timestamped backup under io/jobs/crontab-backups first, never over an earlier one, no backup no write, old tagged and legacy lines replaced, never added to
         - --install prints the path of the backup it wrote and the diff it applied
         - --status says how many lines of the block are installed
+        - --missing prints one line and changes nothing: "none" (returns 0), "missing: <jobs>" (1) or "unknown: <why>" (2)
         - in every mode but --backup-dir, each job skipped for a checkout absent on this host is named on err before anything else is done
         - returns 0, or 1 with the reason on err when the install is refused or fails
     """
@@ -232,12 +259,24 @@ def main( argv=None, environ=None, now=None, out=print, err=None, crontab_cmd=No
     parser.add_argument( "--only", default=None, help="write only this job's lines (a cron_managed job name)" )
     parser.add_argument( "--backup-dir", action="store_true", help="print the crontab backup folder, relative to the root, and exit" )
     mode    = parser.add_mutually_exclusive_group()
-    for name in ( "print", "diff", "install", "uninstall", "status" ): mode.add_argument( f"--{name}", action="store_true" )
+    for name in ( "print", "diff", "install", "uninstall", "status", "missing" ): mode.add_argument( f"--{name}", action="store_true" )
+    parser.add_argument( "--other-repos", action="store_true", help="with --missing, only jobs of a repo other than lupin" )
     args    = parser.parse_args( argv )
     if args.backup_dir:
         out( BACKUP_DIR )
         return 0
     root    = args.root or environ.get( "LUPIN_ROOT" ) or str( pathlib.Path.cwd() )
+    if args.missing:
+        crontab = hs.crontab_text( cmd=cmd )
+        if crontab is None:
+            out( "unknown: the crontab could not be read" )
+            return 2
+        try: names = missing_jobs( jr.load_registry( root ), crontab, args.other_repos )
+        except ( OSError, ValueError ) as error:
+            out( f"unknown: {' '.join( str( error ).split() )}" )
+            return 2
+        out( f"missing: {' '.join( names )}" if names else "none" )
+        return 1 if names else 0
     with contextlib.redirect_stdout( sys.stderr ):                    # the configuration manager prints a banner on import; keep stdout clean for --print
         try: lines, tags, legacy = generate( root, environ, args.only, on_skip=err )
         except ValueError as error:

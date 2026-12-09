@@ -28,7 +28,11 @@ Files under `/etc/lupin/secrets` (root, host gid, 0440), written by `lupin-vm.sh
 2. runs the pre preflight and syncs the code;
 3. restarts :7999, where the app migrates the database to head at startup, and the arbiter;
 4. recreates `lupin-rest-test` (never a plain restart, which keeps the old mounts and env) and waits for `/health`, only when the overlay containers exist;
-5. runs the post preflight.
+5. brings the tool venv `~/.venv-lupin-mcp` to the `claude-agent-sdk` pin (`lib/sync-host-sdk-pin.sh`);
+6. runs `npm ci` in the VM checkout, as its owner (`lib/sync-host-node-modules.sh`);
+7. runs the post preflight.
+
+Both installs only warn on failure; the preflight still stops on a wrong SDK.
 
 `push-bundle --checkout` alone moves code and restarts nothing, so it leaves schema drift behind.
 
@@ -44,6 +48,7 @@ A Claude seat is refused a crontab install and Secret Manager writes, so these o
 |---|---|---|---|
 | `lupin-vm.sh secrets-check` (also the first step of `deploy`) | dev box | a secret a verb reads has no enabled version | `gcloud secrets create <name> --project=<project> --data-file=-` (value on stdin) |
 | refresh cron (post preflight) | VM | the vector index is never refreshed | `lupin-vm.sh install-refresh-cron vm` |
+| Node (preflight) | VM host | duplicate check cannot run | the printed apt line |
 | overlay checks (post preflight) | VM | see the bring-up order below | the remedy printed under each line |
 
 `secrets-check` derives the secret names from the script's own `gcloud secrets` calls. A verb that starts reading a new secret is covered without editing a list. It prints names, never values.

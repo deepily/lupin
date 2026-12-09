@@ -134,6 +134,7 @@ probe_claude_login "${CONTAINER}"
 # shellcheck source=lib/claude-cli-parity-probe.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/claude-cli-parity-probe.sh"
 probe_claude_cli_parity "${CONTAINER}" || true
+probe_image_sdk_pin "${CONTAINER}" "$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )/../.." && pwd )"
 
 # ── 5c. Session bridge mount resolves a live persona ─────────────────────
 # The task request door resolves a requester's persona from the host's session bridges
@@ -247,6 +248,22 @@ esac
 # shellcheck source=lib/check-container-logs.sh
 source "$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" && pwd )/lib/check-container-logs.sh"
 probe_container_logs "${CONTAINER}"
+
+# ── 12. The container still matches its compose files ───────────────────
+# A restart keeps the old mounts; see lib/preflight-compose-drift-probe.sh.
+# shellcheck source=lib/preflight-compose-drift-probe.sh
+source "$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" && pwd )/lib/preflight-compose-drift-probe.sh"
+probe_compose_drift "${CONTAINER}"
+
+# ── 13. The dev venv's SDK is the pinned one (WARN-only) ────────────────
+# shellcheck source=lib/preflight-dev-sdk-probe.sh
+source "$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" && pwd )/lib/preflight-dev-sdk-probe.sh"
+probe_dev_sdk "$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )/../.." && pwd )"
+
+# ── 14. Every switched-on job has a crontab line (WARN-only) ────────────
+# shellcheck source=lib/preflight-cron-lines-probe.sh
+source "$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" && pwd )/lib/preflight-cron-lines-probe.sh"
+probe_cron_lines "$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )/../.." && pwd )"
 
 # ── Summary ──────────────────────────────────────────────────────────────
 echo

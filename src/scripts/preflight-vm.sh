@@ -858,6 +858,67 @@ else
     printf "[SKIP]  overlay test server %s is not on this host; its checks did not run\n" "$OVERLAY_APP"
 fi
 
+# B16 — the host has Node and the checkout's packages (row 65cf5aec, item 8). WARN: it stops one daily job, not the app.
+node_state="$( pfv_node_status "$REPO_ROOT" )"
+case "$node_state" in
+    OK:*)       report pass WARN "Node ${node_state#OK:} is on the host and node_modules holds jscpd" ;;
+    UNFILLED:*) report fail WARN "node_modules holds no jscpd, so the duplicate check cannot run" "from the dev box: src/scripts/lupin-vm.sh deploy   # it runs npm ci" ;;
+    OLD:*)      report fail WARN "Node ${node_state#OLD:} is too old (20 or newer is needed)" "on this host: $( pfv_node_install_command )" ;;
+    *)          report fail WARN "Node is not installed on this host, so the duplicate check cannot run" "on this host: $( pfv_node_install_command )" ;;
+esac
+
+# B17 — neither app server has drifted from its compose files (row 65cf5aec, item 5). C1 above sees only a missing
+# mount on :7999; this compares source, target, read-only, tmpfs and environment, on :8000 too. WARN: a deploy
+# recreates both, and a post-deploy BLOCK would roll a good deploy back on a shell export.
+drift_lib="$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" && pwd )/lib/preflight-compose-drift-probe.sh"
+if [ -r "$drift_lib" ]; then
+# shellcheck source=lib/preflight-compose-drift-probe.sh
+source "$drift_lib"
+drift_names="$( docker ps -a --format '{{.Names}}' 2>/dev/null || printf '' )"
+for drift_app in "$CONTAINER" "${PREFLIGHT_VM_OVERLAY_APP:-lupin-rest-test}"; do
+    grep -Fxq "$drift_app" <<< "$drift_names" || continue
+    compose_drift_reading "$drift_app"
+    case "$DRIFT_STATE" in
+        SAME)   report pass WARN "$drift_app matches its compose files" ;;
+        MOUNTS) report fail WARN "$drift_app differs from its compose files: $DRIFT_DETAIL" "$DRIFT_RECREATE   # a RESTART will NOT do it" ;;
+        ENV)    report fail WARN "$drift_app differs from its compose files in its environment (this shell's exports can cause it): $DRIFT_DETAIL" "$DRIFT_RECREATE" ;;
+        *)      report unknown WARN "could not compare $drift_app with its compose files: $DRIFT_DETAIL" ;;
+    esac
+done
+else
+    report unknown WARN "the compose drift helper is missing: $drift_lib"
+fi
+
+# B18 — every switched-on job of another repo on this host has a crontab line (row 65cf5aec, item 4). Lupin's own
+# lines here are checked one by one above, because the registry does not say which of them this host runs. A person
+# installs; this only reads. Skipped when B14 found no interpreter, which already blocks.
+if [[ "$cron_py" == OK:* ]]; then
+    cron_missing="$( pfv_missing_cron_lines "${cron_py#OK:}" "$REPO_ROOT" --other-repos )"
+    case $? in
+        0) report pass WARN "every switched-on job of another repo here has a crontab line" ;;
+        1) cron_names="${cron_missing#missing: }"
+           report fail WARN "switched-on jobs with no crontab line: $cron_names" \
+                  "a person runs: cd $REPO_ROOT && for job in $cron_names; do PYTHONPATH=src ${cron_py#OK:} -m lupin_mcp.cron_generate --only \$job --install; done" ;;
+        *) report unknown WARN "cannot tell which cron lines are missing: ${cron_missing#unknown: }" ;;
+    esac
+fi
+
+# B19 — the test server holds what Claude Code needs to reach Vertex (row 65cf5aec, item 9). It has no browser login to
+# expire. No model is called, so a pass proves configuration, not a working call. WARN: it stops jobs, not the app.
+vertex_app="${PREFLIGHT_VM_OVERLAY_APP:-lupin-rest-test}"
+if grep -Fxq "$vertex_app" <<< "$( docker ps -a --format '{{.Names}}' 2>/dev/null )"; then
+    vertex_state="$( pfv_vertex_status "$vertex_app" )"
+    vertex_fix="set it in docker-compose.vm-test-overlay.yml or the host env file, then from the dev box: src/scripts/lupin-vm.sh deploy"
+    case "$vertex_state" in
+        OK:*)       report pass WARN "$vertex_app has the Vertex settings, credentials from ${vertex_state#OK:} (configuration only: no model call made)" ;;
+        MISSING:*)  report fail WARN "$vertex_app lacks ${vertex_state#MISSING:}, so Claude Code jobs there fail" "$vertex_fix" ;;
+        UNREADABLE) report fail WARN "in $vertex_app the file GOOGLE_APPLICATION_CREDENTIALS names cannot be read" "$vertex_fix" ;;
+        NOCRED)     report fail WARN "$vertex_app has no Google credentials: no GOOGLE_APPLICATION_CREDENTIALS and no metadata service account" \
+                           "attach a service account with roles/aiplatform.user to this VM, or mount a key file and set GOOGLE_APPLICATION_CREDENTIALS" ;;
+        *)          report unknown WARN "could not read $vertex_app's Vertex settings" "docker ps -a --filter name=$vertex_app" ;;
+    esac
+fi
+
 # B12. Row a863ee87. The deployed tree carries every setting the Lupin kernel requires; the kernel's own checker, from
 # its checkout beside this one, decides. Post and full only: in pre the tree is about to change, and `deploy` has
 # already sent the incoming commit to the same checker. A checker that is missing or cannot run is a warning.
