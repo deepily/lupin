@@ -11,12 +11,12 @@ Run `python -m cosa.repo.doc_lint.burn_down_rewrite <model> <file> <findings> <o
 
 import os
 import re
-import subprocess
 import sys
 
 from cosa.repo.doc_lint import model_transport
 from cosa.repo.doc_lint.burn_down import comments_of
 from cosa.repo.doc_lint.docs_only_diff import python_difference
+from cosa.repo.labelling.run_check_child import refuse_repository
 
 DEFAULT_AGY_BIN = "~/.local/bin/agy"
 TIMEOUT_SECONDS = 600
@@ -34,9 +34,12 @@ def folder_refusal( folder="." ):
         - returns None only for an empty folder inside no git repository
         - otherwise returns the refusal text, naming the folder
     """
-    in_repo = subprocess.run( [ "git", "rev-parse", "--git-dir" ], capture_output=True, cwd=folder ).returncode == 0
-    if os.listdir( folder ) or in_repo:
-        return f"REFUSED, run from an empty throwaway folder outside any repository, not {os.path.abspath( folder )}"
+    refusal = f"REFUSED, run from an empty throwaway folder outside any repository, not {os.path.abspath( folder )}"
+    if os.listdir( folder ): return refusal
+    try:
+        refuse_repository( folder )
+    except RuntimeError:
+        return refusal
 
     return None
 
@@ -111,7 +114,7 @@ def rewrite_one( argv, out=None, complete=None, configure=None ):
         return 1
 
     with open( out_path, "w" ) as handle: handle.write( new )
-    print( f"wrote {out_path}; usage {dict( model_transport.AGY_USAGE )}", file=out )
+    print( f"wrote {out_path}; usage {model_transport.agy_usage_summary()}", file=out )
 
     return 0
 

@@ -12,11 +12,12 @@ the Lupin checkout whose word list and linters apply.
 import ast
 import io
 import json
-import subprocess
 import sys
 import tokenize
 
-from cosa.repo.doc_lint import cli, docs_only_diff, docstring_lint
+from cosa.repo.doc_lint import cli, contract_diff, docs_only_diff, docstring_lint
+from cosa.repo.doc_lint.labelled_set_rules import sentence_spans
+from cosa.repo.doc_lint.range_gate import git as git_text
 
 DEFAULT_SCOPE = "src/uhw_kernel/"
 
@@ -26,23 +27,6 @@ CITATION_OLD = ( "Admit a persona only when the fleet has room for it. The fleet
 CITATION_CUT = "The fleet admission decision in src/rnd/v0.0.1/01-framework.md requires this check before every launch. "
 
 DEFINITIONS = ( ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef )
-
-
-def git_text( repo, *args ):
-    """
-    Run one git command in a repo and return its standard output.
-
-    Requires:
-        - repo is a path to a git working tree
-        - args are git arguments
-
-    Ensures:
-        - returns the command's output as text
-
-    Raises:
-        - subprocess.CalledProcessError if git exits non-zero
-    """
-    return subprocess.run( [ "git", "-C", repo, *args ], capture_output=True, text=True, check=True ).stdout
 
 
 def comments_of( source ):
@@ -60,33 +44,23 @@ def comments_of( source ):
 
 def docstrings_by_name( source ):
     """
-    Map each docstring to its qualified name; a repeated name in one scope gets `#2`, `#3`.
+    Map each docstring to its qualified name, under the names contract_diff gives definitions.
 
     Requires:
         - source is Python text that parses
 
     Ensures:
         - the module docstring is keyed `<module>`
-        - two methods that share a name stay apart
+        - two methods that share a name stay apart, and a repeated name gets `#2`, `#3`
+        - a class is keyed `K (class)`
         - a definition with no docstring has no entry
     """
     found = {}
+    if ast.get_docstring( ast.parse( source ), clean=False ) is not None: found[ "<module>" ] = ast.get_docstring( ast.parse( source ), clean=False )
+    for name, node in contract_diff.definition_nodes( source ).items():
+        text = ast.get_docstring( node, clean=False )
+        if text is not None: found[ name ] = text
 
-    def visit( node, prefix ):
-        seen = {}
-        for child in ast.iter_child_nodes( node ):
-            if isinstance( child, DEFINITIONS ):
-                seen[ child.name ] = seen.get( child.name, 0 ) + 1
-                key  = prefix + child.name + ( f"#{seen[ child.name ]}" if seen[ child.name ] > 1 else "" )
-                text = ast.get_docstring( child, clean=False )
-                if text is not None: found[ key ] = text
-                visit( child, key + "." )
-            else:
-                visit( child, prefix )
-
-    tree = ast.parse( source )
-    if ast.get_docstring( tree, clean=False ) is not None: found[ "<module>" ] = ast.get_docstring( tree, clean=False )
-    visit( tree, "" )
     return found
 
 
@@ -156,9 +130,8 @@ def docs_only_check( argv, out=None ):
         if not path.startswith( scope ) or not path.endswith( ".py" ) or "/tests/" in path:
             problems.append( f"not allowed in a burn-down: {path}" )
 
-    code_out = io.StringIO()
-    if docs_only_diff.main( [ "--base", base, "--repo-root", repo ], code_out ) != 0:
-        problems.append( "docs_only_diff:\n" + code_out.getvalue().strip() )
+    for path, failure in docs_only_diff.check_diff( repo, base ):
+        if failure is not None: problems.append( f"docs_only_diff: {path}: {failure}" )
 
     for path in changed:
         if path.endswith( ".py" ) and comments_of( git_text( repo, "show", f"{base}:{path}" ) ) != comments_of( open( f"{repo}/{path}" ).read() ):
@@ -200,19 +173,6 @@ def missing_check( argv, out=None ):
     return 1 if problems else 0
 
 
-def last_sentence_start( text ):
-    """
-    Find where the last sentence of a docstring begins.
-
-    Requires:
-        - text is a string
-
-    Ensures:
-        - returns the index of the last `. ` before the final character, or -1 when there is none
-    """
-    return text.rstrip().rfind( ". ", 0, len( text.rstrip() ) - 1 )
-
-
 def build_pairs( repo, base ):
     """
     Pair every changed docstring with its old text, and plant two dropped-claim pairs.
@@ -234,12 +194,12 @@ def build_pairs( repo, base ):
             if key not in new: deleted.append( f"{path}::{key}" )
             elif new[ key ] != old_text: pairs.append( { "id" : f"{path}::{key}", "old" : old_text, "new" : new[ key ] } )
 
-    donors = [ p for p in pairs if last_sentence_start( p[ "old" ] ) > 0 ]
+    donors = [ p for p in pairs if len( sentence_spans( p[ "old" ].rstrip() ) ) > 1 ]
     if donors:
-        donor = max( donors, key=lambda p: len( p[ "old" ] ) )
-        text  = donor[ "old" ].rstrip()
-        cut   = last_sentence_start( text )
-        pairs.append( { "id" : "PLANTED::" + donor[ "id" ], "old" : text, "new" : text[ :cut + 1 ], "seed_span" : [ cut + 2, len( text ) ] } )
+        donor  = max( donors, key=lambda p: len( p[ "old" ] ) )
+        text   = donor[ "old" ].rstrip()
+        spans  = sentence_spans( text )
+        pairs.append( { "id" : "PLANTED::" + donor[ "id" ], "old" : text, "new" : text[ :spans[ -2 ][ 1 ] ], "seed_span" : list( spans[ -1 ] ) } )
 
     start = CITATION_OLD.index( CITATION_CUT )
     pairs.append( { "id" : "PLANTED::citation", "old" : CITATION_OLD, "new" : CITATION_OLD.replace( CITATION_CUT, "" ),

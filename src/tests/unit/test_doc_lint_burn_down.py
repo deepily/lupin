@@ -68,14 +68,6 @@ def run( check, *args ):
 
 # ---- helpers ------------------------------------------------------------------------------------
 
-def test_git_text_returns_output_and_raises_on_failure( repo ):
-    path, base = repo
-
-    assert burn_down.git_text( path, "rev-parse", "HEAD" ).strip() == base
-    with pytest.raises( subprocess.CalledProcessError ):
-        burn_down.git_text( path, "rev-parse", "no-such-ref" )
-
-
 def test_comments_of_lists_comments_in_order():
     assert burn_down.comments_of( "# one\nx = 1  # two\n" ) == [ "# one", "# two" ]
 
@@ -86,6 +78,12 @@ def test_docstrings_by_name_keys_shared_names_apart():
 
     assert found == { "A.f": "A.", "B.f": "B.", "g": "G.", "g#2": "G2." }
     assert burn_down.docstrings_by_name( '"""Top."""\n' ) == { "<module>": "Top." }
+
+
+def test_docstrings_by_name_keys_a_documented_class_with_its_suffix():
+    found = burn_down.docstrings_by_name( 'class K:\n    """Kay."""\n\ndef K():\n    """Fn."""\n' )
+
+    assert found == { "K (class)": "Kay.", "K": "Fn." }
 
 
 def test_docstrings_by_name_skips_a_definition_without_one_and_walks_into_blocks():
@@ -99,11 +97,6 @@ def test_missing_count_counts_nested_and_async_and_classes():
 
     assert burn_down.missing_count( source ) == 3
     assert burn_down.missing_count( '"""x."""\n' ) == 0
-
-
-@pytest.mark.parametrize( "text, expected", [ ( "One. Two.", 3 ), ( "Only one sentence.", -1 ), ( "Short.", -1 ) ] )
-def test_last_sentence_start_finds_the_last_period_space( text, expected ):
-    assert burn_down.last_sentence_start( text ) == expected
 
 
 # ---- check 1: docstrings only -------------------------------------------------------------------
@@ -231,6 +224,20 @@ def test_build_pairs_pairs_a_changed_docstring_and_plants_two( repo ):
     citation = pairs[ 2 ]
     assert burn_down.CITATION_CUT not in citation[ "new" ]
     assert citation[ "old" ][ citation[ "seed_span" ][ 0 ]:citation[ "seed_span" ][ 1 ] + 1 ] == burn_down.CITATION_CUT
+
+
+def test_build_pairs_cuts_at_a_question_mark_and_an_exclamation_mark( repo ):
+    path, base = repo
+    edit( path, ORIGINAL.replace( '"""Return y."""', '"""Is it y? Yes it is y! Return it."""' ) )
+    run_git( path, "commit", "-q", "-am", "multi-sentence" )
+    base = run_git( path, "rev-parse", "HEAD" ).strip()
+    edit( path, ORIGINAL.replace( '"""Return y."""', '"""Is it y? Yes it is y!"""' ) )
+
+    pairs, deleted = burn_down.build_pairs( path, base )
+
+    donor = pairs[ 1 ]
+    assert donor[ "new" ] == "Is it y? Yes it is y!"
+    assert donor[ "old" ][ donor[ "seed_span" ][ 0 ]: ] == "Return it."
 
 
 def test_build_pairs_plants_only_the_citation_pair_when_no_changed_docstring_has_two_sentences( repo ):
