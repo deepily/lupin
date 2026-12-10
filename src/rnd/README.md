@@ -203,7 +203,7 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 
 **Code reuse review**: [**After-deploy check of the context tick (2026-12-08)**](v0.2.6/2026.12.08-context-tick-check-reuse-review.md) — row `f2ba07b9`. Rulings and outcome lines for three new Python definitions and one shell function.
 
-**Spec**: [**Brief for Maria: the kernel docstring burn-down through AGY on the test VM, revision 2.3 (2026-12-09)**](v0.2.6/2026.12.09-maria-agy-burn-down-brief-rev-2-3.md) — row `b6f06600`. The setup, the batch and the stop rules, with the checks run from Lupin's own modules.
+**Spec**: [**Brief for Maria: the kernel docstring burn-down through AGY on the test VM, revision 2.4 (2026-12-09)**](v0.2.6/2026.12.09-maria-agy-burn-down-brief-rev-2-3.md) — row `b6f06600`. The setup, the batch and the stop rules, with the checks run from Lupin's own modules.
 
 **Code reuse review**: [**The created time on a task row (2026-12-08)**](v0.2.6/2026.12.08-task-row-created-time-reuse-review.md) — row `43b5d3d0`. Rulings and outcome lines for five new definitions.
 
