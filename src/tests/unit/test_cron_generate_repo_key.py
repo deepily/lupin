@@ -40,7 +40,7 @@ def normalised_lines( root=REAL_ROOT ):
 def test_lupins_generated_lines_are_the_ones_captured_before_the_repo_key_existed( fixed_places ):
     """Compare the real registry's lines with a golden file the unchanged generator wrote."""
     golden = GOLDEN.read_text().splitlines()
-    assert len( golden ) == 30, "the header and Lupin's 29 job lines"
+    assert len( golden ) == 32, "the header and Lupin's 31 job lines"
     assert [ line for line in normalised_lines() if "-lupin-mobile" not in line ] == golden
 
 

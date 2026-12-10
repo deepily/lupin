@@ -20,7 +20,7 @@ def keys( text ):
 
 def test_the_ini_holds_twenty_seven_per_repo_keys_for_lupin_and_one_global_key():
     """The literal counts come from the INI text, not from the table."""
-    second = sorted( f"external repo {repo} {kind}" for repo in ( "lupin-mobile", "unified-headless-wrapper-builder" ) for kind in (          # the mobile app and the kernel builder set every per-repo kind
+    second = sorted( f"external repo {repo} {kind}" for repo in ( "lupin-mobile", "lupin-workbench", "unified-headless-wrapper-builder" ) for kind in (          # the mobile app, the workbench copy and the kernel builder set every per-repo kind
         "index languages", "index source dirs", "index test dirs", "index exclude", "index exclude files", "index module base", "wiki dir", "filed title prefix", "duplicate check ceiling",
         "jev token limit", "triage owner", "accountable manager", "duplicate check daily cap", "duplicate check languages", "duplicate check same language only", "purpose jobs per hour",
         "merge gates", "merge gate command", "markdown scope file", "reuse merge gate since", "reuse shortlist since",

@@ -390,10 +390,11 @@ def test_main_passes_own_summary_through_as_no_record_written( tree, monkeypatch
     assert code == 0 and not ( tree / "io" / "jobs" / "alpha" / "job-summary.json" ).exists()
 
 
-def test_the_twelve_jobs_that_write_their_own_record_are_marked_so_in_the_shipped_registry():
+def test_the_sixteen_jobs_that_write_their_own_record_are_marked_so_in_the_shipped_registry():
     own = { j[ "job" ] for j in jr.load_registry( REAL_ROOT )[ "jobs" ] if j.get( "own_summary" ) }
     assert own == { "duplicate-check-lupin", "wiki-librarian-lupin", "vector-refresh-lupin", "reuse-behaviour", "test-promotion", "judge-revalidation",
                     "duplicate-check-lupin-mobile", "wiki-librarian-lupin-mobile", "vector-refresh-lupin-mobile",
+                    "duplicate-check-lupin-workbench", "wiki-librarian-lupin-workbench", "vector-refresh-lupin-workbench", "workbench-sync",
                     "duplicate-check-unified-headless-wrapper-builder", "wiki-librarian-unified-headless-wrapper-builder", "vector-refresh-unified-headless-wrapper-builder" }
 
 
