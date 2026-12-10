@@ -1,7 +1,8 @@
 """
 The workbench sync job: what it skips, what it runs on the VM, and what it records.
 
-The VM script is run for real in bash against throwaway git checkouts and a real bundle. `sudo` and
+The VM script is run for real in bash against throwaway git checkouts and a real bundle. The platform copy
+is a git repository too, and every run of the script is checked to leave all of it as it was. `sudo` and
 `chown` are stand-ins on the search path, since the test has no uid 1001. Venue: :7999-eligible. No VM, no gcloud,
 no network and no server.
 """
@@ -47,8 +48,8 @@ def vm( tmp_path, monkeypatch ):
     work  = tmp_path / ws.NAME
     subprocess.run( [ "git", "clone", "-q", str( dev ), str( work ) ], check=True )
     platform = tmp_path / "lupin"
-    ( platform / "src" / "conf" ).mkdir( parents=True )
-    ( platform / "src" / "conf" / "lupin-app.ini" ).write_text( f"external repo {ws.NAME} model transport = agy\n" )
+    subprocess.run( [ "git", "clone", "-q", str( dev ), str( platform ) ], check=True )
+    commit( platform, "src/conf/lupin-app.ini", f"external repo {ws.NAME} model transport = agy\n" )
     tools = tmp_path / "tools"
     tools.mkdir()
     log = tmp_path / "sudo.log"
@@ -70,7 +71,19 @@ def vm( tmp_path, monkeypatch ):
         env = dict( os.environ, PATH=f"{tools}:{os.environ[ 'PATH' ]}" )
         return subprocess.run( [ "bash", "-c", ws.update_command() ], capture_output=True, text=True, env=env )
 
-    return type( "Vm", (), { "dev": dev, "work": work, "platform": platform, "log": log, "first": first, "land": staticmethod( land ), "update": staticmethod( update ) } )
+    return type( "Vm", (), { "dev": dev, "work": work, "platform": platform, "log": log, "bundle": bundle, "first": first, "land": staticmethod( land ), "update": staticmethod( update ) } )
+
+
+def snapshot( repo ):
+    """Every file under a checkout, .git included, with its bytes and write time."""
+    return { str( path.relative_to( repo ) ): ( path.read_bytes(), path.stat().st_mtime_ns ) for path in sorted( pathlib.Path( repo ).rglob( "*" ) ) if path.is_file() }
+
+
+def given_back( log ):
+    """True when the .git ownership hand-back follows the last sudo call that ran git."""
+    lines = log.read_text().splitlines()
+    last_git = max( i for i, line in enumerate( lines ) if line.startswith( "git " ) )
+    return f"chown -R {ws.OWNER_UID} .git" in lines[ last_git + 1: ]
 
 
 def test_the_script_fast_forwards_the_workbench_and_leaves_the_refresh_folders_writable( vm ):
@@ -82,7 +95,7 @@ def test_the_script_fast_forwards_the_workbench_and_leaves_the_refresh_folders_w
     assert not ( vm.work / "src" / "__pycache__" ).exists()
     assert ( vm.work / "src" / "docs" / "index" ).is_dir() and ( vm.work / "io" / "handoff" ).is_dir()
     log = vm.log.read_text()
-    assert "chown ./src/new.py" in log and "chown 1001:1001" in log
+    assert "chown ./src/new.py" in log and "chown 1001:1001" in log and given_back( vm.log )
     assert f"install -d -m 2775 -o 1001 -g {os.getgid()} io/handoff" in log
 
 
@@ -102,6 +115,7 @@ def test_uncommitted_edits_stop_the_script_before_anything_moves( vm ):
     assert done.returncode == 11
     assert git( vm.work, "rev-parse", "HEAD" ) == vm.first
     assert ( vm.work / ".gitignore" ).read_text() == "mine\n"
+    assert given_back( vm.log )
 
 
 def test_a_commit_of_its_own_that_the_branch_lacks_stops_the_fast_forward( vm ):
@@ -109,6 +123,64 @@ def test_a_commit_of_its_own_that_the_branch_lacks_stops_the_fast_forward( vm ):
     vm.land( "src/new.py", "x = 1\n" )
     assert vm.update().returncode == 12
     assert git( vm.work, "rev-parse", "HEAD" ) == own
+    assert given_back( vm.log )
+
+
+def test_a_workbench_ahead_of_the_tip_is_refused( vm ):
+    tip_sha = vm.land( "src/new.py", "x = 1\n" )
+    assert vm.update().returncode == 0
+    own = commit( vm.work, "src/kernel.py", "k = 1\n" )
+    assert git( vm.work, "rev-parse", "HEAD~1" ) == tip_sha
+    done = vm.update()
+    assert done.returncode == 12, done.stderr
+    assert git( vm.work, "rev-parse", "HEAD" ) == own
+    assert given_back( vm.log )
+
+
+def test_an_untracked_file_in_the_way_fails_the_fast_forward_and_gives_git_back( vm ):
+    vm.land( "src/new.py", "x = 1\n" )
+    ( vm.work / "src" / "new.py" ).write_text( "mine\n" )
+    done = vm.update()
+    assert done.returncode == 14, done.stderr
+    assert git( vm.work, "rev-parse", "HEAD" ) == vm.first
+    assert ( vm.work / "src" / "new.py" ).read_text() == "mine\n"
+    assert given_back( vm.log )
+
+
+@pytest.mark.parametrize( "case, code", [ ( "clean", 0 ), ( "dirty", 11 ), ( "diverged", 12 ) ] )
+def test_no_run_of_the_script_writes_the_platform_copy( vm, case, code ):
+    if case == "diverged": commit( vm.work, "src/kernel.py", "k = 1\n" )
+    if case == "dirty": ( vm.work / ".gitignore" ).write_text( "mine\n" )
+    vm.land( "src/new.py", "x = 1\n" )
+    before = snapshot( vm.platform )
+    assert vm.update().returncode == code
+    assert snapshot( vm.platform ) == before
+
+
+def test_the_jobs_own_bundle_carries_the_tip_into_the_workbench_and_nowhere_else( vm ):
+    sha    = commit( vm.dev, "src/new.py", "x = 1\n" )
+    before = snapshot( vm.platform )
+    calls  = []
+
+    def runner( argv, **kwargs ):
+        calls.append( argv )
+        if argv[ 1 ] == "push-file":
+            pathlib.Path( argv[ 3 ] ).write_bytes( pathlib.Path( argv[ 2 ] ).read_bytes() )
+            return Done()
+        done = vm.update()
+        return Done( done.returncode, done.stdout, done.stderr )
+
+    assert ws.push_and_update( vm.dev, sha, "lupin-vm.sh", {}, runner ) is None
+    assert git( vm.work, "rev-parse", "HEAD" ) == sha
+    assert snapshot( vm.platform ) == before
+    assert calls == [
+        [ "lupin-vm.sh", "push-file", str( vm.dev / "io" / "jobs" / ws.JOB / vm.bundle.name ), str( vm.bundle ) ],
+        [ "lupin-vm.sh", "run", ws.update_command() ],
+    ]
+
+
+def test_the_bundle_is_the_jobs_own_file_on_the_vm():
+    assert ws.BUNDLE == "/mnt/lupin-data/lupin-workbench.bundle"
 
 
 def test_a_platform_copy_without_the_repo_keys_stops_the_script( vm ):
@@ -187,7 +259,7 @@ def tip( root ):
 def test_a_landing_is_pushed_updated_and_indexed_in_that_order( root ):
     wrapper = Wrapper()
     code, summary, state = run( root, wrapper )
-    assert wrapper.calls == [ "vm-status", "push-bundle", "update", "refresh" ]
+    assert wrapper.calls == [ "vm-status", "push-file", "update", "refresh" ]
     assert ( code, summary[ "outcome" ], state[ "synced_sha" ] ) == ( 0, "clean", tip( root ) )
     assert git( root, "rev-parse", ws.SYNC_REF ) == tip( root )
 
@@ -223,18 +295,26 @@ def test_a_branch_that_does_not_exist_fails_without_a_vm_call( root ):
     assert ( code, wrapper.calls, summary[ "stage" ] ) == ( 1, [], "pick-branch" )
 
 
-def test_a_promotion_holding_its_lock_puts_the_run_off( root ):
+def test_another_run_of_this_job_holding_the_lock_puts_the_run_off( root ):
     wrapper = Wrapper()
-    with job_run.job_lock( str( root / "io" / "jobs" / dtp.JOB / "job-summary.json" ), "run.lock" ) as held:
+    with job_run.job_lock( str( root / "io" / "jobs" / ws.JOB / "job-summary.json" ), "run.lock" ) as held:
         assert held
         code, summary, state = run( root, wrapper )
     assert ( code, wrapper.calls, summary[ "outcome" ], state ) == ( 0, [ "vm-status" ], "carried", None )
 
 
+def test_a_running_test_promotion_does_not_hold_the_sync_up( root ):
+    wrapper = Wrapper()
+    with job_run.job_lock( str( root / "io" / "jobs" / dtp.JOB / "job-summary.json" ), "run.lock" ) as held:
+        assert held
+        _, summary, _ = run( root, wrapper )
+    assert ( summary[ "outcome" ], wrapper.calls ) == ( "clean", [ "vm-status", "push-file", "update", "refresh" ] )
+
+
 @pytest.mark.parametrize( "failing, stage, calls", [
-    ( "push_bundle", "push-bundle", [ "vm-status", "push-bundle" ] ),
-    ( "update",      "update",      [ "vm-status", "push-bundle", "update" ] ),
-    ( "refresh",     "refresh",     [ "vm-status", "push-bundle", "update", "refresh" ] ),
+    ( "push_file",   "push-file",   [ "vm-status", "push-file" ] ),
+    ( "update",      "update",      [ "vm-status", "push-file", "update" ] ),
+    ( "refresh",     "refresh",     [ "vm-status", "push-file", "update", "refresh" ] ),
 ] )
 def test_a_failed_step_stops_the_run_and_records_no_sha( root, failing, stage, calls ):
     wrapper = Wrapper( **{ failing: Done( code=2, err="boom" ) } )
@@ -254,7 +334,7 @@ def test_a_held_index_build_lock_puts_the_run_off( root ):
 
 
 def test_a_call_that_times_out_reads_as_a_failure( root ):
-    _, summary, _ = run( root, Wrapper( push_bundle=subprocess.TimeoutExpired( "lupin-vm.sh", 900 ) ) )
+    _, summary, _ = run( root, Wrapper( push_file=subprocess.TimeoutExpired( "lupin-vm.sh", 900 ) ) )
     assert summary[ "evidence" ].startswith( "exit 127" )
 
 

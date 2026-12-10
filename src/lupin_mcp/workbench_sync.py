@@ -3,16 +3,17 @@ Bring the test VM's workbench copy to the working tip and refresh its search ind
 
 The workbench copy is a second Lupin checkout on the VM, beside the promoted platform copy. It is where
 kernel work happens, and reuse search on the VM reads its index. The VM holds no git credentials, so the
-commits travel the way a promotion's do: `lupin-vm.sh push-bundle`, which updates refs only.
+commits travel as a git bundle. The job writes its own bundle and copies it with `lupin-vm.sh push-file`.
+Only the workbench copy fetches from it, and a deploy's bundle is a different file.
 
 One run goes in this order. It picks the head of the branch the main checkout has out. A stored synced sha
 equal to the pick ends the run with no VM contact. A VM that is not running ends it too; this job never
-starts the VM. Otherwise it takes the test promotion's lock, because both rewrite the one bundle file on
-the VM. Under it, the bundle is pushed and the workbench copy is fast-forwarded as uid 1001, its owner.
-The index refresh then runs outside the lock. The sha is recorded only when every step succeeded.
+starts the VM. Otherwise it takes its own run lock, so two entries cannot write the bundle at once.
+Under it, the bundle is pushed, the workbench copy is fast-forwarded and given back to uid 1001, its owner,
+and its index is refreshed. The sha is recorded only when every step succeeded.
 
-The platform copy's tree is never written. A workbench copy with uncommitted edits, or with commits that
-are not on the branch, is left as it is and reported.
+Nothing in the platform copy is written, its .git included. A workbench copy with uncommitted edits, or
+with commits that are not on the branch, keeps its HEAD and files and is reported.
 
 The job is off until the INI key `cron job workbench-sync enabled` is true.
 
@@ -42,16 +43,17 @@ SYNC_REF        = "refs/workbench/tip"      # outside refs/heads, so no branch i
 PROJECTS_DIR    = "/mnt/lupin-data"
 PLATFORM        = f"{PROJECTS_DIR}/lupin"
 WORKBENCH       = f"{PROJECTS_DIR}/{NAME}"
-BUNDLE          = f"{PROJECTS_DIR}/lupin-wip.bundle"      # what push-bundle rebuilds
+BUNDLE          = f"{PROJECTS_DIR}/{NAME}.bundle"          # this job's own; a deploy writes lupin-wip.bundle
 OWNER_UID       = "1001:1001"
 INDEX_DIR       = "src/docs/index"      # where a Lupin tree's symbol index is written
 HANDOFF_KEY     = "reuse candidate purpose handoff subdir"
-TIMEOUTS        = { "push-bundle": 900, "update": 900, "refresh": 3600 }
+TIMEOUTS        = { "push-file": 900, "update": 900, "refresh": 3600 }
 LOCK_HELD_EXIT  = 4      # reuse-vector-refresh.sh: another build holds the build lock
 UPDATE_FAILURES = { 10: "the workbench copy is not on the VM",
                     11: "the workbench copy has uncommitted changes, so it was left as it is",
                     12: "the workbench copy has commits that are not on the branch, so it was left as it is",
-                    13: f"the platform copy has no settings for {NAME} yet; promote it first" }
+                    13: f"the platform copy has no settings for {NAME} yet; promote it first",
+                    14: "the workbench copy could not be fast-forwarded, so it was left as it is" }
 TAIL_LINES      = 8
 
 
@@ -60,8 +62,10 @@ def update_command():
     Build the shell command that fast-forwards the workbench copy on the VM.
 
     Ensures:
-        - fetches SYNC_REF from the bundle and fast-forwards only, as `push-bundle --checkout` writes the platform copy: git under sudo, then ownership back to OWNER_UID
-        - exits 10 with no workbench checkout, 13 when the platform copy's INI lacks the repo's keys, 11 on uncommitted tracked edits and 12 when a fast-forward is refused; each of those four writes nothing in either tree
+        - fetches SYNC_REF from the bundle and fast-forwards only, with git under sudo
+        - gives the workbench .git back to OWNER_UID on every exit once the checkout is entered, a failed one included
+        - exits 10 with no workbench checkout, 13 when the platform copy's INI lacks the repo's keys, 11 on uncommitted tracked edits, 12 when HEAD is not an ancestor of the fetched tip and 14 when the fast-forward fails; none of these moves the workbench HEAD
+        - only reads the platform copy
         - purges __pycache__ and leaves the index folder and the purpose hand-off folder group-writable for the login user, who runs the refresh
     """
     git  = f"sudo git -c safe.directory={WORKBENCH}"
@@ -71,10 +75,12 @@ def update_command():
         f"test -d {WORKBENCH}/.git || exit 10",
         f"grep -q '^external repo {NAME} model transport' {PLATFORM}/src/conf/lupin-app.ini || exit 13",
         f"cd {WORKBENCH}",
+        f"trap 'sudo chown -R {OWNER_UID} .git' EXIT",      # git under sudo leaves root-owned files behind
         f"dirty=\"$( {git} status --porcelain --untracked-files=no )\"",
         "[ -z \"$dirty\" ] || { echo \"$dirty\"; exit 11; }",
         f"{git} fetch {BUNDLE} {SYNC_REF}",
-        f"{git} merge --ff-only FETCH_HEAD || exit 12",
+        f"{git} merge-base --is-ancestor HEAD FETCH_HEAD || exit 12",   # a merge alone passes a copy that is ahead
+        f"{git} merge --ff-only FETCH_HEAD || exit 14",
         f"handoff=\"$( sed -n 's/^{HANDOFF_KEY} *= *//p' src/conf/lupin-app.ini | head -1 )\"",
         "[ -n \"$handoff\" ] || { echo 'no purpose hand-off folder in the settings'; exit 1; }",
         "sudo find src -name '__pycache__' -type d -prune -exec rm -rf {} +",
@@ -131,15 +137,19 @@ def push_and_update( root, sha, script, env, runner ):
     Push the bundle to the VM and fast-forward the workbench copy.
 
     Requires:
-        - the caller holds the test promotion's run lock
+        - the caller holds this job's run lock
 
     Ensures:
-        - points SYNC_REF at sha, then makes the two calls in order and stops at the first that fails
+        - points `SYNC_REF` at sha and bundles it beside the job's summary, under `BUNDLE`'s name
+        - copies that file to `BUNDLE`, then updates the workbench copy, and stops at the first call that fails
         - returns None when both succeeded, else ( "failed", stage, detail )
     """
     dcd.git( root, "update-ref", SYNC_REF, sha )
-    code, tail = call_wrapper( runner, script, env, "push-bundle", [ "push-bundle", SYNC_REF ] )
-    if code != 0: return "failed", "push-bundle", f"exit {code}: {tail}"
+    bundle = pathlib.Path( root ) / "io" / "jobs" / JOB / pathlib.Path( BUNDLE ).name
+    bundle.parent.mkdir( parents=True, exist_ok=True )
+    dcd.git( root, "bundle", "create", str( bundle ), SYNC_REF )
+    code, tail = call_wrapper( runner, script, env, "push-file", [ "push-file", str( bundle ), BUNDLE ] )
+    if code != 0: return "failed", "push-file", f"exit {code}: {tail}"
     code, tail = call_wrapper( runner, script, env, "update", [ "run", update_command() ] )
     if code != 0: return "failed", "update", f"{UPDATE_FAILURES.get( code, f'exit {code}' )}: {tail}"
     return None
@@ -154,14 +164,14 @@ def sync( root, sha, script, env, runner ):
 
     Ensures:
         - returns ( outcome, stage, detail ), outcome one of "clean", "carried" and "failed"
-        - holds the test promotion's run lock over the bundle push and the fast-forward, and not over the refresh
-        - is "carried" when the promotion holds that lock, or another index build holds the build lock
+        - holds this job's run lock over the bundle push, the fast-forward and the refresh
+        - is "carried" when another run of this job holds that lock, or another index build holds the build lock
     """
-    summary = pathlib.Path( root ) / "io" / "jobs" / dtp.JOB / "job-summary.json"
+    summary = pathlib.Path( root ) / "io" / "jobs" / JOB / "job-summary.json"
     with job_run.job_lock( str( summary ), "run.lock" ) as held:
-        stopped = push_and_update( root, sha, script, env, runner ) if held else ( "carried", "lock", "a test promotion is running; the next run tries again" )
+        stopped = push_and_update( root, sha, script, env, runner ) if held else ( "carried", "lock", "another workbench sync is running; the next run tries again" )
+        if not stopped: code, tail = call_wrapper( runner, script, env, "refresh", [ "run", refresh_command() ] )
     if stopped: return stopped
-    code, tail = call_wrapper( runner, script, env, "refresh", [ "run", refresh_command() ] )
     if code == LOCK_HELD_EXIT: return "carried", "refresh", "another index build is running; the next run tries again"
     if code != 0: return "failed", "refresh", f"exit {code}: {tail}"
     return "clean", None, f"the workbench copy is at {sha[ :12 ]} with a current index"
