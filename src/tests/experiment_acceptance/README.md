@@ -9,6 +9,13 @@ Not part of any Lupin tier: the directory is outside `src/tests/e2e_ui/partition
 | `EXPERIMENT_SERVER_URL` | the run's server, e.g. `http://localhost:8123` |
 | `EXPERIMENT_NOTIFY_API_KEY` | API key the sender side uses for `POST /api/notify` |
 
+Who owns which file (Rick's ruling of 9 December 2026, "Ready-made host"):
+
+| File | Belongs to | What it is for |
+|---|---|---|
+| `test_accounts.py`, `test_session.py` | the host | The sign-in, register, profile and change-password pages are given to both arms. These tests prove the host before the freeze and must stay green in every run |
+| `test_notifications.py` | the arms | The measured work: the notifications client, and the session rule on its page |
+
 Each test registers its own throwaway account through the API, so tests do not depend on each other or on order.
 
-Status 2026-10-25: collects and compiles; not run against any client, because no client exists in the frozen tree.
+Status 2026-12-09: collects and compiles; not run against any client or against the host.

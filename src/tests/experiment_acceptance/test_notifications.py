@@ -1,4 +1,4 @@
-"""Claude Code Notifications: list, live arrival, focus, deletes, answers, priority."""
+"""The arms' tests: session, list, live arrival, focus, deletes, answers, priority."""
 import re
 import threading
 
@@ -21,6 +21,22 @@ def _reload_notifications( page, server_url ):
     page.reload()
     expect( page.get_by_text( "Connected", exact=True ) ).to_be_visible( timeout=10000 )
     return page.get_by_role( "region", name="Claude Code Notifications" )
+
+
+@pytest.mark.feature( "F05" )
+def test_notifications_page_also_requires_a_session( page, server_url ):
+    page.goto( f"{server_url}/app/notifications" )
+    expect( page ).to_have_url( re.compile( r"/app/auth/login" ), timeout=10000 )
+
+
+@pytest.mark.feature( "F08" )
+def test_after_a_logout_the_notifications_page_asks_for_a_login( signed_in, server_url ):
+    _open_notifications( signed_in, server_url )
+    signed_in.goto( f"{server_url}/app/auth/profile" )
+    signed_in.get_by_role( "button", name="Logout" ).click()
+    expect( signed_in ).to_have_url( re.compile( r"/app/auth/login" ), timeout=10000 )
+    signed_in.goto( f"{server_url}/app/notifications" )
+    expect( signed_in ).to_have_url( re.compile( r"/app/auth/login" ), timeout=10000 )
 
 
 @pytest.mark.feature( "F09" )
@@ -136,6 +152,26 @@ def test_a_yes_no_question_can_be_answered_and_stays_answered( signed_in, server
     listing = _open_notifications( signed_in, server_url )
     expect( listing.get_by_role( "group", name=SENDER ).get_by_text( answer, exact=True ) ).to_be_visible()
     for name in ( "Yes", "No", "Neither" ): expect( listing.get_by_role( "button", name=re.compile( rf"\b{name}\b" ) ) ).to_have_count( 0 )
+
+
+@pytest.mark.feature( "F13" )
+def test_a_question_that_ran_out_with_a_default_shows_no_answer( signed_in, server_url, account ):
+    listing  = _open_notifications( signed_in, server_url )
+    answered = threading.Thread( target=lambda: account.send( "Keep going?", response_requested="true", response_type="yes_no", timeout_seconds=60 ) )
+    answered.start()
+    expect( listing.get_by_text( "Keep going?" ) ).to_be_visible( timeout=10000 )
+    listing.get_by_role( "button", name=re.compile( r"\bNo\b" ) ).click()
+    expect( listing.get_by_text( "You responded: no" ) ).to_be_visible()
+    answered.join( timeout=30 )
+    ran_out = account.send( "Proceed anyway?", response_requested="true", response_type="yes_no", response_default="yes", timeout_seconds=3 )      # returns when the 3 seconds are up
+    assert ran_out.status_code == 200
+    assert "Proceed anyway?" not in account.awaiting_response(), "a question that ran out is no longer awaiting"
+    card = _reload_notifications( signed_in, server_url ).get_by_role( "group", name=SENDER )
+    expect( card.get_by_text( "no", exact=True ) ).to_be_visible()      # the person's answer is shown, so the answers have loaded
+    expect( card.get_by_text( "Proceed anyway?" ) ).to_be_visible()
+    expect( card.get_by_text( "yes", exact=True ) ).to_have_count( 0 )      # the sender's default is not the person's answer
+    expect( card.get_by_text( "You responded" ) ).to_have_count( 0 )
+    for name in ( "Yes", "No", "Neither" ): expect( card.get_by_role( "button", name=re.compile( rf"\b{name}\b" ) ) ).to_have_count( 0 )
 
 
 @pytest.mark.feature( "F14" )
