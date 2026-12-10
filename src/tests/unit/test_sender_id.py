@@ -83,7 +83,8 @@ class TestIsKnownProject:
 
     def test_known_projects_dict_length( self ):
         """Ensure no accidental additions without test coverage."""
-        assert len( KNOWN_PROJECTS ) == 6
+        assert KNOWN_PROJECTS[ "/lupin-workbench" ] == "lupin-workbench"
+        assert len( KNOWN_PROJECTS ) == 7
 
 
 class TestDetectProject:

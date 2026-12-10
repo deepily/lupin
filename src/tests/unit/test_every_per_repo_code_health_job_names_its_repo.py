@@ -117,7 +117,7 @@ def test_the_code_names_the_same_jobs_and_tags_as_the_registry():
     assert dd.CRON_TAG == f"# {jobs[ dcs.JOB ][ 'cron_tag' ]}" == f"# {dcs.CRON_JOB_TAG}"
     assert lt.CRON_TAG == f"# {jobs[ lt.JOB_NAME ][ 'cron_tag' ]}"
     shadow = [ j for j in jobs.values() if j[ "job" ].startswith( "shadow-audit-" ) ]
-    assert { j[ "job" ] for j in shadow } == { "shadow-audit-lupin", "shadow-audit-lupin-mobile", "shadow-audit-unified-headless-wrapper-builder" }
+    assert { j[ "job" ] for j in shadow } == { "shadow-audit-lupin", "shadow-audit-lupin-mobile", "shadow-audit-lupin-workbench", "shadow-audit-unified-headless-wrapper-builder" }
     assert all( rs.cron_tag( chs.repo_of( j ) ) == f"# {j[ 'cron_tag' ]}" for j in shadow ), "the drain's own --status and --uninstall must find the lines the registry writes"
     sources = set( jb.sources( cu.get_project_root(), pathlib.Path( "/d" ), "/h" ) )
     assert sources <= set( jobs ) and { lt.JOB_NAME, "shadow-audit-lupin" } <= sources

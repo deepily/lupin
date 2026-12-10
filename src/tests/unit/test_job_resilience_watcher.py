@@ -138,7 +138,7 @@ def test_a_vector_refresh_holding_its_lock_for_eleven_hours_is_running_when_its_
 def test_the_shipped_vector_refresh_rows_allow_a_day_long_rebuild():
     reg = jr.load_registry( pathlib.Path( __file__ ).resolve().parents[ 3 ] )
     rows = [ j for j in reg[ "jobs" ] if j[ "job" ].startswith( "vector-refresh-" ) ]
-    assert len( rows ) == 3 and all( j[ "lock_stale_seconds" ] >= 86400 for j in rows )
+    assert len( rows ) == 4 and all( j[ "lock_stale_seconds" ] >= 86400 for j in rows )
 
 
 # --- the morning of 2 Dec ----------------------------------------------------------------------------------------
