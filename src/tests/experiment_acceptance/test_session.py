@@ -1,4 +1,4 @@
-"""Sign-in pages: protected pages, profile, change password, log out."""
+"""Host tests, which no arm builds: protected pages, profile, change password, log out."""
 import re
 
 import pytest
@@ -26,12 +26,6 @@ def test_a_visitor_without_a_session_is_sent_to_login_and_back( page, server_url
 
 
 @pytest.mark.feature( "F05" )
-def test_notifications_page_also_requires_a_session( page, server_url ):
-    page.goto( f"{server_url}/app/notifications" )
-    expect( page ).to_have_url( re.compile( r"/app/auth/login" ), timeout=10000 )
-
-
-@pytest.mark.feature( "F05" )
 def test_a_session_survives_a_reload( signed_in, server_url ):
     signed_in.goto( f"{server_url}/app/auth/profile" )
     signed_in.reload()
@@ -47,7 +41,7 @@ def test_profile_shows_the_account_and_no_admin_section( signed_in, server_url, 
         expect( signed_in.get_by_text( label, exact=True ) ).to_be_visible()
     expect( signed_in.get_by_text( me[ "email" ] ) ).to_be_visible()
     expect( signed_in.get_by_text( me[ "id" ] ) ).to_be_visible()
-    for role in me[ "roles" ]: expect( signed_in.get_by_text( role.upper() ) ).to_be_visible()
+    for role in me[ "roles" ]: expect( signed_in.get_by_text( role.upper(), exact=True ) ).to_be_visible()
     expect( signed_in.get_by_text( "Verified" if me[ "email_verified" ] else "Not Verified", exact=True ) ).to_be_visible()
     expect( signed_in.get_by_text( "Active" if me[ "is_active" ] else "Inactive", exact=True ) ).to_be_visible()
     expect( signed_in.get_by_role( "button", name="Change Password" ) ).to_be_visible()

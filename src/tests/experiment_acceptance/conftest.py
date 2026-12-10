@@ -109,10 +109,10 @@ def account( server_url, notify_api_key ):
 
 @pytest.fixture
 def signed_in( page, server_url, account ):
-    """A browser page already signed in as a fresh account, via the login page."""
+    """A browser page signed in as a fresh account, via the login page."""
     page.goto( f"{server_url}/app/auth/login" )
     page.get_by_label( "Email Address" ).fill( account.email )
     page.get_by_label( "Password", exact=True ).fill( account.password )
     page.get_by_role( "button", name="Login" ).click()
-    page.wait_for_url( f"{server_url}/app" )
+    page.wait_for_url( f"{server_url}/app/notifications" )
     return page
