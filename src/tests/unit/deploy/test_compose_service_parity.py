@@ -251,6 +251,10 @@ KNOWN_DIVERGENT_MOUNTS = {
         "dev-dev"   : "2026-12-07 — the VM's own path; dev mounts its own above (row da98554a).",
         "dev-test"  : "2026-12-07 — same.",
     },
+    "/mnt/lupin-data/projects-data/lupin-workbench/reuse-review": {
+        "dev-dev"   : "2026-12-09 — the workbench copy exists on the VM only (row 603954f4).",
+        "dev-test"  : "2026-12-09 — same.",
+    },
     "/mnt/lupin-data/projects-data/unified-headless-wrapper-builder/reuse-review": {
         "dev-dev"   : "2026-12-07 — the builder kernel's code health runs on the VM only (row da98554a).",
         "dev-test"  : "2026-12-07 — same.",
@@ -288,6 +292,15 @@ KNOWN_DIVERGENT_MOUNTS = {
 
 # ── KNOWN_DIVERGENT_ENV ───────────────────────────────────────────────────
 KNOWN_DIVERGENT_ENV = {
+    # git safe.directory for the workbench copy's bind (row 603954f4): the VM has one more external repo than dev's compose lists.
+    "GIT_CONFIG_KEY_9": {
+        "dev-dev"   : "2026-12-09 — the workbench copy exists on the VM only (row 603954f4).",
+        "dev-test"  : "2026-12-09 — same.",
+    },
+    "GIT_CONFIG_VALUE_9": {
+        "dev-dev"   : "2026-12-09 — same.",
+        "dev-test"  : "2026-12-09 — same.",
+    },
     "GOOGLE_CLOUD_PROJECT": {
         "dev-test"  : "2026-09-28 — the partner of dev's /home/rruiz/.config/gcloud mount: ADC from "
                       "USER credentials needs an explicit project (row 9b366409).",
