@@ -73,6 +73,8 @@ class Acceptance:
         report      = os.path.join( self.report_dir, f"junit-{self.calls}.xml" )
         env         = dict( self.environ )
         env.update( { "EXPERIMENT_SERVER_URL" : handle[ "url" ], "EXPERIMENT_NOTIFY_API_KEY" : self.notify_api_key } )
+        # The harness runs from another tree; inherited values would point pytest and the build back at it.
+        env.update( { "LUPIN_ROOT" : path, "PYTHONPATH" : os.path.join( path, "src" ) } )
         python      = self.python or os.path.join( path, ".venv", "bin", "python" )
         code, output = self.runner( [ python, "-m", "pytest", TEST_DIR, f"--junitxml={report}", "-q", "-p", "no:cacheprovider" ], env=env, cwd=path, timeout=TEST_TIMEOUT )
         if code not in ( 0, 1 ) or not os.path.exists( report ): raise err.HarnessError( err.TESTS_NOT_RUN, f"pytest answered {code}: {self._tail( output )}" )

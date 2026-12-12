@@ -227,9 +227,11 @@ class Sessions:
         return argv
 
     def _env( self ):
-        """Build the session's environment: the run's server and the sender key, by value."""
+        """Build the session's environment: run server, sender key and the run's tree as root."""
         env = dict( self.environ )
         env.update( { "EXPERIMENT_SERVER_URL" : self.handle[ "url" ], "EXPERIMENT_NOTIFY_API_KEY" : self.notify_api_key } )
+        # An inherited root would point the session at the harness's own tree, which still holds what the arm removed.
+        env.update( { "LUPIN_ROOT" : self.path, "PYTHONPATH" : os.path.join( self.path, "src" ) } )
         return env
 
     def _check_started( self, code, output ):
