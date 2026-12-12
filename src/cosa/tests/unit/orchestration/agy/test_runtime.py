@@ -14,6 +14,7 @@ reports "strict", so the success-path tests run it.
 `REAL_STDOUT_1_5_26` and `REAL_DENIED_1_5_26` are the same locked-down call and a refused write, from 1.5.26.
 `REAL_STDOUT_1_5_27` and `REAL_DENIED_1_5_27` are the same two calls, from 1.5.27.
 `REAL_STDOUT_1_5_29` and `REAL_DENIED_1_5_29` are the same two calls, from 1.5.29. No 1.5.28 output was read.
+`REAL_STDOUT_1_5_30` and `REAL_DENIED_1_5_30` are the same two calls, from 1.5.30.
 """
 import hashlib
 import json
@@ -119,6 +120,24 @@ REAL_DENIED_1_5_29 = (
     '{"event":"step_update","step_update":{"conversation_id":"fe06f731-200f-4f58-b153-55a1d4125cdc","step_index":2,"state":"ACTIVE","step_type":"tool","tool_name":"write_file","tool_info":{"name":"write_file","parameters":{"Path":"/tmp/agy-1528-probe.wcIYbyYh/probe.txt"}}}}\n'
     '{"event":"step_update","step_update":{"conversation_id":"fe06f731-200f-4f58-b153-55a1d4125cdc","step_index":2,"state":"ERROR","step_type":"tool","tool_name":"write_file","duration_seconds":0.087643385,"tool_info":{"name":"write_file","parameters":{"Path":"/tmp/agy-1528-probe.wcIYbyYh/probe.txt"},"error":{"type":"TOOL_ERROR","message":"permission check failed for write_file \\"/tmp/agy-1528-probe.wcIYbyYh/probe.txt\\": user denied permission for write_file(/tmp/agy-1528-probe.wcIYbyYh/probe.txt)\\nDo not attempt to circumvent this denial by rephrasing the command, using alternative tools/scripts (e.g. python, sh, curl), or accessing the same target resource. Proceed without performing this action."}}}}\n'
     '{"event":"result","result":{"conversation_id":"fe06f731-200f-4f58-b153-55a1d4125cdc","status":"SUCCESS","response":"","duration_seconds":2.620104752,"num_turns":1,"usage":{"input_tokens":9174,"output_tokens":99,"thinking_tokens":55,"cache_read_tokens":0,"total_tokens":9273},"denied_actions":[{"action":"write_file","display_name":"Edit"}]}}\n'
+)
+
+# Captured from agy 1.5.30 on 2026-12-12 on the test VM, the same two requests. Only the init events' tool lists are shortened.
+REAL_STDOUT_1_5_30 = (
+    '{"event":"init","conversation_id":"4007bbc5-c157-4653-9af2-eb3b713c2507","init":{"model":"gemini-4-neon-low","cwd":"/tmp/agy-1530-probe.z0ct689t","tools":["ask_permission","run_command","write_to_file"],"permission_mode":"strict"}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"4007bbc5-c157-4653-9af2-eb3b713c2507","step_index":0,"state":"DONE","step_type":"user_input"}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"4007bbc5-c157-4653-9af2-eb3b713c2507","step_index":1,"state":"ACTIVE","step_type":"agent_response","text_delta":"pong"}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"4007bbc5-c157-4653-9af2-eb3b713c2507","step_index":1,"state":"DONE","step_type":"agent_response","text_delta":"\\n","duration_seconds":2.292127584,"usage":{"input_tokens":9166,"output_tokens":23,"thinking_tokens":21,"cache_read_tokens":0,"total_tokens":9189}}}\n'
+    '{"event":"result","result":{"conversation_id":"4007bbc5-c157-4653-9af2-eb3b713c2507","status":"SUCCESS","response":"pong\\n","duration_seconds":2.508223022,"num_turns":1,"usage":{"input_tokens":9166,"output_tokens":23,"thinking_tokens":21,"cache_read_tokens":0,"total_tokens":9189}}}\n'
+)
+
+REAL_DENIED_1_5_30 = (
+    '{"event":"init","conversation_id":"0885647c-4e58-4ad5-9259-b97b34b31e6b","init":{"model":"gemini-4-neon-low","cwd":"/tmp/agy-1530-probe.dayn96vv","tools":["ask_permission","run_command","write_to_file"],"permission_mode":"strict"}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"0885647c-4e58-4ad5-9259-b97b34b31e6b","step_index":0,"state":"DONE","step_type":"user_input"}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"0885647c-4e58-4ad5-9259-b97b34b31e6b","step_index":1,"state":"DONE","step_type":"agent_response","duration_seconds":3.557167884,"usage":{"input_tokens":9177,"output_tokens":156,"thinking_tokens":107,"cache_read_tokens":0,"total_tokens":9333}}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"0885647c-4e58-4ad5-9259-b97b34b31e6b","step_index":2,"state":"ACTIVE","step_type":"tool","tool_name":"write_file","tool_info":{"name":"write_file","parameters":{"Path":"/tmp/agy-1530-probe.dayn96vv/probe.txt"}}}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"0885647c-4e58-4ad5-9259-b97b34b31e6b","step_index":2,"state":"ERROR","step_type":"tool","tool_name":"write_file","duration_seconds":0.075724846,"tool_info":{"name":"write_file","parameters":{"Path":"/tmp/agy-1530-probe.dayn96vv/probe.txt"},"error":{"type":"TOOL_ERROR","message":"permission check failed for write_file \\"/tmp/agy-1530-probe.dayn96vv/probe.txt\\": user denied permission for write_file(/tmp/agy-1530-probe.dayn96vv/probe.txt)\\nDo not attempt to circumvent this denial by rephrasing the command, using alternative tools/scripts (e.g. python, sh, curl), or accessing the same target resource. Proceed without performing this action."}}}}\n'
+    '{"event":"result","result":{"conversation_id":"0885647c-4e58-4ad5-9259-b97b34b31e6b","status":"SUCCESS","response":"","duration_seconds":3.9595568930000002,"num_turns":1,"usage":{"input_tokens":9177,"output_tokens":156,"thinking_tokens":107,"cache_read_tokens":0,"total_tokens":9333},"denied_actions":[{"action":"write_file","display_name":"Edit"}]}}\n'
 )
 
 # Captured on 2026-10-05 from 1.2.17: the result agy prints when the stdin message is malformed.
@@ -551,6 +570,28 @@ def test_a_real_1_5_29_refused_write_is_listed_under_denied_actions():
 def test_agy_1_5_29_is_a_known_version_and_the_unread_1_5_28_is_not():
     assert "1.5.29" in KNOWN_AGY_VERSIONS
     assert "1.5.28" not in KNOWN_AGY_VERSIONS
+
+
+def test_run_reads_a_real_1_5_30_answer( fake_bin, scratch ):
+    runner = _FakeRunner( _Completed( stdout=REAL_STDOUT_1_5_30 ) )
+
+    result = run_agy( "Reply with the single word pong.", model="gemini-4-neon-low", workspace_dir=scratch, agy_bin=fake_bin, runner=runner )
+
+    assert result.response        == "pong\n"
+    assert result.conversation_id == "4007bbc5-c157-4653-9af2-eb3b713c2507"
+    assert result.usage[ "total_tokens" ] == 9189
+    assert result.denied_actions  == []
+
+
+def test_a_real_1_5_30_refused_write_is_listed_under_denied_actions():
+    result = parse_result( REAL_DENIED_1_5_30 )
+
+    assert result[ "denied_actions" ] == [ { "action" : "write_file", "display_name" : "Edit" } ]
+    assert result[ "response" ]       == ""
+
+
+def test_agy_1_5_30_is_a_known_version():
+    assert "1.5.30" in KNOWN_AGY_VERSIONS
 
 
 @pytest.mark.parametrize( "stdout, mode", [ ( REAL_STDOUT_1_5_25, "always-proceed" ), ( REAL_STDOUT, "request-review" ) ] )
