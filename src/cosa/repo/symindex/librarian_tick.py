@@ -231,7 +231,7 @@ class LiveStore( TaskStoreAdapter ):
 
     Ensures:
         - a create is filed by the row's manager persona with the tick named in brackets, "cheech (wiki-librarian tick)",
-          under the standing authority; an amend carries the tick as its actor and the same authority
+          under the standing authority; an amend and a drop carry the tick as their actor and the same authority
     """
 
     create_extra = { "authority": "standing" }
@@ -260,6 +260,10 @@ class LiveStore( TaskStoreAdapter ):
             if not ok: return ok, status, body
             for row in body[ "tasks" ]: seen[ row[ "id" ] ] = row
         return True, 200, { "tasks": list( seen.values() ) }
+
+    def drop( self, row_id, reason ):
+        """Ensures: returns ( ok, status, body ) for moving one row to dropped with the reason."""
+        return self.client.transition_task( self.settings, self.api_key, row_id, { "to_status": "dropped", "reason": reason, **self.amend_extra } )
 
     def query( self, correlation_key ):
         """Return ( ok, status, body ) for open, parked and held rows."""

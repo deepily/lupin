@@ -1087,6 +1087,33 @@ def default_mint_status():
     return NOT_APPROVED_STATUS if on else "queued"
 
 
+INI_KEY_SELF_CLOSING_TITLES = "task approval self-closing titles that mint queued"
+
+# The tool name in the created_by stamp of a row the wiki-librarian tick files.
+SELF_CLOSING_FILER_TOOL = "wiki-librarian tick"
+
+
+def is_self_closing_mint( title, created_by ):
+    """
+    Say whether a create is a self-closing condition row, which mints queued with no approval.
+
+    Rick ruled on 11 Dec 2026 that a condition row a job closes itself goes straight onto the board.
+
+    Requires:
+        - title is the create's title as sent
+        - created_by is the create's declared creator string
+
+    Ensures:
+        - returns True when title equals a listed title exactly and created_by ends with "(wiki-librarian tick)"
+        - returns False otherwise, and when the list is blank or absent
+        - created_by is caller-declared, so the second test keeps honest callers out and proves nothing
+        - never raises
+    """
+    listed = str( _ini_value( INI_KEY_SELF_CLOSING_TITLES, "string", "" ) )
+    titles = { part.strip() for part in listed.split( "," ) if part.strip() }
+    return title in titles and str( created_by ).endswith( f"({SELF_CLOSING_FILER_TOOL})" )
+
+
 # ── THE MANAGER PULL TOGGLE (Rick's P0, row 458e9947, 2026-09-06) ──────────────
 #
 # HIS WORDS, and the polarity is his: "when the toggle is off managers can pull,

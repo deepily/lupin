@@ -7,7 +7,7 @@ pins:
   - cosa.repo.symindex.librarian_tick.read_state@8f4240d52b
   - cosa.repo.symindex.librarian_tick.write_state@4ba0748bb6
   - cosa.repo.symindex.librarian_tick.make_logger@2bd00293f7
-  - cosa.repo.symindex.librarian_tick.LiveStore@6e3799308c
+  - cosa.repo.symindex.librarian_tick.LiveStore@85251f680b
   - cosa.repo.symindex.librarian_tick.notify_owner@07432ff37f
   - cosa.repo.symindex.librarian_tick.data_dir@1dc90370b7
   - cosa.repo.symindex.librarian_tick.main@198205c34e
@@ -33,6 +33,6 @@ The daily job that lints the wiki, queues the findings and exports the reuse mis
 ## Files and helpers
 - `data_dir` is `<fleet data root>/reuse-review/librarian`. It holds `run.lock`, `tick-state.json`, `pending.jsonl`, `librarian.log` and `misses.jsonl`.
 - `read_state` returns an empty dict for an absent or unreadable file, through `load_json_dict` of [[utils-atomic-json]]. `write_state` writes by temporary name and rename. `make_logger` appends stamped lines and drops one it cannot write.
-- `LiveStore` is the adapter over the task-store client. Its reads follow pages of 500 through `query_all_pages`, size-cut pages included; `query` also reads held rows, `query_all` adds done and dropped ones. A create is filed by the row's manager persona with the tick in brackets (`cheech (wiki-librarian tick)`) under the standing authority. An amend carries the tick as its actor. It extends [[utils-task-store-adapter]].
+- `LiveStore` is the adapter over the task-store client. Its reads follow pages of 500 through `query_all_pages`, size-cut pages included; `query` also reads held rows, `query_all` adds done and dropped ones. A create is filed by the row's manager persona with the tick in brackets (`cheech (wiki-librarian tick)`) under the standing authority. An amend carries the tick as its actor, and so does `drop`, which moves a row to `dropped` with a reason. It extends [[utils-task-store-adapter]].
 - `notify_owner( persona, text, environ, project=…, sender=( id, persona, icon ) )` sends one direct message, from the librarian unless `sender` says otherwise. It returns True only on a 201. It never raises.
 - `manage_cron( args, root, environ, now, out, err, cmd, backup_dir, tag, owner, expected, label, print_text )` is the per-job cron verb handler. The tick, the vector refresh, the host snapshot and the duplicate check share it. No flag means print: `print_text()` goes to `out`. `--install` sends `install_moved_text` ([[repo-tools-symindex-librarian-tick-config]]) to `err` and returns 1. `--status` reports through `status_text`. `--uninstall` goes through `edit_crontab` after a backup and says `uninstalled`. It returns 0, or 1 with `label: reason` on `err` when the install is refused or the crontab call fails.
