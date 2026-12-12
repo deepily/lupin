@@ -26,7 +26,7 @@ Files under `/etc/lupin/secrets` (root, host gid, 0440), written by `lupin-vm.sh
 
 1. checks Secret Manager (a warning, never a stop);
 2. runs the pre preflight and syncs the code;
-3. restarts :7999, where the app migrates the database to head at startup, and the arbiter;
+3. restarts :7999, where the app migrates the database to head at startup, and the arbiter. A promotion passes `--restart-not-before`, and the restart waits for that second;
 4. recreates `lupin-rest-test` (never a plain restart, which keeps the old mounts and env) and waits for `/health`, only when the overlay containers exist;
 5. brings the tool venv `~/.venv-lupin-mcp` to the `claude-agent-sdk` pin (`lib/sync-host-sdk-pin.sh`);
 6. runs `npm ci` in the VM checkout, as its owner (`lib/sync-host-node-modules.sh`);

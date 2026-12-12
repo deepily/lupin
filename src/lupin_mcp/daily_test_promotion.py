@@ -7,8 +7,9 @@ The host watcher starts a run for a new tip of the working branch at the next pr
 One run goes in this order. It picks the head of the working branch, the branch the main checkout has out
 (`--branch current`). It never guesses one from the wip-* names. A stored last-promoted sha equal to the
 pick ends the run with no VM contact. Otherwise it starts the VM if it is not running and reads the sha the
-VM runs. An equal sha ends the run. A busy test server on the VM defers the run. Anything else is a deploy
-through `lupin-vm.sh` deploy, then a short smoke. A failed deploy or smoke rolls back to the sha the VM ran
+VM runs. An equal sha ends the run. A busy test server on the VM defers the run, and so does a job running on its
+app server. Anything else is a deploy. The VM's seats are warned first, and the app server restarts no sooner than
+RESTART_WARNING_MINUTES after that. The deploy goes through `lupin-vm.sh` deploy, then a short smoke. A failed deploy or smoke rolls back to the sha the VM ran
 before the deploy and files one row. The VM is put back in the power state it was found in.
 
 The smoke is the VM's own post preflight plus a venue-idle read. The preflight covers health on both servers,
@@ -41,6 +42,7 @@ import pathlib
 import re
 import shlex
 import sys
+import time
 
 import cosa.utils.util as cu
 from cosa.config import app_timezone
@@ -70,12 +72,17 @@ KEY_PREFIX     = "epic:daily-test-promotion-"
 FAILURE_DIR    = f"io/jobs/{JOB}/failures"      # one new file for each failed step; nothing here is rewritten or pruned
 DEFERRED_TIP   = "deferred-tip"      # in the job's folder: the sha the host watcher should run again later
 UNREACHABLE_MARK = "unreachable"    # second word of that mark when the VM did not answer: the watcher then waits longer each time
-STEP_NAMES     = { "preflight": "post-preflight", "idle": "idle-read" }      # other kinds are their own step name
+STEP_NAMES     = { "preflight": "post-preflight", "idle": "idle-read", "app-busy": "app-busy-read", "warn": "restart-warning" }      # other kinds are their own step name
 SECRET_ENV     = ( "JEV_API_TOASTER", )         # deploy handles this key and its name does not read as a credential
 ROW_PRIORITY   = "P5"      # the store lets a worker file only at P5, and a stamp with no session id reads as a worker; a manager raises the row
 RUNNING        = "RUNNING"
 SAVED_MARK     = "VM_DIRTY_SAVED: patch at "      # lupin-vm.sh deploy --discard-vm-changes prints this, then the path, then "; discarding ..."
 DISCARD_FLAG   = "--discard-vm-changes"      # the promotion's deploy always passes it
+NOT_BEFORE_FLAG = "--restart-not-before"     # with an epoch second: the deploy waits for it just before the restart
+RESTART_WARNING_MINUTES = 2      # Rick, 11 Dec 2026 (row ef5023d9): the VM's seats hear of the restart this long before it
+VM_PYTHON      = "cd /mnt/lupin-data/lupin && LUPIN_ROOT=$PWD PYTHONPATH=$PWD/src ~/.venv-lupin-mcp/bin/python"
+APP_BUSY_EXIT  = 10      # bounce_busy_probe.py: a job is running
+NOBODY_TO_WARN = "no active sessions to warn"      # bounce_dev_warn.py prints this when no seat is connected
 DIRTY_MARK     = "VM_DIRTY_REFUSED:"      # lupin-vm.sh deploy prints this and stops before the VM's reset
 FLIPS_MARK     = "switch flips: "      # cron_job_switches reapply starts each line with this, during the deploy
 FLIPS_WARNING  = "WARN: the recorded switch flips"      # and lupin-vm.sh warns with this when that command failed, still exiting 0
@@ -86,7 +93,7 @@ STEP_FAILED_EXIT  = 6      # lupin-vm.sh deploy exits with this when a required 
 STEP_FAILED_MARK  = "DEPLOY FINISHED WITH FAILURES: "      # and prints this on stdout, then the failed steps
 SHA_LINE       = re.compile( r"^([0-9a-f]{40})(?:\s|$)" )      # the stamp's first field: a full sha, never the wrapper's own "[lupin-vm] + ..." log line
 TRIGGER_NAMES  = { "cron": "cron", "reboot": "boot", "hand": "hand", "landing": "landing" }
-TIMEOUTS       = { "status": 120, "start": 900, "suspend": 300, "stop": 300, "sha": 300, "idle": 300, "deploy": 3600, "preflight": 900 }
+TIMEOUTS       = { "status": 120, "start": 900, "suspend": 300, "stop": 300, "sha": 300, "idle": 300, "app-busy": 300, "warn": 300, "deploy": 3600, "preflight": 900 }
 
 PROMOTED       = "promoted"
 PROMOTED_STEP_FAILED = "promoted-step-failed"      # the VM took the build, but a required deploy step failed; not rolled back
@@ -138,22 +145,26 @@ class Vm:
     written to a file, and `saved` lists those files.
     """
 
-    def __init__( self, root, runner=run_command ):
+    def __init__( self, root, runner=run_command, clock=time.time ):
         """
         Remember the wrapper's path and the runner.
 
         Requires:
             - root is the checkout that holds src/scripts/lupin-vm.sh
             - runner takes ( argv, timeout ) and returns ( exit code, stdout, stderr )
+            - clock returns epoch seconds
 
         Ensures:
             - nothing is called until a method is used
+            - not_before is None until `warn_seats` has warned a seat
             - sha is None and phase is empty until a run sets them; they label a failure file
             - login_lapsed and refused are False until a call shows a lapsed gcloud login or a dirty-tree refusal
         """
         self.root   = pathlib.Path( root )
         self.script = str( self.root / VM_SCRIPT )
         self.runner = runner
+        self.clock  = clock
+        self.not_before = None
         self.sha    = None
         self.phase  = ""
         self.saved  = []
@@ -256,12 +267,39 @@ class Vm:
         """Ensures: returns venue_idle's exit code there: 0 idle, 1 busy, 2 unknown, 127 not reached."""
         return self.call( "idle", "test-server", "idle", good=lambda code, out: code in ( 0, 1 ) )[ 0 ]
 
+    def app_busy( self ):
+        """
+        Say whether a job is running on the VM's app server, which the deploy restarts.
+
+        Ensures:
+            - returns True only when bounce_busy_probe.py there answered that a job is running
+            - returns False when the probe got no answer, so a server that is down or stuck can still be deployed to
+        """
+        return self.call( "app-busy", "run", f"{VM_PYTHON} src/scripts/bounce_busy_probe.py", good=lambda code, out: code in ( 0, APP_BUSY_EXIT ) )[ 0 ] == APP_BUSY_EXIT
+
+    def warn_seats( self ):
+        """
+        Tell the VM's seats that the app server restarts in RESTART_WARNING_MINUTES.
+
+        Ensures:
+            - sets not_before to that long after the call returned, so the wait starts once the message is out
+            - leaves not_before None when no seat is connected or the message could not be sent: there is nobody to wait for
+            - a seat that did not acknowledge changes nothing, since the VM's seats cannot write to the file that holds acknowledgements
+            - returns None, or the words for the run's detail when the message could not be sent
+        """
+        command   = f"BOUNCE_MINUTES_AHEAD={RESTART_WARNING_MINUTES} BOUNCE_REASON='a new build is being deployed' {VM_PYTHON} src/scripts/bounce_dev_warn.py"
+        code, out = self.call( "warn", "run", command, good=lambda code, out: code in ( 0, 1 ) )
+        if code not in ( 0, 1 ): return "the VM's seats could not be warned before the restart"
+        if NOBODY_TO_WARN not in out: self.not_before = int( self.clock() ) + 1 + RESTART_WARNING_MINUTES * 60
+        return None
+
     def deploy( self, ref ):
         """
         Deploy one ref.
 
         Ensures:
             - returns True when `deploy <ref>` exited 0
+            - passes not_before when a seat was warned, so the restart waits for it; a rollback comes later, so it waits for nothing
             - always passes --discard-vm-changes: dev leads, so the VM's local changes are disposable, and the wrapper saves them as a patch first
             - adds to patches the paths this deploy's output names after VM_DIRTY_SAVED, so a rollback's deploy does not erase the first one; nothing is added when the VM had no local changes
             - adds to flips each switch flip this deploy re-applied, skipped or failed on; a flip git already agrees with adds nothing
@@ -271,7 +309,8 @@ class Vm:
             - sets step_failed to the steps named after STEP_FAILED_MARK when the deploy exited STEP_FAILED_EXIT and printed it, else None
             - returns True for that exit too: the servers restarted on the new build, so a rollback would undo good code
         """
-        code, out    = self.call( "deploy", "deploy", ref, DISCARD_FLAG, good=lambda code, out: code == 0 and PUSH_DIST_WARNING not in out )
+        wait         = [] if self.not_before is None else [ NOT_BEFORE_FLAG, str( self.not_before ) ]
+        code, out    = self.call( "deploy", "deploy", ref, DISCARD_FLAG, *wait, good=lambda code, out: code == 0 and PUSH_DIST_WARNING not in out )
         self.patches += [ line.split( SAVED_MARK, 1 )[ 1 ].split( ";", 1 )[ 0 ].strip() for line in out.splitlines() if line.startswith( SAVED_MARK ) ]
         said         = [ line[ len( FLIPS_MARK ): ].strip() for line in out.splitlines() if line.startswith( FLIPS_MARK ) ]
         self.flips  += [ line for line in said if not line.startswith( FLIPS_QUIET ) ]
@@ -488,6 +527,8 @@ def settle( root, vm, sha, state, found ):
         - returns ( result, stage, detail ); updates state with last_promoted_sha when the VM ends on sha
         - a deploy that saved a patch of the VM's local changes names its path in detail, which the job summary and the printed line carry
         - the switch flips a deploy re-applied, warned about or failed on are named in detail too
+        - a job running on the VM's app server defers the run before anything is sent or changed
+        - the VM's seats are warned only when a deploy follows; a warning that could not be sent is named in detail and stops nothing
     """
     if found != RUNNING and not vm.start(): return VM_FAILED, "vm-start", f"the instance was {found} and could not be started"
     current = vm.deployed_sha()
@@ -498,7 +539,10 @@ def settle( root, vm, sha, state, found ):
     if current == "": return NO_STAMP, "vm-sha", ( f"the VM answered but {VM_DEPLOYED} holds no sha, so nothing was deployed; "
                                                    f"restore it with {VM_SCRIPT} deploy <branch>" )
     if vm.idle() != 0: return DEFERRED, "venue", f"the VM's test server is busy or unknown, so {sha[ :12 ]} waits for the next run"
+    if vm.app_busy(): return DEFERRED, "app-busy", f"a job is running on the VM's app server, so {sha[ :12 ]} waits for the next run"
+    unwarned = vm.warn_seats()
     result, stage, detail = promote( root, vm, sha, current )
+    if unwarned: detail = f"{detail}; {unwarned}"
     if vm.patches: detail = f"{detail}; the VM had local changes, saved as a patch before the reset: {', '.join( vm.patches )}"
     if vm.flips: detail = f"{detail}; switch flips on the VM: {' | '.join( vm.flips )}"
     if result in ( PROMOTED, PROMOTED_STEP_FAILED ): state[ "last_promoted_sha" ] = sha
@@ -535,7 +579,7 @@ def decide( root, vm, sha, state ):
         - returns ( result, stage, detail ), touching the VM only when the stored sha cannot settle the run
         - a stored last_promoted_sha equal to sha settles the run with no VM contact
         - any other case starts the VM when needed, reads the sha it runs and settles the run when equal
-        - a busy or unknown test server defers the run
+        - a busy or unknown test server defers the run, and so does a job running on the app server
         - the VM's power state is restored before returning, in every case that started it
         - a run stopped by a lapsed gcloud login is named so, by `name_login`
     """

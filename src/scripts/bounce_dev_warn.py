@@ -77,7 +77,10 @@ def main() -> int:
     # never WHY it was happening, so a peer holding armed probes could not tell a needed
     # bounce from a casual one without asking. Same env-var seam as the dirty list.
     reason      = os.environ.get( "BOUNCE_REASON" ) or None
-    message  = build_bounce_message( "warning", dirty_files=dirty_files, reason=reason )
+    # BOUNCE_MINUTES_AHEAD (row ef5023d9): the test VM's promotion warns this many minutes before
+    # it restarts the server. Unset, the message says the bounce is now.
+    ahead       = os.environ.get( "BOUNCE_MINUTES_AHEAD" ) or None
+    message  = build_bounce_message( "warning", dirty_files=dirty_files, reason=reason, minutes_ahead=int( ahead ) if ahead else None )
     ack_deadline_s, ack_poll_s = _ack_timing()
 
     # Post the warning. require_ack=True so each recipient's listener writes an

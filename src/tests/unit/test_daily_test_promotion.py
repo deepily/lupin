@@ -120,7 +120,7 @@ def sent_notices( monkeypatch ):
 
 
 def vm_of( runner, *, root=None ):
-    return dtp.Vm( root, runner )
+    return dtp.Vm( root, runner, clock=lambda: 1000.5 )
 
 
 # ── the wrapper ──────────────────────────────────────────────────────────
@@ -397,8 +397,70 @@ def test_a_full_promotion_from_a_suspended_vm_makes_these_calls_in_this_order( r
     runner = Runner( **{ "vm-status": ( 0, "SUSPENDED" ), "run": ( 0, repo.old ) } )
     state  = { }
     assert dtp.decide( str( repo ), vm_of( runner ), repo.new, state )[ 0 ] == dtp.PROMOTED
-    assert runner.calls == [ "vm-status", "vm-start", "run", "test-server idle", "deploy", "preflight post", "test-server idle", "vm-suspend" ]
+    assert runner.calls == [ "vm-status", "vm-start", "run", "test-server idle", "run", "run", "deploy", "preflight post", "test-server idle", "vm-suspend" ]
     assert state[ "last_promoted_sha" ] == repo.new
+
+
+class AppRunner( Runner ):
+    """
+    A Runner for a VM one build behind.
+
+    It answers the sha read, the busy probe and the warning apart, and keeps the argv lists.
+    """
+
+    def __init__( self, repo, busy=0, warn=( 1, "" ), **replies ):
+        super().__init__( **{ "vm-status": ( 0, "RUNNING" ), "sha": ( 0, repo.old ), "busy": ( busy, "" ), "warn": warn, **replies } )
+        self.argvs = []
+
+    def __call__( self, argv, timeout ):
+        self.argvs.append( argv )
+        if argv[ 1 ] != "run": return super().__call__( argv, timeout )
+        kind = "busy" if "bounce_busy_probe.py" in argv[ 2 ] else "warn" if "bounce_dev_warn.py" in argv[ 2 ] else "sha"
+        return super().__call__( [ argv[ 0 ], kind ], timeout )
+
+    def deploys( self ):
+        return [ argv for argv in self.argvs if argv[ 1 ] == "deploy" ]
+
+
+def test_a_job_on_the_app_server_defers_the_run_with_no_warning_and_no_deploy( repo ):
+    runner = AppRunner( repo, busy=dtp.APP_BUSY_EXIT )
+    assert dtp.decide( str( repo ), vm_of( runner, root=repo ), repo.new, { } )[ :2 ] == ( dtp.DEFERRED, "app-busy" )
+    assert runner.calls == [ "vm-status", "sha", "test-server idle", "busy" ]
+
+
+@pytest.mark.parametrize( "answer", [ 0, 20, 127, 255 ] )
+def test_an_idle_or_silent_app_server_does_not_hold_a_deploy_up( repo, answer ):
+    runner = AppRunner( repo, busy=answer )
+    assert dtp.decide( str( repo ), vm_of( runner, root=repo ), repo.new, { } )[ 0 ] == dtp.PROMOTED
+
+
+@pytest.mark.parametrize( "code", [ 0, 1 ] )
+def test_the_seats_are_warned_and_the_restart_waits_two_minutes_from_then( repo, code ):
+    runner = AppRunner( repo, warn=( code, "warned" ) )
+    result, _, detail = dtp.decide( str( repo ), vm_of( runner, root=repo ), repo.new, { } )
+    assert result == dtp.PROMOTED and "could not be warned" not in detail
+    assert runner.calls.index( "busy" ) < runner.calls.index( "warn" ) < runner.calls.index( "deploy" )
+    assert "BOUNCE_MINUTES_AHEAD=2 " in next( argv[ 2 ] for argv in runner.argvs if "bounce_dev_warn.py" in argv[ -1 ] )
+    assert runner.deploys()[ 0 ][ -2: ] == [ "--restart-not-before", "1121" ]      # clock 1000.5, rounded up, plus 120
+
+
+@pytest.mark.parametrize( "warn, said", [ ( ( 0, "[bounce-warn] no active sessions to warn (filtered_out=0). Proceeding." ), False ), ( ( 2, "" ), True ), ( ( 255, "" ), True ) ] )
+def test_with_nobody_warned_the_deploy_does_not_wait( repo, warn, said ):
+    runner = AppRunner( repo, warn=warn )
+    result, _, detail = dtp.decide( str( repo ), vm_of( runner, root=repo ), repo.new, { } )
+    assert result == dtp.PROMOTED and ( "could not be warned" in detail ) is said
+    assert "--restart-not-before" not in runner.deploys()[ 0 ]
+
+
+def test_a_rollback_asks_nothing_again_and_its_wait_is_already_over( repo ):
+    runner = AppRunner( repo, warn=( 0, "warned" ), deploy=[ ( 5, "" ), ( 0, "" ) ] )
+    assert dtp.decide( str( repo ), vm_of( runner, root=repo ), repo.new, { } )[ 0 ] == dtp.ROLLED_BACK
+    assert ( runner.calls.count( "busy" ), runner.calls.count( "warn" ), len( runner.deploys() ) ) == ( 1, 1, 2 )
+
+
+def test_the_warning_script_still_says_the_words_this_job_reads_for_nobody_connected():
+    script = pathlib.Path( dtp.__file__ ).parents[ 1 ] / "scripts" / "bounce_dev_warn.py"
+    assert dtp.NOBODY_TO_WARN in script.read_text()
 
 
 def test_a_failed_promotion_does_not_store_the_sha( repo ):

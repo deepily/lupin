@@ -88,6 +88,7 @@ def build_bounce_message(
     dirty_files    : Optional[ str ]   = None,
     reason         : Optional[ str ]   = None,
     second         : bool              = False,
+    minutes_ahead  : Optional[ int ]   = None,
 ) -> str:
     """
     Build the fleet broadcast body for a managed bounce.
@@ -108,6 +109,8 @@ def build_bounce_message(
           needed bounce from a casual one and has to ask. Ignored for "all-clear".
         - second (all-clear only) marks the second all-clear, sent to the seats that missed
           the first. Ignored for "warning".
+        - minutes_ahead (warning only) is the fewest minutes from now until the restart, or None
+          for a restart that follows at once. Ignored for "all-clear".
 
     Ensures:
         - returns a non-empty single-line string with no system-reminder framing
@@ -116,6 +119,8 @@ def build_bounce_message(
         - for "warning" with a non-blank reason, the string states it directly after
           the opening clause; a warning without one is unchanged, so an omitted
           reason costs nothing and a supplied one is impossible to miss
+        - for "warning" with minutes_ahead, the string says when the restart comes and asks the
+          seats to finish sending and hold new questions; without it the text is unchanged
         - for a second "all-clear", the string says how many minutes the server has been
           available, in place of the uptime in seconds, and says who it was sent to
 
@@ -133,6 +138,14 @@ def build_bounce_message(
         # end. A reader deciding whether to object needs it before the file list, and
         # a clause at the tail of a long dirty-file blob is one nobody reads.
         why = f" Reason: {reason.strip()}." if reason and reason.strip() else ""
+        if minutes_ahead is not None:
+            unit = "minute" if minutes_ahead == 1 else "minutes"
+            return (
+                f"⚠️ {server_label} restarts in {minutes_ahead} {unit} or a little later.{why} Finish what you are sending now, and hold "
+                f"new notifications and blocking asks until the all-clear, OR until you can confirm the server is "
+                f"healthy yourself. A question still open at the restart will drop and need re-asking."
+                f"{format_dirty_clause( dirty_files )}"
+            )
         return (
             f"⚠️ {server_label} is bouncing NOW —{why} hold notifications and blocking asks until the "
             f"all-clear, OR until you can confirm the server is healthy yourself. Any in-flight "

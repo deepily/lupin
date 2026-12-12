@@ -210,7 +210,7 @@ Update lupin ON the VM (refresh its bundle 'remote' from THIS dev checkout):
                          Code-sync ONLY — does NOT restart the servers.
 
 Full deploy (bundle -> checkout -> restart BOTH servers -> verify) — RUN FROM THE DEV BOX:
-  deploy [branch] [--discard-vm-changes]
+  deploy [branch] [--discard-vm-changes] [--restart-not-before <epoch>]
                          one-shot: push-bundle --checkout, then force-recreate :$APP_PORT $REST_SERVICE
                          (compose) + restart :$ARBITER_PORT arbiter (systemd --user), then probe
                          /health on both. Neither server hot-reloads on the VM, so both are bounced.
@@ -462,6 +462,16 @@ vm_kernel_settings_check() {
         *) log "[WARN]  the kernel's settings check did NOT run, or gave no fault count (exit $rc_ssh); $ref is unchecked for the kernel's keys" ;;
     esac
     return "$rc"
+}
+
+# ---- hold a deploy's restart until the warned seats have had their time ----
+# $1 = epoch second by this host's clock; 0 or a past second waits for nothing.
+wait_for_epoch() {
+    local wait_s=$(( $1 - $( date +%s ) ))
+    if [ "$wait_s" -gt 0 ]; then
+        log "waiting ${wait_s}s before the restart: the VM's seats were warned and have until then"
+        sleep "$wait_s"
+    fi
 }
 
 # ---- run one script on the VM, or print it under --dry-run ----------------
@@ -1052,15 +1062,22 @@ case "$SUBCMD" in
         #   3. restart :8001 arbiter (host `systemd --user` unit — reload=False by design),
         #   4. verify: print the checked-out HEAD and probe /health on :7999 and :8001.
         #
-        #   deploy [branch] [--discard-vm-changes]   branch defaults to this repo's current branch
+        #   deploy [branch] [--discard-vm-changes] [--restart-not-before <epoch>]   branch defaults to this repo's current branch
+        #   --restart-not-before: wait, just before step 2, until this host's clock reads that epoch second. The test
+        #   promotion warned the VM's seats and gives them until then (row ef5023d9).
         require_project
         DEPLOY_BRANCH=""
-        for a in "$@"; do
-            case "$a" in
+        RESTART_NOT_BEFORE=0
+        while [ "$#" -gt 0 ]; do
+            case "$1" in
                 --discard-vm-changes) DISCARD_VM_CHANGES=1 ;;
-                --*)                  die "deploy: unknown flag $a" ;;
-                *)                    DEPLOY_BRANCH="$a" ;;
+                --restart-not-before)
+                    case "${2:-}" in ''|*[!0-9]*) die "deploy: --restart-not-before needs an epoch second, got '${2:-}'" ;; esac
+                    RESTART_NOT_BEFORE="$2"; shift ;;
+                --*)                  die "deploy: unknown flag $1" ;;
+                *)                    DEPLOY_BRANCH="$1" ;;
             esac
+            shift
         done
         # 0. PRE-flight (Rick's ruling 2026-07-26 — run BOTH arms). Answers "is this VM fit
         #    to deploy onto?" BEFORE anything is touched. Skips B-parity (HEAD is about to
@@ -1233,6 +1250,7 @@ bash src/scripts/preflight-vm.sh --phase post || echo 'POST-deploy preflight rep
             log "(dry-run) restart+verify on VM:"
             printf '%s\n' "$RESTART_CMD" >&2
         else
+            wait_for_epoch "$RESTART_NOT_BEFORE"
             log "restarting :$APP_PORT rest + :$ARBITER_PORT arbiter, then verifying"
             gcloud compute ssh "$VM_NAME" \
                 --zone="$VM_ZONE" --project="$LUPIN_GCP_PROJECT_ID" --tunnel-through-iap \

@@ -205,8 +205,8 @@ def test_the_dirty_file_list_reaches_the_message( monkeypatch, wired ):
     monkeypatch.setenv( "BOUNCE_DIRTY_FILES", " M src/cosa/rest/queues.py" )
     seen = {}
     monkeypatch.setattr( bounce_dev_warn, "build_bounce_message",
-                         lambda kind, dirty_files=None, reason=None:
-                             seen.update( dirty_files=dirty_files, reason=reason ) or "msg" )
+                         lambda kind, dirty_files=None, reason=None, minutes_ahead=None:
+                             seen.update( dirty_files=dirty_files, reason=reason, minutes_ahead=minutes_ahead ) or "msg" )
 
     bounce_dev_warn.main()
 
@@ -218,12 +218,25 @@ def test_the_reason_reaches_the_message( monkeypatch, wired ):
     monkeypatch.setenv( "BOUNCE_REASON", "picking up the replay user_id fix" )
     seen = {}
     monkeypatch.setattr( bounce_dev_warn, "build_bounce_message",
-                         lambda kind, dirty_files=None, reason=None:
-                             seen.update( dirty_files=dirty_files, reason=reason ) or "msg" )
+                         lambda kind, dirty_files=None, reason=None, minutes_ahead=None:
+                             seen.update( dirty_files=dirty_files, reason=reason, minutes_ahead=minutes_ahead ) or "msg" )
 
     bounce_dev_warn.main()
 
     assert seen[ "reason" ] == "picking up the replay user_id fix"
+
+
+@pytest.mark.parametrize( "value, minutes", [ ( "2", 2 ), ( "", None ), ( None, None ) ] )
+def test_the_minutes_ahead_reach_the_message_and_unset_means_now( monkeypatch, wired, value, minutes ):
+    if value is None: monkeypatch.delenv( "BOUNCE_MINUTES_AHEAD", raising=False )
+    else: monkeypatch.setenv( "BOUNCE_MINUTES_AHEAD", value )
+    seen = {}
+    monkeypatch.setattr( bounce_dev_warn, "build_bounce_message",
+                         lambda kind, dirty_files=None, reason=None, minutes_ahead=None: seen.update( minutes_ahead=minutes_ahead ) or "msg" )
+
+    bounce_dev_warn.main()
+
+    assert seen == { "minutes_ahead": minutes }
 
 
 @pytest.mark.parametrize( "var", [ "BOUNCE_DIRTY_FILES", "BOUNCE_REASON" ] )
@@ -235,8 +248,8 @@ def test_an_empty_env_var_becomes_none_rather_than_an_empty_string( monkeypatch,
     monkeypatch.setenv( var, "" )
     seen = {}
     monkeypatch.setattr( bounce_dev_warn, "build_bounce_message",
-                         lambda kind, dirty_files=None, reason=None:
-                             seen.update( dirty_files=dirty_files, reason=reason ) or "msg" )
+                         lambda kind, dirty_files=None, reason=None, minutes_ahead=None:
+                             seen.update( dirty_files=dirty_files, reason=reason, minutes_ahead=minutes_ahead ) or "msg" )
 
     bounce_dev_warn.main()
 
