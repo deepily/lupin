@@ -201,7 +201,9 @@ async function apiCall( endpoint, method = 'GET', data = null, includeAuth = tru
                 }
             }
 
-            throw new Error( responseData.detail || responseData.message || 'API call failed' );
+            // A validation refusal (422) sends detail as a list of { loc, msg, type }.
+            const detail = Array.isArray( responseData.detail ) ? responseData.detail[ 0 ]?.msg : responseData.detail;
+            throw new Error( detail || responseData.message || 'API call failed' );
         }
 
         console.log( `✅ ${response.status} ${response.statusText} from ${endpoint}` );

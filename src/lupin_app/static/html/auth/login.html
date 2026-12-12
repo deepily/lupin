@@ -91,6 +91,13 @@
                 return;
             }
 
+            // Validate email format
+            const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+            if ( !emailRegex.test( email ) ) {
+                showError( 'error-message', 'Please enter a valid email address' );
+                return;
+            }
+
             // Show loading
             document.getElementById( 'login-form' ).style.display = 'none';
             showLoading( 'loading' );
