@@ -929,6 +929,9 @@ if [ -f "$KERNEL_CHECKOUT/$KERNEL_CHECKER" ]; then
     # A crash exits 1 too, so the verdict reads the checker's own count line as well as its code (Sam's review).
     case "$( pfv_kernel_check_verdict "$kc_rc" "$kc_out" )" in
         CLEAN) report pass BLOCK "the deployed settings carry every key the Lupin kernel requires (its checker: $( printf '%s\n' "$kc_out" | tail -n 1 ))" ;;
+        SUSPENDED) printf '%s\n' "$kc_out" | grep '^suspended:' | sed 's/^/        /'
+           report fail WARN "the Lupin kernel's settings check is suspended, and $( grep -c '^suspended:' <<< "$kc_out" ) finding(s) above would be faults without that" \
+                            "nothing is refused now; add the settings before the kernel turns its check back on" ;;
         FAULT) printf '%s\n' "$kc_out" | grep '^fault' | sed 's/^/        /'
            report fail BLOCK "the deployed settings lack a key the Lupin kernel requires (faults above); the kernel will refuse to start" \
                              "add the key to src/conf/lupin-app.ini and the splainer, commit, and deploy; lupin-vm.sh kernel-settings-check checks a commit first" ;;

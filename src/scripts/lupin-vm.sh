@@ -425,7 +425,8 @@ remote_test_compose() {
 # ---- the kernel's settings check, against a commit of this checkout --------
 # $1 = the ref about to be deployed. Sends that ref's settings files (never the working tree) to a temporary folder on
 # the VM and runs the kernel's own checker on it, then removes the folder. Nothing in the VM's checkout is touched.
-# Exit 0 no fault, 1 the checker named a fault (the deploy stops), 3 not checked: no kernel checker on the VM, or it
+# Exit 0 no fault, or findings while the kernel has its check suspended (a warning counts them); 1 the checker named a
+# fault (the deploy stops); 3 not checked: no kernel checker on the VM, or it
 # could not run. A breakage in the other repository must not stall every lupin deploy, so 3 only warns.
 vm_kernel_settings_check() {
     local ref="${1:-HEAD}" rc rc_ssh out kc_root
@@ -458,6 +459,7 @@ vm_kernel_settings_check() {
     rc=0; pfv_kernel_check_verdict "$rc_ssh" "$out" >/dev/null || rc=$?
     case "$rc" in
         0) log "[OK]    the kernel's settings check found no fault in $ref" ;;
+        4) log "[WARN]  the kernel's settings check is suspended, so it refuses nothing; $ref has $( grep -c '^suspended:' <<< "$out" ) finding(s) it would refuse otherwise (above)"; rc=0 ;;
         1) log "[FAIL]  the kernel's settings check found a fault in $ref (above): the kernel would refuse to start on this deploy" ;;
         *) log "[WARN]  the kernel's settings check did NOT run, or gave no fault count (exit $rc_ssh); $ref is unchecked for the kernel's keys" ;;
     esac
