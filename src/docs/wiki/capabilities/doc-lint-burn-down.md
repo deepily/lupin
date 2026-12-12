@@ -24,7 +24,7 @@ A burn-down seat rewrites docstrings in a repo it does not own. Each batch chang
 ## The five checks
 Run `python -m cosa.repo.doc_lint.burn_down <check> ...` with `LUPIN_ROOT` and `PYTHONPATH` set to the Lupin checkout whose linters apply. `main` dispatches, and returns 2 with the usage line for an unknown check.
 - `lint_check` (`lint`) lints another repo's docstrings with Lupin's linter and word list. The base `ALL` lints whole files; a commit lints the lines changed since it.
-- `docs_only_check` (`docs-only`) refuses any change besides docstrings, comment edits and files outside the included scope.
+- `docs_only_check` (`docs-only`) allows only docstring changes: it refuses comment edits, other code changes and files outside the scope.
 - `missing_check` (`missing`) refuses a batch where a file's count of undocumented definitions rose, or where a `--zero` file is not at 0.
 - `pairs_check` (`pairs`) writes the judge's before and after pairs. It writes nothing when a docstring is gone from the new side.
 - `verdict_check` (`verdict`) passes the judge's report only when every planted pair was caught and nothing else was flagged.
@@ -33,7 +33,7 @@ Run `python -m cosa.repo.doc_lint.burn_down <check> ...` with `LUPIN_ROOT` and `
 
 ## Rewriting one file with a model
 `python -m cosa.repo.doc_lint.burn_down_rewrite <model> <file> <findings> <out> <rules>` sends a file to a model through agy ([[doc-lint-model-transport]]).
-- `rewrite_one` writes the reply to a new file and never over the original. It returns 1 on an unsafe folder or an unsafe reply.
+- `rewrite_one` writes the reply to the out path it is given. Nothing checks that path, so an out path naming the original overwrites it. It returns 1 on an unsafe folder or an unsafe reply.
 - `folder_refusal` allows only an empty working folder inside no git repository.
 - `reply_code` takes the fenced block of the reply, or the whole reply.
 - `refusal_for` allows a rewrite only when the code without docstrings and every comment are unchanged.
