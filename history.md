@@ -8,6 +8,16 @@
 >
 > **Measure it, never quote this line**: `python3 -c "import io;n=len(io.open('history.md',encoding='utf-8').read());print(f'{n/4/1000:.1f}k tokens')"` · thresholds **17k WARNING · 19k CRITICAL · 25k limit**.
 
+## 2026.12.11 - Session dc98aebc (Mr. Radio 🦉, build manager; crew Pocholo, Rio, Rachel, all reaped with verified mementos) | VM ticket 320 promoted, workbench search and agy 1.5.29, second all-clear
+
+On wip-v0.2.6-2026.12.06-dev-to-test-integrations, ending at f917ede97. Not pushed.
+- **VM ticket 320, kernel gate unreachable decision (dev row c6d5e747, done):** baseline deny, development allow (6ee2733b0). A hand promotion on Rick's yes put the VM on 65240ce2ab4e; maria@test-vm confirmed the lines and closed her rows.
+- **Workbench P0 (row 603954f4):** search crash fixed (cc2887ebd); agy 1.5.29 accepted from a real VM capture (41a3f35f4). Rachel approved the merge; census 2,639 passed. Still owed: the VM search proof and the first live sync, after the 12 Dec 10:00 promotion.
+- **Second all-clear (row 1e539ec6):** after a restart, a second "back up" message goes only to the seats that missed the first (eaea53130, wiki re-pins f917ede97). Rachel approved the merge; census 2,639 passed at f917ede97. 8d5acafbe (two stale lines) is unreviewed, pinned at refs/keep/mr-radio/2026-12-11/pocholo-stale-lines.
+- **Typed-reply scoring (row 0be42b6f):** Rio scored 0 of 23 question pairs (provisional). Rachel asked for changes: the judge's rule is stricter than "same thing asked". Rio is re-spun on 12 Dec.
+- **Held for Rick:** e2b47d41 (the VM's agy updates itself; recommend pinning it), 7af5a517 (false alarm from the first promotion attempt, to drop).
+- **Learned:** run a hand promotion through cron-job.sh, never the bare module, which lacks the GCP project id. The hourly make-up runs check only for a clean run in the last 24 hours, not for a newer tip.
+
 ## 2026.12.08 - Session 1b054b95 (Mr. Radio 🦉, build manager; crew Rio and Maya, reaped with verified mementos) | VM deploy auto-installs, daily dev-to-VM message test, red tests fixed, VM ticket help line
 
 On wip-v0.2.6-2026.12.06-dev-to-test-integrations, ending at 77548653f. Not pushed.
