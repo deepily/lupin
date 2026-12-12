@@ -398,3 +398,11 @@ def test_a_probe_keeps_its_output_for_the_caller_and_a_probe_that_could_not_star
     broken, _ = make( ( 127, "FileNotFoundError: claude" ) )
     with pytest.raises( err.HarnessError ): broken.probe( WITH, arms.SURFACE_CHECK_EXISTS )
     assert broken.last_output is None
+
+
+def test_the_brief_names_a_plan_file_the_tree_holds():
+    """The brief names the round-3 plan, so a moved plan reddens this before a run is paid for."""
+    import cosa.utils.util as cu
+    named = [ word for word in session.BRIEF.split() if word.startswith( "src/rnd/" ) ]
+    assert len( named ) == 1 and named[ 0 ].endswith( "-generic-plan-round-1.md" )
+    assert os.path.isfile( os.path.join( cu.get_project_root(), named[ 0 ] ) )

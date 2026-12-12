@@ -1,7 +1,7 @@
 """
 One run of the reuse experiment (plan 3, section 7.3).
 
-A run gets a worktree of the frozen server with an empty client folder. It gets its own server container and throwaway
+A run gets a worktree of the frozen server whose client folder holds only the host (see worktree). It gets its own server container and throwaway
 database, the arm's session configuration and the pinned model. The session works in slices. After each slice the
 acceptance tests give a verdict. A scored run stops when every test passes or the seat-hour cap is reached.
 The pilot has no cap (its cap is None); it stops when every test passes or at the 10-working-day guard.
@@ -9,7 +9,7 @@ Each verdict records the working days used, the CPU, the peak memory and the sea
 
 Everything outside the process comes in through five ports, so the harness is proven with stubs:
 - worktree.create( run_id, commit, remove_paths ) returns a path
-- worktree.client_entries( path ) returns a list
+- worktree.client_files( path ) returns the sorted files of the client folder
 - worktree.exists( path, relative ) returns a bool
 - server.start( run_id, path ) returns a handle { url, container, db_name }
 - server.db_is_fresh( handle ) returns a bool
@@ -29,6 +29,7 @@ import hashlib
 from lupin_mcp.reuse_harness import arms
 from lupin_mcp.reuse_harness import errors as err
 from lupin_mcp.reuse_harness import measure
+from lupin_mcp.reuse_harness.worktree import HOST_FILES
 
 STOP_ALL_PASS      = "all_pass"
 STOP_CAP           = "cap"
@@ -90,24 +91,26 @@ def check_spec( spec ):
     if len( set( spec[ "test_ids" ] ) ) != len( spec[ "test_ids" ] ): raise err.HarnessError( err.BAD_SPEC, "test_ids repeats an id" )
 
 
-def _check_worktree( spec, config, path, worktree ):
+def check_worktree( spec, config, path, worktree ):
     """
-    Check the worktree is the frozen server with no client and the arm's skill folder state.
+    Check the worktree holds only the host as client, and the arm's skill folder state.
 
     Raises:
-        - HarnessError CLIENT_NOT_EMPTY if the client folder holds anything
+        - HarnessError CLIENT_NOT_HOST naming the extra and the missing files when the client folder holds other than HOST_FILES
         - HarnessError SURFACE_REACHABLE if a path the arm removes is still there
         - HarnessError SURFACE_MISSING if the arm with the tools lacks the skill folder
     """
-    entries = worktree.client_entries( path )
-    if entries: raise err.HarnessError( err.CLIENT_NOT_EMPTY, f"the client folder holds {entries}" )
+    files = worktree.client_files( path )
+    if files != list( HOST_FILES ):
+        extra, missing = sorted( set( files ) - set( HOST_FILES ) ), sorted( set( HOST_FILES ) - set( files ) )
+        raise err.HarnessError( err.CLIENT_NOT_HOST, f"the client folder holds {extra} beyond the host and lacks {missing}" )
     for relative in config[ "remove_paths" ]:
         if worktree.exists( path, relative ): raise err.HarnessError( err.SURFACE_REACHABLE, f"{relative} is still in the worktree of the arm without it" )
     if spec[ "arm" ] == arms.ARM_WITH and not worktree.exists( path, arms.SKILL_PATH ):
         raise err.HarnessError( err.SURFACE_MISSING, f"{arms.SKILL_PATH} is not in the worktree of the arm with the tools" )
 
 
-def _check_own_database( spec, handle, server ):
+def check_own_database( spec, handle, server ):
     """
     Check the server and database are this run's own and hold nothing yet.
 
@@ -171,10 +174,10 @@ def run_one( spec, ports ):
     config   = arms.build_session_config( spec[ "arm" ], spec[ "model_id" ] )
     pilot    = spec[ "cap_seat_hours" ] is None
     path     = ports.worktree.create( spec[ "run_id" ], spec[ "server_commit" ], config[ "remove_paths" ] )
-    _check_worktree( spec, config, path, ports.worktree )
+    check_worktree( spec, config, path, ports.worktree )
     handle   = ports.server.start( spec[ "run_id" ], path )
     try:
-        _check_own_database( spec, handle, ports.server )
+        check_own_database( spec, handle, ports.server )
         ports.server.seed( handle )
         ports.session.bind( path, handle )
         arms.verify_arm( spec[ "arm" ], config, ports.session )

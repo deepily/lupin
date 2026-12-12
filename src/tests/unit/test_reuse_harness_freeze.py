@@ -14,6 +14,7 @@ from lupin_mcp.reuse_harness import freeze
 from lupin_mcp.reuse_harness import gitrepo
 
 LIST_TEXT = "| F01 | a |\n| F02 (opt) | b |\nnot a row | F09 |\n"
+INI_OFF   = "[DEFAULT]\nother key = True\nlegacy notifications redirect enabled = False\n"
 GOOD_TEST = 'import pytest\n\n@pytest.mark.feature( "F01" )\ndef test_one():\n    pass\n\n@pytest.mark.feature( "F02" )\n@pytest.mark.slow\nasync def test_two():\n    pass\n\ndef helper():\n    pass\n'
 
 
@@ -78,6 +79,8 @@ def repo( tmp_path ):
     listing = tmp_path / freeze.FEATURE_LIST
     listing.parent.mkdir( parents=True )
     listing.write_text( LIST_TEXT )
+    ( tmp_path / freeze.INI_FILE ).parent.mkdir( parents=True )
+    ( tmp_path / freeze.INI_FILE ).write_text( INI_OFF )
     git_in( tmp_path, "add", "." )
     git_in( tmp_path, "commit", "-q", "-m", "frozen" )
     frozen = git_in( tmp_path, "rev-parse", "HEAD" )
@@ -142,3 +145,34 @@ def test_build_spec_refuses_a_map_that_does_not_close( repo ):
 def test_build_spec_refuses_a_sha_that_names_no_commit_as_not_frozen_not_as_a_git_error( repo ):
     with pytest.raises( err.HarnessError ) as caught: freeze.build_spec( repo[ "git" ], "r1", "with", "m", "0" * 40, 1 )
     assert caught.value.code == err.NOT_FROZEN and "names no commit" in caught.value.detail
+
+
+@pytest.mark.parametrize( "text", [ INI_OFF, "[x]\n  legacy notifications redirect enabled =   false  \n", "legacy notifications redirect enabled = FALSE" ] )
+def test_check_redirect_off_passes_the_key_set_once_to_false_in_any_case_and_spacing( text ):
+    assert freeze.check_redirect_off( text ) is None
+
+
+@pytest.mark.parametrize( "text, found", [
+    ( "legacy notifications redirect enabled = True\n", "['True']" ),
+    ( "other = False\n", "[]" ),
+    ( "legacy notifications redirect enabled = False\nlegacy notifications redirect enabled = False\n", "['False', 'False']" ),
+    ( "legacy notifications redirect enabled = 0\n", "['0']" ),
+    ( "# legacy notifications redirect enabled = False\n", "[]" ),
+] )
+def test_check_redirect_off_refuses_the_key_true_missing_repeated_not_the_word_false_or_commented_out( text, found ):
+    with pytest.raises( err.HarnessError ) as caught: freeze.check_redirect_off( text )
+    assert caught.value.code == err.REDIRECT_ON and f"to {found}," in caught.value.detail
+
+
+def test_the_real_settings_file_passes_the_redirect_check():
+    import cosa.utils.util as cu
+    with open( cu.get_project_root() + "/" + freeze.INI_FILE, encoding="utf-8" ) as f: assert freeze.check_redirect_off( f.read() ) is None
+
+
+def test_build_spec_refuses_a_commit_whose_settings_redirect_the_notifications_page( repo ):
+    git_in( repo[ "root" ], "checkout", "-q", "--detach", repo[ "frozen" ] )
+    ( repo[ "root" ] / freeze.INI_FILE ).write_text( INI_OFF.replace( "= False", "= True" ) )
+    git_in( repo[ "root" ], "commit", "-q", "-a", "-m", "redirect on" )
+    on = git_in( repo[ "root" ], "rev-parse", "HEAD" )
+    assert code_of( lambda: freeze.build_spec( repo[ "git" ], "r1", "with", "m", on, 1, main_ref=on ) ) == err.REDIRECT_ON
+    assert freeze.build_spec( repo[ "git" ], "r1", "with", "m", repo[ "frozen" ], 1, main_ref=on )[ "server_commit" ] == repo[ "frozen" ]

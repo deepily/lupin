@@ -31,6 +31,7 @@ from lupin_mcp.reuse_harness import session
 from lupin_mcp.reuse_harness import worktree
 from tests.unit.test_reuse_harness_server import Clock, Databases, Docker
 from tests.unit.test_reuse_harness_session import FAKE_CLAUDE
+from tests.unit.test_reuse_harness_worktree import host_files
 
 TEST_FILE = f"{freeze.TEST_DIR}/test_x.py"
 FEATURES  = "| F01 | a |\n"
@@ -49,7 +50,8 @@ def repo( tmp_path ):
     root.mkdir()
     git_in( root, "init", "-q", "-b", "main" )
     files = { TEST_FILE : 'import pytest\n\n@pytest.mark.feature( "F01" )\ndef test_a():\n    pass\n\n@pytest.mark.feature( "F01" )\ndef test_b():\n    pass\n',
-              "src/cosa/server.py" : "x = 1\n", f"{worktree.CLIENT_ROOT}/old.html" : "old", f"{arms.SKILL_PATH}/SKILL.md" : "skill", freeze.FEATURE_LIST : FEATURES, "docker-compose.yml" : COMPOSE }
+              "src/cosa/server.py" : "x = 1\n", f"{worktree.CLIENT_ROOT}/old.html" : "old", f"{arms.SKILL_PATH}/SKILL.md" : "skill", freeze.FEATURE_LIST : FEATURES, "docker-compose.yml" : COMPOSE,
+              freeze.INI_FILE : "legacy notifications redirect enabled = False\n", **host_files() }
     for relative, text in files.items():
         ( root / relative ).parent.mkdir( parents=True, exist_ok=True )
         ( root / relative ).write_text( text )
