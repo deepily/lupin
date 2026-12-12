@@ -21,7 +21,7 @@ This page covers the tree each run builds in. See [[reuse-run-harness]] for the 
 - The arm without the tools has no `.claude/skills/reuse-reviewer` folder.
 
 ## What it keeps
-- The tree stays after the run, because the scorer reads the client the run built. `remove` is for a dry run.
+- The tree stays after the run, because the scorer reads the client the run built. `remove` is for a dry run and for the host check ([[reuse-run-harness-host-check]]).
 - `client_files` lists every file in the client folder, which the run compares with the host.
 - `run_command` is the shared command runner. It answers 127 for a command that cannot start or runs out of time. With `stdout_only` it returns standard output exactly as printed. With `split` it returns the code, standard output and standard error apart, both as printed, and `split` wins over `stdout_only`. Under `split` the 127 error line is on standard error.
 

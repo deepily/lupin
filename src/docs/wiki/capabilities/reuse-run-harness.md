@@ -14,7 +14,7 @@ pins:
 ---
 # Reuse run harness
 
-`run_one` runs one arm of the reuse experiment (plan 3, section 7.3) from a fresh worktree to a stop. The real ports exist and are proven against simulators. No live container or `claude` session has been started yet, so nothing here has driven a live run. See [[reuse-run-harness-start]].
+`run_one` runs one arm of the reuse experiment (plan 3, section 7.3) from a fresh worktree to a stop. The real ports exist and are proven against simulators. The host check has booted live run containers ([[reuse-run-harness-host-check]]). No live run with a `claude` session has been made yet. See [[reuse-run-harness-start]].
 
 ## What a run gets
 - A worktree of the frozen server commit whose client folder holds only the host: the pages both arms are given. `check_worktree` refuses any other content with `CLIENT_NOT_HOST` before a server starts, and checks the arm's skill folder.
