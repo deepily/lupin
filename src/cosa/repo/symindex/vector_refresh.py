@@ -11,6 +11,8 @@ the shared reuse-review vectors folder. Rick approved that write in design secti
 A job that dies leaves the live set and the stored purpose lines as they were. A purpose-line batch
 that times out is retried once, and a second timeout ends the run with the failure named.
 
+A run that leaves the set fresh drops the open stale-set row, as the daily tick does.
+
 Exit 0 means nothing was due, the set was already fresh, or the set was rebuilt.
 Exit 1 means the run could not finish, or an install was refused.
 Exit 2 means a named candidate-stage error stopped the run.
@@ -25,6 +27,7 @@ import pathlib
 import subprocess
 import sys
 
+from cosa.repo import code_health_settings as chs
 from cosa.repo.symindex import build as sx_build
 from cosa.repo.symindex import candidate_build as cb
 from cosa.repo.symindex import librarian_tick as lt
@@ -34,6 +37,7 @@ from cosa.repo.symindex.candidates import storage_paths as sp
 from cosa.repo.symindex.candidates import vector_store as vs
 from cosa.repo.symindex.candidates.errors import CandidateError, BUILD_LOCK_HELD
 from cosa.repo.symindex.paths import data_dir, default_out_dir
+from cosa.rest import job_registry as jr
 from lupin_mcp import job_summary as js
 from lupin_mcp import job_summary_adapters as jsa
 
@@ -274,23 +278,51 @@ def cron_lines( root, python, log_path, env_path, carried=None ):
     return lt.cron_lines_for( run, CRON_SCHEDULE, 240 )
 
 
-def write_status( root, now, environ, log ):
+def live_closer( root, environ, log ):
     """
-    Write vector-status.json beside the state file, and file no row.
+    Build the Librarian that can close one repo's stale row in the live store.
+
+    Requires:
+        - root is a registered repo's main checkout or worktree
+
+    Ensures:
+        - returns ( librarian, other_title_prefix ) for the repo's wiki-librarian registry row
+        - other_title_prefix is None for Lupin and the repo's title prefix otherwise
+
+    Raises:
+        - ValueError for an unregistered repo, a bad repo setting or a missing registry row
+    """
+    import cosa.utils.util as cu
+    context = chs.repo_context( root )
+    name    = context[ "name" ]
+    row     = jr.row_of_run( jr.load_registry( cu.get_project_root() ), lt.JOB_NAME, f"wiki-librarian-{name}", None )
+    pending = os.path.join( lt.data_dir( root ), lt.PENDING_NAME )
+    return lt._live_librarian( environ, pending, log, context, row ), None if name == chs.DEFAULT_REPO else context[ "title_prefix" ]
+
+
+def write_status( root, now, environ, log, closer_factory=None ):
+    """
+    Write vector-status.json beside the state file and close an outdated stale row.
 
     Requires:
         - log is a callable taking one line
+        - closer_factory is live_closer or a stand-in with its arguments and answer, or None to close nothing
 
     Ensures:
         - calls vector_status.check with no librarian, so the status file is rewritten and no store row is filed
+        - a closer that cannot be built is logged and the status file is still written
         - an OSError, ValueError or CandidateError from the check is logged and never raised
     """
     from cosa.repo.symindex import vector_status                       # imported here because vector_status imports this module
-    try: vector_status.check( root, now, environ=environ, log=log )
+    closer, other = None, None
+    if closer_factory is not None:
+        try: closer, other = closer_factory( root, environ, log )
+        except ( OSError, ValueError, RuntimeError ) as error: log( f"the stale row cannot be closed: {error}" )
+    try: vector_status.check( root, now, environ=environ, log=log, closer=closer, other_title_prefix=other )
     except ( OSError, ValueError, CandidateError ) as error: log( f"vector status check failed: {error}" )
 
 
-def main( argv=None, environ=None, now=None, out=sys.stdout, err=sys.stderr, crontab_cmd=None, writer_factory=None, client=None, enabled_fn=None, counts_fn=None ):
+def main( argv=None, environ=None, now=None, out=sys.stdout, err=sys.stderr, crontab_cmd=None, writer_factory=None, client=None, enabled_fn=None, counts_fn=None, closer_factory=None ):
     """
     Run the command line.
 
@@ -307,6 +339,7 @@ def main( argv=None, environ=None, now=None, out=sys.stdout, err=sys.stderr, cro
         - an InstallRefused or a RuntimeError prints one line to err and returns 1
         - a worktree root or a missing credential prints the named error as JSON, records the failed run and returns EXIT_NAMED
         - every run record carries set_counts' row counts; counts_fn is a callable () standing in for it
+        - closer_factory is handed to write_status; the process entry point passes live_closer, and None closes nothing
         - writes vector-status.json beside the state file and files no row on every exit past the folder lookup: a run, a switched-off exit, a worktree or credential refusal, and a run_refresh exception (written before it is re-raised); a check that fails is logged and leaves the exit code alone
         - the one exit that writes nothing is a refresh_dir refusal, because the status file's folder is what failed
     """
@@ -353,32 +386,32 @@ def main( argv=None, environ=None, now=None, out=sys.stdout, err=sys.stderr, cro
         log( f"refresh could not read {ENABLED_KEY}, so it stays off: {read_errors[ 0 ]}" if read_errors else f"refresh is switched off: {ENABLED_KEY} is not true" )
         print( json.dumps( { "ran": False, "reason": "switched off" }, sort_keys=True ), file=out )
         jsa.record_refresh( folder, { "ran": False, "reason": "switched off" }, EXIT_DISABLED, {}, now, environ, counted() )
-        write_status( root, now, environ, log )
+        write_status( root, now, environ, log, closer_factory )
         return EXIT_DISABLED
     try:
         writer = ( writer_factory or ( lambda a: cb.make_writer( root, a.base_url, environ ) ) )( args )
     except ValueError as error:
         print( json.dumps( { "error": "WORKTREE_ROOT", "detail": str( error ) } ), file=out )
         jsa.record_refresh( folder, { "ran": False, "reason": f"WORKTREE_ROOT: {error}" }, EXIT_NAMED, lt.read_state( os.path.join( folder, STATE_NAME ) ), now, environ, counted() )
-        write_status( root, now, environ, log )
+        write_status( root, now, environ, log, closer_factory )
         return EXIT_NAMED
     except CandidateError as error:
         print( json.dumps( { "error": error.code, "detail": error.detail } ), file=out )
         jsa.record_refresh( folder, { "ran": False, "reason": f"{error.code}: {error.detail}" }, EXIT_NAMED, lt.read_state( os.path.join( folder, STATE_NAME ) ), now, environ, counted() )
-        write_status( root, now, environ, log )
+        write_status( root, now, environ, log, closer_factory )
         return EXIT_NAMED
     try:
         code, summary = run_refresh( root, writer, client if client is not None else cb.vb.EndpointClient(),
                                      os.path.join( folder, STATE_NAME ), now, force=args.force or js.trigger_from_env( "cron", environ ) == "hand", log=log, environ=environ )
     except Exception as error:                                         # the job's own record says it failed; the exception still ends the run
         jsa.record_refresh( folder, { "ran": False, "reason": f"{type( error ).__name__}: {error}" }, EXIT_FAILED, lt.read_state( os.path.join( folder, STATE_NAME ) ), now, environ, counted() )
-        write_status( root, now, environ, log )
+        write_status( root, now, environ, log, closer_factory )
         raise
     jsa.record_refresh( folder, summary, code, lt.read_state( os.path.join( folder, STATE_NAME ) ), now, environ, counted() )
-    write_status( root, now, environ, log )
+    write_status( root, now, environ, log, closer_factory )
     print( json.dumps( summary, sort_keys=True ), file=out )
     return code
 
 
 if __name__ == "__main__":  # pragma: no cover - process entry point
-    sys.exit( main() )
+    sys.exit( main( closer_factory=live_closer ) )

@@ -168,7 +168,8 @@ class TaskCreateIn( BaseModel ):
     Create body for POST /api/tasks.
 
     An omitted status takes the approval settings' default: queued, or not_approved while the
-    holding default is on. The creation event stamps "->" and that status. The handler
+    holding default is on. A listed self-closing title filed by the wiki-librarian tick mints queued
+    (`task_approval_settings.is_self_closing_mint`). The creation event stamps "->" and that status. The handler
     validates enum membership for item_class, gate_class, priority and authority through
     `task_store_rules.validate_create`. The rules live in one place and are not duplicated
     per layer.
@@ -1067,7 +1068,10 @@ def create_task(
     # what they meant. Explicit intent always wins over a default.
     mint_status = payload.status
     if "status" not in payload.model_fields_set:
-        mint_status = approval.default_mint_status()
+        # A title a job closes itself mints queued (Rick, 11 Dec 2026). Only an omitted status gets
+        # here, so an explicit live status on the same title is still refused below.
+        listed      = approval.is_self_closing_mint( payload.title, payload.created_by )
+        mint_status = "queued" if listed else approval.default_mint_status()
 
     # 🔴 A PETITIONED ROW ALWAYS MINTS INTO THE HOLDING AREA, WHATEVER THE DEFAULT SAYS
     # AND WHATEVER THE CALLER ASKED FOR. Two reasons, and the second is mechanical:

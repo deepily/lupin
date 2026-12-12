@@ -221,6 +221,8 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 
 **Code reuse review**: [**The second all-clear (2026-12-11)**](v0.2.6/2026.12.11-second-all-clear-reuse-review.md) — row `1e539ec6`. Outcome lines for two new Python definitions.
 
+**Code reuse review**: [**The stale-vector row closes itself (2026-12-11)**](v0.2.6/2026.12.11-vector-stale-row-reuse-review.md) — row `d2b2df05`. Outcome lines for five new Python definitions.
+
 **Code reuse review**: [**The daily dev-to-VM message test (2026-12-08)**](v0.2.6/2026.12.08-vm-dm-daily-check-reuse-review.md) — row `0788733b`. Rulings and outcome lines for six new Python definitions.
 
 **Code reuse review**: [**Dev-to-VM DMs, step 1: the server rule (2026-12-07)**](v0.2.6/2026.12.07-dev-to-vm-dm-step1-reuse-review.md) — row `3529bce2`. Rulings and outcome lines for the eight new definitions.

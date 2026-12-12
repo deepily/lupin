@@ -132,6 +132,16 @@ def compute( root, now, stale_hours=DEFAULT_STALE_HOURS, config=None, environ=No
              **{ k: state.get( k ) for k in ( "last_outcome", "last_seconds", "last_error", "last_attempt_at", "last_run_date" ) } }
 
 
+def stale_title( other_title_prefix=None ):
+    """
+    Name the store row for a stale set.
+
+    Ensures:
+        - returns STALE_TITLE for Lupin, and the repo's prefix with STALE_SUBJECT for another repo
+    """
+    return STALE_TITLE if other_title_prefix is None else f"{other_title_prefix} {STALE_SUBJECT}"
+
+
 def stale_row( status, root=None, other_title_prefix=None ):
     """
     Build the title and body of the store row for a stale set.
@@ -147,30 +157,34 @@ def stale_row( status, root=None, other_title_prefix=None ):
     """
     lines = [ "The stored reuse vector set is stale.", "" ]
     lines += [ f"- {reason}" for reason in status[ "reasons" ] ]
-    title   = STALE_TITLE if other_title_prefix is None else f"{other_title_prefix} {STALE_SUBJECT}"
+    title   = stale_title( other_title_prefix )
     target  = "" if other_title_prefix is None else f" --root {root}"
     lines += [ "", f"built_at: {status[ 'built_at' ]}", f"age_hours: {status[ 'age_hours' ]}",
                f"index_differs: {status[ 'index_differs' ]}", f"pins_without_purpose_line: {status[ 'missing_purpose_lines' ]}",
                f"last_outcome: {status[ 'last_outcome' ]}", f"last_error: {status[ 'last_error' ]}",
                f"last_attempt_at: {status[ 'last_attempt_at' ]}", f"checked_at: {status[ 'checked_at' ]}", "",
                f"Rebuild: python -m cosa.repo.symindex.vector_refresh --force{target}",
-               "Close this row once a fresh set is in the shared vectors folder." ]
+               "The librarian tick and the refresh job drop this row once they find the set fresh." ]
     return title, "\n".join( lines )
 
 
-def check( root, now, librarian=None, stale_hours=None, config=None, environ=None, screen=None, log=print, client=None, other_title_prefix=None ):
+def check( root, now, librarian=None, stale_hours=None, config=None, environ=None, screen=None, log=print, client=None, other_title_prefix=None, closer=None ):
     """
-    Run the check, write the status file and file the row when stale.
+    Run the check, write the status file, and file the row when stale or close it when fresh.
 
     Requires:
-        - librarian is a Librarian with hold_or_create, or None to file nothing
+        - librarian is a Librarian with hold_or_create and close_resolved, or None to file nothing
+        - closer is a Librarian with close_resolved, for a caller that closes and never files, or None for librarian
         - other_title_prefix is the title prefix of a repo that is not Lupin, or None for Lupin
 
     Ensures:
         - returns the status dict, with row set to "exists", "created", "pending" or "unreadable" when a row was asked for
+        - a set that is not stale and matches the published index closes the open row, and row is then "closed",
+          "held", "refused" or "unreadable"; row is unset when no row is open
+        - a set that is not stale only because the daily job is still due leaves the row open
         - the status file in the job's folder holds the same dict
         - a store that cannot be read is logged, leaves row "unreadable" and does not raise
-        - a fresh set files nothing and leaves any open row for a person to close
+        - a fresh set files nothing
     """
     hours  = stale_hours if stale_hours is not None else read_stale_hours()
     status = compute( root, now, hours, config, environ, screen, client )
@@ -181,6 +195,17 @@ def check( root, now, librarian=None, stale_hours=None, config=None, environ=Non
         except RuntimeError as error:
             log( f"vector status: the store could not be read, so no stale row was filed: {error}" )
             status[ "row" ] = "unreadable"
+    closer = closer if closer is not None else librarian
+    if not status[ "stale" ] and not status[ "index_differs" ] and closer is not None:
+        manifest = fr.read_manifest( sp.candidate_dir( "vectors", data_dir( root ), config, environ ) )
+        rows     = None if manifest is None else manifest.get( "rows" )
+        reason   = f"resolved: the set is fresh. built_at {status[ 'built_at' ]}, rows {rows}, checked_at {status[ 'checked_at' ]}"
+        try:
+            outcome = closer.close_resolved( stale_title( other_title_prefix ), reason )
+        except RuntimeError as error:
+            log( f"vector status: the store could not be read, so no stale row was closed: {error}" )
+            outcome = "unreadable"
+        if outcome != "absent": status[ "row" ] = outcome
     lt.write_state( os.path.join( vr.refresh_dir( root ), STATUS_NAME ), status )
     return status
 

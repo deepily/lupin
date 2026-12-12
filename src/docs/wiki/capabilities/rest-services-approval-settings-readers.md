@@ -9,6 +9,7 @@ pins:
   - cosa.rest.task_approval_settings.is_approver@a0dd84f55f
   - cosa.rest.task_approval_settings.get_enforcement_active@42855cfdbc
   - cosa.rest.task_approval_settings.default_mint_status@6609720a60
+  - cosa.rest.task_approval_settings.is_self_closing_mint@5b5ff7613e
   - cosa.rest.task_approval_settings.get_admission_window_seconds@3c10e20ab5
   - cosa.rest.task_approval_settings.get_sword_of_damocles_active@e253975ed5
   - cosa.rest.task_approval_settings.import_legacy_override_file@728a59ccaf
@@ -26,7 +27,7 @@ How the task store decides who is an approver and which switches are on. The gat
 - `get_approver_accounts()` maps lowercased login email to a persona from the override or the INI `email = persona` pairs. A malformed pair is skipped.
 - `approver_persona_for_account( email )` returns that persona only while it is still an approver, else `None`.
 - `is_approver( actor )` matches the canonical persona key of a declared actor string, so a session suffix does not matter. A blank actor is never one.
-- `get_enforcement_active()` says whether the gate refuses or only advises. `default_mint_status()` returns `not_approved` when the holding-area default is on, else `queued`. `get_sword_of_damocles_active()` says whether an admit must name a deletion ticket.
+- `get_enforcement_active()` says whether the gate refuses or only advises. `default_mint_status()` returns `not_approved` when the holding-area default is on, else `queued`. `is_self_closing_mint( title, created_by )` is true for an exact title in `task approval self-closing titles that mint queued`. The creator stamp must also end in `(wiki-librarian tick)`, and such a create mints `queued`. `get_sword_of_damocles_active()` says whether an admit must name a deletion ticket.
 - `get_admission_window_seconds()` is the wait between a non-exempt approver's admissions; 0 is off.
 - `import_legacy_override_file()` copies the retired JSON file once per database and returns a status. A file whose stamp does not verify imports nothing. `legacy_override_path()` only locates it.
 - `identity_for_account( email )` returns the approver persona, else the email, else `None`. `recorded_actor( declared, email )` returns `"<identity> (<declared>)"`, or the declared actor unchanged for an API-key caller.
