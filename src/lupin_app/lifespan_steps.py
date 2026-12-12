@@ -450,6 +450,11 @@ def start_approved_job_start_task( start_loop_fn, create_task_fn=asyncio.create_
     return task
 
 
+# The event loop keeps only a weak reference to a task, and the all-clear task sleeps until its
+# second fire.
+_ALL_CLEAR_TASKS = set()
+
+
 def schedule_all_clear( config_mgr, commons_store, label_fn, root_fn, run_fn, startup_began, now_fn,
                         create_task_fn=asyncio.create_task ):
     """
@@ -463,19 +468,22 @@ def schedule_all_clear( config_mgr, commons_store, label_fn, root_fn, run_fn, st
     Ensures:
         - schedules nothing when commons is disabled or commons_store is None, and returns False
         - otherwise numbers this boot from the per-server counter, creates the task and returns True
+        - holds a reference to the task until it is done
         - prints a warning to stderr and returns False when resolving the label or root, numbering or scheduling raises
     """
     if config_mgr.get( "commons enabled", default=True, return_type="boolean" ) and commons_store is not None:
         try:
             from cosa.rest.managed_bounce_broadcast import next_boot_id, boot_counter_path
             boot_id = next_boot_id( boot_counter_path( root_fn(), label_fn() ) )
-            create_task_fn(
+            task = create_task_fn(
                 run_fn(
                     boot_id       = boot_id,
                     boot_started  = now_fn().isoformat( timespec="seconds" ),
                     startup_began = startup_began,
                 )
             )
+            _ALL_CLEAR_TASKS.add( task )
+            task.add_done_callback( _ALL_CLEAR_TASKS.discard )
             return True
         except Exception as e:
             print( f"[managed-bounce] WARN: could not schedule all-clear: {e}", file=sys.stderr )
@@ -499,7 +507,7 @@ def print_all_clear_receipt( gate, boot_id, recipients, curve, stream=None ):
     missed = gate[ "missing" ]
     loss   = (
         f" {len( missed )} session(s) had NOT rejoined and got NO all-clear "
-        f"(accepted loss, no re-fire): {missed}."
+        f"(a second all-clear follows for them): {missed}."
         if missed
         else (
             f" all {gate[ 'roster_size' ]} session(s) on the roster had a live socket."

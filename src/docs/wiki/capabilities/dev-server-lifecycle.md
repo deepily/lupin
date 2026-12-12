@@ -17,7 +17,7 @@ Small modules that say whether a server is free, announce its restarts and name 
 
 ## What it does
 - `python -m cosa.rest.venue_idle --port 8000` reads `GET /api/busy` and exits 0 for `IDLE`, 1 for `BUSY` and 2 for `UNKNOWN`. `decide` holds the rule.
-- `managed_bounce_broadcast` builds the fleet "warning" and "all-clear" messages for the server named by the INI `managed bounce server label`. That is `:7999` in the dev section and `:8000` in `[Lupin: Testing]`. The server's own startup hook sends the all-clear, and the host script sends the warning and waits for acks. A graceful shutdown also sends a best-effort warning from the server itself.
+- `managed_bounce_broadcast` builds the fleet "warning" and "all-clear" messages for the server named by the INI `managed bounce server label`. That is `:7999` in the dev section and `:8000` in `[Lupin: Testing]`. The server's own startup hook sends the all-clear, and the host script sends the warning and waits for acks. A graceful shutdown also sends a best-effort warning from the server itself. Seats not connected for the all-clear get one more, `managed bounce all-clear second fire delay seconds` after startup, and nobody else does.
 - `next_boot_id` increments a boot counter file, one per server label under `io/managed-bounce/`, so a crash loop reads as numbered all-clears.
 - `capture_code_identity` records git sha, branch, load time and pid once at import. `/` and `/api/code-identity` serve it.
 - `validate_pytest_args` checks every token of a caller's `pytest_args` against an allowlist, and `PytestArgsRejected` is its refusal.

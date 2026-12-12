@@ -21,14 +21,20 @@ broadcast executor are all injected or boundary-mocked. No real network, DB, or
 timing; the filesystem is touched only via tempfiles for the boot counter.
 """
 
+import asyncio
+import configparser
 import io
 import os
+import pathlib
 import tempfile
 import unittest
 from contextlib import redirect_stderr
 from unittest.mock import MagicMock, patch
 
+import cosa.utils.util as cu
+from cosa.rest.routers.commons import execute_broadcast, BroadcastRequestBody
 from cosa.rest.managed_bounce_broadcast import (
+    fire_second_all_clear,
     build_bounce_message,
     format_dirty_clause,
     boot_counter_path,
@@ -773,6 +779,82 @@ class SettleDeadlineFallbackPinTests( unittest.TestCase ):
             f"and the log still reads like a normal deadline expiry. Keep it tracking the key, "
             f"and keep BOTH tracking RECONNECT_MAX_DELAY."
         )
+
+
+class SecondAllClearMessageTests( unittest.TestCase ):
+
+    def test_the_second_all_clear_says_minutes_available_and_who_got_it( self ):
+        msg = build_bounce_message( "all-clear", boot_id=7, boot_started="2026-12-11T22:00:00", uptime_seconds=90.0, second=True )
+        self.assertIn( "boot #7, started 2026-12-11T22:00:00, available for 1.5 minutes", msg )
+        self.assertIn( "sent only to seats that were not connected for the first", msg )
+        self.assertNotIn( "\n", msg )
+
+    def test_an_unknown_uptime_is_a_question_mark( self ):
+        msg = build_bounce_message( "all-clear", boot_id=7, boot_started="x", second=True )
+        self.assertIn( "available for ? minutes", msg )
+
+    def test_the_first_all_clear_does_not_claim_to_be_the_second( self ):
+        self.assertNotIn( "Second all-clear", build_bounce_message( "all-clear", boot_id=7, boot_started="x", uptime_seconds=1.0 ) )
+
+
+class FireSecondAllClearTests( unittest.TestCase ):
+
+    def _fire( self, missed, now ):
+        slept, sent = [ ], [ ]
+
+        async def sleep( seconds ): slept.append( seconds )
+
+        fired = asyncio.run( fire_second_all_clear( missed=missed, delay_seconds=90, startup_began=1000.0,
+                                                    send_fn=sent.append, now_fn=lambda: now, sleep_fn=sleep ) )
+        return fired, slept, sent
+
+    def test_nobody_missed_the_first_so_nothing_is_awaited_or_sent( self ):
+        self.assertEqual( self._fire( [ ], 1015.0 ), ( False, [ ], [ ] ) )
+
+    def test_it_waits_out_the_rest_of_the_delay_from_startup_then_sends_once( self ):
+        self.assertEqual( self._fire( [ "s1", "s2" ], 1015.0 ), ( True, [ 75.0 ], [ [ "s1", "s2" ] ] ) )
+
+    def test_a_first_fire_later_than_the_delay_sends_without_waiting( self ):
+        self.assertEqual( self._fire( [ "s1" ], 1200.0 ), ( True, [ 0.0 ], [ [ "s1" ] ] ) )
+
+
+class SecondAllClearConfigPinTests( unittest.TestCase ):
+    """The second fire has to outlast a listener's sleep and clear the broadcast rate limit."""
+
+    def test_the_shipped_delay_outlasts_the_listener_and_clears_the_rate_limit( self ):
+        ini = configparser.ConfigParser( interpolation=None, strict=False )
+        ini.read( cu.get_project_root() + "/src/conf/lupin-app.ini" )
+        value = lambda key: float( next( ini[ s ][ key ] for s in ini.sections() if key in ini[ s ] ) )
+        delay = value( "managed bounce all-clear second fire delay seconds" )
+        self.assertGreater( delay, 60 )
+        self.assertGreater( delay, value( "managed bounce all-clear settle deadline seconds" ) + value( "commons broadcast rate limit seconds" ) )
+
+
+class SecondAllClearRecipientTests( unittest.TestCase ):
+    """The real execute_broadcast, narrowed to the sessions the first fire listed as missing."""
+
+    def _broadcast( self, only ):
+        store, queue = MagicMock(), MagicMock()
+        limiter      = MagicMock()
+        limiter.check_and_record.return_value = ( True, None )
+        result = emit_bounce_broadcast_in_process(
+            kind="all-clear", message="up", user_id="u", store=store, rate_limiter=limiter, ack_watcher=MagicMock(),
+            notification_queue=queue, active_session_threshold_seconds=10**12,
+            raw_sessions_fn=lambda: [ ( pathlib.Path( __file__ ), sid, { } ) for sid in ( "aaaaaaaa-1", "bbbbbbbb-2", "cccccccc-3" ) ],
+            bridge_loader=lambda path: { }, build_sender_id=lambda sid: sid,
+            execute_broadcast_fn=execute_broadcast, broadcast_request_cls=BroadcastRequestBody, only_session_ids=only,
+        )
+        return result, [ c.kwargs[ "job_id" ] for c in queue.push_notification.call_args_list ]
+
+    def test_only_the_named_sessions_are_pushed_to( self ):
+        result, pushed = self._broadcast( [ "bbbbbbbb-2" ] )
+        self.assertEqual( ( result[ "recipients" ], pushed ), ( 1, [ "bbbbbbbb" ] ) )
+        self.assertEqual( [ ( f[ "session_id" ], f[ "reason" ] ) for f in result[ "filtered_out" ] ],
+                          [ ( "aaaaaaaa-1", "not_targeted" ), ( "cccccccc-3", "not_targeted" ) ] )
+
+    def test_no_narrowing_reaches_everyone( self ):
+        result, pushed = self._broadcast( None )
+        self.assertEqual( ( result[ "recipients" ], len( pushed ), result[ "filtered_out" ] ), ( 3, 3, [ ] ) )
 
 
 if __name__ == "__main__":

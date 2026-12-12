@@ -15,8 +15,10 @@ filesystem waits. The wiring to live singletons lives in `main.py` (all-clear an
 `src/scripts/bounce_dev_warn.py` (the ack-confirmed warning).
 """
 
+import asyncio
 import sys
 import json
+import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
@@ -85,6 +87,7 @@ def build_bounce_message(
     server_label   : str               = DEFAULT_SERVER_LABEL,
     dirty_files    : Optional[ str ]   = None,
     reason         : Optional[ str ]   = None,
+    second         : bool              = False,
 ) -> str:
     """
     Build the fleet broadcast body for a managed bounce.
@@ -103,6 +106,8 @@ def build_bounce_message(
           happening, or None. The broadcast names the files a bounce deploys but
           never why, so a peer holding armed probes cannot tell, after reading it, a
           needed bounce from a casual one and has to ask. Ignored for "all-clear".
+        - second (all-clear only) marks the second all-clear, sent to the seats that missed
+          the first. Ignored for "warning".
 
     Ensures:
         - returns a non-empty single-line string with no system-reminder framing
@@ -111,6 +116,8 @@ def build_bounce_message(
         - for "warning" with a non-blank reason, the string states it directly after
           the opening clause; a warning without one is unchanged, so an omitted
           reason costs nothing and a supplied one is impossible to miss
+        - for a second "all-clear", the string says how many minutes the server has been
+          available, in place of the uptime in seconds, and says who it was sent to
 
     Raises:
         - ValueError if kind is not one of the two known signals
@@ -120,7 +127,8 @@ def build_bounce_message(
         # "an all-clear" alone — all-clear delivery is best-effort, and a session
         # that misses it would otherwise stay suppressed INDEFINITELY, not just
         # miss news. The "or confirm health yourself" clause closes that trap with
-        # a sentence, no mechanism (no auto-timeout, no polling, no re-fire).
+        # a sentence, no mechanism (no auto-timeout, no polling). The one second all-clear
+        # to the seats that missed the first does not replace it.
         # The reason goes FIRST, right after the opening clause, not appended at the
         # end. A reader deciding whether to object needs it before the file list, and
         # a clause at the tail of a long dirty-file blob is one nobody reads.
@@ -133,6 +141,13 @@ def build_bounce_message(
         )
     if kind == "all-clear":
         up = "?" if uptime_seconds is None else f"{uptime_seconds:.1f}"
+        if second:
+            minutes = "?" if uptime_seconds is None else f"{uptime_seconds / 60:.1f}"
+            return (
+                f"✅ {server_label} is back up — boot #{boot_id}, started {boot_started}, "
+                f"available for {minutes} minutes. Notifications and blocking asks are live again. "
+                f"(Second all-clear, sent only to seats that were not connected for the first.)"
+            )
         return (
             f"✅ {server_label} is back up — boot #{boot_id}, started {boot_started}, "
             f"up {up}s. Notifications and blocking asks are live again."
@@ -220,12 +235,14 @@ def emit_bounce_broadcast_in_process(
     broadcast_request_cls            : Callable[ ..., Any ],
     broadcast_id                     : Optional[ str ] = None,
     require_ack                      : bool            = True,
+    only_session_ids                 : Optional[ List[ str ] ] = None,
 ) -> Dict[ str, Any ]:
     """
     Fire a fleet broadcast from inside the server process, never raising.
 
     Used by the lifespan all-clear and the SIGTERM warning backstop. Wraps the router's
-    pure-logic `execute_broadcast` with the live singletons.
+    pure-logic `execute_broadcast` with the live singletons. only_session_ids, when given,
+    narrows the recipients to those sessions.
 
     Ensures:
         - returns None when commons is not wired (store / rate_limiter /
@@ -254,6 +271,7 @@ def emit_bounce_broadcast_in_process(
             raw_sessions_fn                  = raw_sessions_fn,
             bridge_loader                    = bridge_loader,
             build_sender_id                  = build_sender_id,
+            only_session_ids                 = only_session_ids,
         )
     except Exception as e:                                        # noqa: BLE001 — best-effort edge code, must never raise
         print( f"[managed-bounce] ERROR: {kind} broadcast raised, not sent: {e}", file=sys.stderr )
@@ -454,9 +472,8 @@ def wait_for_roster_coverage(
         - `curve` is the per-poll live-socket count series for the log
         - polls at least once; an empty roster is covered vacuously and fires on
           the first poll (nobody is expected, so nobody can be missed)
-        - this is the sole delivery path for a live all-clear: `perform_fanout` targets each
-          entry at the fire-time snapshot, so a straggler who rejoins after the fire gets no
-          entry, and re-fire or replay is barred; the fire must wait until the fleet is back
+        - a straggler who rejoins after the fire does not receive it; `fire_second_all_clear`
+          sends those named in `missing` one more, and nothing replays on reconnect
         - coverage is a completion test, not a plateau of equal counts: a plateau cannot tell
           two equal reads at the final value from two sampled between arrivals (0, 1, 1 is the
           start of reconnection), and counting bridge files always reads true since they
@@ -486,3 +503,38 @@ def wait_for_roster_coverage(
         if elapsed >= deadline_seconds:
             return { "reason": "deadline", **result }
         sleep_fn( poll_interval_seconds )
+
+
+# ─── Second all-clear, to the seats that missed the first ───────────────────
+
+
+async def fire_second_all_clear(
+    *,
+    missed         : List[ str ],
+    delay_seconds  : float,
+    startup_began  : float,
+    send_fn        : Callable[ [ List[ str ] ], None ],
+    now_fn         : Callable[ [ ], float ] = time.monotonic,
+    sleep_fn       : Callable[ ..., Any ]   = asyncio.sleep,
+) -> bool:
+    """
+    Send one more all-clear, only to the seats the first one listed as missing.
+
+    A seat's listener sleeps 60 seconds after its reconnect attempts run out. A restart longer
+    than the attempts leaves it asleep when the first all-clear fires.
+
+    Requires:
+        - missed is the `missing` list of the first fire's gate
+        - startup_began is a reading of now_fn taken at startup
+        - send_fn( missed ) is blocking and sends to those sessions
+
+    Ensures:
+        - returns False and neither waits nor sends when missed is empty
+        - otherwise waits until delay_seconds after startup_began, or not at all when that
+          has passed, calls send_fn( missed ) once off the event loop and returns True
+        - the wait is an await, so shutdown can cancel it without holding a thread
+    """
+    if not missed: return False
+    await sleep_fn( max( 0.0, delay_seconds - ( now_fn() - startup_began ) ) )
+    await asyncio.to_thread( send_fn, missed )
+    return True

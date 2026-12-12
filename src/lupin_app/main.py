@@ -489,7 +489,7 @@ def _managed_bounce_server_label():
     return config_mgr.get( "managed bounce server label", default=DEFAULT_SERVER_LABEL )
 
 
-def _emit_managed_bounce( kind, message, broadcast_id=None ):
+def _emit_managed_bounce( kind, message, broadcast_id=None, only_session_ids=None ):
     """
     Fire a managed-bounce fleet broadcast in-process, never raising.
 
@@ -517,6 +517,7 @@ def _emit_managed_bounce( kind, message, broadcast_id=None ):
         execute_broadcast_fn             = execute_broadcast,
         broadcast_request_cls            = BroadcastRequestBody,
         broadcast_id                     = broadcast_id,
+        only_session_ids                 = only_session_ids,
     )
 
 
@@ -527,7 +528,7 @@ def _managed_bounce_all_clear_blocking( boot_id, boot_started, startup_began ):
     Waits for cc-listener and browser sockets to reconnect after the restart,
     then fires one boot-stamped all-clear. Blocking (filesystem and queue
     writes); the async wrapper hands it to a thread so it never touches the
-    event loop.
+    event loop. Returns the sessions that had not rejoined when it fired.
     """
     from lupin_cli.claude_code.hooks.lib.session_bridge import find_active_voice_persona_sessions
     from cosa.rest.managed_bounce_broadcast import wait_for_roster_coverage, build_bounce_message
@@ -547,7 +548,7 @@ def _managed_bounce_all_clear_blocking( boot_id, boot_started, startup_began ):
     # a plateau of live sockets and fired at 1 of 4 on a staggered reconnect
     # (bug 784d4a2e, boot #2: curve 0→1→1, fired at 1.0s, zero acks). Coverage is
     # a completion test: a subset never satisfies it, at any fleet size.
-    # This is the SOLE delivery path — a straggler past the deadline gets NOTHING.
+    # A straggler past the deadline misses this one and gets the second all-clear.
     gate = wait_for_roster_coverage(
         roster_fn             = lambda: [ sid for ( _path, sid, _persona ) in find_active_voice_persona_sessions() ],
         present_fn            = lambda: list( websocket_manager.active_connections.keys() ),
@@ -564,30 +565,57 @@ def _managed_bounce_all_clear_blocking( boot_id, boot_started, startup_began ):
     recipients = ( result or {} ).get( "recipients" )
     curve      = "→".join( str( c ) for c in gate[ "curve" ] )
 
-    # Accepted delivery LOSS (Rick's ruling: no re-fire). NAME who had not rejoined
-    # so the loss is legible, not a bare count: roster (bridge files = who we EXPECT
-    # back — they survive the bounce) minus live sockets. A missed session gets
-    # NOTHING: no push, and NO durable entry either (perform_fanout writes entries
-    # only for the fire-time snapshot).
+    # Name who had not rejoined so the miss is legible, not a bare count: roster (bridge
+    # files = who we expect back — they survive the bounce) minus live sockets. These are
+    # the sessions the second all-clear is sent to.
     #
     # COMPUTED FOR BOTH FIRE REASONS, not just deadline expiry (bug 784d4a2e). A
     # PLATEAU fire can miss just as many people: measured 2026-08-01 boot #2, the
     # gate saw curve 0→1→1, called it settled at 1.0s, and fired to 4 recipients of
     # whom ZERO acked — and because naming lived in the deadline branch alone, the
     # log line read "reconnect plateau after 1.0s ... reached 4 recipient(s)" and was
-    # indistinguishable from success. An accepted loss that stops being visible is
-    # just a loss.
+    # indistinguishable from success.
     # Taken from the GATE's own firing observation, not re-read here. A second read
     # after the fanout would see late arrivals and report a SMALLER loss than the
     # one the gate actually decided on — an under-count in the direction that
     # flatters us.
     print_all_clear_receipt( gate, boot_id, recipients, curve )
+    return gate[ "missing" ]
+
+
+def _managed_bounce_second_all_clear_blocking( missed, boot_id, boot_started, startup_began ):
+    """
+    Send the second all-clear to the sessions that missed the first, and print who got it.
+
+    Requires:
+        - missed is a non-empty list of session ids
+
+    Ensures:
+        - broadcasts to those sessions only, saying how long the server has been up
+        - prints one line naming how many were reached and which still have no live socket
+    """
+    from cosa.rest.managed_bounce_broadcast import build_bounce_message, missed_sessions
+
+    message = build_bounce_message( "all-clear", boot_id=boot_id, boot_started=boot_started, uptime_seconds=time.monotonic() - startup_began,
+                                    server_label=_managed_bounce_server_label(), second=True )
+    result  = _emit_managed_bounce( "all-clear", message, only_session_ids=missed )
+    absent  = missed_sessions( missed, list( websocket_manager.active_connections.keys() ) )
+    print( f"[managed-bounce] second all-clear (boot #{boot_id}): reached {( result or {} ).get( 'recipients' )} of "
+           f"{len( missed )} missed session(s); still without a live socket: {absent}.", file=sys.stderr )
 
 
 async def _run_managed_bounce_all_clear( *, boot_id, boot_started, startup_began ):
-    """Post-yield async wrapper: run the blocking all-clear off the event loop."""
+    """Post-yield async wrapper: the all-clear, then a second one to whoever missed it."""
+    from cosa.rest.managed_bounce_broadcast import fire_second_all_clear
+
     try:
-        await asyncio.to_thread( _managed_bounce_all_clear_blocking, boot_id, boot_started, startup_began )
+        missed = await asyncio.to_thread( _managed_bounce_all_clear_blocking, boot_id, boot_started, startup_began )
+        await fire_second_all_clear(
+            missed        = missed,
+            delay_seconds = config_mgr.get( "managed bounce all-clear second fire delay seconds", default=90, return_type="float" ),
+            startup_began = startup_began,
+            send_fn       = lambda ids: _managed_bounce_second_all_clear_blocking( ids, boot_id, boot_started, startup_began ),
+        )
     except Exception as e:  # pragma: no cover - best-effort boundary guard; must never surface (main.py is outside cov source=["cosa"])
         print( f"[managed-bounce] WARN: all-clear task failed: {e}", file=sys.stderr )
 

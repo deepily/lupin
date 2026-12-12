@@ -138,7 +138,7 @@ def test_receipt_for_a_deadline_fire_names_the_sessions_that_missed_it():
     steps.print_all_clear_receipt( _gate( "deadline", [ "s1", "s2" ], 4, 15.0 ), 7, 2, "0→1→2", stream=out )
     assert out.getvalue() == (
         "[managed-bounce] ⚠️ all-clear FIRED on DEADLINE EXPIRY (boot #7): reached 2 recipient(s) after 15.0s; "
-        "reconnect curve 0→1→2. 2 session(s) had NOT rejoined and got NO all-clear (accepted loss, no re-fire): ['s1', 's2'].\n"
+        "reconnect curve 0→1→2. 2 session(s) had NOT rejoined and got NO all-clear (a second all-clear follows for them): ['s1', 's2'].\n"
     )
 
 
@@ -174,11 +174,18 @@ class _Clock:
         return f"2026-10-26T14:00:00[{timespec}]"
 
 
+class _Task:
+    def add_done_callback( self, callback ): self.done = callback
+
+
 def _schedule( config, store, tmp_path, scheduled, label_fn=lambda: ":8000", **kw ):
     def run_fn( **kwargs ): return ( "coro", kwargs )
+    def create( coro ):
+        scheduled.append( coro )
+        return _Task()
     return steps.schedule_all_clear(
         config, store, label_fn, lambda: tmp_path, run_fn, 12.5, lambda: _Clock(),
-        create_task_fn=scheduled.append, **kw
+        create_task_fn=create, **kw
     )
 
 
@@ -189,6 +196,16 @@ def test_all_clear_is_scheduled_with_a_numbered_boot( tmp_path ):
     assert _schedule( FakeConfig(), object(), tmp_path, scheduled ) is True
     assert [ kw[ "boot_id" ] for _coro, kw in scheduled ] == [ 1, 2 ]
     assert scheduled[ 0 ][ 1 ] == { "boot_id": 1, "boot_started": "2026-10-26T14:00:00[seconds]", "startup_began": 12.5 }
+
+
+def test_the_all_clear_task_is_held_until_it_is_done( tmp_path ):
+    """The loop holds tasks weakly, and this one sleeps until its second fire."""
+    task = _Task()
+    steps.schedule_all_clear( FakeConfig(), object(), lambda: ":8000", lambda: tmp_path, lambda **kw: None, 0.0, lambda: _Clock(),
+                              create_task_fn=lambda coro: task )
+    assert task in steps._ALL_CLEAR_TASKS
+    task.done( task )
+    assert task not in steps._ALL_CLEAR_TASKS
 
 
 def test_all_clear_is_skipped_when_commons_is_disabled( tmp_path ):
