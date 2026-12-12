@@ -6,7 +6,7 @@ pins:
   - cosa.rest.routers.dm.execute_dm_list@5872cfb6ca
   - cosa.rest.routers.dm.get_dm_tutor_config@2742482adc
   - cosa.rest.dm_experiment.is_suspended@8c79f0a3f4
-  - cosa.rest.routers.commons.execute_broadcast@0dc3cdefd1
+  - cosa.rest.routers.commons.execute_broadcast@69c0f0392a
   - cosa.rest.commons_rate_limiter.CommonsBroadcastRateLimiter.check_and_record@7dbe099550
   - cosa.rest.commons_ack_watcher.CommonsAckWatcher.register_broadcast@5bc5f28af0
   - cosa.rest.commons_topic_watcher.CommonsTopicWatcher@47427345f1
@@ -16,7 +16,7 @@ pins:
 The server half of cross-session messaging: the operator's broadcast to Claude Code sessions, and AI-to-AI direct messages. The MCP tools that call these routes are in [[mcp-commons-and-dm]].
 
 ## What it does
-- `routers.commons` serves `GET /api/commons/active-sessions`, `POST /api/commons/broadcast-to-cc-sessions` and `GET /api/commons/broadcast-history`. `execute_broadcast` posts to the `broadcasts` topic and pushes a `broadcast_received` action to each recipient.
+- `routers.commons` serves `GET /api/commons/active-sessions`, `POST /api/commons/broadcast-to-cc-sessions` and `GET /api/commons/broadcast-history`. `execute_broadcast` posts to the `broadcasts` topic and pushes a `broadcast_received` action to each recipient. Its `only_session_ids` argument narrows the recipients to those sessions.
 - `CommonsAckWatcher` tails `broadcast-acks` and pushes an ack notification to the user who sent a broadcast. `CommonsActivityWatcher` tails every topic except the excluded ones and pushes a `commons_activity` event per entry. Both subclass `CommonsTopicWatcher`, which owns the daemon thread, the lock and the in-flight registry.
 - `routers.dm` serves `POST /api/dm/send`, `/respond`, `GET /api/dm/get`, `/list`, and three audit routes (`project-audit`, `length-audit`, `quality-audit`). A DM is an ordinary notification with `direction="ai_to_ai"` and its body inline, routed by `job_id` to the recipient's listener. A `<persona>@<host>` address follows [[rest-dm-cross-host-addressing]].
 - On the baseline path, which is the only live one while the pilot is suspended, `/api/dm/send` runs the DM tutor first. A body over the claim trigger (`dm tutor trigger claims`) is distilled by a model before it is stamped, stored and pushed. It runs only when `dm tutor enabled` is true: the code default is false, and `[Lupin: Baseline]` sets it true. The `routers.peer` routes (`/api/admin/peer-queue*`) are an admin-only proxy that lets `:7999` read and watch the queues of a peer server.

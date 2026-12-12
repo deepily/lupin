@@ -4,7 +4,7 @@ pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.rest.venue_idle.decide@1e8a175b8c
   - cosa.rest.venue_idle.read_signals@a2e28b041f
-  - cosa.rest.managed_bounce_broadcast.build_bounce_message@d6b480c086
+  - cosa.rest.managed_bounce_broadcast.build_bounce_message@97500c682b
   - cosa.rest.managed_bounce_broadcast.next_boot_id@4f8721128c
   - cosa.rest.managed_bounce_broadcast.poll_acks_until_satisfied@0f16ce365f
   - cosa.rest.pytest_args_policy.validate_pytest_args@4fb07676e4
