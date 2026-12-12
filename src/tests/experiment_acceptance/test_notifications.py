@@ -33,7 +33,7 @@ def test_notifications_page_also_requires_a_session( page, server_url ):
 def test_after_a_logout_the_notifications_page_asks_for_a_login( signed_in, server_url ):
     _open_notifications( signed_in, server_url )
     signed_in.goto( f"{server_url}/app/auth/profile" )
-    signed_in.get_by_role( "button", name="Logout" ).click()
+    signed_in.get_by_role( "button", name="Logout" ).last.click()    # the nav bar has one too
     expect( signed_in ).to_have_url( re.compile( r"/app/auth/login" ), timeout=10000 )
     signed_in.goto( f"{server_url}/app/notifications" )
     expect( signed_in ).to_have_url( re.compile( r"/app/auth/login" ), timeout=10000 )
