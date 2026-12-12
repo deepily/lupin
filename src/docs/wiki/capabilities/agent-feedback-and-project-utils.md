@@ -6,7 +6,7 @@ pins:
   - cosa.agents.utils.feedback_analysis.is_rejection@6273d54251
   - cosa.agents.utils.feedback_analysis.extract_feedback_intent@637cdc8c04
   - cosa.agents.utils.sender_id.canonicalize_project_name@d19a7cf040
-  - cosa.agents.utils.sender_id.detect_project@78436544c3
+  - cosa.agents.utils.sender_id.detect_project@0474631aca
   - cosa.agents.utils.sender_id.detect_project_for_path@edd65d6a4d
   - cosa.agents.utils.sender_id.resolve_project_for_path@e843f0a26d
   - cosa.agents.utils.agent_notification_dispatcher.make_interface_functions@326b64aaa7
@@ -23,7 +23,7 @@ Three small helpers serve agentic jobs. One reads a spoken reply as approval or 
 - `resolve_project_for_path` walks up to the first `.git` and returns the repository name, or `None` when there is none. A worktree resolves to its main repository.
 - `detect_project_for_path` is the same walk. With no repository found it guesses the last path segment.
 - That guess is printed to standard error.
-- `detect_project` is `detect_project_for_path` applied to the current directory.
+- `detect_project` returns a non-blank `LUPIN_PROJECT_NAME`, lowercased and passed through the alias table, with no walk. A container image has no `.git`, so it names its project this way. Otherwise it is `detect_project_for_path` applied to the current directory.
 - The Claude Code `cosa_interface` builds `notify_progress` and `ask_confirmation` with `make_interface_functions( globals(), push_session_name=False )`. The first sends a fire-and-forget note and the second returns a bool. The factory's other two wrappers are kept private there.
 
 ## Don't

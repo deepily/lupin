@@ -10,6 +10,9 @@ pins:
   - cosa.rest.job_service.worst@7295d96237
   - cosa.rest.job_service.assess_job@3f0f3b8c6c
   - cosa.rest.job_service.build_response@489f642444
+  - lupin_mcp.job_check.verdict@7857ca748d
+  - lupin_mcp.job_check.live_deps@ca2f357668
+  - lupin_mcp.job_check.main@d920e03bbd
 ---
 # Jobs service: assessing every job
 
@@ -27,3 +30,9 @@ The service behind `GET /api/jobs/summary`. The registry is in [[rest-job-regist
 - `assess_target` assesses one job or one target. A target without its own summary path reads the same summary file name inside a folder named for the target. A record that is unreadable or of a foreign schema reads as unknown with its own reason.
 - `worst` picks the worst state among entries, using `lowest` of the candidate scorer. `assess_job` gives a job with targets the worst state of its targets, with each reason prefixed by the target name.
 - `build_response` returns the schema, time, the jobs worst first then by title, and the count of jobs with reporting switched off with a one-line note. It also passes on `run_now_off`, the sentence saying why this host has no Run now. Cron hours are read in the crontab's zone, and overrides are read on each call. An unreadable registry raises.
+
+## One job from the command line
+`python -m lupin_mcp.job_check --job <name>` is the after-deploy check. Run it on the host that runs the job. It reads only, and never runs the job.
+- `verdict` assesses one registry job with `assess_job` and returns a state and a sentence. A job the registry does not name is `unknown`.
+- `live_deps` puts the registry's run settings in the environment, then builds `LiveDeps`.
+- `main` prints one line, `<state>: <why>`. It exits 0 for healthy, 2 for unknown (an unreadable registry or configuration included) and 1 for any other state.

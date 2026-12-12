@@ -8,7 +8,7 @@ pins:
   - lupin_mcp.reuse_tools.unstored_need_impl@30148391b0
   - lupin_mcp.reuse_tools.fetch_similar_impl@f9f92933fc
   - lupin_mcp.reuse_tools.read_capability_impl@9e12c9ae0d
-  - lupin_mcp.reuse_tools.replay_impl@af3f456876
+  - lupin_mcp.reuse_tools.replay_impl@3736694576
 ---
 # Reuse tools: the question entry points
 
@@ -31,6 +31,7 @@ The functions the voice tools call to ask a reuse question. Hashing and receipts
 
 ## Replay
 - `replay_impl` returns the stored result, a frozen re-run and a re-run at the current tree, with the differences in verdict, cause and shortlist. It re-runs with test records when the receipt records that it read them.
+- A `fetch_similar` replay leaves its own entry out, as the live run did. A receipt with no stored need text has it rebuilt from that entry without its purpose line.
 - The frozen re-run reads only cached Jev answers. It tests that the receipt's inputs reproduce its result, not the model.
 - For a candidate route it rebuilds the shortlist from the cached query vector. It refuses when the vector set was replaced or the ids or packs differ.
 - A damaged or absent input returns an error name and no verdict. A receipt on the retired page route returns `ROUTE_RETIRED`; a `read_capability` receipt has no re-run.

@@ -9,6 +9,7 @@ pins:
   - lupin_mcp.code_health_offboard.host_checkout_of@0ffc244aef
   - lupin_mcp.code_health_offboard.remove_hooks@2a22dd541f
   - lupin_mcp.code_health_offboard.naming_lines@01bf4dd329
+  - lupin_mcp.fleet_cap_ini_io.remove_keys_from_disk@3147c1cf1b
 ---
 # Taking a repo off code health
 
@@ -30,3 +31,6 @@ The undo of [[code-health-onboarding]]. `python -m lupin_mcp.code_health_offboar
 - It removes no cron line. It prints the tags of the lines a person deletes.
 - Exits: 0 done, 1 refused before any write, 2 stopped partway.
 - With `--part all` on a host that lacks the checkout, the hooks are skipped and it says so.
+
+## Settings removal
+- `remove_keys_from_disk`, in `fleet_cap_ini_io`, deletes every defining line of each key in every section and returns the count. With nothing to remove it writes nothing.
