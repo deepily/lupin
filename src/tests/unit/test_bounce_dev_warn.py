@@ -35,6 +35,8 @@ from pathlib import Path
 
 import pytest
 
+from lupin_mcp import daily_test_promotion
+
 
 lupin_root  = os.environ[ "LUPIN_ROOT" ]
 script_path = Path( lupin_root ) / "src" / "scripts" / "bounce_dev_warn.py"
@@ -435,6 +437,22 @@ def test_the_success_line_reports_how_many_acked_of_how_many( monkeypatch, wired
     out = capsys.readouterr().out
     assert f"2/{RECIPIENTS}" in out
     assert f"{RECIPIENTS}/2" not in out, "acked and recipients are printed in the wrong order"
+
+
+def test_the_sent_line_is_printed_before_the_wait_in_the_words_the_promotion_reads( monkeypatch, wired, capsys ):
+    def crash( **kw ): raise RuntimeError( "the wait broke" )
+    monkeypatch.setattr( bounce_dev_warn, "poll_acks_until_satisfied", crash )
+    with pytest.raises( RuntimeError ): bounce_dev_warn.main()
+    out = capsys.readouterr().out
+    assert daily_test_promotion.WARNING_SENT + f" {RECIPIENTS} " in out and daily_test_promotion.NOBODY_TO_WARN not in out
+
+
+@pytest.mark.parametrize( "answer, nobody", [ ( ( True, 200, _ok_body( recipients=0 ) ), True ), ( ( False, 500, "no" ), False ) ] )
+def test_nothing_says_sent_when_nothing_was_sent( monkeypatch, wired, capsys, answer, nobody ):
+    monkeypatch.setattr( bounce_dev_warn, "_request", lambda *a, **kw: answer )
+    bounce_dev_warn.main()
+    out = capsys.readouterr().out
+    assert daily_test_promotion.WARNING_SENT not in out and ( daily_test_promotion.NOBODY_TO_WARN in out ) is nobody
 
 
 def test_the_partial_line_says_how_many_of_how_many_before_the_kill( monkeypatch, wired, capsys ):

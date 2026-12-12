@@ -2,7 +2,7 @@
 capability: bounce-control-scripts
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - scripts.bounce_dev_warn.main@d4883794ea
+  - scripts.bounce_dev_warn.main@a30da432f1
   - scripts.capture-bounce-resubmit.parse_test_types@ba7a844a6a
   - scripts.capture-bounce-resubmit.build_capture_record@d0a0d4e400
   - scripts.capture-bounce-resubmit.QueueClient@db8b79546a

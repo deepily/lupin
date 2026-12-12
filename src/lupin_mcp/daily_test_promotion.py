@@ -80,9 +80,11 @@ SAVED_MARK     = "VM_DIRTY_SAVED: patch at "      # lupin-vm.sh deploy --discard
 DISCARD_FLAG   = "--discard-vm-changes"      # the promotion's deploy always passes it
 NOT_BEFORE_FLAG = "--restart-not-before"     # with an epoch second: the deploy waits for it just before the restart
 RESTART_WARNING_MINUTES = 2      # Rick, 11 Dec 2026 (row ef5023d9): the VM's seats hear of the restart this long before it
-VM_PYTHON      = "cd /mnt/lupin-data/lupin && LUPIN_ROOT=$PWD PYTHONPATH=$PWD/src ~/.venv-lupin-mcp/bin/python"
+VM_ENV         = "cd /mnt/lupin-data/lupin && LUPIN_ROOT=$PWD PYTHONPATH=$PWD/src"      # more settings may follow it, then VM_PYTHON
+VM_PYTHON      = "~/.venv-lupin-mcp/bin/python"
 APP_BUSY_EXIT  = 10      # bounce_busy_probe.py: a job is running
 NOBODY_TO_WARN = "no active sessions to warn"      # bounce_dev_warn.py prints this when no seat is connected
+WARNING_SENT   = "warning sent to"                 # and this once the message is out
 DIRTY_MARK     = "VM_DIRTY_REFUSED:"      # lupin-vm.sh deploy prints this and stops before the VM's reset
 FLIPS_MARK     = "switch flips: "      # cron_job_switches reapply starts each line with this, during the deploy
 FLIPS_WARNING  = "WARN: the recorded switch flips"      # and lupin-vm.sh warns with this when that command failed, still exiting 0
@@ -275,7 +277,7 @@ class Vm:
             - returns True only when bounce_busy_probe.py there answered that a job is running
             - returns False when the probe got no answer, so a server that is down or stuck can still be deployed to
         """
-        return self.call( "app-busy", "run", f"{VM_PYTHON} src/scripts/bounce_busy_probe.py", good=lambda code, out: code in ( 0, APP_BUSY_EXIT ) )[ 0 ] == APP_BUSY_EXIT
+        return self.call( "app-busy", "run", f"{VM_ENV} {VM_PYTHON} src/scripts/bounce_busy_probe.py", good=lambda code, out: code in ( 0, APP_BUSY_EXIT ) )[ 0 ] == APP_BUSY_EXIT
 
     def warn_seats( self ):
         """
@@ -284,13 +286,14 @@ class Vm:
         Ensures:
             - sets not_before to that long after the call returned, so the wait starts once the message is out
             - leaves not_before None when no seat is connected or the message could not be sent: there is nobody to wait for
+            - goes by the words the script prints, not its exit code, since a crash and a missing acknowledgement both exit 1
             - a seat that did not acknowledge changes nothing, since the VM's seats cannot write to the file that holds acknowledgements
             - returns None, or the words for the run's detail when the message could not be sent
         """
-        command   = f"BOUNCE_MINUTES_AHEAD={RESTART_WARNING_MINUTES} BOUNCE_REASON='a new build is being deployed' {VM_PYTHON} src/scripts/bounce_dev_warn.py"
-        code, out = self.call( "warn", "run", command, good=lambda code, out: code in ( 0, 1 ) )
-        if code not in ( 0, 1 ): return "the VM's seats could not be warned before the restart"
-        if NOBODY_TO_WARN not in out: self.not_before = int( self.clock() ) + 1 + RESTART_WARNING_MINUTES * 60
+        command   = f"{VM_ENV} BOUNCE_MINUTES_AHEAD={RESTART_WARNING_MINUTES} BOUNCE_REASON='a new build is being deployed' {VM_PYTHON} src/scripts/bounce_dev_warn.py"
+        _, out    = self.call( "warn", "run", command, good=lambda code, out: WARNING_SENT in out or NOBODY_TO_WARN in out )
+        if WARNING_SENT in out: self.not_before = int( self.clock() ) + 1 + RESTART_WARNING_MINUTES * 60
+        elif NOBODY_TO_WARN not in out: return "the VM's seats could not be warned before the restart"
         return None
 
     def deploy( self, ref ):

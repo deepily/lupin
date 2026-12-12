@@ -108,6 +108,9 @@ def main() -> int:
         print( f"[bounce-warn] no active sessions to warn (filtered_out={len( filtered_out )}). Proceeding." )
         return 0
 
+    # Said before the wait, so a crash while waiting still leaves proof that the warning went out. The test VM's
+    # promotion reads these words (row ef5023d9): an exit code of 1 is also what a crash gives.
+    print( f"[bounce-warn] warning sent to {recipients} recipient(s)." )
     store  = CommonsStore( lupin_root )
     result = poll_acks_until_satisfied(
         read_entries_fn       = lambda: store.read( "broadcast-acks", limit=1000 ),
