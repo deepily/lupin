@@ -2,7 +2,7 @@
 capability: bounce-control-scripts
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - scripts.bounce_dev_warn.main@813d05dcac
+  - scripts.bounce_dev_warn.main@a30da432f1
   - scripts.capture-bounce-resubmit.parse_test_types@ba7a844a6a
   - scripts.capture-bounce-resubmit.build_capture_record@d0a0d4e400
   - scripts.capture-bounce-resubmit.QueueClient@db8b79546a
@@ -29,7 +29,7 @@ Scripts that guard a container bounce ([[dev-server-lifecycle]]). A bounce of th
 - `parse_test_types` recovers the suite names from a queued job's display string. `build_capture_record` turns one queue entry into a capture record.
 - `QueueClient` is its HTTP client. `capture`, `save_capture` and `resubmit` list, persist and resend the jobs.
 - `run_capture_bounce_resubmit` runs the whole control, `format_report` renders it, and `main` returns 0 for ok, 2 for missing credentials and 1 when the bounce fails.
-- `bounce_dev_warn.py` posts the pre-bounce warning and waits for each recipient to ack. Its `main` is the entry point.
+- `bounce_dev_warn.py` posts the pre-bounce warning and waits for each recipient to ack. `BOUNCE_MINUTES_AHEAD` makes the message say the restart comes in that many minutes, not now. Its `main` is the entry point.
 - `compose_drift_probe.py` compares a running container with the compose service that built it. A restart keeps old tmpfs, mounts and environment values.
 - `compose_tmpfs`, `compose_mounts`, `inspect_mounts` and `inspect_env` put both sides in one shape. `compose_mounts` also counts each file-backed compose secret as a read-only bind mount at `/run/secrets/<target>`, because compose lists secrets apart from volumes. A tmpfs mount has an empty source on both sides, so it never reads as drift on that alone.
 - `drifted_fields` names every compose value the container lacks. A blank environment key is skipped only when it is a shell pass-through key and the container holds a value. Then the blank came from a shell variable the caller did not export. A key compose sets to a literal empty value is compared like any other.

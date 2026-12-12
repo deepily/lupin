@@ -33,6 +33,8 @@ from unittest.mock import MagicMock, patch
 
 import cosa.utils.util as cu
 from cosa.rest.routers.commons import execute_broadcast, BroadcastRequestBody
+import pytest
+
 from cosa.rest.managed_bounce_broadcast import (
     fire_second_all_clear,
     build_bounce_message,
@@ -884,6 +886,14 @@ def test_the_reason_comes_before_the_file_list_not_after_it():
         "warning", reason="picking up new hook code", dirty_files="M src/a.py\nM src/b.py"
     )
     assert message.index( "Reason:" ) < message.index( "src/a.py" )
+
+
+@pytest.mark.parametrize( "minutes, words", [ ( 1, "restarts in 1 minute or a little later." ), ( 2, "restarts in 2 minutes or a little later." ) ] )
+def test_a_warning_ahead_of_time_says_when_and_asks_seats_to_finish_sending( minutes, words ):
+    message = build_bounce_message( "warning", minutes_ahead=minutes, reason="a new build", dirty_files=" M a.py" )
+    assert words in message and "bouncing NOW" not in message
+    assert "Finish what you are sending now" in message and "Reason: a new build." in message and "a.py" in message
+    assert "confirm the server is healthy yourself" in message, "a seat that misses the all-clear must still have a way out"
 
 
 def test_a_warning_without_a_reason_is_unchanged():

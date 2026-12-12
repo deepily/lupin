@@ -212,7 +212,7 @@ def test_the_refresh_command_runs_the_platform_script_against_the_workbench_copy
 def test_the_refresh_finds_agy_in_the_login_users_bin_from_a_bare_ssh_shell( tmp_path, monkeypatch ):
     agy    = tmp_path / "home" / ".local" / "bin" / "agy"
     script = tmp_path / "platform" / "src" / "scripts" / "reuse-vector-refresh.sh"
-    for path, body in ( ( agy, "#!/bin/sh\n" ), ( script, "#!/bin/sh\ncommand -v agy\n" ) ):
+    for path, body in ( ( agy, "#!/bin/sh\n" ), ( script, "#!/usr/bin/env bash\ncommand -v agy\n" ) ):
         path.parent.mkdir( parents=True )
         path.write_text( body )
         path.chmod( 0o755 )

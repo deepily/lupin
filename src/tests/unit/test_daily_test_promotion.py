@@ -120,7 +120,7 @@ def sent_notices( monkeypatch ):
 
 
 def vm_of( runner, *, root=None ):
-    return dtp.Vm( root, runner )
+    return dtp.Vm( root, runner, clock=lambda: 1000.5 )
 
 
 # ── the wrapper ──────────────────────────────────────────────────────────
@@ -397,8 +397,88 @@ def test_a_full_promotion_from_a_suspended_vm_makes_these_calls_in_this_order( r
     runner = Runner( **{ "vm-status": ( 0, "SUSPENDED" ), "run": ( 0, repo.old ) } )
     state  = { }
     assert dtp.decide( str( repo ), vm_of( runner ), repo.new, state )[ 0 ] == dtp.PROMOTED
-    assert runner.calls == [ "vm-status", "vm-start", "run", "test-server idle", "deploy", "preflight post", "test-server idle", "vm-suspend" ]
+    assert runner.calls == [ "vm-status", "vm-start", "run", "test-server idle", "run", "run", "deploy", "preflight post", "test-server idle", "vm-suspend" ]
     assert state[ "last_promoted_sha" ] == repo.new
+
+
+SENT = "[bounce-warn] warning sent to 3 recipient(s)."
+
+
+class AppRunner( Runner ):
+    """
+    A Runner for a VM one build behind.
+
+    It answers the sha read, the busy probe and the warning apart, and keeps the argv lists.
+    """
+
+    def __init__( self, repo, busy=0, warn=( 1, SENT ), **replies ):
+        super().__init__( **{ "vm-status": ( 0, "RUNNING" ), "sha": ( 0, repo.old ), "busy": ( busy, "" ), "warn": warn, **replies } )
+        self.argvs = []
+
+    def __call__( self, argv, timeout ):
+        self.argvs.append( argv )
+        if argv[ 1 ] != "run": return super().__call__( argv, timeout )
+        kind = "busy" if "bounce_busy_probe.py" in argv[ 2 ] else "warn" if "bounce_dev_warn.py" in argv[ 2 ] else "sha"
+        return super().__call__( [ argv[ 0 ], kind ], timeout )
+
+    def deploys( self ):
+        return [ argv for argv in self.argvs if argv[ 1 ] == "deploy" ]
+
+
+def test_a_job_on_the_app_server_defers_the_run_with_no_warning_and_no_deploy( repo ):
+    runner = AppRunner( repo, busy=dtp.APP_BUSY_EXIT )
+    assert dtp.decide( str( repo ), vm_of( runner, root=repo ), repo.new, { } )[ :2 ] == ( dtp.DEFERRED, "app-busy" )
+    assert runner.calls == [ "vm-status", "sha", "test-server idle", "busy" ]
+
+
+@pytest.mark.parametrize( "answer", [ 0, 20, 127, 255 ] )
+def test_an_idle_or_silent_app_server_does_not_hold_a_deploy_up( repo, answer ):
+    runner = AppRunner( repo, busy=answer )
+    assert dtp.decide( str( repo ), vm_of( runner, root=repo ), repo.new, { } )[ 0 ] == dtp.PROMOTED
+
+
+@pytest.mark.parametrize( "code", [ 0, 1 ] )
+def test_the_seats_are_warned_and_the_restart_waits_two_minutes_from_then( repo, code ):
+    runner = AppRunner( repo, warn=( code, SENT ) )
+    result, _, detail = dtp.decide( str( repo ), vm_of( runner, root=repo ), repo.new, { } )
+    assert result == dtp.PROMOTED and "could not be warned" not in detail
+    assert runner.calls.index( "busy" ) < runner.calls.index( "warn" ) < runner.calls.index( "deploy" )
+    assert runner.deploys()[ 0 ][ -2: ] == [ "--restart-not-before", "1121" ]      # clock 1000.5, rounded up, plus 120
+
+
+@pytest.mark.parametrize( "warn, said", [ ( ( 0, "[bounce-warn] no active sessions to warn (filtered_out=0). Proceeding." ), False ), ( ( 1, "" ), True ), ( ( 2, "" ), True ), ( ( 255, "" ), True ) ] )
+def test_with_nobody_warned_the_deploy_does_not_wait( repo, warn, said ):
+    runner = AppRunner( repo, warn=warn )
+    result, _, detail = dtp.decide( str( repo ), vm_of( runner, root=repo ), repo.new, { } )
+    assert result == dtp.PROMOTED and ( "could not be warned" in detail ) is said
+    assert "--restart-not-before" not in runner.deploys()[ 0 ]
+
+
+def test_a_rollback_asks_nothing_again_and_its_wait_is_already_over( repo ):
+    runner = AppRunner( repo, warn=( 0, SENT ), deploy=[ ( 5, "" ), ( 0, "" ) ] )
+    assert dtp.decide( str( repo ), vm_of( runner, root=repo ), repo.new, { } )[ 0 ] == dtp.ROLLED_BACK
+    assert ( runner.calls.count( "busy" ), runner.calls.count( "warn" ), len( runner.deploys() ) ) == ( 1, 1, 2 )
+
+
+def test_the_commands_run_on_the_vm_hand_the_scripts_their_settings( repo, tmp_path ):
+    # The commands are run as the VM's shell would run them, with its folder and home moved and stand-in scripts.
+    runner = AppRunner( repo )
+    dtp.decide( str( repo ), vm_of( runner, root=repo ), repo.new, { } )
+    commands = [ argv[ 2 ] for argv in runner.argvs if argv[ 1 ] == "run" and "src/scripts/" in argv[ 2 ] ]
+    root, python = tmp_path / "vm", tmp_path / "home" / ".venv-lupin-mcp" / "bin" / "python"
+    ( root / "src" / "scripts" ).mkdir( parents=True )
+    python.parent.mkdir( parents=True )
+    python.symlink_to( sys.executable )
+    names = ( "LUPIN_ROOT", "PYTHONPATH", "BOUNCE_MINUTES_AHEAD", "BOUNCE_REASON" )
+    for script in ( "bounce_busy_probe.py", "bounce_dev_warn.py" ):
+        ( root / "src" / "scripts" / script ).write_text( f"import os\nprint( [ os.environ.get( n ) for n in { names } ] )\n" )
+    seen = [ ]
+    for command in commands:
+        assert command.count( "/mnt/lupin-data/lupin" ) == 1
+        done = subprocess.run( [ "bash", "-c", command.replace( "/mnt/lupin-data/lupin", str( root ) ) ], capture_output=True, text=True, env={ "PATH": os.environ[ "PATH" ], "HOME": str( tmp_path / "home" ) } )
+        assert done.returncode == 0, done.stderr
+        seen.append( done.stdout.strip() )
+    assert seen == [ str( [ str( root ), f"{root}/src", None, None ] ), str( [ str( root ), f"{root}/src", "2", "a new build is being deployed" ] ) ]
 
 
 def test_a_failed_promotion_does_not_store_the_sha( repo ):
@@ -724,7 +804,7 @@ def _failures( root ):
 
 
 def test_a_failed_post_preflight_writes_both_streams_and_the_line_the_summary_and_the_row_name_the_file( repo, capsys ):
-    runner = Runner( **{ "vm-status": ( 0, "RUNNING" ), "run": ( 0, repo.old ), "preflight post": [ ( 1, "[FAIL]  app /health", "ssh warning" ), ( 0, "" ) ] } )
+    runner = AppRunner( repo, **{ "preflight post": [ ( 1, "[FAIL]  app /health", "ssh warning" ), ( 0, "" ) ] } )
     store  = Store()
     assert _run( repo, runner, store ) == 1
     [ ( name, text ) ] = _failures( repo )
@@ -778,7 +858,7 @@ def test_each_other_failing_read_is_kept_too( repo, replies, step ):
 
 def test_a_clean_promotion_and_a_busy_server_write_no_failure_file( repo ):
     for idle in ( 0, 1 ):
-        vm = vm_of( Runner( **{ "vm-status": ( 0, "RUNNING" ), "run": ( 0, repo.old ), "test-server idle": ( idle, "" ) } ), root=repo )
+        vm = vm_of( AppRunner( repo, **{ "test-server idle": ( idle, "" ) } ), root=repo )
         dtp.decide( str( repo ), vm, repo.new, { } )
         assert vm.saved == []
     assert not ( repo / dtp.FAILURE_DIR ).exists()
