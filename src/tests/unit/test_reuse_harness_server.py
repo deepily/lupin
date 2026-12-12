@@ -11,7 +11,9 @@ import sys
 import threading
 
 import pytest
+import yaml
 
+import cosa.utils.util as cu
 from lupin_mcp.reuse_harness import commands
 from lupin_mcp.reuse_harness import errors as err
 from lupin_mcp.reuse_harness import run as harness
@@ -145,6 +147,17 @@ def test_start_binds_loopback_mounts_the_run_tree_over_an_empty_env_and_points_t
     assert f"127.0.0.1:{handle[ 'port' ]}:7999" in argv and "/wt/r1:/var/lupin" in argv and "/dev/null:/var/lupin/.env:ro" in argv
     assert f"DB_NAME={harness.db_name( 'r1' )}" in argv and "LUPIN_ENV=testing" in argv and argv[ argv.index( "--name" ) + 1 ] == harness.container_name( "r1" )
     assert argv[ -4: ] == [ "lupin:test-image", "bash", "-c", server.COMMAND ]
+
+
+def test_start_joins_the_compose_network_and_names_the_database_host_the_test_service_uses():
+    servers, _, docker = make()
+    servers.start( "r1", "/wt/r1" )
+    argv = docker.calls[ 0 ][ 0 ]
+    with open( cu.get_project_root() + "/docker-compose.yml", encoding="utf-8" ) as f: compose = yaml.safe_load( f )
+    test_service = compose[ "services" ][ "lupin-rest-test" ]
+    assert argv[ argv.index( "--network" ) + 1 ] in test_service[ "networks" ]
+    assert f"DB_HOST={test_service[ 'environment' ][ 'DB_HOST' ]}" in argv
+    assert compose[ "services" ][ "postgres" ][ "container_name" ] == server.DB_HOST and server.NETWORK in compose[ "services" ][ "postgres" ][ "networks" ]
 
 
 def test_start_passes_secrets_by_name_in_the_arguments_and_by_value_only_in_the_environment():
