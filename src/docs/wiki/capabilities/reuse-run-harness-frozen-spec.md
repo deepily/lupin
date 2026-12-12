@@ -5,12 +5,13 @@ pins:
   - lupin_mcp.reuse_harness.freeze.feature_ids@e85d28121f
   - lupin_mcp.reuse_harness.freeze.collect_tests@80b38659f6
   - lupin_mcp.reuse_harness.freeze.check_feature_map@95d745bad4
-  - lupin_mcp.reuse_harness.freeze.build_spec@5354831e30
+  - lupin_mcp.reuse_harness.freeze.build_spec@b5553fcebb
   - lupin_mcp.reuse_harness.gitrepo.GitRepo@9ea9104ce4
   - lupin_mcp.reuse_harness.gitrepo.GitRepo.resolve@9ebbe77b9f
   - lupin_mcp.reuse_harness.gitrepo.GitRepo.is_ancestor@ee333aff62
   - lupin_mcp.reuse_harness.gitrepo.GitRepo.list_at@1c1f7b14ab
   - lupin_mcp.reuse_harness.gitrepo.GitRepo.file_at@22af3d438a
+  - lupin_mcp.reuse_harness.freeze.check_redirect_off@fb2aaec9d2
 ---
 # Reuse run harness: the frozen spec
 
@@ -26,6 +27,7 @@ This page covers how a run's spec comes from the commit Rick froze. See [[reuse-
 - `check_feature_map` refuses an unmarked test, a marker naming no listed feature, and a feature with no test.
 - A `Test` class is refused, because its methods would go uncounted.
 - `feature_ids` reads the ids from the table rows of the feature list.
+- `check_redirect_off` refuses a freeze with `REDIRECT_ON` unless its `lupin-app.ini` sets the notifications redirect key exactly once, to false.
 
 ## Don't
 - Don't read the freeze from the working tree. A later commit can add a test or a feature row.
