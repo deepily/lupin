@@ -1658,7 +1658,9 @@ pfv_overlay_present() {
 # Requires:
 #   - $1 is the checker's exit code; $2 is its output
 # Ensures:
-#   - prints CLEAN and returns 0 for exit 0 whose last count line reads "0 faults"
+#   - prints CLEAN and returns 0 for exit 0 whose last count line reads "0 faults" and that lists nothing as suspended
+#   - prints SUSPENDED and returns 4 for the same with at least one line starting "suspended:". The kernel can suspend its
+#     check: it then exits 0 and counts 0 faults whatever the files hold, and marks each finding so (row 8ecf09da)
 #   - prints FAULT and returns 1 for exit 1 whose last count line reads "N faults" with N above 0 and whose output
 #     has at least one line starting "fault"
 #   - prints UNCHECKED and returns 3 for anything else: a traceback, no count line, or a count that disagrees with
@@ -1666,7 +1668,10 @@ pfv_overlay_present() {
 pfv_kernel_check_verdict() {
     local rc="$1" out="${2:-}" n
     n="$( printf '%s\n' "$out" | sed -n 's/^\([0-9][0-9]*\) faults\{0,1\} in .*/\1/p' | tail -n 1 )"
-    if [ "$rc" = "0" ] && [ "$n" = "0" ]; then printf 'CLEAN'; return 0; fi
+    if [ "$rc" = "0" ] && [ "$n" = "0" ]; then
+        if grep -q '^suspended:' <<< "$out"; then printf 'SUSPENDED'; return 4; fi
+        printf 'CLEAN'; return 0
+    fi
     if [ "$rc" = "1" ] && [ -n "$n" ] && [ "$(( 10#$n ))" -gt 0 ] && grep -q '^fault' <<< "$out"; then
         printf 'FAULT'; return 1
     fi

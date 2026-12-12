@@ -57,6 +57,14 @@ def test_the_check_sends_heads_settings_to_the_checker_in_a_temporary_folder_it_
     assert "[OK]    the kernel's settings check found no fault in HEAD" in done.stdout + done.stderr
 
 
+def test_findings_of_a_suspended_check_are_counted_in_a_warning_and_stop_nothing( vm, kernel ):
+    ( kernel[ "root" ] / KERNEL_CHECKER ).write_text( "print( 'suspended: a\\nsuspended: b\\n0 faults in x are enforced while the check is suspended' )\n" )
+    done, _ = vm( SCRIPT, "kernel-settings-check", remote=True, **kernel[ "env" ] )
+    out = done.stdout + done.stderr
+    assert done.returncode == 0 and "found no fault" not in out
+    assert "[WARN]  the kernel's settings check is suspended, so it refuses nothing; HEAD has 2 finding(s)" in out
+
+
 def test_a_fault_the_kernel_checker_names_exits_one( vm, kernel ):
     done, _ = vm( SCRIPT, "kernel-settings-check", remote=True, fake_kc_rc="1", **kernel[ "env" ] )
     out = done.stdout + done.stderr
