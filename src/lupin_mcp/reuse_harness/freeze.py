@@ -20,7 +20,7 @@ FEATURE_ROW  = re.compile( r"^\| (F\d{2})(?: \(opt\))? \|", re.M )
 FUNCTIONS    = ( ast.FunctionDef, ast.AsyncFunctionDef )
 INI_FILE     = "src/conf/lupin-app.ini"
 REDIRECT_KEY = "legacy notifications redirect enabled"
-REDIRECT_ROW = re.compile( r"^[ \t]*" + re.escape( REDIRECT_KEY ) + r"[ \t]*=[ \t]*(.*?)[ \t]*$", re.M )
+REDIRECT_ROW = re.compile( r"^[ \t]*" + re.escape( REDIRECT_KEY ) + r"[ \t]*[=:][ \t]*(.*?)[ \t]*$", re.M | re.I )     # configparser takes either separator and any key case
 
 
 def feature_ids( text ):
@@ -97,6 +97,7 @@ def check_redirect_off( text ):
 
     Ensures:
         - returns None when REDIRECT_KEY is set exactly once, to false in any letter case
+        - as configparser reads it, the key matches in any letter case and `:` separates it from its value as `=` does
 
     Raises:
         - HarnessError REDIRECT_ON naming the values found, when the key is missing, repeated or not false

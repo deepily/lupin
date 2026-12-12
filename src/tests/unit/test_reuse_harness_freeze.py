@@ -147,7 +147,8 @@ def test_build_spec_refuses_a_sha_that_names_no_commit_as_not_frozen_not_as_a_gi
     assert caught.value.code == err.NOT_FROZEN and "names no commit" in caught.value.detail
 
 
-@pytest.mark.parametrize( "text", [ INI_OFF, "[x]\n  legacy notifications redirect enabled =   false  \n", "legacy notifications redirect enabled = FALSE" ] )
+@pytest.mark.parametrize( "text", [ INI_OFF, "[x]\n  legacy notifications redirect enabled =   false  \n", "legacy notifications redirect enabled = FALSE",
+                                    "legacy notifications redirect enabled: False\n", "Legacy Notifications Redirect ENABLED:false" ] )
 def test_check_redirect_off_passes_the_key_set_once_to_false_in_any_case_and_spacing( text ):
     assert freeze.check_redirect_off( text ) is None
 
@@ -158,6 +159,8 @@ def test_check_redirect_off_passes_the_key_set_once_to_false_in_any_case_and_spa
     ( "legacy notifications redirect enabled = False\nlegacy notifications redirect enabled = False\n", "['False', 'False']" ),
     ( "legacy notifications redirect enabled = 0\n", "['0']" ),
     ( "# legacy notifications redirect enabled = False\n", "[]" ),
+    ( "legacy notifications redirect enabled: True\n", "['True']" ),
+    ( "legacy notifications redirect enabled = False\nLegacy Notifications Redirect Enabled : True\n", "['False', 'True']" ),
 ] )
 def test_check_redirect_off_refuses_the_key_true_missing_repeated_not_the_word_false_or_commented_out( text, found ):
     with pytest.raises( err.HarnessError ) as caught: freeze.check_redirect_off( text )

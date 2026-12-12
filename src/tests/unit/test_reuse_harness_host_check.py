@@ -129,6 +129,22 @@ def test_a_refusal_exits_two_and_names_its_code( repo, tmp_path, capsys ):
     assert code == driver.EXIT_REFUSED and capsys.readouterr().out.startswith( f"REFUSED {err.BAD_SPEC}" )
 
 
+def test_a_test_run_that_raises_still_removes_the_container_the_database_and_the_tree( host_repo, tmp_path ):
+    spec  = host_check.host_spec( gitrepo.GitRepo( str( host_repo[ "root" ] ) ), host_repo[ "commit" ], "hostcheck-raise" )
+    tree  = os.path.join( str( host_repo[ "root" ] ), worktree.BASE_DIR, "hostcheck-raise" )
+    seen, held = [], []
+    def raising( argv, env=None, cwd=None, timeout=None ):
+        if "pytest" not in argv: return 1, "no package.json"
+        _, _, docker, databases, _, _ = seen[ 0 ]
+        held.append( ( len( docker.containers ), len( databases.dbs ), os.path.isdir( tree ) ) )
+        raise RuntimeError( "the test run broke" )
+    ports = factory_of( host_repo, tmp_path, raising, seen )( spec, None, None, None, None, None )
+    with pytest.raises( RuntimeError, match="the test run broke" ): host_check.check( spec, ports )
+    _, _, docker, databases, _, _ = seen[ 0 ]
+    assert held == [ ( 1, 1, True ) ]                       # all three existed when the run broke
+    assert docker.containers == set() and databases.dbs == {} and os.path.exists( tree ) is False
+
+
 def test_a_tree_that_is_not_the_host_stops_before_a_server_starts_and_is_removed( host_repo, tmp_path ):
     spec  = host_check.host_spec( gitrepo.GitRepo( str( host_repo[ "root" ] ) ), host_repo[ "commit" ], "hostcheck-extra" )
     seen  = []
