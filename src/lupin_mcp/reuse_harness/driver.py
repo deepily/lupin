@@ -23,6 +23,7 @@ from lupin_mcp.reuse_harness import errors as err
 from lupin_mcp.reuse_harness import freeze
 from lupin_mcp.reuse_harness import gitrepo
 from lupin_mcp.reuse_harness import log
+from lupin_mcp.reuse_harness import mcp_config
 from lupin_mcp.reuse_harness import measure
 from lupin_mcp.reuse_harness import run as harness
 from lupin_mcp.reuse_harness import server
@@ -173,6 +174,7 @@ def main( argv, factory=build_ports, environ=None ):
     Ensures:
         - returns 0 for a run that reached a stop or a dry run that proved the arm, and 2 for a refusal, printing its code
         - a dry run prints the answers per surface; a run prints its result
+        - without --mcp-config the sessions get the file mcp_config.write_config puts in the data root, whichever the arm
 
     Raises:
         - nothing for a HarnessError, which becomes exit code 2
@@ -182,7 +184,8 @@ def main( argv, factory=build_ports, environ=None ):
         git     = gitrepo.GitRepo( args.repo_root )
         spec    = freeze.build_spec( git, args.run_id, args.arm, args.model_id, args.frozen_sha, None if args.pilot else args.cap_seat_hours )
         with open( os.path.join( args.repo_root, COMPOSE_FILE ), encoding="utf-8" ) as f: image = image_of( f.read() )
-        ports   = factory( spec, args.repo_root, args.data_root, image, args.mcp_config, environ )
+        servers = args.mcp_config or mcp_config.write_config( args.repo_root, args.data_root, environ )
+        ports   = factory( spec, args.repo_root, args.data_root, image, servers, environ )
         outcome = dry_run( spec, ports ) if args.dry_run else execute( spec, ports, run_dir_of( args.data_root, spec ) )
     except err.HarnessError as error:
         print( f"REFUSED {error}" )
