@@ -18,6 +18,7 @@ from lupin_mcp.reuse_harness import arms
 from lupin_mcp.reuse_harness import errors as err
 from lupin_mcp.reuse_harness import measure
 from lupin_mcp.reuse_harness import run as harness
+from lupin_mcp.reuse_harness import worktree
 
 TEST_IDS = [ "t1", "t2", "t3", "t4" ]
 
@@ -26,8 +27,8 @@ class StubWorktree:
     """A worktree port that keeps the files of each path it made."""
 
     def __init__( self, client=None, keep_paths=False ):
-        """Remember what the client folder holds, and whether removals are ignored."""
-        self.client     = client or []
+        """Remember the client folder's files (the host by default) and whether removals are ignored."""
+        self.client     = list( worktree.HOST_FILES ) if client is None else client
         self.keep_paths = keep_paths
         self.made       = {}
 
@@ -39,9 +40,9 @@ class StubWorktree:
         self.made[ path ] = { "commit" : commit, "files" : files }
         return path
 
-    def client_entries( self, path ):
-        """Return the client folder's entries."""
-        return list( self.client )
+    def client_files( self, path ):
+        """Return the client folder's files, sorted."""
+        return sorted( self.client )
 
     def exists( self, path, relative ):
         """Say whether the worktree holds the file."""
@@ -636,12 +637,21 @@ def test_a_container_name_from_another_run_is_refused_even_when_the_database_mat
     assert raised.value.code == err.DB_NOT_OWN
 
 
-def test_a_client_folder_that_is_not_empty_stops_the_run_before_a_server_starts():
-    """The client is built from zero; leftovers are CLIENT_NOT_EMPTY and no server was started."""
-    ports = Ports( worktree=StubWorktree( client=[ "src/client/index.ts" ] ) )
+def test_a_client_folder_holding_more_than_the_host_stops_the_run_before_a_server_starts():
+    """A leftover beside the host is CLIENT_NOT_HOST, named, and no server was started."""
+    ports = Ports( worktree=StubWorktree( client=[ *worktree.HOST_FILES, "src/client/index.ts" ] ) )
     with pytest.raises( err.HarnessError ) as raised:
         harness.run_one( spec(), ports )
-    assert raised.value.code == err.CLIENT_NOT_EMPTY and "index.ts" in raised.value.detail and ports.server.history == []
+    assert raised.value.code == err.CLIENT_NOT_HOST and "['src/client/index.ts'] beyond the host and lacks []" in raised.value.detail and ports.server.history == []
+
+
+@pytest.mark.parametrize( "client", [ [], [ name for name in worktree.HOST_FILES if name != worktree.LOGIN_FILE ] ] )
+def test_a_client_folder_lacking_a_host_file_stops_the_run_before_a_server_starts( client ):
+    """An empty folder, or one without the login file, is CLIENT_NOT_HOST naming what is missing."""
+    ports = Ports( worktree=StubWorktree( client=client ) )
+    with pytest.raises( err.HarnessError ) as raised:
+        harness.run_one( spec(), ports )
+    assert raised.value.code == err.CLIENT_NOT_HOST and worktree.LOGIN_FILE in raised.value.detail and ports.server.history == []
 
 
 def test_the_without_worktree_has_no_skill_folder_and_the_with_worktree_keeps_it():

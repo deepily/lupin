@@ -1,7 +1,7 @@
 """
 Unit tests of the worktree port, against a real git repository.
 
-The commit the run is cut from holds an old client and the reuse skill.
+The commit the run is cut from holds the host, an old client beside it and the reuse skill.
 A later commit changes both, so a tree cut from the tip of main shows up as the wrong file content.
 The provisioners are stubs that record the path they got.
 """
@@ -18,6 +18,18 @@ from lupin_mcp.reuse_harness import worktree
 def git_in( root, *args ):
     """Run git in a test repository and return its output."""
     return subprocess.run( [ "git", "-C", str( root ), "-c", "user.name=t", "-c", "user.email=t@example.com", *args ], check=True, capture_output=True, text=True ).stdout.strip()
+
+
+def host_files( login="    return '/app';\n" ):
+    """Return { path : text } of a host whose login file holds the given fallback line."""
+    return { f"{worktree.CLIENT_ROOT}/{relative}" : f"// {relative}\n" + ( login if relative == worktree.LOGIN_FILE else "" ) for relative in worktree.HOST_FILES }
+
+
+def write_files( root, files ):
+    """Write { path : text } under root, making the folders."""
+    for relative, text in files.items():
+        ( root / relative ).parent.mkdir( parents=True, exist_ok=True )
+        ( root / relative ).write_text( text )
 
 
 class Provisioner:
@@ -38,9 +50,8 @@ class Provisioner:
 def repo( tmp_path ):
     """Build a repository: a frozen commit, then a later commit that changes the skill."""
     git_in( tmp_path, "init", "-q", "-b", "main" )
-    for relative, text in { f"{worktree.CLIENT_ROOT}/html/old.html": "old", f"{worktree.CLIENT_ROOT}/js/old.js": "old", f"{arms.SKILL_PATH}/SKILL.md": "frozen skill", "CLAUDE.md": "rules", "src/cosa/server.py": "server" }.items():
-        ( tmp_path / relative ).parent.mkdir( parents=True, exist_ok=True )
-        ( tmp_path / relative ).write_text( text )
+    write_files( tmp_path, { f"{worktree.CLIENT_ROOT}/html/old.html": "old", f"{worktree.CLIENT_ROOT}/js/old.js": "old", f"{arms.SKILL_PATH}/SKILL.md": "frozen skill",
+                             "CLAUDE.md": "rules", "src/cosa/server.py": "server", **host_files() } )
     git_in( tmp_path, "add", "." )
     git_in( tmp_path, "commit", "-q", "-m", "frozen" )
     frozen = git_in( tmp_path, "rev-parse", "HEAD" )
@@ -61,17 +72,61 @@ def test_create_puts_the_tree_under_the_worktrees_folder_and_returns_its_path( r
     assert path == os.path.join( str( repo[ "root" ] ), worktree.BASE_DIR, "run1" )
 
 
-def test_create_empties_the_client_folder_but_keeps_the_folder_and_the_server( repo ):
+def test_create_leaves_only_the_host_in_the_client_folder_and_keeps_the_server( repo ):
     path = repo[ "trees" ].create( "run1", repo[ "frozen" ], [] )
-    assert repo[ "trees" ].client_entries( path ) == []
-    assert os.path.isdir( os.path.join( path, worktree.CLIENT_ROOT ) )
+    assert repo[ "trees" ].client_files( path ) == list( worktree.HOST_FILES )
+    assert repo[ "trees" ].exists( path, f"{worktree.CLIENT_ROOT}/html/old.html" ) is False
     assert repo[ "trees" ].exists( path, "src/cosa/server.py" )
 
 
-def test_client_entries_lists_what_the_run_builds_sorted( repo ):
+def test_the_host_files_keep_the_commits_content_except_the_login_fallback( repo ):
+    path     = repo[ "trees" ].create( "run1", repo[ "frozen" ], [] )
+    expected = { relative : text.replace( worktree.LOGIN_FROM, worktree.LOGIN_TO ) for relative, text in host_files().items() }
+    assert { relative : open( os.path.join( path, relative ) ).read() for relative in expected } == expected
+    assert open( os.path.join( path, worktree.CLIENT_ROOT, worktree.LOGIN_FILE ) ).read().endswith( "    return '/app/notifications';\n" )
+
+
+def test_the_login_change_is_in_the_run_copy_only( repo ):
+    repo[ "trees" ].create( "run1", repo[ "frozen" ], [] )
+    assert ( repo[ "root" ] / worktree.CLIENT_ROOT / worktree.LOGIN_FILE ).read_text().endswith( "    return '/app';\n" )
+    assert git_in( repo[ "root" ], "status", "--porcelain", "--", worktree.CLIENT_ROOT ) == ""
+
+
+def test_the_host_list_is_sorted_and_names_the_login_file():
+    assert list( worktree.HOST_FILES ) == sorted( worktree.HOST_FILES ) and worktree.LOGIN_FILE in worktree.HOST_FILES
+
+
+def test_client_files_lists_every_file_below_the_client_folder_sorted( repo ):
     path = repo[ "trees" ].create( "run1", repo[ "frozen" ], [] )
-    for name in ( "b.html", "a.js" ): open( os.path.join( path, worktree.CLIENT_ROOT, name ), "w" ).close()
-    assert repo[ "trees" ].client_entries( path ) == [ "a.js", "b.html" ]
+    os.makedirs( os.path.join( path, worktree.CLIENT_ROOT, "app" ) )
+    for name in ( "b.html", "app/a.js" ): open( os.path.join( path, worktree.CLIENT_ROOT, name ), "w" ).close()
+    assert repo[ "trees" ].client_files( path ) == sorted( [ *worktree.HOST_FILES, "app/a.js", "b.html" ] )
+
+
+def make_repo( root, files ):
+    """Commit the files in a new repository and return its trees port and frozen sha."""
+    git_in( root, "init", "-q", "-b", "main" )
+    write_files( root, files )
+    git_in( root, "add", "." )
+    git_in( root, "commit", "-q", "-m", "frozen" )
+    return worktree.Worktrees( str( root ), venv=Provisioner(), artifacts=Provisioner() ), git_in( root, "rev-parse", "HEAD" )
+
+
+def test_create_refuses_a_commit_that_lacks_a_host_file_and_removes_the_tree( tmp_path ):
+    files = host_files()
+    del files[ f"{worktree.CLIENT_ROOT}/js/lupin-nav.js" ]
+    trees, frozen = make_repo( tmp_path, files )
+    with pytest.raises( err.HarnessError ) as caught: trees.create( "run1", frozen, [] )
+    assert caught.value.code == err.WORKTREE_NOT_READY and "js/lupin-nav.js" in caught.value.detail
+    assert ( tmp_path / worktree.BASE_DIR / "run1" ).exists() is False
+
+
+@pytest.mark.parametrize( "login, count", [ ( "    return '/home';\n", 0 ), ( "    return '/app';\n    return '/app';\n", 2 ) ] )
+def test_create_refuses_a_login_fallback_not_found_exactly_once( tmp_path, login, count ):
+    trees, frozen = make_repo( tmp_path, host_files( login ) )
+    with pytest.raises( err.HarnessError ) as caught: trees.create( "run1", frozen, [] )
+    assert caught.value.code == err.WORKTREE_NOT_READY and f"{count} times" in caught.value.detail
+    assert ( tmp_path / worktree.BASE_DIR / "run1" ).exists() is False
 
 
 def test_create_removes_the_arms_paths_and_keeps_them_when_the_arm_removes_nothing( repo ):
@@ -122,7 +177,7 @@ def test_create_refuses_a_taken_path_and_leaves_it_alone( repo ):
     open( os.path.join( first, worktree.CLIENT_ROOT, "built.js" ), "w" ).close()
     with pytest.raises( err.HarnessError ) as caught: repo[ "trees" ].create( "run1", repo[ "frozen" ], [] )
     assert caught.value.code == err.WORKTREE_EXISTS
-    assert repo[ "trees" ].client_entries( first ) == [ "built.js" ]
+    assert "built.js" in repo[ "trees" ].client_files( first )
 
 
 def test_create_lets_git_refuse_an_unknown_commit( repo ):
@@ -161,6 +216,7 @@ def linked_repo( tmp_path ):
     os.symlink( "../../" + PLUGIN_SKILL, tmp_path / arms.SKILL_PATH )
     ( tmp_path / "outside-target" ).mkdir()
     ( tmp_path / "outside-target" / "keep.txt" ).write_text( "keep" )
+    write_files( tmp_path, host_files() )
     git_in( tmp_path, "init", "-q", "-b", "main" )
     git_in( tmp_path, "add", "." )
     git_in( tmp_path, "commit", "-q", "-m", "linked" )

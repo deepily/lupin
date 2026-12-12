@@ -4,6 +4,8 @@ The run spec: what Rick froze, checked against the commit before any run starts.
 The feature list, the plan and the acceptance tests are frozen together at one sha (plan 3, section 7.2).
 A run is given that sha as its server commit and the test ids that sha holds. Nothing is read from the working tree.
 The map from tests to features is checked here. So a run cannot start against a test no feature owns, or a feature no test covers.
+So is the setting `legacy notifications redirect enabled`, ruled by Rick on 9 December 2026 (plan round 3, "Before the freeze").
+When it is true the server answers /app/notifications with a redirect to the multiplexer, and no client can pass the notifications tests.
 """
 import ast
 import posixpath
@@ -16,6 +18,9 @@ FEATURE_LIST = "src/rnd/v0.2.2/2026.09.30-wiki-and-jev-for-code-reuse-review/202
 TEST_DIR     = "src/tests/experiment_acceptance"
 FEATURE_ROW  = re.compile( r"^\| (F\d{2})(?: \(opt\))? \|", re.M )
 FUNCTIONS    = ( ast.FunctionDef, ast.AsyncFunctionDef )
+INI_FILE     = "src/conf/lupin-app.ini"
+REDIRECT_KEY = "legacy notifications redirect enabled"
+REDIRECT_ROW = re.compile( r"^[ \t]*" + re.escape( REDIRECT_KEY ) + r"[ \t]*[=:][ \t]*(.*?)[ \t]*$", re.M | re.I )     # configparser takes either separator and any key case
 
 
 def feature_ids( text ):
@@ -83,6 +88,24 @@ def check_feature_map( tests, ids ):
     if uncovered: raise err.HarnessError( err.FEATURE_MAP, f"features with no test: {uncovered}" )
 
 
+def check_redirect_off( text ):
+    """
+    Refuse a settings file in which the notifications page redirects to the multiplexer.
+
+    Requires:
+        - text is the lupin-app.ini of the frozen commit
+
+    Ensures:
+        - returns None when REDIRECT_KEY is set exactly once, to false in any letter case
+        - as configparser reads it, the key matches in any letter case and `:` separates it from its value as `=` does
+
+    Raises:
+        - HarnessError REDIRECT_ON naming the values found, when the key is missing, repeated or not false
+    """
+    values = REDIRECT_ROW.findall( text )
+    if len( values ) != 1 or values[ 0 ].lower() != "false": raise err.HarnessError( err.REDIRECT_ON, f"{INI_FILE} sets {REDIRECT_KEY!r} to {values}, and the freeze needs it set once to False" )
+
+
 def build_spec( git, run_id, arm, model_id, frozen_sha, cap_seat_hours, main_ref="main" ):
     """
     Build the spec of one run from the frozen commit.
@@ -99,6 +122,7 @@ def build_spec( git, run_id, arm, model_id, frozen_sha, cap_seat_hours, main_ref
     Raises:
         - HarnessError NOT_FROZEN if the sha names no commit, or main_ref does not hold it
         - HarnessError FEATURE_MAP for a map that does not close
+        - HarnessError REDIRECT_ON when the commit's settings send /app/notifications to the multiplexer
         - HarnessError BAD_ARM or BAD_SPEC from check_spec
     """
     try:
@@ -109,6 +133,7 @@ def build_spec( git, run_id, arm, model_id, frozen_sha, cap_seat_hours, main_ref
     sources = { path: git.file_at( full, path ) for path in git.list_at( full, TEST_DIR ) if path.endswith( ".py" ) }
     tests   = collect_tests( sources )
     check_feature_map( tests, feature_ids( git.file_at( full, FEATURE_LIST ) ) )
+    check_redirect_off( git.file_at( full, INI_FILE ) )
     spec    = { "run_id" : run_id, "arm" : arm, "model_id" : model_id, "server_commit" : full, "cap_seat_hours" : cap_seat_hours, "test_ids" : list( tests ) }
     harness.check_spec( spec )
     return spec
