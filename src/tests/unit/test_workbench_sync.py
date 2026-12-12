@@ -209,6 +209,18 @@ def test_the_refresh_command_runs_the_platform_script_against_the_workbench_copy
         assert part in command
 
 
+def test_the_refresh_finds_agy_in_the_login_users_bin_from_a_bare_ssh_shell( tmp_path, monkeypatch ):
+    agy    = tmp_path / "home" / ".local" / "bin" / "agy"
+    script = tmp_path / "platform" / "src" / "scripts" / "reuse-vector-refresh.sh"
+    for path, body in ( ( agy, "#!/bin/sh\n" ), ( script, "#!/bin/sh\ncommand -v agy\n" ) ):
+        path.parent.mkdir( parents=True )
+        path.write_text( body )
+        path.chmod( 0o755 )
+    monkeypatch.setattr( ws, "PLATFORM", str( tmp_path / "platform" ) )
+    done = subprocess.run( [ "/bin/bash", "-c", ws.refresh_command() ], env={ "HOME": str( tmp_path / "home" ), "PATH": "/usr/bin:/bin" }, capture_output=True, text=True )
+    assert ( done.returncode, done.stdout.strip() ) == ( 0, str( agy ) )
+
+
 # ── the run ───────────────────────────────────────────────────────────────────
 
 class Done:
@@ -321,6 +333,12 @@ def test_a_failed_step_stops_the_run_and_records_no_sha( root, failing, stage, c
     code, summary, state = run( root, wrapper )
     assert ( code, summary[ "stage" ], wrapper.calls, state ) == ( 1, stage, calls, None )
     assert "boom" in summary[ "evidence" ]
+
+
+def test_the_reason_on_stdout_survives_a_stderr_full_of_ssh_warnings( root ):
+    noise = "\n".join( f"WARNING {n}" for n in range( ws.TAIL_LINES + 4 ) )
+    _, summary, _ = run( root, Wrapper( refresh=Done( code=2, out='{"error": "DEPENDENCY_MISSING"}\n', err=noise ) ) )
+    assert "DEPENDENCY_MISSING" in summary[ "evidence" ] and f"WARNING {ws.TAIL_LINES + 3}" in summary[ "evidence" ] and "WARNING 0" not in summary[ "evidence" ]
 
 
 def test_a_dirty_workbench_is_named_in_the_evidence( root ):
