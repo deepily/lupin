@@ -392,14 +392,14 @@ def attach_purposes( records, purposes ):
 
     Requires:
         - records are index records with a pin
-        - purposes is { pin: purpose line }, or None
+        - purposes is { pin: purpose line } as search.read_purposes gives, or { pin: stored row } as purpose_lines.load_lines gives, or None
 
     Ensures:
-        - returns a new list; a record whose pin has a line is a copy carrying it as `purpose`, any other record is the same object
+        - returns a new list; a record whose pin has a line is a copy carrying its text as `purpose`, never the stored row, and any other record is the same object
         - no record is changed in place
     """
     if not purposes: return list( records )
-    return [ { **r, "purpose": purposes[ r[ "pin" ] ] } if r[ "pin" ] in purposes else r for r in records ]
+    return [ { **r, "purpose": p[ "purpose" ] if isinstance( p := purposes[ r[ "pin" ] ], dict ) else p } if r[ "pin" ] in purposes else r for r in records ]
 
 
 def searchable_jsonl( gen, tests=False, purposes=None ):
