@@ -9,12 +9,13 @@ pins:
   - cosa.repo.doc_lint.contract_diff.likely_lost@3b7c6164a3
   - cosa.repo.doc_lint.contract_diff.stand_in@c8f95130b3
   - cosa.repo.doc_lint.contract_diff.parse_sections@52bfa09450
-  - cosa.repo.doc_lint.contract_diff.definition_sections@9aa581336b
+  - cosa.repo.doc_lint.contract_diff.definition_sections@fa1a27357f
   - cosa.repo.doc_lint.contract_diff.diff_contracts@bc37b5df67
   - cosa.repo.doc_lint.contract_diff.findings@e798e2a1e1
   - cosa.repo.doc_lint.contract_diff.check_diff@ca74b49adb
   - cosa.repo.doc_lint.contract_diff.render_table@54af1e2ce8
   - cosa.repo.doc_lint.contract_diff.main@564b433cc7
+  - cosa.repo.doc_lint.contract_diff.definition_nodes@96fbd403f3
 ---
 # Doc-lint contract diff
 
@@ -22,7 +23,8 @@ Compares the `Requires`, `Ensures` and `Raises` items of every definition before
 
 ## Reading contracts
 - `parse_sections` reads each heading and its bulleted items from one docstring. An indented continuation line joins the item above it.
-- `definition_sections` maps each function and class to its sections. A class is named `K (class)`, and a repeated name gets `#2`, `#3` and so on.
+- `definition_nodes` maps each function and class to its syntax node. A class is named `K (class)`, and a repeated name gets `#2`, `#3` and so on. The docstring checks of [[doc-lint-burn-down]] use the same names.
+- `definition_sections` maps those names to their parsed sections.
 
 ## Comparing items
 - `tokens` reduces an item to its meaning-carrying words, ignoring order, case and punctuation. `overlap` is the share of the old item's words the new item keeps.

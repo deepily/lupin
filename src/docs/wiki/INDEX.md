@@ -9,6 +9,7 @@ Drafted from the symbol index built at lupin `a7f2af593` (7,240 public symbols, 
 - [[cj-flow-queue]] — the todo, running, done and dead queues, the agentic pool, the ghost-job sweeper and job persistence. `cosa.rest` (fifo_queue, todo_fifo_queue, running_fifo_queue, queue_consumer, queue_protocol, job_persistence, dead_queue_watchdog), `cosa.agents.agentic_job_base`
 - [[agent-llm-clients]] — the shared LLM client layer: model registry, client factory, completion and chat clients, token counting, prompt formatting, LLM exceptions. `cosa.agents` (llm_client, llm_client_factory, model_registry, base_llm_client, completion_client, token_counter, prompt_formatter, llm_exceptions)
 - [[util-process-group-and-port]] — stop a subprocess with its whole process group, and ask whether a local port has a listener. `cosa.utils` (process_group, local_port)
+- [[util-warning-filters]] — silence a warning from third-party code we cannot edit, one named module at a time. `cosa.utils` (warning_filters)
 - [[util-model-tiers]] — turn a tier name or a full model id from the INI into the model to call. `cosa.utils` (model_spec)
 - [[util-jsonl-file]] — the reader of JSON Lines files: skips blank lines, raises on a bad line, and can treat a missing file as empty. `cosa.utils` (jsonl_file)
 - [[util-csv-text]] — the one reading of an operator-typed comma list: strip each entry, drop blanks, optionally lowercase. `cosa.utils` (csv_text)
@@ -206,7 +207,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[mcp-session-spawn-and-reap]] — the four MCP tools a manager seat uses to start, list and end Claude Code seats. `lupin_mcp` (session_spawner, reap_memento, self_respin_core)
 - [[quiet-workers-by-default]] — a spawned worker starts speakerphone off with the ding kept, and its urgent notify still speaks. `lupin_mcp` (worker_voice_mode), `session_bridge`, both web clients
 - [[self-respin-memento-and-clear]] — the memento proof, wake prompt, guarded clear and the stale-observer warnings of a self re-spin. `lupin_mcp` (self_respin_core)
-- [[self-respin-identity-and-ask]] — how a seat resolves its own identity and pressure, asks to re-spin and decides to go. `lupin_mcp` (self_respin_core)
+- [[self-respin-identity-and-ask]] — how a seat resolves its own identity and pressure, asks to re-spin and decides to go, and the models it reports. `lupin_mcp` (self_respin_core, respin_model)
 - [[mcp-spawner-helpers]] — the spawner's identity, config, prompt, command and alarm helpers, and the idle reap. `lupin_mcp` (session_spawner)
 - [[session-transcript-console]] — showing another seat's transcript as display blocks: a REST backlog plus a live WebSocket tail, admin accounts only. `cosa.rest` (cc_transcript_mapper, cc_transcript_tailer), `cosa.rest.routers` (cc_transcript, websocket)
 - [[doc-viewer]] — serving repo files and the `io/` folder to the browser by `path=<project>/<rel>`, and admin upload into them. `cosa.rest.routers` (docs_files, io_files, _scope_registry), `cosa.rest` (upload_size_guard), `cosa.config` (docview_manifest)
@@ -585,6 +586,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[doc-lint-judge-comparison-report]] — per-judge tables. `cosa.repo.doc_lint` (judge_comparison)
 - [[doc-lint-docs-only-diff]] — proves a rewrite left code unchanged. `cosa.repo.doc_lint` (docs_only_diff, ts_docs_only_diff)
 - [[doc-lint-contract-diff]] — Requires/Ensures/Raises diff. `cosa.repo.doc_lint` (contract_diff)
+- [[doc-lint-burn-down]] — the checks a docstring burn-down batch in another repo must pass, and the one-file model rewrite. `cosa.repo.doc_lint` (burn_down, burn_down_rewrite)
 - [[doc-lint-cli-and-rnd-gate]] — shared cli helpers and R&D gate 0. `cosa.repo.doc_lint` (cli, rnd_gate0)
 - [[doc-lint-pool-builder]] — Python docstring pool. `cosa.repo.doc_lint` (pool_builder)
 - [[doc-lint-dart-pairs]] — Dart before/after pairs. `cosa.repo.doc_lint` (dart_pairs)
@@ -812,7 +814,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[rest-job-health-rules]] — the health states of a background job: silence, strip of recent attempts, reasons and the full assessment. `cosa.rest` (job_health)
 - [[rest-job-health-debts]] — scan debt and fix debt tests, clears-in estimate and freshness for the behind state. `cosa.rest` (job_health)
 - [[rest-job-registry]] — loading and checking the job registry, run-time overrides and the installed crontab schedule. `cosa.rest` (job_registry)
-- [[rest-job-service-assessment]] — the service that assesses every registered job and builds the jobs summary response. `cosa.rest` (job_service)
+- [[rest-job-service-assessment]] — the service that assesses every registered job and builds the jobs summary response, and the one-job check after a deploy. `cosa.rest` (job_service), `lupin_mcp` (job_check)
 - [[rest-job-service-run-now]] — building a job's run command and the operator's Run now action. `cosa.rest` (job_service)
 - [[rest-routers-job-summary-and-duplicate-check]] — the jobs summary and Run now endpoints plus the duplicate-check status routes. `cosa.rest` (routers.job_summary, routers.duplicate_check_status)
 - [[rest-routers-v2-ask-bodies]] — the typed request and reply bodies of the `/api/v2` doors. `cosa.rest.routers` (v2_ask)
