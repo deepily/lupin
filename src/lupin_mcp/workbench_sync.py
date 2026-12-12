@@ -99,9 +99,10 @@ def refresh_command():
 
     Ensures:
         - runs the platform copy's reuse-vector-refresh.sh against the workbench copy with --force, which skips the once-a-day rule and still does nothing when the set is current
-        - carries the data folder, the planning repo and git's safe.directory, none of which a non-interactive ssh shell has
+        - carries the data folder, the planning repo, git's safe.directory and a search path with ~/.local/bin, where agy is; a non-interactive ssh shell has none of them
     """
     return " ".join( [
+        "PATH=\"$HOME/.local/bin:$PATH\"",
         f"LUPIN_ROOT={PLATFORM}",
         f"DEEPILY_DATA_DIR={PROJECTS_DIR}/projects-data",
         f"PLANNING_IS_PROMPTING_ROOT={PROJECTS_DIR}/planning-is-prompting",
@@ -121,14 +122,14 @@ def call_wrapper( runner, script, env, kind, args ):
         - runner has subprocess.run's signature; kind is a TIMEOUTS key
 
     Ensures:
-        - returns ( exit code, the last TAIL_LINES lines of both streams with credentials replaced )
+        - returns ( exit code, the last TAIL_LINES lines of each stream, stdout first, with credentials replaced )
         - returns exit code 127 and the error text when the call cannot start or runs past its timeout
     """
     try:
         done = runner( [ script, *args ], capture_output=True, text=True, timeout=TIMEOUTS[ kind ], env=env )
     except ( OSError, subprocess.TimeoutExpired ) as error:
         return 127, str( error )
-    tail = "\n".join( f"{done.stdout}\n{done.stderr}".strip().split( "\n" )[ -TAIL_LINES: ] )
+    tail = "\n".join( "\n".join( stream.strip().split( "\n" )[ -TAIL_LINES: ] ) for stream in ( done.stdout, done.stderr ) ).strip()      # each stream apart: ssh warnings fill stderr and would push out the reason on stdout
     return done.returncode, secret_redaction.redact_output( tail, secret_redaction.credential_env_values( env ), () )
 
 
