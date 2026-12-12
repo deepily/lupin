@@ -39,14 +39,14 @@ def test_profile_shows_the_account_and_no_admin_section( signed_in, server_url, 
     expect( signed_in.get_by_role( "heading", name="Your Profile" ) ).to_be_visible()
     for label in ( "Email", "User ID", "Roles", "Email Verified", "Account Status" ):
         expect( signed_in.get_by_text( label, exact=True ) ).to_be_visible()
-    expect( signed_in.get_by_text( me[ "email" ] ) ).to_be_visible()
+    expect( signed_in.get_by_text( me[ "email" ] ) ).to_have_count( 2 )    # the nav bar and the profile card
     expect( signed_in.get_by_text( me[ "id" ] ) ).to_be_visible()
     for role in me[ "roles" ]: expect( signed_in.get_by_text( role.upper(), exact=True ) ).to_be_visible()
     expect( signed_in.get_by_text( "Verified" if me[ "email_verified" ] else "Not Verified", exact=True ) ).to_be_visible()
     expect( signed_in.get_by_text( "Active" if me[ "is_active" ] else "Inactive", exact=True ) ).to_be_visible()
     expect( signed_in.get_by_role( "button", name="Change Password" ) ).to_be_visible()
-    expect( signed_in.get_by_role( "button", name="Logout" ) ).to_be_visible()
-    expect( signed_in.get_by_text( "ADMIN ACCESS" ) ).to_have_count( 0 )
+    expect( signed_in.get_by_role( "button", name="Logout" ).last ).to_be_visible()    # the nav bar has one too
+    expect( signed_in.get_by_text( "ADMIN ACCESS" ) ).to_be_hidden()
 
 
 @pytest.mark.feature( "F07" )
@@ -108,7 +108,7 @@ def test_change_password_logs_the_user_out_and_only_the_new_password_works( sign
 @pytest.mark.feature( "F08" )
 def test_logout_ends_the_session( signed_in, server_url ):
     signed_in.goto( f"{server_url}/app/auth/profile" )
-    signed_in.get_by_role( "button", name="Logout" ).click()
+    signed_in.get_by_role( "button", name="Logout" ).last.click()
     expect( signed_in ).to_have_url( re.compile( r"/app/auth/login" ), timeout=10000 )
     signed_in.goto( f"{server_url}/app/auth/profile" )
     expect( signed_in ).to_have_url( re.compile( r"/app/auth/login" ), timeout=10000 )

@@ -175,21 +175,22 @@ class TestInvalidLogin:
 
     def test_login_with_empty_fields( self, page, clean_test_db ):
         """
-        Submitting login with empty fields triggers HTML5 validation.
+        Submitting login with empty fields shows the page's own message.
 
         Requires:
             - Clean database
 
         Ensures:
             - Form does not submit (stays on login page)
-            - HTML5 required validation prevents submission
+            - The page's own check shows its message
         """
         page.goto( f"{BASE_URL}/app/auth/login" )
 
         # Click submit without filling fields
         page.get_by_test_id( "login-submit-btn" ).click()
 
-        # Should stay on login page (HTML5 validation prevents submission)
+        # The form is novalidate, so the submit handler runs and refuses before any request
+        expect( page.get_by_test_id( "login-error-message" ) ).to_have_text( "Please enter both email and password" )
         assert "/login" in page.url
 
 

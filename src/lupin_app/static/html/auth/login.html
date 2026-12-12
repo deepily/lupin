@@ -19,7 +19,7 @@
         <div class="error-message" id="error-message" data-testid="login-error-message"></div>
         <div class="success-message" id="success-message" data-testid="login-success-message"></div>
 
-        <form class="auth-form" id="login-form" data-testid="login-form">
+        <form class="auth-form" id="login-form" novalidate data-testid="login-form">
             <div class="form-group">
                 <label for="email">Email Address</label>
                 <input
@@ -117,7 +117,7 @@
                 let errorMessage = error.message || 'Login failed. Please try again.';
 
                 // Provide helpful error messages
-                if ( errorMessage.includes( 'Invalid credentials' ) || errorMessage.includes( 'Incorrect' ) ) {
+                if ( errorMessage.includes( 'Invalid credentials' ) || errorMessage.includes( 'Incorrect' ) || errorMessage.includes( 'Invalid email or password' ) ) {
                     errorMessage = 'Invalid email or password. Please check your credentials and try again.';
                 } else if ( errorMessage.includes( 'Account is locked' ) ) {
                     errorMessage = 'Your account has been temporarily locked due to too many failed login attempts. Please try again in 15 minutes.';

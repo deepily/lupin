@@ -509,7 +509,7 @@ function hideLoading( elementId ) {
  */
 function requireAuth() {
     if ( !isAuthenticated() ) {
-        window.location.href = '/app/auth/login';
+        window.location.href = '/app/auth/login?redirect=' + encodeURIComponent( window.location.pathname );
     }
 }
 
