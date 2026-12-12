@@ -1,8 +1,8 @@
 # Experiment acceptance tests (DRAFT, not frozen)
 
-Black-box Playwright tests for the reuse experiment's build task (plan §7.2 step 3). They act through the UI and check results through the API. Elements are found by visible text and ARIA role only: no test ids, no CSS classes, no XPath. `src/tests/unit/test_experiment_acceptance_feature_map.py` enforces both rules and checks that every feature in the feature list is cited.
+Black-box Playwright tests for the experiment's build task. They act through the UI and check results through the API. Elements are found by visible text and ARIA role only: no test ids, no CSS classes, no XPath. `src/tests/unit/test_experiment_acceptance_feature_map.py` enforces both rules and checks that every feature in the feature list is cited.
 
-Not part of any Lupin tier: the directory is outside `src/tests/e2e_ui/partition/`. The harness (Phase 5) runs it against a run's own server.
+Not part of any Lupin tier: the directory is outside `src/tests/e2e_ui/partition/`. The harness runs it against a run's own server.
 
 | Variable | Meaning |
 |---|---|
@@ -18,4 +18,4 @@ Who owns which file (Rick's ruling of 9 December 2026, "Ready-made host"):
 
 Each test registers its own throwaway account through the API, so tests do not depend on each other or on order.
 
-Status 2026-12-12: collects and compiles. The host tests passed 15 of 15 against the host alone at `d5c722050` (Cheech's note of 11 December 2026 on store row c9000a20; not run again since). `test_notifications.py` has not been run against any client.
+Status 2026-12-12: collects and compiles. The host tests passed 15 of 15 against the host alone at `d5c722050` (Cheech's record of 11 December 2026; not run again since). `test_notifications.py` has not been run against any client.
