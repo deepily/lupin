@@ -8,6 +8,17 @@
 >
 > **Measure it, never quote this line**: `python3 -c "import io;n=len(io.open('history.md',encoding='utf-8').read());print(f'{n/4/1000:.1f}k tokens')"` · thresholds **17k WARNING · 19k CRITICAL · 25k limit**.
 
+## 2026.12.11 - Session 1f8e7ed9 (Cheech 🌿, build manager; crew Krishna, Tiffany, Sam, Maya; Maya, Sam and Tiffany reaped with verified mementos) | Reuse experiment host items, run-server database fix, login-page fixes, self-closing stale-vector row
+
+On wip-v0.2.6-2026.12.06-dev-to-test-integrations. Every merge below had Tiffany's Merge.
+- **Reuse experiment host items (row 9dea47c7, done):** the run's tree holds the host pages. Login lands on Notifications in the run copy only (Rick's ruling). A host-only check now exists, and the freeze refuses a redirect setting with either separator. Merged as d1b26562d. Live host check 15 of 15 on d5c722050.
+- **Run server could not reach its database (row 5e3c1524, done):** Postgres listens only on host loopback, so the run container joins lupin-dev-network (Sam, add4da6ef).
+- **Login pages (Sam, d5c722050):** the pages' own form checks now show (`novalidate`). requireAuth passes `?redirect=`, and the "[object Object]" error is fixed. The :8000 run ts-a36d7dd8 passed 74 of 74 auth end-to-end tests.
+- **Stale-vector row (row d2b2df05):** closes itself as dropped when the set is fresh, and goes straight onto the board (Krishna, ed51294f6). Coverage result still owed.
+- **Also merged:** Maya's wiki roll-up for ten packages (656739102) and her wiki re-pin (a42976af1). Her live-check prep gives both arms one MCP config (a944775d0). Rick's fleet cap 8 to 9 is committed (d4fe5c475).
+- **Waiting on Rick, 12 Dec 10:30 (row c9000a20):** which tool server experiment sessions use, since they reach live :7999 with every tool. Whether the "without" arm loses record_search. The three round-3 questions.
+- **Learned:** a test that checks only the URL hid a regression that `novalidate` exposed; Tiffany caught it by typing a bad email.
+
 ## 2026.12.11 - Session dc98aebc (Mr. Radio 🦉, build manager; crew Pocholo, Rio, Rachel, all reaped with verified mementos) | VM ticket 320 promoted, workbench search and agy 1.5.29, second all-clear
 
 On wip-v0.2.6-2026.12.06-dev-to-test-integrations, ending at f917ede97. Not pushed.
