@@ -1,0 +1,39 @@
+"""Unit tests of the MCP config the run harness writes for its sessions. No server starts."""
+import json
+import os
+
+import pytest
+
+from lupin_mcp.reuse_harness import errors as err
+from lupin_mcp.reuse_harness import mcp_config
+
+SET = { "LUPIN_REUSE_JEV_PACK_SIZE" : "50", "LUPIN_REUSE_JEV_TOKEN_CEILING" : "1000", "UNRELATED_SECRET" : "s" }
+
+
+def test_it_names_one_cosa_voice_server_run_from_the_harness_checkout_with_no_other_variable( tmp_path ):
+    path   = mcp_config.write_config( "/srv/lupin", str( tmp_path / "data" ), SET )
+    server = json.loads( open( path ).read() )[ "mcpServers" ]
+    assert path == str( tmp_path / "data" / "mcp.json" ) and list( server ) == [ "cosa-voice" ]
+    assert server[ "cosa-voice" ] == { "type" : "stdio", "command" : "/srv/lupin/.venv/bin/python", "args" : [ "/srv/lupin/src/lupin_mcp/cosa_voice_mcp.py" ],
+        "env" : { "LUPIN_ROOT" : "/srv/lupin", "PYTHONPATH" : "/srv/lupin/src", "LUPIN_CONFIG_MGR_CLI_ARGS" : mcp_config.CONFIG_MGR_ARGS,
+                  "LUPIN_REUSE_JEV_PACK_SIZE" : "50", "LUPIN_REUSE_JEV_TOKEN_CEILING" : "1000" } }
+    assert os.listdir( tmp_path / "data" ) == [ "mcp.json" ]
+
+
+def test_the_server_file_it_names_is_in_this_checkout():
+    assert os.path.isfile( os.path.join( os.environ[ "LUPIN_ROOT" ], "src", "lupin_mcp", "cosa_voice_mcp.py" ) )
+
+
+def test_the_notification_server_address_is_carried_when_set_and_the_process_environment_is_the_default( tmp_path, monkeypatch ):
+    for name, value in SET.items(): monkeypatch.setenv( name, value )
+    monkeypatch.setenv( "LUPIN_APP_SERVER_URL", "http://127.0.0.1:18001" )
+    path = mcp_config.write_config( "/srv/lupin", str( tmp_path ) )
+    assert json.loads( open( path ).read() )[ "mcpServers" ][ "cosa-voice" ][ "env" ][ "LUPIN_APP_SERVER_URL" ] == "http://127.0.0.1:18001"
+
+
+@pytest.mark.parametrize( "environ, named", [ ( {}, "LUPIN_REUSE_JEV_PACK_SIZE and LUPIN_REUSE_JEV_TOKEN_CEILING" ),
+                                              ( { "LUPIN_REUSE_JEV_PACK_SIZE" : "50", "LUPIN_REUSE_JEV_TOKEN_CEILING" : "" }, "set LUPIN_REUSE_JEV_TOKEN_CEILING" ) ] )
+def test_it_refuses_a_missing_or_empty_lookup_variable_and_writes_nothing( tmp_path, environ, named ):
+    with pytest.raises( err.HarnessError ) as caught: mcp_config.write_config( "/srv/lupin", str( tmp_path / "data" ), environ )
+    assert caught.value.code == err.BAD_SPEC and named in caught.value.detail
+    assert not ( tmp_path / "data" ).exists()

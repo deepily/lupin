@@ -1,0 +1,51 @@
+"""
+The MCP config a run's sessions start with: the cosa-voice server, the same for both arms.
+
+The arms differ only in their deny rules. So each arm gets this one file through --mcp-config, and the deny rules take the
+reuse surfaces away from the arm without them. The server is the harness's own checkout, never the run's tree, so a session
+cannot change the tools it is measured with. It answers for the run's tree, which is the working directory it starts in.
+The file holds no secret. The model key reaches the server through the session's environment.
+"""
+import json
+import os
+
+from lupin_mcp.reuse_harness import errors as err
+
+FILE_NAME       = "mcp.json"
+SERVER_NAME     = "cosa-voice"
+# Without both, every reuse lookup of a session is refused as unledgered, so the with arm would hold tools that never answer.
+REQUIRED        = ( "LUPIN_REUSE_JEV_PACK_SIZE", "LUPIN_REUSE_JEV_TOKEN_CEILING" )
+OPTIONAL        = ( "LUPIN_APP_SERVER_URL", )
+CONFIG_MGR_ARGS = "config_path=/src/conf/lupin-app.ini splainer_path=/src/conf/lupin-app-splainer.ini config_block_id=Lupin:+Development"
+
+
+def write_config( repo_root, out_dir, environ=None ):
+    """
+    Write the MCP config of a run's sessions and return its path.
+
+    Requires:
+        - repo_root is the harness's checkout, which holds .venv and the server file
+        - environ, when given, is the operator's environment; the default is os.environ
+
+    Ensures:
+        - out_dir exists and holds FILE_NAME, which names one server, SERVER_NAME, run from repo_root
+        - the server's variables are its roots, its config block, every required lookup variable and each optional one that is set
+        - the file is replaced whole, so two runs writing at once leave one complete file
+
+    Raises:
+        - HarnessError BAD_SPEC naming each required lookup variable that is unset or empty; nothing is written
+    """
+    environ = os.environ if environ is None else environ
+    missing = [ name for name in REQUIRED if not environ.get( name ) ]
+    if missing: raise err.HarnessError( err.BAD_SPEC, f"set {' and '.join( missing )} as the registered cosa-voice server does, or pass --mcp-config" )
+    root      = os.path.abspath( repo_root )
+    variables = { "LUPIN_ROOT" : root, "PYTHONPATH" : os.path.join( root, "src" ), "LUPIN_CONFIG_MGR_CLI_ARGS" : CONFIG_MGR_ARGS }
+    variables.update( { name : environ[ name ] for name in REQUIRED + OPTIONAL if environ.get( name ) } )
+    server    = { "type" : "stdio", "command" : os.path.join( root, ".venv", "bin", "python" ),
+                  "args" : [ os.path.join( root, "src", "lupin_mcp", "cosa_voice_mcp.py" ) ], "env" : variables }
+    os.makedirs( out_dir, exist_ok=True )
+    path      = os.path.join( os.path.abspath( out_dir ), FILE_NAME )
+    part      = f"{path}.{os.getpid()}"
+    with open( part, "w", encoding="utf-8" ) as f: json.dump( { "mcpServers" : { SERVER_NAME : server } }, f, indent=2, sort_keys=True )
+    os.replace( part, path )
+    return path

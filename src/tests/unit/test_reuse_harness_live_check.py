@@ -16,7 +16,15 @@ import pytest
 from lupin_mcp.reuse_harness import arms
 from lupin_mcp.reuse_harness import errors as err
 from lupin_mcp.reuse_harness import live_check
+from lupin_mcp.reuse_harness import mcp_config
 from tests.unit.test_reuse_harness_driver import StubSession, repo, wire   # repo is a fixture, imported by name
+
+@pytest.fixture( autouse=True )
+def lookup_settings( monkeypatch ):
+    """Give the generated MCP config the two variables it needs."""
+    monkeypatch.setenv( "LUPIN_REUSE_JEV_PACK_SIZE", "50" )
+    monkeypatch.setenv( "LUPIN_REUSE_JEV_TOKEN_CEILING", "1000" )
+
 
 SHOWN_TOOLS = [ "Bash", "Read", "mcp__cosa-voice__check_exists", "mcp__cosa-voice__fetch_similar", "mcp__cosa-voice__read_capability" ]
 
@@ -64,7 +72,8 @@ def test_without_execute_it_prints_the_plan_with_the_exact_command_and_starts_no
 
 def test_the_plan_leaves_out_the_mcp_flag_when_none_is_given( repo, tmp_path, capsys ):
     live_check.main( argv_of( repo, tmp_path ) )
-    assert "--mcp-config" not in capsys.readouterr().out
+    command = [ line for line in capsys.readouterr().out.splitlines() if line.startswith( "  command  :" ) ]
+    assert len( command ) == 1 and "--mcp-config" not in command[ 0 ]
 
 
 def test_execute_proves_both_arms_boots_a_server_and_writes_the_summary_and_init_events( repo, tmp_path, capsys ):
@@ -155,3 +164,18 @@ def test_the_module_entry_point_exits_with_the_checks_code( repo, tmp_path, monk
     monkeypatch.delitem( sys.modules, "lupin_mcp.reuse_harness.live_check" )
     with pytest.raises( SystemExit ) as caught: runpy.run_module( "lupin_mcp.reuse_harness.live_check", run_name="__main__" )
     assert caught.value.code == 0 and "PLAN" in capsys.readouterr().out
+
+
+def test_without_the_flag_both_arms_and_the_boot_get_the_one_generated_mcp_config( repo, tmp_path ):
+    seen = []
+    live_check.main( argv_of( repo, tmp_path, "--execute" ), factory=factory_of( repo, tmp_path, LiveSession(), seen ) )
+    path = str( tmp_path / "data" / "live-check" / mcp_config.FILE_NAME )
+    assert [ entry[ 4 ] for entry in seen ] == [ path, path, path ]
+    assert list( json.loads( open( path ).read() )[ "mcpServers" ] ) == [ "cosa-voice" ]
+
+
+def test_without_the_lookup_variables_execute_is_refused_before_any_ports( repo, tmp_path, monkeypatch, capsys ):
+    monkeypatch.delenv( "LUPIN_REUSE_JEV_PACK_SIZE" )
+    def factory( *args ): raise AssertionError( "no ports without a config" )
+    assert live_check.main( argv_of( repo, tmp_path, "--execute" ), factory=factory ) == 2
+    assert capsys.readouterr().out.startswith( f"REFUSED {err.BAD_SPEC}" )

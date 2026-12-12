@@ -43,6 +43,13 @@ def git_in( root, *args ):
     return subprocess.run( [ "git", "-C", str( root ), "-c", "user.name=t", "-c", "user.email=t@example.com", *args ], check=True, capture_output=True, text=True ).stdout.strip()
 
 
+@pytest.fixture( autouse=True )
+def lookup_settings( monkeypatch ):
+    """Give the generated MCP config the two variables it needs."""
+    monkeypatch.setenv( "LUPIN_REUSE_JEV_PACK_SIZE", "50" )
+    monkeypatch.setenv( "LUPIN_REUSE_JEV_TOKEN_CEILING", "1000" )
+
+
 @pytest.fixture
 def repo( tmp_path ):
     """Build a repository of a frozen test, a server file, an old client and the skill."""
@@ -314,6 +321,17 @@ def test_main_passes_the_mcp_config_and_environment_to_the_factory( repo, tmp_pa
         return wire( repo, spec, real_sessions( tmp_path ), tmp_path )[ 0 ]
     driver.main( argv_of( repo, "--dry-run", "--mcp-config", "/cfg/m.json" ), factory=factory, environ={ "A" : "1" } )
     assert seen == { "mcp_config" : "/cfg/m.json", "environ" : { "A" : "1" } }
+
+
+@pytest.mark.parametrize( "arm", arms.ARMS )
+def test_main_writes_the_mcp_config_in_the_data_root_when_none_is_given_whichever_the_arm( repo, tmp_path, arm ):
+    seen = {}
+    def factory( spec, repo_root, data_root, image, mcp_config, environ ):
+        seen.update( path=mcp_config )
+        return wire( repo, spec, real_sessions( tmp_path ), tmp_path )[ 0 ]
+    driver.main( argv_of( repo, "--dry-run", arm=arm ), factory=factory )
+    assert seen[ "path" ] == str( repo[ "data" ] / "mcp.json" )
+    with open( seen[ "path" ], encoding="utf-8" ) as f: assert list( json.load( f )[ "mcpServers" ] ) == [ "cosa-voice" ]
 
 
 def test_the_module_entry_point_exits_with_the_drivers_code( monkeypatch ):

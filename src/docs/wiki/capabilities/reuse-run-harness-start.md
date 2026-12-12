@@ -9,7 +9,7 @@ pins:
   - lupin_mcp.reuse_harness.driver.execute@3390406653
   - lupin_mcp.reuse_harness.driver.dry_run@4b8f879f85
   - lupin_mcp.reuse_harness.driver.parse@12dce62f26
-  - lupin_mcp.reuse_harness.driver.main@ab1103f5ce
+  - lupin_mcp.reuse_harness.driver.main@155dea3fc5
   - lupin_mcp.reuse_harness.log.RunLog@bed612fd92
   - lupin_mcp.reuse_harness.log.RunLog.write@d15f7ea029
 ---
@@ -24,7 +24,7 @@ This page covers the command and the files of a run. The run itself is described
 - A dry run cuts the tree, probes the four surfaces and removes the tree. It starts no server and no database.
 - `build_ports` makes one fresh sender key per run. The server, the tests and the session share it.
 - The image comes from `image_of`, which reads the test service of `docker-compose.yml`.
-- `--mcp-config` names the MCP servers for both arms. Without it the arm with the tools may find the reuse tools missing.
+- `--mcp-config` names the MCP servers for both arms. Without it `write_config` writes one in the data root, the same for either arm ([[reuse-run-harness-live-check]]).
 
 ## The files
 - A run lives in `<data root>/<arm label>/<run id>/`, so no folder says which arm made it.
