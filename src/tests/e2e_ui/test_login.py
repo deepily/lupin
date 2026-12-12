@@ -190,7 +190,7 @@ class TestInvalidLogin:
         page.get_by_test_id( "login-submit-btn" ).click()
 
         # The form is novalidate, so the submit handler runs and refuses before any request
-        expect( page.get_by_test_id( "login-error-message" ) ).to_have_text( "Please enter both email and password" )
+        assert_error_message( page, "Please enter both email and password" )
         assert "/login" in page.url
 
 
