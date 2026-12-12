@@ -3,7 +3,7 @@ capability: lupin-cli-notification-models
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - lupin_cli.notifications.notification_models.AsyncNotificationRequest@20cd61fb51
-  - lupin_cli.notifications.notification_models.AsyncNotificationResponse@c12e7b3e7f
+  - lupin_cli.notifications.notification_models.AsyncNotificationResponse@2f11800517
   - lupin_cli.notifications.notification_models.ErrorEvent@7db65ef6ed
   - lupin_cli.notifications.notification_models.ExpiredEvent@286274ea04
   - lupin_cli.notifications.notification_models.NotificationPriority@de9751b245

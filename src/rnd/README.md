@@ -355,3 +355,7 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 **Code reuse review**: [**The markdown scope lookup finds a clone by its origin remote (2026-12-05)**](v0.2.5/2026.12.05-scope-lookup-origin-name-reuse-review.md) — row `a5d550c2`. The rulings and outcome lines for `origin_repo_name` and `checkout_repo_name`.
 
 **Code reuse review**: [**Six duplicate-check rows of 7 December (2026-12-07)**](v0.2.6/2026.12.07-duplicate-check-7-dec-reuse-review.md) — rows `44387bcd`, `b69e67fc`, `7ac5ab55`, `f088edb8`, `c50f0819`, `8962b574`. Rulings on 43 findings; three EXTEND, no code changed.
+
+**Code reuse review**: [**The two-minute warning before a VM restart (2026-12-12)**](v0.2.6/2026.12.12-vm-restart-warning-reuse-review.md) — row `ef5023d9`. The rulings and outcome lines for `Vm.app_busy` and `Vm.warn_seats`.
+
+**Code reuse review**: [**The reply when a seat does not receive a notification (2026-12-12)**](v0.2.6/2026.12.12-seat-delivery-answer-reuse-review.md) — row `1c564278`. The ruling and outcome line for `_why_not_received`.

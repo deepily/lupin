@@ -814,6 +814,10 @@ class AsyncNotificationRequest(BaseModel):
         return params
 
 
+# The server took the notification, but the seat or inbox it names will not receive it; the reply's message says why.
+MISSED_SEAT_STATUSES = ( "no_listener", "ignored_by_seat" )
+
+
 class AsyncNotificationResponse(BaseModel):
     """
     Response from async notification (fire-and-forget).
@@ -837,7 +841,7 @@ class AsyncNotificationResponse(BaseModel):
 
     status: str = Field(
         ...,
-        description="Status: queued, user_not_available, error, connection_error, timeout"
+        description="Status: queued, no_listener, ignored_by_seat, user_not_available, error, connection_error, timeout"
     )
 
     message: Optional[str] = Field(

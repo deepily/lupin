@@ -28,4 +28,5 @@ A polled mailbox for a planner process that is not a fleet seat. A seat sends to
 
 ## Don't
 - Don't use an 8-hex tag. The letter prefix keeps any seat's own listener from acting on it.
+- Don't expect a replay. A message sent while the listener is down answers `no_listener` and is never fetched later, so send it again.
 - Don't expect duplicate removal across a listener restart. The seen ids live in memory.
