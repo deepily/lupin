@@ -453,7 +453,7 @@ def missed_sessions( expected_ids, present_ids ):
     return sorted( { e for e in expected_ids if socket_match_key( e ) not in live } )
 
 
-# ─── All-clear settle gate (R5 SOLE delivery path — no durable backstop) ─────
+# ─── All-clear settle gate (R5 first fire; no durable backstop) ──────────────
 
 
 def wait_for_roster_coverage(
