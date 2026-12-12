@@ -43,7 +43,13 @@ def _dry_run( tmp_path, *args ):
 def test_the_flag_takes_its_value_and_leaves_the_branch_and_the_other_flag_alone( tmp_path ):
     done = _dry_run( tmp_path, "HEAD", "--discard-vm-changes", "--restart-not-before", "99999999999" )
     assert done.returncode == 0, done.stderr
-    assert "deploy-discards" in done.stdout + done.stderr
+    said = done.stdout + done.stderr
+    assert "deploy-discards" in said and "would hold the restart until epoch second 99999999999" in said
+
+
+def test_a_deploy_without_the_flag_holds_nothing( tmp_path ):
+    done = _dry_run( tmp_path, "HEAD" )
+    assert done.returncode == 0 and "would hold the restart" not in done.stdout + done.stderr
 
 
 @pytest.mark.parametrize( "args", [ [ "--restart-not-before" ], [ "--restart-not-before", "soon" ], [ "--restart-not-before", "" ] ] )

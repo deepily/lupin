@@ -1247,6 +1247,7 @@ bash src/scripts/lib/sync-host-node-modules.sh $VM_ROOT || echo 'WARN: node_modu
 echo '== [4/4] POST-deploy preflight (--phase post) =='
 bash src/scripts/preflight-vm.sh --phase post || echo 'POST-deploy preflight reported BLOCKING failures (above). NOT rolling back — a rollback on a half-applied deploy is more dangerous than a named failure. Fix forward.'"
         if [ "$DRY_RUN" -eq 1 ]; then
+            if [ "$RESTART_NOT_BEFORE" -gt 0 ]; then log "(dry-run) would hold the restart until epoch second $RESTART_NOT_BEFORE"; fi
             log "(dry-run) restart+verify on VM:"
             printf '%s\n' "$RESTART_CMD" >&2
         else
