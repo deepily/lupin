@@ -213,6 +213,15 @@ def test_the_key_and_server_url_are_in_the_environment_and_never_in_the_argument
     assert "notify-key-value" not in " ".join( call[ "argv" ] )
 
 
+def test_the_session_environment_names_the_run_tree_not_the_tree_the_harness_runs_from():
+    runner   = Runner( ( 0, PROBE_OK ), ( 0, PROBE_OK ) )
+    sessions = session.Sessions( "k", runner=runner, clock=Clock( 1.0 ), environ={ "LUPIN_ROOT" : "/operator", "PYTHONPATH" : "/operator/src" } )
+    sessions.bind( "/wt/run1", HANDLE )
+    sessions.probe( WITH, arms.SURFACE_CHECK_EXISTS )
+    sessions.work( WITH, "/wt/run1", HANDLE, 5 )
+    for call in runner.calls: assert ( call[ "env" ][ "LUPIN_ROOT" ], call[ "env" ][ "PYTHONPATH" ] ) == ( "/wt/run1", "/wt/run1/src" )
+
+
 def test_a_command_that_cannot_start_is_refused_for_a_probe_and_a_slice():
     sessions, _ = make( ( 127, "FileNotFoundError: claude" ) )
     assert code_of( lambda: sessions.probe( WITH, arms.SURFACE_CHECK_EXISTS ) ) == err.SESSION_START

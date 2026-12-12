@@ -25,6 +25,9 @@ BOOT_TIMEOUT    = 180
 POLL_SECONDS    = 1
 LOG_TAIL        = 20
 MOUNT_AT        = "/var/lupin"
+# Host Postgres is published on the host's loopback only, so a container reaches it by name on the compose network, as the test service does.
+NETWORK         = "lupin-dev-network"
+DB_HOST         = "lupin-postgres"
 # Variables the container receives from the harness's own environment, by name only. DB_USER and DB_PASSWORD come from the test login.
 PASSED_THROUGH  = ( "JWT_SECRET_KEY", )
 LOGIN_VARIABLES = ( "DB_USER", "DB_PASSWORD" )
@@ -85,7 +88,8 @@ class Servers:
 
         Ensures:
             - returns { url, container, db_name, port } with the names derived from run_id
-            - the container binds 127.0.0.1 only and mounts path read-write with an empty .env over the repo's
+            - the container joins the compose network and reads its database from the Postgres service there
+        - the container binds 127.0.0.1 only and mounts path read-write with an empty .env over the repo's
             - on any failure the container and the database are removed before the failure is raised
 
         Raises:
@@ -175,8 +179,9 @@ class Servers:
     def _docker_run( self, container, db_name, port, path ):
         """Build the docker run command of one run's server; secrets are named, never valued."""
         argv = [ "docker", "run", "-d", "--init", "--name", container, "--user", "1001:1001", "-p", f"127.0.0.1:{port}:{INNER_PORT}",
+                 "--network", NETWORK,
                  "--add-host", "host.docker.internal:host-gateway", "-v", f"{path}:{MOUNT_AT}", "-v", f"/dev/null:{MOUNT_AT}/.env:ro",
-                 "-e", f"LUPIN_ROOT={MOUNT_AT}", "-e", "LUPIN_ENV=testing", "-e", f"DB_NAME={db_name}", "-e", "DB_HOST=host.docker.internal", "-e", "DB_PORT=5432" ]
+                 "-e", f"LUPIN_ROOT={MOUNT_AT}", "-e", "LUPIN_ENV=testing", "-e", f"DB_NAME={db_name}", "-e", f"DB_HOST={DB_HOST}", "-e", "DB_PORT=5432" ]
         for key in ( *PASSED_THROUGH, *LOGIN_VARIABLES ): argv += [ "-e", key ]
         return argv + [ self.image, "bash", "-c", COMMAND ]
 

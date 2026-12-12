@@ -2,14 +2,14 @@
 capability: reuse-run-harness-tests-and-session
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - lupin_mcp.reuse_harness.acceptance.Acceptance@80a0430e63
-  - lupin_mcp.reuse_harness.acceptance.Acceptance.run@ffb05c068a
+  - lupin_mcp.reuse_harness.acceptance.Acceptance@5bc3c3d010
+  - lupin_mcp.reuse_harness.acceptance.Acceptance.run@166ea97462
   - lupin_mcp.reuse_harness.session.events_of@ba73a03d6e
   - lupin_mcp.reuse_harness.session.blocks_of@e8adeb7fdd
   - lupin_mcp.reuse_harness.session.init_of@2a5948dc75
   - lupin_mcp.reuse_harness.session.surface_listed@0ce85043be
   - lupin_mcp.reuse_harness.session.surface_answered@7a7b53f83f
-  - lupin_mcp.reuse_harness.session.Sessions@3537f9bf05
+  - lupin_mcp.reuse_harness.session.Sessions@858b1b061f
   - lupin_mcp.reuse_harness.session.Sessions.bind@8cb4a647b1
   - lupin_mcp.reuse_harness.session.Sessions.probe@f60015607c
   - lupin_mcp.reuse_harness.session.Sessions.work@9c1a1c2f78
@@ -22,6 +22,7 @@ Named gap: no real `claude` command has been started. The deny rules and the hoo
 
 ## The acceptance tests
 - `run` runs the frozen tests from the run's tree against the run's server. The URL and the sender key are in the environment.
+- `run`, the build and every session set `LUPIN_ROOT` and `PYTHONPATH` to the run's tree. Inherited values would point back at the tree the harness runs from, which the pytest guard refuses.
 - Before each run it compares the whole tree with the frozen commit: tracked, untracked and committed changes. Any change outside `src/lupin_app/static` is `TESTS_TAMPERED`.
 - A file hidden from git by an assume-unchanged or skip-worktree flag is refused. The arm's own deletions are allowed. Ignored files are not examined.
 - A test passes only if every case of it passed. A skip, an error, a missing case or an unreadable report is not a pass.

@@ -293,3 +293,10 @@ def test_a_long_list_of_changed_paths_is_cut_to_the_first_twenty_in_the_message(
 def test_the_default_runner_environment_and_interpreter_are_the_real_ones( tree ):
     port = acceptance.Acceptance( tree[ "commit" ], "k", tree[ "reports" ] )
     assert ( port.runner, port.environ, port.python ) == ( commands.run_command, os.environ, None )
+
+
+def test_pytest_and_the_build_are_pointed_at_the_run_tree_not_the_tree_the_harness_runs_from( tree ):
+    runner = Runner( report=case( "test_passes" ) )
+    make( tree, runner, environ={ "LUPIN_ROOT" : "/operator", "PYTHONPATH" : "/operator/src" } ).run( HANDLE, tree[ "path" ], ids( "test_passes" ) )
+    assert len( runner.calls ) == 2
+    for call in runner.calls: assert ( call[ "env" ][ "LUPIN_ROOT" ], call[ "env" ][ "PYTHONPATH" ] ) == ( tree[ "path" ], tree[ "path" ] + "/src" )
