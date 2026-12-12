@@ -226,6 +226,9 @@ def _read_notification_state_sync( notification_id ):
 # so the writer and every reader agree on it.
 ANSWERED_BY_KEY = "answered_by"
 
+# A job_id that names a listener rather than a job: a seat's 8-hex session hash, or an agy inbox tag.
+LISTENER_ADDRESS_RE = re.compile( r"(?:[0-9a-f]{8}|agy-[0-9]{8})\Z" )
+
 
 def _answered_by( authenticated_user_id, account_email, x_api_key ):
     """
@@ -588,6 +591,31 @@ def _session_account_id( card_sender_id ):
         return None
     user_data = get_user_by_email( email )
     return uuid.UUID( str( user_data[ "id" ] ) ) if user_data else None
+
+
+def _why_not_received( job_id, type, title, listener_connected ):
+    """
+    Say why the seat or inbox a notification is addressed to will not receive it.
+
+    An open browser makes the target user "connected", so that check alone says nothing about the seat.
+
+    Requires:
+        - job_id, type and title are the notification's own values; job_id may be None, title may be ""
+        - listener_connected says whether the WebSocket session cc-listener-<job_id> is live
+
+    Ensures:
+        - returns None when job_id is not a seat hash or an agy inbox tag, or when the listener will act on it
+        - otherwise returns { status, message, delivered, delivery_path } to lay over the reply, with status
+          "no_listener", or "ignored_by_seat" for a type that cc_notification_listener skips
+    """
+    if not job_id or not LISTENER_ADDRESS_RE.match( job_id ): return None
+    if not listener_connected:
+        status, why = "no_listener", f"No listener is connected for {job_id}, so it did not receive this. Send it again later."
+    elif job_id.startswith( "agy-" ) or type == "user_initiated_message" or title.startswith( "action:" ):
+        return None
+    else:
+        status, why = "ignored_by_seat", f"Seat {job_id} ignores type '{type}'. Use type user_initiated_message, with direction ai_to_ai for a peer message."
+    return { "status": status, "message": why, "delivered": False, "delivery_path": None }
 
 
 def _persist_notification_sync(
@@ -1465,6 +1493,7 @@ async def notify_user(
                         "notification_id"    : db_notification_id,
                         "listener_session"   : listener_sid,
                     }
+                    response_dict.update( _why_not_received( job_id, type, title, True ) or {} )
                     # Cache for idempotency
                     if idempotency_key:
                         with _idempotency_lock:
@@ -1574,6 +1603,7 @@ async def notify_user(
                 "delivery_path"      : "queue",
                 "notification_id"    : db_notification_id,
             }
+            response_dict.update( _why_not_received( job_id, type, title, ws_manager.is_connected( f"cc-listener-{job_id}" ) ) or {} )
             # Cache for idempotency
             if idempotency_key:
                 with _idempotency_lock:

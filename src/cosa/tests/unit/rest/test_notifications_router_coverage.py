@@ -559,6 +559,39 @@ class TestNotifyUser( unittest.IsolatedAsyncioTestCase ):
             out = await self._call( nq, ws )
         self.assertEqual( out[ "status" ], "queued" )
 
+    # ---- a message addressed to a seat, or to the agy inbox ----
+    async def _send_to( self, job_id, listener_up, user_connected=True, **overrides ):
+        """Send one unstored message through the route and return its reply and the socket manager."""
+        ws = _ws_manager( is_connected=user_connected, connection_count=int( user_connected ) )
+        ws.is_connected = Mock( return_value=listener_up )
+        with patch( "cosa.rest.user_service.get_user_by_email", return_value={ "id": UID_STR } ), \
+             _patch_fastapi_main( self._user_main() ), patch( "builtins.print" ):
+            return await self._call( Mock(), ws, job_id=job_id, persist=False, **overrides ), ws
+
+    async def test_a_seat_with_no_listener_is_not_reported_as_delivered_because_a_browser_is_open( self ):
+        for address in ( "0a1b2c3d", "agy-00000001" ):
+            out, ws = await self._send_to( address, False, type="user_initiated_message" )
+            self.assertEqual( ( out[ "status" ], out[ "delivered" ], out[ "delivery_path" ] ), ( "no_listener", False, None ) )
+            self.assertIn( address, out[ "message" ] )
+            ws.is_connected.assert_called_once_with( f"cc-listener-{address}" )
+
+    async def test_a_type_the_seat_skips_is_reported_whether_or_not_a_browser_is_open( self ):
+        for user_connected in ( True, False ):
+            out, _ = await self._send_to( "0a1b2c3d", True, user_connected, type="custom" )
+            self.assertEqual( ( out[ "status" ], out[ "delivered" ] ), ( "ignored_by_seat", False ) )
+            self.assertIn( "user_initiated_message", out[ "message" ] )
+
+    async def test_what_the_listener_acts_on_is_still_reported_as_delivered( self ):
+        for address, extra in ( ( "0a1b2c3d", { "type": "user_initiated_message" } ), ( "agy-00000001", { "type": "custom" } ),
+                                ( "0a1b2c3d", { "type": "custom", "title": "action:disable_speakerphone" } ) ):
+            out, _ = await self._send_to( address, True, **extra )
+            self.assertEqual( ( out[ "status" ], out[ "delivered" ] ), ( "queued", True ) )
+
+    async def test_a_message_about_a_job_needs_no_listener( self ):
+        for job_id in ( "dr-a1b2c3d4", "0a1b2c3d\n", "x0a1b2c3d", None ):
+            out, _ = await self._send_to( job_id, False )
+            self.assertEqual( ( out[ "status" ], out[ "delivered" ] ), ( "queued", True ) )
+
     # ---- offline + job_id listener fallback ----
     async def test_offline_listener_delivered_with_state_update( self ):
         ws = _ws_manager( is_connected=False, connection_count=0, listener_delivered=True )

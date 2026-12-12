@@ -69,6 +69,7 @@ from lupin_cli.notifications.notification_models import (
     AsyncNotificationRequest,
     NotificationResponse,
     AsyncNotificationResponse,
+    MISSED_SEAT_STATUSES,
     NotificationType,
     NotificationPriority,
     ResponseType
@@ -1825,6 +1826,7 @@ def _notify_send(
 
     response: AsyncNotificationResponse = notify_user_async( request=request, debug=False )
 
+    if response.status in MISSED_SEAT_STATUSES: return f"Not received ({response.status}): {response.message}"
     if response.success:
         return f"Notification sent ({response.status})"
     else:

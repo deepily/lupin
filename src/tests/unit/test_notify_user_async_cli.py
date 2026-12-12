@@ -79,6 +79,15 @@ class TestExitCodes:
         code, _ = _run( [ "build finished" ], response=failed )
         assert code == 1
 
+    @pytest.mark.parametrize( "status", [ "no_listener", "ignored_by_seat" ] )
+    def test_a_message_its_seat_will_not_receive_exits_one_and_says_why( self, status, capsys ):
+        taken = MagicMock( success=True, status=status, message="the server's reason",
+                           connection_count=1, target_system_id=None )
+        code, _ = _run( [ "are you there" ], response=taken )
+        out, err = capsys.readouterr()
+        assert code == 1 and out == ""
+        assert f"Not received: {status}: the server's reason" in err
+
     def test_an_invalid_message_exits_one_without_sending( self ):
         """Pydantic rejects an empty message. The send must not happen — a
         caller that got exit 1 AND a delivered notification would be worse than
