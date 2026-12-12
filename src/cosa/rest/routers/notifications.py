@@ -1402,12 +1402,14 @@ async def notify_user(
             #    (push_notification falls back to a generated uuid4; the offline/online
             #    responses are id-agnostic).
             db_notification_id = replay_db_notification_id
+            # Decided before the row is stored, so the saved state and the reply agree about the seat.
+            missed = _why_not_received( job_id, type, title, ws_manager.is_connected( f"cc-listener-{job_id}" ) )
             if persist:
                 try:
                     db_notification_id = await asyncio.to_thread(
                         _persist_notification_sync,
                         resolved_sender_id, target_system_id, message, type, priority,
-                        title, abstract, parsed_response_options, job_id, progress_group_id, is_connected,
+                        title, abstract, parsed_response_options, job_id, progress_group_id, is_connected and missed is None,
                         direction
                     )
                     print( f"[NOTIFY] ✓ Persisted notification {db_notification_id} to PostgreSQL" )
@@ -1472,7 +1474,7 @@ async def notify_user(
                 if dispatch_result[ "listener_delivered" ]:
                     # Best-effort state update — non-fatal if it fails. Lever B
                     # (surgical pass 2): blocking DB write off the event loop.
-                    if db_notification_id:
+                    if db_notification_id and missed is None:
                         try:
                             await asyncio.to_thread(
                                 _update_notification_state_sync, db_notification_id, "delivered"
@@ -1493,7 +1495,7 @@ async def notify_user(
                         "notification_id"    : db_notification_id,
                         "listener_session"   : listener_sid,
                     }
-                    response_dict.update( _why_not_received( job_id, type, title, True ) or {} )
+                    response_dict.update( missed or {} )  # ignored_by_seat
                     # Cache for idempotency
                     if idempotency_key:
                         with _idempotency_lock:
@@ -1582,7 +1584,7 @@ async def notify_user(
             # Mr Radio 🦉 in review before merge.
             # Gated on the reused id, NOT on `persist`: a caller-supplied persist=false
             # (arbiter re-announce, bug e1bbe011) carries no id and is untouched here.
-            if replay_db_notification_id is not None:
+            if replay_db_notification_id is not None and missed is None:
                 try:
                     await asyncio.to_thread(
                         _update_notification_state_sync, replay_db_notification_id, "delivered"
@@ -1603,7 +1605,7 @@ async def notify_user(
                 "delivery_path"      : "queue",
                 "notification_id"    : db_notification_id,
             }
-            response_dict.update( _why_not_received( job_id, type, title, ws_manager.is_connected( f"cc-listener-{job_id}" ) ) or {} )
+            response_dict.update( missed or {} )
             # Cache for idempotency
             if idempotency_key:
                 with _idempotency_lock:
