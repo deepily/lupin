@@ -89,7 +89,7 @@ class Servers:
         Ensures:
             - returns { url, container, db_name, port } with the names derived from run_id
             - the container joins the compose network and reads its database from the Postgres service there
-        - the container binds 127.0.0.1 only and mounts path read-write with an empty .env over the repo's
+            - the container binds 127.0.0.1 only and mounts path read-write with an empty .env over the repo's
             - on any failure the container and the database are removed before the failure is raised
 
         Raises:
