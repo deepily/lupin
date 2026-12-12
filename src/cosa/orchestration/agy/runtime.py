@@ -34,9 +34,9 @@ Design:
       an empty answer all raise `AgyCallError`; the caller owns the retry policy.
 
 The message shape and the result shape were read from agy 1.2.17. They were read again from
-agy 1.5.25, 1.5.26 and 1.5.27 on the test VM and had not changed. The 503 text below was read from 1.2.17 only.
+agy 1.5.25, 1.5.26, 1.5.27 and 1.5.29 on the test VM and had not changed. The 503 text below was read from 1.2.17 only.
 
-Under LOCKDOWN_SETTINGS on 1.5.25, 1.5.26 and 1.5.27, agy denied a `write_file` the model tried and listed it in
+Under LOCKDOWN_SETTINGS on 1.5.25, 1.5.26, 1.5.27 and 1.5.29, agy denied a `write_file` the model tried and listed it in
 `denied_actions`. Allow rules in the user's settings file still apply under `strict`.
 """
 
@@ -58,7 +58,7 @@ LOCKDOWN_SETTINGS = { "agentMode" : "", "toolPermission" : "strict" }
 # The agy versions a run may use. model_transport.configure_agy refuses any other before the first
 # call. 1.2.17 is left out: its only capture reports the permission mode "request-review", which
 # parse_result refuses, so it would fail at its first call instead.
-KNOWN_AGY_VERSIONS = ( "1.5.25", "1.5.26", "1.5.27" )
+KNOWN_AGY_VERSIONS = ( "1.5.25", "1.5.26", "1.5.27", "1.5.29" )
 DEFAULT_TIMEOUT_SECONDS = 300
 
 # The outer subprocess timeout exceeds agy's own --print-timeout by this many seconds, so
