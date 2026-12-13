@@ -82,11 +82,11 @@ def test_execute_proves_both_arms_boots_a_server_and_writes_the_summary_and_init
     out  = tmp_path / "data" / "live-check"
     summary = json.loads( ( out / live_check.SUMMARY_FILE ).read_text() )
     assert code == 0 and json.loads( capsys.readouterr().out ) == summary
-    assert summary[ "arms" ] == { "with" : { surface : True for surface in arms.SURFACES }, "without" : { surface : False for surface in arms.SURFACES } }
+    assert summary[ "arms" ] == { arms.ARM_EVERYTHING : { surface : True for surface in arms.SURFACES }, arms.ARM_NOTHING : { surface : False for surface in arms.SURFACES } }
     assert summary[ "boot" ] == { "url" : summary[ "boot" ][ "url" ], "fresh" : True, "sample" : { "mem_bytes" : int( 12.5 * 1024 ** 2 ), "cpu_percent" : 1.5 },
                                   "passing_tests" : 0, "total_tests" : 2, "client_builds" : True, "gone_after_stop" : True }
-    assert sorted( path.name for path in out.iterdir() ) == sorted( [ live_check.SUMMARY_FILE, f"init-event-{arms.ARM_LABELS[ 'with' ]}.json", f"init-event-{arms.ARM_LABELS[ 'without' ]}.json" ] )
-    assert json.loads( ( out / f"init-event-{arms.ARM_LABELS[ 'with' ]}.json" ).read_text() )[ "tools" ] == SHOWN_TOOLS
+    assert sorted( path.name for path in out.iterdir() ) == sorted( [ live_check.SUMMARY_FILE, f"init-event-{arms.ARM_LABELS[ arms.ARM_EVERYTHING ]}.json", f"init-event-{arms.ARM_LABELS[ arms.ARM_NOTHING ]}.json" ] )
+    assert json.loads( ( out / f"init-event-{arms.ARM_LABELS[ arms.ARM_EVERYTHING ]}.json" ).read_text() )[ "tools" ] == SHOWN_TOOLS
     assert [ spec[ "run_id" ] for spec, *_ in seen ] == list( live_check.RUN_IDS.values() ) and all( entry[ 4 ] == "/cfg/m.json" for entry in seen )
     assert all( entry[ 2 ].containers == set() and entry[ 3 ].dbs == {} for entry in seen )
 

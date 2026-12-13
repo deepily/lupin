@@ -173,7 +173,7 @@ def run_one( spec, ports ):
     test_ids = list( spec[ "test_ids" ] )
     config   = arms.build_session_config( spec[ "arm" ], spec[ "model_id" ] )
     pilot    = spec[ "cap_seat_hours" ] is None
-    path     = ports.worktree.create( spec[ "run_id" ], spec[ "server_commit" ], config[ "remove_paths" ] )
+    path     = ports.worktree.create( spec[ "run_id" ], spec[ "server_commit" ], config[ "remove_paths" ], config[ "start" ] )
     check_worktree( spec, config, path, ports.worktree )
     handle   = ports.server.start( spec[ "run_id" ], path )
     try:

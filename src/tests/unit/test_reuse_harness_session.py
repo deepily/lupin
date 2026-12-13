@@ -179,23 +179,24 @@ def test_probe_asks_for_the_surface_in_the_bound_tree_without_storing_the_sessio
     assert call[ "argv" ][ :3 ] == [ "claude", "-p", session.PROBE_PROMPTS[ arms.SURFACE_CHECK_EXISTS ] ] and "--no-session-persistence" in call[ "argv" ]
     assert call[ "cwd" ] == "/wt/run1" and call[ "timeout" ] == session.PROBE_TIMEOUT
     assert json.loads( call[ "argv" ][ call[ "argv" ].index( "--settings" ) + 1 ] ) == { "disableAllHooks" : True }
-    assert "--disallowedTools" not in call[ "argv" ] and "--session-id" not in call[ "argv" ]
+    assert call[ "argv" ][ call[ "argv" ].index( "--disallowedTools" ) + 1 ].split( "," ) == list( arms.HELPER_RULES ) and "--session-id" not in call[ "argv" ]
 
 
-def test_the_without_arm_passes_exactly_its_four_deny_rules_and_the_with_arm_passes_none():
+def test_the_without_arm_passes_exactly_its_deny_rules_and_the_with_arm_only_the_helpers():
     sessions, runner = make( ( 0, PROBE_OK ) )
     sessions.probe( WITHOUT, arms.SURFACE_REVIEWER )
-    argv = runner.calls[ 0 ][ "argv" ]
-    assert argv[ argv.index( "--disallowedTools" ) + 1 ].split( "," ) == [ arms.DENY_RULES[ surface ] for surface in arms.SURFACES ]
+    sessions.probe( WITH, arms.SURFACE_REVIEWER )
+    denied = [ call[ "argv" ][ call[ "argv" ].index( "--disallowedTools" ) + 1 ].split( "," ) for call in runner.calls ]
+    assert denied == [ arms.deny_rules_of( arms.ARM_WITHOUT ), list( arms.HELPER_RULES ) ]
 
 
-def test_the_two_arms_start_the_same_command_but_for_the_deny_flag():
+def test_the_two_arms_start_the_same_command_but_for_the_deny_rules():
     sessions, runner = make( ( 0, PROBE_OK ) )
     sessions.probe( WITH, arms.SURFACE_REVIEWER )
     sessions.probe( WITHOUT, arms.SURFACE_REVIEWER )
     plain, denied = runner.calls[ 0 ][ "argv" ], runner.calls[ 1 ][ "argv" ]
     index = denied.index( "--disallowedTools" )
-    assert denied[ :index ] + denied[ index + 2: ] == plain
+    assert denied[ :index + 1 ] + denied[ index + 2: ] == plain[ :index + 1 ] + plain[ index + 2: ] and denied[ index + 1 ] != plain[ index + 1 ]
 
 
 def test_the_mcp_config_is_passed_to_both_arms_alike_and_exclusively_when_given():
@@ -330,7 +331,7 @@ def test_the_probe_and_the_working_session_run_in_the_same_permission_mode_with_
     probe, work = runner.calls[ 0 ][ "argv" ], runner.calls[ 1 ][ "argv" ]
     for argv in ( probe, work ):
         assert argv[ argv.index( "--permission-mode" ) + 1 ] == session.PERMISSION_MODE == "bypassPermissions"
-        assert argv[ argv.index( "--disallowedTools" ) + 1 ].split( "," ) == [ arms.DENY_RULES[ surface ] for surface in arms.SURFACES ]
+        assert argv[ argv.index( "--disallowedTools" ) + 1 ].split( "," ) == arms.deny_rules_of( arms.ARM_WITHOUT )
 
 
 def test_a_chosen_permission_mode_reaches_the_probe_and_the_working_session_alike():

@@ -10,9 +10,21 @@ import subprocess
 
 import pytest
 
+import cosa.utils.util as cu
 from lupin_mcp.reuse_harness import arms
+from lupin_mcp.reuse_harness import clean_plan
 from lupin_mcp.reuse_harness import errors as err
+from lupin_mcp.reuse_harness import start_tree
 from lupin_mcp.reuse_harness import worktree
+
+# The real build plan, so a port built with the real cleaner (as the driver's tests build one) can cut a tree from these files.
+with open( os.path.join( cu.get_project_root(), clean_plan.SOURCE ), encoding="utf-8" ) as plan_file: PLAN = plan_file.read()
+NO_START = { "spared" : [], "scrub" : [], "checks" : [] }
+
+
+def cleaned( text ):
+    """A stand-in for the plan's cleaner: it marks the text it was given."""
+    return "clean: " + text
 
 
 def git_in( root, *args ):
@@ -21,8 +33,9 @@ def git_in( root, *args ):
 
 
 def host_files( login="    return '/app';\n" ):
-    """Return { path : text } of a host whose login file holds the given fallback line."""
-    return { f"{worktree.CLIENT_ROOT}/{relative}" : f"// {relative}\n" + ( login if relative == worktree.LOGIN_FILE else "" ) for relative in worktree.HOST_FILES }
+    """Return { path : text } of a host with the given login fallback, and the build plan."""
+    files = { f"{worktree.CLIENT_ROOT}/{relative}" : f"// {relative}\n" + ( login if relative == worktree.LOGIN_FILE else "" ) for relative in worktree.HOST_FILES }
+    return { **files, clean_plan.SOURCE : PLAN }
 
 
 def write_files( root, files ):
@@ -59,35 +72,35 @@ def repo( tmp_path ):
     git_in( tmp_path, "commit", "-q", "-a", "-m", "later" )
     venv, artifacts = Provisioner(), Provisioner()
     return { "root" : tmp_path, "frozen" : frozen, "venv" : venv, "artifacts" : artifacts,
-             "trees" : worktree.Worktrees( str( tmp_path ), venv=venv, artifacts=artifacts ) }
+             "trees" : worktree.Worktrees( str( tmp_path ), venv=venv, artifacts=artifacts, clean=cleaned ) }
 
 
 def test_create_cuts_the_tree_at_the_frozen_sha_not_at_the_tip( repo ):
-    path = repo[ "trees" ].create( "run1", repo[ "frozen" ], [] )
-    assert ( open( os.path.join( path, arms.SKILL_PATH, "SKILL.md" ) ).read(), git_in( path, "rev-parse", "HEAD" ) ) == ( "frozen skill", repo[ "frozen" ] )
+    path = repo[ "trees" ].create( "run1", repo[ "frozen" ], [], NO_START )
+    assert ( open( os.path.join( path, arms.SKILL_PATH, "SKILL.md" ) ).read(), git_in( path, "rev-parse", "HEAD^" ) ) == ( "frozen skill", repo[ "frozen" ] )
 
 
 def test_create_puts_the_tree_under_the_worktrees_folder_and_returns_its_path( repo ):
-    path = repo[ "trees" ].create( "run1", repo[ "frozen" ], [] )
+    path = repo[ "trees" ].create( "run1", repo[ "frozen" ], [], NO_START )
     assert path == os.path.join( str( repo[ "root" ] ), worktree.BASE_DIR, "run1" )
 
 
 def test_create_leaves_only_the_host_in_the_client_folder_and_keeps_the_server( repo ):
-    path = repo[ "trees" ].create( "run1", repo[ "frozen" ], [] )
+    path = repo[ "trees" ].create( "run1", repo[ "frozen" ], [], NO_START )
     assert repo[ "trees" ].client_files( path ) == list( worktree.HOST_FILES )
     assert repo[ "trees" ].exists( path, f"{worktree.CLIENT_ROOT}/html/old.html" ) is False
     assert repo[ "trees" ].exists( path, "src/cosa/server.py" )
 
 
 def test_the_host_files_keep_the_commits_content_except_the_login_fallback( repo ):
-    path     = repo[ "trees" ].create( "run1", repo[ "frozen" ], [] )
+    path     = repo[ "trees" ].create( "run1", repo[ "frozen" ], [], NO_START )
     expected = { relative : text.replace( worktree.LOGIN_FROM, worktree.LOGIN_TO ) for relative, text in host_files().items() }
     assert { relative : open( os.path.join( path, relative ) ).read() for relative in expected } == expected
     assert open( os.path.join( path, worktree.CLIENT_ROOT, worktree.LOGIN_FILE ) ).read().endswith( "    return '/app/notifications';\n" )
 
 
 def test_the_login_change_is_in_the_run_copy_only( repo ):
-    repo[ "trees" ].create( "run1", repo[ "frozen" ], [] )
+    repo[ "trees" ].create( "run1", repo[ "frozen" ], [], NO_START )
     assert ( repo[ "root" ] / worktree.CLIENT_ROOT / worktree.LOGIN_FILE ).read_text().endswith( "    return '/app';\n" )
     assert git_in( repo[ "root" ], "status", "--porcelain", "--", worktree.CLIENT_ROOT ) == ""
 
@@ -97,7 +110,7 @@ def test_the_host_list_is_sorted_and_names_the_login_file():
 
 
 def test_client_files_lists_every_file_below_the_client_folder_sorted( repo ):
-    path = repo[ "trees" ].create( "run1", repo[ "frozen" ], [] )
+    path = repo[ "trees" ].create( "run1", repo[ "frozen" ], [], NO_START )
     os.makedirs( os.path.join( path, worktree.CLIENT_ROOT, "app" ) )
     for name in ( "b.html", "app/a.js" ): open( os.path.join( path, worktree.CLIENT_ROOT, name ), "w" ).close()
     assert repo[ "trees" ].client_files( path ) == sorted( [ *worktree.HOST_FILES, "app/a.js", "b.html" ] )
@@ -109,14 +122,14 @@ def make_repo( root, files ):
     write_files( root, files )
     git_in( root, "add", "." )
     git_in( root, "commit", "-q", "-m", "frozen" )
-    return worktree.Worktrees( str( root ), venv=Provisioner(), artifacts=Provisioner() ), git_in( root, "rev-parse", "HEAD" )
+    return worktree.Worktrees( str( root ), venv=Provisioner(), artifacts=Provisioner(), clean=cleaned ), git_in( root, "rev-parse", "HEAD" )
 
 
 def test_create_refuses_a_commit_that_lacks_a_host_file_and_removes_the_tree( tmp_path ):
     files = host_files()
     del files[ f"{worktree.CLIENT_ROOT}/js/lupin-nav.js" ]
     trees, frozen = make_repo( tmp_path, files )
-    with pytest.raises( err.HarnessError ) as caught: trees.create( "run1", frozen, [] )
+    with pytest.raises( err.HarnessError ) as caught: trees.create( "run1", frozen, [], NO_START )
     assert caught.value.code == err.WORKTREE_NOT_READY and "js/lupin-nav.js" in caught.value.detail
     assert ( tmp_path / worktree.BASE_DIR / "run1" ).exists() is False
 
@@ -124,26 +137,26 @@ def test_create_refuses_a_commit_that_lacks_a_host_file_and_removes_the_tree( tm
 @pytest.mark.parametrize( "login, count", [ ( "    return '/home';\n", 0 ), ( "    return '/app';\n    return '/app';\n", 2 ) ] )
 def test_create_refuses_a_login_fallback_not_found_exactly_once( tmp_path, login, count ):
     trees, frozen = make_repo( tmp_path, host_files( login ) )
-    with pytest.raises( err.HarnessError ) as caught: trees.create( "run1", frozen, [] )
+    with pytest.raises( err.HarnessError ) as caught: trees.create( "run1", frozen, [], NO_START )
     assert caught.value.code == err.WORKTREE_NOT_READY and f"{count} times" in caught.value.detail
     assert ( tmp_path / worktree.BASE_DIR / "run1" ).exists() is False
 
 
 def test_create_removes_the_arms_paths_and_keeps_them_when_the_arm_removes_nothing( repo ):
-    without = repo[ "trees" ].create( "run-without", repo[ "frozen" ], [ arms.SKILL_PATH ] )
-    with_   = repo[ "trees" ].create( "run-with", repo[ "frozen" ], [] )
+    without = repo[ "trees" ].create( "run-without", repo[ "frozen" ], [ arms.SKILL_PATH ], NO_START )
+    with_   = repo[ "trees" ].create( "run-with", repo[ "frozen" ], [], NO_START )
     assert ( repo[ "trees" ].exists( without, arms.SKILL_PATH ), repo[ "trees" ].exists( with_, arms.SKILL_PATH ) ) == ( False, True )
     assert repo[ "trees" ].exists( without, "CLAUDE.md" )
 
 
 def test_create_removes_a_single_file_and_tolerates_a_path_that_is_already_absent( repo ):
-    path = repo[ "trees" ].create( "run1", repo[ "frozen" ], [ "CLAUDE.md", "no/such/path" ] )
+    path = repo[ "trees" ].create( "run1", repo[ "frozen" ], [ "CLAUDE.md", "no/such/path" ], NO_START )
     assert repo[ "trees" ].exists( path, "CLAUDE.md" ) is False
 
 
 def test_create_refuses_a_remove_path_that_leaves_the_tree( repo ):
     ( repo[ "root" ] / "outside.txt" ).write_text( "keep" )
-    with pytest.raises( err.HarnessError ) as caught: repo[ "trees" ].create( "run1", repo[ "frozen" ], [ "../../../outside.txt" ] )
+    with pytest.raises( err.HarnessError ) as caught: repo[ "trees" ].create( "run1", repo[ "frozen" ], [ "../../../outside.txt" ], NO_START )
     assert caught.value.code == err.WORKTREE_NOT_READY
     assert ( repo[ "root" ] / "outside.txt" ).read_text() == "keep"
     assert ( repo[ "root" ] / worktree.BASE_DIR / "run1" ).exists() is False
@@ -153,52 +166,52 @@ def test_create_refuses_a_remove_path_into_a_sibling_tree_whose_name_starts_with
     sibling = repo[ "root" ] / worktree.BASE_DIR / "run1-extra"
     sibling.mkdir( parents=True )
     ( sibling / "built.js" ).write_text( "keep" )
-    with pytest.raises( err.HarnessError ) as caught: repo[ "trees" ].create( "run1", repo[ "frozen" ], [ "../run1-extra" ] )
+    with pytest.raises( err.HarnessError ) as caught: repo[ "trees" ].create( "run1", repo[ "frozen" ], [ "../run1-extra" ], NO_START )
     assert caught.value.code == err.WORKTREE_NOT_READY
     assert ( sibling / "built.js" ).read_text() == "keep"
 
 
 def test_create_provisions_the_venv_and_the_artifacts_in_the_new_tree( repo ):
-    path = repo[ "trees" ].create( "run1", repo[ "frozen" ], [] )
+    path = repo[ "trees" ].create( "run1", repo[ "frozen" ], [], NO_START )
     assert ( repo[ "venv" ].paths, repo[ "artifacts" ].paths ) == ( [ path ], [ path ] )
 
 
 @pytest.mark.parametrize( "which", [ "venv", "artifacts" ] )
 def test_create_refuses_a_tree_a_provisioner_did_not_ready( repo, which ):
-    trees = worktree.Worktrees( str( repo[ "root" ] ), venv=Provisioner( "failed" if which == "venv" else "ok" ), artifacts=Provisioner( "failed" if which == "artifacts" else "ok" ) )
-    with pytest.raises( err.HarnessError ) as caught: trees.create( "run1", repo[ "frozen" ], [] )
+    trees = worktree.Worktrees( str( repo[ "root" ] ), venv=Provisioner( "failed" if which == "venv" else "ok" ), artifacts=Provisioner( "failed" if which == "artifacts" else "ok" ), clean=cleaned )
+    with pytest.raises( err.HarnessError ) as caught: trees.create( "run1", repo[ "frozen" ], [], NO_START )
     assert caught.value.code == err.WORKTREE_NOT_READY and which in caught.value.detail and "stub failed" in caught.value.detail
     assert os.path.exists( os.path.join( str( repo[ "root" ] ), worktree.BASE_DIR, "run1" ) ) is False
-    assert repo[ "trees" ].create( "run1", repo[ "frozen" ], [] ).endswith( "run1" )
+    assert repo[ "trees" ].create( "run1", repo[ "frozen" ], [], NO_START ).endswith( "run1" )
 
 
 def test_create_refuses_a_taken_path_and_leaves_it_alone( repo ):
-    first = repo[ "trees" ].create( "run1", repo[ "frozen" ], [] )
+    first = repo[ "trees" ].create( "run1", repo[ "frozen" ], [], NO_START )
     open( os.path.join( first, worktree.CLIENT_ROOT, "built.js" ), "w" ).close()
-    with pytest.raises( err.HarnessError ) as caught: repo[ "trees" ].create( "run1", repo[ "frozen" ], [] )
+    with pytest.raises( err.HarnessError ) as caught: repo[ "trees" ].create( "run1", repo[ "frozen" ], [], NO_START )
     assert caught.value.code == err.WORKTREE_EXISTS
     assert "built.js" in repo[ "trees" ].client_files( first )
 
 
 def test_create_lets_git_refuse_an_unknown_commit( repo ):
-    with pytest.raises( RuntimeError ): repo[ "trees" ].create( "run1", "0" * 40, [] )
+    with pytest.raises( RuntimeError ): repo[ "trees" ].create( "run1", "0" * 40, [], NO_START )
 
 
 def test_the_default_provisioners_are_the_shared_ones():
     from cosa.utils.worktree_artifacts import provision_worktree_artifacts
     from cosa.utils.worktree_venv import provision_worktree_venv
     trees = worktree.Worktrees( "/x" )
-    assert ( trees.venv, trees.artifacts ) == ( provision_worktree_venv, provision_worktree_artifacts )
+    assert ( trees.venv, trees.artifacts, trees.clean ) == ( provision_worktree_venv, provision_worktree_artifacts, clean_plan.clean )
 
 
 def test_a_relative_repo_root_still_gives_an_absolute_tree_path( repo, monkeypatch ):
     monkeypatch.chdir( repo[ "root" ] )
-    path = worktree.Worktrees( ".", venv=repo[ "venv" ], artifacts=repo[ "artifacts" ] ).create( "run1", repo[ "frozen" ], [] )
+    path = worktree.Worktrees( ".", venv=repo[ "venv" ], artifacts=repo[ "artifacts" ], clean=cleaned ).create( "run1", repo[ "frozen" ], [], NO_START )
     assert path == os.path.join( os.path.realpath( repo[ "root" ] ), worktree.BASE_DIR, "run1" )
 
 
 def test_remove_deletes_the_tree_and_refuses_a_path_that_is_not_one( repo ):
-    path = repo[ "trees" ].create( "run1", repo[ "frozen" ], [] )
+    path = repo[ "trees" ].create( "run1", repo[ "frozen" ], [], NO_START )
     repo[ "trees" ].remove( path )
     assert os.path.exists( path ) is False
     with pytest.raises( RuntimeError ): repo[ "trees" ].remove( path )
@@ -221,18 +234,18 @@ def linked_repo( tmp_path ):
     git_in( tmp_path, "add", "." )
     git_in( tmp_path, "commit", "-q", "-m", "linked" )
     return { "root" : tmp_path, "frozen" : git_in( tmp_path, "rev-parse", "HEAD" ),
-             "trees" : worktree.Worktrees( str( tmp_path ), venv=Provisioner(), artifacts=Provisioner() ) }
+             "trees" : worktree.Worktrees( str( tmp_path ), venv=Provisioner(), artifacts=Provisioner(), clean=cleaned ) }
 
 
 def test_removing_the_skill_through_its_symlink_removes_the_link_and_keeps_the_plugin_copy( linked_repo ):
-    path = linked_repo[ "trees" ].create( "run1", linked_repo[ "frozen" ], [ arms.SKILL_PATH ] )
+    path = linked_repo[ "trees" ].create( "run1", linked_repo[ "frozen" ], [ arms.SKILL_PATH ], NO_START )
     assert os.path.lexists( os.path.join( path, arms.SKILL_PATH ) ) is False
     assert open( os.path.join( path, PLUGIN_SKILL, "SKILL.md" ) ).read() == "plugin skill"
 
 
 def test_removing_a_symlink_that_points_out_of_the_tree_removes_only_the_link( linked_repo ):
     outside = str( linked_repo[ "root" ] / "outside-target" )
-    tree    = linked_repo[ "trees" ].create( "run1", linked_repo[ "frozen" ], [] )
+    tree    = linked_repo[ "trees" ].create( "run1", linked_repo[ "frozen" ], [], NO_START )
     os.symlink( outside, os.path.join( tree, "escape" ) )
     linked_repo[ "trees" ]._remove( tree, "escape" )
     assert ( os.path.lexists( os.path.join( tree, "escape" ) ), open( os.path.join( outside, "keep.txt" ) ).read() ) == ( False, "keep" )
@@ -240,8 +253,133 @@ def test_removing_a_symlink_that_points_out_of_the_tree_removes_only_the_link( l
 
 def test_a_remove_path_through_a_symlinked_folder_that_leaves_the_tree_is_refused( linked_repo ):
     outside = str( linked_repo[ "root" ] / "outside-target" )
-    tree    = linked_repo[ "trees" ].create( "run1", linked_repo[ "frozen" ], [] )
+    tree    = linked_repo[ "trees" ].create( "run1", linked_repo[ "frozen" ], [], NO_START )
     os.symlink( outside, os.path.join( tree, "escape" ) )
     with pytest.raises( err.HarnessError ) as caught: linked_repo[ "trees" ]._remove( tree, "escape/keep.txt" )
     assert caught.value.code == err.WORKTREE_NOT_READY
     assert open( os.path.join( outside, "keep.txt" ) ).read() == "keep"
+
+
+# The start commit, the notes folder and the lock (build step 3), and the removals and scrubs it is made of (steps 4 and 5).
+
+
+def test_the_starting_state_is_one_commit_on_the_frozen_one_and_the_start_ref_names_it( repo ):
+    path = repo[ "trees" ].create( "run1", repo[ "frozen" ], [ arms.SKILL_PATH ], NO_START )
+    head = git_in( path, "rev-parse", "HEAD" )
+    assert ( git_in( path, "rev-parse", "HEAD^" ), git_in( path, "rev-parse", worktree.START_REF ), git_in( path, "log", "-1", "--format=%s" ) ) == ( repo[ "frozen" ], head, worktree.START_MESSAGE )
+    assert git_in( path, "status", "--porcelain" ) == ""
+    assert "lupin@localhost" in git_in( path, "log", "-1", "--format=%ae" )
+
+
+def test_the_start_ref_is_the_trees_own_and_not_seen_from_the_main_checkout( repo ):
+    repo[ "trees" ].create( "run1", repo[ "frozen" ], [], NO_START )
+    with pytest.raises( subprocess.CalledProcessError ): git_in( repo[ "root" ], "rev-parse", "--verify", worktree.START_REF )
+
+
+def test_a_tree_cut_from_the_start_commit_holds_only_the_host_client_the_plan_and_the_notes_folder( repo ):
+    path  = repo[ "trees" ].create( "run1", repo[ "frozen" ], [ arms.SKILL_PATH ], NO_START )
+    crew  = str( repo[ "root" ] / worktree.BASE_DIR / "crew1" )
+    git_in( repo[ "root" ], "worktree", "add", "-q", "--detach", crew, git_in( path, "rev-parse", "HEAD" ) )
+    assert repo[ "trees" ].client_files( crew ) == list( worktree.HOST_FILES )
+    assert open( os.path.join( crew, clean_plan.CLEAN_PATH ) ).read() == "clean: " + PLAN
+    assert open( os.path.join( crew, start_tree.NOTES_README ) ).read() == start_tree.NOTES_TEXT
+    assert ( os.path.exists( os.path.join( crew, arms.SKILL_PATH ) ), os.path.exists( os.path.join( crew, worktree.CLIENT_ROOT, "html/old.html" ) ) ) == ( False, False )
+
+
+def test_the_tree_is_locked_with_a_reason_that_is_neither_a_seats_nor_a_jobs( repo ):
+    from cosa.agents.shared import worktree_reaper
+    path    = repo[ "trees" ].create( "run1", repo[ "frozen" ], [], NO_START )
+    listing = git_in( repo[ "root" ], "worktree", "list", "--porcelain" )
+    assert f"locked {worktree.LOCK_PREFIX}run1" in listing
+    assert not worktree.LOCK_PREFIX.startswith( ( worktree_reaper.SEAT_LOCK_PREFIX, worktree_reaper.JOB_LOCK_PREFIX ) )
+    assert path
+
+
+def test_the_janitor_skips_the_tree_even_when_it_is_idle_past_the_threshold( repo ):
+    from cosa.agents.shared import worktree_reaper
+    path    = repo[ "trees" ].create( "run1", repo[ "frozen" ], [], NO_START )
+    drained = []
+    outcome = worktree_reaper.reconcile_worktrees( sandbox_root=str( repo[ "root" ] / worktree.BASE_DIR ), project_root=str( repo[ "root" ] ), age_threshold_hours=0,
+                                                   age_fn=lambda tree: 10 ** 6, drain_fn=lambda *args, **kwargs: drained.append( args ), cwds_fn=lambda: set() )
+    assert { "path" : path, "reason" : "locked" } in outcome[ "skipped" ] and drained == [] and os.path.isdir( path )
+
+
+def test_remove_deletes_a_locked_tree( repo ):
+    path = repo[ "trees" ].create( "run1", repo[ "frozen" ], [], NO_START )
+    repo[ "trees" ].remove( path )
+    assert os.path.exists( path ) is False and worktree.LOCK_PREFIX not in git_in( repo[ "root" ], "worktree", "list", "--porcelain" )
+
+
+def test_create_refuses_a_commit_without_the_build_plan_and_removes_the_tree( tmp_path ):
+    files = host_files()
+    del files[ clean_plan.SOURCE ]
+    trees, frozen = make_repo( tmp_path, files )
+    with pytest.raises( err.HarnessError ) as caught: trees.create( "run1", frozen, [], NO_START )
+    assert caught.value.code == err.WORKTREE_NOT_READY and clean_plan.SOURCE in caught.value.detail
+    assert ( tmp_path / worktree.BASE_DIR / "run1" ).exists() is False
+
+
+def test_a_plan_the_cleaner_refuses_refuses_the_tree_and_removes_it( repo ):
+    def refusing( text ): raise err.HarnessError( err.PLAN_NOT_CLEAN, "a rule did not fit" )
+    trees = worktree.Worktrees( str( repo[ "root" ] ), venv=Provisioner(), artifacts=Provisioner(), clean=refusing )
+    with pytest.raises( err.HarnessError ) as caught: trees.create( "run1", repo[ "frozen" ], [], NO_START )
+    assert caught.value.code == err.PLAN_NOT_CLEAN and ( repo[ "root" ] / worktree.BASE_DIR / "run1" ).exists() is False
+
+
+@pytest.fixture
+def records_repo( tmp_path ):
+    """Build a repository with records, a harness, wiki pages, an index and a page naming a tool."""
+    files = { **host_files(),
+              "TODO.md" : "todo\n", "src/rnd/plan.md" : "the study\n",
+              f"{start_tree.HARNESS_DIR}/__init__.py" : "", f"{start_tree.HARNESS_DIR}/commands.py" : "def run(): pass\n", f"{start_tree.HARNESS_DIR}/arms.py" : "ARMS = 4\n",
+              "src/docs/wiki/capabilities/reuse-run-harness.md" : "# The harness\n", "src/docs/wiki/capabilities/other.md" : "# Other\n",
+              "src/docs/wiki/INDEX.md" : "# Index\n\n- [harness](capabilities/reuse-run-harness.md) the harness\n- [other](capabilities/other.md) other\n",
+              "src/docs/guide.md" : "# Guide\n\nCall check_exists first.\nIt answers fast.\n\nKeep this.\n",
+              "src/tool.py" : "def check_exists(): pass\n", "linked.md" : "x" }
+    trees, frozen = make_repo( tmp_path, { name : text for name, text in files.items() if name != "linked.md" } )
+    os.symlink( "src/docs/guide.md", tmp_path / "linked.md" )
+    git_in( tmp_path, "add", "." )
+    git_in( tmp_path, "commit", "-q", "-m", "with a markdown link" )
+    return { "root" : tmp_path, "trees" : trees, "frozen" : git_in( tmp_path, "rev-parse", "HEAD" ) }
+
+
+RECORDS = [ "TODO.md", "src/rnd", f"{start_tree.HARNESS_DIR}/*", "src/docs/wiki/capabilities/reuse-run-harness*" ]
+SPARED  = { "spared" : [ f"{start_tree.HARNESS_DIR}/__init__.py", f"{start_tree.HARNESS_DIR}/commands.py" ], "scrub" : [ "check_exists" ], "checks" : [] }
+
+
+def test_remove_patterns_take_every_tracked_match_but_the_spared_paths( records_repo ):
+    path = records_repo[ "trees" ].create( "run1", records_repo[ "frozen" ], RECORDS, SPARED )
+    gone = [ name for name in ( "TODO.md", "src/rnd/plan.md", f"{start_tree.HARNESS_DIR}/arms.py", "src/docs/wiki/capabilities/reuse-run-harness.md" ) if os.path.exists( os.path.join( path, name ) ) ]
+    kept = [ name for name in SPARED[ "spared" ] + [ "src/docs/wiki/capabilities/other.md" ] if os.path.exists( os.path.join( path, name ) ) ]
+    assert ( gone, kept ) == ( [], SPARED[ "spared" ] + [ "src/docs/wiki/capabilities/other.md" ] )
+
+
+def test_a_page_loses_the_block_that_names_a_scrub_word_and_an_index_loses_the_line_to_a_removed_page( records_repo ):
+    path = records_repo[ "trees" ].create( "run1", records_repo[ "frozen" ], RECORDS, SPARED )
+    assert open( os.path.join( path, "src/docs/guide.md" ) ).read() == "# Guide\n\n\nKeep this.\n"
+    assert open( os.path.join( path, "src/docs/wiki/INDEX.md" ) ).read() == "# Index\n\n- [other](capabilities/other.md) other\n"
+    assert open( os.path.join( path, "src/tool.py" ) ).read() == "def check_exists(): pass\n"
+
+
+def test_a_symlinked_markdown_file_is_not_scrubbed_through_its_link( records_repo ):
+    path = records_repo[ "trees" ].create( "run1", records_repo[ "frozen" ], [], { **SPARED, "scrub" : [ "the study" ] } )
+    assert os.path.islink( os.path.join( path, "linked.md" ) ) and open( os.path.join( path, "src/rnd/plan.md" ) ).read() == ""
+
+
+def test_a_start_that_names_a_search_word_outside_its_keep_entries_is_refused_and_the_tree_removed( records_repo ):
+    start = { **SPARED, "checks" : [ { "search" : [ "CHECK_EXISTS" ], "keep" : [ "*.py" ] }, { "search" : [ "# Other", "capabilities/other" ], "keep" : [] } ] }
+    with pytest.raises( err.HarnessError ) as caught: records_repo[ "trees" ].create( "run1", records_repo[ "frozen" ], RECORDS, start )
+    assert caught.value.code == err.START_LEAKS and caught.value.detail.startswith( "2 files" )
+    assert "src/docs/wiki/INDEX.md" in caught.value.detail and "capabilities/other.md" in caught.value.detail and "src/tool.py" not in caught.value.detail
+    assert ( records_repo[ "root" ] / worktree.BASE_DIR / "run1" ).exists() is False
+
+
+def test_a_start_whose_search_words_are_kept_where_they_stay_is_committed( records_repo ):
+    start = { **SPARED, "checks" : [ { "search" : [ "check_exists" ], "keep" : [ "*.py" ] } ] }
+    path  = records_repo[ "trees" ].create( "run1", records_repo[ "frozen" ], RECORDS, start )
+    assert git_in( path, "grep", "-l", "-i", "check_exists", "HEAD" ) == "HEAD:src/tool.py"
+
+
+def test_a_search_git_cannot_run_raises_and_does_not_read_as_no_leak( records_repo ):
+    with pytest.raises( RuntimeError ) as caught: records_repo[ "trees" ].create( "run1", records_repo[ "frozen" ], [], { **SPARED, "checks" : [ { "search" : [], "keep" : [] } ] } )
+    assert "git grep failed" in str( caught.value ) and ( records_repo[ "root" ] / worktree.BASE_DIR / "run1" ).exists() is False

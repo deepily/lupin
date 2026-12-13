@@ -1,24 +1,49 @@
 """
-The arm switch: which of the four reuse surfaces a run's session can reach.
+The arm switch: what each of the four arms may reach, and what its tree leaves out.
 
-The two arms differ in the four surfaces and in nothing else. The session configuration is built from one base,
-so the only keys that move between arms are the ones this module names. The switch is proven by asking a session
-port to call each surface under the configuration, never by reading the configuration back.
+Rick fixed four arms on 12 December 2026 (section 13.1). The reuse tools travel with the plan review and with the team.
+
+- everything has the plan review, the build team and the tools.
+- nothing has none of the three.
+- planning has the plan review and the tools.
+- team has the build team and the tools.
+
+The session configuration is built from one base.
+So the only keys that move between arms are the ones this module names.
+Every arm is denied the in-session helpers Agent, Task and Workflow, by name (Cheech, 12 December, section 13.4).
+The arm without the tools is also denied record_search, replay, spawning, and the review and team skills.
+Its tree loses the skill, the plugin and every page that names a tool.
+The switch is proven by asking a session port to call each surface under the configuration, never by reading the configuration back.
 """
 import copy
 
 from cosa.repo.duplicate_check import frozen
 from lupin_mcp.reuse_harness import errors as err
+from lupin_mcp.reuse_harness import start_tree
 
-ARM_WITH    = "with"
-ARM_WITHOUT = "without"
-ARMS        = ( ARM_WITH, ARM_WITHOUT )
+ARM_EVERYTHING = "everything"
+ARM_NOTHING    = "nothing"
+ARM_PLANNING   = "planning"
+ARM_TEAM       = "team"
+ARMS           = ( ARM_EVERYTHING, ARM_NOTHING, ARM_PLANNING, ARM_TEAM )
+FIRST_PAIR     = ( ARM_EVERYTHING, ARM_NOTHING )
+
+# The first pair under the names run.py still uses: the arm with the reuse tools and the arm without them.
+ARM_WITH, ARM_WITHOUT = FIRST_PAIR
+
+# What each arm has (section 13.1). The reuse tools go with the review and with the team.
+SHAPES = {
+    ARM_EVERYTHING : { "review" : True,  "team" : True,  "tools" : True },
+    ARM_NOTHING    : { "review" : False, "team" : False, "tools" : False },
+    ARM_PLANNING   : { "review" : True,  "team" : False, "tools" : True },
+    ARM_TEAM       : { "review" : False, "team" : True,  "tools" : True },
+}
 
 # The labels the run directories and logs carry. They are the two strings of the frozen configuration's scrub list, so the
-# blindness census covers what this harness writes. Ordinary words would fail it on thousands of definitions.
-ARM_LABELS  = { ARM_WITH : frozen.ARM_LABELS[ 0 ], ARM_WITHOUT : frozen.ARM_LABELS[ 1 ] }
+# blindness census covers what this harness writes. Arms 3 and 4 get theirs with the four-label scoring settings (build step 11).
+ARM_LABELS  = { ARM_EVERYTHING : frozen.ARM_LABELS[ 0 ], ARM_NOTHING : frozen.ARM_LABELS[ 1 ] }
 
-# The four surfaces of plan 3, section 7.1: three tools and one skill.
+# The four surfaces a probe calls (plan 3, section 7.1): three tools and one skill.
 SURFACE_CHECK_EXISTS    = "check_exists"
 SURFACE_FETCH_SIMILAR   = "fetch_similar"
 SURFACE_READ_CAPABILITY = "read_capability"
@@ -32,15 +57,80 @@ DENY_RULES  = {
     SURFACE_READ_CAPABILITY : "mcp__cosa-voice__read_capability",
     SURFACE_REVIEWER        : "Skill(reuse-reviewer)",
 }
-# record_search is not one of the four, so neither arm denies it. Changing what an arm can call is Rick's decision (plan 3, section 7.1).
-# The skill folder is removed from the worktree of the arm without it, so its description is not in the skill menu either.
-SKILL_PATH  = ".claude/skills/reuse-reviewer"
+
+# Denied in every arm, crew included. TaskCreate is a different tool and stays (section 13.4).
+HELPER_RULES = ( "Agent", "Task", "Workflow" )
+
+# Denied besides the surfaces in the arm without the tools: the fifth tool, the re-run of a lookup, spawning, and the review and team skills.
+NO_TOOLS_RULES = ( "mcp__cosa-voice__record_search", "mcp__cosa-voice__replay", "mcp__cosa-voice__spawn_sessions",
+                   "Skill(plan-review-cascaded)", "Skill(plan-authoring-cascaded)", "Skill(spin-up-swe-team)" )
+
+# The skill is a link into the plugin, and the marketplace file lists only that plugin, so all three leave the tree.
+SKILL_PATH      = ".claude/skills/reuse-reviewer"
+NO_TOOLS_PATHS  = ( SKILL_PATH, "plugins/lupin-reuse", ".claude-plugin", "src/docs/wiki/capabilities/reuse-*" )
+
+# The five tools by name, the skill and the outcome marker: what a search of the arm without the tools must not find (build step 5).
+TOOL_WORDS      = ( "check_exists", "fetch_similar", "read_capability", "record_search", "reuse-reviewer", "REUSE-OUTCOME" )
+# Scrubbed with them: the gate script that reads the outcome lines, so its row goes from CLAUDE.md's gate table.
+TOOL_SCRUB      = TOOL_WORDS + ( "run-reuse-gate.sh", )
+# Where a tool's name may stay in that arm: code, tests and settings, which other code imports or reads (section 13.4, the last row).
+TOOL_KEEP       = ( "*.py", "src/tests/*", "src/conf/*.ini" )
 
 BASE_CONFIG = {
     "setting_sources" : [ "project", "local" ],
-    "claude_md"       : True,                      # CLAUDE.md and the docs are in both arms (section 7.1)
+    "claude_md"       : True,                      # CLAUDE.md and the docs are in every arm (section 7.1)
     "grep"            : True,
 }
+
+
+def check_arm( arm ):
+    """Refuse a name that is not one of the four arms."""
+    if arm not in ARMS: raise err.HarnessError( err.BAD_ARM, f"{arm!r} is not one of {list( ARMS )}" )
+
+
+def start_of( arm ):
+    """
+    Say what the arm's tree leaves out, as the worktree port takes it.
+
+    Requires:
+        - arm is one of the four arms
+
+    Ensures:
+        - returns { remove_paths, start }; start is { spared, scrub, checks }, and each check is { search, keep }
+        - every arm removes start_tree's records and experiment paths, spares the command runner, scrubs the experiment words,
+          and checks that only EXPERIMENT_KEEP names them
+        - the arm without the tools also removes NO_TOOLS_PATHS, scrubs TOOL_SCRUB, and checks that only TOOL_KEEP names TOOL_WORDS
+        - the arms with the tools differ in nothing here
+        - the result shares nothing between calls
+
+    Raises:
+        - HarnessError BAD_ARM if arm names none of the four
+    """
+    check_arm( arm )
+    remove = list( start_tree.RECORD_PATHS + start_tree.EXPERIMENT_PATHS )
+    start  = { "spared" : list( start_tree.SPARED_PATHS ), "scrub" : list( start_tree.EXPERIMENT_WORDS ),
+               "checks" : [ { "search" : list( start_tree.EXPERIMENT_WORDS ), "keep" : list( start_tree.EXPERIMENT_KEEP ) } ] }
+    if not SHAPES[ arm ][ "tools" ]:
+        remove.extend( NO_TOOLS_PATHS )
+        start[ "scrub" ].extend( TOOL_SCRUB )
+        start[ "checks" ].append( { "search" : list( TOOL_WORDS ), "keep" : list( TOOL_KEEP ) } )
+    return { "remove_paths" : remove, "start" : start }
+
+
+def deny_rules_of( arm ):
+    """
+    Return the deny rules every seat of the arm starts with.
+
+    Ensures:
+        - HELPER_RULES in every arm; in the arm without the tools, also the rule of each surface, in surface order, then NO_TOOLS_RULES
+
+    Raises:
+        - HarnessError BAD_ARM if arm names none of the four
+    """
+    check_arm( arm )
+    rules = list( HELPER_RULES )
+    if not SHAPES[ arm ][ "tools" ]: rules.extend( [ DENY_RULES[ surface ] for surface in SURFACES ] + list( NO_TOOLS_RULES ) )
+    return rules
 
 
 def build_session_config( arm, model_id ):
@@ -48,27 +138,27 @@ def build_session_config( arm, model_id ):
     Build the configuration a run's session starts with.
 
     Requires:
-        - arm is the with arm or the without arm
+        - arm is one of the four arms, and one with a label
         - model_id is a non-empty string: the pinned implementer model
 
     Ensures:
-        - the result holds model, arm_label, deny_rules and remove_paths besides every key of BASE_CONFIG
-        - for the with arm, deny_rules and remove_paths are empty
-        - for the without arm, deny_rules holds the rule of each of the four surfaces and no other, and remove_paths holds SKILL_PATH
+        - the result holds model, arm_label, may_spawn, deny_rules, remove_paths and start besides every key of BASE_CONFIG
+        - deny_rules is deny_rules_of( arm ); remove_paths and start are start_of( arm )
+        - may_spawn is False only for the arm without the tools, which has neither review nor team
         - every other key is equal between the arms for one model_id
         - the result shares nothing with BASE_CONFIG
 
     Raises:
-        - HarnessError BAD_ARM if arm names neither arm
+        - HarnessError BAD_ARM if arm names none of the four arms, or one with no label in the frozen scoring settings yet
         - HarnessError BAD_SPEC if model_id is empty
     """
-    if arm not in ARMS: raise err.HarnessError( err.BAD_ARM, f"{arm!r} is not one of {list( ARMS )}" )
+    check_arm( arm )
+    if arm not in ARM_LABELS: raise err.HarnessError( err.BAD_ARM, f"{arm!r} has no label in the frozen scoring settings yet; build step 11 adds it" )
     if not model_id: raise err.HarnessError( err.BAD_SPEC, "model_id is empty" )
     config = copy.deepcopy( BASE_CONFIG )
-    config.update( { "model" : model_id, "arm_label" : ARM_LABELS[ arm ], "deny_rules" : [], "remove_paths" : [] } )
-    if arm == ARM_WITHOUT:
-        config[ "deny_rules" ]   = [ DENY_RULES[ surface ] for surface in SURFACES ]
-        config[ "remove_paths" ] = [ SKILL_PATH ]
+    shape  = SHAPES[ arm ]
+    config.update( { "model" : model_id, "arm_label" : ARM_LABELS[ arm ], "may_spawn" : shape[ "review" ] or shape[ "team" ], "deny_rules" : deny_rules_of( arm ) } )
+    config.update( start_of( arm ) )
     return config
 
 
@@ -77,23 +167,24 @@ def verify_arm( arm, config, session ):
     Prove the arm switch by calling each surface through the session port.
 
     Requires:
-        - arm is the with arm or the without arm and config is the result of build_session_config for it
+        - arm is one of the four arms and config is the result of build_session_config for it
         - session.probe( config, surface ) returns True when the surface answered and False when the session refused the call
 
     Ensures:
         - every surface is probed, in the order of the surface list
         - returns { surface: bool } as the session answered
-        - for the with arm, every surface answered; for the without arm, none did
+        - for an arm with the tools, every surface answered; for the arm without them, none did
 
     Raises:
-        - HarnessError BAD_ARM if arm names neither arm
+        - HarnessError BAD_ARM if arm names none of the four
         - HarnessError SURFACE_REACHABLE naming the surfaces that answered in the arm without them
-        - HarnessError SURFACE_MISSING naming the surfaces that did not answer in the arm with them
+        - HarnessError SURFACE_MISSING naming the surfaces that did not answer in an arm with them
     """
-    if arm not in ARMS: raise err.HarnessError( err.BAD_ARM, f"{arm!r} is not one of {list( ARMS )}" )
+    check_arm( arm )
     answers = { surface : bool( session.probe( config, surface ) ) for surface in SURFACES }
     reached = [ surface for surface in SURFACES if answers[ surface ] ]
     absent  = [ surface for surface in SURFACES if not answers[ surface ] ]
-    if arm == ARM_WITHOUT and reached: raise err.HarnessError( err.SURFACE_REACHABLE, f"the arm without the tools reached {reached}" )
-    if arm == ARM_WITH and absent:     raise err.HarnessError( err.SURFACE_MISSING, f"the arm with the tools could not reach {absent}" )
+    tools   = SHAPES[ arm ][ "tools" ]
+    if not tools and reached: raise err.HarnessError( err.SURFACE_REACHABLE, f"the arm without the tools reached {reached}" )
+    if tools and absent:      raise err.HarnessError( err.SURFACE_MISSING, f"the arm {arm!r} could not reach {absent}" )
     return answers

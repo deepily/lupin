@@ -105,7 +105,7 @@ def health_ok( url, opener=urllib.request.urlopen ):
     Ensures:
         - returns "active" for an HTTP 200, "inactive" for any other answer or no answer within 3 seconds
     """
-    from lupin_mcp.reuse_harness.server import answers_health
+    from lupin_mcp.reuse_harness.commands import answers_health
     return "active" if answers_health( url, path="", timeout=3, opener=opener ) else "inactive"
 
 

@@ -119,19 +119,19 @@ def test_git_port_reads_the_file_as_the_commit_held_it_not_as_main_holds_it( rep
 
 
 def test_build_spec_reads_the_frozen_commit_and_not_the_tip_of_main( repo ):
-    spec = freeze.build_spec( repo[ "git" ], "r1", "with", "model-x", repo[ "frozen" ][ :12 ], 12.5 )
-    assert spec == { "run_id" : "r1", "arm" : "with", "model_id" : "model-x", "server_commit" : repo[ "frozen" ], "cap_seat_hours" : 12.5,
+    spec = freeze.build_spec( repo[ "git" ], "r1", "everything", "model-x", repo[ "frozen" ][ :12 ], 12.5 )
+    assert spec == { "run_id" : "r1", "arm" : "everything", "model_id" : "model-x", "server_commit" : repo[ "frozen" ], "cap_seat_hours" : 12.5,
                      "test_ids" : [ f"{freeze.TEST_DIR}/test_a.py::test_one", f"{freeze.TEST_DIR}/test_a.py::test_two" ] }
 
 
 def test_build_spec_at_the_freeze_ignores_a_test_file_and_a_feature_row_main_gained_later( repo ):
-    later = freeze.build_spec( repo[ "git" ], "r1", "with", "m", repo[ "frozen" ], 1 )
+    later = freeze.build_spec( repo[ "git" ], "r1", "everything", "m", repo[ "frozen" ], 1 )
     assert later[ "test_ids" ] == [ f"{freeze.TEST_DIR}/test_a.py::test_one", f"{freeze.TEST_DIR}/test_a.py::test_two" ]
     assert "test_added_after_the_freeze" not in " ".join( later[ "test_ids" ] )
 
 
 def test_build_spec_refuses_a_commit_main_does_not_hold( repo ):
-    assert code_of( lambda: freeze.build_spec( repo[ "git" ], "r1", "with", "m", repo[ "side" ], 1 ) ) == err.NOT_FROZEN
+    assert code_of( lambda: freeze.build_spec( repo[ "git" ], "r1", "everything", "m", repo[ "side" ], 1 ) ) == err.NOT_FROZEN
 
 
 def test_build_spec_refuses_a_bad_arm_through_check_spec( repo ):
@@ -139,11 +139,11 @@ def test_build_spec_refuses_a_bad_arm_through_check_spec( repo ):
 
 
 def test_build_spec_refuses_a_map_that_does_not_close( repo ):
-    assert code_of( lambda: freeze.build_spec( repo[ "git" ], "r1", "with", "m", "main", 1 ) ) == err.FEATURE_MAP
+    assert code_of( lambda: freeze.build_spec( repo[ "git" ], "r1", "everything", "m", "main", 1 ) ) == err.FEATURE_MAP
 
 
 def test_build_spec_refuses_a_sha_that_names_no_commit_as_not_frozen_not_as_a_git_error( repo ):
-    with pytest.raises( err.HarnessError ) as caught: freeze.build_spec( repo[ "git" ], "r1", "with", "m", "0" * 40, 1 )
+    with pytest.raises( err.HarnessError ) as caught: freeze.build_spec( repo[ "git" ], "r1", "everything", "m", "0" * 40, 1 )
     assert caught.value.code == err.NOT_FROZEN and "names no commit" in caught.value.detail
 
 
@@ -177,5 +177,5 @@ def test_build_spec_refuses_a_commit_whose_settings_redirect_the_notifications_p
     ( repo[ "root" ] / freeze.INI_FILE ).write_text( INI_OFF.replace( "= False", "= True" ) )
     git_in( repo[ "root" ], "commit", "-q", "-a", "-m", "redirect on" )
     on = git_in( repo[ "root" ], "rev-parse", "HEAD" )
-    assert code_of( lambda: freeze.build_spec( repo[ "git" ], "r1", "with", "m", on, 1, main_ref=on ) ) == err.REDIRECT_ON
-    assert freeze.build_spec( repo[ "git" ], "r1", "with", "m", repo[ "frozen" ], 1, main_ref=on )[ "server_commit" ] == repo[ "frozen" ]
+    assert code_of( lambda: freeze.build_spec( repo[ "git" ], "r1", "everything", "m", on, 1, main_ref=on ) ) == err.REDIRECT_ON
+    assert freeze.build_spec( repo[ "git" ], "r1", "everything", "m", repo[ "frozen" ], 1, main_ref=on )[ "server_commit" ] == repo[ "frozen" ]
