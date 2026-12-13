@@ -7,7 +7,9 @@ A shared or reused database then shows up as rows that should not be there.
 """
 import datetime
 import json
+import os
 import re
+import zoneinfo
 
 import pytest
 
@@ -16,11 +18,12 @@ from cosa.repo.duplicate_check import config as duplicate_check_config
 from cosa.repo.duplicate_check import frozen
 from lupin_mcp.reuse_harness import arms
 from lupin_mcp.reuse_harness import errors as err
+from lupin_mcp.reuse_harness import freeze
 from lupin_mcp.reuse_harness import measure
 from lupin_mcp.reuse_harness import run as harness
 from lupin_mcp.reuse_harness import worktree
 
-TEST_IDS = [ "t1", "t2", "t3", "t4" ]
+TEST_IDS = [ f"{harness.SCORED_FILE}::t{index}" for index in range( 1, 5 ) ]
 
 
 class StubWorktree:
@@ -190,9 +193,13 @@ class Ports:
     """The seven ports of a run."""
 
     def __init__( self, session=None, server=None, worktree=None, clock=None, meter=None, **session_options ):
-        """Wire the stubs, each overridable; session_options shape the default session."""
+        """Wire the stubs, each overridable; a given session with no clock moves this one.
+
+        session_options shape the default session.
+        """
         self.clock    = clock    or StubClock()
         self.session  = session  or StubSession( clock=self.clock, **session_options )
+        if self.session.clock is None: self.session.clock = self.clock
         self.server   = server   or StubServer()
         self.worktree = worktree or StubWorktree()
         self.meter    = meter    or StubMeter()
@@ -202,7 +209,7 @@ class Ports:
 
 def spec( **over ):
     """Build a valid spec with some fields replaced."""
-    base = { "run_id" : "pair01-a", "arm" : arms.ARM_WITH, "model_id" : "stub-opus-a", "server_commit" : "abc1234", "cap_seat_hours" : 10, "test_ids" : list( TEST_IDS ) }
+    base = { "run_id" : "pair01-a", "arm" : arms.ARM_WITH, "model_id" : "stub-opus-a", "server_commit" : "abc1234", "cap_working_days" : 10, "test_ids" : list( TEST_IDS ) }
     base.update( over )
     return base
 
@@ -351,8 +358,8 @@ def test_an_empty_text_field_is_refused( key ):
 
 @pytest.mark.parametrize( "over,code", [
     ( { "arm" : "both" },               err.BAD_ARM ),
-    ( { "cap_seat_hours" : 0 },         err.BAD_SPEC ),
-    ( { "cap_seat_hours" : -1 },        err.BAD_SPEC ),
+    ( { "cap_working_days" : 0 },       err.BAD_SPEC ),
+    ( { "cap_working_days" : -1 },      err.BAD_SPEC ),
     ( { "test_ids" : [] },              err.BAD_SPEC ),
     ( { "test_ids" : [ "a", "a" ] },    err.BAD_SPEC ),
 ] )
@@ -374,7 +381,7 @@ def test_a_client_that_passes_one_test_per_slice_stops_at_all_pass_with_the_hour
     """Four tests, one per slice, one hour each: all_pass at four hours."""
     ports  = Ports()
     result = harness.run_one( spec(), ports )
-    assert result == { "run" : "pair01-a", "passing_tests" : 4, "pass_rate" : 1.0, "client_builds" : True, "stop" : "all_pass", "seat_hours" : 4.0, "pilot" : False,
+    assert result == { "run" : "pair01-a", "passing_tests" : 4, "pass_rate" : 1.0, "scored_tests" : 4, "host_passing_tests" : 0, "host_tests" : 0, "client_builds" : True, "stop" : "all_pass", "seat_hours" : 4.0, "pilot" : False,
                        "time_to_all_pass_working_days" : 4 / 24, "working_days" : 4 / 24, "wall_hours" : 4.0, "cpu_seconds" : 40.0, "peak_rss_bytes" : 4000,
                        "server_peak_rss_bytes" : None, "server_peak_cpu_percent" : None, "peak_seats" : 1 }
     assert ports.session.slices == 4
@@ -384,22 +391,22 @@ def test_a_stub_that_passes_exactly_one_test_stops_at_the_cap_with_one_passing()
     """A stub client that passes one test never reaches all_pass, so the cap ends it."""
     ports  = Ports( session=StubSession( per_slice=0 ) )
     ports.session.progress = 1
-    result = harness.run_one( spec( cap_seat_hours=3 ), ports )
+    result = harness.run_one( spec( cap_working_days=3 / 24 ), ports )
     assert ( result[ "passing_tests" ], result[ "pass_rate" ], result[ "stop" ], result[ "seat_hours" ] ) == ( 1, 0.25, "cap", 3.0 )
     assert ports.session.slices == 3
 
 
-def test_the_cap_is_the_seat_hours_remaining_that_each_slice_is_given():
-    """Each slice is told the hours left under the cap: 10, 7, 4, 1."""
-    ports = Ports( session=StubSession( per_slice=0, hours=3.0 ) )
-    harness.run_one( spec( cap_seat_hours=10 ), ports )
-    assert ports.session.budgets == [ 10, 7.0, 4.0, 1.0 ]
+def test_each_slice_is_given_the_working_hours_of_the_clock_left_under_the_cap():
+    """A cap of ten working hours and three-hour slices: each slice is told 10, 7, 4, 1."""
+    ports = Ports( per_slice=0, hours=3.0 )
+    harness.run_one( spec( cap_working_days=10 / 24 ), ports )
+    assert ports.session.budgets == pytest.approx( [ 10.0, 7.0, 4.0, 1.0 ] )
 
 
 def test_all_pass_wins_over_the_cap_when_both_happen_at_the_same_verdict():
     """A run that passes everything on the slice that reaches the cap is all_pass."""
     ports  = Ports( session=StubSession( per_slice=4, hours=5.0 ) )
-    result = harness.run_one( spec( cap_seat_hours=5 ), ports )
+    result = harness.run_one( spec( cap_working_days=5 / 24 ), ports )
     assert ( result[ "stop" ], result[ "passing_tests" ] ) == ( "all_pass", 4 )
 
 
@@ -439,20 +446,154 @@ def test_client_builds_false_is_carried_to_the_result():
     assert harness.run_one( spec(), ports )[ "client_builds" ] is False
 
 
+# ── what is scored: only the notifications tests (plan 3, section 13.10, step 6) ─────────────
+
+SCORED_IDS = [ f"{harness.SCORED_FILE}::test_n{index:02d}" for index in range( 12 ) ]
+HOST_IDS   = [ f"{freeze.TEST_DIR}/test_accounts.py::test_a{index}" for index in range( 7 ) ] + [ f"{freeze.TEST_DIR}/test_session.py::test_s{index}" for index in range( 8 ) ]
+
+
+class ScriptedTests:
+    """A test port that answers one scripted set of passing tests per verdict."""
+
+    def __init__( self, *passing_sets ):
+        """Keep the sets of passing ids, one per verdict."""
+        self.passing_sets = list( passing_sets )
+        self.runs         = 0
+
+    def run( self, handle, path, test_ids ):
+        """Answer the next scripted verdict over the run's test ids."""
+        passing    = self.passing_sets[ min( self.runs, len( self.passing_sets ) - 1 ) ]
+        self.runs += 1
+        return { "results" : { test_id : test_id in passing for test_id in test_ids }, "client_builds" : True }
+
+
+def scored_run( *passing_sets, **session_options ):
+    """Run the 12 notifications and 15 host tests against scripted verdicts."""
+    ports       = Ports( **session_options )
+    ports.tests = ScriptedTests( *passing_sets )
+    return harness.run_one( spec( test_ids=SCORED_IDS + HOST_IDS ), ports ), ports
+
+
+def test_the_scored_file_is_the_notifications_tests_of_the_acceptance_folder():
+    """Rick's ruling of 12 December names test_notifications.py in the frozen test folder."""
+    assert harness.SCORED_FILE == f"{freeze.TEST_DIR}/test_notifications.py"
+
+
+def test_the_real_acceptance_folder_splits_into_12_scored_and_15_host_tests():
+    """Read from the tree: 12 notifications functions and 15 host functions, 27 in all."""
+    root    = os.environ[ "LUPIN_ROOT" ]
+    sources = { f"{freeze.TEST_DIR}/{name}" : open( os.path.join( root, freeze.TEST_DIR, name ), encoding="utf-8" ).read()
+                for name in sorted( os.listdir( os.path.join( root, freeze.TEST_DIR ) ) ) if name.endswith( ".py" ) }
+    scored, host = harness.split_tests( list( freeze.collect_tests( sources ) ) )
+    assert ( len( scored ), len( host ) ) == ( 12, 15 )
+    assert { test_id.split( "::" )[ 0 ] for test_id in host } == { f"{freeze.TEST_DIR}/test_accounts.py", f"{freeze.TEST_DIR}/test_session.py" }
+
+
+def test_split_tests_keeps_the_order_and_puts_every_id_in_exactly_one_list():
+    """Ids are split by their file, never by their function name."""
+    mixed = [ HOST_IDS[ 0 ], SCORED_IDS[ 0 ], f"{freeze.TEST_DIR}/test_notifications_extra.py::test_x", SCORED_IDS[ 1 ], "test_notifications.py::test_y" ]
+    assert harness.split_tests( mixed ) == ( [ SCORED_IDS[ 0 ], SCORED_IDS[ 1 ] ], [ mixed[ 0 ], mixed[ 2 ], mixed[ 4 ] ] )
+
+
+def test_all_12_notifications_tests_and_one_failing_host_test_score_12_at_rate_one_and_the_run_goes_on():
+    """The score ignores the host, and the failing host test keeps the run going."""
+    one_host_fails = set( SCORED_IDS + HOST_IDS[ 1: ] )
+    result, ports  = scored_run( one_host_fails, set( SCORED_IDS + HOST_IDS ) )
+    first          = ports.log.records[ 0 ]
+    assert ( first[ "passing_tests" ], first[ "total_tests" ], first[ "host_passing_tests" ], first[ "host_tests" ] ) == ( 12, 12, 14, 15 )
+    assert ports.session.slices == 2 and result[ "stop" ] == harness.STOP_ALL_PASS
+
+
+def test_a_run_that_ends_with_one_host_test_failing_reports_12_passing_at_rate_one():
+    """result.json carries the scored figures and the host count as fields of their own."""
+    result, _ = scored_run( set( SCORED_IDS + HOST_IDS[ 1: ] ), finish_after=1 )
+    assert ( result[ "stop" ], result[ "passing_tests" ], result[ "pass_rate" ], result[ "scored_tests" ] ) == ( harness.STOP_SESSION_ENDED, 12, 1.0, 12 )
+    assert ( result[ "host_passing_tests" ], result[ "host_tests" ] ) == ( 14, 15 )
+
+
+def test_all_27_passing_is_all_pass():
+    """Every scored and every host test passing stops the run at the first verdict."""
+    result, ports = scored_run( set( SCORED_IDS + HOST_IDS ) )
+    assert ( result[ "stop" ], result[ "passing_tests" ], result[ "pass_rate" ], result[ "host_passing_tests" ], ports.session.slices ) == ( harness.STOP_ALL_PASS, 12, 1.0, 15, 1 )
+
+
+def test_only_the_15_host_tests_passing_scores_0_at_rate_0():
+    """A run with no notifications test passing scores nothing, however green the host."""
+    result, ports = scored_run( set( HOST_IDS ), finish_after=1 )
+    assert ( result[ "passing_tests" ], result[ "pass_rate" ], result[ "host_passing_tests" ], result[ "host_tests" ] ) == ( 0, 0.0, 15, 15 )
+    assert ( ports.log.records[ 0 ][ "passing_tests" ], ports.log.records[ 0 ][ "host_passing_tests" ] ) == ( 0, 15 )
+
+
+def test_a_spec_with_no_notifications_test_is_refused_before_anything_is_made():
+    """Nothing would be scored, so nothing is started; check_spec alone still passes it."""
+    ports = Ports()
+    assert harness.check_spec( spec( test_ids=HOST_IDS ) ) is None
+    with pytest.raises( err.HarnessError ) as raised:
+        harness.run_one( spec( test_ids=HOST_IDS ), ports )
+    assert raised.value.code == err.BAD_SPEC and harness.SCORED_FILE in raised.value.detail
+    assert ports.worktree.made == {} and ports.server.history == []
+
+
+# ── the cap counts working days, not seat-hours (plan 3, section 13.10, step 7) ────────────────
+
+class Crew( StubSession ):
+    """A session of several seats, each slice costing its hours once per seat."""
+
+    def work( self, config, path, handle, remaining_hours ):
+        """Do one slice and report the hours of every seat."""
+        result                 = super().work( config, path, handle, remaining_hours )
+        result[ "seat_hours" ] = self.hours * self.seats
+        return result
+
+
+def capped_crew_run( seats ):
+    """Run a stalled client with the given number of seats under a three-working-hour cap."""
+    clock = StubClock()
+    ports = Ports( session=Crew( per_slice=0, clock=clock, seats=seats ), clock=clock )
+    return harness.run_one( spec( cap_working_days=3 / 24 ), ports ), ports
+
+
+def test_a_run_of_five_seats_and_a_run_of_one_reach_the_same_cap_at_the_same_clock_time():
+    """Both stop on the cap after three clock hours, though one used five times the seat-hours."""
+    five, five_ports = capped_crew_run( 5 )
+    one, one_ports   = capped_crew_run( 1 )
+    assert five[ "stop" ] == one[ "stop" ] == harness.STOP_CAP
+    assert five_ports.clock.moment == one_ports.clock.moment == START + datetime.timedelta( hours=3 )
+    assert five_ports.session.slices == one_ports.session.slices == 3 and five[ "working_days" ] == one[ "working_days" ] == 3 / 24
+    assert five_ports.session.budgets == one_ports.session.budgets
+
+
+def test_seat_hours_are_still_logged_for_a_crew():
+    """The five-seat run logs 5, 10, 15 seat-hours; the one-seat run logs 1, 2, 3."""
+    five, five_ports = capped_crew_run( 5 )
+    one, one_ports   = capped_crew_run( 1 )
+    assert [ record[ "seat_hours" ] for record in five_ports.log.records ] == [ 5.0, 10.0, 15.0, 15.0 ] and five[ "seat_hours" ] == 15.0
+    assert [ record[ "seat_hours" ] for record in one_ports.log.records ] == [ 1.0, 2.0, 3.0, 3.0 ] and one[ "seat_hours" ] == 3.0
+
+
+def test_the_cap_leaves_the_weekend_out_as_the_guard_does():
+    """A one-working-day cap started Friday noon in New York stops on Monday, not Saturday."""
+    friday = datetime.datetime( 2026, 11, 6, 17, 0, tzinfo=datetime.timezone.utc )
+    ports  = Ports( clock=StubClock( friday ), per_slice=0, hours=6.0 )
+    result = harness.run_one( spec( cap_working_days=1 ), ports )
+    assert result[ "stop" ] == harness.STOP_CAP and ports.clock.moment.astimezone( zoneinfo.ZoneInfo( "America/New_York" ) ).weekday() == 0
+    assert result[ "working_days" ] == pytest.approx( 1.0 ) and result[ "wall_hours" ] > 48
+
+
 # ── the pilot: no cap, and the working-day guard ───────────────────────────────────────────
 
 def test_a_spec_with_no_cap_is_a_pilot_and_passes_but_a_zero_cap_is_still_refused():
     """None means the pilot; zero would be a cap that stops a run before it starts."""
-    assert harness.check_spec( spec( cap_seat_hours=None ) ) is None
+    assert harness.check_spec( spec( cap_working_days=None ) ) is None
     with pytest.raises( err.HarnessError ) as raised:
-        harness.check_spec( spec( cap_seat_hours=0 ) )
+        harness.check_spec( spec( cap_working_days=0 ) )
     assert raised.value.code == err.BAD_SPEC
 
 
 def test_a_pilot_is_given_the_working_hours_left_under_the_guard_and_stops_at_all_pass():
     """Ten working days are 240 hours, and each one-hour slice leaves one fewer."""
     ports  = Ports()
-    result = harness.run_one( spec( cap_seat_hours=None ), ports )
+    result = harness.run_one( spec( cap_working_days=None ), ports )
     assert ports.session.budgets == [ 240.0, 239.0, 238.0, 237.0 ]
     assert ( result[ "stop" ], result[ "pilot" ], result[ "time_to_all_pass_working_days" ] ) == ( harness.STOP_ALL_PASS, True, 4 / 24 )
 
@@ -460,7 +601,7 @@ def test_a_pilot_is_given_the_working_hours_left_under_the_guard_and_stops_at_al
 def test_a_pilot_that_uses_up_ten_working_days_stops_on_the_guard_and_not_on_the_cap():
     """A slice a day with no test passing stops on the guard at fourteen slices."""
     ports  = Ports( per_slice=0, hours=24.0 )
-    result = harness.run_one( spec( cap_seat_hours=None ), ports )
+    result = harness.run_one( spec( cap_working_days=None ), ports )
     assert ( result[ "stop" ], result[ "passing_tests" ], ports.session.slices ) == ( harness.STOP_GUARD, 0, 14 )
     assert result[ "working_days" ] == pytest.approx( 10.0 ) and result[ "wall_hours" ] == 14 * 24.0 and result[ "time_to_all_pass_working_days" ] is None
     assert ports.session.budgets[ 0 ] == 240.0 and ports.session.budgets[ -1 ] == pytest.approx( 7.0 )
@@ -470,14 +611,14 @@ def test_a_pilot_that_uses_up_ten_working_days_stops_on_the_guard_and_not_on_the
 def test_a_scored_run_ignores_the_guard_and_stops_on_its_cap():
     """A scored run goes past ten working days and the cap ends it, not the guard."""
     ports  = Ports( per_slice=0, hours=24.0 )
-    result = harness.run_one( spec( cap_seat_hours=1000 ), ports )
+    result = harness.run_one( spec( cap_working_days=12 ), ports )
     assert result[ "stop" ] == harness.STOP_CAP and result[ "working_days" ] > measure.GUARD_WORKING_DAYS and result[ "pilot" ] is False
 
 
 def test_all_pass_wins_over_the_guard_when_both_happen_at_the_same_verdict():
     """One slice of ten working days that passes everything is all_pass, not the guard."""
     ports  = Ports( per_slice=4, hours=14 * 24.0 )
-    result = harness.run_one( spec( cap_seat_hours=None ), ports )
+    result = harness.run_one( spec( cap_working_days=None ), ports )
     assert ( result[ "stop" ], result[ "time_to_all_pass_working_days" ] ) == ( harness.STOP_ALL_PASS, pytest.approx( 10.0 ) )
 
 
@@ -485,7 +626,7 @@ def test_a_pilot_whose_session_finishes_short_of_all_pass_stops_session_ended():
     """The guard is not the only way a pilot ends."""
     ports  = Ports()
     ports.session.finish_after = 2
-    result = harness.run_one( spec( cap_seat_hours=None ), ports )
+    result = harness.run_one( spec( cap_working_days=None ), ports )
     assert ( result[ "stop" ], result[ "passing_tests" ] ) == ( harness.STOP_SESSION_ENDED, 2 )
 
 
@@ -512,9 +653,9 @@ def test_working_days_leave_the_weekend_out_while_wall_hours_do_not():
     """Friday 18:00 in New York to Saturday 18:00: a day of wall time, six hours of working time."""
     friday = datetime.datetime( 2026, 11, 6, 23, 0, tzinfo=datetime.timezone.utc )
     ports  = Ports( clock=StubClock( friday ), hours=24.0 )
-    result = harness.run_one( spec(), ports )
+    result = harness.run_one( spec( cap_working_days=0.25 ), ports )
     first  = ports.log.records[ 0 ]
-    assert ( first[ "wall_hours" ], first[ "working_days" ] ) == ( 24.0, 0.25 ) and result[ "stop" ] == harness.STOP_CAP
+    assert ( first[ "wall_hours" ], first[ "working_days" ] ) == ( 24.0, 0.25 ) and result[ "stop" ] == harness.STOP_CAP and ports.session.slices == 1
 
 
 def test_each_verdict_carries_the_cpu_and_the_largest_process_read_at_that_verdict():
@@ -561,7 +702,7 @@ def test_peak_seats_is_the_largest_seat_count_any_slice_reported():
 def test_the_time_to_pass_is_the_working_days_at_all_pass_and_none_for_a_capped_run():
     """A run that passes reports its working days; a run the cap ends reports none."""
     passed = harness.run_one( spec(), Ports() )
-    capped = harness.run_one( spec( cap_seat_hours=3 ), Ports( per_slice=0 ) )
+    capped = harness.run_one( spec( cap_working_days=3 / 24 ), Ports( per_slice=0 ) )
     assert passed[ "time_to_all_pass_working_days" ] == passed[ "working_days" ] == 4 / 24
     assert capped[ "stop" ] == harness.STOP_CAP and capped[ "time_to_all_pass_working_days" ] is None
 
@@ -576,7 +717,7 @@ def test_one_verdict_record_per_slice_and_one_stop_record_each_with_the_model_se
     assert [ record[ "seat_hours" ] for record in verdicts ] == [ 1.0, 2.0, 3.0, 4.0 ]
     assert [ record[ "passing_tests" ] for record in verdicts ] == [ 1, 2, 3, 4 ]
     assert all( record[ "model_id" ] == "stub-opus-a" and record[ "server_commit" ] == "abc1234" and record[ "arm_label" ] == "arm-label-without-9c41e7" and record[ "total_tests" ] == 4
-                for record in verdicts )
+                and ( record[ "host_passing_tests" ], record[ "host_tests" ] ) == ( 0, 0 ) for record in verdicts )
     assert ports.log.records[ -1 ] == { "event" : "stop", "run" : "pair01-a", "arm_label" : "arm-label-without-9c41e7", "stop" : "all_pass", "seat_hours" : 4.0, "pilot" : False,
                                         "time_to_all_pass_working_days" : 4 / 24, "working_days" : 4 / 24, "wall_hours" : 4.0, "cpu_seconds" : 40.0, "peak_rss_bytes" : 4000,
                                         "server_peak_rss_bytes" : None, "server_peak_cpu_percent" : None, "peak_seats" : 1,

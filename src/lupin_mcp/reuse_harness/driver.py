@@ -157,7 +157,7 @@ def parse( argv ):
     parser.add_argument( "--model-id", required=True )
     parser.add_argument( "--frozen-sha", required=True )
     cap = parser.add_mutually_exclusive_group( required=True )
-    cap.add_argument( "--cap-seat-hours", type=float, help="the seat-hour cap of a scored run" )
+    cap.add_argument( "--cap-working-days", type=float, help="the cap of a scored run, in working days of the clock whatever the number of seats" )
     cap.add_argument( "--pilot", action="store_true", help="the unscored pilot: no cap, stopped by the 10-working-day guard" )
     parser.add_argument( "--mcp-config" )
     parser.add_argument( "--dry-run", action="store_true" )
@@ -182,7 +182,7 @@ def main( argv, factory=build_ports, environ=None ):
     args = parse( argv )
     try:
         git     = gitrepo.GitRepo( args.repo_root )
-        spec    = freeze.build_spec( git, args.run_id, args.arm, args.model_id, args.frozen_sha, None if args.pilot else args.cap_seat_hours )
+        spec    = freeze.build_spec( git, args.run_id, args.arm, args.model_id, args.frozen_sha, None if args.pilot else args.cap_working_days )
         with open( os.path.join( args.repo_root, COMPOSE_FILE ), encoding="utf-8" ) as f: image = image_of( f.read() )
         servers = args.mcp_config or mcp_config.write_config( args.repo_root, args.data_root, environ )
         ports   = factory( spec, args.repo_root, args.data_root, image, servers, environ )

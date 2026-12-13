@@ -106,7 +106,7 @@ def check_redirect_off( text ):
     if len( values ) != 1 or values[ 0 ].lower() != "false": raise err.HarnessError( err.REDIRECT_ON, f"{INI_FILE} sets {REDIRECT_KEY!r} to {values}, and the freeze needs it set once to False" )
 
 
-def build_spec( git, run_id, arm, model_id, frozen_sha, cap_seat_hours, main_ref="main" ):
+def build_spec( git, run_id, arm, model_id, frozen_sha, cap_working_days, main_ref="main" ):
     """
     Build the spec of one run from the frozen commit.
 
@@ -134,6 +134,6 @@ def build_spec( git, run_id, arm, model_id, frozen_sha, cap_seat_hours, main_ref
     tests   = collect_tests( sources )
     check_feature_map( tests, feature_ids( git.file_at( full, FEATURE_LIST ) ) )
     check_redirect_off( git.file_at( full, INI_FILE ) )
-    spec    = { "run_id" : run_id, "arm" : arm, "model_id" : model_id, "server_commit" : full, "cap_seat_hours" : cap_seat_hours, "test_ids" : list( tests ) }
+    spec    = { "run_id" : run_id, "arm" : arm, "model_id" : model_id, "server_commit" : full, "cap_working_days" : cap_working_days, "test_ids" : list( tests ) }
     harness.check_spec( spec )
     return spec

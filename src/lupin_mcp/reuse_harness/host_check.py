@@ -55,7 +55,7 @@ def host_spec( git, commit, run_id ):
     except RuntimeError as error:
         raise err.HarnessError( err.BAD_SPEC, f"{full} lacks a host test file: {error}" ) from error
     tests = freeze.collect_tests( sources )
-    spec  = { "run_id" : run_id, "arm" : arms.ARM_WITH, "model_id" : NO_MODEL, "server_commit" : full, "cap_seat_hours" : None, "test_ids" : list( tests ) }
+    spec  = { "run_id" : run_id, "arm" : arms.ARM_WITH, "model_id" : NO_MODEL, "server_commit" : full, "cap_working_days" : None, "test_ids" : list( tests ) }
     harness.check_spec( spec )
     return spec
 
