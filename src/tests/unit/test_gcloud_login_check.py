@@ -248,11 +248,13 @@ def test_a_run_already_dealt_with_does_not_hide_a_clean_result_from_the_check( t
     assert starter.calls == [] and state_of( root ) == { "restarted_for": STAMP }
 
 
-def test_a_failed_all_clear_keeps_the_lapse_open_and_starts_nothing( tmp_path ):
+def test_a_failed_all_clear_keeps_the_lapse_open_and_still_starts_the_promotion( tmp_path ):
     root, starter = checkout( tmp_path, last_result=dtp.LOGIN_EXPIRED ), Starter()
     tick( root, Gcloud( LAPSED ), Notices(), starter=starter )
     assert tick( root, Gcloud( WORKS ), Notices( status=0 ), now=LATER, starter=starter ) == 3
-    assert starter.calls == [] and "down_since" in state_of( root )
+    assert len( starter.calls ) == 1 and "down_since" in state_of( root )
+    assert tick( root, Gcloud( WORKS ), Notices(), now=HOUR, starter=starter ) == 0
+    assert len( starter.calls ) == 1 and "down_since" not in state_of( root )
 
 
 def test_a_lapse_that_was_never_announced_closes_without_a_message_and_still_starts_the_promotion( tmp_path ):
@@ -300,3 +302,20 @@ def test_main_defaults_read_the_process_environment_and_the_project_root( monkey
     monkeypatch.setattr( glc.cu, "get_project_root", lambda: str( tmp_path ) )
     assert glc.main( runner=Gcloud( WORKS ), start=Starter() ) == 0
     assert state_of( tmp_path ) == { }
+
+
+def test_a_lapse_after_a_start_lets_the_same_wait_start_again( tmp_path ):
+    root, starter = checkout( tmp_path ), Starter()
+    waiting( root )
+    for gcloud, when in ( ( WORKS, NOW ), ( LAPSED, LATER ), ( WORKS, HOUR ) ):
+        tick( root, Gcloud( gcloud ), Notices(), now=when, starter=starter )
+    assert starter.calls == [ ( str( root ), NOW ), ( str( root ), HOUR ) ]
+
+
+def test_a_failed_all_clear_still_starts_the_waiting_promotion( tmp_path ):
+    root, starter = checkout( tmp_path ), Starter()
+    waiting( root )
+    tick( root, Gcloud( LAPSED ), Notices(), starter=starter )
+    assert tick( root, Gcloud( WORKS ), Notices( status=500 ), now=LATER, starter=starter ) == 3
+    assert starter.calls == [ ( str( root ), LATER ) ]
+    assert "down_since" in state_of( root ) and state_of( root )[ "restarted_for" ] == STAMP

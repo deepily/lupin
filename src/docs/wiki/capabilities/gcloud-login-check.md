@@ -3,13 +3,13 @@ capability: gcloud-login-check
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.utils.gcloud_login.login_expired@65ce446b66
-  - lupin_mcp.gcloud_login_check.check_login@9282df797e
+  - lupin_mcp.gcloud_login_check.check_login@1cf204a2f1
   - lupin_mcp.gcloud_login_check.tell@0bffd180ba
-  - lupin_mcp.gcloud_login_check.promotion_failed_on_login@6af417570c
+  - lupin_mcp.gcloud_login_check.promotion_failed_on_login@a42aa68b89
   - lupin_mcp.gcloud_login_check.start_promotion@a5e94f002e
   - lupin_mcp.gcloud_login_check.rerun@bbb529cd88
-  - lupin_mcp.gcloud_login_check.on_lapsed@e687905a4a
-  - lupin_mcp.gcloud_login_check.on_works@c6a54a5bc7
+  - lupin_mcp.gcloud_login_check.on_lapsed@d1e1d0547a
+  - lupin_mcp.gcloud_login_check.on_works@a9f2c59af4
   - lupin_mcp.gcloud_login_check.main@c31c0b4785
 ---
 # gcloud login check
@@ -24,10 +24,10 @@ pins:
 ## Telling Rick
 - `on_lapsed` sends an urgent notification naming `gcloud auth login`. It repeats once the quiet window has passed, 0.75 hours by default, so about once an hour. `GCLOUD_LOGIN_RESEND_HOURS` changes it. A send that did not arrive is tried again on the next run.
 - The quiet window is `hook_link_tick.decide` ([[hook-link-tick-reporting]]). `tell` sends through `duplicate_check_daily.live_notifier` ([[duplicate-check-branch-guard]]) under the sender job `gcloud-login-check`; `LUPIN_API_BASE` moves the server.
-- `on_works` sends one all-clear when a lapse was announced. A failed all-clear keeps the lapse open.
+- `on_works` sends one all-clear when a lapse was announced. A failed all-clear keeps the lapse open, and `rerun` is still asked.
 
 ## Starting the promotion again
-- On every run with a working login, `rerun` reads `io/jobs/test-promotion/state.json`. It starts the promotion when that holds `waiting_for_login` or a last result of `gcloud-login-expired`, and `cron job test-promotion enabled` reads true. This job need not have seen the lapse. Each wait, and each failed run, is started once (`restarted_for`). With the switch off nothing is started, then or later.
+- On every run with a working login, `rerun` reads `io/jobs/test-promotion/state.json`. It starts the promotion when that holds `waiting_for_login` or a last result of `gcloud-login-expired`, and `cron job test-promotion enabled` reads true. This job need not have seen the lapse. Each wait, and each failed run, is started once (`restarted_for`). A new lapse clears that, so it can start again. With the switch off nothing is started, then or later.
 - It starts it as Run now does (`job_service.run_now`). A held run lock, a refused start or a start that raises is tried on the next run.
 
 ## Exit codes

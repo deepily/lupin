@@ -1272,3 +1272,15 @@ def test_a_check_asks_gcloud_nothing( repo ):
     runner = Runner( auth=( 1, "", LAPSED_ERR ) )
     assert gate_run( repo, runner, Store(), check=True ) == 0
     assert runner.calls == []
+
+
+def test_waiting_for_the_login_keeps_a_failed_run_showing( repo ):
+    folder = repo / "io" / "jobs" / dtp.JOB
+    folder.mkdir( parents=True )
+    failed = { "started_at": js.iso_now( NOW ), "finished_at": js.iso_now( NOW ), "trigger": "cron", "outcome": "failed", "stage": "deploy",
+               "failure": dtp.ROLLED_BACK, "evidence": "rolled back", "mode": dtp.ROLLED_BACK }
+    js.write_summary( str( folder / "job-summary.json" ), dtp.JOB, failed, now=NOW )
+    assert gate_run( repo, Runner( auth=( 1, "", LAPSED_ERR ) ), Store() ) == 0
+    summary = job_file( repo, "job-summary.json" )
+    assert ( summary[ "last_attempt" ][ "outcome" ], summary[ "last_attempt" ][ "mode" ] ) == ( "failed", dtp.ROLLED_BACK )
+    assert summary[ "recent" ][ -1 ][ "mode" ] == dtp.WAITING
