@@ -1,9 +1,8 @@
 """
 A run profile binds every seat of a run to its model, its deny rules and its head commit.
 
-These test the run profile and the crew trees, the first two build steps in section 13.10.
-The plan is
-src/rnd/v0.2.2/2026.09.30-wiki-and-jev-for-code-reuse-review/2026.10.24-reuse-detection-remediation-plan.md.
+These test the run profile and the crew trees.
+They are the first two build steps in section 13.10 of the reuse detection remediation plan.
 
 The run profile is accepted when a child's command carries the pinned model and the deny rules.
 The deny rules include the three helper tools, a grandchild's command carries them too, and TaskCreate is not denied.

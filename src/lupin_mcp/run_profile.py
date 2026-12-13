@@ -1,8 +1,7 @@
 """
 The run profile: one small file that every seat of one experiment run inherits.
 
-The design is in sections 13.3 and 13.5 of the reuse detection remediation plan:
-`src/rnd/v0.2.2/2026.09.30-wiki-and-jev-for-code-reuse-review/2026.10.24-reuse-detection-remediation-plan.md`.
+The design is in sections 13.3 and 13.5 of the reuse detection remediation plan.
 The harness writes `run-profile.json` for each run, outside every tree. Its path travels in the
 environment variable `LUPIN_RUN_PROFILE`. The launcher forwards it into each seat. The seat's voice
 server inherits it, and `session_spawner.spawn_sessions` reads it there. So a grandchild is bound
