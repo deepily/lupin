@@ -167,6 +167,32 @@ def test_a_missing_recipient_counts_as_a_failed_send( capsys ):
     assert notices.sent == [] and "did not arrive" in capsys.readouterr().out
 
 
+def waiting( root, since=STAMP, last_result="promoted" ):
+    """Store a promotion that is waiting for the login."""
+    promoted( root, last_result )
+    path  = root / "io" / "jobs" / "test-promotion" / "state.json"
+    path.write_text( json.dumps( { **json.loads( path.read_text() ), dtp.WAITING_KEY: since } ) )
+
+
+def test_a_waiting_promotion_is_started_once_for_its_flag( tmp_path ):
+    root, starter = checkout( tmp_path ), Starter()
+    waiting( root )
+    assert [ tick( root, Gcloud( WORKS ), Notices(), now=when, starter=starter ) for when in ( NOW, LATER ) ] == [ 0, 0 ]
+    assert starter.calls == [ ( str( root ), NOW ) ] and state_of( root ) == { "restarted_for": STAMP }
+    waiting( root, since="2026-12-01T18:00:02-05:00", last_result=dtp.LOGIN_EXPIRED )
+    tick( root, Gcloud( WORKS ), Notices(), now=HOUR, starter=starter )
+    assert len( starter.calls ) == 2 and state_of( root ) == { "restarted_for": "2026-12-01T18:00:02-05:00" }
+
+
+def test_the_shared_check_takes_a_two_argument_runner():
+    seen = [ ]
+    def runner( argv, timeout ):
+        seen.append( ( argv, timeout ) )
+        return 0, "ya29.secret-value", ""
+    assert gcloud_login.check_login( runner ) == ( gcloud_login.WORKS, "the login works" )
+    assert seen == [ ( [ "gcloud", "auth", "print-access-token" ], 60 ) ]
+
+
 # ── recovery ─────────────────────────────────────────────────────────────
 
 def test_recovery_sends_one_all_clear_and_starts_the_promotion_that_failed_on_the_login( tmp_path ):

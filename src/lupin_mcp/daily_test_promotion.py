@@ -4,6 +4,10 @@ Promote the newest merged build to the cloud test VM, then smoke it.
 The host watcher starts a run for a new tip of the working branch at the next promotion window. The windows are the
 `test promotion windows` key: 10:00, 13:00, 16:00 and 19:00 in the app time zone. A daily cron entry is the backstop.
 
+Every due run first asks gcloud whether this host's login works. A lapsed login stops the run before any VM contact.
+No attempt and no failure is recorded. The run sets `waiting_for_login` in the state, files one row and ends as
+waiting-for-login. The login check asks again every 5 minutes and starts a run once the login works.
+
 One run goes in this order. It picks the head of the working branch, the branch the main checkout has out
 (`--branch current`). It never guesses one from the wip-* names. A stored last-promoted sha equal to the
 pick ends the run with no VM contact. Otherwise it starts the VM if it is not running and reads the sha the
@@ -107,6 +111,8 @@ ROLLBACK_FAIL  = "rollback-failed"
 VM_FAILED      = "vm-unreachable"
 NO_STAMP       = "vm-no-stamp"      # the VM answered and holds no readable sha stamp: nothing is deployed and the run is not retried
 LOGIN_EXPIRED  = "gcloud-login-expired"      # not retried by the watcher: gcloud_login_check starts it again once the login works
+WAITING        = "waiting-for-login"         # the mode of a run the login stopped before it began: a skipped run, not a result
+WAITING_KEY    = "waiting_for_login"         # state.json: when the first such run happened; a run with a login that is not lapsed removes it
 DIRTY_REFUSED  = "refused-vm-tree-dirty"      # the VM refused the deploy and nothing changed there
 SUMMARY_OF     = { PROMOTED: "clean", PROMOTED_STEP_FAILED: "failed", UP_TO_DATE: "clean", DEFERRED: "carried", ROLLED_BACK: "failed", ROLLBACK_FAIL: "failed", VM_FAILED: "failed", NO_STAMP: "failed", LOGIN_EXPIRED: "failed", DIRTY_REFUSED: "failed" }
 
@@ -655,6 +661,32 @@ def conclude( parts, now, trigger, result, stage, detail, started, state ):
     return 1 if outcome == "failed" else 0
 
 
+def wait_for_login( parts, now, trigger, login_detail, started, state ):
+    """
+    Record a run that a lapsed gcloud login stopped before it began.
+
+    Requires:
+        - parts is conclude's; login_detail is check_login's one line; state is the stored dict
+
+    Ensures:
+        - sets WAITING_KEY to now unless it is already set, and writes the state file
+        - leaves last_attempt_at, last_result and behind_since as they were, and writes no failure file
+        - files one row, keyed by the day the wait began, so a repeat of the same wait comes back already filed
+        - writes a skipped summary with mode waiting-for-login, so consecutive_failures holds
+        - returns 0
+    """
+    state.setdefault( WAITING_KEY, js.iso_now( now ) )
+    write_json_atomic( parts[ "state_path" ], state )
+    detail = ( f"{login_detail}; the promotion of {parts[ 'sha' ][ :12 ]} waits since {state[ WAITING_KEY ]}. Run `{gcloud_login.FIX_COMMAND}` on the dev host. "
+               "The login check re-tests every 5 minutes and starts the promotion once the login works." )
+    sent   = filing.send_row( row_payload( "login-expired", parts[ "sha" ], detail, parts[ "owner" ], state[ WAITING_KEY ][ :10 ] ), parts[ "store" ] )
+    note   = f"{detail} Row {sent[ 'outcome' ]}."
+    attempt = { "started_at": started, "finished_at": js.iso_now(), "trigger": trigger, "outcome": "skipped", "stage": None, "failure": None, "evidence": note, "mode": WAITING }
+    js.write_summary( parts[ "summary" ], JOB, attempt, now=now )
+    print( f"test-promotion: {WAITING}: {note}" )
+    return 0
+
+
 def is_docs_only( path ):
     """
     Whether one changed path is documentation that a deploy never needs.
@@ -784,7 +816,9 @@ def run( root, now, trigger, branch, vm, store, owner, zone, check=False ):
     Ensures:
         - returns the exit code
         - holds the run lock; a second run that finds it held writes its sha to DEFERRED_TIP and exits 0 at once
-        - with check, prints what would happen and changes nothing, VM and files alike
+        - with check, prints what would happen and changes nothing, VM and files alike, and does not call gcloud
+        - a due run asks gcloud_login.check_login through vm.runner before decide; a lapsed login ends it in wait_for_login
+        - a working login, or one gcloud could not judge, removes WAITING_KEY and the run goes on: an unreachable VM is reported by its own path
         - a branch pick_sha refuses ends the run with exit 1 and no VM contact; the job summary records it as failed at
           pick-branch, except under check, and the printed line names why
     """
@@ -819,6 +853,10 @@ def run( root, now, trigger, branch, vm, store, owner, zone, check=False ):
             js.write_summary( parts[ "summary" ], JOB, attempt, now=now, keep_failed=True )
             print( f"test-promotion: {CAUGHT_UP}: {note}" )
             return 0
+        login, login_detail = gcloud_login.check_login( vm.runner )
+        if login == gcloud_login.LAPSED:
+            return wait_for_login( parts, now, trigger, login_detail, started, state )
+        state.pop( WAITING_KEY, None )
         result, stage, detail = decide( root, vm, sha, state )
         return conclude( parts, now, trigger, result, stage, detail, started, state )
 

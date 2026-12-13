@@ -14,10 +14,10 @@ pins:
 ---
 # gcloud login check
 
-`lupin_mcp.gcloud_login_check` asks whether this host's gcloud login still works and tells Rick when it does not. It is the registry job `gcloud-login-check`, run through `cron-job.sh` and `job_run` ([[job-run-wrapper]]) at boot plus 300 s and every 30 minutes. Its switch is `cron job gcloud-login-check enabled`.
+`lupin_mcp.gcloud_login_check` asks whether this host's gcloud login still works and tells Rick when it does not. It is the registry job `gcloud-login-check`, run through `cron-job.sh` and `job_run` ([[job-run-wrapper]]) at boot plus 300 s and every 5 minutes. Its switch is `cron job gcloud-login-check enabled`.
 
 ## One run
-- `check_login` runs `gcloud auth print-access-token` and discards standard output, which holds the credential. Exit 0 means the login works.
+- `check_login` asks `cosa.utils.gcloud_login.check_login`, which the daily test promotion also asks. It runs `gcloud auth print-access-token` and discards standard output, which holds the credential. Exit 0 means the login works.
 - `login_expired` reads standard error and says whether the login has lapsed. Only a phrase that means a person must log in counts, so a network, server or certificate failure during a refresh is not a lapse. The daily test promotion asks the same function ([[daily-test-promotion]]).
 - Any other failure is "could not tell": nothing is sent, nothing is written and the run exits 1, so the job reads as failing.
 
@@ -27,7 +27,7 @@ pins:
 - `on_works` sends one all-clear when a lapse was announced. A failed all-clear keeps the lapse open.
 
 ## Starting the promotion again
-- On every run with a working login, `rerun` reads `io/jobs/test-promotion/state.json`. It starts the promotion when that holds `gcloud-login-expired` and `cron job test-promotion enabled` reads true. This job need not have seen the lapse. Each failed run is started again once (`restarted_for`). With the switch off nothing is started, then or later.
+- On every run with a working login, `rerun` reads `io/jobs/test-promotion/state.json`. It starts the promotion when that holds `waiting_for_login` or a last result of `gcloud-login-expired`, and `cron job test-promotion enabled` reads true. This job need not have seen the lapse. Each wait, and each failed run, is started once (`restarted_for`). With the switch off nothing is started, then or later.
 - It starts it as Run now does (`job_service.run_now`). A held run lock, a refused start or a start that raises is tried on the next run.
 
 ## Exit codes
