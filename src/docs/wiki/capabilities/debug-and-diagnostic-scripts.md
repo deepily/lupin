@@ -9,7 +9,7 @@ pins:
   - scripts.debug.debug_queue_state_monitoring.test_queue_state_monitoring_debug@28bbed5006
   - scripts.debug.debug_websocket_auth_validation.test_websocket_auth_validation@1964061112
   - scripts.debug.debug_websocket_connection.test_basic_connection@2784eb6574
-  - scripts.test_websocket_notification.login_user@a426da6adf
+  - scripts.test_websocket_notification.login_user@d67e2439cb
   - scripts.test_websocket_notification.check_websocket_state_via_admin_api@7f7030163d
   - scripts.test_websocket_notification.send_notification@b3ec2bbc20
   - scripts.test_websocket_notification.main@dfc2f51299
@@ -20,5 +20,5 @@ Standalone diagnostics under `src/scripts/`. None needs pytest.
 - `test_queue_endpoint` in `debug_queue_endpoint.py` tests the queue endpoint to debug a 500 error.
 - `test_queue_state_monitoring_debug` replicates the queue state monitoring test that failed.
 - `test_websocket_auth_validation` and `test_basic_connection` test WebSocket authentication and a basic connection.
-- `test_websocket_notification.py` diagnoses a `user_not_available` answer to a notification. `login_user` returns a token and user id.
+- `test_websocket_notification.py` diagnoses a `user_not_available` answer to a notification. `login_user` returns a token and user id. It never prints the token, and a reply without one is reported by its key names only.
 - `check_websocket_state_via_admin_api` reads the connection state from the admin API. `send_notification` sends one notification and returns the response. `main` runs the flow.

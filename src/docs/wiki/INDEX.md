@@ -38,6 +38,10 @@ Drafted from the symbol index built at lupin `a7f2af593` (7,240 public symbols, 
 - [[heartbeat-arbiter]] — fleet liveness: the arbiter loop, watchdogs, escalation, context-pressure, health watcher and the poker job. `cosa.agents` (heartbeat_arbiter, heartbeat_poker_job, heartbeat_poker_commons_gateway), `lupin_arbiter_app`, `cosa.rest` (follow_through_escalation_watcher, commons_*_watcher)
 - [[claude-code-hooks]] — the session-start, stop, pre/post tool and prompt hooks, heartbeat events and the session bridge. `lupin_cli.claude_code.hooks`
 - [[seat-lifecycle]] — spawning seats, the fleet size cap, mementos, self re-spin, reaping and worktree hygiene. `lupin_mcp` (session_spawner, fleet_size_cap, fleet_cap_*, memento_*, reap_*, self_respin_core)
+- [[vm-access-and-dm-daily-check]] — reaching the test VM from dev by key and IAP tunnel, and the daily check that a DM gets there and back. `lupin_mcp` (vm_access, vm_dm_daily_check)
+- [[vm-dm-relay]] — the dev-host pass that carries host-qualified DMs between dev and the test VM, with its receipt ladder and crash-safe posting. `lupin_mcp` (vm_dm_relay)
+- [[vm-ticket-copier]] — copying open test VM tickets to the dev store once each, and closing the partner when either side closes. `lupin_mcp` (vm_ticket_copier)
+- [[workbench-sync]] — bringing the test VM's workbench checkout to the working tip by git bundle and refreshing its search index. `lupin_mcp` (workbench_sync)
 - [[fleet-cap-and-skeleton-crew-switches]] — the two configuration-file dials, fleet cap and skeleton crew: single-key reads and writes, the on/off rule and who set it. `lupin_mcp` (fleet_cap_ini_io, skeleton_crew)
 - [[fleet-cap-census-and-admission]] — how the fleet cap is resolved, who counts as a manager, and the reservation that keeps two launches from taking the last seat. `lupin_mcp` (fleet_size_cap, fleet_cap_admission)
 - [[fleet-operator-settings]] — the JSON file outside the checkout that keeps the fleet panel's cap and skeleton crew switch across a test VM deploy. `lupin_mcp` (fleet_operator_settings)
@@ -109,7 +113,7 @@ Drafted from the symbol index built at lupin `a7f2af593` (7,240 public symbols, 
 - [[question-vector-backfill-plan]] — the backfill script's side file contract and the plan of inserts and updates it builds. `scripts` (backfill_missing_question_vectors)
 - [[question-vector-backfill-run]] — the backfill script's dry run, rehearsal, counted apply and read-back. `scripts` (backfill_missing_question_vectors)
 - [[preference-checkpoint-run-script]] — the record of the script that made the committed preference checkpoint report. `scripts` (preference_step9_checkpoint_run)
-- [[api-key-and-account-scripts]] — the service account, model-server key, admin test account and password reset scripts. `scripts` (create_service_account_postgres, mint-model-server-api-key, create_admin_test_account, reset_user_password)
+- [[api-key-and-account-scripts]] — the service account, model-server key, admin test account and password reset scripts, and the test login check. `scripts` (create_service_account_postgres, mint-model-server-api-key, create_admin_test_account, reset_user_password, check_test_login)
 - [[lupin-config-cli]] — the lupin-config tool: init, show, list, add, use, test and migrate for the per-user environment config. `scripts` (lupin_config)
 - [[dump-solution-cache-learn-back]] — the solution cache dump tool's check that the emptied cache learns again, with polling, login and receipts. `scripts` (dump_solution_cache)
 - [[dump-solution-cache-dump]] — the solution cache dump tool's scope flags, backup, counted delete transaction and empty check. `scripts` (dump_solution_cache)
@@ -119,6 +123,9 @@ Drafted from the symbol index built at lupin `a7f2af593` (7,240 public symbols, 
 - [[v2-eval-run-and-report]] — the v2 eval harness's HTTP client, the two passes, the early record dump and the report. `scripts` (v2_eval)
 - [[v2-eval-metrics-and-guards]] — the v2 eval harness's metrics, cache-threshold table and the guards that refuse an untrustworthy run. `scripts` (v2_eval)
 - [[v2-eval-corpus-and-records]] — the v2 eval harness's corpus loading, seeded sampling and readers of one answered request. `scripts` (v2_eval)
+- [[typed-reply-scripts]] — the offline test of predicting the words typed into a multiple-choice field: predict, score by kind, and the judge sample. `scripts` (typed_reply_test, typed_reply_score, typed_reply_judge_sample)
+- [[test-made-row-scripts]] — the check that fails a dev-database test run leaving test-account rows, its run lock, and the backed-up cleanup of rows tests already left. `scripts` (test_row_growth, cleanup_test_made_rows)
+- [[judge-revalidation-check]] — the daily check that files a row when an untested class of the answer judge has enough new answers to validate again. `scripts` (judge_revalidation_check)
 - [[model-training]] — PEFT training, XML prompt generation and validation, quantization. `cosa.training`, `cosa.research`
 
 ## Web client
@@ -500,7 +507,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[iterative-debugging-agent]] — the agent that asks an LLM to fix code that failed, runs the fix, and reports whether it worked. `cosa.agents` (iterative_debugging_agent), `cosa.agents.agent_base`
 - [[runtime-argument-expeditor]] — finding the arguments a voice command left out, asking the user for them, and returning a complete args dict. `cosa.agents.runtime_argument_expeditor` (expeditor, agent_registry, cli_help)
 - [[prediction-engine]] — guessing how the user will answer a notification, showing the guess as a hint, and logging the real answer to measure accuracy. `cosa.agents.prediction_engine`
-- [[prediction-borrowed-pieces]] — blank-case rule, category classifier and decision embedding store that the forecaster kept. `cosa.agents` (prediction_engine)
+- [[prediction-borrowed-pieces]] — blank-case rule, category classifier and decision embedding store that the forecaster kept, and the script that re-categorises stored cases with the whole-word rule. `cosa.agents` (prediction_engine), `scripts` (recategorise_prediction_decisions)
 - [[prediction-episode-view]] — the ask-time record the principle learner reads, with its pool, history, fields and links. `cosa.agents` (prediction_engine.episode_view, history_context_rebuild)
 - [[prediction-exposure-rules]] — the pure rules that class a final answer as unaided, switched or exposed, and the review-card marker. `cosa.agents` (prediction_engine.exposure, review_card)
 - [[principle-retrieval]] — fetching the principles that apply to one ask as of its moment, and the prompt block and card features. `cosa.agents` (prediction_engine.principle_retrieval, principle_features)

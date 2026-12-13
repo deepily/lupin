@@ -4,8 +4,8 @@ pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - lupin_model_server.main.lifespan@0393cbf19b
   - lupin_model_server.main.require_api_key@6fa99107ab
-  - lupin_model_server.main.health@c4a1f59126
-  - lupin_model_server.main.transcribe@55357c6093
+  - lupin_model_server.main.health@f0e80048af
+  - lupin_model_server.main.transcribe@7365f88f5a
   - lupin_model_server.main.embeddings_generate@7dac0affde
   - lupin_model_server.main.embeddings_batch@d3df19befa
   - lupin_model_server.main.embeddings_info@ee147063c7
@@ -19,8 +19,8 @@ A standalone FastAPI app in `src/lupin_model_server/main.py` that holds Whisper 
 
 ## What it does
 - `lifespan` installs the API key, then loads Whisper, the code encoder and the prose encoder in turn. A failed load is recorded in `load_errors`; the app still starts.
-- `health` needs no key. It answers 200 only when all three models are loaded and `load_errors` is empty; otherwise 503, with the error list in the body.
-- `transcribe` takes an uploaded `audio` file and returns `{"text": ...}`. On a CUDA out-of-memory error it frees the cache and retries once.
+- `health` needs no key. It answers 200 only when all three models are loaded, `load_errors` is empty and no CUDA fault is recorded. Otherwise it answers 503, with the error list in the body. Its `status` is `ready`, `loading` or `faulted`, and `cuda_fault` holds the first 200 characters of the fault, or null.
+- `transcribe` takes an uploaded `audio` file and returns `{"text": ...}`. On a CUDA out-of-memory error it frees the cache and retries once. A CUDA error other than out of memory, in transcription or in an embedding encode, is answered with 503 and recorded as the fault. The first one schedules the process to exit with code 3 one second later, so Cloud Run replaces the instance. Out of memory is not a fault: it can be one oversized request.
 - `embeddings_generate` takes `text` and `content_type` (`code` or `prose`, default `prose`) and returns `embedding` and `dim`. `embeddings_batch` takes `texts` and returns `embeddings`, `count` and `dim`. Both take an optional `role`, `query` or `document`, and echo it back. A role picks the prefix: the prose engine adds one for either role, the code engine for `query` only. The vector is normalised. `EmbedRequest` and `EmbedBatchRequest` are the two body models; `text` must be non-empty, and `content_type` must be `code` or `prose`.
 - `embeddings_info` reports the two model names and whether each is loaded. Its `engines` block adds, per engine, the revision, dtype, device, prefixes and dimensions, plus the device class and library versions. `admin_metrics` serves Prometheus text.
 - Settings are env vars read at import: `LUPIN_MODEL_SERVER_DEVICE`, `_WHISPER_ID`, `_CODE_EMBED`, `_PROSE_EMBED`, `_WARMUP_MP3`, `_PORT`, `_KEYS_DIR` and `_API_KEY_NAME`. The Dockerfile starts it with uvicorn on 7998.

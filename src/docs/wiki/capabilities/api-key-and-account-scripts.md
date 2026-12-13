@@ -16,9 +16,11 @@ pins:
   - scripts.create_test_mock_user.main@aefa1386d3
   - scripts.reset_user_password.reset_password@e148a49211
   - cosa.rest.account_script_body.provision_test_account@fe1855ee06
+  - scripts.check_test_login.check_with_database@390bb573e6
+  - scripts.check_test_login.main@682260a68b
 ---
 # Service account, API key and password scripts
-One-off scripts under `src/scripts/` that create accounts and keys. Each writes secrets, so run them on the owner's word.
+One-off scripts under `src/scripts/` that create accounts and keys, and one that checks the test login. Each of the others writes secrets, so run them on the owner's word.
 - `generate_api_key` makes a `ck_live_` key of 72 characters: the 8-character prefix and 64 characters from a secure random source. `get_or_create_service_account` finds or creates the service user in Postgres.
 - `store_api_key` stores the key's hash in the database. `write_key_to_file` writes the plaintext key to an environment-specific file under `src/conf/keys`.
 - `generate_model_server_key` makes a model-server key. That server has no database, so nothing is inserted.
@@ -28,3 +30,4 @@ One-off scripts under `src/scripts/` that create accounts and keys. Each writes 
 - `main` in `create_admin_test_account` calls it and creates or promotes the dedicated admin test account named by the environment. It marks the account protected, so the test-database cleanups that delete every unprotected user leave it in place.
 - `main` in `create_test_mock_user` creates or resets the shared test-mock-jobs login named by `LUPIN_TEST_INTERACTIVE_MOCK_JOBS_EMAIL` and `_PASSWORD`. The account holds the role `user` only, is active and email-verified, and an existing one has its password and roles reset. It exits 1 when a variable is unset or the password fails the live policy, and never echoes the password. Run it inside the app container, where the database is reachable.
 - `reset_password` resets one user's password, to a given one or the original.
+- `check_test_login` says whether that test-mock login would pass sign-in, without signing in, so it writes no audit row, refresh token or failed attempt. `preflight-vm.sh` runs it in the test container after each deploy; a real failed sign-in every deploy would lock the account. `check_with_database` asks the lockout check first, then the credential check, as sign-in does. `main` prints `SIGNS_IN` (exit 0), `REFUSED <message>` (1) or `UNKNOWN <why>` (2), and never the address, the password or an error's text.
