@@ -141,11 +141,13 @@ def on_lapsed( state, now, environ, resend_hours, **seams ):
 
     Ensures:
         - records down_since on the first run that sees the lapse
+        - drops restarted_for, so a promotion started before this lapse is started again once the login works
         - sends an urgent notification naming the fix when hook_link_tick.decide says one is due
         - advances last_sent_ts only when the notification arrived
         - returns EXIT_TOLD, EXIT_FAILED or EXIT_QUIET
     """
     state.setdefault( "down_since", now.isoformat() )
+    state.pop( "restarted_for", None )
     due, reason = hlt.decide( LAPSED, state, now, resend_hours )
     if not due:
         print( f"{JOB}: gcloud login expired; {reason}" )
@@ -169,17 +171,21 @@ def on_works( root, state, now, environ, start=start_promotion, **seams ):
 
     Ensures:
         - sends one all-clear when a lapse was announced, and keeps the lapse open when that send fails
+        - a failed all-clear holds back no promotion: `rerun` is still asked, and the run returns EXIT_FAILED
         - a lapse that was never announced closes with no message
         - `rerun` is asked on every run that gets this far, whether or not this job saw the lapse
         - returns EXIT_WORKS or EXIT_FAILED
     """
+    unsent = False
     if "down_since" in state:
         if "last_sent_ts" in state:
             abstract = f"The gcloud login on the dev host works again (it was expired, first seen {state[ 'down_since' ]})."
-            if not tell( environ, "The gcloud login on the dev host works again.", abstract, "high", **seams ): return EXIT_FAILED
-            print( f"{JOB}: all-clear delivered" )
-        for key in ( "down_since", "fingerprint", "last_sent_ts" ): state.pop( key, None )
-    return EXIT_FAILED if rerun( root, state, now, start ) else EXIT_WORKS
+            unsent   = not tell( environ, "The gcloud login on the dev host works again.", abstract, "high", **seams )
+            if not unsent: print( f"{JOB}: all-clear delivered" )
+        if not unsent:
+            for key in ( "down_since", "fingerprint", "last_sent_ts" ): state.pop( key, None )
+    not_started = rerun( root, state, now, start )
+    return EXIT_FAILED if unsent or not_started else EXIT_WORKS
 
 
 def main( environ=None, now=None, runner=commands.run_command, start=start_promotion, **seams ):

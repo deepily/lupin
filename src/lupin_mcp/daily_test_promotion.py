@@ -673,6 +673,7 @@ def wait_for_login( parts, now, trigger, login_detail, started, state ):
         - leaves last_attempt_at, last_result and behind_since as they were, and writes no failure file
         - files one row, keyed by the day the wait began, so a repeat of the same wait comes back already filed
         - writes a skipped summary with mode waiting-for-login, so consecutive_failures holds
+        - a stored failed last_attempt stays as last_attempt, so the job still reads failing
         - returns 0
     """
     state.setdefault( WAITING_KEY, js.iso_now( now ) )
@@ -682,7 +683,7 @@ def wait_for_login( parts, now, trigger, login_detail, started, state ):
     sent   = filing.send_row( row_payload( "login-expired", parts[ "sha" ], detail, parts[ "owner" ], state[ WAITING_KEY ][ :10 ] ), parts[ "store" ] )
     note   = f"{detail} Row {sent[ 'outcome' ]}."
     attempt = { "started_at": started, "finished_at": js.iso_now(), "trigger": trigger, "outcome": "skipped", "stage": None, "failure": None, "evidence": note, "mode": WAITING }
-    js.write_summary( parts[ "summary" ], JOB, attempt, now=now )
+    js.write_summary( parts[ "summary" ], JOB, attempt, now=now, keep_failed=True )
     print( f"test-promotion: {WAITING}: {note}" )
     return 0
 
