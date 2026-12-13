@@ -30,6 +30,7 @@ import uuid
 
 from lupin_cli.claude_code.hooks.lib import hook_common
 from lupin_cli.claude_code.hooks.lib import session_bridge
+from lupin_cli.claude_code.hooks.lib import transcript_reader
 from lupin_mcp import run_profile
 from lupin_mcp import session_spawner
 from lupin_mcp.reuse_harness import arms
@@ -315,14 +316,6 @@ def tree_head( path, runner=commands.run_command ):
     return sha.strip(), message
 
 
-def read_transcript( path ):
-    """Return the text of a transcript, or "" when it cannot be read yet."""
-    try:
-        with open( path, encoding="utf-8", errors="replace" ) as f: return f.read()
-    except OSError:
-        return ""
-
-
 def transcript_stamp( path ):
     """Return the modification time of a transcript, or None when it cannot be read."""
     try:
@@ -411,7 +404,7 @@ class FleetSessions:
     """
 
     def __init__( self, arm, run_id, profile_path, fleet, probes, head=tree_head, clock=time.monotonic, sleep=time.sleep,
-                  read_text=read_transcript, stamp=transcript_stamp, slice_hours=SLICE_HOURS, poll_seconds=POLL_SECONDS,
+                  read_events=transcript_reader.read_transcript, stamp=transcript_stamp, slice_hours=SLICE_HOURS, poll_seconds=POLL_SECONDS,
                   quiet_seconds=QUIET_SECONDS, boot_seconds=BOOT_SECONDS ):
         """
         Remember the run and its ports.
@@ -421,7 +414,8 @@ class FleetSessions:
             - profile_path is the run's profile, written before work is called
             - fleet has start, seats, wake and dismiss as FleetLauncher has; probes is a Sessions for the probes
             - head( path ) returns ( sha, message ); clock() returns monotonic seconds; sleep( seconds ) waits
-            - read_text( path ) and stamp( path ) read a transcript, as read_transcript and transcript_stamp do
+            - read_events( path ) yields a transcript's JSON objects, none when it cannot be read, as
+              transcript_reader.read_transcript does; stamp( path ) is its modification time, as transcript_stamp gives it
 
         Ensures:
             - nothing is started; the brief is the arm's
@@ -438,7 +432,7 @@ class FleetSessions:
         self.head          = head
         self.clock         = clock
         self.sleep         = sleep
-        self.read_text     = read_text
+        self.read_events   = read_events
         self.stamp         = stamp
         self.slice_hours   = slice_hours
         self.poll_seconds  = poll_seconds
@@ -532,7 +526,7 @@ class FleetSessions:
                 if remaining_hours <= self.slice_hours: self.close()
                 break
             self.sleep( min( self.poll_seconds, deadline - now ) )
-        measure.check_models( { name : self.read_text( where ) for name, where in self.transcripts.items() }, config[ "model" ] )
+        measure.check_models( { name : list( self.read_events( where ) ) for name, where in self.transcripts.items() }, config[ "model" ] )
         return { "seat_hours" : self.meter.seat_hours - before, "finished" : finished, "seats" : peak }
 
     def close( self ):

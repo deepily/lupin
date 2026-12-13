@@ -14,6 +14,7 @@ import pytest
 
 from lupin_mcp.reuse_harness import errors as err
 from lupin_mcp.reuse_harness import measure
+from lupin_mcp.reuse_harness import session
 
 NEW_YORK = datetime.timezone( datetime.timedelta( hours=-5 ) )   # EST, the offset on the dates below
 ZONE     = "America/New_York"
@@ -150,24 +151,28 @@ def test_run_seats_matches_every_id_a_record_answers_to_and_lists_a_record_once(
 
 
 def reply( model ):
-    """One transcript line of an assistant reply."""
-    return json.dumps( { "type" : "assistant", "message" : { "model" : model } } )
+    """One assistant event of a transcript."""
+    return { "type" : "assistant", "message" : { "model" : model } }
 
 
 def test_models_of_reads_each_reply_and_skips_what_is_not_one():
-    lines = [ reply( "m-a" ), "not json", "[1]", json.dumps( { "type" : "user", "message" : { "model" : "m-x" } } ),
-              json.dumps( { "type" : "assistant", "message" : "text" } ), json.dumps( { "type" : "assistant", "message" : {} } ),
-              reply( measure.SYNTHETIC_MODEL ), reply( "m-b" ) ]
-    assert measure.models_of( "\n".join( lines ) ) == [ "m-a", "m-b" ]
+    events = [ reply( "m-a" ), { "type" : "user", "message" : { "model" : "m-x" } }, { "type" : "assistant", "message" : "text" },
+               { "type" : "assistant", "message" : {} }, { "type" : "system" }, reply( measure.SYNTHETIC_MODEL ), reply( "m-b" ) ]
+    assert measure.models_of( events ) == [ "m-a", "m-b" ]
+
+
+def test_models_of_reads_a_real_transcript_line_through_events_of():
+    line = json.dumps( { "type" : "assistant", "message" : { "model" : "m-a", "content" : [] } } )
+    assert measure.models_of( session.events_of( "not json\n" + line ) ) == [ "m-a" ]
 
 
 def test_check_models_counts_the_replies_of_a_clean_run():
-    assert measure.check_models( { "m1" : reply( "pin" ) + "\n" + reply( "pin" ), "c1" : "" }, "pin" ) == 2
+    assert measure.check_models( { "m1" : [ reply( "pin" ), reply( "pin" ) ], "c1" : [] }, "pin" ) == 2
 
 
 def test_check_models_fails_a_run_with_one_reply_from_another_model_naming_the_seat():
     with pytest.raises( err.HarnessError ) as raised:
-        measure.check_models( { "m1" : reply( "pin" ), "c1" : reply( "pin" ) + "\n" + reply( "stub-sonnet" ) }, "pin" )
+        measure.check_models( { "m1" : [ reply( "pin" ) ], "c1" : [ reply( "pin" ), reply( "stub-sonnet" ) ] }, "pin" )
     assert raised.value.code == err.MODEL_MISMATCH and "'c1': ['stub-sonnet']" in raised.value.detail and "m1" not in raised.value.detail
 
 

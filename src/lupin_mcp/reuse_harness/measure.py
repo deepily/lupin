@@ -17,7 +17,6 @@ A fleet run's seats are real fleet seats (plan 3, section 13.2): the run's first
 Every reply in their transcripts must name the run's pinned model (section 13.5).
 """
 import datetime
-import json
 import re
 import resource
 import zoneinfo
@@ -173,23 +172,19 @@ def run_seats( records, root_id ):
     return found
 
 
-def models_of( transcript ):
+def models_of( events ):
     """
-    Read the model of every reply in a Claude Code transcript.
+    Read the model of every reply among a transcript's events.
 
     Requires:
-        - transcript is the text of a session's JSON-lines transcript
+        - events are the JSON objects of a session's transcript, as session.events_of reads them
 
     Ensures:
-        - returns the model id of each assistant entry, in order; a line that is not a JSON object, an entry with no model and a SYNTHETIC_MODEL entry are skipped
+        - returns the model id of each assistant entry, in order; an entry with no model, one whose message is not an object and a SYNTHETIC_MODEL entry are skipped
     """
     found = []
-    for line in transcript.splitlines():
-        try:
-            entry = json.loads( line )
-        except ValueError:
-            continue
-        message = entry.get( "message" ) if isinstance( entry, dict ) and entry.get( "type" ) == "assistant" else None
+    for event in events:
+        message = event.get( "message" ) if event.get( "type" ) == "assistant" else None
         model   = message.get( "model" ) if isinstance( message, dict ) else None
         if model and model != SYNTHETIC_MODEL: found.append( model )
     return found
@@ -202,7 +197,7 @@ def check_models( transcripts, pinned ):
     The pin is set in plan 3, section 13.5.
 
     Requires:
-        - transcripts maps a seat's name to the text of its transcript; pinned is the run's model id
+        - transcripts maps a seat's name to the events of its transcript; pinned is the run's model id
 
     Ensures:
         - returns the number of replies read, all from the pinned model
@@ -211,8 +206,8 @@ def check_models( transcripts, pinned ):
         - HarnessError MODEL_MISMATCH naming each seat and the other models it replied with
     """
     replies, wrong = 0, {}
-    for seat, text in transcripts.items():
-        models   = models_of( text )
+    for seat, events in transcripts.items():
+        models   = models_of( events )
         replies += len( models )
         others   = sorted( set( models ) - { pinned } )
         if others: wrong[ seat ] = others

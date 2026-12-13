@@ -125,9 +125,9 @@ class Fleet:
         """The head port."""
         return self.head
 
-    def read_text( self, path ):
-        """The transcript port."""
-        return self.texts.get( path, "" )
+    def read_events( self, path ):
+        """The transcript port: the events of a transcript, through the reader the harness uses."""
+        return session.events_of( self.texts.get( path, "" ) )
 
     def stamp( self, path ):
         """The transcript time stamp port."""
@@ -204,7 +204,7 @@ class Ports:
         self.fleet    = Fleet( self.sim, on_wake=on_wake )
         self.profile  = os.path.join( self.root, "run-profile.json" )
         self.session  = session.FleetSessions( arm, RUN_ID, self.profile, self.fleet, Probes(), head=self.fleet.read_head,
-                                               clock=self.sim.clock, sleep=self.sim.sleep, read_text=self.fleet.read_text,
+                                               clock=self.sim.clock, sleep=self.sim.sleep, read_events=self.fleet.read_events,
                                                stamp=self.fleet.stamp, **options )
         self.session.bind( self.tree, { "url" : URL } )
         self.server   = StubServer()
@@ -622,9 +622,23 @@ def test_tree_head_refuses_an_empty_answer():
     assert raised.value.code == err.WORKTREE_NOT_READY
 
 
-def test_a_transcript_is_read_and_stamped_and_a_missing_one_is_empty( tmp_path ):
+def test_a_transcript_is_stamped_and_a_missing_one_has_no_stamp( tmp_path ):
     path = tmp_path / "t.jsonl"
-    assert session.read_transcript( str( path ) ) == "" and session.transcript_stamp( str( path ) ) is None
+    assert session.transcript_stamp( str( path ) ) is None
     path.write_text( "line\n" )
-    assert session.read_transcript( str( path ) ) == "line\n"
     assert session.transcript_stamp( str( path ) ) == os.stat( path ).st_mtime
+
+
+def test_the_port_reads_transcripts_with_the_hooks_reader_and_checks_a_real_file( tmp_path ):
+    """The default reader is the hooks transcript reader; a real Sonnet reply fails the slice."""
+    from lupin_cli.claude_code.hooks.lib import transcript_reader
+    ports = Ports( tmp_path, slice_hours=1.0 )
+    assert session.FleetSessions( arms.ARM_NOTHING, RUN_ID, "/p", None, None ).read_events is transcript_reader.read_transcript
+    real = tmp_path / "c1.jsonl"
+    real.write_text( '{"type": "assistant", "message": {"model": "%s"}}\n' % OTHER )
+    ports.session.read_events = transcript_reader.read_transcript
+    ports.sim.at( 600, lambda : ports.fleet.records.append( { "session_id" : "c1", "spawned_by" : "m1", "tmux_session" : "cc-c1", "transcript_path" : str( real ), "all_ids" : [ "c1" ] } ) )
+    keep_busy( ports )
+    with pytest.raises( err.HarnessError ) as raised:
+        drive( ports, 5.0 )
+    assert raised.value.code == err.MODEL_MISMATCH
