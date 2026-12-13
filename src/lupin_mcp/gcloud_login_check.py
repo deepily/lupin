@@ -1,11 +1,12 @@
 """
 Ask whether this host's gcloud login still works, and tell Rick when it does not.
 
-A timed job, at boot and every 30 minutes. It runs `gcloud auth print-access-token` and throws the printed
+A timed job, at boot and every 5 minutes. It runs `gcloud auth print-access-token` and throws the printed
 credential away. A lapsed login sends an urgent notification that names the one fix. It is sent again once the
 quiet window has passed, until the login works. When it works again, one all-clear goes out. A working login also
-starts the daily test promotion again, once, when its last run failed on the login and its switch is on. That
-holds also when the login was fixed before any run here saw it lapse.
+starts the daily test promotion, once, when its switch is on. That promotion must be waiting for the login, or its
+last run failed on the login. That holds also when the login was fixed before any run here saw it lapse. So a
+promotion that found the login lapsed starts within about 5 minutes of `gcloud auth login`.
 
 Exit codes, each a different fact:
     0  the login works.
@@ -34,31 +35,24 @@ from lupin_mcp import duplicate_check_daily as dcd
 from lupin_mcp.reuse_harness import commands
 
 JOB             = "gcloud-login-check"
-CHECK_ARGV      = ( "gcloud", "auth", "print-access-token" )
-CHECK_TIMEOUT   = 60
-RESEND_HOURS    = 0.75      # runs are 30 minutes apart, so an unfixed login is announced about once an hour
+RESEND_HOURS    = 0.75      # an unfixed login is announced about once an hour, however often the check runs
 INI             = "src/conf/lupin-app.ini"
 
-WORKS, LAPSED, UNKNOWN = "works", "lapsed", "unknown"
+WORKS, LAPSED, UNKNOWN = gcloud_login.WORKS, gcloud_login.LAPSED, gcloud_login.UNKNOWN
 EXIT_WORKS, EXIT_CANNOT_TELL, EXIT_TOLD, EXIT_FAILED, EXIT_QUIET = 0, 1, 2, 3, 4
 
 
 def check_login( runner=commands.run_command ):
     """
-    Ask gcloud for a credential and read only whether it came.
+    Ask gcloud whether the login works, through `gcloud_login.check_login`.
 
     Requires:
         - runner takes ( argv, timeout=, split=True ) and returns ( exit code, stdout, stderr )
 
     Ensures:
-        - returns ( works, lapsed or unknown, a one-line detail )
-        - standard output holds the credential, so it is never returned, printed or stored
+        - returns ( works, lapsed or unknown, a one-line detail ), as gcloud_login.check_login does
     """
-    code, _credential, err = runner( list( CHECK_ARGV ), timeout=CHECK_TIMEOUT, split=True )
-    if code == 0: return WORKS, "the login works"
-    if gcloud_login.login_expired( err ): return LAPSED, "gcloud login expired"
-    lines = err.strip().splitlines()
-    return UNKNOWN, f"gcloud exited {code}: {lines[ 0 ] if lines else 'no error text'}"
+    return gcloud_login.check_login( lambda argv, timeout: runner( argv, timeout=timeout, split=True ) )
 
 
 def tell( environ, message, abstract, priority, **seams ):
@@ -79,13 +73,15 @@ def tell( environ, message, abstract, priority, **seams ):
 
 def promotion_failed_on_login( root ):
     """
-    Name the daily test promotion's run that failed on the login, if its last one did.
+    Name the daily test promotion's run that the login stopped, if one did.
 
     Ensures:
-        - returns that run's stored last_attempt_at when the stored last result is the lapsed-login one
+        - returns the stored waiting_for_login time when the promotion is waiting for the login
+        - otherwise returns the stored last_attempt_at when the stored last result is the lapsed-login one
         - returns None for any other result and for no stored state
     """
     state = load_json_dict( pathlib.Path( root ) / "io" / "jobs" / dtp.JOB / "state.json" )
+    if state.get( dtp.WAITING_KEY ): return state[ dtp.WAITING_KEY ]
     return state.get( "last_attempt_at" ) if state.get( "last_result" ) == dtp.LOGIN_EXPIRED else None
 
 
