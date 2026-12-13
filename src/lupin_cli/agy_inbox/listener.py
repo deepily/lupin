@@ -75,9 +75,11 @@ class AgyInboxListener( BaseWebSocketListener ):
           after a reconnect (deduplicated on the notification id)
         - received_at strictly increases from line to line, so a reader's
           "newer than my mark" test never skips or repeats a line
+        - an unavailable server never stops it; refused logins do
     """
 
-    LOG_PREFIX = "[AGY-Inbox]"
+    LOG_PREFIX     = "[AGY-Inbox]"
+    KEEPS_RETRYING = True     # nothing restarts this listener after a long server restart
 
     def __init__( self, email, password, inbox_path=DEFAULT_INBOX_PATH, tag=INBOX_TAG,
                   host=DEFAULT_SERVER_HOST, port=DEFAULT_SERVER_PORT, debug=False, verbose=False ):

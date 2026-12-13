@@ -2,8 +2,8 @@
 capability: proxy-agent-base
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - cosa.agents.utils.proxy_agents.base_listener.BaseWebSocketListener@637c982ecc
-  - cosa.agents.utils.proxy_agents.base_listener.BaseWebSocketListener.run@4b6bdc5716
+  - cosa.agents.utils.proxy_agents.base_listener.BaseWebSocketListener@609588aa4f
+  - cosa.agents.utils.proxy_agents.base_listener.BaseWebSocketListener.run@49b51a43b6
   - cosa.agents.utils.proxy_agents.base_responder.BaseResponder@8a1bf94ce1
   - cosa.agents.utils.proxy_agents.base_responder.BaseResponder.submit_response@4398825b2a
   - cosa.agents.utils.proxy_agents.base_strategy.BaseStrategy@c7fe75f5cc
@@ -25,7 +25,7 @@ The shared layer under the proxy agents: a WebSocket listener, a responder base 
 - `run` logs in with `POST /auth/login` and opens `/ws/queue/<session id>`. It sends an `auth_request` with the bearer token and its subscribed events, then waits up to 10 seconds for `auth_success`.
 - It answers `sys_ping` with `sys_pong` and hands every other message to the `on_event` callback.
 - After a drop or a failed login it waits and tries again. The wait is 2 to the power of the attempt count in seconds, capped at 10. It is shortened by up to half at random, never lengthened.
-- It stops after 10 attempts in a row. A successful authentication resets the count.
+- It stops after 10 attempts in a row. A successful authentication resets the count. A subclass that sets `KEEPS_RETRYING` (the AGY inbox listener) is not stopped by attempts. It stops after 10 refused logins (401 or 403) since the last successful authentication.
 - `authorization` is the `Bearer` token of the last login, or `None` before the first.
 
 ## The responder and submitter

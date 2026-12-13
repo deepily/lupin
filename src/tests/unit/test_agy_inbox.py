@@ -10,10 +10,11 @@ past the newest one.
 import asyncio
 import json
 from datetime import datetime, timezone
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from cosa.agents.utils.proxy_agents.base_config import RECONNECT_MAX_ATTEMPTS
 from lupin_cli.agy_inbox import INBOX_TAG
 from lupin_cli.agy_inbox import listener as lst
 from lupin_cli.agy_inbox import reader as rdr
@@ -245,3 +246,65 @@ class TestRoundTrip:
         second = rdr.new_entries( listener.inbox_path, rdr.read_mark( mark ) )
         assert [ e[ "message" ] for e in first ]  == [ "one" ]
         assert [ e[ "message" ] for e in second ] == [ "two" ]
+
+
+class TestListenerKeepsRetrying:
+
+    def _drive( self, listener, calls_before_stop, each_call ):
+        """Run the listener with no real waiting; return the logged lines."""
+        calls = { "n": 0 }
+
+        async def connect():
+            calls[ "n" ] += 1
+            if calls[ "n" ] >= calls_before_stop: listener._running = False
+            each_call()
+
+        listener._connect_and_listen = connect
+        with patch( "cosa.agents.utils.proxy_agents.base_listener.asyncio.sleep", new=AsyncMock() ):
+            asyncio.run( listener.run() )
+        return [ c.args[ 0 ] for c in listener._log.call_args_list ], calls[ "n" ]
+
+    def test_an_outage_longer_than_the_shared_limit_does_not_stop_it( self, tmp_path ):
+        def down(): raise OSError( "refused" )
+
+        lines, calls = self._drive( _listener( tmp_path ), 2000, down )
+        assert calls == 2000
+        assert lines[ -1 ].endswith( "(attempt 2000)..." )
+        assert not any( "Giving up" in line for line in lines )
+
+    @pytest.mark.parametrize( "status_code", [ 401, 403 ] )
+    def test_refused_logins_stop_it_at_the_shared_limit( self, tmp_path, status_code ):
+        listener = _listener( tmp_path )
+        response = MagicMock( status_code=status_code, text="no" )
+
+        with patch( "cosa.agents.utils.proxy_agents.base_listener.requests.post", return_value=response ):
+            lines, calls = self._drive( listener, 1000, listener._login )
+        assert calls == RECONNECT_MAX_ATTEMPTS
+        assert "Login refused 10 times. Giving up." in lines[ -1 ]
+
+    @pytest.mark.parametrize( "status_code", [ 429, 500, 502 ] )
+    def test_a_locked_or_failing_server_does_not_count_as_refused( self, tmp_path, status_code ):
+        listener = _listener( tmp_path )
+        response = MagicMock( status_code=status_code, text="later" )
+
+        with patch( "cosa.agents.utils.proxy_agents.base_listener.requests.post", return_value=response ):
+            lines, calls = self._drive( listener, 40, listener._login )
+        assert calls == 40
+        assert not any( "Giving up" in line for line in lines )
+
+    def test_a_successful_connect_clears_the_refused_count( self, tmp_path ):
+        listener                 = _listener( tmp_path )
+        listener._running        = True
+        listener._refused_logins = 7
+        socket                   = MagicMock()
+        socket.send              = AsyncMock()
+        socket.recv              = AsyncMock( return_value=json.dumps( { "type": "auth_success" } ) )
+        socket.__aiter__.return_value = []
+        connection               = MagicMock()
+        connection.__aenter__    = AsyncMock( return_value=socket )
+        connection.__aexit__     = AsyncMock( return_value=False )
+
+        with patch.object( listener, "_login", return_value="t" ), \
+             patch( "cosa.agents.utils.proxy_agents.base_listener.websockets.connect", return_value=connection ):
+            asyncio.run( listener._connect_and_listen() )
+        assert listener._refused_logins == 0

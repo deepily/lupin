@@ -62,6 +62,10 @@ class BaseWebSocketListener:
     # Subclass override point: log prefix for all messages
     LOG_PREFIX = "[Listener]"
 
+    # Subclass override point: True keeps reconnecting while the server is unavailable,
+    # and stops only after RECONNECT_MAX_ATTEMPTS refused logins.
+    KEEPS_RETRYING = False
+
     def __init__(
         self,
         email,
@@ -113,6 +117,7 @@ class BaseWebSocketListener:
         self._running   = False
         self._connected = False
         self._attempt   = 0
+        self._refused_logins = 0
         self._user_id   = None
         self._token     = None
 
@@ -160,8 +165,9 @@ class BaseWebSocketListener:
             - never exceeds RECONNECT_MAX_DELAY, jitter included, since overshooting breaks the settle deadline
             - grows exponentially until it reaches the cap
         """
+        # The exponent is bounded: an unbounded retry count would overflow the float.
         base = min(
-            RECONNECT_INITIAL_DELAY * ( RECONNECT_BACKOFF_FACTOR ** self._attempt ),
+            RECONNECT_INITIAL_DELAY * ( RECONNECT_BACKOFF_FACTOR ** min( self._attempt, 32 ) ),
             RECONNECT_MAX_DELAY
         )
         return base * random.uniform( 1.0 - RECONNECT_JITTER_FRACTION, 1.0 )
@@ -194,14 +200,18 @@ class BaseWebSocketListener:
             - Connects, authenticates, and enters receive loop
             - Reconnects with exponential backoff on disconnection
             - Stops after RECONNECT_MAX_ATTEMPTS consecutive failures
+            - With KEEPS_RETRYING, failures alone never stop it; it stops after
+              RECONNECT_MAX_ATTEMPTS refused logins (401 or 403) since the last connect
             - Returns cleanly when stop() is called
             - Every reconnect decision is emitted through _log, so a subclass that
               timestamps its log records when each backoff wake fired
         """
         self._running = True
-        self._attempt = 0
+        self._attempt        = 0
+        self._refused_logins = 0
+        of_limit             = "" if self.KEEPS_RETRYING else f"/{RECONNECT_MAX_ATTEMPTS}"
 
-        while self._running and self._attempt < RECONNECT_MAX_ATTEMPTS:
+        while self._running and ( self._refused_logins if self.KEEPS_RETRYING else self._attempt ) < RECONNECT_MAX_ATTEMPTS:
             try:
                 await self._connect_and_listen()
                 # Clean exit means stop() was called
@@ -211,7 +221,7 @@ class BaseWebSocketListener:
                 self._connected = False
                 self._attempt += 1
                 delay = self._next_delay()
-                self._log( f"{self.LOG_PREFIX} Connection lost. Reconnecting in {delay:.1f}s (attempt {self._attempt}/{RECONNECT_MAX_ATTEMPTS})..." )
+                self._log( f"{self.LOG_PREFIX} Connection lost. Reconnecting in {delay:.1f}s (attempt {self._attempt}{of_limit})..." )
                 await asyncio.sleep( delay )
 
             except asyncio.CancelledError:
@@ -220,10 +230,13 @@ class BaseWebSocketListener:
                 self._connected = False
                 self._attempt += 1
                 delay = self._next_delay()
-                self._log( f"{self.LOG_PREFIX} Error: {e}. Reconnecting in {delay:.1f}s (attempt {self._attempt}/{RECONNECT_MAX_ATTEMPTS})..." )
+                self._log( f"{self.LOG_PREFIX} Error: {e}. Reconnecting in {delay:.1f}s (attempt {self._attempt}{of_limit})..." )
                 await asyncio.sleep( delay )
 
-        if self._attempt >= RECONNECT_MAX_ATTEMPTS:
+        if self.KEEPS_RETRYING:
+            if self._refused_logins >= RECONNECT_MAX_ATTEMPTS:
+                self._log( f"{self.LOG_PREFIX} Login refused {RECONNECT_MAX_ATTEMPTS} times. Giving up." )
+        elif self._attempt >= RECONNECT_MAX_ATTEMPTS:
             self._log( f"{self.LOG_PREFIX} Max reconnection attempts ({RECONNECT_MAX_ATTEMPTS}) reached. Giving up." )
 
     async def stop( self ):
@@ -270,6 +283,9 @@ class BaseWebSocketListener:
             token = resp.json()[ "tokens" ][ "access_token" ]
             if self.debug: print( f"{self.LOG_PREFIX} JWT obtained for {self.email}" )
             return token
+
+        # Only a rejected credential counts. A 429 (locked) or a 5xx passes by itself.
+        if resp.status_code in ( 401, 403 ): self._refused_logins += 1
 
         print( f"{self.LOG_PREFIX} Login failed: {resp.status_code}" )
         print( f"{self.LOG_PREFIX} Response: {resp.text[ :200 ]}" )
@@ -329,6 +345,7 @@ class BaseWebSocketListener:
             if auth_data.get( "type" ) == "auth_success":
                 self._connected = True
                 self._attempt   = 0  # Reset backoff on successful connect
+                self._refused_logins = 0
                 self._user_id   = auth_data.get( "user_id", "unknown" )
 
                 print( "" )
