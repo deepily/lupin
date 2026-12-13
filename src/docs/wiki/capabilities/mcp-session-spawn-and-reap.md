@@ -20,6 +20,7 @@ A manager seat starts, lists and ends Claude Code seats through four MCP tools s
 - Each child's environment carries `COSA_VOICE_WORKER_VOICE_MODE`: the INI key `cc session worker default voice mode`, or `inherit` for a role equal to `manager`. A bad key value refuses the whole spawn, naming the key, after the project check. See [[quiet-workers-by-default]]. A child whose launch script exits non-zero is reported `failed`; the rest still launch, and only successes enter the manifest.
 - Model is the `model` argument, else the INI per-role key, else the INI default key, else no `--model` flag.
 - `seed_memento` is appended to the brief as text; the spawner never reads the file. A seed naming an existing file, after `~` is expanded, sends its absolute path as `COSA_VOICE_SEED_MEMENTO`. A seat with no persona finds its memento that way; a text blob sends a blank value. `seed_expects_memento` is true for an existing file and for one line ending `.md`. So a successor that finds no memento still raises an alarm. A truthy seed on a real spawn also arms a wake watch. `COSA_VOICE_SPAWNED_BY_PERSONA` is blank when the manager has no persona.
+- A run profile binds a run's seats and their own spawns (`lupin_mcp.run_profile`). Its path is the `run_profile` argument, else `LUPIN_RUN_PROFILE`, where blank means none. Each child gets the profile's model and a `--settings` deny list with `Agent`, `Task` and `Workflow` added. Its name carries the run id, and its tree is new, cut from the run tree's head. All trees are made before any child starts. The spawn is refused for an unreadable profile, another model or a failed tree. The tool then passes only an explicit `model`.
 
 ## Reap
 - `dismiss_sessions` with no names reaps everything in this manager's manifest. Explicit names are not checked against the manifest. Its `seat_trees` entries hold counts and a capped sample of the ignored files, not the full lists.
@@ -35,6 +36,5 @@ A manager seat starts, lists and ends Claude Code seats through four MCP tools s
 - `self_respin` takes no session id; it resolves the seat from the bridge and refuses a guessed identity.
 - It aborts unless the seat's own pressure reading is `over_budget`. It also aborts when a Last Call closes within 60 minutes; if that check cannot be read, it proceeds with a warning.
 - It aborts unless the memento is at the seat's slot and carries this cycle's nonce line, fresh within the cycle window.
-- A real "no" to its confirmation declines; an offline or timed-out ask counts as yes.
-- It schedules the clear only after the observer marker and fire token read back.
+- A real "no" to its confirmation declines; an offline or timed-out ask counts as yes. It schedules the clear only after the observer marker and fire token read back.
 - To replace a seat with a fresh session instead, use `dismiss_sessions` then `spawn_sessions` with `seed_memento`.

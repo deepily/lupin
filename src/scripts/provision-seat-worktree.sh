@@ -41,12 +41,18 @@
 #
 # Usage:
 #   provision-seat-worktree.sh <main-repo-root> <seat-name>
+#   provision-seat-worktree.sh <main-repo-root> <seat-name> --from <run-tree>
 #   provision-seat-worktree.sh --check <path>     # report, change nothing
+#
+# --from <run-tree> (a run profile, reuse remediation plan 13.3): cut a NEW tree from the
+# run tree's CURRENT head, not from the main checkout's. The run tree must be a working
+# tree of the same repository. A tree already at the seat's path is never reused, whatever
+# state it is in: it is reported as STATUS=leftover and the caller picks another name.
 #
 # Machine-readable output — the caller parses these keys, one per line, never the prose:
 #   WORKTREE=<absolute path>
 #   DRIFT_BEHIND=<commits this tree is behind the main checkout's HEAD>
-#   STATUS=created|reused|already_seat_tree|occupied
+#   STATUS=created|reused|already_seat_tree|occupied|leftover
 #   OCCUPIED_REASON=<why>   (only with STATUS=occupied: the tree was NOT reused)
 #
 # Exit codes:
@@ -82,6 +88,17 @@ fi
 
 MAIN_ROOT="${1:-}"
 SEAT_NAME="${2:-}"
+BASE_TREE=""
+if [[ "${3:-}" == "--from" ]]; then
+    BASE_TREE="${4:-}"
+    if [[ -z "$BASE_TREE" || -n "${5:-}" ]]; then
+        echo "ERROR: usage: provision-seat-worktree.sh <main-repo-root> <seat-name> --from <run-tree>" >&2
+        exit 2
+    fi
+elif [[ -n "${3:-}" ]]; then
+    echo "ERROR: unknown argument: $3" >&2
+    exit 2
+fi
 
 if [[ -z "$MAIN_ROOT" || -z "$SEAT_NAME" ]]; then
     echo "ERROR: usage: provision-seat-worktree.sh <main-repo-root> <seat-name>" >&2
@@ -121,6 +138,52 @@ LOCK_REASON="lupin-seat:${SEAT_NAME}"
 lock_seat_tree() {
     git -C "$MAIN" worktree lock --reason "$LOCK_REASON" "$TARGET" >/dev/null 2>&1 || true
 }
+
+# ── A run's crew tree: fresh, from the run tree's head, never reused (plan 13.3) ──
+# Without this, a crew seat of an experiment run got a tree of the MAIN checkout's head:
+# the live code, with none of the run's work in it. It sits above every reuse path on
+# purpose, so nothing below can hand a run seat a tree another seat or run left behind.
+if [[ -n "$BASE_TREE" ]]; then
+    if [[ ! -d "$BASE_TREE" ]]; then
+        echo "ERROR: run tree is not a directory: $BASE_TREE" >&2
+        exit 2
+    fi
+    if ! wt_resolve_main "$BASE_TREE" || ! wt_same_dir "$WT_MAIN" "$MAIN"; then
+        echo "ERROR: $BASE_TREE is not a working tree of the repository at $MAIN" >&2
+        exit 2
+    fi
+    if ! BASE_HEAD="$( git -C "$BASE_TREE" rev-parse --verify HEAD 2>/dev/null )"; then
+        echo "ERROR: $BASE_TREE has no commit to cut a tree from" >&2
+        exit 2
+    fi
+    # Registered or merely present: either way it is not this run's, and it is not reused.
+    LEFTOVER=0
+    [[ -e "$TARGET" ]] && LEFTOVER=1
+    while IFS= read -r line; do
+        if [[ "$line" == "worktree $TARGET" ]]; then LEFTOVER=1; fi
+    done <<< "$LIST"
+    if [[ $LEFTOVER -eq 1 ]]; then
+        echo "STATUS=leftover"
+        echo "WORKTREE=$TARGET"
+        echo "Not reusing $TARGET for seat $SEAT_NAME: a tree is already there"
+        exit 0
+    fi
+    mkdir -p "$SEAT_LANE"
+    if ! git -C "$MAIN" worktree add --detach "$TARGET" "$BASE_HEAD" >/dev/null 2>&1; then
+        echo "ERROR: git worktree add failed for $TARGET at $BASE_HEAD" >&2
+        exit 5
+    fi
+    if [[ "$( git -C "$TARGET" rev-parse HEAD 2>/dev/null )" != "$BASE_HEAD" ]]; then
+        echo "ERROR: created $TARGET but it is not at the run tree's head $BASE_HEAD" >&2
+        exit 6
+    fi
+    lock_seat_tree
+    echo "STATUS=created"
+    echo "WORKTREE=$TARGET"
+    echo "DRIFT_BEHIND=0"
+    echo "Created a private worktree for seat $SEAT_NAME at $TARGET from the run tree's head $BASE_HEAD"
+    exit 0
+fi
 
 # 🔴 THE SHORT-CIRCUIT ASKS "AM I THIS SEAT'S OWN TREE", NOT "AM I SOMEWHERE OTHER THAN
 # THE MAIN CHECKOUT" — and it is computed AFTER `TARGET` for exactly that reason.

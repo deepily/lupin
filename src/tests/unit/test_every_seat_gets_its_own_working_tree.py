@@ -232,7 +232,7 @@ def test_a_broken_provisioner_still_spawns_and_still_warns( monkeypatch, fake_pr
     land exactly where it landed before this change, and the alarm that used to be the
     whole behaviour must still fire."""
     monkeypatch.setattr( session_spawner, "provision_seat_worktree",
-                         lambda main_root, seat_name: {
+                         lambda main_root, seat_name, base_tree=None: {
                              "provisioned": False, "status": "failed", "work_dir": None,
                              "drift_behind": None, "exit_code": 5, "message": "boom" } )
     result, runner = _spawn( monkeypatch, fake_projects_dir )

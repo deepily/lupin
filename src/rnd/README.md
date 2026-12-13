@@ -361,3 +361,5 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 **Code reuse review**: [**The reply when a seat does not receive a notification (2026-12-12)**](v0.2.6/2026.12.12-seat-delivery-answer-reuse-review.md) — row `1c564278`. The ruling and outcome line for `_why_not_received`.
 
 **Code reuse review**: [**The login gate for the daily test promotion (2026-12-13)**](v0.2.6/2026.12.13-login-gate-reuse-review.md) — row `cdf9619a`. Outcome lines for `gcloud_login.check_login` and `wait_for_login`.
+
+**Code reuse review**: [**The run profile of an experiment run (2026-12-13)**](v0.2.6/2026.12.13-run-profile-reuse-review.md) — row `a77992d2`. The rulings and outcome lines for the seven functions of `lupin_mcp.run_profile`.
