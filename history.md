@@ -29,6 +29,8 @@ On wip-v0.2.6-2026.12.06-dev-to-test-integrations, ending at 016e707bc. Not push
 - **Typed-reply scoring (row 0be42b6f, done):** Rio's script with Rachel's corrections (d1a9e11be). Guessing the kind of reply hits 54 of 138; always guessing "question" hits 74.
 - **Workbench P0 (row 603954f4, open):** the sync now finds its programs (06e88b3e3), but the 13:15 hand sync failed on agy 1.5.30. After the 16:03 promotion a hand sync finished clean at 16:49: 15,319 entries, none without a purpose line. The automatic sync is still off.
 - **Blocked on Rick:** he installs the workbench sync's cron lines and switches the job on. Row e2b47d41 still asks whether to stop the VM's agy updating itself. He renewed this host's gcloud login at about 16:01, after it expired near 13:30.
+- **Kernel reuse plan (row b6f06600, done):** María fixed the docstrings directly, so the planned batches never ran. Lint in a clean clone: 1,135 findings at 8d9aea8, 0 at the tip c760920. The builder's commit gate has run since 6 December.
+- **Filed (row a4a78144):** the VM's agy planner gets no restart warning. Its inbox listener has quit for good 9 times since 4 December.
 - **Learned:** the workbench refresh runs the main copy's code, so a fix must be promoted before a sync can use it.
 
 ## 2026.12.11 - Session 1f8e7ed9 (Cheech 🌿, build manager; crew Krishna, Tiffany, Sam, Maya; Maya, Sam and Tiffany reaped with verified mementos) | Reuse experiment host items, run-server database fix, login-page fixes, self-closing stale-vector row
