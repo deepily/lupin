@@ -130,6 +130,27 @@ def read_run_profile( path ):
              "may_spawn"  : may_spawn }
 
 
+def write_run_profile( path, run_id, run_tree, model, deny_rules, may_spawn ):
+    """
+    Write a run's profile once, then read it back as a seat would.
+
+    Requires:
+        - path is where the profile goes, outside every tree; no file is there yet
+        - the other arguments are the five keys of the module docstring
+
+    Ensures:
+        - the file holds the five keys as JSON
+        - returns the profile as read_run_profile returns it, so a profile no seat could honour is refused here, before any seat starts
+
+    Raises:
+        - FileExistsError if a file is already at path, so one run never takes over another's profile
+        - RunProfileError when the written profile cannot be honoured
+    """
+    with open( path, "x", encoding="utf-8" ) as handle:
+        json.dump( { "run_id": run_id, "run_tree": run_tree, "model": model, "deny_rules": list( deny_rules ), "may_spawn": may_spawn }, handle )
+    return read_run_profile( path )
+
+
 def seat_deny_rules( profile ):
     """
     Every tool rule a seat of this run is denied.

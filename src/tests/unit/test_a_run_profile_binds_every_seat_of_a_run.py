@@ -412,6 +412,76 @@ def test_no_main_checkout_refuses_the_spawn( tmp_path ):
 
 
 # ---------------------------------------------------------------------------
+# Step 8: the run's first seat sits in the run's own tree (seat_tree)
+# ---------------------------------------------------------------------------
+def _trees( main ):
+    """Ensures: returns the paths git lists as worktrees of main."""
+    listed = _git( "worktree", "list", "--porcelain", cwd=main ).stdout
+    return [ line.split( " ", 1 )[ 1 ] for line in listed.splitlines() if line.startswith( "worktree " ) ]
+
+
+def test_without_seat_tree_a_real_spawn_still_cuts_a_tree_of_its_own( monkeypatch, repo, tmp_path ):
+    """Pins today's spawn, the path every manager uses: one new tree, and the exact command."""
+    main, _ = repo
+    monkeypatch.setattr( session_spawner, "_resolve_project_root", lambda project: str( main ) )
+    before = _trees( main )
+    runner = _Runner()
+    result = session_spawner.spawn_sessions( 1, "brief {index}", "mgr-sid", script_path="launch.sh", project="demo",
+                                             runner=runner, session_dir=tmp_path / "s1", dry_run=False, model="stub-model",
+                                             fleet_gate_fn=lambda count, **extra: None, voice_config_fn=_Config )
+    seat = result[ "spawned" ][ 0 ]
+    tree = str( ( main / ".claude" / "worktrees" / "seat-cc-reviewer-mgr-sid-1" ).resolve() )
+    assert seat[ "worktree_status" ] == "created" and seat[ "work_dir" ] == tree
+    assert sorted( _trees( main ) ) == sorted( before + [ tree ] )
+    argv, env = runner.calls[ 0 ]
+    assert argv == [ "bash", "launch.sh", "--headless", "--work-dir", tree, "cc-reviewer-mgr-sid-1",
+                     "--model", "stub-model", "--prompt", "brief 1" ]
+    assert env[ run_profile.RUN_PROFILE_ENV ] == ""
+
+
+def test_the_first_seat_sits_in_the_run_tree_and_no_tree_is_made( monkeypatch, repo, tmp_path ):
+    main, run_tree = repo
+    monkeypatch.setattr( session_spawner, "_resolve_project_root", lambda project: str( main ) )
+    before = _trees( main )
+    runner = _Runner()
+    result = session_spawner.spawn_sessions( 1, "brief", "r42", script_path="launch.sh", project="demo",
+                                             runner=runner, session_dir=tmp_path / "s1", dry_run=False,
+                                             fleet_gate_fn=lambda count, **extra: None, voice_config_fn=_Config,
+                                             run_profile=_write_profile( tmp_path, run_tree ), seat_tree=str( run_tree ) )
+    seat = result[ "spawned" ][ 0 ]
+    assert seat[ "worktree_status" ] == "existing" and seat[ "work_dir" ] == str( run_tree.resolve() )
+    assert _trees( main ) == before, "no tree is cut for a seat that sits in the run tree"
+    argv, env = runner.calls[ 0 ]
+    assert argv[ argv.index( "--work-dir" ) + 1 ] == str( run_tree.resolve() )
+    assert argv[ argv.index( "--model" ) + 1 ] == MODEL
+    assert env[ "COSA_VOICE_SPAWNED_BY" ] == "r42"
+
+
+def test_a_dry_run_with_seat_tree_names_that_tree( tmp_path ):
+    runner = _Runner()
+    result = _spawn( tmp_path, runner, seat_tree=str( tmp_path ) )
+    assert result[ "spawned" ][ 0 ][ "worktree_status" ] == "existing"
+    assert result[ "spawned" ][ 0 ][ "work_dir" ] == str( tmp_path.resolve() )
+
+
+@pytest.mark.parametrize( "count, folder, message", [ ( 2, ".", "exactly one session" ), ( 1, "nowhere", "not an existing directory" ) ] )
+def test_a_seat_tree_that_cannot_be_honoured_launches_nothing( tmp_path, count, folder, message ):
+    runner = _Runner()
+    with pytest.raises( ValueError, match=message ):
+        _spawn( tmp_path, runner, count=count, seat_tree=str( tmp_path / folder ) )
+    assert runner.calls == []
+
+
+def test_a_seat_tree_other_than_the_profiles_run_tree_is_refused( tmp_path ):
+    other = tmp_path / "other"
+    other.mkdir()
+    runner = _Runner()
+    with pytest.raises( run_profile.RunProfileError, match="is not the run tree" ):
+        _spawn( tmp_path, runner, run_profile=_write_profile( tmp_path, tmp_path ), seat_tree=str( other ) )
+    assert runner.calls == []
+
+
+# ---------------------------------------------------------------------------
 # The provisioning script's --from mode, called directly
 # ---------------------------------------------------------------------------
 def _provision( main, *args ):
@@ -460,6 +530,26 @@ def test_a_crew_tree_is_locked_with_its_seat_name( repo ):
 # ---------------------------------------------------------------------------
 # The profile file itself
 # ---------------------------------------------------------------------------
+def test_a_written_profile_reads_back_as_a_seat_reads_it( tmp_path ):
+    path    = str( tmp_path / "run-profile.json" )
+    profile = run_profile.write_run_profile( path, "r7", str( tmp_path ), MODEL, ( "Agent", ), False )
+    assert profile == run_profile.read_run_profile( path )
+    assert ( profile[ "run_id" ], profile[ "deny_rules" ], profile[ "may_spawn" ] ) == ( "r7", [ "Agent" ], False )
+
+
+def test_a_profile_is_never_written_over( tmp_path ):
+    path = str( tmp_path / "run-profile.json" )
+    run_profile.write_run_profile( path, "r7", str( tmp_path ), MODEL, [], True )
+    with pytest.raises( FileExistsError ):
+        run_profile.write_run_profile( path, "r8", str( tmp_path ), MODEL, [], True )
+    assert run_profile.read_run_profile( path )[ "run_id" ] == "r7"
+
+
+def test_a_written_profile_no_seat_could_honour_is_refused( tmp_path ):
+    with pytest.raises( run_profile.RunProfileError ):
+        run_profile.write_run_profile( str( tmp_path / "p.json" ), "r7", str( tmp_path / "missing" ), MODEL, [], True )
+
+
 def test_a_valid_profile_reads_back( tmp_path ):
     profile = run_profile.read_run_profile( _write_profile( tmp_path, tmp_path, deny_rules=[ " Bash(rm:*) " ] ) )
     assert profile == { "path": str( tmp_path / "run-profile.json" ), "run_id": "r42", "run_tree": os.path.realpath( tmp_path ),

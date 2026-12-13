@@ -33,6 +33,8 @@ from lupin_mcp.reuse_harness import worktree
 COMPOSE_FILE   = "docker-compose.yml"
 SERVER_SERVICE = "lupin-rest-test"
 RESULT_FILE    = "result.json"
+PROFILE_FILE   = "run-profile.json"
+LAUNCHER       = "src/scripts/start-cc-with-tmux.sh"
 KEY_BYTES      = 48
 EXIT_DONE      = 0
 EXIT_REFUSED   = 2
@@ -79,6 +81,8 @@ def build_ports( spec, repo_root, data_root, image, mcp_config=None, environ=Non
         - one fresh sender key is shared by the server, the tests and the session, and appears nowhere on disk or in an argument
         - the environment gains a JWT secret for the run's server when it has none
         - the clock counts working days in zone
+        - the session port starts the run's first seat as a real fleet seat (plan 3, section 13.2) under the launcher of repo_root;
+          its run profile goes to PROFILE_FILE in the run's folder, outside every tree, and the arm is probed with headless sessions
 
     Raises:
         - HarnessError DB_UNAVAILABLE if there is no test-role login
@@ -92,7 +96,9 @@ def build_ports( spec, repo_root, data_root, image, mcp_config=None, environ=Non
     return types.SimpleNamespace(
         worktree = worktree.Worktrees( repo_root ),
         server   = server.Servers( databases.Databases( databases.maintenance_url() ), image, key, environ=environ ),
-        session  = session.Sessions( key, mcp_config=mcp_config, environ=environ ),
+        session  = session.FleetSessions( spec[ "arm" ], spec[ "run_id" ], os.path.join( run_dir, PROFILE_FILE ),
+                                          session.FleetLauncher( os.path.join( repo_root, LAUNCHER ) ),
+                                          session.Sessions( key, mcp_config=mcp_config, environ=environ ) ),
         tests    = acceptance.Acceptance( spec[ "server_commit" ], key, os.path.join( run_dir, "reports" ), environ=environ,
                                           removed=arms.build_session_config( spec[ "arm" ], spec[ "model_id" ] )[ "remove_paths" ] ),
         meter    = measure.Meter(),

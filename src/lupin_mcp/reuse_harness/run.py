@@ -23,6 +23,7 @@ Everything outside the process comes in through five ports, so the harness is pr
 - session.probe( config, surface ) returns a bool
 - server.sample( handle ) returns { mem_bytes, cpu_percent } for the run's container, or None when it cannot be read
 - session.work( config, path, handle, remaining_hours ) returns { seat_hours, finished, seats }; remaining_hours are working hours of the clock left under the cap or the guard
+- session.close() dismisses every seat the session port started, and is safe to call twice
 - tests.run( handle, path, test_ids ) returns { results: { test_id: bool }, client_builds: bool }
 - meter.read() returns { cpu_seconds, peak_rss_bytes } for the commands the harness has finished
 - clock.now() returns the current timezone-aware moment; clock.zone names the zone working days are counted in
@@ -186,7 +187,7 @@ def run_one( spec, ports ):
         - a slice is given the working hours of the clock that remain under the cap, or for a pilot under the guard; the number of seats does not change them
         - one log record per verdict, with the run, arm label, model id, server commit, seat hours so far, the scored and host pass counts and the measurements so far, and one stop record that also names working_zone and the notes of measure.NOTES
         - the run stops at the first verdict where every test passes, scored and host (all_pass), else for a pilot when GUARD_WORKING_DAYS are used (guard_working_days), else for a scored run when the working days reach the cap (cap), else when the session reports it has finished (session_ended)
-        - the server and its database are stopped on every exit, including a failure
+        - the session port's seats are closed, then the server and its database are stopped, on every exit, including a failure
         - returns { run, passing_tests, pass_rate, scored_tests, host_passing_tests, host_tests, client_builds, stop, seat_hours, pilot, working_days, time_to_all_pass_working_days, wall_hours, cpu_seconds, peak_rss_bytes, server_peak_rss_bytes, server_peak_cpu_percent, peak_seats }
           the first three and client_builds being what the scorer reads; passing_tests and pass_rate count only the tests of SCORED_FILE, and the host count is host_passing_tests of host_tests
         - time_to_all_pass_working_days is None unless the stop is all_pass
@@ -250,4 +251,7 @@ def run_one( spec, ports ):
                  "host_passing_tests" : host_passing, "host_tests" : len( host ), "client_builds" : outcome[ "client_builds" ],
                  "stop" : stop, "seat_hours" : seat_hours, "pilot" : pilot, "time_to_all_pass_working_days" : to_pass, **measured }
     finally:
-        ports.server.stop( handle )
+        try:
+            ports.session.close()
+        finally:
+            ports.server.stop( handle )

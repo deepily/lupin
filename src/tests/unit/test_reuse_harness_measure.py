@@ -6,6 +6,7 @@ The working-day tests use fixed moments in November 2026, a month that starts on
 So each expected figure is a literal worked out by hand from the New York calendar.
 """
 import datetime
+import json
 import subprocess
 import sys
 
@@ -125,3 +126,61 @@ def test_working_days_follow_the_zone_given_and_not_a_fixed_one():
 
 def test_the_clock_keeps_the_zone_it_was_given():
     assert measure.Clock( "Europe/Paris" ).zone == "Europe/Paris"
+
+
+# ── the crew of a fleet run (build step 9) ──────────────────────────────────────────────────
+
+def seat( session_id, spawned_by, **extra ):
+    """A session record."""
+    return { "session_id" : session_id, "spawned_by" : spawned_by, **extra }
+
+
+def test_run_seats_follows_spawned_by_from_the_run_id_and_leaves_the_live_fleet_out():
+    records = [ seat( "g1", "c1" ), seat( "live", "someone" ), seat( "c1", "m1-stable" ), seat( "m1", "run-a", stable_session_id="m1-stable" ),
+                seat( "c2", "m1" ), seat( "x", "live" ) ]
+    found = measure.run_seats( records, "run-a" )
+    assert [ ( depth, record[ "session_id" ] ) for depth, record in found ] == [ ( 1, "m1" ), ( 2, "c1" ), ( 2, "c2" ), ( 3, "g1" ) ]
+
+
+def test_run_seats_matches_every_id_a_record_answers_to_and_lists_a_record_once():
+    records = [ seat( "m1", "run-a", session_ids=[ "old-m1" ] ), seat( "c1", "old-m1" ), seat( "loop", "loop", session_ids="not a list" ) ]
+    assert [ record[ "session_id" ] for _, record in measure.run_seats( records, "run-a" ) ] == [ "m1", "c1" ]
+    assert measure.run_seats( [ seat( "a", "b" ), seat( "b", "a" ) ], "a" ) == [ ( 1, seat( "b", "a" ) ), ( 2, seat( "a", "b" ) ) ]
+    assert measure.run_seats( [], "run-a" ) == []
+
+
+def test_ids_of_skips_blank_ids():
+    assert measure.ids_of( { "session_id" : "", "stable_session_id" : None, "session_ids" : [ "a", "" ] } ) == { "a" }
+
+
+def reply( model ):
+    """One transcript line of an assistant reply."""
+    return json.dumps( { "type" : "assistant", "message" : { "model" : model } } )
+
+
+def test_models_of_reads_each_reply_and_skips_what_is_not_one():
+    lines = [ reply( "m-a" ), "not json", "[1]", json.dumps( { "type" : "user", "message" : { "model" : "m-x" } } ),
+              json.dumps( { "type" : "assistant", "message" : "text" } ), json.dumps( { "type" : "assistant", "message" : {} } ),
+              reply( measure.SYNTHETIC_MODEL ), reply( "m-b" ) ]
+    assert measure.models_of( "\n".join( lines ) ) == [ "m-a", "m-b" ]
+
+
+def test_check_models_counts_the_replies_of_a_clean_run():
+    assert measure.check_models( { "m1" : reply( "pin" ) + "\n" + reply( "pin" ), "c1" : "" }, "pin" ) == 2
+
+
+def test_check_models_fails_a_run_with_one_reply_from_another_model_naming_the_seat():
+    with pytest.raises( err.HarnessError ) as raised:
+        measure.check_models( { "m1" : reply( "pin" ), "c1" : reply( "pin" ) + "\n" + reply( "stub-sonnet" ) }, "pin" )
+    assert raised.value.code == err.MODEL_MISMATCH and "'c1': ['stub-sonnet']" in raised.value.detail and "m1" not in raised.value.detail
+
+
+def test_the_crew_meter_holds_each_count_until_the_next_sample_and_refuses_time_going_back():
+    meter = measure.CrewMeter()
+    assert ( meter.seat_hours, meter.peak ) == ( 0.0, 0 )
+    meter.sample( 100.0, 1 )
+    meter.sample( 3700.0, 0 )
+    assert meter.seat_hours == 1.0 and meter.peak == 1
+    with pytest.raises( err.HarnessError ) as raised:
+        meter.sample( 50.0, 2 )
+    assert raised.value.code == err.BAD_SPEC
