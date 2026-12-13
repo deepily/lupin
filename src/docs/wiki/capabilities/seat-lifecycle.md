@@ -2,7 +2,7 @@
 capability: seat-lifecycle
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - lupin_mcp.session_spawner.spawn_sessions@410e6337dc
+  - lupin_mcp.session_spawner.spawn_sessions@466fe0e0e4
   - lupin_mcp.fleet_size_cap.refusal_for_spawn@fcde12d493
   - lupin_mcp.fleet_cap_admission.admit@ffa2c208c8
   - lupin_mcp.memento_slot.verify_memento_at_slot@2e43f572b6
