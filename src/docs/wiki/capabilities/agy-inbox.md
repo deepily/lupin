@@ -4,7 +4,7 @@ pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - lupin_cli.agy_inbox.listener.entry_from_event@193d8af3db
   - lupin_cli.agy_inbox.listener.append_entry@f129734b93
-  - lupin_cli.agy_inbox.listener.AgyInboxListener@281b07a748
+  - lupin_cli.agy_inbox.listener.AgyInboxListener@2c2d92c64f
   - lupin_cli.agy_inbox.listener.build_parser@1454357631
   - lupin_cli.agy_inbox.listener.main@d027381c41
   - lupin_cli.agy_inbox.reader.read_mark@876d9b25b9
@@ -25,6 +25,8 @@ A polled mailbox for a planner process that is not a fleet seat. A seat sends to
 - `reader.main` prints the entries newer than the saved mark, then moves the mark to the newest one printed. `--peek` leaves the mark alone.
 - `new_entries` skips a last line with no newline, and reports a line that does not parse on stderr.
 - `read_mark` and `write_mark` keep the mark in `~/.lupin/agy-inbox.last-read`. The write is atomic.
+
+- A server that stays down does not stop the listener. It retries with the shared capped wait until the server is back. Ten refused logins (401 or 403) without a connect in between do stop it, so a wrong password cannot keep locking the hook account.
 
 ## Don't
 - Don't use an 8-hex tag. The letter prefix keeps any seat's own listener from acting on it.
