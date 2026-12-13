@@ -121,6 +121,7 @@ Drafted from the symbol index built at lupin `a7f2af593` (7,240 public symbols, 
 - [[v2-eval-corpus-and-records]] — the v2 eval harness's corpus loading, seeded sampling and readers of one answered request. `scripts` (v2_eval)
 - [[typed-reply-scripts]] — the offline test of predicting the words typed into a multiple-choice field: predict, score by kind, and the judge sample. `scripts` (typed_reply_test, typed_reply_score, typed_reply_judge_sample)
 - [[test-made-row-scripts]] — the check that fails a dev-database test run leaving test-account rows, its run lock, and the backed-up cleanup of rows tests already left. `scripts` (test_row_growth, cleanup_test_made_rows)
+- [[judge-revalidation-check]] — the daily check that files a row when an untested class of the answer judge has enough new answers to validate again. `scripts` (judge_revalidation_check)
 - [[model-training]] — PEFT training, XML prompt generation and validation, quantization. `cosa.training`, `cosa.research`
 
 ## Web client
@@ -502,7 +503,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[iterative-debugging-agent]] — the agent that asks an LLM to fix code that failed, runs the fix, and reports whether it worked. `cosa.agents` (iterative_debugging_agent), `cosa.agents.agent_base`
 - [[runtime-argument-expeditor]] — finding the arguments a voice command left out, asking the user for them, and returning a complete args dict. `cosa.agents.runtime_argument_expeditor` (expeditor, agent_registry, cli_help)
 - [[prediction-engine]] — guessing how the user will answer a notification, showing the guess as a hint, and logging the real answer to measure accuracy. `cosa.agents.prediction_engine`
-- [[prediction-borrowed-pieces]] — blank-case rule, category classifier and decision embedding store that the forecaster kept. `cosa.agents` (prediction_engine)
+- [[prediction-borrowed-pieces]] — blank-case rule, category classifier and decision embedding store that the forecaster kept, and the script that re-categorises stored cases with the whole-word rule. `cosa.agents` (prediction_engine), `scripts` (recategorise_prediction_decisions)
 - [[prediction-episode-view]] — the ask-time record the principle learner reads, with its pool, history, fields and links. `cosa.agents` (prediction_engine.episode_view, history_context_rebuild)
 - [[prediction-exposure-rules]] — the pure rules that class a final answer as unaided, switched or exposed, and the review-card marker. `cosa.agents` (prediction_engine.exposure, review_card)
 - [[principle-retrieval]] — fetching the principles that apply to one ask as of its moment, and the prompt block and card features. `cosa.agents` (prediction_engine.principle_retrieval, principle_features)
