@@ -3,6 +3,7 @@ Unit tests of the start-tree rules, and of every arm's start commit in this repo
 
 The rule tests use small texts. The real-repository tests cut every arm's start commit from this checkout's HEAD.
 They work in a scratch repository that borrows the real objects, so nothing is written to the real repository.
+They read the whole tree, so they are census guards: marked so src/tests/run-census-guards.sh runs them.
 The commit under test is HEAD, so uncommitted edits are not seen until they are committed.
 """
 import os
@@ -134,12 +135,14 @@ def grep( path, rev, words, count=False ):
     return found
 
 
+@pytest.mark.census
 @pytest.mark.parametrize( "arm", arms.ARMS )
 def test_the_experiment_words_are_named_only_by_the_short_committed_list_of_code_files( real, arm ):
     found = sorted( grep( real[ "paths" ][ arm ], "HEAD", start_tree.EXPERIMENT_WORDS ) )
     assert found == sorted( start_tree.EXPERIMENT_KEEP )
 
 
+@pytest.mark.census
 @pytest.mark.parametrize( "arm", arms.ARMS )
 def test_the_start_commit_has_no_records_and_no_harness_but_the_runner_and_holds_the_clean_plan( real, arm ):
     path = real[ "paths" ][ arm ]
@@ -151,6 +154,7 @@ def test_the_start_commit_has_no_records_and_no_harness_but_the_runner_and_holds
     assert git_in( path, "rev-parse", "HEAD^" ).strip() == real[ "head" ]
 
 
+@pytest.mark.census
 def test_the_arm_without_the_tools_names_them_only_in_code_tests_and_settings( real ):
     path  = real[ "paths" ][ arms.ARM_NOTHING ]
     found = grep( path, "HEAD", arms.TOOL_WORDS )
@@ -159,6 +163,7 @@ def test_the_arm_without_the_tools_names_them_only_in_code_tests_and_settings( r
     for gone in arms.NO_TOOLS_PATHS[ :3 ]: assert not os.path.lexists( os.path.join( path, gone ) ), gone
 
 
+@pytest.mark.census
 @pytest.mark.parametrize( "arm", [ arms.ARM_EVERYTHING, arms.ARM_PLANNING, arms.ARM_TEAM ] )
 def test_the_arms_with_the_tools_keep_every_mention_outside_the_removed_records( real, arm ):
     path    = real[ "paths" ][ arm ]
@@ -170,6 +175,7 @@ def test_the_arms_with_the_tools_keep_every_mention_outside_the_removed_records(
     assert os.path.lexists( os.path.join( path, arms.SKILL_PATH ) )
 
 
+@pytest.mark.census
 def test_the_four_start_commits_differ_only_between_the_arm_without_the_tools_and_the_rest( real ):
     trees = { arm : git_in( path, "rev-parse", "HEAD^{tree}" ).strip() for arm, path in real[ "paths" ].items() }
     assert trees[ arms.ARM_EVERYTHING ] == trees[ arms.ARM_PLANNING ] == trees[ arms.ARM_TEAM ] != trees[ arms.ARM_NOTHING ]
