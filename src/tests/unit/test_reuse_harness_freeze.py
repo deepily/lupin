@@ -120,7 +120,7 @@ def test_git_port_reads_the_file_as_the_commit_held_it_not_as_main_holds_it( rep
 
 def test_build_spec_reads_the_frozen_commit_and_not_the_tip_of_main( repo ):
     spec = freeze.build_spec( repo[ "git" ], "r1", "with", "model-x", repo[ "frozen" ][ :12 ], 12.5 )
-    assert spec == { "run_id" : "r1", "arm" : "with", "model_id" : "model-x", "server_commit" : repo[ "frozen" ], "cap_seat_hours" : 12.5,
+    assert spec == { "run_id" : "r1", "arm" : "with", "model_id" : "model-x", "server_commit" : repo[ "frozen" ], "cap_working_days" : 12.5,
                      "test_ids" : [ f"{freeze.TEST_DIR}/test_a.py::test_one", f"{freeze.TEST_DIR}/test_a.py::test_two" ] }
 
 

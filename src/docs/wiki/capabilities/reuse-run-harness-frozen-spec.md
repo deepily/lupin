@@ -5,7 +5,7 @@ pins:
   - lupin_mcp.reuse_harness.freeze.feature_ids@e85d28121f
   - lupin_mcp.reuse_harness.freeze.collect_tests@80b38659f6
   - lupin_mcp.reuse_harness.freeze.check_feature_map@95d745bad4
-  - lupin_mcp.reuse_harness.freeze.build_spec@b5553fcebb
+  - lupin_mcp.reuse_harness.freeze.build_spec@2e87517aaf
   - lupin_mcp.reuse_harness.gitrepo.GitRepo@9ea9104ce4
   - lupin_mcp.reuse_harness.gitrepo.GitRepo.resolve@9ebbe77b9f
   - lupin_mcp.reuse_harness.gitrepo.GitRepo.is_ancestor@ee333aff62

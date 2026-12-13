@@ -5,8 +5,9 @@ pins:
   - lupin_mcp.reuse_harness.arms.build_session_config@5288cd90e4
   - lupin_mcp.reuse_harness.arms.verify_arm@25226f86a8
   - lupin_mcp.reuse_harness.errors.HarnessError@4673bfbe26
-  - lupin_mcp.reuse_harness.run.run_one@aeca06d03e
-  - lupin_mcp.reuse_harness.run.check_spec@6e70cb38b6
+  - lupin_mcp.reuse_harness.run.run_one@361dd46400
+  - lupin_mcp.reuse_harness.run.check_spec@2b564f152f
+  - lupin_mcp.reuse_harness.run.split_tests@eae463d77e
   - lupin_mcp.reuse_harness.run.db_name@dc02553094
   - lupin_mcp.reuse_harness.run.container_name@ecf0d7e0ca
   - lupin_mcp.reuse_harness.run.check_worktree@6ca7553cbb
@@ -25,14 +26,13 @@ pins:
 - `verify_arm` calls each surface through the session port before any work. The arm without the tools must be refused on all four, or the run stops with `SURFACE_REACHABLE`. The arm with them must reach all four, or it stops with `SURFACE_MISSING`. It asks the session, and does not read the configuration back. The arm labels are the two strings in the frozen duplicate-check configuration's scrub list, so the blindness census covers what the harness writes.
 
 ## Stop and logs
-- The session works in slices. Each slice is told the seat hours left under the cap and is followed by one test run, which is the verdict.
-- The run stops at the first verdict where every test passes (`all_pass`). If not, a pilot stops at its guard (`guard_working_days`). A scored run stops when seat hours reach the cap (`cap`). Otherwise it stops when the session says it has finished (`session_ended`). `all_pass` wins over the cap or guard.
-- A slice that uses no seat hours and has not finished fails `NO_PROGRESS`, because the loop would never end.
-- One log record per verdict names the run, arm label, model id, server commit, seat hours and pass count. It also carries the measurements of [[reuse-run-harness-measure]]. One stop record follows.
-- The result is `{ run, passing_tests, pass_rate, client_builds, stop, seat_hours, pilot }` plus the measurements. The scorer reads the first three and `client_builds`.
+- The session works in slices. Each slice is told the working hours left under the cap, or the pilot's guard, whatever the seats. One test run, the verdict, follows. A slice with no seat hours that has not finished fails `NO_PROGRESS`.
+- The run stops at the first verdict where every test passes (`all_pass`). If not, a pilot stops at its guard (`guard_working_days`). A scored run stops when its working days reach the cap (`cap`). Seat hours are still logged, but do not move the cap. Otherwise it stops when the session says it has finished (`session_ended`). `all_pass` wins over the cap or guard.
+- Only `SCORED_FILE`, `test_notifications.py`, is scored (Rick, 12 December 2026); `split_tests` splits ids by file. `all_pass` still needs every host test, and `run_one` refuses a spec with no scored test.
+- A verdict record names the run, arm label, model id, server commit, seat hours, `passing_tests` of `total_tests` and `host_passing_tests` of `host_tests`. It carries the measurements of [[reuse-run-harness-measure]]; a stop record follows. The result adds `pass_rate`, `scored_tests`, `client_builds`, `stop` and `pilot`.
 
 ## Inputs and ports
-- The spec holds `run_id`, `arm`, `model_id`, `server_commit`, `cap_seat_hours` and `test_ids`. `check_spec` refuses a missing key, an empty text field, a cap of zero or less, and an empty or repeated test list. A cap of `None` is the pilot. The test ids come from the frozen build. The ports (`worktree`, `server`, `session`, `tests`, `log`) are listed in the module docstring of `run.py`. The order is: tree, server and database, fresh check, sender key seeded, session bound, arm proof, slices.
+- The spec holds `run_id`, `arm`, `model_id`, `server_commit`, `cap_working_days` and `test_ids`. `check_spec` refuses a missing key, an empty text field, a cap of zero or less, and an empty or repeated test list. A cap of `None` is the pilot. The test ids come from the frozen build. The ports (`worktree`, `server`, `session`, `tests`, `log`) are listed in the module docstring of `run.py`. The order is: tree, server and database, fresh check, sender key seeded, session bound, arm proof, slices.
 
 ## Don't
 - Don't read `with` or `without` from a log. Use the arm label.

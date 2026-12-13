@@ -72,7 +72,7 @@ def argv_of( host_repo, *extra ):
 def test_host_spec_holds_the_host_tests_alone_and_starts_no_session( host_repo ):
     spec = host_check.host_spec( gitrepo.GitRepo( str( host_repo[ "root" ] ) ), host_repo[ "commit" ][ :10 ], "hostcheck-x" )
     assert spec == { "run_id" : "hostcheck-x", "arm" : arms.ARM_WITH, "model_id" : host_check.NO_MODEL, "server_commit" : host_repo[ "commit" ],
-                     "cap_seat_hours" : None, "test_ids" : HOST_IDS }
+                     "cap_working_days" : None, "test_ids" : HOST_IDS }
 
 
 def test_host_spec_takes_a_commit_main_does_not_hold( host_repo ):

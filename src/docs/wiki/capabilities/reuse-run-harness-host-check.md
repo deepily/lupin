@@ -2,7 +2,7 @@
 capability: reuse-run-harness-host-check
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - lupin_mcp.reuse_harness.host_check.host_spec@8544a0d29c
+  - lupin_mcp.reuse_harness.host_check.host_spec@b5b6321cd0
   - lupin_mcp.reuse_harness.host_check.check@4ee156a173
   - lupin_mcp.reuse_harness.host_check.plan_text@3dffcdfc2f
   - lupin_mcp.reuse_harness.host_check.parse@34b80abac1

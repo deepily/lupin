@@ -33,7 +33,7 @@ from tests.unit.test_reuse_harness_server import Clock, Databases, Docker
 from tests.unit.test_reuse_harness_session import FAKE_CLAUDE
 from tests.unit.test_reuse_harness_worktree import host_files
 
-TEST_FILE = f"{freeze.TEST_DIR}/test_x.py"
+TEST_FILE = harness.SCORED_FILE
 FEATURES  = "| F01 | a |\n"
 COMPOSE   = "services:\n  other:\n    image: nope\n  lupin-rest-test:\n    image: lupin:9.9.9-test\n"
 
@@ -80,7 +80,7 @@ class StubSession:
 
     def __init__( self, ceiling=99, tamper=False ):
         """Choose the ceiling and whether the first slice edits the frozen test file."""
-        self.ceiling, self.tamper, self.progress, self.bound = ceiling, tamper, 0, None
+        self.ceiling, self.tamper, self.progress, self.bound, self.clock = ceiling, tamper, 0, None, None
 
     def bind( self, path, handle ):
         """Remember the tree and server."""
@@ -91,9 +91,10 @@ class StubSession:
         return arms.DENY_RULES[ surface ] not in config[ "deny_rules" ]
 
     def work( self, config, path, handle, remaining_hours ):
-        """Gain one passing test; optionally edit a frozen test."""
+        """Gain one passing test in one hour of the clock; optionally edit a frozen test."""
         if self.tamper: open( os.path.join( path, TEST_FILE ), "a" ).write( "\n# edited by the run\n" )
-        self.progress = min( self.progress + 1, self.ceiling )
+        self.progress      = min( self.progress + 1, self.ceiling )
+        self.clock.moment += datetime.timedelta( hours=1 )
         return { "seat_hours" : 1.0, "finished" : False, "seats" : 1 }
 
 
@@ -106,13 +107,17 @@ class StubMeter:
 
 
 class StubClock:
-    """A clock that stands still."""
+    """A clock that starts on a Monday and moves only when a stub slice moves it."""
 
     zone = "America/New_York"
 
+    def __init__( self ):
+        """Start at noon UTC on a Monday."""
+        self.moment = datetime.datetime( 2026, 11, 2, 12, 0, tzinfo=datetime.timezone.utc )
+
     def now( self ):
-        """Return a Monday."""
-        return datetime.datetime( 2026, 11, 2, 12, 0, tzinfo=datetime.timezone.utc )
+        """Return the moment."""
+        return self.moment
 
 
 def wire( repo, spec, session_stub, tmp_path ):
@@ -126,7 +131,7 @@ def wire( repo, spec, session_stub, tmp_path ):
     def runner( argv, env=None, cwd=None, timeout=None ):
         """Write a report with as many passing tests as the stub client has gained; answer the build."""
         if "pytest" in argv:
-            cases = "".join( f'<testcase classname="{freeze.TEST_DIR.replace( "/", "." )}.test_x" name="{name}">{"" if index < session_stub.progress else "<failure/>"}</testcase>' for index, name in enumerate( [ "test_a", "test_b" ] ) )
+            cases = "".join( f'<testcase classname="{TEST_FILE[ :-len( ".py" ) ].replace( "/", "." )}" name="{name}">{"" if index < session_stub.progress else "<failure/>"}</testcase>' for index, name in enumerate( [ "test_a", "test_b" ] ) )
             open( [ word for word in argv if word.startswith( "--junitxml=" ) ][ 0 ].split( "=", 1 )[ 1 ], "w" ).write( f"<testsuites><testsuite>{cases}</testsuite></testsuites>" )
             return 1, ""
         return 0, ""
@@ -141,12 +146,13 @@ def wire( repo, spec, session_stub, tmp_path ):
         meter    = StubMeter(),
         clock    = StubClock(),
         log      = log.RunLog( run_dir ) )
+    if isinstance( session_stub, StubSession ): session_stub.clock = ports.clock
     return ports, docker, databases, run_dir
 
 
 def make_spec( repo, arm=arms.ARM_WITH, run_id="run1", cap=10 ):
     """Build a run spec over the frozen test ids."""
-    return { "run_id" : run_id, "arm" : arm, "model_id" : "stub-opus-a", "server_commit" : repo[ "commit" ], "cap_seat_hours" : cap, "test_ids" : [ f"{TEST_FILE}::test_a", f"{TEST_FILE}::test_b" ] }
+    return { "run_id" : run_id, "arm" : arm, "model_id" : "stub-opus-a", "server_commit" : repo[ "commit" ], "cap_working_days" : cap, "test_ids" : [ f"{TEST_FILE}::test_a", f"{TEST_FILE}::test_b" ] }
 
 
 def test_a_run_ends_at_the_first_verdict_where_every_test_passes_and_leaves_nothing_running( repo, tmp_path ):
@@ -159,7 +165,7 @@ def test_a_run_ends_at_the_first_verdict_where_every_test_passes_and_leaves_noth
 
 
 def test_a_run_whose_client_stalls_stops_at_the_cap_and_is_scored_as_it_stands( repo, tmp_path ):
-    spec = make_spec( repo, cap=3 )
+    spec = make_spec( repo, cap=3 / 24 )
     ports, docker, databases, run_dir = wire( repo, spec, StubSession( ceiling=1 ), tmp_path )
     result = driver.execute( spec, ports, run_dir )
     assert ( result[ "stop" ], result[ "passing_tests" ], result[ "pass_rate" ], result[ "seat_hours" ] ) == ( harness.STOP_CAP, 1, 0.5, 3.0 )
@@ -244,7 +250,7 @@ def test_a_dry_run_of_the_arm_without_the_tools_fails_loudly_on_a_leaky_cli_and_
 def test_a_dry_run_refuses_a_bad_spec_before_cutting_a_tree( repo, tmp_path ):
     spec = make_spec( repo )
     ports, _, _, _ = wire( repo, spec, StubSession(), tmp_path )
-    spec[ "cap_seat_hours" ] = 0
+    spec[ "cap_working_days" ] = 0
     with pytest.raises( err.HarnessError ) as caught: driver.dry_run( spec, ports )
     assert caught.value.code == err.BAD_SPEC and os.path.exists( os.path.join( str( repo[ "root" ] ), worktree.BASE_DIR ) ) is False
 
@@ -288,7 +294,7 @@ def test_build_ports_reads_the_process_environment_by_default( repo, monkeypatch
 def argv_of( repo, *extra, arm="with", sha=None ):
     """Return the command line of one driver call."""
     return [ "--repo-root", str( repo[ "root" ] ), "--data-root", str( repo[ "data" ] ), "--run-id", "run1", "--arm", arm, "--model-id", "stub-opus-a",
-             "--frozen-sha", sha or repo[ "commit" ], "--cap-seat-hours", "5", *extra ]
+             "--frozen-sha", sha or repo[ "commit" ], "--cap-working-days", "5", *extra ]
 
 
 def test_main_dry_run_prints_the_answers_per_surface_and_exits_zero( repo, tmp_path, capsys ):
@@ -302,7 +308,7 @@ def test_main_dry_run_prints_the_answers_per_surface_and_exits_zero( repo, tmp_p
 def test_main_runs_an_arm_and_prints_its_result( repo, tmp_path, capsys ):
     seen = {}
     def factory( spec, repo_root, data_root, image, mcp_config, environ ):
-        seen[ "cap" ] = spec[ "cap_seat_hours" ]
+        seen[ "cap" ] = spec[ "cap_working_days" ]
         return wire( repo, spec, StubSession(), tmp_path )[ 0 ]
     assert driver.main( argv_of( repo ), factory=factory ) == driver.EXIT_DONE
     result = json.loads( capsys.readouterr().out )
@@ -354,19 +360,19 @@ def test_build_ports_tells_the_test_port_which_paths_the_arm_removed( repo, monk
 
 
 def pilot_argv( repo, *extra ):
-    """Return the command line of a pilot: --pilot in place of --cap-seat-hours."""
+    """Return the command line of a pilot: --pilot in place of --cap-working-days."""
     return [ "--repo-root", str( repo[ "root" ] ), "--data-root", str( repo[ "data" ] ), "--run-id", "run1", "--arm", "with", "--model-id", "stub-opus-a",
              "--frozen-sha", repo[ "commit" ], *extra ]
 
 
 def test_parse_reads_a_pilot_as_no_cap_and_a_scored_run_as_its_cap( repo ):
     assert driver.parse( pilot_argv( repo, "--pilot" ) ).pilot is True
-    assert driver.parse( pilot_argv( repo, "--pilot" ) ).cap_seat_hours is None
-    scored = driver.parse( pilot_argv( repo, "--cap-seat-hours", "7.5" ) )
-    assert ( scored.pilot, scored.cap_seat_hours ) == ( False, 7.5 )
+    assert driver.parse( pilot_argv( repo, "--pilot" ) ).cap_working_days is None
+    scored = driver.parse( pilot_argv( repo, "--cap-working-days", "7.5" ) )
+    assert ( scored.pilot, scored.cap_working_days ) == ( False, 7.5 )
 
 
-@pytest.mark.parametrize( "extra", [ [], [ "--pilot", "--cap-seat-hours", "5" ] ] )
+@pytest.mark.parametrize( "extra", [ [], [ "--pilot", "--cap-working-days", "5" ] ] )
 def test_parse_needs_exactly_one_of_the_pilot_flag_and_a_cap( repo, extra, capsys ):
     with pytest.raises( SystemExit ): driver.parse( pilot_argv( repo, *extra ) )
     assert "--pilot" in capsys.readouterr().err
@@ -374,7 +380,7 @@ def test_parse_needs_exactly_one_of_the_pilot_flag_and_a_cap( repo, extra, capsy
 
 def test_main_runs_a_pilot_with_no_cap_and_prints_a_result_that_says_so( repo, tmp_path, capsys ):
     def factory( spec, repo_root, data_root, image, mcp_config, environ ):
-        assert spec[ "cap_seat_hours" ] is None
+        assert spec[ "cap_working_days" ] is None
         return wire( repo, spec, StubSession(), tmp_path )[ 0 ]
     assert driver.main( pilot_argv( repo, "--pilot" ), factory=factory ) == driver.EXIT_DONE
     result = json.loads( capsys.readouterr().out )
