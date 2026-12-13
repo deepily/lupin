@@ -16,6 +16,18 @@ Written 2026-09-30 for Rick's PR broadcast `0375db54`. At the time of writing, `
 **Timers from the 09-30 skeleton crew** (these clean themselves up; nothing to fold in): `stop-poke-restore-20260930` (dev and test, 17:00 EDT) and `ratio-gate-reenable-20260930` (test, 12:46 EDT).
 **Not mine and uncommitted in the main tree** (left alone): the phase6b `action_required` PNG baseline (dirty since 09-22) and María's three `src/rnd/v0.2.1/` docs (kill-switch design, console-tee plan, cascade handoff).
 
+## 📚 Decisions log 2026-12-12 (Cheech 🌿 `7722ee7b`, reuse experiment; crew Clayton, Krishna, John, all reaped with mementos; times Eastern)
+
+- 2026-12-12 — **Reuse experiment, the arms** → **four arms, two first** (Rick, card and voice). The first pair is do everything (plan review, team, reuse tools) against do nothing. Planning with reuse tools and team with reuse tools follow later. The reuse tools always travel with the review and the team; only the do-nothing arm lacks them, `record_search` included.
+- 2026-12-12 — **How the roles run** → **real fleet seats** (Rick, by card). Runs can therefore message Rick and write to the board, and they use fleet seats.
+- 2026-12-12 — **What is scored** → **only `test_notifications.py`** (Rick, by card). The host tests must still pass. The Logout button belongs to the host, and the plan author may read the host's four pages and the files they load.
+- 2026-12-12 — **Run rules** → Cheech's rulings. The do-nothing arm is a real seat that cannot spawn or use the review and team skills. `Agent`, `Task` and `Workflow` are denied in every arm. There is no steward, and a pair interrupted by skeleton crew is void and repeated before scoring.
+- **Open for Rick, next ask 14 Dec 10:30** (row c9000a20; three cards timed out on 12 Dec):
+  - What a win decides, and what happens to the checker without one.
+  - How runs get through the night: leave the machine on, or build a resume.
+  - Whether a guard and a transcript check are enough isolation.
+  - Not yet asked: the fleet cap during a pair, who answers review decisions in a run, and how the two later arms are judged.
+
 ## 📚 Decisions log 2026-12-07 (Cheech 🌿 `19288caf`, model tiers, answer judge, reuse ledger, experiment wording; crew Krishna, Tiffany, Tiberius, Sam, Chloé, all reaped with verified mementos; times Eastern)
 
 - 2026-12-07 — **Self-respin model** → **log only** (Rick, by card). A self-restarted manager reports its running model beside the INI's manager model. It never writes `~/.claude/settings.json`. Landed d7e4dbddf.

@@ -8,6 +8,18 @@
 >
 > **Measure it, never quote this line**: `python3 -c "import io;n=len(io.open('history.md',encoding='utf-8').read());print(f'{n/4/1000:.1f}k tokens')"` · thresholds **17k WARNING · 19k CRITICAL · 25k limit**.
 
+## 2026.12.12 - Session 7722ee7b (Cheech 🌿, build manager; crew Clayton, Krishna, John, all reaped with mementos) | Reuse experiment: build plan round 4 and the four-arm design
+
+On wip-v0.2.6-2026.12.06-dev-to-test-integrations, last merge 83b557f0b. Not pushed. John reviewed every merge below.
+- **Build plan, round 4 (row c9000a20):** Clayton folded in Rick's rulings of the day and left no open questions. Merged as 61584c3b7 and 82e74b09c; census 2,638 passed. It is still a draft, not frozen.
+- **Four-arm design (row c9000a20):** Krishna wrote section 13 of the remediation plan, with 14 build steps. Merged as 83b557f0b; census 2,638 passed.
+- **Logout test line:** the old lookup matched two buttons and could not pass. John showed in Playwright that `.last` clicks the right one, against a stubbed server only.
+- **Build tickets:** the first nine build steps are filed as four rows (a77992d2, 76fb5bce, a7fec896, d8f89100). All four wait for Rick's approval, so nothing is built.
+- **Not merged:** a reviewed wording fix, 3f7960530, pinned at `refs/keep/cheech/four-arm-wording-3f7960530`. Auto mode refused the merge command, and it was not retried. It goes in with Rick's answers.
+- **Waiting on Rick:** the design questions timed out at 17:13, 18:07 and 19:43. Next ask is 14 December at 10:30.
+- **Also:** reviewed Mr. Radio's changes, and wrote the joint status report and podcast for 11 December.
+- **Learned:** the spawner cuts a crew's trees from the main checkout's head, not from the run's own code. Krishna and John each confirmed it by trial.
+
 ## 2026.12.12 - Session ee4da420 (Mr. Radio 🦉, build manager, solo under skeleton crew) | Honest delivery answers, VM restart warning, workbench sync clean
 
 On wip-v0.2.6-2026.12.06-dev-to-test-integrations, ending at 016e707bc. Not pushed. Cheech reviewed every change.
