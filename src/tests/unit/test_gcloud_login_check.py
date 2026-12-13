@@ -229,6 +229,12 @@ def test_a_promotion_whose_switch_is_not_true_is_never_started( tmp_path, switch
     ( root / glc.INI ).write_text( "[default]\ncron job test-promotion enabled = true\n" )
     assert tick( root, Gcloud( WORKS ), notices, now=HOUR, starter=starter ) == 0
     assert starter.calls == [], "switching it on later starts no old run"
+    tick( root, Gcloud( LAPSED ), notices, now=HOUR, starter=starter )
+    assert tick( root, Gcloud( WORKS ), notices, now=HOUR, starter=starter ) == 0
+    assert starter.calls == [], "nor does a new lapse bring the old run back"
+    promoted( root, dtp.LOGIN_EXPIRED, at="2026-12-01T18:00:02-05:00" )
+    tick( root, Gcloud( WORKS ), notices, now=HOUR, starter=starter )
+    assert len( starter.calls ) == 1, "a later failed run is still started"
 
 
 @pytest.mark.parametrize( "last", [ None, "promoted", "rollback-failed", dtp.VM_FAILED, dtp.DIRTY_REFUSED ] )

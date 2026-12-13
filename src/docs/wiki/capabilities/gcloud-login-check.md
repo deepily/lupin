@@ -7,7 +7,7 @@ pins:
   - lupin_mcp.gcloud_login_check.tell@0bffd180ba
   - lupin_mcp.gcloud_login_check.promotion_failed_on_login@a42aa68b89
   - lupin_mcp.gcloud_login_check.start_promotion@a5e94f002e
-  - lupin_mcp.gcloud_login_check.rerun@bbb529cd88
+  - lupin_mcp.gcloud_login_check.rerun@da8a4ab644
   - lupin_mcp.gcloud_login_check.on_lapsed@d1e1d0547a
   - lupin_mcp.gcloud_login_check.on_works@a9f2c59af4
   - lupin_mcp.gcloud_login_check.main@c31c0b4785
@@ -27,7 +27,7 @@ pins:
 - `on_works` sends one all-clear when a lapse was announced. A failed all-clear keeps the lapse open, and `rerun` is still asked.
 
 ## Starting the promotion again
-- On every run with a working login, `rerun` reads `io/jobs/test-promotion/state.json`. It starts the promotion when that holds `waiting_for_login` or a last result of `gcloud-login-expired`, and `cron job test-promotion enabled` reads true. This job need not have seen the lapse. Each wait, and each failed run, is started once (`restarted_for`). A new lapse clears that, so it can start again. With the switch off nothing is started, then or later.
+- On every run with a working login, `rerun` reads `io/jobs/test-promotion/state.json`. It starts the promotion when that holds `waiting_for_login` or a last result of `gcloud-login-expired`, and `cron job test-promotion enabled` reads true. This job need not have seen the lapse. Each wait, and each failed run, is started once (`restarted_for`). A new lapse clears that, so it can start again. A run passed over with the switch off is kept in `switched_off_for`, which a lapse leaves alone. With the switch off nothing is started, then or later.
 - It starts it as Run now does (`job_service.run_now`). A held run lock, a refused start or a start that raises is tried on the next run.
 
 ## Exit codes
