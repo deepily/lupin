@@ -763,6 +763,46 @@ def default_fleet_gate( requested, config_fn=None, census_fn=None, respin_credit
         return None
 
 
+def _check_seat_tree( seat_tree, count, profile ):
+    """
+    Refuse a seat_tree that spawn_sessions cannot honour.
+
+    Requires:
+        - seat_tree is the argument as given; count the number of seats asked for
+        - profile is the run profile read for this spawn, or None
+
+    Ensures:
+        - returns None when count is 1, seat_tree is an existing directory and, under
+          a profile, the same directory as the profile's run tree
+
+    Raises:
+        - ValueError naming the cause otherwise. Per-seat trees exist so that no two
+          seats share a tree, so a count above 1 is refused
+    """
+    if count != 1:
+        raise ValueError( f"seat_tree seats exactly one session, {count} were asked for" )
+    if not os.path.isdir( seat_tree ):
+        raise ValueError( f"seat_tree {seat_tree!r} is not an existing directory" )
+    if profile is not None and os.path.realpath( seat_tree ) != profile[ "run_tree" ]:
+        raise run_profile_mod.RunProfileError(
+            f"run {profile[ 'run_id' ]}: seat_tree {seat_tree!r} is not the run tree {profile[ 'run_tree' ]!r}" )
+
+
+def _existing_tree_record( seat_tree ):
+    """
+    The provisioning record of a seat placed in an existing directory.
+
+    Requires:
+        - seat_tree passed _check_seat_tree
+
+    Ensures:
+        - returns the keys a provision_seat_worktree record has, status "existing" and
+          work_dir the directory's real path; nothing on disk is touched
+    """
+    return { "provisioned": False, "status": "existing", "work_dir": os.path.realpath( seat_tree ),
+             "drift_behind": None, "exit_code": None, "message": "the seat sits in an existing tree" }
+
+
 def spawn_sessions(
     count              : int,
     task_prompt        : str,
@@ -785,7 +825,8 @@ def spawn_sessions(
     runner             : Callable = default_runner,
     session_dir        : Path = SESSION_DIR,
     now_fn             : Callable = time.time,
-    run_profile        : Optional[ str ] = None
+    run_profile        : Optional[ str ] = None,
+    seat_tree          : Optional[ str ] = None
 ) -> Dict[ str, Any ]:
     """
     Spawn `count` headless reviewer sessions; record lineage to the manager's
@@ -840,6 +881,11 @@ def spawn_sessions(
           profile found only in the environment forbids spawning, or a tree cannot be
           made. Without a profile the command is the same as before, and the child's
           LUPIN_RUN_PROFILE is blank
+        - With `seat_tree`, the one seat sits in that existing directory: no tree is
+          made for it, its row says worktree_status "existing", and its command's
+          --work-dir names that directory. Raises ValueError, launching nothing, when
+          count is not 1, the directory does not exist, or a run profile names another
+          run tree. Without `seat_tree` nothing changes
         - Stamps `spawned_ts` (epoch seconds, from now_fn) on EVERY spawn record,
           persisted to the manifest. The roster reads it back as `age_seconds` to
           distinguish a child mid-boot from a child whose SessionStart died — both
@@ -884,6 +930,9 @@ def spawn_sessions(
         now_fn: injected clock (epoch seconds) stamped onto each spawn record
         run_profile: path of the run profile to apply. None reads LUPIN_RUN_PROFILE;
             a blank string applies none
+        seat_tree: an existing directory the one seat works in, instead of a tree of
+            its own. The reuse harness starts a run's first seat in the run's tree
+            this way (plan 13.2); its crew still get trees cut from that tree's head
 
     Returns:
         dict: spawn result roster
@@ -903,6 +952,8 @@ def spawn_sessions(
         if run_profile is None and not profile[ "may_spawn" ]:
             raise run_profile_mod.RunProfileError( f"run {profile[ 'run_id' ]} does not allow its seats to spawn" )
         model = run_profile_mod.seat_model( profile, model )
+    if seat_tree is not None:
+        _check_seat_tree( seat_tree, count, profile )
 
     # ── THE FLEET-WIDE CAP, RICK'S THREE RULINGS, ENFORCED HERE ──────────────────
     #
@@ -1103,9 +1154,12 @@ def spawn_sessions(
             session_name = f"{base}-{n}"
             used.add( session_name )
             if dry_run: break
+            if seat_tree is not None:
+                seat_provisioning = _existing_tree_record( seat_tree )
+                break
             seat_provisioning = provision_seat_worktree( work_dir, session_name, base_tree=base_tree )
             if seat_provisioning[ "status" ] not in ( "occupied", "leftover" ): break
-        if base_tree is not None and not dry_run and seat_provisioning[ "status" ] != "created":
+        if base_tree is not None and not dry_run and seat_provisioning[ "status" ] not in ( "created", "existing" ):
             raise run_profile_mod.RunProfileError(
                 f"run {profile[ 'run_id' ]}: no tree for seat {session_name} from {base_tree} "
                 f"({seat_provisioning[ 'status' ]}: {seat_provisioning[ 'message' ]})" )
@@ -1144,7 +1198,9 @@ def spawn_sessions(
         # run of the unit tier would leave a `lupin-wt-cc-<role>-<mgr>-1` tree behind on
         # the box, forever, one per run. Found by reading what the existing tests do
         # before this landed, not by watching the trees pile up.
-        if dry_run:
+        if dry_run and seat_tree is not None:
+            seat_provisioning = _existing_tree_record( seat_tree )
+        elif dry_run:
             seat_provisioning = { "provisioned": False, "status": "dry_run", "work_dir": None,
                                   "drift_behind": None, "exit_code": None,
                                   "message": "dry run - no worktree provisioned" }

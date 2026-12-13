@@ -97,6 +97,9 @@ class StubSession:
         self.clock.moment += datetime.timedelta( hours=1 )
         return { "seat_hours" : 1.0, "finished" : False, "seats" : 1 }
 
+    def close( self ):
+        """Dismiss nothing: the stand-in starts no seat."""
+
 
 class StubMeter:
     """A meter that reports fixed figures."""
@@ -272,9 +275,27 @@ def test_build_ports_shares_one_key_makes_the_run_folder_and_starts_nothing( rep
     monkeypatch.setenv( "LUPIN_TEST_DB_PASSWORD", "pw" )
     spec  = make_spec( repo )
     ports = driver.build_ports( spec, str( repo[ "root" ] ), str( repo[ "data" ] ), "lupin:img", mcp_config="/cfg/mcp.json", environ={ "PATH" : "/bin" }, zone="America/New_York" )
-    assert ports.server.sender_key == ports.tests.notify_api_key == ports.session.notify_api_key and ports.server.sender_key.startswith( "ck_live_" )
-    assert ports.session.mcp_config == "/cfg/mcp.json" and ports.server.environ[ "JWT_SECRET_KEY" ] and ports.server.image == "lupin:img"
-    assert os.path.isdir( os.path.join( driver.run_dir_of( str( repo[ "data" ] ), spec ), "reports" ) ) and ports.tests.commit == repo[ "commit" ]
+    assert ports.server.sender_key == ports.tests.notify_api_key == ports.session.probes.notify_api_key and ports.server.sender_key.startswith( "ck_live_" )
+    assert ports.session.probes.mcp_config == "/cfg/mcp.json" and ports.server.environ[ "JWT_SECRET_KEY" ] and ports.server.image == "lupin:img"
+    run_dir = driver.run_dir_of( str( repo[ "data" ] ), spec )
+    assert os.path.isdir( os.path.join( run_dir, "reports" ) ) and ports.tests.commit == repo[ "commit" ]
+
+
+def test_build_ports_drives_real_fleet_seats_with_the_profile_outside_every_tree( repo, monkeypatch ):
+    """
+    Every arm's seats are real fleet seats (Rick's ruling of 12 December, section 13.2).
+
+    The profile is written only when the first seat starts.
+    """
+    monkeypatch.setenv( "LUPIN_TEST_DB_USER", "tester" )
+    monkeypatch.setenv( "LUPIN_TEST_DB_PASSWORD", "pw" )
+    spec  = make_spec( repo )
+    ports = driver.build_ports( spec, str( repo[ "root" ] ), str( repo[ "data" ] ), "i", environ={ "PATH" : "/bin" }, zone="America/New_York" )
+    run_dir = driver.run_dir_of( str( repo[ "data" ] ), spec )
+    assert isinstance( ports.session, session.FleetSessions ) and isinstance( ports.session.probes, session.Sessions )
+    assert ports.session.run_id == spec[ "run_id" ] and ports.session.brief == session.BRIEFS[ spec[ "arm" ] ]
+    assert ports.session.profile_path == os.path.join( run_dir, driver.PROFILE_FILE ) and not os.path.exists( ports.session.profile_path )
+    assert ports.session.fleet.script_path == os.path.join( str( repo[ "root" ] ), driver.LAUNCHER )
 
 
 def test_build_ports_keeps_a_jwt_secret_the_environment_already_has( repo, monkeypatch ):

@@ -142,6 +142,7 @@ class StubSession:
         self.budgets      = []
         self.bound        = None
         self.require_bind = require_bind
+        self.closes       = 0
 
     def bind( self, path, handle ):
         """Remember the worktree and server the sessions are tied to."""
@@ -160,6 +161,10 @@ class StubSession:
         self.budgets.append( remaining_hours )
         if self.clock is not None: self.clock.moment += datetime.timedelta( hours=self.hours )
         return { "seat_hours" : self.hours, "finished" : self.finish_after is not None and self.slices >= self.finish_after, "seats" : self.seats }
+
+    def close( self ):
+        """Count the calls that dismiss the seats."""
+        self.closes += 1
 
 
 class StubTests:
@@ -750,6 +755,49 @@ def test_the_database_is_dropped_when_the_run_fails_after_it_started():
     with pytest.raises( err.HarnessError ):
         harness.run_one( spec(), ports )
     assert ports.server.dbs == {} and ports.server.history[ -1 ] == ( "stop", harness.db_name( "pair01-a" ) )
+
+
+class ClosingServer( StubServer ):
+    """A server that records how many times the session's seats were closed when it was stopped."""
+
+    def __init__( self, session ):
+        """Remember the session whose closes are read at the stop."""
+        super().__init__()
+        self.session        = session
+        self.closes_at_stop = None
+
+    def stop( self, handle ):
+        """Read the closes, then stop."""
+        self.closes_at_stop = self.session.closes
+        super().stop( handle )
+
+
+@pytest.mark.parametrize( "hours", [ 1.0, 0.0 ] )
+def test_the_seats_are_closed_before_the_server_stops_after_a_pass_and_after_a_failure( hours ):
+    """
+    A seat left running after its run would keep working on a tree no one tests.
+
+    A slice of 0.0 hours fails the run with NO_PROGRESS.
+    """
+    session = StubSession( per_slice=4, hours=hours )
+    ports   = Ports( session=session, server=ClosingServer( session ) )
+    if hours:
+        assert harness.run_one( spec(), ports )[ "stop" ] == harness.STOP_ALL_PASS
+    else:
+        with pytest.raises( err.HarnessError ):
+            harness.run_one( spec(), ports )
+    assert ports.server.closes_at_stop == 1 and session.closes == 1 and ports.server.dbs == {}
+
+
+def test_the_server_is_stopped_even_when_closing_the_seats_fails():
+    """A dismissal that fails still drops the database, and its error is the one raised."""
+    ports = Ports( per_slice=4 )
+    def fail():
+        raise err.HarnessError( err.SEAT_FAILED, "stub" )
+    ports.session.close = fail
+    with pytest.raises( err.HarnessError ) as raised:
+        harness.run_one( spec(), ports )
+    assert raised.value.code == err.SEAT_FAILED and ports.server.dbs == {}
 
 
 def test_a_database_that_already_holds_rows_is_refused_before_any_work():

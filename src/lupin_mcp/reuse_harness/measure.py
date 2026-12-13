@@ -10,7 +10,11 @@ The harness cannot pause a run and cannot know which hours the host was off, so 
 Named limits, each stated again where the figure is logged:
 - peak memory of the harness's own commands is the largest single process, not the sum of processes that overlap;
 - the server container is sampled at each verdict, so its peak is the largest sample, not a continuous reading;
-- peak seats is the session plus the most subagent calls seen in one assistant message, so a subagent running in the background across messages is not counted.
+- peak seats of a headless session is the session plus the most subagent calls seen in one assistant message, so a subagent running in the background across messages is not counted;
+- the seats of a fleet run are sampled from the live session records every poll, so a seat that lived between two samples is not seen, and each count holds until the next sample.
+
+A fleet run's seats are real fleet seats (plan 3, section 13.2): the run's first seat and every seat whose spawned_by leads back to it.
+Every reply in their transcripts must name the run's pinned model (section 13.5).
 """
 import datetime
 import re
@@ -24,11 +28,14 @@ SECONDS_PER_DAY    = 86400
 KB_TO_BYTES        = 1024
 FIRST_WEEKEND_DAY  = 5
 AGENT_TOOLS        = ( "Agent", "Task" )
+# Claude Code writes this in place of a model id on a message no model produced, such as an API error. It is not a reply.
+SYNTHETIC_MODEL    = "<synthetic>"
 # Printed in each stop record, so a reader of the log sees how its figures were measured without opening the code.
 NOTES              = ( "a working day is Monday to Friday in working_zone; nights count and only the weekend is taken out",
                        "peak_rss_bytes is the largest single finished child of the harness, not a sum of overlapping processes",
                        "server_peak_rss_bytes and server_peak_cpu_percent are the largest of the samples taken at each verdict",
-                       "peak_seats is a lower bound: the session plus the most Agent or Task calls in one message, and a slice cut off by its time limit counts only what it printed" )
+                       "under a headless session, peak_seats is a lower bound: the session plus the most Agent or Task calls in one message, and a slice cut off by its time limit counts only what it printed",
+                       "under fleet seats, peak_seats and seat_hours come from samples of the run's live seats; each count holds until the next sample, so a seat that lived between two samples is not seen" )
 UNIT_BYTES         = { "B" : 1, "kB" : 1000, "KiB" : 1024, "MB" : 1000 ** 2, "MiB" : 1024 ** 2, "GB" : 1000 ** 3, "GiB" : 1024 ** 3, "TiB" : 1024 ** 4 }
 STATS_PATTERN      = re.compile( r"^\s*([0-9.]+)\s*([A-Za-z]+)\s*/.*\|\s*([0-9.]+)%\s*$" )
 
@@ -139,3 +146,115 @@ class Clock:
     def now( self ):
         """Return the current moment as a timezone-aware UTC datetime."""
         return datetime.datetime.now( datetime.timezone.utc )
+
+
+def run_seats( records, root_id ):
+    """
+    Find the seats of one run among the live session records.
+
+    Requires:
+        - records are session records (bridges), each with spawned_by when a manager started it, and all_ids: every id the
+          record answers to, as session_bridge.build_live_bridge_index gives them
+        - root_id is the id the run's first seat was spawned under, the run id
+
+    Ensures:
+        - returns [ ( depth, record ) ]: depth 1 for a record spawned by root_id, depth n + 1 for one spawned by any id of a depth-n seat
+        - sorted by depth, then in the order of records; a record is listed once
+        - a record whose spawned_by leads to no seat of the run is left out, so the live fleet is never counted
+    """
+    found, frontier, depth, taken = [], { root_id }, 0, set()
+    while frontier:
+        depth += 1
+        layer  = [ ( index, record ) for index, record in enumerate( records ) if index not in taken and record.get( "spawned_by" ) in frontier ]
+        taken.update( index for index, _ in layer )
+        found.extend( ( depth, record ) for _, record in layer )
+        frontier = set().union( *( record[ "all_ids" ] for _, record in layer ) )
+    return found
+
+
+def models_of( events ):
+    """
+    Read the model of every reply among a transcript's events.
+
+    Requires:
+        - events are the JSON objects of a session's transcript, as session.events_of reads them
+
+    Ensures:
+        - returns the model id of each assistant entry, in order; an entry with no model, one whose message is not an object and a SYNTHETIC_MODEL entry are skipped
+    """
+    found = []
+    for event in events:
+        message = event.get( "message" ) if event.get( "type" ) == "assistant" else None
+        model   = message.get( "model" ) if isinstance( message, dict ) else None
+        if model and model != SYNTHETIC_MODEL: found.append( model )
+    return found
+
+
+def check_models( transcripts, pinned ):
+    """
+    Refuse a run in which a seat replied with another model than the pinned one.
+
+    The pin is set in plan 3, section 13.5.
+
+    Requires:
+        - transcripts maps a seat's name to the events of its transcript; pinned is the run's model id
+
+    Ensures:
+        - returns the number of replies read, all from the pinned model
+
+    Raises:
+        - HarnessError MODEL_MISMATCH naming each seat and the other models it replied with
+    """
+    replies, wrong = 0, {}
+    for seat, events in transcripts.items():
+        models   = models_of( events )
+        replies += len( models )
+        others   = sorted( set( models ) - { pinned } )
+        if others: wrong[ seat ] = others
+    if wrong: raise err.HarnessError( err.MODEL_MISMATCH, f"the run pins {pinned!r}, and these seats replied with other models: {wrong}" )
+    return replies
+
+
+class CrewMeter:
+    """
+    Seat-hours and peak seats of a crew, from samples of how many of its seats are live.
+
+    Each count holds from its sample until the next one, so the samples are summed as steps, never interpolated.
+    """
+
+    def __init__( self ):
+        """
+        Start with nothing sampled.
+
+        Ensures:
+            - seat_seconds is 0, peak is 0, and no sample is held
+        """
+        self.seat_seconds = 0.0
+        self.peak         = 0
+        self.last         = None
+
+    def sample( self, at, seats ):
+        """
+        Record how many seats are live at a moment.
+
+        Requires:
+            - at is a monotonic clock reading in seconds; seats is a count of zero or more
+
+        Ensures:
+            - adds the time since the last sample times the last sample's count to seat_seconds
+            - peak is the largest count sampled so far
+
+        Raises:
+            - HarnessError BAD_SPEC if at is earlier than the last sample
+        """
+        if self.last is not None:
+            last_at, last_seats = self.last
+            if at < last_at: raise err.HarnessError( err.BAD_SPEC, f"a crew sample at {at} came before the last one at {last_at}" )
+            self.seat_seconds += ( at - last_at ) * last_seats
+        self.last = ( at, seats )
+        self.peak = max( self.peak, seats )
+
+    @property
+    def seat_hours( self ):
+        """Return seat_seconds in hours."""
+        return self.seat_seconds / 3600

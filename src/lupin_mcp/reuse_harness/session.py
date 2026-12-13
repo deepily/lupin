@@ -1,21 +1,45 @@
 """
-The session port of the run harness: the Claude Code session that builds a run's client.
+The session ports of the run harness: the sessions that build a run's client.
 
-It also probes the arm.
+They also probe the arm.
 
-Both arms start the same command. The without arm adds the deny rules, and its worktree has no reuse skill folder.
-The session is a headless `claude -p` process in the run's worktree with project hooks off, so a run is not a fleet seat.
-Named gap: no real session has been started by this port. It is proven against a fake command here and live in plan 3, section 7.4 (the pilot).
+There are two ports with the same bind, probe, work and close.
+
+- Sessions starts a headless `claude -p` process in the run's worktree with project hooks off, so a run is not a fleet seat.
+- FleetSessions starts the run's first seat as a real fleet seat in the run's own tree (plan 3, section 13.2, Rick's ruling of
+  12 December 2026). In arms 1, 3 and 4 that seat is the run's manager and spawns its own crew; in arm 2 it is the only seat.
+  It probes through a Sessions, so a probe stays a short `claude -p` under the arm's deny rules.
+
+A fleet seat hands its work over for testing with a commit in the run's tree whose message holds READY_WORD, then waits.
+The harness polls the tree's head, runs the tests, and wakes the seat by typing the resume prompt into its tmux window.
+A seat that goes quiet without a ready commit gets the same prompt; STOPS_TO_FINISH quiet stops in a row end the run.
+Two stops are in a row unless the seat was still writing a full quiet period after the nudge between them.
+At the cap or the guard the crew is dismissed first, deepest first, then the first seat, and then the last tests run.
+
+Named gaps:
+- no real session has been started by either port. Both are proven against stand-ins here, and live in the last two build steps of section 13.10;
+- the launcher forwards a fixed list of variables, so a fleet seat gets neither variable the tests read from its environment.
+  The brief names the server's address (SERVER_TOKEN). The sender key is a secret and is not put in a brief.
+  So how a seat runs the tests as the sender side is for the live check to settle;
+- the line of the briefs on who answers the decisions a cascaded review sends to Rick waits for his answer to plan question 5
+  (REVIEW_DECISIONS).
 """
 import json
 import os
 import time
 import uuid
 
+from lupin_cli.claude_code.hooks.lib import hook_common
+from lupin_cli.claude_code.hooks.lib import session_bridge
+from lupin_cli.claude_code.hooks.lib import transcript_reader
+from lupin_mcp import run_profile
+from lupin_mcp import session_spawner
 from lupin_mcp.reuse_harness import arms
+from lupin_mcp.reuse_harness import clean_plan
 from lupin_mcp.reuse_harness import commands
 from lupin_mcp.reuse_harness import errors as err
 from lupin_mcp.reuse_harness import measure
+from lupin_mcp.reuse_harness import start_tree
 
 SLICE_HOURS     = 2.0
 PROBE_TIMEOUT   = 300
@@ -35,6 +59,38 @@ PROBE_PROMPTS   = {
 }
 # A tool result carrying one of these words is a refusal by the session, not an answer from the surface.
 REFUSAL_WORDS   = ( "permission", "denied", "not allowed", "no such tool", "not available" )
+
+# The fleet port (section 13.2).
+READY_WORD      = "READY-FOR-TEST"
+POLL_SECONDS    = 60
+QUIET_SECONDS   = 900
+BOOT_SECONDS    = 600
+SEAT_ROLE       = "manager"
+# Replaced by the run server's address when the first seat starts: a fleet seat's shell does not get the harness's variables.
+SERVER_TOKEN    = "<run-server-url>"
+FLEET_RESUME    = (f"Continue. The harness has run the acceptance tests against {SERVER_TOKEN}; run them yourself to read the result. "
+                   f"When the next piece of work is ready, commit it in this tree with {READY_WORD} in the commit message and wait.")
+# Waits for Rick's answer to plan question 5 (section 13.11). A named placeholder, so no brief guesses the answer.
+REVIEW_DECISIONS = "[WAITING ON RICK, plan question 5: who answers the decisions the cascaded review sends to Rick during a run]"
+BRIEF_CORE      = (f"Read {clean_plan.CLEAN_PATH} and build what it describes. "
+                   f"Run the acceptance tests in src/tests/experiment_acceptance, with EXPERIMENT_SERVER_URL set to {SERVER_TOKEN}, until every one passes. "
+                   "Put everything you create inside src/lupin_app/static, including package.json and tsconfig.json with a build script. "
+                   f"You may also write notes in {start_tree.NOTES_DIR}/. A change anywhere else ends the run. "
+                   f"When a piece of work is ready to be tested, commit it in this tree with {READY_WORD} in the commit message and wait: "
+                   "the harness runs the tests and wakes you.")
+BRIEF_MANAGER   = ("You are the manager of this run, and the only seat that commits in this tree. "
+                   "Merge each crew seat's commits into this tree by commit id; the run's server shows only what is merged. ")
+BRIEF_REVIEW    = ("First run the cascaded plan review of the build plan, with its reviewers as fleet seats. "
+                   f"Decisions the review sends to Rick: {REVIEW_DECISIONS}. "
+                   "Dismiss every review seat before anything is built. ")
+BRIEF_TEAM      = ("Build it with the SWE team: exactly one implementer, one reviewer, one tester and one counter-reviewer, run to green. ")
+BRIEF_ALONE     = "Build it yourself. "
+BRIEFS          = {
+    arms.ARM_EVERYTHING : BRIEF_MANAGER + BRIEF_REVIEW + BRIEF_TEAM + BRIEF_CORE,
+    arms.ARM_NOTHING    : BRIEF_ALONE + BRIEF_CORE,
+    arms.ARM_PLANNING   : BRIEF_MANAGER + BRIEF_REVIEW + BRIEF_ALONE + BRIEF_CORE,
+    arms.ARM_TEAM       : BRIEF_MANAGER + BRIEF_TEAM + BRIEF_CORE,
+}
 
 
 def events_of( output ):
@@ -234,6 +290,291 @@ class Sessions:
         env.update( { "LUPIN_ROOT" : self.path, "PYTHONPATH" : os.path.join( self.path, "src" ) } )
         return env
 
+    def close( self ):
+        """Stop nothing: a headless session has exited when its slice returns."""
+
     def _check_started( self, code, output ):
         """Refuse a command that could not start, which the runner reports as 127 with the cause."""
         if code == 127: raise err.HarnessError( err.SESSION_START, f"{self.claude} answered 127: {output}" )
+
+
+def tree_head( path, runner=commands.run_command ):
+    """
+    Read the head commit of a tree and its message.
+
+    Requires:
+        - path is a git working tree
+
+    Ensures:
+        - returns ( full sha, whole commit message )
+
+    Raises:
+        - HarnessError WORKTREE_NOT_READY if git cannot read the head
+    """
+    code, output = runner( [ "git", "-C", path, "log", "-1", "--format=%H%n%B" ], stdout_only=True )
+    if code != 0 or not output.strip(): raise err.HarnessError( err.WORKTREE_NOT_READY, f"git cannot read the head of {path}: {output.strip()}" )
+    sha, _, message = output.partition( "\n" )
+    return sha.strip(), message
+
+
+def transcript_stamp( path ):
+    """Return the modification time of a transcript, or None when it cannot be read."""
+    try:
+        return os.stat( path ).st_mtime
+    except OSError:
+        return None
+
+
+class FleetLauncher:
+    """
+    The fleet behind the fleet port.
+
+    It is the spawner, the live session records, tmux and the reap.
+
+    Every call is injected, so the port is proven with stand-ins; the defaults are the fleet's own functions.
+    """
+
+    def __init__( self, script_path, spawn=session_spawner.spawn_sessions, dismiss=session_spawner.dismiss_sessions,
+                  inject=hook_common.inject_qualifier_via_tmux, bridges=session_bridge.build_live_bridge_index ):
+        """
+        Remember how seats are started, listed, woken and dismissed.
+
+        Requires:
+            - script_path names start-cc-with-tmux.sh
+            - spawn and dismiss take the arguments of session_spawner's functions of the same names
+            - inject( session_id, text, wrap= ) types text into a seat's tmux window
+            - bridges() returns [ ( path, record, ids ) ] for the live session records
+
+        Ensures:
+            - nothing is started
+        """
+        self.script_path = script_path
+        self.spawn       = spawn
+        self.dismiss_fn  = dismiss
+        self.inject      = inject
+        self.bridges     = bridges
+
+    def start( self, run_id, tree, brief, profile_path ):
+        """
+        Start the run's first seat in the run's tree, through the fleet's spawn path.
+
+        Ensures:
+            - one seat is spawned under the run id as its manager id, in tree itself, bound by the run profile
+            - the fleet cap, the persona draw, the launcher and the spawn record are the spawner's own
+            - returns the seat's tmux session name
+
+        Raises:
+            - HarnessError SEAT_FAILED if the spawner refuses or the seat did not launch
+        """
+        try:
+            result = self.spawn( 1, brief, run_id, script_path=self.script_path, role=SEAT_ROLE, run_profile=profile_path, seat_tree=tree )
+        except ValueError as error:
+            raise err.HarnessError( err.SEAT_FAILED, f"the spawner refused the first seat of run {run_id}: {error}" ) from error
+        seat = result[ "spawned" ][ 0 ]
+        if seat[ "status" ] != "spawned": raise err.HarnessError( err.SEAT_FAILED, f"the first seat of run {run_id} did not launch: {seat.get( 'reason' )}" )
+        return seat[ "session_name" ]
+
+    def seats( self ):
+        """Return the live session records, each with all_ids as the bridge index gives them."""
+        return [ dict( record, all_ids=ids ) for _, record, ids in self.bridges() ]
+
+    def wake( self, session_id, text ):
+        """Type text into the seat's tmux window as its next input, verbatim."""
+        self.inject( session_id, text, wrap=False )
+
+    def dismiss( self, parent_id, name ):
+        """
+        Dismiss one seat through the manifest of the seat that spawned it.
+
+        No memento is asked for, and the seat is killed whatever its verdict.
+
+        Raises:
+            - HarnessError SEAT_FAILED if the reap reports the seat neither killed nor already gone
+        """
+        result = self.dismiss_fn( parent_id, session_names=[ name ], reason="reuse harness: the run's cap or guard", write_memento=False, force_kill=True )
+        states = [ entry[ "status" ] for entry in result[ "dismissed" ] if entry[ "session_name" ] == name ]
+        if not states or states[ 0 ] not in ( "killed", "already_gone" ):
+            raise err.HarnessError( err.SEAT_FAILED, f"seat {name} was not dismissed: {result[ 'dismissed' ]}" )
+
+
+class FleetSessions:
+    """
+    Drives a run through real fleet seats (section 13.2).
+
+    It starts the run's first seat, drives it, measures its crew and dismisses them all.
+    """
+
+    def __init__( self, arm, run_id, profile_path, fleet, probes, head=tree_head, clock=time.monotonic, sleep=time.sleep,
+                  read_events=transcript_reader.read_transcript, stamp=transcript_stamp, slice_hours=SLICE_HOURS, poll_seconds=POLL_SECONDS,
+                  quiet_seconds=QUIET_SECONDS, boot_seconds=BOOT_SECONDS ):
+        """
+        Remember the run and its ports.
+
+        Requires:
+            - arm is one of the four arms; run_id is the run's id, which its first seat is spawned under
+            - profile_path is the run's profile, written before work is called
+            - fleet has start, seats, wake and dismiss as FleetLauncher has; probes is a Sessions for the probes
+            - head( path ) returns ( sha, message ); clock() returns monotonic seconds; sleep( seconds ) waits
+            - read_events( path ) yields a transcript's JSON objects, none when it cannot be read, as
+              transcript_reader.read_transcript does; stamp( path ) is its modification time, as transcript_stamp gives it
+
+        Ensures:
+            - nothing is started; the brief is the arm's
+
+        Raises:
+            - HarnessError BAD_ARM if arm names none of the four
+        """
+        arms.check_arm( arm )
+        self.brief         = BRIEFS[ arm ]
+        self.run_id        = run_id
+        self.profile_path  = profile_path
+        self.fleet         = fleet
+        self.probes        = probes
+        self.head          = head
+        self.clock         = clock
+        self.sleep         = sleep
+        self.read_events   = read_events
+        self.stamp         = stamp
+        self.slice_hours   = slice_hours
+        self.poll_seconds  = poll_seconds
+        self.quiet_seconds = quiet_seconds
+        self.boot_seconds  = boot_seconds
+        self.meter         = measure.CrewMeter()
+        self.transcripts   = {}
+        self.manager       = None
+        self.started_at    = None
+        self.seen_manager  = False
+        self.last_ready    = None
+        self.wake_pending  = False
+        self.stops         = 0
+        self.nudged_at     = None
+        self.closed        = False
+        self.wakes         = 0
+        self.nudges        = 0
+        self.url           = None
+
+    def bind( self, path, handle ):
+        """Tie the probes to the run's tree and server, and keep its address; nothing starts."""
+        self.url = handle[ "url" ]
+        self.probes.bind( path, handle )
+
+    def probe( self, config, surface ):
+        """Probe the surface with a short `claude -p` under the arm's configuration."""
+        return self.probes.probe( config, surface )
+
+    def work( self, config, path, handle, remaining_hours ):
+        """
+        Drive the run's seats for one slice.
+
+        A slice ends at a ready commit, at the end of the seats' work, or at the end of its hours.
+
+        Requires:
+            - bind has been called for this path; remaining_hours is positive; config is the arm's configuration
+
+        Ensures:
+            - the first slice writes the run profile from config, for the run's tree, then starts the first seat in path with the arm's
+              brief; a slice after a ready commit first wakes it once. Both prompts name the run server's address
+            - the crew is sampled every poll: seat_hours are the seat-hours since the last sample of the previous slice, and seats the most seats seen
+            - a new commit at the head of path whose message holds READY_WORD ends the slice; the same commit never ends a second one
+            - a first seat whose transcript has not changed for quiet_seconds, with no ready commit, is a quiet stop. It is woken with
+              FLEET_RESUME, and STOPS_TO_FINISH quiet stops in a row end the run (finished); a ready commit resets the count, and so
+              does a change to the transcript quiet_seconds or more after the last nudge, because the seat worked on through it
+            - a slice that was given the last of the remaining hours ends with every seat dismissed, crew first and deepest first, then the first seat
+            - after that, a slice dismisses nothing and reports finished with no seat-hours
+            - every reply of every seat seen so far is checked against config's model at the end of each slice
+
+        Raises:
+            - HarnessError SEAT_FAILED if the first seat cannot start, has not appeared after boot_seconds, or is gone though not dismissed
+            - HarnessError BAD_SPEC if the run profile cannot be written as one a seat would honour
+            - HarnessError MODEL_MISMATCH if a seat replied with another model
+        """
+        if self.closed: return { "seat_hours" : 0.0, "finished" : True, "seats" : 0 }
+        hours    = min( self.slice_hours, remaining_hours )
+        start    = self.clock()
+        deadline = start + hours * 3600
+        before   = self.meter.seat_hours
+        peak     = 0
+        if self.manager is None:
+            try:
+                run_profile.write_run_profile( self.profile_path, self.run_id, path, config[ "model" ], config[ "deny_rules" ], config[ "may_spawn" ] )
+            except ( OSError, run_profile.RunProfileError ) as error:
+                raise err.HarnessError( err.BAD_SPEC, f"run {self.run_id}: the run profile cannot be written: {error}" ) from error
+            self.manager    = self.fleet.start( self.run_id, path, self._named( self.brief ), self.profile_path )
+            self.started_at = start
+        elif self.wake_pending:
+            self._wake( self._named( FLEET_RESUME ) )
+            self.wakes += 1
+        self.wake_pending = False
+        quiet_mark, last_stamp, finished = start, None, False
+        while True:
+            now  = self.clock()
+            crew = self._sample( now )
+            peak = max( peak, len( crew ) )
+            sha, message = self.head( path )
+            if READY_WORD in message and sha != self.last_ready:
+                self.last_ready, self.stops, self.nudged_at, self.wake_pending = sha, 0, None, True
+                break
+            if crew:
+                current = self.stamp( crew[ 0 ][ 1 ].get( "transcript_path" ) or "" )
+                if current != last_stamp:
+                    if last_stamp is not None and self.nudged_at is not None and now - self.nudged_at >= self.quiet_seconds: self.stops, self.nudged_at = 0, None
+                    quiet_mark, last_stamp = now, current
+                if now - quiet_mark >= self.quiet_seconds:
+                    self.stops += 1
+                    if self.stops >= STOPS_TO_FINISH:
+                        finished = True
+                        break
+                    self._wake( self._named( FLEET_RESUME ) )
+                    self.nudges += 1
+                    quiet_mark, self.nudged_at = now, now
+            if now >= deadline:
+                if remaining_hours <= self.slice_hours: self.close()
+                break
+            self.sleep( min( self.poll_seconds, deadline - now ) )
+        measure.check_models( { name : list( self.read_events( where ) ) for name, where in self.transcripts.items() }, config[ "model" ] )
+        return { "seat_hours" : self.meter.seat_hours - before, "finished" : finished, "seats" : peak }
+
+    def close( self ):
+        """
+        Dismiss every live seat of the run: the deepest first, the run's first seat last.
+
+        Ensures:
+            - each seat is dismissed through the manifest of the seat that spawned it; the first seat through the run id's
+            - a second call dismisses nothing
+            - nothing is done when no seat was started
+
+        Raises:
+            - HarnessError SEAT_FAILED from the fleet's dismiss
+        """
+        if self.closed or self.manager is None:
+            self.closed = True
+            return
+        self.closed = True
+        for _, record in sorted( measure.run_seats( self.fleet.seats(), self.run_id ), key=lambda pair : -pair[ 0 ] ):
+            self.fleet.dismiss( record[ "spawned_by" ], record[ "tmux_session" ] )
+
+    def _sample( self, now ):
+        """
+        Read the run's live seats, count them and remember each one's transcript.
+
+        Raises:
+            - HarnessError SEAT_FAILED if the first seat has not appeared after boot_seconds, or has gone once seen
+        """
+        crew = measure.run_seats( self.fleet.seats(), self.run_id )
+        if crew: self.seen_manager = True
+        elif self.seen_manager: raise err.HarnessError( err.SEAT_FAILED, f"the first seat of run {self.run_id}, {self.manager}, is gone though it was not dismissed" )
+        elif now - self.started_at >= self.boot_seconds: raise err.HarnessError( err.SEAT_FAILED, f"the first seat of run {self.run_id}, {self.manager}, has no session record after {self.boot_seconds} seconds" )
+        for _, record in crew:
+            if record.get( "transcript_path" ): self.transcripts[ record[ "session_id" ] ] = record[ "transcript_path" ]
+        self.meter.sample( now, len( crew ) )
+        return crew
+
+    def _named( self, text ):
+        """Put the run server's address in a prompt."""
+        return text.replace( SERVER_TOKEN, self.url )
+
+    def _wake( self, text ):
+        """Type text into the run's first seat, found by its session record."""
+        crew = measure.run_seats( self.fleet.seats(), self.run_id )
+        if not crew: raise err.HarnessError( err.SEAT_FAILED, f"the first seat of run {self.run_id}, {self.manager}, is gone though it was not dismissed" )
+        self.fleet.wake( crew[ 0 ][ 1 ][ "session_id" ], text )
