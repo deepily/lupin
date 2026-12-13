@@ -1111,7 +1111,7 @@
       "enabled_key": "cron job test-promotion enabled",
       "catalog": "L31",
       "title": "Daily test promotion",
-      "description": "Each day this puts the newest merged build on the cloud test machine and runs a quick health check. It rolls back and files a task if the check fails, and returns the machine to the power state it found it in.",
+      "description": "Each day this puts the newest merged build on the cloud test machine and runs a quick health check. It first checks that this computer is signed in to the cloud account; when it is not, it waits, files one task and records no failure. It rolls back and files a task if the check fails, and returns the machine to the power state it found it in.",
       "owner": "mr-radio",
       "schedule": [
         {
@@ -1463,11 +1463,11 @@
       "enabled_key": "cron job gcloud-login-check enabled",
       "catalog": "L33",
       "title": "Cloud login check",
-      "description": "At start-up and every half hour this checks that this computer is still signed in to the cloud account. When it is not, it sends an urgent message naming the command that fixes it, and it sends an all-clear once the sign-in works again. It then restarts the daily test promotion if that failed for this reason and is switched on.",
+      "description": "At start-up and every 5 minutes this checks that this computer is still signed in to the cloud account. When it is not, it sends an urgent message naming the command that fixes it, and it sends an all-clear once the sign-in works again. It then starts the daily test promotion if that is waiting for the sign-in, or failed for this reason, and is switched on.",
       "owner": "mr-radio",
       "schedule": [
         {
-          "cron": "*/30 * * * *"
+          "cron": "*/5 * * * *"
         },
         {
           "after_boot_seconds": 300

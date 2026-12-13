@@ -535,7 +535,7 @@ def test_a_run_that_deploys_nothing_records_no_deploy_time( repo ):
 def test_a_second_run_on_the_same_sha_is_up_to_date_with_no_vm_call( repo ):
     _run( repo, Runner( **{ "vm-status": ( 0, "RUNNING" ), "run": ( 0, repo.old ) } ), Store() )
     runner = Runner()
-    assert _run( repo, runner, Store() ) == 0 and runner.calls == []
+    assert _run( repo, runner, Store() ) == 0 and runner.calls == [ "auth" ], "the login check and nothing else"
     assert js.read_summary( _folder( repo ) / "job-summary.json" )[ "last_attempt" ][ "mode" ] == dtp.UP_TO_DATE
 
 
@@ -726,7 +726,7 @@ def test_main_builds_the_vm_and_the_live_store_and_maps_reboot_to_boot( repo, mo
     monkeypatch.setattr( filing, "LiveStore", FakeLive )
     runner = Runner( **{ "vm-status": ( 0, "RUNNING" ), "run": ( 0, repo.new ) } )
     assert dtp.main( [ "--trigger", "reboot", "--owner", "someone" ], environ={ "LUPIN_ROOT": str( repo ) }, runner=runner, now=NOW, config=Config() ) == 0
-    assert len( built ) == 1 and runner.calls == [ "vm-status", "run" ]
+    assert len( built ) == 1 and runner.calls == [ "auth", "vm-status", "run" ]
     assert js.read_summary( _folder( repo ) / "job-summary.json" )[ "last_attempt" ][ "trigger" ] == "boot"
 
 
@@ -1109,7 +1109,7 @@ def test_a_failed_step_files_one_step_failed_row_and_stores_the_sha_as_promoted(
     record = js.read_summary( _folder( repo ) / "job-summary.json" )[ "last_attempt" ]
     assert ( record[ "outcome" ], record[ "stage" ], record[ "mode" ] ) == ( "failed", "deploy", dtp.PROMOTED_STEP_FAILED )
     runner = Runner()
-    assert _run( repo, runner, store ) == 0 and runner.calls == [ ], "the next run finds the sha already promoted"
+    assert _run( repo, runner, store ) == 0 and runner.calls == [ "auth" ], "the next run finds the sha already promoted"
 
 
 # ── the deploy writes recorded switch flips back (row c2eb0a11) ─────────
@@ -1214,3 +1214,61 @@ def test_a_reapply_that_keeps_failing_notifies_at_every_promotion( repo, sent_no
     for day in ( 1, 2, 3 ): _next_promotion( repo, day, FLIPS_FAILED )
     assert len( sent_notices ) == 3
     assert all( "FAILED, read-only file system" in notice[ 1 ] for notice in sent_notices )
+
+
+# ── the login gate (row cdf9619a) ────────────────────────────────────────
+
+LAPSED_ERR = "ERROR: (gcloud.auth.print-access-token) Reauthentication failed. cannot prompt during non-interactive execution."
+
+
+def gate_run( repo, runner, store, now=NOW, trigger="cron", check=False ):
+    """One run of the job on the repo's wip-x, with the given runner and store."""
+    return dtp.run( str( repo ), now, trigger, "wip-x", vm_of( runner, root=repo ), store, "mr radio", ZONE, check )
+
+
+def job_file( repo, name ):
+    return load_json_dict( repo / "io" / "jobs" / dtp.JOB / name )
+
+
+def test_a_lapsed_login_stops_the_run_before_the_vm_and_files_one_row( repo, capsys ):
+    folder = repo / "io" / "jobs" / dtp.JOB
+    folder.mkdir( parents=True )
+    before = { "last_attempt_at": "2026-11-13T19:00:00-05:00", "last_result": "promoted", "behind_since": "2026-11-13T19:00:00-05:00" }
+    ( folder / "state.json" ).write_text( json.dumps( before ) )
+    runner, store = Runner( auth=( 1, "", LAPSED_ERR ) ), Store()
+    assert gate_run( repo, runner, store ) == 0
+    assert runner.calls == [ "auth" ]
+    state = job_file( repo, "state.json" )
+    assert state == { **before, dtp.WAITING_KEY: js.iso_now( NOW ) }
+    assert not ( repo / dtp.FAILURE_DIR ).exists()
+    ( key, row ), = store.rows.items()
+    assert key == f"{dtp.KEY_PREFIX}login-expired-{state[ dtp.WAITING_KEY ][ :10 ]}"
+    assert "waits" in row[ "body" ] and "every 5 minutes" in row[ "body" ] and "gcloud auth login" in row[ "body" ]
+    summary = job_file( repo, "job-summary.json" )
+    assert ( summary[ "last_attempt" ][ "outcome" ], summary[ "last_attempt" ][ "mode" ], summary[ "consecutive_failures" ] ) == ( "skipped", "waiting-for-login", 0 )
+    assert "waiting-for-login" in capsys.readouterr().out
+
+
+def test_a_repeat_run_keeps_the_first_wait_and_the_one_row( repo, capsys ):
+    store = Store()
+    for later in ( datetime.timedelta( 0 ), datetime.timedelta( days=2 ) ):
+        assert gate_run( repo, Runner( auth=( 1, "", LAPSED_ERR ) ), store, now=NOW + later ) == 0
+    assert len( store.rows ) == 1
+    assert job_file( repo, "state.json" )[ dtp.WAITING_KEY ] == js.iso_now( NOW )
+    assert "Row already_filed" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize( "auth", [ ( 0, "token" ), ( 1, "", "Max retries exceeded" ) ] )
+def test_a_login_that_is_not_lapsed_clears_the_wait_and_runs( repo, auth ):
+    gate_run( repo, Runner( auth=( 1, "", LAPSED_ERR ) ), Store() )
+    runner = Runner( auth=auth, **{ "vm-status": ( 0, "RUNNING" ), "run": ( 0, repo.new + " stamp" ) } )
+    assert gate_run( repo, runner, Store(), trigger="hand" ) == 0
+    assert runner.calls == [ "auth", "vm-status", "run" ]
+    state = job_file( repo, "state.json" )
+    assert dtp.WAITING_KEY not in state and state[ "last_result" ] == dtp.UP_TO_DATE
+
+
+def test_a_check_asks_gcloud_nothing( repo ):
+    runner = Runner( auth=( 1, "", LAPSED_ERR ) )
+    assert gate_run( repo, runner, Store(), check=True ) == 0
+    assert runner.calls == []
