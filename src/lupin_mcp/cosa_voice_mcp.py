@@ -2986,7 +2986,7 @@ def spawn_sessions(
         persona_preference: str | list, an ordered chain ("Rio,Krishna,*" or a list) sent to each child as COSA_VOICE_PERSONA_CHAIN. SessionStart takes the first FREE name, then `*` takes anything free; exhausting the chain without `*` is a LOUD failure (persona-less child, never re-allocated); siblings take successive names.
         seed_memento: a PATH to a memento record (the child opens it) or the memento CONTENT as a blob, appended verbatim to the child's prompt, never read here. Truthy also arms the re-spin wake watch.
         dry_run: print the commands, do not launch
-        model: explicit model id (a tier name such as "opus", or a full id). Resolution: this param, INI `cc session spawn model <role>`, INI `cc session spawn model default`, then None (no `--model` flag: the child inherits the user default).
+        model: explicit model id (a tier name such as "opus", or a full id). Resolution: this param, INI `cc session spawn model <role>`, INI `cc session spawn model default`, then None (no `--model` flag: the child inherits the user default). In a seat of an experiment run (LUPIN_RUN_PROFILE set), the run profile's model is used, a different one is refused, and the profile's deny rules and run tree apply to every child.
 
     Returns:
         dict: { spawned:[{session_name, requested_role, status, model}], manager_persona, collection_topic, model } or {status:"error"}
@@ -3006,6 +3006,11 @@ def spawn_sessions(
     # explicit since 6 Dec 2026 (row e569ab55): `cc session spawn model manager`.
     spawn_models   = cfg[ "spawn_models" ]
     resolved_model = model or spawn_models.get( role ) or spawn_models.get( "default" )
+    # A seat of an experiment run is bound by its run profile (LUPIN_RUN_PROFILE): the
+    # profile's model wins over the INI keys, and only an explicit `model` is passed on,
+    # so the spawner can refuse one that differs. The INI keys stay as the live fleet reads them.
+    from lupin_mcp import run_profile
+    if run_profile.run_profile_path_from_env() is not None: resolved_model = model
     # Stamp the re-spin's fire time BEFORE the launch, not after it. The wake
     # check ignores any receipt older than `fired_at` — that guard is what stops
     # a self_respin's own pre-clear receipt from greening its successor. Taken

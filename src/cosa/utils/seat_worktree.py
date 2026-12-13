@@ -89,13 +89,14 @@ def _parse_keys( stdout ):
     return keys
 
 
-def provision_seat_worktree( main_root, seat_name, debug=False ):
+def provision_seat_worktree( main_root, seat_name, debug=False, base_tree=None ):
     """
     Ensure the seat named `seat_name` has a private worktree of `main_root`.
 
     Requires:
         - main_root is a repository path, or falsy
         - seat_name is the spawn's session name, or falsy
+        - base_tree is None, or a working tree of the same repository (a run's tree)
 
     Ensures:
         - returns a dict with keys: provisioned (bool), status (str), work_dir (str or
@@ -124,6 +125,9 @@ def provision_seat_worktree( main_root, seat_name, debug=False ):
           costs nothing (`git rev-list --count` is instant at any depth)
         - every other non-zero exit is reported as status "failed" and logged at
           `WARNING`, never silently swallowed
+        - with base_tree, the tree is new and cut from base_tree's current head; one
+          already at the seat's path is never reused but reported as status "leftover",
+          naming it in `leftover_tree`. A base_tree of another repository is "failed"
         - never raises, and never blocks a spawn
     """
     if not main_root or not seat_name:
@@ -144,7 +148,9 @@ def provision_seat_worktree( main_root, seat_name, debug=False ):
                  "message": f"no provisioning script at {script}" }
 
     try:
-        result = subprocess.run( [ "bash", script, str( main_root ), str( seat_name ) ],
+        argv   = [ "bash", script, str( main_root ), str( seat_name ) ]
+        if base_tree: argv += [ "--from", str( base_tree ) ]
+        result = subprocess.run( argv,
                                  capture_output=True, text=True, timeout=_TIMEOUT_SECS )
     except ( OSError, subprocess.SubprocessError ) as e:
         logger.warning( "seat worktree provisioning could not run for %s (seat %s): %r",
@@ -191,6 +197,13 @@ def provision_seat_worktree( main_root, seat_name, debug=False ):
         return { "provisioned": False, "status": "occupied", "work_dir": None,
                  "drift_behind": None, "exit_code": _EXIT_OK,
                  "occupied_tree": work_dir, "occupied_reason": keys.get( "OCCUPIED_REASON" ),
+                 "message": ( result.stdout or "" ).strip() }
+
+    # "leftover" (a run profile's fresh tree, plan 13.3): a tree is already at the seat's
+    # path. It is never reused, so nothing is provisioned and the caller tries the next slot.
+    if status == "leftover":
+        return { "provisioned": False, "status": "leftover", "work_dir": None,
+                 "drift_behind": None, "exit_code": _EXIT_OK, "leftover_tree": work_dir,
                  "message": ( result.stdout or "" ).strip() }
 
     return { "provisioned": status in ( "created", "reused" ), "status": status,

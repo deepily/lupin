@@ -36,6 +36,7 @@ from lupin_mcp import skeleton_crew
 from lupin_mcp import reap_memento
 from lupin_mcp import reap_branch
 from lupin_mcp import worker_voice_mode
+from lupin_mcp import run_profile as run_profile_mod
 from cosa.agents.shared import seat_teardown
 from lupin_cli.claude_code.hooks.lib.sessions_dir import sessions_dir, iter_bridge_paths
 from lupin_cli.claude_code.hooks.lib.persona_name_hold import write_name_holds
@@ -783,7 +784,8 @@ def spawn_sessions(
     model              : Optional[ str ] = None,
     runner             : Callable = default_runner,
     session_dir        : Path = SESSION_DIR,
-    now_fn             : Callable = time.time
+    now_fn             : Callable = time.time,
+    run_profile        : Optional[ str ] = None
 ) -> Dict[ str, Any ]:
     """
     Spawn `count` headless reviewer sessions; record lineage to the manager's
@@ -826,6 +828,18 @@ def spawn_sessions(
           flag is passed and the child inherits the user default (today's fail-open
           behavior). The resolved model is echoed on EVERY roster entry and at the
           top level (spawn-ack verification → verify-allocated-MODEL).
+        - Under a run profile (the `run_profile` path, else the LUPIN_RUN_PROFILE
+          variable; see `lupin_mcp.run_profile`): every child's command carries
+          `--model <the profile's model>` and `--settings` with the profile's deny
+          rules plus Agent, Task and Workflow; every child's environment carries the
+          profile's path, so a grandchild is bound by it too; seat names carry the run
+          id; each seat's tree is a new tree cut from the run tree's current head, and
+          a slot whose tree is left over from earlier is skipped, never reused. Every
+          tree is made before any child is launched. Raises ValueError, launching
+          nothing, when the profile cannot be read, another model was asked for, a
+          profile found only in the environment forbids spawning, or a tree cannot be
+          made. Without a profile the command is the same as before, and the child's
+          LUPIN_RUN_PROFILE is blank
         - Stamps `spawned_ts` (epoch seconds, from now_fn) on EVERY spawn record,
           persisted to the manifest. The roster reads it back as `age_seconds` to
           distinguish a child mid-boot from a child whose SessionStart died — both
@@ -834,7 +848,7 @@ def spawn_sessions(
         - Returns { spawned: [ {session_name, requested_role, status, model,
                     spawned_ts, ...} ], manager_session_id, collection_topic,
                     dry_run, requested, persona_preference, model }
-        - Never raises except the cap ValueError
+        - Never raises except the cap ValueError and the run profile refusals above
 
     Args:
         count: number of reviewers
@@ -868,6 +882,8 @@ def spawn_sessions(
         runner: injected subprocess runner
         session_dir: injected session/manifest directory
         now_fn: injected clock (epoch seconds) stamped onto each spawn record
+        run_profile: path of the run profile to apply. None reads LUPIN_RUN_PROFILE;
+            a blank string applies none
 
     Returns:
         dict: spawn result roster
@@ -876,6 +892,17 @@ def spawn_sessions(
         raise ValueError( f"count must be ≥ 1 (got {count})" )
     if count > spawn_cap:
         raise ValueError( f"count {count} exceeds spawn cap {spawn_cap}" )
+
+    # ── The run profile (plan 13.3, 13.5), checked before anything else is touched ──
+    # A profile named only by the environment belongs to the run this process is a seat
+    # of. One that forbids spawning refuses here as well as through the seat's deny rule,
+    # so a call that reaches this function some other way is still refused.
+    profile_path = run_profile if run_profile is not None else run_profile_mod.run_profile_path_from_env()
+    profile      = run_profile_mod.read_run_profile( profile_path ) if profile_path else None
+    if profile is not None:
+        if run_profile is None and not profile[ "may_spawn" ]:
+            raise run_profile_mod.RunProfileError( f"run {profile[ 'run_id' ]} does not allow its seats to spawn" )
+        model = run_profile_mod.seat_model( profile, model )
 
     # ── THE FLEET-WIDE CAP, RICK'S THREE RULINGS, ENFORCED HERE ──────────────────
     #
@@ -1045,6 +1072,8 @@ def spawn_sessions(
     name_persona_key = ( persona_slug( manager_persona, sep="-" ) or "anon" ) if manager_persona else _slug( manager_session_id )
     collection_topic = f"dm-{dm_persona_key}"
     base             = f"cc-{_slug( role )}-{name_persona_key}"
+    # Under a run profile the name carries the run id, so no tree left by another run matches.
+    if profile is not None: base += f"-{_slug( profile[ 'run_id' ] )}"
 
     # Names key on ROLE + manager + a lowest-free index computed across the live
     # manifest. This avoids collisions across (a) roles — reviewers vs an author
@@ -1056,21 +1085,33 @@ def spawn_sessions(
     spawned = []
     n       = 0
 
+    # Every slot is claimed, and every tree made, before any child is launched, so a tree
+    # that cannot be made under a run profile refuses the whole spawn with nothing started.
+    base_tree = profile[ "run_tree" ] if profile is not None else None
+    slots     = []
     for _k in range( count ):
         n += 1
         # Slot search (row 81714af0): a slot whose existing tree is OCCUPIED — a live
         # process in it, or uncommitted work no memento claims — is skipped, and the
         # next free index is tried. The provisioning call below sits inside this loop
         # for that reason; it is the check that says whether a slot is really free.
+        # Under a run profile a leftover tree is skipped the same way: it is never reused.
+        seat_provisioning = None
         while True:
             while f"{base}-{n}" in used:
                 n += 1
             session_name = f"{base}-{n}"
             used.add( session_name )
             if dry_run: break
-            seat_provisioning = provision_seat_worktree( work_dir, session_name )
-            if seat_provisioning[ "status" ] != "occupied": break
+            seat_provisioning = provision_seat_worktree( work_dir, session_name, base_tree=base_tree )
+            if seat_provisioning[ "status" ] not in ( "occupied", "leftover" ): break
+        if base_tree is not None and not dry_run and seat_provisioning[ "status" ] != "created":
+            raise run_profile_mod.RunProfileError(
+                f"run {profile[ 'run_id' ]}: no tree for seat {session_name} from {base_tree} "
+                f"({seat_provisioning[ 'status' ]}: {seat_provisioning[ 'message' ]})" )
+        slots.append( ( n, session_name, seat_provisioning ) )
 
+    for _k, ( n, session_name, seat_provisioning ) in enumerate( slots ):
         # ── Give THIS seat its own working tree (row 9d654899, Rick 2026-09-03) ──
         #
         # THE ALARM BECOMES THE FIX. Until now this path DETECTED the hazard and left
@@ -1153,7 +1194,11 @@ def spawn_sessions(
         # claude_args pass-through seam. None/empty model → no flag → inherit the
         # user default (fail-open). The resolved model is chosen upstream (the MCP
         # wrapper's explicit-param → INI role key → INI default resolution).
-        claude_args = [ "--model", model ] if model else None
+        # A run profile adds its deny rules after the same `--model` argument.
+        if profile is not None:
+            claude_args = run_profile_mod.seat_claude_args( profile )
+        else:
+            claude_args = [ "--model", model ] if model else None
         argv = build_spawn_argv( script_path, session_name, rendered, dry_run=dry_run,
                                  claude_args=claude_args, work_dir=seat_work_dir )
         env  = {
@@ -1182,6 +1227,9 @@ def spawn_sessions(
         # A seat with no persona cannot look its memento up, so name the seed file for its
         # SessionStart. Blank for a text blob, for the same reason as the persona above.
         env[ "COSA_VOICE_SEED_MEMENTO" ] = seed_path
+        # The run profile follows the seat, so its own spawns are bound by it too. Blank
+        # without one, for the same reason as the persona above.
+        env[ run_profile_mod.RUN_PROFILE_ENV ] = profile[ "path" ] if profile is not None else ""
         # A re-spin hands the launcher the credit it will spend. A spawn that is not a
         # re-spin carries nothing, so the launcher has nothing to spend.
         if respin_slug is not None:
@@ -1255,6 +1303,7 @@ def spawn_sessions(
         "requested"          : count,
         "dry_run"            : dry_run,
         "model"              : model,
+        "run_id"             : profile[ "run_id" ] if profile is not None else None,
         # AGGREGATED FROM THE SEATS, not from the batch. Each is the FIRST seat's
         # non-None verdict, so the field still appears only when it means something and
         # a caller reading the top of the result cannot miss a seat in trouble. With

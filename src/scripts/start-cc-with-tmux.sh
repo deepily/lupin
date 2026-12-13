@@ -446,6 +446,12 @@ done
 # a seeded spawn holds that value globally, and a seat given no seed would otherwise inherit it.
 PERSONA_ENV_FLAGS+=( -e "COSA_VOICE_SEED_MEMENTO=${COSA_VOICE_SEED_MEMENTO:-}" )
 
+# The run profile of an experiment run (lupin_mcp/run_profile.py, reuse remediation plan 13.3).
+# The seat's voice server inherits it, so the seat's own spawns are bound by the same file.
+# Passed even when empty, for the reason above: a tmux server born during a run must not hand
+# the run's profile to a later seat that is not in it. Blank means no profile.
+PERSONA_ENV_FLAGS+=( -e "LUPIN_RUN_PROFILE=${LUPIN_RUN_PROFILE:-}" )
+
 # Forward the declared-manager roster (sourced from fleet-roster.env above)
 # across the same tmux boundary. Generic glob so a future
 # COSA_VOICE_MANAGERS__<OTHER_PROJECT> roster line needs zero script edits.

@@ -1,0 +1,212 @@
+"""
+The run profile: one small file that every seat of one experiment run inherits.
+
+The design is in sections 13.3 and 13.5 of the reuse detection remediation plan:
+`src/rnd/v0.2.2/2026.09.30-wiki-and-jev-for-code-reuse-review/2026.10.24-reuse-detection-remediation-plan.md`.
+The harness writes `run-profile.json` for each run, outside every tree. Its path travels in the
+environment variable `LUPIN_RUN_PROFILE`. The launcher forwards it into each seat. The seat's voice
+server inherits it, and `session_spawner.spawn_sessions` reads it there. So a grandchild is bound
+by the same file as its parent.
+
+The file is a JSON object with five keys.
+
+- `run_id`, text: the run's id. It goes into every seat name, so no leftover tree matches.
+- `run_tree`, an absolute path: the run's own working tree. Crew trees are cut from its head.
+- `model`, text: the one model id every seat runs on.
+- `deny_rules`, a list of text: the tool rules every seat is denied.
+- `may_spawn`, true or false: whether a seat of this run may start seats of its own.
+
+Anything that cannot be honoured refuses the spawn. A file may be unreadable or not parse.
+A key may be missing or of the wrong type. A caller may ask for a model that is not the profile's.
+
+The three in-session helper tools are `Agent`, `Task` and `Workflow`. Every seat of every run is
+denied them, whatever the file says (13.4). `TaskCreate` is a different tool and is never added.
+"""
+
+import json
+import os
+import re
+
+RUN_PROFILE_ENV = "LUPIN_RUN_PROFILE"
+
+# Denied to every seat of every arm (13.4). Named exactly: `TaskCreate` and its siblings stay.
+HELPER_TOOLS = ( "Agent", "Task", "Workflow" )
+
+# The rule a seat of a run that may not spawn is denied, so it cannot see the spawn tool at all.
+SPAWN_TOOL_RULE = "mcp__cosa-voice__spawn_sessions"
+
+# A run id becomes part of a tmux session name and a folder name, so it is kept to safe characters.
+_RUN_ID_PATTERN = re.compile( r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$" )
+
+
+class RunProfileError( ValueError ):
+    """A run profile that cannot be honoured; a ValueError, so the spawn tool reports a refusal."""
+
+
+def run_profile_path_from_env( environ=None ):
+    """
+    Name the run profile the environment points at, or None.
+
+    Requires:
+        - environ is a mapping of environment variables, or None for os.environ
+
+    Ensures:
+        - returns the stripped value of LUPIN_RUN_PROFILE when it is set and not blank
+        - returns None when the variable is absent or blank. Blank is how the launcher
+          says "no profile", because it always sets the variable so a tmux server born
+          during a run cannot hand the run's value to a later seat
+        - never raises
+    """
+    value = ( os.environ if environ is None else environ ).get( RUN_PROFILE_ENV, "" ).strip()
+    return value or None
+
+
+def _require( data, key, kind, path ):
+    """
+    Return data[ key ] when it has the expected type.
+
+    Requires:
+        - data is a dict, key a text key, kind a type, path the profile's path for the message
+
+    Ensures:
+        - returns the value when present and of type `kind`
+        - a bool never passes as another type, and nothing else passes as a bool
+
+    Raises:
+        - RunProfileError naming the key and the file when it is missing or of another type
+    """
+    value = data.get( key )
+    if not isinstance( value, kind ) or ( kind is not bool and isinstance( value, bool ) ):
+        raise RunProfileError( f"run profile {path}: {key!r} must be a {kind.__name__}, got {value!r}" )
+    return value
+
+
+def read_run_profile( path ):
+    """
+    Read and check one run profile file.
+
+    Requires:
+        - path is the profile's path as text
+
+    Ensures:
+        - returns a dict with keys path (absolute), run_id, run_tree (absolute), model,
+          deny_rules (a list of text) and may_spawn (bool)
+        - run_id is one to 64 letters, digits, dots, dashes or underscores, starting
+          with a letter or digit
+        - run_tree is an absolute path to an existing directory
+        - model is not blank; every deny rule is non-blank text
+
+    Raises:
+        - RunProfileError when the file cannot be read, is not a JSON object, or any
+          key is missing, of the wrong type or out of range. The message names the file.
+    """
+    try:
+        with open( path, encoding="utf-8" ) as handle:
+            data = json.load( handle )
+    except ( OSError, ValueError ) as e:
+        raise RunProfileError( f"run profile {path} cannot be read: {e}" ) from e
+    if not isinstance( data, dict ):
+        raise RunProfileError( f"run profile {path} is not a JSON object" )
+
+    run_id     = _require( data, "run_id", str, path )
+    run_tree   = _require( data, "run_tree", str, path )
+    model      = _require( data, "model", str, path ).strip()
+    deny_rules = _require( data, "deny_rules", list, path )
+    may_spawn  = _require( data, "may_spawn", bool, path )
+
+    if not _RUN_ID_PATTERN.match( run_id ):
+        raise RunProfileError( f"run profile {path}: run_id {run_id!r} must be 1 to 64 safe characters" )
+    if not os.path.isabs( run_tree ) or not os.path.isdir( run_tree ):
+        raise RunProfileError( f"run profile {path}: run_tree {run_tree!r} must be an absolute path to a directory" )
+    if not model:
+        raise RunProfileError( f"run profile {path}: model is blank" )
+    if not all( isinstance( rule, str ) and rule.strip() for rule in deny_rules ):
+        raise RunProfileError( f"run profile {path}: every deny rule must be non-blank text, got {deny_rules!r}" )
+
+    return { "path"       : os.path.abspath( path ),
+             "run_id"     : run_id,
+             "run_tree"   : os.path.realpath( run_tree ),
+             "model"      : model,
+             "deny_rules" : [ rule.strip() for rule in deny_rules ],
+             "may_spawn"  : may_spawn }
+
+
+def seat_deny_rules( profile ):
+    """
+    Every tool rule a seat of this run is denied.
+
+    Requires:
+        - profile is a dict returned by read_run_profile
+
+    Ensures:
+        - returns the profile's rules, then each of HELPER_TOOLS, then SPAWN_TOOL_RULE
+          when the run may not spawn
+        - each rule appears once, at its first position
+        - never adds `TaskCreate` or any rule not named above
+    """
+    rules = list( profile[ "deny_rules" ] ) + list( HELPER_TOOLS )
+    if not profile[ "may_spawn" ]: rules.append( SPAWN_TOOL_RULE )
+    return list( dict.fromkeys( rules ) )
+
+
+def seat_claude_args( profile ):
+    """
+    The arguments added to a seat's `claude` command under this profile.
+
+    It uses `--settings`, not `--disallowedTools`, which takes several words. The launcher
+    puts the brief after the arguments, so it could be read as one more tool name. A deny
+    rule from any settings source cannot be overridden by another source.
+
+    Requires:
+        - profile is a dict returned by read_run_profile
+
+    Ensures:
+        - returns [ "--model", <model>, "--settings", <JSON> ], the model first
+        - the JSON is an object whose permissions.deny is seat_deny_rules( profile )
+    """
+    settings = { "permissions": { "deny": seat_deny_rules( profile ) } }
+    return [ "--model", profile[ "model" ], "--settings", json.dumps( settings, separators=( ",", ":" ) ) ]
+
+
+def seat_model( profile, requested ):
+    """
+    The model a seat runs on under this profile.
+
+    Requires:
+        - profile is a dict returned by read_run_profile
+        - requested is the model the caller asked for, or None or blank
+
+    Ensures:
+        - returns the profile's model when nothing was requested or the same id was
+
+    Raises:
+        - RunProfileError when another model was requested. Ids are compared as given:
+          a tier name such as "opus" is not the profile's full id
+    """
+    wanted = ( requested or "" ).strip()
+    if wanted and wanted != profile[ "model" ]:
+        raise RunProfileError( f"run {profile[ 'run_id' ]} pins model {profile[ 'model' ]!r}; "
+                               f"{wanted!r} was asked for. Omit the model or pass the pinned id." )
+    return profile[ "model" ]
+
+
+def quick_smoke_test():
+    """Non-destructive: writes one profile to a temporary folder and reads it back."""
+    import tempfile
+    import cosa.utils.util as du
+    du.print_banner( "run_profile quick smoke test", prepend_nl=True )
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join( tmp, "run-profile.json" )
+        with open( path, "w", encoding="utf-8" ) as handle:
+            json.dump( { "run_id": "r1", "run_tree": tmp, "model": "claude-opus-5-5",
+                         "deny_rules": [ "mcp__cosa-voice__check_exists" ], "may_spawn": False }, handle )
+        profile = read_run_profile( path )
+        args    = seat_claude_args( profile )
+        print( f"  {'✓' if args[ :2 ] == [ '--model', 'claude-opus-5-5' ] else '✗'} model leads the arguments" )
+        print( f"  {'✓' if 'TaskCreate' not in args[ 3 ] and 'Workflow' in args[ 3 ] else '✗'} helpers denied, TaskCreate kept" )
+        print( f"  {'✓' if SPAWN_TOOL_RULE in args[ 3 ] else '✗'} a no-spawn run denies the spawn tool" )
+        print( f"  {'✓' if run_profile_path_from_env( { RUN_PROFILE_ENV: ' ' } ) is None else '✗'} blank variable means no profile" )
+
+
+if __name__ == "__main__":
+    quick_smoke_test()
