@@ -45,7 +45,7 @@ def wait_for_server( url=SERVER_URL, timeout_s=SERVER_TIMEOUT, interval_s=SERVER
         - the probe is called at least once, and every interval_s after that until timeout_s has passed
     """
     if probe is None:
-        from lupin_mcp.reuse_harness.server import answers_health
+        from lupin_mcp.reuse_harness.commands import answers_health
         probe = answers_health
     started = clock()
     got     = poll_until( lambda: probe( url ), timeout_s, interval_s, sleep=sleep, clock=clock )

@@ -48,7 +48,7 @@ def test_a_server_that_never_answers_gives_up_after_five_minutes():
 
 
 def test_the_default_probe_asks_the_health_address( monkeypatch ):
-    from lupin_mcp.reuse_harness import server
+    from lupin_mcp.reuse_harness import commands
     asked = []
-    monkeypatch.setattr( server, "answers_health", lambda url: asked.append( url ) or True )
+    monkeypatch.setattr( commands, "answers_health", lambda url: asked.append( url ) or True )
     assert polling.wait_for_server( "http://there:1" ) == ( True, 0 ) and asked == [ "http://there:1" ]

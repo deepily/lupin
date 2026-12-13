@@ -139,7 +139,7 @@ def dry_run( spec, ports ):
     """
     harness.check_spec( spec )
     config = arms.build_session_config( spec[ "arm" ], spec[ "model_id" ] )
-    path   = ports.worktree.create( spec[ "run_id" ], spec[ "server_commit" ], config[ "remove_paths" ] )
+    path   = ports.worktree.create( spec[ "run_id" ], spec[ "server_commit" ], config[ "remove_paths" ], config[ "start" ] )
     try:
         ports.session.bind( path, { "url" : "http://127.0.0.1:0", "container" : harness.container_name( spec[ "run_id" ] ), "db_name" : harness.db_name( spec[ "run_id" ] ) } )
         return arms.verify_arm( spec[ "arm" ], config, ports.session )

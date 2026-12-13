@@ -35,7 +35,7 @@ class StubWorktree:
         self.keep_paths = keep_paths
         self.made       = {}
 
-    def create( self, run_id, commit, remove_paths ):
+    def create( self, run_id, commit, remove_paths, start ):
         """Make a worktree holding the skill folder, minus what the arm removes (unless keep_paths)."""
         path             = f"/wt/{run_id}"
         files            = { arms.SKILL_PATH, "CLAUDE.md" }
@@ -273,17 +273,17 @@ def test_the_arms_differ_in_the_surface_keys_and_nothing_else():
     """The model, settings sources, CLAUDE.md and grep are the same in both arms."""
     with_, without = arms.build_session_config( arms.ARM_WITH, "m" ), arms.build_session_config( arms.ARM_WITHOUT, "m" )
     differing = sorted( key for key in with_ if with_[ key ] != without[ key ] )
-    assert differing == [ "arm_label", "deny_rules", "remove_paths" ]
-    assert with_[ "deny_rules" ] == [] and with_[ "remove_paths" ] == []
+    assert differing == [ "arm_label", "deny_rules", "may_spawn", "remove_paths", "start" ]
+    assert with_[ "deny_rules" ] == list( arms.HELPER_RULES ) and with_[ "remove_paths" ] == arms.start_of( arms.ARM_WITH )[ "remove_paths" ]
     assert with_[ "model" ] == without[ "model" ] == "m"
 
 
 def test_the_without_arm_denies_exactly_the_four_surfaces_and_removes_the_skill_folder():
-    """The deny list is the four rules and nothing else; the skill folder is removed."""
+    """The deny list is the helpers, the four rules and the arm's extras; the skill folder goes."""
     config = arms.build_session_config( arms.ARM_WITHOUT, "m" )
-    assert config[ "deny_rules" ] == [ "mcp__cosa-voice__check_exists", "mcp__cosa-voice__fetch_similar", "mcp__cosa-voice__read_capability",
-                                        "Skill(reuse-reviewer)" ]
-    assert config[ "remove_paths" ] == [ ".claude/skills/reuse-reviewer" ]
+    assert config[ "deny_rules" ] == [ *arms.HELPER_RULES, "mcp__cosa-voice__check_exists", "mcp__cosa-voice__fetch_similar", "mcp__cosa-voice__read_capability",
+                                        "Skill(reuse-reviewer)", *arms.NO_TOOLS_RULES ]
+    assert ".claude/skills/reuse-reviewer" in config[ "remove_paths" ]
 
 
 def test_configs_do_not_share_state_with_the_base_or_each_other():
@@ -292,12 +292,12 @@ def test_configs_do_not_share_state_with_the_base_or_each_other():
     first[ "setting_sources" ].append( "user" )
     first[ "deny_rules" ].append( "x" )
     assert arms.BASE_CONFIG[ "setting_sources" ] == [ "project", "local" ]
-    assert arms.build_session_config( arms.ARM_WITH, "m" )[ "deny_rules" ] == []
+    assert arms.build_session_config( arms.ARM_WITH, "m" )[ "deny_rules" ] == list( arms.HELPER_RULES )
 
 
 def test_arm_labels_are_the_two_strings_of_the_frozen_scrub_list():
     """The harness writes the strings the frozen configuration scrubs, so the census covers them."""
-    assert arms.ARM_LABELS == { "with" : "arm-label-with-9c41e7", "without" : "arm-label-without-9c41e7" }
+    assert arms.ARM_LABELS == { "everything" : "arm-label-with-9c41e7", "nothing" : "arm-label-without-9c41e7" }
     assert tuple( arms.ARM_LABELS.values() ) == frozen.ARM_LABELS
 
 
@@ -815,7 +815,7 @@ def test_a_skill_folder_left_in_the_without_worktree_is_refused():
 def test_a_with_worktree_that_lacks_the_skill_folder_is_refused():
     """The arm with the tools needs the skill folder; a worktree without it is SURFACE_MISSING."""
     ports = Ports( worktree=StubWorktree() )
-    ports.worktree.create = lambda run_id, commit, remove_paths: ports.worktree.made.setdefault( "/wt/x", { "commit" : commit, "files" : {"CLAUDE.md"} } ) and "/wt/x"
+    ports.worktree.create = lambda run_id, commit, remove_paths, start: ports.worktree.made.setdefault( "/wt/x", { "commit" : commit, "files" : {"CLAUDE.md"} } ) and "/wt/x"
     with pytest.raises( err.HarnessError ) as raised:
         harness.run_one( spec( arm=arms.ARM_WITH ), ports )
     assert raised.value.code == err.SURFACE_MISSING

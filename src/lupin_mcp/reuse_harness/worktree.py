@@ -9,15 +9,24 @@ So the run's client folder, CLIENT_ROOT, the folder the server serves pages and 
 Rick ruled on 11 December 2026 that a login with no usable redirect lands on the notifications page in the run's copy only.
 The live app is not changed, so the copy gets that one line changed here.
 The tree is cut at the frozen sha, never at the tip of main.
-It is not removed when the run ends. The scorer reads the client the run built, and the arbiter janitor sweeps the tree once idle.
+
+The tree's starting state is a commit of its own, the start commit (section 13.10, the third and fourth build rows).
+It holds the host, the arm's removals and scrubbed pages, the clean build plan and an empty notes folder.
+A crew seat's tree is cut from the run's head, so it starts from the same state, never from the frozen commit.
+The start commit is named by a ref only this worktree sees, so the tamper check compares the run's work with it.
+The tree is locked with a reason that is neither a seat's nor a job's, so the arbiter janitor never sweeps it.
+It is not removed when the run ends, because the scorer reads the client the run built.
 """
 import os
 import shutil
+import subprocess
 
 from cosa.repo.doc_lint import pool_builder
 from cosa.utils.worktree_artifacts import provision_worktree_artifacts
 from cosa.utils.worktree_venv import provision_worktree_venv
+from lupin_mcp.reuse_harness import clean_plan
 from lupin_mcp.reuse_harness import errors as err
+from lupin_mcp.reuse_harness import start_tree
 
 # R6 of the generic plan: the server mounts this folder at /static and reads its pages from it.
 CLIENT_ROOT = "src/lupin_app/static"
@@ -33,11 +42,18 @@ LOGIN_FILE  = "html/auth/js/auth.js"
 LOGIN_FROM  = "return '/app';"
 LOGIN_TO    = "return '/app/notifications';"
 
+# The start commit: who makes it, what it says, the ref that names it and the lock that keeps the janitor off the tree.
+START_REF      = "refs/worktree/start"
+START_IDENTITY = ( "-c", "user.name=Lupin", "-c", "user.email=lupin@localhost" )
+START_MESSAGE  = "Starting state"
+LOCK_PREFIX    = "lupin-run:"
+GLOB_CHARS     = "*?["
+
 
 class Worktrees:
     """Makes and inspects the worktrees of runs."""
 
-    def __init__( self, repo_root, base_dir=BASE_DIR, venv=provision_worktree_venv, artifacts=provision_worktree_artifacts ):
+    def __init__( self, repo_root, base_dir=BASE_DIR, venv=provision_worktree_venv, artifacts=provision_worktree_artifacts, clean=clean_plan.clean ):
         """
         Remember where runs are cut from and how a tree is provisioned.
 
@@ -45,6 +61,7 @@ class Worktrees:
             - repo_root is the main checkout the runs are cut from
             - base_dir is relative to repo_root and is gitignored, so the janitor sweeps it
             - venv and artifacts take a path and return a dict with a status, as the provisioners in cosa.utils do
+            - clean takes the build plan's text and returns its clean copy, or raises HarnessError, as clean_plan.clean does
 
         Ensures:
             - repo_root is kept as an absolute path, so every tree path returned is absolute
@@ -54,50 +71,127 @@ class Worktrees:
         self.base_dir  = base_dir
         self.venv      = venv
         self.artifacts = artifacts
+        self.clean     = clean
 
-    def create( self, run_id, commit, remove_paths ):
+    def create( self, run_id, commit, remove_paths, start ):
         """
-        Cut a worktree at the commit, provision it and leave only the host in the client folder.
+        Cut a worktree at the commit, make its starting state, commit it and lock the tree.
 
         Requires:
             - run_id is a non-empty string with no path separator
             - commit is a full sha
-            - remove_paths are relative paths, with no leading slash and no parent step
+            - remove_paths are relative paths, folders or fnmatch patterns over the tracked paths, with no leading slash and no parent step
+            - start is the arm's { spared, scrub, checks }, as arms.start_of gives it
 
         Ensures:
-            - returns the absolute path of a detached worktree at commit
+            - returns the absolute path of a detached worktree whose head is the start commit, a child of commit made with START_MESSAGE
+            - START_REF names the start commit in that worktree alone
             - CLIENT_ROOT holds exactly HOST_FILES, each with the commit's content, except LOGIN_FILE, whose fallback is LOGIN_TO
-            - every remove path is gone
+            - every remove path and every tracked path a remove pattern matches is gone, except the spared paths
+            - every markdown file left drops the blocks that name a scrub word or a removed wiki page
+            - clean_plan.CLEAN_PATH holds the clean copy of the build plan, and start_tree.NOTES_README the notes folder's one file
+            - for each check, a search of the start commit for its words, case ignored, finds only files on its keep entries
+            - the tree is locked with the reason LOCK_PREFIX + run_id
             - the venv and artifacts were provisioned and reported ok; keys and .env are never linked
 
         Raises:
             - HarnessError WORKTREE_EXISTS if the path is taken
-            - HarnessError WORKTREE_NOT_READY if a provisioner did not report ok, the commit lacks a host file, the login fallback is not found exactly once,
-              or a remove path leaves the tree; the tree is removed first, so a retry finds the path free
+            - HarnessError WORKTREE_NOT_READY if a provisioner did not report ok, the commit lacks a host file or the build plan,
+              the login fallback is not found exactly once, or a remove path leaves the tree
+            - HarnessError PLAN_NOT_CLEAN if the build plan no longer fits the rules of its clean copy
+            - HarnessError START_LEAKS naming the files that would name a search word
+            - in every case above the tree is removed first, so a retry finds the path free
             - RuntimeError from git if the commit cannot be checked out
         """
         path = os.path.join( self.repo_root, self.base_dir, run_id )
         if os.path.exists( path ): raise err.HarnessError( err.WORKTREE_EXISTS, f"{path} is taken" )
         pool_builder.run_git( self.repo_root, [ "worktree", "add", "--detach", path, commit ] )
         try:
-            self._prepare( path, remove_paths )
+            self._prepare( path, remove_paths, start )
+            self._commit( path, run_id, start )
         except BaseException:
-            pool_builder.run_git( self.repo_root, [ "worktree", "remove", "--force", path ] )
+            self.remove( path )
             raise
         return path
 
-    def _prepare( self, path, remove_paths ):
-        """Provision the new tree, leave only the host as client and remove the arm's paths."""
+    def _prepare( self, path, remove_paths, start ):
+        """
+        Provision the new tree and make its starting state.
+
+        Ensures:
+            - only the host is left as client; the arm's paths are removed and its words scrubbed; the plan and the notes folder are added
+        """
         for name, provision in ( ( "venv", self.venv ), ( "artifacts", self.artifacts ) ):
             outcome = provision( path )
             if outcome[ "status" ] != READY: raise err.HarnessError( err.WORKTREE_NOT_READY, f"{name} provisioning answered {outcome[ 'status' ]}: {outcome[ 'detail' ]}" )
+        plan   = self.clean( self._read_plan( path ) )
         client = os.path.join( path, CLIENT_ROOT )
         host   = self._read_host( client )
         shutil.rmtree( client, ignore_errors=True )
-        for relative, data in host.items():
-            os.makedirs( os.path.dirname( os.path.join( client, relative ) ), exist_ok=True )
-            with open( os.path.join( client, relative ), "wb" ) as f: f.write( data )
-        for relative in remove_paths: self._remove( path, relative )
+        for relative, data in host.items(): self._write( path, f"{CLIENT_ROOT}/{relative}", data )
+        tracked = pool_builder.run_git( path, [ "ls-files", "-z" ] ).decode( "utf-8" ).split( "\0" )[ :-1 ]
+        removed = start_tree.removed_paths( tracked, remove_paths, start[ "spared" ] )
+        for entry in remove_paths:
+            if not any( char in entry for char in GLOB_CHARS ): self._remove( path, entry )
+        for relative in removed: self._remove( path, relative )
+        words = tuple( start[ "scrub" ] ) + start_tree.link_words( removed )
+        for relative in tracked:
+            if relative.endswith( start_tree.MARKDOWN ): self._scrub( path, relative, words )
+        self._write( path, clean_plan.CLEAN_PATH, plan.encode( "utf-8" ) )
+        self._write( path, start_tree.NOTES_README, start_tree.NOTES_TEXT.encode( "utf-8" ) )
+
+    def _read_plan( self, path ):
+        """
+        Return the build plan's text from the new tree, before its folder is removed.
+
+        Raises:
+            - HarnessError WORKTREE_NOT_READY when the commit lacks the plan
+        """
+        source = os.path.join( path, clean_plan.SOURCE )
+        if not os.path.isfile( source ): raise err.HarnessError( err.WORKTREE_NOT_READY, f"the commit lacks the build plan {clean_plan.SOURCE}" )
+        with open( source, encoding="utf-8" ) as f: return f.read()
+
+    def _write( self, path, relative, data ):
+        """Write bytes to a path of the tree, making its folders."""
+        target = os.path.join( path, relative )
+        os.makedirs( os.path.dirname( target ), exist_ok=True )
+        with open( target, "wb" ) as f: f.write( data )
+
+    def _scrub( self, path, relative, words ):
+        """Drop the blocks of one markdown file that name a word; skip a removed file or a symlink."""
+        target = os.path.join( path, relative )
+        if os.path.islink( target ) or not os.path.isfile( target ): return
+        with open( target, encoding="utf-8" ) as f: text = f.read()
+        cleaned = start_tree.scrub( text, words )
+        if cleaned != text:
+            with open( target, "w", encoding="utf-8" ) as f: f.write( cleaned )
+
+    def _commit( self, path, run_id, start ):
+        """
+        Stage the starting state, commit it, name it and lock the tree.
+
+        Raises:
+            - HarnessError START_LEAKS when a check's words are named outside its keep entries; nothing is committed
+        """
+        pool_builder.run_git( path, [ "add", "-A" ] )
+        leaks = sorted( { leak for check in start[ "checks" ] for leak in start_tree.leaks( self._search( path, check[ "search" ] ), check[ "keep" ] ) } )
+        if leaks: raise err.HarnessError( err.START_LEAKS, f"{len( leaks )} files would name a search word: {leaks[ :20 ]}" )
+        pool_builder.run_git( path, [ *START_IDENTITY, "commit", "--no-verify", "-q", "-m", START_MESSAGE ] )
+        pool_builder.run_git( path, [ "update-ref", START_REF, "HEAD" ] )
+        pool_builder.run_git( self.repo_root, [ "worktree", "lock", "--reason", f"{LOCK_PREFIX}{run_id}", path ] )
+
+    def _search( self, path, words ):
+        """
+        Return the staged paths that name a word, case ignored.
+
+        Raises:
+            - RuntimeError when git grep fails, which it says by an exit code other than 0 (found) or 1 (none)
+        """
+        argv = [ "git", "-C", path, "grep", "--cached", "-l", "-i", "-F", "-z" ]
+        for word in words: argv.extend( [ "-e", word ] )
+        done = subprocess.run( argv, capture_output=True )
+        if done.returncode not in ( 0, 1 ): raise RuntimeError( f"git grep failed: {done.stderr.decode( 'utf-8', 'replace' ).strip()}" )
+        return done.stdout.decode( "utf-8" ).split( "\0" )[ :-1 ]
 
     def _read_host( self, client ):
         """
@@ -137,12 +231,15 @@ class Worktrees:
 
     def remove( self, path ):
         """
-        Delete a worktree this port made, for a dry run that has nothing for the scorer to read.
+        Delete a worktree this port made, locked or not, when the scorer has nothing to read.
+
+        Ensures:
+            - the tree, its lock and its start ref are gone
 
         Raises:
             - RuntimeError from git if the path is not a worktree of the repository
         """
-        pool_builder.run_git( self.repo_root, [ "worktree", "remove", "--force", path ] )
+        pool_builder.run_git( self.repo_root, [ "worktree", "remove", "--force", "--force", path ] )
 
     def client_files( self, path ):
         """

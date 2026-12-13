@@ -1,1 +1,1 @@
-"""The run harness of the reuse experiment: arm switch, per-run database, stop condition."""
+"""The run harness: a tree, a server and a database per run, and the stop condition."""

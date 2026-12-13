@@ -8,12 +8,11 @@ fails after the database exists, the database and the container are removed, and
 import hashlib
 import os
 import time
-import urllib.error
-import urllib.request
 
 import cosa.utils.dotenv_password as dp
 from cosa.utils.local_port import port_is_free
 from lupin_mcp.reuse_harness import commands
+from lupin_mcp.reuse_harness.commands import answers_health
 from lupin_mcp.reuse_harness import errors as err
 from lupin_mcp.reuse_harness import measure
 from lupin_mcp.reuse_harness import run as harness
@@ -32,21 +31,6 @@ DB_HOST         = "lupin-postgres"
 PASSED_THROUGH  = ( "JWT_SECRET_KEY", )
 LOGIN_VARIABLES = ( "DB_USER", "DB_PASSWORD" )
 COMMAND         = "cd /var/lupin/src && exec python3 -m lupin_app.main"
-
-
-def answers_health( url, path="/health", timeout=5, opener=urllib.request.urlopen ):
-    """
-    Say whether GET <url><path> answers 200.
-
-    Requires:
-        - url is a base address, or the whole address when path is ""
-        - opener takes ( address, timeout=seconds ) and returns a context manager holding status
-    Ensures:
-        - returns True for an HTTP 200; False for any other status, a refused connection or no answer within timeout seconds
-    """
-    try:
-        with opener( f"{url}{path}", timeout=timeout ) as response: return response.status == 200
-    except ( urllib.error.URLError, OSError ): return False
 
 
 class Servers:

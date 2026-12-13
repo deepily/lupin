@@ -202,8 +202,8 @@ def test_a_run_that_edits_the_frozen_tests_is_refused_stops_its_server_and_write
 
 
 def test_the_run_folder_is_named_by_the_arms_blind_label_and_no_log_line_names_the_arm( repo, tmp_path ):
-    for arm in arms.ARMS:
-        spec = make_spec( repo, arm=arm, run_id=f"pair-{arms.ARMS.index( arm )}" )
+    for arm in arms.FIRST_PAIR:
+        spec = make_spec( repo, arm=arm, run_id=f"pair-{arms.FIRST_PAIR.index( arm )}" )
         ports, _, _, run_dir = wire( repo, spec, StubSession(), tmp_path )
         driver.execute( spec, ports, run_dir )
         assert os.path.basename( os.path.dirname( run_dir ) ) == arms.ARM_LABELS[ arm ]
@@ -230,7 +230,7 @@ def real_sessions( tmp_path, leaky=False ):
     return session.Sessions( "k", claude=str( path ), environ=dict( os.environ ) )
 
 
-@pytest.mark.parametrize( "arm", arms.ARMS )
+@pytest.mark.parametrize( "arm", arms.FIRST_PAIR )
 def test_a_dry_run_of_each_arm_proves_the_switch_with_no_server_and_removes_its_tree( repo, tmp_path, arm ):
     spec = make_spec( repo, arm=arm )
     ports, docker, databases, _ = wire( repo, spec, real_sessions( tmp_path ), tmp_path )
@@ -291,7 +291,7 @@ def test_build_ports_reads_the_process_environment_by_default( repo, monkeypatch
     assert driver.build_ports( make_spec( repo ), str( repo[ "root" ] ), str( repo[ "data" ] ), "i", zone="America/New_York" ).server.environ[ "JWT_SECRET_KEY" ] == "from-process"
 
 
-def argv_of( repo, *extra, arm="with", sha=None ):
+def argv_of( repo, *extra, arm=arms.ARM_EVERYTHING, sha=None ):
     """Return the command line of one driver call."""
     return [ "--repo-root", str( repo[ "root" ] ), "--data-root", str( repo[ "data" ] ), "--run-id", "run1", "--arm", arm, "--model-id", "stub-opus-a",
              "--frozen-sha", sha or repo[ "commit" ], "--cap-working-days", "5", *extra ]
@@ -301,7 +301,7 @@ def test_main_dry_run_prints_the_answers_per_surface_and_exits_zero( repo, tmp_p
     def factory( spec, repo_root, data_root, image, mcp_config, environ ):
         assert image == "lupin:9.9.9-test" and spec[ "server_commit" ] == repo[ "commit" ] and spec[ "test_ids" ] == [ f"{TEST_FILE}::test_a", f"{TEST_FILE}::test_b" ]
         return wire( repo, spec, real_sessions( tmp_path ), tmp_path )[ 0 ]
-    assert driver.main( argv_of( repo, "--dry-run", arm="without" ), factory=factory ) == driver.EXIT_DONE
+    assert driver.main( argv_of( repo, "--dry-run", arm=arms.ARM_NOTHING ), factory=factory ) == driver.EXIT_DONE
     assert json.loads( capsys.readouterr().out ) == { surface : False for surface in arms.SURFACES }
 
 
@@ -329,7 +329,7 @@ def test_main_passes_the_mcp_config_and_environment_to_the_factory( repo, tmp_pa
     assert seen == { "mcp_config" : "/cfg/m.json", "environ" : { "A" : "1" } }
 
 
-@pytest.mark.parametrize( "arm", arms.ARMS )
+@pytest.mark.parametrize( "arm", arms.FIRST_PAIR )
 def test_main_writes_the_mcp_config_in_the_data_root_when_none_is_given_whichever_the_arm( repo, tmp_path, arm ):
     seen = {}
     def factory( spec, repo_root, data_root, image, mcp_config, environ ):
@@ -351,7 +351,7 @@ def test_the_exit_codes_are_the_literals_a_caller_scripts_against():
     assert ( driver.EXIT_DONE, driver.EXIT_REFUSED ) == ( 0, 2 ) and driver.EXIT_DONE != driver.EXIT_REFUSED
 
 
-@pytest.mark.parametrize( "arm, removed", [ ( arms.ARM_WITH, () ), ( arms.ARM_WITHOUT, ( arms.SKILL_PATH, ) ) ] )
+@pytest.mark.parametrize( "arm, removed", [ ( arm, tuple( arms.start_of( arm )[ "remove_paths" ] ) ) for arm in arms.FIRST_PAIR ] )
 def test_build_ports_tells_the_test_port_which_paths_the_arm_removed( repo, monkeypatch, arm, removed ):
     monkeypatch.setenv( "LUPIN_TEST_DB_USER", "tester" )
     monkeypatch.setenv( "LUPIN_TEST_DB_PASSWORD", "pw" )
@@ -361,7 +361,7 @@ def test_build_ports_tells_the_test_port_which_paths_the_arm_removed( repo, monk
 
 def pilot_argv( repo, *extra ):
     """Return the command line of a pilot: --pilot in place of --cap-working-days."""
-    return [ "--repo-root", str( repo[ "root" ] ), "--data-root", str( repo[ "data" ] ), "--run-id", "run1", "--arm", "with", "--model-id", "stub-opus-a",
+    return [ "--repo-root", str( repo[ "root" ] ), "--data-root", str( repo[ "data" ] ), "--run-id", "run1", "--arm", arms.ARM_EVERYTHING, "--model-id", "stub-opus-a",
              "--frozen-sha", repo[ "commit" ], *extra ]
 
 

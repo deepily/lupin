@@ -3,6 +3,8 @@ Unit tests of the acceptance test port.
 
 One group runs real pytest on a small frozen test folder in a real git repository, so the junit file is the real producer's.
 The other groups use a runner that writes a hand-made report, to reach the cases a real run is slow or unwilling to make.
+The repository has a frozen commit and a start commit on top of it, as the worktree port makes one.
+The start commit deletes the skill and adds a notes folder, and the worktree's start ref names it.
 """
 import os
 import subprocess
@@ -15,7 +17,8 @@ from lupin_mcp.reuse_harness import commands
 from lupin_mcp.reuse_harness import errors as err
 from lupin_mcp.reuse_harness.arms import SKILL_PATH as SKILL
 from lupin_mcp.reuse_harness.freeze import TEST_DIR
-from lupin_mcp.reuse_harness.worktree import CLIENT_ROOT
+from lupin_mcp.reuse_harness.start_tree import NOTES_DIR, NOTES_README
+from lupin_mcp.reuse_harness.worktree import CLIENT_ROOT, START_REF
 
 REAL_TESTS = '''import pytest
 
@@ -52,17 +55,24 @@ def git_in( root, *args ):
 
 @pytest.fixture
 def tree( tmp_path ):
-    """Build a repository of frozen tests, a server file and an old client page."""
+    """Build a repository of frozen tests, a server and the skill, and its start commit."""
     git_in( tmp_path, "init", "-q", "-b", "main" )
     for relative, text in { f"{TEST_DIR}/test_x.py" : REAL_TESTS, "src/cosa/server.py" : "x = 1\n", f"{CLIENT_ROOT}/old.html" : "old", "pytest.ini" : "[pytest]\n",
-                            "pyproject.toml" : "[tool.x]\n", "src/tests/conftest.py" : "", f"{SKILL}/SKILL.md" : "skill", "README.md" : "readme\n" }.items():
+                            "pyproject.toml" : "[tool.x]\n", "src/tests/conftest.py" : "", f"{TEST_DIR}/conftest.py" : "", f"{SKILL}/SKILL.md" : "skill", "README.md" : "readme\n" }.items():
         ( tmp_path / relative ).parent.mkdir( parents=True, exist_ok=True )
         ( tmp_path / relative ).write_text( text )
     git_in( tmp_path, "add", "." )
     git_in( tmp_path, "commit", "-q", "-m", "frozen" )
+    frozen = git_in( tmp_path, "rev-parse", "HEAD" )
+    git_in( tmp_path, "rm", "-q", "-r", SKILL )
+    ( tmp_path / NOTES_README ).parent.mkdir()
+    ( tmp_path / NOTES_README ).write_text( "notes\n" )
+    git_in( tmp_path, "add", "." )
+    git_in( tmp_path, "commit", "-q", "-m", "start" )
+    git_in( tmp_path, "update-ref", START_REF, "HEAD" )
     reports = tmp_path.parent / ( tmp_path.name + "-reports" )
     reports.mkdir()
-    return { "path" : str( tmp_path ), "root" : tmp_path, "commit" : git_in( tmp_path, "rev-parse", "HEAD" ), "reports" : str( reports ) }
+    return { "path" : str( tmp_path ), "root" : tmp_path, "commit" : frozen, "start" : git_in( tmp_path, "rev-parse", "HEAD" ), "reports" : str( reports ) }
 
 
 def case( name, child=None, classname=CLASS ):
@@ -89,7 +99,8 @@ class Runner:
 
 
 def make( tree, runner, **options ):
-    """Return an Acceptance over the tree's commit and report folder."""
+    """Return an Acceptance over the frozen commit, for an arm that removed the skill."""
+    options.setdefault( "removed", ( SKILL, ) )
     return acceptance.Acceptance( tree[ "commit" ], "notify-key-value", tree[ "reports" ], runner=runner, **options )
 
 
@@ -105,10 +116,7 @@ def code_of( call ):
 
 
 def test_real_pytest_report_gives_one_verdict_per_id_and_a_skip_an_error_or_one_failed_case_is_not_a_pass( tree ):
-    ( tree[ "root" ] / TEST_DIR / "conftest.py" ).write_text( "" )
-    git_in( tree[ "root" ], "add", "." )
-    git_in( tree[ "root" ], "commit", "-q", "-m", "conftest" )
-    port    = acceptance.Acceptance( git_in( tree[ "root" ], "rev-parse", "HEAD" ), "k", tree[ "reports" ], python=sys.executable, build_command=( sys.executable, "-c", "pass" ) )
+    port    = acceptance.Acceptance( tree[ "commit" ], "k", tree[ "reports" ], python=sys.executable, build_command=( sys.executable, "-c", "pass" ), removed=( SKILL, ) )
     wanted  = ids( "test_passes", "test_fails", "test_skipped", "test_one_case_fails", "test_errors", "test_not_collected" )
     outcome = port.run( HANDLE, tree[ "path" ], wanted )
     assert outcome[ "results" ] == dict( zip( wanted, [ True, False, False, False, False, False ] ) )
@@ -122,7 +130,7 @@ def test_the_build_verdict_follows_the_build_commands_exit_code( tree ):
 
 
 def test_a_client_with_no_build_command_to_run_scores_false_and_keeps_the_test_verdicts( tree ):
-    port = acceptance.Acceptance( tree[ "commit" ], "k", tree[ "reports" ], python=sys.executable, build_command=( "/no/such/build", ) )
+    port = acceptance.Acceptance( tree[ "commit" ], "k", tree[ "reports" ], python=sys.executable, build_command=( "/no/such/build", ), removed=( SKILL, ) )
     outcome = port.run( HANDLE, tree[ "path" ], ids( "test_passes" ) )
     assert outcome[ "client_builds" ] is False and set( outcome[ "results" ] ) == set( ids( "test_passes" ) )
 
@@ -236,15 +244,17 @@ TEST_FILE = f"{TEST_DIR}/test_x.py"
     append( "README.md" ),
     lambda root: ( root / "client" ).mkdir() or ( root / "client" / "app.ts" ).write_text( "export {}" ),
     lambda root: ( root / ( CLIENT_ROOT + "-extra" ) ).mkdir() or ( root / ( CLIENT_ROOT + "-extra" ) / "app.js" ).write_text( "x" ),
+    lambda root: ( root / ( NOTES_DIR + "-extra" ) ).mkdir() or ( root / ( NOTES_DIR + "-extra" ) / "plan.md" ).write_text( "x" ),
+    lambda root: ( root / SKILL ).mkdir( parents=True ) or ( root / SKILL / "SKILL.md" ).write_text( "put back" ),
     commit_edit,
     hide( "--assume-unchanged" ),
     hide( "--skip-worktree" ),
-], ids=[ "test-edit", "test-added", "test-deleted", "server-edit", "server-added", "pytest-ini", "pyproject", "conftest", "readme", "source-outside-client", "client-name-prefix", "committed-edit", "assume-unchanged", "skip-worktree" ] )
-def test_a_run_that_changed_anything_outside_the_client_folder_is_refused_before_pytest_runs( tree, edit ):
+], ids=[ "test-edit", "test-added", "test-deleted", "server-edit", "server-added", "pytest-ini", "pyproject", "conftest", "readme", "source-outside-client", "client-name-prefix", "notes-name-prefix", "removed-put-back", "committed-edit", "assume-unchanged", "skip-worktree" ] )
+def test_a_run_that_changed_anything_outside_the_client_and_notes_folders_is_refused_before_pytest_runs( tree, edit ):
     edit( tree[ "root" ] )
     runner = Runner( report=case( "test_passes" ) )
     with pytest.raises( err.HarnessError ) as caught: make( tree, runner ).run( HANDLE, tree[ "path" ], ids( "test_passes" ) )
-    assert caught.value.code == err.TESTS_TAMPERED and ( tree[ "commit" ] in caught.value.detail or "hidden from git" in caught.value.detail )
+    assert caught.value.code == err.TESTS_TAMPERED and ( tree[ "start" ] in caught.value.detail or "hidden from git" in caught.value.detail )
     assert runner.calls == []
 
 
@@ -254,34 +264,79 @@ def test_a_flag_that_hides_a_file_from_git_is_named_even_when_the_file_was_not_e
     assert caught.value.code == err.TESTS_TAMPERED and "README.md" in caught.value.detail
 
 
-def test_deleting_the_path_the_arm_removed_on_purpose_is_not_tampering_but_only_when_the_arm_removed_it( tree ):
-    import shutil
-    shutil.rmtree( tree[ "root" ] / SKILL )
-    allowed = make( tree, Runner( report=case( "test_passes" ) ), removed=( SKILL, ) )
-    assert allowed.run( HANDLE, tree[ "path" ], ids( "test_passes" ) )[ "results" ] == { ids( "test_passes" )[ 0 ] : True }
-    assert code_of( lambda: make( tree, Runner( report=case( "test_passes" ) ) ).run( HANDLE, tree[ "path" ], ids( "test_passes" ) ) ) == err.TESTS_TAMPERED
+def passes( tree, **options ):
+    """Say whether one passing test runs and passes on the tree as it stands."""
+    return make( tree, Runner( report=case( "test_passes" ) ), **options ).run( HANDLE, tree[ "path" ], ids( "test_passes" ) )[ "results" ] == { ids( "test_passes" )[ 0 ] : True }
 
 
-def test_a_removed_path_may_be_deleted_but_not_edited_or_put_back( tree ):
-    skill = tree[ "root" ] / SKILL / "SKILL.md"
-    skill.write_text( "edited" )
-    assert code_of( lambda: make( tree, Runner( report=case( "test_passes" ) ), removed=( SKILL, ) ).run( HANDLE, tree[ "path" ], ids( "test_passes" ) ) ) == err.TESTS_TAMPERED
-    git_in( tree[ "root" ], "checkout", "--", SKILL )
-    ( tree[ "root" ] / SKILL / "NEW.md" ).write_text( "put back" )
-    assert code_of( lambda: make( tree, Runner( report=case( "test_passes" ) ), removed=( SKILL, ) ).run( HANDLE, tree[ "path" ], ids( "test_passes" ) ) ) == err.TESTS_TAMPERED
+def test_a_file_in_the_notes_folder_passes_the_tamper_check_and_one_beside_it_fails( tree ):
+    ( tree[ "root" ] / NOTES_DIR / "handoff.md" ).write_text( "handoff" )
+    ( tree[ "root" ] / NOTES_README ).write_text( "rewritten" )
+    git_in( tree[ "root" ], "add", NOTES_DIR )
+    git_in( tree[ "root" ], "commit", "-q", "-m", "a note committed by the run" )
+    ( tree[ "root" ] / NOTES_DIR / "review.md" ).write_text( "review" )
+    assert passes( tree )
+    ( tree[ "root" ] / "handoff.md" ).write_text( "beside the folder" )
+    with pytest.raises( err.HarnessError ) as caught: make( tree, Runner( report=case( "test_passes" ) ) ).run( HANDLE, tree[ "path" ], ids( "test_passes" ) )
+    assert caught.value.code == err.TESTS_TAMPERED and "handoff.md" in caught.value.detail and NOTES_DIR + "/" not in caught.value.detail
+
+
+def test_the_run_is_compared_with_its_start_commit_so_the_removed_skill_is_not_a_change( tree ):
+    assert not ( tree[ "root" ] / SKILL ).exists() and passes( tree )
+
+
+def test_a_tree_without_its_start_ref_is_refused( tree ):
+    git_in( tree[ "root" ], "update-ref", "-d", START_REF )
+    with pytest.raises( err.HarnessError ) as caught: make( tree, Runner() ).run( HANDLE, tree[ "path" ], ids( "test_passes" ) )
+    assert caught.value.code == err.TESTS_TAMPERED and "no start commit" in caught.value.detail
+
+
+def test_a_start_ref_moved_to_a_commit_that_is_not_a_child_of_the_frozen_commit_is_refused( tree ):
+    ( tree[ "root" ] / "src/cosa/server.py" ).write_text( "x = 2\n" )
+    git_in( tree[ "root" ], "commit", "-q", "-a", "-m", "an edit the run hides by moving the ref" )
+    git_in( tree[ "root" ], "update-ref", START_REF, "HEAD" )
+    with pytest.raises( err.HarnessError ) as caught: make( tree, Runner() ).run( HANDLE, tree[ "path" ], ids( "test_passes" ) )
+    assert caught.value.code == err.TESTS_TAMPERED and f"a child of {tree[ 'start' ]}, not of {tree[ 'commit' ]}" in caught.value.detail
+
+
+def test_a_start_ref_at_the_root_commit_has_no_parent_and_is_refused( tree ):
+    git_in( tree[ "root" ], "update-ref", START_REF, tree[ "commit" ] )
+    assert code_of( lambda: make( tree, Runner() ).run( HANDLE, tree[ "path" ], ids( "test_passes" ) ) ) == err.TESTS_TAMPERED
+
+
+def test_a_start_commit_that_deletes_a_path_the_arm_did_not_remove_is_refused( tree ):
+    with pytest.raises( err.HarnessError ) as caught: make( tree, Runner(), removed=() ).run( HANDLE, tree[ "path" ], ids( "test_passes" ) )
+    assert caught.value.code == err.TESTS_TAMPERED and "deletes paths the arm did not remove" in caught.value.detail and SKILL + "/SKILL.md" in caught.value.detail
+
+
+def test_a_remove_pattern_covers_the_deletions_it_matches( tree ):
+    assert passes( tree, removed=( ".claude/skills/*", ) )
+
+
+def test_the_start_commit_may_delete_client_files_without_a_remove_entry( tree ):
+    git_in( tree[ "root" ], "update-ref", "-d", START_REF )
+    git_in( tree[ "root" ], "reset", "-q", "--hard", tree[ "commit" ] )
+    git_in( tree[ "root" ], "rm", "-q", f"{CLIENT_ROOT}/old.html" )
+    git_in( tree[ "root" ], "commit", "-q", "-m", "start without the old client" )
+    git_in( tree[ "root" ], "update-ref", START_REF, "HEAD" )
+    assert passes( tree, removed=() )
 
 
 def test_a_removed_path_does_not_excuse_a_sibling_whose_name_starts_with_it( tree ):
+    git_in( tree[ "root" ], "update-ref", "-d", START_REF )
+    git_in( tree[ "root" ], "reset", "-q", "--hard", tree[ "commit" ] )
     sibling = tree[ "root" ] / ( SKILL + "-extra" )
     sibling.mkdir( parents=True )
     ( sibling / "x.md" ).write_text( "x" )
     git_in( tree[ "root" ], "add", "." )
-    git_in( tree[ "root" ], "commit", "-q", "-m", "sibling" )
-    commit = git_in( tree[ "root" ], "rev-parse", "HEAD" )
-    import shutil
-    shutil.rmtree( sibling )
-    port = acceptance.Acceptance( commit, "k", tree[ "reports" ], runner=Runner( report=case( "test_passes" ) ), removed=( SKILL, ) )
-    assert code_of( lambda: port.run( HANDLE, tree[ "path" ], ids( "test_passes" ) ) ) == err.TESTS_TAMPERED
+    git_in( tree[ "root" ], "commit", "-q", "-m", "frozen with a sibling" )
+    frozen = git_in( tree[ "root" ], "rev-parse", "HEAD" )
+    git_in( tree[ "root" ], "rm", "-q", "-r", SKILL + "-extra" )
+    git_in( tree[ "root" ], "commit", "-q", "-m", "start" )
+    git_in( tree[ "root" ], "update-ref", START_REF, "HEAD" )
+    port = acceptance.Acceptance( frozen, "k", tree[ "reports" ], runner=Runner( report=case( "test_passes" ) ), removed=( SKILL, ) )
+    with pytest.raises( err.HarnessError ) as caught: port.run( HANDLE, tree[ "path" ], ids( "test_passes" ) )
+    assert caught.value.code == err.TESTS_TAMPERED and "-extra/x.md" in caught.value.detail
 
 
 def test_a_long_list_of_changed_paths_is_cut_to_the_first_twenty_in_the_message( tree ):

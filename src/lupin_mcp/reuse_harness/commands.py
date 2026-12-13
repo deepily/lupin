@@ -1,5 +1,12 @@
-"""The command runner the harness ports share: one command, its exit code and its output."""
+"""
+The command runner the harness ports share: one command, its exit code and its output.
+
+The health probe lives here too, beside the runner, because code outside the harness imports both.
+A run's tree keeps this module and leaves the rest of the harness out (section 13.3).
+"""
 import subprocess
+import urllib.error
+import urllib.request
 
 RUN_TIMEOUT = 300
 
@@ -32,3 +39,18 @@ def run_command( argv, env=None, cwd=None, timeout=RUN_TIMEOUT, stdout_only=Fals
     if split: return done.returncode, done.stdout, done.stderr
     if stdout_only: return done.returncode, done.stdout
     return done.returncode, ( done.stdout + done.stderr ).strip()
+
+
+def answers_health( url, path="/health", timeout=5, opener=urllib.request.urlopen ):
+    """
+    Say whether GET <url><path> answers 200.
+
+    Requires:
+        - url is a base address, or the whole address when path is ""
+        - opener takes ( address, timeout=seconds ) and returns a context manager holding status
+    Ensures:
+        - returns True for an HTTP 200; False for any other status, a refused connection or no answer within timeout seconds
+    """
+    try:
+        with opener( f"{url}{path}", timeout=timeout ) as response: return response.status == 200
+    except ( urllib.error.URLError, OSError ): return False

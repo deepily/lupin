@@ -55,7 +55,7 @@ def host_spec( git, commit, run_id ):
     except RuntimeError as error:
         raise err.HarnessError( err.BAD_SPEC, f"{full} lacks a host test file: {error}" ) from error
     tests = freeze.collect_tests( sources )
-    spec  = { "run_id" : run_id, "arm" : arms.ARM_WITH, "model_id" : NO_MODEL, "server_commit" : full, "cap_working_days" : None, "test_ids" : list( tests ) }
+    spec  = { "run_id" : run_id, "arm" : arms.ARM_EVERYTHING, "model_id" : NO_MODEL, "server_commit" : full, "cap_working_days" : None, "test_ids" : list( tests ) }
     harness.check_spec( spec )
     return spec
 
@@ -76,7 +76,7 @@ def check( spec, ports ):
         - HarnessError CLIENT_NOT_HOST, DB_NOT_OWN or DB_NOT_FRESH from the run's own checks, or any HarnessError of a port
     """
     config = arms.build_session_config( spec[ "arm" ], spec[ "model_id" ] )
-    path   = ports.worktree.create( spec[ "run_id" ], spec[ "server_commit" ], config[ "remove_paths" ] )
+    path   = ports.worktree.create( spec[ "run_id" ], spec[ "server_commit" ], config[ "remove_paths" ], config[ "start" ] )
     try:
         harness.check_worktree( spec, config, path, ports.worktree )
         handle = ports.server.start( spec[ "run_id" ], path )
