@@ -3321,6 +3321,9 @@ async def _run_dm_send( body, authenticated_user_id, notification_queue ) -> JSO
 
     Ensures:
         - runs execute_dm_send off the event loop with the recipient resolver, sender-id builder and persist seams
+        - a local success adds listener_connected: whether the session cc-listener-<hash8> is connected
+        - a relayed success carries no listener_connected, because the relay mailbox has no listener
+        - a queue with no websocket_mgr adds no listener_connected, because the answer is unknown
         - returns a JSONResponse carrying the core's body and status when the status is below 400
         - raises HTTPException with the core's status and detail otherwise
     """
@@ -3365,6 +3368,12 @@ async def _run_dm_send( body, authenticated_user_id, notification_queue ) -> JSO
     http_status = result.pop( "http_status" )
     if http_status >= 400:
         raise HTTPException( status_code=http_status, detail=result[ "detail" ] )
+    # An idle seat with no listener re-reads this message only at its next prompt, so the sender is told.
+    if "relayed" not in result and "recipient_session_hash8" in result:
+        ws_manager = notification_queue.websocket_mgr
+        if ws_manager is not None:
+            listener = f"cc-listener-{result[ 'recipient_session_hash8' ]}"
+            result[ "listener_connected" ] = ws_manager.is_connected( listener )
     return JSONResponse( status_code=http_status, content=result )
 
 

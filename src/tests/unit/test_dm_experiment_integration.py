@@ -245,6 +245,7 @@ def client( tmp_path, monkeypatch, corpus_path, pinned_inactive_policy ):
     app.include_router( dm.router )
     app.dependency_overrides[ require_api_key_or_jwt ] = lambda: _TEST_USER_ID
     class _Q:
+        websocket_mgr = None
         def push_notification( self, **kwargs ): pass
     app.dependency_overrides[ get_notification_queue ] = lambda: _Q()
     return TestClient( app )
