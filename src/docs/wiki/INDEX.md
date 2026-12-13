@@ -109,7 +109,7 @@ Drafted from the symbol index built at lupin `a7f2af593` (7,240 public symbols, 
 - [[question-vector-backfill-plan]] — the backfill script's side file contract and the plan of inserts and updates it builds. `scripts` (backfill_missing_question_vectors)
 - [[question-vector-backfill-run]] — the backfill script's dry run, rehearsal, counted apply and read-back. `scripts` (backfill_missing_question_vectors)
 - [[preference-checkpoint-run-script]] — the record of the script that made the committed preference checkpoint report. `scripts` (preference_step9_checkpoint_run)
-- [[api-key-and-account-scripts]] — the service account, model-server key, admin test account and password reset scripts. `scripts` (create_service_account_postgres, mint-model-server-api-key, create_admin_test_account, reset_user_password)
+- [[api-key-and-account-scripts]] — the service account, model-server key, admin test account and password reset scripts, and the test login check. `scripts` (create_service_account_postgres, mint-model-server-api-key, create_admin_test_account, reset_user_password, check_test_login)
 - [[lupin-config-cli]] — the lupin-config tool: init, show, list, add, use, test and migrate for the per-user environment config. `scripts` (lupin_config)
 - [[dump-solution-cache-learn-back]] — the solution cache dump tool's check that the emptied cache learns again, with polling, login and receipts. `scripts` (dump_solution_cache)
 - [[dump-solution-cache-dump]] — the solution cache dump tool's scope flags, backup, counted delete transaction and empty check. `scripts` (dump_solution_cache)
@@ -119,6 +119,8 @@ Drafted from the symbol index built at lupin `a7f2af593` (7,240 public symbols, 
 - [[v2-eval-run-and-report]] — the v2 eval harness's HTTP client, the two passes, the early record dump and the report. `scripts` (v2_eval)
 - [[v2-eval-metrics-and-guards]] — the v2 eval harness's metrics, cache-threshold table and the guards that refuse an untrustworthy run. `scripts` (v2_eval)
 - [[v2-eval-corpus-and-records]] — the v2 eval harness's corpus loading, seeded sampling and readers of one answered request. `scripts` (v2_eval)
+- [[typed-reply-scripts]] — the offline test of predicting the words typed into a multiple-choice field: predict, score by kind, and the judge sample. `scripts` (typed_reply_test, typed_reply_score, typed_reply_judge_sample)
+- [[test-made-row-scripts]] — the check that fails a dev-database test run leaving test-account rows, its run lock, and the backed-up cleanup of rows tests already left. `scripts` (test_row_growth, cleanup_test_made_rows)
 - [[model-training]] — PEFT training, XML prompt generation and validation, quantization. `cosa.training`, `cosa.research`
 
 ## Web client

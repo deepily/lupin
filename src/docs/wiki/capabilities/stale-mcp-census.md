@@ -4,7 +4,9 @@ pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - scripts.stale_mcp_check.mcp_launch@5006b9d8a2
   - scripts.stale_mcp_check.resolve_modules@4569bc7a4f
-  - scripts.stale_mcp_check.census@a86477aa71
+  - scripts.stale_mcp_check.git_output@7ff4b32856
+  - scripts.stale_mcp_check.content_unchanged_since@eaafe6aef7
+  - scripts.stale_mcp_check.census@2173e22cd6
   - scripts.stale_mcp_check.format_epoch@b1eaa330c1
   - scripts.stale_mcp_check.render_text@8b59428eb6
   - scripts.stale_mcp_check.exit_code@24325b391f
