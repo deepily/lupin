@@ -108,16 +108,17 @@ def rerun( root, state, now, start=start_promotion ):
 
     Ensures:
         - does nothing when the promotion's last run did not fail on the login, or that run was already dealt with
-        - a switch not read as true deals with the run and starts nothing, so switching it on later starts no old run
+        - a switch not read as true starts nothing and records the run as switched_off_for, which a new lapse keeps,
+          so switching it on later starts no old run
         - a start that was accepted deals with the run, recorded as restarted_for
         - a held run lock, a refused start and a start that raised leave the run to the next check
         - returns True when the start failed, which a held run lock is not; never raises for a failed start
     """
     attempt = promotion_failed_on_login( root )
-    if attempt is None or attempt == state.get( "restarted_for" ): return False
+    if attempt is None or attempt in ( state.get( "restarted_for" ), state.get( "switched_off_for" ) ): return False
     if csr.read_switch( str( pathlib.Path( root ) / INI ), dtp.JOB ) is not True:
         print( f"{JOB}: INI key '{csr.switch_key( dtp.JOB )}' is not true, so no promotion is started" )
-        state[ "restarted_for" ] = attempt
+        state[ "switched_off_for" ] = attempt
         return False
     try:
         status, body = start( root, now )
