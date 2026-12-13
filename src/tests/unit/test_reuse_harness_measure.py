@@ -130,27 +130,23 @@ def test_the_clock_keeps_the_zone_it_was_given():
 
 # ── the crew of a fleet run (build step 9) ──────────────────────────────────────────────────
 
-def seat( session_id, spawned_by, **extra ):
-    """A session record."""
-    return { "session_id" : session_id, "spawned_by" : spawned_by, **extra }
+def seat( session_id, spawned_by, also=() ):
+    """A session record with the ids the bridge index gives it."""
+    return { "session_id" : session_id, "spawned_by" : spawned_by, "all_ids" : [ session_id, *also ] }
 
 
 def test_run_seats_follows_spawned_by_from_the_run_id_and_leaves_the_live_fleet_out():
-    records = [ seat( "g1", "c1" ), seat( "live", "someone" ), seat( "c1", "m1-stable" ), seat( "m1", "run-a", stable_session_id="m1-stable" ),
+    records = [ seat( "g1", "c1" ), seat( "live", "someone" ), seat( "c1", "m1-stable" ), seat( "m1", "run-a", also=[ "m1-stable" ] ),
                 seat( "c2", "m1" ), seat( "x", "live" ) ]
     found = measure.run_seats( records, "run-a" )
     assert [ ( depth, record[ "session_id" ] ) for depth, record in found ] == [ ( 1, "m1" ), ( 2, "c1" ), ( 2, "c2" ), ( 3, "g1" ) ]
 
 
 def test_run_seats_matches_every_id_a_record_answers_to_and_lists_a_record_once():
-    records = [ seat( "m1", "run-a", session_ids=[ "old-m1" ] ), seat( "c1", "old-m1" ), seat( "loop", "loop", session_ids="not a list" ) ]
+    records = [ seat( "m1", "run-a", also=[ "old-m1" ] ), seat( "c1", "old-m1" ), seat( "loop", "loop" ) ]
     assert [ record[ "session_id" ] for _, record in measure.run_seats( records, "run-a" ) ] == [ "m1", "c1" ]
     assert measure.run_seats( [ seat( "a", "b" ), seat( "b", "a" ) ], "a" ) == [ ( 1, seat( "b", "a" ) ), ( 2, seat( "a", "b" ) ) ]
     assert measure.run_seats( [], "run-a" ) == []
-
-
-def test_ids_of_skips_blank_ids():
-    assert measure.ids_of( { "session_id" : "", "stable_session_id" : None, "session_ids" : [ "a", "" ] } ) == { "a" }
 
 
 def reply( model ):

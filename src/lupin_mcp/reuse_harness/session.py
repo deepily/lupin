@@ -381,8 +381,8 @@ class FleetLauncher:
         return seat[ "session_name" ]
 
     def seats( self ):
-        """Return the live session records."""
-        return [ record for _, record, _ in self.bridges() ]
+        """Return the live session records, each with all_ids as the bridge index gives them."""
+        return [ dict( record, all_ids=ids ) for _, record, ids in self.bridges() ]
 
     def wake( self, session_id, text ):
         """Type text into the seat's tmux window as its next input, verbatim."""

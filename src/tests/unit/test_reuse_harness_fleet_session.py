@@ -91,7 +91,7 @@ class Fleet:
     def add( self, session_id, spawned_by, model=PINNED ):
         """Add a live seat whose transcript holds one reply from model."""
         path = f"/transcripts/{session_id}.jsonl"
-        self.records.append( { "session_id" : session_id, "spawned_by" : spawned_by, "tmux_session" : f"cc-{session_id}", "transcript_path" : path } )
+        self.records.append( { "session_id" : session_id, "spawned_by" : spawned_by, "tmux_session" : f"cc-{session_id}", "transcript_path" : path, "all_ids" : [ session_id ] } )
         self.texts[ path ]  = f'{{"type": "assistant", "message": {{"model": "{model}"}}}}\n'
         self.stamps[ path ] = self.sim.seconds
 
@@ -415,7 +415,7 @@ def test_a_dismissed_seats_transcript_is_still_checked( make ):
 def test_a_seat_with_no_transcript_yet_is_counted_but_not_read( make ):
     ports = make( slice_hours=1.0 )
     keep_busy( ports )
-    ports.sim.at( 600, lambda : ports.fleet.records.append( { "session_id" : "c9", "spawned_by" : "m1", "tmux_session" : "cc-c9", "transcript_path" : None } ) )
+    ports.sim.at( 600, lambda : ports.fleet.records.append( { "session_id" : "c9", "spawned_by" : "m1", "tmux_session" : "cc-c9", "transcript_path" : None, "all_ids" : [ "c9" ] } ) )
     assert drive( ports, 5.0 )[ "seats" ] == 2
     assert "c9" not in ports.session.transcripts
 
@@ -485,7 +485,7 @@ def test_a_first_seat_gone_before_its_wake_up_fails_the_run( make ):
 
 def test_the_seats_of_the_live_fleet_are_never_counted_woken_or_dismissed( make ):
     ports = make( slice_hours=1.0 )
-    ports.fleet.records.append( { "session_id" : "live", "spawned_by" : "someone", "tmux_session" : "cc-live", "transcript_path" : "/t/live" } )
+    ports.fleet.records.append( { "session_id" : "live", "spawned_by" : "someone", "tmux_session" : "cc-live", "transcript_path" : "/t/live", "all_ids" : [ "live" ] } )
     keep_busy( ports )
     assert drive( ports, 1.0 )[ "seats" ] == 1
     assert ports.fleet.dismissals == [ ( RUN_ID, "cc-m1" ) ]
@@ -568,8 +568,8 @@ def test_a_first_seat_the_spawner_refuses_or_cannot_launch_is_seat_failed( answe
 def test_the_launcher_lists_wakes_and_dismisses_through_the_fleet():
     inject   = Calls()
     dismiss  = Calls( { "dismissed" : [ { "session_name" : "cc-c1", "status" : "killed" } ] } )
-    launcher = session.FleetLauncher( "/s.sh", dismiss=dismiss, inject=inject, bridges=lambda : [ ( "/b", { "session_id" : "m1" }, [ "m1" ] ) ] )
-    assert launcher.seats() == [ { "session_id" : "m1" } ]
+    launcher = session.FleetLauncher( "/s.sh", dismiss=dismiss, inject=inject, bridges=lambda : [ ( "/b", { "session_id" : "m1" }, [ "m1", "m1-stable" ] ) ] )
+    assert launcher.seats() == [ { "session_id" : "m1", "all_ids" : [ "m1", "m1-stable" ] } ]
     launcher.wake( "m1", "Continue." )
     launcher.dismiss( "m1", "cc-c1" )
     assert inject.calls == [ ( ( "m1", "Continue." ), { "wrap" : False } ) ]

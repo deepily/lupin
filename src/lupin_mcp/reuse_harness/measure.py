@@ -149,20 +149,13 @@ class Clock:
         return datetime.datetime.now( datetime.timezone.utc )
 
 
-def ids_of( record ):
-    """Return the non-blank ids a session record answers to."""
-    known = record.get( "session_ids" )
-    ids   = list( known ) if isinstance( known, list ) else []
-    ids  += [ record.get( "session_id" ), record.get( "stable_session_id" ) ]
-    return { value for value in ids if value }
-
-
 def run_seats( records, root_id ):
     """
     Find the seats of one run among the live session records.
 
     Requires:
-        - records are session records (bridges), each with spawned_by when a manager started it
+        - records are session records (bridges), each with spawned_by when a manager started it, and all_ids: every id the
+          record answers to, as session_bridge.build_live_bridge_index gives them
         - root_id is the id the run's first seat was spawned under, the run id
 
     Ensures:
@@ -176,7 +169,7 @@ def run_seats( records, root_id ):
         layer  = [ ( index, record ) for index, record in enumerate( records ) if index not in taken and record.get( "spawned_by" ) in frontier ]
         taken.update( index for index, _ in layer )
         found.extend( ( depth, record ) for _, record in layer )
-        frontier = set().union( *( ids_of( record ) for _, record in layer ) )
+        frontier = set().union( *( record[ "all_ids" ] for _, record in layer ) )
     return found
 
 
