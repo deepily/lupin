@@ -13,6 +13,7 @@ There are two ports with the same bind, probe, work and close.
 A fleet seat hands its work over for testing with a commit in the run's tree whose message holds READY_WORD, then waits.
 The harness polls the tree's head, runs the tests, and wakes the seat by typing the resume prompt into its tmux window.
 A seat that goes quiet without a ready commit gets the same prompt; STOPS_TO_FINISH quiet stops in a row end the run.
+Two stops are in a row unless the seat was still writing a full quiet period after the nudge between them.
 At the cap or the guard the crew is dismissed first, deepest first, then the first seat, and then the last tests run.
 
 Named gaps:
@@ -446,6 +447,7 @@ class FleetSessions:
         self.last_ready    = None
         self.wake_pending  = False
         self.stops         = 0
+        self.nudged_at     = None
         self.closed        = False
         self.wakes         = 0
         self.nudges        = 0
@@ -475,7 +477,8 @@ class FleetSessions:
             - the crew is sampled every poll: seat_hours are the seat-hours since the last sample of the previous slice, and seats the most seats seen
             - a new commit at the head of path whose message holds READY_WORD ends the slice; the same commit never ends a second one
             - a first seat whose transcript has not changed for quiet_seconds, with no ready commit, is a quiet stop. It is woken with
-              FLEET_RESUME, and STOPS_TO_FINISH quiet stops in a row end the run (finished); a ready commit resets the count
+              FLEET_RESUME, and STOPS_TO_FINISH quiet stops in a row end the run (finished); a ready commit resets the count, and so
+              does a change to the transcript quiet_seconds or more after the last nudge, because the seat worked on through it
             - a slice that was given the last of the remaining hours ends with every seat dismissed, crew first and deepest first, then the first seat
             - after that, a slice dismisses nothing and reports finished with no seat-hours
             - every reply of every seat seen so far is checked against config's model at the end of each slice
@@ -509,11 +512,13 @@ class FleetSessions:
             peak = max( peak, len( crew ) )
             sha, message = self.head( path )
             if READY_WORD in message and sha != self.last_ready:
-                self.last_ready, self.stops, self.wake_pending = sha, 0, True
+                self.last_ready, self.stops, self.nudged_at, self.wake_pending = sha, 0, None, True
                 break
             if crew:
                 current = self.stamp( crew[ 0 ][ 1 ].get( "transcript_path" ) or "" )
-                if current != last_stamp: quiet_mark, last_stamp = now, current
+                if current != last_stamp:
+                    if last_stamp is not None and self.nudged_at is not None and now - self.nudged_at >= self.quiet_seconds: self.stops, self.nudged_at = 0, None
+                    quiet_mark, last_stamp = now, current
                 if now - quiet_mark >= self.quiet_seconds:
                     self.stops += 1
                     if self.stops >= STOPS_TO_FINISH:
@@ -521,7 +526,7 @@ class FleetSessions:
                         break
                     self._wake( self._named( FLEET_RESUME ) )
                     self.nudges += 1
-                    quiet_mark = now
+                    quiet_mark, self.nudged_at = now, now
             if now >= deadline:
                 if remaining_hours <= self.slice_hours: self.close()
                 break

@@ -298,6 +298,49 @@ def test_two_quiet_stops_in_a_row_end_the_run( make ):
     assert [ run[ "at" ] for run in ports.tests.runs ] == [ 2 * session.QUIET_SECONDS ]
 
 
+def test_a_nudged_seat_that_works_on_for_an_hour_then_goes_quiet_is_nudged_again_not_finished( make ):
+    """
+    Rachel's case: quiet to 900 s, nudged, busy from 1200 to 3300 s, then quiet again.
+
+    Its second quiet stop is not in a row with the first, so it is nudged again at 4200 s.
+    It never answers that nudge, so its third quiet stop is the second in a row and ends the run.
+    """
+    ports = make( slice_hours=2.0 )
+    for second in range( 1200, 3301, 300 ): ports.sim.at( second, lambda : ports.fleet.touch( "m1" ) )
+    work = drive( ports, 10.0 )
+    assert [ at for at, _, _ in ports.fleet.wakes ] == [ session.QUIET_SECONDS, 3300 + session.QUIET_SECONDS ]
+    assert work[ "finished" ] is True and ports.sim.seconds == 3300 + 2 * session.QUIET_SECONDS
+    assert ports.session.nudges == 2 and ports.session.stops == 2
+
+
+def test_a_nudged_seat_that_answers_briefly_then_goes_quiet_ends_the_run( make ):
+    """
+    A short reply soon after a nudge is not work.
+
+    The next quiet stop is the second in a row and ends the run.
+    """
+    ports = make( slice_hours=2.0 )
+    ports.sim.at( session.QUIET_SECONDS + 60, lambda : ports.fleet.touch( "m1" ) )
+    work = drive( ports, 10.0 )
+    assert work[ "finished" ] is True and ports.sim.seconds == 2 * session.QUIET_SECONDS + 60
+    assert ports.session.nudges == 1 and ports.session.stops == 2
+
+
+def test_a_new_slice_long_after_a_nudge_is_not_mistaken_for_work( make ):
+    """
+    A seat silent since its nudge, through a slice end and a long gap, is still quiet.
+
+    Its next quiet stop ends the run.
+    """
+    ports = make( slice_hours=1500 / 3600 )
+    assert drive( ports, 10.0 )[ "finished" ] is False and ports.session.nudges == 1
+    ports.sim.sleep( 1000 )
+    gap_end = ports.sim.seconds
+    work = drive( ports, 10.0 )
+    assert work[ "finished" ] is True and ports.sim.seconds == pytest.approx( gap_end + session.QUIET_SECONDS )
+    assert ports.session.nudges == 1 and ports.session.stops == 2
+
+
 def test_a_busy_seat_is_never_nudged( make ):
     ports = make( slice_hours=1.0 )
     keep_busy( ports )
