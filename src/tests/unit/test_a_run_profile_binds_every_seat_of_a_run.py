@@ -30,7 +30,7 @@ import pytest
 from lupin_mcp import run_profile, session_spawner
 from cosa.utils import seat_worktree
 
-MODEL       = "claude-opus-5-5"
+MODEL       = "stub-pinned-model"      # a stub: the profile compares ids as given, so no real model id is needed
 REUSE_RULES = [ "mcp__cosa-voice__check_exists", "mcp__cosa-voice__fetch_similar" ]
 
 
@@ -156,7 +156,7 @@ def test_the_launcher_hands_the_child_claude_the_model_and_the_deny_rules( tmp_p
 def test_a_different_model_refuses_the_spawn( tmp_path ):
     runner = _Runner()
     with pytest.raises( ValueError, match="pins model" ):
-        _spawn( tmp_path, runner, run_profile=_write_profile( tmp_path, tmp_path ), model="claude-sonnet-5-5" )
+        _spawn( tmp_path, runner, run_profile=_write_profile( tmp_path, tmp_path ), model="stub-other-model" )
     assert runner.calls == []
 
 

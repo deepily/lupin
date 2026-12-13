@@ -198,11 +198,11 @@ def quick_smoke_test():
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join( tmp, "run-profile.json" )
         with open( path, "w", encoding="utf-8" ) as handle:
-            json.dump( { "run_id": "r1", "run_tree": tmp, "model": "claude-opus-5-5",
+            json.dump( { "run_id": "r1", "run_tree": tmp, "model": "stub-pinned-model",
                          "deny_rules": [ "mcp__cosa-voice__check_exists" ], "may_spawn": False }, handle )
         profile = read_run_profile( path )
         args    = seat_claude_args( profile )
-        print( f"  {'✓' if args[ :2 ] == [ '--model', 'claude-opus-5-5' ] else '✗'} model leads the arguments" )
+        print( f"  {'✓' if args[ :2 ] == [ '--model', 'stub-pinned-model' ] else '✗'} model leads the arguments" )
         print( f"  {'✓' if 'TaskCreate' not in args[ 3 ] and 'Workflow' in args[ 3 ] else '✗'} helpers denied, TaskCreate kept" )
         print( f"  {'✓' if SPAWN_TOOL_RULE in args[ 3 ] else '✗'} a no-spawn run denies the spawn tool" )
         print( f"  {'✓' if run_profile_path_from_env( { RUN_PROFILE_ENV: ' ' } ) is None else '✗'} blank variable means no profile" )
