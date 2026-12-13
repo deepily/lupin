@@ -8,15 +8,15 @@
 >
 > **Measure it, never quote this line**: `python3 -c "import io;n=len(io.open('history.md',encoding='utf-8').read());print(f'{n/4/1000:.1f}k tokens')"` · thresholds **17k WARNING · 19k CRITICAL · 25k limit**.
 
-## 2026.12.12 - Session ee4da420 (Mr. Radio 🦉, build manager, solo under skeleton crew) | Honest delivery answers, VM restart warning, workbench sync still failing
+## 2026.12.12 - Session ee4da420 (Mr. Radio 🦉, build manager, solo under skeleton crew) | Honest delivery answers, VM restart warning, workbench sync clean
 
 On wip-v0.2.6-2026.12.06-dev-to-test-integrations, ending at 016e707bc. Not pushed. Cheech reviewed every change.
 - **Lost messages (row 1c564278, done):** a message that its seat or inbox will not get is now answered and saved as not received. The answer gives the reason. Merged as 016e707bc; census 2,638 passed; six cases checked against the live :7999. Missed messages are reported, not re-sent.
-- **VM restart warning (row ef5023d9, open):** a promotion warns the VM's seats two minutes before the restart (e460e3397). Judge it on the second promotion that carries it.
+- **VM restart warning (row ef5023d9, done):** a promotion warns the VM's seats two minutes before the restart (e460e3397). At 19:00 the one running Claude seat was warned 2 minutes 15 seconds ahead. With a mock job running on the VM, the same decision step deferred. The agy planner gets no such warning (row a4a78144).
 - **Suspended kernel settings check (row 8ecf09da, done):** a deploy warns instead of calling the settings complete (b8c01c281).
 - **Typed-reply scoring (row 0be42b6f, done):** Rio's script with Rachel's corrections (d1a9e11be). Guessing the kind of reply hits 54 of 138; always guessing "question" hits 74.
-- **Workbench P0 (row 603954f4, open):** the sync now finds its programs (06e88b3e3), but the 13:15 hand sync failed. The VM updated agy to 1.5.30, and its main copy accepts that only after the next promotion. The automatic sync stays off.
-- **Blocked on Rick:** this host's gcloud login expired between 13:16 and 13:33 EST. It stops promotions, the workbench sync and dev-to-VM messages (row d861b232). Row e2b47d41 still asks whether to stop the VM's agy updating itself.
+- **Workbench P0 (row 603954f4, open):** the sync now finds its programs (06e88b3e3), but the 13:15 hand sync failed on agy 1.5.30. After the 16:03 promotion a hand sync finished clean at 16:49: 15,319 entries, none without a purpose line. The automatic sync is still off.
+- **Blocked on Rick:** he installs the workbench sync's cron lines and switches the job on. Row e2b47d41 still asks whether to stop the VM's agy updating itself. He renewed this host's gcloud login at about 16:01, after it expired near 13:30.
 - **Learned:** the workbench refresh runs the main copy's code, so a fix must be promoted before a sync can use it.
 
 ## 2026.12.11 - Session 1f8e7ed9 (Cheech 🌿, build manager; crew Krishna, Tiffany, Sam, Maya; Maya, Sam and Tiffany reaped with verified mementos) | Reuse experiment host items, run-server database fix, login-page fixes, self-closing stale-vector row
