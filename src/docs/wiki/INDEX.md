@@ -294,7 +294,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[reuse-search-terms-and-grep]] — reuse_search term derivation, the fixed-string git grep, the freshness check and the receipt and entry text sources. `lupin_mcp` (reuse_search)
 - [[reuse-need-redaction]] — the need redactor that blanks emails, URLs, IPs, paths and secrets before Jev sees a need, and the known-route list it keeps. `lupin_mcp` (reuse_redact)
 - [[reuse-real-stage-check]] — the command that ranks five seeded targets with the real candidate stage and a negative control. `lupin_mcp` (reuse_real_stage_check)
-- [[reuse-run-harness]] — one reuse-experiment run: the arm switch for the four surfaces, its own server and database, the seat-hour cap and the stop. `lupin_mcp.reuse_harness`
+- [[reuse-run-harness]] — one reuse-experiment run: the arm switch for the four surfaces, its own server and database, the cap in working days and the stop. `lupin_mcp.reuse_harness`
 - [[reuse-run-harness-start]] — start a reuse-experiment run or dry-run its arm: the command, the run folder, the log and the result file. `lupin_mcp.reuse_harness`
 - [[reuse-run-harness-frozen-spec]] — a run's spec from the frozen commit, and the map from tests to features. `lupin_mcp.reuse_harness`
 - [[reuse-run-harness-worktree]] — the tree a run builds in: cut at the frozen sha, client folder holding only the host. `lupin_mcp.reuse_harness`
