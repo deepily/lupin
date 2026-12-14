@@ -15,7 +15,7 @@ from cosa.repo.symindex.candidates.resident import ResidentSearch
 from cosa.rest.routers import reuse_candidates as router
 
 DATA  = "/mnt/lupin-data/projects-data"
-REPOS = ( "lupin", "lupin-workbench", "unified-headless-wrapper-builder" )
+REPOS = ( "lupin", "lupin-workbench", "unified-headless-wrapper-builder", "unified-headless-wrapper-trust-gate-builder" )
 
 
 def service():

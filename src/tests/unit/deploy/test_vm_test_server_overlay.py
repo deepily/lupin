@@ -430,10 +430,24 @@ def test_the_test_server_mounts_the_builder_clone_where_its_settings_point_and_g
     assert target in trusted
 
 
-def test_the_builder_call_log_is_mounted_read_only_where_its_reuse_gate_looks( overlay, monkeypatch ):
+@pytest.mark.parametrize( "compose,server", [ ( "docker-compose.vm-test-overlay.yml", "lupin-rest-test" ), ( "docker-compose.cloud-gpu.yml", "lupin-rest" ) ] )
+def test_each_vm_server_mounts_the_trust_gate_clone_where_its_settings_point_and_git_trusts_it( compose, server ):
+    service = yaml.safe_load( ( ROOT / compose ).read_text() )[ "services" ][ server ]
+    target  = "/var/external-projects/unified-headless-wrapper-trust-gate-builder"
+    ini     = ( ROOT / "src" / "conf" / "lupin-app.ini" ).read_text()
+    assert re.search( rf"^external repo unified-headless-wrapper-trust-gate-builder path\s*=\s*{target}$", ini, re.M )
+    mounts  = [ v for v in service[ "volumes" ] if isinstance( v, dict ) and v[ "target" ] == target ]
+    assert [ ( m[ "source" ], m[ "read_only" ], m[ "bind" ][ "create_host_path" ] ) for m in mounts ] == [ ( "/mnt/lupin-data/unified-headless-wrapper-trust-gate-builder", False, False ) ]
+    env     = service[ "environment" ]
+    trusted = [ env[ f"GIT_CONFIG_VALUE_{i}" ] for i in range( int( env[ "GIT_CONFIG_COUNT" ] ) ) if env[ f"GIT_CONFIG_KEY_{i}" ] == "safe.directory" ]
+    assert target in trusted
+
+
+@pytest.mark.parametrize( "repo", [ "unified-headless-wrapper-builder", "unified-headless-wrapper-trust-gate-builder" ] )
+def test_the_builder_call_log_is_mounted_read_only_where_its_reuse_gate_looks( overlay, monkeypatch, repo ):
     monkeypatch.delenv( "DEEPILY_DATA_DIR", raising=False )
     service = overlay[ "services" ][ "lupin-rest-test" ]
     assert "DEEPILY_DATA_DIR" not in service[ "environment" ]
-    looked  = str( sym_paths.data_dir( "/var/external-projects/unified-headless-wrapper-builder" ) )
+    looked  = str( sym_paths.data_dir( f"/var/external-projects/{repo}" ) )
     mounts  = [ v for v in service[ "volumes" ] if isinstance( v, dict ) and v[ "target" ] == looked ]
-    assert [ ( m[ "source" ], m[ "read_only" ], m[ "bind" ][ "create_host_path" ] ) for m in mounts ] == [ ( "/mnt/lupin-data/projects-data/unified-headless-wrapper-builder/reuse-review", True, False ) ]
+    assert [ ( m[ "source" ], m[ "read_only" ], m[ "bind" ][ "create_host_path" ] ) for m in mounts ] == [ ( f"/mnt/lupin-data/projects-data/{repo}/reuse-review", True, False ) ]

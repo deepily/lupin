@@ -80,7 +80,6 @@ KNOWN_ABSENT = {
         "google-project-wonderwall"  : "not cloned on the GCP test VM",
         "scratchpad"                 : "dev-host scratch project; intentionally not on the VM",
         "skills-distillation"        : "MEASURED ABSENT on the VM 2026-08-31 over IAP — /mnt/lupin-data/google/skills-distillation does not exist there. Its bind was the one stopping the container from starting, and it has been removed. This is the honest state: the repo is not on that box. Restore the bind and drop this entry together if it is ever cloned there.",
-        "unified-headless-wrapper-trust-gate-builder": "row f61c8ead: the settings landed first; the bind for the VM is added by the VM's Lupin seat (María)",
         "lupin-mobile"               : "not cloned on the GCP test VM. Until 2026-08-30 it rode the `./src -> /var/lupin/src` code mount as a nested repo and so was never listed here; Rick moved it to a sibling of lupin that day (row f2f7b0cd) and the INI now points at /var/external-projects/lupin-mobile, which cloud-gpu does not bind. Landing a mount for it forces this entry out, which is correct — but the repo has to reach the VM first.",
     },
 }
