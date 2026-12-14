@@ -423,6 +423,18 @@ class TestMain:
         rc, out, _ = run_main( world, [ ], reader=reader_of( ON ), factory=lambda name: name, ask=lambda *a, **k: { "status": "error", "error": "INDEX_STALE" } )
         assert rc == rs.EXIT_FAILED and json.loads( out )[ "failed" ] == 1
 
+    def test_a_drain_whose_only_failure_is_a_planned_drop_returns_zero( self, world ):
+        queue_up( world[ "data" ], [ "n1" ] )
+        gone = lambda *a, **k: { "status": "error", "error": "UNKNOWN_ENTRY" }
+        rcs  = [ run_main( world, [ ], reader=reader_of( ON ), factory=lambda name: name, ask=gone )[ 0 ] for _ in range( sa.UNKNOWN_ENTRY_TRIES ) ]
+        assert rcs == [ rs.EXIT_FAILED ] * ( sa.UNKNOWN_ENTRY_TRIES - 1 ) + [ rs.EXIT_OK ] and queue_files( world[ "data" ] ) == []
+
+    def test_a_drop_beside_a_failure_that_stays_queued_is_still_red( self, world ):
+        queue_up( world[ "data" ], [ "n1", "n2" ] )
+        ask  = lambda need, *a, **k: { "status": "error", "error": "UNKNOWN_ENTRY" if need == "n1" else "INDEX_STALE" }
+        last = [ run_main( world, [ ], reader=reader_of( ON ), factory=lambda name: name, ask=ask ) for _ in range( sa.UNKNOWN_ENTRY_TRIES ) ][ -1 ]
+        assert last[ 0 ] == rs.EXIT_FAILED and json.loads( last[ 1 ] )[ "dropped" ] == 1 and len( queue_files( world[ "data" ] ) ) == 1
+
     def test_a_failed_item_names_its_cause_in_the_log( self, world ):
         queue_up( world[ "data" ], [ "n1" ] )
         run_main( world, [ ], reader=reader_of( ON ), factory=lambda name: name, ask=lambda *a, **k: { "status": "error", "error": "UNKNOWN_ENTRY" } )
