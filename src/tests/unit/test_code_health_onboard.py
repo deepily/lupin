@@ -304,13 +304,55 @@ def test_write_atomically_removes_its_temp_file_when_the_move_fails( tmp_path, m
 
 # ── stopping partway ─────────────────────────────────────────────────────────
 
-def test_a_registry_the_generator_refuses_is_put_back_and_the_run_stops( world, monkeypatch ):
+def test_a_registry_the_generator_refuses_is_refused_before_any_write( world, monkeypatch ):
     lupin, _ = world
-    original = ( lupin / job_registry.REGISTRY_FILE ).read_text()
+    before = _snapshot( lupin )
     monkeypatch.setattr( ob.cron_generate, "managed_jobs", lambda registry: ( _ for _ in () ).throw( ValueError( "bad row" ) ) )
     rc, out = _onboard( lupin )
-    assert rc == ob.EXIT_PARTIAL and "STOPPED PARTWAY: ValueError: bad row" in out and "done: keys" in out
-    assert ( lupin / job_registry.REGISTRY_FILE ).read_text() == original
+    assert rc == ob.EXIT_REFUSED and "REFUSED, nothing was written: bad row" in out
+    assert _snapshot( lupin ) == before
+
+
+def _as( owner="Tiffany", manager="tiffany" ):
+    """The standard arguments with another owner or manager."""
+    return [ "demo", "--owner", owner, "--manager", manager, "--jev-token-limit", "1000", "--ceiling", "800" ]
+
+
+@pytest.mark.parametrize( "argv,words", [
+    ( _as( owner="Mr. Radio" ), "owner 'mr. radio' is not a seat name" ),
+    ( _as( manager="tiffany\nmaria" ), "accountable manager: a value must be one line" ),
+    ( _as( manager="tiffany\rmaria" ), "accountable manager: a value must be one line" ),
+] )
+@pytest.mark.parametrize( "extra", [ [], [ "--dry-run" ] ] )
+def test_a_bad_owner_or_manager_is_refused_by_the_run_and_the_dry_run_with_nothing_written( world, argv, words, extra ):
+    lupin, _ = world
+    before  = _snapshot( lupin )
+    rc, out = _onboard( lupin, argv + extra )
+    assert rc == ob.EXIT_REFUSED and "REFUSED, nothing was written" in out and words in out
+    assert _snapshot( lupin ) == before
+
+
+def test_an_anchor_key_the_writer_would_refuse_is_refused_before_any_write( world ):
+    lupin, _ = world
+    ini    = lupin / ob.INI_REL
+    anchor = ob.last_key( ini, "cron job ", f"-{ob.TEMPLATE} enabled" )
+    ini.write_text( ini.read_text().replace( f"{anchor} ", "was " ) + f"\n[default]\n{anchor} = false\n{anchor} = false\n" )      # at the end, so it stays the anchor
+    before  = _snapshot( lupin )
+    rc, out = _onboard( lupin )
+    assert rc == ob.EXIT_REFUSED and "REFUSED, nothing was written" in out and anchor in out
+    assert _snapshot( lupin ) == before
+
+
+@pytest.mark.parametrize( "extra,said,origin", [
+    ( [], "Written false", f"Copied from {ob.TEMPLATE}" ),
+    ( [ "--set", "reuse shadow audit enabled=true", "--set", "reuse shadow audit weekly cap=3" ], "Written true", "Set with --set" ),
+] )
+def test_each_splainer_line_states_the_value_that_was_written( world, extra, said, origin ):
+    lupin, _ = world
+    assert _onboard( lupin, list( ARGS ) + extra )[ 0 ] == ob.EXIT_OK
+    lines = { line.split( "=", 1 )[ 0 ].strip(): line for line in ( lupin / ob.SPLAINER_REL ).read_text().split( "\n" ) }
+    assert said in lines[ "external repo demo reuse shadow audit enabled" ]
+    assert origin in lines[ "external repo demo reuse shadow audit weekly cap" ]
 
 
 def test_an_installer_that_cannot_run_stops_the_run_after_the_ledger( world ):

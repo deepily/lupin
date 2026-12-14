@@ -110,11 +110,11 @@ SPLAINER_TEXT   = {
     chs.MERGE_GATES_KIND     : "The gates the :8000 per-repo job runs for {name}, from the menu doclint, reuse, repo-command and docstring-presence. Blank means no per-repo job. Read by code_health_settings.merge_gates.",
     chs.MERGE_COMMAND_KIND   : "The one command the repo-command gate runs in a detached copy of {name}; `{{base}}` in it becomes the merge base. Read by code_health_settings.merge_gate_command.",
     chs.MARKDOWN_SCOPE_KIND  : "The file, relative to the root of {name}, that gives each markdown page a class for the doclint gate and the pre-commit hook. Blank means every page is a reference page. Read by code_health_settings.markdown_scope_file.",
-    chs.SHADOW_ENABLED_KIND  : "Whether the live reuse lookups of {name} are queued for its shadow audit and its daily drain may run. Written false by the code-health onboarding; absent or blank is off. Read by lupin_mcp.reuse_shadow.",
-    chs.SHADOW_CEILING_KIND  : "The most tokens one drain of the shadow audit queue of {name} may spend. No default: blank makes the drain refuse. Copied from lupin-mobile by the code-health onboarding.",
-    chs.SHADOW_LIFETIME_KIND : "The most tokens all shadow audits of {name} together may ever spend, counted from its own Jev spend ledger. No default. Copied from lupin-mobile by the code-health onboarding.",
-    chs.SHADOW_WEEKLY_KIND   : "The most shadow audits of {name} one week may hold. No default. Copied from lupin-mobile by the code-health onboarding.",
-    chs.SHADOW_BUDGETS_KIND  : "true or false: whether the lifetime limit and the weekly cap of the shadow audit of {name} apply. No default. Copied from lupin-mobile by the code-health onboarding.",
+    chs.SHADOW_ENABLED_KIND  : "Whether the live reuse lookups of {name} are queued for its shadow audit and its daily drain may run. Written {value} by the code-health onboarding; absent or blank is off. Read by lupin_mcp.reuse_shadow.",
+    chs.SHADOW_CEILING_KIND  : "The most tokens one drain of the shadow audit queue of {name} may spend. No default: blank makes the drain refuse. {origin} by the code-health onboarding.",
+    chs.SHADOW_LIFETIME_KIND : "The most tokens all shadow audits of {name} together may ever spend, counted from its own Jev spend ledger. No default. {origin} by the code-health onboarding.",
+    chs.SHADOW_WEEKLY_KIND   : "The most shadow audits of {name} one week may hold. No default. {origin} by the code-health onboarding.",
+    chs.SHADOW_BUDGETS_KIND  : "true or false: whether the lifetime limit and the weekly cap of the shadow audit of {name} apply. No default. {origin} by the code-health onboarding.",
     chs.MODEL_TRANSPORT_KIND : "Which tool the duplicate-check judge and purpose-line writer of {name} send model calls through: claude or agy. Blank means claude. Read by code_health_settings.repo_model_transport.",
 }
 SWITCH_TEXT     = "true or false. false switches the {job} job off at run time, as for the lupin job. Written {value} by the code-health onboarding."
@@ -487,10 +487,11 @@ def plan( root, args, run ):
         - with args.switches "off" every new job's switch is false; otherwise the shadow-audit job's is, and with part "all" the
           wiki-librarian job's when the checkout has no capability page
         - with part "all", every compose folder lies under the data folder this host's jobs write
-        - the repo has no per-repo key and no registry row yet, and every planned value passes the real readers
+        - the repo has no per-repo key and no registry row yet, every planned value is one line and passes the real readers
+        - the planned registry passes the registry loader and the cron generator, and the writer can place every key
 
     Raises:
-        - OnboardRefused naming the first thing that is wrong
+        - OnboardRefused naming the first thing that is wrong; ValueError from the registry loader or the cron generator
     """
     name = check_name( args.name )
     ini, splainer, compose = ( os.path.join( root, rel ) for rel in ( INI_REL, SPLAINER_REL, COMPOSE_REL ) )
@@ -502,6 +503,8 @@ def plan( root, args, run ):
     template_path = ini_io.read_value_from_disk( ini, chs.repo_key( TEMPLATE, chs.CHECKOUT_PATH_WORD ) )
     if not template_path: raise OnboardRefused( f"{INI_REL} has no {chs.repo_key( TEMPLATE, chs.CHECKOUT_PATH_WORD )}, so the new path cannot be placed beside it" )
     values = planned_values( name, args, template_path, lambda kind: ini_io.read_value_from_disk( ini, chs.repo_key( TEMPLATE, kind ) ) or "" )
+    broken = [ key for key, text in values.items() if "\n" in text or "\r" in text ]
+    if broken: raise OnboardRefused( f"{broken[ 0 ]}: a value must be one line" )
     check_values( name, lambda key: values.get( key, "" ), checkout )
     taken = [ key for key in list( values )[ 2: ] if ini_io.read_value_from_disk( ini, key ) is not None ]
     registry = job_registry.load_registry( root )
@@ -521,16 +524,33 @@ def plan( root, args, run ):
     keep     = lambda path: [ ( key, text ) for key, text in values.items() if ini_io.read_value_from_disk( path, key ) is None ]
     switches = [ ( f"cron job {row[ 'job' ]} enabled", "false" if args.switches == "off" or row[ "job" ].startswith( tuple( off ) ) else "true" ) for row in rows ]
     notes    = checkout_notes( name, checkout, planned, args.switches == "on" and LIBRARIAN_JOB not in off ) if args.part == "all" else [ ]
+    anchors  = { "ini": last_key( ini, f"external repo {TEMPLATE} " ), "splainer": last_key( splainer, f"external repo {TEMPLATE} " ),
+                 "ini_switch": last_key( ini, "cron job ", f"-{TEMPLATE} enabled" ), "splainer_switch": last_key( splainer, "cron job ", f"-{TEMPLATE} enabled" ) }
+    for label, key in anchors.items():
+        try:
+            ini_io.locate_key( splainer if label.startswith( "splainer" ) else ini, key )     # the writer's own refusal, met before anything is written
+        except ini_io.KeyDefinedTwice as e:
+            raise OnboardRefused( str( e ) ) from e
+    registry_text = json.dumps( raw, indent=2, ensure_ascii=False ) + "\n"
+    with tempfile.TemporaryDirectory() as scratch:                                          # the planned registry, through the readers that would refuse it
+        planned_file = os.path.join( scratch, job_registry.REGISTRY_FILE )
+        os.makedirs( os.path.dirname( planned_file ) )
+        with open( planned_file, "w", encoding="utf-8" ) as handle: handle.write( registry_text )
+        cron_generate.managed_jobs( job_registry.load_registry( scratch ) )
+    splainer_pairs = [ ]
+    for key, _ in keep( splainer ):
+        kind   = key[ len( f"external repo {name} " ): ]
+        copied = values[ key ] == ( ini_io.read_value_from_disk( ini, chs.repo_key( TEMPLATE, kind ) ) or "" )
+        text   = SPLAINER_TEXT[ kind ].format( name=name, value=values[ key ], origin=f"Copied from {TEMPLATE}" if copied else "Set with --set" )
+        splainer_pairs.append( ( key, text ) )
     repos    = [ r.strip() for r in ( ini_io.read_value_from_disk( ini, REPOS_KEY ) or "" ).split( "," ) if r.strip() ]
     return types.SimpleNamespace(
         name=name, part=args.part, no_hooks=args.no_hooks, checkout=checkout, root=root, ini=ini, splainer=splainer, compose=compose, values=values, rows=rows, folders=folders,
         notes=notes,
         repos_text=", ".join( repos + [ name ] ) if name not in repos else None,
-        ini_pairs=keep( ini ), splainer_pairs=[ ( key, SPLAINER_TEXT[ key[ len( f"external repo {name} " ): ] ].format( name=name ) ) for key, _ in keep( splainer ) ],
+        ini_pairs=keep( ini ), splainer_pairs=splainer_pairs,
         ini_switches=switches, splainer_switches=[ ( key, SWITCH_TEXT.format( job=key.split()[ 2 ], value=value ) ) for key, value in switches ],
-        anchors={ "ini": last_key( ini, f"external repo {TEMPLATE} " ), "splainer": last_key( splainer, f"external repo {TEMPLATE} " ),
-                  "ini_switch": last_key( ini, "cron job ", f"-{TEMPLATE} enabled" ), "splainer_switch": last_key( splainer, "cron job ", f"-{TEMPLATE} enabled" ) },
-        registry_text=json.dumps( raw, indent=2, ensure_ascii=False ) + "\n", compose_text=compose_text,
+        anchors=anchors, registry_text=registry_text, compose_text=compose_text,
         jev_limit=int( values[ chs.repo_key( name, chs.JEV_LIMIT_KIND ) ] ), ledger=str( rl.ledger_path( checkout ) ), data_root=str( fleet_data_root( checkout ) ),
         hooks=[ "bash", os.path.join( root, HOOKS_REL ), "--target", checkout, "--chain-dir", chain ],
     )
@@ -587,7 +607,6 @@ def apply_settings( p, out ):
 
     Ensures:
         - every key, switch and row is written; the compose file is written only when p.compose_text is not None
-        - a registry the cron generator refuses is put back as it was before the error is raised
 
     Raises:
         - whatever a write raises
@@ -598,14 +617,7 @@ def apply_settings( p, out ):
     write_pairs( p.ini, p.ini_switches, p.anchors[ "ini_switch" ] )
     write_pairs( p.splainer, p.splainer_switches, p.anchors[ "splainer_switch" ] )
     out.write( f"done: keys in {INI_REL} and {SPLAINER_REL}\n" )
-    registry_path = os.path.join( p.root, job_registry.REGISTRY_FILE )
-    with open( registry_path, encoding="utf-8" ) as handle: original = handle.read()
-    write_atomically( registry_path, p.registry_text )
-    try:
-        cron_generate.managed_jobs( job_registry.load_registry( p.root ) )
-    except ValueError:
-        write_atomically( registry_path, original )
-        raise
+    write_atomically( os.path.join( p.root, job_registry.REGISTRY_FILE ), p.registry_text )
     out.write( f"done: {len( p.rows )} registry rows ({', '.join( row[ 'job' ] for row in p.rows )})\n" )
     if p.compose_text is not None:
         write_atomically( p.compose, p.compose_text )
