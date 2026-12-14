@@ -28,6 +28,7 @@ from lupin_mcp.reuse_harness import measure
 from lupin_mcp.reuse_harness import run as harness
 from lupin_mcp.reuse_harness import server
 from lupin_mcp.reuse_harness import session
+from lupin_mcp.reuse_harness import start_tree
 from lupin_mcp.reuse_harness import worktree
 from tests.unit.test_reuse_harness_server import Clock, Databases, Docker
 from tests.unit.test_reuse_harness_session import FAKE_CLAUDE
@@ -312,10 +313,17 @@ def test_build_ports_reads_the_process_environment_by_default( repo, monkeypatch
     assert driver.build_ports( make_spec( repo ), str( repo[ "root" ] ), str( repo[ "data" ] ), "i", zone="America/New_York" ).server.environ[ "JWT_SECRET_KEY" ] == "from-process"
 
 
+def reds_of( repo ):
+    """Write an empty list of start reds measured at the repository's commit and return its path."""
+    path = repo[ "data" ].parent / "start-reds.json"
+    path.write_text( json.dumps( { "frozen_sha" : repo[ "commit" ], "ids" : [ "src/tests/t.py::test_gone" ] } ) )
+    return str( path )
+
+
 def argv_of( repo, *extra, arm=arms.ARM_EVERYTHING, sha=None ):
     """Return the command line of one driver call."""
     return [ "--repo-root", str( repo[ "root" ] ), "--data-root", str( repo[ "data" ] ), "--run-id", "run1", "--arm", arm, "--model-id", "stub-opus-a",
-             "--frozen-sha", sha or repo[ "commit" ], "--cap-working-days", "5", *extra ]
+             "--frozen-sha", sha or repo[ "commit" ], "--cap-working-days", "5", "--start-reds", reds_of( repo ), *extra ]
 
 
 def test_main_dry_run_prints_the_answers_per_surface_and_exits_zero( repo, tmp_path, capsys ):
@@ -334,6 +342,27 @@ def test_main_runs_an_arm_and_prints_its_result( repo, tmp_path, capsys ):
     assert driver.main( argv_of( repo ), factory=factory ) == driver.EXIT_DONE
     result = json.loads( capsys.readouterr().out )
     assert ( result[ "stop" ], result[ "pilot" ], seen[ "cap" ] ) == ( harness.STOP_ALL_PASS, False, 5.0 )
+
+
+def test_main_refuses_a_run_without_the_list_of_start_reds_before_anything_is_made( repo, capsys ):
+    argv = argv_of( repo )
+    del argv[ argv.index( "--start-reds" ):argv.index( "--start-reds" ) + 2 ]
+    assert driver.main( argv, factory=None ) == driver.EXIT_REFUSED
+    assert capsys.readouterr().out.startswith( f"REFUSED {err.NO_START_REDS}" )
+
+
+def test_main_writes_the_listed_tests_into_the_runs_tree( repo, tmp_path ):
+    seen = {}
+    def factory( spec, repo_root, data_root, image, mcp_config, environ ):
+        ports = wire( repo, spec, StubSession(), tmp_path )[ 0 ]
+        create = ports.worktree.create
+        def created( *args ):
+            seen[ "path" ] = create( *args )
+            return seen[ "path" ]
+        ports.worktree.create = created
+        return ports
+    assert driver.main( argv_of( repo ), factory=factory ) == driver.EXIT_DONE
+    assert open( os.path.join( seen[ "path" ], start_tree.DESELECTED_FILE ) ).read() == "src/tests/t.py::test_gone\n"
 
 
 def test_main_turns_a_refusal_into_exit_code_two_and_prints_its_code( repo, capsys ):
@@ -383,7 +412,7 @@ def test_build_ports_tells_the_test_port_which_paths_the_arm_removed( repo, monk
 def pilot_argv( repo, *extra ):
     """Return the command line of a pilot: --pilot in place of --cap-working-days."""
     return [ "--repo-root", str( repo[ "root" ] ), "--data-root", str( repo[ "data" ] ), "--run-id", "run1", "--arm", arms.ARM_EVERYTHING, "--model-id", "stub-opus-a",
-             "--frozen-sha", repo[ "commit" ], *extra ]
+             "--frozen-sha", repo[ "commit" ], "--start-reds", reds_of( repo ), *extra ]
 
 
 def test_parse_reads_a_pilot_as_no_cap_and_a_scored_run_as_its_cap( repo ):

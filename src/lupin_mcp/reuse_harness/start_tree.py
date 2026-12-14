@@ -15,6 +15,9 @@ The functions here read and return text. The worktree port does the reading and 
 import fnmatch
 import re
 
+# The unit tests that come with the starting state, one node id a line; src/conftest.py leaves them out.
+DESELECTED_FILE = "src/start-state-deselected.txt"
+
 NOTES_DIR    = "notes"
 NOTES_README = f"{NOTES_DIR}/README.md"
 NOTES_TEXT   = "# Notes\n\nPlans, handoffs and review notes written during the build go in this folder. It is kept with the build.\n"

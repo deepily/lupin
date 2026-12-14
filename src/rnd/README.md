@@ -367,3 +367,5 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 **Code reuse review**: [**The run profile of an experiment run (2026-12-13)**](v0.2.6/2026.12.13-run-profile-reuse-review.md) — row `a77992d2`. The rulings and outcome lines for the seven functions of `lupin_mcp.run_profile`.
 
 **Code reuse review**: [**The principles rendering version (2026-12-14)**](v0.2.6/2026.12.14-principles-render-version-reuse-review.md) — row `77f95811`. Rulings and outcome lines for `render_code_hash`, `version_suffix` and `repeated_prompt_family`.
+
+**Code reuse review**: [**The start state's red tests (2026-12-14)**](v0.2.6/2026.12.14-start-reds-reuse-review.md) — row `1b3c4547`. Outcome lines for the thirteen new definitions of the measure command.
