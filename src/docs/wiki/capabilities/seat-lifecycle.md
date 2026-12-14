@@ -2,7 +2,7 @@
 capability: seat-lifecycle
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - lupin_mcp.session_spawner.spawn_sessions@466fe0e0e4
+  - lupin_mcp.session_spawner.spawn_sessions@43bc940aa3
   - lupin_mcp.fleet_size_cap.refusal_for_spawn@fcde12d493
   - lupin_mcp.fleet_cap_admission.admit@ffa2c208c8
   - lupin_mcp.memento_slot.verify_memento_at_slot@2e43f572b6
@@ -18,7 +18,7 @@ A seat is spawned under a fleet cap, writes a memento, then is re-spun or reaped
 - Tool-level detail for spawn, list and reap is in [[mcp-session-spawn-and-reap]]; seat trees are in [[worktree-lifecycle]].
 
 ## Spawn and cap
-- `session_spawner` builds the launch command and calls the cap check before launching anything.
+- `session_spawner` builds the launch command and calls the cap check before launching anything. Every seat's slot is claimed and its tree made before any child is launched. `seat_tree` seats one session in an existing directory, and a run profile binds the model, deny rules and trees ([[run-profile]]).
 - `fleet_size_cap` reads the cap fresh from the configuration file, clamped between 1 and the configured ceiling.
 - `refusal_for_spawn` returns nothing when current total plus requested fits the cap.
 - Otherwise it returns a message with the cap, the total, the manager and worker split, and the free seats.
