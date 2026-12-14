@@ -156,6 +156,12 @@ services:
         target: /var/external-projects/unified-headless-wrapper-builder
         read_only: false
         bind: { create_host_path: false }
+      # The trust-gate builder clone (row f61c8ead). Read-write for the same reason as the kernel builder's.
+      - type: bind
+        source: /mnt/lupin-data/unified-headless-wrapper-trust-gate-builder
+        target: /var/external-projects/unified-headless-wrapper-trust-gate-builder
+        read_only: false
+        bind: { create_host_path: false }
       # The builder's reuse call log, where its reuse gate looks. The gate only reads it.
       - type: bind
         source: /mnt/lupin-data/projects-data/unified-headless-wrapper-builder/reuse-review
@@ -195,13 +201,15 @@ services:
       LUPIN_SKELETON_CREW_INI: /var/lupin/flow-ratio/skeleton-crew.test.ini
       # Test-only scheduled-job switch file (row 8d67e474): e2e_a's cron-jobs test refuses at setup without it.
       LUPIN_CRON_SWITCH_INI: /var/lupin/flow-ratio/cron-switches.test.ini
-      GIT_CONFIG_COUNT: "3"
+      GIT_CONFIG_COUNT: "4"
       GIT_CONFIG_KEY_0: safe.directory
       GIT_CONFIG_VALUE_0: /var/external-projects/lupin
       GIT_CONFIG_KEY_1: safe.directory
       GIT_CONFIG_VALUE_1: /var/external-projects/planning-is-prompting
       GIT_CONFIG_KEY_2: safe.directory
       GIT_CONFIG_VALUE_2: /var/external-projects/unified-headless-wrapper-builder
+      GIT_CONFIG_KEY_3: safe.directory
+      GIT_CONFIG_VALUE_3: /var/external-projects/unified-headless-wrapper-trust-gate-builder
       # Claude Code on Vertex AI Model Garden, as in lupin-rest (row d3550878, row 3ed25e12).
       CLAUDE_CODE_USE_VERTEX: "1"
       CLOUD_ML_REGION: ${LUPIN_VERTEX_REGION:-global}

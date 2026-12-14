@@ -301,6 +301,15 @@ KNOWN_DIVERGENT_ENV = {
         "dev-dev"   : "2026-12-09 — same.",
         "dev-test"  : "2026-12-09 — same.",
     },
+    # git safe.directory for the trust-gate builder clone's bind (row f61c8ead), on the VM only like the workbench copy's.
+    "GIT_CONFIG_KEY_10": {
+        "dev-dev"   : "2026-12-14 — the trust-gate builder clone exists on the VM only (row f61c8ead).",
+        "dev-test"  : "2026-12-14 — same.",
+    },
+    "GIT_CONFIG_VALUE_10": {
+        "dev-dev"   : "2026-12-14 — same.",
+        "dev-test"  : "2026-12-14 — same.",
+    },
     "GOOGLE_CLOUD_PROJECT": {
         "dev-test"  : "2026-09-28 — the partner of dev's /home/rruiz/.config/gcloud mount: ADC from "
                       "USER credentials needs an explicit project (row 9b366409).",

@@ -254,6 +254,12 @@ services:
         target: /var/external-projects/unified-headless-wrapper-builder
         read_only: false
         bind: { create_host_path: false }
+      # The trust-gate builder clone (row f61c8ead). Read-write for the same reason as the kernel builder's.
+      - type: bind
+        source: /mnt/lupin-data/unified-headless-wrapper-trust-gate-builder
+        target: /var/external-projects/unified-headless-wrapper-trust-gate-builder
+        read_only: false
+        bind: { create_host_path: false }
       # The workbench copy, the second Lupin checkout that follows the working branch (row 603954f4).
       - type: bind
         source: /mnt/lupin-data/lupin-workbench
@@ -330,7 +336,7 @@ services:
       # git's env config, which — unlike `git config --global` run in the container —
       # survives a recreate. KEEP IN STEP with the external-projects binds above (a unit
       # test compares the two). ⚠️ Env resolves at container CREATE: --force-recreate.
-      GIT_CONFIG_COUNT: "10"
+      GIT_CONFIG_COUNT: "11"
       GIT_CONFIG_KEY_0: safe.directory
       GIT_CONFIG_VALUE_0: /var/external-projects/lupin
       GIT_CONFIG_KEY_1: safe.directory
@@ -351,6 +357,8 @@ services:
       GIT_CONFIG_VALUE_8: /var/external-projects/unified-headless-wrapper-builder
       GIT_CONFIG_KEY_9: safe.directory
       GIT_CONFIG_VALUE_9: /var/external-projects/lupin-workbench
+      GIT_CONFIG_KEY_10: safe.directory
+      GIT_CONFIG_VALUE_10: /var/external-projects/unified-headless-wrapper-trust-gate-builder
       # ── THE ENV SWITCH ─────────────────────────────────────────────────────
       # Cloud Run model-server URL. The provider resolvers read this env var
       # FIRST (before the INI `model server url` key), so flipping local→cloud
