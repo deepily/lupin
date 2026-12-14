@@ -37,10 +37,10 @@ SPARED_PATHS     = ( f"{HARNESS_DIR}/__init__.py", f"{HARNESS_DIR}/commands.py" 
 EXPERIMENT_WORDS = ( "reuse experiment", "reuse_harness", "experiment-build-task", "2026.10.24-reuse-detection-remediation-plan" )
 
 # The short committed list of code files that must stay although they name the harness or this plan (section 13.10, step 4).
-EXPERIMENT_KEEP  = ( "src/cosa/agents/test_suite/repo_gates.py", "src/cosa/utils/polling.py", "src/cosa/utils/review_verdict.py",
+EXPERIMENT_KEEP  = ( "src/cosa/agents/test_suite/repo_gates.py",
                      "src/lupin_mcp/daily_test_promotion.py", "src/lupin_mcp/gcloud_login_check.py", "src/lupin_mcp/host_snapshot.py",
                      "src/cosa/repo/duplicate_check/__init__.py",
-                     "src/tests/unit/test_polling.py", "src/tests/unit/test_tfe_to_cc_phase3_live_harness.py",
+                     "src/tests/unit/test_tfe_to_cc_phase3_live_harness.py",
                      "src/tests/unit/test_venv_dependent_tests_are_declared.py", "src/tests/unit/gate-reachability-allowlist.json",
                      "src/tests/unit/test_reuse_behaviour.py", "src/tests/unit/test_reuse_outcome.py", "src/tests/unit/test_reuse_refusals.py" )
 

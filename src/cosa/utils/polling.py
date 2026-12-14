@@ -1,10 +1,12 @@
 """
 Waiting for something that is not ready yet.
 
-`poll_until` calls a probe until it answers or the time runs out. `wait_for_server` is that
-loop aimed at a server's health address, and it also says how long it waited.
+`poll_until` calls a probe until it answers or the time runs out. `answers_health` asks a server's
+health address once. `wait_for_server` is the loop aimed at it, and it also says how long it waited.
 """
 import time
+import urllib.error
+import urllib.request
 
 SERVER_URL      = "http://localhost:7999"
 SERVER_TIMEOUT  = 300                        # seconds a host job waits for the server before it gives up
@@ -32,6 +34,21 @@ def poll_until( probe, timeout_s, interval_s, sleep=time.sleep, clock=time.monot
         sleep( interval_s )
 
 
+def answers_health( url, path="/health", timeout=5, opener=urllib.request.urlopen ):
+    """
+    Say whether GET <url><path> answers 200.
+
+    Requires:
+        - url is a base address, or the whole address when path is ""
+        - opener takes ( address, timeout=seconds ) and returns a context manager holding status
+    Ensures:
+        - returns True for an HTTP 200; False for any other status, a refused connection or no answer within timeout seconds
+    """
+    try:
+        with opener( f"{url}{path}", timeout=timeout ) as response: return response.status == 200
+    except ( urllib.error.URLError, OSError ): return False
+
+
 def wait_for_server( url=SERVER_URL, timeout_s=SERVER_TIMEOUT, interval_s=SERVER_INTERVAL, probe=None, sleep=time.sleep, clock=time.monotonic ):
     """
     Wait for a server to answer its health check.
@@ -44,9 +61,7 @@ def wait_for_server( url=SERVER_URL, timeout_s=SERVER_TIMEOUT, interval_s=SERVER
         - returns ( answered, waited ): answered is True when the probe answered in time, and waited is the whole seconds spent
         - the probe is called at least once, and every interval_s after that until timeout_s has passed
     """
-    if probe is None:
-        from lupin_mcp.reuse_harness.commands import answers_health
-        probe = answers_health
+    if probe is None: probe = answers_health
     started = clock()
     got     = poll_until( lambda: probe( url ), timeout_s, interval_s, sleep=sleep, clock=clock )
     return bool( got ), int( clock() - started )

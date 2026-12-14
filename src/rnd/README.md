@@ -267,6 +267,8 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 
 **Code reuse review**: [**The ratio gate's free creates (2026-11-28)**](v0.2.4/2026.11.28-ratio-gate-free-creates-reuse-review.md) — row `57dd9288`. The outcome line for the new setting's getter.
 
+**Code reuse review**: [**Two functions move from lupin_mcp into cosa.utils (2026-12-14)**](v0.2.6/2026.12.14-cosa-utils-moves-reuse-review.md) — row `4b96f076`. The rulings and outcome lines for the two moved functions.
+
 **Code reuse review**: [**Seat teardown waits with the shared poll loop (2026-11-30)**](v0.2.5/2026.11.30-teardown-poll-until-reuse-review.md) — row `36ef872e`. The outcome line for reusing `poll_until`.
 
 **Code reuse review**: [**One access-token getter in bootMultiplexer (2026-11-30)**](v0.2.5/2026.11.30-boot-token-getter-reuse-review.md) — row `10298363`. The ruling and outcome line for `readCachedAccessToken`.

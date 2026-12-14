@@ -62,3 +62,8 @@ def test_split_puts_the_error_line_on_standard_error_for_a_timeout_and_a_missing
     assert ( code, out ) == ( 127, "seen\n" ) and err.startswith( "TimeoutExpired:" ) and err.endswith( "\noops\n" )
     code, out, err = commands.run_command( [ "/no/such/binary" ], split=True )
     assert ( code, out ) == ( 127, "" ) and "FileNotFoundError" in err
+
+
+def test_it_hands_on_the_cosa_utils_functions_under_its_own_name():
+    from cosa.utils import command_runner, polling
+    assert ( commands.run_command, commands.answers_health, commands.RUN_TIMEOUT ) == ( command_runner.run_command, polling.answers_health, command_runner.RUN_TIMEOUT )

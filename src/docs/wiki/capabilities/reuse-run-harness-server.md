@@ -15,7 +15,6 @@ pins:
   - lupin_mcp.reuse_harness.databases.Databases.drop@40c6095256
   - lupin_mcp.reuse_harness.databases.Databases.is_fresh@a304b69d2e
   - lupin_mcp.reuse_harness.databases.Databases.provision_sender_key@616ace0e98
-  - lupin_mcp.reuse_harness.commands.answers_health@b5582782ef
 ---
 # Reuse run harness: the server and database
 
@@ -34,7 +33,7 @@ This page covers the container and database each run owns. See [[reuse-run-harne
 - `is_fresh` is true when `users` and `notifications` hold no rows.
 - `seed` runs after that check. It stores one service account and the bcrypt hash of the run's sender key.
 - `maintenance_url` uses the test-role login only. It never falls back to the dev or prod login.
-- `cosa.utils.local_port.port_is_free` and `lupin_mcp.reuse_harness.commands.answers_health` are the default port probe and health probe. A port is free when a connection to it is refused or times out. `answers_health( url, path, timeout, opener )` asks `<url><path>`, `/health` and 5 seconds by default. It is true only for an HTTP 200. The host snapshot calls it with an empty path.
+- `cosa.utils.local_port.port_is_free` and `answers_health` are the default port probe and health probe. A port is free when a connection to it is refused or times out. `answers_health` is `cosa.utils.polling.answers_health` ([[utils-polling]]). The host snapshot calls it with an empty path.
 
 ## Don't
 - Don't seed before the fresh check. The account would make the database look used.

@@ -7,7 +7,7 @@ pins:
   - lupin_mcp.reuse_harness.worktree.Worktrees.remove@85ce534c12
   - lupin_mcp.reuse_harness.worktree.Worktrees.client_files@5272040b38
   - lupin_mcp.reuse_harness.worktree.Worktrees.exists@9bb45c96b6
-  - lupin_mcp.reuse_harness.commands.run_command@a5842b2004
+  - cosa.utils.command_runner.run_command@a5842b2004
 ---
 # Reuse run harness: the worktree
 
@@ -24,7 +24,7 @@ This page covers the tree each run builds in. See [[reuse-run-harness]] for the 
 ## What it keeps
 - The tree stays after the run, because the scorer reads the client the run built; its lock keeps the janitor off it. `remove` drops it, locked or not, for a dry run and for the host check ([[reuse-run-harness-host-check]]).
 - `client_files` lists every file in the client folder, which the run compares with the host.
-- `run_command` is the shared command runner. It answers 127 for a command that cannot start or runs out of time. With `stdout_only` it returns standard output exactly as printed. With `split` it returns the code, standard output and standard error apart, both as printed, and `split` wins over `stdout_only`. Under `split` the 127 error line is on standard error.
+- `run_command` is the shared command runner, `cosa.utils.command_runner.run_command`; `reuse_harness.commands` hands it on under its own name. It answers 127 for a command that cannot start or runs out of time. With `stdout_only` it returns standard output exactly as printed. With `split` it returns the code, standard output and standard error apart, both as printed, and `split` wins over `stdout_only`. Under `split` the 127 error line is on standard error.
 
 ## Don't
 - Don't link `src/conf/keys` or `.env` into a run's tree. A key a run needs is given by environment.
