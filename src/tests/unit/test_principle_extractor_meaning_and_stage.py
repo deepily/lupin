@@ -17,7 +17,8 @@ import pytest
 
 import cosa.agents.principle_learner.extractor_job as job_module
 import cosa.agents.principle_learner.extractor_prompt as prompt_module
-from cosa.agents.prediction_engine.history_derive import meaning_structure
+from cosa.agents.answer_meaning.rules import SINGLE_KEY
+from cosa.agents.prediction_engine.history_derive import LABELLER_WHOLE_ANSWER_KEY, meaning_structure
 from cosa.agents.principle_learner.extractor_job import DECISION_STAGE_KEY, MEANING_INPUT_KEY, PrincipleExtractorJob
 from cosa.agents.principle_learner.extractor_prompt import PROMPT_VERSION, STAGE_SYSTEM_PROMPT, SYSTEM_PROMPT, VERSION_TAGS, active_prompt_version, active_tags, build_user_prompt, current_extractor_version, extractor_version_of, parse_reply, switch_on
 from cosa.rest.db.repositories.answer_meaning_repository import AnswerMeaningRepository
@@ -90,7 +91,7 @@ def _meaning( db, notification_id, schema_version="answer-meaning-v1", annotator
     AnswerMeaning.__table__.create( db.get_bind(), checkfirst=True )
     native     = NATIVE if native is None else native
     conditions = CONDITIONS if conditions is None else conditions
-    AnswerMeaningRepository( db ).add( notification_id, annotator, "human", native, [ { "act": "approve", "depends_on": [] } ], conditions, "aligned", [], schema_version=schema_version, annotated_at=annotated_at )
+    AnswerMeaningRepository( db ).add( notification_id, annotator, "human", native, [ { "act": "approve", "depends_on": [] } ], conditions, None if schema_version == "answer-meaning-v2" else "aligned", [], schema_version=schema_version, annotated_at=annotated_at )
     db.commit()
 
 
@@ -220,6 +221,37 @@ def test_a_record_with_no_entry_for_a_field_gives_that_field_no_structure( db, m
     assert [ a[ "field_key" ] for a in answers if "structure" in a ] == [ "budget" ]
 
 
+@pytest.mark.parametrize( "relation", [ "re_frame", "expands_recommendation" ] )
+def test_a_version_2_record_reaches_the_writer_with_its_relation_and_option_ids( db, monkeypatch, relation ):
+    _switches( monkeypatch, MEANING_INPUT_KEY )
+    ask = _card_ask( db )
+    _meaning( db, ask, schema_version="answer-meaning-v2", native={ "held_bugs": { **NATIVE[ "held_bugs" ], "relation": relation } } )
+    model = Model( _card_reply() )
+    _run( db, ask, model )
+    answers = json.loads( model.sent[ 0 ].split( "ANSWERS\n" )[ 1 ].split( "\n\nEXISTING PRINCIPLES" )[ 0 ] )
+    held    = next( a for a in answers if a[ "field_key" ] == "held_bugs" )[ "structure" ]
+    assert held[ "relation" ] == relation and held[ "option_ids" ] == [ "held_bugs#o2" ]
+
+
+def test_meaning_structure_adds_no_relation_key_to_a_version_1_entry():
+    assert "relation" not in meaning_structure( NATIVE, CONDITIONS, "held_bugs" )
+
+
+def test_a_typed_answers_link_to_an_option_it_did_not_select_reaches_its_own_field_only():
+    typed      = { "kind": "write_in_text", "selected_option_ids": [], "referred_option_ids": [], "write_in_text": "yes, and x", "relation": "expands_recommendation" }
+    native     = { "q": typed, "r": typed }
+    conditions = [ { "text": "and x", "modifies_option_id": "q#o1", "field_key": "q" }, { "text": "all of r", "modifies_option_id": None, "field_key": "r" } ]
+    assert meaning_structure( native, conditions, "q" )[ "conditions" ] == [ { "text": "and x", "modifies_option_id": "q#o1" } ]
+    assert meaning_structure( native, conditions, "r" )[ "conditions" ] == [ { "text": "all of r", "modifies_option_id": None } ]
+
+
+def test_the_writers_whole_answer_key_finds_the_entry_the_labeller_filed():
+    entry = { "kind": "yes_no_stance", "selected_option_ids": [], "referred_option_ids": [], "write_in_text": None, "relation": "re_frame" }
+    assert LABELLER_WHOLE_ANSWER_KEY == SINGLE_KEY
+    assert meaning_structure( { SINGLE_KEY: entry }, [ { "text": "why", "modifies_option_id": None, "field_key": SINGLE_KEY } ], "$answer" ) == {
+        "relation": "re_frame", "option_ids": [], "write_in_text": None, "referred_option_ids": [], "conditions": [ { "text": "why", "modifies_option_id": None } ] }
+
+
 # ---- row 5: draft or final ----
 
 def test_answer_read_is_final_for_an_answer_with_no_draft( db, monkeypatch ):
@@ -274,10 +306,10 @@ def test_a_version_has_no_tag_with_every_switch_off_and_one_plus_tag_per_switch_
     assert extractor_version_of( "m" ) == f"m:{PROMPT_VERSION}" and extractor_version_of( "m", ( "stage", ) ) == f"m:{PROMPT_VERSION}+stage"
     assert extractor_version_of( "m", ( "a", "b" ) ) == f"m:{PROMPT_VERSION}+a+b"
     only_stage = lambda key: key == DECISION_STAGE_KEY
-    assert [ tag for _, tag in VERSION_TAGS ] == [ "bareyes", "uninformative", "unread", "dedup", "stage" ] and VERSION_TAGS[ -1 ] == ( DECISION_STAGE_KEY, "stage" )
-    assert active_tags( lambda key: False ) == () and active_tags( only_stage ) == ( "stage", ) and active_tags( lambda key: True ) == ( "bareyes", "uninformative", "unread", "dedup", "stage" )
+    assert [ tag for _, tag in VERSION_TAGS ] == [ "bareyes", "uninformative", "unread", "dedup", "actorless", "stage" ] and VERSION_TAGS[ -1 ] == ( DECISION_STAGE_KEY, "stage" )
+    assert active_tags( lambda key: False ) == () and active_tags( only_stage ) == ( "stage", ) and active_tags( lambda key: True ) == ( "bareyes", "uninformative", "unread", "dedup", "actorless", "stage" )
     assert current_extractor_version( "m", only_stage ) == f"m:{PROMPT_VERSION}+stage" and current_extractor_version( "m", lambda key: False ) == f"m:{PROMPT_VERSION}"
-    assert current_extractor_version( "m", lambda key: True ) == f"m:{PROMPT_VERSION}+bareyes+uninformative+unread+dedup+stage"
+    assert current_extractor_version( "m", lambda key: True ) == f"m:{PROMPT_VERSION}+bareyes+uninformative+unread+dedup+actorless+stage"
     assert active_prompt_version( only_stage ) == f"{PROMPT_VERSION}+stage" and active_prompt_version( lambda key: False ) == PROMPT_VERSION
 
 

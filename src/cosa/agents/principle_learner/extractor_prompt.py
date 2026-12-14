@@ -23,15 +23,18 @@ BARE_YES_KEY      = "principle learner bare yes relations enabled"
 UNINFORMATIVE_KEY = "principle learner uninformative relation enabled"
 UNREAD_KEY        = "principle learner unread answers enabled"
 DEDUP_KEY         = "principle learner source dedup enabled"
+ACTORLESS_KEY     = "principle learner actorless ui answers enabled"
 BARE_YES_TAG      = "bareyes"
 UNINFORMATIVE_TAG = "uninformative"
 UNREAD_TAG        = "unread"
 DEDUP_TAG         = "dedup"
+ACTORLESS_TAG     = "actorless"
 
 # Every switch that changes what the extractor writes tags the version it writes under, so its rows sit beside the old ones
 # and derive_statuses, which counts current-version evidence only, never mixes them. One entry per switch: ( INI key, tag ).
 # The order here is the order of the tags in the version string. A new switch of this kind adds its entry here and nowhere else.
-VERSION_TAGS       = ( ( BARE_YES_KEY, BARE_YES_TAG ), ( UNINFORMATIVE_KEY, UNINFORMATIVE_TAG ), ( UNREAD_KEY, UNREAD_TAG ), ( DEDUP_KEY, DEDUP_TAG ), ( DECISION_STAGE_KEY, "stage" ) )
+VERSION_TAGS       = ( ( BARE_YES_KEY, BARE_YES_TAG ), ( UNINFORMATIVE_KEY, UNINFORMATIVE_TAG ), ( UNREAD_KEY, UNREAD_TAG ), ( DEDUP_KEY, DEDUP_TAG ),
+                       ( ACTORLESS_KEY, ACTORLESS_TAG ), ( DECISION_STAGE_KEY, "stage" ) )
 
 
 def switch_on( key ):

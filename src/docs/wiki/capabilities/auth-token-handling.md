@@ -10,7 +10,7 @@ pins:
   - src.lupin_app.static.html.auth.js.auth.getUserData@8477c7963c
   - src.lupin_app.static.html.auth.js.auth.isTokenExpired@a6653cdc54
   - src.lupin_app.static.html.auth.js.auth.ensureValidToken@0f01cb178e
-  - src.lupin_app.static.html.auth.js.auth.apiCall@81d5adb562
+  - src.lupin_app.static.html.auth.js.auth.apiCall@8448d86079
   - src.lupin_app.static.html.auth.js.auth.refreshAccessToken@480234e0ed
 ---
 # Auth page token handling
@@ -27,7 +27,7 @@ pins:
 - `refreshAccessToken` posts the refresh token to `/auth/refresh` with no Authorization header and stores both returned tokens. It returns false on any failure.
 
 ## apiCall
-- `apiCall( endpoint, method, data, includeAuth, retryCount )` builds the URL from the page origin. A page served by the test container therefore posts back to it.
+- `apiCall( endpoint, method, data, includeAuth, retryCount )` builds the URL from the page origin. A page served by the test container therefore posts back to it. A 422 sends `detail` as a list, so `apiCall` throws its first `msg`.
 - With `includeAuth`, the first attempt calls `ensureValidToken` and then sends the `Bearer` header. A body goes out only for POST, PUT and DELETE.
 - A 401 triggers a refresh and a retry. After two retries, or when the refresh fails, it clears the tokens, goes to `/app/auth/login` and throws.
 - Any other failed response throws with the server's `detail` or `message`.

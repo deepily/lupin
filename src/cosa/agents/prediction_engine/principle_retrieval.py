@@ -39,6 +39,8 @@ APPLICABILITY_KEY = "principle learner applicability checks enabled"
 RULE_ANTECEDENT  = "antecedent"
 RULE_STAGE       = "stage"
 CAVEATS_KEY      = "principle learner caveats enabled"
+UNKNOWN_KEY      = "principle learner unknown conditions hidden"
+UNKNOWN_CONDITION = "unknown"                                     # the label extractor_rules.ground_condition stores for a condition it could not ground
 MULTIPLIER_KEY   = "prediction learner principle fetch multiplier"
 
 
@@ -315,7 +317,7 @@ def clean_caveat( caveat ):
     return "" if not caveat else " ".join( caveat.split() )[ :CAVEAT_MAX ].strip()
 
 
-def principle_block( selected, suffix=None, caveats=False ):
+def principle_block( selected, suffix=None, caveats=False, hide_unknown=False ):
     """
     Shape the selected principles as the block the forecast prompt carries.
 
@@ -323,9 +325,12 @@ def principle_block( selected, suffix=None, caveats=False ):
         - selected is the principles list retrieve_principles returns
         - suffix is None, or a tag suffix that appears in no statement and, with caveats on, in no caveat
         - caveats is True only when the caveats switch (CAVEATS_KEY) is on; each entry then has caveat, a string or None, as retrieve_principles adds it
+        - hide_unknown is True only when the unknown-conditions switch (UNKNOWN_KEY) is on
 
     Ensures:
         - returns { text, principle_ids, suffix }; text is "" when nothing was selected
+        - with hide_unknown on, a condition equal to UNKNOWN_CONDITION is left out, so a principle whose only condition is that label gets no "applies when" clause; its other conditions still print
+        - with hide_unknown off, the text is the same as before the switch existed
         - each line holds the principle's id, status, scope, dimension and statement, and its conditions when it has any
         - no raw answer, rationale or evidence row is included; a statement is distilled from answers
         - with caveats off, the text is the same as before the switch existed, and an entry's caveat is not read
@@ -343,7 +348,8 @@ def principle_block( selected, suffix=None, caveats=False ):
     lines = []
     for entry, note in zip( selected, notes ):
         p     = entry[ "principle" ]
-        when  = f" | applies when: {'; '.join( entry[ 'conditions' ] )}" if entry[ "conditions" ] else ""
+        shown = [ c for c in entry[ "conditions" ] if not ( hide_unknown and c == UNKNOWN_CONDITION ) ]
+        when  = f" | applies when: {'; '.join( shown )}" if shown else ""
         extra = f" | caveat: {note}" if note else ""
         lines.append( f"- id={p.id} [{entry[ 'status' ]}; {p.scope}; {p.dimension}] {p.statement}{when}{extra}" )
     return { "text": f"<principles_{suffix}>\n" + "\n".join( lines ) + f"\n</principles_{suffix}>", "principle_ids": [ s[ "principle" ].id for s in selected ], "suffix": suffix }

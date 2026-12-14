@@ -84,7 +84,7 @@ def test_the_principles_twin_row_carries_the_principle_ids_the_version_suffixes_
     nid, pid = ask( factory ), principle( factory )
     run_principles( factory, nid, Baseline() )
     row = only_row( factory, "B1-opus" )
-    assert ( row.displayed, row.predictor_version, row.evidence_ids ) == ( False, "c0-v1+principles+opus", [ str( pid ) ] )
+    assert ( row.displayed, row.predictor_version, row.evidence_ids ) == ( False, "c0-v1" + pf.version_suffix() + "+opus", [ str( pid ) ] )
 
 
 def test_a_twin_and_its_haiku_arm_each_keep_their_own_row_for_one_card( factory ):
@@ -130,7 +130,7 @@ def test_a_second_run_for_the_same_card_makes_no_second_opus_call( factory ):
     assert len( c0.calls ) == 1 and len( rows( factory ) ) == 1
 
 
-@pytest.mark.parametrize( "runner,arm,version", [ ( run_baseline, "C0-opus", "c0-v1+opus" ), ( run_principles, "B1-opus", "c0-v1+principles+opus" ) ] )
+@pytest.mark.parametrize( "runner,arm,version", [ ( run_baseline, "C0-opus", "c0-v1+opus" ), ( run_principles, "B1-opus", "c0-v1" + pf.version_suffix() + "+opus" ) ] )
 def test_the_cap_turns_a_card_away_at_once_without_a_call_under_the_twins_own_arm( factory, runner, arm, version ):
     """With the one place held, a capacity row is written for the twin and no model is called."""
     gate, c0 = pf.CapGate( 1 ), Baseline()

@@ -2,7 +2,7 @@
 capability: mcp-session-spawn-and-reap
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - lupin_mcp.session_spawner.spawn_sessions@466fe0e0e4
+  - lupin_mcp.session_spawner.spawn_sessions@43bc940aa3
   - lupin_mcp.session_spawner.default_fleet_gate@2ee57b8598
   - lupin_mcp.session_spawner.dismiss_sessions@c8218dd9c9
   - lupin_mcp.session_spawner.list_spawned_sessions@47ba7c5ac6
@@ -20,7 +20,7 @@ A manager seat starts, lists and ends Claude Code seats through four MCP tools s
 - Each child's environment carries `COSA_VOICE_WORKER_VOICE_MODE`: the INI key `cc session worker default voice mode`, or `inherit` for a role equal to `manager`. A bad key value refuses the whole spawn, naming the key, after the project check. See [[quiet-workers-by-default]]. A child whose launch script exits non-zero is reported `failed`; the rest still launch, and only successes enter the manifest.
 - Model is the `model` argument, else the INI per-role key, else the INI default key, else no `--model` flag.
 - `seed_memento` is appended to the brief as text; the spawner never reads the file. A seed naming an existing file, after `~` is expanded, sends its absolute path as `COSA_VOICE_SEED_MEMENTO`. A seat with no persona finds its memento that way; a text blob sends a blank value. `seed_expects_memento` is true for an existing file and for one line ending `.md`. So a successor that finds no memento still raises an alarm. A truthy seed on a real spawn also arms a wake watch. `COSA_VOICE_SPAWNED_BY_PERSONA` is blank when the manager has no persona.
-- A run profile binds a run's seats and their own spawns (`lupin_mcp.run_profile`). Its path is the `run_profile` argument, else `LUPIN_RUN_PROFILE`, where blank means none. Each child gets the profile's model and a `--settings` deny list with `Agent`, `Task` and `Workflow` added. Its name carries the run id, and its tree is new, cut from the run tree's head. All trees are made before any child starts. The spawn is refused for an unreadable profile, another model or a failed tree. The tool then passes only an explicit `model`.
+- A run profile binds a run's seats and their own spawns ([[run-profile]]). Its path is the `run_profile` argument, else `LUPIN_RUN_PROFILE`, where blank means none. Each child gets the profile's model and a `--settings` deny list with `Agent`, `Task` and `Workflow` added. Its name carries the run id, and its tree is new, cut from the run tree's head. All trees are made before any child starts. The spawn is refused for an unreadable profile, another model or a failed tree. The tool then passes only an explicit `model`. A profile that forbids spawning, found only in the environment, also refuses. `seat_tree` places one seat in an existing directory instead of a new tree. Its row reads `worktree_status` `existing`. The spawn is refused when `count` is not 1, the directory does not exist, or a run profile names another run tree.
 
 ## Reap
 - `dismiss_sessions` with no names reaps everything in this manager's manifest. Explicit names are not checked against the manifest. Its `seat_trees` entries hold counts and a capped sample of the ignored files, not the full lists.
