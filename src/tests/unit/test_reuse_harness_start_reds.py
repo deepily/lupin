@@ -149,9 +149,11 @@ def test_the_measurement_runs_each_tree_twice_and_writes_the_list_of_the_commit(
     trees, runs = Trees(), []
     def tier( tree, report_path ):
         runs.append( tree )
-        return set() if tree == "start-reds-control" else { "f::shared" }
+        if tree == "start-reds-control": return set()
+        return { "f::shared" } if tree.endswith( arms.ARM_LABELS[ arms.ARM_EVERYTHING ] ) else { "f::shared", "f::second" }
     got = start_reds.measure( trees, SHA, str( tmp_path / "data" ), tier=tier, count=lambda ids, *rest: { "other" : len( ids ) }, rerun=None )
-    assert got == { "frozen_sha" : SHA, "ids" : [ "f::shared" ], "counts" : { "other" : 1 }, "unsettled" : [] }
+    first, second = ( arms.ARM_LABELS[ arm ] for arm in arms.FIRST_PAIR )
+    assert got == { "frozen_sha" : SHA, "ids" : [ "f::second", "f::shared" ], "per_arm" : { first : 1, second : 2 }, "counts" : { "other" : 2 }, "unsettled" : [] }
     assert json.loads( pathlib.Path( start_reds.list_path( str( tmp_path / "data" ), SHA ) ).read_text() ) == got
     arm_trees = [ f"start-reds-{arms.ARM_LABELS[ arm ]}" for arm in arms.FIRST_PAIR ]
     assert runs == [ "start-reds-control" ] * 2 + [ name for name in arm_trees for _ in range( 2 ) ]
@@ -180,9 +182,9 @@ def test_the_list_of_the_commit_loads( tmp_path ):
 
 def test_main_prints_the_counts_or_the_refusal( tmp_path, capsys ):
     argv = [ "--repo-root", "/r", "--data-root", str( tmp_path ), "--frozen-sha", SHA ]
-    found = { "counts" : { "client" : 1 }, "ids" : [ "a" ], "unsettled" : [] }
+    found = { "counts" : { "client" : 1 }, "per_arm" : { "x" : 1 }, "ids" : [ "a" ], "unsettled" : [] }
     assert start_reds.main( argv, factory=lambda root: root, run=lambda trees, sha, data: found ) == 0
-    assert json.loads( capsys.readouterr().out ) == { "counts" : { "client" : 1 }, "listed" : 1, "list" : start_reds.list_path( str( tmp_path ), SHA ), "unsettled" : 0 }
+    assert json.loads( capsys.readouterr().out ) == { "counts" : { "client" : 1 }, "per_arm" : { "x" : 1 }, "listed" : 1, "list" : start_reds.list_path( str( tmp_path ), SHA ), "unsettled" : 0 }
     def refuse( *args ): raise err.HarnessError( err.TESTS_NOT_RUN, "x" )
     assert start_reds.main( argv, factory=lambda root: root, run=refuse ) == 2 and capsys.readouterr().out.startswith( "REFUSED TESTS_NOT_RUN" )
 

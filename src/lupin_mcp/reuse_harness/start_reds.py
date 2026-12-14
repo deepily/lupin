@@ -180,7 +180,8 @@ def measure( trees_port, sha, data_root, tier=run_tier, count=causes_of, rerun=r
     Ensures:
         - one plain tree and one start tree per arm of FIRST_PAIR are cut; the other arms have the first one's tree
         - the unit tier runs twice in each
-        - writes list_path( data_root, sha ) with frozen_sha, ids, counts by cause and the unsettled ids, and returns that dict
+        - writes list_path( data_root, sha ) with frozen_sha, ids, counts by cause, per_arm and the unsettled ids, and returns that dict
+        - per_arm counts, by arm label, the listed ids red on every run of that arm
         - every tree it cut is removed, on every exit
 
     Raises:
@@ -199,7 +200,8 @@ def measure( trees_port, sha, data_root, tier=run_tier, count=causes_of, rerun=r
             cut.append( trees[ arm ] )
             arm_runs[ arm ] = [ tier( trees[ arm ], report ) for _ in range( RUNS ) ]
         ids, unsettled = settled( arm_runs, control_runs )
-        found = { "frozen_sha" : sha, "ids" : ids, "counts" : count( ids, trees, sha, report, rerun ), "unsettled" : unsettled }
+        per_arm = { arms.ARM_LABELS[ arm ] : len( set.intersection( *runs ).intersection( ids ) ) for arm, runs in arm_runs.items() }
+        found = { "frozen_sha" : sha, "ids" : ids, "per_arm" : per_arm, "counts" : count( ids, trees, sha, report, rerun ), "unsettled" : unsettled }
     finally:
         for path in cut: trees_port.remove( path )
     with open( list_path( data_root, sha ), "w", encoding="utf-8" ) as f: json.dump( found, f, indent=2, sort_keys=True )
@@ -237,7 +239,7 @@ def main( argv, factory=worktree.Worktrees, run=measure ):
     except err.HarnessError as error:
         print( f"REFUSED {error}" )
         return 2
-    print( json.dumps( { "counts" : found[ "counts" ], "listed" : len( found[ "ids" ] ), "list" : list_path( args.data_root, args.frozen_sha ),
+    print( json.dumps( { "counts" : found[ "counts" ], "per_arm" : found[ "per_arm" ], "listed" : len( found[ "ids" ] ), "list" : list_path( args.data_root, args.frozen_sha ),
                          "unsettled" : len( found[ "unsettled" ] ) }, sort_keys=True ) )
     return 0
 
