@@ -48,7 +48,7 @@ def test_no_cosa_utils_module_imports_lupin_mcp():
 @pytest.mark.parametrize( "source", [
     "import lupin_mcp",
     "import os, lupin_mcp.commons_store as cs",
-    "from lupin_mcp.reuse_harness.commands import run_command",
+    "from lupin_mcp.commons_store import CommonsStore",
     "def f():\n    from lupin_mcp import reuse_tools",
     "importlib.import_module( 'lupin_mcp.job_summary' )",
     "__import__( 'lupin_mcp' )",
