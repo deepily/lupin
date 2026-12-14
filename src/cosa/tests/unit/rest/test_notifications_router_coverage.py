@@ -613,6 +613,29 @@ class TestNotifyUser( unittest.IsolatedAsyncioTestCase ):
             out, _ = await self._send_to( job_id, False )
             self.assertEqual( ( out[ "status" ], out[ "delivered" ] ), ( "queued", True ) )
 
+    async def test_a_seats_own_reply_is_delivered_to_the_human_without_a_listener( self ):
+        """job_id is then the sender's own card, so nothing is addressed to a seat."""
+        for seat, extra in ( ( "0a1b2c3d", { "type": "custom" } ), ( "agy-00000001", { "type": "progress" } ) ):
+            N._idempotency_cache.clear()
+            states = [ "created" ]
+            repo   = Mock()
+            repo.create_notification.return_value = Mock( id=uuid.uuid4() )
+            repo.update_state.side_effect = lambda _id, state: states.append( state )
+            with patch.object( N, "get_db", _ctx_db( Mock() ) ), patch.object( N, "NotificationRepository", return_value=repo ):
+                out, _ = await self._send_to( seat, False, sender_id=f"claude.code@x#{seat}", persist=True, **extra )
+            self.assertEqual( ( out[ "status" ], out[ "delivered" ], states[ -1 ] ), ( "queued", True, "delivered" ) )
+
+    async def test_only_the_exact_suffix_after_the_hash_marks_a_senders_own_card( self ):
+        for sender in ( "claude.code@x", "0a1b2c3d", "claude.code@x#0A1B2C3D", "claude.code@x#10a1b2c3d" ):
+            out, _ = await self._send_to( "0a1b2c3d", False, sender_id=sender, type="custom" )
+            self.assertEqual( ( out[ "status" ], out[ "delivered" ] ), ( "no_listener", False ), sender )
+
+    async def test_a_seats_own_reply_is_not_handed_back_to_it_when_the_human_is_away( self ):
+        for listener_up in ( True, False ):
+            out, ws = await self._send_to( "0a1b2c3d", listener_up, False, sender_id="claude.code@x#0a1b2c3d", type="custom" )
+            self.assertEqual( ( out[ "status" ], out[ "delivered" ] ), ( "user_not_available", False ) )
+            ws.emit_to_user_or_listener_sync.assert_not_called()
+
     # ---- offline + job_id listener fallback ----
     async def test_offline_listener_delivered_with_state_update( self ):
         ws = _ws_manager( is_connected=False, connection_count=0, listener_delivered=True )
