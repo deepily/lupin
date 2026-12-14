@@ -23,7 +23,8 @@
 #     node). The dev host binds ./node_modules instead, which the VM checkout lacks.
 #   · Not mounted: the dev host's dm-corpus, lupin reuse-review, lora and worktree folders, and five of the
 #     seven external-project scopes (only lupin and planning-is-prompting). The VM's own kernel builder
-#     clone and its reuse-review folder (read-only) are mounted too, for its per-repo merge gates (row 2f1c159e).
+#     clone and its reuse-review folder (read-only) are mounted too, for its per-repo merge gates (row 2f1c159e), and
+#     so are the trust-gate builder clone and its folder (row f61c8ead).
 #
 # Secrets are files under /etc/lupin/secrets, written by `lupin-vm.sh
 # push-test-server-secrets` from Secret Manager over ssh stdin. No value is in this
@@ -166,6 +167,12 @@ services:
       - type: bind
         source: /mnt/lupin-data/projects-data/unified-headless-wrapper-builder/reuse-review
         target: /var/projects-data/unified-headless-wrapper-builder/reuse-review
+        read_only: true
+        bind: { create_host_path: false }
+      # The trust-gate builder's reuse call log, likewise (row f61c8ead).
+      - type: bind
+        source: /mnt/lupin-data/projects-data/unified-headless-wrapper-trust-gate-builder/reuse-review
+        target: /var/projects-data/unified-headless-wrapper-trust-gate-builder/reuse-review
         read_only: true
         bind: { create_host_path: false }
     environment:

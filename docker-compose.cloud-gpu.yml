@@ -282,6 +282,11 @@ services:
         read_only: true
         bind: { create_host_path: false }
       - type: bind
+        source: /mnt/lupin-data/projects-data/unified-headless-wrapper-trust-gate-builder/reuse-review
+        target: /mnt/lupin-data/projects-data/unified-headless-wrapper-trust-gate-builder/reuse-review
+        read_only: true
+        bind: { create_host_path: false }
+      - type: bind
         source: /mnt/lupin-data/projects-data/lupin-workbench/reuse-review
         target: /mnt/lupin-data/projects-data/lupin-workbench/reuse-review
         read_only: true
@@ -329,7 +334,7 @@ services:
       # The folders the candidate search may read vectors from, the partners of the two reuse-review binds above
       # (row da98554a). The extra roots are separated by ":".
       LUPIN_REUSE_REVIEW_DATA_ROOT: /mnt/lupin-data/projects-data/lupin/reuse-review
-      LUPIN_REUSE_REVIEW_EXTRA_ROOTS: /mnt/lupin-data/projects-data/unified-headless-wrapper-builder/reuse-review:/mnt/lupin-data/projects-data/lupin-workbench/reuse-review
+      LUPIN_REUSE_REVIEW_EXTRA_ROOTS: /mnt/lupin-data/projects-data/unified-headless-wrapper-builder/reuse-review:/mnt/lupin-data/projects-data/lupin-workbench/reuse-review:/mnt/lupin-data/projects-data/unified-headless-wrapper-trust-gate-builder/reuse-review
       # git safe.directory for every external-project bind (row 31344c5f, 2026-09-30).
       # The container runs as uid 1001 while the host owner differs, so git answers
       # "dubious ownership" and receipt commits read as "not found". Set per mount via

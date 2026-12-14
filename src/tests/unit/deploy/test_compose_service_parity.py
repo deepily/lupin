@@ -259,6 +259,10 @@ KNOWN_DIVERGENT_MOUNTS = {
         "dev-dev"   : "2026-12-07 — the builder kernel's code health runs on the VM only (row da98554a).",
         "dev-test"  : "2026-12-07 — same.",
     },
+    "/mnt/lupin-data/projects-data/unified-headless-wrapper-trust-gate-builder/reuse-review": {
+        "dev-dev"   : "2026-12-14 — the trust-gate builder's code health runs on the VM only (row f61c8ead).",
+        "dev-test"  : "2026-12-14 — same.",
+    },
     # ── the code-health data folder (row 6fd6fc0c, b9d881a53, 2026-11-11) ────
     # The duplicate check's run history, job summary, lock and daily log live here, written by the
     # Run-now button and the job-summary writer on :7999 and :8000. The cloud leg runs neither, so it
