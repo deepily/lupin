@@ -425,6 +425,25 @@ def test_the_full_stage_records_its_sample_before_the_first_call_and_leaves_the_
     assert afp.arm_models( "h", "o" )[ "B1-full" ] == "h"
 
 
+def test_the_full_principles_arm_is_labelled_with_the_arms_current_version_suffix( monkeypatch ):
+    """
+    The full principles arm is labelled with the principles arm's current version suffix.
+
+    Its rows are rendered by the current code and obey its switches, so the bare suffix would mislabel them.
+    """
+    seen = []
+
+    async def run_arm( arm, switch_key, suffix, *rest, **kwargs ):
+        seen.append( ( arm, suffix ) )
+        return { "status": "ok", "reason": None }
+
+    monkeypatch.setattr( afp.principles_forecast, "run_arm", run_arm )
+    monkeypatch.setattr( afp.principles_forecast, "version_suffix", lambda: "+principles-planted" )
+    counts = asyncio.run( afp.forecast_all( [ ( uid( 1 ), afp.FULL_PRINCIPLES ) ], None, None, None, None, None, None, None, None, None, 1, out=lambda line: None ) )
+    assert seen == [ ( afp.FULL_PRINCIPLES, "+principles-planted" ) ]
+    assert counts[ ( afp.FULL_PRINCIPLES, "ok", None ) ] == 1
+
+
 def test_the_whole_card_comparator_gives_the_judge_the_texts_of_the_batch_pair():
     """The pair the judge was validated on and the text the re-score judges are the same."""
     forecast = { "fields": { "who": { "gist": "me" }, "len": { "gist": "short" }, "tags": { "gist": "a" } }, "qualifier": "today" }

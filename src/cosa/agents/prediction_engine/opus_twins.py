@@ -12,7 +12,7 @@ Both twins wait on the baseline job, which has not landed. Without it they read 
 Each result goes to ``prediction_arm_forecast`` under its own arm name, never to ``prediction_log``.
 """
 
-from cosa.agents.prediction_engine.principles_forecast import DEFAULT_K, VERSION_SUFFIX, cap_gate, run_arm, switch_enabled
+from cosa.agents.prediction_engine.principles_forecast import DEFAULT_K, cap_gate, run_arm, switch_enabled, version_suffix
 from cosa.agents.shared.config_loader import required_model_id
 
 ARM_BASELINE_OPUS     = "C0-opus"
@@ -148,5 +148,5 @@ async def run_principles_opus( session_factory, notification_id, c0, embedder, e
         - the row is for the principles twin's arm, displayed false, with the baseline's version plus both suffixes
         - a card past the cap gets a row with the capacity reason and no call
     """
-    return await _run_twin( ARM_PRINCIPLES_OPUS, PRINCIPLES_SWITCH_KEY, VERSION_SUFFIX + OPUS_SUFFIX, True, session_factory, notification_id, c0,
+    return await _run_twin( ARM_PRINCIPLES_OPUS, PRINCIPLES_SWITCH_KEY, version_suffix() + OPUS_SUFFIX, True, session_factory, notification_id, c0,
                             embedder, encoder_version, extractor_version, gate, enabled, model, k, clock, limits )

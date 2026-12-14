@@ -36,10 +36,12 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from cosa.agents.prediction_engine.full_answer import ReplyRefused
 from cosa.agents.prediction_engine.episode_view import card_text, episode_view
 from cosa.agents.prediction_engine.card_stage import card_stage_of
-from cosa.agents.prediction_engine.principle_retrieval import APPLICABILITY_KEY, CAVEATS_KEY, DEFAULT_K, principle_block, retrieval_limits, retrieve_principles
+from cosa.agents.prediction_engine import principle_status
+from cosa.agents.prediction_engine.principle_retrieval import APPLICABILITY_KEY, CAVEATS_KEY, DEFAULT_K, UNKNOWN_KEY, clean_caveat, principle_block, retrieval_limits, retrieve_principles
 from cosa.agents.shared.config_loader import required_positive_int
 from cosa.config.configuration_manager import ConfigurationManager
 from cosa.config.switch_reader import read_switch
+from cosa.repo.doc_lint import model_transport
 from cosa.rest.db.repositories.arm_forecast_repository import CAPPED_ARM_REASON
 from cosa.rest.postgres_models import Notification, PredictionArmForecast
 from cosa.utils.iso_timestamp import aware_moment
@@ -57,6 +59,7 @@ REASON_STORED    = "already stored"
 REASON_UNREADABLE = "unreadable_forecast"
 BLOCK_HEADING    = "Principles that apply to this card, learned from earlier answers:"
 VERSION_SUFFIX   = "+principles"
+HIDDEN_MARK      = "-unknown-hidden"                               # added to the version while the unknown-condition switch is on
 REASON_INPUT     = "input_error"
 
 CONTRACT_VALUES  = ( "model", "timeout_seconds", "predictor_version" )
@@ -222,6 +225,36 @@ def check_baseline( c0 ):
     if problems: raise TypeError( "the baseline does not meet the contract: " + "; ".join( problems ) )
 
 
+def render_code_hash():
+    """
+    Hash the code that decides how the principles are shown to the forecaster.
+
+    Requires:
+        - nothing
+
+    Ensures:
+        - returns model_transport.prompt_version's 10 hex digits over the block heading and the source of principle_block, clean_caveat, principle_status._conditions and with_principles
+        - a change to any of them changes the value, so a new way of showing the principles starts a new ledger
+    """
+    parts = ( BLOCK_HEADING, inspect.getsource( principle_block ), inspect.getsource( clean_caveat ), inspect.getsource( principle_status._conditions ), inspect.getsource( with_principles ) )
+    return model_transport.prompt_version( "principles", *parts ).rsplit( "-", 1 )[ 1 ]
+
+
+def version_suffix():
+    """
+    Name the principles arm's version suffix, added to the baseline's predictor version.
+
+    Requires:
+        - nothing
+
+    Ensures:
+        - returns VERSION_SUFFIX, a hyphen and render_code_hash(), then HIDDEN_MARK while the switch named by UNKNOWN_KEY is on
+        - so a change to the rendering code and a flip of that switch each start a new version, since both change the text the model sees
+    """
+    hidden = HIDDEN_MARK if switch_enabled( UNKNOWN_KEY ) else ""
+    return f"{VERSION_SUFFIX}-{render_code_hash()}{hidden}"
+
+
 def with_principles( system_prompt, user_prompt, block ):
     """
     Add the principle block to the baseline's user prompt and change nothing else.
@@ -308,6 +341,7 @@ def _prepare( session_factory, notification_id, c0, embedder, encoder_version, e
         - without principles the selection is empty, the block is principle_block of none, and the prompts are the baseline's own
         - with principles and the applicability switch (APPLICABILITY_KEY) on, retrieval also drops each principle failing the antecedent rule and prints the dropped ones; the card's stage is read from its own question by card_stage_of, so the stage rule runs for a card whose stage that names
         - with principles, the block carries each stored caveat only when the caveats switch (CAVEATS_KEY) is on
+        - with principles, the block leaves out a condition that is only the unknown label when the unknown-conditions switch (UNKNOWN_KEY) is on
         - with principles, the limit and fetch multiplier are the `limits` given ({ bound, multiplier }); with None they are read from the INI file for this ask (retrieval_limits)
         - with a block_provider, the block is block_provider( session, episode ), read in the same session and as of the same ask, instead of principle_block of the selection; it then carries no applicability key unless the provider adds one
     """
@@ -315,11 +349,13 @@ def _prepare( session_factory, notification_id, c0, embedder, encoder_version, e
         episode  = episode_view( session, notification_id )
         selected = []
         caveats  = False
+        hidden   = False
         dropped  = None
         if use_principles:
             limits   = retrieval_limits() if limits is None else limits
             vector   = embedder.encode( card_text( episode ) )
             caveats  = switch_enabled( CAVEATS_KEY )
+            hidden   = switch_enabled( UNKNOWN_KEY )
             check    = { "card": card_text( episode ), "card_stage": card_stage_of( episode ) } if switch_enabled( APPLICABILITY_KEY ) else None
             found    = retrieve_principles( session, episode[ "owner_id" ], episode[ "project" ], vector, aware_moment( episode[ "asked_at" ] ),
                                             encoder_version, extractor_version, k=k, bound=limits[ "bound" ], multiplier=limits[ "multiplier" ], applicability=check, caveats=caveats )
@@ -328,7 +364,7 @@ def _prepare( session_factory, notification_id, c0, embedder, encoder_version, e
                 dropped = [ { "principle_id": str( d[ "principle_id" ] ), "rule": d[ "rule" ] } for d in found[ "applicability" ] ]
                 if dropped: print( f"[PRINCIPLES] applicability dropped: {dropped}" )
         provided = None if block_provider is None else block_provider( session, episode )
-    block            = { **principle_block( selected, caveats=caveats ), "applicability": dropped } if provided is None else provided
+    block            = { **principle_block( selected, caveats=caveats, hide_unknown=hidden ), "applicability": dropped } if provided is None else provided
     system, user     = with_principles( *c0.build_prompts( episode ), block )
     return episode, selected, block, system, user
 
@@ -421,7 +457,7 @@ async def run_b1( session_factory, notification_id, c0, embedder, encoder_versio
     Ensures:
         - is run_arm for the principles forecast with the principle block on, so everything run_arm ensures holds
     """
-    return await run_arm( ARM, SWITCH_KEY, VERSION_SUFFIX, True, session_factory, notification_id, c0, embedder, encoder_version, extractor_version, gate,
+    return await run_arm( ARM, SWITCH_KEY, version_suffix(), True, session_factory, notification_id, c0, embedder, encoder_version, extractor_version, gate,
                           enabled=enabled, k=k, clock=clock, limits=limits )
 
 
