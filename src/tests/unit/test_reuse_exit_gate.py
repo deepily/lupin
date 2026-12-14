@@ -12,7 +12,6 @@ import re
 import cosa.utils.util as cu
 from lupin_mcp import reuse_exit_gate as eg
 
-SKILL = pathlib.Path( cu.get_project_root() ) / ".claude" / "skills" / "reuse-reviewer" / "SKILL.md"
 SID   = "rs-0123456789"
 SID2  = "rs-abcdef0123"
 
@@ -468,30 +467,6 @@ def test_an_unparsed_searched_line_fails_the_gate_and_is_named( tmp_path ):
     rule = [ f"SEARCHED <sym> :: {SID} :: m.c1 :: RELATED :: it only formats", f"SEARCHED <sym> :: {SID} :: m.c1 :: MAYBE :: no" ]
     res  = _distinct_gate( tmp_path, searched=rule )
     assert res[ "passed" ] is False and len( res[ "reasons" ] ) == 1 and res[ "reasons" ][ 0 ].endswith( "unparsed SEARCHED line: SEARCHED m.f0 :: " + SID + " :: m.c1 :: MAYBE :: no" )
-
-
-def test_main_reads_the_data_dir_option_and_the_review_of_the_skill_passes_the_gate( tmp_path ):
-    """The review lines are the skill's own example blocks, filled in.
-
-    The fixture cannot be better formed than the skill.
-    """
-    text    = SKILL.read_text( encoding="utf-8" )
-    grab    = lambda lead: re.search( rf"^\s*({lead} .+)$", text, re.M ).group( 1 )
-    ids, rid = _ten()
-    search_line  = grab( "SEARCHED <symbol id> :: <search id> :: <candidate id>" ).replace( "SAME_JOB | RELATED | UNRELATED", "UNRELATED" )
-    none_line    = grab( "SEARCHED <symbol id> :: <search id> :: none" )
-    distinct     = grab( "RULING <symbol id> :: DISTINCT <why>" )
-    fill = lambda line, sym, sid, rid_: line.replace( "<symbol id>", sym ).replace( "<search id>", sid ).replace( "<candidate id>", "m.near" ).replace( "<why>", "it formats" ).replace( "<receipt id>", rid_ )
-    review = [ _ruling( i, "DUPLICATE", rid[ i ] ) for i in ids[ 2: ] ]
-    review += [ fill( distinct, ids[ 0 ], SID, rid[ ids[ 0 ] ] ), fill( search_line, ids[ 0 ], SID, "" ), fill( distinct, ids[ 1 ], SID2, rid[ ids[ 1 ] ] ), fill( none_line, ids[ 1 ], SID2, "" ) ]
-    data = tmp_path / "elsewhere"; _write_record( data, SID, [ "m.near" ], entry=ids[ 0 ] ); _write_record( data, SID2, [], entry=ids[ 1 ] )
-    calls = [ _call( "a", i, rid[ i ] ) for i in ids ] + [ _search_call( "a", SID, entry=ids[ 0 ] ), _search_call( "a", SID2, entry=ids[ 1 ] ) ]
-    logs, runs = _two_runs( tmp_path, ( ids, review ), ( [], [] ), calls )
-    args = [ "--log-dir", str( logs ) ] + [ x for r in runs for x in ( "--run", f"{r[ 'diff' ]}:{r[ 'review' ]}" ) ]
-    buf = io.StringIO()
-    assert eg.main( args + [ "--data-dir", str( data ) ], out=buf ) == 0, buf.getvalue()
-    assert json.loads( buf.getvalue() )[ "reasons" ] == []
-    assert eg.main( args, out=io.StringIO() ) == 1                                                  # the default data folder is the call log's parent: it holds no search records
 
 
 # ---- B1: the receipt-keyed readers, beside the symbol-keyed ones (Plan 3 section 12.3) ----

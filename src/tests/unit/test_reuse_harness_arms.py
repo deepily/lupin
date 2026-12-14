@@ -91,14 +91,23 @@ def test_the_tool_words_are_the_four_tools_the_skill_and_the_outcome_marker():
 
 
 def test_only_the_arm_without_the_tools_removes_the_tests_of_the_skill_and_the_plugin():
-    names = ( "test_docs_handover_to_reuse_reviewer.py", "test_lupin_reuse_plugin_manifest.py", "test_reuse_reviewer_skill.py" )
+    names = ( "test_docs_handover_to_reuse_reviewer.py", "test_lupin_reuse_plugin_manifest.py", "test_reuse_reviewer_skill.py",
+              "test_claude_md_gate_table.py" )
     paths = [ f"src/tests/unit/{name}" for name in names ]
     tracked = paths + [ "src/tests/unit/test_reuse_outcome.py" ]
     for arm in arms.ARMS:
         start   = arms.start_of( arm )
         removed = start_tree.removed_paths( tracked, start[ "remove_paths" ], start[ "start" ][ "spared" ] )
-        assert removed == ( paths if arm == arms.ARM_NOTHING else [] ), arm
+        assert removed == ( sorted( paths ) if arm == arms.ARM_NOTHING else [] ), arm
     for path in paths: assert os.path.isfile( os.path.join( cu.get_project_root(), path ) ), path
+
+
+def test_every_arm_removes_the_test_that_reads_a_record():
+    path = "src/tests/unit/test_reuse_reviewer_skill_plan_table.py"
+    for arm in arms.ARMS:
+        start = arms.start_of( arm )
+        assert start_tree.removed_paths( [ path ], start[ "remove_paths" ], start[ "start" ][ "spared" ] ) == [ path ], arm
+    assert os.path.isfile( os.path.join( cu.get_project_root(), path ) )
 
 
 def test_start_of_shares_nothing_between_calls():
