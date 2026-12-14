@@ -58,7 +58,7 @@ def test_the_scan_sees_each_way_of_importing_it( source ):
 
 
 @pytest.mark.parametrize( "source", [
-    '"""Reuses lupin_mcp.reuse_harness."""',
+    '"""Reuses lupin_mcp.commons_store."""',
     "argv = [ python, '-m', 'lupin_mcp.cron_switch_read' ]",
     "from cosa.utils.polling import poll_until",
     "from . import util",
