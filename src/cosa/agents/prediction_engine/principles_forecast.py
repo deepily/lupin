@@ -59,6 +59,7 @@ REASON_STORED    = "already stored"
 REASON_UNREADABLE = "unreadable_forecast"
 BLOCK_HEADING    = "Principles that apply to this card, learned from earlier answers:"
 VERSION_SUFFIX   = "+principles"
+HIDDEN_MARK      = "-unknown-hidden"                               # added to the version while the unknown-condition switch is on
 REASON_INPUT     = "input_error"
 
 CONTRACT_VALUES  = ( "model", "timeout_seconds", "predictor_version" )
@@ -247,9 +248,11 @@ def version_suffix():
         - nothing
 
     Ensures:
-        - returns VERSION_SUFFIX, a hyphen and render_code_hash()
+        - returns VERSION_SUFFIX, a hyphen and render_code_hash(), then HIDDEN_MARK while the switch named by UNKNOWN_KEY is on
+        - so a change to the rendering code and a flip of that switch each start a new version, since both change the text the model sees
     """
-    return f"{VERSION_SUFFIX}-{render_code_hash()}"
+    hidden = HIDDEN_MARK if switch_enabled( UNKNOWN_KEY ) else ""
+    return f"{VERSION_SUFFIX}-{render_code_hash()}{hidden}"
 
 
 def with_principles( system_prompt, user_prompt, block ):

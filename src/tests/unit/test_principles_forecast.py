@@ -622,6 +622,22 @@ def test_a_one_character_change_to_the_rendering_code_changes_the_arms_version( 
     assert pf.version_suffix() != before
 
 
+def test_flipping_the_unknown_condition_switch_changes_the_arms_version_and_off_keeps_todays( monkeypatch ):
+    """
+    Flipping the unknown-condition switch changes the principles arm's version.
+
+    Off keeps today's exact value, so rows written before the switch existed stay on their ledger.
+    """
+    monkeypatch.setattr( pf, "switch_enabled", lambda key: False )
+    off = pf.version_suffix()
+    monkeypatch.setattr( pf, "switch_enabled", lambda key: key == pf.UNKNOWN_KEY )
+    on  = pf.version_suffix()
+    monkeypatch.setattr( pf, "switch_enabled", lambda key: key != pf.UNKNOWN_KEY )
+    assert off == "+principles-f37d0ec16a"
+    assert on  == "+principles-f37d0ec16a-unknown-hidden"
+    assert pf.version_suffix() == off
+
+
 def test_a_reply_the_full_answer_parser_refuses_stores_that_refusals_own_reason( factory ):
     """
     A reply the parser refuses stores that refusal's own reason.
