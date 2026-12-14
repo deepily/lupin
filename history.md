@@ -8,6 +8,18 @@
 >
 > **Measure it, never quote this line**: `python3 -c "import io;n=len(io.open('history.md',encoding='utf-8').read());print(f'{n/4/1000:.1f}k tokens')"` · thresholds **17k WARNING · 19k CRITICAL · 25k limit**.
 
+## 2026.12.13 - Session 637c4b84 (Cheech 🌿, build manager; crew Rio, Krishna, María, Tiffany, John, Maya, Rachel, Clayton, all reaped with verified mementos) | Reuse harness build merged through its ninth step, 20 wiki roll-ups, principle-learner first step
+
+On wip-v0.2.6-2026.12.06-dev-to-test-integrations, ending at 9cf63362a. Not pushed. Every merge had a separate reviewer's Merge.
+- **Reuse harness, first nine build steps (plan section 13.10):** Rio's lane 256a639a3, Krishna's 1482e400a, María's ef57bc159, Rio's crew-seat lane 9cf63362a. Census 2,656 passed, 0 failed, on the final tree.
+- **Census red after María's lane:** two lanes, each green alone, gave 13 errors together. Rio fixed it in 840e26aba (John: Merge).
+- **Quiet-stop bug in the crew-seat lane:** only a ready commit reset the count, so a working seat could end the run. Rachel found it; Rio fixed it in 9ccfe70bc with a test that fails without it.
+- **Wiki roll-ups:** 20 rows merged as a5fcf5bbf (María and Tiffany; Clayton: Merge); census 2,664 passed.
+- **Principle-learner re-evaluation, first step (row d3210b76):** report at `io/write-ups/online-preference-learning/2026.12.13-principle-reeval-step-1/report.md`. Three gap rows filed; the row waits on Rick.
+- **Duplicate checks e3fb8857 and 2760da60:** all six functions distinct; closed.
+- **Open before a live run:** a real seat lacks the notify key, and a last slice can cross a weekend. The skeleton-crew checks and a live check are still to do; run-copy unit failures are row 1b3c4547.
+- **Waiting on Rick:** the six section 13.11 questions, which gate the remaining build steps, and the old-answers ruling (row 9e69ec44). Also approvals 008b3608, 9b732983, 32159675, 1b3c4547, 905d1451, and the 21 rulings (row 87bb2c6c). Next ask 14 December at 10:30.
+
 ## 2026.12.12 - Session 7722ee7b (Cheech 🌿, build manager; crew Clayton, Krishna, John, all reaped with mementos) | Reuse experiment: build plan round 4 and the four-arm design
 
 On wip-v0.2.6-2026.12.06-dev-to-test-integrations, last merge 83b557f0b. Not pushed. John reviewed every merge below.
