@@ -2,9 +2,9 @@
 capability: web-client-task-board-panes
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - src.lupin_app.static.js.multiplexer.render.TaskListRenderer.TaskListRendererImpl@de8b8ecf5b
-  - src.lupin_app.static.js.multiplexer.render.HoldingAreaRenderer.HoldingAreaRendererImpl@39d9a8dbaa
-  - src.lupin_app.static.js.multiplexer.render.EpicBoardRenderer.EpicBoardRendererImpl@b262ec953e
+  - src.lupin_app.static.js.multiplexer.render.TaskListRenderer.TaskListRendererImpl@1ca7e05b28
+  - src.lupin_app.static.js.multiplexer.render.HoldingAreaRenderer.HoldingAreaRendererImpl@aca45b1bcd
+  - src.lupin_app.static.js.multiplexer.render.EpicBoardRenderer.EpicBoardRendererImpl@e90326f5ee
   - src.lupin_app.static.js.multiplexer.render.FinishedTasksRenderer.FinishedTasksRendererImpl@cc016c6fb9
   - src.lupin_app.static.js.multiplexer.render.taskVerbs.verbLegality@8816df8745
   - src.lupin_app.static.js.multiplexer.render.taskVerbs.transitionExtras@cbed0f71fd
@@ -15,7 +15,7 @@ pins:
 Four panes show the task store: the task list, the epic board, the holding area and the finished tasks. Each repaints on its store's change event. State lives in [[web-client-stores]]; the transport is [[web-client-transport-and-auth]].
 
 ## What it does
-- `TaskListRenderer` has five states: sign-in banner, query unavailable, unreachable, empty, and a table of open rows grouped by owner. Query unavailable means the shared query module did not load: a deploy problem, not an outage. Unreachable keeps the last-known rows after one good fetch. The All button and four status chips narrow the rows on screen, from the table in `shared/task-status-filter.js`. The held rows stay whole, so a chip never loses rows to the unreachable replay.
+- `TaskListRenderer` has five states: sign-in banner, query unavailable, unreachable, empty, and a table of open rows grouped by owner. Query unavailable means the shared query module did not load: a deploy problem, not an outage. Unreachable keeps the last-known rows after one good fetch. The All button and four status chips narrow the rows on screen, from the table in `shared/task-status-filter.js`. The held rows stay whole, so a chip never loses rows to the unreachable replay. The list, holding area and epic board format dates in `appTimezoneFn`; all three offer `repaint`.
 - The task list and epic board keep their collapse state in raw `localStorage` keys, not `StorageService`. Owners start expanded; epics start collapsed except the group waiting on Rick.
 - `taskVerbs` offers park, drop, demote, wont_fix, fixed, unpark and approve. `verbLegality` offers nothing on a terminal row, and approve only on `not_approved`.
 - `transitionExtras` sends the park reason as `park_reason` and other reasons as `reason`. Fixed sends the attestation "operator (multiplexer)", which the server replaces with the login identity.

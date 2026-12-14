@@ -7,7 +7,7 @@ pins:
   - lupin_mcp.host_snapshot.registry_units@1f119237a4
   - lupin_mcp.host_snapshot.host_zone_name@a5f234462f
   - lupin_mcp.host_snapshot.zone_of@5acb830d66
-  - lupin_mcp.host_snapshot.health_ok@87c2dec07b
+  - lupin_mcp.host_snapshot.health_ok@89a55632be
   - lupin_mcp.host_snapshot.read_snapshot@7a66fd266f
   - lupin_mcp.host_snapshot.write_snapshot@79d91f5975
   - lupin_mcp.host_snapshot.refresh_best_effort@302df86440

@@ -90,6 +90,9 @@ Drafted from the symbol index built at lupin `a7f2af593` (7,240 public symbols, 
 - [[reuse-outcome-line-checks]] — reading REUSE-OUTCOME lines and checking tokens, the call log, kind pairing and missing lines. `lupin_mcp` (reuse_outcome)
 - [[reuse-refusals-record]] — judging one document's outcome lines and keeping refusals.jsonl. `lupin_mcp` (reuse_refusals)
 - [[reuse-tools-index-helpers]] — the send screen and its drop report, the run-time vector refresher and the slow-refresh note of the reuse tools. `lupin_mcp` (reuse_tools)
+- [[web-client-fleet-map]] — the globe overlay of every seat, its reports and what waits on the operator. `lupin_app` static (fleet-map, fleetMapLauncher)
+- [[web-client-fleet-map-cards]] — drawing a seat card and its drawer, and messaging a manager. `lupin_app` static (fleet-map)
+- [[web-client-shared-helpers]] — card splitter, pane title, short row date and operator-message request shared by both clients. `lupin_app` static (shared)
 - [[web-client-holding-group-by]] — the holding area's Creator and Assignee grouping: its labels, tooltip phrase and saved choice. `src.lupin_app.static.js.multiplexer` (render)
 - [[auth-token-handling]] — the auth page script's token storage, expiry check, proactive refresh and the retrying API call. `src.lupin_app.static.html` (auth)
 - [[auth-page-state-and-actions]] — who the signed-in user is, login, logout, register, change password and the safe redirect. `src.lupin_app.static.html` (auth)
@@ -302,6 +305,8 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[reuse-need-redaction]] — the need redactor that blanks emails, URLs, IPs, paths and secrets before Jev sees a need, and the known-route list it keeps. `lupin_mcp` (reuse_redact)
 - [[reuse-real-stage-check]] — the command that ranks five seeded targets with the real candidate stage and a negative control. `lupin_mcp` (reuse_real_stage_check)
 - [[reuse-run-harness]] — one reuse-experiment run: the arm switch for the four surfaces, its own server and database, the cap in working days and the stop. `lupin_mcp.reuse_harness`
+- [[reuse-run-harness-fleet]] — driving a run through real fleet seats, waking and dismissing them, and measuring the crew. `lupin_mcp.reuse_harness` (session, measure)
+- [[reuse-run-harness-start-tree]] — what a run's tree leaves out and the clean copy of the build plan. `lupin_mcp.reuse_harness` (start_tree, clean_plan)
 - [[reuse-run-harness-start]] — start a reuse-experiment run or dry-run its arm: the command, the run folder, the log and the result file. `lupin_mcp.reuse_harness`
 - [[reuse-run-harness-frozen-spec]] — a run's spec from the frozen commit, and the map from tests to features. `lupin_mcp.reuse_harness`
 - [[reuse-run-harness-worktree]] — the tree a run builds in: cut at the frozen sha, client folder holding only the host. `lupin_mcp.reuse_harness`
@@ -361,6 +366,10 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[one-shot-operator-scripts]] — the clock-hold plugin, test-database initializer, bounded-billing probe, phase-one smoke and heartbeat-arbiter runner. `scripts` (clock_hold_plugin, init_test_database, probe_cc_bounded_billing, run-heartbeat-arbiter, tfe_to_cc_phase1_smoke)
 - [[needset-records-and-quota]] — the need-set record and validator, named errors, the kind-by-language quota and the seeded draw. `lupin_mcp` (reuse_needset)
 - [[needset-seed-pool]] — which symbols may seed a need set item, their twin groups and the cell pools. `lupin_mcp` (reuse_needset)
+- [[needset-dart-members]] — reading and stripping Dart members for the need set. `lupin_mcp.reuse_needset` (strip)
+- [[needset-measure-needs]] — asking the checker about every need of a drawn set and recording where its known answer landed. `lupin_mcp.reuse_needset` (measure_needs)
+- [[needset-no-name-check]] — the after-the-fact check that no need names its target. `lupin_mcp.reuse_needset` (no_name_check)
+- [[run-profile]] — the file every seat of an experiment run inherits: model, deny rules, run tree and spawn permission. `lupin_mcp` (run_profile)
 - [[needset-member-text]] — stripped member text for the drafter and raw bodies for search, Python and script. `lupin_mcp` (reuse_needset)
 - [[needset-drafter-plumbing]] — need-set drafter calls, the shared ledger, reply parsing and the leak check. `lupin_mcp` (reuse_needset)
 - [[needset-drafting-flows]] — drafting a need for a seed, a cell and the nothing cell, with replacements. `lupin_mcp` (reuse_needset)

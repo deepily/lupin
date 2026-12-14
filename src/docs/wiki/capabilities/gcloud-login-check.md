@@ -11,13 +11,14 @@ pins:
   - lupin_mcp.gcloud_login_check.on_lapsed@d1e1d0547a
   - lupin_mcp.gcloud_login_check.on_works@a9f2c59af4
   - lupin_mcp.gcloud_login_check.main@c31c0b4785
+  - cosa.utils.gcloud_login.check_login@45592a49a5
 ---
 # gcloud login check
 
 `lupin_mcp.gcloud_login_check` asks whether this host's gcloud login still works and tells Rick when it does not. It is the registry job `gcloud-login-check`, run through `cron-job.sh` and `job_run` ([[job-run-wrapper]]) at boot plus 300 s and every 5 minutes. Its switch is `cron job gcloud-login-check enabled`.
 
 ## One run
-- `check_login` asks `cosa.utils.gcloud_login.check_login`, which the daily test promotion also asks. It runs `gcloud auth print-access-token` and discards standard output, which holds the credential. Exit 0 means the login works.
+- `check_login` asks `cosa.utils.gcloud_login.check_login`, which the daily test promotion also asks. That one takes a runner and returns works, lapsed or unknown with a one-line detail. It runs `gcloud auth print-access-token` and discards standard output, which holds the credential. Exit 0 means the login works.
 - `login_expired` reads standard error and says whether the login has lapsed. Only a phrase that means a person must log in counts, so a network, server or certificate failure during a refresh is not a lapse. The daily test promotion asks the same function ([[daily-test-promotion]]).
 - Any other failure is "could not tell": nothing is sent, nothing is written and the run exits 1, so the job reads as failing.
 

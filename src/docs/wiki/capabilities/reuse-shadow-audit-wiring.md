@@ -15,7 +15,7 @@ pins:
   - lupin_mcp.reuse_shadow.drain@cf41c6dca6
   - lupin_mcp.reuse_shadow.cron_lines@590f5bc496
   - lupin_mcp.reuse_shadow.cron_tag@2c9ef413d8
-  - lupin_mcp.reuse_shadow.main@114d976d02
+  - lupin_mcp.reuse_shadow.main@95f3b88d6f
 ---
 # Reuse shadow audit wiring
 
@@ -37,4 +37,4 @@ pins:
 ## Command and cron
 - `cron_lines` builds a daily line at 11:37 and a reboot line. Both run `src/scripts/reuse-shadow-audit.sh` and end with the repo's tag, `cron_tag( repo )`. That is `# reuse-shadow-audit-lupin` for Lupin and `# reuse-shadow-audit-lupin-mobile` for the mobile app. Each equals its registry row's `cron_tag`. Crontab matching compares line endings, so neither repo's `--status` or `--uninstall` touches the other's lines.
 - `main` names the repo from `--root` and reads only that repo's keys. Registry job `shadow-audit-lupin-mobile` runs it on the mobile checkout (`REUSE_SHADOW_AUDIT_ROOT`), switched off until a person installs its line. `main` drains once by default and logs the cause of each failed item. `--print-install` shows the lines. `--install` is retired and prints the `cron_generate` command; `--uninstall` and `--status` use the librarian's locked crontab editor.
-- Exit 0 means the drain ran or an install worked. Exit 1 means an install was refused, or the drain audited nothing and at least one item failed. Exit 2 means a named error, such as a missing ceiling or a drain that would pass the lifetime limit. Exit 3 means the job is switched off.
+- Exit 0 means the drain ran or an install worked. Exit 1 means an install was refused, or the drain audited nothing and some failed item is still queued. An item dropped for naming a definition the index no longer holds is a planned failure, so a run with only drops exits 0. Exit 2 means a named error, such as a missing ceiling or a drain that would pass the lifetime limit. Exit 3 means the job is switched off.

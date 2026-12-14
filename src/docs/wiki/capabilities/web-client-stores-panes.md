@@ -6,7 +6,7 @@ pins:
   - src.lupin_app.static.js.multiplexer.stores.ActionRequiredStore.isAwaitingActivation@8af6c07cfb
   - src.lupin_app.static.js.multiplexer.stores.ActionRequiredStore.countLiveActionRequired@eeebfd88b6
   - src.lupin_app.static.js.multiplexer.stores.ActionRequiredStore.toWireResponseValue@666c543412
-  - src.lupin_app.static.js.multiplexer.stores.ActionRequiredStore.ActionRequiredStoreImpl@8a7abd936a
+  - src.lupin_app.static.js.multiplexer.stores.ActionRequiredStore.ActionRequiredStoreImpl@44483de822
   - src.lupin_app.static.js.multiplexer.stores.ActionRequiredStore.createActionRequiredStore@7cfee635c9
   - src.lupin_app.static.js.multiplexer.stores.AudioStore.AudioStoreImpl@76c9a010b7
   - src.lupin_app.static.js.multiplexer.stores.AudioStore.defaultAudioContextFactory@cda967fc18
@@ -15,7 +15,7 @@ pins:
   - src.lupin_app.static.js.multiplexer.stores.QaStore.QaStoreImpl@83dc7389a8
   - src.lupin_app.static.js.multiplexer.stores.QaStore.errorText@3f111b35ad
   - src.lupin_app.static.js.multiplexer.stores.QaStore.createQaStore@24051d0bd8
-  - src.lupin_app.static.js.multiplexer.stores.ReadingPaneStore.ReadingPaneStoreImpl@78359302b4
+  - src.lupin_app.static.js.multiplexer.stores.ReadingPaneStore.ReadingPaneStoreImpl@02d0ebc93c
   - src.lupin_app.static.js.multiplexer.stores.ReadingPaneStore.createReadingPaneStore@6a2eac0a6e
   - src.lupin_app.static.js.multiplexer.stores.TtsQueueStore.TtsQueueStoreImpl@41be18f161
   - src.lupin_app.static.js.multiplexer.stores.ViewStateStore.ViewStateStoreImpl@c915406e29
@@ -34,6 +34,6 @@ The stores for action-required prompts, TTS audio, the Q and A pane, the reading
 - `PredictionVoteStore.ts`. `PredictionVoteStoreImpl`: Models thumbs up and down votes on predictions, keyed by notification ID. `createPredictionVoteStore`: Build the store. It makes no request until a vote is cast or a forecast is reported seen. `reportSeen( id, event, draft? )` sends `rendered` or `fold_opened` once per notification and forgets a failed call. A fold-open carries `draft_at_reveal` when a draft is given, and a render never does. The first fold-open's draft is kept, so a retry sends it again and never a draft read after the forecast showed. `isFoldOpen` says whether the reader opened the fold. `castPredictionVote`: Sets the context, sends the vote and runs `revert` once if it is refused or throws.
 - `contextForecastFetch.ts`. `createContextForecastFetcher( api, target )`: Builds the function that refreshes one card's Haiku forecast from `/api/notify/prediction-hint/<id>`. It asks only when the card's forecast reads forecasting. A reply with a forecast replaces it. A null forecast or a failed call leaves it alone, and the fetch never throws.
 - `QaStore.ts`. `QaStoreImpl`: Models the question and answer pane: agents, status, response and timing. `errorText`: The message a caller should show for a thrown value of unknown shape. `createQaStore`: Build the store.
-- `ReadingPaneStore.ts`. `ReadingPaneStoreImpl`: Models the reading pane: layout mode, split ratio, history of opened entries, console. `createReadingPaneStore`: Construct a ReadingPaneStore.
+- `ReadingPaneStore.ts`. `ReadingPaneStoreImpl`: Models the reading pane: layout mode, split ratio, history of opened entries, console. `createReadingPaneStore`: Construct a ReadingPaneStore. `open` works with a card in the pane and shows the entry below it; the card does not make `isAbstractShown` false, but the console does.
 - `TtsQueueStore.ts`. `TtsQueueStoreImpl`: Models the speech queue: one active item and a first-in first-out list of pending items.
 - `ViewStateStore.ts`. `ViewStateStoreImpl`: Models which sections are hidden and which accordions are collapsed. `coerceFlagMap`: Returns a map holding only the boolean entries of a saved value. `createViewStateStore`: Construct a ViewStateStore.
