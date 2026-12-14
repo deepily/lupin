@@ -27,7 +27,7 @@ from cosa.agents.principle_learner.extractor_rules import card_text, check_field
 from cosa.agents.principle_learner.vocabulary import is_heading
 from cosa.config.configuration_manager import ConfigurationManager
 from cosa.repo.doc_lint import model_transport
-from cosa.rest.db.repositories.answer_meaning_repository import SCHEMA_VERSION as MEANING_SCHEMA_VERSION, AnswerMeaningRepository
+from cosa.rest.db.repositories.answer_meaning_repository import SCHEMA_VERSION, SCHEMA_VERSION_V2, AnswerMeaningRepository
 from cosa.rest.postgres_models import Notification
 from cosa.utils.iso_timestamp import aware_moment
 from cosa.utils.notification_utils import sender_session_suffix
@@ -38,6 +38,7 @@ MODEL_KEY          = "prediction learner extractor model"
 TIMEOUT_KEY        = "prediction learner extractor timeout seconds"
 ENCODER_MODEL_KEY  = "local embedding prose model name"
 MEANING_INPUT_KEY  = "principle learner meaning record input enabled"
+MEANING_SCHEMA_VERSIONS = ( SCHEMA_VERSION, SCHEMA_VERSION_V2 )  # both hold the fields meaning_structure reads; v2 adds the relation
 PROBE_SYSTEM       = "Answer with the single word ok."
 PROBE_QUESTION     = "Are you there?"
 
@@ -188,11 +189,11 @@ class PrincipleExtractorJob( AgenticJobBase ):
 
         Ensures:
             - every entry gets answer_read, "draft" when its text came from the revealed draft, else "final"
-            - an entry read from the final answer gets structure from the newest meaning record of the current schema version, when that record has the field
+            - an entry read from the final answer gets structure from the newest meaning record of a schema version in MEANING_SCHEMA_VERSIONS, when that record has the field
             - an entry read from a draft gets no structure, because the record describes the final answer and not the draft
             - with no record, or no entry for a field, the entry gets no structure and is otherwise unchanged
         """
-        records = [ record for record in AnswerMeaningRepository( session ).versions( notification_id ) if record.schema_version == MEANING_SCHEMA_VERSION ]
+        records = [ record for record in AnswerMeaningRepository( session ).versions( notification_id ) if record.schema_version in MEANING_SCHEMA_VERSIONS ]
         for entry in entries:
             entry[ "answer_read" ] = "draft" if drafted_text( draft, entry[ "field_key" ] ) else "final"
             if entry[ "answer_read" ] == "final" and records:
