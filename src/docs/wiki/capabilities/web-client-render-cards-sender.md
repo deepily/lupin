@@ -2,7 +2,7 @@
 capability: web-client-render-cards-sender
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - src.lupin_app.static.js.multiplexer.render.templates.senderCard.renderSenderCard@eeb9983902
+  - src.lupin_app.static.js.multiplexer.render.templates.senderCard.renderSenderCard@6692fddb04
   - src.lupin_app.static.js.multiplexer.render.templates.senderCard.renderVoiceInputRow@351c0ac188
   - src.lupin_app.static.js.multiplexer.render.templates.senderCard.activeIndicator@80151e6632
   - src.lupin_app.static.js.multiplexer.render.templates.senderCard.senderStatusGlyph@50f3a6f01c
@@ -16,7 +16,7 @@ pins:
 Builds the per-sender card of the multiplexer notification list, plus two small helpers that parse or slug a sender id.
 
 ## What it draws
-- `renderSenderCard( sender, notifications, opts )` returns a detached card element. Options carry `appTimezone`, `ttsInteractionMode`, `now`, `predictionVote` and `isActive`. `NotificationsListRenderer` is the only production caller.
+- `renderSenderCard( sender, notifications, opts )` returns a detached card element. Options carry `appTimezone`, `ttsInteractionMode`, `now`, `predictionVote` and `isActive`. `NotificationsListRenderer` is the only production caller. The session name is read-only, and the card has no gist button.
 - It sets the sender id as both `data-id-hash` and `data-sender-id`, and marks worker senders. A voice persona sets the `--persona-color` variable and, when parseable, `--persona-color-rgb`.
 - Notifications with a progress group id collapse to one row: the oldest in each group is kept. Rows are grouped by date and mounted through `keyedListMerge`.
 - `renderVoiceInputRow( sender, sessionHash, mode )` is private. It builds the mode button, microphone button, text input and Send button for a session whose id has a hash suffix. Solo and chorus modes use different icons and titles.

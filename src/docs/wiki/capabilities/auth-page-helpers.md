@@ -8,7 +8,7 @@ pins:
   - src.lupin_app.static.html.auth.js.auth.hideSuccess@ac05b08680
   - src.lupin_app.static.html.auth.js.auth.showLoading@a4bc0d76af
   - src.lupin_app.static.html.auth.js.auth.hideLoading@62b28067d3
-  - src.lupin_app.static.html.auth.js.auth.requireAuth@1f8874e55d
+  - src.lupin_app.static.html.auth.js.auth.requireAuth@0d9b9bb05c
   - src.lupin_app.static.html.auth.js.auth.requireAdmin@c62aed2f1d
 ---
 # Auth page helpers
@@ -21,7 +21,7 @@ The last two groups in `auth.js`: message helpers and page guards. [[auth-token-
 - `showLoading` and `hideLoading` only change the display of the element. All six do nothing when the element is absent.
 
 ## Page guards
-- `requireAuth` sends a visitor with no access token to `/app/auth/login`.
+- `requireAuth` sends a visitor with no access token to `/app/auth/login`, with the current path as `?redirect=`.
 - `requireAdmin` calls `requireAuth`, then shows an alert and sends a non-admin to `/app/auth/profile`.
 
 ## Don't
