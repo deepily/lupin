@@ -23,7 +23,9 @@ MARKDOWN     = ".md"
 
 # Records, in every arm: they describe the study and its progress, not the code (section 13.4, the records row).
 RECORD_PATHS = ( "TODO.md", "history.md", "history", "todo-history", "src/rnd", "src/cosa/rnd", "src/cosa/history", "src/docs/post-games",
-                 "src/docs/plan-stubs/2026.10.24-reuse-detection-remediation-plan.stubs.json" )
+                 "src/docs/plan-stubs/2026.10.24-reuse-detection-remediation-plan.stubs.json",
+                 # A test that reads a record would be red in every arm that keeps it.
+                 "src/tests/unit/test_reuse_reviewer_skill_plan_table.py" )
 
 # The harness, its tests, its wiki pages and the tests' README, in every arm (section 13.3, the table).
 HARNESS_DIR      = "src/lupin_mcp/reuse_harness"

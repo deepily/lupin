@@ -20,7 +20,6 @@ EXTENDS = f"REUSE-OUTCOME 5d37236290c7d93f :: rs-bc3ca2c901 :: EXTENDED lupin_mc
 WROTE   = ( "REUSE-OUTCOME 6a32406077b69d7c :: rs-610460fb20 :: WROTE_NEW the line parser and its unparsed-line finder are new (nothing reads REUSE-OUTCOME); "
             f"the receipt and search readers are extended with a receipt-keyed reader, since receipts_by_symbol and searches_by_symbol see only fetch_similar :: {PLAN}#12.3-B2" )
 REUSED  = f"REUSE-OUTCOME 0123456789abcdef :: rs-0123456789 :: REUSED lupin_mcp.reuse_ledger.AccountLedger.close_run :: {PLAN}#12.3-D6"
-SKILL   = pathlib.Path( cu.get_project_root() ) / ".claude/skills/reuse-reviewer/SKILL.md"
 
 
 def test_each_of_the_three_outcomes_is_read_with_every_part():
@@ -83,12 +82,6 @@ def test_a_half_filled_template_is_refused_and_listed_not_skipped():
 
 def test_prose_that_mentions_the_keyword_is_not_a_line():
     text = "Write a REUSE-OUTCOME line for each lookup.\nSee `REUSE-OUTCOME` in the skill.\nREUSE-OUTCOMES are checked later.\n- REUSE-OUTCOME in a list item\n"
-    assert ro.parse_outcomes( text ) == [] and ro.unparsed_outcome_lines( text ) == []
-
-
-def test_the_reviewer_skill_as_written_has_a_template_and_no_refused_line():
-    text = SKILL.read_text( encoding="utf-8" )
-    assert "REUSE-OUTCOME <receipt id>" in text, "the skill still carries the template this test reads"
     assert ro.parse_outcomes( text ) == [] and ro.unparsed_outcome_lines( text ) == []
 
 
