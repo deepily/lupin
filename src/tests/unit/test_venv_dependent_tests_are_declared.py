@@ -274,6 +274,11 @@ DETECTED_BUT_DOES_NOT_BREAK = {
         "expected text of the install command. Neither reads this tree's `.venv`. Measured both ways on 8 December "
         "2026 at 223fcc853, the `.venv` symlink removed and restored, the interpreter pinned to the main checkout: "
         "13 passed with, 13 passed without, 13 passed with again.",
+    "test_reuse_harness_mcp_config.py":
+        "the one `.venv/bin/python` is the EXPECTED VALUE of the command `write_config` is asserted to put in "
+        "the MCP config, built from the made-up root `/srv/lupin`. No server or interpreter is started. Measured "
+        "three ways on 14 December 2026 at 0eef6536e, the `.venv` symlink removed and restored, the interpreter "
+        "pinned to the main checkout, on a host with no /opt/venv: 5 passed with, 5 passed without, 5 passed with again.",
 }
 
 KNOWN_VENV_PATH_BUILDERS = BREAKS_WITHOUT_VENV | set( DETECTED_BUT_DOES_NOT_BREAK )
