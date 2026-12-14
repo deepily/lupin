@@ -593,22 +593,27 @@ def _session_account_id( card_sender_id ):
     return uuid.UUID( str( user_data[ "id" ] ) ) if user_data else None
 
 
-def _why_not_received( job_id, type, title, listener_connected ):
+def _why_not_received( sender_id, job_id, type, title, listener_connected ):
     """
     Say why the seat or inbox a notification is addressed to will not receive it.
 
     An open browser makes the target user "connected", so that check alone says nothing about the seat.
 
     Requires:
+        - sender_id is the resolved sender of the notification
         - job_id, type and title are the notification's own values; job_id may be None, title may be ""
         - listener_connected says whether the WebSocket session cc-listener-<job_id> is live
 
     Ensures:
         - returns None when job_id is not a seat hash or an agy inbox tag, or when the listener will act on it
+        - returns None when the text after "#" in sender_id is job_id, matched exactly: the sender named its
+          own card, so nothing is addressed to a seat. A sender_id with no "#", or whose suffix differs
+          even in case, does not count
         - otherwise returns { status, message, delivered, delivery_path } to lay over the reply, with status
           "no_listener", or "ignored_by_seat" for a type that cc_notification_listener skips
     """
     if not job_id or not LISTENER_ADDRESS_RE.match( job_id ): return None
+    if sender_id.endswith( f"#{job_id}" ): return None
     if not listener_connected:
         status, why = "no_listener", f"No listener is connected for {job_id}, so it did not receive this. Send it again later."
     elif job_id.startswith( "agy-" ) or type == "user_initiated_message" or title.startswith( "action:" ):
@@ -1403,7 +1408,7 @@ async def notify_user(
             #    responses are id-agnostic).
             db_notification_id = replay_db_notification_id
             # Decided before the row is stored, so the saved state and the reply agree about the seat.
-            missed = _why_not_received( job_id, type, title, ws_manager.is_connected( f"cc-listener-{job_id}" ) )
+            missed = _why_not_received( resolved_sender_id, job_id, type, title, ws_manager.is_connected( f"cc-listener-{job_id}" ) )
             if persist:
                 try:
                     db_notification_id = await asyncio.to_thread(
@@ -1443,7 +1448,8 @@ async def notify_user(
             #    target is offline (is_connected=False above), so re-checking
             #    inside the helper is redundant. The helper just tries the
             #    listener path.
-            if not is_connected and job_id:
+            # A sender's own card is not a way to the human, so its listener is left out.
+            if not is_connected and job_id and not resolved_sender_id.endswith( f"#{job_id}" ):
                 # Lever B (surgical pass 2): the persona lookup reads bridge files
                 # (directory scan + JSON load) — blocking file I/O off the loop.
                 listener_voice_persona = await asyncio.to_thread(
