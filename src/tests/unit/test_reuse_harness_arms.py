@@ -3,8 +3,11 @@ Unit tests of the four arms: shapes, deny rules, spawning and what their trees l
 
 The older tests of the first pair stay in test_reuse_harness.py. These cover what the four arms add.
 """
+import os
+
 import pytest
 
+import cosa.utils.util as cu
 from lupin_mcp.reuse_harness import arms
 from lupin_mcp.reuse_harness import errors as err
 from lupin_mcp.reuse_harness import start_tree
@@ -85,6 +88,17 @@ def test_the_arms_with_the_tools_leave_out_the_same_and_the_arm_without_them_lea
 def test_the_tool_words_are_the_four_tools_the_skill_and_the_outcome_marker():
     assert arms.TOOL_WORDS == ( "check_exists", "fetch_similar", "read_capability", "record_search", "reuse-reviewer", "REUSE-OUTCOME" )
     assert arms.SKILL_PATH in arms.NO_TOOLS_PATHS
+
+
+def test_only_the_arm_without_the_tools_removes_the_tests_of_the_skill_and_the_plugin():
+    names = ( "test_docs_handover_to_reuse_reviewer.py", "test_lupin_reuse_plugin_manifest.py", "test_reuse_reviewer_skill.py" )
+    paths = [ f"src/tests/unit/{name}" for name in names ]
+    tracked = paths + [ "src/tests/unit/test_reuse_outcome.py" ]
+    for arm in arms.ARMS:
+        start   = arms.start_of( arm )
+        removed = start_tree.removed_paths( tracked, start[ "remove_paths" ], start[ "start" ][ "spared" ] )
+        assert removed == ( paths if arm == arms.ARM_NOTHING else [] ), arm
+    for path in paths: assert os.path.isfile( os.path.join( cu.get_project_root(), path ) ), path
 
 
 def test_start_of_shares_nothing_between_calls():

@@ -67,7 +67,10 @@ NO_TOOLS_RULES = ( "mcp__cosa-voice__record_search", "mcp__cosa-voice__replay", 
 
 # The skill is a link into the plugin, and the marketplace file lists only that plugin, so all three leave the tree.
 SKILL_PATH      = ".claude/skills/reuse-reviewer"
-NO_TOOLS_PATHS  = ( SKILL_PATH, "plugins/lupin-reuse", ".claude-plugin", "src/docs/wiki/capabilities/reuse-*" )
+# The test files that test only the skill and the plugin. Left in, they are reds that only the arm without the tools sees.
+NO_TOOLS_TESTS  = ( "src/tests/unit/test_docs_handover_to_reuse_reviewer.py", "src/tests/unit/test_lupin_reuse_plugin_manifest.py",
+                    "src/tests/unit/test_reuse_reviewer_skill.py" )
+NO_TOOLS_PATHS  = ( SKILL_PATH, "plugins/lupin-reuse", ".claude-plugin", "src/docs/wiki/capabilities/reuse-*", *NO_TOOLS_TESTS )
 
 # The five tools by name, the skill and the outcome marker: what a search of the arm without the tools must not find (build step 5).
 TOOL_WORDS      = ( "check_exists", "fetch_similar", "read_capability", "record_search", "reuse-reviewer", "REUSE-OUTCOME" )
