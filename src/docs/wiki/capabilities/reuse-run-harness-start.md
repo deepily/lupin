@@ -5,9 +5,9 @@ pins:
   - lupin_mcp.reuse_harness.driver.image_of@292ecb1da0
   - lupin_mcp.reuse_harness.driver.run_dir_of@9fa8dc9b7c
   - lupin_mcp.reuse_harness.driver.make_key@28fd368a5d
-  - lupin_mcp.reuse_harness.driver.build_ports@360ccf2754
+  - lupin_mcp.reuse_harness.driver.build_ports@4d9ac96d7a
   - lupin_mcp.reuse_harness.driver.execute@3390406653
-  - lupin_mcp.reuse_harness.driver.dry_run@4b8f879f85
+  - lupin_mcp.reuse_harness.driver.dry_run@3af3bdee6c
   - lupin_mcp.reuse_harness.driver.parse@b58195e3a8
   - lupin_mcp.reuse_harness.driver.main@31edc094c5
   - lupin_mcp.reuse_harness.log.RunLog@bed612fd92
@@ -21,8 +21,9 @@ This page covers the command and the files of a run. The run itself is described
 - `python -m lupin_mcp.reuse_harness` takes the repo, a data root, a run id, the arm, the model and the frozen sha. It also takes `--cap-working-days` or `--pilot`, never both. The cap counts working days of the clock, so a crew and a lone seat reach it at the same moment.
 - `main` builds the spec from the frozen commit. It then runs the arm, or with `--dry-run` it only proves the arm.
 - `--pilot` is the unscored first pair: no cap, stopped by the 10-working-day guard. See [[reuse-run-harness-measure]].
-- A dry run cuts the tree, probes the four surfaces and removes the tree. It starts no server and no database.
+- A dry run cuts the tree and its start commit, probes the four surfaces and removes the tree. It starts no server and no database.
 - `build_ports` makes one fresh sender key per run. The server, the tests and the session share it.
+- Its session port is `FleetSessions`, which starts the first seat through the launcher of the repo root and probes with headless sessions ([[reuse-run-harness-fleet]]). The run profile is written to `run-profile.json` in the run's folder, outside every tree.
 - The image comes from `image_of`, which reads the test service of `docker-compose.yml`.
 - `--mcp-config` names the MCP servers for both arms. Without it `write_config` writes one in the data root, the same for either arm ([[reuse-run-harness-live-check]]).
 
