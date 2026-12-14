@@ -22,7 +22,7 @@ from cosa.agents.prediction_engine.history_derive import derive_answer, meaning_
 from cosa.agents.prediction_engine.principle_retrieval import encoder_version_of
 from cosa.agents.prediction_engine.review_card import is_review_card
 from cosa.agents.principle_learner import extractor_store
-from cosa.agents.principle_learner.extractor_prompt import BARE_YES_TAG, DEDUP_TAG, DECISION_STAGE_KEY, DECISION_STAGES, UNINFORMATIVE_TAG, UNREAD_TAG, active_tags, build_user_prompt, current_extractor_version, parse_reply, switch_on, system_prompt_for
+from cosa.agents.principle_learner.extractor_prompt import ACTORLESS_KEY, BARE_YES_TAG, DEDUP_TAG, DECISION_STAGE_KEY, DECISION_STAGES, UNINFORMATIVE_TAG, UNREAD_TAG, active_tags, build_user_prompt, current_extractor_version, parse_reply, switch_on, system_prompt_for
 from cosa.agents.principle_learner.extractor_rules import card_text, check_field, drafted_text, owners_own_answer, field_answers, project_names, unaided_answer, unread_entries
 from cosa.agents.principle_learner.vocabulary import is_heading
 from cosa.config.configuration_manager import ConfigurationManager
@@ -285,7 +285,7 @@ class PrincipleExtractorJob( AgenticJobBase ):
         if row is None: raise LookupError( f"notification {self.notification_id} does not exist" )
         if is_review_card( row.response_options ): return self._summary( "skipped_review_card" )
         raw = { "recipient_id": str( row.recipient_id ), "response_type": row.response_type, "response_value": row.response_value }
-        if not owners_own_answer( row ):
+        if not owners_own_answer( row, actorless_ui=self._flag( ACTORLESS_KEY ) ):
             return self._summary( "skipped_not_attributed" )
         answer  = derive_answer( raw )[ 0 ]
         entries = field_answers( answer )
