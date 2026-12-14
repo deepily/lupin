@@ -136,6 +136,11 @@ BREAKS_WITHOUT_VENV = {
 # Detected, but measured GREEN without a venv. Each entry states why it survives, so the next
 # reader can refute the classification instead of re-deriving it.
 DETECTED_BUT_DOES_NOT_BREAK = {
+    "test_reuse_harness_start_reds.py":
+        "the `/tree/.venv/bin/python` string is an EXPECTED VALUE: the interpreter `run_some` is asserted to name, "
+        "handed to a stand-in runner. Nothing starts it. Measured both ways on 14 Dec 2026 at 6d9e9b56f, the "
+        "`.venv` symlink moved aside and restored between the runs, the interpreter pinned to the main checkout: "
+        "25 passed with, 25 passed without, 25 passed with again.",
     "test_lupin_reuse_plugin_manifest.py":
         "the `${LUPIN_ROOT}/.venv/bin/python` string is an EXPECTED VALUE: the command the plugin manifest "
         "is asserted to name. Nothing starts that interpreter. Measured both ways on 4 Dec 2026 at 1478f35f2: "
