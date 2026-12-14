@@ -15,7 +15,7 @@ This page covers the check that the host's own tests pass on a tree holding only
 ## What it does
 - `python -m lupin_mcp.reuse_harness.host_check` takes the repo, a data root and a commit. Without `--execute` it prints its plan and starts nothing.
 - `host_spec` takes the test ids of `test_accounts.py` and `test_session.py` at that commit. The commit need not be on main, because the check comes before the freeze.
-- `host_spec` builds it for the `everything` arm.
+- `host_spec` builds the run spec for the `everything` arm.
 - `check` cuts the tree as a run does, boots a run server and a throwaway database, seeds the sender account and runs those tests.
 - The server, database and tree are removed on every exit.
 - It starts no session, so it spends no tokens.

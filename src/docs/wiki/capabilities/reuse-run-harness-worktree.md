@@ -17,7 +17,7 @@ This page covers the tree each run builds in. See [[reuse-run-harness]] for the 
 - `create` cuts a detached tree at the frozen sha under `.claude/worktrees/`. It commits the starting state as the start commit, `refs/worktree/start`, and locks the tree with `lupin-run:<run id>`.
 - The starting state also applies the arm's removals and scrubs, and adds the clean build plan and the notes folder ([[reuse-run-harness-start-tree]]). A search word left outside its keep list is `START_LEAKS`, and nothing is committed. Any failure removes the tree.
 - It runs the shared venv and artifact provisioners. A provisioner that does not answer `ok` removes the tree and refuses with `WORKTREE_NOT_READY`.
-- It leaves only the host's files (`HOST_FILES`) in `src/lupin_app/static`, the client folder, then removes the arm's paths. The one change from the commit: the login page's fallback leads to `/app/notifications`.
+- It leaves only the host's files (`HOST_FILES`) in `src/lupin_app/static`, the client folder, then removes the arm's paths. The one change to the host files: the login page's fallback leads to `/app/notifications`.
 - A commit lacking a host file, or holding that fallback other than once, is `WORKTREE_NOT_READY`. A remove path that leaves the tree is refused. A remove path that is a symlink is deleted itself, and what it names is kept.
 - The arm without the tools has no `.claude/skills/reuse-reviewer` folder, plugin or reuse wiki pages.
 

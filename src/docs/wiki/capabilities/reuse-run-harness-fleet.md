@@ -18,10 +18,10 @@ pins:
 ## Starting and driving
 - `bind` ties the probes to the run's tree and server. The first `work` slice writes the run profile ([[run-profile]]) and starts one seat in the run's tree with the arm's brief.
 - `FleetLauncher` is the fleet behind the port. `start` spawns one manager seat through `spawn_sessions` and `seats` lists live records. `wake` types into the seat's tmux window; `dismiss` kills a seat with no memento. A refusal is `SEAT_FAILED`.
-- A slice ends at a new head commit whose message holds `READY-FOR-TEST` (read by `tree_head`). It also ends when the seats' work or its hours end. The next slice wakes the seat.
-- A first seat whose transcript is unchanged for 900 seconds (`transcript_stamp`) is a quiet stop and is woken. Two in a row end the run.
+- A slice ends at a new head commit whose message holds `READY-FOR-TEST` (read by `tree_head`). The slice after it wakes the seat once. A slice also ends when the seats' work or its hours end.
+- A first seat whose transcript is unchanged for 900 seconds (`transcript_stamp`) is a quiet stop. The first is woken; a second in a row ends the run.
 - A first seat with no record after 600 seconds, or gone though not dismissed, is `SEAT_FAILED`.
-- `close` dismisses every seat, deepest first, the first seat last. A slice given the last remaining hours closes, and a second call does nothing.
+- `close` dismisses every seat, deepest first, the first seat last. A slice that runs to the end of the last remaining hours closes. A second call does nothing.
 
 ## Measuring the crew
 - `measure.run_seats` finds the run's seats by spawn lineage, so the live fleet is never counted.
