@@ -28,6 +28,7 @@ from lupin_mcp.reuse_harness import measure
 from lupin_mcp.reuse_harness import run as harness
 from lupin_mcp.reuse_harness import server
 from lupin_mcp.reuse_harness import session
+from lupin_mcp.reuse_harness import start_reds
 from lupin_mcp.reuse_harness import worktree
 
 COMPOSE_FILE   = "docker-compose.yml"
@@ -166,6 +167,7 @@ def parse( argv ):
     cap.add_argument( "--cap-working-days", type=float, help="the cap of a scored run, in working days of the clock whatever the number of seats" )
     cap.add_argument( "--pilot", action="store_true", help="the unscored pilot: no cap, stopped by the 10-working-day guard" )
     parser.add_argument( "--mcp-config" )
+    parser.add_argument( "--start-reds", help="the list start_reds measured at the frozen sha; a run is refused without it, a dry run needs none" )
     parser.add_argument( "--dry-run", action="store_true" )
     return parser.parse_args( argv )
 
@@ -190,6 +192,9 @@ def main( argv, factory=build_ports, environ=None ):
         git     = gitrepo.GitRepo( args.repo_root )
         spec    = freeze.build_spec( git, args.run_id, args.arm, args.model_id, args.frozen_sha, None if args.pilot else args.cap_working_days )
         with open( os.path.join( args.repo_root, COMPOSE_FILE ), encoding="utf-8" ) as f: image = image_of( f.read() )
+        if not args.dry_run:
+            if not args.start_reds: raise err.HarnessError( err.NO_START_REDS, "a run needs --start-reds, the list start_reds measured at the frozen sha" )
+            spec[ "deselect" ] = start_reds.load( args.start_reds, spec[ "server_commit" ] )
         servers = args.mcp_config or mcp_config.write_config( args.repo_root, args.data_root, environ )
         ports   = factory( spec, args.repo_root, args.data_root, image, servers, environ )
         outcome = dry_run( spec, ports ) if args.dry_run else execute( spec, ports, run_dir_of( args.data_root, spec ) )

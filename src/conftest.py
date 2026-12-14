@@ -635,6 +635,9 @@ def pytest_collection_modifyitems( config, items ):
     )
     if _drift is not None:
         raise pytest.UsageError( _drift )
+    from tests.start_state_deselect import leave_out as _leave_out_listed
+    _leave_out_listed( config, items, os.path.join( os.path.dirname( os.path.abspath( __file__ ) ), "start-state-deselected.txt" ) )
+
 
 
 # ══════════════════════════════════════════════════════════════════════════════

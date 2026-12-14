@@ -116,6 +116,20 @@ def test_client_files_lists_every_file_below_the_client_folder_sorted( repo ):
     assert repo[ "trees" ].client_files( path ) == sorted( [ *worktree.HOST_FILES, "app/a.js", "b.html" ] )
 
 
+def test_create_plain_cuts_a_provisioned_tree_with_nothing_changed( repo ):
+    path = repo[ "trees" ].create_plain( "plain1", repo[ "frozen" ] )
+    assert git_in( path, "rev-parse", "HEAD" ) == repo[ "frozen" ] and repo[ "trees" ].exists( path, f"{worktree.CLIENT_ROOT}/html/old.html" )
+    assert repo[ "venv" ].paths == [ path ] == repo[ "artifacts" ].paths
+    with pytest.raises( err.HarnessError ) as caught: repo[ "trees" ].create_plain( "plain1", repo[ "frozen" ] )
+    assert caught.value.code == err.WORKTREE_EXISTS
+
+
+def test_create_plain_removes_the_tree_a_provisioner_did_not_ready( repo ):
+    trees = worktree.Worktrees( str( repo[ "root" ] ), venv=Provisioner( "failed" ), artifacts=Provisioner() )
+    with pytest.raises( err.HarnessError ) as caught: trees.create_plain( "plain1", repo[ "frozen" ] )
+    assert caught.value.code == err.WORKTREE_NOT_READY and not os.path.exists( os.path.join( str( repo[ "root" ] ), worktree.BASE_DIR, "plain1" ) )
+
+
 def make_repo( root, files ):
     """Commit the files in a new repository and return its trees port and frozen sha."""
     git_in( root, "init", "-q", "-b", "main" )

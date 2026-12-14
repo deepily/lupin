@@ -121,9 +121,7 @@ class Worktrees:
         Ensures:
             - only the host is left as client; the arm's paths are removed and its words scrubbed; the plan and the notes folder are added
         """
-        for name, provision in ( ( "venv", self.venv ), ( "artifacts", self.artifacts ) ):
-            outcome = provision( path )
-            if outcome[ "status" ] != READY: raise err.HarnessError( err.WORKTREE_NOT_READY, f"{name} provisioning answered {outcome[ 'status' ]}: {outcome[ 'detail' ]}" )
+        self._provision( path )
         plan   = self.clean( self._read_plan( path ) )
         client = os.path.join( path, CLIENT_ROOT )
         host   = self._read_host( client )
@@ -139,6 +137,7 @@ class Worktrees:
             if relative.endswith( start_tree.MARKDOWN ): self._scrub( path, relative, words )
         self._write( path, clean_plan.CLEAN_PATH, plan.encode( "utf-8" ) )
         self._write( path, start_tree.NOTES_README, start_tree.NOTES_TEXT.encode( "utf-8" ) )
+        if start.get( "deselect" ): self._write( path, start_tree.DESELECTED_FILE, "".join( f"{name}\n" for name in start[ "deselect" ] ).encode( "utf-8" ) )
 
     def _read_plan( self, path ):
         """
@@ -228,6 +227,30 @@ class Worktrees:
         if os.path.islink( location ): os.remove( location )
         elif os.path.isdir( location ): shutil.rmtree( location )
         elif os.path.exists( location ): os.remove( location )
+
+    def create_plain( self, run_id, commit ):
+        """
+        Cut a detached, provisioned worktree at the commit and change nothing in it.
+
+        Raises:
+            - HarnessError WORKTREE_EXISTS if the path is taken
+            - HarnessError WORKTREE_NOT_READY if a provisioner did not report ok, after removing the tree
+        """
+        path = os.path.join( self.repo_root, self.base_dir, run_id )
+        if os.path.exists( path ): raise err.HarnessError( err.WORKTREE_EXISTS, f"{path} is taken" )
+        pool_builder.run_git( self.repo_root, [ "worktree", "add", "--detach", path, commit ] )
+        try:
+            self._provision( path )
+        except BaseException:
+            self.remove( path )
+            raise
+        return path
+
+    def _provision( self, path ):
+        """Link the venv and the artifacts into a new tree, refusing any answer but ready."""
+        for name, provision in ( ( "venv", self.venv ), ( "artifacts", self.artifacts ) ):
+            outcome = provision( path )
+            if outcome[ "status" ] != READY: raise err.HarnessError( err.WORKTREE_NOT_READY, f"{name} provisioning answered {outcome[ 'status' ]}: {outcome[ 'detail' ]}" )
 
     def remove( self, path ):
         """

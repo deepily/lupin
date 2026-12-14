@@ -76,6 +76,7 @@ BRIEF_CORE      = (f"Read {clean_plan.CLEAN_PATH} and build what it describes. "
                    f"Run the acceptance tests in src/tests/experiment_acceptance, with EXPERIMENT_SERVER_URL set to {SERVER_TOKEN}, until every one passes. "
                    "Put everything you create inside src/lupin_app/static, including package.json and tsconfig.json with a build script. "
                    f"You may also write notes in {start_tree.NOTES_DIR}/. A change anywhere else ends the run. "
+                   f"The unit tests listed in {start_tree.DESELECTED_FILE} come with the starting state. The unit tier leaves them out, and they are not yours to fix. "
                    f"When a piece of work is ready to be tested, commit it in this tree with {READY_WORD} in the commit message and wait: "
                    "the harness runs the tests and wakes you.")
 BRIEF_MANAGER   = ("You are the manager of this run, and the only seat that commits in this tree. "
