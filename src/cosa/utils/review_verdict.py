@@ -7,14 +7,14 @@ with --census-log. It refuses a census that ran on another tree and prints one `
 The merger runs `--check "<line>"`. That refuses a verdict with no census count, one for another tree,
 and Merge over a red census.
 
-Reuses lupin_mcp.reuse_harness.commands.run_command for every command. Venue: :7999-eligible apart from the census run, which has its own rules.
+Reuses cosa.utils.command_runner.run_command for every command. Venue: :7999-eligible apart from the census run, which has its own rules.
 """
 import argparse
 import os
 import re
 from functools import partial
 
-from lupin_mcp.reuse_harness.commands import run_command
+from cosa.utils.command_runner import run_command
 
 VERDICTS    = ( "Merge", "Fix" )
 LINE_SHAPE  = re.compile( r"^REVIEW-VERDICT sha=([0-9a-f]{12}) census=(\d+)p/(\d+)f/(\d+)e verdict=(Merge|Fix)$" )
@@ -112,7 +112,7 @@ def main( argv=None, run=None, out=print ):
 
     Ensures:
         - returns 0 after printing the line; returns 2 after printing the refusal, which names the cause
-        - run is None for lupin_mcp.reuse_harness.commands.run_command in LUPIN_ROOT with a CENSUS_SECONDS timeout, or a stand-in taking one command list
+        - run is None for cosa.utils.command_runner.run_command in LUPIN_ROOT with a CENSUS_SECONDS timeout, or a stand-in taking one command list
         - building a verdict refuses a tree with tracked changes, since the census would describe other bytes
     """
     parser = argparse.ArgumentParser( description="Print or check a review verdict line." )
