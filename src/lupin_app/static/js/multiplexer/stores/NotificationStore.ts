@@ -13,8 +13,8 @@
 // Emits:
 //   - store_notifications_changed { changeKind, id_hash?, source? }
 // Persists:
-//   - lupin:notifications:unread-count envelope (schemaVersion=1)
-//     payload shape: {count: number, lastSeenTs: number}
+//   - lupin:notifications:unread-count envelope (schemaVersion=2)
+//     payload shape: {ids: string[], lastSeenTs: number}; the count is ids.length, 500 at most
 //     250ms tail debounce on writes (per Pass 1 F5).
 //
 // Spec drift recorded in execution log § "Spec drifts re-audited at execute
@@ -66,13 +66,15 @@ import {
 // Persisted envelope shape (StorageService prepends `lupin:` prefix; key is
 // `notifications:unread-count`).
 interface UnreadCountEnvelope {
-  count       : number;
+  ids         : string[];
   lastSeenTs  : number;
 }
 
 const STORAGE_KEY            = "notifications:unread-count";
-const STORAGE_SCHEMA_VERSION = 1;
+const STORAGE_SCHEMA_VERSION = 2;   // 1 held a bare count, which no row could lower
 const PERSIST_DEBOUNCE_MS    = 250;
+// A row outside the reloaded history window can never be removed, so the oldest ids are dropped past this.
+const MAX_UNREAD_IDS         = 500;
 
 // Row 98305d96 (Rick 2026-09-10 ~15:57, "port legacy user filter"): the Mine switch is
 // legacy's ADMIN filter over whose JOBS a notification came from, and the SERVER applies
@@ -393,9 +395,8 @@ class NotificationStoreImpl implements NotificationStore {
   private active   : Notification[]                = [];
   private archived : Notification[]                = [];
   private byId     : Map<string, Notification>     = new Map();
-  // Tracks read state per id_hash so unread_count is recomputed deterministically.
-  private readSet  : Set<string>                   = new Set();
-  private unread   : number                        = 0;
+  // The unread ids, saved across page loads; the count is their number. Only a live arrival adds one (row 550855ec).
+  private unreadIds : Set<string>                  = new Set();
   // Row 98305d96 — the admin Mine switch mode (legacy's raw key, via `shared`).
   private filterModeState : NotificationFilterMode = DEFAULT_FILTER_MODE;
 
@@ -455,19 +456,17 @@ class NotificationStoreImpl implements NotificationStore {
    * Returns how many notifications the user has not yet marked as read.
    */
   unreadCount(): number {
-    return this.unread;
+    return this.unreadIds.size;
   }
 
   /**
    * Marks one notification as read and lowers the unread count.
    *
-   * Unknown or already-read IDs are ignored. Otherwise it schedules a save and emits an update.
+   * An ID that is unknown or not counted as unread is ignored. Otherwise it schedules a save and emits an update.
    */
   markRead(idHash: string): void {
-    if (this.readSet.has(idHash)) return;
-    if (!this.byId.has(idHash))   return;
-    this.readSet.add(idHash);
-    if (this.unread > 0) this.unread--;
+    if (!this.byId.has(idHash))          return;
+    if (!this.unreadIds.delete(idHash))  return;
     this.schedulePersist();
     this.emit("updated", idHash);
   }
@@ -478,11 +477,8 @@ class NotificationStoreImpl implements NotificationStore {
    * It does nothing when none are unread, and emits one bulk update event.
    */
   markAllRead(): void {
-    if (this.unread === 0) return;
-    for (const n of this.active) {
-      this.readSet.add(n.id_hash);
-    }
-    this.unread = 0;
+    if (this.unreadIds.size === 0) return;
+    this.unreadIds.clear();
     this.schedulePersist();
     // Single emission for the bulk operation; payload omits id_hash.
     this.bus.emit<StoreNotificationsChangedPayload>({
@@ -544,7 +540,7 @@ class NotificationStoreImpl implements NotificationStore {
   }
 
   /**
-   * Removes the given notifications from the active list and read bookkeeping.
+   * Removes the given notifications from the active list and unread bookkeeping.
    *
    * Unknown IDs are skipped. It emits and saves only when something was removed.
    */
@@ -555,9 +551,7 @@ class NotificationStoreImpl implements NotificationStore {
       if (idx < 0) continue;   // unknown / already-gone id — skip (partial-failure safe)
       this.active.splice(idx, 1);
       this.byId.delete(idHash);
-      // Unread bookkeeping: a removed item that was never read stops counting.
-      if (!this.readSet.has(idHash) && this.unread > 0) this.unread--;
-      this.readSet.delete(idHash);
+      this.unreadIds.delete(idHash);   // a removed item stops counting
       removedAny = true;
     }
     if (!removedAny) return;   // nothing matched — no persist, no emit
@@ -790,8 +784,8 @@ class NotificationStoreImpl implements NotificationStore {
 
   private hydrate(): void {
     const env = this.storage.getJSON<UnreadCountEnvelope>(STORAGE_KEY, STORAGE_SCHEMA_VERSION);
-    if (env !== null && typeof env.count === "number" && env.count >= 0) {
-      this.unread = env.count;
+    if (env !== null && Array.isArray(env.ids)) {
+      this.unreadIds = new Set(env.ids);
     }
     // Emit a "hydrated" change so renderers can paint the unread badge from
     // localStorage immediately, without waiting for the first WS frame.
@@ -834,7 +828,7 @@ class NotificationStoreImpl implements NotificationStore {
     if (!env.notification) {
       // Resync-only update — server reports queue_size + unplayed_count but
       // no new notification. We do NOT trust the server's unplayed_count over
-      // our local readSet bookkeeping (different semantics: server-side
+      // our local unread bookkeeping (different semantics: server-side
       // "played" vs client-side "user acknowledged"). No-op.
       return;
     }
@@ -896,7 +890,9 @@ class NotificationStoreImpl implements NotificationStore {
     this.byId.set(norm.id_hash, norm);
     // Per Pass 1 F3: every arrival bumps unread (no addressed-to-self
     // discrimination is feasible client-side without an addressee field).
-    this.unread++;
+    this.unreadIds.add(norm.id_hash);
+    // A Set iterates in insertion order, so the first id is the oldest.
+    if (this.unreadIds.size > MAX_UNREAD_IDS) this.unreadIds.delete(this.unreadIds.values().next().value as string);
     this.schedulePersist();
     this.emit("added", norm.id_hash);
 
@@ -1007,9 +1003,8 @@ class NotificationStoreImpl implements NotificationStore {
     // The byId map retains the entry — history queries can still look up by id.
 
     // Unread bookkeeping: an item moving to history shouldn't keep counting
-    // toward unread. If it wasn't in readSet, decrement unread.
-    if (!this.readSet.has(idHash) && this.unread > 0) {
-      this.unread--;
+    // toward unread.
+    if (this.unreadIds.delete(idHash)) {
       this.schedulePersist();
     }
 
@@ -1163,7 +1158,7 @@ class NotificationStoreImpl implements NotificationStore {
 
   private persistNow(): void {
     const env: UnreadCountEnvelope = {
-      count      : this.unread,
+      ids        : [ ...this.unreadIds ],
       lastSeenTs : this.nowFn(),
     };
     this.storage.setJSON<UnreadCountEnvelope>(STORAGE_KEY, env, STORAGE_SCHEMA_VERSION);
