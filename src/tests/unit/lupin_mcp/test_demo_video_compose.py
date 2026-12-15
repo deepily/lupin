@@ -1,6 +1,5 @@
 """Unit tests for lupin_mcp.demo_video.compose, with speech, stitching and ffmpeg faked."""
 
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -43,13 +42,13 @@ def ffmpeg( monkeypatch ):
     """Fake ffmpeg: write the output file and keep the command and captions."""
     seen = { "returncode": 0 }
 
-    def fake_run( command, cwd, capture_output, text ):
+    def fake_run( command, cwd, split ):
         seen[ "command" ]  = command
         seen[ "captions" ] = ( Path( cwd ) / "captions.srt" ).read_text( encoding="utf-8" )
         ( Path( cwd ) / command[ -1 ] ).write_bytes( b"mp4" )
-        return subprocess.CompletedProcess( command, seen[ "returncode" ], "", "bad filter\n" )
+        return seen[ "returncode" ], "", "bad filter\n"
 
-    monkeypatch.setattr( mod.subprocess, "run", fake_run )
+    monkeypatch.setattr( mod, "run_command", fake_run )
     monkeypatch.setattr( mod, "PodcastAudioStitcher", FakeStitcher )
     return seen
 
@@ -71,7 +70,7 @@ def run_compose( root, tts, output="io/write-ups/demo.mp4", video="video.webm", 
     ( "  \n\n  ", [] ),
     ( "One. Two! Three? 4 more.", [ "One.", "Two!", "Three?", "4 more." ] ),
     ( 'He said "go." Then left.', [ 'He said "go."', "Then left." ] ),
-    ( "Use e.g. this one.\nsame sentence", [ "Use e.g. this one. same sentence" ] ),
+    ( "Use e.g. this one,\nDr. Ruiz said 3.5 times.", [ "Use e.g. this one, Dr. Ruiz said 3.5 times." ] ),
     ( "A heading\n\nA   body", [ "A heading", "A body" ] ),
 ] )
 def test_split_sentences( text, expected ):

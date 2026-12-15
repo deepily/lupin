@@ -12,21 +12,22 @@ Usage:
 import argparse
 import asyncio
 import re
-import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 import cosa.utils.util as cu
+from cosa.agents.dm_quality_judge.xml_models_v2 import split_sentences as split_paragraph
 from cosa.agents.podcast_generator.audio_stitcher import PodcastAudioStitcher
 from cosa.agents.podcast_generator.state import ScriptSegment, strip_prosody_markers
 from cosa.agents.podcast_generator.tts_client import PodcastTTSClient
+from cosa.utils.command_runner import run_command
 
 OUTPUT_DIR      = "io/write-ups"
 DEFAULT_SPEAKER = "Maria"
 FRAME_RATE      = 25
 BREAK_TAG_RE    = re.compile( r"<break\b[^>]*>" )
-SENTENCE_END_RE = re.compile( r"""(?:(?<=[.!?])|(?<=[.!?]["')]))\s+(?=["'(]?[A-Z0-9])|\n\s*\n""" )
+PARAGRAPH_RE    = re.compile( r"\n\s*\n" )
 
 
 class ComposeError( Exception ):
@@ -41,11 +42,11 @@ def split_sentences( text ):
         - text is a string
 
     Ensures:
-        - splits after . ! or ? when a capital letter or digit follows, and at blank lines
+        - a blank line always ends a sentence, so a heading is voiced on its own
+        - inside a paragraph it splits as the DM judge's splitter does, keeping abbreviations whole
         - collapses whitespace inside each sentence and drops empty ones
     """
-    sentences = ( " ".join( part.split() ) for part in SENTENCE_END_RE.split( text ) )
-    return [ sentence for sentence in sentences if sentence ]
+    return [ sentence for paragraph in PARAGRAPH_RE.split( text ) for sentence in split_paragraph( paragraph ) ]
 
 
 def caption_text( sentence ):
@@ -231,9 +232,9 @@ def compose( video_path, narration_path, output_path, speaker=DEFAULT_SPEAKER, t
         srt = build_srt( sentences, [ result.duration_seconds for result in results ] )
         ( work / "captions.srt" ).write_text( srt, encoding="utf-8" )
         command = build_ffmpeg_command( video, "narration.mp3", "captions.srt", stitch.total_duration_seconds, "out.mp4" )
-        done    = subprocess.run( command, cwd=work, capture_output=True, text=True )
-        if done.returncode != 0:
-            raise ComposeError( f"ffmpeg exited {done.returncode}: {done.stderr.strip()[ -2000: ]}" )
+        code, _, stderr = run_command( command, cwd=str( work ), split=True )
+        if code != 0:
+            raise ComposeError( f"ffmpeg exited {code}: {stderr.strip()[ -2000: ]}" )
         ( work / "out.mp4" ).replace( output )
     return output
 
