@@ -308,6 +308,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[reuse-run-harness-fleet]] — driving a run through real fleet seats, waking and dismissing them, and measuring the crew. `lupin_mcp.reuse_harness` (session, measure)
 - [[reuse-run-harness-start-tree]] — what a run's tree leaves out and the clean copy of the build plan. `lupin_mcp.reuse_harness` (start_tree, clean_plan)
 - [[reuse-run-harness-start]] — start a reuse-experiment run or dry-run its arm: the command, the run folder, the log and the result file. `lupin_mcp.reuse_harness`
+- [[reuse-run-harness-start-reds]] — measure the unit tests a run's starting tree reddens, count them by cause, and write the list a run leaves out. `lupin_mcp.reuse_harness` (start_reds)
 - [[reuse-run-harness-frozen-spec]] — a run's spec from the frozen commit, and the map from tests to features. `lupin_mcp.reuse_harness`
 - [[reuse-run-harness-worktree]] — the tree a run builds in: cut at the frozen sha, client folder holding only the host. `lupin_mcp.reuse_harness`
 - [[reuse-run-harness-host-check]] — the host's tests run against a host-only tree before the freeze, with no session. `lupin_mcp.reuse_harness`
