@@ -155,6 +155,7 @@ def test_a_card_still_in_created_can_be_dismissed( stored ):
 ] )
 def test_an_answer_that_loses_the_race_rereads_the_card_once( stored, monkeypatch, moved_to, value, status, detail ):
     row, calls = stored( _Row() ), []
+    row.job_id = None                  # a seat's card: only those still take an answer after expiry (row 097dd6b7)
     real       = _Repo.update_response
 
     def moved_first( self, *args, **kwargs ):
