@@ -119,3 +119,16 @@ test( "a saved count with no ids, or an unreadable id list, starts at zero", () 
     assert.equal( build( backend ).store.unreadCount(), 0 );
   }
 } );
+
+test( "the saved ids stop at 500, and the oldest is dropped first", () => {
+  const backend = new InMemoryStorage();
+  const { store, arrive } = build( backend );
+  for ( let i = 1; i <= 501; i++ ) arrive( `in-${i}` );
+  store.flushPersistenceForTesting();
+
+  const saved = JSON.parse( backend.getItem( "lupin:notifications:unread-count" ) as string ).payload.ids as string[];
+
+  assert.equal( store.unreadCount(), 500 );
+  assert.equal( saved.length, 500 );
+  assert.deepEqual( [ saved[ 0 ], saved[ 499 ] ], [ "in-2", "in-501" ] );
+} );

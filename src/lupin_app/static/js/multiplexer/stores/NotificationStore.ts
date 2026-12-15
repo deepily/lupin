@@ -14,7 +14,7 @@
 //   - store_notifications_changed { changeKind, id_hash?, source? }
 // Persists:
 //   - lupin:notifications:unread-count envelope (schemaVersion=2)
-//     payload shape: {ids: string[], lastSeenTs: number}; the count is ids.length
+//     payload shape: {ids: string[], lastSeenTs: number}; the count is ids.length, 500 at most
 //     250ms tail debounce on writes (per Pass 1 F5).
 //
 // Spec drift recorded in execution log § "Spec drifts re-audited at execute
@@ -73,6 +73,8 @@ interface UnreadCountEnvelope {
 const STORAGE_KEY            = "notifications:unread-count";
 const STORAGE_SCHEMA_VERSION = 2;   // 1 held a bare count, which no row could lower
 const PERSIST_DEBOUNCE_MS    = 250;
+// A row outside the reloaded history window can never be removed, so the oldest ids are dropped past this.
+const MAX_UNREAD_IDS         = 500;
 
 // Row 98305d96 (Rick 2026-09-10 ~15:57, "port legacy user filter"): the Mine switch is
 // legacy's ADMIN filter over whose JOBS a notification came from, and the SERVER applies
@@ -889,6 +891,8 @@ class NotificationStoreImpl implements NotificationStore {
     // Per Pass 1 F3: every arrival bumps unread (no addressed-to-self
     // discrimination is feasible client-side without an addressee field).
     this.unreadIds.add(norm.id_hash);
+    // A Set iterates in insertion order, so the first id is the oldest.
+    if (this.unreadIds.size > MAX_UNREAD_IDS) this.unreadIds.delete(this.unreadIds.values().next().value as string);
     this.schedulePersist();
     this.emit("added", norm.id_hash);
 
