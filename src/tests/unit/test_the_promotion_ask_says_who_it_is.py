@@ -31,6 +31,7 @@ WHAT THESE TESTS PIN, and each is a separate claim:
   · no session yields a suffix that NAMES THE PATH rather than degrading to `unknown`;
   · a blank session cannot produce a sender ending in a bare `#`.
 """
+import json
 import os
 import sys
 
@@ -41,6 +42,7 @@ if _src_path not in sys.path:
 import pytest
 
 from cosa.rest import task_promotion_gate as gate
+from lupin_cli.claude_code.hooks.lib import session_bridge
 
 
 # The literal the server falls back to. Named here so a test can assert we are NOT it.
@@ -121,3 +123,47 @@ def test_a_non_string_session_does_not_raise():
     for odd in ( None, 12345, object() ):
         sender = gate.promotion_ask_sender_id( odd )
         assert sender.endswith( f"#{gate.NO_SESSION_SUFFIX}" )
+
+
+# ── ROW e8266bd1: THE ASK GOES OUT UNDER THE ASKING SEAT'S OWN PROJECT ──
+#
+# The web server built the sender from its own project, so a planning-is-prompting seat was
+# shown as `claude.code@lupin...#95d4b305` beside its own `claude.code@plan...#95d4b305`:
+# two panels and two focus-bar entries for one seat.
+
+def _seat_bridge( directory, session_id, sender_id ):
+    """Write a real session bridge file, the record the server reads a seat's sender from."""
+    data = { "session_id": session_id, "stable_session_id": session_id }
+    if sender_id is not None:
+        data[ "sender_id" ] = sender_id
+    ( directory / f"cc-{session_id[ :8 ]}.json" ).write_text( json.dumps( data ) )
+
+
+@pytest.fixture( autouse=True )
+def bridges( tmp_path, monkeypatch ):
+    """Point the bridge reader at an empty directory, and name the server's project lupin."""
+    monkeypatch.setattr( session_bridge, "SESSION_DIR", tmp_path )
+    monkeypatch.setenv( "LUPIN_PROJECT_NAME", "lupin" )
+    return tmp_path
+
+
+def test_a_petition_from_another_repo_is_asked_under_that_seats_own_sender( bridges ):
+    """A seat in project `plan` asks about a lupin row: the ask carries the seat's sender."""
+    _seat_bridge( bridges, "95d4b305-0000-4000-8000-000000000000", "claude.code@plan.deepily.ai#95d4b305" )
+    fired = [ ]
+
+    def _ask( **kwargs ):
+        fired.append( kwargs )
+        return gate.AskOutcome( answer="no", default_used=True )
+
+    gate.approval_from_the_ask( "95d4b305", "maria 95d4b305", "task-1", "a lupin row", ask_fn=_ask )
+
+    assert [ k[ "sender_id" ] for k in fired ] == [ "claude.code@plan.deepily.ai#95d4b305" ]
+
+
+@pytest.mark.parametrize( "recorded", [ None, "", "   ", 42 ] )
+def test_a_bridge_with_no_usable_sender_falls_back_to_the_built_one( bridges, recorded ):
+    """A bridge that records no sender still yields an attributable one."""
+    _seat_bridge( bridges, "95d4b305-0000-4000-8000-000000000000", recorded )
+
+    assert gate.promotion_ask_sender_id( "95d4b305" ) == "claude.code@lupin.deepily.ai#95d4b305"
