@@ -4,7 +4,7 @@ pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - lupin_mcp.code_health_onboard.OnboardRefused@f2f22eb5a6
   - lupin_mcp.code_health_onboard.main@6f16b516ac
-  - lupin_mcp.code_health_onboard.plan@7af4fb59d1
+  - lupin_mcp.code_health_onboard.plan@53bb27c7db
   - lupin_mcp.code_health_onboard.plan_host@bc09574cb9
   - lupin_mcp.code_health_onboard.check_name@d24dda5d6d
   - lupin_mcp.code_health_onboard.check_values@a04663b5bb
@@ -15,7 +15,7 @@ pins:
   - lupin_mcp.code_health_onboard.compose_edit@38bf49870c
   - lupin_mcp.code_health_onboard.last_key@c463ad8e70
   - lupin_mcp.code_health_onboard.apply@074bdcf766
-  - lupin_mcp.code_health_onboard.apply_settings@95c3480b90
+  - lupin_mcp.code_health_onboard.apply_settings@4f8369d5c5
   - lupin_mcp.code_health_onboard.apply_host@440627106f
   - lupin_mcp.code_health_onboard.write_pairs@58a74bd886
   - lupin_mcp.code_health_onboard.write_atomically@6bb3ab1d4d
@@ -27,10 +27,10 @@ pins:
 ---
 # Onboarding a repo to code health
 `python -m lupin_mcp.code_health_onboard <name> --owner --manager --jev-token-limit --ceiling` (`main`); also `--set`, `--checkout`, `--part all|settings|host`, `--no-hooks`, `--switches`, `--dry-run`. It installs no cron. Exits: 0 done, 1 refused before any write, 2 stopped partway.
-- Checks first: `plan` and `plan_host` write nothing and raise `OnboardRefused`. `check_name` refuses `lupin`, `lupin-mobile` and bad forms; `plan` refuses a repo that already has keys or rows. `check_values` runs the real setting readers and builds the index spec by path.
+- Checks first: `plan` and `plan_host` write nothing and raise `OnboardRefused`. `check_name` refuses `lupin`, `lupin-mobile` and bad forms. `plan` refuses a repo that already has keys or rows, and a planned value that is more than one line. Before any write it also runs the planned registry through the registry loader and the cron generator. Both raise `ValueError` for a registry they refuse. Before any write it also refuses a key or anchor defined twice in a settings file, which the writer would refuse partway. `check_values` runs the real setting readers and builds the index spec by path.
 - `host_checks` (`all`, `host`) needs `install-cosa-voice.sh --check-only` to pass (`voice_failure` names what failed), main checkouts and both chain scripts. `settings_checkout` (`settings`) checks only that the path is absolute and named for the repo.
-- `planned_values` fills every per-repo key; shadow-audit budgets copy `lupin-mobile` and its switch is `false`. `new_rows` copies that repo's registry rows. `compose_edit` copies its data mounts and search root into both servers.
-- `apply` runs `apply_settings` (`all`, `settings`): keys and switches (`write_pairs`, placed by `last_key`), registry rows, and in `all` the compose file. The other host's server mounts are added by hand. A registry the cron generator refuses is put back. `write_atomically` replaces a file whole.
+- `planned_values` fills every per-repo key; shadow-audit budgets copy `lupin-mobile` and its switch is `false`. The splainer lines `plan` writes for the shadow audit state the switch value written. For each budget, they also state whether it was copied from `lupin-mobile` or set with `--set`. `new_rows` copies that repo's registry rows. `compose_edit` copies its data mounts and search root into both servers.
+- `apply` runs `apply_settings` (`all`, `settings`): keys and switches (`write_pairs`, placed by `last_key`), registry rows, and in `all` the compose file. The other host's server mounts are added by hand. The registry was already checked by `plan`, so it is written without a second check. `write_atomically` replaces a file whole.
 - `apply` then runs `apply_host` (`all`, `host`): data folders, the Jev ledger and its drift check, then the git hooks unless `--no-hooks`. A hooks folder the repo tracks is left alone and the action is printed.
 - `final_check` reads everything back from disk; `settings` skips it and prints `host_command`, with placeholders for that host's variables.
 - `plan_host` refuses until every key and row is there and the data root's parent folder exists. `plan` in `all` refuses a compose mount outside the data folder this host's jobs write.

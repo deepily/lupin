@@ -5,7 +5,7 @@ pins:
   - lupin_mcp.reuse_harness.arms.build_session_config@55da588c04
   - lupin_mcp.reuse_harness.arms.verify_arm@3dca83d31d
   - lupin_mcp.reuse_harness.errors.HarnessError@4673bfbe26
-  - lupin_mcp.reuse_harness.run.run_one@fce3569ed7
+  - lupin_mcp.reuse_harness.run.run_one@1cd823c580
   - lupin_mcp.reuse_harness.run.check_spec@2b564f152f
   - lupin_mcp.reuse_harness.run.split_tests@eae463d77e
   - lupin_mcp.reuse_harness.run.db_name@dc02553094
@@ -20,7 +20,7 @@ pins:
 
 `run_one` runs one arm of the reuse experiment (plan 3, section 7.3) from a fresh worktree to a stop. The real ports exist and are proven against simulators. The host check has booted live run containers ([[reuse-run-harness-host-check]]). No live run with a `claude` session has been made yet. See [[reuse-run-harness-start]].
 ## What a run gets
-- A worktree of the frozen server commit with a starting state committed on top ([[reuse-run-harness-start-tree]]). Its client folder holds only the host, the pages both arms are given. `check_worktree` refuses any other content with `CLIENT_NOT_HOST` before a server starts, and checks the arm's skill folder.
+- A worktree of the frozen server commit with a starting state committed on top ([[reuse-run-harness-start-tree]]). `run_one` passes the spec's `deselect` list, empty when absent, into the start. So the tree's unit tier leaves out the tests its starting state reddens ([[reuse-run-harness-start-reds]]). Its client folder holds only the host, the pages both arms are given. `check_worktree` refuses any other content with `CLIENT_NOT_HOST` before a server starts, and checks the arm's skill folder.
 - Its own server container and throwaway database. `db_name` and `container_name` derive both names from the run id, so two runs never share one. `check_own_database` fails other names with `DB_NOT_OWN` and a database holding rows with `DB_NOT_FRESH`. The server and database are stopped on every exit, including a failure.
 ## The arm switch
 - There are four arms: `everything`, `nothing`, `planning` and `team`. `everything` has the plan review, the build team and the reuse tools; `nothing` has none. `planning` has the review and the tools, `team` the team and the tools. `check_arm` refuses any other name.
