@@ -369,3 +369,5 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 **Code reuse review**: [**The principles rendering version (2026-12-14)**](v0.2.6/2026.12.14-principles-render-version-reuse-review.md) — row `77f95811`. Rulings and outcome lines for `render_code_hash`, `version_suffix` and `repeated_prompt_family`.
 
 **Code reuse review**: [**The start state's red tests (2026-12-14)**](v0.2.6/2026.12.14-start-reds-reuse-review.md) — row `1b3c4547`. Outcome lines for the thirteen new definitions of the measure command.
+
+**Code reuse review**: [**An unlisted agy version (2026-12-14)**](v0.2.6/2026.12.14-agy-unknown-version-reuse-review.md) — row `44d9c75d`. The outcome line for the one new definition.
