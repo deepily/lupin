@@ -106,6 +106,12 @@ class AgenticJobBase( ABC ):
         self.error        = None
         self.is_cache_hit = False      # Agentic jobs are never cache hits
 
+        # Whether the job may ask the user anything mid-run (Rick's ruling, row ae40d7a0).
+        # True by default: a job Rick starts himself asks him. The factory sets it from the
+        # submit's `interactive` argument, and a job a seat starts from an approved request
+        # card arrives with it False, so it takes its defaults and asks nobody.
+        self.interactive  = True
+
         # Cancellation support (thread-safe: boolean assignment is atomic under CPython GIL)
         self._cancel_requested = False
         self._orchestrator     = None  # Subclasses store their orchestrator here

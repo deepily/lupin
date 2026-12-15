@@ -138,6 +138,13 @@ def test_a_login_yes_starts_one_job_as_that_account_with_the_cards_options( worl
     assert _state( world, card ) == ( "started", None )
 
 
+def test_a_card_started_job_is_submitted_with_interactive_false( world ):
+    # Row ae40d7a0: Rick already answered the card, so the job must ask him nothing more.
+    _start( world, _card( world, answer=_login_yes() ) )
+    [ call ] = world[ "flow" ].calls
+    assert call[ "args" ][ "interactive" ] is False
+
+
 def test_a_due_default_yes_starts_as_the_cards_recipient( world ):
     card    = _card( world )
     outcome = _start( world, card, now=MADE_AT + timedelta( seconds=61 ) )
