@@ -144,10 +144,12 @@ def test_the_card_names_the_options_chosen_and_the_review_flow():
     assert "an explainer podcast" in question
 
 
-def test_the_default_script_type_is_not_listed_and_a_review_card_is_announced():
+def test_the_default_script_type_is_not_listed_and_review_ask_still_announces_no_review_card():
+    # Row ae40d7a0: a job started from an approved card runs with interactive False, which
+    # overrides review "ask", so the card must not promise a Script Review card that never comes.
     _, abstract = aj.approved_card_text( _payload( script_type=pp.DEFAULT_SCRIPT_TYPE, review="ask" ), PERSON )
     assert "script_type" not in abstract and "- review: ask\n" in abstract
-    assert "a Script Review card follows" in abstract
+    assert "no Script Review card follows" in abstract and "a Script Review card follows" not in abstract
 
 
 # ---- the state words (AC 1-2b, the function) ----

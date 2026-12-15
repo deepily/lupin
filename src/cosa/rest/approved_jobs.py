@@ -21,7 +21,7 @@ from typing import Callable, Mapping
 from fastapi import HTTPException
 from sqlalchemy import not_, or_
 
-from cosa.agents.podcast_generator.script_types import DEFAULT_TYPE, REVIEW_ONE_SHOT, get_profile
+from cosa.agents.podcast_generator.script_types import DEFAULT_TYPE, get_profile
 from cosa.agents.prediction_engine.history_derive import attribution_tier
 from cosa.rest import podcast_proxy as proxy
 from cosa.rest import user_service
@@ -89,6 +89,11 @@ def _known_script_type( value ):
     return value
 
 
+# What a podcast started from an approved card does. Such a job runs with interactive False
+#, so it never stops for a Script Review card, whatever review mode was asked for.
+NON_INTERACTIVE_FLOW = "the script is written and goes straight to audio; no Script Review card follows, and audio is bought now"
+
+
 def _describe_podcast( options ):
     """
     The podcast card's words for the chosen options.
@@ -98,14 +103,12 @@ def _describe_podcast( options ):
 
     Ensures:
         - returns ( noun, notes ): noun names a status report or explainer podcast as such, else "a podcast"
-        - notes holds one line saying whether a Script Review card follows, from the chosen or the type's own review mode
+        - notes holds one line saying the script goes straight to audio with no Script Review card: a job started
+          from an approved card runs with interactive False, which overrides any review mode
     """
     script_type = options.get( "script_type" )
     noun        = { "status_report": "a status report podcast", "explainer": "an explainer podcast" }.get( script_type, "a podcast" )
-    one_shot    = ( options.get( "review" ) or get_profile( script_type ).review_default ) == REVIEW_ONE_SHOT
-    flow        = ( "the script is written and goes straight to audio; no Script Review card follows, and audio is bought now" if one_shot
-                    else "the script is written first and a Script Review card follows; audio is bought after that" )
-    return noun, [ flow ]
+    return noun, [ NON_INTERACTIVE_FLOW ]
 
 
 REGISTRY = {
@@ -400,7 +403,7 @@ def copy_directory():
     return os.path.join( cu.get_project_root(), "io", "podcast-proxy" )
 
 
-def queue_claimed_job( flow, facts, claim_id, copy_id, recipient_id, user_email, kind, options, directory, open_db=None ):
+def queue_claimed_job( flow, facts, claim_id, copy_id, recipient_id, user_email, kind, options, directory, open_db=None, interactive=True ):
     """
     Queue the job for a claim the caller already won, and record its job id.
 
@@ -408,9 +411,12 @@ def queue_claimed_job( flow, facts, claim_id, copy_id, recipient_id, user_email,
         - the spent row for claim_id is held by the caller and committed
         - facts is the dict check_source returned with keep_content=True; kind is a JobKind; options holds no None value
         - directory is the folder of copies; open_db is a session context manager, None for get_db
+        - interactive is False for a job a seat starts from an approved card, True (the default) for Rick's own click
 
     Ensures:
         - returns ( outcome, None ) with outcome { job_id, status, name, queue_position } once the job id is recorded
+        - with interactive False the submit carries `interactive: False`, so the job asks Rick nothing more;
+          with interactive True the args carry no such key and the job keeps its default, which is to ask
         - with INI `podcast proxy dry run` on, nothing is copied or queued and the spent row takes a "dry-run-" job id
         - returns ( None, failure ) when the copy or the queue fails, after removing only this attempt's copy
         - never raises, never prints, and never touches the claim on failure: each caller decides release or record
@@ -425,7 +431,7 @@ def queue_claimed_job( flow, facts, claim_id, copy_id, recipient_id, user_email,
         path   = proxy.write_copy( directory, copy_id, facts[ "name" ], facts[ "content" ] )
         result = flow.submit(
             command      = kind.command,
-            args         = { kind.bound_argument(): path, **options },
+            args         = { kind.bound_argument(): path, **options, **( { } if interactive else { "interactive": False } ) },
             user_id      = recipient_id,
             user_email   = user_email,
             session_id   = f"podcast-proxy-{str( copy_id )[ :8 ]}",
@@ -507,7 +513,8 @@ def start_approved_card( card_id, now=None, lookup=None, flow_getter=None ):
         flow = ( flow_getter or get_ask_flow )()
     except HTTPException as off:
         return _record_refusal( card_id, "queue_failed", off.detail )
-    outcome, failure = queue_claimed_job( flow, facts, card_id, card_id, start_as.user_id, start_as.email, kind, options, copy_directory() )
+    outcome, failure = queue_claimed_job( flow, facts, card_id, card_id, start_as.user_id, start_as.email, kind, options, copy_directory(),
+                                          interactive=False )
     if failure is not None: return _record_refusal( card_id, "queue_failed", repr( failure ) )
     return _start_outcome( card_id, True, None, outcome[ "job_id" ] )
 

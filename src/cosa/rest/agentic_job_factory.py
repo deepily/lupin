@@ -144,11 +144,13 @@ def _finish( job, command, args_dict, scheduled_at, monopolize, spawned_by_id_ha
     Ensures:
         - sets job.routing_command and job.original_args, which job_history reads to
           reconstruct the original job faithfully (BFE's resubmit path depends on it)
+        - sets job.interactive from args_dict's `interactive`, True when it is absent
         - returns the job with queue directives stamped
         - not every builder calls this; the exempt ones are named in FINISH_EXEMPT, each with its reason
     """
     job.routing_command = command
     job.original_args   = dict( args_dict )
+    job.interactive     = _parse_boolean( args_dict.get( "interactive" ), default=True )
     return _stamp_queue_directives( job, scheduled_at, monopolize, spawned_by_id_hash )
 
 
