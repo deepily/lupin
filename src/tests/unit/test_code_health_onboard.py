@@ -10,6 +10,7 @@ the real script, run as a subprocess. Installing cron lines stays a person's act
 
 Venue: :7999-eligible. No server, no network, every write under tmp_path.
 """
+import hashlib
 import io
 import json
 import os
@@ -341,6 +342,33 @@ def test_an_anchor_key_the_writer_would_refuse_is_refused_before_any_write( worl
     rc, out = _onboard( lupin )
     assert rc == ob.EXIT_REFUSED and "REFUSED, nothing was written" in out and anchor in out
     assert _snapshot( lupin ) == before
+
+
+def _settings_shas( lupin ):
+    """The sha256 of each of the two settings files."""
+    return [ hashlib.sha256( ( lupin / rel ).read_bytes() ).hexdigest() for rel in ( ob.INI_REL, ob.SPLAINER_REL ) ]
+
+
+@pytest.mark.parametrize( "rel,key", [
+    ( ob.INI_REL,      "external repo demo wiki dir" ),
+    ( ob.SPLAINER_REL, "external repo demo wiki dir" ),
+    ( ob.INI_REL,      "external repo demo path" ),
+    ( ob.INI_REL,      "cron job wiki-librarian-demo enabled" ),
+    ( ob.SPLAINER_REL, "cron job wiki-librarian-demo enabled" ),
+    ( ob.INI_REL,      ob.REPOS_KEY ),
+] )
+@pytest.mark.parametrize( "extra", [ [], [ "--dry-run" ] ] )
+def test_a_key_to_be_written_that_is_already_defined_twice_is_refused_before_any_write( world, rel, key, extra ):
+    lupin, _ = world
+    path  = lupin / rel
+    lines = [ line for line in path.read_text().split( "\n" ) if not line.startswith( key ) ]
+    path.write_text( "\n".join( lines + [ "[default]", f"{key} = left over", f"{key} = left over", "" ] ) )      # at the end, so no anchor moves
+    first   = len( lines ) + 2
+    before  = _settings_shas( lupin ), _snapshot( lupin )
+    rc, out = _onboard( lupin, list( ARGS ) + extra )
+    assert ( _settings_shas( lupin ), _snapshot( lupin ) ) == before, out
+    assert rc == ob.EXIT_REFUSED and "REFUSED, nothing was written" in out, out
+    assert f"`{key}`" in out and str( path ) in out and f"line {first}" in out and f"line {first + 1}" in out, out
 
 
 @pytest.mark.parametrize( "extra,said,origin", [
