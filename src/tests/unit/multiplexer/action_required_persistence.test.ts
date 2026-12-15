@@ -163,15 +163,16 @@ test( "🔴 the expiry is saved on the LOCAL clock, so a reload with no server o
   assert.equal( r.store.getById( "a1" )!.expires_at, T0 + 60_000 );
 } );
 
-test( "🔴 restore drops a card expired more than the grace ago and promotes the next with a fresh countdown", () => {
+test( "🔴 restore drops a card expired more than the grace ago and promotes the next, counting to its server deadline", () => {
   const backend = new InMemoryStorage();
   const w = open( backend );
   w.prompt( "a1" );
-  w.prompt( "a2" );
+  w.setNow( T0 + 30_000 );
+  w.prompt( "a2" );                                           // queued; the server gives it until T0 + 90 s
 
   const r = open( backend, { now: T0 + 60_000 + AR_RESTORE_GRACE_MS } );
   assert.deepEqual( ids( r.store ), [ "a2" ] );
-  assert.equal( r.store.getById( "a2" )!.expires_at, T0 + 60_000 + AR_RESTORE_GRACE_MS + 60_000 );
+  assert.equal( r.store.getById( "a2" )!.expires_at, T0 + 90_000, "row 43534691: the time the server still gives, not a fresh minute" );
   assert.equal( r.ticking(), 1 );
   assert.deepEqual( saved( backend ).prompts.map( ( p ) => p[ "id_hash" ] ), [ "a2" ], "the dropped card is gone from storage too" );
 } );
@@ -185,13 +186,45 @@ test( "restore keeps a card expired within the grace, and its first tick expires
   assert.equal( r.store.getById( "a1" )!.state, "expired" );
 } );
 
-test( "restore never drops a queued card on expiry grounds, however old the save", () => {
+test( "row 43534691: restore drops a queued card whose server deadline passed more than the grace ago", () => {
   const backend = new InMemoryStorage();
   const w = open( backend );
   w.prompt( "a1" );
   w.prompt( "a2" );
+  assert.equal( saved( backend ).prompts[ 1 ]![ "server_deadline" ], T0 + 60_000, "the queued card's deadline is saved" );
+  const r = open( backend, { now: T0 + 86_400_000 } );
+  assert.deepEqual( ids( r.store ), [ ] );
+} );
+
+test( "restore keeps a queued card whose server deadline is within the grace", () => {
+  const backend = new InMemoryStorage();
+  const w = open( backend );
+  w.prompt( "a1", { timeout_seconds: 10 } );
+  w.prompt( "a2" );
+  const r = open( backend, { now: T0 + 60_000 + AR_RESTORE_GRACE_MS - 1 } );
+  assert.deepEqual( ids( r.store ), [ "a2" ] );
+} );
+
+test( "restore never drops a queued card saved by an older page, with no server deadline, however old the save", () => {
+  const backend = new InMemoryStorage();
+  const w = open( backend );
+  w.prompt( "a1" );
+  w.prompt( "a2" );
+  const raw      = JSON.parse( backend.getItem( FULLKEY )! ) as { payload: { prompts: Array<Record<string, unknown>> } };
+  for ( const p of raw.payload.prompts ) delete p[ "server_deadline" ];
+  backend.setItem( FULLKEY, JSON.stringify( raw ) );
   const r = open( backend, { now: T0 + 86_400_000 } );
   assert.deepEqual( ids( r.store ), [ "a2" ] );
+  assert.equal( r.store.getById( "a2" )!.expires_at, T0 + 86_400_000 + 60_000, "with no deadline it gets a full timeout" );
+} );
+
+test( "row 43534691: a deadline is saved on the LOCAL clock, like the expiry", () => {
+  const backend = new InMemoryStorage();
+  const w = open( backend );
+  w.serverClock( 3_600_000 );
+  w.prompt( "a1" );
+  assert.equal( w.store.getById( "a1" )!.server_deadline, T0 + 3_600_000 + 60_000 );
+  assert.equal( saved( backend ).prompts[ 0 ]![ "server_deadline" ], T0 + 60_000 );
 } );
 
 test( "a submitting or failed card is saved as still owed and comes back answerable", async () => {
