@@ -1107,6 +1107,10 @@ export interface ActionRequiredItem {
   // reaches the active slot, as legacy's does (activateNextNotification, notifications.js:21467).
   expires_at    : number | null;
   timeout_seconds : number;          // the ask's full timeout; shown on a queued row
+  // When the server's wait runs out: arrival + timeout_seconds, on the same clock as
+  // `expires_at`. A queued card's countdown ends here, not a full timeout after it activates, as
+  // legacy's does since 8830182ea (`serverDeadline`). Absent on a card saved by an older page.
+  server_deadline? : number;
   state         : ActionRequiredState;
   response?     : ActionRequiredResponse;
   // Parity A-2 #2f — the operator's ⏸️. `paused_at` is the (server-offset) ms epoch the pause

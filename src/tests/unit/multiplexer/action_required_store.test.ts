@@ -380,7 +380,7 @@ test("360de81b: two prompts — only the first counts down; the queued one has n
   assert.equal(ctx.store.getById("ar2")!.expires_at, null);
 });
 
-test("360de81b: the countdown starts at ACTIVATION, not at arrival — a stale or malformed timestamp does not move it (legacy activateNextNotification :21467)", async () => {
+test("360de81b + 43534691: the countdown starts at ACTIVATION but ends at the server's deadline, timeout_seconds from arrival — the timestamp field moves neither", async () => {
   const ctx = setup({ now: 1_000_000 });
   emitArPrompt(ctx.bus, { id_hash: "ar1", message: "p1", response_requested: true, timeout_seconds: 30, timestamp: new Date(0).toISOString() });
   emitArPrompt(ctx.bus, { id_hash: "ar2", message: "p2", response_requested: true, timeout_seconds: 60, timestamp: "garbage-not-a-date" });
@@ -390,7 +390,8 @@ test("360de81b: the countdown starts at ACTIVATION, not at arrival — a stale o
   const before = ctx.events.length;
   ctx.timeouts.fireAll();                                          // ar1's grace ends → ar1 leaves → ar2 activates
   assert.equal(ctx.store.getById("ar1"), undefined);
-  assert.equal(ctx.store.getById("ar2")!.expires_at, 1_020_000 + 60_000, "ar2's countdown starts when it reaches the slot");
+  assert.equal(ctx.store.getById("ar2")!.expires_at, 1_000_000 + 60_000,
+    "ar2 waited 20 s in the queue, so it shows the 40 s the server still gives it, not a fresh 60 s");
   assert.equal(ctx.timers.pending(), 1, "ar2 now ticks");
   const kinds = ctx.events.slice(before).map(e => [e.payload.changeKind, e.payload.id_hash]);
   assert.deepEqual(kinds, [["removed", "ar1"], ["activated", "ar2"]]);
@@ -946,7 +947,7 @@ test("360de81b: countdown reaches zero — expired for 600 ms, then the card lea
   assert.deepEqual(ctx.timeouts.delays(), [600]);
   ctx.timeouts.fireAll();
   assert.equal(ctx.store.getById("ar1"), undefined);
-  assert.equal(ctx.store.getById("ar2")!.expires_at, 1_031_000 + 60_000);
+  assert.equal(ctx.store.getById("ar2")!.expires_at, 1_000_000 + 60_000, "row 43534691: ar2 counts to its server deadline, from arrival");
 });
 
 test("360de81b: the server's notification_expired removes the ACTIVE card whatever its countdown shows (María's rule; legacy handleNotificationExpired :24591)", () => {

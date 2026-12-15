@@ -616,6 +616,8 @@ class ActionRequiredStoreImpl implements ActionRequiredStore {
     if (this.entries.has(idHash)) return;       // dedup — server may re-emit on reconnect
 
     // 360de81b: `timestamp` no longer sets the expiry — the countdown starts at activation.
+    // It still ends at the server's deadline: timeout_seconds from arrival here. A page-load
+    // card's timeout_seconds already holds the seconds left.
     const timeout = n.timeout_seconds ?? 30;
 
     const item: ActionRequiredItem = {
@@ -625,6 +627,7 @@ class ActionRequiredStoreImpl implements ActionRequiredStore {
       questions       : parseResponseQuestions(n.response_options),
       expires_at      : null,
       timeout_seconds : timeout,
+      server_deadline : this.nowFn() + this.clockOffset + timeout * 1000,
       state           : "pending",
     };
     // 🔴 `!= null` FOR EVERY OPTIONAL FIELD BELOW, NOT `!== undefined` (row 759250e4). The server builds
@@ -677,11 +680,13 @@ class ActionRequiredStoreImpl implements ActionRequiredStore {
    * Start the countdown of the first card, if it is waiting. Legacy activateNextNotification :21428.
    * `announce` emits "activated" — true when a card is PROMOTED after another leaves; false on
    * arrival, where the caller's "added" already describes the activated card.
+   * The countdown ends at the card's `server_deadline`. A card that waited in the queue shows only
+   * the time the server still gives it. A card saved without a deadline gets a full timeout.
    */
   private activateHead(announce: boolean): void {
     const head = this.entries.values().next().value;
     if (head === undefined || head.data.expires_at !== null) return;
-    const expiresAt = this.nowFn() + this.clockOffset + head.data.timeout_seconds * 1000;
+    const expiresAt = head.data.server_deadline ?? this.nowFn() + this.clockOffset + head.data.timeout_seconds * 1000;
     head.data = { ...head.data, expires_at: expiresAt };
     if (announce) this.emit("activated", head.data.id_hash);
     this.startInterval(head);
@@ -815,6 +820,8 @@ class ActionRequiredStoreImpl implements ActionRequiredStore {
         state      : "pending",
         expires_at : expiresAt === null ? null : expiresAt - this.clockOffset,
       };
+      const deadline = entry.data.server_deadline;
+      if (deadline !== undefined) saved.server_deadline = deadline - this.clockOffset;
       const pausedAt = entry.data.paused_at ?? null;
       if (pausedAt !== null) saved.paused_at = pausedAt - this.clockOffset;
       prompts.push(saved);
@@ -833,9 +840,11 @@ class ActionRequiredStoreImpl implements ActionRequiredStore {
    *
    * Ensures:
    *   - cards return in saved order as `pending`; one whose local expiry passed more than
-   *     AR_RESTORE_GRACE_MS ago is dropped; a queued card (null expiry) is never dropped
+   *     AR_RESTORE_GRACE_MS ago is dropped; a queued card (null expiry) is judged the same way by
+   *     its server deadline, and one saved without a deadline is never dropped
    *   - the head counts down from its saved expiry unless it is paused; if the head was dropped
-   *     the next card activates with a fresh countdown
+   *     the next card activates, counting down to its saved server deadline (a full timeout when
+   *     it was saved without one)
    *   - the save is rewritten without the dropped cards
    */
   private restore(): void {
@@ -844,7 +853,8 @@ class ActionRequiredStoreImpl implements ActionRequiredStore {
     if (saved === null || !Array.isArray(saved.prompts)) return;
     const now = this.nowFn();
     for (const item of saved.prompts) {
-      if (item.expires_at !== null && item.expires_at <= now - AR_RESTORE_GRACE_MS) continue;
+      const endsAt = item.expires_at ?? item.server_deadline ?? null;
+      if (endsAt !== null && endsAt <= now - AR_RESTORE_GRACE_MS) continue;
       const actor = createActor(promptMachine);
       actor.start();
       const pausedAt = item.paused_at ?? null;
