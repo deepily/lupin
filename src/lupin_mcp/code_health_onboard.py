@@ -488,7 +488,8 @@ def plan( root, args, run ):
           wiki-librarian job's when the checkout has no capability page
         - with part "all", every compose folder lies under the data folder this host's jobs write
         - the repo has no per-repo key and no registry row yet, every planned value is one line and passes the real readers
-        - the planned registry passes the registry loader and the cron generator, and the writer can place every key
+        - the planned registry passes the registry loader and the cron generator
+        - no anchor and no key to be written is defined twice where the writer would refuse it
 
     Raises:
         - OnboardRefused naming the first thing that is wrong; ValueError from the registry loader or the cron generator
@@ -526,11 +527,6 @@ def plan( root, args, run ):
     notes    = checkout_notes( name, checkout, planned, args.switches == "on" and LIBRARIAN_JOB not in off ) if args.part == "all" else [ ]
     anchors  = { "ini": last_key( ini, f"external repo {TEMPLATE} " ), "splainer": last_key( splainer, f"external repo {TEMPLATE} " ),
                  "ini_switch": last_key( ini, "cron job ", f"-{TEMPLATE} enabled" ), "splainer_switch": last_key( splainer, "cron job ", f"-{TEMPLATE} enabled" ) }
-    for label, key in anchors.items():
-        try:
-            ini_io.locate_key( splainer if label.startswith( "splainer" ) else ini, key )     # the writer's own refusal, met before anything is written
-        except ini_io.KeyDefinedTwice as e:
-            raise OnboardRefused( str( e ) ) from e
     registry_text = json.dumps( raw, indent=2, ensure_ascii=False ) + "\n"
     with tempfile.TemporaryDirectory() as scratch:                                          # the planned registry, through the readers that would refuse it
         planned_file = os.path.join( scratch, job_registry.REGISTRY_FILE )
@@ -543,12 +539,22 @@ def plan( root, args, run ):
         copied = values[ key ] == ( ini_io.read_value_from_disk( ini, chs.repo_key( TEMPLATE, kind ) ) or "" )
         text   = SPLAINER_TEXT[ kind ].format( name=name, value=values[ key ], origin=f"Copied from {TEMPLATE}" if copied else "Set with --set" )
         splainer_pairs.append( ( key, text ) )
-    repos    = [ r.strip() for r in ( ini_io.read_value_from_disk( ini, REPOS_KEY ) or "" ).split( "," ) if r.strip() ]
+    repos      = [ r.strip() for r in ( ini_io.read_value_from_disk( ini, REPOS_KEY ) or "" ).split( "," ) if r.strip() ]
+    repos_text = ", ".join( repos + [ name ] ) if name not in repos else None
+    ini_pairs  = keep( ini )
+    ini_keys   = [ anchors[ "ini" ], anchors[ "ini_switch" ] ] + ( [ REPOS_KEY ] if repos_text is not None else [ ] ) + [ key for key, _ in ini_pairs + switches ]
+    splainer_keys = [ anchors[ "splainer" ], anchors[ "splainer_switch" ] ] + [ key for key, _ in splainer_pairs + switches ]
+    for path, key in [ ( ini, key ) for key in ini_keys ] + [ ( splainer, key ) for key in splainer_keys ]:
+        try:
+            ini_io.locate_key( path, key )      # the writer's own refusal, met before anything is written
+        except ini_io.KeyNotFound:
+            pass                                # a key the run adds
+        except ini_io.KeyDefinedTwice as e:
+            raise OnboardRefused( str( e ) ) from e
     return types.SimpleNamespace(
         name=name, part=args.part, no_hooks=args.no_hooks, checkout=checkout, root=root, ini=ini, splainer=splainer, compose=compose, values=values, rows=rows, folders=folders,
         notes=notes,
-        repos_text=", ".join( repos + [ name ] ) if name not in repos else None,
-        ini_pairs=keep( ini ), splainer_pairs=splainer_pairs,
+        repos_text=repos_text, ini_pairs=ini_pairs, splainer_pairs=splainer_pairs,
         ini_switches=switches, splainer_switches=[ ( key, SWITCH_TEXT.format( job=key.split()[ 2 ], value=value ) ) for key, value in switches ],
         anchors=anchors, registry_text=registry_text, compose_text=compose_text,
         jev_limit=int( values[ chs.repo_key( name, chs.JEV_LIMIT_KIND ) ] ), ledger=str( rl.ledger_path( checkout ) ), data_root=str( fleet_data_root( checkout ) ),
