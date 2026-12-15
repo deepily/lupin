@@ -1,0 +1,267 @@
+"""
+Join a voiced, captioned narration to a Playwright recording and write an mp4.
+
+The narration sets the length of the result. A longer video is cut to it, and a
+shorter video holds its last frame until the voice stops. Each sentence is voiced
+on its own, so its caption is shown for the measured length of its audio.
+
+Usage:
+    python -m lupin_mcp.demo_video.compose video.webm narration.txt io/write-ups/demo.mp4
+"""
+
+import argparse
+import asyncio
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import cosa.utils.util as cu
+from cosa.agents.podcast_generator.audio_stitcher import PodcastAudioStitcher
+from cosa.agents.podcast_generator.state import ScriptSegment, strip_prosody_markers
+from cosa.agents.podcast_generator.tts_client import PodcastTTSClient
+
+OUTPUT_DIR      = "io/write-ups"
+DEFAULT_SPEAKER = "Maria"
+FRAME_RATE      = 25
+BREAK_TAG_RE    = re.compile( r"<break\b[^>]*>" )
+SENTENCE_END_RE = re.compile( r"""(?:(?<=[.!?])|(?<=[.!?]["')]))\s+(?=["'(]?[A-Z0-9])|\n\s*\n""" )
+
+
+class ComposeError( Exception ):
+    """A demo video could not be built; the message says which step failed."""
+
+
+def split_sentences( text ):
+    """
+    Split narration text into the sentences that are voiced and captioned.
+
+    Requires:
+        - text is a string
+
+    Ensures:
+        - splits after . ! or ? when a capital letter or digit follows, and at blank lines
+        - collapses whitespace inside each sentence and drops empty ones
+    """
+    sentences = ( " ".join( part.split() ) for part in SENTENCE_END_RE.split( text ) )
+    return [ sentence for sentence in sentences if sentence ]
+
+
+def caption_text( sentence ):
+    """
+    Turn a voiced sentence into the text shown on screen.
+
+    Requires:
+        - sentence is a string
+
+    Ensures:
+        - prosody markers and <break> tags are removed
+        - braces become parentheses, because libass reads braces as style commands
+    """
+    shown = BREAK_TAG_RE.sub( " ", strip_prosody_markers( sentence ) )
+    return " ".join( shown.replace( "{", "(" ).replace( "}", ")" ).split() )
+
+
+def format_timestamp( seconds ):
+    """
+    Format a time in seconds as an SRT timestamp, HH:MM:SS,mmm.
+
+    Requires:
+        - seconds is a number of at least 0
+
+    Ensures:
+        - the time is rounded to the nearest millisecond
+    """
+    millis          = round( seconds * 1000 )
+    hours, millis   = divmod( millis, 3_600_000 )
+    minutes, millis = divmod( millis, 60_000 )
+    secs, millis    = divmod( millis, 1000 )
+    return f"{hours:02d}:{minutes:02d}:{secs:02d},{millis:03d}"
+
+
+def build_srt( sentences, durations ):
+    """
+    Build an SRT caption file that follows the voiced sentences one after another.
+
+    Requires:
+        - sentences and durations have the same length
+        - durations are the audio lengths in seconds
+
+    Ensures:
+        - cue n starts where cue n-1 ended
+        - a sentence with no visible text takes its time but gets no cue
+
+    Raises:
+        - ValueError if the two lengths differ
+    """
+    cues  = []
+    start = 0.0
+    for sentence, duration in zip( sentences, durations, strict=True ):
+        end   = start + duration
+        shown = caption_text( sentence )
+        if shown:
+            cues.append( f"{len( cues ) + 1}\n{format_timestamp( start )} --> {format_timestamp( end )}\n{shown}\n" )
+        start = end
+    return "\n".join( cues )
+
+
+def resolve_output_path( output_path, project_root ):
+    """
+    Resolve the output path and confirm it is an mp4 under io/write-ups.
+
+    Requires:
+        - output_path and project_root are path strings
+        - a relative output_path is read from project_root
+
+    Ensures:
+        - returns the resolved absolute Path
+
+    Raises:
+        - ComposeError if the path leaves io/write-ups or does not end in .mp4
+    """
+    root     = Path( project_root ).resolve()
+    allowed  = ( root / OUTPUT_DIR ).resolve()
+    resolved = ( root / output_path ).resolve()
+    if not resolved.is_relative_to( allowed ):
+        raise ComposeError( f"Output must be under {allowed}, got {resolved}" )
+    if resolved.suffix.lower() != ".mp4":
+        raise ComposeError( f"Output must end in .mp4, got {resolved.name}" )
+    return resolved
+
+
+def build_ffmpeg_command( video_path, audio_name, captions_name, duration, output_name ):
+    """
+    Build the ffmpeg command that joins video, audio and captions.
+
+    Requires:
+        - video_path is an absolute path to the recording
+        - audio_name, captions_name and output_name are plain names in ffmpeg's working folder
+        - duration is the narration length in seconds, above 0
+
+    Ensures:
+        - the video is padded with its last frame, then both streams are cut at duration
+        - the result is H.264 with even dimensions and AAC audio, playable in a browser
+    """
+    seconds = f"{duration:.3f}"
+    filters = ",".join( [
+        f"fps={FRAME_RATE}",
+        f"tpad=stop_mode=clone:stop_duration={seconds}",
+        "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+        f"subtitles={captions_name}",
+    ] )
+    return [
+        "ffmpeg", "-y", "-loglevel", "error",
+        "-i", str( video_path ),
+        "-i", audio_name,
+        "-map", "0:v:0", "-map", "1:a:0",
+        "-vf", filters,
+        "-af", "apad",
+        "-t", seconds,
+        "-c:v", "libx264", "-pix_fmt", "yuv420p",
+        "-c:a", "aac",
+        "-movflags", "+faststart",
+        output_name,
+    ]
+
+
+async def voice_sentences( sentences, speaker, tts_client ):
+    """
+    Voice every sentence in order, stopping at the first failure.
+
+    Requires:
+        - sentences is a list of non-empty strings
+        - tts_client has the generate_segment_audio coroutine of PodcastTTSClient
+
+    Ensures:
+        - returns one successful result per sentence
+
+    Raises:
+        - ComposeError if any sentence fails, so no narration is left with a gap
+    """
+    results = []
+    for index, sentence in enumerate( sentences ):
+        segment = ScriptSegment( speaker=speaker, role="expert", text=sentence )
+        result  = await tts_client.generate_segment_audio( segment, index )
+        if not result.success or not result.pcm_audio:
+            raise ComposeError( f"Speech failed for sentence {index + 1}: {result.error_message}" )
+        results.append( result )
+    return results
+
+
+def compose( video_path, narration_path, output_path, speaker=DEFAULT_SPEAKER, tts_client=None, project_root=None ):
+    """
+    Voice a narration file, caption it onto a recording and write the mp4.
+
+    Requires:
+        - video_path is a video ffmpeg can read
+        - narration_path is a UTF-8 text file
+        - output_path is an .mp4 under io/write-ups
+        - ffmpeg is installed
+
+    Ensures:
+        - returns the Path of the written file
+        - an existing file at output_path is replaced only when the whole run succeeds
+        - tts_client defaults to PodcastTTSClient, which calls a paid service
+        - no speech is requested until the paths and the text have been checked
+
+    Raises:
+        - ComposeError on a bad path, empty narration, or a failed speech, stitch or ffmpeg step
+    """
+    output = resolve_output_path( output_path, project_root or cu.get_project_root() )
+    video  = Path( video_path ).resolve()
+    if not video.is_file():
+        raise ComposeError( f"Video not found: {video}" )
+    narration = Path( narration_path )
+    if not narration.is_file():
+        raise ComposeError( f"Narration file not found: {narration}" )
+    sentences = split_sentences( narration.read_text( encoding="utf-8" ) )
+    if not sentences:
+        raise ComposeError( f"Narration file is empty: {narration}" )
+
+    client  = tts_client if tts_client is not None else PodcastTTSClient()
+    results = asyncio.run( voice_sentences( sentences, speaker, client ) )
+
+    output.parent.mkdir( parents=True, exist_ok=True )
+    with tempfile.TemporaryDirectory( dir=output.parent, prefix=".compose-" ) as work:
+        work   = Path( work )
+        stitch = PodcastAudioStitcher().stitch_segments( results, str( work / "narration.mp3" ) )
+        if not stitch.success:
+            raise ComposeError( f"Audio stitching failed: {stitch.error_message}" )
+        srt = build_srt( sentences, [ result.duration_seconds for result in results ] )
+        ( work / "captions.srt" ).write_text( srt, encoding="utf-8" )
+        command = build_ffmpeg_command( video, "narration.mp3", "captions.srt", stitch.total_duration_seconds, "out.mp4" )
+        done    = subprocess.run( command, cwd=work, capture_output=True, text=True )
+        if done.returncode != 0:
+            raise ComposeError( f"ffmpeg exited {done.returncode}: {done.stderr.strip()[ -2000: ]}" )
+        ( work / "out.mp4" ).replace( output )
+    return output
+
+
+def main( argv=None ):
+    """
+    Run compose from the command line.
+
+    Requires:
+        - argv is a list of arguments, or None to read sys.argv
+
+    Ensures:
+        - returns 0 and prints the output path, or returns 1 and prints the error
+    """
+    parser = argparse.ArgumentParser( prog="python -m lupin_mcp.demo_video.compose", description="Narrate and caption a recording." )
+    parser.add_argument( "video", help="the .webm recording" )
+    parser.add_argument( "narration", help="a text file holding the narration" )
+    parser.add_argument( "output", help="the .mp4 to write, under io/write-ups/" )
+    parser.add_argument( "--speaker", default=DEFAULT_SPEAKER, help="podcast voice name" )
+    args = parser.parse_args( argv )
+    try:
+        written = compose( args.video, args.narration, args.output, speaker=args.speaker )
+    except ComposeError as error:
+        print( f"compose: {error}", file=sys.stderr )
+        return 1
+    print( written )
+    return 0
+
+
+if __name__ == "__main__":  # pragma: no cover -- script entry, main() is tested directly
+    sys.exit( main() )
