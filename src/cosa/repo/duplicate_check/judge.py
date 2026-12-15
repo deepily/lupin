@@ -233,7 +233,7 @@ class AgyBackend:
             - models is None, or { model id the caller asks for : the agy name it is sent as }
 
         Raises:
-            - ValueError naming the binary when it is not usable, from configure_agy
+            - ValueError naming the binary when it is not usable or its version is unlisted, from configure_agy
             - ValueError when agy does not list a mapped name, or its list cannot be read; nothing is pinned
         """
         self.models = dict( models or {} )
@@ -252,12 +252,22 @@ class AgyBackend:
         Raises:
             - ValueError naming the unknown name, the setting that holds it and the names agy lists
             - ValueError naming the binary when the list cannot be read
+            - ValueError with model_transport's unknown-version refusal in place of either, when agy's version is unlisted
         """
-        try: listed = agy_runtime.agy_models( agy_bin, runner=runner )
-        except agy_runtime.AgyCallError as e: raise ValueError( f"agy binary {agy_bin!r} is not usable: {e}" ) from e
-        for name in self.models.values():
-            if name not in listed:
-                raise ValueError( f"agy does not know the model {name!r}, set by `{chs.AGY_JUDGE_MODEL_KEY}` in lupin-app.ini; `agy models` lists: {', '.join( listed )}" )
+        try:
+            listed = agy_runtime.agy_models( agy_bin, runner=runner )
+            for name in self.models.values():
+                if name not in listed:
+                    raise ValueError( f"agy does not know the model {name!r}, set by `{chs.AGY_JUDGE_MODEL_KEY}` in lupin-app.ini; `agy models` lists: {', '.join( listed )}" )
+        except ( agy_runtime.AgyCallError, ValueError ) as e:
+            # A new agy version can change the list itself, so an unlisted version is named ahead of what the list said.
+            try: found = agy_runtime.agy_version( agy_bin, runner=runner )
+            except agy_runtime.AgyCallError: found = ""
+            # Only a reply shaped like a version counts: an agy that answers every command with a notice has not been updated.
+            refusal = model_transport.unknown_agy_version_refusal( agy_bin, found ) if re.fullmatch( r"\d+(\.\d+)+", found ) else None
+            if refusal is not None: raise ValueError( refusal ) from e
+            if isinstance( e, ValueError ): raise
+            raise ValueError( f"agy binary {agy_bin!r} is not usable: {e}" ) from e
 
     def _require_agy( self ):
         """

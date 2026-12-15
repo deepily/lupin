@@ -16,6 +16,7 @@
 | [websocket-troubleshooting.md](websocket-troubleshooting.md) | WebSocket diagnostic procedures | — |
 | [notification-api.md](notification-api.md) | Notification system architecture, lifecycle, proxy | `routers/notifications.py` |
 | [agy-maria-notification-bridge.md](agy-maria-notification-bridge.md) | Two-way line between a process outside the fleet and one seat: seat-addressed notify, and a polled JSON-lines inbox | `lupin_cli/agy_inbox/`, `notify_user_async.py` |
+| [agy-accept-a-new-version.md](agy-accept-a-new-version.md) | Steps that accept a new agy version after its updater stops the agy runs (`[AGY-UNKNOWN-VERSION]` in a log) | `cosa/orchestration/agy/runtime.py` |
 | [wiki/capabilities/approved-job-door.md](wiki/capabilities/approved-job-door.md) | The approved-job door: a session proposes a job of a document, and the recipient's yes starts it as that person. Covers the identity model, the registry, the card payload and the state words | `src/cosa/rest/approved_jobs.py`, `routers/approved_jobs.py` |
 | [notification-types.md](notification-types.md) | Catalogue of `type` values + custom state-update types (incl. `commons_broadcast_ack`) | `routers/notifications.py` `valid_types` |
 | [lupin-mpa-frontend-architecture.md](lupin-mpa-frontend-architecture.md) | Multi-page app frontend design | Warning: its former code anchor `src/lib/clients/` was deleted; the doc now describes the web frontend only |

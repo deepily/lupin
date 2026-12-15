@@ -123,6 +123,15 @@ TRANSPORT  = "claude"
 # agy takes one prompt and has no system-prompt slot, so the two are joined with this text.
 AGY_PROMPT_JOIN = "\n\n"
 
+# The fixed words a log is searched for after agy updated itself, and the steps that accept a new version.
+AGY_UNKNOWN_VERSION_TAG = "[AGY-UNKNOWN-VERSION]"
+AGY_ADD_VERSION_STEPS   = (
+    "To accept it, follow src/docs/agy-accept-a-new-version.md (worked example: commit cd3108d61): "
+    "(1) on the host that runs agy, capture two calls, a pong and a write_file request; "
+    "(2) add both outputs as REAL_STDOUT_<version> and REAL_DENIED_<version> fixtures in src/cosa/tests/unit/orchestration/agy/test_runtime.py; "
+    "(3) add the version to KNOWN_AGY_VERSIONS in src/cosa/orchestration/agy/runtime.py."
+)
+
 AGY_BIN     = None
 AGY_PIN     = None
 AGY_VERSION = None
@@ -456,6 +465,22 @@ def configure( cli_path=None, cwd=None ):
     CWD      = cwd
 
 
+def unknown_agy_version_refusal( agy_bin, version ):
+    """
+    Word the refusal of an agy version whose output shapes have not been read.
+
+    Requires:
+        - version is what agy reported
+
+    Ensures:
+        - returns None when agy_runtime.KNOWN_AGY_VERSIONS lists the version
+        - otherwise returns one line opening with AGY_UNKNOWN_VERSION_TAG, naming the binary, the version, the known versions and the steps that add one
+    """
+    if version in agy_runtime.KNOWN_AGY_VERSIONS: return None
+    return ( f"{AGY_UNKNOWN_VERSION_TAG} agy binary {agy_bin!r} reports version {version!r}, whose output shapes have not been read; "
+             f"known versions: {', '.join( agy_runtime.KNOWN_AGY_VERSIONS )}. {AGY_ADD_VERSION_STEPS}" )
+
+
 def configure_agy( agy_bin=agy_runtime.DEFAULT_AGY_BIN, runner=None ):
     """
     Send every later call through agy, pinned to the binary on disk now, for this process.
@@ -484,8 +509,8 @@ def configure_agy( agy_bin=agy_runtime.DEFAULT_AGY_BIN, runner=None ):
         pin     = agy_runtime.binary_fingerprint( agy_bin )
     except agy_runtime.AgyCallError as e:
         raise ValueError( f"agy binary {agy_bin!r} is not usable: {e}" ) from e
-    if version not in agy_runtime.KNOWN_AGY_VERSIONS:
-        raise ValueError( f"agy binary {agy_bin!r} reports version {version!r}, whose output shapes have not been read; known versions: {', '.join( agy_runtime.KNOWN_AGY_VERSIONS )}" )
+    refusal = unknown_agy_version_refusal( agy_bin, version )
+    if refusal is not None: raise ValueError( refusal )
     AGY_WAKE.clear()
     TRANSPORT   = "agy"
     AGY_BIN     = agy_bin
