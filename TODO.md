@@ -16,6 +16,15 @@ Written 2026-09-30 for Rick's PR broadcast `0375db54`. At the time of writing, `
 **Timers from the 09-30 skeleton crew** (these clean themselves up; nothing to fold in): `stop-poke-restore-20260930` (dev and test, 17:00 EDT) and `ratio-gate-reenable-20260930` (test, 12:46 EDT).
 **Not mine and uncommitted in the main tree** (left alone): the phase6b `action_required` PNG baseline (dirty since 09-22) and María's three `src/rnd/v0.2.1/` docs (kill-switch design, console-tee plan, cascade handoff).
 
+## 📚 Decisions log 2026-12-14 (Mr. Radio 🦉 `e3ff66f6`, build manager; times Eastern)
+
+- 2026-12-14 — **Trust-gate repo (`unified-headless-wrapper-trust-gate-builder`) in the reuse services: registration** → **its own registration** (Rick, by card, 11:56). Why: it has its own package and checkout, so its index and spend ledger stay separate from the kernel builder's.
+- 2026-12-14 — **Trust-gate repo: ownership** → **Mr. Radio on both sides** (Rick, by card). The VM's trust-gate seat owns the jobs; the dev Mr. Radio is the accountable manager. Why: one name answers for it on both machines.
+- 2026-12-14 — **Trust-gate repo: settings** → **copy the kernel builder clone's values, with the reuse second-check audit on from the start** (Rick, by card). He overrode my recommendation to start the audit off. Why: a proven setup from day one. Every reuse decision is second-checked from the first commit.
+- 2026-12-14 — **Turn off agy's self-updates on the test VM? (row `e2b47d41`)** → **no; add a runtime check instead** (Rick, by card, about 19:50). He asked that a failure from a new version leave a clear debugging message in the error logs. His exact words are on row `44d9c75d`. Merged as `bba7b487e`: one tagged message per caller. The fix steps are in `src/docs/agy-accept-a-new-version.md`.
+- 2026-12-14 — **Should a podcast from an approved request card skip script review?** → **widened into an interactive flag** (Rick, by card, about 20:30). The default is `interactive = true`. Jobs a seat starts from a request card Rick approved run with `false`. Jobs Rick starts by voice stay interactive and use the expediter for his preferences. Why: a second approval card can expire while queued. That is how tonight's P0 `097dd6b7` arose. The prototype is row `ae40d7a0`, awaiting his approval.
+- 2026-12-14 — **Trust-gate jobs on**: Rick flipped duplicate-check, vector-refresh and shadow-audit on in the dev accordion (committed `d0e617066`). He installed their 8 VM cron lines (backup `crontab-20261215-010456_3.txt`). Why the dev flip: the cron lines read the Development block, which takes switches from Baseline. A flip on the VM writes only Testing-GCS.
+
 ## 📚 Decisions log 2026-12-12 (Cheech 🌿 `7722ee7b`, reuse experiment; crew Clayton, Krishna, John, all reaped with mementos; times Eastern)
 
 - 2026-12-12 — **Reuse experiment, the arms** → **four arms, two first** (Rick, card and voice). The first pair is do everything (plan review, team, reuse tools) against do nothing. Planning with reuse tools and team with reuse tools follow later. The reuse tools always travel with the review and the team; only the do-nothing arm lacks them, `record_search` included.
@@ -902,6 +911,8 @@ last -x reboot | head -20      # then read the morning boot times yourself
 
 ---
 
+- **P0 requests: a spoken card or the approve link** (row `e8266bd1`, 14 Dec).
+  Rio's fix `7124fbe77` sends a seat's P0 petition card under the seat's own sender id. That ends the second notification panel. Open: should `task_create( priority="P0" )` instead return the ⏫ P0 approve line for the seat to send, as every other approval does? Cost: it changes `routers/tasks.py`, the `task_create` description, the petition state in `task-create.js` and two petition test files. Rick also loses the spoken yes/no. Mr. Radio recommends keeping the spoken card. Asked 20:41 EST; it timed out, so no ruling.
 - **Borrowed-identity refusal on ten tools (row `0c21fc5d`, `not_approved`)**: the guard marks ten tools RULING OWED (`set_session_topic`, `dm_list`, `enable_speakerphone`, `disable_speakerphone`, `request_persona`, `spawn_sessions`, `commons_post`, `commons_ask_async`, `commons_ask_sync`, `dm_respond`; counted at `eca5c09a0`). The row itself names three that write under a resolved session id and persona with no `_refuse_borrowed_identity` call: `dm_respond`, `commons_post`, `set_session_topic`. John called `set_session_topic` under a borrowed-identity setting against a throwaway bridge file at about 15:35, and the tool wrote it with no refusal. Wanted from Rick: wire the refusal per tool, or write an exemption with a reason.
 - **Env keys run (row `80513825`)**: Rick runs the one command himself after a quiet window, adds an allow rule for the script, or holds.
 
