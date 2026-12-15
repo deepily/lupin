@@ -897,6 +897,7 @@ def _submit_response_sync( notification_id, response_value, answered_by=None, in
     Ensures:
         - validates notification exists, is unanswered, and is within the grace
           period when expired
+        - stores nothing and refuses an answer to a job's card (it has a job_id) past expiry with no stream waiting
         - persists the response (wrapping plain strings as {value, source}), with the
           server's `answered_by` stamped into it when one is passed
         - with dismissed True, response_value is ignored: the card is expired with no default, its response_value is
@@ -915,7 +916,7 @@ def _submit_response_sync( notification_id, response_value, answered_by=None, in
         - HTTPException 403 if the caller is not the notification's addressee
           (`recipient_id`); nothing is written. This runs after the 404 and before the
           state checks, so a stranger learns nothing about the card's state
-        - HTTPException 400 if already responded / grace period exceeded, or the card kept moving under the answer
+        - HTTPException 400 if already responded / grace exceeded / a job's card decided by default / the card kept moving
         - HTTPException 500 if the response update fails. A genuine server failure
           must keep saying so, or "stop returning 500" is satisfied by never returning 500.
 
@@ -1007,6 +1008,20 @@ def _submit_response_sync( notification_id, response_value, answered_by=None, in
                     detail      = f"Notification expired more than {grace_period_seconds}s ago (grace period exceeded)"
                 )
 
+        # A job's ask took its default at the timeout and moved on, and nothing hands it a later answer: the handback
+        # is for seats, whose cards carry no job_id. So once no stream waits, accepting one would tell the human it counted.
+        if (
+            not dismissed
+            and notification.job_id is not None
+            and notification_id not in pending_responses
+            and ( notification.state == "expired" or ( notification.expires_at is not None and notification.expires_at <= datetime.now( timezone.utc ) ) )
+        ):
+            raise HTTPException(
+                status_code = 400,
+                detail      = f"Notification expired and was already decided by its default ({notification.response_default or 'no default'}); nothing is waiting for a late answer"
+            )
+
+        if notification.state == "expired":
             print(f"[NOTIFY] Accepting late response within grace period ({grace_period_seconds}s)")
 
         # Capture recipient_id and job_id before session closes (for WebSocket broadcast).

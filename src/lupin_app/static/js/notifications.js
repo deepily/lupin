@@ -25491,6 +25491,7 @@ class NotificationsUI {
                     id                   : id,
                     notification         : state.notification,
                     expiresAt            : state.expiresAt,            // null for pending
+                    serverDeadline       : state.serverDeadline,
                     activatedAt          : state.activatedAt,          // null for pending
                     timeoutSeconds       : state.timeoutSeconds,
                     isActive             : state.isActive || false,
@@ -25561,6 +25562,7 @@ class NotificationsUI {
                 const state = {
                     notification         : notification,
                     expiresAt            : saved.expiresAt,       // null for pending
+                    serverDeadline       : saved.serverDeadline,  // absent on a card saved by an older page
                     activatedAt          : saved.activatedAt,     // null for pending
                     timeoutSeconds       : saved.timeoutSeconds,
                     isExpired            : false,
@@ -25771,6 +25773,8 @@ class NotificationsUI {
         const state = {
             notification          : notification,
             expiresAt             : null,              // DEFERRED: set when activated, not on arrival
+            // When the server's wait runs out: timeout_seconds from arrival (a page-load card carries the seconds left)
+            serverDeadline        : Date.now() + ( notification.timeout_seconds * 1000 ),
             activatedAt           : null,              // Timestamp when promoted to active
             timeoutSeconds        : notification.timeout_seconds,
             isExpired             : false,
@@ -25893,12 +25897,20 @@ class NotificationsUI {
             return;
         }
 
+        // A card that ran out or was answered while it waited is dropped, never drawn as live
+        if ( state.isResponded || state.serverDeadline <= Date.now() ) {
+            this.dropQueuedActionRequired( notificationId, state );
+            this.activateNextNotification();
+            return;
+        }
+
         // Promote to active
         this.activeActionRequiredId = notificationId;
         state.isActive = true;
         state.queuePosition = null;
         state.activatedAt = Date.now();
-        state.expiresAt = Date.now() + ( state.timeoutSeconds * 1000 );
+        // The countdown ends when the server's does; a card saved by an older page has no deadline
+        state.expiresAt = state.serverDeadline ?? Date.now() + ( state.timeoutSeconds * 1000 );
         state.serverExpiryEstimate = state.expiresAt;  // Track original expiry for grace period reference
 
         this.log( `Activating notification: ${notificationId}, timeout: ${state.timeoutSeconds}s` );
@@ -28410,6 +28422,30 @@ class NotificationsUI {
     }
 
     /**
+     * Remove a card that finished while it was still waiting in the queue.
+     *
+     * Requires:
+     *     - state is the map entry for notificationId, and the card is not the active one
+     *
+     * Ensures:
+     *     - the card leaves the map, the queue and the page, and the queue is renumbered
+     *     - a card that was not answered is filed to history as expired, with its default
+     *     - nothing is promoted; the caller decides that
+     */
+    dropQueuedActionRequired( notificationId, state ) {
+        this.actionRequiredNotifications.delete( notificationId );
+        this.actionRequiredQueue = this.actionRequiredQueue.filter( id => id !== notificationId );
+        document.getElementById( `action-required-minimized-${notificationId}` )?.remove();
+        if ( !state.isResponded ) {
+            this.routeCompletedNotification( state.notification, state.notification.response_default || 'none', true,
+                this.getLocalTimeDisplay(), this.getLocalDateDisplay() );
+        }
+        this.recalculateQueuePositions();
+        this.updateActionRequiredCount();
+        this.saveActionRequiredState();
+    }
+
+    /**
      * Send the user's response for an action-required notification to the server.
      */
     async submitResponse( notificationId, response ) {
@@ -28490,7 +28526,7 @@ class NotificationsUI {
                 }
 
                 // Already responded/expired server-side — dismiss card gracefully
-                if ( apiResponse.status === 400 && errorData.detail?.includes( 'already responded' ) ) {
+                if ( apiResponse.status === 400 && /already responded|already decided by its default/.test( errorData.detail ?? '' ) ) {
                     this.handleGracePeriodExceeded( notificationId, state );
                     return;
                 }
@@ -28809,7 +28845,8 @@ class NotificationsUI {
     /**
      * Marks a notification expired when its countdown ends and routes it to its card.
      *
-     * It returns without a visible change when the notification is unknown, already answered, or has no card on the page.
+     * It returns without a visible change when the notification is unknown or already answered.
+     * A card still waiting in the queue has no full card on the page: it is dropped and filed as expired.
      * For open-ended input it submits the text already typed, if any. Otherwise the default is only shown, not sent.
      * With a card but no destination to animate to, it shows the expired state in place.
      * The destination card scrolls into view after the move, unless Keep place is on.
@@ -28823,7 +28860,12 @@ class NotificationsUI {
         state.isExpired = true;
 
         const card = document.getElementById( `action-required-${notificationId}` );
-        if ( !card ) return;
+        if ( !card ) {
+            this.dropQueuedActionRequired( notificationId, state );
+            // A card deferred behind speech leaves no active card, so the next one is promoted once speech is over
+            if ( this.activeActionRequiredId === null && !this.activeTTSItem ) this.activateNextNotification();
+            return;
+        }
 
         // Determine the default value used
         let defaultValue = state.notification.response_default || 'none';
