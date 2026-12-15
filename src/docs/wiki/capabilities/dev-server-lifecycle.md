@@ -33,7 +33,7 @@ Small modules that say whether a server is free, announce its restarts and name 
 ## Invariants
 - `UNKNOWN` means a signal could not be read, including a container without `todo_queue_size`. It is never reported as `IDLE`.
 - `BUSY` wins over `UNKNOWN` in `decide`. `IDLE` needs every required signal read and empty.
-- Each `pytest_args` token is an allowlisted flag, a value bound to one, or a path under `src/tests` or `src/cosa/tests`. A token over 512 characters, or more than 64 tokens, is refused.
+- Each `pytest_args` token is an allowlisted flag, a value bound to one, or a path under `src/tests` or `src/cosa/tests`. `--video` takes only `on` or `retain-on-failure`, and `--output` only `io/playwright-output` or a folder under it, because pytest-playwright deletes the output folder before a run. A token over 512 characters, or more than 64 tokens, is refused.
 - `git_sha` reads `unavailable` when git cannot answer. A plausible default is never substituted.
 - Compare `imported_at` with a commit's author date to learn whether a process has that commit.
 - `boot_counter_path` names each file from the label's alphanumerics, so `:7999` and `:8000` never share one. Both containers share the `io/` mount.
