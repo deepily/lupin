@@ -393,8 +393,8 @@ class NotificationStoreImpl implements NotificationStore {
   private active   : Notification[]                = [];
   private archived : Notification[]                = [];
   private byId     : Map<string, Notification>     = new Map();
-  // Tracks read state per id_hash so unread_count is recomputed deterministically.
-  private readSet  : Set<string>                   = new Set();
+  // The ids that raised unread_count and still count: only these may lower it (row 550855ec).
+  private unreadIds : Set<string>                  = new Set();
   private unread   : number                        = 0;
   // Row 98305d96 — the admin Mine switch mode (legacy's raw key, via `shared`).
   private filterModeState : NotificationFilterMode = DEFAULT_FILTER_MODE;
@@ -461,13 +461,12 @@ class NotificationStoreImpl implements NotificationStore {
   /**
    * Marks one notification as read and lowers the unread count.
    *
-   * Unknown or already-read IDs are ignored. Otherwise it schedules a save and emits an update.
+   * An ID that is unknown or not counted as unread is ignored. Otherwise it schedules a save and emits an update.
    */
   markRead(idHash: string): void {
-    if (this.readSet.has(idHash)) return;
-    if (!this.byId.has(idHash))   return;
-    this.readSet.add(idHash);
-    if (this.unread > 0) this.unread--;
+    if (!this.byId.has(idHash))          return;
+    if (!this.unreadIds.delete(idHash))  return;
+    this.unread--;
     this.schedulePersist();
     this.emit("updated", idHash);
   }
@@ -479,9 +478,7 @@ class NotificationStoreImpl implements NotificationStore {
    */
   markAllRead(): void {
     if (this.unread === 0) return;
-    for (const n of this.active) {
-      this.readSet.add(n.id_hash);
-    }
+    this.unreadIds.clear();
     this.unread = 0;
     this.schedulePersist();
     // Single emission for the bulk operation; payload omits id_hash.
@@ -544,7 +541,7 @@ class NotificationStoreImpl implements NotificationStore {
   }
 
   /**
-   * Removes the given notifications from the active list and read bookkeeping.
+   * Removes the given notifications from the active list and unread bookkeeping.
    *
    * Unknown IDs are skipped. It emits and saves only when something was removed.
    */
@@ -555,9 +552,8 @@ class NotificationStoreImpl implements NotificationStore {
       if (idx < 0) continue;   // unknown / already-gone id — skip (partial-failure safe)
       this.active.splice(idx, 1);
       this.byId.delete(idHash);
-      // Unread bookkeeping: a removed item that was never read stops counting.
-      if (!this.readSet.has(idHash) && this.unread > 0) this.unread--;
-      this.readSet.delete(idHash);
+      // Unread bookkeeping: a removed item that was still counted stops counting.
+      if (this.unreadIds.delete(idHash)) this.unread--;
       removedAny = true;
     }
     if (!removedAny) return;   // nothing matched — no persist, no emit
@@ -834,7 +830,7 @@ class NotificationStoreImpl implements NotificationStore {
     if (!env.notification) {
       // Resync-only update — server reports queue_size + unplayed_count but
       // no new notification. We do NOT trust the server's unplayed_count over
-      // our local readSet bookkeeping (different semantics: server-side
+      // our local unread bookkeeping (different semantics: server-side
       // "played" vs client-side "user acknowledged"). No-op.
       return;
     }
@@ -897,6 +893,7 @@ class NotificationStoreImpl implements NotificationStore {
     // Per Pass 1 F3: every arrival bumps unread (no addressed-to-self
     // discrimination is feasible client-side without an addressee field).
     this.unread++;
+    this.unreadIds.add(norm.id_hash);
     this.schedulePersist();
     this.emit("added", norm.id_hash);
 
@@ -1007,8 +1004,8 @@ class NotificationStoreImpl implements NotificationStore {
     // The byId map retains the entry — history queries can still look up by id.
 
     // Unread bookkeeping: an item moving to history shouldn't keep counting
-    // toward unread. If it wasn't in readSet, decrement unread.
-    if (!this.readSet.has(idHash) && this.unread > 0) {
+    // toward unread. If it was still counted, decrement unread.
+    if (this.unreadIds.delete(idHash)) {
       this.unread--;
       this.schedulePersist();
     }
