@@ -88,11 +88,27 @@ def run_tier( tree, report, runner=commands.run_command, environ=None ):
         - HarnessError TESTS_NOT_RUN when the runner did not finish with a pass or fail code, or wrote no report
     """
     env = dict( os.environ if environ is None else environ, LUPIN_ROOT=tree, PYTHONPATH=f"{tree}/src", PYTHON=f"{tree}/.venv/bin/python" )
+    return reported_reds( [ os.path.join( tree, RUNNER ) ], tree, report, env, runner, "the unit tier of" )
+
+
+def reported_reds( command, tree, report, env, runner, what ):
+    """
+    Run one test command in a tree and return the ids its report shows red.
+
+    Requires:
+        - command is the argv up to the report options; what names the run in the refusal, before the tree
+
+    Ensures:
+        - a report already at the path is removed first, so an old one is never read
+
+    Raises:
+        - HarnessError TESTS_NOT_RUN when the command did not finish with a pass or fail code, or wrote no report
+    """
     if os.path.exists( report ): os.remove( report )
-    argv = [ os.path.join( tree, RUNNER ), "-q", "-p", "no:cacheprovider", "-o", "junit_family=xunit1", f"--junitxml={report}" ]
+    argv = [ *command, "-q", "-p", "no:cacheprovider", "-o", "junit_family=xunit1", f"--junitxml={report}" ]
     code, output = runner( argv, env=env, cwd=tree, timeout=TIER_TIMEOUT )
     if code not in ( 0, 1 ) or not os.path.isfile( report ):
-        raise err.HarnessError( err.TESTS_NOT_RUN, f"the unit tier of {tree} ended with {code}: {output[ -500: ]}" )
+        raise err.HarnessError( err.TESTS_NOT_RUN, f"{what} {tree} ended with {code}: {output[ -500: ]}" )
     with open( report, encoding="utf-8" ) as f: return red_ids( f.read(), tree )
 
 
@@ -162,12 +178,8 @@ def run_some( tree, report, ids, runner=commands.run_command, environ=None ):
     """
     env   = dict( os.environ if environ is None else environ, LUPIN_ROOT=tree, PYTHONPATH=f"{tree}/src" )
     files = sorted( { name.split( "::", 1 )[ 0 ] for name in ids if os.path.isfile( os.path.join( tree, name.split( "::", 1 )[ 0 ] ) ) } )
-    if os.path.exists( report ): os.remove( report )
-    argv = [ f"{tree}/.venv/bin/python", "-m", "pytest", *files, "-q", "-n", "4", "-p", "no:cacheprovider", "-o", "junit_family=xunit1", f"--junitxml={report}" ]
-    code, output = runner( argv, env=env, cwd=tree, timeout=TIER_TIMEOUT )
-    if code not in ( 0, 1 ) or not os.path.isfile( report ):
-        raise err.HarnessError( err.TESTS_NOT_RUN, f"the rerun in {tree} ended with {code}: {output[ -500: ]}" )
-    with open( report, encoding="utf-8" ) as f: return red_ids( f.read(), tree ) & set( ids )
+    command = [ f"{tree}/.venv/bin/python", "-m", "pytest", *files, "-n", "4" ]
+    return reported_reds( command, tree, report, env, runner, "the rerun in" ) & set( ids )
 
 
 def measure( trees_port, sha, data_root, tier=run_tier, count=causes_of, rerun=run_some ):

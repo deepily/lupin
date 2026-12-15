@@ -103,16 +103,12 @@ class Worktrees:
             - in every case above the tree is removed first, so a retry finds the path free
             - RuntimeError from git if the commit cannot be checked out
         """
-        path = os.path.join( self.repo_root, self.base_dir, run_id )
-        if os.path.exists( path ): raise err.HarnessError( err.WORKTREE_EXISTS, f"{path} is taken" )
-        pool_builder.run_git( self.repo_root, [ "worktree", "add", "--detach", path, commit ] )
-        try:
+        def finish( path ):
+            """Make the arm's starting state and commit it."""
             self._prepare( path, remove_paths, start )
             self._commit( path, run_id, start )
-        except BaseException:
-            self.remove( path )
-            raise
-        return path
+
+        return self._cut( run_id, commit, finish )
 
     def _prepare( self, path, remove_paths, start ):
         """
@@ -236,11 +232,21 @@ class Worktrees:
             - HarnessError WORKTREE_EXISTS if the path is taken
             - HarnessError WORKTREE_NOT_READY if a provisioner did not report ok, after removing the tree
         """
+        return self._cut( run_id, commit, self._provision )
+
+    def _cut( self, run_id, commit, finish ):
+        """
+        Cut a detached worktree at the commit and call finish( path ) on it.
+
+        Raises:
+            - HarnessError WORKTREE_EXISTS if the path is taken
+            - whatever finish raises, after removing the tree
+        """
         path = os.path.join( self.repo_root, self.base_dir, run_id )
         if os.path.exists( path ): raise err.HarnessError( err.WORKTREE_EXISTS, f"{path} is taken" )
         pool_builder.run_git( self.repo_root, [ "worktree", "add", "--detach", path, commit ] )
         try:
-            self._provision( path )
+            finish( path )
         except BaseException:
             self.remove( path )
             raise

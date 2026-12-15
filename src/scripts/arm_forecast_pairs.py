@@ -257,7 +257,7 @@ async def forecast_all( work, factory, c0, embedder, encoder, extractor, store, 
             else: result = await answer_history_forecast.run_answer_history( factory, card, c0, store, embedder, budget, half_life_days, gates[ arm ], enabled=True )
         counts[ ( arm, result[ "status" ], result[ "reason" ] ) ] += 1
         finished += 1
-        if finished % 100 == 0 or finished == len( work ): out( f"[forecast] {finished}/{len( work )} " + json.dumps( sorted( [ list( map( str, k ) ) + [ n ] for k, n in counts.items() ] ) ) )
+        if full_answer_arm.progress_due( finished, len( work ) ): out( f"[forecast] {finished}/{len( work )} " + json.dumps( sorted( [ list( map( str, k ) ) + [ n ] for k, n in counts.items() ] ) ) )
 
     with mock.patch.object( principle_retrieval, "dot_topk", archive_replay.scratch_topk ), \
          mock.patch.object( answer_history_forecast, "eligible_cases", eligible_without_meaning ):
