@@ -60,7 +60,8 @@ function setupStore(opts: {
   const backend = new InMemoryStorage();
   const storage = createStorageServiceForTesting(bus, backend);
   if (opts.initialUnread !== undefined) {
-    storage.setJSON("notifications:unread-count", { count: opts.initialUnread, lastSeenTs: 1000 }, 1);
+    const ids = Array.from({ length: opts.initialUnread }, (_, i) => `saved-${i}`);
+    storage.setJSON("notifications:unread-count", { ids, lastSeenTs: 1000 }, 2);
   }
   const timers = makeFakeTimers();
   let now      = opts.now ?? 1_700_000_000_000;
@@ -141,8 +142,8 @@ test("hydrate: pre-existing unread-count envelope restores unread", () => {
 test("hydrate: corrupt envelope (schemaVersion mismatch) leaves unread at 0", () => {
   const bus     = createEventBusForTesting();
   const storage = createStorageServiceForTesting(bus);
-  // Write a v999 envelope — current schema is v1.
-  storage.setJSON("notifications:unread-count", { count: 42, lastSeenTs: 1 }, 999);
+  // Write a v999 envelope — current schema is v2.
+  storage.setJSON("notifications:unread-count", { ids: [ "a" ], lastSeenTs: 1 }, 999);
   const store = createNotificationStore({ bus, storage, isAdmin: () => true });
   assert.equal(store.unreadCount(), 0);
 });
@@ -446,7 +447,7 @@ test("persistence: setJSON not called immediately; only on debounce flush", () =
   assert.ok(rawAfter !== null, "envelope should be persisted post-flush");
 });
 
-test("persistence: envelope carries schemaVersion=1 + count + lastSeenTs", () => {
+test("persistence: envelope carries schemaVersion=2 + ids + lastSeenTs", () => {
   const { bus, store, backend } = setupStore();
   emitNotification(bus, { id_hash: "n1", message: "x" });
   emitNotification(bus, { id_hash: "n2", message: "y" });
@@ -454,8 +455,8 @@ test("persistence: envelope carries schemaVersion=1 + count + lastSeenTs", () =>
   const raw = backend.getItem("lupin:notifications:unread-count");
   assert.ok(raw);
   const env = JSON.parse(raw!);
-  assert.equal(env.schemaVersion, 1);
-  assert.equal(env.payload.count, 2);
+  assert.equal(env.schemaVersion, 2);
+  assert.deepEqual(env.payload.ids, [ "n1", "n2" ]);
   assert.equal(typeof env.payload.lastSeenTs, "number");
 });
 
@@ -470,7 +471,7 @@ test("persistence: rapid bursts coalesce — multiple changes → single timer f
   timers.flushAll();
   const raw = backend.getItem("lupin:notifications:unread-count");
   const env = JSON.parse(raw!);
-  assert.equal(env.payload.count, 3);
+  assert.equal(env.payload.ids.length, 3);
   // No lingering timers.
   assert.equal(timers.pending(), 0);
 });

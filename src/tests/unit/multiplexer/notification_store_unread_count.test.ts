@@ -11,9 +11,9 @@ import { createNotificationStore } from "../../../lupin_app/static/js/multiplexe
 const SEAT = "claude.code@lupin.deepily.ai#aaaaaaaa";
 const AT   = "2026-12-14T12:00:00Z";
 
-function build() {
+function build( backend : InMemoryStorage = new InMemoryStorage() ) {
   const bus     = createEventBusForTesting();
-  const storage = createStorageServiceForTesting( bus, new InMemoryStorage() );
+  const storage = createStorageServiceForTesting( bus, backend );
   const store   = createNotificationStore( { bus, storage, nowFn : () => Date.parse( "2026-12-14T12:00:01Z" ), isAdmin : () => false } );
   const arrive  = ( id : string ) => bus.emit( { type : "notification_queue_update", payload : { notification : { id_hash : id, message : "from the seat", sender_id : SEAT } }, source : "test", ts : 1 } );
   const send    = ( id : string ) => bus.emit( { type : "operator_message_sent", payload : { sender_ids : [ SEAT ], message : "mine", notification_id : id }, source : "test", ts : 2 } );
@@ -82,4 +82,40 @@ test( "an unread arrival reloaded from history after a reset still stops countin
   store.removeByIdHashes( [ "in-1" ] );
 
   assert.equal( store.unreadCount(), 0 );
+} );
+
+test( "a row counted before a page load can still be marked read, and the count drops", async () => {
+  const backend = new InMemoryStorage();
+  const before  = build( backend );
+  before.arrive( "in-1" );
+  before.arrive( "in-2" );
+  before.store.flushPersistenceForTesting();
+
+  const after = build( backend );
+  assert.equal( after.store.unreadCount(), 2 );
+  await after.load( "in-1" );
+  after.store.markRead( "in-1" );
+
+  assert.equal( after.store.unreadCount(), 1 );
+} );
+
+test( "a saved row that arrives again after a page load is counted once", () => {
+  const backend = new InMemoryStorage();
+  const before  = build( backend );
+  before.arrive( "in-1" );
+  before.store.flushPersistenceForTesting();
+
+  const after = build( backend );
+  after.arrive( "in-1" );
+
+  assert.equal( after.store.unreadCount(), 1 );
+} );
+
+test( "a saved count with no ids, or an unreadable id list, starts at zero", () => {
+  for ( const [ payload, version ] of [ [ { count : 4, lastSeenTs : 1 }, 1 ], [ { ids : "in-1", lastSeenTs : 1 }, 2 ] ] as const ) {
+    const backend = new InMemoryStorage();
+    createStorageServiceForTesting( createEventBusForTesting(), backend ).setJSON( "notifications:unread-count", payload, version );
+
+    assert.equal( build( backend ).store.unreadCount(), 0 );
+  }
 } );
