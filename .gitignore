@@ -194,6 +194,9 @@ io/claude_code_hooks/
 # Visual regression snapshot failures (generated during test runs)
 src/tests/e2e_ui/snapshot_failures/
 
+# pytest-playwright's default --output folder (videos, traces, screenshots).
+test-results/
+
 # Multiplexer rebuild — TypeScript toolchain (Phase 1, 2026-05-04)
 # ⚠️ ONE RULE, NO TRAILING SLASH. `node_modules/` matches a DIRECTORY only, and
 # node_modules is a SYMLINK both here (row fd9629ce, 2026-09-09: 119M moved to an
