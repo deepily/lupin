@@ -280,8 +280,17 @@ class TestGuard:
         assert guard.guard_reason( _yes_no( text ) ) == "spend"
 
     @pytest.mark.parametrize( "text", [
+        "Keep the Pro license?", "Renew the Pro license?", "Keep GitHub Pro billing?", "Stay on Pro pricing?",
+        "Keep Copilot Pro active?", "Keep Pro enabled?", "Keep ChatGPT Pro access?", "Keep the Pro edition?",
+        "Keep the Pro features?", "Keep Pro turned on?", "Keep using Pro mode?", "Keep Pro users on the trial?",
+        "Keep the Pro trial going?", "Keep Pro licenses?", "Keep Pro, please?", "Renew the Pro badge?", "Renew the pro forma plan?" ] )
+    def test_pro_before_any_other_word_is_held( self, text ):
+        assert guard.guard_reason( _yes_no( text ) ) == "spend"
+
+    @pytest.mark.parametrize( "text", [
         "Keep the pro tip?", "Keep the pro/con list?", "Keep the pro forma table?", "Keep the pro-rated amount?",
-        "Keep the Pro badge on the page?", "Keep the business plan section?", "Extend the websocket subscription handler?",
+        "Keep the Pro badge on the page?", "Keep the Pro label in the header?", "Should I keep the PRO constant?",
+        "Keep the business plan section?", "Extend the websocket subscription handler?",
         "Extend the event subscription tests?" ] )
     def test_a_word_that_is_not_a_paid_plan_passes( self, text ):
         assert guard.guard_reason( _yes_no( text ) ) is None

@@ -18,7 +18,7 @@ pins:
 - "subscription" passes only right after websocket, ws, event, topic, queue or graphql. It is held when "renew" or "extend" comes before it.
 - It is also held when "renew", or "with" or "from" a vendor, provider or supplier, follows it. A final "handler" or "tests" lets "extend" pass.
 - "subscribe" passes for events, topics, notifications or an event stream, or after a reconnect.
-- It holds keep, stay on, remain on or renew for a paid plan, or for "Pro" where the plan phrase ends. The paid plans are Pro, Premium, Plus, Team, Business, Enterprise or Max, as a plan, tier, seat, membership, account, version or add-on. A final "section", "chapter" or "heading" passes.
+- It holds keep, stay on, remain on or renew for a paid plan, or for "Pro". "Pro" passes only before "tip", "forma", "badge", "label" or "constant", or in "pro/con" and "pro-rated". "renew" before "Pro" is always held. The paid plans are Pro, Premium, Plus, Team, Business, Enterprise or Max, as a plan, tier, seat, membership, account, version or add-on. A final "section", "chapter" or "heading" passes.
 - `push` holds pushes, merges or landings into main, and merges into master, production, prod, trunk, the default branch or release.
 - A numbered release branch counts as `release/2.0`, `release-1.4`, `release_2.0` or `releases/2.0`.
 - An exemption needs a positive sign the ask is safe, and when unsure the guard holds.
