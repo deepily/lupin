@@ -16,6 +16,10 @@ Usage:
     submit-test-suite.py --test-types integration --dry-run
     submit-test-suite.py --test-types integration --env LUPIN_TEST_V2_EVAL_LIMIT=20
 
+`--demo-video-row <full row id>` asks for a silent demo video of the one test that proves a UI fix.
+The row's priority is read from the task store on the dev server.
+Only a P0 or P1 row is submitted for recording.
+
 The test container refuses the unit suite through this door, dry run or not: the unit suite runs on the host with `pytest src/tests/unit/`.
 `--env KEY=VALUE` (repeatable) sets an environment variable for that run's pytest process only.
 The server keeps only names with a test-scoped prefix and drops the rest. Its log line is one
@@ -40,8 +44,11 @@ if _src_path not in sys.path: sys.path.insert( 0, _src_path )
 
 import requests
 
+from cosa.agents.test_suite import demo_recording
 from cosa.agents.test_suite.v2_client import submit_body, read_reply
 from cosa.agents.test_suite.job import TestSuiteJob
+from lupin_cli.claude_code.hooks.lib import task_store_client
+from lupin_cli.claude_code.hooks.lib.task_store_settings import load_task_store_settings
 
 
 def parse_args( argv ):
@@ -65,6 +72,8 @@ def parse_args( argv ):
     p.add_argument( "--env",          action="append", default=[], metavar="KEY=VALUE",
                     help="environment variable for this run's pytest process; repeatable; "
                          f"the name must start with one of {', '.join( TestSuiteJob._ENV_VAR_ALLOWED_PREFIXES )}" )
+    p.add_argument( "--demo-video-row", default=None, metavar="ROW_ID",
+                    help="full id of the P0 or P1 UI-fix row whose proving test should be recorded" )
     return p.parse_args( argv )
 
 
@@ -83,17 +92,42 @@ def parse_env( pairs ):
     Raises:
         - ValueError naming the pair when it has no "=", has an empty name, or has a name
           the suite job's own filter would drop. The filter is asked, not restated
+        - ValueError for a demo recording name: only --demo-video-row sets those, from the store
     """
     env_vars = {}
     for pair in pairs:
         name, sep, value = pair.partition( "=" )
         if not sep or not name:
             raise ValueError( f"--env takes KEY=VALUE, got {pair!r}" )
+        if name.startswith( demo_recording.ENV_PREFIX ):
+            raise ValueError( f"--env {name}: use --demo-video-row, which reads the row's priority from the task store" )
         if name not in TestSuiteJob._filter_env_vars( { name: value } ):
             raise ValueError( f"--env {name}: the server keeps only names starting with one of "
                               f"{', '.join( TestSuiteJob._ENV_VAR_ALLOWED_PREFIXES )} and would drop this one" )
         env_vars[ name ] = value
     return env_vars
+
+
+def demo_video_env( row_id ):
+    """
+    Turn a row id into the env_vars that ask the suite job to record a demo video.
+
+    Requires:
+        - LUPIN_ROOT holds the hook-writer key file the task store accepts
+
+    Ensures:
+        - returns the row id only; the job reads the priority from the store again
+
+    Raises:
+        - ValueError when the store cannot be read, or the row is not P0 or P1
+    """
+    ok, status, body = task_store_client.get_task(
+        load_task_store_settings(), task_store_client.read_api_key(), row_id )
+    if not ok:
+        raise ValueError( f"--demo-video-row: the task store answered {status}: {body}" )
+    if body.get( "priority" ) not in demo_recording.RECORDED_PRIORITIES:
+        raise ValueError( f"--demo-video-row: only P0 and P1 fixes are recorded; this row is {body.get( 'priority' )}" )
+    return { demo_recording.ROW_ENV: body[ "id" ] }
 
 
 def build_payload( args ):
@@ -104,10 +138,11 @@ def build_payload( args ):
     Ensures:
         - returns the JSON body for /api/v2/submit, omitting unset optional fields
         - --env pairs travel as args.env_vars; with none given the field is absent
+        - --demo-video-row adds the row's id and stored priority to args.env_vars
         - --repo, --repo-ref and --repo-base travel only when given
 
     Raises:
-        - ValueError from parse_env for a malformed or refused --env pair
+        - ValueError from parse_env for a malformed or refused --env pair, or from demo_video_env
         - auto_fix_on_failure is always sent (False unless --auto-fix), per the landing-run convention
     """
     return submit_body(
@@ -115,7 +150,7 @@ def build_payload( args ):
         pytest_args         = args.pytest_args,
         dry_run             = args.dry_run,
         auto_fix_on_failure = args.auto_fix,
-        env_vars            = parse_env( args.env ),
+        env_vars            = { **parse_env( args.env ), **( demo_video_env( args.demo_video_row ) if args.demo_video_row else {} ) },
         scheduled_at        = args.scheduled_at,
         repo                = args.repo,
         repo_ref            = args.repo_ref,

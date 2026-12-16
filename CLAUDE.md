@@ -426,6 +426,15 @@ whole-second mtime plus size, so a same-size edit inside one second runs the pre
   disarms the reader who would have caught it.
 - A row body is the plan as of its writing, not a status. Re-measure before you act on a figure in one.
 
+#### Demo videos of UI fixes
+
+A P0 or P1 UI fix ships with a silent video of the E2E test that proves it. You write its narration before the merge.
+
+- Record it on `:8000`, narrowed to that one test. Use `e2e_b` if the file is in half B: `src/scripts/submit-test-suite.py --test-types e2e_a --pytest-args "-k <test name>" --demo-video-row <row id>`.
+- The video and `timeline.json` land in `io/demo-videos/<release>/<row8>/` of the main checkout.
+- Write `narration.txt` there: one speaker, plain sentences, a blank line ends a sentence, fitted to the times in `timeline.json`. Aim to finish speaking by `last_action_seconds` plus `tail_seconds`; longer speech holds the last frame.
+- Cite that folder on the row. Details: `src/docs/wiki/capabilities/demo-video-recording.md`.
+
 #### Owning the work
 
 - A red you accept is a row you owe. A finding filed as a state, with no owner, reads as closed —

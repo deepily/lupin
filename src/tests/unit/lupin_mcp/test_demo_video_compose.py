@@ -1,5 +1,6 @@
 """Unit tests for lupin_mcp.demo_video.compose, with speech, stitching and ffmpeg faked."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -40,9 +41,10 @@ class FakeStitcher:
 @pytest.fixture
 def ffmpeg( monkeypatch ):
     """Fake ffmpeg: write the output file and keep the command and captions."""
-    seen = { "returncode": 0 }
+    seen = { "returncode": 0, "probe": ( 0, "30.000000\n", "" ) }
 
-    def fake_run( command, cwd, split ):
+    def fake_run( command, split, cwd=None ):
+        if command[ 0 ] == "ffprobe": return seen[ "probe" ]
         seen[ "command" ]  = command
         seen[ "captions" ] = ( Path( cwd ) / "captions.srt" ).read_text( encoding="utf-8" )
         ( Path( cwd ) / command[ -1 ] ).write_bytes( b"mp4" )
@@ -202,7 +204,7 @@ def test_main_prints_the_path( monkeypatch, capsys ):
     seen = []
     monkeypatch.setattr( mod, "compose", lambda *args, **kwargs: seen.append( ( args, kwargs ) ) or "/x/out.mp4" )
     assert mod.main( [ "v.webm", "n.txt", "o.mp4", "--speaker", "Mr. Radio" ] ) == 0
-    assert seen == [ ( ( "v.webm", "n.txt", "o.mp4" ), { "speaker": "Mr. Radio" } ) ]
+    assert seen == [ ( ( "v.webm", "n.txt", "o.mp4" ), { "speaker": "Mr. Radio", "timeline_path": None } ) ]
     assert capsys.readouterr().out == "/x/out.mp4\n"
 
 
@@ -213,3 +215,73 @@ def test_main_reports_an_error( monkeypatch, capsys ):
     monkeypatch.setattr( mod, "compose", refuse )
     assert mod.main( [ "v", "n", "o" ] ) == 1
     assert capsys.readouterr().err == "compose: no video\n"
+
+
+def write_timeline( root, last, tail=1.5 ):
+    path = root / "timeline.json"
+    path.write_text( json.dumps( { "last_action_seconds": last, "tail_seconds": tail } ), encoding="utf-8" )
+    return path
+
+
+@pytest.mark.parametrize( "duration, trim, length", [ ( 12.5, 8.6, "12.500" ), ( 3.0, 8.6, "8.600" ) ] )
+def test_build_ffmpeg_command_cuts_the_picture_before_it_pads( duration, trim, length ):
+    command = mod.build_ffmpeg_command( "/v.webm", "n.mp3", "c.srt", duration, "out.mp4", trim_seconds=trim )
+    filters = command[ command.index( "-vf" ) + 1 ]
+    assert filters.startswith( "trim=duration=8.600,fps=25,tpad=" )
+    assert command[ command.index( "-t" ) + 1 ] == length
+
+
+@pytest.mark.parametrize( "last, expected", [ ( 7.1, 8.6 ), ( 0, None ) ] )
+def test_read_trim_seconds( tmp_path, last, expected ):
+    assert mod.read_trim_seconds( write_timeline( tmp_path, last ) ) == expected
+
+
+@pytest.mark.parametrize( "text", [ None, "not json", '{"last_action_seconds": 1}', '{"last_action_seconds": null, "tail_seconds": 1}' ] )
+def test_read_trim_seconds_refuses_a_bad_timeline( tmp_path, text ):
+    path = tmp_path / "timeline.json"
+    if text is not None: path.write_text( text, encoding="utf-8" )
+    with pytest.raises( mod.ComposeError, match="Timeline unreadable" ):
+        mod.read_trim_seconds( path )
+
+
+def test_compose_with_a_timeline_keeps_the_picture_to_the_last_action_plus_the_tail( inputs, ffmpeg ):
+    written = run_compose( inputs, FakeTTS(), output="io/demo-videos/v1/abcd1234/narrated.mp4",
+                           timeline_path=write_timeline( inputs, 5.0 ) )
+    command = ffmpeg[ "command" ]
+    assert written.is_file()
+    assert command[ command.index( "-vf" ) + 1 ].startswith( "trim=duration=6.500," )
+    assert command[ command.index( "-t" ) + 1 ] == "6.500"
+
+
+@pytest.mark.parametrize( "last, tail", [
+    ( 5.0, float( "inf" ) ), ( float( "inf" ), 1.5 ), ( 5.0, float( "nan" ) ), ( float( "nan" ), 1.5 ), ( 5.0, -1.0 ), ( -5.0, 1.5 ),
+] )
+def test_compose_refuses_a_timeline_number_that_is_negative_or_not_finite_before_any_speech( inputs, ffmpeg, last, tail ):
+    tts = FakeTTS()
+    with pytest.raises( mod.ComposeError, match="must be finite and at least 0" ):
+        run_compose( inputs, tts, timeline_path=write_timeline( inputs, last, tail ) )
+    assert tts.calls == []
+
+
+def test_compose_never_cuts_past_the_end_of_the_video( inputs, ffmpeg ):
+    ffmpeg[ "probe" ] = ( 0, "4.200000\n", "" )
+    run_compose( inputs, FakeTTS(), timeline_path=write_timeline( inputs, 5.0, 3600.0 ) )
+    command = ffmpeg[ "command" ]
+    assert command[ command.index( "-vf" ) + 1 ].startswith( "trim=duration=4.200," )
+    assert command[ command.index( "-t" ) + 1 ] == "4.200"
+
+
+@pytest.mark.parametrize( "probe", [ ( 1, "", "moov atom not found" ), ( 0, "N/A\n", "" ), ( 0, "0\n", "" ), ( 0, "inf\n", "" ) ] )
+def test_compose_refuses_a_video_of_unknown_length_before_any_speech( inputs, ffmpeg, probe ):
+    ffmpeg[ "probe" ] = probe
+    tts = FakeTTS()
+    with pytest.raises( mod.ComposeError, match="Video length unreadable" ):
+        run_compose( inputs, tts, timeline_path=write_timeline( inputs, 5.0 ) )
+    assert tts.calls == []
+
+
+def test_compose_reads_the_timeline_before_any_speech( inputs, ffmpeg ):
+    tts = FakeTTS()
+    with pytest.raises( mod.ComposeError, match="Timeline unreadable" ):
+        run_compose( inputs, tts, timeline_path=inputs / "none.json" )
+    assert tts.calls == []

@@ -46,6 +46,23 @@ from visual_height_tolerance import (
 from visual_baseline_env import VISUAL_BASELINE_TIMEZONE
 # Cached browser login for logged_in_page / admin_page (row 63b1a75a).
 from cached_login import LoginCache, apply_state_to_page, capture_user_row, restore_user_row
+# Action timing for demo video recordings; inert unless the test-suite job turns it on.
+from lupin_mcp.demo_video.timeline import record_demo_timeline
+
+
+# ---------------------------------------------------------------------------
+# Demo video action timeline (row 4aa1c6a2)
+# ---------------------------------------------------------------------------
+
+@pytest.fixture( autouse=True )
+def demo_action_timeline( request ):
+    """
+    Time this test's browser actions when the test-suite job is recording a demo video.
+
+    Ensures:
+        - does nothing on an ordinary run (see lupin_mcp.demo_video.timeline)
+    """
+    yield from record_demo_timeline( request )
 
 
 # ---------------------------------------------------------------------------

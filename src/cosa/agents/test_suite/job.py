@@ -32,6 +32,7 @@ from zoneinfo import ZoneInfo
 
 from cosa.rest import suite_run_token
 from cosa.agents.agentic_job_base import AgenticJobBase
+from cosa.agents.test_suite import demo_recording
 from cosa.rest.job_state import JobState
 from cosa.rest.pytest_args_policy import validate_pytest_args, validate_timeout_against_suite_budget
 import cosa.utils.util as cu
@@ -553,6 +554,7 @@ class TestSuiteJob( AgenticJobBase ):
         self.repo_ref            = repo_ref
         self.repo_base           = repo_base
         self._suite_token        = None  # set per real run by _execute; None when the INI switch is off
+        self._demo_plan          = None  # set per real run by _execute when env_vars name a row to record
 
         # Results (populated after execution)
         self.suite_results = {}
@@ -571,7 +573,7 @@ class TestSuiteJob( AgenticJobBase ):
 
     # Names only the runner may set. A caller's value is dropped, not overridden later, so a
     # run with no token issued shows its children no token at all.
-    _ENV_VAR_RESERVED = ( suite_run_token.TOKEN_ENV_NAME, )
+    _ENV_VAR_RESERVED = ( suite_run_token.TOKEN_ENV_NAME, demo_recording.TIMELINE_ENV )
 
     @classmethod
     def _filter_env_vars( cls, raw: Dict[ str, str ] ) -> Dict[ str, str ]:
@@ -947,6 +949,9 @@ class TestSuiteJob( AgenticJobBase ):
                 nxt: prev for prev, nxt in self._between_suite_pairs( suites_to_run )
             } if self.repo == DEFAULT_REPO else {}
 
+            if self.repo == DEFAULT_REPO:
+                await self._plan_demo_recording( voice_io, project_root )
+
             for suite_type in suites_to_run:
                 if self._cancel_requested:
                     await voice_io.notify(
@@ -1025,6 +1030,8 @@ class TestSuiteJob( AgenticJobBase ):
                     self.suite_results[ suite_type ] = result
                 finally:
                     self._attest_tier_run( suite_type, result, started_at )
+
+                await self._finish_demo_recording( suite_type, result, voice_io, project_root )
 
                 # Report per-suite results. A zero-count outcome is NON-EXECUTION
                 # (no JUnit XML / nothing collected), reported as "NOT EXECUTED"
@@ -1281,6 +1288,47 @@ class TestSuiteJob( AgenticJobBase ):
             suite_run_token.revoke( self.id_hash )
             self._suite_token = None
             voice_io.clear_job_id()
+
+    async def _plan_demo_recording( self, voice_io, project_root ) -> None:
+        """
+        Set up a demo video recording when env_vars name a row.
+
+        Ensures:
+            - sets self._demo_plan when the switch, row id and priority allow it
+            - says why when a row was named and nothing will be recorded
+        """
+        if demo_recording.ROW_ENV not in self.env_vars: return
+
+        from cosa.config.configuration_manager import ConfigurationManager
+        config_mgr = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
+        self._demo_plan, reason = demo_recording.plan_recording( self.env_vars, config_mgr, self.id_hash, project_root )
+        if reason:
+            await voice_io.notify( f"No demo video: {reason}", priority="low", queue_name="run" )
+
+    async def _finish_demo_recording( self, suite_type, result, voice_io, project_root ) -> None:
+        """
+        Keep the video of a suite that recorded one, and announce it.
+
+        Ensures:
+            - does nothing for a suite that did not record
+            - a kept video is announced with a low-priority card that carries the Narrate link
+            - a video that was not kept, or a copy that failed, is announced with its reason
+        """
+        if not demo_recording.suite_args( self._demo_plan, suite_type ): return
+
+        try:
+            kept, message = demo_recording.collect_recording(
+                self._demo_plan, result[ "exit_code" ], self.id_hash, cu.get_current_datetime_iso() )
+        except ( OSError, ValueError, KeyError ) as error:
+            kept, message = False, f"the recording could not be saved: {error}"
+        result[ "demo_video" ] = message
+        print( f"[TestSuiteJob] Demo video ({suite_type}): {message}" )
+
+        if not kept:
+            await voice_io.notify( f"No demo video from {suite_type}: {message}", priority="low", queue_name="run" )
+            return
+        card, abstract = demo_recording.ready_card( self._demo_plan, project_root )
+        await voice_io.notify( card, priority="low", abstract=abstract, queue_name="run" )
 
     async def _execute_dry_run( self, voice_io, cosa_interface ) -> str:
         """
@@ -1739,6 +1787,10 @@ class TestSuiteJob( AgenticJobBase ):
             print( f"[TestSuiteJob] WARNING: Could not load extra pytest args "
                    f"for '{suite_type}' suite from INI: {e}" )
 
+        # Recording flags come from the job, after the caller's args were validated; the folder is
+        # one this job alone uses, because pytest-playwright empties it at session start.
+        sanitized_args = sanitized_args + demo_recording.suite_args( self._demo_plan, suite_type )
+
         # Inject --junit-xml for structured result parsing (no brittle regex).
         # Gated by SUITES_SUPPORTING_JUNIT_XML — non-pytest runners (e.g. the
         # websocket async orchestrator) will error at arg-parse if this flag
@@ -1814,6 +1866,8 @@ class TestSuiteJob( AgenticJobBase ):
                     "LUPIN_TEST_MONOPOLIZE_PARENT_ID" : self.id_hash,
                     # Caller-supplied env (allowlist-filtered in __init__) overrides defaults.
                     **self.env_vars,
+                    # Turns on the E2E action timeline for a recording suite.
+                    **demo_recording.suite_env( self._demo_plan, suite_type ),
                     # The tiers this job left out of an "all", for the coverage gate: without the unit tier's data it
                     # answers inconclusive. After **self.env_vars so a caller cannot clear it.
                     "LUPIN_TEST_TIERS_NOT_RUN" : ",".join( self.suites_not_run ),
