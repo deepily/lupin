@@ -297,6 +297,23 @@ export interface ActionRequiredStore {
    * re-enable the widget for retry.
    */
   respondAndAwait(idHash: string, response: ActionRequiredResponse, route?: ActionRequiredRoute): Promise<void>;
+  /**
+   * Keep the text an open-ended card holds, sent or not.
+   *
+   * Requires:
+   *   - text is what the card's answer field holds now
+   * Ensures:
+   *   - ignored for an unknown id or a card that is not open-ended
+   */
+  recordTypedText(idHash: string, text: string): void;
+  /**
+   * The text an expiry submits for this card, or null when there is none.
+   *
+   * Ensures:
+   *   - returns the recorded text trimmed, or null when nothing but spaces was recorded
+   *   - the text is forgotten once the card is answered or dismissed, and kept after it expires
+   */
+  typedDefault(idHash: string): string | null;
   // The ✕: dismiss without answering. Throws as `respondAndAwait` does, and leaves the entry "failed".
   dismissAndAwait(idHash: string): Promise<void>;
   /**
@@ -418,6 +435,8 @@ class ActionRequiredStoreImpl implements ActionRequiredStore {
   private audioPausedByPrompt = false;
 
   private readonly entries = new Map<string, ActorEntry>();
+  // Row 431fa814 — the open-ended text per card. It outlives the card: the sender card reads it after expiry.
+  private readonly typedText = new Map<string, string>();
   // Server clock offset (serverTime - localTime); reconciled by sys_time_update.
   private clockOffset = 0;
 
@@ -471,6 +490,7 @@ class ActionRequiredStoreImpl implements ActionRequiredStore {
     }));
     if (entry === null) return;
 
+    this.typedText.delete(idHash);
     entry.data = { ...entry.data, state: "responded", response };
     entry.actor.send({ type: "RESPOND" });
     this.emitWithDetails("responded", idHash, { response });
@@ -480,6 +500,7 @@ class ActionRequiredStoreImpl implements ActionRequiredStore {
   async dismissAndAwait(idHash: string): Promise<void> {
     const entry = await this.submitAndAwait("dismissAndAwait", idHash, {}, () => ({ notification_id : idHash, dismissed : true }));
     if (entry === null) return;
+    this.typedText.delete(idHash);
     this.expireEntry(entry, false);
   }
 
@@ -732,12 +753,35 @@ class ActionRequiredStoreImpl implements ActionRequiredStore {
   /** Local countdown or server event: mark expired with the default read-back, then retire. */
   private expireEntry(entry: ActorEntry, applyDefault = true): void {
     this.stopInterval(entry);
+    const id    = entry.data.id_hash;
+    const typed = applyDefault ? this.typedDefault(id) : null;
+    // Legacy handleLocalTimeout: unsent text is sent as the answer. An answer in flight is already on its way.
+    if (typed !== null && entry.data.state !== "submitting") this.submitTyped(id, typed);
     const next: ActionRequiredItem = { ...entry.data, state: "expired" };
-    if (applyDefault && entry.data.default !== undefined) next.response = entry.data.default;
+    const applied = typed ?? entry.data.default;
+    if (applyDefault && applied !== undefined) next.response = applied;
     entry.data = next;
     entry.actor.send({ type: "EXPIRE" });
     this.emit("expired", entry.data.id_hash);
     this.retire(entry, EXPIRED_GRACE_MS);
+  }
+
+  /** Post the unsent text of an expired card; the server takes it within its grace period. */
+  private submitTyped(idHash: string, text: string): void {
+    this.api.post<unknown>("/api/notify/response", { notification_id: idHash, response_value: text })
+      .catch((err: unknown) => {
+        console.warn(`ActionRequiredStore: the typed default for ${idHash} was not accepted`, err);
+        this.typedText.delete(idHash);   // a sender card filed later shows the ask's own default
+        this.bus.emit({ type: "store_typed_default_refused", payload: { id_hash: idHash }, source: "ActionRequiredStore", ts: this.nowFn() });
+      });
+  }
+
+  recordTypedText(idHash: string, text: string): void {
+    if (this.entries.get(idHash)?.data.response_type === "open_ended") this.typedText.set(idHash, text);
+  }
+
+  typedDefault(idHash: string): string | null {
+    return this.typedText.get(idHash)?.trim() || null;
   }
 
   // Server timeout — legacy handleNotificationExpired :24591. Expires the card whatever its local
@@ -953,6 +997,7 @@ class ActionRequiredStoreImpl implements ActionRequiredStore {
     // 360de81b: a failed answer answered elsewhere leaves too, or it would sit in the slot forever.
     if (entry.data.state !== "pending" && entry.data.state !== "failed") return;
     this.stopInterval(entry);
+    this.typedText.delete(idHash);
     entry.data = { ...entry.data, state: "cancelled" };
     entry.actor.send({ type: "CANCEL" });
     this.emit("cancelled", idHash);

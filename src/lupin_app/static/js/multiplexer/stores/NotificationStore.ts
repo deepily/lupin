@@ -289,6 +289,8 @@ export interface NotificationStoreOptions {
    * arrives after the stores are constructed.
    */
   isAdmin : () => boolean;
+  /** Unsent text an expiry submits for this ask, or null. Omitted, the ask's default applies. */
+  typedDefault ?: (idHash: string) => string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -392,6 +394,7 @@ class NotificationStoreImpl implements NotificationStore {
   // B-3 F3 — resolved on each call, not captured: admin-ness arrives with the auth
   // payload, after the stores are built.
   private readonly isAdmin        : () => boolean;
+  private readonly typedDefault   : (idHash: string) => string | null;
 
   private active   : Notification[]                = [];
   private archived : Notification[]                = [];
@@ -430,6 +433,7 @@ class NotificationStoreImpl implements NotificationStore {
     /* c8 ignore next */ // production-default fallback: Date.now() is the runtime clock; tests always inject a deterministic nowFn().
     this.nowFn          = opts.nowFn          ?? (() => Date.now());
     this.isAdmin        = opts.isAdmin;
+    this.typedDefault   = opts.typedDefault   ?? (() => null);
     /* c8 ignore next */ // production-default fallback: the browser's localStorage; tests inject sharedStorage.
     this.shared         = opts.sharedStorage !== undefined ? opts.sharedStorage : ( globalThis.localStorage ?? null );
     this.windowState    = parseStoredHistoryWindow(this.shared !== null ? this.shared.getItem(HISTORY_WINDOW_KEY) : null);
@@ -814,6 +818,7 @@ class NotificationStoreImpl implements NotificationStore {
     );
     this.unsubscribers.push(
       this.bus.on<ExpiredPayload>("notification_expired", (e) => this.onExpired(e)),
+      this.bus.on<{ id_hash: string }>("store_typed_default_refused", (e) => this.onTypedDefaultRefused(e.payload.id_hash)),
     );
     this.unsubscribers.push(
       this.bus.on<{ ts?: number }>("sys_time_update", () => this.sweepExpired()),
@@ -983,6 +988,16 @@ class NotificationStoreImpl implements NotificationStore {
     this.expireToHistory(id, undefined, e.payload.dismissed !== true);
   }
 
+  // The reply already on the sender card says text was applied that the server refused.
+  private onTypedDefaultRefused(idHash: string): void {
+    const idx = this.active.findIndex(n => n.id_hash === `${idHash}-response`);
+    if (idx < 0) return;
+    const reply: Notification = { ...(this.active[idx] as Notification), not_delivered: true };
+    this.active[idx] = reply;
+    this.byId.set(reply.id_hash, reply);
+    this.emit("updated", reply.id_hash);
+  }
+
   private sweepExpired(): void {
     const now = this.nowFn();
     for (const n of [...this.active]) {   // snapshot — expireToHistory mutates active
@@ -994,6 +1009,7 @@ class NotificationStoreImpl implements NotificationStore {
 
   // An unanswered action-required entry is archived as expired, with the default that applied:
   // legacy notifications.js files `[Default: <response_default || 'none'>]` marked expired.
+  // It also stays on its sender card as a prompt and a reply, the shape a reload draws (row 431fa814).
   private expireToHistory(idHash: string, source: "local-sweep" | undefined, tookDefault: boolean): void {
     if (!this.byId.has(idHash)) return;
     // Was it already in history? Idempotent if the active array doesn't
@@ -1001,11 +1017,30 @@ class NotificationStoreImpl implements NotificationStore {
     const idx = this.active.findIndex(n => n.id_hash === idHash);
     if (idx < 0) return;
     let n = this.active[idx] as Notification;
-    if (tookDefault && n.action_required && n.responded !== true) {
-      n = { ...n, was_expired: true, expired_default: n.default_value || "none" };
-      this.byId.set(idHash, n);
+    // The prompt kept on the card is still in `active`, so a second expiry finds it here.
+    if (this.archived.some(a => a.id_hash === idHash)) return;
+    // The typed text makes the server call the ask answered, possibly before this expiry arrives.
+    const typed = this.typedDefault(idHash);
+    if (tookDefault && n.action_required && (n.responded !== true || typed !== null)) {
+      const applied = typed ?? (n.default_value || "none");
+      const prompt: Notification = { ...n, action_required: false };
+      delete prompt.expires_at;
+      const reply: Notification = {
+        id_hash         : `${idHash}-response`,
+        ts              : this.nowFn(),
+        sender_id       : n.sender_id,
+        message         : `[Default: ${applied}]`,
+        action_required : false,
+        direction       : "outgoing",
+        was_expired     : true,
+      };
+      n = { ...n, was_expired: true, expired_default: applied };
+      this.active.splice(idx, 1, prompt, reply);
+      this.byId.set(idHash, prompt);
+      this.byId.set(reply.id_hash, reply);
+    } else {
+      this.active.splice(idx, 1);
     }
-    this.active.splice(idx, 1);
     this.archived.push(n);
     // The byId map retains the entry — history queries can still look up by id.
 

@@ -273,6 +273,9 @@ export type LupinEventType =
   // activates. A-2 #2d (row dcaeb0fc) consumes it; the arrival-time read is
   // TtsQueueStore.isPlaying(). Payload: StoreTtsSlotReleasedPayload.
   | "store_tts_slot_released"
+  // Row 431fa814 — the server refused the unsent text an expiry submitted. NotificationStore marks
+  // that reply as not delivered. Payload: { id_hash } of the ask.
+  | "store_typed_default_refused"
   // Row 0b384107 — wireTtsPlayback emits this when the speech request for the
   // active item fails. TtsQueueStore treats it as that item's completion, as
   // legacy's playTTS catch does (notifications.js:22394-22396). Without it the
