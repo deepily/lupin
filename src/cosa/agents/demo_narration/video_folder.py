@@ -9,7 +9,9 @@ A marker file beside the video says a narration is running, so two clicks buy sp
 """
 
 import fcntl
+import os
 import re
+import stat
 import time
 import urllib.parse
 from pathlib import Path
@@ -120,12 +122,15 @@ def is_narrating( directory, now=None ):
     Whether a narration of this folder is running.
 
     Ensures:
-        - True when the marker exists and is younger than MARKER_STALE_SECONDS
+        - True when the marker is a file, not a link, and is younger than MARKER_STALE_SECONDS
     """
+    marker = Path( directory ) / MARKER_NAME
     try:
-        made = ( Path( directory ) / MARKER_NAME ).stat().st_mtime
+        found = marker.lstat()
     except FileNotFoundError:
         return False
+    if stat.S_ISLNK( found.st_mode ): return False
+    made = found.st_mtime
     return ( now if now is not None else time.time() ) - made < MARKER_STALE_SECONDS
 
 
@@ -139,12 +144,19 @@ def claim_narration( directory ):
         - returns False, writing nothing, when a live marker is there
         - of callers claiming at the same moment exactly one gets True, because the check and the write
           happen under one file lock
+        - nothing outside the folder is written: a linked marker is replaced, never followed
+
+    Raises:
+        - OSError when the lock file is a link
     """
     directory = Path( directory )
-    with open( directory / LOCK_NAME, "a" ) as lock:
+    marker    = directory / MARKER_NAME
+    with os.fdopen( os.open( directory / LOCK_NAME, os.O_CREAT | os.O_WRONLY | os.O_NOFOLLOW, 0o644 ), "w" ) as lock:
         fcntl.flock( lock, fcntl.LOCK_EX )
         won = not is_narrating( directory )
-        if won: ( directory / MARKER_NAME ).write_text( "" )
+        if won:
+            marker.unlink( missing_ok=True )
+            os.close( os.open( marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o644 ) )
     return won
 
 

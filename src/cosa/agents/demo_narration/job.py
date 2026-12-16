@@ -130,7 +130,6 @@ class DemoNarrationJob( AgenticJobBase ):
                 raise ValueError( f"{self.folder} has no {needed.name}" )
 
         if self._cancel_requested: return "Narration cancelled before any speech was bought."
-        if folders.is_narrated( directory ): return f"{self.folder} is already narrated; no speech was bought."
         length, limit = len( narration.read_text( encoding="utf-8" ) ), required_positive_int( "demo narration max characters" )
         if length > limit:
             refusal = f"{self.folder} has {length} characters of narration; the limit is {limit}, so no speech was bought."
@@ -139,6 +138,8 @@ class DemoNarrationJob( AgenticJobBase ):
         if not folders.claim_narration( directory ): return f"{self.folder} is already being narrated; no speech was bought."
 
         try:
+            # Checked under the claim, so a run that finished a moment ago is not bought twice.
+            if folders.is_narrated( directory ): return f"{self.folder} is already narrated; no speech was bought."
             await self._notify( "Narrating the demo video.", "low" )
             options  = { "timeline_path": timeline } if timeline.is_file() else { }
             try:

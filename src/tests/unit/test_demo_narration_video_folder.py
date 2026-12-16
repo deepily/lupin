@@ -141,3 +141,26 @@ def test_a_timeline_newer_than_the_narrated_video_makes_it_stale( tmp_path ):
     ( directory / "timeline.json" ).write_text( "{}" )
     os.utime( directory / "timeline.json", ( 2000, 2000 ) )
     assert folders.is_narrated( directory ) is False
+
+
+@pytest.mark.parametrize( "link", [ Path.symlink_to, Path.hardlink_to ] )
+@pytest.mark.parametrize( "age", [ 1, None ] )
+def test_claiming_never_writes_through_a_linked_marker( tmp_path, link, age ):
+    directory = _folder( tmp_path )
+    outside   = tmp_path / "outside"
+    outside.write_text( "keep me" )
+    if age: os.utime( outside, ( age, age ) )
+    link( directory / ".narrating", outside )
+    claimed = folders.claim_narration( directory )
+    assert outside.read_text() == "keep me"
+    assert claimed is ( age is not None or link is Path.symlink_to )
+
+
+def test_claiming_refuses_a_linked_lock_file_and_creates_nothing_outside( tmp_path ):
+    directory = _folder( tmp_path )
+    outside   = tmp_path / "planted"
+    ( directory / ".narrating.lock" ).symlink_to( outside )
+    with pytest.raises( OSError ):
+        folders.claim_narration( directory )
+    assert not outside.exists()
+    assert not ( directory / ".narrating" ).exists()

@@ -196,3 +196,16 @@ def test_narration_at_the_limit_is_voiced( folder, cards, monkeypatch ):
 
 def test_the_narration_limit_is_the_ini_key():
     assert mod.required_positive_int( "demo narration max characters" ) == 5000
+
+
+def test_a_run_finishing_just_before_the_claim_is_not_bought_again( folder, cards, monkeypatch ):
+    claim = folders.claim_narration
+
+    def finished_first( directory ):
+        ( directory / "narrated.mp4" ).write_text( "theirs" )
+        return claim( directory )
+
+    monkeypatch.setattr( folders, "claim_narration", finished_first )
+    calls = [ ]
+    assert "already narrated" in _job( compose_fn=_compose( calls ) ).do_all()
+    assert calls == [ ] and cards == [ ] and not ( folder / ".narrating" ).exists()
