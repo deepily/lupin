@@ -369,7 +369,7 @@ def test_a_vm_already_on_the_pick_is_up_to_date_and_its_sha_is_stored( repo ):
     runner = Runner( **{ "vm-status": ( 0, "RUNNING" ), "run": ( 0, repo.new + " stamp" ) } )
     state  = { }
     assert dtp.decide( str( repo ), vm_of( runner ), repo.new, state )[ 0 ] == dtp.UP_TO_DATE
-    assert state == { "last_promoted_sha": repo.new} and runner.calls == [ "vm-status", "run", "preflight post", "test-server idle", "identity" ]
+    assert state == { "last_promoted_sha": repo.new} and runner.calls == [ "vm-status", "run", "identity", "preflight post", "test-server idle" ]
 
 
 def _after_failed_rollback( repo ):
@@ -442,7 +442,7 @@ def test_a_build_the_job_never_saw_pass_is_smoked_before_it_is_recorded( repo, e
     runner, state = _stamped( repo ), { "last_promoted_sha" : repo.old, **extra }
     result, stage, detail = dtp.decide( str( repo ), vm_of( runner ), repo.new, state )
     assert ( result, stage ) == ( dtp.UP_TO_DATE, None ) and detail.endswith( "its smoke passed" )
-    assert runner.calls == [ "vm-status", "run", "preflight post", "test-server idle", "identity" ]
+    assert runner.calls == [ "vm-status", "run", "identity", "preflight post", "test-server idle" ]
     assert state[ "last_promoted_sha" ] == repo.new
 
 
@@ -513,19 +513,26 @@ def _identity( **record ):
     ( 0, "{ broken" ),
     ( 7, "" ),
 ] )
-def test_a_server_that_has_not_loaded_the_stamped_build_fails_the_smoke( repo, reply ):
+def test_a_server_that_has_not_loaded_the_stamped_build_is_deployed_to( repo, reply ):
     runner, state = _stamped( repo, identity=reply ), { "last_promoted_sha" : repo.old }
     vm = vm_of( runner )
-    result, stage, detail = dtp.decide( str( repo ), vm, repo.new, state )
-    assert ( result, stage ) == ( dtp.SMOKE_FAILED, "code identity check" ) and "not recorded as promoted" in detail
-    assert state[ "last_promoted_sha" ] == repo.old and "deploy" not in runner.calls
-    assert [ "code-identity" in name for name in vm.saved ] == [ True ], "what the server said is kept in a file"
+    result, _stage, detail = dtp.decide( str( repo ), vm, repo.new, state )
+    assert result == dtp.PROMOTED and "had not loaded it" in detail
+    assert runner.calls.count( "deploy" ) == 1 and state[ "last_promoted_sha" ] == repo.new
+    assert "code-identity" in vm.saved[ 0 ], "what the server said is kept in a file"
 
 
-def test_a_stale_server_after_a_failed_rollback_stays_a_failed_rollback( repo ):
+def test_a_stale_server_after_a_failed_rollback_is_deployed_to_and_the_debt_is_paid( repo ):
     runner, state = _stamped( repo, identity=_identity( git_sha="0" * 9 ) ), _after_failed_rollback( repo )
-    assert dtp.decide( str( repo ), vm_of( runner ), repo.new, state )[ :2 ] == ( dtp.ROLLBACK_FAIL, "code identity check" )
-    assert state[ dtp.SMOKE_OWED ] is True
+    assert dtp.decide( str( repo ), vm_of( runner ), repo.new, state )[ 0 ] == dtp.PROMOTED
+    assert "deploy" in runner.calls and dtp.SMOKE_OWED not in state
+
+
+def test_a_stale_server_on_a_busy_vm_defers_and_records_nothing( repo ):
+    runner = _stamped( repo, identity=_identity( git_sha="0" * 9 ), **{ "test-server idle" : ( 1, "" ) } )
+    state  = { "last_promoted_sha" : repo.new }
+    assert dtp.decide( str( repo ), vm_of( runner ), repo.new, state )[ :2 ] == ( dtp.DEFERRED, "venue" )
+    assert "deploy" not in runner.calls and "last_promoted_sha" not in state
 
 
 def test_with_no_sha_from_the_server_a_load_after_the_stamp_passes( repo ):
@@ -534,7 +541,7 @@ def test_with_no_sha_from_the_server_a_load_after_the_stamp_passes( repo ):
     assert state[ "last_promoted_sha" ] == repo.new
 
 
-# ── the stored sha equals the tip: the server is still asked ──
+# ── the stored sha equals the tip: a running VM is still asked ──
 
 def test_a_stored_sha_on_a_running_vm_asks_what_the_app_server_loaded( repo ):
     runner, state = _stamped( repo ), { "last_promoted_sha" : repo.new }
@@ -544,13 +551,18 @@ def test_a_stored_sha_on_a_running_vm_asks_what_the_app_server_loaded( repo ):
 
 
 @pytest.mark.parametrize( "record", [ { "git_sha" : "0" * 9 }, { "git_sha" : "unavailable", "imported_at" : "2026-12-16T15:00:00+00:00" } ] )
-def test_a_stored_sha_the_server_has_not_loaded_is_no_longer_recorded_and_the_next_run_smokes( repo, record ):
+def test_a_stored_sha_the_server_has_not_loaded_is_deployed( repo, record ):
+    runner, state = _stamped( repo, identity=_identity( **record ) ), { "last_promoted_sha" : repo.new }
+    assert dtp.decide( str( repo ), vm_of( runner ), repo.new, state )[ 0 ] == dtp.PROMOTED
+    assert runner.calls.count( "deploy" ) == 1 and state[ "last_promoted_sha" ] == repo.new
+
+
+def test_a_stored_sha_with_a_stamp_naming_another_build_is_deployed( repo ):
+    runner = Runner( **{ "vm-status" : ( 0, "RUNNING" ), "run" : ( 0, f"{repo.old} {STAMPED_AT} x\n" ) } )
     state  = { "last_promoted_sha" : repo.new }
-    result, stage, detail = dtp.decide( str( repo ), vm_of( _stamped( repo, identity=_identity( **record ) ) ), repo.new, state )
-    assert ( result, stage ) == ( dtp.SMOKE_FAILED, "code identity check" ) and "no longer recorded" in detail
-    assert "last_promoted_sha" not in state
-    runner = _stamped( repo )
-    assert dtp.decide( str( repo ), vm_of( runner ), repo.new, state )[ 0 ] == dtp.UP_TO_DATE and "preflight post" in runner.calls
+    result, _stage, detail = dtp.decide( str( repo ), vm_of( runner ), repo.new, state )
+    assert result == dtp.PROMOTED and "had not loaded" not in detail
+    assert runner.calls.count( "deploy" ) == 1 and "identity" not in runner.calls
 
 
 def test_a_stored_sha_starts_no_vm_and_says_it_was_not_checked( repo ):
@@ -598,11 +610,11 @@ def test_a_deploy_or_a_smoked_read_settles_an_owed_check( repo, stamp ):
     assert dtp.IDENTITY_OWED not in state
 
 
-def test_the_identity_is_read_from_the_app_port_and_a_failed_smoke_skips_it( repo ):
+def test_the_identity_is_read_from_the_app_port_and_a_loaded_build_that_fails_its_smoke_is_not_redeployed( repo ):
     assert dtp.IDENTITY_COMMAND.endswith( "http://localhost:7999/api/code-identity" )
     runner = _stamped( repo, **{ "preflight post" : ( 1, "" ) } )
-    dtp.decide( str( repo ), vm_of( runner ), repo.new, { } )
-    assert "identity" not in runner.calls
+    assert dtp.decide( str( repo ), vm_of( runner ), repo.new, { } )[ 0 ] == dtp.SMOKE_FAILED
+    assert "deploy" not in runner.calls
 
 
 def test_a_sha_that_cannot_be_read_from_the_vm_is_a_failure_and_the_vm_is_put_back( repo ):
@@ -962,7 +974,7 @@ def test_main_builds_the_vm_and_the_live_store_and_maps_reboot_to_boot( repo, mo
     monkeypatch.setattr( filing, "LiveStore", FakeLive )
     runner = Runner( **{ "vm-status": ( 0, "RUNNING" ), "run": ( 0, repo.new ) } )
     assert dtp.main( [ "--trigger", "reboot", "--owner", "someone" ], environ={ "LUPIN_ROOT": str( repo ) }, runner=runner, now=NOW, config=Config() ) == 0
-    assert len( built ) == 1 and runner.calls == [ "auth", "vm-status", "run", "preflight post", "test-server idle", "identity" ]
+    assert len( built ) == 1 and runner.calls == [ "auth", "vm-status", "run", "identity", "preflight post", "test-server idle" ]
     assert js.read_summary( _folder( repo ) / "job-summary.json" )[ "last_attempt" ][ "trigger" ] == "boot"
 
 
@@ -1499,7 +1511,7 @@ def test_a_login_that_is_not_lapsed_clears_the_wait_and_runs( repo, auth ):
     gate_run( repo, Runner( auth=( 1, "", LAPSED_ERR ) ), Store() )
     runner = Runner( auth=auth, **{ "vm-status": ( 0, "RUNNING" ), "run": ( 0, repo.new + " stamp" ) } )
     assert gate_run( repo, runner, Store(), trigger="hand" ) == 0
-    assert runner.calls == [ "auth", "vm-status", "run", "preflight post", "test-server idle", "identity" ]
+    assert runner.calls == [ "auth", "vm-status", "run", "identity", "preflight post", "test-server idle" ]
     state = job_file( repo, "state.json" )
     assert dtp.WAITING_KEY not in state and state[ "last_result" ] == dtp.UP_TO_DATE
 

@@ -9,21 +9,23 @@ No attempt and no failure is recorded. The run sets `waiting_for_login` in the s
 waiting-for-login. The login check asks again every 5 minutes and starts a run once the login works.
 
 One run goes in this order. It picks the head of the working branch, the branch the main checkout has out
-(`--branch current`). It never guesses one from the wip-* names. A stored last-promoted sha equal to the
-pick starts no VM: a running one is asked only whether its app server has loaded the pick. Otherwise it starts the VM if it is not running and reads the sha the
-VM runs. An equal sha means this job has not seen that build pass a smoke, so it smokes it before storing it. A hand deploy
-or a run killed after its deploy leaves such a build. The app server on :7999 must also report it loaded that sha. A failed smoke stores nothing and deploys nothing. A busy test server on the VM defers the run, and so does a job running on its
-app server. Anything else is a deploy. The VM's seats are warned first, and the app server restarts no sooner than
-RESTART_WARNING_MINUTES after that. The deploy goes through `lupin-vm.sh` deploy, then a short smoke. A failed deploy or smoke rolls back to the sha the VM ran
-before the deploy and files one row. The VM is put back in the power state it was found in.
+(`--branch current`). It never guesses one from the wip-* names. It reads the sha the VM runs, starting the VM if
+needed. A stored last-promoted sha equal to the pick starts no VM, and a VM left off is not checked.
+
+A stamp naming the pick counts only when the app server on :7999 reports it loaded that sha. A loaded pick not yet
+stored is smoked first, and a failed smoke stores and deploys nothing. A hand deploy or a killed run leaves such a
+build. Anything else is a deploy, unless the VM's test server or app server is busy, which defers the run.
+
+The VM's seats are warned first, and the app server restarts no sooner than RESTART_WARNING_MINUTES after that. The
+deploy goes through `lupin-vm.sh` deploy, then a short smoke. A failed deploy or smoke rolls back to the sha the VM
+ran before and files one row. The VM is put back in the power state it was found in.
 
 The smoke is the VM's own post preflight plus a venue-idle read. The preflight covers health on both servers,
 schema at head, the roles and a tester login. The login is checked on the VM from its own secret files. So this
 job holds no credential, passes none on a command line and sends none over the network.
 
 A row is filed only when a person must decide. The cases are a failed promotion, a rollback that also failed and a VM that cannot be reached.
-A lapsed gcloud login on this host is named as that, not as an unreachable VM or a busy one. A failed rollback keeps
-its own name, and its detail adds that the login had lapsed.
+A lapsed gcloud login is named as that, and a failed rollback keeps its own name and adds the lapse to its detail.
 A deploy the VM refused because its tree has local changes is named as that: nothing changed there, so nothing is rolled back.
 Another is a VM that answers and holds no readable sha stamp. A run that finds that is not retried, since only a person can restore the stamp.
 The last case is a VM that stayed behind the branch for STALE_DAYS days. Deferrals count toward those days.
@@ -41,7 +43,6 @@ Exit codes: 0 for promoted, up to date, deferred or skipped; 1 for any failure.
 import argparse
 import datetime
 import fcntl
-import json
 import json
 import os
 import pathlib
@@ -90,7 +91,6 @@ RESTART_WARNING_MINUTES = 2      # Rick, 11 Dec 2026 (row ef5023d9): the VM's se
 VM_ENV         = "cd /mnt/lupin-data/lupin && LUPIN_ROOT=$PWD PYTHONPATH=$PWD/src"      # more settings may follow it, then VM_PYTHON
 VM_PYTHON      = "~/.venv-lupin-mcp/bin/python"
 IDENTITY_COMMAND = "curl -s --max-time 20 http://localhost:7999/api/code-identity"      # what the app server loaded at process start
-IDENTITY_STAGE = "code identity check"
 APP_BUSY_EXIT  = 10      # bounce_busy_probe.py: a job is running
 NOBODY_TO_WARN = "no active sessions to warn"      # bounce_dev_warn.py prints this when no seat is connected
 WARNING_SENT   = "warning sent to"                 # and this once the message is out
@@ -589,9 +589,11 @@ def settle( root, vm, sha, state, found ):
 
     Ensures:
         - returns ( result, stage, detail ); updates state with last_promoted_sha when the VM ends on sha
-        - a VM already on sha is smoked first, since `decide` gets here only when this job has not seen that build pass: a pass is
-          up to date, once the app server is seen to have loaded sha, and clears SMOKE_OWED; a failure stores no sha and deploys nothing, and is rollback-failed when SMOKE_OWED is
-          set, else smoke-failed
+        - a stamp naming sha counts only when the app server has loaded it; otherwise, or when the stamp names another
+          build, sha is deployed as usual, which restarts the server, and it is no longer stored as promoted
+        - a loaded sha already stored as promoted is up to date with no smoke
+        - a loaded sha not stored is smoked first: a pass is up to date and clears SMOKE_OWED; a failure stores no sha and
+          deploys nothing, and is rollback-failed when SMOKE_OWED is set, else smoke-failed
         - a promoted or rolled-back result clears SMOKE_OWED, since each passed a smoke
         - a deploy that saved a patch of the VM's local changes names its path in detail, which the job summary and the printed line carry
         - the switch flips a deploy re-applied, warned about or failed on are named in detail too
@@ -600,15 +602,17 @@ def settle( root, vm, sha, state, found ):
     """
     if found != RUNNING and not vm.start(): return VM_FAILED, "vm-start", f"the instance was {found} and could not be started"
     current = vm.deployed_sha()
-    if current == sha:
-        owed   = state.get( SMOKE_OWED )
+    loaded  = current == sha and vm.has_loaded( sha )
+    if current is not None and not loaded and state.get( "last_promoted_sha" ) == sha: state.pop( "last_promoted_sha" )
+    if loaded:
+        state.pop( IDENTITY_OWED, None )
+        owed = state.get( SMOKE_OWED )
+        if not owed and state.get( "last_promoted_sha" ) == sha: return UP_TO_DATE, None, f"the VM already runs {sha[ :12 ]} (stored); its app server has loaded it"
         failed = vm.smoke()
-        if failed is None and not vm.has_loaded( sha ): failed = IDENTITY_STAGE
         if failed is not None:
             why = "after a failed rollback" if owed else "and this job never saw it pass a smoke"
             return ( ROLLBACK_FAIL if owed else SMOKE_FAILED ), failed, f"{failed} failed on {sha[ :12 ]}, which the VM runs {why}; it is not recorded as promoted"
         state.pop( SMOKE_OWED, None )
-        state.pop( IDENTITY_OWED, None )
         state[ "last_promoted_sha" ] = sha
         return UP_TO_DATE, None, f"the VM already runs {sha[ :12 ]} (read); its smoke passed{' after a failed rollback' if owed else ''}"
     if current is None: return VM_FAILED, "vm-sha", "the sha the VM runs could not be read"
@@ -618,6 +622,7 @@ def settle( root, vm, sha, state, found ):
     if vm.app_busy(): return DEFERRED, "app-busy", f"a job is running on the VM's app server, so {sha[ :12 ]} waits for the next run"
     unwarned = vm.warn_seats()
     result, stage, detail = promote( root, vm, sha, current )
+    if current == sha: detail = f"{detail}; the VM was stamped with it, but its app server had not loaded it"
     if unwarned: detail = f"{detail}; {unwarned}"
     if vm.patches: detail = f"{detail}; the VM had local changes, saved as a patch before the reset: {', '.join( vm.patches )}"
     if vm.flips: detail = f"{detail}; switch flips on the VM: {' | '.join( vm.flips )}"
@@ -647,32 +652,6 @@ def name_login( vm, result, stage, detail ):
     return LOGIN_EXPIRED, stage, f"{fix} ({detail})"
 
 
-def check_stored( vm, sha, state ):
-    """
-    Settle a run whose pick is already stored as promoted.
-
-    Ensures:
-        - a VM that is not running is not started: the result is up-to-date-unchecked, which reads as carried and never
-          clean, and IDENTITY_OWED holds sha until a run finds the VM running
-        - on a running VM, up to date when the app server has loaded sha, and IDENTITY_OWED is cleared
-        - otherwise smoke-failed, and last_promoted_sha is removed, so the next run reads and smokes the VM again
-        - an unreadable power state or stamp is vm-unreachable
-    """
-    note  = f"the VM already runs {sha[ :12 ]} (stored)"
-    vm.sha = sha
-    found = vm.power()
-    if found is None: return name_login( vm, VM_FAILED, "vm-status", "the instance state could not be read" )
-    if found != RUNNING:
-        state[ IDENTITY_OWED ] = sha
-        return UNCHECKED, None, f"{note}; the VM is {found}, so what its app server loaded was not checked and is still owed"
-    if vm.deployed_sha() is None: return name_login( vm, VM_FAILED, "vm-sha", "the sha the VM runs could not be read" )
-    loaded = vm.has_loaded( sha )
-    state.pop( IDENTITY_OWED, None )
-    if loaded: return UP_TO_DATE, None, f"{note}; its app server has loaded it"
-    state.pop( "last_promoted_sha" )
-    return name_login( vm, SMOKE_FAILED, IDENTITY_STAGE, f"{IDENTITY_STAGE} failed on {sha[ :12 ]}: the app server has not loaded it, so it is no longer recorded as promoted" )
-
-
 def decide( root, vm, sha, state ):
     """
     Settle one run for a picked sha.
@@ -682,18 +661,22 @@ def decide( root, vm, sha, state ):
 
     Ensures:
         - returns ( result, stage, detail )
-        - a stored last_promoted_sha equal to sha is settled by `check_stored`, which starts no VM, unless a smoke is owed
+        - a stored last_promoted_sha equal to sha starts no VM, unless a smoke is owed: a VM that is not running is
+          up-to-date-unchecked, reads as carried and never clean, and IDENTITY_OWED holds sha until a run finds it running
         - a stored last_result of rollback-failed sets SMOKE_OWED, so a later run that overwrites that result still owes the smoke
-        - any other case starts the VM when needed and reads the sha it runs; when equal, `settle` smokes it before storing it
+        - any other case starts the VM when needed and reads the sha it runs; `settle` says what a running VM needs
         - a busy or unknown test server defers the run, and so does a job running on the app server
         - the VM's power state is restored before returning, in every case that started it
         - a run stopped by a lapsed gcloud login is named so, by `name_login`
     """
     if state.get( "last_result" ) == ROLLBACK_FAIL: state[ SMOKE_OWED ] = True
-    if not state.get( SMOKE_OWED ) and state.get( "last_promoted_sha" ) == sha: return check_stored( vm, sha, state )
+    stored = not state.get( SMOKE_OWED ) and state.get( "last_promoted_sha" ) == sha
     vm.sha = sha
     found  = vm.power()
     if found is None: return name_login( vm, VM_FAILED, "vm-status", "the instance state could not be read" )
+    if stored and found != RUNNING:
+        state[ IDENTITY_OWED ] = sha
+        return UNCHECKED, None, f"the VM already runs {sha[ :12 ]} (stored); the VM is {found}, so what its app server loaded was not checked and is still owed"
     try:
         return name_login( vm, *settle( root, vm, sha, state, found ) )
     finally:
