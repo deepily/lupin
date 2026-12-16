@@ -138,6 +138,10 @@ class TestGuard:
     def test_each_safe_shape_passes( self, text ):
         assert guard.guard_reason( _yes_no( text ) ) is None
 
+    # Accepted limit, named in the guard's docstring: the next sentence is not read.
+    def test_a_destination_in_the_next_sentence_is_not_seen( self ):
+        assert guard.guard_reason( _yes_no( "Push down. Then to prod?" ) ) is None
+
 
 class TestJudge:
 

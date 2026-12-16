@@ -6,6 +6,9 @@ option labels, and decide runs the same words over an answer before returning it
 abstract and option descriptions are not read, and it is a word list, so this is not a
 complete control.
 
+Known limit: "push back", "push down" and "push aside" are judged one sentence at a time.
+A destination named in the next sentence is not seen ("Push down. Then to prod?").
+
 Design: src/rnd/v0.2.4/2026.11.28-frozen-answer-sheet-design.md
 """
 
