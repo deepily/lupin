@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Narrate a demo video</title>
+    <link rel="stylesheet" href="/static/css/lupin-base.css">
+</head>
+<body>
+    <!-- Row 9cb4f3d7: the page behind a row's Narrate link. OPENING THIS PAGE BUYS NOTHING: it
+         shows where the demo video stands, and only pressing the button asks for speech. -->
+    <main style="max-width: 40rem; margin: 2rem auto; padding: 0 1rem;">
+        <h1>Narrate a demo video</h1>
+        <p id="narrate-error" role="alert" data-testid="narrate-error" hidden></p>
+        <section id="narrate-row" data-testid="narrate-row" hidden>
+            <p><a id="narrate-silent" data-testid="narrate-silent">Silent video</a></p>
+            <p><a id="narrate-narrated" data-testid="narrate-narrated" hidden>Narrated video</a></p>
+            <p id="narrate-state" data-testid="narrate-state"></p>
+            <button type="button" id="narrate-button" data-testid="narrate-button" hidden>Narrate (buys speech)</button>
+            <p id="narrate-result" role="status" data-testid="narrate-result"></p>
+        </section>
+    </main>
+    <script>
+        ( function () {
+            const ROW_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+            const rowId     = new URLSearchParams( window.location.search ).get( "row" );
+            const errorEl   = document.getElementById( "narrate-error" );
+            const button    = document.getElementById( "narrate-button" );
+            const resultEl  = document.getElementById( "narrate-result" );
+
+            function showError( message ) {
+                errorEl.textContent = message;
+                errorEl.hidden      = false;
+            }
+
+            async function refreshToken() {
+                const refresh = localStorage.getItem( "lupin_refresh_token" );
+                if ( !refresh ) return null;
+                const resp = await fetch( "/auth/refresh", {
+                    method  : "POST",
+                    headers : { "Content-Type": "application/json" },
+                    body    : JSON.stringify( { refresh_token: refresh } )
+                } );
+                if ( !resp.ok ) return null;
+                const data = await resp.json();
+                localStorage.setItem( "lupin_access_token",  data.tokens.access_token );
+                localStorage.setItem( "lupin_refresh_token", data.tokens.refresh_token );
+                return data.tokens.access_token;
+            }
+
+            async function authedFetch( url, method ) {
+                const withAuth = ( token ) => ( { method: method, headers: token ? { Authorization: "Bearer " + token } : {} } );
+                let resp = await fetch( url, withAuth( localStorage.getItem( "lupin_access_token" ) ) );
+                if ( resp.status === 401 ) {
+                    const fresh = await refreshToken();
+                    if ( fresh ) resp = await fetch( url, withAuth( fresh ) );
+                }
+                return resp;
+            }
+
+            async function failureText( resp ) {
+                try {
+                    const detail = ( await resp.json() ).detail;
+                    if ( detail ) return typeof detail === "string" ? detail : detail.message || JSON.stringify( detail );
+                } catch ( e ) { /* non-JSON body: the status alone is the message */ }
+                return String( resp.status );
+            }
+
+            // The server sends markdown links; the address is what is inside the parentheses.
+            function hrefOf( markdown ) {
+                return markdown.slice( markdown.indexOf( "](" ) + 2, -1 );
+            }
+
+            function stateText( state ) {
+                if ( state.narrated ) return "Narrated.";
+                if ( state.narrating ) return "Being narrated now. Reload in a minute.";
+                if ( !state.has_narration ) return "No narration has been written for this recording yet.";
+                return "Not narrated yet.";
+            }
+
+            async function load() {
+                if ( !rowId || !ROW_ID_RE.test( rowId ) ) { showError( "This link does not name a full ticket id." ); return; }
+                const resp = await authedFetch( "/api/demo-videos/" + rowId, "GET" );
+                if ( !resp.ok ) { showError( await failureText( resp ) ); return; }
+                const state = await resp.json();
+                if ( !state.found ) { showError( "This ticket has no recorded demo video." ); return; }
+                document.getElementById( "narrate-silent" ).href = hrefOf( state.video_link );
+                if ( state.narrated_link ) {
+                    const narrated = document.getElementById( "narrate-narrated" );
+                    narrated.href   = hrefOf( state.narrated_link );
+                    narrated.hidden = false;
+                }
+                document.getElementById( "narrate-state" ).textContent = stateText( state );
+                button.hidden = !state.has_narration || state.narrated || state.narrating;
+                document.getElementById( "narrate-row" ).hidden = false;
+            }
+
+            button.addEventListener( "click", async () => {
+                button.disabled = true;
+                const resp = await authedFetch( "/api/demo-videos/" + rowId + "/narrate", "POST" );
+                if ( !resp.ok ) {
+                    resultEl.textContent = await failureText( resp );
+                    button.disabled      = false;
+                    return;
+                }
+                resultEl.textContent = "Queued as " + ( await resp.json() ).job_id + ". A card will say when it is ready.";
+            } );
+
+            load();
+        } )();
+    </script>
+</body>
+</html>

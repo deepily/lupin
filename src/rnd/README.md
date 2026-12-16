@@ -374,6 +374,8 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 
 **Code reuse review**: [**Demo video composer (2026-12-15)**](v0.2.6/2026.12.15-demo-video-composer-reuse-review.md) — row `08a8aa8e`. Rulings and outcome lines for the nine new functions.
 
+**Code reuse review**: [**Demo video Narrate job (2026-12-16)**](v0.2.6/2026.12.16-demo-video-narrate-reuse-review.md) — row `9cb4f3d7`. Rulings and outcome lines for the job, its doors and its folder module.
+
 **Code reuse review**: [**The expired queued card (2026-12-14)**](v0.2.6/2026.12.14-expired-card-reuse-review.md) — row `097dd6b7`. Ruling and outcome line for `dropQueuedActionRequired`.
 
 **Code reuse review**: [**An unlisted agy version (2026-12-14)**](v0.2.6/2026.12.14-agy-unknown-version-reuse-review.md) — row `44d9c75d`. The outcome line for the one new definition.

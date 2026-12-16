@@ -1,0 +1,88 @@
+"""
+The demo video doors: where a row's video stands, and the Narrate click.
+
+Reading is open to any caller with a login or an API key. Narrating buys text-to-speech, so it
+takes an admin's login and nothing else.
+"""
+
+import uuid
+from typing import Annotated, Dict
+
+from fastapi import APIRouter, Depends, HTTPException
+
+from cosa.agents.demo_narration import video_folder as folders
+from cosa.rest.routers.approved_jobs import _refuse
+from cosa.rest.auth_middleware import require_admin
+from cosa.rest.middleware.api_key_auth import require_api_key_or_jwt
+from cosa.rest.routers.v2_ask import get_ask_flow
+
+router = APIRouter( prefix="/api/demo-videos", tags=[ "demo-videos" ] )
+
+COMMAND = "agent router go to demo narration"
+
+
+@router.get(
+    "/{row_id}",
+    summary     = "Where a row's demo video stands",
+    description = "Says whether the row has a recording and a narration, and links the silent and narrated videos. "
+                  "Auth: X-API-Key or Bearer JWT."
+)
+def demo_video_status(
+    row_id: uuid.UUID,
+    authenticated_user_id: Annotated[ str, Depends( require_api_key_or_jwt ) ],
+):
+    """
+    Describe the row's demo video from the files on disk.
+
+    Ensures:
+        - returns what video_folder.describe_row returns; a row with no recording is found False, not a 404
+    """
+    return folders.describe_row( str( row_id ) )
+
+
+@router.post(
+    "/{row_id}/narrate",
+    summary     = "Narrate a row's demo video",
+    description = "An admin's click queues one narration job, which buys text-to-speech. Auth: Bearer JWT of an admin."
+)
+def narrate_demo_video(
+    row_id: uuid.UUID,
+    user: Annotated[ Dict, Depends( require_admin ) ],
+    flow = Depends( get_ask_flow ),
+):
+    """
+    Check the folder and queue its narration.
+
+    Requires:
+        - the caller is a signed-in admin
+
+    Ensures:
+        - returns { job_id, status, queue_position } for the queued job
+        - 404 no_video when the row has no recording; 409 no_narration, already_narrated or narrating
+          when there is nothing to buy; 502 queue_failed when the queue refuses
+        - every refusal has the body { detail: { code, message } }
+    """
+    state = folders.describe_row( str( row_id ) )
+    if not state[ "found" ]:
+        raise _refuse( 404, "no_video", "This row has no recorded demo video." )
+    if not state[ "has_narration" ]:
+        raise _refuse( 409, "no_narration", "The recording has no narration.txt yet, so there is nothing to voice." )
+    if state[ "narrated" ]:
+        raise _refuse( 409, "already_narrated", "This video is already narrated; no speech was bought." )
+    if state[ "narrating" ]:
+        raise _refuse( 409, "narrating", "This video is being narrated now." )
+
+    session_id = f"demo-narration-{str( row_id )[ :8 ]}"
+    result     = flow.submit(
+        command      = COMMAND,
+        args         = { "folder": state[ "folder" ], "row_id": str( row_id ) },
+        user_id      = user[ "uid" ],
+        user_email   = user[ "email" ],
+        session_id   = session_id,
+        websocket_id = session_id,
+        speak        = False,
+    )
+    if result.get( "status" ) != "waiting" or not result.get( "job_id" ):
+        print( f"[demo-videos] narrate {row_id} not queued: {result.get( 'status' )!r} {result.get( 'error' ) or result.get( 'route_reason' )}" )
+        raise _refuse( 502, "queue_failed", "The job could not be queued. Nothing was started; press the button again." )
+    return { "job_id": result[ "job_id" ], "status": result[ "status" ], "queue_position": result.get( "queue_position" ) }

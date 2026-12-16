@@ -20,6 +20,7 @@
                 · Owner: <strong id="task-view-owner" data-testid="task-view-owner"></strong>
                 · Status: <strong id="task-view-status" data-testid="task-view-status"></strong>
             </p>
+            <p id="task-view-demo" data-testid="task-view-demo" hidden></p>
             <pre id="task-view-body" data-testid="task-view-body" style="white-space: pre-wrap;"></pre>
         </section>
         <!-- A batch view link (?rows=a,b): one line per row, its status and title. Read-only like the single page. -->
@@ -70,6 +71,18 @@
                 return String( resp.status );
             }
 
+            // A row with a recorded demo video gets one link to the page that shows and narrates it.
+            async function loadDemoVideo() {
+                const resp = await authedGet( "/api/demo-videos/" + encodeURIComponent( rowId ) );
+                if ( !resp.ok || !( await resp.json() ).found ) return;
+                const link = document.createElement( "a" );
+                link.href        = "/app/tasks/narrate?row=" + rowId;
+                link.textContent = "Demo video and Narrate";
+                const line = document.getElementById( "task-view-demo" );
+                line.appendChild( link );
+                line.hidden = false;
+            }
+
             async function loadBatch() {
                 const list = new URLSearchParams( window.location.search ).get( "rows" );
                 const ids  = list ? list.split( "," ) : [];
@@ -104,6 +117,7 @@
                 document.getElementById( "task-view-status" ).textContent   = row.status;
                 document.getElementById( "task-view-body" ).textContent     = row.body || "";
                 rowEl.hidden = false;
+                await loadDemoVideo();
             }
 
             load();
