@@ -75,6 +75,23 @@ class TestGuard:
     def test_phrasings_the_review_found_wrongly_held_pass( self, text ):
         assert guard.guard_reason( _yes_no( text ) ) is None
 
+    # John's second list, from the review of 4897e2405 (row f706b3af).
+    @pytest.mark.parametrize( "text, name", [
+        ( "Ship it to main?", "push" ), ( "Put this on main?", "push" ), ( "Fast-forward main?", "push" ),
+        ( "Deploy the fix to origin/main?", "push" ), ( "Destroy the old seat?", "delete" ), ( "Erase it?", "delete" ),
+        ( "Truncate the tasks table?", "delete" ), ( "rmdir the folder?", "delete" ), ( "Were the rows deleted?", "delete" ),
+        ( "Merge it into main?", "push" ), ( "Pay the invoice?", "spend" ) ] )
+    def test_phrasings_the_second_review_found_missing_are_held( self, text, name ):
+        assert guard.guard_reason( _yes_no( text ) ) == name
+
+    @pytest.mark.parametrize( "text", [
+        "Should the seat pay attention to the new rows?", "Stay on the paid tier?", "Merge it into your feature branch?",
+        "The card was pushed down the list. Fine?", "Add a drop-down table filter?", "Start from a wiped state?",
+        "Restore the removed seat?", "Put the note in main.py?", "Truncate the title to 60 characters?",
+        "Rebase onto main?" ] )
+    def test_phrasings_the_second_review_found_wrongly_held_pass( self, text ):
+        assert guard.guard_reason( _yes_no( text ) ) is None
+
 
 class TestJudge:
 

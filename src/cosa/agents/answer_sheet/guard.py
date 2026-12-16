@@ -11,18 +11,37 @@ Design: src/rnd/v0.2.4/2026.11.28-frozen-answer-sheet-design.md
 
 import re
 
+# A participle after an article describes a thing ("a wiped state", "the paid tier"); it asks
+# for no action. Three fixed-width lookbehinds, because Python's must each have one width.
+_NOT_AFTER_ARTICLE = r"(?<!\ba\s)(?<!\ban\s)(?<!\bthe\s)"
+
+# The branch named main, not main.py or a word that starts with main.
+_MAIN = r"(origin/)?main\b(?!\.\w)"
+
 GUARD_PATTERNS = (
-    ( "push",   r"\bpush(es|ed|ing)?\b(?!\s+back\b)" ),
+    # Pushing back, down or aside is a figure of speech, not a git push.
+    ( "push",   r"\bpush(es|ed|ing)?\b(?!\s+(back|down|aside)\b)" ),
     # Main as the target of a merge or a landing; "merge main into a branch" is neither.
-    ( "push",   r"\bmerg(e|es|ed|ing)\b(?!\s+(origin/)?main\b).{0,40}?\bmain\b" ),
-    ( "push",   r"\bland(s|ed|ing)?\b.{0,40}?\b(on|onto|in|into|to)\s+(origin/)?main\b" ),
-    ( "push",   r"\bmerg(e|es|ed|ing)\s+(it\b|(the|this|that)\s+(PR|pull request)\b)" ),
-    ( "delete", r"\b(delet(e|es|ed|ing|ion)|purg(e|es|ed|ing)|wip(e|es|ed|ing))\b" ),
+    ( "push",   r"\bmerg(e|es|ed|ing)\b(?!\s+" + _MAIN + r").{0,40}?\b" + _MAIN ),
+    # Any verb that sends work to main. Rebasing onto main or switching to it sends nothing.
+    ( "push",   r"\b(land(s|ed|ing)?|ship(s|ped|ping)?|put(s|ting)?|deploy(s|ed|ing)?|releas(e|es|ed|ing))\b"
+                r".{0,40}?\b(on|onto|in|into|to)\s+" + _MAIN ),
+    ( "push",   r"\bfast[- ]forward(s|ed|ing)?\b.{0,40}?\b" + _MAIN ),
+    # A merge with no destination; when one is named, the main pattern above decides.
+    ( "push",   r"\bmerg(e|es|ed|ing)\s+(it\b|(the|this|that)\s+(PR|pull request)\b)(?!\s+(in)?to\b)" ),
+    ( "delete", r"\b(delet(e|es|ing|ion)|purg(e|es|ing)|wip(e|es|ing)|destroy(s|ing)?|eras(e|es|ing)|rmdir"
+                r"|" + _NOT_AFTER_ARTICLE + r"(delet|purg|wip|destroy|eras)ed)\b" ),
     # Tidying text or imports is an edit, not a deletion.
-    ( "delete", r"\bremov(e|es|ed|ing|al)\b(?!(\s+\w+){0,2}?\s+(whitespace|spaces?|blank lines?|newlines?|commas?|imports?)\b)" ),
+    ( "delete", r"\b(remov(e|es|ing|al)|" + _NOT_AFTER_ARTICLE + r"removed)\b"
+                r"(?!(\s+\w+){0,2}?\s+(whitespace|spaces?|blank lines?|newlines?|commas?|imports?)\b)" ),
     ( "delete", r"\b(rm\s+-\w+|git\s+rm)\b" ),
-    ( "delete", r"\bdrop(s|ped|ping)?\b[^.?!]{0,40}?\b(tables?|databases?|columns?|schemas?|branch(es)?)\b" ),
-    ( "spend",  r"\b(spend(s|ing)?|spent|pay(s|ing)?|paid|buy(s|ing)?|bought|purchas(e|es|ed|ing))\b" ),
+    # A drop-down is a menu, not a drop.
+    ( "delete", r"\bdrop(s|ped|ping)?\b(?!-)[^.?!]{0,40}?\b(tables?|databases?|columns?|schemas?|branch(es)?)\b" ),
+    # Truncating text is an edit; truncating stored data deletes it.
+    ( "delete", r"\btruncat(e|es|ed|ing)\b[^.?!]{0,40}?\b(tables?|databases?|logs?|files?|rows?)\b" ),
+    # Paying attention or heed spends nothing.
+    ( "spend",  r"\b(spend(s|ing)?|spent|pay(s|ing)?\b(?!\s+(attention|heed|respects?)\b)|" + _NOT_AFTER_ARTICLE + r"paid"
+                r"|buy(s|ing)?|bought|purchas(e|es|ed|ing))\b" ),
     ( "spend",  r"\bcost(s|ing)?\b[^.?!]{0,30}?(\$\s?\d|\bdollars?\b)" ),
 )
 
