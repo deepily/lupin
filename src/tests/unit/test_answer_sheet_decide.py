@@ -204,9 +204,62 @@ class TestGuard:
 
     @pytest.mark.parametrize( "text", [
         "Document the paid tier?", "Describe the paid plan?", "Explain the paid model?", "Mention the paid add-on?",
-        "Merge these two rows into a release?", "Subscribe to the queue updates?", "Upgrade the parser to v2?" ] )
+        "Merge these two rows into a release?", "Subscribe to the queue topic?", "Upgrade the parser to v2?" ] )
     def test_the_fifth_reviews_safe_shapes_pass( self, text ):
         assert guard.guard_reason( _yes_no( text ) ) is None
+
+
+    # The second review of round 5 (96693c838): everyday asks pass, and a feed that may cost money is held.
+    @pytest.mark.parametrize( "text", [
+        'Upgrade pytest to the latest?',
+        'Upgrade the websocket subscription handler?',
+        'Should the client re-subscribe after reconnect?',
+        'Upgrade Node to the LTS release?',
+        'Upgrade Python to 3.12?',
+        'Upgrade pytest to 8.3.2?',
+        'Upgrade numpy to the newest version?',
+        'Upgrade the dependencies?',
+        'Upgrade pip?',
+        'Subscribe to the job events?',
+        'Subscribe to the queue topic?',
+        'Should the handler unsubscribe on close?',
+        'Does the websocket subscription leak on reconnect?',
+        'Upgrade the connection to a websocket?',
+        'Upgrade Django to v5?',
+        'Upgrade Django to version 5.1?',
+        'Resubscribe after reconnect?',
+        'Subscribe to the event stream?',
+        'Subscribe to notifications?' ] )
+    def test_everyday_asks_pass( self, text ):
+        assert guard.guard_reason( _yes_no( text ) ) is None
+
+    # Held on purpose: nothing in the words shows these three are free.
+    @pytest.mark.parametrize( "text", [
+        'Subscribe the client to job updates?',
+        'Add a subscription for queue events?',
+        'Upgrade to the latest pytest?' ] )
+    def test_three_everyday_asks_stay_held( self, text ):
+        assert guard.guard_reason( _yes_no( text ) ) == "spend"
+
+    @pytest.mark.parametrize( "text", [
+        'Subscribe to the Pro channel?',
+        'Subscribe to the pro-tier updates?',
+        'Subscribe to the paid feed?',
+        'Subscribe to the Bloomberg feed?',
+        'Subscribe to Netflix updates?',
+        'Subscribe to the enterprise data feed?',
+        'Subscribe to the commercial market data stream?',
+        'Subscribe to the $10 feed?',
+        'Subscribe to the premium-data feed?',
+        'Subscribe to the Premium feed for $5?',
+        'Subscribe to the premium feed, okay?',
+        'Subscribe to the feed. It costs 9 bucks.',
+        'Subscribe to Plus.',
+        'Subscribe to the paid newsletter?',
+        'Subscribe to the YouTube channel members tier?',
+        'Subscribe to the queue updates?' ] )
+    def test_a_feed_that_may_cost_money_is_held( self, text ):
+        assert guard.guard_reason( _yes_no( text ) ) == "spend"
 
 
 class TestJudge:

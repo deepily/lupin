@@ -14,6 +14,10 @@ pins:
 - `guard_reason` returns `push`, `delete` or `spend` for an ask the run must refuse, else None.
 - It runs before any model call, from [[answer-sheet-decide]].
 - It reads only question text and option labels, not title, abstract or descriptions.
+- `spend` covers paying and buying, paid plans, upgrades, subscriptions and sign-ups. A keep or stay ask on a paid plan counts too.
+- `push` covers pushes and merges into main or a branch that ships, numbered release branches included.
+- An exemption needs a positive sign the ask is safe, and when unsure the guard holds.
+- Safe: subscribing to events, topics or notifications, and upgrading to a version number or the latest release.
 - [[answer-sheet-decide]] also runs it over each sheet or recommended answer.
 - A held answer becomes the conservative reply.
 

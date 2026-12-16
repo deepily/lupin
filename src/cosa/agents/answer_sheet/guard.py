@@ -64,7 +64,7 @@ _DATA_MERGE = (
 # Subscribing to a stream of messages spends nothing, when that is where the sentence ends
 # and no word before the stream says it is a paid one.
 _SUBSCRIBE_FEED = (
-    r"\s+to\s+(the\s+)?((?!(pro|premium|plus|paid)\b)\w+[ -]){0,2}?(events?|topics?|channels?|updates|notifications|stream|feed)" + _END
+    r"\s+to\s+(the\s+)?((?!(pro|premium|plus|paid)\b)\w+[ -]){0,2}?(events?|topics?|notifications|event\s+stream)" + _END
 )
 
 # The only texts where "paid" asks for no spend: the whole text names a paid thing, or says
@@ -103,12 +103,12 @@ GUARD_PATTERNS = (
     # An upgrade with a price, a plan or a product. Only a version number ("to Python 3.12") is safe after "to".
     ( "spend",  r"\bupgrad(e|es|ed|ing)\b[^.?!]{0,40}?"
                 r"(\$\s?\d|\u20ac|\b(usd|eur|euros?|dollars?|plan|tier|account|license)\b)" ),
-    ( "spend",  r"\bupgrad(e|es|ed|ing)\b[^.?!]{0,40}?\bto\b(?!\s+(\w+\s+)?(v\d+|\d+\.\d+)(\.\d+)*" + _END + r")" ),
-    ( "spend",  r"\bsubscriptions?\b" ),
+    ( "spend",  r"\bupgrad(e|es|ed|ing)\b[^.?!]{0,40}?\bto\b(?!\s+(\w+\s+)?(v\d+|\d+\.\d+)(\.\d+)*" + _END + r"|\s+(the\s+)?(latest|newest|current|LTS)(\s+(LTS|stable))?(\s+(version|release))?" + _END + r"|\s+(a\s+)?websockets?" + _END + r")" ),
+    ( "spend",  r"(?<!\bwebsocket\s)(?<!\bws\s)(?<!\bevent\s)(?<!\btopic\s)(?<!\bqueue\s)(?<!\bgraphql\s)\bsubscriptions?\b" ),
     ( "spend",  r"\bsign(s|ed|ing)?[\s-]?up\b[^.?!]{0,40}?\b(plan|tier|pro|premium|plus)\b" ),
     # Keeping or staying on a named paid plan; "paid" itself is read by the pattern above.
     ( "spend",  r"\b(keep(s|ing)?|kept|(stay|remain)(s|ed|ing)?\s+on)\b[^.?!]{0,30}?\b(pro|premium|plus)\s+(plan|tier|version|account|add-on)\b" ),
-    ( "spend",  r"\bsubscri(be|bes|bed|bing)\b(?!" + _SUBSCRIBE_FEED + r")" ),
+    ( "spend",  r"(\bre-?|\b)subscri(be|bes|bed|bing)\b(?!" + _SUBSCRIBE_FEED + r"|\s+(after|on)\s+(a\s+|the\s+)?reconnect(ion|s)?" + _END + r")" ),
     ( "spend",  r"\bcost(s|ing)?\b[^.?!]{0,30}?(\$\s?\d|\bdollars?\b)" ),
 )
 
