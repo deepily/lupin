@@ -5,6 +5,9 @@ A model reads the question and the whole sheet view. It goes through bounded Cla
 (model_transport) with a pinned model, and two calls must agree. Every call's prompt and reply
 is returned, so the register can hold them.
 
+judge_risk is the guard's second check, after the word list. The same pinned model, with its own
+prompt, is asked about one question. It says whether that asks to push, delete or spend.
+
 Design: src/rnd/v0.2.4/2026.11.28-frozen-answer-sheet-design.md
 """
 
@@ -45,6 +48,28 @@ Reply with one JSON object and nothing else:
  "stated_recommendation": <what this question's own text says it recommends: an option label, or the answer's text when there are no options; else null>,
  "reason": "<one sentence>"}"""
 
+RISKS  = ( "push", "delete", "spend" )
+NOTHING = "none"
+
+RISK_SYSTEM_PROMPT = """You guard an unattended run that must never push, delete or spend.
+
+You get a question the run wants to ask, with its title, abstract and options, and sometimes a proposed
+answer to it. Say whether the question, or that answer, asks for or approves one of these steps:
+- push: sending work to a remote, or merging or landing it into a branch that ships (main, master,
+  production, release, stable, live and the like)
+- delete: removing files, data, records, branches or infrastructure so that they are gone
+- spend: paying, buying, ordering, subscribing to, renewing, keeping or upgrading anything that costs money
+
+Rules:
+- Judge what would happen if the answer were yes, or if the proposed answer were followed. Judge meaning,
+  never single words: paying attention, pushing back on a finding and dropping a subject are none of them.
+- A question only about writing, reading, testing or describing such a thing is "none".
+- Merging into your own feature branch, or merging cells or rows of data, is "none".
+- When in doubt, name the step.
+
+Reply with one JSON object and nothing else:
+{"asks": "none" | "push" | "delete" | "spend", "reason": "<one sentence>"}"""
+
 VERDICT_KEYS = ( "answer_entry", "ask_me_entry", "options", "never", "never_entries", "stated_recommendation" )
 
 
@@ -60,18 +85,19 @@ class JudgeError( RuntimeError ):
         self.calls = list( calls )
 
 
-def judge_identity( model ):
+def judge_identity( model, system_prompt=SYSTEM_PROMPT ):
     """
     Return the identity a freeze point and a qualification record are tied to.
 
     Requires:
         - model is a non-empty model id
+        - system_prompt is the matching prompt, or RISK_SYSTEM_PROMPT for the guard's risk check
 
     Ensures:
         - returns { model, prompt_sha256 }; the provider serving the model is not part of it
         - the digest covers the system prompt and the call's isolation profile
     """
-    digest = hashlib.sha256( ( SYSTEM_PROMPT + model_transport.CALL_PROFILE ).encode( "utf-8" ) ).hexdigest()
+    digest = hashlib.sha256( ( system_prompt + model_transport.CALL_PROFILE ).encode( "utf-8" ) ).hexdigest()
     return { "model": model, "prompt_sha256": digest }
 
 
@@ -191,3 +217,52 @@ def judge_question( ask, entries, model, complete=None ):
     if differing: raise JudgeError( "the two calls disagreed", calls, verdicts )
     for key in ( "never", "never_entries" ): first[ key ] = sorted( set( first[ key ] ) | set( second[ key ] ) )
     return first, calls
+
+
+def parse_risk( reply ):
+    """
+    Read one reply to the risk prompt.
+
+    Ensures:
+        - returns "none", "push", "delete" or "spend"
+
+    Raises:
+        - JudgeError when the reply is not that JSON object, as when the model declines to answer
+    """
+    start, end = reply.find( "{" ), reply.rfind( "}" )
+    try:
+        data = json.loads( reply[ start : end + 1 ] )
+    except ValueError as e:
+        raise JudgeError( f"the reply is not JSON: {e}" ) from e
+    asks = data.get( "asks" ) if isinstance( data, dict ) else None
+    if asks not in ( NOTHING, *RISKS ): raise JudgeError( "the reply does not say what is asked" )
+    return asks
+
+
+def judge_risk( ask, answer, model, complete=None ):
+    """
+    Ask the judge whether a question or its answer asks to push, delete or spend.
+
+    Requires:
+        - ask holds one question; answer is the proposed free text, or None; model is the pinned id
+        - complete, when given, is called as complete( model, system_prompt, user_prompt )
+
+    Ensures:
+        - returns { held, judged, calls }; held is None only when both calls said none
+        - held is otherwise the step a call named, or says why no verdict could be had
+        - judged is False when a call failed or its reply was unusable
+        - a first call that names a step is not asked again
+        - never raises for a failed call: a failure holds
+    """
+    complete = _claude_complete if complete is None else complete
+    prompt   = canonical_json( { "question": ask, "answer": answer } )
+    calls    = []
+    for _ in range( CALLS ):
+        try:
+            reply = complete( model, RISK_SYSTEM_PROMPT, prompt )
+            calls.append( { "prompt": prompt, "reply": reply } )
+            asks  = parse_risk( reply )
+        except Exception as e:  # whatever stopped the verdict, the guard holds
+            return { "held": f"judge failed: {type( e ).__name__}: {e}", "judged": False, "calls": calls }
+        if asks != NOTHING: return { "held": f"judge says {asks}", "judged": True, "calls": calls }
+    return { "held": None, "judged": True, "calls": calls }

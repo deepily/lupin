@@ -4,8 +4,8 @@ pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.agents.answer_sheet.decide.sheet_view@dec676129f
   - cosa.agents.answer_sheet.decide.recommended@6052f4a231
-  - cosa.agents.answer_sheet.decide.fallback_decision@148c07ae1e
-  - cosa.agents.answer_sheet.decide.decide@3919544061
+  - cosa.agents.answer_sheet.decide.fallback_decision@0739e3ffe4
+  - cosa.agents.answer_sheet.decide.decide@d3d446921d
 ---
 # Answer sheet: deciding a reply
 
@@ -13,6 +13,8 @@ pins:
 
 ## What it does
 - A guarded ask ([[answer-sheet-guard]]) is refused whole.
+- Once qualified, the judge's risk check also refuses an ask, and withholds a free-text answer it holds.
+- `fallback_decision` runs that check too when it is given the run's settings.
 - An unqualified judge is not called; `fallback_decision` then takes each recommendation.
 - `sheet_view` gives the profile's freeze point, or every entry in force for a learning run with none.
 - It refuses a measured run with no freeze point, and a freeze point cut for another judge.

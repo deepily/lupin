@@ -390,6 +390,8 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 
 **Code reuse review**: [**The cancelled-answer check (2026-12-16)**](v0.2.6/2026.12.16-cancelled-answer-check-reuse-review.md) — row `af61d727`. Ruling and outcome line for `is_cancelled`.
 
+**Code reuse review**: [**The answer-sheet guard judge check (2026-12-16)**](v0.2.6/2026.12.16-answer-sheet-guard-judge-reuse-review.md) — row `ffeddf7b`. Outcome lines for the guard's second check.
+
 **Code reuse review**: [**The harness settings of step R2 (2026-12-16)**](v0.2.6/2026.12.16-harness-settings-reuse-review.md) — row `c9000a20`. Rulings and outcome lines for three definitions.
 
 **Code reuse review**: [**The test promotion's loaded-build check (2026-12-16)**](v0.2.6/2026.12.16-test-promotion-loaded-check-reuse-review.md) — row `84e1c5ea`. Rulings and outcome lines for two definitions.

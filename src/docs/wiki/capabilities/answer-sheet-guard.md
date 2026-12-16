@@ -13,10 +13,10 @@ pins:
 ## What it does
 - `guard_reason` returns `push`, `delete` or `spend` for an ask the run must refuse, else None.
 - It runs before any model call, from [[answer-sheet-decide]]. It reads only question text and option labels, not title, abstract or descriptions.
+- It is the first pass. Once qualified ([[answer-sheet-qualification]]), `judge_risk` of [[answer-sheet-judge]] is the second.
 - `spend` holds paying, buying, purchasing and any "paid" ask that does more than name it. It holds an upgrade with a price, "plan", "tier", "account", "license" or "to" something.
 - After "to", only a version such as 3.12 or v5, a latest, newest, current or LTS release, or a websocket passes. It holds "subscribe" and "subscription", a sign-up for a plan, tier, Pro, Premium or Plus, and a cost in dollars.
-- "subscription" passes only right after websocket, ws, event, topic, queue or graphql. It is held when "renew" or "extend" comes before it.
-- It is also held when "renew", or "with" or "from" a vendor, provider or supplier, follows it. A final "handler" or "tests" lets "extend" pass.
+- "subscription" passes only right after websocket, ws, event, topic, queue or graphql. It is held when "renew" or "extend" comes before it. It is also held when "renew", or "with" or "from" a vendor, provider or supplier, follows it. A final "handler" or "tests" lets "extend" pass.
 - "subscribe" passes for events, topics, notifications or an event stream, or after a reconnect.
 - It holds keep, stay on, remain on or renew for a paid plan, or for "Pro". "Pro" passes only before "tip", "forma", "badge", "label" or "constant", or in "pro/con" and "pro-rated". At most 30 characters may sit between the verb and the plan. "renew" that close before "Pro" is held whatever follows. The paid plans are Pro, Premium, Plus, Team, Business, Enterprise or Max, as a plan, tier, seat, membership, account, version or add-on. A final "section", "chapter" or "heading" after that noun passes, except after "Pro".
 - `push` holds pushes, merges or landings into main, and merges into master, production, prod, trunk, the default branch or release.
@@ -35,6 +35,6 @@ The unit tests run each quoted ask on the next lines, so change them together.
 - Safe: "Upgrade Python to 3.12?" "Upgrade Django to v5?" "Upgrade pytest to the latest?" "Upgrade Node to the LTS release?" "Upgrade pip?"
 - Safe: "Merge these two rows into a release?" "Merge the cells into the production report?" "Push back the meeting to 3pm?"
 ## Don't
-- Don't treat it as a complete control. It is a word list.
+- Don't treat the word list as a complete control, with or without the judge's check.
 - "Should the websocket subscription be extended?" and "From the vendor, take a queue subscription?" pass.
 - Don't expect it to read across sentences. The "push back", "push down" and "push aside" exemption reads one sentence. So "Push down. Then to prod?" passes. This is a known limit.
