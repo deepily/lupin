@@ -155,7 +155,7 @@ class DemoNarrationJob( AgenticJobBase ):
 
         link = folders.view_link( directory, folders.NARRATED_NAME, "Narrated video" )
         # Relative to io/, the form the done card's link and the io file door take.
-        narrated_rel = f"demo-videos/{folders.relative_name( directory )}/{folders.NARRATED_NAME}"
+        narrated_rel = f"{folders.DEMO_DIR.removeprefix( 'io/' )}/{folders.relative_name( directory )}/{folders.NARRATED_NAME}"
         self.artifacts[ "video_path" ]  = narrated_rel
         self.artifacts[ "report_path" ] = narrated_rel
         note = f"Narrated demo video: {link}"
