@@ -17,7 +17,9 @@ ROW = "9cb4f3d7-b075-4cf5-a9c5-5cc2dd657fd6"
 
 @pytest.fixture
 def folder( tmp_path, monkeypatch ):
-    monkeypatch.setattr( folders.cu, "get_project_root", lambda: str( tmp_path ) )
+    # Only the videos root moves: the project root must stay real, or the INI file cannot be read.
+    root = ( tmp_path / "io/demo-videos" ).resolve()
+    monkeypatch.setattr( folders, "demo_root", lambda project_root=None: root )
     directory = tmp_path / "io/demo-videos/v1/9cb4f3d7"
     directory.mkdir( parents=True )
     ( directory / "video.webm" ).write_text( "x" )
