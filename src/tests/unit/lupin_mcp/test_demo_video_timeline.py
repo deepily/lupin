@@ -4,6 +4,7 @@ import json
 import types
 
 import pytest
+from playwright.sync_api import _generated as playwright_api
 
 from lupin_mcp.demo_video import timeline as mod
 
@@ -83,10 +84,10 @@ def test_recording_refuses_a_missing_method_and_restores_the_others():
 
 
 def test_recording_defaults_to_the_playwright_methods():
-    original = mod.playwright_api.Page.goto
+    original = playwright_api.Page.goto
     with mod.recording_actions( mod.ActionTimeline() ):
-        assert mod.playwright_api.Page.goto is not original
-    assert mod.playwright_api.Page.goto is original
+        assert playwright_api.Page.goto is not original
+    assert playwright_api.Page.goto is original
 
 
 def fake_request( folder, names=( "page", ) ):
@@ -114,3 +115,14 @@ def test_a_recorded_test_writes_its_timeline_beside_the_video( tmp_path ):
     data = json.loads( ( tmp_path / "out" / "timeline.json" ).read_text() )
     assert data == { "test": "t.py::test_x", "last_action_seconds": 0, "actions": [] }
     assert request.asked == [ "page", "output_path" ]
+
+
+def test_action_targets_lists_the_methods_of_the_classes_it_is_given():
+    api = types.SimpleNamespace()
+    for class_name, names in mod.ACTION_METHODS.items():
+        setattr( api, class_name, type( class_name, (), { name: None for name in names } ) )
+    for class_name in mod.ASSERTION_CLASSES:
+        setattr( api, class_name, type( class_name, (), { "to_be": None, "not_to_be": None, "other": None } ) )
+    pairs = mod.action_targets( api )
+    assert ( api.Page, "goto" ) in pairs
+    assert [ name for cls, name in pairs if cls.__name__ in mod.ASSERTION_CLASSES ] == [ "to_be", "not_to_be" ] * len( mod.ASSERTION_CLASSES )

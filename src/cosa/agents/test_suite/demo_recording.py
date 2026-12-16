@@ -1,7 +1,8 @@
 """
 Record a silent demo video of the E2E test that proves a P0 or P1 UI fix.
 
-A submit asks by naming the task row and its priority in env_vars. The job then records
+A submit asks by naming the task row in env_vars. The job reads that row's priority from the
+task store itself, then records
 into a throwaway folder under io/playwright-output. It then copies the one video and its
 action timeline to io/demo-videos/<release>/<row8>/. The seat adds narration.txt there.
 """
@@ -12,17 +13,19 @@ import re
 import shutil
 from dataclasses import dataclass
 
+from lupin_cli.claude_code.hooks.lib import task_store_client
 from lupin_mcp.demo_video.timeline import TIMELINE_ENV, TIMELINE_NAME
 
 ENV_PREFIX       = "LUPIN_TEST_DEMO_"
 ROW_ENV          = "LUPIN_TEST_DEMO_VIDEO_ROW"
-PRIORITY_ENV     = "LUPIN_TEST_DEMO_VIDEO_PRIORITY"
 RECORDED_PRIORITIES = ( "P0", "P1" )
 RECORDED_SUITES  = ( "e2e", "e2e_a", "e2e_b", "pytest_direct" )
 
 ENABLED_KEY      = "demo video record enabled"
 RELEASE_KEY      = "demo video release"
 TAIL_KEY         = "demo video tail seconds"
+STORE_URL_KEY    = "demo video task store url"
+STORE_TIMEOUT    = 5.0
 
 CAPTURE_ROOT     = "io/playwright-output"
 TARGET_ROOT      = "io/demo-videos"
@@ -44,6 +47,27 @@ class DemoRecordingPlan:
     target_dir   : str
 
 
+def read_row_priority( store_url, row_id, project_root ):
+    """
+    Read a row's priority from the task store.
+
+    Requires:
+        - row_id is a full UUID, project_root holds the hook-writer key file
+
+    Ensures:
+        - returns ( priority, None ), or ( None, reason ) when the store could not be read
+        - never raises, so an unreachable store only means no recording
+    """
+    settings = { "api_base_url": store_url, "timeout_seconds": STORE_TIMEOUT }
+    try:
+        ok, status, body = task_store_client.get_task(
+            settings, task_store_client.read_api_key( { "LUPIN_ROOT": project_root } ), row_id )
+    except ValueError as error:
+        return None, f"the task store address is unusable: {error}"
+    if not ok: return None, f"the task store could not be read ({status}: {body.get( 'error', body.get( 'detail' ) )})"
+    return body.get( "priority" ), None
+
+
 def plan_recording( env_vars, config_mgr, job_id, project_root ):
     """
     Decide whether this job records a demo video.
@@ -63,9 +87,10 @@ def plan_recording( env_vars, config_mgr, job_id, project_root ):
         return None, f"'{ENABLED_KEY}' is off on this server"
     if not ROW_ID_RE.fullmatch( row_id ):
         return None, f"{ROW_ENV} must be the row's full id, got {row_id!r}"
-    priority = env_vars.get( PRIORITY_ENV )
+    priority, problem = read_row_priority( config_mgr.get( STORE_URL_KEY, default="" ), row_id, project_root )
+    if problem: return None, problem
     if priority not in RECORDED_PRIORITIES:
-        return None, f"only P0 and P1 fixes are recorded; {PRIORITY_ENV} is {priority!r}"
+        return None, f"only P0 and P1 fixes are recorded; this row is {priority!r}"
     release = config_mgr.get( RELEASE_KEY, default="" )
     if not RELEASE_RE.fullmatch( release ):
         return None, f"'{RELEASE_KEY}' is not a folder name: {release!r}"

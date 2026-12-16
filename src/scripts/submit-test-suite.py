@@ -116,7 +116,7 @@ def demo_video_env( row_id ):
         - LUPIN_ROOT holds the hook-writer key file the task store accepts
 
     Ensures:
-        - returns the row id and the priority the task store holds for it
+        - returns the row id only; the job reads the priority from the store again
 
     Raises:
         - ValueError when the store cannot be read, or the row is not P0 or P1
@@ -127,7 +127,7 @@ def demo_video_env( row_id ):
         raise ValueError( f"--demo-video-row: the task store answered {status}: {body}" )
     if body.get( "priority" ) not in demo_recording.RECORDED_PRIORITIES:
         raise ValueError( f"--demo-video-row: only P0 and P1 fixes are recorded; this row is {body.get( 'priority' )}" )
-    return { demo_recording.ROW_ENV: body[ "id" ], demo_recording.PRIORITY_ENV: body[ "priority" ] }
+    return { demo_recording.ROW_ENV: body[ "id" ] }
 
 
 def build_payload( args ):

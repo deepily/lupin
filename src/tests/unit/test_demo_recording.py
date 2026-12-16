@@ -10,6 +10,8 @@ import configparser
 import importlib.util
 import json
 import os
+import subprocess
+import sys
 from unittest.mock import AsyncMock
 
 import pytest
@@ -19,12 +21,25 @@ from cosa.agents.test_suite import job as job_mod
 from lupin_cli.claude_code.hooks.lib import task_store_client
 
 ROW  = "4aa1c6a2-674f-4a1f-9939-f17f7f894920"
-ENV  = { demo.ROW_ENV: ROW, demo.PRIORITY_ENV: "P1" }
+ENV  = { demo.ROW_ENV: ROW }
+
+
+@pytest.fixture( autouse=True )
+def store( monkeypatch ):
+    """Stand in for the task store's HTTP call; every test reads this answer, never a server."""
+    state = { "answer": ( True, 200, { "id": ROW, "priority": "P1" } ) }
+
+    def fake_request( method, url, api_key, timeout, body=None ):
+        state[ "asked" ] = ( method, url )
+        return state[ "answer" ]
+
+    monkeypatch.setattr( task_store_client, "_request", fake_request )
+    return state
 
 
 class Config:
     def __init__( self, **values ):
-        self.values = { demo.ENABLED_KEY: True, demo.RELEASE_KEY: "v9", demo.TAIL_KEY: 2.0, **values }
+        self.values = { demo.STORE_URL_KEY: "http://store:7999", demo.ENABLED_KEY: True, demo.RELEASE_KEY: "v9", demo.TAIL_KEY: 2.0, **values }
 
     def get( self, key, default=None, return_type="string" ):
         return self.values.get( key, default )
@@ -65,8 +80,6 @@ def test_a_plan_names_the_capture_and_target_folders( tmp_path ):
     ( {}, Config(), None ),
     ( ENV, Config( **{ demo.ENABLED_KEY: False } ), "is off" ),
     ( { **ENV, demo.ROW_ENV: "../4aa1c6a2" }, Config(), "full id" ),
-    ( { **ENV, demo.PRIORITY_ENV: "P2" }, Config(), "only P0 and P1" ),
-    ( { demo.ROW_ENV: ROW }, Config(), "only P0 and P1" ),
     ( ENV, Config( **{ demo.RELEASE_KEY: "../x" } ), "folder name" ),
 ] )
 def test_nothing_is_recorded_without_the_switch_a_row_and_a_high_priority( tmp_path, env, config, reason ):
@@ -265,22 +278,10 @@ def load_submit_script():
     return mod
 
 
-@pytest.fixture
-def store( monkeypatch ):
-    state = { "answer": ( True, 200, { "id": ROW, "priority": "P0" } ) }
-
-    def fake_request( method, url, api_key, timeout, body=None ):
-        state[ "asked" ] = ( method, url )
-        return state[ "answer" ]
-
-    monkeypatch.setattr( task_store_client, "_request", fake_request )
-    return state
-
-
 def test_the_submit_takes_the_priority_from_the_task_store( store ):
     sts     = load_submit_script()
     payload = sts.build_payload( sts.parse_args( [ "--test-types", "e2e", "--demo-video-row", "4aa1c6a2" ] ) )
-    assert payload[ "args" ][ "env_vars" ] == { demo.ROW_ENV: ROW, demo.PRIORITY_ENV: "P0" }
+    assert payload[ "args" ][ "env_vars" ] == { demo.ROW_ENV: ROW }
     assert store[ "asked" ][ 0 ] == "GET" and store[ "asked" ][ 1 ].endswith( "/api/tasks/4aa1c6a2" )
 
 
@@ -301,7 +302,7 @@ def test_a_full_uuid_with_junk_after_it_is_not_a_row_id( tmp_path, junk ):
     assert plan is None and "full id" in said
 
 
-@pytest.mark.parametrize( "name", [ demo.ROW_ENV, demo.PRIORITY_ENV, demo.TIMELINE_ENV, "LUPIN_TEST_DEMO_NEW" ] )
+@pytest.mark.parametrize( "name", [ demo.ROW_ENV, demo.TIMELINE_ENV, "LUPIN_TEST_DEMO_NEW" ] )
 def test_the_env_option_cannot_set_a_demo_recording_name( capsys, name ):
     sts = load_submit_script()
     assert sts.main( [ "--test-types", "e2e", "--env", f"{name}=P0" ] ) == 1
@@ -310,3 +311,33 @@ def test_the_env_option_cannot_set_a_demo_recording_name( capsys, name ):
 
 def test_a_caller_cannot_turn_the_action_timeline_on():
     assert job_mod.TestSuiteJob._filter_env_vars( { demo.TIMELINE_ENV: "1", **ENV } ) == ENV
+
+
+def test_the_job_asks_the_store_and_ignores_a_priority_the_caller_sends( tmp_path, store ):
+    store[ "answer" ] = ( True, 200, { "id": ROW, "priority": "P2" } )
+    plan, said = demo.plan_recording( { **ENV, "LUPIN_TEST_DEMO_VIDEO_PRIORITY": "P0" }, Config(), "ts-1", str( tmp_path ) )
+    assert plan is None and "this row is 'P2'" in said
+    assert store[ "asked" ] == ( "GET", f"http://store:7999/api/tasks/{ROW}" )
+
+
+@pytest.mark.parametrize( "answer, message", [
+    ( ( False, None, { "error": "URLError: refused" } ), "None: URLError: refused" ),
+    ( ( False, 404, { "detail": "not found" } ), "404: not found" ),
+] )
+def test_an_unreadable_store_records_nothing( tmp_path, store, answer, message ):
+    store[ "answer" ] = answer
+    plan, said = demo.plan_recording( ENV, Config(), "ts-1", str( tmp_path ) )
+    assert plan is None and message in said
+
+
+def test_a_missing_store_address_records_nothing_and_does_not_raise( tmp_path, monkeypatch ):
+    monkeypatch.undo()
+    plan, said = demo.plan_recording( ENV, Config( **{ demo.STORE_URL_KEY: "" } ), "ts-1", str( tmp_path ) )
+    assert plan is None and "address is unusable" in said
+
+
+def test_importing_the_job_does_not_load_playwright():
+    code = "import sys, cosa.agents.test_suite.demo_recording, lupin_mcp.demo_video.timeline; print( 'playwright' in sys.modules )"
+    env  = { **os.environ, "PYTHONPATH": os.path.join( job_mod.cu.get_project_root(), "src" ) }
+    run  = subprocess.run( [ sys.executable, "-c", code ], env=env, capture_output=True, text=True, timeout=60, check=True )
+    assert run.stdout.strip().endswith( "False" )

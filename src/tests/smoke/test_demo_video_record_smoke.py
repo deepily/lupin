@@ -39,12 +39,13 @@ def test_the_button_says_done( page ):
 
 class Config:
     def get( self, key, default=None, return_type="string" ):
-        return { demo.ENABLED_KEY: True, demo.RELEASE_KEY: "smoke", demo.TAIL_KEY: 1.5 }[ key ]
+        return { demo.STORE_URL_KEY: "http://unused", demo.ENABLED_KEY: True, demo.RELEASE_KEY: "smoke", demo.TAIL_KEY: 1.5 }[ key ]
 
 
-def test_a_real_recording_is_kept_with_its_timeline( tmp_path ):
+def test_a_real_recording_is_kept_with_its_timeline( tmp_path, monkeypatch ):
     if shutil.which( "ffmpeg" ) is None: pytest.skip( "ffmpeg is not installed" )
-    env_vars     = { demo.ROW_ENV: ROW, demo.PRIORITY_ENV: "P1" }
+    monkeypatch.setattr( demo, "read_row_priority", lambda url, row_id, root: ( "P1", None ) )
+    env_vars     = { demo.ROW_ENV: ROW }
     plan, reason = demo.plan_recording( env_vars, Config(), "ts-smoke", str( tmp_path ) )
     assert reason is None
 

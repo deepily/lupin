@@ -11,8 +11,6 @@ import os
 import time
 import functools
 
-from playwright.sync_api import _generated as playwright_api
-
 # Set by the test-suite job for a recording run; nothing else turns the timeline on.
 TIMELINE_ENV  = "LUPIN_TEST_DEMO_TIMELINE"
 TIMELINE_NAME = "timeline.json"
@@ -102,16 +100,19 @@ def describe_target( class_name, method_name, instance, args ):
     return ""
 
 
-def action_targets( api=playwright_api ):
+def action_targets( api=None ):
     """
     List the Playwright methods the timeline watches.
 
     Requires:
-        - api holds the classes named in ACTION_METHODS and ASSERTION_CLASSES
+        - api is None for Playwright's own classes, or holds those named in ACTION_METHODS and ASSERTION_CLASSES
 
     Ensures:
         - returns ( class, method name ) pairs, the assertion classes' every to_ and not_to_ check included
     """
+    if api is None:
+        # Imported here: the job imports this module, and must not load Playwright to read a switch.
+        from playwright.sync_api import _generated as api
     pairs = [ ( getattr( api, class_name ), name ) for class_name, names in ACTION_METHODS.items() for name in names ]
     for class_name in ASSERTION_CLASSES:
         cls = getattr( api, class_name )
