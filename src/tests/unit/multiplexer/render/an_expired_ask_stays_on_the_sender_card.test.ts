@@ -23,13 +23,13 @@ before( () => {
 const SEAT = "claude.code@lupin.deepily.ai#aaaaaaaa";
 const tick = (): Promise<void> => new Promise( ( resolve ) => setTimeout( resolve, 0 ) );
 
-function assemble( refuse = false ) {
+function assemble( refuse: boolean | Promise<never> = false ) {
   const bus   = createEventBusForTesting();
   const posts : Array<{ path: string; body: unknown }> = [];
   const stores = createStores( {
     eventBus : bus,
     storage  : createStorageServiceForTesting( bus, new InMemoryStorage() ),
-    api      : { post : async ( path: string, body: unknown ) => { posts.push( { path, body } ); if ( refuse ) throw new Error( "grace period exceeded" ); return { ok : true }; }, get : async <T,>() => ( {} as T ) },
+    api      : { post : async ( path: string, body: unknown ) => { posts.push( { path, body } ); if ( refuse === true ) throw new Error( "grace period exceeded" ); if ( refuse ) await refuse; return { ok : true }; }, get : async <T,>() => ( {} as T ) },
     audioContextFactory : () => { throw new Error( "no audio in this test" ); },
   } as unknown as Parameters<typeof createStores>[0] );
   const root  = document.createElement( "section" );
@@ -149,4 +149,23 @@ test( "refused typed text on an ask with no default says none applied", async ( 
   await tick();
   await tick();
   assert.equal( replyText( ui ), "[Default: none] (typed text not delivered: blue)" );
+} );
+
+test( "a Send still in flight at expiry and then refused shows the default the server applied", async () => {
+  let reject!: ( err: Error ) => void;
+  const ui = assemble( new Promise<never>( ( _resolve, fail ) => { reject = fail; } ) );
+  ui.ask( { response_type : "open_ended", response_default : "red" } );
+  const input = ui.pane.querySelector<HTMLInputElement>( "[data-draft='response']" )!;
+  input.value = "blue";
+  input.dispatchEvent( new Event( "input", { bubbles : true } ) );
+  ui.pane.querySelector<HTMLButtonElement>( ".action-required-btn-submit" )!.click();
+  ui.expire();
+  await tick();
+  assert.equal( replyText( ui ), "[Default: blue]", "the answer is still in flight" );
+  reject( new Error( "grace period exceeded" ) );
+  await tick();
+  await tick();
+  assert.equal( replyText( ui ), "[Default: red] (typed text not delivered: blue)" );
+  assert.equal( ui.stores.notifications.history()[ 0 ]?.expired_default, "red" );
+  assert.equal( ui.posts.length, 1, "the in-flight answer is not sent twice" );
 } );

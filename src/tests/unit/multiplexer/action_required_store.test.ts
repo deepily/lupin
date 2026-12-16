@@ -883,7 +883,7 @@ test("bcf15f08: the store's surface is UNCHANGED — a new member must be classi
     "clearTimeoutFn", "clockOffset",
     "constructor", "dismissAndAwait", "disposeForTesting", "emit", "emitCountdown", "emitWithDetails", "entries",
     "expireEntry", "freezeAll", "getById", "hydrateAwaiting", "ingest", "list", "nowFn", "onConnectionState",
-    "onExpired", "onQueueUpdate", "onResponded", "onSysTimeUpdate", "persist", "recordStep", "recordTypedText", "submitTyped", "typedDefault", "typedText",
+    "onExpired", "onQueueUpdate", "onResponded", "onSysTimeUpdate", "persist", "recordStep", "recordTypedText", "reportRefusedText", "submitTyped", "typedDefault", "typedText",
     "removeEntry", "respondAndAwait", "restore", "retire", "setIntervalFn", "setTimeoutFn",
     "startInterval", "stopInterval", "storage", "submitAndAwait", "subscribe", "thawAll", "tick", "togglePause",
     "ttsHoldsHead", "ttsSlot", "unsubscribers",

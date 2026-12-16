@@ -536,7 +536,7 @@ class ActionRequiredStoreImpl implements ActionRequiredStore {
 
     // 360de81b: the server may expire the card while the POST is in flight, and its own
     // `notification_expired` may arrive first. Once the card is no longer this submission's, the
-    // late result changes nothing — a failure still re-throws, but no event is emitted.
+    // late result changes nothing on this card. A failure still re-throws; after an expiry it also reports refused text.
     const stillOurs = (): boolean => this.entries.get(idHash) === entry && entry.data.state === "submitting";
     try {
       await this.api.post<unknown>("/api/notify/response", buildBody());
@@ -544,6 +544,10 @@ class ActionRequiredStoreImpl implements ActionRequiredStore {
       if (stillOurs()) {
         entry.data = { ...entry.data, state: "failed" };
         this.emitWithDetails("failed", idHash, { ...details, error: err });
+      } else if (entry.data.state === "expired") {
+        // The sender card was filed with the text this submission carried, and the server applied its default.
+        const typed = this.typedDefault(idHash);
+        if (typed !== null) this.reportRefusedText(idHash, typed);
       }
       throw err;
     }
@@ -771,9 +775,13 @@ class ActionRequiredStoreImpl implements ActionRequiredStore {
     this.api.post<unknown>("/api/notify/response", { notification_id: idHash, response_value: text })
       .catch((err: unknown) => {
         console.warn(`ActionRequiredStore: the typed default for ${idHash} was not accepted`, err);
-        this.typedText.delete(idHash);   // a sender card filed later shows the ask's own default
-        this.bus.emit({ type: "store_typed_default_refused", payload: { id_hash: idHash, text }, source: "ActionRequiredStore", ts: this.nowFn() });
+        this.reportRefusedText(idHash, text);
       });
+  }
+
+  private reportRefusedText(idHash: string, text: string): void {
+    this.typedText.delete(idHash);   // a sender card filed later shows the ask's own default
+    this.bus.emit({ type: "store_typed_default_refused", payload: { id_hash: idHash, text }, source: "ActionRequiredStore", ts: this.nowFn() });
   }
 
   recordTypedText(idHash: string, text: string): void {
