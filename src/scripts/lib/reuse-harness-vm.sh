@@ -68,6 +68,13 @@ systemd-run --user --collect --unit=reuse-run-$HR_ID --property=EnvironmentFile=
             hs_line DB_HOST localhost
             hs_line DB_PORT "${LUPIN_VM_EXPERIMENT_DB_PORT:-5433}"
             hs_line JWT_SECRET_KEY "${JWT_SECRET_KEY:-$( python3 -I -c 'import secrets; print( secrets.token_urlsafe( 32 ) )' )}"
+            # Verdicts and freeze points are added on the VM too. A file there is replaced only by one that starts
+            # with all of it; anything else would lose what the VM added. All three are checked before anything is sent.
+            for hs_name in freezes.jsonl qualification.jsonl sheet.jsonl; do
+                [ -f "$HS_SOURCE/$hs_name" ] || continue
+                remote_script "harness-setup check $hs_name" "f=$HS_SHEET/$hs_name; [ ! -f \$f ] || cmp -s -n \$(stat -c %s \$f) \$f -" < "$HS_SOURCE/$hs_name" \
+                    || die "harness-setup: $HS_SHEET/$hs_name on the VM holds what $HS_SOURCE/$hs_name does not, or could not be read; bring the VM's file here first. Nothing was sent"
+            done
         fi
         do_push_bundle "$HS_BRANCH" ""
         remote_script "harness-setup clone" "set -e

@@ -107,6 +107,31 @@ def test_a_sheet_with_entries_is_copied( host ):
     assert ( host.experiment / "answer-sheet/sheet.jsonl" ).read_text() == "entry\n"
 
 
+@pytest.mark.parametrize( "name", [ "sheet.jsonl", "freezes.jsonl", "qualification.jsonl" ] )
+def test_a_setup_that_would_drop_the_vms_entries_is_refused_and_sends_nothing( host, name ):
+    ( host.sheet / "sheet.jsonl" ).write_text( "entry one\n" )
+    assert host( "pilot" ).returncode == 0
+    theirs = host.experiment / "answer-sheet" / name
+    theirs.write_text( theirs.read_text() + '{"name": "added on the VM"}\n' )
+    ( host.sheet / name ).write_text( ( host.sheet / name ).read_text() + '{"name": "added here"}\n' )
+    before = { path.name: path.read_text() for path in ( host.experiment / "answer-sheet" ).iterdir() }
+    ( host.repo / "new.txt" ).write_text( "" )
+    git( host.repo, "add", "new.txt" ); git( host.repo, "commit", "-qm", "two" )
+    done = host( "pilot" )
+    assert done.returncode != 0 and f"{name} on the VM holds what" in done.stderr, done.stderr
+    assert { path.name: path.read_text() for path in ( host.experiment / "answer-sheet" ).iterdir() } == before
+    assert not ( host.experiment / "lupin/new.txt" ).exists()
+
+
+def test_a_sheet_that_only_grew_here_replaces_the_vms( host ):
+    ( host.sheet / "sheet.jsonl" ).write_text( "entry one\n" )
+    assert host( "pilot" ).returncode == 0
+    ( host.sheet / "sheet.jsonl" ).write_text( "entry one\nentry two\n" )
+    done = host( "pilot" )
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert ( host.experiment / "answer-sheet/sheet.jsonl" ).read_text() == "entry one\nentry two\n"
+
+
 @pytest.mark.parametrize( "extra, why", [
     ( { "LUPIN_TEST_DB_PASSWORD": "" }, "set LUPIN_TEST_DB_PASSWORD" ),
     ( { "LUPIN_TEST_DB_PASSWORD": 'a"b' }, "LUPIN_TEST_DB_PASSWORD holds a quote" ),
