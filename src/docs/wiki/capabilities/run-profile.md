@@ -4,8 +4,8 @@ pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - lupin_mcp.run_profile.RunProfileError@5565120950
   - lupin_mcp.run_profile.run_profile_path_from_env@5b9c93b58d
-  - lupin_mcp.run_profile.read_run_profile@f986121c7a
-  - lupin_mcp.run_profile.write_run_profile@fe1df45f09
+  - lupin_mcp.run_profile.read_run_profile@c0dc54f2cf
+  - lupin_mcp.run_profile.write_run_profile@10f9a51d8e
   - lupin_mcp.run_profile.seat_deny_rules@ac0ed63832
   - lupin_mcp.run_profile.seat_claude_args@4c33cbcb37
   - lupin_mcp.run_profile.seat_model@eb479a4204
@@ -19,6 +19,7 @@ pins:
 - `read_run_profile` checks it. `run_id` is 1 to 64 letters, digits, dots, dashes or underscores, starting with a letter or digit. `run_tree` is an absolute path to an existing directory. The model and every deny rule are non-blank text. Anything else raises `RunProfileError`, a `ValueError`, naming the file.
 - `write_run_profile` writes it once and reads it back. A file already at the path raises `FileExistsError`.
 - `run_profile_path_from_env` returns the stripped `LUPIN_RUN_PROFILE`, or None when it is absent or blank.
+- It may also hold `answer_sheet`, which lets the ask tools answer from the run's sheet. The keys are listed in the `run_profile` module docstring, and a measured run must name a freeze point. `src/lupin_mcp/answer_sheet_hook.py` reads it.
 
 ## What a seat gets
 - `seat_deny_rules` is the profile's rules plus `Agent`, `Task` and `Workflow`, plus the spawn tool when `may_spawn` is false. Each rule appears once.

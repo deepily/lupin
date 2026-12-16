@@ -3,7 +3,7 @@ capability: agy-inbox
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - lupin_cli.agy_inbox.listener.entry_from_event@193d8af3db
-  - lupin_cli.agy_inbox.listener.append_entry@f129734b93
+  - lupin_cli.agy_inbox.listener.append_entry@6d9cbd1692
   - lupin_cli.agy_inbox.listener.AgyInboxListener@2c2d92c64f
   - lupin_cli.agy_inbox.listener.build_parser@1454357631
   - lupin_cli.agy_inbox.listener.main@d027381c41

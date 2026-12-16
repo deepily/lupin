@@ -19,6 +19,7 @@ from datetime import datetime, timedelta, timezone
 
 from cosa.agents.utils.proxy_agents.base_config import DEFAULT_SERVER_HOST, DEFAULT_SERVER_PORT
 from cosa.agents.utils.proxy_agents.base_listener import BaseWebSocketListener
+from cosa.utils.jsonl_file import append_jsonl
 from lupin_cli.agy_inbox import DEFAULT_INBOX_PATH, INBOX_TAG
 
 SUBSCRIBED_EVENTS = [ "notification_queue_update" ]
@@ -56,10 +57,7 @@ def append_entry( path, entry ):
         - the file gains exactly one line, ending in a newline, written in one call
           so a reader never sees half a line from this writer
     """
-    os.makedirs( os.path.dirname( path ) or ".", exist_ok=True )
-    line = json.dumps( entry, ensure_ascii=False ) + "\n"
-    with open( path, "a", encoding="utf-8" ) as handle:
-        handle.write( line )
+    append_jsonl( path, entry )
 
 
 class AgyInboxListener( BaseWebSocketListener ):

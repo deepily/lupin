@@ -2,7 +2,7 @@
 capability: reuse-tools-request-and-context
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - lupin_mcp.reuse_tools.canonical@667fb38877
+  - lupin_mcp.reuse_tools.canonical@135b6a1421
   - lupin_mcp.reuse_tools.sha@4706b44864
   - lupin_mcp.reuse_tools.prompt_template_hash@4b356b8077
   - lupin_mcp.reuse_tools.build_request@5359857ebb
