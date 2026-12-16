@@ -4,6 +4,7 @@ The seat wrapper over real folders and git, with stand-in processes and pytest.
 No process is signalled, no account is used and no test is run. Venue: :7999 (unit).
 """
 import io
+import json
 import os
 import signal
 import subprocess
@@ -29,7 +30,7 @@ def bundle_of( folder ):
 def call( home, *argv, data=b"", verbs=wrapper.VERBS ):
     """Run the wrapper and return ( exit code, what it wrote )."""
     sink = io.BytesIO()
-    return wrapper.main( list( argv ), source=io.BytesIO( data ), sink=sink, home=home, verbs=verbs ), sink.getvalue()
+    return wrapper.main( list( argv ), source=io.BytesIO( data ), sink=sink, home=home, verbs=verbs, isolated=1 ), sink.getvalue()
 
 
 def test_the_start_commit_goes_in_and_the_run_branch_comes_out( tmp_path ):
@@ -84,8 +85,8 @@ def test_processes_of_a_user_leave_out_the_kept_ended_and_other_users( tmp_path 
 class Host:
     """A stand-in for the processes, the clock and the scheduling commands of the seat account."""
 
-    def __init__( self, looks, table="", queue="", gone=() ):
-        self.looks, self.table, self.queue, self.gone = list( looks ), table, queue, gone
+    def __init__( self, looks, table="", queue="", nobody=False ):
+        self.looks, self.table, self.queue, self.nobody = list( looks ), table, queue, nobody
         self.killed, self.ran, self.now = [], [], 0.0
 
     def find( self, uid, keep ):
@@ -94,8 +95,8 @@ class Host:
 
     def kill( self, pid, sig ):
         assert sig == signal.SIGKILL
-        if pid in self.gone: raise ProcessLookupError()
         self.killed.append( pid )
+        if self.nobody: raise ProcessLookupError()
 
     def run( self, argv, **kwargs ):
         self.ran.append( " ".join( argv ) )
@@ -114,10 +115,14 @@ def stopped( host, home ):
 
 
 def test_stop_all_kills_until_none_remains_and_removes_what_would_start_one( tmp_path ):
-    host = Host( [ [ 11, 12 ], [ 12 ], [] ], gone=( 12, ) )
+    host = Host( [ [ 11, 12 ], [ 12 ], [] ] )
     assert stopped( host, tmp_path ) == ( 0, b"NO_PROCESS_LEFT\n" )
-    assert host.killed == [ 11 ]
+    assert host.killed == [ -1, -1, -1 ]
     assert host.ran[ :2 ] == [ "crontab -r", "atq" ]
+
+
+def test_stop_all_with_nothing_to_signal_is_not_an_error( tmp_path ):
+    assert stopped( Host( [ [] ], nobody=True ), tmp_path ) == ( 0, b"NO_PROCESS_LEFT\n" )
 
 
 def test_stop_all_removes_queued_jobs( tmp_path ):
@@ -141,12 +146,18 @@ def test_stop_all_refuses_anything_that_could_start_a_process_later( tmp_path, c
     assert said in capsys.readouterr().err
 
 
-def run_test( tmp_path, pytest_code=1, write=True, tree=True, seen=None ):
+def run_test( tmp_path, pytest_code=1, write=True, tree=True, seen=None, build=None ):
     """Run the test verb over a stand-in pytest and return ( exit code, what it wrote )."""
     root = tmp_path / "test-trees"
     if tree: ( root / "run-1-2" / "src" ).mkdir( parents=True )
 
     def run( argv, cwd, env, **kwargs ):
+        if argv[ 0 ] == "npm":
+            assert "EXPERIMENT_NOTIFY_API_KEY" not in env and env[ "HOME" ] != str( Path.home() )
+            outcome = ( build or {} ).get( "ci" if "ci" in argv else argv[ -1 ], 0 )
+            if "ci" in argv: assert argv[ -1 ] == "--ignore-scripts"
+            if isinstance( outcome, Exception ): raise outcome
+            return SimpleNamespace( returncode=outcome )
         if seen is not None: seen.update( argv=argv, cwd=cwd, env=env )
         report = next( a for a in argv if a.startswith( "--junitxml=" ) ).split( "=", 1 )[ 1 ]
         if write: Path( report ).write_text( "<testsuite/>" )
@@ -159,12 +170,20 @@ def run_test( tmp_path, pytest_code=1, write=True, tree=True, seen=None ):
 def test_tests_run_on_a_fresh_copy_with_an_empty_home_and_a_cleared_environment( tmp_path, monkeypatch ):
     monkeypatch.setenv( "PYTEST_ADDOPTS", "-k nothing" )
     seen = {}
-    assert run_test( tmp_path, seen=seen ) == ( 0, b"<testsuite/>" )
+    code, out = run_test( tmp_path, seen=seen )
+    report = json.loads( out )
+    assert code == 0 and report.pop( "build_seconds" ) >= 0 and report == { "client_builds" : True, "junit" : "<testsuite/>" }
     env = seen[ "env" ]
     assert sorted( env ) == sorted( [ "PATH", "HOME", "PYTHONNOUSERSITE", "LUPIN_ROOT", "PYTHONPATH", "EXPERIMENT_SERVER_URL", "EXPERIMENT_NOTIFY_API_KEY" ] )
     assert env[ "EXPERIMENT_NOTIFY_API_KEY" ] == "seat-key" and env[ "EXPERIMENT_SERVER_URL" ] == "http://127.0.0.1:8123"
     assert seen[ "cwd" ] == env[ "LUPIN_ROOT" ] and not seen[ "cwd" ].startswith( str( tmp_path / "test-trees" ) )
     assert not Path( seen[ "cwd" ] ).exists() and "seat-key" not in " ".join( seen[ "argv" ] )
+
+
+@pytest.mark.parametrize( "build", [ { "ci" : 1 }, { "build" : 1 }, { "ci" : FileNotFoundError() }, { "build" : subprocess.TimeoutExpired( "npm", 600 ) } ] )
+def test_a_client_that_will_not_install_or_build_is_reported( tmp_path, build ):
+    code, out = run_test( tmp_path, build=build )
+    assert code == 0 and json.loads( out )[ "client_builds" ] is False
 
 
 @pytest.mark.parametrize( "kwargs", [ { "pytest_code" : 2 }, { "write" : False }, { "tree" : False } ] )
@@ -176,3 +195,6 @@ def test_the_home_is_the_password_files_and_the_streams_are_the_programs( monkey
     monkeypatch.setenv( "HOME", "/elsewhere" )
     assert str( wrapper.home_of_caller() ) != "/elsewhere"
     assert wrapper.main( [] ) == 2
+    assert "python3 -I" in capsys.readouterr().err
+    assert wrapper.main( [], isolated=1 ) == 2
+    assert "the verbs are" in capsys.readouterr().err

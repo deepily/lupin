@@ -4,13 +4,19 @@ The key proxy, between a real client and a stand-in model server on loopback.
 No model server is called. Venue: :7999 (unit).
 """
 import http.server
+import importlib.util
+import os
 import threading
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 import pytest
 
-from lupin_mcp.reuse_harness import key_proxy
+# The proxy is a program installed on the VM, not a service of the repo, so it lives with the scripts.
+SPEC      = importlib.util.spec_from_file_location( "reuse_key_proxy", Path( os.environ.get( "LUPIN_ROOT", os.getcwd() ) ) / "src/scripts/lib/reuse_key_proxy.py" )
+key_proxy = importlib.util.module_from_spec( SPEC )
+SPEC.loader.exec_module( key_proxy )
 
 KEY = "ck_live_real"
 

@@ -4,6 +4,7 @@ The one program the harness runs as lupin-seat, through one sudoers line.
 It takes a fixed verb and checked ids, never a path, a prompt or a shell string. It uses the standard library only,
 because an installed copy runs outside the repo.
 """
+import json
 import os
 import pwd
 import re
@@ -23,6 +24,8 @@ TEST_ROOT      = Path( "/mnt/lupin-data/reuse-experiment/test-trees" )
 TEST_DIR       = "src/tests/experiment_acceptance"
 PYTHON         = "/mnt/lupin-data/reuse-experiment/venv/bin/python"
 TEST_SECONDS   = 1800
+CLIENT_ROOT    = "src/lupin_app/static"
+BUILD_SECONDS  = 600
 STOP_SECONDS   = 30
 LINGER_DIR     = Path( "/var/lib/systemd/linger" )
 # git reads no system or user file and runs no hook, whatever the seat left in its home.
@@ -104,10 +107,10 @@ def transcript( home, run_id, session_id, source, sink ):
     with open( found[ 0 ], "rb" ) as f: shutil.copyfileobj( f, sink )
 
 
-def processes_of( uid, keep, proc=Path( "/proc" ) ):
+def processes_of( uid, keep, proc=None ):
     """Return the ids of a user's living processes, leaving out keep and ended ones."""
     found = []
-    for entry in proc.iterdir():
+    for entry in ( Path( "/proc" ) if proc is None else proc ).iterdir():
         if not entry.name.isdigit() or int( entry.name ) in keep: continue
         try:
             lines = dict( line.split( ":", 1 ) for line in ( entry / "status" ).read_text().splitlines() if ":" in line )
@@ -135,14 +138,14 @@ def stop_all( home, source, sink, find=processes_of, kill=os.kill, clock=time.mo
     keep     = { os.getpid(), os.getppid() }
     deadline = clock() + STOP_SECONDS
     while True:
+        # One signal to every process this account may signal, so none can start another between a look and its end.
+        try:
+            kill( -1, signal.SIGKILL )
+        except ProcessLookupError:
+            pass
         alive = find( os.getuid(), keep )
         if not alive: break
         if clock() >= deadline: raise Refused( f"still running after {STOP_SECONDS} seconds: {alive}" )
-        for pid in alive:
-            try:
-                kill( pid, signal.SIGKILL )
-            except ProcessLookupError:
-                pass
         sleep( 0.2 )
     table = run( [ "crontab", "-l" ], capture_output=True, text=True )
     later = [ name for name, there in ( ( "crontab", table.returncode == 0 and table.stdout.strip() ),
@@ -152,15 +155,33 @@ def stop_all( home, source, sink, find=processes_of, kill=os.kill, clock=time.mo
     sink.write( b"NO_PROCESS_LEFT\n" )
 
 
-def test( home, run_id, number, port, source, sink, run=subprocess.run, root=TEST_ROOT ):
+def builds( tree, env, run ):
     """
-    Run the acceptance tests on a copy of the harness's tree and write the report.
+    Say whether the client installs from its lockfile and builds, in the tested copy.
+
+    Ensures:
+        - the packages are those the committed lockfile names, and no install script of theirs runs
+        - false when either step fails or runs past BUILD_SECONDS
+    """
+    for step in ( "ci --ignore-scripts", "run build" ):
+        try:
+            done = run( [ "npm", "--prefix", CLIENT_ROOT, *step.split() ], cwd=str( tree ), env=env, capture_output=True, timeout=BUILD_SECONDS )
+        except ( OSError, subprocess.TimeoutExpired ):
+            return False
+        if done.returncode != 0: return False
+    return True
+
+
+def test( home, run_id, number, port, source, sink, run=subprocess.run, root=TEST_ROOT, clock=time.monotonic ):
+    """
+    Run the tests and the client build on a copy of the harness's tree.
 
     Requires:
         - root/<run id>-<number> is the harness's copy of the fetched commit; the seat account cannot write it
         - source holds the seat account's own sender key
 
     Ensures:
+        - writes one JSON object, { client_builds, build_seconds, junit }
         - the tests run on a fresh copy, with a fresh empty home folder, no user site folder and a cleared environment
 
     Raises:
@@ -182,23 +203,33 @@ def test( home, run_id, number, port, source, sink, run=subprocess.run, root=TES
                     cwd=str( tree ), env=env, capture_output=True, timeout=TEST_SECONDS )
         if done.returncode not in ( 0, 1 ) or not report.is_file():
             raise Refused( f"pytest answered {done.returncode} with no report" )
-        sink.write( report.read_bytes() )
+        junit = report.read_text( encoding="utf-8", errors="replace" )
+        # The build gets no sender key.
+        env = { name : value for name, value in env.items() if name != "EXPERIMENT_NOTIFY_API_KEY" }
+        # The build is timed apart from the tests.
+        started = clock()
+        built   = builds( tree, env, run )
+        sink.write( json.dumps( { "client_builds" : built, "build_seconds" : clock() - started, "junit" : junit } ).encode( "utf-8" ) )
 
 
 VERBS = { "put-start" : ( put_start, 1 ), "commits" : ( commits, 1 ), "transcript" : ( transcript, 2 ), "stop-all" : ( stop_all, 0 ), "test" : ( test, 3 ) }
 
 
-def main( argv, source=None, sink=None, home=None, verbs=VERBS ):
+def main( argv, source=None, sink=None, home=None, verbs=None, isolated=None ):
     """
     Run one verb.
 
     Ensures:
+        - nothing runs unless Python was started with -I, so no file in the account's home is loaded into this program
         - returns 0 when it ran; 2 with a message when the verb or the count of its arguments is wrong, or it refused
     """
     source = sys.stdin.buffer if source is None else source
     sink   = sys.stdout.buffer if sink is None else sink
     home   = home_of_caller() if home is None else home
+    isolated = sys.flags.isolated if isolated is None else isolated
+    verbs    = VERBS if verbs is None else verbs
     try:
+        if not isolated: raise Refused( "start this program with python3 -I" )
         if not argv or argv[ 0 ] not in verbs: raise Refused( f"the verbs are {', '.join( verbs )}" )
         function, count = verbs[ argv[ 0 ] ]
         if len( argv ) != count + 1: raise Refused( f"{argv[ 0 ]} takes {count} arguments" )

@@ -88,7 +88,7 @@ def main( argv, serve=http.server.ThreadingHTTPServer ):
         - never listens on every address
     """
     if len( argv ) != 4 or argv[ 0 ] in ( "", "0.0.0.0", "::" ) or not argv[ 1 ].isdigit() or not argv[ 2 ].startswith( ( "http://", "https://" ) ):
-        print( "usage: key_proxy.py <run network address> <port> <model server url> <key file>", file=sys.stderr )
+        print( "usage: reuse_key_proxy.py <run network address> <port> <model server url> <key file>", file=sys.stderr )
         return 2
     with open( argv[ 3 ], encoding="utf-8" ) as f: key = f.read().strip()
     if not key:
