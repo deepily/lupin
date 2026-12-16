@@ -878,14 +878,15 @@ test("bcf15f08: the store's surface is UNCHANGED — a new member must be classi
   // path and it keeps their guard: a rejection marks the card failed and re-throws.
   // Row 431fa814 added: recordTypedText, typedDefault and typedText only keep text. submitTyped is an
   // answer path: a refusal warns and the card's reply names the text, since the card has expired.
+  // Row d0fbb53e added: expirySubmitted and submittedAtExpiry only record that an expiry posted.
   const EXPECTED = [
     "activateHead", "api", "applyContextForecast", "audioControl", "audioPausedByPrompt", "bus", "clearIntervalFn",
     "clearTimeoutFn", "clockOffset",
     "constructor", "dismissAndAwait", "disposeForTesting", "emit", "emitCountdown", "emitWithDetails", "entries",
-    "expireEntry", "freezeAll", "getById", "hydrateAwaiting", "ingest", "list", "nowFn", "onConnectionState",
+    "expireEntry", "expirySubmitted", "freezeAll", "getById", "hydrateAwaiting", "ingest", "list", "nowFn", "onConnectionState",
     "onExpired", "onQueueUpdate", "onResponded", "onSysTimeUpdate", "persist", "recordStep", "recordTypedText", "reportRefusedText", "submitTyped", "typedDefault", "typedText",
     "removeEntry", "respondAndAwait", "restore", "retire", "setIntervalFn", "setTimeoutFn",
-    "startInterval", "stopInterval", "storage", "submitAndAwait", "subscribe", "thawAll", "tick", "togglePause",
+    "startInterval", "stopInterval", "storage", "submitAndAwait", "submittedAtExpiry", "subscribe", "thawAll", "tick", "togglePause",
     "ttsHoldsHead", "ttsSlot", "unsubscribers",
   ].sort();
 

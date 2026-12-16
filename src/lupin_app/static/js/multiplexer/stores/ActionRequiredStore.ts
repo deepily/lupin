@@ -314,6 +314,8 @@ export interface ActionRequiredStore {
    *   - the text is forgotten once the card is answered or dismissed, and kept after it expires
    */
   typedDefault(idHash: string): string | null;
+  /** True once an expiry here has posted this card's unsent text as its answer. */
+  submittedAtExpiry(idHash: string): boolean;
   // The ✕: dismiss without answering. Throws as `respondAndAwait` does, and leaves the entry "failed".
   dismissAndAwait(idHash: string): Promise<void>;
   /**
@@ -437,6 +439,7 @@ class ActionRequiredStoreImpl implements ActionRequiredStore {
   private readonly entries = new Map<string, ActorEntry>();
   // Row 431fa814 — the open-ended text per card. It outlives the card: the sender card reads it after expiry.
   private readonly typedText = new Map<string, string>();
+  private readonly expirySubmitted = new Set<string>();   // asks whose unsent text an expiry posted
   // Server clock offset (serverTime - localTime); reconciled by sys_time_update.
   private clockOffset = 0;
 
@@ -772,11 +775,16 @@ class ActionRequiredStoreImpl implements ActionRequiredStore {
 
   /** Post the unsent text of an expired card; the server takes it within its grace period. */
   private submitTyped(idHash: string, text: string): void {
+    this.expirySubmitted.add(idHash);
     this.api.post<unknown>("/api/notify/response", { notification_id: idHash, response_value: text })
       .catch((err: unknown) => {
         console.warn(`ActionRequiredStore: the typed default for ${idHash} was not accepted`, err);
         this.reportRefusedText(idHash, text);
       });
+  }
+
+  submittedAtExpiry(idHash: string): boolean {
+    return this.expirySubmitted.has(idHash);
   }
 
   private reportRefusedText(idHash: string, text: string): void {
