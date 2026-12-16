@@ -1039,6 +1039,7 @@ def announce( parts, folder, docs, now, zero_before ):
         - docs are the result documents the run wrote; zero_before is the projected zero date before the run, or None
     Ensures:
         - a failed run gets one urgent alert naming its failure, unless the branch guard already sent its own
+        - the run's judge_errors are listed in that alert's abstract and left off the end of its spoken line
         - a run that hit the rate limit, or made twenty calls and judged none, gets an urgent alert; a skipped slot's note says it is backing off and until when
         - a projected zero date that moved later by more than a day gets one urgent alert
         - a run that did something, or left a backlog, gets one low-priority note; a quiet run gets none
@@ -1052,7 +1053,11 @@ def announce( parts, folder, docs, now, zero_before ):
     todo = []
     for doc in docs:
         line = history.line_of( doc, "" )
-        if line[ "failure" ] is not None and "refusal" not in doc: todo.append( ( "urgent", f"The duplicate check {line[ 'mode' ]} run on {repo} failed: {line[ 'failure' ]}.", link ) )
+        if line[ "failure" ] is not None and "refusal" not in doc:
+            errors = doc.get( "judge_errors" ) or [ ]
+            said   = line[ "failure" ].removesuffix( f": {' | '.join( errors )}" )       # the notify server drops a long spoken message whole, so the causes go in the abstract
+            causes = "\n\nJudge call errors:\n" + "\n".join( f"- {e}" for e in errors ) if errors else ""
+            todo.append( ( "urgent", f"The duplicate check {line[ 'mode' ]} run on {repo} failed: {said}.", link + causes ) )
         if line[ "rate_limited" ]: todo.append( ( "urgent", f"The duplicate check {line[ 'mode' ]} run on {repo} hit the rate limit; it is backing off until {datetime.datetime.fromisoformat( line[ 'backoff_until' ] ).strftime( '%H:%M' )}.", link ) )
         elif ( line[ "judge_calls" ] or 0 ) >= ALL_FAILED_CALLS and not line[ "judged" ]: todo.append( ( "urgent", f"The duplicate check {line[ 'mode' ]} run on {repo} made {line[ 'judge_calls' ]} calls and judged none.", link ) )
         note = f"Duplicate check on {repo}: slot skipped: {doc[ 'note' ]}." if line[ "status" ] == SKIPPED else status_mod.note_of( line, snap )

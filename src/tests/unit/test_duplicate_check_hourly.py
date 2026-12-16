@@ -580,6 +580,18 @@ def test_a_run_that_dies_after_a_failed_call_keeps_that_calls_error( repo, tmp_p
     assert doc[ "error" ] == "RuntimeError: backend gone" and doc[ "judge_errors" ] == [ "ModelCallError: first" ]
 
 
+def test_the_failure_alert_speaks_no_error_text_and_lists_long_errors_in_its_abstract( repo, tmp_path ):
+    history( repo )
+    hooks   = Hooks()
+    parts   = parts_of( tmp_path, urgent=hooks.hook( "urgent" ) )
+    backend = ScriptedBackend( *[ mt.ModelCallError( letter * 500 ) for letter in "xyz" ] )
+    doc     = dd.run( repo, NOW, "cron", 10, "/bin/claude", { **parts, "backend": backend } )
+    dd.announce( parts, tmp_path / "io" / "duplicate-check-daily", [ doc ], NOW, None )
+    spoken, abstract = next( ( s[ 1 ], s[ 2 ] ) for s in hooks.sent if "failed" in s[ 1 ] )
+    assert len( spoken ) < 500 and "ModelCallError" not in spoken and spoken.endswith( "replayed from the ledger or earlier." )
+    assert doc[ "judge_errors" ] and all( f"- {e}" in abstract for e in doc[ "judge_errors" ] )
+
+
 def test_a_limited_run_keeps_its_carried_status_because_the_backoff_and_the_alert_already_name_the_limit( repo, tmp_path ):
     history( repo )
     doc = dd.run( repo, NOW, "cron", 10, "/bin/claude", parts_of( tmp_path, backend=LimitedBackend() ) )
