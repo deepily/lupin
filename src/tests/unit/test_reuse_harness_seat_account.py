@@ -42,6 +42,11 @@ def host( tmp_path ):
     ( tmp_path / ".claude/.credentials.json" ).write_text( "{}" )
     admin.mkdir(); secret.write_text( "s" ); ran.write_text( "" )
     admin.chmod( 0 ); secret.chmod( 0 )
+    # A copy of the account script beside a stand-in for the close script, which has tests of its own.
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    ( lib / ACCOUNT.name ).write_text( ACCOUNT.read_text() )
+    ( lib / "reuse-seat-close.sh" ).write_text( 'echo "close $*" >> "$STUB_RAN"; exit "${STUB_CLOSE:-0}"\n' )
 
     # The uv that the fetched installer puts in place: it records its calls and makes the venv's python.
     uv = tmp_path / "uv-stub"
@@ -59,6 +64,7 @@ chmod +x "$HOME/.venvs/claude-agent-sdk/bin/python" "$HOME/bundled-claude"
         env = { "PATH": f"{tmp_path}:{os.environ[ 'PATH' ]}", "HOME": str( tmp_path ), "STUB_RAN": str( ran ), "STUB_UV": str( uv ), "STUB_SESSION": "\n".join( SESSION ),
                 "SEAT_CLONE": str( clone ), "ADMIN_HOME": str( admin ), "SECRET_PATHS": str( secret ),
                 "RUN_SERVER_URL": "http://run", "MODEL_SERVER_URL": "http://model", **extra }
+        if script == ACCOUNT: script = lib / ACCOUNT.name
         return subprocess.run( [ "bash", str( script ), *args ], capture_output=True, text=True, env=env, timeout=60 )
 
     run.tmp, run.admin, run.secret, run.ran = tmp_path, admin, secret, ran
@@ -71,13 +77,11 @@ def failed( done ):
 
 
 def test_the_account_is_made_without_extra_groups_and_cut_off_from_metadata( host ):
-    host.admin.chmod( 0o755 )
     done = host( ACCOUNT, str( host.admin ) )
     assert done.returncode == 0 and "SEAT_ACCOUNT_READY lupin-seat" in done.stdout, done.stderr
     assert host.ran.read_text().splitlines() == [ "useradd --create-home --shell /bin/bash lupin-seat", f"iptables -C {RULE}", f"iptables -I {RULE}",
-                                                  "curl -LsSf https://astral.sh/uv/install.sh", "uv python install", "uv venv --clear", "uv pip install" ]
+                                                  f"close /mnt/lupin-data/lupin {host.admin}", "curl -LsSf https://astral.sh/uv/install.sh", "uv python install", "uv venv --clear", "uv pip install" ]
     assert os.access( host.tmp / ".local/bin/claude", os.X_OK )
-    assert host.admin.stat().st_mode & 0o007 == 0
 
 
 def test_a_second_run_adds_neither_the_account_nor_the_rule_again( host ):
@@ -86,7 +90,14 @@ def test_a_second_run_adds_neither_the_account_nor_the_rule_again( host ):
     ( host.tmp / ".local/bin/claude" ).write_text( "" ); ( host.tmp / ".local/bin/claude" ).chmod( 0o755 )
     done = host( ACCOUNT, str( host.admin ) )
     assert done.returncode == 0, done.stderr
-    assert host.ran.read_text().splitlines() == [ f"iptables -C {RULE}" ]
+    assert host.ran.read_text().splitlines() == [ f"iptables -C {RULE}", f"close /mnt/lupin-data/lupin {host.admin}" ]
+
+
+def test_files_that_could_not_be_closed_stop_the_script_before_the_install( host ):
+    done = host( ACCOUNT, str( host.admin ), STUB_CLOSE="3", LUPIN_VM_ROOT="/elsewhere" )
+    assert done.returncode == 3 and "SEAT_ACCOUNT_READY" not in done.stdout, done.stderr
+    ran = host.ran.read_text().splitlines()
+    assert ran[ -1 ] == f"close /elsewhere {host.admin}" and not any( line.startswith( "curl" ) for line in ran )
 
 
 def test_an_install_that_fails_stops_the_script( host ):
