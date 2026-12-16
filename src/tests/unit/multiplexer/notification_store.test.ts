@@ -382,6 +382,75 @@ test("double-expire race: local sweep + server notification_expired produces sin
   assert.equal(ctx.store.list().length, 0);
 });
 
+// An expired action-required entry says so and names the default that applied (row 7e02303e).
+function emitAsk(ctx: ReturnType<typeof setupStore>, over: { response_default?: string; response_requested?: boolean } = {}): void {
+  emitNotification(ctx.bus, {
+    id_hash            : "ask",
+    message            : "proceed?",
+    response_requested : true,
+    timestamp          : new Date(1_000_000).toISOString(),
+    timeout_seconds    : 1,
+    ...over,
+  });
+}
+
+function expireByServer(ctx: ReturnType<typeof setupStore>, extra: { dismissed?: boolean } = {}): void {
+  ctx.bus.emit({ type: "notification_expired", payload: { id_hash: "ask", ...extra }, source: "test", ts: 0 });
+}
+
+test("expired ask: the server's notification_expired files it as expired with its default", () => {
+  const ctx = setupStore({ now: 1_000_000 });
+  emitAsk(ctx, { response_default: "no" });
+  expireByServer(ctx);
+  const [row] = ctx.store.history();
+  assert.equal(row!.was_expired, true);
+  assert.equal(row!.expired_default, "no");
+});
+
+test("expired ask: the local sweep records the default too", () => {
+  const ctx = setupStore({ now: 1_000_000 });
+  emitAsk(ctx, { response_default: "yes" });
+  ctx.setNow(1_002_000);
+  ctx.bus.emit({ type: "sys_time_update", payload: {}, source: "test", ts: 0 });
+  assert.equal(ctx.store.history()[0]!.was_expired, true);
+  assert.equal(ctx.store.history()[0]!.expired_default, "yes");
+});
+
+for (const [label, over] of [["no default", {}], ["an empty default", { response_default: "" }]] as const) {
+  test(`expired ask with ${label} records "none", as legacy does`, () => {
+    const ctx = setupStore({ now: 1_000_000 });
+    emitAsk(ctx, over);
+    expireByServer(ctx);
+    assert.equal(ctx.store.history()[0]!.expired_default, "none");
+  });
+}
+
+test("a dismissed ask took no default, so it is not marked expired", () => {
+  const ctx = setupStore({ now: 1_000_000 });
+  emitAsk(ctx, { response_default: "no" });
+  expireByServer(ctx, { dismissed: true });
+  assert.equal(ctx.store.history().length, 1);
+  assert.equal(ctx.store.history()[0]!.was_expired, undefined);
+  assert.equal(ctx.store.history()[0]!.expired_default, undefined);
+});
+
+test("an answered ask that passes its deadline is not marked expired", () => {
+  const ctx = setupStore({ now: 1_000_000 });
+  emitAsk(ctx, { response_default: "no" });
+  ctx.bus.emit({ type: "notification_responded", payload: { id_hash: "ask" }, source: "test", ts: 0 });
+  ctx.setNow(1_002_000);
+  ctx.bus.emit({ type: "sys_time_update", payload: {}, source: "test", ts: 0 });
+  assert.equal(ctx.store.history().length, 1);
+  assert.equal(ctx.store.history()[0]!.expired_default, undefined);
+});
+
+test("a notification that asked nothing is archived without an expiry mark", () => {
+  const ctx = setupStore({ now: 1_000_000 });
+  emitAsk(ctx, { response_requested: false });
+  expireByServer(ctx);
+  assert.equal(ctx.store.history()[0]!.was_expired, undefined);
+});
+
 // ===========================================================================
 // 15-17 : markRead / markAllRead
 // ===========================================================================

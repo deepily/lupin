@@ -346,6 +346,7 @@ test("responded-split: response_value.value yields a {id}-response outgoing bubb
   assert.equal(incoming.direction, undefined);             // default → renders .incoming
   assert.equal(outgoing.direction, "outgoing");
   assert.equal(outgoing.message, "Approved");
+  assert.equal(outgoing.was_expired, undefined);
   assert.equal(outgoing.sender_id, "ext-sender");
   assert.equal(outgoing.action_required, false);
   assert.equal(outgoing.ts, Date.parse("2026-06-11T21:05:00Z"));  // responded_at
@@ -363,6 +364,20 @@ test("responded-split: missing responded_at falls the outgoing ts back to the pr
   const outgoing = store.list().find(n => n.id_hash === "p2-response")!;
   assert.notEqual(outgoing, undefined);
   assert.equal(outgoing.ts, Date.parse("2026-06-11T21:00:00Z"));  // == prompt ts
+});
+
+test("responded-split: a timeout default is filed as [Default: x] and expired, not as the user's answer", async () => {
+  const { store } = setupStore();
+  const api = makeApiStub({
+    "ext-sender": { "2026-06-11": [makeRow({
+      id: "p6", timestamp: "2026-06-11T21:00:00Z", response_value: { value: "no", source: "timeout_default" },
+    })] },
+  });
+  await store.hydrateHistory(api, { ...OPTS_BASE, senders: [makeSenderRec()] });
+
+  const reply = store.list().find(n => n.id_hash === "p6-response")!;
+  assert.equal(reply.message, "[Default: no]");
+  assert.equal(reply.was_expired, true);
 });
 
 test("responded-split: response_value null produces NO outgoing (prompt-only)", async () => {
