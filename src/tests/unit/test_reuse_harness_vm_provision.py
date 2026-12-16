@@ -57,7 +57,7 @@ def host( tmp_path ):
     """A script copy, the clone harness-setup left, the secret files, uv and a runner."""
     for name, text in ( ( "gcloud", GCLOUD ), ( "sudo", SUDO ), ( "docker", DOCKER ), ( "iptables", IPTABLES ) ):
         executable( tmp_path / name, text )
-    secrets = tmp_path / "secrets"
+    secrets = tmp_path / "vm/secrets"
     for name in ( "admin", "app", "host", "test" ):
         executable( secrets / f"db_{name}_password", "x\n" )
     scripts = tmp_path / "repo/src/scripts"
@@ -67,7 +67,7 @@ def host( tmp_path ):
     executable( checkout / "src/conf/keys/billed-provider-key", "billed-value\n" )
     ( tmp_path / "rest.env" ).write_text( REST_ENV )
     text = ( ROOT / "src/scripts/lupin-vm.sh" ).read_text().replace( 'VM_ROOT="/mnt/lupin-data/lupin"', f'VM_ROOT="{checkout}"' )
-    ( scripts / "lupin-vm.sh" ).write_text( text.replace( 'TEST_SECRETS_DIR="/etc/lupin/secrets"', f'TEST_SECRETS_DIR="{secrets}"' ) )
+    ( scripts / "lupin-vm.sh" ).write_text( text )
     experiment = tmp_path / "vm"
     clone      = experiment / "lupin"
     ( clone ).mkdir( parents=True )
@@ -89,6 +89,11 @@ def host( tmp_path ):
     return run
 
 
+def overlay_secret( root ):
+    """Return the file the experiment database takes its admin password from."""
+    return yaml.safe_load( ( root / OVERLAY ).read_text() )[ "secrets" ][ "db_admin_password" ][ "file" ]
+
+
 def test_the_verb_builds_the_venv_then_the_database_then_tries_the_login( host ):
     done = host()
     assert done.returncode == 0, done.stdout + done.stderr
@@ -99,6 +104,8 @@ def test_the_verb_builds_the_venv_then_the_database_then_tries_the_login( host )
     assert ran[ 2 ].endswith( "install chromium" ) and ran[ 3 ].endswith( "install-deps chromium" )
     assert f"-f {OVERLAY} up -d --wait lupin-pgvector-exp" in ran[ 4 ]
     assert "cosa.utils.db_roles" in ran[ 5 ] and ran[ 5 ].endswith( "--apply" )
+    assert all( f"--{role}-pw-file {host.secrets}/db_{role}_password" in ran[ 5 ] for role in ( "app", "host", "test" ) ) and "/etc/lupin" not in ran[ 5 ]
+    assert overlay_secret( ROOT ) == "${LUPIN_VM_EXPERIMENT_SECRETS_DIR:?set by harness-provision}/db_admin_password"
     assert "psql -h lupin-pgvector-exp -U lupin_test" in ran[ 6 ] and ran[ 6 ].endswith( "[pw=right-pw]" )
     assert "right-pw" not in done.stdout + done.stderr
     overlay = yaml.safe_load( ( ROOT / OVERLAY ).read_text() )
@@ -190,7 +197,7 @@ def test_a_login_the_new_database_refuses_fails_the_verb( host ):
 @pytest.mark.parametrize( "gone, why", [
     ( "vm/variables.env", "run harness-setup first" ),
     ( f"vm/lupin/{OVERLAY}", "run harness-setup first" ),
-    ( "secrets/db_test_password", "run push-test-server-secrets first" ),
+    ( "vm/secrets/db_test_password", "run harness-setup first" ),
     ( ".local/bin/uv", "run install-cli first" ),
 ] )
 def test_a_missing_precondition_stops_before_anything_is_built( host, gone, why ):
