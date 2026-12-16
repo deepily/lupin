@@ -215,6 +215,14 @@ INITIAL_DETECTION_EXEMPTIONS = {
             "absent from CARD_LABELS, so no confirmation card offers it either. Hence it waives "
             "'prompt', 'training' and 'card'.",
     },
+    "agent router go to demo narration": {
+        "surfaces": [ "prompt", "training", "card" ],   # NOT speakable, NOT trained, OFF the card
+        "reason":
+            "Never reached by initial router detection; it buys text-to-speech, so Rick ruled that "
+            "only the Narrate click starts it (row 98243a56, decision 1). The click posts to "
+            "/api/demo-videos/{row_id}/narrate, which submits the command by name. There is no "
+            "utterance to route and no confirmation card. Hence it waives 'prompt', 'training' and 'card'.",
+    },
     "agent router go to principle extractor": {
         "surfaces": [ "prompt", "training", "card" ],   # NOT speakable, NOT trained, OFF the card
         "reason":

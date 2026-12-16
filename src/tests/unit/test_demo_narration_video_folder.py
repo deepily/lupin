@@ -1,0 +1,125 @@
+"""Unit tests for the demo video folder module, over real files in a temporary root."""
+
+import os
+from pathlib import Path
+
+import pytest
+
+from cosa.agents.demo_narration import video_folder as folders
+
+ROW = "9cb4f3d7-b075-4cf5-a9c5-5cc2dd657fd6"
+
+
+def _folder( root, name="v1/9cb4f3d7", files=( "video.webm", "narration.txt" ), mtime=1000 ):
+    directory = root / "io/demo-videos" / name
+    directory.mkdir( parents=True, exist_ok=True )
+    for file in files:
+        ( directory / file ).write_text( "x" )
+        os.utime( directory / file, ( mtime, mtime ) )
+    return directory
+
+
+def test_demo_root_defaults_to_the_project_root( tmp_path, monkeypatch ):
+    monkeypatch.setattr( folders.cu, "get_project_root", lambda: str( tmp_path ) )
+    assert folders.demo_root() == tmp_path.resolve() / "io/demo-videos"
+
+
+def test_resolve_folder_returns_a_directory_under_the_root( tmp_path ):
+    directory = _folder( tmp_path )
+    assert folders.resolve_folder( "v1/9cb4f3d7", tmp_path ) == directory.resolve()
+
+
+@pytest.mark.parametrize( "bad", [ None, 5, "", "  " ] )
+def test_resolve_folder_refuses_a_missing_name( tmp_path, bad ):
+    with pytest.raises( ValueError, match="must name a directory" ):
+        folders.resolve_folder( bad, tmp_path )
+
+
+@pytest.mark.parametrize( "bad", [ ".", "..", "../x", "/etc", "v1/../../.." ] )
+def test_resolve_folder_refuses_a_path_outside_the_root( tmp_path, bad ):
+    _folder( tmp_path )
+    with pytest.raises( ValueError, match="must be under" ):
+        folders.resolve_folder( bad, tmp_path )
+
+
+def test_resolve_folder_refuses_a_folder_that_is_not_there( tmp_path ):
+    with pytest.raises( ValueError, match="no demo video folder" ):
+        folders.resolve_folder( "v9/nothing", tmp_path )
+
+
+def test_find_row_folder_takes_the_newest_recording_across_releases( tmp_path ):
+    _folder( tmp_path, "v1/9cb4f3d7", mtime=1000 )
+    newest = _folder( tmp_path, "v2/9cb4f3d7", mtime=2000 )
+    _folder( tmp_path, "v3/aaaaaaaa", mtime=3000 )
+    assert folders.find_row_folder( ROW, tmp_path ) == newest.resolve()
+
+
+def test_find_row_folder_is_none_without_a_recording( tmp_path ):
+    _folder( tmp_path, files=( "narration.txt", ) )
+    assert folders.find_row_folder( ROW, tmp_path ) is None
+
+
+@pytest.mark.parametrize( "bad", [ "9cb4f3d7", "*", ROW.upper(), ROW + "/.." ] )
+def test_find_row_folder_refuses_anything_but_a_full_row_id( tmp_path, bad ):
+    with pytest.raises( ValueError, match="not a full row id" ):
+        folders.find_row_folder( bad, tmp_path )
+
+
+def test_is_narrated_needs_an_output_no_older_than_its_inputs( tmp_path ):
+    directory = _folder( tmp_path )
+    assert folders.is_narrated( directory ) is False
+    ( directory / "narrated.mp4" ).write_text( "x" )
+    os.utime( directory / "narrated.mp4", ( 1000, 1000 ) )
+    assert folders.is_narrated( directory ) is True
+    os.utime( directory / "narration.txt", ( 1001, 1001 ) )
+    assert folders.is_narrated( directory ) is False
+
+
+def test_a_claim_holds_until_released_or_stale( tmp_path ):
+    directory = _folder( tmp_path )
+    assert folders.is_narrating( directory ) is False
+    assert folders.claim_narration( directory ) is True
+    assert folders.claim_narration( directory ) is False
+    made = ( directory / ".narrating" ).stat().st_mtime
+    assert folders.is_narrating( directory, now=made + folders.MARKER_STALE_SECONDS - 1 ) is True
+    assert folders.is_narrating( directory, now=made + folders.MARKER_STALE_SECONDS ) is False
+    os.utime( directory / ".narrating", ( 1, 1 ) )
+    assert folders.claim_narration( directory ) is True
+    folders.release_narration( directory )
+    folders.release_narration( directory )
+    assert not ( directory / ".narrating" ).exists()
+
+
+def test_a_claim_lost_to_another_caller_is_false( tmp_path, monkeypatch ):
+    directory = _folder( tmp_path )
+    def taken( *args ): raise FileExistsError
+    monkeypatch.setattr( folders.os, "open", taken )
+    assert folders.claim_narration( directory ) is False
+
+
+def test_view_link_quotes_the_path_under_the_lupin_scope( tmp_path ):
+    directory = _folder( tmp_path, "v 1/demo" )
+    assert folders.view_link( directory, "video.webm", "Silent video", tmp_path ) == "[Silent video](/app/docs?path=lupin/io/demo-videos/v%201/demo/video.webm)"
+
+
+def test_narrate_link_names_the_page_and_the_row():
+    assert folders.narrate_link( ROW ) == f"[Narrate ▶](/app/tasks/narrate?row={ROW})"
+
+
+def test_describe_row_without_a_recording( tmp_path ):
+    state = folders.describe_row( ROW, tmp_path )
+    assert state == { "found": False, "folder": None, "has_narration": False, "narrated": False, "narrating": False,
+                      "video_link": None, "narrated_link": None }
+
+
+def test_describe_row_follows_the_files( tmp_path ):
+    directory = _folder( tmp_path, files=( "video.webm", ) )
+    state     = folders.describe_row( ROW, tmp_path )
+    assert ( state[ "found" ], state[ "folder" ], state[ "has_narration" ], state[ "narrated_link" ] ) == ( True, "v1/9cb4f3d7", False, None )
+    ( directory / "narration.txt" ).write_text( "Hi." )
+    os.utime( directory / "narration.txt", ( 1000, 1000 ) )
+    ( directory / "narrated.mp4" ).write_text( "x" )
+    state = folders.describe_row( ROW, tmp_path )
+    assert state[ "has_narration" ] is True and state[ "narrated" ] is True
+    assert state[ "narrated_link" ].endswith( "v1/9cb4f3d7/narrated.mp4)" )
+    assert state[ "video_link" ].endswith( "v1/9cb4f3d7/video.webm)" )

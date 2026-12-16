@@ -1,0 +1,166 @@
+"""Unit tests for the demo narration job and its row amend, with speech and ffmpeg faked."""
+
+import asyncio
+import contextlib
+import uuid
+from pathlib import Path
+
+import pytest
+
+from cosa.agents.demo_narration import cosa_interface
+from cosa.agents.demo_narration import job as mod
+from cosa.agents.demo_narration import video_folder as folders
+from cosa.rest.job_state import JobState
+
+ROW = "9cb4f3d7-b075-4cf5-a9c5-5cc2dd657fd6"
+
+
+@pytest.fixture
+def folder( tmp_path, monkeypatch ):
+    monkeypatch.setattr( folders.cu, "get_project_root", lambda: str( tmp_path ) )
+    directory = tmp_path / "io/demo-videos/v1/9cb4f3d7"
+    directory.mkdir( parents=True )
+    ( directory / "video.webm" ).write_text( "x" )
+    ( directory / "narration.txt" ).write_text( "Hello." )
+    return directory
+
+
+@pytest.fixture
+def cards( monkeypatch ):
+    sent = [ ]
+    async def record( message, **kwargs ):
+        sent.append( ( message, kwargs, cosa_interface.TARGET_USER, cosa_interface.SENDER_ID ) )
+    monkeypatch.setattr( cosa_interface, "notify_progress", record )
+    return sent
+
+
+def _compose( calls ):
+    def compose( video, narration, output, **options ):
+        calls.append( ( video.name, narration.name, output.name, options ) )
+        output.write_text( "mp4" )
+    return compose
+
+
+def _job( **over ):
+    values = dict( folder="v1/9cb4f3d7", user_id="u1", user_email="rick@example.com", session_id="s1" )
+    values.update( over )
+    return mod.DemoNarrationJob( **values )
+
+
+def test_the_job_identifies_itself():
+    job = _job()
+    assert job.id_hash.startswith( "dn-" )
+    assert job.job_type == "demo_narration"
+    assert job.cost_summary is None
+    assert job.last_question_asked == "[Narrate demo video] v1/9cb4f3d7"
+
+
+def test_a_run_writes_the_video_cards_it_and_amends_the_row( folder, cards ):
+    calls, notes = [ ], [ ]
+    job = _job( row_id=ROW, compose_fn=_compose( calls ), amend_fn=lambda row, note: notes.append( ( row, note ) ) )
+    assert job.do_all() == "Narrated demo video written for v1/9cb4f3d7."
+    assert job.state == JobState.COMPLETED
+    assert calls == [ ( "video.webm", "narration.txt", "narrated.mp4", { } ) ]
+    assert job.artifacts == { "video_path": str( folder.resolve() / "narrated.mp4" ) }
+    link = "[Narrated video](/app/docs?path=lupin/io/demo-videos/v1/9cb4f3d7/narrated.mp4)"
+    assert notes == [ ( ROW, f"Narrated demo video: {link}" ) ]
+    assert [ ( message, kwargs[ "priority" ], kwargs[ "job_id" ] ) for message, kwargs, _, _ in cards ] == [
+        ( "Narrating the demo video.", "low", job.id_hash ), ( "The narrated demo video is ready.", "low", job.id_hash ) ]
+    assert cards[ -1 ][ 1 ][ "abstract" ] == f"Narrated demo video: {link}"
+    assert cards[ 0 ][ 2 ] == "rick@example.com"
+    assert cards[ 0 ][ 3 ].endswith( f"#{job.base_id}" )
+    assert not ( folder / ".narrating" ).exists()
+
+
+def test_a_timeline_is_passed_to_the_composer( folder, cards ):
+    ( folder / "timeline.json" ).write_text( "{}" )
+    calls = [ ]
+    _job( compose_fn=_compose( calls ) ).do_all()
+    assert calls[ 0 ][ 3 ] == { "timeline_path": folder.resolve() / "timeline.json" }
+
+
+def test_the_composer_is_the_demo_video_composer_by_default( folder, cards, monkeypatch ):
+    calls = [ ]
+    monkeypatch.setattr( mod, "compose", _compose( calls ) )
+    _job().do_all()
+    assert len( calls ) == 1
+
+
+def test_a_video_with_no_row_is_not_amended( folder, cards, monkeypatch ):
+    monkeypatch.setattr( mod, "amend_row", lambda *args: pytest.fail( "no row to amend" ) )
+    _job( compose_fn=_compose( [ ] ) ).do_all()
+    assert len( cards ) == 2
+
+
+def test_a_failed_amend_is_said_on_the_card_and_the_job_still_completes( folder, cards ):
+    def broken( row, note ): raise RuntimeError( "store is down" )
+    job = _job( row_id=ROW, compose_fn=_compose( [ ] ), amend_fn=broken )
+    job.do_all()
+    assert job.state == JobState.COMPLETED
+    assert "store is down" in cards[ -1 ][ 1 ][ "abstract" ]
+
+
+def test_a_failed_compose_sends_a_high_card_releases_and_raises( folder, cards ):
+    def broken( *args, **kwargs ): raise RuntimeError( "ffmpeg exited 1" )
+    job = _job( compose_fn=broken )
+    with pytest.raises( RuntimeError, match="ffmpeg exited 1" ):
+        job.do_all()
+    assert job.state == JobState.FAILED
+    assert cards[ -1 ][ 1 ] == { "priority": "high", "abstract": "ffmpeg exited 1", "job_id": job.id_hash }
+    assert not ( folder / ".narrating" ).exists()
+
+
+@pytest.mark.parametrize( "missing", [ "video.webm", "narration.txt" ] )
+def test_a_folder_missing_an_input_fails_before_any_speech( folder, cards, missing ):
+    ( folder / missing ).unlink()
+    with pytest.raises( ValueError, match=missing ):
+        _job( compose_fn=lambda *a, **k: pytest.fail( "spoke" ) ).do_all()
+
+
+@pytest.mark.parametrize( "setup, said", [
+    ( lambda job, folder: job.request_cancel(),                        "cancelled" ),
+    ( lambda job, folder: ( folder / "narrated.mp4" ).write_text( "x" ), "already narrated" ),
+    ( lambda job, folder: folders.claim_narration( folder ),           "already being narrated" ),
+] )
+def test_nothing_is_bought_when_there_is_no_reason_to( folder, cards, setup, said ):
+    job = _job( compose_fn=lambda *a, **k: pytest.fail( "spoke" ) )
+    setup( job, folder )
+    assert said in job.do_all()
+    assert cards == [ ]
+
+
+class _Repo:
+    item  = object()
+    calls = [ ]
+
+    def __init__( self, session ): pass
+    def get_by_id_for_update( self, row ): return self.item if row == uuid.UUID( ROW ) else None
+    def apply_amendment( self, **kwargs ): self.calls.append( kwargs )
+
+
+@pytest.fixture
+def store( monkeypatch ):
+    from cosa.rest.db import database
+    from cosa.rest.db.repositories import task_repository
+    _Repo.calls = [ ]
+    monkeypatch.setattr( database, "get_db", lambda: contextlib.nullcontext( "session" ) )
+    monkeypatch.setattr( task_repository, "TaskRepository", _Repo )
+    return _Repo
+
+
+def test_amend_row_appends_the_note( store ):
+    mod.amend_row( ROW, "a note" )
+    call = store.calls[ 0 ]
+    assert ( call[ "item" ], call[ "note" ], call[ "actor" ], call[ "authority" ] ) == ( store.item, "a note", "demo narration job", "standing" )
+    assert call[ "now" ].tzinfo is not None
+
+
+def test_amend_row_refuses_an_unknown_row( store ):
+    with pytest.raises( ValueError, match="no task row" ):
+        mod.amend_row( "00000000-0000-0000-0000-000000000000", "a note" )
+    assert store.calls == [ ]
+
+
+def test_the_notification_binding_sends_as_the_demo_narration_job():
+    assert cosa_interface.SENDER_ID.startswith( "demo.narration.job@" )
+    assert cosa_interface.TARGET_USER is None or isinstance( cosa_interface.TARGET_USER, str )

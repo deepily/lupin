@@ -716,6 +716,59 @@ def _build_principle_extractor( command, args_dict, user_id, user_email, session
     return _finish( job, command, args_dict, scheduled_at, monopolize, spawned_by_id_hash )
 
 
+def _require_admin_person( user_email ):
+    """
+    Refuse a submitter who is not a signed-in admin person.
+
+    Requires:
+        - user_email is the submitter's account address
+
+    Ensures:
+        - returns None when the account holds the admin role and not the service account role
+
+    Raises:
+        - ValueError when no such account exists, or it is not an admin person
+    """
+    from cosa.rest import user_service
+    user  = user_service.get_user_by_email( user_email )
+    roles = ( user or { } ).get( "roles" ) or [ ]
+    if "admin" not in roles or "service_account" in roles:
+        raise ValueError( "demo narration buys speech, so only a signed-in admin's click may start it" )
+
+
+def _build_demo_narration( command, args_dict, user_id, user_email, session_id, debug, verbose,
+                           scheduled_at, monopolize, spawned_by_id_hash ):
+    """
+    Build the job for `agent router go to demo narration`.
+
+    Requires:
+        - args_dict carries folder, relative to io/demo-videos, and may carry row_id
+
+    Ensures:
+        - the job is built only for an admin person
+        - `_finish` records this command on the job
+
+    Raises:
+        - ValueError when the submitter is not an admin person, or folder is not a demo video folder
+    """
+    from cosa.agents.demo_narration.job import DemoNarrationJob
+    from cosa.agents.demo_narration.video_folder import resolve_folder
+
+    _require_admin_person( user_email )
+    folder = args_dict.get( "folder" )
+    resolve_folder( folder )
+    job = DemoNarrationJob(
+        folder     = folder,
+        row_id     = args_dict.get( "row_id" ) or None,
+        user_id    = user_id,
+        user_email = user_email,
+        session_id = session_id,
+        debug      = debug,
+        verbose    = verbose
+    )
+    return _finish( job, command, args_dict, scheduled_at, monopolize, spawned_by_id_hash )
+
+
 def _build_bug_fix_expediter( command, args_dict, user_id, user_email, session_id, debug, verbose,
                         scheduled_at, monopolize, spawned_by_id_hash ):
     """
@@ -872,6 +925,7 @@ _UNWRAPPED_JOB_BUILDERS = {
     "agent router go to test suite"                : _build_test_suite,
     "agent router go to mock job"                  : _build_mock_job,
     "agent router go to principle extractor"       : _build_principle_extractor,
+    "agent router go to demo narration"            : _build_demo_narration,
     "agent router go to bug fix expediter"         : _build_bug_fix_expediter,
     "agent router go to test fix expediter"        : _build_test_fix_expediter,
     "agent router go to test fix expediter resume" : _build_test_fix_expediter_resume,

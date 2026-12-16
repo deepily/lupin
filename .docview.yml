@@ -29,6 +29,8 @@ allowed_prefixes:
   # unsafe for a 7-day retention, so the comment vouched AGAINST its own entry.
   # Caught by Rachel 🕊️ in review.)
   - io/tmp/
+  # Demo videos of fixes and features, linked from their rows. Gitignored with io/**.
+  - io/demo-videos/
 
 # Root-level *.md files that ARE part of the public surface.
 allowed_root_files:
