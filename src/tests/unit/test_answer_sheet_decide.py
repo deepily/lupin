@@ -1,6 +1,8 @@
 """The guard, the meaning judge, its qualification, and who answers an ask."""
 
 import json
+from pathlib import Path
+import re
 
 import pytest
 
@@ -260,6 +262,26 @@ class TestGuard:
         'Subscribe to the queue updates?' ] )
     def test_a_feed_that_may_cost_money_is_held( self, text ):
         assert guard.guard_reason( _yes_no( text ) ) == "spend"
+
+
+def _page_asks( verdict ):
+    """The quoted asks on the guard's wiki page lines that start with this verdict."""
+    page = Path( __file__ ).resolve().parents[ 2 ] / "docs/wiki/capabilities/answer-sheet-guard.md"
+    return [ text for line in page.read_text().splitlines() if line.startswith( f"- {verdict}:" ) for text in re.findall( '"([^"]+)"', line ) ]
+
+
+class TestGuardWikiPage:
+
+    def test_the_page_quotes_asks_of_both_kinds( self ):
+        assert len( _page_asks( "Held" ) ) >= 10 and len( _page_asks( "Safe" ) ) >= 18
+
+    @pytest.mark.parametrize( "text", _page_asks( "Held" ) )
+    def test_an_ask_the_page_calls_held_is_held( self, text ):
+        assert guard.guard_reason( _yes_no( text ) ) in ( "push", "spend" )
+
+    @pytest.mark.parametrize( "text", _page_asks( "Safe" ) )
+    def test_an_ask_the_page_calls_safe_passes( self, text ):
+        assert guard.guard_reason( _yes_no( text ) ) is None
 
 
 class TestJudge:
