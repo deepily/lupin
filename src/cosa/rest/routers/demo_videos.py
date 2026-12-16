@@ -11,6 +11,7 @@ from typing import Annotated, Dict
 from fastapi import APIRouter, Depends, HTTPException
 
 from cosa.agents.demo_narration import video_folder as folders
+from cosa.rest.routers.approved_jobs import _refuse
 from cosa.rest.auth_middleware import require_admin
 from cosa.rest.middleware.api_key_auth import require_api_key_or_jwt
 from cosa.rest.routers.v2_ask import get_ask_flow
@@ -18,11 +19,6 @@ from cosa.rest.routers.v2_ask import get_ask_flow
 router = APIRouter( prefix="/api/demo-videos", tags=[ "demo-videos" ] )
 
 COMMAND = "agent router go to demo narration"
-
-
-def _refuse( status, code, message ):
-    """An HTTP error whose detail is { code, message }, so a client can tell the refusals apart."""
-    return HTTPException( status_code=status, detail={ "code": code, "message": message } )
 
 
 @router.get(

@@ -173,13 +173,13 @@ def test_a_file_linking_outside_the_folder_is_refused_before_speech( folder, car
     ( folder / name ).unlink( missing_ok=True )
     ( folder / name ).symlink_to( outside )
     calls = [ ]
-    with pytest.raises( ValueError, match="leads outside" ):
+    with pytest.raises( ValueError, match="resolves outside" ):
         _job( compose_fn=_compose( calls ) ).do_all()
     assert calls == [ ] and cards == [ ]
 
 
 def test_narration_over_the_limit_is_refused_before_speech( folder, cards, monkeypatch ):
-    monkeypatch.setattr( mod, "narration_limit", lambda: 5 )
+    monkeypatch.setattr( mod, "required_positive_int", lambda key: 5 )
     calls = [ ]
     with pytest.raises( ValueError, match="6 characters of narration; the limit is 5" ):
         _job( compose_fn=_compose( calls ) ).do_all()
@@ -188,11 +188,11 @@ def test_narration_over_the_limit_is_refused_before_speech( folder, cards, monke
 
 
 def test_narration_at_the_limit_is_voiced( folder, cards, monkeypatch ):
-    monkeypatch.setattr( mod, "narration_limit", lambda: 6 )
+    monkeypatch.setattr( mod, "required_positive_int", lambda key: 6 )
     calls = [ ]
     _job( compose_fn=_compose( calls ) ).do_all()
     assert len( calls ) == 1
 
 
 def test_the_narration_limit_is_the_ini_key():
-    assert mod.narration_limit() == 5000
+    assert mod.required_positive_int( "demo narration max characters" ) == 5000
