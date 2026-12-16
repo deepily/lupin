@@ -4,10 +4,13 @@ The seat wrapper over real folders and git, with stand-in processes and pytest.
 No process is signalled, no account is used and no test is run. Venue: :7999 (unit).
 """
 import io
-import json
 import os
+import pwd
 import signal
 import subprocess
+import sys
+import tarfile
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -27,10 +30,10 @@ def bundle_of( folder ):
     return subprocess.run( [ "git", "-C", str( folder ), "bundle", "create", "-", "HEAD" ], check=True, capture_output=True ).stdout
 
 
-def call( home, *argv, data=b"", verbs=wrapper.VERBS ):
+def call( home, *argv, data=b"", verbs=wrapper.VERBS, hide=lambda : None ):
     """Run the wrapper and return ( exit code, what it wrote )."""
     sink = io.BytesIO()
-    return wrapper.main( list( argv ), source=io.BytesIO( data ), sink=sink, home=home, verbs=verbs, isolated=1 ), sink.getvalue()
+    return wrapper.main( list( argv ), source=io.BytesIO( data ), sink=sink, home=home, verbs=verbs, isolated=1, hide=hide ), sink.getvalue()
 
 
 def test_the_start_commit_goes_in_and_the_run_branch_comes_out( tmp_path ):
@@ -58,7 +61,12 @@ def test_a_run_gets_one_tree_and_a_bad_bundle_is_refused( tmp_path, capsys ):
     ( [ "transcript", "run-1", "*" ], "not a session id" ), ( [ "test", "run-1", "1/../2", "8000" ], "not a number" ),
 ] )
 def test_anything_but_a_fixed_verb_and_checked_ids_is_refused( tmp_path, capsys, argv, said ):
-    assert call( tmp_path, *argv ) == ( 2, b"" )
+    # Stand-in verbs of the same names and argument counts: a broken check must not stop this machine's processes.
+    def reached( *args ):
+        raise AssertionError( f"the check let {args} through" )
+
+    fakes = { name : ( function if name in ( "commits", "transcript", "test" ) else reached, count ) for name, ( function, count ) in wrapper.VERBS.items() }
+    assert call( tmp_path, *argv, verbs=fakes ) == ( 2, b"" )
     assert said in capsys.readouterr().err
 
 
@@ -106,12 +114,30 @@ class Host:
     def sleep( self, seconds ):
         self.now += 10
 
-    def stop_all( self, home, source, sink ):
-        wrapper.stop_all( home, source, sink, find=self.find, kill=self.kill, clock=lambda : self.now, sleep=self.sleep, run=self.run, linger=home / "linger" )
+    def stop_all( self, home, source, sink, caller="lupin-seat" ):
+        # Every process and command is a stand-in; nothing here can reach this machine.
+        wrapper.stop_all( home, source, sink, find=self.find, kill=self.kill, clock=lambda : self.now, sleep=self.sleep, run=self.run, linger=home / "linger",
+                          caller=lambda : caller )
 
 
-def stopped( host, home ):
-    return call( home, "stop-all", verbs={ "stop-all" : ( host.stop_all, 0 ) } )
+def stopped( host, home, caller="lupin-seat", account="lupin-seat" ):
+    """Run stop-all over the stand-ins, in a home folder of the given account."""
+    ( home / account ).mkdir( exist_ok=True )
+    verb = lambda h, source, sink : host.stop_all( h, source, sink, caller=caller )
+    return call( home / account, "stop-all", verbs={ "stop-all" : ( verb, 0 ) } )
+
+
+@pytest.mark.parametrize( "caller, account", [ ( "rruiz", "lupin-seat" ), ( "lupin-seat", "rruiz" ), ( "root", "root" ) ] )
+def test_no_other_account_has_a_crontab_removed_or_a_process_signalled( tmp_path, capsys, caller, account ):
+    host = Host( [ [] ] )
+    assert stopped( host, tmp_path, caller=caller, account=account ) == ( 2, b"" )
+    assert "only lupin-seat may stop its own processes" in capsys.readouterr().err
+    assert host.ran == [] and host.killed == []
+
+
+def test_the_caller_is_read_from_the_password_file( monkeypatch ):
+    monkeypatch.setenv( "USER", "lupin-seat" )
+    assert wrapper.name_of_caller() == pwd.getpwuid( os.getuid() ).pw_name
 
 
 def test_stop_all_kills_until_none_remains_and_removes_what_would_start_one( tmp_path ):
@@ -139,25 +165,18 @@ def test_stop_all_refuses_a_process_that_outlives_the_deadline( tmp_path, capsys
 
 @pytest.mark.parametrize( "kwargs, linger, said", [ ( { "table" : "* * * * * x\n" }, False, "crontab" ), ( { "queue" : "4 x\n" }, False, "at jobs" ), ( {}, True, "lingering" ) ] )
 def test_stop_all_refuses_anything_that_could_start_a_process_later( tmp_path, capsys, kwargs, linger, said ):
-    home = tmp_path / "lupin-seat"
-    ( home / "linger" ).mkdir( parents=True )
-    if linger: ( home / "linger" / home.name ).write_text( "" )
-    assert stopped( Host( [ [] ], **kwargs ), home ) == ( 2, b"" )
+    ( tmp_path / "lupin-seat" / "linger" ).mkdir( parents=True )
+    if linger: ( tmp_path / "lupin-seat" / "linger" / "lupin-seat" ).write_text( "" )
+    assert stopped( Host( [ [] ], **kwargs ), tmp_path ) == ( 2, b"" )
     assert said in capsys.readouterr().err
 
 
-def run_test( tmp_path, pytest_code=1, write=True, tree=True, seen=None, build=None ):
+def run_test( tmp_path, pytest_code=1, write=True, tree=True, seen=None ):
     """Run the test verb over a stand-in pytest and return ( exit code, what it wrote )."""
     root = tmp_path / "test-trees"
     if tree: ( root / "run-1-2" / "src" ).mkdir( parents=True )
 
     def run( argv, cwd, env, **kwargs ):
-        if argv[ 0 ] == "npm":
-            assert "EXPERIMENT_NOTIFY_API_KEY" not in env and env[ "HOME" ] != str( Path.home() )
-            outcome = ( build or {} ).get( "ci" if "ci" in argv else argv[ -1 ], 0 )
-            if "ci" in argv: assert argv[ -1 ] == "--ignore-scripts"
-            if isinstance( outcome, Exception ): raise outcome
-            return SimpleNamespace( returncode=outcome )
         if seen is not None: seen.update( argv=argv, cwd=cwd, env=env )
         report = next( a for a in argv if a.startswith( "--junitxml=" ) ).split( "=", 1 )[ 1 ]
         if write: Path( report ).write_text( "<testsuite/>" )
@@ -170,9 +189,7 @@ def run_test( tmp_path, pytest_code=1, write=True, tree=True, seen=None, build=N
 def test_tests_run_on_a_fresh_copy_with_an_empty_home_and_a_cleared_environment( tmp_path, monkeypatch ):
     monkeypatch.setenv( "PYTEST_ADDOPTS", "-k nothing" )
     seen = {}
-    code, out = run_test( tmp_path, seen=seen )
-    report = json.loads( out )
-    assert code == 0 and report.pop( "build_seconds" ) >= 0 and report == { "client_builds" : True, "junit" : "<testsuite/>" }
+    assert run_test( tmp_path, seen=seen ) == ( 0, b"<testsuite/>" )
     env = seen[ "env" ]
     assert sorted( env ) == sorted( [ "PATH", "HOME", "PYTHONNOUSERSITE", "LUPIN_ROOT", "PYTHONPATH", "EXPERIMENT_SERVER_URL", "EXPERIMENT_NOTIFY_API_KEY" ] )
     assert env[ "EXPERIMENT_NOTIFY_API_KEY" ] == "seat-key" and env[ "EXPERIMENT_SERVER_URL" ] == "http://127.0.0.1:8123"
@@ -180,15 +197,130 @@ def test_tests_run_on_a_fresh_copy_with_an_empty_home_and_a_cleared_environment(
     assert not Path( seen[ "cwd" ] ).exists() and "seat-key" not in " ".join( seen[ "argv" ] )
 
 
-@pytest.mark.parametrize( "build", [ { "ci" : 1 }, { "build" : 1 }, { "ci" : FileNotFoundError() }, { "build" : subprocess.TimeoutExpired( "npm", 600 ) } ] )
-def test_a_client_that_will_not_install_or_build_is_reported( tmp_path, build ):
-    code, out = run_test( tmp_path, build=build )
-    assert code == 0 and json.loads( out )[ "client_builds" ] is False
-
-
 @pytest.mark.parametrize( "kwargs", [ { "pytest_code" : 2 }, { "write" : False }, { "tree" : False } ] )
 def test_no_report_is_given_for_a_run_that_did_not_finish( tmp_path, kwargs ):
     assert run_test( tmp_path, **kwargs ) == ( 2, b"" )
+
+
+def run_build( tmp_path, codes, seen=None, tree=True, made=() ):
+    """Run the build verb over stand-in steps and return ( exit code, what it wrote )."""
+    root = tmp_path / "test-trees"
+    if tree: ( root / "run-1-2" ).mkdir( parents=True )
+
+    def step( argv, cwd, env ):
+        if seen is not None: seen.append( ( argv[ 3: ], cwd, env ) )
+        if argv[ -1 ] == "build":
+            for name in made:
+                path = Path( cwd ) / "src/lupin_app/static" / name
+                path.parent.mkdir( parents=True, exist_ok=True )
+                if name.startswith( "link" ): path.symlink_to( "/etc/hostname" )
+                else: path.write_text( name )
+        return codes.pop( 0 )
+
+    verb = lambda home, run_id, number, source, sink : wrapper.build( home, run_id, number, source, sink, step=step, end=lambda : seen is not None and seen.append( "ended" ), root=root )
+    return call( tmp_path, "build", "run-1", "2", verbs={ "build" : ( verb, 2 ) } )
+
+
+def test_the_client_installs_from_its_lockfile_and_builds_without_the_sender_key( tmp_path ):
+    seen = []
+    code, out = run_build( tmp_path, [ 0, 0 ], seen=seen, made=( "dist/app.js", "node_modules/x.js", "link.js" ) )
+    assert code == 0 and tarfile.open( fileobj=io.BytesIO( out ) ).getnames() == [ "src/lupin_app/static/dist/app.js" ]
+    # Each step is followed by the stop of everything it started.
+    assert [ entry if entry == "ended" else entry[ 0 ] for entry in seen ] == [ [ "ci", "--ignore-scripts" ], "ended", [ "run", "build" ], "ended" ]
+    steps = [ entry for entry in seen if entry != "ended" ]
+    assert all( "EXPERIMENT_NOTIFY_API_KEY" not in env and not cwd.startswith( str( tmp_path / "test-trees" ) ) for _, cwd, env in steps )
+
+
+@pytest.mark.parametrize( "codes", [ [ 1 ], [ 0, 1 ], [ None ], [ 0, None ] ] )
+def test_a_client_that_will_not_install_or_build_answers_three( tmp_path, codes ):
+    assert run_build( tmp_path, codes ) == ( 3, b"" )
+
+
+def test_a_build_of_no_copy_is_refused( tmp_path ):
+    assert run_build( tmp_path, [], tree=False ) == ( 2, b"" )
+
+
+def test_a_step_gets_no_stream_of_this_program( tmp_path, capfd ):
+    assert wrapper.run_step( [ "bash", "-c", "echo out; echo err >&2; exit 4" ], str( tmp_path ), { "PATH" : "/usr/bin:/bin" } ) == 4
+    assert capfd.readouterr() == ( "", "" )
+    assert wrapper.run_step( [ str( tmp_path / "absent" ) ], str( tmp_path ), {} ) is None
+
+
+def test_a_step_that_runs_too_long_has_its_whole_group_killed( tmp_path, monkeypatch ):
+    monkeypatch.setattr( wrapper, "BUILD_SECONDS", 0.5 )
+    mark = tmp_path / "grandchild"
+    code = wrapper.run_step( [ "bash", "-c", f"sleep 30 & echo $! > {mark}; wait" ], str( tmp_path ), { "PATH" : "/usr/bin:/bin" } )
+    assert code is None
+    status = Path( f"/proc/{mark.read_text().strip()}/status" )
+    for _ in range( 50 ):
+        if not status.exists() or "State:\tZ" in status.read_text(): break
+        time.sleep( 0.1 )
+    assert not status.exists() or "State:\tZ" in status.read_text()
+
+
+def test_the_wrapper_hides_itself_before_a_verb_runs( tmp_path ):
+    order = []
+    verbs = { "go" : ( lambda home, source, sink : order.append( "verb" ), 0 ) }
+    assert call( tmp_path, "go", verbs=verbs, hide=lambda : order.append( "hide" ) )[ 0 ] == 0
+    assert order == [ "hide", "verb" ]
+
+
+def test_a_kernel_that_will_not_hide_it_stops_it():
+    asked = []
+    wrapper.hide_from_own_account( SimpleNamespace( prctl=lambda *args : asked.append( args ) or 0 ) )
+    assert asked == [ ( 4, 0, 0, 0, 0 ), ( 36, 1, 0, 0, 0 ) ]
+    for refused in ( 4, 36 ):
+        with pytest.raises( wrapper.Refused ):
+            wrapper.hide_from_own_account( SimpleNamespace( prctl=lambda option, *rest : -1 if option == refused else 0 ) )
+
+
+def test_the_processes_under_one_are_found_at_any_depth( tmp_path ):
+    for pid, parent, state in ( ( 10, 1, "S" ), ( 11, 10, "S" ), ( 12, 11, "R" ), ( 13, 10, "Z" ), ( 14, 13, "S" ), ( 20, 1, "S" ) ):
+        ( tmp_path / str( pid ) ).mkdir()
+        ( tmp_path / str( pid ) / "status" ).write_text( f"Name:\tx\nState:\t{state} (x)\nPPid:\t{parent}\nbare\n" )
+    ( tmp_path / "15" ).mkdir()
+    ( tmp_path / "self" ).mkdir()
+    assert wrapper.descendants_of( 10, tmp_path ) == [ 11, 12, 14 ]
+
+
+def test_everything_under_it_is_stopped_before_it_returns():
+    looks, killed, collected, now = [ [ 11, 12 ], [ 12 ], [] ], [], [], [ 0.0 ]
+
+    def kill( pid, sig ):
+        if pid == 12: raise ProcessLookupError()
+        killed.append( pid )
+
+    wrapper.end_descendants( find=lambda pid : looks.pop( 0 ), kill=kill, collect=lambda : collected.append( 1 ), clock=lambda : 0.0, sleep=lambda s : None )
+    assert killed == [ 11 ] and len( collected ) == 3
+
+    with pytest.raises( wrapper.Refused, match="left processes running" ):
+        wrapper.end_descendants( find=lambda pid : [ 11 ], kill=lambda *a : None, collect=lambda : None,
+                                 clock=lambda : now[ 0 ], sleep=lambda s : now.__setitem__( 0, now[ 0 ] + 10 ) )
+
+
+def test_an_orphan_that_left_its_group_is_still_stopped( tmp_path ):
+    mark    = tmp_path / "orphan"
+    program = ( "from lupin_mcp.reuse_harness import seat_wrapper as w; import time\n"
+                "w.hide_from_own_account()\n"
+                f"w.run_step( [ 'bash', '-c', 'setsid sleep 30 & echo $! > {mark}' ], '/tmp', {{ 'PATH' : '/usr/bin:/bin' }} )\n"
+                f"time.sleep( 0.3 ); import os, signal; only = int( open( '{mark}' ).read() ); w.end_descendants( kill=lambda pid, sig : os.kill( pid, sig ) if pid == only else None )\n"
+                f"import os; print( os.path.exists( '/proc/' + open( '{mark}' ).read().strip() ) )" )
+    done = subprocess.run( [ sys.executable, "-c", program ], capture_output=True, text=True, env=dict( os.environ ), timeout=60 )
+    assert done.stdout.strip() == "False", done.stderr
+
+
+def test_a_child_already_collected_is_not_an_error( monkeypatch ):
+    def none_left( *args ): raise ChildProcessError()
+
+    monkeypatch.setattr( wrapper.os, "waitpid", none_left )
+    wrapper.reap()
+
+
+def test_the_real_call_makes_a_process_non_dumpable( tmp_path ):
+    program = ( "import ctypes; from lupin_mcp.reuse_harness import seat_wrapper as w; w.hide_from_own_account(); "
+                "print( ctypes.CDLL( None ).prctl( 3, 0, 0, 0, 0 ) )" )
+    done = subprocess.run( [ sys.executable, "-c", program ], capture_output=True, text=True, env=dict( os.environ ) )
+    assert done.stdout.strip() == "0", done.stderr
 
 
 def test_the_home_is_the_password_files_and_the_streams_are_the_programs( monkeypatch, capsys ):
@@ -196,5 +328,5 @@ def test_the_home_is_the_password_files_and_the_streams_are_the_programs( monkey
     assert str( wrapper.home_of_caller() ) != "/elsewhere"
     assert wrapper.main( [] ) == 2
     assert "python3 -I" in capsys.readouterr().err
-    assert wrapper.main( [], isolated=1 ) == 2
+    assert wrapper.main( [], isolated=1, hide=lambda : None ) == 2
     assert "the verbs are" in capsys.readouterr().err
