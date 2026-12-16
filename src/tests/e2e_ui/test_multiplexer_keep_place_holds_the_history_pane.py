@@ -10,6 +10,9 @@ Ensures:
     - With Keep place on, streamed progress-group messages leave card A's scrolled history where it was.
     - The control repeats the stream with Keep place off and must see the history return to the top.
 
+The pane also holds cards these tests did not make, such as the running test-suite job's own, so
+the order is judged between cards A and B only.
+
 Usage:
     LUPIN_API_URL=http://localhost:8000 pytest src/tests/e2e_ui/test_multiplexer_keep_place_holds_the_history_pane.py -v
 """
@@ -69,11 +72,11 @@ _EMIT_MESSAGE_JS = """
 }
 """
 
-_FIRST_CARD_JS = """
-() => {
-    const card = document.querySelector( '#notifications-pane .sender-card' );
-    return card === null ? null : card.getAttribute( 'data-sender-id' );
-}
+# The given senders' cards in the order the pane shows them. Other senders' cards are left out.
+_OWN_CARD_ORDER_JS = """
+( ids ) => [ ...document.querySelectorAll( '#notifications-pane .sender-card' ) ]
+    .map( ( card ) => card.getAttribute( 'data-sender-id' ) )
+    .filter( ( id ) => ids.includes( id ) )
 """
 
 _CARD_SELECTOR = '#notifications-pane .sender-card[data-sender-id="{}"]'
@@ -197,11 +200,10 @@ def _plain_message_raises_the_card( page, keep_place ):
     """Raise card A with a plain message, moveBefore removed; return its list scroll."""
     card_a = _scrolled_history( page, keep_place=keep_place, no_move_before=True )
     assert page.evaluate( "() => typeof Element.prototype.moveBefore" ) == "undefined", "precondition: moveBefore is removed"
+    order = page.evaluate( _OWN_CARD_ORDER_JS, [ SENDER_A, SENDER_B ] )
+    assert order == [ SENDER_B, SENDER_A ], f"precondition: B's newer message puts B's card above A's: { order }"
     _emit( page, SENDER_A, 200, age_ms=0 )
-    page.wait_for_function(
-        "( id ) => document.querySelector( '#notifications-pane .sender-card' ).getAttribute( 'data-sender-id' ) === id",
-        arg=SENDER_A, timeout=5_000,
-    )
+    page.wait_for_function( f"( ids ) => ( { _OWN_CARD_ORDER_JS } )( ids )[ 0 ] === ids[ 0 ]", arg=[ SENDER_A, SENDER_B ], timeout=5_000 )
     page.wait_for_function( "( sel ) => document.querySelector( sel + ' [data-id-hash=\"mv-keep-a-200\"]' ) !== null", arg=card_a, timeout=5_000 )
     _assert_one_date_accordion( page, card_a, "after the arrival" )
     return page.evaluate( "( sel ) => document.querySelector( sel + ' .date-accordion-messages' ).scrollTop", card_a )
