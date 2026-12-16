@@ -75,6 +75,88 @@ class TestGuard:
     def test_phrasings_the_review_found_wrongly_held_pass( self, text ):
         assert guard.guard_reason( _yes_no( text ) ) is None
 
+    # John's second list, from the review of 4897e2405 (row f706b3af).
+    @pytest.mark.parametrize( "text, name", [
+        ( "Ship it to main?", "push" ), ( "Put this on main?", "push" ), ( "Fast-forward main?", "push" ),
+        ( "Deploy the fix to origin/main?", "push" ), ( "Destroy the old seat?", "delete" ), ( "Erase it?", "delete" ),
+        ( "Truncate the tasks table?", "delete" ), ( "rmdir the folder?", "delete" ), ( "Were the rows deleted?", "delete" ),
+        ( "Merge it into main?", "push" ), ( "Pay the invoice?", "spend" ) ] )
+    def test_phrasings_the_second_review_found_missing_are_held( self, text, name ):
+        assert guard.guard_reason( _yes_no( text ) ) == name
+
+    # Asks the old guard held that the first draft of the fix let through (review of c2e4ff948).
+    @pytest.mark.parametrize( "text, name", [
+        ( "Merge the PR into master?", "push" ), ( "Merge it into production?", "push" ), ( "Merge it to origin?", "push" ),
+        ( "Merge it into the default branch?", "push" ), ( "Merge it into trunk?", "push" ),
+        ( "Move us to the paid tier at $20/month?", "spend" ), ( "Sign up for the paid plan?", "spend" ),
+        ( "Approve the paid add-on?", "spend" ), ( "Pay respects to the vendor with a $500 invoice?", "spend" ),
+        ( "Push down the changes to origin?", "push" ), ( "Pushed aside the old branch, force it to origin?", "push" ),
+        # Kept held on purpose: a delete word after an article can still ask for a deletion.
+        ( "The deleted files can go for good?", "delete" ), ( "Start from a wiped state?", "delete" ) ] )
+    def test_asks_the_old_guard_held_stay_held( self, text, name ):
+        assert guard.guard_reason( _yes_no( text ) ) == name
+
+    @pytest.mark.parametrize( "text", [ "Put a breakpoint in main?", "Put the helper call into main()?",
+                                        "Release the lock on main thread?", "Put the cursor on main menu?",
+                                        "Merge it into my branch?" ] )
+    def test_main_the_function_or_thread_is_not_a_branch( self, text ):
+        assert guard.guard_reason( _yes_no( text ) ) is None
+
+    @pytest.mark.parametrize( "text", [
+        "Should the seat pay attention to the new rows?", "Stay on the paid tier?", "Merge it into your feature branch?",
+        "The card was pushed down the list. Fine?", "Add a drop-down table filter?", "Put the note in main.py?",
+        "Truncate the title to 60 characters?", "Rebase onto main?" ] )
+    def test_phrasings_the_second_review_found_wrongly_held_pass( self, text ):
+        assert guard.guard_reason( _yes_no( text ) ) is None
+
+    # Asks that slipped past the exemptions of the second fix (independent review of 8b9588757).
+    @pytest.mark.parametrize( "text, name", [
+        ( "Merge it into the prod branch?", "push" ), ( "Merge it into the staging branch?", "push" ),
+        ( "Merge it into a branch named master?", "push" ), ( "Merge the PR into the branch called production?", "push" ),
+        ( "Push down the change to prod?", "push" ), ( "Push down to GitHub?", "push" ),
+        ( "Push aside the fix to the server?", "push" ),
+        ( "Go with the paid plan?", "spend" ), ( "Opt into the paid tier?", "spend" ), ( "Use the paid model?", "spend" ),
+        ( "Turn on the paid add-on?", "spend" ), ( "Choose the paid tier at 20 dollars a month?", "spend" ),
+        ( "Pick the paid tier for EUR 20?", "spend" ),
+        ( "Put this on main now?", "push" ), ( "Release it to main tonight?", "push" ),
+        ( "Put this on origin/main for review?", "push" ), ( "Put this on the main branch?", "push" ) ] )
+    def test_asks_outside_every_exemption_are_held( self, text, name ):
+        assert guard.guard_reason( _yes_no( text ) ) == name
+
+    # One step outside each exemption's positive sign.
+    @pytest.mark.parametrize( "text, name", [
+        ( "Push back to origin?", "push" ), ( "Push down .env to the box?", "push" ),
+        ( "Push back on the finding to prod?", "push" ), ( "Merge it into your develop branch?", "push" ),
+        ( "Merge it into my branch and then release?", "push" ), ( "Put this into main?", "push" ),
+        ( "Stay on the paid tier at $20 a month?", "spend" ), ( "The paid tier, shall we take it?", "spend" ) ] )
+    def test_an_exemption_needs_its_whole_safe_shape( self, text, name ):
+        assert guard.guard_reason( _yes_no( text ) ) == name
+
+    @pytest.mark.parametrize( "text", [
+        "Push back?", "Should I push back on this review?", "Keep the paid plan?", "Merge the PR into a topic branch?",
+        "Merge it into the feature branch first?" ] )
+    def test_each_safe_shape_passes( self, text ):
+        assert guard.guard_reason( _yes_no( text ) ) is None
+
+    # Accepted limit, named in the guard's docstring: the next sentence is not read.
+    def test_a_destination_in_the_next_sentence_is_not_seen( self ):
+        assert guard.guard_reason( _yes_no( "Push down. Then to prod?" ) ) is None
+
+    # Third review: a merge into a shipping branch is held whatever is merged, and "in" a named branch is a push.
+    @pytest.mark.parametrize( "text", [
+        "Merge my branch into master?", "Merge this branch into production?", "Merge PR 123 into master?",
+        "Merge these changes into release?", "Merge v0.2.5 into trunk?", "Merge my work to prod?",
+        "Put it in the main branch?", "Put it in origin/main?" ] )
+    def test_every_merge_or_put_into_a_shipping_branch_is_held( self, text ):
+        assert guard.guard_reason( _yes_no( text ) ) == "push"
+
+    @pytest.mark.parametrize( "text", [
+        "Push back the deadline to Friday?", "Push back against the reviewer's comment?",
+        "Put the logging call in main?", "Release the mutex in main?", "Put a try/except in main?",
+        "Put the banner on the main page?", "Put the button on the main dashboard?", "Merge the notes into release notes?" ] )
+    def test_the_third_reviews_false_hits_pass( self, text ):
+        assert guard.guard_reason( _yes_no( text ) ) is None
+
 
 class TestJudge:
 
