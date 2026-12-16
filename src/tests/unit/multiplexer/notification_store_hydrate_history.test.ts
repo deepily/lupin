@@ -380,6 +380,36 @@ test("responded-split: a timeout default is filed as [Default: x] and expired, n
   assert.equal(reply.was_expired, true);
 });
 
+test("responded-split: an ask that expired with no default is filed as [Default: none] and expired", async () => {
+  const { store } = setupStore();
+  const api = makeApiStub({
+    "ext-sender": { "2026-06-11": [makeRow({
+      id: "p7", timestamp: "2026-06-11T21:00:00Z", state: "expired", response_requested: true, response_value: null,
+    })] },
+  });
+  await store.hydrateHistory(api, { ...OPTS_BASE, senders: [makeSenderRec()] });
+
+  const reply = store.list().find(n => n.id_hash === "p7-response")!;
+  assert.equal(reply.message, "[Default: none]");
+  assert.equal(reply.was_expired, true);
+  assert.equal(reply.ts, Date.parse("2026-06-11T21:00:00Z"));
+});
+
+for (const [label, over] of [
+  ["a dismissed ask",       { response_requested: true,  response_value: { source: "dismissed" } }],
+  ["a row that asked nothing", { response_requested: false, response_value: null }],
+] as const) {
+  test(`responded-split: ${label} in state expired gets no default bubble`, async () => {
+    const { store } = setupStore();
+    const api = makeApiStub({
+      "ext-sender": { "2026-06-11": [makeRow({ id: "p8", state: "expired", ...over })] },
+    });
+    await store.hydrateHistory(api, { ...OPTS_BASE, senders: [makeSenderRec()] });
+
+    assert.deepEqual(store.list().map(n => n.id_hash), ["p8"]);
+  });
+}
+
 test("responded-split: response_value null produces NO outgoing (prompt-only)", async () => {
   const { store } = setupStore();
   const api = makeApiStub({

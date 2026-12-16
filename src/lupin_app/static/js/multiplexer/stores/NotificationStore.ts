@@ -1095,22 +1095,25 @@ class NotificationStoreImpl implements NotificationStore {
   // `response_value.value` becomes a `{id}-response` outgoing bubble timestamped
   // at `responded_at` (falls back to the prompt's ts). Returns null for the
   // common prompt-only case (no/empty response value), so non-responded rows are
-  // untouched. `incoming` is the already-normalized prompt (supplies sender_id +
+  // untouched. An ask that expired
+  // with no default gets a `[Default: none]` bubble. `incoming` is the already-normalized prompt (supplies sender_id +
   // the id_hash stem + the ts fallback).
   private buildOutgoingResponse(raw: ServerHistoryRow, incoming: Notification): Notification | null {
     const rv = raw.response_value;
     const value = rv !== null && typeof rv === "object" && typeof (rv as { value?: unknown }).value === "string"
       ? (rv as { value: string }).value
       : "";
-    if (value === "") return null;
+    // An ask that expired with nothing stored took no default. A dismissed one stores its source, so it is not this.
+    const noDefault = raw.state === "expired" && raw.response_requested === true && (rv === null || rv === undefined);
+    if (value === "" && !noDefault) return null;
     // The server stamps source "timeout_default" on a default it applied at expiry.
-    const timedOut = (rv as { source?: unknown }).source === "timeout_default";
+    const timedOut = noDefault || (rv as { source?: unknown }).source === "timeout_default";
     const respondedAt = typeof raw.responded_at === "string" ? Date.parse(raw.responded_at) : Number.NaN;
     const reply: Notification = {
       id_hash         : `${incoming.id_hash}-response`,
       ts              : Number.isNaN(respondedAt) ? incoming.ts : respondedAt,
       sender_id       : incoming.sender_id,
-      message         : timedOut ? `[Default: ${value}]` : value,
+      message         : timedOut ? `[Default: ${value || "none"}]` : value,
       action_required : false,
       direction       : "outgoing",
     };
