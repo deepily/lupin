@@ -21,7 +21,7 @@ case "$SUBCMD" in
         HR_ARGS=""
         [ "$#" -gt 0 ] && HR_ARGS="$( printf '%q ' "$@" )"
         remote_script "harness-run $HR_ID" "export XDG_RUNTIME_DIR=/run/user/\$(id -u)
-systemd-run --user --collect --unit=reuse-run-$HR_ID --property=EnvironmentFile=$VM_EXPERIMENT_DIR/variables.env --property=EnvironmentFile=$VM_EXPERIMENT_DIR/database.env --working-directory=$HR_CLONE --setenv=LUPIN_ROOT=$HR_CLONE --setenv=PYTHONPATH=$HR_CLONE/src $HR_CLONE/.venv/bin/python -m lupin_mcp.reuse_harness $HR_ARGS--run-id $HR_ID --repo-root $HR_CLONE --data-root $VM_EXPERIMENT_DIR/runs --hold-dir $VM_HOLD_DIR --workflow-stamp $VM_PIP_ROOT.source-ref --sheet-config $VM_EXPERIMENT_DIR/sheet-config.json --sheet-freeze $VM_SHEET_FREEZE"
+systemd-run --user --collect --unit=reuse-run-$HR_ID --property=EnvironmentFile=$VM_EXPERIMENT_DIR/variables.env --property=EnvironmentFile=$VM_EXPERIMENT_DIR/run-container.env --working-directory=$HR_CLONE --setenv=LUPIN_ROOT=$HR_CLONE --setenv=PYTHONPATH=$HR_CLONE/src $HR_CLONE/.venv/bin/python -m lupin_mcp.reuse_harness $HR_ARGS--run-id $HR_ID --repo-root $HR_CLONE --data-root $VM_EXPERIMENT_DIR/runs --hold-dir $VM_HOLD_DIR --workflow-stamp $VM_PIP_ROOT.source-ref --sheet-config $VM_EXPERIMENT_DIR/sheet-config.json --sheet-freeze $VM_SHEET_FREEZE"
         ;;
 
     harness-setup)
@@ -104,6 +104,10 @@ echo CLONE_AT \$( git -C $HS_CLONE rev-parse HEAD )"
         # Every step is one remote command that holds no secret, so --dry-run prints them all. It may be run again.
         #   harness-provision
         [ $# -eq 0 ] || die "harness-provision takes no argument, got '$*'"
+        HP_MEMORY="${LUPIN_VM_RUN_MEMORY:-12g}"
+        HP_BLOCK="${LUPIN_VM_RUN_CONFIG_BLOCK:-Lupin:+Testing}"
+        [[ "$HP_MEMORY" =~ ^[0-9]+[bkmg]$ ]] || die "LUPIN_VM_RUN_MEMORY is not a docker memory limit such as 12g: '$HP_MEMORY'"
+        [[ "$HP_BLOCK" =~ ^[A-Za-z0-9:+._-]+$ ]] || die "LUPIN_VM_RUN_CONFIG_BLOCK is not a settings block name: '$HP_BLOCK'"
         require_project
         refuse_while_held harness-provision
         HP_CLONE="$VM_EXPERIMENT_DIR/lupin"
@@ -114,6 +118,7 @@ echo CLONE_AT \$( git -C $HS_CLONE rev-parse HEAD )"
 for f in $HP_CLONE/$HP_COMPOSE $VM_EXPERIMENT_DIR/variables.env; do
     [ -f \$f ] || { echo \"no \$f: run harness-setup first\" >&2; exit 3; }
 done
+grep -qx 'DB_PORT=\"$HP_PORT\"' $VM_EXPERIMENT_DIR/variables.env || { echo 'variables.env does not name database port $HP_PORT: give harness-setup and harness-provision the same LUPIN_VM_EXPERIMENT_DB_PORT' >&2; exit 3; }
 for n in admin app host test; do
     sudo test -s $TEST_SECRETS_DIR/db_\${n}_password || { echo \"no $TEST_SECRETS_DIR/db_\${n}_password: run push-test-server-secrets first\" >&2; exit 3; }
 done
@@ -137,10 +142,12 @@ sudo env PYTHONDONTWRITEBYTECODE=1 LUPIN_ROOT=$HP_CLONE PYTHONPATH=src python3 -
 value() { sed -n \"s/^\$1=\\\"\\(.*\\)\\\"\$/\\1/p\" $VM_EXPERIMENT_DIR/variables.env; }
 PGPASSWORD=\"\$( value LUPIN_TEST_DB_PASSWORD )\" sudo --preserve-env=PGPASSWORD docker exec -e PGPASSWORD $HP_DB psql -h $HP_DB -U \"\$( value LUPIN_TEST_DB_USER )\" -d postgres -tAc 'SELECT 1' >/dev/null || { echo 'the test login in variables.env is refused by $HP_DB: it must be lupin_test with the password of db_test_password' >&2; exit 4; }
 echo DATABASE_READY"
-        # Where a run's container finds that database. A file of its own, so a later harness-setup does not drop it.
+        # What a run's container is on this VM. A file of its own, so a later harness-setup does not drop it. The image is
+        # the one the app server runs, the uid is the clone owner's and the provider keys are the VM checkout's.
         remote_script "harness-provision settings" "set -e
-printf 'LUPIN_REUSE_RUN_NETWORK=\"lupin-exp-network\"\nLUPIN_REUSE_RUN_DB_HOST=\"$HP_DB\"\n' > $VM_EXPERIMENT_DIR/database.env.new
-mv -f $VM_EXPERIMENT_DIR/database.env.new $VM_EXPERIMENT_DIR/database.env"
+image=\$( sudo docker inspect -f '{{.Config.Image}}' $REST_CONTAINER ) || { echo 'no $REST_CONTAINER container to read the image from: deploy the VM first' >&2; exit 3; }
+printf '%s=\"%s\"\\n' LUPIN_REUSE_RUN_NETWORK lupin-exp-network LUPIN_REUSE_RUN_DB_HOST $HP_DB LUPIN_REUSE_RUN_IMAGE \"\$image\" LUPIN_REUSE_RUN_USER \"\$( id -u ):\$( id -g )\" LUPIN_REUSE_RUN_MEMORY $HP_MEMORY LUPIN_REUSE_RUN_CONFIG_BLOCK '$HP_BLOCK' LUPIN_REUSE_RUN_MOUNTS $VM_ROOT/src/conf/keys:/var/lupin/src/conf/keys:ro > $VM_EXPERIMENT_DIR/run-container.env.new
+mv -f $VM_EXPERIMENT_DIR/run-container.env.new $VM_EXPERIMENT_DIR/run-container.env"
         ;;
 
 esac

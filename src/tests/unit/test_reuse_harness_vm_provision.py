@@ -32,6 +32,7 @@ exec "$@"
 '''
 DOCKER = r'''#!/bin/bash
 echo "docker $* [pw=${PGPASSWORD:-}]" >> "$STUB_RAN"
+[ "$1" = inspect ] && echo registry/lupin:9
 [[ "$*" != *psql* || "$PGPASSWORD" == "right-pw" ]]
 '''
 RECORD = '#!/bin/bash\necho "$(basename "$0") $*" >> "$STUB_RAN"\n'
@@ -61,7 +62,7 @@ def host( tmp_path ):
     executable( clone / "src/scripts/build-local-venv.sh", RECORD )
     executable( clone / ".venv/bin/python", RECORD )
     executable( tmp_path / ".local/bin/uv", RECORD )
-    ( experiment / "variables.env" ).write_text( 'LUPIN_TEST_DB_USER="lupin_test"\nLUPIN_TEST_DB_PASSWORD="right-pw"\n' )
+    ( experiment / "variables.env" ).write_text( 'DB_PORT="5433"\nLUPIN_TEST_DB_USER="lupin_test"\nLUPIN_TEST_DB_PASSWORD="right-pw"\n' )
     calls, ran = tmp_path / "calls.log", tmp_path / "ran.log"
 
     def run( *args, dry=False, **extra ):
@@ -88,16 +89,35 @@ def test_the_verb_builds_the_venv_then_the_database_then_tries_the_login( host )
     assert "psql -h lupin-pgvector-exp -U lupin_test" in ran[ 6 ] and ran[ 6 ].endswith( "[pw=right-pw]" )
     assert "right-pw" not in done.stdout + done.stderr
     overlay = yaml.safe_load( ( ROOT / OVERLAY ).read_text() )
-    assert ( host.experiment / "database.env" ).read_text().splitlines() == [
-        f'{server.NETWORK_VARIABLE}="{overlay[ "networks" ][ "lupin-exp" ][ "name" ]}"',
-        f'{server.DB_HOST_VARIABLE}="{overlay[ "services" ][ "lupin-pgvector-exp" ][ "container_name" ]}"' ]
+    written = dict( line.split( "=", 1 ) for line in ( host.experiment / "run-container.env" ).read_text().splitlines() )
+    assert { name: value[ 1:-1 ] for name, value in written.items() } == {
+        server.NETWORK_VARIABLE : overlay[ "networks" ][ "lupin-exp" ][ "name" ],
+        server.DB_HOST_VARIABLE : overlay[ "services" ][ "lupin-pgvector-exp" ][ "container_name" ],
+        server.IMAGE_VARIABLE   : "registry/lupin:9",
+        server.USER_VARIABLE    : f"{os.getuid()}:{os.getgid()}",
+        server.MEMORY_VARIABLE  : "12g",
+        server.BLOCK_VARIABLE   : "Lupin:+Testing",
+        server.MOUNTS_VARIABLE  : "/mnt/lupin-data/lupin/src/conf/keys:/var/lupin/src/conf/keys:ro" }
+
+
+def test_the_memory_limit_and_settings_block_of_a_run_are_settings( host ):
+    done = host( LUPIN_VM_RUN_MEMORY="8g", LUPIN_VM_RUN_CONFIG_BLOCK="Lupin:+Other" )
+    assert done.returncode == 0, done.stdout + done.stderr
+    text = ( host.experiment / "run-container.env" ).read_text()
+    assert f'{server.MEMORY_VARIABLE}="8g"' in text and f'{server.BLOCK_VARIABLE}="Lupin:+Other"' in text
+
+
+@pytest.mark.parametrize( "extra", [ { "LUPIN_VM_RUN_MEMORY": "lots" }, { "LUPIN_VM_RUN_CONFIG_BLOCK": "a; b" } ] )
+def test_a_run_setting_that_cannot_be_used_builds_nothing( host, extra ):
+    done = host( **extra )
+    assert done.returncode != 0 and next( iter( extra ) ) in done.stderr and not host.calls.exists()
 
 
 def test_a_login_the_new_database_refuses_fails_the_verb( host ):
-    ( host.experiment / "variables.env" ).write_text( 'LUPIN_TEST_DB_USER="lupin_test"\nLUPIN_TEST_DB_PASSWORD="wrong"\n' )
+    ( host.experiment / "variables.env" ).write_text( 'DB_PORT="5433"\nLUPIN_TEST_DB_USER="lupin_test"\nLUPIN_TEST_DB_PASSWORD="wrong"\n' )
     done = host()
     assert done.returncode != 0 and "is refused by lupin-pgvector-exp" in done.stderr and "DATABASE_READY" not in done.stdout
-    assert not ( host.experiment / "database.env" ).exists()
+    assert not ( host.experiment / "run-container.env" ).exists()
 
 
 @pytest.mark.parametrize( "gone, why", [
@@ -111,6 +131,11 @@ def test_a_missing_precondition_stops_before_anything_is_built( host, gone, why 
     done = host()
     assert done.returncode != 0 and why in done.stderr, done.stderr
     assert not host.ran.exists()
+
+
+def test_a_database_port_setup_was_not_given_stops_before_anything_is_built( host ):
+    done = host( LUPIN_VM_EXPERIMENT_DB_PORT="5999" )
+    assert done.returncode != 0 and "does not name database port 5999" in done.stderr and not host.ran.exists()
 
 
 def test_a_dry_run_prints_every_remote_command_and_contacts_nothing( host ):
