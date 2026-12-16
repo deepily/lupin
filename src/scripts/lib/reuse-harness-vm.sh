@@ -109,6 +109,7 @@ echo CLONE_AT \$( git -C $HS_CLONE rev-parse HEAD )"
         [[ "$HP_MEMORY" =~ ^[0-9]+[bkmg]$ ]] || die "LUPIN_VM_RUN_MEMORY is not a docker memory limit such as 12g: '$HP_MEMORY'"
         [[ "$HP_BLOCK" =~ ^[A-Za-z0-9:+._-]+$ ]] || die "LUPIN_VM_RUN_CONFIG_BLOCK is not a settings block name: '$HP_BLOCK'"
         require_project
+        : "${LUPIN_GCP_PROJECT_ID:?LUPIN_GCP_PROJECT_ID is not set}"
         refuse_while_held harness-provision
         HP_CLONE="$VM_EXPERIMENT_DIR/lupin"
         HP_PORT="${LUPIN_VM_EXPERIMENT_DB_PORT:-5433}"
