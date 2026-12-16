@@ -14,7 +14,7 @@ from cosa.agents.demo_narration import video_folder as folders
 from cosa.rest.routers.approved_jobs import _refuse
 from cosa.rest.auth_middleware import require_admin
 from cosa.rest.middleware.api_key_auth import require_api_key_or_jwt
-from cosa.rest.routers.v2_ask import get_ask_flow
+from cosa.rest.routers.v2_ask import get_ask_flow, vet_parent_id_hash
 
 router = APIRouter( prefix="/api/demo-videos", tags=[ "demo-videos" ] )
 
@@ -60,7 +60,7 @@ def narrate_demo_video(
 
     Ensures:
         - returns { job_id, status, queue_position } for the queued job
-        - parent_id_hash reaches the job unvetted: an admin's lineage claim is always honoured
+        - parent_id_hash reaches the job as vet_parent_id_hash returns it
         - 404 no_video when the row has no recording; 409 no_narration, already_narrated or narrating
           when there is nothing to buy; 502 queue_failed when the queue refuses
         - every refusal has the body { detail: { code, message } }
@@ -75,6 +75,7 @@ def narrate_demo_video(
     if state[ "narrating" ]:
         raise _refuse( 409, "narrating", "This video is being narrated now." )
 
+    parent_id_hash, _ = vet_parent_id_hash( parent_id_hash, user, user[ "uid" ], user[ "email" ] )
     session_id = f"demo-narration-{str( row_id )[ :8 ]}"
     result     = flow.submit(
         command        = COMMAND,
