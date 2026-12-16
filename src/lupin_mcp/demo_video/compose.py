@@ -14,6 +14,7 @@ Usage:
 import argparse
 import asyncio
 import json
+import math
 import re
 import sys
 import tempfile
@@ -144,9 +145,10 @@ def read_trim_seconds( timeline_path ):
 
     Ensures:
         - returns last_action_seconds plus tail_seconds, or None when no action was noted
+        - both numbers are finite and at least 0
 
     Raises:
-        - ComposeError if the file cannot be read or lacks either number
+        - ComposeError if the file cannot be read, or either number is missing, negative or not finite
     """
     try:
         data = json.loads( Path( timeline_path ).read_text( encoding="utf-8" ) )
@@ -154,7 +156,34 @@ def read_trim_seconds( timeline_path ):
         tail = float( data[ "tail_seconds" ] )
     except ( OSError, ValueError, KeyError, TypeError ) as error:
         raise ComposeError( f"Timeline unreadable: {timeline_path}: {error!r}" ) from error
+    if not all( math.isfinite( value ) and value >= 0 for value in ( last, tail ) ):
+        raise ComposeError( f"Timeline unreadable: {timeline_path}: last action {last} and tail {tail} must be finite and at least 0" )
     return last + tail if last > 0 else None
+
+
+def read_video_seconds( video_path ):
+    """
+    Measure how long a video is, with ffprobe.
+
+    Requires:
+        - video_path is the path of a video file
+        - ffprobe is installed
+
+    Ensures:
+        - returns the length in seconds, finite and above 0
+
+    Raises:
+        - ComposeError if ffprobe fails or reports no usable length
+    """
+    command = [ "ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", str( video_path ) ]
+    code, stdout, stderr = run_command( command, split=True )
+    try:
+        seconds = float( stdout.strip() ) if code == 0 else math.nan
+    except ValueError:
+        seconds = math.nan
+    if not math.isfinite( seconds ) or seconds <= 0:
+        raise ComposeError( f"Video length unreadable: {video_path}: {( stderr or stdout ).strip()[ -500: ]}" )
+    return seconds
 
 
 def build_ffmpeg_command( video_path, audio_name, captions_name, duration, output_name, trim_seconds=None ):
@@ -230,13 +259,14 @@ def compose( video_path, narration_path, output_path, speaker=DEFAULT_SPEAKER, t
         - narration_path is a UTF-8 text file
         - output_path is an .mp4 under io/write-ups or io/demo-videos
         - timeline_path is None or the recording's timeline.json
-        - ffmpeg is installed
+        - ffmpeg and ffprobe are installed
 
     Ensures:
         - returns the Path of the written file
         - an existing file at output_path is replaced only when the whole run succeeds
         - tts_client defaults to PodcastTTSClient, which calls a paid service
-        - no speech is requested until the paths, the text and the timeline have been checked
+        - with a timeline the cut is at most the video's length, so the result never outlasts both the voice and the video
+        - no speech is requested until the paths, the text, the timeline and the video length have been checked
 
     Raises:
         - ComposeError on a bad path or timeline, empty narration, or a failed speech, stitch or ffmpeg step
@@ -252,6 +282,7 @@ def compose( video_path, narration_path, output_path, speaker=DEFAULT_SPEAKER, t
     if not sentences:
         raise ComposeError( f"Narration file is empty: {narration}" )
     trim = None if timeline_path is None else read_trim_seconds( timeline_path )
+    if trim is not None: trim = min( trim, read_video_seconds( video ) )
 
     client  = tts_client if tts_client is not None else PodcastTTSClient()
     results = asyncio.run( voice_sentences( sentences, speaker, client ) )

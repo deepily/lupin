@@ -41,9 +41,10 @@ class FakeStitcher:
 @pytest.fixture
 def ffmpeg( monkeypatch ):
     """Fake ffmpeg: write the output file and keep the command and captions."""
-    seen = { "returncode": 0 }
+    seen = { "returncode": 0, "probe": ( 0, "30.000000\n", "" ) }
 
-    def fake_run( command, cwd, split ):
+    def fake_run( command, split, cwd=None ):
+        if command[ 0 ] == "ffprobe": return seen[ "probe" ]
         seen[ "command" ]  = command
         seen[ "captions" ] = ( Path( cwd ) / "captions.srt" ).read_text( encoding="utf-8" )
         ( Path( cwd ) / command[ -1 ] ).write_bytes( b"mp4" )
@@ -250,6 +251,33 @@ def test_compose_with_a_timeline_keeps_the_picture_to_the_last_action_plus_the_t
     assert written.is_file()
     assert command[ command.index( "-vf" ) + 1 ].startswith( "trim=duration=6.500," )
     assert command[ command.index( "-t" ) + 1 ] == "6.500"
+
+
+@pytest.mark.parametrize( "last, tail", [
+    ( 5.0, float( "inf" ) ), ( float( "inf" ), 1.5 ), ( 5.0, float( "nan" ) ), ( float( "nan" ), 1.5 ), ( 5.0, -1.0 ), ( -5.0, 1.5 ),
+] )
+def test_compose_refuses_a_timeline_number_that_is_negative_or_not_finite_before_any_speech( inputs, ffmpeg, last, tail ):
+    tts = FakeTTS()
+    with pytest.raises( mod.ComposeError, match="must be finite and at least 0" ):
+        run_compose( inputs, tts, timeline_path=write_timeline( inputs, last, tail ) )
+    assert tts.calls == []
+
+
+def test_compose_never_cuts_past_the_end_of_the_video( inputs, ffmpeg ):
+    ffmpeg[ "probe" ] = ( 0, "4.200000\n", "" )
+    run_compose( inputs, FakeTTS(), timeline_path=write_timeline( inputs, 5.0, 3600.0 ) )
+    command = ffmpeg[ "command" ]
+    assert command[ command.index( "-vf" ) + 1 ].startswith( "trim=duration=4.200," )
+    assert command[ command.index( "-t" ) + 1 ] == "4.200"
+
+
+@pytest.mark.parametrize( "probe", [ ( 1, "", "moov atom not found" ), ( 0, "N/A\n", "" ), ( 0, "0\n", "" ), ( 0, "inf\n", "" ) ] )
+def test_compose_refuses_a_video_of_unknown_length_before_any_speech( inputs, ffmpeg, probe ):
+    ffmpeg[ "probe" ] = probe
+    tts = FakeTTS()
+    with pytest.raises( mod.ComposeError, match="Video length unreadable" ):
+        run_compose( inputs, tts, timeline_path=write_timeline( inputs, 5.0 ) )
+    assert tts.calls == []
 
 
 def test_compose_reads_the_timeline_before_any_speech( inputs, ffmpeg ):

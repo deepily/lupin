@@ -66,3 +66,4 @@ def test_a_real_recording_is_kept_with_its_timeline( tmp_path ):
     assert data[ "last_action_seconds" ] >= 1.2
     assert ( folder / "video.webm" ).stat().st_size > 0
     assert compose.read_trim_seconds( folder / "timeline.json" ) == pytest.approx( data[ "last_action_seconds" ] + 1.5 )
+    assert compose.read_video_seconds( folder / "video.webm" ) >= data[ "last_action_seconds" ]
