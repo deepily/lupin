@@ -40,6 +40,7 @@ def test_the_unit_gets_the_callers_arguments_and_the_verbs_own( tmp_path ):
     clone = "/mnt/lupin-data/reuse-experiment/lupin"
     assert "--unit=reuse-run-pair1-a" in words and f"--setenv=LUPIN_ROOT={clone}" in words
     args = driver.parse( words[ words.index( "lupin_mcp.reuse_harness" ) + 1: ] )
+    assert [ word.rsplit( "/", 1 )[ 1 ] for word in words if word.startswith( "--property=EnvironmentFile=" ) ] == [ "variables.env", "database.env" ]
     assert ( args.run_id, args.arm, args.pilot, args.start_reds ) == ( "pair1-a", "nothing", True, "/a folder/reds.json" )
     assert ( args.repo_root, args.data_root ) == ( clone, "/mnt/lupin-data/reuse-experiment/runs" )
     assert args.hold_dir == "/mnt/lupin-data/reuse-experiment/HOLD.d"

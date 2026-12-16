@@ -377,3 +377,16 @@ def test_answers_health_takes_a_whole_address_a_timeout_and_an_opener():
 
     assert server.answers_health( "http://h/up", path="", timeout=3, opener=opener ) is True and seen == [ ( "http://h/up", 3 ) ]
     assert server.answers_health( "http://h", opener=opener ) is True and seen[ -1 ] == ( "http://h/health", 5 )
+
+
+@pytest.mark.parametrize( "extra, network, db_host", [
+    ( {}, "lupin-dev-network", "lupin-postgres" ),
+    ( { server.NETWORK_VARIABLE : "", server.DB_HOST_VARIABLE : "" }, "lupin-dev-network", "lupin-postgres" ),
+    ( { server.NETWORK_VARIABLE : "other-network", server.DB_HOST_VARIABLE : "other-db" }, "other-network", "other-db" ),
+] )
+def test_the_network_and_database_host_are_the_dev_ones_unless_the_environment_names_others( extra, network, db_host ):
+    servers, _, docker = make( environ={ **ENVIRON, **extra } )
+    servers.start( "run-1", "/trees/run-1" )
+    argv = next( argv for argv, _ in docker.calls if argv[ 1 ] == "run" )
+    assert argv[ argv.index( "--network" ) + 1 ] == network
+    assert [ part for part in argv if part.startswith( "DB_HOST=" ) ] == [ f"DB_HOST={db_host}" ]

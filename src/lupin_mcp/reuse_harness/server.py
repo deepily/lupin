@@ -27,6 +27,9 @@ MOUNT_AT        = "/var/lupin"
 # Host Postgres is published on the host's loopback only, so a container reaches it by name on the compose network, as the test service does.
 NETWORK         = "lupin-dev-network"
 DB_HOST         = "lupin-postgres"
+# A host with another network names it, and its database server there, in these variables of the harness. Unset or empty keeps the two above.
+NETWORK_VARIABLE = "LUPIN_REUSE_RUN_NETWORK"
+DB_HOST_VARIABLE = "LUPIN_REUSE_RUN_DB_HOST"
 # Variables the container receives from the harness's own environment, by name only. DB_USER and DB_PASSWORD come from the test login.
 PASSED_THROUGH  = ( "JWT_SECRET_KEY", )
 LOGIN_VARIABLES = ( "DB_USER", "DB_PASSWORD" )
@@ -162,10 +165,12 @@ class Servers:
 
     def _docker_run( self, container, db_name, port, path ):
         """Build the docker run command of one run's server; secrets are named, never valued."""
+        network = self.environ.get( NETWORK_VARIABLE ) or NETWORK
+        db_host = self.environ.get( DB_HOST_VARIABLE ) or DB_HOST
         argv = [ "docker", "run", "-d", "--init", "--name", container, "--user", "1001:1001", "-p", f"127.0.0.1:{port}:{INNER_PORT}",
-                 "--network", NETWORK,
+                 "--network", network,
                  "--add-host", "host.docker.internal:host-gateway", "-v", f"{path}:{MOUNT_AT}", "-v", f"/dev/null:{MOUNT_AT}/.env:ro",
-                 "-e", f"LUPIN_ROOT={MOUNT_AT}", "-e", "LUPIN_ENV=testing", "-e", f"DB_NAME={db_name}", "-e", f"DB_HOST={DB_HOST}", "-e", "DB_PORT=5432" ]
+                 "-e", f"LUPIN_ROOT={MOUNT_AT}", "-e", "LUPIN_ENV=testing", "-e", f"DB_NAME={db_name}", "-e", f"DB_HOST={db_host}", "-e", "DB_PORT=5432" ]
         for key in ( *PASSED_THROUGH, *LOGIN_VARIABLES ): argv += [ "-e", key ]
         return argv + [ self.image, "bash", "-c", COMMAND ]
 

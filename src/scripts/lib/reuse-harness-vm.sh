@@ -1,5 +1,6 @@
-# The harness-run and harness-setup verbs of lupin-vm.sh, which sources this file. It is not run on its own.
-# It uses lupin-vm.sh's log, die, require_project, refuse_while_held, do_push_bundle, remote_script and VM_ names.
+# The harness-run, harness-setup and harness-provision verbs of lupin-vm.sh, which sources this file. It is not run on its own.
+# It uses lupin-vm.sh's log, die, require_project, refuse_while_held, do_push_bundle, remote_script, VM_ names
+# and TEST_SECRETS_DIR.
 
 # Where the clone, the run folders and the files harness-run names are on the VM.
 VM_EXPERIMENT_DIR="${LUPIN_VM_EXPERIMENT_DIR:-/mnt/lupin-data/reuse-experiment}"
@@ -20,7 +21,7 @@ case "$SUBCMD" in
         HR_ARGS=""
         [ "$#" -gt 0 ] && HR_ARGS="$( printf '%q ' "$@" )"
         remote_script "harness-run $HR_ID" "export XDG_RUNTIME_DIR=/run/user/\$(id -u)
-systemd-run --user --collect --unit=reuse-run-$HR_ID --property=EnvironmentFile=$VM_EXPERIMENT_DIR/variables.env --working-directory=$HR_CLONE --setenv=LUPIN_ROOT=$HR_CLONE --setenv=PYTHONPATH=$HR_CLONE/src $HR_CLONE/.venv/bin/python -m lupin_mcp.reuse_harness $HR_ARGS--run-id $HR_ID --repo-root $HR_CLONE --data-root $VM_EXPERIMENT_DIR/runs --hold-dir $VM_HOLD_DIR --workflow-stamp $VM_PIP_ROOT.source-ref --sheet-config $VM_EXPERIMENT_DIR/sheet-config.json --sheet-freeze $VM_SHEET_FREEZE"
+systemd-run --user --collect --unit=reuse-run-$HR_ID --property=EnvironmentFile=$VM_EXPERIMENT_DIR/variables.env --property=EnvironmentFile=$VM_EXPERIMENT_DIR/database.env --working-directory=$HR_CLONE --setenv=LUPIN_ROOT=$HR_CLONE --setenv=PYTHONPATH=$HR_CLONE/src $HR_CLONE/.venv/bin/python -m lupin_mcp.reuse_harness $HR_ARGS--run-id $HR_ID --repo-root $HR_CLONE --data-root $VM_EXPERIMENT_DIR/runs --hold-dir $VM_HOLD_DIR --workflow-stamp $VM_PIP_ROOT.source-ref --sheet-config $VM_EXPERIMENT_DIR/sheet-config.json --sheet-freeze $VM_SHEET_FREEZE"
         ;;
 
     harness-setup)
@@ -95,6 +96,51 @@ echo CLONE_AT \$( git -C $HS_CLONE rev-parse HEAD )"
             printf '%s' "$HS_VARS" | remote_script "harness-setup variables.env" "umask 077; cat > $VM_EXPERIMENT_DIR/variables.env.new && mv -f $VM_EXPERIMENT_DIR/variables.env.new $VM_EXPERIMENT_DIR/variables.env"
             unset HS_VARS
         fi
+        ;;
+
+    harness-provision)
+        # Build what the clone needs to run: its .venv with a Chromium, and a database server of its own. It runs after
+        # harness-setup, which makes the clone and variables.env, and after push-test-server-secrets and install-cli.
+        # Every step is one remote command that holds no secret, so --dry-run prints them all. It may be run again.
+        #   harness-provision
+        [ $# -eq 0 ] || die "harness-provision takes no argument, got '$*'"
+        require_project
+        refuse_while_held harness-provision
+        HP_CLONE="$VM_EXPERIMENT_DIR/lupin"
+        HP_PORT="${LUPIN_VM_EXPERIMENT_DB_PORT:-5433}"
+        HP_DB="lupin-pgvector-exp"
+        HP_COMPOSE="docker-compose.vm-experiment-overlay.yml"
+        remote_script "harness-provision check" "set -e
+for f in $HP_CLONE/$HP_COMPOSE $VM_EXPERIMENT_DIR/variables.env; do
+    [ -f \$f ] || { echo \"no \$f: run harness-setup first\" >&2; exit 3; }
+done
+for n in admin app host test; do
+    sudo test -s $TEST_SECRETS_DIR/db_\${n}_password || { echo \"no $TEST_SECRETS_DIR/db_\${n}_password: run push-test-server-secrets first\" >&2; exit 3; }
+done
+[ -x \$HOME/.local/bin/uv ] || { echo 'no uv: run install-cli first' >&2; exit 3; }
+df -h $VM_EXPERIMENT_DIR"
+        remote_script "harness-provision venv" "set -e
+export PATH=\"\$HOME/.local/bin:\$PATH\"
+cd $HP_CLONE
+LUPIN_ROOT=$HP_CLONE bash src/scripts/build-local-venv.sh
+.venv/bin/python docker/lupin/scripts/patch-pytest-playwright-visual-snapshot.py
+.venv/bin/python -m playwright install chromium
+sudo env PYTHONDONTWRITEBYTECODE=1 $HP_CLONE/.venv/bin/python -m playwright install-deps chromium"
+        remote_script "harness-provision database" "set -e
+cd $HP_CLONE
+sudo env LUPIN_VM_EXPERIMENT_DB_PORT=$HP_PORT docker compose -p lupin-exp -f $HP_COMPOSE up -d --wait $HP_DB"
+        remote_script "harness-provision roles" "set -e
+cd $HP_CLONE
+sudo env PYTHONDONTWRITEBYTECODE=1 LUPIN_ROOT=$HP_CLONE PYTHONPATH=src python3 -m cosa.utils.db_roles --app-pw-file $TEST_SECRETS_DIR/db_app_password --host-pw-file $TEST_SECRETS_DIR/db_host_password --test-pw-file $TEST_SECRETS_DIR/db_test_password --psql 'docker exec -i $HP_DB psql -U lupin_dev -d lupin_db_dev' --apply"
+        # The run signs in with the login in variables.env. It is tried over the network, where a password is asked for.
+        remote_script "harness-provision login" "set -e
+value() { sed -n \"s/^\$1=\\\"\\(.*\\)\\\"\$/\\1/p\" $VM_EXPERIMENT_DIR/variables.env; }
+PGPASSWORD=\"\$( value LUPIN_TEST_DB_PASSWORD )\" sudo --preserve-env=PGPASSWORD docker exec -e PGPASSWORD $HP_DB psql -h $HP_DB -U \"\$( value LUPIN_TEST_DB_USER )\" -d postgres -tAc 'SELECT 1' >/dev/null || { echo 'the test login in variables.env is refused by $HP_DB: it must be lupin_test with the password of db_test_password' >&2; exit 4; }
+echo DATABASE_READY"
+        # Where a run's container finds that database. A file of its own, so a later harness-setup does not drop it.
+        remote_script "harness-provision settings" "set -e
+printf 'LUPIN_REUSE_RUN_NETWORK=\"lupin-exp-network\"\nLUPIN_REUSE_RUN_DB_HOST=\"$HP_DB\"\n' > $VM_EXPERIMENT_DIR/database.env.new
+mv -f $VM_EXPERIMENT_DIR/database.env.new $VM_EXPERIMENT_DIR/database.env"
         ;;
 
 esac
