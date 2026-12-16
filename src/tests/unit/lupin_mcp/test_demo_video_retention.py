@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 import cosa.utils.util as cu
+from cosa.config.configuration_manager import MissingConfigKeyError
 from lupin_mcp.demo_video import retention
 
 NOW = 2_000_000_000.0
@@ -19,9 +20,10 @@ class Config:
     def __init__( self, days ):
         self.days = days
 
-    def get( self, key, return_type="string" ):
-        assert ( key, return_type ) == ( "demo video silent retention days", "int" )
-        return self.days
+    def get_required( self, key, silent=False, return_type="string" ):
+        assert ( key, return_type, silent ) == ( "demo video silent retention days", "int", True )
+        if self.days is None: raise MissingConfigKeyError( key, "test", None )
+        return int( self.days )
 
 
 def make( root, name, age_days, *extra, video="video.webm" ):
@@ -147,3 +149,35 @@ def test_the_registry_runs_the_sweep_with_apply_behind_its_own_switch():
     job  = { entry[ "job" ]: entry for entry in json.loads( text )[ "jobs" ] }[ "demo-video-sweep" ]
     assert job[ "run" ][ "argv" ] == [ "{python}", "-m", "lupin_mcp.demo_video.retention", "--apply" ]
     assert job[ "enabled_key" ] == "cron job demo-video-sweep enabled" and job[ "cron_managed" ] is True
+
+
+@pytest.mark.parametrize( "days", [ None, "thirty" ] )
+def test_a_missing_or_unreadable_age_key_is_refused_by_name( tmp_path, capsys, days ):
+    folder = make( tmp_path, "v1/aaaaaaaa", 90 )
+    assert run( tmp_path, "--apply", days=days ) == 1
+    assert folder.is_dir()
+    assert "refused: the INI key 'demo video silent retention days'" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize( "link,target", [ ( "io/demo-videos", "elsewhere" ), ( "io", "elsewhere-io" ) ] )
+def test_a_demo_video_folder_that_leads_elsewhere_is_never_swept( tmp_path, capsys, link, target ):
+    project = tmp_path / "project"
+    outside = tmp_path / target
+    videos  = outside if link == "io/demo-videos" else outside / "demo-videos"
+    folder  = videos / "v1/aaaaaaaa"
+    folder.mkdir( parents=True )
+    ( folder / "video.webm" ).write_text( "x" )
+    os.utime( folder / "video.webm", ( NOW - 90 * DAY, ) * 2 )
+    ( project / link ).parent.mkdir( parents=True )
+    ( project / link ).symlink_to( outside )
+    assert run( project, "--apply" ) == 1
+    assert folder.is_dir()
+    assert "demo video sweep refused" in capsys.readouterr().err
+
+
+def test_a_link_to_a_folder_inside_the_project_is_refused_too( tmp_path, capsys ):
+    make( tmp_path, "v1/aaaaaaaa", 90 )
+    ( tmp_path / "io/demo-videos" ).rename( tmp_path / "moved" )
+    ( tmp_path / "io/demo-videos" ).symlink_to( tmp_path / "moved" )
+    assert run( tmp_path, "--apply" ) == 1
+    assert ( tmp_path / "moved/v1/aaaaaaaa" ).is_dir()

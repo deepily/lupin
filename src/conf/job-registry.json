@@ -1290,7 +1290,7 @@
       "enabled_key": "cron job demo-video-sweep enabled",
       "catalog": "L39",
       "title": "Demo video sweep",
-      "description": "Each day this deletes silent demo videos that have not changed for 30 days. Narrated videos, and videos listed in a PR to main, are kept.",
+      "description": "Each day this deletes silent demo videos that have not changed for the configured number of days. Narrated videos, and videos listed in a PR to main, are kept.",
       "owner": "mr-radio",
       "schedule": [
         {

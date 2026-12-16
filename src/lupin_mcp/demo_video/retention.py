@@ -18,7 +18,8 @@ narration or a narration running now therefore keeps the folder. A folder withou
 and a symbolic link, are never touched.
 
 The limit is the INI key `demo video silent retention days`. The run is a dry run unless --apply
-is given.
+is given. The sweep refuses to run when the key is missing or not a whole number. It also refuses
+when io/demo-videos is a symbolic link or resolves outside the project root.
 
 Usage:
     python -m lupin_mcp.demo_video.retention [--apply]
@@ -33,7 +34,7 @@ import time
 from pathlib import Path
 
 import cosa.utils.util as cu
-from cosa.config.configuration_manager import ConfigurationManager
+from cosa.config.configuration_manager import ConfigurationManager, MissingConfigKeyError
 
 DEMO_DIR       = "io/demo-videos"
 VIDEO_NAME     = "video.webm"
@@ -127,6 +128,8 @@ def main( argv=None, config=None, root=None, now=None ):
         - prints one line per expired folder, one per failure, then the tier counts
         - deletes only with --apply
         - returns 0, or 1 when any folder could not be swept
+        - returns 1 with one refusal line, deleting nothing, when the age key is missing or not a
+          whole number, or io/demo-videos is a symbolic link or resolves outside the project root
     """
     parser = argparse.ArgumentParser( prog="python -m lupin_mcp.demo_video.retention", description="Delete old silent demo videos." )
     parser.add_argument( "--apply", action="store_true", help="delete; without it the run only lists" )
@@ -134,8 +137,17 @@ def main( argv=None, config=None, root=None, now=None ):
     if config is None:
         with contextlib.redirect_stdout( io.StringIO() ):   # the manager prints a startup banner that would fill the job log
             config = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS", silent=True, mute_splainer=True )
-    days = config.get( AGE_KEY, return_type="int" )
-    counts, removed, failed = sweep( Path( root or cu.get_project_root() ) / DEMO_DIR, days, args.apply, time.time() if now is None else now )
+    project = Path( root or cu.get_project_root() )
+    videos  = project / DEMO_DIR
+    if videos.is_symlink() or not videos.resolve().is_relative_to( project.resolve() ):
+        print( f"demo video sweep refused: {videos} is a symbolic link or leads outside {project}", file=sys.stderr )
+        return 1
+    try:
+        days = config.get_required( AGE_KEY, silent=True, return_type="int" )
+    except ( MissingConfigKeyError, ValueError ) as error:
+        print( f"demo video sweep refused: the INI key '{AGE_KEY}' must hold a whole number of days: {error}", file=sys.stderr )
+        return 1
+    counts, removed, failed = sweep( videos, days, args.apply, time.time() if now is None else now )
     verb = "removed" if args.apply else "would remove"
     for name in removed: print( f"{verb} {DEMO_DIR}/{name}" )
     for name, reason in failed: print( f"failed {DEMO_DIR}/{name}: {reason}", file=sys.stderr )
