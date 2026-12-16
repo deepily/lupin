@@ -289,6 +289,25 @@ class TestDecide:
         result   = decide.decide( _settings( tmp_path ), open_ask )
         assert result[ "answers" ] == [ expected or decide.NO_DEFAULT_TEXT ]
 
+    @pytest.mark.parametrize( "text", [
+        "I do not recommend: rewriting history", "I don't recommend: rewriting history", "Not recommended: rewriting history",
+        "I would never recommend: rewriting history", "No recommendation: rewriting history", "I recommend against: rewriting history",
+        "Recommendation: not sure", "Recommendation: rebase?", "Recommendation: it depends", "Recommendation: a\nRecommendation: b" ] )
+    def test_a_negated_or_unclear_recommendation_is_no_recommendation( self, ready, text ):
+        open_ask = ask_module.build_ask( "converse", { "message": "what now?", "abstract": text } )
+        result   = decide.decide( _settings( ready ), open_ask, FakeJudge( "rewriting history" ) )
+        assert ( result[ "by" ], result[ "answers" ] ) == ( "no_default", [ decide.NO_DEFAULT_TEXT ] )
+
+    @pytest.mark.parametrize( "text", [ "I do not recommend yes.", "I can't recommend: yes", "yes is not (recommended)" ] )
+    def test_a_negated_yes_is_not_a_yes( self, ready, text ):
+        result = decide.decide( _settings( ready ), _yes_no( "q", abstract=text ), FakeJudge( "yes" ) )
+        assert result[ "by" ] == "no_default"
+
+    @pytest.mark.parametrize( "text, expected", [
+        ( "no (recommended)", "no" ), ( "It is not free. Recommendation: yes", "yes" ) ] )
+    def test_a_plain_recommendation_beside_a_negation_word_is_still_taken( self, tmp_path, text, expected ):
+        assert decide.decide( _settings( tmp_path ), _yes_no( "q", abstract=text ) )[ "answers" ] == [ expected ]
+
     def test_a_batch_question_takes_its_default_or_its_own_recommendation( self, tmp_path ):
         batch = ask_module.build_ask( "ask_open_ended_batch", { "abstract": "Recommendation: shared", "questions": [
             { "question": "topic?", "header": "T", "default_value": "queues" },

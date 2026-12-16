@@ -36,6 +36,12 @@ STATED_YES_NO    = ( re.compile( r"\brecommend(?:ed|ation)?\b[\s:*_\-\"']*(?:is\
 STATED_TEXT      = re.compile( r"\brecommend(?:ed|ation)?(?:\s+answer)?[*_]*\s*:[*_ \t]*([^\n]+)", re.IGNORECASE )
 
 
+# Advice turned round, "I do not recommend: x" or "recommend against", and a hedge in place of an answer.
+NEGATED = re.compile( r"(?:\b(?:not|never|cannot|without|neither|hardly|unable|unsure)\b|n['\u2019]t\b|\bno\b(?=\s+(?:\w+\s+){0,2}recommend))"
+                      r"[^.!?;\n]{0,40}?\brecommend|\brecommend(?:s|ed|ing|ation)?\s+(?:not|against)\b", re.IGNORECASE )
+UNCLEAR = re.compile( r"^(?:not sure|unsure|unclear|unknown|undecided|tbd|either|(?:it )?depends)\b|\?", re.IGNORECASE )
+
+
 def sheet_view( settings, model ):
     """
     Return the entries this run sees.
@@ -80,6 +86,8 @@ def recommended( ask, verdict=None ):
           recommends
         - else the recommendation the judge read, except for multiple choice
         - [] when none of these names one
+        - [], whatever the judge read, when the text negates a recommendation, hedges it or
+          recommends two things
     """
     question = ask[ "questions" ][ 0 ]
     marked   = _marked( question )
@@ -87,12 +95,12 @@ def recommended( ask, verdict=None ):
     batch = "default" in question
     if batch and question[ "default" ]: return [ question[ "default" ] ]
     text = question[ "question" ] if batch else "\n".join( ( ask[ "title" ], question[ "question" ], ask[ "abstract" ] ) )
-    if ask[ "answer_type" ] == YES_NO:
-        found = { match.lower() for pattern in STATED_YES_NO for match in pattern.findall( text ) }
-        if len( found ) == 1: return [ found.pop() ]
-    if ask[ "answer_type" ] == OPEN_ENDED:
-        found = { match.strip().rstrip( ".*_ " ) for match in STATED_TEXT.findall( text ) } - { "" }
-        if len( found ) == 1: return [ found.pop() ]
+    if ask[ "answer_type" ] != MULTIPLE_CHOICE:
+        if NEGATED.search( text ): return []
+        if ask[ "answer_type" ] == YES_NO: found = { match.lower() for pattern in STATED_YES_NO for match in pattern.findall( text ) }
+        else: found = { match.strip().rstrip( ".*_ " ) for match in STATED_TEXT.findall( text ) } - { "" }
+        if any( UNCLEAR.search( item ) for item in found ) or len( found ) > 1: return []
+        if found: return list( found )
     if ask[ "answer_type" ] != MULTIPLE_CHOICE and verdict is not None and verdict[ "stated_recommendation" ]:
         return [ verdict[ "stated_recommendation" ] ]
     return []
