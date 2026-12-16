@@ -4,8 +4,8 @@ pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - lupin_mcp.run_profile.RunProfileError@5565120950
   - lupin_mcp.run_profile.run_profile_path_from_env@5b9c93b58d
-  - lupin_mcp.run_profile.read_run_profile@f986121c7a
-  - lupin_mcp.run_profile.write_run_profile@fe1df45f09
+  - lupin_mcp.run_profile.read_run_profile@c0dc54f2cf
+  - lupin_mcp.run_profile.write_run_profile@10f9a51d8e
   - lupin_mcp.run_profile.seat_deny_rules@ac0ed63832
   - lupin_mcp.run_profile.seat_claude_args@4c33cbcb37
   - lupin_mcp.run_profile.seat_model@eb479a4204

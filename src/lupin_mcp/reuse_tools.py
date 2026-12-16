@@ -34,6 +34,7 @@ import uuid
 import zlib
 
 from cosa.repo.doc_lint import jev_transport
+from cosa.utils.canonical_json import canonical_json
 from cosa.repo.symindex import build as sx_build
 from cosa.repo.symindex import dups
 from cosa.repo.symindex import verdict as vd
@@ -106,7 +107,7 @@ class ReuseError( Exception ):
 
 def canonical( obj ):
     """Ensures: returns the canonical JSON text of obj: sorted keys, no spaces, UTF-8 characters kept."""
-    return json.dumps( obj, sort_keys=True, separators=( ",", ":" ), ensure_ascii=False )
+    return canonical_json( obj )
 
 
 def sha( text, n=None ):

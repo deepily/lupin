@@ -11,8 +11,9 @@ Design: src/rnd/v0.2.4/2026.11.28-frozen-answer-sheet-design.md
 import hashlib
 import os
 
-from cosa.agents.answer_sheet.sheet import AnswerSheetError, append_record, canonical_json, effective, load_entries
-from cosa.utils.jsonl_file import read_jsonl
+from cosa.agents.answer_sheet.sheet import AnswerSheetError, effective, load_entries
+from cosa.utils.canonical_json import canonical_json
+from cosa.utils.jsonl_file import append_jsonl, read_jsonl
 
 FREEZE_FILE  = "freezes.jsonl"
 MODES        = ( "cumulative", "only" )
@@ -73,7 +74,7 @@ def cut( folder, judge_identity, now ):
                "judge"    : judge_identity,
                "hash"     : freeze_hash( entries, judge_identity ),
                "cut_at"   : now }
-    append_record( os.path.join( folder, FREEZE_FILE ), record )
+    append_jsonl( os.path.join( folder, FREEZE_FILE ), record )
     return record
 
 

@@ -6,6 +6,8 @@ import threading
 import pytest
 
 from cosa.agents.answer_sheet import boundary, freeze, register, sheet
+from cosa.utils.canonical_json import canonical_json
+from cosa.utils.jsonl_file import append_jsonl
 from answer_sheet_fixtures import NOW, add
 
 JUDGE = { "model": "m", "prompt_sha256": "p" }
@@ -25,13 +27,8 @@ class TestEntries:
     def test_an_edited_sheet_is_refused( self, tmp_path ):
         add( tmp_path )
         path = tmp_path / sheet.SHEET_FILE
-        path.write_text( path.read_text().replace( '"seq":1', '"seq":7' ) )
+        path.write_text( path.read_text().replace( '"seq": 1', '"seq": 7' ) )
         with pytest.raises( sheet.AnswerSheetError, match="edited" ): sheet.load_entries( tmp_path )
-
-    def test_append_record_writes_a_bare_file_name_in_the_working_folder( self, tmp_path, monkeypatch ):
-        monkeypatch.chdir( tmp_path )
-        sheet.append_record( "bare.jsonl", { "b": 2, "a": "é" } )
-        assert ( tmp_path / "bare.jsonl" ).read_text( encoding="utf-8" ) == '{"a":"é","b":2}\n'
 
     @pytest.mark.parametrize( "change, message", [
         ( { "decision_id": " " },               "decision_id" ),
@@ -114,7 +111,30 @@ class TestBoundary:
                                               "old": { "kind": "answer", "action": "go" }, "new": { "kind": "answer", "action": "stop" } } ]
 
 
+class TestSharedWriters:
+
+    def test_append_jsonl_writes_a_bare_file_name_in_the_working_folder( self, tmp_path, monkeypatch ):
+        monkeypatch.chdir( tmp_path )
+        append_jsonl( "bare.jsonl", { "a": "é" } )
+        append_jsonl( str( tmp_path / "deep" / "f.jsonl" ), [ 1 ] )
+        assert ( tmp_path / "bare.jsonl" ).read_text( encoding="utf-8" ) == '{"a": "é"}\n'
+        assert ( tmp_path / "deep" / "f.jsonl" ).read_text() == "[1]\n"
+
+    def test_canonical_json_is_sorted_and_compact( self ):
+        assert canonical_json( { "b": 2, "a": "é" } ) == '{"a":"é","b":2}'
+
+
 class TestRegister:
+
+    def test_a_write_that_fails_releases_the_lock( self, tmp_path ):
+        with pytest.raises( TypeError ): register.record_ask( tmp_path, { "run_id": "r1" }, { "x": object() }, NOW )
+        register.record_ask( tmp_path, { "run_id": "r1" }, {}, NOW )
+        assert len( register.load_register( tmp_path, row_type="ask" ) ) == 1
+
+    def test_nothing_is_written_without_the_lock( self, tmp_path ):
+        ( tmp_path / register.LOCK_FILE ).mkdir()
+        with pytest.raises( OSError, match="cannot lock" ): register.record_ask( tmp_path, { "run_id": "r1" }, {}, NOW )
+        assert register.load_register( tmp_path ) == []
 
     def test_one_run_row_however_many_seats_write_at_once( self, tmp_path ):
         def write( index ): register.record_ask( tmp_path, { "run_id": "r1", "arm": "A" }, { "n": index }, NOW )

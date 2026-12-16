@@ -8,7 +8,6 @@ at once and is recorded for the morning review. An unsettled ask also sends a no
 Design: src/rnd/v0.2.4/2026.11.28-frozen-answer-sheet-design.md
 """
 
-import datetime
 import functools
 import inspect
 import json
@@ -17,15 +16,11 @@ import os
 import uuid
 
 from lupin_mcp import run_profile
+from lupin_mcp.job_summary import iso_now
 
 logger = logging.getLogger( __name__ )
 
 MARKER = "[sheet]"
-
-
-def _now():
-    """Return the local time as ISO-8601 with its offset."""
-    return datetime.datetime.now().astimezone().isoformat()
 
 
 def _unanswered( send_card, decision, record=None ):
@@ -88,7 +83,7 @@ def _record( profile, settings, tool, ask, decision, result ):
     ask_row = { "ask_id": uuid.uuid4().hex, "seat": os.path.basename( os.getcwd() ), "tool": tool, "ask": ask,
                 "by": decision[ "by" ], "sources": decision[ "sources" ], "reason": decision[ "reason" ], "entry_ids": decision[ "entry_ids" ],
                 "answer": result, "judgments": decision[ "judgments" ] }
-    record_ask( settings[ "folder" ], _run_row( profile, settings ), ask_row, _now() )
+    record_ask( settings[ "folder" ], _run_row( profile, settings ), ask_row, iso_now() )
 
 
 def _shape( tool, ask, answers ):

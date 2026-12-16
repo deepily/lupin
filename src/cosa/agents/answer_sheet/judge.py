@@ -12,8 +12,8 @@ import hashlib
 import json
 import os
 
-from cosa.agents.answer_sheet.sheet import canonical_json
 from cosa.repo.doc_lint import model_transport
+from cosa.utils.canonical_json import canonical_json
 
 TIMEOUT_SECONDS = 120
 CALLS           = 2

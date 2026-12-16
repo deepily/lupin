@@ -8,10 +8,9 @@ Answer or its Ask me, the other its Never, so one decision can carry an Answer a
 Design: src/rnd/v0.2.4/2026.11.28-frozen-answer-sheet-design.md
 """
 
-import json
 import os
 
-from cosa.utils.jsonl_file import read_jsonl
+from cosa.utils.jsonl_file import append_jsonl, read_jsonl
 
 SHEET_FILE       = "sheet.jsonl"
 KINDS            = ( "answer", "never", "ask_me" )
@@ -22,37 +21,6 @@ SLOT_NEVER       = "never"
 
 class AnswerSheetError( ValueError ):
     """A sheet, freeze point or register record broke one of the package's rules."""
-
-
-def canonical_json( value ):
-    """
-    Return one stable json text for a value, so equal values hash equally.
-
-    Requires:
-        - value is made of dicts, lists, strings, numbers, booleans and None
-
-    Ensures:
-        - keys are sorted and no optional whitespace is written
-        - non-ASCII characters are kept as they are
-    """
-    return json.dumps( value, sort_keys=True, separators=( ",", ":" ), ensure_ascii=False )
-
-
-def append_record( path, record ):
-    """
-    Append one record as a json line, creating the file and its folder when absent.
-
-    Requires:
-        - record is a dict accepted by canonical_json
-
-    Ensures:
-        - the file gains exactly one line, ending in a newline
-        - lines already in the file are left as they were
-    """
-    folder = os.path.dirname( path )
-    if folder: os.makedirs( folder, exist_ok=True )
-    with open( path, "a", encoding="utf-8" ) as handle:
-        handle.write( canonical_json( record ) + "\n" )
 
 
 def _require_text( value, field ):
@@ -163,5 +131,5 @@ def append_entry( folder, entry, now ):
     seq      = len( entries ) + 1
     stored   = dict( entry )
     stored.update( { "seq" : seq, "entry_id" : f"E{seq}", "recorded_at" : now, "replaces" : holders.get( slot_of( entry ) ) } )
-    append_record( os.path.join( folder, SHEET_FILE ), stored )
+    append_jsonl( os.path.join( folder, SHEET_FILE ), stored )
     return stored

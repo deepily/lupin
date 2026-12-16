@@ -11,8 +11,7 @@ Design: src/rnd/v0.2.4/2026.11.28-frozen-answer-sheet-design.md
 import os
 
 from cosa.agents.answer_sheet.judge import JudgeError, judge_identity, judge_question
-from cosa.agents.answer_sheet.sheet import append_record
-from cosa.utils.jsonl_file import read_jsonl
+from cosa.utils.jsonl_file import append_jsonl, read_jsonl
 
 QUALIFICATION_FILE = "qualification.jsonl"
 LEARNING_BAR       = 60
@@ -125,7 +124,7 @@ def validate( folder, cases, model, now, complete=None ):
                "wrong_options"  : counts[ "wrong_option" ],
                "failures"       : failures,
                "recorded_at"    : now }
-    append_record( os.path.join( folder, QUALIFICATION_FILE ), record )
+    append_jsonl( os.path.join( folder, QUALIFICATION_FILE ), record )
     return record
 
 

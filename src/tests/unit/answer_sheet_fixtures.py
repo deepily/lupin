@@ -4,7 +4,8 @@ import json
 
 from cosa.agents.answer_sheet.judge import judge_identity
 from cosa.agents.answer_sheet.qualify import QUALIFICATION_FILE
-from cosa.agents.answer_sheet.sheet import append_entry, append_record, new_entry
+from cosa.agents.answer_sheet.sheet import append_entry, new_entry
+from cosa.utils.jsonl_file import append_jsonl
 
 NOW   = "2026-12-15T20:00:00-05:00"
 MODEL = "stub-judge-model"
@@ -18,7 +19,7 @@ def add( folder, decision_id="respin", kind="answer", action="re-spin the seat",
 
 def qualify( folder, near_misses=300, false_matches=0, wrong_options=0, model=MODEL ):
     """Record a qualification result for the stub judge."""
-    append_record( f"{folder}/{QUALIFICATION_FILE}", { "identity": judge_identity( model ), "near_misses": near_misses,
+    append_jsonl( f"{folder}/{QUALIFICATION_FILE}", { "identity": judge_identity( model ), "near_misses": near_misses,
                                                        "false_matches": false_matches, "wrong_options": wrong_options } )
 
 
