@@ -11,7 +11,6 @@ Usage:  python -m cosa.agents.demo_narration.gallery --release <name> [--base-ur
 import argparse
 import datetime
 import json
-import os
 
 import cosa.utils.util as cu
 from cosa.agents.demo_narration import video_folder as folders
@@ -76,20 +75,6 @@ def _on_host( markdown, base_url ):
     return markdown.replace( "](", f"]({base_url.rstrip( '/' )}", 1 )
 
 
-def _mark_listed( marker, now ):
-    """
-    Write the pr-listed file once, never through a link.
-
-    Ensures:
-        - creates marker holding now; leaves whatever is already at that name, a link included
-    """
-    try:
-        handle = os.open( marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o644 )
-    except FileExistsError:
-        return
-    with os.fdopen( handle, "w" ) as opened: opened.write( f"{now.isoformat()}\n" )
-
-
 def pr_list( release, base_url, project_root, now, mark=True ):
     """
     The markdown section a PR to main carries for one release's videos.
@@ -103,6 +88,8 @@ def pr_list( release, base_url, project_root, now, mark=True ):
         - with mark, writes PR_LISTED_NAME holding now into each listed folder that has none
         - a release with no videos gives a section saying so and naming the releases that have some
     """
+    from lupin_mcp.reuse_tools import write_once                 # here, so the server does not load it to list videos
+
     every  = list_videos( project_root )
     videos = [ video for video in every if video[ "release" ] == release ]
     if not videos:
@@ -114,7 +101,7 @@ def pr_list( release, base_url, project_root, now, mark=True ):
         line = f"- `{video[ 'name' ]}` ({'narrated' if video[ 'narrated' ] else 'silent'}): {_on_host( link, base_url )}"
         if video[ "row_link" ]: line += f" · {_on_host( '[ticket](' + video[ 'row_link' ].split( '](', 1 )[ 1 ], base_url )}"
         lines.append( line )
-        if mark: _mark_listed( folders.demo_root( project_root ) / release / video[ "name" ] / PR_LISTED_NAME, now )
+        if mark: write_once( folders.demo_root( project_root ) / release / video[ "name" ] / PR_LISTED_NAME, f"{now.isoformat()}\n".encode() )
     return "\n".join( lines ) + "\n"
 
 
