@@ -93,4 +93,5 @@ src/tests/e2e_ui/test_cached_login.py
 src/tests/e2e_ui/test_multiplexer_quiet_worker.py
 src/tests/e2e_ui/test_doc_browser_open_in_new_tab_link.py
 src/tests/e2e_ui/test_task_rows_show_created_time_in_both_accordions.py
+src/tests/e2e_ui/test_demo_video_gallery_page.py
 src/tests/e2e_ui/test_demo_video_narrate_page.py

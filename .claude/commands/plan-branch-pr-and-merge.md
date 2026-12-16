@@ -36,6 +36,11 @@
    - Never merge without user confirmation
    - Follow the workflow exactly as documented using the configuration parameters from instruction 1
 
+4. **Must add the release's demo video list to the PR body**:
+   - Run `PYTHONPATH=src python3 -m cosa.agents.demo_narration.gallery --release <release>` from the main checkout, where `<release>` is the folder under `io/demo-videos/`
+   - Paste its whole output into the PR description. The links are meant to be dead outside the dev host until the videos are published, so that publishing stays visibly owed
+   - It leaves a `pr-listed` file in each folder it names, which keeps that folder from the retention sweep. Use `--dry-run` to preview
+
 ---
 
 ## Usage

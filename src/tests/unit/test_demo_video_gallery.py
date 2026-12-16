@@ -1,0 +1,116 @@
+"""Unit tests for the demo video gallery: the list, its door, its page and the PR command."""
+
+import datetime
+import os
+from pathlib import Path
+
+import pytest
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
+
+from cosa.agents.demo_narration import gallery
+from cosa.agents.demo_narration import video_folder as folders
+from cosa.rest.middleware.api_key_auth import require_api_key_or_jwt
+from cosa.rest.routers import demo_videos, pages
+
+NOW = datetime.datetime( 2026, 12, 16, 18, 0, tzinfo=datetime.timezone.utc )
+
+
+def _video( root, release, name, files, when ):
+    """Write one demo video folder whose files all carry the mtime `when`."""
+    directory = root / "io/demo-videos" / release / name
+    directory.mkdir( parents=True )
+    for file in files:
+        ( directory / file ).write_text( "x" )
+        os.utime( directory / file, ( when, when ) )
+    return directory
+
+
+@pytest.fixture
+def root( tmp_path ):
+    """Three videos across two releases, a folder with no video, and a stray file at each level."""
+    _video( tmp_path, "v1", "aaaaaaaa", [ "video.webm" ], 1000 )
+    _video( tmp_path, "v1", "bbbbbbbb", [ "video.webm", "narrated.mp4" ], 3000 )
+    _video( tmp_path, "v2", "feature demo", [ "narrated.mp4" ], 2000 )
+    _video( tmp_path, "v2", "cccccccc", [ "narration.txt" ], 4000 )
+    ( tmp_path / "io/demo-videos/stray.txt" ).write_text( "x" )
+    ( tmp_path / "io/demo-videos/v1/stray.txt" ).write_text( "x" )
+    return tmp_path
+
+
+def test_the_list_is_newest_first_with_release_name_and_status( root ):
+    videos = gallery.list_videos( root )
+    assert [ ( v[ "release" ], v[ "name" ], v[ "narrated" ] ) for v in videos ] == [ ( "v1", "bbbbbbbb", True ), ( "v2", "feature demo", True ), ( "v1", "aaaaaaaa", False ) ]
+    assert videos[ 0 ][ "recorded_at" ] == datetime.datetime.fromtimestamp( 3000, datetime.timezone.utc ).isoformat()
+    assert videos[ 0 ][ "video_link" ] == "[Silent video](/app/docs?path=lupin/io/demo-videos/v1/bbbbbbbb/video.webm)"
+    assert videos[ 0 ][ "narrated_link" ] == "[Narrated video](/app/docs?path=lupin/io/demo-videos/v1/bbbbbbbb/narrated.mp4)"
+    assert videos[ 1 ][ "video_link" ] is None and videos[ 2 ][ "narrated_link" ] is None
+
+
+def test_the_list_is_empty_with_no_demo_folder( tmp_path ):
+    assert gallery.list_videos( tmp_path ) == []
+
+
+def test_a_folder_that_links_outside_the_demo_videos_is_not_listed( root, tmp_path_factory ):
+    outside = tmp_path_factory.mktemp( "outside" )
+    ( outside / "video.webm" ).write_text( "x" )
+    ( root / "io/demo-videos/v1/dddddddd" ).symlink_to( outside )
+    assert "dddddddd" not in [ v[ "name" ] for v in gallery.list_videos( root ) ]
+
+
+def test_the_pr_list_names_the_releases_videos_with_links_and_says_they_are_dead( root ):
+    text = gallery.pr_list( "v1", "http://localhost:7999/", root, NOW )
+    assert text.startswith( "## Demo videos\n" ) and "do not work outside the dev host" in text
+    assert "- `bbbbbbbb` (narrated): [Narrated video](http://localhost:7999/app/docs?path=lupin/io/demo-videos/v1/bbbbbbbb/narrated.mp4)" in text
+    assert "- `aaaaaaaa` (silent): [Silent video](http://localhost:7999/app/docs?path=lupin/io/demo-videos/v1/aaaaaaaa/video.webm)" in text
+    assert "feature demo" not in text and text.index( "bbbbbbbb" ) < text.index( "aaaaaaaa" )
+
+
+def test_the_pr_list_marks_each_listed_folder_once_and_no_other( root ):
+    base = root / "io/demo-videos"
+    gallery.pr_list( "v1", "http://h", root, NOW )
+    assert ( base / "v1/aaaaaaaa/pr-listed" ).read_text() == f"{NOW.isoformat()}\n"
+    assert ( base / "v1/bbbbbbbb/pr-listed" ).is_file() and not ( base / "v2/feature demo/pr-listed" ).exists()
+    gallery.pr_list( "v1", "http://h", root, NOW + datetime.timedelta( days=1 ) )
+    assert ( base / "v1/aaaaaaaa/pr-listed" ).read_text() == f"{NOW.isoformat()}\n"
+
+
+def test_a_dry_run_writes_no_marker( root ):
+    gallery.pr_list( "v1", "http://h", root, NOW, mark=False )
+    assert not ( root / "io/demo-videos/v1/aaaaaaaa/pr-listed" ).exists()
+
+
+def test_a_release_with_no_videos_says_so_and_names_the_ones_that_exist( root ):
+    text = gallery.pr_list( "v9", "http://h", root, NOW )
+    assert text == "## Demo videos\n\nNo demo videos for release v9. Releases with videos: v1, v2.\n"
+    assert gallery.pr_list( "v9", "http://h", root / "empty", NOW ).endswith( "Releases with videos: none.\n" )
+
+
+@pytest.mark.parametrize( "extra, marked", [ ( [], True ), ( [ "--dry-run" ], False ) ] )
+def test_the_command_prints_the_list_for_the_project_root( root, monkeypatch, capsys, extra, marked ):
+    monkeypatch.setattr( gallery.cu, "get_project_root", lambda: str( root ) )
+    assert gallery.main( [ "--release", "v1", *extra ] ) == 0
+    assert "http://localhost:7999/app/docs?path=lupin/io/demo-videos/v1/aaaaaaaa/video.webm" in capsys.readouterr().out
+    assert ( root / "io/demo-videos/v1/aaaaaaaa/pr-listed" ).exists() is marked
+
+
+def test_the_door_lists_the_videos_to_a_caller_and_refuses_no_credentials( root, monkeypatch ):
+    monkeypatch.setattr( folders, "demo_root", lambda project_root=None: ( root / "io/demo-videos" ).resolve() )
+    app = FastAPI()
+    app.include_router( demo_videos.router )
+    def refused(): raise HTTPException( status_code=401, detail="no" )
+    app.dependency_overrides[ require_api_key_or_jwt ] = refused
+    assert TestClient( app ).get( "/api/demo-videos" ).status_code == 401
+    app.dependency_overrides[ require_api_key_or_jwt ] = lambda: "u1"
+    body = TestClient( app ).get( "/api/demo-videos" ).json()
+    assert [ v[ "name" ] for v in body[ "videos" ] ] == [ "bbbbbbbb", "feature demo", "aaaaaaaa" ]
+
+
+def test_the_gallery_page_is_served_and_reads_the_list_door():
+    app = FastAPI()
+    app.include_router( pages.router )
+    resp = TestClient( app ).get( "/app/demo-videos" )
+    assert resp.status_code == 200 and resp.headers[ "cache-control" ] == "no-cache"
+    assert '"/api/demo-videos"' in resp.text
+    landing = ( Path( pages._static_dir ) / "html/landing.html" ).read_text()
+    assert 'href="/app/demo-videos"' in landing

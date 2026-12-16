@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Demo videos</title>
+    <link rel="stylesheet" href="/static/css/lupin-base.css">
+</head>
+<body>
+    <!-- Row bd7df530: every demo video on this host, newest first. The page only reads. -->
+    <main style="max-width: 60rem; margin: 2rem auto; padding: 0 1rem;">
+        <p><a href="/app">Home</a></p>
+        <h1>Demo videos</h1>
+        <p id="gallery-error" role="alert" data-testid="gallery-error" hidden></p>
+        <p id="gallery-empty" data-testid="gallery-empty" hidden>No demo videos have been recorded yet.</p>
+        <table id="gallery-table" data-testid="gallery-table" hidden>
+            <thead>
+                <tr><th>Recorded</th><th>Release</th><th>Row</th><th>Sound</th><th>Videos</th></tr>
+            </thead>
+            <tbody id="gallery-rows"></tbody>
+        </table>
+    </main>
+    <script>
+        ( function () {
+            const errorEl = document.getElementById( "gallery-error" );
+
+            async function refreshToken() {
+                const refresh = localStorage.getItem( "lupin_refresh_token" );
+                if ( !refresh ) return null;
+                const resp = await fetch( "/auth/refresh", {
+                    method  : "POST",
+                    headers : { "Content-Type": "application/json" },
+                    body    : JSON.stringify( { refresh_token: refresh } )
+                } );
+                if ( !resp.ok ) return null;
+                const data = await resp.json();
+                localStorage.setItem( "lupin_access_token",  data.tokens.access_token );
+                localStorage.setItem( "lupin_refresh_token", data.tokens.refresh_token );
+                return data.tokens.access_token;
+            }
+
+            async function authedFetch( url, method ) {
+                const withAuth = ( token ) => ( { method: method, headers: token ? { Authorization: "Bearer " + token } : {} } );
+                let resp = await fetch( url, withAuth( localStorage.getItem( "lupin_access_token" ) ) );
+                if ( resp.status === 401 ) {
+                    const fresh = await refreshToken();
+                    if ( fresh ) resp = await fetch( url, withAuth( fresh ) );
+                }
+                return resp;
+            }
+
+            async function failureText( resp ) {
+                try {
+                    const detail = ( await resp.json() ).detail;
+                    if ( detail ) return typeof detail === "string" ? detail : detail.message || JSON.stringify( detail );
+                } catch ( e ) { /* non-JSON body: the status alone is the message */ }
+                return String( resp.status );
+            }
+
+            // The server sends markdown links: [label](address).
+            function anchorOf( markdown ) {
+                const split  = markdown.indexOf( "](" );
+                const anchor = document.createElement( "a" );
+                anchor.textContent = markdown.slice( 1, split );
+                anchor.href        = markdown.slice( split + 2, -1 );
+                return anchor;
+            }
+
+            function cell( row, content ) {
+                const td = row.insertCell();
+                td.append( content );
+                return td;
+            }
+
+            function addRow( video ) {
+                const row = document.getElementById( "gallery-rows" ).insertRow();
+                row.dataset.testid  = "gallery-row";
+                row.dataset.release = video.release;
+                cell( row, new Date( video.recorded_at ).toLocaleString() );
+                cell( row, video.release );
+                cell( row, video.name );
+                cell( row, video.narrated ? "Narrated" : video.narrating ? "Being narrated" : "Silent" );
+                const links = cell( row, "" );
+                for ( const markdown of [ video.narrated_link, video.video_link ] ) {
+                    if ( markdown ) links.append( anchorOf( markdown ), " " );
+                }
+            }
+
+            async function load() {
+                const resp = await authedFetch( "/api/demo-videos", "GET" );
+                if ( !resp.ok ) {
+                    errorEl.textContent = await failureText( resp );
+                    errorEl.hidden      = false;
+                    return;
+                }
+                const videos = ( await resp.json() ).videos;
+                videos.forEach( addRow );
+                document.getElementById( videos.length ? "gallery-table" : "gallery-empty" ).hidden = false;
+            }
+
+            load();
+        } )();
+    </script>
+</body>
+</html>
