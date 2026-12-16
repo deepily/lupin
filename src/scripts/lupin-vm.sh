@@ -303,10 +303,10 @@ Harness runs:
   harness-setup <branch>
                          put the clone (at the branch's committed tip), the sheet files, sheet-config.json and
                          variables.env in the experiment folder on the VM. Set LUPIN_REUSE_JEV_PACK_SIZE,
-                         LUPIN_REUSE_JEV_TOKEN_CEILING, LUPIN_TEST_DB_USER and LUPIN_TEST_DB_PASSWORD first. It builds
+                         LUPIN_REUSE_JEV_TOKEN_CEILING first. It makes the experiment database's passwords on the VM. It builds
                          no venv and no database (harness-provision does). It refuses while a hold file is there. It checks that the freeze
                          point of LUPIN_VM_SHEET_FREEZE (default F1) is in the sheet folder it sends.
-  harness-provision      after harness-setup, push-test-server-secrets and install-cli: build the clone's .venv with
+  harness-provision      after harness-setup and install-cli: build the clone's .venv with
                          Chromium (sudo for its system libraries), start a database server of its own on 127.0.0.1
                          (LUPIN_VM_EXPERIMENT_DB_PORT, default 5433), make its roles and try the test login. It
                          refuses while a hold file is there. --dry-run prints every remote command.

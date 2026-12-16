@@ -2,7 +2,7 @@
 #
 # It stands alone: its own project name, network and volume, so no run shares a database with the :8000 suites.
 # `lupin-vm.sh deploy` and `svc` never name this file. It is brought up from a clone of this repo on the VM, and
-# published on the VM's loopback only. The admin password is the file push-test-server-secrets writes.
+# published on the VM's loopback only. Its passwords are its own, made on the VM by harness-setup.
 
 services:
   lupin-pgvector-exp:
@@ -33,7 +33,7 @@ services:
 
 secrets:
   db_admin_password:
-    file: /etc/lupin/secrets/db_admin_password
+    file: ${LUPIN_VM_EXPERIMENT_SECRETS_DIR:?set by harness-provision}/db_admin_password
 
 volumes:
   pgvector-exp-data:

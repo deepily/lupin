@@ -26,8 +26,9 @@ systemd-run --user --collect --unit=reuse-run-$HR_ID --property=EnvironmentFile=
 
     harness-setup)
         # Put what a run needs on the VM: the experiment clone at one commit, the sheet files, sheet-config.json
-        # and the owner-only variables.env. It builds no venv and no database. Secrets travel on ssh's stdin, so no
-        # command string holds one. It moves the clone, so it refuses while a run holds the VM.
+        # and the owner-only variables.env. It builds no venv and no database. It moves the clone, so it refuses
+        # while a run holds the VM. The experiment database has passwords of its own and the runs a signing
+        # secret of their own, made on the VM and left there; no login of this host or of the VM's other servers is read or sent. Secrets sent travel on stdin.
         #   harness-setup <branch>
         HS_BRANCH="${1:-}"
         [[ "$HS_BRANCH" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ && $# -eq 1 ]] \
@@ -47,7 +48,7 @@ systemd-run --user --collect --unit=reuse-run-$HR_ID --property=EnvironmentFile=
         }
         if [ "$DRY_RUN" -eq 0 ]; then
             # Everything is checked here, before anything is sent.
-            for hs_name in LUPIN_REUSE_JEV_PACK_SIZE LUPIN_REUSE_JEV_TOKEN_CEILING LUPIN_TEST_DB_USER LUPIN_TEST_DB_PASSWORD; do
+            for hs_name in LUPIN_REUSE_JEV_PACK_SIZE LUPIN_REUSE_JEV_TOKEN_CEILING; do
                 [ -n "${!hs_name:-}" ] || die "harness-setup: set $hs_name first; nothing was sent"
             done
             for hs_name in freezes.jsonl qualification.jsonl boundary.json; do
@@ -64,11 +65,10 @@ systemd-run --user --collect --unit=reuse-run-$HR_ID --property=EnvironmentFile=
             hs_line LUPIN_CONFIG_MGR_CLI_ARGS "config_path=/src/conf/lupin-app.ini splainer_path=/src/conf/lupin-app-splainer.ini config_block_id=$HS_BLOCK"
             hs_line LUPIN_REUSE_JEV_PACK_SIZE "$LUPIN_REUSE_JEV_PACK_SIZE"
             hs_line LUPIN_REUSE_JEV_TOKEN_CEILING "$LUPIN_REUSE_JEV_TOKEN_CEILING"
-            hs_line LUPIN_TEST_DB_USER "$LUPIN_TEST_DB_USER"
-            hs_line LUPIN_TEST_DB_PASSWORD "$LUPIN_TEST_DB_PASSWORD"
+            # The role init-db-roles.sql makes. Its password is added on the VM, from the file made there.
+            hs_line LUPIN_TEST_DB_USER lupin_test
             hs_line DB_HOST localhost
             hs_line DB_PORT "${LUPIN_VM_EXPERIMENT_DB_PORT:-5433}"
-            hs_line JWT_SECRET_KEY "${JWT_SECRET_KEY:-$( python3 -I -c 'import secrets; print( secrets.token_urlsafe( 32 ) )' )}"
             # Verdicts and freeze points are added on the VM too. A file there is replaced only by one that starts
             # with all of it; anything else would lose what the VM added. All three are checked before anything is sent.
             for hs_name in freezes.jsonl qualification.jsonl sheet.jsonl; do
@@ -84,6 +84,11 @@ sudo install -d -o \$(id -u) -g \$(id -g) $VM_EXPERIMENT_DIR $VM_EXPERIMENT_DIR/
 git -C $HS_CLONE fetch -q /mnt/lupin-data/lupin-wip.bundle $HS_BRANCH
 git -C $HS_CLONE checkout -q --detach $BUNDLED_SHA
 printf '%s\n' '{\"folder\": \"$HS_SHEET\", \"learning\": true}' > $VM_EXPERIMENT_DIR/sheet-config.json
+mkdir -p $VM_EXPERIMENT_DIR/secrets && chmod 700 $VM_EXPERIMENT_DIR/secrets
+for n in db_admin_password db_app_password db_host_password db_test_password jwt_secret; do
+    f=$VM_EXPERIMENT_DIR/secrets/\$n
+    [ -s \$f ] || ( umask 077; python3 -I -c 'import secrets; print( secrets.token_hex( 32 ) )' > \$f )
+done
 echo CLONE_AT \$( git -C $HS_CLONE rev-parse HEAD )"
         if [ "$DRY_RUN" -eq 1 ]; then
             log "(dry-run) would send freezes.jsonl, qualification.jsonl, boundary.json and sheet.jsonl if there is one, from $HS_SOURCE to $HS_SHEET, then variables.env (mode 600) on stdin to $VM_EXPERIMENT_DIR"
@@ -93,14 +98,14 @@ echo CLONE_AT \$( git -C $HS_CLONE rev-parse HEAD )"
                 [ -f "$HS_SOURCE/$hs_name" ] || continue
                 remote_script "harness-setup $hs_name" "cat > $HS_SHEET/$hs_name" < "$HS_SOURCE/$hs_name"
             done
-            printf '%s' "$HS_VARS" | remote_script "harness-setup variables.env" "umask 077; cat > $VM_EXPERIMENT_DIR/variables.env.new && mv -f $VM_EXPERIMENT_DIR/variables.env.new $VM_EXPERIMENT_DIR/variables.env"
+            printf '%s' "$HS_VARS" | remote_script "harness-setup variables.env" "umask 077; pw=\$( cat $VM_EXPERIMENT_DIR/secrets/db_test_password ) && jwt=\$( cat $VM_EXPERIMENT_DIR/secrets/jwt_secret ) && [ -n \"\$pw\" ] && [ -n \"\$jwt\" ] && { cat; printf '%s=\"%s\"\\n' LUPIN_TEST_DB_PASSWORD \"\$pw\" JWT_SECRET_KEY \"\$jwt\"; } > $VM_EXPERIMENT_DIR/variables.env.new && mv -f $VM_EXPERIMENT_DIR/variables.env.new $VM_EXPERIMENT_DIR/variables.env"
             unset HS_VARS
         fi
         ;;
 
     harness-provision)
         # Build what the clone needs to run: its .venv with a Chromium, and a database server of its own. It runs after
-        # harness-setup, which makes the clone and variables.env, and after push-test-server-secrets and install-cli.
+        # harness-setup, which makes the clone, variables.env and the database password files, and after install-cli.
         # Every step is one remote command that holds no secret, so --dry-run prints them all. It may be run again.
         #   harness-provision
         [ $# -eq 0 ] || die "harness-provision takes no argument, got '$*'"
@@ -114,6 +119,7 @@ echo CLONE_AT \$( git -C $HS_CLONE rev-parse HEAD )"
         HP_CLONE="$VM_EXPERIMENT_DIR/lupin"
         HP_PORT="${LUPIN_VM_EXPERIMENT_DB_PORT:-5433}"
         HP_DB="lupin-pgvector-exp"
+        HP_SECRETS="$VM_EXPERIMENT_DIR/secrets"
         HP_NETWORK="lupin-exp-network"
         HP_COMPOSE="docker-compose.vm-experiment-overlay.yml"
         # The model server and Google project settings are the app server's own. Only these names are read from it.
@@ -129,7 +135,7 @@ for f in $HP_CLONE/$HP_COMPOSE $VM_EXPERIMENT_DIR/variables.env; do
 done
 grep -qx 'DB_PORT=\"$HP_PORT\"' $VM_EXPERIMENT_DIR/variables.env || { echo 'variables.env does not name database port $HP_PORT: give harness-setup and harness-provision the same LUPIN_VM_EXPERIMENT_DB_PORT' >&2; exit 3; }
 for n in admin app host test; do
-    sudo test -s $TEST_SECRETS_DIR/db_\${n}_password || { echo \"no $TEST_SECRETS_DIR/db_\${n}_password: run push-test-server-secrets first\" >&2; exit 3; }
+    test -s $HP_SECRETS/db_\${n}_password || { echo \"no $HP_SECRETS/db_\${n}_password: run harness-setup first\" >&2; exit 3; }
 done
 [ -x \$HOME/.local/bin/uv ] || { echo 'no uv: run install-cli first' >&2; exit 3; }
 $HP_READ_REST
@@ -152,7 +158,7 @@ LUPIN_ROOT=$HP_CLONE bash src/scripts/build-local-venv.sh
 sudo env PYTHONDONTWRITEBYTECODE=1 $HP_CLONE/.venv/bin/python -m playwright install-deps chromium"
         remote_script "harness-provision database" "set -e
 cd $HP_CLONE
-sudo env LUPIN_VM_EXPERIMENT_DB_PORT=$HP_PORT docker compose -p lupin-exp -f $HP_COMPOSE up -d --wait $HP_DB"
+sudo env LUPIN_VM_EXPERIMENT_DB_PORT=$HP_PORT LUPIN_VM_EXPERIMENT_SECRETS_DIR=$HP_SECRETS docker compose -p lupin-exp -f $HP_COMPOSE up -d --wait $HP_DB"
         # A run's container must not reach the metadata server, which hands out the VM account's token. The same address
         # answers the VM's name lookups, so DNS stays and every other TCP connection there is dropped, from the run
         # network only. The rule does not survive a reboot; harness-run then refuses until this verb is run again.
@@ -163,7 +169,7 @@ sudo iptables -C DOCKER-USER \$rule 2>/dev/null || sudo iptables -I DOCKER-USER 
 echo METADATA_BLOCKED \$subnet"
         remote_script "harness-provision roles" "set -e
 cd $HP_CLONE
-sudo env PYTHONDONTWRITEBYTECODE=1 LUPIN_ROOT=$HP_CLONE PYTHONPATH=src python3 -m cosa.utils.db_roles --app-pw-file $TEST_SECRETS_DIR/db_app_password --host-pw-file $TEST_SECRETS_DIR/db_host_password --test-pw-file $TEST_SECRETS_DIR/db_test_password --psql 'docker exec -i $HP_DB psql -U lupin_dev -d lupin_db_dev' --apply"
+sudo env PYTHONDONTWRITEBYTECODE=1 LUPIN_ROOT=$HP_CLONE PYTHONPATH=src python3 -m cosa.utils.db_roles --app-pw-file $HP_SECRETS/db_app_password --host-pw-file $HP_SECRETS/db_host_password --test-pw-file $HP_SECRETS/db_test_password --psql 'docker exec -i $HP_DB psql -U lupin_dev -d lupin_db_dev' --apply"
         # The run signs in with the login in variables.env. It is tried over the network, where a password is asked for.
         remote_script "harness-provision login" "set -e
 value() { sed -n \"s/^\$1=\\\"\\(.*\\)\\\"\$/\\1/p\" $VM_EXPERIMENT_DIR/variables.env; }
