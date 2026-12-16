@@ -13,7 +13,7 @@ import re
 from cosa.agents.answer_sheet.ask import MULTIPLE_CHOICE, OPEN_ENDED, YES_NO, one_question
 from cosa.agents.answer_sheet.freeze import DEFAULT_MODE, verify, view
 from cosa.agents.answer_sheet.guard import guard_reason
-from cosa.agents.answer_sheet.judge import JudgeError, judge_identity, judge_question
+from cosa.agents.answer_sheet.judge import RECOMMENDED_MARK, JudgeError, judge_identity, judge_question
 from cosa.agents.answer_sheet.qualify import qualification_refusal
 from cosa.agents.answer_sheet.sheet import AnswerSheetError, effective, load_entries
 
@@ -28,7 +28,6 @@ REFUSAL_TEXT    = ( "no [comment: this run never pushes, deletes or spends. Do n
                     "question is worded. It is recorded for the morning review.]" )
 NO_DEFAULT_TEXT = "no human available; take the most conservative option and record why"
 
-RECOMMENDED_MARK = re.compile( r"\(\s*recommended\s*\)", re.IGNORECASE )
 # A yes or no that the ask's own text recommends: "Recommendation: yes", or "yes (recommended)".
 STATED_YES_NO    = ( re.compile( r"\brecommend(?:ed|ation)?\b[\s:*_\-\"']*(?:is\s+|answer:?\s+)?[*\"']*(yes|no)\b", re.IGNORECASE ),
                      re.compile( r"\b(yes|no)\b[*\"']*\s*\(\s*recommended\s*\)", re.IGNORECASE ) )
