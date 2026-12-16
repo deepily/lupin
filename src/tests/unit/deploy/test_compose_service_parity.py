@@ -296,24 +296,6 @@ KNOWN_DIVERGENT_MOUNTS = {
 
 # ── KNOWN_DIVERGENT_ENV ───────────────────────────────────────────────────
 KNOWN_DIVERGENT_ENV = {
-    # git safe.directory for the workbench copy's bind (row 603954f4): the VM has one more external repo than dev's compose lists.
-    "GIT_CONFIG_KEY_9": {
-        "dev-dev"   : "2026-12-09 — the workbench copy exists on the VM only (row 603954f4).",
-        "dev-test"  : "2026-12-09 — same.",
-    },
-    "GIT_CONFIG_VALUE_9": {
-        "dev-dev"   : "2026-12-09 — same.",
-        "dev-test"  : "2026-12-09 — same.",
-    },
-    # git safe.directory for the trust-gate builder clone's bind (row f61c8ead), on the VM only like the workbench copy's.
-    "GIT_CONFIG_KEY_10": {
-        "dev-dev"   : "2026-12-14 — the trust-gate builder clone exists on the VM only (row f61c8ead).",
-        "dev-test"  : "2026-12-14 — same.",
-    },
-    "GIT_CONFIG_VALUE_10": {
-        "dev-dev"   : "2026-12-14 — same.",
-        "dev-test"  : "2026-12-14 — same.",
-    },
     "GOOGLE_CLOUD_PROJECT": {
         "dev-test"  : "2026-09-28 — the partner of dev's /home/rruiz/.config/gcloud mount: ADC from "
                       "USER credentials needs an explicit project (row 9b366409).",
@@ -487,7 +469,7 @@ KNOWN_DIVERGENT_ENV = {
 # differs from the host owner, so git needs a safe.directory entry per mount. Dev binds the
 # whole projects dir as the same user, so git never objects there and needs none.
 # test_preflight_vm_host_test_fixes.py pins this env to cloud-gpu's own bind table.
-for _n in range( 9 ):
+for _n in range( 6 ):
     KNOWN_DIVERGENT_ENV[ f"GIT_CONFIG_KEY_{_n}" ] = KNOWN_DIVERGENT_ENV[ f"GIT_CONFIG_VALUE_{_n}" ] = {
         "dev-dev"  : "2026-09-30 — dev binds the whole projects dir as the owning user; git never objects.",
         "dev-test" : "2026-09-30 — same.",
