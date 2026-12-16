@@ -245,6 +245,20 @@ def amend_task( settings, api_key, item_id, payload ):
     return _request( "POST", f"{settings['api_base_url']}/api/tasks/{item_id}/amend", api_key, settings[ "timeout_seconds" ], body=payload )
 
 
+def get_task( settings, api_key, item_id ):
+    """
+    GET /api/tasks/{item_id}.
+
+    Requires:
+        - item_id is the store item uuid string
+
+    Ensures:
+        - Returns ( ok, status_code, body ) — body is the serialized item on 200
+        - Never raises
+    """
+    return _request( "GET", f"{settings['api_base_url']}/api/tasks/{item_id}", api_key, settings[ "timeout_seconds" ] )
+
+
 def task_events( settings, api_key, item_id ):
     """
     GET /api/tasks/{item_id}/events.

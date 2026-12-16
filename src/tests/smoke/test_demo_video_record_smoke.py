@@ -1,0 +1,68 @@
+"""
+Smoke: a real browser run yields the video and action timeline, and the composer trims it.
+
+Runs pytest-playwright in a child process on a page built in memory.
+It needs Chromium and ffmpeg but no Lupin server, and it calls no paid service.
+"""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+
+import pytest
+
+from cosa.agents.test_suite import demo_recording as demo
+from lupin_mcp.demo_video import compose
+
+ROW = "4aa1c6a2-674f-4a1f-9939-f17f7f894920"
+
+CHILD_TEST = """
+import pytest
+from playwright.sync_api import expect
+from lupin_mcp.demo_video.timeline import record_demo_timeline
+
+@pytest.fixture( autouse=True )
+def demo_action_timeline( request ):
+    yield from record_demo_timeline( request )
+
+def test_the_button_says_done( page ):
+    page.set_content( "<input id='name'><button onclick='this.textContent=\\"done\\"'>go</button>" )
+    page.locator( "#name" ).fill( "secret-value" )
+    page.wait_for_timeout( 600 )
+    page.click( "button" )
+    expect( page.locator( "button" ) ).to_have_text( "done" )
+    page.wait_for_timeout( 600 )
+"""
+
+
+class Config:
+    def get( self, key, default=None, return_type="string" ):
+        return { demo.ENABLED_KEY: True, demo.RELEASE_KEY: "smoke", demo.TAIL_KEY: 1.5 }[ key ]
+
+
+def test_a_real_recording_is_kept_with_its_timeline( tmp_path ):
+    if shutil.which( "ffmpeg" ) is None: pytest.skip( "ffmpeg is not installed" )
+    env_vars     = { demo.ROW_ENV: ROW, demo.PRIORITY_ENV: "P1" }
+    plan, reason = demo.plan_recording( env_vars, Config(), "ts-smoke", str( tmp_path ) )
+    assert reason is None
+
+    ( tmp_path / "test_child.py" ).write_text( CHILD_TEST, encoding="utf-8" )
+    ( tmp_path / "pytest.ini" ).write_text( "[pytest]\n", encoding="utf-8" )
+    run = subprocess.run(
+        [ sys.executable, "-m", "pytest", "test_child.py", "-q", "-p", "no:cacheprovider" ] + demo.suite_args( plan, "e2e" ),
+        cwd=str( tmp_path ), env={ **os.environ, **demo.suite_env( plan, "e2e" ) }, capture_output=True, text=True, timeout=120 )
+    assert run.returncode == 0, run.stdout + run.stderr
+
+    kept, message = demo.collect_recording( plan, run.returncode, "ts-smoke", "2026-12-16T00:00:00" )
+    assert kept, message
+    folder = tmp_path / "io/demo-videos/smoke/4aa1c6a2"
+    data   = json.loads( ( folder / "timeline.json" ).read_text() )
+    assert [ a[ "action" ] for a in data[ "actions" ] ] == [
+        "Locator.fill", "Page.wait_for_timeout", "Page.click", "LocatorAssertions.to_have_text", "Page.wait_for_timeout" ]
+    assert data[ "actions" ][ 0 ][ "target" ] == "#name"
+    assert "secret-value" not in ( folder / "timeline.json" ).read_text()
+    assert data[ "last_action_seconds" ] >= 1.2
+    assert ( folder / "video.webm" ).stat().st_size > 0
+    assert compose.read_trim_seconds( folder / "timeline.json" ) == pytest.approx( data[ "last_action_seconds" ] + 1.5 )
