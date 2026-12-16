@@ -964,7 +964,7 @@ def run( root, now, trigger, cap, cli_path, parts, branch=BRANCH, parallel=proof
         return record( folder, stem, doc, now )
     except Exception as exc:               # the frozen configuration, the window or the worktree failed: leave a record and change nothing else
         if target is not None: release( root, target )
-        doc = { **doc, "status": "failed", "stage": STAGE_SETUP, "error": f"{type( exc ).__name__}: {exc}", "judge_calls": 0, "elapsed_seconds": round( clock() - started, 3 ) }
+        doc = { **doc, "status": "failed", "stage": STAGE_SETUP, "error": f"{type( exc ).__name__}: {exc}", "error_type": type( exc ).__name__, "judge_calls": 0, "elapsed_seconds": round( clock() - started, 3 ) }
         return record( folder, stem, doc, now )
     count = Counting( parts[ "backend" ] )
     spend = parts.get( "usage", model_transport.claude_usage_summary )
@@ -985,7 +985,7 @@ def run( root, now, trigger, cap, cli_path, parts, branch=BRANCH, parallel=proof
             wiring = { **proof_cli.base_wiring( folder / VECTORS_DIR, parts[ "structural" ]( tree, cfg ), parallel, parts[ "client" ] ), "backend": count, "ledger": ledger, "redact_tools": True, "same_language_only": same_only }
             out    = pipeline.judge_all( fresh[ "defs" ], [ *fresh[ "defs" ], *pool ], cfg, wiring, 0, max_calls=cap, skip_breaching=True )
     except Exception as exc:               # the pool build, the embeddings or the judge failed: leave a record and change nothing else
-        doc.update( status="failed", stage=STAGE_JUDGING, error=f"{type( exc ).__name__}: {exc}", judge_calls=count.calls, judge_errors=count.errors, usage=usage_since( used0, spend(), count.calls ), rate_limited=count.limited, elapsed_seconds=round( clock() - started, 3 ) )
+        doc.update( status="failed", stage=STAGE_JUDGING, error=f"{type( exc ).__name__}: {exc}", error_type=type( exc ).__name__, judge_calls=count.calls, judge_errors=count.errors, usage=usage_since( used0, spend(), count.calls ), rate_limited=count.limited, elapsed_seconds=round( clock() - started, 3 ) )
         return record( folder, stem, doc, now )
     finally:
         release( root, tree )
@@ -1040,6 +1040,7 @@ def announce( parts, folder, docs, now, zero_before ):
     Ensures:
         - a failed run gets one urgent alert naming its failure, unless the branch guard already sent its own
         - the run's judge_errors are listed in that alert's abstract and left off the end of its spoken line
+        - a run that failed on an exception speaks only the stage and the record's error_type; the whole error goes in the abstract
         - a run that hit the rate limit, or made twenty calls and judged none, gets an urgent alert; a skipped slot's note says it is backing off and until when
         - a projected zero date that moved later by more than a day gets one urgent alert
         - a run that did something, or left a backlog, gets one low-priority note; a quiet run gets none
@@ -1057,6 +1058,8 @@ def announce( parts, folder, docs, now, zero_before ):
             errors = doc.get( "judge_errors" ) or [ ]
             said   = line[ "failure" ].removesuffix( f": {' | '.join( errors )}" )       # the notify server drops a long spoken message whole, so the causes go in the abstract
             causes = "\n\nJudge call errors:\n" + "\n".join( f"- {e}" for e in errors ) if errors else ""
+            if "error_type" in doc:      # an exception's message has no length limit
+                said, causes = f"{doc[ 'stage' ]}: {doc[ 'error_type' ]}", f"\n\nError:\n{doc[ 'error' ]}{causes}"
             todo.append( ( "urgent", f"The duplicate check {line[ 'mode' ]} run on {repo} failed: {said}.", link + causes ) )
         if line[ "rate_limited" ]: todo.append( ( "urgent", f"The duplicate check {line[ 'mode' ]} run on {repo} hit the rate limit; it is backing off until {datetime.datetime.fromisoformat( line[ 'backoff_until' ] ).strftime( '%H:%M' )}.", link ) )
         elif ( line[ "judge_calls" ] or 0 ) >= ALL_FAILED_CALLS and not line[ "judged" ]: todo.append( ( "urgent", f"The duplicate check {line[ 'mode' ]} run on {repo} made {line[ 'judge_calls' ]} calls and judged none.", link ) )
@@ -1094,7 +1097,7 @@ def adaptive_run( root, now, trigger, cli_path, parts, branch, parallel, ceiling
         try: docs.append( run( root, later, trigger, None, cli_path, parts, branch, parallel, clock, ceiling=left, baseline=True ) )
         except Exception as exc:       # a baseline crash must not take the daily part's finished record with it: write its own failed record, then announce and summarise as usual
             doc = { "date": later.date().isoformat(), "trigger": trigger, "cap": None, "ceiling": left, "mode": history.MODE_BASELINE, "branch": branch, "status": "failed", "stage": STAGE_BASELINE,
-                    "error": f"{type( exc ).__name__}: {exc}", "judge_calls": None, "elapsed_seconds": round( clock() - began, 3 ) }
+                    "error": f"{type( exc ).__name__}: {exc}", "error_type": type( exc ).__name__, "judge_calls": None, "elapsed_seconds": round( clock() - began, 3 ) }
             docs.append( record( folder, f"{later.date().isoformat()}-{later.strftime( '%H%M%S' )}-{trigger}", doc, later ) )
     announce( parts, folder, docs, now + datetime.timedelta( seconds=1 ), before )
     return docs

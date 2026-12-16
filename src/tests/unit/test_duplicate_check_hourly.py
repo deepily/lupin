@@ -722,3 +722,28 @@ def test_the_command_refuses_a_run_it_cannot_name_and_runs_nothing( tmp_path, mo
     environ = {} if name is None else { "LUPIN_JOB_NAME": name }
     assert dd.main( [ "--root", str( root ), "--cap", "1", "--claude-cli-path", "c" ], environ=environ, err=said.append, out=lambda t: None ) == 1
     assert reason in said[ 0 ] and not ( tmp_path / "data" ).exists()
+
+
+@pytest.mark.parametrize( "stage", [ "setup", "judging", "baseline" ] )
+def test_a_run_that_dies_on_a_long_exception_speaks_only_its_stage_and_type_and_keeps_the_text_in_abstract_and_record( repo, tmp_path, monkeypatch, stage ):
+    history( repo )
+    text  = "a long cause " * 100
+    hooks = Hooks()
+    parts = parts_of( tmp_path, urgent=hooks.hook( "urgent" ), noter=hooks.hook( "noter" ) )
+    def dying( *args, **kwargs ): raise RuntimeError( text )
+    if stage == "setup":
+        monkeypatch.setattr( dd, "window_of", dying )
+        docs = [ dd.run( repo, NOW, "cron", 10, "/bin/claude", parts ) ]
+    elif stage == "judging":
+        docs = [ dd.run( repo, NOW, "cron", 10, "/bin/claude", { **parts, "backend": ScriptedBackend( RuntimeError( text ) ) } ) ]
+    else:
+        monkeypatch.setattr( dd, "MIN_BASELINE_CALLS", 1 )
+        real = dd.run
+        monkeypatch.setattr( dd, "run", lambda *args, **kwargs: dying() if kwargs.get( "baseline" ) else real( *args, **kwargs ) )
+        docs = dd.adaptive_run( *adaptive_args( repo, tmp_path, parts, ceiling=10 ) )
+    hooks.sent.clear()
+    dd.announce( parts, tmp_path / "io" / "duplicate-check-daily", docs, NOW, None )
+    spoken, abstract = next( ( s[ 1 ], s[ 2 ] ) for s in hooks.sent if "failed" in s[ 1 ] )
+    assert docs[ -1 ][ "stage" ] == stage and docs[ -1 ][ "error" ] == f"RuntimeError: {text}"
+    assert len( spoken ) < 500 and spoken.endswith( f"failed: {stage}: RuntimeError." )
+    assert docs[ -1 ][ "error" ] in abstract
