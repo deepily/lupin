@@ -63,9 +63,10 @@ def test_a_run_writes_the_video_cards_it_and_amends_the_row( folder, cards ):
     assert job.do_all() == "Narrated demo video written for v1/9cb4f3d7."
     assert job.state == JobState.COMPLETED
     assert calls == [ ( "video.webm", "narration.txt", "narrated.mp4", { } ) ]
-    assert job.artifacts == { "video_path": str( folder.resolve() / "narrated.mp4" ) }
+    relative = "demo-videos/v1/9cb4f3d7/narrated.mp4"
     link = "[Narrated video](/app/docs?path=lupin/io/demo-videos/v1/9cb4f3d7/narrated.mp4)"
     assert notes == [ ( ROW, f"Narrated demo video: {link}" ) ]
+    assert job.artifacts == { "video_path": relative, "report_path": relative, "abstract": f"Narrated demo video: {link}" }
     assert [ ( message, kwargs[ "priority" ], kwargs[ "job_id" ] ) for message, kwargs, _, _ in cards ] == [
         ( "Narrating the demo video.", "low", job.id_hash ), ( "The narrated demo video is ready.", "low", job.id_hash ) ]
     assert cards[ -1 ][ 1 ][ "abstract" ] == f"Narrated demo video: {link}"
@@ -100,6 +101,7 @@ def test_a_failed_amend_is_said_on_the_card_and_the_job_still_completes( folder,
     job.do_all()
     assert job.state == JobState.COMPLETED
     assert "store is down" in cards[ -1 ][ 1 ][ "abstract" ]
+    assert job.artifacts[ "abstract" ] == cards[ -1 ][ 1 ][ "abstract" ]
 
 
 def test_a_failed_compose_sends_a_high_card_releases_and_raises( folder, cards ):

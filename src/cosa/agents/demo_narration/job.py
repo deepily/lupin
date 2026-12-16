@@ -110,6 +110,7 @@ class DemoNarrationJob( AgenticJobBase ):
             - speaks nothing and returns a sentence saying why, when the job was cancelled, the narrated
               video is already current, or another narration of the folder is running
             - otherwise sends a start card, writes narrated.mp4, and sends a low-priority card with its link
+            - artifacts hold abstract (the note with the link) and, relative to io/, video_path and report_path
             - amends the row with the link when row_id is set; a failed amend is said on the card and does
               not fail the job, because the video exists and its speech is paid for
             - releases the marker however the run ends
@@ -153,7 +154,10 @@ class DemoNarrationJob( AgenticJobBase ):
             folders.release_narration( directory )
 
         link = folders.view_link( directory, folders.NARRATED_NAME, "Narrated video" )
-        self.artifacts[ "video_path" ] = str( narrated )
+        # Relative to io/, the form the done card's link and the io file door take.
+        narrated_rel = f"demo-videos/{folders.relative_name( directory )}/{folders.NARRATED_NAME}"
+        self.artifacts[ "video_path" ]  = narrated_rel
+        self.artifacts[ "report_path" ] = narrated_rel
         note = f"Narrated demo video: {link}"
         if self.row_id is not None:
             try:
@@ -161,5 +165,7 @@ class DemoNarrationJob( AgenticJobBase ):
             except Exception as failure:
                 print( f"[demo-narration] {self.id_hash} could not amend row {self.row_id}: {failure!r}" )
                 note = f"{note}\n\nThe link could not be written on row {self.row_id}: {failure}"
+        # The queue reads this for the done card; the card sent below is only a progress message.
+        self.artifacts[ "abstract" ] = note
         await self._notify( "The narrated demo video is ready.", "low", abstract=note )
         return f"Narrated demo video written for {self.folder}."
