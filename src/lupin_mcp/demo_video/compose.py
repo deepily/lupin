@@ -7,12 +7,18 @@ With the recording's timeline.json the video is cut a short tail after its last 
 The last frame is then held only when the voice runs past that point. Each sentence is voiced
 on its own, so its caption is shown for the measured length of its audio.
 
+A paragraph of the narration may start with `[at <text>]`. Its first sentence then starts at the
+first timeline action whose target contains that text, searching after the previous anchor's action.
+Silence fills the gap when the voice is early. When the voice is late, the frame just before the
+action is held, so the action happens later.
+
 Usage:
     python -m lupin_mcp.demo_video.compose video.webm narration.txt io/write-ups/demo.mp4 [--timeline timeline.json]
 """
 
 import argparse
 import asyncio
+import dataclasses
 import json
 import math
 import re
@@ -33,6 +39,9 @@ FRAME_RATE      = 25
 BREAK_TAG_RE    = re.compile( r"<break\b[^>]*>" )
 LOOK_ALIKES     = str.maketrans( { "{": "(", "}": ")", "<": "\u2039", ">": "\u203a", "\\": "\u2216" } )
 PARAGRAPH_RE    = re.compile( r"\n\s*\n" )
+ANCHOR_RE       = re.compile( r"\s*\[at ([^\]\n]*)\](?=\s|$)" )   # the one spelling a mark may take, at the start of its paragraph
+MARK_LIKE_RE    = re.compile( r"\[at", re.IGNORECASE )              # anything left that looks like a mark, which would be voiced
+SAMPLE_RATE     = 24000
 
 
 class ComposeError( Exception ):
@@ -52,6 +61,126 @@ def split_sentences( text ):
         - collapses whitespace inside each sentence and drops empty ones
     """
     return [ sentence for paragraph in PARAGRAPH_RE.split( text ) for sentence in split_paragraph( paragraph ) ]
+
+
+def split_anchored( text ):
+    """
+    Split narration text into sentences, each with the anchor its paragraph starts with.
+
+    Requires:
+        - text is a string
+
+    Ensures:
+        - returns ( sentences, anchors ) of the same length; sentences are what split_sentences gives
+          for the text with every `[at ...]` mark taken off the start of its paragraph
+        - anchors[ n ] is the mark's text on the first sentence of a marked paragraph, else None
+
+    Raises:
+        - ComposeError when a mark is blank or has no sentence after it
+        - ComposeError on any other `[at`, in any case, so a misspelled or misplaced mark is never voiced
+    """
+    sentences, anchors = [], []
+    for paragraph in PARAGRAPH_RE.split( text ):
+        mark = ANCHOR_RE.match( paragraph )
+        if mark is None:
+            rest, anchor = paragraph, None
+        else:
+            rest, anchor = paragraph[ mark.end(): ], mark.group( 1 ).strip()
+        found = split_sentences( rest )
+        if mark is not None and not ( anchor and found ):
+            raise ComposeError( f"An [at ...] mark needs text to find and a sentence after it: {paragraph.strip()!r}" )
+        if MARK_LIKE_RE.search( rest ):
+            raise ComposeError( f"An [at ...] mark must start its paragraph and be written `[at text]`: {paragraph.strip()!r}" )
+        sentences += found
+        anchors   += [ anchor if number == 0 else None for number in range( len( found ) ) ]
+    return sentences, anchors
+
+
+def find_anchor_times( anchors, actions ):
+    """
+    Turn each anchor into the time its action starts in the recording.
+
+    Requires:
+        - anchors holds text or None, in narration order
+        - actions is the timeline's action list, each with a target and a start time t
+
+    Ensures:
+        - returns one time or None per anchor
+        - an anchor matches the first action whose target contains it, ignoring case, after the previous anchor's action
+
+    Raises:
+        - ComposeError when no later action matches
+        - ComposeError when the matched action starts before the previous anchor's action
+    """
+    times, after, previous = [], 0, 0.0
+    for anchor in anchors:
+        if anchor is None:
+            times.append( None )
+            continue
+        for index in range( after, len( actions ) ):
+            if anchor.casefold() in actions[ index ][ "target" ].casefold():
+                break
+        else:
+            raise ComposeError( f"[at {anchor}] matches no action after the previous [at ...]; anchors must follow the recording's order" )
+        if actions[ index ][ "t" ] < previous:
+            raise ComposeError( f"[at {anchor}] matches an action that starts before the previous [at ...]; anchors must follow the recording's order" )
+        previous = actions[ index ][ "t" ]
+        times.append( previous )
+        after = index + 1
+    return times
+
+
+def place_sentences( durations, times ):
+    """
+    Decide when each sentence starts, and where the picture must be held for that.
+
+    Requires:
+        - durations and times have the same length; times holds the source times of find_anchor_times
+        - times that are not None never go backwards
+
+    Ensures:
+        - returns ( starts, holds ): each sentence's start in the finished video, and ( frame, count )
+          pairs saying which frame of the finished picture is repeated count more times
+        - a sentence with no time starts when the one before it ends
+        - a sentence with a time starts when its action happens in the finished video
+        - when the voice before it runs past the action, the frame just before the action is held
+          until the voice is done, so the action moves later
+        - no held frame is earlier than the previous timed sentence's action, so that sentence stays on its action
+    """
+    starts, holds, held, cursor, floor = [], [], 0.0, 0.0, 0
+    for duration, time in zip( durations, times, strict=True ):
+        start = cursor
+        if time is not None:
+            start = time + held
+            if cursor > start:
+                count  = math.ceil( ( cursor - start ) * FRAME_RATE )
+                holds.append( ( max( round( start * FRAME_RATE ) - 1, floor ), count ) )
+                held  += count / FRAME_RATE
+                start += count / FRAME_RATE
+            floor = round( start * FRAME_RATE )
+        starts.append( start )
+        cursor = start + duration
+    return starts, holds
+
+
+def pad_speech( results, starts ):
+    """
+    Put silence in front of each sentence's audio so that it starts on time.
+
+    Requires:
+        - results and starts have the same length
+        - each start is no earlier than the end of the audio before it
+
+    Ensures:
+        - returns results whose audio, joined in order, plays sentence n at starts[ n ], to one sample
+    """
+    padded, samples = [], 0
+    for result, start in zip( results, starts, strict=True ):
+        silence  = max( round( start * SAMPLE_RATE ) - samples, 0 )
+        audio    = bytes( silence * 2 ) + result.pcm_audio
+        samples += len( audio ) // 2
+        padded.append( dataclasses.replace( result, pcm_audio=audio, duration_seconds=len( audio ) / 2 / SAMPLE_RATE ) )
+    return padded
 
 
 def caption_text( sentence ):
@@ -87,16 +216,17 @@ def format_timestamp( seconds ):
     return f"{hours:02d}:{minutes:02d}:{secs:02d},{millis:03d}"
 
 
-def build_srt( sentences, durations ):
+def build_srt( sentences, durations, starts=None ):
     """
-    Build an SRT caption file that follows the voiced sentences one after another.
+    Build an SRT caption file that follows the voiced sentences.
 
     Requires:
         - sentences and durations have the same length
         - durations are the audio lengths in seconds
+        - starts is None, or one start time per sentence
 
     Ensures:
-        - cue n starts where cue n-1 ended
+        - cue n starts at starts[ n ]; with no starts, where cue n-1 ended
         - a sentence with no visible text takes its time but gets no cue
 
     Raises:
@@ -104,7 +234,9 @@ def build_srt( sentences, durations ):
     """
     cues  = []
     start = 0.0
-    for sentence, duration in zip( sentences, durations, strict=True ):
+    given = [ None ] * len( sentences ) if starts is None else starts
+    for sentence, duration, at in zip( sentences, durations, given, strict=True ):
+        if at is not None: start = at
         end   = start + duration
         shown = caption_text( sentence )
         if shown:
@@ -161,6 +293,31 @@ def read_trim_seconds( timeline_path ):
     return last + tail if last > 0 else None
 
 
+def read_actions( timeline_path ):
+    """
+    Read the recording's actions, for a narration that anchors to them.
+
+    Requires:
+        - timeline_path is the timeline.json written beside the recording, or None
+
+    Ensures:
+        - returns the list of actions, each with a text target and a finite start time of at least 0
+
+    Raises:
+        - ComposeError when there is no timeline, or its actions cannot be read
+    """
+    if timeline_path is None:
+        raise ComposeError( "The narration has [at ...] marks, but the recording has no timeline.json" )
+    try:
+        data    = json.loads( Path( timeline_path ).read_text( encoding="utf-8" ) )
+        actions = [ { "target": str( entry[ "target" ] ), "t": float( entry[ "t" ] ) } for entry in data[ "actions" ] ]
+    except ( OSError, ValueError, KeyError, TypeError ) as error:
+        raise ComposeError( f"Timeline unreadable: {timeline_path}: {error!r}" ) from error
+    if not all( math.isfinite( entry[ "t" ] ) and entry[ "t" ] >= 0 for entry in actions ):
+        raise ComposeError( f"Timeline unreadable: {timeline_path}: every action time must be finite and at least 0" )
+    return actions
+
+
 def read_video_seconds( video_path ):
     """
     Measure how long a video is, with ffprobe.
@@ -186,7 +343,7 @@ def read_video_seconds( video_path ):
     return seconds
 
 
-def build_ffmpeg_command( video_path, audio_name, captions_name, duration, output_name, trim_seconds=None ):
+def build_ffmpeg_command( video_path, audio_name, captions_name, duration, output_name, trim_seconds=None, holds=() ):
     """
     Build the ffmpeg command that joins video, audio and captions.
 
@@ -195,17 +352,24 @@ def build_ffmpeg_command( video_path, audio_name, captions_name, duration, outpu
         - audio_name, captions_name and output_name are plain names in ffmpeg's working folder
         - duration is the narration length in seconds, above 0
         - trim_seconds is None or above 0
+        - holds is the ( frame, count ) list of place_sentences, in ascending order
 
     Ensures:
         - with trim_seconds the picture is cut there first, and the result lasts as long as the longer
-          of the narration and that cut, so no action is lost
+          of the narration and that cut plus the held time, so no action is lost
+        - each held frame is repeated after the cut and before the captions are drawn
         - the video is padded with its last frame, then both streams are cut at the result's length
         - the result is H.264 with even dimensions and AAC audio, playable in a browser
     """
-    seconds = f"{max( duration, trim_seconds or 0 ):.3f}"
+    held    = sum( count for _, count in holds ) / FRAME_RATE
+    seconds = f"{max( duration, trim_seconds + held if trim_seconds else 0 ):.3f}"
+    loops   = [ f"loop=loop={count}:size=1:start={frame}" for frame, count in holds ]
+    # loop leaves the repeated frames' times unset, so every frame is numbered again.
+    if loops: loops.append( f"setpts=N/{FRAME_RATE}/TB" )
     cut     = [] if trim_seconds is None else [ f"trim=duration={trim_seconds:.3f}" ]
     filters = ",".join( cut + [
         f"fps={FRAME_RATE}",
+    ] + loops + [
         f"tpad=stop_mode=clone:stop_duration={seconds}",
         "scale=trunc(iw/2)*2:trunc(ih/2)*2",
         f"subtitles={captions_name}",
@@ -265,11 +429,14 @@ def compose( video_path, narration_path, output_path, speaker=DEFAULT_SPEAKER, t
         - returns the Path of the written file
         - an existing file at output_path is replaced only when the whole run succeeds
         - tts_client defaults to PodcastTTSClient, which calls a paid service
-        - with a timeline the cut is at most the video's length, so the result never outlasts both the voice and the video
+        - with a timeline the cut is at most the video's length, so the result never outlasts both the voice and the held video
+        - an `[at ...]` paragraph is voiced and captioned from its action on, as the module docstring says
+        - the marks are never voiced or shown
         - no speech is requested until the paths, the text, the timeline and the video length have been checked
 
     Raises:
-        - ComposeError on a bad path or timeline, empty narration, or a failed speech, stitch or ffmpeg step
+        - ComposeError on a bad path or timeline, empty narration, an `[at ...]` mark that finds no action
+          or falls past the cut, or a failed speech, stitch or ffmpeg step
     """
     output = resolve_output_path( output_path, project_root or cu.get_project_root() )
     video  = Path( video_path ).resolve()
@@ -278,24 +445,33 @@ def compose( video_path, narration_path, output_path, speaker=DEFAULT_SPEAKER, t
     narration = Path( narration_path )
     if not narration.is_file():
         raise ComposeError( f"Narration file not found: {narration}" )
-    sentences = split_sentences( narration.read_text( encoding="utf-8" ) )
+    sentences, anchors = split_anchored( narration.read_text( encoding="utf-8" ) )
     if not sentences:
         raise ComposeError( f"Narration file is empty: {narration}" )
     trim = None if timeline_path is None else read_trim_seconds( timeline_path )
     if trim is not None: trim = min( trim, read_video_seconds( video ) )
+    times = anchors
+    if any( anchor is not None for anchor in anchors ):
+        times = find_anchor_times( anchors, read_actions( timeline_path ) )
+        end   = read_video_seconds( video ) if trim is None else trim
+        if any( time is not None and time >= end for time in times ):
+            raise ComposeError( f"An [at ...] action happens after the picture ends at {end:.3f} s" )
 
     client  = tts_client if tts_client is not None else PodcastTTSClient()
     results = asyncio.run( voice_sentences( sentences, speaker, client ) )
 
+    durations     = [ result.duration_seconds for result in results ]
+    starts, holds = place_sentences( durations, times )
+
     output.parent.mkdir( parents=True, exist_ok=True )
     with tempfile.TemporaryDirectory( dir=output.parent, prefix=".compose-" ) as work:
         work   = Path( work )
-        stitch = PodcastAudioStitcher().stitch_segments( results, str( work / "narration.mp3" ) )
+        stitch = PodcastAudioStitcher().stitch_segments( pad_speech( results, starts ), str( work / "narration.mp3" ) )
         if not stitch.success:
             raise ComposeError( f"Audio stitching failed: {stitch.error_message}" )
-        srt = build_srt( sentences, [ result.duration_seconds for result in results ] )
+        srt = build_srt( sentences, durations, starts )
         ( work / "captions.srt" ).write_text( srt, encoding="utf-8" )
-        command = build_ffmpeg_command( video, "narration.mp3", "captions.srt", stitch.total_duration_seconds, "out.mp4", trim_seconds=trim )
+        command = build_ffmpeg_command( video, "narration.mp3", "captions.srt", stitch.total_duration_seconds, "out.mp4", trim_seconds=trim, holds=holds )
         code, _, stderr = run_command( command, cwd=str( work ), split=True )
         if code != 0:
             raise ComposeError( f"ffmpeg exited {code}: {stderr.strip()[ -2000: ]}" )

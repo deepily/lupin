@@ -61,3 +61,32 @@ def test_compose_with_real_ffmpeg( tmp_path, seconds_per_sentence ):
     assert ( streams[ "video" ][ "width" ], streams[ "video" ][ "height" ] ) == ( 320, 240 )
     assert float( streams[ "video" ][ "duration" ] ) == pytest.approx( expected, abs=0.15 )
     assert float( streams[ "audio" ][ "duration" ] ) == pytest.approx( expected, abs=0.15 )
+
+
+def frame_colour( path, seconds ):
+    """The red, green and blue of one pixel of the frame shown at a time."""
+    out = subprocess.run(
+        [ "ffmpeg", "-loglevel", "error", "-ss", str( seconds ), "-i", str( path ), "-frames:v", "1",
+          "-vf", "crop=2:2:0:0", "-f", "rawvideo", "-pix_fmt", "rgb24", "-" ], check=True, capture_output=True
+    ).stdout
+    return tuple( out[ :3 ] )
+
+
+@pytest.mark.skipif( shutil.which( "ffmpeg" ) is None or shutil.which( "ffprobe" ) is None, reason="ffmpeg not installed" )
+def test_a_late_voice_holds_the_picture_until_the_anchored_action( tmp_path ):
+    """A red clip turns blue at 1 s; a 2 s first sentence must hold the red until 2 s."""
+    clip, silence = tmp_path / "clip.webm", tmp_path / "silence.pcm"
+    ffmpeg( "-f", "lavfi", "-i", "color=red:size=320x240:rate=25:duration=1", "-f", "lavfi", "-i", "color=blue:size=320x240:rate=25:duration=1",
+            "-filter_complex", "concat=n=2:v=1:a=0", "-c:v", "libvpx", str( clip ) )
+    ffmpeg( "-f", "lavfi", "-i", "anullsrc=r=24000:cl=mono", "-t", "2", "-f", "s16le", str( silence ) )
+    script, timeline = tmp_path / "script.txt", tmp_path / "timeline.json"
+    script.write_text( "The first caption.\n\n[at go] The second one.", encoding="utf-8" )
+    timeline.write_text( json.dumps( { "last_action_seconds": 1.0, "tail_seconds": 1.0, "actions": [ { "t": 1.0, "target": "go" } ] } ) )
+
+    written = mod.compose( clip, script, "io/write-ups/held.mp4", tts_client=SilentTTS( silence.read_bytes() ),
+                           project_root=str( tmp_path ), timeline_path=timeline )
+
+    assert float( probe( written )[ "video" ][ "duration" ] ) == pytest.approx( 4.0, abs=0.15 )
+    before, after = frame_colour( written, 1.8 ), frame_colour( written, 2.2 )
+    assert before[ 0 ] > 200 and before[ 2 ] < 60, before
+    assert after[ 2 ] > 200 and after[ 0 ] < 60, after

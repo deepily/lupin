@@ -432,7 +432,7 @@ A P0 or P1 UI fix ships with a silent video of the E2E test that proves it. You 
 
 - Record it on `:8000`, narrowed to that one test. Use `e2e_b` if the file is in half B: `src/scripts/submit-test-suite.py --test-types e2e_a --pytest-args "-k <test name>" --demo-video-row <row id>`.
 - The video and `timeline.json` land in `io/demo-videos/<release>/<row8>/` of the main checkout.
-- Write `narration.txt` there: one speaker, plain sentences, a blank line ends a sentence, fitted to the times in `timeline.json`. Aim to finish speaking by `last_action_seconds` plus `tail_seconds`; longer speech holds the last frame.
+- Write `narration.txt` there: one speaker, plain sentences, a blank line ends a sentence, fitted to the times in `timeline.json`. Start a paragraph with `[at <part of an action's target>]` to begin it at that action. Aim to finish speaking by `last_action_seconds` plus `tail_seconds`; longer speech holds the last frame.
 - Cite that folder on the row. Details: `src/docs/wiki/capabilities/demo-video-recording.md`.
 
 #### Owning the work
